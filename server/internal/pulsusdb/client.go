@@ -214,18 +214,22 @@ type call struct {
 	postOver bool
 	// categorize: send the categorize-labels encoding flag (log query_range pages, #65).
 	categorize bool
-	// capped: the caller lowered limit (MaxBodyBytes): past it, and on a log result that would
-	// be captured before its resultType, the read fails with errBodyCap (#684 §3.3).
+	// capped: the caller set MaxBodyBytes: past the limit, and on a log result that would be
+	// captured before its resultType, the read fails with errBodyCap (#684 §3.3).
 	capped bool
 	// decode: the caller's decoding caps (RangeQuery.Decode).
 	decode DecodeLimits
 }
 
-// capBody lowers the call's body limit to maxBytes when it is set and below it.
+// capBody marks a call whose caller set maxBytes: no result is captured before its resultType
+// and a body past the limit is the body-cap refusal, whatever the limit is; the limit is lowered to
+// maxBytes when it is below DataBody.
 func (cl *call) capBody(maxBytes int64) {
-	if maxBytes > 0 && maxBytes < cl.limit {
-		cl.limit, cl.capped = maxBytes, true
+	if maxBytes <= 0 {
+		return
 	}
+	cl.capped = true
+	cl.limit = min(cl.limit, maxBytes)
 }
 
 // maxGetQuery bounds the URL of a GET call that may fall back to a POST form: a conservative

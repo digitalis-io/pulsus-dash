@@ -92,9 +92,12 @@ type burnBuf struct {
 	rw         sync.RWMutex
 	start, end int64 // grid ms of the first and last tick held
 	series     map[uint64]*burnSeries
-	bytes      int64 // held: series × burnSeriesBytes + 8 × samples
-	charged    int64 // of bytes, what the budget counts; the rest is still in the read's reservation
-	reconciled int64 // tick of the last full read
+	bytes      int64  // held: series × burnSeriesBytes + 8 × samples
+	charged    int64  // of bytes, what the budget counts; the rest is still in the read's reservation
+	epoch      uint64 // set at install; a buffer is revalidated by its key and epoch after the slot
+	pins       int    // answers using it; a pinned buffer is never evicted and stays counted
+	dropped    bool   // out of the map while pinned: its charge goes at the last unpin
+	reconciled int64  // tick of the last full read
 	used       time.Time
 }
 
@@ -121,7 +124,8 @@ type burnState struct {
 	// and a hook called as each answer is scored (tests).
 	peak        int64
 	scoreHook   func(rule uuid.UUID, reserved int64)
-	orphans     int // dropped buffers still pinned
+	orphans     int    // dropped buffers still pinned
+	epochs      uint64 // the last epoch given to a buffer
 	lastReserve int64
 	lastSlot    string
 	overdrafts  atomic.Int64
@@ -262,33 +266,53 @@ func (s *Source) evalBurn(ctx context.Context, rc *core.RequestCtx, r *eval.Rule
 		return nil, pulsusdb.NewError(pulsusdb.KindScopeDenied)
 	}
 	now := time.Now()
-	mode, from, buf, h := b.plan(r.ID, key, t, l, lb, step, now)
 	se := b.seriesCap(l)
+	// A first look at the buffer sizes the reservation and picks the slot; nothing is held while
+	// the slot is awaited. After the slot and the reservation the buffer is looked up again,
+	// revalidated by its key and epoch, and pinned for the answer: a change since the first look
+	// that needs more than was reserved, or a larger slot, starts over (twice at most).
+	var (
+		mode   readMode
+		from   int64
+		buf    *burnBuf
+		res    *reservation
+		target *burnBuf // the buffer whose held size the reservation turns into when the answer is done
+	)
+	for attempt := 0; ; attempt++ {
+		look := b.peek(r.ID, key, t, l, lb, step, now)
+		reserve := look.need(se, l, step, t)
+		slot, slotName := b.small, "small"
+		if reserve > smallReserve {
+			slot, slotName = b.large, "large"
+		}
+		select {
+		case slot <- struct{}{}:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		got, err := b.reserve(r.ID, reserve, slotName)
+		if err != nil {
+			<-slot
+			b.m.refused.WithLabelValues("budget").Inc()
+			return nil, err
+		}
+		held := b.pin(r.ID, key, t, l, lb, step, now)
+		need := held.need(se, l, step, t)
+		if held.mode == look.mode && held.epoch == look.epoch && need <= got.total &&
+			(need <= smallReserve || slotName == "large") {
+			mode, from, buf, res = held.mode, held.from, held.buf, got
+			defer func() { <-slot }()
+			break
+		}
+		b.finish(r.ID, got, nil, held.buf)
+		<-slot
+		if attempt == 2 {
+			b.m.refused.WithLabelValues("budget").Inc()
+			return nil, ErrBurnBudget
+		}
+	}
+	defer func() { b.finish(r.ID, res, target, buf) }()
 	k := (t-from)/step + 1
-	// Every answer reserves before it allocates: a read its decoding, rings and scoring; a rerun
-	// the scoring of the series it holds. The reservation stays counted until the answer is made.
-	reserve := burnScoreReserve(l, h)
-	if mode != readNone {
-		reserve = burnReserve(se, k, h, l, mode == readIncremental) + burnScoreReserve(l, se)
-	}
-	slot, slotName := b.small, "small"
-	if reserve > smallReserve {
-		slot, slotName = b.large, "large"
-	}
-	select {
-	case slot <- struct{}{}:
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-	defer func() { <-slot }()
-	res, err := b.reserve(r.ID, reserve, slotName)
-	if err != nil {
-		b.m.refused.WithLabelValues("budget").Inc()
-		return nil, err
-	}
-	// target is the buffer whose held size the reservation turns into when the answer is done.
-	var target *burnBuf
-	defer func() { b.finish(r.ID, res, target) }()
 	answer := func(held *burnBuf, read []rangeSeries, readFrom int64) []eval.Series {
 		out := answerBurn(held, read, readFrom, t, l, step, c)
 		b.scored(r.ID, res)
@@ -330,35 +354,76 @@ func (s *Source) evalBurn(ctx context.Context, rc *core.RequestCtx, r *eval.Rule
 	return answer(nil, read, from), nil
 }
 
-// plan is a tick's read (§4.2): a rerun reads nothing; a tick before the buffer's end reads its
-// whole window, uninstalled; a buffer of another key is dropped and read cold, as is a reconcile
-// point passed or a gap longer than the window; else the ticks from Lb before the end.
-func (b *burnState) plan(id uuid.UUID, key burnKey, t, l, lb, step int64, now time.Time) (readMode, int64, *burnBuf, int64) {
+// burnLook is a tick's read (§4.2) as the buffer stood: its mode, its first tick, the buffer it
+// reads (pinned when pin returned it) and the series it holds.
+type burnLook struct {
+	mode  readMode
+	from  int64
+	buf   *burnBuf
+	h     int64
+	epoch uint64 // the buffer's install epoch, 0 for none
+}
+
+// need is the reservation of a look: a read's decoding, rings and scoring, or a rerun's scoring.
+func (lk burnLook) need(se, l, step, t int64) int64 {
+	if lk.mode == readNone {
+		return burnScoreReserve(l, lk.h)
+	}
+	k := (t-lk.from)/step + 1
+	return burnReserve(se, k, lk.h, l, lk.mode == readIncremental) + burnScoreReserve(l, se)
+}
+
+// peek is the tick's read as the buffer stands, holding nothing.
+func (b *burnState) peek(id uuid.UUID, key burnKey, t, l, lb, step int64, now time.Time) burnLook {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	lk := b.lookLocked(id, key, t, l, lb, step, now)
+	lk.buf = nil
+	return lk
+}
+
+// pin is the tick's read with the buffer it reads pinned (unpinned by finish).
+func (b *burnState) pin(id uuid.UUID, key burnKey, t, l, lb, step int64, now time.Time) burnLook {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	lk := b.lookLocked(id, key, t, l, lb, step, now)
+	if lk.mode == readNone || lk.mode == readIncremental {
+		lk.buf.pins++
+	} else {
+		lk.buf = nil
+	}
+	return lk
+}
+
+// lookLocked is §4.2's table: a rerun reads nothing; a tick before the buffer's end reads its whole
+// window, uninstalled; a buffer of another key is dropped and read cold, as is a reconcile point
+// passed or a gap longer than the window; else the ticks from Lb before the end.
+func (b *burnState) lookLocked(id uuid.UUID, key burnKey, t, l, lb, step int64, now time.Time) burnLook {
 	b.sweep(now)
-	cold := t - (l-1)*step
+	cold := burnLook{mode: readCold, from: t - (l-1)*step}
 	buf := b.bufs[id]
 	if buf != nil && buf.key != key {
 		b.dropLocked(id)
 		buf = nil
 	}
 	if buf == nil {
-		return readCold, cold, nil, 0
+		return cold
 	}
 	buf.used = now
 	buf.rw.RLock()
 	end, start, h := buf.end, buf.start, int64(len(buf.series))
 	buf.rw.RUnlock()
+	cold.h, cold.epoch = h, buf.epoch
 	switch {
 	case end == t:
-		return readNone, t, buf, h
+		return burnLook{mode: readNone, from: t, buf: buf, h: h, epoch: buf.epoch}
 	case t < end:
-		return readCatchUp, cold, buf, h
+		cold.mode = readCatchUp
+		return cold
 	case reconcilePoint(id, t) > buf.reconciled, end < t-l*step, (t-end)%step != 0:
-		return readCold, cold, buf, h
+		return cold
 	}
-	return readIncremental, max(start, end-(lb-1)*step), buf, h
+	return burnLook{mode: readIncremental, from: max(start, end-(lb-1)*step), buf: buf, h: h, epoch: buf.epoch}
 }
 
 // reserve takes n bytes of the budget for a read, first evicting other rules' buffers, least
@@ -368,8 +433,8 @@ func (b *burnState) reserve(id uuid.UUID, n int64, slot string) (*reservation, e
 	defer b.mu.Unlock()
 	if b.used+n > b.budget {
 		ids := make([]uuid.UUID, 0, len(b.bufs))
-		for oid := range b.bufs {
-			if oid != id {
+		for oid, ob := range b.bufs {
+			if oid != id && ob.pins == 0 {
 				ids = append(ids, oid)
 			}
 		}
@@ -404,8 +469,9 @@ func (b *burnState) scored(id uuid.UUID, res *reservation) {
 
 // finish ends a read's reservation once its answer is made and its decoded data is no longer
 // used: the reservation is released and, when target is still the rule's buffer, its held size
-// (its rings, drawn from the reservation) is counted in its place.
-func (b *burnState) finish(id uuid.UUID, res *reservation, target *burnBuf) {
+// (its rings, drawn from the reservation) is counted in its place. pinned is unpinned; a buffer
+// dropped while pinned stops being counted at its last unpin.
+func (b *burnState) finish(id uuid.UUID, res *reservation, target, pinned *burnBuf) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.used -= res.total
@@ -413,6 +479,14 @@ func (b *burnState) finish(id uuid.UUID, res *reservation, target *burnBuf) {
 		b.used += target.bytes - target.charged
 		target.charged = target.bytes
 		b.peak = max(b.peak, b.used)
+	}
+	if pinned != nil {
+		pinned.pins--
+		if pinned.pins == 0 && pinned.dropped {
+			b.used -= pinned.charged
+			pinned.charged = 0
+			b.orphans--
+		}
 	}
 	b.m.bytes.Set(float64(b.used))
 }
@@ -425,11 +499,20 @@ func (s *Source) dropBurn(id uuid.UUID) {
 }
 
 func (b *burnState) dropLocked(id uuid.UUID) {
-	if old, ok := b.bufs[id]; ok {
-		b.used -= old.charged
-		delete(b.bufs, id)
-		b.m.bytes.Set(float64(b.used))
+	old, ok := b.bufs[id]
+	if !ok {
+		return
 	}
+	delete(b.bufs, id)
+	if old.pins > 0 {
+		// An answer still reads it: it stays counted until the last unpin (finish).
+		old.dropped = true
+		b.orphans++
+		return
+	}
+	b.used -= old.charged
+	old.charged = 0
+	b.m.bytes.Set(float64(b.used))
 }
 
 // sweep drops the buffers unused for burnIdle, at most once a minute.
@@ -439,7 +522,7 @@ func (b *burnState) sweep(now time.Time) {
 	}
 	b.lastSweep = now
 	for id, buf := range b.bufs {
-		if now.Sub(buf.used) > burnIdle {
+		if buf.pins == 0 && now.Sub(buf.used) > burnIdle {
 			b.dropLocked(id)
 		}
 	}
@@ -518,6 +601,8 @@ func (b *burnState) installCold(id uuid.UUID, nb *burnBuf, now time.Time) bool {
 		b.dropLocked(id)
 	}
 	nb.used = now
+	b.epochs++
+	nb.epoch = b.epochs
 	b.bufs[id] = nb
 	return true
 }

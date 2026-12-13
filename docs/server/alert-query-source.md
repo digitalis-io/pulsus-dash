@@ -150,10 +150,20 @@ evicted, least recently used first, once; still short, nothing is sent (`ErrBurn
 (an upstream warning that long included), the 33rd label or the 4 097th byte of a series' label
 names and values, and the series past Se. Decoding stops there, at more than n samples, or at a
 body past its cap (`pulsusdb.IsBodyCap`), and a
-LogQL range sent with `result` before `resultType` is refused rather than buffered: `ErrBurnTooLarge`
-(kind `burn_too_large`), the buffer dropped. Buffers unused for an hour are dropped, swept at most
-once a minute. A mutex guards the map and the budget; reads run unlocked and install only when the
-key is unchanged and the installed end is older.
+LogQL range sent with `result` before `resultType` is refused rather than buffered (whenever
+`MaxBodyBytes` is set, even when `DataBody` is the lower limit): `ErrBurnTooLarge` (kind
+`burn_too_large`), the buffer dropped. Buffers unused for an hour are dropped, swept at most once
+a minute.
+
+**Concurrency.** A mutex guards the map and the budget; reads and scoring run unlocked. A tick first
+looks at the buffer only to size its reservation and pick its slot, and holds nothing while it waits
+for the slot. With the slot and the reservation taken it looks the buffer up again, revalidates it
+(the same key and install epoch, the same kind of read, and a reservation and slot that still
+cover it; otherwise it releases both and starts over, twice at most, then `ErrBurnBudget`) and
+pins it for the answer. Eviction and the idle sweep skip pinned buffers. A buffer dropped while
+pinned (a key change, a cold replacement, a refusal) leaves the map at once but stays counted until
+its last user unpins it, so memory an answer still reads is never outside the budget. An install
+happens only when the key is unchanged and the installed end is older.
 
 | Metric | Meaning |
 |---|---|
@@ -249,7 +259,7 @@ is not logged.
   `TestLogQuery`; the burn source's `TestBurnBuffer`, `TestBurnScopeChange`, `TestBurnLateSample`,
   `TestBurnHighCardinality`, `TestBurnLabelHeavy`, `TestBurnIncrementalNewSeries`,
   `TestBurnFullCapBody`, `TestBurnBudget`, `TestBurnPressure`, `TestBurnGapRecovery`,
-  `TestBurnConcurrent` and `TestBurnAnswer` (`burn_test.go`); `TestBurnDecodeCaps` (a 16 MiB string, 33 labels, 4 097 label bytes: each refused with a bounded allocation), `TestBurnReservationHeld` and `TestBurnBudgetConcurrent` (`burn_mem_test.go`); and `TestBurnLimitsConfig`.
+  `TestBurnConcurrent` and `TestBurnAnswer` (`burn_test.go`); `TestBurnDecodeCaps` (a 16 MiB string, 33 labels, 4 097 label bytes: each refused with a bounded allocation), `TestBurnReservationHeld`, `TestBurnBudgetConcurrent` and `TestBurnEvictionPinned` (an answer's pinned buffer survives eviction; a slot waiter whose buffer is evicted reads afresh; the count stays within the budget and no dropped buffer stays counted) (`burn_mem_test.go`); `TestBodyCapRefusesCaptureAboveDataBody` and `TestDecodeLimitsZeroUnchanged` (`internal/pulsusdb`); and `TestBurnLimitsConfig`.
 - Itests (`make itest`, PostgreSQL 15 and 16) over the corpus `wire/fixtures/alert-query/corpus.json`:
   `itest:rule-query-exec` (`TestRuleQueryPromRatio`, `TestRuleQueryLogQL`, `TestRuleQuery503Twice`,
   `TestRuleFanOutEquality`, `TestRuleFanOutAllNewValue`, `TestRuleLiteralAll`,

@@ -243,8 +243,11 @@ closes the group. Flushes after the window's end are not counted.
   `medianLeadMs` are null.
 - At most 50 000 ticks and 500 series: about 173 MB at 500 × 43 201 ticks, twice that with a
   change condition's past.
-- Only the threshold and absence kinds run; anomaly, SLO-burn and composite rules are
-  `unsupported` (`fromSpec`), and the hook returns no simulation.
+- The threshold, absence and SLO burn kinds have a core rule (`fromSpec`); anomaly and composite
+  rules are `unsupported` and the hook returns no simulation. The backtest of an SLO burn rule
+  needs its lead (history before the window, fetched once per data key) and the shard path, which
+  are #684 part 2; until then `burnData` and `windowOf` exist in the core ([SLO burn data](#slo-burn-data-684))
+  but the hook does not fetch a lead.
 
 `bench:backtest-drag` (`e2e/bench-backtest-drag.spec.ts`, Chromium) runs two workloads of
 `synthBacktest(578, 500, 43 201, noise)`, each prepared once, and reports `simulate + figures` for
