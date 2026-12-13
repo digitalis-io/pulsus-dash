@@ -473,7 +473,8 @@ line-600 in dark and light at 1118 × 240, line-50 dark at DPR 2, and line-50 da
 value range (the middle 40 % of the auto domain). Each page must render byte-equal on T1 and T2 and
 twice in a row, and the adapter must be llvmpipe at the Mesa version in `engine/tools.toml`.
 `golden:engine-overlay` (Part C2b) renders line-50 dark and light with a hover at the plot's centre
-column and a box band over 20–40 % of the plot (`line-50-{dark,light}-overlay.png`); T1 and T2
+column and a box band over 20–40 % of the plot (`line-50-{dark,light}-overlay.png`), the hovered
+line emphasised as the engine draws it (#535, #687); T1 and T2
 agree within mean ꟻLIP 0.001 (the overlay's coverage is analytic, not byte-equal across tiers).
 
 ```
@@ -1740,7 +1741,8 @@ Dawn SwiftShader adapter shows the same loss, which is why its WebGPU leg is rep
   probe build (below) `inputLog()` returns the records the worker decoded and `?ringStart=<u32>`
   starts the counters there. Probe frames are `ControlledFrame`s (Part C2a2): `wheel(n, x, y,
   init)` (returns `defaultPrevented`) and `pointer(n, type, x, y, o)` dispatch events on the
-  frame's canvas at canvas px, built as `test/engineHarness.ts` builds them; `commits(n)` and
+  frame's canvas at canvas px, built as `test/engineHarness.ts` builds them (a wheel holds `Alt`
+  unless `metaKey` or `ctrlKey` is given, so a time chart zooms; #324, #687); `commits(n)` and
   `brushes(n)` return its events; `fresh(o)` makes a frame, resolves with its first summary and
   disposes it (the engine's own layout for given inputs); `id(n)` is its engine id and
   `stats().enqueued` counts the Camera records probe frames enqueued. In the probe build,

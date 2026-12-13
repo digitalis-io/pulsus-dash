@@ -402,7 +402,8 @@ pub struct OverlayAt {
 }
 
 /// Renders a gallery page with the overlay the engine draws for `o` (plan #68 C2b): the pointer
-/// hover picked on the page's presentation (`dash-scene::hover`) and the box band; and with the
+/// hover picked on the page's presentation (`dash-scene::hover`) with its line's emphasis (#535)
+/// and the box band; and with the
 /// page `selection` (plan #68 C2c2: the emphasis and the interval band).
 #[allow(clippy::too_many_arguments)]
 pub fn render_page_overlay(
@@ -442,6 +443,15 @@ pub fn page_overlay_list(
         let h = o
             .hover
             .and_then(|(x, y)| hover_at(p, HoverAt::Pointer { x, y }));
+        // The hovered line's emphasis (#535), as the engine's 2D presentation draws it
+        // (`dash-core` `Frames`): wider over the others dimmed; a selection wins.
+        if let Some(key) = h
+            .as_ref()
+            .and_then(|h| h.lane.as_deref())
+            .and_then(|k| u64::from_str_radix(k, 16).ok())
+        {
+            dash_scene::emphasise_2d(&mut list, key, theme);
+        }
         list.items.push(overlay_item(p, h.as_ref(), o.box_x, theme));
     }
     list

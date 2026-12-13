@@ -27,7 +27,9 @@ async function openWorkspace(page: Page): Promise<{ dialog: Locator; ws: Locator
       if (b !== null) seen.push(b.style.opacity);
     }).observe(document.body, { attributes: true, subtree: true, childList: true });
   });
-  await button3d(page, ID).click();
+  // Bounded: where 3D is unavailable (the report-only WebGPU leg) the button stays disabled, and
+  // an unbounded click would wait out the test (#687).
+  await button3d(page, ID).click({ timeout: 20_000 });
   const dialog = page.getByRole('dialog');
   const ws = dialog.locator('[data-frame-id]');
   await expect(ws).toHaveAttribute('data-frame-ready', 'true', { timeout: 20_000 });
@@ -48,6 +50,9 @@ test.describe('e2e:colour-by (engine)', () => {
   test('e2e:colour-by: auto fades the bands bar in over the morph; the control switches', async ({
     page,
   }, info) => {
+    // Past the waits below (up to 68 s): a failure of the report-only WebGPU leg is then an
+    // error `leg` reports, not the test's timeout (#687).
+    test.setTimeout(120_000);
     await leg(info, async () => {
       await open(page, `${SET_3D}&workspace=1${tierOf(info).query}`);
       const { dialog, ws, ops } = await openWorkspace(page);

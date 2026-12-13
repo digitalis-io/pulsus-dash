@@ -13,7 +13,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import type { EventMarker, FrameSummary, HoverEvent, VisSpec } from '../src/engine/api.ts';
-import { colour } from '../src/styles/tokens.ts';
+import { colour, size } from '../src/styles/tokens.ts';
 import { decodePng, leg, tierOf, type Rgba } from './engine.ts';
 import { GALLERY_URL, open } from './helpers.ts';
 
@@ -197,21 +197,25 @@ const yOf = (s: FrameSummary, v: number): number => {
   return s.plot.y + (1 - (v - a.min) / (a.max - a.min)) * s.plot.height;
 };
 
+/** The threshold dash (#312: 4 px runs, 5 px gaps), from the tokens both renderers draw with. */
+const DASH = size['chart-dash'];
+const PERIOD = DASH + size['chart-dash-gap'];
+
 /**
  * The threshold of value `v` at row `round(y(v))·dpr`: `c` ink (±1 row) on every dash run
- * (`plot.x + 9k`, 5 px), and none in the gaps (4 px), away from the series' crossing at `cross`.
+ * (`plot.x + PERIOD·k`, `DASH` px), and none in the gaps, away from the series' crossing at `cross`.
  */
 function dashed(img: Rgba, s: FrameSummary, v: number, c: number[], cross: number): string[] {
   const r = Math.round(yOf(s, v)) * DPR;
   const right = s.plot.x + s.plot.width;
   const bad: string[] = [];
   const near = (x: number): boolean => Math.abs(x - cross) <= 4;
-  for (let start = s.plot.x; start < right; start += 9) {
-    for (let x = start; x < Math.min(start + 5, right); x++) {
+  for (let start = s.plot.x; start < right; start += PERIOD) {
+    for (let x = start; x < Math.min(start + DASH, right); x++) {
       if (near(x)) continue;
       if (![r - 1, r, r + 1].some((y) => ink(img, x * DPR, y, c))) bad.push(`run x=${String(x)}`);
     }
-    for (let x = start + 5; x < Math.min(start + 9, right); x++) {
+    for (let x = start + DASH; x < Math.min(start + PERIOD, right); x++) {
       if (near(x)) continue;
       if (ink(img, x * DPR, r, c)) bad.push(`gap x=${String(x)}`);
     }
@@ -219,11 +223,22 @@ function dashed(img: Rgba, s: FrameSummary, v: number, c: number[], cross: numbe
   return bad;
 }
 
-/** Any pixel of `c` ink in the plot. */
-function anyInk(img: Rgba, p: Plot, c: number[]): boolean {
+/**
+ * Any pixel of `c` ink in the plot, outside `skip` (CSS px boxes grown by 2 px: since #69 Part 1
+ * the engine draws the threshold labels, an off-scale line's included, in their state colour).
+ */
+function anyInk(img: Rgba, p: Plot, c: number[], skip: readonly Plot[] = []): boolean {
+  const skipped = (x: number, y: number): boolean =>
+    skip.some(
+      (b) =>
+        x >= (b.x - 2) * DPR &&
+        x <= (b.x + b.width + 2) * DPR &&
+        y >= (b.y - 2) * DPR &&
+        y <= (b.y + b.height + 2) * DPR,
+    );
   for (const y of rowsOf(p)) {
     for (let x = Math.floor(p.x * DPR); x < Math.ceil((p.x + p.width) * DPR); x++) {
-      if (ink(img, x, y, c)) return true;
+      if (!skipped(x, y) && ink(img, x, y, c)) return true;
     }
   }
   return false;
@@ -258,7 +273,13 @@ test.describe('e2e:engine-layer', () => {
           async () => {
             const img = await shot(page);
             return {
-              failing: anyInk(img, sp.plot, FAILING),
+              // The 40 line is not drawn; its label stays (#69 Part 1), outside the check.
+              failing: anyInk(
+                img,
+                sp.plot,
+                FAILING,
+                sp.thresholdLabels.map((l) => l.box),
+              ),
               watch: dashed(img, sp, 20, WATCH, cross).slice(0, 5),
             };
           },

@@ -21,7 +21,7 @@ import type {
 } from '../src/engine/api.ts';
 import { fy, valueLimits, zoomAbout, type Span } from '../src/engine/canvas2d/camera.ts';
 import { mulberry32 } from '../src/test/random.ts';
-import { decodePng, leg, liveCanvas, tierOf } from './engine.ts';
+import { decodePng, framesReady, leg, liveCanvas, tierOf } from './engine.ts';
 import { frame, GALLERY_URL, galleryReady, open, plotOf } from './helpers.ts';
 
 const T0 = Date.UTC(2026, 10, 19, 12);
@@ -32,6 +32,8 @@ const LINE: VisSpec = { kind: 'line', title: 'T', unit: { kind: 'none' } };
 const KEY = '00000000000000a1';
 /** A step inside a gesture must settle well before the 300 ms wheel-idle commit. */
 const STEP_MS = 250;
+/** The longest a probe frame's first settle may take (a loaded host's lavapipe takes < 5 s). */
+const SETTLE_MS = 30_000;
 
 interface ProbeSeries {
   key: string;
@@ -88,18 +90,37 @@ async function probePage(page: Page, info: TestInfo): Promise<void> {
       timeout: 30_000,
     });
   }
+  // #687: the gallery's own frames draw first. While they draw, a probe frame's presentation
+  // waits behind them on software GL (a settle of about 1 s), past the 300 ms wheel-idle commit.
+  await framesReady(page);
 }
 
-/** A probe frame, settled: its number and first summary. */
+/**
+ * A probe frame, settled: its number and first summary. A frame that never settles is an error
+ * after `SETTLE_MS`, not a hang: the report-only WebGPU leg (`engine-legs.json`) does not present,
+ * and `leg` reports a thrown error but not the test's timeout (#687).
+ */
 async function S(page: Page, o: Setup = {}): Promise<{ n: number; s: FrameSummary }> {
-  return page.evaluate(async (arg) => {
-    const p = (window as unknown as { __dashProbe: Probe }).__dashProbe;
-    const n = await p.frame(arg);
-    await p.settle(n);
-    const s = p.last(n);
-    if (s === null) throw new Error('no summary');
-    return { n, s };
-  }, frameArg(o));
+  return page.evaluate(
+    async ({ arg, ms }) => {
+      const p = (window as unknown as { __dashProbe: Probe }).__dashProbe;
+      const within = <T>(v: Promise<T>, what: string): Promise<T> =>
+        Promise.race([
+          v,
+          new Promise<T>((_, no) => {
+            setTimeout(() => {
+              no(new Error(`${what}: not within ${String(ms)} ms`));
+            }, ms);
+          }),
+        ]);
+      const n = await within(p.frame(arg), 'the probe frame');
+      await within(p.settle(n), 'its first settle');
+      const s = p.last(n);
+      if (s === null) throw new Error('no summary');
+      return { n, s };
+    },
+    { arg: frameArg(o), ms: SETTLE_MS },
+  );
 }
 
 /** Runs the acts on frame `n`, settles; the summary, the settle time and each wheel's prevention. */
@@ -194,8 +215,16 @@ const wheelAt = (p: { x: number; y: number }, init: Record<string, number | bool
 });
 
 /**
+ * Where the search for the plot's left edge starts: this many CSS px left of the plot. Since #69
+ * Part 1 the engine draws the value labels in the gutter, right-aligned `space.2 + chart-tick`
+ * (12 px) left of the plot, so their ink is never this close (#687).
+ */
+const EDGE_SLACK = 4;
+
+/**
  * The leftmost column with ink (`plotInk`'s rule: a channel sum differing > 24 from the row's
- * background, its first pixel) in the plot's rows of the probe canvas, device px.
+ * background, its first pixel) in the plot's rows of the probe canvas, device px, from
+ * `EDGE_SLACK` CSS px left of the plot (the value labels left of that are not the plot's).
  */
 async function leftInk(page: Page, s: FrameSummary, size: [number, number] = [800, 240]) {
   const shot = decodePng(
@@ -206,11 +235,12 @@ async function leftInk(page: Page, s: FrameSummary, size: [number, number] = [80
   );
   const dpr = await page.evaluate(() => devicePixelRatio);
   let left = Infinity;
+  const x0 = Math.max(0, Math.round((s.plot.x - EDGE_SLACK) * dpr));
   const y0 = Math.ceil(s.plot.y * dpr);
   const y1 = Math.min(shot.h, Math.floor((s.plot.y + s.plot.height) * dpr));
   for (let y = y0; y < y1; y++) {
     const bg = y * shot.w * 4;
-    for (let x = 0; x < Math.min(left, shot.w); x++) {
+    for (let x = x0; x < Math.min(left, shot.w); x++) {
       const i = (y * shot.w + x) * 4;
       const d =
         Math.abs((shot.px[i] ?? 0) - (shot.px[bg] ?? 0)) +
@@ -287,7 +317,7 @@ test.describe('e2e:engine-camera', () => {
             : mode === 1
               ? { deltaY: d, shiftKey: true }
               : mode === 2
-                ? { deltaY: Math.round(d), ctrlKey: true }
+                ? { deltaY: Math.round(d), altKey: true }
                 : { deltaY: d + 0.25, ctrlKey: true };
         s = await gstep(page, n, [wheelAt(p, init)]);
         expect(s.plot.x, `step ${String(k)}`).toBe(plot0.x);
@@ -561,9 +591,10 @@ test.describe('e2e:engine-camera', () => {
       const cy = box.y + plot.y + plot.height / 2;
       const url0 = page.url();
       await page.mouse.move(cx, cy);
-      await page.keyboard.down('Control');
+      // A time chart zooms with Alt (Ctrl + wheel is the browser's page zoom, #324).
+      await page.keyboard.down('Alt');
       await page.mouse.wheel(0, -300);
-      await page.keyboard.up('Control');
+      await page.keyboard.up('Alt');
       await expect.poll(() => page.url(), { timeout: 2_000 }).not.toBe(url0);
       const url1 = page.url();
       await galleryReady(page);

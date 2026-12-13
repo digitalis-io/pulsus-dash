@@ -514,6 +514,9 @@ test.describe('e2e:inspector (fake)', () => {
         }
         await toggle.click();
         await expect(frames[1] ?? page.locator('none')).toHaveAttribute('data-selection-keys', '');
+        // Off the legend row: a row under the pointer emphasises its line (#535), which the
+        // baseline, taken before the pointer came, does not have (#687).
+        await page.mouse.move(0, 0);
         for (const [k, f] of frames.entries()) {
           await expect
             .poll(async () => (await f.screenshot()).equals(none[k] ?? Buffer.alloc(0)), {

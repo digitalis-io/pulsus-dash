@@ -94,6 +94,7 @@ export interface ProbeWheel {
   readonly shiftKey?: boolean;
   readonly ctrlKey?: boolean;
   readonly metaKey?: boolean;
+  readonly altKey?: boolean;
 }
 
 /** A pointer or mouse event as `test/engineHarness.ts` builds it. */
@@ -513,9 +514,11 @@ export function createProbe(o: {
         deltaY: init.deltaY ?? 0,
         deltaMode: init.deltaMode ?? 0,
         shiftKey: init.shiftKey ?? false,
-        // A time chart zooms only with Ctrl/⌘ held: Ctrl unless set (or ⌘ is).
-        ctrlKey: init.ctrlKey ?? init.metaKey !== true,
+        // A time chart zooms only with Alt/⌘ held or a pinch (#324): Alt unless ⌘ or Ctrl is
+        // given. Ctrl with a whole-px delta is the browser's page zoom; a fractional one a pinch.
+        ctrlKey: init.ctrlKey ?? false,
         metaKey: init.metaKey ?? false,
+        altKey: init.altKey ?? (init.metaKey !== true && init.ctrlKey === undefined),
         bubbles: true,
         cancelable: true,
       });

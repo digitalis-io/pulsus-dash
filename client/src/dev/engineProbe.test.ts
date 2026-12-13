@@ -260,3 +260,47 @@ describe('__dashProbe settle (plan #68 C2a1 §3.4)', () => {
     expect(probe.last(n)).toEqual(SUMMARY);
   });
 });
+
+describe('__dashProbe wheel (#687)', () => {
+  it('builds its wheel as test/engineHarness.ts does: Alt by default, Ctrl only when asked', async () => {
+    const { ring, frames, probe } = setup();
+    const p = probe.frame({
+      spec: SPEC,
+      series: [{ key: '00000000000000aa', t: [0, 10], v: [1, 1] }],
+      w: { fromMs: 0, toMs: 10 },
+      size: [300, 150],
+    });
+    await flush();
+    const [A] = frames;
+    if (A === undefined) throw new Error('no frame');
+    A.created(ring);
+    A.handle({ t: 'a11y', id: A.id, ev: SUMMARY });
+    const n = await p;
+    applied(A, 3);
+    drawn(A, 3, 3);
+    // The worker's stage of that presentation: the camera can act on the plot.
+    A.handle({
+      t: 'stage',
+      id: A.id,
+      rseq: 3,
+      stage: { plot: SUMMARY.plot, domain: { min: 0, max: 2 }, labelW: 20, pickCount: 0 },
+    });
+    const seen: { alt: boolean; ctrl: boolean; meta: boolean }[] = [];
+    document.querySelector('canvas')?.addEventListener('wheel', (e) => {
+      seen.push({ alt: e.altKey, ctrl: e.ctrlKey, meta: e.metaKey });
+    });
+    // A mouse notch with no modifier given zooms the time chart (Alt, #324): consumed.
+    expect(probe.wheel(n, 150, 75, { deltaY: -100 })).toBe(true);
+    // ⌘ zooms on its own; Ctrl with a fractional delta is a trackpad pinch: consumed.
+    expect(probe.wheel(n, 150, 75, { deltaY: -100, metaKey: true })).toBe(true);
+    expect(probe.wheel(n, 150, 75, { deltaY: -2.5, ctrlKey: true })).toBe(true);
+    // Ctrl with a whole-px delta is the browser's page zoom: left to the page (last: it latches).
+    expect(probe.wheel(n, 150, 75, { deltaY: -100, ctrlKey: true })).toBe(false);
+    expect(seen).toEqual([
+      { alt: true, ctrl: false, meta: false },
+      { alt: false, ctrl: false, meta: true },
+      { alt: false, ctrl: true, meta: false },
+      { alt: false, ctrl: true, meta: false },
+    ]);
+  });
+});
