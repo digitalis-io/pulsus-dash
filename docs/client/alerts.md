@@ -288,7 +288,9 @@ The worker reads no text catalogue: it returns numbers only (`ci:worker-allowlis
 
 **Freshness (§4.1a).** `LiveSim` (`src/pages/board/backtestLive.ts`) holds the committed rules and a
 handle's live override per rule id over one engine. A move runs the rules with the live rule and
-renders nothing; the shown result is swapped in the animation frame after the engine publishes one.
+renders nothing; the shown result is swapped in the animation frame after the engine publishes one,
+and renders only the lanes, their table and the figures (each subscribes on its own; the chart and
+its edit layer do not re-render).
 Per rule id the shown result is **current** when its rule key is the wanted one (the live rule's,
 else the committed rule's), else **updating**: the figures, lanes and lane table are drawn at
 `opacity-updating` (0.45) with `aria-busy` and `data-fresh="updating"`, so one value's figures never
