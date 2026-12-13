@@ -1187,12 +1187,12 @@
   font-variant-numeric: tabular-nums;
 }
 
-.burnRow > button,
-.burnTimes {
+.burnRow > button {
   margin-top: var(--space-5);
 }
 
 .burnTimes {
+  padding-top: var(--space-6);
   color: var(--text-muted);
   font-family: var(--font-mono);
 }
