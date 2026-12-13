@@ -311,9 +311,11 @@ threshold lines. **Re-sync to vn** saves the new version; the board's ≠ goes a
   cover the query, the rule is managed from its source, or the chart uses a variable the rule does
   not bind. A failure with no answer says "Couldn't re-sync." with **Try again**.
 
-**Esc** or **Cancel** closes the window without changing anything. Whether the rule would have
-fired before and after is added to the previews by
-[#673](https://github.com/digitalis-io/pulsus-dash/issues/673). The panel badges, alert lines and alert lanes are
+Under each preview, the rule's backtest over the last 7 days on its own schedule says what it would
+have done before and after: **Would have fired**, **Matched incidents**, **Pages / month** and
+**Median lead** ([the backtest on the chart](#the-backtest-on-the-chart)).
+
+**Esc** or **Cancel** closes the window without changing anything. The panel badges, alert lines and alert lanes are
 [#526](https://github.com/digitalis-io/pulsus-dash/issues/526); making and editing a rule on the
 chart is described in [alerts on panels](#alerts-on-panels). A rule written in the
 [rule editor](#writing-a-rule-in-the-app) is pinned to a chart, or detached from one, by saving it
@@ -1093,8 +1095,57 @@ was saved but you can no longer see it (your access changed), the window says "S
 longer have access to view it". A reload forgets a save whose answer was lost: check the rules
 list.
 
-The backtest drawn on the chart, dragging the threshold, the alert lanes and switching between a
-panel's rules come next ([#673](https://github.com/digitalis-io/pulsus-dash/issues/673)).
+### The backtest on the chart
+
+The alert window's chart is the rule's **backtest**: the rule's condition query over the last 1, 7
+or 30 days (7 by default, ending when you opened the window), and what the rule would have done.
+
+- **The chart.** A line or bars panel keeps its own look (style, unit, axes, display thresholds).
+  Any other kind (a stat, a gauge, a heatmap, a table…) is shown as a line in the panel's colours
+  and unit, captioned **Backtest shown over time**: those views have no value axis over time to
+  carry the alert line. While the backtest loads you see the panel's own chart. A window too long
+  for the rule's interval (more than 50 000 steps; 30 days at 30 s) cannot be chosen. With more
+  than 500 series, the first 500 are simulated, and the chart says so.
+- **The alert line.** The rule's threshold is a solid line in its severity's colour with a chip at
+  the right ("⚠ SEV2 > 1.8 s · 5m"); a range has two lines and a band between them. Drag the notch
+  at the right end to move it; it moves in steps of a hundredth of the axis's range. Or focus the
+  notch (Tab) and press ↑ or ↓: each press moves it by exactly 1 % of the axis's range, Shift by
+  10 %. Esc during a drag puts it back. Letting go (or each key) sets the threshold in the drawer, so
+  **Save rule** saves it and **Esc** drops it. The axis never moves with the line.
+- **The lanes.** Under the chart, **Fired** shows when the saved rule actually fired in the window
+  (Unknown hatched; "The rule's firing history could not be read" if it cannot be read), and
+  **Would fire** when it would have fired at the line's value, hatched, with ⚠ at each start. A
+  screen reader reads them as the table "Alert lane".
+- **The figures.** In the drawer: **Would have fired · 12** (in the severity's colour), **Matched
+  incidents · 2/2**, **Pages / month · 3.4** and **Median lead · 4m**. A figure that cannot be known
+  shows "—": matched incidents and lead time while there is no incident history ("No incident
+  history to match against"), and pages while the routing is still being read.
+- **While you drag.** The figures and lanes follow the line without asking the server again: only
+  a change of the query, its interval or filters, or the window reads again; the threshold, For,
+  keep firing, severity, routing and notifications are simulated in the browser. Until the result
+  for the value you are on is ready, the figures and lanes are dimmed ("updating"); they never show
+  another value's numbers as current. A screen reader hears the new figures once, half a second
+  after you stop.
+- **Switching rules.** When the panel has linked rules, **Rule** in the drawer lists them (and New
+  alert). With unsaved changes it asks "Discard changes to ‹title›?" (**Keep editing**,
+  **Discard and switch**).
+- **When it cannot run.** "The backtest could not run" (the read or the simulation failed: Save
+  still works), "The query answered no series in this window", and for anomaly, SLO and composite
+  rules "No backtest for this condition yet".
+
+**Promote** shows the same chart for the chosen query, with one line and one lane per checked step
+("failing above 95 %"), each draggable on its own, and "would fire n×" beside each step.
+
+**Drag to create.** On a board's line or bars panel with display thresholds, hover the chart (or
+Tab to it) to see a hollow notch at the right end of each threshold. Drag it, or focus it and press
+↑ or ↓, to move a dashed copy; let go or press Enter to be asked **Create alert at 1.7 s**, which
+opens the alert window with a threshold at that value in the thresholds' direction. Esc or Cancel
+drops it. The board itself is never changed. Where Add alert is refused (unsaved board, a log list,
+variables loading), Create is disabled with the reason. Not in Edit mode.
+
+**Limits.** At most 50 000 steps and 500 series per backtest. Large backtests (over 500 000 series ×
+steps) run in up to four background workers; the page then needs its normal security headers (a
+copy of the data is kept per worker without them, using about twice the memory).
 
 ## Test sends
 
@@ -1216,7 +1267,7 @@ here.
 | Evaluation watchdog and pipeline meta-alerts to the fallback contact point | available ([when alerting itself fails](#when-alerting-itself-fails)) |
 | Heartbeat (dead-man's switch), per organisation and for the deployment | available ([the heartbeat](#the-heartbeat-a-dead-mans-switch)) |
 | The alert pack (self-alerts on leader and clock problems) | coming, [#659](https://github.com/digitalis-io/pulsus-dash/issues/659) |
-| Backtest | coming, [#578](https://github.com/digitalis-io/pulsus-dash/issues/578) |
+| Backtest | available on the chart ([the backtest on the chart](#the-backtest-on-the-chart)); in the standalone editor, [#627](https://github.com/digitalis-io/pulsus-dash/issues/627) |
 | Link states, the Unlinked and Drifted filters, and the pin, drift and re-sync API | available ([link states](#link-states)) |
 | Drift, Compare and Re-sync screens | available ([drift, Compare and Re-sync](#drift-compare-and-re-sync)) |
 | SLO burn conditions: author, evaluate, notify | available ([SLO burn conditions](#slo-burn-conditions)) |
@@ -1225,7 +1276,7 @@ here.
 | Linked rules on board panels: badge, list, menu, Inspector, detach | available ([alerts on panels](#alerts-on-panels)) |
 | The alert line, lanes, ⚠/✓ marks and problem series on panel charts | coming, [#526](https://github.com/digitalis-io/pulsus-dash/issues/526) |
 | Authoring on the chart: Add alert, Create alert from the Inspector (boards and Explore), Promote thresholds, Edit in the panel's window | available ([making an alert on a panel](#making-an-alert-on-a-panel)) |
-| The backtest on the chart, the threshold handle, lanes and the rule switcher | coming, [#673](https://github.com/digitalis-io/pulsus-dash/issues/673) |
+| The backtest on the chart, the threshold handle, lanes, the rule switcher, drag to create, and the Re-sync figures | available ([the backtest on the chart](#the-backtest-on-the-chart)) |
 | Drift, Compare and Re-sync on the chart | available ([drift, Compare and Re-sync](#drift-compare-and-re-sync)) |
 | Rules list and the standalone rule editor: conditions, preview at the rule's step, labels, annotations, notifications, pin and detach | available ([writing a rule in the app](#writing-a-rule-in-the-app)) |
 | Backtest figures in the editor, alert line and lane, pin as a new panel | coming, [#627](https://github.com/digitalis-io/pulsus-dash/issues/627) |

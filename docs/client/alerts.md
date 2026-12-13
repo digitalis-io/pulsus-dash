@@ -5,8 +5,10 @@ Explore's **Create alert**. How to use them is in [Alerting](../user/alerting.md
 the routes they call are the [alert rules API](../server/alert-rules-api.md), its
 [rule preview](../server/alert-rules-api.md#rule-preview) and the
 [contact points API](../server/contact-points.md). The [backtest](#backtest)'s fetch, simulation and
-figures are built (#578); Part B ([#627](https://github.com/digitalis-io/pulsus-dash/issues/627)) and
-#673 draw them in the editor, with the alert line and lane, and pin as a new panel.
+figures are built (#578) and drawn on the panel's chart in the alert window, with the draggable
+alert line and the lanes ([#673](#the-backtest-on-the-chart-673)); Part B
+([#627](https://github.com/digitalis-io/pulsus-dash/issues/627)) draws them in the standalone
+editor and pins as a new panel.
 
 Designs: ALR-088, ALR-099, ALR-100 and ALR-101 (subsets) and ALR-102 (all but the Unlinked and
 Drifted facets, #579) in
@@ -150,12 +152,25 @@ The backtest (#578; ALR-005, ALR-006, ALR-011; [T16](../../designs/technical/T16
 §4.5) shows what the rule being written would have done over a past window: the server reads the
 condition query's series once, and the browser simulates the rule over them for every change of
 threshold, `for` or policy, with no round trip. The routes are the
-[backtest routes](../server/alert-rules-api.md#backtest). The editor's drawing of it (markers,
-spans, the figures card and the drag) is #673 and #627; the hook below is what they call.
+[backtest routes](../server/alert-rules-api.md#backtest). The alert window draws it on the panel's
+chart ([below](#the-backtest-on-the-chart-673)); the standalone editor's drawing is #627.
+
+Three hooks (`src/alerts/backtest.ts`):
+
+- `useBacktestData(draft, ownerTeam, ruleUid, window, opts?)`: the fetch, the join, the context and
+  the figures' context (`figuresContext`), the draft's core rule (`rule`) or why there is none
+  (`problem`: `invalid`, or `unsupported` for a kind the core cannot simulate). `opts.preview`
+  overrides `previewDraft(draft)` in the data key and the chunk body (the Re-sync cards pass each
+  spec's own `specPreviewDraft`, so each query keeps its language).
+- `useBacktestSim(data, figuresContext)`: the simulation engine of the data
+  ([the shard pool](#the-shard-pool-673)), made by an effect when the data arrives and disposed
+  when it changes or the caller unmounts; a new figures context re-merges without simulating.
+- `useBacktest(draft, ownerTeam, ruleUid, window, opts?)`: the two composed, running the rule as
+  `draft`; its `figures` are only ever the current rule's (null until they are computed).
 
 ### Fetch and join
 
-`useBacktest(draft, ownerTeam, ruleUid, window)`:
+`useBacktestData(draft, ownerTeam, ruleUid, window)`:
 
 | Step | What happens |
 |---|---|
@@ -164,7 +179,7 @@ spans, the figures card and the drag) is #673 and #627; the hook below is what t
 | Grid | a draft (`ruleUid` null) reads on the epoch grid; a saved rule on its evaluator's offset grid, which the server computes from the rule's id. A draft's grid can therefore shift once the rule is saved |
 | Retries | a 429 is retried once after min(Retry-After, 5 s); any other error fails the backtest and aborts the chunks in flight. The query's signal aborts every chunk when the key changes or the component unmounts |
 | Zero-tick chunk | `{ticks: 0}` (the server's `X-Pulsus-Ticks: 0`) is a no-op in the join; when every chunk is one, the backtest is `noData` |
-| Join | after every chunk: `startMs` is the first non-empty chunk's start and a point's index `(t − startMs) / interval`; series by key in first-seen order, at most 500 (more, or a server cut, is `truncated`); each a NaN-filled `Float64Array` of every tick |
+| Join | after every chunk: `startMs` is the first non-empty chunk's start and a point's index `(t − startMs) / interval`; series by key in first-seen order, at most 500 (more, or a server cut, is `truncated`); each a NaN-filled `Float64Array` of every tick, on a `SharedArrayBuffer` when the page is cross-origin isolated (`crossOriginIsolated`, the app's headers) so the shard workers read it in place, else on an `ArrayBuffer` |
 | Past | a change condition fetches the same chunks again with `pastMs = over`; `past[i]` is the past series of the same key at index `i` (none: NaN) |
 | Context | `useBacktestContext` posts every joined series' labels in order, then `{}` last (the placeholder, routed on the rule's labels alone), with the owner team, title, severity, rule labels and window; it needs a title |
 | States | `status` is `idle`, `loading`, `tooManyTicks`, `noData`, `error` (the data's), then `contextLoading` or `contextError` while the context is not answered or has failed (a failed background refetch included, whose earlier answer is then not used; the failure in `error`), else `ready`. Until the context answers, and when it is not asked (no title), the figures that need it are null: `pagesPerMonth`, `matched`, `incidents`, `medianLeadMs`; `fired`, the markers and spans are shown from the simulation alone |
@@ -173,8 +188,9 @@ Keys: the data `['backtest', binding, canonicalJson(previewDraft(draft)), ownerT
 window]`, the past the same plus `over`, the context `['backtestContext', binding, ownerTeam,
 ruleUid, window, title, severity, sha256(canonicalJson(rule labels)), sha256(canonicalJson(every
 series' labels, in order))]` (`contextKey`). `binding` is the draft's tenant (empty for the
-default), so two bindings never share an entry. The data is prepared once (`prepare`); the
-simulation and the figures run again per rule change.
+default), so two bindings never share an entry. A change of the threshold, `for`, keep firing,
+severity, routing or notify is not in a key: it runs the engine again, with no request. The query,
+its interval and filters, the binding and the window are: a change reads again.
 
 ### Simulation
 
@@ -244,18 +260,62 @@ closes the group. Flushes after the window's end are not counted.
 - At most 50 000 ticks and 500 series: about 173 MB at 500 × 43 201 ticks, twice that with a
   change condition's past.
 - The threshold, absence and SLO burn kinds have a core rule (`fromSpec`); anomaly and composite
-  rules are `unsupported` and the hook returns no simulation. The backtest of an SLO burn rule
+  rules are `unsupported` and the hooks run nothing; the drawer shows a saved SLO burn rule as unsupported until then. The backtest of an SLO burn rule
   needs its lead (history before the window, fetched once per data key) and the shard path, which
   are #684 part 2; until then `burnData` and `windowOf` exist in the core ([SLO burn data](#slo-burn-data-684))
   but the hook does not fetch a lead.
 
-`bench:backtest-drag` (`e2e/bench-backtest-drag.spec.ts`, Chromium) runs two workloads of
-`synthBacktest(578, 500, 43 201, noise)`, each prepared once, and reports `simulate + figures` for
-60 thresholds to `test-results/bench/bench-backtest-drag.json`: `clean` (noise 0.01, thresholds
-crossed cleanly), whose p95 target is under 16 ms on the reference lab's machine (b), and `noisy`
-(±0.5, every crossing chatters), report-only, which records how the cost grows with frequent
-crossings. Both are report-only on shared hosts (T05-006); the gate has not yet been measured on
-machine (b).
+### The shard pool (#673)
+
+`createSimEngine(data, env?)` (`src/alerts/sim/pool.ts`) returns the engine every backtest view
+runs through:
+
+| | |
+|---|---|
+| Main thread | at or below `MAIN_THREAD_SAMPLES` (500 000 series × ticks): one synchronous `simulateShard` per rule, no worker |
+| Pool | above it, min(`MAX_WORKERS` = 4, series, max(1, ⌊`hardwareConcurrency` / 2⌋)) shard workers (`spawnAppWorker('backtest')`, `src/alerts/sim/backtest.worker.ts`); shard i holds the series [⌊i·S/k⌋, ⌊(i+1)·S/k⌋), shard 0 also the placeholder |
+| Load | each shard gets its series once: the SharedArrayBuffer views (no copy) on a cross-origin-isolated page, else structured-clone copies (the memory twice: about 346 MB at 500 × 30 d). Each answers its presence; the OR of all goes to shard 0, which steps the placeholder on it (`withPresence`). Runs asked before that wait |
+| Run | `run(rules)` posts the rules (`{id, rule}`: `draft`, or `step:<i>` per promote row) to every shard; each answers per rule its spans, markers and outbox records as flat `Float64Array`s (transferred); the main thread merges them (`mergeFigures`: spans and markers concatenated in shard order, the outbox merged by time then shard) into figures equal to one whole simulation's |
+| Latest wins | while a run is in flight only the newest request waits (the others are dropped); a request equal to the last is a no-op. Every result (`SimResult`) carries per rule id the `ruleKey` (canonical JSON of the core rule) it was computed for |
+| Reuse | a shard keeps each rule id's last rule and per-instance records (`ShardCache`). When only a threshold bound (`value`, `low`, `high`) moved, a series is re-stepped only if one of its 64-tick blocks has its least value ≤ the moved interval's top and its greatest ≥ its bottom; the placeholder is reused. Any other change re-steps everything |
+| Context | `setContext(ctx)` re-merges the last parts (routing, history, notify): no simulation |
+| Chart | `frame()` resolves the decimated series once (each shard decimates its own): per bucket of ⌈n / `DECIMATE_BUCKETS`⌉ ticks (2 000 buckets), each finite run's least and greatest value at their own ticks, and a NaN point at the first tick of every NaN run, so no line joins across missing data (≤ 4 000 points a series without gaps) |
+| Failure | a worker that fails, answers `error` or cannot start puts the engine in `error`: no silent fallback to the main thread (T03-026); the view says "The backtest could not run" and Save still works |
+| Lifetime | one engine per joined data; `dispose()` terminates its workers, and any later message (or one of another generation) is dropped |
+
+The worker reads no text catalogue: it returns numbers only (`ci:worker-allowlist`'s
+`worker-catalogue`).
+
+**Freshness (§4.1a).** `LiveSim` (`src/pages/board/backtestLive.ts`) holds the committed rules and a
+handle's live override per rule id over one engine. A move runs the rules with the live rule and
+renders nothing; the shown result is swapped in the animation frame after the engine publishes one.
+Per rule id the shown result is **current** when its rule key is the wanted one (the live rule's,
+else the committed rule's), else **updating**: the figures, lanes and lane table are drawn at
+`opacity-updating` (0.45) with `aria-busy` and `data-fresh="updating"`, so one value's figures never
+show as another's. One polite announcement ("Would have fired · n") follows 500 ms after the last
+change once current; none during a drag.
+
+**Tests.** `unit:shard parity` (`src/alerts/sim/shard.test.ts`): the 400 cases of
+`prop:backtest-sim-equivalence` over 1–4 shards with incident history, routing and notify on and
+off deep-equal one simulation's figures; a 30-step drag with one cache equals uncached shards.
+`src/alerts/sim/pool.test.ts`: latest-wins over fake workers that answer when told, the limit, the
+shard ranges and a failed spawn. `e2e:backtest-pool-isolation` (`e2e/backtest-pool.spec.ts`): the
+harness's pool on real workers, isolated and with COOP/COEP stripped, equals the main thread for 20
+thresholds.
+
+`bench:backtest-drag` (`e2e/bench-backtest-drag.spec.ts`, Chromium, the Vite dev server) drags the
+alert line of the harness `/t/demo/dev/backtest-drag` (the backtest chart and figures over
+`synthBacktest(578, 500, n, noise)` in SharedArrayBuffers, the real pool) one mouse move a frame for
+2 s in three workloads: clean 30 d (43 201 ticks), clean 7 d (10 081) and noisy 30 d (noise 1, every
+crossing chatters). The harness's probe (`window.backtestProbe`) records each change's rule key,
+input time and the frame its handle drew it in, and each result painted as current with its frame
+and the handle's key then. It writes the lag (frames and ms), the coalesced changes and the rAF gaps
+to `test-results/bench/bench-backtest-drag.json`. Every run fails if a frame paints as current a
+key other than the handle's, on fewer than 60 changes, or if nothing fires. With
+`BACKTEST_BENCH_GATE=enforce` (the reference lab's machine (b), T05-006) the clean workloads must
+paint every change current within one frame of its handle frame (p100), coalesce none, and keep the
+rAF gap's p99 ≤ 22.2 ms; the noisy one's lag and coalesced count are report-only, its rAF gap
+enforced.
 
 ## Saving, links and conflicts
 
@@ -463,8 +523,8 @@ rule's single query ref) there is none. Part B draws them.
 Alerts are made and edited on a board panel, and from the Inspector on a board or in Explore. How
 to use them is in [Alerting](../user/alerting.md#alerts-on-panels); the routes are the create, the
 save and the [batch create](../server/alert-rules-api.md#batch-create). The backtest drawn on the
-chart, the threshold handle, the lanes and the rule switcher are
-[#673](https://github.com/digitalis-io/pulsus-dash/issues/673); drift, Compare and Re-sync are
+chart, the threshold handle, the lanes, the rule switcher and drag-to-create are
+[below](#the-backtest-on-the-chart-673); drift, Compare and Re-sync are
 [below](#drift-compare-and-re-sync-674). Designs: ALR-010, ALR-089, ALR-090,
 ALR-095 (the drawer, Save and Esc) in [07 Alerting](../../designs/product/07-alerting.md); T16-031
 and §4.17 (promotion, the inline editor) in [T16](../../designs/technical/T16-alert-evaluator.md);
@@ -544,6 +604,79 @@ and the owner team. **Create alerts (n)** (**Choose at least one threshold** wit
 `promoteSpecs` through `createAlertRules(specs, key)` under the same `useSubmission`; done
 announces "‹n› alerts created"; a 400's `/rules/<i>/spec…` message shows under the i-th checked
 row.
+
+## The backtest on the chart (#673)
+
+The alert window's chart is the rule's backtest, edited in place (ALR-095, ALR-011, ALR-090,
+VIZ-059; [T16](../../designs/technical/T16-alert-evaluator.md) §4.17 and §4.5.1,
+[T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md) T27-013 (d)). How to use it
+is in [Alerting](../user/alerting.md#the-backtest-on-the-chart).
+
+| Path | What it holds |
+|---|---|
+| `src/alerts/sim/{types,shard,pool,decimate}.ts`, `backtest.worker.ts` | the shard part, `ruleKey`, `simulateShard`, `ShardCache`, `mergeFigures`, the engine and its worker protocol, the decimation ([the shard pool](#the-shard-pool-673)) |
+| `src/charts/valueY.ts`, `ValueHandle.tsx` | the value axis both ways and the handle ([charts](charts.md#the-value-handle-and-the-overlay-layer-673)) |
+| `src/pages/board/backtestLive.ts` | `LiveSim` and `useLiveSim`: committed rules, live overrides, the shown result and its freshness |
+| `src/pages/board/backtestView.ts` | `backtestKind`, `backtestFrame`: the panel's kind, or a captioned line |
+| `src/pages/board/BacktestChart.tsx`, `BacktestFigures.tsx`, `Backtest.module.css` | the chart with its edit layer, lanes and text table; the four figures (`FigureCells`, shared with the Re-sync cards) |
+| `src/pages/board/RuleSwitcher.tsx`, `ThresholdDragLayer.tsx` | the drawer's rule switcher; drag-to-create on board panels |
+| `src/dev/BacktestDragHarness.tsx` | the dev harness of `bench:backtest-drag` and `e2e:backtest-pool-isolation` (dev and stub builds only) |
+
+**The chart.** `BacktestChart` draws the engine's decimated series through `ChartFrame` over 1, 7
+or 30 days (7 by default) ending when the window opened, floored to the rule's interval; a span over
+50 000 ticks at the interval is disabled. Line and bars panels (an `auto` panel: its resolved kind,
+read from the panel's run) keep their kind and their style, unit, axes, field formats and display
+thresholds (`seriesFrameView`); any other kind is drawn as a line in the panel's unit and colours
+with the caption "Backtest shown over time". While the data loads the panel's own chart shows,
+`aria-busy`. More than 500 series says "The first 500 series are simulated".
+
+**The edit layer.** `ChartFrame`'s `overlay` places a DOM layer over the line's or bars' plot in 2D
+(`data-backtest-layer` is the plot's box): per rule its 1.5 px solid alert line in the severity's
+health colour with a `ValueHandle` per bound and a chip ("⚠ SEV2 > 1.8 s · 5m", `ruleChip`); a
+range rule two lines and the band between at `opacity-alert-band`; a change or no-data rule none.
+A move runs the rules live; the release (or each key) commits the value to the draft
+(`condition.value` as text), so `dirty`, Save and Esc behave as for any edit.
+
+**Lanes.** Under the plot, 12 px labelled rows: **Fired** (an edited rule: its spans of the window
+from `getBoardAlertOverlays`, firing solid and unknown hatched; a failed read hides the row and says
+"The rule's firing history could not be read") and one **Would fire** row per rule (its spans over
+every series unioned and merged per pixel, hatched, a ⚠ notch at most once a pixel at the onsets),
+the paths written through refs. A hidden table "Alert lane" lists each row's spans in the board's
+zone, at most 50 a row then "and n more", only while current.
+
+**The drawer.** Above the fields: `RuleSwitcher` (a kit `Select` of `usePanelAlerts(panelId)` and
+New alert; a clean draft `open`s the other rule's window, a dirty one asks "Discard changes to
+‹title›?" with Keep editing and Discard and switch; disabled while a save is frozen), then
+`BacktestFigures`: "Would have fired · 12" (in the health colour), "Matched incidents · 2/2", "Pages
+/ month · 3.4", "Median lead · 4m"; a figure not known says "—", with "No incident history to match
+against" while #678 is open, and pages are busy while the context loads. The states: "Running the
+backtest…", "The query answered no series in this window", "The backtest could not run", "No
+backtest for this condition yet" (a saved anomaly, SLO-burn or composite rule), and the tick limit.
+
+**Promote.** `PromoteThresholdsDialog` draws one `BacktestChart` of the chosen ref (one read, one
+engine) with one rule per checked row (`step:<i>`, the dialog's For): its alert line and handle (a
+drag moves that row's value, and its title, only), its own lane "‹label or state› ‹op› ‹value›" in
+step order (no merging; the host grows 12 px a lane), and "would fire n×" on the row.
+
+**Re-sync cards.** Each of `LinkDriftDialog`'s before and after cards shows `FigureCells` of
+`useBacktest(draftFromSpec(spec), ownerTeam, uid, 7 d, {preview: specPreviewDraft(spec)})`: the
+head's spec and `resyncedSpec` (each query in its own language), on the rule's grid.
+
+**Drag-to-create.** On a board's line or bars panel with display thresholds, alerting on and the
+board not in Edit mode, `ThresholdDragLayer` (through the panel chart's `overlay`) puts a
+`ValueHandle kind="display"` on each step, in the tab order after the crosshair target and shown on
+hover and focus. Keys or a drag move a dashed ghost and its chip; the release or Enter opens a
+popover "Create alert at 1.7 s" / Cancel. Create calls `open({kind: 'create', panelId, threshold:
+{value, op: direction}})`, which seeds the window at that value and comparison (`AlertSeed.op`); Esc
+drops the ghost. The board spec never changes. Where `addAlertBlock` refuses, Create is disabled with
+the reason.
+
+**Tests.** `src/charts/valueY.test.ts`, `ValueHandle.test.tsx` (exact key steps, clamping, a drag's
+live values and one commit, Esc); `src/pages/board/BacktestChart.test.tsx` (freshness, the lane
+table, the kinds and caption, the Fired row); `PanelAlertEditor.test.tsx` (drag to 1.8 with no new
+read and Save, `for` with no read, the window and the states); `PromoteThresholdsDialog.test.tsx`,
+`ThresholdDragLayer.test.tsx`, `RuleSwitcher.test.tsx`, `LinkDriftDialog.test.tsx` (the cards'
+figures and their chunk drafts); `e2e:alert-drawer-backtest`.
 
 ## Drift, Compare and Re-sync (#674)
 

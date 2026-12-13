@@ -285,6 +285,15 @@ fenced transaction per deadline (about 70 groups per second at 20 000 groups). A
 `dash_alerting_outbox_pending` and `dash_alerting_dispatch_flush_lag_seconds`; its capacity bench is
 [#591](https://github.com/digitalis-io/pulsus-dash/issues/591).
 
+**Backtests.** A backtest reads its window once through the backtest routes (at most 3 chunks in
+flight per backtest, on the interactive lane, never the alerting lane); dragging the threshold, or
+changing For, severity, routing or notifications, is simulated in the browser and reads nothing.
+Above 500 000 series × steps the browser simulates in up to four background workers. They share the
+data only on a cross-origin-isolated page: keep the server's `Cross-Origin-Opener-Policy` and
+`Cross-Origin-Embedder-Policy` headers through any proxy, or each worker holds a copy (about twice
+the browser memory, near 350 MB for 500 series over 30 days at 1 minute)
+([client alerts](../client/alerts.md#the-shard-pool-673)).
+
 **Postgres.** Per replica, up to `postgres.pool_max` (default 32) connections on the main URL and
 five on the lease URL.
 
