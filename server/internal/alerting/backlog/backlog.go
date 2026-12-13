@@ -1,7 +1,7 @@
 // Package backlog measures the alerting backlog on every process (ADR-0073 §11, T16-039, #580):
 // the outbox events the dispatcher has not ingested and the unfinished delivery jobs, over every
-// organisation. It runs whether delivery and dispatch are enabled or not, leader or not, so a
-// backlog that nothing consumes is still visible.
+// organisation, and the incident grouper's lag (#678). It runs whether delivery and dispatch are
+// enabled or not, leader or not, so a backlog that nothing consumes is still visible.
 package backlog
 
 import (
@@ -30,7 +30,7 @@ type Options struct {
 	Logger     *slog.Logger
 }
 
-// Refresher owns the four backlog gauges.
+// Refresher owns the backlog gauges.
 type Refresher struct {
 	o             Options
 	log           *slog.Logger
@@ -38,6 +38,7 @@ type Refresher struct {
 	outboxOldest  prometheus.Gauge
 	jobs          prometheus.Gauge
 	jobsOldestDue prometheus.Gauge
+	grouperLag    prometheus.Gauge
 }
 
 // New returns a refresher with its gauges registered on o.Registerer.
@@ -54,12 +55,14 @@ func New(o Options) (*Refresher, error) {
 			Help: "Delivery jobs not yet finished, over every organisation."}),
 		jobsOldestDue: prometheus.NewGauge(prometheus.GaugeOpts{Name: "dash_alerting_delivery_oldest_due_seconds",
 			Help: "Age of the oldest due pending delivery job (0 while none is due)."}),
+		grouperLag: prometheus.NewGauge(prometheus.GaugeOpts{Name: "dash_alerting_incident_grouper_lag_seconds",
+			Help: "Age of the oldest transition event the incident grouper has not read, over every organisation (0 for none)."}),
 	}
 	if r.log == nil {
 		r.log = slog.New(slog.DiscardHandler)
 	}
 	if o.Registerer != nil {
-		for _, c := range []prometheus.Collector{r.outbox, r.outboxOldest, r.jobs, r.jobsOldestDue} {
+		for _, c := range []prometheus.Collector{r.outbox, r.outboxOldest, r.jobs, r.jobsOldestDue, r.grouperLag} {
 			if err := o.Registerer.Register(c); err != nil {
 				return nil, fmt.Errorf("backlog metrics: %w", err)
 			}
@@ -78,6 +81,7 @@ func (r *Refresher) Refresh(ctx context.Context) error {
 		return err
 	}
 	var sum store.Backlog
+	var lag float64
 	for _, org := range orgs {
 		err := r.o.DB.Tx(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
 			b, err := tx.BacklogProbe(ctx)
@@ -86,6 +90,11 @@ func (r *Refresher) Refresh(ctx context.Context) error {
 			}
 			sum.Events, sum.Jobs = sum.Events+b.Events, sum.Jobs+b.Jobs
 			sum.EventsAgeSec, sum.JobsDueAgeSec = max(sum.EventsAgeSec, b.EventsAgeSec), max(sum.JobsDueAgeSec, b.JobsDueAgeSec)
+			l, err := tx.GrouperLag(ctx)
+			if err != nil {
+				return err
+			}
+			lag = max(lag, l)
 			return nil
 		})
 		if err != nil {
@@ -96,6 +105,7 @@ func (r *Refresher) Refresh(ctx context.Context) error {
 	r.outboxOldest.Set(sum.EventsAgeSec)
 	r.jobs.Set(float64(sum.Jobs))
 	r.jobsOldestDue.Set(sum.JobsDueAgeSec)
+	r.grouperLag.Set(lag)
 	return nil
 }
 

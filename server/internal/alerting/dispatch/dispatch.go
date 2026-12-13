@@ -48,6 +48,9 @@ const (
 	keepEvents = 7 * 24 * time.Hour
 	keepNflog  = 24 * time.Hour
 	pruneBatch = 10000
+	// grouperHardCap bounds how long a consumed transition event waits above the incident
+	// grouper's cursor (#678 §4.4): past it the grouper is marked failed and the event is pruned.
+	grouperHardCap = keepEvents + 7*24*time.Hour
 	// defaultJobLifetime is a delivery job's lifetime when Options.JobLifetime is 0.
 	defaultJobLifetime = 24 * time.Hour
 	// progressEvery is how often an organisation's completed flush passes are stamped (#577: the
@@ -683,8 +686,11 @@ type PruneCounts = store.PruneDispatchCounts
 // days, at most 10,000 episodes of deleted groups, and at most 10,000 nflog rows shared between the
 // rows of open lineages but the latest sent before cut and the dead lineages (closed, or latest
 // row all_resolved, that row older than cut) with their rows; a dead lineage's latest row stays
-// until the lineage goes. Each transaction is marked as this release's dispatcher. The counts are
-// the rows actually deleted.
+// until the lineage goes. A consumed transition event is pruned only once the incident grouper read
+// it (its cursor, #678 §4.4); one consumed before now − 14 days that it has not read marks the
+// grouper failed first (alerting_incident_grouper_pruned), and the prune then deletes past the
+// cursor. Each transaction is marked as this release's dispatcher. The counts are the rows
+// actually deleted.
 func (d *Dispatcher) Prune(ctx context.Context, now time.Time) (PruneCounts, error) {
 	var total PruneCounts
 	orgs, err := d.o.DB.AlertingOrgIDs(ctx)
@@ -695,6 +701,15 @@ func (d *Dispatcher) Prune(ctx context.Context, now time.Time) (PruneCounts, err
 		err := d.o.DB.Tx(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
 			if err := tx.MarkDispatcher(ctx); err != nil {
 				return err
+			}
+			// First, the grouper's cursor: waits for its visit in flight and holds its row.
+			marked, err := tx.MarkGrouperFailed(ctx, now, grouperHardCap)
+			if err != nil {
+				return err
+			}
+			if marked {
+				d.log.Error("alerting_incident_grouper_pruned", "org", org.String(),
+					"reason", "a transition event the incident grouper has not read is older than the hard cap", "hard_cap", grouperHardCap.String())
 			}
 			repeat := d.o.Timing.RepeatInterval
 			if _, routed, ok, err := tx.DispatchState(ctx); err != nil {

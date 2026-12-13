@@ -481,6 +481,8 @@ func TestPruneDispatch(t *testing.T) {
 			young := e.emit(t, e.org, uuid.New(), 1, "normal", now, time.Time{})
 			storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_events SET consumed_at = $2 WHERE id = $1", old, now.Add(-7*24*time.Hour-time.Second))
 			storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_events SET consumed_at = $2 WHERE id = $1", young, now.Add(-7*24*time.Hour+time.Second))
+			// The incident grouper read both (#678: the prune never passes its cursor).
+			storetest.Exec(t, e.tdb.SuperURL, "INSERT INTO incident_grouper_state (org_id, after_id, fencing, updated_at) VALUES ($1, $2, 1, now())", org, young)
 			open, closed := uuid.New(), uuid.New()
 			gh := make([]byte, 32)
 			storetest.Exec(t, e.tdb.SuperURL, "INSERT INTO nflog_lineages (org_id, id, receiver, group_hash, last_seq) VALUES ($1, $2, gen_random_uuid(), $3, 3)", org, open, gh)

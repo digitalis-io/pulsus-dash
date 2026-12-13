@@ -114,7 +114,7 @@ func TestPruneHonoursCursor(t *testing.T) {
 			if got := e.events(t); got != want {
 				t.Errorf("events after the prune %s, want %s (e6..e10)", got, want)
 			}
-			if f := e.q("SELECT coalesce(failed_at::text, 'null') FROM incident_grouper_state"); f != "null" {
+			if f := e.q("SELECT coalesce(failed_at::text, 'null') FROM incident_grouper_state WHERE org_id = $1", uuid.UUID(e.org)); f != "null" {
 				t.Errorf("failed_at %s, want null", f)
 			}
 			reg := prometheus.NewRegistry()
@@ -147,7 +147,7 @@ func TestPruneHardCapAndRecovery(t *testing.T) {
 				e.emitAt(t, rc, byte(k+1), "firing", t0.Add(time.Duration(k+1)*time.Minute), "")
 			}
 			e.group(t, t0.Add(time.Hour))
-			cursor := e.n(t, "SELECT after_id FROM incident_grouper_state")
+			cursor := e.n(t, "SELECT after_id FROM incident_grouper_state WHERE org_id = $1", uuid.UUID(e.org))
 			i1 := e.q("SELECT incident_id::text FROM incident_alerts WHERE rule_id = $1", ra)
 			f := t0.Add(2*time.Hour + time.Minute)
 			e.emitAt(t, ra, 1, "normal", t0.Add(2*time.Hour), "e1")
@@ -160,7 +160,7 @@ func TestPruneHardCapAndRecovery(t *testing.T) {
 			incidentstest.Instance(t, e.tdb.SuperURL, e.org, ra, 1, "normal", "e1", t0.Add(2*time.Hour))
 			incidentstest.Instance(t, e.tdb.SuperURL, e.org, rb, 1, "firing", "e2", f)
 			e.prune(t, now)
-			if fa := e.q("SELECT coalesce(failed_at::text, 'null') FROM incident_grouper_state"); fa == "null" {
+			if fa := e.q("SELECT coalesce(failed_at::text, 'null') FROM incident_grouper_state WHERE org_id = $1", uuid.UUID(e.org)); fa == "null" {
 				t.Fatal("failed_at not set")
 			}
 			if got := e.events(t); got != "" {
@@ -171,13 +171,13 @@ func TestPruneHardCapAndRecovery(t *testing.T) {
 			}
 			r := now.Add(time.Minute)
 			e.group(t, r)
-			if g := e.q("SELECT gap_until = $1 AND failed_at IS NULL FROM incident_grouper_state", r); g != "true" {
+			if g := e.q("SELECT (gap_until = $1 AND failed_at IS NULL)::text FROM incident_grouper_state WHERE org_id = $2", r, uuid.UUID(e.org)); g != "true" {
 				t.Errorf("after the recovery: gap_until at R and failed_at null = %s", g)
 			}
 			if got := e.q("SELECT status || ' ' || (resolved_at = (SELECT max(left_at) FROM incident_alerts WHERE incident_id = $1))::text FROM incidents WHERE id = $1", i1); got != "resolved true" {
 				t.Errorf("A's incident: %s, want resolved at its member's leave", got)
 			}
-			if lt := e.q("SELECT left_at >= $2 FROM incident_alerts WHERE incident_id = $1", i1, now.Add(-time.Minute)); lt != "true" {
+			if lt := e.q("SELECT (left_at >= $2)::text FROM incident_alerts WHERE incident_id = $1", i1, now.Add(-time.Minute)); lt != "true" {
 				t.Errorf("A left before failed_at: %s", lt)
 			}
 			h := e.history(t, "e2", r, r.Add(time.Hour))
@@ -223,7 +223,7 @@ func TestRecoveryLostReentry(t *testing.T) {
 			if n := e.n(t, "SELECT count(*) FROM incidents"); n != 2 {
 				t.Errorf("%d incidents, want 2", n)
 			}
-			if a := int64(e.n(t, "SELECT after_id FROM incident_grouper_state")); a != retained {
+			if a := int64(e.n(t, "SELECT after_id FROM incident_grouper_state WHERE org_id = $1", uuid.UUID(e.org))); a != retained {
 				t.Errorf("after_id %d, want %d (the max id)", a, retained)
 			}
 		})
@@ -303,7 +303,7 @@ func TestProlongedFailure(t *testing.T) {
 			lost := e.emitAt(t, ra, 1, "normal", base.Add(2*time.Hour), "e1")
 			e.consumed(t, first, lost, base)
 			e.prune(t, dayN(14).Add(time.Hour))
-			if e.q("SELECT failed_at IS NOT NULL FROM incident_grouper_state") != "true" {
+			if e.q("SELECT (failed_at IS NOT NULL)::text FROM incident_grouper_state WHERE org_id = $1", uuid.UUID(e.org)) != "true" {
 				t.Fatal("not failed on day 14")
 			}
 			for k, n := range []int{15, 18, 22} {
@@ -315,8 +315,8 @@ func TestProlongedFailure(t *testing.T) {
 				}
 			}
 			e.group(t, dayN(23))
-			if g := e.q("SELECT gap_until = $1 FROM incident_grouper_state", dayN(23)); g != "true" {
-				t.Errorf("gap_until is not day 23 (%s)", e.q("SELECT gap_until::text FROM incident_grouper_state"))
+			if g := e.q("SELECT (gap_until = $1)::text FROM incident_grouper_state WHERE org_id = $2", dayN(23), uuid.UUID(e.org)); g != "true" {
+				t.Errorf("gap_until is not day 23 (%s)", e.q("SELECT gap_until::text FROM incident_grouper_state WHERE org_id = $1", uuid.UUID(e.org)))
 			}
 			for _, n := range []int{13, 16, 22} {
 				if h := e.history(t, "e1", dayN(n), dayN(n).Add(time.Hour)); h.Available {

@@ -1,0 +1,388 @@
+package store
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/store/dbgen"
+)
+
+// The incident grouper's store (#678, T16 §4.6, T11 §4.5). Every method runs in the caller's
+// organisation-bound transaction: the grouper's are fenced by the leader's token; the history
+// read is the request organisation's snapshot.
+
+// GrouperState is an organisation's grouper row; the zero value is no row.
+type GrouperState struct {
+	AfterID   int64
+	Watermark *time.Time
+	FailedAt  *time.Time
+	GapUntil  *time.Time
+}
+
+// GroupEvent is an outbox transition event the grouper reads.
+type GroupEvent struct {
+	ID         int64
+	Rule       uuid.UUID
+	LabelsHash [8]byte
+	Body       []byte
+}
+
+// PendingEvent is an event the grouper holds until the watermark passes it.
+type PendingEvent struct {
+	ID         int64
+	At         time.Time
+	Rule       uuid.UUID
+	LabelsHash [8]byte
+	Body       []byte
+}
+
+// LiveAlert is a live alert at the grouper's recovery: firing, or pending at SEV1 or SEV2.
+type LiveAlert struct {
+	Rule       uuid.UUID
+	LabelsHash [8]byte
+	Entity     string
+	Severity   string
+	Start      time.Time
+	Title      string
+	OwnerTeam  *uuid.UUID
+}
+
+// RuleMeta is a rule's title and owner team.
+type RuleMeta struct {
+	Title     string
+	OwnerTeam *uuid.UUID
+}
+
+// IncidentStatus is an incident row's status.
+type IncidentStatus string
+
+// The incident statuses (incidents.status).
+const (
+	IncidentOpen     IncidentStatus = "open"
+	IncidentResolved IncidentStatus = "resolved"
+)
+
+// IncidentRow is an incidents row.
+type IncidentRow struct {
+	ID             uuid.UUID
+	Number         int64
+	Title          string
+	Severity       string
+	Status         IncidentStatus
+	OwnerTeam      *uuid.UUID
+	OpenedAt       time.Time
+	LastOnsetAt    time.Time
+	LastActivityAt time.Time
+	ResolvedAt     *time.Time
+}
+
+// IncidentMemberRow is an incident_alerts row; Entity "" is no entity.
+type IncidentMemberRow struct {
+	Incident    uuid.UUID
+	Rule        uuid.UUID
+	LabelsHash  [8]byte
+	Entity      string
+	JoinedAt    time.Time
+	LastEnterAt time.Time
+	Active      bool
+	LeftAt      *time.Time
+	Sticky      bool
+}
+
+// GrouperHealth is what the history read needs of the grouper: failed_at and gap_until.
+type GrouperHealth struct {
+	FailedAt *time.Time
+	GapUntil *time.Time
+}
+
+// IncidentHistoryRow is one incident of the history read.
+type IncidentHistoryRow struct {
+	ID         uuid.UUID
+	Number     int64
+	OpenedAt   time.Time
+	ResolvedAt *time.Time
+	Entities   []string
+}
+
+func nullUUIDPtr(u *uuid.UUID) pgtype.UUID {
+	if u == nil {
+		return pgtype.UUID{}
+	}
+	return pgUUID(*u)
+}
+
+// GrouperState locks and reads the organisation's grouper row (the zero state when absent).
+func (t *OrgTx) GrouperState(ctx context.Context) (GrouperState, error) {
+	rows, err := t.q.GrouperState(ctx, pgUUID(t.org))
+	if err != nil {
+		return GrouperState{}, fmt.Errorf("store: grouper state: %w", err)
+	}
+	if len(rows) == 0 {
+		return GrouperState{}, nil
+	}
+	r := rows[0]
+	return GrouperState{AfterID: r.AfterID, Watermark: stampPtr(r.Watermark), FailedAt: stampPtr(r.FailedAt), GapUntil: stampPtr(r.GapUntil)}, nil
+}
+
+// SetGrouperState writes the cursor, the watermark (nil: none) and the gap under fence; failed_at
+// is cleared only while it is still seenFailed (nil for a normal visit).
+func (t *OrgTx) SetGrouperState(ctx context.Context, afterID int64, watermark *time.Time, fence int64, gapUntil, seenFailed *time.Time) error {
+	if err := t.q.SetGrouperState(ctx, dbgen.SetGrouperStateParams{OrgID: pgUUID(t.org), AfterID: afterID, Watermark: nullStamp(watermark),
+		Fencing: fence, GapUntil: nullStamp(gapUntil), SeenFailed: nullStamp(seenFailed)}); err != nil {
+		return fmt.Errorf("store: set grouper state: %w", err)
+	}
+	return nil
+}
+
+// GroupEvents reads at most n transition events after afterID, in id order.
+func (t *OrgTx) GroupEvents(ctx context.Context, afterID int64, n int) ([]GroupEvent, error) {
+	rows, err := t.q.GroupEvents(ctx, dbgen.GroupEventsParams{OrgID: pgUUID(t.org), AfterID: afterID, N: int32(min(max(n, 1), 1<<20))}) // #nosec G115 -- bounded
+	if err != nil {
+		return nil, fmt.Errorf("store: group events: %w", err)
+	}
+	out := make([]GroupEvent, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, GroupEvent{ID: r.ID, Rule: uuid.UUID(r.RuleID.Bytes), LabelsHash: hash8(r.LabelsHash), Body: []byte(r.Body)})
+	}
+	return out, nil
+}
+
+// LoadPending reads the held events in id order (the caller parses their bodies again).
+func (t *OrgTx) LoadPending(ctx context.Context) ([]GroupEvent, error) {
+	rows, err := t.q.LoadPending(ctx, pgUUID(t.org))
+	if err != nil {
+		return nil, fmt.Errorf("store: load pending: %w", err)
+	}
+	out := make([]GroupEvent, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, GroupEvent{ID: r.EventID, Rule: uuid.UUID(r.RuleID.Bytes), LabelsHash: hash8(r.LabelsHash), Body: []byte(r.Body)})
+	}
+	return out, nil
+}
+
+// InsertPending holds evs (an id already held is kept as it is).
+func (t *OrgTx) InsertPending(ctx context.Context, evs []PendingEvent) error {
+	if len(evs) == 0 {
+		return nil
+	}
+	p := dbgen.InsertPendingParams{OrgID: pgUUID(t.org)}
+	for _, e := range evs {
+		p.EventIds = append(p.EventIds, e.ID)
+		p.Ats = append(p.Ats, stamp(e.At))
+		p.RuleIds = append(p.RuleIds, pgUUID(e.Rule))
+		p.LabelsHashes = append(p.LabelsHashes, e.LabelsHash[:])
+		p.Bodies = append(p.Bodies, string(e.Body))
+	}
+	if err := t.q.InsertPending(ctx, p); err != nil {
+		return fmt.Errorf("store: insert pending: %w", err)
+	}
+	return nil
+}
+
+// DeletePending deletes the held events ids.
+func (t *OrgTx) DeletePending(ctx context.Context, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	if err := t.q.DeletePending(ctx, dbgen.DeletePendingParams{OrgID: pgUUID(t.org), EventIds: ids}); err != nil {
+		return fmt.Errorf("store: delete pending: %w", err)
+	}
+	return nil
+}
+
+// DeleteAllPending deletes every held event (the recovery).
+func (t *OrgTx) DeleteAllPending(ctx context.Context) error {
+	if err := t.q.DeleteAllPending(ctx, pgUUID(t.org)); err != nil {
+		return fmt.Errorf("store: delete all pending: %w", err)
+	}
+	return nil
+}
+
+// RuleDeletions is the deletion time of the deleted rules among ids and of every deleted rule with
+// an active incident member.
+func (t *OrgTx) RuleDeletions(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]time.Time, error) {
+	rows, err := t.q.RuleDeletions(ctx, dbgen.RuleDeletionsParams{OrgID: pgUUID(t.org), Ids: pgUUIDs(ids)})
+	if err != nil {
+		return nil, fmt.Errorf("store: rule deletions: %w", err)
+	}
+	out := make(map[uuid.UUID]time.Time, len(rows))
+	for _, r := range rows {
+		out[uuid.UUID(r.ID.Bytes)] = r.DeletedAt.Time
+	}
+	return out, nil
+}
+
+// LiveInstances reads the live alerts of the rules not deleted (the recovery, §4.4).
+func (t *OrgTx) LiveInstances(ctx context.Context) ([]LiveAlert, error) {
+	rows, err := t.q.LiveInstances(ctx, pgUUID(t.org))
+	if err != nil {
+		return nil, fmt.Errorf("store: live instances: %w", err)
+	}
+	out := make([]LiveAlert, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, LiveAlert{Rule: uuid.UUID(r.RuleID.Bytes), LabelsHash: hash8(r.LabelsHash), Entity: r.Entity, Severity: r.Severity,
+			Start: pgTime(r.Start), Title: r.Title, OwnerTeam: uuidPtr(r.OwnerTeamID)})
+	}
+	return out, nil
+}
+
+// MaxEventID is the organisation's highest outbox id (0 for none).
+func (t *OrgTx) MaxEventID(ctx context.Context) (int64, error) {
+	id, err := t.q.MaxEventId(ctx, pgUUID(t.org))
+	if err != nil {
+		return 0, fmt.Errorf("store: max event id: %w", err)
+	}
+	return id, nil
+}
+
+// LoadIncidents reads the open incidents and those resolved at or after since, in number order,
+// with their members.
+func (t *OrgTx) LoadIncidents(ctx context.Context, since time.Time) ([]IncidentRow, []IncidentMemberRow, error) {
+	rows, err := t.q.LoadIncidents(ctx, dbgen.LoadIncidentsParams{OrgID: pgUUID(t.org), Since: stamp(since)})
+	if err != nil {
+		return nil, nil, fmt.Errorf("store: load incidents: %w", err)
+	}
+	incs := make([]IncidentRow, 0, len(rows))
+	ids := make([]pgtype.UUID, 0, len(rows))
+	for _, r := range rows {
+		incs = append(incs, IncidentRow{ID: uuid.UUID(r.ID.Bytes), Number: r.Number, Title: r.Title, Severity: r.Severity,
+			Status: IncidentStatus(r.Status), OwnerTeam: uuidPtr(r.OwnerTeamID), OpenedAt: r.OpenedAt.Time, LastOnsetAt: r.LastOnsetAt.Time,
+			LastActivityAt: r.LastActivityAt.Time, ResolvedAt: stampPtr(r.ResolvedAt)})
+		ids = append(ids, r.ID)
+	}
+	if len(ids) == 0 {
+		return incs, nil, nil
+	}
+	ms, err := t.q.LoadIncidentMembers(ctx, dbgen.LoadIncidentMembersParams{OrgID: pgUUID(t.org), Ids: ids})
+	if err != nil {
+		return nil, nil, fmt.Errorf("store: load incident members: %w", err)
+	}
+	members := make([]IncidentMemberRow, 0, len(ms))
+	for _, m := range ms {
+		members = append(members, IncidentMemberRow{Incident: uuid.UUID(m.IncidentID.Bytes), Rule: uuid.UUID(m.RuleID.Bytes), LabelsHash: hash8(m.LabelsHash),
+			Entity: m.EntityKey.String, JoinedAt: m.JoinedAt.Time, LastEnterAt: m.LastEnterAt.Time, Active: m.Active, LeftAt: stampPtr(m.LeftAt),
+			Sticky: m.Sticky})
+	}
+	return incs, members, nil
+}
+
+// NextIncidentNumber takes the organisation's next incident number (INC-n), 1 first.
+func (t *OrgTx) NextIncidentNumber(ctx context.Context) (int64, error) {
+	n, err := t.q.NextIncidentNumber(ctx, pgUUID(t.org))
+	if err != nil {
+		return 0, fmt.Errorf("store: next incident number: %w", err)
+	}
+	return n, nil
+}
+
+// RuleMeta reads the title and owner team of the rules ids.
+func (t *OrgTx) RuleMeta(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]RuleMeta, error) {
+	if len(ids) == 0 {
+		return map[uuid.UUID]RuleMeta{}, nil
+	}
+	rows, err := t.q.RuleMeta(ctx, dbgen.RuleMetaParams{OrgID: pgUUID(t.org), Ids: pgUUIDs(ids)})
+	if err != nil {
+		return nil, fmt.Errorf("store: rule meta: %w", err)
+	}
+	out := make(map[uuid.UUID]RuleMeta, len(rows))
+	for _, r := range rows {
+		out[uuid.UUID(r.ID.Bytes)] = RuleMeta{Title: r.Title, OwnerTeam: uuidPtr(r.OwnerTeamID)}
+	}
+	return out, nil
+}
+
+// UpsertIncidents writes incs (a new id inserts; an existing one updates everything but its
+// number, title and owner team) and then members.
+func (t *OrgTx) UpsertIncidents(ctx context.Context, incs []IncidentRow, members []IncidentMemberRow) error {
+	if len(incs) > 0 {
+		p := dbgen.UpsertIncidentsParams{OrgID: pgUUID(t.org)}
+		for _, c := range incs {
+			p.Ids = append(p.Ids, pgUUID(c.ID))
+			p.Numbers = append(p.Numbers, c.Number)
+			p.Titles = append(p.Titles, c.Title)
+			p.Severities = append(p.Severities, c.Severity)
+			p.Statuses = append(p.Statuses, string(c.Status))
+			p.OwnerTeamIds = append(p.OwnerTeamIds, nullUUIDPtr(c.OwnerTeam))
+			p.OpenedAts = append(p.OpenedAts, stamp(c.OpenedAt))
+			p.LastOnsetAts = append(p.LastOnsetAts, stamp(c.LastOnsetAt))
+			p.LastActivityAts = append(p.LastActivityAts, stamp(c.LastActivityAt))
+			p.ResolvedAts = append(p.ResolvedAts, nullStamp(c.ResolvedAt))
+		}
+		if err := t.q.UpsertIncidents(ctx, p); err != nil {
+			return fmt.Errorf("store: upsert incidents: %w", err)
+		}
+	}
+	if len(members) > 0 {
+		p := dbgen.UpsertIncidentMembersParams{OrgID: pgUUID(t.org)}
+		for _, m := range members {
+			p.IncidentIds = append(p.IncidentIds, pgUUID(m.Incident))
+			p.RuleIds = append(p.RuleIds, pgUUID(m.Rule))
+			p.LabelsHashes = append(p.LabelsHashes, m.LabelsHash[:])
+			p.EntityKeys = append(p.EntityKeys, m.Entity)
+			p.JoinedAts = append(p.JoinedAts, stamp(m.JoinedAt))
+			p.LastEnterAts = append(p.LastEnterAts, stamp(m.LastEnterAt))
+			p.Actives = append(p.Actives, m.Active)
+			p.LeftAts = append(p.LeftAts, nullStamp(m.LeftAt))
+		}
+		if err := t.q.UpsertIncidentMembers(ctx, p); err != nil {
+			return fmt.Errorf("store: upsert incident members: %w", err)
+		}
+	}
+	return nil
+}
+
+// GrouperHealth reads failed_at and gap_until (both nil without a grouper row).
+func (t *OrgTx) GrouperHealth(ctx context.Context) (GrouperHealth, error) {
+	rows, err := t.q.GrouperHealth(ctx, pgUUID(t.org))
+	if err != nil {
+		return GrouperHealth{}, fmt.Errorf("store: grouper health: %w", err)
+	}
+	if len(rows) == 0 {
+		return GrouperHealth{}, nil
+	}
+	return GrouperHealth{FailedAt: stampPtr(rows[0].FailedAt), GapUntil: stampPtr(rows[0].GapUntil)}, nil
+}
+
+// IncidentHistory reads at most limit incidents with a member on one of entities overlapping
+// [from, to] (inclusive), in start order.
+func (t *OrgTx) IncidentHistory(ctx context.Context, entities []string, from, to time.Time, limit int) ([]IncidentHistoryRow, error) {
+	rows, err := t.q.IncidentHistory(ctx, dbgen.IncidentHistoryParams{OrgID: pgUUID(t.org), Entities: entities, FromAt: stamp(from), ToAt: stamp(to),
+		Lim: int32(min(max(limit, 1), 1<<20))}) // #nosec G115 -- bounded
+	if err != nil {
+		return nil, fmt.Errorf("store: incident history: %w", err)
+	}
+	out := make([]IncidentHistoryRow, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, IncidentHistoryRow{ID: uuid.UUID(r.ID.Bytes), Number: r.Number, OpenedAt: r.OpenedAt.Time, ResolvedAt: stampPtr(r.ResolvedAt),
+			Entities: r.Entities})
+	}
+	return out, nil
+}
+
+// GrouperLag is the age in seconds of the oldest transition event above the grouper's cursor, on
+// the Postgres clock (0 for none).
+func (t *OrgTx) GrouperLag(ctx context.Context) (float64, error) {
+	v, err := t.q.GrouperLag(ctx, pgUUID(t.org))
+	if err != nil {
+		return 0, fmt.Errorf("store: grouper lag: %w", err)
+	}
+	return v, nil
+}
+
+// MarkGrouperFailed waits for the grouper's visit in flight, then marks the grouper failed (at now)
+// when a consumed transition event above its cursor was consumed before now − hardCap (#678 §4.4).
+// It reports whether it marked it; the row stays locked to COMMIT.
+func (t *OrgTx) MarkGrouperFailed(ctx context.Context, now time.Time, hardCap time.Duration) (bool, error) {
+	if err := t.q.LockGrouperState(ctx, pgUUID(t.org)); err != nil {
+		return false, fmt.Errorf("store: lock grouper state: %w", err)
+	}
+	n, err := t.q.MarkGrouperFailed(ctx, dbgen.MarkGrouperFailedParams{OrgID: pgUUID(t.org), NowAt: stamp(now), Cap: stamp(now.Add(-hardCap))})
+	if err != nil {
+		return false, fmt.Errorf("store: mark grouper failed: %w", err)
+	}
+	return n > 0, nil
+}

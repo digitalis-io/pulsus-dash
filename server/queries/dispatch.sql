@@ -191,9 +191,32 @@ ON CONFLICT DO NOTHING RETURNING 1::int AS inserted;
 -- The retention run (24 h): consumed events older than keep; the rows of open lineages but the
 -- latest, sent before cut; dead lineages with their rows; the episodes of deleted groups. The
 -- caller shares one allowance of nflog rows across the three nflog statements.
+-- A transition event above the incident grouper's cursor (#678 §4.4) is kept until the grouper read
+-- it, unless the grouper is marked failed (MarkGrouperFailed); no grouper row keeps them all. The
+-- other kinds are never read by the grouper.
 -- name: PruneConsumedEvents :execrows
 DELETE FROM alert_events d WHERE d.org_id = $1 AND d.id IN (
-  SELECT e.id FROM alert_events e WHERE e.org_id = $1 AND e.consumed_at < sqlc.arg(before) LIMIT sqlc.arg(n)::int);
+  SELECT e.id FROM alert_events e WHERE e.org_id = $1 AND e.consumed_at < sqlc.arg(before)
+    AND (e.kind <> 'transition' OR e.rule_id IS NULL
+         OR e.id <= (SELECT g.after_id FROM incident_grouper_state g WHERE g.org_id = $1)
+         OR EXISTS (SELECT 1 FROM incident_grouper_state g WHERE g.org_id = $1 AND g.failed_at IS NOT NULL))
+  LIMIT sqlc.arg(n)::int);
+
+-- LockGrouperState waits for the incident grouper's visit in flight (its FOR UPDATE) and holds the
+-- row to COMMIT (#678 §4.4).
+-- name: LockGrouperState :exec
+SELECT 1 FROM incident_grouper_state WHERE org_id = $1 FOR UPDATE;
+
+-- MarkGrouperFailed sets failed_at = now_at when a consumed transition event above the grouper's
+-- cursor (0 without a row) was consumed before cap: the prune would otherwise keep it forever.
+-- An absent row is inserted with cursor 0. It returns 1 when it marked the grouper.
+-- name: MarkGrouperFailed :execrows
+INSERT INTO incident_grouper_state AS s (org_id, after_id, fencing, updated_at, failed_at)
+SELECT $1, 0, 0, sqlc.arg(now_at), sqlc.arg(now_at)
+WHERE EXISTS (SELECT 1 FROM alert_events e WHERE e.org_id = $1 AND e.kind = 'transition' AND e.rule_id IS NOT NULL
+  AND e.consumed_at < sqlc.arg(cap)
+  AND e.id > coalesce((SELECT g.after_id FROM incident_grouper_state g WHERE g.org_id = $1), 0))
+ON CONFLICT (org_id) DO UPDATE SET failed_at = sqlc.arg(now_at), updated_at = sqlc.arg(now_at) WHERE s.failed_at IS NULL;
 
 -- name: PruneNflogRows :execrows
 DELETE FROM nflog d WHERE d.org_id = $1 AND (d.lineage_id, d.seq) IN (

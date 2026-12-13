@@ -567,6 +567,17 @@ func (q *Queries) LockDispatchState(ctx context.Context, orgID pgtype.UUID) (Loc
 	return i, err
 }
 
+const lockGrouperState = `-- name: LockGrouperState :exec
+SELECT 1 FROM incident_grouper_state WHERE org_id = $1 FOR UPDATE
+`
+
+// LockGrouperState waits for the incident grouper's visit in flight (its FOR UPDATE) and holds the
+// row to COMMIT (#678 §4.4).
+func (q *Queries) LockGrouperState(ctx context.Context, orgID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, lockGrouperState, orgID)
+	return err
+}
+
 const lockNotifyGroup = `-- name: LockNotifyGroup :one
 SELECT group_hash, route_id, group_key, rule_id, next_flush_at, cutoff_event_id, receiver, notify_revision, route_revision,
   created_at, receiver_ref, coalesce(group_labels::text, '')::text AS group_labels, receiver_revision, cutoff_holds, cutoff_deadline, decided
@@ -630,6 +641,32 @@ SELECT set_config('pulsus.dispatcher', '2', true)
 func (q *Queries) MarkDispatcher(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, markDispatcher)
 	return err
+}
+
+const markGrouperFailed = `-- name: MarkGrouperFailed :execrows
+INSERT INTO incident_grouper_state AS s (org_id, after_id, fencing, updated_at, failed_at)
+SELECT $1, 0, 0, $2, $2
+WHERE EXISTS (SELECT 1 FROM alert_events e WHERE e.org_id = $1 AND e.kind = 'transition' AND e.rule_id IS NOT NULL
+  AND e.consumed_at < $3
+  AND e.id > coalesce((SELECT g.after_id FROM incident_grouper_state g WHERE g.org_id = $1), 0))
+ON CONFLICT (org_id) DO UPDATE SET failed_at = $2, updated_at = $2 WHERE s.failed_at IS NULL
+`
+
+type MarkGrouperFailedParams struct {
+	OrgID pgtype.UUID
+	NowAt pgtype.Timestamptz
+	Cap   pgtype.Timestamptz
+}
+
+// MarkGrouperFailed sets failed_at = now_at when a consumed transition event above the grouper's
+// cursor (0 without a row) was consumed before cap: the prune would otherwise keep it forever.
+// An absent row is inserted with cursor 0. It returns 1 when it marked the grouper.
+func (q *Queries) MarkGrouperFailed(ctx context.Context, arg MarkGrouperFailedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markGrouperFailed, arg.OrgID, arg.NowAt, arg.Cap)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const openLineage = `-- name: OpenLineage :one
@@ -899,7 +936,11 @@ func (q *Queries) PlaceGroup(ctx context.Context, arg PlaceGroupParams) error {
 
 const pruneConsumedEvents = `-- name: PruneConsumedEvents :execrows
 DELETE FROM alert_events d WHERE d.org_id = $1 AND d.id IN (
-  SELECT e.id FROM alert_events e WHERE e.org_id = $1 AND e.consumed_at < $2 LIMIT $3::int)
+  SELECT e.id FROM alert_events e WHERE e.org_id = $1 AND e.consumed_at < $2
+    AND (e.kind <> 'transition' OR e.rule_id IS NULL
+         OR e.id <= (SELECT g.after_id FROM incident_grouper_state g WHERE g.org_id = $1)
+         OR EXISTS (SELECT 1 FROM incident_grouper_state g WHERE g.org_id = $1 AND g.failed_at IS NOT NULL))
+  LIMIT $3::int)
 `
 
 type PruneConsumedEventsParams struct {
@@ -911,6 +952,9 @@ type PruneConsumedEventsParams struct {
 // The retention run (24 h): consumed events older than keep; the rows of open lineages but the
 // latest, sent before cut; dead lineages with their rows; the episodes of deleted groups. The
 // caller shares one allowance of nflog rows across the three nflog statements.
+// A transition event above the incident grouper's cursor (#678 §4.4) is kept until the grouper read
+// it, unless the grouper is marked failed (MarkGrouperFailed); no grouper row keeps them all. The
+// other kinds are never read by the grouper.
 func (q *Queries) PruneConsumedEvents(ctx context.Context, arg PruneConsumedEventsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, pruneConsumedEvents, arg.OrgID, arg.Before, arg.N)
 	if err != nil {
