@@ -1131,3 +1131,27 @@
 .yamlCopy {
   margin-left: auto;
 }
+
+/* A managed rule's title line: the title ellipsizes and the badge keeps its width; the cell lets
+   Propose change's tooltip out below the row. */
+.titleManaged {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.titleManaged > a {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.titleManaged .rowManaged {
+  flex-shrink: 0;
+}
+
+.ruleTable td:has(.titleManaged) {
+  overflow: visible;
+}

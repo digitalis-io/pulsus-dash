@@ -388,25 +388,34 @@ export function RulesPage(): JSX.Element {
           {items.map((r) => {
             const ms = Date.parse(r.updatedAt);
             const managed = managedLabel(r.managedBy);
+            const title = (
+              <Link
+                to={{ pathname: `/t/${tenant}/alerts/rules/${r.uid}`, search: editorSearch }}
+                className={cx(pages['rowLink'])}
+                title={r.title}
+                onPointerEnter={() => {
+                  preloadRoute('alertRule');
+                }}
+                onFocus={() => {
+                  preloadRoute('alertRule');
+                }}
+              >
+                {r.title}
+              </Link>
+            );
             return (
               <tr key={r.uid} data-rule-row={r.uid}>
                 <td className={cx(styles['colTitle'])}>
-                  <Link
-                    to={{ pathname: `/t/${tenant}/alerts/rules/${r.uid}`, search: editorSearch }}
-                    className={cx(pages['rowLink'])}
-                    title={r.title}
-                    onPointerEnter={() => {
-                      preloadRoute('alertRule');
-                    }}
-                    onFocus={() => {
-                      preloadRoute('alertRule');
-                    }}
-                  >
-                    {r.title}
-                  </Link>
-                  {managed !== null && (
-                    <span className={cx(styles['rowManaged'])} data-managed="">
-                      <ManagedBadge label={managed} />
+                  {managed === null ? (
+                    title
+                  ) : (
+                    // The badge's tooltip shows below the row (#672): the title ellipsizes inside
+                    // this line instead of the cell clipping it.
+                    <span className={cx(styles['titleManaged'])}>
+                      {title}
+                      <span className={cx(styles['rowManaged'])} data-managed="">
+                        <ManagedBadge label={managed} />
+                      </span>
                     </span>
                   )}
                 </td>
