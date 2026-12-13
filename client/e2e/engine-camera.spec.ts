@@ -197,8 +197,16 @@ const wheelAt = (p: { x: number; y: number }, init: Record<string, number | bool
 });
 
 /**
+ * Where the search for the plot's left edge starts: this many CSS px left of the plot. Since #69
+ * Part 1 the engine draws the value labels in the gutter, right-aligned `space.2 + chart-tick`
+ * (12 px) left of the plot, so their ink is never this close (#687).
+ */
+const EDGE_SLACK = 4;
+
+/**
  * The leftmost column with ink (`plotInk`'s rule: a channel sum differing > 24 from the row's
- * background, its first pixel) in the plot's rows of the probe canvas, device px.
+ * background, its first pixel) in the plot's rows of the probe canvas, device px, from
+ * `EDGE_SLACK` CSS px left of the plot (the value labels left of that are not the plot's).
  */
 async function leftInk(page: Page, s: FrameSummary, size: [number, number] = [800, 240]) {
   const shot = decodePng(
@@ -209,11 +217,12 @@ async function leftInk(page: Page, s: FrameSummary, size: [number, number] = [80
   );
   const dpr = await page.evaluate(() => devicePixelRatio);
   let left = Infinity;
+  const x0 = Math.max(0, Math.round((s.plot.x - EDGE_SLACK) * dpr));
   const y0 = Math.ceil(s.plot.y * dpr);
   const y1 = Math.min(shot.h, Math.floor((s.plot.y + s.plot.height) * dpr));
   for (let y = y0; y < y1; y++) {
     const bg = y * shot.w * 4;
-    for (let x = 0; x < Math.min(left, shot.w); x++) {
+    for (let x = x0; x < Math.min(left, shot.w); x++) {
       const i = (y * shot.w + x) * 4;
       const d =
         Math.abs((shot.px[i] ?? 0) - (shot.px[bg] ?? 0)) +
@@ -564,9 +573,10 @@ test.describe('e2e:engine-camera', () => {
       const cy = box.y + plot.y + plot.height / 2;
       const url0 = page.url();
       await page.mouse.move(cx, cy);
-      await page.keyboard.down('Control');
+      // A time chart zooms with Alt (Ctrl + wheel is the browser's page zoom, #324).
+      await page.keyboard.down('Alt');
       await page.mouse.wheel(0, -300);
-      await page.keyboard.up('Control');
+      await page.keyboard.up('Alt');
       await expect.poll(() => page.url(), { timeout: 2_000 }).not.toBe(url0);
       const url1 = page.url();
       await galleryReady(page);
