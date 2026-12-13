@@ -906,7 +906,8 @@ The parity fixture `engine/fixtures/layer.json` (`client/scripts/engine-fixtures
 `line-thresholds` and `line-events` and on cases with thresholds above, below and inside the data,
 a NaN, 10 lines, a pinned axis, a line at the plot's top, no events, events out of view, NaN, at
 both window ends (auto and pinned) and 30 s apart, at 1118×240 and 300×150 at DPR 1 and 2 (and
-800×240 for the probe cases). Each frame records the plot, the domain, the label band, the event
+800×240 for the probe cases; the gallery pages also at 1164×240, DPR 1: the page's chart in the
+1440 px e2e viewport, which `canvas2d parity` reads, #687). Each frame records the plot, the domain, the label band, the event
 band, `layoutPlot` with it, every dashed stroke (its y, ends, pattern, offset, colour and dash runs)
 and every event stroke (its x, colour and clip), and the summary's label boxes. The Rust tests
 (`layer_parity`, `layout_event_band`) and the browser tests (`e2e:engine-layer`,
@@ -1138,12 +1139,13 @@ which drops a running gesture when the stage is withdrawn and restores the commi
 
 | Input (where)                                                                | Action                                                                                                                                             | Commit                                                            |
 | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| Plain wheel, no `Ctrl`/`⌘` (plot)                                            | Not consumed: the page or board scrolls; the frame emits `wheelHint` and shows "Hold Ctrl to zoom" ("Hold ⌘ to zoom" on Apple platforms)           | —                                                                 |
-| `Ctrl`/`⌘`+wheel (plot)                                                      | Zoom time about the pointer                                                                                                                        | `{ window, gesture: 'wheel' }` after 300 ms idle                  |
+| Plain wheel, no `Alt`/`⌘` (plot)                                             | Not consumed: the page or board scrolls; the frame emits `wheelHint` and shows "Hold Alt to zoom" ("Hold ⌘ to zoom" on Apple platforms)            | —                                                                 |
+| `Alt`/`⌘`+wheel (plot)                                                       | Zoom time about the pointer                                                                                                                        | `{ window, gesture: 'wheel' }` after 300 ms idle                  |
+| `Ctrl`+wheel with a whole-px `deltaY` (plot)                                 | Not consumed: the browser's page zoom (#324)                                                                                                       | —                                                                 |
 | Pinch: `Ctrl`+wheel with a fractional `deltaY` (plot)                        | Zoom time about the pointer (pinch rate)                                                                                                           | As wheel                                                          |
 | Safari `gesturestart` / `gesturechange` / `gestureend` (plot)                | Zoom time about the pointer by `lastScale / scale`; `Ctrl` wheels between start and end are ignored                                                | As wheel                                                          |
-| `Ctrl`/`⌘`+`Shift`+wheel (plot)                                              | Zoom values about the pointer (line, bars); heatmap: consumed, no change                                                                           | `{ value, gesture: 'wheel' }`                                     |
-| `Ctrl`/`⌘`+horizontal swipe, `                                               | deltaX                                                                                                                                             | >                                                                 | deltaY | ` (plot) | Pan time | `{ window, gesture: 'wheel' }` |
+| `Alt`/`⌘`+`Shift`+wheel (plot)                                               | Zoom values about the pointer (line, bars); heatmap: consumed, no change                                                                           | `{ value, gesture: 'wheel' }`                                     |
+| `Alt`/`⌘`+horizontal swipe, `                                                | deltaX                                                                                                                                             | >                                                                 | deltaY | ` (plot) | Pan time | `{ window, gesture: 'wheel' }` |
 | Wheel anywhere else                                                          | Not consumed: the page scrolls                                                                                                                     | —                                                                 |
 | Left or middle drag of 4 px or more (plot, x-axis band)                      | Pan time; the content follows the pointer                                                                                                          | `{ window, gesture: 'pan' }` (plot) or `'axis'` (band) on release |
 | Left drag of 4 px or more (y-axis band; line, bars)                          | Pan values, from the auto domain when unpinned                                                                                                     | `{ value, gesture: 'axis' }` on release                           |
@@ -1155,8 +1157,9 @@ which drops a running gesture when the stage is withdrawn and restores the commi
 | `Escape` on the slider, `pointercancel`, `lostpointercapture` during a press | Cancel: the view and value range are restored, no commit, no box                                                                                   | —                                                                 |
 | Left press with `Ctrl` and not `⌘` (macOS secondary click), touch pointers   | Ignored                                                                                                                                            | —                                                                 |
 
-A time chart zooms only with `Ctrl`/`⌘` held (owner decision 2026-11-27, `timeWheelIntent` in
-`controller/input.ts`), so a plain wheel scrolls the page; the geomap keeps its own wheel
+A time chart zooms only with `Alt`/`⌘` held or a pinch (owner decisions 2026-11-27 and 2026-11-28,
+#324: `Ctrl`+wheel is the browser's page zoom on Linux and Windows; `hasZoomModifier` and
+`timeWheelIntent` in `controller/input.ts`), so a plain wheel scrolls the page; the geomap keeps its own wheel
 (`wheelIntent`). The pinch test (fractional `Ctrl`+wheel steps) only picks the pinch zoom rate; both
 zoom time. Every consumed wheel and handled press
 calls `preventDefault()` (no page scroll, browser zoom, text selection or middle-button

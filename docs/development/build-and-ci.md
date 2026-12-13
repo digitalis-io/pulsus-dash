@@ -1028,7 +1028,8 @@ the wasm intact: the reload retries the engine, which boots and clears the sessi
 size and DPR: both images `round(css × dpr)`, `compare --max 0.001 --tile-max 0.05`. Since plan
 #68 C2b it also compares `line-50` dark hovered at the plot's centre and with a box band (a right
 drag over 20–40 % of the plot) against `dash-golden render … --hover X,Y` and `--box X0,X` (canvas
-CSS px: the native render draws the engine's overlay for that pointer and band). The native
+CSS px: the native render draws the engine's overlay for that pointer and band, with the hovered
+line's emphasis as the engine draws it, #535, #687). The native
 `golden:engine-overlay` (in `make engine-goldens`) checks the same overlay on `line-50` dark and
 light at 1118 × 240 against `goldens/line-50-{dark,light}-overlay.png`, T1 vs T2 within mean ꟻLIP
 0.001. Since plan #68 C2c1 both add the layer pages `line-thresholds` and `line-events` (dark and
