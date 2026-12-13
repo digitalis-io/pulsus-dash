@@ -167,7 +167,7 @@ states current; the table, the lock order and the sweeper are in
 |---|---|
 | `GET /api/dash/v1/alerting/rules?q&link&board&team&folder&kind&severity&state&limit&cursor` | 200 `AlertRuleList` (items are `AlertRuleListItem`) |
 | `GET /api/dash/v1/alerting/rule-filter-options?field&q&limit&cursor` | 200 `RuleFilterOptions`: the boards, teams or folders of the readable rules ([below](#filter-options)) |
-| `POST /api/dash/v1/alerting/rules`, optionally with `Idempotency-Key` | 201 `AlertRule` with `ETag` and `Location` (and `Idempotent-Replayed: true` on a replay, [below](#idempotent-create)) |
+| `POST /api/dash/v1/alerting/rules[?paused=true]`, optionally with `Idempotency-Key` | 201 `AlertRule` with `ETag` and `Location` (and `Idempotent-Replayed: true` on a replay, [below](#idempotent-create)); `paused=true` creates it paused ([below](#creating-a-rule-paused)) |
 | `GET …/rules/export?q&link&board&team&folder&kind&severity&state` | 200 `application/yaml`: the readable rules the filters match as one canonical YAML stream ([below](#export-and-the-managed-lock)) |
 | `POST …/rules/import?dryRun=true\|false[&digest=sha256:<hex>]`, body `application/yaml` | 200 `AlertRuleImportReport`: a dry run's report and digest, or what a commit wrote, all or none ([below](#import-and-restore)) |
 | `POST …/rules/batch`, optionally with `Idempotency-Key` | 201 `{rules}` in request order, no `ETag` or `Location` (and `Idempotent-Replayed: true` on a replay): 1 to 8 rules all or none ([below](#batch-create)) |
@@ -500,6 +500,24 @@ header (#629): one key per draft, the same on every retry of it. The rule editor
   row and makes a new rule. Each keyed create also deletes up to 100 of the organisation's other
   expired keys of each key table, oldest first; there is no background job.
 
+## Creating a rule paused
+
+`POST /api/dash/v1/alerting/rules?paused=true` creates the rule paused in the same write (#627,
+ALR-099): the editor's **Save paused**. A create then a separate `POST …/pause` could lose its
+second request and leave a live rule; this cannot.
+
+- **Values.** `true` creates the rule paused; `false` or no parameter, live. Any other value, or the
+  parameter twice, is `400 invalid` "invalid request" with `/paused rules.paused.invalid`, before
+  the body is read and before any write.
+- **What it writes.** As any create, with the rule row `paused`, an open pause span
+  (`rule_pause_spans`, as a pause opens), one `alert_rule.create` audit event and no
+  `alert_rule.pause`, and one notification at commit. The answer reads `"paused": true` at version
+  1 and ETag 1; the list's state is `paused`. The evaluator runs no query for it and sends nothing
+  until it is resumed ([pausing a rule](../user/alerting.md#pausing-a-rule)).
+- **Idempotency.** The key's request hash binds the flag: a live create keeps the canonical spec's
+  hash (as before #627), a paused one is `SHA-256(hash ‖ "\x00paused")`. The same key and spec with
+  the same flag replays; with the other flag it is `422 idempotency_key_reused`, nothing written.
+
 ## Batch create
 
 `POST /api/dash/v1/alerting/rules/batch` (#527, ALR-090) creates 1 to 8 rules in one transaction,
@@ -714,7 +732,7 @@ pause holds them (#616).
 
 | Status | When |
 |---|---|
-| 400 `invalid` "invalid request" | the envelope: not one JSON object `{"spec": …}` (`rule.json.*` at body pointers such as `/x`), a malformed body (`"" rule.text.malformed`); a list or versions parameter (`rules.{q,link,board,team,folder,kind,severity,state,limit,cursor,before}.invalid`) or a filter options parameter (`rules.options.{field,q,limit,cursor}.invalid`); an import's query (`/dryRun rules.dryRun.invalid`, `/digest rules.digest.required`, `/digest rules.digest.invalid`) |
+| 400 `invalid` "invalid request" | the envelope: not one JSON object `{"spec": …}` (`rule.json.*` at body pointers such as `/x`), a malformed body (`"" rule.text.malformed`); a create's `paused` other than `true` or `false`, or sent twice (`/paused rules.paused.invalid`, #627); a list or versions parameter (`rules.{q,link,board,team,folder,kind,severity,state,limit,cursor,before}.invalid`) or a filter options parameter (`rules.options.{field,q,limit,cursor}.invalid`); an import's query (`/dryRun rules.dryRun.invalid`, `/digest rules.digest.required`, `/digest rules.digest.invalid`) |
 | 400 `invalid` "invalid Idempotency-Key" | the create's `Idempotency-Key` is empty, sent twice, longer than 255 or outside U+0021 to U+007E (`hint.reason` `idempotency_key_invalid`) |
 | 400 `invalid` "invalid alert rule" | the spec, with `fields` relative to the spec (`/title rule.text.nul`, `/links/1 rule.links.duplicate`, `/tenant rule.tenant.unknown`); on the batch route under `/rules/<i>/spec`, and the batch's count `/rules rule.batch.count` |
 | 403 `scope_denied` | the data scope does not cover the queries |
@@ -740,7 +758,8 @@ One organisation-bound transaction per write; the rule row is the only row locke
    prune expired keys of both tables and claim the key; a live key ends the write here (a replay,
    if the caller can read its rule, a 403 otherwise, or a 422, [above](#idempotent-create)). A
    batch does the same with its own table, then inserts each spec as a create does. Ensure the root folder, insert the head (version 1, ETag 1, a 14-character uid with up to
-   5 attempts, `shard = xxh3(id) % 256`). Save: lock the rule; read (else 404), write on the head's
+   5 attempts, `shard = xxh3(id) % 256`; with `?paused=true` the head is paused and a pause span
+   opens, #627). Save: lock the rule; read (else 404), write on the head's
    team and on a new team, `board.read` on each added or changed link (else 403); then a stale ETag
    is 409; an unchanged spec returns the head with nothing written. Delete, pause and resume ask
    read and write under the lock the same way.
@@ -781,17 +800,20 @@ panel list's Detach) and the permission checks of every rule, history and overla
 
 **Shipped with #579.** Link states and their checked head (migration 27), the recompute on board
 create, save and delete, the link sweeper, the pin, drift and re-sync routes, and the `unlinked` and
-`drifted` filters and facets ([Rule link lifecycle](rule-link-lifecycle.md)). The client's pin
-screen is #627; until then the rule editor pins, and detaches from its own page, by saving the spec
-with `links` changed.
+`drifted` filters and facets ([Rule link lifecycle](rule-link-lifecycle.md)).
+
+**Shipped with #627.** `?paused=true` on create ([above](#creating-a-rule-paused)). The rule editor
+pins through the pin route, to an existing chart or a new one, pauses and resumes, and draws the
+backtest ([client alerts](../client/alerts.md#the-editor-backtest-save-paused-and-pin-627)); it still
+detaches from its own page by saving the spec with `links` changed.
 
 **Shipped with #674.** Re-sync's optional `expect` body and its 409 `panelChanged`; the client's
 drift mark, Compare and Re-sync dialog ([client alerts](../client/alerts.md#drift-compare-and-re-sync)).
 
 **Shipped with #578.** The [backtest routes](#backtest) and the TS core twin; the incident source is
 #678. The alert window draws the backtest on the panel's chart with #673, with no route change
-([client alerts](../client/alerts.md#the-backtest-on-the-chart-673)); the standalone editor's
-drawing is #627.
+([client alerts](../client/alerts.md#the-backtest-on-the-chart-673)), and the standalone editor with
+#627.
 
 **Shipped with #672.** The canonical YAML, the export route, `folder` and `managedBy` on the rule
 and list items, and the managed lock on save, delete, pause and resume
@@ -873,7 +895,10 @@ an unchanged repeat and a stale ETag); `unit:rule-create-idempotency-key`
 422) and `itest:rule-create-idempotency` (`idempotency_itest_test.go`: a create whose answer is
 dropped and its retry make one rule with one uid; another spec 422 with nothing written; per
 organisation; after an edit and after a delete the replay is still the first answer byte for byte;
-expiry and pruning; eight concurrent creates with one key make one rule with one answer);
+expiry and pruning; eight concurrent creates with one key make one rule with one answer), with
+`TestRuleCreatePaused` and `TestRuleCreatePausedKey` (`create_paused_itest_test.go`, #627: one
+paused write with its pause span and one create event; the key binds the flag) and
+`TestRuleCreatePausedParam` (`gateway/alertrules_test.go`: the parameter's values and refusals);
 `unit:rule-batch-envelope`, `unit:rule-batch-hash` (`spec/batch_test.go`),
 `unit:rule-batch-route` (`gateway/alertrules_batch_test.go`), `itest:rule-batch`
 (`rules/batch_itest_test.go`: all or none with every spec's pointer, an unknown tenant in the
@@ -897,7 +922,7 @@ readable set that stalls past the 5 s deadline answers 503 without items); `Test
 
 ## Designs
 
-ALR-005, ALR-011 (the backtest routes), ALR-046, ALR-088, ALR-090 (the batch), ALR-099 (the preview), ALR-102, ALR-103 (export, the
+ALR-005, ALR-011 (the backtest routes), ALR-046, ALR-088, ALR-090 (the batch), ALR-099 (the preview; Save paused's paused create, #627), ALR-102, ALR-103 (export, the
 managed lock and import) in
 [07](../../designs/product/07-alerting.md);
 T16-010 (the backtest class), T16-031, T16-032 (hash and rows), T16-036 (the data-scope part; the options' read and board

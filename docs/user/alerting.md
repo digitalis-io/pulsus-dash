@@ -123,9 +123,12 @@ Every instance is in exactly one state:
 ### Pausing a rule
 
 Pause a rule to stop it for a while without deleting it (for planned work on what it watches, or
-while you fix a noisy rule), then resume it. Both are `POST` routes with the rule's current ETag
-in `If-Match`, like a save
-([alert rules API](../server/alert-rules-api.md#routes)):
+while you fix a noisy rule), then resume it. In the rule editor, the **⋯** menu has **Pause rule**
+and **Resume rule**, and a new rule can be created paused with **Save paused**
+([writing a rule in the app](#the-editor)). Through the API, both are `POST` routes with the rule's
+current ETag in `If-Match`, like a save
+([alert rules API](../server/alert-rules-api.md#routes)); a create with `?paused=true` makes the rule
+paused in the same write:
 
 ```http
 POST /api/dash/v1/alerting/rules/k3v9q2x7m1p0ab/pause
@@ -387,22 +390,42 @@ nothing is downloaded. **Import**, after it, reads such a file back ([importing 
 | Details | Title, owner team (remembered in this browser) and severity SEV1 to SEV4 |
 | Labels & annotations | Labels route and group notifications; the Summary, Description and Runbook URL annotations, and any of your own. Empty rows are not saved |
 | Notifications | **Send notifications**, and where they go: the default contact point by name, or that there is none ("these alerts will not notify"), that it could not be determined or that contact points could not be read |
-| Boards | The charts the rule is pinned to, each with **= Same query** when the chart shows the rule's condition query, **≠ Different query**, or **Not yet checked**; **Pin to a board…** and **Detach** |
+| Boards | The charts the rule is pinned to, each with its [link state](#link-states) (**In sync**, **≠ This chart shows a different query**…), or **= Same query** / **≠ Different query** / **Not yet checked** while the server has not checked it; **Pin to a board…**, **Detach** and **Detach all** |
 | Rule as YAML | The saved rule as its document in an export ([rules as code](#rules-as-code)), with **Copy**. It shows the saved version, not your unsaved changes; a new rule shows "Save the rule to see it as YAML" |
-| Preview | The condition's query, planned exactly as the evaluator plans a tick (rate, variables, filters and step), run over the window on the rule's own step: "Step 1m (the rule's)". A threshold or range draws its lines in the severity's colour. 1h, 6h, 24h and 7d set the window; a window of more than 11 000 steps at the rule's step is disabled |
+| Backtest | What the rule would have done over the last 30 days (7 or 1 when the interval is too short for 30), with its alert line, lanes and four figures ([the backtest in the editor](#the-backtest-in-the-editor)). For a condition it cannot simulate yet, the **Preview** below it: the condition's query, planned exactly as the evaluator plans a tick (rate, variables, filters and step), run over the page's window on the rule's own step ("Step 1m (the rule's)"); 1h, 6h, 24h and 7d set that window |
 
 **SLO burn** reads an error-ratio query with no comparison: **Objective** in per cent, then the
 window pairs under a **Preset**: Page, Ticket, or Custom when you edit a row. Each row is a
 **Long window**, a **Short window** and a **Factor**, with a remove button; **Add window** adds a
 row while there are fewer than four. Switching to SLO burn starts at 99.9 % with the Page pairs;
 switching to another type keeps the pairs in the editor until you save. The rule's chip reads
-`⚠ SEV1 burn 14.4× 1h/5m, 6× 6h/30m · 2m`. The preview shows the ratio series; the backtest of a
-burn rule also reads the history before its window that its longest window needs
+`⚠ SEV1 burn 14.4× 1h/5m, 6× 6h/30m · 2m`. The backtest of a burn rule also reads the history
+before its window that its longest window needs
 ([SLO burn in the backtest](#slo-burn-in-the-backtest)).
 
-The preview draws no verdict: whether and when the rule would have fired is the backtest, which
-arrives with the next alerting release ([#627](https://github.com/digitalis-io/pulsus-dash/issues/627)).
-Change and No data draw no line.
+### The backtest in the editor
+
+Once every query has run (and the rule has an owner team, which it reads as), the **Backtest** card
+shows the rule's condition query over the last 30 days, ending when you opened the editor, and what
+the rule would have done: the same chart, alert line, lanes and figures as
+[the backtest on the chart](#the-backtest-on-the-chart), drawn as a line.
+
+- **The window.** 30 d by default; 7 d and 1 d beside it. A window of more than 50 000 steps at the
+  rule's interval cannot be chosen, so at 30 s the backtest starts at 7 d and at 10 s at 1 d.
+- **The alert line.** A threshold (or a range's two bounds) has its line and handle. Drag the notch,
+  or focus it (Tab) and press ↑ or ↓ (1 % of the axis's range, Shift 10 %): the value goes into the
+  Condition's field, so **Save rule** saves it. Change and No data have no line; their lane still
+  shows when they would have fired.
+- **No new read while you edit the rule.** The threshold, For, Keep firing for, severity and
+  notifications are simulated in the browser. Running a query, or changing the interval, the
+  filters, the tenant or the window, reads again.
+- **The lanes.** **Would fire** for every rule; **Fired**, for a rule pinned to a chart, from its
+  first board's history.
+- **When it does not run.** "Run the queries to see the backtest" until every query has run;
+  "Choose an owner team to run the backtest"; for anomaly and composite rules "No
+  backtest for this condition yet", with the preview below it; and the drawer's states ("The
+  backtest could not run", "The query answered no series in this window").
+- **A managed rule** ([rules as code](#rules-as-code)) shows its line and chip with no handle.
 
 **Save rule** (Mod+S) saves the rule as version 1, then each change as the next version; a save
 that changes nothing says so. Problems are listed at the top, focused: each one that belongs to a
@@ -411,24 +434,42 @@ anything is sent (a blank threshold is a problem, `0` a value), then the rule as
 it; the server's own answers (an unknown tenant, a link to a query the rule lacks) are listed the
 same way. Leaving with unsaved changes asks **Discard unsaved changes?** first.
 
+**Save paused** (beside Save rule, for a new rule) creates the rule paused in one step: it runs no
+query and sends nothing until you resume it ([pausing a rule](#pausing-a-rule)). The page says
+"Saved version 1 · paused" and the header shows **Paused**. A saved rule's **⋯** menu has **Pause
+rule** or **Resume rule**: either keeps your unsaved changes as they are (pausing is not a new
+version of the rule) and says "Rule paused" or "Rule resumed". If someone saved the rule since you
+opened it, **This rule changed** opens first. A managed rule cannot be paused or resumed here.
+
 ### Pin and detach
 
 A saved rule with no unsaved changes can be pinned to a chart: **Pin to a board…**, choose the
-board and the chart. Each chart says whether it shows the same query; a chart in another language
-or without the condition's query is shown but cannot be chosen. Pinning saves the rule as the next
-version with only its links changed; **Detach** removes one link the same way, **Detach all** every link in one save, and a rule
-with no link is standalone again. While a pin, detach or create is saving, the rule cannot be edited. A rule can be pinned to at most 8 charts. With unsaved changes, Pin and
-Detach say **Save your changes first**.
+board, then **New chart on this board** or one of its charts. Each chart says whether it shows the
+same query; a chart in another language or without the condition's query is shown but cannot be
+chosen. Pinning saves the rule as the next version with only its links changed; **Detach** removes
+one link the same way, **Detach all** every link in one save, and a rule with no link is
+standalone again. While a pin, detach or create is saving, the rule cannot be edited. A rule can
+be pinned to at most 8 charts. With unsaved changes, Pin and Detach say **Save your changes first**.
 
-A pin can also add a new chart to the board for the rule (the API's `newPanel`; its screen is
-[#627](https://github.com/digitalis-io/pulsus-dash/issues/627)): a line chart titled as the rule,
-showing the query its condition reads, below the last chart of the board's first section. That saves
-the board as its next version, so someone editing the board at the same time is asked to reload.
-It needs permission to edit the board. A pin is refused when the board does not exist, the chart
-is not on it or shows no PromQL or LogQL query, the chart's language is not the rule's, the chart
-lacks a query the link covers, the rule already has 8 links or is linked to that chart, or (for a
-new chart) the board has 200 charts or the rule's condition reads a single query other than A (pin it
-to an existing chart instead).
+The Boards card shows the link's state from the pin's own answer: a chart that shows another query
+than the rule's reads **≠ This chart shows a different query** at once (Compare and Re-sync are
+beside it, [drift](#drift-compare-and-re-sync)), and a new chart **In sync**. The chart's panel
+then shows the rule's badge and lists it under **Alerts (‹n›)** in its menu
+([alerts on panels](#alerts-on-panels)); after Detach all it shows neither.
+
+**New chart on this board** adds a line chart titled as the rule, showing the queries its
+condition reads, below the last chart of the board's first section ("Pinned to ‹board› as a new
+chart"). That saves the board as its next version, so someone editing the board at the same time is
+asked to reload. It needs permission to edit the board, and it cannot be chosen when the condition
+reads a single query other than A ("Needs the condition on query A or on an expression": pin it to
+an existing chart instead).
+
+A pin is refused, and the card says why, when the board no longer exists, the chart is no longer
+on it or shows no PromQL or LogQL query, the chart queries another language, the chart lacks a
+query the condition reads, the rule already has 8 links, the board holds 200 charts, or you cannot
+change the board. If a pin gets no answer (the network dropped), it is not sent again: the card
+says "The pin may not have been saved. The rule was read again", and shows the link if it was
+made.
 
 ### When someone else saved first
 
@@ -436,15 +477,16 @@ A save that meets a newer version opens **This rule changed**: "Version 4 was sa
 Your changes are kept." **Load their version** replaces your draft with theirs; **Save mine as
 version 5** saves your draft over it. A pin or detach that meets a newer version is applied again to
 that version (its other links are kept), at most three more times; if the newer version makes it
-impossible, the card says why and offers **Pin again** or **Detach again**.
+impossible, the card says why and offers **Pin again** or **Detach again**. Pause and Resume that
+meet a newer version open **This rule changed** too.
 
 ### When the answer is lost
 
 If creating a rule fails without an answer (the network dropped, or the server failed), the rule
-may have been created. The draft is kept and nothing is retried (Save rule waits): **Check Rules
+may have been created (with Save paused: created paused). The draft is kept and nothing is retried (Save rule waits): **Check Rules
 list** looks for rules with exactly this title saved in the last minute and lists them with
 **Open**; a long search stops with "Search incomplete" and **Continue**. **Create anyway** sends
-the draft again once the search has finished.
+the draft again once the search has finished, paused if it was Save paused.
 
 Every create of a draft carries the same key, so sending the unchanged draft again cannot make a
 second rule: if the first attempt was saved, **Create anyway** opens that rule (as it is now: if

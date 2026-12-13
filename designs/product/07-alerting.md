@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.0-rc6 · 2026-12-13 |
+| **Version** | 1.0-rc7 · 2026-12-13 |
 | **Requirement area** | `ALR` |
 | **Source draft** | plans/07-alerting.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [02](02-information-architecture.md), [03](03-interaction-model.md), [04](04-surfaces.md), [05](05-visualisation-catalogue.md), [06](06-ai-copilot.md), [09](09-performance-contract.md), [11](11-enterprise.md), [15](15-estate-navigation.md) |
@@ -553,7 +553,8 @@ language per rule: PromQL and LogQL at M-UI4, TraceQL metrics when the traces wo
 SQL with the SQL data source. It MUST have the condition builder (ALR-100), title, folder, owner
 team, evaluation interval, labels, annotations (summary, description, runbook), routing with the
 route preview, the notification preview (ALR-013) and the same backtest chart as ALR-011. It MUST
-need no board, panel or variable, and save a rule with no links.
+need no board, panel or variable, and save a rule with no links. Save paused MUST create the rule
+paused in the same write; a paused rule's editor MUST offer Resume (and a live one Pause).
 
 *Acceptance:* Given an empty tenant with no boards, when the user creates "checkout 5xx ratio" with A,
 B and C = `A / B` above 2 % for 5m, then the backtest renders, Save creates version 1 with no
@@ -1844,6 +1845,7 @@ alerting test suite runs, then every test passes.
 | 1.0-rc4 | 2026-12-02 | Table 10.1: live alert state is evaluated by one fenced leader with hot standbys ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)); no requirement changed |
 | 1.0-rc5 | 2026-12-03 | #600: ALR-061 shows the status, content kind, response length and result instead of a body excerpt, applying the T16-028 revision of #571 (receiver text can carry a secret) |
 | 1.0-rc6 | 2026-12-13 | #684: Table 4.3 SLO burn takes its policy inline on an error-ratio ref (objective, 1–4 window pairs of long, short and factor) and fires when both windows of some pair burn the budget faster than the factor; SLO objects that generate the policy are later (T16 §4.1, T16-041) |
+| 1.0-rc7 | 2026-12-13 | #627: ALR-099 Save paused creates the rule paused in the same write, and the editor offers Pause and Resume |
 
 ## Resolved during formalisation
 
