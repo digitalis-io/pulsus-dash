@@ -153,7 +153,8 @@ export const alertsMessages = {
   'alerts.condition.when': 'When',
   'alerts.burn.objective': 'Objective',
   'alerts.burn.objectiveUnit': '%',
-  'alerts.burn.ratioHint': 'The query answers an error ratio, 0 to 1 per series, such as errors ÷ requests.',
+  'alerts.burn.ratioHint':
+    'The query answers an error ratio, 0 to 1 per series, such as errors ÷ requests.',
   'alerts.burn.windows': 'Burn windows',
   'alerts.burn.long': 'Long window {n}',
   'alerts.burn.short': 'Short window {n}',
