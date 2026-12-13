@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/uuid"
@@ -260,5 +261,62 @@ func TestBurnEvictionPinned(t *testing.T) {
 	}
 	if g, held := gauge(t, reg), float64(src.BurnHeld()); g != held {
 		t.Errorf("gauge %v, want the held buffers' %v", g, held)
+	}
+}
+
+// TestBurnOrphanCharged (#684 code review r3): a cold read installs a buffer and is still scoring;
+// a rerun pins that buffer and is still scoring; a new rule version drops it. When the cold read
+// finishes, the dropped buffer is still counted, and stops being counted only when the rerun
+// unpins it.
+func TestBurnOrphanCharged(t *testing.T) {
+	u := newBurnUp(t, func(r rangeRead) (int, string) { return 200, matrix(seriesN(3, 0.0001), r) })
+	src, reg := burnSource(defaultBudget, 1000)
+	r := burnRule(t, u.URL, "ratio_orphan", hourPair)
+	t0 := afterPhase(r)
+	var calls atomic.Int32
+	entered := make(chan int32, 2)
+	release := []chan struct{}{make(chan struct{}), make(chan struct{})}
+	src.SetBurnScoreHook(func(uuid.UUID, int64) {
+		if i := calls.Add(1) - 1; i < 2 {
+			entered <- i
+			<-release[i]
+		}
+	})
+	cold := make(chan error, 1)
+	go func() {
+		_, err := evalAt(t, src, r, t0)
+		cold <- err
+	}()
+	<-entered // the cold read installed its buffer and is scoring
+	rerun := make(chan error, 1)
+	go func() {
+		_, err := evalAt(t, src, r, t0)
+		rerun <- err
+	}()
+	<-entered // the rerun pinned that buffer and is scoring
+	v2 := *r
+	v2.Version = 2
+	mustEval(t, src, &v2, t0+minute) // drops the pinned buffer, installs its own
+	close(release[0])
+	if err := <-cold; err != nil {
+		t.Fatalf("the cold read: %v", err)
+	}
+	const held = 3 * (4<<10 + 1536 + 8*60)
+	rerunReserve := float64(60*32 + 3*64)
+	if g, want := gauge(t, reg), float64(held)+rerunReserve+float64(held); g != want {
+		t.Errorf("rerun held: gauge %v, want the orphan %d + the rerun's %v + version 2's %d", g, held, rerunReserve, held)
+	}
+	if o := src.BurnOrphans(); o != 1 {
+		t.Errorf("rerun held: %d orphans, want 1", o)
+	}
+	close(release[1])
+	if err := <-rerun; err != nil {
+		t.Errorf("the rerun: %v", err)
+	}
+	if g := gauge(t, reg); g != held {
+		t.Errorf("after the rerun: gauge %v, want version 2's %d", g, held)
+	}
+	if o := src.BurnOrphans(); o != 0 {
+		t.Errorf("after the rerun: %d orphans", o)
 	}
 }
