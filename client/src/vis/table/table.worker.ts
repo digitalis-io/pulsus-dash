@@ -1,11 +1,12 @@
 /**
  * The table worker (T22 §4.7.2, §4.7.5): it holds the models of one panel's tables as their typed
  * arrays (a structured-clone copy; the main thread keeps its own for the cells) and runs
- * `tableView` on them, replying with the `order` buffer transferred. A model is sent once per
+ * `tableViewCore` on them (no message catalogue in this bundle: the main thread resolves the
+ * filter issues, ADR-0042), replying with the `order` buffer transferred. A model is sent once per
  * `modelId`; each query after it sends only the query. `onmessage` is bound only inside a
  * dedicated worker, so the tests drive `onTableMessage` directly.
  */
-import { tableView, type TableQuery, type View, type ViewModel } from './view';
+import { tableViewCore, type TableQuery, type ViewCore, type ViewModel } from './viewCore';
 
 export type TableRequest =
   | { readonly type: 'model'; readonly modelId: number; readonly model: ViewModel }
@@ -18,7 +19,7 @@ export type TableRequest =
   | { readonly type: 'drop'; readonly modelId: number };
 
 export type TableReply =
-  ({ readonly runId: number } & View) | { readonly runId: number; readonly error: string };
+  ({ readonly runId: number } & ViewCore) | { readonly runId: number; readonly error: string };
 
 export interface TableWorkerState {
   readonly models: Map<number, ViewModel>;
@@ -45,7 +46,7 @@ export function onTableMessage(st: TableWorkerState, m: TableRequest): TableRepl
       const model = st.models.get(m.modelId);
       if (model === undefined) return { runId: m.runId, error: 'The table worker has no model' };
       try {
-        return { runId: m.runId, ...tableView(model, m.q) };
+        return { runId: m.runId, ...tableViewCore(model, m.q) };
       } catch (err) {
         return { runId: m.runId, error: err instanceof Error ? err.message : String(err) };
       }

@@ -13,10 +13,12 @@
  *   `src/security/sanitise/`; `parse5` and `parse5-sax-parser/feedback` only in `findIframes.ts` and
  *   the sanitise tests; never commonmark's `HtmlRenderer` or `XmlRenderer`; never `minimist`; the
  *   bare `parse5-sax-parser` (`SAXParser`, which needs `node:stream`) only in `findIframes.test.ts`.
+ * - `security/worker-sink` (`unit:worker-sink-lint`; ADR-0042, T18-005, T03-026), over `src/**`:
+ *   workers start only through the two Trusted Types worker policies (see the rule).
  *
  * The rule names are the plugin's own, so no `no-restricted-*` block overrides them.
  */
-import type { ESLint, Rule } from 'eslint';
+import type { ESLint, Rule, Scope } from 'eslint';
 import type * as ESTree from 'estree';
 
 const EMBEDDING = new Set(['iframe', 'frame', 'frameset', 'object', 'embed']);
@@ -278,12 +280,186 @@ const markdownBoundary: Rule.RuleModule = {
   },
 };
 
+/** The modules that may construct a `Worker`: the two worker policy modules (ADR-0042). */
+const WORKER_SPAWNERS = new Set(['src/engine/wasm/workers.ts', 'src/workers/policy.ts']);
+/** The modules that may import `?worker` / `?worker&url`: the two worker lists (ADR-0042). */
+const WORKER_LISTS = new Set(['src/engine/wasm/workerUrls.ts', 'src/workers/urls.ts']);
+/** The T18-005 policy modules: the only `createPolicy` callers. */
+const POLICY_MODULES = new Set([
+  'src/security/trusted-types.ts',
+  'src/engine/wasm/workers.ts',
+  'src/workers/policy.ts',
+]);
+/** A Vite worker import query: `?worker`, `?worker&url`, `?url&worker`, `?sharedworker`, … */
+const WORKER_QUERY = /\?(?:[^#]*&)?(?:shared)?worker(?:&|#|$)/;
+const SHARED_WORKER_QUERY = /\?(?:[^#]*&)?sharedworker(?:&|#|$)/;
+const GLOBALS = new Set(['window', 'self', 'globalThis']);
+/** Test files and test helpers: the only files where a locally declared `Worker` is a test double. */
+const TEST_FILE = /\.test\.tsx?$|^src\/test\//;
+
+/** True when `id` names a binding declared in the file, not the global. */
+function isLocalBinding(context: Rule.RuleContext, id: ESTree.Identifier): boolean {
+  for (
+    let scope: Scope.Scope | null = context.sourceCode.getScope(id);
+    scope;
+    scope = scope.upper
+  ) {
+    const v = scope.set.get(id.name);
+    if (v !== undefined) return v.defs.length > 0;
+  }
+  return false;
+}
+
+/**
+ * `x` or `window.x` / `self.x` / `globalThis['x']`: the global named `name`. With `doubles` (a test
+ * file's context), an `x` declared in the file is a test double, not the global. Elsewhere a local
+ * `x` counts as the global, so an alias (`const Worker = globalThis.Worker`) cannot evade the rule.
+ */
+function isGlobal(node: ESTree.Node, name: string, doubles?: Rule.RuleContext): boolean {
+  if (node.type === 'Identifier')
+    return node.name === name && (doubles === undefined || !isLocalBinding(doubles, node));
+  return (
+    node.type === 'MemberExpression' &&
+    node.object.type === 'Identifier' &&
+    GLOBALS.has(node.object.name) &&
+    memberName(node) === name
+  );
+}
+
+/** `new URL(…, import.meta.url)`: the bundler's worker pattern, which bypasses the allowlist. */
+function isImportMetaUrl(node: ESTree.Node | undefined): boolean {
+  if (node?.type !== 'NewExpression' || !isGlobal(node.callee, 'URL')) return false;
+  const base = node.arguments[1];
+  return (
+    base?.type === 'MemberExpression' &&
+    base.object.type === 'MetaProperty' &&
+    memberName(base) === 'url'
+  );
+}
+
+/** `navigator.serviceWorker.register` (also through `window.navigator`). */
+function isServiceWorkerRegister(callee: ESTree.Node): boolean {
+  if (callee.type !== 'MemberExpression' || memberName(callee) !== 'register') return false;
+  const sw = callee.object;
+  return (
+    sw.type === 'MemberExpression' &&
+    memberName(sw) === 'serviceWorker' &&
+    isGlobal(sw.object, 'navigator')
+  );
+}
+
+/** The `src/`-relative path a relative import of `rel` names, or null for a bare specifier. */
+function importTarget(rel: string, source: string): string | null {
+  if (!source.startsWith('./') && !source.startsWith('../')) return null;
+  const parts = rel.split('/').slice(0, -1);
+  for (const seg of source.split('?')[0]?.split('/') ?? []) {
+    if (seg === '..') parts.pop();
+    else if (seg !== '.' && seg !== '') parts.push(seg);
+  }
+  return parts.join('/');
+}
+
+const inDir = (path: string, dir: string): boolean => path === dir || path.startsWith(`${dir}/`);
+
+/**
+ * `security/worker-sink` (ADR-0042 decision 3, T18-005, T03-026), over `src/**`: `new Worker` only
+ * in the two worker policy modules (`engine/wasm/workers.ts`, `workers/policy.ts`), and never with
+ * `new URL(…, import.meta.url)`; `?worker` and `?worker&url` imports only in the two worker lists
+ * (`engine/wasm/workerUrls.ts`, `workers/urls.ts`), `?sharedworker` nowhere; no `new SharedWorker`,
+ * `navigator.serviceWorker.register` or `importScripts` anywhere; `createPolicy` only in the
+ * T18-005 policy modules; and no import between `src/workers/` and `src/engine/`, either way
+ * (decision 4). Globals count through `window.`, `self.` and `globalThis.` and static computed keys;
+ * a locally declared `Worker` is exempt as a test double only in test files.
+ */
+const workerSink: Rule.RuleModule = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'workers start only through the two Trusted Types worker policies' },
+    schema: [],
+  },
+  create(context) {
+    const rel = relative(context);
+    const doubles = TEST_FILE.test(rel) ? context : undefined;
+    const report = (node: ESTree.Node, message: string): void => {
+      context.report({ node, message });
+    };
+    const source = (node: ESTree.Node, s: ESTree.Node | null | undefined): void => {
+      if (s?.type !== 'Literal' || typeof s.value !== 'string') return;
+      const spec = s.value;
+      if (SHARED_WORKER_QUERY.test(spec)) {
+        report(node, `${spec}: shared workers are banned (ADR-0042, T18-005).`);
+      } else if (WORKER_QUERY.test(spec) && !WORKER_LISTS.has(rel)) {
+        report(
+          node,
+          `${spec}: worker URLs are imported only in src/workers/urls.ts (application) or src/engine/wasm/workerUrls.ts (engine); start a worker with spawnAppWorker (ADR-0042, T03-026).`,
+        );
+      }
+      const target = importTarget(rel, spec);
+      if (target === null) return;
+      if (inDir(rel, 'src/workers') && inDir(target, 'src/engine')) {
+        report(node, 'src/workers/ imports nothing from src/engine/ (ADR-0042 decision 4).');
+      } else if (inDir(rel, 'src/engine') && inDir(target, 'src/workers')) {
+        report(
+          node,
+          'src/engine/ imports nothing from src/workers/ (ADR-0042 decision 4, T03-001).',
+        );
+      }
+    };
+    return {
+      NewExpression(node) {
+        if (isGlobal(node.callee, 'SharedWorker', doubles)) {
+          report(node, 'new SharedWorker is banned (ADR-0042, T18-005).');
+          return;
+        }
+        if (!isGlobal(node.callee, 'Worker', doubles)) return;
+        if (isImportMetaUrl(node.arguments[0])) {
+          report(
+            node,
+            'new Worker(new URL(…, import.meta.url)) bypasses the worker allowlist: list the worker in src/workers/urls.ts and start it with spawnAppWorker (ADR-0042, T03-026).',
+          );
+        } else if (!WORKER_SPAWNERS.has(rel)) {
+          report(
+            node,
+            'new Worker only in src/workers/policy.ts (spawnAppWorker) and src/engine/wasm/workers.ts (ADR-0042, T18-005).',
+          );
+        }
+      },
+      CallExpression(node) {
+        const callee = node.callee;
+        if (isGlobal(callee, 'importScripts')) {
+          report(node, 'importScripts is banned (ADR-0042, T18-005).');
+        } else if (isServiceWorkerRegister(callee)) {
+          report(node, 'navigator.serviceWorker.register is banned (ADR-0042, T18-005).');
+        } else if (memberName(callee) === 'createPolicy' && !POLICY_MODULES.has(rel)) {
+          report(
+            node,
+            'Trusted Types policies are created only in the T18-005 policy modules (src/security/trusted-types.ts, src/engine/wasm/workers.ts, src/workers/policy.ts).',
+          );
+        }
+      },
+      ImportDeclaration(node) {
+        source(node, node.source);
+      },
+      ExportNamedDeclaration(node) {
+        source(node, node.source);
+      },
+      ExportAllDeclaration(node) {
+        source(node, node.source);
+      },
+      ImportExpression(node) {
+        source(node, node.source);
+      },
+    };
+  },
+};
+
 const plugin = {
   meta: { name: 'security' },
   rules: {
     'no-iframe': noIframe,
     'no-html-sink': noHtmlSink,
     'markdown-boundary': markdownBoundary,
+    'worker-sink': workerSink,
   },
 } satisfies ESLint.Plugin;
 

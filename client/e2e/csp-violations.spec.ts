@@ -1,5 +1,8 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page, type Worker } from '@playwright/test';
 import { productionHeaders } from '../config/headers.ts';
+import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
+import { createBoard, deleteBoard } from './boardApi.ts';
+import { fakeRequests } from './fake.ts';
 import {
   ALL_PAGES,
   EXPLORE_RESULT,
@@ -15,6 +18,7 @@ import { leg, TIERS } from './engine.ts';
 declare global {
   interface Window {
     __cspViolations: string[];
+    __longTasks: { start: number; duration: number }[];
   }
 }
 
@@ -264,5 +268,236 @@ test.describe('e2e:csp-violations (engine)', () => {
     const started = workers.slice(before);
     expect(started.every((u) => new URL(u).pathname === path)).toBe(true);
     expect(started.length).toBeLessThanOrEqual(1);
+  });
+});
+
+/**
+ * The application-worker leg (ADR-0042, T03-026, T18-005): under `productionHeaders` (the CSP names
+ * `pulsus-app-workers`) the table and histogram workers start through the application worker
+ * policy with no CSP or Trusted Types violation (W1, W3), and a page script can neither take the
+ * policy's name nor start a worker from a string, a listed URL with a query or a `blob:` URL (W2).
+ * Against the PulsusDB fake through the http-mode BFF.
+ */
+test.describe('e2e:csp-violations (application workers)', () => {
+  test.skip(PREVIEW, NEEDS_BFF);
+  test.use({ baseURL: HTTP_BFF });
+
+  /** The fake's generated instant answer: series i is valued 1 + i + the wave. */
+  const ROWS = 10_000;
+  const TABLE_WORKER = /\/assets\/app-table\.worker-[^/]+\.js$/;
+  const HIST_WORKER = /\/assets\/app-histogram\.worker-[^/]+\.js$/;
+  const FROM = '2026-01-01T00:00:00.000Z';
+  const TO = '2026-01-01T01:00:00.000Z';
+  const boardUrl = (uid: string): string =>
+    `/t/demo/board/${uid}?from=${encodeURIComponent(FROM)}&to=${encodeURIComponent(TO)}&refresh=off`;
+
+  let uid: string | null = null;
+  test.afterEach(async ({ request }) => {
+    await deleteBoard(request, uid);
+    uid = null;
+  });
+
+  /** Violations, Trusted Types console messages, long tasks and started workers, from the start. */
+  async function watch(page: Page): Promise<{ console: string[]; workers: Worker[] }> {
+    await page.addInitScript(() => {
+      window.__cspViolations = [];
+      window.__longTasks = [];
+      document.addEventListener('securitypolicyviolation', (e) => {
+        window.__cspViolations.push(`${e.violatedDirective} ${e.blockedURI}`);
+      });
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries())
+          window.__longTasks.push({ start: e.startTime, duration: e.duration });
+      }).observe({ type: 'longtask', buffered: true });
+    });
+    const console: string[] = [];
+    page.on('console', (m) => {
+      if (/Content[- ]Security[- ]Policy|Trusted Type/i.test(m.text())) console.push(m.text());
+    });
+    const workers: Worker[] = [];
+    page.on('worker', (w) => workers.push(w));
+    return { console, workers };
+  }
+
+  /** A board with one 10 000-row instant table, opened; its grid and the table worker. */
+  async function tableBoard(
+    page: Page,
+    request: Parameters<typeof createBoard>[0],
+    title: string,
+    workers: Worker[],
+  ): Promise<{ grid: ReturnType<Page['getByRole']>; worker: Worker }> {
+    uid = await createBoard(request, title, [
+      {
+        id: 'p-1',
+        title: 'Rows',
+        text: 'app_worker_rows',
+        grid: [0, 0, 12, 12],
+        vis: { kind: 'table', options: { queryType: 'instant' } },
+      },
+    ]);
+    const response = await page.goto(boardUrl(uid));
+    expect(response?.headers()['content-security-policy']).toBe(
+      productionHeaders['Content-Security-Policy'],
+    );
+    const grid = page.getByRole('grid', { name: 'Rows' });
+    await expect(grid).toHaveAttribute('aria-rowcount', String(ROWS + 1), { timeout: 30_000 });
+    await expect.poll(() => workers.filter((w) => TABLE_WORKER.test(w.url())).length).toBe(1);
+    const worker = workers.find((w) => TABLE_WORKER.test(w.url()));
+    if (worker === undefined) throw new Error('no table worker');
+    return { grid, worker };
+  }
+
+  const firstRow = (grid: ReturnType<Page['getByRole']>) =>
+    grid
+      .locator('[role="row"][data-index="0"] [role="gridcell"]')
+      .evaluateAll((cs) => cs.map((c) => c.textContent.trim()));
+
+  test('W1: a 10 000-row board table sorts in its worker with no violation', async ({
+    page,
+    request,
+  }, info) => {
+    test.setTimeout(120_000);
+    const { console, workers } = await watch(page);
+    const { grid, worker } = await tableBoard(
+      page,
+      request,
+      `W1 ${info.project.name} ${crypto.randomUUID()}`,
+      workers,
+    );
+    expect(workers).toHaveLength(1);
+    // Count the worker's `view` requests from here on.
+    await worker.evaluate(() => {
+      const g = self as unknown as { __views: number };
+      g.__views = 0;
+      self.addEventListener('message', (e: MessageEvent<{ type?: string }>) => {
+        if (e.data.type === 'view') g.__views += 1;
+      });
+    });
+    const sort = grid.getByRole('button', { name: 'Sort by Value' });
+    // In the page: the click, then each frame until the column is sorted and the first row is the
+    // fixture's minimum (series 0).
+    const span = await sort.evaluate(async (button) => {
+      const t0 = performance.now();
+      (button as HTMLButtonElement).click();
+      const grid = button.closest('[role="grid"]');
+      const header = button.closest('[role="columnheader"]');
+      const first = (): string =>
+        grid?.querySelector('[role="row"][data-index="0"] [role="gridcell"]')?.textContent ?? '';
+      while (
+        (header?.getAttribute('aria-sort') !== 'ascending' || first().trim() !== '0') &&
+        performance.now() - t0 < 10_000
+      ) {
+        await new Promise((r) => {
+          requestAnimationFrame(() => {
+            r(null);
+          });
+        });
+      }
+      return { t0, t1: performance.now() };
+    });
+    expect(span.t1 - span.t0).toBeLessThan(10_000);
+    expect((await firstRow(grid))[0]).toBe('0');
+    await expect
+      .poll(() => worker.evaluate(() => (self as unknown as { __views: number }).__views))
+      .toBeGreaterThanOrEqual(1);
+    const long = await page.evaluate(
+      ({ t0, t1 }) =>
+        window.__longTasks.filter(
+          (t) => t.duration > 50 && t.start + t.duration > t0 && t.start < t1,
+        ),
+      span,
+    );
+    expect(long, 'main-thread long tasks from the click to the sorted first row').toEqual([]);
+    expect(workers).toHaveLength(1);
+    expect(await page.evaluate(() => window.__cspViolations)).toEqual([]);
+    expect(console).toEqual([]);
+  });
+
+  test('W2: a page script cannot take the policy or start a worker from another URL', async ({
+    page,
+    request,
+  }, info) => {
+    test.setTimeout(120_000);
+    const { workers } = await watch(page);
+    const { worker } = await tableBoard(
+      page,
+      request,
+      `W2 ${info.project.name} ${crypto.randomUUID()}`,
+      workers,
+    );
+    const path = new URL(worker.url()).pathname;
+    const before = workers.length;
+    const r = await page.evaluate((url) => {
+      const out: string[] = [];
+      const tt = (
+        globalThis as unknown as {
+          trustedTypes: { createPolicy(n: string, r: unknown): unknown };
+        }
+      ).trustedTypes;
+      try {
+        tt.createPolicy('pulsus-app-workers', { createScriptURL: (u: string) => u });
+        out.push('policy: made');
+      } catch (e) {
+        out.push(`policy: ${(e as Error).name}`);
+      }
+      const blob = URL.createObjectURL(new Blob(['postMessage(1)'], { type: 'text/javascript' }));
+      for (const [what, u] of [
+        ['string', url],
+        ['query', `${url}?x`],
+        ['blob', blob],
+      ] as const) {
+        try {
+          new Worker(u, { type: 'module' });
+          out.push(`${what}: started`);
+        } catch (e) {
+          out.push(`${what}: ${(e as Error).name}`);
+        }
+      }
+      return out;
+    }, path);
+    expect(r).toEqual([
+      'policy: TypeError',
+      'string: TypeError',
+      'query: TypeError',
+      'blob: TypeError',
+    ]);
+    await page.waitForTimeout(500);
+    expect(workers.length).toBe(before);
+  });
+
+  test('W3: a histogram of about 10^6 samples starts its worker with no violation', async ({
+    page,
+    request,
+  }, info) => {
+    test.setTimeout(120_000);
+    const { console, workers } = await watch(page);
+    const run = crypto.randomUUID();
+    uid = await createBoard(request, `W3 ${info.project.name} ${run}`, [
+      {
+        id: 'p-1',
+        title: 'Samples',
+        text: `app_worker_samples{run="${run}"}`,
+        grid: [0, 0, 12, 10],
+        vis: { kind: 'histogram' },
+      },
+    ]);
+    await page.goto(boardUrl(uid));
+    const hist = page
+      .locator('[data-panel]')
+      .filter({ has: page.getByRole('heading', { level: 3, name: 'Samples', exact: true }) });
+    await expect(hist.locator('[data-hist-result="frame"]')).toHaveCount(1, { timeout: 60_000 });
+    expect(workers.filter((w) => HIST_WORKER.test(w.url()))).toHaveLength(1);
+    // The samples the histogram binned: the fake's 4 200 series × the points of each grid.
+    const reqs = (await fakeRequests(request, { transcript: 'app-worker-samples' })).filter((x) =>
+      x.query.includes(run),
+    );
+    const samples = reqs.reduce(
+      (n, x) => n + 4200 * (Math.floor((Number(x.end) - Number(x.start)) / Number(x.step)) + 1),
+      0,
+    );
+    info.annotations.push({ type: 'samples', description: String(samples) });
+    expect(samples).toBeGreaterThanOrEqual(900_000);
+    expect(await page.evaluate(() => window.__cspViolations)).toEqual([]);
+    expect(console).toEqual([]);
   });
 });

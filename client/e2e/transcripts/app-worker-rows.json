@@ -1,0 +1,11 @@
+{
+  "name": "app-worker-rows",
+  "provenance": {"synthetic": "10 000 series at the instant, series i valued 1 + i + the wave: the application-worker leg's table (#450 W1, ADR-0042)"},
+  "match": {"method": "POST", "paths": ["/api/v1/query"], "query": "app_worker_rows"},
+  "response": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json", "X-Pulsus-Query-Id": "fake-app-worker-rows"},
+    "delay_ms": 0,
+    "generate": {"series": 10000, "fn": "wave"}
+  }
+}

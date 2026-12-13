@@ -35,6 +35,9 @@ const MT_MODULE =
 const ST_MODULE =
   /\/src\/engine\/wasm\/gen-st(?:-probe)?\/|\0virtual:dash-engine-st$|\/render-st\.worker\.ts$/;
 
+/** A chunk with an engine module is an engine chunk (`dash-engine-*`, the engine rows). */
+const isEngineChunk = (ids: readonly string[]): boolean => ids.some((id) => ENGINE_MODULE.test(id));
+
 /** `dash-engine-mt-`, `dash-engine-st-` or `dash-engine-` for an engine chunk's modules. */
 function enginePrefix(ids: readonly string[]): string {
   if (ids.some((id) => MT_MODULE.test(id))) return 'dash-engine-mt-';
@@ -100,7 +103,7 @@ export function clientConfig(engine: (root: string) => Plugin): UserConfig {
           chunkFileNames: (c) =>
             c.moduleIds.some((id) => EDITOR_MODULE.test(id))
               ? 'assets/editor-[hash].js'
-              : c.moduleIds.some((id) => ENGINE_MODULE.test(id))
+              : isEngineChunk(c.moduleIds)
                 ? `assets/${enginePrefix(c.moduleIds)}[hash].js`
                 : 'assets/[name]-[hash].js',
           assetFileNames: (a) =>
@@ -110,15 +113,24 @@ export function clientConfig(engine: (root: string) => Plugin): UserConfig {
         },
       },
     },
-    // The engine's workers (plan #68 C1 §3.5): ES modules named `dash-engine-<mode>-[name]-[hash].js`
-    // (plan #68 C2d2: `mt` for the render and pool workers, `st` for the ST render worker).
+    // The workers. The engine's (plan #68 C1 §3.5): ES modules named
+    // `dash-engine-<mode>-[name]-[hash].js` (plan #68 C2d2: `mt` for the render and pool workers,
+    // `st` for the ST render worker). The application workers (ADR-0042 decision 6, the bundles of
+    // `src/workers/urls.ts`): `app-[name]-[hash].js`, counted with the other application assets,
+    // never in the engine rows. A chunk is the engine's when it holds an engine module.
     worker: {
       format: 'es',
       plugins: () => [engine(root), moduleIds.worker()],
       rolldownOptions: {
         output: {
-          entryFileNames: (c) => `assets/${enginePrefix(c.moduleIds)}[name]-[hash].js`,
-          chunkFileNames: (c) => `assets/${enginePrefix(c.moduleIds)}[hash].js`,
+          entryFileNames: (c) =>
+            isEngineChunk(c.moduleIds)
+              ? `assets/${enginePrefix(c.moduleIds)}[name]-[hash].js`
+              : 'assets/app-[name]-[hash].js',
+          chunkFileNames: (c) =>
+            isEngineChunk(c.moduleIds)
+              ? `assets/${enginePrefix(c.moduleIds)}[hash].js`
+              : 'assets/app-[hash].js',
           assetFileNames: (a) =>
             a.names.some((n) => n.endsWith('.wasm'))
               ? wasmName(a.names)

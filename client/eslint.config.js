@@ -148,6 +148,13 @@ export default tseslint.config(
     plugins: { security },
     rules: { 'security/markdown-boundary': 'error' },
   },
+  // ADR-0042 (`unit:worker-sink-lint`): workers start only through the two Trusted Types worker
+  // policies; every `src/` file, tests included.
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    plugins: { security },
+    rules: { 'security/worker-sink': 'error' },
+  },
   {
     files: ['scripts/**/*.ts', 'eslint/**/*.ts', 'config/**/*.ts', 'e2e/**/*.ts', '*.config.ts'],
     languageOptions: { globals: globals.node },
@@ -203,10 +210,11 @@ export default tseslint.config(
       ],
     },
   },
-  // ADR-0026: the `pulsus-engine` Trusted Types policy is created in src/engine/wasm/workers.ts only.
+  // ADR-0026, ADR-0042: the worker Trusted Types policies are created in src/engine/wasm/workers.ts
+  // (`pulsus-engine`) and src/workers/policy.ts (`pulsus-app-workers`) only.
   {
     files: ['src/**/*.{ts,tsx}'],
-    ignores: ['src/engine/wasm/workers.ts', '**/*.test.{ts,tsx}'],
+    ignores: ['src/engine/wasm/workers.ts', 'src/workers/policy.ts', '**/*.test.{ts,tsx}'],
     rules: {
       'no-restricted-syntax': [
         'error',
@@ -214,7 +222,7 @@ export default tseslint.config(
         {
           selector: "CallExpression[callee.property.name='createPolicy']",
           message:
-            'Trusted Types policies are created in src/engine/wasm/workers.ts only (ADR-0026).',
+            'Trusted Types policies are created in src/engine/wasm/workers.ts and src/workers/policy.ts only (ADR-0026, ADR-0042).',
         },
       ],
     },

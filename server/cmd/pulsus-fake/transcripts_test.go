@@ -24,6 +24,9 @@ func TestE2ETranscripts(t *testing.T) {
 	}
 	// Load sorts by file name.
 	want := []string{
+		// The application-worker leg of e2e:csp-violations (#450, ADR-0042): a 10 000-row table
+		// and a histogram of about 10^6 samples, generated.
+		"app-worker-rows", "app-worker-samples",
 		// The board bar gauge's 300 hosts (#415 e2e:bargauge-panel).
 		"bargauge-disk",
 		// The board bar chart set (plan #173 Part 3b §3.2).

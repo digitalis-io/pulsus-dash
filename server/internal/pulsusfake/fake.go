@@ -237,7 +237,8 @@ func clipMatrix(r *http.Request, body []byte) []byte {
 	return out
 }
 
-// generated is the matrix body of g on the request's grid (start, end and step in seconds).
+// generated is the matrix body of g on the request's grid (start, end and step in seconds), or
+// for an instant query (/api/v1/query) the vector of g at the request's time.
 func generated(r *http.Request, g Generate) string {
 	num := func(k string) float64 {
 		v, err := strconv.ParseFloat(r.Form.Get(k), 64)
@@ -246,15 +247,25 @@ func generated(r *http.Request, g Generate) string {
 		}
 		return v
 	}
-	start, end, step := num("start"), num("end"), num("step")
-	if step <= 0 {
-		step = 15
-	}
 	labels := g.Labels
 	if len(labels) == 0 {
 		for i := range max(g.Series, 1) {
 			labels = append(labels, map[string]string{"series": strconv.Itoa(i)})
 		}
+	}
+	value := func(i int, ts int64) float64 {
+		v := 1 + float64(i) + float64((ts/60)%60)/10
+		if g.Spike != nil && ts == g.Spike.AtS {
+			v += g.Spike.Value
+		}
+		return v
+	}
+	if r.URL.Path == "/api/v1/query" {
+		return generatedVector(labels, int64(num("time")), value)
+	}
+	start, end, step := num("start"), num("end"), num("step")
+	if step <= 0 {
+		step = 15
 	}
 	var b strings.Builder
 	b.WriteString(`{"status":"success","data":{"resultType":"matrix","result":[`)
@@ -268,16 +279,31 @@ func generated(r *http.Request, g Generate) string {
 		b.WriteString(`,"values":[`)
 		for k := 0; start+float64(k)*step <= end && k < 11001; k++ {
 			ts := int64(start + float64(k)*step)
-			v := 1 + float64(i) + float64((ts/60)%60)/10
-			if g.Spike != nil && ts == g.Spike.AtS {
-				v += g.Spike.Value
-			}
+			v := value(i, ts)
 			if k > 0 {
 				b.WriteByte(',')
 			}
 			fmt.Fprintf(&b, "[%d,%q]", ts, strconv.FormatFloat(v, 'g', -1, 64))
 		}
 		b.WriteString("]}")
+	}
+	b.WriteString("]}}")
+	return b.String()
+}
+
+// generatedVector is the vector body of one sample per label set at ts (#450: a table of many
+// rows from one instant query).
+func generatedVector(labels []map[string]string, ts int64, value func(int, int64) float64) string {
+	var b strings.Builder
+	b.WriteString(`{"status":"success","data":{"resultType":"vector","result":[`)
+	for i, ls := range labels {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		m, _ := json.Marshal(ls) // a map of strings always marshals
+		b.WriteString(`{"metric":`)
+		b.Write(m)
+		fmt.Fprintf(&b, `,"value":[%d,%q]}`, ts, strconv.FormatFloat(value(i, ts), 'g', -1, 64))
 	}
 	b.WriteString("]}}")
 	return b.String()

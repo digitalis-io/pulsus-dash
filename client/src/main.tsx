@@ -1,3 +1,6 @@
+// First: creates the `pulsus-app-workers` Trusted Types policy before any lazy chunk or other
+// script runs (ADR-0042, T18-005).
+import './workers/policy';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createApi } from './api';

@@ -173,9 +173,9 @@ describe('unit:hist-worker', () => {
     expect(kit.workers.length).toBe(4);
   });
 
-  // The production CSP's Trusted Types admit only the engine's worker scripts (#443, #448): a
-  // worker that cannot start leaves every later run of the page on the main thread, once.
-  it('a refused worker falls back to the main thread once per page', async () => {
+  // T03-026, ADR-0042 decision 7: a worker that cannot start fails the run (no silent fallback),
+  // and the next run tries again.
+  it('a worker that cannot start fails the run', async () => {
     const kit = fakeHistogramKit();
     let created = 0;
     setHistogramEnv({
@@ -185,21 +185,25 @@ describe('unit:hist-worker', () => {
         throw new TypeError('This document requires a TrustedScriptURL');
       },
     });
-    const a = await runHistogram('p', 1, SMALL, 'range', O, Q, signal());
-    expect(a).toEqual(histogram(SMALL, 'range', O, Q));
-    const b = await runHistogram('q', 1, SMALL, 'range', O, Q, signal());
-    expect(b.kind).toBe('frame');
-    expect(created).toBe(1);
+    const a = await settle(runHistogram('p', 1, SMALL, 'range', O, Q, signal()));
+    expect(!a.ok && a.error instanceof Error && !isAbort(a.error)).toBe(true);
+    expect(!a.ok && (a.error as Error).message).toBe('The histogram worker failed');
+    const b = await settle(runHistogram('q', 1, SMALL, 'range', O, Q, signal()));
+    expect(b.ok).toBe(false);
+    expect(created).toBe(2);
 
-    // A worker refused asynchronously (a plain error event, no reply yet): the same fallback.
+    // A worker refused asynchronously (a plain error event, no reply yet): the run fails too, and
+    // the next run starts a new worker.
     const k2 = fakeHistogramKit();
     k2.mode = 'refused';
     setHistogramEnv(k2.env);
-    const c = await runHistogram('p', 2, SMALL, 'range', O, Q, signal());
-    expect(c).toEqual(histogram(SMALL, 'range', O, Q));
+    const c = await settle(runHistogram('p', 2, SMALL, 'range', O, Q, signal()));
+    expect(!c.ok && (c.error as Error).message).toBe('The histogram worker failed');
     const before = k2.workers.length;
-    await runHistogram('p', 3, SMALL, 'range', O, Q, signal());
-    expect(k2.workers.length).toBe(before);
+    k2.mode = 'reply';
+    const d = await runHistogram('p', 3, SMALL, 'range', O, Q, signal());
+    expect(d.kind).toBe('frame');
+    expect(k2.workers.length).toBe(before + 1);
   });
 
   it('H21 sliced scans over 2·10⁶ CSR entries', async () => {

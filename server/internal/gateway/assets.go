@@ -11,12 +11,13 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/static"
 )
 
-// documentCSP is ADR-0026 (ADR-0014 §9 amended for the engine) verbatim; it is byte-identical to
-// CSP in client/config/headers.ts (e2e:bff-headers compares them in the browser).
+// documentCSP is ADR-0042 decision 5 (ADR-0014 §9 amended for the engine by ADR-0026 and for the
+// application workers' Trusted Types policy by ADR-0042) verbatim; it is byte-identical to CSP in
+// client/config/headers.ts (e2e:bff-headers compares them in the browser).
 const documentCSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; " +
 	"font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; " +
 	"form-action 'self'; object-src 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; " +
-	"trusted-types pulsus-sanitised pulsus-engine; report-to csp"
+	"trusted-types pulsus-sanitised pulsus-engine pulsus-app-workers; report-to csp"
 
 // documentHeaders are set on every HTML document, in this order (T18-002, T03-022).
 var documentHeaders = [][2]string{

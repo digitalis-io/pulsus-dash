@@ -4,7 +4,7 @@
  * adds the decode service and the chunk table exports.
  */
 // The test build's hook first (#69 Part 1): it wraps getContext before the engine makes any.
-import './testHooks.worker';
+import './workerTestHooks';
 import init, {
   engine_chunk_release,
   engine_chunk_stats,

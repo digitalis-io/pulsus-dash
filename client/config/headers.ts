@@ -7,8 +7,11 @@
  */
 
 /**
- * ADR-0026, verbatim: ADR-0014 §9 with `'wasm-unsafe-eval'` (the engine's `WebAssembly.compile`)
- * and the `pulsus-engine` Trusted Types policy (the engine's worker URLs).
+ * ADR-0042 decision 5, verbatim: ADR-0014 §9 with `'wasm-unsafe-eval'` (the engine's
+ * `WebAssembly.compile`, ADR-0026) and the three Trusted Types policies of T18-005:
+ * `pulsus-sanitised`, `pulsus-engine` (the engine's worker URLs, ADR-0026) and
+ * `pulsus-app-workers` (the application worker URLs, ADR-0042). Byte-identical to the BFF's
+ * `documentCSP` (`server/internal/gateway/assets.go`).
  */
 export const CSP = [
   "default-src 'none'",
@@ -24,7 +27,7 @@ export const CSP = [
   "object-src 'none'",
   "frame-ancestors 'none'",
   "require-trusted-types-for 'script'",
-  'trusted-types pulsus-sanitised pulsus-engine',
+  'trusted-types pulsus-sanitised pulsus-engine pulsus-app-workers',
   'report-to csp',
 ].join('; ');
 

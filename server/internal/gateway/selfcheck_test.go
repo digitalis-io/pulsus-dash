@@ -108,6 +108,22 @@ func TestSelfCheckHeadersStripped(t *testing.T) {
 	wantRecord(t, selfCheck(t, tg.URL, true), "WARN", "headers_stripped", "header", "Cross-Origin-Opener-Policy")
 }
 
+// SC2b (ADR-0042): a proxy that serves the CSP without the application worker policy (ADR-0026's
+// policy list) rewrote it; under that CSP the application workers cannot start.
+func TestSelfCheckCSPWithoutAppWorkerPolicy(t *testing.T) {
+	tg := newTarget(t, func(w http.ResponseWriter, _ *http.Request) {
+		for _, h := range wantDocumentHeaders {
+			v := h[1]
+			if h[0] == "Content-Security-Policy" {
+				v = strings.Replace(v, " pulsus-app-workers;", ";", 1)
+			}
+			w.Header().Set(h[0], v)
+		}
+		_, _ = w.Write([]byte("<!doctype html>"))
+	})
+	wantRecord(t, selfCheck(t, tg.URL, true), "WARN", "headers_stripped", "header", "Content-Security-Policy")
+}
+
 // SC3
 func TestSelfCheckUnreachableAndStatus(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

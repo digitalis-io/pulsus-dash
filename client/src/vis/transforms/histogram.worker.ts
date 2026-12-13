@@ -1,18 +1,25 @@
 /**
  * The per-panel histogram worker (T21-016; plan #208 Part 1 §3.4, §4.4). The main thread
  * (`histogramClient.ts`) posts the series in batches; the worker appends them per run, and on the
- * last batch replies with `histogram()`'s result, its typed-array buffers transferred. A message
+ * last batch replies with `histogramWith()`'s result, its typed-array buffers transferred. A message
  * of a new `runId` resets the state. `onmessage` is bound only inside a dedicated worker, so the
  * tests import the protocol functions directly.
  */
 import type { Completeness } from '../../data/decode';
 import type { Labels } from '../../data/frames';
-import { histogram, type HistogramOptions, type HistogramResult } from './histogram';
+import {
+  histogramWith,
+  type HistogramNames,
+  type HistogramOptions,
+  type HistogramResult,
+} from './histogram';
 
 export interface HistogramRequest {
   readonly runId: number;
   readonly source: 'instant' | 'range';
   readonly o: HistogramOptions;
+  /** The group-name texts, resolved on the main thread (`histogramNames`; ADR-0042). */
+  readonly names: HistogramNames;
   readonly q: Completeness;
   readonly batch: {
     readonly key: string;
@@ -61,7 +68,7 @@ function append(a: Float64Array, b: Float64Array): Float64Array {
 /**
  * Applies one request: a new `runId` resets the state; entries are appended (`cont` joins the
  * previous entry; empty entries are kept, so the key joins its source group and the duplicate
- * merge); on `last` the reply, or `{error}` when `histogram()` throws.
+ * merge); on `last` the reply, or `{error}` when `histogramWith()` throws.
  */
 export function onHistogramMessage(st: WorkerState, m: HistogramRequest): HistogramReply | null {
   if (st.runId !== m.runId) {
@@ -82,7 +89,7 @@ export function onHistogramMessage(st: WorkerState, m: HistogramRequest): Histog
   const input = st.series;
   st.series = [];
   try {
-    return { runId: m.runId, result: histogram(input, m.source, m.o, m.q) };
+    return { runId: m.runId, result: histogramWith(input, m.source, m.o, m.q, m.names) };
   } catch (err) {
     return { runId: m.runId, error: err instanceof Error ? err.message : String(err) };
   }

@@ -278,6 +278,20 @@ func TestGenerateWave(t *testing.T) {
 	}
 }
 
+// An instant query on a generated transcript is a vector at the request's time (#450).
+func TestGenerateVector(t *testing.T) {
+	g := Generate{Fn: "wave", Series: 3}
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/query", strings.NewReader("query=x&time=3660"))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	_ = r.ParseForm()
+	want := `{"status":"success","data":{"resultType":"vector","result":[` +
+		`{"metric":{"series":"0"},"value":[3660,"1.1"]},{"metric":{"series":"1"},"value":[3660,"2.1"]},` +
+		`{"metric":{"series":"2"},"value":[3660,"3.1"]}]}}`
+	if got := generated(r, g); got != want {
+		t.Errorf("generated = %s, want %s", got, want)
+	}
+}
+
 // ClipToGrid (#304): a range transcript answers only its samples on the request's grid, every
 // other member kept.
 func TestClipToGrid(t *testing.T) {
