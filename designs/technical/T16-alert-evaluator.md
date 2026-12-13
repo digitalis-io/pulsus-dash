@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.36-rc · 2026-12-13 |
+| **Version** | 1.37-rc · 2026-12-13 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -157,7 +157,7 @@ SCN-007).
 | [ALR-092](../product/07-alerting.md#alr-092--the-alert-line-is-not-a-display-threshold) | §4.17 overlay drawing; [T27](T27-time-series-style-axes-and-overlays.md) T27-013 | `golden:panel-alert-overlays` (dark, light, greyscale, forced colours) |
 | [ALR-093](../product/07-alerting.md#alr-093--firing-and-resolved-spans-on-the-time-axis) | T16-035 spans from `alert_transitions`; T27-013 lanes; problem series | `e2e:panel-alert-overlays`; `itest:board-overlays-read`; `unit:overlay-evidence` (`TestEvidence`, `TestEvidenceCut`, `TestEpisodes`, `TestLaneSpans`, `TestCap`) |
 | [ALR-094](../product/07-alerting.md#alr-094--linked-rules-listed-in-the-panel-menu-and-the-inspector) | T16-035 rows per panel with link state | `e2e:panel-alert-overlays`; `unit:panel-alert-rows` (`PanelAlerts.test.tsx`, `AlertsSection.test.tsx`) |
-| [ALR-095](../product/07-alerting.md#alr-095--edit-the-alert-on-its-chart) | §4.17 inline editor: backtest drawn by the same chart | `e2e:alert-drawer-backtest`; `bench:backtest-drag` |
+| [ALR-095](../product/07-alerting.md#alr-095--edit-the-alert-on-its-chart) | §4.17 inline editor: backtest drawn by the same chart; §4.5.1 the sharded simulation | `e2e:alert-drawer-backtest`; `bench:backtest-drag`; `e2e:backtest-pool-isolation` |
 | [ALR-096](../product/07-alerting.md#alr-096--the-rule-keeps-its-own-query-drift-is-shown-and-re-sync-is-versioned) | T16-031, T16-032; `…/drift`, `…/resync` | `itest:rule-link-lifecycle`; `e2e:rule-drift-resync`; `unit:rule-query-hash` |
 | [ALR-097](../product/07-alerting.md#alr-097--deleting-or-duplicating-panels-and-boards-never-loses-or-copies-rules) | T16-032, T16-033 | `itest:rule-link-lifecycle` |
 | [ALR-098](../product/07-alerting.md#alr-098--board-variables-are-bound-or-fanned-out-on-request) | T16-034 | `itest:rule-variables-bind-fanout`; `itest:rule-query-exec` (`TestRuleFanOutEquality`, `TestRuleFanOutAllNewValue`, `TestRuleLiteralAll`); `unit:plan-parity` (rule vars cases) |
@@ -574,7 +574,11 @@ The authoring UI needs live numbers while the threshold is dragged (ALR-011).
    interactive backtest, noted in coverage).
 2. **Simulate in the browser.** The TS state machine (T16-001) runs over the series
    for any threshold, `for` and `keep_firing_for` in < 16 ms per change (43k steps × 500 series is ≈
-   20M comparisons, vectorised). Dragging the threshold needs no round trip.
+   20M comparisons, vectorised). Dragging the threshold needs no round trip. *Within one frame*
+   (#673, ALR-011): on the reference lab's machine (b) a clean workload paints every change's result
+   as current within one frame of the frame its handle drew it in, none skipped; latest-wins
+   skipping happens only on noisy workloads (every crossing chatters), whose time to current is
+   report-only; a result of another value only ever shows as updating (`bench:backtest-drag`).
 3. **Match incidents.** The BFF sends past incidents for the rule's entities (Postgres
    `incidents`: entity set, start, end). A simulated firing interval matches an incident if it
    overlaps `[incident.start − 30 min, incident.end]`. Outputs: would-have-fired count, matched
@@ -669,6 +673,22 @@ after the window's end are not counted.
 **Approximations.** A NaN sample is a gap; idle instances are never deleted; no silences,
 maintenance or incident grouping act on the pages; a draft's epoch grid can shift on save. SLO-burn,
 anomaly and composite backtests are not built (the TS core answers `unsupported`).
+
+**Sharded simulation (#673).** At or below 500 000 samples (series × ticks) the main thread runs
+the simulation. Above it a pool of min(4, series, max(1, ⌊cores / 2⌋)) application workers
+(`spawnAppWorker('backtest')`, ADR-0042) each holds a contiguous range of the series (shard 0 also
+the placeholder, stepped on the OR of every shard's presence), prepared once; the joined data is
+shared through SharedArrayBuffers on a cross-origin-isolated page, else copied to each worker (the
+memory twice). Each run posts the rules (`draft`, or `step:<i>` per promote row) to every shard,
+which answers its spans, markers and outbox records; the main thread merges them (spans and markers
+concatenated, the outbox merged by time and shard) into figures equal to one whole simulation's
+(`unit:shard parity`). Runs are latest-wins: while one is in flight only the newest request waits;
+each result carries the rule key it was computed for, so the UI shows another value's figures only
+as updating. A shard reuses a series' records when only a threshold bound moved and no block of the
+series straddles the moved interval; any other change re-steps everything. A worker that fails or
+cannot start puts the backtest in error (no silent main-thread fallback, T03-026). The chart's
+points are decimated per shard (each finite run's minimum and maximum per bucket of
+⌈n / 2 000⌉ ticks, a NaN point at each NaN run, so no line joins across missing data).
 
 ### 4.6 Incident grouping
 
@@ -1644,8 +1664,19 @@ notifications, rows; Save, Mod+S; Esc and Cancel drop the draft without a prompt
 window's own state. A save whose answer is not known freezes the draft and its Idempotency-Key in
 memory; a retry resends them only within 23 h of the first send on both the monotonic and the wall
 clock (and while they agree to within an hour), else the outcome is "could not confirm" with Check
-alerts; a 409 whose current spec is the one sent is that save's success. The backtest drawn on the
-chart, the handle, the lanes and the rule switcher are #673.
+alerts; a 409 whose current spec is the one sent is that save's success. *As built (#673):* the
+window's chart is the rule's backtest (§4.5.1) over 1, 7 or 30 days ending when the window opened,
+drawn in the panel's kind and style when it is a line or bars (an `auto` panel's resolved kind),
+else as a line in the panel's unit and colours captioned "Backtest shown over time"; a DOM layer
+over the plot ([T27](T27-time-series-style-axes-and-overlays.md) T27-013 (d)) draws the alert line
+with its handle (keys step 1 % of the axis span, Shift 10 %; a drag snaps to a hundredth of it and
+commits on release), and under the plot a 12 px lane of the rule's own firing spans (edit) and one
+of when the draft would have fired, with a text table. The drawer shows the switcher of the panel's
+linked rules (a dirty draft asks first) and the four figures. A change of the threshold, `for`,
+keep firing, severity, routing or notify re-simulates; only the query, interval, filters and window
+read again. Drag-to-create: a board line or bars panel's display threshold steps carry handles that
+open the window seeded at the dragged value and the thresholds' direction; the board is not
+changed.
 
 **Promotion** (ALR-090): one draft per display threshold step; the dialog posts them with one
 `POST …/alerting/rules/batch` that creates all or none. *As built (#527 part A):* the drafts are
@@ -1655,7 +1686,12 @@ variables as the panel sends them (T16-034), the board's filters; the save keeps
 condition's ref and links the panel at the board version seen with the panel's query hash). Every
 step but Watch is checked; Failing SEV1, Degraded SEV2, Watch SEV4; title "‹panel› · ‹label or
 state› ‹above|below› ‹value›". `rules/prefill` is not used for promotion or the panel entries; it
-stays the route for entity, SLO and owner prefill (ALR-001, ALR-015, T12).
+stays the route for entity, SLO and owner prefill (ALR-001, ALR-015, T12). *As built (#673):* the
+dialog shows one backtest chart of the chosen ref (one read, one engine) with one rule per checked
+step (the dialog's For), each with its alert line and handle (a drag moves that step only), its own
+labelled lane in step order (no merging; the lanes host grows 12 px a lane) and "would fire n×" on
+its row. The Re-sync window's before and after cards each show the four figures of the head's and
+the re-synced spec (each query in its own language) over 7 days on the rule's grid (ALR-096 AC 3).
 
 ## 5. Interfaces
 
@@ -2129,6 +2165,7 @@ credentials.
 | 1.34-rc | 2026-12-12 | #672: §5.3 the export row (filters, read filtering, snapshot and deadline, limits of 500 rules and 16 MiB with their `too_broad` hints, order, headers); the pause and resume row with `409 managed`; the managed check's place in the order of checks; `AlertRule.folder` and `managedBy` (and on list items); §10 `unit:rule-yaml-canonical`, Satisfies ALR-103 |
 | 1.35-rc | 2026-12-13 | #682: §5.3 the import row as built (the strict reader, the order of checks, unreadable rules as unused uids, the digest, the commit's locks and its 409, 413, 415, 422 and 503 answers); §4.17 Restore under the same id with the `eval_epoch` fence (`RuleTickState`, the epoch-checked mark, `stale` results dropped and reloaded); §10 `itest:rule-yaml-roundtrip` with a second organisation and the managed refusal |
 | 1.36-rc | 2026-12-13 | #684: §4.1 SLO burn as an inline policy (objective, 1–4 window pairs) on an error-ratio ref, the core windowing the per-tick series and the evaluator's scope-keyed buffer instead of per-window instant queries; the ruler acceleration kept for SLO objects; new T16-041 (burn windows are computed in the core); §4.5 the burn backtest's lead (≤ 10 000 ticks, no fetch while it covers the windows); §5.3 `ref` on every condition type, `objective`, `windows`; §10 `prop:alert-burn-twin`, `itest:alerting-slo-burn`, `e2e:alert-drawer-burn`; Satisfies ALR-001, ALR-004, ALR-011, ALR-100 |
+| 1.37-rc | 2026-12-13 | #673: §4.5 step 2 "within one frame" (clean workloads on (b) current within one frame of the handle's frame, none skipped; skipping only on noisy workloads, report-only; another value's result only as updating); §4.5.1 the sharded simulation (main thread up to 500 000 samples, else a pool of shard workers over shared or copied data, latest-wins runs keyed by rule, reuse on a threshold move, merged figures equal to one simulation, no silent fallback, the gap-keeping decimation); §4.17 the inline editor and promotion as built with the backtest chart (kinds, caption), handles, lanes, switcher and drag-to-create |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

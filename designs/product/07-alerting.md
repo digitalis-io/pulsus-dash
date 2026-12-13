@@ -467,7 +467,10 @@ the panel enlarged in the board area and the backtest drawn **on that chart**: t
 style, the alert line as a draggable handle (VIZ-059, keyboard: arrow keys step 1 % of the axis,
 Shift × 10), would-have-fired spans hatched in the alert lane, and the ALR-011 figures. `for`,
 `keep-firing-for`, severity, routing with its preview (ALR-072), labels and annotations MUST be
-editable in the drawer. Saving MUST create a new rule version; Esc or Cancel MUST discard.
+editable in the drawer. Saving MUST create a new rule version; Esc or Cancel MUST discard. Line and
+bars panels keep their kind and style; other kinds show the backtest as a line in the panel's
+colours and unit, captioned "Backtest shown over time" (a view without a value axis over time cannot
+carry the alert line or the lane).
 
 *Acceptance:* Given the rule of ALR-092 opened from the panel badge, when the user drags the handle
 from 1.5 s to 1.8 s, then the hatched would-have-fired spans and the four figures update within the
