@@ -1099,6 +1099,8 @@ list.
 
 The alert window's chart is the rule's **backtest**: the rule's condition query over the last 1, 7
 or 30 days (7 by default, ending when you opened the window), and what the rule would have done.
+It runs once the rule has an owner team (it reads as that team), and the alert line shows once the
+condition has a value.
 
 - **The chart.** A line or bars panel keeps its own look (style, unit, axes, display thresholds).
   Any other kind (a stat, a gauge, a heatmap, a table…) is shown as a line in the panel's colours
