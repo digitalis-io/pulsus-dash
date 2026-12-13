@@ -79,9 +79,9 @@ A linked rule adds `links` (here made on panel `p-1` of board `checkout` at its 
 | `title` | 1 to 200 code points, no control character |
 | `ownerTeam` | a uid, `^[a-z0-9-]{1,40}$` (teams arrive with T10; `owner_team_id` stays null) |
 | `tenant` | optional; the slug of a tenant binding of the organisation (`^[a-z0-9-]{1,40}$`), checked at save (`rule.tenant.unknown`). Absent means the organisation's default binding, resolved at evaluation, so an exported rule stays portable |
-| `kind` | `threshold` or `absence`; the other kinds of the schema (`sloBurn`, `entityTemplate`, `anomaly`, `journey`, `composite`) are refused with `rule.kind.unsupported` until their stores ship |
+| `kind` | `threshold`, `absence` or `sloBurn`; the other kinds of the schema (`entityTemplate`, `anomaly`, `journey`, `composite`) are refused with `rule.kind.unsupported` until their stores ship |
 | `queries` | 1 to 4 refs `A`–`D`, each `promql`, `logql` or `expression`, one data language per rule; a text of at most 16 384 bytes, not blank; an expression names at least one data ref of the rule and no expression (T07 §4.14 v1); `rate` at most 64 bytes; `planStepMs` an integer from 1 000 to 2^53 − 1 |
-| `condition` | `threshold` (`op` `above`/`below`, `value`), `range` (`inside`/`outside`, `low` < `high`), `change` (`increase`/`decrease`, `by` > 0, `byMode` `absolute`/`percent`, `over`) or `noData` (no `op`, `over`); `ref` names a query; a `threshold` rule takes the first three, an `absence` rule `noData`; `anomaly` and `sloBurn` are refused as unsupported |
+| `condition` | `threshold` (`op` `above`/`below`, `value`), `range` (`inside`/`outside`, `low` < `high`), `change` (`increase`/`decrease`, `by` > 0, `byMode` `absolute`/`percent`, `over`), `noData` (no `op`, `over`) or `sloBurn` (no `op`, `objective`, `windows`; [below](#slo-burn-conditions)); `ref` names a query, for every type; a `threshold` rule takes the first three, an `absence` rule `noData`, an `sloBurn` rule `sloBurn`; `anomaly` is refused as unsupported |
 | `interval`, `for`, `keepFiringFor` | `^[1-9][0-9]{0,4}[smh]$` with `interval` at least 30 s; `for` and `keepFiringFor` may be `0` |
 | `severity` | `SEV1`–`SEV4`; `noData` and `error` are `alert`, `ignore`, `keepLast` or `ok` (absent: `alert`); absent `keepFiringFor` is 0 |
 | `notify`, `damping` | optional booleans, checked by the shape pass only. `notify` (absent: true) is carried on every outbox event; a rule with `false` is evaluated but must not notify (T16-029, honoured by the dispatcher, #601). `damping` (absent: false) holds a flapping instance's notifications until two consecutive evaluations agree ([records, flapping and damping](alert-core.md#records-flapping-and-damping)) |
@@ -89,6 +89,33 @@ A linked rule adds `links` (here made on panel `p-1` of board `checkout` at its 
 | `vars`, `varAll`, `filters`, `fanOut` | the bound variables (at most 32 names, 200 values of 200 bytes), every value a literal (`$__all` included); `varAll` marks a variable whose board selection was All: a name of `vars` whose list is `[]`, with the regex the board sends (1 to 4 096 bytes); the board filters in effect (at most 20); one fan-out variable of `vars` with 1 to 200 literal values, or `[]` with `allValue` (the All regex, 1 to 4 096 bytes). The fan-out variable must be the whole value of a positive selector matcher (`l="$v"` or `l=~"$v"`) in every data query: `rule.fanout.partialUse` at `/queries/<i>/text` (T16-034; [what a tick sends](alert-query-source.md#variables-fan-out-and-all)) |
 | `sloRef` | refused (`rule.sloRef.unsupported`) |
 | `links` | at most 8; `board` and `panel` uids; `refs` 1 to 4 distinct refs of the rule; one `(board, panel)` per rule; at most one `origin: true`; `source.boardVersion` an integer from 1 to 2^53 − 1; `source.queryHash` `^sha256:[0-9a-f]{64}$`. Absent or `[]` is standalone |
+
+### SLO burn conditions
+
+An `sloBurn` condition (#684) reads an error-ratio query (`ref`) with an `objective` in per cent and
+1 to 4 `windows`, each `{"long", "short", "factor"}` (no other key): the rule holds when both
+windows of some pair burn the budget faster than the factor ([the core](alert-core.md#burn-windows-t16-041)).
+The rules pass checks, after the condition's other checks, in this order (pointers below
+`/condition`; `…` is `/condition/windows/<i>`):
+
+| Check | Pointer | Key (`rule.condition.` + …) |
+|---|---|---|
+| kind `sloBurn` with condition `sloBurn`, and only together | `/condition/type` | `kind.mismatch` |
+| `objective` and `windows` present, and on no other type | `/condition/objective`, `/condition/windows` | `objective.required` / `.unexpected`, `windows.required` / `.unexpected` |
+| 0 < objective ≤ 99.9999 | `/condition/objective` | `objective.range` |
+| 1 to 4 pairs | `/condition/windows` | `windows.count` |
+| `long` and `short` match `^[1-9][0-9]{0,4}[smhd]$` | `…/long`, `…/short` | `windows.long.invalid`, `windows.short.invalid` |
+| short shorter than long | `…/short` | `windows.order` |
+| each a whole multiple of `interval` (when `interval` is valid) | `…/long`, `…/short` | `windows.grid` |
+| long ÷ interval ≤ 10 000 | `…/long` | `windows.points` |
+| 0.001 ≤ factor ≤ 1000 | `…/factor` | `windows.factor.range` |
+| round(factor × 1000) × (10⁸ − round(objective × 10⁶)) < 10¹¹: a ratio of 1 can pass it | `…/factor` | `windows.factor.unreachable` |
+| a (long, short) pair listed twice (by duration: `60m` is `1h`) | `…` | `windows.duplicate` |
+
+The cases are `wire/fixtures/alert-rule-spec/slo-burn.json`, which the Go (`TestSloBurnValidation`)
+and TS (`spec sloBurn`) validators both pass. `sloRef` stays refused: the policy is inline until
+SLO objects exist. A preview or backtest of a burn draft sends it as kind `threshold` with
+`condition: {ref}`, so those routes plan the ratio ref unchanged.
 
 **Strictness.** Before any decoding the body must be UTF-8 with no leading BOM, and every
 `\uD800`–`\uDFFF` escape inside a string must be part of a valid pair: otherwise

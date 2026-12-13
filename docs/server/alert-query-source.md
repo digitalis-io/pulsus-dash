@@ -7,8 +7,9 @@ Every `serve` process builds it on the gateway's PulsusDB client, so there is on
 per-binding lanes per process. Rule ticks run in their own **alerting lane**, so they never wait
 behind board queries.
 
-The source only reads. It calls the instant query routes and, when a plan needs metric types, the
-metadata route. It never calls a PulsusDB write path.
+The source only reads. It calls the instant query routes, the range query routes for SLO burn rules
+([below](#slo-burn-rules)) and, when a plan needs metric types, the metadata route. It never calls
+a PulsusDB write path.
 
 Design: [T16](../../designs/technical/T16-alert-evaluator.md) §4.2, T16-003, T16-008, T16-010,
 T16-023 and T16-034; [T07](../../designs/technical/T07-scene-query-planner.md) §4.8, §4.14 and
@@ -16,7 +17,8 @@ T07-031; [T06](../../designs/technical/T06-bff-architecture.md) §4.10;
 [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md) §3;
 [ADR-0021](../../designs/adr/0021-query-planning-is-server-side.md);
 [ADR-0069](../../designs/adr/0069-alert-rules-own-their-queries-and-links.md); ALR-004, ALR-087,
-ALR-088 and ALR-098 in [07](../../designs/product/07-alerting.md).
+ALR-088 and ALR-098 in [07](../../designs/product/07-alerting.md); the SLO burn buffer is #684
+(T16 §4.1, T16-041, ALR-001, ALR-011).
 
 ## What a tick sends
 
@@ -92,12 +94,76 @@ function arguments and the top level. Evaluation reads only the spec, never the 
 An error is a rule-level error. It becomes the Error state from the second one in a row, under
 policy `alert` ([evaluator core](alert-core.md)).
 
+## SLO burn rules
+
+An SLO burn rule (#684) plans its ratio ref exactly as above, but reads it as a **range** on the
+rule's tick grid (step = `interval`) and scores each series in the core
+([`BurnScores`](alert-core.md#burn-windows-t16-041)). Each rule has a buffer: per series its
+labels and a ring of L values, L the longest window in ticks. A buffer belongs to its key:
+
+| Key part | Why |
+|---|---|
+| binding id, and a keyhash of the binding row as read (URL, database, scope org, credentials reference, kind, sequence) | a rebound or re-pointed binding never answers from the old data |
+| `DataScope.Fingerprint()`: `full`, `none` (an unset scope, or one of no clauses) or the canonical clauses | a narrower scope never reads the wider one's samples (T16-023) |
+| rule version, the planned text, the step | an edit reads cold |
+
+Each tick (`evalBurn`), with Lb = max(2, ⌈5 min ÷ step⌉):
+
+| Case | Read | Buffer after |
+|---|---|---|
+| request context refused (a binding of another organisation), or a scope of `none` | none | dropped; the tick fails as any rule's does (`PlanError`, or the client's `scope_denied`) |
+| no buffer, a key change, a reconcile point passed (every 15 min at xxh3(rule id) mod 15 min), the buffer ending more than L ticks ago, or off the grid | range [t − (L−1)·step, t] (cold) | replaced, the old one dropped first on a key change |
+| the buffer ends within the last L ticks | range [max(start, end − (Lb−1)·step), t] | written into the rings: the re-read ticks are overwritten, NaN where the read has no point |
+| the buffer ends at t (a rerun) | none | unchanged |
+| t before the buffer's end (a catch-up tick) | the cold range | not installed |
+| the read fails | — | unchanged; the next tick reads the gap |
+| an older read finishing after a newer one installed | — | not installed; it answers from the read and what the rings still hold |
+
+The answer is one series per series with a finite value at t, `Value` its score at t (the history
+`value` and `$value`; `threshold` stays null). A series whose newest finite value has left the
+window is dropped from the buffer.
+
+**Reservation, slots and caps.** With S = `alerting.evaluator.burn_max_series`, Se = min(S,
+⌊1 000 000 ÷ L⌋), k the ticks read, n = min(Se × k, 10⁶) and h the series held, a read reserves
+before any byte is read:
+
+```
+reserve = Se × 5 632 + n × 48 + (Se − h) × (L × 8 + 5 632) [incremental only] + 1 MiB
+slot    = reserve ≤ 24 MiB ? small (4 per process) : large (2 per process)
+body    = n × 64 + Se × 25 KiB + 64 KiB       (the request's MaxBodyBytes)
+```
+
+5 632 B per series is 4 KiB of labels, 32 label headers of 32 B and 512 B of series, ring, map and
+decode headers; 48 B per sample is 16 decoded, 8 on the grid and 24 of scratch; 64 B per pair is
+the longest pair `[253402300799.999,"-1.2345678901234567e-308"],` (48 B) rounded up; 25 KiB per series
+is 6 × 4 KiB of `\u`-escaped labels and framing. Label and ring allocations draw from the
+reservation; after the install it becomes the buffer's held bytes (series × (5 632 + 8 × L)), and
+a failure releases it. The slot is taken first, waiting within the tick's deadline; then the
+reservation: when it does not fit `alerting.evaluator.burn_buffer_bytes`, other rules' buffers are
+evicted, least recently used first, once; still short, nothing is sent (`ErrBurnBudget`, kind
+`burn_budget`, the buffer kept). Decoding stops at a series past Se, a series of more than 4 KiB of
+labels or 32 labels, more than n samples, or a body past its cap (`pulsusdb.IsBodyCap`), and a
+LogQL range sent with `result` before `resultType` is refused rather than buffered: `ErrBurnTooLarge`
+(kind `burn_too_large`), the buffer dropped. Buffers unused for an hour are dropped, swept at most
+once a minute. A mutex guards the map and the budget; reads run unlocked and install only when the
+key is unchanged and the installed end is older.
+
+| Metric | Meaning |
+|---|---|
+| `dash_alerting_burn_buffer_bytes` | gauge: held plus reserved bytes |
+| `dash_alerting_burn_refused_total{reason}` | `rule_cap` (`ErrBurnTooLarge`) or `budget` (`ErrBurnBudget`) |
+| `dash_alerting_burn_evicted_total` | buffers evicted to fit another read |
+
+**Lateness.** A sample written within Lb ticks of its time is read by the next tick's re-read; a
+later one is missed until the rule's next reconcile point (at most 15 minutes). The backtest reads
+the data as it is when it runs, so a late sample can make it differ from what the evaluator saw.
+
 ## Errors
 
 | Error | When | Effect |
 |---|---|---|
 | `*PlanError{Ref, Key, Message}` | the plan is refused: a planner key (`variable.unrepresentable`, `query.no_window`, `rule.fanout.partialUse`, …), `queries.expression.*`, `rule.rate.invalid`, `query.reserved`, `rule.binding.org` | no request is sent; the same error at every tick until a new version |
-| `*QueryError{Ref, At, Err}` | a query failed; `At` is the tick or `t − over` (the main query's error wins); `Err` is a `*pulsusdb.Error` (`unavailable`, `timeout`, `query_invalid`, …), a context error or one of the sentinels above | rule-level error for that tick |
+| `*QueryError{Ref, At, Err}` | a query failed; `At` is the tick or `t − over` (the main query's error wins); `Err` is a `*pulsusdb.Error` (`unavailable`, `timeout`, `query_invalid`, …), a context error, one of the sentinels above, or a burn refusal (`ErrBurnTooLarge`, `ErrBurnBudget`) | rule-level error for that tick |
 
 Every wait takes the tick's context: the slot, each attempt, each retry sleep and the metric-types
 read. So `Eval` returns promptly when the evaluator cancels (`context.Canceled`) or the deadline
@@ -140,11 +206,15 @@ is not logged.
 |---|---|---|
 | `pulsusdb.alerting_concurrency` | `32` | 1 to 1024 (`must be between 1 and 1024`); env `PULSUS_DASH_PULSUSDB_ALERTING_CONCURRENCY`; the alerting lane's slots per tenant binding |
 | `alerting.evaluator.query_timeout` | `30s` | the tick's deadline with the interval and 30 s ([evaluator](alert-evaluator.md#queries-and-the-deadline)) |
+| `alerting.evaluator.burn_buffer_bytes` | `536870912` (512 MiB) | 64 MiB to 8 GiB (`must be between 64 MiB and 8 GiB`); the burn buffers' and reads' budget per process |
+| `alerting.evaluator.burn_max_series` | `1000` | 1 to 10 000 (`must be between 1 and 10000`); S, the most series of one burn rule |
 
 ## Limits
 
-- Only `threshold` and `absence` rules on PromQL or LogQL are evaluated. TraceQL and
-  virtual-source rules are not; anomaly and SLO conditions are #525.
+- `threshold`, `absence` and `sloBurn` rules on PromQL or LogQL are evaluated. TraceQL and
+  virtual-source rules are not; anomaly conditions are #525.
+- A burn ratio is the unweighted mean of per-tick ratios; a sample later than 5 minutes waits for
+  the next reconcile point.
 - The fan-out label is not yet checked against the answer's labels (`rule.fanout.labelDropped`,
   #525).
 - Native histograms are refused, not evaluated.
@@ -156,10 +226,11 @@ is not logged.
 
 | Path | Role |
 |---|---|
-| `internal/alerting/pdbsource` | `Source` (`Eval`, `Plan`), the plan (§4.1), the result mapping, the logs |
+| `internal/alerting/pdbsource` | `Source` (`Eval`, `Plan`), the plan (§4.1), the result mapping, the logs; `burn.go` (the burn buffer, budget, slots and install) and `burnread.go` (the range read and its decoding caps) |
 | `internal/alertlinks/expand.go` | `Expand`, sharing `ReferencedRefs`' scanner |
 | `internal/pulsusdb/prom`, `internal/pulsusdb/logs` | `Inputs.RegexVars` (the fan-out rewrite and `rule.fanout.partialUse`), `VarUses`; `logs.KindInstant` |
-| `internal/pulsusdb` | `LogQuery`; the lanes and retry budgets per class; `Completeness.SkippedHistograms` |
+| `internal/pulsusdb` | `LogQuery`; the lanes and retry budgets per class; `Completeness.SkippedHistograms`; `RangeQuery.MaxBodyBytes`, `LogRangeQuery.MaxBodyBytes`, `IsBodyCap` |
+| `internal/core` | `DataScope.Fingerprint` |
 | `cmd/pulsus-dash` (`serve.go`) | builds the source on the gateway's client; `runEnv.QuerySource` replaces it in tests |
 
 - Unit: `unit:plan-parity` (`TestRulePlanParity`, `TestRuleVarsParity`: the rule plans the panel
@@ -168,10 +239,15 @@ is not logged.
   `wire/fixtures/alert-rule-spec/`), `TestExpandFixture`, `TestTypesUnavailable`,
   `TestResultMapping`, `TestHistogramSamples`, `TestChangePast`, `TestRequestCtx`,
   `TestEvalHonoursCancel`, `TestEvalHonoursDeadline`, `TestTickSentFirst`, `TestAlertingLane`, `TestRetryBudgetPerClass`,
-  `TestLogQuery`.
+  `TestLogQuery`; the burn source's `TestBurnBuffer`, `TestBurnScopeChange`, `TestBurnLateSample`,
+  `TestBurnHighCardinality`, `TestBurnLabelHeavy`, `TestBurnIncrementalNewSeries`,
+  `TestBurnFullCapBody`, `TestBurnBudget`, `TestBurnPressure`, `TestBurnGapRecovery`,
+  `TestBurnConcurrent` and `TestBurnAnswer` (`burn_test.go`), and `TestBurnLimitsConfig`.
 - Itests (`make itest`, PostgreSQL 15 and 16) over the corpus `wire/fixtures/alert-query/corpus.json`:
   `itest:rule-query-exec` (`TestRuleQueryPromRatio`, `TestRuleQueryLogQL`, `TestRuleQuery503Twice`,
   `TestRuleFanOutEquality`, `TestRuleFanOutAllNewValue`, `TestRuleLiteralAll`,
   `TestRuleQueryEmpty`), `TestPanelRuleEqualsQueryRule` (ALR-088) and `itest:alerting-no-ingest`
-  (`TestAlertingNoIngest`: a proxy refuses every path but the query, metadata and runtimeinfo
-  ones, and no write is attempted).
+  (`TestAlertingNoIngest`: a proxy refuses every path but the query, range query, metadata and
+  runtimeinfo ones, and no write is attempted), and `itest:alerting-slo-burn`
+  (`TestBurnLiveMatchesBacktest`: the evaluator over `wire/fixtures/alert-burn/live.json` makes the
+  file's transitions, which the TS backtest of the same file also makes).

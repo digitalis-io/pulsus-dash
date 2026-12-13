@@ -18,8 +18,8 @@ dispatcher (#601); the backtest that runs the TS twin is described in the
 branch for branch alike, a rule change needs a corpus case, and the random corpus is regenerated
 (below) so both sides are held to it.
 
-Design: T16-001 (Go and TS halves), T16-002, T16-003, T16-004 and T16-005 in
-[T16](../../designs/technical/T16-alert-evaluator.md) §4.4; ALR-006, ALR-007 (state and policy
+Design: T16-001 (Go and TS halves), T16-002, T16-003, T16-004, T16-005 and T16-041 (burn
+windows) in [T16](../../designs/technical/T16-alert-evaluator.md) §4.4 and §4.1; ALR-006, ALR-007 (state and policy
 part), ALR-008 (flag and damping part) and ALR-009 (the severity mapping) in
 [07](../../designs/product/07-alerting.md); the idempotency key inputs of
 [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md) §4; links are not
@@ -57,12 +57,41 @@ The caller owns:
 
 | Spec | Core rule |
 |---|---|
-| `kind` threshold or absence | `Kind`; any other kind is `ErrUnsupported` |
-| `condition.type` threshold, range or change (kind threshold), noData (kind absence) | `Cond`; `anomaly` and `sloBurn` are `ErrUnsupported`; any other pair, a missing operator or value field, or an operator of another type is `ErrInvalidRule` |
+| `kind` threshold, absence or sloBurn | `Kind`; any other kind is `ErrUnsupported` |
+| `condition.type` threshold, range or change (kind threshold), noData (kind absence), sloBurn (kind sloBurn) | `Cond`; `anomaly` is `ErrUnsupported`; any other pair, a missing operator or value field, or an operator of another type is `ErrInvalidRule` |
+| `objective`, `windows` (sloBurn) | `Cond.BudgetQ` = 100 000 000 − round(objective × 10⁶), the budget in 10⁻⁸ units; `Cond.Windows` each `{LongTicks, ShortTicks, FactorQ}`: the windows in ticks of the interval, the factor × 1000. A window off the interval grid or over 10 000 ticks, a short window not shorter than its long one, a factor outside 0.001–1000 or with `FactorQ × BudgetQ ≥ 10¹¹` is `ErrInvalidRule` |
 | `byMode: "percent"` | `Cond.Percent` |
 | `over`, `interval`, `for`, `keepFiringFor` | ms (by `rulespec.DurationSeconds`); `keepFiringFor` absent is 0 |
 | `noData`, `error` absent | `alert` |
 | `damping` absent | false |
+
+### Burn windows (T16-041)
+
+`BurnScores(values []float64, c Condition, out []float64)` scores every tick of one series of an
+SLO burn rule (#684): the evaluator's burn source calls it on the buffered window and the backtest
+on the whole fetched series (TS `burnScores`, `burnData` in `client/src/alerts/core/burn.ts`).
+Both compute it in the same integers, so a score never depends on the language or on where the
+series starts:
+
+1. A value that is NaN or ±Inf is no data: it scores NaN and adds nothing to later windows. Any
+   other is clamped to [0, 1] and read as q = round(x × 10⁹).
+2. Prefix sums Q (of q) and N (of finite samples, zeros included) are exact integers. The window of
+   w ticks ending at i is sum = Q[i+1] − Q[j], count = N[i+1] − N[j], j = max(0, i + 1 − w).
+3. A pair holds when sum × 100 > FactorQ × BudgetQ × count in both its windows; the tick holds when
+   any pair does. `FactorQ × BudgetQ < 10¹¹` and count ≤ 10⁴ keep both sides below 2⁵³, exact in
+   int64 and in a JS Number.
+4. A window's burn is sum ÷ (count × BudgetQ × 10) (a float, for display only); the score is the
+   largest pair's min(long burn, short burn) × 1000 ÷ FactorQ, raised to 1 + 2⁻⁵² when the tick
+   holds and capped at 1 when it does not. `holds` of an sloBurn condition is score > 1, so the
+   integer comparison alone decides the state.
+
+`round` is half away from zero on non-negative values, where Go's `math.Round` and JS `Math.round`
+agree. The corpora are `wire/fixtures/alert-burn/`: `cases.json` (hand-made cases with exact
+scores: an episode, no data and the infinities, clamping, clipping at the start, two pairs, an
+all-zero window, the long window holding back, both burning), `random.json` (200 cases × 300 ticks
+of 1–4 pairs, written by `go test ./internal/alertcore -run TestBurnRandomCorpus -update`) and
+`live.json` (the itest's data, below). `TestBurnBoundary` and the TS `burn boundary` hold a burn
+equal to its factor to no hold and one unit more to a hold, after 0, 997 and 9 999 seeded ticks.
 
 ### Types
 
@@ -268,13 +297,17 @@ name to the lists in `corpus_test.go` and `corpus.test.ts`.
 | `TestFlappingDampingProperty` (2 000 seeded series of 1 to 3 minute runs, with and without damping) | `prop:flapping-damping` |
 | `TestSeverityHealthMap` | `unit:severity-health-map` |
 | `TestStepPure`, `TestForLengthened`, `TestFromSpec` | purity, NaN and infinities, a lengthened `for`, the spec mapping |
+| `TestFromSpecSloBurn`, `TestBurnCorpus`, `TestBurnBoundary`, `TestBurnRandomCorpus`; TS `fromSpec sloBurn`, `burn corpus`, `burn boundary`, `burn random corpus` | the SLO burn mapping and T16-041 in both cores (`prop:alert-burn-twin`) |
+| TS `live fixture backtest` (`burn.test.ts`) and `TestBurnLiveMatchesBacktest` (`itest:alerting-slo-burn`) | the backtest and the live evaluator give the same transitions over `live.json` (ALR-001, ALR-004) |
 
 The Go tests run in `make go-test`, the TS ones in `npm test` (`make client-check`).
 
 ## Limits
 
-- Only the threshold kind (threshold, range and change conditions) and the absence kind (noData
-  condition) are evaluated; other kinds and the anomaly and sloBurn conditions are
-  `ErrUnsupported`.
+- The threshold kind (threshold, range and change conditions), the absence kind (noData
+  condition) and the sloBurn kind (sloBurn condition) are evaluated; other kinds and the anomaly
+  condition are `ErrUnsupported`.
+- The burn ratio is the unweighted mean of per-tick ratios: a window is not weighted by request
+  volume.
 - The change condition needs the caller to supply `Past`; without it the condition is false.
 - `Flaps` keeps the newest 16 state-change times, enough for the 6-in-60-minutes rule.

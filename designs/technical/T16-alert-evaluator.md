@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.35-rc · 2026-12-13 |
+| **Version** | 1.36-rc · 2026-12-13 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -75,17 +75,17 @@ SCN-007).
 
 | Requirement | Satisfied by (§) | Verification (T05 gate) |
 |---|---|---|
-| [ALR-001](../product/07-alerting.md#alr-001--all-rule-kinds) | §4.1 seven kinds; SLO burn preselected when the entity has an SLO (§5.1 prefill) | `itest:alert-kinds-corpus` (each kind fires and notifies on the replay corpus) |
+| [ALR-001](../product/07-alerting.md#alr-001--all-rule-kinds) | §4.1 seven kinds; SLO burn preselected when the entity has an SLO (§5.1 prefill); SLO burn authored, evaluated and notified (#684, T16-041) | `itest:alert-kinds-corpus` (each kind fires and notifies on the replay corpus); `itest:alerting-slo-burn` |
 | [ALR-002](../product/07-alerting.md#alr-002--entity-relative-templates-cover-new-entities) | §4.1 entity-relative templates, re-instantiated on `catalogue.diff` | `itest:template-new-entity` (≤ 1 refresh + 1 interval) |
 | [ALR-003](../product/07-alerting.md#alr-003--composite-rules-page-once) | §4.1 composite after children; T16-029 `notify:false` | `itest:composite-pages-once` |
-| [ALR-004](../product/07-alerting.md#alr-004--evaluation-independent-of-the-pulsusdb-ruler) | §4.1 SLO burn evaluated in Dash; §4.14 evaluator-agnostic UI; T16-008, T16-024 | `itest:alerting-ruler-disabled` |
+| [ALR-004](../product/07-alerting.md#alr-004--evaluation-independent-of-the-pulsusdb-ruler) | §4.1 SLO burn evaluated in Dash (query routes only); §4.14 evaluator-agnostic UI; T16-008, T16-024 | `itest:alerting-ruler-disabled`; `itest:alerting-slo-burn` |
 | [ALR-005](../product/07-alerting.md#alr-005--one-state-vocabulary) | §4.4 Table 3.2 names and glyphs in `internal/alertcore` and its TS twin, API and templates | `golden:alert-state-glyphs` (every state × view, greyscale) |
 | [ALR-006](../product/07-alerting.md#alr-006--lifecycle-transitions) | §4.4 T16-002 | `prop:alert-core-prometheus-parity` |
 | [ALR-007](../product/07-alerting.md#alr-007--nodata-and-error-are-first-class) | §4.4 T16-003; §4.15 Unknown health for NoData/Error; §4.9 NoData and Error on the wire as `pulsus_state` ([ADR-0076](../adr/0076-notification-episodes-and-lineages.md)) | `itest:nodata-error-policies`; `itest:dispatch-webhook` |
 | [ALR-008](../product/07-alerting.md#alr-008--flapping-detection) | §4.4 T16-004; §4.16 flap counts | `prop:flapping-damping` |
 | [ALR-009](../product/07-alerting.md#alr-009--severity-maps-to-the-health-scale) | §4.4 T16-005 | `unit:severity-health-map`; `golden:alert-severity-views` |
 | [ALR-010](../product/07-alerting.md#alr-010--create-alert-from-every-inspector) | §4.17 a seed from the Inspector (series, entity, window, threshold; #527) and §5.1 `rules/prefill` (entity, SLO); §4.17 link kept on a board panel | `e2e:create-alert-from-inspector` |
-| [ALR-011](../product/07-alerting.md#alr-011--live-backtest-with-draggable-threshold) | §4.5 fetch once, simulate in the browser | `bench:backtest-drag` (< 16 ms per change on (b)) |
+| [ALR-011](../product/07-alerting.md#alr-011--live-backtest-with-draggable-threshold) | §4.5 fetch once, simulate in the browser; burn windows from a lead, no fetch while it covers them (T16-041) | `bench:backtest-drag` (< 16 ms per change on (b)); `prop:alert-burn-twin`; `e2e:alert-drawer-burn` |
 | [ALR-013](../product/07-alerting.md#alr-013--notification-preview) | §4.5 step 4, §5.1 `preview` with the real renderer | `itest:notification-preview-parity` |
 | [ALR-014](../product/07-alerting.md#alr-014--blast-radius-for-entity-relative-templates) | §5.1 `rules/blast-radius` | `itest:template-blast-radius` |
 | [ALR-015](../product/07-alerting.md#alr-015--route-and-runbook-from-entity-ownership) | §5.1 prefill route from T12 ownership | `itest:route-from-owner-prefill` |
@@ -162,7 +162,7 @@ SCN-007).
 | [ALR-097](../product/07-alerting.md#alr-097--deleting-or-duplicating-panels-and-boards-never-loses-or-copies-rules) | T16-032, T16-033 | `itest:rule-link-lifecycle` |
 | [ALR-098](../product/07-alerting.md#alr-098--board-variables-are-bound-or-fanned-out-on-request) | T16-034 | `itest:rule-variables-bind-fanout`; `itest:rule-query-exec` (`TestRuleFanOutEquality`, `TestRuleFanOutAllNewValue`, `TestRuleLiteralAll`); `unit:plan-parity` (rule vars cases) |
 | [ALR-099](../product/07-alerting.md#alr-099--new-rule-from-queries-with-no-board) | §5.3 spec without links; §5.1 rule preview; §4.5 backtest | `e2e:standalone-rule-editor`; `itest:rule-preview` |
-| [ALR-100](../product/07-alerting.md#alr-100--condition-builder) | §5.3 `RuleCondition` → §4.1 kinds | `itest:rule-conditions`; `e2e:standalone-rule-editor` |
+| [ALR-100](../product/07-alerting.md#alr-100--condition-builder) | §5.3 `RuleCondition` → §4.1 kinds; SLO burn objective and window pairs | `itest:rule-conditions`; `e2e:standalone-rule-editor`; `unit:rule-spec-links` (`slo-burn.json`) |
 | [ALR-101](../product/07-alerting.md#alr-101--pin-a-rule-to-boards-and-detach-it) | §4.17 Table 4.17b; §5.3 `…/links`; T16-030 | `itest:rule-link-lifecycle`; `e2e:standalone-rule-editor` |
 | [ALR-102](../product/07-alerting.md#alr-102--rule-list-search-and-link-filters) | §5.3 list with `link` facets, the team, folder, kind and severity filters and the filter options route (#529); [T11](T11-postgres-schema.md) §4.6 `alert_rule_links`; the list's state, counts, last evaluation and `state` filter (#576 part A) | `itest:rule-list-filters`; `bench:inp-rooms` (Rules room) |
 | [ALR-103](../product/07-alerting.md#alr-103--rules-as-code-one-format-for-both) | §5.3 export and import; [T11](T11-postgres-schema.md) §4.9, T11-019 | `unit:rule-yaml-canonical`; `itest:rule-yaml-roundtrip` |
@@ -204,20 +204,41 @@ pub enum RuleKind {
 }
 ```
 
-- **SLO burn rate** (the default kind when a rule is created from an entity with an SLO). An SLO
-  (`good/total` query, objective, 30-day window) generates multiwindow multi-burn-rate rules
-  following the Google SRE Workbook pattern: page on 14.4× burn over 1 h **and** 5 min, and on 6×
-  over 6 h **and** 30 min; ticket on 3× over 1 d and 2 h, and 1× over 3 d and 6 h. **Dash evaluates
-  the error-ratio expressions itself** (`sum(rate(bad[w])) / sum(rate(total[w]))` for w ∈ {5m,
-  30m, 1h, 2h, 6h, 1d, 3d}) as instant queries through [T07](T07-scene-query-planner.md). The
-  windows of 1 d and longer are re-evaluated every 5 min (they change slowly) and their last value
-  is reused between, and PulsusDB picks its rollup level for the long ranges automatically. The
-  generated rules are read-only children of the SLO and regenerate when it changes.
-  - *Optional acceleration:* if an operator enables `slo.use_pulsusdb_ruler` **and** the tenant's
-    PulsusDB ruler is enabled, Dash also installs the ratios as recording rules through the Rules
-    API and reads the recorded series. Correctness never depends on it: when the recorded series is
-    absent or older than 2 intervals, the evaluator falls back to the direct expressions
+- **SLO burn rate** (#684). An SLO burn rule reads one **error ratio** (bad ÷ total per tick, its
+  `condition.ref`) and carries its policy **inline**: an `objective` in per cent and 1 to 4 window
+  pairs (`long`, `short`, `factor`), the Google SRE Workbook's multiwindow multi-burn-rate pattern
+  (Page: 14.4× over 1 h **and** 5 min, 6× over 6 h **and** 30 min; Ticket: 3× over 1 d and 2 h, 1×
+  over 3 d and 6 h). A pair holds when both its windows burn the budget (100 − objective) faster
+  than its factor; the rule holds when any pair does. **The core windows the per-tick series**
+  (T16-041): the evaluator and the backtest both feed `BurnScores` the ratio on the rule's tick grid
+  and step the **burn score** (the best pair's burn ÷ factor, above 1 exactly while a pair holds);
+  history `value` and `$value` are the score. The evaluator does not run one instant query per
+  window: its query source keeps a per-rule, scope-keyed buffer of the longest window (≤ 10 000
+  ticks), read cold once, then re-reads the last max(2 ticks, 5 min) each tick and the whole window
+  every 15 min (lateness), within a per-process memory budget, read slots and per-rule caps
+  (series, labels, samples, body). SLO objects (an SLO catalogue with `good/total` queries) are
+  later: they will generate these policies, and `sloRef` stays refused until then. The rule is
+  preselected from an entity with an SLO once SLO objects exist.
+  - *Optional acceleration (with SLO objects):* if an operator enables `slo.use_pulsusdb_ruler`
+    **and** the tenant's PulsusDB ruler is enabled, Dash may also install the ratios as recording
+    rules through the Rules API and read the recorded series. Correctness never depends on it: when
+    the recorded series is absent or older than 2 intervals, the evaluator reads the ratio directly
     (T16-008). Off by default.
+
+#### T16-041 — Burn windows are computed in the core
+**MUST** — An SLO burn condition MUST be decided by the alert core from the rule's per-tick ratio
+series, in exact integers, identically in the Go and TS cores and independently of where the series
+starts: a finite ratio is clamped to [0, 1] and read as q = round(x × 10⁹) (half away from zero);
+NaN and ±Inf are no data and add nothing to a window; a window of w ticks ending at i sums the q
+and counts the finite samples of [max(0, i − w + 1), i] from exact prefix sums; a pair holds when
+sum × 100 > round(factor × 1000) × budgetQ × count in both its windows, budgetQ = 10⁸ −
+round(objective × 10⁶); a tick holds when any pair does. The burn score is the best pair's
+min(long burn, short burn) ÷ factor, at least 1 + 2⁻⁵² when the tick holds and at most 1 when it
+does not, so `score > 1` alone decides the state. Validation MUST refuse a factor with
+round(factor × 1000) × budgetQ ≥ 10¹¹ (a ratio of 1 could not pass it) and a long window over
+10 000 ticks, which keep every comparison below 2⁵³. A tick without a finite ratio at its own
+time is no data for its instance.
+
 - **Entity-relative templates** compile, where possible, into **one vectorised query** grouped by
   the entity's identifying label (`sum by (job) (rate(http_server_errors[5m])) / sum by (job)(…) >
   0.02` with `job=~` restricted to the selector's entities from [T12](T12-entity-catalogue.md) `selector_for`). Each
@@ -568,8 +589,12 @@ The authoring UI needs live numbers while the threshold is dragged (ALR-011).
 and the rule's own evaluation do, so a chart-bound rule (ALR-095) backtests what it will page on,
 even when its panel draws a set ranked over the window.
 
-SLO burn and anomaly kinds backtest the same way over their generated expressions; composite
-backtest simulates children first. **Before/after** (ALR-046): two rule versions are simulated over
+An SLO burn rule backtests its ratio ref with a **lead**: the ticks before the window that fill its
+longest window, at most 10 000 ticks, fetched once per data key on a ladder of 1 h, 6 h, 1 d, 3 d
+and 7 d (capped at 10 000 ticks, else the longest window exactly) and kept while it covers the
+windows, so editing a factor or a window the lead covers re-simulates with **no fetch**; the core
+scores the whole fetched series (T16-041) and simulates the window's scores. Anomaly backtests over
+its score series; composite backtest simulates children first. **Before/after** (ALR-046): two rule versions are simulated over
 the same fetched series and shown side by side; the hygiene fixes (§4.16) use the same path.
 
 #### 4.5.1 As built (#578)
@@ -1719,7 +1744,7 @@ components:
         varAll: { type: object, maxProperties: 32, additionalProperties: { type: string, minLength: 1, maxLength: 4096 } }  # #570: All markers, a key of vars → the regex sent (rule.varAll.unknown, .invalid, .values)
         filters: { type: array, maxItems: 20, items: { type: object, additionalProperties: false, required: [label, value], properties: { label: { type: string }, value: { type: string } } } }
         fanOut: { $ref: '#/components/schemas/RuleFanOut' }
-        sloRef: { type: string }                         # kind sloBurn
+        sloRef: { type: string }                         # SLO objects, later: refused (rule.sloRef.unsupported)
         links: { type: array, maxItems: 8, items: { $ref: '#/components/schemas/RuleLink' } }  # absent or [] = standalone
     RuleQuery:   # the panel's PanelQueryRef shape plus planning inputs (T11 §4.6, ADR-0021)
       type: object
@@ -1737,7 +1762,7 @@ components:
       required: [type]
       properties:
         type: { type: string, enum: [threshold, range, change, noData, anomaly, sloBurn] }   # 07 Table 4.3
-        ref: { type: string, enum: [A, B, C, D] }        # all but sloBurn
+        ref: { type: string, enum: [A, B, C, D] }        # every type; sloBurn: an error ratio, 0 to 1 per series
         op: { type: string, enum: [above, below, inside, outside, increase, decrease] }
         value: { type: number, format: double }          # threshold
         low: { type: number, format: double }            # range
@@ -1746,6 +1771,16 @@ components:
         byMode: { type: string, enum: [absolute, percent] }
         over: { type: string, pattern: '^[1-9][0-9]{0,4}[smhd]$' }   # change window; noData duration
         minScore: { type: number, format: double, minimum: 0, maximum: 1 }   # anomaly
+        objective: { type: number, format: double }      # sloBurn: per cent, 0 < objective ≤ 99.9999
+        windows:                                         # sloBurn: 1 to 4 pairs (T16-041)
+          type: array
+          minItems: 1
+          maxItems: 4
+          items: { type: object, additionalProperties: false, required: [long, short, factor],
+            properties: { long: { type: string, pattern: '^[1-9][0-9]{0,4}[smhd]$' },
+              short: { type: string, pattern: '^[1-9][0-9]{0,4}[smhd]$' }, factor: { type: number, format: double } } }
+          # each a whole multiple of interval, short < long, long ≤ 10 000 ticks; 0.001 ≤ factor ≤ 1000
+          # and round(factor × 1000) × budgetQ < 10¹¹; a pair at most once
     RuleFanOut:
       type: object
       additionalProperties: false
@@ -1927,6 +1962,13 @@ credentials.
   series against golden transitions of the reference rule semantics (captured once); the Go and TS
   implementations produce identical transitions on the shared corpus.
 - `prop:flapping-damping`: the 8-minute crossing series of ALR-008.
+- **SLO burn** (#684, T16-041):
+
+  | Gate | Setup | Asserts |
+  |---|---|---|
+  | `prop:alert-burn-twin` | `wire/fixtures/alert-burn/cases.json` (hand-made, exact scores) and `random.json` (seed 684, 200 cases × 300 ticks, 1–4 pairs, NaN and ±Inf, written by the Go core); a burn equal to its factor after 0, 997 and 9 999 seeded ticks | the TS scores equal the file's bit for bit; a tie holds in neither core, one unit more in both |
+  | `itest:alerting-slo-burn` | the evaluator over the PulsusDB source and a fake answering range reads from `alert-burn/live.json` (2 series, 1 min, 8 h, Page) | the transitions equal the file's `expect`, which the TS backtest of the same file (6 h lead) also gives; only query routes are called |
+  | `e2e:alert-drawer-burn` | the panel drawer, SLO burn on C = A / B over 7 d (#684 part 2) | a factor edit re-simulates with no backtest request; a longer window fetches the lead once |
 - **Routing parity** (`itest:routing-parity`): the captured routing corpus (`wire/fixtures/routing`:
   trees and label sets with expected receivers, groups and timings captured once from the
   reference routing semantics, stored as data) saved through the API and delivered by the
@@ -2086,6 +2128,7 @@ credentials.
 | 1.33-rc | 2026-12-12 | #670: §4.15 v1 as built, the snapshot's live rows as concurrent key spans (4 per snapshot, 8 page reads per replica) encoded outside the transaction and sent in key order; the §7 alert feed budget (100k snapshot ≤ 500 ms server time) is enforced by `bench:alert-feed-100k` ([T05](T05-testing-and-performance.md) §7.1) |
 | 1.34-rc | 2026-12-12 | #672: §5.3 the export row (filters, read filtering, snapshot and deadline, limits of 500 rules and 16 MiB with their `too_broad` hints, order, headers); the pause and resume row with `409 managed`; the managed check's place in the order of checks; `AlertRule.folder` and `managedBy` (and on list items); §10 `unit:rule-yaml-canonical`, Satisfies ALR-103 |
 | 1.35-rc | 2026-12-13 | #682: §5.3 the import row as built (the strict reader, the order of checks, unreadable rules as unused uids, the digest, the commit's locks and its 409, 413, 415, 422 and 503 answers); §4.17 Restore under the same id with the `eval_epoch` fence (`RuleTickState`, the epoch-checked mark, `stale` results dropped and reloaded); §10 `itest:rule-yaml-roundtrip` with a second organisation and the managed refusal |
+| 1.36-rc | 2026-12-13 | #684: §4.1 SLO burn as an inline policy (objective, 1–4 window pairs) on an error-ratio ref, the core windowing the per-tick series and the evaluator's scope-keyed buffer instead of per-window instant queries; the ruler acceleration kept for SLO objects; new T16-041 (burn windows are computed in the core); §4.5 the burn backtest's lead (≤ 10 000 ticks, no fetch while it covers the windows); §5.3 `ref` on every condition type, `objective`, `windows`; §10 `prop:alert-burn-twin`, `itest:alerting-slo-burn`, `e2e:alert-drawer-burn`; Satisfies ALR-001, ALR-004, ALR-011, ALR-100 |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to
