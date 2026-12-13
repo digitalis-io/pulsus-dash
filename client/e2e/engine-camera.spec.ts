@@ -21,7 +21,7 @@ import type {
 } from '../src/engine/api.ts';
 import { fy, valueLimits, zoomAbout, type Span } from '../src/engine/canvas2d/camera.ts';
 import { mulberry32 } from '../src/test/random.ts';
-import { decodePng, leg, liveCanvas, tierOf } from './engine.ts';
+import { decodePng, framesReady, leg, liveCanvas, tierOf } from './engine.ts';
 import { frame, GALLERY_URL, galleryReady, open, plotOf } from './helpers.ts';
 
 const T0 = Date.UTC(2026, 10, 19, 12);
@@ -88,6 +88,9 @@ async function probePage(page: Page, info: TestInfo): Promise<void> {
       timeout: 30_000,
     });
   }
+  // #687: the gallery's own frames draw first. While they draw, a probe frame's presentation
+  // waits behind them on software GL (a settle of about 1 s), past the 300 ms wheel-idle commit.
+  await framesReady(page);
 }
 
 /** A probe frame, settled: its number and first summary. */
@@ -287,7 +290,7 @@ test.describe('e2e:engine-camera', () => {
             : mode === 1
               ? { deltaY: d, shiftKey: true }
               : mode === 2
-                ? { deltaY: Math.round(d), ctrlKey: true }
+                ? { deltaY: Math.round(d), altKey: true }
                 : { deltaY: d + 0.25, ctrlKey: true };
         s = await gstep(page, n, [wheelAt(p, init)]);
         expect(s.plot.x, `step ${String(k)}`).toBe(plot0.x);
