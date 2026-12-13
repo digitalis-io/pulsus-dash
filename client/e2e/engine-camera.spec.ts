@@ -32,6 +32,8 @@ const LINE: VisSpec = { kind: 'line', title: 'T', unit: { kind: 'none' } };
 const KEY = '00000000000000a1';
 /** A step inside a gesture must settle well before the 300 ms wheel-idle commit. */
 const STEP_MS = 250;
+/** The longest a probe frame's first settle may take (a loaded host's lavapipe takes < 5 s). */
+const SETTLE_MS = 30_000;
 
 interface ProbeSeries {
   key: string;
@@ -93,16 +95,32 @@ async function probePage(page: Page, info: TestInfo): Promise<void> {
   await framesReady(page);
 }
 
-/** A probe frame, settled: its number and first summary. */
+/**
+ * A probe frame, settled: its number and first summary. A frame that never settles is an error
+ * after `SETTLE_MS`, not a hang: the report-only WebGPU leg (`engine-legs.json`) does not present,
+ * and `leg` reports a thrown error but not the test's timeout (#687).
+ */
 async function S(page: Page, o: Setup = {}): Promise<{ n: number; s: FrameSummary }> {
-  return page.evaluate(async (arg) => {
-    const p = (window as unknown as { __dashProbe: Probe }).__dashProbe;
-    const n = await p.frame(arg);
-    await p.settle(n);
-    const s = p.last(n);
-    if (s === null) throw new Error('no summary');
-    return { n, s };
-  }, frameArg(o));
+  return page.evaluate(
+    async ({ arg, ms }) => {
+      const p = (window as unknown as { __dashProbe: Probe }).__dashProbe;
+      const within = <T>(v: Promise<T>, what: string): Promise<T> =>
+        Promise.race([
+          v,
+          new Promise<T>((_, no) => {
+            setTimeout(() => {
+              no(new Error(`${what}: not within ${String(ms)} ms`));
+            }, ms);
+          }),
+        ]);
+      const n = await within(p.frame(arg), 'the probe frame');
+      await within(p.settle(n), 'its first settle');
+      const s = p.last(n);
+      if (s === null) throw new Error('no summary');
+      return { n, s };
+    },
+    { arg: frameArg(o), ms: SETTLE_MS },
+  );
 }
 
 /** Runs the acts on frame `n`, settles; the summary, the settle time and each wheel's prevention. */
