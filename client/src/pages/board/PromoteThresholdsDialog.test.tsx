@@ -3,7 +3,7 @@
  * `rules/batch`, and a lost answer retried with the same key makes the rules once.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryRouter, RouterProvider } from 'react-router';
@@ -11,6 +11,10 @@ import { StubApi } from '../../api/StubApi';
 import type { DataPanelSpec } from '../../api/types';
 import type { PanelSource } from '../../alerts/fromPanel';
 import { ApiContext } from '../../app/providers';
+import { ChartEngineContext } from '../../engine/index';
+import { summaryOf } from '../../test/backtestKit';
+import { installResizeObserver } from '../../test/fakeResizeObserver';
+import { fakeEngine } from '../../test/fakeEngine';
 import { T } from '../../test/renderApp';
 import { PromoteThresholdsDialog } from './PromoteThresholdsDialog';
 
@@ -109,5 +113,96 @@ describe('promote (ALR-090)', () => {
     expect(
       within(dialog).getByRole('button', { name: 'Choose at least one threshold' }),
     ).toBeDisabled();
+  });
+});
+
+describe('promote backtest (#673 §4.4; ALR-090 AC, r1 #4)', () => {
+  beforeEach(() => {
+    installResizeObserver();
+  });
+  async function withChart(api: StubApi, panel: DataPanelSpec) {
+    const engine = fakeEngine();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(['session'], await api.getSession());
+    const element = (
+      <PromoteThresholdsDialog
+        src={{ ...SRC, panel }}
+        tenant="demo"
+        onClose={vi.fn()}
+        clocks={{ mono: () => 1_000, wall: () => T }}
+      />
+    );
+    const router = createMemoryRouter([{ path: '*', element }], {
+      initialEntries: ['/t/demo/board/b-1'],
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ApiContext.Provider value={api}>
+          <ChartEngineContext.Provider value={engine}>
+            <RouterProvider router={router} />
+          </ChartEngineContext.Provider>
+        </ApiContext.Provider>
+      </QueryClientProvider>,
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Promote thresholds to alerts' });
+    await waitFor(() => {
+      expect(engine.frames.length).toBeGreaterThan(0);
+    });
+    act(() => {
+      engine.frames.at(-1)?.emit('a11y', summaryOf(0, 100, T - 7 * 86_400_000, T));
+    });
+    const lanes = () =>
+      Array.from(dialog.querySelectorAll('[data-backtest-lanes] [data-lane-label]'), (e) =>
+        e.textContent,
+      );
+    return { dialog, lanes, user: userEvent.setup() };
+  }
+
+  it('promote lanes', async () => {
+    const api = new StubApi();
+    const chunks = vi.spyOn(api, 'backtestChunk');
+    const a = await withChart(api, CPU);
+    await waitFor(() => {
+      expect(a.lanes()).toEqual(['failing above 95 %']);
+    });
+    const calls = chunks.mock.calls.length;
+    expect(calls).toBeGreaterThan(0);
+    await a.user.click(within(a.dialog).getAllByRole('checkbox')[0] as HTMLElement);
+    await waitFor(() => {
+      expect(a.lanes()).toEqual(['watch above 80 %', 'failing above 95 %']);
+    });
+    expect(chunks.mock.calls.length).toBe(calls);
+    // 95 is at y 20 on 0–100 over y 10–210; 90 at y 30.
+    const h95 = within(a.dialog).getByRole('slider', { name: 'Alert threshold: failing above 95 %' });
+    fireEvent.pointerDown(h95, { pointerId: 1, clientY: 20, button: 0 });
+    fireEvent.pointerMove(h95, { pointerId: 1, clientY: 30 });
+    fireEvent.pointerUp(h95, { pointerId: 1, clientY: 30 });
+    await waitFor(() => {
+      expect(a.dialog).toHaveTextContent('CPU · failing above 90 %');
+    });
+    expect(a.dialog).toHaveTextContent('CPU · watch above 80 %');
+    expect(a.lanes()).toEqual(['watch above 80 %', 'failing above 90 %']);
+    cleanup();
+
+    const states = ['watch', 'watch', 'degraded', 'degraded', 'failing', 'failing'] as const;
+    const six: DataPanelSpec = {
+      ...CPU,
+      vis: {
+        ...CPU.vis,
+        thresholds: {
+          direction: 'above',
+          steps: states.map((state, i) => ({ value: 50 + 9 * i, state, label: '' })),
+        },
+      },
+    };
+    const b = await withChart(new StubApi(), six);
+    for (const box of within(b.dialog).getAllByRole('checkbox').slice(0, 2)) {
+      await b.user.click(box);
+    }
+    await waitFor(() => {
+      expect(b.lanes()).toEqual(states.map((st, i) => `${st} above ${String(50 + 9 * i)} %`));
+    });
+    expect(b.dialog.textContent).not.toMatch(/\+\d/);
+    expect(b.dialog.querySelector<HTMLElement>('[data-backtest-lanes]')?.style.height).toBe('72px');
   });
 });

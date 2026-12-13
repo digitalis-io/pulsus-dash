@@ -17,6 +17,8 @@ export interface AlertSeed {
   readonly window: { readonly fromMs: number; readonly toMs: number };
   /** Over the visible values; null when there are none. */
   readonly threshold: number | null;
+  /** The threshold's comparison (#673 drag-to-create); absent = above. */
+  readonly op?: 'above' | 'below';
 }
 
 /** At most this many label filters on a rule (T16 §5.3 `filters`). */

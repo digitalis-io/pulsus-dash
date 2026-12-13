@@ -104,6 +104,27 @@ describe('backtest fetch (#578 §4.1)', () => {
     expect(joinChunks([{ ticks: 0 }, a, { ticks: 0 }], MIN)).toEqual(joinChunks([a], MIN));
   });
 
+  it('shared join', () => {
+    // #673 §4.1: a cross-origin-isolated page joins into SharedArrayBuffers the shard workers read
+    // in place; any other page into ArrayBuffers, copied to each worker.
+    const a = chunk(T0, 3, { a: [1, 2, 3], b: [4, 5, 6] });
+    const contents = (d: ReturnType<typeof joinChunks>) =>
+      d === 'noData' ? [] : d.series.map((s) => [...s.values]);
+    vi.stubGlobal('crossOriginIsolated', true);
+    try {
+      const shared = joinChunks([a], MIN);
+      if (shared === 'noData') throw new Error('noData');
+      for (const s of shared.series) expect(s.values.buffer).toBeInstanceOf(SharedArrayBuffer);
+      vi.stubGlobal('crossOriginIsolated', false);
+      const plain = joinChunks([a], MIN);
+      if (plain === 'noData') throw new Error('noData');
+      for (const s of plain.series) expect(s.values.buffer).toBeInstanceOf(ArrayBuffer);
+      expect(contents(shared)).toEqual(contents(plain));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('abort', async () => {
     let calls = 0;
     let aborts = 0;

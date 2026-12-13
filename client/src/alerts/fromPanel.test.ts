@@ -223,3 +223,21 @@ describe('promotion (ALR-090)', () => {
     ]);
   });
 });
+
+describe('the seed op (#673 §3.6; VIZ-059)', () => {
+  it('seed op', () => {
+    const src = source(CPU, 15_000);
+    const d = draftFromPanel(base(), src, {
+      window: { fromMs: 0, toMs: 1 },
+      threshold: 1.7,
+      op: 'below',
+    });
+    expect([d.condition.type, d.condition.op, d.condition.value]).toEqual([
+      'threshold',
+      'below',
+      '1.7',
+    ]);
+    const above = draftFromPanel(base(), src, { window: { fromMs: 0, toMs: 1 }, threshold: 1.7 });
+    expect(above.condition.op).toBe('above');
+  });
+});

@@ -25,6 +25,7 @@ import {
   newInstance,
   step,
 } from './step';
+import type { ShardRange } from '../sim/types';
 import type { CoreRule, InstanceState, Result, Transition } from './types';
 
 /** One joined series: NaN = no point. `past` is v(t − over) at the same index (change rules). */
@@ -98,7 +99,7 @@ export interface Prepared {
 }
 
 /** The data's block summaries (O(series × ticks)). */
-export function prepare(d: BacktestData): Prepared {
+export function prepare(d: BacktestData, _range?: ShardRange): Prepared {
   const n = d.n;
   const blocks = Math.ceil(n / BLOCK);
   const anyPresent = new Uint8Array(n);
@@ -130,6 +131,11 @@ export function prepare(d: BacktestData): Prepared {
   const anyFull = new Uint8Array(blocks).fill(1);
   for (let i = 0; i < n; i++) if (anyPresent[i] === 0) anyFull[(i / BLOCK) | 0] = 0;
   return { data: d, blocks, anyPresent, anyFull, first, bmin, bmax, full, change: new Map() };
+}
+
+/** `p` with the global presence `any` (shard 0's placeholder). */
+export function withPresence(p: Prepared, _any: Uint8Array): Prepared {
+  return p;
 }
 
 /** The change arrays of every series for op and mode (cached on the prepared data). */
