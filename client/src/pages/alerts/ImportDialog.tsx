@@ -143,10 +143,16 @@ export function ImportDialog({ isOpen, onOpenChange, onImported }: ImportDialogP
   const [yaml, setYaml] = useState<string | null>(null);
   const [report, setReport] = useState<RuleImportReport | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  // The request in flight, aborted when another starts or the dialog unmounts.
+  // The dry run in flight, aborted when another starts or the dialog unmounts. A commit is never
+  // aborted once sent: the server may already have applied it.
   const inFlight = useRef<AbortController | null>(null);
+  // The latest file selection: a read that finishes after a later selection (or after a commit
+  // started) is dropped, never previewed.
+  const selection = useRef(0);
+  // A commit is in flight: no file is read and no dry run starts until it answers.
+  const committing = useRef(false);
 
-  // A request still in flight when the dialog goes away is aborted. (The Rules room mounts a
+  // A dry run still in flight when the dialog goes away is aborted. (The Rules room mounts a
   // fresh dialog each time it opens one, so no state carries over.)
   useEffect(
     () => () => {
@@ -182,7 +188,11 @@ export function ImportDialog({ isOpen, onOpenChange, onImported }: ImportDialogP
 
   const choose = async (files: FileList | null): Promise<void> => {
     const file = files?.[0];
-    if (file === undefined) return;
+    if (file === undefined || committing.current) return;
+    const token = ++selection.current;
+    // Still the latest selection, with no commit started since (read through a call: the refs
+    // change while the file is read).
+    const current = (): boolean => token === selection.current && !committing.current;
     inFlight.current?.abort();
     setReport(null);
     setYaml(null);
@@ -195,30 +205,31 @@ export function ImportDialog({ isOpen, onOpenChange, onImported }: ImportDialogP
     try {
       text = await readText(file);
     } catch {
-      setMessage(ta('alerts.import.failed'));
+      if (current()) setMessage(ta('alerts.import.failed'));
       return;
     }
+    if (!current()) return;
     setYaml(text);
     await preview(text, null);
   };
 
   const commit = async (): Promise<void> => {
-    if (yaml === null || report === null) return;
-    const signal = begin();
+    if (yaml === null || report === null || committing.current) return;
+    committing.current = true;
+    // Any read still pending belongs to an earlier selection.
+    selection.current++;
+    inFlight.current?.abort();
+    inFlight.current = null;
     setPhase('committing');
     setMessage(null);
     try {
-      const done = await api.importAlertRules(
-        yaml,
-        { dryRun: false, digest: report.digest },
-        signal,
-      );
-      if (signal.aborted) return;
+      const done = await api.importAlertRules(yaml, { dryRun: false, digest: report.digest });
+      committing.current = false;
       void queryClient.invalidateQueries({ queryKey: ['alertRules'] });
       onImported(writes(done));
       onOpenChange(false);
     } catch (e) {
-      if (signal.aborted) return;
+      committing.current = false;
       if (e instanceof ImportChangedError) {
         await preview(yaml, ta('alerts.import.changed'));
         return;

@@ -689,7 +689,11 @@ stub keeps no YAML reader: each `  uid: "…"` line of a known rule is `unchange
 `key` moves on every opening, so no state carries over) in a wide `ModalDialog` titled "Import
 rules". **Choose YAML file** is a `FileTrigger` (`.yaml`, `.yml`, `application/yaml`); a file over
 16 MiB (`IMPORT_MAX_BYTES`) says "Over 16 MiB." and sends nothing, else its text is previewed by a
-dry run (one request at a time; a new file or the dialog going away aborts the one in flight).
+dry run. Selections are sequenced: each takes a token before its file is read, and a read that
+finishes after a later selection (or after a commit started) is dropped, so an earlier file never
+replaces a later one; a new dry run or the dialog going away aborts the dry run in flight. While a
+commit is in flight no file is read and no dry run starts (**Choose YAML file** is disabled), and
+the commit request itself is never aborted once sent.
 The preview is the summary ("‹create› new · ‹update› updated · ‹restore› restored · ‹unchanged›
 unchanged · ‹refused› refused"), "New and restored rules start paused.", and one row per document:
 the action chip (New green, Update blue, Restore violet, Unchanged muted, Refused in the failing
