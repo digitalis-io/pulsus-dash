@@ -558,17 +558,17 @@ func TestRestoreFencesInFlightTick(t *testing.T) {
 				if got := e.q("SELECT paused || '/' || eval_epoch || '/' || (deleted_at IS NULL) FROM alert_rules WHERE id = $1", id); got != "true/1/true" {
 					t.Fatalf("after the restore: %s, want true/1/true", got)
 				}
-				mark := e.q("SELECT last_eval_at::text FROM alert_rules WHERE id = $1", id)
-				inst := e.q("SELECT eval_state::text || last_eval_at::text FROM alert_instances WHERE rule_id = $1", id)
 				block.Store(false)
 				src.Release()
 				waitFor(t, 5*time.Second, "the tick 1 query returns", func() bool { return src.Live() == 0 })
-				time.Sleep(1500 * time.Millisecond) // passes commit (or fence) its result
-				if got := e.q("SELECT last_eval_at::text FROM alert_rules WHERE id = $1", id); got != mark {
-					t.Errorf("tick 1 moved the mark: %s, want %s", got, mark)
-				}
-				if got := e.q("SELECT eval_state::text || last_eval_at::text FROM alert_instances WHERE rule_id = $1", id); got != inst {
-					t.Errorf("tick 1 wrote the instance: %s, want %s", got, inst)
+				// Tick 1's answer (resolved) is fenced: nothing of it is written. The rule is reloaded
+				// and its tick 1 runs again at the new epoch, paused (no query).
+				waitFor(t, 10*time.Second, "tick 1 again, paused", func() bool {
+					st, _ := e.instanceState(t, id, lhOf(jobA))
+					return st == "paused"
+				})
+				if got := e.q("SELECT (last_eval_at = $2)::text FROM alert_rules WHERE id = $1", id, stepTick(id, 1)); got != "true" {
+					t.Errorf("mark after tick 1 again: %s, want tick 1", got)
 				}
 				e.clock.Set(at(2))
 				a.waitCommit(id, stepTick(id, 2))

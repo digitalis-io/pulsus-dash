@@ -17,23 +17,29 @@ JOIN ROWS FROM (
     unnest(sqlc.arg(vers)::bigint[])) AS u(id, ver) ON v.rule_id = u.id AND v.version = u.ver
 WHERE v.org_id = sqlc.arg(org_id);
 
--- RulePausedNow is a live rule's pause flag as a tick starts (#616): the tick does not trust the
--- cached rule, whose refresh is debounced. No row (deleted) reads as false.
--- name: RulePausedNow :one
-SELECT coalesce((SELECT paused FROM alert_rules WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND deleted_at IS NULL), false)::boolean AS paused;
+-- RuleTickState is a rule's pause flag (#616) and evaluation epoch (#682) as a tick starts: the
+-- tick does not trust the cached rule, whose refresh is debounced. A deleted rule reads as not
+-- paused, with its epoch; no row reads as (false, 0).
+-- name: RuleTickState :one
+SELECT coalesce(bool_or(paused AND deleted_at IS NULL), false)::boolean AS paused, coalesce(max(eval_epoch), 0)::bigint AS epoch
+FROM alert_rules WHERE org_id = $1 AND id = $2;
 
 -- name: RuleEvalMarks :many
 SELECT id, last_eval_at FROM alert_rules WHERE org_id = sqlc.arg(org_id) AND id = ANY(sqlc.arg(ids)::uuid[]);
 
--- MarkEvaluated moves each rule's mark forward only; the rules it returns are the ones whose
--- other rows the batch writes (a batch committed twice writes nothing the second time).
+-- MarkEvaluated moves each rule's mark forward only, and only while the rule's evaluation epoch is
+-- the one its tick read as it started (#682; -1 skips the check); the rules it returns are the
+-- ones whose other rows the batch writes (a batch committed twice writes nothing the second time).
+-- An UPDATE waits on a restore holding the rule's row and then re-checks its epoch.
 -- name: MarkEvaluated :many
 UPDATE alert_rules r SET last_eval_at = u.at, last_eval_status = u.st
 FROM ROWS FROM (
     unnest(sqlc.arg(ids)::uuid[]),
     unnest(sqlc.arg(ats)::timestamptz[]),
-    unnest(sqlc.arg(sts)::text[])) AS u(id, at, st)
+    unnest(sqlc.arg(sts)::text[]),
+    unnest(sqlc.arg(eps)::bigint[])) AS u(id, at, st, ep)
 WHERE r.org_id = pulsus_org() AND r.id = u.id AND (r.last_eval_at IS NULL OR r.last_eval_at < u.at)
+  AND (u.ep < 0 OR r.eval_epoch = u.ep)
 RETURNING r.id;
 
 -- UpsertInstances writes the leader's columns; it never writes acked_by, acked_at, incident_id or

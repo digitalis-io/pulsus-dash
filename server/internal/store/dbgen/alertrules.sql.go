@@ -198,6 +198,22 @@ func (q *Queries) ExportRuleHeads(ctx context.Context, arg ExportRuleHeadsParams
 	return items, nil
 }
 
+const folderIDByUID = `-- name: FolderIDByUID :one
+SELECT id FROM folders WHERE org_id = $1 AND uid = $2
+`
+
+type FolderIDByUIDParams struct {
+	OrgID pgtype.UUID
+	Uid   string
+}
+
+func (q *Queries) FolderIDByUID(ctx context.Context, arg FolderIDByUIDParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, folderIDByUID, arg.OrgID, arg.Uid)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getBatchIdempotencyKey = `-- name: GetBatchIdempotencyKey :one
 SELECT request_hash, rule_uids, response FROM alert_rule_batch_idempotency
 WHERE org_id = $1 AND idem_key = $2 AND created_at > now() - interval '24 hours'
@@ -351,10 +367,74 @@ func (q *Queries) GetRuleVersion(ctx context.Context, arg GetRuleVersionParams) 
 	return i, err
 }
 
+const importTargets = `-- name: ImportTargets :many
+SELECT r.id, r.uid, (r.deleted_at IS NOT NULL)::boolean AS deleted, r.etag, r.head_version,
+       coalesce(r.managed_by, '')::text AS managed_by, f.uid AS folder_uid,
+       v.spec, v.schema_version, v.content_hash, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team
+FROM alert_rules r
+JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+JOIN folders f ON f.org_id = r.org_id AND f.id = r.folder_id
+WHERE r.org_id = $1 AND r.uid = ANY($2::text[])
+ORDER BY r.uid COLLATE "C"
+`
+
+type ImportTargetsParams struct {
+	OrgID pgtype.UUID
+	Uids  []string
+}
+
+type ImportTargetsRow struct {
+	ID            pgtype.UUID
+	Uid           string
+	Deleted       bool
+	Etag          int64
+	HeadVersion   int64
+	ManagedBy     string
+	FolderUid     string
+	Spec          []byte
+	SchemaVersion int64
+	ContentHash   []byte
+	OwnerTeam     string
+}
+
+// #682: the rules of the organisation with the uids, live or deleted, with their head (and its
+// owner team, which the import's read check is asked about), managing source and folder uid.
+func (q *Queries) ImportTargets(ctx context.Context, arg ImportTargetsParams) ([]ImportTargetsRow, error) {
+	rows, err := q.db.Query(ctx, importTargets, arg.OrgID, arg.Uids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ImportTargetsRow
+	for rows.Next() {
+		var i ImportTargetsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Uid,
+			&i.Deleted,
+			&i.Etag,
+			&i.HeadVersion,
+			&i.ManagedBy,
+			&i.FolderUid,
+			&i.Spec,
+			&i.SchemaVersion,
+			&i.ContentHash,
+			&i.OwnerTeam,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertRule = `-- name: InsertRule :one
 
-INSERT INTO alert_rules (org_id, id, uid, folder_id, owner_sa_id, title, kind, head_version, etag, shard)
-VALUES ($1, $2, $3, $4, $5, $6, $7, 1, 1, $8) ON CONFLICT (org_id, uid) DO NOTHING RETURNING id
+INSERT INTO alert_rules (org_id, id, uid, folder_id, owner_sa_id, title, kind, head_version, etag, shard, paused)
+VALUES ($1, $2, $3, $4, $5, $6, $7, 1, 1, $8, $9::boolean) ON CONFLICT (org_id, uid) DO NOTHING RETURNING id
 `
 
 type InsertRuleParams struct {
@@ -366,11 +446,13 @@ type InsertRuleParams struct {
 	Title     string
 	Kind      string
 	Shard     int16
+	Paused    bool
 }
 
 // Alert rules, their versions and link rows (#524 Part A, T11 §4.6). Every query names
 // org_id = $1 explicitly (T11-002) in addition to the row-level security policies.
-// The head at version 1, ETag 1; nothing is written when the uid is taken in the organisation.
+// The head at version 1, ETag 1, paused or not (#682: an import's new rule starts paused); nothing
+// is written when the uid is taken in the organisation.
 func (q *Queries) InsertRule(ctx context.Context, arg InsertRuleParams) (pgtype.UUID, error) {
 	row := q.db.QueryRow(ctx, insertRule,
 		arg.OrgID,
@@ -381,6 +463,7 @@ func (q *Queries) InsertRule(ctx context.Context, arg InsertRuleParams) (pgtype.
 		arg.Title,
 		arg.Kind,
 		arg.Shard,
+		arg.Paused,
 	)
 	var id pgtype.UUID
 	err := row.Scan(&id)
@@ -438,7 +521,8 @@ func (q *Queries) InsertRuleLink(ctx context.Context, arg InsertRuleLinkParams) 
 
 const insertRuleVersion = `-- name: InsertRuleVersion :exec
 INSERT INTO alert_rule_versions (org_id, rule_id, version, spec, schema_version, content_hash, author_kind, author_id, author_name, source)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, nullif($9::text, ''), 'ui')
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, nullif($9::text, ''),
+  coalesce(nullif($10::text, ''), 'ui'))
 `
 
 type InsertRuleVersionParams struct {
@@ -451,10 +535,11 @@ type InsertRuleVersionParams struct {
 	AuthorKind    string
 	AuthorID      pgtype.UUID
 	AuthorName    string
+	Source        string
 }
 
 // author_name is the author's display name then (#530 §3.7); ” (the local principal, the
-// server) is NULL.
+// server) is NULL. source is the writer (” is 'ui'; #682: 'import').
 func (q *Queries) InsertRuleVersion(ctx context.Context, arg InsertRuleVersionParams) error {
 	_, err := q.db.Exec(ctx, insertRuleVersion,
 		arg.OrgID,
@@ -466,6 +551,7 @@ func (q *Queries) InsertRuleVersion(ctx context.Context, arg InsertRuleVersionPa
 		arg.AuthorKind,
 		arg.AuthorID,
 		arg.AuthorName,
+		arg.Source,
 	)
 	return err
 }
@@ -764,6 +850,88 @@ func (q *Queries) LockIdempotencyKey(ctx context.Context, arg LockIdempotencyKey
 	return err
 }
 
+const lockImportTargets = `-- name: LockImportTargets :many
+SELECT r.id, r.uid, (r.deleted_at IS NOT NULL)::boolean AS deleted, r.etag, r.head_version,
+       coalesce(r.managed_by, '')::text AS managed_by, f.uid AS folder_uid,
+       v.spec, v.schema_version, v.content_hash, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team
+FROM alert_rules r
+JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+JOIN folders f ON f.org_id = r.org_id AND f.id = r.folder_id
+WHERE r.org_id = $1 AND r.uid = ANY($2::text[])
+ORDER BY r.uid COLLATE "C"
+FOR UPDATE OF r SKIP LOCKED
+`
+
+type LockImportTargetsParams struct {
+	OrgID pgtype.UUID
+	Uids  []string
+}
+
+type LockImportTargetsRow struct {
+	ID            pgtype.UUID
+	Uid           string
+	Deleted       bool
+	Etag          int64
+	HeadVersion   int64
+	ManagedBy     string
+	FolderUid     string
+	Spec          []byte
+	SchemaVersion int64
+	ContentHash   []byte
+	OwnerTeam     string
+}
+
+// #682: ImportTargets under the rows' locks. SKIP LOCKED never waits on a row another transaction
+// holds: a skipped row is left out, and the import treats it as changed.
+func (q *Queries) LockImportTargets(ctx context.Context, arg LockImportTargetsParams) ([]LockImportTargetsRow, error) {
+	rows, err := q.db.Query(ctx, lockImportTargets, arg.OrgID, arg.Uids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockImportTargetsRow
+	for rows.Next() {
+		var i LockImportTargetsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Uid,
+			&i.Deleted,
+			&i.Etag,
+			&i.HeadVersion,
+			&i.ManagedBy,
+			&i.FolderUid,
+			&i.Spec,
+			&i.SchemaVersion,
+			&i.ContentHash,
+			&i.OwnerTeam,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockImportUID = `-- name: LockImportUID :exec
+SELECT pg_advisory_xact_lock(hashtextextended('pulsus.ruleuid:' || $1::uuid::text || ':' || $2::text, 0))
+`
+
+type LockImportUIDParams struct {
+	OrgID pgtype.UUID
+	Uid   string
+}
+
+// #682: a transaction-scoped advisory lock on (organisation, rule uid), taken by an import commit
+// for each uid of its documents in byte order before it reads them: two imports of the same new
+// uids serialise (no row exists yet to lock).
+func (q *Queries) LockImportUID(ctx context.Context, arg LockImportUIDParams) error {
+	_, err := q.db.Exec(ctx, lockImportUID, arg.OrgID, arg.Uid)
+	return err
+}
+
 const lockRule = `-- name: LockRule :one
 SELECT id, etag, coalesce(managed_by, '')::text AS managed_by FROM alert_rules WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL FOR UPDATE
 `
@@ -933,6 +1101,36 @@ DELETE FROM alert_rule_idempotency d WHERE d.org_id = $1 AND d.idem_key IN (
 // #629: deletes up to 100 of the organisation's expired keys, oldest first.
 func (q *Queries) PruneRuleIdempotencyKeys(ctx context.Context, orgID pgtype.UUID) (int64, error) {
 	result, err := q.db.Exec(ctx, pruneRuleIdempotencyKeys, orgID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const restoreRule = `-- name: RestoreRule :execrows
+UPDATE alert_rules SET deleted_at = NULL, paused = true, head_version = $3, title = $4, kind = $5, etag = etag + 1,
+  eval_epoch = eval_epoch + 1
+WHERE org_id = $1 AND id = $2 AND deleted_at IS NOT NULL
+`
+
+type RestoreRuleParams struct {
+	OrgID       pgtype.UUID
+	ID          pgtype.UUID
+	HeadVersion int64
+	Title       string
+	Kind        string
+}
+
+// #682: a deleted rule back under its id at version head_version, paused, its ETag and its
+// evaluation epoch moved (a tick that read the old epoch commits nothing).
+func (q *Queries) RestoreRule(ctx context.Context, arg RestoreRuleParams) (int64, error) {
+	result, err := q.db.Exec(ctx, restoreRule,
+		arg.OrgID,
+		arg.ID,
+		arg.HeadVersion,
+		arg.Title,
+		arg.Kind,
+	)
 	if err != nil {
 		return 0, err
 	}

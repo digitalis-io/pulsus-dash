@@ -2,15 +2,17 @@
 -- org_id = $1 explicitly (T11-002) in addition to the row-level security policies.
 
 -- name: InsertRule :one
--- The head at version 1, ETag 1; nothing is written when the uid is taken in the organisation.
-INSERT INTO alert_rules (org_id, id, uid, folder_id, owner_sa_id, title, kind, head_version, etag, shard)
-VALUES ($1, $2, $3, $4, $5, $6, $7, 1, 1, $8) ON CONFLICT (org_id, uid) DO NOTHING RETURNING id;
+-- The head at version 1, ETag 1, paused or not (#682: an import's new rule starts paused); nothing
+-- is written when the uid is taken in the organisation.
+INSERT INTO alert_rules (org_id, id, uid, folder_id, owner_sa_id, title, kind, head_version, etag, shard, paused)
+VALUES ($1, $2, $3, $4, $5, $6, $7, 1, 1, $8, sqlc.arg(paused)::boolean) ON CONFLICT (org_id, uid) DO NOTHING RETURNING id;
 
 -- name: InsertRuleVersion :exec
 -- author_name is the author's display name then (#530 §3.7); '' (the local principal, the
--- server) is NULL.
+-- server) is NULL. source is the writer ('' is 'ui'; #682: 'import').
 INSERT INTO alert_rule_versions (org_id, rule_id, version, spec, schema_version, content_hash, author_kind, author_id, author_name, source)
-VALUES ($1, $2, $3, $4, $5, $6, $7, sqlc.narg(author_id), nullif(sqlc.arg(author_name)::text, ''), 'ui');
+VALUES ($1, $2, $3, $4, $5, $6, $7, sqlc.narg(author_id), nullif(sqlc.arg(author_name)::text, ''),
+  coalesce(nullif(sqlc.arg(source)::text, ''), 'ui'));
 
 -- name: LockRule :one
 SELECT id, etag, coalesce(managed_by, '')::text AS managed_by FROM alert_rules WHERE org_id = $1 AND uid = $2 AND deleted_at IS NULL FOR UPDATE;
@@ -172,6 +174,47 @@ JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.ver
 JOIN folders f ON f.org_id = r.org_id AND f.id = r.folder_id
 WHERE r.org_id = sqlc.arg(org_id) AND r.id = ANY(sqlc.arg(ids)::uuid[]) AND r.deleted_at IS NULL
 ORDER BY r.uid COLLATE "C";
+
+-- name: ImportTargets :many
+-- #682: the rules of the organisation with the uids, live or deleted, with their head (and its
+-- owner team, which the import's read check is asked about), managing source and folder uid.
+SELECT r.id, r.uid, (r.deleted_at IS NOT NULL)::boolean AS deleted, r.etag, r.head_version,
+       coalesce(r.managed_by, '')::text AS managed_by, f.uid AS folder_uid,
+       v.spec, v.schema_version, v.content_hash, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team
+FROM alert_rules r
+JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+JOIN folders f ON f.org_id = r.org_id AND f.id = r.folder_id
+WHERE r.org_id = sqlc.arg(org_id) AND r.uid = ANY(sqlc.arg(uids)::text[])
+ORDER BY r.uid COLLATE "C";
+
+-- name: LockImportTargets :many
+-- #682: ImportTargets under the rows' locks. SKIP LOCKED never waits on a row another transaction
+-- holds: a skipped row is left out, and the import treats it as changed.
+SELECT r.id, r.uid, (r.deleted_at IS NOT NULL)::boolean AS deleted, r.etag, r.head_version,
+       coalesce(r.managed_by, '')::text AS managed_by, f.uid AS folder_uid,
+       v.spec, v.schema_version, v.content_hash, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team
+FROM alert_rules r
+JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+JOIN folders f ON f.org_id = r.org_id AND f.id = r.folder_id
+WHERE r.org_id = sqlc.arg(org_id) AND r.uid = ANY(sqlc.arg(uids)::text[])
+ORDER BY r.uid COLLATE "C"
+FOR UPDATE OF r SKIP LOCKED;
+
+-- name: LockImportUID :exec
+-- #682: a transaction-scoped advisory lock on (organisation, rule uid), taken by an import commit
+-- for each uid of its documents in byte order before it reads them: two imports of the same new
+-- uids serialise (no row exists yet to lock).
+SELECT pg_advisory_xact_lock(hashtextextended('pulsus.ruleuid:' || sqlc.arg(org_id)::uuid::text || ':' || sqlc.arg(uid)::text, 0));
+
+-- name: RestoreRule :execrows
+-- #682: a deleted rule back under its id at version head_version, paused, its ETag and its
+-- evaluation epoch moved (a tick that read the old epoch commits nothing).
+UPDATE alert_rules SET deleted_at = NULL, paused = true, head_version = $3, title = $4, kind = $5, etag = etag + 1,
+  eval_epoch = eval_epoch + 1
+WHERE org_id = $1 AND id = $2 AND deleted_at IS NOT NULL;
+
+-- name: FolderIDByUID :one
+SELECT id FROM folders WHERE org_id = $1 AND uid = $2;
 
 -- name: RuleFacets :one
 -- The link facets over the readable rules matching every filter of ListRules but link, states and

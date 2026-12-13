@@ -193,8 +193,10 @@ UPDATE alert_rules r SET last_eval_at = u.at, last_eval_status = u.st
 FROM ROWS FROM (
     unnest($1::uuid[]),
     unnest($2::timestamptz[]),
-    unnest($3::text[])) AS u(id, at, st)
+    unnest($3::text[]),
+    unnest($4::bigint[])) AS u(id, at, st, ep)
 WHERE r.org_id = pulsus_org() AND r.id = u.id AND (r.last_eval_at IS NULL OR r.last_eval_at < u.at)
+  AND (u.ep < 0 OR r.eval_epoch = u.ep)
 RETURNING r.id
 `
 
@@ -202,12 +204,20 @@ type MarkEvaluatedParams struct {
 	Ids []pgtype.UUID
 	Ats []pgtype.Timestamptz
 	Sts []string
+	Eps []int64
 }
 
-// MarkEvaluated moves each rule's mark forward only; the rules it returns are the ones whose
-// other rows the batch writes (a batch committed twice writes nothing the second time).
+// MarkEvaluated moves each rule's mark forward only, and only while the rule's evaluation epoch is
+// the one its tick read as it started (#682; -1 skips the check); the rules it returns are the
+// ones whose other rows the batch writes (a batch committed twice writes nothing the second time).
+// An UPDATE waits on a restore holding the rule's row and then re-checks its epoch.
 func (q *Queries) MarkEvaluated(ctx context.Context, arg MarkEvaluatedParams) ([]pgtype.UUID, error) {
-	rows, err := q.db.Query(ctx, markEvaluated, arg.Ids, arg.Ats, arg.Sts)
+	rows, err := q.db.Query(ctx, markEvaluated,
+		arg.Ids,
+		arg.Ats,
+		arg.Sts,
+		arg.Eps,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -260,24 +270,6 @@ func (q *Queries) RuleEvalMarks(ctx context.Context, arg RuleEvalMarksParams) ([
 	return items, nil
 }
 
-const rulePausedNow = `-- name: RulePausedNow :one
-SELECT coalesce((SELECT paused FROM alert_rules WHERE org_id = $1 AND id = $2 AND deleted_at IS NULL), false)::boolean AS paused
-`
-
-type RulePausedNowParams struct {
-	OrgID pgtype.UUID
-	ID    pgtype.UUID
-}
-
-// RulePausedNow is a live rule's pause flag as a tick starts (#616): the tick does not trust the
-// cached rule, whose refresh is debounced. No row (deleted) reads as false.
-func (q *Queries) RulePausedNow(ctx context.Context, arg RulePausedNowParams) (bool, error) {
-	row := q.db.QueryRow(ctx, rulePausedNow, arg.OrgID, arg.ID)
-	var paused bool
-	err := row.Scan(&paused)
-	return paused, err
-}
-
 const ruleSpecsAt = `-- name: RuleSpecsAt :many
 SELECT v.rule_id, v.version, v.spec, v.schema_version
 FROM alert_rule_versions v
@@ -323,6 +315,31 @@ func (q *Queries) RuleSpecsAt(ctx context.Context, arg RuleSpecsAtParams) ([]Rul
 		return nil, err
 	}
 	return items, nil
+}
+
+const ruleTickState = `-- name: RuleTickState :one
+SELECT coalesce(bool_or(paused AND deleted_at IS NULL), false)::boolean AS paused, coalesce(max(eval_epoch), 0)::bigint AS epoch
+FROM alert_rules WHERE org_id = $1 AND id = $2
+`
+
+type RuleTickStateParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+type RuleTickStateRow struct {
+	Paused bool
+	Epoch  int64
+}
+
+// RuleTickState is a rule's pause flag (#616) and evaluation epoch (#682) as a tick starts: the
+// tick does not trust the cached rule, whose refresh is debounced. A deleted rule reads as not
+// paused, with its epoch; no row reads as (false, 0).
+func (q *Queries) RuleTickState(ctx context.Context, arg RuleTickStateParams) (RuleTickStateRow, error) {
+	row := q.db.QueryRow(ctx, ruleTickState, arg.OrgID, arg.ID)
+	var i RuleTickStateRow
+	err := row.Scan(&i.Paused, &i.Epoch)
+	return i, err
 }
 
 const rulesForEval = `-- name: RulesForEval :many

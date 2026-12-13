@@ -427,12 +427,23 @@ func (e *Evaluator) runJob(ctx context.Context, j *job) *result {
 		// No pause read and no query (#645 §4.1): the commit writes the heartbeat event.
 		return &result{j: j, started: started, hb: true}
 	}
-	var ans Answer
-	var qerr error
-	paused, ok := e.pausedNow(ctx, j.rule)
+	paused, epoch, ok := e.tickState(ctx, j.rule)
 	if !ok {
 		return &result{j: j, started: started, skip: true}
 	}
+	res := e.runTick(ctx, j, paused, started)
+	// Every mark carries the epoch the tick read (#682): a restore committed since moves the
+	// rule's epoch, and the commit then writes nothing of this tick.
+	for i := range res.b.Marks {
+		res.b.Marks[i].Epoch = epoch
+	}
+	return res
+}
+
+// runTick queries the source (unless paused) and builds the tick's result.
+func (e *Evaluator) runTick(ctx context.Context, j *job, paused bool, started time.Time) *result {
+	var ans Answer
+	var qerr error
 	if !paused {
 		timeout := min(j.rule.Interval, maxQueryTimeout, e.o.QueryTimeout)
 		qctx, cancel := context.WithTimeout(ctx, timeout)
@@ -478,29 +489,31 @@ func (e *Evaluator) runJob(ctx context.Context, j *job) *result {
 // pauseReadLimit bounds a tick's read of its rule's pause flag.
 const pauseReadLimit = 2 * time.Second
 
-// pausedNow is the rule's pause flag as the tick starts, read in the tick's own short transaction
-// (#616): the cached rule's flag can be up to a debounced refresh old, so a pause or resume
-// committed before the tick would otherwise be missed. ok is false when the read failed: the
-// tick is then skipped (no query, nothing written) and runs again on the next pass, so neither a
-// stale cached flag nor a transient failure evaluates a paused rule.
-func (e *Evaluator) pausedNow(ctx context.Context, r *Rule) (paused, ok bool) {
+// tickState is the rule's pause flag and evaluation epoch as the tick starts, read in the tick's
+// own short transaction (#616, #682): the cached rule's flag can be up to a debounced refresh
+// old, so a pause or resume committed before the tick would otherwise be missed, and the epoch
+// fences the tick against a restore committed before its result. ok is false when the read
+// failed: the tick is then skipped (no query, nothing written) and runs again on the next pass, so
+// neither a stale cached flag nor a transient failure evaluates a paused rule. Without a reader
+// (the unit fakes) the cached flag is used and the epoch is -1 (not checked).
+func (e *Evaluator) tickState(ctx context.Context, r *Rule) (paused bool, epoch int64, ok bool) {
 	if e.rd == nil {
-		return r.Paused, true
+		return r.Paused, -1, true
 	}
 	rctx, cancel := context.WithTimeout(ctx, pauseReadLimit)
 	defer cancel()
 	err := e.rd.ReadOrg(rctx, r.Org, func(ctx context.Context, or orgReader) error {
 		var err error
-		paused, err = or.RulePaused(ctx, r.ID)
+		paused, epoch, err = or.RuleTickState(ctx, r.ID)
 		return err
 	})
 	if err != nil {
 		if ctx.Err() == nil {
 			e.log.Warn("alerting_pause_read_failed", "rule", r.ID.String(), "error", err.Error())
 		}
-		return false, false
+		return false, 0, false
 	}
-	return paused, true
+	return paused, epoch, true
 }
 
 // The running guard: process-wide, over every term.

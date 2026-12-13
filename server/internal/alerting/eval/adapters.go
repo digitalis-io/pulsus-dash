@@ -31,8 +31,9 @@ type orgReader interface {
 	RuleSpecsAt(ctx context.Context, refs []core.EvalRuleRef) ([]core.RuleVersion, error)
 	RuleEvalMarks(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]time.Time, error)
 	Instances(ctx context.Context, ids []uuid.UUID, fn func(core.InstanceRow) error) error
-	// RulePaused reads a live rule's pause flag now (#616); false for a deleted rule.
-	RulePaused(ctx context.Context, id uuid.UUID) (bool, error)
+	// RuleTickState reads a rule's pause flag (#616; false for a deleted rule) and evaluation
+	// epoch (#682) now.
+	RuleTickState(ctx context.Context, id uuid.UUID) (paused bool, epoch int64, err error)
 }
 
 // writer is the term's fenced writer (*leader.Writer).
@@ -43,7 +44,9 @@ type writer interface {
 
 // evalTx is one fenced transaction (*store.OrgTx).
 type evalTx interface {
-	WriteEvalBatch(ctx context.Context, b core.EvalBatch) ([]core.InstanceKey, []int64, error)
+	// WriteEvalBatch writes a chunk (store.OrgTx.WriteEvalBatch): the instance keys it deleted,
+	// the outbox events it inserted and the rules whose mark did not move (stale).
+	WriteEvalBatch(ctx context.Context, b core.EvalBatch) (deleted []core.InstanceKey, events []int64, stale []uuid.UUID, err error)
 	// StampEventsVisible is the transaction's last statement before COMMIT (ADR-0076).
 	StampEventsVisible(ctx context.Context, ids []int64) error
 	// InsertHeartbeatEvent writes the organisation's heartbeat event of one tick (#645); ok is

@@ -3,7 +3,10 @@ package eval
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -86,14 +89,22 @@ func (e *Evaluator) writeChunk(ctx context.Context, t *term, w writer, chunk []*
 		b.Stats = append(b.Stats, r.b.Stats...)
 	}
 	deleted := map[core.InstanceKey]bool{}
+	// moved are the rules whose mark some run of the transaction moved (a batch the writer commits
+	// twice moves them in the first only).
+	moved := map[uuid.UUID]bool{}
 	txStart := time.Now()
 	err := w.Write(ctx, chunk[0].j.rule.Org, func(ctx context.Context, tx evalTx) error {
-		keys, events, err := tx.WriteEvalBatch(ctx, b)
+		keys, events, stale, err := tx.WriteEvalBatch(ctx, b)
 		for _, k := range keys {
 			deleted[k] = true
 		}
 		if err != nil {
 			return err
+		}
+		for _, m := range b.Marks {
+			if !slices.Contains(stale, m.Rule) {
+				moved[m.Rule] = true
+			}
 		}
 		// The last statement before COMMIT (ADR-0076): the dispatcher's GroupWait runs from this
 		// stamp, so no work of this transaction shortens it.
@@ -122,6 +133,16 @@ func (e *Evaluator) writeChunk(ctx context.Context, t *term, w writer, chunk []*
 	committed := e.o.Clock()
 	for _, r := range chunk {
 		id := r.j.rule.ID
+		if !moved[id] {
+			// Stale (#682): the mark did not move, so nothing of the tick was written (a restore
+			// moved the rule's epoch since the tick read it, or the tick was already committed).
+			// Its result is dropped and the rule reloaded from Postgres before it runs again.
+			if rs := t.rules[id]; rs != nil {
+				rs.dirty, rs.reloadAt = true, time.Time{}
+			}
+			e.resultTaken(id)
+			continue
+		}
 		if rs := t.rules[id]; rs != nil {
 			rs.insts = r.applyDeleted(id, deleted)
 			rs.lastDone, rs.held = r.j.tick, false

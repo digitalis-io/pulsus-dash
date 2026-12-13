@@ -59,7 +59,7 @@ type fakeDB struct {
 	nInstances   int
 	writeHook    func(n int) (apply bool, err error)
 	instanceHook func(ctx context.Context, ids []uuid.UUID) error
-	pauseErr     error // RulePaused fails with it when set
+	pauseErr     error // RuleTickState fails with it when set
 
 	// The heartbeat (#645): the organisations with a heartbeat contact point, the error of their
 	// read, and every heartbeat event inserted (by idem key), with the Write that inserted it.
@@ -216,13 +216,14 @@ func (o fakeOrg) RuleSpecsAt(ctx context.Context, refs []core.EvalRuleRef) ([]co
 	return out, nil
 }
 
-func (o fakeOrg) RulePaused(ctx context.Context, id uuid.UUID) (bool, error) {
+func (o fakeOrg) RuleTickState(ctx context.Context, id uuid.UUID) (bool, int64, error) {
 	o.f.mu.Lock()
 	defer o.f.mu.Unlock()
 	if o.f.pauseErr != nil {
-		return false, o.f.pauseErr
+		return false, 0, o.f.pauseErr
 	}
-	return o.f.refs[id].Paused, nil
+	// The fakes keep no epoch: -1 skips the check.
+	return o.f.refs[id].Paused, -1, nil
 }
 
 func (o fakeOrg) RuleEvalMarks(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]time.Time, error) {
@@ -300,19 +301,22 @@ type fakeTx struct {
 	n     int // the Write's number
 }
 
-func (x *fakeTx) WriteEvalBatch(ctx context.Context, b core.EvalBatch) ([]core.InstanceKey, []int64, error) {
+func (x *fakeTx) WriteEvalBatch(ctx context.Context, b core.EvalBatch) ([]core.InstanceKey, []int64, []uuid.UUID, error) {
 	f := x.f
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.writes = append(f.writes, b)
 	if !x.apply {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	moved := map[uuid.UUID]bool{}
+	var stale []uuid.UUID
 	for _, m := range b.Marks {
 		if cur, ok := f.marks[m.Rule]; !ok || cur.Before(m.At) {
 			f.marks[m.Rule] = m.At
 			moved[m.Rule] = true
+		} else {
+			stale = append(stale, m.Rule)
 		}
 	}
 	applied := core.EvalBatch{Fencing: b.Fencing}
@@ -364,7 +368,7 @@ func (x *fakeTx) WriteEvalBatch(ctx context.Context, b core.EvalBatch) ([]core.I
 		}
 	}
 	f.batches = append(f.batches, applied)
-	return deleted, ids, nil
+	return deleted, ids, stale, nil
 }
 
 // StampEventsVisible records the ids the commit stamped (the tick transaction's last statement).
