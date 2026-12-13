@@ -160,9 +160,12 @@ looks at the buffer only to size its reservation and pick its slot, and holds no
 for the slot. With the slot and the reservation taken it looks the buffer up again, revalidates it
 (the same key and install epoch, the same kind of read, and a reservation and slot that still
 cover it; otherwise it releases both and starts over, twice at most, then `ErrBurnBudget`) and
-pins it for the answer. Eviction and the idle sweep skip pinned buffers. A buffer dropped while
-pinned (a key change, a cold replacement, a refusal) leaves the map at once but stays counted until
-its last user unpins it, so memory an answer still reads is never outside the budget. An install
+pins it for the answer; a cold read pins the buffer it installs. At install the buffer's held bytes
+move from the read's reservation to the buffer's own charge, under the budget lock, and the
+reservation later releases only what is left. Eviction and the idle sweep skip pinned buffers. A
+buffer dropped while pinned (a key change, a cold replacement, a refusal) leaves the map at once
+but keeps its charge until its last user unpins it; only that unpin, or the eviction of an unpinned
+buffer, releases it. Memory an answer still reads is never outside the budget. An install
 happens only when the key is unchanged and the installed end is older.
 
 | Metric | Meaning |
@@ -259,7 +262,7 @@ is not logged.
   `TestLogQuery`; the burn source's `TestBurnBuffer`, `TestBurnScopeChange`, `TestBurnLateSample`,
   `TestBurnHighCardinality`, `TestBurnLabelHeavy`, `TestBurnIncrementalNewSeries`,
   `TestBurnFullCapBody`, `TestBurnBudget`, `TestBurnPressure`, `TestBurnGapRecovery`,
-  `TestBurnConcurrent` and `TestBurnAnswer` (`burn_test.go`); `TestBurnDecodeCaps` (a 16 MiB string, 33 labels, 4 097 label bytes: each refused with a bounded allocation), `TestBurnReservationHeld`, `TestBurnBudgetConcurrent` and `TestBurnEvictionPinned` (an answer's pinned buffer survives eviction; a slot waiter whose buffer is evicted reads afresh; the count stays within the budget and no dropped buffer stays counted) (`burn_mem_test.go`); `TestBodyCapRefusesCaptureAboveDataBody` and `TestDecodeLimitsZeroUnchanged` (`internal/pulsusdb`); and `TestBurnLimitsConfig`.
+  `TestBurnConcurrent` and `TestBurnAnswer` (`burn_test.go`); `TestBurnDecodeCaps` (a 16 MiB string, 33 labels, 4 097 label bytes: each refused with a bounded allocation), `TestBurnReservationHeld`, `TestBurnBudgetConcurrent` and `TestBurnEvictionPinned` (an answer's pinned buffer survives eviction; a slot waiter whose buffer is evicted reads afresh; the count stays within the budget and no dropped buffer stays counted) and `TestBurnOrphanCharged` (a buffer installed by a cold read, pinned by a rerun and dropped by a new version stays counted until the rerun unpins it) (`burn_mem_test.go`); `TestBodyCapRefusesCaptureAboveDataBody` and `TestDecodeLimitsZeroUnchanged` (`internal/pulsusdb`); and `TestBurnLimitsConfig`.
 - Itests (`make itest`, PostgreSQL 15 and 16) over the corpus `wire/fixtures/alert-query/corpus.json`:
   `itest:rule-query-exec` (`TestRuleQueryPromRatio`, `TestRuleQueryLogQL`, `TestRuleQuery503Twice`,
   `TestRuleFanOutEquality`, `TestRuleFanOutAllNewValue`, `TestRuleLiteralAll`,

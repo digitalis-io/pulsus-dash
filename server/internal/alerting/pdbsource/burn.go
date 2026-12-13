@@ -93,7 +93,7 @@ type burnBuf struct {
 	start, end int64 // grid ms of the first and last tick held
 	series     map[uint64]*burnSeries
 	bytes      int64  // held: series × burnSeriesBytes + 8 × samples
-	charged    int64  // of bytes, what the budget counts; the rest is still in the read's reservation
+	charged    int64  // what the budget counts for this buffer; it belongs to the buffer from its install
 	epoch      uint64 // set at install; a buffer is revalidated by its key and epoch after the slot
 	pins       int    // answers using it; a pinned buffer is never evicted and stays counted
 	dropped    bool   // out of the map while pinned: its charge goes at the last unpin
@@ -223,6 +223,7 @@ func burnBody(n, se int64) int64 { return n*burnWireSample + se*burnWireSeries +
 // reservation is the bytes a read reserved; its label, decode and ring allocations draw from it.
 type reservation struct {
 	total, drawn int64
+	moved        int64 // of total, what installs moved into buffers' charges (under burnState.mu)
 	b            *burnState
 }
 
@@ -272,11 +273,10 @@ func (s *Source) evalBurn(ctx context.Context, rc *core.RequestCtx, r *eval.Rule
 	// revalidated by its key and epoch, and pinned for the answer: a change since the first look
 	// that needs more than was reserved, or a larger slot, starts over (twice at most).
 	var (
-		mode   readMode
-		from   int64
-		buf    *burnBuf
-		res    *reservation
-		target *burnBuf // the buffer whose held size the reservation turns into when the answer is done
+		mode readMode
+		from int64
+		buf  *burnBuf
+		res  *reservation
 	)
 	for attempt := 0; ; attempt++ {
 		look := b.peek(r.ID, key, t, l, lb, step, now)
@@ -304,14 +304,15 @@ func (s *Source) evalBurn(ctx context.Context, rc *core.RequestCtx, r *eval.Rule
 			defer func() { <-slot }()
 			break
 		}
-		b.finish(r.ID, got, nil, held.buf)
+		b.finish(got, held.buf)
 		<-slot
 		if attempt == 2 {
 			b.m.refused.WithLabelValues("budget").Inc()
 			return nil, ErrBurnBudget
 		}
 	}
-	defer func() { b.finish(r.ID, res, target, buf) }()
+	// buf is the buffer the answer reads, pinned until finish (a cold read pins the one it installs).
+	defer func() { b.finish(res, buf) }()
 	k := (t-from)/step + 1
 	answer := func(held *burnBuf, read []rangeSeries, readFrom int64) []eval.Series {
 		out := answerBurn(held, read, readFrom, t, l, step, c)
@@ -326,8 +327,8 @@ func (s *Source) evalBurn(ctx context.Context, rc *core.RequestCtx, r *eval.Rule
 	if err == nil && mode == readCold {
 		var nb *burnBuf
 		if nb, err = newBurnBuf(key, l, step, from, t, read); err == nil {
-			if b.installCold(r.ID, nb, now) {
-				target = nb
+			if b.installCold(r.ID, nb, now, res) {
+				buf = nb
 			}
 			return answer(nb, nil, 0), nil
 		}
@@ -336,7 +337,6 @@ func (s *Source) evalBurn(ctx context.Context, rc *core.RequestCtx, r *eval.Rule
 		var installed bool
 		if installed, err = b.installIncremental(r.ID, buf, from, t, read, res, se); err == nil {
 			if installed {
-				target = buf
 				return answer(buf, nil, 0), nil
 			}
 			// An older tick finishing after a newer one installed: it answers from what is left.
@@ -468,18 +468,12 @@ func (b *burnState) scored(id uuid.UUID, res *reservation) {
 }
 
 // finish ends a read's reservation once its answer is made and its decoded data is no longer
-// used: the reservation is released and, when target is still the rule's buffer, its held size
-// (its rings, drawn from the reservation) is counted in its place. pinned is unpinned; a buffer
-// dropped while pinned stops being counted at its last unpin.
-func (b *burnState) finish(id uuid.UUID, res *reservation, target, pinned *burnBuf) {
+// used: what is left of it (the bytes an install moved to a buffer's charge are not) is released,
+// and pinned is unpinned. A buffer dropped while pinned releases its charge at its last unpin.
+func (b *burnState) finish(res *reservation, pinned *burnBuf) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.used -= res.total
-	if target != nil && b.bufs[id] == target {
-		b.used += target.bytes - target.charged
-		target.charged = target.bytes
-		b.peak = max(b.peak, b.used)
-	}
+	b.used -= res.total - res.moved
 	if pinned != nil {
 		pinned.pins--
 		if pinned.pins == 0 && pinned.dropped {
@@ -587,8 +581,9 @@ func (bb *burnBuf) prune(t int64) {
 }
 
 // installCold makes nb rule id's buffer unless one of another key, or a newer one, was installed
-// meanwhile. nb's rings are still counted in the read's reservation (finish moves them).
-func (b *burnState) installCold(id uuid.UUID, nb *burnBuf, now time.Time) bool {
+// meanwhile. Its held bytes move from the read's reservation to its own charge, and it is pinned
+// for the read's answer (finish unpins it).
+func (b *burnState) installCold(id uuid.UUID, nb *burnBuf, now time.Time, res *reservation) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if cur, ok := b.bufs[id]; ok {
@@ -603,6 +598,8 @@ func (b *burnState) installCold(id uuid.UUID, nb *burnBuf, now time.Time) bool {
 	nb.used = now
 	b.epochs++
 	nb.epoch = b.epochs
+	nb.charged, nb.pins = nb.bytes, 1
+	res.moved += nb.bytes
 	b.bufs[id] = nb
 	return true
 }
@@ -653,6 +650,9 @@ func (b *burnState) installIncremental(id uuid.UUID, buf *burnBuf, from, t int64
 	buf.end, buf.start = t, max(buf.start, t-(buf.l-1)*buf.step)
 	buf.prune(t)
 	buf.bytes = heldBytes(int64(len(buf.series)), buf.l)
+	// The new rings move from the reservation to the buffer's charge (a shrink moves back).
+	res.moved += buf.bytes - buf.charged
+	buf.charged = buf.bytes
 	return true, nil
 }
 
