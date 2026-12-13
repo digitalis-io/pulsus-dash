@@ -4,6 +4,8 @@
  * kept for line and bars, any other kind drawn as a line captioned "Backtest shown over time"; the
  * Fired row of an edited rule.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AlertOverlaySpan, DataPanelSpec } from '../../api/types';
@@ -18,9 +20,32 @@ import { installResizeObserver } from '../../test/fakeResizeObserver';
 import { fakeEngine, type FakeEngine } from '../../test/fakeEngine';
 import { BacktestChart, type BacktestEdit } from './BacktestChart';
 import { BacktestFigures } from './BacktestFigures';
+import styles from './Backtest.module.css';
+import { motion, opacity } from '../../styles/tokens';
 import { LiveSim } from './backtestLive';
 
 afterEach(cleanup);
+
+/**
+ * The backtest's style sheet in the document, its class names as the module hashes them and its
+ * tokens as their values (jsdom resolves neither): what the computed opacity of a lane reads.
+ */
+const motionFast = `${String(motion.fast)}ms`;
+
+function injectBacktestCss(): void {
+  let css = readFileSync(join(process.cwd(), 'src/pages/board/Backtest.module.css'), 'utf8');
+  // The module object is a proxy (no keys to list): map each class selector through it.
+  css = css.replace(
+    /\.([A-Za-z][A-Za-z0-9]*)(?![\w-])/g,
+    (_m, n: string) => `.${String(styles[n])}`,
+  );
+  css = css
+    .replace(/var\(--opacity-updating\)/g, String(opacity.updating))
+    .replace(/var\(--motion-fast\)/g, motionFast);
+  const el = document.createElement('style');
+  el.textContent = css;
+  document.head.append(el);
+}
 
 const T0 = Date.UTC(2026, 0, 1);
 const at = (h: number, m: number): number => T0 + (h * 60 + m) * 60_000;
@@ -194,6 +219,33 @@ describe('BacktestChart (#673 §4.2)', () => {
       },
       { timeout: 2_000 },
     );
+  });
+
+  it('updating dims at once, fades back in (r2 #2)', async () => {
+    injectBacktestCss();
+    const { sim } = await mount({ value: 1.5 });
+    act(() => {
+      sim.publish(resultFor(1, 1.5));
+    });
+    await frame();
+    const figures = () => document.querySelector<HTMLElement>('[data-backtest-figures]');
+    const shown = (el: HTMLElement | null) => (el === null ? null : getComputedStyle(el));
+    expect(shown(lane())?.opacity ?? '1').not.toBe(String(opacity.updating));
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Alert threshold' }), { key: 'ArrowUp' });
+    // The instant the key stops matching: the updating opacity, with no transition into it.
+    for (const el of [lane(), figures()]) {
+      expect(shown(el)?.opacity).toBe(String(opacity.updating));
+      expect(shown(el)?.getPropertyValue('transition')).toBe('none');
+    }
+    act(() => {
+      sim.publish(resultFor(2, 1.6));
+    });
+    await frame();
+    // Current again: full opacity, fading back in over motion-fast.
+    for (const el of [lane(), figures()]) {
+      expect(shown(el)?.opacity ?? '1').not.toBe(String(opacity.updating));
+      expect(shown(el)?.getPropertyValue('transition')).toMatch(/opacity (0\.15s|150ms)/);
+    }
   });
 
   it('lane text', async () => {

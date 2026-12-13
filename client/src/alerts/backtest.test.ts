@@ -426,6 +426,46 @@ describe('backtest hook context states (review r1 #1)', () => {
     expect(result.current.figures).toBeNull();
   });
 
+  it('change condition: a failed past refetch drops the data and figures (r2 #1)', async () => {
+    const { wrapper, api, qc } = setup((b) => Promise.resolve(stubBacktestContext(b)));
+    const real = api.backtestChunk.bind(api);
+    let failPast = false;
+    vi.spyOn(api, 'backtestChunk').mockImplementation((req, signal) =>
+      req.pastMs !== undefined && failPast
+        ? Promise.reject(new ApiError('internal', 'past read failed'))
+        : real(req, signal),
+    );
+    const base = draftOf('Checkout');
+    const draft: RuleDraft = {
+      ...base,
+      condition: {
+        ...base.condition,
+        type: 'change',
+        op: 'increase',
+        by: '1',
+        byMode: 'absolute',
+        over: '5m',
+      },
+    };
+    const { result } = renderHook(() => useBacktest(draft, 'payments', null, ONE_DAY), {
+      wrapper,
+    });
+    await waitFor(() => {
+      expect(result.current.figures).not.toBeNull();
+    });
+    expect(result.current.data).not.toBeNull();
+    // A background refetch of the past fails; the query keeps the earlier answer as its data.
+    failPast = true;
+    await act(async () => {
+      await qc.refetchQueries({ predicate: (q) => q.queryKey.includes('past') });
+    });
+    await waitFor(() => {
+      expect(result.current.status).toBe('error');
+    });
+    expect(result.current.data).toBeNull();
+    expect(result.current.figures).toBeNull();
+  });
+
   it('context loading', async () => {
     const { wrapper, ctx } = setup(() => new Promise<BacktestContext>(() => undefined));
     const { result } = renderHook(
