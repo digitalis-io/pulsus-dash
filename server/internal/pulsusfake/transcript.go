@@ -62,8 +62,8 @@ type Response struct {
 }
 
 // Generate is a synthetic matrix (#304 §A.4): Series series (or one per Labels entry), series i
-// at t_s valued 1 + i + ((t_s / 60) mod 60) / 10 (Fn "wave"), or (i + (t_s / 60) mod 60) / 1000
-// (Fn "ratio": an error ratio rising from 0 to 5.9 % every hour, #684), plus Spike.Value at
+// at t_s valued 1 + i + ((t_s / 60) mod 60) / 10 (Fn "wave"), or the same error ratio for every
+// series (Fn "ratio": two bursts every 6 hours, `burnRatio`, #684), plus Spike.Value at
 // t_s = Spike.AtS.
 type Generate struct {
 	Series int                 `json:"series,omitempty"`

@@ -256,7 +256,7 @@ func generated(r *http.Request, g Generate) string {
 	value := func(i int, ts int64) float64 {
 		v := 1 + float64(i) + float64((ts/60)%60)/10
 		if g.Fn == "ratio" {
-			v = (float64(i) + float64((ts/60)%60)) / 1000
+			v = burnRatio(ts)
 		}
 		if g.Spike != nil && ts == g.Spike.AtS {
 			v += g.Spike.Value
@@ -292,6 +292,21 @@ func generated(r *http.Request, g Generate) string {
 	}
 	b.WriteString("]}}")
 	return b.String()
+}
+
+// burnRatio is the "ratio" fn (#684): an error ratio with two bursts every 6 hours, rising by
+// 0.07 % a minute through hour 0 (to 4.13 %) and by 0.03 % a minute through hour 3 (to 1.77 %),
+// else 0. Hour 0's burst burns a 99.9 % budget past 14.4× over an hour, hour 3's only past 6×,
+// and six hours together stay below 6×.
+func burnRatio(ts int64) float64 {
+	m := float64((ts / 60) % 60)
+	switch (ts / 3600) % 6 {
+	case 0:
+		return 7 * m / 10000
+	case 3:
+		return 3 * m / 10000
+	}
+	return 0
 }
 
 // generatedVector is the vector body of one sample per label set at ts (#450: a table of many

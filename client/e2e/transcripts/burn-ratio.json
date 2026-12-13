@@ -1,6 +1,6 @@
 {
   "name": "burn-ratio",
-  "provenance": {"synthetic": "an error ratio rising from 0 to 5.9 % every hour on the request's grid: C = A / B of the SLO burn drawer (#684 part 2, e2e:alert-drawer-burn)"},
+  "provenance": {"synthetic": "an error ratio with two bursts every 6 hours (fn ratio) on the request's grid: C = A / B of the SLO burn drawer (#684 part 2, e2e:alert-drawer-burn)"},
   "match": {"method": "POST", "paths": ["/api/v1/query_range"], "query_prefix": "(burn_errors_rate"},
   "response": {
     "status": 200,

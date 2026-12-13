@@ -1,11 +1,12 @@
 /**
  * `e2e:alert-drawer-burn` (#684 §5; ALR-011, issue AC 2): an SLO burn rule authored in the panel
- * drawer over its backtest, on the http-mode BFF, its Postgres and the PulsusDB fake (whose
- * generated series answers the ratio C = A / B over any window).
+ * drawer over its backtest, on the http-mode BFF, its Postgres and the PulsusDB fake (the
+ * `burn-ratio` transcript answers C = A / B over any window: an error ratio with a large burst
+ * and a small one every 6 hours).
  *
  * - The backtest reads the 7 d window and one lead before it (the 6 h rung of the Page preset).
- * - Factor 14.4 → 6 re-runs the backtest over the data held: the lane changes with 0 backtest
- *   POSTs.
+ * - Factor 14.4 → 6 re-runs the backtest over the data held: the small bursts fire too, with 0
+ *   backtest POSTs.
  * - The second long window 6h → 1d is longer than the lead held: one lead read, no window read.
  * - Save writes the rule; the drawer passes axe in both themes.
  *
@@ -82,21 +83,28 @@ test.describe('e2e:alert-drawer-burn', () => {
       const leads = () => reads.filter((r) => r.to < windowFrom);
       expect(leads()).toEqual([{ from: windowFrom - 6 * 3_600_000, to: windowFrom - 1 }]);
 
-      // Factor 14.4 → 6: the lane changes, nothing is read.
+      // Factor 14.4 → 6: the fake's smaller bursts fire too; nothing is read.
+      const fired = async (): Promise<number> =>
+        Number(/Would have fired · (\d+)/.exec((await figures.textContent()) ?? '')?.[1] ?? NaN);
       const lane = drawer.getByRole('table', { name: 'Alert lane' });
-      const before = await lane.textContent();
+      const before = await fired();
+      const laneBefore = await lane.textContent();
+      expect(before).toBeGreaterThan(0);
       const postsBefore = posts;
       await drawer.getByRole('textbox', { name: 'Factor 1' }).fill('6');
+      await expect.poll(fired).toBeGreaterThan(before);
       await expect(figures).toHaveAttribute('data-fresh', 'current');
-      await expect.poll(async () => lane.textContent()).not.toBe(before);
+      expect(await lane.textContent()).not.toBe(laneBefore);
       expect(posts - postsBefore).toBe(0);
 
       // The second long window 6h → 1d: one lead read of the 1 d rung, no window read.
       const readsBefore = reads.length;
       await drawer.getByRole('textbox', { name: 'Long window 2' }).fill('1d');
-      await expect(figures).toHaveAttribute('data-fresh', 'current', { timeout: 60_000 });
       await expect.poll(() => reads.length).toBe(readsBefore + 1);
       expect(reads.at(-1)).toEqual({ from: windowFrom - 86_400_000, to: windowFrom - 1 });
+      await expect(figures).toHaveAttribute('data-fresh', 'current', { timeout: 60_000 });
+      await expect.poll(fired).toBeGreaterThan(0);
+      expect(reads).toHaveLength(readsBefore + 1);
 
       await axeBothThemes(page);
       await drawer.getByRole('button', { name: /^Save rule/ }).click();

@@ -278,19 +278,27 @@ func TestGenerateWave(t *testing.T) {
 	}
 }
 
-// The generated ratio (#684) rises from i / 1000 by 1 / 1000 a minute and falls back every hour.
+// The generated ratio (#684): hour 0 of every 6 rises by 0.0007 a minute, hour 3 by 0.0003, the
+// others are 0.
 func TestGenerateRatio(t *testing.T) {
-	g := Generate{Fn: "ratio", Series: 2}
-	r := httptest.NewRequest(http.MethodPost, "/api/v1/query_range", strings.NewReader("query=x&start=3480&end=3660&step=60"))
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	_ = r.ParseForm()
-	body := generated(r, g)
-	for _, want := range []string{
-		`{"metric":{"series":"0"},"values":[[3480,"0.058"],[3540,"0.059"],[3600,"0"],[3660,"0.001"]]}`,
-		`{"metric":{"series":"1"},"values":[[3480,"0.059"],[3540,"0.06"],[3600,"0.001"],[3660,"0.002"]]}`,
+	g := Generate{Fn: "ratio", Series: 1}
+	body := func(start, end int) string {
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/query_range", strings.NewReader(
+			fmt.Sprintf("query=x&start=%d&end=%d&step=60", start, end)))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		_ = r.ParseForm()
+		return generated(r, g)
+	}
+	for _, c := range []struct {
+		start, end int
+		want       string
+	}{
+		{21540, 21720, `[[21540,"0"],[21600,"0"],[21660,"0.0007"],[21720,"0.0014"]]`},
+		{3540, 3660, `[[3540,"0.0413"],[3600,"0"],[3660,"0"]]`},
+		{10800, 10920, `[[10800,"0"],[10860,"0.0003"],[10920,"0.0006"]]`},
 	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("body lacks %s: %s", want, body)
+		if got := body(c.start, c.end); !strings.Contains(got, `"values":`+c.want) {
+			t.Errorf("%d–%d: %s, want values %s", c.start, c.end, got, c.want)
 		}
 	}
 }
