@@ -993,6 +993,10 @@ app come later. Every read needs `alert.rule.read`
   choose 3, 6, 13, 25 or 37 months for the organisation (`PUT /api/dash/v1/retention/alert_history`).
   A shorter choice hides older history at once. A longer one keeps history from then on: history
   that had already expired is not restored.
+- **Evaluation health.** The hourly counts of each rule's evaluations, errors, late and missed
+  ticks (behind the alerting status and the rule's evaluation health) are kept 30 days by default;
+  an administrator can choose 90 days for the organisation
+  (`PUT /api/dash/v1/retention/eval_health` with `{"class": 90}`), and back to 30 the same way.
 - **What was sent.** `GET …/rules/{uid}/notifications` lists, for each alert, every notification
   that actually carried it: sent as firing or resolved, through which contact point and
   integration, and the outcome (`retrying`, `delivered`, `failed` or `expired`) with the number of

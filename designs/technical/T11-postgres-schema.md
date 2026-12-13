@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.33-rc · 2026-12-13 |
+| **Version** | 1.35-rc · 2026-12-13 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -1340,7 +1340,7 @@ CREATE TABLE alert_transitions_r13_2026_11 PARTITION OF alert_transitions_r13
 | `anomaly` | `anomaly_scores`, `anomaly_baselines` | Day | 7, 14, **30**, 90 days | 30 days ([11](../product/11-enterprise.md) Table 6.2) |
 | `pyramids` | `pyramid_tiles` | Day | 3, **7**, 14 days | 7 days, regenerated on demand |
 | `change_events` | `entity_change_events` | Week | 30, **90**, 180, 400 days | 90 days |
-| `eval_health` | `rule_eval_stats` | Day | **30**, 90 days (90 staged: schema and converge support it, the API refuses it with 422 until #667) | 30 days |
+| `eval_health` | `rule_eval_stats` | Day | **30**, 90 days | 30 days |
 | `audit` | `audit_events` | Month | 3, 6, **13**, 25, 37, 61, 84 months | 13 months (org policy 3–84) |
 
 Fixed classes keep the partition count bounded (worst case for one table: the sum of its classes'
@@ -2006,3 +2006,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.31-rc | 2026-12-12 | #579 (migration 27): §4.6 `alert_rule_links.checked_board_version` and `checked_board_deleted` (the board head a row was computed from) and their CHECKs, validated by a follow-up; board create also recomputes; the link locks |
 | 1.32-rc | 2026-12-12 | #672: §4.9 the canonical YAML encoding (every kind): document order, `metadata.folder` the folder's uid, keys by UTF-16 code units, block layout, string escapes, numbers, null refused, plain or quoted keys; empty optional members omitted. No schema change |
 | 1.33-rc | 2026-12-13 | #682 (migration 28): §4.6 `alert_rules.eval_epoch`, the audits `alert_rule.import.create`, `.update` and `.restore`, a restore keeps the rule's id; T11-020 for native YAML the stateless dry run and digest, recomputed under lock at commit, no `import_jobs` row; §4.9 reading YAML back strictly |
+| 1.35-rc | 2026-12-13 | #667: Table 4.11a `eval_health` offers 90 days (no longer staged, no 422): the previous release (#641) counts every class in its alerting status |
