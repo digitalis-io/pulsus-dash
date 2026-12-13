@@ -877,6 +877,11 @@ alert line and its handles there, and a board panel its display thresholds' drag
 ([alerts](alerts.md#the-backtest-on-the-chart-673);
 [T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md) T27-013 (d), VIZ-059).
 
+`ChartFrame`'s `window?: TimeWindow` gives a chart a time window of its own instead of the page's:
+the backtest chart shows the backtest's 1, 7 or 30 days whatever the board's range. Its time axis
+shows that window, its gestures commit nothing to the page's window, and the page's refreshes do not
+hold it.
+
 `src/charts/valueY.ts` maps the left axis as drawn (`summary.valueAxis`, data units, through
 `toScale` and its inverse):
 

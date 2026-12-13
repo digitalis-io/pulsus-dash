@@ -623,7 +623,9 @@ is in [Alerting](../user/alerting.md#the-backtest-on-the-chart).
 | `src/dev/BacktestDragHarness.tsx` | the dev harness of `bench:backtest-drag` and `e2e:backtest-pool-isolation` (dev and stub builds only) |
 
 **The chart.** `BacktestChart` draws the engine's decimated series through `ChartFrame` over 1, 7
-or 30 days (7 by default) ending when the window opened, floored to the rule's interval; a span over
+or 30 days (7 by default) ending when the window opened, floored to the rule's interval (the chart's
+own `window`, not the board's range; the updating dim waits `motion-fast`, so a drag does not
+strobe); a span over
 50 000 ticks at the interval is disabled. Line and bars panels (an `auto` panel: its resolved kind,
 read from the panel's run) keep their kind and their style, unit, axes, field formats and display
 thresholds (`seriesFrameView`); any other kind is drawn as a line in the panel's unit and colours
