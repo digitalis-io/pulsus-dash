@@ -1,0 +1,313 @@
+//go:build itest
+
+package incidents
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/incidents/incidentstest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
+)
+
+// itest:incident-grouping (#678): the grouper over real Postgres (PG 15 and 16), driven pass by
+// pass through a fenced writer whose lease the test takes with superuser SQL, on a settable clock.
+
+func itestCtx(t *testing.T) context.Context {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+// genv is one migrated database with the bootstrap organisation.
+type genv struct {
+	tdb   *storetest.TestDB
+	db    *store.Db
+	org   core.OrgID
+	w     *incidentstest.Writer
+	clock *incidentstest.Clock
+	reg   *prometheus.Registry
+}
+
+func newGEnv(t *testing.T, c storetest.Cluster) *genv {
+	t.Helper()
+	tdb := storetest.NewDB(t, c)
+	seed := func() (core.BootstrapSeed, error) {
+		return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
+			Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
+	}
+	if _, err := store.Migrate(itestCtx(t), tdb.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	db, err := store.Open(itestCtx(t), tdb.AppURL, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	org := core.OrgID(uuid.MustParse(storetest.QueryString(t, tdb.SuperURL, "SELECT bootstrap_org_id::text FROM install_state")))
+	return &genv{tdb: tdb, db: db, org: org, w: &incidentstest.Writer{DB: db, F: incidentstest.Lease(t, tdb.SuperURL)},
+		clock: incidentstest.NewClock(T0.Add(time.Hour)), reg: prometheus.NewRegistry()}
+}
+
+func (e *genv) grouper(t *testing.T, batch int) *Grouper {
+	t.Helper()
+	g, err := New(Options{DB: e.db, Clock: e.clock.Now, Batch: batch, Logger: slog.New(slog.DiscardHandler), Registerer: e.reg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+func (e *genv) work(t *testing.T, g *Grouper) {
+	t.Helper()
+	if err := g.Pass(itestCtx(t), e.w); err != nil {
+		t.Fatalf("pass: %v", err)
+	}
+}
+
+func (e *genv) q(t *testing.T, sql string, args ...any) string {
+	t.Helper()
+	return storetest.QueryString(t, e.tdb.SuperURL, sql, args...)
+}
+
+func (e *genv) n(t *testing.T, sql string, args ...any) int64 {
+	t.Helper()
+	return storetest.QueryInt(t, e.tdb.SuperURL, sql, args...)
+}
+
+func (e *genv) emit(t *testing.T, r uuid.UUID, series byte, to string, at time.Time, entity string) int64 {
+	t.Helper()
+	return incidentstest.Emit(t, e.tdb.SuperURL, e.org, incidentstest.Event{Rule: r, Series: series, To: to, At: at, Entity: entity})
+}
+
+func (e *genv) rule(t *testing.T, uid string) uuid.UUID {
+	t.Helper()
+	return incidentstest.Rule(t, e.tdb.SuperURL, e.org, uid, "SEV2")
+}
+
+// incidentOf is the id of the incident the member (rule, series) last joined, "" none.
+func (e *genv) incidentOf(t *testing.T, r uuid.UUID, series byte) string {
+	t.Helper()
+	return e.q(t, `SELECT coalesce((SELECT incident_id::text FROM incident_alerts WHERE rule_id = $1 AND labels_hash = $2
+		ORDER BY joined_at DESC LIMIT 1), '')`, r, incidentstest.Hash(series))
+}
+
+// metricValue is the value of the counter name with the label value lv (any labels when "").
+func metricValue(t *testing.T, reg *prometheus.Registry, name, lv string) float64 {
+	t.Helper()
+	mfs, err := reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mf := range mfs {
+		if mf.GetName() != name {
+			continue
+		}
+		for _, m := range mf.GetMetric() {
+			for _, l := range m.GetLabel() {
+				if lv == "" || l.GetValue() == lv {
+					if m.GetCounter() != nil {
+						return m.GetCounter().GetValue()
+					}
+					return m.GetGauge().GetValue()
+				}
+			}
+			if lv == "" {
+				if m.GetCounter() != nil {
+					return m.GetCounter().GetValue()
+				}
+				return m.GetGauge().GetValue()
+			}
+		}
+	}
+	return 0
+}
+
+// TestGrouperWritesIncidents (T16-006, IA-009): TestFoldOpensAndJoins through the outbox and one
+// ack, written as incidents numbered 1..5; a second pass changes only updated_at.
+func TestGrouperWritesIncidents(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newGEnv(t, c)
+			ra, rb, rc, rg, rd, re := e.rule(t, "a"), e.rule(t, "b"), e.rule(t, "c"), e.rule(t, "g"), e.rule(t, "d"), e.rule(t, "e")
+			rh := e.rule(t, "h")
+			e.emit(t, ra, 1, "firing", T0, "e1")
+			e.emit(t, rg, 1, "firing", at(30), "e1")
+			e.emit(t, rb, 1, "firing", at(8), "e1")
+			e.emit(t, rc, 1, "firing", at(17), "e1")
+			e.emit(t, rd, 1, "firing", at(1), "e2")
+			e.emit(t, re, 1, "firing", at(2), "")
+			e.emit(t, re, 2, "firing", at(2), "")
+			// An ack (a human event, actor set): never grouped.
+			last := incidentstest.Emit(t, e.tdb.SuperURL, e.org, incidentstest.Event{Rule: rh, Series: 1, To: "firing", At: at(3), Entity: "e9", Actor: true})
+			g := e.grouper(t, 0)
+			e.work(t, g)
+			if got := e.q(t, "SELECT coalesce(string_agg(number::text, ',' ORDER BY number), '') FROM incidents"); got != "1,2,3,4,5" {
+				t.Fatalf("incident numbers %q, want 1,2,3,4,5", got)
+			}
+			i1 := e.incidentOf(t, ra, 1)
+			if e.incidentOf(t, rb, 1) != i1 || e.incidentOf(t, rc, 1) != i1 || e.incidentOf(t, rg, 1) == i1 {
+				t.Error("A, B and C are not one incident without G")
+			}
+			if e.incidentOf(t, rh, 1) != "" {
+				t.Error("the ack was grouped")
+			}
+			if n := e.n(t, "SELECT count(*) FROM incident_grouper_pending"); n != 0 {
+				t.Errorf("%d pending, want 0", n)
+			}
+			if got := e.q(t, "SELECT after_id::text FROM incident_grouper_state WHERE org_id = $1", uuid.UUID(e.org)); got != strconv.FormatInt(last, 10) {
+				t.Errorf("after_id %s, want %d", got, last)
+			}
+			snap := func() string {
+				return e.q(t, `SELECT (SELECT string_agg(i::text, ';' ORDER BY number) FROM incidents i) || '|' ||
+					(SELECT string_agg(a::text, ';' ORDER BY a::text) FROM incident_alerts a) || '|' ||
+					(SELECT string_agg((s.after_id, s.watermark, s.fencing, s.failed_at, s.gap_until)::text, ';') FROM incident_grouper_state s)`)
+			}
+			before := snap()
+			stamp := e.q(t, "SELECT updated_at::text FROM incident_grouper_state")
+			e.clock.Set(e.clock.Now().Add(time.Minute))
+			e.work(t, g)
+			if after := snap(); after != before {
+				t.Errorf("the second pass changed the incidents or the state\nbefore %s\nafter  %s", before, after)
+			}
+			if e.q(t, "SELECT updated_at::text FROM incident_grouper_state") == stamp {
+				t.Log("updated_at did not move (the visit wrote the same stamp)")
+			}
+		})
+	}
+}
+
+// TestGrouperFenced (T16-006): a stale fence writes nothing.
+func TestGrouperFenced(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newGEnv(t, c)
+			e.emit(t, e.rule(t, "a"), 1, "firing", T0, "e1")
+			stale := e.w
+			e.w = &incidentstest.Writer{DB: e.db, F: incidentstest.Lease(t, e.tdb.SuperURL)}
+			err := e.grouper(t, 0).Pass(itestCtx(t), stale)
+			if !errors.Is(err, core.ErrFenced) {
+				t.Fatalf("pass with a stale fence: %v, want ErrFenced", err)
+			}
+			if n := e.n(t, "SELECT (SELECT count(*) FROM incidents) + (SELECT count(*) FROM incident_grouper_state)"); n != 0 {
+				t.Errorf("%d rows written under a stale fence", n)
+			}
+		})
+	}
+}
+
+// TestGrouperDeletedBeforeStart (plan r1 #1): a rule deleted before the grouper first ran: its
+// incident resolves at the deletion and a later firing is ignored.
+func TestGrouperDeletedBeforeStart(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newGEnv(t, c)
+			ra := e.rule(t, "a")
+			e.emit(t, ra, 1, "firing", T0, "e1")
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_rules SET deleted_at = $2 WHERE id = $1", ra, at(5))
+			e.emit(t, ra, 1, "firing", at(6), "e1")
+			e.work(t, e.grouper(t, 0))
+			got := e.q(t, `SELECT i.status || ' ' || to_char(i.resolved_at AT TIME ZONE 'UTC', 'HH24:MI') || ' ' || a.active || ' ' ||
+				to_char(a.last_enter_at AT TIME ZONE 'UTC', 'HH24:MI') FROM incidents i JOIN incident_alerts a ON a.incident_id = i.id`)
+			if got != "resolved 10:05 false 10:00" {
+				t.Errorf("incident %q, want resolved at 10:05 with A inactive, last entered 10:00", got)
+			}
+			if n := e.n(t, "SELECT count(*) FROM incidents"); n != 1 {
+				t.Errorf("%d incidents, want 1", n)
+			}
+		})
+	}
+}
+
+// TestGrouperDeletionAcrossBatches (plan r1 #1): a deletion seen while its rule's Enter is folded in
+// an earlier batch still ends the member at the deletion time.
+func TestGrouperDeletionAcrossBatches(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newGEnv(t, c)
+			ra, ro := e.rule(t, "a"), e.rule(t, "o")
+			e.emit(t, ra, 1, "firing", T0, "e1")
+			e.emit(t, ro, 1, "firing", at(1), "e2")
+			e.emit(t, ro, 1, "normal", at(2), "e2")
+			last := e.emit(t, ro, 2, "firing", at(3), "e2")
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_rules SET deleted_at = $2 WHERE id = $1", ra, at(4))
+			g := e.grouper(t, 2)
+			for range 4 {
+				e.clock.Set(e.clock.Now().Add(10 * time.Second))
+				e.work(t, g)
+				if e.n(t, "SELECT count(*) FROM incident_alerts WHERE rule_id = $1 AND active", ra) != 0 &&
+					e.n(t, "SELECT count(*) FROM incident_grouper_pending") == 0 && e.n(t, "SELECT after_id FROM incident_grouper_state") == last {
+					t.Fatal("A is active after the catch-up")
+				}
+			}
+			got := e.q(t, `SELECT a.active || ' ' || to_char(a.left_at AT TIME ZONE 'UTC', 'HH24:MI') || ' ' || i.status || ' ' ||
+				to_char(i.resolved_at AT TIME ZONE 'UTC', 'HH24:MI') FROM incident_alerts a JOIN incidents i ON i.id = a.incident_id WHERE a.rule_id = $1`, ra)
+			if got != "false 10:04 resolved 10:04" {
+				t.Errorf("A: %q, want left at 10:04 and its incident resolved at 10:04", got)
+			}
+		})
+	}
+}
+
+// TestGrouperReapOnly (plan r1 #1): with no events, a deleted rule's member leaves once the
+// watermark passes the deletion; the cursor stays.
+func TestGrouperReapOnly(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newGEnv(t, c)
+			ra := e.rule(t, "a")
+			id := e.emit(t, ra, 1, "firing", T0, "e1")
+			g := e.grouper(t, 0)
+			e.clock.Set(at(5))
+			e.work(t, g)
+			if e.n(t, "SELECT count(*) FROM incident_alerts WHERE active") != 1 {
+				t.Fatal("A is not grouped")
+			}
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_rules SET deleted_at = $2 WHERE id = $1", ra, at(10))
+			e.clock.Set(at(11))
+			e.work(t, g)
+			if e.n(t, "SELECT count(*) FROM incident_alerts WHERE active") != 1 {
+				t.Error("T0+11m: A left before the watermark reached the deletion")
+			}
+			e.clock.Set(at(13))
+			e.work(t, g)
+			got := e.q(t, `SELECT a.active || ' ' || to_char(a.left_at AT TIME ZONE 'UTC', 'HH24:MI') || ' ' || s.after_id || ' ' ||
+				to_char(s.watermark AT TIME ZONE 'UTC', 'HH24:MI') FROM incident_alerts a, incident_grouper_state s`)
+			if want := "false 10:10 " + strconv.FormatInt(id, 10) + " 10:11"; got != want {
+				t.Errorf("T0+13m: %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// TestGrouperBadBody (§4.1): an undecodable body is skipped and counted; the cursor passes it.
+func TestGrouperBadBody(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newGEnv(t, c)
+			ra, rb := e.rule(t, "a"), e.rule(t, "b")
+			e.emit(t, ra, 1, "firing", T0, "e1")
+			incidentstest.Emit(t, e.tdb.SuperURL, e.org, incidentstest.Event{Rule: ra, Series: 2, Body: `"{"`})
+			last := e.emit(t, rb, 1, "firing", at(1), "e2")
+			e.work(t, e.grouper(t, 0))
+			if n := e.n(t, "SELECT count(*) FROM incident_alerts"); n != 2 {
+				t.Errorf("%d members, want 2", n)
+			}
+			if got := e.n(t, "SELECT after_id FROM incident_grouper_state"); got != last {
+				t.Errorf("after_id %d, want %d", got, last)
+			}
+			if v := metricValue(t, e.reg, "dash_alerting_incident_grouper_failed_total", "decode"); v != 1 {
+				t.Errorf("failed{decode} = %v, want 1", v)
+			}
+		})
+	}
+}

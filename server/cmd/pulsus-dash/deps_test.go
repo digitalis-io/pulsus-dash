@@ -1,9 +1,12 @@
 package main
 
 import (
+	"context"
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
 )
 
 // unit TestFixtureNotInBinary (#530 §8 risk 1): the binary never links the test-only authoriser,
@@ -26,5 +29,30 @@ func TestFixtureNotInBinary(t *testing.T) {
 	}
 	if !hasLocal {
 		t.Errorf("%s is not linked into the binary", local)
+	}
+}
+
+// unit TestLeaderWorkOrder (#678 §4.1): the leader's pass runs the evaluator, the grouper, the
+// dispatcher and the heartbeat in this order, skipping the nil ones.
+func TestLeaderWorkOrder(t *testing.T) {
+	var got []string
+	step := func(name string) leader.WorkFunc {
+		return func(context.Context, *leader.Writer) error {
+			got = append(got, name)
+			return nil
+		}
+	}
+	if err := leaderWork(step("ev"), step("grp"), step("disp"), step("hb"))(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, ",") != "ev,grp,disp,hb" {
+		t.Errorf("order %v, want ev, grp, disp, hb", got)
+	}
+	got = nil
+	if err := leaderWork(step("ev"), step("grp"), nil, nil)(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, ",") != "ev,grp" {
+		t.Errorf("without delivery %v, want ev, grp", got)
 	}
 }

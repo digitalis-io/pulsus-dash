@@ -1,0 +1,411 @@
+package incidents
+
+import (
+	"fmt"
+	"maps"
+	"math"
+	"math/rand/v2"
+	"slices"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// T0 is the tests' reference time.
+var T0 = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+
+func at(m float64) time.Time { return T0.Add(time.Duration(m * float64(time.Minute))) }
+
+// rule is the i-th rule id.
+func rule(i int) uuid.UUID { return uuid.UUID{0x10, byte(i)} }
+
+func mem(r int, h byte) Member { return Member{Rule: rule(r), Hash: [8]byte{7: h}} }
+
+var nextID int64
+
+func ev(k Kind, m Member, entity string, t time.Time) Event {
+	nextID++
+	return Event{ID: nextID, Kind: k, Member: m, Severity: "SEV2", Entity: entity, At: t, Title: "rule"}
+}
+
+func enter(m Member, entity string, t time.Time) Event { return ev(Enter, m, entity, t) }
+func leave(m Member, t time.Time) Event                { return ev(Leave, m, "", t) }
+
+func late(e Event) Event {
+	e.Late = true
+	return e
+}
+
+// ids is a deterministic id counter.
+func ids() func() uuid.UUID {
+	n := 0
+	return func() uuid.UUID {
+		n++
+		return uuid.UUID{0xee, 15: byte(n), 14: byte(n >> 8)}
+	}
+}
+
+func sorted(evs ...Event) []Event {
+	out := slices.Clone(evs)
+	sort.SliceStable(out, func(i, j int) bool { return Less(out[i], out[j]) })
+	return out
+}
+
+// of is the incident m was last active in (the one with m, latest by state order).
+func of(t *testing.T, s *State, m Member) *Incident {
+	t.Helper()
+	var got *Incident
+	for _, c := range s.Incidents {
+		if _, ok := c.Members[m]; ok {
+			got = c
+		}
+	}
+	if got == nil {
+		t.Fatalf("no incident holds %v", m)
+	}
+	return got
+}
+
+func TestScore(t *testing.T) {
+	for _, c := range []struct {
+		origin bool
+		hops   int
+		within bool
+		want   float64
+	}{{false, 0, true, 0.5}, {false, 0, false, 0.3}, {false, 1, true, 0.3*math.Exp(-1) + 0.2}, {false, -1, true, 0.2}, {true, -1, false, 0.5}} {
+		if got := Score(c.origin, c.hops, c.within); math.Abs(got-c.want) > 1e-9 {
+			t.Errorf("Score(%v, %d, %v) = %v, want %v", c.origin, c.hops, c.within, got, c.want)
+		}
+	}
+	if got := Score(false, 1, true); math.Abs(got-0.3104) > 1e-4 {
+		t.Errorf("one hop within = %v, want ≈ 0.3104", got)
+	}
+}
+
+func TestClassify(t *testing.T) {
+	for _, c := range []struct {
+		to, sev string
+		kind    Kind
+		ok      bool
+	}{
+		{"firing", "SEV4", Enter, true}, {"pending", "SEV1", Enter, true}, {"pending", "SEV2", Enter, true},
+		{"pending", "SEV3", 0, false}, {"pending", "SEV4", 0, false}, {"nodata", "SEV1", 0, false}, {"error", "SEV2", 0, false},
+		{"normal", "SEV2", Leave, true}, {"resolved", "SEV3", Leave, true}, {"paused", "SEV1", Leave, true},
+	} {
+		k, ok := Classify(c.to, c.sev)
+		if ok != c.ok || (ok && k != c.kind) {
+			t.Errorf("Classify(%s, %s) = %v %v, want %v %v", c.to, c.sev, k, ok, c.kind, c.ok)
+		}
+	}
+}
+
+// AI-039: onsets on one entity chain within 10 min; other entities, and no entity, open their own.
+func TestFoldOpensAndJoins(t *testing.T) {
+	a, b, c, g, d, e, f := mem(1, 1), mem(2, 1), mem(3, 1), mem(4, 1), mem(5, 1), mem(6, 1), mem(6, 2)
+	s := &State{}
+	Fold(s, sorted(enter(a, "e1", at(0)), enter(b, "e1", at(8)), enter(c, "e1", at(17)), enter(g, "e1", at(30)),
+		enter(d, "e2", at(1)), enter(e, "", at(2)), enter(f, "", at(2))), SameEntity, ids())
+	if len(s.Incidents) != 5 {
+		t.Fatalf("%d incidents, want 5", len(s.Incidents))
+	}
+	i1 := of(t, s, a)
+	if of(t, s, b) != i1 || of(t, s, c) != i1 {
+		t.Error("A, B and C are not in one incident")
+	}
+	if !i1.OpenedAt.Equal(at(0)) || !i1.LastOnsetAt.Equal(at(17)) || i1.Status != Open || len(i1.Members) != 3 {
+		t.Errorf("incident 1: opened %v, last onset %v, status %v, %d members", i1.OpenedAt, i1.LastOnsetAt, i1.Status, len(i1.Members))
+	}
+	seen := map[*Incident]bool{i1: true}
+	for _, m := range []Member{g, d, e, f} {
+		x := of(t, s, m)
+		if seen[x] {
+			t.Errorf("%v shares an incident", m)
+		}
+		seen[x] = true
+	}
+}
+
+// T16 §4.6: the last leave resolves; a re-entry within 15 min reopens the same incident; later, a new one.
+func TestFoldLeaveResolveReopen(t *testing.T) {
+	a, b := mem(1, 1), mem(2, 1)
+	s := &State{}
+	id := ids()
+	Fold(s, sorted(enter(a, "e1", at(0)), enter(b, "e1", at(1)), leave(a, at(5))), SameEntity, id)
+	if len(s.Incidents) != 1 || s.Incidents[0].Status != Open {
+		t.Fatalf("after A leaves: %d incidents, want one open", len(s.Incidents))
+	}
+	inc := s.Incidents[0]
+	Fold(s, []Event{leave(b, at(6))}, SameEntity, id)
+	if inc.Status != Resolved || inc.ResolvedAt == nil || !inc.ResolvedAt.Equal(at(6)) {
+		t.Fatalf("after B leaves: status %v, resolved %v; want resolved at T0+6m", inc.Status, inc.ResolvedAt)
+	}
+	Fold(s, []Event{enter(a, "e1", at(12))}, SameEntity, id)
+	if len(s.Incidents) != 1 || inc.Status != Open || inc.ResolvedAt != nil || !inc.Members[a].Active {
+		t.Fatalf("A at T0+12m: %d incidents, status %v; want the same incident reopened", len(s.Incidents), inc.Status)
+	}
+	Fold(s, []Event{leave(a, at(20))}, SameEntity, id)
+	if inc.Status != Resolved || inc.ResolvedAt == nil || !inc.ResolvedAt.Equal(at(20)) {
+		t.Fatalf("A leaves at T0+20m: status %v, resolved %v", inc.Status, inc.ResolvedAt)
+	}
+	Fold(s, []Event{enter(a, "e1", at(36))}, SameEntity, id)
+	if len(s.Incidents) != 2 || s.Incidents[1].Status != Open || inc.Status != Resolved {
+		t.Fatalf("A at T0+36m: %d incidents; want a new open one", len(s.Incidents))
+	}
+}
+
+// Plan r2 #1: a late Leave before the newest Enter closes nothing.
+func TestFoldLateLeave(t *testing.T) {
+	a := mem(1, 1)
+	s := &State{}
+	id := ids()
+	Fold(s, sorted(enter(a, "e1", at(0)), enter(a, "e1", at(20))), SameEntity, id)
+	if len(s.Incidents) != 1 {
+		t.Fatalf("%d incidents, want 1", len(s.Incidents))
+	}
+	inc := s.Incidents[0]
+	Fold(s, []Event{late(leave(a, at(5)))}, SameEntity, id)
+	if ms := inc.Members[a]; !ms.Active || !ms.LastEnterAt.Equal(at(20)) || inc.Status != Open {
+		t.Fatalf("the late Leave at 10:05 changed A: active %v, last enter %v", ms.Active, ms.LastEnterAt)
+	}
+	Fold(s, []Event{leave(a, at(30))}, SameEntity, id)
+	if inc.Status != Resolved || !inc.ResolvedAt.Equal(at(30)) || !inc.OpenedAt.Equal(at(0)) {
+		t.Fatalf("after 10:30: status %v resolved %v opened %v", inc.Status, inc.ResolvedAt, inc.OpenedAt)
+	}
+	Fold(s, []Event{late(leave(a, at(25)))}, SameEntity, id)
+	if !inc.ResolvedAt.Equal(at(30)) || len(s.Incidents) != 1 {
+		t.Fatalf("the late Leave at 10:25 changed the incident: resolved %v", inc.ResolvedAt)
+	}
+}
+
+// Plan r1 #2: events of one batch fold in event-time order, whatever their arrival.
+func TestFoldOutOfOrderStart(t *testing.T) {
+	a, b := mem(1, 1), mem(2, 1)
+	bEv, aEv := enter(b, "e1", at(10)), enter(a, "e1", at(3))
+	lateEvs, due, keep, _ := Settle(time.Time{}, nil, []Event{bEv, aEv}, false, at(20))
+	if len(lateEvs) != 0 || len(keep) != 0 || len(due) != 2 {
+		t.Fatalf("settle: %d late, %d due, %d kept; want 0, 2, 0", len(lateEvs), len(due), len(keep))
+	}
+	s := &State{}
+	Fold(s, due, SameEntity, ids())
+	if len(s.Incidents) != 1 || !s.Incidents[0].OpenedAt.Equal(at(3)) {
+		t.Fatalf("%d incidents; want one opened at T0+3m", len(s.Incidents))
+	}
+}
+
+// Plan r1 #2: a late Enter may join an open incident (moving its start) but never touches a
+// resolved one.
+func TestFoldLateEvent(t *testing.T) {
+	p, q, x, y := mem(1, 1), mem(2, 1), mem(3, 1), mem(4, 1)
+	s := &State{}
+	id := ids()
+	Fold(s, sorted(enter(p, "e1", at(0)), leave(p, at(5)), enter(q, "e1", at(20))), SameEntity, id)
+	if len(s.Incidents) != 2 {
+		t.Fatalf("setup: %d incidents, want 2", len(s.Incidents))
+	}
+	res, open := s.Incidents[0], s.Incidents[1]
+	Fold(s, []Event{late(enter(x, "e1", at(12))), late(enter(y, "e2", at(1)))}, SameEntity, id)
+	if of(t, s, x) != open || !open.OpenedAt.Equal(at(12)) {
+		t.Errorf("X: in %v, open incident opened %v; want X in the open one from T0+12m", of(t, s, x).ID, open.OpenedAt)
+	}
+	if res.Status != Resolved || !res.OpenedAt.Equal(at(0)) || !res.ResolvedAt.Equal(at(5)) || len(res.Members) != 1 {
+		t.Errorf("the resolved incident changed: %+v", res)
+	}
+	if yi := of(t, s, y); yi == res || yi == open || len(s.Incidents) != 3 {
+		t.Errorf("Y is not in its own incident (%d incidents)", len(s.Incidents))
+	}
+}
+
+// prop:incident-fold-batching (plan r1 #2): any arrival order within L and any batch split through
+// Settle, with the state reloaded by the LoadIncidents filter between passes, fold to the same
+// incidents as one Fold of every event in Less order.
+func TestFoldBatching(t *testing.T) {
+	r := rand.New(rand.NewPCG(678, 0))
+	opened := 0
+	for seq := range 300 {
+		evs, dels := genSequence(r)
+		want := foldOnce(evs, dels)
+		opened += strings.Count(want, "#")
+		got, lateSeen := foldBatched(r, evs, dels)
+		if lateSeen {
+			t.Fatalf("sequence %d: an event was late", seq)
+		}
+		if got != want {
+			t.Fatalf("sequence %d: batched fold differs\n got:\n%s\nwant:\n%s", seq, got, want)
+		}
+	}
+	if opened < 300 {
+		t.Errorf("%d incidents over 300 sequences: the property is vacuous", opened)
+	}
+}
+
+type arrival struct {
+	e  Event
+	at time.Time
+}
+
+// genSequence is one random history: 6 rules × 3 hashes, each alert with a fixed entity of
+// {e1, e2, e3, ""}, random kinds and severities 0 to 6 min apart, and some rule deletions.
+func genSequence(r *rand.Rand) ([]arrival, map[uuid.UUID]time.Time) {
+	ents := []string{"e1", "e2", "e3", ""}
+	entity := map[Member]string{}
+	for i := range 6 {
+		for h := range 3 {
+			entity[mem(i, byte(h))] = ents[r.IntN(len(ents))]
+		}
+	}
+	sevs := []string{"SEV1", "SEV2", "SEV3", "SEV4"}
+	n := 20 + r.IntN(60)
+	t := T0
+	var out []arrival
+	for range n {
+		t = t.Add(time.Duration(r.IntN(361)) * time.Second)
+		m := mem(r.IntN(6), byte(r.IntN(3)))
+		k := Leave
+		if r.IntN(3) > 0 {
+			k = Enter
+		}
+		e := Event{Kind: k, Member: m, Severity: sevs[r.IntN(4)], Entity: entity[m], At: t, Title: fmt.Sprintf("rule %d", m.Rule[1])}
+		jitter := time.Duration(r.Int64N(int64(Lateness)))
+		out = append(out, arrival{e: e, at: t.Add(jitter)})
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].at.Before(out[j].at) })
+	for i := range out {
+		out[i].e.ID = int64(i + 1)
+	}
+	dels := map[uuid.UUID]time.Time{}
+	for i := range 6 {
+		if r.IntN(4) == 0 {
+			dels[rule(i)] = T0.Add(time.Duration(r.Int64N(int64(t.Sub(T0) + time.Minute))))
+		}
+	}
+	return out, dels
+}
+
+// foldOnce is the reference: every event, deletions applied, one Fold in Less order, numbered in
+// state order.
+func foldOnce(arr []arrival, dels map[uuid.UUID]time.Time) string {
+	evs := make([]Event, 0, len(arr))
+	for _, a := range arr {
+		evs = append(evs, a.e)
+	}
+	evs = ApplyDeletions(evs, dels, T0.Add(1000*time.Hour))
+	s := &State{}
+	Fold(s, sorted(evs...), SameEntity, ids())
+	for i, c := range s.Incidents {
+		c.Number = int64(i + 1)
+	}
+	return dump(s.Incidents)
+}
+
+// foldBatched runs the arrivals through Settle in random splits, loading the state as the grouper
+// does between passes. It reports whether any event was late.
+func foldBatched(r *rand.Rand, arr []arrival, dels map[uuid.UUID]time.Time) (string, bool) {
+	store := map[uuid.UUID]*Incident{}
+	var number int64
+	var w time.Time
+	var pending []Event
+	newID := ids()
+	lateSeen := false
+	pass := func(fresh []Event, full bool, now time.Time) {
+		lt, due, keep, w2 := Settle(w, pending, fresh, full, now)
+		lateSeen = lateSeen || len(lt) > 0
+		pending, w = keep, w2
+		// RuleDeletions: the deleted rules of the due events and of the active members.
+		d := map[uuid.UUID]time.Time{}
+		for _, e := range due {
+			if t, ok := dels[e.Member.Rule]; ok {
+				d[e.Member.Rule] = t
+			}
+		}
+		for _, c := range store {
+			for m, ms := range c.Members {
+				if t, ok := dels[m.Rule]; ok && ms.Active {
+					d[m.Rule] = t
+				}
+			}
+		}
+		evs := sorted(ApplyDeletions(due, d, w2)...)
+		if len(evs) == 0 {
+			return
+		}
+		since := evs[0].At.Add(-activityWindow)
+		s := &State{}
+		for _, c := range store {
+			if c.Status == Open || !c.ResolvedAt.Before(since) {
+				s.Incidents = append(s.Incidents, clone(c))
+			}
+		}
+		sort.Slice(s.Incidents, func(i, j int) bool { return s.Incidents[i].Number < s.Incidents[j].Number })
+		Fold(s, evs, SameEntity, newID)
+		for _, c := range s.Incidents {
+			if c.Number == 0 {
+				number++
+				c.Number = number
+			}
+			store[c.ID] = clone(c)
+		}
+	}
+	for i := 0; i < len(arr); {
+		k := min(1+r.IntN(12), len(arr)-i)
+		fresh := make([]Event, 0, k)
+		for _, a := range arr[i : i+k] {
+			fresh = append(fresh, a.e)
+		}
+		now := arr[i+k-1].at
+		i += k
+		pass(fresh, r.IntN(2) == 0, now)
+	}
+	pass(nil, false, arr[len(arr)-1].at.Add(time.Hour))
+	all := make([]*Incident, 0, len(store))
+	for _, c := range store {
+		all = append(all, c)
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i].Number < all[j].Number })
+	return dump(all), lateSeen
+}
+
+func clone(c *Incident) *Incident {
+	out := *c
+	out.Dirty = false
+	out.Members = make(map[Member]*MemberState, len(c.Members))
+	for m, ms := range c.Members {
+		x := *ms
+		x.Dirty = false
+		out.Members[m] = &x
+	}
+	return &out
+}
+
+func ts(t *time.Time) string {
+	if t == nil {
+		return "-"
+	}
+	return t.Format("15:04:05.000")
+}
+
+// dump is a deterministic text of incidents and their members (without the dirty flags).
+func dump(incs []*Incident) string {
+	var b strings.Builder
+	for _, c := range incs {
+		fmt.Fprintf(&b, "#%d %s %s %q %s st=%d open=%s onset=%s act=%s res=%s\n", c.Number, c.ID, c.Severity, c.Title, ownerOf(c.OwnerTeam),
+			c.Status, ts(&c.OpenedAt), ts(&c.LastOnsetAt), ts(&c.LastActivityAt), ts(c.ResolvedAt))
+		ms := slices.SortedFunc(maps.Keys(c.Members), func(x, y Member) int {
+			return strings.Compare(fmt.Sprint(x), fmt.Sprint(y))
+		})
+		for _, m := range ms {
+			x := c.Members[m]
+			fmt.Fprintf(&b, "  %v ent=%q joined=%s enter=%s active=%v left=%s\n", m, x.Entity, ts(&x.JoinedAt), ts(&x.LastEnterAt), x.Active, ts(x.LeftAt))
+		}
+	}
+	return b.String()
+}
+
+func ownerOf(u *uuid.UUID) string {
+	if u == nil {
+		return "-"
+	}
+	return u.String()
+}

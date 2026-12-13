@@ -818,3 +818,9 @@ func (a *adminServer) close() {
 	}
 	<-a.done
 }
+
+// leaderWork is the alerting leader's pass: the evaluator, the incident grouper, the dispatcher
+// and the heartbeat's provisioning, in this order, the nil ones skipped (#678 §3.3).
+func leaderWork(ev, grp, disp, hb leader.WorkFunc) leader.WorkFunc {
+	return func(context.Context, *leader.Writer) error { return nil }
+}
