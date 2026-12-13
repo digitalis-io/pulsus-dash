@@ -141,4 +141,68 @@ describe('Rules room import (#682 §4.5, ALR-103)', () => {
     expect(await within(dialog).findByText('Over 16 MiB.')).toHaveAttribute('role', 'alert');
     expect(imported).not.toHaveBeenCalled();
   });
+
+  it('a slower earlier read never replaces a later selection (review r1 #1)', async () => {
+    const api = new StubApi();
+    const B = `${YAML}# b\n`;
+    const imported = vi.spyOn(api, 'importAlertRules').mockResolvedValue(report(PREVIEW));
+    // Two files whose reads finish in the opposite order of their selection.
+    const deferredText = (name: string) => {
+      let resolve: (t: string) => void = () => undefined;
+      const read = new Promise<string>((r) => {
+        resolve = r;
+      });
+      const f = new File(['x'], name, { type: 'application/yaml' });
+      Object.defineProperty(f, 'text', { value: () => read });
+      return { f, resolve };
+    };
+    const a = deferredText('a.yaml');
+    const b = deferredText('b.yaml');
+    const { user } = renderApp('/t/demo/alerts/rules', { api });
+    await user.click(await screen.findByRole('button', { name: 'Import' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Import rules' });
+    const input = dialog.querySelector<HTMLInputElement>('input[type="file"]');
+    if (input === null) throw new Error('no file input');
+    await user.upload(input, a.f);
+    await user.upload(input, b.f);
+    b.resolve(B);
+    await within(dialog).findByText('1 new · 0 updated · 1 restored · 1 unchanged · 0 refused');
+    a.resolve(YAML);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(imported.mock.calls.map((c) => c[0])).toEqual([B]);
+    await user.click(within(dialog).getByRole('button', { name: 'Import' }));
+    await waitFor(() => {
+      expect(imported).toHaveBeenCalledTimes(2);
+    });
+    expect(imported.mock.calls[1]?.[0]).toBe(B);
+  });
+
+  it('a file chosen during a commit is ignored and the commit is never aborted (review r1 #1)', async () => {
+    const api = new StubApi();
+    let finish: (r: RuleImportReport) => void = () => undefined;
+    const committed = new Promise<RuleImportReport>((r) => {
+      finish = r;
+    });
+    const imported = vi
+      .spyOn(api, 'importAlertRules')
+      .mockResolvedValueOnce(report(PREVIEW))
+      .mockReturnValueOnce(committed);
+    const { user, dialog } = await openAndChoose(api, yamlFile());
+    await within(dialog).findByText('1 new · 0 updated · 1 restored · 1 unchanged · 0 refused');
+    await user.click(within(dialog).getByRole('button', { name: 'Import' }));
+    await waitFor(() => {
+      expect(imported).toHaveBeenCalledTimes(2);
+    });
+    expect(within(dialog).getByRole('button', { name: 'Choose YAML file' })).toBeDisabled();
+    const input = dialog.querySelector<HTMLInputElement>('input[type="file"]');
+    if (input === null) throw new Error('no file input');
+    await user.upload(input, new File(['other'], 'other.yaml', { type: 'application/yaml' }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(imported).toHaveBeenCalledTimes(2);
+    const signal = imported.mock.calls[1]?.[2];
+    expect(signal?.aborted ?? false).toBe(false);
+    finish(report(PREVIEW, false));
+    expect(await screen.findByText('Imported 2 rules.')).toBeInTheDocument();
+    expect(signal?.aborted ?? false).toBe(false);
+  });
 });
