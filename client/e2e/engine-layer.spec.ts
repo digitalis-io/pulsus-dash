@@ -223,11 +223,22 @@ function dashed(img: Rgba, s: FrameSummary, v: number, c: number[], cross: numbe
   return bad;
 }
 
-/** Any pixel of `c` ink in the plot. */
-function anyInk(img: Rgba, p: Plot, c: number[]): boolean {
+/**
+ * Any pixel of `c` ink in the plot, outside `skip` (CSS px boxes grown by 2 px: since #69 Part 1
+ * the engine draws the threshold labels, an off-scale line's included, in their state colour).
+ */
+function anyInk(img: Rgba, p: Plot, c: number[], skip: readonly Plot[] = []): boolean {
+  const skipped = (x: number, y: number): boolean =>
+    skip.some(
+      (b) =>
+        x >= (b.x - 2) * DPR &&
+        x <= (b.x + b.width + 2) * DPR &&
+        y >= (b.y - 2) * DPR &&
+        y <= (b.y + b.height + 2) * DPR,
+    );
   for (const y of rowsOf(p)) {
     for (let x = Math.floor(p.x * DPR); x < Math.ceil((p.x + p.width) * DPR); x++) {
-      if (ink(img, x, y, c)) return true;
+      if (!skipped(x, y) && ink(img, x, y, c)) return true;
     }
   }
   return false;
@@ -262,7 +273,13 @@ test.describe('e2e:engine-layer', () => {
           async () => {
             const img = await shot(page);
             return {
-              failing: anyInk(img, sp.plot, FAILING),
+              // The 40 line is not drawn; its label stays (#69 Part 1), outside the check.
+              failing: anyInk(
+                img,
+                sp.plot,
+                FAILING,
+                sp.thresholdLabels.map((l) => l.box),
+              ),
               watch: dashed(img, sp, 20, WATCH, cross).slice(0, 5),
             };
           },
