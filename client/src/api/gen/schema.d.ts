@@ -2100,6 +2100,19 @@ export interface components {
             over?: string;
             /** Format: double */
             minScore?: number;
+            /**
+             * Format: double
+             * @description sloBurn: the objective in per cent, 0 < objective ≤ 99.9999 (#684)
+             */
+            objective?: number;
+            /** @description sloBurn: the window pairs; the condition holds when both windows of some pair burn the budget faster than its factor (T16-041) */
+            windows?: components["schemas"]["RuleBurnWindow"][];
+        };
+        RuleBurnWindow: {
+            long: string;
+            short: string;
+            /** Format: double */
+            factor: number;
         };
         RuleFanOut: {
             variable: string;

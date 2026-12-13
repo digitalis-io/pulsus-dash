@@ -1,6 +1,7 @@
 package spec
 
 import (
+	"math"
 	"regexp"
 	"slices"
 	"sort"
@@ -45,19 +46,22 @@ var (
 
 	queryRefs        = []string{"A", "B", "C", "D"}
 	kinds            = []string{"threshold", "sloBurn", "entityTemplate", "anomaly", "absence", "journey", "composite"}
-	unsupportedKinds = []string{"sloBurn", "entityTemplate", "anomaly", "journey", "composite"}
+	unsupportedKinds = []string{"entityTemplate", "anomaly", "journey", "composite"}
 	conditionTypes   = []string{"threshold", "range", "change", "noData", "anomaly", "sloBurn"}
 	severities       = []string{"SEV1", "SEV2", "SEV3", "SEV4"}
 	noDataModes      = []string{"alert", "ignore", "keepLast", "ok"}
 	// conditionOps are the ops each supported condition type takes (noData takes none).
 	conditionOps = map[string][]string{"threshold": {"above", "below"}, "range": {"inside", "outside"},
-		"change": {"increase", "decrease"}, "noData": nil}
+		"change": {"increase", "decrease"}, "noData": nil, "sloBurn": nil}
 	// conditionFields are the value fields each supported condition type requires; any other value
 	// field is unexpected.
 	conditionFields = map[string][]string{"threshold": {"value"}, "range": {"low", "high"},
-		"change": {"by", "byMode", "over"}, "noData": {"over"}}
+		"change": {"by", "byMode", "over"}, "noData": {"over"}, "sloBurn": {"objective", "windows"}}
+	// valueFields are the condition's value fields, in the order their problems are reported.
+	valueFields = []string{"value", "low", "high", "by", "byMode", "over", "minScore", "objective", "windows"}
 	// kindConditions are the condition types each supported kind takes.
-	kindConditions = map[string][]string{"threshold": {"threshold", "range", "change"}, "absence": {"noData"}}
+	kindConditions = map[string][]string{"threshold": {"threshold", "range", "change"}, "absence": {"noData"},
+		"sloBurn": {"sloBurn"}}
 )
 
 // Kinds are the values of AlertRuleSpec.kind, in the schema's order (the rule list's kind
@@ -255,7 +259,7 @@ func (v *validator) condition(r *Rule) {
 	switch {
 	case !slices.Contains(conditionTypes, c.Type):
 		v.add("/condition/type", "condition.type.invalid")
-	case c.Type == "anomaly" || c.Type == "sloBurn":
+	case c.Type == "anomaly":
 		v.add("/condition/type", "condition.type.unsupported")
 	default:
 		supported = true
@@ -263,12 +267,10 @@ func (v *validator) condition(r *Rule) {
 			v.add("/condition/type", "condition.kind.mismatch")
 		}
 	}
-	if c.Type != "sloBurn" {
-		if c.Ref == nil {
-			v.add("/condition/ref", "condition.ref.required")
-		} else if _, ok := refOf(r.Queries, *c.Ref); !ok {
-			v.add("/condition/ref", "condition.ref.unknown")
-		}
+	if c.Ref == nil {
+		v.add("/condition/ref", "condition.ref.required")
+	} else if _, ok := refOf(r.Queries, *c.Ref); !ok {
+		v.add("/condition/ref", "condition.ref.unknown")
 	}
 	if !supported {
 		return
@@ -278,9 +280,10 @@ func (v *validator) condition(r *Rule) {
 		v.add("/condition/op", "condition.op.invalid")
 	}
 	present := map[string]bool{"value": c.Value != nil, "low": c.Low != nil, "high": c.High != nil, "by": c.By != nil,
-		"byMode": c.ByMode != nil, "over": c.Over != nil, "minScore": c.MinScore != nil}
+		"byMode": c.ByMode != nil, "over": c.Over != nil, "minScore": c.MinScore != nil, "objective": c.Objective != nil,
+		"windows": c.Windows != nil}
 	need := conditionFields[c.Type]
-	for _, f := range []string{"value", "low", "high", "by", "byMode", "over", "minScore"} {
+	for _, f := range valueFields {
 		switch {
 		case slices.Contains(need, f) && !present[f]:
 			v.add("/condition/"+f, "condition."+f+".required")
@@ -300,6 +303,95 @@ func (v *validator) condition(r *Rule) {
 	if slices.Contains(need, "over") && c.Over != nil && !overPattern.MatchString(*c.Over) {
 		v.add("/condition/over", "condition.over.invalid")
 	}
+	if c.Type == "sloBurn" {
+		v.burn(r)
+	}
+}
+
+// The SLO burn limits (#684 §3.1, T16-041).
+const (
+	maxObjective    = 99.9999 // per cent: a budget of 100 units of 10⁻⁸
+	maxBurnWindows  = 4
+	maxWindowPoints = 10_000 // ticks of the rule's interval in a long window
+	minBurnFactor   = 0.001
+	maxBurnFactor   = 1000
+	// maxBurnProduct bounds factorQ × budgetQ: a ratio of 1 must be able to burn faster than the
+	// factor, and the core's integer comparison stays below 2⁵³.
+	maxBurnProduct = 100_000_000_000
+)
+
+// BurnBudgetQ is an objective's error budget in units of 10⁻⁸: 100 000 000 − round(objective ×
+// 10⁶) (T16-041). round is half away from zero, as math.Round and JS Math.round agree on it for
+// non-negative values.
+func BurnBudgetQ(objective float64) int64 {
+	return 100_000_000 - int64(math.Round(objective*1e6))
+}
+
+// BurnFactorQ is a factor in thousandths: round(factor × 1000).
+func BurnFactorQ(factor float64) int64 { return int64(math.Round(factor * 1000)) }
+
+// burn is the rules pass's SLO burn checks, after the condition's field checks (#684 §3.1): the
+// objective's range, the number of pairs, then each pair's long, short, order, grid, points,
+// factor range and reachability, and a repeated pair.
+func (v *validator) burn(r *Rule) {
+	c := r.Condition
+	objOK := c.Objective != nil && *c.Objective > 0 && *c.Objective <= maxObjective
+	if c.Objective != nil && !objOK {
+		v.add("/condition/objective", "condition.objective.range")
+	}
+	if c.Windows == nil {
+		return
+	}
+	if len(c.Windows) == 0 || len(c.Windows) > maxBurnWindows {
+		v.add("/condition/windows", "condition.windows.count")
+	}
+	iv := int64(0)
+	if intervalPattern.MatchString(r.Interval) && seconds(r.Interval) >= minIntervalSecs {
+		iv = seconds(r.Interval)
+	}
+	for i, w := range c.Windows {
+		p := "/condition/windows/" + strconv.Itoa(i)
+		longOK, shortOK := overPattern.MatchString(w.Long), overPattern.MatchString(w.Short)
+		if !longOK {
+			v.add(p+"/long", "condition.windows.long.invalid")
+		}
+		if !shortOK {
+			v.add(p+"/short", "condition.windows.short.invalid")
+		}
+		if longOK && shortOK && seconds(w.Short) >= seconds(w.Long) {
+			v.add(p+"/short", "condition.windows.order")
+		}
+		if iv > 0 && longOK {
+			switch {
+			case seconds(w.Long)%iv != 0:
+				v.add(p+"/long", "condition.windows.grid")
+			case seconds(w.Long)/iv > maxWindowPoints:
+				v.add(p+"/long", "condition.windows.points")
+			}
+		}
+		if iv > 0 && shortOK && seconds(w.Short)%iv != 0 {
+			v.add(p+"/short", "condition.windows.grid")
+		}
+		switch {
+		case !(w.Factor >= minBurnFactor && w.Factor <= maxBurnFactor):
+			v.add(p+"/factor", "condition.windows.factor.range")
+		case objOK && BurnFactorQ(w.Factor)*BurnBudgetQ(*c.Objective) >= maxBurnProduct:
+			v.add(p+"/factor", "condition.windows.factor.unreachable")
+		}
+		if slices.ContainsFunc(c.Windows[:i], func(o BurnWindowSpec) bool { return sameWindow(o, w) }) {
+			v.add(p, "condition.windows.duplicate")
+		}
+	}
+}
+
+// sameWindow is two pairs of the same long and short windows: by duration when both read, else
+// by text.
+func sameWindow(a, b BurnWindowSpec) bool {
+	if overPattern.MatchString(a.Long) && overPattern.MatchString(a.Short) &&
+		overPattern.MatchString(b.Long) && overPattern.MatchString(b.Short) {
+		return seconds(a.Long) == seconds(b.Long) && seconds(a.Short) == seconds(b.Short)
+	}
+	return a.Long == b.Long && a.Short == b.Short
 }
 
 // sortedKeys are m's keys in byte order.

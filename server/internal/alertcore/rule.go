@@ -32,19 +32,20 @@ func FromSpec(r *rulespec.Rule) (CoreRule, error) {
 	}
 	var out CoreRule
 	switch Kind(r.Kind) {
-	case KindThreshold, KindAbsence:
+	case KindThreshold, KindAbsence, KindSloBurn:
 		out.Kind = Kind(r.Kind)
 	default:
 		return CoreRule{}, fmt.Errorf("%w: kind %q", ErrUnsupported, r.Kind)
 	}
-	cond, err := condition(out.Kind, r.Condition)
+	var err error
+	if out.IntervalMs, err = durationMs("interval", &r.Interval); err != nil {
+		return CoreRule{}, err
+	}
+	cond, err := condition(out.Kind, r.Condition, out.IntervalMs)
 	if err != nil {
 		return CoreRule{}, err
 	}
 	out.Cond = cond
-	if out.IntervalMs, err = durationMs("interval", &r.Interval); err != nil {
-		return CoreRule{}, err
-	}
 	if out.ForMs, err = durationMs("for", &r.For); err != nil {
 		return CoreRule{}, err
 	}
@@ -67,14 +68,16 @@ func FromSpec(r *rulespec.Rule) (CoreRule, error) {
 	return out, nil
 }
 
-// condition maps the condition of a rule of a supported kind.
-func condition(kind Kind, c rulespec.Condition) (Condition, error) {
+// condition maps the condition of a rule of a supported kind; intervalMs is the rule's tick.
+func condition(kind Kind, c rulespec.Condition, intervalMs int64) (Condition, error) {
 	t := CondType(c.Type)
 	switch {
-	case c.Type == "anomaly" || c.Type == "sloBurn":
+	case c.Type == "anomaly":
 		return Condition{}, fmt.Errorf("%w: condition %q", ErrUnsupported, c.Type)
 	case kind == KindThreshold && (t == CondThreshold || t == CondRange || t == CondChange):
 	case kind == KindAbsence && t == CondNoData:
+	case kind == KindSloBurn && t == CondSloBurn:
+		return burnCondition(c, intervalMs)
 	default:
 		return Condition{}, fmt.Errorf("%w: condition %q for kind %q", ErrInvalidRule, c.Type, kind)
 	}
@@ -115,6 +118,34 @@ func condition(kind Kind, c rulespec.Condition) (Condition, error) {
 		if out.OverMs, err = durationMs("condition.over", c.Over); err != nil {
 			return Condition{}, err
 		}
+	}
+	return out, nil
+}
+
+// burnCondition is an SLO burn condition in integers (T16-041): the budget in 10⁻⁸ units and each
+// pair's windows in ticks with its factor in thousandths. A pair off the tick grid, a factor out
+// of range or one a ratio of 1 cannot pass is an invalid rule.
+func burnCondition(c rulespec.Condition, intervalMs int64) (Condition, error) {
+	if c.Objective == nil || len(c.Windows) == 0 || len(c.Windows) > 4 {
+		return Condition{}, fmt.Errorf("%w: condition sloBurn needs an objective and 1 to 4 windows", ErrInvalidRule)
+	}
+	obj := *c.Objective
+	if !(obj > 0 && obj <= 99.9999) || intervalMs <= 0 {
+		return Condition{}, fmt.Errorf("%w: condition sloBurn objective", ErrInvalidRule)
+	}
+	out := Condition{Type: CondSloBurn, BudgetQ: rulespec.BurnBudgetQ(obj), Windows: make([]BurnWindow, 0, len(c.Windows))}
+	ticks := func(d string) (int64, bool) {
+		ms := rulespec.DurationSeconds(d) * 1000
+		return ms / intervalMs, ms > 0 && ms%intervalMs == 0 && ms/intervalMs <= 10_000
+	}
+	for _, w := range c.Windows {
+		long, okL := ticks(w.Long)
+		short, okS := ticks(w.Short)
+		fq := rulespec.BurnFactorQ(w.Factor)
+		if !okL || !okS || short >= long || !(w.Factor >= 0.001 && w.Factor <= 1000) || fq*out.BudgetQ >= 100_000_000_000 {
+			return Condition{}, fmt.Errorf("%w: condition sloBurn window %s/%s", ErrInvalidRule, w.Long, w.Short)
+		}
+		out.Windows = append(out.Windows, BurnWindow{LongTicks: long, ShortTicks: short, FactorQ: fq})
 	}
 	return out, nil
 }

@@ -528,8 +528,8 @@ func TestCorpusStrict(t *testing.T) {
 	}
 	for _, c := range cases {
 		r := c.rule
-		if !slices.Contains([]Kind{KindThreshold, KindAbsence}, r.Kind) ||
-			!slices.Contains([]CondType{CondThreshold, CondRange, CondChange, CondNoData}, r.Cond.Type) ||
+		if !slices.Contains([]Kind{KindThreshold, KindAbsence, KindSloBurn}, r.Kind) ||
+			!slices.Contains([]CondType{CondThreshold, CondRange, CondChange, CondNoData, CondSloBurn}, r.Cond.Type) ||
 			!slices.Contains([]Severity{SEV1, SEV2, SEV3, SEV4}, r.Severity) ||
 			!slices.Contains(policies, r.NoData) || !slices.Contains(policies, r.Error) {
 			t.Errorf("%s: rule mapped to an unknown kind, condition, severity or policy: %+v", c.fx.Name, r)

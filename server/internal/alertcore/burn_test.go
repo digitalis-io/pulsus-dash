@@ -133,7 +133,7 @@ func TestBurnCorpus(t *testing.T) {
 // boundaryValues are `prefix` seeded ratios, then five ticks at q 6 000 000 (a burn of exactly 6
 // on a 0.1 % budget); bump adds one unit (10⁻⁹) to the last.
 func boundaryValues(prefix int, bump bool) []float64 {
-	rng := rand.New(rand.NewPCG(684, uint64(prefix)))
+	rng := rand.New(rand.NewPCG(684, uint64(prefix))) //nolint:gosec // a seeded test corpus, not a secret
 	out := make([]float64, 0, prefix+5)
 	for range prefix {
 		out = append(out, rng.Float64())
@@ -214,7 +214,7 @@ func genBurnCase(rng *rand.Rand, i int) burnCaseJSON {
 }
 
 func genBurnRandom() ([]byte, error) {
-	rng := rand.New(rand.NewPCG(burnSeed, burnSeed))
+	rng := rand.New(rand.NewPCG(burnSeed, burnSeed)) //nolint:gosec // a seeded test corpus, not a secret
 	d := burnDocJSON{Version: 1, Seed: burnSeed,
 		About: "T16-041 random burn corpus (#684 §5, prop:alert-burn-twin): written by the Go core (go test -run TestBurnRandomCorpus -update); the TS twin must give the same scores"}
 	for i := range burnCases {

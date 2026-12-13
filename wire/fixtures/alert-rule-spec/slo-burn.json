@@ -1368,7 +1368,7 @@
      "objective": 99.9,
      "windows": [
       {
-       "long": "90s",
+       "long": "3630s",
        "short": "5m",
        "factor": 14.4
       },

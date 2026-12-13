@@ -240,6 +240,9 @@ function seriesTrack(p: Prepared, rule: CoreRule, k: number): Track {
         break;
       default:
     }
+  } else if (rule.kind === 'sloBurn' && c.type === 'sloBurn') {
+    // The data is burnData's scores: above 1 holds (T16-041).
+    mode = MODE.above;
   }
   return {
     values: p.data.series[k]?.values ?? new Float64Array(0),
@@ -248,7 +251,7 @@ function seriesTrack(p: Prepared, rule: CoreRule, k: number): Track {
     bmin: p.bmin[k] ?? NO_BLOCKS,
     bmax: p.bmax[k] ?? NO_BLOCKS,
     mode,
-    x: mode === MODE.change ? c.by : c.value,
+    x: mode === MODE.change ? c.by : c.type === 'sloBurn' ? 1 : c.value,
     lo: c.low,
     hi: c.high,
     change,
