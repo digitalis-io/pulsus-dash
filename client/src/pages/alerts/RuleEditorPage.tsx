@@ -204,6 +204,8 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     readonly view: 'compare' | 'resync';
   } | null>(null);
   const [linkNotice, setLinkNotice] = useState<LinkNotice>(null);
+  // A pin whose outcome is not yet known (review r1 #1); null when none.
+  const checking = linkNotice?.checking ?? null;
   const [deleting, setDeleting] = useState<{ error: string | null } | null>(null);
   const allowNav = useRef(false);
   /**
@@ -356,6 +358,20 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       setRunTexts(textsOf(d));
     }
   };
+  // An unresolved pin (review r1 #1): a read of the rule that answers after the pin's (a refetch of
+  // its query) becomes the head and resolves it.
+  const acceptRef = useRef(accept);
+  useEffect(() => {
+    acceptRef.current = accept;
+  });
+  useEffect(() => {
+    if (checking === null || live.data === undefined || live.dataUpdatedAt <= checking.since) {
+      return;
+    }
+    acceptRef.current(live.data, true);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the read's answer resolves the pin
+    setLinkNotice({ text: ta('alerts.boards.pinUnknown') });
+  }, [checking, live.data, live.dataUpdatedAt]);
 
   /** A write refused as managed from its source (T11-019): said in the summary, the rule read again. */
   const refusedManaged = (): void => {
@@ -580,9 +596,25 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     };
   }, [dirty]);
 
+  /** Read the rule again for an unresolved pin: only the read, never the pin (review r1 #1). */
+  const readAgain = async (): Promise<void> => {
+    if (head === null || checking === null || saving) return;
+    setSaving(true);
+    try {
+      accept(await api.getAlertRule(head.uid), true);
+      setLinkNotice({ text: ta('alerts.boards.pinUnknown') });
+    } catch {
+      // Still unknown: the notice stays, and so does the block on pins and detaches.
+      setLinkNotice({ text: ta('alerts.boards.pinChecking'), checking });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   /** A pin or detach (§4.3, `runLinkIntent`): the draft is locked until it settles. */
   const runIntent = async (intent: LinkIntent, boardTitle: string): Promise<void> => {
-    if (head === null || dirty || saving) return;
+    // An unresolved pin (its answer and the read after it lost) runs nothing more (review r1 #1).
+    if (head === null || dirty || saving || checking !== null) return;
     setSaving(true);
     lock(true);
     setLinkNotice(null);
@@ -648,9 +680,11 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       ? managed.text
       : head === null
         ? ta('alerts.boards.newFirst')
-        : dirty
-          ? ta('alerts.boards.saveFirst')
-          : null;
+        : checking !== null
+          ? ta('alerts.boards.pinChecking')
+          : dirty
+            ? ta('alerts.boards.saveFirst')
+            : null;
   const notes = managedRefused && managed !== null ? [managed.text] : [];
   const mod = isApplePlatform(navigator) ? '⌘' : 'Ctrl';
 
@@ -818,6 +852,17 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
               linkNotice === null ? null : (
                 <p className={cx(styles['linkNotice'])} role="status">
                   {linkNotice.text}
+                  {linkNotice.checking !== undefined && (
+                    <Button
+                      variant="ghost"
+                      isDisabled={saving}
+                      onPress={() => {
+                        void readAgain();
+                      }}
+                    >
+                      {ta('alerts.boards.readAgain')}
+                    </Button>
+                  )}
                   {linkNotice.again !== undefined && (
                     <Button
                       variant="ghost"

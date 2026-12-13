@@ -268,6 +268,8 @@ export const alertsMessages = {
   'alerts.boards.reason.noBoardAccess': 'you cannot change this board',
   'alerts.boards.pinnedNew': 'Pinned to {board} as a new chart',
   'alerts.boards.pinUnknown': 'The pin may not have been saved. The rule was read again',
+  'alerts.boards.pinChecking': 'Checking the pin…',
+  'alerts.boards.readAgain': 'Read the rule again',
   'alerts.boards.notSaved': 'The link change was not saved: the rule kept changing',
 
   'alerts.pin.title': 'Pin to a board',

@@ -469,7 +469,9 @@ on it or shows no PromQL or LogQL query, the chart queries another language, the
 query the condition reads, the rule already has 8 links, the board holds 200 charts, or you cannot
 change the board. If a pin gets no answer (the network dropped), it is not sent again: the card
 says "The pin may not have been saved. The rule was read again", and shows the link if it was
-made.
+made. If the rule cannot be read either, the card says "Checking the pin…" and offers **Read the
+rule again** (it only reads the rule; it never pins again); until a read succeeds, Pin and Detach
+wait.
 
 ### When someone else saved first
 

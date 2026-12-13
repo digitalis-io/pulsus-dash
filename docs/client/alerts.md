@@ -487,8 +487,13 @@ invalidates `['board', tenant, board]` and `['boards']`. `pinRefusal` reads the 
 | `ForbiddenError` (no `board.read`, or no `board.write` for a new chart) | you cannot change this board |
 
 After a 409 round the notice is wrapped ("The rule changed: …") with Pin again. A pin with no
-answer (network, 5xx) is never sent again: "The pin may not have been saved. The rule was read
-again", and the rule is read again so the Boards card shows the link if it was made.
+answer (network, 5xx) is never sent again: the rule is read again and that read becomes the head,
+so the Boards card shows the link if it was made ("The pin may not have been saved. The rule was
+read again"); a new chart's board queries are invalidated as for a pin that answered. If that read
+fails too, the pin is unresolved (`LinkNotice.checking`): the card says "Checking the pin…" with
+**Read the rule again** (a read only, never the pin), Pin, Detach and Detach all are disabled with
+the same reason, and the first read that answers, the button's or a refetch of the rule's query
+after the pin (`dataUpdatedAt` past its time), becomes the head and resolves it.
 
 **Stub.** `StubApi` keeps `paused` on the rule (the ETag moves on a pause or resume, the version
 does not; a paused rule's list state is `paused`), binds the paused flag into a create key's hash,

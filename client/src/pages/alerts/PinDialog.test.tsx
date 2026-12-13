@@ -520,18 +520,20 @@ describe('pin through the route (#627 §4.3; ALR-101)', () => {
       return real(...args);
     });
     await choose(user, /Error ratio/);
-    expect(await screen.findByText('Checking the pin…')).toBeTruthy();
+    expect((await screen.findAllByText('Checking the pin…')).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Read the rule again' })).toBeTruthy();
     // No second pin, and no detach, while the outcome is unresolved.
     expect(disabled(screen.getByRole('button', { name: 'Pin to a board…' }))).toBe(true);
     expect(screen.queryByRole('button', { name: 'Pin again' })).toBeNull();
     // A failed read again keeps it unresolved and never pins.
     await user.click(screen.getByRole('button', { name: 'Read the rule again' }));
-    expect(await screen.findByText('Checking the pin…')).toBeTruthy();
+    expect((await screen.findAllByText('Checking the pin…')).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Read the rule again' })).toBeTruthy();
     failing = false;
     await user.click(screen.getByRole('button', { name: 'Read the rule again' }));
     await screen.findByText(/^v2 ·/);
     await waitFor(() => {
-      expect(screen.queryByText('Checking the pin…')).toBeNull();
+      expect(screen.queryAllByText('Checking the pin…')).toHaveLength(0);
     });
     expect(document.querySelector('[data-link-row="0"]')).not.toBeNull();
     expect(disabled(screen.getByRole('button', { name: 'Pin to a board…' }))).toBe(false);
@@ -551,7 +553,8 @@ describe('pin through the route (#627 §4.3; ALR-101)', () => {
       return real(...args);
     });
     await choose(user, /Error ratio/);
-    expect(await screen.findByText('Checking the pin…')).toBeTruthy();
+    expect((await screen.findAllByText('Checking the pin…')).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Read the rule again' })).toBeTruthy();
     expect(disabled(screen.getByRole('button', { name: 'Pin to a board…' }))).toBe(true);
     // Another read of the rule (a refetch of its query) answers: it becomes the head.
     failing = false;
@@ -560,7 +563,7 @@ describe('pin through the route (#627 §4.3; ALR-101)', () => {
     });
     await screen.findByText(/^v2 ·/);
     await waitFor(() => {
-      expect(screen.queryByText('Checking the pin…')).toBeNull();
+      expect(screen.queryAllByText('Checking the pin…')).toHaveLength(0);
     });
     expect(document.querySelector('[data-link-row="0"]')).not.toBeNull();
     expect(pin).toHaveBeenCalledTimes(1);

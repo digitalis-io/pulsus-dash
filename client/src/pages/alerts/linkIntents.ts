@@ -12,7 +12,16 @@ import { ta, type AlertsMessageId } from '../../alerts/t';
 import type { Api } from '../../api/Api';
 import { isApiError, RuleConflictError, RuleManagedError, type AlertRule } from '../../api/types';
 
-export type LinkNotice = { readonly text: string; readonly again?: LinkIntent } | null;
+/**
+ * What the Boards card says after a pin or detach. `checking`: a pin whose answer was lost and
+ * whose rule could not be read again; the outcome is unresolved (review r1 #1) until a read of the
+ * rule (`since` after it) becomes the head, and no pin or detach runs meanwhile.
+ */
+export type LinkNotice = {
+  readonly text: string;
+  readonly again?: LinkIntent;
+  readonly checking?: { readonly since: number };
+} | null;
 
 export interface LinkIntentDeps {
   readonly api: Api;
@@ -99,11 +108,18 @@ export async function runLinkIntent(
     }
     if (intent.kind === 'pin' && !(isApiError(e) && ANSWERED.has(e.kind))) {
       // The answer was lost: the pin may have been made. Read the rule again, never pin again.
+      if ('newPanel' in intent.target) {
+        // The board may have a new version with the new chart (review r1 #2).
+        d.invalidate(['board', d.tenant, intent.target.board]);
+        d.invalidate(['boards']);
+      }
+      const since = Date.now();
       try {
         d.accept(await d.api.getAlertRule(cur.uid), true);
       } catch {
-        // The read failed too: the rule's query reads it again and says so if that fails.
-        d.invalidate(['alertRule', cur.uid]);
+        // The read failed too: unresolved until a read succeeds (the editor's Read again, or a
+        // refresh of the rule's query), never pinned again.
+        return { text: ta('alerts.boards.pinChecking'), checking: { since } };
       }
       return { text: ta('alerts.boards.pinUnknown') };
     }
