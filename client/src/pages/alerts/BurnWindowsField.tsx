@@ -25,9 +25,10 @@ export interface BurnWindowsFieldProps {
   readonly errorOf: (key: string) => string | null;
 }
 
+const text = (ws: readonly DraftBurnWindow[]): string =>
+  ws.map((w) => `${w.long}/${w.short}/${w.factor}`).join(' ');
 const same = (a: readonly DraftBurnWindow[], b: readonly DraftBurnWindow[]): boolean =>
-  a.length === b.length &&
-  a.every((w, i) => w.long === b[i]?.long && w.short === b[i]?.short && w.factor === b[i]?.factor);
+  text(a) === text(b);
 
 /** The preset the rows are: Page or Ticket exactly, else Custom. */
 export function presetOf(ws: readonly DraftBurnWindow[]): Preset {
