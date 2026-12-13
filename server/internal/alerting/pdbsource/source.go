@@ -71,7 +71,9 @@ func New(o Options) *Source {
 	if o.Types == nil {
 		o.Types = promplan.NewTypesCache(promplan.MetadataFetch(o.PulsusDB), promplan.CacheOptions{Logger: o.Logger})
 	}
-	return &Source{o: o, log: o.Logger, refused: map[uuid.UUID]int64{}, failing: map[uuid.UUID]time.Time{}}
+	s := &Source{o: o, log: o.Logger, refused: map[uuid.UUID]int64{}, failing: map[uuid.UUID]time.Time{}}
+	s.burn.init(o, o.Logger)
+	return s
 }
 
 // Planned is a rule's planned condition query: its ref, its language (promql or logql), the text
@@ -166,8 +168,13 @@ func (s *Source) Eval(ctx context.Context, r *eval.Rule, at time.Time) (eval.Ans
 }
 
 func (s *Source) eval(ctx context.Context, r *eval.Rule, at time.Time) (eval.Answer, error) {
+	burn := r.Core.Cond.Type == alertcore.CondSloBurn
 	rc, err := s.requestCtx(r, strconv.FormatInt(at.UnixMilli(), 10))
 	if err != nil {
+		if burn {
+			// Nothing read under another request context answers this one (T16-023).
+			s.dropBurn(r.ID)
+		}
 		return eval.Answer{}, err
 	}
 	p, err := s.PlanWith(ctx, r, rc)
@@ -178,6 +185,18 @@ func (s *Source) eval(ctx context.Context, r *eval.Rule, at time.Time) (eval.Ans
 		}
 		// The metric types read failed: a query error of the tick, not a refusal.
 		return eval.Answer{}, &QueryError{Ref: condRef(r), At: at, Err: err}
+	}
+	if burn {
+		// An SLO burn rule reads its ratio as a range and scores it in the core (#684 §4.2).
+		series, err := s.evalBurn(ctx, rc, r, p, at)
+		var pe *PlanError
+		switch {
+		case errors.As(err, &pe):
+			return eval.Answer{}, err
+		case err != nil:
+			return eval.Answer{}, &QueryError{Ref: p.Ref, At: at, Err: err}
+		}
+		return eval.Answer{Series: series}, nil
 	}
 	type result struct {
 		series []eval.Series
@@ -300,6 +319,10 @@ func kindOf(err error) string {
 		return "types_unavailable"
 	case errors.Is(err, ErrHistogramUnsupported):
 		return "histogram_unsupported"
+	case errors.Is(err, ErrBurnTooLarge):
+		return "burn_too_large"
+	case errors.Is(err, ErrBurnBudget):
+		return "burn_budget"
 	case errors.Is(err, context.Canceled):
 		return "cancelled"
 	case errors.Is(err, context.DeadlineExceeded):

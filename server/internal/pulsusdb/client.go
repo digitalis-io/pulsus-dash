@@ -214,6 +214,16 @@ type call struct {
 	postOver bool
 	// categorize: send the categorize-labels encoding flag (log query_range pages, #65).
 	categorize bool
+	// capped: the caller lowered limit (MaxBodyBytes): past it, and on a log result that would
+	// be captured before its resultType, the read fails with errBodyCap (#684 §3.3).
+	capped bool
+}
+
+// capBody lowers the call's body limit to maxBytes when it is set and below it.
+func (cl *call) capBody(maxBytes int64) {
+	if maxBytes > 0 && maxBytes < cl.limit {
+		cl.limit, cl.capped = maxBytes, true
+	}
 }
 
 // maxGetQuery bounds the URL of a GET call that may fall back to a POST form: a conservative
@@ -223,6 +233,7 @@ const maxGetQuery = 8 << 10
 // response is an upstream 2xx response with its slot held.
 type response struct {
 	body     io.ReadCloser // capped at call.limit
+	capped   bool          // call.capped: no capture before resultType
 	format   bodyFormat    // from Content-Type; selects the decoder (newSource)
 	red      redactor
 	hdr      upstreamHeaders
@@ -306,8 +317,8 @@ func (c *Client) do(ctx context.Context, rc *core.RequestCtx, cl call) (*respons
 			e.Status, e.QueryID = resp.StatusCode, hdr.QueryID
 			return &response{attempts: attempts, rawID: rawID}, e
 		}
-		return &response{body: closer{&capReader{r: resp.Body, left: cl.limit}, resp.Body}, format: f, red: red, hdr: hdr,
-			rawID: rawID, release: release, status: resp.StatusCode, attempts: attempts}, nil
+		return &response{body: closer{&capReader{r: resp.Body, left: cl.limit, capped: cl.capped}, resp.Body}, capped: cl.capped,
+			format: f, red: red, hdr: hdr, rawID: rawID, release: release, status: resp.StatusCode, attempts: attempts}, nil
 	}
 	e := c.statusError(ctx, resp, red, hdr, cl)
 	_ = resp.Body.Close()

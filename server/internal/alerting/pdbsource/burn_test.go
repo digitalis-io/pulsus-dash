@@ -30,11 +30,8 @@ import (
 
 const minute = int64(60_000)
 
-// window pairs of the tests.
-var (
-	page     = []rulespec.BurnWindowSpec{{Long: "1h", Short: "5m", Factor: 14.4}, {Long: "6h", Short: "30m", Factor: 6}}
-	hourPair = []rulespec.BurnWindowSpec{{Long: "1h", Short: "5m", Factor: 6}}
-)
+// hourPair is the tests' one window pair.
+var hourPair = []rulespec.BurnWindowSpec{{Long: "1h", Short: "5m", Factor: 6}}
 
 func pair(long string) []rulespec.BurnWindowSpec {
 	return []rulespec.BurnWindowSpec{{Long: long, Short: "1m", Factor: 2}}
@@ -138,6 +135,10 @@ func newBurnUp(t *testing.T, answer func(rangeRead) (int, string)) *burnUp {
 	u := &burnUp{t: t, answer: answer, now: map[string]int{}, most: map[string]int{}}
 	u.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		_ = req.ParseForm()
+		if req.URL.Path == "/api/v1/metadata" {
+			reply(w, 200, `{"status":"success","data":{}}`)
+			return
+		}
 		if req.URL.Path != "/api/v1/query_range" {
 			reply(w, 400, `{"status":"error","errorType":"bad_data","error":"range reads only"}`)
 			return
@@ -400,16 +401,20 @@ func TestBurnLateSample(t *testing.T) {
 		now = at
 		mu.Unlock()
 		a := mustEval(t, src, r, at)
-		if len(a.Series) != 1 {
-			t.Fatalf("t0+%dm: %+v", k, a)
-		}
 		// The first sample is written at t0+20m but read only at the reconcile point t0+30m.
 		seen := at
 		if k >= 20 && k <= 29 {
 			seen = t0 + 19*minute
 		}
-		if got, want := a.Series[0].Value, expectScore(t, r, written(seen), at, 60); got != want {
-			t.Errorf("t0+%dm: score %v, want %v", k, got, want)
+		want := expectScore(t, r, written(seen), at, 60)
+		switch {
+		case math.IsNaN(want) && len(a.Series) != 0:
+			t.Errorf("t0+%dm: %+v, want no series (no point yet)", k, a.Series)
+		case math.IsNaN(want):
+		case len(a.Series) != 1:
+			t.Errorf("t0+%dm: %+v, want one series", k, a.Series)
+		case a.Series[0].Value != want:
+			t.Errorf("t0+%dm: score %v, want %v", k, a.Series[0].Value, want)
 		}
 	}
 	if without, with := expectScore(t, r, written(t0+19*minute), t0+29*minute, 60), expectScore(t, r, written(t0+20*minute), t0+29*minute, 60); without == with {

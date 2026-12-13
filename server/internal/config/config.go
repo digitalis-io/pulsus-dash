@@ -108,7 +108,9 @@ type EgressException struct {
 }
 
 // AlertingEvaluator is the rule evaluator (#569): QueryTimeout bounds each rule's queries, with
-// the rule's interval and 30 s (the deadline is the least of the three).
+// the rule's interval and 30 s (the deadline is the least of the three). BurnBufferBytes bounds
+// the memory of the SLO burn buffers (64 MiB–8 GiB) and BurnMaxSeries is the most series one burn
+// rule holds (1–10 000) (#684 §3.3).
 type AlertingEvaluator struct {
 	QueryTimeout    Duration `yaml:"query_timeout"`
 	BurnBufferBytes int64    `yaml:"burn_buffer_bytes"`
@@ -243,7 +245,8 @@ func defaults() *Config {
 		Bootstrap:  Bootstrap{OrgSlug: "default", OrgName: "Default organisation"},
 		Client:     Client{HTTP2InFlight: 16, HTTP2LowInFlight: 10},
 		Alerting: Alerting{Lease: AlertingLease{TTL: Duration(15 * time.Second), Renew: Duration(5 * time.Second),
-			Poll: Duration(2 * time.Second)}, Evaluator: AlertingEvaluator{QueryTimeout: Duration(30 * time.Second)},
+			Poll: Duration(2 * time.Second)}, Evaluator: AlertingEvaluator{QueryTimeout: Duration(30 * time.Second),
+			BurnBufferBytes: 512 << 20, BurnMaxSeries: 1000},
 			Delivery: AlertingDelivery{Enabled: true, Workers: 16, Poll: Duration(time.Second), KeepDone: Duration(24 * time.Hour),
 				JobLifetime: Duration(24 * time.Hour)}},
 		Egress: Egress{Mode: egress.ModeOpen},

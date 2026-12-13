@@ -51,6 +51,19 @@ func ScopedTenant(clauses ...ScopeClause) DataScope {
 // IsFullTenant reports whether the scope is the full tenant.
 func (s DataScope) IsFullTenant() bool { return s.full }
 
+// Fingerprint is the scope as a cache key part (#684 §3.3): "full" for the full tenant, "none"
+// for an unset scope or one of no clauses (it grants nothing), else the canonical clauses. Two
+// scopes with one fingerprint grant the same data.
+func (s DataScope) Fingerprint() string {
+	switch {
+	case !s.set, !s.full && len(s.clauses) == 0:
+		return "none"
+	case s.full:
+		return "full"
+	}
+	return s.Canonical()
+}
+
 // AnnotationScope returns the scope for the annotations paths: full, or the clauses. An unset
 // scope is ErrScopeDenied.
 func (s DataScope) AnnotationScope() (full bool, clauses []ScopeClause, err error) {

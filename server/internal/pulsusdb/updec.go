@@ -607,8 +607,9 @@ var errTooLarge = errors.New("pulsusdb: body over its limit")
 
 // capReader reads at most limit bytes and returns errTooLarge if the body has more.
 type capReader struct {
-	r    io.Reader
-	left int64
+	r      io.Reader
+	left   int64
+	capped bool // the caller's cap: past it errBodyCap, not errTooLarge
 }
 
 func (c *capReader) Read(p []byte) (int, error) {
@@ -616,6 +617,9 @@ func (c *capReader) Read(p []byte) (int, error) {
 		var one [1]byte
 		n, err := c.r.Read(one[:])
 		if n > 0 {
+			if c.capped {
+				return 0, errBodyCap()
+			}
 			return 0, errTooLarge
 		}
 		return 0, err

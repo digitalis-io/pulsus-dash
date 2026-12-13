@@ -27,6 +27,9 @@ type jsonSource struct {
 	raw      []byte       // the result value, captured because it came before resultType
 	logsRes  *logResponse // the decoded streams result
 	buffered bool         // matrix series are read from the captured value; the body has ended
+	// noCapture refuses a log result sent before its resultType (errBodyCap) instead of capturing
+	// it: a capped read (MaxBodyBytes) never buffers a whole result.
+	noCapture bool
 
 	res     instantResult // instant
 	form    instantForm
@@ -692,6 +695,9 @@ func (s *jsonSource) logsResult() (bool, error) {
 		}
 		s.logsRes, err = streamsResult(d, s.lim)
 		return false, err
+	}
+	if s.noCapture {
+		return false, errBodyCap()
 	}
 	s.raw, err = d.CaptureValue(s.lim.CaptureBytes)
 	return false, err

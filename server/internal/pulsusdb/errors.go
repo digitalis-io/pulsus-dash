@@ -1,6 +1,7 @@
 package pulsusdb
 
 import (
+	"errors"
 	"regexp"
 	"strconv"
 	"strings"
@@ -70,12 +71,18 @@ type Error struct {
 	// Field and Reserved are set for KindVirtual only: the input that named a reserved selector
 	// ("query", "match/<i>" or "metric") and the reserved name.
 	Field, Reserved string
+	// bodyCap marks errBodyCap (IsBodyCap).
+	bodyCap bool
 }
 
 func (e *Error) Error() string { return "pulsusdb: " + e.Kind.String() + ": " + e.Message }
 
 // newError is an error of kind k with its fixed message.
 func newError(k ErrorKind) *Error { return &Error{Kind: k, Message: fixedMessages[k]} }
+
+// NewError is the error of kind k with its fixed message, as the client returns it for a call it
+// refuses before any request (a caller that refuses the same call earlier, #684).
+func NewError(k ErrorKind) *Error { return newError(k) }
 
 func protocolError() *Error { return newError(KindProtocol) }
 
@@ -119,4 +126,16 @@ func positionOf(msg, query string) *Position {
 		return nil
 	}
 	return &Position{Offset: off}
+}
+
+// errBodyCap is the refusal of a response over the caller's MaxBodyBytes, or of a log result sent
+// before its resultType under one (#684 §3.3).
+func errBodyCap() *Error {
+	return &Error{Kind: KindTooBroad, Message: "the response is larger than the caller's cap", bodyCap: true}
+}
+
+// IsBodyCap reports whether err is the refusal of a response over its MaxBodyBytes.
+func IsBodyCap(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.bodyCap
 }

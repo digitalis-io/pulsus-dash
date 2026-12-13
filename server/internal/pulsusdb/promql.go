@@ -23,6 +23,9 @@ type RangeQuery struct {
 	// routes' whole-second steps go out unchanged and a rule preview's 1 500 ms goes out as 1.5.
 	StepMs  int64
 	Timeout time.Duration // the request's deadline budget (informational; the ctx deadline governs)
+	// MaxBodyBytes caps the response body below Limits.DataBody (0 = DataBody only): past it the
+	// read stops with an error IsBodyCap reports (#684 §3.3).
+	MaxBodyBytes int64
 }
 
 // InstantQuery is an instant query.
@@ -80,6 +83,7 @@ func (c *Client) QueryRange(ctx context.Context, rc *core.RequestCtx, q RangeQue
 		form: url.Values{"query": {q.Query}, "start": {formatSeconds(q.Start)}, "end": {formatSeconds(q.End)},
 			"step": {stepSeconds(q.StepMs)}},
 		inputs: []guardInput{{"query", q.Query}}, limit: c.o.Limits.DataBody, retry: true, timeout: true}
+	cl.capBody(q.MaxBodyBytes)
 	resp, err := c.do(ctx, rc, cl)
 	if err != nil {
 		c.logCall(ctx, rc, cl.route, start, resp, err)

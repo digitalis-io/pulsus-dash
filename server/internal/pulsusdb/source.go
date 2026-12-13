@@ -93,7 +93,7 @@ type logOpen struct {
 func newSource(resp *response, comp *compBuilder, lim Limits) (seriesSource, error) {
 	switch resp.format {
 	case formatJSON:
-		return &jsonSource{dec: newUpstreamDecoder(resp.body, resp.red), comp: comp, lim: lim}, nil
+		return &jsonSource{dec: newUpstreamDecoder(resp.body, resp.red), comp: comp, lim: lim, noCapture: resp.capped}, nil
 	}
 	return nil, protocolError()
 }

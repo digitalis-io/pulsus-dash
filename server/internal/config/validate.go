@@ -42,6 +42,8 @@ var (
 	errLeaseTTL   = "must be at least 3 × alerting.lease.renew and at least alerting.lease.renew + 5s"
 	errLeaseTotal = "ttl + poll + 3s must not exceed 30s (the minimum rule interval)"
 	errQueryTO    = "must be between 1s and 30s"
+	errBurnBytes  = "must be between 64 MiB and 8 GiB"
+	errBurnSeries = "must be between 1 and 10000"
 	errWorkers    = "must be between 1 and 256"
 	errDelivPoll  = "must be between 200ms and 10s"
 	errHours      = "must be between 1h and 168h"
@@ -110,6 +112,12 @@ func (c *Config) validate() error {
 	}
 	if q := time.Duration(c.Alerting.Evaluator.QueryTimeout); q < time.Second || q > 30*time.Second {
 		return &Error{Key: "alerting.evaluator.query_timeout", Msg: errQueryTO}
+	}
+	if b := c.Alerting.Evaluator.BurnBufferBytes; b < 64<<20 || b > 8<<30 {
+		return &Error{Key: "alerting.evaluator.burn_buffer_bytes", Msg: errBurnBytes}
+	}
+	if n := c.Alerting.Evaluator.BurnMaxSeries; n < 1 || n > 10_000 {
+		return &Error{Key: "alerting.evaluator.burn_max_series", Msg: errBurnSeries}
 	}
 	if err := c.validateDelivery(); err != nil {
 		return err

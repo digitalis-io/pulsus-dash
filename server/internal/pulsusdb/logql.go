@@ -130,6 +130,10 @@ type LogRangeQuery struct {
 	Limit     int         // 1..MaxLogLimit
 	Direction Direction   //
 	After     *PageCursor // nil: the first page
+	// MaxBodyBytes caps each response body below Limits.DataBody (0 = DataBody only), and refuses
+	// a result sent before its resultType rather than buffer it: either stops the read with an
+	// error IsBodyCap reports (#684 §3.3).
+	MaxBodyBytes int64
 }
 
 // LogStream is one stream of a page.

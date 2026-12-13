@@ -351,6 +351,7 @@ func (p *pager) fetch(start, end int64, limit int, matrix bool) (*logResponse, *
 			"step": {stepParam(q.Grid)}, "limit": {strconv.Itoa(limit)}, "direction": {q.Direction.String()}},
 		inputs: []guardInput{{"query", q.Query}}, limit: c.o.Limits.DataBody, retry: true, timeout: true, postOver: true,
 		categorize: true}
+	cl.capBody(q.MaxBodyBytes)
 	t0 := time.Now()
 	resp, err := c.do(ctx, p.rc, cl)
 	if err != nil {

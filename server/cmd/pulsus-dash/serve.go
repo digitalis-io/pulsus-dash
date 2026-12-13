@@ -555,7 +555,9 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 	if source == nil && work == nil {
 		// The PulsusDB source (#570) on the gateway's client: one set of lanes per process, the
 		// rule ticks in its alerting lane.
-		source = pdbsource.New(pdbsource.Options{PulsusDB: pdb, Logger: logger})
+		source = pdbsource.New(pdbsource.Options{PulsusDB: pdb, Logger: logger,
+			BurnBudgetBytes: cfg.Alerting.Evaluator.BurnBufferBytes, BurnMaxSeries: cfg.Alerting.Evaluator.BurnMaxSeries,
+			Registerer: reg})
 	}
 	if source != nil {
 		em, err := eval.NewMetrics(reg)
