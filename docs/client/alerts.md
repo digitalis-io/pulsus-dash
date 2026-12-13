@@ -227,10 +227,44 @@ windows, T16-041), keeps the window's ticks only and returns them as values with
 `simulate(prepare(burnData(d, cond)), rule)` then steps the scores, which hold above 1 (`seriesTrack`
 reads a burn rule as `above 1`), and `simulateNaive` gives the same records
 (`sim equivalence: burn`, 400 seeded cases with leads of 0 to 150 ticks). `windowOf(d)` is the
-window without the lead, as subarray views, for the chart and the figures. The lead's fetch, its
-ladder and the shard path are #684 part 2; `live fixture backtest` (`burn.test.ts`) holds the
-backtest of `wire/fixtures/alert-burn/live.json` to the evaluator's transitions in
-`itest:alerting-slo-burn`.
+window without the lead, as subarray views, for the chart and the figures. `burnData(d, cond,
+range, into)` scores only the series of `range` (the others get no values) and writes series k's
+scores into `into[k]` when it has the series' length: a shard's reused score buffers.
+`live fixture backtest` (`burn.test.ts`) holds the backtest of `wire/fixtures/alert-burn/live.json`
+to the evaluator's transitions in `itest:alerting-slo-burn`; `live fixture through the lead`
+(`backtest.test.ts`) does the same through the hook's lead read and the engine, and the pool test
+through the main thread and the shard workers.
+
+### The SLO burn lead (#684 §4.4)
+
+`useBacktestData` reads an SLO burn rule's lead besides its window. The data key is unchanged (a
+burn draft previews as a threshold on its ref, so a window edit is no key change); the lead is the
+query `[...dataKey, 'lead', leadMs]` over `[from − leadMs, from − 1]` through `fetchBacktest` (one
+chunk: at most `MAX_LEAD_TICKS` = 10 000 ticks, outside `MAX_TICKS`).
+
+| Piece | What it does |
+|---|---|
+| `leadNeedMs(longestMs, intervalMs)` | the smallest rung of `LEAD_RUNGS_MS` (1 h, 6 h, 1 d, 3 d, 7 d) ≥ the longest window and of at most `MAX_LEAD_TICKS` ticks, else the longest window exactly |
+| `useLeadMs(key, need)` (internal) | per data key the greatest need so far: a shorter window keeps the held lead (no read); the key's first need is taken at once, a greater one after `LEAD_DEBOUNCE_MS` (400 ms) |
+| `joinLead(d, lead, from, leadMs)` | the window's join with the lead in front: `lead` = the grid ticks from the first at or after from − leadMs to the window's first; each window series' lead from the lead read's series of the same key (NaN where none); lead-only series dropped; SharedArrayBuffers when isolated; `truncated` when either read was |
+| `leadCovers(rule, d)` | `d.lead` ≥ the rule's longest window in ticks (`longestTicks`); true for any other rule |
+
+While the lead does not cover the rule (not read yet, failed or too short, the debounce included)
+`rule` is null and `problem` is `unsupported`, so the drawer says "No backtest for this condition
+yet" and nothing runs a burn rule over too little history. A lead read error is the backtest's
+error. A new lead is new data, so a new engine; a window edit within the held lead is only
+`engine.run` with the new rule (the #673 §4.1a freshness: the figures show as updating until the
+new rule's result arrives).
+
+The engine (`createSimEngine`) takes the data with its lead. Each shard holds a `ShardSource`
+(`src/alerts/sim/source.ts`): the window (`windowOf`) prepared once for every non-burn rule, and
+for a burn rule its `burnData` scores, computed once per policy (objective and windows) into one
+score buffer per series that every later policy overwrites, then prepared. The figures and the
+chart's decimated series read the window. The placeholder's presence differs for burn: a tick is
+present when some raw value is finite (a ±Inf ratio scores no data), so each worker answers
+`loaded` with both presences and shard 0 gets the OR of both (`presence`). `shard burn parity`
+holds 1–4 shards (leads of 0 to 500 ticks, ±Inf included) equal to one whole
+`simulate(prepare(burnData(d)))`, and a second policy to reuse the score buffers.
 
 ### Figures
 
@@ -260,10 +294,10 @@ closes the group. Flushes after the window's end are not counted.
 - At most 50 000 ticks and 500 series: about 173 MB at 500 × 43 201 ticks, twice that with a
   change condition's past.
 - The threshold, absence and SLO burn kinds have a core rule (`fromSpec`); anomaly and composite
-  rules are `unsupported` and the hooks run nothing; until then `coreRuleOf` answers `unsupported` for an SLO burn draft too, so the drawer says "No backtest for this condition yet". The backtest of an SLO burn rule
-  needs its lead (history before the window, fetched once per data key) and the shard path, which
-  are #684 part 2; until then `burnData` and `windowOf` exist in the core ([SLO burn data](#slo-burn-data-684))
-  but the hook does not fetch a lead.
+  rules are `unsupported` and the hooks run nothing. An SLO burn rule is `unsupported` too while
+  its lead does not cover its longest window ([the SLO burn lead](#the-slo-burn-lead-684-44)).
+- An SLO burn lead holds at most 10 000 ticks per series on top of the window (about 40 MB more at
+  500 series), and the shards hold one score buffer per series of the lead and window.
 
 ### The shard pool (#673)
 
