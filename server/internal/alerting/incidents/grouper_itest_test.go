@@ -174,13 +174,12 @@ func TestGrouperWritesIncidents(t *testing.T) {
 			}
 			before := snap()
 			stamp := e.q(t, "SELECT updated_at::text FROM incident_grouper_state")
-			e.clock.Set(e.clock.Now().Add(time.Minute))
 			e.work(t, g)
 			if after := snap(); after != before {
 				t.Errorf("the second pass changed the incidents or the state\nbefore %s\nafter  %s", before, after)
 			}
 			if e.q(t, "SELECT updated_at::text FROM incident_grouper_state") == stamp {
-				t.Log("updated_at did not move (the visit wrote the same stamp)")
+				t.Error("the second pass did not visit (updated_at unchanged)")
 			}
 		})
 	}

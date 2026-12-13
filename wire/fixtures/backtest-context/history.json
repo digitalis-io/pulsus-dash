@@ -1,0 +1,5 @@
+{
+"about": "The backtest context's history over incidents grouped in Postgres (written by server/internal/gateway TestBacktestContextPostgres -update; ids as inc-n)",
+"t0Ms": 1796119200000,
+"history": {"available":true,"truncated":false,"incidents":[{"id":"inc-1","startMs":1796119800000,"endMs":1796121600000,"entities":["e1"]},{"id":"inc-2","startMs":1796122200000,"endMs":null,"entities":["e2"]}]}
+}

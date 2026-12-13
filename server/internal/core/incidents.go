@@ -3,7 +3,7 @@ package core
 import "context"
 
 // The incident history a backtest matches its firings to (#578 §3.4, T16 §4.5 step 3). The
-// incidents themselves are #678 (T16 §4.6); until then production answers Available false.
+// incidents are the grouper's (#678, T16 §4.6): production reads them through incidents.Source.
 
 // IncidentQuery asks for the incidents of Entities (entity_id values) overlapping [FromMs, ToMs],
 // at most Limit (1000 for a backtest).
@@ -22,8 +22,9 @@ type Incident struct {
 	Entities []string
 }
 
-// IncidentHistory is a query's answer: Available false when the organisation has no incident
-// source yet; otherwise the incidents overlapping the window with at least one entity of the
+// IncidentHistory is a query's answer: Available false when the organisation's history may be
+// incomplete over the window (the grouper is failed, or its gap reaches into the window, #678
+// §4.4) or there is no incident source; otherwise the incidents overlapping the window with at least one entity of the
 // query, Truncated when Limit cut them.
 type IncidentHistory struct {
 	Available, Truncated bool

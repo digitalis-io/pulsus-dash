@@ -125,7 +125,7 @@ func TestBacktestContextPostgres(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			want, err := os.ReadFile(historyFixture)
+			want, err := os.ReadFile(historyFixture) //nolint:gosec // the repository's own fixture
 			if err != nil {
 				t.Fatalf("the fixture: %v (go test -tags itest ./internal/gateway -run TestBacktestContextPostgres -update)", err)
 			}

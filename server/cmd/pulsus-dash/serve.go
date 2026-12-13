@@ -16,12 +16,12 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/backlog"
-	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/backtestinc"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/contacts"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/dispatch"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/feed"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/history"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/incidents"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/overlays"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/pdbsource"
@@ -180,9 +180,10 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	delivery := cfg.Alerting.Delivery.Enabled
 	// One template engine (#573) for the worker, the contact points' save check and the preview.
 	tpl := templates.New()
-	// The dispatcher (#601) runs on the leader after the evaluator, on the lease's Postgres clock
-	// (pgClock, set once the lease exists), only with delivery enabled (dispRun); its retention
-	// runs on every replica whether delivery is enabled or not.
+	// The dispatcher (#601) runs on the leader after the evaluator and the incident grouper (#678),
+	// on the lease's Postgres clock (pgClock, set once the lease exists), only with delivery enabled
+	// (dispRun); its retention runs on every replica whether delivery is enabled or not. The
+	// grouper runs with delivery enabled or not.
 	if err := registerIntegrations(cfg, reg, logger); err != nil {
 		return fail(e, exitRuntime, err.Error())
 	}
@@ -308,8 +309,8 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			ContactPoints: cps, Templates: cps, Policies: policy.NewService(policy.Options{DB: db, Logger: logger}),
 			AlertHistory: history.New(db, loader, sec).WithLogger(logger), AlertFeed: feedHub, AlertOverlays: overlays.New(db, loader, authz.ReadFilter(az)), Authz: az, Org: install.BootstrapOrg, AuditPartitions: partitions,
 			AlertingStatus: status.Status, Retention: ret,
-			// No incident source until incident grouping (#678): the backtest shows no recall or lead time.
-			Incidents:   backtestinc.Unavailable{},
+			// The incidents the grouper writes (#678): the backtest's recall and lead time.
+			Incidents:   incidents.NewSource(db),
 			HTTP2Limits: gateway.HTTP2Limits{InFlight: cfg.Client.HTTP2InFlight, LowInFlight: cfg.Client.HTTP2LowInFlight},
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -576,16 +577,24 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 		var evalCtx context.Context
 		evalCtx, stopEval = context.WithCancel(context.WithoutCancel(ctx))
 		go ev.Run(evalCtx)
-		work = ev.Work
+		// The incident grouper (#678) after the evaluator, with or without delivery, on the lease's
+		// Postgres clock.
+		grp, err := incidents.New(incidents.Options{DB: db, Clock: l.Clock().Now, Logger: logger, Registerer: reg})
+		if err != nil {
+			stopEval()
+			return nil, err
+		}
+		var dispWork, hbWork leader.WorkFunc
 		if disp != nil {
-			// The dispatcher (#601) after the evaluator, on the lease's Postgres clock.
+			// The dispatcher (#601) after the grouper, on the lease's Postgres clock.
 			pgClock.set(l.Clock().Now)
-			work = leader.Sequence(ev.Work, disp.Work)
+			dispWork = disp.Work
 			if hb != nil {
 				// The deployment heartbeat's provisioning (#645 §3.8) last: leader-only, fenced.
-				work = leader.Sequence(ev.Work, disp.Work, hb.Work)
+				hbWork = hb.Work
 			}
 		}
+		work = leaderWork(ev.Work, grp.Work, dispWork, hbWork)
 	}
 	deps := leader.Deps{DB: db, Lease: l, Org: install.BootstrapOrg, Work: work, Self: self, Logger: logger,
 		SyncStandby: db.SyncStandby}
@@ -822,5 +831,11 @@ func (a *adminServer) close() {
 // leaderWork is the alerting leader's pass: the evaluator, the incident grouper, the dispatcher
 // and the heartbeat's provisioning, in this order, the nil ones skipped (#678 §3.3).
 func leaderWork(ev, grp, disp, hb leader.WorkFunc) leader.WorkFunc {
-	return func(context.Context, *leader.Writer) error { return nil }
+	var fs []leader.WorkFunc
+	for _, f := range []leader.WorkFunc{ev, grp, disp, hb} {
+		if f != nil {
+			fs = append(fs, f)
+		}
+	}
+	return leader.Sequence(fs...)
 }

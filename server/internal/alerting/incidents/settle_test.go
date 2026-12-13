@@ -1,6 +1,7 @@
 package incidents
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -16,15 +17,7 @@ func times(evs []Event) []time.Time {
 }
 
 func sameTimes(got []Event, want ...time.Time) bool {
-	if len(got) != len(want) {
-		return false
-	}
-	for i, e := range got {
-		if !e.At.Equal(want[i]) {
-			return false
-		}
-	}
-	return true
+	return slices.EqualFunc(got, want, func(e Event, t time.Time) bool { return e.At.Equal(t) })
 }
 
 // §4.1: a fresh event at or before the watermark is late; the watermark moves to H − L after a full

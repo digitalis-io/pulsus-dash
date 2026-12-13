@@ -74,7 +74,7 @@ type backtestRoutes struct {
 	incidents core.IncidentSource
 }
 
-// newBacktestRoutes is the routes over p; Deps.Incidents nil is backtestinc.Unavailable (#678).
+// newBacktestRoutes is the routes over p; Deps.Incidents nil is backtestinc.Unavailable.
 func newBacktestRoutes(p *previewRoutes) *backtestRoutes {
 	inc := p.q.d.Incidents
 	if inc == nil {

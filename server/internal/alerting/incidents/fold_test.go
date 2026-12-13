@@ -20,7 +20,7 @@ var T0 = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 func at(m float64) time.Time { return T0.Add(time.Duration(m * float64(time.Minute))) }
 
 // rule is the i-th rule id.
-func rule(i int) uuid.UUID { return uuid.UUID{0x10, byte(i)} }
+func rule(i int) uuid.UUID { return uuid.UUID{0x10, byte(i)} } //nolint:gosec // i < 256
 
 func mem(r int, h byte) Member { return Member{Rule: rule(r), Hash: [8]byte{7: h}} }
 
@@ -44,7 +44,7 @@ func ids() func() uuid.UUID {
 	n := 0
 	return func() uuid.UUID {
 		n++
-		return uuid.UUID{0xee, 15: byte(n), 14: byte(n >> 8)}
+		return uuid.UUID{0xee, 15: byte(n), 14: byte(n >> 8)} //nolint:gosec // the low 16 bits
 	}
 }
 
@@ -222,7 +222,7 @@ func TestFoldLateEvent(t *testing.T) {
 // Settle, with the state reloaded by the LoadIncidents filter between passes, fold to the same
 // incidents as one Fold of every event in Less order.
 func TestFoldBatching(t *testing.T) {
-	r := rand.New(rand.NewPCG(678, 0))
+	r := rand.New(rand.NewPCG(678, 0)) //nolint:gosec // a seeded property test, not a secret
 	opened := 0
 	for seq := range 300 {
 		evs, dels := genSequence(r)
@@ -262,7 +262,7 @@ func genSequence(r *rand.Rand) ([]arrival, map[uuid.UUID]time.Time) {
 	var out []arrival
 	for range n {
 		t = t.Add(time.Duration(r.IntN(361)) * time.Second)
-		m := mem(r.IntN(6), byte(r.IntN(3)))
+		m := mem(r.IntN(6), byte(r.IntN(3))) //nolint:gosec // < 3
 		k := Leave
 		if r.IntN(3) > 0 {
 			k = Enter

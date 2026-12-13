@@ -1,6 +1,8 @@
 package incidents
 
 import (
+	"bytes"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -11,11 +13,80 @@ import (
 // full (H the newest event time), else max(w, now − L); the held events at or before w2 are due,
 // the rest are kept. late, due and keep are in Less order.
 func Settle(w time.Time, pending, fresh []Event, full bool, now time.Time) (late, due, keep []Event, w2 time.Time) {
-	return nil, nil, nil, w
+	held := make([]Event, 0, len(pending)+len(fresh))
+	held = append(held, pending...)
+	for _, e := range fresh {
+		if !w.IsZero() && !e.At.After(w) {
+			e.Late = true
+			late = append(late, e)
+			continue
+		}
+		held = append(held, e)
+	}
+	w2 = w
+	if full {
+		var h time.Time
+		for _, e := range held {
+			h = later(h, e.At)
+		}
+		if !h.IsZero() {
+			w2 = later(w, h.Add(-Lateness))
+		}
+	} else {
+		w2 = later(w, now.Add(-Lateness))
+	}
+	for _, e := range held {
+		if !e.At.After(w2) {
+			due = append(due, e)
+		} else {
+			keep = append(keep, e)
+		}
+	}
+	SortEvents(late)
+	SortEvents(due)
+	SortEvents(keep)
+	return late, due, keep, w2
+}
+
+// SortEvents sorts evs in Less order.
+func SortEvents(evs []Event) {
+	slices.SortStableFunc(evs, func(a, b Event) int {
+		switch {
+		case Less(a, b):
+			return -1
+		case Less(b, a):
+			return 1
+		}
+		return 0
+	})
+}
+
+// dropDeleted drops every Enter of a deleted rule at or after its deletion time.
+func dropDeleted(evs []Event, dels map[uuid.UUID]time.Time) []Event {
+	out := evs[:0:0]
+	for _, e := range evs {
+		if d, ok := dels[e.Member.Rule]; ok && e.Kind == Enter && !e.At.Before(d) {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 // ApplyDeletions drops every Enter of a deleted rule r at or after its deletion time D_r, and adds
-// Delete{r, D_r} for every rule whose D_r is at or before w2.
+// Delete{r, D_r} for every rule whose D_r is at or before w2. The order of evs is kept; the
+// Deletes are appended (the caller sorts).
 func ApplyDeletions(evs []Event, dels map[uuid.UUID]time.Time, w2 time.Time) []Event {
-	return evs
+	out := dropDeleted(evs, dels)
+	rules := make([]uuid.UUID, 0, len(dels))
+	for r := range dels {
+		rules = append(rules, r)
+	}
+	slices.SortFunc(rules, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	for _, r := range rules {
+		if d := dels[r]; !d.After(w2) {
+			out = append(out, Event{Kind: Delete, Member: Member{Rule: r}, At: d})
+		}
+	}
+	return out
 }
