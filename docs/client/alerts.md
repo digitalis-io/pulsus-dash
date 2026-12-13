@@ -245,14 +245,14 @@ chunk: at most `MAX_LEAD_TICKS` = 10 000 ticks, outside `MAX_TICKS`).
 | Piece | What it does |
 |---|---|
 | `leadNeedMs(longestMs, intervalMs)` | the smallest rung of `LEAD_RUNGS_MS` (1 h, 6 h, 1 d, 3 d, 7 d) ≥ the longest window and of at most `MAX_LEAD_TICKS` ticks, else the longest window exactly |
-| `useLeadMs(key, need)` (internal) | per data key the greatest need so far: a shorter window keeps the held lead (no read); the key's first need is taken at once, a greater one after `LEAD_DEBOUNCE_MS` (400 ms) |
+| `useLeadMs(key, need, active)` (internal) | per data key the greatest need so far: a shorter window keeps the held lead (no read); the key's first need is taken at once, a greater one after `LEAD_DEBOUNCE_MS` (400 ms); while the windows build no rule (one being typed) the held lead stays, so the data does not change per keystroke; 0 when the draft is not an SLO burn |
 | `joinLead(d, lead, from, leadMs)` | the window's join with the lead in front: `lead` = the grid ticks from the first at or after from − leadMs to the window's first; each window series' lead from the lead read's series of the same key (NaN where none); lead-only series dropped; SharedArrayBuffers when isolated; `truncated` when either read was |
 | `leadCovers(rule, d)` | `d.lead` ≥ the rule's longest window in ticks (`longestTicks`); true for any other rule |
 
 While the lead does not cover the rule (not read yet, failed or too short, the debounce included)
 `rule` is null and `problem` is `unsupported`, so the drawer says "No backtest for this condition
-yet" and nothing runs a burn rule over too little history. A lead read error is the backtest's
-error. A new lead is new data, so a new engine; a window edit within the held lead is only
+yet" and nothing runs a burn rule over too little history. A failed lead read is the backtest's
+error instead (`status` `error`, no problem). A new lead is new data, so a new engine; a window edit within the held lead is only
 `engine.run` with the new rule (the #673 §4.1a freshness: the figures show as updating until the
 new rule's result arrives).
 
