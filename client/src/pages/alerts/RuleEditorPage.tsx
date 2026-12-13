@@ -132,7 +132,9 @@ export function RuleEditorPage(): JSX.Element {
       </p>
     );
   }
-  if (!isNew && rule.isError) {
+  // Only a failed first load is the page's error: a later read that fails (after a refusal, #672)
+  // keeps the editor and its draft, and says so inline.
+  if (!isNew && rule.isError && rule.data === undefined) {
     const missing = isApiError(rule.error, 'notFound');
     return (
       <EmptyState title={ta(missing ? 'alerts.editor.notFound' : 'alerts.editor.loadFailed')}>
@@ -168,8 +170,12 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     retry: false,
     staleTime: Infinity,
   });
-  const managed = managedLabel((live.data ?? head)?.managedBy);
   const [managedRefused, setManagedRefused] = useState(false);
+  // A refusal as managed locks at once (review r1 #1): the 409 names no source, so until the rule
+  // is read again the lock reads "Managed by its source".
+  const managed =
+    managedLabel((live.data ?? head)?.managedBy) ??
+    (managedRefused ? { text: ta('alerts.managed.other'), propose: false } : null);
   const [draft, setDraft] = useState<RuleDraft>(() => {
     if (initial !== null) return draftFromSpec(initial.spec);
     const d = emptyDraft(tenant, session.defaultTenant, ownerTeamStored());
@@ -640,7 +646,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
         : dirty
           ? ta('alerts.boards.saveFirst')
           : null;
-  const notes = managedRefused ? [managed?.text ?? ta('alerts.managed.other')] : [];
+  const notes = managedRefused && managed !== null ? [managed.text] : [];
   const mod = isApplePlatform(navigator) ? '⌘' : 'Ctrl';
 
   return (
@@ -676,6 +682,11 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
         <div className={cx(styles['managedBanner'])} data-managed-banner="">
           <ManagedBadge label={managed} />
         </div>
+      )}
+      {live.isRefetchError && (
+        <p className={cx(styles['hint'])} role="status" data-reload-failed="">
+          {ta('alerts.editor.reloadFailed')}
+        </p>
       )}
       {(errors.length > 0 || notes.length > 0) && (
         <ErrorSummary

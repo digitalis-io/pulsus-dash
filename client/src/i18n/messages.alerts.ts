@@ -99,6 +99,7 @@ export const alertsMessages = {
   'alerts.editor.notFoundBody':
     'It may have been deleted. The Rules list shows the rules there are.',
   'alerts.editor.loadFailed': 'The rule could not be read',
+  'alerts.editor.reloadFailed': 'The rule could not be read again; your changes are kept.',
   'alerts.editor.cancel': 'Cancel',
   'alerts.editor.save': 'Save rule',
   'alerts.editor.saving': 'Saving…',

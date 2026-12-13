@@ -650,9 +650,11 @@ and Notifications cards are `inert` (`data-managed`, two containers: the Boards 
 the side column); **Save rule** and Mod+S do nothing, **Delete rule…** is disabled; the Boards card
 gets the label as its `blocked` reason (Pin, Detach, Detach all off and described by it) and
 `managed` (Re-sync… off); Compare stays. A `RuleManagedError` from a save, pin, detach or delete
-puts the label's text (until the rule is read again, "Managed by its source") first in the error
-summary (`ErrorSummary`'s `notes`) and invalidates the rule's query, so a rule managed after it was
-opened locks. The pin dialog takes `managedBy`: when managed it shows the banner and Pin is off.
+locks the editor at once from the refusal itself (the 409 names no source, so the lock reads
+"Managed by its source" until the rule is read again), puts that text first in the error summary
+(`ErrorSummary`'s `notes`) and invalidates the rule's query, so the banner then names the source.
+Only a failed first load is the page's error: a later read that fails keeps the editor mounted with
+its draft and its lock, and says "The rule could not be read again; your changes are kept." The pin dialog takes `managedBy`: when managed it shows the banner and Pin is off.
 
 **Rule as YAML.** `RuleYamlCard {head}` (after the Boards card) shows
 `ruleYamlDocument(head.uid, head.folder ?? 'root', head.spec)` in a `<pre>` on the code surface,
