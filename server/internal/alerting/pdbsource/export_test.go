@@ -20,3 +20,29 @@ func (s *Source) BurnLastRead() (int64, string) {
 
 // BurnOverdrafts counts ring and label draws past a read's reservation (tests: always 0).
 func (s *Source) BurnOverdrafts() int64 { return s.burn.overdrafts.Load() }
+
+// SetBurnScoreHook calls f with the bytes counted for the read whenever an answer is scored
+// (tests).
+func (s *Source) SetBurnScoreHook(f func(reserved int64)) {
+	s.burn.mu.Lock()
+	s.burn.scoreHook = f
+	s.burn.mu.Unlock()
+}
+
+// BurnPeak is the most bytes ever counted against the budget (tests).
+func (s *Source) BurnPeak() int64 {
+	s.burn.mu.Lock()
+	defer s.burn.mu.Unlock()
+	return s.burn.peak
+}
+
+// BurnHeld is the sum of the installed buffers' held bytes (tests).
+func (s *Source) BurnHeld() int64 {
+	s.burn.mu.Lock()
+	defer s.burn.mu.Unlock()
+	var n int64
+	for _, b := range s.burn.bufs {
+		n += b.bytes
+	}
+	return n
+}

@@ -114,7 +114,10 @@ type burnState struct {
 	lastSweep time.Time
 	m         burnMetrics
 
-	// The last read's reservation and slot, and draws past a reservation (tests).
+	// The last read's reservation and slot, draws past a reservation, the most bytes ever counted
+	// and a hook called as each answer is scored (tests).
+	peak        int64
+	scoreHook   func(reserved int64)
 	lastReserve int64
 	lastSlot    string
 	overdrafts  atomic.Int64
