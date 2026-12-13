@@ -912,6 +912,37 @@ the lock, and keys are random per submission, so it never meets a batch's key
 (T11-012); the reverse is dropping the table, which loses only the replays of batch keys under 24
 hours old.
 
+## Schema (migration 29)
+
+`server/migrations/00029_incidents.sql` (#678, T11 §4.5, [incident grouping](incidents.md)) adds
+five new, empty tables with their indexes: no lock on an existing table and no backfill (T11-012,
+T11-013), under a 5 s lock timeout.
+
+| Table | Columns and checks |
+|---|---|
+| `org_sequences` | `(org_id, kind)`: `kind` `incident` only, `next` ≥ 1, the next number to hand out (`NextIncidentNumber`: an upsert returning `next − 1`, the row locked to COMMIT) |
+| `incidents` | `(org_id, id)`, `UNIQUE (org_id, number)`: `number` ≥ 1, `title` 1 to 200 characters, `severity` SEV1 to SEV4, `status` `open` or `resolved`, `owner_team_id`, `opened_at`, `last_onset_at`, `last_activity_at`, `resolved_at`; `resolved_at` is set exactly while resolved (CHECK) |
+| `incident_alerts` | `(org_id, incident_id, rule_id, labels_hash)`, `labels_hash` 8 bytes, `entity_key` (not empty; null: no entity), `joined_at`, `last_enter_at`, `active`, `left_at` (set exactly while inactive, CHECK), `sticky` (default false; reserved for T16-012); `(org_id, incident_id)` references `incidents` |
+| `incident_grouper_state` | `org_id` (primary key): `after_id` ≥ 0, `watermark`, `fencing`, `updated_at`, `failed_at`, `gap_until` |
+| `incident_grouper_pending` | `(org_id, event_id)`: `at`, `rule_id`, `labels_hash`, `body` (jsonb) |
+
+| Index | Serves |
+|---|---|
+| `incidents_team_opened` `(org_id, owner_team_id, opened_at)` | per-team incident lists (T11 §4.5) |
+| `incidents_open` `(org_id, last_activity_at) WHERE status = 'open'` | the grouper's load of open incidents |
+| `incidents_resolved` `(org_id, resolved_at) WHERE status = 'resolved'` | the grouper's load of recently resolved incidents |
+| `incident_alerts_entity` `(org_id, entity_key, incident_id) WHERE entity_key IS NOT NULL` | the backtest's history read by entity |
+| `incident_alerts_active` `(org_id, rule_id) WHERE active` | the deleted rules with active alerts |
+
+All five carry the RLS template. `pulsus_app` holds `SELECT, INSERT, UPDATE` on the first four and
+`SELECT, INSERT, DELETE` on `incident_grouper_pending`. The statements are in
+`server/queries/incidents.sql`; the dispatcher's `PruneConsumedEvents` gains the cursor bound and
+`LockGrouperState` and `MarkGrouperFailed` come with it (`server/queries/dispatch.sql`). A schema-28
+binary serves schema 29: it never reads or writes the new tables, and its prune ignores the
+cursor, which only matters for events older than the 7-day keep (`TestIncidentsOldBinary`, `make
+itest-old-binary`). There is no Down section (T11-012); the reverse is dropping the five tables,
+which loses the incidents and the grouper's state (a new grouper starts from the retained outbox).
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):

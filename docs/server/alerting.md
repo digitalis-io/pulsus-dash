@@ -7,7 +7,8 @@ the delivery engine (#572), the contact points API (#600), notification template
 push body and its compact link (#630 part A), the
 alert state and history API (#576 part A), the pipeline watchdog with its meta-alerts (#577
 part A), notification rate limits and digests (#633), and the backtest routes with the TS core
-twin (#578), which the alert window draws on the panel's chart (#673, client only). The user's view is
+twin (#578), which the alert window draws on the panel's chart (#673, client only), and incident
+grouping with the backtest's incident history (#678). The user's view is
 [Alerting](../user/alerting.md); the operator's is [Operating alerting](../operations/alerting.md).
 
 Design: [07](../../designs/product/07-alerting.md),
@@ -31,6 +32,7 @@ Design: [07](../../designs/product/07-alerting.md),
 | 5 | [Alert query source](alert-query-source.md) | what a tick sends to PulsusDB, variables and fan-out, result mapping, the alerting lane, the SLO burn buffer, its budget and slots | `internal/alerting/pdbsource` |
 | 6 | [Secret store](secrets.md) | the write-only store of contact point secrets: KEK, DEKs, `ApplyAll`, `GetForUse`, `UseAll`, `SendError` | `internal/secrets` |
 | 6a | [Contact points API](contact-points.md) | contact points, write-only secret slots, the six routes, the test send and its deadline | `internal/alerting/contacts`, `internal/gateway` |
+| 6a2 | [Incident grouping](incidents.md) | the grouper after the evaluator: the score, the watermark and late events, deletions, the prune's cursor bound and the 14-day cap, the recovery, the backtest's incident history | `internal/alerting/incidents` |
 | 6b | [Alert dispatcher](alert-dispatcher.md) | episodes, groups and deadlines, the decision table, nflog lineages, the revision triggers, the interim route, routing: copies, the cutover, the routed flush, the dispatch guard; the payload | `internal/alerting/dispatch` |
 | 6c | [Notification templates](templates.md) | the in-house template executor, budgets, the data model, the defaults, the push, rendering and finishing, overrides, the preview route | `internal/gotmpl`, `internal/notify/templates`, `internal/gateway` |
 | 6c2 | [Push links](alert-links.md) | the push's compact Alert Lens link: format, fixed window, budget, the rule-less pushes, the `/a/` redirect and its permission | `internal/notify/pushlink`, `internal/gateway` |
@@ -49,7 +51,7 @@ Design: [07](../../designs/product/07-alerting.md),
 
 Operations: [Operating alerting](../operations/alerting.md), the [KEK runbook](../operations/secrets-kek.md)
 and [Deploying Pulsus Dash](../operations/deploy.md#alerting-leader-and-poolers). The tables are in
-[Server database](database.md), migrations 7 to 23.
+[Server database](database.md), migrations 7 to 29.
 
 ## From a rule to a webhook
 
@@ -113,7 +115,10 @@ stamped with the organisation's [retention class](retention.md) (migration 25).
 | `alert_instances` | 9, 23 | live state per rule × series label set, with `eval_state` for takeover; `episode` (bumped by a trigger at every state change) and `acked_episode` (23); triggers NOTIFY `dash_alert_feed` on every change | evaluator (fenced; it deletes Normal rows only); the ack columns are the API's (#576, #640), written unfenced by any replica | template |
 | `alert_ack_seq`, `alert_ack_log` | 23 | the organisation's commit-ordered ack seq and prune watermark; one row per ack and unack, 7 days, pruned as a prefix | the ack (any replica); the daily prune | template |
 | `alert_transitions` | 9 | every state or flag change, monthly partitions per retention class, 13 months by default | evaluator (fenced); an ack's human flag row (unfenced, `fencing` 0, the actor) | template + `alert_history` floor |
-| `alert_events` | 9, 13 | the outbox, unique `idem_key`; `visible_at` (13) | evaluator (fenced); an ack's `flag` event (fencing NULL); consumed by the dispatcher (ack events unfolded) | template |
+| `alert_events` | 9, 13 | the outbox, unique `idem_key`; `visible_at` (13) | evaluator (fenced); an ack's `flag` event (fencing NULL); consumed by the dispatcher (ack events unfolded); read by the grouper, whose cursor bounds the prune (#678) | template |
+| `org_sequences` | 29 | the organisation's `INC-n` counter (`kind` `incident`) | the grouper (fenced) | template |
+| `incidents`, `incident_alerts` | 29 | incidents (number, title, severity, status, owner team, start, last onset and activity, end) and their alerts (entity, join, last Enter, active, leave, `sticky`) | the grouper (fenced) | template |
+| `incident_grouper_state`, `incident_grouper_pending` | 29 | per organisation the grouper's cursor, watermark, `failed_at` and `gap_until`; the events held until the watermark passes them | the grouper (fenced); the outbox prune sets `failed_at` | template |
 | `rule_eval_stats` | 9 | per rule and hour: evals, errors, late, missed, durations, missed ranges; daily partitions per retention class, 30 days | evaluator (fenced) | template + `eval_health` floor |
 | `data_keys` | 10 | per-organisation data keys wrapped by the KEK | secret store | template |
 | `secrets` | 10, 11 | sealed values owned by a contact point or an organisation | secret store | template |
@@ -170,7 +175,7 @@ and with their exact rules in the [server configuration table](README.md#configu
 | Routing, grouping and per-route timings | [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
 | Acks, the live feed, MTTA and replay (`state-at`) | [#640](https://github.com/digitalis-io/pulsus-dash/issues/640) (#576 part B) |
 | The alert pack (self-alerts on leader and clock problems) | [#659](https://github.com/digitalis-io/pulsus-dash/issues/659) |
-| Incident grouping and the backtest's incident source (the backtest answers no incident history until then) | [#678](https://github.com/digitalis-io/pulsus-dash/issues/678) |
+| The incident origin term, merges, roles and topology hops; routing by incident (one page per incident); the incident list, detail, feed rows, human merge and split, and `INV-n` (follow-ups of [#678](https://github.com/digitalis-io/pulsus-dash/issues/678); [incident grouping](incidents.md#not-built-yet)) | epic [#12](https://github.com/digitalis-io/pulsus-dash/issues/12) |
 | Link states, drift and re-sync | [#579](https://github.com/digitalis-io/pulsus-dash/issues/579) |
 | Leader-kill chaos gate and capacity bench | [#591](https://github.com/digitalis-io/pulsus-dash/issues/591) |
 | Leader yield on a PulsusDB partition | [#593](https://github.com/digitalis-io/pulsus-dash/issues/593) |

@@ -297,8 +297,11 @@ closes the group. Flushes after the window's end are not counted.
 - A NaN sample is a gap (noSeries), not a NaN value.
 - Instances are never deleted (the evaluator deletes idle ones after 15 minutes).
 - No silences, maintenance windows or incident grouping act on the pages.
-- Until incident grouping exists (#678) the history is unavailable, so `matched`, `incidents` and
-  `medianLeadMs` are null.
+- The history comes from the server's incidents ([incident grouping](../server/incidents.md), #678):
+  alerts on one `entity_id` whose onsets chain within 10 minutes form one incident, which appears
+  about 2 minutes after its onset; history starts when grouping started. While the grouper is
+  recovering from a lost outbox, or for a window starting before its gap, the history is
+  unavailable and `matched`, `incidents` and `medianLeadMs` are null.
 - At most 50 000 ticks and 500 series: about 173 MB at 500 × 43 201 ticks, twice that with a
   change condition's past.
 - The threshold, absence and SLO burn kinds have a core rule (`fromSpec`); anomaly and composite

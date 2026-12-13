@@ -70,6 +70,7 @@ flowchart LR
 | Evaluator | the leader only | runs each rule's newest due tick, asks PulsusDB, steps every alert instance and commits state, transitions and outbox events in **fenced** transactions ([evaluator](../server/alert-evaluator.md)) |
 | Query source | the leader only | plans each rule like a board panel and sends instant queries to PulsusDB in the alerting lane ([query source](../server/alert-query-source.md)). Read-only: PulsusDB needs no write access for alerting |
 | Outbox | Postgres | `alert_events`: one row per notifiable change, written in the same transaction as the state |
+| Incident grouper | the leader only, after the evaluator in the same pass, delivery enabled or not | groups alerts on the same `entity_id` whose onsets chain within 10 minutes into incidents (`INC-n`), about 2 minutes after onset, in fenced transactions; feeds the backtest's recall and lead time ([incident grouping](../server/incidents.md)) |
 | Dispatcher | the leader only, after the evaluator in the same pass | folds outbox events into episodes, keeps one group per rule, decides each group's deadline (10 s after the first firing became visible, then every 5 min, a repeat after 4 h) and records each notification in `nflog` with its delivery jobs, all in fenced transactions; sends to the organisation's **default contact point** ([alert dispatcher](../server/alert-dispatcher.md)). Off with `alerting.delivery.enabled: false` |
 | Delivery workers | every replica | claim jobs from `delivery_jobs` per organisation, render and store the body once, send it, record every attempt ([alert delivery](../server/alert-delivery.md)) |
 | Egress client | every replica | the only way out for deliveries: refuses private, loopback, link-local and cluster addresses, follows no redirect, uses no proxy ([egress](../server/egress.md)) |
@@ -403,6 +404,12 @@ every replica reports the same values whatever its own clock; alert on `max`.
 | `dash_alerting_outbox_oldest_pending_seconds` | gauge | age of the oldest of them since it became visible |
 | `dash_alerting_delivery_jobs_pending` | gauge | unfinished delivery jobs |
 | `dash_alerting_delivery_oldest_due_seconds` | gauge | how long the oldest due unfinished job has waited (0 while none is due) |
+| `dash_alerting_incident_grouper_lag_seconds` | gauge | age of the oldest transition event the incident grouper has not read (above its cursor), over every organisation; about 2 minutes when healthy ([incident grouping](#incident-grouping)) |
+
+The incident grouper registers two counters on every replica (only the leader's move):
+`dash_alerting_incidents_opened_total` (incidents opened) and
+`dash_alerting_incident_grouper_failed_total{reason}` (`decode`: an outbox event body skipped;
+`tx`: an organisation visit rolled back and retried next pass).
 
 ### Delivery and dispatch
 
@@ -484,6 +491,8 @@ Alert on the metrics; the logs and tables in the third column find the cause
 | Heartbeat (the external receiver) | the receiver's own alarm: no Watchdog notification for its period (60 s) plus its grace (2 min) | [heartbeat runbook](#heartbeat-runbook) |
 | Heartbeat ticks stale | `sum(increase(dash_alerting_heartbeat_enqueued_total{outcome=~"stale\|no_destination"}[15m])) > 0`, or `max(dash_alerting_heartbeat_age_seconds) > 60` | `alerting_heartbeat_stale`, `alerting_heartbeat_commit_failed`; `pipeline.heartbeat.blocked` in the status |
 | Deployment heartbeat not provisioned | `max(dash_alerting_heartbeat_deployment{state=~"pending\|conflict"}) > 0` for 10 min | `pipeline.deploymentHeartbeat` in the status; `alerting_deployment_heartbeat_failed` (reason `egress`, `kek` or `db`), `alerting_deployment_heartbeat_conflict` |
+| Incident grouping behind | `max(dash_alerting_incident_grouper_lag_seconds) > 600` for 10 min, or `sum(increase(dash_alerting_incident_grouper_failed_total{reason="tx"}[15m])) > 3` | `alerting_incident_grouper_failed`; [incident grouping](#incident-grouping). Left for days, the outbox prune passes the grouper's cursor at 14 days |
+| Incident history lost | any `alerting_incident_grouper_pruned` log line (error) | [incident grouping](#incident-grouping): the grouper recovers on its next visit |
 | Dispatch behind | `max(dash_alerting_outbox_oldest_pending_seconds) > 60` | unconsumed `alert_events` ([nothing is sent](#nothing-is-sent)) |
 | Notifications with nowhere to go | `sum(increase(dash_alerting_dispatch_skipped_total[15m])) > 0` | `alerting_dispatch_no_receiver` (hourly per organisation) |
 | Dispatcher failing | `sum(increase(dash_alerting_dispatch_failed_total[15m])) > 0` | `alerting_dispatch_failed` with `stage` |
@@ -927,6 +936,39 @@ SELECT at, job_id, status, error_class, error FROM notification_deliveries
 WHERE contact_point_id = '<id>' AND error_class IN ('redaction', 'redaction_unavailable') ORDER BY at DESC LIMIT 20;
 ```
 
+### Incident grouping
+
+The [grouper](../server/incidents.md) runs on the leader after the evaluator, delivery enabled or
+not. It folds each transition about 2 minutes (the lateness bound L) after its time, so
+`dash_alerting_incident_grouper_lag_seconds` sits near 120 while healthy and grows only when no
+leader runs or a visit keeps failing.
+
+- **Lag growing.** Check that a leader exists ([no leader](#no-leader-or-leadership-flapping)) and
+  look for `alerting_incident_grouper_failed` (`stage`, `org`, `error`): a visit that rolls back
+  is retried every pass; `dash_alerting_incident_grouper_failed_total{reason="tx"}` counts them. A
+  fenced visit (a takeover) is not a failure.
+- **Decode failures.** `alerting_incident_grouper_decode` and `{reason="decode"}` name an outbox
+  event whose body could not be read; it is skipped, the cursor passes it, and grouping goes on.
+- **The outbox prune.** The daily prune keeps every consumed transition event the grouper has not
+  read. If one is older than 14 days (the 7-day keep plus 7 days), the prune logs
+  `alerting_incident_grouper_pruned` at error, marks the grouper failed (`failed_at` in
+  `incident_grouper_state`) and deletes past the cursor. While it is marked, the backtest shows no
+  incident history.
+- **Recovery.** The grouper's next visit recovers by itself (`alerting_incident_grouper_recovered`,
+  warn): open incidents end at `failed_at`, every alert still firing starts a new incident at its
+  current episode, nothing older is replayed, and `gap_until` is set to the recovery time. The
+  backtest then answers `available: false` for windows starting before `gap_until` and normally
+  after it. Nothing needs doing; find out why the grouper stopped (no leader for days, a visit
+  failing every pass).
+
+To look at it, as in [looking at the tables](#looking-at-the-tables):
+
+```sql
+SELECT after_id, watermark, failed_at, gap_until, updated_at FROM incident_grouper_state;
+SELECT count(*) FROM incident_grouper_pending;
+SELECT number, status, severity, opened_at, resolved_at FROM incidents ORDER BY number DESC LIMIT 20;
+```
+
 ### Retention
 
 An organisation's alert history is kept 13 months unless it chooses 3, 6, 25 or 37
@@ -1107,6 +1149,17 @@ stays open:
 SELECT pid, state, xact_start, left(query, 120) AS query FROM pg_stat_activity
 WHERE datname = current_database() AND xact_start < now() - interval '10 seconds' ORDER BY xact_start;
 ```
+
+## Upgrading to schema 29
+
+Migration 29 adds the incident tables (#678): `org_sequences`, `incidents`, `incident_alerts`,
+`incident_grouper_state` and `incident_grouper_pending`, new and empty, under a 5 s lock timeout.
+Run `pulsus-dash migrate` with the new binary, then roll the replicas. A schema-28 replica never
+reads or writes them; while it leads, nothing groups, and the first new leader groups the retained
+outbox (about 7 days) from the start. A schema-28 replica's daily prune ignores the grouper's
+cursor, which only deletes events past the 7-day keep. A rollback is safe.
+`TestIncidentsOldBinary` (`make itest-old-binary`) holds the previous release's readiness and
+evaluation on schema 29.
 
 ## Upgrading to schema 28
 
