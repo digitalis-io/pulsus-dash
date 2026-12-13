@@ -932,4 +932,55 @@ describe('managed rules (#672 §4.3, ALR-103, T11-019)', () => {
       );
     });
   });
+
+  /** The editor of a rule whose save is refused as managed; reads after the first answer `later`. */
+  async function refusedManaged(later: () => Promise<AlertRule>) {
+    const api = new StubApi();
+    const r = await api.createAlertRule(SPEC);
+    const get = api.getAlertRule.bind(api);
+    let reads = 0;
+    vi.spyOn(api, 'getAlertRule').mockImplementation((uid, signal) => {
+      reads += 1;
+      return reads === 1 ? get(uid, signal) : later();
+    });
+    vi.spyOn(api, 'saveAlertRule').mockRejectedValue(new RuleManagedError());
+    const opened = open(`/t/demo/alerts/rules/${r.uid}?from=now-1h&to=now&refresh=off`, api);
+    const title = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Title' });
+    await opened.user.type(title, '!');
+    await opened.user.click(screen.getByRole('button', { name: /^Save rule/ }));
+    return { ...opened, reads: () => reads };
+  }
+
+  it('a managed 409 locks the editor at once (review r1 #1)', async () => {
+    // The read after the refusal never answers: the lock comes from the refusal itself.
+    const { reads } = await refusedManaged(() => new Promise<AlertRule>(() => undefined));
+    await waitFor(() => {
+      expect(document.querySelector('[data-managed-badge]')).toHaveTextContent(
+        'Managed by its source',
+      );
+    });
+    const title = screen.getByRole<HTMLInputElement>('textbox', { name: 'Title' });
+    expect(title.closest('[inert]')).not.toBeNull();
+    expect(title.value).toBe(`${SPEC.title}!`);
+    expect(screen.getByRole('button', { name: /^Save rule/ })).toBeDisabled();
+    expect(document.querySelector('[data-error-summary]')).toHaveTextContent(
+      'Managed by its source',
+    );
+    expect(reads()).toBeGreaterThan(1);
+  });
+
+  it('a failed read after a managed 409 keeps the editor, the draft and the lock (review r1 #1)', async () => {
+    await refusedManaged(() => Promise.reject(new ApiError('unavailable', 'down')));
+    expect(
+      await screen.findByText('The rule could not be read again; your changes are kept.'),
+    ).toBeInTheDocument();
+    const title = screen.getByRole<HTMLInputElement>('textbox', { name: 'Title' });
+    expect(title.value).toBe(`${SPEC.title}!`);
+    expect(title.closest('[inert]')).not.toBeNull();
+    expect(document.querySelector('[data-managed-badge]')).toHaveTextContent(
+      'Managed by its source',
+    );
+    expect(screen.queryByText('The rule could not be read')).toBeNull();
+    expect(screen.getByRole('button', { name: /^Save rule/ })).toBeDisabled();
+  });
 });
