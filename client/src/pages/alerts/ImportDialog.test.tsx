@@ -205,4 +205,23 @@ describe('Rules room import (#682 §4.5, ALR-103)', () => {
     expect(await screen.findByText('Imported 2 rules.')).toBeInTheDocument();
     expect(signal?.aborted ?? false).toBe(false);
   });
+
+  it('a read still pending when the dialog closes starts no dry run (review r2 #2)', async () => {
+    const api = new StubApi();
+    const imported = vi.spyOn(api, 'importAlertRules').mockResolvedValue(report(PREVIEW));
+    let resolve: (t: string) => void = () => undefined;
+    const read = new Promise<string>((r) => {
+      resolve = r;
+    });
+    const f = new File(['x'], 'slow.yaml', { type: 'application/yaml' });
+    Object.defineProperty(f, 'text', { value: () => read });
+    const { user, dialog } = await openAndChoose(api, f);
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Import rules' })).not.toBeInTheDocument();
+    });
+    resolve(YAML);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(imported).not.toHaveBeenCalled();
+  });
 });
