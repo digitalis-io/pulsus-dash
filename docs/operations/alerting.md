@@ -1047,7 +1047,8 @@ without a table rewrite under a 5 s lock timeout. Run `pulsus-dash migrate` with
 then roll the replicas. A schema-27 replica neither reads nor writes the column (its inserts take
 the default) and never restores a rule, so the two serve side by side; during the roll an old
 leader's ticks are not epoch-checked, which only matters for a restore, a new-binary route. A
-rollback is safe.
+rollback is safe. `TestRuleEpochOldBinary` (`make itest-old-binary`) holds the previous release's
+rule create, pause, delete, read and list against schema 28 and a restore by this one.
 
 ## Upgrading to schema 26
 
