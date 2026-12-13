@@ -10,6 +10,7 @@ import {
   pick,
   randomData,
   randomRule,
+  synthBacktest,
   type Rng,
 } from '../../test/backtestSynth';
 import { figures, type FiguresContext } from '../core/figures';
@@ -83,9 +84,7 @@ describe('sharded backtest (#673 §3.1)', () => {
           if (p === undefined) throw new Error('no shard');
           return simulateShard(p, { id: 'draft', rule: r }, range, new ShardCache());
         });
-        expect(mergeFigures(parts, d, ctx), `case ${String(c)} shards ${String(k)}`).toEqual(
-          want,
-        );
+        expect(mergeFigures(parts, d, ctx), `case ${String(c)} shards ${String(k)}`).toEqual(want);
         compared++;
       }
     }
@@ -93,22 +92,22 @@ describe('sharded backtest (#673 §3.1)', () => {
   });
 
   it('reuse parity', () => {
-    const rng = mulberry32(5_780);
-    const d = randomData(rng);
+    // Series around different levels, so a threshold outside a series' band leaves it alone.
+    const d = synthBacktest(673, 6, 600);
     const rs = ranges(d, Math.min(3, d.series.length));
     const ps = prepared(d, rs);
     const none = { value: 0, low: 0, high: 0, by: 0, percent: false, overMs: 0 };
     const rules: ((x: number) => CoreRule)[] = [
-      (x) => coreRule({ forMs: 120_000, cond: { ...none, type: 'threshold', op: 'above', value: x } }),
-      (x) => coreRule({ cond: { ...none, type: 'threshold', op: 'below', value: x } }),
       (x) =>
-        coreRule({ cond: { ...none, type: 'range', op: 'outside', low: x / 2, high: x + 1 } }),
+        coreRule({ forMs: 120_000, cond: { ...none, type: 'threshold', op: 'above', value: x } }),
+      (x) => coreRule({ cond: { ...none, type: 'threshold', op: 'below', value: x } }),
+      (x) => coreRule({ cond: { ...none, type: 'range', op: 'outside', low: x / 2, high: x + 1 } }),
     ];
     let reused = 0;
     for (const make of rules) {
       const caches = rs.map(() => new ShardCache());
       for (let k = 0; k < 30; k++) {
-        const rule = make(k * 0.37);
+        const rule = make(10 + k * 2.5);
         rs.forEach((range, i) => {
           const p = ps[i];
           const cache = caches[i];

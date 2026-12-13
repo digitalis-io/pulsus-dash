@@ -45,7 +45,7 @@ export interface SimResult {
 
 /** JSON with object keys sorted (NaN and ±Infinity as null, as JSON writes them). */
 function canonical(v: unknown): string {
-  if (v === null || typeof v !== 'object') return JSON.stringify(v) ?? 'null';
+  if (v === null || typeof v !== 'object') return v === undefined ? 'null' : JSON.stringify(v);
   if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
   const o = v as Record<string, unknown>;
   return `{${Object.keys(o)

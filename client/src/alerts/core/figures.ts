@@ -20,7 +20,7 @@
  * The window is the data's ticks: [startMs, startMs + n × stepMs).
  */
 import type { BacktestData, Simulation } from './simulate';
-import type { State, Transition } from './types';
+import type { State } from './types';
 
 /** A past incident; `endMs` null while open. */
 export interface BacktestIncident {
@@ -113,6 +113,22 @@ export function figures(s: Simulation, d: BacktestData, ctx: FiguresContext): Fi
     if (open !== null)
       spans.push({ series: run.series, from: Math.max(open, d.startMs), to: windowEnd });
   }
+  return figuresOf(markers, spans, d, ctx, (routing) => pages(s, d, routing, windowEnd));
+}
+
+/**
+ * The figures of the firings `markers` and `spans` (in run order) whose notifications page as
+ * `pagesIn` counts them under a routing: what `figures` and a sharded run's merge share (#673
+ * §3.1).
+ */
+export function figuresOf(
+  markers: readonly { readonly series: number; readonly t: number }[],
+  spans: readonly Span[],
+  d: BacktestData,
+  ctx: FiguresContext,
+  pagesIn: (routing: Routing) => number,
+): Figures {
+  const windowEnd = d.startMs + d.n * d.stepMs;
   const base = { fired: markers.length, markers, spans };
   const routing = ctx.routing;
   let pagesPerMonth: number | null = 0;
@@ -120,7 +136,7 @@ export function figures(s: Simulation, d: BacktestData, ctx: FiguresContext): Fi
     pagesPerMonth =
       routing === null
         ? null
-        : Math.round((pages(s, d, routing, windowEnd) * MONTH_MS * 10) / (d.n * d.stepMs)) / 10;
+        : Math.round((pagesIn(routing) * MONTH_MS * 10) / (d.n * d.stepMs)) / 10;
   }
   const h = ctx.history;
   if (!h.available) {
@@ -173,6 +189,16 @@ function median(xs: readonly number[]): number | null {
 }
 
 /**
+ * Every outbox record in tick order, each tick's in run order: its time, its member (any id
+ * unique to the instance) and whether the member is active after it (firing, nodata or error).
+ */
+export interface OutboxEvents {
+  readonly t: Float64Array;
+  readonly member: Int32Array;
+  readonly active: Uint8Array;
+}
+
+/**
  * The pages every group would have sent in the window. The outbox records of every instance are
  * put in tick order once (a counting sort by tick: every record is at a tick), then handed to the
  * groups of their instance.
@@ -192,7 +218,8 @@ function pages(s: Simulation, d: BacktestData, routing: Routing, windowEnd: numb
   }
   for (let k = 1; k < starts.length; k++) starts[k] = (starts[k] ?? 0) + (starts[k - 1] ?? 0);
   const member = new Int32Array(total);
-  const recs: Transition[] = new Array<Transition>(total);
+  const t = new Float64Array(total);
+  const active = new Uint8Array(total);
   s.runs.forEach((run, m) => {
     for (const r of run.records) {
       if (!r.outbox) continue;
@@ -200,19 +227,30 @@ function pages(s: Simulation, d: BacktestData, routing: Routing, windowEnd: numb
       const at = starts[k] ?? 0;
       starts[k] = at + 1;
       member[at] = m;
-      recs[at] = r;
+      t[at] = r.t;
+      active[at] = ACTIVE.has(r.to) ? 1 : 0;
     }
   });
-  const lists: number[][] = routing.groups.map(() => []);
   const groupsOf = s.runs.map(
     (run) => routing.seriesGroups[run.series < 0 ? d.series.length : run.series] ?? [],
   );
-  for (let e = 0; e < total; e++) {
-    for (const g of groupsOf[member[e] ?? 0] ?? []) lists[g]?.push(e);
+  return pagesOf({ t, member, active }, (m) => groupsOf[m] ?? [], routing, windowEnd);
+}
+
+/** The pages of the outbox events `ev`, each member's groups `groupsOf(member)`. */
+export function pagesOf(
+  ev: OutboxEvents,
+  groupsOf: (member: number) => readonly number[],
+  routing: Routing,
+  windowEnd: number,
+): number {
+  const lists: number[][] = routing.groups.map(() => []);
+  for (let e = 0; e < ev.t.length; e++) {
+    for (const g of groupsOf(ev.member[e] ?? 0)) lists[g]?.push(e);
   }
   let n = 0;
   routing.groups.forEach((g, gi) => {
-    n += groupPages(g, lists[gi] ?? [], member, recs, windowEnd);
+    n += groupPages(g, lists[gi] ?? [], ev, windowEnd);
   });
   return n;
 }
@@ -226,9 +264,8 @@ interface GroupState {
 }
 
 /** A member's outbox record: the active set, opening the group or marking it dirty (§4.4). */
-function applyRecord(st: GroupState, g: Group, m: number, r: Transition): void {
+function applyRecord(st: GroupState, g: Group, m: number, t: number, now: boolean): void {
   const was = st.active.size;
-  const now = ACTIVE.has(r.to);
   if (st.active.has(m) === now) return;
   if (now) st.active.add(m);
   else st.active.delete(m);
@@ -236,7 +273,7 @@ function applyRecord(st: GroupState, g: Group, m: number, r: Transition): void {
     st.dirty = true;
   } else if (was === 0) {
     st.open = true;
-    st.flushAt = r.t + g.waitMs;
+    st.flushAt = t + g.waitMs;
     st.dirty = true;
   }
 }
@@ -245,22 +282,22 @@ function applyRecord(st: GroupState, g: Group, m: number, r: Transition): void {
 function groupPages(
   g: Group,
   events: readonly number[],
-  member: Int32Array,
-  recs: readonly Transition[],
+  ev: OutboxEvents,
   windowEnd: number,
 ): number {
   const st: GroupState = { active: new Set(), open: false, dirty: false, flushAt: 0 };
   let lastPage = -Infinity;
   let n = 0;
   let e = 0;
-  const at = (k: number): Transition | undefined => {
+  const at = (k: number): number | undefined => {
     const x = events[k];
-    return x === undefined ? undefined : recs[x];
+    return x === undefined ? undefined : ev.t[x];
   };
   const apply = (k: number): void => {
     const x = events[k];
-    const r = at(k);
-    if (x !== undefined && r !== undefined) applyRecord(st, g, member[x] ?? 0, r);
+    if (x !== undefined) {
+      applyRecord(st, g, ev.member[x] ?? 0, ev.t[x] ?? 0, ev.active[x] === 1);
+    }
   };
   for (;;) {
     if (!st.open) {
@@ -268,7 +305,7 @@ function groupPages(
       apply(e++);
       continue;
     }
-    for (let r = at(e); r !== undefined && r.t <= st.flushAt; r = at(++e)) apply(e);
+    for (let t = at(e); t !== undefined && t <= st.flushAt; t = at(++e)) apply(e);
     if (st.flushAt >= windowEnd) return n;
     if (st.active.size > 0 && (st.dirty || st.flushAt - lastPage >= g.repeatMs)) {
       n++;
@@ -283,7 +320,7 @@ function groupPages(
     // interval has passed; the flushes between them change nothing.
     const iv = g.intervalMs;
     st.flushAt += iv;
-    const next = at(e)?.t ?? Infinity;
+    const next = at(e) ?? Infinity;
     const k = Math.min(
       Math.ceil((next - st.flushAt) / iv),
       Math.ceil((lastPage + g.repeatMs - st.flushAt) / iv),
