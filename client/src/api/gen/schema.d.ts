@@ -4778,7 +4778,10 @@ export interface operations {
     };
     createAlertRule: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description true creates the rule paused (#627): no query runs and no notification is sent until it is resumed; false or absent: live. One write: the rule row paused, an open pause span and one alert_rule.create event (no alert_rule.pause). The Idempotency-Key's request hash binds the flag, so the same key with the other flag is 422 */
+                paused?: "true" | "false";
+            };
             header?: {
                 /** @description One key per draft, the same on every retry: 1 to 255 characters from U+0021 to U+007E, sent once */
                 "Idempotency-Key"?: string;
@@ -4807,7 +4810,7 @@ export interface operations {
                     "application/json": components["schemas"]["AlertRule"];
                 };
             };
-            /** @description Invalid request or rule (fields), or an invalid Idempotency-Key (hint reason idempotency_key_invalid) */
+            /** @description Invalid request or rule (fields), an invalid paused (rules.paused.invalid at /paused: a value other than true or false, or the parameter twice), or an invalid Idempotency-Key (hint reason idempotency_key_invalid) */
             400: {
                 headers: {
                     [name: string]: unknown;
