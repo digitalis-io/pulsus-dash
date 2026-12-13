@@ -1,0 +1,46 @@
+/*
+ * Drag-to-create's layer (#673 §4.5): over the whole chart host, taking no pointer input itself;
+ * its display handles show on the panel's hover and on focus, and stay while it asks.
+ */
+.layer {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+:global([data-panel-id]:hover) .layer,
+.layer:focus-within,
+.asking {
+  opacity: 1;
+}
+
+.plotBox {
+  position: absolute;
+  pointer-events: none;
+}
+
+.anchor {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: calc(var(--space-16) * 5);
+  padding: var(--space-2);
+  outline: none;
+}
+
+.reason {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}

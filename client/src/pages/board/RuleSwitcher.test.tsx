@@ -12,11 +12,10 @@ import { RuleSwitcher } from './RuleSwitcher';
 
 afterEach(cleanup);
 
-const rule = (uid: string, title: string): PanelRule =>
-  ({
-    rule: { uid, title, severity: 'SEV2', state: 'normal' } as unknown as AlertRuleOverlay,
-    panel: { panel: 'p-1', refs: ['A'], link: { state: 'inSync' } },
-  }) as PanelRule;
+const rule = (uid: string, title: string): PanelRule => ({
+  rule: { uid, title, severity: 'SEV2', state: 'normal' } as unknown as AlertRuleOverlay,
+  panel: { panel: 'p-1', refs: ['A'], link: { state: 'inSync' } },
+});
 
 function mount(o: { dirty?: boolean; frozen?: boolean } = {}) {
   const open = vi.fn<AlertAuthoring['open']>();
@@ -49,14 +48,14 @@ function mount(o: { dirty?: boolean; frozen?: boolean } = {}) {
 }
 
 const pick = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
-  await user.click(screen.getByRole('button', { name: /^Rule/ }));
+  await user.click(screen.getByRole('button', { name: /Rule$/ }));
   await user.click(await screen.findByRole('option', { name }));
 };
 
 describe('rule switcher (#673 §4.3)', () => {
   it('switcher', async () => {
     const clean = mount();
-    await clean.user.click(screen.getByRole('button', { name: /^Rule/ }));
+    await clean.user.click(screen.getByRole('button', { name: /Rule$/ }));
     const names = (await screen.findAllByRole('option')).map((o) => o.textContent);
     expect(names).toEqual(expect.arrayContaining(['Slow p99', 'Errors high']));
     await clean.user.click(screen.getByRole('option', { name: 'Errors high' }));
@@ -75,6 +74,6 @@ describe('rule switcher (#673 §4.3)', () => {
     cleanup();
 
     mount({ frozen: true });
-    expect(screen.getByRole('button', { name: /^Rule/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Rule$/ })).toBeDisabled();
   });
 });

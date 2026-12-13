@@ -570,6 +570,19 @@ const message = (state: PanelState, text: string): PanelView => ({
 });
 
 /**
+ * A series result drawn as a line or bars with a panel's vis (its unit, style, axes, fields and
+ * display thresholds), as the panel would draw it: the backtest chart (#673 §4.2a).
+ */
+export function seriesFrameView(
+  kind: 'line' | 'bars',
+  r: ExploreResult,
+  panelVis: DataPanelSpec['vis'],
+  title: string,
+): PanelView {
+  return frameView(kind, r, false, panelVis, title);
+}
+
+/**
  * The frame of `r` drawn as `chosen`, or the notice it has (PromQL's rows, §4.2), in the panel's
  * units resolved on `chosen` (T22-015).
  */

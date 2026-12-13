@@ -38,7 +38,7 @@ function mount(panel: DataPanelSpec, o: { saved?: boolean; editing?: boolean } =
   const before = structuredClone(panel);
   render(
     <AlertAuthoringContext.Provider value={authoring}>
-      <div style={{ position: 'relative' }}>
+      <div>
         <ThresholdDragLayer
           panel={panel}
           summary={summaryOf(0, 3)}

@@ -359,6 +359,7 @@ pub mod radius {
 }
 
 pub mod opacity {
+    pub const ALERT_BAND: f32 = 0.14;
     pub const AREA: f32 = 0.28;
     pub const CHART_AREA: f32 = 0.18;
     pub const CHIP: f32 = 0.12;
@@ -383,6 +384,7 @@ pub mod opacity {
     pub const TINT_GLOW_LIGHT: f32 = 0.1;
     pub const TINT_HEADER: f32 = 0.12;
     pub const TINT_HEADER_LIGHT: f32 = 0.08;
+    pub const UPDATING: f32 = 0.45;
     pub const WATERFALL_LANE: f32 = 0.62;
 }
 

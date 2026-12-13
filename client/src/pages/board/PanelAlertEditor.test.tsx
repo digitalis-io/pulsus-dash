@@ -587,18 +587,25 @@ describe('the backtest in the drawer (#673 §4.1–§4.3; ALR-095, ALR-011, T16 
         Promise.resolve(stubBacktestChunk(req, 0, [{ pod: 'a' }], (_s, t) => valueAt(t))),
       );
     const engine = fakeEngine();
-    const view = await renderEditor({ kind: 'edit', panelId: 'p-1', uid: r.uid }, {
-      api,
-      engine,
-      src: SRC_S,
-    });
+    const view = await renderEditor(
+      { kind: 'edit', panelId: 'p-1', uid: r.uid },
+      {
+        api,
+        engine,
+        src: SRC_S,
+      },
+    );
     await waitFor(() => {
       expect(engine.frames.length).toBeGreaterThan(0);
     });
     act(() => {
       engine.frames.at(-1)?.emit('a11y', summaryOf(0, 3, NOW - 7 * 1_440 * MIN, NOW));
     });
-    const figure = (name: RegExp) => within(view.dialog).getByText(name);
+    const figure = (name: RegExp) => {
+      const box = view.dialog.querySelector<HTMLElement>('[data-backtest-figures]');
+      if (box === null) throw new Error('no figures');
+      return within(box).getByText(name);
+    };
     return { ...view, uid: r.uid, version: r.version, chunks, engine, figure };
   }
 
@@ -687,13 +694,14 @@ describe('the backtest in the drawer (#673 §4.1–§4.3; ALR-095, ALR-011, T16 
       ...head,
       spec: { ...head.spec, condition: { type: 'anomaly', ref: 'A' } },
     });
-    const u = await renderEditor({ kind: 'edit', panelId: 'p-1', uid: r2.uid }, {
-      api: api2,
-      src: SRC_S,
-    });
-    expect(
-      await within(u.dialog).findByText('No backtest for this condition yet'),
-    ).toBeTruthy();
+    const u = await renderEditor(
+      { kind: 'edit', panelId: 'p-1', uid: r2.uid },
+      {
+        api: api2,
+        src: SRC_S,
+      },
+    );
+    expect(await within(u.dialog).findByText('No backtest for this condition yet')).toBeTruthy();
     cleanup();
 
     const api3 = new StubApi();

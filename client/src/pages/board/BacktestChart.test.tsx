@@ -46,7 +46,16 @@ const panel = (vis: DataPanelSpec['vis']): DataPanelSpec => ({
 const above = (value: number): CoreRule =>
   coreRule({
     forMs: 300_000,
-    cond: { type: 'threshold', op: 'above', value, low: 0, high: 0, by: 0, percent: false, overMs: 0 },
+    cond: {
+      type: 'threshold',
+      op: 'above',
+      value,
+      low: 0,
+      high: 0,
+      by: 0,
+      percent: false,
+      overMs: 0,
+    },
   });
 
 function edit(value: number, onCommit = vi.fn()): BacktestEdit {
@@ -86,7 +95,11 @@ function resultFor(seq: number, value: number, spans: readonly [number, number][
 
 async function frame(): Promise<void> {
   await act(async () => {
-    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    await new Promise((r) =>
+      requestAnimationFrame(() => {
+        r(null);
+      }),
+    );
   });
 }
 
@@ -128,8 +141,7 @@ async function mount(
   return { engine, sim, live, e };
 }
 
-const specOf = (engine: FakeEngine): VisSpec =>
-  lastFrame(engine).last('setSpec')?.[0] as VisSpec;
+const specOf = (engine: FakeEngine): VisSpec => lastFrame(engine).last('setSpec')?.[0] as VisSpec;
 
 const lane = () => document.querySelector<HTMLElement>('[data-backtest-lanes]');
 
@@ -173,7 +185,8 @@ describe('BacktestChart (#673 §4.2)', () => {
 
   it('lane text', async () => {
     const would: [number, number][] = [[at(10, 5), at(10, 25)]];
-    for (let k = 1; k <= 61; k++) would.push([at(11, 0) + k * 600_000, at(11, 0) + k * 600_000 + 60_000]);
+    for (let k = 1; k <= 61; k++)
+      would.push([at(11, 0) + k * 600_000, at(11, 0) + k * 600_000 + 60_000]);
     const fired: AlertOverlaySpan[] = [
       { from: at(10, 0), to: at(10, 20), clipped: false, state: 'firing' },
     ];
@@ -186,7 +199,11 @@ describe('BacktestChart (#673 §4.2)', () => {
     const rows = within(table)
       .getAllByRole('row')
       .slice(1)
-      .map((r) => within(r).queryAllByRole('cell').map((c) => c.textContent));
+      .map((r) =>
+        within(r)
+          .queryAllByRole('cell')
+          .map((c) => c.textContent),
+      );
     expect(rows[0]).toEqual(['Fired', '10:00', '10:20']);
     expect(rows[1]).toEqual(['Would fire', '10:05', '10:25']);
     expect(rows.filter((r) => r[0] === 'Would fire')).toHaveLength(50);
@@ -194,15 +211,16 @@ describe('BacktestChart (#673 §4.2)', () => {
   });
 
   it('kind: styled line', async () => {
-    const options = { fill: 'opacity', stack: 'normal', drawStyle: 'points' } as const;
+    const options = { fillOpacity: 40, stack: 'normal', drawStyle: 'points' } as const;
     const line = await mount({ vis: { kind: 'line', unit: { id: 'seconds' }, options } });
     await waitFor(() => {
       expect(specOf(line.engine).kind).toBe('line');
     });
     const spec = specOf(line.engine);
     if (spec.kind !== 'line') throw new Error('not a line');
-    expect(spec.style?.fill).toBe('opacity');
-    expect(spec.style?.stack).toBe('normal');
+    expect(spec.style?.fill).toEqual({ opacity: 40, gradient: 'none' });
+    expect(spec.style?.stack?.mode).toBe('normal');
+    expect(spec.style?.draw).toBe('points');
     expect(screen.queryByText('Backtest shown over time')).toBeNull();
     expect(screen.getByRole('slider', { name: 'Alert threshold' })).toBeTruthy();
     cleanup();

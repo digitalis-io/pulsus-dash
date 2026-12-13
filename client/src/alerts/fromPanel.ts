@@ -139,8 +139,8 @@ const titleOf = (p: DataPanelSpec): string => (p.title === '' ? p.id : p.title);
 
 /**
  * The draft of a rule made on the panel (§3.3): `base` (a new rule's defaults) with every panel
- * ref at `max(1000, stepMs)`, a threshold above `seed.threshold` on the seed series' ref or the
- * default ref, the variables and the board's filters.
+ * ref at `max(1000, stepMs)`, a threshold `seed.op` (default above) `seed.threshold` on the seed
+ * series' ref or the default ref, the variables and the board's filters.
  */
 export function draftFromPanel(base: RuleDraft, src: PanelSource, seed: AlertSeed): RuleDraft {
   const pq = panelQueries(src.panel);
@@ -169,7 +169,7 @@ export function draftFromPanel(base: RuleDraft, src: PanelSource, seed: AlertSee
       ...base.condition,
       type: 'threshold',
       ref,
-      op: 'above',
+      op: seed.op ?? 'above',
       value: seed.threshold === null ? '' : String(seed.threshold),
     },
     keep,

@@ -1,0 +1,183 @@
+/*
+ * The backtest on the chart (#673 §4.2, §4.3): the chart with its header, caption and lanes, the
+ * edit layer over the plot, and the drawer's four figures. Placed through CSSOM where it follows
+ * the plot (T01-010). An updating result is shown at `opacity-updating`; a range's band at
+ * `opacity-alert-band`. Forced colours: the hatch and the spans `CanvasText`.
+ */
+.chart {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: var(--space-1);
+  height: 100%;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.note {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.caption {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.notice {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.plot {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: calc(var(--space-16) * 3);
+}
+
+.loading {
+  height: 100%;
+}
+
+.layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.plotBox {
+  position: absolute;
+  pointer-events: none;
+}
+
+.band {
+  position: absolute;
+  background: var(--state-colour);
+  opacity: var(--opacity-alert-band);
+  pointer-events: none;
+}
+
+.laneBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+}
+
+.lanes {
+  position: relative;
+}
+
+.updating {
+  opacity: var(--opacity-updating);
+}
+
+.laneSvg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.laneLabels {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+}
+
+.laneLabel {
+  height: var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  line-height: var(--space-3);
+  white-space: nowrap;
+}
+
+.hatchStroke {
+  fill: var(--state-colour, var(--text-muted));
+}
+
+.firedSpan {
+  fill: var(--failing);
+}
+
+.wouldSpan {
+  stroke: var(--degraded);
+  stroke-width: var(--border-hairline);
+}
+
+.onset {
+  fill: var(--degraded);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The drawer's figures: four cells on surface-2, tabular numerals, fired in the health colour. */
+.figures {
+  display: grid;
+  list-style: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-2);
+  border: var(--border-hairline) solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  box-shadow: var(--elevation-1);
+}
+
+.figures[data-fresh='updating'] {
+  opacity: var(--opacity-updating);
+}
+
+.figure {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.fired {
+  color: var(--state-text);
+  font-weight: var(--font-weight-semibold);
+}
+
+.figureNote {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+@media (forced-colors: active) {
+  .hatchStroke,
+  .firedSpan,
+  .onset {
+    fill: CanvasText;
+  }
+
+  .wouldSpan {
+    stroke: CanvasText;
+  }
+
+  .band {
+    background: Highlight;
+  }
+}

@@ -239,3 +239,15 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* The rule switcher above the backtest figures (#673 §4.3). */
+.switcher {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* The promote dialog's backtest chart (#673 §4.4): a fixed plot; the lanes grow under it. */
+.promoteChart {
+  min-height: calc(var(--space-16) * 4);
+}
