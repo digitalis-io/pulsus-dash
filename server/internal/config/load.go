@@ -219,7 +219,7 @@ func scalarMsg(t reflect.Type) string {
 		return "must be a duration"
 	case t.Kind() == reflect.Bool:
 		return "must be true or false"
-	case t.Kind() == reflect.Int32, t.Kind() == reflect.Int:
+	case t.Kind() == reflect.Int32, t.Kind() == reflect.Int, t.Kind() == reflect.Int64:
 		return "must be an integer"
 	default:
 		return "must be a string"
@@ -270,8 +270,8 @@ func setFromEnv(v reflect.Value, t reflect.Type, s string) error {
 		default:
 			return errors.New(scalarMsg(t))
 		}
-	case t.Kind() == reflect.Int32:
-		n, err := strconv.ParseInt(s, 10, 32)
+	case t.Kind() == reflect.Int32, t.Kind() == reflect.Int, t.Kind() == reflect.Int64:
+		n, err := strconv.ParseInt(s, 10, t.Bits())
 		if err != nil {
 			return errors.New(scalarMsg(t))
 		}

@@ -216,3 +216,56 @@ describe('Explore prefill (#528 §3.5)', () => {
     expect(d.condition.ref).toBe('A');
   });
 });
+
+describe('SLO burn draft (#684 §3.4, ALR-100)', () => {
+  const burnSpec = (
+    JSON.parse(readFileSync(join(FIXTURES, 'slo-burn.json'), 'utf8')) as {
+      valid: { spec: AlertRuleSpec }[];
+    }
+  ).valid[0]?.spec as AlertRuleSpec;
+
+  it('draft round trip', () => {
+    expect(burnSpec.condition.windows).toHaveLength(2);
+    const d = draftFromSpec(burnSpec);
+    expect(d.condition.type).toBe('sloBurn');
+    expect(d.condition.objective).toBe('99.9');
+    expect(d.condition.windows).toEqual([
+      { long: '1h', short: '5m', factor: '14.4' },
+      { long: '6h', short: '30m', factor: '6' },
+    ]);
+    expect(checkDraft(d)).toEqual([]);
+    expect(specFromDraft(d)).toEqual(burnSpec);
+
+    const threshold: RuleDraft = {
+      ...d,
+      condition: { ...d.condition, type: 'threshold', op: 'above', value: '0.02' },
+    };
+    const ts = specFromDraft(threshold);
+    expect(ts.kind).toBe('threshold');
+    expect(ts.condition).not.toHaveProperty('objective');
+    expect(ts.condition).not.toHaveProperty('windows');
+    expect(threshold.condition.windows).toEqual(d.condition.windows);
+
+    const back: RuleDraft = {
+      ...threshold,
+      condition: { ...threshold.condition, type: 'sloBurn' },
+    };
+    expect(specFromDraft(back)).toEqual(burnSpec);
+  });
+
+  it('checks the burn numbers', () => {
+    const d = draftFromSpec(burnSpec);
+    const bad: RuleDraft = {
+      ...d,
+      condition: {
+        ...d.condition,
+        objective: '',
+        windows: [{ long: '1h', short: '5m', factor: 'x' }],
+      },
+    };
+    expect(checkDraft(bad)).toEqual([
+      { pointer: '/condition/objective', messageKey: 'alerts.number.required' },
+      { pointer: '/condition/windows/0/factor', messageKey: 'alerts.number.invalid' },
+    ]);
+  });
+});

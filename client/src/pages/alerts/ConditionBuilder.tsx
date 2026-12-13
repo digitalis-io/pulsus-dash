@@ -32,6 +32,7 @@ const OPS: Readonly<Record<ConditionType, readonly string[]>> = {
   range: ['inside', 'outside'],
   change: ['increase', 'decrease'],
   noData: [],
+  sloBurn: [],
 };
 
 const POLICY_LABEL: Readonly<Record<Policy, AlertsMessageId>> = {

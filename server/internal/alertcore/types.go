@@ -202,6 +202,7 @@ type Kind string
 const (
 	KindThreshold Kind = "threshold"
 	KindAbsence   Kind = "absence"
+	KindSloBurn   Kind = "sloBurn"
 )
 
 // CondType is a condition type (product 07 Table 4.3).
@@ -213,6 +214,7 @@ const (
 	CondRange     CondType = "range"
 	CondChange    CondType = "change"
 	CondNoData    CondType = "noData"
+	CondSloBurn   CondType = "sloBurn"
 )
 
 // The condition operators.
@@ -232,6 +234,15 @@ type Condition struct {
 	Value, Low, High, By float64
 	Percent              bool  // change byMode "percent"
 	OverMs               int64 // change window or noData duration
+	BudgetQ              int64 // sloBurn: 100 000 000 − round(objective × 10⁶), the budget in 10⁻⁸ units
+	Windows              []BurnWindow
+}
+
+// BurnWindow is one window pair of an SLO burn condition in ticks of the rule's interval, and
+// its factor in thousandths.
+type BurnWindow struct {
+	LongTicks, ShortTicks int64
+	FactorQ               int64
 }
 
 // CoreRule is what of a rule changes a transition. IntervalMs is not read by Step: the caller

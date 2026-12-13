@@ -77,6 +77,18 @@ type Condition struct {
 	ByMode   *string  `json:"byMode,omitempty"`
 	Over     *string  `json:"over,omitempty"`
 	MinScore *float64 `json:"minScore,omitempty"`
+	// Objective is an SLO burn condition's objective in per cent (#684 §3.1).
+	Objective *float64 `json:"objective,omitempty"`
+	// Windows are an SLO burn condition's 1–4 window pairs.
+	Windows []BurnWindowSpec `json:"windows,omitempty"`
+}
+
+// BurnWindowSpec is one window pair of an SLO burn condition: the long and the short window and
+// the factor both must burn faster than (#684 §3.1).
+type BurnWindowSpec struct {
+	Long   string  `json:"long"`
+	Short  string  `json:"short"`
+	Factor float64 `json:"factor"`
 }
 
 // Filter is one board filter in effect when the rule was made.

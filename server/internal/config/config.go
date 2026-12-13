@@ -110,7 +110,9 @@ type EgressException struct {
 // AlertingEvaluator is the rule evaluator (#569): QueryTimeout bounds each rule's queries, with
 // the rule's interval and 30 s (the deadline is the least of the three).
 type AlertingEvaluator struct {
-	QueryTimeout Duration `yaml:"query_timeout"`
+	QueryTimeout    Duration `yaml:"query_timeout"`
+	BurnBufferBytes int64    `yaml:"burn_buffer_bytes"`
+	BurnMaxSeries   int      `yaml:"burn_max_series"`
 }
 
 // AlertingLease is the alerting leader lease (ADR-0073 §2): its TTL, renewal interval and

@@ -1,0 +1,1892 @@
+{
+ "about": "SLO burn conditions (#684 plan §3.1): valid specs, then one spec per validation row with its fields; Go and TS read it",
+ "valid": [
+  {
+   "name": "page",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "C",
+     "objective": 99.9,
+     "windows": [
+      {
+       "long": "1h",
+       "short": "5m",
+       "factor": 14.4
+      },
+      {
+       "long": "6h",
+       "short": "30m",
+       "factor": 6
+      }
+     ]
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   }
+  },
+  {
+   "name": "ticket",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "C",
+     "objective": 99.9,
+     "windows": [
+      {
+       "long": "1d",
+       "short": "2h",
+       "factor": 3
+      },
+      {
+       "long": "3d",
+       "short": "6h",
+       "factor": 1
+      }
+     ]
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   }
+  },
+  {
+   "name": "edges",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "C",
+     "objective": 99.9999,
+     "windows": [
+      {
+       "long": "10000m",
+       "short": "1m",
+       "factor": 999.999
+      }
+     ]
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   }
+  },
+  {
+   "name": "thirty-seconds",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "C",
+     "objective": 99.9,
+     "windows": [
+      {
+       "long": "5000m",
+       "short": "90s",
+       "factor": 0.001
+      }
+     ]
+    },
+    "interval": "30s",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   }
+  }
+ ],
+ "invalid": [
+  {
+   "name": "kind-threshold-condition-burn",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "threshold",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "C",
+     "objective": 99.9,
+     "windows": [
+      {
+       "long": "1h",
+       "short": "5m",
+       "factor": 14.4
+      },
+      {
+       "long": "6h",
+       "short": "30m",
+       "factor": 6
+      }
+     ]
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/type",
+     "message_key": "rule.condition.kind.mismatch"
+    }
+   ]
+  },
+  {
+   "name": "kind-burn-condition-threshold",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "threshold",
+     "ref": "C",
+     "op": "above",
+     "value": 0.02
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/type",
+     "message_key": "rule.condition.kind.mismatch"
+    }
+   ]
+  },
+  {
+   "name": "ref-missing",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "objective": 99.9,
+     "windows": [
+      {
+       "long": "1h",
+       "short": "5m",
+       "factor": 14.4
+      },
+      {
+       "long": "6h",
+       "short": "30m",
+       "factor": 6
+      }
+     ]
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/ref",
+     "message_key": "rule.condition.ref.required"
+    }
+   ]
+  },
+  {
+   "name": "ref-unknown",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "D",
+     "objective": 99.9,
+     "windows": [
+      {
+       "long": "1h",
+       "short": "5m",
+       "factor": 14.4
+      },
+      {
+       "long": "6h",
+       "short": "30m",
+       "factor": 6
+      }
+     ]
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/ref",
+     "message_key": "rule.condition.ref.unknown"
+    }
+   ]
+  },
+  {
+   "name": "op-present",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "C",
+     "objective": 99.9,
+     "windows": [
+      {
+       "long": "1h",
+       "short": "5m",
+       "factor": 14.4
+      },
+      {
+       "long": "6h",
+       "short": "30m",
+       "factor": 6
+      }
+     ],
+     "op": "above"
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/op",
+     "message_key": "rule.condition.op.invalid"
+    }
+   ]
+  },
+  {
+   "name": "objective-missing",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "C",
+     "windows": [
+      {
+       "long": "1h",
+       "short": "5m",
+       "factor": 14.4
+      },
+      {
+       "long": "6h",
+       "short": "30m",
+       "factor": 6
+      }
+     ]
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/objective",
+     "message_key": "rule.condition.objective.required"
+    }
+   ]
+  },
+  {
+   "name": "windows-missing",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "C",
+     "objective": 99.9
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/windows",
+     "message_key": "rule.condition.windows.required"
+    }
+   ]
+  },
+  {
+   "name": "objective-on-threshold",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "threshold",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "threshold",
+     "ref": "C",
+     "op": "above",
+     "value": 0.02,
+     "objective": 99.9
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/objective",
+     "message_key": "rule.condition.objective.unexpected"
+    }
+   ]
+  },
+  {
+   "name": "windows-on-threshold",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "threshold",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "threshold",
+     "ref": "C",
+     "op": "above",
+     "value": 0.02,
+     "windows": [
+      {
+       "long": "1h",
+       "short": "5m",
+       "factor": 14.4
+      }
+     ]
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/windows",
+     "message_key": "rule.condition.windows.unexpected"
+    }
+   ]
+  },
+  {
+   "name": "value-on-burn",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "C",
+     "objective": 99.9,
+     "windows": [
+      {
+       "long": "1h",
+       "short": "5m",
+       "factor": 14.4
+      },
+      {
+       "long": "6h",
+       "short": "30m",
+       "factor": 6
+      }
+     ],
+     "value": 1
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/value",
+     "message_key": "rule.condition.value.unexpected"
+    }
+   ]
+  },
+  {
+   "name": "objective-zero",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "C",
+     "objective": 0,
+     "windows": [
+      {
+       "long": "1h",
+       "short": "5m",
+       "factor": 14.4
+      },
+      {
+       "long": "6h",
+       "short": "30m",
+       "factor": 6
+      }
+     ]
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/objective",
+     "message_key": "rule.condition.objective.range"
+    }
+   ]
+  },
+  {
+   "name": "objective-100",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "C",
+     "objective": 100,
+     "windows": [
+      {
+       "long": "1h",
+       "short": "5m",
+       "factor": 14.4
+      },
+      {
+       "long": "6h",
+       "short": "30m",
+       "factor": 6
+      }
+     ]
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/objective",
+     "message_key": "rule.condition.objective.range"
+    }
+   ]
+  },
+  {
+   "name": "objective-over-precision",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "C",
+     "objective": 99.99995,
+     "windows": [
+      {
+       "long": "1h",
+       "short": "5m",
+       "factor": 14.4
+      },
+      {
+       "long": "6h",
+       "short": "30m",
+       "factor": 6
+      }
+     ]
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/objective",
+     "message_key": "rule.condition.objective.range"
+    }
+   ]
+  },
+  {
+   "name": "windows-empty",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "C",
+     "objective": 99.9,
+     "windows": []
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/windows",
+     "message_key": "rule.condition.windows.count"
+    }
+   ]
+  },
+  {
+   "name": "windows-five",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "C",
+     "objective": 99.9,
+     "windows": [
+      {
+       "long": "1h",
+       "short": "5m",
+       "factor": 2
+      },
+      {
+       "long": "2h",
+       "short": "5m",
+       "factor": 2
+      },
+      {
+       "long": "3h",
+       "short": "5m",
+       "factor": 2
+      },
+      {
+       "long": "4h",
+       "short": "5m",
+       "factor": 2
+      },
+      {
+       "long": "5h",
+       "short": "5m",
+       "factor": 2
+      }
+     ]
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/windows",
+     "message_key": "rule.condition.windows.count"
+    }
+   ]
+  },
+  {
+   "name": "windows-duplicate",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "C",
+     "objective": 99.9,
+     "windows": [
+      {
+       "long": "1h",
+       "short": "5m",
+       "factor": 14.4
+      },
+      {
+       "long": "60m",
+       "short": "300s",
+       "factor": 6
+      }
+     ]
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/windows/1",
+     "message_key": "rule.condition.windows.duplicate"
+    }
+   ]
+  },
+  {
+   "name": "long-invalid",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "C",
+     "objective": 99.9,
+     "windows": [
+      {
+       "long": "1w",
+       "short": "5m",
+       "factor": 14.4
+      },
+      {
+       "long": "6h",
+       "short": "30m",
+       "factor": 6
+      }
+     ]
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/windows/0/long",
+     "message_key": "rule.condition.windows.long.invalid"
+    }
+   ]
+  },
+  {
+   "name": "short-invalid",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "C",
+     "objective": 99.9,
+     "windows": [
+      {
+       "long": "1h",
+       "short": "5m",
+       "factor": 14.4
+      },
+      {
+       "long": "6h",
+       "short": "0m",
+       "factor": 6
+      }
+     ]
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/windows/1/short",
+     "message_key": "rule.condition.windows.short.invalid"
+    }
+   ]
+  },
+  {
+   "name": "short-not-below-long",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "C",
+     "objective": 99.9,
+     "windows": [
+      {
+       "long": "1h",
+       "short": "1h",
+       "factor": 14.4
+      },
+      {
+       "long": "6h",
+       "short": "30m",
+       "factor": 6
+      }
+     ]
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/windows/0/short",
+     "message_key": "rule.condition.windows.order"
+    }
+   ]
+  },
+  {
+   "name": "long-off-grid",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "C",
+     "objective": 99.9,
+     "windows": [
+      {
+       "long": "90s",
+       "short": "5m",
+       "factor": 14.4
+      },
+      {
+       "long": "6h",
+       "short": "30m",
+       "factor": 6
+      }
+     ]
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/windows/0/long",
+     "message_key": "rule.condition.windows.grid"
+    }
+   ]
+  },
+  {
+   "name": "short-off-grid",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "C",
+     "objective": 99.9,
+     "windows": [
+      {
+       "long": "1h",
+       "short": "5m",
+       "factor": 14.4
+      },
+      {
+       "long": "6h",
+       "short": "45s",
+       "factor": 6
+      }
+     ]
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/windows/1/short",
+     "message_key": "rule.condition.windows.grid"
+    }
+   ]
+  },
+  {
+   "name": "long-too-many-points",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "C",
+     "objective": 99.9,
+     "windows": [
+      {
+       "long": "1h",
+       "short": "5m",
+       "factor": 14.4
+      },
+      {
+       "long": "7d",
+       "short": "30m",
+       "factor": 6
+      }
+     ]
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/windows/1/long",
+     "message_key": "rule.condition.windows.points"
+    }
+   ]
+  },
+  {
+   "name": "factor-small",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "C",
+     "objective": 99.9,
+     "windows": [
+      {
+       "long": "1h",
+       "short": "5m",
+       "factor": 0.0009
+      },
+      {
+       "long": "6h",
+       "short": "30m",
+       "factor": 6
+      }
+     ]
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/windows/0/factor",
+     "message_key": "rule.condition.windows.factor.range"
+    }
+   ]
+  },
+  {
+   "name": "factor-large",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "C",
+     "objective": 99.9,
+     "windows": [
+      {
+       "long": "1h",
+       "short": "5m",
+       "factor": 14.4
+      },
+      {
+       "long": "6h",
+       "short": "30m",
+       "factor": 1000.5
+      }
+     ]
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/windows/1/factor",
+     "message_key": "rule.condition.windows.factor.range"
+    }
+   ]
+  },
+  {
+   "name": "factor-unreachable",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "C",
+     "objective": 99.9,
+     "windows": [
+      {
+       "long": "1h",
+       "short": "5m",
+       "factor": 1000
+      },
+      {
+       "long": "6h",
+       "short": "30m",
+       "factor": 6
+      }
+     ]
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/windows/0/factor",
+     "message_key": "rule.condition.windows.factor.unreachable"
+    }
+   ]
+  },
+  {
+   "name": "factor-unreachable-tight",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "C",
+     "objective": 99,
+     "windows": [
+      {
+       "long": "1h",
+       "short": "5m",
+       "factor": 100
+      },
+      {
+       "long": "6h",
+       "short": "30m",
+       "factor": 6
+      }
+     ]
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/windows/0/factor",
+     "message_key": "rule.condition.windows.factor.unreachable"
+    }
+   ]
+  },
+  {
+   "name": "window-key-unknown",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "C",
+     "objective": 99.9,
+     "windows": [
+      {
+       "long": "1h",
+       "short": "5m",
+       "factor": 14.4,
+       "at": "x"
+      },
+      {
+       "long": "6h",
+       "short": "30m",
+       "factor": 6
+      }
+     ]
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/windows/0/at",
+     "message_key": "rule.json.unknownKey"
+    }
+   ]
+  },
+  {
+   "name": "window-key-missing",
+   "spec": {
+    "title": "Checkout error budget burn",
+    "ownerTeam": "payments",
+    "kind": "sloBurn",
+    "queries": [
+     {
+      "ref": "A",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\",code=~\"5..\"}[5m]))"
+     },
+     {
+      "ref": "B",
+      "lang": "promql",
+      "text": "sum(rate(http_requests_total{job=\"checkout\"}[5m]))"
+     },
+     {
+      "ref": "C",
+      "lang": "expression",
+      "text": "A / B"
+     }
+    ],
+    "condition": {
+     "type": "sloBurn",
+     "ref": "C",
+     "objective": 99.9,
+     "windows": [
+      {
+       "long": "1h",
+       "short": "5m"
+      },
+      {
+       "long": "6h",
+       "short": "30m",
+       "factor": 6
+      }
+     ]
+    },
+    "interval": "1m",
+    "for": "2m",
+    "severity": "SEV1",
+    "labels": {
+     "env": "prod",
+     "team": "payments"
+    },
+    "vars": {
+     "env": []
+    },
+    "varAll": {
+     "env": "prod-.+"
+    }
+   },
+   "fields": [
+    {
+     "pointer": "/condition/windows/0/factor",
+     "message_key": "rule.json.required"
+    }
+   ]
+  }
+ ]
+}

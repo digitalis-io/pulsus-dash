@@ -14,7 +14,7 @@ import type { AlertRuleSpec, RuleCondition, RuleLink, RuleQuery } from './spec';
 export type { QueryRef };
 export type Severity = 'SEV1' | 'SEV2' | 'SEV3' | 'SEV4';
 export type Policy = 'alert' | 'ignore' | 'keepLast' | 'ok';
-export type ConditionType = 'threshold' | 'range' | 'change' | 'noData';
+export type ConditionType = 'threshold' | 'range' | 'change' | 'noData' | 'sloBurn';
 export type ByMode = 'absolute' | 'percent';
 export type PresentKey = 'keepFiringFor' | 'noData' | 'error' | 'notify' | 'damping';
 
@@ -57,6 +57,16 @@ export interface DraftCondition {
   readonly by: string;
   readonly byMode: ByMode;
   readonly over: string;
+  /** SLO burn: the objective in per cent, as typed. */
+  readonly objective: string;
+  readonly windows: readonly DraftBurnWindow[];
+}
+
+/** One SLO burn window pair as typed. */
+export interface DraftBurnWindow {
+  readonly long: string;
+  readonly short: string;
+  readonly factor: string;
 }
 
 export type DraftKeep = Pick<AlertRuleSpec, 'vars' | 'varAll' | 'filters' | 'fanOut'>;
@@ -108,6 +118,7 @@ export const DEFAULT_OP: Readonly<Record<ConditionType, string>> = {
   range: 'outside',
   change: 'increase',
   noData: '',
+  sloBurn: '',
 };
 
 /** The annotation rows a new rule starts with. */
@@ -123,6 +134,8 @@ const EMPTY_CONDITION: DraftCondition = {
   by: '',
   byMode: 'absolute',
   over: '10m',
+  objective: '',
+  windows: [],
 };
 
 /**
@@ -192,6 +205,8 @@ function conditionOf(c: RuleCondition, fallbackRef: QueryRef): DraftCondition {
     by: numText(c.by),
     byMode: c.byMode === 'percent' ? 'percent' : 'absolute',
     over: c.over ?? EMPTY_CONDITION.over,
+    objective: '',
+    windows: [],
   };
 }
 
@@ -302,6 +317,7 @@ const NUMBERS: Readonly<Record<ConditionType, readonly ('value' | 'low' | 'high'
   range: ['low', 'high'],
   change: ['by'],
   noData: [],
+  sloBurn: [],
 };
 
 function rowErrors(list: 'labels' | 'annotations', rs: readonly Row[]): FieldError[] {
@@ -360,6 +376,8 @@ function conditionSpec(c: DraftCondition): RuleCondition {
       };
     case 'noData':
       return { type: 'noData', ref: c.ref, over: c.over };
+    case 'sloBurn':
+      return { type: 'sloBurn', ref: c.ref };
   }
 }
 

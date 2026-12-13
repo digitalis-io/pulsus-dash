@@ -113,7 +113,6 @@ describe('fromSpec (T16-001)', () => {
       'kind anomaly': { ...standalone, kind: 'anomaly' },
       'kind composite': { ...standalone, kind: 'composite' },
       'condition anomaly': cond({ type: 'anomaly', ref: 'C', minScore: 0.5 }),
-      'condition sloBurn': cond({ type: 'sloBurn' }),
     };
     for (const [name, r] of Object.entries(unsupported))
       expect(codeOf(r), name).toBe('unsupported');
@@ -142,5 +141,49 @@ describe('fromSpec (T16-001)', () => {
     expect(linked.links?.length).toBeGreaterThan(0);
     const unlinked: AlertRuleSpec = { ...linked, links: [] };
     expect(fromSpec(linked)).toEqual(fromSpec(unlinked));
+  });
+});
+
+describe('fromSpec sloBurn (T16-001, T16-041)', () => {
+  const burn = (
+    over: { [K in keyof RuleCondition]?: RuleCondition[K] | undefined } = {},
+    kind = 'sloBurn',
+  ): CoreRuleSpec => ({
+    ...standalone,
+    kind,
+    // A JSON round trip drops the members `over` sets to undefined.
+    condition: JSON.parse(
+      JSON.stringify({
+        type: 'sloBurn',
+        ref: 'C',
+        objective: 99.9,
+        windows: [
+          { long: '1h', short: '5m', factor: 14.4 },
+          { long: '6h', short: '30m', factor: 6 },
+        ],
+        ...over,
+      }),
+    ) as RuleCondition,
+  });
+  it('maps the Page preset to integers', () => {
+    const r = fromSpec(burn());
+    expect(r.kind).toBe('sloBurn');
+    expect(r.cond.type).toBe('sloBurn');
+    expect(r.cond.budgetQ).toBe(100_000);
+    expect(r.cond.windows).toEqual([
+      { longTicks: 60, shortTicks: 5, factorQ: 14_400 },
+      { longTicks: 360, shortTicks: 30, factorQ: 6_000 },
+    ]);
+  });
+  it('refuses what Go refuses', () => {
+    const invalid: Record<string, CoreRuleSpec> = {
+      'unreachable pair': burn({ windows: [{ long: '1h', short: '5m', factor: 1000 }] }),
+      'no windows': burn({ windows: undefined }),
+      'no objective': burn({ objective: undefined }),
+      'off the grid': burn({ windows: [{ long: '90s', short: '1m', factor: 2 }] }),
+      'threshold kind': burn({}, 'threshold'),
+    };
+    for (const [name, r] of Object.entries(invalid)) expect(codeOf(r), name).toBe('invalid');
+    expect(codeOf(burn({}, 'anomaly'))).toBe('unsupported');
   });
 });

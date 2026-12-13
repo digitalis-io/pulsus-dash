@@ -40,6 +40,17 @@ export interface RuleCondition {
   readonly byMode?: string;
   readonly over?: string;
   readonly minScore?: number;
+  /** SLO burn: the objective in per cent (#684 §3.1). */
+  readonly objective?: number;
+  /** SLO burn: 1–4 window pairs. */
+  readonly windows?: readonly RuleBurnWindow[];
+}
+
+/** One window pair of an SLO burn condition (#684 §3.1). */
+export interface RuleBurnWindow {
+  readonly long: string;
+  readonly short: string;
+  readonly factor: number;
 }
 
 /** RuleLink: the rule's link to one board panel (T16-032). */

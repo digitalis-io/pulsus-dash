@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alertcore"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
@@ -40,6 +41,11 @@ type Options struct {
 	// Logger receives alerting_rule_plan_refused, alerting_query_failed and
 	// alerting_query_recovered; nil discards them.
 	Logger *slog.Logger
+	// BurnBudgetBytes bounds the SLO burn buffers; BurnMaxSeries is S. Registerer takes the burn
+	// metrics (#684 §3.3).
+	BurnBudgetBytes int64
+	BurnMaxSeries   int
+	Registerer      prometheus.Registerer
 }
 
 // Source answers rule ticks from PulsusDB. It is safe for concurrent use.
@@ -50,6 +56,8 @@ type Source struct {
 	mu      sync.Mutex
 	refused map[uuid.UUID]int64     // rule → the version whose refusal was logged
 	failing map[uuid.UUID]time.Time // rule → its last alerting_query_failed record
+
+	burn burnState
 }
 
 // New returns a source over o.PulsusDB.

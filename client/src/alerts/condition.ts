@@ -37,6 +37,8 @@ export function conditionChip(c: DraftCondition, sev: Severity, forDur: string):
       return `${head} ${c.op} ${c.by}${c.byMode === 'percent' ? '%' : ''} over ${c.over}${forPart(forDur)}`;
     case 'noData':
       return `${head} no data for ${c.over}${forPart(forDur)}`;
+    case 'sloBurn':
+      return `${head} burn${forPart(forDur)}`;
   }
 }
 

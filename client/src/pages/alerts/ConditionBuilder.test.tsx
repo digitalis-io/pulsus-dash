@@ -2,8 +2,12 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { emptyDraft, type RuleDraft } from '../../alerts/draft';
+import type { FieldError } from '../../api/types';
+import { checkDraft, emptyDraft, specFromDraft, type RuleDraft } from '../../alerts/draft';
+import { errorTarget } from '../../alerts/fieldErrors';
+import { checkRuleSpec } from '../../alerts/spec';
 import { ConditionBuilder } from './ConditionBuilder';
+import { errorsByTarget, focusTarget, targetKey } from './ErrorSummary';
 
 afterEach(cleanup);
 
@@ -21,7 +25,7 @@ function Host({ initial }: { initial: RuleDraft }) {
 }
 
 describe('conditions UI (#528 §4.1, §4.5, ALR-100)', () => {
-  it('disables Anomaly and SLO burn with their reasons, and arrows skip them', async () => {
+  it('disables Anomaly with its reason, and arrows skip it', async () => {
     const user = userEvent.setup();
     render(<Host initial={emptyDraft('demo', 'demo', '')} />);
     const group = screen.getByRole('radiogroup', { name: 'Condition' });
@@ -30,14 +34,15 @@ describe('conditions UI (#528 §4.1, §4.5, ALR-100)', () => {
     expect(
       anomaly.hasAttribute('disabled') || anomaly.getAttribute('aria-disabled') === 'true',
     ).toBe(true);
-    expect(slo.hasAttribute('disabled') || slo.getAttribute('aria-disabled') === 'true').toBe(true);
+    expect(slo.hasAttribute('disabled') || slo.getAttribute('aria-disabled') === 'true').toBe(
+      false,
+    );
     const reason = (el: HTMLElement) =>
       (el.getAttribute('aria-describedby') ?? '')
         .split(' ')
         .map((id) => document.getElementById(id)?.textContent ?? '')
         .join(' ');
     expect(reason(anomaly)).toContain('Anomaly needs an entity signal with a baseline');
-    expect(reason(slo)).toContain('SLO burn needs an SLO');
 
     const threshold = within(group).getByRole('radio', { name: 'Threshold' });
     threshold.focus();
@@ -45,7 +50,6 @@ describe('conditions UI (#528 §4.1, §4.5, ALR-100)', () => {
     expect(document.activeElement).toBe(within(group).getByRole('radio', { name: 'No data' }));
     await user.keyboard('{ArrowRight}');
     expect(document.activeElement).not.toBe(anomaly);
-    expect(document.activeElement).not.toBe(slo);
   });
 
   it('shows the fields of each type; No data policy does not apply to No data', async () => {
@@ -61,5 +65,67 @@ describe('conditions UI (#528 §4.1, §4.5, ALR-100)', () => {
     await user.click(screen.getByRole('radio', { name: 'No data' }));
     expect(screen.queryByRole('textbox', { name: 'Threshold value' })).toBeNull();
     expect(screen.getByText('Does not apply')).toBeTruthy();
+  });
+
+  it('burn fields', async () => {
+    const user = userEvent.setup();
+    const server: FieldError[] = [];
+    function BurnHost() {
+      const [d, set] = useState<RuleDraft>({
+        ...emptyDraft('demo', 'demo', 'payments'),
+        title: 'Burn',
+        queries: [{ ref: 'A', kind: 'query', text: 'ratio' }],
+      });
+      const own = checkDraft(d);
+      const errors = [...server, ...(own.length > 0 ? own : checkRuleSpec(specFromDraft(d)))];
+      const byTarget = errorsByTarget(errors, d);
+      return (
+        <div data-testid="root">
+          <ConditionBuilder
+            draft={d}
+            onChange={(patch) => {
+              set((x) => ({ ...x, ...patch }));
+            }}
+            errorOf={(k) => byTarget.get(k) ?? null}
+          />
+        </div>
+      );
+    }
+    const view = render(<BurnHost />);
+    await user.click(screen.getByRole('radio', { name: 'SLO burn' }));
+    expect(screen.getByRole('textbox', { name: 'Objective' })).toHaveProperty('value', '99.9');
+    const col = (name: string) =>
+      screen.getAllByRole('textbox', { name }).map((el) => (el as HTMLInputElement).value);
+    expect(col('Long window')).toEqual(['1h', '6h']);
+    expect(col('Short window')).toEqual(['5m', '30m']);
+    expect(col('Factor')).toEqual(['14.4', '6']);
+    expect(screen.queryByRole('button', { name: /Operator/ })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: /Preset$/ }));
+    await user.click(await screen.findByRole('option', { name: 'Ticket' }));
+    expect(col('Long window')).toEqual(['1d', '3d']);
+    expect(col('Short window')).toEqual(['2h', '6h']);
+    expect(col('Factor')).toEqual(['3', '1']);
+
+    await user.click(screen.getByRole('button', { name: 'Add window' }));
+    await user.click(screen.getByRole('button', { name: 'Add window' }));
+    expect(col('Long window')).toHaveLength(4);
+    expect(screen.queryByRole('button', { name: 'Add window' })).toBeNull();
+
+    const long0 = screen.getAllByRole('textbox', { name: 'Long window' })[0];
+    if (long0 === undefined) throw new Error('no row');
+    await user.clear(long0);
+    await user.type(long0, '90s');
+    expect(screen.getByText('Use a whole number of intervals')).toBeTruthy();
+
+    server.push({
+      pointer: '/condition/windows/1/factor',
+      messageKey: 'rule.condition.windows.factor.range',
+    });
+    view.rerender(<BurnHost />);
+    const tg = errorTarget('/condition/windows/1/factor', emptyDraft('demo', 'demo', ''));
+    if (tg === null) throw new Error('no target');
+    focusTarget(screen.getByTestId('root'), targetKey(tg));
+    expect(document.activeElement).toBe(screen.getAllByRole('textbox', { name: 'Factor' })[1]);
   });
 });

@@ -392,3 +392,61 @@ func TestFanOutPartialUse(t *testing.T) {
 		"fanout-logql-label-filter":   partial,
 	})
 }
+
+// burnFixture is wire/fixtures/alert-rule-spec/slo-burn.json (#684 §3.1), shared with
+// client/src/alerts/spec.test.ts.
+type burnFixture struct {
+	Valid []struct {
+		Name string          `json:"name"`
+		Spec json.RawMessage `json:"spec"`
+	} `json:"valid"`
+	Invalid []fixtureCase `json:"invalid"`
+}
+
+// burnKeys are the message keys of the §3.1 validation table that the fixture must each exercise.
+var burnKeys = []string{
+	"rule.condition.kind.mismatch", "rule.condition.ref.required", "rule.condition.ref.unknown",
+	"rule.condition.objective.required", "rule.condition.objective.unexpected", "rule.condition.windows.required",
+	"rule.condition.windows.unexpected", "rule.condition.objective.range", "rule.condition.windows.count",
+	"rule.condition.windows.duplicate", "rule.condition.windows.long.invalid", "rule.condition.windows.short.invalid",
+	"rule.condition.windows.order", "rule.condition.windows.grid", "rule.condition.windows.points",
+	"rule.condition.windows.factor.range", "rule.condition.windows.factor.unreachable",
+}
+
+// TestSloBurnValidation: every valid burn spec parses; every row of §3.1 gives its pointer and
+// key, exactly as the TS validator does.
+func TestSloBurnValidation(t *testing.T) {
+	var fx burnFixture
+	if err := json.Unmarshal(readFixture(t, "slo-burn.json"), &fx); err != nil {
+		t.Fatal(err)
+	}
+	if len(fx.Valid) < 3 || len(fx.Invalid) < 20 {
+		t.Fatalf("fixture has %d valid and %d invalid cases", len(fx.Valid), len(fx.Invalid))
+	}
+	for _, v := range fx.Valid {
+		r, err := Parse(v.Spec)
+		if got := fieldsOf(t, v.Name, err); got != nil {
+			t.Errorf("valid %s: fields %v", v.Name, got)
+			continue
+		}
+		if r.Condition.Objective == nil || len(r.Condition.Windows) == 0 {
+			t.Errorf("valid %s: objective or windows not read: %+v", v.Name, r.Condition)
+		}
+	}
+	seen := map[string]bool{}
+	for _, c := range fx.Invalid {
+		_, err := Parse(c.bytes(t))
+		got := fieldsOf(t, c.Name, err)
+		if !reflect.DeepEqual(got, c.Fields) {
+			t.Errorf("%s: fields %v, want %v", c.Name, got, c.Fields)
+		}
+		for _, f := range c.Fields {
+			seen[f.MessageKey] = true
+		}
+	}
+	for _, k := range burnKeys {
+		if !seen[k] {
+			t.Errorf("no burn case gives %s", k)
+		}
+	}
+}

@@ -102,10 +102,17 @@ export interface Transition {
 }
 
 /** The rule kinds the core evaluates. */
-export type Kind = 'threshold' | 'absence';
+export type Kind = 'threshold' | 'absence' | 'sloBurn';
 
 /** The supported condition types. */
-export type CondType = 'threshold' | 'range' | 'change' | 'noData';
+export type CondType = 'threshold' | 'range' | 'change' | 'noData' | 'sloBurn';
+
+/** One window pair of an SLO burn condition, in ticks of the rule's interval; factor × 1000. */
+export interface BurnWindow {
+  readonly longTicks: number;
+  readonly shortTicks: number;
+  readonly factorQ: number;
+}
 
 /** A rule's condition, reduced to what decides it. */
 export interface Condition {
@@ -120,6 +127,10 @@ export interface Condition {
   readonly percent: boolean;
   /** The change window or the noData duration. */
   readonly overMs: number;
+  /** sloBurn: 100 000 000 − round(objective × 10⁶), the budget in 10⁻⁸ units. */
+  readonly budgetQ?: number;
+  /** sloBurn: the window pairs. */
+  readonly windows?: readonly BurnWindow[];
 }
 
 /** What of a rule changes a transition; `intervalMs` is not read by `step`. */

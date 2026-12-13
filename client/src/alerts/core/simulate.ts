@@ -42,6 +42,8 @@ export interface BacktestData {
   readonly n: number;
   readonly series: readonly BacktestSeries[];
   readonly truncated: boolean;
+  /** Ticks before the window, read only by burn windows (#684 §3.2); absent is 0. */
+  readonly lead?: number;
 }
 
 /** One instance's records: `series` is the series index, −1 the placeholder. */

@@ -43,7 +43,7 @@ export class CoreError extends Error {
 }
 
 /** The operators of each condition type (noData takes none). */
-const COND_OPS: Readonly<Record<Exclude<CondType, 'noData'>, readonly string[]>> = {
+const COND_OPS: Readonly<Record<Exclude<CondType, 'noData' | 'sloBurn'>, readonly string[]>> = {
   threshold: ['above', 'below'],
   range: ['inside', 'outside'],
   change: ['increase', 'decrease'],
