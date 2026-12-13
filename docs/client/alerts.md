@@ -622,7 +622,7 @@ is in [Alerting](../user/alerting.md#the-backtest-on-the-chart).
 | `src/pages/board/backtestView.ts` | `backtestKind`, `backtestFrame`: the panel's kind, or a captioned line |
 | `src/pages/board/BacktestChart.tsx`, `BacktestFigures.tsx`, `Backtest.module.css` | the chart with its edit layer, lanes and text table; the four figures (`FigureCells`, shared with the Re-sync cards) |
 | `src/pages/board/RuleSwitcher.tsx`, `ThresholdDragLayer.tsx` | the drawer's rule switcher; drag-to-create on board panels |
-| `src/dev/BacktestDragHarness.tsx` | the dev harness of `bench:backtest-drag` and `e2e:backtest-pool-isolation` (dev and stub builds only) |
+| `src/dev/BacktestDragHarness.tsx` | the harness of `bench:backtest-drag` and `e2e:backtest-pool-isolation` (the Vite dev server only, never in a build) |
 
 **The chart.** `BacktestChart` draws the engine's decimated series through `ChartFrame` over 1, 7
 or 30 days (7 by default) ending when the window opened, floored to the rule's interval (the chart's

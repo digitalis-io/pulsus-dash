@@ -1,7 +1,7 @@
 /**
  * Seeded backtest data and rules (#578 §5): the property test's random cases and the
  * `bench:backtest-drag` series. Test and bench support only: nothing in the app imports it but the
- * dev-only backtest drag harness (`dev/BacktestDragHarness.tsx`, not in `http` builds).
+ * backtest drag harness (`dev/BacktestDragHarness.tsx`, on the Vite dev server only).
  */
 import type { BacktestData, BacktestSeries, Simulation } from '../alerts/core/simulate';
 import type { CoreRule, Policy, Severity, State } from '../alerts/core/types';

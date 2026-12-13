@@ -1,6 +1,6 @@
 /**
- * The backtest drag harness (development and stub builds only; #673 §5): the drawer's backtest
- * chart and figures over `synthBacktest(578, series, ticks, noise)`, joined into
+ * The backtest drag harness (the Vite dev server only, never in a build; #673 §5): the drawer's
+ * backtest chart and figures over `synthBacktest(578, series, ticks, noise)`, joined into
  * SharedArrayBuffers on a cross-origin-isolated page (as `joinChunks` does) and simulated by the
  * real shard pool. `?series=500&ticks=43201&noise=0.01` (the defaults).
  *
