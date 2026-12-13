@@ -691,7 +691,9 @@ rules". **Choose YAML file** is a `FileTrigger` (`.yaml`, `.yml`, `application/y
 16 MiB (`IMPORT_MAX_BYTES`) says "Over 16 MiB." and sends nothing, else its text is previewed by a
 dry run. Selections are sequenced: each takes a token before its file is read, and a read that
 finishes after a later selection (or after a commit started) is dropped, so an earlier file never
-replaces a later one; a new dry run or the dialog going away aborts the dry run in flight. While a
+replaces a later one; closing the dialog or its going away invalidates a read still pending
+(it starts no dry run), and a new dry run, a close or the dialog going away aborts the dry run in
+flight. While a
 commit is in flight no file is read and no dry run starts (**Choose YAML file** is disabled), and
 the commit request itself is never aborted once sent.
 The preview is the summary ("‹create› new · ‹update› updated · ‹restore› restored · ‹unchanged›

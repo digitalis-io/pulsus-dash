@@ -152,14 +152,17 @@ export function ImportDialog({ isOpen, onOpenChange, onImported }: ImportDialogP
   // A commit is in flight: no file is read and no dry run starts until it answers.
   const committing = useRef(false);
 
-  // A dry run still in flight when the dialog goes away is aborted. (The Rules room mounts a
+  // Closing the dialog, or its going away, invalidates a file still being read (its read
+  // completes as a stale selection) and aborts the dry run in flight. (The Rules room mounts a
   // fresh dialog each time it opens one, so no state carries over.)
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    const cancel = (): void => {
+      selection.current++;
       inFlight.current?.abort();
-    },
-    [],
-  );
+    };
+    if (!isOpen) cancel();
+    return cancel;
+  }, [isOpen]);
 
   const begin = (): AbortSignal => {
     inFlight.current?.abort();
