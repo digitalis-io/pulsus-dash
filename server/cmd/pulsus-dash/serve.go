@@ -309,7 +309,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			AlertHistory: history.New(db, loader, sec).WithLogger(logger), AlertFeed: feedHub, AlertOverlays: overlays.New(db, loader, authz.ReadFilter(az)), Authz: az, Org: install.BootstrapOrg, AuditPartitions: partitions,
 			AlertingStatus: status.Status, Retention: ret,
 			// No incident source until incident grouping (#678): the backtest shows no recall or lead time.
-			Incidents: backtestinc.Unavailable{},
+			Incidents:   backtestinc.Unavailable{},
 			HTTP2Limits: gateway.HTTP2Limits{InFlight: cfg.Client.HTTP2InFlight, LowInFlight: cfg.Client.HTTP2LowInFlight},
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
