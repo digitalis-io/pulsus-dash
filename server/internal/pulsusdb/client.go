@@ -217,6 +217,8 @@ type call struct {
 	// capped: the caller lowered limit (MaxBodyBytes): past it, and on a log result that would
 	// be captured before its resultType, the read fails with errBodyCap (#684 §3.3).
 	capped bool
+	// decode: the caller's decoding caps (RangeQuery.Decode).
+	decode DecodeLimits
 }
 
 // capBody lowers the call's body limit to maxBytes when it is set and below it.
@@ -234,6 +236,7 @@ const maxGetQuery = 8 << 10
 type response struct {
 	body     io.ReadCloser // capped at call.limit
 	capped   bool          // call.capped: no capture before resultType
+	decode   DecodeLimits  // call.decode
 	format   bodyFormat    // from Content-Type; selects the decoder (newSource)
 	red      redactor
 	hdr      upstreamHeaders
@@ -317,7 +320,7 @@ func (c *Client) do(ctx context.Context, rc *core.RequestCtx, cl call) (*respons
 			e.Status, e.QueryID = resp.StatusCode, hdr.QueryID
 			return &response{attempts: attempts, rawID: rawID}, e
 		}
-		return &response{body: closer{&capReader{r: resp.Body, left: cl.limit, capped: cl.capped}, resp.Body}, capped: cl.capped,
+		return &response{body: closer{&capReader{r: resp.Body, left: cl.limit, capped: cl.capped}, resp.Body}, capped: cl.capped, decode: cl.decode,
 			format: f, red: red, hdr: hdr, rawID: rawID, release: release, status: resp.StatusCode, attempts: attempts}, nil
 	}
 	e := c.statusError(ctx, resp, red, hdr, cl)

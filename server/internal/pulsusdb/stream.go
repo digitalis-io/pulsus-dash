@@ -144,11 +144,13 @@ type ResultStream struct {
 	lim  Limits
 	comp *compBuilder
 
-	stream  bool // range: series are decoded on Next
-	grid    Grid
-	ts      []int64 // the grid's timestamps, shared
-	emitted int     // grid points handed out
-	cur     *Series // the series being decoded (seriesSink)
+	stream bool // range: series are decoded on Next
+	// maxSeries is the caller's DecodeLimits.MaxSeries; begun counts the series started.
+	maxSeries, begun int
+	grid             Grid
+	ts               []int64 // the grid's timestamps, shared
+	emitted          int     // grid points handed out
+	cur              *Series // the series being decoded (seriesSink)
 
 	typ    ResultType
 	series []*Series // instant
@@ -163,7 +165,8 @@ type ResultStream struct {
 
 // newRangeStream returns the range stream of src on grid g; src has read up to the first series.
 func newRangeStream(ctx context.Context, src seriesSource, resp *response, lim Limits, comp *compBuilder, g Grid) *ResultStream {
-	rs := &ResultStream{ctx: ctx, src: src, resp: resp, lim: lim, comp: comp, stream: true, grid: g, typ: ResultMatrix}
+	rs := &ResultStream{ctx: ctx, src: src, resp: resp, lim: lim, comp: comp, stream: true, grid: g, typ: ResultMatrix,
+		maxSeries: resp.decode.MaxSeries}
 	rs.ts = make([]int64, g.points())
 	for i := range rs.ts {
 		rs.ts[i] = g.Start + int64(i)*g.Step
@@ -255,6 +258,10 @@ func (s *ResultStream) begin() error {
 	if s.emitted+n > s.lim.MaxPoints {
 		return errPointsCut
 	}
+	if s.maxSeries > 0 && s.begun >= s.maxSeries {
+		return errBodyCap()
+	}
+	s.begun++
 	s.cur = &Series{Timestamps: s.ts, Values: make([]float64, n), Present: make([]bool, n)}
 	return nil
 }

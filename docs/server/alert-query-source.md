@@ -129,6 +129,8 @@ before any byte is read:
 
 ```
 reserve = Se × 5 632 + n × 48 + (Se − h) × (L × 8 + 5 632) [incremental only] + 1 MiB
+          + L × 32 + Se × 64                   (scoring: window copy, scores, prefix sums; answers)
+rerun   = L × 32 + h × 64                      (a tick's rerun scores the held series)
 slot    = reserve ≤ 24 MiB ? small (4 per process) : large (2 per process)
 body    = n × 64 + Se × 25 KiB + 64 KiB       (the request's MaxBodyBytes)
 ```
@@ -137,12 +139,17 @@ body    = n × 64 + Se × 25 KiB + 64 KiB       (the request's MaxBodyBytes)
 decode headers; 48 B per sample is 16 decoded, 8 on the grid and 24 of scratch; 64 B per pair is
 the longest pair `[253402300799.999,"-1.2345678901234567e-308"],` (48 B) rounded up; 25 KiB per series
 is 6 × 4 KiB of `\u`-escaped labels and framing. Label and ring allocations draw from the
-reservation; after the install it becomes the buffer's held bytes (series × (5 632 + 8 × L)), and
-a failure releases it. The slot is taken first, waiting within the tick's deadline; then the
+reservation, which stays counted until the answer is scored and the decoded data dropped; then it
+is released and the installed buffer is counted at its held size (series × (5 632 + 8 × L)). A
+failure releases it. Every answer, a rerun's and a catch-up's included, takes a slot and reserves
+its scoring first. The slot is taken first, waiting within the tick's deadline; then the
 reservation: when it does not fit `alerting.evaluator.burn_buffer_bytes`, other rules' buffers are
 evicted, least recently used first, once; still short, nothing is sent (`ErrBurnBudget`, kind
-`burn_budget`, the buffer kept). Decoding stops at a series past Se, a series of more than 4 KiB of
-labels or 32 labels, more than n samples, or a body past its cap (`pulsusdb.IsBodyCap`), and a
+`burn_budget`, the buffer kept). The decoder checks the caps as it reads
+(`pulsusdb.DecodeLimits`), before it allocates past them: any string or number token over 4 KiB
+(an upstream warning that long included), the 33rd label or the 4 097th byte of a series' label
+names and values, and the series past Se. Decoding stops there, at more than n samples, or at a
+body past its cap (`pulsusdb.IsBodyCap`), and a
 LogQL range sent with `result` before `resultType` is refused rather than buffered: `ErrBurnTooLarge`
 (kind `burn_too_large`), the buffer dropped. Buffers unused for an hour are dropped, swept at most
 once a minute. A mutex guards the map and the budget; reads run unlocked and install only when the
@@ -229,7 +236,7 @@ is not logged.
 | `internal/alerting/pdbsource` | `Source` (`Eval`, `Plan`), the plan (§4.1), the result mapping, the logs; `burn.go` (the burn buffer, budget, slots and install) and `burnread.go` (the range read and its decoding caps) |
 | `internal/alertlinks/expand.go` | `Expand`, sharing `ReferencedRefs`' scanner |
 | `internal/pulsusdb/prom`, `internal/pulsusdb/logs` | `Inputs.RegexVars` (the fan-out rewrite and `rule.fanout.partialUse`), `VarUses`; `logs.KindInstant` |
-| `internal/pulsusdb` | `LogQuery`; the lanes and retry budgets per class; `Completeness.SkippedHistograms`; `RangeQuery.MaxBodyBytes`, `LogRangeQuery.MaxBodyBytes`, `IsBodyCap` |
+| `internal/pulsusdb` | `LogQuery`; the lanes and retry budgets per class; `Completeness.SkippedHistograms`; `RangeQuery.MaxBodyBytes` and `.Decode`, `LogRangeQuery.MaxBodyBytes` and `.Decode` (`DecodeLimits`), `IsBodyCap` |
 | `internal/core` | `DataScope.Fingerprint` |
 | `cmd/pulsus-dash` (`serve.go`) | builds the source on the gateway's client; `runEnv.QuerySource` replaces it in tests |
 
@@ -242,7 +249,7 @@ is not logged.
   `TestLogQuery`; the burn source's `TestBurnBuffer`, `TestBurnScopeChange`, `TestBurnLateSample`,
   `TestBurnHighCardinality`, `TestBurnLabelHeavy`, `TestBurnIncrementalNewSeries`,
   `TestBurnFullCapBody`, `TestBurnBudget`, `TestBurnPressure`, `TestBurnGapRecovery`,
-  `TestBurnConcurrent` and `TestBurnAnswer` (`burn_test.go`), and `TestBurnLimitsConfig`.
+  `TestBurnConcurrent` and `TestBurnAnswer` (`burn_test.go`); `TestBurnDecodeCaps` (a 16 MiB string, 33 labels, 4 097 label bytes: each refused with a bounded allocation), `TestBurnReservationHeld` and `TestBurnBudgetConcurrent` (`burn_mem_test.go`); and `TestBurnLimitsConfig`.
 - Itests (`make itest`, PostgreSQL 15 and 16) over the corpus `wire/fixtures/alert-query/corpus.json`:
   `itest:rule-query-exec` (`TestRuleQueryPromRatio`, `TestRuleQueryLogQL`, `TestRuleQuery503Twice`,
   `TestRuleFanOutEquality`, `TestRuleFanOutAllNewValue`, `TestRuleLiteralAll`,

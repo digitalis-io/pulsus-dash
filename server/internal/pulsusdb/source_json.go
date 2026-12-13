@@ -566,9 +566,12 @@ func readLabels(d *upstreamDecoder) ([]Label, error) {
 	return readLabelBody(d)
 }
 
-// readLabelBody reads the members of a label object whose '{' was read.
+// readLabelBody reads the members of a label object whose '{' was read. The decoder's label caps
+// are checked as each label is read: a label past MaxLabels, or past MaxLabelBytes of names and
+// values, stops the read before it is kept.
 func readLabelBody(d *upstreamDecoder) ([]Label, error) {
 	var ls []Label
+	size := 0
 	for {
 		k, err := d.Next()
 		if err != nil {
@@ -581,7 +584,12 @@ func readLabelBody(d *upstreamDecoder) ([]Label, error) {
 		if k, err := d.Next(); err != nil || k != tokString {
 			return nil, orProtocol(err)
 		}
-		ls = append(ls, Label{Name: name, Value: cutData(d.String())})
+		value := cutData(d.String())
+		size += len(name) + len(value)
+		if c := d.caps; (c.MaxLabels > 0 && len(ls)+1 > c.MaxLabels) || (c.MaxLabelBytes > 0 && size > c.MaxLabelBytes) {
+			return nil, errBodyCap()
+		}
+		ls = append(ls, Label{Name: name, Value: value})
 	}
 	slices.SortFunc(ls, func(a, b Label) int {
 		if c := strings.Compare(a.Name, b.Name); c != 0 {
@@ -707,6 +715,7 @@ func (s *jsonSource) logsResult() (bool, error) {
 // redacts as the first: streams whole; for a matrix, nextRange then reads the capture.
 func (s *jsonSource) decodeCaptured() error {
 	bd := newUpstreamDecoder(bytes.NewReader(s.raw), s.dec.red)
+	bd.caps = s.dec.caps
 	s.raw = nil
 	if k, err := bd.Next(); err != nil || k != tokArrStart {
 		return orProtocol(err)

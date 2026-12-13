@@ -36,7 +36,7 @@ func (s *Source) readBurn(ctx context.Context, rc *core.RequestCtx, p Planned, f
 	if p.Lang == langLogQL {
 		lr, err := s.o.PulsusDB.LogQueryRange(ctx, rc, pulsusdb.LogRangeQuery{Query: p.Query, Grid: g,
 			Window: pulsusdb.LogWindow{LoNs: from * 1_000_000, HiNs: t * 1_000_000}, Limit: 1, Direction: pulsusdb.Backward,
-			MaxBodyBytes: body})
+			MaxBodyBytes: body, Decode: burnDecode(lim)})
 		if err != nil {
 			return nil, burnReadError(err)
 		}
@@ -47,7 +47,7 @@ func (s *Source) readBurn(ctx context.Context, rc *core.RequestCtx, p Planned, f
 	} else {
 		var err error
 		rs, err = s.o.PulsusDB.QueryRange(ctx, rc, pulsusdb.RangeQuery{Query: p.Query, Start: time.UnixMilli(from),
-			End: time.UnixMilli(t), StepMs: step, MaxBodyBytes: body})
+			End: time.UnixMilli(t), StepMs: step, MaxBodyBytes: body, Decode: burnDecode(lim)})
 		if err != nil {
 			return nil, burnReadError(err)
 		}
@@ -55,6 +55,14 @@ func (s *Source) readBurn(ctx context.Context, rc *core.RequestCtx, p Planned, f
 	defer func() { _ = rs.Close() }()
 	out, err := mapRange(rs, g, lim, res)
 	return out, burnReadError(err)
+}
+
+// burnDecode are the caps the decoder checks as it reads (#684 code review r1): no string token
+// over 4 KiB, no series over 32 labels or 4 KiB of label names and values, at most Se series. A cap
+// crossed stops decoding before anything past it is allocated.
+func burnDecode(lim burnLimits) pulsusdb.DecodeLimits {
+	return pulsusdb.DecodeLimits{MaxString: maxLabelBytes, MaxLabels: maxLabels, MaxLabelBytes: maxLabelBytes,
+		MaxSeries: int(lim.series)}
 }
 
 // burnReadError maps a body over its cap to ErrBurnTooLarge.

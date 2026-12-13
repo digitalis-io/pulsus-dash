@@ -352,6 +352,7 @@ func (p *pager) fetch(start, end int64, limit int, matrix bool) (*logResponse, *
 		inputs: []guardInput{{"query", q.Query}}, limit: c.o.Limits.DataBody, retry: true, timeout: true, postOver: true,
 		categorize: true}
 	cl.capBody(q.MaxBodyBytes)
+	cl.decode = q.Decode
 	t0 := time.Now()
 	resp, err := c.do(ctx, p.rc, cl)
 	if err != nil {

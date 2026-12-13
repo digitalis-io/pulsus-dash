@@ -27,22 +27,24 @@ import (
 // last Lb ticks each tick; the core windows the per-tick series (T16-041). Every read reserves its
 // worst case from one process budget before a byte is read and takes a slot by that reservation.
 const (
-	maxBurnSamples  = 1_000_000    // samples held per rule (8 MB); series cap Se = min(S, ⌊1e6 ÷ L⌋)
-	maxLabelBytes   = 4 << 10      // per series, names + values
-	maxLabels       = 32           // per series
-	burnSeriesBytes = 4<<10 + 1536 // per series: labels 4 KiB + 32 label headers × 32 B + series, ring, map and decode headers
-	burnSampleBytes = 48           // per sample read: 16 decoded + 8 on the grid + 24 scratch
-	burnWireSample  = 64           // body cap per sample pair: `[<ts>,"<value>"],` is at most 48 B
-	burnWireSeries  = 25 << 10     // body cap per series header: 6 × 4 KiB (every label byte \u-escaped) + framing
-	burnWireSlack   = 64 << 10     // body cap of the envelope
-	burnDecodeBytes = 1 << 20      // per read: limiting reader and JSON decoder buffers
-	smallReserve    = 24 << 20     // a read reserving ≤ 24 MiB takes a small slot, else a large one
-	burnLargeSlots  = 2            // large reads in flight per process
-	burnSmallSlots  = 4            // small reads in flight per process
-	burnLateness    = 5 * time.Minute
-	burnReconcile   = 15 * time.Minute
-	burnIdle        = time.Hour
-	burnSweepEvery  = time.Minute
+	maxBurnSamples   = 1_000_000    // samples held per rule (8 MB); series cap Se = min(S, ⌊1e6 ÷ L⌋)
+	maxLabelBytes    = 4 << 10      // per series, names + values
+	maxLabels        = 32           // per series
+	burnSeriesBytes  = 4<<10 + 1536 // per series: labels 4 KiB + 32 label headers × 32 B + series, ring, map and decode headers
+	burnSampleBytes  = 48           // per sample read: 16 decoded + 8 on the grid + 24 scratch
+	burnWireSample   = 64           // body cap per sample pair: `[<ts>,"<value>"],` is at most 48 B
+	burnWireSeries   = 25 << 10     // body cap per series header: 6 × 4 KiB (every label byte \u-escaped) + framing
+	burnWireSlack    = 64 << 10     // body cap of the envelope
+	burnDecodeBytes  = 1 << 20      // per read: limiting reader and JSON decoder buffers
+	burnScoreTick    = 32           // scoring scratch per tick: window copy, scores, two prefix sums
+	burnAnswerSeries = 64           // per answered series
+	smallReserve     = 24 << 20     // a read reserving ≤ 24 MiB takes a small slot, else a large one
+	burnLargeSlots   = 2            // large reads in flight per process
+	burnSmallSlots   = 4            // small reads in flight per process
+	burnLateness     = 5 * time.Minute
+	burnReconcile    = 15 * time.Minute
+	burnIdle         = time.Hour
+	burnSweepEvery   = time.Minute
 
 	// DefaultBurnBudgetBytes and DefaultBurnMaxSeries are the defaults of
 	// alerting.evaluator.burn_buffer_bytes and burn_max_series.
@@ -91,6 +93,7 @@ type burnBuf struct {
 	start, end int64 // grid ms of the first and last tick held
 	series     map[uint64]*burnSeries
 	bytes      int64 // held: series × burnSeriesBytes + 8 × samples
+	charged    int64 // of bytes, what the budget counts; the rest is still in the read's reservation
 	reconciled int64 // tick of the last full read
 	used       time.Time
 }
@@ -204,6 +207,10 @@ func burnReserve(se, k, h, l int64, incremental bool) int64 {
 	return r
 }
 
+// burnScoreReserve is the scratch of scoring n series over L ticks: per tick the window copy, the
+// scores and the two prefix sums (32 B), and per series its answer (64 B).
+func burnScoreReserve(l, n int64) int64 { return l*burnScoreTick + n*burnAnswerSeries }
+
 // burnBody is the body cap of a read of n samples over Se series: it bounds decoding, not memory
 // (the body streams).
 func burnBody(n, se int64) int64 { return n*burnWireSample + se*burnWireSeries + burnWireSlack }
@@ -255,13 +262,14 @@ func (s *Source) evalBurn(ctx context.Context, rc *core.RequestCtx, r *eval.Rule
 	}
 	now := time.Now()
 	mode, from, buf, h := b.plan(r.ID, key, t, l, lb, step, now)
-	if mode == readNone {
-		return answerBurn(buf, nil, 0, t, l, step, c), nil
-	}
 	se := b.seriesCap(l)
 	k := (t-from)/step + 1
-	reserve := burnReserve(se, k, h, l, mode == readIncremental)
-	lim := burnLimits{series: se, samples: min(se*k, maxBurnSamples)}
+	// Every answer reserves before it allocates: a read its decoding, rings and scoring; a rerun
+	// the scoring of the series it holds. The reservation stays counted until the answer is made.
+	reserve := burnScoreReserve(l, h)
+	if mode != readNone {
+		reserve = burnReserve(se, k, h, l, mode == readIncremental) + burnScoreReserve(l, se)
+	}
 	slot, slotName := b.small, "small"
 	if reserve > smallReserve {
 		slot, slotName = b.large, "large"
@@ -277,31 +285,40 @@ func (s *Source) evalBurn(ctx context.Context, rc *core.RequestCtx, r *eval.Rule
 		b.m.refused.WithLabelValues("budget").Inc()
 		return nil, err
 	}
+	// target is the buffer whose held size the reservation turns into when the answer is done.
+	var target *burnBuf
+	defer func() { b.finish(r.ID, res, target) }()
+	answer := func(held *burnBuf, read []rangeSeries, readFrom int64) []eval.Series {
+		out := answerBurn(held, read, readFrom, t, l, step, c)
+		b.scored(res)
+		return out
+	}
+	if mode == readNone {
+		return answer(buf, nil, 0), nil
+	}
+	lim := burnLimits{series: se, samples: min(se*k, maxBurnSamples)}
 	read, err := s.readBurn(ctx, rc, p, from, t, step, burnBody(lim.samples, se), lim, res)
-	released := false // the reservation was handed to an install
 	if err == nil && mode == readCold {
 		var nb *burnBuf
 		if nb, err = newBurnBuf(key, l, step, from, t, read); err == nil {
-			b.installCold(r.ID, nb, now, res.total)
-			return answerBurn(nb, nil, 0, t, l, step, c), nil
+			if b.installCold(r.ID, nb, now) {
+				target = nb
+			}
+			return answer(nb, nil, 0), nil
 		}
 	}
 	if err == nil && mode == readIncremental {
 		var installed bool
-		installed, err = b.installIncremental(r.ID, buf, from, t, read, res, se)
-		released = true
-		switch {
-		case err == nil && installed:
-			return answerBurn(buf, nil, 0, t, l, step, c), nil
-		case err == nil:
+		if installed, err = b.installIncremental(r.ID, buf, from, t, read, res, se); err == nil {
+			if installed {
+				target = buf
+				return answer(buf, nil, 0), nil
+			}
 			// An older tick finishing after a newer one installed: it answers from what is left.
-			return answerBurn(buf, read, from, t, l, step, c), nil
+			return answer(buf, read, from), nil
 		}
 	}
 	if err != nil {
-		if !released {
-			b.release(res.total)
-		}
 		if errors.Is(err, ErrBurnTooLarge) {
 			b.m.refused.WithLabelValues("rule_cap").Inc()
 			s.dropBurn(r.ID)
@@ -309,8 +326,7 @@ func (s *Source) evalBurn(ctx context.Context, rc *core.RequestCtx, r *eval.Rule
 		return nil, err
 	}
 	// A catch-up tick: the whole window, read for this answer only.
-	b.release(res.total)
-	return answerBurn(nil, read, from, t, l, step, c), nil
+	return answer(nil, read, from), nil
 }
 
 // plan is a tick's read (§4.2): a rerun reads nothing; a tick before the buffer's end reads its
@@ -369,17 +385,35 @@ func (b *burnState) reserve(id uuid.UUID, n int64, slot string) (*reservation, e
 		return nil, ErrBurnBudget
 	}
 	b.used += n
+	b.peak = max(b.peak, b.used)
 	b.lastReserve, b.lastSlot = n, slot
 	b.m.bytes.Set(float64(b.used))
 	return &reservation{total: n, b: b}, nil
 }
 
-// release returns n reserved bytes.
-func (b *burnState) release(n int64) {
+// scored is called once an answer is made, its reservation still counted (the test hook).
+func (b *burnState) scored(res *reservation) {
 	b.mu.Lock()
-	b.used -= n
-	b.m.bytes.Set(float64(b.used))
+	hook := b.scoreHook
 	b.mu.Unlock()
+	if hook != nil {
+		hook(res.total)
+	}
+}
+
+// finish ends a read's reservation once its answer is made and its decoded data is no longer
+// used: the reservation is released and, when target is still the rule's buffer, its held size
+// (its rings, drawn from the reservation) is counted in its place.
+func (b *burnState) finish(id uuid.UUID, res *reservation, target *burnBuf) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.used -= res.total
+	if target != nil && b.bufs[id] == target {
+		b.used += target.bytes - target.charged
+		target.charged = target.bytes
+		b.peak = max(b.peak, b.used)
+	}
+	b.m.bytes.Set(float64(b.used))
 }
 
 // dropBurn drops rule id's buffer.
@@ -391,7 +425,7 @@ func (s *Source) dropBurn(id uuid.UUID) {
 
 func (b *burnState) dropLocked(id uuid.UUID) {
 	if old, ok := b.bufs[id]; ok {
-		b.used -= old.bytes
+		b.used -= old.charged
 		delete(b.bufs, id)
 		b.m.bytes.Set(float64(b.used))
 	}
@@ -469,36 +503,32 @@ func (bb *burnBuf) prune(t int64) {
 }
 
 // installCold makes nb rule id's buffer unless one of another key, or a newer one, was installed
-// meanwhile; the read's reservation becomes the buffer's held bytes either way released.
-func (b *burnState) installCold(id uuid.UUID, nb *burnBuf, now time.Time, reserved int64) {
+// meanwhile. nb's rings are still counted in the read's reservation (finish moves them).
+func (b *burnState) installCold(id uuid.UUID, nb *burnBuf, now time.Time) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.used -= reserved
-	defer func() { b.m.bytes.Set(float64(b.used)) }()
 	if cur, ok := b.bufs[id]; ok {
 		cur.rw.RLock()
 		newer := cur.end >= nb.end
 		cur.rw.RUnlock()
 		if cur.key != nb.key || newer {
-			return
+			return false
 		}
 		b.dropLocked(id)
 	}
 	nb.used = now
 	b.bufs[id] = nb
-	b.used += nb.bytes
+	return true
 }
 
 // installIncremental writes a read of [from, t] into buf's rings when buf is still rule id's
 // buffer and ends before t: the re-read ticks are overwritten (NaN where the read has no point),
-// new series get rings drawn from the reservation, which is released. Past Se series it is
-// ErrBurnTooLarge.
+// new series get rings drawn from the reservation, which still counts them (finish moves them to
+// the buffer). Past Se series it is ErrBurnTooLarge.
 func (b *burnState) installIncremental(id uuid.UUID, buf *burnBuf, from, t int64, read []rangeSeries, res *reservation,
 	se int64) (bool, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.used -= res.total
-	defer func() { b.m.bytes.Set(float64(b.used)) }()
 	if b.bufs[id] != buf {
 		return false, nil
 	}
@@ -536,9 +566,7 @@ func (b *burnState) installIncremental(id uuid.UUID, buf *burnBuf, from, t int64
 	}
 	buf.end, buf.start = t, max(buf.start, t-(buf.l-1)*buf.step)
 	buf.prune(t)
-	old := buf.bytes
 	buf.bytes = heldBytes(int64(len(buf.series)), buf.l)
-	b.used += buf.bytes - old
 	return true, nil
 }
 

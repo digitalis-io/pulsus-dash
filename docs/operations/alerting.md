@@ -318,7 +318,8 @@ and 4 small slots (below), so a large estate settles over a few ticks.
 **Memory.** Before any byte is read, a read reserves its worst case from
 `burn_buffer_bytes`: per series of the rule's cap Se 5.5 KiB (labels up to 4 KiB and 32 labels),
 48 B per sample read, the rings of the series an incremental read may add, and 1 MiB of decode
-buffers. Se is `burn_max_series` (S), and at most 1 000 000 ÷ L, so a rule holds at most
+buffers, plus the scoring scratch (32 B per tick of the window, 64 B per series). The reservation
+stays counted until the answer is made; a rerun of a tick reserves its scoring too. Se is `burn_max_series` (S), and at most 1 000 000 ÷ L, so a rule holds at most
 1 000 000 samples (8 MB). A held buffer costs `series × (5.5 KiB + 8 B × L)`; a rule of 1 000
 series over a 1-hour window at 1 minute holds about 6 MB. Size the budget as the sum of your
 burn rules' held buffers plus about 210 MB for the reads in flight at S 1 000.
@@ -330,7 +331,8 @@ query deadline.
 **Refusals.** A read whose reservation does not fit first evicts other rules' idle buffers, least
 recently used first; if it still does not fit nothing is sent and the tick fails with kind
 `burn_budget`. A response with more series than Se, a series over 4 KiB of labels or 32 labels, or
-a body over its cap (64 B per sample, 25 KiB per series, 64 KiB) stops decoding; the tick fails with
+a body over its cap (64 B per sample, 25 KiB per series, 64 KiB), or any string over 4 KiB in the
+answer stops decoding as soon as the decoder reads past it; the tick fails with
 kind `burn_too_large` and the rule's buffer is dropped. Both are rule-level query errors under
 the rule's `error` policy, logged as `alerting_query_failed` at most once per rule every 5
 minutes. A buffer unused for an hour is dropped.

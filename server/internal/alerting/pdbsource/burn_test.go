@@ -514,7 +514,8 @@ func TestBurnIncrementalNewSeries(t *testing.T) {
 			t.Errorf("%s: %d series answered, want 100", c.name, len(a.Series))
 		}
 		const k, h = int64(6), int64(10)
-		want := c.se*seriesBytes + min(c.se*k, 1_000_000)*sample + (c.se-h)*(c.l*8+seriesBytes) + decode
+		want := c.se*seriesBytes + min(c.se*k, 1_000_000)*sample + (c.se-h)*(c.l*8+seriesBytes) + decode +
+			c.l*32 + c.se*64 // the scoring scratch: 32 B per tick, 64 B per answered series
 		reserve, slot := src.BurnLastRead()
 		if reserve != want || slot != c.slot {
 			t.Errorf("%s: reserve %d in a %s slot, want %d in a %s slot", c.name, reserve, slot, want, c.slot)

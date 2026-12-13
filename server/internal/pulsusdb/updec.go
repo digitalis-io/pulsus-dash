@@ -29,6 +29,7 @@ type upstreamDecoder struct {
 	buf   []byte // the current string (decoded) or number token
 	b     bool
 	err   error
+	caps  DecodeLimits // MaxString is checked as a string or number grows; the label caps by readLabelBody
 }
 
 // tokenKind is the kind of a JSON token.
@@ -392,6 +393,9 @@ func (d *upstreamDecoder) readNumber(c byte) error {
 		for i < len(win) && numberByte(win[i]) {
 			i++
 		}
+		if m := d.caps.MaxString; m > 0 && len(d.buf)+i > m {
+			return errBodyCap()
+		}
 		d.buf = append(d.buf, win[:i]...)
 		_, _ = d.r.Discard(i)
 		if i < len(win) {
@@ -475,6 +479,9 @@ func (d *upstreamDecoder) readString() error {
 			}
 			i++
 		}
+		if m := d.caps.MaxString; m > 0 && len(d.buf)+i > m {
+			return errBodyCap()
+		}
 		d.buf = append(d.buf, win[:i]...)
 		_, _ = d.r.Discard(i)
 		if i == len(win) {
@@ -495,6 +502,9 @@ func (d *upstreamDecoder) readString() error {
 		default: // a backslash
 			if err := d.readEscape(); err != nil {
 				return err
+			}
+			if m := d.caps.MaxString; m > 0 && len(d.buf) > m {
+				return errBodyCap()
 			}
 			ascii = false // an escape may produce non-ASCII bytes; checked once at the end
 		}
