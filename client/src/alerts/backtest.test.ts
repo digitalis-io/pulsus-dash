@@ -3,7 +3,7 @@
  * simulation's inputs over joined data.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type { Api } from '../api/Api';
@@ -374,8 +374,57 @@ describe('backtest hook context states (review r1 #1)', () => {
         { value: api },
         createElement(QueryClientProvider, { client: qc }, children),
       );
-    return { wrapper, ctx, qc };
+    return { wrapper, ctx, qc, api };
   }
+
+  it('change condition: no data before the past, none after its failure (r1 #1)', async () => {
+    const { wrapper, api } = setup((b) => Promise.resolve(stubBacktestContext(b)));
+    const real = api.backtestChunk.bind(api);
+    let failPast: (e: unknown) => void = () => undefined;
+    let mainDone = false;
+    vi.spyOn(api, 'backtestChunk').mockImplementation((req, signal) => {
+      if (req.pastMs !== undefined) {
+        return new Promise<BacktestChunk>((_, reject) => {
+          failPast = reject;
+        });
+      }
+      return real(req, signal).then((c) => {
+        mainDone = true;
+        return c;
+      });
+    });
+    const base = draftOf('Checkout');
+    const draft: RuleDraft = {
+      ...base,
+      condition: {
+        ...base.condition,
+        type: 'change',
+        op: 'increase',
+        by: '1',
+        byMode: 'absolute',
+        over: '5m',
+      },
+    };
+    const { result } = renderHook(() => useBacktest(draft, 'payments', null, ONE_DAY), {
+      wrapper,
+    });
+    await waitFor(() => {
+      expect(mainDone).toBe(true);
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    // The main series alone is incomplete for a change condition: nothing to simulate yet.
+    expect(result.current.status).toBe('loading');
+    expect(result.current.data).toBeNull();
+    expect(result.current.figures).toBeNull();
+    act(() => {
+      failPast(new ApiError('internal', 'past read failed'));
+    });
+    await waitFor(() => {
+      expect(result.current.status).toBe('error');
+    });
+    expect(result.current.data).toBeNull();
+    expect(result.current.figures).toBeNull();
+  });
 
   it('context loading', async () => {
     const { wrapper, ctx } = setup(() => new Promise<BacktestContext>(() => undefined));

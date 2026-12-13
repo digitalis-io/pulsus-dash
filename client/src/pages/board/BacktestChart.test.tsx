@@ -17,6 +17,7 @@ import { FakeSim, summaryOf } from '../../test/backtestKit';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
 import { fakeEngine, type FakeEngine } from '../../test/fakeEngine';
 import { BacktestChart, type BacktestEdit } from './BacktestChart';
+import { BacktestFigures } from './BacktestFigures';
 import { LiveSim } from './backtestLive';
 
 afterEach(cleanup);
@@ -119,19 +120,22 @@ async function mount(
   live.commit([{ id: e.id, rule: e.rule }]);
   renderChart(
     engine,
-    <BacktestChart
-      panel={panel(o.vis ?? { kind: 'line', unit: { id: 'seconds' } })}
-      resolved={o.resolved ?? null}
-      live={live}
-      edits={[e]}
-      {...(o.fired === undefined ? {} : { fired: o.fired })}
-      window={{ fromMs: FROM, toMs: TO }}
-      span="1d"
-      onSpan={() => undefined}
-      tooMany={[]}
-      notice={null}
-      truncated={false}
-    />,
+    <>
+      <BacktestChart
+        panel={panel(o.vis ?? { kind: 'line', unit: { id: 'seconds' } })}
+        resolved={o.resolved ?? null}
+        live={live}
+        edits={[e]}
+        {...(o.fired === undefined ? {} : { fired: o.fired })}
+        window={{ fromMs: FROM, toMs: TO }}
+        span="1d"
+        onSpan={() => undefined}
+        tooMany={[]}
+        notice={null}
+        truncated={false}
+      />
+      <BacktestFigures live={live} id="draft" health="degraded" contextLoading={false} />
+    </>,
   );
   await waitFor(() => {
     expect(engine.frames.length).toBeGreaterThan(0);
@@ -159,6 +163,12 @@ describe('BacktestChart (#673 §4.2)', () => {
     expect(lane()?.dataset['fresh']).toBe('current');
     const slider = screen.getByRole('slider', { name: 'Alert threshold' });
     fireEvent.keyDown(slider, { key: 'ArrowUp' });
+    // The dim applies the moment the shown key stops matching the handle (r1 #2).
+    expect(lane()?.dataset['fresh']).toBe('updating');
+    expect(lane()?.className).toMatch(/updating/);
+    const figures = document.querySelector<HTMLElement>('[data-backtest-figures]');
+    expect(figures?.dataset['fresh']).toBe('updating');
+    expect(figures?.className).toMatch(/updating/);
     fireEvent.keyDown(slider, { key: 'ArrowUp' });
     expect(sim.runs.at(-1)?.[0]?.rule.cond.value).toBe(1.7);
     expect(lane()?.dataset['fresh']).toBe('updating');
@@ -174,6 +184,8 @@ describe('BacktestChart (#673 §4.2)', () => {
     await frame();
     expect(lane()?.dataset['fresh']).toBe('current');
     expect(lane()?.getAttribute('aria-busy')).toBe('false');
+    expect(lane()?.className).not.toMatch(/updating/);
+    expect(document.querySelector('[data-backtest-figures]')?.className).not.toMatch(/updating/);
     const status = document.querySelector('[data-backtest-announce]');
     expect(status?.textContent ?? '').toBe('');
     await waitFor(
