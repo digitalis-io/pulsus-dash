@@ -2,7 +2,7 @@
  * `ci:worker-allowlist` (ADR-0042 decision 3, T05 §7.1): every worker entry of a build is on exactly
  * one list, the engine's (`engine/wasm/workerUrls.ts`) or the application's (`workers/urls.ts`);
  * every `src/**\/*.worker.ts` is listed; application workers are `assets/app-*` bundles, never
- * `dash-engine-*`. Each fixture failure names the file.
+ * `dash-engine-*`; no worker chunk holds the message catalogue. Each fixture failure names the file.
  */
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -57,6 +57,16 @@ describe('ci:worker-allowlist', () => {
     const r = cli('src-ok', 'engine-named');
     expect(r.status).toBe(1);
     expect(r.stderr).toContain('error[app-worker-name] src/vis/table/table.worker.ts');
+  });
+
+  it('fails on a worker chunk that holds the message catalogue and names it', () => {
+    const f = checkWorkerAllowlist(`${fx}src-ok`, CACHE, ['catalogue']);
+    expect(f.map((x) => [x.rule, x.file, x.subject])).toEqual([
+      ['worker-catalogue', 'src/vis/table/table.worker.ts', 'assets/app-table.worker-f6.js'],
+    ]);
+    const r = cli('src-ok', 'catalogue');
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('error[worker-catalogue] src/vis/table/table.worker.ts');
   });
 
   it('a missing module graph is an input error (exit 2)', () => {

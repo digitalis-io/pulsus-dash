@@ -16,6 +16,7 @@ import type { Completeness } from '../../data/decode';
 import type { SeriesFrame } from '../../data/frames';
 import {
   histogram,
+  histogramNames,
   MAX_HIST_SAMPLES,
   type HistogramOptions,
   type HistogramResult,
@@ -201,10 +202,12 @@ async function feed(
   q: Completeness,
   signal: AbortSignal,
 ): Promise<void> {
+  // The group-name texts, resolved here: the worker has no message catalogue (ADR-0042).
+  const names = histogramNames(o);
   let batch: HistogramRequest['batch'] = [];
   let buffers: ArrayBuffer[] = [];
   const post = (last: boolean): void => {
-    worker.postMessage({ runId, source, o, q, batch, last }, buffers);
+    worker.postMessage({ runId, source, o, names, q, batch, last }, buffers);
     batch = [];
     buffers = [];
   };

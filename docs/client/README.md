@@ -1008,6 +1008,13 @@ import histogram from '../vis/transforms/histogram.worker.ts?worker&url';
 export const APP_WORKERS = { table, histogram } as const satisfies Readonly<Record<string, string>>;
 ```
 
+A worker returns data, never user-facing text: it must not import `i18n/t` or the message
+catalogue, which would add the whole catalogue to its bundle. The main thread resolves the text.
+The table worker replies with each invalid filter's catalogue id and values (`viewCore.ts`
+`tableViewCore`; `view.ts` `resolveView` makes the messages), and the histogram worker gets its
+group-name texts with the run (`histogramNames`). `ci:worker-allowlist` fails on a worker chunk
+that holds the catalogue.
+
 Vite resolves each `?worker&url` import at build time to the hashed, same-origin worker entry of
 that build, so a missing worker fails the build. A worker whose module lives under
 `src/engine/wasm/` is an engine worker and goes in `src/engine/wasm/workerUrls.ts` instead. Every
@@ -1027,7 +1034,7 @@ Like every asset, they are verified by the BFF against the signed manifest befor
 | `unit:app-worker-policy` | `pulsus-app-workers` admits both listed URLs and refuses the cases above with a `TypeError`; a second creation throws; `spawnAppWorker` passes `{type: 'module', name: 'dash-<name>'}` | `src/workers/policy.test.ts` |
 | `unit:worker-policy` | `pulsus-engine` admits its three URLs and refuses the application worker URLs | `src/engine/wasm/workers.test.ts` |
 | `unit:worker-sink-lint` | the `security/worker-sink` ESLint rule (`ci:lint-ts`, every `src/` file): `new Worker` only in the two policy modules and never with `new URL(…, import.meta.url)`; `?worker` and `?worker&url` imports only in the two URL modules; no `new SharedWorker`, `navigator.serviceWorker.register` or `importScripts`; `createPolicy` only in the three policy modules; no import between `src/workers/` and `src/engine/`, either way | `scripts/worker-sink-lint.test.ts`, `eslint/security-plugin.ts` |
-| `ci:worker-allowlist` | on each build's module graph (`dash-module-ids`): the two lists are disjoint, every `src/**/*.worker.ts` is on one, the built worker entries are exactly the listed ones, application workers are `assets/app-*` and engine workers `assets/dash-engine-*`; each finding names the source file | `npm run worker-allowlist` (`make client-check`, on `dist` and `dist-http`) |
+| `ci:worker-allowlist` | on each build's module graph (`dash-module-ids`): the two lists are disjoint, every `src/**/*.worker.ts` is on one, the built worker entries are exactly the listed ones, application workers are `assets/app-*` and engine workers `assets/dash-engine-*`, and no worker chunk holds the message catalogue (`worker-catalogue`); each finding names the source file | `npm run worker-allowlist` (`make client-check`, on `dist` and `dist-http`) |
 | `e2e:csp-violations` (application workers) | W1: a 10 000-row board table sorted by a header click under the production headers starts exactly one `app-table.worker-*` worker, which receives the `view` request, with no violation and no main-thread task over 50 ms. W2: a page script cannot create `pulsus-app-workers`, and `new Worker` with the table worker's URL as a string, with `?x`, or with a `blob:` URL throws a `TypeError` and starts no worker. W3: a histogram of about 10⁶ samples starts one `app-histogram.worker-*` worker with no violation | `e2e/csp-violations.spec.ts` |
 | `bench:table-dom` | the 10 000-row sort's time under the production headers, through the table worker; a run whose sort did not reach the worker fails | `e2e/bench-table-dom.spec.ts` |
 

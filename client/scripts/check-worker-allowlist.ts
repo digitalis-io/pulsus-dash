@@ -12,6 +12,10 @@
  *   list is `worker-unlisted`, a listed worker not built is `worker-not-built`.
  * - An application worker's bundle is `assets/app-*` and never `dash-engine-*`
  *   (`app-worker-name`); an engine worker's is `assets/dash-engine-*` (`engine-worker-name`).
+ * - No worker chunk (one holding a worker entry, or any `assets/app-*` chunk) holds the message
+ *   catalogue (`src/i18n/messages.*` or `src/i18n/t.ts`): workers return data and catalogue ids,
+ *   and the main thread resolves the text (`worker-catalogue`, ADR-0042; it keeps the application
+ *   workers inside the "all client assets except the engine" budget).
  *
  * Every finding names the worker's source file (`src/…`). Usage:
  *   node scripts/check-worker-allowlist.ts [--src <dir>] [--cache <dir>] <outDir>…
@@ -33,6 +37,8 @@ export const APP_LIST = 'workers/urls.ts';
 
 /** A `?worker&url` import or re-export: its relative path. */
 const WORKER_URL_IMPORT = /\bfrom\s+['"](\.{1,2}\/[^'"?]+)\?worker&url['"]/g;
+/** The message catalogue's modules, which no worker chunk may hold. */
+const CATALOGUE_ID = /\/client\/src\/i18n\/(?:messages\.[^/?\0]+|t)\.ts$/;
 /** A worker entry module id in a build graph: `…/client/src/<path>.worker.ts`, no query. */
 const WORKER_ID = /\/client\/src\/((?:[^/?\0]+\/)*[^/?\0]+\.worker\.ts)$/;
 
@@ -137,6 +143,21 @@ export function checkWorkerAllowlist(
           });
         }
       }
+    }
+    for (const [chunk, ids] of Object.entries(graph).sort(([a], [b]) => a.localeCompare(b))) {
+      const entries = ids
+        .map((id) => WORKER_ID.exec(toPosix(id))?.[1])
+        .filter((w) => w !== undefined);
+      if (entries.length === 0 && !chunk.startsWith('assets/app-')) continue;
+      const catalogue = ids.map(toPosix).find((id) => CATALOGUE_ID.test(id));
+      if (catalogue === undefined) continue;
+      const where = catalogue.slice(catalogue.lastIndexOf('/client/') + '/client/'.length);
+      out.push({
+        rule: 'worker-catalogue',
+        file: entries[0] === undefined ? chunk : at(entries[0]),
+        subject: chunk,
+        message: `${name}: the worker chunk ${chunk} holds the message catalogue (${where}): resolve text on the main thread and send the worker data or catalogue ids (ADR-0042)`,
+      });
     }
     for (const w of [...new Set([...engine, ...app])].sort()) {
       if (!built.has(w)) {

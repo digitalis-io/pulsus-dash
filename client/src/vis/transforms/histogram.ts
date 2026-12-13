@@ -131,8 +131,8 @@ function coverageOf(q: Completeness, c: Partial<HistogramCoverage> = {}): Histog
  * A raw group value as a name (T22-004 final pass): quoted as `seriesName` quotes values when it
  * equals `other`, ends in ` (<digits>)` or equals `${L} absent`.
  */
-function shownValue(label: string, v: string): string {
-  if (v === 'other' || / \(\d+\)$/.test(v) || v === t('hist.absent', { label }))
+function shownValue(names: HistogramNames, v: string): string {
+  if (v === 'other' || / \(\d+\)$/.test(v) || v === names.absent)
     return `"${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`;
   return v;
 }
@@ -149,6 +149,26 @@ interface Building {
 }
 
 /**
+ * The catalogue texts a histogram's group names use, resolved on the main thread and sent to the
+ * worker with the run, so the worker bundle holds no message catalogue (ADR-0042): `all values`,
+ * `<groupBy> absent` (empty without `groupBy`) and the `other ({n})` template.
+ */
+export interface HistogramNames {
+  readonly allValues: string;
+  readonly absent: string;
+  readonly other: string;
+}
+
+/** The group-name texts of a run under `o` (main thread only). */
+export function histogramNames(o: HistogramOptions): HistogramNames {
+  return {
+    allValues: t('hist.allValues'),
+    absent: o.groupBy === null ? '' : t('hist.absent', { label: o.groupBy }),
+    other: t('hist.other'),
+  };
+}
+
+/**
  * The histogram of `input` (T21-012 to T21-016; plan §4.1): `le` series → `buckets`; more than
  * `MAX_HIST_SAMPLES` samples → `tooMany`; then per key the merge and the exclusions, the source
  * groups, the bins, the drawn groups, the counts, the CSR of contributions and the quantiles.
@@ -158,6 +178,17 @@ export function histogram(
   source: 'instant' | 'range',
   o: HistogramOptions,
   q: Completeness,
+): HistogramResult {
+  return histogramWith(input, source, o, q, histogramNames(o));
+}
+
+/** `histogram` with its group-name texts given (the worker's entry: no catalogue lookup). */
+export function histogramWith(
+  input: readonly SeriesFrame[],
+  source: 'instant' | 'range',
+  o: HistogramOptions,
+  q: Completeness,
+  names: HistogramNames,
 ): HistogramResult {
   let leSeries = 0;
   let samples = 0;
@@ -192,8 +223,8 @@ export function histogram(
     const gk = L === null ? 'all' : groupKey(L, v);
     let b = building.get(gk);
     if (b === undefined) {
-      let name = t('hist.allValues');
-      if (L !== null) name = v === null ? t('hist.absent', { label: L }) : shownValue(L, v);
+      let name = names.allValues;
+      if (L !== null) name = v === null ? names.absent : shownValue(names, v);
       b = {
         key: gk,
         name,
@@ -282,7 +313,7 @@ export function histogram(
   const edges = bins.edges;
   const k = edges.length - 1;
 
-  const { groups, drawnAs } = drawnGroups(ordered, L !== null);
+  const { groups, drawnAs } = drawnGroups(ordered, L !== null, names);
   const sourceGroups = ordered.map((b, i) => sourceOf(b, drawnAs[i] ?? -1));
   const sourceIndex = new Map(ordered.map((b, i) => [b, i]));
 
@@ -344,6 +375,7 @@ export function histogram(
 function drawnGroups(
   ordered: readonly Building[],
   grouped: boolean,
+  names: HistogramNames,
 ): { groups: HistogramGroup[]; drawnAs: Int32Array } {
   const drawnAs = new Int32Array(ordered.length).fill(-1);
   const groups: HistogramGroup[] = [];
@@ -386,7 +418,7 @@ function drawnGroups(
     for (const { i } of rest) drawnAs[i] = j;
     groups.push({
       key: 'other',
-      name: t('hist.other', { n: rest.length }),
+      name: names.other.replace('{n}', String(rest.length)),
       colourIndex: -1,
       pattern: OTHER_PATTERN,
       dash: OTHER_DASH,

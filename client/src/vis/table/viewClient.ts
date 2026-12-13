@@ -13,7 +13,7 @@ import { spawnAppWorker } from '../../workers/policy';
 import { abortError } from '../transforms/slice';
 import type { TableModel } from './model';
 import type { TableReply, TableRequest } from './table.worker';
-import { tableView, type TableQuery, type View, type ViewModel } from './view';
+import { resolveView, tableView, type TableQuery, type View, type ViewModel } from './view';
 
 /** The most rows a view sorts and filters on the main thread (T22 §4.7.10: ≤ 16 ms). */
 export const MAIN_THREAD_ROWS = 2000;
@@ -108,13 +108,13 @@ function workerOf(slot: Slot): TableWorkerLike {
       failed(reply.error);
       return;
     }
-    const view: View = {
+    const view: View = resolveView({
       order: reply.order,
       total: reply.total,
       shown: reply.shown,
       groups: reply.groups,
-      errors: reply.errors,
-    };
+      issues: reply.issues,
+    });
     settle(slot, (p) => {
       p.resolve(view);
     });
