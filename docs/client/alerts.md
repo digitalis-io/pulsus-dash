@@ -799,7 +799,7 @@ New alert; a clean draft `open`s the other rule's window, a dirty one asks "Disc
 ‹title›?" with Keep editing and Discard and switch; disabled while a save is frozen), then
 `BacktestFigures`: "Would have fired · 12" (in the health colour), "Matched incidents · 2/2", "Pages
 / month · 3.4", "Median lead · 4m"; a figure not known says "—", with "No incident history to match
-against" while #678 is open, and pages are busy while the context loads. The states: "Running the
+against" while the incident history is unavailable ([incident grouping](../server/incidents.md#the-incident-history-backtest)), and pages are busy while the context loads. The states: "Running the
 backtest…", "The query answered no series in this window", "The backtest could not run", "No
 backtest for this condition yet" (a saved anomaly, SLO-burn or composite rule), and the tick limit.
 
