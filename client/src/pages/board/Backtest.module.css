@@ -109,26 +109,28 @@
 }
 
 .hatchStroke {
-  fill: var(--state-colour, var(--text-muted));
+  fill: var(--text-muted);
 }
 
+/* A row's colour is its state's (`StateEncoding` on the row: failing for Fired, the rule's
+   health for Would fire). */
 .firedSpan {
-  fill: var(--failing);
+  fill: var(--state-colour);
 }
 
 .wouldSpan {
-  stroke: var(--degraded);
+  stroke: var(--state-colour);
   stroke-width: var(--border-hairline);
 }
 
 .onset {
-  fill: var(--degraded);
+  fill: var(--state-colour);
 }
 
 .srOnly {
   position: absolute;
-  width: 1px;
-  height: 1px;
+  width: var(--border-hairline);
+  height: var(--border-hairline);
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;

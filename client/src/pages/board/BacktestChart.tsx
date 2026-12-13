@@ -365,6 +365,8 @@ interface LaneRow {
   readonly id: string;
   readonly label: string;
   readonly kind: 'fired' | 'would';
+  /** The row's colour: failing for Fired, the rule's health for Would fire. */
+  readonly state: ThresholdState;
   /** Unioned [from, to) spans. */
   readonly spans: readonly (readonly [number, number])[];
   /** Fired: the unknown spans, hatched. */
@@ -378,6 +380,7 @@ function wouldRow(e: BacktestEdit, f: Figures | undefined): LaneRow {
     id: e.id,
     label: e.label,
     kind: 'would',
+    state: e.health,
     spans: union((f?.spans ?? []).map((s) => [s.from, s.to] as const)),
     onsets: (f?.markers ?? []).map((m) => m.t),
   };
@@ -401,6 +404,7 @@ function Lanes(p: {
       id: 'fired',
       label: ta('alerts.backtest.firedRow'),
       kind: 'fired',
+      state: 'failing',
       spans: fired
         .filter((s) => s.state === 'firing')
         .map((s) => [s.from, s.to ?? Infinity] as const),
@@ -447,6 +451,7 @@ function Lanes(p: {
           {rows.map((r, i) => (
             <g
               key={r.id}
+              className={cx(StateEncoding[r.state].className)}
               data-lane={r.kind === 'fired' ? 'fired' : r.id}
               transform={`translate(0 ${String(i * LANE_PX)})`}
             >
