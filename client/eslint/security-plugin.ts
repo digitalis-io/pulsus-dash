@@ -294,8 +294,10 @@ const POLICY_MODULES = new Set([
 const WORKER_QUERY = /\?(?:[^#]*&)?(?:shared)?worker(?:&|#|$)/;
 const SHARED_WORKER_QUERY = /\?(?:[^#]*&)?sharedworker(?:&|#|$)/;
 const GLOBALS = new Set(['window', 'self', 'globalThis']);
+/** Test files and test helpers: the only files where a locally declared `Worker` is a test double. */
+const TEST_FILE = /\.test\.tsx?$|^src\/test\//;
 
-/** True when `id` names a binding declared in the file (a test double), not the global. */
+/** True when `id` names a binding declared in the file, not the global. */
 function isLocalBinding(context: Rule.RuleContext, id: ESTree.Identifier): boolean {
   for (
     let scope: Scope.Scope | null = context.sourceCode.getScope(id);
@@ -308,10 +310,14 @@ function isLocalBinding(context: Rule.RuleContext, id: ESTree.Identifier): boole
   return false;
 }
 
-/** `x` or `window.x` / `self.x` / `globalThis['x']`: the global named `name`. */
-function isGlobal(node: ESTree.Node, name: string, context?: Rule.RuleContext): boolean {
+/**
+ * `x` or `window.x` / `self.x` / `globalThis['x']`: the global named `name`. With `doubles` (a test
+ * file's context), an `x` declared in the file is a test double, not the global. Elsewhere a local
+ * `x` counts as the global, so an alias (`const Worker = globalThis.Worker`) cannot evade the rule.
+ */
+function isGlobal(node: ESTree.Node, name: string, doubles?: Rule.RuleContext): boolean {
   if (node.type === 'Identifier')
-    return node.name === name && (context === undefined || !isLocalBinding(context, node));
+    return node.name === name && (doubles === undefined || !isLocalBinding(doubles, node));
   return (
     node.type === 'MemberExpression' &&
     node.object.type === 'Identifier' &&
@@ -362,7 +368,8 @@ const inDir = (path: string, dir: string): boolean => path === dir || path.start
  * (`engine/wasm/workerUrls.ts`, `workers/urls.ts`), `?sharedworker` nowhere; no `new SharedWorker`,
  * `navigator.serviceWorker.register` or `importScripts` anywhere; `createPolicy` only in the
  * T18-005 policy modules; and no import between `src/workers/` and `src/engine/`, either way
- * (decision 4). Globals count through `window.`, `self.` and `globalThis.` and static computed keys.
+ * (decision 4). Globals count through `window.`, `self.` and `globalThis.` and static computed keys;
+ * a locally declared `Worker` is exempt as a test double only in test files.
  */
 const workerSink: Rule.RuleModule = {
   meta: {
@@ -372,6 +379,7 @@ const workerSink: Rule.RuleModule = {
   },
   create(context) {
     const rel = relative(context);
+    const doubles = TEST_FILE.test(rel) ? context : undefined;
     const report = (node: ESTree.Node, message: string): void => {
       context.report({ node, message });
     };
@@ -399,11 +407,11 @@ const workerSink: Rule.RuleModule = {
     };
     return {
       NewExpression(node) {
-        if (isGlobal(node.callee, 'SharedWorker', context)) {
+        if (isGlobal(node.callee, 'SharedWorker', doubles)) {
           report(node, 'new SharedWorker is banned (ADR-0042, T18-005).');
           return;
         }
-        if (!isGlobal(node.callee, 'Worker', context)) return;
+        if (!isGlobal(node.callee, 'Worker', doubles)) return;
         if (isImportMetaUrl(node.arguments[0])) {
           report(
             node,

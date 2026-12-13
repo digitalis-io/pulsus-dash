@@ -83,6 +83,10 @@ tester.run('security/worker-sink', rule, {
       code: 'class Worker {\n  constructor(readonly f: unknown) {}\n}\nexport const w = new Worker(() => 1);',
       filename: file('src/engine/bootChain.test.ts'),
     },
+    {
+      code: 'class Worker {}\nexport const w = new Worker();',
+      filename: file('src/test/fakeWorker.ts'),
+    },
     // Plain URLs and a fake `createPolicy` property are not sinks.
     { code: "const u = new URL('./x', import.meta.url);", filename: file('src/x.ts') },
     { code: 'const tt = { createPolicy: () => null };', filename: file('src/x.test.ts') },
@@ -94,6 +98,13 @@ tester.run('security/worker-sink', rule, {
     bad("new globalThis['Worker']('/assets/x.js');", 'src/x.ts'),
     bad("new Worker('/assets/x.js');", 'src/engine/wasm/engine.ts'),
     bad("new Worker('/assets/x.js');", 'src/dev/engineProbe.ts'),
+    // Outside test files a local `Worker` is not a test double: an alias cannot evade the rule.
+    bad(
+      "const Worker = globalThis.Worker;\nexport const w = new Worker('/assets/x.js');",
+      'src/x.ts',
+    ),
+    bad('class Worker {}\nexport const w = new Worker();', 'src/vis/x.ts'),
+    bad("const SharedWorker = window.SharedWorker;\nnew SharedWorker('/x.js');", 'src/x.ts'),
     // The bundler's worker pattern bypasses the allowlist, even in a policy module.
     bad(
       "new Worker(new URL('./table.worker.ts', import.meta.url), { type: 'module' });",
