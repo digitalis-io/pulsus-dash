@@ -1,0 +1,115 @@
+/*
+ * The draggable value handle (#673 §3.4; VIZ-059, ALR-095): a line across the plot at the value,
+ * a notch at the plot's right edge (the slider) and a chip with the value. Placed and moved through
+ * CSSOM (`transform`, T01-010); `--state-colour` is the health's (`StateEncoding`). The alert line
+ * is solid and its notch filled; a display handle's ghost is dashed and its notch hollow. In forced
+ * colours the alert line is the only solid horizontal, the hatch and edges `CanvasText`, focus
+ * `Highlight`.
+ */
+.handle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.line {
+  position: absolute;
+  top: calc(var(--border-hairline) * -0.75);
+  right: 0;
+  left: 0;
+  border-top: calc(var(--border-hairline) * 1.5) solid var(--state-colour);
+}
+
+.ghost {
+  position: absolute;
+  top: calc(var(--border-hairline) * -0.75);
+  right: 0;
+  left: 0;
+  border-top: calc(var(--border-hairline) * 1.5) dashed var(--state-colour);
+}
+
+.ghost[hidden] {
+  display: none;
+}
+
+.hit {
+  position: absolute;
+  top: calc(var(--space-1) * -1);
+  right: 0;
+  left: 0;
+  height: var(--space-2);
+  cursor: ns-resize;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.notch {
+  position: absolute;
+  top: calc(calc(var(--space-1) + var(--space-0-5)) * -1);
+  right: calc(calc(var(--space-1) + var(--space-0-5)) * -1);
+  width: var(--space-3);
+  height: var(--space-3);
+  border: calc(var(--border-hairline) * 2) solid var(--state-colour);
+  border-radius: var(--radius-xs);
+  background: var(--state-colour);
+  cursor: ns-resize;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.display .notch {
+  background: var(--surface-2);
+}
+
+.notch:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: var(--space-0-5);
+}
+
+.chip {
+  position: absolute;
+  right: var(--space-4);
+  bottom: var(--space-1);
+  padding: var(--space-0-5) calc(var(--space-1) + var(--space-0-5));
+  border-left: calc(var(--border-hairline) * 3) solid var(--state-colour);
+  border-radius: var(--radius-xs);
+  background: var(--surface-2);
+  box-shadow: var(--elevation-1);
+  color: var(--text);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.display .chip[hidden] {
+  display: none;
+}
+
+@media (forced-colors: active) {
+  .line {
+    border-top-color: CanvasText;
+  }
+
+  .ghost {
+    border-top-color: CanvasText;
+  }
+
+  .notch {
+    border-color: CanvasText;
+    background: CanvasText;
+  }
+
+  .display .notch {
+    background: Canvas;
+  }
+
+  .notch:focus-visible {
+    outline-color: Highlight;
+  }
+
+  .chip {
+    border-color: CanvasText;
+  }
+}

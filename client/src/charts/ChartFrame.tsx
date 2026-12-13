@@ -225,6 +225,12 @@ export interface ChartFrameProps {
   readonly surface?: 'chart' | 'geo';
   /** Spans of held data not fresh for the view (#304 §4.3): hatched over the plot. */
   readonly stale?: readonly TimeWindow[];
+  /**
+   * A DOM layer over a line's or a bars' plot, placed from the latest summary as the stale hatch
+   * is (#673 §3.4, T27-013 (d)): an alert line and its handle, a display threshold's handle. In 2D
+   * only; never drawn by the renderer.
+   */
+  readonly overlay?: (s: FrameSummary) => ReactNode;
   /** Each crosshair hover and its end (null): the legend shows the hovered values. */
   readonly onHover?: (h: HoverEvent | null) => void;
   /**
@@ -575,6 +581,7 @@ function ChartFrameBody({
   onFrame,
   onSummary,
   stale = NO_STALE,
+  overlay,
   onHover,
   emphasis = null,
   onEmphasis,
@@ -1756,6 +1763,11 @@ function ChartFrameBody({
           ))}
         </div>
       )}
+      {overlay !== undefined &&
+        summary !== null &&
+        at2d &&
+        (spec.kind === 'line' || spec.kind === 'bars') &&
+        overlay(summary)}
       {spec.kind === 'line' &&
         staleBoxes(summary, shownStale).map((b) => (
           <StaleSpan key={`${String(b.x)}:${String(b.width)}`} box={b} />

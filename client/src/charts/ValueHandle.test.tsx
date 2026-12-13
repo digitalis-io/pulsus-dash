@@ -16,7 +16,7 @@ function handle(min: number, max: number, value: number) {
   const onCommit = vi.fn<(v: number) => void>();
   const onCancel = vi.fn<() => void>();
   render(
-    <div style={{ position: 'relative' }}>
+    <div>
       <ValueHandle
         kind="alert"
         health="degraded"
@@ -31,13 +31,22 @@ function handle(min: number, max: number, value: number) {
       />
     </div>,
   );
-  return { slider: screen.getByRole('slider', { name: 'Alert threshold' }), onLive, onCommit, onCancel };
+  return {
+    slider: screen.getByRole('slider', { name: 'Alert threshold' }),
+    onLive,
+    onCommit,
+    onCancel,
+  };
 }
 
 /** Runs the pending animation frames. */
 async function frame(): Promise<void> {
   await act(async () => {
-    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    await new Promise((r) =>
+      requestAnimationFrame(() => {
+        r(null);
+      }),
+    );
   });
 }
 
@@ -74,7 +83,8 @@ describe('ValueHandle (#673 §3.4)', () => {
     // Drag 1.5 → 1.8 on 0–3 over y 10–210: 1.8 is at y 90.
     const d = handle(0, 3, 1.5);
     fireEvent.pointerDown(d.slider, { pointerId: 1, clientY: 110, button: 0 });
-    for (const y of [104, 98, 92, 90]) fireEvent.pointerMove(d.slider, { pointerId: 1, clientY: y });
+    for (const y of [104, 98, 92, 90])
+      fireEvent.pointerMove(d.slider, { pointerId: 1, clientY: y });
     expect(d.onLive).toHaveBeenCalledTimes(4);
     expect(d.onLive).toHaveBeenLastCalledWith(1.8);
     await frame();
