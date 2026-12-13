@@ -1,8 +1,8 @@
 /*
  * The backtest on the chart (#673 §4.2, §4.3): the chart with its header, caption and lanes, the
  * edit layer over the plot, and the drawer's four figures. Placed through CSSOM where it follows
- * the plot (T01-010). An updating result is dimmed to `opacity-updating` at once, easing over
- * `motion-fast` so a drag does not strobe; a range's band at
+ * the plot (T01-010). An updating result is dimmed to `opacity-updating` at once (no transition
+ * into it) and fades back in over `motion-fast` when current; a range's band at
  * `opacity-alert-band`. Forced colours: the hatch and the spans `CanvasText`.
  */
 .chart {
@@ -77,16 +77,10 @@
 
 .lanes {
   position: relative;
+  /* Back to current: the results fade in over motion-fast (into updating there is none). */
+  transition: opacity var(--motion-fast) linear;
   /* Its own compositor layer: the updating fade never repaints the hatched lanes. */
   will-change: opacity;
-}
-
-.updating {
-  opacity: var(--opacity-updating);
-  /* Dimmed from the moment the shown result is outdated (r1 #2), easing over motion-fast so a drag
-     whose results land within a frame or two does not strobe; current again: at once (no
-     transition on the base). */
-  transition: opacity var(--motion-fast) linear;
 }
 
 .laneSvg {
@@ -154,6 +148,7 @@
   border-radius: var(--radius);
   background: var(--surface-2);
   box-shadow: var(--elevation-1);
+  transition: opacity var(--motion-fast) linear;
   will-change: opacity;
 }
 
@@ -173,6 +168,14 @@
   margin: 0;
   color: var(--text-muted);
   font-size: var(--font-size-xs);
+}
+
+.updating {
+  opacity: var(--opacity-updating);
+  /* Last of the plain rules, so it wins over .lanes and .figures. Dimmed the instant the shown
+     result is outdated, with no transition into it (r2 #2); during a drag the key stays
+     mismatched, so it stays dim and does not strobe. */
+  transition: none;
 }
 
 @media (forced-colors: active) {

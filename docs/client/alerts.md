@@ -180,7 +180,7 @@ Three hooks (`src/alerts/backtest.ts`):
 | Retries | a 429 is retried once after min(Retry-After, 5 s); any other error fails the backtest and aborts the chunks in flight. The query's signal aborts every chunk when the key changes or the component unmounts |
 | Zero-tick chunk | `{ticks: 0}` (the server's `X-Pulsus-Ticks: 0`) is a no-op in the join; when every chunk is one, the backtest is `noData` |
 | Join | after every chunk: `startMs` is the first non-empty chunk's start and a point's index `(t − startMs) / interval`; series by key in first-seen order, at most 500 (more, or a server cut, is `truncated`); each a NaN-filled `Float64Array` of every tick, on a `SharedArrayBuffer` when the page is cross-origin isolated (`crossOriginIsolated`, the app's headers) so the shard workers read it in place, else on an `ArrayBuffer` |
-| Past | a change condition fetches the same chunks again with `pastMs = over`; `past[i]` is the past series of the same key at index `i` (none: NaN). Until the past has arrived there is no data (no engine, no figures; `loading`), and a failed past read is `error` with no figures |
+| Past | a change condition fetches the same chunks again with `pastMs = over`; `past[i]` is the past series of the same key at index `i` (none: NaN). Until the past has arrived there is no data (no engine, no figures; `loading`), and while either read is in error (a failed background refetch that kept an earlier answer included) it is `error` with no data and no figures |
 | Context | `useBacktestContext` posts every joined series' labels in order, then `{}` last (the placeholder, routed on the rule's labels alone), with the owner team, title, severity, rule labels and window; it needs a title |
 | States | `status` is `idle`, `loading`, `tooManyTicks`, `noData`, `error` (the data's), then `contextLoading` or `contextError` while the context is not answered or has failed (a failed background refetch included, whose earlier answer is then not used; the failure in `error`), else `ready`. Until the context answers, and when it is not asked (no title), the figures that need it are null: `pagesPerMonth`, `matched`, `incidents`, `medianLeadMs`; `fired`, the markers and spans are shown from the simulation alone |
 
@@ -293,8 +293,9 @@ and renders only the lanes, their table and the figures (each subscribes on its 
 its edit layer do not re-render).
 Per rule id the shown result is **current** when its rule key is the wanted one (the live rule's,
 else the committed rule's), else **updating**: the figures, lanes and lane table are drawn at
-`opacity-updating` (0.45) from that moment (easing over `motion-fast`; current again at once) with
-`aria-busy` and `data-fresh="updating"`, so one value's figures never
+`opacity-updating` (0.45) from that moment, with no transition into it (a drag stays dim and does
+not strobe; current again fades back in over `motion-fast`), with `aria-busy` and
+`data-fresh="updating"`, so one value's figures never
 show as another's. One polite announcement ("Would have fired · n") follows 500 ms after the last
 change once current; none during a drag.
 
@@ -627,8 +628,8 @@ is in [Alerting](../user/alerting.md#the-backtest-on-the-chart).
 
 **The chart.** `BacktestChart` draws the engine's decimated series through `ChartFrame` over 1, 7
 or 30 days (7 by default) ending when the window opened, floored to the rule's interval (the chart's
-own `window`, not the board's range; the updating dim starts at once and eases over
-`motion-fast`, so a drag does not strobe); a span over
+own `window`, not the board's range; the updating dim applies at once, with no transition into
+it, and the results fade back in over `motion-fast` when current); a span over
 50 000 ticks at the interval is disabled. Line and bars panels (an `auto` panel: its resolved kind,
 read from the panel's run) keep their kind and their style, unit, axes, field formats and display
 thresholds (`seriesFrameView`); any other kind is drawn as a line in the panel's unit and colours

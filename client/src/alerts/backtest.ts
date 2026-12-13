@@ -474,12 +474,16 @@ export function useBacktestData(
   const joined = main.data;
   const pastData = overMs > 0 ? past.data : undefined;
   // A change condition needs both reads: no data (so no engine, no figures) until the past has
-  // arrived too, and none when it fails (r1 #1).
+  // arrived too, and none while either read is in error, a failed background refetch that kept an
+  // earlier answer included (r1 #1, r2 #1).
+  const mainFailed = main.error !== null;
+  const pastFailed = overMs > 0 && past.error !== null;
   const data = useMemo((): BacktestData | null => {
+    if (mainFailed || pastFailed) return null;
     if (joined === undefined || joined === 'noData') return null;
     if (overMs === 0) return joined;
     return pastData === undefined ? null : withPast(joined, pastData, overMs);
-  }, [joined, pastData, overMs]);
+  }, [joined, pastData, overMs, mainFailed, pastFailed]);
   const labelsKey = canonicalJson(specFromDraft(draft).labels ?? {});
   const { fromMs, toMs } = window;
   const ctxInputs = useMemo((): ContextInputs | null => {
