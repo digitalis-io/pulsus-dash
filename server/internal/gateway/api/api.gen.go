@@ -6419,6 +6419,13 @@ type RoutingSimulation struct {
 	Version int64 `json:"version"`
 }
 
+// RuleBurnWindow defines model for RuleBurnWindow.
+type RuleBurnWindow struct {
+	Factor float64 `json:"factor"`
+	Long   string  `json:"long"`
+	Short  string  `json:"short"`
+}
+
 // RuleCondition defines model for RuleCondition.
 type RuleCondition struct {
 	By       *float64             `json:"by,omitempty"`
@@ -6426,11 +6433,17 @@ type RuleCondition struct {
 	High     *float64             `json:"high,omitempty"`
 	Low      *float64             `json:"low,omitempty"`
 	MinScore *float64             `json:"minScore,omitempty"`
-	Op       *RuleConditionOp     `json:"op,omitempty"`
-	Over     *string              `json:"over,omitempty"`
-	Ref      *RuleConditionRef    `json:"ref,omitempty"`
-	Type     RuleConditionType    `json:"type"`
-	Value    *float64             `json:"value,omitempty"`
+
+	// Objective sloBurn: the objective in per cent, 0 < objective ≤ 99.9999 (#684)
+	Objective *float64          `json:"objective,omitempty"`
+	Op        *RuleConditionOp  `json:"op,omitempty"`
+	Over      *string           `json:"over,omitempty"`
+	Ref       *RuleConditionRef `json:"ref,omitempty"`
+	Type      RuleConditionType `json:"type"`
+	Value     *float64          `json:"value,omitempty"`
+
+	// Windows sloBurn: the window pairs; the condition holds when both windows of some pair burn the budget faster than its factor (T16-041)
+	Windows *[]RuleBurnWindow `json:"windows,omitempty"`
 }
 
 // RuleConditionByMode defines model for RuleCondition.ByMode.

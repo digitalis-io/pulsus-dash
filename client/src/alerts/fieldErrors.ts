@@ -52,10 +52,18 @@ export function errorTarget(pointer: string, d: RuleDraft): ErrorTarget | null {
       const i = index(second);
       return i === null ? { kind: 'queries' } : { kind: 'query', index: i };
     }
-    case 'condition':
-      return second === undefined
-        ? { kind: 'conditionCard' }
-        : { kind: 'condition', field: second };
+    case 'condition': {
+      if (second === undefined) return { kind: 'conditionCard' };
+      // An SLO burn pair's cell (#684 §3.4): windows.<i>.<long|short|factor>; a repeated pair
+      // points at its row, whose first cell is its long window.
+      const i = index(parts[2]);
+      if (second === 'windows' && i !== null) {
+        const f = parts[3];
+        const cell = f === 'short' || f === 'factor' ? f : 'long';
+        return { kind: 'condition', field: `windows.${String(i)}.${cell}` };
+      }
+      return { kind: 'condition', field: second };
+    }
     case 'labels':
     case 'annotations': {
       if (second === undefined) return { kind: 'rows', list: head };

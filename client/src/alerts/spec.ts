@@ -40,6 +40,17 @@ export interface RuleCondition {
   readonly byMode?: string;
   readonly over?: string;
   readonly minScore?: number;
+  /** SLO burn: the objective in per cent (#684 §3.1). */
+  readonly objective?: number;
+  /** SLO burn: 1–4 window pairs. */
+  readonly windows?: readonly RuleBurnWindow[];
+}
+
+/** One window pair of an SLO burn condition (#684 §3.1). */
+export interface RuleBurnWindow {
+  readonly long: string;
+  readonly short: string;
+  readonly factor: number;
 }
 
 /** RuleLink: the rule's link to one board panel (T16-032). */
@@ -197,6 +208,15 @@ const CONDITION_SHAPE = [
   fld('byMode', false, tString),
   fld('over', false, tString),
   fld('minScore', false, tNumber),
+  fld('objective', false, tNumber),
+  fld('windows', false, {
+    kind: 'array',
+    elem: obj([
+      fld('long', true, tString),
+      fld('short', true, tString),
+      fld('factor', true, tNumber),
+    ]),
+  }),
 ];
 const SOURCE_SHAPE = [
   fld('boardVersion', true, {
@@ -453,7 +473,7 @@ const KINDS = [
   'journey',
   'composite',
 ];
-const UNSUPPORTED_KINDS = ['sloBurn', 'entityTemplate', 'anomaly', 'journey', 'composite'];
+const UNSUPPORTED_KINDS = ['entityTemplate', 'anomaly', 'journey', 'composite'];
 const CONDITION_TYPES = ['threshold', 'range', 'change', 'noData', 'anomaly', 'sloBurn'];
 const SEVERITIES = ['SEV1', 'SEV2', 'SEV3', 'SEV4'];
 const NO_DATA_MODES = ['alert', 'ignore', 'keepLast', 'ok'];
@@ -464,17 +484,30 @@ const CONDITION_OPS: ReadonlyMap<string, readonly string[]> = new Map([
   ['range', ['inside', 'outside']],
   ['change', ['increase', 'decrease']],
   ['noData', []],
+  ['sloBurn', []],
 ]);
 const CONDITION_FIELDS: ReadonlyMap<string, readonly string[]> = new Map([
   ['threshold', ['value']],
   ['range', ['low', 'high']],
   ['change', ['by', 'byMode', 'over']],
   ['noData', ['over']],
+  ['sloBurn', ['objective', 'windows']],
 ]);
-const VALUE_FIELDS = ['value', 'low', 'high', 'by', 'byMode', 'over', 'minScore'] as const;
+const VALUE_FIELDS = [
+  'value',
+  'low',
+  'high',
+  'by',
+  'byMode',
+  'over',
+  'minScore',
+  'objective',
+  'windows',
+] as const;
 const KIND_CONDITIONS: ReadonlyMap<string, readonly string[]> = new Map([
   ['threshold', ['threshold', 'range', 'change']],
   ['absence', ['noData']],
+  ['sloBurn', ['sloBurn']],
 ]);
 
 const encoder = new TextEncoder();
@@ -544,7 +577,7 @@ function validateCondition(r: AlertRuleSpec, add: Add): void {
   const c = r.condition;
   let supported = false;
   if (!CONDITION_TYPES.includes(c.type)) add('/condition/type', 'condition.type.invalid');
-  else if (c.type === 'anomaly' || c.type === 'sloBurn') {
+  else if (c.type === 'anomaly') {
     add('/condition/type', 'condition.type.unsupported');
   } else {
     supported = true;
@@ -553,11 +586,8 @@ function validateCondition(r: AlertRuleSpec, add: Add): void {
       add('/condition/type', 'condition.kind.mismatch');
     }
   }
-  if (c.type !== 'sloBurn') {
-    if (c.ref === undefined) add('/condition/ref', 'condition.ref.required');
-    else if (!r.queries.some((q) => q.ref === c.ref))
-      add('/condition/ref', 'condition.ref.unknown');
-  }
+  if (c.ref === undefined) add('/condition/ref', 'condition.ref.required');
+  else if (!r.queries.some((q) => q.ref === c.ref)) add('/condition/ref', 'condition.ref.unknown');
   if (!supported) return;
   const ops = CONDITION_OPS.get(c.type) ?? [];
   if (c.op === undefined ? ops.length > 0 : !ops.includes(c.op)) {
@@ -587,6 +617,63 @@ function validateCondition(r: AlertRuleSpec, add: Add): void {
   if (need.includes('over') && c.over !== undefined && !OVER.test(c.over)) {
     add('/condition/over', 'condition.over.invalid');
   }
+  if (c.type === 'sloBurn') validateBurn(r, add);
+}
+
+/** The SLO burn limits (#684 §3.1, T16-041; Go's `validator.burn`). */
+const MAX_OBJECTIVE = 99.9999;
+const MAX_WINDOW_POINTS = 10_000;
+const MAX_BURN_PRODUCT = 100_000_000_000;
+
+/** Two pairs of the same long and short windows: by duration when both read, else by text. */
+function sameWindow(a: RuleBurnWindow, b: RuleBurnWindow): boolean {
+  if (OVER.test(a.long) && OVER.test(a.short) && OVER.test(b.long) && OVER.test(b.short)) {
+    return seconds(a.long) === seconds(b.long) && seconds(a.short) === seconds(b.short);
+  }
+  return a.long === b.long && a.short === b.short;
+}
+
+/**
+ * The SLO burn checks after the condition's field checks: the objective's range, the number of
+ * pairs, then each pair's long, short, order, grid, points, factor range and reachability, and a
+ * repeated pair.
+ */
+function validateBurn(r: AlertRuleSpec, add: Add): void {
+  const c = r.condition;
+  const obj = c.objective;
+  const objOK = obj !== undefined && obj > 0 && obj <= MAX_OBJECTIVE;
+  if (obj !== undefined && !objOK) add('/condition/objective', 'condition.objective.range');
+  const ws = c.windows;
+  if (ws === undefined) return;
+  if (ws.length === 0 || ws.length > 4) add('/condition/windows', 'condition.windows.count');
+  const iv = INTERVAL.test(r.interval) && seconds(r.interval) >= 30 ? seconds(r.interval) : 0;
+  ws.forEach((w, i) => {
+    const p = `/condition/windows/${String(i)}`;
+    const longOK = OVER.test(w.long);
+    const shortOK = OVER.test(w.short);
+    if (!longOK) add(`${p}/long`, 'condition.windows.long.invalid');
+    if (!shortOK) add(`${p}/short`, 'condition.windows.short.invalid');
+    if (longOK && shortOK && seconds(w.short) >= seconds(w.long)) {
+      add(`${p}/short`, 'condition.windows.order');
+    }
+    if (iv > 0 && longOK) {
+      if (seconds(w.long) % iv !== 0) add(`${p}/long`, 'condition.windows.grid');
+      else if (seconds(w.long) / iv > MAX_WINDOW_POINTS)
+        add(`${p}/long`, 'condition.windows.points');
+    }
+    if (iv > 0 && shortOK && seconds(w.short) % iv !== 0) {
+      add(`${p}/short`, 'condition.windows.grid');
+    }
+    if (!(w.factor >= 0.001 && w.factor <= 1000)) {
+      add(`${p}/factor`, 'condition.windows.factor.range');
+    } else if (
+      objOK &&
+      Math.round(w.factor * 1000) * (100_000_000 - Math.round(obj * 1_000_000)) >= MAX_BURN_PRODUCT
+    ) {
+      add(`${p}/factor`, 'condition.windows.factor.unreachable');
+    }
+    if (ws.slice(0, i).some((o) => sameWindow(o, w))) add(p, 'condition.windows.duplicate');
+  });
 }
 
 function validateMaps(r: AlertRuleSpec, add: Add): void {

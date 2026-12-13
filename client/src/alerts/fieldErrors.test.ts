@@ -23,6 +23,19 @@ describe('error targets (#528 §4.4, ALR-099)', () => {
     expect(errorTarget('/queries', d)).toEqual({ kind: 'queries' });
     expect(errorTarget('/condition/value', d)).toEqual({ kind: 'condition', field: 'value' });
     expect(errorTarget('/condition', d)).toEqual({ kind: 'conditionCard' });
+    expect(errorTarget('/condition/objective', d)).toEqual({
+      kind: 'condition',
+      field: 'objective',
+    });
+    expect(errorTarget('/condition/windows', d)).toEqual({ kind: 'condition', field: 'windows' });
+    expect(errorTarget('/condition/windows/1/factor', d)).toEqual({
+      kind: 'condition',
+      field: 'windows.1.factor',
+    });
+    expect(errorTarget('/condition/windows/0', d)).toEqual({
+      kind: 'condition',
+      field: 'windows.0.long',
+    });
     expect(errorTarget('/labels/team', d)).toEqual({ kind: 'row', list: 'labels', row: 0 });
     expect(errorTarget('/labels/a~1b', d)).toEqual({ kind: 'row', list: 'labels', row: 1 });
     expect(errorTarget('/labels/@1', d)).toEqual({ kind: 'row', list: 'labels', row: 1 });
@@ -50,10 +63,11 @@ describe('error targets (#528 §4.4, ALR-099)', () => {
       'variable.unrepresentable',
       'range.too_long',
     ]);
-    const text = readFileSync(
-      join(process.cwd(), '..', 'wire', 'fixtures', 'alert-rule-spec', 'invalid.json'),
-      'utf8',
-    );
+    const text = ['invalid.json', 'slo-burn.json']
+      .map((f) =>
+        readFileSync(join(process.cwd(), '..', 'wire', 'fixtures', 'alert-rule-spec', f), 'utf8'),
+      )
+      .join('\n');
     for (const m of text.matchAll(/"(rule\.[A-Za-z0-9_.]+)"/g)) keys.add(m[1] ?? '');
     expect(keys.size).toBeGreaterThan(80);
     for (const k of keys) {

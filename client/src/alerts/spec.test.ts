@@ -99,3 +99,29 @@ describe('unit:rule-text-roundtrip (TS)', () => {
     expect(queryHash(r.spec.queries, fx.refs)).toBe(fx.query_hash);
   });
 });
+
+describe('spec sloBurn (#684 §3.1, ALR-100)', () => {
+  const fx = fixture('slo-burn.json') as {
+    valid: { name: string; spec: unknown }[];
+    invalid: Case[];
+  };
+  it('has the cases', () => {
+    expect(fx.valid.length).toBeGreaterThanOrEqual(3);
+    expect(fx.invalid.length).toBeGreaterThanOrEqual(20);
+  });
+  for (const v of fx.valid) {
+    it(`valid ${v.name}`, () => {
+      expect(checkRuleSpec(v.spec)).toEqual([]);
+      const r = parseRuleSpecBytes(new TextEncoder().encode(JSON.stringify(v.spec)));
+      if (!r.ok) throw new Error(JSON.stringify(r.fields));
+      expect(r.spec.condition.windows?.length).toBeGreaterThan(0);
+      expect(r.spec.condition.objective).toBeDefined();
+    });
+  }
+  for (const c of fx.invalid) {
+    it(`${c.name}: the same fields as the Go validator`, () => {
+      expect(wire(checkRuleSpecBytes(bytesOf(c)))).toEqual(c.fields);
+      expect(wire(checkRuleSpec(c.spec))).toEqual(c.fields);
+    });
+  }
+});

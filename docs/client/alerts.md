@@ -25,7 +25,7 @@ threshold lines) in [T27](../../designs/technical/T27-time-series-style-axes-and
 | `src/alerts/draft.ts` | `RuleDraft`, `emptyDraft`, `draftFromSpec`, `draftFromExplore`, `checkDraft`, `specFromDraft`, `isDirty` |
 | `src/alerts/condition.ts` | `severityState`, `previewThresholds`, `conditionChip` |
 | `src/alerts/preview.ts` | `previewDraft`, `useRulePreviewRun`, `candidateStepMs`, `fitsPreview` |
-| `src/alerts/core/` | the TS twin of the alert core (`step`, `fromSpec`, `instanceHealth`, [Alert evaluator core](../server/alert-core.md#the-ts-twin)), the backtest's `prepare`, `simulate`, `simulateNaive`, `tickInputs` and `figures` (#578) |
+| `src/alerts/core/` | the TS twin of the alert core (`step`, `fromSpec`, `instanceHealth`, [Alert evaluator core](../server/alert-core.md#the-ts-twin)), the burn windows (`burnScores`, `burnData`, `windowOf` in `burn.ts`, #684), the backtest's `prepare`, `simulate`, `simulateNaive`, `tickInputs` and `figures` (#578) |
 | `src/alerts/backtest.ts` | `chunksOf`, `joinChunks`, `withPast`, `fetchBacktest`, `contextSeries`, `contextKey`, `useBacktestContext`, `useBacktest` (#578) |
 | `src/alerts/fieldErrors.ts` | `errorTarget` (pointer → target), `errorMessage` (`alerts.err.<key>`) |
 | `src/alerts/links/hash.ts`, `pin.ts` | the query hash (T16-032); `pinCandidate`, `applyIntent` |
@@ -35,7 +35,7 @@ threshold lines) in [T27](../../designs/technical/T27-time-series-style-axes-and
 | `src/data/decode.ts` | `decodeRulePreview` |
 | `src/state/useRuleListParams.ts` | the Rules room's URL keys (`q`, `link`, `board`, `team`, `folder`, `kind`, `severity`, `state`); `RULE_STATES`, `RULE_KINDS`, `RULE_SEVERITIES`, `RULE_LIST_KEYS`, `NO_RULE_FILTER` |
 | `src/state/useLeaving.ts` | `isLeaving(router, path)`, `useIsLeaving()`, `stillOn(router, key)`: the data router (provided by `App`), read live, has left `path` or is on its way elsewhere |
-| `src/pages/alerts/` | `RulesPage` (with `LinkCell`), `FilterCombo` (#529), `RuleEditorPage`, `RuleQueriesField`, `ConditionBuilder`, `RulePreview`, `RuleSideCards` (with `RuleYamlCard`, #672), `PinDialog`, `ManagedBadge` (#672), `ImportDialog` and `ImportDialog.module.css` (#682), `RuleConflict` (conflict, outcome unknown, delete, leave guard), `ErrorSummary`, `Alerts.module.css` |
+| `src/pages/alerts/` | `RulesPage` (with `LinkCell`), `FilterCombo` (#529), `RuleEditorPage`, `RuleQueriesField`, `ConditionBuilder`, `BurnWindowsField` (#684), `RulePreview`, `RuleSideCards` (with `RuleYamlCard`, #672), `PinDialog`, `ManagedBadge` (#672), `ImportDialog` and `ImportDialog.module.css` (#682), `RuleConflict` (conflict, outcome unknown, delete, leave guard), `ErrorSummary`, `Alerts.module.css` |
 | `src/i18n/messages.alerts.ts`, `src/alerts/t.ts` | the `alerts.*` strings and `ta()`, their own catalogue so they load with the alerts route chunks (the sidebar's and Explore's few are in `messages.en-GB.ts`) |
 
 ## Routes
@@ -80,15 +80,28 @@ A new draft is query A in PromQL, above on A, every `1m` for `5m`, keep firing `
 is the route's tenant only when that is not the session's default; the owner team is the last one
 saved in this browser (`localStorage` `pulsus-dash.alerts.ownerTeam`). The condition's ref is the
 draft's own: A for a new rule, the loaded one otherwise; it changes only when the author chooses a
-query or the chosen query is removed (then the first query left). The kind is `absence` for No data, else `threshold`, and each
-condition type writes only its members (threshold `{type, ref, op, value}`, range `{…, low, high}`,
-change `{…, by, byMode, over}`, no data `{type, ref, over}`).
+query or the chosen query is removed (then the first query left). The kind is `absence` for No data,
+`sloBurn` for SLO burn, else `threshold`, and each condition type writes only its members
+(threshold `{type, ref, op, value}`, range `{…, low, high}`, change `{…, by, byMode, over}`, no
+data `{type, ref, over}`, SLO burn `{type, ref, objective, windows: [{long, short, factor}]}`).
+
+**SLO burn** (#684). The draft keeps `objective` (text, per cent) and `windows`, rows of
+`{long, short, factor}` as typed, whatever the type, so switching to another type and back keeps
+the pairs; only an SLO burn spec writes them. `BURN_PRESETS` are Page (14.4 over 1h/5m, 6 over
+6h/30m) and Ticket (3 over 1d/2h, 1 over 3d/6h). Switching to SLO burn with no rows sets 99.9 and
+Page. `BurnWindowsField` shows the preset (`presetOf`: Page or Ticket when the rows equal it, else
+Custom; choosing Custom changes nothing), one row per pair on `--surface-2` with 6 px corners and
+tabular numerals ("Long window 1", "Short window 1", "Factor 1", **Remove window 1**, disabled on
+the last row) and **Add window** while there are fewer than four. The condition chip of a burn
+rule is `⚠ SEV1 burn 14.4× 1h/5m, 6× 6h/30m · 2m` (`burnText`, shared by `ruleChip` and
+`conditionChip`); the preview draws no line.
 
 `checkDraft` runs first and nothing is sent while it reports: each number its type needs through
 `parseNumber` (blank `alerts.number.required`, not a number `alerts.number.invalid`, `0` kept), a
 row value without a name (`alerts.row.nameRequired`) and a repeated row name on each later row
 (`alerts.row.duplicate`), at the client pointers `/condition/<f>`, `/labels/@<row>` and
-`/annotations/@<row>`. Then `checkRuleSpec(specFromDraft(d))` runs the server's checks. After a
+`/annotations/@<row>`; an SLO burn draft's objective and each row's factor at `/condition/objective`
+and `/condition/windows/<i>/factor`. Then `checkRuleSpec(specFromDraft(d))` runs the server's checks. After a
 refused save the checks re-run on every change, so the summary follows the draft.
 
 `isDirty` compares the specs the two drafts build (the drafts themselves, without empty rows,
@@ -106,6 +119,7 @@ summary focuses and the inline message (`errorTarget`, `ErrorSummary.tsx`):
 | `/tenant` | the Queries card's tenant chip (`tenant`) |
 | `/queries/<i>/…`; `/queries` | the i-th query's editor (`query:<i>`); the Queries card |
 | `/condition/<f>`; `/condition` | that field (`condition:<f>`); the Condition card |
+| `/condition/windows/<i>/<long\|short\|factor>`; `/condition/windows/<i>` | that cell of burn row i (`condition:windows.<i>.<f>`); a repeated pair, its long window (`condition:windows.<i>.long`) |
 | `/labels/<key>`, `/labels/@<row>`, `/annotations/…`; `/labels`, `/annotations` | that row's name field (`row:<list>:<row>`; a key is looked up by name); the list |
 | `/links/<i>/…`; `/links` | Boards row i (`link:<i>`, its Detach button or the row); the Boards card |
 | `/vars…`, `/varAll…`, `/filters…`, `/fanOut…`, `""`, other | none: summary text only |
@@ -117,7 +131,8 @@ refused save; a targeted problem is a button ("Interval: At least 30 s").
 ## Preview
 
 `previewDraft(d, runTexts)` is the draft's planning members (`kind`, `queries` at the texts they
-last ran, `condition: {ref}`, `interval`, `tenant`, the kept members) and nothing else.
+last ran, `condition: {ref}`, `interval`, `tenant`, the kept members) and nothing else. An SLO burn
+draft goes as kind `threshold`: the route plans its ratio ref unchanged.
 `useRulePreviewRun(binding, draft, window)` posts `{draft, from, to}` to the preview route under the
 key `['rulePreview', binding, JSON(body)]`, where `binding` is the draft's tenant or the session's
 default; there is no placeholder across keys, so a tenant switch never shows the other tenant's
@@ -186,6 +201,21 @@ its difference (Go's `holds` arithmetic) and a mask of where it is defined (a pa
 or 0 in percent mode, is false for any `by`), built once per operator and mode. The work is
 O(blocks + events); `prop:backtest-sim-equivalence` holds `simulate` equal to `simulateNaive`.
 
+### SLO burn data (#684)
+
+A burn rule's condition does not read the fetched values: it reads their burn scores. `BacktestData`
+has an optional `lead`, the ticks before the window that only burn windows read (absent is 0).
+`burnData(d, cond)` scores each series over its whole length with `burnScores` (the lead fills the
+windows, T16-041), keeps the window's ticks only and returns them as values with no past and lead
+0; a tick whose raw value is NaN or ±Inf scores NaN, so it is no data as on the evaluator.
+`simulate(prepare(burnData(d, cond)), rule)` then steps the scores, which hold above 1 (`seriesTrack`
+reads a burn rule as `above 1`), and `simulateNaive` gives the same records
+(`sim equivalence: burn`, 400 seeded cases with leads of 0 to 150 ticks). `windowOf(d)` is the
+window without the lead, as subarray views, for the chart and the figures. The lead's fetch, its
+ladder and the shard path are #684 part 2; `live fixture backtest` (`burn.test.ts`) holds the
+backtest of `wire/fixtures/alert-burn/live.json` to the evaluator's transitions in
+`itest:alerting-slo-burn`.
+
 ### Figures
 
 | Figure | Definition |
@@ -213,8 +243,11 @@ closes the group. Flushes after the window's end are not counted.
   `medianLeadMs` are null.
 - At most 50 000 ticks and 500 series: about 173 MB at 500 × 43 201 ticks, twice that with a
   change condition's past.
-- Only the threshold and absence kinds run; anomaly, SLO-burn and composite rules are
-  `unsupported` (`fromSpec`), and the hook returns no simulation.
+- The threshold, absence and SLO burn kinds have a core rule (`fromSpec`); anomaly and composite
+  rules are `unsupported` and the hook returns no simulation. The backtest of an SLO burn rule
+  needs its lead (history before the window, fetched once per data key) and the shard path, which
+  are #684 part 2; until then `burnData` and `windowOf` exist in the core ([SLO burn data](#slo-burn-data-684))
+  but the hook does not fetch a lead.
 
 `bench:backtest-drag` (`e2e/bench-backtest-drag.spec.ts`, Chromium) runs two workloads of
 `synthBacktest(578, 500, 43 201, noise)`, each prepared once, and reports `simulate + figures` for
@@ -718,7 +751,7 @@ at the focus-ring width. Tokens only, both themes.
 ## Keyboard and accessibility
 
 Mod+S saves (inert while saving); Mod+Enter and Shift+Enter run the focused query; the condition
-type's arrows skip Anomaly and SLO burn, which are disabled and described by why; `/` focuses the
+type's arrows skip Anomaly, which is disabled and described by why; `/` focuses the
 Rules search. A rule's state is a glyph and a name, never colour alone. Fields are labelled as they read ("Query B", "Threshold value", "Label name 2");
 outcomes are announced in a polite live region; severity is a glyph and a name, never colour alone.
 
@@ -736,7 +769,9 @@ summary floats on `--surface-float` with `--elevation-state`; the footer is stic
 ## Tests
 
 Unit (`npm test`): `src/alerts/{draft,condition,fieldErrors}.test.ts`, `preview.test.tsx`; the
-backtest (#578): `src/alerts/core/{corpus,parity,rule,simulate,figures}.test.ts` and
+backtest (#578): `src/alerts/core/{corpus,parity,rule,simulate,figures}.test.ts`, the burn windows
+(#684): `src/alerts/core/burn.test.ts` (`burn corpus`, `burn boundary`, `burn random corpus`,
+`live fixture backtest`) and `spec sloBurn` in `src/alerts/spec.test.ts`, and
 `src/alerts/backtest.test.ts`, and the zero-tick answer in `src/api/HttpApi.test.ts`;
 `links/{pin,state,text,diff,resync}.test.ts`; `src/api/HttpApiRules.test.ts`, `StubApiRules.test.ts`,
 `StubApiLinks.test.ts` (#674);

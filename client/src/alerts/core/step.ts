@@ -250,6 +250,10 @@ export function holds(c: Condition, r: Result): boolean {
       }
       return d > c.by;
     }
+    case 'sloBurn':
+      // The burn score (T16-041): above 1 exactly when some pair's windows both burn faster than
+      // its factor.
+      return v > 1;
     default:
       return false;
   }

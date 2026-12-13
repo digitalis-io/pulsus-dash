@@ -59,3 +59,22 @@ func TestScopeEpoch(t *testing.T) {
 		t.Errorf("full %q unset %q", FullTenantScope().Canonical(), (DataScope{}).Canonical())
 	}
 }
+
+// TestScopeFingerprint (#684 §3.3): full, none (unset or no clauses) and the canonical clauses.
+func TestScopeFingerprint(t *testing.T) {
+	a := ScopedTenant(ScopeClause{Attrs: map[string][]string{"team": {"a"}}})
+	for name, c := range map[string]struct {
+		s    DataScope
+		want string
+	}{
+		"full": {FullTenantScope(), "full"}, "unset": {DataScope{}, "none"}, "no clauses": {ScopedTenant(), "none"},
+		"clauses": {a, a.Canonical()},
+	} {
+		if got := c.s.Fingerprint(); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+	if a.Fingerprint() == "full" || a.Fingerprint() == "none" {
+		t.Errorf("a clause scope fingerprints as %q", a.Fingerprint())
+	}
+}

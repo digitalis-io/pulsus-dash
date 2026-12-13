@@ -53,6 +53,9 @@ alerting:
                                 # session-mode pooler, as pulsus_app, never a transaction-mode pooler
   evaluator:                    # docs/server/alert-evaluator.md
     query_timeout: 30s          # 1s to 30s; a rule's query deadline is min(interval, 30s, this)
+    burn_buffer_bytes: 536870912  # 64 MiB to 8 GiB; the SLO burn buffers' memory budget
+                                # (docs/server/alert-query-source.md#slo-burn-rules)
+    burn_max_series: 1000       # 1 to 10000; the most series one SLO burn rule holds
   delivery:                     # docs/server/alert-delivery.md: every serve process delivers
     enabled: true               # the delivery worker and the dispatcher; true needs kek.provider (#617),
                                 # false enqueues and sends nothing (the outbox is left unconsumed)

@@ -13,7 +13,11 @@ import type { RuleDraft } from './draft';
 /** The most grid steps a preview runs (the server's cap, `range.too_long`). */
 export const MAX_PREVIEW_STEPS = 11_000;
 
-/** The preview draft of `d`: each query at the text it last ran (`runTexts`, else its text). */
+/**
+ * The preview draft of `d`: each query at the text it last ran (`runTexts`, else its text). An
+ * SLO burn draft goes as kind threshold with its ratio ref (#684 §3.1): the routes plan the ref
+ * the evaluator reads, unchanged.
+ */
 export function previewDraft(
   d: RuleDraft,
   runTexts: Readonly<Record<string, string>> = {},

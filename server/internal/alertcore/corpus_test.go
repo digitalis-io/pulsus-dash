@@ -33,7 +33,7 @@ var corpusCaseNames = func() []string {
 		"error-alert", "error-keeplast", "error-ok", "absence", "range", "change",
 		"flags-silence-maintenance", "paused", "pause-resume-window", "resume-nodata-ignore", "resume-error-first", "flapping-8m",
 		"flapping-8m-damped", "flapping-1m-damped", "flapping-damped-flip-back", "flapping-damped-skip",
-		"flapping-clears",
+		"flapping-clears", "slo-burn",
 	}
 	for _, at := range []string{"normal", "firing"} {
 		for _, what := range []string{"nodata", "error"} {
@@ -126,7 +126,7 @@ type corpusCase struct {
 
 var (
 	ruleKeys      = []string{"kind", "condition", "interval", "for", "keepFiringFor", "severity", "noData", "error", "damping"}
-	conditionKeys = []string{"type", "op", "value", "low", "high", "by", "byMode", "over", "minScore"}
+	conditionKeys = []string{"type", "ref", "op", "value", "low", "high", "by", "byMode", "over", "minScore", "objective", "windows"}
 	instanceKeys  = []string{"state", "since", "lastEval", "activeAt", "firedAt", "resolvedAt", "keepFiringSince",
 		"absentSince", "errors", "flags", "data", "flaps", "notified", "notifiedFlags", "notifiedData"}
 	states      = []State{Normal, Pending, Firing, Resolved, NoData, Error, Paused}
@@ -232,10 +232,14 @@ func checkBounds(fx fxCase) error {
 		KeepFiringFor *string `json:"keepFiringFor"`
 		Condition     struct {
 			Type     string   `json:"type"`
+			Ref      *string  `json:"ref"`
 			Op       *string  `json:"op"`
 			ByMode   *string  `json:"byMode"`
 			Over     *string  `json:"over"`
 			MinScore *float64 `json:"minScore"`
+			Windows  []struct {
+				Long, Short string
+			} `json:"windows"`
 		} `json:"condition"`
 	}
 	if err := json.Unmarshal(fx.Rule, &r); err != nil {
@@ -255,8 +259,19 @@ func checkBounds(fx fxCase) error {
 		return fmt.Errorf("condition over %q", *cond.Over)
 	case cond.MinScore != nil && (*cond.MinScore < 0 || *cond.MinScore > 1):
 		return fmt.Errorf("condition minScore %v", *cond.MinScore)
+	case cond.Ref != nil && !slices.Contains([]string{"A", "B", "C", "D"}, *cond.Ref):
+		return fmt.Errorf("condition ref %q", *cond.Ref)
+	case cond.Windows != nil && (len(cond.Windows) == 0 || len(cond.Windows) > 4):
+		return fmt.Errorf("condition windows: %d pairs", len(cond.Windows))
 	case !intervalPattern.MatchString(r.Interval):
 		return fmt.Errorf("interval %q", r.Interval)
+	}
+	for _, w := range cond.Windows {
+		if !overPattern.MatchString(w.Long) || !overPattern.MatchString(w.Short) {
+			return fmt.Errorf("condition window %q/%q", w.Long, w.Short)
+		}
+	}
+	switch {
 	case !durationPattern.MatchString(r.For):
 		return fmt.Errorf("for %q", r.For)
 	case r.KeepFiringFor != nil && !durationPattern.MatchString(*r.KeepFiringFor):
@@ -513,8 +528,8 @@ func TestCorpusStrict(t *testing.T) {
 	}
 	for _, c := range cases {
 		r := c.rule
-		if !slices.Contains([]Kind{KindThreshold, KindAbsence}, r.Kind) ||
-			!slices.Contains([]CondType{CondThreshold, CondRange, CondChange, CondNoData}, r.Cond.Type) ||
+		if !slices.Contains([]Kind{KindThreshold, KindAbsence, KindSloBurn}, r.Kind) ||
+			!slices.Contains([]CondType{CondThreshold, CondRange, CondChange, CondNoData, CondSloBurn}, r.Cond.Type) ||
 			!slices.Contains([]Severity{SEV1, SEV2, SEV3, SEV4}, r.Severity) ||
 			!slices.Contains(policies, r.NoData) || !slices.Contains(policies, r.Error) {
 			t.Errorf("%s: rule mapped to an unknown kind, condition, severity or policy: %+v", c.fx.Name, r)
@@ -552,7 +567,7 @@ var (
 	invalidSchemaNames = []string{"interval-zero", "interval-days", "for-bad-unit", "keep-6-digits", "over-zero", "ms-negative",
 		"ms-over-2-53", "errors-3", "flaps-17", "name-upper", "value-string", "minscore-2", "bymode-other", "health-other",
 		"past-on-noseries", "about-empty"}
-	invalidCoreNames = []string{"kind-slo-burn", "absence-with-threshold", "threshold-no-op", "range-no-high", "change-no-over",
+	invalidCoreNames = []string{"slo-burn-no-windows", "absence-with-threshold", "threshold-no-op", "range-no-high", "change-no-over",
 		"time-not-increasing", "flags-out-of-order"}
 )
 

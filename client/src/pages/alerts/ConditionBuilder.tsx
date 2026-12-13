@@ -1,13 +1,15 @@
 /**
- * The Condition card (#528 §4.1, §4.5; ALR-100): the condition type (Threshold, Range, Change and
- * No data; Anomaly and SLO burn shown, disabled, each described by why), the query it reads, the
+ * The Condition card (#528 §4.1, §4.5; ALR-100): the condition type (Threshold, Range, Change, No
+ * data and SLO burn; Anomaly shown, disabled, described by why), the query it reads, the
  * comparison and its numbers as typed text, the timing (For, Keep firing for, Interval), the No
- * data and Error policies and Hold while flapping. A 3 px strip across the top is the severity's
- * state colour, the colour the preview's threshold line takes (`severityState`).
+ * data and Error policies and Hold while flapping. SLO burn (#684 §4.3) reads an error-ratio query
+ * with no comparison: its objective in per cent and its window pairs (`BurnWindowsField`). A 3 px
+ * strip across the top is the severity's state colour, the colour the preview's threshold line
+ * takes (`severityState`).
  */
 import { useId, type JSX } from 'react';
 import type { ConditionType, DraftCondition, Policy, RuleDraft } from '../../alerts/draft';
-import { DEFAULT_OP, POLICIES } from '../../alerts/draft';
+import { BURN_PRESETS, DEFAULT_OBJECTIVE, DEFAULT_OP, POLICIES } from '../../alerts/draft';
 import { severityState } from '../../alerts/condition';
 import { ta, type AlertsMessageId } from '../../alerts/t';
 import { Checkbox } from '../../kit/Checkbox';
@@ -17,6 +19,7 @@ import { Select } from '../../kit/Select';
 import { TextField } from '../../kit/TextField';
 import { StateEncoding } from '../../theme/stateEncoding';
 import styles from './Alerts.module.css';
+import { BurnWindowsField } from './BurnWindowsField';
 
 export interface ConditionBuilderProps {
   readonly draft: RuleDraft;
@@ -25,13 +28,14 @@ export interface ConditionBuilderProps {
   readonly errorOf: (key: string) => string | null;
 }
 
-type TypeOption = ConditionType | 'anomaly' | 'sloBurn';
+type TypeOption = ConditionType | 'anomaly';
 
 const OPS: Readonly<Record<ConditionType, readonly string[]>> = {
   threshold: ['above', 'below'],
   range: ['inside', 'outside'],
   change: ['increase', 'decrease'],
   noData: [],
+  sloBurn: [],
 };
 
 const POLICY_LABEL: Readonly<Record<Policy, AlertsMessageId>> = {
@@ -44,13 +48,24 @@ const POLICY_LABEL: Readonly<Record<Policy, AlertsMessageId>> = {
 export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderProps): JSX.Element {
   const titleId = useId();
   const anomalyWhy = useId();
-  const sloWhy = useId();
   const c = draft.condition;
   const setCondition = (patch: Partial<DraftCondition>): void => {
     onChange({ condition: { ...c, ...patch } });
   };
   const setType = (type: ConditionType): void => {
-    setCondition({ type, op: OPS[type].includes(c.op) ? c.op : DEFAULT_OP[type] });
+    const op = OPS[type].includes(c.op) ? c.op : DEFAULT_OP[type];
+    if (type === 'sloBurn' && c.windows.length === 0) {
+      // Switching in starts from the Page preset at 99.9 %; switching out keeps the pairs in the
+      // draft only (the spec of another type has none).
+      setCondition({
+        type,
+        op,
+        objective: c.objective === '' ? DEFAULT_OBJECTIVE : c.objective,
+        windows: BURN_PRESETS.page,
+      });
+      return;
+    }
+    setCondition({ type, op });
   };
   const state = StateEncoding[severityState(draft.severity)];
   const field = (name: 'value' | 'low' | 'high' | 'by', label: AlertsMessageId): JSX.Element => (
@@ -96,6 +111,7 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
   }));
   const policies = POLICIES.map((p) => ({ id: p, label: ta(POLICY_LABEL[p]) }));
   const noData = c.type === 'noData';
+  const burn = c.type === 'sloBurn';
 
   return (
     <section
@@ -126,21 +142,14 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
             isDisabled: true,
             describedBy: anomalyWhy,
           },
-          {
-            id: 'sloBurn',
-            label: ta('alerts.condition.sloBurn'),
-            isDisabled: true,
-            describedBy: sloWhy,
-          },
+          { id: 'sloBurn', label: ta('alerts.condition.sloBurn') },
         ]}
         onChange={(v) => {
-          if (v !== 'anomaly' && v !== 'sloBurn') setType(v);
+          if (v !== 'anomaly') setType(v);
         }}
       />
       <p className={cx(styles['why'])}>
         <span id={anomalyWhy}>{ta('alerts.condition.anomalyWhy')}</span>
-        <span aria-hidden="true"> · </span>
-        <span id={sloWhy}>{ta('alerts.condition.sloBurnWhy')}</span>
       </p>
       <div className={cx(styles['whenRow'])}>
         <span className={cx(styles['whenWord'])}>{ta('alerts.condition.when')}</span>
@@ -155,7 +164,7 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
             error={errorOf('condition:ref')}
           />
         </div>
-        {!noData && (
+        {!noData && !burn && (
           <div data-target="condition:op" className={cx(styles['opField'])}>
             <Select
               label={ta('alerts.condition.op')}
@@ -193,6 +202,26 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
             </div>
           </>
         )}
+        {burn && (
+          <div data-target="condition:objective" className={cx(styles['numberField'])}>
+            <TextField
+              label={ta('alerts.burn.objective')}
+              value={c.objective}
+              mono
+              inputMode="decimal"
+              autoComplete="off"
+              onChange={(objective) => {
+                setCondition({ objective });
+              }}
+              error={errorOf('condition:objective')}
+            />
+          </div>
+        )}
+        {burn && (
+          <span className={cx(styles['whenWord'])} aria-hidden="true">
+            {ta('alerts.burn.objectiveUnit')}
+          </span>
+        )}
         {(c.type === 'change' || noData) && (
           <div
             data-target="condition:over"
@@ -211,6 +240,16 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
           </div>
         )}
       </div>
+      {burn && <p className={cx(styles['hint'])}>{ta('alerts.burn.ratioHint')}</p>}
+      {burn && (
+        <BurnWindowsField
+          windows={c.windows}
+          onChange={(windows) => {
+            setCondition({ windows });
+          }}
+          errorOf={errorOf}
+        />
+      )}
       <div className={cx(styles['timingRow'])}>
         {duration('for', 'alerts.condition.for')}
         {duration('keepFiringFor', 'alerts.condition.keepFiringFor')}

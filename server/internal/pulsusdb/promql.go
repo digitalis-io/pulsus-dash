@@ -23,6 +23,19 @@ type RangeQuery struct {
 	// routes' whole-second steps go out unchanged and a rule preview's 1 500 ms goes out as 1.5.
 	StepMs  int64
 	Timeout time.Duration // the request's deadline budget (informational; the ctx deadline governs)
+	// MaxBodyBytes caps the response body below Limits.DataBody (0 = DataBody only): past it the
+	// read stops with an error IsBodyCap reports (#684 §3.3).
+	MaxBodyBytes int64
+	// Decode caps what the decoder may hold while it reads (zero fields: no cap); crossing one
+	// stops the read at once with an error IsBodyCap reports.
+	Decode DecodeLimits
+}
+
+// DecodeLimits are caps the decoder checks as it reads, before it allocates past them (#684 code
+// review r1): any string token's decoded bytes, a series' label count and its label bytes (names
+// and values), and the series of a range answer. Zero is no cap.
+type DecodeLimits struct {
+	MaxString, MaxLabels, MaxLabelBytes, MaxSeries int
 }
 
 // InstantQuery is an instant query.
@@ -80,6 +93,8 @@ func (c *Client) QueryRange(ctx context.Context, rc *core.RequestCtx, q RangeQue
 		form: url.Values{"query": {q.Query}, "start": {formatSeconds(q.Start)}, "end": {formatSeconds(q.End)},
 			"step": {stepSeconds(q.StepMs)}},
 		inputs: []guardInput{{"query", q.Query}}, limit: c.o.Limits.DataBody, retry: true, timeout: true}
+	cl.capBody(q.MaxBodyBytes)
+	cl.decode = q.Decode
 	resp, err := c.do(ctx, rc, cl)
 	if err != nil {
 		c.logCall(ctx, rc, cl.route, start, resp, err)

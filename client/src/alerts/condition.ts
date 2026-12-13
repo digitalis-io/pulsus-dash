@@ -7,6 +7,7 @@
 import type { ThresholdLine, ThresholdState } from '../engine/api';
 import { parseNumber } from '../kit/Stepper';
 import type { DraftCondition, Severity } from './draft';
+import { burnText } from './ruleChip';
 
 /** SEV1 failing, SEV2 and SEV3 degraded, SEV4 watch: the strip's and the lines' state. */
 export function severityState(s: Severity): ThresholdState {
@@ -37,6 +38,8 @@ export function conditionChip(c: DraftCondition, sev: Severity, forDur: string):
       return `${head} ${c.op} ${c.by}${c.byMode === 'percent' ? '%' : ''} over ${c.over}${forPart(forDur)}`;
     case 'noData':
       return `${head} no data for ${c.over}${forPart(forDur)}`;
+    case 'sloBurn':
+      return `${head} ${burnText(c.windows)}${forPart(forDur)}`;
   }
 }
 

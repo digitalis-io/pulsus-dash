@@ -59,6 +59,7 @@ const CASE_NAMES: readonly string[] = (() => {
     'flapping-damped-flip-back',
     'flapping-damped-skip',
     'flapping-clears',
+    'slo-burn',
   ];
   for (const at of ['normal', 'firing']) {
     for (const what of ['nodata', 'error']) {
@@ -91,7 +92,7 @@ const INVALID_SCHEMA = [
   'about-empty',
 ];
 const INVALID_CORE = [
-  'kind-slo-burn',
+  'slo-burn-no-windows',
   'absence-with-threshold',
   'threshold-no-op',
   'range-no-high',

@@ -1,11 +1,13 @@
 {
  "version": 1,
- "name": "kind-slo-burn",
- "about": "core: an sloBurn rule is unsupported",
+ "name": "slo-burn-no-windows",
+ "about": "core: an SLO burn rule with an objective but no windows is invalid",
  "rule": {
   "kind": "sloBurn",
   "condition": {
-   "type": "sloBurn"
+   "type": "sloBurn",
+   "ref": "A",
+   "objective": 99.9
   },
   "interval": "1m",
   "for": "0",

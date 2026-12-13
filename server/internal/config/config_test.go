@@ -541,6 +541,27 @@ func TestAlertingEvaluatorQueryTimeout(t *testing.T) {
 	}
 }
 
+// TestBurnLimitsConfig: alerting.evaluator.burn_buffer_bytes defaults to 512 MiB and is checked
+// to 64 MiB–8 GiB; burn_max_series defaults to 1 000 and is checked to 1–10 000 (#684 §3.3).
+func TestBurnLimitsConfig(t *testing.T) {
+	c := mustLoad(t, "")
+	if c.Alerting.Evaluator.BurnBufferBytes != 512<<20 || c.Alerting.Evaluator.BurnMaxSeries != 1000 {
+		t.Errorf("defaults %d B, %d series; want 512 MiB, 1000", c.Alerting.Evaluator.BurnBufferBytes, c.Alerting.Evaluator.BurnMaxSeries)
+	}
+	c = mustLoad(t, "", "PULSUS_DASH_ALERTING_EVALUATOR_BURN_BUFFER_BYTES=67108864", "PULSUS_DASH_ALERTING_EVALUATOR_BURN_MAX_SERIES=10000")
+	if c.Alerting.Evaluator.BurnBufferBytes != 64<<20 || c.Alerting.Evaluator.BurnMaxSeries != 10000 {
+		t.Errorf("from env %d B, %d series", c.Alerting.Evaluator.BurnBufferBytes, c.Alerting.Evaluator.BurnMaxSeries)
+	}
+	for _, v := range []string{"33554432", "9663676416"} {
+		_, err := load(t, "alerting:\n  evaluator:\n    burn_buffer_bytes: "+v+"\n")
+		wantErr(t, err, "config: alerting.evaluator.burn_buffer_bytes: must be between 64 MiB and 8 GiB")
+	}
+	for _, v := range []string{"0", "10001"} {
+		_, err := load(t, "alerting:\n  evaluator:\n    burn_max_series: "+v+"\n")
+		wantErr(t, err, "config: alerting.evaluator.burn_max_series: must be between 1 and 10000")
+	}
+}
+
 // TestKEKConfig covers the kek block's keys and messages (#571 §3.1, T19-010), in YAML and env.
 func TestKEKConfig(t *testing.T) {
 	cases := []struct {

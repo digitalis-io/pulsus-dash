@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.0-rc5 · 2026-12-03 |
+| **Version** | 1.0-rc6 · 2026-12-13 |
 | **Requirement area** | `ALR` |
 | **Source draft** | plans/07-alerting.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [02](02-information-architecture.md), [03](03-interaction-model.md), [04](04-surfaces.md), [05](05-visualisation-catalogue.md), [06](06-ai-copilot.md), [09](09-performance-contract.md), [11](11-enterprise.md), [15](15-estate-navigation.md) |
@@ -572,7 +572,7 @@ backtest. A condition whose prerequisite is missing MUST be shown disabled with 
 | Change | ref, increase \| decrease, by (absolute or %), over (duration) | v(t) − v(t − over) exceeds `by` | Threshold / expression |
 | No data | ref, for (duration) | The ref returns no series for the duration | Absence / freshness |
 | Anomaly | ref, minimum score | The anomaly score of the ref's entity signal reaches the minimum; disabled with "Anomaly needs an entity signal with a baseline" when the ref's series map to no baselined entity signal | Anomaly |
-| SLO burn | SLO | The SLO's multi-window burn policy | SLO burn-rate |
+| SLO burn | ref (an error ratio, 0 to 1), objective (%), 1–4 windows (long, short, factor) | Both windows of some pair burn the error budget (100 − objective) faster than its factor | SLO burn-rate |
 
 *Acceptance:* Given a rule on C = `A / B`, when each of the six conditions is chosen in turn, then
 each backtest renders its would-have-fired spans; "Change, increase by 50 % over 1h" fires on the
@@ -1840,6 +1840,7 @@ alerting test suite runs, then every test passes.
 | 1.0-rc3 | 2026-11-30 | Owner requirement (2026-11-30): alerts are defined within the charts and from queries directly. §4 retitled and restructured: one rule model with optional links (ALR-088, [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md)); chart-bound alerts with badge, alert line, alert lane, linked-rule list, edit on the chart, drift and versioned re-sync, unlink on delete, no copy on duplicate, bound or fanned-out variables and threshold promotion (ALR-089 to ALR-098); standalone rules with the condition builder, pin and detach (ALR-099 to ALR-101); one list and one YAML (ALR-102, ALR-103); permissions (ALR-104). ALR-010 keeps the link on a board panel; ALR-040 defines "covered" by links (panels) and query hash (Explore); Table 5.8's viewport row and §2 definitions updated; mockups 49 and 50 |
 | 1.0-rc4 | 2026-12-02 | Table 10.1: live alert state is evaluated by one fenced leader with hot standbys ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)); no requirement changed |
 | 1.0-rc5 | 2026-12-03 | #600: ALR-061 shows the status, content kind, response length and result instead of a body excerpt, applying the T16-028 revision of #571 (receiver text can carry a secret) |
+| 1.0-rc6 | 2026-12-13 | #684: Table 4.3 SLO burn takes its policy inline on an error-ratio ref (objective, 1–4 window pairs of long, short and factor) and fires when both windows of some pair burn the budget faster than the factor; SLO objects that generate the policy are later (T16 §4.1, T16-041) |
 
 ## Resolved during formalisation
 

@@ -40,7 +40,6 @@ describe('rule chip', () => {
       '⚠ SEV2 no data for 10m',
     );
     expect(ruleChip({ type: 'anomaly', minScore: 3 }, 'SEV1', '5m', plain)).toBe('⚠ SEV1 anomaly');
-    expect(ruleChip({ type: 'sloBurn' }, 'SEV1', '0s', plain)).toBe('⚠ SEV1 sloBurn');
   });
 
   it('omits for when it is 0', () => {
@@ -49,5 +48,19 @@ describe('rule chip', () => {
         '⚠ SEV4 > 2',
       );
     }
+  });
+
+  it('chip burn', () => {
+    const c = {
+      type: 'sloBurn',
+      ref: 'C',
+      objective: 99.9,
+      windows: [
+        { long: '1h', short: '5m', factor: 14.4 },
+        { long: '6h', short: '30m', factor: 6 },
+      ],
+    };
+    expect(ruleChip(c, 'SEV1', '5m', plain)).toBe('⚠ SEV1 burn 14.4× 1h/5m, 6× 6h/30m · 5m');
+    expect(ruleChip(c, 'SEV1', '0', plain)).toBe('⚠ SEV1 burn 14.4× 1h/5m, 6× 6h/30m');
   });
 });

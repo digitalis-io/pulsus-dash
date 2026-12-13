@@ -120,7 +120,7 @@ func transcript(logql bool, query string, at time.Time, status int, body string)
 }
 
 // allowedPaths are the read paths the alerting source may call (ALR-087, T16-008).
-var allowedPaths = []string{"/api/v1/query", "/api/logs/v1/query", "/api/v1/metadata", "/api/v1/status/runtimeinfo"}
+var allowedPaths = []string{"/api/v1/query", "/api/logs/v1/query", "/api/v1/query_range", "/api/v1/metadata", "/api/v1/status/runtimeinfo"}
 
 // proxy forwards the allowed paths to next and refuses every other one 403, recording it.
 type proxy struct {
@@ -668,6 +668,123 @@ func TestAlertingNoIngest(t *testing.T) {
 			}
 			if got, want := e.transitions(t, id, t0), loadCorpus(t).expect(t, "ratio"); !sameTransitions(got, want) {
 				t.Errorf("transitions %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+// liveFixture is wire/fixtures/alert-burn/live.json (#684 §5): two ratio series at 1 m, the lead
+// ticks first, and the window's expected state changes.
+type liveFixture struct {
+	Interval  string                    `json:"interval"`
+	For       string                    `json:"for"`
+	Objective float64                   `json:"objective"`
+	Windows   []rulespec.BurnWindowSpec `json:"windows"`
+	Lead      int                       `json:"lead"`
+	Ticks     int                       `json:"ticks"`
+	Series    []struct {
+		Labels map[string]string `json:"labels"`
+		Values []any             `json:"values"`
+	} `json:"series"`
+	Expect [][]any `json:"expect"`
+}
+
+// burnHandler answers range reads from the fixture, tick 0 of the window at t0, and refuses
+// every other path.
+func burnHandler(t *testing.T, fx liveFixture, t0 time.Time) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		if r.URL.Path != "/api/v1/query_range" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		sec := func(k string) int64 {
+			f, err := strconv.ParseFloat(r.Form.Get(k), 64)
+			if err != nil {
+				t.Errorf("%s %q: %v", k, r.Form.Get(k), err)
+			}
+			return int64(f*1000 + 0.5)
+		}
+		start, end, step := sec("start"), sec("end"), sec("step")
+		var parts []string
+		for _, s := range fx.Series {
+			var pts []string
+			for ms := start; ms <= end; ms += step {
+				i := fx.Lead + int((ms-t0.UnixMilli())/queryIv.Milliseconds())
+				if i < 0 || i >= len(s.Values) {
+					continue
+				}
+				v, ok := s.Values[i].(float64)
+				if !ok {
+					continue
+				}
+				pts = append(pts, fmt.Sprintf(`[%s,"%s"]`, secs(time.UnixMilli(ms)), strconv.FormatFloat(v, 'g', -1, 64)))
+			}
+			if len(pts) > 0 {
+				m, _ := json.Marshal(s.Labels)
+				parts = append(parts, fmt.Sprintf(`{"metric":%s,"values":[%s]}`, m, strings.Join(pts, ",")))
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[%s]}}`, strings.Join(parts, ","))
+	})
+}
+
+// TestBurnLiveMatchesBacktest is itest:alerting-slo-burn (ALR-001, ALR-004; issue AC 1): the
+// evaluator over the PulsusDB source fires and resolves the SLO burn rule at exactly the fixture's
+// transitions, which the TS backtest of the same file also gives; only query routes are called.
+func TestBurnLiveMatchesBacktest(t *testing.T) {
+	b, err := os.ReadFile("../../../../wire/fixtures/alert-burn/live.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fx liveFixture
+	if err := json.Unmarshal(b, &fx); err != nil {
+		t.Fatal(err)
+	}
+	var want []transition
+	for _, row := range fx.Expect {
+		tr := transition{Tick: int(row[0].(float64)), Labels: map[string]string{}, From: row[2].(string), To: row[3].(string)}
+		for k, v := range row[1].(map[string]any) {
+			tr.Labels[k] = v.(string)
+		}
+		want = append(want, tr)
+	}
+	last := fx.Ticks - fx.Lead - 1
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newIEnv(t, c)
+			s := rulespec.Rule{Title: "checkout burn", OwnerTeam: "team", Kind: "sloBurn",
+				Queries: []rulespec.Query{{Ref: "A", Lang: "promql",
+					Text: "sum by (service) (rate(errors[5m])) / sum by (service) (rate(requests[5m]))"}},
+				Condition: rulespec.Condition{Type: "sloBurn", Ref: ptr("A"), Objective: ptr(fx.Objective), Windows: fx.Windows},
+				Interval:  fx.Interval, For: fx.For, Severity: "SEV1"}
+			id := e.createRule(t, s)
+			t0 := newest(id, queryIv, base)
+			n, p, _ := e.startPDB(t, burnHandler(t, fx, t0))
+			e.drive(n, []uuid.UUID{id}, 0, last)
+			var got []transition
+			for _, tr := range e.transitions(t, id, t0) {
+				if tr.From != tr.To {
+					got = append(got, tr)
+				}
+			}
+			slices.SortStableFunc(got, func(a, b transition) int {
+				if a.Tick != b.Tick {
+					return a.Tick - b.Tick
+				}
+				return strings.Compare(a.Labels["service"], b.Labels["service"])
+			})
+			if !sameTransitions(got, want) {
+				t.Errorf("transitions %+v, want %+v", got, want)
+			}
+			for _, q := range p.queries() {
+				if q.path != "/api/v1/query_range" {
+					t.Errorf("sent %s, want query_range only", q.path)
+				}
+			}
+			if w := p.writes(); len(w) > 0 {
+				t.Errorf("non-query calls %v", w)
 			}
 		})
 	}

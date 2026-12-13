@@ -65,9 +65,11 @@ var (
 			keyNotInt: "rule.queries.planStepMs.notInteger", keyRange: "rule.queries.planStepMs.outOfRange"}}}
 	conditionShape = []field{{"type", true, tString}, {"ref", false, tString}, {"op", false, tString},
 		{"value", false, tNumber}, {"low", false, tNumber}, {"high", false, tNumber}, {"by", false, tNumber},
-		{"byMode", false, tString}, {"over", false, tString}, {"minScore", false, tNumber}}
-	filterShape = []field{{"label", true, tString}, {"value", true, tString}}
-	fanOutShape = []field{{"variable", true, tString}, {"label", true, tString}, {"values", true, tStrings},
+		{"byMode", false, tString}, {"over", false, tString}, {"minScore", false, tNumber}, {"objective", false, tNumber},
+		{"windows", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: burnWindowShape}}}}
+	burnWindowShape = []field{{"long", true, tString}, {"short", true, tString}, {"factor", true, tNumber}}
+	filterShape     = []field{{"label", true, tString}, {"value", true, tString}}
+	fanOutShape     = []field{{"variable", true, tString}, {"label", true, tString}, {"values", true, tStrings},
 		{"allValue", false, tString}}
 	sourceShape = []field{
 		{"boardVersion", true, valueType{kind: kInt, min: "1",

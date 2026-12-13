@@ -160,6 +160,8 @@ checks them without connecting to anything.
 | `alerting.lease.dsn_ref` | `""` (= `postgres.app_url_ref`) | a secret reference (`env:NAME`, `file:/path`) | the URL of the lease connections, direct or session-mode, as `pulsus_app` |
 | `alerting.lease.ttl` | `15s` | at least 3 × `renew` and `renew` + 5 s; `ttl` + `poll` + 3 s at most 30 s | how long a lease lives without renewal: the crash takeover time |
 | `alerting.evaluator.query_timeout` | `30s` | 1 s to 30 s | a rule's query deadline is the least of this, the rule's interval and 30 s |
+| `alerting.evaluator.burn_buffer_bytes` | `536870912` (512 MiB) | 64 MiB to 8 GiB, in bytes | the memory the [SLO burn buffers](#slo-burn-buffers) and their reads may hold on a replica |
+| `alerting.evaluator.burn_max_series` | `1000` | 1 to 10 000 | the most series one SLO burn rule holds (fewer for long windows) |
 | `alerting.delivery.enabled` | `true` | `true`, `false` | `true` runs the delivery workers and the dispatcher and needs a KEK. `false`: no worker and no dispatcher, nothing is enqueued or sent, the outbox is left unconsumed (`dash_alerting_outbox_pending` grows), start-up logs `alerting delivery disabled: no notification is enqueued or sent`, and a test send answers `409 delivery_disabled` |
 | `alerting.delivery.workers` | `16` | 1 to 256 | sends in flight per replica |
 | `alerting.delivery.poll` | `1s` | 200 ms to 10 s | how often an idle worker looks for due jobs (±20 %); an enqueue's `NOTIFY` wakes it at once |
@@ -295,6 +297,57 @@ days, and `nflog` rows and closed lineages 28 hours (the repeat interval plus 24
 last send, at most 10,000 rows of each per organisation and run
 ([retention](../server/alert-dispatcher.md#retention)). Unconsumed events are kept. Steady instances are written about once every 5
 minutes each, plus every change.
+
+### SLO burn buffers
+
+An SLO burn rule ([user guide](../user/alerting.md#slo-burn-conditions)) needs its ratio over its
+longest window, up to 10 000 ticks. The leader keeps each burn rule's series in memory and reads
+only the recent ticks each tick:
+
+| Read | When | Range |
+|---|---|---|
+| Cold | the rule's first tick on this leader; a new rule version, query, step, binding or scope; reads failed for longer than the window | the longest window, L ticks |
+| Incremental | every other tick | the last Lb ticks, Lb = 5 minutes of ticks and at least 2: a sample up to 5 minutes late is read |
+| Reconcile | every 15 minutes per rule, at a phase spread over rules | the longest window again: a sample later than 5 minutes counts from here |
+| Catch-up | a tick older than the buffer (a rerun of a missed tick) | the longest window, kept for that tick only |
+
+All are range queries (`/api/v1/query_range`, `/api/logs/v1/query_range`) in the alerting lane.
+After a failover the new leader reads every burn rule cold once; the reads queue behind 2 large
+and 4 small slots (below), so a large estate settles over a few ticks.
+
+**Memory.** Before any byte is read, a read reserves its worst case from
+`burn_buffer_bytes`: per series of the rule's cap Se 5.5 KiB (labels up to 4 KiB and 32 labels),
+48 B per sample read, the rings of the series an incremental read may add, and 1 MiB of decode
+buffers, plus the scoring scratch (32 B per tick of the window, 64 B per series). The reservation
+stays counted until the answer is made; a rerun of a tick reserves its scoring too. Se is `burn_max_series` (S), and at most 1 000 000 ÷ L, so a rule holds at most
+1 000 000 samples (8 MB). A held buffer costs `series × (5.5 KiB + 8 B × L)`; a rule of 1 000
+series over a 1-hour window at 1 minute holds about 6 MB. Size the budget as the sum of your
+burn rules' held buffers plus about 210 MB for the reads in flight at S 1 000.
+
+**Slots.** A read that reserves at most 24 MiB takes one of 4 small slots, a larger one one of 2
+large slots; at most 6 reads run at once per replica. A read waits for its slot within the tick's
+query deadline.
+
+**Refusals.** A read whose reservation does not fit first evicts other rules' idle buffers, least
+recently used first; if it still does not fit nothing is sent and the tick fails with kind
+`burn_budget`. A response with more series than Se, a series over 4 KiB of labels or 32 labels, or
+a body over its cap (64 B per sample, 25 KiB per series, 64 KiB), or any string over 4 KiB in the
+answer stops decoding as soon as the decoder reads past it; the tick fails with
+kind `burn_too_large` and the rule's buffer is dropped. Both are rule-level query errors under
+the rule's `error` policy, logged as `alerting_query_failed` at most once per rule every 5
+minutes. A buffer unused for an hour is dropped.
+
+| Metric | Type and labels | Meaning |
+|---|---|---|
+| `dash_alerting_burn_buffer_bytes` | gauge | bytes held by burn buffers and reserved by their reads, against `burn_buffer_bytes` |
+| `dash_alerting_burn_refused_total` | counter; `reason` (`rule_cap`, `budget`) | reads refused by a rule cap or by the budget |
+| `dash_alerting_burn_evicted_total` | counter | buffers evicted to fit another rule's read |
+
+| Finding | Action |
+|---|---|
+| `burn_budget` errors, `dash_alerting_burn_buffer_bytes` near the budget | raise `burn_buffer_bytes` (and the replicas' memory limit with it) |
+| `burn_too_large` on a rule | aggregate its ratio (`sum by (service) (…)`), or shorten its longest window; raise `burn_max_series` only with the budget |
+| evictions every tick | the budget is too small for the burn rules: raise it; evicted rules read cold on their next tick |
 
 ## Metrics
 
@@ -435,6 +488,7 @@ Alert on the metrics; the logs and tables in the third column find the cause
 | Partitions | — | `alerting_partitions_failed` |
 | Retention held | `max(dash_retention_held_leaves) > 0 and max(dash_retention_pending_age_seconds) > 7 * 86400` | `retention_drop_held`; [retention](#retention) |
 | Retention converge failing | — | `retention_converge_failed` with `org`, `domain` and `unit` |
+| SLO burn reads refused | `sum by (reason) (increase(dash_alerting_burn_refused_total[15m])) > 0` | `alerting_query_failed kind=burn_budget` or `kind=burn_too_large` ([SLO burn buffers](#slo-burn-buffers)) |
 
 **Alert history (#576).** Each notification job adds one `notification_job_log` row (about 0.3 KB)
 when its body is frozen, and one `alert_notifications` row (about 0.1 KB) per alert the body
@@ -521,6 +575,7 @@ WHERE hour >= now() - interval '6 hours' AND missed > 0;
 | `missed_ranges` with `reason: notRun` across all rules at one time | no leader, or the leader's commits failed (`alerting_commit_failed`) | see the runbook above; check Postgres |
 | a rule never evaluates (`last_eval_at` old in `alert_rules`) | `alerting_rule_skipped` (`decode`, `schema_too_new`, `unsupported`, `invalid`, `unknown_binding`) or `alerting_rule_plan_refused` | fix the rule; `schema_too_new` means a replica runs an older binary than the one that saved it |
 | `errors` high | queries fail at PulsusDB (`alerting_query_failed` with `kind` and `status`) | check PulsusDB and the tenant binding |
+| `errors` on SLO burn rules with `kind` `burn_budget` or `burn_too_large` | a burn read was refused | see [SLO burn buffers](#slo-burn-buffers) |
 
 The [pipeline watchdog](#pipeline-meta-alerts) pages `rule_not_evaluating` to the fallback contact
 point once a rule has gone 2 intervals without a completed tick, and `evaluation_stalled` when many

@@ -43,7 +43,7 @@ export class CoreError extends Error {
 }
 
 /** The operators of each condition type (noData takes none). */
-const COND_OPS: Readonly<Record<Exclude<CondType, 'noData'>, readonly string[]>> = {
+const COND_OPS: Readonly<Record<Exclude<CondType, 'noData' | 'sloBurn'>, readonly string[]>> = {
   threshold: ['above', 'below'],
   range: ['inside', 'outside'],
   change: ['increase', 'decrease'],
@@ -57,13 +57,14 @@ export function fromSpec(r: CoreRuleSpec): CoreRule {
   switch (r.kind) {
     case 'threshold':
     case 'absence':
+    case 'sloBurn':
       kind = r.kind;
       break;
     default:
       throw new CoreError('unsupported', `kind ${JSON.stringify(r.kind)}`);
   }
-  const cond = condition(kind, r.condition);
   const intervalMs = durationMs('interval', r.interval);
+  const cond = condition(kind, r.condition, intervalMs);
   const forMs = durationMs('for', r.for);
   const keepFiringMs =
     r.keepFiringFor === undefined ? 0 : durationMs('keepFiringFor', r.keepFiringFor);
@@ -82,11 +83,12 @@ export function fromSpec(r: CoreRuleSpec): CoreRule {
   };
 }
 
-/** The condition of a rule of a supported kind. */
-function condition(kind: Kind, c: RuleCondition): Condition {
-  if (c.type === 'anomaly' || c.type === 'sloBurn') {
+/** The condition of a rule of a supported kind; `intervalMs` is the rule's tick. */
+function condition(kind: Kind, c: RuleCondition, intervalMs: number): Condition {
+  if (c.type === 'anomaly') {
     throw new CoreError('unsupported', `condition ${JSON.stringify(c.type)}`);
   }
+  if (kind === 'sloBurn' && c.type === 'sloBurn') return burnCondition(c, intervalMs);
   let t: CondType;
   if (
     kind === 'threshold' &&
@@ -128,6 +130,62 @@ function condition(kind: Kind, c: RuleCondition): Condition {
       break;
   }
   return out;
+}
+
+/**
+ * An objective's error budget in units of 10⁻⁸: 100 000 000 − round(objective × 10⁶) (T16-041;
+ * Go's `rulespec.BurnBudgetQ`). Math.round and Go's math.Round agree on non-negative values.
+ */
+export const burnBudgetQ = (objective: number): number =>
+  100_000_000 - Math.round(objective * 1_000_000);
+
+/** A factor in thousandths: round(factor × 1000) (Go's `rulespec.BurnFactorQ`). */
+export const burnFactorQ = (factor: number): number => Math.round(factor * 1000);
+
+/**
+ * An SLO burn condition in integers (Go's `burnCondition`): the budget and each pair's windows in
+ * ticks with its factor in thousandths. A pair off the tick grid, a factor out of range or one a
+ * ratio of 1 cannot pass is invalid.
+ */
+function burnCondition(c: RuleCondition, intervalMs: number): Condition {
+  const ws = c.windows ?? [];
+  if (c.objective === undefined || ws.length === 0 || ws.length > 4) {
+    throw invalid('condition sloBurn needs an objective and 1 to 4 windows');
+  }
+  const obj = c.objective;
+  if (!(obj > 0 && obj <= 99.9999) || intervalMs <= 0) throw invalid('condition sloBurn objective');
+  const budgetQ = burnBudgetQ(obj);
+  const ticks = (d: string): number | null => {
+    const ms = durationSeconds(d) * 1_000;
+    return ms > 0 && ms % intervalMs === 0 && ms / intervalMs <= 10_000 ? ms / intervalMs : null;
+  };
+  const windows = ws.map((w) => {
+    const longTicks = ticks(w.long);
+    const shortTicks = ticks(w.short);
+    const factorQ = burnFactorQ(w.factor);
+    if (
+      longTicks === null ||
+      shortTicks === null ||
+      shortTicks >= longTicks ||
+      !(w.factor >= 0.001 && w.factor <= 1000) ||
+      factorQ * budgetQ >= 100_000_000_000
+    ) {
+      throw invalid(`condition sloBurn window ${w.long}/${w.short}`);
+    }
+    return { longTicks, shortTicks, factorQ };
+  });
+  return {
+    type: 'sloBurn',
+    op: '',
+    value: 0,
+    low: 0,
+    high: 0,
+    by: 0,
+    percent: false,
+    overMs: 0,
+    budgetQ,
+    windows,
+  };
 }
 
 /**

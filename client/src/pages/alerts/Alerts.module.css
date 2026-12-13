@@ -1155,3 +1155,44 @@
 .ruleTable td:has(.titleManaged) {
   overflow: visible;
 }
+
+/* SLO burn window pairs (#684 §4.3): rows on surface-2, 6 px corners, tabular numerals. */
+.burnWindows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.burnHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+
+.burnRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.8fr) auto auto;
+  gap: var(--space-2);
+  align-items: start;
+  padding: var(--space-2);
+  border: var(--border-hairline) solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.burnRow input {
+  font-variant-numeric: tabular-nums;
+}
+
+.burnRow > button {
+  margin-top: var(--space-5);
+}
+
+.burnTimes {
+  padding-top: var(--space-6);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}

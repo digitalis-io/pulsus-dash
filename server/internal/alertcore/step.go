@@ -269,6 +269,10 @@ func holds(c Condition, r Result) bool {
 			return d/math.Abs(past)*100 > c.By
 		}
 		return d > c.By
+	case CondSloBurn:
+		// The burn score (T16-041): above 1 exactly when some pair's windows both burn faster
+		// than its factor.
+		return v > 1
 	}
 	return false
 }

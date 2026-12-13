@@ -63,7 +63,20 @@ const RULE_KEYS = [
   'error',
   'damping',
 ];
-const CONDITION_KEYS = ['type', 'op', 'value', 'low', 'high', 'by', 'byMode', 'over', 'minScore'];
+const CONDITION_KEYS = [
+  'type',
+  'ref',
+  'op',
+  'value',
+  'low',
+  'high',
+  'by',
+  'byMode',
+  'over',
+  'minScore',
+  'objective',
+  'windows',
+];
 const INSTANCE_KEYS = [
   'state',
   'since',
@@ -201,6 +214,20 @@ function checkRule(v: unknown): void {
   if ('minScore' in c) {
     const m = num(c['minScore'], '/rule/condition/minScore');
     if (m < 0 || m > 1) fail('/rule/condition/minScore', 'outside [0, 1]');
+  }
+  if ('ref' in c) oneOf(c['ref'], ['A', 'B', 'C', 'D'], '/rule/condition/ref');
+  if ('objective' in c) num(c['objective'], '/rule/condition/objective');
+  if ('windows' in c) {
+    const ws = array(c['windows'], '/rule/condition/windows');
+    if (ws.length === 0 || ws.length > 4) fail('/rule/condition/windows', 'not 1 to 4 pairs');
+    ws.forEach((v, i) => {
+      const path = `/rule/condition/windows/${String(i)}`;
+      const w = object(v, path);
+      keysWithin(w, ['long', 'short', 'factor'], ['long', 'short', 'factor'], path);
+      matching(w['long'], OVER, `${path}/long`);
+      matching(w['short'], OVER, `${path}/short`);
+      num(w['factor'], `${path}/factor`);
+    });
   }
   matching(r['interval'], INTERVAL, '/rule/interval');
   matching(r['for'], DURATION, '/rule/for');

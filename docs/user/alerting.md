@@ -27,7 +27,7 @@ Design: [07 Alerting](../../designs/product/07-alerting.md) §2 to §4 and §7;
 
 ### Rule kinds and conditions
 
-Two kinds are evaluated today:
+Three kinds are evaluated today:
 
 | Kind | Condition | True when |
 |---|---|---|
@@ -35,15 +35,65 @@ Two kinds are evaluated today:
 | `threshold` | `range`, `op` `inside` or `outside`, `low` < `high` | `low ≤ v ≤ high` (inside), or outside that range |
 | `threshold` | `change`, `op` `increase` or `decrease`, `by` > 0, `byMode` `absolute` or `percent`, `over` | the value moved by more than `by` since `over` ago. Percent mode divides by the old value; an old value of 0, or none, is false |
 | `absence` | `noData`, `over` | the query returned no series for at least `over` |
+| `sloBurn` | `sloBurn`, `objective`, 1 to 4 `windows` (`long`, `short`, `factor`) | both windows of some pair burn the error budget faster than its factor ([SLO burn conditions](#slo-burn-conditions)) |
 
-A NaN value never makes a condition true. The other kinds of the design (SLO burn rate,
-entity-relative templates, anomaly, journey, composite) are refused when a rule is saved
-(`rule.kind.unsupported`); anomaly and SLO conditions are [#525](https://github.com/digitalis-io/pulsus-dash/issues/525).
+A NaN value never makes a condition true. The other kinds of the design (entity-relative
+templates, anomaly, journey, composite) are refused when a rule is saved
+(`rule.kind.unsupported`); anomaly conditions are [#525](https://github.com/digitalis-io/pulsus-dash/issues/525).
 
 Each tick runs the condition's query as an **instant query** at the tick's time, planned exactly as
 a board panel plans the same text ([what a tick sends](../server/alert-query-source.md#what-a-tick-sends)).
-`$__range` and its variants are refused, because an instant query has no window. A rule made from
+`$__range` and its variants are refused, because an instant query has no window. An SLO burn
+rule reads its ratio as a range query on its tick grid instead ([below](#slo-burn-conditions)). A rule made from
 a panel keeps the panel's step, so `$__rate_interval` means the same thing on both.
+
+### SLO burn conditions
+
+An SLO burn rule pages when an error budget is being spent too fast, the multi-window burn rate
+alert of SRE practice. Its query (`condition.ref`) answers an **error ratio** per series, bad ÷
+total, from 0 to 1: for example `C = A / B` with `A` the failed requests' rate and `B` all
+requests' rate. The condition adds:
+
+| Field | Meaning |
+|---|---|
+| `objective` | the SLO in per cent, above 0 and at most 99.9999. The error budget is 100 − objective: 99.9 leaves 0.1 % |
+| `windows` | 1 to 4 pairs of a `long` and a `short` window (durations such as `1h`, `5m`, `3d`) and a `factor` from 0.001 to 1000 |
+
+A window's **burn** is its mean error ratio divided by the budget: 1 spends the budget exactly
+over the SLO period, 14.4 spends 2 % of a 30-day budget in an hour. A pair holds when both its
+windows burn faster than its factor, the long one so a short blip does not page, the short one so
+the alert resolves soon after the problem stops. The rule holds when any pair does.
+
+Each tick the rule computes its **burn score**: the best pair's smaller burn ÷ its factor, above 1
+exactly while a pair holds. History and notifications carry the score as the alert's value
+(`$value`); there is no threshold.
+
+| Preset | Pairs | Use |
+|---|---|---|
+| Page | 14.4× over 1h and 5m; 6× over 6h and 30m | wake someone: 2 % or 5 % of a 30-day budget gone in the long window |
+| Ticket | 3× over 1d and 2h; 1× over 3d and 6h | a slow leak to fix in working hours |
+
+Rules of the windows:
+
+- Each window is a whole number of the rule's `interval`, and a long window holds at most
+  10 000 intervals (`7d` at `1m` is too long; use `2m`). The short window is shorter than the long.
+- The ratio is the unweighted mean of the per-tick ratios in the window, each clamped to 0–1;
+  a tick with no point, NaN or ±Inf is no data and left out. A tick with no point at the tick's
+  own time is no data for the instance ([NoData policy](#nodata-and-error-policies)).
+- A factor that even a ratio of 1 cannot pass on the budget (`factor × budget ≥ 1`) is refused
+  when the rule is saved (`rule.condition.windows.factor.unreachable`).
+- Late samples: the evaluator re-reads the last 5 minutes every tick, and the whole longest window
+  every 15 minutes. A sample written more than 5 minutes late counts from the next full re-read.
+
+The evaluator holds each burn rule's ratio series in memory, so very high-cardinality ratios are
+refused rather than slowed: a rule may hold at most `alerting.evaluator.burn_max_series` series
+(1 000 by default) and fewer for long windows (1 000 000 samples ÷ the long window). Past it the
+tick is an error with kind `burn_too_large`; aggregate the ratio, for example
+`sum by (service) (…)`. The operator's limits are in
+[Operating alerting](../operations/alerting.md#slo-burn-buffers).
+
+Design: [07](../../designs/product/07-alerting.md) ALR-100, Table 4.3;
+[T16](../../designs/technical/T16-alert-evaluator.md) §4.1 and T16-041.
 
 ### Timing
 
@@ -331,13 +381,22 @@ nothing is downloaded. **Import**, after it, reads such a file back ([importing 
 | Card | What it holds |
 |---|---|
 | Queries | The tenant the rule queries (the default is the organisation's first; a rule without one stays portable), the data language (PromQL or LogQL) and refs A to D: queries in the same editors as Explore, and expressions over them such as `A / B`. A query runs on Run, Mod+Enter, Shift+Enter or when you leave it; an expression on Enter or when you leave it. **Rate off** sends a bare counter as written |
-| Condition | **Threshold**, **Range**, **Change** or **No data** (Anomaly and SLO burn are shown, disabled, with why). When ‹query› ‹comparison› ‹value› (the query is A until you choose another; removing it falls back to the first query), then **For**, **Keep firing for** and **Interval** (at least 30 s). The No data and Error policies (No data does not apply to a No data condition) and **Hold while flapping**. The strip across the top is the severity's colour |
+| Condition | **Threshold**, **Range**, **Change**, **No data** or **SLO burn** (Anomaly is shown, disabled, with why). When ‹query› ‹comparison› ‹value› (the query is A until you choose another; removing it falls back to the first query), then **For**, **Keep firing for** and **Interval** (at least 30 s). The No data and Error policies (No data does not apply to a No data condition) and **Hold while flapping**. The strip across the top is the severity's colour |
 | Details | Title, owner team (remembered in this browser) and severity SEV1 to SEV4 |
 | Labels & annotations | Labels route and group notifications; the Summary, Description and Runbook URL annotations, and any of your own. Empty rows are not saved |
 | Notifications | **Send notifications**, and where they go: the default contact point by name, or that there is none ("these alerts will not notify"), that it could not be determined or that contact points could not be read |
 | Boards | The charts the rule is pinned to, each with **= Same query** when the chart shows the rule's condition query, **≠ Different query**, or **Not yet checked**; **Pin to a board…** and **Detach** |
 | Rule as YAML | The saved rule as its document in an export ([rules as code](#rules-as-code)), with **Copy**. It shows the saved version, not your unsaved changes; a new rule shows "Save the rule to see it as YAML" |
 | Preview | The condition's query, planned exactly as the evaluator plans a tick (rate, variables, filters and step), run over the window on the rule's own step: "Step 1m (the rule's)". A threshold or range draws its lines in the severity's colour. 1h, 6h, 24h and 7d set the window; a window of more than 11 000 steps at the rule's step is disabled |
+
+**SLO burn** reads an error-ratio query with no comparison: **Objective** in per cent, then the
+window pairs under a **Preset**: Page, Ticket, or Custom when you edit a row. Each row is a
+**Long window**, a **Short window** and a **Factor**, with a remove button; **Add window** adds a
+row while there are fewer than four. Switching to SLO burn starts at 99.9 % with the Page pairs;
+switching to another type keeps the pairs in the editor until you save. The rule's chip reads
+`⚠ SEV1 burn 14.4× 1h/5m, 6× 6h/30m · 2m`. The preview shows the ratio series; the backtest of a
+burn rule reads enough history before the window to fill its longest window
+([#684](https://github.com/digitalis-io/pulsus-dash/issues/684), part 2).
 
 The preview draws no verdict: whether and when the rule would have fired is the backtest, which
 arrives with the next alerting release ([#627](https://github.com/digitalis-io/pulsus-dash/issues/627)).
@@ -1160,7 +1219,9 @@ here.
 | Backtest | coming, [#578](https://github.com/digitalis-io/pulsus-dash/issues/578) |
 | Link states, the Unlinked and Drifted filters, and the pin, drift and re-sync API | available ([link states](#link-states)) |
 | Drift, Compare and Re-sync screens | available ([drift, Compare and Re-sync](#drift-compare-and-re-sync)) |
-| Anomaly and SLO conditions, fan-out label checks | coming, [#525](https://github.com/digitalis-io/pulsus-dash/issues/525) |
+| SLO burn conditions: author, evaluate, notify | available ([SLO burn conditions](#slo-burn-conditions)) |
+| The backtest of SLO burn rules on the chart | coming, [#684](https://github.com/digitalis-io/pulsus-dash/issues/684) part 2 |
+| Anomaly conditions, fan-out label checks | coming, [#525](https://github.com/digitalis-io/pulsus-dash/issues/525) |
 | Linked rules on board panels: badge, list, menu, Inspector, detach | available ([alerts on panels](#alerts-on-panels)) |
 | The alert line, lanes, ⚠/✓ marks and problem series on panel charts | coming, [#526](https://github.com/digitalis-io/pulsus-dash/issues/526) |
 | Authoring on the chart: Add alert, Create alert from the Inspector (boards and Explore), Promote thresholds, Edit in the panel's window | available ([making an alert on a panel](#making-an-alert-on-a-panel)) |
@@ -1174,4 +1235,4 @@ here.
 | Git sync, Terraform and Propose change | designed ([T11](../../designs/technical/T11-postgres-schema.md) §4.9), not yet scheduled |
 | Authoring and link permissions | coming, [#530](https://github.com/digitalis-io/pulsus-dash/issues/530) |
 | Silences, maintenance windows and mute timings | designed ([T16](../../designs/technical/T16-alert-evaluator.md) §4.8), not yet scheduled (epic [#12](https://github.com/digitalis-io/pulsus-dash/issues/12)) |
-| Other rule kinds (SLO burn rate, entity templates, journey, composite) and TraceQL rules | designed ([07](../../designs/product/07-alerting.md) §3.1), not yet scheduled |
+| Other rule kinds (entity templates, journey, composite), SLO objects and TraceQL rules | designed ([07](../../designs/product/07-alerting.md) §3.1), not yet scheduled |

@@ -12,6 +12,8 @@ const base: DraftCondition = {
   by: '',
   byMode: 'absolute',
   over: '10m',
+  objective: '',
+  windows: [],
 };
 
 describe('thresholds (#528 §3.3, ALR-100)', () => {

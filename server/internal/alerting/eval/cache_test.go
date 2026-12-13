@@ -107,7 +107,7 @@ func TestLinksCleared(t *testing.T) {
 			if r.Spec.Links != nil {
 				t.Errorf("version %d: links %v, want nil", i+1, r.Spec.Links)
 			}
-			if !reflect.DeepEqual(r.Spec.Queries, r1.Spec.Queries) || r.Core != r1.Core {
+			if !reflect.DeepEqual(r.Spec.Queries, r1.Spec.Queries) || !reflect.DeepEqual(r.Core, r1.Core) {
 				t.Errorf("version %d: queries or core rule differ from version 1", i+1)
 			}
 		}

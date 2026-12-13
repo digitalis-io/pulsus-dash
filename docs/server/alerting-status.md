@@ -129,6 +129,7 @@ The registry carries the Go runtime (`go_*`) and process (`process_*`) collector
 |---|---|---|
 | `dash_alerting_leader`, `dash_alerting_lease_fencing`, `dash_alerting_leader_changes_total{reason}`, `dash_alerting_lease_renew_seconds`, `dash_alerting_fenced_writes_rejected_total`, `dash_alerting_clock_offset_seconds` | the lease, on every process | [below](#lease-and-tick-metrics) |
 | `dash_alerting_ticks_total{outcome}`, `dash_alerting_tick_lag_seconds` | the evaluator, counted while the process leads | [below](#lease-and-tick-metrics) |
+| `dash_alerting_burn_buffer_bytes`, `dash_alerting_burn_refused_total{reason}`, `dash_alerting_burn_evicted_total` | the query source's SLO burn buffers (#684), on the process evaluating | [alert query source](alert-query-source.md#slo-burn-rules) |
 | `dash_alerting_outbox_pending`, `dash_alerting_outbox_oldest_pending_seconds`, `dash_alerting_delivery_jobs_pending`, `dash_alerting_delivery_oldest_due_seconds` | the backlog refresher, on every process | [below](#the-backlog-gauges) |
 | `dash_alerting_dispatch_*`, `dash_alerting_notifications_total` | the dispatcher, with delivery enabled | [alert dispatcher](alert-dispatcher.md#metrics) |
 | `dash_alerting_delivery_attempts_total`, `…_duration_seconds`, `…_in_flight`, `…_claims_expired_total`, `dash_egress_denied_total`, `pulsus_redaction_policy_failures_total` | the delivery worker, with delivery enabled | [alert delivery](alert-delivery.md#metrics) |
