@@ -408,7 +408,10 @@ export interface BacktestRun extends BacktestDataRun {
 export function coreRuleOf(d: RuleDraft): CoreRule | RuleProblem {
   if (checkDraft(d).some((f) => f.pointer.startsWith('/condition'))) return 'invalid';
   try {
-    return fromSpec(specFromDraft(d));
+    const rule = fromSpec(specFromDraft(d));
+    // SLO burn needs the history before the window (its lead), which this hook does not read yet
+    // (#684 part 2): simulating the raw series as burn scores would be wrong.
+    return rule.kind === 'sloBurn' ? 'unsupported' : rule;
   } catch (e) {
     if (e instanceof CoreError) return e.code === 'unsupported' ? 'unsupported' : 'invalid';
     throw e;

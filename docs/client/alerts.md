@@ -260,7 +260,7 @@ closes the group. Flushes after the window's end are not counted.
 - At most 50 000 ticks and 500 series: about 173 MB at 500 × 43 201 ticks, twice that with a
   change condition's past.
 - The threshold, absence and SLO burn kinds have a core rule (`fromSpec`); anomaly and composite
-  rules are `unsupported` and the hooks run nothing; the drawer shows a saved SLO burn rule as unsupported until then. The backtest of an SLO burn rule
+  rules are `unsupported` and the hooks run nothing; until then `coreRuleOf` answers `unsupported` for an SLO burn draft too, so the drawer says "No backtest for this condition yet". The backtest of an SLO burn rule
   needs its lead (history before the window, fetched once per data key) and the shard path, which
   are #684 part 2; until then `burnData` and `windowOf` exist in the core ([SLO burn data](#slo-burn-data-684))
   but the hook does not fetch a lead.
