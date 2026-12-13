@@ -1,7 +1,8 @@
 /*
  * The backtest on the chart (#673 §4.2, §4.3): the chart with its header, caption and lanes, the
  * edit layer over the plot, and the drawer's four figures. Placed through CSSOM where it follows
- * the plot (T01-010). An updating result is shown at `opacity-updating`; a range's band at
+ * the plot (T01-010). An updating result is shown at `opacity-updating` (after `motion-fast`, so a
+ * drag does not strobe); a range's band at
  * `opacity-alert-band`. Forced colours: the hatch and the spans `CanvasText`.
  */
 .chart {
@@ -77,6 +78,9 @@
 
 .updating {
   opacity: var(--opacity-updating);
+  /* Dimmed only after the result has been outdated a moment: a drag whose results land within a
+     frame or two does not strobe. Current again: at once (no transition on the base). */
+  transition: opacity 0s linear var(--motion-fast);
 }
 
 .laneSvg {
@@ -146,6 +150,7 @@
 
 .figures[data-fresh='updating'] {
   opacity: var(--opacity-updating);
+  transition: opacity 0s linear var(--motion-fast);
 }
 
 .figure {

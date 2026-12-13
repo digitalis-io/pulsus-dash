@@ -224,6 +224,7 @@ export function BacktestDragHarness(): JSX.Element {
               resolved={null}
               live={live}
               edits={edits}
+              window={{ fromMs: data.startMs, toMs: data.startMs + (data.n - 1) * data.stepMs }}
               span={span}
               onSpan={setSpan}
               tooMany={[]}

@@ -125,6 +125,7 @@ async function mount(
       live={live}
       edits={[e]}
       {...(o.fired === undefined ? {} : { fired: o.fired })}
+      window={{ fromMs: FROM, toMs: TO }}
       span="1d"
       onSpan={() => undefined}
       tooMany={[]}
@@ -223,6 +224,8 @@ describe('BacktestChart (#673 §4.2)', () => {
     expect(spec.style?.draw).toBe('points');
     expect(screen.queryByText('Backtest shown over time')).toBeNull();
     expect(screen.getByRole('slider', { name: 'Alert threshold' })).toBeTruthy();
+    // The backtest's window, not the page's (the URL's 12:00–13:00 on 2026-11-19).
+    expect(lastFrame(line.engine).last('setTimeWindow')?.[0]).toEqual({ fromMs: FROM, toMs: TO });
     cleanup();
 
     const bars = await mount({ vis: { kind: 'auto' }, resolved: 'bars' });

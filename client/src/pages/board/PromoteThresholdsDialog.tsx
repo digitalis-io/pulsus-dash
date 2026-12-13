@@ -253,6 +253,7 @@ export function PromoteThresholdsDialog(p: PromoteThresholdsDialogProps): JSX.El
             resolved={p.resolved ?? null}
             live={bt.live}
             edits={bt.edits}
+            window={bt.window}
             span={bt.span}
             onSpan={bt.setSpan}
             tooMany={[]}
@@ -402,6 +403,7 @@ function usePromoteBacktest(
   return {
     live,
     edits,
+    window,
     span,
     setSpan,
     notice,

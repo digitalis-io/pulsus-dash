@@ -416,6 +416,7 @@ function AlertWindow(
           live={bt.live}
           edits={bt.edits}
           {...(bt.fired === undefined ? {} : { fired: bt.fired })}
+          window={bt.window}
           span={bt.span}
           onSpan={bt.setSpan}
           tooMany={bt.tooMany}
@@ -732,6 +733,7 @@ function useDrawerBacktest(
         ? ('failed' as const)
         : (fired.data?.rules.find((r) => r.uid === uid)?.spans ?? []);
   return {
+    window,
     span,
     setSpan,
     tooMany,

@@ -36,7 +36,14 @@ import { ChartFrame } from '../../charts/ChartFrame';
 import { ValueHandle } from '../../charts/ValueHandle';
 import { px, valueToY } from '../../charts/valueY';
 import type { SeriesFrame } from '../../data/frames';
-import type { AxisScale, FrameSummary, ThresholdState, VisKind, VisSpec } from '../../engine/api';
+import type {
+  AxisScale,
+  FrameSummary,
+  ThresholdState,
+  TimeWindow,
+  VisKind,
+  VisSpec,
+} from '../../engine/api';
 import { formatHourMinute } from '../../i18n/format';
 import { cx } from '../../kit/cx';
 import { SegmentedControl } from '../../kit/SegmentedControl';
@@ -78,6 +85,8 @@ export interface BacktestChartProps {
   readonly edits: readonly BacktestEdit[];
   /** A saved rule's firing spans of the window; 'failed' when unread; absent: no Fired row. */
   readonly fired?: readonly AlertOverlaySpan[] | 'failed';
+  /** The backtest's window: the chart's own time axis, not the page's. */
+  readonly window: TimeWindow;
   readonly span: BacktestSpan;
   readonly onSpan: (s: BacktestSpan) => void;
   /** The spans over the tick limit at this interval (disabled). */
@@ -244,6 +253,7 @@ export function BacktestChart(p: BacktestChartProps): JSX.Element {
             fill
             spec={frame.spec}
             data={frame.data}
+            window={p.window}
             onSummary={setSummary}
             overlay={layer}
             pending={<p className={cx(styles['notice'])}>{ta('alerts.backtest.loading')}</p>}
