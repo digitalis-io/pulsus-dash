@@ -61,7 +61,7 @@ export function FigureCells(p: {
   const lead = f === null || f.medianLeadMs === null ? dash : leadText(f.medianLeadMs);
   return (
     <ul
-      className={cx(styles['figures'])}
+      className={cx(styles['figures'], !current && styles['updating'])}
       aria-label={ta('alerts.backtest.figures')}
       data-backtest-figures=""
       data-fresh={current ? 'current' : 'updating'}

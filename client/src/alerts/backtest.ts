@@ -473,9 +473,12 @@ export function useBacktestData(
   });
   const joined = main.data;
   const pastData = overMs > 0 ? past.data : undefined;
+  // A change condition needs both reads: no data (so no engine, no figures) until the past has
+  // arrived too, and none when it fails (r1 #1).
   const data = useMemo((): BacktestData | null => {
     if (joined === undefined || joined === 'noData') return null;
-    return pastData === undefined ? joined : withPast(joined, pastData, overMs);
+    if (overMs === 0) return joined;
+    return pastData === undefined ? null : withPast(joined, pastData, overMs);
   }, [joined, pastData, overMs]);
   const labelsKey = canonicalJson(specFromDraft(draft).labels ?? {});
   const { fromMs, toMs } = window;
