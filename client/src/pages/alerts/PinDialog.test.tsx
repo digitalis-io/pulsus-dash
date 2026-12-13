@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { queryHash } from '../../alerts/links/hash';
 import type { AlertRuleSpec } from '../../alerts/spec';
 import { StubApi } from '../../api/StubApi';
-import { RuleConflictError, type DataPanelSpec } from '../../api/types';
+import { ApiError, RuleConflictError, type DataPanelSpec } from '../../api/types';
 import { defaultSeed } from '../../api/stubData';
 import { ApiContext } from '../../app/providers';
 import { PinDialog } from './PinDialog';
@@ -357,5 +357,136 @@ describe('pin dialog of a managed rule (#672 §4.3, ALR-103)', () => {
     expect(badge).toHaveTextContent('Managed by Git · Propose change');
     const pin = within(dialog).getByRole('button', { name: 'Pin' });
     expect(pin.hasAttribute('disabled') || pin.getAttribute('aria-disabled') === 'true').toBe(true);
+  });
+});
+
+describe('pin through the route (#627 §4.3; ALR-101)', () => {
+  /** Opens the pin dialog on the checkout board and chooses `chart` (a radio's name). */
+  async function choose(user: ReturnType<typeof open>['user'], chart: RegExp) {
+    const dialog = await pickBoard(user);
+    await user.click(await within(dialog).findByRole('radio', { name: chart }));
+    await user.click(within(dialog).getByRole('button', { name: 'Pin' }));
+  }
+
+  it('pin uses the route', async () => {
+    const api = stub();
+    const r = await api.createAlertRule(SPEC);
+    const pin = vi.spyOn(api, 'pinAlertRuleLink');
+    const save = vi.spyOn(api, 'saveAlertRule');
+    const { user } = open(api, r.uid);
+    await loaded();
+    await choose(user, /Error ratio/);
+    await screen.findByText(/^v2 ·/);
+    expect(pin).toHaveBeenCalledTimes(1);
+    expect(pin).toHaveBeenCalledWith(r.uid, '1', { board: 'checkout', panel: 'p-1', refs: ['C'] });
+    expect(save).not.toHaveBeenCalled();
+    cleanup();
+
+    // A 409 once: the next round pins the rule as it is now.
+    const api2 = stub();
+    const r2 = await api2.createAlertRule(SPEC);
+    await api2.saveAlertRule(r2.uid, '1', { ...SPEC, labels: { x: '1' } });
+    const pin2 = vi.spyOn(api2, 'pinAlertRuleLink');
+    const v2 = open(api2, r2.uid);
+    await loaded();
+    // The editor opened version 1 before the other save: its ETag is stale.
+    const head = await api2.getAlertRule(r2.uid);
+    pin2.mockRejectedValueOnce(new RuleConflictError(head, null));
+    await choose(v2.user, /Error ratio/);
+    await waitFor(() => {
+      expect(pin2).toHaveBeenCalledTimes(2);
+    });
+    expect(pin2.mock.calls[1]?.[1]).toBe(head.etag);
+    cleanup();
+
+    // A refusal: what the route said.
+    const api3 = stub();
+    const r3 = await api3.createAlertRule(SPEC);
+    vi.spyOn(api3, 'pinAlertRuleLink').mockRejectedValue(
+      new ApiError('invalid', 'invalid pin', {
+        fields: [{ pointer: '/panel', messageKey: 'rule.pin.lang.mismatch' }],
+      }),
+    );
+    const v3 = open(api3, r3.uid);
+    await loaded();
+    await choose(v3.user, /Error ratio/);
+    expect(await screen.findByText('the chart queries another language')).toBeTruthy();
+  });
+
+  it('pin to another query is drifted at once', async () => {
+    const api = stub();
+    const r = await api.createAlertRule(SPEC);
+    const { user } = open(api, r.uid);
+    await loaded();
+    await choose(user, /p99 latency/);
+    await screen.findByText(/^v2 ·/);
+    const row = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-link-row="0"]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(row).toHaveTextContent('≠ This chart shows a different query');
+  });
+
+  it('pin as a new chart', async () => {
+    const api = stub();
+    const r = await api.createAlertRule(SPEC);
+    const pin = vi.spyOn(api, 'pinAlertRuleLink');
+    const { user, queryClient } = open(api, r.uid);
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    await loaded();
+    await choose(user, /New chart on this board/);
+    await screen.findByText(/^v2 ·/);
+    expect(pin).toHaveBeenCalledWith(r.uid, '1', { board: 'checkout', newPanel: true });
+    expect(await screen.findByText('Pinned to Checkout overview as a new chart')).toBeTruthy();
+    expect(
+      invalidate.mock.calls.some(
+        (c) => JSON.stringify(c[0]?.queryKey) === JSON.stringify(['board', 'demo', 'checkout']),
+      ),
+    ).toBe(true);
+    await waitFor(() => {
+      expect(document.querySelector('[data-link-row="0"]')).toHaveTextContent('In sync');
+    });
+    const board = await api.getBoard('demo', 'checkout');
+    expect(board.version).toBe(2);
+    cleanup();
+
+    // A single query of ref B: a new chart could never be in sync.
+    const api2 = stub();
+    const onB: AlertRuleSpec = {
+      ...SPEC,
+      queries: [{ ref: 'B', lang: 'promql', text: B }],
+      condition: { type: 'threshold', ref: 'B', op: 'above', value: 1 },
+    };
+    const r2 = await api2.createAlertRule(onB);
+    const v2 = open(api2, r2.uid);
+    await loaded();
+    const dialog = await pickBoard(v2.user);
+    const option = await within(dialog).findByRole('radio', { name: /New chart on this board/ });
+    expect(option).toBeDisabled();
+    expect(
+      within(dialog).getByText('Needs the condition on query A or on an expression'),
+    ).toBeTruthy();
+  });
+
+  it('pin outcome unknown', async () => {
+    const api = stub();
+    const r = await api.createAlertRule(SPEC);
+    const pin = vi
+      .spyOn(api, 'pinAlertRuleLink')
+      .mockRejectedValue(new ApiError('network', 'the BFF could not be reached'));
+    const get = vi.spyOn(api, 'getAlertRule');
+    const { user } = open(api, r.uid);
+    await loaded();
+    const reads = get.mock.calls.length;
+    await choose(user, /Error ratio/);
+    expect(
+      await screen.findByText('The pin may not have been saved. The rule was read again'),
+    ).toBeTruthy();
+    await waitFor(() => {
+      expect(get.mock.calls.length).toBe(reads + 1);
+    });
+    expect(pin).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Pin again' })).toBeNull();
   });
 });

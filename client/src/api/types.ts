@@ -198,6 +198,9 @@ export interface Session {
 }
 
 type S = components['schemas'];
+
+/** A pin request (#579, #627): an existing panel with refs, or a new panel. */
+export type AlertRulePin = S['AlertRulePin'];
 /** A panel as the OpenAPI document has it: `query` optional, any kind (board spec v5). */
 type RawPanel = S['Panel'];
 export type GridPos = S['Grid'];

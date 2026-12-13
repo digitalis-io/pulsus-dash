@@ -9,6 +9,7 @@ import type {
 } from '../data/decode';
 import type {
   AlertRule,
+  AlertRulePin,
   CreatedAlertRule,
   DetachOutcome,
   LinkDrift,
@@ -177,9 +178,14 @@ export interface Api {
    * 400 → `invalid` with spec-relative `fields`; 403 → `scopeDenied`. With `idempotencyKey` (sent
    * as `Idempotency-Key`, #629) a repeat with the same spec answers the rule the key created; the
    * key sent with another spec → `conflict` with hint `reason` `idempotency_key_reused`. A repeat's
-   * answer is the first create's, verbatim, marked `replayed`.
+   * answer is the first create's, verbatim, marked `replayed`. `opts.paused` creates the rule
+   * paused in the same write (`?paused=true`, #627); the key's request hash binds the flag.
    */
-  createAlertRule(spec: AlertRuleSpec, idempotencyKey?: string): Promise<CreatedAlertRule>;
+  createAlertRule(
+    spec: AlertRuleSpec,
+    idempotencyKey?: string,
+    opts?: { readonly paused?: true },
+  ): Promise<CreatedAlertRule>;
   /**
    * Creates 1 to 8 rules in one request, all or none (#527 §3.1, `POST …/rules/batch`): the
    * created rules in request order. The Idempotency-Key is kept with the answer, so a repeat
@@ -232,6 +238,30 @@ export interface Api {
     board: string,
     panel: string,
     expect: ResyncExpect,
+  ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }>;
+  /**
+   * Pauses the rule (`POST …/rules/{uid}/pause`, #616) with `If-Match: etag`: no new version, the
+   * ETag moves. Errors as `saveAlertRule` (409 → `RuleConflictError`, managed →
+   * `RuleManagedError`).
+   */
+  pauseAlertRule(
+    uid: string,
+    etag: string,
+  ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }>;
+  /** Resumes a paused rule (`POST …/rules/{uid}/resume`, #616); as `pauseAlertRule`. */
+  resumeAlertRule(
+    uid: string,
+    etag: string,
+  ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }>;
+  /**
+   * Pins the rule to a board (`POST …/rules/{uid}/links`, #579) with `If-Match: etag`: to an
+   * existing panel with refs, or to a new chart the server adds. 400 → `ApiError('invalid')` with
+   * the `rule.pin.*` fields; 403 → `ForbiddenError`; 409 as save.
+   */
+  pinAlertRuleLink(
+    uid: string,
+    etag: string,
+    pin: AlertRulePin,
   ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }>;
   /** The organisation's contact points (at most 1 000; `truncated` past them). */
   listContactPoints(signal?: AbortSignal): Promise<ContactPointPage>;

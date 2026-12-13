@@ -352,6 +352,9 @@ type RuleBatchResult struct {
 	Replayed bool
 }
 
+// RuleCreateOptions are a single create's choices (#627): Paused creates the rule paused.
+type RuleCreateOptions struct{ Paused bool }
+
 // RuleCreateResult is a create's 201 answer: the rule's uid, its ETag and the body render made.
 // Rule is the created rule, zero on a replay; Replayed when an earlier create with the same
 // Idempotency-Key made it, nothing was written now, and UID, ETag and Body are that create's.
@@ -385,7 +388,9 @@ type AlertRules interface {
 	// A non-empty key is the request's Idempotency-Key (#629): the answer is kept with it, and a
 	// repeat within 24 h with the same canonical spec answers it again verbatim (Replayed; the
 	// rule may have changed or gone since); one with another spec is ErrIdempotencyKeyReused.
-	CreateRuleKeyed(ctx context.Context, rc *RequestCtx, spec []byte, key IdempotencyKey, render RuleRender) (RuleCreateResult, error)
+	// o.Paused creates the rule paused in the same write (#627): an open pause span, no
+	// alert_rule.pause event; the key's request hash binds the flag.
+	CreateRuleKeyed(ctx context.Context, rc *RequestCtx, spec []byte, key IdempotencyKey, render RuleRender, o RuleCreateOptions) (RuleCreateResult, error)
 	// CreateRules creates 1 to 8 rules at version 1 in one transaction, all or none (#527 §3.2),
 	// and answers the 201 body render makes of them. A non-empty key is kept with the answer as a
 	// create's is; a repeat within 24 h with the same specs in the same order answers it again

@@ -4,7 +4,7 @@
  * route (#579) is used by the pin screens of #627. A pin is checked against the board as it is when it is applied, so a 409 re-applies
  * the intent to the rule as it is now and never resends an old spec.
  */
-import type { Board, DataPanelSpec } from '../../api/types';
+import type { AlertRulePin, Board, DataPanelSpec } from '../../api/types';
 import { allPanels } from '../../boards/editorState';
 import { panelQueries } from '../../boards/panelQueries';
 import { isDataPanel } from '../../widgets/spec';
@@ -137,4 +137,35 @@ export function applyIntent(
       { board: board.uid, panel: panel.id, refs, origin: false, source: c.source },
     ]),
   };
+}
+
+/** Where a pin goes (#627 §3.4): an existing panel of the board, or a new chart on it. */
+export type PinTarget =
+  | { readonly board: string; readonly panel: string }
+  | { readonly board: string; readonly newPanel: true };
+
+/** The pin route's body of a target. */
+export function pinBody(_spec: AlertRuleSpec, t: PinTarget): AlertRulePin {
+  return { board: t.board };
+}
+
+/** Why a new chart cannot carry the rule's link; null when it can. */
+export function newPanelRefusal(_spec: AlertRuleSpec): 'newPanelRef' | null {
+  return null;
+}
+
+export type PinRefusal =
+  | 'done'
+  | 'otherLanguage'
+  | 'missingRef'
+  | 'tooMany'
+  | 'panelGone'
+  | 'boardGone'
+  | 'boardFull'
+  | 'newPanelRef'
+  | 'noBoardAccess';
+
+/** A pin route's refusal; null when `e` is not one. */
+export function pinRefusal(_e: unknown): PinRefusal | null {
+  return null;
 }

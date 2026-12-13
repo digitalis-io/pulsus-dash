@@ -1,9 +1,11 @@
 /**
- * `golden:rule-editor` (#528 §5, §4.6): the rule editor of a SEV1 rule at 1440 and 1000 px in the
- * dark and light themes, and its two dialogs focused. The first baselines were checked against
- * mockup 50 (`designs/mockups/50-standalone-rule-editor*.svg`). Besides the pixels: the
- * Condition card's 3 px strip is `--failing`, the cards carry the card elevation and the footer is
- * sticky. Chromium only (pixel goldens, T05-005).
+ * `golden:rule-editor` (#528 §5, §4.6; #627): the rule editor of a paused SEV1 rule (its Paused chip
+ * and its backtest row) at 1440 and 1000 px in the dark and light themes, its two dialogs focused,
+ * and a new draft's footer with Save paused. The first baselines were checked against mockup 50
+ * (`designs/mockups/50-standalone-rule-editor*.svg`). The page's clock is fixed at the end of the
+ * transcripts' hour, so the backtest's window (it ends when the editor opens) is the same on every
+ * run. Besides the pixels: the Condition card's 3 px strip is `--failing`, the cards carry the card
+ * elevation and the footer is sticky. Chromium only (pixel goldens, T05-005).
  */
 import { expect, test, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
@@ -23,7 +25,7 @@ const SPEC = {
     { ref: 'C', lang: 'expression', text: 'A / B' },
   ],
   condition: { type: 'threshold', ref: 'C', op: 'above', value: 1.5 },
-  // On the transcripts' 30 min samples, so the preview draws a line.
+  // On the transcripts' 30 min samples, so the backtest draws a line.
   interval: '30m',
   for: '5m',
   severity: 'SEV1',
@@ -42,7 +44,9 @@ async function theme(page: Page, t: 'dark' | 'light'): Promise<void> {
 
 async function ready(page: Page): Promise<void> {
   await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue(SPEC.title);
-  await expect(page.locator('[data-rule-preview] [data-frame-ready="true"]')).toHaveCount(1);
+  await expect(page.locator('[data-backtest-chart] [data-frame-ready="true"]')).toHaveCount(1, {
+    timeout: 60_000,
+  });
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
 }
 
@@ -63,9 +67,12 @@ test.describe('golden:rule-editor (fake)', () => {
 
   test('golden:rule-editor', async ({ page, request }) => {
     test.setTimeout(180_000);
-    const created = await request.post(RULES_API, { data: { spec: SPEC } });
+    // Created paused (#627): the header shows the Paused chip.
+    const created = await request.post(`${RULES_API}?paused=true`, { data: { spec: SPEC } });
     expect(created.status()).toBe(201);
     uid = ((await created.json()) as { uid: string }).uid;
+    // The backtest's window ends when the editor opens: the same instant on every run.
+    await page.clock.setFixedTime(new Date(TO));
     for (const width of [1440, 1000]) {
       await page.setViewportSize({ width, height: 1000 });
       for (const t of ['dark', 'light'] as const) {
@@ -143,5 +150,11 @@ test.describe('golden:rule-editor (fake)', () => {
         }
       }
     }
+    // A new draft: Save paused beside Save rule.
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto(`/t/demo/alerts/rules/new?${WINDOW}`);
+    await expect(page.getByRole('button', { name: 'Save paused' })).toBeVisible();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await expect(page.locator('[data-rule-footer]')).toHaveScreenshot('rule-editor-new-footer.png');
   });
 });

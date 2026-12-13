@@ -100,6 +100,7 @@ import {
 } from './types';
 import type {
   AlertRule,
+  AlertRulePin,
   BacktestChunk,
   BacktestChunkRequest,
   BacktestContext,
@@ -1141,9 +1142,35 @@ export class StubApi implements Api {
     return settle(() => r.get(uid), signal);
   }
 
-  async createAlertRule(spec: AlertRuleSpec, idempotencyKey?: string): Promise<CreatedAlertRule> {
+  async createAlertRule(
+    spec: AlertRuleSpec,
+    idempotencyKey?: string,
+    _opts?: { readonly paused?: true },
+  ): Promise<CreatedAlertRule> {
     const r = await this.rules();
     return settle(() => r.create(spec, idempotencyKey));
+  }
+
+  pauseAlertRule(
+    _uid: string,
+    _etag: string,
+  ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }> {
+    return Promise.reject(new ApiError('unknown', 'not implemented'));
+  }
+
+  resumeAlertRule(
+    _uid: string,
+    _etag: string,
+  ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }> {
+    return Promise.reject(new ApiError('unknown', 'not implemented'));
+  }
+
+  pinAlertRuleLink(
+    _uid: string,
+    _etag: string,
+    _pin: AlertRulePin,
+  ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }> {
+    return Promise.reject(new ApiError('unknown', 'not implemented'));
   }
 
   async createAlertRules(

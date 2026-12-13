@@ -686,7 +686,7 @@ func (a *ruleRoutes) create(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	res, err := a.d.AlertRules.CreateRuleKeyed(r.Context(), ruleRC(r.Context()), spec, key, renderRule)
+	res, err := a.d.AlertRules.CreateRuleKeyed(r.Context(), ruleRC(r.Context()), spec, key, renderRule, core.RuleCreateOptions{})
 	if errors.Is(err, core.ErrIdempotencyKeyReused) {
 		writeKeyReused(w)
 		return

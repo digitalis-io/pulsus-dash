@@ -43,6 +43,7 @@ import {
   ImportRefusedError,
   ImportSyntaxError,
   ImportTooBroadError,
+  type AlertRulePin,
   type Board,
   type AnnotationList,
   type BoardPage,
@@ -1219,7 +1220,33 @@ export class HttpApi implements Api {
     return toRule(r);
   }
 
-  async createAlertRule(spec: AlertRuleSpec, idempotencyKey?: string): Promise<CreatedAlertRule> {
+  pauseAlertRule(
+    _uid: string,
+    _etag: string,
+  ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }> {
+    return Promise.reject(new ApiError('unknown', 'not implemented'));
+  }
+
+  resumeAlertRule(
+    _uid: string,
+    _etag: string,
+  ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }> {
+    return Promise.reject(new ApiError('unknown', 'not implemented'));
+  }
+
+  pinAlertRuleLink(
+    _uid: string,
+    _etag: string,
+    _pin: AlertRulePin,
+  ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }> {
+    return Promise.reject(new ApiError('unknown', 'not implemented'));
+  }
+
+  async createAlertRule(
+    spec: AlertRuleSpec,
+    idempotencyKey?: string,
+    _opts?: { readonly paused?: true },
+  ): Promise<CreatedAlertRule> {
     // Set inside the request (#629): the header of the 201 that answered it.
     const seen = { replayed: false };
     const r = await callRule(async () => {

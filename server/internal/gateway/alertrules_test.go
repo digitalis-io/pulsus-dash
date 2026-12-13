@@ -48,6 +48,8 @@ type fakeRules struct {
 	options  []core.RuleOption
 	optNext  *core.RuleOptionCursor
 	optQuery core.RuleOptionsQuery
+	// createOpts are the last create's options (#627).
+	createOpts core.RuleCreateOptions
 	// pin is the last pin's request; drift the drift answer (#579).
 	pin   core.RulePin
 	drift core.LinkDrift
@@ -129,9 +131,9 @@ func (f *fakeRules) CreateRules(_ context.Context, rc *core.RequestCtx, specs []
 	return core.RuleBatchResult{Rules: rules, Body: body}, nil
 }
 
-func (f *fakeRules) CreateRuleKeyed(_ context.Context, rc *core.RequestCtx, spec []byte, key core.IdempotencyKey, render core.RuleRender) (core.RuleCreateResult, error) {
+func (f *fakeRules) CreateRuleKeyed(_ context.Context, rc *core.RequestCtx, spec []byte, key core.IdempotencyKey, render core.RuleRender, o core.RuleCreateOptions) (core.RuleCreateResult, error) {
 	f.record("create", rc)
-	f.spec, f.key = spec, key
+	f.spec, f.key, f.createOpts = spec, key, o
 	if f.err != nil {
 		return core.RuleCreateResult{}, f.err
 	}
@@ -571,6 +573,30 @@ func TestRulePauseRoutes(t *testing.T) {
 	r := doRule(t, ruleServer(f), http.MethodGet, rulesPath, "", nil)
 	if items, _ := r.body["items"].([]any); len(items) != 1 || items[0].(map[string]any)["paused"] != false {
 		t.Errorf("list: %s, want paused false on the item", r.raw)
+	}
+}
+
+// TestRuleCreatePausedParam (#627 §3.1): ?paused=true creates paused; absent or false live; any
+// other value, or the parameter twice, is 400 rules.paused.invalid at /paused with no service call.
+func TestRuleCreatePausedParam(t *testing.T) {
+	body := validRuleBody(t)
+	for _, c := range []struct {
+		query string
+		want  bool
+	}{{"?paused=true", true}, {"", false}, {"?paused=false", false}} {
+		f := &fakeRules{rule: testRule()}
+		r := doRule(t, ruleServer(f), http.MethodPost, rulesPath+c.query, body, nil)
+		if r.status != http.StatusCreated || len(f.calls) != 1 || f.createOpts.Paused != c.want {
+			t.Errorf("%q: %d calls %v paused %v, want 201 and paused %v", c.query, r.status, f.calls, f.createOpts.Paused, c.want)
+		}
+	}
+	for _, q := range []string{"?paused=yes", "?paused=true&paused=true"} {
+		f := &fakeRules{rule: testRule()}
+		r := doRule(t, ruleServer(f), http.MethodPost, rulesPath+q, body, nil)
+		if code, _, fields := errorOf(r); r.status != http.StatusBadRequest || code != "invalid" ||
+			len(fields) != 1 || fields[0] != "/paused rules.paused.invalid" || len(f.calls) != 0 {
+			t.Errorf("%q: %d %q %v calls %v, want 400 /paused rules.paused.invalid and no call", q, r.status, code, fields, f.calls)
+		}
 	}
 }
 

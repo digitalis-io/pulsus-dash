@@ -20,7 +20,7 @@ import (
 // owned by the caller, with its link rows, an alert_rule.create audit event whose diff adds the
 // whole spec, and a notification at commit.
 func (s *Service) CreateRule(ctx context.Context, rc *core.RequestCtx, raw []byte) (core.AlertRule, error) {
-	res, err := s.CreateRuleKeyed(ctx, rc, raw, "", nil)
+	res, err := s.CreateRuleKeyed(ctx, rc, raw, "", nil, core.RuleCreateOptions{})
 	return res.Rule, err
 }
 
@@ -34,7 +34,7 @@ func (s *Service) CreateRule(ctx context.Context, rc *core.RequestCtx, raw []byt
 // whatever the rule has become since, to a caller who can read the rule (else
 // core.ErrIdempotencyReplayForbidden), and another spec is core.ErrIdempotencyKeyReused. A
 // concurrent create with the same key waits for the first to commit, then replays it.
-func (s *Service) CreateRuleKeyed(ctx context.Context, rc *core.RequestCtx, raw []byte, key core.IdempotencyKey, render core.RuleRender) (core.RuleCreateResult, error) {
+func (s *Service) CreateRuleKeyed(ctx context.Context, rc *core.RequestCtx, raw []byte, key core.IdempotencyKey, render core.RuleRender, _ core.RuleCreateOptions) (core.RuleCreateResult, error) {
 	if key != "" && !key.Valid() {
 		return core.RuleCreateResult{}, errInvalidKey
 	}
