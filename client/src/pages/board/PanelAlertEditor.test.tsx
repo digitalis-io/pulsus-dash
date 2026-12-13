@@ -17,6 +17,7 @@ import {
   type BoardSpec,
   type DataPanelSpec,
 } from '../../api/types';
+import { chunksOf } from '../../alerts/backtest';
 import { queryHash } from '../../alerts/links/hash';
 import type { AuthoringRequest } from '../../alerts/authoring';
 import type { PanelSource } from '../../alerts/fromPanel';
@@ -713,5 +714,50 @@ describe('the backtest in the drawer (#673 §4.1–§4.3; ALR-095, ALR-011, T16 
         'true',
       );
     });
+  });
+
+  it('the shared hook keeps the drawer as it was (#627 §3.3)', async () => {
+    // A condition the core cannot simulate: the notice, no handle, and its 7 d still read.
+    const api = new StubApi();
+    const r = await api.createAlertRule(SPEC);
+    const head = await api.getAlertRule(r.uid);
+    vi.spyOn(api, 'getAlertRule').mockResolvedValue({
+      ...head,
+      spec: { ...head.spec, condition: { type: 'anomaly', ref: 'A' } },
+    });
+    const chunks = vi
+      .spyOn(api, 'backtestChunk')
+      .mockImplementation((req) =>
+        Promise.resolve(stubBacktestChunk(req, 0, [{ pod: 'a' }], (_s, t) => valueAt(t))),
+      );
+    const u = await renderEditor({ kind: 'edit', panelId: 'p-1', uid: r.uid }, { api, src: SRC_S });
+    expect(await within(u.dialog).findByText('No backtest for this condition yet')).toBeTruthy();
+    const want = chunksOf({ fromMs: NOW - 7 * 1_440 * MIN, toMs: NOW }, MIN).length;
+    await waitFor(() => {
+      expect(chunks).toHaveBeenCalledTimes(want);
+    });
+    expect(within(u.dialog).getByRole('radio', { name: '7 d' })).toBeChecked();
+    expect(within(u.dialog).queryByRole('slider', { name: 'Alert threshold' })).toBeNull();
+    expect(u.dialog.querySelector('[data-backtest-figures]')).toBeNull();
+    cleanup();
+
+    // A new rule: 7 d, no Fired row and no overlay read; its handle is there.
+    const api2 = new StubApi();
+    const overlays = vi.spyOn(api2, 'getBoardAlertOverlays');
+    vi.spyOn(api2, 'backtestChunk').mockImplementation((req) =>
+      Promise.resolve(stubBacktestChunk(req, 0, [{ pod: 'a' }], (_s, t) => valueAt(t))),
+    );
+    const engine = fakeEngine();
+    const n = await renderEditor(CREATE, { api: api2, engine, src: SRC_S });
+    await waitFor(() => {
+      expect(engine.frames.length).toBeGreaterThan(0);
+    });
+    act(() => {
+      engine.frames.at(-1)?.emit('a11y', summaryOf(0, 3, NOW - 7 * 1_440 * MIN, NOW));
+    });
+    expect(within(n.dialog).getByRole('radio', { name: '7 d' })).toBeChecked();
+    await within(n.dialog).findByRole('slider', { name: 'Alert threshold' });
+    expect(within(n.dialog).queryByText('Fired')).toBeNull();
+    expect(overlays).not.toHaveBeenCalled();
   });
 });

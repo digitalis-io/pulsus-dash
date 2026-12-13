@@ -16,7 +16,8 @@
  * one sent is the lost save's own success; another 409 opens the conflict. Esc or Cancel when idle
  * closes the window and drops the draft without a prompt (ALR-095).
  *
- * The chart is the rule's backtest (#673 §4.2, `BacktestChart`): its series over 1, 7 or 30 days in
+ * The chart is the rule's backtest (#673 §4.2, `BacktestChart`, through the hook it shares with the
+ * rule editor, `useRuleBacktest`, #627 §3.3): its series over 1, 7 or 30 days (7 by default) in
  * the panel's kind, the alert line with its handle (a drag commits its value on release, so
  * `dirty` covers it), and the lanes; the drawer shows the switcher of the panel's linked rules and
  * the four figures. A change of the threshold, `for`, keep firing, severity, routing or notify
@@ -30,21 +31,10 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type JSX,
   type ReactNode,
 } from 'react';
 import type { AuthoringRequest } from '../../alerts/authoring';
-import {
-  MAX_TICKS,
-  tickCount,
-  useBacktestData,
-  useBacktestSim,
-  type BacktestDataRun,
-  type BacktestWindow,
-} from '../../alerts/backtest';
-import { durationMs } from '../../alerts/preview';
-import { ruleChip } from '../../alerts/ruleChip';
 import { BoardAlertsContext } from '../../alerts/boardAlerts';
 import {
   checkDraft,
@@ -62,6 +52,7 @@ import { checkRuleSpec, type AlertRuleSpec } from '../../alerts/spec';
 import { severityHealth } from '../../alerts/states';
 import { useSubmission, type Clocks } from '../../alerts/submission';
 import { ta } from '../../alerts/t';
+import { useRuleBacktest } from '../../alerts/useRuleBacktest';
 import {
   isApiError,
   RuleConflictError,
@@ -72,9 +63,6 @@ import {
 } from '../../api/types';
 import { useApi, useSession } from '../../app/providers';
 import type { VisKind } from '../../engine/api';
-import { formatValue } from '../../i18n/format';
-import { useClock } from '../../state/useTimeContext';
-import { unitOf } from '../../vis/units';
 import { canonicalJson } from '../../boards/spec';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
@@ -83,14 +71,8 @@ import { StateEncoding } from '../../theme/stateEncoding';
 import { ConditionBuilder } from '../alerts/ConditionBuilder';
 import { ErrorSummary, errorsByTarget, focusTarget } from '../alerts/ErrorSummary';
 import { ConflictDialog } from '../alerts/RuleConflict';
-import {
-  BacktestChart,
-  type BacktestEdit,
-  type BacktestSpan,
-  type BoundKey,
-} from './BacktestChart';
+import { BacktestChart } from './BacktestChart';
 import { BacktestFigures } from './BacktestFigures';
-import { useLiveSim } from './backtestLive';
 import { RuleSwitcher } from './RuleSwitcher';
 import { DetailsCard, NotificationsCard, RowsCard } from '../alerts/RuleSideCards';
 import { SeriesMatcher } from '../alerts/SeriesMatcher';
@@ -404,7 +386,17 @@ function AlertWindow(
 
   const vars = Object.entries(draft.keep.vars ?? {});
   const health = severityHealth(draft.severity);
-  const bt = useDrawerBacktest(draft, head, src, update);
+  // The shared backtest (#627 §3.3): 7 d, the board's Fired row, and the data of a condition the
+  // core cannot simulate still read (#673 as it was).
+  const bt = useRuleBacktest({
+    draft,
+    head,
+    update,
+    unit: src.panel.vis.unit,
+    fired: { board: src.board.uid },
+    defaultSpan: '7d',
+    fetchUnsupported: true,
+  });
   const sentTitle = 'body' in sub.state ? sub.state.body.title : draft.title;
 
   return (
@@ -620,129 +612,4 @@ function AlertWindow(
       )}
     </div>
   );
-}
-
-const DAY_MS = 86_400_000;
-/** The kinds the alert core evaluates, and the conditions it does not (T16 §4.5). */
-const SIMULATED_KINDS: ReadonlySet<string> = new Set(['threshold', 'absence', 'sloBurn']);
-const UNSIMULATED: ReadonlySet<string> = new Set(['anomaly']);
-const SPAN_DAYS: Readonly<Record<BacktestSpan, number>> = { '1d': 1, '7d': 7, '30d': 30 };
-const SPANS: readonly BacktestSpan[] = ['1d', '7d', '30d'];
-
-/** The backtest window of `span` ending at `nowMs` floored to the interval. */
-function spanWindow(span: BacktestSpan, nowMs: number, intervalMs: number): BacktestWindow {
-  const toMs = Math.floor(nowMs / intervalMs) * intervalMs;
-  return { fromMs: toMs - SPAN_DAYS[span] * DAY_MS, toMs };
-}
-
-/** What the backtest says instead of its figures; null for none. */
-function backtestNotice(run: BacktestDataRun, failed: boolean): string | null {
-  if (run.problem === 'unsupported') return ta('alerts.backtest.unsupported');
-  if (failed || run.status === 'error') return ta('alerts.backtest.failed');
-  if (run.status === 'tooManyTicks') return ta('alerts.backtest.tooMany');
-  if (run.status === 'noData') return ta('alerts.backtest.noData');
-  if (run.status === 'loading') return ta('alerts.backtest.loading');
-  return null;
-}
-
-/** The draft's draggable bounds: a threshold's value, a range's low and high. */
-function boundsOf(d: RuleDraft): BacktestEdit['bounds'] {
-  const num = (x: string): number => (x.trim() === '' ? NaN : Number(x));
-  const c = d.condition;
-  if (c.type === 'threshold' && Number.isFinite(num(c.value))) {
-    return [{ key: 'value', value: num(c.value) }];
-  }
-  if (c.type === 'range' && Number.isFinite(num(c.low)) && Number.isFinite(num(c.high))) {
-    return [
-      { key: 'low', value: num(c.low) },
-      { key: 'high', value: num(c.high) },
-    ];
-  }
-  return [];
-}
-
-/**
- * The drawer's backtest (#673 §4.1): the window (7 d by default, ending when the window opened),
- * its data and engine, the live handle state, the edited rule and the rule's own firing spans.
- */
-function useDrawerBacktest(
-  draft: RuleDraft,
-  head: AlertRule | null,
-  src: PanelSource,
-  update: (patch: Partial<RuleDraft>) => void,
-) {
-  const uid = head?.uid ?? null;
-  // A saved rule of a kind or condition the core cannot simulate (anomaly, composite…): the draft
-  // shows it as a threshold, so the head says so. SLO burn simulates over its lead (#684 §4.4).
-  const unsupported =
-    head !== null &&
-    (!SIMULATED_KINDS.has(head.spec.kind) || UNSIMULATED.has(head.spec.condition.type));
-  const api = useApi();
-  const clock = useClock();
-  const [openedAt] = useState(() => clock.now());
-  const [span, setSpan] = useState<BacktestSpan>('7d');
-  const intervalMs = durationMs(draft.interval) ?? 60_000;
-  const window = spanWindow(span, openedAt, intervalMs);
-  const run = useBacktestData(draft, draft.ownerTeam, uid, window);
-  const engine = useBacktestSim(run.data, run.figuresContext);
-  const live = useLiveSim(engine);
-  // The engine's status only: a re-render when it fails, none per result.
-  const engineStatus = useSyncExternalStore(
-    useCallback((cb: () => void) => engine?.subscribe(cb) ?? (() => undefined), [engine]),
-    () => engine?.status ?? 'loading',
-  );
-  const tooMany = SPANS.filter(
-    (s) => tickCount(spanWindow(s, openedAt, intervalMs), intervalMs) > MAX_TICKS,
-  );
-  const fired = useQuery({
-    queryKey: ['backtestFired', src.board.uid, uid, window.fromMs, window.toMs],
-    queryFn: ({ signal }) => api.getBoardAlertOverlays(src.board.uid, window, undefined, signal),
-    enabled: uid !== null,
-    retry: false,
-    staleTime: 60_000,
-  });
-  const unit = src.panel.vis.unit;
-  const fmt = useCallback(
-    (v: number): string => formatValue(v, unit === undefined ? { kind: 'none' } : unitOf(unit)),
-    [unit],
-  );
-  const rule = unsupported ? null : run.rule;
-  const edits = useMemo((): BacktestEdit[] => {
-    if (rule === null) return [];
-    const d = draft;
-    const cond = specFromDraft(d).condition;
-    return [
-      {
-        id: 'draft',
-        rule,
-        label: ta('alerts.backtest.wouldRow'),
-        handleLabel: ta('alerts.handle.alert'),
-        health: severityHealth(d.severity),
-        bounds: boundsOf(d),
-        chip: (key: BoundKey, v: number) => ruleChip({ ...cond, [key]: v }, d.severity, d.for, fmt),
-        onCommit: (key: BoundKey, v: number) => {
-          update({ condition: { ...d.condition, [key]: String(v) } });
-        },
-      },
-    ];
-  }, [rule, fmt, update, draft]);
-  const firedSpans =
-    uid === null
-      ? undefined
-      : fired.isError
-        ? ('failed' as const)
-        : (fired.data?.rules.find((r) => r.uid === uid)?.spans ?? []);
-  return {
-    window,
-    span,
-    setSpan,
-    tooMany,
-    run,
-    live,
-    edits,
-    fired: firedSpans,
-    notice: unsupported
-      ? ta('alerts.backtest.unsupported')
-      : backtestNotice(run, engineStatus === 'error'),
-  };
 }

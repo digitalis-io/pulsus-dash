@@ -134,7 +134,7 @@ describe('useRuleBacktest (#627 §3.3)', () => {
     expect(result.current.edits).toEqual([]);
   });
 
-  it('hook: widest span', async () => {
+  it('hook: widest span', () => {
     const cases: [string, string, readonly string[]][] = [
       ['1m', '30d', []],
       ['30s', '7d', ['30d']],

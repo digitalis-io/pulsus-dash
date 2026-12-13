@@ -235,3 +235,40 @@ export function ValueHandle(p: ValueHandleProps): JSX.Element {
     </div>
   );
 }
+
+/**
+ * An alert line and its chip at a fixed value, with no slider (#627 §3.5): a rule the viewer
+ * cannot change (managed, T11-019) draws its line as the handle does, with nothing focusable.
+ */
+export function StaticValueLine(p: {
+  readonly health: ThresholdState;
+  readonly value: number;
+  readonly summary: FrameSummary;
+  readonly scale: AxisScale;
+  readonly text: string;
+}): JSX.Element {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const { summary, scale, value } = p;
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (root === null) return;
+    const y =
+      valueToY(value, summary, scale) ??
+      (value > (summary.valueAxis?.max ?? 0)
+        ? summary.plot.y
+        : summary.plot.y + summary.plot.height);
+    root.style.left = px(summary.plot.x);
+    root.style.width = px(summary.plot.width);
+    root.style.transform = `translateY(${px(y)})`;
+  }, [summary, scale, value]);
+  return (
+    <div
+      ref={rootRef}
+      className={cx(styles['handle'], StateEncoding[p.health].className)}
+      data-value-line=""
+    >
+      <div className={cx(styles['line'])} data-alert-line="" aria-hidden="true" />
+      <span className={cx(styles['chip'])}>{p.text}</span>
+    </div>
+  );
+}

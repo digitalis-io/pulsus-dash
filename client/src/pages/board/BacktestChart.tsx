@@ -34,7 +34,7 @@ import type { Figures } from '../../alerts/core/figures';
 import type { CoreRule } from '../../alerts/core/types';
 import { ta } from '../../alerts/t';
 import { ChartFrame } from '../../charts/ChartFrame';
-import { ValueHandle } from '../../charts/ValueHandle';
+import { StaticValueLine, ValueHandle } from '../../charts/ValueHandle';
 import { px, valueToY } from '../../charts/valueY';
 import type { SeriesFrame } from '../../data/frames';
 import type {
@@ -97,6 +97,11 @@ export interface BacktestChartProps {
   readonly truncated: boolean;
   /** Shown while the data loads (the panel's chart). */
   readonly loading?: ReactNode;
+  /**
+   * Each bound draws its line and chip with no handle (no slider, nothing focusable): a rule the
+   * viewer cannot change (#627 §3.5). Lanes and figures are unchanged.
+   */
+  readonly readOnly?: boolean;
 }
 
 const SPANS: readonly BacktestSpan[] = ['1d', '7d', '30d'];
@@ -140,6 +145,7 @@ function leftScale(spec: VisSpec): AxisScale {
 
 export function BacktestChart(p: BacktestChartProps): JSX.Element {
   const { live, edits } = p;
+  const readOnly = p.readOnly === true;
   // The chart's series of an engine: shown only while it is still that engine's.
   const [loaded, setLoaded] = useState<{
     readonly live: LiveSim;
@@ -186,10 +192,16 @@ export function BacktestChart(p: BacktestChartProps): JSX.Element {
   // (only the lanes, the table and the figures read the results).
   const layer = useCallback(
     (s: FrameSummary): ReactNode => (
-      <EditLayer summary={s} scale={scale} live={live} edits={editsRef.current} />
+      <EditLayer
+        summary={s}
+        scale={scale}
+        live={live}
+        edits={editsRef.current}
+        readOnly={readOnly}
+      />
     ),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the edits are read when their rules change
-    [scale, live, rulesKey],
+    [scale, live, rulesKey, readOnly],
   );
 
   return (
@@ -260,6 +272,7 @@ function EditLayer(p: {
   readonly scale: AxisScale;
   readonly live: LiveSim | null;
   readonly edits: readonly BacktestEdit[];
+  readonly readOnly: boolean;
 }): JSX.Element {
   const box = useRef<HTMLDivElement>(null);
   const { summary } = p;
@@ -282,28 +295,39 @@ function EditLayer(p: {
             {low !== undefined && high !== undefined && (
               <Band summary={summary} scale={p.scale} low={low.value} high={high.value} />
             )}
-            {e.bounds.map((b) => (
-              <ValueHandle
-                key={b.key}
-                kind="alert"
-                health={e.health}
-                value={b.value}
-                summary={summary}
-                scale={p.scale}
-                label={e.bounds.length > 1 ? `${e.handleLabel} (${b.key})` : e.handleLabel}
-                text={(v) => e.chip(b.key, v)}
-                onLive={(v) => {
-                  p.live?.move(e.id, withBound(e.rule, b.key, v), true);
-                }}
-                onCommit={(v) => {
-                  p.live?.settle();
-                  e.onCommit(b.key, v);
-                }}
-                onCancel={() => {
-                  p.live?.cancel(e.id);
-                }}
-              />
-            ))}
+            {e.bounds.map((b) =>
+              p.readOnly ? (
+                <StaticValueLine
+                  key={b.key}
+                  health={e.health}
+                  value={b.value}
+                  summary={summary}
+                  scale={p.scale}
+                  text={e.chip(b.key, b.value)}
+                />
+              ) : (
+                <ValueHandle
+                  key={b.key}
+                  kind="alert"
+                  health={e.health}
+                  value={b.value}
+                  summary={summary}
+                  scale={p.scale}
+                  label={e.bounds.length > 1 ? `${e.handleLabel} (${b.key})` : e.handleLabel}
+                  text={(v) => e.chip(b.key, v)}
+                  onLive={(v) => {
+                    p.live?.move(e.id, withBound(e.rule, b.key, v), true);
+                  }}
+                  onCommit={(v) => {
+                    p.live?.settle();
+                    e.onCommit(b.key, v);
+                  }}
+                  onCancel={() => {
+                    p.live?.cancel(e.id);
+                  }}
+                />
+              ),
+            )}
           </div>
         );
       })}
