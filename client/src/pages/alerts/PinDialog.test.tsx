@@ -5,7 +5,7 @@
  * whose answer was lost.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { queryHash } from '../../alerts/links/hash';
 import type { AlertRuleSpec } from '../../alerts/spec';
@@ -472,12 +472,22 @@ describe('pin through the route (#627 §4.3; ALR-101)', () => {
     ).toBeTruthy();
   });
 
+  /** A pin that is saved, then its answer lost (the network dropped after the commit). */
+  function losePinAnswer(api: StubApi) {
+    const real = api.pinAlertRuleLink.bind(api);
+    return vi.spyOn(api, 'pinAlertRuleLink').mockImplementation(async (...args) => {
+      await real(...args);
+      throw new ApiError('network', 'the BFF could not be reached');
+    });
+  }
+
+  const disabled = (el: HTMLElement): boolean =>
+    el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true';
+
   it('pin outcome unknown', async () => {
     const api = stub();
     const r = await api.createAlertRule(SPEC);
-    const pin = vi
-      .spyOn(api, 'pinAlertRuleLink')
-      .mockRejectedValue(new ApiError('network', 'the BFF could not be reached'));
+    const pin = losePinAnswer(api);
     const get = vi.spyOn(api, 'getAlertRule');
     const { user } = open(api, r.uid);
     await loaded();
@@ -489,7 +499,86 @@ describe('pin through the route (#627 §4.3; ALR-101)', () => {
     await waitFor(() => {
       expect(get.mock.calls.length).toBe(reads + 1);
     });
+    // The re-read is the head: the card shows the link the lost pin made.
+    expect(await screen.findByText(/^v2 ·/)).toBeTruthy();
+    expect(document.querySelector('[data-link-row="0"]')).not.toBeNull();
     expect(pin).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'Pin again' })).toBeNull();
+  });
+
+  it('pin outcome unknown, the re-read fails: checking until a read again succeeds (review r1 #1)', async () => {
+    const api = stub();
+    const r = await api.createAlertRule(SPEC);
+    const pin = losePinAnswer(api);
+    const real = api.getAlertRule.bind(api);
+    const { user } = open(api, r.uid);
+    await loaded();
+    // Every read fails until the author reads again.
+    let failing = true;
+    vi.spyOn(api, 'getAlertRule').mockImplementation(async (...args) => {
+      if (failing) throw new ApiError('network', 'the BFF could not be reached');
+      return real(...args);
+    });
+    await choose(user, /Error ratio/);
+    expect(await screen.findByText('Checking the pin…')).toBeTruthy();
+    // No second pin, and no detach, while the outcome is unresolved.
+    expect(disabled(screen.getByRole('button', { name: 'Pin to a board…' }))).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Pin again' })).toBeNull();
+    // A failed read again keeps it unresolved and never pins.
+    await user.click(screen.getByRole('button', { name: 'Read the rule again' }));
+    expect(await screen.findByText('Checking the pin…')).toBeTruthy();
+    failing = false;
+    await user.click(screen.getByRole('button', { name: 'Read the rule again' }));
+    await screen.findByText(/^v2 ·/);
+    await waitFor(() => {
+      expect(screen.queryByText('Checking the pin…')).toBeNull();
+    });
+    expect(document.querySelector('[data-link-row="0"]')).not.toBeNull();
+    expect(disabled(screen.getByRole('button', { name: 'Pin to a board…' }))).toBe(false);
+    expect(pin).toHaveBeenCalledTimes(1);
+  });
+
+  it('pin outcome unknown, the re-read fails: a later refresh resolves it (review r1 #1)', async () => {
+    const api = stub();
+    const r = await api.createAlertRule(SPEC);
+    const pin = losePinAnswer(api);
+    const real = api.getAlertRule.bind(api);
+    const { user, queryClient } = open(api, r.uid);
+    await loaded();
+    let failing = true;
+    vi.spyOn(api, 'getAlertRule').mockImplementation(async (...args) => {
+      if (failing) throw new ApiError('network', 'the BFF could not be reached');
+      return real(...args);
+    });
+    await choose(user, /Error ratio/);
+    expect(await screen.findByText('Checking the pin…')).toBeTruthy();
+    expect(disabled(screen.getByRole('button', { name: 'Pin to a board…' }))).toBe(true);
+    // Another read of the rule (a refetch of its query) answers: it becomes the head.
+    failing = false;
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: ['alertRule', r.uid] });
+    });
+    await screen.findByText(/^v2 ·/);
+    await waitFor(() => {
+      expect(screen.queryByText('Checking the pin…')).toBeNull();
+    });
+    expect(document.querySelector('[data-link-row="0"]')).not.toBeNull();
+    expect(pin).toHaveBeenCalledTimes(1);
+  });
+
+  it('a new chart whose answer was lost refreshes the board (review r1 #2)', async () => {
+    const api = stub();
+    const r = await api.createAlertRule(SPEC);
+    losePinAnswer(api);
+    const { user, queryClient } = open(api, r.uid);
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    await loaded();
+    await choose(user, /New chart on this board/);
+    expect(
+      await screen.findByText('The pin may not have been saved. The rule was read again'),
+    ).toBeTruthy();
+    const keys = invalidate.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
+    expect(keys).toContain(JSON.stringify(['board', 'demo', 'checkout']));
+    expect(keys).toContain(JSON.stringify(['boards']));
   });
 });
