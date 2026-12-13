@@ -17,7 +17,6 @@
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
-import { MenuTrigger } from 'react-aria-components';
 import { Link, useBlocker, useLocation, useNavigate } from 'react-router';
 import {
   draftFromExplore,
@@ -54,15 +53,11 @@ import { usePoliteAnnouncer } from '../../kit/announce';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { EmptyState } from '../../kit/EmptyState';
-import { IconButton } from '../../kit/IconButton';
-import { Menu, MenuItem } from '../../kit/Menu';
-import { Popover } from '../../kit/Popover';
 import { usePageTitle } from '../../shell/PageTitle';
 import { useShellRoute } from '../../shell/useShellRoute';
 import { useTimeContext } from '../../state/useTimeContext';
 import { useIsLeaving } from '../../state/useLeaving';
 import { isApplePlatform } from '../../theme/platform';
-import { StateEncoding } from '../../theme/stateEncoding';
 import pages from '../pages.module.css';
 import styles from './Alerts.module.css';
 import { ConditionBuilder } from './ConditionBuilder';
@@ -83,7 +78,7 @@ import {
   RuleYamlCard,
 } from './RuleSideCards';
 import { SeriesMatcher } from './SeriesMatcher';
-import { LinkChip } from './RulesPage';
+import { RuleEditorHead } from './RuleEditorHead';
 import {
   clientChecks,
   navState,
@@ -707,50 +702,18 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
 
   return (
     <div ref={root} className={cx(styles['editor'])} data-rule-editor="">
-      <div className={cx(styles['editorHead'])}>
-        <LinkChip count={linkCount} />
-        <span className={cx(styles['version'])}>
-          {head === null
-            ? ta('alerts.editor.unsaved')
-            : ta('alerts.editor.version', { n: head.version, who: head.updatedBy.name })}
-        </span>
-        {head?.paused === true && (
-          <span
-            className={cx(styles['chip'], styles['chipState'], StateEncoding.unknown.className)}
-            data-paused-chip=""
-          >
-            {ta('alerts.editor.pausedChip')}
-          </span>
-        )}
-        <span className={cx(styles['spacer'])} />
-        {head !== null && (
-          <MenuTrigger>
-            <IconButton icon="ellipsis" aria-label={ta('alerts.editor.menu')} />
-            <Popover placement="bottom end">
-              <Menu aria-label={ta('alerts.editor.menu')}>
-                <MenuItem
-                  id={head.paused ? 'resume' : 'pause'}
-                  isDisabled={managed !== null || saving || locked}
-                  onAction={() => {
-                    void setPaused(head, !head.paused);
-                  }}
-                >
-                  {ta(head.paused ? 'alerts.editor.resume' : 'alerts.editor.pause')}
-                </MenuItem>
-                <MenuItem
-                  id="delete"
-                  isDisabled={managed !== null}
-                  onAction={() => {
-                    setDeleting({ error: null });
-                  }}
-                >
-                  {ta('alerts.editor.delete')}
-                </MenuItem>
-              </Menu>
-            </Popover>
-          </MenuTrigger>
-        )}
-      </div>
+      <RuleEditorHead
+        head={head}
+        linkCount={linkCount}
+        actionsOff={managed !== null || saving || locked}
+        deleteOff={managed !== null}
+        onPause={(paused) => {
+          if (head !== null) void setPaused(head, paused);
+        }}
+        onDelete={() => {
+          setDeleting({ error: null });
+        }}
+      />
       {managed !== null && (
         <div className={cx(styles['managedBanner'])} data-managed-banner="">
           <ManagedBadge label={managed} />
