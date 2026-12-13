@@ -1,0 +1,11 @@
+/* The backtest drag harness (#673 §5): the chart at a fixed size, the figures under it. */
+.harness {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+}
+
+.chart {
+  height: calc(var(--space-16) * 7);
+}

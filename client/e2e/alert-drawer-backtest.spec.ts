@@ -16,7 +16,13 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { createBoard, deleteBoard } from './boardApi.ts';
-import { axeBothThemes, deleteRules, presetOwnerTeam, RULES_API, type WireRule } from './alertAuthoring.ts';
+import {
+  axeBothThemes,
+  deleteRules,
+  presetOwnerTeam,
+  RULES_API,
+  type WireRule,
+} from './alertAuthoring.ts';
 
 const FROM = Date.UTC(2026, 0, 1, 0, 0);
 const TO = Date.UTC(2026, 0, 1, 1, 0);
@@ -98,7 +104,8 @@ test.describe('e2e:alert-drawer-backtest', () => {
         return r;
       };
       const first = await make(title, 1.5);
-      await make(`${title} errors`, 3);
+      const other = `other ${crypto.randomUUID().slice(0, 8)}`;
+      await make(other, 3);
       const uid = first.uid;
       const n = first.version;
       const head = async (): Promise<WireRule> =>
@@ -116,12 +123,20 @@ test.describe('e2e:alert-drawer-backtest', () => {
         await p.getByRole('button', { name: 'Panel menu: Select rate' }).click();
         await page.getByRole('menuitem', { name: 'Alerts (2)' }).click();
         const list = page.getByRole('dialog', { name: 'Alerts: Select rate' });
-        await list.getByRole('listitem').filter({ hasText: title }).first().getByRole('button', { name: 'Edit' }).click();
+        await list
+          .getByRole('listitem')
+          .filter({ hasText: title })
+          .first()
+          .getByRole('button', { name: 'Edit' })
+          .click();
         const drawer = page.getByRole('dialog', { name: `Edit alert · ${title}` });
         await expect(drawer).toBeVisible();
         const handle = drawer.getByRole('slider', { name: 'Alert threshold' });
         await expect(handle).toBeVisible({ timeout: 60_000 });
-        await expect(drawer.locator('[data-backtest-figures]')).toHaveAttribute('data-fresh', 'current');
+        await expect(drawer.locator('[data-backtest-figures]')).toHaveAttribute(
+          'data-fresh',
+          'current',
+        );
         return { drawer, handle, layer: drawer.locator('[data-backtest-layer]') };
       };
 
@@ -134,7 +149,10 @@ test.describe('e2e:alert-drawer-backtest', () => {
       const dragged = Number(await value.inputValue());
       expect(dragged).toBeCloseTo(1.8, 0);
       await expect(a.drawer.getByText(new RegExp(`^⚠ SEV2 > ${String(dragged)}`))).toBeVisible();
-      await expect(a.drawer.locator('[data-backtest-figures]')).toHaveAttribute('data-fresh', 'current');
+      await expect(a.drawer.locator('[data-backtest-figures]')).toHaveAttribute(
+        'data-fresh',
+        'current',
+      );
       expect(posts - before).toBe(0);
       await a.drawer.getByRole('button', { name: /^Save rule/ }).click();
       await expect(a.drawer).toBeHidden();
@@ -161,12 +179,16 @@ test.describe('e2e:alert-drawer-backtest', () => {
       const forField = b.drawer.getByRole('textbox', { name: 'For' }).first();
       const beforeFor = posts;
       await forField.fill('10m');
-      await expect(b.drawer.locator('[data-backtest-figures]')).toHaveAttribute('data-fresh', 'current');
+      await expect(b.drawer.locator('[data-backtest-figures]')).toHaveAttribute(
+        'data-fresh',
+        'current',
+      );
       expect(posts - beforeFor).toBe(0);
       // The switcher: both rules; the dirty draft asks first.
-      await b.drawer.getByRole('button', { name: /^Rule/ }).click();
-      await expect(page.getByRole('option')).toHaveCount(2);
-      await page.getByRole('option', { name: `${title} errors` }).click();
+      await b.drawer.getByRole('button', { name: /Rule$/ }).click();
+      // Both linked rules, and New alert.
+      await expect(page.getByRole('option')).toHaveCount(3);
+      await page.getByRole('option', { name: other }).click();
       const ask = page.getByRole('dialog', { name: `Discard changes to ${title}?` });
       await ask.getByRole('button', { name: 'Keep editing' }).click();
       await forField.fill('5m');
@@ -196,7 +218,9 @@ test.describe('e2e:alert-drawer-backtest', () => {
       const at = Number((await create.textContent())?.replace(/^Create alert at /, ''));
       await create.click();
       const drawer = page.getByRole('dialog', { name: /^New alert · / });
-      await expect(drawer.getByRole('textbox', { name: 'Threshold value' })).toHaveValue(String(at));
+      await expect(drawer.getByRole('textbox', { name: 'Threshold value' })).toHaveValue(
+        String(at),
+      );
 
       // Forced colours: the alert line is solid, a display notch hollow.
       await page.emulateMedia({ forcedColors: 'active' });

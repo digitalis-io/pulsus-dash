@@ -80,12 +80,19 @@ test.describe('bench:backtest-drag', () => {
           y += 2 * dir * 4;
         }
         await page.mouse.move(x, y);
-        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r(null))));
+        await page.evaluate(
+          () =>
+            new Promise((r) =>
+              requestAnimationFrame(() => {
+                r(null);
+              }),
+            ),
+        );
       }
       await page.mouse.up();
       await page.waitForTimeout(1_000);
-      const probe = await page.evaluate(
-        () => (window as unknown as { backtestProbe: { stop(): Probe } }).backtestProbe.stop(),
+      const probe = await page.evaluate(() =>
+        (window as unknown as { backtestProbe: { stop(): Probe } }).backtestProbe.stop(),
       );
       const wrong = probe.paints.filter((p) => p.key !== p.handleKey);
       const lags: number[] = [];
@@ -134,7 +141,10 @@ test.describe('bench:backtest-drag', () => {
       workloads: results,
     };
     await mkdir('test-results/bench', { recursive: true });
-    await writeFile('test-results/bench/bench-backtest-drag.json', `${JSON.stringify(out, null, 2)}\n`);
+    await writeFile(
+      'test-results/bench/bench-backtest-drag.json',
+      `${JSON.stringify(out, null, 2)}\n`,
+    );
     console.log(JSON.stringify(out));
   });
 });

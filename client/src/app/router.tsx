@@ -261,6 +261,15 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
                         Component: m.GaugeGalleryPage,
                       })),
                   },
+                  // The backtest drag harness of bench:backtest-drag and e2e:backtest-pool-isolation (#673).
+                  {
+                    id: 'backtestDrag',
+                    path: 'dev/backtest-drag',
+                    lazy: () =>
+                      import('../dev/BacktestDragHarness').then((m) => ({
+                        Component: m.BacktestDragHarness,
+                      })),
+                  },
                   // The LogQL editor harness of the editor benches (plan #66 Part A §3.12).
                   {
                     id: 'logqlBench',
