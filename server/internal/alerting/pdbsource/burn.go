@@ -120,7 +120,8 @@ type burnState struct {
 	// The last read's reservation and slot, draws past a reservation, the most bytes ever counted
 	// and a hook called as each answer is scored (tests).
 	peak        int64
-	scoreHook   func(reserved int64)
+	scoreHook   func(rule uuid.UUID, reserved int64)
+	orphans     int // dropped buffers still pinned
 	lastReserve int64
 	lastSlot    string
 	overdrafts  atomic.Int64
@@ -290,7 +291,7 @@ func (s *Source) evalBurn(ctx context.Context, rc *core.RequestCtx, r *eval.Rule
 	defer func() { b.finish(r.ID, res, target) }()
 	answer := func(held *burnBuf, read []rangeSeries, readFrom int64) []eval.Series {
 		out := answerBurn(held, read, readFrom, t, l, step, c)
-		b.scored(res)
+		b.scored(r.ID, res)
 		return out
 	}
 	if mode == readNone {
@@ -392,12 +393,12 @@ func (b *burnState) reserve(id uuid.UUID, n int64, slot string) (*reservation, e
 }
 
 // scored is called once an answer is made, its reservation still counted (the test hook).
-func (b *burnState) scored(res *reservation) {
+func (b *burnState) scored(id uuid.UUID, res *reservation) {
 	b.mu.Lock()
 	hook := b.scoreHook
 	b.mu.Unlock()
 	if hook != nil {
-		hook(res.total)
+		hook(id, res.total)
 	}
 }
 

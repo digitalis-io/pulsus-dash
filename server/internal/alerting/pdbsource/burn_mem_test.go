@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/pdbsource"
 )
@@ -85,7 +87,7 @@ func TestBurnReservationHeld(t *testing.T) {
 	t0 := afterPhase(r)
 	var mu sync.Mutex
 	var seen []int64
-	src.SetBurnScoreHook(func(reserved int64) {
+	src.SetBurnScoreHook(func(_ uuid.UUID, reserved int64) {
 		mu.Lock()
 		seen = append(seen, reserved)
 		mu.Unlock()
@@ -140,6 +142,121 @@ func TestBurnBudgetConcurrent(t *testing.T) {
 	}
 	if ev := metric(t, reg, "dash_alerting_burn_evicted_total", nil); ev == 0 {
 		t.Error("no eviction: the test does not press the budget")
+	}
+	if g, held := gauge(t, reg), float64(src.BurnHeld()); g != held {
+		t.Errorf("gauge %v, want the held buffers' %v", g, held)
+	}
+}
+
+// TestBurnEvictionPinned (#684 code review r2): a buffer an answer is using is never evicted, and a
+// call waiting for a slot holds no buffer, so evicting its buffer meanwhile leaves nothing
+// uncounted; the counted total never passes the budget.
+func TestBurnEvictionPinned(t *testing.T) {
+	var mu sync.Mutex
+	gate := make(chan struct{})
+	var t1 int64
+	u := newBurnUp(t, func(r rangeRead) (int, string) {
+		switch {
+		case r.Query == "ratio_pin":
+			// 1 000 series with one point each: a 13.6 MB buffer of 1 000 ticks.
+			ss := make([]mser, 1000)
+			for i := range ss {
+				ss[i] = mser{map[string]string{"i": strconv.Itoa(i)}, func(ms int64) (float64, bool) { return 0.0001, ms == r.End }}
+			}
+			return 200, matrix(ss, r)
+		case strings.HasPrefix(r.Query, "ratio_big"):
+			return 200, matrix(seriesN(50, 0.0001), r)
+		}
+		return 200, matrix(seriesN(3, 0.0001), r)
+	})
+	u.hold = func(r rangeRead) <-chan struct{} {
+		mu.Lock()
+		defer mu.Unlock()
+		if strings.HasPrefix(r.Query, "inc_") && r.End == t1 {
+			return gate
+		}
+		return nil
+	}
+	const budget = 64 << 20
+	src, reg := burnSource(budget, 1000)
+	pinned := burnRule(t, u.URL, "ratio_pin", pair("1000m"))
+	waiter := burnRule(t, u.URL, "ratio_q", hourPair)
+	var incs []*eval.Rule
+	for i := range 4 {
+		incs = append(incs, burnRule(t, u.URL, "inc_"+strconv.Itoa(i), hourPair))
+	}
+	t0 := afterPhase(pinned)
+	mu.Lock()
+	t1 = t0 + minute
+	mu.Unlock()
+	// `pinned` first, so it is the least recently used buffer when the cold reads evict.
+	for _, r := range append([]*eval.Rule{pinned, waiter}, incs...) {
+		mustEval(t, src, r, t0)
+	}
+	big := func(i int) *eval.Rule { return burnRule(t, u.URL, "ratio_big_"+strconv.Itoa(i), pair("1000m")) }
+
+	// 1. An answer holds its buffer: a rerun of `pinned` blocks in scoring while cold reads that
+	// need its 13.6 MB evict (54.8 MB each, 67.1 MB budget); `pinned`'s buffer stays.
+	release := make(chan struct{})
+	scoring := make(chan struct{}, 1)
+	src.SetBurnScoreHook(func(id uuid.UUID, _ int64) {
+		if id == pinned.ID {
+			select {
+			case scoring <- struct{}{}:
+			default:
+			}
+			<-release
+		}
+	})
+	done := make(chan error, 1)
+	go func() {
+		_, err := evalAt(t, src, pinned, t0)
+		done <- err
+	}()
+	<-scoring
+	for i := range 2 {
+		_, _ = evalAt(t, src, big(i), t0)
+	}
+	if !src.BurnHas(pinned.ID) {
+		t.Error("the buffer an answer is scoring from was evicted")
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Errorf("the pinned rerun: %v", err)
+	}
+
+	// 2. Waiters hold nothing: four incremental reads hold the small slots; `waiter`'s tick waits
+	// for one while a cold read evicts its buffer; it then reads afresh.
+	var wg sync.WaitGroup
+	for _, r := range incs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _ = evalAt(t, src, r, t1)
+		}()
+	}
+	waitFor(t, "4 held reads", func() bool { return u.inFlight("") == 4 })
+	werr := make(chan error, 1)
+	go func() {
+		_, err := evalAt(t, src, waiter, t1)
+		werr <- err
+	}()
+	for i := 2; i < 4 && src.BurnHas(waiter.ID); i++ {
+		_, _ = evalAt(t, src, big(i), t0)
+	}
+	if src.BurnHas(waiter.ID) {
+		t.Fatal("the waiter's buffer was not evicted: the test proves nothing")
+	}
+	close(gate)
+	wg.Wait()
+	if err := <-werr; err != nil && !errors.Is(err, pdbsource.ErrBurnBudget) {
+		t.Errorf("the waiter: %v", err)
+	}
+	if peak := src.BurnPeak(); peak > budget {
+		t.Errorf("peak %d bytes counted, budget %d", peak, budget)
+	}
+	if o := src.BurnOrphans(); o != 0 {
+		t.Errorf("%d dropped buffers still counted or held", o)
 	}
 	if g, held := gauge(t, reg), float64(src.BurnHeld()); g != held {
 		t.Errorf("gauge %v, want the held buffers' %v", g, held)

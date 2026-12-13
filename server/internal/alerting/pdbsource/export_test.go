@@ -23,7 +23,7 @@ func (s *Source) BurnOverdrafts() int64 { return s.burn.overdrafts.Load() }
 
 // SetBurnScoreHook calls f with the bytes counted for the read whenever an answer is scored
 // (tests).
-func (s *Source) SetBurnScoreHook(f func(reserved int64)) {
+func (s *Source) SetBurnScoreHook(f func(rule uuid.UUID, reserved int64)) {
 	s.burn.mu.Lock()
 	s.burn.scoreHook = f
 	s.burn.mu.Unlock()
@@ -45,4 +45,19 @@ func (s *Source) BurnHeld() int64 {
 		n += b.bytes
 	}
 	return n
+}
+
+// BurnHas reports whether rule id has a buffer installed (tests).
+func (s *Source) BurnHas(id uuid.UUID) bool {
+	s.burn.mu.Lock()
+	defer s.burn.mu.Unlock()
+	_, ok := s.burn.bufs[id]
+	return ok
+}
+
+// BurnOrphans counts dropped buffers still pinned by an answer (tests).
+func (s *Source) BurnOrphans() int {
+	s.burn.mu.Lock()
+	defer s.burn.mu.Unlock()
+	return s.burn.orphans
 }
