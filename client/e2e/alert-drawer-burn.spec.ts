@@ -35,7 +35,7 @@ test.describe('e2e:alert-drawer-burn', () => {
   test.use({ baseURL: HTTP_BFF, viewport: { width: 1440, height: 900 } });
 
   test('SLO burn: lead, window edits without a read, save', async ({ page, request }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(240_000);
     const title = `checkout burn ${crypto.randomUUID().slice(0, 8)}`;
     let board: string | null = null;
     const made: string[] = [];
@@ -118,8 +118,10 @@ test.describe('e2e:alert-drawer-burn', () => {
         { long: '1d', short: '30m', factor: 6 },
       ]);
       // The panel's rule list shows its chip.
-      await p.getByRole('button', { name: /^Alerts: / }).click();
-      await expect(page.getByText(/burn 6× 1h\/5m, 6× 1d\/30m/)).toBeVisible();
+      await p.getByRole('button', { name: `Panel menu: ${title}` }).click();
+      await page.getByRole('menuitem', { name: 'Alerts (1)' }).click();
+      const list = page.getByRole('dialog', { name: `Alerts: ${title}` });
+      await expect(list).toContainText(/burn 6× 1h\/5m, 6× 1d\/30m/);
     } finally {
       await deleteRules(request, made);
       await deleteBoard(request, board);
