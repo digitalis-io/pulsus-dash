@@ -2,6 +2,8 @@
  * The backtest's fetch, join and context (#578 §4.1, §4.2; T16 §4.5, ALR-011) and the
  * simulation's inputs over joined data.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
@@ -23,6 +25,7 @@ import { C0 } from '../test/rangeFixtures';
 import { coreRule, mulberry32, oneSeries, randomData, statesOf, T0 } from '../test/backtestSynth';
 import {
   chunksOf,
+  coreRuleOf,
   fetchBacktest,
   joinChunks,
   useBacktest,
@@ -30,7 +33,8 @@ import {
   type ContextInputs,
 } from './backtest';
 import { prepare, simulate, simulateNaive, tickInputs, type BacktestData } from './core/simulate';
-import { emptyDraft, type RuleDraft } from './draft';
+import { draftFromSpec, emptyDraft, type RuleDraft } from './draft';
+import type { AlertRuleSpec } from './spec';
 
 const MIN = 60_000;
 const DAY = 1_440 * MIN;
@@ -576,5 +580,18 @@ describe('backtest hook context states (review r1 #1)', () => {
       expect(result.current.error).toBe(boom);
     });
     expect(result.current.data).toBeNull();
+  });
+});
+
+describe('SLO burn until its lead is read (#684 part 2)', () => {
+  it('an SLO burn draft has no backtest yet', () => {
+    const fixture = JSON.parse(
+      readFileSync(join(process.cwd(), '../wire/fixtures/alert-rule-spec/slo-burn.json'), 'utf8'),
+    ) as { valid: { spec: AlertRuleSpec }[] };
+    const spec = fixture.valid[0]?.spec;
+    if (spec === undefined) throw new Error('no SLO burn fixture');
+    // The burn windows need history before the window (the lead), which the hook does not read
+    // yet: simulating the raw series as burn scores would be wrong.
+    expect(coreRuleOf(draftFromSpec(spec))).toBe('unsupported');
   });
 });
