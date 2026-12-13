@@ -33,7 +33,7 @@ const DEFAULT_ENV: TableViewEnv = {
   createWorker: () => spawnAppWorker('table') as unknown as TableWorkerLike,
 };
 
-/** The client's worker error: a worker that cannot start, fails or replies with an error. */
+/** The client's worker error: a worker that cannot start, or that fails (an `error` event). */
 const WORKER_FAILED = 'The table worker failed';
 
 let env: TableViewEnv = DEFAULT_ENV;
