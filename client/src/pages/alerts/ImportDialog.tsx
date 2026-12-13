@@ -89,7 +89,11 @@ function ItemRow({ item }: { readonly item: RuleImportItem }): JSX.Element {
         className={cx(
           styles['chip'],
           ACTION_CLASS[item.action],
-          item.action === 'refused' ? StateEncoding.failing.className : undefined,
+          item.action === 'refused'
+            ? StateEncoding.failing.className
+            : item.action === 'create'
+              ? StateEncoding.ok.className
+              : undefined,
         )}
         data-import-action={item.action}
       >

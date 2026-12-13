@@ -24,9 +24,9 @@
 .message {
   margin: 0;
   padding: var(--space-2) var(--space-3);
-  border-left: 3px solid var(--state-colour);
+  border-left: var(--size-focus-ring) solid var(--state-colour);
   border-radius: var(--radius-xs);
-  background: color-mix(in srgb, var(--state-colour) 10%, var(--surface-1));
+  background: var(--surface-2);
   color: var(--text);
   font-size: var(--font-size-sm);
 }
@@ -47,13 +47,13 @@
   border: var(--border-hairline) solid var(--hairline);
   border-radius: var(--radius-md);
   background: var(--surface-1);
-  box-shadow: var(--shadow-ambient);
+  box-shadow: var(--elevation-1);
   list-style: none;
 }
 
 .item {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr) auto;
+  grid-template-columns: calc(var(--size-control) * 3.5) minmax(0, 1fr) auto;
   align-items: baseline;
   gap: var(--space-1) var(--space-3);
   padding: var(--space-2) var(--space-3);
@@ -65,8 +65,11 @@
 }
 
 .chip {
+  display: inline-flex;
+  align-items: center;
   justify-self: start;
-  padding: 1px var(--space-2);
+  min-height: var(--size-list-chip);
+  padding: 0 var(--space-2);
   border: var(--border-hairline) solid transparent;
   border-radius: var(--radius-xs);
   font-size: var(--font-size-xs);
@@ -75,9 +78,13 @@
   text-transform: uppercase;
 }
 
-.create {
-  background: color-mix(in srgb, var(--ok) 16%, transparent);
-  color: var(--ok-text);
+/* New and Refused take their state's colour (a StateEncoding class sets --state-colour and
+   --state-text): the ok state and the failing state. */
+.create,
+.refused {
+  border-color: var(--state-colour);
+  background: var(--surface-2);
+  color: var(--state-text);
 }
 
 .update {
@@ -86,7 +93,8 @@
 }
 
 .restore {
-  background: color-mix(in srgb, var(--series-4) 18%, transparent);
+  border-color: var(--series-4);
+  background: var(--surface-2);
   color: var(--series-4);
 }
 
@@ -94,12 +102,6 @@
   border-color: var(--hairline);
   background: var(--surface-2);
   color: var(--text-muted);
-}
-
-.refused {
-  border-color: var(--state-colour);
-  background: color-mix(in srgb, var(--state-colour) 14%, transparent);
-  color: var(--state-text);
 }
 
 .name {

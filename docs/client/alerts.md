@@ -703,10 +703,11 @@ report; too many documents, too large and a syntax error show "‹count› docum
 ‹max›.", "Over 16 MiB." or "YAML error: document ‹n›, line ‹l›." (`role="alert"`, the document
 counted from 1). The dialog cannot be dismissed while a commit runs.
 
-**Look.** The rows sit in one hairline list on `--surface-1` with ambient elevation, 8 px corners
-and scrolling past 55 % of the viewport; chips are 4 px, uppercase, in tinted washes (`--ok`,
-`--accent`, `--series-4`, the failing state); messages carry the failing state's 3 px edge. Tokens
-only, both themes.
+**Look.** The rows sit in one hairline list on `--surface-1` with elevation 1, 8 px corners and
+scrolling past 55 % of the viewport; chips are 4 px and uppercase at the list chip height: New and
+Refused outlined in the ok and failing state colours (through `stateEncoding`), Update on the accent
+wash, Restore outlined in `--series-4`, Unchanged muted; a message carries the failing state's edge
+at the focus-ring width. Tokens only, both themes.
 
 ## Keyboard and accessibility
 
