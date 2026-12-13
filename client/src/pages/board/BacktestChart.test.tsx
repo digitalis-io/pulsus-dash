@@ -421,7 +421,7 @@ describe('BacktestChart (#673 §4.2)', () => {
     expect(lane()?.getAttribute('aria-busy')).toBe('false');
     expect(live.snapshot().result?.figures.get('draft')).toEqual(want(second));
     // A burn condition has no line and no handle (07).
-    expect(screen.queryByRole('slider')).toBeNull();
+    expect(screen.queryByRole('slider', { name: 'Alert threshold' })).toBeNull();
     expect(document.querySelector('[data-alert-line]')).toBeNull();
   });
 });

@@ -9,19 +9,24 @@
  * to the workers once: SharedArrayBuffer views when the page is cross-origin isolated (no copy),
  * else structured-clone copies (the memory twice, T16 §4.5).
  *
+ * The data may hold an SLO burn rule's lead before the window (#684 §4.4): each shard scores burn
+ * rules over it (`ShardSource`), and the figures and the chart read the window only.
+ *
  * Runs are latest-wins: while one is in flight only the newest request waits, the others are
  * dropped; a request equal to the last is a no-op. Every result carries the rule key of each rule
  * it was computed for, so a caller never shows one value's figures as another's (§4.1a). A worker
  * that fails or cannot start puts the engine in `error` (no silent fallback to the main thread,
  * T03-026). Messages of an older generation, or after `dispose`, are dropped.
  */
+import { windowOf } from '../core/burn';
 import type { Figures, FiguresContext } from '../core/figures';
-import { prepare, type BacktestData } from '../core/simulate';
+import type { BacktestData } from '../core/simulate';
 import type { SeriesFrame } from '../../data/frames';
 import { spawnAppWorker } from '../../workers/policy';
 import type { FromWorker, ToWorker } from './backtest.worker';
 import { decimate } from './decimate';
 import { mergeFigures, ShardCache, simulateShard } from './shard';
+import { ShardSource } from './source';
 import { ruleKey, type ShardPart, type ShardRange, type SimResult, type SimRule } from './types';
 
 /** Series × ticks at or below which the main thread simulates, with no worker. */
@@ -114,8 +119,12 @@ abstract class Base implements SimEngine {
     ms: number;
   } | null = null;
   protected disposed = false;
+  /** The window the figures and the chart read: the data without its burn lead. */
+  protected readonly w: BacktestData;
   private readonly subs = new Set<() => void>();
-  constructor(protected readonly d: BacktestData) {}
+  constructor(protected readonly d: BacktestData) {
+    this.w = windowOf(d);
+  }
   get status(): SimEngine['status'] {
     return this.state;
   }
@@ -151,7 +160,7 @@ abstract class Base implements SimEngine {
     const figures = new Map<string, Figures>();
     for (const r of rules) {
       keys.set(r.id, ruleKey(r.rule));
-      figures.set(r.id, mergeFigures(parts.get(r.id) ?? [], this.d, this.ctx));
+      figures.set(r.id, mergeFigures(parts.get(r.id) ?? [], this.w, this.ctx));
     }
     this.result = { seq, keys, figures, ms };
     this.notify();
@@ -161,7 +170,7 @@ abstract class Base implements SimEngine {
 /** At or below the limit: one synchronous shard of everything on the main thread. */
 class MainEngine extends Base {
   private readonly range: ShardRange;
-  private readonly prepared;
+  private readonly source: ShardSource;
   private readonly cache = new ShardCache();
   private last = '';
   private seq = 0;
@@ -169,7 +178,7 @@ class MainEngine extends Base {
   constructor(d: BacktestData) {
     super(d);
     this.range = { from: 0, to: d.series.length, placeholder: true };
-    this.prepared = prepare(d);
+    this.source = new ShardSource(d, this.range);
     this.state = 'ready';
   }
   run(rules: readonly SimRule[]): void {
@@ -179,16 +188,17 @@ class MainEngine extends Base {
     const t0 = now();
     const parts = new Map<string, ShardPart[]>();
     for (const r of rules) {
-      parts.set(r.id, [simulateShard(this.prepared, r, this.range, this.cache)]);
+      const p = this.source.preparedFor(r.rule);
+      parts.set(r.id, [simulateShard(p, r, this.range, this.cache)]);
     }
     this.publish(++this.seq, rules, parts, now() - t0);
   }
   frame(): Promise<readonly SeriesFrame[]> {
     this.points ??= Promise.resolve(
       framesOf(
-        this.d,
-        this.d.series.map((s) =>
-          decimate(this.d.startMs, this.d.stepMs, s.values, DECIMATE_BUCKETS),
+        this.w,
+        this.w.series.map((s) =>
+          decimate(this.w.startMs, this.w.stepMs, s.values, DECIMATE_BUCKETS),
         ),
       ),
     );
@@ -215,6 +225,7 @@ class PoolEngine extends Base {
   private readonly workers: SimWorker[] = [];
   private readonly ranges: ShardRange[];
   private any: Uint8Array;
+  private finite: Uint8Array;
   private loaded = 0;
   private seq = 0;
   private last = '';
@@ -235,7 +246,8 @@ class PoolEngine extends Base {
       (typeof navigator === 'undefined' ? 2 : navigator.hardwareConcurrency);
     const k = Math.min(MAX_WORKERS, s, Math.max(1, Math.floor(cores / 2)));
     this.ranges = shardRanges(s, k);
-    this.any = new Uint8Array(d.n);
+    this.any = new Uint8Array(this.w.n);
+    this.finite = new Uint8Array(this.w.n);
     const spawn = env.spawn ?? (() => spawnAppWorker('backtest') as unknown as SimWorker);
     try {
       for (let i = 0; i < k; i++) {
@@ -261,6 +273,7 @@ class PoolEngine extends Base {
         startMs: d.startMs,
         stepMs: d.stepMs,
         n: d.n,
+        lead: d.lead ?? 0,
         values: series.map((x) => x.values),
         past: series.map((x) => x.past),
       });
@@ -333,11 +346,18 @@ class PoolEngine extends Base {
       case 'loaded': {
         const p = m.present;
         for (let j = 0; j < p.length; j++) this.any[j] = (this.any[j] ?? 0) | (p[j] ?? 0);
+        const f = m.finite;
+        for (let j = 0; j < f.length; j++) this.finite[j] = (this.finite[j] ?? 0) | (f[j] ?? 0);
         this.loaded++;
         if (this.loaded < this.workers.length) return;
         const any = this.any;
+        const finite = this.finite;
         this.any = new Uint8Array(0);
-        this.workers[0]?.postMessage({ t: 'presence', gen: this.gen, any }, [any.buffer]);
+        this.finite = new Uint8Array(0);
+        this.workers[0]?.postMessage({ t: 'presence', gen: this.gen, any, finite }, [
+          any.buffer,
+          finite.buffer,
+        ]);
         this.state = 'ready';
         this.notify();
         const next = this.next;
@@ -370,7 +390,7 @@ class PoolEngine extends Base {
         this.decimating = null;
         dec.resolve(
           framesOf(
-            this.d,
+            this.w,
             dec.answers.flatMap((a) => a ?? []),
           ),
         );

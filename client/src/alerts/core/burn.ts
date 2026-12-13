@@ -90,15 +90,34 @@ export function windowOf(d: BacktestData): BacktestData {
   };
 }
 
+/** No values: a series outside a shard's range. */
+const NONE = new Float64Array(0);
+
 /**
  * The burn scores of `d`'s window under `c`: each series' scores over its whole length (the lead
  * feeds the windows), then only the window's ticks. A tick without a finite raw value scores NaN,
  * so it is no data, as the evaluator's missing point is (T16 §4.1).
+ *
+ * With `range`, only its series are scored (a shard's, #684 §4.4); the others have no values.
+ * With `into`, series k's scores are written into `into[k]` when it has the series' length (else
+ * a new array is put there): a shard re-scores each policy into the same buffers.
  */
-export function burnData(d: BacktestData, c: Condition): BacktestData {
+export function burnData(
+  d: BacktestData,
+  c: Condition,
+  range?: { readonly from: number; readonly to: number },
+  into?: (Float64Array | undefined)[],
+): BacktestData {
   const lead = d.lead ?? 0;
-  const series = d.series.map((s): BacktestSeries => {
-    const out = new Float64Array(s.values.length);
+  const from = range?.from ?? 0;
+  const to = range?.to ?? d.series.length;
+  const series = d.series.map((s, k): BacktestSeries => {
+    if (k < from || k >= to) return { key: s.key, labels: s.labels, values: NONE, past: null };
+    let out = into?.[k];
+    if (out?.length !== s.values.length) {
+      out = new Float64Array(s.values.length);
+      if (into !== undefined) into[k] = out;
+    }
     burnScores(s.values, c, out);
     return { key: s.key, labels: s.labels, values: out.subarray(lead), past: null };
   });
@@ -109,4 +128,11 @@ export function burnData(d: BacktestData, c: Condition): BacktestData {
     series,
     truncated: d.truncated,
   };
+}
+
+/** The longest window of a burn condition, in ticks (0 for none or another condition). */
+export function longestTicks(c: Condition): number {
+  let l = 0;
+  for (const w of c.windows ?? []) if (w.longTicks > l) l = w.longTicks;
+  return l;
 }
