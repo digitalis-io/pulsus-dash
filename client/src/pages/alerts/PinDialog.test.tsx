@@ -569,6 +569,71 @@ describe('pin through the route (#627 §4.3; ALR-101)', () => {
     expect(pin).toHaveBeenCalledTimes(1);
   });
 
+  /** A lost pin, its re-read failed, then a title edit while it is unresolved (review r2 #1). */
+  async function unresolvedWithEdit(api: StubApi, uid: string) {
+    const real = api.getAlertRule.bind(api);
+    const opened = open(api, uid);
+    const title = await loaded();
+    const state = { failing: true };
+    vi.spyOn(api, 'getAlertRule').mockImplementation(async (...args) => {
+      if (state.failing) throw new ApiError('network', 'the BFF could not be reached');
+      return real(...args);
+    });
+    await choose(opened.user, /Error ratio/);
+    await screen.findByRole('button', { name: 'Read the rule again' });
+    await opened.user.type(title, ' edited');
+    expect((title as HTMLInputElement).value).toBe(`${SPEC.title} edited`);
+    return { ...opened, title, state };
+  }
+
+  /** The edit survived, the link is the head's, and Save sends both on the head's ETag. */
+  async function editKept(
+    api: StubApi,
+    uid: string,
+    title: HTMLElement,
+    user: ReturnType<typeof open>['user'],
+  ) {
+    await screen.findByText(/^v2 ·/);
+    await waitFor(() => {
+      expect(screen.queryAllByText('Checking the pin…')).toHaveLength(0);
+    });
+    expect((title as HTMLInputElement).value).toBe(`${SPEC.title} edited`);
+    expect(document.querySelector('[data-link-row="0"]')).not.toBeNull();
+    expect(screen.getByText('Unsaved changes')).toBeTruthy();
+    const save = vi.spyOn(api, 'saveAlertRule');
+    await user.click(screen.getByRole('button', { name: /^Save rule/ }));
+    await screen.findByText(/^v3 ·/);
+    expect(save.mock.calls[0]?.[1]).toBe('2');
+    const sent = save.mock.calls[0]?.[2];
+    expect(sent?.title).toBe(`${SPEC.title} edited`);
+    expect(sent?.links?.map((l) => l.panel)).toEqual(['p-1']);
+    expect((await api.getAlertRule(uid)).spec.links).toHaveLength(1);
+  }
+
+  it('a dirty draft survives a Read the rule again that resolves the pin (review r2 #1)', async () => {
+    const api = stub();
+    const r = await api.createAlertRule(SPEC);
+    const pin = losePinAnswer(api);
+    const v = await unresolvedWithEdit(api, r.uid);
+    v.state.failing = false;
+    await v.user.click(screen.getByRole('button', { name: 'Read the rule again' }));
+    await editKept(api, r.uid, v.title, v.user);
+    expect(pin).toHaveBeenCalledTimes(1);
+  });
+
+  it('a dirty draft survives a refresh that resolves the pin (review r2 #1)', async () => {
+    const api = stub();
+    const r = await api.createAlertRule(SPEC);
+    const pin = losePinAnswer(api);
+    const v = await unresolvedWithEdit(api, r.uid);
+    v.state.failing = false;
+    await act(async () => {
+      await v.queryClient.refetchQueries({ queryKey: ['alertRule', r.uid] });
+    });
+    await editKept(api, r.uid, v.title, v.user);
+    expect(pin).toHaveBeenCalledTimes(1);
+  });
+
   it('a new chart whose answer was lost refreshes the board (review r1 #2)', async () => {
     const api = stub();
     const r = await api.createAlertRule(SPEC);
