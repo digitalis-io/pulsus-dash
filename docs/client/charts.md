@@ -896,7 +896,7 @@ hold it.
 
 | | |
 |---|---|
-| Parts | a line across the plot at the value (`alert`: 1.5 px solid `[data-alert-line]`; `display`: a dashed ghost shown only when moved), an 8 px hit strip, a 12 px notch at the plot's right edge (`role="slider"`, `aria-valuemin`/`max` the axis, `aria-orientation="vertical"`; filled for an alert, hollow for a display threshold) and a chip (`surface-2`, radius `xs`, a 3 px health-coloured edge, `elevation-1`, tabular numerals) |
+| Parts | a line across the plot at the value (`alert`: 1.5 px solid `[data-alert-line]`; `display`: a dashed ghost shown only when moved), an 8 px hit strip, a notch at the plot's right edge (a 24 px target around a 12 px mark, WCAG 2.5.8) (`role="slider"`, `aria-valuemin`/`max` the axis, `aria-orientation="vertical"`; filled for an alert, hollow for a display threshold) and a chip (`surface-2`, radius `xs`, a 3 px health-coloured edge, `elevation-1`, tabular numerals) |
 | Keys | ↑/↓ `stepValue` (Shift ×10), each live and, unless `commitOnKey` is false, committed; Enter commits; Esc during a drag cancels it back to `value` (`onCancel`) |
 | Pointer | a press captures the pointer; each move is `snap(yToValue(clientY − host top))`, reported to `onLive`; the release commits once |
 | Frame | one `requestAnimationFrame` per frame writes the position (`transform`), the chip and `aria-valuenow`/`aria-valuetext` of the live value through CSSOM (T01-010): a move renders no React state |
