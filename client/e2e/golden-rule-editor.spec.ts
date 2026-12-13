@@ -102,7 +102,8 @@ test.describe('golden:rule-editor (fake)', () => {
           });
         });
         await expect(page).toHaveScreenshot(`rule-editor-${String(width)}-${t}.png`, {
-          mask: [page.locator('[data-relative-time]')],
+          // The Rule as YAML card (#672) shows the rule's uid, new on every run.
+          mask: [page.locator('[data-relative-time]'), page.locator('[data-rule-yaml]')],
         });
         await page.setViewportSize({ width, height: 1000 });
         if (width === 1440) {
