@@ -516,8 +516,9 @@ function Lanes(p: {
           ))}
         </div>
       </div>
-      {/* Read only while current; built once per result, not per freshness flip. */}
-      <div hidden={!current}>
+      {/* Read only while current; built once per result, not per freshness flip. Out of the flow
+          (srOnly): toggling it must not change the block's height, or the chart resizes. */}
+      <div hidden={!current} className={cx(styles['srOnly'])}>
         <LaneTable rows={rows} tz={tz} />
       </div>
     </div>
