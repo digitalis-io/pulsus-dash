@@ -1,0 +1,11 @@
+{
+  "name": "burn-counts",
+  "provenance": {"synthetic": "the SLO burn drawer's refs A and B on the request's grid (#684 part 2, e2e:alert-drawer-burn)"},
+  "match": {"method": "POST", "paths": ["/api/v1/query_range"], "query_prefix": "burn_"},
+  "response": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json", "X-Pulsus-Query-Id": "fake-burn-counts"},
+    "delay_ms": 0,
+    "generate": {"series": 1, "fn": "wave"}
+  }
+}

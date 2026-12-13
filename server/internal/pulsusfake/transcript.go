@@ -62,7 +62,9 @@ type Response struct {
 }
 
 // Generate is a synthetic matrix (#304 §A.4): Series series (or one per Labels entry), series i
-// at t_s valued 1 + i + ((t_s / 60) mod 60) / 10, plus Spike.Value at t_s = Spike.AtS.
+// at t_s valued 1 + i + ((t_s / 60) mod 60) / 10 (Fn "wave"), or (i + (t_s / 60) mod 60) / 1000
+// (Fn "ratio": an error ratio rising from 0 to 5.9 % every hour, #684), plus Spike.Value at
+// t_s = Spike.AtS.
 type Generate struct {
 	Series int                 `json:"series,omitempty"`
 	Fn     string              `json:"fn"`
@@ -116,8 +118,8 @@ func Load(fsys fs.FS) ([]Transcript, error) {
 			return nil, fmt.Errorf("pulsusfake: %s: match sets both query and query_prefix", n)
 		case t.Response.Generate != nil && (t.Response.BodyText != nil || len(t.Response.Body) > 0):
 			return nil, fmt.Errorf("pulsusfake: %s: response sets generate with a body", n)
-		case t.Response.Generate != nil && t.Response.Generate.Fn != "wave":
-			return nil, fmt.Errorf("pulsusfake: %s: generate fn must be wave", n)
+		case t.Response.Generate != nil && t.Response.Generate.Fn != "wave" && t.Response.Generate.Fn != "ratio":
+			return nil, fmt.Errorf("pulsusfake: %s: generate fn must be wave or ratio", n)
 		}
 		seen[t.Name] = true
 		out = append(out, t)

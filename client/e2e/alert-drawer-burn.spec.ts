@@ -46,8 +46,8 @@ test.describe('e2e:alert-drawer-burn', () => {
           text: '',
           grid: [0, 0, 8, 12],
           queries: [
-            { ref: 'A', lang: 'promql', text: 'checkout_errors_rate' },
-            { ref: 'B', lang: 'promql', text: 'checkout_requests_rate' },
+            { ref: 'A', lang: 'promql', text: 'burn_errors_rate' },
+            { ref: 'B', lang: 'promql', text: 'burn_requests_rate' },
             { ref: 'C', lang: 'expression', text: 'A / B' },
           ],
           vis: { kind: 'line' },

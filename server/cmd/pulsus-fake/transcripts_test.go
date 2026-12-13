@@ -35,6 +35,8 @@ func TestE2ETranscripts(t *testing.T) {
 		"board-logs-probe-checkout",
 		// The board gauge and bullet (#431 e2e:board-gauge).
 		"bullet-rps",
+		// The SLO burn drawer (#684 e2e:alert-drawer-burn): refs A and B, and the ratio C = A / B.
+		"burn-counts", "burn-ratio",
 		// The context gate (#562 e2e:board-context): a wave at once, after 3 s and after 12 s.
 		"context-crawl", "context-slow", "context-wave",
 		"counter-rate", "counter-raw",

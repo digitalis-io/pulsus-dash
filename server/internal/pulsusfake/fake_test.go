@@ -278,6 +278,23 @@ func TestGenerateWave(t *testing.T) {
 	}
 }
 
+// The generated ratio (#684) rises from i / 1000 by 1 / 1000 a minute and falls back every hour.
+func TestGenerateRatio(t *testing.T) {
+	g := Generate{Fn: "ratio", Series: 2}
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/query_range", strings.NewReader("query=x&start=3480&end=3660&step=60"))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	_ = r.ParseForm()
+	body := generated(r, g)
+	for _, want := range []string{
+		`{"metric":{"series":"0"},"values":[[3480,"0.058"],[3540,"0.059"],[3600,"0"],[3660,"0.001"]]}`,
+		`{"metric":{"series":"1"},"values":[[3480,"0.059"],[3540,"0.06"],[3600,"0.001"],[3660,"0.002"]]}`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body lacks %s: %s", want, body)
+		}
+	}
+}
+
 // An instant query on a generated transcript is a vector at the request's time (#450).
 func TestGenerateVector(t *testing.T) {
 	g := Generate{Fn: "wave", Series: 3}

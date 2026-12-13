@@ -255,6 +255,9 @@ func generated(r *http.Request, g Generate) string {
 	}
 	value := func(i int, ts int64) float64 {
 		v := 1 + float64(i) + float64((ts/60)%60)/10
+		if g.Fn == "ratio" {
+			v = (float64(i) + float64((ts/60)%60)) / 1000
+		}
 		if g.Spike != nil && ts == g.Spike.AtS {
 			v += g.Spike.Value
 		}
