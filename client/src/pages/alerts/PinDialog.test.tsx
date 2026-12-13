@@ -1,7 +1,8 @@
 /**
- * Pin and detach from the rule editor (#528 §3.4, §4.3, ALR-101): the candidates of a board, a pin
- * as a save of `links`, the dirty guard and the 409 rounds that re-apply the intent on the rule as
- * it is now.
+ * Pin and detach from the rule editor (#528 §3.4, §4.3, #627 §4.3; ALR-101): the candidates of a
+ * board and the new chart, a pin through the pin route and a detach as a save of `links`, the dirty
+ * guard and the 409 rounds that retry on the rule as it is now, the route's refusals and a pin
+ * whose answer was lost.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
@@ -166,13 +167,15 @@ describe('pin and detach (#528, ALR-101)', () => {
       labels: { x: '1' },
     };
     await api.saveAlertRule(r.uid, '1', v2);
-    const save = vi.spyOn(api, 'saveAlertRule');
+    const pin = vi.spyOn(api, 'pinAlertRuleLink');
     const dialog = await pickBoard(user);
     await user.click(await within(dialog).findByRole('radio', { name: /Error ratio/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Pin' }));
     await screen.findByText(/^v3 ·/);
-    expect(save.mock.calls.map((c) => c[1])).toEqual(['1', '2']);
-    expect(save.mock.calls[1]?.[2]).toEqual({
+    // The route answered 409 on version 1; the pin went again on version 2.
+    expect(pin.mock.calls.map((c) => c[1])).toEqual(['1', '2']);
+    expect(pin.mock.calls[1]?.[2]).toEqual({ board: 'checkout', panel: 'p-1', refs: ['C'] });
+    expect((await api.getAlertRule(r.uid)).spec).toEqual({
       ...v2,
       links: [
         {
@@ -243,12 +246,12 @@ describe('pin and detach (#528, ALR-101)', () => {
   it('refuses edits while a pin is in flight and keeps the ones after it (review r1 #3)', async () => {
     const api = stub();
     const r = await api.createAlertRule(SPEC);
-    const real = api.saveAlertRule.bind(api);
+    const real = api.pinAlertRuleLink.bind(api);
     let release: () => void = () => undefined;
     const gate = new Promise<void>((res) => {
       release = res;
     });
-    vi.spyOn(api, 'saveAlertRule').mockImplementation(async (...args) => {
+    vi.spyOn(api, 'pinAlertRuleLink').mockImplementation(async (...args) => {
       await gate;
       return real(...args);
     });
@@ -275,7 +278,7 @@ describe('pin and detach (#528, ALR-101)', () => {
   it('says so when every round met a newer version (review r1 #8)', async () => {
     const api = stub();
     const r = await api.createAlertRule(SPEC);
-    const save = vi.spyOn(api, 'saveAlertRule').mockImplementation(async () => {
+    const pin = vi.spyOn(api, 'pinAlertRuleLink').mockImplementation(async () => {
       throw new RuleConflictError(await api.getAlertRule(r.uid), null);
     });
     const { user } = open(api, r.uid);
@@ -287,22 +290,22 @@ describe('pin and detach (#528, ALR-101)', () => {
       await screen.findByText('The link change was not saved: the rule kept changing'),
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Pin again' })).toBeTruthy();
-    expect(save).toHaveBeenCalledTimes(4);
+    expect(pin).toHaveBeenCalledTimes(4);
   });
 
   it('says the chart is gone when it left the board (review r1 #8)', async () => {
     const api = stub();
     const r = await api.createAlertRule(SPEC);
-    const realBoard = api.getBoard.bind(api);
     const { user } = open(api, r.uid);
     await loaded();
     const dialog = await pickBoard(user);
     await user.click(await within(dialog).findByRole('radio', { name: /Error ratio/ }));
-    // The board saved elsewhere without the chart before Pin reads it again.
-    vi.spyOn(api, 'getBoard').mockImplementation(async (...args) => {
-      const b = await realBoard(...args);
-      return { ...b, spec: { ...b.spec, panels: b.spec.panels.filter((x) => x.id !== 'p-1') } };
-    });
+    // The board saved elsewhere without the chart before Pin: the route refuses it.
+    vi.spyOn(api, 'pinAlertRuleLink').mockRejectedValueOnce(
+      new ApiError('invalid', 'invalid pin', {
+        fields: [{ pointer: '/panel', messageKey: 'rule.pin.panel.unknown' }],
+      }),
+    );
     await user.click(within(dialog).getByRole('button', { name: 'Pin' }));
     expect(await screen.findByText('the chart is no longer on the board')).toBeTruthy();
     expect((await api.getAlertRule(r.uid)).version).toBe(1);

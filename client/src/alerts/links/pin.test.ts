@@ -92,67 +92,46 @@ describe('pin candidates (#528 §3.4, ALR-101)', () => {
     expect(pinCandidate(spec, board, logs)).toMatchObject({ ok: false, reason: 'otherLanguage' });
   });
 
-  it('pins, refuses a second pin and detaches', () => {
-    const pinned = applyIntent(spec, { kind: 'pin', board: 'checkout', panel: 'p-1' }, board);
-    if (!pinned.ok) throw new Error(pinned.reason);
-    expect(pinned.spec.links).toEqual([
-      {
-        board: 'checkout',
-        panel: 'p-1',
-        refs: ['C'],
-        origin: false,
-        source: { boardVersion: 7, queryHash: queryHash(same.queries ?? [], ['C']) },
-      },
-    ]);
-    // Only links change.
-    expect({ ...pinned.spec, links: undefined }).toEqual({ ...spec, links: undefined });
-    expect(pinCandidate(pinned.spec, board, same)).toMatchObject({
-      ok: false,
-      reason: 'alreadyPinned',
-    });
-    expect(
-      applyIntent(pinned.spec, { kind: 'pin', board: 'checkout', panel: 'p-1' }, board),
-    ).toEqual({
-      ok: false,
-      reason: 'done',
-    });
-    const detached = applyIntent(
-      pinned.spec,
-      { kind: 'detach', board: 'checkout', panel: 'p-1' },
-      null,
-    );
-    expect(detached.ok && detached.spec).toEqual(spec);
-    expect(applyIntent(spec, { kind: 'detach', board: 'checkout', panel: 'p-1' }, null)).toEqual({
-      ok: false,
-      reason: 'done',
-    });
-    const all = applyIntent(pinned.spec, { kind: 'detachAll' }, null);
-    expect(all.ok && 'links' in all.spec).toBe(false);
-    expect(applyIntent(spec, { kind: 'pin', board: 'checkout', panel: 'p-3' }, board)).toEqual({
-      ok: false,
-      reason: 'otherLanguage',
-    });
-    // A chart removed from the board after it was chosen (review r1 #8).
-    expect(applyIntent(spec, { kind: 'pin', board: 'checkout', panel: 'p-9' }, board)).toEqual({
-      ok: false,
-      reason: 'panelGone',
-    });
-  });
-
-  it('refuses a ninth link', () => {
-    const links = Array.from({ length: 8 }, (_, i) => ({
-      board: `b-${String(i)}`,
-      panel: 'p-1',
+  it('detaches one link, or every link, and nothing else', () => {
+    const link = (panel: string, p: DataPanelSpec) => ({
+      board: 'checkout',
+      panel,
       refs: ['C'],
       origin: false,
-      source: { boardVersion: 1, queryHash: queryHash(spec.queries, ['C']) },
-    }));
-    expect(
-      applyIntent({ ...spec, links }, { kind: 'pin', board: 'checkout', panel: 'p-1' }, board),
-    ).toEqual({
-      ok: false,
-      reason: 'tooMany',
+      source: { boardVersion: 7, queryHash: queryHash(p.queries ?? [], ['C']) },
     });
+    const pinned: AlertRuleSpec = { ...spec, links: [link('p-1', same), link('p-4', other)] };
+    const detached = applyIntent(pinned, { kind: 'detach', board: 'checkout', panel: 'p-1' });
+    expect(detached.ok && detached.spec).toEqual({ ...spec, links: [link('p-4', other)] });
+    const last = applyIntent(
+      { ...spec, links: [link('p-1', same)] },
+      { kind: 'detach', board: 'checkout', panel: 'p-1' },
+    );
+    // Only links change; the key goes with the last link.
+    expect(last.ok && last.spec).toEqual(spec);
+    expect(applyIntent(spec, { kind: 'detach', board: 'checkout', panel: 'p-1' })).toEqual({
+      ok: false,
+      reason: 'done',
+    });
+    const all = applyIntent(pinned, { kind: 'detachAll' });
+    expect(all.ok && 'links' in all.spec).toBe(false);
+    expect(applyIntent(spec, { kind: 'detachAll' })).toEqual({ ok: false, reason: 'done' });
+  });
+
+  it('marks a chart the rule is pinned to', () => {
+    const pinned: AlertRuleSpec = {
+      ...spec,
+      links: [
+        {
+          board: 'checkout',
+          panel: 'p-1',
+          refs: ['C'],
+          origin: false,
+          source: { boardVersion: 7, queryHash: queryHash(same.queries ?? [], ['C']) },
+        },
+      ],
+    };
+    expect(pinCandidate(pinned, board, same)).toMatchObject({ ok: false, reason: 'alreadyPinned' });
   });
 });
 

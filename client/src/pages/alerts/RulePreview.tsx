@@ -2,8 +2,9 @@
  * The Preview card of the rule editor (#528 §3.6, §4.1, §4.2; ALR-099, T27-013): the condition
  * ref as the evaluator plans it, run over the window on the rule's own step grid by the preview
  * route, drawn as a line chart (`framePlan` + `ChartFrame`) with the condition's threshold lines
- * in the severity's state. No verdict: whether and when it would fire is the backtest (#627). The
- * window presets set the page's time range; one over 11 000 steps at the rule's step is disabled.
+ * in the severity's state. The editor shows it only for a saved condition the backtest cannot
+ * simulate (#627 §4.1), below the backtest's notice. The window presets set the page's time range;
+ * one over 11 000 steps at the rule's step is disabled.
  */
 import { useId, useMemo, type JSX } from 'react';
 import { conditionChip, previewThresholds, severityState } from '../../alerts/condition';
@@ -161,7 +162,6 @@ export function RulePreview(p: RulePreviewProps): JSX.Element {
           </span>
         )}
         {noLine && <span className={cx(styles['hint'])}>{ta('alerts.preview.noLine')}</span>}
-        <span className={cx(styles['backtest'])}>{ta('alerts.preview.backtest')}</span>
       </div>
     </section>
   );

@@ -227,10 +227,9 @@ describe('the editor backtest (#627 §4.1; ALR-099, ALR-011, VIZ-059)', () => {
     // Anomaly is offered, disabled, with why.
     const { api } = kit(value);
     const r = await api.createAlertRule(specs[0] ?? SPEC);
-    const { user } = open(`/t/demo/alerts/rules/${r.uid}${QS}`, api);
+    open(`/t/demo/alerts/rules/${r.uid}${QS}`, api);
     await loaded();
-    await user.click(screen.getByRole('button', { name: /^Condition/ }));
-    const anomaly = await screen.findByRole('option', { name: /Anomaly/ });
+    const anomaly = await screen.findByRole('radio', { name: /Anomaly/ });
     expect(disabled(anomaly)).toBe(true);
     expect(screen.getByText('Anomaly needs an entity signal with a baseline')).toBeTruthy();
   });
@@ -253,6 +252,23 @@ describe('the editor backtest (#627 §4.1; ALR-099, ALR-011, VIZ-059)', () => {
       await new Promise((res) => setTimeout(res, 50));
     });
     expect(chunks).not.toHaveBeenCalled();
+    cleanup();
+
+    // A new SLO burn draft: the core does not simulate burn yet (#684 part 2), so the preview.
+    const fresh = kit();
+    const { router, user } = open('/t/demo/boards', fresh.api);
+    await act(async () => {
+      await router.navigate(NEW, {
+        state: { prefill: { lang: 'promql', query: A, rate: 'off' } },
+      });
+    });
+    await user.type(await screen.findByRole('textbox', { name: 'Title' }), 'Burn');
+    await user.type(screen.getByRole('textbox', { name: 'Owner team' }), 'payments');
+    await user.click(screen.getByRole('radio', { name: 'SLO burn' }));
+    expect(await screen.findByText('No backtest for this condition yet')).toBeTruthy();
+    await waitFor(() => {
+      expect(document.querySelector('[data-rule-preview]')).not.toBeNull();
+    });
   });
 
   it('editor fired row', async () => {
@@ -322,7 +338,8 @@ describe('the editor backtest (#627 §4.1; ALR-099, ALR-011, VIZ-059)', () => {
     await waitFor(() => {
       expect(document.querySelector('[data-backtest-chart] [data-alert-line]')).not.toBeNull();
     });
-    expect(screen.queryByRole('slider')).toBeNull();
+    // The chart's own crosshair is a slider too: no handle's.
+    expect(screen.queryByRole('slider', { name: /^Alert threshold/ })).toBeNull();
   });
 });
 

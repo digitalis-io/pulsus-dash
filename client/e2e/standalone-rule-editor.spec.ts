@@ -14,13 +14,11 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { createBoard, deleteBoard } from './boardApi.ts';
-import { fakeRequests } from './fake.ts';
 
 const FROM = '2026-01-01T00:00:00.000Z';
 const TO = '2026-01-01T01:00:00.000Z';
 const WINDOW = `from=${encodeURIComponent(FROM)}&to=${encodeURIComponent(TO)}&refresh=off`;
 const RULES_API = '/api/dash/v1/alerting/rules';
-const RATIO = '(queries_select_rate\n) / (queries_insert_rate\n)';
 /** A saved rule's editor URL (not `…/new`). */
 const SAVED = /\/alerts\/rules\/(?!new\b)[a-z0-9-]+\?/;
 

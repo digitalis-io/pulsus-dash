@@ -343,6 +343,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+.previewRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
 .editorGrid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -758,10 +765,15 @@
   font-variant-numeric: tabular-nums;
 }
 
-.backtest {
-  margin-inline-start: auto;
-  color: var(--text-muted);
-  font-style: italic;
+/* The backtest row (#627 §4.1): the shared backtest chart, its figures above it. */
+.backtestCard {
+  gap: var(--space-2);
+}
+
+.backtestHost {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 /* Summary and recovery */

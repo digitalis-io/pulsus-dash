@@ -1,14 +1,22 @@
 /**
- * Pin to a board (#528 §3.4, §4.1; ALR-101): choose a board, then one of its charts. Each chart
- * says whether it shows the same query as the rule's condition (= Same query), a different one,
- * or cannot carry the link (another language, a missing ref, pinned already: shown, disabled).
- * Pin saves the rule with the link added (`applyIntent`); the page runs it. A rule managed from its
- * source shows its badge and Pin is disabled (#672, T11-019).
+ * Pin to a board (#528 §3.4, §4.1, #627 §4.3; ALR-101): choose a board, then a new chart on it or
+ * one of its charts. New chart on this board comes first: a line chart of the rule's queries the
+ * server adds to the board's first section (disabled when the condition is one query of a ref other
+ * than A, `newPanelRefusal`). Each existing chart says whether it shows the same query as the
+ * rule's condition (= Same query), a different one, or cannot carry the link (another language, a
+ * missing ref, pinned already: shown, disabled). Pin hands the page the target (`PinTarget`); the
+ * page pins through the route. A rule managed from its source shows its badge and Pin is disabled
+ * (#672, T11-019).
  */
 import { useQuery } from '@tanstack/react-query';
 import { useState, type JSX } from 'react';
 import { Label, RadioButton, RadioField, RadioGroup, Text } from 'react-aria-components';
-import { pinCandidate, type PinCandidate } from '../../alerts/links/pin';
+import {
+  newPanelRefusal,
+  pinCandidate,
+  type PinCandidate,
+  type PinTarget,
+} from '../../alerts/links/pin';
 import type { AlertRuleSpec } from '../../alerts/spec';
 import { useApi } from '../../app/providers';
 import { allPanels } from '../../boards/editorState';
@@ -31,8 +39,11 @@ export interface PinDialogProps {
   /** The rule's managing source (#672): when managed, the badge and Pin disabled. */
   readonly managedBy?: string;
   readonly onCancel: () => void;
-  readonly onPin: (board: string, panel: string, boardTitle: string) => void;
+  readonly onPin: (target: PinTarget, boardTitle: string) => void;
 }
+
+/** The new chart's radio value (no panel id: they match `[a-z0-9-]{1,40}`). */
+const NEW_CHART = ':new';
 
 function note(c: PinCandidate, ref: string): string {
   if (c.ok) return c.same ? ta('alerts.pin.same') : ta('alerts.pin.different');
@@ -77,6 +88,9 @@ export function PinDialog(p: PinDialogProps): JSX.Element {
           .filter(isDataPanel)
           .map((x) => pinCandidate(p.spec, board.data, x));
   const chosen = candidates.find((c) => c.panel === panel && c.ok);
+  // The new chart's radio value: no panel id is empty (ids match [a-z0-9-]{1,40}).
+  const newRefusal = newPanelRefusal(p.spec);
+  const newChosen = panel === NEW_CHART && newRefusal === null;
   const managed = managedLabel(p.managedBy);
 
   return (
@@ -132,7 +146,7 @@ export function PinDialog(p: PinDialogProps): JSX.Element {
         {board.data !== undefined && candidates.length === 0 && (
           <p className={cx(styles['hint'])}>{ta('alerts.pin.noPanels')}</p>
         )}
-        {candidates.length > 0 && (
+        {board.data !== undefined && (
           <RadioGroup
             value={panel}
             onChange={setPanel}
@@ -140,6 +154,20 @@ export function PinDialog(p: PinDialogProps): JSX.Element {
             aria-label={ta('alerts.pin.panels')}
           >
             <Label className={cx(styles['fieldLabel'])}>{ta('alerts.pin.panels')}</Label>
+            <RadioField
+              value={NEW_CHART}
+              isDisabled={newRefusal !== null}
+              className={cx(styles['pinPanel'])}
+              data-pin-state={newRefusal ?? 'new'}
+            >
+              <RadioButton className={cx(styles['pinButton'])}>
+                <span className={cx(styles['pinDot'])} aria-hidden="true" />
+                <span className={cx(styles['pinTitle'])}>{ta('alerts.pin.newPanel')}</span>
+              </RadioButton>
+              <Text slot="description" className={cx(styles['pinNote'])}>
+                {ta(newRefusal === null ? 'alerts.pin.newPanelHint' : 'alerts.pin.newPanelRef')}
+              </Text>
+            </RadioField>
             {candidates.map((c) => (
               <RadioField
                 key={c.panel}
@@ -165,10 +193,14 @@ export function PinDialog(p: PinDialogProps): JSX.Element {
         <Button onPress={p.onCancel}>{ta('alerts.pin.cancel')}</Button>
         <Button
           variant="primary"
-          isDisabled={chosen === undefined || board.data === undefined || managed !== null}
+          isDisabled={
+            (chosen === undefined && !newChosen) || board.data === undefined || managed !== null
+          }
           onPress={() => {
-            if (chosen !== undefined && board.data !== undefined && managed === null) {
-              p.onPin(board.data.uid, chosen.panel, board.data.title);
+            if (board.data === undefined || managed !== null) return;
+            if (newChosen) p.onPin({ board: board.data.uid, newPanel: true }, board.data.title);
+            else if (chosen !== undefined) {
+              p.onPin({ board: board.data.uid, panel: chosen.panel }, board.data.title);
             }
           }}
         >

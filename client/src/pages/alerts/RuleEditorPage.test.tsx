@@ -12,7 +12,7 @@ import { queryHash } from '../../alerts/links/hash';
 import { engineWrapper, panel } from '../../test/boardTestKit';
 import { fakeEngine } from '../../test/fakeEngine';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
-import { locationOf, renderApp, T } from '../../test/renderApp';
+import { locationOf, renderApp } from '../../test/renderApp';
 
 vi.mock('../../editor/editor', () => import('../../test/fakeEditor'));
 vi.mock('../../editor/logqlEditor', () => import('../../test/fakeLogqlEditor'));
@@ -120,7 +120,7 @@ describe('editor AC1, keys, prefill (#528, ALR-099)', () => {
   it('keeps the condition query the author chose, current or not (review r3 New 1)', async () => {
     const api = new StubApi();
     const create = vi.spyOn(api, 'createAlertRule');
-    const preview = vi.spyOn(api, 'previewAlertRule');
+    const backtest = vi.spyOn(api, 'backtestChunk');
     const { user } = open(NEW, api);
     await user.type(await field('Title'), 'Checkout errors');
     await user.type(await field('Owner team'), 'payments');
@@ -137,9 +137,9 @@ describe('editor AC1, keys, prefill (#528, ALR-099)', () => {
     await user.type(await field('Threshold value'), '0.02');
     await user.click(screen.getByRole('radio', { name: 'SEV2' }));
     await waitFor(() => {
-      expect(preview.mock.calls.at(-1)?.[0].draft.queries.map((q) => q.ref)).toContain('C');
+      expect(backtest.mock.calls.at(-1)?.[0].draft.queries.map((q) => q.ref)).toContain('C');
     });
-    expect(preview.mock.calls.at(-1)?.[0].draft.condition.ref).toBe('B');
+    expect(backtest.mock.calls.at(-1)?.[0].draft.condition.ref).toBe('B');
     await user.click(screen.getByRole('button', { name: /^Save rule/ }));
     await waitFor(() => {
       expect(create).toHaveBeenCalledTimes(1);
@@ -215,12 +215,9 @@ describe('editor AC1, keys, prefill (#528, ALR-099)', () => {
 
   it('the widened Explore prefill: value, entity, the series matcher, filters, window (#527)', async () => {
     const api = new StubApi();
-    const preview = vi.spyOn(api, 'previewAlertRule');
+    const backtest = vi.spyOn(api, 'backtestChunk');
     const create = vi.spyOn(api, 'createAlertRule');
     const { router, user } = open('/t/demo/boards', api);
-    // NEW's window, now-1h to now on the tests' fixed clock: the window Explore handed over.
-    const to = T;
-    const from = T - 3_600_000;
     await act(async () => {
       await router.navigate(NEW, {
         state: {
@@ -240,12 +237,16 @@ describe('editor AC1, keys, prefill (#528, ALR-099)', () => {
     expect(screen.getByText('Entity checkout-api')).toBeTruthy();
     const matcher = screen.getByRole('checkbox', { name: 'Only this series: pod=a' });
     expect(matcher).not.toBeChecked();
-    await waitFor(() => {
-      expect(preview).toHaveBeenCalled();
-    });
-    expect(preview.mock.calls.at(-1)?.[0]).toMatchObject({ from, to });
     await user.type(await field('Title'), 'Checkout up');
     await user.type(await field('Owner team'), 'payments');
+    // The prefilled query has run: the backtest reads it (#627), with Explore's filters.
+    await waitFor(() => {
+      expect(backtest).toHaveBeenCalled();
+    });
+    expect(backtest.mock.calls.at(-1)?.[0].draft).toMatchObject({
+      queries: [{ ref: 'A', text: 'up{job="checkout"}' }],
+      filters: [{ label: 'env', value: 'prod' }],
+    });
     await user.click(screen.getByRole('button', { name: /^Save rule/ }));
     await waitFor(() => {
       expect(create).toHaveBeenCalledTimes(1);
@@ -422,8 +423,9 @@ describe('uncertain create (#528 §4.3)', () => {
 
   it('forgets the last run of a removed query (review r1 #4)', async () => {
     const api = new StubApi();
-    const preview = vi.spyOn(api, 'previewAlertRule');
+    const preview = vi.spyOn(api, 'backtestChunk');
     const { user } = open(NEW, api);
+    await user.type(await field('Owner team'), 'payments');
     await paste(user, await field('Query A'), A);
     await user.click(screen.getByRole('button', { name: 'Add query' }));
     await paste(user, await field('Query B'), B);
@@ -440,11 +442,11 @@ describe('uncertain create (#528 §4.3)', () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 100));
     });
-    // The blank B has run nothing: no preview of the removed B's text, and nothing drawn.
+    // The blank B has run nothing: no backtest of the removed B's text, and nothing drawn.
     expect(
       preview.mock.calls.slice(calls).some((c) => c[0].draft.queries.some((q) => q.ref === 'B')),
     ).toBe(false);
-    expect(screen.getByText('Write the condition’s query to preview it')).toBeTruthy();
+    expect(screen.getByText('Run the queries to see the backtest')).toBeTruthy();
   });
 
   it('a create that answers after the author left does not take them back (review r5 R5-1)', async () => {

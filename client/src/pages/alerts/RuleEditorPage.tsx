@@ -3,11 +3,15 @@
  * `alerts/rules/:uid`. The page holds the draft (`alerts/draft.ts`) against its saved base (dirty →
  * the leave guard and `beforeunload`), the texts each query last ran (the preview's), and the save
  * flows of §4.3: create (outcome unknown → no retry, Check Rules list; one Idempotency-Key per draft,
- * #629, so Create anyway of the same draft answers the rule it made), save with `If-Match` (409 →
- * load theirs or save mine), pin and detach as saves of `links` only (409 → re-applied to the rule
- * as it is now, at most three more rounds) and delete. Errors of the client's checks and the
- * server's `fields` share one summary and one target map (§4.4). Mod+S saves. A rule managed from its
- * source (#672, T11-019) shows its badge as a banner, its fields are inert, and Save, Delete, Pin,
+ * #629, so Create anyway of the same draft answers the rule it made), Save paused (#627 §4.2: the
+ * same create with `?paused=true`, one write), save with `If-Match` (409 → load theirs or save
+ * mine), Pause and Resume (the head's ETag moves, the draft is kept), pin through the pin route and
+ * detach as a save of `links` only (`linkIntents.ts`; 409 → retried on the rule as it is now, at
+ * most three more rounds) and delete. The backtest row (#627 §4.1, `RuleBacktest`) shows the rule's
+ * backtest once its queries have run; a saved condition it cannot simulate shows the preview
+ * instead. Errors of the client's checks and the server's `fields` share one summary and one target
+ * map (§4.4). Mod+S saves. A rule managed from its source (#672, T11-019) shows its badge as a
+ * banner, its fields are inert, its backtest is read-only, and Save, Delete, Pause, Resume, Pin,
  * Detach and Re-sync are off (Compare stays); a write refused as managed puts the badge's text in
  * the summary and reads the rule again, so a rule managed after it was opened locks too.
  */
@@ -16,27 +20,24 @@ import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'rea
 import { MenuTrigger } from 'react-aria-components';
 import { Link, useBlocker, useLocation, useNavigate } from 'react-router';
 import {
-  checkDraft,
   draftFromExplore,
   draftFromSpec,
   emptyDraft,
   isDirty,
-  isPrefill,
   OWNER_TEAM_KEY,
   specFromDraft,
-  type ExplorePrefill,
   type QueryRef,
   type RuleDraft,
 } from '../../alerts/draft';
 import { newCreateKey } from '../../alerts/createKey';
-import { applyIntent, type IntentRefusal, type LinkIntent } from '../../alerts/links/pin';
+import type { LinkIntent } from '../../alerts/links/pin';
 import {
   candidateStepMs,
   fitsPreview,
   previewDraft,
   useRulePreviewRun,
 } from '../../alerts/preview';
-import { checkRuleSpec } from '../../alerts/spec';
+import { useRuleBacktest } from '../../alerts/useRuleBacktest';
 import {
   isApiError,
   ReplayForbiddenError,
@@ -48,7 +49,7 @@ import {
 import { managedLabel } from '../../alerts/managed';
 import { useApi, useSession } from '../../app/providers';
 import { t } from '../../i18n/t';
-import { ta, type AlertsMessageId } from '../../alerts/t';
+import { ta } from '../../alerts/t';
 import { usePoliteAnnouncer } from '../../kit/announce';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
@@ -61,13 +62,16 @@ import { useShellRoute } from '../../shell/useShellRoute';
 import { useTimeContext } from '../../state/useTimeContext';
 import { useIsLeaving } from '../../state/useLeaving';
 import { isApplePlatform } from '../../theme/platform';
+import { StateEncoding } from '../../theme/stateEncoding';
 import pages from '../pages.module.css';
 import styles from './Alerts.module.css';
 import { ConditionBuilder } from './ConditionBuilder';
 import { ErrorSummary, errorsByTarget, focusTarget } from './ErrorSummary';
 import { LinkDriftDialog } from '../board/LinkDriftDialog';
+import { runLinkIntent, type LinkNotice } from './linkIntents';
 import { PinDialog } from './PinDialog';
 import { ConflictDialog, DeleteDialog, LeaveGuard, UncertainCreate } from './RuleConflict';
+import { RuleBacktest } from './RuleBacktest';
 import { RulePreview } from './RulePreview';
 import { RuleQueriesField } from './RuleQueriesField';
 import { ManagedBadge } from './ManagedBadge';
@@ -80,38 +84,14 @@ import {
 } from './RuleSideCards';
 import { SeriesMatcher } from './SeriesMatcher';
 import { LinkChip } from './RulesPage';
-
-/** What a create or a pin hands the next page in navigation state. */
-interface EditorNavState {
-  readonly prefill?: ExplorePrefill;
-  readonly saved?: number;
-}
-
-function navState(v: unknown): EditorNavState {
-  if (typeof v !== 'object' || v === null) return {};
-  const s = v as Record<string, unknown>;
-  return {
-    ...(isPrefill(s['prefill']) ? { prefill: s['prefill'] } : {}),
-    ...(typeof s['saved'] === 'number' ? { saved: s['saved'] } : {}),
-  };
-}
-
-/** The client's checks: the draft's, then the spec's (§3.2, §4.4). */
-function clientChecks(d: RuleDraft): FieldError[] {
-  const own = checkDraft(d);
-  return own.length > 0 ? own : checkRuleSpec(specFromDraft(d));
-}
-
-const textsOf = (d: RuleDraft): Record<string, string> =>
-  Object.fromEntries(d.queries.map((q) => [q.ref, q.text]));
-
-function ownerTeamStored(): string {
-  try {
-    return localStorage.getItem(OWNER_TEAM_KEY) ?? '';
-  } catch {
-    return '';
-  }
-}
+import {
+  clientChecks,
+  navState,
+  ownerTeamStored,
+  textsOf,
+  type EditorNavState,
+  type Uncertain,
+} from './ruleEditorState';
 
 export function RuleEditorPage(): JSX.Element {
   const api = useApi();
@@ -144,8 +124,6 @@ export function RuleEditorPage(): JSX.Element {
   }
   return <RuleEditor key={uid ?? 'new'} initial={rule.data ?? null} />;
 }
-
-type Notice = { readonly text: string; readonly again?: LinkIntent } | null;
 
 function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.Element {
   const api = useApi();
@@ -201,7 +179,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
   const [summaryTick, setSummaryTick] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
   const [conflict, setConflict] = useState<AlertRule | null>(null);
-  const [uncertain, setUncertain] = useState<{ attemptAt: number; title: string } | null>(null);
+  const [uncertain, setUncertain] = useState<Uncertain | null>(null);
   /**
    * Counts create attempts: the outcome-unknown panel is keyed on it, so a new attempt drops the
    * last search's answer (it says nothing of the new one) while the first attempt is kept
@@ -225,7 +203,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     readonly where: string;
     readonly view: 'compare' | 'resync';
   } | null>(null);
-  const [linkNotice, setLinkNotice] = useState<Notice>(null);
+  const [linkNotice, setLinkNotice] = useState<LinkNotice>(null);
   const [deleting, setDeleting] = useState<{ error: string | null } | null>(null);
   const allowNav = useRef(false);
   /**
@@ -249,7 +227,11 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
   // The prefill and the saved version are read once; the history entry drops them (§3.5).
   useEffect(() => {
     if (arrived.saved !== undefined) {
-      announcer.announce(ta('alerts.editor.saved', { n: arrived.saved }));
+      announcer.announce(
+        ta(arrived.paused === true ? 'alerts.editor.savedPaused' : 'alerts.editor.saved', {
+          n: arrived.saved,
+        }),
+      );
     }
     if (arrived.prefill !== undefined || arrived.saved !== undefined) {
       void navigate(
@@ -266,33 +248,6 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     [submitted, draft, serverErrors],
   );
   const byTarget = useMemo(() => errorsByTarget(errors, draft), [errors, draft]);
-
-  // The preview: the run texts of every query, on the page's window, in the draft's binding.
-  const binding = draft.tenant ?? session.defaultTenant;
-  const step = candidateStepMs(draft);
-  const runnable = draft.queries.every((q) => (runTexts[q.ref] ?? '') !== '');
-  const fits = step !== null && fitsPreview(win, step);
-  const previewBody = useMemo(
-    () => (runnable && fits ? previewDraft(draft, runTexts) : null),
-    [runnable, fits, draft, runTexts],
-  );
-  const preview = useRulePreviewRun(binding, previewBody, win);
-  const previewTargets = useMemo(() => {
-    const e = preview.error;
-    if (!isApiError(e, 'invalid')) return new Map<string, string>();
-    const fields = e.fields
-      .filter((f) => f.pointer.startsWith('/draft'))
-      .map((f) => ({ pointer: f.pointer.slice('/draft'.length), messageKey: f.messageKey }));
-    return errorsByTarget(fields, draft);
-  }, [preview.error, draft]);
-  const errorOf = useCallback(
-    (key: string): string | null => byTarget.get(key) ?? previewTargets.get(key) ?? null,
-    [byTarget, previewTargets],
-  );
-
-  useEffect(() => {
-    if (summaryTick > 0) summaryRef.current?.focus();
-  }, [summaryTick]);
 
   const draftRef = useRef(draft);
   useEffect(() => {
@@ -326,6 +281,49 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       return next;
     });
   }, []);
+
+  // The backtest (#627 §4.1): the run texts of every query, over 30 d (else 7 d or 1 d) ending when
+  // the editor opened; the first link's board gives the Fired row.
+  const binding = draft.tenant ?? session.defaultTenant;
+  const runnable = draft.queries.every((q) => (runTexts[q.ref] ?? '') !== '');
+  const backtestDraft = useMemo(
+    () => (runnable ? previewDraft(draft, runTexts) : null),
+    [runnable, draft, runTexts],
+  );
+  const firstLink = head?.spec.links?.[0];
+  const bt = useRuleBacktest({
+    draft,
+    head,
+    update,
+    unit: undefined,
+    fired: firstLink === undefined ? null : { board: firstLink.board },
+    preview: backtestDraft,
+    defaultSpan: 'widest',
+    fetchUnsupported: false,
+  });
+  // The preview, only for a saved condition the backtest cannot simulate: on the page's window.
+  const step = candidateStepMs(draft);
+  const fits = step !== null && fitsPreview(win, step);
+  const previewBody = bt.unsupported && fits ? backtestDraft : null;
+  const preview = useRulePreviewRun(binding, previewBody, win);
+  const previewTargets = useMemo(() => {
+    // The backtest's refusal of the draft (or the preview's) targets its fields as a save's would.
+    const e = preview.error ?? bt.run.error;
+    if (!isApiError(e, 'invalid')) return new Map<string, string>();
+    const fields = e.fields
+      .filter((f) => f.pointer.startsWith('/draft'))
+      .map((f) => ({ pointer: f.pointer.slice('/draft'.length), messageKey: f.messageKey }));
+    return errorsByTarget(fields, draft);
+  }, [preview.error, bt.run.error, draft]);
+  const errorOf = useCallback(
+    (key: string): string | null => byTarget.get(key) ?? previewTargets.get(key) ?? null,
+    [byTarget, previewTargets],
+  );
+
+  useEffect(() => {
+    if (summaryTick > 0) summaryRef.current?.focus();
+  }, [summaryTick]);
+
   const onTenant = useCallback(
     (slug: string) => {
       if (lockedRef.current) return;
@@ -366,7 +364,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     if (head !== null) void queryClient.invalidateQueries({ queryKey: ['alertRule', head.uid] });
   };
 
-  const failed = (e: unknown, create: { attemptAt: number; title: string } | null): void => {
+  const failed = (e: unknown, create: Uncertain | null): void => {
     if (e instanceof RuleManagedError) {
       refusedManaged();
       return;
@@ -448,7 +446,8 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     }
   };
 
-  const create = async (d: RuleDraft): Promise<void> => {
+  /** A create of `d`; `paused` creates it paused in the same write (Save paused, #627 §4.2). */
+  const create = async (d: RuleDraft, paused: boolean): Promise<void> => {
     const spec = specFromDraft(d);
     const attemptAt = Date.now();
     const from = location.pathname;
@@ -459,7 +458,11 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     // the first attempt, so Save stays off (review r2 R1-1).
     try {
       createKey.current ??= newCreateKey();
-      const r = await api.createAlertRule(spec, createKey.current);
+      const r = await api.createAlertRule(
+        spec,
+        createKey.current,
+        ...(paused ? [{ paused: true as const }] : []),
+      );
       try {
         localStorage.setItem(OWNER_TEAM_KEY, spec.ownerTeam);
       } catch {
@@ -477,10 +480,16 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
       allowNav.current = true;
       void navigate(
         { pathname: `/t/${tenant}/alerts/rules/${r.uid}`, search: location.search },
-        { replace: true, state: { saved: r.version } satisfies EditorNavState },
+        {
+          replace: true,
+          state: {
+            saved: r.version,
+            ...(paused ? { paused: true as const } : {}),
+          } satisfies EditorNavState,
+        },
       );
     } catch (e) {
-      failed(e, { attemptAt, title: spec.title });
+      failed(e, { attemptAt, title: spec.title, paused });
     } finally {
       setSaving(false);
       lock(false);
@@ -503,13 +512,38 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     if (saving || uncertain !== null || managed !== null) return;
     setMessage(null);
     if (!checked()) return;
-    if (head === null) void create(draft);
+    if (head === null) void create(draft, false);
     else void saveEdit(head, head.etag, draft);
   };
+  /** Save paused (#627 §4.2): a new rule only, created paused in one write. */
+  const savePaused = (): void => {
+    if (saving || uncertain !== null || managed !== null || head !== null) return;
+    setMessage(null);
+    if (checked()) void create(draft, true);
+  };
+  /** Create anyway re-posts with the same key and the same paused flag (§4.2). */
   const createAnyway = (): void => {
     if (saving) return;
     setMessage(null);
-    if (checked()) void create(draft);
+    if (checked()) void create(draft, uncertain?.paused === true);
+  };
+
+  /** Pause or Resume (#616, #627 §4.2): the head's ETag moves; the draft and its base are kept. */
+  const setPaused = async (h: AlertRule, paused: boolean): Promise<void> => {
+    if (saving || lockedRef.current) return;
+    setSaving(true);
+    setMessage(null);
+    try {
+      const r = paused
+        ? await api.pauseAlertRule(h.uid, h.etag)
+        : await api.resumeAlertRule(h.uid, h.etag);
+      accept(r.rule, false);
+      announcer.announce(ta(paused ? 'alerts.editor.pausedNow' : 'alerts.editor.resumedNow'));
+    } catch (e) {
+      failed(e, null);
+    } finally {
+      setSaving(false);
+    }
   };
   const saveRef = useRef(save);
   useEffect(() => {
@@ -546,62 +580,33 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     };
   }, [dirty]);
 
-  const refusal = (reason: IntentRefusal, kind: LinkIntent['kind']): string => {
-    if (reason === 'done') {
-      return ta(kind === 'pin' ? 'alerts.boards.alreadyPinned' : 'alerts.boards.alreadyDetached');
-    }
-    if (reason === 'tooMany') return ta('alerts.boards.reason.tooMany');
-    return ta(`alerts.boards.reason.${reason}` as AlertsMessageId);
-  };
-
-  /** A pin or detach (§4.3): `links` saved on the head; a 409 re-applies it to the current rule. */
+  /** A pin or detach (§4.3, `runLinkIntent`): the draft is locked until it settles. */
   const runIntent = async (intent: LinkIntent, boardTitle: string): Promise<void> => {
     if (head === null || dirty || saving) return;
     setSaving(true);
     lock(true);
     setLinkNotice(null);
-    let cur = head;
     try {
-      for (let round = 0; round < 4; round++) {
-        const board = intent.kind === 'pin' ? await api.getBoard(tenant, intent.board) : null;
-        const r = applyIntent(cur.spec, intent, board);
-        if (!r.ok) {
-          const text = refusal(r.reason, intent.kind);
-          setLinkNotice(
-            round === 0 || r.reason === 'done'
-              ? { text }
-              : { text: ta('alerts.boards.changed', { reason: text }), again: intent },
-          );
-          return;
-        }
-        try {
-          const s = await api.saveAlertRule(cur.uid, cur.etag, r.spec);
-          accept(s.rule, true);
-          const links = s.rule.spec.links ?? [];
-          announcer.announce(
-            intent.kind === 'pin'
-              ? ta('alerts.boards.pinned', { board: boardTitle })
-              : intent.kind === 'detach'
-                ? `${ta('alerts.boards.detached', { board: boardTitle })}${links.length === 0 ? ` · ${ta('alerts.boards.standalone')}` : ''}`
-                : ta('alerts.boards.detachedAll'),
-          );
-          return;
-        } catch (e) {
-          if (!(e instanceof RuleConflictError)) throw e;
-          cur = e.current;
-          accept(cur, true);
-        }
-      }
-      // Every round met a newer version: nothing was saved (review r1 #8).
-      setLinkNotice({ text: ta('alerts.boards.notSaved'), again: intent });
-    } catch (e) {
-      if (e instanceof RuleManagedError) refusedManaged();
-      setLinkNotice({
-        text:
-          e instanceof RuleManagedError
-            ? (managed?.text ?? ta('alerts.managed.other'))
-            : ta('alerts.editor.failed', { message: e instanceof Error ? e.message : String(e) }),
-      });
+      setLinkNotice(
+        await runLinkIntent(
+          {
+            api,
+            tenant,
+            head,
+            accept,
+            refusedManaged,
+            managedText: () => managed?.text ?? ta('alerts.managed.other'),
+            announce: (text) => {
+              announcer.announce(text);
+            },
+            invalidate: (queryKey) => {
+              void queryClient.invalidateQueries({ queryKey });
+            },
+          },
+          intent,
+          boardTitle,
+        ),
+      );
     } finally {
       setSaving(false);
       lock(false);
@@ -658,12 +663,29 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
             ? ta('alerts.editor.unsaved')
             : ta('alerts.editor.version', { n: head.version, who: head.updatedBy.name })}
         </span>
+        {head?.paused === true && (
+          <span
+            className={cx(styles['chip'], styles['chipState'], StateEncoding.unknown.className)}
+            data-paused-chip=""
+          >
+            {ta('alerts.editor.pausedChip')}
+          </span>
+        )}
         <span className={cx(styles['spacer'])} />
         {head !== null && (
           <MenuTrigger>
             <IconButton icon="ellipsis" aria-label={ta('alerts.editor.menu')} />
             <Popover placement="bottom end">
               <Menu aria-label={ta('alerts.editor.menu')}>
+                <MenuItem
+                  id={head.paused ? 'resume' : 'pause'}
+                  isDisabled={managed !== null || saving || locked}
+                  onAction={() => {
+                    void setPaused(head, !head.paused);
+                  }}
+                >
+                  {ta(head.paused ? 'alerts.editor.resume' : 'alerts.editor.pause')}
+                </MenuItem>
                 <MenuItem
                   id="delete"
                   isDisabled={managed !== null}
@@ -818,14 +840,24 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
           <RuleYamlCard head={head} />
         </div>
         <div className={cx(styles['previewRow'])}>
-          <RulePreview
-            draft={draft}
-            data={preview.data}
-            error={step !== null && !fits ? new Error(ta('alerts.preview.tooLong')) : preview.error}
-            fetching={preview.fetching}
-            runnable={runnable}
-            candidateStepMs={step}
+          <RuleBacktest
+            bt={bt}
+            title={draft.title}
+            severity={draft.severity}
+            readOnly={managed !== null || locked}
           />
+          {bt.unsupported && (
+            <RulePreview
+              draft={draft}
+              data={preview.data}
+              error={
+                step !== null && !fits ? new Error(ta('alerts.preview.tooLong')) : preview.error
+              }
+              fetching={preview.fetching}
+              runnable={runnable}
+              candidateStepMs={step}
+            />
+          )}
         </div>
       </div>
       <footer className={cx(styles['footer'])} data-rule-footer="">
@@ -844,6 +876,14 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
         <Link to={rulesPath} className={cx(styles['secondaryLink'])}>
           {ta('alerts.editor.cancel')}
         </Link>
+        {head === null && (
+          <Button
+            isDisabled={saving || uncertain !== null || managed !== null}
+            onPress={savePaused}
+          >
+            {ta('alerts.editor.savePaused')}
+          </Button>
+        )}
         <Button
           variant="primary"
           isDisabled={saving || uncertain !== null || managed !== null}
@@ -899,9 +939,9 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
           onCancel={() => {
             setPinOpen(false);
           }}
-          onPin={(board, panel, boardTitle) => {
+          onPin={(target, boardTitle) => {
             setPinOpen(false);
-            void runIntent({ kind: 'pin', board, panel }, boardTitle);
+            void runIntent({ kind: 'pin', target }, boardTitle);
           }}
         />
       )}
