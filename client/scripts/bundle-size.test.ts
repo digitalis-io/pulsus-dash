@@ -644,3 +644,33 @@ describe('make client-check (#263)', () => {
     expect(lines.find((l) => l.startsWith('.PHONY:'))).toMatch(/\bclient-check\b/);
   });
 });
+
+describe('the total per build (owner decision 2026-12-13, ADR-0014 §8)', () => {
+  const DEV = 'assets/GalleryPage-x.js';
+  it('a production build is held to 1.2 MB, a build with dev modules to 1.3 MB', () => {
+    expect(budgets).toMatchObject({
+      budgets: { totalExceptEngine: 1_200_000, totalExceptEngineStub: 1_300_000 },
+    });
+    const prod = checkBundle(makeDist(), budgets);
+    expect(prod.rows.filter((x) => x.file.startsWith('total')).map((x) => x.cls)).toEqual([
+      'totalExceptEngine',
+    ]);
+    const devManifest = { 'src/dev/GalleryPage.tsx': { file: DEV, isDynamicEntry: true } };
+    const big = randomBytes(1_250_000, 11);
+    const stub = checkBundle(makeDist({ manifest: devManifest, files: { [DEV]: big } }), budgets);
+    const total = stub.rows.filter((x) => x.file.startsWith('total'));
+    expect(total.map((x) => [x.cls, x.file, x.budget])).toEqual([
+      ['totalExceptEngineStub', 'total (stub)', 1_300_000],
+    ]);
+    expect(stub.findings.map((f) => f.rule)).not.toContain('over-budget:totalExceptEngineStub');
+    // The same bytes in a production build are over its 1.2 MB.
+    const asProd = checkBundle(
+      makeDist({
+        manifest: { 'src/pages/x.tsx': { file: DEV, isDynamicEntry: true } },
+        files: { [DEV]: big },
+      }),
+      budgets,
+    );
+    expect(asProd.findings.map((f) => f.rule)).toContain('over-budget:totalExceptEngine');
+  }, 60_000);
+});
