@@ -366,7 +366,7 @@
 | [AI-036](product/06-ai-copilot.md#ai-036--copilot-dock-and-scene-outputs) | Copilot dock and scene outputs | MUST | M-UI4 | — | — |
 | [AI-037](product/06-ai-copilot.md#ai-037--anomaly-sweep) | Anomaly sweep | MUST | M-UI3 | T11 §4.13.3 `anomaly_scores`, `anomaly_baselines` | `itest:virtual-source-anomaly` |
 | [AI-038](product/06-ai-copilot.md#ai-038--new-thing-detection) | New-thing detection | MUST | M-UI3 | — | — |
-| [AI-039](product/06-ai-copilot.md#ai-039--incident-grouping) | Incident grouping | MUST | M-UI4 | T16 §4.6 incident grouping | `e2e:one-page-per-incident` |
+| [AI-039](product/06-ai-copilot.md#ai-039--incident-grouping) | Incident grouping | MUST | M-UI4 | T16 §4.6 incident grouping; §4.6.1 the store and fold as built (#678) | `e2e:one-page-per-incident`; `itest:incident-grouping`, `prop:incident-fold-batching` (#678) |
 | [AI-040](product/06-ai-copilot.md#ai-040--noise-coaching) | Noise coaching | SHOULD | M-UI5 | — | — |
 | [AI-041](product/06-ai-copilot.md#ai-041--read-only-by-default) | Read-only by default | MUST | M-UI4 | T18 §4.7 T18-017 AI proposes only; low-risk auto per org policy, audited as agent | `itest:ai-auto-silence-policy` (1 h auto, 2 h needs confirmation) |
 | [AI-042](product/06-ai-copilot.md#ai-042--ai-runs-as-a-principal) | AI runs as a principal | MUST | M-UI4 | T18 §4.10 agent principal ⊆ user or incident SA (with T10 (draft)) | `itest:ai-no-escalation` |
@@ -392,7 +392,7 @@
 | [ALR-008](product/07-alerting.md#alr-008--flapping-detection) | Flapping detection | MUST | M-UI4 | T16 §4.4 T16-004; §4.16 flap counts | `prop:flapping-damping` |
 | [ALR-009](product/07-alerting.md#alr-009--severity-maps-to-the-health-scale) | Severity maps to the health scale | MUST | M-UI4 | T16 §4.4 T16-005 | `unit:severity-health-map`; `golden:alert-severity-views` |
 | [ALR-010](product/07-alerting.md#alr-010--create-alert-from-every-inspector) | Create alert from every Inspector | MUST | M-UI4 | T16 §4.17 a seed from the Inspector (series, entity, window, threshold; #527) and §5.1 `rules/prefill` (entity, SLO); §4.17 link kept on a board panel | `e2e:create-alert-from-inspector` |
-| [ALR-011](product/07-alerting.md#alr-011--live-backtest-with-draggable-threshold) | Live backtest with draggable threshold | MUST | M-UI4 | T16 §4.5 fetch once, simulate in the browser; burn windows from a lead, no fetch while it covers them (T16-041) | `bench:backtest-drag` (< 16 ms per change on (b)); `prop:alert-burn-twin`; `e2e:alert-drawer-burn` |
+| [ALR-011](product/07-alerting.md#alr-011--live-backtest-with-draggable-threshold) | Live backtest with draggable threshold | MUST | M-UI4 | T16 §4.5 fetch once, simulate in the browser; burn windows from a lead, no fetch while it covers them (T16-041); §4.5.1 recall and lead time from the incidents of §4.6.1 | `bench:backtest-drag` (< 16 ms per change on (b)); `prop:alert-burn-twin`; `e2e:alert-drawer-burn`; `itest:backtest-route` (real-source case) |
 | [ALR-012](product/07-alerting.md#alr-012--ai-suggestion-of-thresholds-and-windows) | AI suggestion of thresholds and windows | SHOULD | M-UI4 | — | — |
 | [ALR-013](product/07-alerting.md#alr-013--notification-preview) | Notification preview | MUST | M-UI4 | T16 §4.5 step 4, §5.1 `preview` with the real renderer | `itest:notification-preview-parity` |
 | [ALR-014](product/07-alerting.md#alr-014--blast-radius-for-entity-relative-templates) | Blast radius for entity-relative templates | MUST | M-UI4 | T16 §5.1 `rules/blast-radius` | `itest:template-blast-radius` |

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.35-rc · 2026-12-13 |
+| **Version** | 1.36-rc · 2026-12-14 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -558,6 +558,49 @@ AND kind = 'incident' RETURNING next - 1` in the same transaction as the insert,
 unique and its investigation is created with the same `n` (`INV-n`, IA-009). Numbers are never
 reused; a rolled-back transaction leaves no gap because the counter row update rolls back with it.
 
+*#678 (migration 29), as built:* the incident grouper's subset (T16 §4.6.1), five new empty tables
+with the RLS template; `investigations` and the T15 columns are not built yet.
+
+```sql
+CREATE TABLE org_sequences (org_id uuid NOT NULL REFERENCES orgs (id),
+  kind text NOT NULL CHECK (kind IN ('incident')), next bigint NOT NULL CHECK (next >= 1), PRIMARY KEY (org_id, kind));
+CREATE TABLE incidents (org_id uuid NOT NULL REFERENCES orgs (id), id uuid NOT NULL,
+  number bigint NOT NULL CHECK (number >= 1), title text NOT NULL CHECK (char_length(title) BETWEEN 1 AND 200),
+  severity text NOT NULL CHECK (severity IN ('SEV1','SEV2','SEV3','SEV4')),
+  status text NOT NULL CHECK (status IN ('open','resolved')), owner_team_id uuid,
+  opened_at timestamptz NOT NULL, last_onset_at timestamptz NOT NULL,   -- min / max member onset
+  last_activity_at timestamptz NOT NULL, resolved_at timestamptz,
+  CHECK ((status = 'resolved') = (resolved_at IS NOT NULL)),
+  PRIMARY KEY (org_id, id), UNIQUE (org_id, number));
+CREATE INDEX incidents_team_opened ON incidents (org_id, owner_team_id, opened_at);
+CREATE INDEX incidents_open ON incidents (org_id, last_activity_at) WHERE status = 'open';
+CREATE INDEX incidents_resolved ON incidents (org_id, resolved_at) WHERE status = 'resolved';
+CREATE TABLE incident_alerts (org_id uuid NOT NULL, incident_id uuid NOT NULL, rule_id uuid NOT NULL,
+  labels_hash bytea NOT NULL CHECK (octet_length(labels_hash) = 8),
+  entity_key text CHECK (entity_key <> ''),    -- the alert's entity_id label; null = none
+  joined_at timestamptz NOT NULL, last_enter_at timestamptz NOT NULL,  -- newest Enter applied
+  active boolean NOT NULL, left_at timestamptz, sticky boolean NOT NULL DEFAULT false,
+  CHECK (active = (left_at IS NULL)), PRIMARY KEY (org_id, incident_id, rule_id, labels_hash),
+  FOREIGN KEY (org_id, incident_id) REFERENCES incidents (org_id, id));
+CREATE INDEX incident_alerts_entity ON incident_alerts (org_id, entity_key, incident_id) WHERE entity_key IS NOT NULL;
+CREATE INDEX incident_alerts_active ON incident_alerts (org_id, rule_id) WHERE active;
+CREATE TABLE incident_grouper_state (org_id uuid PRIMARY KEY REFERENCES orgs (id),
+  after_id bigint NOT NULL CHECK (after_id >= 0), watermark timestamptz,   -- outbox cursor; null: nothing settled
+  fencing bigint NOT NULL, updated_at timestamptz NOT NULL,
+  failed_at timestamptz,      -- set by the outbox prune at its hard cap; cleared by the recovery
+  gap_until timestamptz);     -- history before it may be incomplete
+CREATE TABLE incident_grouper_pending (org_id uuid NOT NULL, event_id bigint NOT NULL,
+  at timestamptz NOT NULL, rule_id uuid NOT NULL, labels_hash bytea NOT NULL, body jsonb NOT NULL,
+  PRIMARY KEY (org_id, event_id));   -- events held until the watermark passes them
+```
+
+`pulsus_app` holds `SELECT, INSERT, UPDATE` on the first four and `SELECT, INSERT, DELETE` on
+`incident_grouper_pending`. Numbering as built is an upsert (`INSERT … VALUES (org, 'incident', 2)
+ON CONFLICT DO UPDATE SET next = next + 1 RETURNING next − 1`) in the grouper's fenced transaction,
+in the order it opens incidents. The outbox prune is bounded by `incident_grouper_state.after_id`
+(§4.6, `alert_events`). A schema-28 binary serves schema 29 (it never touches the tables; its prune
+ignores the cursor, harmless within the 7-day keep); no Down section (T11-012).
+
 ### 4.6 Alerting configuration and live state (store for [T16](T16-alert-evaluator.md))
 
 ```sql
@@ -689,7 +732,7 @@ CREATE TABLE alert_events (org_id uuid, id bigint GENERATED ALWAYS AS IDENTITY, 
   idem_key bytea NOT NULL,                     -- ADR-0073 §4; inserted ON CONFLICT DO NOTHING
   fencing bigint,                              -- the leader's or watchdog's token; null for human flag rows
   body jsonb, created_at timestamptz NOT NULL DEFAULT now(),
-  consumed_at timestamptz, PRIMARY KEY (org_id, id), UNIQUE (org_id, idem_key));  -- outbox, pruned after 7 d (T16 §4.8)
+  consumed_at timestamptz, PRIMARY KEY (org_id, id), UNIQUE (org_id, idem_key));  -- outbox, pruned after 7 d (T16 §4.8; bounded by the grouper's cursor, below)
 CREATE INDEX alert_events_pending ON alert_events (org_id, rule_id, id) WHERE consumed_at IS NULL;  -- #601
 -- alert_events.visible_at timestamptz (#601): the evaluator's pre-COMMIT stamp (ADR-0076)
 CREATE TABLE delivery_jobs (org_id uuid, id uuid, idem_key bytea NOT NULL, due_at timestamptz NOT NULL,
@@ -846,6 +889,15 @@ every replica's feed. `DeleteInstances` deletes only `state = 'normal'` rows (ne
 acked), so a stale ack bit no longer pins a row. Metadata only (T11-012): a constant default, a
 nullable column, new tables, invoker functions and triggers; a schema-22 binary fires both
 triggers with its upserts and never reads the new columns or tables.
+
+**#678 the outbox prune and the grouper's cursor** (migration 29, §4.5): the daily prune of
+consumed `alert_events` deletes a `transition` event only at or below
+`incident_grouper_state.after_id` (none while the organisation has no grouper row), or once the
+grouper is marked failed; other kinds as before. In the same organisation-bound transaction it
+first locks the grouper row (waiting for a grouper visit in flight) and, when a consumed transition
+event above the cursor was consumed more than 14 days ago (the 7-day keep plus 7 days), sets
+`failed_at` (inserting the row with cursor 0 when absent). The grouper's next visit recovers
+(T16 §4.6.1).
 
 **#574 Slack and email** (migration 16): `delivery_jobs.integration_kind text NOT NULL DEFAULT
 'webhook'` (the kind a job was enqueued for: written by every enqueue, returned by the claim; a
@@ -2007,3 +2059,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.32-rc | 2026-12-12 | #672: §4.9 the canonical YAML encoding (every kind): document order, `metadata.folder` the folder's uid, keys by UTF-16 code units, block layout, string escapes, numbers, null refused, plain or quoted keys; empty optional members omitted. No schema change |
 | 1.33-rc | 2026-12-13 | #682 (migration 28): §4.6 `alert_rules.eval_epoch`, the audits `alert_rule.import.create`, `.update` and `.restore`, a restore keeps the rule's id; T11-020 for native YAML the stateless dry run and digest, recomputed under lock at commit, no `import_jobs` row; §4.9 reading YAML back strictly |
 | 1.35-rc | 2026-12-13 | #667: Table 4.11a `eval_health` offers 90 days (no longer staged, no 422): the previous release (#641) counts every class in its alerting status |
+| 1.36-rc | 2026-12-14 | #678 (migration 29): §4.5 the incident tables as built (`org_sequences`, `incidents` with `last_onset_at` and the status CHECK, `incident_alerts` with `entity_key`, `last_enter_at`, `active` and `left_at`, `incident_grouper_state`, `incident_grouper_pending`; their indexes and grants; numbering by upsert in the grouper's fenced transaction); §4.6 the outbox prune bounded by the grouper's cursor, the lock and the 14-day `failed_at` mark |

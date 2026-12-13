@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.39-rc · 2026-12-13 |
+| **Version** | 1.40-rc · 2026-12-14 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -85,7 +85,7 @@ SCN-007).
 | [ALR-008](../product/07-alerting.md#alr-008--flapping-detection) | §4.4 T16-004; §4.16 flap counts | `prop:flapping-damping` |
 | [ALR-009](../product/07-alerting.md#alr-009--severity-maps-to-the-health-scale) | §4.4 T16-005 | `unit:severity-health-map`; `golden:alert-severity-views` |
 | [ALR-010](../product/07-alerting.md#alr-010--create-alert-from-every-inspector) | §4.17 a seed from the Inspector (series, entity, window, threshold; #527) and §5.1 `rules/prefill` (entity, SLO); §4.17 link kept on a board panel | `e2e:create-alert-from-inspector` |
-| [ALR-011](../product/07-alerting.md#alr-011--live-backtest-with-draggable-threshold) | §4.5 fetch once, simulate in the browser; burn windows from a lead, no fetch while it covers them (T16-041) | `bench:backtest-drag` (< 16 ms per change on (b)); `prop:alert-burn-twin`; `e2e:alert-drawer-burn` |
+| [ALR-011](../product/07-alerting.md#alr-011--live-backtest-with-draggable-threshold) | §4.5 fetch once, simulate in the browser; burn windows from a lead, no fetch while it covers them (T16-041); §4.5.1 recall and lead time from the incidents of §4.6.1 | `bench:backtest-drag` (< 16 ms per change on (b)); `prop:alert-burn-twin`; `e2e:alert-drawer-burn`; `itest:backtest-route` (real-source case) |
 | [ALR-013](../product/07-alerting.md#alr-013--notification-preview) | §4.5 step 4, §5.1 `preview` with the real renderer | `itest:notification-preview-parity` |
 | [ALR-014](../product/07-alerting.md#alr-014--blast-radius-for-entity-relative-templates) | §5.1 `rules/blast-radius` | `itest:template-blast-radius` |
 | [ALR-015](../product/07-alerting.md#alr-015--route-and-runbook-from-entity-ownership) | §5.1 prefill route from T12 ownership | `itest:route-from-owner-prefill` |
@@ -169,7 +169,7 @@ SCN-007).
 | [ALR-103](../product/07-alerting.md#alr-103--rules-as-code-one-format-for-both) | §5.3 export and import; [T11](T11-postgres-schema.md) §4.9, T11-019 | `unit:rule-yaml-canonical`; `itest:rule-yaml-roundtrip` |
 | [ALR-104](../product/07-alerting.md#alr-104--permissions-to-create-edit-and-link-rules) | §8 T16-036, T16-023 | `itest:rule-link-rbac` |
 | [AI-001](../product/06-ai-copilot.md#ai-001--rca-triggers) | §4.6 one `incident.created` per incident triggers auto-RCA (co-satisfies with T15 (draft)) | `e2e:one-rca-per-incident` |
-| [AI-039](../product/06-ai-copilot.md#ai-039--incident-grouping) | §4.6 incident grouping | `e2e:one-page-per-incident` |
+| [AI-039](../product/06-ai-copilot.md#ai-039--incident-grouping) | §4.6 incident grouping; §4.6.1 the store and fold as built (#678) | `e2e:one-page-per-incident`; `itest:incident-grouping`, `prop:incident-fold-batching` (#678) |
 | [IA-018](../product/02-information-architecture.md#ia-018--context-relevant-alert-count) | §4.15 `context_firing_count` (Context entity set + dependencies) | `e2e:context-alert-count` |
 | [ENT-002](../product/11-enterprise.md#ent-002--service-accounts) | §4.13 ack by service-account token audited as the SA | `itest:sa-token-ack` |
 | [ENT-017](../product/11-enterprise.md#ent-017--append-only-audit-log) | §4.13, §4.15 every ack, silence and callback action audited | `itest:audit-alert-actions` |
@@ -634,6 +634,14 @@ sends its series in order, then `{}` for the placeholder. The history comes from
 `core.IncidentSource` (implementations read only `rc.Org`'s rows) queried with the distinct
 `entity_id` values over `[from − 30 min, to]`, at most 1 000: `{available: false}` until incident
 grouping exists (§4.6, #678); no entity, `{available: true, incidents: []}` with no read.
+*#678:* the source is the `incidents` of §4.6.1, read in one snapshot transaction under RLS: the
+incidents with a member whose `entity_key` is one of the entities, overlapping `[from − 30 min, to]`
+(both ends inclusive; an open incident has no end), in start order, at most 1 000 (`truncated`
+beyond); each `{id, startMs = opened_at, endMs = resolved_at or null, entities}` with its members'
+distinct entities sorted. It answers `{available: false}` while the grouper is marked failed and for
+a window starting before its `gap_until` (§4.6.1, history there may be incomplete). History starts
+when grouping started (the retained outbox is grouped at the first visit); a window before that is
+`available: true`.
 
 **Tick inputs** mirror the evaluator's tick: with no series present and no instance yet, the
 placeholder is created with noSeries; with none present every instance gets noSeries; otherwise
@@ -714,7 +722,7 @@ Alerts are grouped into **incidents** before routing, so one page per incident (
    candidates = open incidents with last_activity ≥ now − 15 min
    for c in candidates:
      topo = min hops(e, c.entities) over dependency ∪ runs-on (T12), within 3
-     time = |onset(e) − c.onset| ≤ 10 min
+     time = onset(e) ∈ [c.start − 10 min, c.last_onset + 10 min]   (start = min onset; §4.6.1)
      origin = T15 stage-1 top candidate of c explains e (e ∈ explained set)
      score = 0.5·[origin] + 0.3·exp(−topo) + 0.2·[time]
    join the best candidate with score ≥ 0.45; else open a new incident
@@ -734,6 +742,53 @@ auto-RCA per incident (T15 (draft)).
 **MUST** — A human merge or split (List `M`/`U`, API) MUST set `incident_alerts.sticky`, and the
 grouper MUST NOT move a sticky alert, merge a human-split incident back, or split a human-merged
 one.
+
+#### 4.6.1 As built (#678)
+
+The grouper (`internal/alerting/incidents`) is a leader step after the evaluator and before the
+dispatcher, with or without delivery (T16-006). It stores incidents (T11 §4.5) and feeds the
+backtest (§4.5.1); routing by incident, merges, roles, the feed's rows and human merge and split are
+not built (follow-ups of #678).
+
+**Score as built.** `origin` is false (T15 is not built) and `hops` is a seam answering 0 for the
+same entity and "no path" otherwise. The time term is `at ∈ [start − 10 min, last onset + 10 min]`
+with start the earliest and last onset the latest member onset, so onsets **chain** (was
+|Δonset| ≤ 10 min against one onset). So an alert joins only an incident on its own `entity_id`
+whose onsets chain within 10 min; with no `entity_id` it scores at most 0.2 and opens its own. One
+hop scores at most 0.3·e⁻¹ + 0.2 ≈ 0.31 < 0.45, so the T12 graph alone changes no decision. Ties go
+to the earlier start, then the lower number.
+
+**Events.** An alert enters on `firing`, or `pending` at SEV1 or SEV2; it leaves on `normal`,
+`resolved` or `paused`; other states and human events (`actor` set) are ignored. An Enter of an
+active member moves its last Enter; one at or before the member's last leave in an incident only
+moves that incident's start; one after it re-enters the latest such incident that is open, or
+resolved within 15 min (reopened); otherwise the score decides. A Leave after the member's last
+Enter ends it, and the incident resolves at its latest member leave when none is active; an older
+Leave is ignored. Severity never lowers. Numbers come from `org_sequences` in state order (`INC-n`).
+
+**Watermark and late events.** Per organisation the grouper keeps an outbox cursor and a
+watermark. Events after the watermark are held (`incident_grouper_pending`); the watermark moves
+to newest − L after a full read of 1 000, else to now − L (L = 2 min, lease clock), and the held
+events at or before it fold in (time, Cut < Delete < Leave < Enter, rule, hash, id) order, so the
+result is independent of arrival order and batch splits within L (`prop:incident-fold-batching`).
+An event at or before the committed watermark is **late**: folded on its own, first; it may join or
+open an open incident but never touches a resolved one.
+
+**Deletions** are read from `alert_rules.deleted_at`: Enters at or after a rule's deletion D are
+dropped, and once the watermark reaches D every active member of the rule leaves at D, also on a
+visit with no events.
+
+**One fenced transaction** per organisation visit holds the state row `FOR UPDATE`, the fold, the
+held events, the numbers, the cursor and the watermark; a deposed leader writes nothing.
+
+**Prune and recovery.** The dispatcher's outbox prune keeps every consumed transition event above
+the grouper's cursor (none pruned before the first visit). One older than 14 days (the 7-day keep
+plus 7 days) marks the grouper failed (`failed_at`) and is pruned. The next visit recovers with a
+clean cut: open incidents end at `failed_at`; every live alert (firing, or pending at SEV1 or SEV2)
+enters afresh at its current episode's start, grouping only with the other fresh ones; nothing
+before is replayed (held events deleted, cursor to the highest outbox id, watermark now − L);
+`gap_until` = the recovery time; `failed_at` cleared. The history is unavailable while failed and
+for windows starting before `gap_until` (§4.5.1).
 
 ### 4.7 History in Postgres and virtual series
 
@@ -2189,6 +2244,7 @@ credentials.
 | 1.37-rc | 2026-12-13 | #673: §4.5 step 2 "within one frame" (clean workloads on (b) current within one frame of the handle's frame, none skipped; skipping only on noisy workloads, report-only; another value's result only as updating); §4.5.1 the sharded simulation (main thread up to 500 000 samples, else a pool of shard workers over shared or copied data, latest-wins runs keyed by rule, reuse on a threshold move, merged figures equal to one simulation, no silent fallback, the gap-keeping decimation); §4.17 the inline editor and promotion as built with the backtest chart (kinds, caption), handles, lanes, switcher and drag-to-create |
 | 1.38-rc | 2026-12-13 | #684 part 2: §4.5.1 the SLO burn lead as built: one lead query per data key on the ladder, grown only, debounced 400 ms; the backtest unsupported until the lead covers the longest window; per-shard score buffers reused across policies; the burn placeholder's presence of finite values |
 | 1.39-rc | 2026-12-13 | #627: §5.3 `createAlertRule` takes `paused` (one write: pause span, no pause audit), and the Idempotency-Key's request hash binds it (§5.1 too); §4.17 as built: the rule editor pins (both forms) through `…/links` with the link state from the answer, draws the drawer's backtest through one shared hook (30 d default, Fired lane only for linked rules, the preview for a condition the core cannot simulate), and Save paused |
+| 1.40-rc | 2026-12-14 | #678: new §4.6.1 (the grouper as built: `origin` false and the `hops` seam; the time term `at ∈ [start − 10 min, last onset + 10 min]` with chained onsets, was \|Δonset\| ≤ 10 min; entering and leaving states, re-entry and resolution; the watermark, L = 2 min, and late events; deletions in event time; one fenced visit; the outbox prune bounded by the cursor, the 14-day cap and the clean-cut recovery with `gap_until`); §4.5.1 the context's history from `incidents` and its unavailable states; §3 ALR-011 and AI-039 rows add `itest:backtest-route` (real-source case), `itest:incident-grouping` and `prop:incident-fold-batching` |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to
