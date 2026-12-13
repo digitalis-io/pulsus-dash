@@ -98,15 +98,21 @@ test.describe('bench:backtest-drag', () => {
       const lags: number[] = [];
       const lagMs: number[] = [];
       let coalesced = 0;
-      for (const c of probe.changes) {
-        const p = probe.paints.find((x) => x.key === c.key && x.frame >= c.frame);
+      // A sweep can come back to a value: a change is matched only to a paint of its key before the
+      // next change to the same key (else it was coalesced).
+      probe.changes.forEach((c, i) => {
+        const again = probe.changes.slice(i + 1).find((x) => x.key === c.key);
+        const p = probe.paints.find(
+          (x) =>
+            x.key === c.key && x.frame >= c.frame && (again === undefined || x.t < again.inputT),
+        );
         if (p === undefined) {
           coalesced++;
-          continue;
+          return;
         }
         lags.push(p.frame - c.frame);
         lagMs.push(p.t - c.inputT);
-      }
+      });
       const r = {
         workload: w.name,
         series: 500,

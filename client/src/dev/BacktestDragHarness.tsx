@@ -11,7 +11,14 @@
  *   another, each compared with the main thread's `figures(simulate())`; `data-parity` says
  *   whether every one was equal, `data-isolated` and `data-workers` how the pool ran.
  */
-import { useEffect, useMemo, useState, type JSX } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type JSX,
+} from 'react';
 import { useLocation } from 'react-router';
 import type { DataPanelSpec } from '../api/types';
 import { figures, type FiguresContext } from '../alerts/core/figures';
@@ -206,7 +213,11 @@ export function BacktestDragHarness(): JSX.Element {
     ],
     [rule, value],
   );
-  const ready = live !== null && engine?.status === 'ready';
+  const status = useSyncExternalStore(
+    useCallback((cb: () => void) => engine?.subscribe(cb) ?? (() => undefined), [engine]),
+    () => engine?.status ?? 'loading',
+  );
+  const ready = live !== null && status === 'ready';
   return (
     <main
       className={styles['harness']}

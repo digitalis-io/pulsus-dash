@@ -16,6 +16,7 @@
  * lane" lists each row's spans in the board's zone (at most 50 a row, then "and n more").
  */
 import {
+  memo,
   useCallback,
   useEffect,
   useId,
@@ -139,7 +140,6 @@ function leftScale(spec: VisSpec): AxisScale {
 
 export function BacktestChart(p: BacktestChartProps): JSX.Element {
   const { live, edits } = p;
-  const snap = useLive(live);
   // The chart's series of an engine: shown only while it is still that engine's.
   const [loaded, setLoaded] = useState<{
     readonly live: LiveSim;
@@ -147,7 +147,6 @@ export function BacktestChart(p: BacktestChartProps): JSX.Element {
   } | null>(null);
   const series = loaded !== null && loaded.live === live ? loaded.series : null;
   const [summary, setSummary] = useState<FrameSummary | null>(null);
-  const [announce, setAnnounce] = useState('');
 
   // The chart's series: decimated once per engine.
   useEffect(() => {
@@ -183,32 +182,14 @@ export function BacktestChart(p: BacktestChartProps): JSX.Element {
   );
   const scale = frame === null ? LINEAR : leftScale(frame.spec);
 
-  // One polite announcement 500 ms after the last change, once current; none during a drag.
-  const announced = useRef(0);
-  const firstFigures =
-    edits[0] === undefined ? null : (snap?.result?.figures.get(edits[0].id) ?? null);
-  const firedText =
-    firstFigures === null ? null : ta('alerts.backtest.fired', { n: firstFigures.fired });
-  useEffect(() => {
-    if (live === null || snap === null || !snap.allCurrent || snap.dragging || firedText === null) {
-      return undefined;
-    }
-    const at = live.lastChange();
-    if (at === 0 || at === announced.current) return undefined;
-    const id = setTimeout(
-      () => {
-        announced.current = at;
-        setAnnounce(firedText);
-      },
-      Math.max(0, at + 500 - performance.now()),
-    );
-    return () => {
-      clearTimeout(id);
-    };
-  }, [live, snap, firedText]);
-
-  const layer = (s: FrameSummary): ReactNode => (
-    <EditLayer summary={s} scale={scale} live={live} edits={edits} />
+  // Stable while the rules and the axis are: a result re-renders neither the chart nor its layer
+  // (only the lanes, the table and the figures read the results).
+  const layer = useCallback(
+    (s: FrameSummary): ReactNode => (
+      <EditLayer summary={s} scale={scale} live={live} edits={editsRef.current} />
+    ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the edits are read when their rules change
+    [scale, live, rulesKey],
   );
 
   return (
@@ -260,23 +241,15 @@ export function BacktestChart(p: BacktestChartProps): JSX.Element {
           />
         )}
       </div>
-      {live !== null && snap !== null && (
+      {live !== null && (
         <Lanes
           summary={summary}
-          snap={snap}
           live={live}
           edits={edits}
           {...(p.fired === undefined ? {} : { fired: p.fired })}
         />
       )}
-      <span
-        className={cx(styles['srOnly'])}
-        role="status"
-        aria-live="polite"
-        data-backtest-announce=""
-      >
-        {announce}
-      </span>
+      <Announcer live={live} edits={edits} />
     </section>
   );
 }
@@ -386,35 +359,85 @@ function wouldRow(e: BacktestEdit, f: Figures | undefined): LaneRow {
   };
 }
 
+/**
+ * One polite announcement of the first rule's figures 500 ms after the last change, once they are
+ * current; none during a drag. Its own component: a result renders only it, the lanes and the
+ * figures.
+ */
+function Announcer(p: {
+  readonly live: LiveSim | null;
+  readonly edits: readonly BacktestEdit[];
+}): JSX.Element {
+  const { live, edits } = p;
+  const snap = useLive(live);
+  const [announce, setAnnounce] = useState('');
+  const announced = useRef(0);
+  const first = edits[0];
+  const figures = first === undefined ? null : (snap?.result?.figures.get(first.id) ?? null);
+  const text = figures === null ? null : ta('alerts.backtest.fired', { n: figures.fired });
+  useEffect(() => {
+    if (live === null || snap === null || !snap.allCurrent || snap.dragging || text === null) {
+      return undefined;
+    }
+    const at = live.lastChange();
+    if (at === 0 || at === announced.current) return undefined;
+    const id = setTimeout(
+      () => {
+        announced.current = at;
+        setAnnounce(text);
+      },
+      Math.max(0, at + 500 - performance.now()),
+    );
+    return () => {
+      clearTimeout(id);
+    };
+  }, [live, snap, text]);
+  return (
+    <span
+      className={cx(styles['srOnly'])}
+      role="status"
+      aria-live="polite"
+      data-backtest-announce=""
+    >
+      {announce}
+    </span>
+  );
+}
+
 /** The lanes under the plot and their text table. */
 function Lanes(p: {
   readonly summary: FrameSummary | null;
-  readonly snap: LiveSnapshot;
   readonly live: LiveSim;
   readonly edits: readonly BacktestEdit[];
   readonly fired?: readonly AlertOverlaySpan[] | 'failed';
 }): JSX.Element {
-  const { summary, snap, edits, fired } = p;
+  const { summary, edits, fired } = p;
+  const snap = useLive(p.live);
   const tz = useTimeZone();
   const hatch = `bt-hatch-${useId().replace(/[^A-Za-z0-9_-]/g, '')}`;
   const host = useRef<HTMLDivElement>(null);
-  const rows: LaneRow[] = [];
-  if (fired !== undefined && fired !== 'failed') {
-    rows.push({
-      id: 'fired',
-      label: ta('alerts.backtest.firedRow'),
-      kind: 'fired',
-      state: 'failing',
-      spans: fired
-        .filter((s) => s.state === 'firing')
-        .map((s) => [s.from, s.to ?? Infinity] as const),
-      unknown: fired
-        .filter((s) => s.state === 'unknown')
-        .map((s) => [s.from, s.to ?? Infinity] as const),
-    });
-  }
-  for (const e of edits) rows.push(wouldRow(e, snap.result?.figures.get(e.id)));
-  const current = snap.allCurrent;
+  const result = snap?.result ?? null;
+  // Once per result (a freshness flip renders again with the same rows).
+  const rows = useMemo((): LaneRow[] => {
+    const out: LaneRow[] = [];
+    if (fired !== undefined && fired !== 'failed') {
+      out.push({
+        id: 'fired',
+        label: ta('alerts.backtest.firedRow'),
+        kind: 'fired',
+        state: 'failing',
+        spans: fired
+          .filter((s) => s.state === 'firing')
+          .map((s) => [s.from, s.to ?? Infinity] as const),
+        unknown: fired
+          .filter((s) => s.state === 'unknown')
+          .map((s) => [s.from, s.to ?? Infinity] as const),
+      });
+    }
+    for (const e of edits) out.push(wouldRow(e, result?.figures.get(e.id)));
+    return out;
+  }, [fired, edits, result]);
+  const current = snap?.allCurrent === true;
   useLayoutEffect(() => {
     if (host.current !== null) host.current.style.height = px(rows.length * LANE_PX);
   });
@@ -425,7 +448,6 @@ function Lanes(p: {
         ((Math.min(Math.max(t, summary.fromMs), summary.toMs) - summary.fromMs) /
           (summary.toMs - summary.fromMs)) *
           summary.plot.width;
-  const hm = (t: number): string => formatHourMinute(t, tz);
   return (
     <div className={cx(styles['laneBlock'])}>
       {fired === 'failed' && <p className={cx(styles['note'])}>{ta('alerts.backtest.firedOff')}</p>}
@@ -481,7 +503,7 @@ function Lanes(p: {
                   ))}
                 </>
               ) : (
-                <WouldPath row={r} x={x} hatch={hatch} />
+                <WouldPath row={r} summary={summary} hatch={hatch} />
               )}
             </g>
           ))}
@@ -494,54 +516,74 @@ function Lanes(p: {
           ))}
         </div>
       </div>
-      {current && (
-        <table className={cx(styles['srOnly'])} aria-label={ta('alerts.backtest.laneTable')}>
-          <caption>{ta('alerts.backtest.laneTable')}</caption>
-          <thead>
-            <tr>
-              <th scope="col">{ta('alerts.backtest.laneRow')}</th>
-              <th scope="col">{ta('alerts.backtest.laneFrom')}</th>
-              <th scope="col">{ta('alerts.backtest.laneTo')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.flatMap((r) => {
-              const spans = [...r.spans, ...(r.unknown ?? [])];
-              const shown = spans.slice(0, TABLE_ROWS).map(([a, b]) => (
-                <tr key={`${r.id}:${String(a)}`}>
-                  <td>{r.label}</td>
-                  <td>{hm(a)}</td>
-                  <td>{Number.isFinite(b) ? hm(b) : ''}</td>
-                </tr>
-              ));
-              if (spans.length > TABLE_ROWS) {
-                shown.push(
-                  <tr key={`${r.id}:more`}>
-                    <td colSpan={3}>
-                      {ta('alerts.backtest.more', { n: spans.length - TABLE_ROWS })}
-                    </td>
-                  </tr>,
-                );
-              }
-              return shown;
-            })}
-          </tbody>
-        </table>
-      )}
+      {/* Read only while current; built once per result, not per freshness flip. */}
+      <div hidden={!current}>
+        <LaneTable rows={rows} tz={tz} />
+      </div>
     </div>
   );
 }
 
+/** The lanes' text table "Alert lane": each row's spans (at most 50, then "and n more"). */
+const LaneTable = memo(function LaneTable(p: {
+  readonly rows: readonly LaneRow[];
+  readonly tz: string;
+}): JSX.Element {
+  const hm = (t: number): string => formatHourMinute(t, p.tz);
+  return (
+    <table className={cx(styles['srOnly'])} aria-label={ta('alerts.backtest.laneTable')}>
+      <caption>{ta('alerts.backtest.laneTable')}</caption>
+      <thead>
+        <tr>
+          <th scope="col">{ta('alerts.backtest.laneRow')}</th>
+          <th scope="col">{ta('alerts.backtest.laneFrom')}</th>
+          <th scope="col">{ta('alerts.backtest.laneTo')}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {p.rows.flatMap((r) => {
+          const spans = [...r.spans, ...(r.unknown ?? [])];
+          const shown = spans.slice(0, TABLE_ROWS).map(([a, b]) => (
+            <tr key={`${r.id}:${String(a)}`}>
+              <td>{r.label}</td>
+              <td>{hm(a)}</td>
+              <td>{Number.isFinite(b) ? hm(b) : ''}</td>
+            </tr>
+          ));
+          if (spans.length > TABLE_ROWS) {
+            shown.push(
+              <tr key={`${r.id}:more`}>
+                <td colSpan={3}>{ta('alerts.backtest.more', { n: spans.length - TABLE_ROWS })}</td>
+              </tr>,
+            );
+          }
+          return shown;
+        })}
+      </tbody>
+    </table>
+  );
+});
+
+/** The x of time t on the summary's plot (clamped to it); 0 without a summary. */
+function xOf(summary: FrameSummary | null, t: number): number {
+  if (summary === null || !(summary.toMs > summary.fromMs)) return 0;
+  const c = Math.min(Math.max(t, summary.fromMs), summary.toMs);
+  return (
+    summary.plot.x + ((c - summary.fromMs) / (summary.toMs - summary.fromMs)) * summary.plot.width
+  );
+}
+
 /** A would-fire row: its spans merged per pixel and its onsets at most once a pixel, via ref. */
-function WouldPath(p: {
+const WouldPath = memo(function WouldPath(p: {
   readonly row: LaneRow;
-  readonly x: (t: number) => number;
+  readonly summary: FrameSummary | null;
   readonly hatch: string;
 }): JSX.Element {
   const spans = useRef<SVGPathElement>(null);
   const onsets = useRef<SVGPathElement>(null);
-  const { row, x } = p;
+  const { row, summary } = p;
   useLayoutEffect(() => {
+    const x = (t: number): number => xOf(summary, t);
     const h = LANE_PX - 4;
     let d = '';
     let open: [number, number] | null = null;
@@ -570,7 +612,7 @@ function WouldPath(p: {
       m += `M${String(at - 2)} 0h4l-2 3Z`;
     }
     onsets.current?.setAttribute('d', m);
-  });
+  }, [row, summary]);
   return (
     <>
       <path
@@ -582,4 +624,4 @@ function WouldPath(p: {
       <path ref={onsets} className={cx(styles['onset'])} data-onsets="" />
     </>
   );
-}
+});
