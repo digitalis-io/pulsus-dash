@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -39,13 +40,14 @@ func (t *OrgTx) RuleSpecsAt(ctx context.Context, refs []core.EvalRuleRef) ([]cor
 	return out, nil
 }
 
-// RulePaused reads a live rule's pause flag now; false for a deleted or missing rule (#616).
-func (t *OrgTx) RulePaused(ctx context.Context, id uuid.UUID) (bool, error) {
-	p, err := t.q.RulePausedNow(ctx, dbgen.RulePausedNowParams{OrgID: pgUUID(t.org), ID: pgUUID(id)})
+// RuleTickState reads a rule's pause flag and evaluation epoch now (#616, #682): a deleted rule
+// is not paused (its epoch is read); a missing one is (false, 0).
+func (t *OrgTx) RuleTickState(ctx context.Context, id uuid.UUID) (bool, int64, error) {
+	r, err := t.q.RuleTickState(ctx, dbgen.RuleTickStateParams{OrgID: pgUUID(t.org), ID: pgUUID(id)})
 	if err != nil {
-		return false, fmt.Errorf("store: rule paused: %w", err)
+		return false, 0, fmt.Errorf("store: rule tick state: %w", err)
 	}
-	return p, nil
+	return r.Paused, r.Epoch, nil
 }
 
 // RuleEvalMarks reads last_eval_at of the given rules; a rule never evaluated is left out.
@@ -102,33 +104,41 @@ func (t *OrgTx) Instances(ctx context.Context, ids []uuid.UUID, fn func(core.Ins
 }
 
 // WriteEvalBatch writes one chunk of rule ticks in the caller's fenced transaction (T16-007). It
-// moves the marks first and writes the other rows only for the rules whose mark moved forward, so a
-// batch committed twice writes nothing the second time; it returns the instance keys it deleted
-// (an acked instance is never deleted) and the ids of the outbox events it inserted, which the
-// caller stamps visible last (StampEventsVisible).
-func (t *OrgTx) WriteEvalBatch(ctx context.Context, b core.EvalBatch) ([]core.InstanceKey, []int64, error) {
+// moves the marks first, each only forward and only while its rule's evaluation epoch is still the
+// one its tick read (#682), and writes the other rows only for the rules whose mark moved, so a
+// batch committed twice writes nothing the second time and a tick that began before a restore
+// writes nothing at all; it returns the instance keys it deleted (an acked instance is never
+// deleted), the ids of the outbox events it inserted, which the caller stamps visible last
+// (StampEventsVisible), and the rules whose mark did not move (stale: the caller reloads them).
+func (t *OrgTx) WriteEvalBatch(ctx context.Context, b core.EvalBatch) (deleted []core.InstanceKey, events []int64, stale []uuid.UUID, err error) {
 	if len(b.Marks) == 0 {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	mp := dbgen.MarkEvaluatedParams{}
 	for _, m := range b.Marks {
 		mp.Ids = append(mp.Ids, pgUUID(m.Rule))
 		mp.Ats = append(mp.Ats, stamp(m.At))
 		mp.Sts = append(mp.Sts, m.Status)
+		mp.Eps = append(mp.Eps, m.Epoch)
 	}
 	moved, err := t.q.MarkEvaluated(ctx, mp)
 	if err != nil {
-		return nil, nil, fmt.Errorf("store: mark evaluated: %w", err)
-	}
-	if len(moved) == 0 {
-		return nil, nil, nil
+		return nil, nil, nil, fmt.Errorf("store: mark evaluated: %w", err)
 	}
 	in := make(map[uuid.UUID]bool, len(moved))
 	for _, id := range moved {
 		in[uuid.UUID(id.Bytes)] = true
 	}
+	for _, m := range b.Marks {
+		if !in[m.Rule] && !slices.Contains(stale, m.Rule) {
+			stale = append(stale, m.Rule)
+		}
+	}
+	if len(moved) == 0 {
+		return nil, nil, stale, nil
+	}
 	if err := t.upsertInstances(ctx, b, in); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	var sp dbgen.SettlePauseSpansParams
 	for _, m := range b.Marks {
@@ -138,24 +148,22 @@ func (t *OrgTx) WriteEvalBatch(ctx context.Context, b core.EvalBatch) ([]core.In
 	}
 	if len(sp.Ids) > 0 {
 		if err := t.q.SettlePauseSpans(ctx, sp); err != nil {
-			return nil, nil, fmt.Errorf("store: settle pause spans: %w", err)
+			return nil, nil, nil, fmt.Errorf("store: settle pause spans: %w", err)
 		}
 	}
-	deleted, err := t.deleteInstances(ctx, b, in)
-	if err != nil {
-		return nil, nil, err
+	if deleted, err = t.deleteInstances(ctx, b, in); err != nil {
+		return nil, nil, nil, err
 	}
 	if err := t.insertTransitions(ctx, b, in); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	events, err := t.insertEvents(ctx, b, in)
-	if err != nil {
-		return nil, nil, err
+	if events, err = t.insertEvents(ctx, b, in); err != nil {
+		return nil, nil, nil, err
 	}
 	if err := t.upsertStats(ctx, b, in); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return deleted, events, nil
+	return deleted, events, stale, nil
 }
 
 func (t *OrgTx) upsertInstances(ctx context.Context, b core.EvalBatch, in map[uuid.UUID]bool) error {

@@ -35,7 +35,7 @@ func writeAckBatch(t *testing.T, d *Db, org core.OrgID, b core.EvalBatch) []core
 	var keys []core.InstanceKey
 	err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
 		var err error
-		keys, _, err = tx.WriteEvalBatch(ctx, b)
+		keys, _, _, err = tx.WriteEvalBatch(ctx, b)
 		return err
 	})
 	if err != nil {

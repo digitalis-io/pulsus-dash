@@ -626,6 +626,108 @@ export class ExportTooBroadError extends ApiError {
   }
 }
 
+/** What an import does with one document (#682 §3.5). */
+export type RuleImportAction = 'create' | 'update' | 'unchanged' | 'restore' | 'refused';
+
+/** Why an import refused a document (#682 §4.2), in the order the server checks them. */
+export type RuleImportReason =
+  | 'invalid'
+  | 'reservedUid'
+  | 'duplicateUid'
+  | 'unknownFolder'
+  | 'forbidden'
+  | 'managed'
+  | 'folderMove';
+
+/**
+ * One document of an import (`AlertRuleImportItem`, #682 §3.5): its 0-based index among the
+ * non-empty documents and first line, the uid and title it carries, its action, and when refused
+ * why; `boardMissing` are its links to no live board (saved unlinked). `version` is what a commit
+ * wrote.
+ */
+export interface RuleImportItem {
+  readonly index: number;
+  readonly line: number;
+  readonly uid?: string;
+  readonly title?: string;
+  readonly action: RuleImportAction;
+  readonly reason?: RuleImportReason;
+  readonly errors?: readonly { readonly pointer: string; readonly message_key: string }[];
+  readonly forbidden?: {
+    readonly permission: string;
+    readonly ownerTeam?: string;
+    readonly board?: string;
+    readonly pointer?: string;
+  };
+  readonly boardMissing?: readonly { readonly board: string; readonly panel: string }[];
+  readonly version?: number;
+}
+
+/**
+ * An import's report (`AlertRuleImportReport`, #682 §3.5): a dry run's, or a commit's; the
+ * `digest` a commit sends back; `committable` when nothing is refused.
+ */
+export interface RuleImportReport {
+  readonly dryRun: boolean;
+  readonly committable: boolean;
+  readonly digest: string;
+  readonly counts: {
+    readonly create: number;
+    readonly update: number;
+    readonly unchanged: number;
+    readonly restore: number;
+    readonly refused: number;
+  };
+  readonly items: readonly RuleImportItem[];
+}
+
+/**
+ * An import over its limits (#682 §3.5): `import.tooMany` (422 `too_broad`: `count` documents, at
+ * most `max`) or `import.tooLarge` (413: the body is over `max` bytes; `count` 0).
+ */
+export class ImportTooBroadError extends ApiError {
+  constructor(
+    readonly reason: 'import.tooMany' | 'import.tooLarge',
+    readonly count: number,
+    readonly max: number,
+    message = 'the import is too broad',
+  ) {
+    super('tooBroad', message);
+    this.name = 'ImportTooBroadError';
+  }
+}
+
+/** A commit whose rules changed since its dry run (409, hint `importChanged`): preview again. */
+export class ImportChangedError extends ApiError {
+  constructor(message = 'alert rule import changed since its dry run') {
+    super('conflict', message);
+    this.name = 'ImportChangedError';
+  }
+}
+
+/** A commit of a report with a refused item (422 `import.refused`); nothing was written. */
+export class ImportRefusedError extends ApiError {
+  constructor(
+    readonly report: RuleImportReport,
+    message = 'alert rule import refused',
+  ) {
+    super('invalid', message);
+    this.name = 'ImportRefusedError';
+  }
+}
+
+/** A body that is not YAML (400 `import.yaml.syntax`): the 0-based document and the line. */
+export class ImportSyntaxError extends ApiError {
+  constructor(
+    readonly document: number,
+    readonly line: number,
+    message = 'the file is not YAML',
+  ) {
+    super('invalid', message);
+    this.name = 'ImportSyntaxError';
+  }
+}
+
 /**
  * A detach's outcome (#530 §3.6): `saved` for a caller who may read the rule (200, the new head
  * and its ETag), `detached` for one who detached by board write alone (204, no rule).

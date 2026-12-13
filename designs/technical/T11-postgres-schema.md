@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.32-rc · 2026-12-12 |
+| **Version** | 1.33-rc · 2026-12-13 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -566,12 +566,19 @@ CREATE TABLE alert_rules (org_id uuid, id uuid, uid text, folder_id uuid, owner_
   title text NOT NULL,                        -- cache of the head spec's title (list and search, ALR-102)
   kind text, head_version int, etag bigint, paused bool, managed_by text, shard smallint NOT NULL,
   last_eval_at timestamptz, last_eval_status text,   -- missed-evaluation watchdog (T16 §4.2)
+  eval_epoch bigint NOT NULL DEFAULT 0,       -- migration 28 (#682): moved by a restore; a tick's mark
+                                              -- moves only at the epoch it read (T16 §4.17 Restore)
   PRIMARY KEY (org_id, id), UNIQUE (org_id, uid));
 CREATE INDEX ON alert_rules (shard, org_id);  -- shard = xxh3(id) mod 256; the leader loads rules via rules_for_eval() (below)
 CREATE TABLE alert_rule_versions (org_id uuid, rule_id uuid, version int, spec jsonb, schema_version int,
   content_hash bytea, author_kind text, author_id uuid, source text, created_at timestamptz,
   author_name text CHECK (author_name IS NULL OR char_length(author_name) BETWEEN 1 AND 200),  -- #530, migration 24
   PRIMARY KEY (org_id, rule_id, version));
+-- Every rule write appends one audit event: alert_rule.create, .update, .delete, .pause, .resume,
+-- .detach, .pin, .resync, and an import's alert_rule.import.create, .import.update and
+-- .import.restore (#682; versions with source 'import'). A restore brings a deleted rule back
+-- under its id (uids stay unique, deleted rules included): version n+1, paused, a new pause span,
+-- eval_epoch + 1; its instance rows are kept.
 -- spec: the canonical JSON of T16 §5.3 AlertRuleSpec (camelCase), schema_version 1 (#524 Part A);
 -- links are optional (ADR-0069): absent or [] is a standalone rule. Panels never hold rules.
 -- queries[].text is the raw query and vars, rate, planStepMs its planning inputs (ADR-0021,
@@ -1165,6 +1172,23 @@ hand-written encoder, never by a general YAML library, so its bytes are pinned:
 Empty optional members are omitted, as in the canonical JSON: a standalone rule has no `links` key
 (mockup 50's `links: []` is illustrative).
 
+**Reading YAML back** (#682; `internal/alerting/ruleyaml` `ParseStream`). An import reads a stream
+strictly: only what the encoder above writes, plus plain scalars a hand edit may leave.
+
+| YAML | Result |
+|---|---|
+| Empty document (`---` alone) | Skipped, not counted |
+| Root not a mapping; keys other than exactly `apiVersion` (`"dash.pulsus.io/v1"`), `kind` (`"AlertRule"`), `metadata` {`uid`, `folder`}, `spec` (a mapping) | `import.document.{notMapping,unknownKey,required,apiVersion,kind,type}` |
+| `metadata.uid` / `.folder` not matching `^[a-z0-9-]{1,40}$` (empty too) | `import.metadata.{uid,folder}.invalid`; never classified or written |
+| Alias, anchor, `<<` key, explicit tag, duplicate key, nesting past 64, non-scalar key | `import.yaml.{alias,anchor,merge,tag,duplicateKey,tooDeep,key}`; never expanded |
+| Key | The scalar's text, whatever tag it resolves to |
+| Mapping, sequence, string or date, `true`/`false`, null | Object, array, string of the text, boolean, `null` (which the spec refuses) |
+| Integer or float | Its text verbatim when it matches `^-?(0\|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$`, else `import.yaml.number` (`+1`, `.5`, `0x1F`, `.inf`) |
+
+Each refusal is at its JSON pointer from the document root, at most 50 per document; a body that is
+not YAML is refused whole with the 0-based document and line, and over 500 documents with their
+count.
+
 **Git sync** (M-UI6). Each repo binding is in `git_repos`, and the layout is
 `<path>/<kind>/<folder>/<uid>.yaml`. Three modes:
 
@@ -1204,7 +1228,9 @@ as `pulsus-dash import` CLI.
 #### T11-020 — Imports are dry-run first
 **MUST** — Every import MUST first produce an `import_jobs.report` with each item marked `mapped`,
 `approximated (note)` or `unmapped (fallback)`, and MUST commit nothing until the user accepts it.
-Imported alert rules MUST start paused.
+Imported alert rules MUST start paused. For native YAML (§4.9, #682) the report is the stateless
+dry run and its digest, recomputed under lock at commit (another digest: nothing written); no
+`import_jobs` row.
 
 **Existing dashboard JSON → Board** ([05](../product/05-visualisation-catalogue.md) §11):
 
@@ -1979,3 +2005,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.30-rc | 2026-12-09 | #527 (migration 26): §4.6 `alert_rule_batch_idempotency`, the keys of `POST …/rules/batch` (the batch hash, the rules' uids and the 201 answer, replayed verbatim for 24 h), a key live in at most one of the two key tables under `pg_advisory_xact_lock(org, key)`, both pruned by every keyed create and batch |
 | 1.31-rc | 2026-12-12 | #579 (migration 27): §4.6 `alert_rule_links.checked_board_version` and `checked_board_deleted` (the board head a row was computed from) and their CHECKs, validated by a follow-up; board create also recomputes; the link locks |
 | 1.32-rc | 2026-12-12 | #672: §4.9 the canonical YAML encoding (every kind): document order, `metadata.folder` the folder's uid, keys by UTF-16 code units, block layout, string escapes, numbers, null refused, plain or quoted keys; empty optional members omitted. No schema change |
+| 1.33-rc | 2026-12-13 | #682 (migration 28): §4.6 `alert_rules.eval_epoch`, the audits `alert_rule.import.create`, `.update` and `.restore`, a restore keeps the rule's id; T11-020 for native YAML the stateless dry run and digest, recomputed under lock at commit, no `import_jobs` row; §4.9 reading YAML back strictly |

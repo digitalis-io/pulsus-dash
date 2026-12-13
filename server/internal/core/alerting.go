@@ -97,6 +97,100 @@ type RuleExport struct {
 	Count int
 }
 
+// The rule import (#682, ALR-103, T11-020): a stream of part A's YAML documents is checked as a
+// save would check each (a dry run), then committed all or none under the dry run's digest.
+
+// MaxImportDocs is the most documents one import takes (#682 §3.2): past it the import is refused
+// with the count.
+const MaxImportDocs = MaxExportDocs
+
+// MaxImportBytes is the largest import body (T06-021: its own limit, not the 2 MiB of a save).
+const MaxImportBytes = 16 << 20
+
+// RuleImportAction is what an import does with one document.
+type RuleImportAction string
+
+// The import actions: a new rule, a new version of a live rule, nothing (the same content), a
+// deleted rule brought back under its id, or a refusal (Reason says why).
+const (
+	ImportCreate    RuleImportAction = "create"
+	ImportUpdate    RuleImportAction = "update"
+	ImportUnchanged RuleImportAction = "unchanged"
+	ImportRestore   RuleImportAction = "restore"
+	ImportRefused   RuleImportAction = "refused"
+)
+
+// RuleImportReason is why an import refused a document.
+type RuleImportReason string
+
+// The refusal reasons (#682 §4.2), in the order they are checked.
+const (
+	ImportInvalid       RuleImportReason = "invalid"
+	ImportReservedUID   RuleImportReason = "reservedUid"
+	ImportDuplicateUID  RuleImportReason = "duplicateUid"
+	ImportUnknownFolder RuleImportReason = "unknownFolder"
+	ImportForbidden     RuleImportReason = "forbidden"
+	ImportManaged       RuleImportReason = "managed"
+	ImportFolderMove    RuleImportReason = "folderMove"
+)
+
+// RuleLinkRef is one link of a rule: its board and panel.
+type RuleLinkRef struct{ Board, Panel string }
+
+// RuleImportItem is one document of an import: its 0-based Index among the non-empty documents,
+// its first Line, the uid and title it carries, and what the import does with it. Errors are set
+// for an invalid document, Forbidden for a forbidden one; BoardMissing lists the links to no live
+// board, in spec order (they are saved unlinked, boardMissing). Version is the version a commit
+// wrote (0 when it wrote none).
+type RuleImportItem struct {
+	Index, Line  int
+	UID, Title   string
+	Action       RuleImportAction
+	Reason       RuleImportReason
+	Errors       []FieldIssue
+	Forbidden    *ForbiddenError
+	BoardMissing []RuleLinkRef
+	Version      int64
+}
+
+// RuleImportReport is an import's answer: Committable when no item is refused, and the Digest a
+// commit must send back (sha256:<hex> over the items as classified).
+type RuleImportReport struct {
+	DryRun, Committable bool
+	Digest              string
+	Items               []RuleImportItem
+}
+
+// RuleImportRequest is an import's mode: a dry run, or a commit with its dry run's Digest.
+type RuleImportRequest struct {
+	DryRun bool
+	Digest string
+}
+
+// ImportSyntaxError is a body that is not YAML: the 0-based non-empty Document and the 1-based
+// Line where reading stopped (400 import.yaml.syntax).
+type ImportSyntaxError struct {
+	Document, Line int
+	Msg            string
+}
+
+func (e *ImportSyntaxError) Error() string { return "import: YAML syntax: " + e.Msg }
+
+// ImportTooManyError is a body of more than MaxImportDocs documents (422 too_broad), Count of them.
+type ImportTooManyError struct{ Count int }
+
+func (e *ImportTooManyError) Error() string { return "import: too many documents" }
+
+// ErrImportChanged is a commit whose items, recomputed under lock, are not its dry run's (409
+// conflict, hint reason importChanged); nothing is written.
+var ErrImportChanged = errors.New("alert rule import changed since its dry run")
+
+// ImportRefusedError is a commit of a report with a refused item (422 invalid, hint reason
+// import.refused, with the report); nothing is written.
+type ImportRefusedError struct{ Report RuleImportReport }
+
+func (e *ImportRefusedError) Error() string { return "alert rule import refused" }
+
 // RuleFacets are the counts of the list's link values over the rules matching every filter but
 // link, states and the cursor (ALR-102): Unlinked and Drifted count the rules with at least one
 // link in that state (subsets of Linked, #579).
@@ -330,6 +424,12 @@ type AlertRules interface {
 	// head specs, read in one snapshot (#672 §4.2): by uid, or only their count past the cap. A
 	// restricted data scope is ErrScopeDenied.
 	ExportRules(ctx context.Context, rc *RequestCtx, f RuleFilter) (RuleExport, error)
+	// ImportRules checks a YAML stream of rules (#682): a dry run reports what a commit would do
+	// and its digest; a commit with that digest writes every document's action in one transaction,
+	// all or none (ErrImportChanged when the items changed, *ImportRefusedError when one is
+	// refused). New and restored rules start paused (T11-020). A restricted data scope is
+	// ErrScopeDenied.
+	ImportRules(ctx context.Context, rc *RequestCtx, body []byte, req RuleImportRequest) (RuleImportReport, error)
 }
 
 // RulePin is a pin's request (ALR-101, #579): link the rule to Board's existing Panel with Refs, or
@@ -434,6 +534,9 @@ type EvalMark struct {
 	Rule   uuid.UUID
 	At     time.Time
 	Status string
+	// Epoch is the rule's eval_epoch as the tick started (#682): the mark moves only while the
+	// rule's epoch is still it (a restore bumps it); -1 skips the check (the unit fakes).
+	Epoch int64
 	// Settle reports that the tick ran unpaused and left no instance Paused or awaiting damping
 	// confirmation: it settles the rule's resumed pause spans (#616).
 	Settle bool

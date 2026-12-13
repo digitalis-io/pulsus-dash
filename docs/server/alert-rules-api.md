@@ -142,6 +142,7 @@ states current; the table, the lock order and the sweeper are in
 | `GET /api/dash/v1/alerting/rule-filter-options?field&q&limit&cursor` | 200 `RuleFilterOptions`: the boards, teams or folders of the readable rules ([below](#filter-options)) |
 | `POST /api/dash/v1/alerting/rules`, optionally with `Idempotency-Key` | 201 `AlertRule` with `ETag` and `Location` (and `Idempotent-Replayed: true` on a replay, [below](#idempotent-create)) |
 | `GET …/rules/export?q&link&board&team&folder&kind&severity&state` | 200 `application/yaml`: the readable rules the filters match as one canonical YAML stream ([below](#export-and-the-managed-lock)) |
+| `POST …/rules/import?dryRun=true\|false[&digest=sha256:<hex>]`, body `application/yaml` | 200 `AlertRuleImportReport`: a dry run's report and digest, or what a commit wrote, all or none ([below](#import-and-restore)) |
 | `POST …/rules/batch`, optionally with `Idempotency-Key` | 201 `{rules}` in request order, no `ETag` or `Location` (and `Idempotent-Replayed: true` on a replay): 1 to 8 rules all or none ([below](#batch-create)) |
 | `GET …/rules/{uid}` | 200 `AlertRule` with `ETag`; 404 when the caller cannot read it ([below](#reading-a-rule)) |
 | `PUT …/rules/{uid}` with `If-Match` | 200 `{rule, changed}` with `ETag` |
@@ -507,7 +508,7 @@ The body is `AlertRuleBatch`, `{"rules": [{"spec": …}, …]}`, each item an `A
 
 Rules as code (#672, ALR-103, T11 §4.9): the export writes rules as YAML documents, and a rule
 managed from its source refuses every write of this API. Import and the restore of a deleted uid
-are #682.
+(#682) are [below](#import-and-restore).
 
 **Export.** `GET …/rules/export` takes the list's filters with the list's checks, in the list's
 order (`q`, `link`, `board`, `team`, `folder`, `kind`, `severity`, `state`; the first bad one is 400
@@ -590,20 +591,115 @@ write permissions and the ETag:
 A caller who cannot read the rule gets 404 before the managed check, so `managed` tells them
 nothing (T16-036). `managed_by` is never set through this API.
 
+## Import and restore
+
+Rules as code, part B (#682, ALR-103, T11-020): `POST …/rules/import` reads a stream of the
+export's documents back and writes them, all or none, after a dry run the caller has seen. It needs
+`alert.rule.write`, plus the save's permissions per document; a restricted data scope is 403
+`scope_denied`.
+
+**The request.** The body is `Content-Type: application/yaml` (else 415), at most 16 MiB (the
+route's own limit, not the 2 MiB of the other bodies: 413 with `hint` `{reason: "import.tooLarge",
+maxBytes: 16777216}`). The query is `dryRun=true` or `dryRun=false` (anything else 400
+`rules.dryRun.invalid`) and, for a commit, `digest`, the dry run's `sha256:<64 hex>` (missing: 400
+`rules.digest.required`; malformed, also on a dry run: 400 `rules.digest.invalid`).
+
+**Reading the YAML** (`ruleyaml.ParseStream`, [T11](../../designs/technical/T11-postgres-schema.md)
+§4.9). Strict: only what the export writes, plus plain scalars a hand edit may leave (`for: 5m` is
+the string `"5m"`, `value: 10` the number 10, `on` the string `"on"`). Empty documents are skipped.
+
+| In a document | Refusal (at its pointer from the document root) |
+|---|---|
+| Root not a mapping; a key other than `apiVersion`, `kind`, `metadata`, `spec`; one missing; `apiVersion` not `"dash.pulsus.io/v1"`; `kind` not `"AlertRule"`; a member of the wrong type | `import.document.{notMapping,unknownKey,required,apiVersion,kind,type}` |
+| `metadata.uid` or `metadata.folder` not matching `^[a-z0-9-]{1,40}$` (empty too) | `import.metadata.{uid,folder}.invalid` |
+| An alias, anchor, `<<` merge key, explicit tag (`!!str`, `!foo`), duplicate key, nesting past 64, a key that is not a scalar | `import.yaml.{alias,anchor,merge,tag,duplicateKey,tooDeep,key}` (never expanded) |
+| A number outside JSON's grammar (`+1`, `.5`, `0x1F`, `.inf`) | `import.yaml.number` |
+
+At most 50 refusals per document. A body that is not YAML at all is 400 with `hint` `{reason:
+"import.yaml.syntax", document, line}` (the 0-based non-empty document and the line where reading
+stopped); more than 500 documents is 422 `too_broad` `{reason: "import.tooMany", count, max: 500}`.
+
+**Classifying.** Each document's spec is checked as a save checks it (`rule.*` refusals at
+`/spec/…`), then the first of these answers, in order:
+
+| # | Check | Item |
+|---|---|---|
+| 1 | Parse, envelope or spec refusals | `refused` `invalid` with `errors` |
+| 2 | uid `export` (the export's path) | `refused` `reservedUid` |
+| 3 | The uid of an earlier document | `refused` `duplicateUid` |
+| 4 | No folder with `metadata.folder` (`root` is made by a commit) | `refused` `unknownFolder` |
+| 5 | A rule with the uid the caller cannot read (`alert.rule.read` on it as the row shows it, deleted or not) | Treated as no rule: never decoded, locked or checked further, the item and digest those of an unused uid (T16-036); a commit then meets the row and answers 409 `importChanged` |
+| 6 | Write on the rule (and on the document's team when it changes); with no rule, write on the document's team | `refused` `forbidden` with `forbidden` `{permission, ownerTeam}` |
+| 7 | `board.read` on each link added or changed against the rule's head (none for a deleted rule) | `refused` `forbidden` with `{permission: "board.read", board, pointer: "/spec/links/<i>/board"}` |
+| 8 | The rule is managed from its source (T11-019), whatever the change | `refused` `managed` |
+| 9 | A `tenant` that names no binding | `refused` `invalid` (`/spec/tenant rule.tenant.unknown`) |
+| 10 | The rule lives in another folder (moves are not imported) | `refused` `folderMove` |
+| 11 | — | `create` (no rule), `restore` (a deleted rule), `unchanged` (the same content hash), else `update` |
+
+`boardMissing` on an item lists its links to no live board, in spec order: they are saved
+`unlinked · boardMissing` and the rule list shows that reason.
+
+**The report.** `AlertRuleImportReport` `{dryRun, committable, digest, counts: {create, update,
+unchanged, restore, refused}, items}`; an item is `{index, line, action}` and, when set, `uid`,
+`title`, `reason`, `errors` (`{pointer, message_key}`), `forbidden`, `boardMissing` (`{board,
+panel}`) and `version` (what a commit wrote). `committable` is true when nothing is refused. The
+`digest` is `sha256:` and the hex SHA-256 of the JSON array of the items in document order, each
+`{i, u, a, r, h, f, b, m}`: index, uid, action, reason, the document's content hash (empty for an
+invalid one), folder, the rule's ETag (0 for none or a rule the caller cannot read) and the missing
+links as `board/panel`. A dry run reads in one `READ ONLY` snapshot and writes nothing.
+
+**The commit.** In one transaction, with a 5 s statement timeout under a 60 s deadline (past it, or
+on a store or authoriser error, or a head saved by a newer server, 503):
+
+1. Ensure the root folder; take a `pg_advisory_xact_lock` on (organisation, uid) for each document
+   uid, one statement each in byte order (two imports of the same new uids serialise and never
+   deadlock).
+2. Read the rules with those uids, drop the ones the caller cannot read, then lock the rest
+   `FOR UPDATE … SKIP LOCKED`, never waiting: a row another transaction holds is tried again twice,
+   100 ms apart; one still held, or one no longer readable once locked (its owner moved
+   meanwhile), is 409 `conflict` with `hint.reason` `importChanged`, the same answer as an unused uid
+   another create took meanwhile.
+3. Take the link locks of every document's links and every locked head's links, then classify
+   again. Another digest is 409 `importChanged`; a refused item is 422 `invalid` with `hint.reason`
+   `import.refused` and the recomputed `report` beside the error.
+4. Write each item in document order, with source `import` and one audit event each:
+   `create` inserts the rule under its uid, in its folder, **paused** with an open pause span, at
+   version 1 (`alert_rule.import.create`); `update` writes version n+1, the pause flag unchanged
+   (`alert_rule.import.update`); `restore` writes version n+1 whatever the content and brings the
+   deleted rule back under the same id, **paused** with a new pause span, its ETag and
+   `eval_epoch` moved (`alert_rule.import.restore`); `unchanged` writes nothing. Each written rule
+   notifies `dash_alerting_rules` at commit.
+
+Any error rolls everything back; a disconnect cancels the statements. The service logs
+`alert rules imported` with `dry_run`, the counts and `request_id`. The static `/import` is routed
+before `/{uid}`.
+
+**Restore and the evaluator** (T16 §4.17 Restore, migration 28). A restore keeps the rule's id and
+its instance rows. `alert_rules.eval_epoch` fences ticks: each tick reads the rule's pause flag and
+epoch as it starts (`RuleTickState`), its mark carries the epoch, and `MarkEvaluated` moves a mark
+only while the rule's epoch is still the one the tick read. A tick that began before the restore
+committed therefore writes nothing (mark, instances, transitions or events); the evaluator drops
+its result, reloads the rule, and the rule's next tick is `Paused`, with no query. Alerts of a
+deleted rule were resolved at `deleted_at` if a deadline saw the deletion; otherwise the restore's
+pause holds them (#616).
+
 ## Errors
 
 | Status | When |
 |---|---|
-| 400 `invalid` "invalid request" | the envelope: not one JSON object `{"spec": …}` (`rule.json.*` at body pointers such as `/x`), a malformed body (`"" rule.text.malformed`); a list or versions parameter (`rules.{q,link,board,team,folder,kind,severity,state,limit,cursor,before}.invalid`) or a filter options parameter (`rules.options.{field,q,limit,cursor}.invalid`) |
+| 400 `invalid` "invalid request" | the envelope: not one JSON object `{"spec": …}` (`rule.json.*` at body pointers such as `/x`), a malformed body (`"" rule.text.malformed`); a list or versions parameter (`rules.{q,link,board,team,folder,kind,severity,state,limit,cursor,before}.invalid`) or a filter options parameter (`rules.options.{field,q,limit,cursor}.invalid`); an import's query (`/dryRun rules.dryRun.invalid`, `/digest rules.digest.required`, `/digest rules.digest.invalid`) |
 | 400 `invalid` "invalid Idempotency-Key" | the create's `Idempotency-Key` is empty, sent twice, longer than 255 or outside U+0021 to U+007E (`hint.reason` `idempotency_key_invalid`) |
 | 400 `invalid` "invalid alert rule" | the spec, with `fields` relative to the spec (`/title rule.text.nul`, `/links/1 rule.links.duplicate`, `/tenant rule.tenant.unknown`); on the batch route under `/rules/<i>/spec`, and the batch's count `/rules rule.batch.count` |
 | 403 `scope_denied` | the data scope does not cover the queries |
 | 403 `forbidden` | a missing permission (#530): `hint.reason` the permission, `hint.request_access` `{owner_team}` or `{board}`, and a link's board at `/spec/links/<i>/board` `rule.links.board.forbidden` (on the batch route `/rules/<i>/spec/links/<j>/board`) ([Authorization](authorization.md#404-or-403)); a create or batch replayed for its key whose rule the caller cannot read (`hint.reason` `idempotency_replay_forbidden`, no rule data, #527) |
 | 404 `not_found` | no live rule with the uid in the organisation, a rule the caller cannot read, or no such version; on the detach route, also a link not on the head and every refusal of a caller who cannot read the rule ("alert rule link not found") |
-| 409 `conflict` | a stale `If-Match`, with the current rule; a save, delete, pause, resume, pin, detach or re-sync of a rule managed from its source (`hint.reason` `managed`, no `current`, #672); a re-sync of an unlinked link (`hint.reason` `unlinked`) or of a drifted one whose board moved from `expect` (`hint.reason` `panelChanged`, nothing written) |
-| 422 `too_broad` | an export over 500 rules (`hint.reason` `export.tooMany`) or 16 MiB (`export.tooLarge`), with `count` |
+| 409 `conflict` | an import commit whose items changed since its dry run, a target row held, or a uid taken meanwhile (`hint.reason` `importChanged`, nothing written, #682); a stale `If-Match`, with the current rule; a save, delete, pause, resume, pin, detach or re-sync of a rule managed from its source (`hint.reason` `managed`, no `current`, #672); a re-sync of an unlinked link (`hint.reason` `unlinked`) or of a drifted one whose board moved from `expect` (`hint.reason` `panelChanged`, nothing written) |
+| 422 `too_broad` | an export over 500 rules (`hint.reason` `export.tooMany`) or 16 MiB (`export.tooLarge`), with `count`; an import of more than 500 documents (`import.tooMany`, `count`, `max`) |
+| 422 `invalid` | an import commit with a refused item (`hint.reason` `import.refused`), with `report` |
+| 400 `invalid` "the import is not YAML" | `hint.reason` `import.yaml.syntax` with `document` and `line` |
+| 415 | an import whose body is not `application/yaml` |
 | 422 `conflict` | a create's or batch's `Idempotency-Key` was used in the last 24 hours with another request, or the other route holds it live (`hint.reason` `idempotency_key_reused`) |
-| 413 | a body over 2 MiB |
+| 413 | a body over 2 MiB; an import over 16 MiB (`hint.reason` `import.tooLarge`, `maxBytes`) |
 | 428 | `If-Match` missing on `PUT`, `DELETE`, pause or resume, or on a detach by a caller who can read the rule |
 | 503 `unavailable` | the configuration store or the authoriser failed, or the rule was saved by a newer server version ("alert rule saved by a newer server version"; nothing is written) |
 
@@ -644,6 +740,8 @@ Cancelling the request rolls back.
   per batch.
 - Integers are exact up to 2^53 − 1 on both sides.
 - An export answers at most 500 rules and 16 MiB, in at most 20 s (#672).
+- An import takes at most 500 documents and 16 MiB, 50 refusals per document, nesting to 64, and
+  runs in at most 60 s, each statement 5 s (#682).
 
 ## Later parts
 
@@ -670,8 +768,13 @@ the backtest is #627 and #673, the incident source #678.
 and list items, and the managed lock on save, delete, pause and resume
 ([above](#export-and-the-managed-lock)).
 
+**Shipped with #682.** The [import](#import-and-restore) with its dry run, digest and all-or-none
+commit, restore under the same id and the evaluation epoch (migration 28), and the Rules room's
+import dialog ([client alerts](../client/alerts.md#import-682)).
+
 **Still to come.** The anomaly and SLO conditions and the fan-out label check against the answer (#525; the
-bound variables, All and the `rule.fanout.partialUse` check are built); import and restore (#682);
+bound variables, All and the `rule.fanout.partialUse` check are built); folder moves and foreign
+importers;
 Git sync, Terraform and Propose change (M-UI6); roles, grants and teams behind the seam, sign-in and
 service accounts (#391, #392, #393, #60). Evaluation is built: the [alerting leader](alerting-leader.md) (#568), the
 [evaluator loop](alert-evaluator.md) (#569) and the [PulsusDB query source](alert-query-source.md)
@@ -724,7 +827,14 @@ byte for byte, read back losslessly, the stream's order, a null refused; TS
 (`gateway/alertrules_export_test.go`), `TestRuleJSONManagedFolder`, the export itests
 (`rules/export_itest_test.go`: filters and order, readable rules only, the cap, scope and board) and
 the managed lock (`rules/managed_itest_test.go`; `gateway/rulemanaged_itest_test.go`: every write
-route's 409 over HTTP); `TestAlertLinkDenied` (the read
+route's 409 over HTTP); import and restore (#682): `TestParseFixtures`, `TestParseStrict`,
+`TestParseStreamShape` (`ruleyaml/parse_test.go`), `TestImportRoute`, `TestImportRouteRefusals`
+(`gateway/alertrules_import_test.go`), the import itests (`rules/import_itest_test.go`: the dry run
+writes nothing, the commit, all or none, a changed import, opposing orders, unreadable rules as
+unused uids, the refusals, `boardMissing`, a restore keeping its instances, an owner change between
+the check and the lock), `itest:rule-yaml-roundtrip` (`gateway/ruleimport_itest_test.go`),
+`TestRestoreFencesInFlightTick` (`eval/retention_itest_test.go`) and `TestRestoredRuleHeldAsPaused`
+(`dispatch/pause_itest_test.go`); `TestAlertLinkDenied` (the read
 gate on the read and on the push link, `alertlink_test.go`); `TestDetachRouteUnit` and
 `itest:rule-link-rbac` (`rulelinkrbac_itest_test.go`, [Authorization](authorization.md#tests)); `itest:rule-store`
 (`server/internal/alerting/rules/rules_itest_test.go`, PostgreSQL 15 and 16) and
@@ -758,14 +868,15 @@ readable set that stalls past the 5 s deadline answers 503 without items); `Test
 
 ## Designs
 
-ALR-005, ALR-011 (the backtest routes), ALR-046, ALR-088, ALR-090 (the batch), ALR-099 (the preview), ALR-102, ALR-103 (export and the
-managed lock) in
+ALR-005, ALR-011 (the backtest routes), ALR-046, ALR-088, ALR-090 (the batch), ALR-099 (the preview), ALR-102, ALR-103 (export, the
+managed lock and import) in
 [07](../../designs/product/07-alerting.md);
 T16-010 (the backtest class), T16-031, T16-032 (hash and rows), T16-036 (the data-scope part; the options' read and board
 checks), §4.5 (the backtest) and the §5.1 and §5.3 routes in
 [T16](../../designs/technical/T16-alert-evaluator.md); T11-002, T11-003, T11-005, T11-006,
-T11-017, T11-019, T11-024 and §4.9 (the canonical YAML) in [T11](../../designs/technical/T11-postgres-schema.md); T06-023 (declaration)
-in [T06](../../designs/technical/T06-bff-architecture.md);
+T11-017, T11-019, T11-020 (the dry run), T11-024 and §4.9 (the canonical YAML and reading it back)
+in [T11](../../designs/technical/T11-postgres-schema.md); T16 §4.17 Restore (the epoch fence); T06-021
+(the import's body limit) and T06-023 (declaration) in [T06](../../designs/technical/T06-bff-architecture.md);
 [ADR-0069](../../designs/adr/0069-alert-rules-own-their-queries-and-links.md),
 [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md),
 [ADR-0012](../../designs/adr/0012-derived-state-in-postgres.md),

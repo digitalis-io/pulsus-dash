@@ -111,6 +111,7 @@ import type {
   BoardAlertOverlays,
   ContactPointPage,
   PreviewDraft,
+  RuleImportReport,
   RuleListRequest,
   RuleFilterOptionPage,
   RuleOptionField,
@@ -1114,6 +1115,15 @@ export class StubApi implements Api {
   ): Promise<string> {
     const r = await this.rules();
     return settle(() => r.export(req), signal);
+  }
+
+  async importAlertRules(
+    yaml: string,
+    opts: { readonly dryRun: true } | { readonly dryRun: false; readonly digest: string },
+    signal?: AbortSignal,
+  ): Promise<RuleImportReport> {
+    const r = await this.rules();
+    return settle(() => r.importReport(yaml, opts.dryRun), signal);
   }
 
   async ruleFilterOptions(

@@ -180,7 +180,7 @@ A paused rule runs no query: every known instance gets `paused`. Each instance i
 `alert_rules.paused` and notify `dash_alerting_rules` at commit. The cache refresh gives the rule
 a fresh `Rule` with the new flag (no new version, no reload of its state), but a tick does not wait
 for it: each tick reads the rule's flag itself as it starts, in its own short organisation-bound
-transaction (`RulePaused`, at most 2 s), so a pause or resume committed before a due tick is
+transaction (`RuleTickState`, at most 2 s; with the rule's `eval_epoch`, below), so a pause or resume committed before a due tick is
 honoured even while the debounced refresh is still pending, and so is a tick queued with an older
 snapshot. A failed read skips the tick: no query runs, nothing is written, the tick stays due and
 runs again on a pass at least 1 s later (`alerting_pause_read_failed`). So:
@@ -201,7 +201,7 @@ One rule tick writes these rows in its chunk's fenced transaction (T16-006, T16-
 
 | Row | When |
 |---|---|
-| `alert_rules.last_eval_at`, `last_eval_status` (`ok`, `error`, `noData`) | always; it moves forward only, and the other rows are written only for the rules whose mark moved. A tick that ran unpaused and left no instance Paused or awaiting damping confirmation settles the rule's resumed pause spans (`rule_pause_spans.settled_at`, #616) |
+| `alert_rules.last_eval_at`, `last_eval_status` (`ok`, `error`, `noData`) | always; it moves forward only, and only while the rule's `eval_epoch` is the one the tick read as it started (#682: a restore moves it); the other rows are written only for the rules whose mark moved, and a rule whose mark did not move (`stale`) has its result dropped and is reloaded before it runs again ([restore](alert-rules-api.md#import-and-restore)). A tick that ran unpaused and left no instance Paused or awaiting damping confirmation settles the rule's resumed pause spans (`rule_pause_spans.settled_at`, #616) |
 | `alert_instances` upsert | the instance has a record, any state field other than `lastEval` changed, it is new, its `idle_since` moved, or this is its checkpoint tick |
 | `alert_transitions` | each record with `History`: kind `state` when from ≠ to, else `flag`; `from_since` is the instance's last transitions row time |
 | `alert_events` | each record with `Outbox`: kind `transition` when from ≠ to, else `flag`; `ON CONFLICT (org_id, idem_key) DO NOTHING` |

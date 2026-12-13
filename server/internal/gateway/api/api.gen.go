@@ -395,6 +395,33 @@ func (e AlertOverlaySpanState) Valid() bool {
 	}
 }
 
+// Defines values for AlertRuleImportItemAction.
+const (
+	AlertRuleImportItemActionCreate    AlertRuleImportItemAction = "create"
+	AlertRuleImportItemActionRefused   AlertRuleImportItemAction = "refused"
+	AlertRuleImportItemActionRestore   AlertRuleImportItemAction = "restore"
+	AlertRuleImportItemActionUnchanged AlertRuleImportItemAction = "unchanged"
+	AlertRuleImportItemActionUpdate    AlertRuleImportItemAction = "update"
+)
+
+// Valid indicates whether the value is a known member of the AlertRuleImportItemAction enum.
+func (e AlertRuleImportItemAction) Valid() bool {
+	switch e {
+	case AlertRuleImportItemActionCreate:
+		return true
+	case AlertRuleImportItemActionRefused:
+		return true
+	case AlertRuleImportItemActionRestore:
+		return true
+	case AlertRuleImportItemActionUnchanged:
+		return true
+	case AlertRuleImportItemActionUpdate:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AlertRuleLinkDriftRefsRef.
 const (
 	AlertRuleLinkDriftRefsRefA AlertRuleLinkDriftRefsRef = "A"
@@ -4272,6 +4299,64 @@ type AlertRuleConflict struct {
 	Current   AlertRule      `json:"current"`
 	Error     ErrorBody      `json:"error"`
 	Submitted *AlertRuleSpec `json:"submitted,omitempty"`
+}
+
+// AlertRuleImportItem One document of an import (#682): its 0-based index among the non-empty documents and first line, the uid and title it carries, and what the import does with it; empty members are omitted
+type AlertRuleImportItem struct {
+	Action AlertRuleImportItemAction `json:"action"`
+
+	// BoardMissing The document's links to no live board, in spec order: saved unlinked (boardMissing)
+	BoardMissing *[]struct {
+		Board string `json:"board"`
+		Panel string `json:"panel"`
+	} `json:"boardMissing,omitempty"`
+
+	// Errors An invalid document's refusals, pointers from the document root (import.document.*, import.metadata.*, import.yaml.*, rule.*)
+	Errors *[]FieldError `json:"errors,omitempty"`
+
+	// Forbidden A forbidden document: the permission refused and whom to ask
+	Forbidden *struct {
+		Board      *string `json:"board,omitempty"`
+		OwnerTeam  *string `json:"ownerTeam,omitempty"`
+		Permission string  `json:"permission"`
+		Pointer    *string `json:"pointer,omitempty"`
+	} `json:"forbidden,omitempty"`
+	Index int `json:"index"`
+	Line  int `json:"line"`
+
+	// Reason Set when refused: invalid, reservedUid, duplicateUid, unknownFolder, forbidden, managed or folderMove
+	Reason *string `json:"reason,omitempty"`
+	Title  *string `json:"title,omitempty"`
+	Uid    *string `json:"uid,omitempty"`
+
+	// Version The version a commit wrote
+	Version *int64 `json:"version,omitempty"`
+}
+
+// AlertRuleImportItemAction defines model for AlertRuleImportItem.Action.
+type AlertRuleImportItemAction string
+
+// AlertRuleImportRefused A commit refused (422, hint reason import.refused): the error and the report
+type AlertRuleImportRefused struct {
+	Error ErrorBody `json:"error"`
+
+	// Report An import's report (#682): the items in document order, their counts, and the digest a commit sends back; committable when no item is refused
+	Report AlertRuleImportReport `json:"report"`
+}
+
+// AlertRuleImportReport An import's report (#682): the items in document order, their counts, and the digest a commit sends back; committable when no item is refused
+type AlertRuleImportReport struct {
+	Committable bool `json:"committable"`
+	Counts      struct {
+		Create    int `json:"create"`
+		Refused   int `json:"refused"`
+		Restore   int `json:"restore"`
+		Unchanged int `json:"unchanged"`
+		Update    int `json:"update"`
+	} `json:"counts"`
+	Digest string                `json:"digest"`
+	DryRun bool                  `json:"dryRun"`
+	Items  []AlertRuleImportItem `json:"items"`
 }
 
 // AlertRuleLinkDrift A link evaluated against its board head (#579, ALR-096): boardVersion is the live head (absent when the board is deleted or missing), panelHash is present when the link is inSync or drifted, refs is the union by ref of the rule's and the panel's closures of the link's refs

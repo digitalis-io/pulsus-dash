@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.131-rc · 2026-12-13 |
+| **Version** | 1.132-rc · 2026-12-13 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1568,8 +1568,12 @@ covers, besides the states, pin, drift and re-sync, a board's creation racing a 
 writers blocked on one board's link lock never hold the other's; mixed writes never deadlock) and
 the link sweeper (budget, cursor and backoff never starve a board; the previous release's rows and
 board writes fixed in any commit order); `TestRuleLinksOldBinary` joins the old-binary gate while
-the previous release predates migration 27 (#579). Fixtures: `wire/fixtures/alert-rule-spec/`,
-`wire/fixtures/alert-links/hash.json` and the replay corpus (§4.5).
+the previous release predates migration 27 (#579). `itest:rule-yaml-roundtrip` is built (#682,
+`internal/gateway/ruleimport_itest_test.go`, PostgreSQL 15 and 16): export, delete, import and
+export again byte-identical, the same file in a second organisation without the board, and a
+managed rule refusing the import; `unit:rule-yaml-canonical` also reads every fixture back through
+the import's strict reader. Fixtures: `wire/fixtures/alert-rule-spec/`,
+`wire/fixtures/alert-rule-yaml/`, `wire/fixtures/alert-links/hash.json` and the replay corpus (§4.5).
 
 | Gates | Design | Stage |
 |---|---|---|
@@ -1812,3 +1816,4 @@ Meta-testing:
 | 1.129-rc | 2026-12-12 | #670: §7.1 adds `bench:alert-feed-100k` (blocking, local): the 100k feed snapshot, median of three zero-backpressure runs ≤ 500 ms, failing off the reference prerequisites |
 | 1.130-rc | 2026-12-12 | #672: §7.1 adds `unit:rule-yaml-canonical` (the canonical rule YAML, Go and TS over `wire/fixtures/alert-rule-yaml/`); `itest:rule-yaml-roundtrip` stays with import (#682) |
 | 1.131-rc | 2026-12-13 | #450 ([ADR-0042](../adr/0042-app-worker-policy.md)): §7.1 `e2e:no-dom-vis` names the render workers' test hook `wasm/workerTestHooks.ts` (it is not a worker entry, so it is not a `*.worker.ts` that `ci:worker-allowlist` would require on a list) |
+| 1.132-rc | 2026-12-13 | #682: §7.1 `itest:rule-yaml-roundtrip` built (export → delete → import → export byte-identical; a second organisation without the board: `boardMissing`; a managed rule refuses the import, 422); `unit:rule-yaml-canonical` gains the import's read-back of every fixture |

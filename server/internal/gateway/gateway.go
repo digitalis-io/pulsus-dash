@@ -223,14 +223,16 @@ type requestIDKey struct{}
 // cspReportPath is the hand-written csp-report route.
 const cspReportPath = "/api/dash/v1/csp-report"
 
-// maxRequestBody bounds every POST and PUT body (T06-021); the csp-report route has its own limit.
+// maxRequestBody bounds every POST and PUT body (T06-021); the csp-report route and the rule
+// import have their own limits.
 const maxRequestBody = 2 << 20
 
 // bodyLimit caps POST and PUT bodies at maxRequestBody; reading past it fails with
-// *http.MaxBytesError, which the request error handler answers with 413.
+// *http.MaxBytesError, which the request error handler answers with 413. The csp-report route and
+// the rule import (16 MiB, #682, T06-021) apply their own limits.
 func bodyLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if (r.Method == http.MethodPost || r.Method == http.MethodPut) && r.URL.Path != cspReportPath {
+		if (r.Method == http.MethodPost || r.Method == http.MethodPut) && r.URL.Path != cspReportPath && r.URL.Path != importRoute {
 			r.Body = http.MaxBytesReader(w, r.Body, maxRequestBody)
 		}
 		next.ServeHTTP(w, r)

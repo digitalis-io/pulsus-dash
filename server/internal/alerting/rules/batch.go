@@ -90,7 +90,7 @@ func (s *Service) CreateRules(ctx context.Context, rc *core.RequestCtx, specs []
 			if err != nil {
 				return fmt.Errorf("rules: new rule id: %w", err)
 			}
-			r, err := s.insertNew(ctx, rc, tx, id, p, batchPointer(i)+"/spec", locks)
+			r, err := s.insertRule(ctx, rc, tx, id, p, batchPointer(i)+"/spec", locks, insertOpts{})
 			if err != nil {
 				return err
 			}

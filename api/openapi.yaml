@@ -306,6 +306,27 @@ paths:
         '403': { description: 'scope_denied: the data scope is restricted (as the list)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '422': { description: 'too_broad: more than 500 rules match (hint reason export.tooMany, count, max 500), or the YAML would exceed 16 MiB (hint reason export.tooLarge, count, maxBytes 16777216); narrow the filters', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'Configuration store or authoriser unavailable, the 20 s deadline passed, or a rule saved by a newer server version', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/rules/import:
+    post:
+      operationId: importAlertRules
+      tags: [alerting]
+      description: 'Imports a stream of kind AlertRule YAML documents as the export writes them (#682, ALR-103, T11-020, T11 §4.9). The YAML is read strictly: no aliases, anchors, merge keys, explicit tags, duplicate or non-scalar keys, nesting past 64 levels or numbers outside JSON''s grammar; each document is checked as a save would check it and classified against the rule with its uid: create, update, unchanged, restore (a deleted rule back under its id) or refused, the first refusal in the order invalid, reservedUid, duplicateUid, unknownFolder, forbidden, managed, invalid (tenant), folderMove. A rule the caller cannot read is reported as an unused uid (T16-036). A dry run (dryRun=true) writes nothing and answers the report with its digest; a commit (dryRun=false) sends that digest back, recomputes the report under its locks and writes every item in one transaction, all or none. New and restored rules start paused (T11-020); versions are written with source import and audited alert_rule.import.create, .update and .restore. At most 500 documents and 16 MiB (its own body limit, T06-021). The static path is matched before {uid}. Hand-written handler; excluded from server generation.'
+      x-permission: alert.rule.write
+      parameters:
+        - { name: dryRun, in: query, required: true, description: 'true: report only; false: commit', schema: { type: string, enum: ['true', 'false'] } }
+        - { name: digest, in: query, required: false, description: 'The dry run''s digest; required for a commit', schema: { type: string, pattern: '^sha256:[0-9a-f]{64}$' } }
+      requestBody:
+        required: true
+        content: { application/yaml: { schema: { type: string } } }
+      responses:
+        '200': { description: 'The report (a dry run''s, or what the commit wrote)', content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleImportReport' } } } }
+        '400': { description: 'rules.dryRun.invalid, rules.digest.required or rules.digest.invalid (fields), or the body is not YAML (hint reason import.yaml.syntax, document: the 0-based non-empty document, line)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'scope_denied: the data scope is restricted', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'conflict, hint reason importChanged: the items changed since the dry run (or a row was held, or a uid taken); nothing written, preview again', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '413': { description: 'The body is over 16 MiB (hint reason import.tooLarge, maxBytes 16777216)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '415': { description: The body is not application/yaml, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '422': { description: 'too_broad: more than 500 documents (hint reason import.tooMany, count, max 500); or invalid, hint reason import.refused: a commit of a report with a refused item, with the report; nothing written', content: { application/json: { schema: { oneOf: [ { $ref: '#/components/schemas/AlertRuleImportRefused' }, { $ref: '#/components/schemas/ErrorEnvelope' } ] } } } }
+        '503': { description: 'Configuration store or authoriser unavailable, the 60 s deadline passed, or a rule saved by a newer server version', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/rules/preview:
     post:
       operationId: previewAlertRule
@@ -2346,6 +2367,68 @@ components:
         lastEvalAt: { $ref: '#/components/schemas/EpochMs' }
         lastEvalStatus: { type: string, enum: [ok, error, noData] }
         managedBy: { type: string, description: 'The source that manages the rule (#672): git:<repo> or terraform; absent when none' }
+    AlertRuleImportReport:
+      type: object
+      additionalProperties: false
+      required: [dryRun, committable, digest, counts, items]
+      description: 'An import''s report (#682): the items in document order, their counts, and the digest a commit sends back; committable when no item is refused'
+      properties:
+        dryRun: { type: boolean }
+        committable: { type: boolean }
+        digest: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
+        counts:
+          type: object
+          additionalProperties: false
+          required: [create, update, unchanged, restore, refused]
+          properties:
+            create: { type: integer }
+            update: { type: integer }
+            unchanged: { type: integer }
+            restore: { type: integer }
+            refused: { type: integer }
+        items: { type: array, items: { $ref: '#/components/schemas/AlertRuleImportItem' } }
+    AlertRuleImportItem:
+      type: object
+      additionalProperties: false
+      required: [index, line, action]
+      description: 'One document of an import (#682): its 0-based index among the non-empty documents and first line, the uid and title it carries, and what the import does with it; empty members are omitted'
+      properties:
+        index: { type: integer }
+        line: { type: integer }
+        uid: { type: string }
+        title: { type: string }
+        action: { type: string, enum: [create, update, unchanged, restore, refused] }
+        reason: { type: string, description: 'Set when refused: invalid, reservedUid, duplicateUid, unknownFolder, forbidden, managed or folderMove' }
+        errors: { type: array, items: { $ref: '#/components/schemas/FieldError' }, description: 'An invalid document''s refusals, pointers from the document root (import.document.*, import.metadata.*, import.yaml.*, rule.*)' }
+        forbidden:
+          type: object
+          additionalProperties: false
+          required: [permission]
+          description: 'A forbidden document: the permission refused and whom to ask'
+          properties:
+            permission: { type: string }
+            ownerTeam: { type: string }
+            board: { type: string }
+            pointer: { type: string }
+        boardMissing:
+          type: array
+          description: 'The document''s links to no live board, in spec order: saved unlinked (boardMissing)'
+          items:
+            type: object
+            additionalProperties: false
+            required: [board, panel]
+            properties:
+              board: { type: string }
+              panel: { type: string }
+        version: { type: integer, format: int64, description: The version a commit wrote }
+    AlertRuleImportRefused:
+      type: object
+      additionalProperties: false
+      required: [error, report]
+      description: 'A commit refused (422, hint reason import.refused): the error and the report'
+      properties:
+        error: { $ref: '#/components/schemas/ErrorBody' }
+        report: { $ref: '#/components/schemas/AlertRuleImportReport' }
     AlertRuleListLinks:
       type: object
       additionalProperties: false

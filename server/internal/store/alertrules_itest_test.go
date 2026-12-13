@@ -25,7 +25,7 @@ func storeRule(t *testing.T, d *Db, org core.OrgID, uid string, author core.Acto
 		if err != nil {
 			return err
 		}
-		if _, err := tx.InsertRule(ctx, id, uid, folder, core.LocalPrincipalID, "Rule "+uid, "threshold", 7); err != nil {
+		if _, err := tx.InsertRule(ctx, id, uid, folder, core.LocalPrincipalID, "Rule "+uid, "threshold", 7, false); err != nil {
 			return err
 		}
 		if err := tx.InsertRuleVersion(ctx, NewRuleVersion{RuleID: id, Version: 1, SchemaVersion: 1,
@@ -188,7 +188,7 @@ func storeRuleSpec(t *testing.T, d *Db, org core.OrgID, uid, kind, spec string, 
 		if err != nil {
 			return err
 		}
-		if _, err := tx.InsertRule(ctx, id, uid, folder, core.LocalPrincipalID, "Rule "+uid, kind, 7); err != nil {
+		if _, err := tx.InsertRule(ctx, id, uid, folder, core.LocalPrincipalID, "Rule "+uid, kind, 7, false); err != nil {
 			return err
 		}
 		if err := tx.InsertRuleVersion(ctx, NewRuleVersion{RuleID: id, Version: 1, SchemaVersion: 1, Spec: []byte(spec),

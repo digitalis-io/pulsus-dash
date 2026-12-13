@@ -134,7 +134,7 @@ func TestAckDuringTick(t *testing.T) {
 					leaderDone := make(chan error, 1)
 					leader := func(wait bool) {
 						leaderDone <- e.db.Tx(context.Background(), e.org, func(ctx context.Context, tx *store.OrgTx) error {
-							if _, _, err := tx.WriteEvalBatch(ctx, leaderBatch(id, hash, "firing", to, bits, tick)); err != nil {
+							if _, _, _, err := tx.WriteEvalBatch(ctx, leaderBatch(id, hash, "firing", to, bits, tick)); err != nil {
 								return err
 							}
 							if wait {

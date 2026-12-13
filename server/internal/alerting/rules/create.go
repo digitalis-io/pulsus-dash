@@ -73,7 +73,7 @@ func (s *Service) CreateRuleKeyed(ctx context.Context, rc *core.RequestCtx, raw 
 		if err != nil {
 			return err
 		}
-		if out, err = s.insertNew(ctx, rc, tx, id, p, "", locks); err != nil {
+		if out, err = s.insertRule(ctx, rc, tx, id, p, "", locks, insertOpts{}); err != nil {
 			return err
 		}
 		res = core.RuleCreateResult{Rule: out, UID: out.UID, ETag: out.ETag}
@@ -100,35 +100,62 @@ func (s *Service) CreateRuleKeyed(ctx context.Context, rc *core.RequestCtx, raw 
 	return res, nil
 }
 
-// insertNew writes a prepared spec as a new rule id at version 1 in the organisation's root
-// folder (#527 §3.2, shared by a create and each spec of a batch): the rule row under a fresh uid,
-// the tenant's check (its pointer under prefix), the version, the link rows with their states
-// against the boards of locks (which the caller took, #579), an alert_rule.create audit event whose
-// diff adds the whole spec and a notification at commit; it returns the rule as read back.
-func (s *Service) insertNew(ctx context.Context, rc *core.RequestCtx, tx *store.OrgTx, id uuid.UUID, p prepared, prefix string,
-	locks store.LinkLocks) (core.AlertRule, error) {
+// errUIDTaken is an import's create whose uid a rule took since its read (#682): the import
+// changed (core.ErrImportChanged).
+var errUIDTaken = fmt.Errorf("rules: uid taken: %w", core.ErrImportChanged)
+
+// insertOpts are the choices of insertRule (#682 §3.4). UID "" draws fresh uids (a create, a
+// batch), else the rule takes exactly it (taken: errUIDTaken). Folder uuid.Nil is the
+// organisation's root folder. Paused starts the rule paused with an open pause span. Source is
+// the version's source ("" is 'ui') and Action the audit action ("" is alert_rule.create).
+type insertOpts struct {
+	UID            string
+	Folder         uuid.UUID
+	Paused         bool
+	Source, Action string
+}
+
+// insertRule writes a prepared spec as a new rule id at version 1 (#527 §3.2, shared by a create,
+// each spec of a batch and an import's create): the rule row (in o.Folder, under o.UID or a fresh
+// uid, paused when o.Paused), the tenant's check (its pointer under prefix), the version, the link
+// rows with their states against the boards of locks (which the caller took, #579), an audit
+// event of o.Action whose diff adds the whole spec, the pause span of a paused rule and a
+// notification at commit; it returns the rule as read back.
+func (s *Service) insertRule(ctx context.Context, rc *core.RequestCtx, tx *store.OrgTx, id uuid.UUID, p prepared, prefix string,
+	locks store.LinkLocks, o insertOpts) (core.AlertRule, error) {
 	diff, err := spec.Diff(nil, p.canon)
 	if err != nil {
 		return core.AlertRule{}, err
 	}
-	folder, err := tx.EnsureRootFolder(ctx)
-	if err != nil {
-		return core.AlertRule{}, err
+	folder := o.Folder
+	if folder == uuid.Nil {
+		if folder, err = tx.EnsureRootFolder(ctx); err != nil {
+			return core.AlertRule{}, err
+		}
 	}
 	shard := int16(xxh3.Hash(id[:]) % shards) //nolint:gosec // < 256
 	uid := ""
-	for range uidAttempts {
+	if o.UID != "" {
+		ok, err := tx.InsertRule(ctx, id, o.UID, folder, rc.Actor.ID, p.rule.Title, p.rule.Kind, shard, o.Paused)
+		if err != nil {
+			return core.AlertRule{}, err
+		}
+		if !ok {
+			return core.AlertRule{}, errUIDTaken
+		}
+		uid = o.UID
+	}
+	for attempt := 0; uid == "" && attempt < uidAttempts; attempt++ {
 		candidate, err := s.newUID()
 		if err != nil {
 			return core.AlertRule{}, err
 		}
-		ok, err := tx.InsertRule(ctx, id, candidate, folder, rc.Actor.ID, p.rule.Title, p.rule.Kind, shard)
+		ok, err := tx.InsertRule(ctx, id, candidate, folder, rc.Actor.ID, p.rule.Title, p.rule.Kind, shard, o.Paused)
 		if err != nil {
 			return core.AlertRule{}, err
 		}
 		if ok {
 			uid = candidate
-			break
 		}
 	}
 	if uid == "" {
@@ -142,13 +169,22 @@ func (s *Service) insertNew(ctx context.Context, rc *core.RequestCtx, tx *store.
 		return core.AlertRule{}, err
 	}
 	if err := tx.InsertRuleVersion(ctx, store.NewRuleVersion{RuleID: id, Version: 1, SchemaVersion: rulespec.SchemaVersion,
-		Spec: p.canon, ContentHash: p.hash[:], Author: rc.Actor}); err != nil {
+		Spec: p.canon, ContentHash: p.hash[:], Author: rc.Actor, Source: o.Source}); err != nil {
 		return core.AlertRule{}, err
 	}
 	if err := tx.ReplaceRuleLinks(ctx, id, rows); err != nil {
 		return core.AlertRule{}, err
 	}
-	ev, err := s.event(rc, "alert_rule.create", uid, diff)
+	if o.Paused {
+		if err := tx.OpenPauseSpan(ctx, id); err != nil {
+			return core.AlertRule{}, err
+		}
+	}
+	action := o.Action
+	if action == "" {
+		action = "alert_rule.create"
+	}
+	ev, err := s.event(rc, action, uid, diff)
 	if err != nil {
 		return core.AlertRule{}, err
 	}

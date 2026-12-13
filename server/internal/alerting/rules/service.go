@@ -66,6 +66,8 @@ type Service struct {
 	afterLinkLock func()
 	// exportMax is the export's cap (Options.ExportMax, else core.MaxExportDocs).
 	exportMax int
+	// afterReadCheck is Options.AfterReadCheck (tests only).
+	afterReadCheck func()
 }
 
 var _ core.AlertRules = (*Service)(nil)
@@ -83,6 +85,9 @@ type Options struct {
 	AfterLinkLock func()
 	// ExportMax is the export's cap (0: core.MaxExportDocs; tests only, #672).
 	ExportMax int
+	// AfterReadCheck, when set, runs in an import commit between its read check of the targets
+	// and their row locks (tests only, #682).
+	AfterReadCheck func()
 }
 
 // NewWith is New with opts.
@@ -101,7 +106,7 @@ func NewWith(db *store.Db, logger *slog.Logger, opts Options) *Service {
 		exportMax = core.MaxExportDocs
 	}
 	return &Service{db: db, scope: sc, authz: authz.Or(opts.Authz), now: time.Now, newUID: boards.NewUID, logger: logger, pol: pol,
-		afterLinkLock: opts.AfterLinkLock, exportMax: exportMax}
+		afterLinkLock: opts.AfterLinkLock, exportMax: exportMax, afterReadCheck: opts.AfterReadCheck}
 }
 
 // NewWithScope is New with another RuleScope (the tests' seam).
@@ -801,7 +806,7 @@ func (s *Service) DetachLink(ctx context.Context, rc *core.RequestCtx, uid, boar
 		if len(next.Links) == 0 {
 			next.Links = nil
 		}
-		if err := s.writeVersion(ctx, rc, tx, locked.ID, uid, head.Version, old, next, "alert_rule.detach", locks); err != nil {
+		if err := s.writeVersion(ctx, rc, tx, locked.ID, uid, head.Version, old, next, "alert_rule.detach", locks, "", false); err != nil {
 			return err
 		}
 		res.Reader = reader

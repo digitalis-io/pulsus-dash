@@ -1002,6 +1002,54 @@ SELECT uid, title, managed_by FROM alert_rules WHERE managed_by IS NOT NULL AND 
 There is no migration: a previous release's binary reads the same schema and ignores the new
 columns of its answers; it would permit writes to a managed rule, which cannot exist before M-UI6.
 
+## Importing rules
+
+**Import.** `POST /api/dash/v1/alerting/rules/import` (the Rules list's **Import**) reads the
+export's YAML back ([import](../server/alert-rules-api.md#import-and-restore), #682): a dry run
+writes nothing and answers a report and its digest; a commit sends the digest back and writes every
+document, all or none. Its limits are fixed: at most 500 documents (else `422 too_broad`) and a
+16 MiB body (else `413`; this route's own limit, the other routes keep 2 MiB), each statement 5 s
+and the whole import 60 s (else `503`). A commit holds one advisory lock per document uid, the
+target rows (`SKIP LOCKED`: it never waits on a row, it answers `409 importChanged` instead) and the
+link locks of the boards involved, all for its one transaction; at 500 documents expect a few
+thousand statements and a few seconds. Each import logs one `alert rules imported` line with
+`dry_run`, the counts and `request_id`.
+
+**What it writes.** New and restored rules start **paused**, each with an open pause span; turn
+them on from the Rules list or the editor once checked. Versions carry `source = 'import'`; the
+audit events are `alert_rule.import.create`, `alert_rule.import.update` and
+`alert_rule.import.restore`:
+
+```sql
+SELECT at, action, resource_id, request_id FROM audit_events
+WHERE action LIKE 'alert_rule.import.%' ORDER BY at DESC LIMIT 50;
+```
+
+**Restore.** A document whose uid names a deleted rule brings it back under the same id, with its
+instance rows; the rule's `eval_epoch` moves, so a tick the evaluator had in flight across the
+restore writes nothing and the rule is reloaded. A refused document (a managed rule, a folder move,
+a forbidden or invalid one) refuses the whole commit (`422`, with the report).
+
+**Runbook: `409 importChanged` keeps coming back.** Something changes the same rules between the
+dry run and the commit (another editor, an import of the same uids, a long-running transaction
+holding a rule row). The dialog previews again; if it keeps failing, look for a transaction that
+stays open:
+
+```sql
+SELECT pid, state, xact_start, left(query, 120) AS query FROM pg_stat_activity
+WHERE datname = current_database() AND xact_start < now() - interval '10 seconds' ORDER BY xact_start;
+```
+
+## Upgrading to schema 28
+
+Migration 28 adds `alert_rules.eval_epoch` (#682): one `bigint NOT NULL DEFAULT 0` column, added
+without a table rewrite under a 5 s lock timeout. Run `pulsus-dash migrate` with the new binary,
+then roll the replicas. A schema-27 replica neither reads nor writes the column (its inserts take
+the default) and never restores a rule, so the two serve side by side; during the roll an old
+leader's ticks are not epoch-checked, which only matters for a restore, a new-binary route. A
+rollback is safe. `TestRuleEpochOldBinary` (`make itest-old-binary`) holds the previous release's
+rule create, pause, delete, read and list against schema 28 and a restore by this one.
+
 ## Upgrading to schema 26
 
 Migration 26 adds `alert_rule_batch_idempotency` (#527): the keys of the new `POST

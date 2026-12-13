@@ -1,0 +1,166 @@
+/* The rule import dialog (#682 §4.5): the file choice, the dry run's summary and one row per
+   document, its action a chip that names it in its colour (never colour alone). */
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+}
+
+.choose {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.message {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: var(--size-focus-ring) solid var(--state-colour);
+  border-radius: var(--radius-xs);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--font-size-sm);
+}
+
+.summary {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.items {
+  display: flex;
+  flex-direction: column;
+  max-height: 55vh;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border: var(--border-hairline) solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  box-shadow: var(--elevation-1);
+  list-style: none;
+}
+
+.item {
+  display: grid;
+  grid-template-columns: calc(var(--size-control) * 3.5) minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--border-hairline) solid var(--hairline);
+}
+
+.item:last-child {
+  border-bottom: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  min-height: var(--size-list-chip);
+  padding: 0 var(--space-2);
+  border: var(--border-hairline) solid transparent;
+  border-radius: var(--radius-xs);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-lg);
+  text-transform: uppercase;
+}
+
+/* New and Refused take their state's colour (a StateEncoding class sets --state-colour and
+   --state-text): the ok state and the failing state. */
+.create,
+.refused {
+  border-color: var(--state-colour);
+  background: var(--surface-2);
+  color: var(--state-text);
+}
+
+.update {
+  background: var(--accent-wash);
+  color: var(--accent);
+}
+
+.restore {
+  border-color: var(--series-4);
+  background: var(--surface-2);
+  color: var(--series-4);
+}
+
+.unchanged {
+  border-color: var(--hairline);
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+
+.name {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.title {
+  overflow: hidden;
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.uid {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.reason {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.errors,
+.missing {
+  grid-column: 2 / -1;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.errors {
+  padding-left: var(--space-4);
+}
+
+.errors code,
+.missing code {
+  font-family: var(--font-mono);
+}
+
+.missing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.missingTag {
+  color: var(--state-text);
+  font-weight: var(--font-weight-semibold);
+}
+
+.footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}

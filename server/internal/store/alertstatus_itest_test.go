@@ -143,7 +143,7 @@ func TestAlertingStatusSnapshot(t *testing.T) {
 func writeBatch(t *testing.T, d *Db, org core.OrgID, rule uuid.UUID, at time.Time) {
 	t.Helper()
 	if err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
-		_, _, err := tx.WriteEvalBatch(ctx, evalBatch(rule, at))
+		_, _, _, err := tx.WriteEvalBatch(ctx, evalBatch(rule, at))
 		return err
 	}); err != nil {
 		t.Fatalf("write batch: %v", err)

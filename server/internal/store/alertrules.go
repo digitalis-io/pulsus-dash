@@ -35,12 +35,14 @@ type RuleHead struct {
 	ManagedBy, Folder string
 }
 
-// NewRuleVersion is one immutable rule version, written with source 'ui'.
+// NewRuleVersion is one immutable rule version, written with Source ("" is 'ui'; an import
+// writes 'import', #682).
 type NewRuleVersion struct {
 	RuleID                 uuid.UUID
 	Version, SchemaVersion int64
 	Spec, ContentHash      []byte
 	Author                 core.Actor
+	Source                 string
 }
 
 // RuleLinkRow is one link row as a save writes it, with the state the save computed against the
@@ -57,11 +59,12 @@ type RuleLinkRow struct {
 	Checked              *CheckedHead
 }
 
-// InsertRule inserts a rule head at version 1 and ETag 1. It returns false, writing nothing,
-// when the uid is taken in the organisation.
-func (t *OrgTx) InsertRule(ctx context.Context, id uuid.UUID, uid string, folder, ownerSA uuid.UUID, title, kind string, shard int16) (bool, error) {
+// InsertRule inserts a rule head at version 1 and ETag 1, paused or not (#682). It returns false,
+// writing nothing, when the uid is taken in the organisation.
+func (t *OrgTx) InsertRule(ctx context.Context, id uuid.UUID, uid string, folder, ownerSA uuid.UUID, title, kind string, shard int16,
+	paused bool) (bool, error) {
 	_, err := t.q.InsertRule(ctx, dbgen.InsertRuleParams{OrgID: pgUUID(t.org), ID: pgUUID(id), Uid: uid, FolderID: pgUUID(folder),
-		OwnerSaID: pgUUID(ownerSA), Title: title, Kind: kind, Shard: shard})
+		OwnerSaID: pgUUID(ownerSA), Title: title, Kind: kind, Shard: shard, Paused: paused})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -75,7 +78,7 @@ func (t *OrgTx) InsertRule(ctx context.Context, id uuid.UUID, uid string, folder
 func (t *OrgTx) InsertRuleVersion(ctx context.Context, v NewRuleVersion) error {
 	err := t.q.InsertRuleVersion(ctx, dbgen.InsertRuleVersionParams{OrgID: pgUUID(t.org), RuleID: pgUUID(v.RuleID), Version: v.Version,
 		Spec: v.Spec, SchemaVersion: v.SchemaVersion, ContentHash: v.ContentHash, AuthorKind: string(v.Author.Kind),
-		AuthorID: nullUUID(v.Author.ID), AuthorName: v.Author.Name})
+		AuthorID: nullUUID(v.Author.ID), AuthorName: v.Author.Name, Source: v.Source})
 	if err != nil {
 		return fmt.Errorf("store: insert rule version: %w", err)
 	}
