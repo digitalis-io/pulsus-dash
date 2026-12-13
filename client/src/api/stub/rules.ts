@@ -44,6 +44,8 @@ import {
   type ContactPointPage,
   type PreviewDraft,
   type RuleFilterOption,
+  type RuleImportItem,
+  type RuleImportReport,
   type RuleFilterOptionPage,
   type RuleListRequest,
   type RuleOptionField,
@@ -599,6 +601,29 @@ export class StubRules {
       .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
       .map((uid) => ruleYamlDocument(uid, ROOT_FOLDER.uid, this.head(uid).spec))
       .join('');
+  }
+
+  /**
+   * The demo's import (#682 §3.6): a document whose `uid:` line names a known rule is
+   * `unchanged`, any other `create`; the digest is zeros and a commit writes nothing (the stub
+   * keeps no YAML reader).
+   */
+  importReport(yaml: string, dryRun: boolean): RuleImportReport {
+    const uids = [...yaml.matchAll(/^ {2}uid: "([^"]*)"$/gm)].map((m) => m[1] ?? '');
+    const items = uids.map((uid, index): RuleImportItem => ({
+      index,
+      line: 1,
+      uid,
+      action: this.rules.has(uid) ? 'unchanged' : 'create',
+    }));
+    const n = (a: RuleImportItem['action']): number => items.filter((i) => i.action === a).length;
+    return {
+      dryRun,
+      committable: true,
+      digest: `sha256:${'0'.repeat(64)}`,
+      counts: { create: n('create'), update: 0, unchanged: n('unchanged'), restore: 0, refused: 0 },
+      items,
+    };
   }
 
   list(req: RuleListRequest): RulePage {

@@ -8,7 +8,8 @@
  * last evaluated, its condition kind, severity (glyph and text), its owner team, whether it is
  * standalone or linked to how many boards, its version and when it was saved. A rule managed from
  * its source says so after its title (#672: Managed by Git · Propose change). Export downloads the
- * rules the filters match as one canonical YAML file (ALR-103).
+ * rules the filters match as one canonical YAML file (ALR-103); Import opens the import dialog
+ * (#682), which previews a YAML file and commits it.
  */
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
@@ -54,6 +55,7 @@ import { StateEncoding, type State } from '../../theme/stateEncoding';
 import pages from '../pages.module.css';
 import styles from './Alerts.module.css';
 import { FilterCombo } from './FilterCombo';
+import { ImportDialog } from './ImportDialog';
 import { ManagedBadge } from './ManagedBadge';
 
 type LinkFacet = 'all' | (typeof RULE_LINKS)[number];
@@ -336,6 +338,11 @@ export function RulesPage(): JSX.Element {
       setExporting(false);
     }
   };
+  // Import (#682 §4.5): the dialog (a fresh one per opening: `importRun` is its key), and what
+  // the last commit wrote.
+  const [importing, setImporting] = useState(false);
+  const [importRun, setImportRun] = useState(0);
+  const [imported, setImported] = useState<number | null>(null);
   const items: AlertRuleListItem[] = rules.data?.pages.flatMap((p) => p.items) ?? [];
   const n = (v: number | undefined): string => (v === undefined ? '' : String(v));
   const listKeys: readonly string[] = RULE_LIST_KEYS;
@@ -507,9 +514,29 @@ export function RulesPage(): JSX.Element {
         >
           {ta('alerts.rules.export')}
         </Button>
+        <Button
+          onPress={() => {
+            setImported(null);
+            setImportRun((n) => n + 1);
+            setImporting(true);
+          }}
+        >
+          {ta('alerts.import.open')}
+        </Button>
+        <ImportDialog
+          key={importRun}
+          isOpen={importing}
+          onOpenChange={setImporting}
+          onImported={setImported}
+        />
         {exportError !== null && (
           <p className={cx(styles['cardError'])} role="alert">
             {exportError}
+          </p>
+        )}
+        {imported !== null && (
+          <p className={cx(styles['hint'])} role="status">
+            {ta('alerts.import.done', { n: imported })}
           </p>
         )}
         <span className={cx(styles['spacer'])} />

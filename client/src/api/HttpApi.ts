@@ -39,6 +39,10 @@ import {
   ReplayForbiddenError,
   RuleManagedError,
   ExportTooBroadError,
+  ImportChangedError,
+  ImportRefusedError,
+  ImportSyntaxError,
+  ImportTooBroadError,
   type Board,
   type AnnotationList,
   type BoardPage,
@@ -1121,12 +1125,63 @@ export class HttpApi implements Api {
     });
   }
 
-  importAlertRules(
-    _yaml: string,
-    _opts: { readonly dryRun: true } | { readonly dryRun: false; readonly digest: string },
-    _signal?: AbortSignal,
+  async importAlertRules(
+    yaml: string,
+    opts: { readonly dryRun: true } | { readonly dryRun: false; readonly digest: string },
+    signal?: AbortSignal,
   ): Promise<RuleImportReport> {
-    return Promise.reject(new ApiError('notImplemented', 'import'));
+    let r: Awaited<ReturnType<typeof this.importRequest>>;
+    try {
+      r = await this.importRequest(yaml, opts, signal);
+    } catch (e) {
+      if (isAbort(e)) throw e;
+      throw new ApiError('network', 'the BFF could not be reached');
+    }
+    const status = r.response.status;
+    if (status !== 200) {
+      const body = r.error as Partial<ErrorEnvelope & { report: RuleImportReport }> | undefined;
+      const e = body?.error;
+      const hint = e?.hint ?? {};
+      const message = e?.message ?? `HTTP ${String(status)}`;
+      const num = (k: string): number => {
+        const v = hint[k];
+        return typeof v === 'number' ? v : 0;
+      };
+      switch (`${String(status)} ${String(hint['reason'])}`) {
+        case '409 importChanged':
+          throw new ImportChangedError(message);
+        case '422 import.refused':
+          if (body?.report !== undefined) throw new ImportRefusedError(body.report, message);
+          break;
+        case '422 import.tooMany':
+          throw new ImportTooBroadError('import.tooMany', num('count'), num('max'), message);
+        case '413 import.tooLarge':
+          throw new ImportTooBroadError('import.tooLarge', 0, num('maxBytes'), message);
+        case '400 import.yaml.syntax':
+          throw new ImportSyntaxError(num('document'), num('line'), message);
+      }
+    }
+    // The report, or any other answer as the rule routes map it (`callRule`).
+    return (await callRule(() => Promise.resolve(r), 200)) as RuleImportReport;
+  }
+
+  /** `POST …/alerting/rules/import`: the YAML as the raw body, the mode in the query (#682). */
+  private importRequest(
+    yaml: string,
+    opts: { readonly dryRun: true } | { readonly dryRun: false; readonly digest: string },
+    signal?: AbortSignal,
+  ) {
+    // Keys in sorted order: the request's search is canonical.
+    const query = opts.dryRun
+      ? { dryRun: 'true' as const }
+      : { digest: opts.digest, dryRun: 'false' as const };
+    return this.client.POST('/api/dash/v1/alerting/rules/import', {
+      params: { query },
+      body: yaml,
+      bodySerializer: (b: string) => b,
+      headers: { 'Content-Type': 'application/yaml' },
+      ...(signal === undefined ? {} : { signal }),
+    });
   }
 
   async ruleFilterOptions(
