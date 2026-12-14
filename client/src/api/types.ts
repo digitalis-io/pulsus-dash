@@ -510,6 +510,23 @@ export type PreviewDraft = Pick<
   'kind' | 'queries' | 'interval' | 'tenant' | 'vars' | 'varAll' | 'filters' | 'fanOut'
 > & { readonly condition: { readonly ref: string } };
 
+/** A rule's past notifications (`GET …/rules/{uid}/notifications`, #576): one row per alert sent. */
+export type AlertNotificationPage = components['schemas']['AlertNotificationPage'];
+export type AlertNotificationRow = components['schemas']['AlertNotification'];
+
+/** The notification preview's request and answer (`POST …/alerting/preview`, #709 §3.4). */
+export type AlertNotificationPreviewRequest =
+  components['schemas']['AlertNotificationPreviewRequest'];
+export type AlertNotificationPreview = components['schemas']['AlertNotificationPreview'];
+export type PreviewTarget = components['schemas']['PreviewTarget'];
+export type PreviewIntegration = components['schemas']['PreviewIntegration'];
+export type PreviewPayload = components['schemas']['PreviewPayload'];
+/** One integration: its contact point's uid and its own (uids repeat across contact points). */
+export interface IntegrationRef {
+  readonly contactPoint: string;
+  readonly uid: string;
+}
+
 /**
  * One chunk of a backtest (#578 §3.3, `POST …/alerting/backtest`): the draft's condition ref read
  * over [from, to] on the rule's grid (a saved rule's `ruleUid` sets its evaluator's offset);

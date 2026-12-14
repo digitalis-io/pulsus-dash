@@ -1,0 +1,217 @@
+/* The notification preview drawer (#709 §4.3): a non-modal sheet on the right at
+   min(520 px, 100vw − 48 px) with the third elevation; cards of 8 px (`--radius-md`) with a 3 px
+   kind accent on the left, chips and controls of 4 px, 12 px gaps, 13 px type. State colours come
+   through `stateEncoding` (`--state-colour`, `--state-text`): rendered ok, a fallback or as-sent
+   watch, failed or too large failing. Tokens only. */
+
+.drawer {
+  position: fixed;
+  top: var(--space-3);
+  right: var(--space-3);
+  bottom: var(--space-3);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  width: min(calc(var(--space-16) * 8.125), calc(100vw - var(--space-12)));
+  border: var(--border-hairline) solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  box-shadow: var(--elevation-3);
+  font-size: var(--font-size-sm);
+  outline: none;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--border-hairline) solid var(--hairline);
+  background: var(--surface-sheen);
+  border-top-left-radius: var(--radius-md);
+  border-top-right-radius: var(--radius-md);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-bottom: var(--border-hairline) solid var(--hairline);
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+  padding: var(--space-3);
+  overflow: auto;
+}
+
+.target {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.targetTitle {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  text-transform: uppercase;
+}
+
+.card {
+  --kind-accent: var(--series-1);
+
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: var(--border-hairline) solid var(--hairline);
+  border-left: calc(var(--border-hairline) * 3) solid var(--kind-accent);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  box-shadow: var(--elevation-card);
+}
+
+.card[data-kind='slack'] {
+  --kind-accent: var(--series-2);
+}
+
+.card[data-kind='email'] {
+  --kind-accent: var(--series-3);
+}
+
+.card[data-kind='push'] {
+  --kind-accent: var(--series-4);
+}
+
+.cardHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.kind {
+  font-weight: var(--font-weight-semibold);
+}
+
+.uid {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.chip {
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-xs);
+  background: var(--surface-hover);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-tight);
+}
+
+.chip[data-tone]:not([data-tone='none']) {
+  color: var(--state-text);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.muted {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.note {
+  margin: 0;
+  color: var(--text);
+}
+
+.errors {
+  margin: 0;
+  padding-left: var(--space-4);
+  color: var(--state-text);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.raw {
+  max-height: calc(var(--space-16) * 5);
+  margin: 0;
+  padding: var(--space-2);
+  overflow: auto;
+  border-radius: var(--radius-xs);
+  background: var(--field);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.slack {
+  padding-left: var(--space-2);
+  border-left: calc(var(--border-hairline) * 3) solid var(--hairline);
+}
+
+.slack[data-colour] {
+  border-left-color: var(--state-colour);
+}
+
+.slackTitle {
+  margin: 0 0 var(--space-1);
+  font-weight: var(--font-weight-semibold);
+}
+
+.slackSection {
+  margin: 0 0 var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.email {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.headers {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-0-5) var(--space-2);
+  margin: 0;
+}
+
+.headers dt {
+  color: var(--text-muted);
+}
+
+.headers dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.emailHtml {
+  padding: var(--space-2);
+  overflow: auto;
+  border-radius: var(--radius-xs);
+  background: var(--field);
+}
+
+.push {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}

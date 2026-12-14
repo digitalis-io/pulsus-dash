@@ -868,6 +868,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/alerting/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description What a rule's firing would send, per contact point and integration, rendered by the delivery worker's own code under the organisation's redaction policy in one read-only snapshot (#709, ALR-013, ALR-064, ALR-067, ALR-099, T16 §4.11). rule is a saved rule (uid: read as getAlertRule reads it, 404 at /rule/uid when unknown or unreadable), a draft (draft: checked by ParsePreview, with ownerTeam, title and severity required beside it and labels, annotations and notify as a save takes them; alert.rule.write on ownerTeam, else 403 request_access owner_team), or both (the draft under the saved rule's id). A backtest firing ({labels, startMs}: the series' labels) is routed through the routed policy version, or sent to contactPoint with the first match's group fields. A past job ({job}: rule {uid} only, else 400 preview.draft.jobFrozen) renders its stored payload through the current templates for its own contact point only (any other contactPoint: 400 preview.contactPoint.jobFixed); the integration that sent it carries its stored size and SHA-256 and whether the render matches, never its bytes; a digest renders the members its body carried, or answers as_sent when that cannot be recovered. Alerts of rules the caller cannot read are withheld (counted, never rendered). A payload is at most 4 MiB (else too_large with its size and hash); the answer at most 16 MiB serialized, entries past it deferred (fetch each with integration, a new preview in its own snapshot: 400 preview.integration.notEligible when the pair is not eligible there). At most 16 targets and 32 integrations (truncated). Template errors carry the code's fixed message through the policy, never template source. Nothing is stored, sent or audited; the answer is not cached. Hand-written handler; excluded from server generation. */
+        post: operations["previewAlertNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/alerting/templates/preview": {
         parameters: {
             query?: never;
@@ -3665,6 +3682,144 @@ export interface components {
         };
         /** @enum {string} */
         TemplateErrorCode: "parse" | "forbidden" | "exec" | "steps" | "output" | "memory" | "depth" | "deadline";
+        AlertNotificationPreviewRequest: {
+            /** @description uid, draft or both. With draft: ownerTeam, title and severity required. With uid alone no other member (field.unexpected). With firing.job: {uid} only (preview.draft.jobFrozen). */
+            rule: {
+                uid?: string;
+                draft?: components["schemas"]["AlertRulePreviewDraft"];
+                ownerTeam?: string;
+                title?: string;
+                /** @enum {string} */
+                severity?: "SEV1" | "SEV2" | "SEV3" | "SEV4";
+                labels?: {
+                    [key: string]: string;
+                };
+                annotations?: {
+                    [key: string]: string;
+                };
+                notify?: boolean;
+            };
+            firing: {
+                /** Format: uuid */
+                job: string;
+            } | {
+                backtest: {
+                    labels: {
+                        [key: string]: string;
+                    };
+                    startMs: components["schemas"]["EpochMs"];
+                };
+            };
+            /** @description A backtest's contact point (absent or null: routed); a past job's: absent, null or its own */
+            contactPoint?: string | null;
+            /** @description One integration (a deferred entry's fetch); it must be eligible in this preview's snapshot */
+            integration?: {
+                contactPoint: string;
+                uid: string;
+            } | null;
+        };
+        AlertNotificationPreview: {
+            renderedAt: components["schemas"]["EpochMs"];
+            /** @enum {string} */
+            identity: "saved" | "draft";
+            notify: boolean;
+            /** @enum {string} */
+            source: "job" | "backtest";
+            /** @enum {string} */
+            status: "firing" | "resolved";
+            alerts: number;
+            /**
+             * Format: int64
+             * @description The routed version a backtest used; null for a past job
+             */
+            policyVersion: number | null;
+            /** @description The organisation has no group key yet; the group id rendered is 64 zeros */
+            groupIdPlaceholder: boolean;
+            /** @description More than 16 targets or 32 integrations */
+            truncated: boolean;
+            targets: components["schemas"]["PreviewTarget"][];
+        };
+        PreviewTarget: {
+            routeId: string | null;
+            routePath: string[];
+            /** @description null when the route's receiver is missing */
+            contactPoint: {
+                uid: string;
+                name: string;
+            } | null;
+            integrations: components["schemas"]["PreviewIntegration"][];
+        };
+        PreviewIntegration: {
+            uid: string;
+            kind: string;
+            /** @enum {string} */
+            status: "rendered" | "as_sent" | "too_large" | "deferred" | "withheld" | "failed" | "disabled" | "unsupported" | "settings_invalid";
+            /** @description failed: redaction_failed, render_failed, digest_no_longer_fits, push_link_unavailable, push_link_redacted; as_sent: split_digest_rerender_unavailable; too_large: response_budget when the entry alone is over the answer's budget */
+            reason: string | null;
+            /** @description The integration that sent the past job */
+            sent: boolean;
+            /** @description Alerts of rules the caller cannot read; such an entry has no payload */
+            withheld: number;
+            /** @description A digest's member count */
+            members: number | null;
+            /** @description The code of the override that fell back to its default */
+            fallback: string | null;
+            /** @description The sent integration's stored body, its size and hash only */
+            stored: {
+                /** Format: int64 */
+                size: number;
+                sha256: string;
+                matches: boolean;
+            } | null;
+            errors: {
+                /** @enum {string} */
+                template: "title" | "text";
+                code: string;
+                line?: number;
+                col?: number;
+                /** @description The code's fixed message through the redaction policy; absent when the policy failed on it */
+                message?: string;
+            }[];
+            kept: number;
+            truncated: number;
+            size: number | null;
+            sha256: string | null;
+            payload: null | components["schemas"]["PreviewPayload"];
+        };
+        PreviewPayload: {
+            /** @enum {string} */
+            kind: "webhook" | "slack";
+            /** @description The exact body */
+            raw: string;
+        } | {
+            /** @enum {string} */
+            kind: "email";
+            /** @description The exact stored body (envelope frame and message) */
+            raw: string;
+            view: {
+                from: string;
+                to: string[];
+                cc: string[];
+                subject: string;
+                text: string;
+                html: string;
+            };
+        } | {
+            /** @enum {string} */
+            kind: "push";
+            /**
+             * Format: byte
+             * @description The envelope
+             */
+            raw: string;
+            view: {
+                body: string;
+                url: string;
+                sev: number;
+                test: boolean;
+                resolved: boolean;
+            };
+        };
         TemplatePreview: {
             ok: boolean;
             /** @description The first failed override's code (its default was rendered) */
@@ -7745,6 +7900,77 @@ export interface operations {
                 };
             };
             /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    previewAlertNotification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertNotificationPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The preview */
+            200: {
+                headers: {
+                    /** @description no-store */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertNotificationPreview"];
+                };
+            };
+            /** @description An invalid body or draft (fields: body pointers, /rule/draft pointers relative to the draft), preview.firing.needsRule, preview.draft.jobFrozen, preview.contactPoint.jobFixed or preview.integration.notEligible */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description forbidden: no alert.rule.write on the draft's ownerTeam (request_access owner_team) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unknown or unreadable rule (/rule/uid); unknown job (/firing/job; hint.reason notification_expired when pruned, contact_point_deleted when its contact point is gone); unknown contactPoint (/contactPoint) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Request body over 256 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason redaction_policy_failed or store_unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

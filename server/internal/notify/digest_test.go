@@ -2,6 +2,7 @@ package notify_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -140,5 +141,38 @@ func TestComposeDigest(t *testing.T) {
 	if _, text, _ := notify.ComposeDigest(webhook.Kind, d, ms[:1]); !strings.HasPrefix(text,
 		"1 notification collected for this digest, 2026-12-08 12:00:00 to 2026-12-08 12:00:30 UTC.") {
 		t.Errorf("schedule intro: %q", text)
+	}
+}
+
+// TestPackDigestUnchanged (#709 review r2 #4): the worker's pack through prefixFits keeps its
+// packing (31 of 100 members); a preview's fixed prefix of those 31 renders the same body, and a
+// prefix that no longer fits (32) is ErrDigestRefit, never fewer members.
+func TestPackDigestUnchanged(t *testing.T) {
+	text := strings.Repeat("x", 8192)
+	var ms []notify.MemberRender
+	for i := range 100 {
+		ms = append(ms, member(i+1, fmt.Sprintf("Member %d", i+1), text))
+	}
+	wh := webhook.New(webhook.Options{})
+	d := digestOf(ms)
+	p, body, single, _, err := notify.PackDigest(wh, hookSettings, d, ms)
+	if err != nil || p != 31 || single {
+		t.Fatalf("pack: p %d single %v err %v, want 31", p, single, err)
+	}
+	cut := func(k int) *model.Digest {
+		c := *d
+		c.Members, c.Keys = d.Members[:k], d.Keys[:k]
+		return &c
+	}
+	fp, fbody, err := notify.PackDigestFixed(wh, hookSettings, cut(31), ms[:31], 31)
+	if err != nil || fp != 31 || string(fbody) != string(body) {
+		t.Fatalf("fixed 31: p %d err %v, same body %v", fp, err, string(fbody) == string(body))
+	}
+	if _, _, err := notify.PackDigestFixed(wh, hookSettings, cut(32), ms[:32], 32); !errors.Is(err, notify.ErrDigestRefit) {
+		t.Fatalf("fixed 32: %v, want ErrDigestRefit", err)
+	}
+	// A prefix of one composes member 1 as the worker's member-1 logic does.
+	if fp, _, err := notify.PackDigestFixed(wh, hookSettings, cut(1), ms[:1], 1); err != nil || fp != 1 {
+		t.Fatalf("fixed 1: p %d err %v", fp, err)
 	}
 }

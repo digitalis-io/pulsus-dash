@@ -437,3 +437,77 @@ func TestSimulateIncidentRoute(t *testing.T) {
 		})
 	}
 }
+
+// TestSimulateModesUnchanged (#709 review r2 #7): the routed, head and draft modes and version 0
+// answer as before SimulateTx was split out, and SimulateTx in a transaction is the routed mode.
+func TestSimulateModesUnchanged(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			ctx := itestCtx(t)
+			labels := map[string]string{"team": "db", "alertname": "A", "pulsus_rule_uid": "no-such-rule"}
+			sim := func(req policy.SimRequest) policy.SimResult {
+				t.Helper()
+				req.Labels = labels
+				res, err := e.svc.Simulate(ctx, rc(e.org), req)
+				if err != nil {
+					t.Fatalf("simulate %+v: %v", req, err)
+				}
+				return res
+			}
+			tx := func() policy.SimResult {
+				t.Helper()
+				var res policy.SimResult
+				err := e.db.TxWith(ctx, e.org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
+					var err error
+					res, err = e.svc.SimulateTx(ctx, tx, e.org, labels)
+					return err
+				})
+				if err != nil {
+					t.Fatalf("SimulateTx: %v", err)
+				}
+				return res
+			}
+			shape := func(r policy.SimResult) string {
+				var b strings.Builder
+				fmt.Fprintf(&b, "v%d draft=%v", r.Version, r.Draft)
+				for _, m := range r.Matches {
+					k := "<nil>"
+					if m.GroupKey != nil {
+						k = *m.GroupKey
+					}
+					fmt.Fprintf(&b, " [%s %v %s %s missing=%v]", m.RouteID, m.RoutePath, k, m.Receiver.Ref, m.Receiver.Missing)
+				}
+				return b.String()
+			}
+			// Version 0: the built-in root; an unknown rule uid has no legacy key.
+			v0 := sim(policy.SimRequest{})
+			if got := shape(v0); !strings.HasPrefix(got, "v0 draft=false [") || !strings.Contains(got, " <nil> ") || len(v0.Matches) != 1 {
+				t.Errorf("version 0: %s", got)
+			}
+			if shape(tx()) != shape(v0) {
+				t.Errorf("SimulateTx at version 0: %s, want %s", shape(tx()), shape(v0))
+			}
+			if _, err := e.svc.Save(ctx, rc(e.org), 0, []byte(savedTree)); err != nil {
+				t.Fatal(err)
+			}
+			// The head is version 1; routing still reads version 0 until the dispatcher moves.
+			if got := shape(sim(policy.SimRequest{Version: "head"})); !strings.HasPrefix(got, "v1 draft=false") || strings.Count(got, "[") < 2 {
+				t.Errorf("head: %s", got)
+			}
+			if got := shape(sim(policy.SimRequest{})); got != shape(v0) {
+				t.Errorf("routed before the move: %s, want %s", got, shape(v0))
+			}
+			if got := shape(sim(policy.SimRequest{Draft: []byte(savedTree)})); !strings.HasPrefix(got, "v1 draft=true") {
+				t.Errorf("draft: %s", got)
+			}
+			dsp := storetest.OpenSession(t, e.tdb.SuperURL)
+			dsp.String("SELECT set_config('pulsus.dispatcher', '2', false)")
+			dsp.String("INSERT INTO dispatch_state (org_id, enabled_at, policy_version) VALUES ($1, now(), 1) RETURNING 'ok'", uuid.UUID(e.org))
+			routed := sim(policy.SimRequest{})
+			if !strings.HasPrefix(shape(routed), "v1 draft=false") || shape(tx()) != shape(routed) {
+				t.Errorf("routed v1 %s, SimulateTx %s", shape(routed), shape(tx()))
+			}
+		})
+	}
+}

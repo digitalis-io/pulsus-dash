@@ -666,9 +666,19 @@ The engine suite ([below](#the-engine-in-the-browser-part-c1)) proves the defaul
 
 `tools/e2e/serve.sh MODE PORT` runs from the repository root. It needs the binary (else `run make
 e2e-build first`) and both variables (else `E2E_PG_APP_URL and E2E_PG_OWNER_URL must be set`). It
-sets the `PULSUS_DASH_*` variables (Postgres references to those two variables, datasource
-`http://localhost:4190` (the fake) with slug `demo`, listen `localhost:PORT`, text logs), runs
-`migrate` (idempotent; the two BFFs serialise on its lock), then `serve`. Locally an already
+sets the `PULSUS_DASH_*` variables:
+
+- the Postgres references to those two variables;
+- the datasource `http://localhost:4190` (the fake) with slug `demo`;
+- listen `localhost:PORT` and text logs;
+- alerting delivery off;
+- the secret store's KEK `build/e2e-kek.key`, which it creates on first start (`openssl rand
+  -base64 32`, mode 0600) and keeps. `e2e:rule-notification-preview` needs it: its contact point
+  seals secrets, and the preview reads them.
+
+It then runs `migrate` (idempotent; the two BFFs serialise on its lock), then `serve`. A kept e2e
+database whose secrets were sealed under a key that was removed since cannot open them: drop and
+recreate the database, as below. Locally an already
 running server on a port is reused. `tools/e2e/fake.sh PORT` needs `build/e2e-fake/pulsus-fake`
 (else `run make e2e-build first`) and serves `client/e2e/transcripts` with `--generate=false
 --control`.

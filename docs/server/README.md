@@ -270,6 +270,7 @@ Requests are matched in this order:
 | `GET`/`PUT /api/dash/v1/redaction-policy`, `POST …/redaction-policy/test` | the [redaction policy](redaction.md#api) |
 | `/api/dash/v1/alerting/contact-points…` | the [contact points API](contact-points.md) |
 | `/api/dash/v1/alerting/notification-templates…` | the [template library](templates.md#the-template-library) (#628) |
+| `POST /api/dash/v1/alerting/preview` | the [notification preview](alert-preview.md) (#709) |
 | `POST /api/dash/v1/csp-report` | [CSP reports](#csp-reports) |
 | `POST /api/dash/v1/query/promql/{range,instant}`, `GET /api/dash/v1/prom/{labels,label/{name}/values,series,metadata}`, `POST /api/dash/v1/query/logql/{range,volume}`, `GET /api/dash/v1/logs/{labels,label/{name}/values,series}`, `GET /api/dash/v1/datasource/check` | [the PulsusDB routes](pulsusdb.md#routes) |
 | `GET`/`HEAD /assets/*` | the file from the verified set with the asset headers; not in the set, or no set → 404 envelope |

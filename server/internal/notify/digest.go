@@ -104,27 +104,52 @@ func digestTop(top Notification, ms []memberOut) Notification {
 // errNotFit is a composition the notifier could not encode whole.
 var errNotFit = errors.New("notify: the digest does not fit")
 
+// errDigestRefit is a preview's fixed digest prefix (#709) that no longer fits as the worker
+// packed it: its members would be fewer now, and a preview never re-packs.
+var errDigestRefit = errors.New("notify: the digest's sent members no longer fit")
+
+// drops reports whether nt's alert selection would drop any alert of n.
+func drops(nt Notifier, dc *DeliveryCtx, n Notification) bool {
+	sel, ok := nt.(AlertSelector)
+	if !ok {
+		return false
+	}
+	kept, trunc := sel.SelectAlerts(&n, dc)
+	return trunc > 0 || len(kept) < len(n.Alerts)
+}
+
+// prefixFits is the cheap bound of a composition of ms (each check monotone in len(ms)): no
+// member trimmed by the selection, the selection of their alerts dropping nothing, and the
+// composed text and HTML within the template limits (256 KiB and 1 MiB).
+func prefixFits(nt Notifier, dc *DeliveryCtx, top Notification, ms []memberOut) bool {
+	for _, m := range ms {
+		if drops(nt, dc, m.n) {
+			return false
+		}
+	}
+	if drops(nt, dc, digestTop(top, ms)) {
+		return false
+	}
+	_, text, htm := composeDigest(nt.Kind(), top.Digest, ms)
+	return len(text) <= maxDigestText && len(htm) <= maxDigestHTML
+}
+
 // packDigest chooses how many of ms one send carries (#633 §4.5): when member 1 does not fit even
 // alone (its alert selection drops alerts, or its one-member body is trimmed or cut) it is sent
 // alone through single; otherwise p is the largest k with every member of 1..k fitting and fit(k):
 // the selection of their alerts drops nothing, the composed text and HTML are within the template
 // limits, and the notifier encodes the composition whole. The cheap checks bound k first; then at
 // most 8 notifier renders confirm it or binary-search below it.
+//
+// fixed > 0 is a preview's recovered prefix (#709): ms are exactly the members sent. fixed 1 is
+// the worker's member-1 logic; fixed ≥ 2 is the composition of all of ms or errDigestRefit.
 func packDigest(ctx context.Context, nt Notifier, dc *DeliveryCtx, policy redact.Policy, top Notification, ms []memberOut, groupID string,
-	single func() (RenderResult, []Alert, error)) (packed, error) {
+	single func() (RenderResult, []Alert, error), fixed int) (packed, error) {
 	if len(ms) == 0 || top.Digest == nil {
 		return packed{}, errors.New("notify: a digest without members")
 	}
 	if err := ctx.Err(); err != nil {
 		return packed{}, err
-	}
-	sel, _ := nt.(AlertSelector)
-	drops := func(n Notification) bool {
-		if sel == nil {
-			return false
-		}
-		kept, trunc := sel.SelectAlerts(&n, dc)
-		return trunc > 0 || len(kept) < len(n.Alerts)
 	}
 	renders := 0
 	render := func(k int) (RenderResult, error) {
@@ -147,7 +172,20 @@ func packDigest(ctx context.Context, nt Notifier, dc *DeliveryCtx, policy redact
 		}
 		return packed{p: 1, res: res, alerts: alerts, single: true, renders: renders + 1}, nil
 	}
-	if drops(ms[0].n) {
+	if fixed >= 2 {
+		if fixed != len(ms) || !prefixFits(nt, dc, top, ms) {
+			return packed{}, errDigestRefit
+		}
+		res, err := render(fixed)
+		switch {
+		case errors.Is(err, errNotFit):
+			return packed{}, errDigestRefit
+		case err != nil:
+			return packed{}, err
+		}
+		return packed{p: fixed, res: res, alerts: digestTop(top, ms).Alerts, renders: renders}, nil
+	}
+	if drops(nt, dc, ms[0].n) {
 		return alone()
 	}
 	best, err := render(1)
@@ -158,21 +196,19 @@ func packDigest(ctx context.Context, nt Notifier, dc *DeliveryCtx, policy redact
 		return packed{}, err
 	}
 	bestK := 1
-	// The cheap bound: no member of 1..k trimmed by the selection, the selection of their alerts
-	// dropping nothing, and the composed text and HTML within the limits (each monotone in k).
+	done := func() packed {
+		return packed{p: bestK, res: best, alerts: digestTop(top, ms[:bestK]).Alerts, renders: renders}
+	}
+	if fixed == 1 {
+		return done(), nil
+	}
+	// The cheap bound: the largest k whose prefix fits (prefixFits is monotone in k).
 	hi := 1
 	for k := 2; k <= len(ms); k++ {
-		if drops(ms[k-1].n) || drops(digestTop(top, ms[:k])) {
-			break
-		}
-		_, text, htm := composeDigest(nt.Kind(), top.Digest, ms[:k])
-		if len(text) > maxDigestText || len(htm) > maxDigestHTML {
+		if !prefixFits(nt, dc, top, ms[:k]) {
 			break
 		}
 		hi = k
-	}
-	done := func() packed {
-		return packed{p: bestK, res: best, alerts: digestTop(top, ms[:bestK]).Alerts, renders: renders}
 	}
 	if hi == 1 {
 		return done(), nil

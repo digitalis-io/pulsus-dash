@@ -318,3 +318,9 @@ DELETE FROM alert_replay_hours WHERE org_id = sqlc.arg(org_id) AND hour < pulsus
 -- checks); NULL when neither is bound.
 -- name: StateAtFloor :one
 SELECT greatest(pulsus_floor('alert_history'), pulsus_floor('eval_health'))::timestamptz AS floor;
+
+-- JobFrozenAlerts is a frozen job's members (#709): the alerts its body carried, at its log row's
+-- time, for the rules of its payload.
+-- name: JobFrozenAlerts :many
+SELECT rule_id, labels_hash, starts_at, sent_as FROM alert_notifications
+WHERE org_id = sqlc.arg(org_id) AND rule_id = ANY(sqlc.arg(rule_ids)::uuid[]) AND at = sqlc.arg(at) AND job_id = sqlc.arg(job_id);

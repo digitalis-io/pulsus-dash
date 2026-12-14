@@ -99,6 +99,9 @@ import {
   type VariableValuesRequest,
 } from './types';
 import type {
+  AlertNotificationPage,
+  AlertNotificationPreview,
+  AlertNotificationPreviewRequest,
   AlertRule,
   AlertRulePin,
   BacktestChunk,
@@ -1305,5 +1308,67 @@ export class StubApi implements Api {
   /** The stub context: one group, no incident source. */
   backtestContext(body: BacktestContextRequest, signal?: AbortSignal): Promise<BacktestContext> {
     return settle(() => stubBacktestContext(body), signal);
+  }
+
+  /**
+   * A preview of one webhook integration whose raw body is the request itself (#709): the stub has
+   * no delivery engine, so it shows what it was asked.
+   */
+  previewNotification(
+    req: AlertNotificationPreviewRequest,
+    signal?: AbortSignal,
+  ): Promise<AlertNotificationPreview> {
+    return settle(() => {
+      const raw = JSON.stringify(req, null, 2);
+      const draft = req.rule.draft !== undefined;
+      return {
+        renderedAt: Date.now(),
+        identity: draft ? 'draft' : 'saved',
+        notify: req.rule.notify ?? true,
+        source: 'job' in req.firing ? 'job' : 'backtest',
+        status: 'firing',
+        alerts: 1,
+        policyVersion: null,
+        groupIdPlaceholder: true,
+        truncated: false,
+        targets: [
+          {
+            routeId: null,
+            routePath: [],
+            contactPoint: { uid: 'stub', name: 'Stub webhook' },
+            integrations: [
+              {
+                uid: 'stub-1',
+                kind: 'webhook',
+                status: 'rendered',
+                reason: null,
+                sent: false,
+                withheld: 0,
+                members: null,
+                fallback: null,
+                stored: null,
+                errors: [],
+                kept: 1,
+                truncated: 0,
+                size: raw.length,
+                sha256: null,
+                payload: { kind: 'webhook', raw },
+              },
+            ],
+          },
+        ],
+      };
+    }, signal);
+  }
+
+  listAlertNotifications(
+    uid: string,
+    _q: { readonly from: number; readonly to: number; readonly limit?: number },
+    signal?: AbortSignal,
+  ): Promise<AlertNotificationPage> {
+    return settle(
+      () => ({ rule: { uid, title: uid, paused: false, deleted: false }, items: [] }),
+      signal,
+    );
   }
 }

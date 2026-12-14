@@ -65,6 +65,9 @@ import {
   type VariableValuesRequest,
 } from './types';
 import type {
+  AlertNotificationPage,
+  AlertNotificationPreview,
+  AlertNotificationPreviewRequest,
   AlertRule,
   BacktestChunk,
   BacktestChunkRequest,
@@ -1546,5 +1549,49 @@ export class HttpApi implements Api {
         ? { available: true, truncated: h.truncated === true, incidents: h.incidents ?? [] }
         : { available: false },
     };
+  }
+
+  async previewNotification(
+    req: AlertNotificationPreviewRequest,
+    signal?: AbortSignal,
+  ): Promise<AlertNotificationPreview> {
+    let r: Result<AlertNotificationPreview>;
+    try {
+      r = await this.client.POST('/api/dash/v1/alerting/preview', {
+        body: req,
+        ...(signal === undefined ? {} : { signal }),
+      });
+    } catch (e) {
+      if (isAbort(e)) throw e;
+      throw new ApiError('network', 'the BFF could not be reached');
+    }
+    if (r.response.status === 200 && r.data !== undefined) return r.data;
+    if (r.response.status === 404) {
+      // The reason a past notification cannot be previewed (notification_expired, …) is kept.
+      const hint = (r.error as Partial<ErrorEnvelope> | undefined)?.error?.hint;
+      return Promise.reject(
+        new ApiError(
+          'notFound',
+          messageOf(r.error, 404),
+          hint === undefined ? {} : { detail: { hint } },
+        ),
+      );
+    }
+    throw ruleError(r.response, r.error);
+  }
+
+  async listAlertNotifications(
+    uid: string,
+    q: { readonly from: number; readonly to: number; readonly limit?: number },
+    signal?: AbortSignal,
+  ): Promise<AlertNotificationPage> {
+    return callRule(
+      () =>
+        this.client.GET('/api/dash/v1/alerting/rules/{uid}/notifications', {
+          params: { path: { uid }, query: { from: q.from, to: q.to, limit: q.limit ?? 200 } },
+          ...(signal === undefined ? {} : { signal }),
+        }),
+      200,
+    );
   }
 }

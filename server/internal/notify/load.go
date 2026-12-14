@@ -208,7 +208,7 @@ func (r *job) loadRender(ctx context.Context, want *int64) loadOutcome {
 		case renderMarker:
 			permanent = msgTestMarker
 			return errStop
-		case renderFailed:
+		case renderFailed, renderTooLarge, renderRefit:
 			permanent = msgRender
 			return errStop
 		case renderLink, renderLinkRedacted:

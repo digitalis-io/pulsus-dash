@@ -17,6 +17,9 @@ import type {
   AnnotationList,
   BacktestChunk,
   BacktestChunkRequest,
+  AlertNotificationPage,
+  AlertNotificationPreview,
+  AlertNotificationPreviewRequest,
   BacktestContext,
   BacktestContextRequest,
   BoardAlertOverlays,
@@ -278,6 +281,20 @@ export interface Api {
   backtestChunk(body: BacktestChunkRequest, signal?: AbortSignal): Promise<BacktestChunk>;
   /** The backtest's routing groups and incident history (#578 §3.3); errors as the rule routes'. */
   backtestContext(body: BacktestContextRequest, signal?: AbortSignal): Promise<BacktestContext>;
+  /**
+   * What a firing would send (`POST …/alerting/preview`, #709 §3.4): errors as the rule routes'; a
+   * 404 keeps its `hint` (`notification_expired`, `contact_point_deleted`) in `detail.hint`.
+   */
+  previewNotification(
+    req: AlertNotificationPreviewRequest,
+    signal?: AbortSignal,
+  ): Promise<AlertNotificationPreview>;
+  /** A rule's past notifications in [from, to), newest first (`GET …/rules/{uid}/notifications`). */
+  listAlertNotifications(
+    uid: string,
+    q: { readonly from: number; readonly to: number; readonly limit?: number },
+    signal?: AbortSignal,
+  ): Promise<AlertNotificationPage>;
   /**
    * The board's alert overlays in the window (#526 §3.1, T16-035): `prior`, the last answer of
    * the same window, sends its ETag as `If-None-Match`, and a 304 resolves to `prior` itself.

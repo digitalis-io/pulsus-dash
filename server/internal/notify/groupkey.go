@@ -56,6 +56,27 @@ func GroupID(ctx context.Context, sec *secrets.Store, tx *store.OrgTx, internal 
 			return "", err
 		}
 	}
+	return groupIDOf(ctx, sec, tx, ref, owner, internal)
+}
+
+// GroupIDIfPresent is GroupID for a read-only caller (the notification preview, #709): no lock
+// and no key created. found is false, with no error, when the organisation has no group key yet.
+func GroupIDIfPresent(ctx context.Context, sec *secrets.Store, tx *store.OrgTx, internal string) (string, bool, error) {
+	org := tx.OrgID()
+	owner := secrets.Owner{Table: groupKeyTable, ID: uuid.UUID(org), Field: groupKeyField}
+	row, found, err := tx.SecretByOwner(ctx, groupKeyTable, owner.ID, groupKeyField)
+	if err != nil || !found {
+		return "", false, err
+	}
+	id, err := groupIDOf(ctx, sec, tx, row.ID, owner, internal)
+	if err != nil {
+		return "", false, err
+	}
+	return id, true, nil
+}
+
+// groupIDOf is the HMAC of internal under the group key ref.
+func groupIDOf(ctx context.Context, sec *secrets.Store, tx *store.OrgTx, ref uuid.UUID, owner secrets.Owner, internal string) (string, error) {
 	p, err := sec.GetForUse(ctx, tx, ref, owner)
 	if err != nil {
 		return "", err

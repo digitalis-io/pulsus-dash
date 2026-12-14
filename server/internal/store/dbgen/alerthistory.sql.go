@@ -633,6 +633,57 @@ func (q *Queries) JobAttempts(ctx context.Context, arg JobAttemptsParams) ([]Job
 	return items, nil
 }
 
+const jobFrozenAlerts = `-- name: JobFrozenAlerts :many
+SELECT rule_id, labels_hash, starts_at, sent_as FROM alert_notifications
+WHERE org_id = $1 AND rule_id = ANY($2::uuid[]) AND at = $3 AND job_id = $4
+`
+
+type JobFrozenAlertsParams struct {
+	OrgID   pgtype.UUID
+	RuleIds []pgtype.UUID
+	At      pgtype.Timestamptz
+	JobID   pgtype.UUID
+}
+
+type JobFrozenAlertsRow struct {
+	RuleID     pgtype.UUID
+	LabelsHash []byte
+	StartsAt   pgtype.Timestamptz
+	SentAs     string
+}
+
+// JobFrozenAlerts is a frozen job's members (#709): the alerts its body carried, at its log row's
+// time, for the rules of its payload.
+func (q *Queries) JobFrozenAlerts(ctx context.Context, arg JobFrozenAlertsParams) ([]JobFrozenAlertsRow, error) {
+	rows, err := q.db.Query(ctx, jobFrozenAlerts,
+		arg.OrgID,
+		arg.RuleIds,
+		arg.At,
+		arg.JobID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []JobFrozenAlertsRow
+	for rows.Next() {
+		var i JobFrozenAlertsRow
+		if err := rows.Scan(
+			&i.RuleID,
+			&i.LabelsHash,
+			&i.StartsAt,
+			&i.SentAs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const jobLogAt = `-- name: JobLogAt :many
 SELECT at FROM notification_job_log WHERE org_id = $1 AND job_id = $2 LIMIT 1
 `

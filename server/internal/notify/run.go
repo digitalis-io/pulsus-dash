@@ -94,6 +94,12 @@ type job struct {
 	// lib is the organisation's template library as the render's one statement read it (#628);
 	// nil renders the defaults alone.
 	lib model.Library
+	// The notification preview's seams (#709), unset in the worker: diag is told of each
+	// override that fell back; digestFixed is a recovered digest prefix (renderDigest packs
+	// exactly it); oversize is the body of a render over maxBody (renderTooLarge).
+	diag        func(model.SlotError)
+	digestFixed int
+	oversize    []byte
 }
 
 // errStop ends a load whose outcome is already decided (written or not).
@@ -346,6 +352,8 @@ const (
 	renderFailed                     // a default template or the body failed: msgRender
 	renderLink                       // the push link cannot be built or does not fit: msgPushLink (#630)
 	renderLinkRedacted               // the policy would alter the push link: msgPushLinkRedacted (#630)
+	renderTooLarge                   // the body is over maxBody: the worker fails it as renderFailed (#709)
+	renderRefit                      // a preview's digest prefix no longer fits (#709; never in the worker)
 )
 
 // linkMessage is the job's message of a push link outcome: the error's own text.
@@ -369,6 +377,8 @@ func outcomeOf(err error) renderOutcome {
 		return renderLink
 	case errors.Is(err, model.ErrPushLinkRedacted):
 		return renderLinkRedacted
+	case errors.Is(err, errDigestRefit):
+		return renderRefit
 	}
 	return renderFailed
 }
@@ -411,7 +421,7 @@ func (r *job) renderSelected(ctx context.Context, policy redact.Policy, groupID 
 		return RenderResult{}, nil, renderFailed
 	}
 	in := model.RenderInput{Kind: r.integ.Kind, N: &sel, Receiver: r.cp.Name, ExternalURL: r.w.o.PublicURL, Test: r.j.Kind == "test",
-		Overrides: tpl, Library: r.lib}
+		Overrides: tpl, Library: r.lib, Diag: r.diag}
 	if _, ok := r.nt.(PushComposer); ok {
 		// #630's push output, its link based on server.public_url and windowed at the render time.
 		in.PushBase, in.At = r.w.o.PublicURL, r.w.o.now()
@@ -451,7 +461,8 @@ func (r *job) renderSelected(ctx context.Context, policy redact.Policy, groupID 
 		return RenderResult{}, nil, o
 	}
 	if len(res.Body) > maxBody {
-		return RenderResult{}, nil, renderFailed
+		r.oversize = res.Body
+		return RenderResult{}, nil, renderTooLarge
 	}
 	return res, sel.Alerts, renderOK
 }

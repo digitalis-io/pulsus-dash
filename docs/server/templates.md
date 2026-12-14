@@ -365,6 +365,10 @@ rows.
 
 ## The preview route
 
+This route previews templates over a fixed sample. To preview a rule's real firing, routed and sent
+to each integration, use the [notification preview](alert-preview.md) (#709); it lists an
+override that fell back by its member, code, position and fixed message only, never its source.
+
 `POST /api/dash/v1/alerting/templates/preview` (`previewTemplates`, permission
 `alert.contact.write`) renders the sample notification for `kind` (`email`, `slack` or `webhook`)
 with the given `templates`, under the organisation's saved policy, as the worker would (not a test

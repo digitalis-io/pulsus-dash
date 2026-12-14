@@ -316,6 +316,10 @@ func (e *Engine) renderSlots(ctx context.Context, in model.RenderInput, d *Data,
 		if failed != nil && out.Fallback == "" {
 			out.Fallback = string(failed.Code)
 		}
+		if failed != nil && in.Diag != nil && i < 2 {
+			line, col := position(failed.Loc)
+			in.Diag(model.SlotError{Member: [2]string{"title", "text"}[i], Code: string(failed.Code), Line: line, Col: col})
+		}
 		if res[i], err = Finish(raw, s.limit, s.title, in.Test, p); err != nil {
 			return model.RenderOutput{}, nil, err
 		}

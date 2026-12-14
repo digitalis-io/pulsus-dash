@@ -441,6 +441,42 @@ rule** or **Resume rule**: either keeps your unsaved changes as they are (pausin
 version of the rule) and says "Rule paused" or "Rule resumed". If someone saved the rule since you
 opened it, **This rule changed** opens first. A managed rule cannot be paused or resumed here.
 
+### Preview a notification
+
+**Preview notification**, in the editor's Notifications card, opens a drawer on the right that shows
+what a firing of this rule would send. It shows one card for each contact point and integration,
+rendered by the same code that sends notifications. It uses your organisation's templates and
+redaction policy as they are now. The preview sends nothing and changes nothing.
+
+- **Firing: Backtest** offers the firings of the backtest above, newest first (at most 50). Each
+  one shows its start and its series' labels; "still firing" means it had not ended in the window.
+  Unsaved edits of the rule apply: its query draft, title, owner team, severity, labels,
+  annotations and notify.
+- **Firing: Past** (saved rules only) offers the rule's notifications of the last 7 days. "Uses
+  this notification's alerts as they were sent, rendered with the current templates. Unsaved rule
+  edits apply to backtested firings." A past notification is shown for the contact point it was
+  sent to, and the integration that sent it says **Matches what was sent** or **Differs from what
+  was sent**. A notification whose job is no longer kept says "No longer kept".
+- **Send to** is **Routed (vN)** (where the routed notification policy sends it) or one contact
+  point. It is not offered for a past notification.
+
+Each card shows the integration's kind, its uid, its status, and a fallback when an override failed
+and its default was used. **Preview** draws it as it would arrive: Slack's message, the email's
+Subject, From, To and HTML (drawn safely: no script, image or style sheet runs), the webhook's JSON,
+or the push text with its length out of 178. **Raw** shows the exact bytes.
+
+A template that failed is listed as, for example, "text · exec · 1:12 · template execution failed"
+(the template, the error code, the line and column, and the message). Other notes on a card:
+
+- "Re-render unavailable for this split digest" is a digest whose members cannot be told apart
+  again.
+- Alerts of rules you cannot read are withheld (counted, not shown).
+- A body over 4 MiB says "Too large to show".
+- A card past the preview's size limit has **Load**, which renders it on its own ("Rendered
+  separately at ‹time›").
+
+The drawer updates 400 ms after you stop editing ("Updating…" while it does). Escape or × closes it.
+
 ### Pin and detach
 
 A saved rule with no unsaved changes can be pinned to a chart: **Pin to a board…**, choose the
@@ -1536,7 +1572,8 @@ here.
 | Contact points API (create, edit, delete, write-only secrets), health with the refusal reason, and test send | available ([contact points API](../server/contact-points.md)) |
 | Pausing and resuming a rule | available ([pausing a rule](#pausing-a-rule)) |
 | Notification templates: defaults with the RCA card, contact point title and text overrides, preview | available ([notification templates](#notification-templates)) |
-| A shared template library and the preview of a rule with a past firing | coming, [#628](https://github.com/digitalis-io/pulsus-dash/issues/628) |
+| A shared template library | available ([template library](#template-library)) |
+| The preview of a rule's notification for a backtested or past firing, in the rule editor | available ([preview a notification](#preview-a-notification)) |
 | Push message and its compact Alert Lens link (shown in the template preview) | available ([push notifications](#push-notifications)) |
 | Push notifications to phones and browsers (Web Push delivery, through the API) | available ([push](#push)) |
 | The app's push subscription screen and service worker, ack from a push | coming, epic [#16](https://github.com/digitalis-io/pulsus-dash/issues/16) |

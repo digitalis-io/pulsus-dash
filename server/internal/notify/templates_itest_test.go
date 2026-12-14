@@ -451,3 +451,30 @@ func TestEmailTitleInjection(t *testing.T) {
 		})
 	}
 }
+
+// TestWorkerOversizeUnchanged (#709 review r2 #7): a body over 4 MiB after the webhook's fitting
+// (the worker's renderTooLarge, which the preview reports as too_large) ends the job exactly as
+// a failed render always has: failed with "notification could not be rendered", no body, no
+// attempt row, nothing sent.
+func TestWorkerOversizeUnchanged(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			rc := newReceiver(t, status(200))
+			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
+			over, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notifytest.Fixture(1), MaxAttempts: 1})
+			renderPads.Store(over, 4<<20+1)
+			t.Cleanup(func() { renderPads.Delete(over) })
+			e.start(t, wopts{})
+			waitFor(t, 2*time.Minute, "the job to end", e.done(t, over))
+			j := e.job(t, over)
+			if j.status != "failed" || j.lastErr != "notification could not be rendered" || len(j.body) != 0 || len(e.rows(t, over)) != 0 {
+				t.Errorf("job: %s %q body %d rows %d", j.status, j.lastErr, len(j.body), len(e.rows(t, over)))
+			}
+			if rc.count() != 0 {
+				t.Errorf("%d sends", rc.count())
+			}
+		})
+	}
+}

@@ -439,43 +439,9 @@ type SimResult struct {
 func (s *Service) Simulate(ctx context.Context, rc *core.RequestCtx, req SimRequest) (SimResult, error) {
 	var res SimResult
 	err := s.o.DB.TxWith(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
-		live, err := liveSet(ctx, tx)
-		if err != nil {
-			return err
-		}
-		c, err := s.simTree(ctx, tx, rc.Org, req, live, &res)
-		if err != nil {
-			return err
-		}
-		tr := c.Route(req.Labels)
-		res.Trace = tr.Steps
-		legacy := res.Version == 0 && !res.Draft
-		var legacyKey *string
-		if uid := req.Labels["pulsus_rule_uid"]; legacy && ruleUID.MatchString(uid) {
-			// A uid no rule can have (another shape, a NUL) is not looked up: groupKey stays null.
-			id, ok, err := tx.RuleIDAnyByUID(ctx, uid)
-			if err != nil {
-				return err
-			}
-			if ok {
-				k := `default:{rule="` + id.String() + `"}`
-				legacyKey = &k
-			}
-		}
-		for _, m := range tr.Matches {
-			sm := SimMatch{RouteID: m.Node.ID, RoutePath: m.Node.Path, Name: m.Node.Name, GroupBy: m.Node.GroupBy, GroupLabels: m.GroupLabels,
-				Timing: m.Node.Timing, Receiver: receiverOf(m.Ref, live)}
-			key := m.GroupKey
-			if m.Incident {
-				key = incidentPlaceholder(m.Ref)
-			}
-			sm.GroupKey = &key
-			if legacy {
-				sm.GroupKey = legacyKey
-			}
-			res.Matches = append(res.Matches, sm)
-		}
-		return nil
+		var err error
+		res, err = s.simulate(ctx, tx, rc.Org, req)
+		return err
 	})
 	var ve *ValidationError
 	switch {
@@ -483,6 +449,59 @@ func (s *Service) Simulate(ctx context.Context, rc *core.RequestCtx, req SimRequ
 		return SimResult{}, err
 	case err != nil:
 		return SimResult{}, fmt.Errorf("policy: simulate: %w", err)
+	}
+	return res, nil
+}
+
+// SimulateTx is Simulate of labels through the routed version in the caller's transaction (the
+// notification preview's one snapshot, #709): its matches, receivers and group keys as the
+// dispatcher would route them now.
+func (s *Service) SimulateTx(ctx context.Context, tx *store.OrgTx, org core.OrgID, labels map[string]string) (SimResult, error) {
+	res, err := s.simulate(ctx, tx, org, SimRequest{Labels: labels})
+	if err != nil {
+		return SimResult{}, fmt.Errorf("policy: simulate: %w", err)
+	}
+	return res, nil
+}
+
+// simulate is a simulation in tx.
+func (s *Service) simulate(ctx context.Context, tx *store.OrgTx, org core.OrgID, req SimRequest) (SimResult, error) {
+	var res SimResult
+	live, err := liveSet(ctx, tx)
+	if err != nil {
+		return SimResult{}, err
+	}
+	c, err := s.simTree(ctx, tx, org, req, live, &res)
+	if err != nil {
+		return SimResult{}, err
+	}
+	tr := c.Route(req.Labels)
+	res.Trace = tr.Steps
+	legacy := res.Version == 0 && !res.Draft
+	var legacyKey *string
+	if uid := req.Labels["pulsus_rule_uid"]; legacy && ruleUID.MatchString(uid) {
+		// A uid no rule can have (another shape, a NUL) is not looked up: groupKey stays null.
+		id, ok, err := tx.RuleIDAnyByUID(ctx, uid)
+		if err != nil {
+			return SimResult{}, err
+		}
+		if ok {
+			k := `default:{rule="` + id.String() + `"}`
+			legacyKey = &k
+		}
+	}
+	for _, m := range tr.Matches {
+		sm := SimMatch{RouteID: m.Node.ID, RoutePath: m.Node.Path, Name: m.Node.Name, GroupBy: m.Node.GroupBy, GroupLabels: m.GroupLabels,
+			Timing: m.Node.Timing, Receiver: receiverOf(m.Ref, live)}
+		key := m.GroupKey
+		if m.Incident {
+			key = incidentPlaceholder(m.Ref)
+		}
+		sm.GroupKey = &key
+		if legacy {
+			sm.GroupKey = legacyKey
+		}
+		res.Matches = append(res.Matches, sm)
 	}
 	return res, nil
 }

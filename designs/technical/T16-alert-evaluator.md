@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.44-rc · 2026-12-14 |
+| **Version** | 1.45-rc · 2026-12-14 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -86,7 +86,7 @@ SCN-007).
 | [ALR-009](../product/07-alerting.md#alr-009--severity-maps-to-the-health-scale) | §4.4 T16-005 | `unit:severity-health-map`; `golden:alert-severity-views` |
 | [ALR-010](../product/07-alerting.md#alr-010--create-alert-from-every-inspector) | §4.17 a seed from the Inspector (series, entity, window, threshold; #527) and §5.1 `rules/prefill` (entity, SLO); §4.17 link kept on a board panel | `e2e:create-alert-from-inspector` |
 | [ALR-011](../product/07-alerting.md#alr-011--live-backtest-with-draggable-threshold) | §4.5 fetch once, simulate in the browser; burn windows from a lead, no fetch while it covers them (T16-041); §4.5.1 recall and lead time from the incidents of §4.6.1 | `bench:backtest-drag` (< 16 ms per change on (b)); `prop:alert-burn-twin`; `e2e:alert-drawer-burn`; `itest:backtest-route` (real-source case) |
-| [ALR-013](../product/07-alerting.md#alr-013--notification-preview) | §4.5 step 4, §5.1 `preview` with the real renderer | `itest:notification-preview-parity` |
+| [ALR-013](../product/07-alerting.md#alr-013--notification-preview) | §4.5 step 4, §5.1 `preview` with the real renderer; §4.11 the notification preview as built (#709) | `itest:notification-preview-parity`, `e2e:rule-notification-preview` |
 | [ALR-014](../product/07-alerting.md#alr-014--blast-radius-for-entity-relative-templates) | §5.1 `rules/blast-radius` | `itest:template-blast-radius` |
 | [ALR-015](../product/07-alerting.md#alr-015--route-and-runbook-from-entity-ownership) | §5.1 prefill route from T12 ownership | `itest:route-from-owner-prefill` |
 | [ALR-016](../product/07-alerting.md#alr-016--one-alert-set-across-views) | §4.15 one alert-set feed filtered by Context and alert filter | `e2e:alert-views-same-set` (Alt+1…7 same incident count) |
@@ -130,7 +130,7 @@ SCN-007).
 | [ALR-061](../product/07-alerting.md#alr-061--test-notification) | §4.9 T16-028 test send, response inline | `contract:test-notification` |
 | [ALR-062](../product/07-alerting.md#alr-062--secrets-are-write-only) | §8 secrets via `SecretStore` ([T18](T18-security.md) §4.8) | `itest:secret-write-only` |
 | [ALR-063](../product/07-alerting.md#alr-063--used-by-blast-radius) | §5.1 `used-by` from `rule_routes` and the policy tree | `itest:contact-point-used-by` |
-| [ALR-064](../product/07-alerting.md#alr-064--template-language-with-live-preview) | §4.11 `internal/gotmpl` with per-target preview, SMS 160; the organisation's template library, its static save check and the preview's draft entry (#628 part 1) | `golden:gotmpl-differential`, `itest:template-delivery`, `itest:template-preview`, `itest:template-library` |
+| [ALR-064](../product/07-alerting.md#alr-064--template-language-with-live-preview) | §4.11 `internal/gotmpl` with per-target preview, SMS 160; the organisation's template library, its static save check and the preview's draft entry (#628 part 1); the preview of a rule's backtested or past firing (#709) | `golden:gotmpl-differential`, `itest:template-delivery`, `itest:template-preview`, `itest:template-library`, `itest:notification-preview-parity` |
 | [ALR-065](../product/07-alerting.md#alr-065--default-templates-carry-the-rca-card) | §4.11 default templates with `.RCA`; T16-027 ≤ 178-char push body and its compact link (#630 part A; push transport #662) | `golden:default-templates-rca` |
 | [ALR-067](../product/07-alerting.md#alr-067--redaction-on-every-outbound-payload) | §4.11 T16-019 redaction at output time | `itest:redaction-all-payloads`, `unit:redaction-policy`, `fuzz:gotmpl-sandbox` |
 | [ALR-068](../product/07-alerting.md#alr-068--every-attempt-recorded) | §4.9 T16-016; T11 `notification_deliveries`; §4.7 membership at freeze and the per-alert notification route (#576 part A) | `itest:delivery-attempt-record` |
@@ -1616,6 +1616,30 @@ a window fixed at render time (start − 1 h to the end, or the render time whil
 a test send and a meta notification link the rules page instead; no other substitute exists. The
 push transport (Web Push) is #662.
 
+*As built (#709):* the notification preview (ALR-013, ALR-064, ALR-099; §5.1) renders a rule's
+firing with the worker's own code, `notify.Previewer`: the worker's `job.render` over an in-memory
+job per integration, in one `REPEATABLE READ, READ ONLY` transaction that also reads the policy,
+the routing (`policy.Service.SimulateTx`, the routed version) and the contact points and library
+(`ContactPointForRender`). Nothing is written: no stored body, claim, attempt, audit or secret (the
+group id is 64 zeros until the organisation's group key exists, `GroupIDIfPresent`).
+- **A backtested firing** is the dispatcher's first notification of it (`dispatch.PreviewNotification`
+  over `buildPayload`, the evaluator's labels hash of the series), for each routed receiver, or for
+  one contact point with the first match's group fields. A draft renders with the members sent
+  beside it, never `ParsePreview`'s placeholders. An `@incident` route's group key is the
+  simulator's placeholder: a backtested firing has no incident.
+- **A past job** renders its stored payload through the current templates for its own contact
+  point only; the integration that sent it uses the stored idempotency key and carries the stored
+  size and `body_hash` with `matches` (never the stored bytes).
+- **A digest job** renders exactly the members its body carried: the one `k` whose deduplicated
+  alerts of members `1..k` equal the frozen `alert_notifications` rows, cut before anything renders
+  and packed with `packDigest(…, fixed = k)` (the worker's `prefixFits` bound, then the notifier's
+  render; failing either is `digest_no_longer_fits`, never fewer members). Zero or several matching
+  `k` answer `as_sent` (metadata only). Members after the prefix are never rendered.
+- **Alerts of rules the caller cannot read** withhold the render (counted). An override that fell
+  back is reported by member, code, position and `gotmpl.Message` through the policy; never its
+  source. A body over `maxBody` is `too_large` (the worker fails the same render as before); the
+  answer is at most 16 MiB, the rest `deferred`.
+
 ### 4.12 Server-side chart images
 
 Images come from the **same wgpu renderer running natively and headless**
@@ -2008,7 +2032,7 @@ the re-synced spec (each query in its own language) over 7 days on the rule's gr
 | `POST /api/dash/v1/alerting/rules/blast-radius` | Template → instantiation count + currently-breaching list |
 | `POST /api/dash/v1/alerting/backtest` | One chunk (§4.5.1, #578): `{draft, ownerTeam, from, to, ruleUid?, pastMs?}` → the draft's condition ref planned as the preview's and read on the rule's grid (the saved rule's offset grid, else the epoch grid), shifted back by `pastMs`; DSF or the range JSON body, at most 10 000 points and 500 series (`backtest.series_cap`); a chunk with no tick 200 `{"ticks":0}` with `X-Pulsus-Ticks: 0`. `alert.rule.write` on the owner team; `PriorityBacktest` (T16-010); every refusal before the read makes no PulsusDB call |
 | `POST /api/dash/v1/alerting/backtest/context` | `{ownerTeam, title, severity, labels?, series: [{labels}] (1 to 501), from, to}` → `{groups: [{key, waitMs, intervalMs, repeatMs}], seriesGroups, policyVersion, history}`: each series routed through the routed policy version, the incident history of their entities (`{available:false}` until #678). `alert.rule.write` on the owner team |
-| `POST /api/dash/v1/alerting/preview` | `{rule, firing_ref, contact_point}` → rendered payload per integration (#573 part B) |
+| `POST /api/dash/v1/alerting/preview` | The notification preview (#709, §4.11; `alert.rule.read`, `alert.contact.read`; `Cache-Control: no-store`): `{rule: {uid?, draft?, ownerTeam?, title?, severity?, labels?, annotations?, notify?}, firing: {job} \| {backtest: {labels, startMs}}, contactPoint?, integration?: {contactPoint, uid}}`. A draft carries its owner team, title and severity (and optionally labels, annotations, notify) beside it, as `backtest/context` does: they render and route it, and `alert.rule.write` on the owner team is required (403 `request_access {owner_team}`); a uid alone takes no such member (`field.unexpected`). A past job takes `{uid}` only (400 `preview.draft.jobFrozen`) and renders for its own contact point (another is 400 `preview.contactPoint.jobFixed`). → `{renderedAt, identity, notify, source, status, alerts, policyVersion, groupIdPlaceholder, truncated, targets: [{routeId, routePath, contactPoint, integrations: [{uid, kind, status, reason, sent, withheld, members, fallback, stored, errors, kept, truncated, size, sha256, payload}]}]}`; statuses `rendered`, `as_sent`, `too_large`, `deferred`, `withheld`, `failed`, `disabled`, `unsupported`, `settings_invalid`; a payload ≤ 4 MiB, the answer ≤ 16 MiB serialized (the rest `deferred`, fetched with `integration` as a new preview: 400 `preview.integration.notEligible` when the pair is not eligible in that snapshot). 404 `/rule/uid`, `/firing/job` (hint `notification_expired`, `contact_point_deleted`), `/contactPoint`; 503 `redaction_policy_failed`, `store_unavailable` |
 | `POST /api/dash/v1/alerting/templates/preview` | `{kind, templates, library?}` → the sample notification rendered for the kind under the organisation's policy: title, text, HTML, a 160-character SMS cut, the push (#630), and each override's error with its position (#573); `library` is a draft library entry for this preview only (#628) |
 | `GET, POST /api/dash/v1/alerting/notification-templates`; `GET, PUT, DELETE …/notification-templates/{name}` | The organisation's template library (#628 part 1, §4.11): list, create (201, `ETag` `"<id>.<version>"`), read with `defines`, `calls` and `usedBy`, save under `If-Match` (`changed`), delete; 409 `template_exists`, `stale` with `current`, or `template_in_use` with `refs` |
 | `GET /a/{uid}/{fp}/{win}` | A push's compact link (#630; `alert.rule.read`): reads only the rule, in the caller's organisation and through the rule read filter (a rule unknown, in another organisation or filtered is the same 404); a relative 302 to the Alert Lens with the link's fixed window (`Cache-Control: no-store`, `Referrer-Policy: no-referrer`); only the 302 has a `Location` |
@@ -2486,6 +2510,7 @@ credentials.
 | 1.42-rc | 2026-12-14 | #662: §4.9 push delivery as built (settings, the `PDP1` v1 envelope T20 adopts, encryption per attempt, VAPID per organisation over the T20 draft, the job's `Topic`, the gone state per endpoint version ordered by the send sequence); residual duplicates for push; T16-014 as built (404 and 410 recorded gone); §4.10 the envelope; §5.1 the VAPID key route; §12 six rejected alternatives; §3 ALR-044 and ALR-055 with the push itests |
 | 1.43-rc | 2026-12-14 | #628 part 1: §4.11 the template library as built (named sources compiled with the defaults into one set, the static save check and its keys, the in-use refusal by referrers that stop compiling, the advisory library lock and lock order, `"<id>.<version>"` ETags and audit, the render's one statement checked against the secrets' snapshot, the cache and the broken-library fallback, the preview's draft entry); §5.1 the five library routes and the preview's `library`; Satisfies ALR-064 adds `itest:template-library` |
 | 1.44-rc | 2026-12-14 | #694 ([ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)): §4.6.1 the evaluator's frontier and floor, the frontier in Settle and the deletions, written organisations first, the stamps and the instance mapping with the recovery's; new §4.8.1 (routing by incident as built: `["@incident"]`, the keys, the bounded ingest gate, placement with `incident_routes` and rule fallbacks, the id-only payload, the new-route default, the simulator; `owner_of_origin` to #703; no stage-1 hold); §3 ALR-074 adds `itest:incident-routing`, SCN-006 `e2e:one-page-per-incident` |
+| 1.45-rc | 2026-12-14 | #709: §4.11 the notification preview as built (the worker's render in one read-only snapshot, past jobs for their own contact point, digests' recovered prefix or `as_sent`, withheld alerts, template errors without source, the 4 MiB payload and 16 MiB answer); §5.1 `POST …/alerting/preview` as built, the draft's members beside it as `backtest/context`; Satisfies ALR-013 adds `e2e:rule-notification-preview`, ALR-064 `itest:notification-preview-parity` |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

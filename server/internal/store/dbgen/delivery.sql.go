@@ -257,6 +257,54 @@ func (q *Queries) CountLostResend(ctx context.Context, arg CountLostResendParams
 	return err
 }
 
+const deliveryJobForPreview = `-- name: DeliveryJobForPreview :one
+SELECT id, idem_key, contact_point_id, integration_uid, integration_idx, integration_kind, kind, payload::text AS payload,
+  octet_length(body)::bigint AS body_size, body_hash, template_fallback, (body IS NOT NULL)::boolean AS has_body
+FROM delivery_jobs WHERE org_id = $1 AND id = $2
+`
+
+type DeliveryJobForPreviewParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+type DeliveryJobForPreviewRow struct {
+	ID               pgtype.UUID
+	IdemKey          []byte
+	ContactPointID   pgtype.UUID
+	IntegrationUid   string
+	IntegrationIdx   int16
+	IntegrationKind  string
+	Kind             string
+	Payload          string
+	BodySize         int64
+	BodyHash         []byte
+	TemplateFallback pgtype.Text
+	HasBody          bool
+}
+
+// DeliveryJobForPreview is a job as the notification preview reads it (#709): read only, its
+// stored payload and body hash (the body's bytes only for its size).
+func (q *Queries) DeliveryJobForPreview(ctx context.Context, arg DeliveryJobForPreviewParams) (DeliveryJobForPreviewRow, error) {
+	row := q.db.QueryRow(ctx, deliveryJobForPreview, arg.OrgID, arg.ID)
+	var i DeliveryJobForPreviewRow
+	err := row.Scan(
+		&i.ID,
+		&i.IdemKey,
+		&i.ContactPointID,
+		&i.IntegrationUid,
+		&i.IntegrationIdx,
+		&i.IntegrationKind,
+		&i.Kind,
+		&i.Payload,
+		&i.BodySize,
+		&i.BodyHash,
+		&i.TemplateFallback,
+		&i.HasBody,
+	)
+	return i, err
+}
+
 const deliveryJobsStats = `-- name: DeliveryJobsStats :one
 SELECT count(*)::bigint AS pending, min(coalesce(digest_due_at, send_at, due_at))::timestamptz AS oldest_due
 FROM delivery_jobs WHERE org_id = $1 AND done_at IS NULL
