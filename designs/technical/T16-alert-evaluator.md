@@ -641,7 +641,10 @@ beyond); each `{id, startMs = opened_at, endMs = resolved_at or null, entities}`
 distinct entities sorted. It answers `{available: false}` while the grouper is marked failed and for
 a window starting before its `gap_until` (§4.6.1, history there may be incomplete). History starts
 when grouping started (the retained outbox is grouped at the first visit); a window before that is
-`available: true`.
+`available: true`. The entities are first filtered to the caller's data scope, the one the
+backtest's data read uses (only the full tenant covers an `entity_id` label until T10), silently:
+an out-of-scope entity answers as one with no incidents, and an incident lists only in-scope
+entities.
 
 **Tick inputs** mirror the evaluator's tick: with no series present and no instance yet, the
 placeholder is created with noSeries; with none present every instance gets noSeries; otherwise
@@ -772,7 +775,9 @@ to newest − L after a full read of 1 000, else to now − L (L = 2 min, lease 
 events at or before it fold in (time, Cut < Delete < Leave < Enter, rule, hash, id) order, so the
 result is independent of arrival order and batch splits within L (`prop:incident-fold-batching`).
 An event at or before the committed watermark is **late**: folded on its own, first; it may join or
-open an open incident but never touches a resolved one.
+open an open incident but never touches a resolved one, and only the open incidents decide it (a
+late Enter inside a closed interval of a resolved incident is decided afresh), so the result does
+not depend on which resolved incidents the visit's other events loaded.
 
 **Deletions** are read from `alert_rules.deleted_at`: Enters at or after a rule's deletion D are
 dropped, and once the watermark reaches D every active member of the rule leaves at D, also on a
@@ -787,8 +792,15 @@ plus 7 days) marks the grouper failed (`failed_at`) and is pruned. The next visi
 clean cut: open incidents end at `failed_at`; every live alert (firing, or pending at SEV1 or SEV2)
 enters afresh at its current episode's start, grouping only with the other fresh ones; nothing
 before is replayed (held events deleted, cursor to the highest outbox id, watermark now − L);
-`gap_until` = the recovery time; `failed_at` cleared. The history is unavailable while failed and
-for windows starting before `gap_until` (§4.5.1).
+`gap_until` = the recovery time; `failed_at` cleared. `failed_at` and `gap_until` are both Postgres
+time read in their own transaction, never a replica's clock. The history is unavailable while
+failed and for windows starting before `gap_until` (§4.5.1).
+
+**A previous release's prune.** A schema-28 binary prunes after 7 days without the cursor. At the
+start of every visit, when the last visit (`updated_at`) and the event time of the last event read
+(`cursor_at`) are both more than 6 days old, and `alert_transitions` holds a state transition after
+`cursor_at` that precedes the event right after the cursor (or there is none), events were lost: the
+grouper marks itself failed at the Postgres time and runs the same recovery.
 
 ### 4.7 History in Postgres and virtual series
 
@@ -2244,7 +2256,7 @@ credentials.
 | 1.37-rc | 2026-12-13 | #673: §4.5 step 2 "within one frame" (clean workloads on (b) current within one frame of the handle's frame, none skipped; skipping only on noisy workloads, report-only; another value's result only as updating); §4.5.1 the sharded simulation (main thread up to 500 000 samples, else a pool of shard workers over shared or copied data, latest-wins runs keyed by rule, reuse on a threshold move, merged figures equal to one simulation, no silent fallback, the gap-keeping decimation); §4.17 the inline editor and promotion as built with the backtest chart (kinds, caption), handles, lanes, switcher and drag-to-create |
 | 1.38-rc | 2026-12-13 | #684 part 2: §4.5.1 the SLO burn lead as built: one lead query per data key on the ladder, grown only, debounced 400 ms; the backtest unsupported until the lead covers the longest window; per-shard score buffers reused across policies; the burn placeholder's presence of finite values |
 | 1.39-rc | 2026-12-13 | #627: §5.3 `createAlertRule` takes `paused` (one write: pause span, no pause audit), and the Idempotency-Key's request hash binds it (§5.1 too); §4.17 as built: the rule editor pins (both forms) through `…/links` with the link state from the answer, draws the drawer's backtest through one shared hook (30 d default, Fired lane only for linked rules, the preview for a condition the core cannot simulate), and Save paused |
-| 1.40-rc | 2026-12-14 | #678: new §4.6.1 (the grouper as built: `origin` false and the `hops` seam; the time term `at ∈ [start − 10 min, last onset + 10 min]` with chained onsets, was \|Δonset\| ≤ 10 min; entering and leaving states, re-entry and resolution; the watermark, L = 2 min, and late events; deletions in event time; one fenced visit; the outbox prune bounded by the cursor, the 14-day cap and the clean-cut recovery with `gap_until`); §4.5.1 the context's history from `incidents` and its unavailable states; §3 ALR-011 and AI-039 rows add `itest:backtest-route` (real-source case), `itest:incident-grouping` and `prop:incident-fold-batching` |
+| 1.40-rc | 2026-12-14 | #678: new §4.6.1 (the grouper as built: `origin` false and the `hops` seam; the time term `at ∈ [start − 10 min, last onset + 10 min]` with chained onsets, was \|Δonset\| ≤ 10 min; entering and leaving states, re-entry and resolution; the watermark, L = 2 min, and late events; deletions in event time; one fenced visit; the outbox prune bounded by the cursor, the 14-day cap and the clean-cut recovery with `gap_until`, both Postgres time; late Enters decided by the open incidents only; the N-1 prune check on `cursor_at`); §4.5.1 the history filtered to the caller's data scope; §4.5.1 the context's history from `incidents` and its unavailable states; §3 ALR-011 and AI-039 rows add `itest:backtest-route` (real-source case), `itest:incident-grouping` and `prop:incident-fold-batching` |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

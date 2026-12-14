@@ -585,7 +585,8 @@ CREATE TABLE incident_alerts (org_id uuid NOT NULL, incident_id uuid NOT NULL, r
 CREATE INDEX incident_alerts_entity ON incident_alerts (org_id, entity_key, incident_id) WHERE entity_key IS NOT NULL;
 CREATE INDEX incident_alerts_active ON incident_alerts (org_id, rule_id) WHERE active;
 CREATE TABLE incident_grouper_state (org_id uuid PRIMARY KEY REFERENCES orgs (id),
-  after_id bigint NOT NULL CHECK (after_id >= 0), watermark timestamptz,   -- outbox cursor; null: nothing settled
+  after_id bigint NOT NULL CHECK (after_id >= 0), cursor_at timestamptz,  -- outbox cursor, its event time
+  watermark timestamptz,      -- null: nothing settled
   fencing bigint NOT NULL, updated_at timestamptz NOT NULL,
   failed_at timestamptz,      -- set by the outbox prune at its hard cap; cleared by the recovery
   gap_until timestamptz);     -- history before it may be incomplete
@@ -895,8 +896,8 @@ consumed `alert_events` deletes a `transition` event only at or below
 `incident_grouper_state.after_id` (none while the organisation has no grouper row), or once the
 grouper is marked failed; other kinds as before. In the same organisation-bound transaction it
 first locks the grouper row (waiting for a grouper visit in flight) and, when a consumed transition
-event above the cursor was consumed more than 14 days ago (the 7-day keep plus 7 days), sets
-`failed_at` (inserting the row with cursor 0 when absent). The grouper's next visit recovers
+event above the cursor was consumed more than 14 days before the Postgres time (the 7-day keep plus
+7 days), sets `failed_at` to that Postgres time (inserting the row with cursor 0 when absent). The grouper's next visit recovers
 (T16 §4.6.1).
 
 **#574 Slack and email** (migration 16): `delivery_jobs.integration_kind text NOT NULL DEFAULT
@@ -2059,4 +2060,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.32-rc | 2026-12-12 | #672: §4.9 the canonical YAML encoding (every kind): document order, `metadata.folder` the folder's uid, keys by UTF-16 code units, block layout, string escapes, numbers, null refused, plain or quoted keys; empty optional members omitted. No schema change |
 | 1.33-rc | 2026-12-13 | #682 (migration 28): §4.6 `alert_rules.eval_epoch`, the audits `alert_rule.import.create`, `.update` and `.restore`, a restore keeps the rule's id; T11-020 for native YAML the stateless dry run and digest, recomputed under lock at commit, no `import_jobs` row; §4.9 reading YAML back strictly |
 | 1.35-rc | 2026-12-13 | #667: Table 4.11a `eval_health` offers 90 days (no longer staged, no 422): the previous release (#641) counts every class in its alerting status |
-| 1.36-rc | 2026-12-14 | #678 (migration 29): §4.5 the incident tables as built (`org_sequences`, `incidents` with `last_onset_at` and the status CHECK, `incident_alerts` with `entity_key`, `last_enter_at`, `active` and `left_at`, `incident_grouper_state`, `incident_grouper_pending`; their indexes and grants; numbering by upsert in the grouper's fenced transaction); §4.6 the outbox prune bounded by the grouper's cursor, the lock and the 14-day `failed_at` mark |
+| 1.36-rc | 2026-12-14 | #678 (migration 29): §4.5 the incident tables as built (`org_sequences`, `incidents` with `last_onset_at` and the status CHECK, `incident_alerts` with `entity_key`, `last_enter_at`, `active` and `left_at`, `incident_grouper_state` with `cursor_at`, `incident_grouper_pending`; their indexes and grants; numbering by upsert in the grouper's fenced transaction); §4.6 the outbox prune bounded by the grouper's cursor, the lock and the 14-day `failed_at` mark at the Postgres time |

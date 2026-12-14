@@ -955,6 +955,9 @@ failing.
   `alerting_incident_grouper_pruned` at error, marks the grouper failed (`failed_at` in
   `incident_grouper_state`) and deletes past the cursor. While it is marked, the backtest shows no
   incident history.
+- **A previous release's prune.** A schema-28 leader running for more than 6 days may prune events
+  the grouper never read. The grouper notices on its next visit (the same log line, from the
+  grouper) and recovers the same way.
 - **Recovery.** The grouper's next visit recovers by itself (`alerting_incident_grouper_recovered`,
   warn): open incidents end at `failed_at`, every alert still firing starts a new incident at its
   current episode, nothing older is replayed, and `gap_until` is set to the recovery time. The
@@ -1158,7 +1161,10 @@ Migration 29 adds the incident tables (#678): `org_sequences`, `incidents`, `inc
 Run `pulsus-dash migrate` with the new binary, then roll the replicas. A schema-28 replica never
 reads or writes them; while it leads, nothing groups, and the first new leader groups the retained
 outbox (about 7 days) from the start. A schema-28 replica's daily prune ignores the grouper's
-cursor, which only deletes events past the 7-day keep. A rollback is safe.
+cursor, which only deletes events past the 7-day keep. If a schema-28 leader runs for longer than
+that (a long roll or a rollback), the grouper finds the lost events on its next visit
+(`alerting_incident_grouper_pruned`), recovers, and the backtest shows no incident history for the
+gap rather than an incomplete one. A rollback is safe.
 `TestIncidentsOldBinary` (`make itest-old-binary`) holds the previous release's readiness and
 evaluation on schema 29.
 

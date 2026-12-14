@@ -607,7 +607,8 @@ it, and the lead time is how much earlier the rule would have fired. History sta
 grouping started on your installation (about a week of alerts before that are grouped when it
 first runs). If alerting was stopped for more than two weeks, history before its recovery may be
 incomplete: the backtest then shows "—" for matched incidents and lead time on windows that start
-before it, rather than wrong numbers.
+before it, rather than wrong numbers. With a restricted data scope the
+backtest shows no matched incidents: incidents are matched only for the entities your scope covers.
 
 ## Who may add, edit and detach rules
 

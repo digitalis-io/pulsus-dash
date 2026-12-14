@@ -71,7 +71,9 @@ L of its time (`prop:incident-fold-batching`). Incidents appear about **L after 
 
 A **late** event (for example catch-up ticks after an outage) is folded on its own, first, in the
 same visit: it may join or open an open incident (moving its start earlier), but it never touches
-a resolved one.
+a resolved one. Only the open incidents decide it (a late Enter inside a closed interval of a
+resolved incident is decided afresh), so the result does not depend on which resolved incidents
+the visit's other events happened to load.
 
 ## One visit
 
@@ -96,10 +98,21 @@ the grouper read it: its id is at or below the organisation's cursor. Before an 
 first grouper visit (no state row) none is deleted. The other event kinds are never read by the
 grouper and are pruned as before.
 
-If a consumed transition event above the cursor is older than the **hard cap** (14 days: the 7-day
-keep plus 7 days), the prune first marks the grouper failed (`failed_at`, log
-`alerting_incident_grouper_pruned` at error) and then prunes past the cursor. The mark waits for a
-grouper visit in flight, so the two never interleave.
+If a consumed transition event above the cursor was consumed more than the **hard cap** (14 days:
+the 7-day keep plus 7 days) before the Postgres time, the prune first marks the grouper failed
+(`failed_at`, Postgres time, log `alerting_incident_grouper_pruned` at error) and then prunes past
+the cursor. The mark waits for a grouper visit in flight, so the two never interleave.
+
+**A previous release's prune.** A schema-28 binary prunes consumed events after 7 days without
+honouring the cursor. If it leads for longer than that (a long rolling upgrade, or a rollback),
+events the grouper never read may be gone. At the start of every visit the grouper checks for this:
+when its last visit (`updated_at`) and the event time of the last event it read (`cursor_at`) are
+both more than 6 days old (the 7-day keep minus a day of margin, Postgres time), and the durable
+history (`alert_transitions`) holds a state transition after `cursor_at` that comes before the
+event right after the cursor (or there is no such event), it logs
+`alerting_incident_grouper_pruned` at error, marks itself failed at the Postgres time and recovers
+at once. The gap then reads as unavailable instead of silently incomplete. An organisation with no
+transition after its cursor is left alone.
 
 The grouper's next visit then **recovers** with a clean cut, in one transaction:
 
@@ -109,7 +122,9 @@ The grouper's next visit then **recovers** with a clean cut, in one transaction:
   the start of its current episode; these alerts group only among themselves;
 - nothing from before the recovery is replayed: the held events are deleted, the cursor moves to
   the organisation's highest outbox id and the watermark to `now − L`;
-- `gap_until` is set to the recovery time: incident history before it may be incomplete;
+- `gap_until` is set to the recovery time, read from Postgres in the recovery's transaction (as
+  `failed_at` is: neither uses a replica's clock), so the cut incidents always end before it:
+  incident history before it may be incomplete;
 - `failed_at` is cleared, and later events fold normally.
 
 The lag gauge (below) rises long before the cap is reached.
@@ -122,9 +137,10 @@ window it reads, in one snapshot transaction under the request organisation's RL
 | Step | Rule |
 |---|---|
 | No entity | `{available: true, incidents: []}`, no read |
+| Data scope | the entities outside the caller's data scope (the one the backtest's data read uses) are dropped first, silently: the answer is the one for an entity with no incidents. Until T10 an `entity_id` label cannot be placed under scope clauses, so only the full tenant covers entities; a restricted or unset scope covers none (fail closed) |
 | Health | the grouper failed, or `gap_until` after the window's start: `{available: false}` |
 | Read | the incidents with an alert on one of the entities overlapping `[from, to]` (both ends inclusive; an open incident has no end), in start order, at most the limit (1 000) plus one |
-| Answer | `truncated` when more matched; each incident's id (uuid), start, end (null while open) and its alerts' distinct entities, sorted |
+| Answer | `truncated` when more matched; each incident's id (uuid), start, end (null while open) and its alerts' distinct entities in scope, sorted |
 | Error | returned; the route answers 503 |
 
 History starts when grouping started (the retained outbox, about 7 days, is grouped at the first
@@ -138,7 +154,7 @@ yet, nothing was lost.
 | `org_sequences` | `(org_id, kind)`, `next`: kind `incident` numbers `INC-n` (its `INV-n` will share n) | the grouper |
 | `incidents` | number, title (1 to 200 characters), severity, `open` or `resolved`, owner team, `opened_at` (earliest onset), `last_onset_at`, `last_activity_at`, `resolved_at` (set exactly while resolved) | the grouper |
 | `incident_alerts` | one row per alert and incident: `entity_key`, `joined_at`, `last_enter_at`, `active`, `left_at` (set exactly while inactive), `sticky` (reserved for human merges and splits, T16-012) | the grouper |
-| `incident_grouper_state` | per organisation: `after_id`, `watermark`, `fencing`, `updated_at`, `failed_at`, `gap_until` | the grouper; the prune sets `failed_at` |
+| `incident_grouper_state` | per organisation: `after_id`, `cursor_at` (the event time of the last event read), `watermark`, `fencing`, `updated_at` (the last visit), `failed_at`, `gap_until` | the grouper; the prune sets `failed_at` |
 | `incident_grouper_pending` | the held events: id, time, rule, labels hash, body | the grouper |
 
 All five carry the RLS template (T11-003). See [Server database](database.md#schema-migration-29).
@@ -154,7 +170,8 @@ All five carry the RLS template (T11-003). See [Server database](database.md#sch
 Logs: `alerting_incident_grouper_failed` (warn: `stage`, `org`, `error`),
 `alerting_incident_grouper_decode` (warn: `org`, `event`), `alerting_incident_grouper_recovered`
 (warn: `org`, `failed_at`, `gap_until`, `live`, `opened`), `alerting_incident_grouper_visit` (debug)
-and, from the prune, `alerting_incident_grouper_pruned` (error).
+and `alerting_incident_grouper_pruned` (error), from the prune at the hard cap or from the grouper
+when a previous release's prune deleted events it never read.
 
 ## Limits
 
@@ -176,13 +193,13 @@ These follow #678 (T16 §4.6, §4.8, §4.15):
 
 ## Tests
 
-`TestScore`, `TestClassify`, `TestFold*`, `TestSettle`, `TestApplyDeletions` and
+`TestScore`, `TestClassify`, `TestFold*` (with `TestFoldLateEnterLoadIndependent`), `TestSettle`, `TestApplyDeletions` and
 `prop:incident-fold-batching` (`TestFoldBatching`: 300 seeded random histories, any arrival order
 within L and any batch split, the state reloaded between passes, equal to one fold); the
-`itest:incident-grouping` itests `TestGrouper*` (numbers, fencing, deletions, the reap, bad bodies),
-`TestIncidentSourceHistory` and `TestIncidentSourceRLS`; the prune's `TestPruneHonoursCursor`,
+`itest:incident-grouping` itests `TestGrouper*` (numbers, fencing, deletions, the reap, bad bodies, `TestGrouperN1PruneGap`),
+`TestIncidentSourceHistory`, `TestIncidentSourceRLS` and `TestIncidentSourceScope`; the prune's `TestPruneHonoursCursor`,
 `TestPruneHardCapAndRecovery`, `TestRecoveryLostReentry`, `TestRecoveryDropsPending`,
-`TestRecoveryLongGap` and `TestProlongedFailure` (`internal/alerting/dispatch`); the real-source
+`TestRecoveryLongGap`, `TestProlongedFailure` and `TestRecoverySkewedClock` (`internal/alerting/dispatch`); the real-source
 case of `itest:backtest-route` (`TestBacktestContextPostgres`, which writes
 `wire/fixtures/backtest-context/history.json` with `-update`, read by the client's figures test);
 `TestServeGroupsWithoutDelivery`; and `TestIncidentsOldBinary` (`make itest-old-binary`).

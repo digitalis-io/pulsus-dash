@@ -923,7 +923,7 @@ T11-013), under a 5 s lock timeout.
 | `org_sequences` | `(org_id, kind)`: `kind` `incident` only, `next` ≥ 1, the next number to hand out (`NextIncidentNumber`: an upsert returning `next − 1`, the row locked to COMMIT) |
 | `incidents` | `(org_id, id)`, `UNIQUE (org_id, number)`: `number` ≥ 1, `title` 1 to 200 characters, `severity` SEV1 to SEV4, `status` `open` or `resolved`, `owner_team_id`, `opened_at`, `last_onset_at`, `last_activity_at`, `resolved_at`; `resolved_at` is set exactly while resolved (CHECK) |
 | `incident_alerts` | `(org_id, incident_id, rule_id, labels_hash)`, `labels_hash` 8 bytes, `entity_key` (not empty; null: no entity), `joined_at`, `last_enter_at`, `active`, `left_at` (set exactly while inactive, CHECK), `sticky` (default false; reserved for T16-012); `(org_id, incident_id)` references `incidents` |
-| `incident_grouper_state` | `org_id` (primary key): `after_id` ≥ 0, `watermark`, `fencing`, `updated_at`, `failed_at`, `gap_until` |
+| `incident_grouper_state` | `org_id` (primary key): `after_id` ≥ 0, `cursor_at` (the event time of the last event read), `watermark`, `fencing`, `updated_at` (the last visit), `failed_at`, `gap_until` |
 | `incident_grouper_pending` | `(org_id, event_id)`: `at`, `rule_id`, `labels_hash`, `body` (jsonb) |
 
 | Index | Serves |
@@ -939,7 +939,8 @@ All five carry the RLS template. `pulsus_app` holds `SELECT, INSERT, UPDATE` on 
 `server/queries/incidents.sql`; the dispatcher's `PruneConsumedEvents` gains the cursor bound and
 `LockGrouperState` and `MarkGrouperFailed` come with it (`server/queries/dispatch.sql`). A schema-28
 binary serves schema 29: it never reads or writes the new tables, and its prune ignores the
-cursor, which only matters for events older than the 7-day keep (`TestIncidentsOldBinary`, `make
+cursor, which only matters for events older than the 7-day keep (the grouper detects such a loss on
+its next visit and recovers, [incident grouping](incidents.md#the-outbox-prune-and-recovery)) (`TestIncidentsOldBinary`, `make
 itest-old-binary`). There is no Down section (T11-012); the reverse is dropping the five tables,
 which loses the incidents and the grouper's state (a new grouper starts from the retained outbox).
 
