@@ -189,7 +189,7 @@ Related keys outside `alerting.*`:
 |---|---|---|---|
 | `egress.mode` | `open` | `open`, `allowlist`, `deny` | `open`: any public address; `allowlist`: only `allow_hosts`; `deny`: nothing is sent |
 | `egress.allow_hosts` | `[]` | host names, or `*.domain` (subdomains of `domain`) | the hosts mode `allowlist` permits |
-| `egress.allow_http` | `false` | `true`, `false` | also accept `http://` receivers (webhook and Slack URLs) |
+| `egress.allow_http` | `false` | `true`, `false` | also accept `http://` receivers (webhook and Slack URLs, push endpoints) |
 | `egress.allow_plain_smtp` | `false` | `true`, `false`; env `PULSUS_DASH_EGRESS_ALLOW_PLAIN_SMTP` | also accept email integrations with `security: none`: SMTP without TLS, so mail and its envelope cross the network in clear and no `auth` is allowed. Leave it off unless the relay is on a trusted local network |
 | `egress.exceptions` | `[]` | `[{org, cidr}]`; env `PULSUS_DASH_EGRESS_EXCEPTIONS=<org>=<cidr>,…` | opens one private range to one organisation (for example a relay on that customer's network). The range must lie inside `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `fc00::/7` or `127.0.0.0/8` and must not overlap a cluster CIDR |
 
@@ -245,8 +245,7 @@ config: server.public_url: too long for push links (at most 40 characters); use 
 The message never repeats the URL. To fix it, use a shorter name that reaches the same server, for
 example a host alias such as `https://dash.example.test` instead of a long internal host name, or
 drop a path prefix; the scheme counts (`https://` is 8 of the 40). An empty `public_url` stays
-valid; push integrations ([#662](https://github.com/digitalis-io/pulsus-dash/issues/662)) will need
-it set.
+valid, but push integrations cannot be saved without it ([push notifications](#push-notifications)).
 
 **Route `/a/` to the server.** The link's path `/a/…` must reach `pulsus-dash serve` through your
 proxy or ingress, like `/api/` and the client's paths. The server answers it with a relative
@@ -257,6 +256,42 @@ after the notification state is cleaned up.
 **Upgrading.** A deployment whose `server.public_url` is longer than 40 characters fails to start
 after this upgrade with the error above. Check it before you roll: `pulsus-dash config check --for
 serve` with the new binary reports it without connecting to anything.
+
+### Push notifications
+
+The push integration ([push](../server/push.md), #662) sends Web Push messages to the browsers
+that subscribed. It needs:
+
+- **`server.public_url`.** It is the base of the push's link and the VAPID `sub` claim (the
+  contact push services may use). A push integration cannot be saved without it
+  (`contact.push.public_url_required`). Use `https`: push services may refuse an `http` subject.
+- **A KEK.** Each organisation's VAPID key is a secret, created on first use. Without a KEK, push
+  jobs fail `secret not usable`, and `GET /api/dash/v1/alerting/push/vapid-key` answers 503
+  `unavailable`. The key is not rotated in v1, so keep the KEK (and its backups) as for every
+  secret: a lost key means every browser must subscribe again.
+- **Egress to the push services.** The endpoints are the browsers' push services: public `https`
+  hosts chosen by the browser vendor, not by you. With `egress.mode: allowlist`, add their hosts
+  to `egress.allow_hosts` (for example `*.push.example.net`, using the hosts your users' browsers
+  subscribe with; the integration's host is in its endpoint, and a refused send logs
+  `alerting_delivery_refused` with reason `host`). With `egress.mode: deny`, or in an air-gapped
+  deployment with no route to them, push cannot work: use email or a webhook to an internal
+  receiver instead.
+
+**A gone subscription.** A push service answers 404 or 410 when the browser unsubscribed or the
+app was removed. That job fails (no retry), and the endpoint is recorded gone: later notifications
+to the integration fail at once with `push subscription gone`, and they count toward its health
+and the `integration_failing` meta-alert. A test send is still sent, so it shows whether the
+subscription is back. To fix it, the user subscribes again and the integration is saved with the
+new subscription (a new endpoint value). To see the state:
+
+```sql
+SELECT c.uid, s.integration_uid, s.state, s.status, s.job_id
+FROM push_subscription_state s JOIN contact_points c ON c.org_id = s.org_id AND c.id = s.contact_point_id;
+```
+
+**Rolling back.** The previous release (schema 31) does not know the push kind: it fails push jobs
+`integration kind not supported` and shows the integration as unsupported. Remove push
+integrations before a rollback if that matters.
 
 ## Capacity
 
@@ -707,6 +742,9 @@ part of that fixed text.
 | `body_too_large` | the answer exceeded 10 MiB | no |
 | `internal` | an egress refusal (the row's `reason` names it: [egress denied](#egress-denied)), a URL that fails the checks at send time, or a fault | no |
 | Slack `(channel_not_found)`, `(channel_is_archived)`, `(no_service)`, `(invalid_token)` | the incoming webhook was removed, its channel archived, or it was revoked: create a new one and replace the URL ([Slack](../server/slack.md#answers-and-errors)) | no |
+| push 404, 410 | the browser unsubscribed or the app was removed: the endpoint is recorded gone ([push notifications](#push-notifications)) | no |
+| `push subscription gone` (no attempt row) | an earlier 404 or 410 for the same endpoint: nothing was sent; the user must subscribe again | no |
+| push 413 | the push service refused the payload size (it is at most 4096 bytes): a misbehaving service | no |
 | `smtp_reply` 4xx (421, 450, 451, 452, 454) | the relay is busy, greylisting, or cannot start TLS now | yes |
 | `smtp_reply` 5xx (535, 550, 554) | the relay refused the credentials, a recipient or the sender | no |
 | `smtp_reply`, `SMTP send stopped (starttls_unavailable)`, `(auth_unavailable)`, `(size_exceeded)`, `(reply_too_large)` | the relay offers no STARTTLS or no usable AUTH mechanism, the message is over its `SIZE`, or it answered more than 4 KiB ([email](../server/email.md#troubleshooting)) | no |

@@ -5,7 +5,7 @@ instead of the full `lensLink`: `<base>/a/<rule uid>/<fingerprint>/<from>.<to>`.
 the link's format and fixed window, its budget, the two pushes that link the rules page instead,
 and the `GET /a/{uid}/{fp}/{win}` route that turns it into the Alert Lens address (#630 part A).
 How the push itself is composed is in [Notification templates](templates.md#the-push). The push
-transport (Web Push) is [#662](https://github.com/digitalis-io/pulsus-dash/issues/662) (part B).
+transport (Web Push, #662 part B) is the [push integration](push.md).
 
 The user's view is [Alerting](../user/alerting.md#push-notifications); the operator's is
 [Operating alerting](../operations/alerting.md#serverpublic_url-and-push-links).

@@ -6,7 +6,7 @@ the delivery worker renders a notification once into its stored body, a contact 
 text overrides, and the preview route. The template library and the rule preview are #573 part B
 ([#628](https://github.com/digitalis-io/pulsus-dash/issues/628)). The push default and its compact
 link are #630 part A ([the push](#the-push), [push links](alert-links.md)); the push transport is
-[#662](https://github.com/digitalis-io/pulsus-dash/issues/662).
+the [push integration](push.md) (#662).
 
 The user's view is [Alerting](../user/alerting.md#notification-templates). The overview of all
 alerting pages is [Alerting in the server](alerting.md).

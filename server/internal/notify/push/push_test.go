@@ -85,6 +85,13 @@ func TestPushRender(t *testing.T) {
 	if res, err := n.Render(&resolved, dc, nil); err != nil || decoded(t, res).Flags != FlagResolved || decoded(t, res).Sev != 3 {
 		t.Errorf("resolved: %v", err)
 	}
+	// A digest's composition has no single link: not a push link failure, so its first member is
+	// sent alone (notify's packDigest).
+	digest := *rn
+	digest.Push, digest.Digest = "", &model.Digest{}
+	if _, err := n.Render(&digest, dc, nil); err == nil || errors.Is(err, model.ErrPushLink) {
+		t.Errorf("digest composition: %v, want a non-link failure", err)
+	}
 	mixed := *rn
 	mixed.Alerts = []notify.Alert{{Status: "resolved", Labels: map[string]string{"severity": "SEV1"}},
 		{Status: "firing", Labels: map[string]string{"severity": "sev3"}}, {Status: "firing", Labels: map[string]string{"severity": "P1"}}}
