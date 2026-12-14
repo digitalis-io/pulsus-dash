@@ -232,7 +232,8 @@ describe('NotificationPreviewDrawer (#709 §4.3)', () => {
     const late = new Promise<AlertNotificationPreview>((resolve) => {
       answer = resolve;
     });
-    vi.spyOn(api, 'previewNotification')
+    const spy = vi
+      .spyOn(api, 'previewNotification')
       .mockResolvedValueOnce(preview([entry({ uid: 'w3', status: 'deferred', payload: null })]))
       .mockReturnValueOnce(late)
       .mockResolvedValueOnce(preview([entry({ uid: 'w3', status: 'deferred', payload: null })]));
@@ -240,7 +241,7 @@ describe('NotificationPreviewDrawer (#709 §4.3)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Load' }));
     change([other]);
     await waitFor(() => {
-      expect(api.previewNotification).toHaveBeenCalledTimes(3);
+      expect(spy).toHaveBeenCalledTimes(3);
     });
     answer(
       preview(

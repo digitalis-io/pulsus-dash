@@ -153,10 +153,14 @@ export function useNotificationPreview(req: AlertNotificationPreviewRequest | nu
   const key = req === null ? null : JSON.stringify(req);
   const [run, setRun] = useState<PreviewRun>({ data: null, loading: false, error: null });
   useEffect(() => {
-    if (key === null) return undefined;
+    if (key === null) {
+      // No valid request (no firing, a draft that does not build): nothing is shown (review r1 #4).
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the request went away
+      setRun({ data: null, loading: false, error: null });
+      return undefined;
+    }
     const ctl = new AbortController();
     // A new request shows as updating at once; it runs after the debounce.
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the request changed
     setRun((r) => ({ ...r, loading: true }));
     const timer = setTimeout(() => {
       const body = JSON.parse(key) as AlertNotificationPreviewRequest;

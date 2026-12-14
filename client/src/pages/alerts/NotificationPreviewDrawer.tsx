@@ -89,18 +89,31 @@ function choiceLabel(c: PreviewFiringChoice, tz: string): string {
 function IntegrationCard(p: {
   readonly cp: string;
   readonly entry: PreviewIntegration;
-  readonly load: (ref: IntegrationRef) => Promise<AlertNotificationPreview>;
+  readonly load: (ref: IntegrationRef, signal: AbortSignal) => Promise<AlertNotificationPreview>;
 }): JSX.Element {
   const tz = useTimeZone();
   const [raw, setRaw] = useState(false);
   const [loaded, setLoaded] = useState<{ entry: PreviewIntegration; at: number } | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  // The card is keyed by its preview's request: a load in flight when that request changes (the
+  // card unmounts) is aborted, and its answer is never shown (review r1 #3).
+  const inFlight = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      inFlight.current?.abort();
+    },
+    [],
+  );
   const e = loaded?.entry ?? p.entry;
   const fallback = e.fallback !== null;
   const onLoad = (): void => {
     setLoadFailed(false);
-    p.load({ contactPoint: p.cp, uid: e.uid }).then(
+    inFlight.current?.abort();
+    const ctl = new AbortController();
+    inFlight.current = ctl;
+    p.load({ contactPoint: p.cp, uid: e.uid }, ctl.signal).then(
       (r) => {
+        if (ctl.signal.aborted) return;
         const got = r.targets
           .find((t) => t.contactPoint?.uid === p.cp)
           ?.integrations.find((i) => i.uid === e.uid);
@@ -108,7 +121,7 @@ function IntegrationCard(p: {
         else setLoaded({ entry: got, at: r.renderedAt });
       },
       () => {
-        setLoadFailed(true);
+        if (!ctl.signal.aborted) setLoadFailed(true);
       },
     );
   };
@@ -256,11 +269,15 @@ export default function NotificationPreviewDrawer(p: NotificationPreviewDrawerPr
     [choice, p.head, p.dirty, p.draft, p.meta, contactPoint],
   );
   const run = useNotificationPreview(req);
-  const load = (ref: IntegrationRef): Promise<AlertNotificationPreview> => {
+  const load = (ref: IntegrationRef, signal: AbortSignal): Promise<AlertNotificationPreview> => {
     if (choice === undefined) return Promise.reject(new Error('no firing'));
     const r = previewRequest(p.head, p.dirty, p.draft, p.meta, choice, contactPoint, ref);
-    return r === null ? Promise.reject(new Error('no request')) : api.previewNotification(r);
+    return r === null
+      ? Promise.reject(new Error('no request'))
+      : api.previewNotification(r, signal);
   };
+  // The request's identity: a card's separately loaded entry belongs to it alone.
+  const reqKey = req === null ? '' : JSON.stringify(req);
   const version = run.data?.policyVersion;
   const sendOptions = [
     {
@@ -353,7 +370,7 @@ export default function NotificationPreviewDrawer(p: NotificationPreviewDrawerPr
               </h3>
               {t.integrations.map((e) => (
                 <IntegrationCard
-                  key={`${t.contactPoint?.uid ?? ''}/${e.uid}`}
+                  key={`${reqKey}|${t.contactPoint?.uid ?? ''}/${e.uid}`}
                   cp={t.contactPoint?.uid ?? ''}
                   entry={e}
                   load={load}
