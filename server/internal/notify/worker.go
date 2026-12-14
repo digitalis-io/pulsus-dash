@@ -72,6 +72,9 @@ type HookInfo struct {
 	Plains  []secrets.Plain
 	// Local is the claim's local anchor (ClaimedJob.Local, #645).
 	Local time.Time
+	// SendDeadline is the deadline of the attempt's send, set as the send starts (#643): a test
+	// job's is its local expiry.
+	SendDeadline time.Time
 }
 
 // hooks are itest hooks; nil in production. at returning false ends the run there without
