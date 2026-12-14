@@ -168,7 +168,6 @@ func TestTemplateLibraryInUse(t *testing.T) {
 					t.Errorf("%s: %d %s, want 409 template_in_use %+v", what, r.status, r.raw, want)
 				}
 			}
-			before := e.libraryRows(t)
 			// (a) shared without the footer it defines.
 			check("(a)", e.do(t, http.MethodPut, ntRoute+"/shared", ntWrite(t, "shared"), "If-Match", sharedTag),
 				core.TemplateRefs{ContactPoints: []string{"cp-a"}, Templates: []string{}})
@@ -181,7 +180,7 @@ func TestTemplateLibraryInUse(t *testing.T) {
 			if r := e.do(t, http.MethodPost, cpRoute, cpTemplates(t, "cp-b", `{"title":"{{ template \"hdr\" . }}"}`)); r.status != http.StatusCreated {
 				t.Fatalf("contact point B: %d %s", r.status, r.raw)
 			}
-			before = e.libraryRows(t)
+			before := e.libraryRows(t)
 			check("(b)", e.do(t, http.MethodDelete, ntRoute+"/hdr", "", "If-Match", hdrTag), core.TemplateRefs{ContactPoints: []string{"cp-b"}, Templates: []string{}})
 			// (c) C defines and calls sig: a library define of sig collides.
 			if r := e.do(t, http.MethodPost, cpRoute, cpTemplates(t, "cp-c", `{"text":"{{ define \"sig\" }}mine{{ end }}{{ template \"sig\" . }}"}`)); r.status != http.StatusCreated {
