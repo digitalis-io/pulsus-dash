@@ -406,12 +406,15 @@ same decision row ("not sent within delivery lifetime") the worker writes.
   its finalise has at least `2T` of the claim left. The finalise runs until the local deadline
   minus 1 s (2 s inside the claim of `3T + 10 s`), so a commit slowed by a loaded database still
   lands within the claim: no `in_flight` row is left for the next claimer to mark `unknown` and
-  resend (about 40 s later at the default timeout). A finalise still open at that deadline is
-  cancelled and rolled back, so it never commits after the claim; the claim then expires and the
-  next claimer marks the attempt `unknown` (`lost`) and resends, as for a crash. The budget is
-  never shorter than 5 s, the old flat budget: a finalise that starts near or after the claim's
-  end (a paused worker) still records its own attempt row, and the claim token fences the job
-  row ([ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md) §3, late
+  resend (about 40 s later at the default timeout). A finalise on that claim-length deadline that
+  is still open when it passes is cancelled and rolled back, so it never commits after the claim;
+  the claim then expires and the next claimer marks the attempt `unknown` (`lost`) and resends, as
+  for a crash. The budget is never shorter than 5 s, the old flat budget: a finalise that starts
+  within 5 s of that deadline, or after the claim has expired (a paused worker), gets 5 s from its
+  start, as before #716. Such a finalise can commit after the claim has expired on the database
+  clock: it always records its own attempt row, and it still decides the job while its claim
+  token matches (no other worker has reclaimed the job); after a reclaim its job update matches
+  no row ([ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md) §3, late
   results). The attempt states, the idempotency key and the fencing are unchanged. A finalise that
   ran to the claim's deadline, took more than 5 s and decided the job under its own token logs
   `alerting_delivery_finalise_slow` and counts `dash_alerting_delivery_finalise_extended_total`;
