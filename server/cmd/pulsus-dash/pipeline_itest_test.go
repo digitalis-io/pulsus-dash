@@ -438,9 +438,9 @@ func TestServeGroupsWithoutDelivery(t *testing.T) {
 func TestNocQueueOneIncident(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
-			db, _, _ := migratedDB(t, c, "")
-			cfg, env := dbConfig(t, db, seedYAML)
-			p := &pipelineEnv{db: db, cfg: cfg, env: env}
+			// A KEK: the feed reads under the organisation's instance key.
+			p := newPipelineEnv(t, c, "")
+			db := p.db
 			src := &evaltest.FakeSource{Fn: func(*eval.Rule, time.Time) (eval.Answer, error) {
 				return eval.Answer{Series: []eval.Series{{Labels: []keyhash.Label{{Name: "entity_id", Value: "e1"}}, Value: 1}}}, nil
 			}}
