@@ -333,13 +333,15 @@ func (f *folder) enter(e Event) {
 }
 
 // closed handles an Enter inside an interval of m already closed (at or before its LeftAt): it
-// only moves the incident's start. A late one never touches a resolved incident.
+// only moves the incident's start. A late Enter considers the open incidents only: a resolved one
+// may or may not be loaded (that depends on the other due events of the visit), so it never
+// decides a late event, which then makes a fresh decision against the open incidents.
 func (f *folder) closed(e Event) bool {
 	var best *Incident
 	var bestLeft time.Time
 	for _, c := range f.of[e.Member] {
 		ms := c.Members[e.Member]
-		if ms.Active || ms.LeftAt == nil || e.At.After(*ms.LeftAt) {
+		if ms.Active || ms.LeftAt == nil || e.At.After(*ms.LeftAt) || (e.Late && c.Status != Open) {
 			continue
 		}
 		if best == nil || ms.LeftAt.Before(bestLeft) {
@@ -348,9 +350,6 @@ func (f *folder) closed(e Event) bool {
 	}
 	if best == nil {
 		return false
-	}
-	if e.Late && best.Status != Open {
-		return true
 	}
 	if e.At.Before(best.OpenedAt) {
 		best.OpenedAt, best.Dirty = e.At, true
