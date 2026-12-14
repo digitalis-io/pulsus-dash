@@ -483,10 +483,11 @@ func (g *Grouper) fold(ctx context.Context, tx *store.OrgTx, evs []Event, since 
 		return 0, 0, err
 	}
 	// A reopen clears the incident's ack (#695 §4.4), also when its leave and its re-entry were
-	// folded in this one visit (the upsert's CASE sees only a stored resolve).
+	// folded in this one visit (the upsert's CASE sees only a stored resolve), and when the
+	// incident resolved again later in the visit.
 	var reopened []uuid.UUID
 	for _, c := range s.Incidents {
-		if c.reopened && c.Status == Open {
+		if c.reopened {
 			reopened = append(reopened, c.ID)
 		}
 	}

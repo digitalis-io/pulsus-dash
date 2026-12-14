@@ -209,29 +209,23 @@ SELECT frontier FROM incident_grouper_state WHERE org_id = sqlc.arg(org_id);
 -- rule the caller may read: read_all, or (read_ids[i], read_teams[i]) pinned to the rule head's
 -- owner team (T11-024).
 
--- IncidentPage is one page of the list: the incidents below number before (number descending)
--- with at least one member of R, whose status derived from R (open iff an active member) is the
--- filter's and whose span [first join, last activity] (open: no end) overlaps [from, to]. The
--- stored status bounds the open filter: a stored-resolved incident has no active member.
+-- IncidentPage is one batch of the list's scan: the incidents below number before (number
+-- descending) with at least one member of R. The derived status and the window are decided in Go
+-- on the members the read check keeps (#695 code review r1 #2); only the open filter is bounded
+-- here: a stored-resolved incident has no active member.
 -- name: IncidentPage :many
 SELECT i.id, i.number
 FROM incidents i
-CROSS JOIN LATERAL (
-  SELECT count(*) AS n, coalesce(bool_or(a.active), false) AS any_active, min(a.joined_at) AS first_join,
-    max(greatest(a.last_enter_at, coalesce(a.left_at, a.last_enter_at))) AS last_act
-  FROM incident_alerts a
-  WHERE a.org_id = i.org_id AND a.incident_id = i.id
-    AND (sqlc.arg(read_all)::boolean OR EXISTS (
-           SELECT 1 FROM alert_rules r
-           JOIN alert_rule_versions rv ON rv.org_id = r.org_id AND rv.rule_id = r.id AND rv.version = r.head_version,
-           ROWS FROM (unnest(sqlc.arg(read_ids)::uuid[]), unnest(sqlc.arg(read_teams)::text[])) AS rs(id, team)
-           WHERE r.org_id = a.org_id AND r.id = a.rule_id AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', '')))
-) r
-WHERE i.org_id = sqlc.arg(org_id) AND r.n > 0 AND i.number < sqlc.arg(before)
-  AND (sqlc.arg(status)::text <> 'open' OR i.status = 'open')
-  AND (sqlc.arg(status)::text = 'all' OR (sqlc.arg(status)::text = 'open') = r.any_active)
-  AND (sqlc.narg(from_at)::timestamptz IS NULL OR r.any_active OR r.last_act >= sqlc.narg(from_at)::timestamptz)
-  AND (sqlc.narg(to_at)::timestamptz IS NULL OR r.first_join <= sqlc.narg(to_at)::timestamptz)
+WHERE i.org_id = sqlc.arg(org_id) AND i.number < sqlc.arg(before)
+  AND (NOT sqlc.arg(open_only)::boolean OR i.status = 'open')
+  AND EXISTS (
+    SELECT 1 FROM incident_alerts a
+    WHERE a.org_id = i.org_id AND a.incident_id = i.id
+      AND (sqlc.arg(read_all)::boolean OR EXISTS (
+             SELECT 1 FROM alert_rules r
+             JOIN alert_rule_versions rv ON rv.org_id = r.org_id AND rv.rule_id = r.id AND rv.version = r.head_version,
+             ROWS FROM (unnest(sqlc.arg(read_ids)::uuid[]), unnest(sqlc.arg(read_teams)::text[])) AS rs(id, team)
+             WHERE r.org_id = a.org_id AND r.id = a.rule_id AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', ''))))
 ORDER BY i.number DESC
 LIMIT sqlc.arg(lim)::int;
 

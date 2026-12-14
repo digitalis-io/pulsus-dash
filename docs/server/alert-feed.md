@@ -60,7 +60,7 @@ Server → client:
 | `{type: "alerts.ruleRemoved", id, rule}` | A rule of the subscription was deleted or is no longer readable; no row of that rule follows it (a snapshot in flight restarts without it, as a `reset` snapshot) |
 | `{type: "alerts.error", id?, code, message}` | With `id`, that subscription ended (an incident subscription's too) |
 | `{type: "incidents.snapshot", id, reset, rows, last}` | The visible open incidents (`Incident` rows), at most 500 a frame, `last` on the final frame; `reset` on a resync |
-| `{type: "incidents.delta", id, upsert, remove}` | `upsert` incidents whose row changed (a resolved one too); `remove` the ids (`INC-n`) of incidents sent before and no longer visible |
+| `{type: "incidents.delta", id, upsert, remove}` | `upsert` open incidents whose row changed, and once a held incident resolved for the caller (a resolved incident never held is not sent); `remove` the ids (`INC-n`) of incidents sent before and no longer visible |
 | `{type: "incidents.counters", id, myUnacked}` | The caller's open, unacknowledged incidents: after the snapshot, then whenever the count changes |
 | `{type: "pong"}` | The answer to a ping |
 
@@ -181,9 +181,11 @@ served by the same hub, loop and phases (BUFFERING, CATCHUP, LIVE) as an alert s
   `Options.MyTeams` decides once they do).
 - **Live batches.** Per organisation, one read of the changed incidents (and of the CATCHUP
   subscriptions' buffered ones), shared by its subscriptions. Per subscription each incident is
-  built from its R: visible and different from the held row → `upsert` (a resolved one is sent and
-  leaves the held set; resolved rows reach the client only as deltas); held and now hidden →
-  `remove`; a hidden member's change builds the same row and sends nothing. A changed `myUnacked`
+  built from its R: open and different from the held row → `upsert`; held and now resolved for the
+  caller → its resolved row, once, and it leaves the held set (resolved rows reach the client only
+  so); resolved and never held → nothing (so a hidden member's activity on an incident resolved for
+  the caller never shows); held and now hidden → `remove`; a hidden member's change builds the same
+  row and sends nothing. A changed `myUnacked`
   sends `incidents.counters`.
 - **Rule notices.** A `dash_alerting_rules` notice of a rule re-reads, as a live batch, every open
   incident with a member of the rule (all pages) and every held incident listing it: a rule that

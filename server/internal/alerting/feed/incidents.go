@@ -22,9 +22,10 @@ import (
 // open incidents (500 a page, each in its own short snapshot, without a cap) and sends the ones
 // visible to the caller (R not empty) and open for it; its held set is then every visible open
 // incident. Each LIVE batch re-reads the changed incidents once per organisation and, per
-// subscription, builds each one from the rules its principal may read: a row that differs from
-// the one last sent is an upsert (a resolved one too, then dropped from the held set), a held
-// incident no longer visible is a remove, and a change of the caller's open unacknowledged count
+// subscription, builds each one from the rules its principal may read: an open row that differs
+// from the one last sent is an upsert; a held incident now resolved for the caller is sent once,
+// resolved, and leaves the held set; a resolved incident never held is not sent (a hidden member's
+// activity on it never shows); a held incident no longer visible is a remove, and a change of the caller's open unacknowledged count
 // is an incidents.counters frame. A hidden member's change builds the same row and sends nothing.
 
 // heldIncident is what a subscription last sent of a visible open incident.
@@ -420,15 +421,18 @@ func (h *Hub) incDeliver(ctx context.Context, b *incBatchSub, facts map[uuid.UUI
 			}
 		}
 		switch {
-		case visible:
+		case visible && row.Status == core.IncidentStatusOpen:
 			if !had || prev.hash != hi.hash {
 				up = append(up, bts)
 			}
-			if row.Status == core.IncidentStatusOpen {
-				held[id] = hi
-			} else {
-				delete(held, id)
-			}
+			held[id] = hi
+		case visible && had:
+			// A held incident leaves the open set: its resolved row is sent once.
+			up = append(up, bts)
+			delete(held, id)
+		case visible:
+			// Resolved for the caller and never held: nothing is sent, so a hidden member's
+			// activity on it never shows.
 		case had:
 			rm = append(rm, core.IncidentID(prev.number))
 			delete(held, id)

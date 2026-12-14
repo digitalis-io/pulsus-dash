@@ -34,13 +34,12 @@ type IncidentHead struct {
 	UnackedAt  *time.Time
 }
 
-// IncidentPageFilter is one page of the list: the readable rules (the zero value lists nothing),
-// the derived status filter ("open", "resolved" or "all"), an optional window, the incidents below
-// number Before, at most Limit.
+// IncidentPageFilter is one batch of the list's scan: the readable rules (the zero value lists
+// nothing), stored-open incidents only when OpenOnly, the incidents below number Before, at most
+// Limit.
 type IncidentPageFilter struct {
 	Readable core.RuleSet
-	Status   string
-	From, To *time.Time
+	OpenOnly bool
 	Before   int64
 	Limit    int
 }
@@ -71,14 +70,14 @@ func incidentRefs(ids []pgtype.UUID, numbers []int64) []IncidentRef {
 	return out
 }
 
-// IncidentPage reads one page of the list (IncidentPage), number descending.
+// IncidentPage reads one batch of the list's scan (IncidentPage), number descending.
 func (t *OrgTx) IncidentPage(ctx context.Context, f IncidentPageFilter) ([]IncidentRef, error) {
 	all, ids, teams, err := readSet(f.Readable)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := t.q.IncidentPage(ctx, dbgen.IncidentPageParams{ReadAll: all, ReadIds: ids, ReadTeams: teams, OrgID: pgUUID(t.org), Before: f.Before,
-		Status: f.Status, FromAt: nullStamp(f.From), ToAt: nullStamp(f.To), Lim: limit32(f.Limit)})
+	rows, err := t.q.IncidentPage(ctx, dbgen.IncidentPageParams{OrgID: pgUUID(t.org), Before: f.Before, OpenOnly: f.OpenOnly, ReadAll: all,
+		ReadIds: ids, ReadTeams: teams, Lim: limit32(f.Limit)})
 	if err != nil {
 		return nil, fmt.Errorf("store: incident page: %w", err)
 	}

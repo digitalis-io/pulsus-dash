@@ -240,7 +240,7 @@ Since #695 (part 1) the history service (`internal/alerting/history`, `incidents
 
 | Route | Permission | Answer |
 |---|---|---|
-| `GET /api/dash/v1/alerting/incidents?status&from&to&limit&cursor` | `alert.rule.read` | `IncidentPage`, number descending; `status` `open` (default), `resolved` or `all`, derived as below; `limit` 1 to 200 (default 50) |
+| `GET /api/dash/v1/alerting/incidents?status&from&to&limit&cursor` | `alert.rule.read` | `IncidentPage`, number descending; `status` `open` (default), `resolved` or `all`, and the window, both on the incident derived as below; `limit` 1 to 200 (default 50); a page scans at most 10 × `limit` incidents and, cut there, is short with a `nextCursor` |
 | `GET …/incidents/{id}` | `alert.rule.read` | `IncidentDetail`: the incident, at most 200 members (active first, then by joined time) and each member's lane |
 | `POST …/incidents/{id}/ack`, `…/unack` | `alert.ack` | `Incident` as the write's transaction reads it |
 | `POST …/incidents/{id}/resolve` | `alert.ack` | `Incident` |

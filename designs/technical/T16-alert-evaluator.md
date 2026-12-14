@@ -1780,7 +1780,8 @@ write of `incidents` or `incident_alerts` NOTIFYs `dash_incident_feed` (`org:inc
 member inserted or changing `active` also notifies its instance on `dash_alert_feed`, whose row
 gains `incident` (`INC-n`, its newest active membership; never set by state-at). **Visibility and
 derivation:** R is the members whose rule the caller may read and A its active ones; R empty is
-hidden (never listed or sent; the unknown incident's 404). `id`, `number`, `ackedBy`, `ackedAt`
+hidden (never listed or sent; the unknown incident's 404). The list's status and window filters
+apply to the derivation from R after the read check (a page scans at most 10 × limit). `id`, `number`, `ackedBy`, `ackedAt`
 are stored; `status` is open iff A ≠ ∅, else resolved at R's latest `left_at` (`resolvedBy` then);
 `severity` R's highest head severity; `openedAt`, `lastOnsetAt`, `lastActivityAt` over R;
 `unownedSince` null when acked or A = ∅, else max(`unacked_at`, A's earliest `last_enter_at`);
@@ -1790,7 +1791,8 @@ R's earliest-joined member's (redacted; `origin_entity` waits for #693); `entity
 entities (≤ 50). The stored severity, title, status, times and owner team never reach the wire.
 Per subscription a **held set** keeps every visible open incident sent (its row hash, acked,
 mine, its rules); a batch re-reads the changed incidents once per organisation and sends an upsert
-only for a row that differs (a resolved one too, which leaves the set), a remove for a held one no
+only for an open row that differs, a held incident's resolved row once as it leaves the set (a
+resolved incident never held is not sent), a remove for a held one no
 longer visible, and the counter when `myUnacked` (unacked and the caller's, over the held set:
 every incident until teams exist, D12) changes; a hidden member's change sends nothing. A rule
 notice re-reads every open incident of the rule and every held one listing it. The detail's
@@ -2554,7 +2556,7 @@ credentials.
 | 1.43-rc | 2026-12-14 | #628 part 1: §4.11 the template library as built (named sources compiled with the defaults into one set, the static save check and its keys, the in-use refusal by referrers that stop compiling, the advisory library lock and lock order, `"<id>.<version>"` ETags and audit, the render's one statement checked against the secrets' snapshot, the cache and the broken-library fallback, the preview's draft entry); §5.1 the five library routes and the preview's `library`; Satisfies ALR-064 adds `itest:template-library` |
 | 1.44-rc | 2026-12-14 | #694 ([ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)): §4.6.1 the evaluator's frontier and floor, the frontier in Settle and the deletions, written organisations first, the stamps and the instance mapping with the recovery's; new §4.8.1 (routing by incident as built: `["@incident"]`, the keys, the bounded ingest gate, placement with `incident_routes` and rule fallbacks, the id-only payload, the new-route default, the simulator; `owner_of_origin` to #703; no stage-1 hold); §3 ALR-074 adds `itest:incident-routing`, SCN-006 `e2e:one-page-per-incident` |
 | 1.45-rc | 2026-12-14 | #709: §4.11 the notification preview as built (the worker's render in one read-only snapshot, past jobs for their own contact point, digests' recovered prefix or `as_sent`, withheld alerts, template errors without source, the 4 MiB payload and 16 MiB answer); §5.1 `POST …/alerting/preview` as built, the draft's members beside it as `backtest/context`; Satisfies ALR-013 adds `e2e:rule-notification-preview`, ALR-064 `itest:notification-preview-parity` |
-| 1.46-rc | 2026-12-14 | #695 part 1: §4.15 incidents as built (`incidents.subscribe`, the paged snapshot, deltas, `incidents.counters`, the held set, rule notices, the alert row's `incident`; visibility from R and the derivation table; the interim care score; the detail's timeline; `origin_entity` waits for #693, `firstEntity` meanwhile); §4.6.1 the human resolve, the resolve guard, no re-entry of a human resolve, a reopen clears the ack; §5.1 the list, the detail, ack, unack and resolve; §3 ALR-042 and AI-039 add `itest:incident-feed` and `itest:incident-api` |
+| 1.46-rc | 2026-12-14 | #695 part 1: §4.15 incidents as built (`incidents.subscribe`, the paged snapshot, resolved rows only for held incidents, the list's filters on R, deltas, `incidents.counters`, the held set, rule notices, the alert row's `incident`; visibility from R and the derivation table; the interim care score; the detail's timeline; `origin_entity` waits for #693, `firstEntity` meanwhile); §4.6.1 the human resolve, the resolve guard, no re-entry of a human resolve, a reopen clears the ack; §5.1 the list, the detail, ack, unack and resolve; §3 ALR-042 and AI-039 add `itest:incident-feed` and `itest:incident-api` |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

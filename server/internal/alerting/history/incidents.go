@@ -381,10 +381,21 @@ func incidentFilter(status string, from, to *time.Time) [32]byte {
 	return filterHash("incidents", status, ms(from), ms(to))
 }
 
+// inWindow reports whether row's span [openedAt, lastActivityAt] (open: no end) overlaps
+// [from, to] (either nil: unbounded).
+func inWindow(row core.AlertIncident, from, to *time.Time) bool {
+	if from != nil && row.Status != core.IncidentStatusOpen && row.LastActivityAt.Before(*from) {
+		return false
+	}
+	return to == nil || !row.OpenedAt.After(*to)
+}
+
 // Incidents implements core.AlertIncidents: a page of the incidents visible to the caller (R not
-// empty) whose derived status is the filter's, number descending. An item whose R emptied under
-// ReadCheck (or whose derived status left the filter) is dropped; the cursor stays at the page's
-// last number read.
+// empty), number descending, whose status and span, derived from R as the read check leaves it,
+// match the filter (#695 code review r1 #2). The page scans batches of the incidents with a member
+// of Readable (only stored-open ones for the open filter) and keeps the matches, at most
+// scanFactor × limit incidents: a page that stops there is short and carries the cursor at the
+// last incident scanned.
 func (s *Service) Incidents(ctx context.Context, rc *core.RequestCtx, q core.AlertIncidentQuery) (core.AlertIncidentPage, error) {
 	status := q.Status
 	if status == "" {
@@ -392,6 +403,7 @@ func (s *Service) Incidents(ctx context.Context, rc *core.RequestCtx, q core.Ale
 	}
 	filter := incidentFilter(status, q.From, q.To)
 	limit := max(q.Limit, 1)
+	scanCap := scanFactor * limit
 	var out core.AlertIncidentPage
 	err := s.read(ctx, rc, func(ctx context.Context, rd *reader) error {
 		before := int64(math.MaxInt64)
@@ -402,43 +414,74 @@ func (s *Service) Incidents(ctx context.Context, rc *core.RequestCtx, q core.Ale
 			}
 			before = int64(binary.BigEndian.Uint64(c.pos)) //nolint:gosec // written by Incidents
 		}
-		refs, err := rd.tx.IncidentPage(ctx, store.IncidentPageFilter{Readable: q.Readable, Status: status, From: q.From, To: q.To, Before: before,
-			Limit: limit + 1})
-		if err != nil {
-			return err
-		}
-		more := len(refs) > limit
-		refs = refs[:min(len(refs), limit)]
-		fs, err := factsOf(ctx, rd.tx, rd.pol, refs)
-		if err != nil {
-			return err
-		}
-		var all []core.RuleAuthzRef
-		seen := map[uuid.UUID]bool{}
-		for _, f := range fs {
-			for _, r := range f.refs() {
-				if !seen[r.ID] {
-					seen[r.ID] = true
-					all = append(all, r)
-				}
-			}
-		}
-		keep, err := keepRules(ctx, rc, q.Readable, q.ReadCheck, all)
-		if err != nil {
-			return err
-		}
 		out.Items = []core.AlertIncident{}
-		for _, f := range fs {
-			row, ok, err := f.Build(keep)
+		scanned := 0
+		var last int64
+		more := false
+	scan:
+		for {
+			want := min(max(limit, scanBatch), scanCap-scanned)
+			refs, err := rd.tx.IncidentPage(ctx, store.IncidentPageFilter{Readable: q.Readable, OpenOnly: status == core.IncidentStatusOpen,
+				Before: before, Limit: want + 1})
 			if err != nil {
 				return err
 			}
-			if ok && (status == core.IncidentStatusAll || row.Status == status) {
-				out.Items = append(out.Items, row)
+			end := len(refs) <= want
+			refs = refs[:min(len(refs), want)]
+			fs, err := factsOf(ctx, rd.tx, rd.pol, refs)
+			if err != nil {
+				return err
 			}
+			var all []core.RuleAuthzRef
+			seen := map[uuid.UUID]bool{}
+			for _, f := range fs {
+				for _, r := range f.refs() {
+					if !seen[r.ID] {
+						seen[r.ID] = true
+						all = append(all, r)
+					}
+				}
+			}
+			keep, err := keepRules(ctx, rc, q.Readable, q.ReadCheck, all)
+			if err != nil {
+				return err
+			}
+			byID := make(map[uuid.UUID]*IncidentFacts, len(fs))
+			for _, f := range fs {
+				byID[f.ID] = f
+			}
+			for i, r := range refs {
+				scanned++
+				last = r.Number
+				f, ok := byID[r.ID]
+				if !ok {
+					continue
+				}
+				row, ok, err := f.Build(keep)
+				if err != nil {
+					return err
+				}
+				if !ok || (status != core.IncidentStatusAll && row.Status != status) || !inWindow(row, q.From, q.To) {
+					continue
+				}
+				out.Items = append(out.Items, row)
+				if len(out.Items) == limit {
+					more = i < len(refs)-1 || !end
+					break scan
+				}
+			}
+			switch {
+			case end:
+				break scan
+			case scanned >= scanCap:
+				more = true
+				break scan
+			}
+			before = last
 		}
 		if more {
-			pos := binary.BigEndian.AppendUint64(nil, uint64(refs[len(refs)-1].Number)) //nolint:gosec // a number ≥ 1
+			pos := binary.BigEndian.AppendUint64(nil, uint64(last)) //nolint:gosec // a number ≥ 1
+			var err error
 			if out.NextCursor, err = sealCursor(rd.k, cursor{route: routeIncidents, filter: filter, pos: pos}); err != nil {
 				return err
 			}
