@@ -69,6 +69,7 @@ var fixtures = map[string]rlsFixture{
 	"alert_transition_carries": {"org_id", "INSERT INTO alert_transition_carries (org_id, rclass, at, id, rule_id, rule_version, labels_hash, reason, state, state_since, flags, data_status, severity, labels, tenant_binding_id, fencing) SELECT $1, 13, now(), $2, r.id, 1, '\\x0102030405060708', 'interval', 'firing', now(), 0, 'ok', 'SEV2', '{}', $2, 1 FROM alert_rules r WHERE r.org_id = $1 AND $3::text IS NOT NULL"},
 	"alert_replay_coverage":    {"org_id", "INSERT INTO alert_replay_coverage (org_id, since) SELECT $1, now() WHERE $2::uuid IS NOT NULL AND $3::text IS NOT NULL"},
 	"alert_replay_hours":       {"org_id", "INSERT INTO alert_replay_hours (org_id, hour) SELECT $1, date_trunc('hour', now()) WHERE $2::uuid IS NOT NULL AND $3::text IS NOT NULL"},
+	"alert_rule_deletions":     {"org_id", "INSERT INTO alert_rule_deletions (org_id, rule_id, deleted_at, restored_at) SELECT $1, r.id, now() - interval '1 hour', now() FROM alert_rules r WHERE r.org_id = $1 AND $2::uuid IS NOT NULL AND $3::text IS NOT NULL"},
 	// The secret store (#571).
 	"data_keys": {"org_id", "INSERT INTO data_keys (org_id, id, wrapped_dek, kek_ref) SELECT $1, $2, decode(repeat('00', 60), 'hex'), 'file#0123456789abcdef' WHERE $3::text IS NOT NULL"},
 	"secrets":   {"org_id", "INSERT INTO secrets (org_id, id, kind, owner_table, owner_id, field, ciphertext, nonce, dek_id, aad, rotated_at) SELECT $1, $2, 'inline', 'contact_points', $2, 'hook.url', decode(repeat('00', 17), 'hex'), decode(repeat('00', 12), 'hex'), k.id, $3, now() FROM data_keys k WHERE k.org_id = $1"},
@@ -127,7 +128,7 @@ var fixtures = map[string]rlsFixture{
 // insertOrder respects foreign keys.
 var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "board_versions", "audit_events", "audit_chain_heads", "stars", "recent_views", "annotations", "alert_rules", "alert_rule_versions", "alert_rule_links",
 	"alert_rule_idempotency", "alert_rule_batch_idempotency", "alert_instances", "alert_transitions", "alert_transition_carries", "alert_replay_coverage",
-	"alert_replay_hours", "alert_events", "rule_eval_stats", "data_keys", "secrets", "contact_points", "delivery_jobs",
+	"alert_replay_hours", "alert_rule_deletions", "alert_events", "rule_eval_stats", "data_keys", "secrets", "contact_points", "delivery_jobs",
 	"notification_deliveries", "redaction_policies", "notify_route_state", "dispatch_state", "notify_groups", "notify_alerts", "nflog_lineages", "nflog", "rule_pause_spans",
 	"notification_job_log", "alert_notifications",
 	"pipeline_alerts", "pipeline_notify_state", "pipeline_lanes", "pipeline_member_sent", "pipeline_integration_health", "pipeline_integration_outcomes",

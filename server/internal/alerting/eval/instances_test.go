@@ -1,6 +1,7 @@
 package eval_test
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -540,4 +541,56 @@ func eqTime(a, b *time.Time) bool {
 		return a == nil && b == nil
 	}
 	return a.Equal(*b)
+}
+
+// TestCarryOverdueSkippedCheckpoints (#666 review r1 #2): when every checkpoint tick of a live
+// instance is missed after its carry falls due, while its other ticks (and so every hour) are
+// evaluated, the carry is still written within one checkpoint spread of falling due.
+func TestCarryOverdueSkippedCheckpoints(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const iv = time.Minute
+		const k = 5 // ⌈5 min / 1 min⌉ ticks per checkpoint cycle
+		a := hash8(keyhash.Labels(jobA))
+		db := newFakeDB()
+		spec := defaultSpec()
+		spec.Interval = "1m"
+		id := db.addRule(t, uuid.UUID{}, spec)
+		db.setMark(id, before(id, iv, time.Now()))
+		h := newHarness(t, db, &evaltest.FakeSource{Fn: func(*eval.Rule, time.Time) (eval.Answer, error) {
+			return eval.Answer{Series: []eval.Series{series(jobA, 1)}}, nil
+		}}, eval.Options{Workers: 2})
+		t0 := grid(id, iv, time.Now().Add(time.Millisecond))
+		off := eval.OffsetOf(id, iv)
+		isCheckpoint := func(tick time.Time) bool {
+			idx := (tick.UnixMilli() - off.Milliseconds()) / iv.Milliseconds()
+			return (uint64(idx)+binary.BigEndian.Uint64(a[:])%k)%k == 0 //nolint:gosec // idx > 0
+		}
+		skipped := 0
+		for i := 0; i <= 24*60+3*k; i++ {
+			tk := t0.Add(time.Duration(i) * iv)
+			if tk.Sub(t0) >= 23*time.Hour && isCheckpoint(tk) {
+				skipped++ // missed: the next tick runs instead
+				continue
+			}
+			h.tickAt(id, tk)
+		}
+		cs := db.carriesOf(id, a)
+		if skipped < 6 || len(cs) != 1 || cs[0].Reason != core.CarryInterval || isCheckpoint(cs[0].At) {
+			t.Fatalf("%d checkpoint ticks skipped, carries %+v; want one interval carry on a tick that is not a checkpoint", skipped, cs)
+		}
+		if d := cs[0].At.Sub(t0); d < 24*time.Hour || d > 24*time.Hour+5*time.Minute+iv {
+			t.Errorf("carry %v after the start, want within one checkpoint spread of 24 h", d)
+		}
+		db.mu.Lock()
+		defer db.mu.Unlock()
+		hours := map[time.Time]bool{}
+		for _, hr := range db.hours {
+			hours[hr] = true
+		}
+		for hr := t0.Truncate(time.Hour); hr.Before(cs[0].At); hr = hr.Add(time.Hour) {
+			if !hours[hr] {
+				t.Errorf("hour %v not recorded: coverage must stay continuous", hr)
+			}
+		}
+	})
 }
