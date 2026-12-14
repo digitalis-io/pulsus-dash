@@ -4,6 +4,7 @@ package main
 
 import (
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 
@@ -27,18 +28,47 @@ func ruleEvals(t *testing.T, superURL, uid string, class int64) int64 {
 		WHERE r.uid = $1 AND s.rclass = $2`, uid, class)
 }
 
-// sameEval polls the alerting status of a and b until both answer the same evaluation counts
-// (a read before and after b's, so that no tick falls between them) and returns them.
-func sameEval(t *testing.T, a, b string) (evalCounts, evalCounts, bool) {
+// classTotals sums the organisation's rule_eval_stats of one class over the status window (the
+// current and the previous UTC hour), read directly (superuser, no row-level security): the
+// counts the alerting status must answer for that class.
+func classTotals(t *testing.T, superURL, org string, class int64) evalCounts {
 	t.Helper()
-	var x, y, x2 evalCounts
+	r := storetest.QueryRows(t, superURL, `SELECT coalesce(sum(evals), 0)::text, coalesce(sum(errors), 0)::text, coalesce(sum(late), 0)::text,
+		coalesce(sum(missed), 0)::text FROM rule_eval_stats WHERE org_id = $1 AND rclass = $2
+		AND hour >= pg_catalog.date_trunc('hour', now(), 'UTC') - interval '1 hour'`, org, class)
+	var c evalCounts
+	for i, dst := range []*int64{&c.Evals, &c.Errors, &c.Late, &c.Missed} {
+		v, err := strconv.ParseInt(r[0][i], 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		*dst = v
+	}
+	return c
+}
+
+func (c evalCounts) plus(d evalCounts) evalCounts {
+	return evalCounts{c.Evals + d.Evals, c.Errors + d.Errors, c.Late + d.Late, c.Missed + d.Missed}
+}
+
+// expectEval polls until the alerting status of a and b both equal the class-30 plus class-90
+// totals read before and after them (no tick between), with class 90 ticked and, when need30,
+// class 30 too: a release that drops either class's rows cannot pass.
+func expectEval(t *testing.T, superURL, org, a, b string, need30 bool) {
+	t.Helper()
+	var x, y, d30, d90 evalCounts
 	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
-		x, y, x2 = statusEval(t, a), statusEval(t, b), statusEval(t, a)
-		if x == y && x == x2 {
-			return x, y, true
+		d30, d90 = classTotals(t, superURL, org, 30), classTotals(t, superURL, org, 90)
+		x, y = statusEval(t, a), statusEval(t, b)
+		if d30 != classTotals(t, superURL, org, 30) || d90 != classTotals(t, superURL, org, 90) {
+			continue
+		}
+		if want := d30.plus(d90); x == want && y == want && d90.Evals > 0 && (!need30 || d30.Evals > 0) {
+			return
 		}
 	}
-	return x, y, false
+	t.Errorf("status: this release %+v, the previous %+v; want both class 30 %+v plus class 90 %+v (class 90 ticked, class 30 ticked: %v)",
+		x, y, d30, d90, need30)
 }
 
 // itest:eval-health-90 (TestEvalHealth90, #667 acceptance 1, T11-009): PUT eval_health 90
@@ -69,8 +99,9 @@ func TestEvalHealth90(t *testing.T) {
 // itest:eval-health-90-old-binary (TestEvalHealth90OldBinary, #667 acceptance 2, T16-039): the
 // previous release (#641 or later: its status query has no class filter) leads and ticks at class
 // 30; this release joins and sets eval_health to 90. The previous release's next ticks are
-// stamped class 90 and both releases answer the same evaluation counts; once this release leads
-// and the previous release is restarted beside it, they still agree.
+// stamped class 90 and both releases answer the class-30 plus class-90 totals read from the table
+// (evaluations, errors, late, missed); once this release leads and the previous release is
+// restarted beside it, they still do.
 func TestEvalHealth90OldBinary(t *testing.T) {
 	bin := oldBinary(t)
 	if oldSchema(t) < retentionMigration {
@@ -94,18 +125,14 @@ func TestEvalHealth90OldBinary(t *testing.T) {
 			n := p.serve(t, firing())
 			putEvalHealth90(t, n.addr)
 			waitUntil(t, 90*time.Second, "a class-90 tick of the previous release", func() bool { return ruleEvals(t, p.db.SuperURL, uid, 90) > 0 })
-			if a, b, ok := sameEval(t, n.addr, old); !ok || a.Evals == 0 {
-				t.Errorf("previous release leading: this release %+v, the previous %+v; want equal and ticked", a, b)
-			}
+			expectEval(t, p.db.SuperURL, p.org, n.addr, old, true)
 
 			// This release leads; the previous release is restarted beside it.
 			stopOld()
 			before := ruleEvals(t, p.db.SuperURL, uid, 90)
 			waitUntil(t, 90*time.Second, "a class-90 tick of this release", func() bool { return ruleEvals(t, p.db.SuperURL, uid, 90) > before })
 			old, _, _ = startOldLogged(t, bin, p.db, extra)
-			if a, b, ok := sameEval(t, n.addr, old); !ok || a.Evals == 0 {
-				t.Errorf("this release leading: this release %+v, the previous %+v; want equal and ticked", a, b)
-			}
+			expectEval(t, p.db.SuperURL, p.org, n.addr, old, false)
 			n.stop(t)
 		})
 	}
