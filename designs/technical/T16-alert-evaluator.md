@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.40-rc · 2026-12-14 |
+| **Version** | 1.41-rc · 2026-12-14 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -93,7 +93,7 @@ SCN-007).
 | [ALR-018](../product/07-alerting.md#alr-018--container-aggregation) | §4.15 per-instance worst health and incident id for container aggregation | `e2e:container-aggregation` |
 | [ALR-019](../product/07-alerting.md#alr-019--show-what-still-needs-a-human) | §4.15 acked/silenced flags; silenced excluded unless `show_silenced` | `e2e:needs-a-human-filter` |
 | [ALR-020](../product/07-alerting.md#alr-020--acknowledge-from-any-alert-view) | §4.15 ack API, bus fan-out ≤ 1 s, Slack update in place; audit; the ack and unack routes, per-episode acks and the v1 feed's ack frames (#640) | `e2e:ack-propagation` (≤ 1 s all views and collaborators) |
-| [ALR-021](../product/07-alerting.md#alr-021--historical-replay-of-every-view) | §4.15 `state-at` snapshot from history (T11 §5.3) | `itest:alert-replay-at-t` |
+| [ALR-021](../product/07-alerting.md#alr-021--historical-replay-of-every-view) | §4.3 carries and replay hours, §4.15 `state-at` snapshot from history (T11 §5.3), the API as built in #666 | `itest:alert-replay-at-t`, `itest:alert-replay-cost` |
 | [ALR-022](../product/07-alerting.md#alr-022--map-content) | §4.15 feed carries entity geo/region ids and failing cross-region edges (rendering T02) | `e2e:map-alert-content` |
 | [ALR-024](../product/07-alerting.md#alr-024--dark-region-is-never-healthy) | §4.15 NoData staleness `stale_for` | `e2e:dark-region-nodata` |
 | [ALR-025](../product/07-alerting.md#alr-025--segment-matrix) | §4.15 feed by entity, aggregated per segment dimension | `e2e:segment-matrix-counts` |
@@ -451,6 +451,35 @@ episodes are equal and the instance is Firing, NoData or Error; reads, ack answe
 show `acked`, `ackedBy` and `ackedAt` only then. A new episode (a re-fire, Firing → Error, a
 resolve) is not acked and may be acked again; its stale bit stays until the next ack, unack or
 delete.
+
+**Carries, row timers and replay hours (#666).** The state at a past time (§4.15) reads each
+instance's opening row, its newest evaluator transition or carry at or before `t`, within
+`[t − 48 h, t]` only. The leader keeps that row and the episode's latest ack evidence in the window:
+
+- Every History row carries `state_since`, `fired_at` and `resolved_at` as the same tick upserts
+  them, so it holds the instance's timers at its own tick.
+- Each instance tracks `history_version` (the rule version of its last History row or carry) and
+  `carry_since` (its last state change or carry; a flag row does not move it), on its row; a restore
+  reads both, `NULL` as 0 and no time (a row of the previous release).
+- A live (non-Normal) instance gets one **carry** in a tick: `rule` when `history_version` differs
+  from the rule's version and the tick wrote no History row for it (a new version, a relabel
+  among them, or a restored row of the previous release); else `interval` at its checkpoint tick
+  (§4.6) 24 h or more after `carry_since`. A carry is the instance as the tick upserts it, with the
+  head's severity, its id SHA-256(`"c1"` ‖ org ‖ rule ‖ labels_hash ‖ tick) as a UUIDv8; it sets
+  `carry_since` and `history_version` and the instance is upserted. It is not a transition: it has
+  no outbox event and no T16-007 duty, and no list of transitions shows it.
+- The tick transaction writes `UpsertInstances`, the transitions, then `InsertCarries`, which
+  copies `acked_by` and `acked_at` from the instance row the upsert locked while the ack is
+  effective; an ack in flight waits for the tick, so its own human row is newer than the carry.
+- Each commit records the hours of its moved marks once a term per organisation in
+  `alert_replay_hours`, and the organisation's first in `alert_replay_coverage`
+  ([T11](T11-postgres-schema.md) §4.6, §4.13.7).
+
+A carry is due 24 h after the last and follows within 21 h + 1 h of hour rounding + the 5 min
+checkpoint spread + one interval. So, when the window has no run over 21 h without a replay hour and
+each readable rule was evaluated with no such run, every interval live at `t` has its opening row in
+the window and an earlier episode a carry in it. A rule evaluated less often than every ~21 h is
+always refused (`ruleGap`).
 
 #### T16-007 — Transitions are durable before they notify
 **MUST** — Every state transition and flag change MUST be persisted **synchronously in one
@@ -824,6 +853,7 @@ protocol (OTLP, remote write, Rules API).
 | What a frozen notification carried, per alert, and the job's outcome | `notification_job_log`, `alert_notifications` | Delivery worker, in the transaction that freezes the body; the outcome kept by the `delivery_jobs` trigger (#576) |
 | Suppression decision (muted, silenced, inhibited, coalesced) | `notification_deliveries` (`attempt = 0`) | Dispatcher |
 | Evaluation health, late and missed ticks | `rule_eval_stats` (hourly) | Alerting leader |
+| Carry of a live instance (rule version change, daily), the hours evaluated in | `alert_transition_carries`, `alert_replay_hours`, `alert_replay_coverage` (#666) | Alerting leader, in the tick transaction |
 | Evaluator self-telemetry (latency, queue depth) | Self-telemetry only ([T19](T19-deployment.md) §4.10) | — |
 
 **Membership at freeze, outcome by trigger (#576 part A).** When the delivery worker freezes a
@@ -1494,9 +1524,22 @@ counter, the NOC wall and the mobile PWA render **one feed**: the live alert set
 - **Size:** 100k instances ≈ 8 MB Arrow snapshot (dictionary-encoded labels), then deltas of
   changed rows only.
 - **History** (ALR-021): `GET /alerting/state-at?t=&context=` returns the same snapshot shape as it
-  was at `t`, built from `alert_transitions` intervals ([T11](T11-postgres-schema.md) §5.3); moving
-  the time window into the past (header picker, or the Time Ribbon in Space views) switches the views
-  to it and marks the page header "history".
+  was at `t` ([T11](T11-postgres-schema.md) §5.3); moving the time window into the past (header
+  picker, or the Time Ribbon in Space views) switches the views to it and marks the page header
+  "history". *As built (#666, the API):* `GET /alerting/state-at?t&rule…` answers JSON
+  `{t, rows}`, feed rows as of `t` (no `value`, no `lastEvalAt`) of the non-normal instances of the
+  rules created by `t` and not deleted at `t` that the caller may read, each rule authorised as its
+  head was at `t` (T16-036). A row is the instance's opening row (state, since, timers, flags, data
+  status, labels), the head's severity at `t`, and its episode's newest ack evidence in the window
+  (a human row or a carry). The read is one READ ONLY snapshot (10 s statement timeout) over
+  `[t − 48 h, t]`; pages of 1 000 rows are prepared in it and encoded after it. It answers `422`
+  rather than a state it cannot prove: `outOfRetention` (before the later of the `alert_history`
+  and `eval_health` floors + 48 h), `incomplete` with `beforeCoverage` (the replay coverage starts
+  inside the window), `evaluatorGap` (a run over 21 h without a replay hour), `ruleGap` (a readable
+  rule with such a run without an evaluated hour), `olderRelease` (an opening row of the previous
+  release, without `state_since`), and `tooBroad` (over 1 000 000 window rows of the readable
+  rules). `context=`, the Arrow snapshot, the counters and the client's history mode are not built
+  yet.
 - **Timeline** (ALR-039): per incident, the state intervals of its alerts from `ALERTS`, 📣 from
   `notification_deliveries`, ⚙ and ◆ from the change feed, on one axis.
 - **Counters** pushed on the same socket: `my_unacked_incidents` (un-acked incidents of the
@@ -1803,7 +1846,7 @@ the re-synced spec (each query in its own language) over 7 days on the rule's gr
 | `POST /api/dash/v1/alerting/rules/{uid}/instances/{instance}/{ack,unack}` | Ack or unack one instance in its current episode (#640; `alert.ack`, no body): 200 the instance as a read shows it (already so: nothing written); 409 `alerts.ack.notActive` outside Firing, NoData and Error; 403 a restricted scope; 404; 503 (a lock wait over 1 s is `query_timeout`) |
 | `GET /api/dash/v1/alerting/feed` (WebSocket) | The live alert-set feed, v1 JSON (§4.15; #640): `alerts.subscribe {id, filter: {ruleUids?}, resumeSeq?}`, snapshots, deltas and `alerts.ack` frames; same-origin, 1 000 sockets per replica, 16 subscriptions per socket |
 | `GET /api/dash/v1/alerting/status` | T16-039: leader, members, lease, clock offset, tick and outbox health; any replica, from Postgres |
-| `GET /api/dash/v1/alerting/state-at?t=` | Historical snapshot (#576 part B) |
+| `GET /api/dash/v1/alerting/state-at?t&rule` | The state at a past time (#666, §4.15): `{t, rows}` of feed rows as of `t`; `rule` ≤ 50; 400 `alerts.query.t.invalid` (absent, repeated, not epoch ms, after now + 1 min) and `alerts.query.rule.invalid`; 422 `alerts.stateAt.outOfRetention` (`hint.oldest`), `alerts.stateAt.incomplete` (`hint.reason`), `alerts.stateAt.tooBroad`; 403 a restricted scope; 503 as the history routes; `alert.rule.read`, `Cache-Control: no-store`, streamed (a failure after the first byte aborts the connection) |
 | `POST /api/dash/v1/alerting/incidents/{id}/{ack,unack,assign,merge,split,escalate}`, bulk variants | List and mobile actions |
 | `POST /api/dash/v1/alerting/silences` (`?preview=true`), `/maintenance`, `/mute-timings`, `/escalation-chains` | |
 | `GET /api/dash/v1/alerting/maintenance/occurrences` | Expanded windows for charts |
@@ -2108,6 +2151,9 @@ credentials.
   | `itest:lease-renew-keeps-token` | A leads for 60 s | Token unchanged across 12 renewals; a write started before a renewal commits after it |
   | `itest:lease-graceful-handover` | A leads, B standby; SIGTERM to A | A's pass is blocked inside a fenced transaction at SIGTERM: that transaction rolls back, A releases, and B acquires within 2 s of SIGTERM; no tick missed; A writes nothing after the release |
   | `itest:leader-catchup` | Rule every 30 s; leader killed at t; Postgres writes paused for 70 s in a second run | Kill: one late tick, no missed tick. Pause: the newest due tick evaluated at its scheduled time, 1 missed tick in `rule_eval_stats`, no transition at a missed tick (the newest due tick is evaluated at its scheduled time, which falls inside the outage, ADR-0073 §6) |
+  | `itest:alert-replay-at-t` | A corpus of four rules on one day: fires, a query failure, two rule edits, deletions, an eviction, acks and unacks | The state at 12:23 equals `api/fixtures/state-at/expected.json`; with it the error sides, the edit's severity and labels, the rule filter, the eviction and the ack episode, the carry's ack snapshot, every refusal, authorisation at `t`, the cap over the readable rules only, and equality with a reference over every stored row at 50 random times (`TestStateAtMatchesReference`) |
+  | `itest:alert-replay-cost` | 13 past monthly leaves, 2 000 instances in 300-day episodes with daily carries, 400 000 other rows, 50 rules | Correct rows and acks at the oldest time answerable and now − 1 h, one rule and all; per statement at most 2 leaves per class, no window row before `t − 48 h`, ≤ 49 coverage rows, ≤ 49 stats rows per rule |
+  | `itest:state-at-old-binary` | Schema 30: the previous release leads, then this one, then the previous one again | The previous release serves (`/readyz` 200); one rule carry per live instance and per edit; `state-at` 422 `beforeCoverage`; the previous release's history and instance list byte-equal to a control database without the carries |
   | `itest:outbox-idempotency` | The same tick's transaction committed twice (ambiguous commit simulated); every dispatcher transaction committed twice | One `alert_events` row; one `nflog` row and one delivery job per integration; one POST |
   | `itest:dispatch-webhook` | A default contact point with a webhook; a rule fires at T and resolves at T + 5 s | Two POSTs valid against `webhook-v4.schema.json`: `first` (`startsAt` T), then `all_resolved` (`endsAt` T + 5 s), same fingerprint and `startsAt` |
   | `itest:alert-ha-failover` (dispatch part) | Two producers, one delivery worker never killed; 4 rules × 5 series fire and resolve; the leader crashed before an ingest's COMMIT, after an ingest, after `InsertNflog`, after a `first` and after an `all_resolved` | Per group seq 1 `first`, seq 2 `all_resolved` on one lineage; the received `Idempotency-Key`s equal the job keys `JobKey(NflogKey(org, lineage, seq), 0)`; nothing unconsumed |
@@ -2257,6 +2303,7 @@ credentials.
 | 1.38-rc | 2026-12-13 | #684 part 2: §4.5.1 the SLO burn lead as built: one lead query per data key on the ladder, grown only, debounced 400 ms; the backtest unsupported until the lead covers the longest window; per-shard score buffers reused across policies; the burn placeholder's presence of finite values |
 | 1.39-rc | 2026-12-13 | #627: §5.3 `createAlertRule` takes `paused` (one write: pause span, no pause audit), and the Idempotency-Key's request hash binds it (§5.1 too); §4.17 as built: the rule editor pins (both forms) through `…/links` with the link state from the answer, draws the drawer's backtest through one shared hook (30 d default, Fired lane only for linked rules, the preview for a condition the core cannot simulate), and Save paused |
 | 1.40-rc | 2026-12-14 | #678: new §4.6.1 (the grouper as built: `origin` false and the `hops` seam; the time term `at ∈ [start − 10 min, last onset + 10 min]` with chained onsets, was \|Δonset\| ≤ 10 min; entering and leaving states, re-entry and resolution; the watermark, L = 2 min, and late events; deletions in event time; one fenced visit; the outbox prune bounded by the cursor, the 14-day cap and the clean-cut recovery with `gap_until`, both Postgres time; late Enters decided by the open incidents only; the N-1 prune check on the last visit); §4.5.1 the history filtered to the caller's data scope; §4.5.1 the context's history from `incidents` and its unavailable states; §3 ALR-011 and AI-039 rows add `itest:backtest-route` (real-source case), `itest:incident-grouping` and `prop:incident-fold-batching` |
+| 1.41-rc | 2026-12-14 | #666: §4.3 carries (rule and interval), the row timers, `history_version` and `carry_since`, the replay hours and coverage, and the window bound; T16-009 table adds them; §4.15 the state at a past time as built, with its refusals (`outOfRetention` on the later of the two floors, `incomplete`, `tooBroad`); §5.1 the `state-at` route; §10 `itest:alert-replay-at-t`, `itest:alert-replay-cost`, `itest:state-at-old-binary` |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.36-rc · 2026-12-14 |
+| **Version** | 1.37-rc · 2026-12-14 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -65,7 +65,7 @@ conventions of §4.0.
 | [IA-010](../product/02-information-architecture.md#ia-010--entities-are-derived-from-telemetry) | §4.4 `entity_overrides` (names, owners, tiers) | `itest:entity-override-persist` |
 | [IA-011](../product/02-information-architecture.md#ia-011--configurable-entity-schema) | §4.4 `entity_schema` versioned per org | `itest:entity-schema-store` |
 | [ALR-004](../product/07-alerting.md#alr-004--evaluation-independent-of-the-pulsusdb-ruler) | §4.6 rules, contact points, routing, silences, maintenance in Postgres | `itest:alerting-ruler-disabled` |
-| [ALR-021](../product/07-alerting.md#alr-021--historical-replay-of-every-view) | §4.13.1 interval-closing transition rows, §5.3 state-at-time query | `itest:alert-replay-at-t` (state at 03:12 equals the transition log) |
+| [ALR-021](../product/07-alerting.md#alr-021--historical-replay-of-every-view) | §4.13.1 transition rows with the tick's timers, §4.13.7 carries and replay coverage, §5.3 state-at-time query (#666) | `itest:alert-replay-at-t` (the state at a time equals the stored rows' reference), `itest:alert-replay-cost` |
 | [ALR-026](../product/07-alerting.md#alr-026--perspective-default-segmentations) | §4.3 `perspectives.spec` default segmentation; §4.4 `saved_views` | `itest:saved-views-store` |
 | [ALR-038](../product/07-alerting.md#alr-038--saved-alert-views) | §4.4 `saved_views` (surface `alerts`), shipped rows seeded by provisioning | `itest:saved-views-store` |
 | [ALR-045](../product/07-alerting.md#alr-045--rule-history-view) | §4.13.1 transitions + §4.13.2 deliveries + §4.13.6 notification history + §4.3 rule versions, indexed per rule (#576 part A) | `itest:rule-history-summary` (summary values equal reference computation) |
@@ -1026,6 +1026,17 @@ on `orgs` that holds while `pulsus.rules_for_eval` is `on`, which the function s
 read. The alerting leaves (`alert_transitions_r13` monthly, `rule_eval_stats_r30`
 daily) are kept by `pulsus_alerting_partitions_maintain()`, built like the audit function.
 
+**#666 state at a past time** (migration 30): `alert_instances` gains `history_version bigint`
+(the rule version of the instance's last History row or carry) and `carry_since timestamptz` (the
+time of its last state change or carry, from which the next interval carry is due), nullable
+without a default; `NULL` is a row the previous release wrote, which this release's first tick
+carries ([T16](T16-alert-evaluator.md) §4.3). Two organisation tables record the leader's replay
+coverage under the T11-003 template: `alert_replay_coverage (org_id → orgs, since)`, the
+organisation's first recorded hour, set once; and `alert_replay_hours (org_id → orgs, hour)`, one
+row per hour the leader evaluated in, written in the tick transactions and pruned daily below the
+alert history floor less 3 days. `pulsus_app` holds `SELECT, INSERT` on the coverage and `SELECT,
+INSERT, DELETE` on the hours.
+
 - **Coordination tables are infrastructure**, not tenant data: `job_leases`, `members` and
   `delivery_activation` (#633) carry no `org_id` and no tenant content, and are exempt from RLS. The alerting leader reads `alert_rules`
   through a `SECURITY DEFINER` function `rules_for_eval(n int, k int)` that returns `(org_id,
@@ -1390,7 +1401,7 @@ CREATE TABLE alert_transitions_r13_2026_11 PARTITION OF alert_transitions_r13
 
 | Domain | Tables | Partition grain | Classes offered | Default |
 |---|---|---|---|---|
-| `alert_history` | `alert_transitions`, `notification_deliveries`, `notification_job_log`, `alert_notifications` | Month | 3, 6, **13**, 25, 37 months | 13 months ([07](../product/07-alerting.md) ALR-084) |
+| `alert_history` | `alert_transitions`, `alert_transition_carries`, `notification_deliveries`, `notification_job_log`, `alert_notifications` | Month | 3, 6, **13**, 25, 37 months | 13 months ([07](../product/07-alerting.md) ALR-084) |
 | `anomaly` | `anomaly_scores`, `anomaly_baselines` | Day | 7, 14, **30**, 90 days | 30 days ([11](../product/11-enterprise.md) Table 6.2) |
 | `pyramids` | `pyramid_tiles` | Day | 3, **7**, 14 days | 7 days, regenerated on demand |
 | `change_events` | `entity_change_events` | Week | 30, **90**, 180, 400 days | 90 days |
@@ -1513,7 +1524,7 @@ a class parent's or leaf's name that is not the expected partition fails with `P
 ### 4.13 Dash-derived state (ADR-0012)
 
 #### T11-007 — Derived state only in Postgres
-**MUST** — Alert transitions, notification deliveries, notification job logs and per-alert
+**MUST** — Alert transitions and their carries, notification deliveries, notification job logs and per-alert
 notification rows, anomaly baselines and scores, entity change events and fallback pyramid tiles
 MUST be stored only in the tables of this section. No code path in
 Dash MAY write them to PulsusDB ([ADR-0012](../adr/0012-derived-state-in-postgres.md)); the only
@@ -1558,6 +1569,13 @@ took it (unfenced, `fencing` 0): a random UUIDv4 id, `actor_kind` and `actor_id`
 `flags_before`/`flags_after` differing in bit 0, `value` = the instance's last value, the head's
 severity and the binding of the instance's newest row. A human row closes no interval: the
 state-at query (#666) excludes it.
+
+*#666 (migration 30), row timers:* the table gains `state_since`, `fired_at` and `resolved_at`
+(`timestamptz`, nullable, no default). The leader writes them on every row as the same tick upserts
+them on the instance, so a row holds the instance's timers at its tick, never the next tick's; a
+human row and every row of the previous release leave them `NULL`. The state at a past time (§5.3)
+refuses an opening row without `state_since` (`olderRelease`) and reconstructs nothing. The
+retention converge's move copies them.
 
 *#569 (migration 9):* the table gains `data_status text NOT NULL` (`ok`, `noData`, `error`; T16 §4.4
 note 8), `rclass` and `rule_version` are `bigint`, and `id` is deterministic: the first 16 bytes of
@@ -1738,6 +1756,39 @@ CREATE INDEX ON alert_notifications (org_id, rule_id, at, job_id, labels_hash, s
 - **Grants.** `pulsus_app`: `SELECT, INSERT` on both, and `UPDATE (outcome, attempts,
   finished_at)` on `notification_job_log` (the trigger runs as the writer).
 
+#### 4.13.7 `alert_transition_carries`, `alert_replay_coverage` and `alert_replay_hours`
+
+*#666 (migration 30).* A **carry** is a full snapshot of a live (non-`normal`) instance written by
+the leader in the tick transaction ([T16](T16-alert-evaluator.md) §4.3): at the first tick of a new
+rule version without a History row (`rule`), and at the instance's checkpoint tick 24 h or more
+after its episode start or last carry (`interval`). It is not a transition: no outbox event goes
+with it (T16-007), the transition lists never show it, and the previous release never reads it.
+
+```sql
+CREATE TABLE alert_transition_carries (org_id uuid NOT NULL, rclass bigint NOT NULL, at timestamptz NOT NULL,
+  id uuid NOT NULL,                                 -- UUIDv8: SHA-256("c1" ‖ org ‖ rule ‖ labels_hash ‖ tick)
+  rule_id uuid NOT NULL, rule_version bigint NOT NULL,
+  labels_hash bytea NOT NULL CHECK (octet_length(labels_hash) = 8),
+  reason text NOT NULL CHECK (reason IN ('interval','rule')), state text NOT NULL, state_since timestamptz NOT NULL,
+  flags smallint NOT NULL, data_status text NOT NULL,
+  active_at timestamptz, fired_at timestamptz, resolved_at timestamptz, severity text NOT NULL,
+  labels jsonb NOT NULL, entity_id uuid, tenant_binding_id uuid NOT NULL,
+  acked_by uuid, acked_at timestamptz,              -- the episode's effective ack, copied in SQL
+  fencing bigint NOT NULL,
+  PRIMARY KEY (org_id, rclass, at, id)) PARTITION BY LIST (rclass);   -- each class: RANGE (at), monthly
+CREATE INDEX alert_transition_carries_rule ON alert_transition_carries (org_id, rule_id, at);
+```
+
+It is in the `alert_history` domain (Table 4.11a): stamped with the organisation's class, kept and
+dropped like `alert_transitions`, a converge unit of its own (`alert_transition_carries`), under the
+two floors of T11-010 and the `retention_converge` and `retention_hold` policies. `InsertCarries`
+runs after the tick's upserts and reads the ack from the instance row the upsert locked, so an ack
+in flight waits for the tick and its own human row is newer than the carry. Size ≈ 0.5 KB a row;
+one a day per live instance plus one per rule version.
+
+`alert_replay_coverage` and `alert_replay_hours` (§4.6) are the leader's evidence that it
+evaluated: a state-at read refuses a window with a run over 21 h that no hour covers.
+
 ### 4.14 Interaction with the virtual query sources
 
 The planner ([T07](T07-scene-query-planner.md)) resolves the reserved selectors against these
@@ -1820,9 +1871,21 @@ configurable); PgBouncer in transaction mode is supported because we use only
 
 ### 5.3 Virtual-source read contracts
 
-- **State at time t** (ALR-021 replay): for each instance, the open interval in `alert_instances`
-  with `state_since <= t`, else the `alert_transitions` row with `from_since <= t < at`. One query:
-  `SELECT … FROM alert_transitions WHERE org_id=$1 AND at > $t AND from_since <= $t` ∪ open rows.
+- **State at time t** (ALR-021 replay, #666): for each instance of the readable rules visible at
+  `t`, its **opening row**: the newest evaluator row (`actor_kind IS NULL`) of `alert_transitions`
+  or row of `alert_transition_carries` at or before `t`, by `(at, source, id)`. Its after-values
+  (`to_state`, `state_since`, `flags_after`, `data_status`, the timers, `labels`) are the instance
+  as that tick wrote it, so the closing tick's values never leak in; severity is the rule head's at
+  `t`; the ack is the newest of the episode's human rows (`from_since = state_since`) and carries
+  (`state_since`) in the window. Only `[t − 48 h, t]` is scanned (one streamed statement over
+  `alert_transitions_rule` and `alert_transition_carries_rule`, at most 2 leaves per class): the
+  carries keep every live interval's opening row and ack evidence in it. The read is refused, with a
+  reason, rather than answered from an incomplete window: before the later of the `alert_history`
+  and `eval_health` floors plus 48 h (`outOfRetention`), before the coverage start plus 48 h
+  (`beforeCoverage`), a run over 21 h without a replay hour (`evaluatorGap`) or, for a readable
+  rule, without an evaluated hour in `rule_eval_stats` (`ruleGap`), an opening row without
+  `state_since` (`olderRelease`), or over 1 000 000 window rows (`tooBroad`). Normal instances are
+  not returned.
 - **Range** `[s, e]`: closed intervals `at >= s AND from_since <= e`, plus open intervals with
   `state_since <= e`; the BFF turns intervals into step series at the query step.
 - **Event streams**: keyset pagination on `(at, id)`, newest first, page size ≤ 10 000, returned as
@@ -2062,3 +2125,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.33-rc | 2026-12-13 | #682 (migration 28): §4.6 `alert_rules.eval_epoch`, the audits `alert_rule.import.create`, `.update` and `.restore`, a restore keeps the rule's id; T11-020 for native YAML the stateless dry run and digest, recomputed under lock at commit, no `import_jobs` row; §4.9 reading YAML back strictly |
 | 1.35-rc | 2026-12-13 | #667: Table 4.11a `eval_health` offers 90 days (no longer staged, no 422): the previous release (#641) counts every class in its alerting status |
 | 1.36-rc | 2026-12-14 | #678 (migration 29): §4.5 the incident tables as built (`org_sequences`, `incidents` with `last_onset_at` and the status CHECK, `incident_alerts` with `entity_key`, `last_enter_at`, `active` and `left_at`, `incident_grouper_state` with `cursor_at`, `incident_grouper_pending`; their indexes and grants; numbering by upsert in the grouper's fenced transaction); §4.6 the outbox prune bounded by the grouper's cursor, the lock and the 14-day `failed_at` mark at the Postgres time |
+| 1.37-rc | 2026-12-14 | #666 (migration 30): §4.6 `alert_instances.history_version` and `carry_since`, `alert_replay_coverage` and `alert_replay_hours`; §4.13.1 the row timers `state_since`, `fired_at`, `resolved_at`; new §4.13.7 `alert_transition_carries` (class `alert_history`, a converge unit); Table 4.11a and T11-007 add the carries; §5.3 the state at `t` read from the opening row within `[t − 48 h, t]`, with its refusals |
