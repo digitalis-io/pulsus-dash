@@ -1036,6 +1036,17 @@ failing.
   backtest then answers `available: false` for windows starting before `gap_until` and normally
   after it. Nothing needs doing; find out why the grouper stopped (no leader for days, a visit
   failing every pass).
+- **Origins and merges (#693).** Nothing writes origin results in this release (T15 stage 1 is
+  #693 part 2), and no topology is wired (part 3), so grouping is by the same entity only. Once
+  results arrive, each is stamped at its first read and folded about one evaluator pass later; the
+  folded ones are deleted, so `incident_origin_results` stays small. A result outside its bounds is
+  deleted with `alerting_incident_grouper_decode` (`origin_result`) and `{reason="decode"}`. A
+  merge resolves the merged incident (`merged_into` names its survivor), pages nobody and never
+  re-places a group. A recovery deletes every result.
+- **Topology unavailable.** Once a topology is wired,
+  `dash_alerting_incident_topology_unavailable_total` counts the visits whose organisation graph
+  failed, with `alerting_incident_topology_unavailable` (warn: `org`, `error`): those visits score
+  hops as the same entity only and commit; nothing needs doing on the grouper's side.
 
 To look at it, as in [looking at the tables](#looking-at-the-tables):
 
@@ -1043,6 +1054,9 @@ To look at it, as in [looking at the tables](#looking-at-the-tables):
 SELECT after_id, watermark, frontier, failed_at, gap_until, updated_at FROM incident_grouper_state;
 SELECT count(*) FROM incident_grouper_pending;
 SELECT number, status, severity, opened_at, resolved_at FROM incidents ORDER BY number DESC LIMIT 20;
+SELECT number, status, merged_into, origin_unit, origin_at FROM incidents WHERE origin_unit IS NOT NULL
+  ORDER BY number DESC LIMIT 20;
+SELECT count(*), min(created_at), count(*) FILTER (WHERE at IS NULL) AS unstamped FROM incident_origin_results;
 ```
 
 ### Incident acks and resolves
@@ -1070,6 +1084,13 @@ the change within a second.
   until its next onset; it still notifies by its rule (an `@incident` route places it in its rule's
   fallback group). And a previous release's reopen of a grouper-resolved, acked incident keeps the
   ack. Both end when the roll ends.
+- **The roll (schema 34 leader on schema 35, #693).** A previous release's grouper does not know
+  merges: it may "reopen" a merged incident when one of its alerts fires again within 15 minutes.
+  The guard (extended by migration 35) keeps the merged incident resolved and merged and its
+  members as the merge left them, and keeps its ack (the previous release's reopen and ack
+  clearing do not clear it); the residual is as above (the alert is in no incident until its
+  next onset). It never reads `incident_origin_results`: results written meanwhile wait for this
+  release's grouper.
 
 ```sql
 SELECT number, status, acked_at, acked_by, unacked_at, resolved_at, resolved_by FROM incidents

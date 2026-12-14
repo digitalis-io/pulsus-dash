@@ -23,15 +23,19 @@ type IncidentRef struct {
 }
 
 // IncidentHead is what the API reads of an incidents row: its status (stored), the human resolve
-// and the ack columns. Nothing else stored is shown (the API derives it from the members).
+// and the ack columns, and its merge (#693): MergedInto, and the number of the incident it merged
+// into (IncidentByNumber only; 0 otherwise). Nothing else stored is shown (the API derives it from
+// the members).
 type IncidentHead struct {
-	ID         uuid.UUID
-	Number     int64
-	Status     IncidentStatus
-	ResolvedBy *uuid.UUID
-	AckedAt    *time.Time
-	AckedBy    *uuid.UUID
-	UnackedAt  *time.Time
+	ID               uuid.UUID
+	Number           int64
+	Status           IncidentStatus
+	ResolvedBy       *uuid.UUID
+	AckedAt          *time.Time
+	AckedBy          *uuid.UUID
+	UnackedAt        *time.Time
+	MergedInto       *uuid.UUID
+	MergedIntoNumber int64
 }
 
 // IncidentPageFilter is one batch of the list's scan: the readable rules (the zero value lists
@@ -122,6 +126,11 @@ func incidentHead(id pgtype.UUID, number int64, status string, resolvedBy pgtype
 		AckedAt: stampPtr(ackedAt), AckedBy: uuidPtr(ackedBy), UnackedAt: stampPtr(unackedAt)}
 }
 
+func mergedHead(h IncidentHead, mergedInto pgtype.UUID, mergedNumber int64) IncidentHead {
+	h.MergedInto, h.MergedIntoNumber = uuidPtr(mergedInto), mergedNumber
+	return h
+}
+
 // IncidentsByID reads the incidents ids (an unknown id is absent).
 func (t *OrgTx) IncidentsByID(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]IncidentHead, error) {
 	out := make(map[uuid.UUID]IncidentHead, len(ids))
@@ -133,14 +142,15 @@ func (t *OrgTx) IncidentsByID(ctx context.Context, ids []uuid.UUID) (map[uuid.UU
 		return nil, fmt.Errorf("store: incidents by id: %w", err)
 	}
 	for _, r := range rows {
-		h := incidentHead(r.ID, r.Number, r.Status, r.ResolvedBy, r.AckedAt, r.AckedBy, r.UnackedAt)
+		h := mergedHead(incidentHead(r.ID, r.Number, r.Status, r.ResolvedBy, r.AckedAt, r.AckedBy, r.UnackedAt), r.MergedInto, 0)
 		out[h.ID] = h
 	}
 	return out, nil
 }
 
 // IncidentByNumber reads incident number n, locked to COMMIT when lock is set; core.ErrNotFound
-// when the organisation has none.
+// when the organisation has none. The unlocked read also has the number of the incident it merged
+// into (#693).
 func (t *OrgTx) IncidentByNumber(ctx context.Context, n int64, lock bool) (IncidentHead, error) {
 	if lock {
 		rows, err := t.q.IncidentByNumberForUpdate(ctx, dbgen.IncidentByNumberForUpdateParams{OrgID: pgUUID(t.org), Number: n})
@@ -151,7 +161,7 @@ func (t *OrgTx) IncidentByNumber(ctx context.Context, n int64, lock bool) (Incid
 			return IncidentHead{}, core.ErrNotFound
 		}
 		r := rows[0]
-		return incidentHead(r.ID, r.Number, r.Status, r.ResolvedBy, r.AckedAt, r.AckedBy, r.UnackedAt), nil
+		return mergedHead(incidentHead(r.ID, r.Number, r.Status, r.ResolvedBy, r.AckedAt, r.AckedBy, r.UnackedAt), r.MergedInto, 0), nil
 	}
 	rows, err := t.q.IncidentByNumber(ctx, dbgen.IncidentByNumberParams{OrgID: pgUUID(t.org), Number: n})
 	if err != nil {
@@ -161,7 +171,7 @@ func (t *OrgTx) IncidentByNumber(ctx context.Context, n int64, lock bool) (Incid
 		return IncidentHead{}, core.ErrNotFound
 	}
 	r := rows[0]
-	return incidentHead(r.ID, r.Number, r.Status, r.ResolvedBy, r.AckedAt, r.AckedBy, r.UnackedAt), nil
+	return mergedHead(incidentHead(r.ID, r.Number, r.Status, r.ResolvedBy, r.AckedAt, r.AckedBy, r.UnackedAt), r.MergedInto, r.MergedIntoNumber), nil
 }
 
 // IncidentFactMembers reads every member of the incidents ids with its rule and its instance, in
@@ -182,7 +192,7 @@ func (t *OrgTx) IncidentFactMembers(ctx context.Context, ids []uuid.UUID) ([]Inc
 			labels = []byte(r.Labels)
 		}
 		out = append(out, IncidentFactMember{Incident: uuid.UUID(r.IncidentID.Bytes), Rule: rule, LabelsHash: hash8(r.LabelsHash), Entity: r.Entity,
-			JoinedAt: r.JoinedAt.Time.UTC(), LastEnterAt: r.LastEnterAt.Time.UTC(), Active: r.Active, LeftAt: tsPtr(r.LeftAt), Sticky: r.Sticky,
+			JoinedAt: r.JoinedAt.Time.UTC(), LastEnterAt: r.LastEnterAt.Time.UTC(), Active: r.Active, LeftAt: tsPtr(r.LeftAt), Sticky: r.Sticky, Role: MemberRole(r.Role),
 			RuleUID: r.Uid, RuleTitle: r.Title, RuleTeam: uuidPtr(r.OwnerTeamID), Severity: r.Severity,
 			Authz: core.RuleAuthzRef{ID: rule, UID: r.Uid, OwnerTeam: r.SpecTeam, Deleted: r.Deleted}, State: r.State, Labels: labels})
 	}

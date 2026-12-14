@@ -111,3 +111,14 @@ func TestSettleFrontier(t *testing.T) {
 		t.Errorf("lower new frontier: f2 %v, want f %v", f2, f)
 	}
 }
+
+// #693 §4.1: a held stage-1 result (stamped near now) never moves the full read's watermark: a
+// backlog's events after it are not late.
+func TestSettleFullIgnoresAnalysis(t *testing.T) {
+	old := Event{ID: 1, Kind: Enter, Member: mem(1, 1), At: at(0)}
+	res := Event{ID: 1, Kind: Analysis, Incident: uuid.UUID{1}, At: at(60)}
+	_, _, _, w2, _ := Settle(time.Time{}, time.Time{}, []Event{res}, []Event{old}, true, at(61), time.Time{})
+	if !w2.Equal(at(0).Add(-Lateness)) {
+		t.Errorf("w2 = %v, want T0 − L (the outbox's newest time only)", w2)
+	}
+}

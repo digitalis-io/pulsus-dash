@@ -31,6 +31,8 @@ type (
 		ActiveAlertCount int        `json:"activeAlertCount"`
 		EntityIDs        []string   `json:"entityIds"`
 		FirstEntity      string     `json:"firstEntity,omitempty"`
+		MergedInto       string     `json:"mergedInto,omitempty"`
+		OriginEntity     string     `json:"originEntity,omitempty"`
 	}
 	incidentMemberJSON struct {
 		Rule      string            `json:"rule"`
@@ -44,6 +46,7 @@ type (
 		LeftAt    *int64            `json:"leftAt,omitempty"`
 		Active    bool              `json:"active"`
 		Sticky    bool              `json:"sticky"`
+		Role      string            `json:"role"`
 	}
 	incidentSpanJSON struct {
 		State string `json:"state"`
@@ -84,7 +87,7 @@ func incidentImage(i core.AlertIncident) incidentJSON {
 	return incidentJSON{ID: i.ID, Number: i.Number, Title: i.Title, Severity: i.Severity, Status: i.Status, OpenedAt: i.OpenedAt.UnixMilli(),
 		LastOnsetAt: i.LastOnsetAt.UnixMilli(), LastActivityAt: i.LastActivityAt.UnixMilli(), ResolvedAt: msPtr(i.ResolvedAt), ResolvedBy: i.ResolvedBy,
 		AckedAt: msPtr(i.AckedAt), AckedBy: i.AckedBy, UnownedSince: msPtr(i.UnownedSince), CareScore: i.CareScore, AlertCount: i.AlertCount,
-		ActiveAlertCount: i.ActiveAlertCount, EntityIDs: ents, FirstEntity: i.FirstEntity}
+		ActiveAlertCount: i.ActiveAlertCount, EntityIDs: ents, FirstEntity: i.FirstEntity, MergedInto: i.MergedInto, OriginEntity: i.OriginEntity}
 }
 
 // EncodeIncident is an incident's JSON (Incident): the feed's row and the writes' answer.
@@ -104,7 +107,7 @@ func EncodeIncidentDetail(d core.AlertIncidentDetail) ([]byte, error) {
 		}
 		out.Members = append(out.Members, incidentMemberJSON{Rule: m.Rule, RuleTitle: m.RuleTitle, Instance: m.Instance, Labels: labels,
 			EntityID: m.EntityID, Severity: m.Severity, State: m.State, JoinedAt: ms(m.JoinedAt), LeftAt: msPtr(m.LeftAt), Active: m.Active,
-			Sticky: m.Sticky})
+			Sticky: m.Sticky, Role: m.Role})
 	}
 	for _, l := range d.Lanes {
 		lj := incidentLaneJSON{Spans: make([]incidentSpanJSON, 0, len(l.Spans)), Acks: make([]incidentAckJSON, 0, len(l.Acks)),

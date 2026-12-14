@@ -84,3 +84,94 @@ func TestIncidentResolveGuard(t *testing.T) {
 		})
 	}
 }
+
+// TestMergeGuard (#693 §3.1, code review r1 #1): as pulsus_app, a merged incident stays resolved,
+// merged and acked as the merge left it (a previous release's reopen and ack clearing included) and
+// its members stay as the merge left them; it may be re-pointed to another incident, never cleared.
+func TestMergeGuard(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			org := core.OrgID(uuid.MustParse(storetest.QueryString(t, db.SuperURL, "SELECT bootstrap_org_id::text FROM install_state")))
+			i1, i2, i3 := uuid.New(), uuid.New(), uuid.New()
+			rb, rc := uuid.New(), uuid.New()
+			for n, id := range []uuid.UUID{i1, i2, i3} {
+				storetest.Exec(t, db.SuperURL, `INSERT INTO incidents (org_id, id, number, title, severity, status, opened_at, last_onset_at, last_activity_at)
+					VALUES ($1, $2, $3, 'I', 'SEV2', 'open', now() - interval '10 min', now() - interval '10 min', now() - interval '1 min')`,
+					uuid.UUID(org), id, n+1)
+			}
+			storetest.Exec(t, db.SuperURL, `INSERT INTO incident_alerts (org_id, incident_id, rule_id, labels_hash, entity_key, joined_at, last_enter_at, active, left_at)
+				VALUES ($1, $2, $3, '\x0000000000000001', 'e2', now() - interval '10 min', now() - interval '10 min', false, now() - interval '1 min')`,
+				uuid.UUID(org), i2, rb)
+			storetest.Exec(t, db.SuperURL, `UPDATE incidents SET status = 'resolved', resolved_at = now() - interval '1 min', merged_into = $2,
+				acked_at = now() - interval '5 min', acked_by = $3 WHERE id = $1`, i2, i3, core.LocalActor().ID)
+			snap := func() string {
+				return storetest.QueryString(t, db.SuperURL, `SELECT (SELECT i.status || ' ' || i.resolved_at::text || ' ' || coalesce(i.merged_into::text, 'null') || ' ' ||
+					coalesce(i.acked_at::text, 'unacked') || ' ' || coalesce(i.acked_by::text, 'nobody')
+					FROM incidents i WHERE i.id = $1) || '|' || (SELECT coalesce(string_agg(a::text, ';' ORDER BY a.rule_id), '') FROM incident_alerts a
+					WHERE a.incident_id = $1)`, i2)
+			}
+			before := snap()
+			d, err := Open(itestCtx(t), db.AppURL, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.Close()
+			exec := func(stmt string) {
+				t.Helper()
+				if err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+					_, err := tx.tx.Exec(ctx, stmt, i2)
+					return err
+				}); err != nil {
+					t.Fatalf("%s: %v", stmt, err)
+				}
+			}
+			for _, stmt := range []string{
+				"UPDATE incidents SET status = 'open', resolved_at = NULL WHERE id = $1",
+				// A previous release's upsert reopening it, and its ClearIncidentAcks.
+				"UPDATE incidents SET status = 'open', resolved_at = NULL, acked_at = NULL, acked_by = NULL WHERE id = $1",
+				"UPDATE incidents SET acked_at = NULL, acked_by = NULL WHERE id = $1 AND acked_at IS NOT NULL",
+				"UPDATE incidents SET merged_into = NULL WHERE id = $1",
+				"UPDATE incident_alerts SET active = true, left_at = NULL WHERE incident_id = $1",
+				`INSERT INTO incident_alerts (org_id, incident_id, rule_id, labels_hash, joined_at, last_enter_at, active)
+				  SELECT org_id, id, '` + rc.String() + `', '\x0000000000000002', now(), now(), true FROM incidents WHERE id = $1`,
+			} {
+				exec(stmt)
+				if after := snap(); after != before {
+					t.Errorf("%s changed I2:\nbefore %s\nafter  %s", stmt, before, after)
+				}
+			}
+			exec("UPDATE incidents SET merged_into = '" + i1.String() + "' WHERE id = $1")
+			if got := storetest.QueryString(t, db.SuperURL, "SELECT status || ' ' || merged_into::text FROM incidents WHERE id = $1", i2); got != "resolved "+i1.String() {
+				t.Errorf("re-pointed I2: %s, want resolved and merged into I1", got)
+			}
+		})
+	}
+}
+
+// TestOriginResultsRLS (T11-003): a result names an incident of its own organisation (composite
+// foreign key) and is written for the transaction's organisation only (RLS).
+func TestOriginResultsRLS(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			a, b := core.OrgID(uuid.New()), core.OrgID(uuid.New())
+			for _, o := range []core.OrgID{a, b} {
+				storetest.Exec(t, db.SuperURL, "INSERT INTO orgs (id, slug, name) VALUES ($1, $2, 'O')", uuid.UUID(o), "o-"+uuid.UUID(o).String()[:8])
+			}
+			inc := uuid.New()
+			storetest.Exec(t, db.SuperURL, `INSERT INTO incidents (org_id, id, number, title, severity, status, opened_at, last_onset_at, last_activity_at)
+				VALUES ($1, $2, 1, 'I', 'SEV2', 'open', now(), now(), now())`, uuid.UUID(a), inc)
+			ins := "INSERT INTO incident_origin_results (org_id, incident_id, unit, explained) VALUES ($1, $2, 'u', '{}')"
+			if code := storetest.OrgExecCode(t, db.AppURL, b, ins, uuid.UUID(b), inc); code != "23503" {
+				t.Errorf("org B naming org A's incident: SQLSTATE %q, want 23503", code)
+			}
+			if code := storetest.OrgExecCode(t, db.AppURL, b, ins, uuid.UUID(a), inc); code != "42501" {
+				t.Errorf("org B writing org A's row: SQLSTATE %q, want 42501", code)
+			}
+			if code := storetest.OrgExecCode(t, db.AppURL, a, ins, uuid.UUID(a), inc); code != "" {
+				t.Errorf("org A's own result: SQLSTATE %q, want none", code)
+			}
+		})
+	}
+}

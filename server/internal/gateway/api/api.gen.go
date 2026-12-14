@@ -1592,6 +1592,27 @@ func (e IncidentDetailStatus) Valid() bool {
 	}
 }
 
+// Defines values for IncidentMemberRole.
+const (
+	IncidentMemberRoleNone   IncidentMemberRole = "none"
+	IncidentMemberRoleOrigin IncidentMemberRole = "origin"
+	IncidentMemberRoleVictim IncidentMemberRole = "victim"
+)
+
+// Valid indicates whether the value is a known member of the IncidentMemberRole enum.
+func (e IncidentMemberRole) Valid() bool {
+	switch e {
+	case IncidentMemberRoleNone:
+		return true
+	case IncidentMemberRoleOrigin:
+		return true
+	case IncidentMemberRoleVictim:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InstanceFlag.
 const (
 	InstanceFlagAcked       InstanceFlag = "acked"
@@ -6147,7 +6168,7 @@ type Http2Limits struct {
 	LowInFlight int32 `json:"low_in_flight"`
 }
 
-// Incident An incident as the caller sees it (#695 §3.2): every value derived from members comes from R, the members whose rule the caller may read; status open iff R has an active member (else resolved at R's latest leave, with resolvedBy for a human resolve); severity is R's highest head severity; title and firstEntity are R's earliest-joined member's (redacted); entityIds R's redacted entities (sorted, at most 50); unownedSince the later of the last unack and the earliest onset of R's active members, absent when acked or resolved; careScore the interim care score (open: w × (0.5 + 0.05 × min(active, 10)), w = 1.0, 0.7, 0.4, 0.2 for SEV1 to SEV4; resolved: 0).
+// Incident An incident as the caller sees it (#695 §3.2): every value derived from members comes from R, the members whose rule the caller may read; status open iff R has an active member (else resolved at R's latest leave, with resolvedBy for a human resolve); severity is R's highest head severity; title and firstEntity are R's earliest-joined member's (redacted); entityIds R's redacted entities (sorted, at most 50); unownedSince the later of the last unack and the earliest onset of R's active members, absent when acked or resolved; careScore the interim care score (open: w × (0.5 + 0.05 × min(active, 10)), w = 1.0, 0.7, 0.4, 0.2 for SEV1 to SEV4; resolved: 0); mergedInto (the detail only) the incident this one merged into, always the survivor (#693: a merged incident is resolved and never listed); originEntity the entity of R's earliest-joined member with role origin (redacted), absent when none.
 type Incident struct {
 	// AckedAt ms since the Unix epoch
 	AckedAt          *EpochMs            `json:"ackedAt,omitempty"`
@@ -6166,10 +6187,16 @@ type Incident struct {
 
 	// LastOnsetAt ms since the Unix epoch
 	LastOnsetAt EpochMs `json:"lastOnsetAt"`
-	Number      int64   `json:"number"`
+
+	// MergedInto An incident id: INC-n, n the organisation's incident number (#678, #695)
+	MergedInto *IncidentId `json:"mergedInto,omitempty"`
+	Number     int64       `json:"number"`
 
 	// OpenedAt ms since the Unix epoch
 	OpenedAt EpochMs `json:"openedAt"`
+
+	// OriginEntity The entity of the earliest-joined member of R with role origin (#693), redacted as entity_id; absent when none.
+	OriginEntity *string `json:"originEntity,omitempty"`
 
 	// ResolvedAt ms since the Unix epoch
 	ResolvedAt *EpochMs            `json:"resolvedAt,omitempty"`
@@ -6207,10 +6234,16 @@ type IncidentDetail struct {
 	LastOnsetAt      EpochMs          `json:"lastOnsetAt"`
 	Members          []IncidentMember `json:"members"`
 	MembersTruncated bool             `json:"membersTruncated"`
-	Number           int64            `json:"number"`
+
+	// MergedInto An incident id: INC-n, n the organisation's incident number (#678, #695)
+	MergedInto *IncidentId `json:"mergedInto,omitempty"`
+	Number     int64       `json:"number"`
 
 	// OpenedAt ms since the Unix epoch
 	OpenedAt EpochMs `json:"openedAt"`
+
+	// OriginEntity The entity of the earliest-joined member of R with role origin (#693), redacted as entity_id; absent when none.
+	OriginEntity *string `json:"originEntity,omitempty"`
 
 	// ResolvedAt ms since the Unix epoch
 	ResolvedAt *EpochMs             `json:"resolvedAt,omitempty"`
@@ -6263,7 +6296,7 @@ type IncidentLane struct {
 	Truncated bool `json:"truncated"`
 }
 
-// IncidentMember A member of R: its rule, its opaque instance id (the instance list's), its redacted labels and entity, its rule's head severity, its instance's current state, and its membership.
+// IncidentMember A member of R: its rule, its opaque instance id (the instance list's), its redacted labels and entity, its rule's head severity, its instance's current state, its membership, and its role in the incident's origin analysis (#693).
 type IncidentMember struct {
 	Active   bool    `json:"active"`
 	EntityId *string `json:"entityId,omitempty"`
@@ -6274,15 +6307,21 @@ type IncidentMember struct {
 	Labels   map[string]string `json:"labels"`
 
 	// LeftAt ms since the Unix epoch
-	LeftAt    *EpochMs `json:"leftAt,omitempty"`
-	Rule      string   `json:"rule"`
-	RuleTitle string   `json:"ruleTitle"`
-	Severity  string   `json:"severity"`
+	LeftAt *EpochMs `json:"leftAt,omitempty"`
+
+	// Role origin: on the origin entity; victim: on an entity the origin explains; none otherwise, or without an origin (#693).
+	Role      IncidentMemberRole `json:"role"`
+	Rule      string             `json:"rule"`
+	RuleTitle string             `json:"ruleTitle"`
+	Severity  string             `json:"severity"`
 
 	// State The instance states of T16 Table 3.2
 	State  InstanceState `json:"state"`
 	Sticky bool          `json:"sticky"`
 }
+
+// IncidentMemberRole origin: on the origin entity; victim: on an entity the origin explains; none otherwise, or without an origin (#693).
+type IncidentMemberRole string
 
 // IncidentPage defines model for IncidentPage.
 type IncidentPage struct {

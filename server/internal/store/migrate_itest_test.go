@@ -641,3 +641,62 @@ func TestMigration34(t *testing.T) {
 		})
 	}
 }
+
+// TestMigration35 (T11-002, T11-003, T11-012, T11-013, #693): the incidents' merge and origin
+// columns and their NOT VALID constraints, the members' role, the stage-1 results table with the
+// app role's grants, the guard extended to merged incidents, and the follow-up index of the merged
+// incidents (valid after migrate).
+func TestMigration35(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			db := storetest.NewDB(t, c)
+			seed := func() (core.BootstrapSeed, error) {
+				return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
+					Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
+			}
+			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
+				t.Fatalf("migrate: %v", err)
+			}
+			cols := func(table string, names ...string) string {
+				return storetest.QueryString(t, db.SuperURL, `SELECT coalesce(string_agg(column_name || ':' || data_type || ':' || is_nullable ||
+					':' || coalesce(column_default, '-'), ' ' ORDER BY column_name), '') FROM information_schema.columns WHERE table_name = $1
+					AND column_name = ANY($2)`, table, names)
+			}
+			if got := cols("incidents", "merged_into", "origin_unit", "origin_entity_key", "origin_explained", "origin_at"); got !=
+				"merged_into:uuid:YES:- origin_at:timestamp with time zone:YES:- origin_entity_key:text:YES:- origin_explained:ARRAY:YES:- origin_unit:text:YES:-" {
+				t.Errorf("incidents columns %q", got)
+			}
+			if got := cols("incident_alerts", "role"); got != "role:text:NO:'none'::text" {
+				t.Errorf("incident_alerts.role %q", got)
+			}
+			if got := cols("incident_origin_results", "org_id", "id", "incident_id", "unit", "entity_key", "explained", "created_at", "at"); got !=
+				"at:timestamp with time zone:YES:- created_at:timestamp with time zone:NO:clock_timestamp() entity_key:text:YES:- explained:ARRAY:NO:- "+
+					"id:bigint:NO:- incident_id:uuid:NO:- org_id:uuid:NO:- unit:text:NO:-" {
+				t.Errorf("incident_origin_results columns %q", got)
+			}
+			if got := storetest.QueryString(t, db.SuperURL, `SELECT string_agg(conname || ':' || contype::text || ':' || convalidated::text, ' ' ORDER BY conname)
+				FROM pg_constraint WHERE conname IN ('incidents_merged_into', 'incidents_origin', 'incident_alerts_role')`); got !=
+				"incident_alerts_role:c:false incidents_merged_into:f:false incidents_origin:c:false" {
+				t.Errorf("constraints %q", got)
+			}
+			if got := storetest.QueryString(t, db.SuperURL, `SELECT string_agg(privilege_type, ',' ORDER BY privilege_type) FROM information_schema.role_table_grants
+				WHERE grantee = 'pulsus_app' AND table_name = 'incident_origin_results'`); got != "DELETE,INSERT,SELECT" {
+				t.Errorf("app grants %q, want DELETE,INSERT,SELECT", got)
+			}
+			if got := storetest.QueryString(t, db.SuperURL, `SELECT string_agg(column_name, ',' ORDER BY column_name) FROM information_schema.column_privileges
+				WHERE grantee = 'pulsus_app' AND table_name = 'incident_origin_results' AND privilege_type = 'UPDATE'`); got != "at" {
+				t.Errorf("app column updates %q, want at", got)
+			}
+			if got := storetest.QueryString(t, db.SuperURL, `SELECT (pg_get_functiondef('public.pulsus_incident_resolve_guard'::regproc) LIKE '%merged_into%')::text`); got != "true" {
+				t.Error("the guard does not freeze merged incidents")
+			}
+			if got := storetest.QueryString(t, db.SuperURL, `SELECT coalesce((SELECT indisvalid::text || ' ' || pg_get_indexdef(indexrelid) FROM pg_index
+				WHERE indexrelid = to_regclass('public.incidents_merged')), 'missing')`); got !=
+				"true CREATE INDEX incidents_merged ON public.incidents USING btree (org_id, merged_into) WHERE (merged_into IS NOT NULL)" {
+				t.Errorf("follow-up index %q", got)
+			}
+		})
+	}
+}

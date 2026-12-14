@@ -809,7 +809,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Remove an incident's ack (#695). No body. One incident.unack audit event; the incident is unowned from the unack while it has an active member. An incident not acked answers 200 and writes nothing; any status is allowed. Hand-written handler; excluded from server generation. */
+        /** @description Remove an incident's ack (#695). No body. One incident.unack audit event; the incident is unowned from the unack while it has an active member. An incident not acked answers 200 and writes nothing; any status is allowed but merged (#693: 409 alerts.incident.merged, nothing written or audited). Hand-written handler; excluded from server generation. */
         post: operations["unackIncident"];
         delete?: never;
         options?: never;
@@ -2727,7 +2727,7 @@ export interface components {
         };
         /** @description An incident id: INC-n, n the organisation's incident number (#678, #695) */
         IncidentId: string;
-        /** @description An incident as the caller sees it (#695 §3.2): every value derived from members comes from R, the members whose rule the caller may read; status open iff R has an active member (else resolved at R's latest leave, with resolvedBy for a human resolve); severity is R's highest head severity; title and firstEntity are R's earliest-joined member's (redacted); entityIds R's redacted entities (sorted, at most 50); unownedSince the later of the last unack and the earliest onset of R's active members, absent when acked or resolved; careScore the interim care score (open: w × (0.5 + 0.05 × min(active, 10)), w = 1.0, 0.7, 0.4, 0.2 for SEV1 to SEV4; resolved: 0). */
+        /** @description An incident as the caller sees it (#695 §3.2): every value derived from members comes from R, the members whose rule the caller may read; status open iff R has an active member (else resolved at R's latest leave, with resolvedBy for a human resolve); severity is R's highest head severity; title and firstEntity are R's earliest-joined member's (redacted); entityIds R's redacted entities (sorted, at most 50); unownedSince the later of the last unack and the earliest onset of R's active members, absent when acked or resolved; careScore the interim care score (open: w × (0.5 + 0.05 × min(active, 10)), w = 1.0, 0.7, 0.4, 0.2 for SEV1 to SEV4; resolved: 0); mergedInto (the detail only) the incident this one merged into, always the survivor (#693: a merged incident is resolved and never listed); originEntity the entity of R's earliest-joined member with role origin (redacted), absent when none. */
         Incident: {
             id: components["schemas"]["IncidentId"];
             /** Format: int64 */
@@ -2751,8 +2751,11 @@ export interface components {
             activeAlertCount: number;
             entityIds: string[];
             firstEntity?: string;
+            mergedInto?: components["schemas"]["IncidentId"];
+            /** @description The entity of the earliest-joined member of R with role origin (#693), redacted as entity_id; absent when none. */
+            originEntity?: string;
         };
-        /** @description A member of R: its rule, its opaque instance id (the instance list's), its redacted labels and entity, its rule's head severity, its instance's current state, and its membership. */
+        /** @description A member of R: its rule, its opaque instance id (the instance list's), its redacted labels and entity, its rule's head severity, its instance's current state, its membership, and its role in the incident's origin analysis (#693). */
         IncidentMember: {
             rule: string;
             ruleTitle: string;
@@ -2767,6 +2770,11 @@ export interface components {
             leftAt?: components["schemas"]["EpochMs"];
             active: boolean;
             sticky: boolean;
+            /**
+             * @description origin: on the origin entity; victim: on an entity the origin explains; none otherwise, or without an origin (#693).
+             * @enum {string}
+             */
+            role: "origin" | "victim" | "none";
         };
         /** @description A member's timeline over the detail's window: its non-normal state spans (to absent: still in it), its acks and unacks, its notifications; truncated when more than 500 transitions or 200 notifications fell in the window. */
         IncidentLane: {
@@ -2811,6 +2819,9 @@ export interface components {
             activeAlertCount: number;
             entityIds: string[];
             firstEntity?: string;
+            mergedInto?: components["schemas"]["IncidentId"];
+            /** @description The entity of the earliest-joined member of R with role origin (#693), redacted as entity_id; absent when none. */
+            originEntity?: string;
             members: components["schemas"]["IncidentMember"][];
             lanes: components["schemas"]["IncidentLane"][];
             membersTruncated: boolean;
@@ -7835,7 +7846,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The incident is resolved for the caller (hint.reason alerts.incident.notOpen) */
+            /** @description The incident is resolved for the caller (hint.reason alerts.incident.notOpen), or merged into another (hint.reason alerts.incident.merged, #693: checked first; its ack is frozen) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7895,6 +7906,15 @@ export interface operations {
             };
             /** @description Unknown incident */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The incident merged into another (hint.reason alerts.incident.merged, #693) */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

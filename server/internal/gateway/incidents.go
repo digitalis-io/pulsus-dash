@@ -86,13 +86,17 @@ func incidentID(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return id, true
 }
 
-// fail answers an incident error: 409 alerts.incident.notOpen, 403 incident.partialRead, else the
+// fail answers an incident error: 409 alerts.incident.notOpen, 409 alerts.incident.merged, 403
+// incident.partialRead, else the
 // history routes' answers (400 history.cursor.invalid, 403 scope.restricted, 404, 503 reason).
 func (a *incidentRoutes) fail(ctx context.Context, w http.ResponseWriter, op string, err error) {
 	switch {
 	case errors.Is(err, core.ErrIncidentNotOpen):
 		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: "the incident is not open",
 			Hint: hint("reason", "alerts.incident.notOpen")})
+	case errors.Is(err, core.ErrIncidentMerged):
+		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: "the incident merged into another",
+			Hint: hint("reason", "alerts.incident.merged")})
 	case errors.Is(err, core.ErrIncidentPartialRead):
 		WriteErrorBody(w, http.StatusForbidden, api.ErrorBody{Code: api.Forbidden, Message: msgForbidden, Hint: hint("reason", "incident.partialRead")})
 	default:

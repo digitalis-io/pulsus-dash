@@ -349,3 +349,51 @@ func TestIncidentAckClearedOnReopenInVisit(t *testing.T) {
 		})
 	}
 }
+
+// TestIncidentMergedAckRefused (#693 code review r2 #1): ack and unack of a merged incident answer
+// 409 alerts.incident.merged, change no ack column and write no audit event.
+func TestIncidentMergedAckRefused(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newIEnv(t, c)
+			ra, _ := e.rule(t, "A", "SEV2")
+			rb, _ := e.rule(t, "B", "SEV2")
+			e.event(t, ra, 1, "firing", "e1", "SEV2", e.at(0))
+			e.event(t, rb, 1, "firing", "e2", "SEV2", e.at(1))
+			e.group(t)
+			if _, err := e.set(t, "INC-2", core.IncidentAck, nil); err != nil {
+				t.Fatalf("ack: %v", err)
+			}
+			e.origin(t, 1, "u", "e1", "e2")
+			e.origin(t, 2, "u", "e1", "e2")
+			stored := func() string {
+				return storetest.QueryString(t, e.tdb.SuperURL, `SELECT coalesce(merged_into::text, 'null') || ' ' || coalesce(acked_at::text, 'null') || ' ' ||
+					coalesce(acked_by::text, 'null') || ' ' || coalesce(unacked_at::text, 'null') FROM incidents WHERE number = 2`)
+			}
+			before := stored()
+			if strings.HasPrefix(before, "null ") || strings.Contains(before, " null ") {
+				t.Fatalf("INC-2 %s, want merged and acked", before)
+			}
+			for _, a := range []core.IncidentAction{core.IncidentUnack, core.IncidentAck} {
+				if _, err := e.set(t, "INC-2", a, nil); !errors.Is(err, core.ErrIncidentMerged) {
+					t.Errorf("%s: %v, want ErrIncidentMerged", a, err)
+				}
+			}
+			for _, op := range []string{"unack", "ack"} {
+				r := post(t, e.incHandler(nil), incidentsRoute+"/INC-2/"+op, nil)
+				if r.status != http.StatusConflict || r.reason() != "alerts.incident.merged" {
+					t.Errorf("POST %s: %d %s, want 409 alerts.incident.merged", op, r.status, r.raw)
+				}
+			}
+			if after := stored(); after != before {
+				t.Errorf("INC-2's ack changed: before %s, after %s", before, after)
+			}
+			if n := e.audits(t, "incident.unack", "INC-2"); n != 0 {
+				t.Errorf("%d incident.unack audits, want none", n)
+			}
+			if n := e.audits(t, "incident.ack", "INC-2"); n != 1 {
+				t.Errorf("%d incident.ack audits, want the one before the merge", n)
+			}
+		})
+	}
+}

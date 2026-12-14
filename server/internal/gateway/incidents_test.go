@@ -146,6 +146,7 @@ func TestIncidentRoutes(t *testing.T) {
 		reason string
 	}{
 		{core.ErrIncidentNotOpen, base + "/INC-3/ack", http.StatusConflict, "alerts.incident.notOpen"},
+		{core.ErrIncidentMerged, base + "/INC-3/unack", http.StatusConflict, "alerts.incident.merged"},
 		{core.ErrIncidentPartialRead, base + "/INC-3/resolve", http.StatusForbidden, "incident.partialRead"},
 		{core.ErrScopeDenied, base + "/INC-3/unack", http.StatusForbidden, "scope.restricted"},
 		{core.ErrNotFound, base + "/INC-3/ack", http.StatusNotFound, ""},

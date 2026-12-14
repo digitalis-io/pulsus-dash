@@ -26,7 +26,8 @@ type incidentAudit struct {
 // SetIncident implements core.AlertIncidents: an ack (refused with core.ErrIncidentNotOpen when
 // the derived status is resolved; an acked incident answers without a write), an unack (an
 // unacked one answers without a write) or a resolve (core.ErrIncidentPartialRead when a member's
-// rule is unreadable; a resolved one answers without a write). An id that does not parse, an
+// rule is unreadable; a resolved one answers without a write); an ack or unack of a merged
+// incident is core.ErrIncidentMerged (#693), nothing written. An id that does not parse, an
 // unknown incident and a hidden one are core.ErrNotFound alike, decided before any refusal.
 func (s *Service) SetIncident(ctx context.Context, rc *core.RequestCtx, id string, a core.IncidentAction, readable core.RuleSet,
 	check core.RuleReadFilter) (core.AlertIncident, error) {
@@ -93,6 +94,11 @@ func (s *Service) setIncident(ctx context.Context, rc *core.RequestCtx, rd *read
 	}
 	if !visible {
 		return core.AlertIncident{}, false, core.ErrNotFound
+	}
+	// A merged incident's ack is frozen from the merge on (#693): ack and unack are refused,
+	// nothing is written and nothing audited.
+	if head.MergedInto != nil && (a == core.IncidentAck || a == core.IncidentUnack) {
+		return core.AlertIncident{}, false, core.ErrIncidentMerged
 	}
 	actor := rc.Actor.ID
 	var audit incidentAudit

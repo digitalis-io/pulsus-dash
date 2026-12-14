@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -85,7 +86,30 @@ type IncidentRow struct {
 	ResolvedAt     *time.Time
 	// HumanResolved marks a human resolve (resolved_by set, #695): read only, never written here.
 	HumanResolved bool
+	// MergedInto is the incident this one merged into (#693; nil: not merged).
+	MergedInto *uuid.UUID
+	// Origin is the incident's latest stage-1 origin (#693; nil: none).
+	Origin *IncidentOrigin
 }
+
+// IncidentOrigin is an incident's origin columns (#693): the unit, the entity ("" none), the
+// explained entities and the result's event time.
+type IncidentOrigin struct {
+	Unit      string
+	Entity    string
+	Explained []string
+	At        time.Time
+}
+
+// MemberRole is a member's role in its incident's origin analysis (incident_alerts.role, #693).
+type MemberRole string
+
+// The member roles.
+const (
+	RoleNone   MemberRole = "none"
+	RoleOrigin MemberRole = "origin"
+	RoleVictim MemberRole = "victim"
+)
 
 // IncidentMemberRow is an incident_alerts row; Entity "" is no entity.
 type IncidentMemberRow struct {
@@ -98,6 +122,19 @@ type IncidentMemberRow struct {
 	Active      bool
 	LeftAt      *time.Time
 	Sticky      bool
+	Role        MemberRole
+}
+
+// OriginResult is a stage-1 origin result (incident_origin_results, ADR-0081): At is its event
+// time, nil until the grouper's first read stamps it.
+type OriginResult struct {
+	ID        int64
+	Incident  uuid.UUID
+	Unit      string
+	Entity    string
+	Explained []string
+	CreatedAt time.Time
+	At        *time.Time
 }
 
 // IncidentFactMember is one member of an incident as the incident API reads it (#695): the
@@ -114,6 +151,7 @@ type IncidentFactMember struct {
 	Active      bool
 	LeftAt      *time.Time
 	Sticky      bool
+	Role        MemberRole
 	RuleUID     string
 	RuleTitle   string
 	RuleTeam    *uuid.UUID
@@ -289,9 +327,13 @@ func (t *OrgTx) LoadIncidents(ctx context.Context, since time.Time) ([]IncidentR
 	incs := make([]IncidentRow, 0, len(rows))
 	ids := make([]pgtype.UUID, 0, len(rows))
 	for _, r := range rows {
-		incs = append(incs, IncidentRow{ID: uuid.UUID(r.ID.Bytes), Number: r.Number, Title: r.Title, Severity: r.Severity,
+		row := IncidentRow{ID: uuid.UUID(r.ID.Bytes), Number: r.Number, Title: r.Title, Severity: r.Severity,
 			Status: IncidentStatus(r.Status), OwnerTeam: uuidPtr(r.OwnerTeamID), OpenedAt: r.OpenedAt.Time, LastOnsetAt: r.LastOnsetAt.Time,
-			LastActivityAt: r.LastActivityAt.Time, ResolvedAt: stampPtr(r.ResolvedAt), HumanResolved: r.HumanResolved})
+			LastActivityAt: r.LastActivityAt.Time, ResolvedAt: stampPtr(r.ResolvedAt), HumanResolved: r.HumanResolved, MergedInto: uuidPtr(r.MergedInto)}
+		if r.OriginUnit.Valid && r.OriginAt.Valid {
+			row.Origin = &IncidentOrigin{Unit: r.OriginUnit.String, Entity: r.OriginEntityKey.String, Explained: r.OriginExplained, At: r.OriginAt.Time}
+		}
+		incs = append(incs, row)
 		ids = append(ids, r.ID)
 	}
 	if len(ids) == 0 {
@@ -305,7 +347,7 @@ func (t *OrgTx) LoadIncidents(ctx context.Context, since time.Time) ([]IncidentR
 	for _, m := range ms {
 		members = append(members, IncidentMemberRow{Incident: uuid.UUID(m.IncidentID.Bytes), Rule: uuid.UUID(m.RuleID.Bytes), LabelsHash: hash8(m.LabelsHash),
 			Entity: m.EntityKey.String, JoinedAt: m.JoinedAt.Time, LastEnterAt: m.LastEnterAt.Time, Active: m.Active, LeftAt: stampPtr(m.LeftAt),
-			Sticky: m.Sticky})
+			Sticky: m.Sticky, Role: MemberRole(m.Role)})
 	}
 	return incs, members, nil
 }
@@ -336,25 +378,13 @@ func (t *OrgTx) RuleMeta(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]Ru
 }
 
 // UpsertIncidents writes incs (a new id inserts; an existing one updates everything but its
-// number, title and owner team) and then members.
-func (t *OrgTx) UpsertIncidents(ctx context.Context, incs []IncidentRow, members []IncidentMemberRow) error {
-	if len(incs) > 0 {
-		p := dbgen.UpsertIncidentsParams{OrgID: pgUUID(t.org)}
-		for _, c := range incs {
-			p.Ids = append(p.Ids, pgUUID(c.ID))
-			p.Numbers = append(p.Numbers, c.Number)
-			p.Titles = append(p.Titles, c.Title)
-			p.Severities = append(p.Severities, c.Severity)
-			p.Statuses = append(p.Statuses, string(c.Status))
-			p.OwnerTeamIds = append(p.OwnerTeamIds, nullUUIDPtr(c.OwnerTeam))
-			p.OpenedAts = append(p.OpenedAts, stamp(c.OpenedAt))
-			p.LastOnsetAts = append(p.LastOnsetAts, stamp(c.LastOnsetAt))
-			p.LastActivityAts = append(p.LastActivityAts, stamp(c.LastActivityAt))
-			p.ResolvedAts = append(p.ResolvedAts, nullStamp(c.ResolvedAt))
-		}
-		if err := t.q.UpsertIncidents(ctx, p); err != nil {
-			return fmt.Errorf("store: upsert incidents: %w", err)
-		}
+// number, title and owner team), then members, then merged (#693 §4.3): the incidents a fold merged,
+// written last, so the guard, which freezes a merged incident and its members, lets the merge's
+// member rows through. incs holds every changed incident, merged ones included with their merge
+// cleared (a new one is the foreign key of its members).
+func (t *OrgTx) UpsertIncidents(ctx context.Context, incs []IncidentRow, members []IncidentMemberRow, merged []IncidentRow) error {
+	if err := t.upsertIncidents(ctx, incs); err != nil {
+		return err
 	}
 	if len(members) > 0 {
 		p := dbgen.UpsertIncidentMembersParams{OrgID: pgUUID(t.org)}
@@ -367,10 +397,127 @@ func (t *OrgTx) UpsertIncidents(ctx context.Context, incs []IncidentRow, members
 			p.LastEnterAts = append(p.LastEnterAts, stamp(m.LastEnterAt))
 			p.Actives = append(p.Actives, m.Active)
 			p.LeftAts = append(p.LeftAts, nullStamp(m.LeftAt))
+			role := m.Role
+			if role == "" {
+				role = RoleNone
+			}
+			p.Roles = append(p.Roles, string(role))
 		}
 		if err := t.q.UpsertIncidentMembers(ctx, p); err != nil {
 			return fmt.Errorf("store: upsert incident members: %w", err)
 		}
+	}
+	return t.upsertIncidents(ctx, merged)
+}
+
+func (t *OrgTx) upsertIncidents(ctx context.Context, incs []IncidentRow) error {
+	if len(incs) == 0 {
+		return nil
+	}
+	p := dbgen.UpsertIncidentsParams{OrgID: pgUUID(t.org)}
+	for _, c := range incs {
+		p.Ids = append(p.Ids, pgUUID(c.ID))
+		p.Numbers = append(p.Numbers, c.Number)
+		p.Titles = append(p.Titles, c.Title)
+		p.Severities = append(p.Severities, c.Severity)
+		p.Statuses = append(p.Statuses, string(c.Status))
+		p.OwnerTeamIds = append(p.OwnerTeamIds, nullUUIDPtr(c.OwnerTeam))
+		p.OpenedAts = append(p.OpenedAts, stamp(c.OpenedAt))
+		p.LastOnsetAts = append(p.LastOnsetAts, stamp(c.LastOnsetAt))
+		p.LastActivityAts = append(p.LastActivityAts, stamp(c.LastActivityAt))
+		p.ResolvedAts = append(p.ResolvedAts, nullStamp(c.ResolvedAt))
+		p.MergedIntos = append(p.MergedIntos, nullUUIDPtr(c.MergedInto))
+		unit, entity, explained, at := "", "", "", (*time.Time)(nil)
+		if o := c.Origin; o != nil {
+			ex := o.Explained
+			if ex == nil {
+				ex = []string{}
+			}
+			b, err := json.Marshal(ex)
+			if err != nil {
+				return fmt.Errorf("store: upsert incidents: origin: %w", err)
+			}
+			oat := o.At
+			unit, entity, explained, at = o.Unit, o.Entity, string(b), &oat
+		}
+		p.OriginUnits = append(p.OriginUnits, unit)
+		p.OriginEntities = append(p.OriginEntities, entity)
+		p.OriginExplaineds = append(p.OriginExplaineds, explained)
+		p.OriginAts = append(p.OriginAts, nullStamp(at))
+	}
+	if err := t.q.UpsertIncidents(ctx, p); err != nil {
+		return fmt.Errorf("store: upsert incidents: %w", err)
+	}
+	return nil
+}
+
+// RepointMerged makes every incident merged into from name into (a merge's path compression,
+// #693).
+func (t *OrgTx) RepointMerged(ctx context.Context, from, into uuid.UUID) error {
+	if err := t.q.RepointMerged(ctx, dbgen.RepointMergedParams{OrgID: pgUUID(t.org), FromID: pgUUID(from), IntoID: pgUUID(into)}); err != nil {
+		return fmt.Errorf("store: repoint merged: %w", err)
+	}
+	return nil
+}
+
+// InsertOriginResult writes a stage-1 result for incident (T15, #693 part 2; the caller validates it
+// with incidents.ValidateOrigin) and returns its id; entity "" is none.
+func (t *OrgTx) InsertOriginResult(ctx context.Context, incident uuid.UUID, unit, entity string, explained []string) (int64, error) {
+	if explained == nil {
+		explained = []string{}
+	}
+	id, err := t.q.InsertOriginResult(ctx, dbgen.InsertOriginResultParams{OrgID: pgUUID(t.org), IncidentID: pgUUID(incident), Unit: unit,
+		EntityKey: entity, Explained: explained})
+	if err != nil {
+		return 0, fmt.Errorf("store: insert origin result: %w", err)
+	}
+	return id, nil
+}
+
+// OriginResults reads at most limit stage-1 results in id order.
+func (t *OrgTx) OriginResults(ctx context.Context, limit int) ([]OriginResult, error) {
+	rows, err := t.q.OriginResults(ctx, dbgen.OriginResultsParams{OrgID: pgUUID(t.org), Lim: int32(min(max(limit, 1), 1<<20))}) // #nosec G115 -- bounded
+	if err != nil {
+		return nil, fmt.Errorf("store: origin results: %w", err)
+	}
+	out := make([]OriginResult, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, OriginResult{ID: r.ID, Incident: uuid.UUID(r.IncidentID.Bytes), Unit: r.Unit, Entity: r.EntityKey, Explained: r.Explained,
+			CreatedAt: r.CreatedAt.Time, At: stampPtr(r.At)})
+	}
+	return out, nil
+}
+
+// StampOriginResults sets the event time ats[i] of each unstamped result ids[i].
+func (t *OrgTx) StampOriginResults(ctx context.Context, ids []int64, ats []time.Time) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	p := dbgen.StampOriginResultsParams{OrgID: pgUUID(t.org), Ids: ids}
+	for _, a := range ats {
+		p.Ats = append(p.Ats, stamp(a))
+	}
+	if err := t.q.StampOriginResults(ctx, p); err != nil {
+		return fmt.Errorf("store: stamp origin results: %w", err)
+	}
+	return nil
+}
+
+// DeleteOriginResults deletes the results ids (folded, or dropped as invalid).
+func (t *OrgTx) DeleteOriginResults(ctx context.Context, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	if err := t.q.DeleteOriginResults(ctx, dbgen.DeleteOriginResultsParams{OrgID: pgUUID(t.org), Ids: ids}); err != nil {
+		return fmt.Errorf("store: delete origin results: %w", err)
+	}
+	return nil
+}
+
+// DeleteAllOriginResults deletes every result of the organisation (the recovery).
+func (t *OrgTx) DeleteAllOriginResults(ctx context.Context) error {
+	if err := t.q.DeleteAllOriginResults(ctx, pgUUID(t.org)); err != nil {
+		return fmt.Errorf("store: delete all origin results: %w", err)
 	}
 	return nil
 }

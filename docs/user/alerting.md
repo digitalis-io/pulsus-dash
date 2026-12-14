@@ -641,6 +641,21 @@ room in the app is coming.
 - An incident appears as soon as its first alert's transition is written (a few seconds; up to
   2 minutes right after a leader change).
 
+### Grouping by origin (coming)
+
+Today an alert joins an incident only on the same `entity_id`. The grouping is ready for **origin
+analysis**, which is not switched on yet: once it is, Pulsus Dash works out where an incident
+started (its **origin**, for example a payment provider's API) and which other entities it explains
+(for example the payments, checkout and gateway services that depend on it). Then:
+
+- an alert on an entity the origin explains **joins** the incident, even on another entity;
+- incidents that turn out to share an origin **merge** into the one with the lowest number. The
+  merged incident is resolved and names the incident it merged into, its alerts carry on in that
+  incident, and nobody is paged again for the merge. An incident someone resolved by hand, or one
+  whose membership was set by hand, is never merged;
+- each alert of an incident has a **role**: **origin** (on the origin's entity), **victim** (on an
+  entity the origin explains) or none.
+
 ### What you see of an incident
 
 You see an incident when you may read at least one of its alerts' rules, and everything about it

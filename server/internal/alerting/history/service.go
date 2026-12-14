@@ -151,7 +151,7 @@ func classify(ctx context.Context, err error) error {
 		return nil
 	case errors.Is(err, core.ErrNotFound), errors.Is(err, core.ErrScopeDenied), errors.Is(err, core.ErrCursorInvalid),
 		errors.Is(err, core.ErrAckNotActive), errors.Is(err, core.ErrStateAtTooBroad), errors.As(err, &sr), errors.As(err, &si),
-		errors.Is(err, core.ErrIncidentNotOpen), errors.Is(err, core.ErrIncidentPartialRead):
+		errors.Is(err, core.ErrIncidentNotOpen), errors.Is(err, core.ErrIncidentPartialRead), errors.Is(err, core.ErrIncidentMerged):
 		return err
 	case errors.As(err, &hu):
 		return hu

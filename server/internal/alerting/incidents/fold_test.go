@@ -218,19 +218,22 @@ func TestFoldLateEvent(t *testing.T) {
 	}
 }
 
-// prop:incident-fold-batching (plan r1 #2, #694 r1 #1): any arrival order within L and any batch
-// split through Settle, each split with a random frontier at or before the earliest event still to
-// arrive (equality included), with the state reloaded by the LoadIncidents filter between passes,
-// fold to the same incidents and the same stamps as one Fold of every event in Less order, and no
-// event is late.
+// prop:incident-fold-batching (plan r1 #2, #694 r1 #1, #693): any arrival order within L and any
+// batch split through Settle, each split with a random frontier at or before the earliest event
+// still to arrive (equality included), with the state reloaded by the LoadIncidents filter between
+// passes, and stage-1 results stamped at their first read (StampAt) and folded once settled, fold
+// to the same incidents (members, roles, origins and merges) and the same stamps as one Fold of
+// every event, the results at their stamped times, in Less order; no event is late. The hops are
+// GraphHops over e1–e2–e3.
 func TestFoldBatching(t *testing.T) {
 	r := rand.New(rand.NewPCG(678, 0)) //nolint:gosec // a seeded property test, not a secret
-	opened, framed := 0, 0
+	opened, framed, merges := 0, 0, 0
 	for seq := range 300 {
-		evs, dels := genSequence(r)
-		want, wantStamps := foldOnce(evs, dels)
+		evs, dels, res := genSequence(r)
+		got, gotStamps, lateSeen, early, stamped := foldBatched(r, evs, dels, res)
+		want, wantStamps := foldOnce(evs, dels, stamped)
 		opened += strings.Count(want, "#")
-		got, gotStamps, lateSeen, early := foldBatched(r, evs, dels)
+		merges += strings.Count(want, " merged=ee")
 		framed += early
 		if lateSeen {
 			t.Fatalf("sequence %d: an event was late", seq)
@@ -247,6 +250,9 @@ func TestFoldBatching(t *testing.T) {
 	}
 	if framed < 300 {
 		t.Errorf("%d events folded before the watermark passed them: the frontier is vacuous", framed)
+	}
+	if merges < 100 {
+		t.Errorf("%d merges over 300 sequences: the merge property is vacuous", merges)
 	}
 }
 
@@ -265,9 +271,15 @@ type arrival struct {
 	at time.Time
 }
 
+// propGraph is the property's topology: e1–e2–e3.
+var propGraph = GraphHops(chain("e1", "e2", "e3"))
+
 // genSequence is one random history: 6 rules × 3 hashes, each alert with a fixed entity of
-// {e1, e2, e3, ""}, random kinds and severities 0 to 6 min apart, and some rule deletions.
-func genSequence(r *rand.Rand) ([]arrival, map[uuid.UUID]time.Time) {
+// {e1, e2, e3, ""}, random kinds and severities 0 to 6 min apart, some rule deletions, and 0 to 4
+// stage-1 results (created in the first 30 minutes, while the first incidents are likely open, for
+// the k-th incident created, k in 1..6, unit u1 or u2, explaining a subset of {e1, e2, e3}; At is
+// their creation, stamped later).
+func genSequence(r *rand.Rand) ([]arrival, map[uuid.UUID]time.Time, []Event) {
 	ents := []string{"e1", "e2", "e3", ""}
 	entity := map[Member]string{}
 	for i := range 6 {
@@ -300,19 +312,34 @@ func genSequence(r *rand.Rand) ([]arrival, map[uuid.UUID]time.Time) {
 			dels[rule(i)] = T0.Add(time.Duration(r.Int64N(int64(t.Sub(T0) + time.Minute))))
 		}
 	}
-	return out, dels
+	var res []Event
+	base := T0.Add(time.Duration(r.Int64N(int64(t.Sub(T0)/2 + time.Minute))))
+	for i := range max(r.IntN(5), r.IntN(5), r.IntN(5)) {
+		var ex []string
+		for _, e := range []string{"e1", "e2", "e3"} {
+			if r.IntN(2) == 0 {
+				ex = append(ex, e)
+			}
+		}
+		k := 1 + r.IntN(6)
+		created := base.Add(time.Duration(r.Int64N(int64(3 * time.Minute))))
+		res = append(res, Event{ID: int64(1000 + i), Kind: Analysis, Incident: uuid.UUID{0xee, 15: byte(k)}, At: created, //nolint:gosec // k ≤ 6
+			Origin: &Origin{Unit: []string{"u1", "u2"}[r.IntN(2)], Entity: ents[r.IntN(len(ents))], Explained: ex}})
+	}
+	return out, dels, res
 }
 
-// foldOnce is the reference: every event, deletions applied, one Fold in Less order, numbered in
-// state order.
-func foldOnce(arr []arrival, dels map[uuid.UUID]time.Time) (string, string) {
-	evs := make([]Event, 0, len(arr))
+// foldOnce is the reference: every event, deletions applied, and the stamped results, one Fold in
+// Less order, numbered in state order.
+func foldOnce(arr []arrival, dels map[uuid.UUID]time.Time, res []Event) (string, string) {
+	evs := make([]Event, 0, len(arr)+len(res))
 	for _, a := range arr {
 		evs = append(evs, a.e)
 	}
 	evs = ApplyDeletions(evs, dels, T0.Add(1000*time.Hour), time.Time{})
+	evs = append(evs, res...)
 	s := &State{}
-	st := Fold(s, sorted(evs...), SameEntity, ids())
+	st := Fold(s, sorted(evs...), propGraph, ids())
 	for i, c := range s.Incidents {
 		c.Number = int64(i + 1)
 	}
@@ -321,17 +348,40 @@ func foldOnce(arr []arrival, dels map[uuid.UUID]time.Time) (string, string) {
 
 // foldBatched runs the arrivals through Settle in random splits, each with a random frontier at
 // or before the earliest event still to arrive, loading the state as the grouper does between
-// passes. It reports whether any event was late, and how many were due before the watermark
-// passed them (by the frontier).
-func foldBatched(r *rand.Rand, arr []arrival, dels map[uuid.UUID]time.Time) (string, string, bool, int) {
+// passes. A result created by a pass's time is stamped at that pass (StampAt over the committed
+// bounds) and held with the other events. It reports whether any event was late, how many were
+// due before the watermark passed them (by the frontier), and the results as stamped.
+func foldBatched(r *rand.Rand, arr []arrival, dels map[uuid.UUID]time.Time, res []Event) (string, string, bool, int, []Event) {
 	store := map[uuid.UUID]*Incident{}
 	var number int64
 	var w, f time.Time
-	var pending []Event
+	var pending, stamped []Event
 	var stamps []Stamp
+	unread := slices.Clone(res)
 	newID := ids()
 	lateSeen, early := false, 0
 	pass := func(fresh []Event, full bool, now, fnew time.Time) {
+		var wp, fp *time.Time
+		if !w.IsZero() {
+			wp = &w
+		}
+		if !f.IsZero() {
+			fp = &f
+		}
+		kept := unread[:0:0]
+		for _, x := range unread {
+			if x.At.After(now) {
+				kept = append(kept, x)
+				continue
+			}
+			x.At = StampAt(x.At, wp, fp)
+			o := *x.Origin
+			o.At = x.At
+			x.Origin = &o
+			stamped = append(stamped, x)
+			pending = append(pending, x)
+		}
+		unread = kept
 		lt, due, keep, w2, f2 := Settle(w, f, pending, fresh, full, now, fnew)
 		lateSeen = lateSeen || len(lt) > 0
 		for _, e := range due {
@@ -343,7 +393,7 @@ func foldBatched(r *rand.Rand, arr []arrival, dels map[uuid.UUID]time.Time) (str
 		// RuleDeletions: the deleted rules of the due events and of the active members.
 		d := map[uuid.UUID]time.Time{}
 		for _, e := range due {
-			if t, ok := dels[e.Member.Rule]; ok {
+			if t, ok := dels[e.Member.Rule]; ok && e.Kind != Analysis {
 				d[e.Member.Rule] = t
 			}
 		}
@@ -366,13 +416,22 @@ func foldBatched(r *rand.Rand, arr []arrival, dels map[uuid.UUID]time.Time) (str
 			}
 		}
 		sort.Slice(s.Incidents, func(i, j int) bool { return s.Incidents[i].Number < s.Incidents[j].Number })
-		stamps = append(stamps, Fold(s, evs, SameEntity, newID)...)
+		stamps = append(stamps, Fold(s, evs, propGraph, newID)...)
 		for _, c := range s.Incidents {
 			if c.Number == 0 {
 				number++
 				c.Number = number
 			}
 			store[c.ID] = clone(c)
+		}
+		// RepointMerged: the incidents not loaded follow every merge, in order.
+		for _, p := range s.Repoints {
+			for _, c := range store {
+				if c.MergedInto != nil && *c.MergedInto == p.From {
+					into := p.Into
+					c.MergedInto = &into
+				}
+			}
 		}
 	}
 	for i := 0; i < len(arr); {
@@ -397,18 +456,20 @@ func foldBatched(r *rand.Rand, arr []arrival, dels map[uuid.UUID]time.Time) (str
 		}
 		pass(fresh, r.IntN(2) == 0, now, fnew)
 	}
-	pass(nil, false, arr[len(arr)-1].at.Add(time.Hour), time.Time{})
+	end := arr[len(arr)-1].at.Add(time.Hour)
+	pass(nil, false, end, time.Time{})
+	pass(nil, false, end.Add(time.Hour), time.Time{})
 	all := make([]*Incident, 0, len(store))
 	for _, c := range store {
 		all = append(all, c)
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].Number < all[j].Number })
-	return dump(all), stampText(stamps), lateSeen, early
+	return dump(all), stampText(stamps), lateSeen, early, stamped
 }
 
 func clone(c *Incident) *Incident {
 	out := *c
-	out.Dirty = false
+	out.Dirty, out.fresh, out.reopened, out.merged = false, false, false, false
 	out.Members = make(map[Member]*MemberState, len(c.Members))
 	for m, ms := range c.Members {
 		x := *ms
@@ -429,17 +490,26 @@ func ts(t *time.Time) string {
 func dump(incs []*Incident) string {
 	var b strings.Builder
 	for _, c := range incs {
-		fmt.Fprintf(&b, "#%d %s %s %q %s st=%d open=%s onset=%s act=%s res=%s\n", c.Number, c.ID, c.Severity, c.Title, ownerOf(c.OwnerTeam),
-			c.Status, ts(&c.OpenedAt), ts(&c.LastOnsetAt), ts(&c.LastActivityAt), ts(c.ResolvedAt))
+		fmt.Fprintf(&b, "#%d %s %s %q %s st=%d open=%s onset=%s act=%s res=%s merged=%s origin=%s\n", c.Number, c.ID, c.Severity, c.Title,
+			ownerOf(c.OwnerTeam), c.Status, ts(&c.OpenedAt), ts(&c.LastOnsetAt), ts(&c.LastActivityAt), ts(c.ResolvedAt), ownerOf(c.MergedInto),
+			originText(c.Origin))
 		ms := slices.SortedFunc(maps.Keys(c.Members), func(x, y Member) int {
 			return strings.Compare(fmt.Sprint(x), fmt.Sprint(y))
 		})
 		for _, m := range ms {
 			x := c.Members[m]
-			fmt.Fprintf(&b, "  %v ent=%q joined=%s enter=%s active=%v left=%s\n", m, x.Entity, ts(&x.JoinedAt), ts(&x.LastEnterAt), x.Active, ts(x.LeftAt))
+			fmt.Fprintf(&b, "  %v ent=%q joined=%s enter=%s active=%v left=%s role=%d\n", m, x.Entity, ts(&x.JoinedAt), ts(&x.LastEnterAt), x.Active,
+				ts(x.LeftAt), x.Role)
 		}
 	}
 	return b.String()
+}
+
+func originText(o *Origin) string {
+	if o == nil {
+		return "-"
+	}
+	return fmt.Sprintf("%s/%s/%v@%s", o.Unit, o.Entity, o.Explained, ts(&o.At))
 }
 
 func ownerOf(u *uuid.UUID) string {
@@ -543,5 +613,275 @@ func TestFoldHumanResolvedNoReentry(t *testing.T) {
 		if len(s.Incidents) != 1 || i1.Status != Open || !i1.Members[a].Active || i1.ResolvedAt != nil {
 			t.Errorf("grouper-resolved: %d incidents, I1 status %v; want I1 reopened with A active", len(s.Incidents), i1.Status)
 		}
+	}
+}
+
+// analysis is a stage-1 result for incident inc at t (#693).
+func analysis(inc uuid.UUID, unit, entity string, explained []string, t time.Time) Event {
+	nextID++
+	return Event{ID: nextID, Kind: Analysis, Incident: inc, At: t, Origin: &Origin{Unit: unit, Entity: entity, Explained: explained, At: t}}
+}
+
+// mk is incident n (id aa n) with its members: open when one is active, else resolved at its
+// latest activity.
+func mk(n int, ms map[Member]*MemberState) *Incident {
+	c := &Incident{ID: uuid.UUID{0xaa, byte(n)}, Number: int64(n), Title: "rule", Severity: "SEV2", Status: Resolved, Members: ms} //nolint:gosec // n < 256
+	first := true
+	for _, x := range ms {
+		if first || x.JoinedAt.Before(c.OpenedAt) {
+			c.OpenedAt = x.JoinedAt
+		}
+		first = false
+		c.LastOnsetAt = later(c.LastOnsetAt, x.LastEnterAt)
+		a := x.LastEnterAt
+		if x.LeftAt != nil {
+			a = later(a, *x.LeftAt)
+		}
+		c.LastActivityAt = later(c.LastActivityAt, a)
+		if x.Active {
+			c.Status = Open
+		}
+	}
+	if c.Status == Resolved {
+		r := c.LastActivityAt
+		c.ResolvedAt = &r
+	}
+	return c
+}
+
+// act is an active member on ent, joined at j and last entered at e.
+func act(ent string, j, e time.Time) *MemberState {
+	return &MemberState{Entity: ent, JoinedAt: j, LastEnterAt: e, Active: true}
+}
+
+// gone is an inactive member on ent, joined at j, last entered at e, left at l.
+func gone(ent string, j, e, l time.Time) *MemberState {
+	return &MemberState{Entity: ent, JoinedAt: j, LastEnterAt: e, LeftAt: &l}
+}
+
+func withOrigin(c *Incident, unit, entity string, explained ...string) *Incident {
+	c.Origin = &Origin{Unit: unit, Entity: entity, Explained: explained, At: at(0)}
+	return c
+}
+
+func mergedInto(c *Incident) string {
+	if c.MergedInto == nil {
+		return "-"
+	}
+	return c.MergedInto.String()
+}
+
+// TestLessAnalysis (§3.2): at equal times Leave < Analysis < Enter, and two results by incident.
+func TestLessAnalysis(t *testing.T) {
+	a, b := uuid.UUID{0x02}, uuid.UUID{0x01}
+	l, an, e := leave(mem(1, 1), T0), analysis(a, "u", "", nil, T0), enter(mem(1, 1), "e1", T0)
+	got := sorted(e, an, l)
+	if got[0].Kind != Leave || got[1].Kind != Analysis || got[2].Kind != Enter {
+		t.Errorf("order %v %v %v, want Leave, Analysis, Enter", got[0].Kind, got[1].Kind, got[2].Kind)
+	}
+	x, y := analysis(a, "u", "", nil, T0), analysis(b, "u", "", nil, T0) // x has the lower id
+	if got := sorted(x, y); got[0].Incident != b {
+		t.Errorf("first result names %v, want the lower incident %v", got[0].Incident, b)
+	}
+}
+
+// AI-039: an alert on an entity the origin explains joins by the origin term; others do not; an
+// incident past its activity window takes no join.
+func TestFoldOriginJoins(t *testing.T) {
+	a, b, c, d := mem(1, 1), mem(2, 1), mem(3, 1), mem(4, 1)
+	s := &State{}
+	id := ids()
+	Fold(s, []Event{enter(a, "e1", at(0))}, SameEntity, id)
+	i1 := s.Incidents[0]
+	st := Fold(s, sorted(analysis(i1.ID, "psp", "e1", []string{"e1", "e2"}, at(1)), enter(b, "e2", at(2)), enter(c, "e9", at(3)),
+		enter(d, "e2", at(40))), SameEntity, id)
+	if of(t, s, b) != i1 {
+		t.Fatalf("B is not in I1 (score 0.7)")
+	}
+	if i2 := of(t, s, c); i2 == i1 || len(s.Incidents) != 3 || of(t, s, d) == i1 || of(t, s, d) == i2 {
+		t.Errorf("%d incidents; want C in I2 and D in a new I3", len(s.Incidents))
+	}
+	if i1.Origin == nil || i1.Origin.Unit != "psp" || !i1.Origin.At.Equal(at(1)) {
+		t.Errorf("I1 origin %+v", i1.Origin)
+	}
+	if ra, rb, rc := i1.Members[a].Role, i1.Members[b].Role, of(t, s, c).Members[c].Role; ra != RoleOrigin || rb != RoleVictim || rc != RoleNone {
+		t.Errorf("roles A %v B %v C %v, want origin, victim, none", ra, rb, rc)
+	}
+	if len(st) != 3 {
+		t.Errorf("%d stamps, want 3 (the Enters)", len(st))
+	}
+}
+
+// Issue #693 Merges: incidents sharing an origin unit merge into the lowest number, compressed
+// to one hop; merges add no stamp.
+func TestFoldOriginMerge(t *testing.T) {
+	a, b, c := mem(1, 1), mem(2, 1), mem(3, 1)
+	s := &State{}
+	id := ids()
+	Fold(s, sorted(enter(a, "e1", at(0)), enter(b, "e2", at(1)), enter(c, "e3", at(2))), SameEntity, id)
+	if len(s.Incidents) != 3 {
+		t.Fatalf("setup: %d incidents", len(s.Incidents))
+	}
+	for i, x := range s.Incidents {
+		x.Number = int64(i + 1)
+	}
+	i1, i2, i3 := s.Incidents[0], s.Incidents[1], s.Incidents[2]
+	ex := []string{"e1", "e2", "e3"}
+	st := Fold(s, []Event{analysis(i3.ID, "u", "e3", ex, at(3)), analysis(i2.ID, "u", "e3", ex, at(4))}, SameEntity, id)
+	if i3.MergedInto == nil || *i3.MergedInto != i2.ID || i3.Status != Resolved || i2.Status != Open || i2.MergedInto != nil {
+		t.Fatalf("after T0+4m: I3 merged into %s (status %v), I2 status %v; want I3 into I2", mergedInto(i3), i3.Status, i2.Status)
+	}
+	st = append(st, Fold(s, []Event{analysis(i1.ID, "u", "e3", ex, at(5))}, SameEntity, id)...)
+	if mergedInto(i2) != i1.ID.String() || mergedInto(i3) != i1.ID.String() || i1.MergedInto != nil {
+		t.Fatalf("after T0+5m: I2 into %s, I3 into %s; want both into I1", mergedInto(i2), mergedInto(i3))
+	}
+	if i1.Status != Open || len(i1.Members) != 3 || !i1.OpenedAt.Equal(at(0)) {
+		t.Errorf("I1: status %v, %d members, opened %v", i1.Status, len(i1.Members), i1.OpenedAt)
+	}
+	for _, m := range []Member{a, b, c} {
+		if ms := i1.Members[m]; ms == nil || !ms.Active {
+			t.Errorf("%v is not active in I1", m)
+		}
+	}
+	if i2.Status != Resolved || !i2.ResolvedAt.Equal(at(5)) || i3.Status != Resolved || !i3.ResolvedAt.Equal(at(4)) {
+		t.Errorf("I2 %v at %s, I3 %v at %s; want resolved at the merges", i2.Status, ts(i2.ResolvedAt), i3.Status, ts(i3.ResolvedAt))
+	}
+	for _, x := range []struct {
+		c *Incident
+		m Member
+		t time.Time
+	}{{i3, c, at(4)}, {i2, b, at(5)}, {i2, c, at(5)}} {
+		if ms := x.c.Members[x.m]; ms.Active || ms.LeftAt == nil || !ms.LeftAt.Equal(x.t) {
+			t.Errorf("%v in a loser: active %v left %s, want left at %v", x.m, ms.Active, ts(ms.LeftAt), x.t)
+		}
+	}
+	if i1.Members[c].Role != RoleOrigin || i1.Members[a].Role != RoleVictim || i1.Members[b].Role != RoleVictim {
+		t.Errorf("roles A %v B %v C %v, want victim, victim, origin", i1.Members[a].Role, i1.Members[b].Role, i1.Members[c].Role)
+	}
+	if len(st) != 0 {
+		t.Errorf("merges stamped %v", st)
+	}
+	if want := []Repoint{{i3.ID, i2.ID}, {i2.ID, i1.ID}}; !slices.Equal(s.Repoints, want) {
+		t.Errorf("repoints %v, want %v", s.Repoints, want)
+	}
+}
+
+// T16-012, #695: a sticky member, a resolve and a human resolve keep an incident out of a merge; a
+// result for a merged incident is ignored.
+func TestFoldMergeSkips(t *testing.T) {
+	a, b, c, d, e := mem(1, 1), mem(2, 1), mem(3, 1), mem(4, 1), mem(5, 1)
+	i1 := withOrigin(mk(1, map[Member]*MemberState{a: act("e1", at(0), at(0))}), "u", "e1")
+	sb := act("e2", at(0), at(0))
+	sb.Sticky = true
+	i2 := withOrigin(mk(2, map[Member]*MemberState{b: sb}), "u", "e2")
+	i3 := withOrigin(mk(3, map[Member]*MemberState{c: gone("e3", at(0), at(0), at(1))}), "u", "e3")
+	i4 := withOrigin(mk(4, map[Member]*MemberState{d: gone("e4", at(0), at(0), at(1))}), "u", "e4")
+	i4.HumanResolved = true
+	i5 := withOrigin(mk(5, map[Member]*MemberState{e: gone("e5", at(0), at(0), at(1))}), "u", "e5")
+	i5.MergedInto = &i1.ID
+	s := &State{Incidents: []*Incident{i1, i2, i3, i4, i5}}
+	before := dump(s.Incidents[1:4])
+	Fold(s, []Event{analysis(i1.ID, "u", "e1x", nil, at(10)), analysis(i5.ID, "u", "e9", nil, at(11))}, SameEntity, ids())
+	if i1.Origin == nil || i1.Origin.Entity != "e1x" {
+		t.Errorf("I1's origin %+v, want e1x", i1.Origin)
+	}
+	if after := dump(s.Incidents[1:4]); after != before || i1.MergedInto != nil || i1.Status != Open || len(i1.Members) != 1 {
+		t.Errorf("a merge happened:\nbefore %s\nafter  %s", before, after)
+	}
+	if i5.Origin.Entity != "e5" || mergedInto(i5) != i1.ID.String() || len(s.Repoints) != 0 {
+		t.Errorf("the result for merged I5 applied: origin %+v, merged into %s, repoints %v", i5.Origin, mergedInto(i5), s.Repoints)
+	}
+}
+
+// Plan r1 #1: the incidents with a sticky member are removed from the merge set before the
+// survivor is chosen.
+func TestFoldMergeStickyLowest(t *testing.T) {
+	a, b, c, d := mem(1, 1), mem(2, 1), mem(3, 1), mem(4, 1)
+	sa := act("e1", at(0), at(0))
+	sa.Sticky = true
+	i1 := withOrigin(mk(1, map[Member]*MemberState{a: sa}), "u", "e1")
+	i2 := withOrigin(mk(2, map[Member]*MemberState{b: act("e2", at(1), at(1))}), "u", "e2")
+	i3 := mk(3, map[Member]*MemberState{c: act("e3", at(2), at(2))})
+	i4 := withOrigin(mk(4, map[Member]*MemberState{d: act("e4", at(3), at(3))}), "u", "e4")
+	s := &State{Incidents: []*Incident{i1, i2, i3, i4}}
+	before := dump([]*Incident{i1})
+	Fold(s, []Event{analysis(i3.ID, "u", "e3", nil, at(5))}, SameEntity, ids())
+	if after := dump([]*Incident{i1}); after != before || i1.MergedInto != nil {
+		t.Errorf("I1 changed:\nbefore %s\nafter  %s", before, after)
+	}
+	if i2.MergedInto != nil || i2.Status != Open || mergedInto(i3) != i2.ID.String() || mergedInto(i4) != i2.ID.String() {
+		t.Fatalf("I2 merged into %s (%v), I3 into %s, I4 into %s; want I3 and I4 into I2", mergedInto(i2), i2.Status, mergedInto(i3), mergedInto(i4))
+	}
+	for _, m := range []Member{b, c, d} {
+		if ms := i2.Members[m]; ms == nil || !ms.Active {
+			t.Errorf("%v is not active in I2", m)
+		}
+	}
+	Fold(s, []Event{analysis(i1.ID, "u", "e1", nil, at(6))}, SameEntity, ids())
+	if i1.MergedInto != nil || i2.MergedInto != nil || len(s.Repoints) != 2 {
+		t.Errorf("I1's result merged: I1 into %s, I2 into %s, repoints %v", mergedInto(i1), mergedInto(i2), s.Repoints)
+	}
+}
+
+// mergeCase is I1 {m: in1, X active} with origin u and I2 {m: in2, Y active}; I2's result at
+// T0+6m merges it into I1.
+func mergeCase(in1, in2 *MemberState) (*State, *Incident, *Incident, Member) {
+	m, x, y := mem(1, 1), mem(2, 1), mem(3, 1)
+	i1 := withOrigin(mk(1, map[Member]*MemberState{m: in1, x: act("e2", at(0), at(0))}), "u", "e9")
+	i2 := mk(2, map[Member]*MemberState{m: in2, y: act("e3", at(1), at(1))})
+	s := &State{Incidents: []*Incident{i1, i2}}
+	Fold(s, []Event{analysis(i2.ID, "u", "e9", nil, at(6))}, SameEntity, ids())
+	return s, i1, i2, m
+}
+
+// Plan r1 #2: a member in both incidents is active in the survivor when either copy is; both
+// inactive, its interval spans both.
+func TestFoldMergeIntervals(t *testing.T) {
+	// (a) left I1 at T0+2m, active in I2 since T0+3m.
+	_, i1, i2, m := mergeCase(gone("e1", at(0), at(0), at(2)), act("e1", at(3), at(3)))
+	if ms := i1.Members[m]; !ms.Active || ms.LeftAt != nil || !ms.JoinedAt.Equal(at(0)) || !ms.LastEnterAt.Equal(at(3)) {
+		t.Errorf("(a) I1's m: %+v, want active, joined T0, last enter T0+3m", ms)
+	}
+	if ms := i2.Members[m]; ms.Active || ms.LeftAt == nil || !ms.LeftAt.Equal(at(6)) || mergedInto(i2) != i1.ID.String() {
+		t.Errorf("(a) I2's m: active %v left %s; want left at T0+6m", ms.Active, ts(ms.LeftAt))
+	}
+	// (b) re-entered I1 at T0+4m, left I2 at T0+3m; then leaves at T0+8m.
+	s, i1, _, m := mergeCase(act("e1", at(0), at(4)), gone("e1", at(2.5), at(2.5), at(3)))
+	if ms := i1.Members[m]; !ms.Active || ms.LeftAt != nil || !ms.LastEnterAt.Equal(at(4)) || !ms.JoinedAt.Equal(at(0)) {
+		t.Errorf("(b) I1's m: %+v, want active since T0+4m", ms)
+	}
+	Fold(s, []Event{leave(m, at(8))}, SameEntity, ids())
+	if ms := i1.Members[m]; ms.Active || ms.LeftAt == nil || !ms.LeftAt.Equal(at(8)) || i1.Status != Open || i1.Members[mem(3, 1)] == nil || !i1.Members[mem(3, 1)].Active {
+		t.Errorf("(b) after the Leave: m active %v left %s, I1 %v; want m left at T0+8m and I1 open with Y", ms.Active, ts(ms.LeftAt), i1.Status)
+	}
+	// (c) both inactive: [T0, T0+2m] in I1, [T0+3m, T0+4m] in I2.
+	_, i1, _, m = mergeCase(gone("e1", at(0), at(0), at(2)), gone("e1", at(3), at(3), at(4)))
+	if ms := i1.Members[m]; ms.Active || !ms.JoinedAt.Equal(at(0)) || !ms.LastEnterAt.Equal(at(3)) || ms.LeftAt == nil || !ms.LeftAt.Equal(at(4)) {
+		t.Errorf("(c) I1's m: active %v joined %v enter %v left %s; want inactive over T0 to T0+4m", ms.Active, ms.JoinedAt, ms.LastEnterAt, ts(ms.LeftAt))
+	}
+}
+
+// §4.2: a moved member re-enters its copy in the survivor; the merged incident never changes.
+func TestFoldMergedNoReentry(t *testing.T) {
+	s, i1, i2, m := mergeCase(gone("e1", at(0), at(0), at(2)), act("e1", at(3), at(3)))
+	before := dump([]*Incident{i2})
+	Fold(s, sorted(leave(m, at(7)), enter(m, "e1", at(9))), SameEntity, ids())
+	if ms := i1.Members[m]; !ms.Active || !ms.LastEnterAt.Equal(at(9)) || len(s.Incidents) != 2 {
+		t.Errorf("m in I1: %+v (%d incidents); want re-entered at T0+9m", ms, len(s.Incidents))
+	}
+	if after := dump([]*Incident{i2}); after != before || i2.Status != Resolved || mergedInto(i2) != i1.ID.String() {
+		t.Errorf("I2 changed:\nbefore %s\nafter  %s", before, after)
+	}
+}
+
+// §4.2: a later result changes the roles; nobody leaves.
+func TestFoldOriginChange(t *testing.T) {
+	a, b := mem(1, 1), mem(2, 1)
+	i1 := withOrigin(mk(1, map[Member]*MemberState{a: act("e1", at(0), at(0)), b: act("e2", at(1), at(1))}), "u1", "e1", "e1", "e2")
+	i1.Members[a].Role, i1.Members[b].Role = RoleOrigin, RoleVictim
+	s := &State{Incidents: []*Incident{i1}}
+	Fold(s, []Event{analysis(i1.ID, "u2", "e2", []string{"e2"}, at(5))}, SameEntity, ids())
+	if ma, mb := i1.Members[a], i1.Members[b]; ma.Role != RoleNone || mb.Role != RoleOrigin || !ma.Active || !mb.Active || !ma.Dirty || !mb.Dirty {
+		t.Errorf("A %+v, B %+v; want A none, B origin, both active and written", ma, mb)
 	}
 }

@@ -153,3 +153,23 @@ func TestIncidentSourceScope(t *testing.T) {
 		})
 	}
 }
+
+// TestIncidentHistoryExcludesMerged (ALR-011, #693): a merged incident is not in the history; its
+// survivor spans the union.
+func TestIncidentHistoryExcludesMerged(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newGEnv(t, c)
+			i1 := seedIncident(t, e.tdb.SuperURL, e.org, 1, at(0), nil, "e1")
+			i2 := seedIncident(t, e.tdb.SuperURL, e.org, 2, at(5), ptr(at(8)), "e1")
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE incidents SET merged_into = $1 WHERE id = $2", i1, i2)
+			h, err := NewSource(e.db).History(itestCtx(t), rcOf(e.org), core.IncidentQuery{Entities: []string{"e1"}, FromMs: ms(at(0)), ToMs: ms(at(10)), Limit: 1000})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(h.Items) != 1 || h.Items[0].ID != i1.String() {
+				t.Errorf("history %+v, want INC-1 only", h.Items)
+			}
+		})
+	}
+}

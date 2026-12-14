@@ -43,7 +43,9 @@ type AlertIncidentQuery struct {
 // AlertIncident is one incident as the API shows it, derived from R (T16 §4.15 table): ID is
 // "INC-n"; ResolvedAt and ResolvedBy are set only while the derived status is resolved; AckedAt
 // and AckedBy are the stored ack; UnownedSince is nil when acked or when A is empty. EntityIDs are
-// R's distinct entities, redacted as entity_id, sorted, at most 50.
+// R's distinct entities, redacted as entity_id, sorted, at most 50. MergedInto is the incident a
+// merged one merged into (#693; the detail only, "" otherwise); OriginEntity is the entity of R's
+// earliest-joined member with role origin, redacted as entity_id ("" none).
 type AlertIncident struct {
 	ID                                    string
 	Number                                int64
@@ -55,15 +57,18 @@ type AlertIncident struct {
 	AlertCount, ActiveAlertCount          int
 	EntityIDs                             []string
 	FirstEntity                           string
+	MergedInto                            string
+	OriginEntity                          string
 }
 
 // AlertIncidentMember is one member of R: its rule uid and redacted title, its opaque instance id,
 // its redacted labels and entity, its rule's head severity, its instance's current state, and its
-// membership times.
+// membership times and its role in the incident's origin analysis (origin, victim or none, #693).
 type AlertIncidentMember struct {
 	Rule, RuleTitle, Instance string
 	Labels                    map[string]string
 	EntityID, Severity, State string
+	Role                      string
 	JoinedAt                  time.Time
 	LeftAt                    *time.Time
 	Active, Sticky            bool
@@ -127,13 +132,17 @@ const (
 // alerts.incident.notOpen).
 var ErrIncidentNotOpen = errors.New("incident is not open")
 
+// ErrIncidentMerged is an ack or unack of an incident merged into another (409
+// alerts.incident.merged, #693): its ack is frozen from the merge on; nothing is written.
+var ErrIncidentMerged = errors.New("incident is merged")
+
 // ErrIncidentPartialRead is a resolve of an incident with a member whose rule the caller may not
 // read (403 forbidden, hint.reason incident.partialRead); nothing is written.
 var ErrIncidentPartialRead = errors.New("incident has members the caller may not read")
 
 // AlertIncidents is the incident API (internal/alerting/history). Errors: ErrNotFound (an id that
 // is malformed, unknown, of another organisation or hidden), ErrScopeDenied, ErrCursorInvalid,
-// ErrIncidentNotOpen, ErrIncidentPartialRead, *HistoryUnavailable (503 with its reason) or a store
+// ErrIncidentNotOpen, ErrIncidentMerged, ErrIncidentPartialRead, *HistoryUnavailable (503 with its reason) or a store
 // error.
 type AlertIncidents interface {
 	Incidents(ctx context.Context, rc *RequestCtx, q AlertIncidentQuery) (AlertIncidentPage, error)
