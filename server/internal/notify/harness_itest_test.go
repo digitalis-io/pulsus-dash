@@ -104,7 +104,7 @@ func newEnv(t *testing.T, c storetest.Cluster) *env {
 
 // registerAll registers the integrations as serve does, with http URLs and plain SMTP allowed.
 func registerAll() {
-	notify.Register(webhook.New(webhook.Options{AllowHTTP: true}))
+	notify.Register(observedWebhook{webhook.New(webhook.Options{AllowHTTP: true})})
 	notify.Register(slack.New(slack.Options{AllowHTTP: true}))
 	em, err := email.New(email.Options{AllowPlainSMTP: true})
 	if err != nil {
@@ -617,4 +617,27 @@ func (a *expiryAnchor) wasReached(step string) {
 	if !a.reached.Load() {
 		a.t.Errorf("precondition: the run ended before %s (lifetime %v from the claim)", step, a.lifetime)
 	}
+}
+
+// observedWebhook is the webhook notifier with its sends observable per job (#643): every other
+// method is the webhook's own; a job with an observer has it called with the context its send ran
+// under, once the send has returned.
+type observedWebhook struct{ *webhook.Notifier }
+
+// sendObservers maps a job id to its observer (func(context.Context, error)).
+var sendObservers sync.Map
+
+// Send runs the webhook's send, then the job's observer with the send's context and error.
+func (n observedWebhook) Send(ctx context.Context, rn *notify.RenderedNotification, dc *notify.DeliveryCtx) (notify.Receipt, error) {
+	rc, err := n.Notifier.Send(ctx, rn, dc)
+	if f, ok := sendObservers.Load(dc.Job); ok {
+		f.(func(context.Context, error))(ctx, err)
+	}
+	return rc, err
+}
+
+// observeSend calls f after every webhook send of job until the test ends.
+func observeSend(t *testing.T, job uuid.UUID, f func(ctx context.Context, err error)) {
+	sendObservers.Store(job, f)
+	t.Cleanup(func() { sendObservers.Delete(job) })
 }

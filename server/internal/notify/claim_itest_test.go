@@ -34,6 +34,10 @@ const claimWait = 60 * time.Second
 // 2.3 s at a load average of 55 on 16 cores, and over 3 s at 100).
 const anchoredLifetime = 10 * time.Second
 
+// cutSlack bounds how late after its deadline a cut send may end or reach the receiver: loose
+// for a loaded host, tight enough that a deadline outlived by seconds fails (#643 review r1).
+const cutSlack = 2 * time.Second
+
 // clockRes is the slack for comparing a local instant with a Postgres timestamp (microseconds).
 const clockRes = time.Millisecond
 
@@ -809,7 +813,16 @@ func TestTestJobExpiry(t *testing.T) {
 			// past expires_at. The claim's local anchor and commit bound where the worker's local
 			// expiry can lie; the send's deadline is read once the send has returned.
 			release := make(chan struct{})
-			var local, claimed, deadline time.Time
+			var local, claimed, deadline, ctxDeadline, ended time.Time
+			var ctxErr error
+			// The notifier's own view: the deadline of the context the send actually ran under, and
+			// why that context ended, read inside the notifier once the send returned.
+			observeSend(t, id, func(ctx context.Context, _ error) {
+				dl, _ := ctx.Deadline()
+				mu.Lock()
+				ctxDeadline, ctxErr, ended = dl, ctx.Err(), time.Now()
+				mu.Unlock()
+			})
 			e.start(t, wopts{at: func(p notify.HookPoint, info *notify.HookInfo) bool {
 				a.at(p)
 				if info == nil || info.Job != id {
@@ -845,6 +858,7 @@ func TestTestJobExpiry(t *testing.T) {
 			a.wasReached("the send")
 			mu.Lock()
 			at, dl := cancelled, deadline
+			cdl, cerr, end := ctxDeadline, ctxErr, ended
 			rtt := claimed.Sub(local)
 			mu.Unlock()
 			// The send's deadline is the worker's local expiry: never after expires_at, and earlier
@@ -859,10 +873,26 @@ func TestTestJobExpiry(t *testing.T) {
 			case dl.Before(exp.Add(-rtt - clockRes)):
 				t.Errorf("send deadline %v before expires_at, more than the claim round trip %v", exp.Sub(dl), rtt)
 			}
-			if at.IsZero() {
+			// The notifier ran under exactly that deadline, and its send ended because the context
+			// expired, not because of a transport timeout or an answer.
+			if !cdl.Equal(dl) {
+				t.Errorf("the notifier's context deadline %v, want the send deadline %v", cdl, dl)
+			}
+			if !errors.Is(cerr, context.DeadlineExceeded) {
+				t.Errorf("the send's context ended with %v, want %v", cerr, context.DeadlineExceeded)
+			}
+			// The cut reaches the receiver at the deadline: never before it, and within cutSlack
+			// after it (a send or transport outliving its deadline by seconds fails here).
+			switch {
+			case at.IsZero():
 				t.Error("the request was never cut")
-			} else if at.Before(dl.Add(-clockRes)) {
+			case at.Before(dl.Add(-clockRes)):
 				t.Errorf("request cut %v before its deadline", dl.Sub(at))
+			case at.After(dl.Add(cutSlack)):
+				t.Errorf("request cut %v after its deadline, want within %v", at.Sub(dl), cutSlack)
+			}
+			if end.IsZero() || end.After(dl.Add(cutSlack)) {
+				t.Errorf("the send returned %v after its deadline, want within %v", end.Sub(dl), cutSlack)
 			}
 			if _, err := svc.TestIntegration(itestCtx(t), rcx, uid, "hook"); err != nil {
 				t.Errorf("a test after the attempt ended: %v", err)
