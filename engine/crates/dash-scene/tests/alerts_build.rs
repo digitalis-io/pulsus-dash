@@ -45,6 +45,15 @@ fn list(spec: &str) -> Vec<MarkItem> {
 }
 
 fn list_of(spec: &str, three_d: bool, hover: Option<u64>) -> Vec<MarkItem> {
+    list_with(spec, three_d, hover, |_| ())
+}
+
+fn list_with(
+    spec: &str,
+    three_d: bool,
+    hover: Option<u64>,
+    tweak: impl Fn(&mut dash_scene::Viewport),
+) -> Vec<MarkItem> {
     let s = match VisSpec::from_json(spec) {
         Ok(VisSpec::Line(l)) => l,
         other => panic!("{other:?}"),
@@ -54,6 +63,7 @@ fn list_of(spec: &str, three_d: bool, hover: Option<u64>) -> Vec<MarkItem> {
         let plot = *v.camera.plot();
         v.camera = Camera::Orbit3D(OrbitCamera::oblique_pose(plot, 2.5, 0.72));
     }
+    tweak(&mut v);
     let mut l = build_frame(&v).list;
     if let Some(key) = hover {
         emphasise_2d(&mut l, key, Theme::Dark);
@@ -192,4 +202,73 @@ fn trailing(items: &[MarkItem]) -> usize {
             )
         })
         .count()
+}
+
+/// The problem series' own Line item: one series, the first key, in a chunk of its own.
+fn problem_lines(items: &[MarkItem]) -> usize {
+    items
+        .iter()
+        .filter(|i| {
+            matches!(i, MarkItem::Line { chunk, series, .. }
+                if series.len() == 1 && chunk.series.len() == 1 && chunk.series[0].key_hash == KEYS[0])
+        })
+        .count()
+}
+
+/// r1 #1, #2: a split-axis chart (the third series on the right axis): no problem pass while a
+/// crossfade runs; a hover on the right axis's line takes away a marks-only problem pass.
+#[test]
+fn problem_pass_split_axis() {
+    let split = format!(
+        r#","axes":[{{"side":"left"}},{{"side":"right","label":"r"}}],"seriesStyle":{{"{:016x}":{{"axis":"right"}}}}"#,
+        KEYS[2]
+    );
+    let problem = alerts(&format!(
+        r#""tint":[],"areas":[],"laneRows":0,"problem":["{:016x}"]"#,
+        KEYS[0]
+    ));
+    let marked = spec(&format!("{split}{problem}"));
+    assert_eq!(problem_lines(&list(&marked)), 1, "settled: the pass");
+    let fading = list_with(&marked, false, None, |v| {
+        v.fade = Some(dash_scene::Fade {
+            prev: Arc::new(chunk()),
+            prev_fit: None,
+            started_ms: 0.0,
+            now_ms: 50.0,
+            sweep_ms: 0.0,
+            prev_stacked: None,
+        });
+    });
+    assert_eq!(problem_lines(&fading), 0, "a crossfade: no pass");
+    let sweeping = list_with(&marked, false, None, |v| {
+        v.fade = Some(dash_scene::Fade {
+            prev: Arc::new(chunk()),
+            prev_fit: None,
+            started_ms: 0.0,
+            now_ms: 50.0,
+            sweep_ms: 400.0,
+            prev_stacked: None,
+        });
+    });
+    assert_eq!(problem_lines(&sweeping), 0, "a sweep: no pass");
+    // Bars replace the stroke: the pass is marks only. A hover on the right axis's series applies
+    // and takes it away: the list is the one without a problem series.
+    let bars = r#","style":{"fill":null,"stack":null,"draw":"bars"}"#;
+    let hovered = list_of(
+        &spec(&format!("{bars}{split}{problem}")),
+        false,
+        Some(KEYS[2]),
+    );
+    let plain = list_of(&spec(&format!("{bars}{split}")), false, Some(KEYS[2]));
+    assert_eq!(
+        format!("{hovered:?}"),
+        format!("{plain:?}"),
+        "hover: no marks-only pass"
+    );
+    // Without the hover the marks-only pass is drawn.
+    assert_ne!(
+        list(&spec(&format!("{bars}{split}{problem}"))).len(),
+        list(&spec(&format!("{bars}{split}"))).len(),
+        "settled: the marks-only pass"
+    );
 }

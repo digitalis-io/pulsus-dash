@@ -8,6 +8,8 @@ import type { AlertPaint, VisSpec } from '../api';
 import { harness, seriesData, seriesFrame } from '../../test/engineHarness';
 import type { RecordedOp } from '../../test/recordingContext';
 import { Canvas2DEngine } from './Canvas2DEngine';
+import { drawLayer, type LineReveal } from './draw';
+import { recordingContext } from '../../test/recordingContext';
 import { seriesColourIndex, themeColours } from './palette';
 
 const K = ['00000000000000a1', '00000000000000a2', '00000000000000a3'] as const;
@@ -126,5 +128,41 @@ describe('problem pass', () => {
     const plain = ops(line(), K[1]);
     const marked = ops(line({ alerts: { ...NO_ALERTS, problem: [K[0]] } }), K[1]);
     expect(strokes(marked)).toEqual(strokes(plain));
+  });
+});
+
+describe('problem pass: transient frames (r1 #1)', () => {
+  const layer = (spec: VisSpec, reveal: LineReveal | null): RecordedOp[] => {
+    const ctx = recordingContext();
+    drawLayer({
+      ctx,
+      spec,
+      data: DATA,
+      window: { fromMs: 0, toMs: 60_000 },
+      cssW: 400,
+      cssH: 200,
+      timeZone: 'UTC',
+      colours: C,
+      valueRange: null,
+      band: null,
+      minBand: 0,
+      reveal,
+    });
+    return [...ctx.ops];
+  };
+  const prev = DATA.kind === 'series' ? DATA.series : [];
+  const marked = line({ alerts: { ...NO_ALERTS, problem: [K[0]] } });
+
+  it('a crossfade (the reveal past the plot, the previous data fading) draws no pass', () => {
+    const fade: LineReveal = { x: 10_000, head: false, prev, prevAlpha: 0.5 };
+    expect(strokes(layer(marked, fade))).toEqual(strokes(layer(line(), fade)));
+  });
+
+  it('a sweep draws no pass; the settled frame does', () => {
+    const sweep: LineReveal = { x: 200, head: true, prev, prevAlpha: 1 };
+    expect(strokes(layer(marked, sweep))).toEqual(strokes(layer(line(), sweep)));
+    expect(strokes(layer(marked, null)).length).toBeGreaterThan(
+      strokes(layer(line(), null)).length,
+    );
   });
 });
