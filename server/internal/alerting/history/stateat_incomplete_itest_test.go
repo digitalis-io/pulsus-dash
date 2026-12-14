@@ -177,7 +177,7 @@ func TestStateAtIncomplete(t *testing.T) {
 				h.sc.set(h.ids[1], constant(map[string]float64{"o": 1}))
 				h.start(t)
 				h.step(t, 0, 3)
-				before := storetest.QueryRows(t, h.e.tdb.SuperURL, `SELECT labels_hash, coalesce(history_version::text, ''), coalesce(carry_since::text, '')
+				before := storetest.QueryRows(t, h.e.tdb.SuperURL, `SELECT encode(labels_hash, 'hex'), coalesce(history_version::text, ''), coalesce(carry_since::text, '')
 					FROM alert_instances WHERE rule_id = $1`, h.ids[0])
 				h.step(t, 4, 5)
 				h.n.stop()
@@ -190,7 +190,7 @@ func TestStateAtIncomplete(t *testing.T) {
 				storetest.Exec(t, h.e.tdb.SuperURL, "DELETE FROM alert_replay_hours WHERE hour >= $1 AND hour < $2", from, to)
 				for _, r := range before {
 					storetest.Exec(t, h.e.tdb.SuperURL, `UPDATE alert_instances SET history_version = nullif($3, '')::bigint, carry_since = nullif($4, '')::timestamptz
-						WHERE rule_id = $1 AND labels_hash = $2::text::bytea`, h.ids[0], r[0], r[1], r[2])
+						WHERE rule_id = $1 AND labels_hash = decode($2, 'hex')`, h.ids[0], r[0], r[1], r[2])
 				}
 				if n := storetest.QueryInt(t, h.e.tdb.SuperURL, "SELECT count(*) FROM alert_transitions WHERE rule_id = $1 AND at >= $2 AND at < $3 AND state_since IS NULL",
 					h.ids[0], from, to); n < 2 {
@@ -293,7 +293,7 @@ func TestCarryAckSnapshot(t *testing.T) {
 			acked := h.tick(0, 1).Add(30 * time.Minute)
 			h.e.ackAt(t, uid, "x", true, acked)
 			h.step(t, 2, 50)
-			carries := storetest.QueryRows(t, h.e.tdb.SuperURL, `SELECT reason, coalesce(acked_by::text, ''), (acked_at = $2)::text, at = $3 OR at = $4
+			carries := storetest.QueryRows(t, h.e.tdb.SuperURL, `SELECT reason, coalesce(acked_by::text, ''), (acked_at = $2)::text, (at = $3 OR at = $4)::text
 				FROM alert_transition_carries WHERE rule_id = $1 ORDER BY at`, h.ids[0], acked, h.tick(0, 24), h.tick(0, 48))
 			if len(carries) != 2 || carries[0][1] != core.LocalPrincipalID.String() || carries[0][2] != "true" || carries[0][3] != "true" ||
 				carries[1][1] != core.LocalPrincipalID.String() || carries[1][3] != "true" {

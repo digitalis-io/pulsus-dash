@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -124,7 +123,7 @@ func TestStateAtCost(t *testing.T) {
 			// 400 000 other rows: 4 000 normal instances' flag rows over 13 months.
 			storetest.Exec(t, sup, `INSERT INTO alert_transitions (org_id, rclass, at, id, rule_id, rule_version, labels_hash, kind, from_state, to_state,
 				from_since, flags_before, flags_after, severity, tenant_binding_id, labels, fencing, data_status, state_since)
-				SELECT $1, 13, now() - interval '395 days' + (j * 100 + k) * interval '85 seconds' * 1.0, gen_random_uuid(),
+				SELECT $1, 13, now() - interval '390 days' + (j * 100 + k) * interval '84 seconds', gen_random_uuid(),
 				  ('00000000-0000-4000-8000-' || lpad((j % 50 + 1)::text, 12, '0'))::uuid, 1, int8send(100000 + j), 'flag', 'normal', 'normal',
 				  now() - interval '396 days', 0, 0, 'SEV2', $2::uuid, jsonb_build_object('host', 'o' || j), 1, 'ok', now() - interval '396 days'
 				FROM generate_series(0, 3999) j, generate_series(0, 99) k`, org, binding)
@@ -200,7 +199,6 @@ func TestStateAtCost(t *testing.T) {
 			}
 			t.Logf("cost: rows %d transitions, %d carries", storetest.QueryInt(t, sup, "SELECT count(*) FROM alert_transitions"),
 				storetest.QueryInt(t, sup, "SELECT count(*) FROM alert_transition_carries"))
-			_ = strings.TrimSpace
 		})
 	}
 }
