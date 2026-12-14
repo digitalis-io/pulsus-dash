@@ -3607,7 +3607,7 @@ export interface components {
             name: components["schemas"]["NotificationTemplateName"];
             /** Format: int64 */
             version: number;
-            /** @description "<id>.<version>" without the quotes: the lowercase UUID of the row, new on each create, and the version */
+            /** @description The strong entity tag "<id>.<version>", quotes included and byte-identical to the ETag header, so it is sent back verbatim as If-Match: the lowercase UUID of the row, new on each create, and the version */
             etag: string;
             bytes: number;
             /** @description The names the body defines besides its own */
@@ -3619,6 +3619,7 @@ export interface components {
             name: components["schemas"]["NotificationTemplateName"];
             /** Format: int64 */
             version: number;
+            /** @description As NotificationTemplateSummary.etag: the ETag header, quotes included */
             etag: string;
             bytes: number;
             defines: string[];

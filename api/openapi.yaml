@@ -3721,7 +3721,7 @@ components:
       properties:
         name: { $ref: '#/components/schemas/NotificationTemplateName' }
         version: { type: integer, format: int64, minimum: 1 }
-        etag: { type: string, description: '"<id>.<version>" without the quotes: the lowercase UUID of the row, new on each create, and the version' }
+        etag: { type: string, pattern: '^"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[1-9][0-9]*"$', description: 'The strong entity tag "<id>.<version>", quotes included and byte-identical to the ETag header, so it is sent back verbatim as If-Match: the lowercase UUID of the row, new on each create, and the version' }
         bytes: { type: integer, minimum: 1, maximum: 65536 }
         defines: { type: array, items: { type: string }, description: The names the body defines besides its own, sorted }
         updatedAt: { type: string, format: date-time }
@@ -3732,7 +3732,7 @@ components:
       properties:
         name: { $ref: '#/components/schemas/NotificationTemplateName' }
         version: { type: integer, format: int64, minimum: 1 }
-        etag: { type: string }
+        etag: { type: string, pattern: '^"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[1-9][0-9]*"$', description: 'As NotificationTemplateSummary.etag: the ETag header, quotes included' }
         bytes: { type: integer, minimum: 1, maximum: 65536 }
         defines: { type: array, items: { type: string } }
         updatedAt: { type: string, format: date-time }

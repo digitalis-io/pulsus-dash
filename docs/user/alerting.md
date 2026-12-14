@@ -1018,7 +1018,8 @@ The body can define more templates of its own with `define`; each defined name i
 
 The answer carries an `ETag` such as `"0193f0a0-0000-7000-8000-00000000abcd.1"`: send it as
 `If-Match` to save (`PUT …/notification-templates/footer` with `{"body": …}`) or delete the entry.
-Saving the body it already has changes nothing (`changed: false`); a tag that is no longer current
+The `etag` member of the list, of a read and of a conflict's `current` is the same text, so you
+can send it back as `If-Match` unchanged. Saving the body it already has changes nothing (`changed: false`); a tag that is no longer current
 answers 409 with the entry as it is now (`current`). Deleting an entry and creating it again gives
 it a new tag, so an old tag never matches by accident.
 

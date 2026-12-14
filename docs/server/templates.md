@@ -325,7 +325,8 @@ takes it shared from its library read to its commit. Lock order: contact point r
 
 **Versions, ETags and audit.** An entry is one mutable row. Its ETag is the strong
 `"<id>.<version>"` (lowercase UUID, decimal): the id is new on each create, so a tag is never
-repeated after the entry is deleted and created again. PUT and DELETE need `If-Match` (428 without,
+repeated after the entry is deleted and created again. The JSON `etag` member carries the same
+strong tag, quotes included, so a client sends either back verbatim. PUT and DELETE need `If-Match` (428 without,
 400 for anything but exactly one such tag) and match the name, id and version; a mismatch is 409
 `stale` with `current`. Saving the stored body is `changed: false` and writes nothing. Each write
 is audited `notification_template.create`, `.update` or `.delete` (resource kind
@@ -346,7 +347,7 @@ is 400 `template.schema.invalid`):
 | `DELETE …/notification-templates/{name}` | 204; 404, 409, 428 |
 
 ```json
-{"name": "footer", "version": 2, "etag": "0193f0a0-0000-7000-8000-00000000abcd.2", "bytes": 98,
+{"name": "footer", "version": 2, "etag": "\"0193f0a0-0000-7000-8000-00000000abcd.2\"", "bytes": 98,
  "defines": ["footer.short"], "updatedAt": "2026-12-14T12:00:00Z",
  "body": "{{ define \"footer\" }}…{{ end }}…", "calls": [],
  "usedBy": {"contactPoints": ["pager"], "templates": []}, "createdAt": "2026-12-14T11:00:00Z"}

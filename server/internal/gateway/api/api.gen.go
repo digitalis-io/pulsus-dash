@@ -5990,7 +5990,9 @@ type NotificationTemplate struct {
 	Calls     []string  `json:"calls"`
 	CreatedAt time.Time `json:"createdAt"`
 	Defines   []string  `json:"defines"`
-	Etag      string    `json:"etag"`
+
+	// Etag As NotificationTemplateSummary.etag: the ETag header, quotes included
+	Etag string `json:"etag"`
 
 	// Name A library entry's name (#628), the name overrides call it by
 	Name      NotificationTemplateName `json:"name"`
@@ -6049,7 +6051,7 @@ type NotificationTemplateSummary struct {
 	// Defines The names the body defines besides its own
 	Defines []string `json:"defines"`
 
-	// Etag "<id>.<version>" without the quotes: the lowercase UUID of the row, new on each create, and the version
+	// Etag The strong entity tag "<id>.<version>", quotes included and byte-identical to the ETag header, so it is sent back verbatim as If-Match: the lowercase UUID of the row, new on each create, and the version
 	Etag string `json:"etag"`
 
 	// Name A library entry's name (#628), the name overrides call it by

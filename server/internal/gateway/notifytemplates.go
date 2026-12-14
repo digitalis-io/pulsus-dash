@@ -113,7 +113,7 @@ func nonNil(xs []string) []string {
 }
 
 func toLibrarySummary(s core.NotificationTemplateSummary) librarySummaryJSON {
-	return librarySummaryJSON{Name: s.Name, Version: s.Version, ETag: s.Tag().String(), Bytes: s.Bytes, Defines: nonNil(s.Defines),
+	return librarySummaryJSON{Name: s.Name, Version: s.Version, ETag: libraryETag(s.Tag()), Bytes: s.Bytes, Defines: nonNil(s.Defines),
 		UpdatedAt: s.UpdatedAt.UTC()}
 }
 
@@ -122,7 +122,8 @@ func toLibraryTemplate(t core.NotificationTemplate) libraryTemplateJSON {
 		UsedBy: libraryRefsJSON{ContactPoints: nonNil(t.UsedBy.ContactPoints), Templates: nonNil(t.UsedBy.Templates)}, CreatedAt: t.CreatedAt.UTC()}
 }
 
-// libraryETag is the header value of a tag.
+// libraryETag is a tag as the ETag header and the JSON etag member carry it: the strong
+// "<id>.<version>", quotes included, so either is sent back verbatim as If-Match.
 func libraryETag(t core.TemplateTag) string { return `"` + t.String() + `"` }
 
 // schemaInvalid is the 400 of a body or If-Match outside the schema.
