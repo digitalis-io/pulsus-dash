@@ -519,7 +519,10 @@ func TestPruneDispatch(t *testing.T) {
 var itestParams = lease.Params{TTL: 6 * time.Second, Renew: time.Second, Poll: 500 * time.Millisecond}
 
 // hookDB wraps a FencedDB: dead fails every transaction before it starts (a crashed process);
-// delay sleeps at the start of a transaction, pause after its work and before COMMIT.
+// delay sleeps at the start of an evaluator transaction, pause after its work and before COMMIT.
+// Only the evaluator's transactions (evalTxKey) are held: every fenced transaction holds the
+// lease row FOR SHARE, so holding the dispatcher's too would block the renewals of itestParams'
+// 3 s window until the term is lost, and the evaluator's tick never committed (#701).
 type hookDB struct {
 	inner        leader.FencedDB
 	dead         atomic.Bool
@@ -529,6 +532,9 @@ type hookDB struct {
 func (h *hookDB) FencedTx(ctx context.Context, org core.OrgID, f core.Fence, fn func(context.Context, *store.OrgTx) error) error {
 	if h.dead.Load() {
 		return errCrash
+	}
+	if ctx.Value(evalTxKey{}) == nil {
+		return h.inner.FencedTx(ctx, org, f, fn)
 	}
 	return h.inner.FencedTx(ctx, org, f, func(ctx context.Context, tx *store.OrgTx) error {
 		if d := time.Duration(h.delay.Load()); d > 0 {
@@ -543,6 +549,9 @@ func (h *hookDB) FencedTx(ctx context.Context, org core.OrgID, f core.Fence, fn 
 		return nil
 	})
 }
+
+// evalTxKey marks the context of the evaluator's part of a leader pass (hookDB).
+type evalTxKey struct{}
 
 // pnode is one serve process's alerting: its pool, lease, candidate, evaluator and dispatcher,
 // with the evaluator then the dispatcher as the leader's pass.
@@ -590,7 +599,10 @@ func (e *henv) startNode(t *testing.T, o pnodeOpts) *pnode {
 	if o.hook != nil {
 		n.d.hooks.at = func(_ context.Context, p hookPoint, reason string) error { return o.hook(n, p, reason) }
 	}
-	work := leader.Sequence(ev.Work, func(ctx context.Context, w *leader.Writer) error {
+	evalWork := func(ctx context.Context, w *leader.Writer) error {
+		return ev.Work(context.WithValue(ctx, evalTxKey{}, true), w)
+	}
+	work := leader.Sequence(evalWork, func(ctx context.Context, w *leader.Writer) error {
 		err := n.d.Work(ctx, w)
 		n.passes.Add(1)
 		return err
