@@ -39,6 +39,11 @@ const (
 // openOnly is the LoadIncidents bound that loads the open incidents only.
 var openOnly = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
 
+// ProgressFunc is the evaluator's published progress of an organisation in the term token
+// (#694 §3.3): its frontier and whether the evaluator's last pass committed transition events of
+// it; ok is false when none is published for the term.
+type ProgressFunc func(org core.OrgID, token int64) (frontier time.Time, wrote, ok bool)
+
 // Options are the grouper's dependencies. Clock is the lease's Postgres clock; Hops nil is
 // SameEntity; NewID nil is uuid.New; Batch 0 is 1000 events; Budget 0 is 300 ms; a nil Logger
 // discards; a nil Registerer keeps the metrics unregistered.
@@ -51,6 +56,8 @@ type Options struct {
 	Budget     time.Duration
 	Logger     *slog.Logger
 	Registerer prometheus.Registerer
+	// Progress is the evaluator's progress (#694); nil: no frontier.
+	Progress ProgressFunc
 	// TestDBNow, tests only (nil in production), replaces the Postgres now() the recovery and the
 	// N-1 check read in their transaction: the SQL takes it as an explicit parameter.
 	TestDBNow func() time.Time
@@ -300,7 +307,7 @@ func (g *Grouper) visit(ctx context.Context, tx *store.OrgTx, fence core.Fence) 
 	if st.Watermark != nil {
 		w = *st.Watermark
 	}
-	late, due, keep, w2 := Settle(w, pending, fresh, len(rows) == g.o.Batch, now)
+	late, due, keep, w2, _ := Settle(w, time.Time{}, pending, fresh, len(rows) == g.o.Batch, now, time.Time{})
 	// The held rows: the due ones go; the newly kept ones are written.
 	wasHeld := make(map[int64]bool, len(held))
 	for _, r := range held {

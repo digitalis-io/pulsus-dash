@@ -167,9 +167,17 @@ func Score(origin bool, hops int, within bool) float64 {
 	return s
 }
 
+// Stamp is the incident a folded transition touched (#694 §4.2): the member, the event time and
+// the incident.
+type Stamp struct {
+	Member   Member
+	At       time.Time
+	Incident uuid.UUID
+}
+
 // Fold applies evs in the given order (the late ones, then the due ones) to s (§4.2). hops nil is
 // SameEntity; newID makes the id of each incident it opens.
-func Fold(s *State, evs []Event, hops Hops, newID func() uuid.UUID) {
+func Fold(s *State, evs []Event, hops Hops, newID func() uuid.UUID) []Stamp {
 	if hops == nil {
 		hops = SameEntity
 	}
@@ -191,6 +199,7 @@ func Fold(s *State, evs []Event, hops Hops, newID func() uuid.UUID) {
 			f.enter(e)
 		}
 	}
+	return nil
 }
 
 // folder is one fold over a state: of indexes the incidents of each member, in state order.

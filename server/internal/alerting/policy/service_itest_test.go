@@ -327,3 +327,114 @@ func TestRouteSets(t *testing.T) {
 		})
 	}
 }
+
+// treeOf is the organisation's head tree as stored (canonical JSON, without route ids).
+func treeOf(t *testing.T, e *env, org core.OrgID) string {
+	t.Helper()
+	return storetest.QueryString(t, e.tdb.SuperURL, `SELECT coalesce((SELECT tree::text FROM notification_policies WHERE org_id = $1
+		ORDER BY version DESC LIMIT 1), '')`, uuid.UUID(org))
+}
+
+// groupByOf is the groupBy of the route named name in the stored tree ("unset" when absent).
+func groupByOf(t *testing.T, stored, name string) string {
+	t.Helper()
+	var tree struct {
+		GroupBy *[]string `json:"groupBy"`
+		Routes  []struct {
+			Name    string    `json:"name"`
+			GroupBy *[]string `json:"groupBy"`
+		} `json:"routes"`
+	}
+	if err := json.Unmarshal([]byte(stored), &tree); err != nil {
+		t.Fatalf("stored tree %s: %v", stored, err)
+	}
+	gb := tree.GroupBy
+	if name != "" {
+		gb = nil
+		found := false
+		for _, r := range tree.Routes {
+			if r.Name == name {
+				gb, found = r.GroupBy, true
+			}
+		}
+		if !found {
+			t.Fatalf("no route %s in %s", name, stored)
+		}
+	}
+	if gb == nil {
+		return "unset"
+	}
+	return strings.Join(*gb, ",")
+}
+
+// TestSaveNewRouteDefaultsIncident (#694 §3.2, ALR-074): with the editor's default, a save stores
+// a route new to the head with groupBy unset as ["@incident"]; routes already in the head, the
+// root and version 0 are untouched, and re-saving the result writes nothing.
+func TestSaveNewRouteDefaultsIncident(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			ctx := itestCtx(t)
+			editor := policy.NewService(policy.Options{DB: e.db, IncidentDefault: true})
+			// v1, saved as written (no default): A unset, C by job.
+			v1 := `{"routes":[{"name":"A","matchers":[{"name":"team","op":"=","value":"a"}],"routes":[]},` +
+				`{"name":"C","matchers":[{"name":"team","op":"=","value":"c"}],"groupBy":["job"],"routes":[]}]}`
+			if _, err := e.svc.Save(ctx, rc(e.org), 0, []byte(v1)); err != nil {
+				t.Fatal(err)
+			}
+			v2 := `{"routes":[{"name":"A","matchers":[{"name":"team","op":"=","value":"a"}],"routes":[]},` +
+				`{"name":"C","matchers":[{"name":"team","op":"=","value":"c"}],"groupBy":["job"],"routes":[]},` +
+				`{"name":"B","matchers":[{"name":"team","op":"=","value":"b"}],"routes":[]}]}`
+			res, err := editor.Save(ctx, rc(e.org), 1, []byte(v2))
+			if err != nil || !res.Changed || res.View.Version != 2 {
+				t.Fatalf("v2 save = %+v, %v", res, err)
+			}
+			stored := treeOf(t, e, e.org)
+			for name, want := range map[string]string{"A": "unset", "C": "job", "B": "@incident", "": "unset"} {
+				if got := groupByOf(t, stored, name); got != want {
+					t.Errorf("v2 route %q groupBy %s, want %s (%s)", name, got, want, stored)
+				}
+			}
+			for _, body := range []string{v2, stored} {
+				res, err = editor.Save(ctx, rc(e.org), 2, []byte(body))
+				if err != nil || res.Changed || res.View.Version != 2 {
+					t.Errorf("re-saving v2 = %+v, %v; want no write", res, err)
+				}
+			}
+			// A first save from version 0 (org B): the new route D and nothing else.
+			res, err = editor.Save(ctx, rc(e.orgB), 0, []byte(`{"groupWait":"20s","routes":[{"name":"D","matchers":[{"name":"team","op":"=","value":"d"}],"routes":[]}]}`))
+			if err != nil || !res.Changed || res.View.Version != 1 {
+				t.Fatalf("first save = %+v, %v", res, err)
+			}
+			stored = treeOf(t, e, e.orgB)
+			if got := groupByOf(t, stored, "D"); got != "@incident" {
+				t.Errorf("first save: D groupBy %s, want @incident (%s)", got, stored)
+			}
+			if got := groupByOf(t, stored, ""); got != "unset" || !strings.Contains(stored, `"groupWait": "20s"`) {
+				t.Errorf("first save: root %s, want as written (%s)", got, stored)
+			}
+		})
+	}
+}
+
+// TestSimulateIncidentRoute (#694 §3.2, ALR-072): an incident node's match shows the placeholder
+// group key r1|<ref>|@incident and no group labels: the incident is known only at dispatch.
+func TestSimulateIncidentRoute(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			ctx := itestCtx(t)
+			if _, err := e.svc.Save(ctx, rc(e.org), 0, []byte(`{"groupBy":["@incident"],"routes":[]}`)); err != nil {
+				t.Fatal(err)
+			}
+			res, err := e.svc.Simulate(ctx, rc(e.org), policy.SimRequest{Labels: map[string]string{"alertname": "A", "job": "api"}, Version: "head"})
+			if err != nil || len(res.Matches) != 1 {
+				t.Fatalf("simulate = %+v, %v", res, err)
+			}
+			m := res.Matches[0]
+			if m.GroupKey == nil || *m.GroupKey != "r1|@default|@incident" || len(m.GroupLabels) != 0 {
+				t.Errorf("match %+v, want groupKey r1|@default|@incident and no group labels", m)
+			}
+		})
+	}
+}

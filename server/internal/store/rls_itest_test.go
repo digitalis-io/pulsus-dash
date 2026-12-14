@@ -128,6 +128,11 @@ var fixtures = map[string]rlsFixture{
 		send_seq, job_id, attempt, state, status) SELECT $1, $2, $3, $2, now(), 1, $2, 1, 'ok', 201`},
 	// The template library (#628).
 	"notification_templates": {"org_id", "INSERT INTO notification_templates (org_id, name, id, body, version) VALUES ($1, $3, $2, 'x', 1)"},
+	// Incident routing (#694).
+	"incident_routes": {"org_id", `INSERT INTO incident_routes (org_id, incident_id, ref, group_key, created_at, fencing)
+		SELECT $1, i.id, $3, 'r1|' || $3 || '|@incident=' || i.id::text, now(), 1 FROM incidents i WHERE i.org_id = $1 AND $2::uuid IS NOT NULL`},
+	"incident_route_fallbacks": {"org_id", `INSERT INTO incident_route_fallbacks (org_id, rule_id, labels_hash, starts_at, ref, group_key, created_at)
+		SELECT $1, $2, '\x0102030405060708', now(), $3, 'r1|' || $3 || '|@rule=' || $2::text, now()`},
 }
 
 // insertOrder respects foreign keys.
@@ -141,7 +146,8 @@ var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "boar
 	"alert_ack_seq", "alert_ack_log",
 	"retention_policies", "retention_progress",
 	"org_sequences", "incidents", "incident_alerts", "incident_grouper_state", "incident_grouper_pending", "push_subscription_state",
-	"notification_templates"}
+	"notification_templates",
+	"incident_routes", "incident_route_fallbacks"}
 
 // tenantTables lists every ordinary or partitioned table in public except the non-tenant ones and
 // the partitions (reached only through their parent, T11-026).
@@ -328,6 +334,49 @@ func TestPartitionsUnreachable(t *testing.T) {
 				if code := storetest.ExecCode(t, db.AppURL, "INSERT INTO public."+ch[0]+" DEFAULT VALUES"); code != "42501" {
 					t.Errorf("INSERT into %s as pulsus_app: SQLSTATE %q, want 42501", ch[0], code)
 				}
+			}
+		})
+	}
+}
+
+// TestTransitionsUpdateOnlyIncident (#694 §3.1, T11-003, T11 §4.13.1): the app role may update
+// alert_transitions.incident_id (the grouper's stamp) and no other column, and only in its own
+// organisation.
+func TestTransitionsUpdateOnlyIncident(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			a, b := twoOrgs(t, db)
+			d, err := Open(itestCtx(t), db.AppURL, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.Close()
+			inc := uuid.New()
+			var own, other int64
+			err = d.Tx(itestCtx(t), a, func(ctx context.Context, tx *OrgTx) error {
+				tag, err := tx.tx.Exec(ctx, "UPDATE alert_transitions SET incident_id = $2 WHERE org_id = $1", uuid.UUID(a), inc)
+				if err != nil {
+					return err
+				}
+				own = tag.RowsAffected()
+				tag, err = tx.tx.Exec(ctx, "UPDATE alert_transitions SET incident_id = $2 WHERE org_id = $1", uuid.UUID(b), inc)
+				other = tag.RowsAffected()
+				return err
+			})
+			if err != nil || own != 1 || other != 0 {
+				t.Fatalf("update incident_id: own %d, org B %d, %v; want 1, 0, nil", own, other, err)
+			}
+			err = d.Tx(itestCtx(t), a, func(ctx context.Context, tx *OrgTx) error {
+				_, err := tx.tx.Exec(ctx, "UPDATE alert_transitions SET to_state = 'normal' WHERE org_id = $1", uuid.UUID(a))
+				return err
+			})
+			var pg *pgconn.PgError
+			if !errors.As(err, &pg) || pg.Code != "42501" {
+				t.Fatalf("update to_state: %v, want SQLSTATE 42501", err)
+			}
+			if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM alert_transitions WHERE org_id = $1 AND incident_id = $2", uuid.UUID(b), inc); n != 0 {
+				t.Errorf("org B has %d stamped rows, want 0", n)
 			}
 		})
 	}

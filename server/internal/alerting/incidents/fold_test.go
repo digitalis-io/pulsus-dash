@@ -184,7 +184,7 @@ func TestFoldLateLeave(t *testing.T) {
 func TestFoldOutOfOrderStart(t *testing.T) {
 	a, b := mem(1, 1), mem(2, 1)
 	bEv, aEv := enter(b, "e1", at(10)), enter(a, "e1", at(3))
-	lateEvs, due, keep, _ := Settle(time.Time{}, nil, []Event{bEv, aEv}, false, at(20))
+	lateEvs, due, keep, _, _ := Settle(time.Time{}, time.Time{}, nil, []Event{bEv, aEv}, false, at(20), time.Time{})
 	if len(lateEvs) != 0 || len(keep) != 0 || len(due) != 2 {
 		t.Fatalf("settle: %d late, %d due, %d kept; want 0, 2, 0", len(lateEvs), len(due), len(keep))
 	}
@@ -218,27 +218,46 @@ func TestFoldLateEvent(t *testing.T) {
 	}
 }
 
-// prop:incident-fold-batching (plan r1 #2): any arrival order within L and any batch split through
-// Settle, with the state reloaded by the LoadIncidents filter between passes, fold to the same
-// incidents as one Fold of every event in Less order.
+// prop:incident-fold-batching (plan r1 #2, #694 r1 #1): any arrival order within L and any batch
+// split through Settle, each split with a random frontier at or before the earliest event still to
+// arrive (equality included), with the state reloaded by the LoadIncidents filter between passes,
+// fold to the same incidents and the same stamps as one Fold of every event in Less order, and no
+// event is late.
 func TestFoldBatching(t *testing.T) {
 	r := rand.New(rand.NewPCG(678, 0)) //nolint:gosec // a seeded property test, not a secret
-	opened := 0
+	opened, framed := 0, 0
 	for seq := range 300 {
 		evs, dels := genSequence(r)
-		want := foldOnce(evs, dels)
+		want, wantStamps := foldOnce(evs, dels)
 		opened += strings.Count(want, "#")
-		got, lateSeen := foldBatched(r, evs, dels)
+		got, gotStamps, lateSeen, early := foldBatched(r, evs, dels)
+		framed += early
 		if lateSeen {
 			t.Fatalf("sequence %d: an event was late", seq)
 		}
 		if got != want {
 			t.Fatalf("sequence %d: batched fold differs\n got:\n%s\nwant:\n%s", seq, got, want)
 		}
+		if gotStamps != wantStamps {
+			t.Fatalf("sequence %d: batched stamps differ\n got:\n%s\nwant:\n%s", seq, gotStamps, wantStamps)
+		}
 	}
 	if opened < 300 {
 		t.Errorf("%d incidents over 300 sequences: the property is vacuous", opened)
 	}
+	if framed < 300 {
+		t.Errorf("%d events folded before the watermark passed them: the frontier is vacuous", framed)
+	}
+}
+
+// stampText is a deterministic text of stamps, sorted.
+func stampText(st []Stamp) string {
+	lines := make([]string, 0, len(st))
+	for _, s := range st {
+		lines = append(lines, fmt.Sprintf("%v %s %s", s.Member, s.At.Format("15:04:05.000"), s.Incident))
+	}
+	sort.Strings(lines)
+	return strings.Join(lines, "\n")
 }
 
 type arrival struct {
@@ -286,33 +305,41 @@ func genSequence(r *rand.Rand) ([]arrival, map[uuid.UUID]time.Time) {
 
 // foldOnce is the reference: every event, deletions applied, one Fold in Less order, numbered in
 // state order.
-func foldOnce(arr []arrival, dels map[uuid.UUID]time.Time) string {
+func foldOnce(arr []arrival, dels map[uuid.UUID]time.Time) (string, string) {
 	evs := make([]Event, 0, len(arr))
 	for _, a := range arr {
 		evs = append(evs, a.e)
 	}
 	evs = ApplyDeletions(evs, dels, T0.Add(1000*time.Hour))
 	s := &State{}
-	Fold(s, sorted(evs...), SameEntity, ids())
+	st := Fold(s, sorted(evs...), SameEntity, ids())
 	for i, c := range s.Incidents {
 		c.Number = int64(i + 1)
 	}
-	return dump(s.Incidents)
+	return dump(s.Incidents), stampText(st)
 }
 
-// foldBatched runs the arrivals through Settle in random splits, loading the state as the grouper
-// does between passes. It reports whether any event was late.
-func foldBatched(r *rand.Rand, arr []arrival, dels map[uuid.UUID]time.Time) (string, bool) {
+// foldBatched runs the arrivals through Settle in random splits, each with a random frontier at
+// or before the earliest event still to arrive, loading the state as the grouper does between
+// passes. It reports whether any event was late, and how many were due before the watermark
+// passed them (by the frontier).
+func foldBatched(r *rand.Rand, arr []arrival, dels map[uuid.UUID]time.Time) (string, string, bool, int) {
 	store := map[uuid.UUID]*Incident{}
 	var number int64
-	var w time.Time
+	var w, f time.Time
 	var pending []Event
+	var stamps []Stamp
 	newID := ids()
-	lateSeen := false
-	pass := func(fresh []Event, full bool, now time.Time) {
-		lt, due, keep, w2 := Settle(w, pending, fresh, full, now)
+	lateSeen, early := false, 0
+	pass := func(fresh []Event, full bool, now, fnew time.Time) {
+		lt, due, keep, w2, f2 := Settle(w, f, pending, fresh, full, now, fnew)
 		lateSeen = lateSeen || len(lt) > 0
-		pending, w = keep, w2
+		for _, e := range due {
+			if e.At.After(w2) {
+				early++
+			}
+		}
+		pending, w, f = keep, w2, f2
 		// RuleDeletions: the deleted rules of the due events and of the active members.
 		d := map[uuid.UUID]time.Time{}
 		for _, e := range due {
@@ -339,7 +366,7 @@ func foldBatched(r *rand.Rand, arr []arrival, dels map[uuid.UUID]time.Time) (str
 			}
 		}
 		sort.Slice(s.Incidents, func(i, j int) bool { return s.Incidents[i].Number < s.Incidents[j].Number })
-		Fold(s, evs, SameEntity, newID)
+		stamps = append(stamps, Fold(s, evs, SameEntity, newID)...)
 		for _, c := range s.Incidents {
 			if c.Number == 0 {
 				number++
@@ -356,15 +383,27 @@ func foldBatched(r *rand.Rand, arr []arrival, dels map[uuid.UUID]time.Time) (str
 		}
 		now := arr[i+k-1].at
 		i += k
-		pass(fresh, r.IntN(2) == 0, now)
+		// The frontier: at or before the earliest event still to arrive (equal one time in three).
+		fnew := now
+		if i < len(arr) {
+			next := arr[i].e.At
+			for _, a := range arr[i:] {
+				next = earlier(next, a.e.At)
+			}
+			fnew = next
+			if r.IntN(3) > 0 {
+				fnew = next.Add(-time.Duration(r.Int64N(int64(3 * time.Minute))))
+			}
+		}
+		pass(fresh, r.IntN(2) == 0, now, fnew)
 	}
-	pass(nil, false, arr[len(arr)-1].at.Add(time.Hour))
+	pass(nil, false, arr[len(arr)-1].at.Add(time.Hour), time.Time{})
 	all := make([]*Incident, 0, len(store))
 	for _, c := range store {
 		all = append(all, c)
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].Number < all[j].Number })
-	return dump(all), lateSeen
+	return dump(all), stampText(stamps), lateSeen, early
 }
 
 func clone(c *Incident) *Incident {
@@ -447,5 +486,31 @@ func TestFoldLateEnterLoadIndependent(t *testing.T) {
 	}
 	if r := with.Incidents[0]; r.Status != Resolved || !r.OpenedAt.Equal(at(0)) || !r.ResolvedAt.Equal(at(10)) || r.Members[a].Active {
 		t.Errorf("the late Enter touched the resolved incident: %s", dump([]*Incident{r}))
+	}
+}
+
+// TestFoldStamps (#694 §4.2): every folded Enter is stamped with the incident it touched (a join,
+// a new incident, a re-entry), every Leave that ends a member with the incident it left; an ignored
+// (stale) Leave is not stamped.
+func TestFoldStamps(t *testing.T) {
+	a, b, c := mem(1, 1), mem(2, 1), mem(3, 1)
+	s := &State{}
+	id := ids()
+	evs := sorted(enter(a, "e1", at(0)), enter(b, "e1", at(1)), enter(c, "", at(2)), leave(a, at(5)), enter(a, "e1", at(8)))
+	st := Fold(s, evs, SameEntity, id)
+	st = append(st, Fold(s, []Event{leave(a, at(6))}, SameEntity, id)...) // stale: A re-entered at T0+8m
+	if len(s.Incidents) != 2 {
+		t.Fatalf("%d incidents, want 2", len(s.Incidents))
+	}
+	i1, i2 := s.Incidents[0].ID, s.Incidents[1].ID
+	want := stampText([]Stamp{{a, at(0), i1}, {b, at(1), i1}, {a, at(5), i1}, {a, at(8), i1}, {c, at(2), i2}})
+	if got := stampText(st); got != want {
+		t.Errorf("stamps:\n%s\nwant:\n%s", got, want)
+	}
+	// A recovery's Fresh Enter is not stamped (no transition at the episode start is rewritten).
+	fresh := enter(mem(4, 1), "e9", at(30))
+	fresh.Fresh = true
+	if st := Fold(s, []Event{{Kind: Cut, At: at(29)}, fresh}, SameEntity, id); len(st) != 0 {
+		t.Errorf("recovery stamps %v, want none", st)
 	}
 }

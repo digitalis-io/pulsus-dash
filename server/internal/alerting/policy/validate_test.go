@@ -146,3 +146,23 @@ func TestParseRejectsNUL(t *testing.T) {
 		}
 	}
 }
+
+// TestValidateIncidentGroupBy (#694, ALR-074): "@incident" is valid only as the sole groupBy element.
+func TestValidateIncidentGroupBy(t *testing.T) {
+	for _, c := range []struct {
+		gb   string
+		want []FieldError
+	}{
+		{`["@incident"]`, nil},
+		{`["@incident","job"]`, []FieldError{{Pointer: "/routes/0/groupBy", Code: CodeGroupBy}}},
+		{`["@incidents"]`, []FieldError{{Pointer: "/routes/0/groupBy", Code: CodeGroupBy}}},
+	} {
+		got := check(`{"routes":[{"matchers":[],"groupBy":` + c.gb + `}]}`)
+		if !slices.Equal(got, c.want) {
+			t.Errorf("groupBy %s: %v, want %v", c.gb, got, c.want)
+		}
+	}
+	if got := check(`{"groupBy":["@incident"],"routes":[]}`); got != nil {
+		t.Errorf("root groupBy [@incident]: %v, want valid", got)
+	}
+}

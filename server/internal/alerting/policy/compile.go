@@ -22,7 +22,9 @@ type Node struct {
 	Ref     string
 	GroupBy []string
 	All     bool
-	Timing  Timing
+	// Incident is groupBy ["@incident"]: one group per incident and receiver reference (#694).
+	Incident bool
+	Timing   Timing
 }
 
 // matcher is a compiled matcher; text is its canonical text (§3.2).
@@ -150,6 +152,9 @@ func (c *Compiled) Node(id string) (*Node, bool) {
 // Root is the root node.
 func (c *Compiled) Root() *Node { return c.root.node }
 
+// HasIncident reports whether any node groups by incident (#694).
+func (c *Compiled) HasIncident() bool { return false }
+
 // MaxRepeat is the longest RepeatInterval of any node.
 func (c *Compiled) MaxRepeat() time.Duration { return c.maxRepeat }
 
@@ -212,6 +217,17 @@ func GroupKey(ref string, labels map[string]string) string {
 	b.WriteByte('}')
 	return b.String()
 }
+
+// IncidentKey is the group key of an incident's group at a receiver reference (#694):
+// r1|<ref>|@incident=<incident id>.
+func IncidentKey(ref string, inc uuid.UUID) string { return "" }
+
+// RuleKey is the group key of a rule's fallback group at a receiver reference (#694):
+// r1|<ref>|@rule=<rule id>.
+func RuleKey(ref string, rule uuid.UUID) string { return "" }
+
+// ParseIncidentKey is the incident of an IncidentKey; ok is false for any other key.
+func ParseIncidentKey(key string) (uuid.UUID, bool) { return uuid.UUID{}, false }
 
 // GroupHash is SHA-256("g2\x00" ‖ key).
 func GroupHash(key string) [32]byte { return sha256.Sum256(append([]byte("g2\x00"), key...)) }

@@ -613,7 +613,16 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 				hbWork = hb.Work
 			}
 		}
-		work = leaderWork(ev.Work, grp.Work, dispWork, hbWork)
+		grpWork := leader.WorkFunc(grp.Work)
+		if e.HoldGrouper != nil {
+			grpWork = func(ctx context.Context, w *leader.Writer) error {
+				if e.HoldGrouper() {
+					return nil
+				}
+				return grp.Work(ctx, w)
+			}
+		}
+		work = leaderWork(ev.Work, grpWork, dispWork, hbWork)
 	}
 	deps := leader.Deps{DB: db, Lease: l, Org: install.BootstrapOrg, Work: work, Self: self, Logger: logger,
 		SyncStandby: db.SyncStandby}

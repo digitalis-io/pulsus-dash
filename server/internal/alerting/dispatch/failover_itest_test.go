@@ -19,6 +19,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval/evaltest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/policy"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/rules"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/keyhash"
@@ -1414,6 +1415,51 @@ func TestLeadingTurnIsOneDeadline(t *testing.T) {
 			}
 			if n := e.n(t, "SELECT count(*) FROM delivery_jobs WHERE payload->'alerts'->0->>'ruleId' = $1", rh.String()); n != 1 {
 				t.Errorf("rh has %d jobs, want its first", n)
+			}
+		})
+	}
+}
+
+// TestIncidentRouteFailover (#694 §4.5, T16-013): term 1 places an incident's episode and records
+// its route, then crashes before the flush (or inside the ingest, which rolls the record back);
+// term 2 sends one page: one nflog row, one job, in the incident's group, and the route is
+// recorded once.
+func TestIncidentRouteFailover(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			for _, crash := range []hookPoint{hookFlushBeforeSnapshot, hookIngestBeforeCommit} {
+				e := newEnv(t, c)
+				e.cp(t, e.org, "cp-w", true)
+				a := e.ruleT(t, e.org, "a", "A")
+				d1, _ := e.dispatcher(t, tt)
+				w1 := e.leader(t)
+				ig := e.incGrouper(t, w1)
+				t0 := e.clock.Now()
+				e.route(t, d1, w1, e.org, incidentTree)
+				e.fireI(t, e.org, a, 1, "firing", t0, "e1")
+				e.group(t, ig, w1)
+				d1.withHook(func(_ context.Context, p hookPoint, _ string) error {
+					if p == crash {
+						return errors.New("crash")
+					}
+					return nil
+				})
+				e.passTimes(t, d1, w1, t0, 0, 10*time.Second)
+				recorded := e.n(t, "SELECT count(*) FROM incident_routes")
+				if want := map[hookPoint]int{hookFlushBeforeSnapshot: 1, hookIngestBeforeCommit: 0}[crash]; recorded != want || len(e.jobs(t, e.org)) != 0 {
+					t.Fatalf("crash %d: term 1 left %d records and %d jobs, want %d and none", crash, recorded, len(e.jobs(t, e.org)), want)
+				}
+				d2, _ := e.dispatcher(t, tt)
+				w2 := e.leader(t)
+				e.passTimes(t, d2, w2, t0, 10*time.Second, 11*time.Second, 12*time.Second)
+				key := policy.IncidentKey("cp-w", e.incID(t, e.org, 1))
+				js := e.jobs(t, e.org)
+				if len(js) != 1 || js[0].Payload.GroupKey != key || len(e.nflog(t, e.org)) != 1 {
+					t.Errorf("crash %d: %d jobs (%v), %d nflog rows; want one page in %s", crash, len(js), e.groupKeys(t, e.org), len(e.nflog(t, e.org)), key)
+				}
+				if got := e.q("SELECT string_agg(group_key, ',') FROM incident_routes"); got != key {
+					t.Errorf("crash %d: incident_routes %q, want one row %s", crash, got, key)
+				}
 			}
 		})
 	}

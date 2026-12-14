@@ -27,7 +27,7 @@ func TestSettle(t *testing.T) {
 	pending := []Event{enter(m, "e1", at(1))}
 	fresh := []Event{enter(m, "e1", at(-1)), enter(m, "e1", at(3)), enter(m, "e1", at(4))}
 
-	lt, due, keep, w2 := Settle(T0, pending, fresh, true, at(10))
+	lt, due, keep, w2, _ := Settle(T0, time.Time{}, pending, fresh, true, at(10), time.Time{})
 	if !sameTimes(lt, at(-1)) || !lt[0].Late {
 		t.Errorf("full: late %v, want [T0−1m] marked late", times(lt))
 	}
@@ -35,7 +35,7 @@ func TestSettle(t *testing.T) {
 		t.Errorf("full: w2 %v due %v keep %v; want T0+2m, [T0+1m], [T0+3m T0+4m]", w2, times(due), times(keep))
 	}
 
-	lt, due, keep, w2 = Settle(T0, pending, fresh, false, at(10))
+	lt, due, keep, w2, _ = Settle(T0, time.Time{}, pending, fresh, false, at(10), time.Time{})
 	if !sameTimes(lt, at(-1)) {
 		t.Errorf("not full: late %v, want [T0−1m]", times(lt))
 	}
@@ -77,5 +77,37 @@ func TestApplyDeletions(t *testing.T) {
 	got = ApplyDeletions(evs, dels, d.Add(-time.Second))
 	if len(got) != 1 || got[0].Kind != Enter || !got[0].At.Equal(d.Add(-time.Minute)) {
 		t.Errorf("w2 < D: %v, want only the Enter at D−1m and no Delete", times(got))
+	}
+}
+
+// TestSettleFrontier (#694, T16 §4.6.1): an event before the persisted frontier f is settled, so a
+// fresh one is late; with a new frontier fnew (a read that was not full) f2 = max(f, fnew), and the
+// held events before f2 are due though the watermark has not passed them; one at f2 is kept
+// (the frontier is exclusive).
+func TestSettleFrontier(t *testing.T) {
+	m := mem(1, 1)
+	s := time.Second
+	w, f := T0.Add(-5*time.Minute), T0
+	fresh := []Event{enter(m, "e1", T0.Add(-s)), enter(m, "e1", T0), enter(m, "e1", T0.Add(s))}
+	lt, due, keep, w2, f2 := Settle(w, f, nil, fresh, false, T0.Add(2*s), T0.Add(s))
+	if !sameTimes(lt, T0.Add(-s)) || !lt[0].Late {
+		t.Errorf("late %v, want [T0−1s] (before f)", times(lt))
+	}
+	if !sameTimes(due, T0) || !sameTimes(keep, T0.Add(s)) {
+		t.Errorf("due %v keep %v, want [T0] (before f2) and [T0+1s] (not before f2)", times(due), times(keep))
+	}
+	if !f2.Equal(T0.Add(s)) || !w2.Equal(T0.Add(2*s).Add(-Lateness)) {
+		t.Errorf("f2 %v w2 %v, want T0+1s and now − 2 min", f2, w2)
+	}
+	// A full read, or no new frontier, keeps f.
+	if _, _, _, _, f2 = Settle(w, f, nil, fresh, true, T0.Add(2*s), T0.Add(s)); !f2.Equal(f) {
+		t.Errorf("full read: f2 %v, want f %v", f2, f)
+	}
+	if _, _, _, _, f2 = Settle(w, f, nil, nil, false, T0.Add(2*s), time.Time{}); !f2.Equal(f) {
+		t.Errorf("no new frontier: f2 %v, want f %v", f2, f)
+	}
+	// A lower new frontier never lowers it.
+	if _, _, _, _, f2 = Settle(w, f, nil, nil, false, T0.Add(2*s), T0.Add(-time.Minute)); !f2.Equal(f) {
+		t.Errorf("lower new frontier: f2 %v, want f %v", f2, f)
 	}
 }

@@ -34,6 +34,8 @@ type pipelineEnv struct {
 	cfg string
 	env []string
 	rc  *notifytest.Receiver
+	// holdGrouper, when set, skips the incident grouper's passes while it returns true (#694).
+	holdGrouper func() bool
 }
 
 func newPipelineEnv(t *testing.T, c storetest.Cluster, extra string) *pipelineEnv {
@@ -57,7 +59,7 @@ func (p *pipelineEnv) serve(t *testing.T, src eval.QuerySource) *served {
 	s := &served{cancel: cancel, ready: make(chan string, 1), done: make(chan int, 1), stdout: &lockedBuffer{}, stderr: &lockedBuffer{}}
 	go func() {
 		s.done <- run(ctx, runEnv{Args: []string{"serve", "--api-only", "--config", p.cfg}, Environ: p.env, Stdout: s.stdout, Stderr: s.stderr,
-			Listener: ln, Ready: s.ready, QuerySource: src})
+			Listener: ln, Ready: s.ready, QuerySource: src, HoldGrouper: p.holdGrouper})
 	}()
 	t.Cleanup(func() {
 		cancel()

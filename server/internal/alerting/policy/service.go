@@ -22,6 +22,10 @@ type Options struct {
 	Logger *slog.Logger
 	// Cache holds compiled versions (one per process is enough; nil makes one).
 	Cache *Cache
+	// IncidentDefault is the policy editor's default (#694 §3.2): a save stores a route new to the
+	// head (by id; version 0 at a first save) whose groupBy is unset with groupBy ["@incident"].
+	// Off, a tree is stored as written (the routing corpus, a future import path).
+	IncidentDefault bool
 	// BeforeCommit runs inside a save's transaction after its writes (an itest hook; nil in
 	// production). An error rolls the save back.
 	BeforeCommit func(ctx context.Context) error

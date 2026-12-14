@@ -12,7 +12,8 @@ import (
 // before w is late; the others are held. The new watermark w2 is max(w, H − L) when the read was
 // full (H the newest event time), else max(w, now − L); the held events at or before w2 are due,
 // the rest are kept. late, due and keep are in Less order.
-func Settle(w time.Time, pending, fresh []Event, full bool, now time.Time) (late, due, keep []Event, w2 time.Time) {
+func Settle(w, f time.Time, pending, fresh []Event, full bool, now, fnew time.Time) (late, due, keep []Event, w2, f2 time.Time) {
+	f2 = f
 	held := make([]Event, 0, len(pending)+len(fresh))
 	held = append(held, pending...)
 	for _, e := range fresh {
@@ -45,7 +46,7 @@ func Settle(w time.Time, pending, fresh []Event, full bool, now time.Time) (late
 	SortEvents(late)
 	SortEvents(due)
 	SortEvents(keep)
-	return late, due, keep, w2
+	return late, due, keep, w2, f2
 }
 
 // SortEvents sorts evs in Less order.

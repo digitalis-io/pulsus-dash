@@ -49,3 +49,8 @@ func dueTick(now time.Time, offset, interval time.Duration, lastDone time.Time) 
 	}
 	return newest, &core.MissedRange{First: lastDone.Add(interval).UTC(), Last: newest.Add(-interval), N: n - 1}
 }
+
+// dueTickFloor is dueTick clamped to the organisation's frontier floor (#694 §3.3).
+func dueTickFloor(now time.Time, offset, interval time.Duration, lastDone, floor time.Time) (time.Time, *core.MissedRange) {
+	return dueTick(now, offset, interval, lastDone)
+}

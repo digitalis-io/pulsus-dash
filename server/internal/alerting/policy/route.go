@@ -26,6 +26,9 @@ type Match struct {
 	GroupLabels map[string]string
 	GroupKey    string
 	GroupHash   [32]byte
+	// Incident is a match at an incident node: GroupKey is "" and GroupHash zero; the dispatcher
+	// keys the group by the alert's incident (#694).
+	Incident bool
 }
 
 // Trace is a routing walk: every node reached plus the siblings of matched nodes (not evaluated

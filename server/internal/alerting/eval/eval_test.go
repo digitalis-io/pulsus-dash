@@ -594,3 +594,69 @@ func TestEvalHeartbeatTicks(t *testing.T) {
 		})
 	})
 }
+
+// TestProgressFrontier (#694 §3.3): the published frontier of an organisation is the earliest of
+// its rules' in-flight and due ticks and the pass time; an idle organisation's is the pass time;
+// Wrote marks a pass that committed transition events; nothing is published before the term's
+// rules are loaded.
+func TestProgressFrontier(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const iv = 30 * time.Second
+		orgB := core.OrgID(uuid.MustParse("00000000-0000-0000-0000-0000000000a2"))
+		db := newFakeDB()
+		db.bindings[orgB] = []core.TenantBinding{{OrgID: orgB, ID: uuid.New(), Slug: "default"}}
+		now := time.Now()
+		// R1 and R2 are due at their newest ticks T1 < T2; R3 and org B's R4 are done.
+		var r1, r2 uuid.UUID
+		for {
+			r1, r2 = uuid.New(), uuid.New()
+			if a, b := before(r1, iv, now), before(r2, iv, now); a.Before(b) {
+				break
+			}
+		}
+		t1, t2 := before(r1, iv, now), before(r2, iv, now)
+		db.addRule(t, r1, defaultSpec())
+		db.addRule(t, r2, defaultSpec())
+		r3 := db.addRule(t, uuid.UUID{}, defaultSpec())
+		r4 := db.addRule(t, uuid.UUID{}, defaultSpec())
+		db.setRef(r4, func(r *core.EvalRuleRef) { r.Org = orgB })
+		db.setMark(r1, t1.Add(-iv))
+		db.setMark(r2, t2.Add(-iv))
+		db.setMark(r3, before(r3, iv, now))
+		db.setMark(r4, before(r4, iv, now))
+		var mu sync.Mutex
+		hold := true
+		src := &evaltest.FakeSource{Fn: valueA, Hang: func(r *eval.Rule) (bool, bool) {
+			mu.Lock()
+			defer mu.Unlock()
+			return hold && r.ID == r1, true
+		}}
+		h := newHarness(t, db, src, eval.Options{Workers: 1})
+		if _, ok := h.ev.Progress(); ok {
+			t.Fatal("progress published before the term's rules are loaded")
+		}
+		for range 3 {
+			_ = h.pass()
+			time.Sleep(100 * time.Millisecond)
+		}
+		p, ok := h.ev.Progress()
+		if !ok || p.Token != db.Fence().Token {
+			t.Fatalf("progress %+v, %v; want published for token %d", p, ok, db.Fence().Token)
+		}
+		if a := p.Orgs[testOrg]; !a.Frontier.Equal(t1) || a.Wrote {
+			t.Errorf("org A with R1 in flight: %+v, want frontier T1 %v, wrote false", a, t1)
+		}
+		if b, ok := p.Orgs[orgB]; !ok || !b.Frontier.Equal(p.At) || b.Wrote {
+			t.Errorf("idle org B: %+v (%v), want frontier At %v, wrote false", b, ok, p.At)
+		}
+		mu.Lock()
+		hold = false
+		mu.Unlock()
+		src.Release()
+		h.until(5*time.Second, "R1's commit", func() bool { return h.committed(r1, t1) })
+		p, _ = h.ev.Progress()
+		if a := p.Orgs[testOrg]; !a.Frontier.Equal(t2) || !a.Wrote {
+			t.Errorf("org A after R1 committed: %+v, want frontier T2 %v, wrote true", a, t2)
+		}
+	})
+}

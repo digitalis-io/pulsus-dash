@@ -744,3 +744,22 @@ func (e *Evaluator) dispatch(t *term, snap *snapshot, now time.Time) {
 		t.jobs <- j
 	}
 }
+
+// OrgProgress is one organisation's published progress (#694 §3.3): every transition event timed
+// strictly before Frontier is committed; Wrote is true when the pass committed transition events
+// of the organisation.
+type OrgProgress struct {
+	Frontier time.Time
+	Wrote    bool
+}
+
+// Progress is the evaluator's progress, published at the end of each pass of a term (Token).
+type Progress struct {
+	Token int64
+	At    time.Time
+	Orgs  map[core.OrgID]OrgProgress
+}
+
+// Progress is the last published progress; false until the term's rules are loaded. Safe from
+// any goroutine.
+func (e *Evaluator) Progress() (Progress, bool) { return Progress{}, false }
