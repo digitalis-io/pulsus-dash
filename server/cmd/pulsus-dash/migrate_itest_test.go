@@ -133,8 +133,8 @@ func TestMigrateRefusesAhead(t *testing.T) {
 			if r.code != 1 || r.stderr != aheadText {
 				t.Errorf("exit %d stderr %q, want 1 %q", r.code, r.stderr, aheadText)
 			}
-			if v := versionOf(t, db); v != 32 {
-				t.Errorf("version %d, want 32", v)
+			if v := versionOf(t, db); v != 33 {
+				t.Errorf("version %d, want 33", v)
 			}
 		})
 	}
@@ -232,8 +232,8 @@ func TestMigrateSchemaAdvancedWhileWaiting(t *testing.T) {
 			if strings.Contains(out.String(), "applied") || strings.Contains(out.String(), "seeded") {
 				t.Errorf("A applied or seeded: %q", out.String())
 			}
-			if v := versionOf(t, db); v != 32 {
-				t.Errorf("version %d, want 32", v)
+			if v := versionOf(t, db); v != 33 {
+				t.Errorf("version %d, want 33", v)
 			}
 			if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM orgs"); n != 1 {
 				t.Errorf("%d orgs, want 1", n)
