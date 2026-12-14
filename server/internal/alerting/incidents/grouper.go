@@ -482,6 +482,17 @@ func (g *Grouper) fold(ctx context.Context, tx *store.OrgTx, evs []Event, since 
 	if err := tx.UpsertIncidents(ctx, rows, mrows); err != nil {
 		return 0, 0, err
 	}
+	// A reopen clears the incident's ack (#695 §4.4), also when its leave and its re-entry were
+	// folded in this one visit (the upsert's CASE sees only a stored resolve).
+	var reopened []uuid.UUID
+	for _, c := range s.Incidents {
+		if c.reopened && c.Status == Open {
+			reopened = append(reopened, c.ID)
+		}
+	}
+	if err := tx.ClearIncidentAcks(ctx, reopened); err != nil {
+		return 0, 0, err
+	}
 	ts := make([]store.TransitionStamp, 0, len(stamps))
 	for _, st := range stamps {
 		ts = append(ts, store.TransitionStamp{Rule: st.Member.Rule, LabelsHash: st.Member.Hash, At: st.At, Incident: st.Incident})
@@ -545,7 +556,7 @@ func stateOf(incs []store.IncidentRow, members []store.IncidentMemberRow) *State
 	for _, r := range incs {
 		c := &Incident{ID: r.ID, Number: r.Number, Title: r.Title, Severity: r.Severity, Status: Open, OwnerTeam: r.OwnerTeam,
 			OpenedAt: r.OpenedAt, LastOnsetAt: r.LastOnsetAt, LastActivityAt: r.LastActivityAt, ResolvedAt: r.ResolvedAt,
-			Members: map[Member]*MemberState{}}
+			HumanResolved: r.HumanResolved, Members: map[Member]*MemberState{}}
 		if r.Status == store.IncidentResolved {
 			c.Status = Resolved
 		}
