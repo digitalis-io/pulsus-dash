@@ -98,6 +98,13 @@ func TestPushRender(t *testing.T) {
 	if res, err := n.Render(&mixed, dc, nil); err != nil || decoded(t, res).Sev != 3 {
 		t.Errorf("firing alerts first: %v", err)
 	}
+	// Firing alerts without a severity: a resolved SEV1 never raises the push (review r1 #2).
+	unlabelled := *rn
+	unlabelled.Alerts = []notify.Alert{{Status: "resolved", Labels: map[string]string{"severity": "SEV1"}},
+		{Status: "firing", Labels: map[string]string{"alertname": "x"}}}
+	if res, err := n.Render(&unlabelled, dc, nil); err != nil || decoded(t, res).Sev != 0 {
+		t.Errorf("unlabelled firing beside a resolved SEV1: %v", err)
+	}
 }
 
 // TestPushUrgency (§3.4): auto maps test, resolved and the severity; a set urgency is sent as is.

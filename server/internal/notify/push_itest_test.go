@@ -632,3 +632,49 @@ func TestPushHostRepair(t *testing.T) {
 		})
 	}
 }
+
+// TestPushDigestTags (#662 code review r1 #1): a push digest sends its first member alone, under
+// that member's own group id: digests whose first members are of different alert groups carry
+// distinct tags, and a later ordinary push for the same group carries the same tag as its digest
+// push.
+func TestPushDigestTags(t *testing.T) {
+	t.Parallel()
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			rc := newReceiver(t, status(http.StatusCreated))
+			sub := newPushSub(t)
+			cp := e.seedPush(t, rc.URL+"/wpush/v2/abc", sub)
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE delivery_activation SET state = 'active', since = now()")
+			member := func(group string) notify.Notification {
+				n := pushFixture()
+				n.GroupKey = group
+				n.Alerts[0].StartsAt = time.Now().UTC().Add(-time.Minute).Truncate(time.Millisecond)
+				n.PauseCheckRules = &[]uuid.UUID{n.Alerts[0].RuleID}
+				return n
+			}
+			e.start(t, wopts{})
+			tagOf := func(i int) string {
+				reqs := rc.all()
+				_, env := sub.open(t, reqs[i].body)
+				return env.Tag
+			}
+			for i, groups := range [][]string{{"group-a", "group-b"}, {"group-b", "group-a"}} {
+				job, _ := e.digestJobOf(t, cp, "push", []notify.Notification{member(groups[0]), member(groups[1])})
+				waitFor(t, 30*time.Second, "the digest push", e.done(t, job))
+				if j := e.job(t, job); j.status != "delivered" || rc.count() != i+1 {
+					t.Fatalf("digest %d: job %+v, %d requests", i, j, rc.count())
+				}
+			}
+			if tagOf(0) == tagOf(1) {
+				t.Errorf("the digests of groups a and b share the tag %s", tagOf(0))
+			}
+			id, _ := e.enqueuePush(t, cp, member("group-a"), "")
+			waitFor(t, 30*time.Second, "the ordinary push", e.done(t, id))
+			if rc.count() != 3 || tagOf(2) != tagOf(0) {
+				t.Errorf("%d requests; group a's ordinary push tag %s, its digest push tag %s", rc.count(), tagOf(2), tagOf(0))
+			}
+		})
+	}
+}
