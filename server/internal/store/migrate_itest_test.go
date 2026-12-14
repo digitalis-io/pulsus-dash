@@ -605,3 +605,39 @@ func TestMigration33(t *testing.T) {
 		})
 	}
 }
+
+// TestMigration34 (T11-002, T11-012, T11-013, #695): the incidents' ack and resolve columns, the
+// resolve guard on both incident tables, the feed's NOTIFY triggers, and the follow-up index of
+// the feed rows' incident (valid after migrate).
+func TestMigration34(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			db := storetest.NewDB(t, c)
+			seed := func() (core.BootstrapSeed, error) {
+				return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
+					Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
+			}
+			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
+				t.Fatalf("migrate: %v", err)
+			}
+			if got := storetest.QueryString(t, db.SuperURL, `SELECT coalesce(string_agg(column_name || ':' || data_type || ':' || is_nullable, ' '
+				ORDER BY column_name), '') FROM information_schema.columns WHERE table_name = 'incidents'
+				AND column_name IN ('acked_at', 'acked_by', 'unacked_at', 'resolved_by')`); got !=
+				"acked_at:timestamp with time zone:YES acked_by:uuid:YES resolved_by:uuid:YES unacked_at:timestamp with time zone:YES" {
+				t.Errorf("columns %q", got)
+			}
+			if got := storetest.QueryString(t, db.SuperURL, `SELECT string_agg(tgname, ' ' ORDER BY tgname) FROM pg_trigger
+				WHERE tgrelid IN ('public.incidents'::regclass, 'public.incident_alerts'::regclass) AND NOT tgisinternal`); got !=
+				"incident_alerts_feed incident_alerts_feed_update incident_alerts_resolve_guard incidents_feed incidents_feed_update incidents_resolve_guard" {
+				t.Errorf("triggers %q", got)
+			}
+			if got := storetest.QueryString(t, db.SuperURL, `SELECT coalesce((SELECT indisvalid::text || ' ' || pg_get_indexdef(indexrelid) FROM pg_index
+				WHERE indexrelid = to_regclass('public.incident_alerts_member_active')), 'missing')`); got !=
+				"true CREATE INDEX incident_alerts_member_active ON public.incident_alerts USING btree (org_id, rule_id, labels_hash) WHERE active" {
+				t.Errorf("follow-up index %q", got)
+			}
+		})
+	}
+}

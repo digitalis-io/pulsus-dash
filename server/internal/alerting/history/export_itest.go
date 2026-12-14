@@ -25,3 +25,6 @@ func SetStateAtCap(s *Service, n int) { s.stateAtCap = n }
 // SetStateAtHook installs a hook told the statement name and the rule ids of each state-at
 // statement that reads rule rows (RuleEvalGaps, window, StateAtOpening).
 func SetStateAtHook(s *Service, fn func(stmt string, rules []uuid.UUID)) { s.stateAtHook = fn }
+
+// SetIncidentPage replaces the incident snapshot's page size (#695; 0: 500).
+func SetIncidentPage(s *Service, n int) { s.incidentPage = n }

@@ -85,8 +85,11 @@ type Incident struct {
 	LastOnsetAt    time.Time
 	LastActivityAt time.Time
 	ResolvedAt     *time.Time
-	Members        map[Member]*MemberState
-	Dirty          bool
+	// HumanResolved marks an incident a human resolved (resolved_by set, #695): it is never
+	// re-entered, and the database keeps it resolved against any writer.
+	HumanResolved bool
+	Members       map[Member]*MemberState
+	Dirty         bool
 	// fresh marks an incident opened by a Fresh Enter in this fold.
 	fresh bool
 }

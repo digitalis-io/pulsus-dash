@@ -319,6 +319,21 @@ type msg struct {
 	Instance string           `json:"instance"`
 	Acked    bool             `json:"acked"`
 	Code     string           `json:"code"`
+	// The incident frames' (#695): remove is a list of ids, counters carry myUnacked.
+	IncRemove []string `json:"-"`
+	MyUnacked *int     `json:"-"`
+}
+
+// incidentMsg is an incidents.* frame as sent.
+type incidentMsg struct {
+	Type      string           `json:"type"`
+	ID        string           `json:"id"`
+	Reset     bool             `json:"reset"`
+	Last      bool             `json:"last"`
+	Rows      []map[string]any `json:"rows"`
+	Upsert    []map[string]any `json:"upsert"`
+	Remove    []string         `json:"remove"`
+	MyUnacked *int             `json:"myUnacked"`
 }
 
 // client reads a session's messages in order.
@@ -368,7 +383,14 @@ func (c *client) next(d time.Duration) (msg, bool) {
 			return msg{}, false
 		}
 		var m msg
-		if err := json.Unmarshal(b, &m); err != nil {
+		if bytes.HasPrefix(b, []byte(`{"type":"incidents.`)) {
+			var im incidentMsg
+			if err := json.Unmarshal(b, &im); err != nil {
+				c.t.Fatalf("message %s: %v", b, err)
+			}
+			m = msg{Type: im.Type, ID: im.ID, Reset: im.Reset, Last: im.Last, Rows: im.Rows, Upsert: im.Upsert, IncRemove: im.Remove,
+				MyUnacked: im.MyUnacked}
+		} else if err := json.Unmarshal(b, &m); err != nil {
 			c.t.Fatalf("message %s: %v", b, err)
 		}
 		m.raw = b

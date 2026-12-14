@@ -16,6 +16,7 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval/evaltest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/feed/feedtest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/keyhash"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
@@ -426,6 +427,87 @@ func TestServeGroupsWithoutDelivery(t *testing.T) {
 			}
 			if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM delivery_jobs"); n != 0 {
 				t.Errorf("%d delivery jobs with delivery off, want 0", n)
+			}
+		})
+	}
+}
+
+// TestNocQueueOneIncident (AI-039 data, #695 §5): fourteen rules firing on {entity_id: e1} in one
+// tick are one incident within L + 10 s of the last onset: the incident feed shows one row of
+// fourteen alerts and every alert row names INC-1.
+func TestNocQueueOneIncident(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db, _, _ := migratedDB(t, c, "")
+			cfg, env := dbConfig(t, db, seedYAML)
+			p := &pipelineEnv{db: db, cfg: cfg, env: env}
+			src := &evaltest.FakeSource{Fn: func(*eval.Rule, time.Time) (eval.Answer, error) {
+				return eval.Answer{Series: []eval.Series{{Labels: []keyhash.Label{{Name: "entity_id", Value: "e1"}}, Value: 1}}}, nil
+			}}
+			s := p.serve(t, src)
+			defer s.stop(t)
+			for i := range 14 {
+				createRule(t, s.addr, "noc "+strconv.Itoa(i))
+			}
+			waitUntil(t, 2*time.Minute, "fourteen firing transitions", func() bool {
+				return storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM alert_events WHERE kind = 'transition' AND body->>'to' = 'firing'") == 14
+			})
+			fired := pgTimeOf(t, db.SuperURL, "SELECT max((body->>'t')::timestamptz) FROM alert_events WHERE kind = 'transition' AND body->>'to' = 'firing'")
+			waitUntil(t, 3*time.Minute, "one incident of fourteen alerts", func() bool {
+				return storetest.QueryInt(t, db.SuperURL, `SELECT count(*) FROM incident_alerts a JOIN incidents i ON i.org_id = a.org_id
+					AND i.id = a.incident_id WHERE i.number = 1 AND a.active`) == 14
+			})
+			if late := pgTimeOf(t, db.SuperURL, "SELECT now()").Sub(fired); late > 2*time.Minute+10*time.Second+5*time.Second {
+				t.Errorf("the incident of fourteen alerts seen %v after the last onset, want within L + 10 s", late)
+			}
+			if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM incidents"); n != 1 {
+				t.Errorf("%d incidents, want 1", n)
+			}
+			conn, err := feedtest.Dial("ws://"+s.addr+"/api/dash/v1/alerting/feed", "http://"+s.addr)
+			if err != nil {
+				t.Fatalf("dial: %v", err)
+			}
+			defer func() { _ = conn.Close() }()
+			for _, m := range []string{`{"type":"incidents.subscribe","id":"i"}`, `{"type":"alerts.subscribe","id":"a","filter":{}}`} {
+				if err := conn.Send([]byte(m)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var incRows, alertRows []map[string]any
+			incDone, alertDone := false, false
+			end := time.Now().Add(30 * time.Second)
+			for !incDone || !alertDone {
+				b, err := conn.Read(time.Until(end))
+				if err != nil {
+					t.Fatalf("read: %v (incidents done %v, alerts done %v)", err, incDone, alertDone)
+				}
+				var f struct {
+					Type string           `json:"type"`
+					ID   string           `json:"id"`
+					Rows []map[string]any `json:"rows"`
+					Last bool             `json:"last"`
+				}
+				_ = json.Unmarshal(b, &f)
+				switch {
+				case f.Type == "incidents.snapshot":
+					incRows = append(incRows, f.Rows...)
+					incDone = incDone || f.Last
+				case f.Type == "alerts.snapshot":
+					alertRows = append(alertRows, f.Rows...)
+					alertDone = alertDone || f.Last
+				}
+			}
+			if len(incRows) != 1 || incRows[0]["id"] != "INC-1" || incRows[0]["alertCount"] != float64(14) {
+				t.Errorf("incident rows %v, want INC-1 of 14 alerts", incRows)
+			}
+			named := 0
+			for _, r := range alertRows {
+				if r["incident"] == "INC-1" {
+					named++
+				}
+			}
+			if len(alertRows) != 14 || named != 14 {
+				t.Errorf("%d alert rows, %d naming INC-1; want 14 and 14", len(alertRows), named)
 			}
 		})
 	}

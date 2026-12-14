@@ -514,3 +514,34 @@ func TestFoldStamps(t *testing.T) {
 		t.Errorf("recovery stamps %v, want none", st)
 	}
 }
+
+// TestFoldHumanResolvedNoReentry (#695 §4.4): a member of an incident a human resolved never
+// re-enters it; its next Enter opens (or joins) another. The control, resolved by the grouper,
+// reopens as before.
+func TestFoldHumanResolvedNoReentry(t *testing.T) {
+	for _, human := range []bool{true, false} {
+		a := mem(1, 1)
+		left, resolved := at(5), at(5)
+		i1 := &Incident{ID: uuid.UUID{0xaa, 1}, Number: 1, Title: "rule", Severity: "SEV2", Status: Resolved, OpenedAt: at(0), LastOnsetAt: at(0),
+			LastActivityAt: at(5), ResolvedAt: &resolved, HumanResolved: human,
+			Members: map[Member]*MemberState{a: {Entity: "e1", JoinedAt: at(0), LastEnterAt: at(0), Active: false, LeftAt: &left}}}
+		s := &State{Incidents: []*Incident{i1}}
+		Fold(s, sorted(leave(a, at(6)), enter(a, "e1", at(8))), SameEntity, ids())
+		if human {
+			if len(s.Incidents) != 2 {
+				t.Fatalf("human-resolved: %d incidents, want I1 and a new I2", len(s.Incidents))
+			}
+			i2 := s.Incidents[1]
+			if ms := i2.Members[a]; i2.Status != Open || ms == nil || !ms.Active {
+				t.Errorf("human-resolved: I2 status %v, A %+v; want A active in an open I2", i2.Status, ms)
+			}
+			if ms := i1.Members[a]; i1.Status != Resolved || i1.Dirty || ms.Active || ms.Dirty || !ms.LeftAt.Equal(at(5)) {
+				t.Errorf("human-resolved: I1 changed (status %v, dirty %v, A %+v)", i1.Status, i1.Dirty, ms)
+			}
+			continue
+		}
+		if len(s.Incidents) != 1 || i1.Status != Open || !i1.Members[a].Active || i1.ResolvedAt != nil {
+			t.Errorf("grouper-resolved: %d incidents, I1 status %v; want I1 reopened with A active", len(s.Incidents), i1.Status)
+		}
+	}
+}

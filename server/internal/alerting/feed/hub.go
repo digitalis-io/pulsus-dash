@@ -51,6 +51,9 @@ type Options struct {
 	Logger     *slog.Logger
 	Registerer prometheus.Registerer
 	Now        func() time.Time
+	// MyTeams is the caller's teams for the incident counter (#695 §4.2): all, or the team ids
+	// whose incidents are the caller's; nil counts every incident (D12, until #391–#393).
+	MyTeams func(rc *core.RequestCtx) (all bool, teams []uuid.UUID)
 }
 
 // limits are the hub's bounds (§3.2, §4.3); tests shorten some.
@@ -102,6 +105,8 @@ type hooks struct {
 	boundsEnd func()
 	// finalQueued runs once a snapshot's last frame is queued (the client may already have it).
 	finalQueued func(id string)
+	// incPage runs after each page an incident snapshot read (page from 1, #695).
+	incPage func(id string, page int)
 	// blocked runs before a snapshot goroutine waits: "token" and "queue" (the bounds goroutine),
 	// "page" (a span reader handing its page over).
 	blocked func(on string)

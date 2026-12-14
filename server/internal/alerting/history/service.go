@@ -67,6 +67,8 @@ type Service struct {
 	// hook told each state-at statement that reads rule rows and its rule ids.
 	stateAtCap  int
 	stateAtHook func(stmt string, rules []uuid.UUID)
+	// incidentPage is the incident snapshot's page size (0: incidentPageSize; #695).
+	incidentPage int
 }
 
 var _ core.AlertHistory = (*Service)(nil)

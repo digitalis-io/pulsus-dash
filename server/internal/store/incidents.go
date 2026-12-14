@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/dbgen"
 )
 
@@ -95,6 +96,29 @@ type IncidentMemberRow struct {
 	Active      bool
 	LeftAt      *time.Time
 	Sticky      bool
+}
+
+// IncidentFactMember is one member of an incident as the incident API reads it (#695): the
+// incident_alerts row, its rule (uid, title, owner team id, head severity, the rule as the
+// authoriser sees it) and its instance's current state and labels ("normal" and nil without an
+// instance row).
+type IncidentFactMember struct {
+	Incident    uuid.UUID
+	Rule        uuid.UUID
+	LabelsHash  [8]byte
+	Entity      string
+	JoinedAt    time.Time
+	LastEnterAt time.Time
+	Active      bool
+	LeftAt      *time.Time
+	Sticky      bool
+	RuleUID     string
+	RuleTitle   string
+	RuleTeam    *uuid.UUID
+	Severity    string
+	Authz       core.RuleAuthzRef
+	State       string
+	Labels      []byte
 }
 
 // GrouperHealth is what the history read needs of the grouper: failed_at and gap_until.
