@@ -790,11 +790,84 @@ paths:
         '403': { description: A restricted data scope, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: Unknown rule or instance, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'hint.reason query_timeout, store_unavailable, secret_store_unconfigured or redaction_policy_failed', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/incidents:
+    get:
+      operationId: listIncidents
+      tags: [alerting]
+      description: 'The incidents the caller can see (#695 part 1, T16 §5.1, AI-039): an incident is visible when it has a member whose rule the caller may read (R; T11-024), and every value derived from members comes from R only (its status is open iff a member of R is active, else resolved at R''s latest leave). Number descending, keyset under the organisation''s instance key; the cursor is bound to status, from and to. An item whose members all became unreadable during the page is dropped (the cursor is kept). Hand-written handler; excluded from server generation.'
+      x-permission: alert.rule.read
+      parameters:
+        - { name: status, in: query, required: false, description: 'The derived status: open (default), resolved or all', schema: { type: string, enum: [open, resolved, all], default: open } }
+        - { name: from, in: query, required: false, description: 'Incidents whose span (first join to last activity; open: no end) overlaps [from, to]', schema: { $ref: '#/components/schemas/EpochMs' } }
+        - { name: to, in: query, required: false, schema: { $ref: '#/components/schemas/EpochMs' } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, required: false, schema: { type: string } }
+      responses:
+        '200': { description: A page of incidents, content: { application/json: { schema: { $ref: '#/components/schemas/IncidentPage' } } } }
+        '400': { description: 'Invalid status, from, to or limit (alerts.query.<param>.invalid), or history.cursor.invalid (forged, or of another status or window)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'A restricted data scope (scope_denied, hint.reason scope.restricted)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'hint.reason redaction_policy_failed, secret_store_unconfigured, query_timeout or store_unavailable', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/incidents/{id}:
+    get:
+      operationId: getIncident
+      tags: [alerting]
+      description: 'One incident with at most 200 members of R (the active ones first, then by joined time) and each one''s lane over [openedAt − 15 min, resolvedAt or now], at most its last 7 days: its state spans (normal not shown), its acks and its notifications (ALR-039 data). An id other than INC-n, an unknown incident, another organisation''s and one whose members are all unreadable answer the same 404. Hand-written handler; excluded from server generation.'
+      x-permission: alert.rule.read
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/IncidentId' } }
+      responses:
+        '200': { description: The incident, content: { application/json: { schema: { $ref: '#/components/schemas/IncidentDetail' } } } }
+        '403': { description: A restricted data scope, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: Unknown incident (the one body for every kind), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'hint.reason redaction_policy_failed, secret_store_unconfigured, query_timeout or store_unavailable', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/incidents/{id}/ack:
+    post:
+      operationId: ackIncident
+      tags: [alerting]
+      description: 'Acknowledge an open incident (#695, ALR-042): sets ackedAt and ackedBy; the member alerts are not acked. No body. An unfenced write from any replica; one incident.ack audit event; the feed''s incidents.delta within 1 s (T16-026). An incident already acked answers 200 and writes nothing. The grouper clears the ack when it reopens a resolved incident. Hand-written handler; excluded from server generation.'
+      x-permission: alert.ack
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/IncidentId' } }
+      responses:
+        '200': { description: The incident as the write's transaction reads it, content: { application/json: { schema: { $ref: '#/components/schemas/Incident' } } } }
+        '400': { description: 'A body (alerts.incident.body.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: A restricted data scope (hint.reason scope.restricted), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: Unknown incident (the list's visibility), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'The incident is resolved for the caller (hint.reason alerts.incident.notOpen)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'hint.reason query_timeout (also a wait over 1 s for the incident row), store_unavailable, secret_store_unconfigured or redaction_policy_failed', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/incidents/{id}/unack:
+    post:
+      operationId: unackIncident
+      tags: [alerting]
+      description: 'Remove an incident''s ack (#695). No body. One incident.unack audit event; the incident is unowned from the unack while it has an active member. An incident not acked answers 200 and writes nothing; any status is allowed. Hand-written handler; excluded from server generation.'
+      x-permission: alert.ack
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/IncidentId' } }
+      responses:
+        '200': { description: The incident as the write's transaction reads it, content: { application/json: { schema: { $ref: '#/components/schemas/Incident' } } } }
+        '400': { description: 'A body (alerts.incident.body.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: A restricted data scope, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: Unknown incident, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'hint.reason query_timeout, store_unavailable, secret_store_unconfigured or redaction_policy_failed', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/incidents/{id}/resolve:
+    post:
+      operationId: resolveIncident
+      tags: [alerting]
+      description: 'Resolve an incident by hand (#695, T16 §4.6.1): every active member leaves at the resolve time t, the incident is resolved at t by the caller, the instances stop naming it, one incident.resolve audit event {members: n}. The grouper never re-enters a human-resolved incident (a member''s next onset joins or opens another), and a database guard keeps it resolved against any writer. The resolve waits for a grouper visit in flight (1 s at most). A resolved incident answers 200 and writes nothing. Hand-written handler; excluded from server generation.'
+      x-permission: alert.ack
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/IncidentId' } }
+      responses:
+        '200': { description: The incident as the write's transaction reads it, content: { application/json: { schema: { $ref: '#/components/schemas/Incident' } } } }
+        '400': { description: 'A body (alerts.incident.body.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'A restricted data scope (scope.restricted), or a member whose rule the caller may not read (forbidden, hint.reason incident.partialRead; checked after the 404)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: Unknown incident, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'hint.reason query_timeout (also a wait over 1 s for a grouper visit), store_unavailable, secret_store_unconfigured or redaction_policy_failed', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/feed:
     get:
       operationId: openAlertFeed
       tags: [alerting]
-      description: 'The live alert feed (#640, T16 §4.15 v1): a WebSocket upgrade, same origin only (Origin host:port equal to Host). Text frames of JSON: the client sends AlertFeedClient messages (at most 4 KiB each, else close 1009; at least one every 60 s, else close 1008: ping every 25 s), the server AlertFeedServer messages. A subscription gets a snapshot of the live instances (state other than normal) of its rules in frames of 500 rows, then deltas and one alerts.ack frame per ack and unack in commit order (seq). Close codes 1000, 1001 (shutdown), 1008, 1009, 4001 (slow consumer: over 32 MiB queued, or a snapshot unread for 30 s). At most 1 000 sockets per replica and 16 subscriptions per socket. Hand-written handler; excluded from server generation.'
+      description: 'The live alert feed (#640, T16 §4.15 v1): a WebSocket upgrade, same origin only (Origin host:port equal to Host). Text frames of JSON: the client sends AlertFeedClient messages (at most 4 KiB each, else close 1009; at least one every 60 s, else close 1008: ping every 25 s), the server AlertFeedServer messages. A subscription gets a snapshot of the live instances (state other than normal) of its rules in frames of 500 rows, then deltas and one alerts.ack frame per ack and unack in commit order (seq). An incidents.subscribe subscription (#695) gets every visible open incident in frames of at most 500 rows, then deltas and the caller''s unacknowledged-incident counter. Close codes 1000, 1001 (shutdown), 1008, 1009, 4001 (slow consumer: over 32 MiB queued, or a snapshot unread for 30 s). At most 1 000 sockets per replica and 16 subscriptions per socket. Hand-written handler; excluded from server generation.'
       x-permission: alert.rule.read
       responses:
         '101': { description: Switching protocols; then AlertFeedClient and AlertFeedServer messages }
@@ -2654,6 +2727,7 @@ components:
         ackedBy: { type: string, format: uuid }
         ackedAt: { $ref: '#/components/schemas/EpochMs' }
         labels: { type: object, additionalProperties: { type: string } }
+        incident: { $ref: '#/components/schemas/IncidentId', description: 'The incident the alert is active in (#695); absent when none, and never set by state-at' }
     AlertStateAt:
       type: object
       additionalProperties: false
@@ -2670,7 +2744,7 @@ components:
         rule: { type: string }
         instance: { type: string, pattern: '^[0-9a-f]{32}$' }
     AlertFeedClient:
-      description: 'A client message of the alert feed (#640): subscribe (id unique on the socket, at most 16; ruleUids at most 50, absent or empty for every readable live rule; resumeSeq the last alerts.ack seq applied, on a reconnect), unsubscribe, or ping.'
+      description: 'A client message of the alert feed (#640): subscribe to alerts or (#695) to incidents (id unique on the socket, at most 16; ruleUids at most 50, absent or empty for every readable live rule; resumeSeq the last alerts.ack seq applied, on a reconnect), unsubscribe, or ping.'
       oneOf:
         - type: object
           additionalProperties: false
@@ -2691,8 +2765,15 @@ components:
           required: [type]
           properties:
             type: { type: string, enum: [ping] }
+        - type: object
+          additionalProperties: false
+          required: [type, id]
+          description: 'Subscribe to the visible open incidents (#695): the same id space and 16-subscription cap as alerts.subscribe; alerts.unsubscribe ends it.'
+          properties:
+            type: { type: string, enum: [incidents.subscribe] }
+            id: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
     AlertFeedServer:
-      description: 'A server message of the alert feed (#640): snapshot frames (at most 500 rows; reset on a resync; seq the ack seq the rows include; resumed whether the frames since resumeSeq were all sent; last on the final frame), deltas, one alerts.ack per ack and unack in seq order, a rule removed (deleted or no longer readable; no row of it follows), an error (with id: that subscription ended; codes alerts.subscribe.invalid, duplicate_subscription (the subscription that had the id ended; subscribe again), not_found, feed.tooManySubscriptions and the 503 reasons), or a pong.'
+      description: 'A server message of the alert feed (#640): snapshot frames (at most 500 rows; reset on a resync; seq the ack seq the rows include; resumed whether the frames since resumeSeq were all sent; last on the final frame), deltas, one alerts.ack per ack and unack in seq order, a rule removed (deleted or no longer readable; no row of it follows), an error (with id: that subscription ended; codes alerts.subscribe.invalid, duplicate_subscription (the subscription that had the id ended; subscribe again), not_found, feed.tooManySubscriptions and the 503 reasons), or a pong; and for an incident subscription (#695) incidents.snapshot frames, incidents.delta and incidents.counters.'
       oneOf:
         - type: object
           additionalProperties: false
@@ -2745,6 +2826,130 @@ components:
           required: [type]
           properties:
             type: { type: string, enum: [pong] }
+        - type: object
+          additionalProperties: false
+          required: [type, id, reset, rows, last]
+          description: 'An incident snapshot frame (#695): the visible open incidents, at most 500 rows a frame; reset on a resync; last on the final frame.'
+          properties:
+            type: { type: string, enum: [incidents.snapshot] }
+            id: { type: string }
+            reset: { type: boolean }
+            rows: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/Incident' } }
+            last: { type: boolean }
+        - type: object
+          additionalProperties: false
+          required: [type, id, upsert, remove]
+          description: 'Incident changes (#695): an upsert when a visible incident''s row changed (a resolved one too), a remove when an incident sent before is no longer visible.'
+          properties:
+            type: { type: string, enum: [incidents.delta] }
+            id: { type: string }
+            upsert: { type: array, items: { $ref: '#/components/schemas/Incident' } }
+            remove: { type: array, items: { $ref: '#/components/schemas/IncidentId' } }
+        - type: object
+          additionalProperties: false
+          required: [type, id, myUnacked]
+          description: 'The caller''s open, unacknowledged incidents (#695, ALR-042): after the snapshot, then whenever the count changes. Every visible incident counts until teams exist (D12).'
+          properties:
+            type: { type: string, enum: [incidents.counters] }
+            id: { type: string }
+            myUnacked: { type: integer, minimum: 0 }
+    IncidentId:
+      type: string
+      pattern: '^INC-[1-9][0-9]{0,17}$'
+      description: 'An incident id: INC-n, n the organisation''s incident number (#678, #695)'
+    Incident:
+      type: object
+      additionalProperties: false
+      description: 'An incident as the caller sees it (#695 §3.2): every value derived from members comes from R, the members whose rule the caller may read; status open iff R has an active member (else resolved at R''s latest leave, with resolvedBy for a human resolve); severity is R''s highest head severity; title and firstEntity are R''s earliest-joined member''s (redacted); entityIds R''s redacted entities (sorted, at most 50); unownedSince the later of the last unack and the earliest onset of R''s active members, absent when acked or resolved; careScore the interim care score (open: w × (0.5 + 0.05 × min(active, 10)), w = 1.0, 0.7, 0.4, 0.2 for SEV1 to SEV4; resolved: 0).'
+      required: [id, number, title, severity, status, openedAt, lastOnsetAt, lastActivityAt, careScore, alertCount, activeAlertCount, entityIds]
+      properties:
+        id: { $ref: '#/components/schemas/IncidentId' }
+        number: { type: integer, format: int64, minimum: 1 }
+        title: { type: string }
+        severity: { type: string }
+        status: { type: string, enum: [open, resolved] }
+        openedAt: { $ref: '#/components/schemas/EpochMs' }
+        lastOnsetAt: { $ref: '#/components/schemas/EpochMs' }
+        lastActivityAt: { $ref: '#/components/schemas/EpochMs' }
+        resolvedAt: { $ref: '#/components/schemas/EpochMs' }
+        resolvedBy: { type: string, format: uuid }
+        ackedAt: { $ref: '#/components/schemas/EpochMs' }
+        ackedBy: { type: string, format: uuid }
+        unownedSince: { $ref: '#/components/schemas/EpochMs' }
+        careScore: { type: number, minimum: 0, maximum: 1 }
+        alertCount: { type: integer, minimum: 1 }
+        activeAlertCount: { type: integer, minimum: 0 }
+        entityIds: { type: array, maxItems: 50, items: { type: string } }
+        firstEntity: { type: string }
+    IncidentMember:
+      type: object
+      additionalProperties: false
+      description: 'A member of R: its rule, its opaque instance id (the instance list''s), its redacted labels and entity, its rule''s head severity, its instance''s current state, and its membership.'
+      required: [rule, ruleTitle, instance, labels, severity, state, joinedAt, active, sticky]
+      properties:
+        rule: { type: string }
+        ruleTitle: { type: string }
+        instance: { type: string, pattern: '^[0-9a-f]{32}$' }
+        labels: { type: object, additionalProperties: { type: string } }
+        entityId: { type: string }
+        severity: { type: string }
+        state: { $ref: '#/components/schemas/InstanceState' }
+        joinedAt: { $ref: '#/components/schemas/EpochMs' }
+        leftAt: { $ref: '#/components/schemas/EpochMs' }
+        active: { type: boolean }
+        sticky: { type: boolean }
+    IncidentLane:
+      type: object
+      additionalProperties: false
+      description: 'A member''s timeline over the detail''s window: its non-normal state spans (to absent: still in it), its acks and unacks, its notifications; truncated when more than 500 transitions or 200 notifications fell in the window.'
+      required: [spans, acks, notifications, truncated]
+      properties:
+        spans:
+          type: array
+          items: { type: object, additionalProperties: false, required: [state, from], properties: { state: { $ref: '#/components/schemas/InstanceState' }, from: { $ref: '#/components/schemas/EpochMs' }, to: { $ref: '#/components/schemas/EpochMs' } } }
+        acks:
+          type: array
+          items: { type: object, additionalProperties: false, required: [at, acked], properties: { at: { $ref: '#/components/schemas/EpochMs' }, acked: { type: boolean } } }
+        notifications:
+          type: array
+          items: { type: object, additionalProperties: false, required: [at, sentAs, integrationKind, outcome], properties: { at: { $ref: '#/components/schemas/EpochMs' }, sentAs: { type: string }, integrationKind: { type: string }, outcome: { type: string } } }
+        truncated: { type: boolean }
+    IncidentDetail:
+      type: object
+      additionalProperties: false
+      description: 'An Incident with at most 200 members of R (the active ones first) and their lanes (lanes[i] is members[i]''s) over [timelineFrom, timelineTo].'
+      required: [id, number, title, severity, status, openedAt, lastOnsetAt, lastActivityAt, careScore, alertCount, activeAlertCount, entityIds, members, lanes, membersTruncated, timelineFrom, timelineTo]
+      properties:
+        id: { $ref: '#/components/schemas/IncidentId' }
+        number: { type: integer, format: int64, minimum: 1 }
+        title: { type: string }
+        severity: { type: string }
+        status: { type: string, enum: [open, resolved] }
+        openedAt: { $ref: '#/components/schemas/EpochMs' }
+        lastOnsetAt: { $ref: '#/components/schemas/EpochMs' }
+        lastActivityAt: { $ref: '#/components/schemas/EpochMs' }
+        resolvedAt: { $ref: '#/components/schemas/EpochMs' }
+        resolvedBy: { type: string, format: uuid }
+        ackedAt: { $ref: '#/components/schemas/EpochMs' }
+        ackedBy: { type: string, format: uuid }
+        unownedSince: { $ref: '#/components/schemas/EpochMs' }
+        careScore: { type: number, minimum: 0, maximum: 1 }
+        alertCount: { type: integer, minimum: 1 }
+        activeAlertCount: { type: integer, minimum: 0 }
+        entityIds: { type: array, maxItems: 50, items: { type: string } }
+        firstEntity: { type: string }
+        members: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/IncidentMember' } }
+        lanes: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/IncidentLane' } }
+        membersTruncated: { type: boolean }
+        timelineFrom: { $ref: '#/components/schemas/EpochMs' }
+        timelineTo: { $ref: '#/components/schemas/EpochMs' }
+    IncidentPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Incident' } }
+        nextCursor: { type: string }
     AlertInstancePage:
       type: object
       additionalProperties: false

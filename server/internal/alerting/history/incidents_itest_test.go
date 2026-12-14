@@ -116,7 +116,11 @@ func keepOnly(ids ...uuid.UUID) core.RuleReadFilter {
 type onlyRules struct{ ids []uuid.UUID }
 
 func (o onlyRules) ReadableRules(context.Context, *core.RequestCtx) (core.RuleSet, error) {
-	return core.AllRules, nil
+	set := core.RuleSet{IDs: o.ids, OwnerTeams: make([]string, len(o.ids))}
+	for i := range o.ids {
+		set.OwnerTeams[i] = "team"
+	}
+	return set, nil
 }
 func (o onlyRules) RuleAllowed(_ context.Context, _ *core.RequestCtx, p core.Permission, r core.RuleAuthzRef) (bool, error) {
 	return p != core.PermRuleRead || slices.Contains(o.ids, r.ID), nil
@@ -138,6 +142,14 @@ func (e *ienv) list(t *testing.T, status string, limit int, cursor string, check
 	t.Helper()
 	return e.svc.Incidents(itestCtx(t), e.rc(), core.AlertIncidentQuery{Status: status, Readable: core.AllRules, ReadCheck: check, Limit: limit,
 		Cursor: cursor})
+}
+
+// listOf is a page of the incident list of the rules ids (their owner team "team", as the
+// authoriser pins them) with the same read check.
+func (e *ienv) listOf(t *testing.T, status string, ids ...uuid.UUID) (core.AlertIncidentPage, error) {
+	t.Helper()
+	set, _ := onlyRules{ids: ids}.ReadableRules(itestCtx(t), e.rc())
+	return e.svc.Incidents(itestCtx(t), e.rc(), core.AlertIncidentQuery{Status: status, Readable: set, ReadCheck: keepOnly(ids...), Limit: 50})
 }
 
 func incidentIDs(p core.AlertIncidentPage) []string {
@@ -330,11 +342,11 @@ func TestIncidentMixedVisibility(t *testing.T) {
 			if _, err := e.svc.SetIncident(itestCtx(t), e.rc(), "INC-1", core.IncidentAck, core.AllRules, check); !errors.Is(err, core.ErrIncidentNotOpen) {
 				t.Errorf("ack: %v, want ErrIncidentNotOpen", err)
 			}
-			p, err := e.list(t, core.IncidentStatusOpen, 50, "", check)
+			p, err := e.listOf(t, core.IncidentStatusOpen, ra)
 			if err != nil || len(p.Items) != 0 {
 				t.Errorf("open list %v %v, want empty", incidentIDs(p), err)
 			}
-			p, err = e.list(t, core.IncidentStatusResolved, 50, "", check)
+			p, err = e.listOf(t, core.IncidentStatusResolved, ra)
 			if err != nil || !slices.Equal(incidentIDs(p), []string{"INC-1"}) {
 				t.Errorf("resolved list %v %v, want INC-1", incidentIDs(p), err)
 			}

@@ -145,8 +145,14 @@ var incidentIDPattern = regexp.MustCompile(`^INC-[1-9][0-9]{0,17}$`)
 
 // ParseIncidentID reads "INC-n" (n ≥ 1, no leading zero, within int64).
 func ParseIncidentID(s string) (int64, bool) {
-	_ = incidentIDPattern
-	return 0, false // stub (#695 tests first)
+	if !incidentIDPattern.MatchString(s) {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(s[len("INC-"):], 10, 64)
+	if err != nil || n < 1 {
+		return 0, false
+	}
+	return n, true
 }
 
 // IncidentID is incident number n's id, "INC-n".

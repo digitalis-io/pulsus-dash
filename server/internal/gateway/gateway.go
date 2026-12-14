@@ -162,6 +162,7 @@ func New(d Deps) http.Handler {
 	hr := &historyRoutes{d: d}
 	hr.mount(r)
 	(&ackRoutes{h: hr}).mount(r)
+	(&incidentRoutes{d: d, h: hr}).mount(r)
 	(&feedRoutes{d: d}).mount(r)
 	(&overlayRoutes{d: d}).mount(r)
 	preview := &previewRoutes{q: q, src: d.RuleSource}

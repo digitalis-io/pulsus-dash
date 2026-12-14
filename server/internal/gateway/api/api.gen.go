@@ -86,6 +86,21 @@ func (e AlertFeedClient2Type) Valid() bool {
 	}
 }
 
+// Defines values for AlertFeedClient3Type.
+const (
+	IncidentsSubscribe AlertFeedClient3Type = "incidents.subscribe"
+)
+
+// Valid indicates whether the value is a known member of the AlertFeedClient3Type enum.
+func (e AlertFeedClient3Type) Valid() bool {
+	switch e {
+	case IncidentsSubscribe:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AlertFeedRowDataStatus.
 const (
 	AlertFeedRowDataStatusError  AlertFeedRowDataStatus = "error"
@@ -191,6 +206,51 @@ const (
 func (e AlertFeedServer5Type) Valid() bool {
 	switch e {
 	case Pong:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertFeedServer6Type.
+const (
+	IncidentsSnapshot AlertFeedServer6Type = "incidents.snapshot"
+)
+
+// Valid indicates whether the value is a known member of the AlertFeedServer6Type enum.
+func (e AlertFeedServer6Type) Valid() bool {
+	switch e {
+	case IncidentsSnapshot:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertFeedServer7Type.
+const (
+	IncidentsDelta AlertFeedServer7Type = "incidents.delta"
+)
+
+// Valid indicates whether the value is a known member of the AlertFeedServer7Type enum.
+func (e AlertFeedServer7Type) Valid() bool {
+	switch e {
+	case IncidentsDelta:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertFeedServer8Type.
+const (
+	IncidentsCounters AlertFeedServer8Type = "incidents.counters"
+)
+
+// Valid indicates whether the value is a known member of the AlertFeedServer8Type enum.
+func (e AlertFeedServer8Type) Valid() bool {
+	switch e {
+	case IncidentsCounters:
 		return true
 	default:
 		return false
@@ -1490,6 +1550,42 @@ const (
 func (e HealthStatus) Valid() bool {
 	switch e {
 	case HealthStatusOk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IncidentStatus.
+const (
+	IncidentStatusOpen     IncidentStatus = "open"
+	IncidentStatusResolved IncidentStatus = "resolved"
+)
+
+// Valid indicates whether the value is a known member of the IncidentStatus enum.
+func (e IncidentStatus) Valid() bool {
+	switch e {
+	case IncidentStatusOpen:
+		return true
+	case IncidentStatusResolved:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IncidentDetailStatus.
+const (
+	IncidentDetailStatusOpen     IncidentDetailStatus = "open"
+	IncidentDetailStatusResolved IncidentDetailStatus = "resolved"
+)
+
+// Valid indicates whether the value is a known member of the IncidentDetailStatus enum.
+func (e IncidentDetailStatus) Valid() bool {
+	switch e {
+	case IncidentDetailStatusOpen:
+		return true
+	case IncidentDetailStatusResolved:
 		return true
 	default:
 		return false
@@ -4138,7 +4234,7 @@ type AlertBacktestRequest struct {
 	To      int64   `json:"to"`
 }
 
-// AlertFeedClient A client message of the alert feed (#640): subscribe (id unique on the socket, at most 16; ruleUids at most 50, absent or empty for every readable live rule; resumeSeq the last alerts.ack seq applied, on a reconnect), unsubscribe, or ping.
+// AlertFeedClient A client message of the alert feed (#640): subscribe to alerts or (#695) to incidents (id unique on the socket, at most 16; ruleUids at most 50, absent or empty for every readable live rule; resumeSeq the last alerts.ack seq applied, on a reconnect), unsubscribe, or ping.
 type AlertFeedClient struct {
 	union json.RawMessage
 }
@@ -4173,6 +4269,15 @@ type AlertFeedClient2 struct {
 // AlertFeedClient2Type defines model for AlertFeedClient.2.Type.
 type AlertFeedClient2Type string
 
+// AlertFeedClient3 Subscribe to the visible open incidents (#695): the same id space and 16-subscription cap as alerts.subscribe; alerts.unsubscribe ends it.
+type AlertFeedClient3 struct {
+	Id   string               `json:"id"`
+	Type AlertFeedClient3Type `json:"type"`
+}
+
+// AlertFeedClient3Type defines model for AlertFeedClient.3.Type.
+type AlertFeedClient3Type string
+
 // AlertFeedRow A feed row (#640): AlertInstance without annotations and lastNotification; labels redacted, the ack shown only while it is effective (its episode).
 type AlertFeedRow struct {
 	// AckedAt ms since the Unix epoch
@@ -4185,8 +4290,11 @@ type AlertFeedRow struct {
 	EntityId   *openapi_types.UUID    `json:"entityId,omitempty"`
 
 	// FiredAt ms since the Unix epoch
-	FiredAt       *EpochMs          `json:"firedAt,omitempty"`
-	Flags         []InstanceFlag    `json:"flags"`
+	FiredAt *EpochMs       `json:"firedAt,omitempty"`
+	Flags   []InstanceFlag `json:"flags"`
+
+	// Incident The incident the alert is active in (#695); absent when none, and never set by state-at
+	Incident      *IncidentId       `json:"incident,omitempty"`
 	Instance      string            `json:"instance"`
 	IsPlaceholder bool              `json:"isPlaceholder"`
 	Labels        map[string]string `json:"labels"`
@@ -4216,7 +4324,7 @@ type AlertFeedRowRef struct {
 	Rule     string `json:"rule"`
 }
 
-// AlertFeedServer A server message of the alert feed (#640): snapshot frames (at most 500 rows; reset on a resync; seq the ack seq the rows include; resumed whether the frames since resumeSeq were all sent; last on the final frame), deltas, one alerts.ack per ack and unack in seq order, a rule removed (deleted or no longer readable; no row of it follows), an error (with id: that subscription ended; codes alerts.subscribe.invalid, duplicate_subscription (the subscription that had the id ended; subscribe again), not_found, feed.tooManySubscriptions and the 503 reasons), or a pong.
+// AlertFeedServer A server message of the alert feed (#640): snapshot frames (at most 500 rows; reset on a resync; seq the ack seq the rows include; resumed whether the frames since resumeSeq were all sent; last on the final frame), deltas, one alerts.ack per ack and unack in seq order, a rule removed (deleted or no longer readable; no row of it follows), an error (with id: that subscription ended; codes alerts.subscribe.invalid, duplicate_subscription (the subscription that had the id ended; subscribe again), not_found, feed.tooManySubscriptions and the 503 reasons), or a pong; and for an incident subscription (#695) incidents.snapshot frames, incidents.delta and incidents.counters.
 type AlertFeedServer struct {
 	union json.RawMessage
 }
@@ -4294,6 +4402,39 @@ type AlertFeedServer5 struct {
 
 // AlertFeedServer5Type defines model for AlertFeedServer.5.Type.
 type AlertFeedServer5Type string
+
+// AlertFeedServer6 An incident snapshot frame (#695): the visible open incidents, at most 500 rows a frame; reset on a resync; last on the final frame.
+type AlertFeedServer6 struct {
+	Id    string               `json:"id"`
+	Last  bool                 `json:"last"`
+	Reset bool                 `json:"reset"`
+	Rows  []Incident           `json:"rows"`
+	Type  AlertFeedServer6Type `json:"type"`
+}
+
+// AlertFeedServer6Type defines model for AlertFeedServer.6.Type.
+type AlertFeedServer6Type string
+
+// AlertFeedServer7 Incident changes (#695): an upsert when a visible incident's row changed (a resolved one too), a remove when an incident sent before is no longer visible.
+type AlertFeedServer7 struct {
+	Id     string               `json:"id"`
+	Remove []IncidentId         `json:"remove"`
+	Type   AlertFeedServer7Type `json:"type"`
+	Upsert []Incident           `json:"upsert"`
+}
+
+// AlertFeedServer7Type defines model for AlertFeedServer.7.Type.
+type AlertFeedServer7Type string
+
+// AlertFeedServer8 The caller's open, unacknowledged incidents (#695, ALR-042): after the snapshot, then whenever the count changes. Every visible incident counts until teams exist (D12).
+type AlertFeedServer8 struct {
+	Id        string               `json:"id"`
+	MyUnacked int                  `json:"myUnacked"`
+	Type      AlertFeedServer8Type `json:"type"`
+}
+
+// AlertFeedServer8Type defines model for AlertFeedServer.8.Type.
+type AlertFeedServer8Type string
 
 // AlertHistoryPage defines model for AlertHistoryPage.
 type AlertHistoryPage struct {
@@ -6004,6 +6145,149 @@ type HealthStatus string
 type Http2Limits struct {
 	InFlight    int32 `json:"in_flight"`
 	LowInFlight int32 `json:"low_in_flight"`
+}
+
+// Incident An incident as the caller sees it (#695 §3.2): every value derived from members comes from R, the members whose rule the caller may read; status open iff R has an active member (else resolved at R's latest leave, with resolvedBy for a human resolve); severity is R's highest head severity; title and firstEntity are R's earliest-joined member's (redacted); entityIds R's redacted entities (sorted, at most 50); unownedSince the later of the last unack and the earliest onset of R's active members, absent when acked or resolved; careScore the interim care score (open: w × (0.5 + 0.05 × min(active, 10)), w = 1.0, 0.7, 0.4, 0.2 for SEV1 to SEV4; resolved: 0).
+type Incident struct {
+	// AckedAt ms since the Unix epoch
+	AckedAt          *EpochMs            `json:"ackedAt,omitempty"`
+	AckedBy          *openapi_types.UUID `json:"ackedBy,omitempty"`
+	ActiveAlertCount int                 `json:"activeAlertCount"`
+	AlertCount       int                 `json:"alertCount"`
+	CareScore        float32             `json:"careScore"`
+	EntityIds        []string            `json:"entityIds"`
+	FirstEntity      *string             `json:"firstEntity,omitempty"`
+
+	// Id An incident id: INC-n, n the organisation's incident number (#678, #695)
+	Id IncidentId `json:"id"`
+
+	// LastActivityAt ms since the Unix epoch
+	LastActivityAt EpochMs `json:"lastActivityAt"`
+
+	// LastOnsetAt ms since the Unix epoch
+	LastOnsetAt EpochMs `json:"lastOnsetAt"`
+	Number      int64   `json:"number"`
+
+	// OpenedAt ms since the Unix epoch
+	OpenedAt EpochMs `json:"openedAt"`
+
+	// ResolvedAt ms since the Unix epoch
+	ResolvedAt *EpochMs            `json:"resolvedAt,omitempty"`
+	ResolvedBy *openapi_types.UUID `json:"resolvedBy,omitempty"`
+	Severity   string              `json:"severity"`
+	Status     IncidentStatus      `json:"status"`
+	Title      string              `json:"title"`
+
+	// UnownedSince ms since the Unix epoch
+	UnownedSince *EpochMs `json:"unownedSince,omitempty"`
+}
+
+// IncidentStatus defines model for Incident.Status.
+type IncidentStatus string
+
+// IncidentDetail An Incident with at most 200 members of R (the active ones first) and their lanes (lanes[i] is members[i]'s) over [timelineFrom, timelineTo].
+type IncidentDetail struct {
+	// AckedAt ms since the Unix epoch
+	AckedAt          *EpochMs            `json:"ackedAt,omitempty"`
+	AckedBy          *openapi_types.UUID `json:"ackedBy,omitempty"`
+	ActiveAlertCount int                 `json:"activeAlertCount"`
+	AlertCount       int                 `json:"alertCount"`
+	CareScore        float32             `json:"careScore"`
+	EntityIds        []string            `json:"entityIds"`
+	FirstEntity      *string             `json:"firstEntity,omitempty"`
+
+	// Id An incident id: INC-n, n the organisation's incident number (#678, #695)
+	Id    IncidentId     `json:"id"`
+	Lanes []IncidentLane `json:"lanes"`
+
+	// LastActivityAt ms since the Unix epoch
+	LastActivityAt EpochMs `json:"lastActivityAt"`
+
+	// LastOnsetAt ms since the Unix epoch
+	LastOnsetAt      EpochMs          `json:"lastOnsetAt"`
+	Members          []IncidentMember `json:"members"`
+	MembersTruncated bool             `json:"membersTruncated"`
+	Number           int64            `json:"number"`
+
+	// OpenedAt ms since the Unix epoch
+	OpenedAt EpochMs `json:"openedAt"`
+
+	// ResolvedAt ms since the Unix epoch
+	ResolvedAt *EpochMs             `json:"resolvedAt,omitempty"`
+	ResolvedBy *openapi_types.UUID  `json:"resolvedBy,omitempty"`
+	Severity   string               `json:"severity"`
+	Status     IncidentDetailStatus `json:"status"`
+
+	// TimelineFrom ms since the Unix epoch
+	TimelineFrom EpochMs `json:"timelineFrom"`
+
+	// TimelineTo ms since the Unix epoch
+	TimelineTo EpochMs `json:"timelineTo"`
+	Title      string  `json:"title"`
+
+	// UnownedSince ms since the Unix epoch
+	UnownedSince *EpochMs `json:"unownedSince,omitempty"`
+}
+
+// IncidentDetailStatus defines model for IncidentDetail.Status.
+type IncidentDetailStatus string
+
+// IncidentId An incident id: INC-n, n the organisation's incident number (#678, #695)
+type IncidentId = string
+
+// IncidentLane A member's timeline over the detail's window: its non-normal state spans (to absent: still in it), its acks and unacks, its notifications; truncated when more than 500 transitions or 200 notifications fell in the window.
+type IncidentLane struct {
+	Acks []struct {
+		Acked bool `json:"acked"`
+
+		// At ms since the Unix epoch
+		At EpochMs `json:"at"`
+	} `json:"acks"`
+	Notifications []struct {
+		// At ms since the Unix epoch
+		At              EpochMs `json:"at"`
+		IntegrationKind string  `json:"integrationKind"`
+		Outcome         string  `json:"outcome"`
+		SentAs          string  `json:"sentAs"`
+	} `json:"notifications"`
+	Spans []struct {
+		// From ms since the Unix epoch
+		From EpochMs `json:"from"`
+
+		// State The instance states of T16 Table 3.2
+		State InstanceState `json:"state"`
+
+		// To ms since the Unix epoch
+		To *EpochMs `json:"to,omitempty"`
+	} `json:"spans"`
+	Truncated bool `json:"truncated"`
+}
+
+// IncidentMember A member of R: its rule, its opaque instance id (the instance list's), its redacted labels and entity, its rule's head severity, its instance's current state, and its membership.
+type IncidentMember struct {
+	Active   bool    `json:"active"`
+	EntityId *string `json:"entityId,omitempty"`
+	Instance string  `json:"instance"`
+
+	// JoinedAt ms since the Unix epoch
+	JoinedAt EpochMs           `json:"joinedAt"`
+	Labels   map[string]string `json:"labels"`
+
+	// LeftAt ms since the Unix epoch
+	LeftAt    *EpochMs `json:"leftAt,omitempty"`
+	Rule      string   `json:"rule"`
+	RuleTitle string   `json:"ruleTitle"`
+	Severity  string   `json:"severity"`
+
+	// State The instance states of T16 Table 3.2
+	State  InstanceState `json:"state"`
+	Sticky bool          `json:"sticky"`
+}
+
+// IncidentPage defines model for IncidentPage.
+type IncidentPage struct {
+	Items      []Incident `json:"items"`
+	NextCursor *string    `json:"nextCursor,omitempty"`
 }
 
 // InstanceCounts The rule's instances per non-normal state
@@ -8149,6 +8433,32 @@ func (t *AlertFeedClient) MergeAlertFeedClient2(v AlertFeedClient2) error {
 	return err
 }
 
+// AsAlertFeedClient3 returns the union data inside the AlertFeedClient as a AlertFeedClient3
+func (t AlertFeedClient) AsAlertFeedClient3() (AlertFeedClient3, error) {
+	var body AlertFeedClient3
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromAlertFeedClient3 overwrites any union data inside the AlertFeedClient as the provided AlertFeedClient3
+func (t *AlertFeedClient) FromAlertFeedClient3(v AlertFeedClient3) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeAlertFeedClient3 performs a merge with any union data inside the AlertFeedClient, using the provided AlertFeedClient3
+func (t *AlertFeedClient) MergeAlertFeedClient3(v AlertFeedClient3) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t AlertFeedClient) MarshalJSON() ([]byte, error) {
 	b, err := t.union.MarshalJSON()
 	return b, err
@@ -8305,6 +8615,84 @@ func (t *AlertFeedServer) FromAlertFeedServer5(v AlertFeedServer5) error {
 
 // MergeAlertFeedServer5 performs a merge with any union data inside the AlertFeedServer, using the provided AlertFeedServer5
 func (t *AlertFeedServer) MergeAlertFeedServer5(v AlertFeedServer5) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsAlertFeedServer6 returns the union data inside the AlertFeedServer as a AlertFeedServer6
+func (t AlertFeedServer) AsAlertFeedServer6() (AlertFeedServer6, error) {
+	var body AlertFeedServer6
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromAlertFeedServer6 overwrites any union data inside the AlertFeedServer as the provided AlertFeedServer6
+func (t *AlertFeedServer) FromAlertFeedServer6(v AlertFeedServer6) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeAlertFeedServer6 performs a merge with any union data inside the AlertFeedServer, using the provided AlertFeedServer6
+func (t *AlertFeedServer) MergeAlertFeedServer6(v AlertFeedServer6) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsAlertFeedServer7 returns the union data inside the AlertFeedServer as a AlertFeedServer7
+func (t AlertFeedServer) AsAlertFeedServer7() (AlertFeedServer7, error) {
+	var body AlertFeedServer7
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromAlertFeedServer7 overwrites any union data inside the AlertFeedServer as the provided AlertFeedServer7
+func (t *AlertFeedServer) FromAlertFeedServer7(v AlertFeedServer7) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeAlertFeedServer7 performs a merge with any union data inside the AlertFeedServer, using the provided AlertFeedServer7
+func (t *AlertFeedServer) MergeAlertFeedServer7(v AlertFeedServer7) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsAlertFeedServer8 returns the union data inside the AlertFeedServer as a AlertFeedServer8
+func (t AlertFeedServer) AsAlertFeedServer8() (AlertFeedServer8, error) {
+	var body AlertFeedServer8
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromAlertFeedServer8 overwrites any union data inside the AlertFeedServer as the provided AlertFeedServer8
+func (t *AlertFeedServer) FromAlertFeedServer8(v AlertFeedServer8) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeAlertFeedServer8 performs a merge with any union data inside the AlertFeedServer, using the provided AlertFeedServer8
+func (t *AlertFeedServer) MergeAlertFeedServer8(v AlertFeedServer8) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err

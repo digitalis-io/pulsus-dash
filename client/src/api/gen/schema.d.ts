@@ -749,6 +749,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/alerting/incidents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The incidents the caller can see (#695 part 1, T16 §5.1, AI-039): an incident is visible when it has a member whose rule the caller may read (R; T11-024), and every value derived from members comes from R only (its status is open iff a member of R is active, else resolved at R's latest leave). Number descending, keyset under the organisation's instance key; the cursor is bound to status, from and to. An item whose members all became unreadable during the page is dropped (the cursor is kept). Hand-written handler; excluded from server generation. */
+        get: operations["listIncidents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/incidents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description One incident with at most 200 members of R (the active ones first, then by joined time) and each one's lane over [openedAt − 15 min, resolvedAt or now], at most its last 7 days: its state spans (normal not shown), its acks and its notifications (ALR-039 data). An id other than INC-n, an unknown incident, another organisation's and one whose members are all unreadable answer the same 404. Hand-written handler; excluded from server generation. */
+        get: operations["getIncident"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/incidents/{id}/ack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Acknowledge an open incident (#695, ALR-042): sets ackedAt and ackedBy; the member alerts are not acked. No body. An unfenced write from any replica; one incident.ack audit event; the feed's incidents.delta within 1 s (T16-026). An incident already acked answers 200 and writes nothing. The grouper clears the ack when it reopens a resolved incident. Hand-written handler; excluded from server generation. */
+        post: operations["ackIncident"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/incidents/{id}/unack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Remove an incident's ack (#695). No body. One incident.unack audit event; the incident is unowned from the unack while it has an active member. An incident not acked answers 200 and writes nothing; any status is allowed. Hand-written handler; excluded from server generation. */
+        post: operations["unackIncident"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/incidents/{id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Resolve an incident by hand (#695, T16 §4.6.1): every active member leaves at the resolve time t, the incident is resolved at t by the caller, the instances stop naming it, one incident.resolve audit event {members: n}. The grouper never re-enters a human-resolved incident (a member's next onset joins or opens another), and a database guard keeps it resolved against any writer. The resolve waits for a grouper visit in flight (1 s at most). A resolved incident answers 200 and writes nothing. Hand-written handler; excluded from server generation. */
+        post: operations["resolveIncident"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/alerting/feed": {
         parameters: {
             query?: never;
@@ -756,7 +841,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The live alert feed (#640, T16 §4.15 v1): a WebSocket upgrade, same origin only (Origin host:port equal to Host). Text frames of JSON: the client sends AlertFeedClient messages (at most 4 KiB each, else close 1009; at least one every 60 s, else close 1008: ping every 25 s), the server AlertFeedServer messages. A subscription gets a snapshot of the live instances (state other than normal) of its rules in frames of 500 rows, then deltas and one alerts.ack frame per ack and unack in commit order (seq). Close codes 1000, 1001 (shutdown), 1008, 1009, 4001 (slow consumer: over 32 MiB queued, or a snapshot unread for 30 s). At most 1 000 sockets per replica and 16 subscriptions per socket. Hand-written handler; excluded from server generation. */
+        /** @description The live alert feed (#640, T16 §4.15 v1): a WebSocket upgrade, same origin only (Origin host:port equal to Host). Text frames of JSON: the client sends AlertFeedClient messages (at most 4 KiB each, else close 1009; at least one every 60 s, else close 1008: ping every 25 s), the server AlertFeedServer messages. A subscription gets a snapshot of the live instances (state other than normal) of its rules in frames of 500 rows, then deltas and one alerts.ack frame per ack and unack in commit order (seq). An incidents.subscribe subscription (#695) gets every visible open incident in frames of at most 500 rows, then deltas and the caller's unacknowledged-incident counter. Close codes 1000, 1001 (shutdown), 1008, 1009, 4001 (slow consumer: over 32 MiB queued, or a snapshot unread for 30 s). At most 1 000 sockets per replica and 16 subscriptions per socket. Hand-written handler; excluded from server generation. */
         get: operations["openAlertFeed"];
         put?: never;
         post?: never;
@@ -2541,6 +2626,8 @@ export interface components {
             labels: {
                 [key: string]: string;
             };
+            /** @description The incident the alert is active in (#695); absent when none, and never set by state-at */
+            incident?: components["schemas"]["IncidentId"];
         };
         /** @description The state of the alert instances at t (#666): feed rows as of t, without value and lastEvalAt. */
         AlertStateAt: {
@@ -2551,7 +2638,7 @@ export interface components {
             rule: string;
             instance: string;
         };
-        /** @description A client message of the alert feed (#640): subscribe (id unique on the socket, at most 16; ruleUids at most 50, absent or empty for every readable live rule; resumeSeq the last alerts.ack seq applied, on a reconnect), unsubscribe, or ping. */
+        /** @description A client message of the alert feed (#640): subscribe to alerts or (#695) to incidents (id unique on the socket, at most 16; ruleUids at most 50, absent or empty for every readable live rule; resumeSeq the last alerts.ack seq applied, on a reconnect), unsubscribe, or ping. */
         AlertFeedClient: {
             /** @enum {string} */
             type: "alerts.subscribe";
@@ -2568,8 +2655,12 @@ export interface components {
         } | {
             /** @enum {string} */
             type: "ping";
+        } | {
+            /** @enum {string} */
+            type: "incidents.subscribe";
+            id: string;
         };
-        /** @description A server message of the alert feed (#640): snapshot frames (at most 500 rows; reset on a resync; seq the ack seq the rows include; resumed whether the frames since resumeSeq were all sent; last on the final frame), deltas, one alerts.ack per ack and unack in seq order, a rule removed (deleted or no longer readable; no row of it follows), an error (with id: that subscription ended; codes alerts.subscribe.invalid, duplicate_subscription (the subscription that had the id ended; subscribe again), not_found, feed.tooManySubscriptions and the 503 reasons), or a pong. */
+        /** @description A server message of the alert feed (#640): snapshot frames (at most 500 rows; reset on a resync; seq the ack seq the rows include; resumed whether the frames since resumeSeq were all sent; last on the final frame), deltas, one alerts.ack per ack and unack in seq order, a rule removed (deleted or no longer readable; no row of it follows), an error (with id: that subscription ended; codes alerts.subscribe.invalid, duplicate_subscription (the subscription that had the id ended; subscribe again), not_found, feed.tooManySubscriptions and the 503 reasons), or a pong; and for an incident subscription (#695) incidents.snapshot frames, incidents.delta and incidents.counters. */
         AlertFeedServer: {
             /** @enum {string} */
             type: "alerts.snapshot";
@@ -2615,6 +2706,120 @@ export interface components {
         } | {
             /** @enum {string} */
             type: "pong";
+        } | {
+            /** @enum {string} */
+            type: "incidents.snapshot";
+            id: string;
+            reset: boolean;
+            rows: components["schemas"]["Incident"][];
+            last: boolean;
+        } | {
+            /** @enum {string} */
+            type: "incidents.delta";
+            id: string;
+            upsert: components["schemas"]["Incident"][];
+            remove: components["schemas"]["IncidentId"][];
+        } | {
+            /** @enum {string} */
+            type: "incidents.counters";
+            id: string;
+            myUnacked: number;
+        };
+        /** @description An incident id: INC-n, n the organisation's incident number (#678, #695) */
+        IncidentId: string;
+        /** @description An incident as the caller sees it (#695 §3.2): every value derived from members comes from R, the members whose rule the caller may read; status open iff R has an active member (else resolved at R's latest leave, with resolvedBy for a human resolve); severity is R's highest head severity; title and firstEntity are R's earliest-joined member's (redacted); entityIds R's redacted entities (sorted, at most 50); unownedSince the later of the last unack and the earliest onset of R's active members, absent when acked or resolved; careScore the interim care score (open: w × (0.5 + 0.05 × min(active, 10)), w = 1.0, 0.7, 0.4, 0.2 for SEV1 to SEV4; resolved: 0). */
+        Incident: {
+            id: components["schemas"]["IncidentId"];
+            /** Format: int64 */
+            number: number;
+            title: string;
+            severity: string;
+            /** @enum {string} */
+            status: "open" | "resolved";
+            openedAt: components["schemas"]["EpochMs"];
+            lastOnsetAt: components["schemas"]["EpochMs"];
+            lastActivityAt: components["schemas"]["EpochMs"];
+            resolvedAt?: components["schemas"]["EpochMs"];
+            /** Format: uuid */
+            resolvedBy?: string;
+            ackedAt?: components["schemas"]["EpochMs"];
+            /** Format: uuid */
+            ackedBy?: string;
+            unownedSince?: components["schemas"]["EpochMs"];
+            careScore: number;
+            alertCount: number;
+            activeAlertCount: number;
+            entityIds: string[];
+            firstEntity?: string;
+        };
+        /** @description A member of R: its rule, its opaque instance id (the instance list's), its redacted labels and entity, its rule's head severity, its instance's current state, and its membership. */
+        IncidentMember: {
+            rule: string;
+            ruleTitle: string;
+            instance: string;
+            labels: {
+                [key: string]: string;
+            };
+            entityId?: string;
+            severity: string;
+            state: components["schemas"]["InstanceState"];
+            joinedAt: components["schemas"]["EpochMs"];
+            leftAt?: components["schemas"]["EpochMs"];
+            active: boolean;
+            sticky: boolean;
+        };
+        /** @description A member's timeline over the detail's window: its non-normal state spans (to absent: still in it), its acks and unacks, its notifications; truncated when more than 500 transitions or 200 notifications fell in the window. */
+        IncidentLane: {
+            spans: {
+                state: components["schemas"]["InstanceState"];
+                from: components["schemas"]["EpochMs"];
+                to?: components["schemas"]["EpochMs"];
+            }[];
+            acks: {
+                at: components["schemas"]["EpochMs"];
+                acked: boolean;
+            }[];
+            notifications: {
+                at: components["schemas"]["EpochMs"];
+                sentAs: string;
+                integrationKind: string;
+                outcome: string;
+            }[];
+            truncated: boolean;
+        };
+        /** @description An Incident with at most 200 members of R (the active ones first) and their lanes (lanes[i] is members[i]'s) over [timelineFrom, timelineTo]. */
+        IncidentDetail: {
+            id: components["schemas"]["IncidentId"];
+            /** Format: int64 */
+            number: number;
+            title: string;
+            severity: string;
+            /** @enum {string} */
+            status: "open" | "resolved";
+            openedAt: components["schemas"]["EpochMs"];
+            lastOnsetAt: components["schemas"]["EpochMs"];
+            lastActivityAt: components["schemas"]["EpochMs"];
+            resolvedAt?: components["schemas"]["EpochMs"];
+            /** Format: uuid */
+            resolvedBy?: string;
+            ackedAt?: components["schemas"]["EpochMs"];
+            /** Format: uuid */
+            ackedBy?: string;
+            unownedSince?: components["schemas"]["EpochMs"];
+            careScore: number;
+            alertCount: number;
+            activeAlertCount: number;
+            entityIds: string[];
+            firstEntity?: string;
+            members: components["schemas"]["IncidentMember"][];
+            lanes: components["schemas"]["IncidentLane"][];
+            membersTruncated: boolean;
+            timelineFrom: components["schemas"]["EpochMs"];
+            timelineTo: components["schemas"]["EpochMs"];
+        };
+        IncidentPage: {
+            items: components["schemas"]["Incident"][];
+            nextCursor?: string;
         };
         AlertInstancePage: {
             items: components["schemas"]["AlertInstance"][];
@@ -7469,6 +7674,293 @@ export interface operations {
                 };
             };
             /** @description hint.reason query_timeout, store_unavailable, secret_store_unconfigured or redaction_policy_failed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listIncidents: {
+        parameters: {
+            query?: {
+                /** @description The derived status: open (default), resolved or all */
+                status?: "open" | "resolved" | "all";
+                /** @description Incidents whose span (first join to last activity; open: no end) overlaps [from, to] */
+                from?: components["schemas"]["EpochMs"];
+                to?: components["schemas"]["EpochMs"];
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of incidents */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncidentPage"];
+                };
+            };
+            /** @description Invalid status, from, to or limit (alerts.query.<param>.invalid), or history.cursor.invalid (forged, or of another status or window) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A restricted data scope (scope_denied, hint.reason scope.restricted) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason redaction_policy_failed, secret_store_unconfigured, query_timeout or store_unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getIncident: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["IncidentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The incident */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncidentDetail"];
+                };
+            };
+            /** @description A restricted data scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unknown incident (the one body for every kind) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason redaction_policy_failed, secret_store_unconfigured, query_timeout or store_unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ackIncident: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["IncidentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The incident as the write's transaction reads it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Incident"];
+                };
+            };
+            /** @description A body (alerts.incident.body.invalid) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A restricted data scope (hint.reason scope.restricted) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unknown incident (the list's visibility) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The incident is resolved for the caller (hint.reason alerts.incident.notOpen) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason query_timeout (also a wait over 1 s for the incident row), store_unavailable, secret_store_unconfigured or redaction_policy_failed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    unackIncident: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["IncidentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The incident as the write's transaction reads it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Incident"];
+                };
+            };
+            /** @description A body (alerts.incident.body.invalid) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A restricted data scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unknown incident */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason query_timeout, store_unavailable, secret_store_unconfigured or redaction_policy_failed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    resolveIncident: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["IncidentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The incident as the write's transaction reads it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Incident"];
+                };
+            };
+            /** @description A body (alerts.incident.body.invalid) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A restricted data scope (scope.restricted), or a member whose rule the caller may not read (forbidden, hint.reason incident.partialRead; checked after the 404) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unknown incident */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason query_timeout (also a wait over 1 s for a grouper visit), store_unavailable, secret_store_unconfigured or redaction_policy_failed */
             503: {
                 headers: {
                     [name: string]: unknown;

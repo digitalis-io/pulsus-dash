@@ -107,6 +107,9 @@ type AlertInstance struct {
 	// Authz is the rule as the authoriser sees it, read in the instance's snapshot (#530; the
 	// single-instance read only, never sent).
 	Authz RuleAuthzRef
+	// Incident is the incident the instance is active in, "INC-n" (the feed rows only, #695; ""
+	// none).
+	Incident string
 }
 
 // TransitionActor is who caused a transition (an ack, in part B); nil for the evaluator's rows.

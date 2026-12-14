@@ -33,6 +33,7 @@ type feedRowJSON struct {
 	AckedBy       *uuid.UUID        `json:"ackedBy,omitempty"`
 	AckedAt       *int64            `json:"ackedAt,omitempty"`
 	Labels        map[string]string `json:"labels"`
+	Incident      string            `json:"incident,omitempty"`
 }
 
 // refFeedRow is json.Marshal of i's AlertFeedRow image.
@@ -40,7 +41,7 @@ func refFeedRow(i core.AlertInstance) ([]byte, error) {
 	return json.Marshal(feedRowJSON{Rule: i.Rule, Instance: i.Instance, IsPlaceholder: i.IsPlaceholder, State: i.State, Since: i.Since.UnixMilli(),
 		ActiveAt: msPtr(i.ActiveAt), FiredAt: msPtr(i.FiredAt), ResolvedAt: msPtr(i.ResolvedAt), LastEvalAt: msPtr(i.LastEvalAt),
 		Value: numText(i.Value), Flags: i.Flags, DataStatus: i.DataStatus, Severity: i.Severity, EntityID: i.EntityID, AckedBy: i.AckedBy,
-		AckedAt: msPtr(i.AckedAt), Labels: i.Labels})
+		AckedAt: msPtr(i.AckedAt), Labels: i.Labels, Incident: i.Incident})
 }
 
 // ReferenceFeedRow is r's feed row as the View encoded it before #670 (itests compare with it).
