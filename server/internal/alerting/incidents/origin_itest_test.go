@@ -344,3 +344,33 @@ func TestIncidentStoryboardGrouping(t *testing.T) {
 		})
 	}
 }
+
+// TestGrouperOriginBacklogNotIdle (code review r1 #2): a visit whose results read was full (1 000
+// rows, all folded) leaves the organisation active: the next pass, within the idle delay, reads the
+// rest of the backlog.
+func TestGrouperOriginBacklogNotIdle(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newGEnv(t, c)
+			a := e.rule(t, "a")
+			e.emit(t, a, 1, "firing", T0, "e1")
+			g := e.grouper(t, 0)
+			e.clock.Set(at(2))
+			e.work(t, g)
+			i1 := e.incident(t, 1)
+			storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO incident_origin_results (org_id, incident_id, unit, entity_key, explained, created_at)
+				SELECT $1, $2, 'u', 'e1', '{e1}', $3 FROM generate_series(1, 1100)`, uuid.UUID(e.org), i1, at(1))
+			e.work(t, g) // stamps the first 1 000, keeps them
+			e.clock.Set(at(4))
+			e.work(t, g) // folds and deletes them
+			if n := e.n(t, "SELECT count(*) FROM incident_origin_results"); n != 100 {
+				t.Fatalf("%d result rows after the fold, want the 100 not read yet", n)
+			}
+			e.clock.Set(at(4).Add(time.Second))
+			e.work(t, g)
+			if n := e.n(t, "SELECT count(*) FROM incident_origin_results WHERE at IS NULL"); n != 0 {
+				t.Errorf("%d of the remaining 100 results not read a second later, want none (the organisation was left idle)", n)
+			}
+		})
+	}
+}

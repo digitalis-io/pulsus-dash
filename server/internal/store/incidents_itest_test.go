@@ -85,8 +85,9 @@ func TestIncidentResolveGuard(t *testing.T) {
 	}
 }
 
-// TestMergeGuard (#693 §3.1): as pulsus_app, a merged incident stays resolved and merged and its
-// members stay as the merge left them; it may be re-pointed to another incident, never cleared.
+// TestMergeGuard (#693 §3.1, code review r1 #1): as pulsus_app, a merged incident stays resolved,
+// merged and acked as the merge left it (a previous release's reopen and ack clearing included) and
+// its members stay as the merge left them; it may be re-pointed to another incident, never cleared.
 func TestMergeGuard(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -102,9 +103,11 @@ func TestMergeGuard(t *testing.T) {
 			storetest.Exec(t, db.SuperURL, `INSERT INTO incident_alerts (org_id, incident_id, rule_id, labels_hash, entity_key, joined_at, last_enter_at, active, left_at)
 				VALUES ($1, $2, $3, '\x0000000000000001', 'e2', now() - interval '10 min', now() - interval '10 min', false, now() - interval '1 min')`,
 				uuid.UUID(org), i2, rb)
-			storetest.Exec(t, db.SuperURL, "UPDATE incidents SET status = 'resolved', resolved_at = now() - interval '1 min', merged_into = $2 WHERE id = $1", i2, i3)
+			storetest.Exec(t, db.SuperURL, `UPDATE incidents SET status = 'resolved', resolved_at = now() - interval '1 min', merged_into = $2,
+				acked_at = now() - interval '5 min', acked_by = $3 WHERE id = $1`, i2, i3, core.LocalActor().ID)
 			snap := func() string {
-				return storetest.QueryString(t, db.SuperURL, `SELECT (SELECT i.status || ' ' || i.resolved_at::text || ' ' || coalesce(i.merged_into::text, 'null')
+				return storetest.QueryString(t, db.SuperURL, `SELECT (SELECT i.status || ' ' || i.resolved_at::text || ' ' || coalesce(i.merged_into::text, 'null') || ' ' ||
+					coalesce(i.acked_at::text, 'unacked') || ' ' || coalesce(i.acked_by::text, 'nobody')
 					FROM incidents i WHERE i.id = $1) || '|' || (SELECT coalesce(string_agg(a::text, ';' ORDER BY a.rule_id), '') FROM incident_alerts a
 					WHERE a.incident_id = $1)`, i2)
 			}
@@ -125,6 +128,9 @@ func TestMergeGuard(t *testing.T) {
 			}
 			for _, stmt := range []string{
 				"UPDATE incidents SET status = 'open', resolved_at = NULL WHERE id = $1",
+				// A previous release's upsert reopening it, and its ClearIncidentAcks.
+				"UPDATE incidents SET status = 'open', resolved_at = NULL, acked_at = NULL, acked_by = NULL WHERE id = $1",
+				"UPDATE incidents SET acked_at = NULL, acked_by = NULL WHERE id = $1 AND acked_at IS NOT NULL",
 				"UPDATE incidents SET merged_into = NULL WHERE id = $1",
 				"UPDATE incident_alerts SET active = true, left_at = NULL WHERE incident_id = $1",
 				`INSERT INTO incident_alerts (org_id, incident_id, rule_id, labels_hash, joined_at, last_enter_at, active)

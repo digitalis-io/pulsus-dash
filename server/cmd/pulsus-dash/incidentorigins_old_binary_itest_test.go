@@ -22,8 +22,9 @@ const incidentOriginsMigration = 35
 // TestIncidentOriginsOldBinary (T11-015, #693 §3.1, §8): this release merges INC-2 {B left, C}
 // into INC-1 {A}; B fires again within 15 minutes of the merge and the previous release (which
 // knows no merge and re-enters B into INC-2, its tie with INC-1 on B's leave) leads the grouper's
-// pass: its /readyz answers 200, the guard keeps INC-2 resolved and merged with B as the merge
-// left it, and a result row it never reads is untouched.
+// pass: its /readyz answers 200, the guard keeps INC-2 resolved, merged and acked with B as the
+// merge left it (code review r1 #1: neither its upsert's reopen nor its ClearIncidentAcks clears
+// the ack), and a result row it never reads is untouched.
 func TestIncidentOriginsOldBinary(t *testing.T) {
 	bin := oldBinary(t)
 	if oldSchema(t) >= incidentOriginsMigration {
@@ -78,17 +79,20 @@ func TestIncidentOriginsOldBinary(t *testing.T) {
 			i1, i2 := id(1), id(2)
 			incidentstest.WriteOrigin(t, db.SuperURL, org, i1, "u", "e1", []string{"e2"}, t0.Add(8*time.Minute))
 			incidentstest.WriteOrigin(t, db.SuperURL, org, i2, "u", "e1", []string{"e2"}, t0.Add(9*time.Minute))
+			// INC-2 is acked before the merge; the merge keeps the ack.
+			storetest.Exec(t, db.SuperURL, "UPDATE incidents SET acked_at = $2, acked_by = $3 WHERE id = $1", i2, t0.Add(5*time.Minute), core.LocalActor().ID)
 			pass()
 			clk.Set(t0.Add(12 * time.Minute))
 			pass()
 			snap := func() string {
 				return storetest.QueryString(t, db.SuperURL, `SELECT i.status || '|' || i.resolved_at::text || '|' || coalesce(i.merged_into::text, '') || '|' ||
+					coalesce(i.acked_at::text, 'unacked') || '|' || coalesce(i.acked_by::text, 'nobody') || '|' ||
 					(SELECT string_agg(a.rule_id::text || ' ' || a.active::text || ' ' || coalesce(a.left_at::text, ''), ';' ORDER BY a.rule_id)
 					 FROM incident_alerts a WHERE a.incident_id = i.id) FROM incidents i WHERE i.id = $1`, i2)
 			}
 			before := snap()
-			if !strings.HasPrefix(before, "resolved|") || !strings.Contains(before, "|"+i1.String()+"|") {
-				t.Fatalf("INC-2 after the merge: %s, want resolved and merged into INC-1", before)
+			if !strings.HasPrefix(before, "resolved|") || !strings.Contains(before, "|"+i1.String()+"|") || !strings.Contains(before, "|"+core.LocalActor().ID.String()+"|") {
+				t.Fatalf("INC-2 after the merge: %s, want resolved, merged into INC-1 and acked", before)
 			}
 			unread := incidentstest.WriteOrigin(t, db.SuperURL, org, i1, "u2", "e1", []string{"e2"}, t0.Add(13*time.Minute))
 			results := func() string {
