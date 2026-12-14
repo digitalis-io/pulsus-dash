@@ -78,9 +78,14 @@ function preview(integrations: PreviewIntegration[], renderedAt = 0): AlertNotif
   };
 }
 
-function show(api: StubApi, head: AlertRule | null, dirty = false) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+function tree(
+  api: StubApi,
+  qc: QueryClient,
+  head: AlertRule | null,
+  dirty: boolean,
+  firings: PreviewFiringChoice[],
+) {
+  return (
     <ApiContext.Provider value={api}>
       <QueryClientProvider client={qc}>
         <TimeZoneContext.Provider value="UTC">
@@ -89,13 +94,26 @@ function show(api: StubApi, head: AlertRule | null, dirty = false) {
             dirty={dirty}
             draft={draft}
             meta={meta}
-            backtest={[firing]}
+            backtest={firings}
             onClose={() => undefined}
           />
         </TimeZoneContext.Provider>
       </QueryClientProvider>
-    </ApiContext.Provider>,
+    </ApiContext.Provider>
   );
+}
+
+function show(
+  api: StubApi,
+  head: AlertRule | null,
+  dirty = false,
+  firings: PreviewFiringChoice[] = [firing],
+) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const r = render(tree(api, qc, head, dirty, firings));
+  return (next: PreviewFiringChoice[]) => {
+    r.rerender(tree(api, qc, head, dirty, next));
+  };
 }
 
 const head = { uid: 'checkout-5xx' } as AlertRule;
@@ -173,5 +191,82 @@ describe('NotificationPreviewDrawer (#709 §4.3)', () => {
     show(api, head);
     await userEvent.click(await screen.findByRole('button', { name: 'Load' }));
     expect(await screen.findByText('Rendered separately at 00:31:05')).toBeTruthy();
+  });
+
+  // Review r1 #3: a loaded deferred entry belongs to its preview's request.
+  it('drawer drops a loaded deferred entry when the firing changes', async () => {
+    const api = new StubApi();
+    const other: PreviewFiringChoice = {
+      kind: 'backtest',
+      labels: { instance: 'b' },
+      startMs: 2000,
+      endMs: null,
+    };
+    vi.spyOn(api, 'previewNotification')
+      .mockResolvedValueOnce(preview([entry({ uid: 'w3', status: 'deferred', payload: null })]))
+      .mockResolvedValueOnce(
+        preview(
+          [entry({ uid: 'w3', payload: { kind: 'webhook', raw: '{"old":1}' } })],
+          Date.UTC(2026, 0, 1, 0, 31, 5),
+        ),
+      )
+      .mockResolvedValueOnce(preview([entry({ uid: 'w3', status: 'deferred', payload: null })]));
+    const change = show(api, head);
+    await userEvent.click(await screen.findByRole('button', { name: 'Load' }));
+    expect(await screen.findByText('Rendered separately at 00:31:05')).toBeTruthy();
+    change([other]);
+    expect(await screen.findByRole('button', { name: 'Load' })).toBeTruthy();
+    expect(screen.queryByText('Rendered separately at 00:31:05')).toBeNull();
+    expect(screen.queryByText(/"old"/)).toBeNull();
+  });
+
+  it('drawer ignores a deferred load that answers after the firing changed', async () => {
+    const api = new StubApi();
+    const other: PreviewFiringChoice = {
+      kind: 'backtest',
+      labels: { instance: 'b' },
+      startMs: 2000,
+      endMs: null,
+    };
+    let answer: (v: AlertNotificationPreview) => void = () => undefined;
+    const late = new Promise<AlertNotificationPreview>((resolve) => {
+      answer = resolve;
+    });
+    vi.spyOn(api, 'previewNotification')
+      .mockResolvedValueOnce(preview([entry({ uid: 'w3', status: 'deferred', payload: null })]))
+      .mockReturnValueOnce(late)
+      .mockResolvedValueOnce(preview([entry({ uid: 'w3', status: 'deferred', payload: null })]));
+    const change = show(api, head);
+    await userEvent.click(await screen.findByRole('button', { name: 'Load' }));
+    change([other]);
+    await waitFor(() => {
+      expect(api.previewNotification).toHaveBeenCalledTimes(3);
+    });
+    answer(
+      preview(
+        [entry({ uid: 'w3', payload: { kind: 'webhook', raw: '{"old":1}' } })],
+        Date.UTC(2026, 0, 1, 0, 31, 5),
+      ),
+    );
+    expect(await screen.findByRole('button', { name: 'Load' })).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText('Rendered separately at 00:31:05')).toBeNull();
+    expect(screen.queryByText(/"old"/)).toBeNull();
+  });
+
+  // Review r1 #4: no request, no stale preview.
+  it('drawer clears the preview when no firing is left', async () => {
+    const api = new StubApi();
+    vi.spyOn(api, 'previewNotification').mockResolvedValue(
+      preview([entry({ uid: 'w1', payload: { kind: 'webhook', raw: '{"shown":1}' } })]),
+    );
+    const change = show(api, head);
+    expect(await screen.findByText(/"shown"/)).toBeTruthy();
+    change([]);
+    await waitFor(() => {
+      expect(screen.queryByText(/"shown"/)).toBeNull();
+    });
+    expect(screen.queryByText('Updating…')).toBeNull();
+    expect(screen.getByText('The backtest has no firing to preview yet')).toBeTruthy();
   });
 });

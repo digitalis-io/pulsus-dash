@@ -336,10 +336,34 @@ func TestPreviewDigestWithheld(t *testing.T) {
 			ms[1] = firing(r2, map[string]string{"team": "payments", "instance": "c"}, clock.Add(-9*time.Minute))
 		})
 		e.az.only(d.R.ID)
-		w1 := e.post(t, savedJob(d.R.UID, d.job)).ok(t).integration(t, "p", "w1")
+		a := e.post(t, savedJob(d.R.UID, d.job))
+		w1 := a.ok(t).integration(t, "p", "w1")
 		if w1.Status != "withheld" || w1.Withheld != 1 || w1.Payload != nil || w1.Size != nil || w1.Sha256 != nil {
 			t.Fatalf("w1 %+v", w1)
 		}
+		// Review r1 #1: no hash or comparison of the protected body either.
+		hash, _ := e.storedHash(t, d.job)
+		if w1.Stored != nil || bytes.Contains(a.raw, []byte(hash)) || bytes.Contains(a.raw, []byte(`"matches"`)) {
+			t.Errorf("withheld entry carries stored metadata: %+v", w1.Stored)
+		}
+	})
+}
+
+// TestPreviewDigestRemainderRule (review r1 #2): a rule whose alert is only in a digest's unsent
+// remainder did not send the job: the unknown job's 404.
+func TestPreviewDigestRemainderRule(t *testing.T) {
+	each(t, func(t *testing.T, c storetest.Cluster) {
+		e := newEnv(t, c, envOpts{})
+		var r2 rule
+		d := newD(t, e, func(r rule, ms []notify.Notification) {
+			r2 = e.rule(t, "other", "payments", "SEV3", nil, nil)
+			ms[4] = firing(r2, map[string]string{"team": "payments", "instance": "f"}, clock.Add(-6*time.Minute))
+		})
+		if a := e.post(t, savedJob(r2.UID, d.job)); a.status != http.StatusNotFound || a.field() != "/firing/job preview.firing.job.notFound" {
+			t.Fatalf("%d %s", a.status, a.raw)
+		}
+		// The rule of the sent prefix still previews it.
+		e.post(t, savedJob(d.R.UID, d.job)).ok(t)
 	})
 }
 
@@ -531,6 +555,31 @@ func TestPreviewDeferredPairs(t *testing.T) {
 	})
 }
 
+// TestPreviewDeferredLaterRoute (review r1 #5): a deferred fetch of a later routed target answers
+// that target's own route id and path.
+func TestPreviewDeferredLaterRoute(t *testing.T) {
+	each(t, func(t *testing.T, c storetest.Cluster) {
+		e := newEnv(t, c, envOpts{})
+		r := pqSetup(t, e)
+		req := savedBacktest(r.UID, map[string]string{"instance": "a"})
+		all := e.post(t, req).ok(t)
+		var want pvTarget
+		for _, tg := range all.Targets {
+			if tg.ContactPoint != nil && tg.ContactPoint.UID == "q" {
+				want = tg
+			}
+		}
+		if want.RouteID == nil || all.Targets[0].ContactPoint.UID == "q" {
+			t.Fatalf("q is not a later target: %+v", all.Targets)
+		}
+		got := e.post(t, withIntegration(req, "q", "s1")).ok(t)
+		if len(got.Targets) != 1 || got.Targets[0].RouteID == nil || *got.Targets[0].RouteID != *want.RouteID ||
+			!slices.Equal(got.Targets[0].RoutePath, want.RoutePath) {
+			t.Fatalf("fetch route %v %v, want %v %v", got.Targets[0].RouteID, got.Targets[0].RoutePath, *want.RouteID, want.RoutePath)
+		}
+	})
+}
+
 // TestPreviewDeferredRouteChanged (r3 #4): a pair the first answer listed is refused once the
 // routing no longer reaches it.
 func TestPreviewDeferredRouteChanged(t *testing.T) {
@@ -657,7 +706,8 @@ func TestPreviewDiagnosticsPolicyError(t *testing.T) {
 		f := newF(t, e)
 		e.setText(t, "p", `{{index .Alerts 99}}`)
 		w1 := e.post(t, savedBacktest(f.R.UID, map[string]string{"instance": "a"})).ok(t).integration(t, "p", "w1")
-		if len(w1.Errors) != 1 || w1.Errors[0].Template != "text" || w1.Errors[0].Code != "exec" || w1.Errors[0].Message != nil {
+		if len(w1.Errors) != 1 || w1.Errors[0].Template != "text" || w1.Errors[0].Code != "exec" || w1.Errors[0].Message != nil ||
+			w1.Errors[0].Line != nil || w1.Errors[0].Col != nil {
 			t.Fatalf("w1 errors %+v", w1.Errors)
 		}
 	})
