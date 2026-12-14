@@ -115,7 +115,10 @@ The read is one READ ONLY snapshot with a 10 s statement timeout (`history.Servi
    If it does, the answer is `422 alerts.stateAt.outOfRetention` with `hint.oldest`, the oldest `t`
    answerable now.
 2. The rules visible at `t` (`RulesAt`, metadata only) go through the read filter. If none is
-   readable, the answer is an empty `200`.
+   readable, the answer is an empty `200`. A rule is not visible while it was deleted: its
+   `deleted_at`, or a past deletion its restore recorded in `alert_rule_deletions`. A rule that the
+   previous release restored after `t` has no recorded deletion, so a read before its restore
+   answers `ruleGap` when it is readable.
 3. Completeness is checked in this order, each failure a `422 alerts.stateAt.incomplete` with
    `hint.reason`:
    - `beforeCoverage`: the organisation's replay coverage starts after the window's start.

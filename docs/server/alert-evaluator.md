@@ -253,7 +253,7 @@ that time. The leader writes what keeps every live instance's opening row and it
 evidence inside that window (T16 §4.3).
 
 **Row timers.** Every transition the leader writes carries `state_since`, `fired_at` and
-`resolved_at` as the same tick upserts them on the instance. The opening row therefore holds the
+`resolved_at` as the same tick upserts them on the instance, and the instance's `entity_id`. The opening row therefore holds the
 instance's timers, not the next tick's.
 
 **Tracking.** Each instance keeps two values in memory and on its row:
@@ -268,7 +268,7 @@ A restore reads both. A `NULL` reads as 0 and as no time: a row the previous rel
 | Reason | When |
 |---|---|
 | `rule` | `history_version` differs from the rule's version and the tick wrote no History row for the instance: a new version (a relabel among them), or a restored row of the previous release |
-| `interval` | 24 h or more since `carry_since`, at the instance's checkpoint tick |
+| `interval` | 24 h or more since `carry_since`, at the instance's checkpoint tick; from 24 h 5 min, at any tick (its checkpoint ticks were missed) |
 
 A carry is the instance as the tick upserts it: state, `state_since`, flags (bits 1–4), data status,
 the three timers, the head's severity, labels and binding. Its id is SHA-256 of `"c1" ‖ org ‖ rule
