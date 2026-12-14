@@ -206,3 +206,10 @@ WHERE org_id = sqlc.arg(org_id) AND job_id = sqlc.arg(job_id) AND attempt = 0 AN
 UPDATE notification_deliveries SET error = sqlc.arg(error)
 WHERE org_id = sqlc.arg(org_id) AND job_id = sqlc.arg(job_id) AND attempt = 0 AND status = 'retrying'
   AND error_class = 'redaction_unavailable';
+
+-- DeliveryJobForPreview is a job as the notification preview reads it (#709): read only, its
+-- stored payload and body hash (the body's bytes only for its size).
+-- name: DeliveryJobForPreview :one
+SELECT id, idem_key, contact_point_id, integration_uid, integration_idx, integration_kind, kind, payload::text AS payload,
+  octet_length(body)::bigint AS body_size, body_hash, template_fallback, (body IS NOT NULL)::boolean AS has_body
+FROM delivery_jobs WHERE org_id = $1 AND id = $2;
