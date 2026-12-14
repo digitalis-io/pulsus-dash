@@ -378,3 +378,45 @@ func TestGrouperN1PruneGap(t *testing.T) {
 		})
 	}
 }
+
+// TestGrouperN1PruneGapNoCursor (code review r2): an organisation first visited before any
+// transition has no cursor event time; the grouper's first visit (created_at) is the reference
+// instead. A previous release then leads for 8 days and prunes A's firing and normal, which the
+// grouper never read: the next visit marks itself failed and recovers, and the history over the
+// period is unavailable.
+func TestGrouperN1PruneGapNoCursor(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newGEnv(t, c)
+			now := time.Now().UTC().Truncate(time.Millisecond)
+			base := now.Add(-9 * 24 * time.Hour)
+			ra := e.rule(t, "a")
+			g := e.grouper(t, 0)
+			e.clock.Set(base)
+			e.work(t, g)
+			if got := e.q(t, "SELECT coalesce(cursor_at::text, 'null') FROM incident_grouper_state WHERE org_id = $1", uuid.UUID(e.org)); got != "null" {
+				t.Fatalf("cursor_at after an empty visit %s, want null", got)
+			}
+			// The first and last visit 8 days ago, then the previous release leads: A fires and
+			// resolves, its events consumed and pruned (the transition rows stay).
+			storetest.Exec(t, e.tdb.SuperURL, `DO $$ BEGIN
+				UPDATE incident_grouper_state SET updated_at = now() - interval '8 days';
+				IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'incident_grouper_state' AND column_name = 'created_at') THEN
+					EXECUTE 'UPDATE incident_grouper_state SET created_at = now() - interval ''8 days''';
+				END IF; END $$`)
+			e.transition(t, e.org, ra, "normal", "firing", base.Add(24*time.Hour))
+			e.transition(t, e.org, ra, "firing", "normal", base.Add(25*time.Hour))
+			incidentstest.Instance(t, e.tdb.SuperURL, e.org, ra, 1, "normal", "e1", base.Add(25*time.Hour))
+			r := now.Add(time.Minute)
+			e.clock.Set(r)
+			e.work(t, g)
+			if got := e.q(t, "SELECT (gap_until = $2 AND failed_at IS NULL)::text FROM incident_grouper_state WHERE org_id = $1", uuid.UUID(e.org), r); got != "true" {
+				t.Errorf("gap_until %s, want the recovery at %v", e.q(t, "SELECT coalesce(gap_until::text, 'null') FROM incident_grouper_state WHERE org_id = $1", uuid.UUID(e.org)), r)
+			}
+			h, err := NewSource(e.db).History(itestCtx(t), rcOf(e.org), core.IncidentQuery{Entities: []string{"e1"}, FromMs: ms(base), ToMs: ms(now)})
+			if err != nil || h.Available {
+				t.Errorf("history over the N-1 period: %+v %v, want unavailable", h, err)
+			}
+		})
+	}
+}
