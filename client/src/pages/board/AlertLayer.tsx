@@ -129,6 +129,10 @@ const keyOf = (s: LaneSpan): string => `${paintOf(s.state)}|${s.health}`;
 interface Option {
   readonly id: string;
   readonly lane: number;
+  /** Its index in the lane's model (the fold's label 0): stable across pans and zooms. */
+  readonly key: number;
+  /** Its span's start (the fold's label: −∞): where a pan moves an active option it hid. */
+  readonly t: number;
   readonly span: LaneSpan | null;
   readonly label: string;
 }
@@ -302,30 +306,46 @@ function Lanes(p: AlertLayerProps): JSX.Element {
     () => model.lanes.map((l) => [...new Set(l.spans.map(keyOf))]),
     [model.lanes],
   );
+  // The options: the spans drawn in the summary's window (and the fold's label), each with an id
+  // of this chart's own (a board panel and its full screen show the same panel).
+  const { fromMs, toMs } = summary;
   const options = useMemo((): Option[][] => {
     const hm = (t: number): string => formatHourMinute(t, tz);
     return model.lanes.map((l, lane) => {
       const own: Option[] = [];
+      const base = l.id === 'fold' ? 1 : 0;
+      const id = (key: number): string => `alrt-${uid}-${panelId}-${String(lane)}-${String(key)}`;
       if (l.id === 'fold') {
         own.push({
-          id: `alrt-${panelId}-${String(lane)}-0`,
+          id: id(0),
           lane,
+          key: 0,
+          t: -Infinity,
           span: null,
           label: ta('alerts.lane.fold', { n: l.folded, titles: l.foldTitles.join(', ') }),
         });
       }
-      for (const s of l.spans) {
+      l.spans.forEach((s, k) => {
+        if (!((s.toMs ?? Infinity) > fromMs && s.fromMs < toMs)) return;
         own.push({
-          id: `alrt-${panelId}-${String(lane)}-${String(own.length)}`,
+          id: id(base + k),
           lane,
+          key: base + k,
+          t: s.fromMs,
           span: s,
           label: spanLabel(s, hm),
         });
-      }
+      });
       return own;
     });
-  }, [model.lanes, panelId, tz]);
-  const [active, setActive] = useState<{ readonly lane: number; readonly i: number } | null>(null);
+  }, [model.lanes, panelId, tz, uid, fromMs, toMs]);
+  // The active option by its stable key; after a pan or zoom that hid it, the nearest drawn one
+  // of its lane (else the first drawn one).
+  const [active, setActive] = useState<{
+    readonly lane: number;
+    readonly key: number;
+    readonly t: number;
+  } | null>(null);
   const [hover, setHover] = useState<LaneSpan | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const marksRef = useRef<SVGSVGElement>(null);
@@ -337,7 +357,12 @@ function Lanes(p: AlertLayerProps): JSX.Element {
   const cueBoxes = useRef<CueBox[]>([]);
   const rows = model.lanes.length;
   const listed = options.some((os) => os.length > 0);
-  const activeOpt = active === null ? null : (options[active.lane]?.[active.i] ?? null);
+  const cur = resolve(options, active);
+  const activeOpt = cur === null ? null : (options[cur.lane]?.[cur.i] ?? null);
+  const choose = (lane: number, i: number): void => {
+    const o = options[lane]?.[i];
+    if (o !== undefined) setActive({ lane, key: o.key, t: o.t });
+  };
 
   useLayoutEffect(() => {
     performance.mark('alert-layer:start');
@@ -444,16 +469,16 @@ function Lanes(p: AlertLayerProps): JSX.Element {
       setActive(null);
       return;
     }
-    const cur = active ?? firstOf(options);
-    if (cur === null) return;
-    const lane = options[cur.lane] ?? [];
+    const at = cur ?? firstOf(options);
+    if (at === null) return;
+    const lane = options[at.lane] ?? [];
     switch (e.key) {
       case 'ArrowRight':
       case 'ArrowLeft': {
         e.preventDefault();
         e.stopPropagation();
-        const step = active === null ? 0 : e.key === 'ArrowRight' ? 1 : -1;
-        setActive({ lane: cur.lane, i: Math.min(lane.length - 1, Math.max(0, cur.i + step)) });
+        const step = cur === null ? 0 : e.key === 'ArrowRight' ? 1 : -1;
+        choose(at.lane, Math.min(lane.length - 1, Math.max(0, at.i + step)));
         return;
       }
       case 'ArrowDown':
@@ -461,21 +486,21 @@ function Lanes(p: AlertLayerProps): JSX.Element {
         e.preventDefault();
         e.stopPropagation();
         const dir = e.key === 'ArrowDown' ? 1 : -1;
-        const at = lane[cur.i]?.span?.fromMs ?? -Infinity;
-        for (let k = cur.lane + dir; k >= 0 && k < options.length; k += dir) {
+        const t = lane[at.i]?.span?.fromMs ?? -Infinity;
+        for (let k = at.lane + dir; k >= 0 && k < options.length; k += dir) {
           const os = options[k] ?? [];
           if (os.length === 0) continue;
-          setActive({ lane: k, i: nearest(os, at) });
+          choose(k, nearest(os, t));
           return;
         }
-        setActive(cur);
+        choose(at.lane, at.i);
         return;
       }
       case 'Enter': {
-        const o = lane[cur.i];
+        const o = lane[at.i];
         if (o === undefined) return;
         e.preventDefault();
-        setActive(cur);
+        choose(at.lane, at.i);
         onOpenRule(o.span?.rule ?? null);
         return;
       }
@@ -587,7 +612,9 @@ function Lanes(p: AlertLayerProps): JSX.Element {
           aria-label={ta('alerts.lane.listbox')}
           {...(activeOpt === null ? {} : { 'aria-activedescendant': activeOpt.id })}
           onFocus={() => {
-            if (active === null) setActive(firstOf(options));
+            if (cur !== null) return;
+            const f = firstOf(options);
+            if (f !== null) choose(f.lane, f.i);
           }}
           onKeyDown={onKeyDown}
           onPointerMove={onPointerMove}
@@ -731,6 +758,19 @@ function placeCues(
     }),
   );
   return boxes;
+}
+
+/** The position of `active` among the drawn options, reconciled after a pan or zoom. */
+function resolve(
+  options: readonly (readonly Option[])[],
+  active: { readonly lane: number; readonly key: number; readonly t: number } | null,
+): { readonly lane: number; readonly i: number } | null {
+  if (active === null) return null;
+  const os = options[active.lane] ?? [];
+  const i = os.findIndex((o) => o.key === active.key);
+  if (i >= 0) return { lane: active.lane, i };
+  if (os.length > 0) return { lane: active.lane, i: nearest(os, active.t) };
+  return firstOf(options);
 }
 
 /** The first option of the first lane that has one. */

@@ -710,10 +710,11 @@ model, so no `alerts` in the spec (no tint, areas or lane band; the plot takes i
 layer, and the legend in its own order.
 
 **Opening the list at a rule.** A chip, a lane span's Enter or **+n more** calls `onOpenRule(uid |
-null)`: the panel remembers the focused element, closes full screen if it is open, and opens the
-header's list with `focusRule` set; `AlertRuleRows` focuses that rule's row (`tabIndex=-1`) a frame
-after the dialog's own first focus. Closing the list puts focus back on the remembered element (the
-lane listbox keeps its active option).
+null)`. On the board the panel remembers the focused element and opens the header's list with
+`focusRule` set; at full screen the same list opens over the dialog (`PanelFullScreen`'s `over`),
+anchored at the chip or timeline that opened it, and full screen stays open. `AlertRuleRows`
+focuses that rule's row (`tabIndex=-1`) a frame after the dialog's own first focus. Closing the
+list puts focus back on the opener; the timeline keeps its active option.
 
 ## Authoring on the chart (#527 part A)
 

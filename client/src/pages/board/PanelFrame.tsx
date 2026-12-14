@@ -38,7 +38,7 @@ import type { DataPanelSpec, PanelSpec } from '../../api/types';
 import { BoardEventsContext } from '../../boards/boardEvents';
 import { usePanelAlerts } from '../../alerts/boardAlerts';
 import { ta } from '../../alerts/t';
-import { PanelAlertsTool } from './PanelAlerts';
+import { PanelAlertsList, PanelAlertsTool } from './PanelAlerts';
 import { AlertWindowPanelContext } from '../../alerts/authoring';
 import { PanelAlertMenuItems, PanelAlertMount } from './PanelAlertAuthoring';
 import { useReportHealth } from '../../boards/boardHealth';
@@ -1303,7 +1303,6 @@ const DataPanelFrame = forwardRef<
     const at = document.activeElement;
     returnTo.current = at instanceof HTMLElement ? at : null;
     setFocusRule(uid);
-    setFull(false);
     setAlertsOpen(true);
   }, []);
   const onAlertsOpenChange = useCallback((open: boolean): void => {
@@ -1327,6 +1326,32 @@ const DataPanelFrame = forwardRef<
   const chartAlerts = useMemo(
     () => (alertModel === null ? undefined : { model: alertModel, panelId: panel.id, onOpenRule }),
     [alertModel, panel.id, onOpenRule],
+  );
+  // At full screen the list opens over the dialog, anchored at its opener (the chip or the
+  // timeline), which keeps focus and its active option when the list closes.
+  const [fullList, setFullList] = useState<{ readonly focusRule: string | null } | null>(null);
+  const fullAnchor = useRef<HTMLElement | null>(null);
+  const onOpenRuleFull = useCallback((uid: string | null): void => {
+    const at = document.activeElement;
+    fullAnchor.current = at instanceof HTMLElement && at !== document.body ? at : null;
+    setFullList({ focusRule: uid });
+  }, []);
+  const onFullListChange = useCallback((open: boolean): void => {
+    if (open) return;
+    setFullList(null);
+    const el = fullAnchor.current;
+    if (el?.isConnected === true) {
+      requestAnimationFrame(() => {
+        el.focus({ preventScroll: true });
+      });
+    }
+  }, []);
+  const fullAlerts = useMemo(
+    () =>
+      alertModel === null
+        ? undefined
+        : { model: alertModel, panelId: panel.id, onOpenRule: onOpenRuleFull },
+    [alertModel, panel.id, onOpenRuleFull],
   );
   const onNarrow = useCallback(() => {
     dispatch({ type: 'zoom', dir: 'in' });
@@ -1665,7 +1690,20 @@ const DataPanelFrame = forwardRef<
         category={fullCategory}
         geo={geo}
         table={{ ...tableBody, inspectorSource: false }}
-        alerts={chartAlerts}
+        alerts={fullAlerts}
+        over={
+          fullList === null ? null : (
+            <PanelAlertsList
+              panelId={panel.id}
+              title={title}
+              rules={alertRules}
+              isOpen
+              onOpenChange={onFullListChange}
+              triggerRef={fullAnchor}
+              focusRule={fullList.focusRule}
+            />
+          )
+        }
         origin={() => panelCard(document, panel.id)}
         onClose={() => {
           setFull(false);
