@@ -78,6 +78,36 @@ answer was an error), `late`, `missed` and `dur_sum_ms`, and keeps the largest `
 row lives 30 days. The range's `reason` is `queryRunning` when the rule was held back because its
 previous query had not returned, and `notRun` otherwise.
 
+### The frontier and the floor (#694)
+
+At the end of every pass of a term the evaluator publishes its **progress** (`Evaluator.Progress`,
+safe from any goroutine, absent until the term's rules are loaded): the term token, the pass time
+and, per organisation with rules, a **frontier** F and whether the pass committed transition events
+of that organisation. F is the earliest of the pass time and, over the organisation's rules (the
+heartbeat rule excluded): the tick of a job in flight (dispatched, its result not yet committed or
+dropped), the due tick, and the newest grid tick of a rule not yet loaded; floored to the
+microsecond. Every transition event timed strictly before F is committed: a rule's ticks before
+its job in flight or its due tick are, and a rule not due ticks next after the pass time. The
+[incident grouper](incidents.md#the-frontier-694) folds the events before F at once and persists
+the frontier it used.
+
+Rules created, resumed, rescheduled, restored or reloaded after a publish could tick below F. So
+per organisation the term keeps a **floor**: the highest frontier it published, raised by the
+grouper's persisted one (`incident_grouper_state.frontier`, read at the term's load and at every
+rule reload). A due tick below the floor runs at the floor's next whole millisecond instead:
+
+| Due tick | Last evaluated tick | Dispatched |
+|---|---|---|
+| at or after the floor | any | the due tick |
+| before the floor | none, or off the grid | the floor rounded up to the millisecond; nothing missed |
+| before the floor | on the grid | the same; the grid ticks after the last one up to the due tick are missed (`notRun`) |
+| before the floor | at or after the rounded floor | nothing |
+
+A floor after the pass time dispatches nothing until it is reached. The clamped tick is off the
+grid, so the next tick realigns (the off-grid rule above). Worked example: interval 1 min, offset
+0, the newest grid tick 10:00:00, the floor 10:00:40.500250; a rule last evaluated at 09:59:00 runs
+at 10:00:40.501 with 10:00:00 missed, and its next tick is 10:01:00.
+
 ## Queries and the deadline
 
 ```go
@@ -391,5 +421,9 @@ The itests (`make itest`, PostgreSQL 15 and 16) are:
 - with the production source over a strict fake PulsusDB: `itest:rule-query-exec`,
   `itest:alerting-no-ingest` and `TestPanelRuleEqualsQueryRule`
   ([alert query source](alert-query-source.md#code-and-tests)).
+
+The frontier (#694): `TestProgressFrontier` and `TestDueTickFloor` (unit); `TestFrontierLifecycle`
+in `cmd/pulsus-dash` (a rule created, resumed, rescheduled, restored, or created after a recovery
+and a takeover never ticks below the persisted frontier).
 
 `chaos:leader-kill` and `bench:leader-capacity` are #591.

@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.43-rc · 2026-12-14 |
+| **Version** | 1.44-rc · 2026-12-14 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
-| **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md) |
+| **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
 
 ## 0. Applicability under ADR-0015 and ADR-0014 (2026-11-19)
@@ -139,7 +139,7 @@ SCN-007).
 | [ALR-071](../product/07-alerting.md#alr-071--policy-tree-editor-with-traffic-sankey) | §4.8 Sankey over `notification_deliveries` route paths | `itest:sankey-vs-deliveries` |
 | [ALR-072](../product/07-alerting.md#alr-072--routing-simulator) | §4.8 simulator on the dispatcher's compiled tree ([ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md)); silences, mute timings, maintenance later | `itest:routing-simulator-parity` |
 | [ALR-073](../product/07-alerting.md#alr-073--route-to-the-owner-of-the-origin-entity) | §4.8 `owner_of_origin` | `itest:route-owner-of-origin` |
-| [ALR-074](../product/07-alerting.md#alr-074--grouping-and-timing) | §4.8 label grouping and route timings ([ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md)); `group_by: Incident`; T16-025 | `itest:routing-parity`; `e2e:one-page-per-incident` |
+| [ALR-074](../product/07-alerting.md#alr-074--grouping-and-timing) | §4.8 label grouping and route timings ([ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md)); `group_by: Incident` (§4.8.1, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)); T16-025 | `itest:routing-parity`; `itest:incident-routing`; `e2e:one-page-per-incident` |
 | [ALR-075](../product/07-alerting.md#alr-075--escalation-chains) | §4.8 escalation chains; delegation | `itest:escalation-chain` |
 | [ALR-076](../product/07-alerting.md#alr-076--mute-timings) | §4.8 mute timings; decision row "muted (…)" | `itest:mute-timing-status` |
 | [ALR-077](../product/07-alerting.md#alr-077--silences-with-preview-reason-and-audit) | §4.8 silences: preview, reason, nudge, audit | `itest:silence-reason-audit` |
@@ -175,7 +175,7 @@ SCN-007).
 | [ENT-017](../product/11-enterprise.md#ent-017--append-only-audit-log) | §4.13, §4.15 every ack, silence and callback action audited | `itest:audit-alert-actions` |
 | [ENT-029](../product/11-enterprise.md#ent-029--high-availability) | §4.2 one fenced leader lease ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)), takeover ≤ 20 s, T16-006, T16-037; §4.8 idempotent outbox and nflog, T16-013, T16-038, T16-040 ([ADR-0076](../adr/0076-notification-episodes-and-lineages.md)) | `chaos:leader-kill` (no missed interval, no duplicate page); `itest:alert-ha-failover`; `itest:dispatch-webhook`; `itest:lease-fencing`; `chaos:pg-failover`; `chaos:leader-paging` |
 | [PRF-041](../product/09-performance-contract.md#prf-041--push-handler-wall-time) | §4.10 PWA push payload pre-rendered as a binary envelope | `bench:push-handler` (with T20 (draft)) |
-| [SCN-006](../product/13-core-flow-storyboard.md#scn-006--one-incident-not-14-alerts) | §4.6 grouping before routing | `e2e:storyboard-f0` (INC-2041 with 14 alerts at 12:23:00) |
+| [SCN-006](../product/13-core-flow-storyboard.md#scn-006--one-incident-not-14-alerts) | §4.6 grouping before routing; §4.8.1 one group per incident | `e2e:storyboard-f0` (INC-2041 with 14 alerts at 12:23:00); `e2e:one-page-per-incident` |
 | [SCN-007](../product/13-core-flow-storyboard.md#scn-007--the-page-answers-how-bad-where-what-changed) | §4.8 page deadline, §4.11 default template | `e2e:storyboard-f0` (page ≤ 15 s after first firing) |
 | [SCN-011](../product/13-core-flow-storyboard.md#scn-011--sam-acks) | §4.15 ack fan-out | `e2e:ack-propagation` |
 
@@ -779,9 +779,9 @@ one.
 #### 4.6.1 As built (#678)
 
 The grouper (`internal/alerting/incidents`) is a leader step after the evaluator and before the
-dispatcher, with or without delivery (T16-006). It stores incidents (T11 §4.5) and feeds the
-backtest (§4.5.1); routing by incident, merges, roles, the feed's rows and human merge and split are
-not built (follow-ups of #678).
+dispatcher, with or without delivery (T16-006). It stores incidents (T11 §4.5), feeds the backtest
+(§4.5.1) and, since #694, routing by incident (§4.8.1); merges, roles, the feed's rows, human merge
+and split, and owner-of-origin routing (#703) are not built.
 
 **Score as built.** `origin` is false (T15 is not built) and `hops` is a seam answering 0 for the
 same entity and "no path" otherwise. The time term is `at ∈ [start − 10 min, last onset + 10 min]`
@@ -808,6 +808,33 @@ An event at or before the committed watermark is **late**: folded on its own, fi
 open an open incident but never touches a resolved one, and only the open incidents decide it (a
 late Enter inside a closed interval of a resolved incident is decided afresh), so the result does
 not depend on which resolved incidents the visit's other events loaded.
+
+**The frontier and the floor (#694, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)).**
+At the end of each pass the evaluator publishes, for its term and per organisation, a frontier F:
+the earliest of the pass time and, over the organisation's rules but the heartbeat, the tick of a
+job dispatched or uncommitted, the due tick, and the newest grid tick of a rule not yet loaded,
+floored to the microsecond; F is exclusive (an event at exactly F may be in flight). An event is
+settled when it is at or before the watermark w or strictly before the frontier f; a fresh settled
+event is late. After a read that was not full, f2 = max(f, F) for the visit's own term (else f); the
+held events and the deletions settled under (w2, f2) fold, and f2 is persisted
+(`incident_grouper_state.frontier`). The evaluator never dispatches a tick below its
+organisation's floor, the highest frontier it published in the term or read from the grouper's row
+(at its term load and at a rule's reload): a due tick below it runs at ⌈floor⌉ms instead (off the
+grid, so the next one realigns; the skipped grid ticks are missed, `notRun`), so rules created,
+resumed, rescheduled, restored or reloaded after a publish never write behind a used frontier.
+Organisations the evaluator wrote in its last pass are visited first and skip the idle rule. With
+no tick in flight an event folds in the pass that commits it; a tick in flight holds F for at most
+the query timeout; with nothing published (a term starting) the watermark applies. L is
+unchanged. A deletion committed after the visit's read but timed before f2 folds on a later visit.
+
+**Stamps and the instance mapping (#694).** Every folded Enter stamps its state transition
+(`alert_transitions.incident_id`, at the event's time) with the incident it touched (an active
+update, a closed interval, a re-entry, a join, a new incident); a Leave that ends a member stamps it
+with the incident it left; an ignored Leave, a Cut and a Delete stamp nothing; a stamp is written
+once. After the fold each changed member's `alert_instances.incident_id` is the incident it is
+active in, else null where it still names the one it left. A recovery's Fresh Enter stamps nothing
+(no transition at the episode start is rewritten) and maps the instance to its new incident in the
+recovery's transaction, so episodes opening after `gap_until` find it.
 
 **Deletions** are read from `alert_rules.deleted_at`: Enters at or after a rule's deletion D are
 dropped, and once the watermark reaches D every active member of the rule leaves at D, also on a
@@ -1040,6 +1067,46 @@ walks the tree with the same code and returns matched routes, receivers, the mat
 or failed at each node, and mute, silence, maintenance and inhibition decisions with the reason for
 each. The **Sankey** of real traffic (ALR-071) is an aggregate over the last 7 days of
 `notification_deliveries.route_path` in Postgres.
+
+#### 4.8.1 As built (#694)
+
+`group_by: Incident` is `groupBy: ["@incident"]`, valid only as the sole element and inherited like
+any `groupBy` ([ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)).
+
+- **Keys.** An incident group's key is `r1|<ref>|@incident=<incident id>`, a rule fallback group's
+  `r1|<ref>|@rule=<rule id>`; neither contains `|{`, so they never collide with a label group's key.
+  Group labels: `{incident: "INC-n"}`, `{pulsus_rule_uid: "<uid>"}`.
+- **The gate.** The ingest of an organisation whose routed version or pending cut's target has an
+  incident node folds events up to G = the grouper's cursor (0 without a state row), or its lowest
+  held event − 1, while the first unconsumed event above G became visible within `MaxHold` = L +
+  30 s; past that it ingests as usual. Other organisations never wait. A page normally goes at
+  visible + `group_wait`; a tick in flight delays it by at most the query timeout, no published
+  frontier by up to L.
+- **Placement** (an episode opening at an incident node, or a copy a switch adds there). Its
+  incident is the newest stamp at or before its start (a Leave: none); a stamp before `gap_until`
+  (or none, with `gap_until` set) gives way to `alert_instances.incident_id`. With an incident: the
+  key recorded for (incident, reference) in `incident_routes`, else the earliest fallback of a
+  member episode whose own incident is this one at the reference, else the incident's key;
+  recorded once (`ON CONFLICT DO NOTHING`, re-read). Without one (a NoData or Error alert never
+  grouped, a deleted rule, the hold expired): the rule's fallback key, recorded in
+  `incident_route_fallbacks` (kept 7 days) and counted in
+  `dash_alerting_incident_route_fallback_total{reason=no_incident|hold_expired}`. Placement stays
+  sticky (ADR-0077 §3).
+- **The payload** carries `incident: {id: "INC-n"}` only when the key is an incident key, the
+  incident is the organisation's (its RLS-bound read) and every payload alert is an episode of the
+  group; templates get `.Incident.ID` and `.Incident.Title` = the routed alerts' common
+  `alertname`. Nothing else of the incident is read.
+- **The new-route default.** A save through the API stores a route whose id is not in the head
+  (version 0: none) and whose `groupBy` is unset with `["@incident"]`, before the unchanged-head
+  comparison; the root, the routes already in the head, version 0 and every timing are untouched
+  (T16-025). The 10 s incident default of the bullets above is the root's default.
+- **The simulator** shows an incident node's group key as `r1|<ref>|@incident` with no labels.
+- **Not built.** `owner_of_origin` (ALR-073) is #703; the stage-1 RCA hold, victim inhibition and
+  `incident_id` on `notification_deliveries` are later work.
+- **Residual.** A new member's Enter not grouped within `MaxHold` pages in its rule's fallback
+  group although its incident already has a group (a stall over 150 s, counted as `hold_expired`).
+- **A previous release** refuses an `@incident` tree (`policy.Load` fails) and routes nothing for
+  that organisation until upgraded.
 
 ### 4.9 Delivery workers
 
@@ -2412,6 +2479,7 @@ credentials.
 | 1.41-rc | 2026-12-14 | #666: §4.3 carries (rule and interval, overdue carries at any tick), the row timers, `history_version` and `carry_since`, the replay hours and coverage, and the window bound; T16-009 table adds them; §4.15 the state at a past time as built, with its refusals (`outOfRetention` on the later of the two floors, `incomplete`, `tooBroad`); §5.1 the `state-at` route; §10 `itest:alert-replay-at-t`, `itest:alert-replay-cost`, `itest:state-at-old-binary` |
 | 1.42-rc | 2026-12-14 | #662: §4.9 push delivery as built (settings, the `PDP1` v1 envelope T20 adopts, encryption per attempt, VAPID per organisation over the T20 draft, the job's `Topic`, the gone state per endpoint version ordered by the send sequence); residual duplicates for push; T16-014 as built (404 and 410 recorded gone); §4.10 the envelope; §5.1 the VAPID key route; §12 six rejected alternatives; §3 ALR-044 and ALR-055 with the push itests |
 | 1.43-rc | 2026-12-14 | #628 part 1: §4.11 the template library as built (named sources compiled with the defaults into one set, the static save check and its keys, the in-use refusal by referrers that stop compiling, the advisory library lock and lock order, `"<id>.<version>"` ETags and audit, the render's one statement checked against the secrets' snapshot, the cache and the broken-library fallback, the preview's draft entry); §5.1 the five library routes and the preview's `library`; Satisfies ALR-064 adds `itest:template-library` |
+| 1.44-rc | 2026-12-14 | #694 ([ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)): §4.6.1 the evaluator's frontier and floor, the frontier in Settle and the deletions, written organisations first, the stamps and the instance mapping with the recovery's; new §4.8.1 (routing by incident as built: `["@incident"]`, the keys, the bounded ingest gate, placement with `incident_routes` and rule fallbacks, the id-only payload, the new-route default, the simulator; `owner_of_origin` to #703; no stage-1 hold); §3 ALR-074 adds `itest:incident-routing`, SCN-006 `e2e:one-page-per-incident` |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

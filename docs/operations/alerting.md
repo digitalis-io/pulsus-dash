@@ -343,14 +343,6 @@ last send, at most 10,000 rows of each per organisation and run
 ([retention](../server/alert-dispatcher.md#retention)). Unconsumed events are kept. Steady instances are written about once every 5
 minutes each, plus every change.
 
-**Replay history.** For the state at a past time (#666) the leader also writes, per live
-(non-normal) instance, about one carry a day and one at the first tick of each rule version, spread
-by the instance's checkpoint: about 0.5 KB each, in `alert_transition_carries`, kept and dropped
-like `alert_transitions`. It records at most 24 `alert_replay_hours` rows per organisation a day,
-pruned daily below the alert history floor less 3 days. On the upgrade the first tick of every
-rule writes a carry for each of its live instances at once (a burst of one carry per live instance:
-50 000 live instances are about 25 MB).
-
 ### SLO burn buffers
 
 An SLO burn rule ([user guide](../user/alerting.md#slo-burn-conditions)) needs its ratio over its
@@ -1008,8 +1000,9 @@ WHERE resource_kind = 'notification_template' ORDER BY at DESC LIMIT 50;
 ### Incident grouping
 
 The [grouper](../server/incidents.md) runs on the leader after the evaluator, delivery enabled or
-not. It reads each transition event in the next pass and folds it about 2 minutes (the lateness
-bound L) after its time. `dash_alerting_incident_grouper_lag_seconds` (the oldest event it has not
+not. With the evaluator's frontier (#694) it folds a transition event in the pass that commits it;
+a rule tick still running holds it for at most 30 s, and right after a takeover it waits for the
+lateness bound L (2 minutes). `dash_alerting_incident_grouper_lag_seconds` (the oldest event it has not
 read yet) is 0 or a few seconds while healthy and grows only when no leader runs or a visit keeps
 failing.
 
@@ -1037,9 +1030,35 @@ failing.
 To look at it, as in [looking at the tables](#looking-at-the-tables):
 
 ```sql
-SELECT after_id, watermark, failed_at, gap_until, updated_at FROM incident_grouper_state;
+SELECT after_id, watermark, frontier, failed_at, gap_until, updated_at FROM incident_grouper_state;
 SELECT count(*) FROM incident_grouper_pending;
 SELECT number, status, severity, opened_at, resolved_at FROM incidents ORDER BY number DESC LIMIT 20;
+```
+
+### Incident routing
+
+A policy node with `groupBy: ["@incident"]` pages once per incident and receiver (#694,
+[routing by incident](../server/alert-routing.md#routing-by-incident)); routes added to a policy
+through the API get it by default. The dispatcher's ingest of an organisation with such a node waits
+for the grouper, at most 150 s.
+
+- **Pages late.** `dash_alerting_incident_route_hold_seconds` is how long each wait lasted:
+  normally under a second; up to 30 s while a rule's query runs long; up to 2 minutes after a
+  takeover. Longer means the grouper is behind: see [incident grouping](#incident-grouping).
+- **Pages per rule instead of per incident.** `dash_alerting_incident_route_fallback_total` counts
+  the episodes placed in their rule's fallback group (`r1|<ref>|@rule=<rule id>`).
+  `reason="hold_expired"` is a **stall signal**: the grouper did not group an alert within 150 s,
+  so it paged on its own; look at the grouper's lag and failures. `reason="no_incident"` is normal
+  for NoData and Error alerts (never grouped) and for deleted rules. Once the grouper catches up,
+  the incident adopts the earliest fallback group at each receiver, so later alerts of that
+  incident join it (no second page).
+- **The roll.** A schema-30 leader cannot load a policy with `@incident`: it routes nothing for
+  that organisation (its flushes fail with the policy unreadable) until a schema-31 replica leads.
+  Save `@incident` trees, or add routes, only once every replica runs schema 31.
+
+```sql
+SELECT incident_id, ref, group_key, created_at FROM incident_routes ORDER BY created_at DESC LIMIT 20;
+SELECT rule_id, starts_at, ref, group_key FROM incident_route_fallbacks ORDER BY created_at DESC LIMIT 20;
 ```
 
 ### Retention
@@ -1086,29 +1105,6 @@ SELECT set_config('pulsus.org_id', '<org uuid>', true);
 SELECT domain, rclass, changed_at, converged_at, purged_rows, moved_rows FROM retention_policies;
 SELECT domain, tbl, last_worked_at, clean, changed_at FROM retention_progress;
 COMMIT;
-```
-
-### Replay refused
-
-`GET …/alerting/state-at` ([state at a past time](../server/alert-history-api.md#state-at-a-past-time))
-answers `422` rather than a state it cannot prove. Each read logs `alert state-at` with `t`,
-`rules`, `window_rows`, `records`, `outcome` and `duration_ms`.
-
-| Answer | Cause | Action |
-|---|---|---|
-| `outOfRetention` | `t − 48 h` is before the alert history or evaluation health floor | ask for a later time (`hint.oldest`); evaluation health is kept 30 days unless the organisation chooses 90, and replay reaches no further back |
-| `incomplete` `beforeCoverage` | the first 48 h after the upgrade, or a new organisation | wait: replay answers from 48 h after this release first evaluated |
-| `incomplete` `evaluatorGap` | no leader evaluated for over 21 h in the window (an outage, or the previous release leading during a long roll or rollback) | none: that window stays refused |
-| `incomplete` `ruleGap` | a named rule was not evaluated for over 21 h (deleted and restored, a rule that errors before its stats are written, or an interval over about 21 h) | leave the rule out with `rule=` |
-| `incomplete` `olderRelease` | an instance's state at `t` was written by the previous release | none: each instance is written again within a day of the upgrade |
-| `tooBroad` | the readable rules have over 1 000 000 rows in the window | name fewer rules |
-| `503 query_timeout` | a statement ran past 10 s | check the follow-up indexes (below) and `alert_transition_carries_rule` |
-
-To see an organisation's replay coverage (bound as in [looking at the tables](#looking-at-the-tables)):
-
-```sql
-SELECT since FROM alert_replay_coverage;
-SELECT hour FROM alert_replay_hours WHERE hour > now() - interval '48 hours' ORDER BY hour;
 ```
 
 ### Alert history reads failing
@@ -1258,25 +1254,17 @@ table.
 
 ## Upgrading to schema 30
 
-Migration 30 adds what the state at a past time reads (#666): three nullable timer columns on
-`alert_transitions`, two on `alert_instances`, and three new tables (`alert_transition_carries`,
-`alert_replay_coverage`, `alert_replay_hours`). No table is rewritten; the migration runs under a 5
-s lock timeout, and `migrate`'s maintenance then creates the carries' partitions. Run
-`pulsus-dash migrate` with the new binary, then roll the replicas.
+## Upgrading to schema 31
 
-- **Mixed versions.** A schema-29 replica never reads or writes the new tables and columns, and
-  its retention status may list the carries' converge unit as pending until it is replaced. Its
-  answers are unchanged by the carries (`TestStateAtOldBinary`, `make itest-old-binary`).
-- **Replay starts 48 h after the upgrade.** The coverage starts at the first hour this release
-  leads. Until 48 h later, `state-at` answers `incomplete` `beforeCoverage`. While the previous
-  release leads it records no replay hour, so a long roll or a rollback longer than 21 h leaves
-  that window refused (`evaluatorGap`), and an instance whose state the previous release wrote is
-  refused (`olderRelease`) until this release writes it again, within a day.
-- **The upgrade burst.** The first tick of each rule on this release writes one carry per live
-  instance (their rows have no `history_version`): about 0.5 KB each, in the same fenced
-  transactions as the ticks.
-- **Rollback.** The previous release ignores the new tables and columns, so a rollback needs no
-  step; replay refuses the time it led, as above. Leave the schema at 30 (T11-012).
+Migration 31 (#694) adds `incident_grouper_state.frontier`, two new, empty tables
+(`incident_routes`, `incident_route_fallbacks`) and the app role's `UPDATE (incident_id)` on
+`alert_transitions`, under a 5 s lock timeout; it follows #666's migration 30. Run
+`pulsus-dash migrate` with the new binary, then roll the replicas. A schema-30 replica reads and
+writes none of it and serves normally (`TestIncidentRoutingOldBinary`, `make itest-old-binary`);
+while it leads, transitions are not stamped and nothing routes by incident. Existing policies are
+unchanged: only routes added after the upgrade group by incident. Do not save
+`@incident` trees before the roll completes ([incident routing](#incident-routing)). A rollback is
+safe once no policy version in use has `@incident`.
 
 ## Upgrading to schema 29
 

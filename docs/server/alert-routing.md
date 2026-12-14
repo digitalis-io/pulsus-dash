@@ -14,7 +14,8 @@ is [Alerting](../user/alerting.md#routing-notifications); the operator's is
 Design: [ADR-0077](../../designs/adr/0077-policy-groups-by-receiver-and-label-set.md) (groups by
 receiver and label set, the dispatcher-assigned cutover, durations),
 [ADR-0076](../../designs/adr/0076-notification-episodes-and-lineages.md) (episodes, lineages),
-[T16](../../designs/technical/T16-alert-evaluator.md) §4.8 (T16-013, T16-025, T16-029),
+[ADR-0080](../../designs/adr/0080-incident-groups-wait-for-the-grouper.md) (incident groups),
+[T16](../../designs/technical/T16-alert-evaluator.md) §4.8 and §4.8.1 (T16-013, T16-025, T16-029),
 [T11](../../designs/technical/T11-postgres-schema.md) §4.6.
 
 ## The tree
@@ -38,7 +39,7 @@ receiver and label set, the dispatcher-assigned cutover, durations),
 | Walk | The root matches every alert. Its children are tried in order; the first that matches wins unless it has `continue: true`, which lets the later siblings try too. A matched node descends into its own children; when none of them matches, the node itself is the match. One alert can match several nodes (with `continue`). |
 | Matchers | All of a node's matchers must hold. `=` and `!=` compare the value; `=~` and `!~` are RE2 regexes anchored at both ends (`^(?:v)$`). A missing label reads `""`, so `env=""` matches alerts without `env`. |
 | Inheritance | `receiver`, `groupBy` and the three timings are inherited from the parent when unset; `matchers` and `continue` never are. The root's unset settings are the defaults: `groupBy ["alertname"]`, `10s`, `5m`, `4h` (T16-025). A root without `receiver` routes to `@default`, the organisation's default contact point. |
-| `groupBy` | Label names; a label an alert lacks is left out of its group labels. `["..."]` groups by every routing label and cannot be mixed with names. `[]` makes one group per receiver. |
+| `groupBy` | Label names; a label an alert lacks is left out of its group labels. `["..."]` groups by every routing label and cannot be mixed with names. `["@incident"]` makes one group per incident and receiver ([below](#routing-by-incident)); it cannot be mixed with names either. `[]` makes one group per receiver. |
 | Routing labels | The alert's series labels plus `alertname` (the rule title), `pulsus_rule_uid`, `alertstate=firing`, `pulsus_state` (`firing`, `nodata` or `error`) and, unless the series has one, the rule's `severity`, read when an episode opens and at a switch. |
 
 **Durations** are `<int><unit>` terms in the order `y` (365 days), `w`, `d`, `h`, `m`, `s`, `ms`,
@@ -57,7 +58,7 @@ A refused tree is a 400 with `fields: [{pointer, message_key}]`, sorted by point
 | Matchers | at most 32 per route | `policy.limits.matchers` |
 | Matcher name; value | `^[a-zA-Z_][a-zA-Z0-9_]{0,127}$`; at most 1024 bytes, no NUL | `policy.matcher.name`; `policy.matcher.value` |
 | Regex | at most 512 bytes and valid RE2; at most 2 000 instructions; 100 000 per tree | `policy.matcher.regex`; `policy.matcher.too_complex`; `policy.limits.regex_total` |
-| `groupBy` | at most 32 distinct label names, or exactly `["..."]` | `policy.group_by.invalid` |
+| `groupBy` | at most 32 distinct label names, or exactly `["..."]`, or exactly `["@incident"]` | `policy.group_by.invalid` |
 | Durations | syntax; range and floors | `policy.duration.invalid`; `policy.duration.range` |
 | Root | no `matchers` or `continue` | `policy.root.invalid` |
 | Receiver | a live contact point uid | `policy.receiver.unknown` |
@@ -72,10 +73,13 @@ A refused tree is a 400 with `fields: [{pointer, message_key}]`, sorted by point
 | route id | `r` + 16 hex of SHA-256(`"rk1\x00"` ‖ route key): reordering matchers keeps it; adding a sibling with a new set changes no other id |
 | receiver reference | the matched node's inherited `receiver` uid, or `@default` |
 | group key | `r1|<ref>|{k="v",…}`, the group labels sorted and quoted; the interim route's `default:{rule="<uuid>"}` has no `|`, so the two never collide |
+| incident group key | `r1|<ref>|@incident=<incident id>` (#694): an incident's group at a reference |
+| rule fallback key | `r1|<ref>|@rule=<rule id>` (#694): an episode at an incident node without an incident |
 | group hash | SHA-256(`"g2\x00"` ‖ group key) |
 | wire fingerprint | in a routed group, 16 hex of SHA-256(`"fp1"` ‖ rule id ‖ labels hash), so two rules with the same series labels differ; a legacy group keeps 16 hex of the labels hash |
 
-A group is a **(receiver reference, group labels)** pair: a group keeps its key, its lineage and
+Neither incident key contains `|{`, so they never collide with a label group's key. A group is a
+**(receiver reference, group labels)** pair: a group keeps its key, its lineage and
 its notifications as long as its reference and labels do. `@default` and an explicit uid naming
 the same contact point are two groups.
 
@@ -111,11 +115,51 @@ as `notification_policy.create` (the first) or `notification_policy.update` with
 `min(head − 99, routedVersion)` are pruned. The save never writes the dispatcher's state: the
 dispatcher picks the new version up at its next pass (below).
 
+**The new-route default (#694).** A save through the API (the policy editor's, when it lands) stores a route whose
+id is not in the head (every route at a first save, version 0 having none) and whose `groupBy` is
+unset with `groupBy: ["@incident"]`, before the unchanged-head check: new routes page once per
+incident. The root, the routes already in the head (an existing `groupBy` unset stays inherited)
+and every timing are kept as written (T16-025). Re-saving the head as read writes nothing. The
+service option is `policy.Options.IncidentDefault` (`serve` sets it); the routing corpus
+(`itest:routing-parity`) and a future import path save trees as written.
+
 **Deleting a contact point** that a version in `[routedVersion, head]` or a group's receiver
 reference names is refused by the `contact_points_in_use` trigger (SQLSTATE `PD409`), whichever
 binary deletes it; the API answers 409 with `hint.reason contact_point_in_use` and
 `hint.refs {versions, groups}` ([contact points](contact-points.md)). The trigger takes the same
 routing lock, so a delete and a save naming the contact point serialise: exactly one commits.
+
+## Routing by incident
+
+A node grouping by `["@incident"]` (#694, ALR-074, SCN-006,
+[ADR-0080](../../designs/adr/0080-incident-groups-wait-for-the-grouper.md)) sends one notification
+per incident and receiver: 14 related alerts of 5 rules on one entity page once. The incident is
+the [incident grouper](incidents.md)'s; the [dispatcher](alert-dispatcher.md#routing-by-incident)
+waits for the grouper, at most 150 s, then places the episode:
+
+- in its incident's group at the receiver reference, keyed once per (incident, reference) and
+  recorded (`incident_routes`), labels `{incident: "INC-n"}`;
+- without an incident (a NoData or Error alert never grouped, a deleted rule, or the grouper stalled
+  past 150 s), in its rule's fallback group `r1|<ref>|@rule=<rule id>`, recorded; when its incident
+  later gets its first group at that reference, it adopts the earliest such fallback group, so
+  an incident still has one group per reference.
+
+Placement is sticky: an episode does not move when its incident changes. The timings are the
+node's as usual (an imported `groupWait: 30s` waits 30 s, T16-025). The payload carries the
+incident's number only (`incident: {id}`), and templates see it as `.Incident.ID`
+([templates](templates.md#the-data-model)).
+
+**The simulator** cannot know the incident: an incident node's match shows `groupKey
+"r1|<ref>|@incident"` and no group labels. The backtest's group routing (`RouteSets`) counts an
+incident node as one group per reference, with the same key.
+
+**The residual.** A new alert whose Enter the grouper did not group within 150 s pages in its rule's
+fallback group even when its incident already has a group (`dash_alerting_incident_route_fallback_total{reason="hold_expired"}`).
+
+**The roll.** A previous-release leader cannot load a tree with `@incident` (its validation refuses
+the value), so it routes nothing for that organisation until the upgrade completes; save
+`@incident` trees once every replica runs this release
+([operating](../operations/alerting.md#incident-routing)).
 
 ## How the dispatcher applies a version
 
@@ -151,6 +195,10 @@ Unit (`go test ./internal/alerting/policy`): `TestValidateTree` (one row per ref
 limits' edges), `TestDurationsLossless`, `TestPolicyKeysGolden` (independently computed vectors),
 `TestRoutingFixtures` and `TestFixturesNotGenerated`, `TestRouteDeterministicProperty` (2 000
 random trees); `TestPolicyFirstPutGateway` in `internal/gateway`.
+
+Incident groups (#694): `TestValidateIncidentGroupBy`, `TestRouteIncidentMatch`, `TestIncidentKeys`
+(unit); `TestSaveNewRouteDefaultsIncident` and `TestSimulateIncidentRoute` (itests); the
+dispatcher's are on [its page](alert-dispatcher.md#tests).
 
 Itests (PG 15 and 16): `TestPolicySaveAndGet`, `TestPolicySaveConcurrent`, `TestPolicyRLS`
 (`internal/alerting/policy`); `TestContactPointInUse` (`internal/alerting/contacts`);

@@ -356,6 +356,56 @@ pause-checks; a held member's alert has an empty `ruleId` and its rule in `heldR
 and each alert's own rule fields; a retained legacy group keeps its payload fields and
 fingerprints.
 
+### Routing by incident
+
+A node with `groupBy: ["@incident"]` ([routing](alert-routing.md#routing-by-incident)) groups by
+the alert's **incident**, which the [incident grouper](incidents.md) decides (#694,
+[ADR-0080](../../designs/adr/0080-incident-groups-wait-for-the-grouper.md), T16 §4.8.1). The
+grouper runs before the dispatcher in every leader pass and stamps the transitions it folds; the
+dispatcher reads those stamps when an episode opens and at a switch.
+
+**The ingest gate.** An organisation whose routed version, or a pending cut's target, has an
+incident node ingests only events the grouper has settled:
+
+| Step | Rule |
+|---|---|
+| G | 0 without a grouper state row; else the grouper's cursor `after_id`, or the lowest held event id − 1 while it holds events |
+| Hold | while the first unconsumed event above G became visible at most `MaxHold` (150 s = L + 30 s) ago, the ingest folds only events up to `min(E_B, G)` |
+| Expired | once that event is older than `MaxHold`, the ingest folds everything as usual; an episode opened above G with no incident is placed in its rule's fallback group as `hold_expired` |
+
+Organisations without an incident node never wait. With the evaluator's frontier the grouper
+normally folds an event in the pass that commits it, so the hold is under one pass and the page
+goes at visible + `group_wait`. A tick still in flight delays it by its remaining run (at most the
+query timeout, 30 s); with no progress published (a term starting, the grouper behind), by up to
+L (2 min). This is the incident routes' trade-off against `group_wait`.
+
+**Placement at an incident node** (an episode opening, or a copy the switch adds), in the fenced
+ingest or switch transaction:
+
+1. The episode's incident: the newest stamped state transition of its alert at or before its start
+   (an Enter: its incident; a Leave: none). After a grouper recovery, a stamp before `gap_until`
+   (or none) gives way to the instance's recovered mapping (`alert_instances.incident_id`).
+2. With an incident: the group key recorded for (incident, reference) in `incident_routes`; none
+   yet, the earliest fallback group of a member episode of that incident at this reference (an
+   episode placed before the incident was known), else `r1|<ref>|@incident=<id>`. It is recorded
+   once (`ON CONFLICT DO NOTHING`, then read back), so every later episode of the incident joins
+   the same group, whichever leader places it.
+3. Without one (a NoData or Error alert never grouped, a deleted rule, the hold expired): the rule's
+   fallback group `r1|<ref>|@rule=<rule id>`, recorded in `incident_route_fallbacks` and counted in
+   `dash_alerting_incident_route_fallback_total{reason}`.
+
+Placement stays sticky (ADR-0077 §3): an episode never moves when its incident changes, and a
+switch keeps an open copy at a reference the new version still routes to. An incident group's
+labels are `{incident: "INC-n"}`, a fallback group's `{pulsus_rule_uid: "<uid>"}`.
+
+**Residual.** A new alert's Enter not grouped within `MaxHold` falls back to its rule's group and
+pages there, even when its incident already has a group; this needs a grouper stall of more than
+150 s and shows in `fallback_total{reason="hold_expired"}`.
+
+**Failover.** The stamps and `incident_routes` are committed before the ingest that reads them, so
+a new term places an episode in the same group, with the same `nflog` key: one page (T16-013). A
+takeover inside the ingest rolls the record back with it.
+
 ### The dispatch guard
 
 Every write transaction of this dispatcher (ingest, flush, switch, prune) first runs
@@ -435,6 +485,7 @@ Each job carries a `notify.Notification` v1:
 | `generatorURL` | `server.public_url` + `/alerting/rules/<uid>`, empty without a public URL |
 | `fingerprint` | 16 hex of the `labels_hash` |
 | `commonLabels`, `commonAnnotations` | the pairs every alert shares |
+| `incident` | an incident group's only (#694): `{"id": "INC-n"}`, set when the group key is an incident key, the incident is the organisation's and every alert of the payload is an episode of the group; absent otherwise. Nothing else of the incident (its title, other members, entities) is carried |
 
 A job is `kind` `notification`, with `max_attempts` = the contact point's `retries` + 1, its
 timeout, `alerting.delivery.job_lifetime` and the leader's token as `fencing`. The webhook renders
@@ -516,7 +567,8 @@ its routed version (at least 4 h) — it deletes, per organisation:
   the lineage goes;
 - at most 10,000 episodes of deleted groups;
 - the rate logs not written for 24 hours, and the `sending` digests no longer pending (their job
-  done, gone or frozen); an open digest is never pruned (#633).
+  done, gone or frozen); an open digest is never pruned (#633);
+- the incident routes' fallback records (`incident_route_fallbacks`) older than 7 days (#694).
 
 It logs `dispatch state pruned` with the counts of rows actually deleted, or
 `alerting_dispatch_prune_failed`.
@@ -544,6 +596,8 @@ by the dispatcher:
 | `dash_alerting_digest_jobs_total` | counter; `cause` | digest jobs enqueued |
 | `dash_alerting_host_unknown_total` | counter | notifications coalesced for an unknown host |
 | `dash_alerting_rate_limits_active` | gauge | 1 while the rate limits are active |
+| `dash_alerting_incident_route_fallback_total` | counter; `reason` (`no_incident`, `hold_expired`) | episodes placed at an incident node in their rule's fallback group (#694) |
+| `dash_alerting_incident_route_hold_seconds` | histogram | how long an organisation's ingest waited for the incident grouper, per wait |
 
 The gauges read 0 whenever the term ends (the candidate calls `EndTerm` on every exit of a term,
 `leader.Deps.OnTermEnd`) and when `serve` shuts down.
@@ -616,4 +670,12 @@ before and after the switch's commit and after an nflog row, and lost replies, d
 without kills) and `pause_routed_itest_test.go` (`TestRoutedPauseCatchUp`,
 `TestRoutedHeldPartialResolve`, `TestHeldWithdrawn`, `TestHeldDisabledNotListed`);
 `TestDispatchGuardOldLeaderOldBinary` and `TestOldReleaseDeleteInUseOldBinary`
+(`make itest-old-binary`).
+
+Routing by incident (#694, `itest:incident-routing`): `TestIncidentRouteOnePage`,
+`TestIncidentRouteImportedWait`, `TestIncidentRouteRecordOnce`, `TestIncidentRouteGateAndExpiry`,
+`TestIncidentRouteNoGrouperState`, `TestIncidentRouteAfterRecovery`, `TestIncidentPayloadScope`
+and `TestIncidentPayloadFailClosed` (`routing_itest_test.go`, with the real grouper) and
+`TestIncidentRouteFailover` (`failover_itest_test.go`); `e2e:one-page-per-incident` is in
+`cmd/pulsus-dash` (`TestOnePagePerIncident*`, `TestFrontierLifecycle`); `TestIncidentRoutingOldBinary`
 (`make itest-old-binary`).

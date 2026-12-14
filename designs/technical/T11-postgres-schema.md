@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.39-rc · 2026-12-14 |
+| **Version** | 1.40-rc · 2026-12-14 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -602,6 +602,29 @@ ON CONFLICT DO UPDATE SET next = next + 1 RETURNING next − 1`) in the grouper'
 in the order it opens incidents. The outbox prune is bounded by `incident_grouper_state.after_id`
 (§4.6, `alert_events`). A schema-28 binary serves schema 29 (it never touches the tables; its prune
 ignores the cursor, harmless within the 7-day keep); no Down section (T11-012).
+
+*#694 (migration 31, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)), routing by
+incident:*
+
+```sql
+ALTER TABLE incident_grouper_state ADD COLUMN frontier timestamptz;  -- the evaluator's frontier last used (exclusive)
+CREATE TABLE incident_routes (org_id uuid NOT NULL, incident_id uuid NOT NULL,
+  ref text NOT NULL CHECK (char_length(ref) BETWEEN 1 AND 200), group_key text NOT NULL,
+  created_at timestamptz NOT NULL, fencing bigint NOT NULL,
+  PRIMARY KEY (org_id, incident_id, ref),
+  FOREIGN KEY (org_id, incident_id) REFERENCES incidents (org_id, id));  -- one group per incident and reference
+CREATE TABLE incident_route_fallbacks (org_id uuid NOT NULL, rule_id uuid NOT NULL,
+  labels_hash bytea NOT NULL CHECK (octet_length(labels_hash) = 8), starts_at timestamptz NOT NULL,
+  ref text NOT NULL, group_key text NOT NULL, created_at timestamptz NOT NULL,
+  PRIMARY KEY (org_id, rule_id, labels_hash, starts_at, ref));  -- an episode in its rule's fallback group
+CREATE INDEX incident_route_fallbacks_created ON incident_route_fallbacks (org_id, created_at);
+```
+
+Both tables carry the RLS template. `pulsus_app` holds `SELECT, INSERT` on `incident_routes` (the
+dispatcher records a key once, `ON CONFLICT DO NOTHING`) and `SELECT, INSERT, DELETE` on
+`incident_route_fallbacks` (pruned after 7 days with the outbox). The grouper persists the frontier
+it used and keeps `alert_instances.incident_id` on the incident each alert is active in. A
+schema-30 binary serves schema 31 (it reads and writes none of it); no Down section (T11-012).
 
 ### 4.6 Alerting configuration and live state (store for [T16](T16-alert-evaluator.md))
 
@@ -1607,6 +1630,12 @@ CREATE INDEX ON alert_transitions (org_id, from_since);                     -- i
 
 Row size ≈ 1 KB including `labels` and index entries (the ADR-0012 reference figure).
 
+*#694 (migration 31), `incident_id`:* written once, by the incident grouper, on a `state` row it
+folds: an Enter's row with the incident it touched, a Leave's with the incident it left (T16
+§4.6.1); never on a `flag` row, never changed. `GRANT UPDATE (incident_id) ON alert_transitions TO
+pulsus_app` is the app role's only UPDATE on the table: every other column stays append-only
+(42501), and the org-isolation policy applies.
+
 *#640 (migration 23), human rows:* an ack or unack writes one `flag` row from the API replica that
 took it (unfenced, `fencing` 0): a random UUIDv4 id, `actor_kind` and `actor_id` set, `from_state`
 = `to_state` = the instance's state, `from_since` = the start of its episode (its `state_since`),
@@ -2176,3 +2205,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.37-rc | 2026-12-14 | #666 (migration 30): §4.6 `alert_instances.history_version` and `carry_since`, `alert_replay_coverage` and `alert_replay_hours`, `alert_rule_deletions` (written by a restore); §4.13.1 the row timers `state_since`, `fired_at`, `resolved_at`; new §4.13.7 `alert_transition_carries` (class `alert_history`, a converge unit); Table 4.11a and T11-007 add the carries; §5.3 the state at `t` read from the opening row within `[t − 48 h, t]`, with its refusals |
 | 1.38-rc | 2026-12-14 | #662 (migration 31): §4.6 `push_subscription_state`, the `push_send_seq` sequence and the conditional outcome write; §4.13 `notification_deliveries.send_seq` |
 | 1.39-rc | 2026-12-14 | #628 (migration 32): §4.6 `notification_templates` as built (CHECKs on name and body, `id` new on each create, `bigint` version replacing `head_version int`), a mutable, audited row with its advisory library lock and the render's one-statement read; §4.1 the table leaves the `<kind>_versions` list |
+| 1.40-rc | 2026-12-14 | #694 (migration 31, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)): §4.5 `incident_grouper_state.frontier`, `incident_routes` and `incident_route_fallbacks` with their grants; §4.13.1 `incident_id` written once by the grouper, the app role's only UPDATE on `alert_transitions` (`UPDATE (incident_id)`) |
