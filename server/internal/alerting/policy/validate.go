@@ -126,7 +126,7 @@ func (v *validator) settings(s Settings, p string, iv, rep time.Duration, root b
 		ok := len(gb) <= MaxGroupBy
 		seen := map[string]bool{}
 		for _, n := range gb {
-			if n == AllLabels {
+			if n == AllLabels || n == IncidentGroup {
 				ok = ok && len(gb) == 1
 				continue
 			}

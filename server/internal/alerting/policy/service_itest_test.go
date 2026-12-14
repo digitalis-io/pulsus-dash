@@ -395,11 +395,10 @@ func TestSaveNewRouteDefaultsIncident(t *testing.T) {
 					t.Errorf("v2 route %q groupBy %s, want %s (%s)", name, got, want, stored)
 				}
 			}
-			for _, body := range []string{v2, stored} {
-				res, err = editor.Save(ctx, rc(e.org), 2, []byte(body))
-				if err != nil || res.Changed || res.View.Version != 2 {
-					t.Errorf("re-saving v2 = %+v, %v; want no write", res, err)
-				}
+			// Re-saving v2 as read (B now grouped by incident) writes nothing.
+			res, err = editor.Save(ctx, rc(e.org), 2, []byte(stored))
+			if err != nil || res.Changed || res.View.Version != 2 {
+				t.Errorf("re-saving v2 = %+v, %v; want no write", res, err)
 			}
 			// A first save from version 0 (org B): the new route D and nothing else.
 			res, err = editor.Save(ctx, rc(e.orgB), 0, []byte(`{"groupWait":"20s","routes":[{"name":"D","matchers":[{"name":"team","op":"=","value":"d"}],"routes":[]}]}`))

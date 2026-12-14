@@ -89,8 +89,12 @@ func (n *cnode) fail(labels map[string]string) *Failed {
 	return nil
 }
 
-// match is the alert's group at a node: groupBy's labels that are present, or every label.
+// match is the alert's group at a node: groupBy's labels that are present, or every label. At an
+// incident node the group is the alert's incident, known only at dispatch: no key, no labels.
 func match(n *Node, labels map[string]string) Match {
+	if n.Incident {
+		return Match{Node: n, Ref: n.Ref, GroupLabels: map[string]string{}, Incident: true}
+	}
 	var gl map[string]string
 	if n.All {
 		gl = maps.Clone(labels)

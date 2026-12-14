@@ -242,13 +242,17 @@ func (s *Service) Save(ctx context.Context, rc *core.RequestCtx, ifMatch int64, 
 		if fe := Validate(t, func(uid string) bool { _, ok := live[uid]; return ok }); fe != nil {
 			return &ValidationError{Fields: fe}
 		}
-		canon := canonical(t)
 		old := Builtin()
+		var oldC *Compiled
 		if found {
-			if old, _, err = parseStored(row); err != nil {
+			if old, oldC, err = parseStored(row); err != nil {
 				return err
 			}
 		}
+		if s.o.IncidentDefault {
+			t = fillIncident(t, oldC)
+		}
+		canon := canonical(t)
 		if bytes.Equal(canon, canonical(old)) {
 			res = SaveResult{View: cur}
 			return nil
@@ -295,6 +299,36 @@ func (s *Service) Save(ctx context.Context, rc *core.RequestCtx, ifMatch int64, 
 		s.o.Logger.InfoContext(ctx, "notification_policy_saved", "org", rc.Org.String(), "version", res.View.Version, "request_id", rc.RequestID)
 	}
 	return res, nil
+}
+
+// fillIncident is the policy editor's default (#694 §3.2): every route of t whose id is not a node
+// of the head (nil: version 0, no node) and whose groupBy is unset groups by incident. The root
+// and the routes already in the head are kept as written; timings are untouched (T16-025).
+func fillIncident(t Tree, head *Compiled) Tree {
+	c, fe := Compile(t, 0)
+	if fe != nil { // validated by the caller
+		return t
+	}
+	var fill func(rs []Route, path []int) []Route
+	fill = func(rs []Route, path []int) []Route {
+		out := make([]Route, len(rs))
+		for i, r := range rs {
+			p := append(slices.Clone(path), i)
+			inHead := false
+			if head != nil {
+				_, inHead = head.Node(c.idAt(p))
+			}
+			if !inHead && r.GroupBy == nil {
+				gb := []string{IncidentGroup}
+				r.GroupBy = &gb
+			}
+			r.Routes = fill(r.Routes, p)
+			out[i] = r
+		}
+		return out
+	}
+	t.Routes = fill(t.Routes, nil)
+	return t
 }
 
 // routeSigs maps each node id of t to its own settings (children excluded), for the audit diff.
@@ -432,6 +466,9 @@ func (s *Service) Simulate(ctx context.Context, rc *core.RequestCtx, req SimRequ
 			sm := SimMatch{RouteID: m.Node.ID, RoutePath: m.Node.Path, Name: m.Node.Name, GroupBy: m.Node.GroupBy, GroupLabels: m.GroupLabels,
 				Timing: m.Node.Timing, Receiver: receiverOf(m.Ref, live)}
 			key := m.GroupKey
+			if m.Incident {
+				key = incidentPlaceholder(m.Ref)
+			}
 			sm.GroupKey = &key
 			if legacy {
 				sm.GroupKey = legacyKey
@@ -487,6 +524,10 @@ func (s *Service) simTree(ctx context.Context, tx *store.OrgTx, org core.OrgID, 
 	res.Version = v
 	return Load(ctx, tx, s.o.Cache, org, v)
 }
+
+// incidentPlaceholder is the simulator's group key of an incident node's match (#694 §3.2): the
+// incident is known only at dispatch.
+func incidentPlaceholder(ref string) string { return "r1|" + ref + "|@incident" }
 
 // receiverOf resolves a reference to the contact point it names now.
 func receiverOf(ref string, live map[string]store.LiveContactPoint) SimReceiver {
@@ -559,11 +600,16 @@ func routeSets(c *Compiled, v int64, sets []map[string]string) RouteSetsResult {
 	for _, labels := range sets {
 		of := []int{}
 		for _, m := range c.Route(labels).Matches {
-			i, ok := index[m.GroupKey]
+			key := m.GroupKey
+			if m.Incident {
+				// One group per incident node's reference: a backtest cannot know the incidents.
+				key = incidentPlaceholder(m.Ref)
+			}
+			i, ok := index[key]
 			if !ok {
 				i = len(res.Groups)
-				index[m.GroupKey] = i
-				res.Groups = append(res.Groups, GroupTiming{Key: m.GroupKey, Timing: m.Node.Timing})
+				index[key] = i
+				res.Groups = append(res.Groups, GroupTiming{Key: key, Timing: m.Node.Timing})
 			}
 			if !slices.Contains(of, i) {
 				of = append(of, i)

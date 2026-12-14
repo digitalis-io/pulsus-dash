@@ -308,7 +308,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			Assets: set, Build: core.Build(store.SchemaLatest()), Bootstrap: db.BootstrapView,
 			Now: time.Now, PulsusDB: pdb,
 			Boards: boards.New(db, logger), Annotations: annotations.New(db), AlertRules: ruleSvc, Redaction: redact.NewService(db, logger),
-			ContactPoints: cps, Templates: cps, NotificationTemplates: cps, Policies: policy.NewService(policy.Options{DB: db, Logger: logger}),
+			ContactPoints: cps, Templates: cps, NotificationTemplates: cps, Policies: policy.NewService(policy.Options{DB: db, Logger: logger, IncidentDefault: true}),
 			AlertHistory: history.New(db, loader, sec).WithLogger(logger), AlertFeed: feedHub, AlertOverlays: overlays.New(db, loader, authz.ReadFilter(az)), Authz: az, Org: install.BootstrapOrg, AuditPartitions: partitions,
 			AlertingStatus: status.Status, Retention: ret,
 			// The incidents the grouper writes (#678): the backtest's recall and lead time.
@@ -598,7 +598,9 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 		go ev.Run(evalCtx)
 		// The incident grouper (#678) after the evaluator, with or without delivery, on the lease's
 		// Postgres clock.
-		grp, err := incidents.New(incidents.Options{DB: db, Clock: l.Clock().Now, Logger: logger, Registerer: reg})
+		// The evaluator's frontier (#694): an event committed before it folds in the pass that
+		// commits it, without waiting for the watermark.
+		grp, err := incidents.New(incidents.Options{DB: db, Clock: l.Clock().Now, Logger: logger, Registerer: reg, Progress: evalProgress(ev)})
 		if err != nil {
 			stopEval()
 			return nil, err
@@ -854,6 +856,19 @@ func (a *adminServer) close() {
 		_ = a.srv.Close()
 	}
 	<-a.done
+}
+
+// evalProgress is the grouper's view of the evaluator's published progress (#694 §3.3): an
+// organisation's frontier and whether the evaluator's last pass wrote it, for the term token only.
+func evalProgress(ev *eval.Evaluator) incidents.ProgressFunc {
+	return func(org core.OrgID, token int64) (time.Time, bool, bool) {
+		p, ok := ev.Progress()
+		if !ok || p.Token != token {
+			return time.Time{}, false, false
+		}
+		op, ok := p.Orgs[org]
+		return op.Frontier, op.Wrote, ok
+	}
 }
 
 // leaderWork is the alerting leader's pass: the evaluator, the incident grouper, the dispatcher
