@@ -373,7 +373,10 @@ incident node ingests only events the grouper has settled:
 | Hold | while the first unconsumed transition event above G (the kind the grouper folds) became visible at most `MaxHold` (150 s = L + 30 s) ago, the ingest folds only the events before it (and up to E_B): folded transitions, and heartbeat, meta and flag events, which the grouper never folds and so never wait |
 | Expired | once that event is older than `MaxHold`, the ingest folds everything as usual; an episode opened above G with no incident is placed in its rule's fallback group as `hold_expired` |
 
-Organisations without an incident node never wait. With the evaluator's frontier the grouper
+Organisations without an incident node never wait. **The switch** to a version with an incident
+node waits the same way: until the grouper has settled every transition event up to E_B of an
+alert with an open episode, consumed or not (an alert ingested under the previous version while
+the grouper lagged), at most `MaxHold`; past it, the switch places as `hold_expired`. With the evaluator's frontier the grouper
 normally folds an event in the pass that commits it, so the hold is under one pass and the page
 goes at visible + `group_wait`. A tick still in flight delays it by its remaining run (at most the
 query timeout, 30 s); with no progress published (a term starting, the grouper behind), by up to
@@ -383,8 +386,11 @@ L (2 min). This is the incident routes' trade-off against `group_wait`.
 ingest or switch transaction:
 
 1. The episode's incident: the newest stamped state transition of its alert at or before its start
-   (an Enter: its incident; a Leave: none). After a grouper recovery, a stamp before `gap_until`
-   (or none) gives way to the instance's recovered mapping (`alert_instances.incident_id`).
+   (an Enter: its incident; a Leave: none). Without such a stamp (a stamp before a recovery's
+   `gap_until`, or a transition the previous release folded, which it never stamps), the
+   instance's mapping (`alert_instances.incident_id`), else the incident the alert is an active
+   member of (`incident_alerts`, written by every release since #678): an incident built before
+   the upgrade still routes as one.
 2. With an incident: the group key recorded for (incident, reference) in `incident_routes`; none
    yet, the earliest fallback group of a member episode of that incident at this reference (an
    episode placed before the incident was known), else `r1|<ref>|@incident=<id>`. It is recorded

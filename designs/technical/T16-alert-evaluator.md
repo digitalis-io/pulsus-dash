@@ -1084,8 +1084,11 @@ any `groupBy` ([ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)).
   visible + `group_wait`; a tick in flight delays it by at most the query timeout, no published
   frontier by up to L.
 - **Placement** (an episode opening at an incident node, or a copy a switch adds there). Its
-  incident is the newest stamp at or before its start (a Leave: none); a stamp before `gap_until`
-  (or none, with `gap_until` set) gives way to `alert_instances.incident_id`. With an incident: the
+  incident is the newest stamp at or before its start (a Leave: none); without one at or after
+  `gap_until` (a recovery, or a transition a previous release folded unstamped) it is
+  `alert_instances.incident_id`, else the alert's active `incident_alerts` membership. The switch
+  to a version with an incident node waits, at most `MaxHold`, until every transition event up to
+  E_B of an alert with an open episode, consumed or not, is at or below G. With an incident: the
   key recorded for (incident, reference) in `incident_routes`, else the earliest fallback of a
   member episode whose own incident is this one at the reference, else the incident's key;
   recorded once (`ON CONFLICT DO NOTHING`, re-read). Without one (a NoData or Error alert never

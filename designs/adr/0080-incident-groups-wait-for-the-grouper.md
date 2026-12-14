@@ -39,14 +39,17 @@ questions:
    (`alert_transitions.incident_id`, written once, the app role's only UPDATE there) and keeps
    `alert_instances.incident_id` on the incident each alert is active in. A recovery stamps nothing
    and maps the instances to the incidents of their fresh Enters. An episode's incident is the
-   newest stamp at or before its start (none after a Leave), or, for a stamp before the recovery's
-   `gap_until`, the instance's mapping.
+   newest stamp at or before its start (none after a Leave); without one at or after the recovery's
+   `gap_until` (a recovery, or a transition a previous release folded unstamped), the instance's
+   mapping, else the alert's active membership, so an incident built before the upgrade routes as
+   one.
 3. **The ingest waits for the grouper, bounded.** The dispatcher's ingest of an organisation whose
    routed version, or pending cut's target, has an incident node folds only the events before the
    first unconsumed transition event above G, the grouper's settled point (its cursor, or below
    its lowest held event), while that event is younger than `MaxHold` = L + 30 s. Past that, it
    ingests as usual. Events the grouper never folds (heartbeat, meta, flag) and other
-   organisations never wait.
+   organisations never wait. A switch to a version with an incident node waits likewise for every
+   transition up to E_B of an alert with an open episode, consumed or not.
 4. **One group per (incident, reference), decided once.** An episode with an incident placed at an
    incident node of reference R joins the group recorded for (incident, R) in `incident_routes`;
    with none, the earliest fallback group of a member episode of that incident at R, else
