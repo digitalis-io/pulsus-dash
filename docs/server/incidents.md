@@ -117,8 +117,10 @@ Each visit writes, in the same transaction:
 | A recovery's Fresh Enter | no stamp (no transition at the episode start is rewritten); the instance maps to its new incident |
 
 A stamp is written once (`incident_id IS NULL`), the only UPDATE `pulsus_app` may run on
-`alert_transitions` (T11 §4.13.1). The dispatcher reads the stamps and, after a recovery, the
-instance mapping to place an episode in its incident's group.
+`alert_transitions` (T11 §4.13.1). The dispatcher reads the stamps and, without one (after a
+recovery, or for a transition a previous release folded), the membership rows that cover the
+episode's start to place an episode in its incident's group. The instance mapping is for readers
+of the live state.
 
 A **late** event (for example catch-up ticks after an outage) is folded on its own, first, in the
 same visit: it may join or open an open incident (moving its start earlier), but it never touches
@@ -175,8 +177,7 @@ The grouper's next visit then **recovers** with a clean cut, in one transaction:
   the start of its current episode; these alerts group only among themselves;
 - nothing from before the recovery is replayed: the held events are deleted, the cursor moves to
   the organisation's highest outbox id and the watermark to `now − L` (the frontier is kept);
-- each live alert's instance maps to the incident it entered (`alert_instances.incident_id`), the
-  dispatcher's source for episodes opening after `gap_until`;
+- each live alert's instance maps to the incident it entered (`alert_instances.incident_id`);
 - `gap_until` is set to the recovery time, read from Postgres in the recovery's transaction (as
   `failed_at` is: neither uses a replica's clock), so the cut incidents always end before it:
   incident history before it may be incomplete;

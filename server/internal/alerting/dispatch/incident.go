@@ -242,9 +242,10 @@ func incidentName(n int64) string { return "INC-" + strconv.FormatInt(n, 10) }
 
 // incidentOf is the incident of the episode of (rule, hash) starting at start (§4.3): the newest
 // stamp at or before its start when it is at or after gap_until (none for a Leave). Without such a
-// stamp (a recovery's gap, or a transition folded by a previous release, which stamps nothing and
-// maps no instance: #694 review r1 #2), the instance's current incident, else the incident the
-// alert is an active member of.
+// stamp (a recovery's gap, or a transition a previous release folded unstamped), only a membership
+// valid for this episode decides (#694 review r2): the one incident whose membership of the alert
+// covers the start (joined at or before it, not left before it). None, or more than one (a
+// recovery re-entered the alert at its episode's start), is no incident: the rule's fallback.
 func (p *incidentPlacer) incidentOf(rule uuid.UUID, hash [8]byte, start time.Time) (uuid.UUID, bool, error) {
 	rows, err := p.tx.IncidentsAt(p.ctx, []store.EpisodeStart{{Rule: rule, LabelsHash: hash, Start: start}})
 	if err != nil {
@@ -253,9 +254,6 @@ func (p *incidentPlacer) incidentOf(rule uuid.UUID, hash [8]byte, start time.Tim
 	a := rows[0]
 	if a.Stamped && (p.gapUntil == nil || !a.StampAt.Before(*p.gapUntil)) {
 		return a.Incident, enters(a.ToState), nil
-	}
-	if a.Current != nil {
-		return *a.Current, true, nil
 	}
 	if a.Member != nil {
 		return *a.Member, true, nil

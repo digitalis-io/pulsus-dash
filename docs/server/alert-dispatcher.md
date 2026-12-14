@@ -387,10 +387,12 @@ ingest or switch transaction:
 
 1. The episode's incident: the newest stamped state transition of its alert at or before its start
    (an Enter: its incident; a Leave: none). Without such a stamp (a stamp before a recovery's
-   `gap_until`, or a transition the previous release folded, which it never stamps), the
-   instance's mapping (`alert_instances.incident_id`), else the incident the alert is an active
-   member of (`incident_alerts`, written by every release since #678): an incident built before
-   the upgrade still routes as one.
+   `gap_until`, or a transition the previous release folded, which it never stamps), only a
+   membership valid for this episode decides: the one incident whose `incident_alerts` row of the
+   alert (written by every release since #678) covers the episode's start (`joined_at` at or
+   before it, `left_at` unset or not before it). So an incident built before the upgrade still
+   routes as one, and an alert a recovery re-entered into another incident at its episode's start
+   (two rows cover it) is not guessed: it takes its rule's fallback group.
 2. With an incident: the group key recorded for (incident, reference) in `incident_routes`; none
    yet, the earliest fallback group of a member episode of that incident at this reference (an
    episode placed before the incident was known), else `r1|<ref>|@incident=<id>`. It is recorded

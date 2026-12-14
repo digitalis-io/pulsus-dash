@@ -370,21 +370,22 @@ WHERE org_id = sqlc.arg(org_id) AND consumed_at IS NULL AND id > sqlc.arg(g)::bi
   AND kind = 'transition' AND rule_id IS NOT NULL ORDER BY id LIMIT 1;
 
 -- IncidentsAt is, per (rule, hash, start), the newest stamped state transition at or before start
--- (its time, incident and state), the instance's current incident, and the incident the alert is
--- an active member of (the grouper's membership, written by every release since #678).
+-- (its time, incident and state) and the incident whose membership of the alert covers start
+-- (joined at or before it and not left before it; written by every release since #678), null
+-- when none or more than one does (#694 review r2).
 -- name: IncidentsAt :many
 SELECT k.rule_id::uuid AS rule_id, k.labels_hash::bytea AS labels_hash, k.at::timestamptz AS at, t.at AS stamp_at, t.incident_id,
-  coalesce(t.to_state, '')::text AS to_state, i.incident_id AS current,
-  (SELECT m.incident_id FROM incident_alerts m WHERE m.org_id = sqlc.arg(org_id) AND m.rule_id = k.rule_id
-     AND m.labels_hash = k.labels_hash AND m.active ORDER BY m.joined_at DESC LIMIT 1) AS member
+  coalesce(t.to_state, '')::text AS to_state,
+  (SELECT CASE WHEN count(*) = 1 THEN (array_agg(m.incident_id))[1] END FROM incident_alerts m
+     WHERE m.org_id = sqlc.arg(org_id) AND m.rule_id = k.rule_id AND m.labels_hash = k.labels_hash
+       AND m.joined_at <= k.at AND (m.left_at IS NULL OR m.left_at >= k.at))::uuid AS member
 FROM ROWS FROM (
     unnest(sqlc.arg(rule_ids)::uuid[]),
     unnest(sqlc.arg(labels_hashes)::bytea[]),
     unnest(sqlc.arg(ats)::timestamptz[])) AS k(rule_id, labels_hash, at)
 LEFT JOIN LATERAL (SELECT x.at, x.incident_id, x.to_state FROM alert_transitions x
   WHERE x.org_id = sqlc.arg(org_id) AND x.rule_id = k.rule_id AND x.labels_hash = k.labels_hash AND x.at <= k.at
-    AND x.kind = 'state' AND x.incident_id IS NOT NULL ORDER BY x.at DESC LIMIT 1) t ON true
-LEFT JOIN alert_instances i ON i.org_id = sqlc.arg(org_id) AND i.rule_id = k.rule_id AND i.labels_hash = k.labels_hash;
+    AND x.kind = 'state' AND x.incident_id IS NOT NULL ORDER BY x.at DESC LIMIT 1) t ON true;
 
 -- name: IncidentRoute :many
 SELECT group_key FROM incident_routes WHERE org_id = sqlc.arg(org_id) AND incident_id = sqlc.arg(incident_id) AND ref = sqlc.arg(ref);

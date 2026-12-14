@@ -834,7 +834,8 @@ with the incident it left; an ignored Leave, a Cut and a Delete stamp nothing; a
 once. After the fold each changed member's `alert_instances.incident_id` is the incident it is
 active in, else null where it still names the one it left. A recovery's Fresh Enter stamps nothing
 (no transition at the episode start is rewritten) and maps the instance to its new incident in the
-recovery's transaction, so episodes opening after `gap_until` find it.
+recovery's transaction; the dispatcher places unstamped episodes by the membership covering their
+start (§4.8.1).
 
 **Deletions** are read from `alert_rules.deleted_at`: Enters at or after a rule's deletion D are
 dropped, and once the watermark reaches D every active member of the rule leaves at D, also on a
@@ -1085,8 +1086,9 @@ any `groupBy` ([ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)).
   frontier by up to L.
 - **Placement** (an episode opening at an incident node, or a copy a switch adds there). Its
   incident is the newest stamp at or before its start (a Leave: none); without one at or after
-  `gap_until` (a recovery, or a transition a previous release folded unstamped) it is
-  `alert_instances.incident_id`, else the alert's active `incident_alerts` membership. The switch
+  `gap_until` (a recovery, or a transition a previous release folded unstamped) it is the one
+  incident whose `incident_alerts` membership of the alert covers the start (joined at or before
+  it, not left before it); none, or more than one, is no incident (the rule's fallback). The switch
   to a version with an incident node waits, at most `MaxHold`, until every transition event up to
   E_B of an alert with an open episode, consumed or not, is at or below G. With an incident: the
   key recorded for (incident, reference) in `incident_routes`, else the earliest fallback of a

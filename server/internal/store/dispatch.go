@@ -703,14 +703,13 @@ type EpisodeStart struct {
 }
 
 // IncidentAt is an episode's newest stamped state transition at or before its start (Stamped
-// false: none), its instance's current incident (nil: none) and the incident its alert is an
-// active member of (nil: none).
+// false: none) and the one incident whose membership of the alert covers its start (nil: none, or
+// more than one).
 type IncidentAt struct {
 	Stamped  bool
 	StampAt  time.Time
 	Incident uuid.UUID
 	ToState  string
-	Current  *uuid.UUID
 	Member   *uuid.UUID
 }
 
@@ -734,7 +733,7 @@ func (t *OrgTx) IncidentsAt(ctx context.Context, eps []EpisodeStart) ([]Incident
 	}
 	out := make([]IncidentAt, 0, len(rows))
 	for _, r := range rows {
-		a := IncidentAt{Stamped: r.IncidentID.Valid, ToState: r.ToState, Current: uuidPtr(r.Current), Member: uuidPtr(r.Member)}
+		a := IncidentAt{Stamped: r.IncidentID.Valid, ToState: r.ToState, Member: uuidPtr(r.Member)}
 		if a.Stamped {
 			a.StampAt, a.Incident = r.StampAt.Time, uuid.UUID(r.IncidentID.Bytes)
 		}
