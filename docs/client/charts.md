@@ -905,6 +905,41 @@ hold it.
 
 The handle never changes the axis: a value off it sits at the edge.
 
+`StaticValueLine` (#627, the same file) draws an alert line and its chip at a fixed value with
+nothing focusable (a managed rule's backtest). #526 part B gives it three options, whose defaults
+keep #627's picture:
+
+| Option | Effect |
+|---|---|
+| `off: 'pin' \| 'hide'` | `pin` (default): a value off the axis sits at the plot's edge; `hide`: no line |
+| `notch: boolean` | the filled 12 px notch mark at the plot's right edge (no target) |
+| `chip: StaticChip \| null` | absent: #627's chip at the line; `null`: none; `{ y, arrow, onPress }`: a `<button>` (`[data-alert-chip]`) whose top is `y`, right-aligned 16 px inside the plot's right edge, `CHIP_H` high (one 11 px line and its padding), its text the chip after the arrow (`↑`, `↓`, `↑↓` or none) |
+
+`timeToX(summary, t)` (`valueY.ts`) is the x of a time on the summary's plot, clamped to it (the
+backtest's lanes and a board panel's alert lanes).
+
+### A board panel's alert layer (#526 part B)
+
+`AlertLayer` (`src/pages/board/AlertLayer.tsx`, `AlertLayer.module.css`) is a board line panel's
+linked rules over its 2D plot, in the `overlay` under the display thresholds' handles; the model is
+`alertModel`'s ([alerts](alerts.md#the-chart-layer-526-part-b)). The renderer draws the tint and
+the range areas and reserves the lanes' band ([engine](engine.md#a-board-panels-alerts-526-part-b)).
+
+| Part | Spec |
+|---|---|
+| Lines | per bound a `StaticValueLine` with `off="hide"` and `notch`, in the rule's health (`[data-alert-rule-line=uid]` wraps a rule's lines and chip) |
+| Chip | one a rule: at its line (above it, below when there is no room), else the edge it is off with ↑/↓; a range at its upper drawn bound, else the lower; both off one side: that edge with ↑/↓; straddling: the top with ↑↓. In top order, each at least `CHIP_H + 2` px below the one above. It opens the panel's list at the rule. "+n more" (`[data-alert-more]`) under the last chip opens the list |
+| Lanes | an SVG (`[data-alert-lanes]`) at `plot.bottom + 1`, lane k (`[data-alert-lane]`) at `5k`, 4 px on a `chart-grid` track. Firing solid; Firing·Silenced at `opacity.alert-silenced`; maintenance the same with a 1 px top edge; Pending hatched (45°, `text-muted`); NoData and Error hatched in `unknown`; Unknown dots (1 px every 3 px). One path per paint and health a lane, spans merged per pixel; open spans to the right edge |
+| Fold label | `+n` (`[data-alert-fold]`, 10 px, muted), right-aligned 2 px left of lane 4 |
+| Marks | `[data-alert-mark=onset\|resolved]` text in a 12 px row whose bottom is the plot's: ⚠ in the health text colour, ✓ in `ok` text; marks under 12 px apart merge and ⚠ wins |
+| Cues | `[data-alert-cue]`: 🔇 a silenced span, 🛠 a maintenance span, at the span's centre under 10 px, else 8 px in; 16 px boxes; cues under 12 px apart on a lane group (`🔇3 🛠1`) |
+| Listbox | one tab stop over the lanes, `role="listbox"` "Alert timeline", `aria-activedescendant`; an option per span drawn in the summary's window (and the fold's label, "n more rules: …"), id `alrt-{instance}-{panel}-{lane}-{i}` (`instance` from `useId`: a panel's board chart and its full screen have their own ids; `i` the span's index in the lane, stable across pans); after a pan or zoom hides the active option, the nearest drawn one in its lane is active; ←/→ in a lane, ↑/↓ to the nearest span of the next lane with one, Enter `onOpenRule(rule)`, Esc clears; a 2 px ring on the active span (`Highlight` in forced colours) |
+| Tooltip | `[data-alert-tip]` (aria-hidden) on hover (a cue's box, else the span under the pointer ± 2 px) and on the active option: "title · State · since 12:40 · 3 firing" ("12:22–12:31"; "already firing at 12:00"), "History incomplete" after a truncated read |
+
+Placement is in layout effects through refs and data attributes (no React state per summary);
+marks and cues are written as DOM nodes; each placement is a `performance.measure('alert-layer')`
+(budget 2 ms for 4 lanes × 200 spans at a 3 840 px plot, `perf:alert-layer`, report-only).
+
 ### Event markers
 
 On line, bars and heatmap (`engine/canvas2d/eventMark.ts`, [ADR-0023](../../designs/adr/0023-chart-event-markers.md),
@@ -1616,6 +1651,7 @@ FNV-1a stand-in for `key_hash`, `src/dev/keyHash.ts`):
 | `line-log`        | Request rates five decades apart (×1, ×100, ×10 000) on a log 10 axis; two zeros of the first counted as not shown (#408) |
 | `line-two-axes`   | A request rate on the left axis and a p99 latency bound right, each axis in its first series' colour, both labelled (#408) |
 | `line-missing`    | Consumer lag at 1 min: a 3 min NaN run bridged (`connect` below 5 min), a 12 min one kept, and 12 min without samples broken by `gapAboveMs` 5 min (#407)                                                         |
+| `line-alerts`     | Checkout latency (s), 3 series × 240 points, with a board panel's alerts: a degraded tint over 20–35 % of the window, a failing one from 70 % to the edge, a watch range area over 0.8–1.4 s, three lanes reserved and the first series a problem series (#526 part B) |
 
 and five bar charts (#173 Part 2, `src/dev/galleryBars.ts`), each a `barchartModel` in
 `CategoryChart`, horizontal, its canvas `--size-chart` high with the meter line below:

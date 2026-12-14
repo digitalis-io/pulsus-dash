@@ -102,14 +102,29 @@ pub fn event_band(kind: VisKind, events: usize) -> f64 {
     label_height() + tok(dash_tokens::space::S_1)
 }
 
+/// The most alert lanes a line reserves under its plot (#526 part B §3.2).
+pub const MAX_LANES: u8 = 4;
+
+/// The band a line's alert lanes reserve between the plot and the time axis (TS `laneBandOf`,
+/// #526 part B §3.2, T27-013 (b)): `rows × (size.alert-lane + 1) + 1` CSS px for 1–4 lanes (at
+/// most [`MAX_LANES`]), 0 without lanes. The caller passes 0 rows in 3D.
+pub fn lane_band(rows: u8) -> f64 {
+    if rows == 0 {
+        return 0.0;
+    }
+    f64::from(rows.min(MAX_LANES)) * (tok(dash_tokens::size::ALERT_LANE) + 1.0) + 1.0
+}
+
 /// Port of `canvas2d/layout.ts` `layoutPlot`: stat fills the frame; the other kinds leave room for
-/// the value labels, the time axis and the event label band above the plot (`event_band`).
+/// the value labels, the time axis, the event label band above the plot (`event_band`) and the
+/// alert lanes' band under it (`lane_band`, #526 part B: the plot is that much shorter).
 pub fn layout_plot(
     kind: VisKind,
     css_w: f64,
     css_h: f64,
     value_label_w: f64,
     event_band: f64,
+    lane_band: f64,
 ) -> PlotRect {
     if kind == VisKind::Stat {
         return PlotRect {
@@ -129,7 +144,7 @@ pub fn layout_plot(
         x,
         y,
         width: css_w - x - space2,
-        height: css_h - y - bottom,
+        height: css_h - y - bottom - lane_band,
     }
 }
 
@@ -146,8 +161,9 @@ fn ticks_of(
     manual: Option<Range64>,
     unit: &Unit,
     event_band: f64,
+    lane_band: f64,
 ) -> (Range64, Vec<f64>) {
-    let height = layout_plot(kind, css_w, css_h, 0.0, event_band).height;
+    let height = layout_plot(kind, css_w, css_h, 0.0, event_band, lane_band).height;
     let base = dash_units::tick_base(unit);
     match manual {
         None => {
@@ -216,9 +232,10 @@ pub fn value_axis(
     unit: &Unit,
     band: Band,
     event_band: f64,
+    lane_band: f64,
 ) -> ValueAxis {
     let (domain, ticks) = ticks_of(
-        kind, css_w, css_h, data_min, data_max, manual, unit, event_band,
+        kind, css_w, css_h, data_min, data_max, manual, unit, event_band, lane_band,
     );
     let texts: Vec<String> = ticks
         .iter()
@@ -228,7 +245,7 @@ pub fn value_axis(
         Band::Measure => label_width(&texts).max(min_value_band(kind, unit)),
         Band::Fixed(w) => w,
     };
-    let plot = layout_plot(kind, css_w, css_h, band_w, event_band);
+    let plot = layout_plot(kind, css_w, css_h, band_w, event_band, lane_band);
     let mut axis = ValueAxis {
         plot,
         domain,
@@ -266,7 +283,7 @@ pub fn measure_value_band(
     event_band: f64,
 ) -> f64 {
     let (_, ticks) = ticks_of(
-        kind, css_w, css_h, data_min, data_max, manual, unit, event_band,
+        kind, css_w, css_h, data_min, data_max, manual, unit, event_band, 0.0,
     );
     let texts: Vec<String> = ticks
         .iter()

@@ -1,0 +1,186 @@
+/*
+ * A board line panel's alert layer (#526 part B §4.3; T27-013): over the 2D plot, placed through
+ * CSSOM from each frame summary. The lanes sit in the band the renderer reserves under the plot;
+ * spans take their rule's health (`--state-colour` from `StateEncoding`). In forced colours the
+ * lanes, marks and cues are `CanvasText`, the active option's ring `Highlight`.
+ */
+.layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.more {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 calc(var(--space-1) + var(--space-0-5));
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: var(--surface-2);
+  box-shadow: var(--elevation-1);
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-tight);
+  pointer-events: auto;
+  transform: translateX(-100%);
+  white-space: nowrap;
+}
+
+.more:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.more:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+.lanes,
+.marks {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.track {
+  fill: var(--chart-grid);
+}
+
+.solid {
+  fill: var(--state-colour);
+}
+
+.silenced,
+.maint {
+  fill: var(--state-colour);
+  fill-opacity: var(--opacity-alert-silenced);
+}
+
+.edge {
+  fill: var(--state-colour);
+}
+
+.hatchMuted {
+  fill: var(--text-muted);
+}
+
+.hatchUnknown {
+  fill: var(--state-colour);
+}
+
+.ring {
+  fill: none;
+  stroke: var(--focus);
+  stroke-width: 2;
+}
+
+.mark {
+  fill: var(--state-text);
+  font-size: var(--font-size-xs);
+  text-anchor: middle;
+}
+
+.cues {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.cue {
+  position: absolute;
+  display: flex;
+  min-width: var(--space-4);
+  height: var(--space-4);
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+  font-size: var(--font-size-xs);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.fold {
+  position: absolute;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1;
+  transform: translate(-100%, -50%);
+  white-space: nowrap;
+}
+
+.listbox {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+.listbox:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+.option {
+  position: absolute;
+  width: var(--border-hairline);
+  height: var(--border-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.tip {
+  position: absolute;
+  z-index: 1;
+  padding: var(--space-0-5) var(--space-1);
+  border-radius: var(--radius-xs);
+  background: var(--surface-float);
+  box-shadow: var(--elevation-1);
+  color: var(--text);
+  font-size: var(--font-size-xs);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.tip[hidden] {
+  display: none;
+}
+
+@media (forced-colors: active) {
+  .track {
+    fill: Canvas;
+    stroke: CanvasText;
+    stroke-width: 0.5;
+  }
+
+  .solid,
+  .silenced,
+  .maint,
+  .edge,
+  .hatchMuted,
+  .hatchUnknown,
+  .mark {
+    fill: CanvasText;
+  }
+
+  .ring {
+    stroke: Highlight;
+  }
+
+  .cue,
+  .fold {
+    color: CanvasText;
+  }
+
+  .more {
+    border: var(--border-hairline) solid CanvasText;
+  }
+}

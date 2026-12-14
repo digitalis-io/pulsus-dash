@@ -39,6 +39,7 @@ fn fixed_band_holds_the_plot() {
         &Unit::None,
         Band::Measure,
         0.0,
+        0.0,
     );
     for (lo, hi, manual) in &cases {
         let ax = value_axis(
@@ -50,6 +51,7 @@ fn fixed_band_holds_the_plot() {
             *manual,
             &Unit::None,
             Band::Fixed(42.0),
+            0.0,
             0.0,
         );
         plots.push(ax.plot);
@@ -70,6 +72,7 @@ fn fixed_band_holds_the_plot() {
             *manual,
             &Unit::None,
             Band::Measure,
+            0.0,
             0.0,
         );
         if measured.band_w < 42.0 {

@@ -95,7 +95,63 @@
   display: none;
 }
 
+/* #526 part B: a board panel's alert line's notch mark (no target) and its chip button. */
+.notchMark {
+  position: absolute;
+  top: calc(var(--space-3) / -2);
+  right: calc(var(--space-3) / -2);
+  width: var(--space-3);
+  height: var(--space-3);
+  border-radius: var(--radius-xs);
+  background: var(--state-colour);
+  pointer-events: none;
+}
+
+.chipButton {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 calc(var(--space-1) + var(--space-0-5));
+  border: 0;
+  border-left: calc(var(--border-hairline) * 3) solid var(--state-colour);
+  border-radius: var(--radius-xs);
+  background: var(--surface-2);
+  box-shadow: var(--elevation-1);
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-tight);
+  pointer-events: auto;
+  transform: translateX(-100%);
+  white-space: nowrap;
+}
+
+.chipButton:hover {
+  background: var(--surface-hover);
+}
+
+.chipButton:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: var(--size-focus-offset);
+}
+
 @media (forced-colors: active) {
+  .notchMark {
+    background: CanvasText;
+  }
+
+  .chipButton {
+    border-color: CanvasText;
+  }
+
+  .chipButton:focus-visible {
+    outline-color: Highlight;
+  }
+
   .line {
     border-top-color: CanvasText;
   }

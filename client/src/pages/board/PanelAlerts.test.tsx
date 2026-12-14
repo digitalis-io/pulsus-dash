@@ -24,7 +24,7 @@ import {
 import { installResizeObserver } from '../../test/fakeResizeObserver';
 import { boardOverlays, overlayRule } from '../../test/overlayFixtures';
 import { BoardAlertsContext, NO_BOARD_ALERTS, type PanelRule } from '../../alerts/boardAlerts';
-import { AlertRuleRows } from './PanelAlerts';
+import { AlertRuleRows, PanelAlertsTool } from './PanelAlerts';
 
 vi.mock('../../editor/editor', () => import('../../test/fakeEditor'));
 
@@ -329,5 +329,39 @@ describe('drifted row actions (#674 §4.1, ALR-094)', () => {
         '/t/demo/alerts/rules/r-2#links',
       );
     }
+  });
+});
+
+describe('chip opens list at rule (#526 part B, ALR-092)', () => {
+  it("focusRule: the list opens with that rule's row focused", async () => {
+    const items = [FIRING, DRIFTED].map((rule) => ({ rule, panel: rule.panels[0] }) as PanelRule);
+    const ctx = {
+      ...NO_BOARD_ALERTS,
+      board: 'b-1',
+      tenant: 'demo',
+      byPanel: new Map([['p-1', items]]),
+    };
+    const ui = (
+      <BoardAlertsContext.Provider value={ctx}>
+        <PanelAlertsTool
+          panelId="p-1"
+          title="Latency"
+          unit={null}
+          isOpen
+          onOpenChange={() => undefined}
+          focusRule="r-2"
+        />
+      </BoardAlertsContext.Provider>
+    );
+    const router = createMemoryRouter([{ path: '*', element: ui }], {
+      initialEntries: ['/t/demo/board/b-1'],
+    });
+    render(<RouterProvider router={router} />);
+    const list = await screen.findByRole('dialog', { name: 'Alerts: Latency' });
+    const second = list.querySelectorAll('[data-alert-rule]')[1];
+    expect(second?.getAttribute('data-alert-rule')).toBe('r-2');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(second);
+    });
   });
 });

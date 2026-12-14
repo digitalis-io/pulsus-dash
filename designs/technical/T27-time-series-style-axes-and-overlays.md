@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.34-rc · 2026-12-13 |
+| **Version** | 1.35-rc · 2026-12-14 |
 | **Milestone** | M-UI1 (2D styles, axes, overlays, cursor sync) · M-UI3 (the 3D forms and the morph, with #94) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0022](../adr/0022-chart-thresholds-and-stat-sparkline.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0031](../adr/0031-gpu-engine-default-renderer.md), [ADR-0036](../adr/0036-line-spec-area.md), [ADR-0043](../adr/0043-line-spec-style.md) |
 | **Source draft** | plans (not tracked) |
@@ -46,7 +46,7 @@ histogram and the state kinds ([T29](T29-3d-forms-of-the-metrics-kinds.md), #404
 | VIZ-147, VIZ-031, VIZ-085 | T27-011, T27-012, §4.3 | `golden:3d-style-forms`, `golden:3d-occlusion`, `bench:morph-3d`, `replay:3d-linked-2d` |
 | VIZ-148 | T27-008 | `e2e:board-cursor-sync` |
 | VIZ-003, VIZ-146 | T27-014 (the hover emphasis on both renderers, linked with the legend) | `unit:hover-emphasis`, `unit:hover-parity`, `golden:engine-hover`, `golden:interim-gallery`, `e2e:hover-emphasis` |
-| ALR-092, ALR-093 | T27-013 (with [T16](T16-alert-evaluator.md) §4.17) | `golden:panel-alert-overlays`, `e2e:panel-alert-overlays` |
+| ALR-092, ALR-093 | T27-013 (with [T16](T16-alert-evaluator.md) §4.17) | `golden:panel-alert-overlays`, `e2e:panel-alert-overlays`, `unit:alert-under-parity`, `AlertLayer.test.tsx` |
 | VIZ-149 | §4.4 | `e2e:panel-style-editor`, `golden:panel-style-editor`, `e2e:panel-tooltip` |
 | PRF-001 | §7 | `bench:frame-line-1e8`, `bench:frame-style-stack` |
 | VIZ-057, INT-033 | T27-016 (the tooltip's mode and sort on `line`; `hidden` keeps the value text) | `unit:tooltip-options`, `unit:board-spec-style`, `unit:hover-parity`, `e2e:panel-tooltip`, `e2e:keyboard` (K8), `golden:panel-style-editor` |
@@ -206,6 +206,21 @@ solid horizontal line. In 3D the alert line is a plane edge at full alpha and th
 floor's front edge with the breach ribbon. Until the overlay layer ships (#526), the standalone rule
 editor's preview (#528, not a panel) draws its draft condition as `ThresholdLine`s on its own line
 `VisSpec`, in the severity's state; linked overlays on panels still never use `vis.thresholds`.
+
+As built for a board line panel (#526 part B; bars and 3D follow): (a) the lines are the same DOM
+`overlay` as (d), a `StaticValueLine` per bound with the filled 12 px notch mark at the plot's right
+edge and one chip a rule at that edge (its line, else the edge its value is off with ↑ or ↓; a range
+at its upper drawn bound, ↑↓ when it straddles the plot), chips pushed 2 px apart; the axis is never
+widened and a value off it draws no line; at most 8 rules draw lines, "+n more" lists the rest;
+(b) the renderer reserves the lanes' band between the plot and the time axis (`rows × (size.alert-lane
++ 1) + 1` CSS px, 0 in 3D; the time axis moves down by it) and the DOM layer draws the lanes, their
+⚠/✓ marks (a 12 px row on the plot's bottom), the 🔇/🛠 cues (grouped, never dropped), the "+n" fold
+label and one listbox over them (an option per span, named from its rule's own span and count);
+(c) the tint (rasterised per pixel column: each column the worst state touching it, runs of one
+state a rect) and a range's areas at `opacity.alert-band` are drawn by both renderers behind the
+series through the line `VisSpec`'s `alerts` (§5), in the under-series pass with T27-007's shapes.
+T27-009 (c) as built: each problem series is stroked again, on its drawn geometry (stack tops) with
+its own style, after every other series, unless a selection or a hover emphasis is active.
 
 #### T27-014 — Hover emphasis, linked with the legend
 **MUST** — Owner request 2026-11-30 (#535). On a 2D line chart (boards, Explore, the panel editor's
@@ -391,9 +406,12 @@ export interface RegionBand { readonly id: string; readonly label: string; reado
 //   tooltip?: { mode: 'single' | 'all' | 'hidden'; sort: 'none' | 'asc' | 'desc' };  // T27-016,
 //     host only (ChartFrame never sends it to a renderer); absent = { mode: 'all', sort: 'desc' }
 // TimeHoverEvent gains nearest?: string (T27-016; a 2D line pointer hover's nearest row).
-//   alerts?: readonly AlertOverlay[];   // T27-013; absent = none. AlertOverlay = { ruleUid, severity,
-//     line: { op: 'above'|'below'|'inside'|'outside'; values: readonly number[]; chip: string } | null,
-//     spans: readonly { fromMs: number; toMs: number | null; state: 'pending'|'firing'|'silenced'|'nodata'|'error'|'wouldFire' }[] }
+//   alerts?: AlertPaint;   // T27-013 (b), (c), T27-009 (c), #526 part B; absent = today's picture; 2D only.
+//     AlertPaint = { tint: readonly { fromMs: number; toMs: number | null; state: ThresholdState }[];
+//       (firing, disjoint, uncapped; null = the right edge) areas: readonly { lo: number | null;
+//       hi: number | null; state: ThresholdState }[]; (≤ 16, left axis; null = the edge)
+//       laneRows: number; (0–4) problem: readonly string[] }  (series keys stroked last)
+//   The lines, chips, lanes, marks and cues are the DOM overlay's (T27-013 (a), (b)).
 // bars and heatmap gain thresholdDisplay, thresholdDirection, regions; bars gains style.
 // ChartFrame gains setCursor(tMs: number | null): void (I-5, board cursor sync, no event back)
 // and setView(view: '2d' | '3d', motion: 'morph' | 'cut'): void (I-6 with #94, T27-012).
@@ -562,3 +580,4 @@ ADR-0036 picture; single-series 3D uses −1d and −7d layers.
 | 1.32-rc | 2026-12-03 | #410 (part 2, code review r5, orchestrator decision at the round limit): §4.3 the stack keyed on its whole axis partition; a stroke covers out to its presented radius, a lone sample as its dot; the CPU pick's known limitations (Perspective coverage near a faint wide bar's far corner, dash gaps picked as solid) |
 | 1.33-rc | 2026-12-04 | #528 (Part A): T27-013 the standalone rule editor's preview draws the draft condition as `ThresholdLine`s on its own line `VisSpec` until #526; panel overlays still never use `vis.thresholds` |
 | 1.34-rc | 2026-12-13 | #673: T27-013 (d) the edit-mode layer as built: a DOM `overlay` over a line's or bars' 2D plot, shared by the display thresholds' drag-to-create handles (hollow notch, dashed ghost) |
+| 1.35-rc | 2026-12-14 | #526 part B: T27-013 (a)–(c) as built on a board line panel: DOM lines (notch and chip at the right edge, the axis never widened, off-axis lines hidden with an arrowed chip, "+n more"), the renderer's lane band with DOM lanes, marks, cues and listbox, the tint (rasterised per pixel column) and range areas behind the series through `alerts`; T27-009 (c) the problem series stroked again on their drawn geometry; §5 `alerts?: AlertOverlay[]` replaced by `AlertPaint` |

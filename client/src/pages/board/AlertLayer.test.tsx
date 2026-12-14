@@ -1,0 +1,287 @@
+/**
+ * The alert layer of a board line panel (#526 part B §4.3; ALR-092, ALR-093): an alert line per
+ * bound on the left axis (none off the axis, its chip at the edge with ↑, ↓ or ↑↓), chips 2 px
+ * apart, the lanes under the plot with their ⚠ and ✓ marks, grouped 🔇 and 🛠 cues, the "+n"
+ * fold label, and the lanes' listbox: ←/→ through the spans, each named from its own span and
+ * count, Enter opening the list at its rule, a tooltip that says when the history is incomplete.
+ */
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AlertRuleOverlay } from '../../api/types';
+import { alertModel, type PanelAlertModel } from '../../alerts/overlays';
+import type { FrameSummary } from '../../engine/api';
+import { formatValue } from '../../i18n/format';
+import { TimeZoneContext } from '../../state/timeZone';
+import { panelRule } from '../../test/overlayFixtures';
+import { LINEAR } from '../../vis/axes';
+import { AlertLayer } from './AlertLayer';
+
+afterEach(cleanup);
+
+const at = (h: number, m: number, s = 0): number => Date.UTC(2026, 10, 19, h, m, s);
+const FROM = at(12, 0);
+const TO = at(13, 0);
+const secs = (v: number): string => formatValue(v, { kind: 'time', base: 's' });
+const SUMMARY: FrameSummary = {
+  kind: 'line',
+  geo: null,
+  seriesTotal: 1,
+  seriesShown: 1,
+  fromMs: FROM,
+  toMs: TO,
+  min: 0,
+  max: 3,
+  last: 1,
+  plot: { x: 40, y: 10, width: 400, height: 200 },
+  valueAxis: { min: 0, max: 3, manual: false },
+  thresholdLabels: [],
+  eventLabels: [],
+};
+const xOf = (t: number): number => 40 + ((t - FROM) / (TO - FROM)) * 400;
+type Span = AlertRuleOverlay['spans'][number];
+const span = (from: number, to: number | null, state: Span['state'], clipped = false): Span => ({
+  from,
+  to,
+  clipped,
+  state,
+});
+
+/** The §4.2 board: checkout p99 firing twice, four more rules (two folded). */
+function rules(over: Partial<AlertRuleOverlay> = {}) {
+  return [
+    panelRule({
+      uid: 'r-1',
+      title: 'checkout p99',
+      state: 'firing',
+      spans: [span(at(12, 22), at(12, 31), 'firing'), span(at(12, 40), null, 'firing')],
+      steps: [
+        { at: at(12, 22), n: 1 },
+        { at: at(12, 31), n: 0 },
+        { at: at(12, 40), n: 1 },
+        { at: at(12, 45), n: 3 },
+      ],
+      marks: [
+        { at: at(12, 22), kind: 'onset' },
+        { at: at(12, 31), kind: 'resolved' },
+        { at: at(12, 40), kind: 'onset' },
+      ],
+      ...over,
+    }),
+    panelRule({
+      uid: 'r-2',
+      title: 'checkout cues',
+      state: 'silenced',
+      condition: { type: 'noData', ref: 'A', over: '10m' },
+      // 54 s each: 6 px on this plot, their cues 6 px apart.
+      spans: [
+        span(at(12, 10), at(12, 10, 54), 'silenced'),
+        span(at(12, 10, 54), at(12, 11, 48), 'maintenance'),
+      ],
+    }),
+    panelRule({
+      uid: 'r-3',
+      title: 'checkout since',
+      state: 'pending',
+      condition: { type: 'noData', ref: 'A', over: '10m' },
+      spans: [span(at(12, 0), at(12, 5), 'firing', true)],
+    }),
+    panelRule({ uid: 'r-4', title: 'z four', condition: { type: 'noData', ref: 'A', over: '5m' } }),
+    panelRule({ uid: 'r-5', title: 'z five', condition: { type: 'noData', ref: 'A', over: '5m' } }),
+  ];
+}
+
+function layer(model: PanelAlertModel | null) {
+  expect(model).not.toBeNull();
+  if (model === null) throw new Error('no model');
+  const onOpenRule = vi.fn<(uid: string | null) => void>();
+  const r = render(
+    <TimeZoneContext.Provider value="UTC">
+      <div>
+        <AlertLayer
+          model={model}
+          summary={SUMMARY}
+          scale={LINEAR}
+          panelId="p-1"
+          onOpenRule={onOpenRule}
+        />
+      </div>
+    </TimeZoneContext.Provider>,
+  );
+  return { onOpenRule, container: r.container };
+}
+
+const translateY = (el: Element | null): number => {
+  const m = /translateY\((-?[\d.]+)px\)/.exec((el as HTMLElement | null)?.style.transform ?? '');
+  return m === null ? NaN : Number(m[1]);
+};
+const px = (v: string | undefined): number => Number((v ?? '').replace('px', ''));
+
+describe('AlertLayer', () => {
+  it('the line at 1.5 on a 0–3 axis is at y 110, with its chip', () => {
+    const { container } = layer(alertModel(rules(), secs, null));
+    const lines = container.querySelectorAll('[data-alert-line]');
+    expect(lines).toHaveLength(1);
+    expect(translateY(lines[0]?.closest('[data-value-line]') ?? null)).toBe(110);
+    expect(screen.getByRole('button', { name: '⚠ SEV2 > 1.5 s · 5m' })).toBeInTheDocument();
+  });
+
+  it('a value off the axis: no line, the chip at the edge it is off with ↑, ↓ or ↑↓', () => {
+    const model = alertModel(
+      [
+        panelRule({
+          uid: 'up',
+          title: 'a',
+          condition: { type: 'threshold', ref: 'A', op: 'above', value: 5 },
+        }),
+        panelRule({
+          uid: 'dn',
+          title: 'b',
+          condition: { type: 'threshold', ref: 'A', op: 'below', value: -1 },
+        }),
+        panelRule({
+          uid: 'st',
+          title: 'c',
+          kind: 'range',
+          condition: { type: 'range', ref: 'A', op: 'inside', low: -5, high: 15 },
+        }),
+      ],
+      secs,
+      null,
+    );
+    const { container } = layer(model);
+    expect(container.querySelectorAll('[data-alert-line]')).toHaveLength(0);
+    const chip = (uid: string) =>
+      container.querySelector<HTMLElement>(`[data-alert-rule-line="${uid}"] [data-alert-chip]`);
+    expect(chip('up')?.textContent).toMatch(/^↑ /);
+    expect(chip('dn')?.textContent).toMatch(/^↓ /);
+    expect(chip('st')?.textContent).toMatch(/^↑↓ /);
+    // ↑ and ↑↓ at the top, ↓ at the bottom.
+    expect(px(chip('dn')?.style.top)).toBeGreaterThan(px(chip('up')?.style.top));
+  });
+
+  it('chips that overlap are pushed 2 px apart, downwards', () => {
+    const model = alertModel(
+      [panelRule({ uid: 'a', title: 'a' }), panelRule({ uid: 'b', title: 'b' })],
+      secs,
+      null,
+    );
+    const { container } = layer(model);
+    const [a, b] = [...container.querySelectorAll<HTMLElement>('[data-alert-chip]')];
+    const h = px(a?.style.height);
+    expect(h).toBeGreaterThan(0);
+    expect(px(b?.style.top) - px(a?.style.top)).toBe(h + 2);
+  });
+
+  it('lanes under the plot, marks, grouped cues and the fold label', () => {
+    const { container } = layer(alertModel(rules(), secs, null));
+    const svg = container.querySelector<SVGElement>('[data-alert-lanes]');
+    expect(px(svg?.style.top)).toBe(211);
+    const lanes = [...container.querySelectorAll('[data-alert-lane]')];
+    expect(lanes.map((l) => l.getAttribute('transform'))).toEqual(
+      [0, 1, 2, 3].map((k) => `translate(0 ${String(5 * k)})`),
+    );
+    const marks = (kind: string) =>
+      [...container.querySelectorAll(`[data-alert-mark="${kind}"]`)].map((m) =>
+        Number(m.getAttribute('x')),
+      );
+    const onsets = marks('onset');
+    expect(onsets).toHaveLength(2);
+    expect(Math.abs((onsets[0] ?? 0) - xOf(at(12, 22)))).toBeLessThanOrEqual(1);
+    expect(Math.abs((onsets[1] ?? 0) - xOf(at(12, 40)))).toBeLessThanOrEqual(1);
+    const resolved = marks('resolved');
+    expect(resolved).toHaveLength(1);
+    expect(Math.abs((resolved[0] ?? 0) - xOf(at(12, 31)))).toBeLessThanOrEqual(1);
+    const cues = [...container.querySelectorAll('[data-alert-cue]')].map((c) => c.textContent);
+    expect(cues).toEqual(['🔇1 🛠1']);
+    expect(container.querySelector('[data-alert-fold]')?.textContent).toBe('+2');
+  });
+
+  it('the listbox: ←/→ through the spans, named from each span; Enter opens its rule', () => {
+    const { onOpenRule } = layer(alertModel(rules(), secs, null));
+    const box = screen.getByRole('listbox', { name: 'Alert timeline' });
+    fireEvent.focus(box);
+    fireEvent.keyDown(box, { key: 'ArrowRight' });
+    const active = () => {
+      const id = box.getAttribute('aria-activedescendant') ?? '';
+      return document.getElementById(id)?.textContent ?? '';
+    };
+    expect(active()).toBe('checkout p99, Firing, since 12:40, 3 firing');
+    fireEvent.keyDown(box, { key: 'ArrowLeft' });
+    expect(active()).toBe('checkout p99, Firing, 12:22 to 12:31, 1 firing');
+    // Lane 2 is the pending rule's (display order: firing, pending, silenced, then the fold).
+    fireEvent.keyDown(box, { key: 'ArrowDown' });
+    expect(active()).toContain('checkout since, already firing at 12:00, until 12:05');
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(onOpenRule).toHaveBeenLastCalledWith('r-3');
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(box.getAttribute('aria-activedescendant')).toBeNull();
+  });
+
+  it('the tooltip of a span says when the history is incomplete', () => {
+    const model = alertModel(rules({ truncated: true }), secs, null);
+    const { container } = layer(model);
+    const box = screen.getByRole('listbox', { name: 'Alert timeline' });
+    fireEvent.focus(box);
+    fireEvent.keyDown(box, { key: 'ArrowRight' });
+    const tip = container.querySelector<HTMLElement>('[data-alert-tip]');
+    expect(tip?.hidden).toBe(false);
+    expect(tip?.textContent).toContain('checkout p99 · Firing · since 12:40 · 3 firing');
+    expect(tip?.textContent).toContain('History incomplete');
+  });
+});
+
+describe('AlertLayer listbox (r1 #3, #5)', () => {
+  const model = (): PanelAlertModel => {
+    const m = alertModel(rules(), secs, null);
+    if (m === null) throw new Error('no model');
+    return m;
+  };
+  const ui = (summary: FrameSummary, copies = 1) => (
+    <TimeZoneContext.Provider value="UTC">
+      {Array.from({ length: copies }, (_, k) => (
+        <div key={k}>
+          <AlertLayer
+            model={model()}
+            summary={summary}
+            scale={LINEAR}
+            panelId="p-1"
+            onOpenRule={() => undefined}
+          />
+        </div>
+      ))}
+    </TimeZoneContext.Provider>
+  );
+  const activeOf = (box: HTMLElement): Element | null =>
+    document.getElementById(box.getAttribute('aria-activedescendant') ?? '');
+
+  it('two charts of one panel (the board and full screen): their own option ids', () => {
+    render(ui(SUMMARY, 2));
+    const ids = [...document.querySelectorAll('[role="option"]')].map((o) => o.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    const boxes = screen.getAllByRole('listbox', { name: 'Alert timeline' });
+    expect(boxes).toHaveLength(2);
+    const second = boxes[1];
+    if (second === undefined) throw new Error('no second listbox');
+    fireEvent.focus(second);
+    fireEvent.keyDown(second, { key: 'ArrowRight' });
+    const active = activeOf(second);
+    expect(active?.closest('[role="listbox"]')).toBe(second);
+    expect(active?.textContent).toBe('checkout p99, Firing, since 12:40, 3 firing');
+  });
+
+  it('only spans drawn in the window are options; a pan moves the active one to a drawn span', () => {
+    const { rerender } = render(ui(SUMMARY));
+    const box = screen.getByRole('listbox', { name: 'Alert timeline' });
+    fireEvent.focus(box);
+    expect(activeOf(box)?.textContent).toBe('checkout p99, Firing, 12:22 to 12:31, 1 firing');
+    // Panned to 12:35–13:35: the 12:22 span, the cues' spans and the clipped 12:00 span are gone.
+    rerender(ui({ ...SUMMARY, fromMs: at(12, 35), toMs: at(13, 35) }));
+    const texts = [...box.querySelectorAll('[role="option"]')].map((o) => o.textContent);
+    expect(texts.some((t) => t.includes('12:22'))).toBe(false);
+    expect(texts.some((t) => t.includes('already firing at 12:00'))).toBe(false);
+    expect(texts.some((t) => t.includes('since 12:40'))).toBe(true);
+    expect(activeOf(box)?.textContent).toBe('checkout p99, Firing, since 12:40, 3 firing');
+    fireEvent.keyDown(box, { key: 'ArrowLeft' });
+    expect(activeOf(box)?.textContent).toBe('checkout p99, Firing, since 12:40, 3 firing');
+  });
+});

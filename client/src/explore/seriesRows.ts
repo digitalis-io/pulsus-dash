@@ -79,8 +79,15 @@ export function seriesRows(r: ExploreResult, format: string | null = null): Seri
 
 const byCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-/** `null` state → response order; numbers with `null` last in both directions; ties by name, key. */
-export function sortRows(rows: readonly SeriesRow[], s: SortState | null): SeriesRow[] {
+/**
+ * `null` state → response order; numbers with `null` last in both directions; ties: the `lead`
+ * rows first (a board panel's problem series, T27-009 (c), #526 part B), then by name, key.
+ */
+export function sortRows(
+  rows: readonly SeriesRow[],
+  s: SortState | null,
+  lead?: ReadonlySet<string>,
+): SeriesRow[] {
   if (s === null) return [...rows];
   const sign = s.direction === 'ascending' ? 1 : -1;
   const column = s.column;
@@ -91,8 +98,10 @@ export function sortRows(rows: readonly SeriesRow[], s: SortState | null): Serie
     if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
     return x === y ? 0 : sign * (x < y ? -1 : 1);
   };
+  const led = (r: SeriesRow): number => (lead?.has(r.key) === true ? 0 : 1);
   return [...rows].sort(
-    (a, b) => primary(a, b) || byCodeUnits(a.name, b.name) || byCodeUnits(a.key, b.key),
+    (a, b) =>
+      primary(a, b) || led(a) - led(b) || byCodeUnits(a.name, b.name) || byCodeUnits(a.key, b.key),
   );
 }
 

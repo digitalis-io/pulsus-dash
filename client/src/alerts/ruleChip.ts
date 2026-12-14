@@ -9,6 +9,14 @@ import type { RuleCondition } from './spec';
 
 const SYMBOL: Readonly<Record<string, string>> = { above: '>', below: '<' };
 
+/**
+ * An overlay rule's head-spec condition as the wire carries it (verbatim, T16-035): a type that is
+ * not a string is ''. The list's rows and the chart's chips read it (#526).
+ */
+export function overlayCondition(c: Readonly<Record<string, unknown>>): RuleCondition {
+  return { ...c, type: typeof c['type'] === 'string' ? c['type'] : '' };
+}
+
 /** " · 5m" for a `for` other than 0 ("0", "0s", "0m", ""). */
 const forPart = (forDur: string): string => (/^(0[a-z]*)?$/.test(forDur) ? '' : ` · ${forDur}`);
 

@@ -192,6 +192,7 @@ pub fn lane_marks(
                 series,
                 follow_item,
             }),
+            problem: false,
         },
         pick,
     ))

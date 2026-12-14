@@ -6,7 +6,7 @@
  * A bar chart shows with the panel's toggles and pick (plan #173 Part 3b §4.3): a click closes the
  * dialog, then inspects; a brush and a clear act in place.
  */
-import { useRef } from 'react';
+import { useRef, type ReactNode } from 'react';
 import type { PanelView } from '../../boards/panelRun';
 import type { FrameSize } from '../../charts/ChartFrame';
 import { t } from '../../i18n/t';
@@ -16,6 +16,7 @@ import { ModalDialog } from '../../kit/Dialog';
 import styles from './Board.module.css';
 import { PanelBody, type PanelCategory, type PanelGeo } from './PanelFrame';
 import type { PanelTableBody } from './TablePanelBody';
+import type { PanelChartAlerts } from './AlertLayer';
 
 export function PanelFullScreen({
   isOpen,
@@ -27,6 +28,8 @@ export function PanelFullScreen({
   table,
   onClose,
   origin,
+  alerts,
+  over = null,
 }: {
   isOpen: boolean;
   title: string;
@@ -41,6 +44,10 @@ export function PanelFullScreen({
   onClose: () => void;
   /** The panel card it zooms open from and back into (#282). */
   origin?: () => Element | null;
+  /** A board line panel's alert model, as on the board (#526 part B). */
+  alerts?: PanelChartAlerts | undefined;
+  /** Shown over the dialog (#526 part B: the panel's Alerts list opened from its chart). */
+  over?: ReactNode;
 }) {
   // Its own size memo, kept across close and reopen (#90).
   const frameSize = useRef<FrameSize | null>(null);
@@ -64,9 +71,11 @@ export function PanelFullScreen({
             {...(category === undefined ? {} : { category })}
             {...(geo === undefined ? {} : { geo })}
             {...(table === undefined ? {} : { table })}
+            alerts={alerts}
           />
         )}
       </div>
+      {over}
       <div className={cx(styles['dialogActions'])}>
         <Button variant="primary" slot="close">
           {t('panel.close')}

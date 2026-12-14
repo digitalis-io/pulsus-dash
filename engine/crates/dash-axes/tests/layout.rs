@@ -1,11 +1,13 @@
 //! unit:layout-event-band (plan #68 C2c1 §5 `layout_event_band`; ADR-0023): `layout_plot` and
 //! `value_axis` with the event label band equal TS `layoutPlot(…, eventBand)` and draw.ts's
 //! `valueAxis` on every `layer.json` frame (the band is reserved once the frame holds an event, in
-//! view or not); `layout.json`, unchanged, still holds with `event_band` 0.
+//! view or not); `layout.json`, unchanged, still holds with `event_band` 0. #526 part B: the lane
+//! band of a line's alert lanes (`lane_band`), on `layout.json`'s `lane-<n>` rows and the
+//! `line-alerts` page of `layer.json`.
 #[path = "../../../tests-common/fixture.rs"]
 mod fixture;
 
-use dash_axes::{Band, PlotRect, VisKind, event_band, layout_plot, value_axis};
+use dash_axes::{Band, PlotRect, VisKind, event_band, lane_band, layout_plot, value_axis};
 use dash_scales::Range64;
 use dash_units::Unit;
 use serde_json::Value;
@@ -46,6 +48,7 @@ fn layout_event_band() {
             let what = format!("{case} {}×{}", f["w"], f["h"]);
             let (w, h) = (fixture::num(&f["w"]), fixture::num(&f["h"]));
             let eb = fixture::num(&f["eventBand"]);
+            let lb = f.get("laneBand").map_or(0.0, fixture::num);
             assert_eq!(event_band(VisKind::Line, n_events), eb, "{what}: band");
             assert_eq!(event_band(VisKind::Stat, n_events), 0.0, "{what}: stat");
             if eb > 0.0 {
@@ -53,7 +56,7 @@ fn layout_event_band() {
             }
             let label_w = fixture::num(&f["labelW"]);
             assert_eq!(
-                layout_plot(VisKind::Line, w, h, label_w, eb),
+                layout_plot(VisKind::Line, w, h, label_w, eb, lb),
                 plot_of(&f["layoutPlot"]),
                 "{what}: layout_plot"
             );
@@ -76,6 +79,7 @@ fn layout_event_band() {
                 &axis_unit,
                 Band::Measure,
                 eb,
+                lb,
             );
             assert_eq!(ax.plot, plot_of(&f["plot"]), "{what}: plot");
             assert!(
@@ -104,6 +108,7 @@ fn layout_event_band() {
         let unit: Unit = serde_json::from_value(r["unit"].clone()).unwrap_or(Unit::Percent);
         let (w, h) = (fixture::num(&r["w"]), fixture::num(&r["h"]));
         let (min, max) = (fixture::num(&r["min"]), fixture::num(&r["max"]));
+        let lanes = r.get("laneBand").map_or(0.0, fixture::num);
         let ax = value_axis(
             VisKind::Line,
             w,
@@ -114,6 +119,7 @@ fn layout_event_band() {
             &unit,
             Band::Measure,
             0.0,
+            lanes,
         );
         assert_eq!(ax.plot, plot_of(&r["plot"]), "layout.json row {i}");
     }
@@ -147,6 +153,7 @@ fn layout_new_units() {
             &unit,
             Band::Measure,
             0.0,
+            0.0,
         );
         assert_eq!(ax.plot, plot_of(&r["plot"]), "{what}: plot");
         let labels: Vec<String> = r["labels"]
@@ -158,4 +165,60 @@ fn layout_new_units() {
         let got: Vec<String> = ax.labels.iter().map(|l| l.text.clone()).collect();
         assert_eq!(got, labels, "{what}: labels");
     }
+}
+
+/// #526 part B §3.2 (unit:layout-event-band, lane band layout): `rows × (size.alert-lane + 1) + 1`
+/// under the plot for 1–4 lanes; the plot is that much shorter and nothing else moves; TS equal on
+/// `layout.json`'s `lane-<n>` rows.
+#[test]
+fn lane_band_layout() {
+    assert_eq!(
+        [0u8, 1, 2, 3, 4].map(lane_band),
+        [0.0, 6.0, 11.0, 16.0, 21.0],
+        "lane_band"
+    );
+    let base = layout_plot(VisKind::Line, 1118.0, 240.0, 40.0, 18.0, 0.0);
+    for n in 0u8..=4 {
+        let b = lane_band(n);
+        assert_eq!(
+            layout_plot(VisKind::Line, 1118.0, 240.0, 40.0, 18.0, b),
+            PlotRect {
+                height: base.height - b,
+                ..base
+            },
+            "{n} lanes"
+        );
+    }
+    let rows = fixture::load("layout.json");
+    let lanes: Vec<&Value> = rows
+        .iter()
+        .filter(|r| r["case"].as_str().is_some_and(|c| c.starts_with("lane-")))
+        .collect();
+    assert_eq!(lanes.len(), 5, "layout.json lane rows");
+    let mut heights = Vec::new();
+    for (n, r) in lanes.iter().enumerate() {
+        let what = r["case"].as_str().unwrap_or_default();
+        let unit: Unit = serde_json::from_value(r["unit"].clone()).unwrap_or(Unit::Percent);
+        let band = fixture::num(&r["laneBand"]);
+        assert_eq!(band, lane_band(n as u8), "{what}: band");
+        let ax = value_axis(
+            VisKind::Line,
+            fixture::num(&r["w"]),
+            fixture::num(&r["h"]),
+            fixture::num(&r["min"]),
+            fixture::num(&r["max"]),
+            None,
+            &unit,
+            Band::Measure,
+            0.0,
+            band,
+        );
+        assert_eq!(ax.plot, plot_of(&r["plot"]), "{what}: plot");
+        heights.push(ax.plot.height);
+    }
+    let h0 = heights[0];
+    assert_eq!(
+        heights.iter().map(|h| h0 - h).collect::<Vec<_>>(),
+        vec![0.0, 6.0, 11.0, 16.0, 21.0]
+    );
 }

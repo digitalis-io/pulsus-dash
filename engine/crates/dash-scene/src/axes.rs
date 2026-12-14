@@ -168,6 +168,8 @@ pub struct PrimaryIn<'a> {
     pub css_h: f64,
     /// The event band plus the title band.
     pub top_band: f64,
+    /// The alert lanes' band under the plot (#526 part B; 0 in 3D).
+    pub lane_band: f64,
     pub band: Band,
     pub unit: &'a dash_units::Unit,
     pub manual: bool,
@@ -193,7 +195,14 @@ pub fn primary_axis(p: &PrimaryIn<'_>) -> ValueAxis {
             Band::Fixed(w) => w,
         }
     };
-    let plot = dash_axes::layout_plot(VisKind::Line, p.css_w, p.css_h, band_w, p.top_band);
+    let plot = dash_axes::layout_plot(
+        VisKind::Line,
+        p.css_w,
+        p.css_h,
+        band_w,
+        p.top_band,
+        p.lane_band,
+    );
     let mut axis = ValueAxis {
         plot,
         domain: Range64 {

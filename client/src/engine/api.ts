@@ -544,6 +544,32 @@ export interface TooltipSpec {
   readonly sort: TooltipSort;
 }
 
+/**
+ * What a line's renderer draws of a board panel's linked alert rules (#526 part B §3.1, T27-013):
+ * the rest (lines, chips, lanes, marks) is a DOM layer over the plot.
+ */
+export interface AlertPaint {
+  /**
+   * Firing intervals, disjoint, in time order, uncapped (rasterised per pixel column); `toMs` null =
+   * the plot's right edge.
+   */
+  readonly tint: readonly {
+    readonly fromMs: number;
+    readonly toMs: number | null;
+    readonly state: ThresholdState;
+  }[];
+  /** Range rules' areas on the left axis, at most 16; null = the plot's edge. */
+  readonly areas: readonly {
+    readonly lo: number | null;
+    readonly hi: number | null;
+    readonly state: ThresholdState;
+  }[];
+  /** Lanes to reserve under the plot, 0–4. */
+  readonly laneRows: number;
+  /** Problem series keys (T27-009 (c)), stroked again after every other series. */
+  readonly problem: readonly string[];
+}
+
 /** Validated data, never code. One axis per side; the time axis is the Context window. */
 export type VisSpec =
   | {
@@ -594,7 +620,12 @@ export type VisSpec =
        * T27-016: the crosshair tooltip's mode and row order; absent = `{ mode: 'all', sort: 'desc' }`.
        * Host only: `ChartFrame` never sends it to a renderer.
        */
-      readonly tooltip?: TooltipSpec;
+      readonly tooltip?: TooltipSpec; /**
+       * A board panel's linked alert rules as the renderer draws them (#526 part B, T27-013 (b),
+       * (c), T27-009 (c)): the firing tint and range areas behind the series, the lane band under
+       * the plot and the problem series stroked last. 2D only; absent = today's picture.
+       */
+      readonly alerts?: AlertPaint;
     }
   | {
       readonly kind: 'bars';

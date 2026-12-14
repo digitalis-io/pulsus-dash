@@ -313,6 +313,12 @@ pub fn build_frame(v: &Viewport) -> Built {
     let second_title = axes::title_of(second_spec);
     let top_band = event_band(VisKind::Line, v.events.len())
         + axes::title_band(primary_title.is_some() || second_title.is_some());
+    // The alert lanes' band under the plot (#526 part B §3.2): 2D only, the lanes a DOM layer.
+    let lane_band = if three_d {
+        0.0
+    } else {
+        dash_axes::lane_band(spec.alerts.as_ref().map_or(0, |a| a.lane_rows))
+    };
     let group_in = |a, pin| GroupIn {
         axis: a,
         chunk: &left_chunk,
@@ -321,7 +327,8 @@ pub fn build_frame(v: &Viewport) -> Built {
         pin,
         thresholds: &spec.thresholds,
         negate: spec.style.negate_y,
-        height: dash_axes::layout_plot(VisKind::Line, v.css.w, v.css.h, 0.0, top_band).height,
+        height: dash_axes::layout_plot(VisKind::Line, v.css.w, v.css.h, 0.0, top_band, lane_band)
+            .height,
         unit,
     };
     let primary_model = primary_spec
@@ -340,6 +347,7 @@ pub fn build_frame(v: &Viewport) -> Built {
             css_w: v.css.w,
             css_h: v.css.h,
             top_band,
+            lane_band,
             band: primary_band,
             unit,
             manual: manual.is_some(),
@@ -354,6 +362,7 @@ pub fn build_frame(v: &Viewport) -> Built {
             unit,
             primary_band,
             top_band,
+            lane_band,
         ),
     };
     // T30-002: the value ramp's default domain is the axis's auto domain in data units, never the
@@ -381,6 +390,7 @@ pub fn build_frame(v: &Viewport) -> Built {
                 unit,
                 primary_band,
                 top_band,
+                lane_band,
             )
             .domain
         }
@@ -594,7 +604,7 @@ pub fn build_frame(v: &Viewport) -> Built {
         let c = if swapped { muted } else { colour_of(rc) };
         text_layer::axis_title(t, &plot, !swapped, title_y, c, &mut layer);
     }
-    text_layer::time_labels(&plot, window, &v.view.zone, v.theme, &mut layer);
+    text_layer::time_labels(&plot, lane_band, window, &v.view.zone, v.theme, &mut layer);
     let display = spec.threshold_display;
     use crate::spec::ThresholdDisplay as D;
     if matches!(display, D::Lines | D::LinesAndAreas) {
@@ -667,6 +677,15 @@ pub fn build_frame(v: &Viewport) -> Built {
         &v.view.marks,
         v.theme,
     ));
+    // A board panel's alerts (#526 part B §3.2, T27-013 (b), (c)): the range areas on the primary
+    // axis (in its scale units) and the firing tint, after the T27-007 shapes; 2D only.
+    if let (false, Some(a)) = (three_d, spec.alerts.as_ref()) {
+        let scale = primary_model
+            .as_ref()
+            .map_or(dash_axes::scale::AxisScale::Linear, |m| m.scale);
+        let y = |v: f64| axis.y(dash_axes::scale::to_scale(v, scale));
+        under.extend(text_layer::alert_under(&plot, window, &y, a, v.theme));
+    }
     if !under.is_empty() && !three_d {
         list.items.push(MarkItem::Overlay {
             shapes: under.clone(),
@@ -1448,6 +1467,36 @@ pub fn build_frame(v: &Viewport) -> Built {
                     list.items
                         .extend(line_of(rc, ra, None, None, None, None, flat));
                 }
+                // T27-009 (c), #526 part B §3.2: the problem series stroked again over every other
+                // one, on their drawn geometry (stack tops, their own style), unless a selection
+                // dims (a hover's emphasis takes the pass away, `selection::emphasise_2d`).
+                let problem = problem_keys(spec);
+                // Never over a transient frame: a crossfade or a sweep (a split chart's too).
+                if own_matched.is_none() && fade_p.is_none() && !problem.is_empty() {
+                    let cap_n = cap.min(MAX_LANES as usize);
+                    let idx = problem_idx(&left_chunk, cap_n, &problem);
+                    if !idx.is_empty() {
+                        let sub = Arc::new(forms::subset(&left_chunk, &idx, PROBLEM_TAG));
+                        let sub_st = own_stacked.map(|st| subset_stack(st, &idx));
+                        let line = line_of(&sub, &axis, None, None, None, None, flat);
+                        let mut items = styled(&sub, sub_st.as_ref(), line, 1.0, None, None, false);
+                        // The pass's marks are flagged: a hover emphasis takes them away.
+                        for it in &mut items {
+                            if let MarkItem::Marks { problem, .. } = it {
+                                *problem = true;
+                            }
+                        }
+                        list.items.extend(items);
+                    }
+                    if let (Some(rc), Some(ra)) = (right_chunk.as_ref(), right_axis.as_ref()) {
+                        let idx = problem_idx(rc, cap_n, &problem);
+                        if !idx.is_empty() {
+                            let sub = Arc::new(forms::subset(rc, &idx, PROBLEM_TAG));
+                            list.items
+                                .extend(line_of(&sub, ra, None, None, None, None, flat));
+                        }
+                    }
+                }
             }
         }
     }
@@ -1583,6 +1632,31 @@ pub fn build_frame(v: &Viewport) -> Built {
 
 /// `st` for the series `idx` of its chunk (a split group's subset, `forms::subset`): their stack
 /// bases in that order.
+/// The tag of a problem pass's chunk (`forms::subset`, #526 part B §3.2): its id is the drawn
+/// chunk's with this tag in its top bits, which is how `selection::emphasise_2d` finds the pass.
+pub(crate) const PROBLEM_TAG: u64 = 7;
+
+/// The spec's problem series keys (T27-009 (c)): the 16-hex-digit keys of `alerts.problem`.
+fn problem_keys(spec: &LineSpec) -> Vec<u64> {
+    spec.alerts.as_ref().map_or_else(Vec::new, |a| {
+        a.problem
+            .iter()
+            .filter_map(|k| u64::from_str_radix(k, 16).ok())
+            .collect()
+    })
+}
+
+/// The indices of `c`'s first `n` series whose key is a problem key.
+fn problem_idx(c: &Chunk, n: usize, keys: &[u64]) -> Vec<usize> {
+    c.series
+        .iter()
+        .take(n)
+        .enumerate()
+        .filter(|(_, m)| keys.contains(&m.key_hash))
+        .map(|(s, _)| s)
+        .collect()
+}
+
 fn subset_stack(st: &Stacked, idx: &[usize]) -> Stacked {
     Stacked {
         bases: idx
@@ -2246,5 +2320,6 @@ fn marks_item(
         clip: rect(m.plot),
         reveal_x_css,
         lanes: None,
+        problem: false,
     })
 }

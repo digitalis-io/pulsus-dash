@@ -604,7 +604,7 @@ A board shows, on each panel, the rules linked to it: a badge in the header, the
 **Alerts (n)**, a list of the rules and the same rows in the Inspector. How to use them is in
 [Alerting](../user/alerting.md#alerts-on-panels); the route is the
 [board overlay read](../server/alert-history-api.md#board-overlay-read). The chart layer (the
-alert line, lanes, glyphs and problem series) is part B. Designs: ALR-040 (board panels), ALR-091,
+alert line, lanes, glyphs and problem series) is [part B](#the-chart-layer-526-part-b). Designs: ALR-040 (board panels), ALR-091,
 ALR-092 and ALR-094 in [07 Alerting](../../designs/product/07-alerting.md); T16-035 in
 [T16](../../designs/technical/T16-alert-evaluator.md); T27-009 (problem series) in
 [T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md).
@@ -613,7 +613,7 @@ ALR-092 and ALR-094 in [07 Alerting](../../designs/product/07-alerting.md); T16-
 |---|---|
 | `src/alerts/boardAlerts.ts` | `useBoardAlerts`, `BoardAlertsContext`, `usePanelAlerts`, `rulesByPanel` |
 | `src/alerts/states.ts` | `ruleStateText`, `orderRules`, `panelBadge`, `severityHealth` |
-| `src/alerts/ruleChip.ts` | `ruleChip`: the condition chip |
+| `src/alerts/ruleChip.ts` | `ruleChip`: the condition chip; `overlayCondition`: a rule's condition as the wire carries it |
 | `src/alerts/problemKeys.ts` | `problemSeriesKeys`: the displayed keys of a rule's problem series |
 | `src/alerts/linkIntent.ts` | `detachFromPanel` |
 | `src/boards/mergeRuns.ts` | `displayedSource`: a displayed series' source ref and raw key |
@@ -663,6 +663,58 @@ disabled ("Not available yet").
 ref is the rule's ref and whose raw key is a problem key: a merged run's keys are turned back with
 `refKey` (`displayedSource`), a single run's are raw. Without a ref (`condition.ref`, else the
 rule's single query ref) there is none. Part B draws them.
+
+## The chart layer (#526 part B)
+
+A board line panel draws its linked rules on its chart: the alert lines and chips, the alert lanes
+with their ⚠/✓ marks and 🔇/🛠 cues, the firing tint and range areas behind the series, and the
+problem series stroked last. How to use it is in
+[Alerting](../user/alerting.md#on-the-chart); the renderers' part is in
+[the engine](engine.md#a-board-panels-alerts-526-part-b), the DOM layer's parts in
+[charts](charts.md#a-board-panels-alert-layer-526-part-b). Designs: ALR-092, ALR-093, ALR-040
+(board panels, line) in [07 Alerting](../../designs/product/07-alerting.md); T27-013 (a)–(c),
+T27-009 (c) and T27-010 in [T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md).
+
+| Path | What it holds |
+|---|---|
+| `src/alerts/overlays.ts` | `alertModel(rules, fmt, outcome)`, `foldLane`, `ruleRef`, `PanelAlertModel` |
+| `src/pages/board/AlertLayer.tsx` | `AlertLayer`, `usePanelAlertModel`, `PanelChartAlerts` |
+| `src/pages/board/PanelFrame.tsx` | the model per panel, the spec's `alerts`, the overlay, the legend's lead and ⚠, the list opened at a rule |
+| `src/pages/board/PanelAlerts.tsx` | `PanelAlertsTool`'s `focusRule`: the row of that rule takes focus as the list opens |
+| `src/explore/seriesRows.ts` | `sortRows(rows, sort, lead?)`: the lead rows first among ties |
+
+**The model (`alertModel`).** Null without rules. The rules in part A's display order:
+
+| Item | Rule |
+|---|---|
+| Lines | A `threshold` rule (op `above`, `below`; `[value]`) or a `range` rule (op `inside`, `outside`; `[low, high]`) with finite bounds draws; the first 8 in rule order, the rest counted in `moreLines`. Each has the condition chip in the panel's unit and its severity's health |
+| Lanes | Rules 1–3 a lane each (no spans: an empty track). From 4 rules, lane 4 is `foldLane(rules[3…])`, `folded` = their count whatever their activity (4 rules: 3 lanes and "+1") |
+| Fold | At each instant the worst span state (firing, error, nodata, pending, silenced, maintenance, unknown), ties to the worse severity, then the rule order. Each piece keeps its rule, title, health and its rule's own span (`src`); the marks are every folded rule's |
+| Count `n` | An open span: the rule's latest step; a closed one: the latest step before its end (the count in effect at its start, or the last change before its end). `null` when that step's count is unknown |
+| Tint | The union of every rule's `firing` spans (folded ones too): at each instant the worst severity's health; equal neighbours join; no cap (the renderers merge per pixel) |
+| Areas | Per drawn range line: inside `{lo: low, hi: high}`; outside `{lo: null, hi: low}` and `{lo: high, hi: null}` |
+| `laneRows` | The lane count (0–4) |
+| Problem keys | For each `problem: 'exact'` rule, `problemSeriesKeys(outcome, ruleRef(rule), problemKeys)`, unioned in rule order; `ruleRef` is the condition's ref, else the rule's single query ref, else none |
+| `truncated` | Any rule hit a cap of the read |
+
+**Where it is drawn.** `DataPanelFrame` computes the model with `usePanelAlertModel(rules, unit,
+outcome, line)` (memoised on the rules object, so a `304` keeps the model, the spec and the layer)
+and passes it to the board body and to full screen; the editor preview and the alert window get
+none. `PanelChart` drops it in Edit mode and for every kind but line. With a model, the spec sent to
+the renderer gains `alerts: model.underlay`, the `overlay` adds an `AlertLayer` under the display
+thresholds' handles, and the legend sorts with the problem keys as `lead` and prefixes those rows'
+names with `⚠`.
+
+**Fail closed.** The model is built from `usePanelAlerts`, which is `[]` after a failed read: no
+model, so no `alerts` in the spec (no tint, areas or lane band; the plot takes its full height), no
+layer, and the legend in its own order.
+
+**Opening the list at a rule.** A chip, a lane span's Enter or **+n more** calls `onOpenRule(uid |
+null)`. On the board the panel remembers the focused element and opens the header's list with
+`focusRule` set; at full screen the same list opens over the dialog (`PanelFullScreen`'s `over`),
+anchored at the chip or timeline that opened it, and full screen stays open. `AlertRuleRows`
+focuses that rule's row (`tabIndex=-1`) a frame after the dialog's own first focus. Closing the
+list puts focus back on the opener; the timeline keeps its active option.
 
 ## Authoring on the chart (#527 part A)
 

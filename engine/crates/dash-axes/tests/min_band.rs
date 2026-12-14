@@ -43,6 +43,7 @@ fn a_measured_band_is_at_least_the_minimum() {
             &unit,
             Band::Measure,
             0.0,
+            0.0,
         );
         let texts: Vec<String> = a.labels.iter().map(|l| l.text.clone()).collect();
         assert!(label_width(&texts) < min, "{unit:?}: {texts:?}");
@@ -52,7 +53,7 @@ fn a_measured_band_is_at_least_the_minimum() {
             (min + LEFT, w - min - LEFT - RIGHT),
             "{unit:?}"
         );
-        assert_eq!(a.plot, layout_plot(VisKind::Line, w, h, min, 0.0));
+        assert_eq!(a.plot, layout_plot(VisKind::Line, w, h, min, 0.0, 0.0));
     }
     // Long labels: the measured width wins.
     let a = value_axis(
@@ -64,6 +65,7 @@ fn a_measured_band_is_at_least_the_minimum() {
         None,
         &Unit::None,
         Band::Measure,
+        0.0,
         0.0,
     );
     let texts: Vec<String> = a.labels.iter().map(|l| l.text.clone()).collect();
@@ -84,6 +86,7 @@ fn a_held_band_is_used_as_it_is() {
         None,
         &Unit::bytes(),
         Band::Fixed(30.0),
+        0.0,
         0.0,
     );
     assert_eq!(a.band_w, 30.0);

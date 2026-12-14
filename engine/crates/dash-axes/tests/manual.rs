@@ -18,10 +18,11 @@ fn manual_axis_uses_the_range() {
             &Unit::None,
             Band::Measure,
             0.0,
+            0.0,
         );
         assert!(ax.manual, "{r:?}");
         assert_eq!(ax.domain, r);
-        let height = layout_plot(VisKind::Line, 1118.0, 240.0, 0.0, 0.0).height;
+        let height = layout_plot(VisKind::Line, 1118.0, 240.0, 0.0, 0.0, 0.0).height;
         let Some(vt) = value_ticks(lo, hi, height, label_height(), 1000) else {
             panic!("value_ticks None for {r:?}");
         };
@@ -49,7 +50,7 @@ fn manual_axis_uses_the_range() {
 #[test]
 fn manual_axis_collision_falls_back() {
     assert_eq!(
-        layout_plot(VisKind::Line, 1118.0, 234.0, 0.0, 0.0).height,
+        layout_plot(VisKind::Line, 1118.0, 234.0, 0.0, 0.0, 0.0).height,
         200.0
     );
     let ax = value_axis(
@@ -64,6 +65,7 @@ fn manual_axis_collision_falls_back() {
         }),
         &Unit::None,
         Band::Measure,
+        0.0,
         0.0,
     );
     assert!(ax.manual);

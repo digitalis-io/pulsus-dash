@@ -1,6 +1,6 @@
 /** The plot rectangle of a frame (plan #58 §3.4), from the tokens; CSS px. */
 import { font, size, space } from '../../styles/tokens';
-import type { BarchartSpec, PlotRect, VisKind } from '../api';
+import type { BarchartSpec, PlotRect, VisKind, VisSpec } from '../api';
 
 /**
  * Canvas fonts (plan #58 Appendix A §A.3). Here rather than in `draw.ts`, which re-exports them, so
@@ -58,7 +58,8 @@ export function categoryExtent(spec: BarchartSpec, cssW: number, cssH: number): 
 
 /**
  * Stat fills the frame; the other kinds leave room for the value labels, the time axis and, when
- * the frame has events, the event label band above the plot (`eventBand`, ADR-0023).
+ * the frame has events, the event label band above the plot (`eventBand`, ADR-0023); a line's
+ * alert lanes take `laneBand` under it (#526 part B: the plot is that much shorter).
  */
 export function layoutPlot(
   kind: VisKind,
@@ -66,6 +67,7 @@ export function layoutPlot(
   cssH: number,
   valueLabelW: number,
   eventBand = 0,
+  laneBand = 0,
 ): PlotRect {
   if (
     kind === 'stat' ||
@@ -77,5 +79,20 @@ export function layoutPlot(
     return { x: 0, y: 0, width: cssW, height: cssH };
   const x = valueLabelW + space['2'] + size['chart-tick'];
   const y = space['2'] + eventBand;
-  return { x, y, width: cssW - x - space['2'], height: cssH - y - BOTTOM };
+  return { x, y, width: cssW - x - space['2'], height: cssH - y - BOTTOM - laneBand };
+}
+
+/** The most alert lanes a line reserves under its plot (#526 part B §3.2). */
+export const MAX_ALERT_LANES = 4;
+
+/**
+ * The band a line's alert lanes reserve between its plot and its time axis (#526 part B §3.2,
+ * T27-013 (b); the engine's `lane_band`): `rows × (size.alert-lane + 1) + 1` CSS px for 1–4 lanes,
+ * 0 for none and for the other kinds. Canvas 2D draws no 3D (the engine reserves none there).
+ */
+export function laneBandOf(spec: VisSpec): number {
+  if (spec.kind !== 'line') return 0;
+  const r = spec.alerts?.laneRows ?? 0;
+  const n = r >= MAX_ALERT_LANES ? MAX_ALERT_LANES : r > 0 ? Math.floor(r) : 0;
+  return n === 0 ? 0 : n * (size['alert-lane'] + 1) + 1;
 }

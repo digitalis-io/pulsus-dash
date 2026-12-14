@@ -30,8 +30,7 @@ import {
   type PanelRule,
 } from '../../alerts/boardAlerts';
 import { linkStateTexts } from '../../alerts/links/text';
-import { ruleChip } from '../../alerts/ruleChip';
-import type { RuleCondition } from '../../alerts/spec';
+import { overlayCondition, ruleChip } from '../../alerts/ruleChip';
 import { ruleStateText, severityHealth } from '../../alerts/states';
 import { ta } from '../../alerts/t';
 import { formatValue, type Unit } from '../../i18n/format';
@@ -48,11 +47,6 @@ const DETACH_RETRIES = 4;
 
 /** A value without a panel format: three significant digits, no unit. */
 const plain = (v: number): string => formatValue(v, { kind: 'none' });
-
-/** The head spec's condition as the wire carries it (verbatim): a type that is not a string is ''. */
-function conditionOf(c: Readonly<Record<string, unknown>>): RuleCondition {
-  return { ...c, type: typeof c['type'] === 'string' ? c['type'] : '' };
-}
 
 /** A row's state colour: Firing in its severity's health, Error and NoData Unknown, else none. */
 function rowHealth(state: string, severity: string): State | null {
@@ -89,10 +83,13 @@ function RuleRow({
   item,
   panelId,
   ctx,
+  focused,
 }: {
   readonly item: PanelRule;
   readonly panelId: string;
   readonly ctx: BoardAlerts;
+  /** The row the list opens at (#526 part B: a chart chip or lane): it takes focus. */
+  readonly focused: boolean;
 }) {
   const api = useApi();
   // On a board, Edit opens the rule in the panel's alert window (#527 §4.1).
@@ -108,7 +105,7 @@ function RuleRow({
   const state = ruleStateText(rule.state);
   const health = rowHealth(rule.state, rule.severity);
   const fmt = ctx.formats.get(panelId) ?? plain;
-  const chip = ruleChip(conditionOf(rule.condition), rule.severity, rule.for, fmt);
+  const chip = ruleChip(overlayCondition(rule.condition), rule.severity, rule.for, fmt);
   const href = `/t/${ctx.tenant}/alerts/rules/${encodeURIComponent(rule.uid)}`;
   const panelTitle = ctx.titles.get(panelId) ?? panelId;
   const onDetach = (): void => {
@@ -133,7 +130,12 @@ function RuleRow({
     );
   };
   return (
-    <li className={cx(styles['row'])} data-alert-rule={rule.uid} data-state={rule.state}>
+    <li
+      className={cx(styles['row'])}
+      data-alert-rule={rule.uid}
+      data-state={rule.state}
+      {...(focused ? { tabIndex: -1, 'data-focus-row': '' } : {})}
+    >
       <div className={cx(styles['head'])}>
         <span
           className={cx(
@@ -254,16 +256,37 @@ function RuleRow({
 export function AlertRuleRows({
   panelId,
   rules,
+  focusRule = null,
 }: {
   readonly panelId: string;
   readonly rules: readonly PanelRule[];
+  /** The row of this rule takes focus once shown (#526 part B). */
+  readonly focusRule?: string | null;
 }) {
   const ctx = useContext(BoardAlertsContext);
-  if (ctx.failed || rules.length === 0) return null;
+  const list = useRef<HTMLUListElement>(null);
+  const shown = !ctx.failed && rules.length > 0;
+  useEffect(() => {
+    if (!shown || focusRule === null) return undefined;
+    // After the dialog's own initial focus (its focus scope's, on mount).
+    const id = requestAnimationFrame(() => {
+      list.current?.querySelector<HTMLElement>('[data-focus-row]')?.focus();
+    });
+    return () => {
+      cancelAnimationFrame(id);
+    };
+  }, [shown, focusRule]);
+  if (!shown) return null;
   return (
-    <ul className={cx(styles['rows'])}>
+    <ul ref={list} className={cx(styles['rows'])}>
       {rules.map((r) => (
-        <RuleRow key={r.rule.uid} item={r} panelId={panelId} ctx={ctx} />
+        <RuleRow
+          key={r.rule.uid}
+          item={r}
+          panelId={panelId}
+          ctx={ctx}
+          focused={r.rule.uid === focusRule}
+        />
       ))}
     </ul>
   );
@@ -277,6 +300,7 @@ export function PanelAlertsList({
   isOpen,
   onOpenChange,
   triggerRef,
+  focusRule = null,
 }: {
   readonly panelId: string;
   readonly title: string;
@@ -284,6 +308,8 @@ export function PanelAlertsList({
   readonly isOpen: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly triggerRef: RefObject<HTMLElement | null>;
+  /** The row of this rule takes focus (#526 part B). */
+  readonly focusRule?: string | null;
 }) {
   const { failed } = useContext(BoardAlertsContext);
   return (
@@ -308,7 +334,7 @@ export function PanelAlertsList({
             <span className={cx(styles['hint'])}>{ta('alerts.overlay.unavailableHint')}</span>
           </p>
         ) : (
-          <AlertRuleRows panelId={panelId} rules={rules} />
+          <AlertRuleRows panelId={panelId} rules={rules} focusRule={focusRule} />
         )}
       </Dialog>
     </Popover>
@@ -326,12 +352,18 @@ export function PanelAlertsTool({
   unit,
   isOpen,
   onOpenChange,
+  focusRule,
 }: {
   readonly panelId: string;
   readonly title: string;
   readonly unit: Unit | null;
   readonly isOpen: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  /**
+   * The rule whose row takes focus as the list opens (#526 part B: a chart chip or an alert lane
+   * span opened it); null: the list's own first focus.
+   */
+  readonly focusRule?: string | null;
 }) {
   const rules = usePanelAlerts(panelId);
   const { formats, titles } = useContext(BoardAlertsContext);
@@ -365,6 +397,7 @@ export function PanelAlertsTool({
           isOpen
           onOpenChange={onOpenChange}
           triggerRef={anchor}
+          focusRule={focusRule ?? null}
         />
       )}
     </span>

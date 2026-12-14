@@ -309,6 +309,8 @@
   --motion-zoom-close: 200ms;
   --motion-zoom-open: 400ms;
   --opacity-alert-band: 0.14;
+  --opacity-alert-silenced: 0.4;
+  --opacity-alert-span: 0.08;
   --opacity-area: 0.28;
   --opacity-chart-area: 0.18;
   --opacity-chip: 0.12;
@@ -340,6 +342,7 @@
   --radius-md: 8px;
   --radius-tag: 3px;
   --radius-xs: 4px;
+  --size-alert-lane: 4px;
   --size-avatar: 24px;
   --size-board-cols: 12px;
   --size-board-gap: 12px;

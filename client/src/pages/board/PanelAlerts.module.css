@@ -82,6 +82,13 @@
   font-size: var(--font-size-sm);
 }
 
+/* The row a chart chip or lane opened the list at (#526 part B). */
+.row:focus-visible,
+.row:focus {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: calc(var(--space-0-5) * -1);
+}
+
 .head {
   display: flex;
   align-items: baseline;
@@ -183,6 +190,10 @@
 }
 
 @media (forced-colors: active) {
+  .row:focus {
+    outline-color: Highlight;
+  }
+
   .badge {
     border-color: CanvasText;
     color: CanvasText;

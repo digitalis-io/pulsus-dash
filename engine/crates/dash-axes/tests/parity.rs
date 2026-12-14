@@ -30,7 +30,20 @@ fn value_axis_matches_ts() {
             fixture::same(min_band, want_band),
             "row {i}: minBand {min_band} vs {want_band}"
         );
-        let ax = value_axis(kind, w, h, min, max, manual, &unit, Band::Measure, 0.0);
+        // #526 part B: the lane rows reserve their band under the plot.
+        let lanes = r.get("laneBand").map_or(0.0, fixture::num);
+        let ax = value_axis(
+            kind,
+            w,
+            h,
+            min,
+            max,
+            manual,
+            &unit,
+            Band::Measure,
+            0.0,
+            lanes,
+        );
         let plot: Option<PlotRect> = serde_json::from_value(r["plot"].clone()).ok();
         assert_eq!(Some(ax.plot), plot, "row {i}: plot");
         let ticks = fixture::nums(&r["ticks"]);
