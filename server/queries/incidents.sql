@@ -5,7 +5,7 @@
 -- GrouperState locks the organisation's grouper row (the outbox prune's MarkGrouperFailed waits
 -- for it); no row is the zero state.
 -- name: GrouperState :many
-SELECT after_id, cursor_at, watermark, failed_at, gap_until, updated_at FROM incident_grouper_state
+SELECT after_id, cursor_at, watermark, failed_at, gap_until, created_at, updated_at FROM incident_grouper_state
 WHERE org_id = sqlc.arg(org_id) FOR UPDATE;
 
 -- SetGrouperState writes the cursor, the watermark and the gap; failed_at is cleared only while it

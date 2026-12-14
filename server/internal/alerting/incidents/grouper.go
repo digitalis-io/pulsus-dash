@@ -254,7 +254,7 @@ func (g *Grouper) visit(ctx context.Context, tx *store.OrgTx, fence core.Fence) 
 		return v, err
 	} else if lost != nil {
 		g.log.Error("alerting_incident_grouper_pruned", "org", tx.OrgID().String(), "reason",
-			"events after the cursor are gone from the outbox (pruned while the grouper did not run)", "cursor_at", st.CursorAt.UTC().Format(time.RFC3339))
+			"events after the cursor are gone from the outbox (pruned while the grouper did not run)", "after_id", st.AfterID)
 		st.FailedAt = lost
 		return g.recover(ctx, tx, fence, st)
 	}
@@ -371,24 +371,29 @@ func (g *Grouper) dbNow(ctx context.Context, tx *store.OrgTx) (time.Time, error)
 	return tx.DBNow(ctx, test)
 }
 
-// prunedUnread is the N-1 check (code review r1 #4): when the grouper last visited, and last read
-// an event, more than n1Stale ago (Postgres time), a previous release leading meanwhile may have
-// pruned events it never read. They are gone when the durable history (alert_transitions) holds a
-// transition after the cursor's event time that comes before the event right after the cursor
-// (or there is none). It returns the Postgres time to mark the grouper failed at, nil when nothing
-// is lost.
+// prunedUnread is the N-1 check (code review r1 #4, r2): when the grouper last visited, and last
+// read an event, more than n1Stale ago (Postgres time), a previous release leading meanwhile may
+// have pruned events it never read. The reference is the cursor's event time, or the grouper's
+// first visit (created_at) when it has read none yet. The events are gone when the durable history
+// (alert_transitions) holds a transition after the reference that comes before the event right
+// after the cursor (or there is none). It returns the Postgres time to mark the grouper failed at,
+// nil when nothing is lost.
 func (g *Grouper) prunedUnread(ctx context.Context, tx *store.OrgTx, st store.GrouperState) (*time.Time, error) {
-	if st.CursorAt == nil || st.UpdatedAt.IsZero() {
+	ref := st.CreatedAt
+	if st.CursorAt != nil {
+		ref = *st.CursorAt
+	}
+	if ref.IsZero() || st.UpdatedAt.IsZero() {
 		return nil, nil
 	}
 	now, err := g.dbNow(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
-	if now.Sub(*st.CursorAt) < n1Stale || now.Sub(st.UpdatedAt) < n1Stale {
+	if now.Sub(ref) < n1Stale || now.Sub(st.UpdatedAt) < n1Stale {
 		return nil, nil
 	}
-	first, err := tx.FirstTransitionAfter(ctx, *st.CursorAt)
+	first, err := tx.FirstTransitionAfter(ctx, ref)
 	if err != nil || first == nil {
 		return nil, err
 	}

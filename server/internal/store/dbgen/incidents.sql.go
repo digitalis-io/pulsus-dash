@@ -157,7 +157,7 @@ func (q *Queries) GrouperLag(ctx context.Context, orgID pgtype.UUID) (float64, e
 
 const grouperState = `-- name: GrouperState :many
 
-SELECT after_id, cursor_at, watermark, failed_at, gap_until, updated_at FROM incident_grouper_state
+SELECT after_id, cursor_at, watermark, failed_at, gap_until, created_at, updated_at FROM incident_grouper_state
 WHERE org_id = $1 FOR UPDATE
 `
 
@@ -167,6 +167,7 @@ type GrouperStateRow struct {
 	Watermark pgtype.Timestamptz
 	FailedAt  pgtype.Timestamptz
 	GapUntil  pgtype.Timestamptz
+	CreatedAt pgtype.Timestamptz
 	UpdatedAt pgtype.Timestamptz
 }
 
@@ -190,6 +191,7 @@ func (q *Queries) GrouperState(ctx context.Context, orgID pgtype.UUID) ([]Groupe
 			&i.Watermark,
 			&i.FailedAt,
 			&i.GapUntil,
+			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
 			return nil, err

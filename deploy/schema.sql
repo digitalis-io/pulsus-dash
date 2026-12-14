@@ -1842,6 +1842,7 @@ CREATE TABLE public.incident_grouper_state (
     cursor_at timestamp with time zone,
     watermark timestamp with time zone,
     fencing bigint NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone NOT NULL,
     failed_at timestamp with time zone,
     gap_until timestamp with time zone,

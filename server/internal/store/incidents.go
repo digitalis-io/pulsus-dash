@@ -22,6 +22,7 @@ type GrouperState struct {
 	Watermark *time.Time
 	FailedAt  *time.Time
 	GapUntil  *time.Time
+	CreatedAt time.Time // the first visit (or the prune's insert)
 	UpdatedAt time.Time // the last visit
 }
 
@@ -128,7 +129,7 @@ func (t *OrgTx) GrouperState(ctx context.Context) (GrouperState, error) {
 	}
 	r := rows[0]
 	return GrouperState{AfterID: r.AfterID, CursorAt: stampPtr(r.CursorAt), Watermark: stampPtr(r.Watermark), FailedAt: stampPtr(r.FailedAt),
-		GapUntil: stampPtr(r.GapUntil), UpdatedAt: r.UpdatedAt.Time}, nil
+		GapUntil: stampPtr(r.GapUntil), CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time}, nil
 }
 
 // SetGrouperState writes the cursor and its event time, the watermark (nil: none) and the gap
