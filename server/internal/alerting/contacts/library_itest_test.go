@@ -95,7 +95,7 @@ func TestTemplateLibraryCRUD(t *testing.T) {
 				t.Fatalf("create: %d %q %s", r.status, r.header.Get("ETag"), r.raw)
 			}
 			id := m[1]
-			if r.body["etag"] != id+".1" {
+			if r.body["etag"] != `"`+id+`.1"` { // the header's strong tag, verbatim (#628 review r1)
 				t.Errorf("etag member %v", r.body["etag"])
 			}
 			l := e.do(t, http.MethodGet, ntRoute, "")
@@ -220,7 +220,7 @@ func TestTemplateLibraryETagRecreate(t *testing.T) {
 				e.do(t, http.MethodDelete, ntRoute+"/x", "", "If-Match", t1),
 			} {
 				cur, _ := x.body["current"].(map[string]any)
-				if _, reason := errorOf(x); x.status != http.StatusConflict || reason != "stale" || `"`+cur["etag"].(string)+`"` != t2 {
+				if _, reason := errorOf(x); x.status != http.StatusConflict || reason != "stale" || cur["etag"] != t2 {
 					t.Errorf("old tag: %d %s, want 409 stale with current %s", x.status, x.raw, t2)
 				}
 			}

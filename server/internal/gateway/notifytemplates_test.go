@@ -83,7 +83,7 @@ func TestNotificationTemplateRoutes(t *testing.T) {
 		}
 		validAgainst(t, "NotificationTemplateList", r.raw)
 		r = doRule(t, h, http.MethodPost, ntPath, `{"name":"footer","body":"x"}`, nil)
-		if r.status != http.StatusCreated || r.header.Get("ETag") != tag || r.header.Get("Location") != ntPath+"/footer" || r.body["etag"] != strings.Trim(tag, `"`) {
+		if r.status != http.StatusCreated || r.header.Get("ETag") != tag || r.header.Get("Location") != ntPath+"/footer" || r.body["etag"] != tag {
 			t.Errorf("create: %d ETag %q Location %q %s", r.status, r.header.Get("ETag"), r.header.Get("Location"), r.raw)
 		}
 		validAgainst(t, "NotificationTemplate", r.raw)
@@ -199,4 +199,34 @@ func TestNotificationTemplateRoutes(t *testing.T) {
 			t.Errorf("no service: %d", r.status)
 		}
 	})
+}
+
+// TestNotificationTemplateETagEcho (#628 review r1 #1): the JSON etag of a list item and of a
+// stale conflict's current entry is the strong header tag, usable verbatim as If-Match.
+func TestNotificationTemplateETagEcho(t *testing.T) {
+	cur := testTemplate()
+	header := `"` + testTemplateID.String() + `.2"`
+	l := doRule(t, New(Deps{NotificationTemplates: &fakeLibrary{tpl: testTemplate()}, Org: core.OrgID{1}}), http.MethodGet, ntPath, "", nil)
+	items, _ := l.body["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("list: %s", l.raw)
+	}
+	fromList, _ := items[0].(map[string]any)["etag"].(string)
+	stale := &fakeLibrary{tpl: testTemplate(), err: &core.NotificationTemplateConflictError{Reason: core.TemplateConflictStale, Current: &cur}}
+	c := doRule(t, New(Deps{NotificationTemplates: stale, Org: core.OrgID{1}}), http.MethodPut, ntPath+"/footer", `{"body":"x"}`, map[string]string{"If-Match": header})
+	current, _ := c.body["current"].(map[string]any)
+	fromConflict, _ := current["etag"].(string)
+	for name, tag := range map[string]string{"list": fromList, "conflict": fromConflict} {
+		if tag != header {
+			t.Errorf("%s etag %q, want the header's %q", name, tag, header)
+		}
+		f := &fakeLibrary{tpl: testTemplate()}
+		h := New(Deps{NotificationTemplates: f, Org: core.OrgID{1}})
+		if r := doRule(t, h, http.MethodPut, ntPath+"/footer", `{"body":"y"}`, map[string]string{"If-Match": tag}); r.status != http.StatusOK {
+			t.Errorf("%s etag as If-Match on PUT: %d %s", name, r.status, r.raw)
+		}
+		if r := doRule(t, h, http.MethodDelete, ntPath+"/footer", "", map[string]string{"If-Match": tag}); r.status != http.StatusNoContent {
+			t.Errorf("%s etag as If-Match on DELETE: %d %s", name, r.status, r.raw)
+		}
+	}
 }
