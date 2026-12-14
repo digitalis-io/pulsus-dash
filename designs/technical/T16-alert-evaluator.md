@@ -913,10 +913,11 @@ now", so merges are batch-independent (`prop:incident-fold-batching`).
 **Writes, in order** (the visit's one fenced transaction): (1) every changed incident, one merged in
 this fold with its merge cleared (a new one is its members' foreign key); (2) every changed member,
 the moved ones included (the losers are not frozen yet, so the guard lets their leaves through);
-(3) the incidents merged in this fold, resolved with `merged_into` the final survivor, then
-`RepointMerged` per merge in fold order: from here the guard (T11 §4.5) freezes them and their
-members; (4) #695's ack clearing of reopened incidents, #694's stamps (none from a merge) and the
-instance mapping, so a moved active member's `alert_instances.incident_id` names the survivor.
+(3) #695's ack clearing of reopened incidents, before any merge is set (an incident reopened and
+merged in one fold loses its ack); (4) the incidents merged in this fold, resolved with
+`merged_into` the final survivor, then `RepointMerged` per merge in fold order: from here the guard
+(T11 §4.5) freezes them, their members and their ack (an ack or unack through the API answers 409
+`alerts.incident.merged`); (5) #694's stamps (none from a merge) and the instance mapping, so a moved active member's `alert_instances.incident_id` names the survivor.
 
 **Routing and human decisions.** A merge sends nothing and re-places no group: the groups placed for
 the merged incident keep their keys (ADR-0077 §3, ADR-0080); an alert's later episode follows its

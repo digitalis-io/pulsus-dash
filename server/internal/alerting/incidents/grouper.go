@@ -501,17 +501,14 @@ func (g *Grouper) fold(ctx context.Context, tx *store.OrgTx, evs []Event, since 
 		opened++
 	}
 	rows, mrows, merged := dirtyRows(s)
-	if err := tx.UpsertIncidents(ctx, rows, mrows, merged); err != nil {
+	// Steps 1 and 2 (#693 §4.3): the incidents (merges cleared) and the members.
+	if err := tx.UpsertIncidents(ctx, rows, mrows, nil); err != nil {
 		return 0, 0, 0, err
-	}
-	for _, p := range s.Repoints {
-		if err := tx.RepointMerged(ctx, p.From, p.Into); err != nil {
-			return 0, 0, 0, err
-		}
 	}
 	// A reopen clears the incident's ack (#695 §4.4), also when its leave and its re-entry were
 	// folded in this one visit (the upsert's CASE sees only a stored resolve), and when the
-	// incident resolved again later in the visit.
+	// incident resolved again later in the visit. It runs before step 3, so an incident reopened
+	// and merged in this fold loses its ack before the guard freezes it (code review r2 #2).
 	var reopened []uuid.UUID
 	for _, c := range s.Incidents {
 		if c.reopened {
@@ -520,6 +517,15 @@ func (g *Grouper) fold(ctx context.Context, tx *store.OrgTx, evs []Event, since 
 	}
 	if err := tx.ClearIncidentAcks(ctx, reopened); err != nil {
 		return 0, 0, 0, err
+	}
+	// Step 3: the incidents merged in this fold, then the repoints.
+	if err := tx.UpsertIncidents(ctx, nil, nil, merged); err != nil {
+		return 0, 0, 0, err
+	}
+	for _, p := range s.Repoints {
+		if err := tx.RepointMerged(ctx, p.From, p.Into); err != nil {
+			return 0, 0, 0, err
+		}
 	}
 	ts := make([]store.TransitionStamp, 0, len(stamps))
 	for _, st := range stamps {

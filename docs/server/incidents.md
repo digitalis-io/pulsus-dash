@@ -218,11 +218,12 @@ In the visit's transaction, after the fold:
    its members' foreign key);
 2. every changed member, the moved ones included: the losers are not frozen yet, so the guard lets
    their leaves through;
-3. the incidents merged in this fold, with `merged_into` (the final survivor) and resolved; then
+3. the ack clearing of reopened incidents (#695), before any merge is set, so an incident
+   reopened and merged in one fold loses its ack;
+4. the incidents merged in this fold, with `merged_into` (the final survivor) and resolved; then
    `RepointMerged` per merge, in fold order, for the incidents merged earlier and not loaded. From
-   here the guard freezes them and their members;
-4. the ack clearing of reopened incidents (#695), the transition stamps (none from a merge) and
-   the instance mapping (#694).
+   here the guard freezes them, their members and their ack;
+5. the transition stamps (none from a merge) and the instance mapping (#694).
 
 ### The topology seam
 
