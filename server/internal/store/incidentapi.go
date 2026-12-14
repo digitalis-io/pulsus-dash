@@ -161,7 +161,7 @@ func (t *OrgTx) IncidentByNumber(ctx context.Context, n int64, lock bool) (Incid
 			return IncidentHead{}, core.ErrNotFound
 		}
 		r := rows[0]
-		return incidentHead(r.ID, r.Number, r.Status, r.ResolvedBy, r.AckedAt, r.AckedBy, r.UnackedAt), nil
+		return mergedHead(incidentHead(r.ID, r.Number, r.Status, r.ResolvedBy, r.AckedAt, r.AckedBy, r.UnackedAt), r.MergedInto, 0), nil
 	}
 	rows, err := t.q.IncidentByNumber(ctx, dbgen.IncidentByNumberParams{OrgID: pgUUID(t.org), Number: n})
 	if err != nil {

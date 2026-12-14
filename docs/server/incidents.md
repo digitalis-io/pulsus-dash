@@ -407,8 +407,8 @@ wait and 2 s statements (503 `query_timeout` past them):
 
 | Write | In order | Audit |
 |---|---|---|
-| ack | lock the incident; unknown or R empty: 404; derived `resolved`: 409 `alerts.incident.notOpen`; already acked: the answer, no write; else `acked_at` = the Postgres clock, `acked_by` = the caller | `incident.ack` `{"acked": true}` |
-| unack | lock; 404 as ack; not acked: the answer; else the ack columns cleared and `unacked_at` = the clock | `incident.unack` `{"acked": false}` |
+| ack | lock the incident; unknown or R empty: 404; merged into another (#693): 409 `alerts.incident.merged`, nothing written or audited (its ack is frozen); derived `resolved`: 409 `alerts.incident.notOpen`; already acked: the answer, no write; else `acked_at` = the Postgres clock, `acked_by` = the caller | `incident.ack` `{"acked": true}` |
+| unack | lock; 404 as ack; merged: 409 as ack; not acked: the answer; else the ack columns cleared and `unacked_at` = the clock | `incident.unack` `{"acked": false}` |
 | resolve | the grouper's state row `FOR SHARE` (no row: 404); lock; 404 as ack; a member whose rule the caller may not read: 403 `forbidden` `incident.partialRead` (after the 404, so a hidden incident is never confirmed); resolved: the answer; else every active member leaves at t, the incident is resolved at t by the caller, and the instances stop naming it | `incident.resolve` `{"members": n}` |
 
 An incident ack acks no member alert (bulk ack is ALR-037's) and changes no routing group. The

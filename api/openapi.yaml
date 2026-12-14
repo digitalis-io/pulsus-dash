@@ -833,13 +833,13 @@ paths:
         '400': { description: 'A body (alerts.incident.body.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '403': { description: A restricted data scope (hint.reason scope.restricted), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: Unknown incident (the list's visibility), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '409': { description: 'The incident is resolved for the caller (hint.reason alerts.incident.notOpen)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'The incident is resolved for the caller (hint.reason alerts.incident.notOpen), or merged into another (hint.reason alerts.incident.merged, #693: checked first; its ack is frozen)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'hint.reason query_timeout (also a wait over 1 s for the incident row), store_unavailable, secret_store_unconfigured or redaction_policy_failed', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/incidents/{id}/unack:
     post:
       operationId: unackIncident
       tags: [alerting]
-      description: 'Remove an incident''s ack (#695). No body. One incident.unack audit event; the incident is unowned from the unack while it has an active member. An incident not acked answers 200 and writes nothing; any status is allowed. Hand-written handler; excluded from server generation.'
+      description: 'Remove an incident''s ack (#695). No body. One incident.unack audit event; the incident is unowned from the unack while it has an active member. An incident not acked answers 200 and writes nothing; any status is allowed but merged (#693: 409 alerts.incident.merged, nothing written or audited). Hand-written handler; excluded from server generation.'
       x-permission: alert.ack
       parameters:
         - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/IncidentId' } }
@@ -848,6 +848,7 @@ paths:
         '400': { description: 'A body (alerts.incident.body.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '403': { description: A restricted data scope, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: Unknown incident, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'The incident merged into another (hint.reason alerts.incident.merged, #693)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'hint.reason query_timeout, store_unavailable, secret_store_unconfigured or redaction_policy_failed', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/incidents/{id}/resolve:
     post:

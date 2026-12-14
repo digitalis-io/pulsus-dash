@@ -384,7 +384,7 @@ func (q *Queries) IncidentByNumber(ctx context.Context, arg IncidentByNumberPara
 }
 
 const incidentByNumberForUpdate = `-- name: IncidentByNumberForUpdate :many
-SELECT id, number, status, resolved_by, acked_at, acked_by, unacked_at FROM incidents
+SELECT id, number, status, resolved_by, acked_at, acked_by, unacked_at, merged_into FROM incidents
 WHERE org_id = $1 AND number = $2 FOR UPDATE
 `
 
@@ -401,6 +401,7 @@ type IncidentByNumberForUpdateRow struct {
 	AckedAt    pgtype.Timestamptz
 	AckedBy    pgtype.UUID
 	UnackedAt  pgtype.Timestamptz
+	MergedInto pgtype.UUID
 }
 
 // IncidentByNumberForUpdate is IncidentByNumber locking the row to COMMIT (a human write).
@@ -421,6 +422,7 @@ func (q *Queries) IncidentByNumberForUpdate(ctx context.Context, arg IncidentByN
 			&i.AckedAt,
 			&i.AckedBy,
 			&i.UnackedAt,
+			&i.MergedInto,
 		); err != nil {
 			return nil, err
 		}

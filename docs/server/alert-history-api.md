@@ -85,7 +85,7 @@ they return, who sees which incident and what each write does are in
 |---|---|---|
 | `GET /api/dash/v1/alerting/incidents` (`listIncidents`) | `status` `open` (default), `resolved` or `all`; `from`, `to` epoch ms (an incident overlapping the window); `limit` 1 to 200 (default 50); `cursor` | 400 `alerts.query.{status,from,to,limit}.invalid`, `history.cursor.invalid` (also a cursor of another status or window); 403 `scope.restricted`; 503 as the reads |
 | `GET …/incidents/{id}` (`getIncident`) | `id` `INC-n` | 404 (one body for a malformed id, an unknown, another organisation's or a hidden incident); 403; 503 |
-| `POST …/incidents/{id}/ack`, `/unack` (`ackIncident`, `unackIncident`) | no body | 400 `alerts.incident.body.invalid`; 404; 409 `alerts.incident.notOpen` (ack of an incident resolved for the caller); 403; 503 `query_timeout` past a 1 s lock wait |
+| `POST …/incidents/{id}/ack`, `/unack` (`ackIncident`, `unackIncident`) | no body | 400 `alerts.incident.body.invalid`; 404; 409 `alerts.incident.merged` (an incident merged into another, #693: checked first; nothing written or audited), 409 `alerts.incident.notOpen` (ack of an incident resolved for the caller); 403; 503 `query_timeout` past a 1 s lock wait |
 | `POST …/incidents/{id}/resolve` (`resolveIncident`) | no body | as ack, without the 409; 403 `forbidden` with `hint.reason` `incident.partialRead` when a member's rule is unreadable (only after the 404 checks) |
 
 The list and the detail need `alert.rule.read`, the writes `alert.ack` (the local principal holds

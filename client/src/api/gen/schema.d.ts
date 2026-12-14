@@ -809,7 +809,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Remove an incident's ack (#695). No body. One incident.unack audit event; the incident is unowned from the unack while it has an active member. An incident not acked answers 200 and writes nothing; any status is allowed. Hand-written handler; excluded from server generation. */
+        /** @description Remove an incident's ack (#695). No body. One incident.unack audit event; the incident is unowned from the unack while it has an active member. An incident not acked answers 200 and writes nothing; any status is allowed but merged (#693: 409 alerts.incident.merged, nothing written or audited). Hand-written handler; excluded from server generation. */
         post: operations["unackIncident"];
         delete?: never;
         options?: never;
@@ -7846,7 +7846,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The incident is resolved for the caller (hint.reason alerts.incident.notOpen) */
+            /** @description The incident is resolved for the caller (hint.reason alerts.incident.notOpen), or merged into another (hint.reason alerts.incident.merged, #693: checked first; its ack is frozen) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7906,6 +7906,15 @@ export interface operations {
             };
             /** @description Unknown incident */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The incident merged into another (hint.reason alerts.incident.merged, #693) */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -303,7 +303,7 @@ WHERE i.org_id = sqlc.arg(org_id) AND i.number = sqlc.arg(number);
 
 -- IncidentByNumberForUpdate is IncidentByNumber locking the row to COMMIT (a human write).
 -- name: IncidentByNumberForUpdate :many
-SELECT id, number, status, resolved_by, acked_at, acked_by, unacked_at FROM incidents
+SELECT id, number, status, resolved_by, acked_at, acked_by, unacked_at, merged_into FROM incidents
 WHERE org_id = sqlc.arg(org_id) AND number = sqlc.arg(number) FOR UPDATE;
 
 -- IncidentFactMembers is every member of the incidents ids with its rule (uid, title, owner team,

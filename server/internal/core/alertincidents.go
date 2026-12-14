@@ -142,7 +142,7 @@ var ErrIncidentPartialRead = errors.New("incident has members the caller may not
 
 // AlertIncidents is the incident API (internal/alerting/history). Errors: ErrNotFound (an id that
 // is malformed, unknown, of another organisation or hidden), ErrScopeDenied, ErrCursorInvalid,
-// ErrIncidentNotOpen, ErrIncidentPartialRead, *HistoryUnavailable (503 with its reason) or a store
+// ErrIncidentNotOpen, ErrIncidentMerged, ErrIncidentPartialRead, *HistoryUnavailable (503 with its reason) or a store
 // error.
 type AlertIncidents interface {
 	Incidents(ctx context.Context, rc *RequestCtx, q AlertIncidentQuery) (AlertIncidentPage, error)
