@@ -93,6 +93,16 @@ in force at its enqueue) in the claim statement; from then on a digest job is an
 | Send | One `secrets.UseAll` over the integration's secrets wraps the whole request, with a deadline of `T` |
 | Finalise | One transaction (past cancellation, 5 s): lock the job row, write the attempt row's outcome (and for a `GoneTracker` a 2xx or gone answer into `push_subscription_state`, fenced or not), then the job's next state. The job row comes first, as in the claim, so a late finalise and a reclaim never deadlock; a transaction Postgres aborts for a deadlock or serialisation failure is retried (at most 3 runs) with the same result |
 
+A body over 4 MiB (`maxBody`) after the integration's own fitting is a failed render, as it has
+always been: the job ends `failed` with `notification could not be rendered`. The
+[notification preview](alert-preview.md) reports the same render as `too_large`.
+
+**The preview's render.** `notify.Previewer` runs this load's render over an in-memory job, in the
+caller's read-only snapshot: no claim, no stored body, no attempt row, no secret created (the group
+id is 64 zeros until the organisation's group key exists). A digest renders the prefix its body
+carried (`packDigest` with the fixed prefix: the same `prefixFits` bound the pack uses), and a past
+job keeps its stored idempotency key. See [notification preview](alert-preview.md).
+
 `T` is the contact point's timeout. A failed load ends the job without a send attempt (the two
 redaction outcomes write a decision row, attempt 0):
 

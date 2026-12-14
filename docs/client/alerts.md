@@ -37,6 +37,8 @@ threshold lines) in [T27](../../designs/technical/T27-time-series-style-axes-and
 | `src/alerts/links/state.ts`, `text.ts`, `diff.ts`, `resync.ts` | `evaluateLink` (the server's link evaluation, for the stub); `linkStateTexts`; `textDiff`; `resyncedSpec`, `specPreviewDraft`, `readLinkPair`, `resyncLink` ([below](#drift-compare-and-re-sync-674)) |
 | `src/alerts/ruleYaml.ts`, `managed.ts` | `ruleYamlDocument`, the canonical YAML of one rule; `managedLabel` ([below](#rules-as-code-672)) |
 | `src/api/Api.ts`, `HttpApi.ts`, `StubApi.ts`, `stub/rules.ts`, `stub/backtest.ts` | the rule, contact-point, preview and backtest methods; the stub's rule store and preview, loaded on first use (the stub is in the initial bundle, the rule validator is not); the stub backtest (three synthetic series on the epoch grid, one routing group, no incident history) |
+| `src/alerts/notificationPreview.ts`, `mrkdwn.ts` | the notification preview's model: `backtestFirings`, `pastFirings`, `ruleMeta`, `previewRequest`, `useNotificationPreview`, `useBacktestFirings`; Slack mrkdwn as nodes ([below](#notification-preview)) |
+| `src/pages/alerts/NotificationPreviewDrawer.tsx`, `PreviewPayloads.tsx`, `EmailHtml.tsx` | the notification preview drawer (lazy), each payload as its receiver shows it, the email's HTML as React elements (#709) |
 | `src/data/decode.ts` | `decodeRulePreview` |
 | `src/state/useRuleListParams.ts` | the Rules room's URL keys (`q`, `link`, `board`, `team`, `folder`, `kind`, `severity`, `state`); `RULE_STATES`, `RULE_KINDS`, `RULE_SEVERITIES`, `RULE_LIST_KEYS`, `NO_RULE_FILTER` |
 | `src/state/useLeaving.ts` | `isLeaving(router, path)`, `useIsLeaving()`, `stillOn(router, key)`: the data router (provided by `App`), read live, has left `path` or is on its way elsewhere |
@@ -151,6 +153,73 @@ planned text and step (`decodeRulePreview`). The card draws it with `framePlan('
 needs more than 11 000 steps at the rule's step (`fitsPreview`; those window presets are
 disabled). Field errors of the answer are shown at their targets (the pointer without `/draft`) and
 in the card.
+
+## Notification preview
+
+The Notifications card's **Preview notification** opens `NotificationPreviewDrawer`
+(#709 §4.3, ALR-013, ALR-099). It is loaded with `React.lazy` on first open and listed in
+`bundle-budgets.json`'s `lazyModules`. Its strings are in `messages.alerts.ts`
+(`alerts.notifyPreview.*`). It reads the server's
+[notification preview](../server/alert-preview.md).
+
+**Its model** is in `src/alerts/notificationPreview.ts`:
+
+- **Firings.** `backtestFirings(figures, data)` lists the backtest's firings newest first (at most
+  50): one per entry into Firing, with its series' labels and its end (`null` while still open at
+  the window's end). `useBacktestFirings(live, data)` reads them from the editor's live figures.
+  `pastFirings(page)` gives one choice per job of the rule's last 7 days of notifications.
+- **The request.** `previewRequest(head, dirty, draft, meta, firing, contactPoint, integration?)`
+  builds it:
+  - a clean saved rule's backtest sends `{uid}`;
+  - a dirty one sends `{uid, draft, …meta}`;
+  - a new rule sends `{draft, …meta}`;
+  - a past job sends `rule: {uid}` alone, with no draft, meta or contact point.
+
+  `meta` (`ruleMeta(draft)`) is the editor's owner team, title, severity, labels, annotations and
+  notify. The request is null while the draft does not build, or for a job without a saved rule.
+- **The run.** `useNotificationPreview(req)` posts it 400 ms after it last changed, keeping the
+  previous answer meanwhile.
+
+**The drawer** is a non-modal `<aside role="dialog" aria-modal="false">` on the right:
+
+- `min(520px, 100vw − 48px)` wide, with `--elevation-3`.
+- Escape or × closes it and focuses **Preview notification** again.
+- Controls: **Firing** (Backtest or Past; Past only for a saved rule), the firing, and **Send to**
+  (Routed (vN) or a contact point; disabled in Past mode, with its note).
+
+Each integration is a card keyed `${contactPoint}/${uid}`. It shows:
+
+- the kind with a 3 px accent, the uid, a status chip (`--ok` rendered, `--watch` fallback or
+  as sent, `--failing` failed or too large), the fallback code and "Sent this notification";
+- **Preview** or **Raw**;
+- the errors as `template · code · line:col · message`.
+
+A deferred card's **Load** posts the same request with `integration` and shows "Rendered
+separately at ‹hh:mm:ss›". A 404 with `notification_expired` reads "No longer kept".
+
+`PreviewPayloadView` draws each payload kind:
+
+- **Slack:** the title, then each section's mrkdwn through `mrkdwn()` as React nodes: links only
+  through `classifyUrl`.
+- **Email:** Subject, From, To and Cc, `EmailHtml` and the text.
+- **Webhook:** pretty JSON.
+- **Push:** the body and its length out of 178.
+
+**No iframe.** The CSP rules out `srcdoc`, so `EmailHtml` draws the email's HTML itself. It parses
+the document with `parseHtmlDocument` (`src/security/sanitise/findIframes.ts`, still the one parse5
+import of ADR-0024) and walks the `<body>`:
+
+- these tags are kept with their text: `a b br div em h1–h4 hr i li ol p pre small span strong
+  table tbody td th thead tr u ul`;
+- other tags are unwrapped (their children kept);
+- `script`, `style` and `img` are dropped with their content;
+- `href` is kept only through `classifyUrl`;
+- `style` keeps only `color`, `background-color`, `font-*`, `text-*`, `padding*`, `margin*`,
+  `border*`, `width`, `vertical-align` and `line-height`, set through React's style prop (the
+  CSSOM), never as an attribute string;
+- every other attribute is dropped.
+
+No HTML string reaches the DOM.
 
 ## Backtest
 

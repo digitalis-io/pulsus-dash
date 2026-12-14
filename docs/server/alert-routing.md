@@ -129,6 +129,12 @@ binary deletes it; the API answers 409 with `hint.reason contact_point_in_use` a
 `hint.refs {versions, groups}` ([contact points](contact-points.md)). The trigger takes the same
 routing lock, so a delete and a save naming the contact point serialise: exactly one commits.
 
+**In a caller's transaction.** `Service.SimulateTx(ctx, tx, org, labels)` is the routed mode of
+the simulator inside a transaction the caller holds: the [notification preview](alert-preview.md)
+routes a backtested firing with it, in the same read-only snapshot it renders in, so a policy saved
+or routed meanwhile never mixes with the templates it reads. `Simulate` runs the same code in its
+own snapshot.
+
 ## Routing by incident
 
 A node grouping by `["@incident"]` (#694, ALR-074, SCN-006,
