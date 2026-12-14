@@ -26,6 +26,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/overlays"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/pdbsource"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/policy"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/preview"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/provision"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/rules"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/watchdog"
@@ -302,13 +303,21 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	az := authz.Local{}
 	ruleSvc := rules.NewWith(db, logger, rules.Options{Authz: az})
 	ruleSvc.SetRedaction(loader)
+	polSvc := policy.NewService(policy.Options{DB: db, Logger: logger, IncidentDefault: true})
+	// The notification preview (#709): the worker's renderers in a read-only snapshot, delivery
+	// enabled or not.
+	previews, err := preview.New(preview.Options{DB: db, Secrets: sec, Templates: tpl, Redaction: loader, Policies: polSvc,
+		PublicURL: cfg.Server.PublicURL, Logger: logger})
+	if err != nil {
+		return fail(e, exitRuntime, err.Error())
+	}
 	srv := &http.Server{
 		Handler: gateway.New(gateway.Deps{
 			Logger: logger, Probe: db, SchemaLatest: store.SchemaLatest(),
 			Assets: set, Build: core.Build(store.SchemaLatest()), Bootstrap: db.BootstrapView,
 			Now: time.Now, PulsusDB: pdb,
 			Boards: boards.New(db, logger), Annotations: annotations.New(db), AlertRules: ruleSvc, Redaction: redact.NewService(db, logger),
-			ContactPoints: cps, Templates: cps, NotificationTemplates: cps, Policies: policy.NewService(policy.Options{DB: db, Logger: logger, IncidentDefault: true}),
+			ContactPoints: cps, Templates: cps, NotificationTemplates: cps, Policies: polSvc, AlertPreviews: previews,
 			AlertHistory: history.New(db, loader, sec).WithLogger(logger), AlertFeed: feedHub, AlertOverlays: overlays.New(db, loader, authz.ReadFilter(az)), Authz: az, Org: install.BootstrapOrg, AuditPartitions: partitions,
 			AlertingStatus: status.Status, Retention: ret,
 			// The incidents the grouper writes (#678): the backtest's recall and lead time.
