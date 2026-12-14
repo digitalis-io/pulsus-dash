@@ -669,3 +669,53 @@ func TestIncidentPayloadFailClosed(t *testing.T) {
 		})
 	}
 }
+
+// TestIncidentCutoverWaitsForGrouper (#694 code review r1 #1): A and B on one entity fired and were
+// ingested under a label route while the grouper lagged, so their transitions are consumed but not
+// folded. A save to an incident route waits for the grouper before switching: once it folds them,
+// both open episodes join the incident's one group at the new receiver, which pages once.
+func TestIncidentCutoverWaitsForGrouper(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			e.cp(t, e.org, "cp-w", false)
+			a, b := e.ruleT(t, e.org, "a", "A"), e.ruleT(t, e.org, "b", "B")
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			ig := e.incGrouper(t, w)
+			t0 := e.clock.Now()
+			e.route(t, d, w, e.org, `{"receiver":"cp-a","groupBy":["alertname"],"routes":[]}`)
+			e.fireI(t, e.org, a, 1, "firing", t0, "e1")
+			e.fireI(t, e.org, b, 1, "firing", t0, "e1")
+			e.passAt(t, d, w, t0)
+			if n := e.n(t, "SELECT count(*) FROM alert_events WHERE org_id = $1 AND kind = 'transition' AND consumed_at IS NULL", uuid.UUID(e.org)); n != 0 {
+				t.Fatalf("%d transitions not ingested under the label route", n)
+			}
+			v := e.put(t, e.org, `{"receiver":"cp-w","groupBy":["@incident"],"routes":[]}`)
+			e.passAt(t, d, w, t0.Add(5*time.Second))
+			if got := e.routedVersion(e.org); got == v {
+				t.Fatalf("switched to version %d before the grouper folded the consumed transitions (groups %v)", v, e.groupKeys(t, e.org))
+			}
+			e.clock.Set(t0.Add(6 * time.Second))
+			e.group(t, ig, w)
+			e.passTimes(t, d, w, t0, 6*time.Second, 20*time.Second, 30*time.Second)
+			if got := e.routedVersion(e.org); got != v {
+				t.Fatalf("routed version %d after the grouper folded, want %d", got, v)
+			}
+			key := policy.IncidentKey("cp-w", e.incID(t, e.org, 1))
+			var atW []string
+			for _, k := range e.groupKeys(t, e.org) {
+				if strings.HasPrefix(k, "r1|cp-w|") {
+					atW = append(atW, k)
+				}
+			}
+			if !slices.Equal(atW, []string{key}) {
+				t.Fatalf("groups at cp-w %v, want the incident's one group %s", atW, key)
+			}
+			if js := to(e.sent(t, e.org), "cp-w"); len(js) != 1 || len(js[0].N.Firing) != 2 {
+				t.Errorf("cp-w jobs %s, want one page with A and B", summary(js))
+			}
+		})
+	}
+}
