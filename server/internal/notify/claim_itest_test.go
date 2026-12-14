@@ -800,9 +800,20 @@ func TestTestJobExpiry(t *testing.T) {
 			a := e.anchorAtClaim(t, id, anchoredLifetime)
 			svc := contacts.New(e.db, e.sec, e.logger, true, nil)
 			rcx := &core.RequestCtx{Org: e.org, Actor: core.LocalActor()}
+			// ErrTestTimeout (the API's own deadline passed before it could enqueue, on a loaded
+			// host) decides nothing about admission: the test is asked again.
+			testSend := func() error {
+				var err error
+				for range 5 {
+					if _, err = svc.TestIntegration(itestCtx(t), rcx, uid, "hook"); !errors.Is(err, core.ErrTestTimeout) {
+						break
+					}
+				}
+				return err
+			}
 			running := func(what string) {
 				t.Helper()
-				_, err := svc.TestIntegration(itestCtx(t), rcx, uid, "hook")
+				err := testSend()
 				var ce *core.ContactPointConflictError
 				if !errors.As(err, &ce) || ce.Reason != core.ConflictTestRunning {
 					t.Errorf("%s: second test = %v, want test_running", what, err)
@@ -894,7 +905,8 @@ func TestTestJobExpiry(t *testing.T) {
 			if end.IsZero() || end.After(dl.Add(cutSlack)) {
 				t.Errorf("the send returned %v after its deadline, want within %v", end.Sub(dl), cutSlack)
 			}
-			if _, err := svc.TestIntegration(itestCtx(t), rcx, uid, "hook"); err != nil {
+			// A test after the attempt ended is admitted.
+			if err := testSend(); err != nil {
 				t.Errorf("a test after the attempt ended: %v", err)
 			}
 		})
