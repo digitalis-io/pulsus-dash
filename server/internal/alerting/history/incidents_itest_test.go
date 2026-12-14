@@ -469,3 +469,52 @@ func TestIncidentListReadCheckWindow(t *testing.T) {
 		})
 	}
 }
+
+// TestIncidentListScanCap (#695 code review r2 #2): a page scans at most 10 × limit incidents:
+// twelve newer incidents the read check rejects make a short page that carries the cursor, and
+// walking every page returns each match exactly once, in order.
+func TestIncidentListScanCap(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newIEnv(t, c)
+			ra, _ := e.rule(t, "A", "SEV2")
+			rb, _ := e.rule(t, "B", "SEV2")
+			// INC-1, INC-2: kept A; INC-3..INC-14: rejected B, each on its own entity.
+			e.event(t, ra, 1, "firing", "a1", "SEV2", e.at(0))
+			e.event(t, ra, 2, "firing", "a2", "SEV2", e.at(1))
+			for i := range 12 {
+				e.event(t, rb, byte(i+1), "firing", "b"+strconv.Itoa(i), "SEV2", e.at(float64(2+i)))
+			}
+			e.group(t)
+			var got []string
+			cursor := ""
+			shortWithCursor := 0
+			for i := 0; ; i++ {
+				if i > 20 {
+					t.Fatal("no last page")
+				}
+				p, err := e.list(t, core.IncidentStatusAll, 1, cursor, keepOnly(ra))
+				if err != nil {
+					t.Fatalf("page %d: %v", i, err)
+				}
+				if len(p.Items) == 0 && p.NextCursor != "" {
+					shortWithCursor++
+				}
+				got = append(got, incidentIDs(p)...)
+				if p.NextCursor == "" {
+					break
+				}
+				if p.NextCursor == cursor {
+					t.Fatalf("page %d: the cursor did not move", i)
+				}
+				cursor = p.NextCursor
+			}
+			if !slices.Equal(got, []string{"INC-2", "INC-1"}) {
+				t.Errorf("pages of one: %v, want INC-2, INC-1 once each", got)
+			}
+			if shortWithCursor == 0 {
+				t.Error("no short page with a cursor: the scan cap was not reached")
+			}
+		})
+	}
+}

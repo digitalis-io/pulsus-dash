@@ -49,6 +49,8 @@ func TestIncidentResolveGuard(t *testing.T) {
 				"UPDATE incidents SET resolved_by = NULL WHERE id = $1",
 				"UPDATE incidents SET status = 'open', resolved_at = NULL, resolved_by = NULL WHERE id = $1",
 				"UPDATE incident_alerts SET active = true, left_at = NULL WHERE incident_id = $1",
+				// Moved out of the human-resolved incident and changed in one update (code review r2 #1).
+				"UPDATE incident_alerts SET incident_id = '" + i2.String() + "', active = true, left_at = NULL WHERE incident_id = $1",
 				`INSERT INTO incident_alerts (org_id, incident_id, rule_id, labels_hash, joined_at, last_enter_at, active)
 				  SELECT org_id, id, '` + rc.String() + `', '\x0000000000000002', now(), now(), true FROM incidents WHERE id = $1`,
 				`INSERT INTO incident_alerts (org_id, incident_id, rule_id, labels_hash, joined_at, last_enter_at, active)
