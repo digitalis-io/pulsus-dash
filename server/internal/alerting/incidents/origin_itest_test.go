@@ -374,3 +374,46 @@ func TestGrouperOriginBacklogNotIdle(t *testing.T) {
 		})
 	}
 }
+
+// TestGrouperReopenMergeClearsAck (code review r2 #2): an acked incident whose alert leaves,
+// re-enters and whose result merges it, all in one fold, ends merged with its ack cleared (the
+// reopen clears it before the merge freezes it).
+func TestGrouperReopenMergeClearsAck(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newGEnv(t, c)
+			a, b := e.rule(t, "a"), e.rule(t, "b")
+			e.emit(t, a, 1, "firing", T0, "e1")
+			e.emit(t, b, 1, "firing", at(1), "e2")
+			g := e.grouper(t, 0)
+			e.clock.Set(at(4))
+			e.work(t, g)
+			i1, i2 := e.incident(t, 1), e.incident(t, 2)
+			incidentstest.WriteOrigin(t, e.tdb.SuperURL, e.org, i1, "u", "e1", []string{"e2"}, at(3))
+			e.work(t, g)
+			e.clock.Set(at(6))
+			e.work(t, g)
+			e.emit(t, b, 1, "normal", at(5), "e2")
+			e.clock.Set(at(8))
+			e.work(t, g)
+			if got := e.q(t, "SELECT status FROM incidents WHERE id = $1", i2); got != "resolved" {
+				t.Fatalf("INC-2 %s after B left, want resolved", got)
+			}
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE incidents SET acked_at = $2, acked_by = gen_random_uuid() WHERE id = $1", i2, at(6))
+			// B re-enters at T0+7m and INC-2's result (T0+7.5m) merges it: one fold.
+			e.emit(t, b, 1, "firing", at(7), "e2")
+			incidentstest.WriteOrigin(t, e.tdb.SuperURL, e.org, i2, "u", "e1", []string{"e2"}, at(7.5))
+			e.clock.Set(at(8.5))
+			e.work(t, g)
+			if n := e.n(t, "SELECT count(*) FROM incident_origin_results WHERE at IS NOT NULL"); n != 1 {
+				t.Fatalf("%d stamped results, want INC-2's kept", n)
+			}
+			e.clock.Set(at(10))
+			e.work(t, g)
+			got := e.q(t, "SELECT coalesce(merged_into::text, 'null') || ' ' || coalesce(acked_at::text, 'null') || ' ' || coalesce(acked_by::text, 'null') FROM incidents WHERE id = $1", i2)
+			if got != i1.String()+" null null" {
+				t.Errorf("INC-2 %q, want merged into INC-1 with no ack", got)
+			}
+		})
+	}
+}

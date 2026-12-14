@@ -132,6 +132,10 @@ const (
 // alerts.incident.notOpen).
 var ErrIncidentNotOpen = errors.New("incident is not open")
 
+// ErrIncidentMerged is an ack or unack of an incident merged into another (409
+// alerts.incident.merged, #693): its ack is frozen from the merge on; nothing is written.
+var ErrIncidentMerged = errors.New("incident is merged")
+
 // ErrIncidentPartialRead is a resolve of an incident with a member whose rule the caller may not
 // read (403 forbidden, hint.reason incident.partialRead); nothing is written.
 var ErrIncidentPartialRead = errors.New("incident has members the caller may not read")
