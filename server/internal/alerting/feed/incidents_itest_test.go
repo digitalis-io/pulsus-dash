@@ -472,3 +472,44 @@ func TestFeedIncidentHiddenChange(t *testing.T) {
 		})
 	}
 }
+
+// TestFeedIncidentHiddenActiveChange (#695 code review r1 #1): an incident resolved for the caller
+// (its readable member left) while a hidden member is still active is never sent, however often
+// the hidden member changes: its timing does not leak.
+func TestFeedIncidentHiddenActiveChange(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newFEnv(t, c)
+			ra, _ := e.createRule(t, spec("A", "SEV2"))
+			rb, _ := e.createRule(t, spec("B", "SEV1"))
+			r := e.replica(t, func(h *Hub) {
+				h.o.RuleRead = func(_ context.Context, _ *core.RequestCtx, in []uuid.UUID) ([]uuid.UUID, error) {
+					out := []uuid.UUID{}
+					for _, id := range in {
+						if id == ra {
+							out = append(out, id)
+						}
+					}
+					return out, nil
+				}
+			})
+			inc := e.incident(t, 1, true, false, incMember{ra, 1}, incMember{rb, 1})
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE incident_alerts SET active = false, left_at = now() WHERE incident_id = $1 AND rule_id = $2", inc, ra)
+			cl := e.client(t, r)
+			cl.isubscribe("i")
+			_, rows, _ := cl.isnapshot("i", 10*time.Second)
+			if len(rows) != 0 {
+				t.Fatalf("snapshot %v, want none (INC-1 is resolved for the caller)", ids(rows))
+			}
+			for i := range 3 {
+				storetest.Exec(t, e.tdb.SuperURL, "UPDATE incident_alerts SET last_enter_at = now() + $3 * interval '1 second' WHERE incident_id = $1 AND rule_id = $2",
+					inc, rb, i+1)
+			}
+			for _, m := range cl.quiet(2 * time.Second) {
+				if strings.HasPrefix(m.Type, "incidents.") {
+					t.Errorf("a frame after the hidden member's changes: %s", m.raw)
+				}
+			}
+		})
+	}
+}

@@ -5,6 +5,7 @@ package history_test
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -317,6 +318,33 @@ func TestIncidentWritesRLS(t *testing.T) {
 			}
 			if n := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM audit_events WHERE resource_kind = 'incident'"); n != 0 {
 				t.Errorf("%d incident audits, want none", n)
+			}
+		})
+	}
+}
+
+// TestIncidentAckClearedOnReopenInVisit (#695 code review r1 #3): a leave, a re-entry and a leave
+// folded in one visit reopened the incident: its ack is cleared although it ends resolved.
+func TestIncidentAckClearedOnReopenInVisit(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newIEnv(t, c)
+			ra, _ := e.rule(t, "A", "SEV2")
+			rb, _ := e.rule(t, "B", "SEV2")
+			e.event(t, ra, 1, "firing", "e1", "SEV2", e.at(0))
+			e.event(t, rb, 1, "firing", "e1", "SEV2", e.at(1))
+			e.group(t)
+			if _, err := e.set(t, "INC-1", core.IncidentAck, nil); err != nil {
+				t.Fatalf("ack: %v", err)
+			}
+			// One visit: both leave (resolved), A re-enters (reopened), A leaves (resolved).
+			e.event(t, ra, 1, "normal", "e1", "SEV2", e.at(5))
+			e.event(t, rb, 1, "normal", "e1", "SEV2", e.at(6))
+			e.event(t, ra, 1, "firing", "e1", "SEV2", e.at(8))
+			e.event(t, ra, 1, "normal", "e1", "SEV2", e.at(10))
+			e.group(t)
+			if row := e.incidentRow(t, 1); !strings.HasPrefix(row, "resolved|||") {
+				t.Errorf("INC-1 %s, want resolved without an ack", row)
 			}
 		})
 	}

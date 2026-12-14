@@ -389,3 +389,83 @@ func TestIncidentReadFilter(t *testing.T) {
 		})
 	}
 }
+
+// TestIncidentListReadCheckStatus (#695 code review r1 #2): the derived status filter uses the
+// members the read check keeps: an incident whose only kept member left, while a rejected member
+// is still active, is resolved for the caller (listed under resolved, not under open).
+func TestIncidentListReadCheckStatus(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newIEnv(t, c)
+			ra, _ := e.rule(t, "A", "SEV2")
+			rb, _ := e.rule(t, "B", "SEV2")
+			e.event(t, ra, 1, "firing", "e1", "SEV2", e.at(0))
+			e.event(t, rb, 1, "firing", "e1", "SEV2", e.at(1))
+			e.event(t, ra, 1, "normal", "e1", "SEV2", e.at(5))
+			e.group(t)
+			check := keepOnly(ra)
+			if p, err := e.list(t, core.IncidentStatusResolved, 50, "", check); err != nil || !slices.Equal(incidentIDs(p), []string{"INC-1"}) {
+				t.Errorf("resolved list %v %v, want INC-1 (its kept member left)", incidentIDs(p), err)
+			}
+			if p, err := e.list(t, core.IncidentStatusOpen, 50, "", check); err != nil || len(p.Items) != 0 {
+				t.Errorf("open list %v %v, want none", incidentIDs(p), err)
+			}
+		})
+	}
+}
+
+// TestIncidentListReadCheckWindow (#695 code review r1 #2): the window filter uses the time bounds
+// of the members the read check keeps, and pages stay complete under it.
+func TestIncidentListReadCheckWindow(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newIEnv(t, c)
+			ra, _ := e.rule(t, "A", "SEV2")
+			rb, _ := e.rule(t, "B", "SEV2")
+			rc, _ := e.rule(t, "C", "SEV2")
+			// INC-1: hidden B joined at T0 and is active to T0+30; kept A on T0+2 to T0+4.
+			e.event(t, rb, 1, "firing", "e1", "SEV2", e.at(0))
+			e.event(t, ra, 1, "firing", "e1", "SEV2", e.at(2))
+			e.event(t, ra, 1, "normal", "e1", "SEV2", e.at(4))
+			e.event(t, rb, 1, "normal", "e1", "SEV2", e.at(30))
+			// INC-2..INC-4: kept C alone, at T0+40, T0+60, T0+80, each resolved two minutes later.
+			for i, m := range []float64{40, 60, 80} {
+				e.event(t, rc, byte(i+1), "firing", "e"+strconv.Itoa(i+5), "SEV2", e.at(m))
+				e.event(t, rc, byte(i+1), "normal", "e"+strconv.Itoa(i+5), "SEV2", e.at(m+2))
+			}
+			e.group(t)
+			check := keepOnly(ra, rc)
+			query := func(from, to *time.Time, limit int, cursor string) (core.AlertIncidentPage, error) {
+				return e.svc.Incidents(itestCtx(t), e.rc(), core.AlertIncidentQuery{Status: core.IncidentStatusAll, From: from, To: to,
+					Readable: core.AllRules, ReadCheck: check, Limit: limit, Cursor: cursor})
+			}
+			// After A left (T0+10): INC-1 is out for the caller although B was active to T0+30.
+			from := e.at(10)
+			if p, err := query(&from, nil, 50, ""); err != nil || !slices.Equal(incidentIDs(p), []string{"INC-4", "INC-3", "INC-2"}) {
+				t.Errorf("from T0+10: %v %v, want INC-4..INC-2", incidentIDs(p), err)
+			}
+			// Before A joined (to T0+1): INC-1 is out for the caller although B joined at T0.
+			to := e.at(1)
+			if p, err := query(nil, &to, 50, ""); err != nil || len(p.Items) != 0 {
+				t.Errorf("to T0+1: %v %v, want none", incidentIDs(p), err)
+			}
+			// to T0+50: only INC-1 (kept A) and INC-2; pages of one never stop early.
+			to = e.at(50)
+			var got []string
+			cursor := ""
+			for i := 0; i < 10; i++ {
+				p, err := query(nil, &to, 1, cursor)
+				if err != nil {
+					t.Fatalf("page %d: %v", i, err)
+				}
+				got = append(got, incidentIDs(p)...)
+				if cursor = p.NextCursor; cursor == "" {
+					break
+				}
+			}
+			if !slices.Equal(got, []string{"INC-2", "INC-1"}) {
+				t.Errorf("to T0+50 in pages of one: %v, want INC-2, INC-1", got)
+			}
+		})
+	}
+}
