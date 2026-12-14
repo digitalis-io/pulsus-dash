@@ -1010,8 +1010,8 @@ WHERE resource_kind = 'notification_template' ORDER BY at DESC LIMIT 50;
 The [grouper](../server/incidents.md) runs on the leader after the evaluator, delivery enabled or
 not. With the evaluator's frontier (#694) it folds a transition event in the pass that commits it;
 a rule tick still running holds it for at most 30 s, and right after a takeover it waits for the
-lateness bound L (2 minutes). `dash_alerting_incident_grouper_lag_seconds` (the oldest event it has not `dash_alerting_incident_grouper_lag_seconds` (the oldest event it has not
-read yet) is 0 or a few seconds while healthy and grows only when no leader runs or a visit keeps
+lateness bound L (2 minutes). `dash_alerting_incident_grouper_lag_seconds` (the oldest event it has
+not read yet) is 0 or a few seconds while healthy and grows only when no leader runs or a visit keeps
 failing.
 
 - **Lag growing.** Check that a leader exists ([no leader](#no-leader-or-leadership-flapping)) and
