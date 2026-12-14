@@ -1076,10 +1076,11 @@ any `groupBy` ([ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)).
 - **Keys.** An incident group's key is `r1|<ref>|@incident=<incident id>`, a rule fallback group's
   `r1|<ref>|@rule=<rule id>`; neither contains `|{`, so they never collide with a label group's key.
   Group labels: `{incident: "INC-n"}`, `{pulsus_rule_uid: "<uid>"}`.
-- **The gate.** The ingest of an organisation whose routed version or pending cut's target has an
-  incident node folds events up to G = the grouper's cursor (0 without a state row), or its lowest
-  held event − 1, while the first unconsumed event above G became visible within `MaxHold` = L +
-  30 s; past that it ingests as usual. Other organisations never wait. A page normally goes at
+- **The gate.** G is the grouper's cursor (0 without a state row), or its lowest held event − 1.
+  The ingest of an organisation whose routed version or pending cut's target has an incident node
+  folds only the events before the first unconsumed transition event above G while that event
+  became visible within `MaxHold` = L + 30 s (heartbeat, meta and flag events, which the grouper
+  never folds, do not wait); past that it ingests as usual. Other organisations never wait. A page normally goes at
   visible + `group_wait`; a tick in flight delays it by at most the query timeout, no published
   frontier by up to L.
 - **Placement** (an episode opening at an incident node, or a copy a switch adds there). Its

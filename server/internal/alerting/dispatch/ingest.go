@@ -73,7 +73,7 @@ func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID, left 
 			return err
 		}
 		if gt.hold {
-			through = min(through, gt.g)
+			through = min(through, gt.through)
 		}
 		evs, err := tx.PendingEvents(ctx, size, through)
 		if err != nil || len(evs) == 0 {

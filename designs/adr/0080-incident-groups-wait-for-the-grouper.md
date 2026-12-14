@@ -42,9 +42,10 @@ questions:
    newest stamp at or before its start (none after a Leave), or, for a stamp before the recovery's
    `gap_until`, the instance's mapping.
 3. **The ingest waits for the grouper, bounded.** The dispatcher's ingest of an organisation whose
-   routed version, or pending cut's target, has an incident node folds only events up to G, the
-   grouper's settled point (its cursor, or below its lowest held event), while the first event
-   above G is younger than `MaxHold` = L + 30 s. Past that, it ingests as usual. Other
+   routed version, or pending cut's target, has an incident node folds only the events before the
+   first unconsumed transition event above G, the grouper's settled point (its cursor, or below
+   its lowest held event), while that event is younger than `MaxHold` = L + 30 s. Past that, it
+   ingests as usual. Events the grouper never folds (heartbeat, meta, flag) and other
    organisations never wait.
 4. **One group per (incident, reference), decided once.** An episode with an incident placed at an
    incident node of reference R joins the group recorded for (incident, R) in `incident_routes`;

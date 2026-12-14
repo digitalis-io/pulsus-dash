@@ -682,17 +682,17 @@ func (t *OrgTx) GrouperGate(ctx context.Context) (GrouperGate, error) {
 	return GrouperGate{Found: true, AfterID: r.AfterID, MinPending: r.MinPending, Failed: r.Failed, GapUntil: stampPtr(r.GapUntil)}, nil
 }
 
-// FirstVisibleAbove is the visibility of the first unconsumed event above id g; ok is false when
-// none is pending.
-func (t *OrgTx) FirstVisibleAbove(ctx context.Context, g int64) (time.Time, bool, error) {
+// FirstVisibleAbove is the id and visibility of the first unconsumed transition event above id g;
+// ok is false when none is pending.
+func (t *OrgTx) FirstVisibleAbove(ctx context.Context, g int64) (int64, time.Time, bool, error) {
 	rows, err := t.q.FirstVisibleAbove(ctx, dbgen.FirstVisibleAboveParams{OrgID: pgUUID(t.org), G: g})
 	if err != nil {
-		return time.Time{}, false, fmt.Errorf("store: first visible above: %w", err)
+		return 0, time.Time{}, false, fmt.Errorf("store: first visible above: %w", err)
 	}
 	if len(rows) == 0 {
-		return time.Time{}, false, nil
+		return 0, time.Time{}, false, nil
 	}
-	return rows[0].Time, true, nil
+	return rows[0].ID, rows[0].Visible.Time, true, nil
 }
 
 // EpisodeStart names an episode by its alert and start.

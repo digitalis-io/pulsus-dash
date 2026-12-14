@@ -362,10 +362,12 @@ SELECT s.after_id,
   (s.failed_at IS NOT NULL)::boolean AS failed, s.gap_until
 FROM incident_grouper_state s WHERE s.org_id = sqlc.arg(org_id);
 
--- FirstVisibleAbove is the visibility of the first unconsumed event above g.
+-- FirstVisibleAbove is the id and visibility of the first unconsumed transition event (the kind
+-- the grouper folds) above g.
 -- name: FirstVisibleAbove :many
-SELECT coalesce(visible_at, created_at)::timestamptz AS visible FROM alert_events
-WHERE org_id = sqlc.arg(org_id) AND consumed_at IS NULL AND id > sqlc.arg(g)::bigint ORDER BY id LIMIT 1;
+SELECT id, coalesce(visible_at, created_at)::timestamptz AS visible FROM alert_events
+WHERE org_id = sqlc.arg(org_id) AND consumed_at IS NULL AND id > sqlc.arg(g)::bigint
+  AND kind = 'transition' AND rule_id IS NOT NULL ORDER BY id LIMIT 1;
 
 -- IncidentsAt is, per (rule, hash, start), the newest stamped state transition at or before start
 -- (its time, incident and state) and the instance's current incident.

@@ -417,8 +417,9 @@ func (q *Queries) EpisodesByKeys(ctx context.Context, arg EpisodesByKeysParams) 
 }
 
 const firstVisibleAbove = `-- name: FirstVisibleAbove :many
-SELECT coalesce(visible_at, created_at)::timestamptz AS visible FROM alert_events
-WHERE org_id = $1 AND consumed_at IS NULL AND id > $2::bigint ORDER BY id LIMIT 1
+SELECT id, coalesce(visible_at, created_at)::timestamptz AS visible FROM alert_events
+WHERE org_id = $1 AND consumed_at IS NULL AND id > $2::bigint
+  AND kind = 'transition' AND rule_id IS NOT NULL ORDER BY id LIMIT 1
 `
 
 type FirstVisibleAboveParams struct {
@@ -426,20 +427,26 @@ type FirstVisibleAboveParams struct {
 	G     int64
 }
 
-// FirstVisibleAbove is the visibility of the first unconsumed event above g.
-func (q *Queries) FirstVisibleAbove(ctx context.Context, arg FirstVisibleAboveParams) ([]pgtype.Timestamptz, error) {
+type FirstVisibleAboveRow struct {
+	ID      int64
+	Visible pgtype.Timestamptz
+}
+
+// FirstVisibleAbove is the id and visibility of the first unconsumed transition event (the kind
+// the grouper folds) above g.
+func (q *Queries) FirstVisibleAbove(ctx context.Context, arg FirstVisibleAboveParams) ([]FirstVisibleAboveRow, error) {
 	rows, err := q.db.Query(ctx, firstVisibleAbove, arg.OrgID, arg.G)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []pgtype.Timestamptz
+	var items []FirstVisibleAboveRow
 	for rows.Next() {
-		var visible pgtype.Timestamptz
-		if err := rows.Scan(&visible); err != nil {
+		var i FirstVisibleAboveRow
+		if err := rows.Scan(&i.ID, &i.Visible); err != nil {
 			return nil, err
 		}
-		items = append(items, visible)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

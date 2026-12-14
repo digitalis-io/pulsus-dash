@@ -34,14 +34,17 @@ const (
 )
 
 // incidentGate is the ingest gate of one organisation's ingest (§4.1): on when the routed version
-// or the pending cut's target has an incident node; g is the newest event id the grouper has
-// settled (every event at or below it is folded); hold means the ingest stops at g; with the hold
+// or the pending cut's target has an incident node; g is the grouper's settled point (every
+// transition event at or below it is folded). While the first unconsumed transition event above g
+// is held, the ingest stops just before it (through): the events before it are folded transitions
+// or events the grouper never folds (heartbeat, meta, flag), which need not wait. With the hold
 // expired the events above g are ingested anyway (their episodes without an incident are placed as
 // hold_expired).
 type incidentGate struct {
 	on       bool
 	g        int64
 	hold     bool
+	through  int64
 	expired  bool
 	gapUntil *time.Time
 }
@@ -74,14 +77,14 @@ func (d *Dispatcher) gate(ctx context.Context, tx *store.OrgTx, org core.OrgID, 
 			gt.g = min(gt.g, st.MinPending-1)
 		}
 	}
-	visible, ok, err := tx.FirstVisibleAbove(ctx, gt.g)
+	first, visible, ok, err := tx.FirstVisibleAbove(ctx, gt.g)
 	switch {
 	case err != nil:
 		return incidentGate{}, err
 	case !ok:
 		d.endHold(org, now)
 	case !visible.Before(now.Add(-maxHold)):
-		gt.hold = true
+		gt.hold, gt.through = true, first-1
 		if _, held := d.holdFrom[org]; !held {
 			d.holdFrom[org] = visible
 		}

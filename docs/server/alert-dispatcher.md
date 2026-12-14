@@ -370,7 +370,7 @@ incident node ingests only events the grouper has settled:
 | Step | Rule |
 |---|---|
 | G | 0 without a grouper state row; else the grouper's cursor `after_id`, or the lowest held event id − 1 while it holds events |
-| Hold | while the first unconsumed event above G became visible at most `MaxHold` (150 s = L + 30 s) ago, the ingest folds only events up to `min(E_B, G)` |
+| Hold | while the first unconsumed transition event above G (the kind the grouper folds) became visible at most `MaxHold` (150 s = L + 30 s) ago, the ingest folds only the events before it (and up to E_B): folded transitions, and heartbeat, meta and flag events, which the grouper never folds and so never wait |
 | Expired | once that event is older than `MaxHold`, the ingest folds everything as usual; an episode opened above G with no incident is placed in its rule's fallback group as `hold_expired` |
 
 Organisations without an incident node never wait. With the evaluator's frontier the grouper
