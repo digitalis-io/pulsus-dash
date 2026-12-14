@@ -214,9 +214,9 @@ yet, nothing was lost.
 
 All five carry the RLS template (T11-003). See [Server database](database.md#schema-migration-29).
 
-Migration 31 (#694) adds `incident_grouper_state.frontier`, the dispatcher's `incident_routes` and
+Migration 32 (#694) adds `incident_grouper_state.frontier`, the dispatcher's `incident_routes` and
 `incident_route_fallbacks`, and the app role's `UPDATE (incident_id)` on `alert_transitions`
-([Server database](database.md#schema-migration-31)).
+([Server database](database.md#schema-migration-32)).
 
 ## Metrics and logs
 

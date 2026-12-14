@@ -16,15 +16,15 @@ import (
 )
 
 // incidentRoutingMigration is the schema version that added incident routing (#694).
-const incidentRoutingMigration = 31
+const incidentRoutingMigration = 32
 
-// TestIncidentRoutingOldBinary (T11-015, #694 §3.1): the previous release (before migration 31)
-// serves on schema 31: its /readyz answers 200, it leads and its evaluator moves a rule's instance
+// TestIncidentRoutingOldBinary (T11-015, #694 §3.1): the previous release (before migration 32)
+// serves on schema 32: its /readyz answers 200, it leads and its evaluator moves a rule's instance
 // to firing; it never writes the incident routing tables or a transition's incident.
 func TestIncidentRoutingOldBinary(t *testing.T) {
 	bin := oldBinary(t)
 	if oldSchema(t) >= incidentRoutingMigration {
-		t.Skip("incident routing needs a previous release before migration 31")
+		t.Skip("incident routing needs a previous release before migration 32")
 	}
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
