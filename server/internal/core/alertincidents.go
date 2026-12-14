@@ -143,7 +143,7 @@ type AlertIncidents interface {
 
 var incidentIDPattern = regexp.MustCompile(`^INC-[1-9][0-9]{0,17}$`)
 
-// ParseIncidentID reads "INC-n" (n ≥ 1, no leading zero, within int64).
+// ParseIncidentID reads "INC-n" (n ≥ 1, no leading zero, at most 18 digits: always an int64).
 func ParseIncidentID(s string) (int64, bool) {
 	if !incidentIDPattern.MatchString(s) {
 		return 0, false
