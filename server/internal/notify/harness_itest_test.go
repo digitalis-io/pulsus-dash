@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -547,5 +548,73 @@ func (p *holdProxy) pipe(dst, src net.Conn, reply bool) {
 		if err != nil {
 			return
 		}
+	}
+}
+
+// expiryAnchor restarts a queued job's delivery lifetime at the worker's first claim pass (#643):
+// the time from the enqueue to the first claim (the worker's start, its organisation lookup) is
+// the part of a run a loaded host stretches most, and it is not what an expiry test measures. A
+// test that delays one step of the run across expires_at needs every step before it to happen
+// before expires_at; with the lifetime counted from the claim, before() checks that it did.
+type expiryAnchor struct {
+	t        *testing.T
+	dsn      string
+	job      uuid.UUID
+	lifetime time.Duration
+	once     sync.Once
+	set      chan struct{}
+	exp      time.Time
+	reached  atomic.Bool
+}
+
+// anchorAtClaim returns the anchor of job; its at must be called first by the worker's hook.
+func (e *env) anchorAtClaim(t *testing.T, job uuid.UUID, lifetime time.Duration) *expiryAnchor {
+	return &expiryAnchor{t: t, dsn: e.tdb.SuperURL, job: job, lifetime: lifetime, set: make(chan struct{})}
+}
+
+// at sets expires_at to the database clock plus the lifetime on the first claim pass, before its
+// claim statement (every other pass waits for it in the Once).
+func (a *expiryAnchor) at(p notify.HookPoint) {
+	if p != notify.HookClaimStart {
+		return
+	}
+	a.once.Do(func() {
+		v := storetest.QueryString(a.t, a.dsn, `UPDATE delivery_jobs SET expires_at = clock_timestamp() + make_interval(secs => $2)
+			WHERE id = $1 RETURNING extract(epoch from expires_at)::text`, a.job, a.lifetime.Seconds())
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil {
+			a.t.Errorf("anchored expires_at %q: %v", v, err)
+		}
+		a.exp = time.Unix(0, int64(f*1e9))
+		close(a.set)
+	})
+}
+
+// expiry is the anchored expires_at; it waits for the first claim pass.
+func (a *expiryAnchor) expiry() time.Time {
+	select {
+	case <-a.set:
+		return a.exp
+	case <-time.After(claimWait):
+		a.t.Error("no claim pass anchored the job's expires_at")
+		return time.Time{}
+	}
+}
+
+// before records that the run reached the step the test delays, and a failed precondition when
+// it reached it at or after expires_at: the delay put at that step was not what expired the job.
+func (a *expiryAnchor) before(step string) {
+	a.reached.Store(true)
+	if late := time.Since(a.expiry()); late >= 0 {
+		a.t.Errorf("precondition: %s reached %v after expires_at (lifetime %v from the claim)", step, late, a.lifetime)
+	}
+}
+
+// wasReached records a failed precondition when the run never reached the delayed step: it ended
+// at an earlier step, so the outcome checked after it is not the delay's.
+func (a *expiryAnchor) wasReached(step string) {
+	a.t.Helper()
+	if !a.reached.Load() {
+		a.t.Errorf("precondition: the run ended before %s (lifetime %v from the claim)", step, a.lifetime)
 	}
 }

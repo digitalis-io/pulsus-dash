@@ -29,6 +29,14 @@ import (
 
 const claimWait = 60 * time.Second
 
+// anchoredLifetime is the lifetime of a test job anchored at its claim (expiryAnchor): long enough
+// for the steps of one run before the one a test delays, on a loaded host (#643: they took up to
+// 2.3 s at a load average of 55 on 16 cores, and over 3 s at 100).
+const anchoredLifetime = 10 * time.Second
+
+// clockRes is the slack for comparing a local instant with a Postgres timestamp (microseconds).
+const clockRes = time.Millisecond
+
 func statuses(rows []row) []string {
 	out := make([]string, 0, len(rows))
 	for _, r := range rows {
@@ -637,15 +645,18 @@ func TestTestJobExpiry(t *testing.T) {
 				rc := newReceiver(t, status(200))
 				cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{TimeoutSeconds: 2, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
 				id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notify.TestNotification("cp", "cp", time.Now()), Kind: "test",
-					MaxAttempts: 1, TimeoutMs: 10000, Lifetime: time.Second})
-				exp := time.Unix(0, int64(e.job(t, id).expires*1e9))
+					MaxAttempts: 1, TimeoutMs: 10000, Lifetime: time.Hour})
+				a := e.anchorAtClaim(t, id, anchoredLifetime)
 				e.start(t, wopts{at: func(p notify.HookPoint, info *notify.HookInfo) bool {
+					a.at(p)
 					if p == at && info.Job == id {
-						time.Sleep(time.Until(exp.Add(200 * time.Millisecond)))
+						a.before("the delayed step")
+						time.Sleep(time.Until(a.expiry().Add(200 * time.Millisecond)))
 					}
 					return true
 				}})
-				waitFor(t, 30*time.Second, "the job to finish", e.done(t, id))
+				waitFor(t, claimWait, "the job to finish", e.done(t, id))
+				a.wasReached("the delayed step")
 				rows := e.rows(t, id)
 				// One expired row: the decision row of the unmarked job, or the marked attempt ended
 				// expired.
@@ -664,21 +675,24 @@ func TestTestJobExpiry(t *testing.T) {
 			rc := newReceiver(t, status(200))
 			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{TimeoutSeconds: 2, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
 			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notify.TestNotification("cp", "cp", time.Now()), Kind: "test",
-				MaxAttempts: 1, TimeoutMs: 10000, Lifetime: 2 * time.Second})
-			exp := time.Unix(0, int64(e.job(t, id).expires*1e9))
+				MaxAttempts: 1, TimeoutMs: 10000, Lifetime: time.Hour})
+			a := e.anchorAtClaim(t, id, anchoredLifetime)
 			// Just before the mark, another transaction updates the job row and holds it until 1 s
 			// past expires_at: the mark's statement starts before expiry and waits on the row.
 			var once sync.Once
 			e.start(t, wopts{at: func(p notify.HookPoint, info *notify.HookInfo) bool {
+				a.at(p)
 				if p == notify.HookBeforeMark && info.Job == id {
 					once.Do(func() {
+						a.before("the mark")
 						commit := storetest.InTx(t, e.tdb.SuperURL, "UPDATE delivery_jobs SET last_error = last_error WHERE id = $1", id)
-						time.AfterFunc(time.Until(exp.Add(time.Second)), commit)
+						time.AfterFunc(time.Until(a.expiry().Add(time.Second)), commit)
 					})
 				}
 				return true
 			}})
-			waitFor(t, 30*time.Second, "the job to finish", e.done(t, id))
+			waitFor(t, claimWait, "the job to finish", e.done(t, id))
+			a.wasReached("the mark")
 			marks := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM notification_deliveries WHERE job_id = $1 AND attempt >= 1", id)
 			if j := e.job(t, id); rc.count() != 0 || j.status != "expired" || j.attempt != 0 || marks != 0 {
 				t.Errorf("%d requests, job %s attempt %d, %d marks; want 0, expired, 0, 0", rc.count(), j.status, j.attempt, marks)
@@ -690,8 +704,8 @@ func TestTestJobExpiry(t *testing.T) {
 			rc := newReceiver(t, status(200))
 			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{TimeoutSeconds: 2, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
 			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notify.TestNotification("cp", "cp", time.Now()), Kind: "test",
-				MaxAttempts: 1, TimeoutMs: 10000, Lifetime: 2 * time.Second})
-			exp := time.Unix(0, int64(e.job(t, id).expires*1e9))
+				MaxAttempts: 1, TimeoutMs: 10000, Lifetime: time.Hour})
+			a := e.anchorAtClaim(t, id, anchoredLifetime)
 			// The worker's pool goes through a proxy; once the mark is written, every reply (the
 			// mark's COMMIT acknowledgement first) is held until 1 s past expires_at, so the mark
 			// commits but the worker's deadline passes first.
@@ -702,12 +716,15 @@ func TestTestJobExpiry(t *testing.T) {
 			}
 			t.Cleanup(db.Close)
 			e.start(t, wopts{db: db, at: func(p notify.HookPoint, info *notify.HookInfo) bool {
+				a.at(p)
 				if p == notify.HookInMark && info.Job == id {
-					px.hold(exp.Add(time.Second))
+					a.before("the mark")
+					px.hold(a.expiry().Add(time.Second))
 				}
 				return true
 			}})
-			waitFor(t, 30*time.Second, "the job to finish", e.done(t, id))
+			waitFor(t, claimWait, "the job to finish", e.done(t, id))
+			a.wasReached("the mark")
 			rows := e.rows(t, id)
 			inFlight := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM notification_deliveries WHERE job_id = $1 AND status = 'in_flight'", id)
 			if j := e.job(t, id); rc.count() != 0 || j.status != "expired" || inFlight != 0 || !equal(statuses(rows), "expired") {
@@ -767,15 +784,16 @@ func TestTestJobExpiry(t *testing.T) {
 						cancelled = time.Now()
 					}
 					mu.Unlock()
-				case <-time.After(10 * time.Second):
+				case <-time.After(anchoredLifetime + claimWait):
 					w.WriteHeader(http.StatusOK)
 				}
 			})
 			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{TimeoutSeconds: 2, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
 			uid := storetest.QueryString(t, e.tdb.SuperURL, "SELECT uid FROM contact_points WHERE id = $1", cp)
+			// The job's timeout is longer than its lifetime: the send's deadline is its expiry.
 			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notify.TestNotification(uid, uid, time.Now()), Kind: "test",
-				MaxAttempts: 1, TimeoutMs: 10000, Lifetime: time.Second})
-			exp := time.Unix(0, int64(e.job(t, id).expires*1e9))
+				MaxAttempts: 1, TimeoutMs: 30000, Lifetime: time.Hour})
+			a := e.anchorAtClaim(t, id, anchoredLifetime)
 			svc := contacts.New(e.db, e.sec, e.logger, true, nil)
 			rcx := &core.RequestCtx{Org: e.org, Actor: core.LocalActor()}
 			running := func(what string) {
@@ -788,10 +806,26 @@ func TestTestJobExpiry(t *testing.T) {
 			}
 			running("before the send")
 			// The first run's finalise is held until released, so its attempt row stays in flight
-			// past expires_at.
+			// past expires_at. The claim's local anchor and commit bound where the worker's local
+			// expiry can lie; the send's deadline is read once the send has returned.
 			release := make(chan struct{})
+			var local, claimed, deadline time.Time
 			e.start(t, wopts{at: func(p notify.HookPoint, info *notify.HookInfo) bool {
-				if p == notify.HookAfterSend && info.Job == id {
+				a.at(p)
+				if info == nil || info.Job != id {
+					return true
+				}
+				switch p {
+				case notify.HookClaimed:
+					mu.Lock()
+					local, claimed = info.Local, time.Now()
+					mu.Unlock()
+				case notify.HookBeforeSend:
+					a.before("the send")
+				case notify.HookAfterSend:
+					mu.Lock()
+					deadline = info.SendDeadline
+					mu.Unlock()
 					<-release
 				}
 				return true
@@ -799,19 +833,36 @@ func TestTestJobExpiry(t *testing.T) {
 			inFlight := func() bool {
 				return storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM notification_deliveries WHERE job_id = $1 AND status = 'in_flight'", id) == 1
 			}
-			waitFor(t, 10*time.Second, "the send to start", inFlight)
-			waitFor(t, 5*time.Second, "expires_at to pass", func() bool { return time.Now().After(exp.Add(100 * time.Millisecond)) })
+			waitFor(t, claimWait, "the send to start", inFlight)
+			exp := a.expiry()
+			waitFor(t, time.Until(exp)+claimWait, "expires_at to pass", func() bool { return time.Now().After(exp.Add(100 * time.Millisecond)) })
 			if !inFlight() {
 				t.Fatal("the attempt row left in_flight while its finalise was held")
 			}
 			running("past expires_at, in flight")
 			close(release)
-			waitFor(t, 10*time.Second, "the job to finish", e.done(t, id))
+			waitFor(t, claimWait, "the job to finish", e.done(t, id))
+			a.wasReached("the send")
 			mu.Lock()
-			at := cancelled
+			at, dl := cancelled, deadline
+			rtt := claimed.Sub(local)
 			mu.Unlock()
-			if d := at.Sub(exp); at.IsZero() || d < -20*time.Millisecond || d > 20*time.Millisecond {
-				t.Errorf("request cancelled %v from expires_at, want within 20 ms", d)
+			// The send's deadline is the worker's local expiry: never after expires_at, and earlier
+			// by at most the claim statement's round trip (the anchor is taken before it is sent,
+			// its clock_timestamp() is read before the claim commits). The request is cut at that
+			// deadline, never before it; how late the receiver sees the cut depends on the host.
+			switch {
+			case dl.IsZero() || local.IsZero():
+				t.Errorf("send deadline %v, claim anchor %v: the hooks never saw the send", dl, local)
+			case dl.After(exp.Add(clockRes)):
+				t.Errorf("send deadline %v after expires_at", dl.Sub(exp))
+			case dl.Before(exp.Add(-rtt - clockRes)):
+				t.Errorf("send deadline %v before expires_at, more than the claim round trip %v", exp.Sub(dl), rtt)
+			}
+			if at.IsZero() {
+				t.Error("the request was never cut")
+			} else if at.Before(dl.Add(-clockRes)) {
+				t.Errorf("request cut %v before its deadline", dl.Sub(at))
 			}
 			if _, err := svc.TestIntegration(itestCtx(t), rcx, uid, "hook"); err != nil {
 				t.Errorf("a test after the attempt ended: %v", err)
