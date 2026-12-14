@@ -546,6 +546,14 @@ func TestHistoryPermissionDeclared(t *testing.T) {
 			t.Errorf("operation %s is not excluded from server generation", id)
 		}
 	}
+	// The organisation's VAPID public key (#662 §3.6): a contact-point read, hand-written.
+	op, ok := spec.Paths["/api/dash/v1/alerting/push/vapid-key"]["get"]
+	if !ok || op.OperationID != "getPushVapidKey" || op.Permission != "alert.contact.read" {
+		t.Errorf("getPushVapidKey: %+v (found %v), want get with alert.contact.read", op, ok)
+	}
+	if !strings.Contains(string(gen), "getPushVapidKey") {
+		t.Error("operation getPushVapidKey is not excluded from server generation")
+	}
 }
 
 // TestAckPermissionDeclared (T06-023 declaration, #640 §3.2): the ack and unack operations are

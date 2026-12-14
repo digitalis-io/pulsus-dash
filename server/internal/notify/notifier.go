@@ -154,6 +154,31 @@ type DeliveryCtx struct {
 	Now         func() time.Time
 }
 
+// PushComposer is implemented by a notifier whose body carries the push output (#662): the
+// worker renders it with RenderInput.PushBase (server.public_url) and At (the render time), and
+// sets RenderedNotification.Push.
+type PushComposer interface{ ComposesPush() }
+
+// OrgSecret is an organisation-owned secret a notifier sends with (#662: the push kind's VAPID
+// key): Key is its DeliveryCtx.Secrets key, Field its owner field on the organisation's row, and
+// New makes its value on first use.
+type OrgSecret struct {
+	Key, Field string
+	New        func() ([]byte, error)
+}
+
+// OrgSecrets is implemented by a notifier that sends with organisation-owned secrets: the worker
+// creates each on first use and opens it with the integration's secrets.
+type OrgSecrets interface{ OrgSecrets() []OrgSecret }
+
+// GoneTracker is implemented by a notifier whose receiver can report its subscription gone (#662,
+// push: 404 and 410). The worker records the outcome per endpoint version (the secret under
+// EndpointKey and its rotated_at), and fails later notification jobs on a gone version unsent.
+type GoneTracker interface {
+	Gone(status int) bool
+	EndpointKey() string
+}
+
 // WirePayload is implemented by a notifier whose payload on the wire is not the whole stored body
 // (email stores an envelope frame before the message, #574): the attempt's payload_hash is the
 // SHA-256 of Wire(body); body_hash stays the stored bytes'.

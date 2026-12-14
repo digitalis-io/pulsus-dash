@@ -51,3 +51,13 @@ func EnsureOrgKey(ctx context.Context, db *store.Db, sec *secrets.Store, org cor
 	}
 	return ref, nil
 }
+
+// EnsureOrgSecret makes sure the organisation holds the secret f, in its own transaction.
+func EnsureOrgSecret(ctx context.Context, db *store.Db, sec *secrets.Store, org core.OrgID, f OrgSecret) (uuid.UUID, error) {
+	return uuid.Nil, fmt.Errorf("notify: not implemented")
+}
+
+// EnsureOrgSecretTx makes sure the organisation holds the secret f, in tx.
+func EnsureOrgSecretTx(ctx context.Context, sec *secrets.Store, tx *store.OrgTx, org core.OrgID, f OrgSecret) (uuid.UUID, error) {
+	return uuid.Nil, fmt.Errorf("notify: not implemented")
+}

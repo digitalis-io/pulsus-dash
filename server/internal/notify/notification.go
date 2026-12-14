@@ -30,7 +30,9 @@ type RenderedNotification struct {
 	Notification
 	Title, Body string
 	// HTML is the email kind's HTML fragment (#573's RenderOutput.HTML), "" for other kinds.
-	HTML      string
+	HTML string
+	// Push is the push output (#630's RenderOutput.Push) of a PushComposer's render, else "".
+	Push      string
 	GroupID   string
 	Fallback  string
 	Truncated int
