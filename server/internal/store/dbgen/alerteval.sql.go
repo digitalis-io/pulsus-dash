@@ -185,11 +185,11 @@ func (q *Queries) InsertEvents(ctx context.Context, arg InsertEventsParams) ([]i
 const insertTransitions = `-- name: InsertTransitions :exec
 INSERT INTO alert_transitions (org_id, rclass, at, id, rule_id, rule_version, labels_hash, kind, from_state, to_state,
   from_since, flags_before, flags_after, active_at, value, threshold, severity, tenant_binding_id, labels, fencing, data_status,
-  state_since, fired_at, resolved_at)
+  state_since, fired_at, resolved_at, entity_id)
 SELECT pulsus_org(), pulsus_rclass('alert_history'), u.at, u.id, u.rule_id, u.rule_version, u.labels_hash, u.kind, u.from_state, u.to_state,
   u.from_since, u.flags_before, u.flags_after, u.active_at, CASE WHEN u.has_value THEN u.value END,
   CASE WHEN u.has_threshold THEN u.threshold END, u.severity, u.binding, u.labels::jsonb,
-  $1::bigint, u.data_status, u.state_since, u.fired_at, u.resolved_at
+  $1::bigint, u.data_status, u.state_since, u.fired_at, u.resolved_at, i.entity_id
 FROM ROWS FROM (
     unnest($2::timestamptz[]),
     unnest($3::uuid[]),
@@ -216,6 +216,7 @@ FROM ROWS FROM (
     unnest($24::timestamptz[]))
   AS u(at, id, rule_id, rule_version, labels_hash, kind, from_state, to_state, from_since, flags_before, flags_after,
        active_at, value, has_value, threshold, has_threshold, severity, binding, labels, data_status, state_since, fired_at, resolved_at)
+LEFT JOIN alert_instances i ON i.org_id = pulsus_org() AND i.rule_id = u.rule_id AND i.labels_hash = u.labels_hash
 ON CONFLICT DO NOTHING
 `
 
@@ -247,7 +248,8 @@ type InsertTransitionsParams struct {
 }
 
 // InsertTransitions writes the evaluator's rows with the tick's timers (state_since, fired_at,
-// resolved_at as the tick upserts them, #666).
+// resolved_at as the tick upserts them, #666) and the instance's entity (its row, upserted or
+// not yet deleted by the tick; #666 review r1 #3).
 func (q *Queries) InsertTransitions(ctx context.Context, arg InsertTransitionsParams) error {
 	_, err := q.db.Exec(ctx, insertTransitions,
 		arg.Fencing,

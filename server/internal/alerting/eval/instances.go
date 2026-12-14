@@ -398,14 +398,18 @@ func (e *Evaluator) stepInstance(out *result, x input, tms int64) error {
 	}
 	// A carry (#666 §4.1): a live instance's snapshot at the first tick of a rule version without
 	// a History row of it (rule), or at its checkpoint tick 24 h or more after its last state
-	// change or carry (interval). No transition and no event go with it.
+	// change or carry and at any tick from 24 h + 5 min (interval). No transition and no event go
+	// with it.
 	carried := false
 	if stateOf(st.State) != alertcore.Normal {
 		reason := ""
 		switch {
 		case ni.historyVersion != r.Version && len(out.b.Transitions) == first:
 			reason = core.CarryRule
-		case tick.Sub(ni.carrySince) >= core.CarryAfter && checkpoint(r, tick, x.k.hash):
+		case tick.Sub(ni.carrySince) >= core.CarryAfter &&
+			(checkpoint(r, tick, x.k.hash) || tick.Sub(ni.carrySince) >= core.CarryAfter+checkpointEvery):
+			// At its checkpoint tick (spread), or at any tick once a checkpoint spread overdue
+			// (its checkpoint ticks were missed; #666 review r1 #2).
 			reason = core.CarryInterval
 		}
 		if reason != "" {

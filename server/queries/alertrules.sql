@@ -206,6 +206,14 @@ FOR UPDATE OF r SKIP LOCKED;
 -- uids serialise (no row exists yet to lock).
 SELECT pg_advisory_xact_lock(hashtextextended('pulsus.ruleuid:' || sqlc.arg(org_id)::uuid::text || ':' || sqlc.arg(uid)::text, 0));
 
+-- name: RecordRuleDeletion :exec
+-- #666: before a restore, the rule's deletion as an interval [deleted_at, now), so that the state
+-- at a past time does not see the rule while it was deleted.
+INSERT INTO alert_rule_deletions (org_id, rule_id, deleted_at, restored_at)
+SELECT r.org_id, r.id, r.deleted_at, greatest(r.deleted_at, now()) FROM alert_rules r
+WHERE r.org_id = $1 AND r.id = $2 AND r.deleted_at IS NOT NULL
+ON CONFLICT DO NOTHING;
+
 -- name: RestoreRule :execrows
 -- #682: a deleted rule back under its id at version head_version, paused, its ETag and its
 -- evaluation epoch moved (a tick that read the old epoch commits nothing).

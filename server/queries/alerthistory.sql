@@ -223,10 +223,16 @@ SELECT set_config('statement_timeout', sqlc.arg(timeout)::text, true);
 
 -- RulesAt lists the organisation's rules created at or before t and not deleted at t (all, or the
 -- given uids), with their creation (version 1's time) and the owner team and severity of their head
--- at t (the newest version created at or before t). Metadata only: no spec leaves the database.
+-- at t (the newest version created at or before t). A rule is deleted at t when its deleted_at is
+-- at or before t, or a recorded past deletion covers t (#666 review r1 #1); unresolved is a rule
+-- restored more often (eval_epoch) than its recorded deletions, whose head version is newer than t:
+-- a restore before which its deletions are unknown. Metadata only: no spec leaves the database.
 -- name: RulesAt :many
 SELECT r.id, r.uid, c.created_at, coalesce(h.spec->>'ownerTeam', '')::text AS owner_team,
-       coalesce(h.spec->>'severity', '')::text AS severity
+       coalesce(h.spec->>'severity', '')::text AS severity,
+       (r.eval_epoch > (SELECT count(*) FROM alert_rule_deletions d WHERE d.org_id = r.org_id AND d.rule_id = r.id)
+        AND (SELECT v.created_at FROM alert_rule_versions v WHERE v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version)
+            > sqlc.arg(t)::timestamptz)::boolean AS unresolved
 FROM alert_rules r
 CROSS JOIN LATERAL (SELECT v.created_at FROM alert_rule_versions v
                     WHERE v.org_id = r.org_id AND v.rule_id = r.id ORDER BY v.version LIMIT 1) c
@@ -235,6 +241,8 @@ CROSS JOIN LATERAL (SELECT v.spec FROM alert_rule_versions v
                     ORDER BY v.version DESC LIMIT 1) h
 WHERE r.org_id = sqlc.arg(org_id) AND c.created_at <= sqlc.arg(t)::timestamptz
   AND (r.deleted_at IS NULL OR r.deleted_at > sqlc.arg(t)::timestamptz)
+  AND NOT EXISTS (SELECT 1 FROM alert_rule_deletions d WHERE d.org_id = r.org_id AND d.rule_id = r.id
+                  AND d.deleted_at <= sqlc.arg(t)::timestamptz AND d.restored_at > sqlc.arg(t)::timestamptz)
   AND (cardinality(sqlc.arg(uids)::text[]) = 0 OR r.uid = ANY(sqlc.arg(uids)::text[]))
 ORDER BY r.id;
 

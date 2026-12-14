@@ -24,6 +24,9 @@ type RuleAt struct {
 	CreatedAt time.Time
 	OwnerTeam string
 	Severity  string
+	// Unresolved is a rule restored (by the previous release) after t with no recorded deletion:
+	// whether it was deleted at t is unknown.
+	Unresolved bool
 }
 
 // StateAtFloor is the oldest time whose history a state-at read can prove: the later of the
@@ -48,7 +51,8 @@ func (t *OrgTx) RulesAt(ctx context.Context, at time.Time, uids []string) ([]Rul
 	}
 	out := make([]RuleAt, len(rows))
 	for i, r := range rows {
-		out[i] = RuleAt{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, CreatedAt: r.CreatedAt.Time, OwnerTeam: r.OwnerTeam, Severity: r.Severity}
+		out[i] = RuleAt{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, CreatedAt: r.CreatedAt.Time, OwnerTeam: r.OwnerTeam, Severity: r.Severity,
+			Unresolved: r.Unresolved}
 	}
 	return out, nil
 }

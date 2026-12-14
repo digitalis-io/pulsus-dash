@@ -1107,6 +1107,25 @@ func (q *Queries) PruneRuleIdempotencyKeys(ctx context.Context, orgID pgtype.UUI
 	return result.RowsAffected(), nil
 }
 
+const recordRuleDeletion = `-- name: RecordRuleDeletion :exec
+INSERT INTO alert_rule_deletions (org_id, rule_id, deleted_at, restored_at)
+SELECT r.org_id, r.id, r.deleted_at, greatest(r.deleted_at, now()) FROM alert_rules r
+WHERE r.org_id = $1 AND r.id = $2 AND r.deleted_at IS NOT NULL
+ON CONFLICT DO NOTHING
+`
+
+type RecordRuleDeletionParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+// #666: before a restore, the rule's deletion as an interval [deleted_at, now), so that the state
+// at a past time does not see the rule while it was deleted.
+func (q *Queries) RecordRuleDeletion(ctx context.Context, arg RecordRuleDeletionParams) error {
+	_, err := q.db.Exec(ctx, recordRuleDeletion, arg.OrgID, arg.ID)
+	return err
+}
+
 const restoreRule = `-- name: RestoreRule :execrows
 UPDATE alert_rules SET deleted_at = NULL, paused = true, head_version = $3, title = $4, kind = $5, etag = etag + 1,
   eval_epoch = eval_epoch + 1

@@ -7,11 +7,11 @@
 -- interval has its opening row and its latest ack evidence in the 48 h a read scans), and the
 -- replay coverage (the organisation's first recorded hour and the hours the leader evaluated in).
 -- Additive and metadata only (T11-012, T11-013): nullable columns without a default (no rewrite),
--- three new empty tables, and the alerting definers replaced with the carries' table added (the
+-- four new empty tables, and the alerting definers replaced with the carries' table added (the
 -- previous release's tables unchanged). The previous release serves this schema: it never reads
 -- or writes the new tables and columns, calls the replaced definers (unchanged for its tables) and
 -- skips the new converge unit. There is no Down section (T11-012): the reverse is restoring
--- migration 25's functions, dropping the three tables and the five columns, which loses only the
+-- migration 25's functions, dropping the four tables and the five columns, which loses only the
 -- replay history.
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '5min';
@@ -49,6 +49,14 @@ CREATE TABLE alert_replay_coverage (org_id uuid PRIMARY KEY REFERENCES orgs (id)
 CREATE TABLE alert_replay_hours (org_id uuid NOT NULL REFERENCES orgs (id), hour timestamptz NOT NULL,
   PRIMARY KEY (org_id, hour));
 
+-- A rule's past deletions, recorded by its restore (#682) with the time it was deleted and the
+-- time it was restored: the state at a past time does not see a rule while it was deleted. A rule
+-- deleted now has its deleted_at; a restore by the previous release records nothing (the read
+-- refuses before such a restore).
+CREATE TABLE alert_rule_deletions (org_id uuid NOT NULL, rule_id uuid NOT NULL, deleted_at timestamptz NOT NULL,
+  restored_at timestamptz NOT NULL, CHECK (restored_at >= deleted_at),
+  PRIMARY KEY (org_id, rule_id, deleted_at), FOREIGN KEY (org_id, rule_id) REFERENCES alert_rules (org_id, id));
+
 -- RLS template (T11-003): the carries with the alert history floors (the session floor and the
 -- committed policy floor, as migration 25), the converge and hold policies of the other history
 -- parents; the coverage tables by organisation.
@@ -63,10 +71,12 @@ CREATE POLICY retention_hold ON alert_transition_carries FOR SELECT TO pulsus_ow
   USING (pg_catalog.current_setting('pulsus.rules_for_eval', true) = 'on');
 ALTER TABLE alert_replay_coverage ENABLE ROW LEVEL SECURITY;  ALTER TABLE alert_replay_coverage FORCE ROW LEVEL SECURITY;
 CREATE POLICY org_isolation ON alert_replay_coverage USING (org_id = pulsus_org()) WITH CHECK (org_id = pulsus_org());
+ALTER TABLE alert_rule_deletions ENABLE ROW LEVEL SECURITY;  ALTER TABLE alert_rule_deletions FORCE ROW LEVEL SECURITY;
+CREATE POLICY org_isolation ON alert_rule_deletions USING (org_id = pulsus_org()) WITH CHECK (org_id = pulsus_org());
 ALTER TABLE alert_replay_hours ENABLE ROW LEVEL SECURITY;  ALTER TABLE alert_replay_hours FORCE ROW LEVEL SECURITY;
 CREATE POLICY org_isolation ON alert_replay_hours USING (org_id = pulsus_org()) WITH CHECK (org_id = pulsus_org());
 -- No privilege on a partition (T11-026): the class parents and leaves are reached through the parent.
-GRANT SELECT, INSERT ON alert_transition_carries, alert_replay_coverage TO pulsus_app;
+GRANT SELECT, INSERT ON alert_transition_carries, alert_replay_coverage, alert_rule_deletions TO pulsus_app;
 GRANT SELECT, INSERT, DELETE ON alert_replay_hours TO pulsus_app;
 
 -- The alerting definers of migration 25, each with the carries' table added (the other tables'

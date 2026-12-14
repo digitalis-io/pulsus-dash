@@ -120,14 +120,18 @@ func (s *Service) stateAt(ctx context.Context, rc *core.RequestCtx, rd *reader, 
 		return nil, &core.StateAtRange{Oldest: floor.Add(core.StateAtLookback)}
 	}
 	// Step 2: the rules visible at t, each authorised as its head was then (T16-036).
-	ids, uid, severity, err := s.rulesAt(ctx, rc, rd, q, t)
+	ids, uid, severity, unresolved, err := s.rulesAt(ctx, rc, rd, q, t)
 	st.rules = len(ids)
 	if err != nil || len(ids) == 0 {
 		return nil, err
 	}
-	// Step 3: completeness, in order.
+	// Step 3: completeness, in order; a readable rule whose deletions at t are unknown (a restore
+	// the previous release made after t) is a ruleGap too.
 	if err := s.complete(ctx, rd, ids, lo, t); err != nil {
 		return nil, err
+	}
+	if unresolved {
+		return nil, &core.StateAtIncomplete{Reason: core.StateAtRuleGap}
 	}
 	// Step 4: the window scan: per instance its opening row and its ack evidence.
 	keys, err := s.windowScan(ctx, rd, ids, lo, t, st)
@@ -185,16 +189,16 @@ func (s *Service) stateAt(ctx context.Context, rc *core.RequestCtx, rd *reader, 
 }
 
 // rulesAt is step 2: the rules visible at t (of q.Rules, or all) that q.ReadCheck lets the caller
-// read, asked about each as its head was at t; in id order, with their uids and head severities.
-// No check reads nothing.
+// read, asked about each as its head was at t; in id order, with their uids and head severities,
+// and whether one of them has unknown deletions at t. No check reads nothing.
 func (s *Service) rulesAt(ctx context.Context, rc *core.RequestCtx, rd *reader, q core.StateAtQuery, t time.Time) (
-	[]uuid.UUID, map[uuid.UUID]string, map[uuid.UUID]string, error) {
+	[]uuid.UUID, map[uuid.UUID]string, map[uuid.UUID]string, bool, error) {
 	if q.ReadCheck == nil {
-		return nil, nil, nil, nil
+		return nil, nil, nil, false, nil
 	}
 	rules, err := rd.tx.RulesAt(ctx, t, q.Rules)
 	if err != nil || len(rules) == 0 {
-		return nil, nil, nil, err
+		return nil, nil, nil, false, err
 	}
 	refs := make([]core.RuleAuthzRef, len(rules))
 	for i, r := range rules {
@@ -202,17 +206,19 @@ func (s *Service) rulesAt(ctx context.Context, rc *core.RequestCtx, rd *reader, 
 	}
 	ok, err := q.ReadCheck(ctx, rc, refs)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, false, err
 	}
 	var ids []uuid.UUID
+	unresolved := false
 	uid, severity := map[uuid.UUID]string{}, map[uuid.UUID]string{}
 	for _, r := range rules {
 		if slices.Contains(ok, r.ID) {
 			ids = append(ids, r.ID)
 			uid[r.ID], severity[r.ID] = r.UID, r.Severity
+			unresolved = unresolved || r.Unresolved
 		}
 	}
-	return ids, uid, severity, nil
+	return ids, uid, severity, unresolved, nil
 }
 
 // complete is step 3: the organisation's coverage starts at or before lo, no run of the window

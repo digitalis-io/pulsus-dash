@@ -491,7 +491,7 @@ func TestMigration30Additive(t *testing.T) {
 				t.Errorf("%d instances with NULL carry columns, want 10000", n)
 			}
 			leaf := "alert_transition_carries_r13_" + time.Now().UTC().Format("2006_01")
-			for _, rel := range []string{"alert_transition_carries", "alert_transition_carries_r13", leaf, "alert_replay_coverage", "alert_replay_hours"} {
+			for _, rel := range []string{"alert_transition_carries", "alert_transition_carries_r13", leaf, "alert_replay_coverage", "alert_replay_hours", "alert_rule_deletions"} {
 				if got := storetest.QueryString(t, db.SuperURL, `SELECT coalesce((SELECT (relrowsecurity AND relforcerowsecurity)::text FROM pg_class
 					WHERE oid = to_regclass('public.' || $1)), 'missing')`, rel); got != "true" {
 					t.Errorf("%s: RLS enabled and forced %s, want true", rel, got)

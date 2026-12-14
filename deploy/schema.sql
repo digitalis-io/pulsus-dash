@@ -1283,6 +1283,21 @@ ALTER TABLE ONLY public.alert_rule_batch_idempotency FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: alert_rule_deletions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.alert_rule_deletions (
+    org_id uuid NOT NULL,
+    rule_id uuid NOT NULL,
+    deleted_at timestamp with time zone NOT NULL,
+    restored_at timestamp with time zone NOT NULL,
+    CONSTRAINT alert_rule_deletions_check CHECK ((restored_at >= deleted_at))
+);
+
+ALTER TABLE ONLY public.alert_rule_deletions FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: alert_rule_idempotency; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3620,6 +3635,14 @@ ALTER TABLE ONLY public.alert_rule_batch_idempotency
 
 
 --
+-- Name: alert_rule_deletions alert_rule_deletions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.alert_rule_deletions
+    ADD CONSTRAINT alert_rule_deletions_pkey PRIMARY KEY (org_id, rule_id, deleted_at);
+
+
+--
 -- Name: alert_rule_idempotency alert_rule_idempotency_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5512,6 +5535,14 @@ ALTER TABLE ONLY public.alert_rule_batch_idempotency
 
 
 --
+-- Name: alert_rule_deletions alert_rule_deletions_org_id_rule_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.alert_rule_deletions
+    ADD CONSTRAINT alert_rule_deletions_org_id_rule_id_fkey FOREIGN KEY (org_id, rule_id) REFERENCES public.alert_rules(org_id, id);
+
+
+--
 -- Name: alert_rule_idempotency alert_rule_idempotency_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5812,6 +5843,12 @@ ALTER TABLE public.alert_replay_hours ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.alert_rule_batch_idempotency ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: alert_rule_deletions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.alert_rule_deletions ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: alert_rule_idempotency; Type: ROW SECURITY; Schema: public; Owner: -
@@ -6224,6 +6261,13 @@ CREATE POLICY org_isolation ON public.alert_replay_hours USING ((org_id = public
 --
 
 CREATE POLICY org_isolation ON public.alert_rule_batch_idempotency USING ((org_id = public.pulsus_org())) WITH CHECK ((org_id = public.pulsus_org()));
+
+
+--
+-- Name: alert_rule_deletions org_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY org_isolation ON public.alert_rule_deletions USING ((org_id = public.pulsus_org())) WITH CHECK ((org_id = public.pulsus_org()));
 
 
 --
@@ -7030,6 +7074,7 @@ GRANT SELECT,INSERT ON TABLE public.alert_notifications TO pulsus_app;
 GRANT SELECT,INSERT ON TABLE public.alert_replay_coverage TO pulsus_app;
 GRANT SELECT,INSERT,DELETE ON TABLE public.alert_replay_hours TO pulsus_app;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.alert_rule_batch_idempotency TO pulsus_app;
+GRANT SELECT,INSERT ON TABLE public.alert_rule_deletions TO pulsus_app;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.alert_rule_idempotency TO pulsus_app;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.alert_rule_links TO pulsus_app;
 GRANT SELECT,INSERT ON TABLE public.alert_rule_versions TO pulsus_app;
