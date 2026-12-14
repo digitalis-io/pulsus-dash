@@ -2,8 +2,10 @@ package dispatch
 
 import (
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"maps"
+	"strings"
 	"testing"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/policy"
@@ -51,16 +53,7 @@ func TestPreviewMatchesDispatcher(t *testing.T) {
 	if len(got.Alerts) != 1 {
 		t.Fatalf("%d alerts, want 1", len(got.Alerts))
 	}
-	if got.Alerts[0].Key != "1111111111111111111111111111111111111111111111111111111111111111"[:32]+hexOf(lh) {
+	if got.Alerts[0].Key != strings.Repeat("1", 32)+hex.EncodeToString(lh[:]) {
 		t.Errorf("key %s is not the rule id and the series' labels hash", got.Alerts[0].Key)
 	}
-}
-
-func hexOf(b [8]byte) string {
-	const digits = "0123456789abcdef"
-	out := make([]byte, 0, 16)
-	for _, c := range b {
-		out = append(out, digits[c>>4], digits[c&15])
-	}
-	return string(out)
 }

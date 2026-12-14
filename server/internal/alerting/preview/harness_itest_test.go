@@ -593,7 +593,7 @@ type (
 				Pointer    string
 				MessageKey string `json:"message_key"`
 			}
-			Hint   map[string]any
+			Hint map[string]any
 		}
 	}
 )

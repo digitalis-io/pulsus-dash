@@ -101,7 +101,6 @@ func strictObject(pointer string, raw json.RawMessage, keys []string) (map[strin
 	return out, nil
 }
 
-
 // stringMap reads an object of strings with at most n members, each value at most max bytes
 // (0: any).
 func stringMap(pointer string, v json.RawMessage, n, max int) (map[string]string, *reqError) {
