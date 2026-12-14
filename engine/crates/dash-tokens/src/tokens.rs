@@ -295,6 +295,7 @@ pub mod space {
 }
 
 pub mod size {
+    pub const ALERT_LANE: f32 = 4.0;
     pub const AVATAR: f32 = 24.0;
     pub const BOARD_COLS: f32 = 12.0;
     pub const BOARD_GAP: f32 = 12.0;
@@ -360,6 +361,8 @@ pub mod radius {
 
 pub mod opacity {
     pub const ALERT_BAND: f32 = 0.14;
+    pub const ALERT_SILENCED: f32 = 0.4;
+    pub const ALERT_SPAN: f32 = 0.08;
     pub const AREA: f32 = 0.28;
     pub const CHART_AREA: f32 = 0.18;
     pub const CHIP: f32 = 0.12;

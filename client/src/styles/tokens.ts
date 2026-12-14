@@ -278,6 +278,7 @@ export const space = {
 } as const;
 
 export const size = {
+  "alert-lane": 4,
   "avatar": 24,
   "board-cols": 12,
   "board-gap": 12,
@@ -343,6 +344,8 @@ export const radius = {
 
 export const opacity = {
   "alert-band": 0.14,
+  "alert-silenced": 0.4,
+  "alert-span": 0.08,
   "area": 0.28,
   "chart-area": 0.18,
   "chip": 0.12,

@@ -180,3 +180,19 @@ describe('unit:series-rows', () => {
     ]);
   });
 });
+
+describe('sortRows lead (#526 part B, T27-009 (c))', () => {
+  const tied = [row('a', 1, 2), row('b', 1, 2), row('c', 1, 1)];
+
+  it('a problem series leads the ties of its sort', () => {
+    const s = { column: 'last', direction: 'descending' } as const;
+    expect(keys(sortRows(tied, s))).toEqual(['a', 'b', 'c']);
+    expect(keys(sortRows(tied, s, new Set(['b'])))).toEqual(['b', 'a', 'c']);
+    // Only among ties: a problem series with a lower value stays below.
+    expect(keys(sortRows(tied, s, new Set(['c'])))).toEqual(['a', 'b', 'c']);
+  });
+
+  it('no sort: response order, whatever the lead', () => {
+    expect(keys(sortRows(tied, null, new Set(['c'])))).toEqual(['a', 'b', 'c']);
+  });
+});

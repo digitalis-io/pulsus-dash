@@ -1,6 +1,6 @@
 /** The plot rectangle of a frame (plan #58 §3.4), from the tokens; CSS px. */
 import { font, size, space } from '../../styles/tokens';
-import type { BarchartSpec, PlotRect, VisKind } from '../api';
+import type { BarchartSpec, PlotRect, VisKind, VisSpec } from '../api';
 
 /**
  * Canvas fonts (plan #58 Appendix A §A.3). Here rather than in `draw.ts`, which re-exports them, so
@@ -66,6 +66,7 @@ export function layoutPlot(
   cssH: number,
   valueLabelW: number,
   eventBand = 0,
+  _laneBand = 0,
 ): PlotRect {
   if (
     kind === 'stat' ||
@@ -78,4 +79,9 @@ export function layoutPlot(
   const x = valueLabelW + space['2'] + size['chart-tick'];
   const y = space['2'] + eventBand;
   return { x, y, width: cssW - x - space['2'], height: cssH - y - BOTTOM };
+}
+
+/** Stub (#526 part B, tests first). */
+export function laneBandOf(_spec: VisSpec): number {
+  return 0;
 }

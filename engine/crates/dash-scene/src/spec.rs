@@ -214,6 +214,61 @@ fn first_eight<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<ThresholdLi
     Ok(lines)
 }
 
+/// The most lanes a line reserves under its plot (#526 part B §3.2).
+pub const MAX_ALERT_LANES: u8 = 4;
+
+/// A firing interval of a board panel's alerts (TS `AlertPaint.tint`): ms, `to_ms` None = the
+/// plot's right edge.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlertTint {
+    pub from_ms: f64,
+    #[serde(default)]
+    pub to_ms: Option<f64>,
+    pub state: ThresholdState,
+}
+
+/// A range rule's area on the left axis (TS `AlertPaint.areas`): None = the plot's edge.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlertArea {
+    #[serde(default)]
+    pub lo: Option<f64>,
+    #[serde(default)]
+    pub hi: Option<f64>,
+    pub state: ThresholdState,
+}
+
+/// What a line's renderer draws of a board panel's linked alert rules (#526 part B §3.1,
+/// T27-013): the tint and areas behind the series, the lane band under the plot (the lanes are a
+/// DOM layer) and the problem series stroked again after every other series.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlertPaint {
+    #[serde(default)]
+    pub tint: Vec<AlertTint>,
+    #[serde(default)]
+    pub areas: Vec<AlertArea>,
+    /// Clamped to [`MAX_ALERT_LANES`].
+    #[serde(default, deserialize_with = "lane_rows")]
+    pub lane_rows: u8,
+    /// The problem series' keys (16 lower-case hex digits).
+    #[serde(default)]
+    pub problem: Vec<String>,
+}
+
+/// The lane count, clamped to [`MAX_ALERT_LANES`] (a number past `u8` too).
+fn lane_rows<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
+    let n = <f64 as serde::Deserialize>::deserialize(d)?;
+    Ok(if n >= f64::from(MAX_ALERT_LANES) {
+        MAX_ALERT_LANES
+    } else if n > 0.0 {
+        n as u8
+    } else {
+        0
+    })
+}
+
 /// A line spec, parsed from the TS JSON.
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -266,6 +321,10 @@ pub struct LineSpec {
     /// T30-006: forced colours: each threshold band of the strokes takes its pattern.
     #[serde(default)]
     pub band_patterns: bool,
+    /// A board panel's linked alert rules as the renderer draws them (#526 part B, T27-013 (b),
+    /// (c), T27-009 (c)); absent = today's picture. 2D only.
+    #[serde(default)]
+    pub alerts: Option<AlertPaint>,
     /// 500 while the interim cap holds (ADR-0014 §4).
     #[serde(skip, default = "max_series_default")]
     pub max_series: u32,
@@ -328,6 +387,7 @@ impl LineSpec {
             colour_by: None,
             colour_domain: None,
             band_patterns: false,
+            alerts: None,
             max_series: max_series_default(),
         }
     }

@@ -193,7 +193,7 @@ pub fn primary_axis(p: &PrimaryIn<'_>) -> ValueAxis {
             Band::Fixed(w) => w,
         }
     };
-    let plot = dash_axes::layout_plot(VisKind::Line, p.css_w, p.css_h, band_w, p.top_band);
+    let plot = dash_axes::layout_plot(VisKind::Line, p.css_w, p.css_h, band_w, p.top_band, 0.0);
     let mut axis = ValueAxis {
         plot,
         domain: Range64 {

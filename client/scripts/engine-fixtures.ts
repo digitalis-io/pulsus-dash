@@ -25,6 +25,7 @@ import { styleBandRows, styleStackRows } from './engine-fixtures-style.ts';
 import { styleDrawRows } from './engine-fixtures-draw.ts';
 import { styleInterpRows } from './engine-fixtures-interp.ts';
 import { axesRows } from './engine-fixtures-axes.ts';
+import { alertUnderRows } from './engine-fixtures-alerts.ts';
 import { tooltipHoverRows, type HoverModel } from './engine-fixtures-hover.ts';
 
 export const CLIENT_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -144,7 +145,15 @@ export interface Sources {
     h: number,
     label: number,
   ) => { min: number; max: number; ticks: readonly number[] };
-  layoutPlot: (kind: string, w: number, h: number, labelW: number, eventBand?: number) => Plot;
+  layoutPlot: (
+    kind: string,
+    w: number,
+    h: number,
+    labelW: number,
+    eventBand?: number,
+    laneBand?: number,
+  ) => Plot;
+  laneBandOf: (spec: unknown) => number;
   eventBandOf: (kind: string, events: readonly unknown[]) => number;
   thresholdsOf: (spec: unknown) => readonly { value: number; state: string }[];
   withThresholds: (
@@ -673,12 +682,13 @@ function lineLayout(
   h: number,
   series: readonly Series[],
   unit: Unit,
+  alerts?: unknown,
 ): Layout {
   const labels: string[] = [];
   const ctx = fakeCtx(s, labels);
   const { summary } = s.drawLayer({
     ctx,
-    spec: { kind: 'line', title: '', unit },
+    spec: { kind: 'line', title: '', unit, ...(alerts === undefined ? {} : { alerts }) },
     data: { kind: 'series', series },
     window: GALLERY_WINDOW,
     cssW: w,
@@ -693,7 +703,8 @@ function lineLayout(
   });
   const stats = s.lineStats(series.slice(0, s.MAX_SERIES));
   const [min, max] = [stats.min ?? 0, stats.max ?? 0];
-  const height = s.layoutPlot('line', w, h, 0).height;
+  const lanes = alerts === undefined ? 0 : s.laneBandOf({ kind: 'line', title: '', unit, alerts });
+  const height = s.layoutPlot('line', w, h, 0, 0, lanes).height;
   const vt = s.valueTicks(Math.min(0, min), max, height, s.LABEL_HEIGHT, s.tickBase(unit));
   return { plot: summary.plot, ticks: vt.ticks, labels, summary, min, max };
 }
@@ -747,6 +758,16 @@ function layoutRows(s: Sources, entries: readonly Entry[]): unknown[] {
     const l = lineLayout(s, 1118, 240, twoPoint(0, 3_145_728), unit);
     rows.push(row(l, 1118, 240, unit, undefined, `unit-${String(i)}`));
   });
+  // #526 part B §3.2: 0–4 alert lanes under the plot (the lane band), at the D1 size.
+  const ms: Unit = { kind: 'time', base: 'ms' };
+  for (const laneRows of [0, 1, 2, 3, 4]) {
+    const alerts = { tint: [], areas: [], laneRows, problem: [] };
+    const l = lineLayout(s, 1118, 240, twoPoint(0, 1500), ms, alerts);
+    rows.push({
+      ...(row(l, 1118, 240, ms, undefined, `lane-${String(laneRows)}`) as object),
+      laneBand: s.laneBandOf({ kind: 'line', title: '', unit: ms, alerts }),
+    });
+  }
   return rows;
 }
 
@@ -1210,6 +1231,7 @@ export async function fixtures(): Promise<Record<string, string>> {
     'style-draw.json': json(await styleDrawRows(CLIENT_ROOT, GALLERY_WINDOW)),
     'style-interp.json': json(await styleInterpRows(CLIENT_ROOT, GALLERY_WINDOW)),
     'axes.json': json(await axesRows(CLIENT_ROOT)),
+    'alert-under.json': json(await alertUnderRows(CLIENT_ROOT)),
   };
 }
 

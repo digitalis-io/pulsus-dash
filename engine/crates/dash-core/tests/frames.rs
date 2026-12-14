@@ -326,7 +326,7 @@ fn frames_apply() {
     let a = a11y_of(&mut f, 1);
     assert_eq!(
         a["plot"]["x"].as_f64(),
-        Some(layout_plot(VisKind::Line, 1118.0, 240.0, 60.0, 0.0).x)
+        Some(layout_plot(VisKind::Line, 1118.0, 240.0, 60.0, 0.0, 0.0).x)
     );
     // NaN band: measured again.
     assert_eq!(f.apply(&camera_rec(1, 5, view, NAN2, f64::NAN)), Some(1));
@@ -601,7 +601,7 @@ fn stage_presented() {
         (s1[0]["id"].as_u64(), s1[0]["rseq"].as_u64()),
         (Some(1), Some(1))
     );
-    let plot = layout_plot(VisKind::Line, 1118.0, 240.0, 60.0, 0.0);
+    let plot = layout_plot(VisKind::Line, 1118.0, 240.0, 60.0, 0.0, 0.0);
     assert_eq!(
         norm(&s1[0]["stage"]),
         stage_json(plot, domain_of(&a1), 60.0)
@@ -615,7 +615,7 @@ fn stage_presented() {
     let s3 = stages_of(&events_of(&f.complete(1, &p3, 3.0, 4.0)));
     assert_eq!(s3.len(), 1);
     assert_eq!(s3[0]["rseq"].as_u64(), Some(3));
-    let plot600 = layout_plot(VisKind::Line, 600.0, 240.0, 60.0, 0.0);
+    let plot600 = layout_plot(VisKind::Line, 600.0, 240.0, 60.0, 0.0, 0.0);
     assert_eq!(
         norm(&s3[0]["stage"]),
         stage_json(plot600, domain_of(&a3), 60.0)
@@ -627,7 +627,7 @@ fn stage_presented() {
     assert!(stages_of(&events_of(&f.take_applied())).is_empty());
     let s4 = stages_of(&events_of(&f.complete(1, &p4, 5.0, 6.0)));
     assert_eq!(s4.len(), 1);
-    let plot900 = layout_plot(VisKind::Line, 900.0, 240.0, 60.0, 0.0);
+    let plot900 = layout_plot(VisKind::Line, 900.0, 240.0, 60.0, 0.0, 0.0);
     assert_eq!(
         norm(&s4[0]["stage"]),
         stage_json(plot900, domain_of(&a4), 60.0)
@@ -658,7 +658,7 @@ fn stage_presented() {
     let x = a8["plot"]["x"].as_f64().unwrap_or(f64::NAN);
     let measured = s8[0]["stage"]["labelW"].as_f64().unwrap_or(f64::NAN);
     assert_eq!(
-        layout_plot(VisKind::Line, 1118.0, 240.0, measured, 0.0).x,
+        layout_plot(VisKind::Line, 1118.0, 240.0, measured, 0.0, 0.0).x,
         x
     );
     assert_ne!(

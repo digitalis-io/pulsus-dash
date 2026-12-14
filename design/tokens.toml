@@ -390,6 +390,9 @@ chart-brush-min = 4
 chart-sparkline = 32
 chart-dash = 4
 chart-dash-gap = 5
+# An alert lane's height under a line panel's plot (#526 part B, T27-013 (b)): each lane takes it
+# and 1 px, the band 1 px more.
+alert-lane = 4
 # Boards (plan #61 Part B): 12 columns of 40 px rows; the panel header (the drag handle in Edit).
 board-cols = 12
 board-row = 40
@@ -459,6 +462,10 @@ threshold-area = 0.12
 # while the current one is computed; a range alert's band between its two lines.
 updating = 0.45
 alert-band = 0.14
+# A firing interval's tint behind a line panel's series, and a silenced lane span (#526 part B,
+# T27-013 (b), (c)).
+alert-span = 0.08
+alert-silenced = 0.4
 # The 3D overlay planes and slabs (T27 §4.3, #69 Part 1): translucent enough to see the lanes
 # through.
 plane = 0.22

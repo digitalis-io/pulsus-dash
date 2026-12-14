@@ -321,7 +321,7 @@ pub fn build_frame(v: &Viewport) -> Built {
         pin,
         thresholds: &spec.thresholds,
         negate: spec.style.negate_y,
-        height: dash_axes::layout_plot(VisKind::Line, v.css.w, v.css.h, 0.0, top_band).height,
+        height: dash_axes::layout_plot(VisKind::Line, v.css.w, v.css.h, 0.0, top_band, 0.0).height,
         unit,
     };
     let primary_model = primary_spec
@@ -354,6 +354,7 @@ pub fn build_frame(v: &Viewport) -> Built {
             unit,
             primary_band,
             top_band,
+            0.0,
         ),
     };
     // T30-002: the value ramp's default domain is the axis's auto domain in data units, never the
@@ -381,6 +382,7 @@ pub fn build_frame(v: &Viewport) -> Built {
                 unit,
                 primary_band,
                 top_band,
+                0.0,
             )
             .domain
         }

@@ -440,3 +440,45 @@ pub fn right_labels(axis: &ValueAxis, colour: Rgba8, lane: f32, out: &mut LayerT
         out.runs.push(r);
     }
 }
+
+/// A tint run (stub, #526 part B tests first).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TintRect {
+    pub x: f64,
+    pub width: f64,
+    pub state: ThresholdState,
+}
+
+/// Which alert shape a rect is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnderKind {
+    Area,
+    Tint,
+}
+
+/// An alert rect under the series (stub).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UnderRect {
+    pub kind: UnderKind,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub state: ThresholdState,
+    pub alpha: f64,
+}
+
+/// Stub.
+pub fn tint_rects(_plot: &PlotRect, _window: Range64, _tint: &[crate::AlertTint]) -> Vec<TintRect> {
+    Vec::new()
+}
+
+/// Stub.
+pub fn alert_under_rects(
+    _plot: &PlotRect,
+    _window: Range64,
+    _y: &dyn Fn(f64) -> f64,
+    _paint: &crate::AlertPaint,
+) -> Vec<UnderRect> {
+    Vec::new()
+}

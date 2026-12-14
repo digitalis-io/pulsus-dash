@@ -102,6 +102,11 @@ pub fn event_band(kind: VisKind, events: usize) -> f64 {
     label_height() + tok(dash_tokens::space::S_1)
 }
 
+/// Stub (#526 part B, tests first).
+pub fn lane_band(_rows: u8) -> f64 {
+    0.0
+}
+
 /// Port of `canvas2d/layout.ts` `layoutPlot`: stat fills the frame; the other kinds leave room for
 /// the value labels, the time axis and the event label band above the plot (`event_band`).
 pub fn layout_plot(
@@ -110,6 +115,7 @@ pub fn layout_plot(
     css_h: f64,
     value_label_w: f64,
     event_band: f64,
+    _lane_band: f64,
 ) -> PlotRect {
     if kind == VisKind::Stat {
         return PlotRect {
@@ -146,8 +152,9 @@ fn ticks_of(
     manual: Option<Range64>,
     unit: &Unit,
     event_band: f64,
+    lane_band: f64,
 ) -> (Range64, Vec<f64>) {
-    let height = layout_plot(kind, css_w, css_h, 0.0, event_band).height;
+    let height = layout_plot(kind, css_w, css_h, 0.0, event_band, lane_band).height;
     let base = dash_units::tick_base(unit);
     match manual {
         None => {
@@ -216,9 +223,10 @@ pub fn value_axis(
     unit: &Unit,
     band: Band,
     event_band: f64,
+    lane_band: f64,
 ) -> ValueAxis {
     let (domain, ticks) = ticks_of(
-        kind, css_w, css_h, data_min, data_max, manual, unit, event_band,
+        kind, css_w, css_h, data_min, data_max, manual, unit, event_band, lane_band,
     );
     let texts: Vec<String> = ticks
         .iter()
@@ -228,7 +236,7 @@ pub fn value_axis(
         Band::Measure => label_width(&texts).max(min_value_band(kind, unit)),
         Band::Fixed(w) => w,
     };
-    let plot = layout_plot(kind, css_w, css_h, band_w, event_band);
+    let plot = layout_plot(kind, css_w, css_h, band_w, event_band, lane_band);
     let mut axis = ValueAxis {
         plot,
         domain,
@@ -266,7 +274,7 @@ pub fn measure_value_band(
     event_band: f64,
 ) -> f64 {
     let (_, ticks) = ticks_of(
-        kind, css_w, css_h, data_min, data_max, manual, unit, event_band,
+        kind, css_w, css_h, data_min, data_max, manual, unit, event_band, 0.0,
     );
     let texts: Vec<String> = ticks
         .iter()

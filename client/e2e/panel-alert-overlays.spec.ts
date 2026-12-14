@@ -7,7 +7,11 @@
  * clears every badge and row; the screens pass axe in both themes. The chart layer (lines, lanes,
  * glyphs) is part B. #530: a rule linked to p1 that the caller cannot read (the overlay read
  * filters it out) leaves no trace on the panel; Detach on a readable rule goes through the link
- * route and the server's rule loses the link. Chromium only.
+ * route and the server's rule loses the link. Part B (§5; ALR-092, ALR-093, T27-009 (c)): the
+ * alert line and its chip, the ⚠ and ✓ marks, the firing tint behind the series, the lanes and the
+ * "+n" fold, the chip opening the list at its rule, the lanes' listbox, a bars and a stat panel
+ * drawing none, a failed read taking the layer, the tint and the band away, and the problem row's
+ * ⚠ in the legend. Chromium only.
  */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type APIRequestContext, type Page, type Route } from '@playwright/test';
@@ -19,9 +23,11 @@ import {
   K_FROM,
   K_TO,
   KINDS,
+  P99,
   panel,
   withBoard,
 } from './inspectorBoards.ts';
+import type { PanelInput } from './boardApi.ts';
 
 const OVERLAYS = '**/api/dash/v1/alerting/boards/*/overlays?*';
 
@@ -352,3 +358,257 @@ test.describe('e2e:panel-alert-overlays (#530)', () => {
 function rule1(): Rule {
   return rule('r', 'linked rule', 'p1');
 }
+
+const H = (h: number, m: number, s = 0): number => Date.UTC(2026, 10, 19, h, m, s);
+const B_FROM = H(12, 0);
+const B_TO = H(13, 0);
+
+/** p1 in seconds with display thresholds at 1.2 s and 2 s; a bars and a stat panel. */
+const PART_B: PanelInput[] = [
+  {
+    id: 'p1',
+    title: 'p99 latency',
+    text: P99,
+    grid: [0, 0, 8, 9],
+    vis: {
+      kind: 'line',
+      unit: { id: 'seconds' },
+      thresholds: {
+        direction: 'above',
+        steps: [
+          { value: 1.2, state: 'watch', label: '' },
+          { value: 2, state: 'degraded', label: '' },
+        ],
+      },
+    },
+  },
+  { id: 'p2', title: 'p99 bars', text: P99, grid: [8, 0, 4, 9], vis: { kind: 'bars' } },
+  { id: 'p4', title: 'p99 now', text: P99, grid: [0, 9, 4, 6], vis: { kind: 'stat' } },
+];
+
+const firingSpan = (from: number, to: number | null) => ({
+  from,
+  to,
+  clipped: false,
+  state: 'firing',
+});
+
+/** The part B rules: checkout p99 on p1 with four more (two folded), one on the bars, one on the stat. */
+function partB(problemKey: string | null): Rule {
+  return {
+    board: 'b',
+    from: B_FROM,
+    to: B_TO,
+    rules: [
+      rule('r-1', 'checkout p99', 'p1', {
+        state: 'firing',
+        counts: { ...NO_COUNTS, firing: 3 },
+        problem: 'exact',
+        problemKeys: problemKey === null ? [] : [problemKey],
+        spans: [firingSpan(H(12, 22), H(12, 31)), firingSpan(H(12, 40), null)],
+        steps: [
+          { at: H(12, 22), n: 1 },
+          { at: H(12, 31), n: 0 },
+          { at: H(12, 40), n: 1 },
+          { at: H(12, 45), n: 3 },
+        ],
+        marks: [
+          { at: H(12, 22), kind: 'onset' },
+          { at: H(12, 31), kind: 'resolved' },
+          { at: H(12, 40), kind: 'onset' },
+        ],
+      }),
+      ...['r-2', 'r-3', 'r-4', 'r-5'].map((uid, i) =>
+        rule(uid, `checkout ${String(i + 2)}`, 'p1', {
+          condition: { type: 'noData', ref: 'A', over: '10m' },
+        }),
+      ),
+      rule('r-6', 'bars rule', 'p2'),
+      rule('r-7', 'stat rule', 'p4'),
+    ],
+  };
+}
+
+/** The raw key of shop/checkout's p99 series, as the BFF keys it. */
+async function checkoutKey(request: APIRequestContext): Promise<string> {
+  const r = await request.post('/api/dash/v1/query/promql/range?tenant=demo', {
+    data: { query: P99, from: B_FROM, to: B_TO, width_px: 600 },
+    headers: { Accept: 'application/json' },
+  });
+  expect(r.status()).toBe(200);
+  const body = (await r.json()) as { series?: { key: string; labels: Record<string, string> }[] };
+  const s = (body.series ?? []).find((x) => x.labels['job'] === 'shop/checkout');
+  expect(s).toBeDefined();
+  return s?.key ?? '';
+}
+
+/** The plot box of p1's chart: page x, y, width, height. */
+async function plotBox(page: Page, id: string) {
+  const frame = panel(page, id).locator('[data-chart-frame][data-frame-ready="true"]');
+  const box = await frame.boundingBox();
+  const [x = 0, y = 0, w = 0, h = 0] =
+    (await frame.getAttribute('data-plot'))?.split(',').map(Number) ?? [];
+  if (box === null) throw new Error(`no chart in ${id}`);
+  return { left: box.x, top: box.y, x, y, w, h };
+}
+
+test.describe('e2e:panel-alert-overlays part B (fake)', () => {
+  test.skip(PREVIEW, NEEDS_BFF);
+  test.use({ baseURL: HTTP_BFF, viewport: { width: 1440, height: 900 } });
+
+  test('alert line, marks, tint, lanes, list at rule, listbox, fail closed, legend', async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(180_000);
+    const key = await checkoutKey(request);
+    const state = { fail: false };
+    await page.route(OVERLAYS, async (route: Route) => {
+      if (state.fail) {
+        await route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(partB(key)),
+      });
+    });
+    await withBoard(
+      page,
+      request,
+      'alerts B',
+      PART_B,
+      (uid) => boardUrl(uid, B_FROM, B_TO),
+      async () => {
+        const p1 = panel(page, 'p1');
+        await expect(p1.locator('[data-alert-layer]')).toHaveCount(1, { timeout: 30_000 });
+        const b = await plotBox(page, 'p1');
+        const xOf = (t: number): number => b.x + ((t - B_FROM) / (B_TO - B_FROM)) * b.w;
+
+        // The line at 1.5 s: solid, one; its chip.
+        await expect(p1.locator('[data-alert-line]')).toHaveCount(1);
+        const axis = (await p1.locator('[data-chart-frame]').getAttribute('data-value-axis')) ?? '';
+        const [min = 0, max = 1] = axis.split(',').map(Number);
+        const lineY = await p1.locator('[data-alert-line]').evaluate((el) => {
+          const host = el.closest('[data-chart-frame]');
+          const r = el.getBoundingClientRect();
+          return r.top + r.height / 2 - (host?.getBoundingClientRect().top ?? 0);
+        });
+        expect(Math.abs(lineY - (b.y + (1 - (1.5 - min) / (max - min)) * b.h))).toBeLessThanOrEqual(
+          1.5,
+        );
+        expect(
+          await p1
+            .locator('[data-alert-line]')
+            .evaluate((el) => getComputedStyle(el).borderTopStyle),
+        ).toBe('solid');
+        const chip = p1.getByRole('button', { name: '⚠ SEV2 > 1.5 s · 5m' });
+        await expect(chip).toBeVisible();
+
+        // ⚠ at the onsets, ✓ at the resolution.
+        const marks = async (kind: string) =>
+          p1
+            .locator(`[data-alert-mark="${kind}"]`)
+            .evaluateAll((els) => els.map((e) => Number(e.getAttribute('x'))));
+        const onsets = await marks('onset');
+        expect(onsets).toHaveLength(2);
+        expect(Math.abs((onsets[0] ?? 0) - xOf(H(12, 22)))).toBeLessThanOrEqual(1);
+        expect(Math.abs((onsets[1] ?? 0) - xOf(H(12, 40)))).toBeLessThanOrEqual(1);
+        const resolved = await marks('resolved');
+        expect(Math.abs((resolved[0] ?? 0) - xOf(H(12, 31)))).toBeLessThanOrEqual(1);
+
+        // The tint behind the series: a plot pixel at 12:25 differs from one at 12:35.
+        const shot = await p1.locator('[data-chart-frame]').screenshot();
+        const px = await page.evaluate(
+          async ({ png, points }) => {
+            const img = new Image();
+            img.src = `data:image/png;base64,${png}`;
+            await img.decode();
+            const c = document.createElement('canvas');
+            c.width = img.width;
+            c.height = img.height;
+            const ctx = c.getContext('2d');
+            if (ctx === null) return [];
+            ctx.drawImage(img, 0, 0);
+            return points.map((p) => [...ctx.getImageData(p[0] ?? 0, p[1] ?? 0, 1, 1).data]);
+          },
+          {
+            png: shot.toString('base64'),
+            points: [
+              [Math.round(xOf(H(12, 25))), Math.round(b.y + b.h * 0.1)],
+              [Math.round(xOf(H(12, 35))), Math.round(b.y + b.h * 0.1)],
+            ],
+          },
+        );
+        expect(px[0]).not.toEqual(px[1]);
+
+        // 3 lanes and the "+2" fold.
+        await expect(p1.locator('[data-alert-lane]')).toHaveCount(4);
+        await expect(p1.locator('[data-alert-fold]')).toHaveText('+2');
+
+        // Hover the second span of the first lane.
+        const lanes = await p1.locator('[data-alert-lanes]').boundingBox();
+        if (lanes === null) throw new Error('no lanes');
+        await page.mouse.move(b.left + xOf(H(12, 50)), lanes.y + 2);
+        await expect(p1.locator('[data-alert-tip]')).toContainText(
+          'checkout p99 · Firing · since 12:40 · 3 firing',
+        );
+        await page.mouse.move(0, 0);
+
+        // The listbox: one tab stop; →, then Enter opens the list at the rule.
+        const box = p1.getByRole('listbox', { name: 'Alert timeline' });
+        await box.focus();
+        await page.keyboard.press('ArrowRight');
+        const active = async () =>
+          box.evaluate((el) => {
+            const id = el.getAttribute('aria-activedescendant') ?? '';
+            return document.getElementById(id)?.textContent ?? '';
+          });
+        expect(await active()).toBe('checkout p99, Firing, since 12:40, 3 firing');
+        await page.keyboard.press('Enter');
+        const list = page.getByRole('dialog', { name: 'Alerts: p99 latency' });
+        await expect(list).toBeVisible();
+        await expect(list.locator('[data-alert-rule="r-1"]')).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(list).toBeHidden();
+        await expect(box).toBeFocused();
+        expect(await active()).toBe('checkout p99, Firing, since 12:40, 3 firing');
+
+        // The chip opens the list at its rule.
+        await chip.click();
+        await expect(list.locator('[data-alert-rule="r-1"]')).toBeFocused();
+        await page.keyboard.press('Escape');
+
+        // The problem row leads with ⚠ in the legend.
+        await expect(p1.locator('tbody tr').filter({ hasText: '⚠' })).toHaveCount(1);
+        await expect(p1.locator('tbody tr').filter({ hasText: '⚠' })).toContainText(
+          'shop/checkout',
+        );
+
+        // Bars and stat: the badge only.
+        for (const id of ['p2', 'p4']) {
+          await expect(badge(page, id)).toHaveCount(1);
+          await expect(
+            panel(page, id).locator('[data-alert-line], [data-alert-lane], [data-alert-layer]'),
+          ).toHaveCount(0);
+        }
+
+        for (const theme of ['dark', 'light'] as const) {
+          await page.evaluate((t) => {
+            document.documentElement.dataset['theme'] = t;
+          }, theme);
+          await axeClean(page);
+        }
+
+        // A failed read: the layer, the tint and the band go.
+        const before = await plotBox(page, 'p1');
+        state.fail = true;
+        await page.getByRole('button', { name: 'Refresh now' }).click();
+        await expect(p1.locator('[data-alert-layer]')).toHaveCount(0);
+        await expect.poll(async () => (await plotBox(page, 'p1')).h).toBe(before.h + 21);
+        await expect(p1.locator('tbody tr').filter({ hasText: '⚠' })).toHaveCount(0);
+      },
+    );
+  });
+});

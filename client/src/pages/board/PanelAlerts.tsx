@@ -332,6 +332,8 @@ export function PanelAlertsTool({
   readonly unit: Unit | null;
   readonly isOpen: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  /** Stub (#526 part B, tests first). */
+  readonly focusRule?: string | null;
 }) {
   const rules = usePanelAlerts(panelId);
   const { formats, titles } = useContext(BoardAlertsContext);

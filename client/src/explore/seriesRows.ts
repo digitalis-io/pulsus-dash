@@ -80,7 +80,11 @@ export function seriesRows(r: ExploreResult, format: string | null = null): Seri
 const byCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** `null` state → response order; numbers with `null` last in both directions; ties by name, key. */
-export function sortRows(rows: readonly SeriesRow[], s: SortState | null): SeriesRow[] {
+export function sortRows(
+  rows: readonly SeriesRow[],
+  s: SortState | null,
+  _lead?: ReadonlySet<string>,
+): SeriesRow[] {
   if (s === null) return [...rows];
   const sign = s.direction === 'ascending' ? 1 : -1;
   const column = s.column;
