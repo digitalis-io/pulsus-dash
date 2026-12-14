@@ -1144,7 +1144,8 @@ function drawLine(i0: LayerInput, series: readonly SeriesFrame[]): LayerModel {
   // their drawn geometry (stack tops, their own style and points), unless a selection or a hover
   // emphasises; no fill is drawn again.
   const problem = alerts?.problem ?? [];
-  if (problem.length > 0 && lit === null && !sweeping) {
+  // Never over a transient frame: a range morph's sweep or a crossfade (any reveal).
+  if (problem.length > 0 && lit === null && rv === null) {
     const keys = new Set(problem);
     const idx = st.series.flatMap((s, k) => (keys.has(s.key) ? [k] : []));
     if (idx.length > 0) {

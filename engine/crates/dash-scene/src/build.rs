@@ -1471,22 +1471,22 @@ pub fn build_frame(v: &Viewport) -> Built {
                 // one, on their drawn geometry (stack tops, their own style), unless a selection
                 // dims (a hover's emphasis takes the pass away, `selection::emphasise_2d`).
                 let problem = problem_keys(spec);
-                if own_matched.is_none() && !problem.is_empty() {
+                // Never over a transient frame: a crossfade or a sweep (a split chart's too).
+                if own_matched.is_none() && fade_p.is_none() && !problem.is_empty() {
                     let cap_n = cap.min(MAX_LANES as usize);
                     let idx = problem_idx(&left_chunk, cap_n, &problem);
                     if !idx.is_empty() {
                         let sub = Arc::new(forms::subset(&left_chunk, &idx, PROBLEM_TAG));
                         let sub_st = own_stacked.map(|st| subset_stack(st, &idx));
                         let line = line_of(&sub, &axis, None, None, None, None, flat);
-                        list.items.extend(styled(
-                            &sub,
-                            sub_st.as_ref(),
-                            line,
-                            1.0,
-                            None,
-                            None,
-                            false,
-                        ));
+                        let mut items = styled(&sub, sub_st.as_ref(), line, 1.0, None, None, false);
+                        // The pass's marks are flagged: a hover emphasis takes them away.
+                        for it in &mut items {
+                            if let MarkItem::Marks { problem, .. } = it {
+                                *problem = true;
+                            }
+                        }
+                        list.items.extend(items);
                     }
                     if let (Some(rc), Some(ra)) = (right_chunk.as_ref(), right_axis.as_ref()) {
                         let idx = problem_idx(rc, cap_n, &problem);
@@ -2320,5 +2320,6 @@ fn marks_item(
         clip: rect(m.plot),
         reveal_x_css,
         lanes: None,
+        problem: false,
     })
 }

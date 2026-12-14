@@ -456,6 +456,9 @@ pub enum MarkItem {
         /// depth-tested list the item is drawn with the Line item before it, its rects as M11 boxes
         /// and its discs as M4 sprites in their lanes; at a flat list it is the 2D shapes.
         lanes: Option<LaneMarks>,
+        /// A board panel's problem pass (T27-009 (c), #526 part B): drawn as any marks, taken away
+        /// by a 2D hover emphasis (`dash_scene::emphasise_2d`).
+        problem: bool,
     },
 }
 

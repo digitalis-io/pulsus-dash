@@ -96,9 +96,9 @@ pub fn emphasise_2d(list: &mut DrawList, key: u64, theme: Theme) {
     if selected {
         return;
     }
-    // The problem pass (T27-009 (c), #526 part B §3.2): its chunk is a drawn one, earlier in the
-    // list, tagged by `PROBLEM_TAG`; it is drawn only without an emphasis, so a hover that applies
-    // takes it away (its Line item and the points that follow it).
+    // The problem pass (T27-009 (c), #526 part B §3.2): its Line item's chunk is a drawn one,
+    // earlier in the list, tagged by `PROBLEM_TAG`, and its marks are flagged `problem`; it is
+    // drawn only without an emphasis, so a hover that applies takes all of it away.
     let tag = crate::build::PROBLEM_TAG << 52;
     let mut seen: Vec<u64> = Vec::new();
     let flags: Vec<bool> = list
@@ -110,6 +110,7 @@ pub fn emphasise_2d(list: &mut DrawList, key: u64, theme: Theme) {
                 seen.push(chunk.id.0);
                 p
             }
+            MarkItem::Marks { problem, .. } => *problem,
             _ => false,
         })
         .collect();
@@ -132,17 +133,7 @@ pub fn emphasise_2d(list: &mut DrawList, key: u64, theme: Theme) {
     if !applies {
         return;
     }
-    let mut drop = flags;
-    for k in 0..drop.len() {
-        if drop[k] {
-            let mut j = k + 1;
-            while j < drop.len() && matches!(list.items[j], MarkItem::Marks { .. }) {
-                drop[j] = true;
-                j += 1;
-            }
-        }
-    }
-    let mut keep = drop.iter().map(|d| !d);
+    let mut keep = flags.iter().map(|d| !d);
     list.items.retain(|_| keep.next().unwrap_or(true));
     for it in &mut list.items {
         if let MarkItem::Line {
