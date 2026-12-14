@@ -949,16 +949,17 @@ which loses the incidents and the grouper's state (a new grouper starts from the
 `server/migrations/00030_alert_replay.sql` (#666, T11 §4.6, §4.13.1, §4.13.7, §5.3,
 [state at a past time](alert-history-api.md#state-at-a-past-time)) adds what the state of the alert
 instances at a past time is read from. It is additive and metadata only (T11-012, T11-013):
-nullable columns without a default (no rewrite), three new empty tables, and the alerting definers
+nullable columns without a default (no rewrite), four new empty tables, and the alerting definers
 replaced with the carries' table added, under a 5 s lock timeout.
 
 | Change | Detail |
 |---|---|
-| `alert_transitions.state_since`, `fired_at`, `resolved_at` | `timestamptz`, nullable: the instance's timers as the tick that wrote the row upserts them. `NULL` on human rows and on every row of the previous release |
+| `alert_transitions.state_since`, `fired_at`, `resolved_at` | `timestamptz`, nullable: the instance's timers as the tick that wrote the row upserts them. `NULL` on human rows and on every row of the previous release. The leader's rows now also carry the instance's `entity_id` |
 | `alert_instances.history_version`, `carry_since` | `bigint`, `timestamptz`, nullable: the rule version of the last History row or carry, and the time of the last state change or carry ([carries](alert-evaluator.md#carries-and-replay-hours)) |
 | `alert_transition_carries` | list-partitioned by `rclass` (class `alert_history`), leaves monthly like `alert_transitions`; primary key `(org_id, rclass, at, id)`; `reason` (`interval`, `rule`), `state`, `state_since`, `flags` (bits 1–4), `data_status`, the three timers, `severity`, `labels`, `entity_id`, `tenant_binding_id`, `acked_by`, `acked_at` (the episode's effective ack, copied in SQL), `fencing`. Index `alert_transition_carries_rule (org_id, rule_id, at)` |
 | `alert_replay_coverage` | `(org_id)` → `orgs`: `since`, the organisation's first recorded hour, set once |
 | `alert_replay_hours` | `(org_id, hour)` → `orgs`: one row per hour the leader evaluated in |
+| `alert_rule_deletions` | `(org_id, rule_id, deleted_at)` → `alert_rules`: `restored_at`; written by a restore (#682) for the deletion it ends, so the state at a past time does not see the rule while it was deleted |
 | RLS | all three: enabled and forced, `org_isolation`; the carries' with both alert history floors and the `retention_converge` and `retention_hold` policies of migration 25 |
 | grants | `pulsus_app`: `SELECT, INSERT` on the carries and the coverage, `SELECT, INSERT, DELETE` on the hours; no privilege on a partition (T11-026) |
 | `pulsus_alerting_leaf_state`, `pulsus_alerting_class_state`, `pulsus_alerting_partitions_maintain()`, `pulsus_retention_pending()`, `pulsus_retention_converge(unit, lim)` | replaced as migration 25's, with the carries added: their leaves and class parents, the converge unit `alert_transition_carries`, and the `alert_transitions` move copying the three new columns |
@@ -968,7 +969,7 @@ leaves. The daily prune deletes the replay hours older than the alert history fl
 The previous release's binary serves schema 30. It never reads or writes the new tables or
 columns, its calls of the replaced functions behave as before for its tables, and it skips the new
 converge unit (its retention status may list the unit as pending). There is no Down section
-(T11-012): the reverse restores migration 25's functions and drops the three tables and the five
+(T11-012): the reverse restores migration 25's functions and drops the four tables and the five
 columns, which loses only the replay history.
 
 ## Row-level security

@@ -464,7 +464,8 @@ instance's opening row, its newest evaluator transition or carry at or before `t
 - A live (non-Normal) instance gets one **carry** in a tick: `rule` when `history_version` differs
   from the rule's version and the tick wrote no History row for it (a new version, a relabel
   among them, or a restored row of the previous release); else `interval` at its checkpoint tick
-  (§4.6) 24 h or more after `carry_since`. A carry is the instance as the tick upserts it, with the
+  (§4.6) 24 h or more after `carry_since`, or at any tick 24 h 5 min or more after it (missed
+  checkpoint ticks never hold a carry back). A carry is the instance as the tick upserts it, with the
   head's severity, its id SHA-256(`"c1"` ‖ org ‖ rule ‖ labels_hash ‖ tick) as a UUIDv8; it sets
   `carry_since` and `history_version` and the instance is upserted. It is not a transition: it has
   no outbox event and no T16-007 duty, and no list of transitions shows it.

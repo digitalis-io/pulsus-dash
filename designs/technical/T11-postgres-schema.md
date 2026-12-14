@@ -1035,7 +1035,10 @@ coverage under the T11-003 template: `alert_replay_coverage (org_id → orgs, si
 organisation's first recorded hour, set once; and `alert_replay_hours (org_id → orgs, hour)`, one
 row per hour the leader evaluated in, written in the tick transactions and pruned daily below the
 alert history floor less 3 days. `pulsus_app` holds `SELECT, INSERT` on the coverage and `SELECT,
-INSERT, DELETE` on the hours.
+INSERT, DELETE` on the hours. `alert_rule_deletions (org_id, rule_id, deleted_at → restored_at)`
+records, at a restore (#682), the deletion it ends; the state at a past time hides a rule while it
+was deleted, and refuses (`ruleGap`) a time before a restore that recorded none (the previous
+release's).
 
 - **Coordination tables are infrastructure**, not tenant data: `job_leases`, `members` and
   `delivery_activation` (#633) carry no `org_id` and no tenant content, and are exempt from RLS. The alerting leader reads `alert_rules`
@@ -1571,7 +1574,8 @@ severity and the binding of the instance's newest row. A human row closes no int
 state-at query (#666) excludes it.
 
 *#666 (migration 30), row timers:* the table gains `state_since`, `fired_at` and `resolved_at`
-(`timestamptz`, nullable, no default). The leader writes them on every row as the same tick upserts
+(`timestamptz`, nullable, no default). The leader writes them, and the instance's `entity_id`, on
+every row as the same tick upserts
 them on the instance, so a row holds the instance's timers at its tick, never the next tick's; a
 human row and every row of the previous release leave them `NULL`. The state at a past time (§5.3)
 refuses an opening row without `state_since` (`olderRelease`) and reconstructs nothing. The
