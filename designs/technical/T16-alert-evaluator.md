@@ -1120,8 +1120,9 @@ type DeliveryError struct {
       The body is #630's push output, redacted, with its link last; the url is that link. The tag
       is 24 bytes of `SHA-256("pulsus-push-tag\0" ‖ group id)` (the client's grouping only). The
       title, ack and card stay empty until #16. Flags are test and resolved, and `sev` is the
-      lowest SEV1–SEV4 of the firing alerts (else of all of them). A job without a push output fails
-      `push link unavailable`. A digest is sent one member per push.
+      lowest SEV1–SEV4 of the firing alerts (of all of them only when none is firing). A job without
+      a push output fails `push link unavailable`. A digest is sent one member per push, each
+      under its own alert group's id, so its tag is its group's.
     - *Send:* every attempt encrypts the stored envelope afresh (RFC 8291 `aes128gcm`, one record,
       new salt and ephemeral key), so nothing secret is stored (T16-022). It signs a VAPID JWT
       (RFC 8292, ES256, `aud` the endpoint's origin, `exp` 12 h, `sub` `server.public_url`) and

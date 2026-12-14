@@ -88,6 +88,9 @@ type job struct {
 	pushRef uuid.UUID
 	pushVer time.Time
 	pushSeq int64
+	// groupIDOf is the group id of a group key under the organisation's key, in the render's
+	// transaction: a digest member sent alone is rendered under its own group's id (#662).
+	groupIDOf func(groupKey string) (string, error)
 }
 
 // errStop ends a load whose outcome is already decided (written or not).
@@ -378,6 +381,7 @@ func (r *job) load(ctx context.Context) bool {
 				unavailable = true
 				return errStop
 			}
+			r.groupIDOf = func(k string) (string, error) { return GroupID(ctx, w.o.Secrets, tx, k) }
 			res, kept, outcome := r.render(ctx, policy, gid)
 			switch outcome {
 			case renderPolicy:

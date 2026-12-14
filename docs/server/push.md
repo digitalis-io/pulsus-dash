@@ -87,14 +87,16 @@ flags:  bit 0 test · bit 1 resolved          sev: 0 none · 1–4 = SEV1–SEV4
 | tag | base64url of the first 24 bytes of `SHA-256("pulsus-push-tag\0" ‖ group id)` (32 characters). The group id is the organisation-keyed HMAC of the group, so the tag groups one alert group's pushes on the device without revealing it |
 | ack, card | empty until #16 |
 | flags | test for a test send; resolved when the notification is resolved |
-| sev | the lowest `severity` label SEV1 to SEV4 (any case) of the firing alerts, else of all alerts, else 0 |
+| sev | the lowest `severity` label SEV1 to SEV4 (any case) of the firing alerts; of all alerts only when none is firing (a resolved alert never raises a firing push); else 0 |
 
 An envelope is at most 3072 bytes, and the decoder is strict: the magic, six fields, exact lengths,
 nothing after the last field. A real one is about 0.5 KB. Its `payload_hash` on the attempt row is
 the SHA-256 of the stored envelope, which is also the plaintext the device decrypts (T16-016).
 
 A digest job ([rate limits](alert-delivery.md)) sends its members one push each: the composed
-digest has no single link, so each digest send carries its first member alone.
+digest has no single link, so each digest send carries its first member alone. That push is
+rendered as the member's own notification, under its own alert group's id, so its tag is the tag
+of every other push of that group (the digest's internal group never reaches the device).
 
 ## Sending
 
@@ -206,3 +208,4 @@ secret's locks after it.
 | `itest:push-gone` (`TestPushGone`) | 410 and 404 recorded gone; later jobs unsent; test sends and a new endpoint sent |
 | `itest:push-gone-races` (`TestPushGoneRaces`) | stale versions, out-of-order answers, the send sequence over the transaction start, versions by equality |
 | `itest:push-topic` (`TestPushTopicPerJob`) | one topic per job; a retry shares it; an offline device keeps every job |
+| `TestPushDigestTags`, `TestPushHostRepair` | a digest member's tag is its own group's; the destination host repaired from the endpoint |

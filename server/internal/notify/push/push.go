@@ -130,8 +130,9 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 	return notify.RenderResult{Body: b, Kept: len(rn.Alerts), Fallback: rn.Fallback}, nil
 }
 
-// sevOf is the lowest n of the alerts' severity label SEV1 to SEV4 (any case), over the firing
-// alerts, else over all of them; 0 when none has one.
+// sevOf is the lowest n of the alerts' severity label SEV1 to SEV4 (any case) over the firing
+// alerts; over all of them only when none is firing (a resolved alert never raises a firing
+// push); 0 when none has one.
 func sevOf(alerts []notify.Alert) uint8 {
 	lowest := func(firingOnly bool) uint8 {
 		var best uint8
@@ -148,8 +149,10 @@ func sevOf(alerts []notify.Alert) uint8 {
 		}
 		return best
 	}
-	if s := lowest(true); s != 0 {
-		return s
+	for _, a := range alerts {
+		if a.Status == "firing" {
+			return lowest(true)
+		}
 	}
 	return lowest(false)
 }

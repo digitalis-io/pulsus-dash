@@ -228,7 +228,16 @@ func (r *job) renderDigest(ctx context.Context, policy redact.Policy, groupID st
 		ms = append(ms, memberOut{n: m, title: out.Title, text: out.Text, html: out.HTML, fallback: out.Fallback})
 	}
 	single := func() (RenderResult, []Alert, error) {
-		res, sel, o := r.renderSelected(ctx, policy, groupID, d.Members[0])
+		// Member 1 alone is its own notification: its group's id, as its single send would carry
+		// (#662: a push's tag groups one alert group's pushes).
+		gid := groupID
+		if r.groupIDOf != nil {
+			var err error
+			if gid, err = r.groupIDOf(d.Members[0].GroupKey); err != nil {
+				return RenderResult{}, nil, &errSingle{renderFailed}
+			}
+		}
+		res, sel, o := r.renderSelected(ctx, policy, gid, d.Members[0])
 		if o != renderOK {
 			return RenderResult{}, nil, &errSingle{o}
 		}

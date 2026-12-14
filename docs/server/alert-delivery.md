@@ -493,7 +493,8 @@ real secret store with a KEK file, `httptest` receivers and captured logs.
   TLS failures, resends with one `Message-ID`, SMTP refusals, header injection and the kind
   binding.
 - `itest:push-delivery`, `itest:push-gone`, `itest:push-gone-races` and `itest:push-topic`
-  (`push_itest_test.go`, #662): [push](push.md#tests).
+  (`push_itest_test.go`, #662): [push](push.md#tests). A digest's first member sent alone is
+  rendered under its own group's id (`TestPushDigestTags`).
 - `itest:template-delivery` (`templates_itest_test.go`) covers overrides, the fallback flag on the
   job and its rows, frozen and schema-14 bodies, the `[TEST]` marker, `maxAlerts` before
   rendering, the 4 MiB rounds and the checked replacement.
