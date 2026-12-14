@@ -180,7 +180,8 @@ func (r *run) backtest(b core.BacktestFiring) error {
 		Series: b.Labels, Labels: stored, Start: time.UnixMilli(b.StartMs).UTC()}
 	type target struct {
 		cp    *store.ContactPointRow
-		match *policy.SimMatch
+		match *policy.SimMatch // the payload's group fields (nil at version 0)
+		route *policy.SimMatch // the route shown (nil without one)
 	}
 	var targets []target
 	matchOf := func(i int) *policy.SimMatch {
@@ -197,10 +198,14 @@ func (r *run) backtest(b core.BacktestFiring) error {
 		case err != nil:
 			return err
 		}
-		targets = append(targets, target{cp: &cp, match: matchOf(0)})
+		t := target{cp: &cp, match: matchOf(0)}
+		if len(sim.Matches) > 0 {
+			t.route = &sim.Matches[0]
+		}
+		targets = append(targets, t)
 	} else {
 		for i, m := range sim.Matches {
-			t := target{match: matchOf(i)}
+			t := target{match: matchOf(i), route: &sim.Matches[i]}
 			if !m.Receiver.Missing && m.Receiver.UID != nil {
 				cp, err := r.tx.ContactPointByUID(r.ctx, *m.Receiver.UID)
 				switch {
@@ -236,12 +241,9 @@ func (r *run) backtest(b core.BacktestFiring) error {
 		}
 		var routeID *string
 		var path []string
-		if m := sim.Matches; i < len(m) && r.in.ContactPoint == "" {
-			id := m[i].RouteID
-			routeID, path = &id, slices.Clone(m[i].RoutePath)
-		} else if t.match != nil {
-			id := t.match.RouteID
-			routeID, path = &id, slices.Clone(t.match.RoutePath)
+		if t.route != nil {
+			id := t.route.RouteID
+			routeID, path = &id, slices.Clone(t.route.RoutePath)
 		}
 		if path == nil {
 			path = []string{}
@@ -315,7 +317,9 @@ func (r *run) integrations(pc notify.PreviewContact, n notify.Notification, sent
 			m := members
 			pi.Members = &m
 		}
-		if o.Sent && sent != nil {
+		// A notification carrying an unreadable rule's alerts gives nothing derived from its body:
+		// no stored size, hash or comparison either (review r1 #1).
+		if o.Sent && sent != nil && withheld == 0 {
 			pi.Stored = &core.PreviewStored{Size: sent.BodySize, Sha256: hex.EncodeToString(sent.BodyHash[:]),
 				Matches: o.Status == notify.PreviewRendered && o.Sha == sent.BodyHash}
 		}
@@ -342,6 +346,9 @@ func (r *run) errors(es []model.SlotError) []core.PreviewTemplateError {
 		if m := gotmpl.Message(gotmpl.Code(e.Code)); m != "" {
 			if v, err := r.pol.Apply("", m); err == nil {
 				pe.Message = &v
+			} else {
+				// A policy failure leaves the template and the code only (§3.4).
+				pe.Line, pe.Col = 0, 0
 			}
 		}
 		out = append(out, pe)
@@ -411,7 +418,7 @@ func (r *run) job(id uuid.UUID) error {
 		return errNoJob
 	}
 	var n notify.Notification
-	if json.Unmarshal(row.Payload, &n) != nil || !slices.Contains(alertRules(n), r.in.Rule.ID) {
+	if json.Unmarshal(row.Payload, &n) != nil {
 		return errNoJob
 	}
 	at, logged, err := r.tx.JobLogAt(r.ctx, id)
@@ -419,6 +426,17 @@ func (r *run) job(id uuid.UUID) error {
 		return err
 	}
 	if !logged {
+		return errNoJob
+	}
+	// The job is the rule's when the body it sent carried an alert of the rule: a digest's only
+	// through its frozen members, never a member of its unsent remainder (review r1 #2).
+	k, sentRules := 0, alertRules(n)
+	if n.Digest != nil {
+		if k, sentRules, err = r.prefix(n, row.ID, at); err != nil {
+			return err
+		}
+	}
+	if !slices.Contains(sentRules, r.in.Rule.ID) {
 		return errNoJob
 	}
 	cp, err := r.tx.ContactPointByID(r.ctx, row.ContactPointID)
@@ -454,10 +472,6 @@ func (r *run) job(id uuid.UUID) error {
 	members := 0
 	if n.Digest != nil {
 		members = len(n.Digest.Members)
-		k, err := r.prefix(n, row.ID, at)
-		if err != nil {
-			return err
-		}
 		if k == 0 {
 			r.out.Alerts = len(alertRules(n))
 			pt.Integrations = append(pt.Integrations, r.asSent(n, row, members))
@@ -485,9 +499,12 @@ func (r *run) job(id uuid.UUID) error {
 // member count, never a body.
 func (r *run) asSent(n notify.Notification, row store.PreviewJobRow, members int) core.PreviewIntegration {
 	m := members
-	return core.PreviewIntegration{UID: row.IntegrationUID, Kind: row.IntegrationKind, Status: core.PreviewStatusAsSent, Reason: ReasonAsSent,
-		Sent: true, Withheld: r.withheld(n), Members: &m, Errors: []core.PreviewTemplateError{},
-		Stored: &core.PreviewStored{Size: row.BodySize, Sha256: hex.EncodeToString(row.BodyHash[:])}}
+	pi := core.PreviewIntegration{UID: row.IntegrationUID, Kind: row.IntegrationKind, Status: core.PreviewStatusAsSent, Reason: ReasonAsSent,
+		Sent: true, Withheld: r.withheld(n), Members: &m, Errors: []core.PreviewTemplateError{}}
+	if pi.Withheld == 0 {
+		pi.Stored = &core.PreviewStored{Size: row.BodySize, Sha256: hex.EncodeToString(row.BodyHash[:])}
+	}
+	return pi
 }
 
 // alertID is an alert's identity in a frozen body: its key, start (ms) and status.
@@ -499,8 +516,9 @@ type alertID struct {
 
 // prefix recovers how many of a digest's members its frozen body carried (§4.1): the one k whose
 // deduplicated alerts of members[:k] are exactly the frozen rows; 0 when none or several match,
-// or an alert has no key.
-func (r *run) prefix(n notify.Notification, job uuid.UUID, at time.Time) (int, error) {
+// or an alert has no key. It also answers the rules of the frozen rows: the rules the sent body
+// carried, whether or not k is recovered.
+func (r *run) prefix(n notify.Notification, job uuid.UUID, at time.Time) (int, []uuid.UUID, error) {
 	rules := []uuid.UUID{}
 	for _, id := range alertRules(n) {
 		if !slices.Contains(rules, id) {
@@ -509,10 +527,14 @@ func (r *run) prefix(n notify.Notification, job uuid.UUID, at time.Time) (int, e
 	}
 	rows, err := r.tx.JobFrozenAlerts(r.ctx, job, at, rules)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
+	sent := []uuid.UUID{}
 	f := map[alertID]bool{}
 	for _, a := range rows {
+		if !slices.Contains(sent, a.Rule) {
+			sent = append(sent, a.Rule)
+		}
 		f[alertID{key: hex.EncodeToString(a.Rule[:]) + hex.EncodeToString(a.LabelsHash[:]), start: a.StartsAt.UnixMilli(), status: a.SentAs}] = true
 	}
 	found := 0
@@ -520,7 +542,7 @@ func (r *run) prefix(n notify.Notification, job uuid.UUID, at time.Time) (int, e
 	for k, m := range n.Digest.Members {
 		for _, a := range m.Alerts {
 			if a.Key == "" {
-				return 0, nil
+				return 0, sent, nil
 			}
 		}
 		all = append(all, m.Alerts...)
@@ -530,10 +552,10 @@ func (r *run) prefix(n notify.Notification, job uuid.UUID, at time.Time) (int, e
 		}
 		if maps.Equal(set, f) {
 			if found != 0 {
-				return 0, nil
+				return 0, sent, nil
 			}
 			found = k + 1
 		}
 	}
-	return found, nil
+	return found, sent, nil
 }
