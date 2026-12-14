@@ -140,6 +140,9 @@ func (r *job) sendDeadline(start time.Time) time.Time {
 	return d
 }
 
+// finaliseDeadline is the deadline of the finalise that starts at now (stub).
+func (r *job) finaliseDeadline(now time.Time) time.Time { return now.Add(finaliseLimit) }
+
 // run delivers one claimed job (plan #572 §4).
 func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0 time.Time) {
 	r := &job{w: w, org: org, j: j, t0: t0, T: time.Duration(j.TimeoutMs) * time.Millisecond,

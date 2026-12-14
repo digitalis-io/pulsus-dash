@@ -30,6 +30,9 @@ const (
 	HookAfterLoadTemplates = hookAfterLoadTemplates
 )
 
+// FinaliseLimit is the finalise's minimum budget, the old flat one (#716).
+const FinaliseLimit = finaliseLimit
+
 // SetHooks installs the test hooks on o.
 func SetHooks(o *Options, at func(HookPoint, *HookInfo) bool, finalised func(*HookInfo, int64)) {
 	o.hooks = hooks{at: at, finalised: finalised}

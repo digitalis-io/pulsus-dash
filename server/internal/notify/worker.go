@@ -85,6 +85,8 @@ type HookInfo struct {
 	// SendDeadline is the deadline of the attempt's send, set as the send starts (#643): a test
 	// job's is its local expiry.
 	SendDeadline time.Time
+	// FinaliseDeadline is the deadline of the finalise after the send, set as it starts (#716).
+	FinaliseDeadline time.Time
 }
 
 // hooks are itest hooks; nil in production. at returning false ends the run there without
@@ -98,7 +100,9 @@ const (
 	maxClaim      = 32               // jobs claimed per organisation and pass
 	orgCacheTTL   = 10 * time.Second // the organisation list's cache
 	finaliseLimit = 5 * time.Second  // the finalise transaction's budget, past cancellation
-	claimLimit    = 10 * time.Second
+	// finaliseMargin is kept between the end of a send's finalise and the claim's local deadline.
+	finaliseMargin = time.Second
+	claimLimit     = 10 * time.Second
 )
 
 // Worker claims and delivers jobs (ADR-0074). Every serve process runs one: claims are per
