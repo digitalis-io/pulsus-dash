@@ -36,6 +36,9 @@ LOAD_ENV = set -a && . $(DEV_ENV_FILE) && set +a
 DEV_PULSUS_FAKE_PORT ?= 59091
 export DEV_PULSUS_FAKE_PORT
 ITEST_PROJECT ?= pulsus-dash-itest
+# The per-package timeout of make itest (#711): with -race, internal/notify takes 11 to 14 minutes
+# on a loaded host, past go test's 10-minute default.
+ITEST_TIMEOUT ?= 30m
 ITEST_PG16_PORT ?= 57432
 ITEST_PG15_PORT ?= 57433
 # The goal itest-local runs against its stack: itest, or itest-old-binary.
@@ -212,7 +215,7 @@ migrations-lint:
 # itest: needs DASH_ITEST_PG_URLS (PostgreSQL 15 and 16 superuser URLs).
 itest:
 	@test -n "$${DASH_ITEST_PG_URLS:-}" || { echo "DASH_ITEST_PG_URLS is not set"; exit 1; }
-	CGO_ENABLED=1 go -C server test -race -tags itest -count=1 ./...
+	CGO_ENABLED=1 go -C server test -race -tags itest -count=1 -timeout $(ITEST_TIMEOUT) ./...
 
 # The old-binary gate: itest:board-spec-old-binary and itest:board-tags-old-binary, the previous
 # release (the merge-base of HEAD with OLD_BINARY_REF) beside this one on one database (plans #215,
