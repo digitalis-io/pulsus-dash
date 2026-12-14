@@ -284,8 +284,11 @@ func TestStateAtMatchesReference(t *testing.T) {
 					e.dateAck(t, uid, host, ack, h.tick(0, k).Add(30*time.Minute))
 				}
 			}
+			// The leader stops; the reads may then reach 50 min past the last tick.
+			h.n.stop()
 			ref := loadRef(t, e, id)
 			lo, hi := h.tick(0, 48).UnixMilli(), h.tick(0, hours-1).Add(50*time.Minute).UnixMilli()
+			e.clock.Set(time.UnixMilli(hi).Add(time.Minute))
 			gaps := 0
 			for i := 0; i < 50; i++ {
 				at := time.UnixMilli(lo + rng.Int64N(hi-lo)).UTC()
