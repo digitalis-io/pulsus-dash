@@ -142,11 +142,13 @@ func isSecretFailure(err error) bool {
 func classify(ctx context.Context, err error) error {
 	var hu *core.HistoryUnavailable
 	var se *secretError
+	var sr *core.StateAtRange
+	var si *core.StateAtIncomplete
 	switch {
 	case err == nil:
 		return nil
 	case errors.Is(err, core.ErrNotFound), errors.Is(err, core.ErrScopeDenied), errors.Is(err, core.ErrCursorInvalid),
-		errors.Is(err, core.ErrAckNotActive):
+		errors.Is(err, core.ErrAckNotActive), errors.Is(err, core.ErrStateAtTooBroad), errors.As(err, &sr), errors.As(err, &si):
 		return err
 	case errors.As(err, &hu):
 		return hu

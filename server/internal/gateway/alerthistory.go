@@ -30,6 +30,7 @@ const (
 	instancesRoute     = "/api/dash/v1/alerting/instances"
 	msgHistoryNotFound = "not found"
 	attemptsRoute      = "/api/dash/v1/alerting/jobs/{job}/attempts"
+	stateAtRoute       = "/api/dash/v1/alerting/state-at"
 	maxRuleParams      = 50
 	maxLabelMatchers   = 20
 	maxMatcherLen      = 1024
@@ -62,6 +63,7 @@ func (a *historyRoutes) mount(r chi.Router) {
 	r.Get(rulesRoute+"/{uid}/history", a.history)
 	r.Get(rulesRoute+"/{uid}/notifications", a.notifications)
 	r.Get(attemptsRoute, a.attempts)
+	r.Get(stateAtRoute, a.stateAt)
 }
 
 func (a *historyRoutes) now() time.Time {
@@ -542,4 +544,112 @@ func (a *historyRoutes) attempts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.writePage(ctx, w, r, page.Items, page.Page)
+}
+
+// The state at a past time (#666 §3.2): GET state-at?t=<ms>&rule=<uid>…, x-permission
+// alert.rule.read. The rows are written as the service's pages are encoded (4 workers each); the
+// first is encoded before any byte, so its failure is still an error answer, and a later failure
+// aborts the connection.
+
+// stateAtWorkers are the goroutines that encode one page.
+const stateAtWorkers = 4
+
+// The messages of the state-at refusals.
+const (
+	msgStateAtRange      = "the time is older than the retained alert history allows"
+	msgStateAtIncomplete = "the stored history cannot show the state at that time"
+	msgStateAtTooBroad   = "the rules have too many history rows around that time; name fewer rules"
+)
+
+// parseStateAtQuery validates t (required, once, epoch ms, at most now + 1 min) and rule (at most
+// 50, each a uid).
+func parseStateAtQuery(q url.Values, now time.Time) (core.StateAtQuery, *reqError) {
+	var out core.StateAtQuery
+	s, has, ok := single(q, "t")
+	n, valid := epochParam(s)
+	if !has || !ok || !valid {
+		return core.StateAtQuery{}, queryFail("t")
+	}
+	out.T = time.UnixMilli(n).UTC()
+	if out.T.After(now.Add(historyFutureSlack)) {
+		return core.StateAtQuery{}, queryFail("t")
+	}
+	if vs, has := q["rule"]; has {
+		if len(vs) > maxRuleParams {
+			return core.StateAtQuery{}, queryFail("rule")
+		}
+		for _, v := range vs {
+			if !uidPattern.MatchString(v) {
+				return core.StateAtQuery{}, queryFail("rule")
+			}
+		}
+		out.Rules = slices.Clone(vs)
+	}
+	return out, nil
+}
+
+func (a *historyRoutes) stateAt(w http.ResponseWriter, r *http.Request) {
+	q, e := parseStateAtQuery(r.URL.Query(), a.now())
+	if e != nil {
+		writeReqError(w, e)
+		return
+	}
+	if !a.available(w) {
+		return
+	}
+	ctx := r.Context()
+	q.ReadCheck = authz.ReadFilter(a.d.Authz)
+	res, err := a.d.AlertHistory.StateAt(ctx, ruleRC(ctx), q)
+	var rng *core.StateAtRange
+	var inc *core.StateAtIncomplete
+	switch {
+	case errors.As(err, &rng):
+		WriteErrorBody(w, http.StatusUnprocessableEntity, api.ErrorBody{Code: api.Invalid, Message: msgStateAtRange,
+			Fields: &[]api.FieldError{{Pointer: "/t", MessageKey: "alerts.stateAt.outOfRetention"}}, Hint: hint("oldest", rng.Oldest.UnixMilli())})
+		return
+	case errors.As(err, &inc):
+		WriteErrorBody(w, http.StatusUnprocessableEntity, api.ErrorBody{Code: api.Invalid, Message: msgStateAtIncomplete,
+			Fields: &[]api.FieldError{{Pointer: "/t", MessageKey: "alerts.stateAt.incomplete"}}, Hint: hint("reason", inc.Reason)})
+		return
+	case errors.Is(err, core.ErrStateAtTooBroad):
+		WriteErrorBody(w, http.StatusUnprocessableEntity, api.ErrorBody{Code: api.TooBroad, Message: msgStateAtTooBroad,
+			Fields: &[]api.FieldError{{Pointer: "/rule", MessageKey: "alerts.stateAt.tooBroad"}}})
+		return
+	case err != nil:
+		a.fail(ctx, w, "state-at", err)
+		return
+	}
+	var first []json.RawMessage
+	if len(res.Pages) > 0 {
+		if first, err = res.Pages[0].Encode(ctx, stateAtWorkers); err != nil {
+			a.fail(ctx, w, "state-at", err)
+			return
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(`{"t":` + strconv.FormatInt(q.T.UnixMilli(), 10) + `,"rows":[`))
+	n := 0
+	write := func(rows []json.RawMessage) {
+		for _, row := range rows {
+			if n > 0 {
+				_, _ = w.Write([]byte{','})
+			}
+			_, _ = w.Write(row)
+			n++
+		}
+	}
+	write(first)
+	for _, p := range res.Pages[min(1, len(res.Pages)):] {
+		rows, err := p.Encode(ctx, stateAtWorkers)
+		if err != nil {
+			// The status is written: the connection is aborted so that no client reads a partial
+			// answer as whole.
+			a.d.Logger.ErrorContext(ctx, "alert state-at encode", "error", err.Error(), "request_id", rcFrom(ctx).RequestID)
+			panic(http.ErrAbortHandler)
+		}
+		write(rows)
+	}
+	_, _ = w.Write([]byte("]}\n"))
 }

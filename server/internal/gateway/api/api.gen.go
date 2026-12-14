@@ -4674,6 +4674,14 @@ type AlertRuleWrite struct {
 	Spec AlertRuleSpec `json:"spec"`
 }
 
+// AlertStateAt The state of the alert instances at t (#666): feed rows as of t, without value and lastEvalAt.
+type AlertStateAt struct {
+	Rows []AlertFeedRow `json:"rows"`
+
+	// T ms since the Unix epoch
+	T EpochMs `json:"t"`
+}
+
 // AlertTransition defines model for AlertTransition.
 type AlertTransition struct {
 	Actor *struct {
