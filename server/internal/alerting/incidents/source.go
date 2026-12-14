@@ -23,7 +23,20 @@ var _ core.IncidentSource = (*Source)(nil)
 // NewSource returns the source over db.
 func NewSource(db *store.Db) *Source { return &Source{db: db} }
 
+// inScope is the entities of ents the data scope s covers, the scope the backtest's data read
+// uses: the full tenant covers every entity; any other scope (restricted, without clauses, or unset)
+// covers none, because an entity_id label cannot be placed under scope clauses until T10 and the
+// backtest's PulsusDB read refuses those scopes the same way (fail closed, T12-018).
+func inScope(s core.DataScope, ents []string) []string {
+	if s.IsFullTenant() {
+		return ents
+	}
+	return []string{}
+}
+
 // History implements core.IncidentSource. No entity answers available and empty without a read.
+// The entities outside the caller's data scope are dropped first, silently: the answer is the one
+// for an entity with no incidents, and an incident lists only the entities in scope.
 // The history is unavailable while the grouper is marked failed, and for a window starting before
 // its gap (the outbox prune passed its cursor, §4.4). Otherwise it is the incidents with a member
 // on one of q.Entities overlapping [FromMs, ToMs] (both inclusive), at most q.Limit (≤ 0: 1000),
@@ -36,6 +49,7 @@ func (s *Source) History(ctx context.Context, rc *core.RequestCtx, q core.Incide
 	if limit <= 0 {
 		limit = defaultLimit
 	}
+	entities := inScope(rc.Scope, q.Entities)
 	from, to := time.UnixMilli(q.FromMs), time.UnixMilli(q.ToMs)
 	var out core.IncidentHistory
 	err := s.db.TxWith(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
@@ -46,13 +60,17 @@ func (s *Source) History(ctx context.Context, rc *core.RequestCtx, q core.Incide
 		if h.FailedAt != nil || (h.GapUntil != nil && h.GapUntil.After(from)) {
 			return nil
 		}
-		rows, err := tx.IncidentHistory(ctx, q.Entities, from, to, limit+1)
+		if len(entities) == 0 {
+			out = core.IncidentHistory{Available: true, Items: []core.Incident{}}
+			return nil
+		}
+		rows, err := tx.IncidentHistory(ctx, entities, from, to, limit+1)
 		if err != nil {
 			return err
 		}
 		out = core.IncidentHistory{Available: true, Truncated: len(rows) > limit, Items: make([]core.Incident, 0, min(len(rows), limit))}
 		for _, r := range rows[:min(len(rows), limit)] {
-			it := core.Incident{ID: r.ID.String(), StartMs: r.OpenedAt.UnixMilli(), Entities: r.Entities}
+			it := core.Incident{ID: r.ID.String(), StartMs: r.OpenedAt.UnixMilli(), Entities: inScope(rc.Scope, r.Entities)}
 			if r.ResolvedAt != nil {
 				end := r.ResolvedAt.UnixMilli()
 				it.EndMs = &end
