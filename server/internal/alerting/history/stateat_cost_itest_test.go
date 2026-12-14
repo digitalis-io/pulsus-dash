@@ -18,10 +18,11 @@ import (
 )
 
 // costPlan is one EXPLAIN (ANALYZE, BUFFERS) of a state-at statement: the leaves scanned per
-// partitioned table and the rows each relation family produced and discarded.
+// partitioned table, the rows each relation family produced and discarded, and those it produced.
 type costPlan struct {
 	leaves map[string]map[string]bool // family → leaves
 	rows   map[string]float64         // family → rows visited (returned + removed) × loops
+	out    map[string]float64         // family → rows returned × loops
 	ms     float64
 }
 
@@ -35,6 +36,7 @@ func costWalk(n map[string]any, p *costPlan) {
 			removed, _ := n["Rows Removed by Filter"].(float64)
 			recheck, _ := n["Rows Removed by Index Recheck"].(float64)
 			p.rows[f] += (rows + removed + recheck) * max(loops, 1)
+			p.out[f] += rows * max(loops, 1)
 			if p.leaves[f] == nil {
 				p.leaves[f] = map[string]bool{}
 			}
@@ -57,7 +59,7 @@ func (e *henv) costExplain(t *testing.T, name, sql string, args ...any) costPlan
 	if err := json.Unmarshal([]byte(raw), &plans); err != nil {
 		t.Fatal(err)
 	}
-	p := costPlan{leaves: map[string]map[string]bool{}, rows: map[string]float64{}}
+	p := costPlan{leaves: map[string]map[string]bool{}, rows: map[string]float64{}, out: map[string]float64{}}
 	costWalk(plans[0]["Plan"].(map[string]any), &p)
 	p.ms, _ = plans[0]["Execution Time"].(float64)
 	t.Logf("%s: %.1f ms, rows %v, leaves %v", name, p.ms, p.rows, p.leaves)
@@ -84,7 +86,8 @@ func namedArgs(t *testing.T, names []string, vals map[string]any) []any {
 // instances and for every rule, the answer has every instance firing since its start and acked at
 // its start; and each statement, as EXPLAIN (ANALYZE, BUFFERS) shows it, scans at most 2 leaves per
 // class of each history table, visits no more rows of them than the authorised rules have in the
-// window (nothing before lo), at most 49 coverage rows and at most 49 stats rows per rule.
+// window (nothing before lo), at most 49 coverage rows, and at most 49 stats rows per rule from the
+// window's daily leaves.
 func TestStateAtCost(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -179,8 +182,13 @@ func TestStateAtCost(t *testing.T) {
 					sql, names := statement(t, "RuleEvalGaps")
 					p = e.costExplain(t, "RuleEvalGaps", sql, namedArgs(t, names, map[string]any{"org_id": org, "ids": ids, "lo": lo, "t": at,
 						"max_gap_s": core.StateAtMaxGap.Seconds()})...)
-					if v := p.rows["rule_eval_stats"]; v > float64(49*len(ids)) {
+					// rule_eval_stats has no index by rule: the scan reads the window's daily leaves (all
+					// the organisation's rules of those days) and returns the requested rules' hours.
+					if v := p.out["rule_eval_stats"]; v > float64(49*len(ids)) {
 						t.Errorf("RuleEvalGaps at %v: %.0f stats rows over %d rules, want at most 49 each", at, v, len(ids))
+					}
+					if n := len(p.leaves["rule_eval_stats"]); n > 3 {
+						t.Errorf("RuleEvalGaps at %v: %d daily leaves, want at most the window's 3", at, n)
 					}
 				}
 				sql, names := statement(t, "ReplayCoverage")
