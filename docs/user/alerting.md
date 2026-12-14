@@ -988,7 +988,8 @@ The full list is in [templates](../server/templates.md#the-language). For exampl
   (`contact.templates.text.budget`) too.
 - **Preview** (`POST /api/dash/v1/alerting/templates/preview`) shows the title, text, email HTML,
   a 160-character SMS cut and the [push](#push-notifications) for a sample notification, masked by your redaction policy, and lists
-  each template's error with its line and column.
+  each template's error with its line and column. It uses your [template library](#template-library),
+  and can try a draft entry.
 - If a saved template fails when a notification is sent (it can depend on the data), that
   notification uses the default for that part, and the delivery history records the reason
   (`template_fallback`, for example `exec` or `steps`). A notification is never lost to a template.
@@ -1000,6 +1001,64 @@ The full list is in [templates](../server/templates.md#the-language). For exampl
 - **Test sends** start the title and the text with `[TEST] `, whatever your templates and redaction
   policy do. If the marker cannot be kept (a policy that rewrites it into something too long), the
   test fails with reason `redaction_failed` instead of sending an unmarked notification.
+
+### Template library
+
+Write a piece of template once and use it from every contact point: the organisation's **template
+library** holds named templates that any title or text override calls with
+`{{ template "name" . }}`.
+
+**Create an entry.** `POST /api/dash/v1/alerting/notification-templates` with a name and a body.
+The body can define more templates of its own with `define`; each defined name is callable too:
+
+```json
+{"name": "footer",
+ "body": "{{ define \"footer\" }}— {{ .CommonLabels.team }} on-call{{ end }}{{ define \"footer.short\" }}— {{ .CommonLabels.team }}{{ end }}"}
+```
+
+The answer carries an `ETag` such as `"0193f0a0-0000-7000-8000-00000000abcd.1"`: send it as
+`If-Match` to save (`PUT …/notification-templates/footer` with `{"body": …}`) or delete the entry.
+Saving the body it already has changes nothing (`changed: false`); a tag that is no longer current
+answers 409 with the entry as it is now (`current`). Deleting an entry and creating it again gives
+it a new tag, so an old tag never matches by accident.
+
+**Call it from an override.**
+
+```json
+"templates": {"text": "{{ template \"pulsus.text\" . }}\n{{ template \"footer\" . }}"}
+```
+
+The library template runs exactly as if it were written in the override: in Slack it is chat
+markup, every value passes your redaction policy, and it shares the override's time and size
+budget. When you save the contact point, every name it calls must exist in the defaults, the
+library or the override itself, even in a branch the sample notification never reaches.
+
+**Names.** Letters, digits, `.`, `_` and `-`, up to 100 characters, starting with a letter or digit. The
+names of the default templates, anything starting `pulsus.`, `override.` or `defaults/`, and
+`html` are reserved. No two entries may define the same name. An organisation has at most 100
+entries, each up to 64 KiB and 512 KiB in all.
+
+**In use.** A save or delete that would break something is refused with 409 `template_in_use` and
+the list of what would break (`hint.refs`: contact point uids and entry names). For example,
+deleting `footer` while a contact point calls it, removing a `define` another entry calls, or
+adding an entry that defines a name a contact point defines for itself. Reading an entry
+(`GET …/notification-templates/footer`) shows what calls it under `usedBy`, and what it calls under
+`calls`.
+
+**Preview a draft.** Add `library` to a template preview to try an entry before you save it:
+
+```json
+{"kind": "slack", "templates": {"text": "{{ template \"footer\" . }}"},
+ "library": {"name": "footer", "body": "{{ define \"footer\" }}— {{ .CommonLabels.team }} 🔔{{ end }}"}}
+```
+
+The draft replaces the saved entry of that name (or is added) for this preview only. If the draft
+would be refused at save, the preview lists each problem as an error with `"template": "library"`
+(with its line and column for a syntax error) and renders with your saved library instead.
+
+**When an entry is missing at send time** (for example an older server still running during an
+upgrade), the part that calls it falls back to the default and the delivery history records
+`template_fallback` `exec`; the notification is still sent.
 
 ### Push notifications
 

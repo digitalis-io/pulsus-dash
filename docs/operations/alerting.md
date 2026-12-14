@@ -982,6 +982,29 @@ SELECT at, job_id, status, error_class, error FROM notification_deliveries
 WHERE contact_point_id = '<id>' AND error_class IN ('redaction', 'redaction_unavailable') ORDER BY at DESC LIMIT 20;
 ```
 
+### Template library
+
+The template library (#628, [templates](../server/templates.md#the-template-library)) holds an
+organisation's named Go template sources that contact point overrides call. Its limits are fixed:
+100 entries, 65 536 bytes each and 512 KiB per organisation; a write past them is refused at save
+(`template.limit.count`, `template.limit.size`). Each replica caches the compiled libraries it
+renders with, at most 512 libraries or 32 MiB of their source; a save is a new version and a new
+cache key, so nothing needs flushing.
+
+| Symptom | Cause | Action |
+|---|---|---|
+| a library write answers 409 `template_in_use` with `hint.refs` | a saved contact point override or another entry calls what the write would remove or collide with | change or remove the referrers listed (contact point uids, entry names) first, then write again |
+| `alerting_template_library_unusable` with the organisation and a code; overrides that call library templates send the default with `template_fallback` `exec` | the organisation's stored entries do not compile together: written by a newer or older release, or edited in the database by hand | `GET /api/dash/v1/alerting/notification-templates` lists them; save a valid body over the offending entry (`PUT` with its ETag), or delete it once nothing calls it |
+| notifications fall back with `template_fallback` `exec` during a roll | a replica of the previous release (schema 31) rendered the job: it never reads the library, so every library call there is a missing template | finish the roll; jobs whose body was already stored are sent as stored |
+| `alerting_delivery_load_raced` with a job and contact point | the contact point was saved twice between the job's secrets read and its render, so the claim was released with no attempt counted | none: the job is claimed again and rendered from the new settings; repeated lines for one contact point mean it is saved in a tight loop |
+
+Library writes are audited `notification_template.create`, `.update` and `.delete`:
+
+```sql
+SELECT at, action, resource_id, request_id FROM audit_events
+WHERE resource_kind = 'notification_template' ORDER BY at DESC LIMIT 50;
+```
+
 ### Incident grouping
 
 The [grouper](../server/incidents.md) runs on the leader after the evaluator, delivery enabled or
@@ -1222,6 +1245,16 @@ stays open:
 SELECT pid, state, xact_start, left(query, 120) AS query FROM pg_stat_activity
 WHERE datname = current_database() AND xact_start < now() - interval '10 seconds' ORDER BY xact_start;
 ```
+
+## Upgrading to schema 32
+
+Migration 32 adds the template library (#628): one new, empty table, `notification_templates`,
+under a 5 s lock timeout; no table is rewritten. Run `pulsus-dash migrate` with the new binary,
+then roll the replicas. A schema-31 replica serves schema 32: it never reads the table, and a
+notification it renders for an override that calls a library entry sends the default for that
+part, flagged `template_fallback` `exec`. So **finish the roll before saving overrides that call
+library entries**. Rolling back to schema 31 drops nothing; the reverse of the migration drops the
+table.
 
 ## Upgrading to schema 30
 
