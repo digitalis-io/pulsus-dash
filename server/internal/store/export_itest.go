@@ -115,3 +115,6 @@ func (o MigrateOptions) BindDefaultsForTest() MigrateOptions {
 	o.bindDefaults = true
 	return o
 }
+
+// StateAtWindowSQL is the state-at window scan's statement (itests only: its plan is measured).
+const StateAtWindowSQL = stateAtWindowSQL

@@ -1,0 +1,11 @@
+{
+  "comment": "itest:alert-replay-at-t (#666): the state at R1's tick of 12:23 plus 15 s on day D, over every rule, keyed by rule title and series labels; times are a rule's tick on D ('R1 12:05'), with an offset ('+30s'); the instance id is opaque and left out; ackedBy local is the local principal.",
+  "rows": [
+    {"rule": "R1", "isPlaceholder": false, "state": "firing", "since": "R1 12:05", "activeAt": "R1 12:05", "firedAt": "R1 12:05", "flags": [], "dataStatus": "ok", "severity": "SEV1", "labels": {"host": "a", "team": "b"}},
+    {"rule": "R1", "isPlaceholder": false, "state": "firing", "since": "R1 12:10", "activeAt": "R1 12:10", "firedAt": "R1 12:10", "flags": [], "dataStatus": "ok", "severity": "SEV1", "labels": {"host": "b", "team": "b"}},
+    {"rule": "R1", "isPlaceholder": false, "state": "firing", "since": "R1 12:16", "activeAt": "R1 12:16", "firedAt": "R1 12:16", "flags": [], "dataStatus": "ok", "severity": "SEV1", "labels": {"host": "g", "team": "b"}},
+    {"rule": "R1", "isPlaceholder": false, "state": "firing", "since": "R1 12:17", "activeAt": "R1 12:17", "firedAt": "R1 12:17", "flags": ["acked"], "dataStatus": "ok", "severity": "SEV1", "ackedBy": "local", "ackedAt": "R1 12:19 +30s", "labels": {"host": "h", "team": "b"}},
+    {"rule": "R2", "isPlaceholder": false, "state": "firing", "since": "R2 12:15", "activeAt": "R2 12:15", "firedAt": "R2 12:15", "flags": [], "dataStatus": "ok", "severity": "SEV2", "labels": {"host": "a"}},
+    {"rule": "R3", "isPlaceholder": false, "state": "firing", "since": "R3 12:12", "activeAt": "R3 12:12", "firedAt": "R3 12:12", "flags": [], "dataStatus": "ok", "severity": "SEV2", "labels": {"host": "d"}}
+  ]
+}

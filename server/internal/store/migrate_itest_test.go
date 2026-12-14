@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -417,6 +418,95 @@ func TestBatchKeyMixedVersion(t *testing.T) {
 			if code := storetest.OrgExecCode(t, db.AppURL, org, `INSERT INTO alert_rule_batch_idempotency (org_id, idem_key, request_hash, response)
 				VALUES ($1, 'k-bad', sha256('x'::bytea), '\x7b7d')`, uuid.UUID(org)); code != "23514" {
 				t.Fatalf("answered row without uids: %q, want 23514", code)
+			}
+		})
+	}
+}
+
+// replayMigration is the migration of the state-at history (#666).
+const replayMigration = "alert_replay"
+
+// TestMigration30Additive (T11-012, T11-013, T11-026, #666 §3.4): on the previous schema with
+// 10 000 transitions and instances, the migration rewrites neither table (their files are the
+// same), leaves the five new columns NULL, and creates the carries' class parent and leaves with
+// RLS forced on them and on the two coverage tables; the app role holds SELECT and INSERT on the
+// carries' parent and no privilege on a partition.
+func TestMigration30Additive(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			defer cancel()
+			db := storetest.NewDB(t, c)
+			seed := func() (core.BootstrapSeed, error) {
+				return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
+					Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
+			}
+			entries, err := fs.ReadDir(migrations.FS, ".")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var prev, this int64
+			for _, e := range entries {
+				v, err := strconv.ParseInt(strings.SplitN(e.Name(), "_", 2)[0], 10, 64)
+				if err != nil {
+					continue
+				}
+				if strings.Contains(e.Name(), replayMigration) {
+					this = v
+				} else if this == 0 {
+					prev = max(prev, v)
+				}
+			}
+			if this == 0 || prev == 0 {
+				t.Fatalf("migrations: replay %d, previous %d", this, prev)
+			}
+			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, prev), Seed: seed}); err != nil {
+				t.Fatalf("migrate to %d: %v", prev, err)
+			}
+			storetest.Exec(t, db.SuperURL, `INSERT INTO alert_rules (org_id, id, uid, folder_id, owner_sa_id, title, kind, head_version, etag, shard)
+				SELECT o.id, '00000000-0000-4000-8000-000000000001', 'm30', f.id, gen_random_uuid(), 'm30', 'threshold', 1, 1, 0
+				FROM orgs o JOIN folders f ON f.org_id = o.id LIMIT 1`)
+			storetest.Exec(t, db.SuperURL, `INSERT INTO alert_instances (org_id, rule_id, labels_hash, labels, series_labels, state, state_since, fencing,
+				eval_state, history_since) SELECT org_id, id, int8send(g), '{}', '{}', 'firing', now(), 1, '{}', now()
+				FROM alert_rules, generate_series(1, 10000) g`)
+			storetest.Exec(t, db.SuperURL, `INSERT INTO alert_transitions (org_id, rclass, at, id, rule_id, rule_version, labels_hash, kind, from_state,
+				to_state, from_since, flags_before, flags_after, severity, tenant_binding_id, labels, fencing, data_status)
+				SELECT org_id, 13, now() - g * interval '1 second', gen_random_uuid(), id, 1, int8send(g), 'state', 'normal', 'firing', now(), 0, 0,
+				'SEV2', gen_random_uuid(), '{}', 1, 'ok' FROM alert_rules, generate_series(1, 10000) g`)
+			files := func() string {
+				return storetest.QueryString(t, db.SuperURL, `SELECT string_agg(c.relname || '=' || c.relfilenode, ',' ORDER BY c.relname) FROM pg_class c
+					WHERE c.relkind = 'r' AND (c.relname = 'alert_instances' OR c.relname LIKE 'alert\_transitions\_r13\_%')`)
+			}
+			before := files()
+			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
+				t.Fatalf("migrate: %v", err)
+			}
+			if after := files(); after != before {
+				t.Errorf("a table was rewritten:\n%s\n%s", before, after)
+			}
+			if n := storetest.QueryInt(t, db.SuperURL, `SELECT count(*) FROM alert_transitions WHERE state_since IS NULL AND fired_at IS NULL AND resolved_at IS NULL`); n != 10000 {
+				t.Errorf("%d transitions with NULL timers, want 10000", n)
+			}
+			if n := storetest.QueryInt(t, db.SuperURL, `SELECT count(*) FROM alert_instances WHERE history_version IS NULL AND carry_since IS NULL`); n != 10000 {
+				t.Errorf("%d instances with NULL carry columns, want 10000", n)
+			}
+			leaf := "alert_transition_carries_r13_" + time.Now().UTC().Format("2006_01")
+			for _, rel := range []string{"alert_transition_carries", "alert_transition_carries_r13", leaf, "alert_replay_coverage", "alert_replay_hours"} {
+				if got := storetest.QueryString(t, db.SuperURL, `SELECT coalesce((SELECT (relrowsecurity AND relforcerowsecurity)::text FROM pg_class
+					WHERE oid = to_regclass('public.' || $1)), 'missing')`, rel); got != "true" {
+					t.Errorf("%s: RLS enabled and forced %s, want true", rel, got)
+				}
+			}
+			if got := storetest.QueryString(t, db.SuperURL, `SELECT has_table_privilege('pulsus_app', 'public.alert_transition_carries', 'SELECT')::text || ' ' ||
+				has_table_privilege('pulsus_app', 'public.alert_transition_carries', 'INSERT')::text || ' ' ||
+				has_table_privilege('pulsus_app', 'public.alert_transition_carries', 'UPDATE')::text || ' ' ||
+				has_table_privilege('pulsus_app', 'public.alert_transition_carries_r13', 'SELECT')::text || ' ' ||
+				has_table_privilege('pulsus_app', 'public.`+leaf+`', 'SELECT')::text || ' ' ||
+				has_table_privilege('pulsus_app', 'public.alert_replay_hours', 'DELETE')::text`); got != "true true false false false true" {
+				t.Errorf("privileges %q, want parent SELECT and INSERT only, no partition privilege, DELETE on the hours", got)
+			}
+			if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM pg_inherits WHERE inhparent = 'public.alert_transition_carries_r13'::regclass"); n < 14 {
+				t.Errorf("%d carry leaves, want the class's 13 months back and 3 ahead", n)
 			}
 		})
 	}

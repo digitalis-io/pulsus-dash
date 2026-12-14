@@ -370,9 +370,10 @@ type evalNode struct {
 	done   chan struct{}
 	cand   *leader.Candidate
 	once   sync.Once
+	stop   func() // shuts the leader down (also at the test's end)
 }
 
-func (e *henv) startEval(t *testing.T, src *evaltest.FakeSource) *evalNode {
+func (e *henv) startEval(t *testing.T, src *evaltest.FakeSource, wrap ...func(leader.FencedDB) leader.FencedDB) *evalNode {
 	t.Helper()
 	db, err := store.Open(itestCtx(t), e.tdb.AppURL, 8)
 	if err != nil {
@@ -386,12 +387,16 @@ func (e *henv) startEval(t *testing.T, src *evaltest.FakeSource) *evalNode {
 	l := lease.New(lease.FromDB(db), core.JobAlertingLeader, self.Instance, itestLease, lease.Options{Logger: e.logger})
 	ev := eval.New(eval.Options{DB: db, Source: src, Clock: e.clock.Now, Refresh: time.Second, Logger: e.logger})
 	n := &evalNode{done: make(chan struct{})}
-	n.cand = leader.New(leader.Deps{DB: db, Fenced: db, Lease: l, Org: e.org, Work: ev.Work, Self: self, Logger: e.logger})
+	var fenced leader.FencedDB = db
+	for _, w := range wrap {
+		fenced = w(fenced)
+	}
+	n.cand = leader.New(leader.Deps{DB: db, Fenced: fenced, Lease: l, Org: e.org, Work: ev.Work, Self: self, Logger: e.logger})
 	ctx, cancel := context.WithCancel(context.Background())
 	n.cancel = cancel
 	go ev.Run(ctx)
 	go func() { defer close(n.done); n.cand.Run(ctx) }()
-	t.Cleanup(func() {
+	n.stop = func() {
 		n.once.Do(func() {
 			sctx, scancel := context.WithTimeout(context.Background(), 2*time.Second)
 			_ = n.cand.Shutdown(sctx)
@@ -400,7 +405,8 @@ func (e *henv) startEval(t *testing.T, src *evaltest.FakeSource) *evalNode {
 			<-n.done
 			src.Release()
 		})
-	})
+	}
+	t.Cleanup(n.stop)
 	return n
 }
 

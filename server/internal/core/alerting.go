@@ -592,6 +592,11 @@ type InstanceRow struct {
 	EvalState    []byte
 	HistorySince time.Time
 	IdleSince    *time.Time
+	// HistoryVersion is the rule version of the instance's last History row or carry (0 = NULL:
+	// a row the previous release wrote, or none yet); CarrySince the time of its last state
+	// change or carry (nil = NULL), from which the next interval carry is due (#666 §4.1).
+	HistoryVersion int64
+	CarrySince     *time.Time
 }
 
 // TransitionRow is an alert_transitions row (class 13). Kind is state or flag; From is nil only
@@ -613,6 +618,41 @@ type TransitionRow struct {
 	Binding                 uuid.UUID
 	Labels                  []byte
 	DataStatus              string
+	// StateSince, FiredAt and ResolvedAt are the instance's values as the tick upserts them
+	// (#666): the state at a time reads them from the interval's opening row. The leader always
+	// writes StateSince; a human row leaves the three NULL.
+	StateSince          *time.Time
+	FiredAt, ResolvedAt *time.Time
+}
+
+// The reasons of a carry (#666 §4.1): a new rule version with no History row this tick, or the
+// carry interval since the episode start or the last carry.
+const (
+	CarryInterval = "interval"
+	CarryRule     = "rule"
+)
+
+// CarryRow is an alert_transition_carries row (#666 §4.1): a full snapshot of a live instance as
+// the tick upserts it, written so that every live interval has its opening row and its latest ack
+// evidence within the state-at lookback. The ack is copied from the instance row in SQL
+// (InsertCarries). No transition and no outbox event go with it.
+type CarryRow struct {
+	At          time.Time
+	ID          uuid.UUID
+	Rule        uuid.UUID
+	RuleVersion int64
+	LabelsHash  [8]byte
+	Reason      string
+	State       string
+	StateSince  time.Time
+	Flags       int16
+	DataStatus  string
+	ActiveAt    *time.Time
+	FiredAt     *time.Time
+	ResolvedAt  *time.Time
+	Severity    string
+	Labels      []byte
+	Binding     uuid.UUID
 }
 
 // EventRow is an alert_events outbox row: kind transition or flag, its ADR-0073 §4 key and its
@@ -635,6 +675,11 @@ type EvalBatch struct {
 	Transitions []TransitionRow
 	Events      []EventRow
 	Stats       []EvalStat
+	// Carries are written after the transitions (#666 §4.1); ReplayHours are the hours of the
+	// batch's ticks not yet recorded in this term: the store records those of the marks that
+	// moved in alert_replay_hours (and the organisation's coverage start once).
+	Carries     []CarryRow
+	ReplayHours []time.Time
 }
 
 // RuleReadFilter keeps the ids of the rules the caller may read (alert.rule.read, T16-036), in

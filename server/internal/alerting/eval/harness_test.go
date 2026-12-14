@@ -49,6 +49,8 @@ type fakeDB struct {
 	trans    map[uuid.UUID]core.TransitionRow
 	events   map[[32]byte]core.EventRow
 	stats    []core.EvalStat
+	carries  []core.CarryRow  // every carry applied, in order (#666)
+	hours    []time.Time      // every replay hour recorded, in order (#666)
 	batches  []core.EvalBatch // every applied batch
 	stamped  []int64          // the event ids each commit stamped visible
 	writes   []core.EvalBatch // every Write's batch, applied or not
@@ -365,6 +367,22 @@ func (x *fakeTx) WriteEvalBatch(ctx context.Context, b core.EvalBatch) ([]core.I
 		if moved[s.Rule] {
 			f.stats = append(f.stats, s)
 			applied.Stats = append(applied.Stats, s)
+		}
+	}
+	for _, c := range b.Carries {
+		if moved[c.Rule] {
+			f.carries = append(f.carries, c)
+			applied.Carries = append(applied.Carries, c)
+		}
+	}
+	// The store records the hours of the marks that moved (RecordReplayHours).
+	for _, h := range b.ReplayHours {
+		for _, m := range b.Marks {
+			if moved[m.Rule] && m.At.UTC().Truncate(time.Hour).Equal(h) {
+				f.hours = append(f.hours, h)
+				applied.ReplayHours = append(applied.ReplayHours, h)
+				break
+			}
 		}
 	}
 	f.batches = append(f.batches, applied)

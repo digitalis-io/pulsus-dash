@@ -640,3 +640,28 @@ func (l *Listener) Next(t testing.TB, wait time.Duration) string {
 	}
 	return n.Payload
 }
+
+// BoundQueryString runs a one-row text query in a transaction bound to org as store.Db.Tx binds it
+// (pulsus_bind_org: the organisation's retention classes and floors, the audit floor 13 months
+// back), and rolls it back (for tests outside the store package, which cannot use pgx).
+func BoundQueryString(t testing.TB, dsn string, org [16]byte, sql string, args ...any) string {
+	t.Helper()
+	conn, err := pgx.Connect(ctx(t), dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer func() { _ = conn.Close(context.Background()) }()
+	tx, err := conn.Begin(ctx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(ctx(t), "SELECT public.pulsus_bind_org($1::uuid, now() - interval '13 months')", uuidString(org)); err != nil {
+		t.Fatal(err)
+	}
+	var s string
+	if err := tx.QueryRow(ctx(t), sql, args...).Scan(&s); err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+	return s
+}

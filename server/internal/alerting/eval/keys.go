@@ -90,3 +90,8 @@ func marshalBody(r *Rule, placeholder bool, labels map[string]string, rec alertc
 		From: string(rec.From), To: string(rec.To), Flags: rec.Flags, Data: string(rec.Data),
 		T: tick.UTC().Format("2006-01-02T15:04:05.000Z"), Value: finite(value), Severity: string(r.Core.Severity), Notify: r.Notify})
 }
+
+// carryID is the deterministic id of a carry row (#666 §4.1): not yet implemented.
+func carryID(org core.OrgID, rule uuid.UUID, lh [8]byte, tickMs int64) uuid.UUID {
+	return uuid.Nil
+}

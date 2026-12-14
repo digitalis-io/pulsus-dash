@@ -255,3 +255,289 @@ func TestLabelsFollowVersion(t *testing.T) {
 		}
 	})
 }
+
+// tickAt sleeps (virtual time) to rule id's tick at and runs passes until it is committed.
+func (h *harness) tickAt(id uuid.UUID, at time.Time) {
+	h.t.Helper()
+	if d := time.Until(at); d > 0 {
+		time.Sleep(d)
+	}
+	h.until(time.Minute, "tick "+at.Format(time.RFC3339), func() bool { return h.committed(id, at) })
+}
+
+// carriesOf returns the carries of a rule's instance, in commit order.
+func (f *fakeDB) carriesOf(rule uuid.UUID, lh [8]byte) []core.CarryRow {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []core.CarryRow
+	for _, c := range f.carries {
+		if c.Rule == rule && c.LabelsHash == lh {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// TestCarryRows (#666 §4.1): a live instance gets an interval carry at its first checkpoint tick
+// at least 24 h after its episode start or last carry (flag rows do not move it), and a rule carry
+// at the first tick of a new rule version without a History row; a Normal instance never gets
+// one; a carry writes no transition and no event, and the restored instance of a previous-release
+// row (history_version NULL) gets a rule carry.
+func TestCarryRows(t *testing.T) {
+	const iv = 2 * time.Minute
+	a := hash8(keyhash.Labels(jobA))
+	type tickFn func(i int) (eval.Answer, error)
+	value := func(v float64) tickFn {
+		return func(int) (eval.Answer, error) { return eval.Answer{Series: []eval.Series{series(jobA, v)}}, nil }
+	}
+	run := func(t *testing.T, fn tickFn, ticks int, at func(db *fakeDB, h *harness, id uuid.UUID, i int)) (*fakeDB, uuid.UUID, []time.Time) {
+		db := newFakeDB()
+		spec := defaultSpec()
+		spec.Interval = "2m"
+		id := db.addRule(t, uuid.UUID{}, spec)
+		db.setMark(id, before(id, iv, time.Now()))
+		var mu sync.Mutex
+		cur := 0
+		src := &evaltest.FakeSource{Fn: func(*eval.Rule, time.Time) (eval.Answer, error) {
+			mu.Lock()
+			i := cur
+			mu.Unlock()
+			return fn(i)
+		}}
+		h := newHarness(t, db, src, eval.Options{Workers: 2})
+		t0 := grid(id, iv, time.Now().Add(time.Millisecond))
+		var ticks0 []time.Time
+		for i := range ticks {
+			mu.Lock()
+			cur = i
+			mu.Unlock()
+			if at != nil {
+				at(db, h, id, i)
+			}
+			tk := t0.Add(time.Duration(i) * iv)
+			h.tickAt(id, tk)
+			ticks0 = append(ticks0, tk)
+		}
+		return db, id, ticks0
+	}
+	noTransitionAt := func(t *testing.T, db *fakeDB, cs []core.CarryRow) {
+		t.Helper()
+		db.mu.Lock()
+		defer db.mu.Unlock()
+		for _, c := range cs {
+			for _, tr := range db.trans {
+				if tr.LabelsHash == c.LabelsHash && tr.At.Equal(c.At) {
+					t.Errorf("a transition at the carry's tick %v", c.At)
+				}
+			}
+			for _, b := range db.batches {
+				for _, cc := range b.Carries {
+					if cc.ID == c.ID && (len(b.Events) > 0 || len(b.Transitions) > 0) {
+						t.Errorf("the carry's batch at %v has %d events and %d transitions", c.At, len(b.Events), len(b.Transitions))
+					}
+				}
+			}
+		}
+	}
+	day := int(24 * time.Hour / iv)
+
+	t.Run("firing 25 h", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			db, id, ticks := run(t, value(1), day+day/24+1, nil)
+			cs := db.carriesOf(id, a)
+			if len(cs) != 1 {
+				t.Fatalf("%d carries, want 1", len(cs))
+			}
+			c := cs[0]
+			due := ticks[0].Add(24 * time.Hour)
+			if c.Reason != core.CarryInterval || c.At.Before(due) || c.At.Sub(due) >= 3*iv || c.State != "firing" || !c.StateSince.Equal(ticks[0]) ||
+				c.FiredAt == nil || !c.FiredAt.Equal(ticks[0]) || c.Binding != testBinding || c.RuleVersion != 1 || c.Severity != "SEV2" {
+				t.Errorf("carry %+v: want interval at the first checkpoint ≥ %v, firing since %v", c, due, ticks[0])
+			}
+			if want := carryID(id, a, c.At); c.ID != want {
+				t.Errorf("carry id %v, want %v", c.ID, want)
+			}
+			noTransitionAt(t, db, cs)
+			r, _, _ := db.instance(id, jobA, false)
+			if r.CarrySince == nil || !r.CarrySince.Equal(c.At) || r.HistoryVersion != 1 {
+				t.Errorf("instance carry_since %v history_version %d, want %v and 1", r.CarrySince, r.HistoryVersion, c.At)
+			}
+		})
+	})
+	t.Run("normal 25 h", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			db, id, _ := run(t, value(0), day+day/24+1, nil)
+			if cs := db.carriesOf(id, a); len(cs) != 0 {
+				t.Errorf("%d carries of a Normal instance, want 0", len(cs))
+			}
+		})
+	})
+	edit := func(at int, also func(db *fakeDB)) func(db *fakeDB, h *harness, id uuid.UUID, i int) {
+		return func(db *fakeDB, h *harness, id uuid.UUID, i int) {
+			if i != at {
+				return
+			}
+			s := defaultSpec()
+			s.Interval, s.Severity = "2m", "SEV1"
+			db.addRule(h.t, id, s)
+			if also != nil {
+				also(db)
+			}
+			if err := h.ev.Refresh(h.ctx); err != nil {
+				h.t.Fatal(err)
+			}
+		}
+	}
+	t.Run("version change firing", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			db, id, ticks := run(t, value(1), 6, edit(3, nil))
+			cs := db.carriesOf(id, a)
+			if len(cs) != 1 || cs[0].Reason != core.CarryRule || !cs[0].At.Equal(ticks[3]) || cs[0].RuleVersion != 2 || cs[0].Severity != "SEV1" ||
+				!cs[0].StateSince.Equal(ticks[0]) {
+				t.Fatalf("carries %+v, want one rule carry of version 2 at %v", cs, ticks[3])
+			}
+			noTransitionAt(t, db, cs)
+		})
+	})
+	t.Run("version change normal", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			db, id, _ := run(t, value(0), 6, edit(3, nil))
+			if cs := db.carriesOf(id, a); len(cs) != 0 {
+				t.Errorf("%d carries, want 0", len(cs))
+			}
+		})
+	})
+	t.Run("flag row and version change", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			// Tick 3 fails once (a data error flag row, still firing) in the new version's tick.
+			fn := func(i int) (eval.Answer, error) {
+				if i == 3 {
+					return failing()
+				}
+				return value(1)(i)
+			}
+			db, id, ticks := run(t, fn, 6, edit(3, nil))
+			if cs := db.carriesOf(id, a); len(cs) != 0 {
+				t.Errorf("carries %+v, want none (the flag row has the new version)", cs)
+			}
+			db.mu.Lock()
+			var flag bool
+			for _, tr := range db.trans {
+				flag = flag || (tr.At.Equal(ticks[3]) && tr.Kind == "flag" && tr.RuleVersion == 2)
+			}
+			db.mu.Unlock()
+			if !flag {
+				t.Error("no flag row of version 2 at tick 3")
+			}
+		})
+	})
+	t.Run("firing 50 h with hourly flag rows", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			perHour := int(time.Hour / iv)
+			fn := func(i int) (eval.Answer, error) {
+				if i > 0 && i%perHour == 0 {
+					return failing()
+				}
+				return value(1)(i)
+			}
+			db, id, ticks := run(t, fn, 2*day+2*perHour, nil)
+			cs := db.carriesOf(id, a)
+			if len(cs) != 2 {
+				t.Fatalf("%d carries, want 2", len(cs))
+			}
+			if d := cs[0].At.Sub(ticks[0]); cs[0].Reason != core.CarryInterval || d < 24*time.Hour || d >= 24*time.Hour+3*iv {
+				t.Errorf("first carry %v after the start, want the first checkpoint ≥ 24 h", d)
+			}
+			if d := cs[1].At.Sub(cs[0].At); cs[1].Reason != core.CarryInterval || d < 24*time.Hour || d >= 24*time.Hour+3*iv {
+				t.Errorf("second carry %v after the first, want the first checkpoint ≥ 24 h", d)
+			}
+			noTransitionAt(t, db, cs)
+		})
+	})
+	t.Run("restored NULL row", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			// The instance row as the previous release left it: history_version and carry_since
+			// NULL; a new term restores it.
+			db, id, ticks := run(t, value(1), 6, func(db *fakeDB, h *harness, id uuid.UUID, i int) {
+				if i != 3 {
+					return
+				}
+				db.mu.Lock()
+				k := core.InstanceKey{Rule: id, LabelsHash: a}
+				r := db.insts[k]
+				r.HistoryVersion, r.CarrySince = 0, nil
+				db.insts[k] = r
+				db.mu.Unlock()
+				db.setFence(2)
+			})
+			cs := db.carriesOf(id, a)
+			if len(cs) != 1 || cs[0].Reason != core.CarryRule || !cs[0].At.Equal(ticks[3]) {
+				t.Fatalf("carries %+v, want one rule carry at %v", cs, ticks[3])
+			}
+			if r, _, _ := db.instance(id, jobA, false); r.HistoryVersion != 1 || r.CarrySince == nil || !r.CarrySince.Equal(ticks[3]) {
+				t.Errorf("instance history_version %d carry_since %v, want 1 and %v", r.HistoryVersion, r.CarrySince, ticks[3])
+			}
+		})
+	})
+}
+
+// carryID is the carry id of §4.1: SHA-256 of "c1" ‖ org ‖ rule ‖ labels_hash ‖ tick (unix ms,
+// big-endian), the first 16 bytes as a UUIDv8.
+func carryID(rule uuid.UUID, lh [8]byte, tick time.Time) uuid.UUID {
+	return eval.CarryID(testOrg, rule, lh, tick.UnixMilli())
+}
+
+// TestRowTimers (#666 §4.1): every transition row carries the instance's state_since, fired_at and
+// resolved_at as the same tick upserts them (Pending, Firing, Resolved).
+func TestRowTimers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const iv = 30 * time.Second
+		db := newFakeDB()
+		spec := defaultSpec()
+		spec.For = "1m"
+		id := db.addRule(t, uuid.UUID{}, spec)
+		db.setMark(id, before(id, iv, time.Now()))
+		sc := &scripted{iv: iv, steps: []func() (eval.Answer, error){
+			answer(series(jobA, 1)), answer(series(jobA, 1)), answer(series(jobA, 1)), answer(series(jobA, 0)), answer(series(jobA, 0)),
+		}}
+		h := newHarness(t, db, &evaltest.FakeSource{Fn: sc.fn}, eval.Options{Workers: 2})
+		t0 := grid(id, iv, time.Now().Add(time.Millisecond))
+		for i := range 5 {
+			h.tickAt(id, t0.Add(time.Duration(i)*iv))
+		}
+		db.mu.Lock()
+		defer db.mu.Unlock()
+		seen := map[string]bool{}
+		for _, b := range db.batches {
+			for _, tr := range b.Transitions {
+				var up *core.InstanceRow
+				for i := range b.Upserts {
+					if b.Upserts[i].LabelsHash == tr.LabelsHash {
+						up = &b.Upserts[i]
+					}
+				}
+				if up == nil {
+					t.Fatalf("transition %s at %v without its upsert", tr.To, tr.At)
+				}
+				seen[tr.To] = true
+				if tr.StateSince == nil || !tr.StateSince.Equal(up.StateSince) || !eqTime(tr.FiredAt, up.FiredAt) || !eqTime(tr.ResolvedAt, up.ResolvedAt) ||
+					!eqTime(tr.ActiveAt, up.ActiveAt) {
+					t.Errorf("%s row timers since %v fired %v resolved %v, upserted %v %v %v", tr.To, tr.StateSince, tr.FiredAt, tr.ResolvedAt,
+						up.StateSince, up.FiredAt, up.ResolvedAt)
+				}
+			}
+		}
+		for _, s := range []string{"pending", "firing", "resolved"} {
+			if !seen[s] {
+				t.Errorf("no %s row", s)
+			}
+		}
+	})
+}
+
+func eqTime(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return a.Equal(*b)
+}

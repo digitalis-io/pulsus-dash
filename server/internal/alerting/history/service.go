@@ -63,6 +63,10 @@ type Service struct {
 	// afterAckWrite is a test hook run after an ack's SetAck statement (§4.1 step 5), the instance
 	// row locked.
 	afterAckWrite func()
+	// stateAtCap is the state-at window scan's row cap (0: StateAtMaxRows); stateAtHook a test
+	// hook told each state-at statement that reads rule rows and its rule ids.
+	stateAtCap  int
+	stateAtHook func(stmt string, rules []uuid.UUID)
 }
 
 var _ core.AlertHistory = (*Service)(nil)
