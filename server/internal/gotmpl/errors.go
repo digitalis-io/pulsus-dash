@@ -40,6 +40,9 @@ var messages = map[Code]string{
 	CodeDeadline:  "template time budget exceeded",
 }
 
+// Message is the fixed text of a code ("" for an unknown code): never data (#709).
+func Message(c Code) string { return messages[c] }
+
 // maxContext is the most bytes of template source an Error keeps.
 const maxContext = 80
 

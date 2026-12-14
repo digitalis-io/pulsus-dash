@@ -144,6 +144,16 @@ type RenderInput struct {
 	At          time.Time
 	// Library is the organisation's template library the overrides may call (#628); nil: none.
 	Library Library
+	// Diag, when set, is told of each override that failed and fell back to its default (the
+	// notification preview's diagnostics, #709); nil in the worker.
+	Diag func(SlotError)
+}
+
+// SlotError is one override's failure in a render (#709): the member (title or text), its code
+// and its position. It never carries the template source or a value.
+type SlotError struct {
+	Member, Code string
+	Line, Col    int
 }
 
 // RenderOutput is a render's finished outputs. Push is the push body (at most 178 characters,

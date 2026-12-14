@@ -211,7 +211,8 @@ func (r *job) renderDigest(ctx context.Context, policy redact.Policy, groupID st
 		if m.Digest != nil {
 			return RenderResult{}, nil, renderFailed // never nested
 		}
-		in := model.RenderInput{Kind: r.integ.Kind, N: &m, Receiver: r.cp.Name, ExternalURL: r.w.o.PublicURL, Overrides: tpl, Library: r.lib}
+		in := model.RenderInput{Kind: r.integ.Kind, N: &m, Receiver: r.cp.Name, ExternalURL: r.w.o.PublicURL, Overrides: tpl, Library: r.lib,
+			Diag: r.diag}
 		var out model.RenderOutput
 		var err error
 		if sr, ok := r.w.o.Templates.(SessionRenderer); ok {
@@ -245,7 +246,7 @@ func (r *job) renderDigest(ctx context.Context, policy redact.Policy, groupID st
 	}
 	dc := r.ctx(0)
 	dc.Ctx = ctx
-	pk, err := packDigest(ctx, r.nt, dc, policy, r.n, ms, groupID, single, 0)
+	pk, err := packDigest(ctx, r.nt, dc, policy, r.n, ms, groupID, single, r.digestFixed)
 	if err != nil {
 		var es *errSingle
 		if errors.As(err, &es) {
@@ -254,7 +255,8 @@ func (r *job) renderDigest(ctx context.Context, policy redact.Policy, groupID st
 		return RenderResult{}, nil, outcomeOf(err)
 	}
 	if len(pk.res.Body) > maxBody {
-		return RenderResult{}, nil, renderFailed
+		r.oversize = pk.res.Body
+		return RenderResult{}, nil, renderTooLarge
 	}
 	r.digestP = pk.p
 	r.digestAll = digestTop(r.n, ms[:pk.p]).Alerts
