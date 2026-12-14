@@ -155,9 +155,3 @@ SELECT greatest(0, coalesce((SELECT extract(epoch FROM now() - min(coalesce(e.vi
 -- passes null).
 -- name: DBNow :one
 SELECT coalesce(sqlc.narg(test_now)::timestamptz, now())::timestamptz AS now_at;
-
--- FirstTransitionAfter is the time of the organisation's first state transition after since
--- (the durable history), null for none: the N-1 check's "event right after the cursor".
--- name: FirstTransitionAfter :one
-SELECT min(x.at)::timestamptz AS at FROM alert_transitions x
-WHERE x.org_id = sqlc.arg(org_id) AND x.kind = 'state' AND x.at > sqlc.arg(since);

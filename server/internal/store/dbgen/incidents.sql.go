@@ -47,25 +47,6 @@ func (q *Queries) DeletePending(ctx context.Context, arg DeletePendingParams) er
 	return err
 }
 
-const firstTransitionAfter = `-- name: FirstTransitionAfter :one
-SELECT min(x.at)::timestamptz AS at FROM alert_transitions x
-WHERE x.org_id = $1 AND x.kind = 'state' AND x.at > $2
-`
-
-type FirstTransitionAfterParams struct {
-	OrgID pgtype.UUID
-	Since pgtype.Timestamptz
-}
-
-// FirstTransitionAfter is the time of the organisation's first state transition after since
-// (the durable history), null for none: the N-1 check's "event right after the cursor".
-func (q *Queries) FirstTransitionAfter(ctx context.Context, arg FirstTransitionAfterParams) (pgtype.Timestamptz, error) {
-	row := q.db.QueryRow(ctx, firstTransitionAfter, arg.OrgID, arg.Since)
-	var at pgtype.Timestamptz
-	err := row.Scan(&at)
-	return at, err
-}
-
 const groupEvents = `-- name: GroupEvents :many
 SELECT id, rule_id, labels_hash, body::text AS body FROM alert_events
 WHERE org_id = $1 AND id > $2 AND kind = 'transition' AND rule_id IS NOT NULL

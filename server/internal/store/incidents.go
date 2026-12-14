@@ -401,13 +401,3 @@ func (t *OrgTx) DBNow(ctx context.Context, testNow *time.Time) (time.Time, error
 	}
 	return v.Time, nil
 }
-
-// FirstTransitionAfter is the time of the organisation's first state transition after since in
-// the durable history (nil for none).
-func (t *OrgTx) FirstTransitionAfter(ctx context.Context, since time.Time) (*time.Time, error) {
-	v, err := t.q.FirstTransitionAfter(ctx, dbgen.FirstTransitionAfterParams{OrgID: pgUUID(t.org), Since: stamp(since)})
-	if err != nil {
-		return nil, fmt.Errorf("store: first transition: %w", err)
-	}
-	return stampPtr(v), nil
-}

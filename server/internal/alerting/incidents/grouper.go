@@ -30,9 +30,9 @@ const (
 	idleEvery = 5 * time.Second
 	// maxTitle is the longest incident title (incidents.title).
 	maxTitle = 200
-	// n1Stale is how long the grouper may go unvisited, its cursor as old, before the previous
-	// release's prune (7-day keep, cursor not honoured) may have deleted events it never read: the
-	// keep minus a day of margin (code review r1 #4).
+	// n1Stale is how long the grouper may go unvisited before a previous release's prune (7-day
+	// keep, cursor not honoured) may have deleted events it never read: the keep minus a day of
+	// margin (code review r1 #4, r3).
 	n1Stale = 6 * 24 * time.Hour
 )
 
@@ -254,7 +254,7 @@ func (g *Grouper) visit(ctx context.Context, tx *store.OrgTx, fence core.Fence) 
 		return v, err
 	} else if lost != nil {
 		g.log.Error("alerting_incident_grouper_pruned", "org", tx.OrgID().String(), "reason",
-			"events after the cursor are gone from the outbox (pruned while the grouper did not run)", "after_id", st.AfterID)
+			"the grouper did not run for more than 6 days: a previous release's prune may have deleted events it never read", "after_id", st.AfterID)
 		st.FailedAt = lost
 		return g.recover(ctx, tx, fence, st)
 	}
@@ -371,40 +371,22 @@ func (g *Grouper) dbNow(ctx context.Context, tx *store.OrgTx) (time.Time, error)
 	return tx.DBNow(ctx, test)
 }
 
-// prunedUnread is the N-1 check (code review r1 #4, r2): when the grouper last visited, and last
-// read an event, more than n1Stale ago (Postgres time), a previous release leading meanwhile may
-// have pruned events it never read. The reference is the cursor's event time, or the grouper's
-// first visit (created_at) when it has read none yet. The events are gone when the durable history
-// (alert_transitions) holds a transition after the reference that comes before the event right
-// after the cursor (or there is none). It returns the Postgres time to mark the grouper failed at,
-// nil when nothing is lost.
+// prunedUnread is the N-1 check (code review r1 #4, r3): every visit of a running grouper writes
+// updated_at (empty and idle ones included), so a last visit more than n1Stale ago (Postgres time)
+// means this release's grouper did not run for that long, the time a previous release's prune
+// (7-day keep, cursor not honoured) needs to delete events it never read. The check is time-
+// independent and conservative: whatever the cursor and the event times say, the grouper is then
+// marked failed and recovers. It returns the Postgres time to mark it failed at, nil otherwise.
 func (g *Grouper) prunedUnread(ctx context.Context, tx *store.OrgTx, st store.GrouperState) (*time.Time, error) {
-	ref := st.CreatedAt
-	if st.CursorAt != nil {
-		ref = *st.CursorAt
-	}
-	if ref.IsZero() || st.UpdatedAt.IsZero() {
+	if st.UpdatedAt.IsZero() {
 		return nil, nil
 	}
 	now, err := g.dbNow(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
-	if now.Sub(ref) < n1Stale || now.Sub(st.UpdatedAt) < n1Stale {
+	if now.Sub(st.UpdatedAt) < n1Stale {
 		return nil, nil
-	}
-	first, err := tx.FirstTransitionAfter(ctx, ref)
-	if err != nil || first == nil {
-		return nil, err
-	}
-	next, err := tx.GroupEvents(ctx, st.AfterID, 1)
-	if err != nil {
-		return nil, err
-	}
-	if len(next) == 1 {
-		if e, err := parse(next[0].ID, next[0].Rule, next[0].LabelsHash, next[0].Body); err == nil && !e.At.After(*first) {
-			return nil, nil
-		}
 	}
 	return &now, nil
 }
