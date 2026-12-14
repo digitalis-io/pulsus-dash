@@ -201,6 +201,8 @@ export interface LineAxesInput {
   readonly cssW: number;
   readonly cssH: number;
   readonly eventBand: number;
+  /** A line's alert lanes' band under the plot (#526 part B, `laneBandOf`). */
+  readonly laneBand: number;
   readonly pin: ValueRange | null;
   readonly fit: TimeWindow | undefined;
   readonly window: TimeWindow;
@@ -263,7 +265,7 @@ export function lineAxes(a: LineAxesInput, st: StackedFrame): LineAxes | null {
   // Each axis in its own unit (ADR-0071, #421): the primary one's, the right one's.
   const unit = primaryRight ? a.rightUnit : a.unit;
   const base = tickBase(unit);
-  const height = layoutPlot('line', a.cssW, a.cssH, 0, topBand).height;
+  const height = layoutPlot('line', a.cssW, a.cssH, 0, topBand, a.laneBand).height;
   const shown = visible(primarySpec);
 
   // The primary axis: its model (data ticks and their scale positions) or today's ticks.
@@ -306,7 +308,7 @@ export function lineAxes(a: LineAxesInput, st: StackedFrame): LineAxes | null {
     held = lt.held;
   }
   const leftW = primaryRight || !shown ? 0 : labelW;
-  const plot0 = layoutPlot('line', a.cssW, a.cssH, leftW, topBand);
+  const plot0 = layoutPlot('line', a.cssW, a.cssH, leftW, topBand, a.laneBand);
   let plot: PlotRect = { ...plot0, width: Math.max(plot0.width - rightTake, 0) };
 
   // The second axis: its own ticks over its group's data; the plot gives up its band.

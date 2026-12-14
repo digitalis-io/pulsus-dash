@@ -45,7 +45,8 @@ export type GalleryId =
   | 'line-colour-value-log'
   | 'line-colour-thresholds'
   | 'line-colour-thresholds-fill'
-  | 'line-colour-forced';
+  | 'line-colour-forced'
+  | 'line-alerts';
 export interface GalleryEntry {
   readonly id: GalleryId;
   readonly spec: VisSpec;
@@ -690,5 +691,35 @@ export function galleryEntries(w: TimeWindow, seed?: number): GalleryEntry[] {
       },
       data: lines(31, 1, 240, 'node_cpu_patterned', 0.78, 0.2),
     },
+    alertsEntry(win, lines(32, 3, 240, 'checkout_latency_seconds', 1.1, 0.5)),
   ];
+}
+
+/**
+ * `line-alerts` (#526 part B, T27-013 (b), (c), T27-009 (c)): a board panel's alerts as the renderer
+ * draws them: a degraded firing tint over 20–35 % of the window and a failing one from 70 % to the
+ * right edge, a watch range area over 0.8–1.4 s, three lanes reserved under the plot, and the
+ * first series a problem series stroked last.
+ */
+function alertsEntry(w: TimeWindow, data: FrameData): GalleryEntry {
+  const at = (f: number): number => w.fromMs + f * (w.toMs - w.fromMs);
+  const first = data.kind === 'series' ? data.series[0]?.key : undefined;
+  return {
+    id: 'line-alerts',
+    spec: {
+      kind: 'line',
+      title: t('gallery.lineAlerts'),
+      unit: { kind: 'time', base: 's' },
+      alerts: {
+        tint: [
+          { fromMs: at(0.2), toMs: at(0.35), state: 'degraded' },
+          { fromMs: at(0.7), toMs: null, state: 'failing' },
+        ],
+        areas: [{ lo: 0.8, hi: 1.4, state: 'watch' }],
+        laneRows: 3,
+        problem: first === undefined ? [] : [first],
+      },
+    },
+    data,
+  };
 }

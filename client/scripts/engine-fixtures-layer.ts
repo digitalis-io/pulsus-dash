@@ -55,6 +55,7 @@ interface LayerCase {
     valueRange?: Span2;
     area?: boolean;
     style?: unknown;
+    alerts?: unknown;
   };
   series: readonly Series[];
   events: Marker[];
@@ -176,6 +177,8 @@ function frameOf(s: Sources, c: LayerCase, win: Window, w: number, h: number, dp
   const plot = summary.plot;
   const labelW = m['labelW'] as number;
   const eventBand = s.eventBandOf('line', c.events);
+  // A board panel's alert lanes' band under the plot (#526 part B); written only when there is one.
+  const laneBand = s.laneBandOf(c.spec);
   // The data as drawn (#405, T27-004): a stacked series' tops.
   const drawn = s.stackedOf(c.series.slice(0, s.MAX_SERIES), s.styleOf(c.spec)).series;
   const stats = s.lineStats(drawn);
@@ -246,7 +249,8 @@ function frameOf(s: Sources, c: LayerCase, win: Window, w: number, h: number, dp
     domain,
     labelW,
     eventBand,
-    layoutPlot: s.layoutPlot('line', w, h, labelW, eventBand),
+    ...(laneBand === 0 ? {} : { laneBand }),
+    layoutPlot: s.layoutPlot('line', w, h, labelW, eventBand, laneBand),
     axisIn,
     // A percent stack's axis unit (T27-004); absent = the spec's.
     ...(axisUnit === c.spec.unit ? {} : { axisUnit }),
@@ -350,6 +354,8 @@ export function layerRows(
     fromGallery('line-colour-thresholds'),
     fromGallery('line-colour-thresholds-fill'),
     fromGallery('line-colour-forced'),
+    // #526 part B (T27-013 (b), (c), T27-009 (c)): a board panel's alerts.
+    fromGallery('line-alerts'),
     {
       id: 'thresholds-mixed',
       // Above, below and inside the data, a NaN (null on the wire), and 10 lines (8 kept: the 9th

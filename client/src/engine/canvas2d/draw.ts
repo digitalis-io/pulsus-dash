@@ -79,7 +79,16 @@ import { fillBar } from './barFill';
 import { bucketScale, type BucketScale } from './bucketScale';
 import { bucketEnd, columnCount, lineColumns, mergeBuckets, type Column } from './columns';
 import type { Ctx2D } from './ctx';
-import { AXIS_FONT, LABEL_HEIGHT, layoutPlot, SPARK_MIN_H, STAT_FONT, STAT_HEAD } from './layout';
+import {
+  AXIS_FONT,
+  LABEL_HEIGHT,
+  laneBandOf,
+  layoutPlot,
+  SPARK_MIN_H,
+  STAT_FONT,
+  STAT_HEAD,
+} from './layout';
+import { drawAlertUnder } from './alertUnder';
 import { rampIndex, seriesColourIndex, withAlpha, type ThemeColours } from './palette';
 import {
   barStats,
@@ -484,7 +493,10 @@ function axisTexts(
   return { texts: plain.map((text) => ({ text, chip: false })), width, held: false };
 }
 
-/** Value labels (and grid lines when `grid`), then the time axis along the plot bottom. */
+/**
+ * Value labels (and grid lines when `grid`), then the time axis along the plot bottom (under a
+ * line's alert lanes' band, #526 part B).
+ */
 export function drawAxes(
   i: LayerInput,
   plot: PlotRect,
@@ -510,7 +522,8 @@ export function drawAxes(
     measure: (s) => ctx.measureText(s).width,
     minGapPx: space['2'],
   });
-  const bottom = plot.y + plot.height;
+  // A line's alert lanes take their band between the plot and the ticks (#526 part B).
+  const bottom = plot.y + plot.height + laneBandOf(i.spec);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
   for (const t of ticks) {
@@ -672,7 +685,7 @@ interface ValueAxis {
 
 /** The value axis of line and bars: auto from the data, or the manual range (#93). */
 function valueAxis(i: LayerInput, dataMin: number, dataMax: number, unit: Unit): ValueAxis {
-  const height = layoutPlot(i.spec.kind, i.cssW, i.cssH, 0, bandOf(i)).height;
+  const height = layoutPlot(i.spec.kind, i.cssW, i.cssH, 0, bandOf(i), laneBandOf(i.spec)).height;
   const base = tickBase(unit);
   const r = i.valueRange;
   let ticks: readonly number[];
@@ -689,7 +702,7 @@ function valueAxis(i: LayerInput, dataMin: number, dataMax: number, unit: Unit):
     domain = { min: vt.min, max: vt.max };
   }
   const { texts, width, held } = axisTexts(i, ticks, unit);
-  const plot = layoutPlot(i.spec.kind, i.cssW, i.cssH, width, bandOf(i));
+  const plot = layoutPlot(i.spec.kind, i.cssW, i.cssH, width, bandOf(i), laneBandOf(i.spec));
   // Today's arithmetic while the span is finite; halved when it overflows (#97 plan §4.4).
   const y = (v: number): number => tickY(v, domain.min, domain.max, plot.y, plot.height);
   const labels = ticks.map((t, k) => ({
@@ -738,6 +751,7 @@ function lineModel(i: LayerInput, series: readonly SeriesFrame[]) {
     cssW: i.cssW,
     cssH: i.cssH,
     eventBand: bandOf(i),
+    laneBand: laneBandOf(i.spec),
     pin: i.valueRange,
     fit: i.data.kind === 'series' ? i.data.fit : undefined,
     window: i.window,
@@ -785,7 +799,7 @@ function lineModel(i: LayerInput, series: readonly SeriesFrame[]) {
 
 /** The auto value domain of a line layer whose axis is pinned (`valueAxis` without the pin). */
 function autoDomain(i: LayerInput, dataMin: number, dataMax: number, unit: Unit): ValueRange {
-  const height = layoutPlot(i.spec.kind, i.cssW, i.cssH, 0, bandOf(i)).height;
+  const height = layoutPlot(i.spec.kind, i.cssW, i.cssH, 0, bandOf(i), laneBandOf(i.spec)).height;
   const vt = valueTicks(Math.min(0, dataMin), dataMax, height, LABEL_HEIGHT, tickBase(unit));
   return { min: vt.min, max: vt.max };
 }
@@ -812,7 +826,14 @@ export function lineAutoDomain(a: AutoDomainInput): ValueRange | null {
   const stats = lineStats(st.series, data.fit);
   if (stats.min === null || stats.max === null) return null;
   const w = negatedExtent(withThresholds(stats.min, stats.max, thresholdsOf(spec)), styleOf(spec));
-  const height = layoutPlot('line', a.cssW, a.cssH, 0, eventBandOf('line', a.events)).height;
+  const height = layoutPlot(
+    'line',
+    a.cssW,
+    a.cssH,
+    0,
+    eventBandOf('line', a.events),
+    laneBandOf(spec),
+  ).height;
   if (!(height > 0)) return null;
   const unit = axisUnitOf(spec);
   const vt = valueTicks(Math.min(0, w.min), w.max, height, LABEL_HEIGHT, tickBase(unit));
@@ -886,6 +907,12 @@ function drawLine(i0: LayerInput, series: readonly SeriesFrame[]): LayerModel {
     // Nothing dims without a plot (ADR-0032): the scratch goes too.
     releaseScratch(i.scratch);
     return model(base);
+  }
+  // A board panel's alerts behind the series (#526 part B §3.2, T27-013 (b), (c)): the range areas
+  // and the firing tint, before the grid and the marks, as the engine's under-series shapes.
+  const alerts = i.spec.kind === 'line' ? i.spec.alerts : undefined;
+  if (alerts !== undefined) {
+    drawAlertUnder(i.ctx, i.colours.state, plot, i.window, ax?.yData ?? y, alerts);
   }
   drawAxes(i, plot, labels, true);
   if (ax !== undefined) drawAxisExtras(i.ctx, plot, ax, i.colours.axisText);
@@ -1064,20 +1091,20 @@ function drawLine(i0: LayerInput, series: readonly SeriesFrame[]): LayerModel {
       dimAlpha,
     );
   }
+  const draw = (s: SeriesFrame, colour: string, width: number, banded = true): void => {
+    const cols = lineColumns(s.timestamps, s.values, i.window, plot);
+    const strokeIn = (c: string | CanvasGradient): void => {
+      drawLineSeries(i.ctx, cols, plot, y, c, width);
+      // On to the samples past the edges (clipped): a point gliding in enters along its segment.
+      drawEdgeSegments(i.ctx, s, i.window, plot, y, c, width);
+    };
+    // T30-004: the series' colour source (never the focus underlay's).
+    if (coloured && banded)
+      strokeColoured(i.ctx, colouring, plot, colour, i.colours.state, strokeIn);
+    else strokeBanded(i.ctx, banded ? bands : null, plot, colour, i.colours.state, strokeIn);
+  };
   clipped(i, plot, () => {
     if (styled) return;
-    const draw = (s: SeriesFrame, colour: string, width: number, banded = true): void => {
-      const cols = lineColumns(s.timestamps, s.values, i.window, plot);
-      const strokeIn = (c: string | CanvasGradient): void => {
-        drawLineSeries(i.ctx, cols, plot, y, c, width);
-        // On to the samples past the edges (clipped): a point gliding in enters along its segment.
-        drawEdgeSegments(i.ctx, s, i.window, plot, y, c, width);
-      };
-      // T30-004: the series' colour source (never the focus underlay's).
-      if (coloured && banded)
-        strokeColoured(i.ctx, colouring, plot, colour, i.colours.state, strokeIn);
-      else strokeBanded(i.ctx, banded ? bands : null, plot, colour, i.colours.state, strokeIn);
-    };
     if (lit === null) {
       for (const s of shown) draw(s, colourOf(s), lw);
       return;
@@ -1101,14 +1128,48 @@ function drawLine(i0: LayerInput, series: readonly SeriesFrame[]): LayerModel {
     }
   });
   // T27-001: a solid line's points, over its strokes.
-  if (!styled && drawOf(style).points !== 'never') {
+  const points = (frame: StackedFrame, alphaOf: (s: SeriesFrame) => number): void => {
     if (strips === null) {
-      styledMarks(i, plot, axis.domain, st, colourOf, dimOf, POINTS_ONLY);
+      styledMarks(i, plot, axis.domain, frame, colourOf, alphaOf, POINTS_ONLY);
     } else {
       for (const k of strips) {
         inBand(i.ctx, plot, k.band, () => {
-          styledMarks(i, plot, axis.domain, st, () => k.colour, dimOf, POINTS_ONLY);
+          styledMarks(i, plot, axis.domain, frame, () => k.colour, alphaOf, POINTS_ONLY);
         });
+      }
+    }
+  };
+  if (!styled && drawOf(style).points !== 'never') points(st, dimOf);
+  // T27-009 (c), #526 part B §3.2: the problem series stroked again over every other series, on
+  // their drawn geometry (stack tops, their own style and points), unless a selection or a hover
+  // emphasises; no fill is drawn again.
+  const problem = alerts?.problem ?? [];
+  if (problem.length > 0 && lit === null && !sweeping) {
+    const keys = new Set(problem);
+    const idx = st.series.flatMap((s, k) => (keys.has(s.key) ? [k] : []));
+    if (idx.length > 0) {
+      const pick = <T>(xs: readonly T[], none: T): T[] => idx.map((k) => xs[k] ?? none);
+      const sub: StackedFrame = {
+        ...st,
+        series: idx.flatMap((k) => st.series[k] ?? []),
+        bases: pick(st.bases, null),
+        raw: pick(st.raw, new Float64Array(0)),
+      };
+      const full = (): number => 1;
+      if (styled) {
+        if (strips === null) styledMarks(i, plot, axis.domain, sub, colourOf, full, ALL_PARTS);
+        else {
+          for (const k of strips) {
+            inBand(i.ctx, plot, k.band, () => {
+              styledMarks(i, plot, axis.domain, sub, () => k.colour, full, ALL_PARTS);
+            });
+          }
+        }
+      } else {
+        clipped(i, plot, () => {
+          for (const s of sub.series) draw(s, colourOf(s), lw);
+        });
+        if (drawOf(style).points !== 'never') points(sub, full);
       }
     }
   }

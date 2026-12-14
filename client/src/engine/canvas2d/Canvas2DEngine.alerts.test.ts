@@ -4,7 +4,7 @@
 // fills, the stack and the first strokes unchanged), never under a hover emphasis.
 import { describe, expect, it } from 'vitest';
 import { opacity } from '../../styles/tokens';
-import type { AlertPaint, LineStyle, VisSpec } from '../api';
+import type { AlertPaint, VisSpec } from '../api';
 import { harness, seriesData, seriesFrame } from '../../test/engineHarness';
 import type { RecordedOp } from '../../test/recordingContext';
 import { Canvas2DEngine } from './Canvas2DEngine';
@@ -38,8 +38,13 @@ function ops(spec: VisSpec, emphasis: string | null = null): RecordedOp[] {
   h.frame.setData(DATA);
   h.frame.setTimeWindow({ fromMs: 0, toMs: 60_000 });
   h.frame.resize(400, 200, 1);
-  if (emphasis !== null) h.frame.setEmphasis?.(emphasis);
   h.flush();
+  if (emphasis !== null) {
+    // The emphasised frame alone.
+    h.layer().clearOps();
+    h.frame.setEmphasis?.(emphasis);
+    h.flush();
+  }
   return [...h.layer().ops];
 }
 
@@ -98,7 +103,7 @@ describe('problem pass', () => {
       '(c) a per-series stack group',
       {
         style: { fill: { opacity: 40, gradient: 'none' }, stack: { mode: 'normal', group: 'A' } },
-        seriesStyle: { [K[1]]: { stack: { mode: 'normal', group: 'B' } } as Partial<LineStyle> },
+        seriesStyle: { [K[1]]: { stack: { mode: 'normal', group: 'B' } } },
       },
     ],
   ];
