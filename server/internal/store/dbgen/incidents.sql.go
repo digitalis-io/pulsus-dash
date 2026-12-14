@@ -11,6 +11,43 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const ackIncident = `-- name: AckIncident :exec
+UPDATE incidents SET acked_at = $1, acked_by = $2 WHERE org_id = $3 AND id = $4
+`
+
+type AckIncidentParams struct {
+	At    pgtype.Timestamptz
+	Actor pgtype.UUID
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+func (q *Queries) AckIncident(ctx context.Context, arg AckIncidentParams) error {
+	_, err := q.db.Exec(ctx, ackIncident,
+		arg.At,
+		arg.Actor,
+		arg.OrgID,
+		arg.ID,
+	)
+	return err
+}
+
+const clearIncidentAcks = `-- name: ClearIncidentAcks :exec
+UPDATE incidents SET acked_at = NULL, acked_by = NULL
+WHERE org_id = $1 AND id = ANY($2::uuid[]) AND acked_at IS NOT NULL
+`
+
+type ClearIncidentAcksParams struct {
+	OrgID pgtype.UUID
+	Ids   []pgtype.UUID
+}
+
+// ClearIncidentAcks clears the ack of the incidents the grouper reopened (#695 §4.4).
+func (q *Queries) ClearIncidentAcks(ctx context.Context, arg ClearIncidentAcksParams) error {
+	_, err := q.db.Exec(ctx, clearIncidentAcks, arg.OrgID, arg.Ids)
+	return err
+}
+
 const clearInstanceIncidents = `-- name: ClearInstanceIncidents :exec
 UPDATE alert_instances i SET incident_id = NULL
 FROM ROWS FROM (
@@ -241,6 +278,209 @@ func (q *Queries) GrouperState(ctx context.Context, orgID pgtype.UUID) ([]Groupe
 	return items, nil
 }
 
+const grouperStateShare = `-- name: GrouperStateShare :many
+SELECT 1::int AS one FROM incident_grouper_state WHERE org_id = $1 FOR SHARE
+`
+
+// GrouperStateShare takes the grouper's state row FOR SHARE (a human resolve, #695 §4.3): it waits
+// for a grouper visit in flight, and a later visit waits for the resolve. No row: no grouper.
+func (q *Queries) GrouperStateShare(ctx context.Context, orgID pgtype.UUID) ([]int32, error) {
+	rows, err := q.db.Query(ctx, grouperStateShare, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int32
+	for rows.Next() {
+		var one int32
+		if err := rows.Scan(&one); err != nil {
+			return nil, err
+		}
+		items = append(items, one)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const incidentByNumber = `-- name: IncidentByNumber :many
+SELECT id, number, status, resolved_by, acked_at, acked_by, unacked_at FROM incidents
+WHERE org_id = $1 AND number = $2
+`
+
+type IncidentByNumberParams struct {
+	OrgID  pgtype.UUID
+	Number int64
+}
+
+type IncidentByNumberRow struct {
+	ID         pgtype.UUID
+	Number     int64
+	Status     string
+	ResolvedBy pgtype.UUID
+	AckedAt    pgtype.Timestamptz
+	AckedBy    pgtype.UUID
+	UnackedAt  pgtype.Timestamptz
+}
+
+func (q *Queries) IncidentByNumber(ctx context.Context, arg IncidentByNumberParams) ([]IncidentByNumberRow, error) {
+	rows, err := q.db.Query(ctx, incidentByNumber, arg.OrgID, arg.Number)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []IncidentByNumberRow
+	for rows.Next() {
+		var i IncidentByNumberRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Status,
+			&i.ResolvedBy,
+			&i.AckedAt,
+			&i.AckedBy,
+			&i.UnackedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const incidentByNumberForUpdate = `-- name: IncidentByNumberForUpdate :many
+SELECT id, number, status, resolved_by, acked_at, acked_by, unacked_at FROM incidents
+WHERE org_id = $1 AND number = $2 FOR UPDATE
+`
+
+type IncidentByNumberForUpdateParams struct {
+	OrgID  pgtype.UUID
+	Number int64
+}
+
+type IncidentByNumberForUpdateRow struct {
+	ID         pgtype.UUID
+	Number     int64
+	Status     string
+	ResolvedBy pgtype.UUID
+	AckedAt    pgtype.Timestamptz
+	AckedBy    pgtype.UUID
+	UnackedAt  pgtype.Timestamptz
+}
+
+// IncidentByNumberForUpdate is IncidentByNumber locking the row to COMMIT (a human write).
+func (q *Queries) IncidentByNumberForUpdate(ctx context.Context, arg IncidentByNumberForUpdateParams) ([]IncidentByNumberForUpdateRow, error) {
+	rows, err := q.db.Query(ctx, incidentByNumberForUpdate, arg.OrgID, arg.Number)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []IncidentByNumberForUpdateRow
+	for rows.Next() {
+		var i IncidentByNumberForUpdateRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Status,
+			&i.ResolvedBy,
+			&i.AckedAt,
+			&i.AckedBy,
+			&i.UnackedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const incidentFactMembers = `-- name: IncidentFactMembers :many
+SELECT a.incident_id, a.rule_id, a.labels_hash, coalesce(a.entity_key, '')::text AS entity, a.joined_at, a.last_enter_at, a.active, a.left_at,
+  a.sticky, r.uid, r.title, r.owner_team_id, (r.deleted_at IS NOT NULL)::boolean AS deleted,
+  coalesce(v.spec->>'severity', '')::text AS severity, coalesce(v.spec->>'ownerTeam', '')::text AS spec_team,
+  coalesce(n.state, 'normal')::text AS state, coalesce(n.labels::text, '')::text AS labels
+FROM incident_alerts a
+JOIN alert_rules r ON r.org_id = a.org_id AND r.id = a.rule_id
+JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+LEFT JOIN alert_instances n ON n.org_id = a.org_id AND n.rule_id = a.rule_id AND n.labels_hash = a.labels_hash
+WHERE a.org_id = $1 AND r.org_id = $1 AND v.org_id = $1
+  AND a.incident_id = ANY($2::uuid[])
+ORDER BY a.incident_id, a.joined_at, a.rule_id, a.labels_hash
+`
+
+type IncidentFactMembersParams struct {
+	OrgID pgtype.UUID
+	Ids   []pgtype.UUID
+}
+
+type IncidentFactMembersRow struct {
+	IncidentID  pgtype.UUID
+	RuleID      pgtype.UUID
+	LabelsHash  []byte
+	Entity      string
+	JoinedAt    pgtype.Timestamptz
+	LastEnterAt pgtype.Timestamptz
+	Active      bool
+	LeftAt      pgtype.Timestamptz
+	Sticky      bool
+	Uid         string
+	Title       string
+	OwnerTeamID pgtype.UUID
+	Deleted     bool
+	Severity    string
+	SpecTeam    string
+	State       string
+	Labels      string
+}
+
+// IncidentFactMembers is every member of the incidents ids with its rule (uid, title, owner team,
+// head severity and owner team, deleted) and its instance's state and labels (normal and none
+// without an instance row), in (incident, joined_at, rule, labels_hash) order.
+func (q *Queries) IncidentFactMembers(ctx context.Context, arg IncidentFactMembersParams) ([]IncidentFactMembersRow, error) {
+	rows, err := q.db.Query(ctx, incidentFactMembers, arg.OrgID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []IncidentFactMembersRow
+	for rows.Next() {
+		var i IncidentFactMembersRow
+		if err := rows.Scan(
+			&i.IncidentID,
+			&i.RuleID,
+			&i.LabelsHash,
+			&i.Entity,
+			&i.JoinedAt,
+			&i.LastEnterAt,
+			&i.Active,
+			&i.LeftAt,
+			&i.Sticky,
+			&i.Uid,
+			&i.Title,
+			&i.OwnerTeamID,
+			&i.Deleted,
+			&i.Severity,
+			&i.SpecTeam,
+			&i.State,
+			&i.Labels,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const incidentHistory = `-- name: IncidentHistory :many
 SELECT i.id, i.number, i.opened_at, i.resolved_at,
   ARRAY(SELECT DISTINCT a2.entity_key FROM incident_alerts a2 WHERE a2.org_id = i.org_id
@@ -303,6 +543,354 @@ func (q *Queries) IncidentHistory(ctx context.Context, arg IncidentHistoryParams
 	return items, nil
 }
 
+const incidentLaneNotifications = `-- name: IncidentLaneNotifications :many
+SELECT m.ord::bigint AS ord, n.at, n.sent_as, j.integration_kind, j.outcome
+FROM ROWS FROM (unnest($1::uuid[]), unnest($2::bytea[])) WITH ORDINALITY AS m(rule_id, labels_hash, ord)
+CROSS JOIN LATERAL (
+  SELECT x.org_id, x.at, x.job_id, x.sent_as FROM alert_notifications x
+  WHERE x.org_id = $3 AND x.rule_id = m.rule_id AND x.labels_hash = m.labels_hash
+    AND x.at >= $4 AND x.at < $5
+  ORDER BY x.at, x.job_id LIMIT 201) n
+CROSS JOIN LATERAL (SELECT l.integration_kind, l.outcome FROM notification_job_log l
+  WHERE l.org_id = n.org_id AND l.at = n.at AND l.job_id = n.job_id LIMIT 1) j
+ORDER BY m.ord, n.at
+`
+
+type IncidentLaneNotificationsParams struct {
+	RuleIds      []pgtype.UUID
+	LabelsHashes [][]byte
+	OrgID        pgtype.UUID
+	FromAt       pgtype.Timestamptz
+	ToAt         pgtype.Timestamptz
+}
+
+type IncidentLaneNotificationsRow struct {
+	Ord             int64
+	At              pgtype.Timestamptz
+	SentAs          string
+	IntegrationKind string
+	Outcome         string
+}
+
+// IncidentLaneNotifications is each member's alert notifications in [from_at, to_at), oldest
+// first, at most 201 (more: truncated), with their job's integration kind and outcome.
+func (q *Queries) IncidentLaneNotifications(ctx context.Context, arg IncidentLaneNotificationsParams) ([]IncidentLaneNotificationsRow, error) {
+	rows, err := q.db.Query(ctx, incidentLaneNotifications,
+		arg.RuleIds,
+		arg.LabelsHashes,
+		arg.OrgID,
+		arg.FromAt,
+		arg.ToAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []IncidentLaneNotificationsRow
+	for rows.Next() {
+		var i IncidentLaneNotificationsRow
+		if err := rows.Scan(
+			&i.Ord,
+			&i.At,
+			&i.SentAs,
+			&i.IntegrationKind,
+			&i.Outcome,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const incidentLaneTransitions = `-- name: IncidentLaneTransitions :many
+SELECT m.ord::bigint AS ord, x.at, x.kind, x.to_state, x.flags_after, x.before
+FROM ROWS FROM (unnest($1::uuid[]), unnest($2::bytea[])) WITH ORDINALITY AS m(rule_id, labels_hash, ord)
+CROSS JOIN LATERAL (
+  SELECT b.at, b.kind, b.to_state, b.flags_after, true AS before FROM (
+    SELECT t.at, t.kind, t.to_state, t.flags_after FROM alert_transitions t
+    WHERE t.org_id = $3 AND t.rule_id = m.rule_id AND t.labels_hash = m.labels_hash AND t.kind = 'state'
+      AND t.at < $4
+    ORDER BY t.at DESC, t.id DESC LIMIT 1) b
+  UNION ALL
+  SELECT w.at, w.kind, w.to_state, w.flags_after, false AS before FROM (
+    SELECT t.at, t.id, t.kind, t.to_state, t.flags_after FROM alert_transitions t
+    WHERE t.org_id = $3 AND t.rule_id = m.rule_id AND t.labels_hash = m.labels_hash
+      AND t.at >= $4 AND t.at < $5
+      AND (t.kind = 'state' OR (t.actor_kind IS NOT NULL AND (t.flags_before # t.flags_after) & 1 <> 0))
+    ORDER BY t.at, t.id LIMIT 501) w
+) x
+ORDER BY m.ord, x.before DESC, x.at
+`
+
+type IncidentLaneTransitionsParams struct {
+	RuleIds      []pgtype.UUID
+	LabelsHashes [][]byte
+	OrgID        pgtype.UUID
+	FromAt       pgtype.Timestamptz
+	ToAt         pgtype.Timestamptz
+}
+
+type IncidentLaneTransitionsRow struct {
+	Ord        int64
+	At         pgtype.Timestamptz
+	Kind       string
+	ToState    string
+	FlagsAfter int16
+	Before     bool
+}
+
+// IncidentLaneTransitions is each member's (rule_ids[i], labels_hashes[i]; ord i + 1) lane rows:
+// its newest state row before from_at (before = true), then its state rows and its human flag rows
+// changing bit 0 (the ack) in [from_at, to_at), oldest first, at most 501 (more: truncated).
+func (q *Queries) IncidentLaneTransitions(ctx context.Context, arg IncidentLaneTransitionsParams) ([]IncidentLaneTransitionsRow, error) {
+	rows, err := q.db.Query(ctx, incidentLaneTransitions,
+		arg.RuleIds,
+		arg.LabelsHashes,
+		arg.OrgID,
+		arg.FromAt,
+		arg.ToAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []IncidentLaneTransitionsRow
+	for rows.Next() {
+		var i IncidentLaneTransitionsRow
+		if err := rows.Scan(
+			&i.Ord,
+			&i.At,
+			&i.Kind,
+			&i.ToState,
+			&i.FlagsAfter,
+			&i.Before,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const incidentOpenPage = `-- name: IncidentOpenPage :many
+SELECT id, number FROM incidents
+WHERE org_id = $1 AND status = 'open' AND number < $2
+ORDER BY number DESC LIMIT $3::int
+`
+
+type IncidentOpenPageParams struct {
+	OrgID  pgtype.UUID
+	Before int64
+	Lim    int32
+}
+
+type IncidentOpenPageRow struct {
+	ID     pgtype.UUID
+	Number int64
+}
+
+// IncidentOpenPage is one page of the stored-open incidents below number before, number
+// descending (the feed's snapshot).
+func (q *Queries) IncidentOpenPage(ctx context.Context, arg IncidentOpenPageParams) ([]IncidentOpenPageRow, error) {
+	rows, err := q.db.Query(ctx, incidentOpenPage, arg.OrgID, arg.Before, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []IncidentOpenPageRow
+	for rows.Next() {
+		var i IncidentOpenPageRow
+		if err := rows.Scan(&i.ID, &i.Number); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const incidentPage = `-- name: IncidentPage :many
+
+SELECT i.id, i.number
+FROM incidents i
+CROSS JOIN LATERAL (
+  SELECT count(*) AS n, coalesce(bool_or(a.active), false) AS any_active, min(a.joined_at) AS first_join,
+    max(greatest(a.last_enter_at, coalesce(a.left_at, a.last_enter_at))) AS last_act
+  FROM incident_alerts a
+  WHERE a.org_id = i.org_id AND a.incident_id = i.id
+    AND ($1::boolean OR EXISTS (
+           SELECT 1 FROM alert_rules r
+           JOIN alert_rule_versions rv ON rv.org_id = r.org_id AND rv.rule_id = r.id AND rv.version = r.head_version,
+           ROWS FROM (unnest($2::uuid[]), unnest($3::text[])) AS rs(id, team)
+           WHERE r.org_id = a.org_id AND r.id = a.rule_id AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', '')))
+) r
+WHERE i.org_id = $4 AND r.n > 0 AND i.number < $5
+  AND ($6::text <> 'open' OR i.status = 'open')
+  AND ($6::text = 'all' OR ($6::text = 'open') = r.any_active)
+  AND ($7::timestamptz IS NULL OR r.any_active OR r.last_act >= $7::timestamptz)
+  AND ($8::timestamptz IS NULL OR r.first_join <= $8::timestamptz)
+ORDER BY i.number DESC
+LIMIT $9::int
+`
+
+type IncidentPageParams struct {
+	ReadAll   bool
+	ReadIds   []pgtype.UUID
+	ReadTeams []string
+	OrgID     pgtype.UUID
+	Before    int64
+	Status    string
+	FromAt    pgtype.Timestamptz
+	ToAt      pgtype.Timestamptz
+	Lim       int32
+}
+
+type IncidentPageRow struct {
+	ID     pgtype.UUID
+	Number int64
+}
+
+// The incident API (#695 part 1, T16 §4.15, §5.1): the history service's reads in its READ ONLY
+// snapshot, and its human writes in an organisation-bound transaction. R is the members whose
+// rule the caller may read: read_all, or (read_ids[i], read_teams[i]) pinned to the rule head's
+// owner team (T11-024).
+// IncidentPage is one page of the list: the incidents below number before (number descending)
+// with at least one member of R, whose status derived from R (open iff an active member) is the
+// filter's and whose span [first join, last activity] (open: no end) overlaps [from, to]. The
+// stored status bounds the open filter: a stored-resolved incident has no active member.
+func (q *Queries) IncidentPage(ctx context.Context, arg IncidentPageParams) ([]IncidentPageRow, error) {
+	rows, err := q.db.Query(ctx, incidentPage,
+		arg.ReadAll,
+		arg.ReadIds,
+		arg.ReadTeams,
+		arg.OrgID,
+		arg.Before,
+		arg.Status,
+		arg.FromAt,
+		arg.ToAt,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []IncidentPageRow
+	for rows.Next() {
+		var i IncidentPageRow
+		if err := rows.Scan(&i.ID, &i.Number); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const incidentsByID = `-- name: IncidentsByID :many
+SELECT id, number, status, resolved_by, acked_at, acked_by, unacked_at FROM incidents
+WHERE org_id = $1 AND id = ANY($2::uuid[])
+`
+
+type IncidentsByIDParams struct {
+	OrgID pgtype.UUID
+	Ids   []pgtype.UUID
+}
+
+type IncidentsByIDRow struct {
+	ID         pgtype.UUID
+	Number     int64
+	Status     string
+	ResolvedBy pgtype.UUID
+	AckedAt    pgtype.Timestamptz
+	AckedBy    pgtype.UUID
+	UnackedAt  pgtype.Timestamptz
+}
+
+func (q *Queries) IncidentsByID(ctx context.Context, arg IncidentsByIDParams) ([]IncidentsByIDRow, error) {
+	rows, err := q.db.Query(ctx, incidentsByID, arg.OrgID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []IncidentsByIDRow
+	for rows.Next() {
+		var i IncidentsByIDRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Status,
+			&i.ResolvedBy,
+			&i.AckedAt,
+			&i.AckedBy,
+			&i.UnackedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const incidentsOfRule = `-- name: IncidentsOfRule :many
+SELECT i.id, i.number FROM incidents i
+WHERE i.org_id = $1 AND i.status = 'open' AND i.number < $2
+  AND EXISTS (SELECT 1 FROM incident_alerts a WHERE a.org_id = i.org_id AND a.incident_id = i.id AND a.rule_id = $3)
+ORDER BY i.number DESC LIMIT $4::int
+`
+
+type IncidentsOfRuleParams struct {
+	OrgID  pgtype.UUID
+	Before int64
+	RuleID pgtype.UUID
+	Lim    int32
+}
+
+type IncidentsOfRuleRow struct {
+	ID     pgtype.UUID
+	Number int64
+}
+
+// IncidentsOfRule is one page of the stored-open incidents with a member of rule, below number
+// before, number descending (the feed's rule notice).
+func (q *Queries) IncidentsOfRule(ctx context.Context, arg IncidentsOfRuleParams) ([]IncidentsOfRuleRow, error) {
+	rows, err := q.db.Query(ctx, incidentsOfRule,
+		arg.OrgID,
+		arg.Before,
+		arg.RuleID,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []IncidentsOfRuleRow
+	for rows.Next() {
+		var i IncidentsOfRuleRow
+		if err := rows.Scan(&i.ID, &i.Number); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertPending = `-- name: InsertPending :exec
 INSERT INTO incident_grouper_pending (org_id, event_id, at, rule_id, labels_hash, body)
 SELECT $1, u.event_id, u.at, u.rule_id, u.labels_hash, u.body::jsonb
@@ -334,6 +922,45 @@ func (q *Queries) InsertPending(ctx context.Context, arg InsertPendingParams) er
 		arg.Bodies,
 	)
 	return err
+}
+
+const leaveIncidentMembers = `-- name: LeaveIncidentMembers :many
+UPDATE incident_alerts SET active = false, left_at = greatest($1::timestamptz, last_enter_at)
+WHERE org_id = $2 AND incident_id = $3 AND active
+RETURNING rule_id, labels_hash
+`
+
+type LeaveIncidentMembersParams struct {
+	At    pgtype.Timestamptz
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+type LeaveIncidentMembersRow struct {
+	RuleID     pgtype.UUID
+	LabelsHash []byte
+}
+
+// LeaveIncidentMembers ends every active member of the incident at at (never before its last
+// enter) and returns them.
+func (q *Queries) LeaveIncidentMembers(ctx context.Context, arg LeaveIncidentMembersParams) ([]LeaveIncidentMembersRow, error) {
+	rows, err := q.db.Query(ctx, leaveIncidentMembers, arg.At, arg.OrgID, arg.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LeaveIncidentMembersRow
+	for rows.Next() {
+		var i LeaveIncidentMembersRow
+		if err := rows.Scan(&i.RuleID, &i.LabelsHash); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const liveInstances = `-- name: LiveInstances :many
@@ -443,7 +1070,8 @@ func (q *Queries) LoadIncidentMembers(ctx context.Context, arg LoadIncidentMembe
 }
 
 const loadIncidents = `-- name: LoadIncidents :many
-SELECT id, number, title, severity, status, owner_team_id, opened_at, last_onset_at, last_activity_at, resolved_at
+SELECT id, number, title, severity, status, owner_team_id, opened_at, last_onset_at, last_activity_at, resolved_at,
+  (resolved_by IS NOT NULL)::boolean AS human_resolved
 FROM incidents WHERE org_id = $1 AND (status = 'open' OR resolved_at >= $2)
 ORDER BY number
 `
@@ -464,10 +1092,11 @@ type LoadIncidentsRow struct {
 	LastOnsetAt    pgtype.Timestamptz
 	LastActivityAt pgtype.Timestamptz
 	ResolvedAt     pgtype.Timestamptz
+	HumanResolved  bool
 }
 
 // LoadIncidents is the incidents a fold may touch: the open ones and those resolved at or after
-// since, in number order.
+// since, in number order; human_resolved marks a human resolve (#695: never re-entered).
 func (q *Queries) LoadIncidents(ctx context.Context, arg LoadIncidentsParams) ([]LoadIncidentsRow, error) {
 	rows, err := q.db.Query(ctx, loadIncidents, arg.OrgID, arg.Since)
 	if err != nil {
@@ -488,6 +1117,7 @@ func (q *Queries) LoadIncidents(ctx context.Context, arg LoadIncidentsParams) ([
 			&i.LastOnsetAt,
 			&i.LastActivityAt,
 			&i.ResolvedAt,
+			&i.HumanResolved,
 		); err != nil {
 			return nil, err
 		}
@@ -560,6 +1190,31 @@ func (q *Queries) NextIncidentNumber(ctx context.Context, orgID pgtype.UUID) (in
 	var number int64
 	err := row.Scan(&number)
 	return number, err
+}
+
+const resolveIncident = `-- name: ResolveIncident :exec
+UPDATE incidents SET status = 'resolved', resolved_at = $1, resolved_by = $2,
+  last_activity_at = greatest(last_activity_at, $1::timestamptz)
+WHERE org_id = $3 AND id = $4
+`
+
+type ResolveIncidentParams struct {
+	At    pgtype.Timestamptz
+	Actor pgtype.UUID
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+// ResolveIncident resolves the incident at at by actor (after its members left: the guard freezes
+// them from here).
+func (q *Queries) ResolveIncident(ctx context.Context, arg ResolveIncidentParams) error {
+	_, err := q.db.Exec(ctx, resolveIncident,
+		arg.At,
+		arg.Actor,
+		arg.OrgID,
+		arg.ID,
+	)
+	return err
 }
 
 const ruleDeletions = `-- name: RuleDeletions :many
@@ -735,6 +1390,21 @@ func (q *Queries) StampTransitions(ctx context.Context, arg StampTransitionsPara
 	return err
 }
 
+const unackIncident = `-- name: UnackIncident :exec
+UPDATE incidents SET acked_at = NULL, acked_by = NULL, unacked_at = $1 WHERE org_id = $2 AND id = $3
+`
+
+type UnackIncidentParams struct {
+	At    pgtype.Timestamptz
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+func (q *Queries) UnackIncident(ctx context.Context, arg UnackIncidentParams) error {
+	_, err := q.db.Exec(ctx, unackIncident, arg.At, arg.OrgID, arg.ID)
+	return err
+}
+
 const upsertIncidentMembers = `-- name: UpsertIncidentMembers :exec
 INSERT INTO incident_alerts (org_id, incident_id, rule_id, labels_hash, entity_key, joined_at, last_enter_at, active, left_at)
 SELECT $1, u.incident_id, u.rule_id, u.labels_hash, nullif(u.entity_key, ''), u.joined_at, u.last_enter_at, u.active, u.left_at
@@ -797,7 +1467,9 @@ FROM ROWS FROM (
   AS u(id, number, title, severity, status, owner_team_id, opened_at, last_onset_at, last_activity_at, resolved_at)
 ON CONFLICT (org_id, id) DO UPDATE SET severity = excluded.severity, status = excluded.status,
   opened_at = excluded.opened_at, last_onset_at = excluded.last_onset_at,
-  last_activity_at = excluded.last_activity_at, resolved_at = excluded.resolved_at
+  last_activity_at = excluded.last_activity_at, resolved_at = excluded.resolved_at,
+  acked_at = CASE WHEN incidents.status = 'resolved' AND excluded.status = 'open' THEN NULL ELSE incidents.acked_at END,
+  acked_by = CASE WHEN incidents.status = 'resolved' AND excluded.status = 'open' THEN NULL ELSE incidents.acked_by END
 `
 
 type UpsertIncidentsParams struct {

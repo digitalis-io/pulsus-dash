@@ -245,7 +245,16 @@ func feedRecord(r dbgen.FeedLiveInstancesRow) InstanceRecord {
 	return InstanceRecord{RuleUID: r.Uid, Rule: uuid.UUID(r.RuleID.Bytes), LabelsHash: hash8(r.LabelsHash), Labels: []byte(r.Labels),
 		Placeholder: r.IsPlaceholder, State: r.State, StateSince: r.StateSince.Time.UTC(), ActiveAt: tsPtr(r.ActiveAt), FiredAt: tsPtr(r.FiredAt),
 		ResolvedAt: tsPtr(r.ResolvedAt), LastEvalAt: tsPtr(r.LastEvalAt), LastValue: f8Ptr(r.LastValue), Flags: r.Flags, Data: r.Data,
-		EntityID: uuidPtr(r.EntityID), AckedBy: uuidPtr(r.AckedBy), AckedAt: tsPtr(r.AckedAt), Episode: r.Episode, AckedEpisode: i8Ptr(r.AckedEpisode)}
+		EntityID: uuidPtr(r.EntityID), AckedBy: uuidPtr(r.AckedBy), AckedAt: tsPtr(r.AckedAt), Episode: r.Episode, AckedEpisode: i8Ptr(r.AckedEpisode),
+		IncidentNumber: incidentNumber(r.IncidentNumber)}
+}
+
+// incidentNumber is a feed read's incident number, nil for 0 (none).
+func incidentNumber(n int64) *int64 {
+	if n <= 0 {
+		return nil
+	}
+	return &n
 }
 
 // FeedInstancesByKeys reads the given instances of live rules with their labels; an instance gone

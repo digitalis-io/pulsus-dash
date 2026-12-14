@@ -83,6 +83,8 @@ type IncidentRow struct {
 	LastOnsetAt    time.Time
 	LastActivityAt time.Time
 	ResolvedAt     *time.Time
+	// HumanResolved marks a human resolve (resolved_by set, #695): read only, never written here.
+	HumanResolved bool
 }
 
 // IncidentMemberRow is an incident_alerts row; Entity "" is no entity.
@@ -289,7 +291,7 @@ func (t *OrgTx) LoadIncidents(ctx context.Context, since time.Time) ([]IncidentR
 	for _, r := range rows {
 		incs = append(incs, IncidentRow{ID: uuid.UUID(r.ID.Bytes), Number: r.Number, Title: r.Title, Severity: r.Severity,
 			Status: IncidentStatus(r.Status), OwnerTeam: uuidPtr(r.OwnerTeamID), OpenedAt: r.OpenedAt.Time, LastOnsetAt: r.LastOnsetAt.Time,
-			LastActivityAt: r.LastActivityAt.Time, ResolvedAt: stampPtr(r.ResolvedAt)})
+			LastActivityAt: r.LastActivityAt.Time, ResolvedAt: stampPtr(r.ResolvedAt), HumanResolved: r.HumanResolved})
 		ids = append(ids, r.ID)
 	}
 	if len(ids) == 0 {
@@ -369,6 +371,17 @@ func (t *OrgTx) UpsertIncidents(ctx context.Context, incs []IncidentRow, members
 		if err := t.q.UpsertIncidentMembers(ctx, p); err != nil {
 			return fmt.Errorf("store: upsert incident members: %w", err)
 		}
+	}
+	return nil
+}
+
+// ClearIncidentAcks clears the ack of the incidents ids (the grouper's reopens, #695).
+func (t *OrgTx) ClearIncidentAcks(ctx context.Context, ids []uuid.UUID) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	if err := t.q.ClearIncidentAcks(ctx, dbgen.ClearIncidentAcksParams{OrgID: pgUUID(t.org), Ids: pgUUIDs(ids)}); err != nil {
+		return fmt.Errorf("store: clear incident acks: %w", err)
 	}
 	return nil
 }

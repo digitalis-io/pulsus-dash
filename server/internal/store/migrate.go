@@ -312,7 +312,7 @@ const (
 
 // followUps are the steps, in order.
 var followUps = []func(ctx context.Context, conn *sql.Conn) error{validateRouteIDs, ensureNotifyAlertsKey, ensureInstancesActive, ensureTransitionsRule, ensureContactFallback,
-	ensureContactHeartbeat, validateRuleAuthorName, validateRuleLinkCheckedHead}
+	ensureContactHeartbeat, validateRuleAuthorName, validateRuleLinkCheckedHead, ensureIncidentMemberActive}
 
 // ensureFollowUpIndexes runs every follow-up step on one connection of db.
 func ensureFollowUpIndexes(ctx context.Context, db *sql.DB) error {
@@ -423,6 +423,17 @@ func ensureInstancesActive(ctx context.Context, conn *sql.Conn) error {
 	return ensurePlainIndex(ctx, conn, "alert_instances_active",
 		"CREATE INDEX CONCURRENTLY IF NOT EXISTS alert_instances_active ON public.alert_instances (org_id, rule_id, labels_hash) WHERE state <> 'normal'",
 		"CREATE INDEX alert_instances_active ON public.alert_instances USING btree (org_id, rule_id, labels_hash) WHERE (state <> 'normal'::text)")
+}
+
+// ensureIncidentMemberActive: the feed rows' incident lookup (#695): an instance's active
+// membership, once the schema has the incident API.
+func ensureIncidentMemberActive(ctx context.Context, conn *sql.Conn) error {
+	if ok, err := relExists(ctx, conn, "incident_alerts"); err != nil || !ok {
+		return err
+	}
+	return ensurePlainIndex(ctx, conn, "incident_alerts_member_active",
+		"CREATE INDEX CONCURRENTLY IF NOT EXISTS incident_alerts_member_active ON public.incident_alerts (org_id, rule_id, labels_hash) WHERE active",
+		"CREATE INDEX incident_alerts_member_active ON public.incident_alerts USING btree (org_id, rule_id, labels_hash) WHERE active")
 }
 
 // The rule history's index (#576): ON ONLY the parent and the class parent, built concurrently on

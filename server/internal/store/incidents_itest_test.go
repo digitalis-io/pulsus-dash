@@ -23,8 +23,8 @@ func TestIncidentResolveGuard(t *testing.T) {
 			i1, i2 := uuid.New(), uuid.New()
 			ra, rb, rc := uuid.New(), uuid.New(), uuid.New()
 			storetest.Exec(t, db.SuperURL, `INSERT INTO incidents (org_id, id, number, title, severity, status, opened_at, last_onset_at, last_activity_at,
-				resolved_at, resolved_by) VALUES ($1, $2, 1, 'I1', 'SEV2', 'resolved', now() - interval '10 min', now() - interval '10 min',
-				now() - interval '1 min', now() - interval '1 min', $3)`, uuid.UUID(org), i1, core.LocalActor().ID)
+				resolved_at) VALUES ($1, $2, 1, 'I1', 'SEV2', 'resolved', now() - interval '10 min', now() - interval '10 min',
+				now() - interval '1 min', now() - interval '1 min')`, uuid.UUID(org), i1)
 			storetest.Exec(t, db.SuperURL, `INSERT INTO incidents (org_id, id, number, title, severity, status, opened_at, last_onset_at, last_activity_at,
 				resolved_at) VALUES ($1, $2, 2, 'I2', 'SEV2', 'resolved', now() - interval '10 min', now() - interval '10 min',
 				now() - interval '1 min', now() - interval '1 min')`, uuid.UUID(org), i2)
@@ -32,6 +32,8 @@ func TestIncidentResolveGuard(t *testing.T) {
 				VALUES ($1, $2, $3, '\x0000000000000001', 'e1', now() - interval '10 min', now() - interval '10 min', false, now() - interval '1 min')`
 			storetest.Exec(t, db.SuperURL, member, uuid.UUID(org), i1, ra)
 			storetest.Exec(t, db.SuperURL, member, uuid.UUID(org), i2, rb)
+			// The human resolve sets resolved_by after its members left (the guard freezes them from here).
+			storetest.Exec(t, db.SuperURL, "UPDATE incidents SET resolved_by = $2 WHERE id = $1", i1, core.LocalActor().ID)
 			snap := func(id uuid.UUID) string {
 				return storetest.QueryString(t, db.SuperURL, `SELECT (SELECT i::text FROM incidents i WHERE i.id = $1) || '|' ||
 					(SELECT coalesce(string_agg(a::text, ';' ORDER BY a.rule_id), '') FROM incident_alerts a WHERE a.incident_id = $1)`, id)
@@ -45,7 +47,7 @@ func TestIncidentResolveGuard(t *testing.T) {
 			for _, stmt := range []string{
 				"UPDATE incidents SET status = 'open', resolved_at = NULL WHERE id = $1",
 				"UPDATE incidents SET resolved_by = NULL WHERE id = $1",
-				"UPDATE incidents SET status = 'open', resolved_at = NULL, resolved_by = NULL, last_activity_at = now() WHERE id = $1",
+				"UPDATE incidents SET status = 'open', resolved_at = NULL, resolved_by = NULL WHERE id = $1",
 				"UPDATE incident_alerts SET active = true, left_at = NULL WHERE incident_id = $1",
 				`INSERT INTO incident_alerts (org_id, incident_id, rule_id, labels_hash, joined_at, last_enter_at, active)
 				  SELECT org_id, id, '` + rc.String() + `', '\x0000000000000002', now(), now(), true FROM incidents WHERE id = $1`,
