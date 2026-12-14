@@ -15,8 +15,8 @@ type metrics struct {
 	claimsExpired *prometheus.CounterVec
 	// sendHeld counts attempts held for a send token (#633), by integration kind.
 	sendHeld *prometheus.CounterVec
-	// finaliseExtended counts finalises after a send that committed past the old flat 5 s budget,
-	// within the claim (#716).
+	// finaliseExtended counts finalises after a send that took more than the old flat 5 s and
+	// decided the job under their claim, with a deadline within it (#716).
 	finaliseExtended prometheus.Counter
 }
 
@@ -34,7 +34,7 @@ func newMetrics(reg prometheus.Registerer) (*metrics, error) {
 		sendHeld: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dash_alerting_send_held_total",
 			Help: "Delivery attempts held until the send log's next token (rate limits), by integration kind."}, []string{"kind"}),
 		finaliseExtended: prometheus.NewCounter(prometheus.CounterOpts{Name: "dash_alerting_delivery_finalise_extended_total",
-			Help: "Finalises after a send that committed after more than 5 s, within the claim (each a lost resend avoided)."}),
+			Help: "Finalises after a send that took more than 5 s and decided the job within its claim (each a lost resend avoided)."}),
 	}
 	if reg == nil {
 		return m, nil

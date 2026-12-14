@@ -149,13 +149,14 @@ func (r *job) claimDeadline() time.Time { return r.t0.Add(3*r.T + 10*time.Second
 // claim's local deadline minus finaliseMargin, so a slow commit still lands within the claim and
 // is not resent as a lost attempt. It is never sooner than the old flat budget (now +
 // finaliseLimit): a finalise that starts near or after the claim's end still records its own
-// attempt row (a late result, ADR-0074 §3), and the claim token fences the job row.
+// attempt row (a late result, ADR-0074 §3), and the claim token fences the job row. inClaim
+// reports whether the deadline is the claim's: only then does a commit land within the claim.
 func (r *job) finaliseDeadline(now time.Time) (time.Time, bool) {
 	d := r.claimDeadline().Add(-finaliseMargin)
 	if floor := now.Add(finaliseLimit); d.Before(floor) {
 		return floor, false
 	}
-	return d, false // stub
+	return d, true
 }
 
 // run delivers one claimed job (plan #572 §4).
@@ -667,7 +668,8 @@ func (r *job) finalise(ctx context.Context, attempt int64, rc Receipt, o Outcome
 	var rows int64
 	var expired bool
 	start := time.Now()
-	r.info.FinaliseDeadline, _ = r.finaliseDeadline(start)
+	var inClaim bool
+	r.info.FinaliseDeadline, inClaim = r.finaliseDeadline(start)
 	fctx, cancel := context.WithDeadline(context.WithoutCancel(ctx), r.info.FinaliseDeadline)
 	defer cancel()
 	err := retryAborted(func() error {
@@ -710,8 +712,10 @@ func (r *job) finalise(ctx context.Context, attempt int64, rc Receipt, o Outcome
 		w.logger.Error("alerting_delivery_finalise_failed", "org", r.org.String(), "job", r.j.ID.String(), "error", err.Error())
 		return
 	}
-	if took := time.Since(start); took > finaliseLimit {
-		// Committed past the old flat budget, within the claim: a lost resend saved (#716).
+	if took := time.Since(start); took > finaliseLimit && inClaim && rows > 0 {
+		// Committed past the old flat budget, under a deadline within the claim, and the job moved
+		// under this claim's token: a lost resend saved (#716). A late result that only updated
+		// its own attempt row (rows 0) or a finalise on the old floor is not counted.
 		w.m.finaliseExtended.Inc()
 		w.logger.Warn("alerting_delivery_finalise_slow", "org", r.org.String(), "job", r.j.ID.String(), "attempt", attempt,
 			"took", took.String())

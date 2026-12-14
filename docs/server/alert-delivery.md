@@ -413,8 +413,10 @@ same decision row ("not sent within delivery lifetime") the worker writes.
   end (a paused worker) still records its own attempt row, and the claim token fences the job
   row ([ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md) §3, late
   results). The attempt states, the idempotency key and the fencing are unchanged. A finalise that
-  commits after more than 5 s logs `alerting_delivery_finalise_slow` and counts
-  `dash_alerting_delivery_finalise_extended_total`.
+  ran to the claim's deadline, took more than 5 s and decided the job under its own token logs
+  `alerting_delivery_finalise_slow` and counts `dash_alerting_delivery_finalise_extended_total`;
+  a late result that only updates its own attempt row, or a finalise on the 5 s floor, is not
+  counted.
 - **Health counts.** `DeliveryOutcomeCounts(cp, since)` counts a contact point's rows by status,
   `in_flight` excluded. `expired` decision rows count with the failures; the health badge and the
   meta-alert read them (T16 §4.9 row 13). `ContactPointHealth` adds the refusal reason
@@ -437,7 +439,7 @@ also with delivery disabled.
 | `dash_alerting_delivery_duration_seconds` | histogram 0.05–30 s; `integration` |
 | `dash_alerting_delivery_in_flight` | gauge |
 | `dash_alerting_delivery_claims_expired_total` | counter; `marked` = `true`, `false` |
-| `dash_alerting_delivery_finalise_extended_total` | counter; finalises after a send that committed after more than 5 s, within the claim (#716): each one a lost resend the old 5 s budget would have caused |
+| `dash_alerting_delivery_finalise_extended_total` | counter; finalises after a send that took more than 5 s and decided the job under their own claim, with a deadline within it (#716): each one a lost resend the old 5 s budget would have caused. Late results that only update their attempt row are not counted |
 | `dash_egress_denied_total` | counter; `reason` = `mode`, `scheme`, `host`, `denied_cidr`, `cluster_cidr` |
 | `dash_alerting_email_thread_invalid_total` | counter; an email whose payload `thread` was malformed, sent without `In-Reply-To` ([email](email.md#threading)) |
 | `dash_alerting_send_held_total` | counter; `kind`: attempts held for the send log's next token (#633) |
@@ -450,7 +452,7 @@ also with delivery disabled.
 | `alerting_delivery_refused` | warn | `org`, `contact_point` (uid), `integration` (uid), `job`, `attempt`, `reason` (a refusal reason, [above](#refusals)) |
 | `alerting_delivery_held` | info | `org`, `job`, `contact_point`, `retry_in`; the job's rule is paused |
 | `alerting_delivery_claim_expired` | warn | `org`, `job`, `marked` |
-| `alerting_delivery_finalise_slow` | warn | `org`, `job`, `attempt`, `took`; a finalise committed after more than 5 s, within the claim (#716) |
+| `alerting_delivery_finalise_slow` | warn | `org`, `job`, `attempt`, `took`; a finalise took more than 5 s and decided the job within its claim (#716) |
 | `alerting_delivery_expired` | warn | `org`, `job`, `reason` |
 | `alerting_delivery_send_panic`, `alerting_delivery_panic` | error | `org`, `job`, `error`, `frames` |
 | `alerting_delivery_finalise_failed`, `…_mark_failed`, `…_load_failed`, `…_claim_failed` | error, warn | `org`, `job`, `error` (Postgres) |
@@ -529,7 +531,10 @@ Test hooks (`export_test.go`) end a run at four points without finalising, to si
 `TestDeliveryFinaliseBudget` (`claim_itest_test.go`, #716) holds the finalise inside its
 transaction past 5 s within the claim (it commits, no resend, the extended counter is 1) and until
 Postgres reports the claim expired (refused; the next claim marks it `unknown`, `lost`, and
-resends the same key and body). `TestFinaliseDeadline` checks the deadline arithmetic.
+resends the same key and body), and holds a run after its send until Postgres reports the claim
+expired, before any reclaim (its finalise runs on the 5 s floor, its token still matches, so it
+decides the job as before #716: one request, not counted as extended). `TestFinaliseDeadline`
+checks the deadline arithmetic.
 
 ## Jobs of a routed decision (#575)
 

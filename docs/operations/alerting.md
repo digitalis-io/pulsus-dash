@@ -464,7 +464,7 @@ The delivery engine and the dispatcher register these while delivery is enabled.
 | `dash_alerting_delivery_duration_seconds` | histogram, 0.05 s to 30 s; `integration` | send latency |
 | `dash_alerting_delivery_in_flight` | gauge | sends in flight in this process |
 | `dash_alerting_delivery_claims_expired_total` | counter; `marked` (`true`, `false`) | claims taken over after they expired; `true` means a send had started (outcome unknown) |
-| `dash_alerting_delivery_finalise_extended_total` | counter | finalises that took more than 5 s to commit after a send but still landed within the claim: each one a duplicate notification avoided. A steady rate means Postgres commits are slow; see below |
+| `dash_alerting_delivery_finalise_extended_total` | counter | finalises that took more than 5 s after a send but still decided the job within its claim: each one a duplicate notification avoided. A steady rate means Postgres commits are slow; see below |
 | `dash_egress_denied_total` | counter; `reason` (`mode`, `scheme`, `host`, `denied_cidr`, `cluster_cidr`) | outbound requests and relay connections the egress policy refused |
 | `dash_alerting_email_thread_invalid_total` | counter | email notifications whose payload thread was malformed (sent unthreaded); should stay 0 |
 | `pulsus_redaction_policy_failures_total` | counter; `stage` (`read`, `compile`, `apply`) | redaction policy failures: a failed version read (the job is retried), an unusable stored document, a failed `Apply` (the job fails) |
