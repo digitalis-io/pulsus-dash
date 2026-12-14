@@ -587,7 +587,8 @@ CREATE INDEX incident_alerts_active ON incident_alerts (org_id, rule_id) WHERE a
 CREATE TABLE incident_grouper_state (org_id uuid PRIMARY KEY REFERENCES orgs (id),
   after_id bigint NOT NULL CHECK (after_id >= 0), cursor_at timestamptz,  -- outbox cursor, its event time
   watermark timestamptz,      -- null: nothing settled
-  fencing bigint NOT NULL, updated_at timestamptz NOT NULL,
+  fencing bigint NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),  -- the first visit
+  updated_at timestamptz NOT NULL,   -- the last visit
   failed_at timestamptz,      -- set by the outbox prune at its hard cap; cleared by the recovery
   gap_until timestamptz);     -- history before it may be incomplete
 CREATE TABLE incident_grouper_pending (org_id uuid NOT NULL, event_id bigint NOT NULL,

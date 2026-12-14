@@ -798,8 +798,8 @@ failed and for windows starting before `gap_until` (§4.5.1).
 
 **A previous release's prune.** A schema-28 binary prunes after 7 days without the cursor. At the
 start of every visit, when the last visit (`updated_at`) and the event time of the last event read
-(`cursor_at`) are both more than 6 days old, and `alert_transitions` holds a state transition after
-`cursor_at` that precedes the event right after the cursor (or there is none), events were lost: the
+(`cursor_at`, or the first visit `created_at` when none was read) are both more than 6 days old,
+and `alert_transitions` holds a state transition after that time that precedes the event right after the cursor (or there is none), events were lost: the
 grouper marks itself failed at the Postgres time and runs the same recovery.
 
 ### 4.7 History in Postgres and virtual series

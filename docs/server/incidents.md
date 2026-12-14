@@ -106,10 +106,11 @@ the cursor. The mark waits for a grouper visit in flight, so the two never inter
 **A previous release's prune.** A schema-28 binary prunes consumed events after 7 days without
 honouring the cursor. If it leads for longer than that (a long rolling upgrade, or a rollback),
 events the grouper never read may be gone. At the start of every visit the grouper checks for this:
-when its last visit (`updated_at`) and the event time of the last event it read (`cursor_at`) are
-both more than 6 days old (the 7-day keep minus a day of margin, Postgres time), and the durable
-history (`alert_transitions`) holds a state transition after `cursor_at` that comes before the
-event right after the cursor (or there is no such event), it logs
+when its last visit (`updated_at`) and the event time of the last event it read (`cursor_at`, or
+its first visit, `created_at`, when it has read none yet) are both more than 6 days old (the 7-day
+keep minus a day of margin, Postgres time), and the durable history (`alert_transitions`) holds a
+state transition after that time that comes before the event right after the cursor (or there is
+no such event), it logs
 `alerting_incident_grouper_pruned` at error, marks itself failed at the Postgres time and recovers
 at once. The gap then reads as unavailable instead of silently incomplete. An organisation with no
 transition after its cursor is left alone.
@@ -154,7 +155,7 @@ yet, nothing was lost.
 | `org_sequences` | `(org_id, kind)`, `next`: kind `incident` numbers `INC-n` (its `INV-n` will share n) | the grouper |
 | `incidents` | number, title (1 to 200 characters), severity, `open` or `resolved`, owner team, `opened_at` (earliest onset), `last_onset_at`, `last_activity_at`, `resolved_at` (set exactly while resolved) | the grouper |
 | `incident_alerts` | one row per alert and incident: `entity_key`, `joined_at`, `last_enter_at`, `active`, `left_at` (set exactly while inactive), `sticky` (reserved for human merges and splits, T16-012) | the grouper |
-| `incident_grouper_state` | per organisation: `after_id`, `cursor_at` (the event time of the last event read), `watermark`, `fencing`, `updated_at` (the last visit), `failed_at`, `gap_until` | the grouper; the prune sets `failed_at` |
+| `incident_grouper_state` | per organisation: `after_id`, `cursor_at` (the event time of the last event read), `watermark`, `fencing`, `created_at` (the first visit), `updated_at` (the last visit), `failed_at`, `gap_until` | the grouper; the prune sets `failed_at` |
 | `incident_grouper_pending` | the held events: id, time, rule, labels hash, body | the grouper |
 
 All five carry the RLS template (T11-003). See [Server database](database.md#schema-migration-29).
@@ -196,7 +197,7 @@ These follow #678 (T16 §4.6, §4.8, §4.15):
 `TestScore`, `TestClassify`, `TestFold*` (with `TestFoldLateEnterLoadIndependent`), `TestSettle`, `TestApplyDeletions` and
 `prop:incident-fold-batching` (`TestFoldBatching`: 300 seeded random histories, any arrival order
 within L and any batch split, the state reloaded between passes, equal to one fold); the
-`itest:incident-grouping` itests `TestGrouper*` (numbers, fencing, deletions, the reap, bad bodies, `TestGrouperN1PruneGap`),
+`itest:incident-grouping` itests `TestGrouper*` (numbers, fencing, deletions, the reap, bad bodies, `TestGrouperN1PruneGap`, `TestGrouperN1PruneGapNoCursor`),
 `TestIncidentSourceHistory`, `TestIncidentSourceRLS` and `TestIncidentSourceScope`; the prune's `TestPruneHonoursCursor`,
 `TestPruneHardCapAndRecovery`, `TestRecoveryLostReentry`, `TestRecoveryDropsPending`,
 `TestRecoveryLongGap`, `TestProlongedFailure` and `TestRecoverySkewedClock` (`internal/alerting/dispatch`); the real-source
