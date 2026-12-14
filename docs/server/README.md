@@ -269,6 +269,7 @@ Requests are matched in this order:
 | `GET /a/{uid}/{fp}/{win}`; any other path under `/a/` | a push's compact link: a relative 302 to the Alert Lens, or a JSON error; never the client document ([push links](alert-links.md#the-route)) |
 | `GET`/`PUT /api/dash/v1/redaction-policy`, `POST …/redaction-policy/test` | the [redaction policy](redaction.md#api) |
 | `/api/dash/v1/alerting/contact-points…` | the [contact points API](contact-points.md) |
+| `/api/dash/v1/alerting/notification-templates…` | the [template library](templates.md#the-template-library) (#628) |
 | `POST /api/dash/v1/csp-report` | [CSP reports](#csp-reports) |
 | `POST /api/dash/v1/query/promql/{range,instant}`, `GET /api/dash/v1/prom/{labels,label/{name}/values,series,metadata}`, `POST /api/dash/v1/query/logql/{range,volume}`, `GET /api/dash/v1/logs/{labels,label/{name}/values,series}`, `GET /api/dash/v1/datasource/check` | [the PulsusDB routes](pulsusdb.md#routes) |
 | `GET`/`HEAD /assets/*` | the file from the verified set with the asset headers; not in the set, or no set → 404 envelope |
@@ -515,7 +516,7 @@ Every record passes a scrub handler first (T18-030): URL credentials, bearer tok
 | `internal/spec` | the board spec v1: strict decoding, validation, the upcaster, canonical JSON and the JSON Patch ([boards API](boards-api.md#board-spec)) |
 | `internal/boards` | the boards service: versions, ETags, audit events, starred and recent boards |
 | `internal/alerting/spec` | the alert rule spec (imported as `rulespec`): the raw, shape and rules passes, canonical JSON and the content hash ([alert rules API](alert-rules-api.md#the-rule-spec)) |
-| `internal/alerting/contacts` | the contact points service: body rules, secret slot resolution, the owner-contract writes and the test send ([contact points API](contact-points.md)) |
+| `internal/alerting/contacts` | the contact points service: body rules, secret slot resolution, the owner-contract writes and the test send ([contact points API](contact-points.md)); the template library service ([templates](templates.md#the-template-library)) |
 | `internal/alerting/rules` | the alert rule store: versions, ETags, link rows, audit events, the `dash_alerting_rules` notification and the save-time data scope gate ([alert rules API](alert-rules-api.md)) |
 | `internal/alertcore` | the alert instance state machine: `Step`, `FromSpec`, the health map; pure, run against the shared corpus ([alert evaluator core](alert-core.md)) |
 | `internal/alertlinks` | the query hash of a rule's links to board panels (T16-032) |

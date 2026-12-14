@@ -71,7 +71,8 @@ func (s *Set) Has(name string) bool {
 // parseErr is the parser's message: "template: NAME:LINE: …".
 var parseErr = regexp.MustCompile(`^template: (.*?):(\d+): `)
 
-func (s *Set) add(name, src string) error {
+// parse parses one source with the set's function names: its trees by name, or *Error parse.
+func (s *Set) parse(name, src string) (map[string]*parse.Tree, error) {
 	trees, err := parse.Parse(name, src, "", "", s.names)
 	if err != nil {
 		e := &Error{Code: CodeParse}
@@ -84,7 +85,15 @@ func (s *Set) add(name, src string) error {
 				}
 			}
 		}
-		return e
+		return nil, e
+	}
+	return trees, nil
+}
+
+func (s *Set) add(name, src string) error {
+	trees, err := s.parse(name, src)
+	if err != nil {
+		return err
 	}
 	tnames := make([]string, 0, len(trees))
 	for n := range trees {
@@ -182,4 +191,74 @@ func (s *Set) check(t *parse.Tree) error {
 	}
 	loc, ctx := t.ErrorContext(bad)
 	return &Error{Code: CodeForbidden, Loc: loc, Context: clip(ctx, maxContext)}
+}
+
+// Shape is what one source provides and calls (#628, T16 §4.11): Provides its name and the
+// names it defines, Calls every name a {{template}} action names; both sorted and unique.
+type Shape struct{ Provides, Calls []string }
+
+// Inspect parses src as name with s's functions and returns its shape; s is unchanged. A syntax
+// error is *Error parse, a forbidden form *Error forbidden (as Parse).
+func (s *Set) Inspect(name, src string) (Shape, error) {
+	trees, err := s.parse(name, src)
+	if err != nil {
+		return Shape{}, err
+	}
+	provides := make([]string, 0, len(trees))
+	calls := map[string]bool{}
+	for n, t := range trees {
+		provides = append(provides, n)
+		if err := s.check(t); err != nil {
+			return Shape{}, err
+		}
+		templateCalls(t.Root, calls)
+	}
+	sort.Strings(provides)
+	out := Shape{Provides: provides, Calls: make([]string, 0, len(calls))}
+	for c := range calls {
+		out.Calls = append(out.Calls, c)
+	}
+	sort.Strings(out.Calls)
+	return out, nil
+}
+
+// templateCalls adds the name of every {{template}} action under n to out.
+func templateCalls(n parse.Node, out map[string]bool) {
+	switch n := n.(type) {
+	case *parse.ListNode:
+		if n == nil {
+			return
+		}
+		for _, x := range n.Nodes {
+			templateCalls(x, out)
+		}
+	case *parse.IfNode:
+		templateCalls(n.List, out)
+		templateCalls(n.ElseList, out)
+	case *parse.RangeNode:
+		templateCalls(n.List, out)
+		templateCalls(n.ElseList, out)
+	case *parse.WithNode:
+		templateCalls(n.List, out)
+		templateCalls(n.ElseList, out)
+	case *parse.TemplateNode:
+		out[n.Name] = true
+	}
+}
+
+// WithAll returns a new set with every source added in name order; s is unchanged. It fails as
+// With does on the first source that does not add.
+func (s *Set) WithAll(sources map[string]string) (*Set, error) {
+	out := &Set{trees: maps.Clone(s.trees), funcs: s.funcs, names: s.names}
+	names := make([]string, 0, len(sources))
+	for n := range sources {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		if err := out.add(n, sources[n]); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/model"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
@@ -55,7 +56,7 @@ var errUnchanged = errors.New("contacts: unchanged")
 
 // hooks are itest hooks; nil in production.
 type hooks struct {
-	afterLock, beforeCAS, afterCAS, workDone, afterRowRead func()
+	afterLock, beforeCAS, afterCAS, workDone, afterRowRead, afterLibraryRead func()
 }
 
 func call(f func()) {
@@ -100,10 +101,16 @@ func New(db *store.Db, sec *secrets.Store, logger *slog.Logger, deliveryEnabled 
 }
 
 // checkTemplates is the engine's save check of the overrides over the integrations' kinds
-// (#573 §4.2): every failure in one *core.FieldsError.
-func (s *Service) checkTemplates(p *prepared) error {
+// (#573 §4.2), in the save's transaction: with the organisation's library held shared until
+// COMMIT (#628 §4.2), so a library write cannot strand what the save commits. Every failure in
+// one *core.FieldsError.
+func (s *Service) checkTemplates(ctx context.Context, tx *store.OrgTx, p *prepared) error {
 	if p.Templates.IsZero() {
 		return nil
+	}
+	lib, err := s.storedLibrary(ctx, tx)
+	if err != nil {
+		return err
 	}
 	kinds := make([]string, 0, len(p.Integrations))
 	for _, in := range p.Integrations {
@@ -111,7 +118,7 @@ func (s *Service) checkTemplates(p *prepared) error {
 			kinds = append(kinds, in.Kind)
 		}
 	}
-	if bad := s.eng.Validate(kinds, p.Templates); len(bad) > 0 {
+	if bad := s.eng.Validate(kinds, p.Templates, lib); len(bad) > 0 {
 		slices.SortFunc(bad, func(a, b core.FieldIssue) int { return strings.Compare(a.Pointer, b.Pointer) })
 		return &core.FieldsError{Fields: bad}
 	}
@@ -120,18 +127,27 @@ func (s *Service) checkTemplates(p *prepared) error {
 
 // PreviewTemplates renders the sample notification for kind with the overrides under the
 // organisation's redaction policy, read in its own transaction as the worker reads it (#573
-// §3.3). An unusable policy is redact.ErrPolicy.
-func (s *Service) PreviewTemplates(ctx context.Context, rc *core.RequestCtx, kind string, o core.ContactPointTemplates) (templates.PreviewResult, error) {
+// §3.3), with the organisation's library read there too (#628): the stored one, or with draft
+// replacing or adding an entry for this preview only. An unusable policy is redact.ErrPolicy.
+func (s *Service) PreviewTemplates(ctx context.Context, rc *core.RequestCtx, kind string, o core.ContactPointTemplates, draft *core.TemplateDraft) (templates.PreviewResult, error) {
 	var policy redact.Policy
+	var lib []model.NamedTemplate
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
-		policy, err = s.redact.PolicyFor(ctx, rc.Org, tx)
+		if policy, err = s.redact.PolicyFor(ctx, rc.Org, tx); err != nil {
+			return err
+		}
+		lib, err = previewLibrary(ctx, tx)
 		return err
 	})
 	if err != nil {
 		return templates.PreviewResult{}, err
 	}
-	return s.eng.Preview(ctx, kind, o, policy)
+	if draft != nil {
+		return s.eng.PreviewDraft(ctx, kind, o, lib, model.NamedTemplate{Name: draft.Name, Body: draft.Body}, policy)
+	}
+	l, _ := s.eng.ResolveLibrary(rc.Org, lib).(*templates.Library)
+	return s.eng.Preview(ctx, kind, o, l, policy)
 }
 
 // mapErr maps the store's and the secret store's errors to the API's (§3.1): a second default
@@ -159,12 +175,17 @@ func mapErr(err error) error {
 }
 
 func (s *Service) audit(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, action, uid string, diff []byte) error {
-	id, err := core.NewID()
+	return s.auditKind(ctx, tx, rc, "contact_point", action, uid, diff)
+}
+
+// auditKind appends one audit event of a resource kind (T11-017).
+func (s *Service) auditKind(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, kind, action, id string, diff []byte) error {
+	eid, err := core.NewID()
 	if err != nil {
 		return fmt.Errorf("contacts: audit id: %w", err)
 	}
-	_, err = tx.AppendAudit(ctx, core.AuditEvent{ID: id, At: s.now(), Actor: rc.Actor, Action: action, ResourceKind: "contact_point",
-		ResourceID: uid, RequestID: rc.RequestID, Diff: diff})
+	_, err = tx.AppendAudit(ctx, core.AuditEvent{ID: eid, At: s.now(), Actor: rc.Actor, Action: action, ResourceKind: kind,
+		ResourceID: id, RequestID: rc.RequestID, Diff: diff})
 	return err
 }
 
@@ -277,9 +298,6 @@ func (s *Service) CreateContactPoint(ctx context.Context, rc *core.RequestCtx, b
 	if err != nil {
 		return core.ContactPoint{}, err
 	}
-	if err := s.checkTemplates(p); err != nil {
-		return core.ContactPoint{}, err
-	}
 	tpl, err := templatesJSON(p.Templates)
 	if err != nil {
 		return core.ContactPoint{}, err
@@ -295,6 +313,9 @@ func (s *Service) CreateContactPoint(ctx context.Context, rc *core.RequestCtx, b
 	}
 	var out core.ContactPoint
 	err = s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		if err := s.checkTemplates(ctx, tx, p); err != nil {
+			return err
+		}
 		id, err := core.NewID()
 		if err != nil {
 			return fmt.Errorf("contacts: new id: %w", err)
@@ -389,7 +410,7 @@ func (s *Service) SaveContactPoint(ctx context.Context, rc *core.RequestCtx, uid
 		if err != nil {
 			return err
 		}
-		if err := s.checkTemplates(p); err != nil {
+		if err := s.checkTemplates(ctx, tx, p); err != nil {
 			return err
 		}
 		tpl, err := templatesJSON(p.Templates)

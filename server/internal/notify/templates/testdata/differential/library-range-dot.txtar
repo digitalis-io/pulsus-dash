@@ -1,0 +1,9 @@
+-- data --
+sample
+-- library row --
+[{{ .Status }} {{ .Labels.alertname }} {{ .Fingerprint }}]
+-- template --
+{{range .Alerts}}{{template "row" .}}{{end}}
+-- want --
+[firing Checkout error rate 00000000000000a1][firing Checkout error rate 00000000000000b2][resolved Checkout error rate 00000000000000c3]
+-- end --

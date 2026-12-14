@@ -37,7 +37,7 @@ func TestValidate(t *testing.T) {
 			[]core.FieldIssue{{Pointer: "/templates/text", Key: "contact.templates.text.budget"}}},
 		{"valid", model.TemplateOverrides{Title: ptr("{{ .CommonLabels.team }} down"), Text: ptr(`{{ template "pulsus.text" . }}`)}, nil},
 	} {
-		if got := e.Validate([]string{"webhook", "slack"}, tc.o); !reflect.DeepEqual(got, tc.want) {
+		if got := e.Validate([]string{"webhook", "slack"}, tc.o, nil); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
 		}
 	}
@@ -86,29 +86,29 @@ func (p *failFirst) Apply(_, v string) (string, error) {
 // failure returns no preview, even a transient one.
 func TestPreview(t *testing.T) {
 	e := New()
-	res, err := e.Preview(context.Background(), "webhook", model.TemplateOverrides{Text: ptr("{{ .Foo")}, redact.Default())
+	res, err := e.Preview(context.Background(), "webhook", model.TemplateOverrides{Text: ptr("{{ .Foo")}, nil, redact.Default())
 	if err != nil || res.OK || res.Fallback != "parse" || len(res.Errors) != 1 || res.Errors[0].Template != "text" || res.Outputs.Text == "" {
 		t.Errorf("parse error preview: %+v %v", res, err)
 	}
-	res, err = e.Preview(context.Background(), "slack", model.TemplateOverrides{Title: ptr("{{ .CommonLabels.team }} down")}, redact.Default())
+	res, err = e.Preview(context.Background(), "slack", model.TemplateOverrides{Title: ptr("{{ .CommonLabels.team }} down")}, nil, redact.Default())
 	if err != nil || !res.OK || res.Outputs.Title != "payments down" || res.Outputs.SMS == "" || strings.Contains(res.Outputs.SMS, "*") {
 		t.Errorf("slack preview: %+v %v", res, err)
 	}
 	// Slack: one evaluation gives the chat markup and the plain SMS.
-	res, err = e.Preview(context.Background(), "slack", model.TemplateOverrides{Text: ptr(`{{ "A&B" }} <x>`)}, redact.Default())
+	res, err = e.Preview(context.Background(), "slack", model.TemplateOverrides{Text: ptr(`{{ "A&B" }} <x>`)}, nil, redact.Default())
 	if err != nil || res.Outputs.Text != "A&amp;B <x>" || res.Outputs.SMS != "A&B <x>" {
 		t.Errorf("slack override: text %q sms %q (%v), want A&amp;B <x> and A&B <x>", res.Outputs.Text, res.Outputs.SMS, err)
 	}
 	// A Slack override that falls back: the SMS is the plain default's.
-	plain, err := e.Preview(context.Background(), "webhook", model.TemplateOverrides{}, redact.Default())
+	plain, err := e.Preview(context.Background(), "webhook", model.TemplateOverrides{}, nil, redact.Default())
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err = e.Preview(context.Background(), "slack", model.TemplateOverrides{Text: ptr("{{ .Foo")}, redact.Default())
+	res, err = e.Preview(context.Background(), "slack", model.TemplateOverrides{Text: ptr("{{ .Foo")}, nil, redact.Default())
 	if err != nil || res.OK || res.Outputs.SMS != plain.Outputs.SMS || strings.Contains(res.Outputs.SMS, "*") {
 		t.Errorf("slack fallback: sms %q (%v), want the plain default %q", res.Outputs.SMS, err, plain.Outputs.SMS)
 	}
-	res, err = e.Preview(context.Background(), "email", model.TemplateOverrides{Text: ptr("x")}, &failFirst{})
+	res, err = e.Preview(context.Background(), "email", model.TemplateOverrides{Text: ptr("x")}, nil, &failFirst{})
 	if !errors.Is(err, redact.ErrPolicy) || res.OK || res.Outputs != (PreviewOutputs{}) {
 		t.Errorf("policy failure: %+v %v, want ErrPolicy and no preview", res, err)
 	}
@@ -124,7 +124,7 @@ func TestPreviewMatchesRender(t *testing.T) {
 	if err != nil || out.Fallback != "" || out.Text != strings.Repeat("x", 22000) {
 		t.Fatalf("render: fallback %q, %d bytes, %v", out.Fallback, len(out.Text), err)
 	}
-	res, err := e.Preview(context.Background(), "slack", o, redact.Default())
+	res, err := e.Preview(context.Background(), "slack", o, nil, redact.Default())
 	if err != nil || !res.OK || res.Fallback != "" || res.Outputs.Text != out.Text || res.Outputs.SMS != strings.Repeat("x", 159)+"…" {
 		t.Errorf("preview: ok %v fallback %q, text %d bytes, sms %q, %v", res.OK, res.Fallback, len(res.Outputs.Text), res.Outputs.SMS, err)
 	}
@@ -133,8 +133,35 @@ func TestPreviewMatchesRender(t *testing.T) {
 // TestPreviewEmptyPlain (#573 review r4 #2): an override whose output is empty succeeds, with an
 // empty text and an empty SMS, not the default's.
 func TestPreviewEmptyPlain(t *testing.T) {
-	res, err := New().Preview(context.Background(), "slack", model.TemplateOverrides{Text: ptr("{{if .Test}}test{{end}}")}, redact.Default())
+	res, err := New().Preview(context.Background(), "slack", model.TemplateOverrides{Text: ptr("{{if .Test}}test{{end}}")}, nil, redact.Default())
 	if err != nil || !res.OK || res.Fallback != "" || res.Outputs.Text != "" || res.Outputs.SMS != "" {
 		t.Errorf("preview: ok %v fallback %q text %q sms %q (%v)", res.OK, res.Fallback, res.Outputs.Text, res.Outputs.SMS, err)
+	}
+}
+
+// TestValidateWithLibrary (ALR-064, #628 §3.3): an override may call the library; a call that
+// resolves in neither the defaults, the library nor the override's own defines is invalid, even
+// in a branch the sample never runs.
+func TestValidateWithLibrary(t *testing.T) {
+	e := New()
+	lib, err := e.Compile([]model.NamedTemplate{{Name: "footer", Body: `{{ define "footer" }}— {{ .Status }}{{ end }}`, Version: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := model.TemplateOverrides{Text: ptr(`{{ template "footer" . }}`)}
+	inv := []core.FieldIssue{{Pointer: "/templates/text", Key: "contact.templates.text.invalid"}}
+	if got := e.Validate([]string{"webhook"}, call, lib); got != nil {
+		t.Errorf("with the library: %v, want none", got)
+	}
+	if got := e.Validate([]string{"webhook"}, call, nil); !reflect.DeepEqual(got, inv) {
+		t.Errorf("without it: %v, want %v", got, inv)
+	}
+	dead := model.TemplateOverrides{Text: ptr(`{{ if false }}{{ template "nope" . }}{{ end }}`)}
+	if got := e.Validate([]string{"webhook"}, dead, lib); !reflect.DeepEqual(got, inv) {
+		t.Errorf("an unresolved call never run: %v, want %v", got, inv)
+	}
+	own := model.TemplateOverrides{Text: ptr(`{{ define "mine" }}m{{ end }}{{ if false }}{{ template "mine" . }}{{ end }}`)}
+	if got := e.Validate([]string{"webhook"}, own, nil); got != nil {
+		t.Errorf("its own define: %v, want none", got)
 	}
 }

@@ -18,10 +18,12 @@ import (
 	"text/template"
 	"time"
 
+	"github.com/google/uuid"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/gotmpl"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/model"
 )
 
 // The differential corpus (golden:gotmpl-differential, ALR-064): in-house cases over every node,
@@ -276,8 +278,24 @@ func sections(b []byte) map[string]string {
 
 var stdLoc = regexp.MustCompile(`^template: (\S+?:\d+(?::\d+)?): `)
 
-// reference runs text/template: the output, or the error's location.
-func reference(t *testing.T, defs map[string]string, src string, data any) (string, string) {
+// librarySection starts a section that is one library entry (#628): "-- library NAME --".
+const librarySection = "library "
+
+// library is a case's library entries, by name (the sections "library NAME").
+func library(sec map[string]string) []model.NamedTemplate {
+	var out []model.NamedTemplate
+	for k, v := range sec {
+		if name, ok := strings.CutPrefix(k, librarySection); ok {
+			out = append(out, model.NamedTemplate{Name: name, Body: v, ID: uuid.NewSHA1(uuid.Nil, []byte(name)), Version: 1})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// reference runs text/template: the output, or the error's location. The library entries are
+// each one more source, as the library compiles them.
+func reference(t *testing.T, defs map[string]string, lib []model.NamedTemplate, src string, data any) (string, string) {
 	tm := template.New("t").Option("missingkey=zero").Funcs(refFuncs())
 	names := make([]string, 0, len(defs))
 	for n := range defs {
@@ -286,6 +304,11 @@ func reference(t *testing.T, defs map[string]string, src string, data any) (stri
 	sort.Strings(names)
 	for _, n := range names {
 		if _, err := tm.New(n).Parse(defs[n]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, l := range lib {
+		if _, err := tm.New(l.Name).Parse(l.Body); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -307,13 +330,20 @@ func reference(t *testing.T, defs map[string]string, src string, data any) (stri
 	return b.String(), ""
 }
 
-// inHouse runs the in-house executor: the output, or the error's location.
-func inHouse(defs map[string]string, src string, data any) (string, string) {
+// inHouse runs the in-house executor: the output, or the error's location. With library entries
+// the template runs over the engine's compiled library (#628).
+func inHouse(defs map[string]string, lib []model.NamedTemplate, src string, data any) (string, string) {
 	all := map[string]string{"t": src}
 	for n, s := range defs {
 		all[n] = s
 	}
 	set, err := gotmpl.Parse(all, funcs())
+	if len(lib) > 0 {
+		var l *Library
+		if l, err = New().Compile(lib); err == nil {
+			set, err = l.set.With("t", src)
+		}
+	}
 	var te *gotmpl.Error
 	if errors.As(err, &te) {
 		return "", "parse " + te.Loc
@@ -350,10 +380,15 @@ func TestDifferential(t *testing.T) {
 			}
 			sec := sections(raw)
 			data := fixture(t, sec["data"])
-			want, wantErr := reference(t, defs, sec["template"], data)
+			lib := library(sec)
+			want, wantErr := reference(t, defs, lib, sec["template"], data)
 			if *update {
 				var b strings.Builder
-				fmt.Fprintf(&b, "-- data --\n%s\n-- template --\n%s\n", sec["data"], sec["template"])
+				fmt.Fprintf(&b, "-- data --\n%s\n", sec["data"])
+				for _, l := range lib {
+					fmt.Fprintf(&b, "-- %s%s --\n%s\n", librarySection, l.Name, l.Body)
+				}
+				fmt.Fprintf(&b, "-- template --\n%s\n", sec["template"])
 				if wantErr != "" {
 					fmt.Fprintf(&b, "-- error --\n%s\n", wantErr)
 				} else {
@@ -370,7 +405,7 @@ func TestDifferential(t *testing.T) {
 				t.Fatalf("text/template no longer gives the stored result (run with -update after review):\n got %q %q\nwant %q %q",
 					want, wantErr, stored, storedErr)
 			}
-			got, gotErr := inHouse(defs, sec["template"], data)
+			got, gotErr := inHouse(defs, lib, sec["template"], data)
 			if gotErr != storedErr || got != stored {
 				t.Errorf("in-house:\n got %q (error %q)\nwant %q (error %q)", got, gotErr, stored, storedErr)
 			}

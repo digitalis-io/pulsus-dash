@@ -5980,6 +5980,92 @@ type NotificationPolicySaveResult struct {
 	Policy  NotificationPolicy `json:"policy"`
 }
 
+// NotificationTemplate defines model for NotificationTemplate.
+type NotificationTemplate struct {
+	// Body A library entry's Go template source (T16 §4.11): at most 65 536 bytes of UTF-8
+	Body  NotificationTemplateBody `json:"body"`
+	Bytes int                      `json:"bytes"`
+
+	// Calls Every name its {{template}} actions call, sorted
+	Calls     []string  `json:"calls"`
+	CreatedAt time.Time `json:"createdAt"`
+	Defines   []string  `json:"defines"`
+
+	// Etag As NotificationTemplateSummary.etag: the ETag header, quotes included
+	Etag string `json:"etag"`
+
+	// Name A library entry's name (#628), the name overrides call it by
+	Name      NotificationTemplateName `json:"name"`
+	UpdatedAt time.Time                `json:"updatedAt"`
+
+	// UsedBy What calls an entry, sorted, at most 100 each.
+	UsedBy  NotificationTemplateRefs `json:"usedBy"`
+	Version int64                    `json:"version"`
+}
+
+// NotificationTemplateBody A library entry's Go template source (T16 §4.11): at most 65 536 bytes of UTF-8
+type NotificationTemplateBody = string
+
+// NotificationTemplateConflict A stale If-Match; current is the entry as it is now.
+type NotificationTemplateConflict struct {
+	Current NotificationTemplate `json:"current"`
+	Error   ErrorBody            `json:"error"`
+}
+
+// NotificationTemplateCreate defines model for NotificationTemplateCreate.
+type NotificationTemplateCreate struct {
+	// Body A library entry's Go template source (T16 §4.11): at most 65 536 bytes of UTF-8
+	Body NotificationTemplateBody `json:"body"`
+
+	// Name A library entry's name (#628), the name overrides call it by
+	Name NotificationTemplateName `json:"name"`
+}
+
+// NotificationTemplateList defines model for NotificationTemplateList.
+type NotificationTemplateList struct {
+	Items []NotificationTemplateSummary `json:"items"`
+}
+
+// NotificationTemplateName A library entry's name (#628), the name overrides call it by
+type NotificationTemplateName = string
+
+// NotificationTemplateRefs What calls an entry, sorted, at most 100 each.
+type NotificationTemplateRefs struct {
+	// ContactPoints Contact point uids
+	ContactPoints []string `json:"contactPoints"`
+
+	// Templates Library entry names
+	Templates []string `json:"templates"`
+}
+
+// NotificationTemplateSaveResult defines model for NotificationTemplateSaveResult.
+type NotificationTemplateSaveResult struct {
+	Changed  bool                 `json:"changed"`
+	Template NotificationTemplate `json:"template"`
+}
+
+// NotificationTemplateSummary defines model for NotificationTemplateSummary.
+type NotificationTemplateSummary struct {
+	Bytes int `json:"bytes"`
+
+	// Defines The names the body defines besides its own
+	Defines []string `json:"defines"`
+
+	// Etag The strong entity tag "<id>.<version>", quotes included and byte-identical to the ETag header, so it is sent back verbatim as If-Match: the lowercase UUID of the row, new on each create, and the version
+	Etag string `json:"etag"`
+
+	// Name A library entry's name (#628), the name overrides call it by
+	Name      NotificationTemplateName `json:"name"`
+	UpdatedAt time.Time                `json:"updatedAt"`
+	Version   int64                    `json:"version"`
+}
+
+// NotificationTemplateWrite defines model for NotificationTemplateWrite.
+type NotificationTemplateWrite struct {
+	// Body A library entry's Go template source (T16 §4.11): at most 65 536 bytes of UTF-8
+	Body NotificationTemplateBody `json:"body"`
+}
+
 // OrgInfo defines model for OrgInfo.
 type OrgInfo struct {
 	Name string `json:"name"`
@@ -6930,7 +7016,7 @@ type TemplatePreview struct {
 	} `json:"outputs"`
 }
 
-// TemplatePreviewError One override's failure. line and col are 1-based where known (a syntax error has a line only, col 0); context is at most 80 bytes of the template source.
+// TemplatePreviewError One override's failure, or the draft library entry's (template library,
 type TemplatePreviewError struct {
 	Code     TemplateErrorCode `json:"code"`
 	Col      int               `json:"col"`
@@ -6942,8 +7028,11 @@ type TemplatePreviewError struct {
 // TemplatePreviewRequest defines model for TemplatePreviewRequest.
 type TemplatePreviewRequest struct {
 	// Kind The integration kind whose outputs and escaping are previewed
-	Kind      string                 `json:"kind"`
-	Templates *ContactPointTemplates `json:"templates,omitempty"`
+	Kind string `json:"kind"`
+
+	// Library A draft library entry for this preview only (#628): it replaces the stored entry of its name, or adds one
+	Library   *NotificationTemplateCreate `json:"library,omitempty"`
+	Templates *ContactPointTemplates      `json:"templates,omitempty"`
 }
 
 // TenantInfo defines model for TenantInfo.

@@ -91,6 +91,9 @@ type job struct {
 	// groupIDOf is the group id of a group key under the organisation's key, in the render's
 	// transaction: a digest member sent alone is rendered under its own group's id (#662).
 	groupIDOf func(groupKey string) (string, error)
+	// lib is the organisation's template library as the render's one statement read it (#628);
+	// nil renders the defaults alone.
+	lib model.Library
 }
 
 // errStop ends a load whose outcome is already decided (written or not).
@@ -333,204 +336,6 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 	r.finalise(ctx, attempt, rc, o)
 }
 
-// load reads the contact point and its integration, renders and stores the body when the job has
-// none, and fetches the integration's secrets. It reports whether the run goes on; otherwise the
-// job's outcome is written (or the claim left to expire).
-func (r *job) load(ctx context.Context) bool {
-	w := r.w
-	// The notifier's organisation secrets (#662: the VAPID key), created on first use in their own
-	// transactions.
-	if !r.ensureOrgSecrets(ctx) {
-		return false
-	}
-	var permanent, retry string
-	var redaction, unavailable bool
-	err := w.o.DB.Tx(ctx, r.org, func(ctx context.Context, tx *store.OrgTx) error {
-		if perm, err := r.readIntegration(ctx, tx); perm != "" || err != nil {
-			permanent = perm
-			return err
-		}
-		if err := r.lookupHost(ctx, tx); err != nil {
-			return err
-		}
-		r.body = r.j.Body
-		if r.body == nil {
-			// The group id first: the organisation's group key, created on first use (fail
-			// closed like the integration's secrets).
-			gid, err := GroupID(ctx, w.o.Secrets, tx, r.n.GroupKey)
-			switch {
-			case errors.Is(err, errBadGroupKey), errors.Is(err, secrets.ErrNotFound), errors.Is(err, secrets.ErrBinding),
-				errors.Is(err, secrets.ErrDisabled), errors.Is(err, secrets.ErrKEKUnavailable):
-				permanent = msgSecret
-				return errStop
-			case err != nil && ctx.Err() == nil:
-				retry = msgSecretStore
-				return errStop
-			case err != nil:
-				return err
-			}
-			// The organisation's policy, at the version this transaction reads (#604 §4): an
-			// unusable policy fails the job; a failed read (the transaction may be aborted)
-			// retries it from a new one.
-			policy, err := w.redaction.PolicyFor(ctx, r.org, tx)
-			switch {
-			case errors.Is(err, redact.ErrPolicy):
-				redaction = true
-				return errStop
-			case err != nil:
-				unavailable = true
-				return errStop
-			}
-			r.groupIDOf = func(k string) (string, error) { return GroupID(ctx, w.o.Secrets, tx, k) }
-			res, kept, outcome := r.render(ctx, policy, gid)
-			switch outcome {
-			case renderPolicy:
-				redaction = true
-				return errStop
-			case renderMarker:
-				permanent = msgTestMarker
-				return errStop
-			case renderFailed:
-				permanent = msgRender
-				return errStop
-			case renderLink, renderLinkRedacted:
-				permanent = linkMessage(outcome)
-				return errStop
-			}
-			n, err := tx.SetDeliveryJobBody(ctx, r.j.ID, r.j.ClaimToken, res.Body, sha256.Sum256(res.Body), res.Fallback)
-			if err != nil {
-				return err
-			}
-			if n == 0 {
-				return errStop // taken over
-			}
-			// A digest's freeze (#633 §4.5): its sending row goes, and the members not sent stay
-			// pending as a sealed remainder, in this transaction.
-			fn := &r.n
-			if r.n.Digest != nil {
-				if err := r.splitDigest(ctx, tx); err != nil {
-					return err
-				}
-				body := r.n
-				body.Alerts, body.Reason = r.digestAll, "digest"
-				fn = &body
-			}
-			// The alerts the frozen body carries, and the job's log row (#576 §4.3), in the
-			// transaction that froze it: a test job, or a payload without alert keys (an older
-			// dispatcher), records none.
-			if fj, ok := frozenJob(fn, kept, r.integ.Kind); ok && r.j.Kind == "notification" {
-				if err := tx.FreezeMembership(ctx, r.j.ID, fj); err != nil {
-					return err
-				}
-			}
-			if err := tx.RecoverDeliveryDeferral(ctx, r.j.ID, msgRedactionOK); err != nil {
-				return err
-			}
-			if res.Fallback != "" {
-				// Job, kind and code only: never the template or a value.
-				w.logger.Warn("alerting_template_fallback", "org", r.org.String(), "job", r.j.ID.String(), "kind", r.integ.Kind,
-					"code", res.Fallback)
-			}
-			r.body = res.Body
-		}
-		return nil
-	})
-	if !r.loaded(ctx, err, permanent, retry, redaction, unavailable) {
-		return false
-	}
-	if _, ok := r.nt.(SecretFields); !ok {
-		return r.repairHostSettings(ctx)
-	}
-	// The secrets and the settings they are used with come from one REPEATABLE READ snapshot
-	// (#574 review r2 #1): a save that changes email's relay and password together is seen whole
-	// or not at all, so a password never meets a relay it was not set for. (The secret store's
-	// AAD binds only the owner row and field, so there is no per-secret data to bind the relay to.)
-	err = w.o.DB.TxWith(ctx, r.org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
-		if perm, err := r.readIntegration(ctx, tx); perm != "" || err != nil {
-			permanent = perm
-			return err
-		}
-		if !w.at(hookLoadSecrets, r.info) {
-			return errStop
-		}
-		if err := r.fetchSecrets(ctx, tx, &permanent, &retry); err != nil {
-			return err
-		}
-		return r.repairHost(ctx, tx, &permanent, &retry)
-	})
-	return r.loaded(ctx, err, permanent, retry, false, false)
-}
-
-// readIntegration reads the contact point and the job's integration in tx: a permanent message
-// when the job cannot be sent (deleted, removed, another kind, disabled, unknown kind, invalid
-// settings), else r.cp, r.integ and r.nt are set.
-func (r *job) readIntegration(ctx context.Context, tx *store.OrgTx) (string, error) {
-	cp, err := tx.ContactPointByID(ctx, r.j.ContactPointID)
-	if errors.Is(err, core.ErrNotFound) {
-		return msgDeleted, errStop
-	}
-	if err != nil {
-		return "", err
-	}
-	r.cp = cp
-	var integs []integration
-	if json.Unmarshal(cp.Integrations, &integs) != nil {
-		return msgSettings, errStop
-	}
-	i := slices.IndexFunc(integs, func(x integration) bool { return x.UID == r.j.IntegrationUID })
-	switch {
-	case i < 0:
-		return msgRemoved, errStop
-	case integs[i].Kind != r.j.IntegrationKind:
-		// The uid now names another kind (an older writer's in-place edit, or a removed
-		// integration's uid reused, #574 §4.2): never rendered or sent by the other notifier.
-		return msgKindChanged, errStop
-	case integs[i].Disabled:
-		return msgDisabled, errStop
-	}
-	r.integ = integs[i]
-	nt, ok := Lookup(r.integ.Kind)
-	if !ok {
-		return msgKind, errStop
-	}
-	r.nt = nt
-	if nt.Validate(r.integ.Settings) != nil {
-		return msgSettings, errStop
-	}
-	return "", nil
-}
-
-// loaded writes the outcome of a load step that ended the run and reports whether it goes on.
-func (r *job) loaded(ctx context.Context, err error, permanent, retry string, redaction, unavailable bool) bool {
-	w := r.w
-	switch {
-	case redaction:
-		r.failRedaction(ctx)
-		return false
-	case unavailable:
-		r.deferRedaction(ctx)
-		return false
-	case permanent != "":
-		r.releasePlains()
-		r.finish(ctx, "failed", permanent, "")
-		return false
-	case retry != "":
-		r.releasePlains()
-		r.retry(ctx, Backoff(max(r.j.Attempt, 1), w.rand()), retry)
-		return false
-	case err != nil:
-		r.releasePlains()
-		if !errors.Is(err, errStop) && ctx.Err() == nil {
-			w.logger.Warn("alerting_delivery_load_failed", "org", r.org.String(), "job", r.j.ID.String(), "error", err.Error())
-		}
-		if !errors.Is(err, errStop) {
-			r.releaseClaim(ctx)
-		}
-		return false
-	}
-	return true
-}
-
 // renderOutcome is how a render ended.
 type renderOutcome int
 
@@ -606,7 +411,7 @@ func (r *job) renderSelected(ctx context.Context, policy redact.Policy, groupID 
 		return RenderResult{}, nil, renderFailed
 	}
 	in := model.RenderInput{Kind: r.integ.Kind, N: &sel, Receiver: r.cp.Name, ExternalURL: r.w.o.PublicURL, Test: r.j.Kind == "test",
-		Overrides: tpl}
+		Overrides: tpl, Library: r.lib}
 	if _, ok := r.nt.(PushComposer); ok {
 		// #630's push output, its link based on server.public_url and windowed at the render time.
 		in.PushBase, in.At = r.w.o.PublicURL, r.w.o.now()

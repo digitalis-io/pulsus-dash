@@ -3,8 +3,8 @@
 This page covers the template engine of alert notifications (#573 part A): the in-house executor
 `internal/gotmpl`, the data model and the default templates of `internal/notify/templates`, how
 the delivery worker renders a notification once into its stored body, a contact point's title and
-text overrides, and the preview route. The template library and the rule preview are #573 part B
-([#628](https://github.com/digitalis-io/pulsus-dash/issues/628)). The push default and its compact
+text overrides, the organisation's [template library](#the-template-library) (#628 part 1) and
+the preview route. The rule and past-firing preview is #628 part 2. The push default and its compact
 link are #630 part A ([the push](#the-push), [push links](alert-links.md)); the push transport is
 the [push integration](push.md) (#662).
 
@@ -13,6 +13,8 @@ alerting pages is [Alerting in the server](alerting.md).
 
 Design: [T16](../../designs/technical/T16-alert-evaluator.md) §4.11, T16-019, T16-020, T16-027 and
 T16-028; [07](../../designs/product/07-alerting.md) ALR-064, ALR-065 and ALR-067;
+[T11](../../designs/technical/T11-postgres-schema.md) §4.6 (`notification_templates`), T11-003,
+T11-005 and T11-017;
 [T18](../../designs/technical/T18-security.md) T18-024;
 [ADR-0015](../../designs/adr/0015-go-bff.md) (Go's parser, an in-house executor) and
 [ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md) (one render, a stored
@@ -247,15 +249,119 @@ flowchart LR
 A retry, a takeover and a schema-14 body are sent byte-identical: nothing is rendered again
 (ADR-0074 §4).
 
+**What the render reads.** A job without a body reads the contact point and, when it has
+overrides, every [library](#the-template-library) entry in one statement (`ContactPointForRender`),
+so the overrides, the settings and the library come from one snapshot. For a kind with secrets
+(webhook, Slack, email, push) the worker first takes the secrets' REPEATABLE READ snapshot (the
+secrets and the settings they are used with) and keeps its contact point version `V`; the render's
+statement must read the contact point at `V` before the body is stored. A save in between rolls the
+render back (nothing stored, nothing frozen), and the worker takes the snapshot again once; a
+second save releases the claim with no attempt counted (`alerting_delivery_load_raced`), and the
+job is claimed again. A body is therefore never sent with settings, secrets, overrides or a library
+it was not rendered with. A kind without secrets renders from the one statement alone; a job that
+has a body reads the contact point and then the secrets' snapshot, as before.
+
 ## Overrides and the save check
 
 A contact point's `templates` member is `{"title"?, "text"?}`; an absent or null member renders the
 default, and `{}` or `null` clears both. Each member is 1 to 16 384 bytes. At save the engine
-parses each one, refuses a forbidden form, and executes it on the sample notification for every
-kind the contact point has: a failure is `contact.templates.<member>.invalid`, a budget's
-`contact.templates.<member>.budget`, all in one 422. The stored form is canonical JSON (NULL when
+parses each one, refuses a forbidden form, checks that every name it calls with `{{template}}`
+resolves in the defaults, the organisation's stored [library](#the-template-library) or its own
+defines (statically: a call in a branch the sample never runs counts too), and executes it, joined
+to the library, on the sample notification for every kind the contact point has: a failure is
+`contact.templates.<member>.invalid`, a budget's `contact.templates.<member>.budget`, all in one
+422. The save reads the library under the library lock held shared until its commit, so a library
+write cannot strand what it saves. The stored form is canonical JSON (NULL when
 none), and a change counts as a change of the contact point (a new version and an audit diff). See
 [Contact points API](contact-points.md#templates).
+
+## The template library
+
+An organisation's library (`notification_templates`, migration 32) holds named Go template
+sources. An entry's name and every name it `define`s are templates that a contact point's
+overrides, and other entries, call with `{{template "name" .}}`:
+
+```gotemplate
+{{/* entry "footer" */}}
+{{ define "footer" }}— {{ .CommonLabels.team }} on-call · {{ .ExternalURL }}{{ end }}
+{{ define "footer.short" }}— {{ .CommonLabels.team }}{{ end }}
+```
+
+A text override `{{ template "pulsus.text" . }}{{ "\n" }}{{ template "footer" . }}` then renders the
+default text and the footer. The defaults and every entry compile into one immutable set and the
+override joins it, so a library template runs in its caller's budget, output hook and escaping
+mode: called from a Slack text it is chat markup, and every value passes the policy (T16-019,
+T16-020).
+
+**Limits.** 100 entries, each 1 to 65 536 bytes of UTF-8, 512 KiB per organisation.
+
+**The save check** is static: nothing executes, since a fragment's dot may be one alert, not the
+notification. In one 422, sorted by pointer:
+
+| Pointer | Key | When |
+|---|---|---|
+| `/name` | `template.name.invalid` | the name does not match `^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$` |
+| `/name` | `template.name.reserved` | a default template's name, a name starting `pulsus.`, `override.` or `defaults/`, or `html` |
+| `/name` | `template.name.taken` | another entry defines the name |
+| `/name` | `template.limit.count` | the write makes more than 100 entries |
+| `/body` | `template.body.invalid` | not 1 to 65 536 bytes of UTF-8, a syntax error, or a forbidden function or form |
+| `/body` | `template.define.reserved` | a define with a reserved name |
+| `/body` | `template.define.taken` | a define another entry provides |
+| `/body` | `template.body.unresolved` | a call that neither the defaults, the library nor the entry itself provides |
+| `/body` | `template.limit.size` | the write makes more than 512 KiB |
+
+**In use.** A create, update or delete that would break a referrer is refused, 409 with
+`hint.reason` `template_in_use` and `hint.refs` `{contactPoints, templates}` (sorted, at most 100
+each), and writes nothing. A referrer is another entry whose calls resolve before the write and not
+after it, or a saved override member that compiles before and not after. It compiles when it joins
+the library (no non-empty template defined twice) and every name it calls resolves there or in its
+own defines. So deleting `footer`, removing a define a contact point calls, or adding an entry
+whose define collides with an override's own define are all refused.
+
+**Locking.** A library write takes the transaction-scoped advisory lock `'pulsus.tpllib:' ‖ org`
+exclusively, then reads the library and every saved override; a contact point save with overrides
+takes it shared from its library read to its commit. Lock order: contact point row → library
+(shared) → secrets → audit; a library write takes library → audit and locks no contact point row.
+
+**Versions, ETags and audit.** An entry is one mutable row. Its ETag is the strong
+`"<id>.<version>"` (lowercase UUID, decimal): the id is new on each create, so a tag is never
+repeated after the entry is deleted and created again. The JSON `etag` member carries the same
+strong tag, quotes included, so a client sends either back verbatim. PUT and DELETE need `If-Match` (428 without,
+400 for anything but exactly one such tag) and match the name, id and version; a mismatch is 409
+`stale` with `current`. Saving the stored body is `changed: false` and writes nothing. Each write
+is audited `notification_template.create`, `.update` or `.delete` (resource kind
+`notification_template`, id the name): the create's diff adds `{name, body}`, the update's
+replaces `/body`, and the delete's tests the deleted `{name, body}` and replaces it with null, so
+the body stays in the audit chain.
+
+**The routes** (organisation-scoped; reads `alert.contact.read`, writes `alert.contact.write`;
+bodies at most 160 KiB, strict: an unknown or wrong-case member, trailing data or a missing member
+is 400 `template.schema.invalid`):
+
+| Route | Answers |
+|---|---|
+| `GET /api/dash/v1/alerting/notification-templates` | 200 `{items: [{name, version, etag, bytes, defines, updatedAt}]}` by name |
+| `POST /api/dash/v1/alerting/notification-templates` `{name, body}` | 201 the entry, `ETag`, `Location`; 409 `template_exists` or `template_in_use`; 422 |
+| `GET …/notification-templates/{name}` | 200 the entry with `body`, `calls` and `usedBy` (what calls anything it provides), read in one snapshot, `ETag`; 404 |
+| `PUT …/notification-templates/{name}` `{body}` | 200 `{changed, template}`, `ETag`; 404, 409, 422, 428 |
+| `DELETE …/notification-templates/{name}` | 204; 404, 409, 428 |
+
+```json
+{"name": "footer", "version": 2, "etag": "\"0193f0a0-0000-7000-8000-00000000abcd.2\"", "bytes": 98,
+ "defines": ["footer.short"], "updatedAt": "2026-12-14T12:00:00Z",
+ "body": "{{ define \"footer\" }}…{{ end }}…", "calls": [],
+ "usedBy": {"contactPoints": ["pager"], "templates": []}, "createdAt": "2026-12-14T11:00:00Z"}
+```
+
+**At send.** The worker resolves the library from the rows its render statement read, cached by
+the organisation and the rows' (id, version): the key is hex SHA-256 of the organisation and the
+pairs in id order, and a new version is a new key. The cache is LRU, at most 512 libraries or
+32 MiB of their source. A library whose rows do not compile together (possible only under another
+release, or after a direct database edit) is cached broken, logged
+`alerting_template_library_unusable` with the organisation and the code, and renders the defaults
+alone. A call to a template the set lacks (an entry deleted under an older binary, or a library
+that is broken) fails the override with `exec`: the default renders, flagged on the job and its
+rows.
 
 ## The preview route
 
@@ -270,7 +376,14 @@ when it fell back, or when its plain form overflowed, the SMS is the plain defau
 `outputs.push` is [the push](#the-push) of the sample, rendered at 2026-01-01T00:30Z with the
 sample's URL as its base; a push link the policy would alter fails the preview with 503, as a
 failed default does. Member names are exact (`Title` is a 400); a `null` member renders the
-default.
+default. The overrides render with the organisation's stored library.
+
+**A draft library entry.** `library: {name, body}` (or `null`) replaces the stored entry of that
+name, or adds one, for this preview only. The draft is checked as a save is: each issue is an error
+`{"template": "library", …}`, `parse` and `forbidden` positioned as an override's error, any other
+issue `forbidden` at line 0; the outputs are then the stored library's and `ok` is false. A clean
+draft renders with an uncached compile of the stored library and the draft. A `library` that is not
+`{name, body}` is 400.
 
 ```json
 {"kind": "email", "templates": {"title": "{{ .CommonLabels.team }} down", "text": "{{ .Foo"}}
@@ -286,13 +399,16 @@ default.
 The sample is the rule *Checkout error rate* (`checkout-errors`) with `team=payments`,
 `severity=critical` and `owner=oncall@example.test`: one firing alert, one NoData and one resolved,
 from 2026-01-01T00:00Z, each with a summary, and no RCA card. Answers: 200; 400 for a body that is
-not the request schema; 422 for an unknown kind or a member outside 1 to 16 384 bytes; 503 when
-the store is unavailable or the saved policy is unusable. The response is not cached.
+not the request schema; 413 over 160 KiB; 422 for an unknown kind or a member outside 1 to 16 384
+bytes; 503 when the store is unavailable or the saved policy is unusable. The response is not cached.
 
 ## Logs and metrics
 
-The worker logs `alerting_template_fallback` with the job, the kind and the code only. No template,
-value or output is ever logged.
+The worker logs `alerting_template_fallback` with the job, the kind and the code only, and
+`alerting_delivery_load_raced` (organisation, job, contact point) when a second save between the
+secrets' snapshot and the render released the claim. The engine logs
+`alerting_template_library_unusable` with the organisation and the code once per broken library
+it caches. No template, value or output is ever logged.
 
 ## Code layout
 
@@ -300,9 +416,11 @@ value or output is ever logged.
 |---|---|
 | `internal/gotmpl/` | the executor: parse checks, walk, budgets, built-ins, `printf`, value walks, escapers, the embedded zones (`tzdata/`, refreshed by `go generate`) |
 | `internal/notify/model/` | the payload and render types shared by the worker and the engine |
-| `internal/notify/templates/` | the data model, the defaults, `Engine` (render, session, finishing, validate, preview), the sample, the push (`push.go`) |
+| `internal/notify/templates/` | the data model, the defaults, `Engine` (render, session, finishing, validate, preview), the sample, the push (`push.go`), the library (`library.go`: compile, cache, `CheckLibrary`, the draft preview) |
 | `internal/notify/pushlink/` | the compact link's codec and budget ([push links](alert-links.md)) |
-| `internal/notify/run.go` | the worker's render (selection, session, body, stored fallback) |
+| `internal/notify/run.go`, `load.go` | the worker's render (selection, session, body, stored fallback) and its load (the secrets' snapshot, the one-statement render read and its version check) |
+| `internal/alerting/contacts/library.go` | the library service (writes under the lock, in-use refusal, audit, reads) |
+| `internal/gateway/notifytemplates.go` | the five library routes |
 | `internal/notify/webhook/body.go` | `SelectAlerts` and the body's size rounds |
 | `internal/gateway/templates.go` | the preview route |
 
@@ -310,14 +428,16 @@ value or output is ever logged.
 
 | Gate | Test |
 |---|---|
-| `golden:gotmpl-differential` | `TestDifferential`: 99 in-house cases (`testdata/differential/*.txtar`) over every node, function, method and default, byte-equal to `text/template` or failing at the same `name:line:col`; `go test -run TestDifferential -update` rewrites them from `text/template` |
+| `golden:gotmpl-differential` | `TestDifferential`: 121 in-house cases (three with `-- library NAME --` sections, compiled as the library is) (`testdata/differential/*.txtar`) over every node, function, method and default, byte-equal to `text/template` or failing at the same `name:line:col`; `go test -run TestDifferential -update` rewrites them from `text/template` |
 | `golden:default-templates-rca` | `TestDefaultsGolden` (`testdata/defaults/*.golden`, with the `-- push --` section), `TestDefaultsBounded` |
 | push | `TestComposePushLongest`, `TestComposePushBound`, `TestComposePushOrder`, `TestComposePushNoRCA`, `TestComposePushShape`, `TestPushLinkChoice`, `TestPushRedaction`; `TestTestNotificationPush` and `TestOutcomeOfPushLink` in `internal/notify` |
 | `fuzz:gotmpl-sandbox` | `FuzzExecute` (an output must equal `text/template`'s, and a failure must be matched by one, unless it is a budget or `forbidden`): seeds on every run; `go test -fuzz FuzzExecute -fuzztime 5m ./internal/notify/templates/` nightly |
 | budgets | `TestBudgets`, `TestCommandBudget`, `TestRegexBudget`, `TestCancelledContext`, `TestArithmeticRange`, `TestKVRemoveBudget`, `TestDefaultsLargeGroup`, `TestWalkDepth`, `TestSharedNestedList`, `TestScalarExpansion`, `TestChargeBoundaries`, `TestRepeatedCollectionMethods`, `TestBuiltinsAllocOnlyViaBudget` |
 | sandbox | `TestSandboxFuncs`, `TestTZEmbedded`, `TestToDateZoneIndependent`, the depguard fixture `os_in_gotmpl` |
-| render | `TestRenderRedactionLayers`, `TestRenderFailClosed`, `TestRenderFinishOrder`, `TestRenderOverrideFallback`, `TestRenderDeterministic`, `TestValidate` |
-| `itest:template-delivery` | `internal/notify/templates_itest_test.go` |
+| render | `TestRenderRedactionLayers`, `TestRenderFailClosed`, `TestRenderFinishOrder`, `TestRenderOverrideFallback`, `TestRenderDeterministic`, `TestValidate`, `TestValidateWithLibrary` |
+| library | `TestSetInspect` (`internal/gotmpl`), `TestCheckLibrary`, `TestCheckLibraryReferrers`, `TestRenderWithLibrary`, `TestLibraryRedaction`, `TestLibraryBudgetShared`, `TestResolveLibraryCache`, `TestPreviewLibraryDraft`, `TestPushWithLibraryTitle`; `TestNotificationTemplateRoutes` (`internal/gateway`) |
+| `itest:template-library` | `internal/alerting/contacts/library_itest_test.go` (`TestTemplateLibraryCRUD`, `…InUse`, `…ETagRecreate`, `…Tenancy`), `TestContactPointSaveResolvesLibrary`, `TestTemplateLibraryDeleteRace` |
+| `itest:template-delivery` | `internal/notify/templates_itest_test.go`, `library_itest_test.go` (`TestDeliveryLibrarySnapshot`, `TestDeliveryRenderSettingsCoherent`, `TestDeliveryWithLibrary`, `TestDeliveryLibraryMissing`) |
 | `itest:template-preview` | `TestTemplatePreview`, `TestTemplatePreviewPush` |
 | `itest:redaction-all-payloads` | `TestDeliveryTenantRedaction` (its template part) |
 | old binary | `TestTemplatesOldBinary` (`make itest-old-binary`) |

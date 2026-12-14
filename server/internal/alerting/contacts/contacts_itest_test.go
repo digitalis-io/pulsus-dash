@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -972,6 +973,77 @@ func TestContactPointInUse(t *testing.T) {
 					}
 					dsp.String(`UPDATE dispatch_state SET policy_version = $2 WHERE org_id = $1 RETURNING 'ok'`, uuid.UUID(e.org), head.Version+2)
 				}
+			}
+		})
+	}
+}
+
+// TestContactPointSaveResolvesLibrary (itest:template-library, ALR-064, #628 §4.2): a save whose
+// override calls a library template is checked against the stored library, on create and update.
+func TestContactPointSaveResolvesLibrary(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			calling := cpTemplates(t, "lib", `{"text":"{{ template \"footer\" . }}"}`)
+			want := "/templates/text contact.templates.text.invalid"
+			if r := e.do(t, http.MethodPost, cpRoute, calling); r.status != http.StatusUnprocessableEntity || strings.Join(fields(r), ",") != want {
+				t.Errorf("create before footer: %d %v, want 422 %s", r.status, fields(r), want)
+			}
+			e.create(t, newCP("lib", 10, map[string]any{"url": value("https://hook.example.test/lib")}))
+			if r := e.do(t, http.MethodPut, cpRoute+"/lib", calling, "If-Match", `"1"`); r.status != http.StatusUnprocessableEntity || strings.Join(fields(r), ",") != want {
+				t.Errorf("update before footer: %d %v, want 422 %s", r.status, fields(r), want)
+			}
+			e.createTemplate(t, "footer", `{{ define "footer" }}— on-call{{ end }}`)
+			if r := e.do(t, http.MethodPut, cpRoute+"/lib", calling, "If-Match", `"1"`); r.status != http.StatusOK || r.body["changed"] != true {
+				t.Errorf("update after footer: %d %s", r.status, r.raw)
+			}
+			other := cpTemplates(t, "lib2", `{"text":"{{ template \"footer\" . }}"}`)
+			if r := e.do(t, http.MethodPost, cpRoute, other); r.status != http.StatusCreated {
+				t.Errorf("create after footer: %d %s", r.status, r.raw)
+			}
+		})
+	}
+}
+
+// TestTemplateLibraryDeleteRace (#628 §4.2): a contact point save holds the library shared from
+// its read to its commit; a concurrent delete of what it calls waits, then sees the saved
+// override and is refused.
+func TestTemplateLibraryDeleteRace(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			tag := e.createTemplate(t, "footer", `{{ define "footer" }}— on-call{{ end }}`)
+			read, release := make(chan struct{}), make(chan struct{})
+			var once sync.Once
+			contacts.SetHooks(e.svc, contacts.Hooks{AfterLibraryRead: func() {
+				once.Do(func() {
+					close(read)
+					<-release
+				})
+			}})
+			saved := make(chan resp, 1)
+			go func() {
+				saved <- e.do(t, http.MethodPost, cpRoute, cpTemplates(t, "racer", `{"text":"{{ template \"footer\" . }}"}`))
+			}()
+			select {
+			case <-read:
+			case <-time.After(30 * time.Second):
+				t.Fatal("the save never read the library")
+			}
+			deleted := make(chan resp, 1)
+			go func() { deleted <- e.do(t, http.MethodDelete, ntRoute+"/footer", "", "If-Match", tag) }()
+			select {
+			case r := <-deleted:
+				t.Fatalf("the delete did not wait for the save: %d %s", r.status, r.raw)
+			case <-time.After(500 * time.Millisecond):
+			}
+			close(release)
+			if r := <-saved; r.status != http.StatusCreated {
+				t.Fatalf("save: %d %s", r.status, r.raw)
+			}
+			r := <-deleted
+			if reason, refs := refsOf(r); r.status != http.StatusConflict || reason != "template_in_use" || !reflect.DeepEqual(refs.ContactPoints, []string{"racer"}) {
+				t.Errorf("delete: %d %s, want 409 template_in_use [racer]", r.status, r.raw)
 			}
 		})
 	}

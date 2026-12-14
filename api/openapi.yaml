@@ -909,15 +909,87 @@ paths:
     post:
       operationId: previewTemplates
       tags: [alerting]
-      description: 'Renders the sample notification (rule Checkout error rate: one firing, one NoData and one resolved alert) for an integration kind with the given title and text overrides, under the organisation''s redaction policy, as the delivery worker would (#573, ALR-064). An override that fails is listed in errors (its code, line, column and at most 80 bytes of the template source, never data) and the outputs are the defaults''; ok is then false and fallback the first failed code. outputs.sms is the plain text cut at 160 characters; outputs.push is the push body (#630). A push link the policy would alter fails the preview (503). Nothing is stored or audited; the response is not cached. Hand-written handler; excluded from server generation.'
+      description: 'Renders the sample notification (rule Checkout error rate: one firing, one NoData and one resolved alert) for an integration kind with the given title and text overrides, under the organisation''s redaction policy, as the delivery worker would (#573, ALR-064). An override that fails is listed in errors (its code, line, column and at most 80 bytes of the template source, never data) and the outputs are the defaults''; ok is then false and fallback the first failed code. outputs.sms is the plain text cut at 160 characters; outputs.push is the push body (#630). With library, a draft library entry replaces or adds that name for this preview only (#628): checked as a save is, each issue is an error with template library (parse and forbidden positioned, any other issue forbidden at 0) and the stored library renders; a clean draft renders with the stored library and the draft. A push link the policy would alter fails the preview (503). Nothing is stored or audited; the response is not cached. Hand-written handler; excluded from server generation.'
       x-permission: alert.contact.write
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TemplatePreviewRequest' } } } }
       responses:
         '200': { description: The rendered outputs and the overrides' errors, headers: { Cache-Control: { description: no-store, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/TemplatePreview' } } } }
         '400': { description: The body is not a TemplatePreviewRequest (malformed JSON, unknown members, wrong types), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '413': { description: Request body over 64 KiB, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '413': { description: Request body over 160 KiB, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '422': { description: 'An unknown kind (templates.preview.kind.invalid) or an override outside 1 to 16 384 bytes (contact.templates.<member>.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, or the saved redaction policy is unusable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/notification-templates:
+    get:
+      operationId: listNotificationTemplates
+      tags: [alerting]
+      description: 'The organisation''s template library (#628, ALR-064, T16 §4.11), by name: named Go template sources that contact point overrides and other entries call with {{template "name" .}}. At most 100 entries. Hand-written handler; excluded from server generation.'
+      x-permission: alert.contact.read
+      responses:
+        '200': { description: The library, content: { application/json: { schema: { $ref: '#/components/schemas/NotificationTemplateList' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+    post:
+      operationId: createNotificationTemplate
+      tags: [alerting]
+      description: 'Creates a library entry at version 1, audited notification_template.create. Checked statically, nothing executes: the name (pattern; not a default template''s name, not pulsus., override. or defaults/, not html) and the body (1 to 65 536 bytes of UTF-8 that parse with no forbidden form, whose defines are neither reserved nor another entry''s, and whose every {{template}} call resolves); at most 100 entries and 512 KiB per organisation. A write that would stop a saved override or entry compiling is refused (template_in_use). Hand-written handler; excluded from server generation.'
+      x-permission: alert.contact.write
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/NotificationTemplateCreate' } } } }
+      responses:
+        '201':
+          description: Created
+          headers:
+            ETag: { description: 'Strong entity tag "<id>.<version>"', schema: { type: string } }
+            Location: { description: URL of the new entry, schema: { type: string } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/NotificationTemplate' } } }
+        '400': { description: 'Not a JSON object, or an unknown or wrong-case member (template.schema.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'The name is taken (hint.reason template_exists), or a saved override or entry would stop compiling (hint.reason template_in_use, hint.refs NotificationTemplateRefs)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '413': { description: Request body over 160 KiB, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '422': { description: 'Invalid members (fields: pointer /name or /body, message_key template.*), sorted by pointer', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/notification-templates/{name}:
+    get:
+      operationId: getNotificationTemplate
+      tags: [alerting]
+      description: 'One library entry with its body, the names it calls and what calls anything it provides (usedBy), read in one snapshot. Hand-written handler; excluded from server generation.'
+      x-permission: alert.contact.read
+      parameters:
+        - { name: name, in: path, required: true, schema: { $ref: '#/components/schemas/NotificationTemplateName' } }
+      responses:
+        '200': { description: The entry, headers: { ETag: { description: 'Strong entity tag "<id>.<version>"', schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/NotificationTemplate' } } } }
+        '404': { description: No such entry, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+    put:
+      operationId: updateNotificationTemplate
+      tags: [alerting]
+      description: 'Saves the entry''s body at version + 1 when If-Match is its ETag (name, id and version match), audited notification_template.update; the body that is stored already writes nothing (changed false). Checked as on create. Hand-written handler; excluded from server generation.'
+      x-permission: alert.contact.write
+      parameters:
+        - { name: name, in: path, required: true, schema: { $ref: '#/components/schemas/NotificationTemplateName' } }
+        - { name: If-Match, in: header, required: false, schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/NotificationTemplateWrite' } } } }
+      responses:
+        '200': { description: Saved, or unchanged, headers: { ETag: { description: 'Strong entity tag "<id>.<version>"', schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/NotificationTemplateSaveResult' } } } }
+        '400': { description: 'Not a JSON object, an unknown or wrong-case member, or a malformed If-Match (template.schema.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: No such entry, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'Changed since it was read (NotificationTemplateConflict, hint.reason stale, with current), or a saved override or entry would stop compiling (ErrorEnvelope, hint.reason template_in_use, hint.refs)', content: { application/json: { schema: { oneOf: [ { $ref: '#/components/schemas/NotificationTemplateConflict' }, { $ref: '#/components/schemas/ErrorEnvelope' } ] } } } }
+        '413': { description: Request body over 160 KiB, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '422': { description: 'Invalid members (fields: pointer /name or /body, message_key template.*), sorted by pointer', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+    delete:
+      operationId: deleteNotificationTemplate
+      tags: [alerting]
+      description: 'Deletes the entry when If-Match is its ETag, audited notification_template.delete; refused while a saved override or entry calls anything it provides (template_in_use). Hand-written handler; excluded from server generation.'
+      x-permission: alert.contact.write
+      parameters:
+        - { name: name, in: path, required: true, schema: { $ref: '#/components/schemas/NotificationTemplateName' } }
+        - { name: If-Match, in: header, required: false, schema: { type: string } }
+      responses:
+        '204': { description: Deleted }
+        '400': { description: 'A malformed If-Match (template.schema.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: No such entry, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'Changed since it was read (NotificationTemplateConflict, hint.reason stale, with current), or a saved override or entry calls it (ErrorEnvelope, hint.reason template_in_use, hint.refs)', content: { application/json: { schema: { oneOf: [ { $ref: '#/components/schemas/NotificationTemplateConflict' }, { $ref: '#/components/schemas/ErrorEnvelope' } ] } } } }
+        '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/notification-policy:
     get:
       operationId: getNotificationPolicy
@@ -3622,6 +3694,59 @@ components:
       properties:
         title: { type: [string, 'null'], minLength: 1, maxLength: 16384, description: The title template (null = the default); finished to at most 250 characters }
         text: { type: [string, 'null'], minLength: 1, maxLength: 16384, description: The text template (null = the default); finished to at most 256 KiB }
+    NotificationTemplateName: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$', description: 'A library entry''s name (#628), the name overrides call it by' }
+    NotificationTemplateBody: { type: string, minLength: 1, maxLength: 65536, description: 'A library entry''s Go template source (T16 §4.11): at most 65 536 bytes of UTF-8' }
+    NotificationTemplateCreate:
+      type: object
+      additionalProperties: false
+      required: [name, body]
+      properties: { name: { $ref: '#/components/schemas/NotificationTemplateName' }, body: { $ref: '#/components/schemas/NotificationTemplateBody' } }
+    NotificationTemplateWrite:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties: { body: { $ref: '#/components/schemas/NotificationTemplateBody' } }
+    NotificationTemplateRefs:
+      type: object
+      additionalProperties: false
+      required: [contactPoints, templates]
+      description: What calls an entry, sorted, at most 100 each.
+      properties:
+        contactPoints: { type: array, maxItems: 100, items: { type: string }, description: Contact point uids }
+        templates: { type: array, maxItems: 100, items: { type: string }, description: Library entry names }
+    NotificationTemplateSummary:
+      type: object
+      additionalProperties: false
+      required: [name, version, etag, bytes, defines, updatedAt]
+      properties:
+        name: { $ref: '#/components/schemas/NotificationTemplateName' }
+        version: { type: integer, format: int64, minimum: 1 }
+        etag: { type: string, pattern: '^"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[1-9][0-9]*"$', description: 'The strong entity tag "<id>.<version>", quotes included and byte-identical to the ETag header, so it is sent back verbatim as If-Match: the lowercase UUID of the row, new on each create, and the version' }
+        bytes: { type: integer, minimum: 1, maximum: 65536 }
+        defines: { type: array, items: { type: string }, description: The names the body defines besides its own, sorted }
+        updatedAt: { type: string, format: date-time }
+    NotificationTemplate:
+      type: object
+      additionalProperties: false
+      required: [name, version, etag, bytes, defines, updatedAt, body, calls, usedBy, createdAt]
+      properties:
+        name: { $ref: '#/components/schemas/NotificationTemplateName' }
+        version: { type: integer, format: int64, minimum: 1 }
+        etag: { type: string, pattern: '^"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[1-9][0-9]*"$', description: 'As NotificationTemplateSummary.etag: the ETag header, quotes included' }
+        bytes: { type: integer, minimum: 1, maximum: 65536 }
+        defines: { type: array, items: { type: string } }
+        updatedAt: { type: string, format: date-time }
+        body: { $ref: '#/components/schemas/NotificationTemplateBody' }
+        calls: { type: array, items: { type: string }, description: 'Every name its {{template}} actions call, sorted' }
+        usedBy: { $ref: '#/components/schemas/NotificationTemplateRefs' }
+        createdAt: { type: string, format: date-time }
+    NotificationTemplateList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties: { items: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/NotificationTemplateSummary' } } }
+    NotificationTemplateSaveResult: { type: object, additionalProperties: false, required: [changed, template], properties: { changed: { type: boolean }, template: { $ref: '#/components/schemas/NotificationTemplate' } } }
+    NotificationTemplateConflict: { type: object, additionalProperties: false, required: [error, current], description: A stale If-Match; current is the entry as it is now., properties: { error: { $ref: '#/components/schemas/ErrorBody' }, current: { $ref: '#/components/schemas/NotificationTemplate' } } }
     TemplatePreviewRequest:
       type: object
       additionalProperties: false
@@ -3629,13 +3754,14 @@ components:
       properties:
         kind: { type: string, x-go-type: string, enum: [email, slack, webhook], description: The integration kind whose outputs and escaping are previewed }
         templates: { oneOf: [ { $ref: '#/components/schemas/ContactPointTemplates' }, { type: 'null' } ] }
+        library: { oneOf: [ { $ref: '#/components/schemas/NotificationTemplateCreate' }, { type: 'null' } ], description: 'A draft library entry for this preview only (#628): it replaces the stored entry of its name, or adds one' }
     TemplatePreviewError:
       type: object
       additionalProperties: false
       required: [template, code, line, col, context]
-      description: One override's failure. line and col are 1-based where known (a syntax error has a line only, col 0); context is at most 80 bytes of the template source.
+      description: One override's failure, or the draft library entry's (template library, #628). line and col are 1-based where known (a syntax error has a line only, col 0); context is at most 80 bytes of the template source.
       properties:
-        template: { type: string, x-go-type: string, enum: [title, text] }
+        template: { type: string, x-go-type: string, enum: [title, text, library] }
         code: { $ref: '#/components/schemas/TemplateErrorCode' }
         line: { type: integer, minimum: 0 }
         col: { type: integer, minimum: 0 }

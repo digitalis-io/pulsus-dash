@@ -511,3 +511,41 @@ func TestMigration30Additive(t *testing.T) {
 		})
 	}
 }
+
+// TestMigration32 (T11-002, T11-003, #628): notification_templates refuses a bad name and an
+// oversized body, and its RLS is forced with a WITH CHECK that refuses another organisation's row.
+func TestMigration32(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			db := storetest.NewDB(t, c)
+			seed := func() (core.BootstrapSeed, error) {
+				return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
+					Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
+			}
+			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
+				t.Fatalf("migrate: %v", err)
+			}
+			org := uuid.MustParse(storetest.QueryString(t, db.SuperURL, "SELECT bootstrap_org_id::text FROM install_state"))
+			other := uuid.New()
+			storetest.Exec(t, db.SuperURL, "INSERT INTO orgs (id, slug, name) VALUES ($1, 'other', 'Other')", other)
+			const insert = "INSERT INTO notification_templates (org_id, name, id, body, version) VALUES ($1, $2, gen_random_uuid(), $3, 1)"
+			if code := storetest.OrgExecCode(t, db.AppURL, org, insert, org, "footer", "x"); code != "" {
+				t.Errorf("a valid row: %s", code)
+			}
+			for _, tc := range []struct{ name, body string }{{"a b", "x"}, {".lead", "x"}, {strings.Repeat("n", 101), "x"}, {"big", strings.Repeat("x", 65537)}, {"empty", ""}} {
+				if code := storetest.OrgExecCode(t, db.AppURL, org, insert, org, tc.name, tc.body); code != "23514" {
+					t.Errorf("name %.20q body %d bytes: %q, want the CHECK violation 23514", tc.name, len(tc.body), code)
+				}
+			}
+			if code := storetest.OrgExecCode(t, db.AppURL, org, insert, other, "footer", "x"); code != "42501" {
+				t.Errorf("another organisation's row: %q, want the RLS refusal 42501", code)
+			}
+			if got := storetest.QueryString(t, db.SuperURL, `SELECT coalesce((SELECT (relrowsecurity AND relforcerowsecurity)::text FROM pg_class
+				WHERE oid = to_regclass('public.notification_templates')), 'missing')`); got != "true" {
+				t.Errorf("RLS enabled and forced: %s, want true", got)
+			}
+		})
+	}
+}

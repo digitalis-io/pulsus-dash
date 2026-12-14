@@ -26,7 +26,8 @@ import (
 
 // TestTemplatePreview (itest:template-preview, ALR-064): the preview renders the sample under the
 // organisation's saved policy, with the email kind's HTML and the SMS cut, and lists an
-// override's syntax error with its position.
+// override's syntax error with its position; an override calls the stored library, and a draft
+// library entry previews in its place (#628).
 func TestTemplatePreview(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -98,6 +99,29 @@ func TestTemplatePreview(t *testing.T) {
 			}
 			if st, m := post(`{"kind":"email","templates":{"title":null,"text":"x"}}`); st != http.StatusOK || m["ok"] != true {
 				t.Errorf("a null member: %d %v", st, m)
+			}
+			// The stored library (#628): an override calls its entry.
+			if _, err := svc.CreateNotificationTemplate(ctx, rc, "footer", `{{ define "footer" }}stored-footer{{ end }}`); err != nil {
+				t.Fatal(err)
+			}
+			calling := `"templates":{"text":"{{ template \"footer\" . }}"}`
+			st, m = post(`{"kind":"webhook",` + calling + `}`)
+			if out, _ := m["outputs"].(map[string]any); st != http.StatusOK || m["ok"] != true || out["text"] != "stored-footer" {
+				t.Errorf("stored library: %d %v", st, m)
+			}
+			// A draft entry that does not parse: a library error, the stored library renders.
+			st, m = post(`{"kind":"webhook",` + calling + `,"library":{"name":"footer","body":"{{"}}`)
+			errs, _ = m["errors"].([]any)
+			out, _ = m["outputs"].(map[string]any)
+			if st != http.StatusOK || m["ok"] != false || len(errs) != 1 || errs[0].(map[string]any)["template"] != "library" || out["text"] != "stored-footer" {
+				t.Errorf("bad draft: %d %v", st, m)
+			}
+			st, m = post(`{"kind":"webhook",` + calling + `,"library":{"name":"footer","body":"{{ define \"footer\" }}draft{{ end }}"}}`)
+			if out, _ := m["outputs"].(map[string]any); st != http.StatusOK || m["ok"] != true || out["text"] != "draft" {
+				t.Errorf("clean draft: %d %v", st, m)
+			}
+			if st, _ := post(`{"kind":"webhook","library":{"name":"footer"}}`); st != http.StatusBadRequest {
+				t.Errorf("a draft without body: %d, want 400", st)
 			}
 		})
 	}

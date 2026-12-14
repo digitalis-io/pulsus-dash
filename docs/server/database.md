@@ -995,6 +995,31 @@ binary serves schema 31: it never reads the table or the sequence, its attempt r
 integrations before a rollback). There is no Down section (T11-012); the reverse drops the table,
 the sequence and the column.
 
+## Schema (migration 32)
+
+`server/migrations/00032_notification_templates.sql` (#628, T11 §4.6,
+[the template library](templates.md#the-template-library)) adds one new, empty table: no backfill
+and no table rewrite (T11-013), under a 5 s lock timeout.
+
+| Object | Columns and checks |
+|---|---|
+| `notification_templates` | `(org_id, name)`, `UNIQUE (org_id, id)`: `name` matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`; `id` (new on each create); `body` of 1 to 65 536 bytes; `version` ≥ 1; `created_at`, `updated_at` |
+
+The table carries the RLS template; `pulsus_app` holds `SELECT, INSERT, UPDATE, DELETE`. An entry
+is one mutable, audited row (T11-005, T11-017): `version` moves on every save, and
+`"<id>.<version>"` is its ETag and its key in the render cache, so a deleted and recreated entry
+never repeats one. The statements are in `server/queries/notifytemplates.sql`:
+`LockTemplateLibrary` and `ShareTemplateLibrary` (the transaction-scoped advisory lock
+`'pulsus.tpllib:' ‖ org`, exclusive for a library write, shared for a contact point save with
+overrides), `NotificationTemplateBodies`, `NotificationTemplateByName`, the writes
+`InsertNotificationTemplate`, `UpdateNotificationTemplate` and `DeleteNotificationTemplate` (each
+matching the id and version), `ContactPointOverrides`, and `ContactPointForRender`: the delivery
+worker's one statement, `contact_points LEFT JOIN notification_templates` on the organisation when
+the contact point has overrides, so the contact point and its library come from one snapshot. A
+schema-31 binary serves schema 32: it never reads the table, and an override calling a library
+entry falls back to the default there (`template_fallback` `exec`). There is no Down section
+(T11-012); the reverse drops the table.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):

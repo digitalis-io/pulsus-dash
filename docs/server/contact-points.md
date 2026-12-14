@@ -33,6 +33,7 @@ which holds every permission. The routes declare `x-permission` for when permiss
 | `DELETE /{uid}` | `alert.contact.write` | 204 |
 | `POST /{uid}/integrations/{integration}/test` | `alert.contact.write` | 200 `ContactPointTestResult` |
 | `POST /api/dash/v1/alerting/templates/preview` (#573) | `alert.contact.write` | 200 `TemplatePreview` ([templates](templates.md#the-preview-route)) |
+| `GET`, `POST /api/dash/v1/alerting/notification-templates`; `GET`, `PUT`, `DELETE …/{name}` (#628) | `alert.contact.read` (reads), `alert.contact.write` (writes) | the template library ([templates](templates.md#the-template-library)) |
 | `GET /api/dash/v1/alerting/push/vapid-key` (#662) | `alert.contact.read` | 200 `PushVapidKey`: the organisation's VAPID public key a browser subscribes with ([push](push.md#the-vapid-key)) |
 
 Contact points belong to the organisation (T11-002); every statement runs in an
@@ -164,8 +165,12 @@ route revision, so the dispatcher retires the lineage
 
 `templates` (#573, ALR-064) holds the contact point's title and text overrides in Go template
 syntax ([templates](templates.md)). A body that passes the rules above has its templates checked
-by the template engine: each member must parse, use no forbidden function or form, and execute on
-the sample notification for every kind among the integrations. A failure is
+by the template engine: each member must parse, use no forbidden function or form, call only
+templates the defaults, the organisation's [template library](templates.md#the-template-library) or
+its own defines provide (#628), and execute on the sample notification for every kind among the
+integrations. The library is read in the save's transaction under the library lock, held shared
+until the commit: a library write waits, and then refuses to strand the saved override. A
+failure is
 `contact.templates.<member>.invalid`; a template over its budget (an endless `range`, say) is
 `contact.templates.<member>.budget`; all of them come in one 422, sorted by pointer.
 
@@ -178,8 +183,9 @@ Reads always carry `templates`, `{}` when none is set:
 {"uid":"pager","name":"SRE pager","templates":{"title":"{{ .CommonLabels.team }} down"},"…":"…"}
 ```
 
-The worker reads the stored templates at the job's first render only; a body already stored is
-never rendered again.
+The worker reads the stored templates, with the library, at the job's first render only, in one
+statement checked against its secrets' snapshot ([templates](templates.md#rendering-a-notification));
+a body already stored is never rendered again.
 
 ## Writes, concurrency and errors
 
@@ -351,4 +357,4 @@ is sent. A save that changes nothing writes nothing.
 The editor screen (ALR-060), "used by" (ALR-063), import (ALR-059), testing unsaved settings,
 `managed_by` beyond the deployment heartbeat's point, name uniqueness, the Slack app (ALR-057), a
 default rate limit for new contact points, webhook mTLS and OAuth2 (#602),
-the template library and the rule preview (#628), and permission enforcement (#393).
+the rule and past-firing preview (#628 part 2), and permission enforcement (#393).
