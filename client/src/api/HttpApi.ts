@@ -65,6 +65,9 @@ import {
   type VariableValuesRequest,
 } from './types';
 import type {
+  AlertNotificationPage,
+  AlertNotificationPreview,
+  AlertNotificationPreviewRequest,
   AlertRule,
   BacktestChunk,
   BacktestChunkRequest,
@@ -1546,5 +1549,22 @@ export class HttpApi implements Api {
         ? { available: true, truncated: h.truncated === true, incidents: h.incidents ?? [] }
         : { available: false },
     };
+  }
+
+  /** Not yet implemented (#709). */
+  previewNotification(
+    _req: AlertNotificationPreviewRequest,
+    _signal?: AbortSignal,
+  ): Promise<AlertNotificationPreview> {
+    return Promise.reject(new ApiError('unknown', 'not implemented'));
+  }
+
+  /** Not yet implemented (#709). */
+  listAlertNotifications(
+    _uid: string,
+    _q: { readonly from: number; readonly to: number; readonly limit?: number },
+    _signal?: AbortSignal,
+  ): Promise<AlertNotificationPage> {
+    return Promise.reject(new ApiError('unknown', 'not implemented'));
   }
 }

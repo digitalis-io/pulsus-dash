@@ -3,6 +3,7 @@ package notify
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/model"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
@@ -51,6 +52,20 @@ func PackDigest(nt Notifier, settings json.RawMessage, d *model.Digest, ms []Mem
 			Rerender: func(kept []Alert) (string, string, string, error) { return m.Title, m.Text, "", nil }}, dc, identity{})
 		return res, sel.Alerts, err
 	}
-	pk, err := packDigest(context.Background(), nt, dc, identity{}, top, outs(ms), "g", one)
+	pk, err := packDigest(context.Background(), nt, dc, identity{}, top, outs(ms), "g", one, 0)
 	return pk.p, pk.res.Body, pk.single, pk.renders, err
 }
+
+// PackDigestFixed is PackDigest of a preview's recovered prefix (#709): ms are the members sent,
+// fixed their number.
+func PackDigestFixed(nt Notifier, settings json.RawMessage, d *model.Digest, ms []MemberRender, fixed int) (p int, body []byte, err error) {
+	top := Notification{V: 1, GroupKey: model.DigestGroupKeyPrefix + "cp|hook", Status: "firing", RouteID: "digest", Reason: "digest",
+		RoutePath: []string{"digest"}, GroupLabels: map[string]string{}, Digest: d}
+	dc := &DeliveryCtx{Ctx: context.Background(), Settings: settings, Receiver: "cp", PublicURL: "https://dash.example.test"}
+	one := func() (RenderResult, []Alert, error) { return RenderResult{}, nil, errors.New("single") }
+	pk, err := packDigest(context.Background(), nt, dc, identity{}, top, outs(ms), "g", one, fixed)
+	return pk.p, pk.res.Body, err
+}
+
+// ErrDigestRefit is errDigestRefit.
+var ErrDigestRefit = errDigestRefit

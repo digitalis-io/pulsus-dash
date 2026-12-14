@@ -677,6 +677,19 @@ func (n observedWebhook) Send(ctx context.Context, rn *notify.RenderedNotificati
 	return rc, err
 }
 
+// renderPads maps a job id to the size its webhook body is padded to (#709: a body over the
+// worker's 4 MiB limit, which the webhook's own fitting never produces).
+var renderPads sync.Map
+
+// Render is the webhook's render, padded with spaces to the job's renderPads size.
+func (n observedWebhook) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCtx, pol redact.Policy) (notify.RenderResult, error) {
+	res, err := n.Notifier.Render(rn, dc, pol)
+	if v, ok := renderPads.Load(dc.Job); ok && err == nil && v.(int) > len(res.Body) {
+		res.Body = append(res.Body, bytes.Repeat([]byte(" "), v.(int)-len(res.Body))...)
+	}
+	return res, err
+}
+
 // observeSends observes every webhook send of job until the test ends.
 func observeSends(t *testing.T, job uuid.UUID, o *sendObserver) {
 	sendObservers.Store(job, o)

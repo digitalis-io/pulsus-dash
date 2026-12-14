@@ -487,6 +487,12 @@ func (s *Service) Simulate(ctx context.Context, rc *core.RequestCtx, req SimRequ
 	return res, nil
 }
 
+// SimulateTx is Simulate of labels through the routed version in the caller's transaction (#709;
+// not yet implemented).
+func (s *Service) SimulateTx(ctx context.Context, tx *store.OrgTx, org core.OrgID, labels map[string]string) (SimResult, error) {
+	return SimResult{}, errors.New("policy: SimulateTx is not implemented")
+}
+
 // simTree is the tree a simulation routes through: the draft (validated), or the routed or head
 // version; it sets res.Version and res.Draft.
 func (s *Service) simTree(ctx context.Context, tx *store.OrgTx, org core.OrgID, req SimRequest, live map[string]store.LiveContactPoint,

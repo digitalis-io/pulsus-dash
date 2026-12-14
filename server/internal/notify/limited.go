@@ -245,7 +245,7 @@ func (r *job) renderDigest(ctx context.Context, policy redact.Policy, groupID st
 	}
 	dc := r.ctx(0)
 	dc.Ctx = ctx
-	pk, err := packDigest(ctx, r.nt, dc, policy, r.n, ms, groupID, single)
+	pk, err := packDigest(ctx, r.nt, dc, policy, r.n, ms, groupID, single, 0)
 	if err != nil {
 		var es *errSingle
 		if errors.As(err, &es) {

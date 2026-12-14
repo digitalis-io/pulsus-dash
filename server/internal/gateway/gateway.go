@@ -108,6 +108,9 @@ type Deps struct {
 	// PushKey is the organisation's VAPID public key, 65 bytes (#662: push.PublicKey); nil (or a
 	// zero Org) answers its route with 503.
 	PushKey func(ctx context.Context, org core.OrgID) ([]byte, error)
+	// AlertPreviews is the notification preview (#709); nil (or a zero Org, or no AlertRules)
+	// answers its route with 503.
+	AlertPreviews core.AlertPreviews
 	// HTTP2Limits are the board range scheduler's caps over HTTP/2 or HTTP/3, sent in the
 	// bootstrap (config client.http2_*, #554); the zero value sends none.
 	HTTP2Limits HTTP2Limits

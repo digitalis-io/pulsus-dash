@@ -262,22 +262,22 @@ func (e AlertNotificationAlertState) Valid() bool {
 
 // Defines values for AlertNotificationOutcome.
 const (
-	Delivered AlertNotificationOutcome = "delivered"
-	Expired   AlertNotificationOutcome = "expired"
-	Failed    AlertNotificationOutcome = "failed"
-	Retrying  AlertNotificationOutcome = "retrying"
+	AlertNotificationOutcomeDelivered AlertNotificationOutcome = "delivered"
+	AlertNotificationOutcomeExpired   AlertNotificationOutcome = "expired"
+	AlertNotificationOutcomeFailed    AlertNotificationOutcome = "failed"
+	AlertNotificationOutcomeRetrying  AlertNotificationOutcome = "retrying"
 )
 
 // Valid indicates whether the value is a known member of the AlertNotificationOutcome enum.
 func (e AlertNotificationOutcome) Valid() bool {
 	switch e {
-	case Delivered:
+	case AlertNotificationOutcomeDelivered:
 		return true
-	case Expired:
+	case AlertNotificationOutcomeExpired:
 		return true
-	case Failed:
+	case AlertNotificationOutcomeFailed:
 		return true
-	case Retrying:
+	case AlertNotificationOutcomeRetrying:
 		return true
 	default:
 		return false
@@ -296,6 +296,84 @@ func (e AlertNotificationSentAs) Valid() bool {
 	case AlertNotificationSentAsFiring:
 		return true
 	case AlertNotificationSentAsResolved:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertNotificationPreviewIdentity.
+const (
+	Draft AlertNotificationPreviewIdentity = "draft"
+	Saved AlertNotificationPreviewIdentity = "saved"
+)
+
+// Valid indicates whether the value is a known member of the AlertNotificationPreviewIdentity enum.
+func (e AlertNotificationPreviewIdentity) Valid() bool {
+	switch e {
+	case Draft:
+		return true
+	case Saved:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertNotificationPreviewSource.
+const (
+	Backtest AlertNotificationPreviewSource = "backtest"
+	Job      AlertNotificationPreviewSource = "job"
+)
+
+// Valid indicates whether the value is a known member of the AlertNotificationPreviewSource enum.
+func (e AlertNotificationPreviewSource) Valid() bool {
+	switch e {
+	case Backtest:
+		return true
+	case Job:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertNotificationPreviewStatus.
+const (
+	AlertNotificationPreviewStatusFiring   AlertNotificationPreviewStatus = "firing"
+	AlertNotificationPreviewStatusResolved AlertNotificationPreviewStatus = "resolved"
+)
+
+// Valid indicates whether the value is a known member of the AlertNotificationPreviewStatus enum.
+func (e AlertNotificationPreviewStatus) Valid() bool {
+	switch e {
+	case AlertNotificationPreviewStatusFiring:
+		return true
+	case AlertNotificationPreviewStatusResolved:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertNotificationPreviewRequestRuleSeverity.
+const (
+	AlertNotificationPreviewRequestRuleSeveritySEV1 AlertNotificationPreviewRequestRuleSeverity = "SEV1"
+	AlertNotificationPreviewRequestRuleSeveritySEV2 AlertNotificationPreviewRequestRuleSeverity = "SEV2"
+	AlertNotificationPreviewRequestRuleSeveritySEV3 AlertNotificationPreviewRequestRuleSeverity = "SEV3"
+	AlertNotificationPreviewRequestRuleSeveritySEV4 AlertNotificationPreviewRequestRuleSeverity = "SEV4"
+)
+
+// Valid indicates whether the value is a known member of the AlertNotificationPreviewRequestRuleSeverity enum.
+func (e AlertNotificationPreviewRequestRuleSeverity) Valid() bool {
+	switch e {
+	case AlertNotificationPreviewRequestRuleSeveritySEV1:
+		return true
+	case AlertNotificationPreviewRequestRuleSeveritySEV2:
+		return true
+	case AlertNotificationPreviewRequestRuleSeveritySEV3:
+		return true
+	case AlertNotificationPreviewRequestRuleSeveritySEV4:
 		return true
 	default:
 		return false
@@ -1829,6 +1907,111 @@ func (e PolicyMatcherOp) Valid() bool {
 	case PolicyMatcherOpEqualTilde:
 		return true
 	case PolicyMatcherOpN1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PreviewIntegrationErrorsTemplate.
+const (
+	PreviewIntegrationErrorsTemplateText  PreviewIntegrationErrorsTemplate = "text"
+	PreviewIntegrationErrorsTemplateTitle PreviewIntegrationErrorsTemplate = "title"
+)
+
+// Valid indicates whether the value is a known member of the PreviewIntegrationErrorsTemplate enum.
+func (e PreviewIntegrationErrorsTemplate) Valid() bool {
+	switch e {
+	case PreviewIntegrationErrorsTemplateText:
+		return true
+	case PreviewIntegrationErrorsTemplateTitle:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PreviewIntegrationStatus.
+const (
+	PreviewIntegrationStatusAsSent          PreviewIntegrationStatus = "as_sent"
+	PreviewIntegrationStatusDeferred        PreviewIntegrationStatus = "deferred"
+	PreviewIntegrationStatusDisabled        PreviewIntegrationStatus = "disabled"
+	PreviewIntegrationStatusFailed          PreviewIntegrationStatus = "failed"
+	PreviewIntegrationStatusRendered        PreviewIntegrationStatus = "rendered"
+	PreviewIntegrationStatusSettingsInvalid PreviewIntegrationStatus = "settings_invalid"
+	PreviewIntegrationStatusTooLarge        PreviewIntegrationStatus = "too_large"
+	PreviewIntegrationStatusUnsupported     PreviewIntegrationStatus = "unsupported"
+	PreviewIntegrationStatusWithheld        PreviewIntegrationStatus = "withheld"
+)
+
+// Valid indicates whether the value is a known member of the PreviewIntegrationStatus enum.
+func (e PreviewIntegrationStatus) Valid() bool {
+	switch e {
+	case PreviewIntegrationStatusAsSent:
+		return true
+	case PreviewIntegrationStatusDeferred:
+		return true
+	case PreviewIntegrationStatusDisabled:
+		return true
+	case PreviewIntegrationStatusFailed:
+		return true
+	case PreviewIntegrationStatusRendered:
+		return true
+	case PreviewIntegrationStatusSettingsInvalid:
+		return true
+	case PreviewIntegrationStatusTooLarge:
+		return true
+	case PreviewIntegrationStatusUnsupported:
+		return true
+	case PreviewIntegrationStatusWithheld:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PreviewPayload0Kind.
+const (
+	PreviewPayload0KindSlack   PreviewPayload0Kind = "slack"
+	PreviewPayload0KindWebhook PreviewPayload0Kind = "webhook"
+)
+
+// Valid indicates whether the value is a known member of the PreviewPayload0Kind enum.
+func (e PreviewPayload0Kind) Valid() bool {
+	switch e {
+	case PreviewPayload0KindSlack:
+		return true
+	case PreviewPayload0KindWebhook:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PreviewPayload1Kind.
+const (
+	PreviewPayload1KindEmail PreviewPayload1Kind = "email"
+)
+
+// Valid indicates whether the value is a known member of the PreviewPayload1Kind enum.
+func (e PreviewPayload1Kind) Valid() bool {
+	switch e {
+	case PreviewPayload1KindEmail:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PreviewPayload2Kind.
+const (
+	PreviewPayload2KindPush PreviewPayload2Kind = "push"
+)
+
+// Valid indicates whether the value is a known member of the PreviewPayload2Kind enum.
+func (e PreviewPayload2Kind) Valid() bool {
+	switch e {
+	case PreviewPayload2KindPush:
 		return true
 	default:
 		return false
@@ -4243,6 +4426,87 @@ type AlertNotificationPage struct {
 	Rule       AlertRuleRef        `json:"rule"`
 }
 
+// AlertNotificationPreview defines model for AlertNotificationPreview.
+type AlertNotificationPreview struct {
+	Alerts int `json:"alerts"`
+
+	// GroupIdPlaceholder The organisation has no group key yet; the group id rendered is 64 zeros
+	GroupIdPlaceholder bool                             `json:"groupIdPlaceholder"`
+	Identity           AlertNotificationPreviewIdentity `json:"identity"`
+	Notify             bool                             `json:"notify"`
+
+	// PolicyVersion The routed version a backtest used; null for a past job
+	PolicyVersion *int64 `json:"policyVersion"`
+
+	// RenderedAt ms since the Unix epoch
+	RenderedAt EpochMs                        `json:"renderedAt"`
+	Source     AlertNotificationPreviewSource `json:"source"`
+	Status     AlertNotificationPreviewStatus `json:"status"`
+	Targets    []PreviewTarget                `json:"targets"`
+
+	// Truncated More than 16 targets or 32 integrations
+	Truncated bool `json:"truncated"`
+}
+
+// AlertNotificationPreviewIdentity defines model for AlertNotificationPreview.Identity.
+type AlertNotificationPreviewIdentity string
+
+// AlertNotificationPreviewSource defines model for AlertNotificationPreview.Source.
+type AlertNotificationPreviewSource string
+
+// AlertNotificationPreviewStatus defines model for AlertNotificationPreview.Status.
+type AlertNotificationPreviewStatus string
+
+// AlertNotificationPreviewRequest defines model for AlertNotificationPreviewRequest.
+type AlertNotificationPreviewRequest struct {
+	// ContactPoint A backtest's contact point (absent or null: routed); a past job's: absent, null or its own
+	ContactPoint *string                                `json:"contactPoint,omitempty"`
+	Firing       AlertNotificationPreviewRequest_Firing `json:"firing"`
+
+	// Integration One integration (a deferred entry's fetch); it must be eligible in this preview's snapshot
+	Integration *struct {
+		ContactPoint string `json:"contactPoint"`
+		Uid          string `json:"uid"`
+	} `json:"integration,omitempty"`
+
+	// Rule uid, draft or both. With draft: ownerTeam, title and severity required. With uid alone no other member (field.unexpected). With firing.job: {uid} only (preview.draft.jobFrozen).
+	Rule struct {
+		Annotations *map[string]string `json:"annotations,omitempty"`
+
+		// Draft The members of a rule a preview plans with (#528 §3.6); no title, owner, severity, for, labels or links. The condition is its ref alone: the preview plans the ref as a tick of the saved rule would.
+		Draft     *AlertRulePreviewDraft                       `json:"draft,omitempty"`
+		Labels    *map[string]string                           `json:"labels,omitempty"`
+		Notify    *bool                                        `json:"notify,omitempty"`
+		OwnerTeam *string                                      `json:"ownerTeam,omitempty"`
+		Severity  *AlertNotificationPreviewRequestRuleSeverity `json:"severity,omitempty"`
+		Title     *string                                      `json:"title,omitempty"`
+		Uid       *string                                      `json:"uid,omitempty"`
+	} `json:"rule"`
+}
+
+// AlertNotificationPreviewRequestFiring0 defines model for AlertNotificationPreviewRequest.Firing.0.
+type AlertNotificationPreviewRequestFiring0 struct {
+	Job openapi_types.UUID `json:"job"`
+}
+
+// AlertNotificationPreviewRequestFiring1 defines model for AlertNotificationPreviewRequest.Firing.1.
+type AlertNotificationPreviewRequestFiring1 struct {
+	Backtest struct {
+		Labels map[string]string `json:"labels"`
+
+		// StartMs ms since the Unix epoch
+		StartMs EpochMs `json:"startMs"`
+	} `json:"backtest"`
+}
+
+// AlertNotificationPreviewRequest_Firing defines model for AlertNotificationPreviewRequest.Firing.
+type AlertNotificationPreviewRequest_Firing struct {
+	union json.RawMessage
+}
+
+// AlertNotificationPreviewRequestRuleSeverity defines model for AlertNotificationPreviewRequest.Rule.Severity.
+type AlertNotificationPreviewRequestRuleSeverity string
+
 // AlertOverlayCounts Live instances: in total; firing neither silenced nor in maintenance; firing silenced; firing in maintenance; pending, nodata and error
 type AlertOverlayCounts struct {
 	Error       int64 `json:"error"`
@@ -6204,6 +6468,120 @@ type PolicyTree struct {
 	Routes         *[]PolicyRoute  `json:"routes,omitempty"`
 }
 
+// PreviewIntegration defines model for PreviewIntegration.
+type PreviewIntegration struct {
+	Errors []struct {
+		Code string `json:"code"`
+		Col  *int   `json:"col,omitempty"`
+		Line *int   `json:"line,omitempty"`
+
+		// Message The code's fixed message through the redaction policy; absent when the policy failed on it
+		Message  *string                          `json:"message,omitempty"`
+		Template PreviewIntegrationErrorsTemplate `json:"template"`
+	} `json:"errors"`
+
+	// Fallback The code of the override that fell back to its default
+	Fallback *string `json:"fallback"`
+	Kept     int     `json:"kept"`
+	Kind     string  `json:"kind"`
+
+	// Members A digest's member count
+	Members *int            `json:"members"`
+	Payload *PreviewPayload `json:"payload"`
+
+	// Reason failed: redaction_failed, render_failed, digest_no_longer_fits, push_link_unavailable, push_link_redacted; as_sent: split_digest_rerender_unavailable; too_large: response_budget when the entry alone is over the answer's budget
+	Reason *string `json:"reason"`
+
+	// Sent The integration that sent the past job
+	Sent   bool                     `json:"sent"`
+	Sha256 *string                  `json:"sha256"`
+	Size   *int                     `json:"size"`
+	Status PreviewIntegrationStatus `json:"status"`
+
+	// Stored The sent integration's stored body, its size and hash only
+	Stored *struct {
+		Matches bool   `json:"matches"`
+		Sha256  string `json:"sha256"`
+		Size    int64  `json:"size"`
+	} `json:"stored"`
+	Truncated int    `json:"truncated"`
+	Uid       string `json:"uid"`
+
+	// Withheld Alerts of rules the caller cannot read; such an entry has no payload
+	Withheld int `json:"withheld"`
+}
+
+// PreviewIntegrationErrorsTemplate defines model for PreviewIntegration.Errors.Template.
+type PreviewIntegrationErrorsTemplate string
+
+// PreviewIntegrationStatus defines model for PreviewIntegration.Status.
+type PreviewIntegrationStatus string
+
+// PreviewPayload defines model for PreviewPayload.
+type PreviewPayload struct {
+	union json.RawMessage
+}
+
+// PreviewPayload0 defines model for PreviewPayload.0.
+type PreviewPayload0 struct {
+	Kind PreviewPayload0Kind `json:"kind"`
+
+	// Raw The exact body
+	Raw string `json:"raw"`
+}
+
+// PreviewPayload0Kind defines model for PreviewPayload.0.Kind.
+type PreviewPayload0Kind string
+
+// PreviewPayload1 defines model for PreviewPayload.1.
+type PreviewPayload1 struct {
+	Kind PreviewPayload1Kind `json:"kind"`
+
+	// Raw The exact stored body (envelope frame and message)
+	Raw  string `json:"raw"`
+	View struct {
+		Cc      []string `json:"cc"`
+		From    string   `json:"from"`
+		Html    string   `json:"html"`
+		Subject string   `json:"subject"`
+		Text    string   `json:"text"`
+		To      []string `json:"to"`
+	} `json:"view"`
+}
+
+// PreviewPayload1Kind defines model for PreviewPayload.1.Kind.
+type PreviewPayload1Kind string
+
+// PreviewPayload2 defines model for PreviewPayload.2.
+type PreviewPayload2 struct {
+	Kind PreviewPayload2Kind `json:"kind"`
+
+	// Raw The envelope
+	Raw  []byte `json:"raw"`
+	View struct {
+		Body     string `json:"body"`
+		Resolved bool   `json:"resolved"`
+		Sev      int    `json:"sev"`
+		Test     bool   `json:"test"`
+		Url      string `json:"url"`
+	} `json:"view"`
+}
+
+// PreviewPayload2Kind defines model for PreviewPayload.2.Kind.
+type PreviewPayload2Kind string
+
+// PreviewTarget defines model for PreviewTarget.
+type PreviewTarget struct {
+	// ContactPoint null when the route's receiver is missing
+	ContactPoint *struct {
+		Name string `json:"name"`
+		Uid  string `json:"uid"`
+	} `json:"contactPoint"`
+	Integrations []PreviewIntegration `json:"integrations"`
+	RouteId      *string              `json:"routeId"`
+	RoutePath    []string             `json:"routePath"`
+}
+
 // Principal defines model for Principal.
 type Principal struct {
 	Email string        `json:"email"`
@@ -7947,6 +8325,68 @@ func (t *AlertFeedServer) UnmarshalJSON(b []byte) error {
 	return err
 }
 
+// AsAlertNotificationPreviewRequestFiring0 returns the union data inside the AlertNotificationPreviewRequest_Firing as a AlertNotificationPreviewRequestFiring0
+func (t AlertNotificationPreviewRequest_Firing) AsAlertNotificationPreviewRequestFiring0() (AlertNotificationPreviewRequestFiring0, error) {
+	var body AlertNotificationPreviewRequestFiring0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromAlertNotificationPreviewRequestFiring0 overwrites any union data inside the AlertNotificationPreviewRequest_Firing as the provided AlertNotificationPreviewRequestFiring0
+func (t *AlertNotificationPreviewRequest_Firing) FromAlertNotificationPreviewRequestFiring0(v AlertNotificationPreviewRequestFiring0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeAlertNotificationPreviewRequestFiring0 performs a merge with any union data inside the AlertNotificationPreviewRequest_Firing, using the provided AlertNotificationPreviewRequestFiring0
+func (t *AlertNotificationPreviewRequest_Firing) MergeAlertNotificationPreviewRequestFiring0(v AlertNotificationPreviewRequestFiring0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsAlertNotificationPreviewRequestFiring1 returns the union data inside the AlertNotificationPreviewRequest_Firing as a AlertNotificationPreviewRequestFiring1
+func (t AlertNotificationPreviewRequest_Firing) AsAlertNotificationPreviewRequestFiring1() (AlertNotificationPreviewRequestFiring1, error) {
+	var body AlertNotificationPreviewRequestFiring1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromAlertNotificationPreviewRequestFiring1 overwrites any union data inside the AlertNotificationPreviewRequest_Firing as the provided AlertNotificationPreviewRequestFiring1
+func (t *AlertNotificationPreviewRequest_Firing) FromAlertNotificationPreviewRequestFiring1(v AlertNotificationPreviewRequestFiring1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeAlertNotificationPreviewRequestFiring1 performs a merge with any union data inside the AlertNotificationPreviewRequest_Firing, using the provided AlertNotificationPreviewRequestFiring1
+func (t *AlertNotificationPreviewRequest_Firing) MergeAlertNotificationPreviewRequestFiring1(v AlertNotificationPreviewRequestFiring1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t AlertNotificationPreviewRequest_Firing) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *AlertNotificationPreviewRequest_Firing) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsPlannedQuery returns the union data inside the ErrorBody_Planned as a PlannedQuery
 func (t ErrorBody_Planned) AsPlannedQuery() (PlannedQuery, error) {
 	var body PlannedQuery
@@ -8592,6 +9032,94 @@ func (t LogqlRangeResponse) MarshalJSON() ([]byte, error) {
 }
 
 func (t *LogqlRangeResponse) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPreviewPayload0 returns the union data inside the PreviewPayload as a PreviewPayload0
+func (t PreviewPayload) AsPreviewPayload0() (PreviewPayload0, error) {
+	var body PreviewPayload0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPreviewPayload0 overwrites any union data inside the PreviewPayload as the provided PreviewPayload0
+func (t *PreviewPayload) FromPreviewPayload0(v PreviewPayload0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePreviewPayload0 performs a merge with any union data inside the PreviewPayload, using the provided PreviewPayload0
+func (t *PreviewPayload) MergePreviewPayload0(v PreviewPayload0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPreviewPayload1 returns the union data inside the PreviewPayload as a PreviewPayload1
+func (t PreviewPayload) AsPreviewPayload1() (PreviewPayload1, error) {
+	var body PreviewPayload1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPreviewPayload1 overwrites any union data inside the PreviewPayload as the provided PreviewPayload1
+func (t *PreviewPayload) FromPreviewPayload1(v PreviewPayload1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePreviewPayload1 performs a merge with any union data inside the PreviewPayload, using the provided PreviewPayload1
+func (t *PreviewPayload) MergePreviewPayload1(v PreviewPayload1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPreviewPayload2 returns the union data inside the PreviewPayload as a PreviewPayload2
+func (t PreviewPayload) AsPreviewPayload2() (PreviewPayload2, error) {
+	var body PreviewPayload2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPreviewPayload2 overwrites any union data inside the PreviewPayload as the provided PreviewPayload2
+func (t *PreviewPayload) FromPreviewPayload2(v PreviewPayload2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePreviewPayload2 performs a merge with any union data inside the PreviewPayload, using the provided PreviewPayload2
+func (t *PreviewPayload) MergePreviewPayload2(v PreviewPayload2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PreviewPayload) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PreviewPayload) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

@@ -101,6 +101,9 @@ func digestTop(top Notification, ms []memberOut) Notification {
 	return n
 }
 
+// errDigestRefit is a preview's fixed digest prefix that no longer fits (#709).
+var errDigestRefit = errors.New("notify: the digest's sent members no longer fit")
+
 // errNotFit is a composition the notifier could not encode whole.
 var errNotFit = errors.New("notify: the digest does not fit")
 
@@ -110,8 +113,11 @@ var errNotFit = errors.New("notify: the digest does not fit")
 // the selection of their alerts drops nothing, the composed text and HTML are within the template
 // limits, and the notifier encodes the composition whole. The cheap checks bound k first; then at
 // most 8 notifier renders confirm it or binary-search below it.
+//
+// fixed is a preview's recovered prefix (#709; not yet implemented: ignored).
 func packDigest(ctx context.Context, nt Notifier, dc *DeliveryCtx, policy redact.Policy, top Notification, ms []memberOut, groupID string,
-	single func() (RenderResult, []Alert, error)) (packed, error) {
+	single func() (RenderResult, []Alert, error), fixed int) (packed, error) {
+	_ = fixed
 	if len(ms) == 0 || top.Digest == nil {
 		return packed{}, errors.New("notify: a digest without members")
 	}

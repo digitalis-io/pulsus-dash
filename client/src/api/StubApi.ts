@@ -99,6 +99,9 @@ import {
   type VariableValuesRequest,
 } from './types';
 import type {
+  AlertNotificationPage,
+  AlertNotificationPreview,
+  AlertNotificationPreviewRequest,
   AlertRule,
   AlertRulePin,
   BacktestChunk,
@@ -1305,5 +1308,22 @@ export class StubApi implements Api {
   /** The stub context: one group, no incident source. */
   backtestContext(body: BacktestContextRequest, signal?: AbortSignal): Promise<BacktestContext> {
     return settle(() => stubBacktestContext(body), signal);
+  }
+
+  /** Not yet implemented (#709). */
+  previewNotification(
+    _req: AlertNotificationPreviewRequest,
+    _signal?: AbortSignal,
+  ): Promise<AlertNotificationPreview> {
+    return Promise.reject(new ApiError('unknown', 'not implemented'));
+  }
+
+  /** Not yet implemented (#709). */
+  listAlertNotifications(
+    _uid: string,
+    _q: { readonly from: number; readonly to: number; readonly limit?: number },
+    _signal?: AbortSignal,
+  ): Promise<AlertNotificationPage> {
+    return Promise.reject(new ApiError('unknown', 'not implemented'));
   }
 }
