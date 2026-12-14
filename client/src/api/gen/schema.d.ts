@@ -3061,7 +3061,7 @@ export interface components {
         };
         /** @description <int><unit> terms in this order, kept as written; at most 365 days */
         PolicyDuration: string;
-        /** @description Label names, or exactly ["..."] (every routing label); [] is one group per receiver */
+        /** @description Label names, or exactly ["..."] (every routing label), or exactly ["@incident"] (one group per incident and receiver, #694: the group key is the incident's, decided at dispatch; the simulator shows r1|<ref>|@incident); [] is one group per receiver. A save stores a route new to the head (by id) whose groupBy is unset with ["@incident"]; the root and the routes already in the head are kept as written */
         PolicyGroupBy: string[];
         PolicyRoute: {
             /** @description r + 16 hex of the route key (the matcher sets from the root); ignored on input */
