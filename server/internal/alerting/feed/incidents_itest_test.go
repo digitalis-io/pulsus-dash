@@ -343,7 +343,7 @@ func TestFeedIncidentSnapshotPaged(t *testing.T) {
 				FROM generate_series(1, 1300) AS n`, org)
 			storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO incident_alerts (org_id, incident_id, rule_id, labels_hash, entity_key, joined_at, last_enter_at,
 				active, left_at)
-				SELECT i.org_id, i.id, CASE WHEN i.number BETWEEN 901 AND 1200 THEN $2 ELSE $3 END, int8send(i.number), 'e1', now(), now(),
+				SELECT i.org_id, i.id, CASE WHEN i.number BETWEEN 901 AND 1200 THEN $2::uuid ELSE $3::uuid END, int8send(i.number), 'e1', now(), now(),
 				  i.status = 'open', CASE WHEN i.status = 'resolved' THEN now() END FROM incidents i WHERE i.org_id = $1`, org, hidden, visible)
 			cl := e.client(t, r)
 			cl.isubscribe("i")

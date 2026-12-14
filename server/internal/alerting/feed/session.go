@@ -256,6 +256,9 @@ func (s *Session) Handle(ctx context.Context, msg []byte) error {
 	case "alerts.subscribe":
 		s.subscribe(ctx, m)
 		return nil
+	case "incidents.subscribe":
+		s.isubscribe(m)
+		return nil
 	}
 	return fmt.Errorf("%w: type %q", errBadMessage, m.Type)
 }
@@ -326,5 +329,45 @@ func (s *Session) subscribe(ctx context.Context, m clientMsg) {
 	s.subs[m.ID] = sb
 	s.mu.Unlock()
 	s.h.register(sb, m.ResumeSeq)
+	s.regMu.Unlock()
+}
+
+// isubscribe registers an incident subscription (#695 §4.2), BUFFERING, and starts its snapshot:
+// the alert subscriptions' id space, cap and duplicate rule; no filter.
+func (s *Session) isubscribe(m clientMsg) {
+	if !subPattern.MatchString(m.ID) {
+		s.deliver(errorFrame("", codeSubscribeInvalid, "the subscription id is invalid"))
+		return
+	}
+	s.mu.Lock()
+	old := s.subs[m.ID]
+	s.mu.Unlock()
+	if old != nil && s.h.finish(old, errorFrame(m.ID, codeDuplicate, "the subscription id was in use: that subscription ended")) {
+		return
+	}
+	if m.Filter != nil || m.ResumeSeq != nil {
+		s.deliver(errorFrame(m.ID, codeSubscribeInvalid, "an incident subscription takes no filter and no resumeSeq"))
+		return
+	}
+	s.mu.Lock()
+	n := len(s.subs)
+	s.mu.Unlock()
+	if n >= s.h.lim.subs {
+		s.deliver(errorFrame(m.ID, codeTooManySubs, fmt.Sprintf("at most %d subscriptions per socket", s.h.lim.subs)))
+		return
+	}
+	sb := &sub{id: m.ID, sess: s, all: true, buf: map[core.InstanceKey]time.Time{}, inc: newIncState()}
+	sb.ctx, sb.cancel = context.WithCancel(s.ctx)
+	s.regMu.Lock()
+	s.mu.Lock()
+	if s.closed || s.subs[m.ID] != nil || len(s.subs) >= s.h.lim.subs {
+		s.mu.Unlock()
+		s.regMu.Unlock()
+		s.deliver(errorFrame(m.ID, codeSubscribeInvalid, "the subscription id is in use"))
+		return
+	}
+	s.subs[m.ID] = sb
+	s.mu.Unlock()
+	s.h.register(sb, nil)
 	s.regMu.Unlock()
 }

@@ -139,6 +139,8 @@ type sub struct {
 	gen     uint64                         // bumped by every resync
 	running bool                           // a snapshot goroutine is on it
 	ended   bool
+	// inc is an incident subscription's state (#695); nil for an alert subscription.
+	inc *incState
 }
 
 // Hub is one replica's feed.
@@ -205,7 +207,7 @@ func (h *Hub) Run(ctx context.Context) error {
 	lctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go func() {
-		lerr <- h.listen(lctx, []core.NotifyChannel{core.NotifyAlertFeed, core.NotifyAlertingRules}, out, ready)
+		lerr <- h.listen(lctx, []core.NotifyChannel{core.NotifyAlertFeed, core.NotifyAlertingRules, core.NotifyIncidentFeed}, out, ready)
 	}()
 	return h.loop(ctx, out, ready, lerr)
 }
@@ -349,6 +351,9 @@ func (h *Hub) resync(sb *sub, reason string) {
 		return
 	}
 	sb.state, sb.buf = stBuffering, map[core.InstanceKey]time.Time{}
+	if sb.inc != nil {
+		sb.inc.buf = map[uuid.UUID]struct{}{}
+	}
 	sb.gen++
 	h.m.resyncs.WithLabelValues(reason).Inc()
 	if !sb.running {
@@ -379,7 +384,12 @@ func (h *Hub) startSnapshot(sb *sub, resume *int64, reset bool) {
 			h.mu.Lock()
 			gen := sb.gen
 			h.mu.Unlock()
-			err := h.snapshot(ctx, sb, resume, reset, gen)
+			var err error
+			if sb.inc != nil {
+				err = h.incSnapshot(ctx, sb, reset, gen)
+			} else {
+				err = h.snapshot(ctx, sb, resume, reset, gen)
+			}
 			h.mu.Lock()
 			switch {
 			case sb.ended || ctx.Err() != nil:
@@ -425,12 +435,29 @@ func (h *Hub) genOf(sb *sub) uint64 {
 type pending struct {
 	keys      map[core.OrgID]map[core.InstanceKey]time.Time
 	rules     map[core.OrgID]map[uuid.UUID]struct{}
+	incs      map[core.OrgID]map[uuid.UUID]struct{} // changed incidents (#695)
 	n         int
 	resyncAll bool
 }
 
 func newPending() *pending {
-	return &pending{keys: map[core.OrgID]map[core.InstanceKey]time.Time{}, rules: map[core.OrgID]map[uuid.UUID]struct{}{}}
+	return &pending{keys: map[core.OrgID]map[core.InstanceKey]time.Time{}, rules: map[core.OrgID]map[uuid.UUID]struct{}{},
+		incs: map[core.OrgID]map[uuid.UUID]struct{}{}}
+}
+
+// addIncs adds ids to org's changed incidents.
+func (p *pending) addIncs(org core.OrgID, ids map[uuid.UUID]struct{}) {
+	if len(ids) == 0 {
+		return
+	}
+	m := p.incs[org]
+	if m == nil {
+		m = map[uuid.UUID]struct{}{}
+		p.incs[org] = m
+	}
+	for id := range ids {
+		m[id] = struct{}{}
+	}
 }
 
 // parseKey reads "org:rule:labels_hash hex".
@@ -477,7 +504,7 @@ func (h *Hub) take(p *pending, n core.Notice) {
 		}
 		h.mu.Lock()
 		for sb := range h.subs {
-			if sb.state != stBuffering || sb.sess.rc.Org != org {
+			if sb.inc != nil || sb.state != stBuffering || sb.sess.rc.Org != org {
 				continue
 			}
 			if _, seen := sb.buf[k]; !seen {
@@ -504,6 +531,31 @@ func (h *Hub) take(p *pending, n core.Notice) {
 			p.rules[core.OrgID(org)] = m
 		}
 		m[rule] = struct{}{}
+	case core.NotifyIncidentFeed:
+		org, id, ok := parseIncident(n.Payload)
+		if !ok {
+			return
+		}
+		m := p.incs[org]
+		if m == nil {
+			m = map[uuid.UUID]struct{}{}
+			p.incs[org] = m
+		}
+		if _, seen := m[id]; !seen {
+			m[id] = struct{}{}
+			p.n++
+		}
+		h.mu.Lock()
+		for sb := range h.subs {
+			if sb.inc == nil || sb.state != stBuffering || sb.sess.rc.Org != org {
+				continue
+			}
+			sb.inc.buf[id] = struct{}{}
+			if len(sb.inc.buf) > h.lim.bufferMax {
+				h.resync(sb, resyncOverflow)
+			}
+		}
+		h.mu.Unlock()
 	}
 }
 
@@ -525,6 +577,7 @@ func (h *Hub) anyCatchup() bool {
 func (h *Hub) loop(ctx context.Context, out <-chan core.Notice, ready <-chan struct{}, lerr <-chan error) error {
 	first := true
 	retry := map[core.OrgID]map[core.InstanceKey]time.Time{}
+	retryInc := map[core.OrgID]map[uuid.UUID]struct{}{}
 	var retryAt <-chan time.Time
 	for {
 		p := newPending()
@@ -583,17 +636,23 @@ func (h *Hub) loop(ctx context.Context, out <-chan core.Notice, ready <-chan str
 			}
 		}
 		clear(retry)
-		if failed := h.process(ctx, p); len(failed) > 0 {
-			retry = failed
+		for org, ids := range retryInc {
+			p.addIncs(org, ids)
+		}
+		clear(retryInc)
+		failed, failedInc := h.process(ctx, p)
+		if len(failed) > 0 || len(failedInc) > 0 {
+			retry, retryInc = failed, failedInc
 			retryAt = time.After(h.lim.retry)
 		}
 	}
 }
 
 // process runs one round: resyncs after a LISTEN gap, the rule changes, then a batch per
-// organisation with keys or a CATCHUP subscription. It returns the keys of the batches that
-// failed (retried later).
-func (h *Hub) process(ctx context.Context, p *pending) map[core.OrgID]map[core.InstanceKey]time.Time {
+// organisation with keys or a CATCHUP subscription, then an incident batch per organisation with
+// changed incidents or a CATCHUP incident subscription (#695). It returns the keys and the
+// incidents of the batches that failed (retried later).
+func (h *Hub) process(ctx context.Context, p *pending) (map[core.OrgID]map[core.InstanceKey]time.Time, map[core.OrgID]map[uuid.UUID]struct{}) {
 	if p.resyncAll {
 		h.mu.Lock()
 		for sb := range h.subs {
@@ -603,14 +662,23 @@ func (h *Hub) process(ctx context.Context, p *pending) map[core.OrgID]map[core.I
 	}
 	for org, rules := range p.rules {
 		h.rulesChanged(ctx, org, rules)
+		p.addIncs(org, h.incRules(ctx, org, rules))
 	}
 	orgs := map[core.OrgID]bool{}
 	for org := range p.keys {
 		orgs[org] = true
 	}
+	incOrgs := map[core.OrgID]bool{}
+	for org := range p.incs {
+		incOrgs[org] = true
+	}
 	h.mu.Lock()
 	for sb := range h.subs {
-		if sb.state == stCatchup {
+		switch {
+		case sb.state != stCatchup:
+		case sb.inc != nil:
+			incOrgs[sb.sess.rc.Org] = true
+		default:
 			orgs[sb.sess.rc.Org] = true
 		}
 	}
@@ -625,7 +693,17 @@ func (h *Hub) process(ctx context.Context, p *pending) map[core.OrgID]map[core.I
 			}
 		}
 	}
-	return failed
+	failedInc := map[core.OrgID]map[uuid.UUID]struct{}{}
+	for org := range incOrgs {
+		ids := p.incs[org]
+		if ids == nil {
+			ids = map[uuid.UUID]struct{}{}
+		}
+		if !h.incBatch(ctx, org, ids) {
+			failedInc[org] = ids
+		}
+	}
+	return failed, failedInc
 }
 
 // readable keeps the ids sb's principal may read: the rule read filter over the ids, and for an
@@ -666,7 +744,7 @@ func (h *Hub) rulesChanged(ctx context.Context, org core.OrgID, changed map[uuid
 	h.mu.Lock()
 	var subs []*sub
 	for sb := range h.subs {
-		if sb.sess.rc.Org != org {
+		if sb.inc != nil || sb.sess.rc.Org != org {
 			continue
 		}
 		if sb.all {
