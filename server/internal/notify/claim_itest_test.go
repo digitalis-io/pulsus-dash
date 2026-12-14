@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -33,10 +34,6 @@ const claimWait = 60 * time.Second
 // for the steps of one run before the one a test delays, on a loaded host (#643: they took up to
 // 2.3 s at a load average of 55 on 16 cores, and over 3 s at 100).
 const anchoredLifetime = 10 * time.Second
-
-// cutSlack bounds how late after its deadline a cut send may end or reach the receiver: loose
-// for a loaded host, tight enough that a deadline outlived by seconds fails (#643 review r1).
-const cutSlack = 2 * time.Second
 
 // clockRes is the slack for comparing a local instant with a Postgres timestamp (microseconds).
 const clockRes = time.Millisecond
@@ -463,7 +460,12 @@ func TestDeliveryLocalDeadline(t *testing.T) {
 	}
 }
 
-// TestDeliverySkipLocked: 200 jobs over 4 workers of 8 slots are each sent once.
+// TestDeliverySkipLocked: 200 jobs over 4 workers of 8 slots are each delivered once, with an
+// attempt row for every HTTP request. A job is sent again only after an attempt that did not end
+// delivered: on a loaded host a finalise can miss its 5 s budget (#711), and then the claim
+// expires and the next claimer marks the attempt unknown and resends the same key (ADR-0074); a
+// send can time out and be retried. Any other second send (two claims of one job at once, a
+// resend below the mark) fails.
 func TestDeliverySkipLocked(t *testing.T) {
 	t.Parallel()
 	for _, c := range storetest.Clusters(t) {
@@ -472,23 +474,65 @@ func TestDeliverySkipLocked(t *testing.T) {
 			e := newEnv(t, c)
 			rc := newReceiver(t, status(200))
 			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{Retries: 5, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
+			jobs := map[string]uuid.UUID{}
 			for range 200 {
-				notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notifytest.Fixture(1)})
+				id, key := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notifytest.Fixture(1)})
+				jobs[quotedKey(key)] = id
 			}
 			for range 4 {
 				e.start(t, wopts{workers: 8})
 			}
-			waitFor(t, 2*time.Minute, "every job to finish", func() bool {
+			waitFor(t, 4*time.Minute, "every job to finish", func() bool {
 				return storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM delivery_jobs WHERE status = 'delivered'") == 200
 			})
 			k := rc.keys()
 			if len(k) != 200 {
 				t.Errorf("%d distinct keys, want 200", len(k))
 			}
+			resent := 0
 			for key, n := range k {
-				if n != 1 {
-					t.Errorf("key %s sent %d times", key, n)
+				id, ok := jobs[key]
+				if !ok {
+					t.Errorf("key %s is no job's", key)
+					continue
 				}
+				if n == 1 {
+					continue
+				}
+				resent++
+				// Every request has its own attempt row (a lost mark may have one without a request);
+				// the last is the delivery, and each one before it is an attempt its claim lost
+				// (unknown, class lost, counted in lost_resends) or a retried failure.
+				rows, j := e.rows(t, id), e.job(t, id)
+				ok = len(rows) >= n
+				var lost int64
+				for i, r := range rows {
+					switch {
+					case r.attempt != int64(i+1):
+						ok = false
+					case i == len(rows)-1:
+						ok = ok && r.status == "delivered"
+					case r.status == "unknown" && r.class == "lost":
+						lost++
+					default:
+						ok = ok && r.status == "retrying"
+					}
+				}
+				if !ok || lost != j.lost {
+					t.Errorf("key %s sent %d times; rows %+v, lost_resends %d: want a row per request, each but the delivered last one lost or retrying", key, n, rows, j.lost)
+					continue
+				}
+				// Why the claim was lost: the run's logged failure, if it logged one.
+				var why [][]byte
+				for _, l := range bytes.Split(e.logs.Bytes(), []byte("\n")) {
+					if bytes.Contains(l, []byte(id.String())) && bytes.Contains(l, []byte(`"level":"ERROR"`)) {
+						why = append(why, l)
+					}
+				}
+				t.Logf("job %s sent %d times, rows %v: %s", id, n, statuses(rows), bytes.Join(why, []byte("; ")))
+			}
+			if resent > 0 {
+				t.Logf("%d of 200 jobs sent again after an attempt not delivered", resent)
 			}
 		})
 	}
@@ -780,6 +824,8 @@ func TestTestJobExpiry(t *testing.T) {
 			e := newEnv(t, c)
 			var mu sync.Mutex
 			var cancelled time.Time
+			// The receiver never answers: the request ends only when the worker cuts it (#711).
+			stop := make(chan struct{})
 			rc := newReceiver(t, func(_ int, w http.ResponseWriter, r *http.Request) {
 				select {
 				case <-r.Context().Done():
@@ -788,10 +834,10 @@ func TestTestJobExpiry(t *testing.T) {
 						cancelled = time.Now()
 					}
 					mu.Unlock()
-				case <-time.After(anchoredLifetime + claimWait):
-					w.WriteHeader(http.StatusOK)
+				case <-stop:
 				}
 			})
+			t.Cleanup(func() { close(stop) })
 			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{TimeoutSeconds: 2, Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
 			uid := storetest.QueryString(t, e.tdb.SuperURL, "SELECT uid FROM contact_points WHERE id = $1", cp)
 			// The job's timeout is longer than its lifetime: the send's deadline is its expiry.
@@ -824,7 +870,7 @@ func TestTestJobExpiry(t *testing.T) {
 			// past expires_at. The claim's local anchor and commit bound where the worker's local
 			// expiry can lie; the send's deadline is read once the send has returned.
 			release := make(chan struct{})
-			var local, claimed, deadline, ctxDeadline, ended time.Time
+			var local, claimed, beforeSend, deadline, ctxDeadline, ended time.Time
 			var ctxErr error
 			// The notifier's own view: the deadline of the context the send actually ran under, and
 			// why that context ended, read inside the notifier once the send returned.
@@ -846,6 +892,9 @@ func TestTestJobExpiry(t *testing.T) {
 					mu.Unlock()
 				case notify.HookBeforeSend:
 					a.before("the send")
+					mu.Lock()
+					beforeSend = time.Now()
+					mu.Unlock()
 				case notify.HookAfterSend:
 					mu.Lock()
 					deadline = info.SendDeadline
@@ -864,11 +913,18 @@ func TestTestJobExpiry(t *testing.T) {
 				t.Fatal("the attempt row left in_flight while its finalise was held")
 			}
 			running("past expires_at, in flight")
+			// The cut reaches the receiver while the run is still held after its send: the send's
+			// own end closed the request, not a later finalise, drain or shutdown.
+			waitFor(t, claimWait, "the receiver to see the cut", func() bool {
+				mu.Lock()
+				defer mu.Unlock()
+				return !cancelled.IsZero()
+			})
 			close(release)
 			waitFor(t, claimWait, "the job to finish", e.done(t, id))
 			a.wasReached("the send")
 			mu.Lock()
-			at, dl := cancelled, deadline
+			at, dl, sent := cancelled, deadline, beforeSend
 			cdl, cerr, end := ctxDeadline, ctxErr, ended
 			rtt := claimed.Sub(local)
 			mu.Unlock()
@@ -892,18 +948,26 @@ func TestTestJobExpiry(t *testing.T) {
 			if !errors.Is(cerr, context.DeadlineExceeded) {
 				t.Errorf("the send's context ended with %v, want %v", cerr, context.DeadlineExceeded)
 			}
-			// The cut reaches the receiver at the deadline: never before it, and within cutSlack
-			// after it (a send or transport outliving its deadline by seconds fails here).
+			// The cut comes from that deadline (#711: ordering, no wall-clock window): the receiver
+			// sees it and the send returns at or after the deadline, and before the job's own
+			// timeout (30 s from the send's start, later than the expiry) could have ended it; the
+			// receiver never answers, so nothing else ends the request.
+			timeoutAt := sent.Add(30 * time.Second)
 			switch {
-			case at.IsZero():
-				t.Error("the request was never cut")
+			case at.IsZero() || sent.IsZero():
+				t.Errorf("request cut at %v, send started by %v: the cut or the send was never seen", at, sent)
 			case at.Before(dl.Add(-clockRes)):
 				t.Errorf("request cut %v before its deadline", dl.Sub(at))
-			case at.After(dl.Add(cutSlack)):
-				t.Errorf("request cut %v after its deadline, want within %v", at.Sub(dl), cutSlack)
+			case !at.Before(timeoutAt):
+				t.Errorf("request cut %v after its deadline, at or past the job's own timeout", at.Sub(dl))
 			}
-			if end.IsZero() || end.After(dl.Add(cutSlack)) {
-				t.Errorf("the send returned %v after its deadline, want within %v", end.Sub(dl), cutSlack)
+			switch {
+			case end.IsZero():
+				t.Error("the send never returned")
+			case end.Before(dl.Add(-clockRes)):
+				t.Errorf("the send returned %v before its deadline", dl.Sub(end))
+			case !end.Before(timeoutAt):
+				t.Errorf("the send returned %v after its deadline, at or past the job's own timeout", end.Sub(dl))
 			}
 			// A test after the attempt ended is admitted.
 			if err := testSend(); err != nil {
@@ -914,10 +978,14 @@ func TestTestJobExpiry(t *testing.T) {
 }
 
 // TestTestJobClaimWait (#600 review r5): the wait for a connection before the claim is not charged
-// against a test job's lifetime: with the worker's only connection held 700 ms, a job with time
-// left after the claim is still sent and delivered.
+// against a test job's lifetime. The worker's only connection is held from the start of a claim
+// pass (before its t0) for claimHold, longer than the time the job has left after it; at the
+// release, expires_at is anchored anchoredLifetime ahead (#711: the steps after the claim get the
+// same budget as the other expiry tests, whatever the host's load). Charged, the job would have
+// expired before its claim; it is sent and delivered.
 func TestTestJobClaimWait(t *testing.T) {
 	t.Parallel()
+	const claimHold = anchoredLifetime + 5*time.Second
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			t.Parallel()
@@ -929,22 +997,83 @@ func TestTestJobClaimWait(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(db.Close)
-			e.start(t, wopts{workers: 1, db: db})
+			var armed atomic.Bool
+			var holdOnce sync.Once
+			var mu sync.Mutex
+			var job uuid.UUID
+			var holdStart, released, local time.Time
+			var exp float64
+			holding := make(chan struct{})
+			e.start(t, wopts{workers: 1, db: db, at: func(p notify.HookPoint, info *notify.HookInfo) bool {
+				switch {
+				case p == notify.HookClaimStart && armed.Load():
+					// The first claim pass after the job is queued: its claim waits for the held
+					// connection, and its t0 is taken after this hook returns.
+					holdOnce.Do(func() {
+						held := make(chan struct{})
+						go func() {
+							_ = db.Tx(context.Background(), e.org, func(context.Context, *store.OrgTx) error {
+								close(held)
+								time.Sleep(claimHold)
+								mu.Lock()
+								id := job
+								mu.Unlock()
+								v := storetest.QueryString(t, e.tdb.SuperURL, `UPDATE delivery_jobs SET expires_at = clock_timestamp() + make_interval(secs => $2)
+									WHERE id = $1 RETURNING extract(epoch FROM expires_at)::text`, id, anchoredLifetime.Seconds())
+								f, err := strconv.ParseFloat(v, 64)
+								if err != nil {
+									t.Errorf("anchored expires_at %q: %v", v, err)
+								}
+								mu.Lock()
+								exp, released = f, time.Now()
+								mu.Unlock()
+								return nil
+							})
+						}()
+						<-held
+						mu.Lock()
+						holdStart = time.Now()
+						mu.Unlock()
+						close(holding)
+					})
+				case p == notify.HookClaimed:
+					mu.Lock()
+					if info.Job == job {
+						local = info.Local
+					}
+					mu.Unlock()
+				}
+				return true
+			}})
 			// A first job warms the organisation's keys and the worker's organisation cache.
 			warm, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notifytest.Fixture(1)})
 			waitFor(t, 30*time.Second, "the warm-up job", e.done(t, warm))
-			held := make(chan struct{})
-			go func() {
-				_ = db.Tx(context.Background(), e.org, func(context.Context, *store.OrgTx) error {
-					close(held)
-					time.Sleep(700 * time.Millisecond)
-					return nil
-				})
-			}()
-			<-held
+			// The job is queued once the connection is held: every claim statement after that,
+			// the held pass's first, waits for the release. Its lifetime outlasts the hold; the
+			// release anchors it.
+			armed.Store(true)
+			select {
+			case <-holding:
+			case <-time.After(claimWait):
+				t.Fatal("no claim pass started after the warm-up")
+			}
 			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notify.TestNotification("cp", "cp", time.Now()), Kind: "test",
-				MaxAttempts: 1, TimeoutMs: 10000, Lifetime: 1300 * time.Millisecond})
-			waitFor(t, 30*time.Second, "the job to finish", e.done(t, id))
+				MaxAttempts: 1, TimeoutMs: 10000, Lifetime: time.Hour})
+			mu.Lock()
+			job = id
+			mu.Unlock()
+			waitFor(t, claimWait+claimHold, "the job to finish", e.done(t, id))
+			mu.Lock()
+			hs, rel, loc, ex := holdStart, released, local, time.Unix(0, int64(exp*1e9))
+			mu.Unlock()
+			// Preconditions: the claim came after the release, and its wait (from at most holdStart)
+			// is longer than the job's time left after it, so a charged wait would have expired it.
+			if hs.IsZero() || rel.IsZero() || loc.IsZero() || loc.Before(rel) {
+				t.Fatalf("precondition: hold %v, release %v, claim %v: want the job claimed after the release", hs, rel, loc)
+			}
+			if wait, left := loc.Sub(hs), ex.Sub(loc); wait <= left {
+				t.Errorf("precondition: claim wait %v, time left after the claim %v: want the wait longer", wait, left)
+			}
 			if j := e.job(t, id); j.status != "delivered" || rc.count() != 2 {
 				t.Errorf("job %s %q, %d requests; want delivered and one request besides the warm-up", j.status, j.lastErr, rc.count())
 			}
