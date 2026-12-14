@@ -50,6 +50,10 @@ type IncidentFacts struct {
 	AckedAt    *time.Time
 	AckedBy    *uuid.UUID
 	UnackedAt  *time.Time
+	// MergedInto is the incident this one merged into (#693; nil: not merged); MergedIntoNumber its
+	// number, read by the detail only (0 otherwise).
+	MergedInto       *uuid.UUID
+	MergedIntoNumber int64
 	// Members are in (joined_at, rule, labels_hash) order.
 	Members []store.IncidentFactMember
 	pol     redact.Policy
@@ -59,7 +63,7 @@ var _ core.AlertIncidents = (*Service)(nil)
 
 func newFacts(h store.IncidentHead, members []store.IncidentFactMember, pol redact.Policy) *IncidentFacts {
 	return &IncidentFacts{ID: h.ID, Number: h.Number, Status: h.Status, ResolvedBy: h.ResolvedBy, AckedAt: h.AckedAt, AckedBy: h.AckedBy,
-		UnackedAt: h.UnackedAt, Members: members, pol: pol}
+		UnackedAt: h.UnackedAt, MergedInto: h.MergedInto, MergedIntoNumber: h.MergedIntoNumber, Members: members, pol: pol}
 }
 
 // Rules is the distinct rules of f's members, in member order.
@@ -122,7 +126,8 @@ func redactEntity(p redact.Policy, e string) (string, error) {
 // latest leave over R; severity is R's highest head severity; the times are over R; unownedSince is
 // nil when acked or when A is empty, else the later of the last unack and A's earliest last enter;
 // the title and the first entity are R's earliest-joined member's (redacted); entityIds are R's
-// redacted entities, sorted, at most 50.
+// redacted entities, sorted, at most 50; originEntity is the entity of R's earliest-joined member
+// with role origin (redacted, #693); mergedInto names the survivor when the detail read its number.
 func (f *IncidentFacts) Build(keep map[uuid.UUID]bool) (core.AlertIncident, bool, error) {
 	r := f.readable(keep)
 	if len(r) == 0 {
@@ -188,6 +193,17 @@ func (f *IncidentFacts) Build(keep map[uuid.UUID]bool) (core.AlertIncident, bool
 	}
 	slices.Sort(out.EntityIDs)
 	out.EntityIDs = out.EntityIDs[:min(len(out.EntityIDs), maxEntityIDs)]
+	for _, m := range r {
+		if m.Role == store.RoleOrigin && m.Entity != "" {
+			if out.OriginEntity, err = redactEntity(f.pol, m.Entity); err != nil {
+				return core.AlertIncident{}, false, err
+			}
+			break
+		}
+	}
+	if f.MergedIntoNumber > 0 {
+		out.MergedInto = core.IncidentID(f.MergedIntoNumber)
+	}
 	return out, true, nil
 }
 
@@ -589,8 +605,12 @@ func (rd *reader) member(m store.IncidentFactMember) (core.AlertIncidentMember, 
 	if err != nil {
 		return core.AlertIncidentMember{}, err
 	}
+	role := string(m.Role)
+	if role == "" {
+		role = string(store.RoleNone)
+	}
 	return core.AlertIncidentMember{Rule: m.RuleUID, RuleTitle: title, Instance: instanceID(rd.k, m.Rule, m.LabelsHash), Labels: labels,
-		EntityID: entity, Severity: m.Severity, State: m.State, JoinedAt: m.JoinedAt, LeftAt: m.LeftAt, Active: m.Active, Sticky: m.Sticky}, nil
+		EntityID: entity, Severity: m.Severity, State: m.State, JoinedAt: m.JoinedAt, LeftAt: m.LeftAt, Active: m.Active, Sticky: m.Sticky, Role: role}, nil
 }
 
 // buildLanes makes n lanes from the window's rows (Ord i + 1 is lane i): the state spans (the

@@ -89,12 +89,35 @@ func (q *Queries) DBNow(ctx context.Context, testNow pgtype.Timestamptz) (pgtype
 	return now_at, err
 }
 
+const deleteAllOriginResults = `-- name: DeleteAllOriginResults :exec
+DELETE FROM incident_origin_results WHERE org_id = $1
+`
+
+func (q *Queries) DeleteAllOriginResults(ctx context.Context, orgID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteAllOriginResults, orgID)
+	return err
+}
+
 const deleteAllPending = `-- name: DeleteAllPending :exec
 DELETE FROM incident_grouper_pending WHERE org_id = $1
 `
 
 func (q *Queries) DeleteAllPending(ctx context.Context, orgID pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, deleteAllPending, orgID)
+	return err
+}
+
+const deleteOriginResults = `-- name: DeleteOriginResults :exec
+DELETE FROM incident_origin_results WHERE org_id = $1 AND id = ANY($2::bigint[])
+`
+
+type DeleteOriginResultsParams struct {
+	OrgID pgtype.UUID
+	Ids   []int64
+}
+
+func (q *Queries) DeleteOriginResults(ctx context.Context, arg DeleteOriginResultsParams) error {
+	_, err := q.db.Exec(ctx, deleteOriginResults, arg.OrgID, arg.Ids)
 	return err
 }
 
@@ -305,8 +328,10 @@ func (q *Queries) GrouperStateShare(ctx context.Context, orgID pgtype.UUID) ([]i
 }
 
 const incidentByNumber = `-- name: IncidentByNumber :many
-SELECT id, number, status, resolved_by, acked_at, acked_by, unacked_at FROM incidents
-WHERE org_id = $1 AND number = $2
+SELECT i.id, i.number, i.status, i.resolved_by, i.acked_at, i.acked_by, i.unacked_at, i.merged_into,
+  coalesce((SELECT r.number FROM incidents r WHERE r.org_id = i.org_id AND r.id = i.merged_into), 0)::bigint AS merged_into_number
+FROM incidents i
+WHERE i.org_id = $1 AND i.number = $2
 `
 
 type IncidentByNumberParams struct {
@@ -315,15 +340,19 @@ type IncidentByNumberParams struct {
 }
 
 type IncidentByNumberRow struct {
-	ID         pgtype.UUID
-	Number     int64
-	Status     string
-	ResolvedBy pgtype.UUID
-	AckedAt    pgtype.Timestamptz
-	AckedBy    pgtype.UUID
-	UnackedAt  pgtype.Timestamptz
+	ID               pgtype.UUID
+	Number           int64
+	Status           string
+	ResolvedBy       pgtype.UUID
+	AckedAt          pgtype.Timestamptz
+	AckedBy          pgtype.UUID
+	UnackedAt        pgtype.Timestamptz
+	MergedInto       pgtype.UUID
+	MergedIntoNumber int64
 }
 
+// IncidentByNumber reads one incident with the number of the incident it merged into (#693: the
+// survivor, always one hop; 0 when not merged).
 func (q *Queries) IncidentByNumber(ctx context.Context, arg IncidentByNumberParams) ([]IncidentByNumberRow, error) {
 	rows, err := q.db.Query(ctx, incidentByNumber, arg.OrgID, arg.Number)
 	if err != nil {
@@ -341,6 +370,8 @@ func (q *Queries) IncidentByNumber(ctx context.Context, arg IncidentByNumberPara
 			&i.AckedAt,
 			&i.AckedBy,
 			&i.UnackedAt,
+			&i.MergedInto,
+			&i.MergedIntoNumber,
 		); err != nil {
 			return nil, err
 		}
@@ -403,7 +434,7 @@ func (q *Queries) IncidentByNumberForUpdate(ctx context.Context, arg IncidentByN
 
 const incidentFactMembers = `-- name: IncidentFactMembers :many
 SELECT a.incident_id, a.rule_id, a.labels_hash, coalesce(a.entity_key, '')::text AS entity, a.joined_at, a.last_enter_at, a.active, a.left_at,
-  a.sticky, r.uid, r.title, r.owner_team_id, (r.deleted_at IS NOT NULL)::boolean AS deleted,
+  a.sticky, a.role, r.uid, r.title, r.owner_team_id, (r.deleted_at IS NOT NULL)::boolean AS deleted,
   coalesce(v.spec->>'severity', '')::text AS severity, coalesce(v.spec->>'ownerTeam', '')::text AS spec_team,
   coalesce(n.state, 'normal')::text AS state, coalesce(n.labels::text, '')::text AS labels
 FROM incident_alerts a
@@ -430,6 +461,7 @@ type IncidentFactMembersRow struct {
 	Active      bool
 	LeftAt      pgtype.Timestamptz
 	Sticky      bool
+	Role        string
 	Uid         string
 	Title       string
 	OwnerTeamID pgtype.UUID
@@ -462,6 +494,7 @@ func (q *Queries) IncidentFactMembers(ctx context.Context, arg IncidentFactMembe
 			&i.Active,
 			&i.LeftAt,
 			&i.Sticky,
+			&i.Role,
 			&i.Uid,
 			&i.Title,
 			&i.OwnerTeamID,
@@ -488,7 +521,7 @@ SELECT i.id, i.number, i.opened_at, i.resolved_at,
 FROM incidents i
 WHERE i.org_id = $1
   AND i.id IN (SELECT a.incident_id FROM incident_alerts a WHERE a.org_id = $1 AND a.entity_key = ANY($2::text[]))
-  AND i.opened_at <= $3 AND (i.resolved_at IS NULL OR i.resolved_at >= $4)
+  AND i.opened_at <= $3 AND (i.resolved_at IS NULL OR i.resolved_at >= $4) AND i.merged_into IS NULL
 ORDER BY i.opened_at, i.number LIMIT $5::int
 `
 
@@ -510,7 +543,8 @@ type IncidentHistoryRow struct {
 
 // IncidentHistory is the backtest's read (T16 §4.5 step 3): the incidents with a member on one of
 // entities overlapping [from_at, to_at] (both ends inclusive; open ones have no end), each with its
-// distinct member entities sorted, in start order, at most lim.
+// distinct member entities sorted, in start order, at most lim; a merged incident is left out (its
+// survivor spans the union, #693).
 func (q *Queries) IncidentHistory(ctx context.Context, arg IncidentHistoryParams) ([]IncidentHistoryRow, error) {
 	rows, err := q.db.Query(ctx, incidentHistory,
 		arg.OrgID,
@@ -681,7 +715,7 @@ func (q *Queries) IncidentLaneTransitions(ctx context.Context, arg IncidentLaneT
 
 const incidentOpenPage = `-- name: IncidentOpenPage :many
 SELECT id, number FROM incidents
-WHERE org_id = $1 AND status = 'open' AND number < $2
+WHERE org_id = $1 AND status = 'open' AND number < $2 AND merged_into IS NULL
 ORDER BY number DESC LIMIT $3::int
 `
 
@@ -697,7 +731,7 @@ type IncidentOpenPageRow struct {
 }
 
 // IncidentOpenPage is one page of the stored-open incidents below number before, number
-// descending (the feed's snapshot).
+// descending (the feed's snapshot); a merged incident is never open, and is left out (#693).
 func (q *Queries) IncidentOpenPage(ctx context.Context, arg IncidentOpenPageParams) ([]IncidentOpenPageRow, error) {
 	rows, err := q.db.Query(ctx, incidentOpenPage, arg.OrgID, arg.Before, arg.Lim)
 	if err != nil {
@@ -722,7 +756,7 @@ const incidentPage = `-- name: IncidentPage :many
 
 SELECT i.id, i.number
 FROM incidents i
-WHERE i.org_id = $1 AND i.number < $2
+WHERE i.org_id = $1 AND i.number < $2 AND i.merged_into IS NULL
   AND (NOT $3::boolean OR i.status = 'open')
   AND EXISTS (
     SELECT 1 FROM incident_alerts a
@@ -788,7 +822,7 @@ func (q *Queries) IncidentPage(ctx context.Context, arg IncidentPageParams) ([]I
 }
 
 const incidentsByID = `-- name: IncidentsByID :many
-SELECT id, number, status, resolved_by, acked_at, acked_by, unacked_at FROM incidents
+SELECT id, number, status, resolved_by, acked_at, acked_by, unacked_at, merged_into FROM incidents
 WHERE org_id = $1 AND id = ANY($2::uuid[])
 `
 
@@ -805,6 +839,7 @@ type IncidentsByIDRow struct {
 	AckedAt    pgtype.Timestamptz
 	AckedBy    pgtype.UUID
 	UnackedAt  pgtype.Timestamptz
+	MergedInto pgtype.UUID
 }
 
 func (q *Queries) IncidentsByID(ctx context.Context, arg IncidentsByIDParams) ([]IncidentsByIDRow, error) {
@@ -824,6 +859,7 @@ func (q *Queries) IncidentsByID(ctx context.Context, arg IncidentsByIDParams) ([
 			&i.AckedAt,
 			&i.AckedBy,
 			&i.UnackedAt,
+			&i.MergedInto,
 		); err != nil {
 			return nil, err
 		}
@@ -837,7 +873,7 @@ func (q *Queries) IncidentsByID(ctx context.Context, arg IncidentsByIDParams) ([
 
 const incidentsOfRule = `-- name: IncidentsOfRule :many
 SELECT i.id, i.number FROM incidents i
-WHERE i.org_id = $1 AND i.status = 'open' AND i.number < $2
+WHERE i.org_id = $1 AND i.status = 'open' AND i.number < $2 AND i.merged_into IS NULL
   AND EXISTS (SELECT 1 FROM incident_alerts a WHERE a.org_id = i.org_id AND a.incident_id = i.id AND a.rule_id = $3)
 ORDER BY i.number DESC LIMIT $4::int
 `
@@ -879,6 +915,36 @@ func (q *Queries) IncidentsOfRule(ctx context.Context, arg IncidentsOfRuleParams
 		return nil, err
 	}
 	return items, nil
+}
+
+const insertOriginResult = `-- name: InsertOriginResult :one
+
+INSERT INTO incident_origin_results (org_id, incident_id, unit, entity_key, explained)
+VALUES ($1, $2, $3, nullif($4::text, ''), $5::text[])
+RETURNING id
+`
+
+type InsertOriginResultParams struct {
+	OrgID      pgtype.UUID
+	IncidentID pgtype.UUID
+	Unit       string
+	EntityKey  string
+	Explained  []string
+}
+
+// Stage-1 origin results (#693, ADR-0081): written by T15 on any replica; read, stamped and
+// deleted by the grouper in its fenced visit.
+func (q *Queries) InsertOriginResult(ctx context.Context, arg InsertOriginResultParams) (int64, error) {
+	row := q.db.QueryRow(ctx, insertOriginResult,
+		arg.OrgID,
+		arg.IncidentID,
+		arg.Unit,
+		arg.EntityKey,
+		arg.Explained,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const insertPending = `-- name: InsertPending :exec
@@ -1008,7 +1074,7 @@ func (q *Queries) LiveInstances(ctx context.Context, orgID pgtype.UUID) ([]LiveI
 }
 
 const loadIncidentMembers = `-- name: LoadIncidentMembers :many
-SELECT incident_id, rule_id, labels_hash, entity_key, joined_at, last_enter_at, active, left_at, sticky
+SELECT incident_id, rule_id, labels_hash, entity_key, joined_at, last_enter_at, active, left_at, sticky, role
 FROM incident_alerts WHERE org_id = $1 AND incident_id = ANY($2::uuid[])
 `
 
@@ -1027,6 +1093,7 @@ type LoadIncidentMembersRow struct {
 	Active      bool
 	LeftAt      pgtype.Timestamptz
 	Sticky      bool
+	Role        string
 }
 
 func (q *Queries) LoadIncidentMembers(ctx context.Context, arg LoadIncidentMembersParams) ([]LoadIncidentMembersRow, error) {
@@ -1048,6 +1115,7 @@ func (q *Queries) LoadIncidentMembers(ctx context.Context, arg LoadIncidentMembe
 			&i.Active,
 			&i.LeftAt,
 			&i.Sticky,
+			&i.Role,
 		); err != nil {
 			return nil, err
 		}
@@ -1061,7 +1129,7 @@ func (q *Queries) LoadIncidentMembers(ctx context.Context, arg LoadIncidentMembe
 
 const loadIncidents = `-- name: LoadIncidents :many
 SELECT id, number, title, severity, status, owner_team_id, opened_at, last_onset_at, last_activity_at, resolved_at,
-  (resolved_by IS NOT NULL)::boolean AS human_resolved
+  (resolved_by IS NOT NULL)::boolean AS human_resolved, merged_into, origin_unit, origin_entity_key, origin_explained, origin_at
 FROM incidents WHERE org_id = $1 AND (status = 'open' OR resolved_at >= $2)
 ORDER BY number
 `
@@ -1072,21 +1140,27 @@ type LoadIncidentsParams struct {
 }
 
 type LoadIncidentsRow struct {
-	ID             pgtype.UUID
-	Number         int64
-	Title          string
-	Severity       string
-	Status         string
-	OwnerTeamID    pgtype.UUID
-	OpenedAt       pgtype.Timestamptz
-	LastOnsetAt    pgtype.Timestamptz
-	LastActivityAt pgtype.Timestamptz
-	ResolvedAt     pgtype.Timestamptz
-	HumanResolved  bool
+	ID              pgtype.UUID
+	Number          int64
+	Title           string
+	Severity        string
+	Status          string
+	OwnerTeamID     pgtype.UUID
+	OpenedAt        pgtype.Timestamptz
+	LastOnsetAt     pgtype.Timestamptz
+	LastActivityAt  pgtype.Timestamptz
+	ResolvedAt      pgtype.Timestamptz
+	HumanResolved   bool
+	MergedInto      pgtype.UUID
+	OriginUnit      pgtype.Text
+	OriginEntityKey pgtype.Text
+	OriginExplained []string
+	OriginAt        pgtype.Timestamptz
 }
 
 // LoadIncidents is the incidents a fold may touch: the open ones and those resolved at or after
-// since, in number order; human_resolved marks a human resolve (#695: never re-entered).
+// since, in number order; human_resolved marks a human resolve (#695: never re-entered); a merged
+// one names its survivor, and each carries its origin (#693).
 func (q *Queries) LoadIncidents(ctx context.Context, arg LoadIncidentsParams) ([]LoadIncidentsRow, error) {
 	rows, err := q.db.Query(ctx, loadIncidents, arg.OrgID, arg.Since)
 	if err != nil {
@@ -1108,6 +1182,11 @@ func (q *Queries) LoadIncidents(ctx context.Context, arg LoadIncidentsParams) ([
 			&i.LastActivityAt,
 			&i.ResolvedAt,
 			&i.HumanResolved,
+			&i.MergedInto,
+			&i.OriginUnit,
+			&i.OriginEntityKey,
+			&i.OriginExplained,
+			&i.OriginAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1180,6 +1259,71 @@ func (q *Queries) NextIncidentNumber(ctx context.Context, orgID pgtype.UUID) (in
 	var number int64
 	err := row.Scan(&number)
 	return number, err
+}
+
+const originResults = `-- name: OriginResults :many
+SELECT id, incident_id, unit, coalesce(entity_key, '')::text AS entity_key, explained, created_at, at FROM incident_origin_results
+WHERE org_id = $1 ORDER BY id LIMIT $2::int
+`
+
+type OriginResultsParams struct {
+	OrgID pgtype.UUID
+	Lim   int32
+}
+
+type OriginResultsRow struct {
+	ID         int64
+	IncidentID pgtype.UUID
+	Unit       string
+	EntityKey  string
+	Explained  []string
+	CreatedAt  pgtype.Timestamptz
+	At         pgtype.Timestamptz
+}
+
+func (q *Queries) OriginResults(ctx context.Context, arg OriginResultsParams) ([]OriginResultsRow, error) {
+	rows, err := q.db.Query(ctx, originResults, arg.OrgID, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OriginResultsRow
+	for rows.Next() {
+		var i OriginResultsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.IncidentID,
+			&i.Unit,
+			&i.EntityKey,
+			&i.Explained,
+			&i.CreatedAt,
+			&i.At,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const repointMerged = `-- name: RepointMerged :exec
+UPDATE incidents SET merged_into = $1 WHERE org_id = $2 AND merged_into = $3
+`
+
+type RepointMergedParams struct {
+	IntoID pgtype.UUID
+	OrgID  pgtype.UUID
+	FromID pgtype.UUID
+}
+
+// RepointMerged is a merge's path compression (#693): every incident merged into from now names
+// into.
+func (q *Queries) RepointMerged(ctx context.Context, arg RepointMergedParams) error {
+	_, err := q.db.Exec(ctx, repointMerged, arg.IntoID, arg.OrgID, arg.FromID)
+	return err
 }
 
 const resolveIncident = `-- name: ResolveIncident :exec
@@ -1346,6 +1490,24 @@ func (q *Queries) SetInstanceIncidents(ctx context.Context, arg SetInstanceIncid
 	return err
 }
 
+const stampOriginResults = `-- name: StampOriginResults :exec
+UPDATE incident_origin_results r SET at = u.at
+FROM ROWS FROM (unnest($2::bigint[]), unnest($3::timestamptz[])) AS u(id, at)
+WHERE r.org_id = $1 AND r.id = u.id AND r.at IS NULL
+`
+
+type StampOriginResultsParams struct {
+	OrgID pgtype.UUID
+	Ids   []int64
+	Ats   []pgtype.Timestamptz
+}
+
+// StampOriginResults sets each result's event time once (an unstamped row only).
+func (q *Queries) StampOriginResults(ctx context.Context, arg StampOriginResultsParams) error {
+	_, err := q.db.Exec(ctx, stampOriginResults, arg.OrgID, arg.Ids, arg.Ats)
+	return err
+}
+
 const stampTransitions = `-- name: StampTransitions :exec
 
 UPDATE alert_transitions t SET incident_id = u.inc
@@ -1396,8 +1558,9 @@ func (q *Queries) UnackIncident(ctx context.Context, arg UnackIncidentParams) er
 }
 
 const upsertIncidentMembers = `-- name: UpsertIncidentMembers :exec
-INSERT INTO incident_alerts (org_id, incident_id, rule_id, labels_hash, entity_key, joined_at, last_enter_at, active, left_at)
-SELECT $1, u.incident_id, u.rule_id, u.labels_hash, nullif(u.entity_key, ''), u.joined_at, u.last_enter_at, u.active, u.left_at
+INSERT INTO incident_alerts (org_id, incident_id, rule_id, labels_hash, entity_key, joined_at, last_enter_at, active, left_at, role)
+SELECT $1, u.incident_id, u.rule_id, u.labels_hash, nullif(u.entity_key, ''), u.joined_at, u.last_enter_at, u.active, u.left_at,
+  u.role
 FROM ROWS FROM (
     unnest($2::uuid[]),
     unnest($3::uuid[]),
@@ -1406,10 +1569,11 @@ FROM ROWS FROM (
     unnest($6::timestamptz[]),
     unnest($7::timestamptz[]),
     unnest($8::boolean[]),
-    unnest($9::timestamptz[]))
-  AS u(incident_id, rule_id, labels_hash, entity_key, joined_at, last_enter_at, active, left_at)
+    unnest($9::timestamptz[]),
+    unnest($10::text[]))
+  AS u(incident_id, rule_id, labels_hash, entity_key, joined_at, last_enter_at, active, left_at, role)
 ON CONFLICT (org_id, incident_id, rule_id, labels_hash) DO UPDATE SET joined_at = excluded.joined_at,
-  last_enter_at = excluded.last_enter_at, active = excluded.active, left_at = excluded.left_at
+  last_enter_at = excluded.last_enter_at, active = excluded.active, left_at = excluded.left_at, role = excluded.role
 `
 
 type UpsertIncidentMembersParams struct {
@@ -1422,6 +1586,7 @@ type UpsertIncidentMembersParams struct {
 	LastEnterAts []pgtype.Timestamptz
 	Actives      []bool
 	LeftAts      []pgtype.Timestamptz
+	Roles        []string
 }
 
 func (q *Queries) UpsertIncidentMembers(ctx context.Context, arg UpsertIncidentMembersParams) error {
@@ -1435,14 +1600,17 @@ func (q *Queries) UpsertIncidentMembers(ctx context.Context, arg UpsertIncidentM
 		arg.LastEnterAts,
 		arg.Actives,
 		arg.LeftAts,
+		arg.Roles,
 	)
 	return err
 }
 
 const upsertIncidents = `-- name: UpsertIncidents :exec
-INSERT INTO incidents (org_id, id, number, title, severity, status, owner_team_id, opened_at, last_onset_at, last_activity_at, resolved_at)
+INSERT INTO incidents (org_id, id, number, title, severity, status, owner_team_id, opened_at, last_onset_at, last_activity_at, resolved_at,
+  merged_into, origin_unit, origin_entity_key, origin_explained, origin_at)
 SELECT $1, u.id, u.number, u.title, u.severity, u.status, u.owner_team_id, u.opened_at, u.last_onset_at,
-  u.last_activity_at, u.resolved_at
+  u.last_activity_at, u.resolved_at, u.merged_into, nullif(u.origin_unit, ''), nullif(u.origin_entity, ''),
+  CASE WHEN u.origin_explained = '' THEN NULL ELSE ARRAY(SELECT jsonb_array_elements_text(u.origin_explained::jsonb)) END, u.origin_at
 FROM ROWS FROM (
     unnest($2::uuid[]),
     unnest($3::bigint[]),
@@ -1453,29 +1621,44 @@ FROM ROWS FROM (
     unnest($8::timestamptz[]),
     unnest($9::timestamptz[]),
     unnest($10::timestamptz[]),
-    unnest($11::timestamptz[]))
-  AS u(id, number, title, severity, status, owner_team_id, opened_at, last_onset_at, last_activity_at, resolved_at)
+    unnest($11::timestamptz[]),
+    unnest($12::uuid[]),
+    unnest($13::text[]),
+    unnest($14::text[]),
+    unnest($15::text[]),
+    unnest($16::timestamptz[]))
+  AS u(id, number, title, severity, status, owner_team_id, opened_at, last_onset_at, last_activity_at, resolved_at, merged_into, origin_unit,
+    origin_entity, origin_explained, origin_at)
 ON CONFLICT (org_id, id) DO UPDATE SET severity = excluded.severity, status = excluded.status,
   opened_at = excluded.opened_at, last_onset_at = excluded.last_onset_at,
-  last_activity_at = excluded.last_activity_at, resolved_at = excluded.resolved_at,
+  last_activity_at = excluded.last_activity_at, resolved_at = excluded.resolved_at, merged_into = excluded.merged_into,
+  origin_unit = excluded.origin_unit, origin_entity_key = excluded.origin_entity_key, origin_explained = excluded.origin_explained,
+  origin_at = excluded.origin_at,
   acked_at = CASE WHEN incidents.status = 'resolved' AND excluded.status = 'open' THEN NULL ELSE incidents.acked_at END,
   acked_by = CASE WHEN incidents.status = 'resolved' AND excluded.status = 'open' THEN NULL ELSE incidents.acked_by END
 `
 
 type UpsertIncidentsParams struct {
-	OrgID           pgtype.UUID
-	Ids             []pgtype.UUID
-	Numbers         []int64
-	Titles          []string
-	Severities      []string
-	Statuses        []string
-	OwnerTeamIds    []pgtype.UUID
-	OpenedAts       []pgtype.Timestamptz
-	LastOnsetAts    []pgtype.Timestamptz
-	LastActivityAts []pgtype.Timestamptz
-	ResolvedAts     []pgtype.Timestamptz
+	OrgID            pgtype.UUID
+	Ids              []pgtype.UUID
+	Numbers          []int64
+	Titles           []string
+	Severities       []string
+	Statuses         []string
+	OwnerTeamIds     []pgtype.UUID
+	OpenedAts        []pgtype.Timestamptz
+	LastOnsetAts     []pgtype.Timestamptz
+	LastActivityAts  []pgtype.Timestamptz
+	ResolvedAts      []pgtype.Timestamptz
+	MergedIntos      []pgtype.UUID
+	OriginUnits      []string
+	OriginEntities   []string
+	OriginExplaineds []string
+	OriginAts        []pgtype.Timestamptz
 }
 
+// UpsertIncidents writes incidents; origin_explaineds are JSON arrays and an empty origin unit,
+// entity or explained is null (#693).
 func (q *Queries) UpsertIncidents(ctx context.Context, arg UpsertIncidentsParams) error {
 	_, err := q.db.Exec(ctx, upsertIncidents,
 		arg.OrgID,
@@ -1489,6 +1672,11 @@ func (q *Queries) UpsertIncidents(ctx context.Context, arg UpsertIncidentsParams
 		arg.LastOnsetAts,
 		arg.LastActivityAts,
 		arg.ResolvedAts,
+		arg.MergedIntos,
+		arg.OriginUnits,
+		arg.OriginEntities,
+		arg.OriginExplaineds,
+		arg.OriginAts,
 	)
 	return err
 }

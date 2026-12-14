@@ -173,7 +173,7 @@ func Classify(to, severity string) (Kind, bool) {
 	return 0, false
 }
 
-// Less orders events by (At, Kind, Rule, Hash, ID).
+// Less orders events by (At, Kind, Rule, Hash, Incident, ID).
 func Less(a, b Event) bool {
 	if !a.At.Equal(b.At) {
 		return a.At.Before(b.At)
@@ -185,6 +185,9 @@ func Less(a, b Event) bool {
 		return c < 0
 	}
 	if c := bytes.Compare(a.Member.Hash[:], b.Member.Hash[:]); c != 0 {
+		return c < 0
+	}
+	if c := bytes.Compare(a.Incident[:], b.Incident[:]); c != 0 {
 		return c < 0
 	}
 	return a.ID < b.ID
@@ -229,7 +232,8 @@ type Stamp struct {
 // SameEntity; newID makes the id of each incident it opens. It returns the stamps (#694 §4.2):
 // every Enter with the incident it touched (an active update, a closed interval, a re-entry, a
 // join or a new incident) and every Leave that ended a member with the incident it left, in fold
-// order; an ignored Leave, a Cut, a Delete and a recovery's Fresh Enter are not stamped.
+// order; an ignored Leave, a Cut, a Delete, an Analysis (its merges included) and a recovery's
+// Fresh Enter are not stamped. Each merge appends its Repoint to s.Repoints.
 func Fold(s *State, evs []Event, hops Hops, newID func() uuid.UUID) []Stamp {
 	if hops == nil {
 		hops = SameEntity
@@ -248,6 +252,8 @@ func Fold(s *State, evs []Event, hops Hops, newID func() uuid.UUID) []Stamp {
 			f.delete(e.Member.Rule, e.At)
 		case Leave:
 			f.leave(e)
+		case Analysis:
+			f.analysis(e)
 		case Enter:
 			f.enter(e)
 		}
@@ -413,7 +419,7 @@ func (f *folder) closed(e Event) bool {
 	var bestLeft time.Time
 	for _, c := range f.of[e.Member] {
 		ms := c.Members[e.Member]
-		if ms.Active || ms.LeftAt == nil || e.At.After(*ms.LeftAt) || (e.Late && c.Status != Open) {
+		if ms.Active || ms.LeftAt == nil || e.At.After(*ms.LeftAt) || (e.Late && c.Status != Open) || c.MergedInto != nil {
 			continue
 		}
 		if best == nil || ms.LeftAt.Before(bestLeft) {
@@ -432,13 +438,14 @@ func (f *folder) closed(e Event) bool {
 
 // reenter makes m active again in the latest incident it left before the Enter that is open, or
 // (not late) resolved within the activity window and not by a human (#695 §4.4: a human resolve is
-// never re-entered; the Enter then joins or opens another); a resolved one reopens.
+// never re-entered; the Enter then joins or opens another) and not merged (#693: a moved member
+// re-enters its copy in the survivor); a resolved one reopens.
 func (f *folder) reenter(e Event) bool {
 	var best *Incident
 	var bestLeft time.Time
 	for _, c := range f.of[e.Member] {
 		ms := c.Members[e.Member]
-		if ms.Active || ms.LeftAt == nil || !e.At.After(*ms.LeftAt) {
+		if ms.Active || ms.LeftAt == nil || !e.At.After(*ms.LeftAt) || c.MergedInto != nil {
 			continue
 		}
 		ok := c.Status == Open || (!e.Late && !c.HumanResolved && c.ResolvedAt != nil && !c.ResolvedAt.Before(e.At.Add(-activityWindow)))
@@ -455,21 +462,24 @@ func (f *folder) reenter(e Event) bool {
 		best.Status, best.ResolvedAt, best.reopened = Open, nil, true
 	}
 	onset(best, e)
+	roles(best)
 	f.stamp(e, best)
 	return true
 }
 
 // join adds m to the best open candidate scoring at least JoinScore, or opens a new incident. A
-// Fresh Enter considers only the incidents other Fresh Enters opened.
+// Fresh Enter considers only the incidents other Fresh Enters opened. The origin term holds when
+// the candidate's origin explains the Enter's entity (#693).
 func (f *folder) join(e Event) {
 	var best *Incident
 	bestScore := 0.0
 	for _, c := range f.s.Incidents {
-		if c.Status != Open || c.LastActivityAt.Before(e.At.Add(-activityWindow)) || (e.Fresh && !c.fresh) {
+		if c.Status != Open || c.MergedInto != nil || c.LastActivityAt.Before(e.At.Add(-activityWindow)) || (e.Fresh && !c.fresh) {
 			continue
 		}
 		within := !e.At.Before(c.OpenedAt.Add(-onsetWindow)) && !e.At.After(c.LastOnsetAt.Add(onsetWindow))
-		sc := Score(false, f.hops(e.Entity, entities(c)), within)
+		origin := c.Origin != nil && e.Entity != "" && slices.Contains(c.Origin.Explained, e.Entity)
+		sc := Score(origin, f.hops(e.Entity, entities(c)), within)
 		if sc < JoinScore {
 			continue
 		}
@@ -489,6 +499,7 @@ func (f *folder) join(e Event) {
 	best.Members[e.Member] = ms
 	best.OpenedAt = earlier(best.OpenedAt, e.At)
 	onset(best, e)
+	roles(best)
 	f.stamp(e, best)
 }
 
@@ -501,4 +512,138 @@ func entities(c *Incident) []string {
 		}
 	}
 	return out
+}
+
+// leftOf is an inactive member's leave (its last Enter when none is recorded).
+func leftOf(ms *MemberState) time.Time {
+	if ms.LeftAt != nil {
+		return *ms.LeftAt
+	}
+	return ms.LastEnterAt
+}
+
+// roleOf is the role of a member on entity under origin o (nil: none).
+func roleOf(o *Origin, entity string) Role {
+	switch {
+	case o == nil || entity == "":
+		return RoleNone
+	case entity == o.Entity:
+		return RoleOrigin
+	case slices.Contains(o.Explained, entity):
+		return RoleVictim
+	}
+	return RoleNone
+}
+
+// roles sets the role of every member of c from its origin, marking the changed ones dirty.
+func roles(c *Incident) {
+	for _, ms := range c.Members {
+		if r := roleOf(c.Origin, ms.Entity); r != ms.Role {
+			ms.Role, ms.Dirty = r, true
+		}
+	}
+}
+
+// frozen reports whether c never takes part in a merge: a human resolved it, or it has a sticky
+// member (T16-042).
+func frozen(c *Incident) bool {
+	if c.HumanResolved {
+		return true
+	}
+	for _, ms := range c.Members {
+		if ms.Sticky {
+			return true
+		}
+	}
+	return false
+}
+
+// analysis applies a stage-1 result to its incident c (§4.2): ignored unless c is loaded, open and
+// not merged. c takes the origin and its members their roles; then the merge set E is c and every
+// other open incident whose origin has the same unit, less the frozen ones. When c stays in E and
+// E has two or more, the earliest of E in state order survives and the others merge into it, in
+// state order.
+func (f *folder) analysis(e Event) {
+	if e.Origin == nil {
+		return
+	}
+	var c *Incident
+	for _, x := range f.s.Incidents {
+		if x.ID == e.Incident {
+			c = x
+			break
+		}
+	}
+	if c == nil || c.Status != Open || c.MergedInto != nil {
+		return
+	}
+	o := *e.Origin
+	o.At = e.At
+	c.Origin, c.Dirty = &o, true
+	roles(c)
+	if frozen(c) {
+		return
+	}
+	var set []*Incident
+	for _, x := range f.s.Incidents {
+		if x == c || (x.Status == Open && x.MergedInto == nil && x.Origin != nil && x.Origin.Unit == o.Unit && !frozen(x)) {
+			set = append(set, x)
+		}
+	}
+	if len(set) < 2 {
+		return
+	}
+	t := set[0]
+	for _, x := range set[1:] {
+		f.merge(x, t, e.At)
+	}
+	t.Origin = &o
+	roles(t)
+}
+
+// merge merges s into t at at (§4.2): each member of s is combined into t's copy (active when
+// either copy is; both inactive, over both intervals), then s's active members end at at; t takes
+// the earlier opening, the later onset and activity and the higher severity; s resolves at at and
+// names t, and every incident merged into s now names t (Repoint for the ones not loaded).
+func (f *folder) merge(s, t *Incident, at time.Time) {
+	for m, sm := range s.Members {
+		tm, ok := t.Members[m]
+		if !ok {
+			x := *sm
+			x.Dirty = true
+			t.Members[m] = &x
+			f.of[m] = append(f.of[m], t)
+			continue
+		}
+		tm.JoinedAt = earlier(tm.JoinedAt, sm.JoinedAt)
+		tm.LastEnterAt = later(tm.LastEnterAt, sm.LastEnterAt)
+		if tm.Active || sm.Active {
+			tm.Active, tm.LeftAt = true, nil
+		} else {
+			left := later(leftOf(tm), leftOf(sm))
+			tm.LeftAt = &left
+		}
+		tm.Dirty = true
+	}
+	for _, sm := range s.Members {
+		if sm.Active {
+			end(sm, at)
+		}
+	}
+	t.OpenedAt = earlier(t.OpenedAt, s.OpenedAt)
+	t.LastOnsetAt = later(t.LastOnsetAt, s.LastOnsetAt)
+	t.LastActivityAt = later(t.LastActivityAt, s.LastActivityAt)
+	t.Severity = higher(t.Severity, s.Severity)
+	t.Dirty = true
+	r := at
+	into := t.ID
+	s.Status, s.ResolvedAt, s.MergedInto, s.merged, s.Dirty = Resolved, &r, &into, true, true
+	s.LastActivityAt = later(s.LastActivityAt, at)
+	for _, x := range f.s.Incidents {
+		if x.MergedInto != nil && *x.MergedInto == s.ID {
+			y := t.ID
+			x.MergedInto = &y
+		}
+	}
+	f.s.Repoints = append(f.s.Repoints, Repoint{From: s.ID, Into: t.ID})
 }

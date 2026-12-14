@@ -25,8 +25,9 @@ import (
 // subscription, builds each one from the rules its principal may read: an open row that differs
 // from the one last sent is an upsert; a held incident now resolved for the caller is sent once,
 // resolved, and leaves the held set; a resolved incident never held is not sent (a hidden member's
-// activity on it never shows); a held incident no longer visible is a remove, and a change of the caller's open unacknowledged count
-// is an incidents.counters frame. A hidden member's change builds the same row and sends nothing.
+// activity on it never shows); a held incident no longer visible, or merged into another (#693), is
+// a remove, and a change of the caller's open unacknowledged count is an incidents.counters frame.
+// A hidden member's change builds the same row and sends nothing.
 
 // heldIncident is what a subscription last sent of a visible open incident.
 type heldIncident struct {
@@ -414,7 +415,7 @@ func (h *Hub) incDeliver(ctx context.Context, b *incBatchSub, facts map[uuid.UUI
 		var row core.AlertIncident
 		var hi heldIncident
 		visible := false
-		if f, ok := facts[id]; ok {
+		if f, ok := facts[id]; ok && f.MergedInto == nil {
 			if bts, row, hi, visible, err = incRow(f, keep, all, teams); err != nil {
 				h.endSub(sb, core.ReasonRedactionFailed, "the incident feed could not be read")
 				return

@@ -72,15 +72,16 @@ ORDER BY i.rule_id, i.labels_hash;
 SELECT coalesce(max(id), 0)::bigint AS id FROM alert_events WHERE org_id = sqlc.arg(org_id);
 
 -- LoadIncidents is the incidents a fold may touch: the open ones and those resolved at or after
--- since, in number order; human_resolved marks a human resolve (#695: never re-entered).
+-- since, in number order; human_resolved marks a human resolve (#695: never re-entered); a merged
+-- one names its survivor, and each carries its origin (#693).
 -- name: LoadIncidents :many
 SELECT id, number, title, severity, status, owner_team_id, opened_at, last_onset_at, last_activity_at, resolved_at,
-  (resolved_by IS NOT NULL)::boolean AS human_resolved
+  (resolved_by IS NOT NULL)::boolean AS human_resolved, merged_into, origin_unit, origin_entity_key, origin_explained, origin_at
 FROM incidents WHERE org_id = sqlc.arg(org_id) AND (status = 'open' OR resolved_at >= sqlc.arg(since))
 ORDER BY number;
 
 -- name: LoadIncidentMembers :many
-SELECT incident_id, rule_id, labels_hash, entity_key, joined_at, last_enter_at, active, left_at, sticky
+SELECT incident_id, rule_id, labels_hash, entity_key, joined_at, last_enter_at, active, left_at, sticky, role
 FROM incident_alerts WHERE org_id = sqlc.arg(org_id) AND incident_id = ANY(sqlc.arg(ids)::uuid[]);
 
 -- NextIncidentNumber takes the organisation's next incident number (1 first); the row stays
@@ -94,10 +95,14 @@ RETURNING (next - 1)::bigint AS number;
 -- name: RuleMeta :many
 SELECT id, title, owner_team_id FROM alert_rules WHERE org_id = sqlc.arg(org_id) AND id = ANY(sqlc.arg(ids)::uuid[]);
 
+-- UpsertIncidents writes incidents; origin_explaineds are JSON arrays and an empty origin unit,
+-- entity or explained is null (#693).
 -- name: UpsertIncidents :exec
-INSERT INTO incidents (org_id, id, number, title, severity, status, owner_team_id, opened_at, last_onset_at, last_activity_at, resolved_at)
+INSERT INTO incidents (org_id, id, number, title, severity, status, owner_team_id, opened_at, last_onset_at, last_activity_at, resolved_at,
+  merged_into, origin_unit, origin_entity_key, origin_explained, origin_at)
 SELECT sqlc.arg(org_id), u.id, u.number, u.title, u.severity, u.status, u.owner_team_id, u.opened_at, u.last_onset_at,
-  u.last_activity_at, u.resolved_at
+  u.last_activity_at, u.resolved_at, u.merged_into, nullif(u.origin_unit, ''), nullif(u.origin_entity, ''),
+  CASE WHEN u.origin_explained = '' THEN NULL ELSE ARRAY(SELECT jsonb_array_elements_text(u.origin_explained::jsonb)) END, u.origin_at
 FROM ROWS FROM (
     unnest(sqlc.arg(ids)::uuid[]),
     unnest(sqlc.arg(numbers)::bigint[]),
@@ -108,11 +113,19 @@ FROM ROWS FROM (
     unnest(sqlc.arg(opened_ats)::timestamptz[]),
     unnest(sqlc.arg(last_onset_ats)::timestamptz[]),
     unnest(sqlc.arg(last_activity_ats)::timestamptz[]),
-    unnest(sqlc.arg(resolved_ats)::timestamptz[]))
-  AS u(id, number, title, severity, status, owner_team_id, opened_at, last_onset_at, last_activity_at, resolved_at)
+    unnest(sqlc.arg(resolved_ats)::timestamptz[]),
+    unnest(sqlc.arg(merged_intos)::uuid[]),
+    unnest(sqlc.arg(origin_units)::text[]),
+    unnest(sqlc.arg(origin_entities)::text[]),
+    unnest(sqlc.arg(origin_explaineds)::text[]),
+    unnest(sqlc.arg(origin_ats)::timestamptz[]))
+  AS u(id, number, title, severity, status, owner_team_id, opened_at, last_onset_at, last_activity_at, resolved_at, merged_into, origin_unit,
+    origin_entity, origin_explained, origin_at)
 ON CONFLICT (org_id, id) DO UPDATE SET severity = excluded.severity, status = excluded.status,
   opened_at = excluded.opened_at, last_onset_at = excluded.last_onset_at,
-  last_activity_at = excluded.last_activity_at, resolved_at = excluded.resolved_at,
+  last_activity_at = excluded.last_activity_at, resolved_at = excluded.resolved_at, merged_into = excluded.merged_into,
+  origin_unit = excluded.origin_unit, origin_entity_key = excluded.origin_entity_key, origin_explained = excluded.origin_explained,
+  origin_at = excluded.origin_at,
   acked_at = CASE WHEN incidents.status = 'resolved' AND excluded.status = 'open' THEN NULL ELSE incidents.acked_at END,
   acked_by = CASE WHEN incidents.status = 'resolved' AND excluded.status = 'open' THEN NULL ELSE incidents.acked_by END;
 
@@ -122,8 +135,9 @@ UPDATE incidents SET acked_at = NULL, acked_by = NULL
 WHERE org_id = sqlc.arg(org_id) AND id = ANY(sqlc.arg(ids)::uuid[]) AND acked_at IS NOT NULL;
 
 -- name: UpsertIncidentMembers :exec
-INSERT INTO incident_alerts (org_id, incident_id, rule_id, labels_hash, entity_key, joined_at, last_enter_at, active, left_at)
-SELECT sqlc.arg(org_id), u.incident_id, u.rule_id, u.labels_hash, nullif(u.entity_key, ''), u.joined_at, u.last_enter_at, u.active, u.left_at
+INSERT INTO incident_alerts (org_id, incident_id, rule_id, labels_hash, entity_key, joined_at, last_enter_at, active, left_at, role)
+SELECT sqlc.arg(org_id), u.incident_id, u.rule_id, u.labels_hash, nullif(u.entity_key, ''), u.joined_at, u.last_enter_at, u.active, u.left_at,
+  u.role
 FROM ROWS FROM (
     unnest(sqlc.arg(incident_ids)::uuid[]),
     unnest(sqlc.arg(rule_ids)::uuid[]),
@@ -132,17 +146,48 @@ FROM ROWS FROM (
     unnest(sqlc.arg(joined_ats)::timestamptz[]),
     unnest(sqlc.arg(last_enter_ats)::timestamptz[]),
     unnest(sqlc.arg(actives)::boolean[]),
-    unnest(sqlc.arg(left_ats)::timestamptz[]))
-  AS u(incident_id, rule_id, labels_hash, entity_key, joined_at, last_enter_at, active, left_at)
+    unnest(sqlc.arg(left_ats)::timestamptz[]),
+    unnest(sqlc.arg(roles)::text[]))
+  AS u(incident_id, rule_id, labels_hash, entity_key, joined_at, last_enter_at, active, left_at, role)
 ON CONFLICT (org_id, incident_id, rule_id, labels_hash) DO UPDATE SET joined_at = excluded.joined_at,
-  last_enter_at = excluded.last_enter_at, active = excluded.active, left_at = excluded.left_at;
+  last_enter_at = excluded.last_enter_at, active = excluded.active, left_at = excluded.left_at, role = excluded.role;
+
+-- Stage-1 origin results (#693, ADR-0081): written by T15 on any replica; read, stamped and
+-- deleted by the grouper in its fenced visit.
+
+-- name: InsertOriginResult :one
+INSERT INTO incident_origin_results (org_id, incident_id, unit, entity_key, explained)
+VALUES (sqlc.arg(org_id), sqlc.arg(incident_id), sqlc.arg(unit), nullif(sqlc.arg(entity_key)::text, ''), sqlc.arg(explained)::text[])
+RETURNING id;
+
+-- name: OriginResults :many
+SELECT id, incident_id, unit, coalesce(entity_key, '')::text AS entity_key, explained, created_at, at FROM incident_origin_results
+WHERE org_id = sqlc.arg(org_id) ORDER BY id LIMIT sqlc.arg(lim)::int;
+
+-- StampOriginResults sets each result's event time once (an unstamped row only).
+-- name: StampOriginResults :exec
+UPDATE incident_origin_results r SET at = u.at
+FROM ROWS FROM (unnest(sqlc.arg(ids)::bigint[]), unnest(sqlc.arg(ats)::timestamptz[])) AS u(id, at)
+WHERE r.org_id = sqlc.arg(org_id) AND r.id = u.id AND r.at IS NULL;
+
+-- name: DeleteOriginResults :exec
+DELETE FROM incident_origin_results WHERE org_id = sqlc.arg(org_id) AND id = ANY(sqlc.arg(ids)::bigint[]);
+
+-- name: DeleteAllOriginResults :exec
+DELETE FROM incident_origin_results WHERE org_id = sqlc.arg(org_id);
+
+-- RepointMerged is a merge's path compression (#693): every incident merged into from now names
+-- into.
+-- name: RepointMerged :exec
+UPDATE incidents SET merged_into = sqlc.arg(into_id) WHERE org_id = sqlc.arg(org_id) AND merged_into = sqlc.arg(from_id);
 
 -- name: GrouperHealth :many
 SELECT failed_at, gap_until FROM incident_grouper_state WHERE org_id = sqlc.arg(org_id);
 
 -- IncidentHistory is the backtest's read (T16 §4.5 step 3): the incidents with a member on one of
 -- entities overlapping [from_at, to_at] (both ends inclusive; open ones have no end), each with its
--- distinct member entities sorted, in start order, at most lim.
+-- distinct member entities sorted, in start order, at most lim; a merged incident is left out (its
+-- survivor spans the union, #693).
 -- name: IncidentHistory :many
 SELECT i.id, i.number, i.opened_at, i.resolved_at,
   ARRAY(SELECT DISTINCT a2.entity_key FROM incident_alerts a2 WHERE a2.org_id = i.org_id
@@ -150,7 +195,7 @@ SELECT i.id, i.number, i.opened_at, i.resolved_at,
 FROM incidents i
 WHERE i.org_id = sqlc.arg(org_id)
   AND i.id IN (SELECT a.incident_id FROM incident_alerts a WHERE a.org_id = sqlc.arg(org_id) AND a.entity_key = ANY(sqlc.arg(entities)::text[]))
-  AND i.opened_at <= sqlc.arg(to_at) AND (i.resolved_at IS NULL OR i.resolved_at >= sqlc.arg(from_at))
+  AND i.opened_at <= sqlc.arg(to_at) AND (i.resolved_at IS NULL OR i.resolved_at >= sqlc.arg(from_at)) AND i.merged_into IS NULL
 ORDER BY i.opened_at, i.number LIMIT sqlc.arg(lim)::int;
 
 -- GrouperLag is the age in seconds of the oldest transition event above the grouper's cursor
@@ -216,7 +261,7 @@ SELECT frontier FROM incident_grouper_state WHERE org_id = sqlc.arg(org_id);
 -- name: IncidentPage :many
 SELECT i.id, i.number
 FROM incidents i
-WHERE i.org_id = sqlc.arg(org_id) AND i.number < sqlc.arg(before)
+WHERE i.org_id = sqlc.arg(org_id) AND i.number < sqlc.arg(before) AND i.merged_into IS NULL
   AND (NOT sqlc.arg(open_only)::boolean OR i.status = 'open')
   AND EXISTS (
     SELECT 1 FROM incident_alerts a
@@ -230,27 +275,31 @@ ORDER BY i.number DESC
 LIMIT sqlc.arg(lim)::int;
 
 -- IncidentOpenPage is one page of the stored-open incidents below number before, number
--- descending (the feed's snapshot).
+-- descending (the feed's snapshot); a merged incident is never open, and is left out (#693).
 -- name: IncidentOpenPage :many
 SELECT id, number FROM incidents
-WHERE org_id = sqlc.arg(org_id) AND status = 'open' AND number < sqlc.arg(before)
+WHERE org_id = sqlc.arg(org_id) AND status = 'open' AND number < sqlc.arg(before) AND merged_into IS NULL
 ORDER BY number DESC LIMIT sqlc.arg(lim)::int;
 
 -- IncidentsOfRule is one page of the stored-open incidents with a member of rule, below number
 -- before, number descending (the feed's rule notice).
 -- name: IncidentsOfRule :many
 SELECT i.id, i.number FROM incidents i
-WHERE i.org_id = sqlc.arg(org_id) AND i.status = 'open' AND i.number < sqlc.arg(before)
+WHERE i.org_id = sqlc.arg(org_id) AND i.status = 'open' AND i.number < sqlc.arg(before) AND i.merged_into IS NULL
   AND EXISTS (SELECT 1 FROM incident_alerts a WHERE a.org_id = i.org_id AND a.incident_id = i.id AND a.rule_id = sqlc.arg(rule_id))
 ORDER BY i.number DESC LIMIT sqlc.arg(lim)::int;
 
 -- name: IncidentsByID :many
-SELECT id, number, status, resolved_by, acked_at, acked_by, unacked_at FROM incidents
+SELECT id, number, status, resolved_by, acked_at, acked_by, unacked_at, merged_into FROM incidents
 WHERE org_id = sqlc.arg(org_id) AND id = ANY(sqlc.arg(ids)::uuid[]);
 
+-- IncidentByNumber reads one incident with the number of the incident it merged into (#693: the
+-- survivor, always one hop; 0 when not merged).
 -- name: IncidentByNumber :many
-SELECT id, number, status, resolved_by, acked_at, acked_by, unacked_at FROM incidents
-WHERE org_id = sqlc.arg(org_id) AND number = sqlc.arg(number);
+SELECT i.id, i.number, i.status, i.resolved_by, i.acked_at, i.acked_by, i.unacked_at, i.merged_into,
+  coalesce((SELECT r.number FROM incidents r WHERE r.org_id = i.org_id AND r.id = i.merged_into), 0)::bigint AS merged_into_number
+FROM incidents i
+WHERE i.org_id = sqlc.arg(org_id) AND i.number = sqlc.arg(number);
 
 -- IncidentByNumberForUpdate is IncidentByNumber locking the row to COMMIT (a human write).
 -- name: IncidentByNumberForUpdate :many
@@ -262,7 +311,7 @@ WHERE org_id = sqlc.arg(org_id) AND number = sqlc.arg(number) FOR UPDATE;
 -- without an instance row), in (incident, joined_at, rule, labels_hash) order.
 -- name: IncidentFactMembers :many
 SELECT a.incident_id, a.rule_id, a.labels_hash, coalesce(a.entity_key, '')::text AS entity, a.joined_at, a.last_enter_at, a.active, a.left_at,
-  a.sticky, r.uid, r.title, r.owner_team_id, (r.deleted_at IS NOT NULL)::boolean AS deleted,
+  a.sticky, a.role, r.uid, r.title, r.owner_team_id, (r.deleted_at IS NOT NULL)::boolean AS deleted,
   coalesce(v.spec->>'severity', '')::text AS severity, coalesce(v.spec->>'ownerTeam', '')::text AS spec_team,
   coalesce(n.state, 'normal')::text AS state, coalesce(n.labels::text, '')::text AS labels
 FROM incident_alerts a

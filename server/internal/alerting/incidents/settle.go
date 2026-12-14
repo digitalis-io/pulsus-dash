@@ -12,7 +12,8 @@ import (
 // #694 §3.3). An event is settled under (w, f) when it is at or before w or strictly before f (the
 // evaluator committed every transition event timed before its frontier). A fresh event settled
 // under (w, f) is late; the others are held. The new watermark w2 is max(w, H − L) when the read
-// was full (H the newest event time), else max(w, now − L); the new frontier f2 is max(f, fnew)
+// was full (H the newest outbox event time: a held stage-1 result, Analysis, is stamped near now
+// whatever the backlog, so it never moves H, #693), else max(w, now − L); the new frontier f2 is max(f, fnew)
 // when the read was not full and fnew is known (not zero), else f. The held events settled under
 // (w2, f2) are due, the rest are kept. late, due and keep are in Less order.
 func Settle(w, f time.Time, pending, fresh []Event, full bool, now, fnew time.Time) (late, due, keep []Event, w2, f2 time.Time) {
@@ -30,7 +31,9 @@ func Settle(w, f time.Time, pending, fresh []Event, full bool, now, fnew time.Ti
 	if full {
 		var h time.Time
 		for _, e := range held {
-			h = later(h, e.At)
+			if e.Kind != Analysis {
+				h = later(h, e.At)
+			}
 		}
 		if !h.IsZero() {
 			w2 = later(w, h.Add(-Lateness))

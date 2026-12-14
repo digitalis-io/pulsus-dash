@@ -676,7 +676,7 @@ func TestMigration35(t *testing.T) {
 					"id:bigint:NO:- incident_id:uuid:NO:- org_id:uuid:NO:- unit:text:NO:-" {
 				t.Errorf("incident_origin_results columns %q", got)
 			}
-			if got := storetest.QueryString(t, db.SuperURL, `SELECT string_agg(conname || ':' || contype || ':' || convalidated, ' ' ORDER BY conname)
+			if got := storetest.QueryString(t, db.SuperURL, `SELECT string_agg(conname || ':' || contype::text || ':' || convalidated::text, ' ' ORDER BY conname)
 				FROM pg_constraint WHERE conname IN ('incidents_merged_into', 'incidents_origin', 'incident_alerts_role')`); got !=
 				"incident_alerts_role:c:false incidents_merged_into:f:false incidents_origin:c:false" {
 				t.Errorf("constraints %q", got)

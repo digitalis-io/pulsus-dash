@@ -125,7 +125,7 @@ func TestGrouperMergeWrites(t *testing.T) {
 			// Both incidents paged (#694): their routes recorded.
 			for _, i := range []uuid.UUID{i1, i2} {
 				storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO incident_routes (org_id, incident_id, ref, group_key, created_at, fencing)
-					VALUES ($1, $2, 'r1', 'r1|@incident=' || $2::text, now(), 1)`, uuid.UUID(e.org), i)
+					VALUES ($1, $2::uuid, 'r1', 'r1|@incident=' || $2::uuid::text, now(), 1)`, uuid.UUID(e.org), i)
 			}
 			side := func() string {
 				return e.q(t, `SELECT (SELECT string_agg(r::text, ';' ORDER BY r.incident_id) FROM incident_routes r) || '|' ||

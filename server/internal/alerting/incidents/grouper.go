@@ -76,10 +76,11 @@ type Writer interface {
 // ones into the incidents, and writes the incidents, the held events, the cursor and the
 // watermark.
 type Grouper struct {
-	o      Options
-	log    *slog.Logger
-	opened prometheus.Counter
-	failed *prometheus.CounterVec
+	o        Options
+	log      *slog.Logger
+	opened   prometheus.Counter
+	failed   *prometheus.CounterVec
+	topoDown prometheus.Counter
 
 	mu     sync.Mutex
 	orgs   []core.OrgID
@@ -106,7 +107,9 @@ func New(o Options) (*Grouper, error) {
 		opened: prometheus.NewCounter(prometheus.CounterOpts{Name: "dash_alerting_incidents_opened_total",
 			Help: "Incidents the grouper opened."}),
 		failed: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dash_alerting_incident_grouper_failed_total",
-			Help: "Grouper failures: decode (an event body skipped) and tx (an organisation visit rolled back)."}, []string{"reason"}),
+			Help: "Grouper failures: decode (an event body or an origin result skipped) and tx (an organisation visit rolled back)."}, []string{"reason"}),
+		topoDown: prometheus.NewCounter(prometheus.CounterOpts{Name: "dash_alerting_incident_topology_unavailable_total",
+			Help: "Grouper visits whose organisation topology failed: they scored hops as SameEntity (#693)."}),
 	}
 	if g.log == nil {
 		g.log = slog.New(slog.DiscardHandler)
@@ -114,7 +117,7 @@ func New(o Options) (*Grouper, error) {
 	g.failed.WithLabelValues("decode")
 	g.failed.WithLabelValues("tx")
 	if o.Registerer != nil {
-		for _, c := range []prometheus.Collector{g.opened, g.failed} {
+		for _, c := range []prometheus.Collector{g.opened, g.failed, g.topoDown} {
 			if err := o.Registerer.Register(c); err != nil {
 				return nil, fmt.Errorf("incidents metrics: %w", err)
 			}
@@ -128,7 +131,7 @@ func (g *Grouper) Work(ctx context.Context, w *leader.Writer) error { return g.P
 
 // visit is what one organisation visit did.
 type visit struct {
-	read, held, decode, opened, stamped int
+	read, held, decode, opened, stamped, merged int
 }
 
 // Pass is one grouping pass through w: the organisations the evaluator's last pass wrote first
@@ -203,9 +206,9 @@ func (g *Grouper) Pass(ctx context.Context, w Writer) error {
 		} else {
 			delete(g.idle, org)
 		}
-		if v.read > 0 || v.opened > 0 {
+		if v.read > 0 || v.opened > 0 || v.merged > 0 {
 			g.log.Debug("alerting_incident_grouper_visit", "org", org.String(), "read", v.read, "held", v.held, "opened", v.opened,
-				"stamped", v.stamped)
+				"stamped", v.stamped, "merged", v.merged)
 		}
 	}
 	if n > 0 {
@@ -325,6 +328,12 @@ func (g *Grouper) visit(ctx context.Context, tx *store.OrgTx, fence core.Fence) 
 		}
 		pending = append(pending, e)
 	}
+	analyses, bad, err := g.originEvents(ctx, tx, st)
+	if err != nil {
+		return v, err
+	}
+	v.decode += bad
+	pending = append(pending, analyses...)
 	var w, f, fnew time.Time
 	if st.Watermark != nil {
 		w = *st.Watermark
@@ -338,19 +347,24 @@ func (g *Grouper) visit(ctx context.Context, tx *store.OrgTx, fence core.Fence) 
 		}
 	}
 	late, due, keep, w2, f2 := Settle(w, f, pending, fresh, len(rows) == g.o.Batch, now, fnew)
-	// The held rows: the due ones go; the newly kept ones are written.
+	// The held rows: the due ones go; the newly kept ones are written. A stage-1 result (Analysis,
+	// its own id space) stays in its table until it is folded.
 	wasHeld := make(map[int64]bool, len(held))
 	for _, r := range held {
 		wasHeld[r.ID] = true
 	}
+	var folded []int64
 	for _, e := range due {
-		if wasHeld[e.ID] {
+		switch {
+		case e.Kind == Analysis:
+			folded = append(folded, e.ID)
+		case wasHeld[e.ID]:
 			drop = append(drop, e.ID)
 		}
 	}
 	var hold []store.PendingEvent
 	for _, e := range keep {
-		if !wasHeld[e.ID] {
+		if e.Kind != Analysis && !wasHeld[e.ID] {
 			r := bodies[e.ID]
 			hold = append(hold, store.PendingEvent{ID: e.ID, At: e.At, Rule: r.Rule, LabelsHash: r.LabelsHash, Body: r.Body})
 		}
@@ -368,7 +382,9 @@ func (g *Grouper) visit(ctx context.Context, tx *store.OrgTx, fence core.Fence) 
 		rules[e.Member.Rule] = true
 	}
 	for _, e := range due {
-		rules[e.Member.Rule] = true
+		if e.Kind != Analysis {
+			rules[e.Member.Rule] = true
+		}
 	}
 	ids := make([]uuid.UUID, 0, len(rules))
 	for r := range rules {
@@ -387,9 +403,12 @@ func (g *Grouper) visit(ctx context.Context, tx *store.OrgTx, fence core.Fence) 
 			since = evs[0].At.Add(-activityWindow)
 		}
 		all := append(late, evs...)
-		if v.opened, v.stamped, err = g.fold(ctx, tx, all, since); err != nil {
+		if v.opened, v.stamped, v.merged, err = g.fold(ctx, tx, all, since, g.hops(ctx, tx.OrgID())); err != nil {
 			return v, err
 		}
+	}
+	if err := tx.DeleteOriginResults(ctx, folded); err != nil {
+		return v, err
 	}
 	return v, tx.SetGrouperState(ctx, store.GrouperWrite{AfterID: after, CursorAt: cursorAt, Watermark: timePtr(w2), Frontier: timePtr(f2),
 		GapUntil: st.GapUntil}, fence.Token)
@@ -434,11 +453,13 @@ func (g *Grouper) prunedUnread(ctx context.Context, tx *store.OrgTx, st store.Gr
 }
 
 // fold loads the incidents a fold of evs may touch (open, or resolved at or after since), names
-// the Enters by their rules, folds, numbers the new incidents in state order and writes every
-// changed row, then the stamps of the folded state transitions and the instances' incidents (#694
-// §4.2): each changed member's instance names the incident it is active in; one that left names
-// none, where it still names the one it left. It returns the incidents opened and the stamps.
-func (g *Grouper) fold(ctx context.Context, tx *store.OrgTx, evs []Event, since time.Time) (int, int, error) {
+// the Enters by their rules, folds with hops, numbers the new incidents in state order and writes
+// every changed row in the merge order (#693 §4.3: the incidents, the members, then the incidents
+// merged and the repoints), then the stamps of the folded state transitions and the instances'
+// incidents (#694 §4.2): each changed member's instance names the incident it is active in; one
+// that left names none, where it still names the one it left. It returns the incidents opened, the
+// stamps and the merges.
+func (g *Grouper) fold(ctx context.Context, tx *store.OrgTx, evs []Event, since time.Time, hops Hops) (int, int, int, error) {
 	var enterRules []uuid.UUID
 	seen := map[uuid.UUID]bool{}
 	for _, e := range evs {
@@ -449,7 +470,7 @@ func (g *Grouper) fold(ctx context.Context, tx *store.OrgTx, evs []Event, since 
 	}
 	meta, err := tx.RuleMeta(ctx, enterRules)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
 	for i := range evs {
 		e := &evs[i]
@@ -461,23 +482,28 @@ func (g *Grouper) fold(ctx context.Context, tx *store.OrgTx, evs []Event, since 
 	}
 	incs, members, err := tx.LoadIncidents(ctx, since)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
 	s := stateOf(incs, members)
-	stamps := Fold(s, evs, SameEntity, g.o.NewID)
+	stamps := Fold(s, evs, hops, g.o.NewID)
 	opened := 0
 	for _, c := range s.Incidents {
 		if c.Number != 0 {
 			continue
 		}
 		if c.Number, err = tx.NextIncidentNumber(ctx); err != nil {
-			return 0, 0, err
+			return 0, 0, 0, err
 		}
 		opened++
 	}
-	rows, mrows := dirtyRows(s)
-	if err := tx.UpsertIncidents(ctx, rows, mrows); err != nil {
-		return 0, 0, err
+	rows, mrows, merged := dirtyRows(s)
+	if err := tx.UpsertIncidents(ctx, rows, mrows, merged); err != nil {
+		return 0, 0, 0, err
+	}
+	for _, p := range s.Repoints {
+		if err := tx.RepointMerged(ctx, p.From, p.Into); err != nil {
+			return 0, 0, 0, err
+		}
 	}
 	// A reopen clears the incident's ack (#695 §4.4), also when its leave and its re-entry were
 	// folded in this one visit (the upsert's CASE sees only a stored resolve), and when the
@@ -489,20 +515,20 @@ func (g *Grouper) fold(ctx context.Context, tx *store.OrgTx, evs []Event, since 
 		}
 	}
 	if err := tx.ClearIncidentAcks(ctx, reopened); err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
 	ts := make([]store.TransitionStamp, 0, len(stamps))
 	for _, st := range stamps {
 		ts = append(ts, store.TransitionStamp{Rule: st.Member.Rule, LabelsHash: st.Member.Hash, At: st.At, Incident: st.Incident})
 	}
 	if err := tx.StampTransitions(ctx, ts); err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
 	clearing, setting := instanceIncidents(s)
 	if err := tx.ClearInstanceIncidents(ctx, clearing); err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
-	return opened, len(ts), tx.SetInstanceIncidents(ctx, setting)
+	return opened, len(ts), len(merged), tx.SetInstanceIncidents(ctx, setting)
 }
 
 // instanceIncidents is the instance mapping of the changed members of s, in (rule, hash) order: the
@@ -554,7 +580,10 @@ func stateOf(incs []store.IncidentRow, members []store.IncidentMemberRow) *State
 	for _, r := range incs {
 		c := &Incident{ID: r.ID, Number: r.Number, Title: r.Title, Severity: r.Severity, Status: Open, OwnerTeam: r.OwnerTeam,
 			OpenedAt: r.OpenedAt, LastOnsetAt: r.LastOnsetAt, LastActivityAt: r.LastActivityAt, ResolvedAt: r.ResolvedAt,
-			HumanResolved: r.HumanResolved, Members: map[Member]*MemberState{}}
+			HumanResolved: r.HumanResolved, MergedInto: r.MergedInto, Members: map[Member]*MemberState{}}
+		if o := r.Origin; o != nil {
+			c.Origin = &Origin{Unit: o.Unit, Entity: o.Entity, Explained: o.Explained, At: o.At}
+		}
 		if r.Status == store.IncidentResolved {
 			c.Status = Resolved
 		}
@@ -567,32 +596,115 @@ func stateOf(incs []store.IncidentRow, members []store.IncidentMemberRow) *State
 			continue
 		}
 		c.Members[Member{Rule: m.Rule, Hash: m.LabelsHash}] = &MemberState{Entity: m.Entity, JoinedAt: m.JoinedAt, LastEnterAt: m.LastEnterAt,
-			Active: m.Active, LeftAt: m.LeftAt, Sticky: m.Sticky}
+			Active: m.Active, LeftAt: m.LeftAt, Sticky: m.Sticky, Role: roleFromStore(m.Role)}
 	}
 	return s
 }
 
-// dirtyRows is the changed incidents and members of s as rows.
-func dirtyRows(s *State) ([]store.IncidentRow, []store.IncidentMemberRow) {
-	var rows []store.IncidentRow
-	var mrows []store.IncidentMemberRow
+// dirtyRows is the changed incidents and members of s as rows, in the write order of #693 §4.3:
+// rows holds every changed incident, the ones this fold merged with their merge cleared (a new one
+// is its members' foreign key, and the guard freezes a merged incident's members); merged holds the
+// ones this fold merged, written after the members.
+func dirtyRows(s *State) (rows []store.IncidentRow, mrows []store.IncidentMemberRow, merged []store.IncidentRow) {
 	for _, c := range s.Incidents {
 		if c.Dirty {
 			st := store.IncidentOpen
 			if c.Status == Resolved {
 				st = store.IncidentResolved
 			}
-			rows = append(rows, store.IncidentRow{ID: c.ID, Number: c.Number, Title: c.Title, Severity: c.Severity, Status: st, OwnerTeam: c.OwnerTeam,
-				OpenedAt: c.OpenedAt, LastOnsetAt: c.LastOnsetAt, LastActivityAt: c.LastActivityAt, ResolvedAt: c.ResolvedAt})
+			row := store.IncidentRow{ID: c.ID, Number: c.Number, Title: c.Title, Severity: c.Severity, Status: st, OwnerTeam: c.OwnerTeam,
+				OpenedAt: c.OpenedAt, LastOnsetAt: c.LastOnsetAt, LastActivityAt: c.LastActivityAt, ResolvedAt: c.ResolvedAt, MergedInto: c.MergedInto}
+			if o := c.Origin; o != nil {
+				row.Origin = &store.IncidentOrigin{Unit: o.Unit, Entity: o.Entity, Explained: o.Explained, At: o.At}
+			}
+			if c.merged {
+				merged = append(merged, row)
+				row.MergedInto = nil
+			}
+			rows = append(rows, row)
 		}
 		for m, ms := range c.Members {
 			if ms.Dirty {
 				mrows = append(mrows, store.IncidentMemberRow{Incident: c.ID, Rule: m.Rule, LabelsHash: m.Hash, Entity: ms.Entity, JoinedAt: ms.JoinedAt,
-					LastEnterAt: ms.LastEnterAt, Active: ms.Active, LeftAt: ms.LeftAt})
+					LastEnterAt: ms.LastEnterAt, Active: ms.Active, LeftAt: ms.LeftAt, Role: roleToStore(ms.Role)})
 			}
 		}
 	}
-	return rows, mrows
+	return rows, mrows, merged
+}
+
+// roleToStore and roleFromStore map a member's role to and from incident_alerts.role.
+func roleToStore(r Role) store.MemberRole {
+	switch r {
+	case RoleOrigin:
+		return store.RoleOrigin
+	case RoleVictim:
+		return store.RoleVictim
+	}
+	return store.RoleNone
+}
+
+func roleFromStore(r store.MemberRole) Role {
+	switch r {
+	case store.RoleOrigin:
+		return RoleOrigin
+	case store.RoleVictim:
+		return RoleVictim
+	}
+	return RoleNone
+}
+
+// hops is the organisation's topology for this visit: SameEntity without one, or when it fails
+// (counted and logged; the visit goes on).
+func (g *Grouper) hops(ctx context.Context, org core.OrgID) Hops {
+	if g.o.Topology == nil {
+		return SameEntity
+	}
+	h, err := g.o.Topology(ctx, org)
+	if err != nil || h == nil {
+		g.topoDown.Inc()
+		msg := "no hops"
+		if err != nil {
+			msg = err.Error()
+		}
+		g.log.Warn("alerting_incident_topology_unavailable", "org", org.String(), "error", msg)
+		return SameEntity
+	}
+	return h
+}
+
+// originEvents reads the organisation's stage-1 results (at most a batch of 1000, ADR-0081) as
+// Analysis events: an unstamped one is stamped now at StampAt over the committed watermark and
+// frontier, so it is never settled under the bounds already committed (never late). An invalid one
+// is deleted and counted (bad).
+func (g *Grouper) originEvents(ctx context.Context, tx *store.OrgTx, st store.GrouperState) (evs []Event, bad int, err error) {
+	rs, err := tx.OriginResults(ctx, defaultBatch)
+	if err != nil {
+		return nil, 0, err
+	}
+	var stampIDs, invalid []int64
+	var stampAts []time.Time
+	for _, r := range rs {
+		explained, err := ValidateOrigin(r.Unit, r.Entity, r.Explained)
+		if err != nil {
+			invalid = append(invalid, r.ID)
+			g.log.Warn("alerting_incident_grouper_decode", "org", tx.OrgID().String(), "origin_result", r.ID, "error", err.Error())
+			continue
+		}
+		at := StampAt(r.CreatedAt, st.Watermark, st.Frontier)
+		if r.At != nil {
+			at = *r.At
+		} else {
+			stampIDs, stampAts = append(stampIDs, r.ID), append(stampAts, at)
+		}
+		at = at.UTC()
+		evs = append(evs, Event{ID: r.ID, Kind: Analysis, Incident: r.Incident, At: at,
+			Origin: &Origin{Unit: r.Unit, Entity: r.Entity, Explained: explained, At: at}})
+	}
+	if err := tx.StampOriginResults(ctx, stampIDs, stampAts); err != nil {
+		return nil, 0, err
+	}
+	return evs, len(invalid), tx.DeleteOriginResults(ctx, invalid)
 }
 
 // recover is the clean cut after the outbox prune passed the cursor (§4.4): every open incident
@@ -620,10 +732,14 @@ func (g *Grouper) recover(ctx context.Context, tx *store.OrgTx, fence core.Fence
 	}
 	SortEvents(fresh)
 	evs := append([]Event{{Kind: Cut, At: *st.FailedAt}}, fresh...)
-	if v.opened, _, err = g.fold(ctx, tx, evs, openOnly); err != nil {
+	if v.opened, _, _, err = g.fold(ctx, tx, evs, openOnly, SameEntity); err != nil {
 		return v, err
 	}
 	if err := tx.DeleteAllPending(ctx); err != nil {
+		return v, err
+	}
+	// The stage-1 results go with the held events (#693 §4.1): none is applied after the cut.
+	if err := tx.DeleteAllOriginResults(ctx); err != nil {
 		return v, err
 	}
 	maxID, err := tx.MaxEventID(ctx)

@@ -276,8 +276,9 @@ var propGraph = GraphHops(chain("e1", "e2", "e3"))
 
 // genSequence is one random history: 6 rules × 3 hashes, each alert with a fixed entity of
 // {e1, e2, e3, ""}, random kinds and severities 0 to 6 min apart, some rule deletions, and 0 to 4
-// stage-1 results (created at a random time of the sequence, for the k-th incident created, k in
-// 1..6, unit u1 or u2, explaining a subset of {e1, e2, e3}; At is their creation, stamped later).
+// stage-1 results (created in the first 30 minutes, while the first incidents are likely open, for
+// the k-th incident created, k in 1..6, unit u1 or u2, explaining a subset of {e1, e2, e3}; At is
+// their creation, stamped later).
 func genSequence(r *rand.Rand) ([]arrival, map[uuid.UUID]time.Time, []Event) {
 	ents := []string{"e1", "e2", "e3", ""}
 	entity := map[Member]string{}
@@ -312,7 +313,8 @@ func genSequence(r *rand.Rand) ([]arrival, map[uuid.UUID]time.Time, []Event) {
 		}
 	}
 	var res []Event
-	for i := range r.IntN(5) {
+	base := T0.Add(time.Duration(r.Int64N(int64(t.Sub(T0)/2 + time.Minute))))
+	for i := range max(r.IntN(5), r.IntN(5), r.IntN(5)) {
 		var ex []string
 		for _, e := range []string{"e1", "e2", "e3"} {
 			if r.IntN(2) == 0 {
@@ -320,7 +322,7 @@ func genSequence(r *rand.Rand) ([]arrival, map[uuid.UUID]time.Time, []Event) {
 			}
 		}
 		k := 1 + r.IntN(6)
-		created := T0.Add(time.Duration(r.Int64N(int64(t.Sub(T0) + time.Minute))))
+		created := base.Add(time.Duration(r.Int64N(int64(3 * time.Minute))))
 		res = append(res, Event{ID: int64(1000 + i), Kind: Analysis, Incident: uuid.UUID{0xee, 15: byte(k)}, At: created, //nolint:gosec // k ≤ 6
 			Origin: &Origin{Unit: []string{"u1", "u2"}[r.IntN(2)], Entity: ents[r.IntN(len(ents))], Explained: ex}})
 	}

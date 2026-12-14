@@ -2860,7 +2860,7 @@ components:
     Incident:
       type: object
       additionalProperties: false
-      description: 'An incident as the caller sees it (#695 §3.2): every value derived from members comes from R, the members whose rule the caller may read; status open iff R has an active member (else resolved at R''s latest leave, with resolvedBy for a human resolve); severity is R''s highest head severity; title and firstEntity are R''s earliest-joined member''s (redacted); entityIds R''s redacted entities (sorted, at most 50); unownedSince the later of the last unack and the earliest onset of R''s active members, absent when acked or resolved; careScore the interim care score (open: w × (0.5 + 0.05 × min(active, 10)), w = 1.0, 0.7, 0.4, 0.2 for SEV1 to SEV4; resolved: 0).'
+      description: 'An incident as the caller sees it (#695 §3.2): every value derived from members comes from R, the members whose rule the caller may read; status open iff R has an active member (else resolved at R''s latest leave, with resolvedBy for a human resolve); severity is R''s highest head severity; title and firstEntity are R''s earliest-joined member''s (redacted); entityIds R''s redacted entities (sorted, at most 50); unownedSince the later of the last unack and the earliest onset of R''s active members, absent when acked or resolved; careScore the interim care score (open: w × (0.5 + 0.05 × min(active, 10)), w = 1.0, 0.7, 0.4, 0.2 for SEV1 to SEV4; resolved: 0); mergedInto (the detail only) the incident this one merged into, always the survivor (#693: a merged incident is resolved and never listed); originEntity the entity of R''s earliest-joined member with role origin (redacted), absent when none.'
       required: [id, number, title, severity, status, openedAt, lastOnsetAt, lastActivityAt, careScore, alertCount, activeAlertCount, entityIds]
       properties:
         id: { $ref: '#/components/schemas/IncidentId' }
@@ -2881,11 +2881,13 @@ components:
         activeAlertCount: { type: integer, minimum: 0 }
         entityIds: { type: array, maxItems: 50, items: { type: string } }
         firstEntity: { type: string }
+        mergedInto: { $ref: '#/components/schemas/IncidentId' }
+        originEntity: { type: string, description: 'The entity of the earliest-joined member of R with role origin (#693), redacted as entity_id; absent when none.' }
     IncidentMember:
       type: object
       additionalProperties: false
-      description: 'A member of R: its rule, its opaque instance id (the instance list''s), its redacted labels and entity, its rule''s head severity, its instance''s current state, and its membership.'
-      required: [rule, ruleTitle, instance, labels, severity, state, joinedAt, active, sticky]
+      description: 'A member of R: its rule, its opaque instance id (the instance list''s), its redacted labels and entity, its rule''s head severity, its instance''s current state, its membership, and its role in the incident''s origin analysis (#693).'
+      required: [rule, ruleTitle, instance, labels, severity, state, joinedAt, active, sticky, role]
       properties:
         rule: { type: string }
         ruleTitle: { type: string }
@@ -2898,6 +2900,7 @@ components:
         leftAt: { $ref: '#/components/schemas/EpochMs' }
         active: { type: boolean }
         sticky: { type: boolean }
+        role: { type: string, enum: [origin, victim, none], description: 'origin: on the origin entity; victim: on an entity the origin explains; none otherwise, or without an origin (#693).' }
     IncidentLane:
       type: object
       additionalProperties: false
@@ -2938,6 +2941,8 @@ components:
         activeAlertCount: { type: integer, minimum: 0 }
         entityIds: { type: array, maxItems: 50, items: { type: string } }
         firstEntity: { type: string }
+        mergedInto: { $ref: '#/components/schemas/IncidentId' }
+        originEntity: { type: string, description: 'The entity of the earliest-joined member of R with role origin (#693), redacted as entity_id; absent when none.' }
         members: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/IncidentMember' } }
         lanes: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/IncidentLane' } }
         membersTruncated: { type: boolean }
