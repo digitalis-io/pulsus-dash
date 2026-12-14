@@ -207,16 +207,18 @@ DELETE FROM alert_events d WHERE d.org_id = $1 AND d.id IN (
 -- name: LockGrouperState :exec
 SELECT 1 FROM incident_grouper_state WHERE org_id = $1 FOR UPDATE;
 
--- MarkGrouperFailed sets failed_at = now_at when a consumed transition event above the grouper's
--- cursor (0 without a row) was consumed before cap: the prune would otherwise keep it forever.
--- An absent row is inserted with cursor 0. It returns 1 when it marked the grouper.
+-- MarkGrouperFailed sets failed_at to the Postgres time (test_now in tests only; production
+-- passes null) when a consumed transition event above the grouper's cursor (0 without a row) was
+-- consumed more than cap_s seconds before it: the prune would otherwise keep it forever. An absent
+-- row is inserted with cursor 0. It returns 1 when it marked the grouper.
 -- name: MarkGrouperFailed :execrows
+WITH t AS (SELECT coalesce(sqlc.narg(test_now)::timestamptz, now()) AS now_at)
 INSERT INTO incident_grouper_state AS s (org_id, after_id, fencing, updated_at, failed_at)
-SELECT $1, 0, 0, sqlc.arg(now_at), sqlc.arg(now_at)
+SELECT $1, 0, 0, t.now_at, t.now_at FROM t
 WHERE EXISTS (SELECT 1 FROM alert_events e WHERE e.org_id = $1 AND e.kind = 'transition' AND e.rule_id IS NOT NULL
-  AND e.consumed_at < sqlc.arg(cap)
+  AND e.consumed_at < t.now_at - make_interval(secs => sqlc.arg(cap_s)::bigint)
   AND e.id > coalesce((SELECT g.after_id FROM incident_grouper_state g WHERE g.org_id = $1), 0))
-ON CONFLICT (org_id) DO UPDATE SET failed_at = sqlc.arg(now_at), updated_at = sqlc.arg(now_at) WHERE s.failed_at IS NULL;
+ON CONFLICT (org_id) DO UPDATE SET failed_at = excluded.failed_at WHERE s.failed_at IS NULL;
 
 -- name: PruneNflogRows :execrows
 DELETE FROM nflog d WHERE d.org_id = $1 AND (d.lineage_id, d.seq) IN (

@@ -690,9 +690,9 @@ type PruneCounts = store.PruneDispatchCounts
 // rows of open lineages but the latest sent before cut and the dead lineages (closed, or latest
 // row all_resolved, that row older than cut) with their rows; a dead lineage's latest row stays
 // until the lineage goes. A consumed transition event is pruned only once the incident grouper read
-// it (its cursor, #678 §4.4); one consumed before now − 14 days that it has not read marks the
-// grouper failed first (alerting_incident_grouper_pruned), and the prune then deletes past the
-// cursor. Each transaction is marked as this release's dispatcher. The counts are the rows
+// it (its cursor, #678 §4.4); one it has not read, consumed more than 14 days before the Postgres
+// time, marks the grouper failed first (alerting_incident_grouper_pruned), and the prune then
+// deletes past the cursor. Each transaction is marked as this release's dispatcher. The counts are the rows
 // actually deleted.
 func (d *Dispatcher) Prune(ctx context.Context, now time.Time) (PruneCounts, error) {
 	var total PruneCounts
@@ -706,7 +706,13 @@ func (d *Dispatcher) Prune(ctx context.Context, now time.Time) (PruneCounts, err
 				return err
 			}
 			// First, the grouper's cursor: waits for its visit in flight and holds its row.
-			marked, err := tx.MarkGrouperFailed(ctx, now, grouperHardCap)
+			// The mark is Postgres time, never this replica's clock (code review r1 #3).
+			var testNow *time.Time
+			if d.o.TestDBNow != nil {
+				v := d.o.TestDBNow()
+				testNow = &v
+			}
+			marked, err := tx.MarkGrouperFailed(ctx, testNow, grouperHardCap)
 			if err != nil {
 				return err
 			}

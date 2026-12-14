@@ -42,11 +42,12 @@ CREATE TABLE incident_alerts (org_id uuid NOT NULL, incident_id uuid NOT NULL, r
 CREATE INDEX incident_alerts_entity ON incident_alerts (org_id, entity_key, incident_id) WHERE entity_key IS NOT NULL;
 CREATE INDEX incident_alerts_active ON incident_alerts (org_id, rule_id) WHERE active;
 
--- The grouper's cursor over the outbox (after_id), its watermark (null: nothing settled yet),
--- the term that wrote it; failed_at is set by the outbox prune at its hard cap and cleared by
--- the grouper's recovery; history before gap_until may be incomplete.
+-- The grouper's cursor over the outbox (after_id) and the event time of the last event it read
+-- (cursor_at), its watermark (null: nothing settled yet), the term that wrote it and its last
+-- visit (updated_at); failed_at is set by the outbox prune at its hard cap and cleared by the
+-- grouper's recovery; history before gap_until may be incomplete.
 CREATE TABLE incident_grouper_state (org_id uuid PRIMARY KEY REFERENCES orgs (id),
-  after_id bigint NOT NULL CHECK (after_id >= 0), watermark timestamptz,
+  after_id bigint NOT NULL CHECK (after_id >= 0), cursor_at timestamptz, watermark timestamptz,
   fencing bigint NOT NULL, updated_at timestamptz NOT NULL,
   failed_at timestamptz, gap_until timestamptz);
 

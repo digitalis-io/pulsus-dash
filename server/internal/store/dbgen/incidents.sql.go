@@ -11,6 +11,19 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const dBNow = `-- name: DBNow :one
+SELECT coalesce($1::timestamptz, now())::timestamptz AS now_at
+`
+
+// DBNow is the transaction's Postgres time; test_now replaces it in tests only (production
+// passes null).
+func (q *Queries) DBNow(ctx context.Context, testNow pgtype.Timestamptz) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, dBNow, testNow)
+	var now_at pgtype.Timestamptz
+	err := row.Scan(&now_at)
+	return now_at, err
+}
+
 const deleteAllPending = `-- name: DeleteAllPending :exec
 DELETE FROM incident_grouper_pending WHERE org_id = $1
 `
@@ -32,6 +45,25 @@ type DeletePendingParams struct {
 func (q *Queries) DeletePending(ctx context.Context, arg DeletePendingParams) error {
 	_, err := q.db.Exec(ctx, deletePending, arg.OrgID, arg.EventIds)
 	return err
+}
+
+const firstTransitionAfter = `-- name: FirstTransitionAfter :one
+SELECT min(x.at)::timestamptz AS at FROM alert_transitions x
+WHERE x.org_id = $1 AND x.kind = 'state' AND x.at > $2
+`
+
+type FirstTransitionAfterParams struct {
+	OrgID pgtype.UUID
+	Since pgtype.Timestamptz
+}
+
+// FirstTransitionAfter is the time of the organisation's first state transition after since
+// (the durable history), null for none: the N-1 check's "event right after the cursor".
+func (q *Queries) FirstTransitionAfter(ctx context.Context, arg FirstTransitionAfterParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, firstTransitionAfter, arg.OrgID, arg.Since)
+	var at pgtype.Timestamptz
+	err := row.Scan(&at)
+	return at, err
 }
 
 const groupEvents = `-- name: GroupEvents :many
@@ -125,15 +157,17 @@ func (q *Queries) GrouperLag(ctx context.Context, orgID pgtype.UUID) (float64, e
 
 const grouperState = `-- name: GrouperState :many
 
-SELECT after_id, watermark, failed_at, gap_until FROM incident_grouper_state
+SELECT after_id, cursor_at, watermark, failed_at, gap_until, updated_at FROM incident_grouper_state
 WHERE org_id = $1 FOR UPDATE
 `
 
 type GrouperStateRow struct {
 	AfterID   int64
+	CursorAt  pgtype.Timestamptz
 	Watermark pgtype.Timestamptz
 	FailedAt  pgtype.Timestamptz
 	GapUntil  pgtype.Timestamptz
+	UpdatedAt pgtype.Timestamptz
 }
 
 // Incident grouping (#678, T16 §4.6, T11 §4.5). Every statement runs in an organisation-bound
@@ -152,9 +186,11 @@ func (q *Queries) GrouperState(ctx context.Context, orgID pgtype.UUID) ([]Groupe
 		var i GrouperStateRow
 		if err := rows.Scan(
 			&i.AfterID,
+			&i.CursorAt,
 			&i.Watermark,
 			&i.FailedAt,
 			&i.GapUntil,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -563,16 +599,17 @@ func (q *Queries) RuleMeta(ctx context.Context, arg RuleMetaParams) ([]RuleMetaR
 }
 
 const setGrouperState = `-- name: SetGrouperState :exec
-INSERT INTO incident_grouper_state AS s (org_id, after_id, watermark, fencing, updated_at, gap_until)
-VALUES ($1, $2, $3, $4, now(), $5)
-ON CONFLICT (org_id) DO UPDATE SET after_id = excluded.after_id, watermark = excluded.watermark,
+INSERT INTO incident_grouper_state AS s (org_id, after_id, cursor_at, watermark, fencing, updated_at, gap_until)
+VALUES ($1, $2, $3, $4, $5, now(), $6)
+ON CONFLICT (org_id) DO UPDATE SET after_id = excluded.after_id, cursor_at = excluded.cursor_at, watermark = excluded.watermark,
   fencing = excluded.fencing, updated_at = now(), gap_until = excluded.gap_until,
-  failed_at = CASE WHEN s.failed_at IS NOT DISTINCT FROM $6::timestamptz THEN NULL ELSE s.failed_at END
+  failed_at = CASE WHEN s.failed_at IS NOT DISTINCT FROM $7::timestamptz THEN NULL ELSE s.failed_at END
 `
 
 type SetGrouperStateParams struct {
 	OrgID      pgtype.UUID
 	AfterID    int64
+	CursorAt   pgtype.Timestamptz
 	Watermark  pgtype.Timestamptz
 	Fencing    int64
 	GapUntil   pgtype.Timestamptz
@@ -585,6 +622,7 @@ func (q *Queries) SetGrouperState(ctx context.Context, arg SetGrouperStateParams
 	_, err := q.db.Exec(ctx, setGrouperState,
 		arg.OrgID,
 		arg.AfterID,
+		arg.CursorAt,
 		arg.Watermark,
 		arg.Fencing,
 		arg.GapUntil,

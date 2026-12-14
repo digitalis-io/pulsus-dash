@@ -30,6 +30,10 @@ const (
 	idleEvery = 5 * time.Second
 	// maxTitle is the longest incident title (incidents.title).
 	maxTitle = 200
+	// n1Stale is how long the grouper may go unvisited, its cursor as old, before the previous
+	// release's prune (7-day keep, cursor not honoured) may have deleted events it never read: the
+	// keep minus a day of margin (code review r1 #4).
+	n1Stale = 6 * 24 * time.Hour
 )
 
 // openOnly is the LoadIncidents bound that loads the open incidents only.
@@ -244,14 +248,22 @@ func (g *Grouper) visit(ctx context.Context, tx *store.OrgTx, fence core.Fence) 
 	}
 	now := g.o.Clock()
 	if st.FailedAt != nil {
-		return g.recover(ctx, tx, fence, st, now)
+		return g.recover(ctx, tx, fence, st)
+	}
+	if lost, err := g.prunedUnread(ctx, tx, st); err != nil {
+		return v, err
+	} else if lost != nil {
+		g.log.Error("alerting_incident_grouper_pruned", "org", tx.OrgID().String(), "reason",
+			"events after the cursor are gone from the outbox (pruned while the grouper did not run)", "cursor_at", st.CursorAt.UTC().Format(time.RFC3339))
+		st.FailedAt = lost
+		return g.recover(ctx, tx, fence, st)
 	}
 	rows, err := tx.GroupEvents(ctx, st.AfterID, g.o.Batch)
 	if err != nil {
 		return v, err
 	}
 	v.read = len(rows)
-	after := st.AfterID
+	after, cursorAt := st.AfterID, st.CursorAt
 	fresh := make([]Event, 0, len(rows))
 	bodies := map[int64]store.GroupEvent{}
 	for _, r := range rows {
@@ -267,6 +279,8 @@ func (g *Grouper) visit(ctx context.Context, tx *store.OrgTx, fence core.Fence) 
 		}
 		fresh = append(fresh, e)
 		bodies[r.ID] = r
+		at := e.At
+		cursorAt = &at
 	}
 	held, err := tx.LoadPending(ctx)
 	if err != nil {
@@ -344,7 +358,50 @@ func (g *Grouper) visit(ctx context.Context, tx *store.OrgTx, fence core.Fence) 
 			return v, err
 		}
 	}
-	return v, tx.SetGrouperState(ctx, after, watermark, fence.Token, st.GapUntil, nil)
+	return v, tx.SetGrouperState(ctx, after, cursorAt, watermark, fence.Token, st.GapUntil, nil)
+}
+
+// dbNow is the transaction's Postgres time (TestDBNow in tests).
+func (g *Grouper) dbNow(ctx context.Context, tx *store.OrgTx) (time.Time, error) {
+	var test *time.Time
+	if g.o.TestDBNow != nil {
+		v := g.o.TestDBNow()
+		test = &v
+	}
+	return tx.DBNow(ctx, test)
+}
+
+// prunedUnread is the N-1 check (code review r1 #4): when the grouper last visited, and last read
+// an event, more than n1Stale ago (Postgres time), a previous release leading meanwhile may have
+// pruned events it never read. They are gone when the durable history (alert_transitions) holds a
+// transition after the cursor's event time that comes before the event right after the cursor
+// (or there is none). It returns the Postgres time to mark the grouper failed at, nil when nothing
+// is lost.
+func (g *Grouper) prunedUnread(ctx context.Context, tx *store.OrgTx, st store.GrouperState) (*time.Time, error) {
+	if st.CursorAt == nil || st.UpdatedAt.IsZero() {
+		return nil, nil
+	}
+	now, err := g.dbNow(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if now.Sub(*st.CursorAt) < n1Stale || now.Sub(st.UpdatedAt) < n1Stale {
+		return nil, nil
+	}
+	first, err := tx.FirstTransitionAfter(ctx, *st.CursorAt)
+	if err != nil || first == nil {
+		return nil, err
+	}
+	next, err := tx.GroupEvents(ctx, st.AfterID, 1)
+	if err != nil {
+		return nil, err
+	}
+	if len(next) == 1 {
+		if e, err := parse(next[0].ID, next[0].Rule, next[0].LabelsHash, next[0].Body); err == nil && !e.At.After(*first) {
+			return nil, nil
+		}
+	}
+	return &now, nil
 }
 
 // fold loads the incidents a fold of evs may touch (open, or resolved at or after since), names
@@ -454,8 +511,13 @@ func dirtyRows(s *State) ([]store.IncidentRow, []store.IncidentMemberRow) {
 // recover is the clean cut after the outbox prune passed the cursor (§4.4): every open incident
 // ends at failed_at, every live alert enters afresh at its episode start, nothing held or retained
 // is replayed, and the history before now (gap_until) is marked possibly incomplete.
-func (g *Grouper) recover(ctx context.Context, tx *store.OrgTx, fence core.Fence, st store.GrouperState, now time.Time) (visit, error) {
+func (g *Grouper) recover(ctx context.Context, tx *store.OrgTx, fence core.Fence, st store.GrouperState) (visit, error) {
 	var v visit
+	// The gap is Postgres time, as failed_at is (code review r1 #3).
+	now, err := g.dbNow(ctx, tx)
+	if err != nil {
+		return v, err
+	}
 	live, err := tx.LiveInstances(ctx)
 	if err != nil {
 		return v, err
@@ -483,7 +545,7 @@ func (g *Grouper) recover(ctx context.Context, tx *store.OrgTx, fence core.Fence
 	}
 	w := now.Add(-Lateness)
 	gap := now
-	if err := tx.SetGrouperState(ctx, max(maxID, st.AfterID), &w, fence.Token, &gap, st.FailedAt); err != nil {
+	if err := tx.SetGrouperState(ctx, max(maxID, st.AfterID), &gap, &w, fence.Token, &gap, st.FailedAt); err != nil {
 		return v, err
 	}
 	g.log.Warn("alerting_incident_grouper_recovered", "org", tx.OrgID().String(), "failed_at", st.FailedAt.UTC().Format(time.RFC3339),

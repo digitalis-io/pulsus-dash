@@ -18,9 +18,11 @@ import (
 // GrouperState is an organisation's grouper row; the zero value is no row.
 type GrouperState struct {
 	AfterID   int64
+	CursorAt  *time.Time // the event time of the last event read
 	Watermark *time.Time
 	FailedAt  *time.Time
 	GapUntil  *time.Time
+	UpdatedAt time.Time // the last visit
 }
 
 // GroupEvent is an outbox transition event the grouper reads.
@@ -125,13 +127,14 @@ func (t *OrgTx) GrouperState(ctx context.Context) (GrouperState, error) {
 		return GrouperState{}, nil
 	}
 	r := rows[0]
-	return GrouperState{AfterID: r.AfterID, Watermark: stampPtr(r.Watermark), FailedAt: stampPtr(r.FailedAt), GapUntil: stampPtr(r.GapUntil)}, nil
+	return GrouperState{AfterID: r.AfterID, CursorAt: stampPtr(r.CursorAt), Watermark: stampPtr(r.Watermark), FailedAt: stampPtr(r.FailedAt),
+		GapUntil: stampPtr(r.GapUntil), UpdatedAt: r.UpdatedAt.Time}, nil
 }
 
-// SetGrouperState writes the cursor, the watermark (nil: none) and the gap under fence; failed_at
-// is cleared only while it is still seenFailed (nil for a normal visit).
-func (t *OrgTx) SetGrouperState(ctx context.Context, afterID int64, watermark *time.Time, fence int64, gapUntil, seenFailed *time.Time) error {
-	if err := t.q.SetGrouperState(ctx, dbgen.SetGrouperStateParams{OrgID: pgUUID(t.org), AfterID: afterID, Watermark: nullStamp(watermark),
+// SetGrouperState writes the cursor and its event time, the watermark (nil: none) and the gap
+// under fence; failed_at is cleared only while it is still seenFailed (nil for a normal visit).
+func (t *OrgTx) SetGrouperState(ctx context.Context, afterID int64, cursorAt, watermark *time.Time, fence int64, gapUntil, seenFailed *time.Time) error {
+	if err := t.q.SetGrouperState(ctx, dbgen.SetGrouperStateParams{OrgID: pgUUID(t.org), AfterID: afterID, CursorAt: nullStamp(cursorAt), Watermark: nullStamp(watermark),
 		Fencing: fence, GapUntil: nullStamp(gapUntil), SeenFailed: nullStamp(seenFailed)}); err != nil {
 		return fmt.Errorf("store: set grouper state: %w", err)
 	}
@@ -373,16 +376,37 @@ func (t *OrgTx) GrouperLag(ctx context.Context) (float64, error) {
 	return v, nil
 }
 
-// MarkGrouperFailed waits for the grouper's visit in flight, then marks the grouper failed (at now)
-// when a consumed transition event above its cursor was consumed before now − hardCap (#678 §4.4).
-// It reports whether it marked it; the row stays locked to COMMIT.
-func (t *OrgTx) MarkGrouperFailed(ctx context.Context, now time.Time, hardCap time.Duration) (bool, error) {
+// MarkGrouperFailed waits for the grouper's visit in flight, then marks the grouper failed at the
+// Postgres time when a consumed transition event above its cursor was consumed more than hardCap
+// before it (#678 §4.4). testNow replaces the Postgres time in tests only (nil in production). It
+// reports whether it marked it; the row stays locked to COMMIT.
+func (t *OrgTx) MarkGrouperFailed(ctx context.Context, testNow *time.Time, hardCap time.Duration) (bool, error) {
 	if err := t.q.LockGrouperState(ctx, pgUUID(t.org)); err != nil {
 		return false, fmt.Errorf("store: lock grouper state: %w", err)
 	}
-	n, err := t.q.MarkGrouperFailed(ctx, dbgen.MarkGrouperFailedParams{OrgID: pgUUID(t.org), NowAt: stamp(now), Cap: stamp(now.Add(-hardCap))})
+	n, err := t.q.MarkGrouperFailed(ctx, dbgen.MarkGrouperFailedParams{OrgID: pgUUID(t.org), TestNow: nullStamp(testNow), CapS: int64(hardCap / time.Second)})
 	if err != nil {
 		return false, fmt.Errorf("store: mark grouper failed: %w", err)
 	}
 	return n > 0, nil
+}
+
+// DBNow is the transaction's Postgres time (now()); testNow replaces it in tests only (nil in
+// production).
+func (t *OrgTx) DBNow(ctx context.Context, testNow *time.Time) (time.Time, error) {
+	v, err := t.q.DBNow(ctx, nullStamp(testNow))
+	if err != nil {
+		return time.Time{}, fmt.Errorf("store: now: %w", err)
+	}
+	return v.Time, nil
+}
+
+// FirstTransitionAfter is the time of the organisation's first state transition after since in
+// the durable history (nil for none).
+func (t *OrgTx) FirstTransitionAfter(ctx context.Context, since time.Time) (*time.Time, error) {
+	v, err := t.q.FirstTransitionAfter(ctx, dbgen.FirstTransitionAfterParams{OrgID: pgUUID(t.org), Since: stamp(since)})
+	if err != nil {
+		return nil, fmt.Errorf("store: first transition: %w", err)
+	}
+	return stampPtr(v), nil
 }

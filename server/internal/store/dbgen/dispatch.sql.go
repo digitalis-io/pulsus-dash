@@ -644,25 +644,27 @@ func (q *Queries) MarkDispatcher(ctx context.Context) error {
 }
 
 const markGrouperFailed = `-- name: MarkGrouperFailed :execrows
+WITH t AS (SELECT coalesce($3::timestamptz, now()) AS now_at)
 INSERT INTO incident_grouper_state AS s (org_id, after_id, fencing, updated_at, failed_at)
-SELECT $1, 0, 0, $2, $2
+SELECT $1, 0, 0, t.now_at, t.now_at FROM t
 WHERE EXISTS (SELECT 1 FROM alert_events e WHERE e.org_id = $1 AND e.kind = 'transition' AND e.rule_id IS NOT NULL
-  AND e.consumed_at < $3
+  AND e.consumed_at < t.now_at - make_interval(secs => $2::bigint)
   AND e.id > coalesce((SELECT g.after_id FROM incident_grouper_state g WHERE g.org_id = $1), 0))
-ON CONFLICT (org_id) DO UPDATE SET failed_at = $2, updated_at = $2 WHERE s.failed_at IS NULL
+ON CONFLICT (org_id) DO UPDATE SET failed_at = excluded.failed_at WHERE s.failed_at IS NULL
 `
 
 type MarkGrouperFailedParams struct {
-	OrgID pgtype.UUID
-	NowAt pgtype.Timestamptz
-	Cap   pgtype.Timestamptz
+	OrgID   pgtype.UUID
+	CapS    int64
+	TestNow pgtype.Timestamptz
 }
 
-// MarkGrouperFailed sets failed_at = now_at when a consumed transition event above the grouper's
-// cursor (0 without a row) was consumed before cap: the prune would otherwise keep it forever.
-// An absent row is inserted with cursor 0. It returns 1 when it marked the grouper.
+// MarkGrouperFailed sets failed_at to the Postgres time (test_now in tests only; production
+// passes null) when a consumed transition event above the grouper's cursor (0 without a row) was
+// consumed more than cap_s seconds before it: the prune would otherwise keep it forever. An absent
+// row is inserted with cursor 0. It returns 1 when it marked the grouper.
 func (q *Queries) MarkGrouperFailed(ctx context.Context, arg MarkGrouperFailedParams) (int64, error) {
-	result, err := q.db.Exec(ctx, markGrouperFailed, arg.OrgID, arg.NowAt, arg.Cap)
+	result, err := q.db.Exec(ctx, markGrouperFailed, arg.OrgID, arg.CapS, arg.TestNow)
 	if err != nil {
 		return 0, err
 	}

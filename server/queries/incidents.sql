@@ -5,15 +5,15 @@
 -- GrouperState locks the organisation's grouper row (the outbox prune's MarkGrouperFailed waits
 -- for it); no row is the zero state.
 -- name: GrouperState :many
-SELECT after_id, watermark, failed_at, gap_until FROM incident_grouper_state
+SELECT after_id, cursor_at, watermark, failed_at, gap_until, updated_at FROM incident_grouper_state
 WHERE org_id = sqlc.arg(org_id) FOR UPDATE;
 
 -- SetGrouperState writes the cursor, the watermark and the gap; failed_at is cleared only while it
 -- is still the one the visit saw (seen_failed; null for a normal visit).
 -- name: SetGrouperState :exec
-INSERT INTO incident_grouper_state AS s (org_id, after_id, watermark, fencing, updated_at, gap_until)
-VALUES (sqlc.arg(org_id), sqlc.arg(after_id), sqlc.narg(watermark), sqlc.arg(fencing), now(), sqlc.narg(gap_until))
-ON CONFLICT (org_id) DO UPDATE SET after_id = excluded.after_id, watermark = excluded.watermark,
+INSERT INTO incident_grouper_state AS s (org_id, after_id, cursor_at, watermark, fencing, updated_at, gap_until)
+VALUES (sqlc.arg(org_id), sqlc.arg(after_id), sqlc.narg(cursor_at), sqlc.narg(watermark), sqlc.arg(fencing), now(), sqlc.narg(gap_until))
+ON CONFLICT (org_id) DO UPDATE SET after_id = excluded.after_id, cursor_at = excluded.cursor_at, watermark = excluded.watermark,
   fencing = excluded.fencing, updated_at = now(), gap_until = excluded.gap_until,
   failed_at = CASE WHEN s.failed_at IS NOT DISTINCT FROM sqlc.narg(seen_failed)::timestamptz THEN NULL ELSE s.failed_at END;
 
@@ -150,3 +150,14 @@ ORDER BY i.opened_at, i.number LIMIT sqlc.arg(lim)::int;
 SELECT greatest(0, coalesce((SELECT extract(epoch FROM now() - min(coalesce(e.visible_at, e.created_at))) FROM alert_events e
   WHERE e.org_id = sqlc.arg(org_id) AND e.kind = 'transition' AND e.rule_id IS NOT NULL
     AND e.id > coalesce((SELECT s.after_id FROM incident_grouper_state s WHERE s.org_id = sqlc.arg(org_id)), 0)), 0))::float8 AS lag_s;
+
+-- DBNow is the transaction's Postgres time; test_now replaces it in tests only (production
+-- passes null).
+-- name: DBNow :one
+SELECT coalesce(sqlc.narg(test_now)::timestamptz, now())::timestamptz AS now_at;
+
+-- FirstTransitionAfter is the time of the organisation's first state transition after since
+-- (the durable history), null for none: the N-1 check's "event right after the cursor".
+-- name: FirstTransitionAfter :one
+SELECT min(x.at)::timestamptz AS at FROM alert_transitions x
+WHERE x.org_id = sqlc.arg(org_id) AND x.kind = 'state' AND x.at > sqlc.arg(since);

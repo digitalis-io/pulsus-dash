@@ -1839,6 +1839,7 @@ ALTER TABLE ONLY public.incident_grouper_pending FORCE ROW LEVEL SECURITY;
 CREATE TABLE public.incident_grouper_state (
     org_id uuid NOT NULL,
     after_id bigint NOT NULL,
+    cursor_at timestamp with time zone,
     watermark timestamp with time zone,
     fencing bigint NOT NULL,
     updated_at timestamp with time zone NOT NULL,
