@@ -83,6 +83,11 @@ type job struct {
 	hostRepair bool
 	digestP    int
 	digestAll  []Alert
+	// A GoneTracker's endpoint version, read with its secrets, and the attempt's send sequence
+	// (#662).
+	pushRef uuid.UUID
+	pushVer time.Time
+	pushSeq int64
 }
 
 // errStop ends a load whose outcome is already decided (written or not).
@@ -256,7 +261,13 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 				return err
 			}
 		}
-		var err error
+		// A GoneTracker's send sequence (#662), taken immediately before the mark: of two
+		// attempts, the one that marks later has the larger value.
+		seq, err := r.takePushSeq(ctx, tx)
+		if err != nil {
+			return err
+		}
+		mark.SendSeq = seq
 		attempt, ok, err = tx.MarkSendStarted(ctx, j.ID, j.ClaimToken, mark)
 		if err == nil && ok {
 			w.at(hookInMark, r.info)
@@ -324,6 +335,11 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 // job's outcome is written (or the claim left to expire).
 func (r *job) load(ctx context.Context) bool {
 	w := r.w
+	// The notifier's organisation secrets (#662: the VAPID key), created on first use in their own
+	// transactions.
+	if !r.ensureOrgSecrets(ctx) {
+		return false
+	}
 	var permanent, retry string
 	var redaction, unavailable bool
 	err := w.o.DB.Tx(ctx, r.org, func(ctx context.Context, tx *store.OrgTx) error {
@@ -587,6 +603,10 @@ func (r *job) renderSelected(ctx context.Context, policy redact.Policy, groupID 
 	}
 	in := model.RenderInput{Kind: r.integ.Kind, N: &sel, Receiver: r.cp.Name, ExternalURL: r.w.o.PublicURL, Test: r.j.Kind == "test",
 		Overrides: tpl}
+	if _, ok := r.nt.(PushComposer); ok {
+		// #630's push output, its link based on server.public_url and windowed at the render time.
+		in.PushBase, in.At = r.w.o.PublicURL, r.w.o.now()
+	}
 	// One session per job: the data is redacted once, and every render over the alerts kept (a
 	// prefix of sel.Alerts) reuses it.
 	var renderK func(k int) (model.RenderOutput, error)
@@ -616,8 +636,8 @@ func (r *job) renderSelected(ctx context.Context, policy redact.Policy, groupID 
 		}
 		return out.Title, out.Text, out.Fallback, nil
 	}
-	res, err := r.nt.Render(&RenderedNotification{Notification: sel, Title: rd.Title, Body: rd.Text, HTML: rd.HTML, GroupID: groupID, Fallback: rd.Fallback,
-		Truncated: trunc, Rerender: rerender}, dc, policy)
+	res, err := r.nt.Render(&RenderedNotification{Notification: sel, Title: rd.Title, Body: rd.Text, HTML: rd.HTML, Push: rd.Push, GroupID: groupID,
+		Fallback: rd.Fallback, Truncated: trunc, Rerender: rerender}, dc, policy)
 	if o := outcomeOf(err); o != renderOK {
 		return RenderResult{}, nil, o
 	}
@@ -685,6 +705,11 @@ func (r *job) fetchSecrets(ctx context.Context, tx *store.OrgTx, permanent, retr
 		*permanent = msgSettings
 		return errStop
 	}
+	if gt, ok := r.nt.(GoneTracker); ok {
+		if err := r.pushVersion(ctx, tx, gt, refs, permanent, retry); err != nil {
+			return err
+		}
+	}
 	r.keys = make([]string, 0, len(refs))
 	for k := range refs {
 		r.keys = append(r.keys, k)
@@ -705,6 +730,11 @@ func (r *job) fetchSecrets(ctx context.Context, tx *store.OrgTx, permanent, retr
 		}
 		r.plain = append(r.plain, p)
 	}
+	if osec, ok := r.nt.(OrgSecrets); ok {
+		if err := r.fetchOrgSecrets(ctx, tx, osec, permanent, retry); err != nil {
+			return err
+		}
+	}
 	r.info.Plains = r.plain
 	return nil
 }
@@ -713,7 +743,7 @@ func (r *job) fetchSecrets(ctx context.Context, tx *store.OrgTx, permanent, retr
 func (r *job) ctx(attempt int64) *DeliveryCtx {
 	return &DeliveryCtx{Org: r.org, Job: r.j.ID, Integration: int(r.j.IntegrationIdx), IdemKey: r.j.IdemKey, Attempt: attempt, Test: r.j.Kind == "test", Timeout: r.T,
 		Receiver: r.cp.Name, Settings: r.integ.Settings, Body: r.body, Egress: r.w.o.Egress, PublicURL: r.w.o.PublicURL,
-		Version: r.w.o.Version, Now: time.Now}
+		Version: r.w.o.Version, Now: r.w.o.now}
 }
 
 // send runs Send inside one UseAll over the integration's secrets (T16-022): the values exist
@@ -813,6 +843,10 @@ func (r *job) finalise(ctx context.Context, attempt int64, rc Receipt, o Outcome
 			}
 			recorded = n > 0
 			w.at(hookFinalise, r.info)
+			// A push outcome (#662), recorded whether or not the attempt row was still this claim's.
+			if err := r.recordPush(ctx, tx, attempt, rc, o); err != nil {
+				return err
+			}
 			switch {
 			case o.Kind == KindOK:
 				rows, err = tx.FinishDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, "delivered", "")

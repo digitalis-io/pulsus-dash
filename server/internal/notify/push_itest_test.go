@@ -99,9 +99,9 @@ func (s pushSub) open(t *testing.T, body []byte) ([]byte, push.Envelope) {
 
 // pushState is the contact point's push_subscription_state row as text (found false: none).
 type pushState struct {
-	found                 bool
-	state, status, ref    string
-	rotated, seq, job, at string
+	found              bool
+	state, status, ref string
+	rotated, seq, job  string
 }
 
 func (e *env) pushState(t *testing.T, cp uuid.UUID) pushState {

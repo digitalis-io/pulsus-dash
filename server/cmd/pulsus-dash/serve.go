@@ -41,6 +41,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/linkstate"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/push"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/slack"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webhook"
@@ -312,6 +313,8 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			// The incidents the grouper writes (#678): the backtest's recall and lead time.
 			Incidents:   incidents.NewSource(db),
 			HTTP2Limits: gateway.HTTP2Limits{InFlight: cfg.Client.HTTP2InFlight, LowInFlight: cfg.Client.HTTP2LowInFlight},
+			// The organisation's VAPID public key (#662); none without a KEK (the route answers 503).
+			PushKey: pushKeyOf(db, sec),
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
@@ -473,7 +476,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 }
 
 // registerIntegrations registers the integrations under the configured egress policy: webhook,
-// slack and email (#574). It runs on every start, delivery enabled or not: the contact-point API
+// slack and email (#574), and push (#662), whose VAPID subject and link base is server.public_url. It runs on every start, delivery enabled or not: the contact-point API
 // validates, reads and writes settings through the registry (#601 code review r2 #1). The email
 // thread counter is registered on reg.
 func registerIntegrations(cfg *config.Config, reg prometheus.Registerer, logger *slog.Logger) error {
@@ -488,6 +491,7 @@ func registerIntegrations(cfg *config.Config, reg prometheus.Registerer, logger 
 		return fmt.Errorf("email integration: %w", err)
 	}
 	notify.Register(em)
+	notify.Register(push.New(push.Options{AllowHTTP: policy.AllowHTTP, PublicURL: cfg.Server.PublicURL}))
 	return nil
 }
 
@@ -512,6 +516,15 @@ func newDeliveryWorker(cfg *config.Config, db *store.Db, sec *secrets.Store, loa
 		hooks(&o)
 	}
 	return notify.NewWorker(o)
+}
+
+// pushKeyOf is the VAPID key route's dependency (#662): push.PublicKey over the secret store, or
+// nil when the store has no KEK.
+func pushKeyOf(db *store.Db, sec *secrets.Store) func(context.Context, core.OrgID) ([]byte, error) {
+	if !sec.Enabled() {
+		return nil
+	}
+	return func(ctx context.Context, org core.OrgID) ([]byte, error) { return push.PublicKey(ctx, db, sec, org) }
 }
 
 // hostLimitsOf is alerting.delivery.host_limits as the dispatcher's and the worker's limits (#633,

@@ -33,7 +33,7 @@ const testLink = "https://dash.example.test/a/high-latency/0000000000000001/hjam
 var storedSettings = json.RawMessage(`{"subscription":{"endpoint":{"ref":"01890000-0000-7000-8000-0000000000a1"},
 	"keys":{"p256dh":{"ref":"01890000-0000-7000-8000-0000000000a2"},"auth":{"ref":"01890000-0000-7000-8000-0000000000a3"}}}}`)
 
-func tagOf(groupID string) string {
+func wantTag(groupID string) string {
 	h := sha256.Sum256([]byte("pulsus-push-tag\x00" + groupID))
 	return base64.RawURLEncoding.EncodeToString(h[:24])
 }
@@ -61,7 +61,7 @@ func TestPushRender(t *testing.T) {
 		t.Fatalf("Render: %v", err)
 	}
 	e := decoded(t, res)
-	if e.Body != push || e.URL != testLink || e.Tag != tagOf("g1") || len(e.Tag) != 32 || e.Sev != 2 || e.Flags != 0 || e.Title != "" || res.Kept != 1 {
+	if e.Body != push || e.URL != testLink || e.Tag != wantTag("g1") || len(e.Tag) != 32 || e.Sev != 2 || e.Flags != 0 || e.Title != "" || res.Kept != 1 {
 		t.Errorf("envelope %+v kept %d", e, res.Kept)
 	}
 	empty := *rn

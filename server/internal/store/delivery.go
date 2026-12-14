@@ -100,6 +100,8 @@ type DeliveryAttempt struct {
 	RoutePath       []string
 	PayloadHash     []byte
 	Fencing         int64
+	// SendSeq is a push attempt's send sequence (#662, NextPushSendSeq); 0 is NULL.
+	SendSeq int64
 }
 
 // AttemptOutcome is the outcome FinishAttempt writes. Without Answered, response_code,
@@ -259,7 +261,7 @@ func (t *OrgTx) insertDelivery(ctx context.Context, attempt int64, a DeliveryAtt
 	p := dbgen.InsertDeliveryParams{OrgID: pgUUID(t.org), ID: pgUUID(id), GroupKey: a.GroupKey, RouteID: a.RouteID, RoutePath: a.RoutePath,
 		IntegrationKind: optText(a.IntegrationKind), Attempt: attempt, Status: a.Status, Reason: optText(a.Reason),
 		PayloadHash: a.PayloadHash, Error: optText(a.Error), ErrorClass: optText(a.ErrorClass), Fencing: a.Fencing,
-		IntegrationIdx: pgtype.Int2{Int16: a.IntegrationIdx, Valid: true}}
+		IntegrationIdx: pgtype.Int2{Int16: a.IntegrationIdx, Valid: true}, SendSeq: pgtype.Int8{Int64: a.SendSeq, Valid: a.SendSeq != 0}}
 	if p.GroupKey == nil {
 		p.GroupKey = []byte{}
 	}
