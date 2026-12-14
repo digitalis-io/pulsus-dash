@@ -15,6 +15,7 @@ import { EMPTY_COMPLETENESS } from '../test/histogramFixtures';
 import { panelRule } from '../test/overlayFixtures';
 import { fromRange } from '../vis/autovis';
 import { alertModel, foldLane, ruleRef } from './overlays';
+import { problemSeriesKeys } from './problemKeys';
 
 const at = (h: number, m: number, s = 0): number => Date.UTC(2026, 10, 19, h, m, s);
 const secs = (v: number): string => formatValue(v, { kind: 'time', base: 's' });
@@ -297,7 +298,8 @@ describe('problem keys', () => {
       problemKeys: [K2],
     });
     const m = alertModel([onB], secs, o);
-    expect(m?.underlay.problem).toEqual([K2].map((k) => before.find((d) => d.endsWith(k)) ?? k));
+    // B's displayed key of K2 (the merge's key, part A's `problemSeriesKeys`).
+    expect(m?.underlay.problem).toEqual(problemSeriesKeys(o, 'B', new Set([K2])));
     expect(m?.problemKeys).toEqual(m?.underlay.problem);
     expect(m?.underlay.problem).toHaveLength(1);
     const unknown = panelRule({ uid: 'u', problem: 'unknown', problemKeys: [K1] });

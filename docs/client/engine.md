@@ -422,11 +422,12 @@ Each Rust port is held to its TypeScript source by a JSON fixture in `engine/fix
 | `ticks.json` | `canvas2d/valueTicks.ts`, whose powers come from `pow10` and `powBase` (no `**`, #126) | `unit:layout-parity` |
 | `pow.json` | the JS engine's `**` under Node 24.22.3 (`10 ** k`, `1000 ** p`, `1024 ** p`), not the helpers it checks | `unit:layout-parity` (Rust `js_pow`), `unit:js-pow` (TS `pow10`, `powBase`) |
 | `ticks-extreme.json` | `canvas2d/valueTicks.ts` `valueTicks` and `extremeTicks`: 32 fixed rows, 8 fallback-fit rows, 57 power and decade edge rows and 300 seeded rows over the whole finite range, short plots included (#97) | `unit:layout-parity` (`value_ticks_or_extreme_match_ts`) |
-| `layout.json` | `canvas2d/layout.ts` `layoutPlot` and draw.ts's value axis (via `drawLayer` with label widths from the monospace advance) | `unit:layout-parity` |
+| `layout.json` | `canvas2d/layout.ts` `layoutPlot` and draw.ts's value axis (via `drawLayer` with label widths from the monospace advance); the `lane-0` … `lane-4` rows with their `laneBand` (#526 part B) | `unit:layout-parity`, `unit:layout-event-band` (`lane_band_layout`) |
 | `columns.json` | `canvas2d/columns.ts` `lineColumns` (plus each column's first sample) | `unit:columns-parity` |
 | `palette.json` | `canvas2d/palette.ts` `seriesColourIndex` | `unit:colour-hash` |
 | `synth.json` | `dev/synth.ts` `synthLines` via `dev/gallery.ts` | `unit:synth-parity` |
 | `summary.json` | `canvas2d/summary.ts` `frameSummary` via `drawLayer` | `unit:frame-summary-parity` |
+| `alert-under.json` | `canvas2d/alertUnder.ts` `alertUnderRects` (`scripts/engine-fixtures-alerts.ts`, #526 part B): range areas and the per-column tint raster, within ±0.5 px | `unit:alert-under-parity` (`dash-scene/tests/alert_under.rs`) |
 
 A change to any of those TS files (or `drawLineSeries`, `keyHash.ts`, the tokens) must regenerate
 the fixtures (`npm run engine-fixtures -- --write`) and keep the Rust port equal: `npm test` fails on
@@ -1557,6 +1558,35 @@ the item's width (`HOVER_WIDTH_SCALE`). The chunk and its upload are the same; o
 their uniforms change. `golden:engine-hover` renders `line-50` with series 3 hovered, dark and
 light (`line-50-hover-*.png`), T1 and T2 within mean ꟻLIP 0.001. In 3D the key resolves to its lane
 instead (`View3d::hover`, [engine-3d](engine-3d.md#no-default-emphasis-and-the-hover)).
+
+### A board panel's alerts (#526 part B)
+
+A board line panel's linked rules reach the renderer as the line `VisSpec`'s `alerts?: AlertPaint`
+(TS `engine/api.ts`, Rust `dash_scene::AlertPaint`; absent: today's picture). The lines, chips,
+lanes, marks, cues and listbox are a DOM layer
+([charts](charts.md#a-board-panels-alert-layer-526-part-b)); both renderers draw the rest the same
+way, in 2D only:
+
+```ts
+interface AlertPaint {
+  tint: { fromMs: number; toMs: number | null; state: ThresholdState }[];  // firing, disjoint, uncapped
+  areas: { lo: number | null; hi: number | null; state: ThresholdState }[]; // ≤ 16, left axis
+  laneRows: number;   // 0–4 (Rust clamps to 4)
+  problem: string[];  // series keys stroked again last
+}
+```
+
+| Item | Rule (TS = Rust) |
+|---|---|
+| Lane band | `laneBandOf(spec)` / `dash_axes::lane_band(rows)`: `rows × (size.alert-lane + 1) + 1` (4 lanes: 21 px), 0 without lanes, in 3D and for other kinds. `layoutPlot(…, eventBand, laneBand)` / `layout_plot(…, event_band, lane_band)` make the plot that much shorter; nothing else moves. Every line layout passes it (the value axis, the modelled axes, the auto domain of the range morph); other kinds pass 0 |
+| Time axis | ticks at `plot.y + plot.height + band`, labels `chart-tick + space.1` under them (`drawAxes`, `text_layer::time_labels`) |
+| Under rects | `alertUnderRects` / `text_layer::alert_under_rects`: each area on the left axis as drawn (`ax?.yData ?? y`; in the engine `axis.y(to_scale(v))`), null = the plot's edge, clamped, full width, its state colour at `opacity.alert-band`; then the tint's runs, full height, at `opacity.alert-span`. Canvas 2D fills them before the grid and the marks (`drawAlertUnder`); the engine pushes them after the T27-007 shapes in the under-series `MarkItem::Overlay` (not in 3D) |
+| Tint raster | `tintRects` / `text_layer::tint_rects`: column i of `0 … ceil(width) − 1` is `[i, i + 1)`; an interval `[x0, x1)` (plot-relative, clamped; open = the right edge) touches i when `x0 < i + 1 ∧ x1 > i`, a zero-width one `floor(x0)`, one wholly outside the window none; a column takes the worst state (failing > degraded > watch); equal runs are one rect, the last column clipped to the plot. At most `ceil(width)` rects; no visible interval dropped |
+| Problem pass | after every other series' strokes and points, unless a selection or a hover emphasis is active: each drawn problem series stroked again (own colour, width, dash, points) on its drawn geometry (stack tops); no fill again. Canvas 2D: `draw` / `styledMarks` for those series. Engine: one more `MarkItem::Line` after the main one(s), from `forms::subset` of the drawn chunk tagged `PROBLEM_TAG` (and the points' `Marks`), `area` and `emphasis` None; `emphasise_2d` removes it (and the `Marks` after it) when a hover emphasis applies |
+
+`engine/fixtures/alert-under.json` and the `lane-*` rows of `layout.json` hold TS and Rust together;
+`layer.json` and `dash-golden`'s `LAYER_PAGES` carry the gallery page `line-alerts`
+(`golden:engine-line`, dark and light).
 
 ### The selection highlight (Part C2c2)
 

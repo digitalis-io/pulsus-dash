@@ -24,6 +24,7 @@ import {
 import type { AxisScale, FrameSummary, ThresholdState } from '../engine/api';
 import { cx } from '../kit/cx';
 import { StateEncoding } from '../theme/stateEncoding';
+import { font, space } from '../styles/tokens';
 import styles from './ValueHandle.module.css';
 import { snap, stepValue, valueToY, yToValue } from './valueY';
 
@@ -236,9 +237,22 @@ export function ValueHandle(p: ValueHandleProps): JSX.Element {
   );
 }
 
+/** A chip button of `StaticValueLine` (#526 part B §3.3): its y, the edge arrow and its action. */
+export interface StaticChip {
+  /** Its top, CSS px in the overlay's box. */
+  readonly y: number;
+  /** The edge the value is off: up, down, both (a range straddling the plot), or none. */
+  readonly arrow: '' | '↑' | '↓' | '↑↓';
+  readonly onPress: () => void;
+}
+
 /**
  * An alert line and its chip at a fixed value, with no slider (#627 §3.5): a rule the viewer
  * cannot change (managed, T11-019) draws its line as the handle does, with nothing focusable.
+ * #526 part B §3.3, a board panel's alert line: `off: 'hide'` draws no line for a value off the
+ * axis (default `pin`: at the edge); `notch` adds the filled 12 px mark at the plot's right edge (no
+ * target); `chip` null draws no chip, and a `StaticChip` a button at its y by the plot's right edge
+ * instead of #627's chip at the line (absent).
  */
 export function StaticValueLine(p: {
   readonly health: ThresholdState;
@@ -246,29 +260,65 @@ export function StaticValueLine(p: {
   readonly summary: FrameSummary;
   readonly scale: AxisScale;
   readonly text: string;
+  readonly off?: 'pin' | 'hide';
+  readonly notch?: boolean;
+  readonly chip?: StaticChip | null;
 }): JSX.Element {
   const rootRef = useRef<HTMLDivElement>(null);
+  const chipRef = useRef<HTMLButtonElement>(null);
   const { summary, scale, value } = p;
+  const onAxis = valueToY(value, summary, scale);
+  const hidden = onAxis === null && p.off === 'hide';
+  const chipY = p.chip?.y ?? null;
   useLayoutEffect(() => {
     const root = rootRef.current;
-    if (root === null) return;
-    const y =
-      valueToY(value, summary, scale) ??
-      (value > (summary.valueAxis?.max ?? 0)
-        ? summary.plot.y
-        : summary.plot.y + summary.plot.height);
-    root.style.left = px(summary.plot.x);
-    root.style.width = px(summary.plot.width);
-    root.style.transform = `translateY(${px(y)})`;
-  }, [summary, scale, value]);
-  return (
+    if (root !== null) {
+      const y =
+        valueToY(value, summary, scale) ??
+        (value > (summary.valueAxis?.max ?? 0)
+          ? summary.plot.y
+          : summary.plot.y + summary.plot.height);
+      root.style.left = px(summary.plot.x);
+      root.style.width = px(summary.plot.width);
+      root.style.transform = `translateY(${px(y)})`;
+    }
+    const chip = chipRef.current;
+    if (chip !== null && chipY !== null) {
+      chip.style.left = px(summary.plot.x + summary.plot.width - space['4']);
+      chip.style.top = px(chipY);
+      chip.style.height = px(CHIP_H);
+    }
+  }, [summary, scale, value, chipY, hidden]);
+  const line = hidden ? null : (
     <div
       ref={rootRef}
       className={cx(styles['handle'], StateEncoding[p.health].className)}
       data-value-line=""
     >
       <div className={cx(styles['line'])} data-alert-line="" aria-hidden="true" />
-      <span className={cx(styles['chip'])}>{p.text}</span>
+      {p.notch === true && (
+        <div className={cx(styles['notchMark'])} data-alert-notch="" aria-hidden="true" />
+      )}
+      {p.chip === undefined && <span className={cx(styles['chip'])}>{p.text}</span>}
     </div>
   );
+  if (p.chip === undefined || p.chip === null) return line ?? <></>;
+  const { arrow, onPress } = p.chip;
+  return (
+    <>
+      {line}
+      <button
+        ref={chipRef}
+        type="button"
+        className={cx(styles['chipButton'], StateEncoding[p.health].className)}
+        data-alert-chip=""
+        onClick={onPress}
+      >
+        {arrow === '' ? p.text : `${arrow} ${p.text}`}
+      </button>
+    </>
+  );
 }
+
+/** A chip button's height, CSS px: one 11 px line and its padding (#526 part B §4.3). */
+export const CHIP_H = Math.ceil(font.size.xs * font.lineHeight.tight) + 2 * space['0-5'];

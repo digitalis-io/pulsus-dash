@@ -124,6 +124,7 @@ import { coverageText } from '../../vis/reduce';
 import styles from './Board.module.css';
 import { BoardModeContext } from './boardMode';
 import { ThresholdDragLayer } from './ThresholdDragLayer';
+import { AlertLayer, usePanelAlertModel, type PanelChartAlerts } from './AlertLayer';
 import { LegendCompact } from './LegendCompact';
 import { LegendList } from './LegendList';
 import { panelCard } from './panelCard';
@@ -429,6 +430,7 @@ const PanelChart = memo(function PanelChart({
   selectPanelId,
   query,
   thresholdPanel,
+  alerts,
 }: {
   title: string;
   view: FrameView;
@@ -437,6 +439,7 @@ const PanelChart = memo(function PanelChart({
   selectPanelId: string | undefined;
   query: string;
   thresholdPanel: DataPanelSpec | undefined;
+  alerts: PanelChartAlerts | undefined;
 }) {
   const [isolatedKey, setIsolatedKey] = useState<string | null>(null);
   const [sort, setSort] = useState<SortState | null>(null);
@@ -471,7 +474,19 @@ const PanelChart = memo(function PanelChart({
   const isolation =
     isolatedKey !== null && rows.some((r) => r.key === isolatedKey) ? isolatedKey : null;
   const frame = useMemo(() => panelFrame(view, isolation), [view, isolation]);
-  const spec = useMemo(() => ({ ...frame.spec, title }), [frame.spec, title]);
+  // Drag-to-create over a line's or bars' display thresholds (#673 §4.5); a board line panel's
+  // linked rules (#526 part B §4.1), none in Edit mode.
+  const mode = useContext(BoardModeContext);
+  const alerted = mode === 'edit' || frame.spec.kind !== 'line' ? undefined : alerts;
+  const underlay = alerted?.model.underlay;
+  // The renderer's part of the alerts (tint, areas, the lanes' band, the problem pass).
+  const spec = useMemo(
+    () =>
+      frame.spec.kind === 'line' && underlay !== undefined
+        ? { ...frame.spec, title, alerts: underlay }
+        : { ...frame.spec, title },
+    [frame.spec, title, underlay],
+  );
   // #69 Part 1 §4.5: a single series in 3D runs the panel query at −1d and −7d.
   const [v3, setV3] = useState<View3dState | null>(null);
   // T30-007: the frame's colour scale: the legend's swatches at each series' Last value.
@@ -491,7 +506,15 @@ const PanelChart = memo(function PanelChart({
         : frame.data,
     [frame.data, layers],
   );
-  const sorted = useMemo(() => sortRows(rows, sort), [rows, sort]);
+  // T27-009 (c): the problem series lead the legend's ties and show ⚠.
+  const problem = alerted?.model.problemKeys;
+  const sorted = useMemo(() => {
+    const lead = new Set(problem ?? []);
+    const out = sortRows(rows, sort, lead);
+    return lead.size === 0
+      ? out
+      : out.map((r) => (lead.has(r.key) ? { ...r, name: `⚠ ${r.name}` } : r));
+  }, [rows, sort, problem]);
   // A stat's value target carries its chip's state (plan #192 §3).
   const baseInspect = inspect?.onInspect;
   const onInspect = useMemo<ChartFrameProps['onInspect']>(() => {
@@ -518,24 +541,31 @@ const PanelChart = memo(function PanelChart({
           },
     [select, view.vis],
   );
-  // Drag-to-create over a line's or bars' display thresholds (#673 §4.5).
-  const mode = useContext(BoardModeContext);
   const scale =
     spec.kind === 'line' ? (spec.axes?.find((a) => a.side === 'left')?.scale ?? LINEAR) : LINEAR;
-  const overlay = useMemo(
-    () =>
-      thresholdPanel === undefined || (thresholdPanel.vis.thresholds?.steps.length ?? 0) === 0
-        ? undefined
-        : (s: FrameSummary) => (
-            <ThresholdDragLayer
-              panel={thresholdPanel}
-              summary={s}
-              scale={scale}
-              editing={mode === 'edit'}
-            />
-          ),
-    [thresholdPanel, scale, mode],
-  );
+  const overlay = useMemo(() => {
+    const drag =
+      thresholdPanel !== undefined && (thresholdPanel.vis.thresholds?.steps.length ?? 0) > 0
+        ? thresholdPanel
+        : undefined;
+    if (drag === undefined && alerted === undefined) return undefined;
+    return (s: FrameSummary) => (
+      <>
+        {alerted !== undefined && (
+          <AlertLayer
+            model={alerted.model}
+            summary={s}
+            scale={scale}
+            panelId={alerted.panelId}
+            onOpenRule={alerted.onOpenRule}
+          />
+        )}
+        {drag !== undefined && (
+          <ThresholdDragLayer panel={drag} summary={s} scale={scale} editing={mode === 'edit'} />
+        )}
+      </>
+    );
+  }, [thresholdPanel, alerted, scale, mode]);
   const chart = (
     <ChartFrame
       fill
@@ -791,12 +821,18 @@ export function PanelBody({
   table,
   query,
   thresholdPanel,
+  alerts,
 }: {
   /**
    * The board panel whose display thresholds take drag-to-create handles (#673 §4.5); absent at
    * full screen, in the preview and in the alert window.
    */
   thresholdPanel?: DataPanelSpec;
+  /**
+   * A board line panel's linked rules as its chart draws them (#526 part B): the board panel and
+   * full screen; absent in the preview and the alert window.
+   */
+  alerts?: PanelChartAlerts | undefined;
   /** A category view's state and actions; absent: all off, no pick. */
   category?: PanelCategory;
   /** A table panel's refs, options and actions (#414); absent: a table view shows nothing. */
@@ -855,6 +891,7 @@ export function PanelBody({
           selectPanelId={selectPanelId}
           query={query ?? ''}
           thresholdPanel={thresholdPanel}
+          alerts={alerts}
         />
       );
     case 'category':
@@ -1259,6 +1296,38 @@ const DataPanelFrame = forwardRef<
   // The linked rules (#526): the header badge and list, and the menu's "Alerts (n)".
   const alertRules = usePanelAlerts(panel.id);
   const [alertsOpen, setAlertsOpen] = useState(false);
+  // Part B: the chart's alert layer opens the list at a rule; closing it returns focus there.
+  const [focusRule, setFocusRule] = useState<string | null>(null);
+  const returnTo = useRef<HTMLElement | null>(null);
+  const onOpenRule = useCallback((uid: string | null): void => {
+    const at = document.activeElement;
+    returnTo.current = at instanceof HTMLElement ? at : null;
+    setFocusRule(uid);
+    setFull(false);
+    setAlertsOpen(true);
+  }, []);
+  const onAlertsOpenChange = useCallback((open: boolean): void => {
+    setAlertsOpen(open);
+    if (open) return;
+    setFocusRule(null);
+    const el = returnTo.current;
+    returnTo.current = null;
+    if (el?.isConnected === true) {
+      requestAnimationFrame(() => {
+        el.focus({ preventScroll: true });
+      });
+    }
+  }, []);
+  const alertModel = usePanelAlertModel(
+    alertRules,
+    view.kind === 'frame' ? view.spec.unit : null,
+    run.outcome,
+    view.kind === 'frame' && view.spec.kind === 'line',
+  );
+  const chartAlerts = useMemo(
+    () => (alertModel === null ? undefined : { model: alertModel, panelId: panel.id, onOpenRule }),
+    [alertModel, panel.id, onOpenRule],
+  );
   const onNarrow = useCallback(() => {
     dispatch({ type: 'zoom', dir: 'in' });
   }, [dispatch]);
@@ -1411,7 +1480,8 @@ const DataPanelFrame = forwardRef<
           title={title}
           unit={originUnit}
           isOpen={alertsOpen}
-          onOpenChange={setAlertsOpen}
+          onOpenChange={onAlertsOpenChange}
+          focusRule={focusRule}
         />
         <div className={cx(styles['tools'])}>
           <View3dTool entry={view3d} aria-label={t('panel.view3d', { title })} origin={() => el} />
@@ -1498,6 +1568,7 @@ const DataPanelFrame = forwardRef<
                     <MenuItem
                       id="alerts"
                       onAction={() => {
+                        setFocusRule(null);
                         setAlertsOpen(true);
                       }}
                     >
@@ -1578,6 +1649,7 @@ const DataPanelFrame = forwardRef<
             table={tableBody}
             {...(expanded === null ? {} : { query: expanded })}
             thresholdPanel={panel}
+            alerts={chartAlerts}
           />
         </View3dSlotContext.Provider>
       </div>
@@ -1593,6 +1665,7 @@ const DataPanelFrame = forwardRef<
         category={fullCategory}
         geo={geo}
         table={{ ...tableBody, inspectorSource: false }}
+        alerts={chartAlerts}
         origin={() => panelCard(document, panel.id)}
         onClose={() => {
           setFull(false);

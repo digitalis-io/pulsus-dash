@@ -268,7 +268,7 @@ test.describe('golden:panel-alert-overlays (fake)', () => {
         await settle(page);
 
         // The straddling range: an area over the whole pinned plot, its chip ↑↓ at the top.
-        const chip = p3.locator('[data-alert-chip="r-8"]');
+        const chip = p3.locator('[data-alert-rule-line="r-8"] [data-alert-chip]');
         await expect(chip).toHaveText(/^↑↓ /);
         const plot3 = await plotOf(p3);
         const img3 = await pixels(page, await plot3.frame.screenshot());

@@ -16,6 +16,7 @@ import { ModalDialog } from '../../kit/Dialog';
 import styles from './Board.module.css';
 import { PanelBody, type PanelCategory, type PanelGeo } from './PanelFrame';
 import type { PanelTableBody } from './TablePanelBody';
+import type { PanelChartAlerts } from './AlertLayer';
 
 export function PanelFullScreen({
   isOpen,
@@ -27,6 +28,7 @@ export function PanelFullScreen({
   table,
   onClose,
   origin,
+  alerts,
 }: {
   isOpen: boolean;
   title: string;
@@ -41,6 +43,8 @@ export function PanelFullScreen({
   onClose: () => void;
   /** The panel card it zooms open from and back into (#282). */
   origin?: () => Element | null;
+  /** A board line panel's alert model, as on the board (#526 part B). */
+  alerts?: PanelChartAlerts | undefined;
 }) {
   // Its own size memo, kept across close and reopen (#90).
   const frameSize = useRef<FrameSize | null>(null);
@@ -64,6 +68,7 @@ export function PanelFullScreen({
             {...(category === undefined ? {} : { category })}
             {...(geo === undefined ? {} : { geo })}
             {...(table === undefined ? {} : { table })}
+            alerts={alerts}
           />
         )}
       </div>

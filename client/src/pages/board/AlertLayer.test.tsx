@@ -96,7 +96,7 @@ function layer(model: PanelAlertModel | null) {
   const onOpenRule = vi.fn<(uid: string | null) => void>();
   const r = render(
     <TimeZoneContext.Provider value="UTC">
-      <div style={{ position: 'relative' }}>
+      <div>
         <AlertLayer
           model={model}
           summary={SUMMARY}
@@ -151,7 +151,7 @@ describe('AlertLayer', () => {
     const { container } = layer(model);
     expect(container.querySelectorAll('[data-alert-line]')).toHaveLength(0);
     const chip = (uid: string) =>
-      container.querySelector<HTMLElement>(`[data-alert-chip="${uid}"]`);
+      container.querySelector<HTMLElement>(`[data-alert-rule-line="${uid}"] [data-alert-chip]`);
     expect(chip('up')?.textContent).toMatch(/^↑ /);
     expect(chip('dn')?.textContent).toMatch(/^↓ /);
     expect(chip('st')?.textContent).toMatch(/^↑↓ /);

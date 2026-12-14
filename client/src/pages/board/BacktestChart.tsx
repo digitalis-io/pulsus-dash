@@ -35,7 +35,7 @@ import type { CoreRule } from '../../alerts/core/types';
 import { ta } from '../../alerts/t';
 import { ChartFrame } from '../../charts/ChartFrame';
 import { StaticValueLine, ValueHandle } from '../../charts/ValueHandle';
-import { px, valueToY } from '../../charts/valueY';
+import { px, timeToX, valueToY } from '../../charts/valueY';
 import type { SeriesFrame } from '../../data/frames';
 import type {
   AxisScale,
@@ -589,15 +589,6 @@ const LaneTable = memo(function LaneTable(p: {
   );
 });
 
-/** The x of time t on the summary's plot (clamped to it); 0 without a summary. */
-function xOf(summary: FrameSummary | null, t: number): number {
-  if (summary === null || !(summary.toMs > summary.fromMs)) return 0;
-  const c = Math.min(Math.max(t, summary.fromMs), summary.toMs);
-  return (
-    summary.plot.x + ((c - summary.fromMs) / (summary.toMs - summary.fromMs)) * summary.plot.width
-  );
-}
-
 /** A would-fire row: its spans merged per pixel and its onsets at most once a pixel, via ref. */
 const WouldPath = memo(function WouldPath(p: {
   readonly row: LaneRow;
@@ -608,7 +599,7 @@ const WouldPath = memo(function WouldPath(p: {
   const onsets = useRef<SVGPathElement>(null);
   const { row, summary } = p;
   useLayoutEffect(() => {
-    const x = (t: number): number => xOf(summary, t);
+    const x = (t: number): number => timeToX(summary, t);
     const h = LANE_PX - 4;
     let d = '';
     let open: [number, number] | null = null;

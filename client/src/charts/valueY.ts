@@ -77,3 +77,15 @@ export function stepValue(
   const x = v + dir * span * (big ? 0.1 : 0.01);
   return clean(Math.min(max, Math.max(min, x)));
 }
+
+/**
+ * The x of time `t` on the summary's plot, clamped to it; 0 without a summary or a window (#526
+ * part B: the backtest's lanes and a board panel's alert lanes).
+ */
+export function timeToX(summary: FrameSummary | null, t: number): number {
+  if (summary === null || !(summary.toMs > summary.fromMs)) return 0;
+  const c = Math.min(Math.max(t, summary.fromMs), summary.toMs);
+  return (
+    summary.plot.x + ((c - summary.fromMs) / (summary.toMs - summary.fromMs)) * summary.plot.width
+  );
+}
