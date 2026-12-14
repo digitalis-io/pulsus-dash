@@ -105,15 +105,15 @@ the cursor. The mark waits for a grouper visit in flight, so the two never inter
 
 **A previous release's prune.** A schema-28 binary prunes consumed events after 7 days without
 honouring the cursor. If it leads for longer than that (a long rolling upgrade, or a rollback),
-events the grouper never read may be gone. At the start of every visit the grouper checks for this:
-when its last visit (`updated_at`) and the event time of the last event it read (`cursor_at`, or
-its first visit, `created_at`, when it has read none yet) are both more than 6 days old (the 7-day
-keep minus a day of margin, Postgres time), and the durable history (`alert_transitions`) holds a
-state transition after that time that comes before the event right after the cursor (or there is
-no such event), it logs
-`alerting_incident_grouper_pruned` at error, marks itself failed at the Postgres time and recovers
-at once. The gap then reads as unavailable instead of silently incomplete. An organisation with no
-transition after its cursor is left alone.
+events the grouper never read may be gone. Every visit of a running grouper writes `updated_at`
+(the last visit, Postgres time), empty and idle visits included (an idle organisation is still
+visited every 5 s). So at the start of every visit, when `updated_at` is more than 6 days old (the
+7-day keep minus a day of margin), this release's grouper did not run for long enough for such a
+prune: whatever the cursor and the event times say, it logs `alerting_incident_grouper_pruned` at
+error, marks itself failed at the Postgres time and recovers at once. The gap then reads as
+unavailable instead of silently incomplete. The check is conservative: a grouper stopped for more
+than 6 days for any reason recovers the same way, and an organisation whose grouper keeps visiting
+never does, however old its cursor.
 
 The grouper's next visit then **recovers** with a clean cut, in one transaction:
 
@@ -197,7 +197,7 @@ These follow #678 (T16 §4.6, §4.8, §4.15):
 `TestScore`, `TestClassify`, `TestFold*` (with `TestFoldLateEnterLoadIndependent`), `TestSettle`, `TestApplyDeletions` and
 `prop:incident-fold-batching` (`TestFoldBatching`: 300 seeded random histories, any arrival order
 within L and any batch split, the state reloaded between passes, equal to one fold); the
-`itest:incident-grouping` itests `TestGrouper*` (numbers, fencing, deletions, the reap, bad bodies, `TestGrouperN1PruneGap`, `TestGrouperN1PruneGapNoCursor`),
+`itest:incident-grouping` itests `TestGrouper*` (numbers, fencing, deletions, the reap, bad bodies, `TestGrouperN1PruneGap`, `TestGrouperN1PruneGapNoCursor`, `TestGrouperN1PruneGapEarlyTransition`),
 `TestIncidentSourceHistory`, `TestIncidentSourceRLS` and `TestIncidentSourceScope`; the prune's `TestPruneHonoursCursor`,
 `TestPruneHardCapAndRecovery`, `TestRecoveryLostReentry`, `TestRecoveryDropsPending`,
 `TestRecoveryLongGap`, `TestProlongedFailure` and `TestRecoverySkewedClock` (`internal/alerting/dispatch`); the real-source
