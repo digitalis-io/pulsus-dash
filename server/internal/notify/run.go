@@ -776,6 +776,7 @@ func (r *job) send(ctx context.Context, attempt int64) (Receipt, Outcome, bool) 
 		}
 		start = time.Now()
 		dl := r.sendDeadline(start)
+		r.info.SendDeadline = dl
 		dc.Timeout = max(dl.Sub(start), 0)
 		sctx, cancel := context.WithDeadline(ctx, dl)
 		defer cancel()
