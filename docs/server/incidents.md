@@ -167,9 +167,11 @@ an **event**, not a state read "as of now":
    result does not move a full read's watermark.
 3. A folded result is deleted in the visit that folds it; a kept one waits in its table. An
    organisation with result rows is not idle.
-4. A result outside the bounds is deleted, counted as `failed_total{reason="decode"}` and logged
+4. A visit whose read was full (1 000 rows) leaves the organisation active, so the rest of a backlog
+   is read on the next pass, not after the idle delay.
+5. A result outside the bounds is deleted, counted as `failed_total{reason="decode"}` and logged
    (`alerting_incident_grouper_decode` with `origin_result`).
-5. The recovery deletes every result with the held events: none is applied after a cut.
+6. The recovery deletes every result with the held events: none is applied after a cut.
 
 ### The origin term and roles
 
@@ -199,7 +201,7 @@ every other one merges into it, in number order (T16-042):
 | Each member m of the loser s, into the survivor t | t's copy (or s's copy when t has none): **active** when either copy is (left time cleared), joined at the earlier join, last entered at the later; both inactive: the earlier join, the later last Enter and the later leave |
 | s's active members | end at the result's time `at` |
 | t | the earlier opening, the later onset and activity, the higher severity, the result's origin, roles recomputed |
-| s | resolved at `at`, `merged_into = t`, its activity at least `at`; its own origin, title and ack stay |
+| s | resolved at `at`, `merged_into = t`, its activity at least `at`; its own origin, title and ack stay (the ack is frozen from the merge on) |
 | Every incident merged into s | now names t (path compression): one hop, always to an unmerged incident |
 
 A merge adds no transition stamp and sends nothing: the groups already placed keep their keys

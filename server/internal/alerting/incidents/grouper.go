@@ -132,6 +132,9 @@ func (g *Grouper) Work(ctx context.Context, w *leader.Writer) error { return g.P
 // visit is what one organisation visit did.
 type visit struct {
 	read, held, decode, opened, stamped, merged int
+	// more marks a full origin results read: rows may be left behind, so the organisation is not
+	// idle (code review r1 #2).
+	more bool
 }
 
 // Pass is one grouping pass through w: the organisations the evaluator's last pass wrote first
@@ -201,7 +204,7 @@ func (g *Grouper) Pass(ctx context.Context, w Writer) error {
 		}
 		g.failed.WithLabelValues("decode").Add(float64(v.decode))
 		g.opened.Add(float64(v.opened))
-		if v.read == 0 && v.held == 0 {
+		if v.read == 0 && v.held == 0 && !v.more {
 			g.idle[org] = g.o.Clock()
 		} else {
 			delete(g.idle, org)
@@ -328,10 +331,11 @@ func (g *Grouper) visit(ctx context.Context, tx *store.OrgTx, fence core.Fence) 
 		}
 		pending = append(pending, e)
 	}
-	analyses, bad, err := g.originEvents(ctx, tx, st)
+	analyses, bad, more, err := g.originEvents(ctx, tx, st)
 	if err != nil {
 		return v, err
 	}
+	v.more = more
 	v.decode += bad
 	pending = append(pending, analyses...)
 	var w, f, fnew time.Time
@@ -676,12 +680,13 @@ func (g *Grouper) hops(ctx context.Context, org core.OrgID) Hops {
 // originEvents reads the organisation's stage-1 results (at most a batch of 1000, ADR-0081) as
 // Analysis events: an unstamped one is stamped now at StampAt over the committed watermark and
 // frontier, so it is never settled under the bounds already committed (never late). An invalid one
-// is deleted and counted (bad).
-func (g *Grouper) originEvents(ctx context.Context, tx *store.OrgTx, st store.GrouperState) (evs []Event, bad int, err error) {
+// is deleted and counted (bad). more reports a full read: rows may remain for the next visit.
+func (g *Grouper) originEvents(ctx context.Context, tx *store.OrgTx, st store.GrouperState) (evs []Event, bad int, more bool, err error) {
 	rs, err := tx.OriginResults(ctx, defaultBatch)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, false, err
 	}
+	more = len(rs) == defaultBatch
 	var stampIDs, invalid []int64
 	var stampAts []time.Time
 	for _, r := range rs {
@@ -702,9 +707,9 @@ func (g *Grouper) originEvents(ctx context.Context, tx *store.OrgTx, st store.Gr
 			Origin: &Origin{Unit: r.Unit, Entity: r.Entity, Explained: explained, At: at}})
 	}
 	if err := tx.StampOriginResults(ctx, stampIDs, stampAts); err != nil {
-		return nil, 0, err
+		return nil, 0, false, err
 	}
-	return evs, len(invalid), tx.DeleteOriginResults(ctx, invalid)
+	return evs, len(invalid), more, tx.DeleteOriginResults(ctx, invalid)
 }
 
 // recover is the clean cut after the outbox prune passed the cursor (§4.4): every open incident
