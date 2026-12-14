@@ -43,7 +43,9 @@ type AlertIncidentQuery struct {
 // AlertIncident is one incident as the API shows it, derived from R (T16 §4.15 table): ID is
 // "INC-n"; ResolvedAt and ResolvedBy are set only while the derived status is resolved; AckedAt
 // and AckedBy are the stored ack; UnownedSince is nil when acked or when A is empty. EntityIDs are
-// R's distinct entities, redacted as entity_id, sorted, at most 50.
+// R's distinct entities, redacted as entity_id, sorted, at most 50. MergedInto is the incident a
+// merged one merged into (#693; the detail only, "" otherwise); OriginEntity is the entity of R's
+// earliest-joined member with role origin, redacted as entity_id ("" none).
 type AlertIncident struct {
 	ID                                    string
 	Number                                int64
@@ -55,15 +57,18 @@ type AlertIncident struct {
 	AlertCount, ActiveAlertCount          int
 	EntityIDs                             []string
 	FirstEntity                           string
+	MergedInto                            string
+	OriginEntity                          string
 }
 
 // AlertIncidentMember is one member of R: its rule uid and redacted title, its opaque instance id,
 // its redacted labels and entity, its rule's head severity, its instance's current state, and its
-// membership times.
+// membership times and its role in the incident's origin analysis (origin, victim or none, #693).
 type AlertIncidentMember struct {
 	Rule, RuleTitle, Instance string
 	Labels                    map[string]string
 	EntityID, Severity, State string
+	Role                      string
 	JoinedAt                  time.Time
 	LeftAt                    *time.Time
 	Active, Sticky            bool

@@ -34,7 +34,8 @@ type Member struct {
 	Hash [8]byte
 }
 
-// Kind is an event's kind. At equal times they fold in this order: Cut < Delete < Leave < Enter.
+// Kind is an event's kind. At equal times they fold in this order: Cut < Delete < Leave < Analysis <
+// Enter.
 type Kind int8
 
 const (
@@ -44,12 +45,25 @@ const (
 	Delete
 	// Leave is an alert leaving its active state.
 	Leave
+	// Analysis is a stage-1 origin result for an incident (#693, ADR-0081): it sets the incident's
+	// origin and may merge the open incidents sharing its unit.
+	Analysis
 	// Enter is an alert entering Firing (or Pending at SEV1 or SEV2).
 	Enter
 )
 
-// Event is one fold input. A Delete names its rule only (Member.Rule); a Cut names nothing. Late is
-// an event at or before the committed watermark; Fresh is a recovery Enter.
+// Origin is an incident's origin as stage 1 found it (#693, ADR-0081): the origin unit, the origin
+// entity ("" none) and the entities it explains (sorted, unique, at most 500), at the event time of
+// the result that set it.
+type Origin struct {
+	Unit, Entity string
+	Explained    []string
+	At           time.Time
+}
+
+// Event is one fold input. A Delete names its rule only (Member.Rule); a Cut names nothing; an
+// Analysis names its incident and its origin (ID is the result row's id). Late is an event at or
+// before the committed watermark; Fresh is a recovery Enter.
 type Event struct {
 	ID        int64
 	Kind      Kind
@@ -61,6 +75,8 @@ type Event struct {
 	Fresh     bool
 	Title     string
 	OwnerTeam *uuid.UUID
+	Incident  uuid.UUID
+	Origin    *Origin
 }
 
 // Status is an incident's status.
@@ -88,13 +104,33 @@ type Incident struct {
 	// HumanResolved marks an incident a human resolved (resolved_by set, #695): it is never
 	// re-entered, and the database keeps it resolved against any writer.
 	HumanResolved bool
-	Members       map[Member]*MemberState
-	Dirty         bool
+	// MergedInto is the incident this one merged into (#693): always a root, one hop; nil when not
+	// merged. A merged incident is resolved and never changes again but for its MergedInto.
+	MergedInto *uuid.UUID
+	// Origin is the incident's latest origin (nil: none yet).
+	Origin  *Origin
+	Members map[Member]*MemberState
+	Dirty   bool
 	// fresh marks an incident opened by a Fresh Enter in this fold.
 	fresh bool
 	// reopened marks an incident this fold reopened (#695 §4.4: its ack is cleared).
 	reopened bool
+	// merged marks an incident this fold merged into another (written last, §4.3).
+	merged bool
 }
+
+// Role is a member's role in its incident's origin analysis (#693): stored 'none', 'origin',
+// 'victim'.
+type Role int8
+
+const (
+	// RoleNone is a member the origin neither names nor explains (or an incident without one).
+	RoleNone Role = iota
+	// RoleOrigin is a member on the origin entity.
+	RoleOrigin
+	// RoleVictim is a member on an entity the origin explains.
+	RoleVictim
+)
 
 // MemberState mirrors an incident_alerts row.
 type MemberState struct {
@@ -104,12 +140,21 @@ type MemberState struct {
 	Active      bool
 	LeftAt      *time.Time
 	Sticky      bool
+	Role        Role
 	Dirty       bool
 }
 
+// Repoint is a merge's path compression for the incidents not loaded (#693 §4.2): every incident
+// merged into From now names Into.
+type Repoint struct {
+	From, Into uuid.UUID
+}
+
 // State is the incidents a fold may touch, loaded in number order; the ones it opens are appended.
+// Repoints are appended per merge, in fold order.
 type State struct {
 	Incidents []*Incident
+	Repoints  []Repoint
 }
 
 // Classify maps a transition's target state to an event kind (§4.2): firing, or pending at SEV1 or

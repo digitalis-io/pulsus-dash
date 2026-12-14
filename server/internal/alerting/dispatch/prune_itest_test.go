@@ -271,6 +271,32 @@ func TestRecoveryDropsPending(t *testing.T) {
 	}
 }
 
+// TestRecoveryDropsOriginResults (#693 §4.1): the recovery deletes the stage-1 results with the
+// held events; none is applied.
+func TestRecoveryDropsOriginResults(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newGPEnv(t, c)
+			now := time.Now().Truncate(time.Millisecond)
+			t0 := now.Add(-time.Hour)
+			ra := e.rule(t, e.org, "a", nil)
+			e.emitAt(t, ra, 1, "firing", t0, "e1")
+			e.group(t, t0.Add(5*time.Minute))
+			inc := uuid.MustParse(e.q("SELECT id::text FROM incidents WHERE number = 1"))
+			incidentstest.WriteOrigin(t, e.tdb.SuperURL, e.org, inc, "u1", "e1", []string{"e1"}, t0.Add(6*time.Minute))
+			incidentstest.WriteOrigin(t, e.tdb.SuperURL, e.org, inc, "u2", "e1", []string{"e1"}, t0.Add(7*time.Minute))
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE incident_grouper_state SET failed_at = $2 WHERE org_id = $1", uuid.UUID(e.org), t0.Add(8*time.Minute))
+			e.group(t, now)
+			if n := e.n(t, "SELECT count(*) FROM incident_origin_results"); n != 0 {
+				t.Errorf("%d result rows after the recovery, want none", n)
+			}
+			if n := e.n(t, "SELECT count(*) FROM incidents WHERE origin_unit IS NOT NULL"); n != 0 {
+				t.Errorf("%d incidents with an origin, want none applied", n)
+			}
+		})
+	}
+}
+
 // TestRecoveryLongGap (plan r4): an alert whose leave and re-entry were lost is one new incident
 // from its current episode, not the old onset.
 func TestRecoveryLongGap(t *testing.T) {

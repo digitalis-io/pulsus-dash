@@ -513,3 +513,52 @@ func TestFeedIncidentHiddenActiveChange(t *testing.T) {
 		})
 	}
 }
+
+// TestFeedIncidentMerged (#693 §4.5): two held incidents; the second merges into the first through
+// the grouper: the merged one is removed, the survivor's row takes the moved member, and the
+// counter drops to one.
+func TestFeedIncidentMerged(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newFEnv(t, c)
+			r := e.replica(t, nil)
+			r1, _ := e.createRule(t, spec("R1", "SEV2"))
+			r2, _ := e.createRule(t, spec("R2", "SEV2"))
+			i1 := e.incident(t, 1, true, false, incMember{rule: r1, n: 1})
+			i2 := e.incident(t, 2, true, false, incMember{rule: r2, n: 1})
+			cl := e.client(t, r)
+			cl.isubscribe("i")
+			_, rows, unacked := cl.isnapshot("i", 10*time.Second)
+			if !slices.Equal(ids(rows), []string{"INC-2", "INC-1"}) || unacked != 2 {
+				t.Fatalf("snapshot %v, myUnacked %d; want INC-2, INC-1 and 2", ids(rows), unacked)
+			}
+			now := time.Now()
+			incidentstest.WriteOrigin(t, e.tdb.SuperURL, e.org, i1, "u", "e1", []string{"e1"}, now.Add(-4*time.Minute))
+			incidentstest.WriteOrigin(t, e.tdb.SuperURL, e.org, i2, "u", "e1", []string{"e1"}, now.Add(-3*time.Minute))
+			e.groupNow(t)
+			if got := storetest.QueryString(t, e.tdb.SuperURL, "SELECT coalesce(merged_into::text, 'null') FROM incidents WHERE id = $1", i2); got != i1.String() {
+				t.Fatalf("INC-2 merged into %s, want INC-1", got)
+			}
+			var removed []string
+			var up map[string]any
+			unacked = -1
+			cl.until(10*time.Second, "INC-2 removed, INC-1 with two alerts, the counter at 1", func(m msg) bool {
+				switch {
+				case m.Type == "incidents.delta" && m.ID == "i":
+					removed = append(removed, m.IncRemove...)
+					for _, u := range m.Upsert {
+						if u["id"] == "INC-1" {
+							up = u
+						}
+						if u["id"] == "INC-2" {
+							t.Errorf("INC-2 sent as a row: %v", u)
+						}
+					}
+				case m.Type == "incidents.counters" && m.ID == "i":
+					unacked = *m.MyUnacked
+				}
+				return slices.Contains(removed, "INC-2") && up != nil && num(up, "alertCount") == 2 && unacked == 1
+			})
+		})
+	}
+}

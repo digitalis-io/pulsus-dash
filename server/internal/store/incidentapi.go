@@ -23,15 +23,19 @@ type IncidentRef struct {
 }
 
 // IncidentHead is what the API reads of an incidents row: its status (stored), the human resolve
-// and the ack columns. Nothing else stored is shown (the API derives it from the members).
+// and the ack columns, and its merge (#693): MergedInto, and the number of the incident it merged
+// into (IncidentByNumber only; 0 otherwise). Nothing else stored is shown (the API derives it from
+// the members).
 type IncidentHead struct {
-	ID         uuid.UUID
-	Number     int64
-	Status     IncidentStatus
-	ResolvedBy *uuid.UUID
-	AckedAt    *time.Time
-	AckedBy    *uuid.UUID
-	UnackedAt  *time.Time
+	ID               uuid.UUID
+	Number           int64
+	Status           IncidentStatus
+	ResolvedBy       *uuid.UUID
+	AckedAt          *time.Time
+	AckedBy          *uuid.UUID
+	UnackedAt        *time.Time
+	MergedInto       *uuid.UUID
+	MergedIntoNumber int64
 }
 
 // IncidentPageFilter is one batch of the list's scan: the readable rules (the zero value lists

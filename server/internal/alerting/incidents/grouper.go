@@ -46,13 +46,13 @@ var openOnly = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
 // it; ok is false when none is published for the term.
 type ProgressFunc func(org core.OrgID, token int64) (frontier time.Time, wrote, ok bool)
 
-// Options are the grouper's dependencies. Clock is the lease's Postgres clock; Hops nil is
-// SameEntity; NewID nil is uuid.New; Batch 0 is 1000 events; Budget 0 is 300 ms; a nil Logger
+// Options are the grouper's dependencies. Clock is the lease's Postgres clock; Topology nil is
+// SameEntity for every organisation; NewID nil is uuid.New; Batch 0 is 1000 events; Budget 0 is 300 ms; a nil Logger
 // discards; a nil Registerer keeps the metrics unregistered.
 type Options struct {
 	DB         *store.Db
 	Clock      func() time.Time
-	Hops       Hops
+	Topology   TopologyFunc
 	NewID      func() uuid.UUID
 	Batch      int
 	Budget     time.Duration
@@ -92,9 +92,6 @@ type Grouper struct {
 func New(o Options) (*Grouper, error) {
 	if o.DB == nil || o.Clock == nil {
 		return nil, errors.New("incidents: the grouper needs a database and a clock")
-	}
-	if o.Hops == nil {
-		o.Hops = SameEntity
 	}
 	if o.NewID == nil {
 		o.NewID = uuid.New
@@ -467,7 +464,7 @@ func (g *Grouper) fold(ctx context.Context, tx *store.OrgTx, evs []Event, since 
 		return 0, 0, err
 	}
 	s := stateOf(incs, members)
-	stamps := Fold(s, evs, g.o.Hops, g.o.NewID)
+	stamps := Fold(s, evs, SameEntity, g.o.NewID)
 	opened := 0
 	for _, c := range s.Incidents {
 		if c.Number != 0 {

@@ -518,3 +518,64 @@ func TestIncidentListScanCap(t *testing.T) {
 		})
 	}
 }
+
+// origin writes a stage-1 result for incident number n and runs the grouper over it: one pass
+// stamps it, a second, five minutes later, folds it.
+func (e *ienv) origin(t *testing.T, n int, unit, entity string, explained ...string) {
+	t.Helper()
+	id := uuid.MustParse(storetest.QueryString(t, e.tdb.SuperURL, "SELECT id::text FROM incidents WHERE number = $1", n))
+	incidentstest.WriteOrigin(t, e.tdb.SuperURL, e.org, id, unit, entity, explained, e.last)
+	e.group(t)
+	e.last = e.last.Add(5 * time.Minute)
+	e.group(t)
+}
+
+// TestIncidentMergedReads (§3.4, §4.5): the lists leave merged incidents out; a merged incident's
+// detail names its survivor; the survivor's origin entity comes from a readable member with role
+// origin, and the members carry their roles.
+func TestIncidentMergedReads(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newIEnv(t, c)
+			ra, _ := e.rule(t, "A", "SEV2")
+			rb, _ := e.rule(t, "B", "SEV2")
+			rc, _ := e.rule(t, "C", "SEV2")
+			e.event(t, ra, 1, "firing", "psp-api", "SEV2", e.at(0))
+			e.event(t, rb, 1, "firing", "e2", "SEV2", e.at(1))
+			e.event(t, rc, 1, "firing", "e3", "SEV2", e.at(2))
+			e.group(t)
+			e.origin(t, 3, "u", "psp-api", "e2", "e3")
+			e.origin(t, 2, "u", "psp-api", "e2", "e3")
+			e.origin(t, 1, "u", "psp-api", "e2", "e3")
+			for _, status := range []string{core.IncidentStatusOpen, core.IncidentStatusAll} {
+				p, err := e.list(t, status, 50, "", nil)
+				if err != nil || !slices.Equal(incidentIDs(p), []string{"INC-1"}) {
+					t.Errorf("%s list %v %v, want INC-1 only", status, incidentIDs(p), err)
+				}
+			}
+			d3, err := e.detail(t, "INC-3", nil)
+			if err != nil || d3.MergedInto != "INC-1" || d3.Status != core.IncidentStatusResolved {
+				t.Errorf("INC-3: mergedInto %q status %q %v, want INC-1 and resolved", d3.MergedInto, d3.Status, err)
+			}
+			d1, err := e.detail(t, "INC-1", nil)
+			if err != nil || d1.OriginEntity != "psp-api" || d1.MergedInto != "" || len(d1.Members) != 3 {
+				t.Fatalf("INC-1: originEntity %q mergedInto %q, %d members, %v; want psp-api, none, 3", d1.OriginEntity, d1.MergedInto, len(d1.Members), err)
+			}
+			roles := map[string]string{}
+			for _, m := range d1.Members {
+				roles[m.RuleTitle] = m.Role
+			}
+			if roles["A"] != "origin" || roles["B"] != "victim" || roles["C"] != "victim" {
+				t.Errorf("roles %v, want A origin, B and C victim", roles)
+			}
+			r := get(t, e.incHandler(nil), incidentsRoute+"/INC-3")
+			if r.status != http.StatusOK || r.body["mergedInto"] != "INC-1" {
+				t.Errorf("GET INC-3: %d %s, want mergedInto INC-1", r.status, r.raw)
+			}
+			hidden, err := e.detail(t, "INC-1", keepOnly(rb, rc))
+			if err != nil || hidden.OriginEntity != "" {
+				t.Errorf("INC-1 without A: originEntity %q %v, want none", hidden.OriginEntity, err)
+			}
+		})
+	}
+}
