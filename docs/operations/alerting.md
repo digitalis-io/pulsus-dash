@@ -464,6 +464,7 @@ The delivery engine and the dispatcher register these while delivery is enabled.
 | `dash_alerting_delivery_duration_seconds` | histogram, 0.05 s to 30 s; `integration` | send latency |
 | `dash_alerting_delivery_in_flight` | gauge | sends in flight in this process |
 | `dash_alerting_delivery_claims_expired_total` | counter; `marked` (`true`, `false`) | claims taken over after they expired; `true` means a send had started (outcome unknown) |
+| `dash_alerting_delivery_finalise_extended_total` | counter | finalises that took more than 5 s to commit after a send but still landed within the claim: each one a duplicate notification avoided. A steady rate means Postgres commits are slow; see below |
 | `dash_egress_denied_total` | counter; `reason` (`mode`, `scheme`, `host`, `denied_cidr`, `cluster_cidr`) | outbound requests and relay connections the egress policy refused |
 | `dash_alerting_email_thread_invalid_total` | counter | email notifications whose payload thread was malformed (sent unthreaded); should stay 0 |
 | `pulsus_redaction_policy_failures_total` | counter; `stage` (`read`, `compile`, `apply`) | redaction policy failures: a failed version read (the job is retried), an unusable stored document, a failed `Apply` (the job fails) |
@@ -717,6 +718,7 @@ WHERE status IN ('failed', 'expired') AND done_at >= now() - interval '1 day' GR
 | `not sent within delivery lifetime` | the receiver was failing, or the workers were saturated, for longer than `alerting.delivery.job_lifetime` | fix the receiver; if `oldest_due` grows while receivers are healthy, raise `alerting.delivery.workers` or add replicas |
 | `retry-after beyond delivery lifetime` | the receiver asked to wait past the lifetime | the receiver's limit; nothing to tune here |
 | repeated `alerting_delivery_claim_expired` | a worker died or stalled mid-job, or its finalise failed (`alerting_delivery_finalise_failed`) | check the replica's restarts and Postgres; each takeover with `marked=true` resends with the same key |
+| `alerting_delivery_finalise_slow`, a rising `dash_alerting_delivery_finalise_extended_total` | recording a send's outcome took more than 5 s (a loaded database, lock waits, a slow disk); the worker waits until shortly before its claim ends (`3 × timeout + 8 s` from the claim), so nothing was resent | check Postgres latency and locks; if a finalise passes that deadline too, it fails (`alerting_delivery_finalise_failed`), the claim expires and the notification is resent with the same key |
 
 ### Receiver unhealthy
 

@@ -140,8 +140,23 @@ func (r *job) sendDeadline(start time.Time) time.Time {
 	return d
 }
 
-// finaliseDeadline is the deadline of the finalise that starts at now (stub).
-func (r *job) finaliseDeadline(now time.Time) time.Time { return now.Add(finaliseLimit) }
+// claimDeadline is the claim's local deadline (ADR-0074 §2): 1 s inside the claim of
+// 3·T + 10 s, from t0, taken before the claim statement was sent, so it is never later than the
+// claim's end on the database clock.
+func (r *job) claimDeadline() time.Time { return r.t0.Add(3*r.T + 10*time.Second - time.Second) }
+
+// finaliseDeadline is the deadline of the finalise after a send that starts at now (#716): the
+// claim's local deadline minus finaliseMargin, so a slow commit still lands within the claim and
+// is not resent as a lost attempt. It is never sooner than the old flat budget (now +
+// finaliseLimit): a finalise that starts near or after the claim's end still records its own
+// attempt row (a late result, ADR-0074 §3), and the claim token fences the job row.
+func (r *job) finaliseDeadline(now time.Time) time.Time {
+	d := r.claimDeadline().Add(-finaliseMargin)
+	if floor := now.Add(finaliseLimit); d.Before(floor) {
+		return floor
+	}
+	return d
+}
 
 // run delivers one claimed job (plan #572 §4).
 func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0 time.Time) {
@@ -206,7 +221,7 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 	}
 	// The local deadline: one second inside the claim; a send starts only with 3·T left, so the
 	// mark, the send (T) and the finalise end before the claim does.
-	deadline := t0.Add(3*r.T + 10*time.Second - time.Second)
+	deadline := r.claimDeadline()
 	if time.Until(deadline) < 3*r.T {
 		r.releasePlains()
 		r.releaseClaim(ctx)
@@ -651,7 +666,9 @@ func (r *job) finalise(ctx context.Context, attempt int64, rc Receipt, o Outcome
 	var recorded bool
 	var rows int64
 	var expired bool
-	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finaliseLimit)
+	start := time.Now()
+	r.info.FinaliseDeadline = r.finaliseDeadline(start)
+	fctx, cancel := context.WithDeadline(context.WithoutCancel(ctx), r.info.FinaliseDeadline)
 	defer cancel()
 	err := retryAborted(func() error {
 		return w.o.DB.Tx(fctx, r.org, func(ctx context.Context, tx *store.OrgTx) error {
@@ -692,6 +709,12 @@ func (r *job) finalise(ctx context.Context, attempt int64, rc Receipt, o Outcome
 		// The claim expires; the next claimer marks the row unknown and resends (ADR-0074).
 		w.logger.Error("alerting_delivery_finalise_failed", "org", r.org.String(), "job", r.j.ID.String(), "error", err.Error())
 		return
+	}
+	if took := time.Since(start); took > finaliseLimit {
+		// Committed past the old flat budget, within the claim: a lost resend saved (#716).
+		w.m.finaliseExtended.Inc()
+		w.logger.Warn("alerting_delivery_finalise_slow", "org", r.org.String(), "job", r.j.ID.String(), "attempt", attempt,
+			"took", took.String())
 	}
 	if recorded {
 		w.m.attempts.WithLabelValues(r.integ.Kind, status).Inc()

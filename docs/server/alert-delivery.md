@@ -91,7 +91,7 @@ in force at its enqueue) in the claim statement; from then on a digest job is an
 | Local deadline | The claim time plus `3T + 10 s − 1 s`. If less than `3T` is left, the secrets are released and the claim is released (no row, no attempt) |
 | Send mark | One fenced transaction: first the pause flag of each rule the notification's alerts come from — or, when the payload has `pauseCheckRules` (a routed decision, #575), of those rules only: the rules of the eligible alerts the payload carries, not a held member kept firing nor a resolved member left out by `sendResolved: false` — (a paused rule's job is held, below), then, for a `GoneTracker`, the send sequence (`push_send_seq`, kept as the row's `send_seq`), then `attempt = attempt + 1` and an `in_flight` row with that attempt number and the payload hash: the SHA-256 of the bytes the receiver gets (`notify.WirePayload`: email's message without its envelope frame; `body_hash` stays the stored bytes'). If the token no longer matches, nothing is sent |
 | Send | One `secrets.UseAll` over the integration's secrets wraps the whole request, with a deadline of `T` |
-| Finalise | One transaction (past cancellation, 5 s): lock the job row, write the attempt row's outcome (and for a `GoneTracker` a 2xx or gone answer into `push_subscription_state`, fenced or not), then the job's next state. The job row comes first, as in the claim, so a late finalise and a reclaim never deadlock; a transaction Postgres aborts for a deadlock or serialisation failure is retried (at most 3 runs) with the same result |
+| Finalise | One transaction past cancellation, with a deadline at the claim's local deadline minus 1 s (`finaliseMargin`), and never sooner than 5 s after it starts (`finaliseLimit`; #716): lock the job row, write the attempt row's outcome (and for a `GoneTracker` a 2xx or gone answer into `push_subscription_state`, fenced or not), then the job's next state. The job row comes first, as in the claim, so a late finalise and a reclaim never deadlock; a transaction Postgres aborts for a deadlock or serialisation failure is retried (at most 3 runs) with the same result |
 
 A body over 4 MiB (`maxBody`) after the integration's own fitting is a failed render, as it has
 always been: the job ends `failed` with `notification could not be rendered`. The
@@ -402,6 +402,19 @@ same decision row ("not sent within delivery lifetime") the worker writes.
   expires and is taken over.
 - **Postgres failures.** If the finalise transaction fails, the claim expires. The next claimer
   marks the row `unknown` and resends with the same key.
+- **The finalise budget (#716).** A send starts only with `3T` left before the local deadline, so
+  its finalise has at least `2T` of the claim left. The finalise runs until the local deadline
+  minus 1 s (2 s inside the claim of `3T + 10 s`), so a commit slowed by a loaded database still
+  lands within the claim: no `in_flight` row is left for the next claimer to mark `unknown` and
+  resend (about 40 s later at the default timeout). A finalise still open at that deadline is
+  cancelled and rolled back, so it never commits after the claim; the claim then expires and the
+  next claimer marks the attempt `unknown` (`lost`) and resends, as for a crash. The budget is
+  never shorter than 5 s, the old flat budget: a finalise that starts near or after the claim's
+  end (a paused worker) still records its own attempt row, and the claim token fences the job
+  row ([ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md) §3, late
+  results). The attempt states, the idempotency key and the fencing are unchanged. A finalise that
+  commits after more than 5 s logs `alerting_delivery_finalise_slow` and counts
+  `dash_alerting_delivery_finalise_extended_total`.
 - **Health counts.** `DeliveryOutcomeCounts(cp, since)` counts a contact point's rows by status,
   `in_flight` excluded. `expired` decision rows count with the failures; the health badge and the
   meta-alert read them (T16 §4.9 row 13). `ContactPointHealth` adds the refusal reason
@@ -424,6 +437,7 @@ also with delivery disabled.
 | `dash_alerting_delivery_duration_seconds` | histogram 0.05–30 s; `integration` |
 | `dash_alerting_delivery_in_flight` | gauge |
 | `dash_alerting_delivery_claims_expired_total` | counter; `marked` = `true`, `false` |
+| `dash_alerting_delivery_finalise_extended_total` | counter; finalises after a send that committed after more than 5 s, within the claim (#716): each one a lost resend the old 5 s budget would have caused |
 | `dash_egress_denied_total` | counter; `reason` = `mode`, `scheme`, `host`, `denied_cidr`, `cluster_cidr` |
 | `dash_alerting_email_thread_invalid_total` | counter; an email whose payload `thread` was malformed, sent without `In-Reply-To` ([email](email.md#threading)) |
 | `dash_alerting_send_held_total` | counter; `kind`: attempts held for the send log's next token (#633) |
@@ -436,6 +450,7 @@ also with delivery disabled.
 | `alerting_delivery_refused` | warn | `org`, `contact_point` (uid), `integration` (uid), `job`, `attempt`, `reason` (a refusal reason, [above](#refusals)) |
 | `alerting_delivery_held` | info | `org`, `job`, `contact_point`, `retry_in`; the job's rule is paused |
 | `alerting_delivery_claim_expired` | warn | `org`, `job`, `marked` |
+| `alerting_delivery_finalise_slow` | warn | `org`, `job`, `attempt`, `took`; a finalise committed after more than 5 s, within the claim (#716) |
 | `alerting_delivery_expired` | warn | `org`, `job`, `reason` |
 | `alerting_delivery_send_panic`, `alerting_delivery_panic` | error | `org`, `job`, `error`, `frames` |
 | `alerting_delivery_finalise_failed`, `…_mark_failed`, `…_load_failed`, `…_claim_failed` | error, warn | `org`, `job`, `error` (Postgres) |
@@ -510,6 +525,11 @@ real secret store with a KEK file, `httptest` receivers and captured logs.
   rendering, the 4 MiB rounds and the checked replacement.
 
 Test hooks (`export_test.go`) end a run at four points without finalising, to simulate a crash.
+`HookInfo.FinaliseDeadline` is the deadline of the run's finalise, set before its transaction:
+`TestDeliveryFinaliseBudget` (`claim_itest_test.go`, #716) holds the finalise inside its
+transaction past 5 s within the claim (it commits, no resend, the extended counter is 1) and until
+Postgres reports the claim expired (refused; the next claim marks it `unknown`, `lost`, and
+resends the same key and body). `TestFinaliseDeadline` checks the deadline arithmetic.
 
 ## Jobs of a routed decision (#575)
 

@@ -99,7 +99,7 @@ type hooks struct {
 const (
 	maxClaim      = 32               // jobs claimed per organisation and pass
 	orgCacheTTL   = 10 * time.Second // the organisation list's cache
-	finaliseLimit = 5 * time.Second  // the finalise transaction's budget, past cancellation
+	finaliseLimit = 5 * time.Second  // a job write's budget past cancellation; the floor of a send's finalise (#716)
 	// finaliseMargin is kept between the end of a send's finalise and the claim's local deadline.
 	finaliseMargin = time.Second
 	claimLimit     = 10 * time.Second
