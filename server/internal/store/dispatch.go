@@ -703,13 +703,15 @@ type EpisodeStart struct {
 }
 
 // IncidentAt is an episode's newest stamped state transition at or before its start (Stamped
-// false: none) and its instance's current incident (nil: none).
+// false: none), its instance's current incident (nil: none) and the incident its alert is an
+// active member of (nil: none).
 type IncidentAt struct {
 	Stamped  bool
 	StampAt  time.Time
 	Incident uuid.UUID
 	ToState  string
 	Current  *uuid.UUID
+	Member   *uuid.UUID
 }
 
 // IncidentsAt reads the stamps and the instances' incidents of the episodes, in their order.
@@ -732,7 +734,7 @@ func (t *OrgTx) IncidentsAt(ctx context.Context, eps []EpisodeStart) ([]Incident
 	}
 	out := make([]IncidentAt, 0, len(rows))
 	for _, r := range rows {
-		a := IncidentAt{Stamped: r.IncidentID.Valid, ToState: r.ToState, Current: uuidPtr(r.Current)}
+		a := IncidentAt{Stamped: r.IncidentID.Valid, ToState: r.ToState, Current: uuidPtr(r.Current), Member: uuidPtr(r.Member)}
 		if a.Stamped {
 			a.StampAt, a.Incident = r.StampAt.Time, uuid.UUID(r.IncidentID.Bytes)
 		}
@@ -812,4 +814,17 @@ func (t *OrgTx) IncidentNumber(ctx context.Context, inc uuid.UUID) (int64, bool,
 		return 0, false, nil
 	}
 	return rows[0], true, nil
+}
+
+// FirstUnsettledOpen is the id and visibility of the first transition event in (g, eb], consumed
+// or not, of an alert with an open episode; ok is false when there is none.
+func (t *OrgTx) FirstUnsettledOpen(ctx context.Context, g, eb int64) (int64, time.Time, bool, error) {
+	rows, err := t.q.FirstUnsettledOpen(ctx, dbgen.FirstUnsettledOpenParams{OrgID: pgUUID(t.org), G: g, Eb: eb})
+	if err != nil {
+		return 0, time.Time{}, false, fmt.Errorf("store: first unsettled open: %w", err)
+	}
+	if len(rows) == 0 {
+		return 0, time.Time{}, false, nil
+	}
+	return rows[0].ID, rows[0].Visible.Time, true, nil
 }

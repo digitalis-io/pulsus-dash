@@ -156,13 +156,25 @@ func (d *Dispatcher) switchTx(ctx context.Context, tx *store.OrgTx, org core.Org
 	}
 	// The incident placements of the copies the switch adds (#694): every event up to E_B is
 	// folded, so the stamps the grouper has written decide them.
+	// A target with an incident node switches once the grouper settled every transition up to E_B
+	// of an alert with an open episode, consumed or not (#694 review r1 #1), waiting at most
+	// maxHold; past it, the episodes without an incident go to their rules' fallback groups.
 	var pl *incidentPlacer
 	if comp.HasIncident() {
 		st, err := tx.GrouperGate(ctx)
 		if err != nil {
 			return err
 		}
-		pl = d.newPlacer(ctx, tx, now, token, incidentGate{gapUntil: st.GapUntil})
+		gt := incidentGate{g: settledPoint(st), gapUntil: st.GapUntil}
+		_, visible, ok, err := tx.FirstUnsettledOpen(ctx, gt.g, c.eb)
+		if err != nil {
+			return err
+		}
+		if ok && !visible.Before(now.Add(-maxHold)) {
+			return nil // waiting for the grouper: the cut is kept for the next pass
+		}
+		gt.expired = ok
+		pl = d.newPlacer(ctx, tx, now, token, gt)
 	}
 	var order []openEpisode
 	ruleSet := map[uuid.UUID]bool{}

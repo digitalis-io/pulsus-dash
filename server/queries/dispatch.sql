@@ -370,10 +370,13 @@ WHERE org_id = sqlc.arg(org_id) AND consumed_at IS NULL AND id > sqlc.arg(g)::bi
   AND kind = 'transition' AND rule_id IS NOT NULL ORDER BY id LIMIT 1;
 
 -- IncidentsAt is, per (rule, hash, start), the newest stamped state transition at or before start
--- (its time, incident and state) and the instance's current incident.
+-- (its time, incident and state), the instance's current incident, and the incident the alert is
+-- an active member of (the grouper's membership, written by every release since #678).
 -- name: IncidentsAt :many
 SELECT k.rule_id::uuid AS rule_id, k.labels_hash::bytea AS labels_hash, k.at::timestamptz AS at, t.at AS stamp_at, t.incident_id,
-  coalesce(t.to_state, '')::text AS to_state, i.incident_id AS current
+  coalesce(t.to_state, '')::text AS to_state, i.incident_id AS current,
+  (SELECT m.incident_id FROM incident_alerts m WHERE m.org_id = sqlc.arg(org_id) AND m.rule_id = k.rule_id
+     AND m.labels_hash = k.labels_hash AND m.active ORDER BY m.joined_at DESC LIMIT 1) AS member
 FROM ROWS FROM (
     unnest(sqlc.arg(rule_ids)::uuid[]),
     unnest(sqlc.arg(labels_hashes)::bytea[]),
@@ -408,3 +411,13 @@ DELETE FROM incident_route_fallbacks WHERE org_id = sqlc.arg(org_id) AND created
 
 -- name: IncidentNumber :many
 SELECT number FROM incidents WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id);
+
+-- FirstUnsettledOpen is the first transition event in (g, eb], consumed or not, of an alert with an
+-- open episode: the cut to an incident route waits for the grouper to settle it (#694 review r1 #1).
+-- name: FirstUnsettledOpen :many
+SELECT e.id, coalesce(e.visible_at, e.created_at)::timestamptz AS visible FROM alert_events e
+WHERE e.org_id = sqlc.arg(org_id) AND e.kind = 'transition' AND e.rule_id IS NOT NULL
+  AND e.id > sqlc.arg(g)::bigint AND e.id <= sqlc.arg(eb)::bigint
+  AND EXISTS (SELECT 1 FROM notify_alerts a WHERE a.org_id = sqlc.arg(org_id) AND a.ends_at IS NULL
+    AND a.alert_key = uuid_send(e.rule_id) || e.labels_hash)
+ORDER BY e.id LIMIT 1;

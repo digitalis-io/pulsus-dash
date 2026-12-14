@@ -69,13 +69,7 @@ func (d *Dispatcher) gate(ctx context.Context, tx *store.OrgTx, org core.OrgID, 
 	if err != nil {
 		return incidentGate{}, err
 	}
-	gt := incidentGate{gapUntil: st.GapUntil}
-	if st.Found {
-		gt.g = st.AfterID
-		if st.MinPending > 0 {
-			gt.g = min(gt.g, st.MinPending-1)
-		}
-	}
+	gt := incidentGate{g: settledPoint(st), gapUntil: st.GapUntil}
 	first, visible, ok, err := tx.FirstVisibleAbove(ctx, gt.g)
 	switch {
 	case err != nil:
@@ -92,6 +86,18 @@ func (d *Dispatcher) gate(ctx context.Context, tx *store.OrgTx, org core.OrgID, 
 		d.endHold(org, now)
 	}
 	return gt, nil
+}
+
+// settledPoint is G (§4.1): every transition event at or below it is folded by the grouper; 0
+// before its first visit, its cursor, or just below its lowest held event.
+func settledPoint(st store.GrouperGate) int64 {
+	if !st.Found {
+		return 0
+	}
+	if st.MinPending > 0 {
+		return min(st.AfterID, st.MinPending-1)
+	}
+	return st.AfterID
 }
 
 // cutTarget is the pending cut's target version (0: none).
@@ -235,8 +241,10 @@ func (p *incidentPlacer) labelsOf(key string) (map[string]string, error) {
 func incidentName(n int64) string { return "INC-" + strconv.FormatInt(n, 10) }
 
 // incidentOf is the incident of the episode of (rule, hash) starting at start (§4.3): the newest
-// stamp at or before its start when it is at or after gap_until (none for a Leave); after a
-// recovery (the stamp missing or before gap_until), the instance's current incident.
+// stamp at or before its start when it is at or after gap_until (none for a Leave). Without such a
+// stamp (a recovery's gap, or a transition folded by a previous release, which stamps nothing and
+// maps no instance: #694 review r1 #2), the instance's current incident, else the incident the
+// alert is an active member of.
 func (p *incidentPlacer) incidentOf(rule uuid.UUID, hash [8]byte, start time.Time) (uuid.UUID, bool, error) {
 	rows, err := p.tx.IncidentsAt(p.ctx, []store.EpisodeStart{{Rule: rule, LabelsHash: hash, Start: start}})
 	if err != nil {
@@ -246,8 +254,11 @@ func (p *incidentPlacer) incidentOf(rule uuid.UUID, hash [8]byte, start time.Tim
 	if a.Stamped && (p.gapUntil == nil || !a.StampAt.Before(*p.gapUntil)) {
 		return a.Incident, enters(a.ToState), nil
 	}
-	if p.gapUntil != nil && a.Current != nil {
+	if a.Current != nil {
 		return *a.Current, true, nil
+	}
+	if a.Member != nil {
+		return *a.Member, true, nil
 	}
 	return uuid.UUID{}, false, nil
 }

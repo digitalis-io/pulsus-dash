@@ -416,6 +416,48 @@ func (q *Queries) EpisodesByKeys(ctx context.Context, arg EpisodesByKeysParams) 
 	return items, nil
 }
 
+const firstUnsettledOpen = `-- name: FirstUnsettledOpen :many
+SELECT e.id, coalesce(e.visible_at, e.created_at)::timestamptz AS visible FROM alert_events e
+WHERE e.org_id = $1 AND e.kind = 'transition' AND e.rule_id IS NOT NULL
+  AND e.id > $2::bigint AND e.id <= $3::bigint
+  AND EXISTS (SELECT 1 FROM notify_alerts a WHERE a.org_id = $1 AND a.ends_at IS NULL
+    AND a.alert_key = uuid_send(e.rule_id) || e.labels_hash)
+ORDER BY e.id LIMIT 1
+`
+
+type FirstUnsettledOpenParams struct {
+	OrgID pgtype.UUID
+	G     int64
+	Eb    int64
+}
+
+type FirstUnsettledOpenRow struct {
+	ID      int64
+	Visible pgtype.Timestamptz
+}
+
+// FirstUnsettledOpen is the first transition event in (g, eb], consumed or not, of an alert with an
+// open episode: the cut to an incident route waits for the grouper to settle it (#694 review r1 #1).
+func (q *Queries) FirstUnsettledOpen(ctx context.Context, arg FirstUnsettledOpenParams) ([]FirstUnsettledOpenRow, error) {
+	rows, err := q.db.Query(ctx, firstUnsettledOpen, arg.OrgID, arg.G, arg.Eb)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FirstUnsettledOpenRow
+	for rows.Next() {
+		var i FirstUnsettledOpenRow
+		if err := rows.Scan(&i.ID, &i.Visible); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const firstVisibleAbove = `-- name: FirstVisibleAbove :many
 SELECT id, coalesce(visible_at, created_at)::timestamptz AS visible FROM alert_events
 WHERE org_id = $1 AND consumed_at IS NULL AND id > $2::bigint
@@ -615,22 +657,24 @@ func (q *Queries) IncidentRoute(ctx context.Context, arg IncidentRouteParams) ([
 
 const incidentsAt = `-- name: IncidentsAt :many
 SELECT k.rule_id::uuid AS rule_id, k.labels_hash::bytea AS labels_hash, k.at::timestamptz AS at, t.at AS stamp_at, t.incident_id,
-  coalesce(t.to_state, '')::text AS to_state, i.incident_id AS current
+  coalesce(t.to_state, '')::text AS to_state, i.incident_id AS current,
+  (SELECT m.incident_id FROM incident_alerts m WHERE m.org_id = $1 AND m.rule_id = k.rule_id
+     AND m.labels_hash = k.labels_hash AND m.active ORDER BY m.joined_at DESC LIMIT 1) AS member
 FROM ROWS FROM (
-    unnest($1::uuid[]),
-    unnest($2::bytea[]),
-    unnest($3::timestamptz[])) AS k(rule_id, labels_hash, at)
+    unnest($2::uuid[]),
+    unnest($3::bytea[]),
+    unnest($4::timestamptz[])) AS k(rule_id, labels_hash, at)
 LEFT JOIN LATERAL (SELECT x.at, x.incident_id, x.to_state FROM alert_transitions x
-  WHERE x.org_id = $4 AND x.rule_id = k.rule_id AND x.labels_hash = k.labels_hash AND x.at <= k.at
+  WHERE x.org_id = $1 AND x.rule_id = k.rule_id AND x.labels_hash = k.labels_hash AND x.at <= k.at
     AND x.kind = 'state' AND x.incident_id IS NOT NULL ORDER BY x.at DESC LIMIT 1) t ON true
-LEFT JOIN alert_instances i ON i.org_id = $4 AND i.rule_id = k.rule_id AND i.labels_hash = k.labels_hash
+LEFT JOIN alert_instances i ON i.org_id = $1 AND i.rule_id = k.rule_id AND i.labels_hash = k.labels_hash
 `
 
 type IncidentsAtParams struct {
+	OrgID        pgtype.UUID
 	RuleIds      []pgtype.UUID
 	LabelsHashes [][]byte
 	Ats          []pgtype.Timestamptz
-	OrgID        pgtype.UUID
 }
 
 type IncidentsAtRow struct {
@@ -641,16 +685,18 @@ type IncidentsAtRow struct {
 	IncidentID pgtype.UUID
 	ToState    string
 	Current    pgtype.UUID
+	Member     pgtype.UUID
 }
 
 // IncidentsAt is, per (rule, hash, start), the newest stamped state transition at or before start
-// (its time, incident and state) and the instance's current incident.
+// (its time, incident and state), the instance's current incident, and the incident the alert is
+// an active member of (the grouper's membership, written by every release since #678).
 func (q *Queries) IncidentsAt(ctx context.Context, arg IncidentsAtParams) ([]IncidentsAtRow, error) {
 	rows, err := q.db.Query(ctx, incidentsAt,
+		arg.OrgID,
 		arg.RuleIds,
 		arg.LabelsHashes,
 		arg.Ats,
-		arg.OrgID,
 	)
 	if err != nil {
 		return nil, err
@@ -667,6 +713,7 @@ func (q *Queries) IncidentsAt(ctx context.Context, arg IncidentsAtParams) ([]Inc
 			&i.IncidentID,
 			&i.ToState,
 			&i.Current,
+			&i.Member,
 		); err != nil {
 			return nil, err
 		}
