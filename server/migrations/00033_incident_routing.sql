@@ -4,7 +4,7 @@
 -- alert_transitions, and on that one column), persists the evaluator's frontier beside its
 -- watermark, and the dispatcher records each incident's group key per receiver reference and its
 -- rule fallback groups. Metadata, two new empty tables and one column grant: no backfill and no
--- lock on an existing table's data (T11-012, T11-013). A schema-31 binary reads and writes none of
+-- lock on an existing table's data (T11-012, T11-013). A schema-32 binary reads and writes none of
 -- it. There is no Down section (T11-012); the reverse drops the two tables and the column and
 -- revokes the grant.
 SET LOCAL lock_timeout = '5s';

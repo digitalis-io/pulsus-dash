@@ -1020,11 +1020,12 @@ schema-31 binary serves schema 32: it never reads the table, and an override cal
 entry falls back to the default there (`template_fallback` `exec`). There is no Down section
 (T11-012); the reverse drops the table.
 
-`server/migrations/00031_incident_routing.sql` (#694, T11 §4.5 and §4.13.1,
+## Schema (migration 33)
+
+`server/migrations/00033_incident_routing.sql` (#694, T11 §4.5 and §4.13.1,
 [incident grouping](incidents.md), [routing by incident](alert-routing.md#routing-by-incident))
 is metadata and two new, empty tables: no backfill and no lock on an existing table's data
-(T11-012, T11-013), under a 5 s lock timeout and a 1 min statement timeout. Migration 30 is #666's;
-this one follows it.
+(T11-012, T11-013), under a 5 s lock timeout and a 1 min statement timeout.
 
 | Change | Detail |
 |---|---|
@@ -1039,7 +1040,7 @@ Both tables carry the RLS template. `pulsus_app` holds `SELECT, INSERT` on `inci
 `InsertIncidentRoute`, `InsertRouteFallback`, `MemberFallbacks`, `PruneRouteFallbacks`,
 `IncidentNumber`), the grouper's in `server/queries/incidents.sql` (`StampTransitions`,
 `SetInstanceIncidents`, `ClearInstanceIncidents`, `GrouperFrontier`). `alert_instances.incident_id`
-(migration 9) is now kept current by the grouper. A schema-30 binary serves schema 31: it reads and
+(migration 9) is now kept current by the grouper. A schema-32 binary serves schema 33: it reads and
 writes none of it (`TestIncidentRoutingOldBinary`, `make itest-old-binary`). There is no Down
 section (T11-012); the reverse drops the two tables and the column and revokes the grant.
 

@@ -549,3 +549,59 @@ func TestMigration32(t *testing.T) {
 		})
 	}
 }
+
+// TestMigration33 (T11-002, T11-003, T11-012, #694): incident_routes and incident_route_fallbacks
+// refuse an empty or oversized reference and a labels hash that is not 8 bytes, their RLS is forced
+// with a WITH CHECK that refuses another organisation's row, and the app role may update
+// alert_transitions.incident_id and no other column.
+func TestMigration33(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			db := storetest.NewDB(t, c)
+			seed := func() (core.BootstrapSeed, error) {
+				return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
+					Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
+			}
+			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
+				t.Fatalf("migrate: %v", err)
+			}
+			org := uuid.MustParse(storetest.QueryString(t, db.SuperURL, "SELECT bootstrap_org_id::text FROM install_state"))
+			other := uuid.New()
+			storetest.Exec(t, db.SuperURL, "INSERT INTO orgs (id, slug, name) VALUES ($1, 'other', 'Other')", other)
+			inc := uuid.New()
+			storetest.Exec(t, db.SuperURL, `INSERT INTO incidents (org_id, id, number, title, severity, status, opened_at, last_onset_at, last_activity_at)
+				VALUES ($1, $2, 1, 'I', 'SEV2', 'open', now(), now(), now())`, org, inc)
+			const route = "INSERT INTO incident_routes (org_id, incident_id, ref, group_key, created_at, fencing) VALUES ($1, $2, $3, 'k', now(), 1)"
+			const fallback = `INSERT INTO incident_route_fallbacks (org_id, rule_id, labels_hash, starts_at, ref, group_key, created_at)
+				VALUES ($1, gen_random_uuid(), $2, now(), 'hook', 'k', now())`
+			if code := storetest.OrgExecCode(t, db.AppURL, org, route, org, inc, "hook"); code != "" {
+				t.Errorf("a valid route: %s", code)
+			}
+			if code := storetest.OrgExecCode(t, db.AppURL, org, fallback, org, []byte{1, 2, 3, 4, 5, 6, 7, 8}); code != "" {
+				t.Errorf("a valid fallback: %s", code)
+			}
+			for _, ref := range []string{"", strings.Repeat("r", 201)} {
+				if code := storetest.OrgExecCode(t, db.AppURL, org, route, org, inc, ref); code != "23514" {
+					t.Errorf("ref of %d characters: %q, want the CHECK violation 23514", len(ref), code)
+				}
+			}
+			if code := storetest.OrgExecCode(t, db.AppURL, org, fallback, org, []byte{1, 2, 3}); code != "23514" {
+				t.Errorf("a 3-byte labels hash: %q, want the CHECK violation 23514", code)
+			}
+			if code := storetest.OrgExecCode(t, db.AppURL, org, fallback, other, []byte{1, 2, 3, 4, 5, 6, 7, 8}); code != "42501" {
+				t.Errorf("another organisation's fallback: %q, want the RLS refusal 42501", code)
+			}
+			if got := storetest.QueryString(t, db.SuperURL, `SELECT string_agg((relrowsecurity AND relforcerowsecurity)::text, ' ' ORDER BY relname)
+				FROM pg_class WHERE relname IN ('incident_routes', 'incident_route_fallbacks') AND relkind = 'r'`); got != "true true" {
+				t.Errorf("RLS enabled and forced: %s, want true true", got)
+			}
+			if got := storetest.QueryString(t, db.SuperURL, `SELECT has_column_privilege('pulsus_app', 'public.alert_transitions', 'incident_id', 'UPDATE')::text
+				|| ' ' || has_column_privilege('pulsus_app', 'public.alert_transitions', 'to_state', 'UPDATE')::text
+				|| ' ' || has_table_privilege('pulsus_app', 'public.incident_routes', 'DELETE')::text`); got != "true false false" {
+				t.Errorf("privileges %q, want UPDATE on incident_id only and no DELETE on incident_routes", got)
+			}
+		})
+	}
+}
