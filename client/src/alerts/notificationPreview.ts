@@ -5,7 +5,7 @@
  * request carries the saved rule alone; a backtested firing carries the draft and its title,
  * owner team, severity, labels, annotations and notify.
  */
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { BacktestData } from './core/simulate';
 import type { Figures } from './core/figures';
 import type {
@@ -147,12 +147,19 @@ export interface PreviewRun {
 /** The debounce of a changed request. */
 export const PREVIEW_DEBOUNCE_MS = 400;
 
-/** Runs `req` 400 ms after it last changed (by value); the previous answer stays meanwhile. */
+/**
+ * Runs `req` 400 ms after it last changed (by value); the previous answer stays meanwhile. Only the
+ * current request's answer is ever shown: each request takes a new token, and an answer (or a
+ * failure) of an aborted or superseded one is dropped, also after a null request (review r2).
+ */
 export function useNotificationPreview(req: AlertNotificationPreviewRequest | null): PreviewRun {
   const api = useApi();
   const key = req === null ? null : JSON.stringify(req);
   const [run, setRun] = useState<PreviewRun>({ data: null, loading: false, error: null });
+  const token = useRef(0);
   useEffect(() => {
+    token.current += 1;
+    const mine = token.current;
     if (key === null) {
       // No valid request (no firing, a draft that does not build): nothing is shown (review r1 #4).
       // eslint-disable-next-line react-hooks/set-state-in-effect -- the request went away
@@ -164,13 +171,13 @@ export function useNotificationPreview(req: AlertNotificationPreviewRequest | nu
     setRun((r) => ({ ...r, loading: true }));
     const timer = setTimeout(() => {
       const body = JSON.parse(key) as AlertNotificationPreviewRequest;
+      const current = (): boolean => !ctl.signal.aborted && token.current === mine;
       api.previewNotification(body, ctl.signal).then(
         (data) => {
-          setRun({ data, loading: false, error: null });
+          if (current()) setRun({ data, loading: false, error: null });
         },
         (error: unknown) => {
-          if (ctl.signal.aborted) return;
-          setRun((r) => ({ data: r.data, loading: false, error }));
+          if (current()) setRun((r) => ({ data: r.data, loading: false, error }));
         },
       );
     }, PREVIEW_DEBOUNCE_MS);
