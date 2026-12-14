@@ -45,7 +45,9 @@ The structure is exact: an unknown member is `contact.settings.unknown`, and `su
 `subscription.keys` must be present. The secrets' owner fields are `<uid>.endpoint`, `<uid>.p256dh`
 and `<uid>.auth`. Saving a new endpoint value keeps its ref and gives it a new `rotated_at`, which
 is a new **endpoint version** (see [Gone subscriptions](#gone-subscriptions)). The destination host
-of the [rate limits](alert-delivery.md) is the endpoint's host.
+of the [rate limits](alert-delivery.md) is the endpoint's host: the contact points API records it
+on save, and a worker repairs a missing row from the endpoint secret (`notify.HostSecret`, the
+destination secret's key, `endpoint` here and `url` by default).
 
 ## The VAPID key
 

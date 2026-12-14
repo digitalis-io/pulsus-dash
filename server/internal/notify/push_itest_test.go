@@ -607,3 +607,28 @@ func TestPushTopicPerJob(t *testing.T) {
 		})
 	}
 }
+
+// TestPushHostRepair (#633 §4.6 with #662): with host limits configured, a push integration whose
+// destination host was never recorded is repaired from its endpoint secret (notify.HostKey), not
+// failed, and the host row is written at the contact point's version.
+func TestPushHostRepair(t *testing.T) {
+	t.Parallel()
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			rc := newReceiver(t, status(http.StatusCreated))
+			cp := e.seedPush(t, rc.URL+"/wpush/v2/abc", newPushSub(t))
+			e.start(t, wopts{hostLimits: map[string]notify.RateLimit{"push.example.test": {Count: 100, Interval: time.Minute}}})
+			id, _ := e.enqueuePush(t, cp, pushFixture(), "")
+			waitFor(t, 30*time.Second, "the push job", e.done(t, id))
+			if j := e.job(t, id); j.status != "delivered" || rc.count() != 1 {
+				t.Fatalf("job %+v, %d requests", j, rc.count())
+			}
+			want := notify.URLHost(rc.URL)
+			if got := storetest.QueryString(t, e.tdb.SuperURL, "SELECT host FROM notify_integration_hosts WHERE contact_point_id = $1", cp); got != want {
+				t.Errorf("host row %q, want %q", got, want)
+			}
+		})
+	}
+}

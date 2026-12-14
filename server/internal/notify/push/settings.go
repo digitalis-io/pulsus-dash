@@ -189,6 +189,9 @@ func (n *Notifier) SecretRefs(raw json.RawMessage) (map[string]uuid.UUID, error)
 	return out, nil
 }
 
+// HostSecretKey is the secret whose URL is the destination host: the endpoint (notify.HostSecret).
+func (n *Notifier) HostSecretKey() string { return keyEndpoint }
+
 // HostOf is the destination host (#633, notify.HostOf): the endpoint secret's host, lowercase,
 // without its port; "" without one.
 func (n *Notifier) HostOf(_ json.RawMessage, secrets map[string][]byte) string {

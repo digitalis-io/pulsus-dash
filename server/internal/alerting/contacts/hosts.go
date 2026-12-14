@@ -12,8 +12,9 @@ import (
 )
 
 // destinations are a save's integration hosts (#633 §4.6): the host of each integration whose
-// destination the request writes (a url secret it sets, or an email relay in its settings), and
-// the integrations whose url secret it keeps.
+// destination the request writes (a URL secret it sets, or an email relay in its settings), and
+// the integrations whose URL secret it keeps. The URL secret is the notifier's notify.HostKey
+// (url; the push endpoint, #662).
 type destinations struct {
 	written map[string]string // integration uid → host
 	kept    []string
@@ -23,15 +24,15 @@ type destinations struct {
 // set url slot still holds {"value"}).
 func destinationsOf(p *prepared) destinations {
 	out := destinations{written: map[string]string{}}
-	setURL := map[int]string{}
+	setVal := map[int]map[string]string{} // integration index → set slot pointer → value
 	for _, s := range p.sets {
-		if s.pointer != "/url" {
-			continue
-		}
 		node, _ := pointerGet(p.Integrations[s.idx].Settings, s.pointer)
 		m, _ := node.(map[string]any)
 		v, _ := m["value"].(string)
-		setURL[s.idx] = v
+		if setVal[s.idx] == nil {
+			setVal[s.idx] = map[string]string{}
+		}
+		setVal[s.idx][s.pointer] = v
 	}
 	for i, in := range p.Integrations {
 		nt, ok := notify.Lookup(in.Kind)
@@ -46,13 +47,14 @@ func destinationsOf(p *prepared) destinations {
 		if err != nil {
 			continue
 		}
-		if slices.ContainsFunc(slots, func(s notify.SecretSlot) bool { return s.Key == "url" }) {
-			v, set := setURL[i]
+		key := notify.HostKey(nt)
+		if j := slices.IndexFunc(slots, func(s notify.SecretSlot) bool { return s.Key == key }); j >= 0 {
+			v, set := setVal[i][slots[j].Pointer]
 			switch {
 			case !set:
 				out.kept = append(out.kept, in.UID)
-			case hf.HostOf(nil, map[string][]byte{"url": []byte(v)}) != "":
-				out.written[in.UID] = hf.HostOf(nil, map[string][]byte{"url": []byte(v)})
+			case hf.HostOf(nil, map[string][]byte{key: []byte(v)}) != "":
+				out.written[in.UID] = hf.HostOf(nil, map[string][]byte{key: []byte(v)})
 			}
 			continue
 		}

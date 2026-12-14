@@ -70,6 +70,21 @@ type HostOf interface {
 	HostOf(settings json.RawMessage, secrets map[string][]byte) string
 }
 
+// HostSecret is an optional Notifier method (#662): the secret key whose value is the URL of
+// the destination host, which HostOf reads under that key. Without it the key is "url" (webhook
+// and Slack); the push kind's is its endpoint.
+type HostSecret interface {
+	HostSecretKey() string
+}
+
+// HostKey is the secret key of nt's destination URL (HostSecret, else "url").
+func HostKey(nt Notifier) string {
+	if h, ok := nt.(HostSecret); ok {
+		return h.HostSecretKey()
+	}
+	return "url"
+}
+
 // AlertSelector is an optional Notifier method: the alerts it would send, in its order, after
 // its own maxAlerts, and how many that dropped. The templates render these alerts only.
 type AlertSelector interface {
