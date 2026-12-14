@@ -53,6 +53,84 @@ func (q *Queries) DeleteInstances(ctx context.Context, arg DeleteInstancesParams
 	return items, nil
 }
 
+const insertCarries = `-- name: InsertCarries :exec
+INSERT INTO alert_transition_carries (org_id, rclass, at, id, rule_id, rule_version, labels_hash, reason, state, state_since, flags,
+  data_status, active_at, fired_at, resolved_at, severity, labels, entity_id, tenant_binding_id, acked_by, acked_at, fencing)
+SELECT pulsus_org(), pulsus_rclass('alert_history'), u.at, u.id, u.rule_id, u.rule_version, u.labels_hash, u.reason, u.state,
+  u.state_since, u.flags, u.data_status, u.active_at, u.fired_at, u.resolved_at, u.severity, u.labels::jsonb, i.entity_id, u.binding,
+  CASE WHEN i.flags & 1 <> 0 AND i.acked_episode = i.episode AND i.state IN ('firing', 'nodata', 'error') THEN i.acked_by END,
+  CASE WHEN i.flags & 1 <> 0 AND i.acked_episode = i.episode AND i.state IN ('firing', 'nodata', 'error') THEN i.acked_at END,
+  $1::bigint
+FROM ROWS FROM (
+    unnest($2::timestamptz[]),
+    unnest($3::uuid[]),
+    unnest($4::uuid[]),
+    unnest($5::bigint[]),
+    unnest($6::bytea[]),
+    unnest($7::text[]),
+    unnest($8::text[]),
+    unnest($9::timestamptz[]),
+    unnest($10::smallint[]),
+    unnest($11::text[]),
+    unnest($12::timestamptz[]),
+    unnest($13::timestamptz[]),
+    unnest($14::timestamptz[]),
+    unnest($15::text[]),
+    unnest($16::text[]),
+    unnest($17::uuid[]))
+  AS u(at, id, rule_id, rule_version, labels_hash, reason, state, state_since, flags, data_status, active_at, fired_at, resolved_at,
+       severity, labels, binding)
+JOIN alert_instances i ON i.org_id = pulsus_org() AND i.rule_id = u.rule_id AND i.labels_hash = u.labels_hash
+ON CONFLICT DO NOTHING
+`
+
+type InsertCarriesParams struct {
+	Fencing      int64
+	Ats          []pgtype.Timestamptz
+	Ids          []pgtype.UUID
+	RuleIds      []pgtype.UUID
+	RuleVersions []int64
+	LabelsHashes [][]byte
+	Reasons      []string
+	States       []string
+	StateSinces  []pgtype.Timestamptz
+	Flags        []int16
+	DataStatuses []string
+	ActiveAts    []pgtype.Timestamptz
+	FiredAts     []pgtype.Timestamptz
+	ResolvedAts  []pgtype.Timestamptz
+	Severities   []string
+	Labels       []string
+	Bindings     []pgtype.UUID
+}
+
+// InsertCarries writes the tick's carries (#666 §4.1) after UpsertInstances: it reads the instance
+// row the upsert locked, so an ack in flight waits for the tick (#640 lock order) and the carry
+// copies the episode's effective ack (the bit set, of the current episode, in firing, nodata or
+// error), and the instance's entity id. A replayed tick inserts nothing.
+func (q *Queries) InsertCarries(ctx context.Context, arg InsertCarriesParams) error {
+	_, err := q.db.Exec(ctx, insertCarries,
+		arg.Fencing,
+		arg.Ats,
+		arg.Ids,
+		arg.RuleIds,
+		arg.RuleVersions,
+		arg.LabelsHashes,
+		arg.Reasons,
+		arg.States,
+		arg.StateSinces,
+		arg.Flags,
+		arg.DataStatuses,
+		arg.ActiveAts,
+		arg.FiredAts,
+		arg.ResolvedAts,
+		arg.Severities,
+		arg.Labels,
+		arg.Bindings,
+	)
+	return err
+}
+
 const insertEvents = `-- name: InsertEvents :many
 INSERT INTO alert_events (org_id, rule_id, labels_hash, kind, idem_key, fencing, body)
 SELECT pulsus_org(), u.rule_id, u.labels_hash, u.kind, u.idem_key, $1::bigint, u.body::jsonb
@@ -106,11 +184,12 @@ func (q *Queries) InsertEvents(ctx context.Context, arg InsertEventsParams) ([]i
 
 const insertTransitions = `-- name: InsertTransitions :exec
 INSERT INTO alert_transitions (org_id, rclass, at, id, rule_id, rule_version, labels_hash, kind, from_state, to_state,
-  from_since, flags_before, flags_after, active_at, value, threshold, severity, tenant_binding_id, labels, fencing, data_status)
+  from_since, flags_before, flags_after, active_at, value, threshold, severity, tenant_binding_id, labels, fencing, data_status,
+  state_since, fired_at, resolved_at, entity_id)
 SELECT pulsus_org(), pulsus_rclass('alert_history'), u.at, u.id, u.rule_id, u.rule_version, u.labels_hash, u.kind, u.from_state, u.to_state,
   u.from_since, u.flags_before, u.flags_after, u.active_at, CASE WHEN u.has_value THEN u.value END,
   CASE WHEN u.has_threshold THEN u.threshold END, u.severity, u.binding, u.labels::jsonb,
-  $1::bigint, u.data_status
+  $1::bigint, u.data_status, u.state_since, u.fired_at, u.resolved_at, i.entity_id
 FROM ROWS FROM (
     unnest($2::timestamptz[]),
     unnest($3::uuid[]),
@@ -131,9 +210,13 @@ FROM ROWS FROM (
     unnest($18::text[]),
     unnest($19::uuid[]),
     unnest($20::text[]),
-    unnest($21::text[]))
+    unnest($21::text[]),
+    unnest($22::timestamptz[]),
+    unnest($23::timestamptz[]),
+    unnest($24::timestamptz[]))
   AS u(at, id, rule_id, rule_version, labels_hash, kind, from_state, to_state, from_since, flags_before, flags_after,
-       active_at, value, has_value, threshold, has_threshold, severity, binding, labels, data_status)
+       active_at, value, has_value, threshold, has_threshold, severity, binding, labels, data_status, state_since, fired_at, resolved_at)
+LEFT JOIN alert_instances i ON i.org_id = pulsus_org() AND i.rule_id = u.rule_id AND i.labels_hash = u.labels_hash
 ON CONFLICT DO NOTHING
 `
 
@@ -159,8 +242,14 @@ type InsertTransitionsParams struct {
 	Bindings      []pgtype.UUID
 	Labels        []string
 	DataStatuses  []string
+	StateSinces   []pgtype.Timestamptz
+	FiredAts      []pgtype.Timestamptz
+	ResolvedAts   []pgtype.Timestamptz
 }
 
+// InsertTransitions writes the evaluator's rows with the tick's timers (state_since, fired_at,
+// resolved_at as the tick upserts them, #666) and the instance's entity (its row, upserted or
+// not yet deleted by the tick; #666 review r1 #3).
 func (q *Queries) InsertTransitions(ctx context.Context, arg InsertTransitionsParams) error {
 	_, err := q.db.Exec(ctx, insertTransitions,
 		arg.Fencing,
@@ -184,6 +273,9 @@ func (q *Queries) InsertTransitions(ctx context.Context, arg InsertTransitionsPa
 		arg.Bindings,
 		arg.Labels,
 		arg.DataStatuses,
+		arg.StateSinces,
+		arg.FiredAts,
+		arg.ResolvedAts,
 	)
 	return err
 }
@@ -234,6 +326,23 @@ func (q *Queries) MarkEvaluated(ctx context.Context, arg MarkEvaluatedParams) ([
 		return nil, err
 	}
 	return items, nil
+}
+
+const recordReplayHours = `-- name: RecordReplayHours :exec
+WITH h AS (
+  INSERT INTO alert_replay_hours (org_id, hour)
+  SELECT pulsus_org(), x FROM unnest($1::timestamptz[]) AS x
+  ON CONFLICT DO NOTHING)
+INSERT INTO alert_replay_coverage (org_id, since)
+SELECT pulsus_org(), min(x) FROM unnest($1::timestamptz[]) AS x HAVING count(*) > 0
+ON CONFLICT DO NOTHING
+`
+
+// RecordReplayHours records the hours the leader evaluated in (#666 §4.1) and, the first time, the
+// organisation's coverage start (its earliest such hour; never moved afterwards).
+func (q *Queries) RecordReplayHours(ctx context.Context, hours []pgtype.Timestamptz) error {
+	_, err := q.db.Exec(ctx, recordReplayHours, hours)
+	return err
 }
 
 const ruleEvalMarks = `-- name: RuleEvalMarks :many
@@ -405,8 +514,6 @@ type SettlePauseSpansParams struct {
 	Ats []pgtype.Timestamptz
 }
 
-// UpsertInstances writes the leader's columns; it never writes acked_by, acked_at, incident_id or
-// entity_id, and keeps the API's ack bit (T16 §4.3). flap_ring comes as a JSON array of unix ms.
 // SettlePauseSpans (#616) settles each given rule's resumed, unsettled pause spans at its tick: the
 // tick ran unpaused after the resume and left no instance Paused or awaiting damping confirmation.
 func (q *Queries) SettlePauseSpans(ctx context.Context, arg SettlePauseSpansParams) error {
@@ -433,11 +540,11 @@ func (q *Queries) StampEventsVisible(ctx context.Context, arg StampEventsVisible
 
 const upsertInstances = `-- name: UpsertInstances :exec
 INSERT INTO alert_instances (org_id, rule_id, labels_hash, labels, series_labels, is_placeholder, state, state_since, active_at,
-  last_eval_at, last_value, fired_at, resolved_at, flags, flap_ring, fencing, eval_state, history_since, idle_since)
+  last_eval_at, last_value, fired_at, resolved_at, flags, flap_ring, fencing, eval_state, history_since, idle_since, history_version, carry_since)
 SELECT pulsus_org(), u.rule_id, u.labels_hash, u.labels::jsonb, u.series_labels::jsonb, u.is_placeholder, u.state, u.state_since, u.active_at,
   u.last_eval_at, CASE WHEN u.has_value THEN u.last_value END, u.fired_at, u.resolved_at, u.flags,
   ARRAY(SELECT to_timestamp(x::bigint / 1000.0) FROM jsonb_array_elements_text(u.flap_ring::jsonb) AS x),
-  $1::bigint, u.eval_state::jsonb, u.history_since, u.idle_since
+  $1::bigint, u.eval_state::jsonb, u.history_since, u.idle_since, nullif(u.history_version, 0), u.carry_since
 FROM ROWS FROM (
     unnest($2::uuid[]),
     unnest($3::bytea[]),
@@ -456,40 +563,48 @@ FROM ROWS FROM (
     unnest($16::text[]),
     unnest($17::text[]),
     unnest($18::timestamptz[]),
-    unnest($19::timestamptz[]))
+    unnest($19::timestamptz[]),
+    unnest($20::bigint[]),
+    unnest($21::timestamptz[]))
   AS u(rule_id, labels_hash, labels, series_labels, is_placeholder, state, state_since, active_at, last_eval_at, last_value, has_value,
-       fired_at, resolved_at, flags, flap_ring, eval_state, history_since, idle_since)
+       fired_at, resolved_at, flags, flap_ring, eval_state, history_since, idle_since, history_version, carry_since)
 ON CONFLICT (org_id, rule_id, labels_hash) DO UPDATE SET labels = EXCLUDED.labels,
   series_labels = EXCLUDED.series_labels, is_placeholder = EXCLUDED.is_placeholder,
   state = EXCLUDED.state, state_since = EXCLUDED.state_since, active_at = EXCLUDED.active_at,
   last_eval_at = EXCLUDED.last_eval_at, last_value = EXCLUDED.last_value, fired_at = EXCLUDED.fired_at,
   resolved_at = EXCLUDED.resolved_at, flags = (alert_instances.flags & 1) | EXCLUDED.flags,
   flap_ring = EXCLUDED.flap_ring, fencing = EXCLUDED.fencing, eval_state = EXCLUDED.eval_state,
-  history_since = EXCLUDED.history_since, idle_since = EXCLUDED.idle_since
+  history_since = EXCLUDED.history_since, idle_since = EXCLUDED.idle_since, history_version = EXCLUDED.history_version,
+  carry_since = EXCLUDED.carry_since
 `
 
 type UpsertInstancesParams struct {
-	Fencing       int64
-	RuleIds       []pgtype.UUID
-	LabelsHashes  [][]byte
-	Labels        []string
-	SeriesLabels  []string
-	Placeholders  []bool
-	States        []string
-	StateSinces   []pgtype.Timestamptz
-	ActiveAts     []pgtype.Timestamptz
-	LastEvalAts   []pgtype.Timestamptz
-	LastValues    []float64
-	HasValues     []bool
-	FiredAts      []pgtype.Timestamptz
-	ResolvedAts   []pgtype.Timestamptz
-	Flags         []int16
-	FlapRings     []string
-	EvalStates    []string
-	HistorySinces []pgtype.Timestamptz
-	IdleSinces    []pgtype.Timestamptz
+	Fencing         int64
+	RuleIds         []pgtype.UUID
+	LabelsHashes    [][]byte
+	Labels          []string
+	SeriesLabels    []string
+	Placeholders    []bool
+	States          []string
+	StateSinces     []pgtype.Timestamptz
+	ActiveAts       []pgtype.Timestamptz
+	LastEvalAts     []pgtype.Timestamptz
+	LastValues      []float64
+	HasValues       []bool
+	FiredAts        []pgtype.Timestamptz
+	ResolvedAts     []pgtype.Timestamptz
+	Flags           []int16
+	FlapRings       []string
+	EvalStates      []string
+	HistorySinces   []pgtype.Timestamptz
+	IdleSinces      []pgtype.Timestamptz
+	HistoryVersions []int64
+	CarrySinces     []pgtype.Timestamptz
 }
 
+// UpsertInstances writes the leader's columns; it never writes acked_by, acked_at, incident_id or
+// entity_id, and keeps the API's ack bit (T16 §4.3). flap_ring comes as a JSON array of unix ms;
+// a history_version of 0 is NULL (#666).
 func (q *Queries) UpsertInstances(ctx context.Context, arg UpsertInstancesParams) error {
 	_, err := q.db.Exec(ctx, upsertInstances,
 		arg.Fencing,
@@ -511,6 +626,8 @@ func (q *Queries) UpsertInstances(ctx context.Context, arg UpsertInstancesParams
 		arg.EvalStates,
 		arg.HistorySinces,
 		arg.IdleSinces,
+		arg.HistoryVersions,
+		arg.CarrySinces,
 	)
 	return err
 }

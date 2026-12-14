@@ -217,3 +217,104 @@ ON CONFLICT DO NOTHING;
 
 -- name: SetStatementTimeout :exec
 SELECT set_config('statement_timeout', sqlc.arg(timeout)::text, true);
+
+-- The state at a past time (#666, T11 §5.3, T16 §4.15). Each runs in the read's organisation-bound
+-- READ ONLY snapshot; the window scan (stateAtWindowSQL, internal/store/stateat.go) is streamed.
+
+-- RulesAt lists the organisation's rules created at or before t and not deleted at t (all, or the
+-- given uids), with their creation (version 1's time) and the owner team and severity of their head
+-- at t (the newest version created at or before t). A rule is deleted at t when its deleted_at is
+-- at or before t, or a recorded past deletion covers t (#666 review r1 #1); unresolved is a rule
+-- restored more often (eval_epoch) than its recorded deletions, whose head version is newer than t:
+-- a restore before which its deletions are unknown. Metadata only: no spec leaves the database.
+-- name: RulesAt :many
+SELECT r.id, r.uid, c.created_at, coalesce(h.spec->>'ownerTeam', '')::text AS owner_team,
+       coalesce(h.spec->>'severity', '')::text AS severity,
+       (r.eval_epoch > (SELECT count(*) FROM alert_rule_deletions d WHERE d.org_id = r.org_id AND d.rule_id = r.id)
+        AND (SELECT v.created_at FROM alert_rule_versions v WHERE v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version)
+            > sqlc.arg(t)::timestamptz)::boolean AS unresolved
+FROM alert_rules r
+CROSS JOIN LATERAL (SELECT v.created_at FROM alert_rule_versions v
+                    WHERE v.org_id = r.org_id AND v.rule_id = r.id ORDER BY v.version LIMIT 1) c
+CROSS JOIN LATERAL (SELECT v.spec FROM alert_rule_versions v
+                    WHERE v.org_id = r.org_id AND v.rule_id = r.id AND v.created_at <= sqlc.arg(t)::timestamptz
+                    ORDER BY v.version DESC LIMIT 1) h
+WHERE r.org_id = sqlc.arg(org_id) AND c.created_at <= sqlc.arg(t)::timestamptz
+  AND (r.deleted_at IS NULL OR r.deleted_at > sqlc.arg(t)::timestamptz)
+  AND NOT EXISTS (SELECT 1 FROM alert_rule_deletions d WHERE d.org_id = r.org_id AND d.rule_id = r.id
+                  AND d.deleted_at <= sqlc.arg(t)::timestamptz AND d.restored_at > sqlc.arg(t)::timestamptz)
+  AND (cardinality(sqlc.arg(uids)::text[]) = 0 OR r.uid = ANY(sqlc.arg(uids)::text[]))
+ORDER BY r.id;
+
+-- ReplayCoverage is the organisation's coverage start (NULL: none recorded) and the longest run of
+-- [lo, t], in seconds, that no recorded hour covers (an hour row covers [hour, hour + 1 h); the
+-- edges lo and t count). At most 49 hour rows are read.
+-- name: ReplayCoverage :one
+WITH h AS (
+  SELECT greatest(x.hour, sqlc.arg(lo)::timestamptz) AS s, least(x.hour + interval '1 hour', sqlc.arg(t)::timestamptz) AS e
+  FROM alert_replay_hours x
+  WHERE x.org_id = sqlc.arg(org_id) AND x.hour > sqlc.arg(lo)::timestamptz - interval '1 hour' AND x.hour <= sqlc.arg(t)::timestamptz),
+g AS (
+  SELECT h.s - lag(h.e, 1, sqlc.arg(lo)::timestamptz) OVER (ORDER BY h.s) AS gap FROM h
+  UNION ALL
+  SELECT sqlc.arg(t)::timestamptz - coalesce((SELECT max(h.e) FROM h), sqlc.arg(lo)::timestamptz))
+SELECT (SELECT c.since FROM alert_replay_coverage c WHERE c.org_id = sqlc.arg(org_id)) AS since,
+       extract(epoch FROM coalesce(max(g.gap), interval '0'))::float8 AS longest_s
+FROM g;
+
+-- RuleEvalGaps reports whether any of the given rules has a run longer than max_gap_s seconds in
+-- [greatest(lo, its creation), t] without an evaluated hour of rule_eval_stats (a row covers
+-- [hour, hour + 1 h)): a rule not evaluated then (deleted and restored, stuck, or evaluated more
+-- rarely). At most 49 stats rows are read per rule.
+-- name: RuleEvalGaps :one
+WITH w AS (
+  SELECT v.rule_id, greatest(sqlc.arg(lo)::timestamptz, min(v.created_at)) AS lo
+  FROM alert_rule_versions v
+  WHERE v.org_id = sqlc.arg(org_id) AND v.rule_id = ANY(sqlc.arg(ids)::uuid[])
+  GROUP BY v.rule_id),
+h AS (
+  SELECT s.rule_id, greatest(s.hour, w.lo) AS s, least(s.hour + interval '1 hour', sqlc.arg(t)::timestamptz) AS e, w.lo
+  FROM rule_eval_stats s JOIN w ON w.rule_id = s.rule_id
+  WHERE s.org_id = sqlc.arg(org_id) AND s.rule_id = ANY(sqlc.arg(ids)::uuid[]) AND s.evals > 0
+    AND s.hour >= date_trunc('hour', sqlc.arg(lo)::timestamptz, 'UTC') AND s.hour <= sqlc.arg(t)::timestamptz
+    AND s.hour + interval '1 hour' > w.lo),
+g AS (
+  SELECT h.s - lag(h.e, 1, h.lo) OVER (PARTITION BY h.rule_id ORDER BY h.s) AS gap FROM h
+  UNION ALL
+  SELECT sqlc.arg(t)::timestamptz - coalesce((SELECT max(h.e) FROM h WHERE h.rule_id = w.rule_id), w.lo) FROM w)
+SELECT coalesce(bool_or(g.gap > make_interval(secs => sqlc.arg(max_gap_s)::float8)), false)::boolean AS gap FROM g;
+
+-- StateAtOpening reads the opening rows the window scan chose, by (src, rule, labels_hash, at, id):
+-- an evaluator transition (src 0) or a carry (src 1), in (rule, labels_hash) order.
+-- name: StateAtOpening :many
+SELECT u.src::int AS src, u.rule_id::uuid AS rule_id, u.labels_hash::bytea AS labels_hash, o.state::text AS state,
+       coalesce(o.from_state, '')::text AS from_state, o.flags::smallint AS flags, o.data_status::text AS data_status,
+       o.state_since::timestamptz AS state_since, o.active_at::timestamptz AS active_at, o.fired_at::timestamptz AS fired_at,
+       o.resolved_at::timestamptz AS resolved_at, o.labels::jsonb AS labels, o.entity_id::uuid AS entity_id
+FROM ROWS FROM (
+    unnest(sqlc.arg(srcs)::int[]),
+    unnest(sqlc.arg(rule_ids)::uuid[]),
+    unnest(sqlc.arg(hashes)::bytea[]),
+    unnest(sqlc.arg(ats)::timestamptz[]),
+    unnest(sqlc.arg(ids)::uuid[])) AS u(src, rule_id, labels_hash, at, id)
+CROSS JOIN LATERAL (
+  SELECT t.to_state AS state, t.from_state, t.flags_after AS flags, t.data_status, t.state_since, t.active_at, t.fired_at,
+         t.resolved_at, t.labels, t.entity_id
+  FROM alert_transitions t
+  WHERE u.src = 0 AND t.org_id = sqlc.arg(org_id) AND t.rule_id = u.rule_id AND t.at = u.at AND t.id = u.id
+  UNION ALL
+  SELECT c.state, NULL::text, c.flags, c.data_status, c.state_since, c.active_at, c.fired_at, c.resolved_at, c.labels, c.entity_id
+  FROM alert_transition_carries c
+  WHERE u.src = 1 AND c.org_id = sqlc.arg(org_id) AND c.rule_id = u.rule_id AND c.at = u.at AND c.id = u.id) o
+ORDER BY u.rule_id, u.labels_hash;
+
+-- PruneReplayHours deletes the organisation's recorded hours older than its alert history floor
+-- less 3 days (#666): no read reaches them. The coverage start is kept.
+-- name: PruneReplayHours :execrows
+DELETE FROM alert_replay_hours WHERE org_id = sqlc.arg(org_id) AND hour < pulsus_floor('alert_history') - interval '3 days';
+
+-- StateAtFloor is the oldest time whose history a state-at read can prove (#666): the later of the
+-- alert history floor (the rows) and the evaluation health floor (the evaluated hours the read
+-- checks); NULL when neither is bound.
+-- name: StateAtFloor :one
+SELECT greatest(pulsus_floor('alert_history'), pulsus_floor('eval_health'))::timestamptz AS floor;

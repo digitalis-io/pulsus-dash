@@ -42,7 +42,7 @@ type RetentionDomainSpec struct {
 // (TestRetentionDomainsMatchSQL).
 var RetentionDomains = []RetentionDomainSpec{
 	{Domain: RetentionAlertHistory, Unit: RetentionMonth, Classes: []int64{3, 6, 13, 25, 37}, Default: 13,
-		Tables: []string{"alert_transitions", "notification_deliveries", "notification_jobs"}},
+		Tables: []string{"alert_transitions", "alert_transition_carries", "notification_deliveries", "notification_jobs"}},
 	{Domain: RetentionEvalHealth, Unit: RetentionDay, Classes: []int64{30, 90}, Default: 30,
 		Tables: []string{"rule_eval_stats"}},
 }

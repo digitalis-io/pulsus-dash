@@ -516,6 +516,8 @@ func TestHistoryPermissionDeclared(t *testing.T) {
 		"getAlertRuleHistory":    "/api/dash/v1/alerting/rules/{uid}/history",
 		"listAlertNotifications": "/api/dash/v1/alerting/rules/{uid}/notifications",
 		"listJobAttempts":        "/api/dash/v1/alerting/jobs/{job}/attempts",
+		// The state at a past time (#666 §3.2).
+		"getAlertStateAt": "/api/dash/v1/alerting/state-at",
 		// The push's compact link (#630 §3.3): a rule read.
 		"openAlertLink": "/a/{uid}/{fp}/{win}",
 	}

@@ -866,6 +866,21 @@ paths:
         '403': { description: A restricted data scope, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: Unknown job, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'hint.reason redaction_policy_failed, secret_store_unconfigured, query_timeout or store_unavailable', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/state-at:
+    get:
+      operationId: getAlertStateAt
+      tags: [alerting]
+      description: 'The state of the organisation''s alert instances at a past time t (#666, ALR-021, T16 §4.15): the non-normal instances of the rules created by t and not deleted at t (all, or the named ones) that the caller may read, each rule authorised as its head was at t (T16-036). Each row is read from the opening row of its interval (the evaluator''s row or carry at or before t) within [t − 48 h, t]: state, since, timers, flags, data status and labels as of t, severity the rule head''s at t, the ack of its episode; no value and no lastEvalAt. Rows in (rule id, labels hash) order, streamed in pages of 1 000 with Cache-Control no-store; a failure after the first byte aborts the connection. A uid unknown, not visible at t or not readable adds no row. Hand-written handler; excluded from server generation.'
+      x-permission: alert.rule.read
+      parameters:
+        - { name: t, in: query, required: true, description: 'The time, ms since the epoch; at most now + 1 min', schema: { $ref: '#/components/schemas/EpochMs' } }
+        - { name: rule, in: query, required: false, description: A rule uid; repeatable up to 50, schema: { type: array, maxItems: 50, items: { type: string, pattern: '^[a-z0-9-]{1,40}$' } }, style: form, explode: true }
+      responses:
+        '200': { description: The instances at t, headers: { Cache-Control: { description: no-store, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/AlertStateAt' } } } }
+        '400': { description: 't absent, repeated, not epoch ms or after now + 1 min (alerts.query.t.invalid); over 50 rule or a uid off its pattern (alerts.query.rule.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'A restricted data scope (scope_denied, hint.reason scope.restricted)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '422': { description: 'alerts.stateAt.outOfRetention (/t, hint.oldest: the oldest time answerable, ms): t − 48 h is before the alert history or evaluation health floor; alerts.stateAt.incomplete (/t, hint.reason beforeCoverage, evaluatorGap, ruleGap or olderRelease): the stored history cannot prove the state at t; alerts.stateAt.tooBroad (/rule, too_broad): the readable rules have over 1 000 000 rows in the window', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'hint.reason query_timeout, store_unavailable, secret_store_unconfigured or redaction_policy_failed (also an authoriser failure)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /a/{uid}/{fp}/{win}:
     get:
       operationId: openAlertLink
@@ -2544,6 +2559,14 @@ components:
         ackedBy: { type: string, format: uuid }
         ackedAt: { $ref: '#/components/schemas/EpochMs' }
         labels: { type: object, additionalProperties: { type: string } }
+    AlertStateAt:
+      type: object
+      additionalProperties: false
+      description: 'The state of the alert instances at t (#666): feed rows as of t, without value and lastEvalAt.'
+      required: [t, rows]
+      properties:
+        t: { $ref: '#/components/schemas/EpochMs' }
+        rows: { type: array, items: { $ref: '#/components/schemas/AlertFeedRow' } }
     AlertFeedRowRef:
       type: object
       additionalProperties: false

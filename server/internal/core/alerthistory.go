@@ -232,7 +232,65 @@ type AlertHistory interface {
 	Transitions(ctx context.Context, rc *RequestCtx, q HistoryQuery) (TransitionPage, error)
 	Notifications(ctx context.Context, rc *RequestCtx, q HistoryQuery) (NotificationPage, error)
 	Attempts(ctx context.Context, rc *RequestCtx, job uuid.UUID, cursor string, limit int) (AttemptPage, error)
+	// StateAt is the state of the organisation's alert instances at a past time (#666, ALR-021):
+	// the non-normal instances of the rules visible and authorised at q.T, as the evaluator's
+	// history shows them. Errors: *StateAtRange, *StateAtIncomplete, ErrStateAtTooBroad,
+	// ErrScopeDenied, *HistoryUnavailable or a store error.
+	StateAt(ctx context.Context, rc *RequestCtx, q StateAtQuery) (StateAtResult, error)
 }
+
+// The state-at bounds (#666 §3.1): a carry is due CarryAfter after the episode start or the last
+// carry; the read scans [T − StateAtLookback, T] and refuses a window with a run longer than
+// StateAtMaxGap without the leader's or a requested rule's evaluation.
+const (
+	CarryAfter      = 24 * time.Hour
+	StateAtLookback = 48 * time.Hour
+	StateAtMaxGap   = 21 * time.Hour
+)
+
+// The reasons of a StateAtIncomplete (422 alerts.stateAt.incomplete hint.reason).
+const (
+	StateAtBeforeCoverage = "beforeCoverage"
+	StateAtEvaluatorGap   = "evaluatorGap"
+	StateAtRuleGap        = "ruleGap"
+	StateAtOlderRelease   = "olderRelease"
+)
+
+// StateAtQuery is GET /alerting/state-at: the time and the rule uids (at most 50; none = every
+// rule visible at T). ReadCheck is required: it is asked about each rule as its head was at T
+// (the owner team of that version); nil reads nothing.
+type StateAtQuery struct {
+	T         time.Time
+	Rules     []string
+	ReadCheck RuleReadFilter
+}
+
+// StateAtRange is a time whose lookback starts before the organisation's alert history floor (422
+// alerts.stateAt.outOfRetention): Oldest is the oldest time that can be answered now.
+type StateAtRange struct{ Oldest time.Time }
+
+func (e *StateAtRange) Error() string {
+	return "history: state-at before the retained history (oldest " + e.Oldest.UTC().Format(time.RFC3339) + ")"
+}
+
+// StateAtIncomplete is a time whose state the stored history cannot prove (422
+// alerts.stateAt.incomplete): Reason is one of the StateAt* reasons.
+type StateAtIncomplete struct{ Reason string }
+
+func (e *StateAtIncomplete) Error() string { return "history: state-at incomplete: " + e.Reason }
+
+// ErrStateAtTooBroad is a window scan of the authorised rules over its row cap (422
+// alerts.stateAt.tooBroad).
+var ErrStateAtTooBroad = errors.New("history: state-at scan over the row cap")
+
+// StateAtPage is one page of state-at rows, prepared in the read's transaction and encoded after
+// its commit, on workers goroutines (history.Prepared).
+type StateAtPage interface {
+	Encode(ctx context.Context, workers int) ([]json.RawMessage, error)
+}
+
+// StateAtResult is the pages of a state-at read, in (rule id, labels_hash) order.
+type StateAtResult struct{ Pages []StateAtPage }
 
 // ErrAckNotActive is an ack of an instance that is not firing, nodata or error (409
 // alerts.ack.notActive).

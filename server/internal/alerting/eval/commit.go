@@ -80,20 +80,30 @@ func nextChunk(queue []*result) (chunk, rest []*result) {
 // writeChunk writes one chunk in one fenced transaction and applies it on success.
 func (e *Evaluator) writeChunk(ctx context.Context, t *term, w writer, chunk []*result) error {
 	b := core.EvalBatch{Fencing: t.fence.Token}
+	org := chunk[0].j.rule.Org
+	recorded := t.replayHours[org]
 	for _, r := range chunk {
 		b.Marks = append(b.Marks, r.b.Marks...)
 		b.Upserts = append(b.Upserts, r.b.Upserts...)
 		b.Deletes = append(b.Deletes, r.b.Deletes...)
 		b.Transitions = append(b.Transitions, r.b.Transitions...)
+		b.Carries = append(b.Carries, r.b.Carries...)
 		b.Events = append(b.Events, r.b.Events...)
 		b.Stats = append(b.Stats, r.b.Stats...)
+		// The replay hours (#666 §4.1): the hours of the chunk's ticks this term has not recorded;
+		// the store records those of the marks that move.
+		for _, m := range r.b.Marks {
+			if h := m.At.UTC().Truncate(time.Hour); !recorded[h] && !slices.ContainsFunc(b.ReplayHours, h.Equal) {
+				b.ReplayHours = append(b.ReplayHours, h)
+			}
+		}
 	}
 	deleted := map[core.InstanceKey]bool{}
 	// moved are the rules whose mark some run of the transaction moved (a batch the writer commits
 	// twice moves them in the first only).
 	moved := map[uuid.UUID]bool{}
 	txStart := time.Now()
-	err := w.Write(ctx, chunk[0].j.rule.Org, func(ctx context.Context, tx evalTx) error {
+	err := w.Write(ctx, org, func(ctx context.Context, tx evalTx) error {
 		keys, events, stale, err := tx.WriteEvalBatch(ctx, b)
 		for _, k := range keys {
 			deleted[k] = true
@@ -131,6 +141,17 @@ func (e *Evaluator) writeChunk(ctx context.Context, t *term, w writer, chunk []*
 	}
 	t.commitFailing = false
 	committed := e.o.Clock()
+	for _, m := range b.Marks {
+		if moved[m.Rule] {
+			if t.replayHours == nil {
+				t.replayHours = map[core.OrgID]map[time.Time]bool{}
+			}
+			if t.replayHours[org] == nil {
+				t.replayHours[org] = map[time.Time]bool{}
+			}
+			t.replayHours[org][m.At.UTC().Truncate(time.Hour)] = true
+		}
+	}
 	for _, r := range chunk {
 		id := r.j.rule.ID
 		if !moved[id] {

@@ -1079,6 +1079,36 @@ Pages are cut by an opaque `nextCursor`: follow it until there is none (a page c
 label filter matches few alerts). After a pause, an alert shows **paused** from the rule's next
 evaluation; after a resume, the first evaluation decides its state again.
 
+### The state at a past time
+
+`GET /api/dash/v1/alerting/state-at?t=<ms>` answers which alerts were open at a moment in the past
+and how they looked then: every alert that was not **normal** at `t`, with its state and since
+when, its timers, flags, data status and labels as they were, and whether it was acked then and by
+whom. Add `rule=<uid>` (up to 50) to look at some rules only. The answer needs `alert.rule.read`.
+The replay view in the app is not built yet.
+
+Some things are as of `t` and some are not:
+
+- **As they were.** The state, since when, the timers, the flags, the data status, the labels and
+  the ack are read from what the evaluator wrote at or before `t`. A rule deleted after `t` still
+  shows; a rule created after `t`, or deleted before it, does not.
+- **The rule as it was.** The severity is the rule's at `t`, and you see a rule only if you could
+  read it as it was at `t` (its team then).
+- **Not shown.** The value and the last evaluation are not kept for every tick, so a past state has
+  none.
+
+**Why a moment can be refused.** Replay never guesses. When the stored history cannot show a
+moment for certain, the answer is `422` with a reason, and nothing else:
+
+| Reason | What it means |
+|---|---|
+| `alerts.stateAt.outOfRetention` | The moment is older than the history kept allows: the alert history (13 months by default) and the evaluation health (30 days by default, 90 days with that choice). `hint.oldest` is the oldest moment you can ask for now. |
+| `beforeCoverage` | The moment is less than 48 hours after this version started recording what replay needs (after the upgrade, or for a new organisation). |
+| `evaluatorGap` | Alerting did not evaluate for more than 21 hours around that moment (an outage, or an older version leading). |
+| `ruleGap` | A rule you asked about was not evaluated for more than 21 hours around that moment: it was deleted and restored, it was stuck, or it runs less often than about every 21 hours. Leave it out with `rule=` to see the others. |
+| `olderRelease` | An alert's state then was written by an older version, which did not record everything replay needs. A day after the upgrade, every open alert has been recorded again. |
+| `alerts.stateAt.tooBroad` | The rules have too many history rows around that moment; name fewer rules. |
+
 ### Acknowledging an alert
 
 Acknowledging says "someone is on it". `POST …/rules/{uid}/instances/{instance}/ack` acks one
@@ -1397,7 +1427,7 @@ here.
 | Inhibition, the policy's used-by view and import, the policy editor screen | coming, [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
 | Alert state and history API: current alerts, history with its summary, what was sent per alert, attempts; the rule list's state and last evaluation | available ([alert state and history](#alert-state-and-history)) |
 | Acknowledgement per episode, the live alert feed (API) and MTTA | available ([acknowledging an alert](#acknowledging-an-alert)) |
-| Historical replay (the state of every alert at a past time) | coming, [#666](https://github.com/digitalis-io/pulsus-dash/issues/666) |
+| Historical replay: the state of every alert at a past time (API) | available ([the state at a past time](#the-state-at-a-past-time)); the replay view in the app is coming |
 | History views in the app (rule history, per-instance grid, transition explorer) | coming, [#13](https://github.com/digitalis-io/pulsus-dash/issues/13) |
 | Evaluation watchdog and pipeline meta-alerts to the fallback contact point | available ([when alerting itself fails](#when-alerting-itself-fails)) |
 | Heartbeat (dead-man's switch), per organisation and for the deployment | available ([the heartbeat](#the-heartbeat-a-dead-mans-switch)) |

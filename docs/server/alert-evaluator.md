@@ -5,8 +5,8 @@ process keeps a warm cache of compiled rules. While a process leads, its work pa
 rule's due tick on a grid in Postgres time and hands the tick to a bounded worker pool. A worker
 asks the `QuerySource` for the rule's answer and steps every instance through the
 [evaluator core](alert-core.md). The pass then commits finished rule ticks in fenced transactions:
-instance state, transitions, outbox events, the rule's last evaluated tick and its evaluation
-stats. Memory moves on only after a commit, so a new leader carries on from what is in Postgres.
+instance state, transitions, carries, outbox events, the rule's last evaluated tick, its
+evaluation stats and the replay hours. Memory moves on only after a commit, so a new leader carries on from what is in Postgres.
 
 In production `serve`, the `QuerySource` is the [alert query source](alert-query-source.md). It
 plans each rule's PromQL or LogQL query as a panel does and sends it in PulsusDB's alerting lane.
@@ -14,7 +14,7 @@ The tests use `evaltest.FakeSource`.
 
 Design: [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md) §3 to §7;
 [T16](../../designs/technical/T16-alert-evaluator.md) §4.2, §4.3, T16-006, T16-007, T16-011,
-T16-029, T16-030 and T16-037; [T11](../../designs/technical/T11-postgres-schema.md) §4.6, §4.13.1,
+T16-029, T16-030 and T16-037, and §4.3's carries (#666); [T11](../../designs/technical/T11-postgres-schema.md) §4.6, §4.13.1,
 T11-008, T11-010 and T11-011; [ADR-0069](../../designs/adr/0069-alert-rules-own-their-queries-and-links.md)
 §6; ALR-004, ALR-047 and ALR-088 in [07](../../designs/product/07-alerting.md); ENT-029 in
 [11](../../designs/product/11-enterprise.md).
@@ -202,10 +202,12 @@ One rule tick writes these rows in its chunk's fenced transaction (T16-006, T16-
 | Row | When |
 |---|---|
 | `alert_rules.last_eval_at`, `last_eval_status` (`ok`, `error`, `noData`) | always; it moves forward only, and only while the rule's `eval_epoch` is the one the tick read as it started (#682: a restore moves it); the other rows are written only for the rules whose mark moved, and a rule whose mark did not move (`stale`) has its result dropped and is reloaded before it runs again ([restore](alert-rules-api.md#import-and-restore)). A tick that ran unpaused and left no instance Paused or awaiting damping confirmation settles the rule's resumed pause spans (`rule_pause_spans.settled_at`, #616) |
-| `alert_instances` upsert | the instance has a record, any state field other than `lastEval` changed, it is new, its `idle_since` moved, or this is its checkpoint tick |
-| `alert_transitions` | each record with `History`: kind `state` when from ≠ to, else `flag`; `from_since` is the instance's last transitions row time |
+| `alert_instances` upsert | the instance has a record or a carry, any state field other than `lastEval` changed, it is new, its `idle_since` moved, or this is its checkpoint tick; with `history_version` and `carry_since` (#666) |
+| `alert_transitions` | each record with `History`: kind `state` when from ≠ to, else `flag`; `from_since` is the instance's last transitions row time; `state_since`, `fired_at` and `resolved_at` are the instance's as the same tick upserts them (#666) |
+| `alert_transition_carries` | a carry of a live instance, after the upserts ([Carries and replay hours](#carries-and-replay-hours)) |
 | `alert_events` | each record with `Outbox`: kind `transition` when from ≠ to, else `flag`; `ON CONFLICT (org_id, idem_key) DO NOTHING` |
 | `rule_eval_stats` | one upsert into the row of the tick's hour |
+| `alert_replay_hours`, `alert_replay_coverage` | the hour of the tick, once a term per organisation and hour; the coverage start once ever |
 | `alert_events.visible_at` | the transaction's **last statement before COMMIT** stamps the events it inserted `clock_timestamp()` (`StampEventsVisible`, ADR-0076): the dispatcher's `GroupWait` runs from it |
 
 The stamp is last so that no work of the tick transaction shortens `GroupWait`; a stall between
@@ -241,6 +243,60 @@ A re-run of the same tick therefore writes nothing new.
 NaN and ±Inf values are written as `null`. `notify` is the spec's `notify`, which defaults to true
 (T16-029). The dispatcher reads `labels`, `to`, `flags` and `t`; it takes `notify` from the rule's
 head when it flushes, not from the event.
+
+## Carries and replay hours
+
+The state at a past time (`GET …/alerting/state-at`, #666, see
+[Alert state and history API](alert-history-api.md#state-at-a-past-time)) reads an instance's
+opening row: its newest transition or carry at or before the time. It reads only the 48 h before
+that time. The leader writes what keeps every live instance's opening row and its latest ack
+evidence inside that window (T16 §4.3).
+
+**Row timers.** Every transition the leader writes carries `state_since`, `fired_at` and
+`resolved_at` as the same tick upserts them on the instance, and the instance's `entity_id`. The opening row therefore holds the
+instance's timers, not the next tick's.
+
+**Tracking.** Each instance keeps two values in memory and on its row:
+
+- `history_version`: the rule version of its last History row or carry.
+- `carry_since`: the time of its last state change or carry. A flag row does not move it.
+
+A restore reads both. A `NULL` reads as 0 and as no time: a row the previous release wrote.
+
+**When a carry is written.** Only while the instance is not `normal`, and at most one a tick:
+
+| Reason | When |
+|---|---|
+| `rule` | `history_version` differs from the rule's version and the tick wrote no History row for the instance: a new version (a relabel among them), or a restored row of the previous release |
+| `interval` | 24 h or more since `carry_since`, at the instance's checkpoint tick; from 24 h 5 min, at any tick (its checkpoint ticks were missed) |
+
+A carry is the instance as the tick upserts it: state, `state_since`, flags (bits 1–4), data status,
+the three timers, the head's severity, labels and binding. Its id is SHA-256 of `"c1" ‖ org ‖ rule
+‖ labels_hash ‖ tick_ms`, cut to 16 bytes as a UUIDv8, so a re-run of the tick inserts nothing. The
+carry then sets `carry_since` to the tick and `history_version` to the rule's version, and the
+instance is upserted. No transition and no outbox event go with a carry: it is not a transition
+(T16-007).
+
+**The ack snapshot.** `InsertCarries` runs after `UpsertInstances` and copies `acked_by` and
+`acked_at` from the instance row that the upsert locked, only while the ack is effective (bit 0,
+the current episode, `firing`, `nodata` or `error`). An ack in flight waits for the tick (the #640
+lock order). So a carry holds the episode's ack as of the tick, and a later ack's own row is newer
+than the carry.
+
+**Replay hours.** Each commit records the hours of the ticks whose marks moved, once a term per
+organisation and hour (an in-memory set), in `alert_replay_hours`. The first recorded hour becomes
+the organisation's coverage start in `alert_replay_coverage`, which is never moved afterwards. The
+daily prune deletes the hours older than the alert history floor less 3 days. A read refuses a
+window with a run over 21 h that no hour covers.
+
+**Bounds.** A carry is due 24 h after the last. It follows within 21 h, plus 1 h of hour rounding,
+plus the checkpoint spread of 5 min, plus one interval. So when the leader and a rule were
+evaluated with no run over 21 h, an episode that began before a 48 h window has a carry in it.
+Rules evaluated less often than every 21 h or so are always refused (`ruleGap`).
+
+**Volume.** One carry per live instance a day and per rule version, spread by the checkpoint. At
+most 24 hour rows per organisation a day. On the upgrade, the first tick of this release writes a
+`rule` carry for every live instance, because their rows have no `history_version`.
 
 ## Instance retention
 
@@ -312,13 +368,14 @@ Every other absent instance is kept and stepped (`noSeries`) on every tick, so a
 |---|---|
 | `internal/alerting/eval` | `Evaluator` (`Run`, `Work`, `Wedged`), the cache, the grid, the keys, the tick and the commit |
 | `internal/alerting/eval/evaltest` | `FakeSource`: scripted answers, delays, calls that hang with or without honouring the context, call counters |
-| `internal/store/alerteval.go`, `queries/alerteval.sql` | `RuleSpecsAt`, `RuleEvalMarks`, `Instances` (streamed), `WriteEvalBatch` |
+| `internal/store/alerteval.go`, `queries/alerteval.sql` | `RuleSpecsAt`, `RuleEvalMarks`, `Instances` (streamed), `WriteEvalBatch` (with `InsertCarries` and `RecordReplayHours`) |
 | `cmd/pulsus-dash` (`serve.go`) | builds the evaluator over the [alert query source](alert-query-source.md) on the gateway's PulsusDB client; `runEnv.QuerySource` replaces it in tests, and `runEnv.LeaderWork` replaces the evaluator |
 
 The unit tests run the evaluator over an in-memory fake inside `testing/synctest` bubbles. They
 cover the grid and the offset, the key golden values, the result mapping, retention, the query
 deadline and abandoned calls, background reloads, chunking, checkpoints, term resets and fenced
-writes, and the cache.
+writes, the cache, and the carries, row timers and replay hours (`TestCarryRows`, `TestRowTimers`,
+`TestReplayHours`, #666).
 
 The itests (`make itest`, PostgreSQL 15 and 16) are:
 
@@ -327,6 +384,8 @@ The itests (`make itest`, PostgreSQL 15 and 16) are:
   `TestPauseResumeEvaluator` (`internal/alerting/dispatch`, #616);
 - `itest:outbox-idempotency`: `TestOutboxDoubleCommit`, `TestOutboxAmbiguousCommit`;
 - `itest:rule-links-not-evaluated`: `TestRuleLinksNotEvaluated`;
+- the state at a past time over the evaluator's rows: `TestCarryAckSnapshot`,
+  `TestStateAtIncomplete` and `TestStateAtMatchesReference` (`internal/alerting/history`, #666);
 - the rest: snapshot re-entry, the acked-delete race, retention across takeovers, the placeholder,
   long gaps, the wedged-source abdication and the bounded initial load;
 - with the production source over a strict fake PulsusDB: `itest:rule-query-exec`,

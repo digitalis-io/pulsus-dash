@@ -199,6 +199,10 @@ type term struct {
 	reloadDone chan reloadRes
 
 	commitFailing bool
+
+	// replayHours are the hours this term recorded per organisation (#666 §4.1): each is written
+	// once a term.
+	replayHours map[core.OrgID]map[time.Time]bool
 }
 
 // pass is one work pass (plan #569 §4.3). It never waits for a query, a load or a reload.

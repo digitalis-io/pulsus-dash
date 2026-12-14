@@ -5,7 +5,7 @@ lists the alerting pages in reading order, shows how a rule becomes a notificati
 the data model. It covers alerting as built through the dispatcher and the default route (#601),
 the delivery engine (#572), the contact points API (#600), notification templates (#573 part A), the
 push body and its compact link (#630 part A), the
-alert state and history API (#576 part A), the pipeline watchdog with its meta-alerts (#577
+alert state and history API (#576 part A) with the state at a past time (#666), the pipeline watchdog with its meta-alerts (#577
 part A), notification rate limits and digests (#633), and the backtest routes with the TS core
 twin (#578), which the alert window draws on the panel's chart (#673, client only), and incident
 grouping with the backtest's incident history (#678). The user's view is
@@ -28,7 +28,7 @@ Design: [07](../../designs/product/07-alerting.md),
 | 1 | [Alert rules API](alert-rules-api.md) | the rule spec and its validation, versions, links, the routes (detach included, #530), the preview and the [backtest](alert-rules-api.md#backtest) routes (#578), `NOTIFY dash_alerting_rules`; who may do what is [Authorization](authorization.md) | `internal/alerting/spec`, `internal/alerting/rules`, `internal/alertlinks`, `internal/gateway` |
 | 2 | [Alert evaluator core](alert-core.md) | the pure state machine `Step`: states, policies, `for`, keep-firing, flapping, damping; the SLO burn windows (`BurnScores`, T16-041); its TS twin and the transition, random, burn and invalid corpora | `internal/alertcore`, `client/src/alerts/core` |
 | 3 | [Alerting leader lease](alerting-leader.md) | the Postgres lease, fenced writes, takeover, shutdown handover, the clock offset, `members` | `internal/lease`, `internal/alerting/leader`, `internal/store` |
-| 4 | [Alert evaluator loop](alert-evaluator.md) | the leader's pass, the tick grid, late and missed ticks, the query deadline, the rule cache, what a tick writes, the outbox event | `internal/alerting/eval` |
+| 4 | [Alert evaluator loop](alert-evaluator.md) | the leader's pass, the tick grid, late and missed ticks, the query deadline, the rule cache, what a tick writes, the outbox event, the carries and replay hours | `internal/alerting/eval` |
 | 5 | [Alert query source](alert-query-source.md) | what a tick sends to PulsusDB, variables and fan-out, result mapping, the alerting lane, the SLO burn buffer, its budget and slots | `internal/alerting/pdbsource` |
 | 6 | [Secret store](secrets.md) | the write-only store of contact point secrets: KEK, DEKs, `ApplyAll`, `GetForUse`, `UseAll`, `SendError` | `internal/secrets` |
 | 6a | [Contact points API](contact-points.md) | contact points, write-only secret slots, the six routes, the test send and its deadline | `internal/alerting/contacts`, `internal/gateway` |
@@ -43,7 +43,7 @@ Design: [07](../../designs/product/07-alerting.md),
 | 8b | [Email](email.md) | the email integration: settings and mailboxes, the stored frame and message, threading, the bounded SMTP client | `internal/notify/email` |
 | 9 | [Egress](egress.md) | the outbound client of deliveries (HTTP `Do`, TCP `Dial`) and its address rules | `internal/egress` |
 | 10 | [Redaction policy](redaction.md) | the built-in floor, the organisation's document, `Apply`, the version-checked loader, the policy routes and their audit | `internal/redact`, `internal/gateway` |
-| 10a | [Alert state and history API](alert-history-api.md) | the instance, history, notification and attempt routes; opaque ids and cursors under the organisation's instance key; display redaction; the ETag; membership at freeze and the outcome trigger; the board overlay read (proven lanes, steps and marks) | `internal/alerting/history`, `internal/alerting/overlays`, `internal/gateway`, `internal/store`, `internal/notify` |
+| 10a | [Alert state and history API](alert-history-api.md) | the instance, history, notification and attempt routes; the state at a past time (`state-at`, its refusals); opaque ids and cursors under the organisation's instance key; display redaction; the ETag; membership at freeze and the outcome trigger; the board overlay read (proven lanes, steps and marks) | `internal/alerting/history`, `internal/alerting/overlays`, `internal/gateway`, `internal/store`, `internal/notify` |
 | 10a2 | [Live alert feed](alert-feed.md) | acknowledging (per episode) and the WebSocket feed: snapshot, deltas, `alerts.ack` frames in commit order, resume, resync, the triggers on `alert_instances`, limits and metrics | `internal/alerting/feed`, `internal/alerting/history`, `internal/gateway`, `internal/store` |
 | 10b | [Pipeline watchdog and meta-alerts](alert-watchdog.md) | the lease-free watchdog on every replica: detection, leader vacancy, the dispatcher's progress stamp, integration health and its trigger, lanes to the fallback contact point, meta jobs, bounds | `internal/alerting/watchdog`, `internal/core`, `internal/store` |
 | 10c | [Retention classes](retention.md) | per-organisation retention of the history: the policy row, session and policy floors, stamping, the leaf window per class, the hold probe, the converge job, the two routes | `internal/retention`, `internal/store`, `internal/gateway` |
@@ -51,7 +51,7 @@ Design: [07](../../designs/product/07-alerting.md),
 
 Operations: [Operating alerting](../operations/alerting.md), the [KEK runbook](../operations/secrets-kek.md)
 and [Deploying Pulsus Dash](../operations/deploy.md#alerting-leader-and-poolers). The tables are in
-[Server database](database.md), migrations 7 to 29.
+[Server database](database.md), migrations 7 to 30.
 
 ## From a rule to a webhook
 
@@ -68,7 +68,7 @@ sequenceDiagram
   PG-->>L: NOTIFY: refresh the rule cache
   L->>PDB: instant query at the tick (alerting lane)
   PDB-->>L: series
-  L->>PG: fenced tx: alert_instances, alert_transitions, alert_events, rule_eval_stats, last_eval_at
+  L->>PG: fenced tx: alert_instances, alert_transitions, carries, alert_events, rule_eval_stats, replay hours, last_eval_at
   L->>PG: last statement: visible_at = clock_timestamp()
   D->>PG: fenced tx: fold events into episodes, consumed_at
   D->>PG: fenced tx per deadline: nflog, delivery_jobs, next deadline
@@ -112,9 +112,11 @@ stamped with the organisation's [retention class](retention.md) (migration 25).
 | `alert_rule_links` | 8 | the links derived from the head spec | rules API | template |
 | `alert_rule_idempotency` | 20 | each create's `Idempotency-Key` for 24 hours: the spec's hash, the rule it made and the create's 201 answer, replayed verbatim (#629) | rules API (claimed in the create's transaction, expired rows pruned by later keyed creates) | template |
 | `alert_rule_batch_idempotency` | 26 | each `rules/batch`'s `Idempotency-Key` for 24 hours: the batch hash, the uids of the rules it made and its 201 answer, replayed verbatim (#527) | rules API (`CreateRules`: claimed in the batch's transaction after the key's advisory lock and the cross-check against `alert_rule_idempotency`; expired rows pruned by later keyed creates and batches) | template |
-| `alert_instances` | 9, 23 | live state per rule × series label set, with `eval_state` for takeover; `episode` (bumped by a trigger at every state change) and `acked_episode` (23); triggers NOTIFY `dash_alert_feed` on every change | evaluator (fenced; it deletes Normal rows only); the ack columns are the API's (#576, #640), written unfenced by any replica | template |
+| `alert_instances` | 9, 23, 30 | live state per rule × series label set, with `eval_state` for takeover; `episode` (bumped by a trigger at every state change) and `acked_episode` (23); `history_version` and `carry_since` (30); triggers NOTIFY `dash_alert_feed` on every change | evaluator (fenced; it deletes Normal rows only); the ack columns are the API's (#576, #640), written unfenced by any replica | template |
 | `alert_ack_seq`, `alert_ack_log` | 23 | the organisation's commit-ordered ack seq and prune watermark; one row per ack and unack, 7 days, pruned as a prefix | the ack (any replica); the daily prune | template |
-| `alert_transitions` | 9 | every state or flag change, monthly partitions per retention class, 13 months by default | evaluator (fenced); an ack's human flag row (unfenced, `fencing` 0, the actor) | template + `alert_history` floor |
+| `alert_transitions` | 9, 30 | every state or flag change, monthly partitions per retention class, 13 months by default; the tick's `state_since`, `fired_at`, `resolved_at` (30) | evaluator (fenced); an ack's human flag row (unfenced, `fencing` 0, the actor) | template + `alert_history` floor |
+| `alert_transition_carries` | 30 | snapshots of live instances with their episode's ack, on a rule version change and daily, for the state at a past time; partitioned as `alert_transitions` (converge unit `alert_transition_carries`) | evaluator (fenced) | template + `alert_history` floor |
+| `alert_replay_coverage`, `alert_replay_hours` | 30 | the organisation's first recorded hour; one row per hour the leader evaluated in, pruned daily below the alert history floor less 3 days | evaluator (fenced); the daily prune | template |
 | `alert_events` | 9, 13 | the outbox, unique `idem_key`; `visible_at` (13) | evaluator (fenced); an ack's `flag` event (fencing NULL); consumed by the dispatcher (ack events unfolded); read by the grouper, whose cursor bounds the prune (#678) | template |
 | `org_sequences` | 29 | the organisation's `INC-n` counter (`kind` `incident`) | the grouper (fenced) | template |
 | `incidents`, `incident_alerts` | 29 | incidents (number, title, severity, status, owner team, start, last onset and activity, end) and their alerts (entity, join, last Enter, active, leave, `sticky`) | the grouper (fenced) | template |

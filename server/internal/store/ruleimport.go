@@ -73,8 +73,13 @@ func (t *OrgTx) LockImportUIDs(ctx context.Context, uids []string) error {
 }
 
 // RestoreRule brings a deleted rule back at version, titled title and of kind, paused, with its
-// ETag and evaluation epoch moved; false when the rule is not deleted.
+// ETag and evaluation epoch moved, and records the deletion it ends (#666); false when the rule is
+// not deleted.
 func (t *OrgTx) RestoreRule(ctx context.Context, id uuid.UUID, version int64, title, kind string) (bool, error) {
+	// The deletion this restore ends, as an interval the state at a past time reads (#666).
+	if err := t.q.RecordRuleDeletion(ctx, dbgen.RecordRuleDeletionParams{OrgID: pgUUID(t.org), ID: pgUUID(id)}); err != nil {
+		return false, fmt.Errorf("store: record rule deletion: %w", err)
+	}
 	n, err := t.q.RestoreRule(ctx, dbgen.RestoreRuleParams{OrgID: pgUUID(t.org), ID: pgUUID(id), HeadVersion: version, Title: title, Kind: kind})
 	if err != nil {
 		return false, fmt.Errorf("store: restore rule: %w", err)

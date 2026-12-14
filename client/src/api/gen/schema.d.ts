@@ -817,6 +817,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/alerting/state-at": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The state of the organisation's alert instances at a past time t (#666, ALR-021, T16 §4.15): the non-normal instances of the rules created by t and not deleted at t (all, or the named ones) that the caller may read, each rule authorised as its head was at t (T16-036). Each row is read from the opening row of its interval (the evaluator's row or carry at or before t) within [t − 48 h, t]: state, since, timers, flags, data status and labels as of t, severity the rule head's at t, the ack of its episode; no value and no lastEvalAt. Rows in (rule id, labels hash) order, streamed in pages of 1 000 with Cache-Control no-store; a failure after the first byte aborts the connection. A uid unknown, not visible at t or not readable adds no row. Hand-written handler; excluded from server generation. */
+        get: operations["getAlertStateAt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/a/{uid}/{fp}/{win}": {
         parameters: {
             query?: never;
@@ -2453,6 +2470,11 @@ export interface components {
             labels: {
                 [key: string]: string;
             };
+        };
+        /** @description The state of the alert instances at t (#666): feed rows as of t, without value and lastEvalAt. */
+        AlertStateAt: {
+            t: components["schemas"]["EpochMs"];
+            rows: components["schemas"]["AlertFeedRow"][];
         };
         AlertFeedRowRef: {
             rule: string;
@@ -7366,6 +7388,69 @@ export interface operations {
                 };
             };
             /** @description hint.reason redaction_policy_failed, secret_store_unconfigured, query_timeout or store_unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getAlertStateAt: {
+        parameters: {
+            query: {
+                /** @description The time, ms since the epoch; at most now + 1 min */
+                t: components["schemas"]["EpochMs"];
+                /** @description A rule uid; repeatable up to 50 */
+                rule?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The instances at t */
+            200: {
+                headers: {
+                    /** @description no-store */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertStateAt"];
+                };
+            };
+            /** @description t absent, repeated, not epoch ms or after now + 1 min (alerts.query.t.invalid); over 50 rule or a uid off its pattern (alerts.query.rule.invalid) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A restricted data scope (scope_denied, hint.reason scope.restricted) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description alerts.stateAt.outOfRetention (/t, hint.oldest: the oldest time answerable, ms): t − 48 h is before the alert history or evaluation health floor; alerts.stateAt.incomplete (/t, hint.reason beforeCoverage, evaluatorGap, ruleGap or olderRelease): the stored history cannot prove the state at t; alerts.stateAt.tooBroad (/rule, too_broad): the readable rules have over 1 000 000 rows in the window */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason query_timeout, store_unavailable, secret_store_unconfigured or redaction_policy_failed (also an authoriser failure) */
             503: {
                 headers: {
                     [name: string]: unknown;

@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
+	"github.com/digitalis-io/pulsus-dash/server/internal/keyhash"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
@@ -22,7 +23,7 @@ var (
 	DueTick         = dueTick
 	IdemKey         = idemKey
 	TransitionID    = transitionID
-	PlaceholderHash = placeholderHash
+	PlaceholderHash = keyhash.Placeholder
 )
 
 // NewWith returns an evaluator over rd instead of o.DB.
@@ -55,3 +56,6 @@ func (e *Evaluator) Rule(id uuid.UUID) (*Rule, bool) { return e.snapshotRule(id)
 
 // Abandoned is the number of query calls past their deadline that have not returned.
 func (e *Evaluator) Abandoned() int64 { return e.abandoned.Load() }
+
+// CarryID is the carry id of #666 §4.1.
+var CarryID = carryID

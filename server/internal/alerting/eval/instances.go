@@ -55,6 +55,11 @@ type instance struct {
 	historySince time.Time // the time of its last transitions row
 	idleSince    time.Time // zero unless absent and idle
 	force        bool      // upsert at the next tick (a delete that skipped it)
+	// historyVersion is the rule version of its last History row or carry (0: none, or a row the
+	// previous release wrote); carrySince the time of its last state change or carry, from which
+	// the next interval carry is due (#666 §4.1).
+	historyVersion int64
+	carrySince     time.Time
 }
 
 // result is a worker's evaluation of one rule tick, for the pass to commit.
@@ -177,9 +182,12 @@ func restore(row core.InstanceRow, lastDone time.Time) (instKey, *instance, erro
 		st.LastEval = max(st.LastEval, lastDone.UnixMilli())
 	}
 	in := &instance{st: st, series: series, seriesJSON: row.SeriesLabels, labels: labels, labelsJSON: row.Labels,
-		historySince: row.HistorySince}
+		historySince: row.HistorySince, historyVersion: row.HistoryVersion}
 	if row.IdleSince != nil {
 		in.idleSince = *row.IdleSince
+	}
+	if row.CarrySince != nil {
+		in.carrySince = *row.CarrySince
 	}
 	return instKey{placeholder: row.Placeholder, hash: row.LabelsHash}, in, nil
 }
@@ -258,7 +266,7 @@ func (e *Evaluator) evalTick(j *job, ans Answer, qerr error, paused bool, starte
 			if err != nil {
 				return nil, err
 			}
-			inputs = append(inputs, input{k: instKey{placeholder: true, hash: placeholderHash(r.ID)}, in: in, res: alertcore.Result{Kind: kind}, isNew: true})
+			inputs = append(inputs, input{k: instKey{placeholder: true, hash: keyhash.Placeholder(r.ID)}, in: in, res: alertcore.Result{Kind: kind}, isNew: true})
 		}
 	default:
 		seen := make(map[instKey]bool, len(ans.Series))
@@ -298,7 +306,7 @@ func (e *Evaluator) evalTick(j *job, ans Answer, qerr error, paused bool, starte
 	out.b.Marks = []core.EvalMark{{Rule: r.ID, At: tick, Status: status, Settle: !paused && settles(out.next)}}
 	out.b.Stats = []core.EvalStat{{Rule: r.ID, Hour: tick.UTC().Truncate(time.Hour), Err: qerr != nil,
 		Late: started.Sub(tick) > lateAfter || j.missed != nil, Missed: j.missed, DurMs: dur.Milliseconds()}}
-	out.rows = len(out.b.Upserts) + len(out.b.Deletes) + len(out.b.Transitions) + len(out.b.Events)
+	out.rows = len(out.b.Upserts) + len(out.b.Deletes) + len(out.b.Transitions) + len(out.b.Carries) + len(out.b.Events)
 	return out, nil
 }
 
@@ -322,6 +330,7 @@ func (e *Evaluator) stepInstance(out *result, x input, tms int64) error {
 		v := x.res.Value
 		value = finite(&v)
 	}
+	first := len(out.b.Transitions)
 	for _, rec := range recs {
 		if rec.History {
 			kind := "state"
@@ -338,7 +347,10 @@ func (e *Evaluator) stepInstance(out *result, x input, tms int64) error {
 				Rule: r.ID, RuleVersion: r.Version, LabelsHash: x.k.hash, Kind: kind, From: &from, To: string(rec.To), FromSince: ni.historySince,
 				FlagsBefore: dbFlags(prev.Flags), FlagsAfter: dbFlags(rec.Flags), ActiveAt: msTime(st.ActiveAt), Value: value, Threshold: threshold,
 				Severity: string(r.Core.Severity), Binding: r.Binding, Labels: ni.labelsJSON, DataStatus: string(rec.Data)})
-			ni.historySince = tick
+			ni.historySince, ni.historyVersion = tick, r.Version
+			if rec.From != rec.To {
+				ni.carrySince = tick
+			}
 		}
 		if rec.Outbox {
 			kind := "transition"
@@ -373,17 +385,48 @@ func (e *Evaluator) stepInstance(out *result, x input, tms int64) error {
 		out.b.Deletes = append(out.b.Deletes, core.InstanceKey{Rule: r.ID, LabelsHash: x.k.hash})
 		return nil
 	}
-	// Upsert (step 5): a record, a state change other than LastEval, a new or forced row, labels
-	// changed by a new rule version, a moved idle_since, or the checkpoint tick.
-	if x.isNew || x.in.force || relabelled || len(recs) > 0 || !sameExceptLastEval(prev, st) || !ni.idleSince.Equal(x.in.idleSince) ||
+	// The tick's timers on its History rows: state_since, fired_at and resolved_at as the upsert
+	// writes them (#666 §4.1).
+	since := ni.historySince
+	if st.Since != 0 {
+		since = time.UnixMilli(st.Since).UTC()
+	}
+	for i := first; i < len(out.b.Transitions); i++ {
+		tr := &out.b.Transitions[i]
+		s := since
+		tr.StateSince, tr.FiredAt, tr.ResolvedAt = &s, msTime(st.FiredAt), msTime(st.ResolvedAt)
+	}
+	// A carry (#666 §4.1): a live instance's snapshot at the first tick of a rule version without
+	// a History row of it (rule), or at its checkpoint tick 24 h or more after its last state
+	// change or carry and at any tick from 24 h + 5 min (interval). No transition and no event go
+	// with it.
+	carried := false
+	if stateOf(st.State) != alertcore.Normal {
+		reason := ""
+		switch {
+		case ni.historyVersion != r.Version && len(out.b.Transitions) == first:
+			reason = core.CarryRule
+		case tick.Sub(ni.carrySince) >= core.CarryAfter &&
+			(checkpoint(r, tick, x.k.hash) || tick.Sub(ni.carrySince) >= core.CarryAfter+checkpointEvery):
+			// At its checkpoint tick (spread), or at any tick once a checkpoint spread overdue
+			// (its checkpoint ticks were missed; #666 review r1 #2).
+			reason = core.CarryInterval
+		}
+		if reason != "" {
+			out.b.Carries = append(out.b.Carries, core.CarryRow{At: tick, ID: carryID(r.Org, r.ID, x.k.hash, tms), Rule: r.ID, RuleVersion: r.Version,
+				LabelsHash: x.k.hash, Reason: reason, State: string(stateOf(st.State)), StateSince: since, Flags: dbFlags(st.Flags),
+				DataStatus: string(dataOf(st.Data)), ActiveAt: msTime(st.ActiveAt), FiredAt: msTime(st.FiredAt), ResolvedAt: msTime(st.ResolvedAt),
+				Severity: string(r.Core.Severity), Labels: ni.labelsJSON, Binding: r.Binding})
+			ni.carrySince, ni.historyVersion, carried = tick, r.Version, true
+		}
+	}
+	// Upsert (step 5): a record, a carry, a state change other than LastEval, a new or forced row,
+	// labels changed by a new rule version, a moved idle_since, or the checkpoint tick.
+	if x.isNew || x.in.force || relabelled || carried || len(recs) > 0 || !sameExceptLastEval(prev, st) || !ni.idleSince.Equal(x.in.idleSince) ||
 		checkpoint(r, tick, x.k.hash) {
 		es, err := json.Marshal(st)
 		if err != nil {
 			return fmt.Errorf("eval: instance state: %w", err)
-		}
-		since := ni.historySince
-		if st.Since != 0 {
-			since = time.UnixMilli(st.Since).UTC()
 		}
 		flaps := make([]time.Time, len(st.Flaps))
 		for i, f := range st.Flaps {
@@ -391,10 +434,15 @@ func (e *Evaluator) stepInstance(out *result, x input, tms int64) error {
 		}
 		row := core.InstanceRow{Rule: r.ID, LabelsHash: x.k.hash, Placeholder: x.k.placeholder, Labels: ni.labelsJSON, SeriesLabels: ni.seriesJSON, State: string(st.State),
 			StateSince: since, ActiveAt: msTime(st.ActiveAt), LastEvalAt: msTime(st.LastEval), LastValue: value, FiredAt: msTime(st.FiredAt),
-			ResolvedAt: msTime(st.ResolvedAt), Flags: dbFlags(st.Flags), FlapRing: flaps, EvalState: es, HistorySince: ni.historySince}
+			ResolvedAt: msTime(st.ResolvedAt), Flags: dbFlags(st.Flags), FlapRing: flaps, EvalState: es, HistorySince: ni.historySince,
+			HistoryVersion: ni.historyVersion}
 		if !ni.idleSince.IsZero() {
 			at := ni.idleSince
 			row.IdleSince = &at
+		}
+		if !ni.carrySince.IsZero() {
+			at := ni.carrySince
+			row.CarrySince = &at
 		}
 		out.b.Upserts = append(out.b.Upserts, row)
 	}

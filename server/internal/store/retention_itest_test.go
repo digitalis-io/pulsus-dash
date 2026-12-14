@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -899,6 +900,122 @@ func TestBindOrgFailureFailsTx(t *testing.T) {
 			run("raising 42883")
 			storetest.Exec(t, db.SuperURL, "DROP FUNCTION public.pulsus_bind_org(uuid, timestamptz)")
 			run("missing")
+		})
+	}
+}
+
+// insCarry inserts one carry of org (superuser) at at.
+func insCarry(t *testing.T, db *storetest.TestDB, org core.OrgID, class int64, at time.Time) {
+	t.Helper()
+	storetest.Exec(t, db.SuperURL, `INSERT INTO alert_transition_carries (org_id, rclass, at, id, rule_id, rule_version, labels_hash, reason, state,
+		state_since, flags, data_status, fired_at, severity, labels, tenant_binding_id, acked_by, acked_at, fencing)
+		VALUES ($1, $2, $3, gen_random_uuid(), gen_random_uuid(), 1, '\x0102030405060708', 'interval', 'firing', $3, 0, 'ok', $3, 'SEV2', '{}',
+		gen_random_uuid(), gen_random_uuid(), $3, 1)`, uuid.UUID(org), class, at)
+}
+
+// TestConvergeCarries (#666 §3.4, T11-010): the carries are a converge unit of alert_history. 13 →
+// 25 moves every carry (and every transition with its state_since, fired_at and resolved_at) into
+// class 25; 25 → 6 then purges those older than 6 months and moves the rest.
+func TestConvergeCarries(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			d := openApp(t, db)
+			a := newOrg(t, db, "org-a")
+			now := time.Now().UTC()
+			ats := []time.Time{monthsAgo(now, 9), monthsAgo(now, 2), now.Add(-time.Hour)}
+			for _, at := range ats {
+				insCarry(t, db, a, 13, at)
+				id := insTransition(t, db, a, 13, at)
+				storetest.Exec(t, db.SuperURL, "UPDATE alert_transitions SET state_since = at, fired_at = at, resolved_at = at + interval '1 minute' WHERE id = $1", id)
+			}
+			drain := func(unit string) (purged, moved int64) {
+				for i := 0; ; i++ {
+					p, m, _ := converge(t, d, a, unit, 1)
+					purged, moved = purged+p, moved+m
+					if p+m == 0 {
+						return
+					}
+					if i > 10 {
+						t.Fatalf("%s: no end", unit)
+					}
+				}
+			}
+			setClass(t, d, a, "alert_history", 25)
+			if p, m := drain("alert_transition_carries"); p != 0 || m != 3 {
+				t.Errorf("13 → 25 carries: purged %d moved %d, want 0 and 3", p, m)
+			}
+			if p, m := drain("alert_transitions"); p != 0 || m != 3 {
+				t.Errorf("13 → 25 transitions: purged %d moved %d, want 0 and 3", p, m)
+			}
+			if n := classCount(t, db, a, "alert_transition_carries", 25); n != 3 {
+				t.Errorf("%d carries in class 25, want 3", n)
+			}
+			if n := storetest.QueryInt(t, db.SuperURL, `SELECT count(*) FROM alert_transitions WHERE org_id = $1 AND rclass = 25 AND state_since = at
+				AND fired_at = at AND resolved_at = at + interval '1 minute'`, uuid.UUID(a)); n != 3 {
+				t.Errorf("%d moved transitions with their timers, want 3", n)
+			}
+			if n := storetest.QueryInt(t, db.SuperURL, `SELECT count(*) FROM alert_transition_carries WHERE org_id = $1 AND acked_by IS NOT NULL
+				AND acked_at = at AND fired_at = at`, uuid.UUID(a)); n != 3 {
+				t.Errorf("%d moved carries with their ack and timers, want 3", n)
+			}
+			setClass(t, d, a, "alert_history", 6)
+			if p, m := drain("alert_transition_carries"); p != 1 || m != 2 {
+				t.Errorf("25 → 6 carries: purged %d moved %d, want 1 and 2", p, m)
+			}
+			if n := classCount(t, db, a, "alert_transition_carries", 6); n != 2 {
+				t.Errorf("%d carries in class 6, want 2", n)
+			}
+			var units []string
+			for _, r := range storetest.QueryRows(t, db.SuperURL, "SELECT tbl FROM pulsus_retention_pending() WHERE org_id = $1 AND domain = 'alert_history' ORDER BY tbl", uuid.UUID(a)) {
+				units = append(units, r[0])
+			}
+			if !slices.Contains(units, "alert_transition_carries") {
+				t.Errorf("converge units %v, want alert_transition_carries", units)
+			}
+		})
+	}
+}
+
+// TestPruneReplayHours (#666 §3.3): the prune deletes the hours older than the alert history floor
+// less 3 days; the coverage start and the later hours stay.
+func TestPruneReplayHours(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			d := openApp(t, db)
+			a := newOrg(t, db, "org-a")
+			floor := monthsAgo(time.Now(), 13)
+			old, kept := floor.Add(-4*24*time.Hour).Truncate(time.Hour), floor.Add(-2*24*time.Hour).Truncate(time.Hour)
+			storetest.Exec(t, db.SuperURL, "INSERT INTO alert_replay_coverage (org_id, since) VALUES ($1, $2)", uuid.UUID(a), old)
+			storetest.Exec(t, db.SuperURL, "INSERT INTO alert_replay_hours (org_id, hour) VALUES ($1, $2), ($1, $3), ($1, date_trunc('hour', now()))",
+				uuid.UUID(a), old, kept)
+			// The leader's record keeps the first coverage start.
+			hour := time.Now().UTC().Truncate(time.Hour)
+			if err := d.Tx(itestCtx(t), a, func(ctx context.Context, tx *OrgTx) error {
+				rule := uuid.New()
+				return tx.recordReplayHours(ctx, core.EvalBatch{Marks: []core.EvalMark{{Rule: rule, At: hour.Add(time.Minute)}}, ReplayHours: []time.Time{hour}},
+					map[uuid.UUID]bool{rule: true})
+			}); err != nil {
+				t.Fatal(err)
+			}
+			var n int64
+			if err := d.Tx(itestCtx(t), a, func(ctx context.Context, tx *OrgTx) error {
+				var err error
+				n, err = tx.PruneReplayHours(ctx)
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if n != 1 {
+				t.Errorf("pruned %d, want 1", n)
+			}
+			if got := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM alert_replay_hours WHERE org_id = $1", uuid.UUID(a)); got != 2 {
+				t.Errorf("%d hours left, want 2", got)
+			}
+			if got := storetest.QueryString(t, db.SuperURL, "SELECT (since = $2)::text FROM alert_replay_coverage WHERE org_id = $1", uuid.UUID(a), old); got != "true" {
+				t.Errorf("coverage start moved (%s), want kept", got)
+			}
 		})
 	}
 }
