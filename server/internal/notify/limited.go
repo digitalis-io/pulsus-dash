@@ -211,7 +211,7 @@ func (r *job) renderDigest(ctx context.Context, policy redact.Policy, groupID st
 		if m.Digest != nil {
 			return RenderResult{}, nil, renderFailed // never nested
 		}
-		in := model.RenderInput{Kind: r.integ.Kind, N: &m, Receiver: r.cp.Name, ExternalURL: r.w.o.PublicURL, Overrides: tpl}
+		in := model.RenderInput{Kind: r.integ.Kind, N: &m, Receiver: r.cp.Name, ExternalURL: r.w.o.PublicURL, Overrides: tpl, Library: r.lib}
 		var out model.RenderOutput
 		var err error
 		if sr, ok := r.w.o.Templates.(SessionRenderer); ok {
