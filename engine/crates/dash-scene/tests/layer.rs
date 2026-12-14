@@ -93,7 +93,13 @@ fn viewport_of(r: &Value, f: &Value) -> Viewport {
 /// The threshold and event shapes of the layer's Overlay item: #69 Part 1 adds the time axis's
 /// ticks (under the plot) and the threshold labels' leaders (1 px at `plot.x + space.1`), left out.
 fn layer_shapes(items: &[MarkItem]) -> Vec<OverlayShape> {
-    let overlays: Vec<&Vec<OverlayShape>> = items
+    // The layer's Overlay is over the series: one under them (T27-007's shapes, a board panel's
+    // alerts, #526 part B) comes before the guides.
+    let guides = items
+        .iter()
+        .position(|i| matches!(i, MarkItem::Guides { .. }))
+        .unwrap_or(0);
+    let overlays: Vec<&Vec<OverlayShape>> = items[guides..]
         .iter()
         .filter_map(|i| match i {
             MarkItem::Overlay { shapes } => Some(shapes),

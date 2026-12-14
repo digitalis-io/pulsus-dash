@@ -102,20 +102,29 @@ pub fn event_band(kind: VisKind, events: usize) -> f64 {
     label_height() + tok(dash_tokens::space::S_1)
 }
 
-/// Stub (#526 part B, tests first).
-pub fn lane_band(_rows: u8) -> f64 {
-    0.0
+/// The most alert lanes a line reserves under its plot (#526 part B §3.2).
+pub const MAX_LANES: u8 = 4;
+
+/// The band a line's alert lanes reserve between the plot and the time axis (TS `laneBandOf`,
+/// #526 part B §3.2, T27-013 (b)): `rows × (size.alert-lane + 1) + 1` CSS px for 1–4 lanes (at
+/// most [`MAX_LANES`]), 0 without lanes. The caller passes 0 rows in 3D.
+pub fn lane_band(rows: u8) -> f64 {
+    if rows == 0 {
+        return 0.0;
+    }
+    f64::from(rows.min(MAX_LANES)) * (tok(dash_tokens::size::ALERT_LANE) + 1.0) + 1.0
 }
 
 /// Port of `canvas2d/layout.ts` `layoutPlot`: stat fills the frame; the other kinds leave room for
-/// the value labels, the time axis and the event label band above the plot (`event_band`).
+/// the value labels, the time axis, the event label band above the plot (`event_band`) and the
+/// alert lanes' band under it (`lane_band`, #526 part B: the plot is that much shorter).
 pub fn layout_plot(
     kind: VisKind,
     css_w: f64,
     css_h: f64,
     value_label_w: f64,
     event_band: f64,
-    _lane_band: f64,
+    lane_band: f64,
 ) -> PlotRect {
     if kind == VisKind::Stat {
         return PlotRect {
@@ -135,7 +144,7 @@ pub fn layout_plot(
         x,
         y,
         width: css_w - x - space2,
-        height: css_h - y - bottom,
+        height: css_h - y - bottom - lane_band,
     }
 }
 

@@ -124,9 +124,11 @@ fn axis_run(r: TextRun) -> TextRun {
     TextRun { scene: true, ..r }
 }
 
-/// The time axis (draw.ts `drawAxes`): a tick under the plot and its label centred below it.
+/// The time axis (draw.ts `drawAxes`): a tick under the plot and its label centred below it; a
+/// line's alert lanes' band (`lane_band`, #526 part B) between the plot and the ticks.
 pub fn time_labels(
     plot: &PlotRect,
+    lane_band: f64,
     window: Range64,
     zone: &ZoneTable,
     theme: Theme,
@@ -135,7 +137,7 @@ pub fn time_labels(
     let muted = colour(theme, ColourRole::TextMuted);
     let tick = tok(dash_tokens::size::CHART_TICK);
     let s1 = tok(dash_tokens::space::S_1);
-    let bottom = plot.y + plot.height;
+    let bottom = plot.y + plot.height + lane_band;
     let ticks = time_ticks(
         window.lo,
         window.hi,
@@ -441,7 +443,7 @@ pub fn right_labels(axis: &ValueAxis, colour: Rgba8, lane: f32, out: &mut LayerT
     }
 }
 
-/// A tint run (stub, #526 part B tests first).
+/// One run of the firing tint (#526 part B §3.2): CSS px, `x` absolute.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TintRect {
     pub x: f64,
@@ -449,14 +451,16 @@ pub struct TintRect {
     pub state: ThresholdState,
 }
 
-/// Which alert shape a rect is.
+/// Which alert shape a rect under the series is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnderKind {
+    /// A range rule's area (`opacity.alert-band`).
     Area,
+    /// A run of the firing tint (`opacity.alert-span`).
     Tint,
 }
 
-/// An alert rect under the series (stub).
+/// An alert rect under the series (TS `UnderRect`): CSS px, its state colour at `alpha`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct UnderRect {
     pub kind: UnderKind,
@@ -468,17 +472,134 @@ pub struct UnderRect {
     pub alpha: f64,
 }
 
-/// Stub.
-pub fn tint_rects(_plot: &PlotRect, _window: Range64, _tint: &[crate::AlertTint]) -> Vec<TintRect> {
-    Vec::new()
+/// The firing tint rasterised per pixel column (TS `tintRects`, #526 part B §3.2): column `i` of
+/// `0 … ceil(width) − 1` is plot-relative `[i, i + 1)`; an interval `[x0, x1)` (plot-relative,
+/// clamped; an open end the right edge) touches column `i` when `x0 < i + 1` and `x1 > i`, a
+/// zero-width one `floor(x0)`; an interval wholly outside the window touches none. Each column
+/// takes the worst state touching it (failing, degraded, watch); runs of one state are one rect,
+/// the last column clipped to the plot. At most `ceil(width)` rects; no visible interval dropped.
+pub fn tint_rects(plot: &PlotRect, window: Range64, tint: &[crate::AlertTint]) -> Vec<TintRect> {
+    let span = window.hi - window.lo;
+    let width = plot.width;
+    if !(span > 0.0 && width > 0.0) {
+        return Vec::new();
+    }
+    let n = width.ceil() as usize;
+    // Per column: 0 none, else 1 + the state's rank.
+    let mut col = vec![0u8; n];
+    let x_of = |t: f64| ((t - window.lo) / span * width).clamp(0.0, width);
+    let last = (n - 1) as f64;
+    for t in tint {
+        let from = t.from_ms;
+        let to = t.to_ms.unwrap_or(window.hi);
+        if !(from.is_finite() && to.is_finite()) || to < from {
+            continue;
+        }
+        let outside = if from < to {
+            to <= window.lo || from >= window.hi
+        } else {
+            from < window.lo || from > window.hi
+        };
+        if outside {
+            continue;
+        }
+        let (x0, x1) = (x_of(from), x_of(to));
+        let (i0, i1) = if x1 > x0 {
+            (x0.floor().min(last), (x1.ceil() - 1.0).clamp(0.0, last))
+        } else {
+            let i = x0.floor().min(last);
+            (i, i)
+        };
+        let rank = 1 + state_index(t.state);
+        for c in &mut col[i0 as usize..=i1 as usize] {
+            *c = (*c).max(rank);
+        }
+    }
+    let state = |r: u8| match r {
+        1 => ThresholdState::Watch,
+        2 => ThresholdState::Degraded,
+        _ => ThresholdState::Failing,
+    };
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < n {
+        let r = col[i];
+        let start = i;
+        while i < n && col[i] == r {
+            i += 1;
+        }
+        if r == 0 {
+            continue;
+        }
+        let end = if i == n { width } else { i as f64 };
+        out.push(TintRect {
+            x: plot.x + start as f64,
+            width: end - start as f64,
+            state: state(r),
+        });
+    }
+    out
 }
 
-/// Stub.
+/// The rects a line draws behind its series for a board panel's alerts (TS `alertUnderRects`,
+/// #526 part B §3.2, T27-013 (b), (c)): each range area on the value axis (`y`: a value's y as the
+/// axis draws it; None = the plot's edge), clamped to the plot, full plot width, at
+/// `opacity.alert-band`; then the tint's runs ([`tint_rects`]), full plot height, at
+/// `opacity.alert-span`.
 pub fn alert_under_rects(
-    _plot: &PlotRect,
-    _window: Range64,
-    _y: &dyn Fn(f64) -> f64,
-    _paint: &crate::AlertPaint,
+    plot: &PlotRect,
+    window: Range64,
+    y: &dyn Fn(f64) -> f64,
+    paint: &crate::AlertPaint,
 ) -> Vec<UnderRect> {
-    Vec::new()
+    let (top, bottom) = (plot.y, plot.y + plot.height);
+    let mut out = Vec::new();
+    for a in &paint.areas {
+        let y_hi = a.hi.map_or(top, y);
+        let y_lo = a.lo.map_or(bottom, y);
+        let (y0, y1) = (
+            y_hi.min(y_lo).clamp(top, bottom),
+            y_hi.max(y_lo).clamp(top, bottom),
+        );
+        if y1 > y0 {
+            out.push(UnderRect {
+                kind: UnderKind::Area,
+                x: plot.x,
+                y: y0,
+                width: plot.width,
+                height: y1 - y0,
+                state: a.state,
+                alpha: f64::from(dash_tokens::opacity::ALERT_BAND),
+            });
+        }
+    }
+    for r in tint_rects(plot, window, &paint.tint) {
+        out.push(UnderRect {
+            kind: UnderKind::Tint,
+            x: r.x,
+            y: plot.y,
+            width: r.width,
+            height: plot.height,
+            state: r.state,
+            alpha: f64::from(dash_tokens::opacity::ALERT_SPAN),
+        });
+    }
+    out
+}
+
+/// [`alert_under_rects`] as overlay shapes in their state colours (2D only).
+pub fn alert_under(
+    plot: &PlotRect,
+    window: Range64,
+    y: &dyn Fn(f64) -> f64,
+    paint: &crate::AlertPaint,
+    theme: Theme,
+) -> Vec<OverlayShape> {
+    alert_under_rects(plot, window, y, paint)
+        .into_iter()
+        .map(|r| OverlayShape::Rect {
+            css: [r.x as f32, r.y as f32, r.width as f32, r.height as f32],
+            colour: with_alpha(state_colours(state_index(r.state), theme).0, r.alpha as f32),
+        })
+        .collect()
 }
