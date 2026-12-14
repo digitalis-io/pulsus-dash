@@ -633,7 +633,7 @@ ALTER TABLE incidents ADD COLUMN acked_at timestamptz, ADD COLUMN acked_by uuid,
   ADD COLUMN unacked_at timestamptz, ADD COLUMN resolved_by uuid;                  -- the last unack; a human resolve's actor
 -- pulsus_incident_resolve_guard(), invoker: BEFORE UPDATE ON incidents keeps status 'resolved',
 -- resolved_at and resolved_by once resolved_by is set; BEFORE INSERT OR UPDATE ON incident_alerts
--- skips the insert of, and keeps unchanged, a member of such an incident.
+-- skips the insert of, and keeps unchanged (also not moved out or in), a member of such an incident.
 -- pulsus_incident_feed_notify(), invoker: AFTER INSERT, and AFTER UPDATE WHEN (OLD.* IS DISTINCT
 -- FROM NEW.*), on both tables: 'org:incident id' on dash_incident_feed; a member inserted or
 -- changing active also 'org:rule:labels_hash hex' on dash_alert_feed.

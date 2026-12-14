@@ -20,7 +20,7 @@ ALTER TABLE incidents ADD COLUMN acked_at timestamptz, ADD COLUMN acked_by uuid,
 -- +goose StatementBegin
 -- The resolve guard (#695 §3.1): an update of a human-resolved incident keeps its status, its
 -- resolve time and its resolver; a member of one is never inserted (the statement skips the row)
--- and never changed (the update keeps the row as it was). The resolve itself ends the members
+-- and never changed, moved out or moved in (the update keeps the row as it was). The resolve ends the members
 -- before it sets resolved_by, so the guard never stops it. Runs as the invoker.
 CREATE FUNCTION public.pulsus_incident_resolve_guard() RETURNS trigger
   LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
@@ -33,10 +33,16 @@ BEGIN
     END IF;
     RETURN NEW;
   END IF;
-  IF EXISTS (SELECT 1 FROM public.incidents i WHERE i.org_id = NEW.org_id AND i.id = NEW.incident_id AND i.resolved_by IS NOT NULL) THEN
-    IF TG_OP = 'INSERT' THEN
+  IF TG_OP = 'INSERT' THEN
+    IF EXISTS (SELECT 1 FROM public.incidents i WHERE i.org_id = NEW.org_id AND i.id = NEW.incident_id AND i.resolved_by IS NOT NULL) THEN
       RETURN NULL;
     END IF;
+    RETURN NEW;
+  END IF;
+  -- An update is refused when the row is in a human-resolved incident before or after it (a
+  -- member is never moved out of one, nor into one).
+  IF EXISTS (SELECT 1 FROM public.incidents i WHERE i.resolved_by IS NOT NULL
+             AND ((i.org_id = OLD.org_id AND i.id = OLD.incident_id) OR (i.org_id = NEW.org_id AND i.id = NEW.incident_id))) THEN
     RETURN OLD;
   END IF;
   RETURN NEW;

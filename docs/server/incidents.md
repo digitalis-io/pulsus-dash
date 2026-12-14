@@ -313,8 +313,8 @@ a previous release's grouper or any statement of `pulsus_app`:
 
 - an update of an incident with `resolved_by` set keeps `status = 'resolved'`, its `resolved_at`
   and its `resolved_by` (other columns may still move);
-- a member of such an incident is never inserted (the row is skipped) and never changed (the row
-  stays as it was).
+- a member of such an incident is never inserted (the row is skipped), never changed and never
+  moved out of it or into it (the row stays as it was).
 
 The resolve itself ends the members before it sets `resolved_by`, so the guard never stops it. The
 guard is what keeps a resolve during a rolling upgrade: a previous release's grouper believes it

@@ -1056,7 +1056,7 @@ columns, two invoker functions and six triggers; no backfill, no rewrite and no 
 | `incidents.acked_at`, `acked_by` | the incident's ack (an incident ack acks no member); cleared by an unack and by the grouper's reopen |
 | `incidents.unacked_at` | the last unack (the incident is unowned from it) |
 | `incidents.resolved_by` | the human who resolved it, set once by a resolve through the API; null for an open incident or one the grouper resolved |
-| `pulsus_incident_resolve_guard()`, triggers `incidents_resolve_guard` (BEFORE UPDATE on `incidents`) and `incident_alerts_resolve_guard` (BEFORE INSERT OR UPDATE on `incident_alerts`) | a human-resolved incident keeps `status`, `resolved_at` and `resolved_by`; a member of one is never inserted or changed. Runs as the invoker, for every role ([the resolve guard](incidents.md#the-resolve-guard)) |
+| `pulsus_incident_resolve_guard()`, triggers `incidents_resolve_guard` (BEFORE UPDATE on `incidents`) and `incident_alerts_resolve_guard` (BEFORE INSERT OR UPDATE on `incident_alerts`) | a human-resolved incident keeps `status`, `resolved_at` and `resolved_by`; a member of one is never inserted, changed, or moved out of or into it. Runs as the invoker, for every role ([the resolve guard](incidents.md#the-resolve-guard)) |
 | `pulsus_incident_feed_notify()`, triggers `incidents_feed`, `incidents_feed_update`, `incident_alerts_feed`, `incident_alerts_feed_update` | `org:incident id` on `dash_incident_feed` for every insert and every update that changed the row; a member inserted or changing `active` also notifies `dash_alert_feed` with its instance key ([incident subscriptions](alert-feed.md#incident-subscriptions)) |
 
 After the migrations `migrate` builds the follow-up index `incident_alerts_member_active

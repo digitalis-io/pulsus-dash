@@ -597,10 +597,16 @@ BEGIN
     END IF;
     RETURN NEW;
   END IF;
-  IF EXISTS (SELECT 1 FROM public.incidents i WHERE i.org_id = NEW.org_id AND i.id = NEW.incident_id AND i.resolved_by IS NOT NULL) THEN
-    IF TG_OP = 'INSERT' THEN
+  IF TG_OP = 'INSERT' THEN
+    IF EXISTS (SELECT 1 FROM public.incidents i WHERE i.org_id = NEW.org_id AND i.id = NEW.incident_id AND i.resolved_by IS NOT NULL) THEN
       RETURN NULL;
     END IF;
+    RETURN NEW;
+  END IF;
+  -- An update is refused when the row is in a human-resolved incident before or after it (a
+  -- member is never moved out of one, nor into one).
+  IF EXISTS (SELECT 1 FROM public.incidents i WHERE i.resolved_by IS NOT NULL
+             AND ((i.org_id = OLD.org_id AND i.id = OLD.incident_id) OR (i.org_id = NEW.org_id AND i.id = NEW.incident_id))) THEN
     RETURN OLD;
   END IF;
   RETURN NEW;
