@@ -601,6 +601,35 @@ test.describe('e2e:panel-alert-overlays part B (fake)', () => {
           await axeClean(page);
         }
 
+        // Full screen (r1 #3, #4): its own timeline, keys inside it; Enter opens the list over it
+        // and closing the list returns to the same option, full screen still open.
+        await p1.getByRole('button', { name: 'Full screen: p99 latency' }).click();
+        const full = page.getByRole('dialog', { name: 'p99 latency' });
+        await expect(full.locator('[data-alert-layer]')).toHaveCount(1);
+        const fullBox = full.getByRole('listbox', { name: 'Alert timeline' });
+        await fullBox.focus();
+        await page.keyboard.press('ArrowRight');
+        const fullActive = async () =>
+          fullBox.evaluate((el) => {
+            const o = document.getElementById(el.getAttribute('aria-activedescendant') ?? '');
+            return { inside: o?.closest('[role="listbox"]') === el, text: o?.textContent ?? '' };
+          });
+        expect(await fullActive()).toEqual({
+          inside: true,
+          text: 'checkout p99, Firing, since 12:40, 3 firing',
+        });
+        await page.keyboard.press('Enter');
+        const fullList = page.getByRole('dialog', { name: 'Alerts: p99 latency' });
+        await expect(fullList.locator('[data-alert-rule="r-1"]')).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(fullList).toBeHidden();
+        await expect(full).toBeVisible();
+        await expect(fullBox).toBeFocused();
+        expect((await fullActive()).text).toBe('checkout p99, Firing, since 12:40, 3 firing');
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await expect(full).toBeHidden();
+
         // A failed read: the layer, the tint and the band go.
         const before = await plotBox(page, 'p1');
         state.fail = true;

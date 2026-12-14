@@ -229,3 +229,59 @@ describe('AlertLayer', () => {
     expect(tip?.textContent).toContain('History incomplete');
   });
 });
+
+describe('AlertLayer listbox (r1 #3, #5)', () => {
+  const model = (): PanelAlertModel => {
+    const m = alertModel(rules(), secs, null);
+    if (m === null) throw new Error('no model');
+    return m;
+  };
+  const ui = (summary: FrameSummary, copies = 1) => (
+    <TimeZoneContext.Provider value="UTC">
+      {Array.from({ length: copies }, (_, k) => (
+        <div key={k}>
+          <AlertLayer
+            model={model()}
+            summary={summary}
+            scale={LINEAR}
+            panelId="p-1"
+            onOpenRule={() => undefined}
+          />
+        </div>
+      ))}
+    </TimeZoneContext.Provider>
+  );
+  const activeOf = (box: HTMLElement): Element | null =>
+    document.getElementById(box.getAttribute('aria-activedescendant') ?? '');
+
+  it('two charts of one panel (the board and full screen): their own option ids', () => {
+    render(ui(SUMMARY, 2));
+    const ids = [...document.querySelectorAll('[role="option"]')].map((o) => o.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    const boxes = screen.getAllByRole('listbox', { name: 'Alert timeline' });
+    expect(boxes).toHaveLength(2);
+    const second = boxes[1];
+    if (second === undefined) throw new Error('no second listbox');
+    fireEvent.focus(second);
+    fireEvent.keyDown(second, { key: 'ArrowRight' });
+    const active = activeOf(second);
+    expect(active?.closest('[role="listbox"]')).toBe(second);
+    expect(active?.textContent).toBe('checkout p99, Firing, since 12:40, 3 firing');
+  });
+
+  it('only spans drawn in the window are options; a pan moves the active one to a drawn span', () => {
+    const { rerender } = render(ui(SUMMARY));
+    const box = screen.getByRole('listbox', { name: 'Alert timeline' });
+    fireEvent.focus(box);
+    expect(activeOf(box)?.textContent).toBe('checkout p99, Firing, 12:22 to 12:31, 1 firing');
+    // Panned to 12:35–13:35: the 12:22 span, the cues' spans and the clipped 12:00 span are gone.
+    rerender(ui({ ...SUMMARY, fromMs: at(12, 35), toMs: at(13, 35) }));
+    const texts = [...box.querySelectorAll('[role="option"]')].map((o) => o.textContent);
+    expect(texts.some((t) => t.includes('12:22'))).toBe(false);
+    expect(texts.some((t) => t.includes('already firing at 12:00'))).toBe(false);
+    expect(texts.some((t) => t.includes('since 12:40'))).toBe(true);
+    expect(activeOf(box)?.textContent).toBe('checkout p99, Firing, since 12:40, 3 firing');
+    fireEvent.keyDown(box, { key: 'ArrowLeft' });
+    expect(activeOf(box)?.textContent).toBe('checkout p99, Firing, since 12:40, 3 firing');
+  });
+});
