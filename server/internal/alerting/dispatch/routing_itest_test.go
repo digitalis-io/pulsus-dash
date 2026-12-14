@@ -521,7 +521,8 @@ func TestIncidentRouteAfterRecovery(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newEnv(t, c)
 			e.cp(t, e.org, "cp-w", true)
-			a, b := e.ruleT(t, e.org, "a", "A"), e.ruleT(t, e.org, "b", "B")
+			// SEV2 heads: the recovery enters live alerts of a known severity only.
+			a, b := e.rule(t, e.org, "a", map[string]any{"title": "A"}), e.rule(t, e.org, "b", map[string]any{"title": "B"})
 			d, _ := e.dispatcher(t, tt)
 			w := e.leader(t)
 			ig := e.incGrouper(t, w)

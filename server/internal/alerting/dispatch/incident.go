@@ -1,0 +1,309 @@
+package dispatch
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"strconv"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/incidents"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/policy"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
+)
+
+// Incident routing (#694, T16 §4.8.1, ADR-0080): an episode placed at a node grouping by incident
+// joins its incident's group at the node's receiver reference. The incident comes from the
+// grouper's stamps (or, after a recovery, the instance's mapping); the group key is decided once
+// per incident and reference (incident_routes). An episode without an incident goes to its rule's
+// fallback group, recorded so its incident can adopt it later. The ingest of an organisation with
+// an incident node waits for the grouper, at most maxHold.
+
+// maxHold bounds the ingest gate's wait for the grouper: L plus a query timeout (30 s).
+const maxHold = incidents.Lateness + 30*time.Second
+
+// The reasons of dash_alerting_incident_route_fallback_total.
+const (
+	fallbackNoIncident  = "no_incident"
+	fallbackHoldExpired = "hold_expired"
+)
+
+// incidentGate is the ingest gate of one organisation's ingest (§4.1): on when the routed version
+// or the pending cut's target has an incident node; g is the newest event id the grouper has
+// settled (every event at or below it is folded); hold means the ingest stops at g; with the hold
+// expired the events above g are ingested anyway (their episodes without an incident are placed as
+// hold_expired).
+type incidentGate struct {
+	on       bool
+	g        int64
+	hold     bool
+	expired  bool
+	gapUntil *time.Time
+}
+
+// gate decides the organisation's ingest gate at now in the ingest transaction.
+func (d *Dispatcher) gate(ctx context.Context, tx *store.OrgTx, org core.OrgID, routed int64, now time.Time) (incidentGate, error) {
+	on := false
+	for _, v := range []int64{routed, d.cutTarget(org)} {
+		if v <= 0 || on {
+			continue
+		}
+		c, err := policy.Load(ctx, tx, d.cache, org, v)
+		if err != nil {
+			return incidentGate{}, err
+		}
+		on = c.HasIncident()
+	}
+	if !on {
+		d.endHold(org, now)
+		return incidentGate{}, nil
+	}
+	st, err := tx.GrouperGate(ctx)
+	if err != nil {
+		return incidentGate{}, err
+	}
+	gt := incidentGate{on: true, gapUntil: st.GapUntil}
+	if st.Found {
+		gt.g = st.AfterID
+		if st.MinPending > 0 {
+			gt.g = min(gt.g, st.MinPending-1)
+		}
+	}
+	visible, ok, err := tx.FirstVisibleAbove(ctx, gt.g)
+	switch {
+	case err != nil:
+		return incidentGate{}, err
+	case !ok:
+		d.endHold(org, now)
+	case !visible.Before(now.Add(-maxHold)):
+		gt.hold = true
+		if _, held := d.holdFrom[org]; !held {
+			d.holdFrom[org] = visible
+		}
+	default:
+		gt.expired = true
+		d.endHold(org, now)
+	}
+	return gt, nil
+}
+
+// cutTarget is the pending cut's target version (0: none).
+func (d *Dispatcher) cutTarget(org core.OrgID) int64 {
+	if c := d.cuts[org]; c != nil {
+		return c.p
+	}
+	return 0
+}
+
+// endHold records the end of the organisation's wait for the grouper, if it waited.
+func (d *Dispatcher) endHold(org core.OrgID, now time.Time) {
+	if from, ok := d.holdFrom[org]; ok {
+		d.m.incHold.Observe(max(now.Sub(from), 0).Seconds())
+		delete(d.holdFrom, org)
+	}
+}
+
+// keyer gives an incident node's match of an episode its group key and group labels.
+type keyer func(m policy.Match, e Episode) (string, map[string]string)
+
+// placeholderKeyer keys every incident match by its reference only: the switch's first pass,
+// which decides what is kept before any incident group is resolved.
+func placeholderKeyer(m policy.Match, _ Episode) (string, map[string]string) {
+	return "r1|" + m.Ref + "|@incident", map[string]string{}
+}
+
+// incidentPlacer resolves incident placements in one fenced ingest or switch transaction (§4.4).
+// The first error is kept in err; the caller checks it after the fold.
+type incidentPlacer struct {
+	ctx      context.Context
+	tx       *store.OrgTx
+	m        *metrics
+	now      time.Time
+	fence    int64
+	gapUntil *time.Time
+	// expiredAbove: an episode opened by an event above it was ingested past an expired hold.
+	expiredAbove int64
+	err          error
+}
+
+func (d *Dispatcher) newPlacer(ctx context.Context, tx *store.OrgTx, now time.Time, fence int64, gt incidentGate) *incidentPlacer {
+	above := noLimit
+	if gt.expired {
+		above = gt.g
+	}
+	return &incidentPlacer{ctx: ctx, tx: tx, m: d.m, now: now, fence: fence, gapUntil: gt.gapUntil, expiredAbove: above}
+}
+
+// keyer is the placer's keyer for the episodes of rule (uid its rule's uid).
+func (p *incidentPlacer) keyer(rule uuid.UUID, uid string) keyer {
+	return func(m policy.Match, e Episode) (string, map[string]string) {
+		key, labels, err := p.place(m.Ref, rule, uid, e)
+		if err != nil && p.err == nil {
+			p.err = err
+		}
+		return key, labels
+	}
+}
+
+// place is the group of episode e of rule at an incident node of reference ref (§4.4): its
+// incident's recorded group at ref, else the earliest fallback group of a member episode of that
+// incident at ref, else the incident's own group, recorded once; without an incident, the rule's
+// fallback group, recorded and counted.
+func (p *incidentPlacer) place(ref string, rule uuid.UUID, uid string, e Episode) (string, map[string]string, error) {
+	var hash [8]byte
+	copy(hash[:], e.Key[16:])
+	inc, ok, err := p.incidentOf(rule, hash, e.Start)
+	if err != nil {
+		return "", nil, err
+	}
+	if !ok {
+		key := policy.RuleKey(ref, rule)
+		if err := p.tx.InsertRouteFallback(p.ctx, store.RouteFallback{Rule: rule, LabelsHash: hash, Start: e.Start, GroupKey: key}, ref, p.now); err != nil {
+			return "", nil, err
+		}
+		reason := fallbackNoIncident
+		if e.EventID > p.expiredAbove {
+			reason = fallbackHoldExpired
+		}
+		p.m.incFallback.WithLabelValues(reason).Inc()
+		return key, map[string]string{"pulsus_rule_uid": uid}, nil
+	}
+	key, found, err := p.tx.IncidentRoute(p.ctx, inc, ref)
+	if err != nil {
+		return "", nil, err
+	}
+	if !found {
+		key = policy.IncidentKey(ref, inc)
+		fbs, err := p.tx.MemberFallbacks(p.ctx, inc, ref)
+		if err != nil {
+			return "", nil, err
+		}
+		for _, fb := range fbs {
+			if i, ok, err := p.incidentOf(fb.Rule, fb.LabelsHash, fb.Start); err != nil {
+				return "", nil, err
+			} else if ok && i == inc {
+				key = fb.GroupKey
+				break
+			}
+		}
+		if err := p.tx.InsertIncidentRoute(p.ctx, inc, ref, key, p.now, p.fence); err != nil {
+			return "", nil, err
+		}
+		if key, found, err = p.tx.IncidentRoute(p.ctx, inc, ref); err != nil {
+			return "", nil, err
+		} else if !found {
+			return "", nil, errIncidentRoute
+		}
+	}
+	labels, err := p.labelsOf(key)
+	return key, labels, err
+}
+
+// errIncidentRoute is an incident route that was recorded and not read back.
+var errIncidentRoute = errors.New("dispatch: the incident route just recorded is not readable")
+
+// labelsOf is a recorded key's group labels: {incident: INC-n} for an incident group,
+// {pulsus_rule_uid: uid} for a rule fallback group, none when unreadable.
+func (p *incidentPlacer) labelsOf(key string) (map[string]string, error) {
+	if inc, ok := policy.ParseIncidentKey(key); ok {
+		n, found, err := p.tx.IncidentNumber(p.ctx, inc)
+		if err != nil || !found {
+			return map[string]string{}, err
+		}
+		return map[string]string{"incident": incidentName(n)}, nil
+	}
+	if rule, ok := policy.ParseRuleKey(key); ok {
+		heads, err := p.tx.RuleHeads(p.ctx, []uuid.UUID{rule})
+		if err != nil {
+			return nil, err
+		}
+		if h, ok := heads[rule]; ok {
+			return map[string]string{"pulsus_rule_uid": h.UID}, nil
+		}
+	}
+	return map[string]string{}, nil
+}
+
+// incidentName is an incident's number as shown: INC-n.
+func incidentName(n int64) string { return "INC-" + strconv.FormatInt(n, 10) }
+
+// incidentOf is the incident of the episode of (rule, hash) starting at start (§4.3): the newest
+// stamp at or before its start when it is at or after gap_until (none for a Leave); after a
+// recovery (the stamp missing or before gap_until), the instance's current incident.
+func (p *incidentPlacer) incidentOf(rule uuid.UUID, hash [8]byte, start time.Time) (uuid.UUID, bool, error) {
+	rows, err := p.tx.IncidentsAt(p.ctx, []store.EpisodeStart{{Rule: rule, LabelsHash: hash, Start: start}})
+	if err != nil {
+		return uuid.UUID{}, false, err
+	}
+	a := rows[0]
+	if a.Stamped && (p.gapUntil == nil || !a.StampAt.Before(*p.gapUntil)) {
+		return a.Incident, enters(a.ToState), nil
+	}
+	if p.gapUntil != nil && a.Current != nil {
+		return *a.Current, true, nil
+	}
+	return uuid.UUID{}, false, nil
+}
+
+// enters reports whether a stamped state is an Enter (firing, or pending at SEV1 or SEV2: a
+// stamped pending row was one).
+func enters(state string) bool { return state == stateFiring || state == "pending" }
+
+// payloadIncident is a routed notification's incident (§3.5, fail closed): set only when the
+// group's key is an incident key, the incident is the organisation's (read in its org-bound
+// transaction), and every alert of the payload is an episode of the group.
+func payloadIncident(ctx context.Context, tx *store.OrgTx, groupKey string, rows []store.EpisodeRow, n notify.Notification) (*notify.IncidentRef, error) {
+	inc, ok := policy.ParseIncidentKey(groupKey)
+	if !ok {
+		return nil, nil
+	}
+	num, found, err := tx.IncidentNumber(ctx, inc)
+	if err != nil || !found {
+		return nil, err
+	}
+	keys := make(map[string]bool, len(rows))
+	for _, r := range rows {
+		keys[hex.EncodeToString(r.Key[:])] = true
+	}
+	for _, a := range n.Alerts {
+		if !keys[a.Key] {
+			return nil, nil
+		}
+	}
+	return &notify.IncidentRef{ID: incidentName(num)}, nil
+}
+
+// resolve keys the added copies of incident groups (placed by placeholderKeyer) by their
+// incidents: each such copy moves to its incident's group (or its rule's fallback group).
+func (p *incidentPlacer) resolve(add []Copy, groups map[[32]byte]groupPlacement, rule uuid.UUID, uid string,
+	e Episode) ([]Copy, map[[32]byte]groupPlacement, error) {
+	out := make(map[[32]byte]groupPlacement, len(groups))
+	for h, g := range groups {
+		if !g.incident {
+			out[h] = g
+		}
+	}
+	for i, a := range add {
+		g := groups[a.Group]
+		if !g.incident {
+			continue
+		}
+		key, labels, err := p.place(g.ref, rule, uid, e)
+		if err != nil {
+			return nil, nil, err
+		}
+		b, err := json.Marshal(labels)
+		if err != nil { // a map of strings always marshals
+			b = []byte("{}")
+		}
+		g.key, g.labels = key, b
+		add[i].Group = policy.GroupHash(key)
+		out[add[i].Group] = g
+	}
+	return add, out, nil
+}

@@ -18,37 +18,46 @@ import (
 // with switched_at = B.
 
 // groupPlacement is what creating a routed group needs: its key, reference, labels, the first
-// route placing a copy there, and the shortest wait of the routes placing it.
+// route placing a copy there, and the shortest wait of the routes placing it. incident marks a
+// group of an incident node (#694).
 type groupPlacement struct {
 	key, ref, route string
 	labels          []byte
 	wait            time.Duration
+	incident        bool
 }
 
 // placeCopies routes an episode through c (its routing labels are alertLabels of its rule's head):
-// one copy per group, with every route placing it there (R3-1), and each group's placement.
-func placeCopies(c *policy.Compiled, info ruleInfo, e Episode) ([]Copy, map[[32]byte]groupPlacement) {
+// one copy per group, with every route placing it there (R3-1), and each group's placement. An
+// incident node's match is keyed by inc (#694).
+func placeCopies(c *policy.Compiled, info ruleInfo, e Episode, inc keyer) ([]Copy, map[[32]byte]groupPlacement) {
 	tr := c.Route(alertLabels(info, e))
 	var out []Copy
 	groups := map[[32]byte]groupPlacement{}
 	idx := map[[32]byte]int{}
 	for _, m := range tr.Matches {
-		if i, ok := idx[m.GroupHash]; ok {
+		key, gl := m.GroupKey, m.GroupLabels
+		hash := m.GroupHash
+		if m.Incident {
+			key, gl = inc(m, e)
+			hash = policy.GroupHash(key)
+		}
+		if i, ok := idx[hash]; ok {
 			if !slices.Contains(out[i].RouteIDs, m.Node.ID) {
 				out[i].RouteIDs = append(out[i].RouteIDs, m.Node.ID)
 			}
-			g := groups[m.GroupHash]
+			g := groups[hash]
 			g.wait = min(g.wait, m.Node.Timing.GroupWait)
-			groups[m.GroupHash] = g
+			groups[hash] = g
 			continue
 		}
-		idx[m.GroupHash] = len(out)
-		out = append(out, Copy{Group: m.GroupHash, Ref: m.Ref, RouteIDs: []string{m.Node.ID}})
-		labels, err := json.Marshal(m.GroupLabels)
+		idx[hash] = len(out)
+		out = append(out, Copy{Group: hash, Ref: m.Ref, RouteIDs: []string{m.Node.ID}})
+		labels, err := json.Marshal(gl)
 		if err != nil { // a map of strings always marshals
 			labels = []byte("{}")
 		}
-		groups[m.GroupHash] = groupPlacement{key: m.GroupKey, ref: m.Ref, route: m.Node.ID, labels: labels, wait: m.Node.Timing.GroupWait}
+		groups[hash] = groupPlacement{key: key, ref: m.Ref, route: m.Node.ID, labels: labels, wait: m.Node.Timing.GroupWait, incident: m.Incident}
 	}
 	return out, groups
 }
@@ -145,6 +154,16 @@ func (d *Dispatcher) switchTx(ctx context.Context, tx *store.OrgTx, org core.Org
 	if err != nil {
 		return err
 	}
+	// The incident placements of the copies the switch adds (#694): every event up to E_B is
+	// folded, so the stamps the grouper has written decide them.
+	var pl *incidentPlacer
+	if comp.HasIncident() {
+		st, err := tx.GrouperGate(ctx)
+		if err != nil {
+			return err
+		}
+		pl = d.newPlacer(ctx, tx, now, token, incidentGate{gapUntil: st.GapUntil})
+	}
 	var order []openEpisode
 	ruleSet := map[uuid.UUID]bool{}
 	for _, r := range rows {
@@ -191,8 +210,15 @@ func (d *Dispatcher) switchTx(ctx context.Context, tx *store.OrgTx, org core.Org
 			cur = append(cur, Copy{Group: r.GroupHash, Ref: r.Ref, RouteIDs: r.RouteIDs})
 			byGroup[r.GroupHash] = r
 		}
-		to, groups := placeCopies(comp, infoOf(first.Rule, h), e)
+		to, groups := placeCopies(comp, infoOf(first.Rule, h), e, placeholderKeyer)
 		keep, add, drop := Place(cur, to)
+		if pl != nil {
+			// The copies added at an incident node join their incident's group (kept ones stay
+			// where they are, ADR-0077 §3).
+			if add, groups, err = pl.resolve(add, groups, first.Rule, h.UID, e); err != nil {
+				return err
+			}
+		}
 		for _, k := range keep {
 			if r := byGroup[k.Group]; !slices.Equal(r.RouteIDs, k.RouteIDs) {
 				r.RouteIDs = k.RouteIDs

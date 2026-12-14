@@ -26,6 +26,10 @@ type metrics struct {
 	digestJobs   *prometheus.CounterVec
 	hostUnknown  prometheus.Counter
 	limitsActive prometheus.Gauge
+	// Incident routing's (#694 §3.5): episodes placed at an incident node in their rule's fallback
+	// group, by reason, and the ingest gate's waits for the grouper.
+	incFallback *prometheus.CounterVec
+	incHold     prometheus.Histogram
 }
 
 func newMetrics(reg prometheus.Registerer) (*metrics, error) {
@@ -62,15 +66,24 @@ func newMetrics(reg prometheus.Registerer) (*metrics, error) {
 		hbEnqueued: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dash_alerting_heartbeat_enqueued_total",
 			Help: "Heartbeat schedule steps by outcome: enqueued, ahead (nothing new to schedule), stale (the tick was too old), restarted (the schedule began again now), no_destination."},
 			[]string{"outcome"}),
+		incFallback: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dash_alerting_incident_route_fallback_total",
+			Help: "Episodes placed at an incident route in their rule's fallback group, by reason: no_incident (the alert is in no incident), hold_expired (the incident grouper did not group it within the hold)."},
+			[]string{"reason"}),
+		incHold: prometheus.NewHistogram(prometheus.HistogramOpts{Name: "dash_alerting_incident_route_hold_seconds",
+			Help:    "How long the ingest of an organisation with an incident route waited for the incident grouper, per wait.",
+			Buckets: []float64{0.5, 1, 2.5, 5, 10, 30, 60, 120, 150, 300}}),
 	}
 	for _, o := range []string{hbEnqueued, hbAhead, hbStale, hbRestarted, hbNoDestination} {
 		m.hbEnqueued.WithLabelValues(o)
+	}
+	for _, r := range []string{fallbackNoIncident, fallbackHoldExpired} {
+		m.incFallback.WithLabelValues(r)
 	}
 	if reg == nil {
 		return m, nil
 	}
 	for _, c := range []prometheus.Collector{m.groups, m.sent, m.jobs, m.skipped, m.deferred, m.failed, m.lag, m.pending, m.deferCut, m.cutover, m.hbEnqueued,
-		m.coalesced, m.digestJobs, m.hostUnknown, m.limitsActive} {
+		m.coalesced, m.digestJobs, m.hostUnknown, m.limitsActive, m.incFallback, m.incHold} {
 		if err := reg.Register(c); err != nil {
 			return nil, err
 		}

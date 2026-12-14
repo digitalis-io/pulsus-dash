@@ -136,6 +136,11 @@ func buildData(n *model.Notification, receiver, externalURL string, test bool, p
 	d := &Data{Receiver: str(receiver), Status: n.Status, NotificationReason: str(n.Reason), ExternalURL: str(externalURL),
 		GroupLabels: kv(n.GroupLabels), CommonLabels: kv(n.CommonLabels), CommonAnnotations: kv(n.CommonAnnotations), RouteLabels: KV{},
 		RCA: RCA{Evidence: []string{}}, Test: test, Alerts: make(Alerts, 0, len(n.Alerts))}
+	if n.Incident != nil {
+		// The incident's number and the routed alerts' common alertname (#694 §3.5): nothing of
+		// the incident beyond what this receiver's notification already carries.
+		d.Incident = Incident{ID: str(n.Incident.ID), Title: str(n.CommonLabels["alertname"])}
+	}
 	for _, a := range n.Alerts {
 		x := Alert{Status: a.Status, Labels: kv(a.Labels), Annotations: kv(a.Annotations), StartsAt: a.StartsAt.UTC(),
 			GeneratorURL: str(a.GeneratorURL), Fingerprint: a.Fingerprint}
