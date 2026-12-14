@@ -62,6 +62,9 @@ type runEnv struct {
 	// production).
 	NotifyHooks    func(*notify.Options)
 	HeartbeatEvery time.Duration
+	// HoldGrouper, while it returns true, skips the incident grouper's leader passes (a stalled
+	// grouper, #694). Tests only; nil in production.
+	HoldGrouper func() bool
 }
 
 // signalContext is cancelled by SIGINT or SIGTERM. The process exits when run returns, so the

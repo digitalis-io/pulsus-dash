@@ -56,6 +56,9 @@ const DefaultRef = "@default"
 // AllLabels is the groupBy value that groups by every routing label.
 const AllLabels = "..."
 
+// IncidentGroup is the groupBy value that groups by incident (#694): valid only as the sole element.
+const IncidentGroup = "@incident"
+
 // FieldError is one refused field: a JSON pointer into the tree and a message code (§3.1).
 type FieldError struct {
 	Pointer string `json:"pointer"`

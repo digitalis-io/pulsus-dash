@@ -1020,6 +1020,30 @@ schema-31 binary serves schema 32: it never reads the table, and an override cal
 entry falls back to the default there (`template_fallback` `exec`). There is no Down section
 (T11-012); the reverse drops the table.
 
+## Schema (migration 33)
+
+`server/migrations/00033_incident_routing.sql` (#694, T11 §4.5 and §4.13.1,
+[incident grouping](incidents.md), [routing by incident](alert-routing.md#routing-by-incident))
+is metadata and two new, empty tables: no backfill and no lock on an existing table's data
+(T11-012, T11-013), under a 5 s lock timeout and a 1 min statement timeout.
+
+| Change | Detail |
+|---|---|
+| `GRANT UPDATE (incident_id) ON alert_transitions TO pulsus_app` | the grouper's stamp, written once per state transition it folds: the only UPDATE the app role may run on `alert_transitions`, on that one column (every other column is 42501) |
+| `incident_grouper_state.frontier` | nullable `timestamptz`: the evaluator's frontier the grouper last used (exclusive); the evaluator's floor |
+| `incident_routes` | `(org_id, incident_id, ref)`: `ref` 1 to 200 characters, `group_key`, `created_at`, `fencing`; `(org_id, incident_id)` references `incidents`. One incident's group key per receiver reference, written once |
+| `incident_route_fallbacks` | `(org_id, rule_id, labels_hash, starts_at, ref)`: `labels_hash` 8 bytes, `group_key`, `created_at`; index `incident_route_fallbacks_created (org_id, created_at)` for the 7-day prune. An episode placed in its rule's fallback group |
+
+Both tables carry the RLS template. `pulsus_app` holds `SELECT, INSERT` on `incident_routes` and
+`SELECT, INSERT, DELETE` on `incident_route_fallbacks`. The dispatcher's statements are in
+`server/queries/dispatch.sql` (`GrouperGate`, `FirstVisibleAbove`, `IncidentsAt`, `IncidentRoute`,
+`InsertIncidentRoute`, `InsertRouteFallback`, `MemberFallbacks`, `PruneRouteFallbacks`,
+`IncidentNumber`), the grouper's in `server/queries/incidents.sql` (`StampTransitions`,
+`SetInstanceIncidents`, `ClearInstanceIncidents`, `GrouperFrontier`). `alert_instances.incident_id`
+(migration 9) is now kept current by the grouper. A schema-32 binary serves schema 33: it reads and
+writes none of it (`TestIncidentRoutingOldBinary`, `make itest-old-binary`). There is no Down
+section (T11-012); the reverse drops the two tables and the column and revokes the grant.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):

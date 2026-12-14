@@ -22,8 +22,9 @@ type GrouperState struct {
 	Watermark *time.Time
 	FailedAt  *time.Time
 	GapUntil  *time.Time
-	CreatedAt time.Time // the first visit (or the prune's insert)
-	UpdatedAt time.Time // the last visit
+	CreatedAt time.Time  // the first visit (or the prune's insert)
+	UpdatedAt time.Time  // the last visit
+	Frontier  *time.Time // the evaluator's frontier last used (#694); nil: none
 }
 
 // GroupEvent is an outbox transition event the grouper reads.
@@ -129,14 +130,23 @@ func (t *OrgTx) GrouperState(ctx context.Context) (GrouperState, error) {
 	}
 	r := rows[0]
 	return GrouperState{AfterID: r.AfterID, CursorAt: stampPtr(r.CursorAt), Watermark: stampPtr(r.Watermark), FailedAt: stampPtr(r.FailedAt),
-		GapUntil: stampPtr(r.GapUntil), CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time}, nil
+		GapUntil: stampPtr(r.GapUntil), CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time, Frontier: stampPtr(r.Frontier)}, nil
 }
 
-// SetGrouperState writes the cursor and its event time, the watermark (nil: none) and the gap
-// under fence; failed_at is cleared only while it is still seenFailed (nil for a normal visit).
-func (t *OrgTx) SetGrouperState(ctx context.Context, afterID int64, cursorAt, watermark *time.Time, fence int64, gapUntil, seenFailed *time.Time) error {
-	if err := t.q.SetGrouperState(ctx, dbgen.SetGrouperStateParams{OrgID: pgUUID(t.org), AfterID: afterID, CursorAt: nullStamp(cursorAt), Watermark: nullStamp(watermark),
-		Fencing: fence, GapUntil: nullStamp(gapUntil), SeenFailed: nullStamp(seenFailed)}); err != nil {
+// GrouperWrite is what a grouper visit writes to its state row: the cursor and its event time, the
+// watermark and the frontier (nil: none) and the gap; failed_at is cleared only while it is still
+// SeenFailed (nil for a normal visit).
+type GrouperWrite struct {
+	AfterID                       int64
+	CursorAt, Watermark, Frontier *time.Time
+	GapUntil, SeenFailed          *time.Time
+}
+
+// SetGrouperState writes the grouper's state row under fence.
+func (t *OrgTx) SetGrouperState(ctx context.Context, w GrouperWrite, fence int64) error {
+	if err := t.q.SetGrouperState(ctx, dbgen.SetGrouperStateParams{OrgID: pgUUID(t.org), AfterID: w.AfterID, CursorAt: nullStamp(w.CursorAt),
+		Watermark: nullStamp(w.Watermark), Fencing: fence, GapUntil: nullStamp(w.GapUntil), Frontier: nullStamp(w.Frontier),
+		SeenFailed: nullStamp(w.SeenFailed)}); err != nil {
 		return fmt.Errorf("store: set grouper state: %w", err)
 	}
 	return nil
@@ -400,4 +410,90 @@ func (t *OrgTx) DBNow(ctx context.Context, testNow *time.Time) (time.Time, error
 		return time.Time{}, fmt.Errorf("store: now: %w", err)
 	}
 	return v.Time, nil
+}
+
+// TransitionStamp is the incident a folded state transition touched (#694 §4.2).
+type TransitionStamp struct {
+	Rule       uuid.UUID
+	LabelsHash [8]byte
+	At         time.Time
+	Incident   uuid.UUID
+}
+
+// StampTransitions stamps each unstamped state transition (rule, labels hash, at) with its
+// incident; a row already stamped is kept.
+func (t *OrgTx) StampTransitions(ctx context.Context, stamps []TransitionStamp) error {
+	if len(stamps) == 0 {
+		return nil
+	}
+	p := dbgen.StampTransitionsParams{OrgID: pgUUID(t.org)}
+	for _, s := range stamps {
+		p.RuleIds = append(p.RuleIds, pgUUID(s.Rule))
+		p.LabelsHashes = append(p.LabelsHashes, s.LabelsHash[:])
+		p.Ats = append(p.Ats, stamp(s.At))
+		p.Incs = append(p.Incs, pgUUID(s.Incident))
+	}
+	if err := t.q.StampTransitions(ctx, p); err != nil {
+		return fmt.Errorf("store: stamp transitions: %w", err)
+	}
+	return nil
+}
+
+// InstanceIncident is an instance's incident mapping: the incident to set, or the incident to
+// clear where the instance still names it.
+type InstanceIncident struct {
+	Rule       uuid.UUID
+	LabelsHash [8]byte
+	Incident   uuid.UUID
+}
+
+func instanceParams(ms []InstanceIncident) ([]pgtype.UUID, [][]byte, []pgtype.UUID) {
+	rules := make([]pgtype.UUID, 0, len(ms))
+	hashes := make([][]byte, 0, len(ms))
+	incs := make([]pgtype.UUID, 0, len(ms))
+	for _, m := range ms {
+		rules = append(rules, pgUUID(m.Rule))
+		hashes = append(hashes, m.LabelsHash[:])
+		incs = append(incs, pgUUID(m.Incident))
+	}
+	return rules, hashes, incs
+}
+
+// ClearInstanceIncidents clears alert_instances.incident_id where it still names the incident
+// each member left.
+func (t *OrgTx) ClearInstanceIncidents(ctx context.Context, ms []InstanceIncident) error {
+	if len(ms) == 0 {
+		return nil
+	}
+	rules, hashes, incs := instanceParams(ms)
+	if err := t.q.ClearInstanceIncidents(ctx, dbgen.ClearInstanceIncidentsParams{OrgID: pgUUID(t.org), RuleIds: rules, LabelsHashes: hashes,
+		Incs: incs}); err != nil {
+		return fmt.Errorf("store: clear instance incidents: %w", err)
+	}
+	return nil
+}
+
+// SetInstanceIncidents sets alert_instances.incident_id to the incident each active member is in.
+func (t *OrgTx) SetInstanceIncidents(ctx context.Context, ms []InstanceIncident) error {
+	if len(ms) == 0 {
+		return nil
+	}
+	rules, hashes, incs := instanceParams(ms)
+	if err := t.q.SetInstanceIncidents(ctx, dbgen.SetInstanceIncidentsParams{OrgID: pgUUID(t.org), RuleIds: rules, LabelsHashes: hashes,
+		Incs: incs}); err != nil {
+		return fmt.Errorf("store: set instance incidents: %w", err)
+	}
+	return nil
+}
+
+// GrouperFrontier is the frontier the grouper persisted (nil: none), the evaluator's floor.
+func (t *OrgTx) GrouperFrontier(ctx context.Context) (*time.Time, error) {
+	rows, err := t.q.GrouperFrontier(ctx, pgUUID(t.org))
+	if err != nil {
+		return nil, fmt.Errorf("store: grouper frontier: %w", err)
+	}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	return stampPtr(rows[0]), nil
 }

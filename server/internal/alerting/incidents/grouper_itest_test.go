@@ -3,6 +3,7 @@
 package incidents
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -464,6 +465,187 @@ func TestGrouperN1PruneGapEarlyTransition(t *testing.T) {
 			h, err := NewSource(e.db).History(itestCtx(t), rcOf(e.org), core.IncidentQuery{Entities: []string{"e1"}, FromMs: ms(base), ToMs: ms(now)})
 			if err != nil || h.Available {
 				t.Errorf("history over the N-1 period: %+v %v, want unavailable", h, err)
+			}
+		})
+	}
+}
+
+// emitT emits a transition event and writes its alert_transitions row.
+func (e *genv) emitT(t *testing.T, r uuid.UUID, series byte, to string, at time.Time, entity string) int64 {
+	t.Helper()
+	id := e.emit(t, r, series, to, at, entity)
+	incidentstest.Transition(t, e.tdb.SuperURL, e.org, r, series, to, at, false)
+	return id
+}
+
+// progressOf is a ProgressFunc publishing frontier for token (wrote as given), nothing else.
+func progressOf(frontier *time.Time, wrote *bool, token int64) ProgressFunc {
+	return func(_ core.OrgID, tok int64) (time.Time, bool, bool) {
+		if tok != token || frontier.IsZero() {
+			return time.Time{}, false, false
+		}
+		return *frontier, *wrote, true
+	}
+}
+
+func (e *genv) grouperWith(t *testing.T, o Options) *Grouper {
+	t.Helper()
+	o.DB, o.Clock, o.Logger, o.Registerer, o.TestDBNow = e.db, e.clock.Now, slog.New(slog.DiscardHandler), prometheus.NewRegistry(), e.clock.Now
+	g, err := New(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+// TestGrouperFrontierFoldsNow (#694 §4.1): with the evaluator's frontier past an event for the
+// current term, the event is folded on the first visit, long before the watermark passes it; a
+// frontier published for another term is ignored and the event is held.
+func TestGrouperFrontierFoldsNow(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			for _, same := range []bool{true, false} {
+				e := newGEnv(t, c)
+				e.clock.Set(T0.Add(time.Second))
+				a := e.rule(t, "a")
+				e.emit(t, a, 1, "firing", T0, "e1")
+				f, wrote := T0.Add(time.Second), true
+				tok := e.w.F.Token
+				if !same {
+					tok++
+				}
+				e.work(t, e.grouperWith(t, Options{Progress: progressOf(&f, &wrote, tok)}))
+				folded := e.incidentOf(t, a, 1) != ""
+				held := e.n(t, "SELECT count(*) FROM incident_grouper_pending")
+				if same && (!folded || held != 0) {
+					t.Errorf("frontier of this term: folded %v, %d held; want folded at once", folded, held)
+				}
+				if !same && (folded || held != 1) {
+					t.Errorf("frontier of another term: folded %v, %d held; want held", folded, held)
+				}
+			}
+		})
+	}
+}
+
+// TestSettleFrontierPersistedEqualTime (#694 r1 #2): A and B at T0 commit separately. Visit 1 reads
+// A with the frontier at T0 (B in flight): A is held and the frontier column is T0. Visit 2 reads B
+// with the frontier at T0+1m: neither is late, and both fold in Less order (the first opens the
+// incident and names it).
+func TestSettleFrontierPersistedEqualTime(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newGEnv(t, c)
+			e.clock.Set(T0.Add(time.Second))
+			a, b := e.rule(t, "a"), e.rule(t, "b")
+			f, wrote := T0, true
+			g := e.grouperWith(t, Options{Progress: progressOf(&f, &wrote, e.w.F.Token)})
+			e.emit(t, a, 1, "firing", T0, "e1")
+			e.work(t, g)
+			if e.incidentOf(t, a, 1) != "" || e.n(t, "SELECT count(*) FROM incident_grouper_pending") != 1 {
+				t.Fatal("visit 1: A was folded; want it held (not before the frontier)")
+			}
+			if n := e.n(t, "SELECT count(*) FROM incident_grouper_state WHERE frontier = $1", T0); n != 1 {
+				t.Errorf("visit 1: frontier column %s, want T0", e.q(t, "SELECT coalesce(frontier::text, 'null') FROM incident_grouper_state"))
+			}
+			e.emit(t, b, 1, "firing", T0, "e1")
+			f = T0.Add(time.Minute)
+			e.clock.Set(T0.Add(2 * time.Second))
+			e.work(t, g)
+			ia, ib := e.incidentOf(t, a, 1), e.incidentOf(t, b, 1)
+			if ia == "" || ia != ib {
+				t.Fatalf("visit 2: A in %q, B in %q; want one incident", ia, ib)
+			}
+			first := "Rule a"
+			if bytes.Compare(b[:], a[:]) < 0 {
+				first = "Rule b"
+			}
+			if got := e.q(t, "SELECT title FROM incidents WHERE id = $1::uuid", ia); got != first {
+				t.Errorf("the incident is %q, want %q (the first in Less order opens it)", got, first)
+			}
+		})
+	}
+}
+
+// TestGrouperStampsTransitions (#694 §4.2): the grouper stamps the state transitions it folds with
+// their incident and keeps alert_instances.incident_id current; a flag row is never stamped; a
+// second pass changes nothing.
+func TestGrouperStampsTransitions(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newGEnv(t, c)
+			a := e.rule(t, "a")
+			incidentstest.Instance(t, e.tdb.SuperURL, e.org, a, 1, "firing", "e1", T0)
+			e.emitT(t, a, 1, "firing", T0, "e1")
+			incidentstest.Transition(t, e.tdb.SuperURL, e.org, a, 1, "firing", T0.Add(time.Minute), true)
+			g := e.grouper(t, 0)
+			e.work(t, g)
+			i1 := e.incidentOf(t, a, 1)
+			inst := func() string {
+				return e.q(t, "SELECT coalesce(incident_id::text, 'null') FROM alert_instances WHERE rule_id = $1", a)
+			}
+			if i1 == "" || inst() != i1 {
+				t.Fatalf("after the Enter: incident %q, instance %s; want I1 on the instance", i1, inst())
+			}
+			incidentstest.Instance(t, e.tdb.SuperURL, e.org, a, 1, "normal", "e1", T0.Add(5*time.Minute))
+			e.emitT(t, a, 1, "normal", T0.Add(5*time.Minute), "e1")
+			e.work(t, g)
+			stamps := func() string {
+				return e.q(t, `SELECT string_agg(kind || '@' || to_char(at AT TIME ZONE 'UTC', 'HH24:MI') || '=' || coalesce(incident_id::text, 'null'), ','
+					ORDER BY at, kind) FROM alert_transitions WHERE rule_id = $1`, a)
+			}
+			want := "state@10:00=" + i1 + ",flag@10:01=null,state@10:05=" + i1
+			if got := stamps(); got != want {
+				t.Errorf("transitions %s, want %s", got, want)
+			}
+			if inst() != "null" {
+				t.Errorf("after the Leave: instance %s, want null", inst())
+			}
+			e.work(t, g)
+			if got := stamps(); got != want || inst() != "null" {
+				t.Errorf("rerun changed the stamps (%s) or the instance (%s)", got, inst())
+			}
+		})
+	}
+}
+
+// TestGrouperVisitsWrittenOrgFirst (#694 §4.1): an organisation the evaluator wrote in its last
+// pass is visited first and skips the idle rule; with a budget for one visit, it is the one.
+func TestGrouperVisitsWrittenOrgFirst(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newGEnv(t, c)
+			orgB, _ := core.NewOrgID()
+			storetest.Exec(t, e.tdb.SuperURL, "INSERT INTO orgs (id, slug, name) VALUES ($1, 'org-b', 'Org B')", uuid.UUID(orgB))
+			written := map[core.OrgID]bool{}
+			progress := func(org core.OrgID, tok int64) (time.Time, bool, bool) {
+				return time.Time{}, written[org], tok == e.w.F.Token
+			}
+			g := e.grouperWith(t, Options{Progress: progress, Budget: time.Nanosecond})
+			// Two passes: each organisation is visited once and, having read nothing, goes idle.
+			e.work(t, g)
+			e.work(t, g)
+			if n := e.n(t, "SELECT count(*) FROM incident_grouper_state"); n != 2 {
+				t.Fatalf("%d grouper rows after two passes, want both organisations visited", n)
+			}
+			stamp := func(org core.OrgID) string {
+				return e.q(t, "SELECT updated_at::text FROM incident_grouper_state WHERE org_id = $1", uuid.UUID(org))
+			}
+			for _, w := range []core.OrgID{e.org, orgB} {
+				clear(written)
+				written[w] = true
+				other := orgB
+				if w == orgB {
+					other = e.org
+				}
+				before, beforeOther := stamp(w), stamp(other)
+				e.work(t, g)
+				if stamp(w) == before {
+					t.Errorf("the written organisation %s was not visited (idle and budget)", w)
+				}
+				if stamp(other) != beforeOther {
+					t.Errorf("the idle organisation %s was visited before the written one", other)
+				}
 			}
 		})
 	}

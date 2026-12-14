@@ -587,7 +587,8 @@ then fails as changed; it never tells you about a rule you may not see.
 ## Incidents
 
 Pulsus Dash groups alerts into **incidents**, numbered per organisation (`INC-1`, `INC-2`, …).
-Today they feed the backtest's figures; the incident list and one page per incident are coming.
+They feed the backtest's figures, and a route grouping by incident sends **one page per
+incident** ([routing](#one-page-per-incident)); the incident list is coming.
 
 - An alert **joins** an incident when it starts firing (or goes Pending at SEV1 or SEV2) on the
   **same `entity_id`** as the incident's alerts, within 10 minutes of the incident's first or
@@ -599,7 +600,8 @@ Today they feed the backtest's figures; the incident list and one page per incid
   15 minutes, the same incident reopens; later, it is a new incident.
 - Its severity is the highest of its alerts'. Deleting a rule ends its alerts in their incidents at
   the deletion time.
-- An incident appears about **2 minutes** after its first alert fires.
+- An incident appears as soon as its first alert's transition is written (a few seconds; up to
+  2 minutes right after a leader change).
 
 **The backtest's recall and lead time** (Matched incidents, Median lead) come from these
 incidents: a simulated firing matches an incident on its entity that starts up to 30 minutes after
@@ -727,6 +729,28 @@ the routed version, the saved head or a draft.
   least the `groupInterval`. A late look-up after an outage decides once, at the latest due time.
 - **Contact points in use.** A contact point a policy (or a current notification group) names
   cannot be deleted: change the policy first.
+
+#### One page per incident
+
+A route with `groupBy: ["@incident"]` sends one notification per [incident](#incidents) and
+contact point (#694): 14 related alerts of 5 rules on one entity are one page. **A route you add to
+the policy (through the API, and later the editor) groups by incident unless you set its `groupBy`**; routes you already have, and
+the root, keep their grouping. The incident's number is in the payload (`incident: {"id":
+"INC-42"}`) and in templates as `{{ .Incident.ID }}`; `{{ .Incident.Title }}` is the alerts'
+common name. Nothing else of the incident is sent, so a team only sees its own alerts.
+
+- **Timing.** The page goes at the first alert + `groupWait` (10 s by default; an imported
+  `groupWait` is kept), a little later while another rule's query is still running (at most
+  30 s), and up to 2 minutes later right after a leader change.
+- **The same group, always.** The first alert of an incident at a contact point decides its group
+  there; every later alert of the incident joins it, and an alert never moves when its incident
+  changes.
+- **Alerts without an incident** (NoData and Error alerts, which are never grouped) page in a group
+  of their own rule. If incident grouping is stalled for more than 150 s, new alerts page per rule
+  too rather than wait; when grouping catches up, the incident keeps the first such group, so its
+  later alerts join it instead of paging again.
+- **The simulator** shows such a route's group key as `r1|<contact point>|@incident`: the incident
+  is only known when the alert fires.
 
 The operator can turn all notifications off (`alerting.delivery.enabled: false`); a test send
 then answers `409` with the reason `delivery_disabled`.
@@ -1530,7 +1554,8 @@ here.
 | The alert pack (self-alerts on leader and clock problems) | coming, [#659](https://github.com/digitalis-io/pulsus-dash/issues/659) |
 | Backtest | available on the chart ([the backtest on the chart](#the-backtest-on-the-chart)); in the standalone editor, [#627](https://github.com/digitalis-io/pulsus-dash/issues/627) |
 | Incidents: alerts on one entity grouped into `INC-n`, feeding the backtest's recall and lead time | available ([incidents](#incidents)) |
-| Grouping across related entities (probable origin), one page per incident, the incident list and detail, merging and splitting incidents | designed ([T16](../../designs/technical/T16-alert-evaluator.md) §4.6), coming after [#678](https://github.com/digitalis-io/pulsus-dash/issues/678) |
+| Grouping across related entities (probable origin), the incident list and detail, merging and splitting incidents | designed ([T16](../../designs/technical/T16-alert-evaluator.md) §4.6), coming after [#678](https://github.com/digitalis-io/pulsus-dash/issues/678) |
+| Routing an incident to the owner of its origin | coming, [#703](https://github.com/digitalis-io/pulsus-dash/issues/703) |
 | Link states, the Unlinked and Drifted filters, and the pin, drift and re-sync API | available ([link states](#link-states)) |
 | Drift, Compare and Re-sync screens | available ([drift, Compare and Re-sync](#drift-compare-and-re-sync)) |
 | SLO burn conditions: author, evaluate, notify | available ([SLO burn conditions](#slo-burn-conditions)) |

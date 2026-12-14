@@ -49,3 +49,35 @@ func dueTick(now time.Time, offset, interval time.Duration, lastDone time.Time) 
 	}
 	return newest, &core.MissedRange{First: lastDone.Add(interval).UTC(), Last: newest.Add(-interval), N: n - 1}
 }
+
+// dueTickFloor is dueTick with no tick below the organisation's frontier floor (#694 §3.3): a due
+// tick before floor runs at ceilMs(floor) instead, unless that is after now (not due yet) or not
+// after lastDone (done). The clamped tick is off the grid, so the next one realigns (dueTick's
+// off-grid rule); the grid ticks it skips after an on-grid lastDone are missed (notRun).
+func dueTickFloor(now time.Time, offset, interval time.Duration, lastDone, floor time.Time) (time.Time, *core.MissedRange) {
+	tick, missed := dueTick(now, offset, interval, lastDone)
+	if tick.IsZero() || floor.IsZero() {
+		return tick, missed
+	}
+	f := ceilMs(floor)
+	if !tick.Before(f) {
+		return tick, missed
+	}
+	if f.After(now) || (!lastDone.IsZero() && !f.After(lastDone)) {
+		return time.Time{}, nil
+	}
+	if lastDone.IsZero() || !onGrid(lastDone, offset, interval) {
+		return f, nil
+	}
+	n := int(tick.Sub(lastDone) / interval)
+	return f, &core.MissedRange{First: lastDone.Add(interval).UTC(), Last: tick, N: n, Reason: core.MissedNotRun}
+}
+
+// ceilMs is t rounded up to the next whole millisecond (unchanged when whole), in UTC.
+func ceilMs(t time.Time) time.Time {
+	tr := t.Truncate(time.Millisecond)
+	if tr.Before(t) {
+		tr = tr.Add(time.Millisecond)
+	}
+	return tr.UTC()
+}

@@ -65,7 +65,17 @@ func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID, left 
 				return err
 			}
 		}
-		evs, err := tx.PendingEvents(ctx, size, d.through(org))
+		// The incident gate (#694 §4.1): an organisation with an incident node ingests only what
+		// the grouper has settled, waiting at most maxHold.
+		through := d.through(org)
+		gt, err := d.gate(ctx, tx, org, routed, now)
+		if err != nil {
+			return err
+		}
+		if gt.hold {
+			through = min(through, gt.through)
+		}
+		evs, err := tx.PendingEvents(ctx, size, through)
 		if err != nil || len(evs) == 0 {
 			return err
 		}
@@ -88,7 +98,7 @@ func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID, left 
 		fold := d.fold
 		if routed > 0 {
 			fold = func(ctx context.Context, tx *store.OrgTx, evs []Event, rules map[[24]byte]uuid.UUID, enabled, now time.Time, token int64) error {
-				return d.foldRouted(ctx, tx, org, routed, evs, enabled, now, token)
+				return d.foldRouted(ctx, tx, org, routed, evs, enabled, now, token, gt)
 			}
 		}
 		if err := fold(ctx, tx, parsed, rules, enabled, now, fence.Token); err != nil {
@@ -189,9 +199,9 @@ func (d *Dispatcher) fold(ctx context.Context, tx *store.OrgTx, evs []Event, rul
 // version for its routing labels (alertLabels of its rule's head), one copy per group with all the
 // routes placing it there; a new group gets next_flush_at = max(visible + the shortest wait of
 // its routes, enabled_at) and decided = false, an undecided group is lowered to that, a decided
-// one keeps its deadline.
+// one keeps its deadline. At an incident node the group is the episode's incident's (#694 §4.4).
 func (d *Dispatcher) foldRouted(ctx context.Context, tx *store.OrgTx, org core.OrgID, routed int64, evs []Event, enabled, now time.Time,
-	token int64) error {
+	token int64, gt incidentGate) error {
 	if len(evs) == 0 {
 		return nil
 	}
@@ -199,6 +209,7 @@ func (d *Dispatcher) foldRouted(ctx context.Context, tx *store.OrgTx, org core.O
 	if err != nil {
 		return err
 	}
+	pl := d.newPlacer(ctx, tx, now, token, gt)
 	var keys [][24]byte
 	ruleSet := map[uuid.UUID]bool{}
 	for _, ev := range evs {
@@ -238,7 +249,7 @@ func (d *Dispatcher) foldRouted(ctx context.Context, tx *store.OrgTx, org core.O
 		rule := ruleOf(ev.Key)
 		info := infoOf(rule, heads[rule])
 		placed[ev.Key] = FoldPlaced(placed[ev.Key], ev, func(e Episode) []Copy {
-			cs, gp := placeCopies(comp, info, e)
+			cs, gp := placeCopies(comp, info, e, pl.keyer(rule, info.UID))
 			for h, g := range gp {
 				next := maxTime(e.Origin.Add(g.wait), enabled)
 				if cur, ok := first[h]; !ok || next.Before(cur) {
@@ -248,6 +259,9 @@ func (d *Dispatcher) foldRouted(ctx context.Context, tx *store.OrgTx, org core.O
 			}
 			return cs
 		})
+	}
+	if pl.err != nil {
+		return pl.err
 	}
 	var out []store.EpisodeRow
 	for k, list := range placed {

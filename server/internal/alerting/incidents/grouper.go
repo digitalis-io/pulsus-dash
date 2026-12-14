@@ -1,11 +1,13 @@
 package incidents
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -39,6 +41,11 @@ const (
 // openOnly is the LoadIncidents bound that loads the open incidents only.
 var openOnly = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
 
+// ProgressFunc is the evaluator's published progress of an organisation in the term token
+// (#694 §3.3): its frontier and whether the evaluator's last pass committed transition events of
+// it; ok is false when none is published for the term.
+type ProgressFunc func(org core.OrgID, token int64) (frontier time.Time, wrote, ok bool)
+
 // Options are the grouper's dependencies. Clock is the lease's Postgres clock; Hops nil is
 // SameEntity; NewID nil is uuid.New; Batch 0 is 1000 events; Budget 0 is 300 ms; a nil Logger
 // discards; a nil Registerer keeps the metrics unregistered.
@@ -51,6 +58,8 @@ type Options struct {
 	Budget     time.Duration
 	Logger     *slog.Logger
 	Registerer prometheus.Registerer
+	// Progress is the evaluator's progress (#694); nil: no frontier.
+	Progress ProgressFunc
 	// TestDBNow, tests only (nil in production), replaces the Postgres now() the recovery and the
 	// N-1 check read in their transaction: the SQL takes it as an explicit parameter.
 	TestDBNow func() time.Time
@@ -122,11 +131,12 @@ func (g *Grouper) Work(ctx context.Context, w *leader.Writer) error { return g.P
 
 // visit is what one organisation visit did.
 type visit struct {
-	read, held, decode, opened int
+	read, held, decode, opened, stamped int
 }
 
-// Pass is one grouping pass through w: the organisations round-robin, no new one started after
-// the budget. A fenced or ended term, or a cancelled pass, is returned; any other failure of an
+// Pass is one grouping pass through w: the organisations the evaluator's last pass wrote first
+// (#694 §4.1; they skip the idle rule), then the others round-robin, no new one started after the
+// budget. A fenced or ended term, or a cancelled pass, is returned; any other failure of an
 // organisation is counted, logged and left for the next pass.
 func (g *Grouper) Pass(ctx context.Context, w Writer) error {
 	g.mu.Lock()
@@ -142,13 +152,34 @@ func (g *Grouper) Pass(ctx context.Context, w Writer) error {
 	}
 	start := time.Now()
 	n := len(orgs)
+	token := w.Fence().Token
+	written := map[core.OrgID]bool{}
+	order := make([]core.OrgID, 0, n)
+	var rest []core.OrgID
 	for i := range n {
+		org := orgs[(g.next+i)%n]
+		if g.o.Progress != nil {
+			if _, wrote, ok := g.o.Progress(org, token); ok && wrote {
+				written[org] = true
+				order = append(order, org)
+				continue
+			}
+		}
+		rest = append(rest, org)
+	}
+	order = append(order, rest...)
+	for i, org := range order {
 		if i > 0 && time.Since(start) >= g.o.Budget {
-			g.next = (g.next + i) % n
+			// The next pass starts the round-robin at the first organisation not visited.
+			for k := i; k < len(order); k++ {
+				if !written[order[k]] {
+					g.next = slices.Index(orgs, order[k])
+					break
+				}
+			}
 			return nil
 		}
-		org := orgs[(g.next+i)%n]
-		if at, ok := g.idle[org]; ok && g.o.Clock().Sub(at) < idleEvery {
+		if at, ok := g.idle[org]; ok && !written[org] && g.o.Clock().Sub(at) < idleEvery {
 			continue
 		}
 		var v visit
@@ -176,7 +207,8 @@ func (g *Grouper) Pass(ctx context.Context, w Writer) error {
 			delete(g.idle, org)
 		}
 		if v.read > 0 || v.opened > 0 {
-			g.log.Debug("alerting_incident_grouper_visit", "org", org.String(), "read", v.read, "held", v.held, "opened", v.opened)
+			g.log.Debug("alerting_incident_grouper_visit", "org", org.String(), "read", v.read, "held", v.held, "opened", v.opened,
+				"stamped", v.stamped)
 		}
 	}
 	if n > 0 {
@@ -296,11 +328,19 @@ func (g *Grouper) visit(ctx context.Context, tx *store.OrgTx, fence core.Fence) 
 		}
 		pending = append(pending, e)
 	}
-	var w time.Time
+	var w, f, fnew time.Time
 	if st.Watermark != nil {
 		w = *st.Watermark
 	}
-	late, due, keep, w2 := Settle(w, pending, fresh, len(rows) == g.o.Batch, now)
+	if st.Frontier != nil {
+		f = *st.Frontier
+	}
+	if g.o.Progress != nil {
+		if pf, _, ok := g.o.Progress(tx.OrgID(), fence.Token); ok {
+			fnew = pf
+		}
+	}
+	late, due, keep, w2, f2 := Settle(w, f, pending, fresh, len(rows) == g.o.Batch, now, fnew)
 	// The held rows: the due ones go; the newly kept ones are written.
 	wasHeld := make(map[int64]bool, len(held))
 	for _, r := range held {
@@ -342,23 +382,28 @@ func (g *Grouper) visit(ctx context.Context, tx *store.OrgTx, fence core.Fence) 
 		return v, err
 	}
 	late = dropDeleted(late, dels)
-	evs := ApplyDeletions(due, dels, w2)
+	evs := ApplyDeletions(due, dels, w2, f2)
 	SortEvents(evs)
-	var watermark *time.Time
-	if !w2.IsZero() {
-		watermark = &w2
-	}
 	if len(late)+len(evs) > 0 {
 		since := openOnly
 		if len(evs) > 0 {
 			since = evs[0].At.Add(-activityWindow)
 		}
 		all := append(late, evs...)
-		if v.opened, err = g.fold(ctx, tx, all, since); err != nil {
+		if v.opened, v.stamped, err = g.fold(ctx, tx, all, since); err != nil {
 			return v, err
 		}
 	}
-	return v, tx.SetGrouperState(ctx, after, cursorAt, watermark, fence.Token, st.GapUntil, nil)
+	return v, tx.SetGrouperState(ctx, store.GrouperWrite{AfterID: after, CursorAt: cursorAt, Watermark: timePtr(w2), Frontier: timePtr(f2),
+		GapUntil: st.GapUntil}, fence.Token)
+}
+
+// timePtr is &t, nil for the zero time.
+func timePtr(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
 }
 
 // dbNow is the transaction's Postgres time (TestDBNow in tests).
@@ -393,8 +438,10 @@ func (g *Grouper) prunedUnread(ctx context.Context, tx *store.OrgTx, st store.Gr
 
 // fold loads the incidents a fold of evs may touch (open, or resolved at or after since), names
 // the Enters by their rules, folds, numbers the new incidents in state order and writes every
-// changed row. It returns the incidents opened.
-func (g *Grouper) fold(ctx context.Context, tx *store.OrgTx, evs []Event, since time.Time) (int, error) {
+// changed row, then the stamps of the folded state transitions and the instances' incidents (#694
+// §4.2): each changed member's instance names the incident it is active in; one that left names
+// none, where it still names the one it left. It returns the incidents opened and the stamps.
+func (g *Grouper) fold(ctx context.Context, tx *store.OrgTx, evs []Event, since time.Time) (int, int, error) {
 	var enterRules []uuid.UUID
 	seen := map[uuid.UUID]bool{}
 	for _, e := range evs {
@@ -405,7 +452,7 @@ func (g *Grouper) fold(ctx context.Context, tx *store.OrgTx, evs []Event, since 
 	}
 	meta, err := tx.RuleMeta(ctx, enterRules)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	for i := range evs {
 		e := &evs[i]
@@ -417,22 +464,66 @@ func (g *Grouper) fold(ctx context.Context, tx *store.OrgTx, evs []Event, since 
 	}
 	incs, members, err := tx.LoadIncidents(ctx, since)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	s := stateOf(incs, members)
-	Fold(s, evs, g.o.Hops, g.o.NewID)
+	stamps := Fold(s, evs, g.o.Hops, g.o.NewID)
 	opened := 0
 	for _, c := range s.Incidents {
 		if c.Number != 0 {
 			continue
 		}
 		if c.Number, err = tx.NextIncidentNumber(ctx); err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		opened++
 	}
 	rows, mrows := dirtyRows(s)
-	return opened, tx.UpsertIncidents(ctx, rows, mrows)
+	if err := tx.UpsertIncidents(ctx, rows, mrows); err != nil {
+		return 0, 0, err
+	}
+	ts := make([]store.TransitionStamp, 0, len(stamps))
+	for _, st := range stamps {
+		ts = append(ts, store.TransitionStamp{Rule: st.Member.Rule, LabelsHash: st.Member.Hash, At: st.At, Incident: st.Incident})
+	}
+	if err := tx.StampTransitions(ctx, ts); err != nil {
+		return 0, 0, err
+	}
+	clearing, setting := instanceIncidents(s)
+	if err := tx.ClearInstanceIncidents(ctx, clearing); err != nil {
+		return 0, 0, err
+	}
+	return opened, len(ts), tx.SetInstanceIncidents(ctx, setting)
+}
+
+// instanceIncidents is the instance mapping of the changed members of s, in (rule, hash) order: the
+// incidents to clear (a member left it) and to set (a member is active in it).
+func instanceIncidents(s *State) (clearing, setting []store.InstanceIncident) {
+	for _, c := range s.Incidents {
+		for m, ms := range c.Members {
+			if !ms.Dirty {
+				continue
+			}
+			x := store.InstanceIncident{Rule: m.Rule, LabelsHash: m.Hash, Incident: c.ID}
+			if ms.Active {
+				setting = append(setting, x)
+			} else {
+				clearing = append(clearing, x)
+			}
+		}
+	}
+	order := func(a, b store.InstanceIncident) int {
+		if c := bytes.Compare(a.Rule[:], b.Rule[:]); c != 0 {
+			return c
+		}
+		if c := bytes.Compare(a.LabelsHash[:], b.LabelsHash[:]); c != 0 {
+			return c
+		}
+		return bytes.Compare(a.Incident[:], b.Incident[:])
+	}
+	slices.SortFunc(clearing, order)
+	slices.SortFunc(setting, order)
+	return clearing, setting
 }
 
 // title is a rule's title as an incident title: at most 200 characters, the rule id when empty.
@@ -520,7 +611,7 @@ func (g *Grouper) recover(ctx context.Context, tx *store.OrgTx, fence core.Fence
 	}
 	SortEvents(fresh)
 	evs := append([]Event{{Kind: Cut, At: *st.FailedAt}}, fresh...)
-	if v.opened, err = g.fold(ctx, tx, evs, openOnly); err != nil {
+	if v.opened, _, err = g.fold(ctx, tx, evs, openOnly); err != nil {
 		return v, err
 	}
 	if err := tx.DeleteAllPending(ctx); err != nil {
@@ -532,7 +623,9 @@ func (g *Grouper) recover(ctx context.Context, tx *store.OrgTx, fence core.Fence
 	}
 	w := now.Add(-Lateness)
 	gap := now
-	if err := tx.SetGrouperState(ctx, max(maxID, st.AfterID), &gap, &w, fence.Token, &gap, st.FailedAt); err != nil {
+	// The frontier is kept: no tick runs below it (the evaluator's floor, #694).
+	if err := tx.SetGrouperState(ctx, store.GrouperWrite{AfterID: max(maxID, st.AfterID), CursorAt: &gap, Watermark: &w, Frontier: st.Frontier,
+		GapUntil: &gap, SeenFailed: st.FailedAt}, fence.Token); err != nil {
 		return v, err
 	}
 	g.log.Warn("alerting_incident_grouper_recovered", "org", tx.OrgID().String(), "failed_at", st.FailedAt.UTC().Format(time.RFC3339),

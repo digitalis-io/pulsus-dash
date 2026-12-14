@@ -383,6 +383,10 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 					return ruleInfo{ID: r, UID: rs.UID, Title: rs.Title, Severity: rs.Severity, Annotations: rs.Annotations}
 				}
 				n := buildPayload(h, dec, firing, win.Resolved, rt.sendResolved, d.o.PublicURL, infoOf, fp)
+				// An incident group's notification names its incident (#694 §3.5), fail closed.
+				if n.Incident, err = payloadIncident(ctx, tx, g.GroupKey, rows, n); err != nil {
+					return err
+				}
 				// The worker pause-checks only the rules of the eligible alerts the payload carries
 				// (after the sendResolved filter): a held member (H) listed as firing, or a resolved
 				// member left out, does not hold back the others' notification.

@@ -5,16 +5,17 @@
 -- GrouperState locks the organisation's grouper row (the outbox prune's MarkGrouperFailed waits
 -- for it); no row is the zero state.
 -- name: GrouperState :many
-SELECT after_id, cursor_at, watermark, failed_at, gap_until, created_at, updated_at FROM incident_grouper_state
+SELECT after_id, cursor_at, watermark, failed_at, gap_until, created_at, updated_at, frontier FROM incident_grouper_state
 WHERE org_id = sqlc.arg(org_id) FOR UPDATE;
 
--- SetGrouperState writes the cursor, the watermark and the gap; failed_at is cleared only while it
--- is still the one the visit saw (seen_failed; null for a normal visit).
+-- SetGrouperState writes the cursor, the watermark, the frontier (#694) and the gap; failed_at is
+-- cleared only while it is still the one the visit saw (seen_failed; null for a normal visit).
 -- name: SetGrouperState :exec
-INSERT INTO incident_grouper_state AS s (org_id, after_id, cursor_at, watermark, fencing, updated_at, gap_until)
-VALUES (sqlc.arg(org_id), sqlc.arg(after_id), sqlc.narg(cursor_at), sqlc.narg(watermark), sqlc.arg(fencing), now(), sqlc.narg(gap_until))
+INSERT INTO incident_grouper_state AS s (org_id, after_id, cursor_at, watermark, fencing, updated_at, gap_until, frontier)
+VALUES (sqlc.arg(org_id), sqlc.arg(after_id), sqlc.narg(cursor_at), sqlc.narg(watermark), sqlc.arg(fencing), now(), sqlc.narg(gap_until),
+  sqlc.narg(frontier))
 ON CONFLICT (org_id) DO UPDATE SET after_id = excluded.after_id, cursor_at = excluded.cursor_at, watermark = excluded.watermark,
-  fencing = excluded.fencing, updated_at = now(), gap_until = excluded.gap_until,
+  fencing = excluded.fencing, updated_at = now(), gap_until = excluded.gap_until, frontier = excluded.frontier,
   failed_at = CASE WHEN s.failed_at IS NOT DISTINCT FROM sqlc.narg(seen_failed)::timestamptz THEN NULL ELSE s.failed_at END;
 
 -- GroupEvents reads the transition events after the cursor, in id order.
@@ -155,3 +156,42 @@ SELECT greatest(0, coalesce((SELECT extract(epoch FROM now() - min(coalesce(e.vi
 -- passes null).
 -- name: DBNow :one
 SELECT coalesce(sqlc.narg(test_now)::timestamptz, now())::timestamptz AS now_at;
+
+-- Incident routing (#694, T16 §4.6.1, T11 §4.13.1).
+
+-- StampTransitions stamps the state transitions the grouper folded with their incident: once (an
+-- unstamped row only), the only UPDATE of alert_transitions.
+-- name: StampTransitions :exec
+UPDATE alert_transitions t SET incident_id = u.inc
+FROM ROWS FROM (
+    unnest(sqlc.arg(rule_ids)::uuid[]),
+    unnest(sqlc.arg(labels_hashes)::bytea[]),
+    unnest(sqlc.arg(ats)::timestamptz[]),
+    unnest(sqlc.arg(incs)::uuid[])) AS u(rule_id, labels_hash, at, inc)
+WHERE t.org_id = sqlc.arg(org_id) AND t.rule_id = u.rule_id AND t.labels_hash = u.labels_hash AND t.at = u.at
+  AND t.kind = 'state' AND t.incident_id IS NULL;
+
+-- SetInstanceIncidents sets the incident each active member is in on its instance.
+-- name: SetInstanceIncidents :exec
+UPDATE alert_instances i SET incident_id = u.inc
+FROM ROWS FROM (
+    unnest(sqlc.arg(rule_ids)::uuid[]),
+    unnest(sqlc.arg(labels_hashes)::bytea[]),
+    unnest(sqlc.arg(incs)::uuid[])) AS u(rule_id, labels_hash, inc)
+WHERE i.org_id = sqlc.arg(org_id) AND i.rule_id = u.rule_id AND i.labels_hash = u.labels_hash
+  AND i.incident_id IS DISTINCT FROM u.inc;
+
+-- ClearInstanceIncidents clears the incident of a member that left it, where the instance still
+-- names it.
+-- name: ClearInstanceIncidents :exec
+UPDATE alert_instances i SET incident_id = NULL
+FROM ROWS FROM (
+    unnest(sqlc.arg(rule_ids)::uuid[]),
+    unnest(sqlc.arg(labels_hashes)::bytea[]),
+    unnest(sqlc.arg(incs)::uuid[])) AS u(rule_id, labels_hash, inc)
+WHERE i.org_id = sqlc.arg(org_id) AND i.rule_id = u.rule_id AND i.labels_hash = u.labels_hash AND i.incident_id = u.inc;
+
+-- GrouperFrontier is the frontier the grouper persisted (the evaluator's floor, #694 §3.3); no
+-- row is none.
+-- name: GrouperFrontier :many
+SELECT frontier FROM incident_grouper_state WHERE org_id = sqlc.arg(org_id);

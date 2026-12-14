@@ -49,7 +49,8 @@ type RCA struct {
 	Evidence                                     []string
 }
 
-// Incident is the incident the notification belongs to (empty until incidents exist).
+// Incident is the incident of an incident group's notification (#694): ID its number (INC-n),
+// Title the routed alerts' common alertname; both empty for any other notification.
 type Incident struct{ ID, Title string }
 
 // Data is the root of a template.

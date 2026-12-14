@@ -86,7 +86,7 @@ A template that defines a name already defined (a default's, say) is `forbidden`
 | `.Alerts` | list of alerts | the alerts sent; methods `.Firing`, `.Resolved` |
 | `.FiringCount`, `.ResolvedCount` | int | counted once, so a title never copies the list |
 | `.GroupLabels`, `.CommonLabels`, `.CommonAnnotations`, `.RouteLabels` | label sets | methods `.SortedPairs`, `.Names`, `.Values`, `.Remove (stringSlice …)`; a missing name is `""` |
-| `.Incident` | `ID`, `Title` | empty until incidents exist |
+| `.Incident` | `ID`, `Title` | an incident group's notification only (#694): `ID` its number (`INC-42`), `Title` the routed alerts' common `alertname` (the payload's `commonLabels.alertname`, `""` when they differ); both `""` for any other notification. Nothing else of the incident is read: its title, its other alerts and entities may be outside the receiver's scope |
 | `.RCA` | `Sentence`, `Impact`, `Origin`, `Change`, `Confidence`, `Evidence` | empty until the RCA engine (T15) |
 | `.Test` | bool | a test send |
 

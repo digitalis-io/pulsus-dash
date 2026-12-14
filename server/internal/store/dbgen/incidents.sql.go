@@ -11,6 +11,34 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const clearInstanceIncidents = `-- name: ClearInstanceIncidents :exec
+UPDATE alert_instances i SET incident_id = NULL
+FROM ROWS FROM (
+    unnest($2::uuid[]),
+    unnest($3::bytea[]),
+    unnest($4::uuid[])) AS u(rule_id, labels_hash, inc)
+WHERE i.org_id = $1 AND i.rule_id = u.rule_id AND i.labels_hash = u.labels_hash AND i.incident_id = u.inc
+`
+
+type ClearInstanceIncidentsParams struct {
+	OrgID        pgtype.UUID
+	RuleIds      []pgtype.UUID
+	LabelsHashes [][]byte
+	Incs         []pgtype.UUID
+}
+
+// ClearInstanceIncidents clears the incident of a member that left it, where the instance still
+// names it.
+func (q *Queries) ClearInstanceIncidents(ctx context.Context, arg ClearInstanceIncidentsParams) error {
+	_, err := q.db.Exec(ctx, clearInstanceIncidents,
+		arg.OrgID,
+		arg.RuleIds,
+		arg.LabelsHashes,
+		arg.Incs,
+	)
+	return err
+}
+
 const dBNow = `-- name: DBNow :one
 SELECT coalesce($1::timestamptz, now())::timestamptz AS now_at
 `
@@ -92,6 +120,32 @@ func (q *Queries) GroupEvents(ctx context.Context, arg GroupEventsParams) ([]Gro
 	return items, nil
 }
 
+const grouperFrontier = `-- name: GrouperFrontier :many
+SELECT frontier FROM incident_grouper_state WHERE org_id = $1
+`
+
+// GrouperFrontier is the frontier the grouper persisted (the evaluator's floor, #694 §3.3); no
+// row is none.
+func (q *Queries) GrouperFrontier(ctx context.Context, orgID pgtype.UUID) ([]pgtype.Timestamptz, error) {
+	rows, err := q.db.Query(ctx, grouperFrontier, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.Timestamptz
+	for rows.Next() {
+		var frontier pgtype.Timestamptz
+		if err := rows.Scan(&frontier); err != nil {
+			return nil, err
+		}
+		items = append(items, frontier)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const grouperHealth = `-- name: GrouperHealth :many
 SELECT failed_at, gap_until FROM incident_grouper_state WHERE org_id = $1
 `
@@ -138,7 +192,7 @@ func (q *Queries) GrouperLag(ctx context.Context, orgID pgtype.UUID) (float64, e
 
 const grouperState = `-- name: GrouperState :many
 
-SELECT after_id, cursor_at, watermark, failed_at, gap_until, created_at, updated_at FROM incident_grouper_state
+SELECT after_id, cursor_at, watermark, failed_at, gap_until, created_at, updated_at, frontier FROM incident_grouper_state
 WHERE org_id = $1 FOR UPDATE
 `
 
@@ -150,6 +204,7 @@ type GrouperStateRow struct {
 	GapUntil  pgtype.Timestamptz
 	CreatedAt pgtype.Timestamptz
 	UpdatedAt pgtype.Timestamptz
+	Frontier  pgtype.Timestamptz
 }
 
 // Incident grouping (#678, T16 §4.6, T11 §4.5). Every statement runs in an organisation-bound
@@ -174,6 +229,7 @@ func (q *Queries) GrouperState(ctx context.Context, orgID pgtype.UUID) ([]Groupe
 			&i.GapUntil,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Frontier,
 		); err != nil {
 			return nil, err
 		}
@@ -582,11 +638,12 @@ func (q *Queries) RuleMeta(ctx context.Context, arg RuleMetaParams) ([]RuleMetaR
 }
 
 const setGrouperState = `-- name: SetGrouperState :exec
-INSERT INTO incident_grouper_state AS s (org_id, after_id, cursor_at, watermark, fencing, updated_at, gap_until)
-VALUES ($1, $2, $3, $4, $5, now(), $6)
+INSERT INTO incident_grouper_state AS s (org_id, after_id, cursor_at, watermark, fencing, updated_at, gap_until, frontier)
+VALUES ($1, $2, $3, $4, $5, now(), $6,
+  $7)
 ON CONFLICT (org_id) DO UPDATE SET after_id = excluded.after_id, cursor_at = excluded.cursor_at, watermark = excluded.watermark,
-  fencing = excluded.fencing, updated_at = now(), gap_until = excluded.gap_until,
-  failed_at = CASE WHEN s.failed_at IS NOT DISTINCT FROM $7::timestamptz THEN NULL ELSE s.failed_at END
+  fencing = excluded.fencing, updated_at = now(), gap_until = excluded.gap_until, frontier = excluded.frontier,
+  failed_at = CASE WHEN s.failed_at IS NOT DISTINCT FROM $8::timestamptz THEN NULL ELSE s.failed_at END
 `
 
 type SetGrouperStateParams struct {
@@ -596,11 +653,12 @@ type SetGrouperStateParams struct {
 	Watermark  pgtype.Timestamptz
 	Fencing    int64
 	GapUntil   pgtype.Timestamptz
+	Frontier   pgtype.Timestamptz
 	SeenFailed pgtype.Timestamptz
 }
 
-// SetGrouperState writes the cursor, the watermark and the gap; failed_at is cleared only while it
-// is still the one the visit saw (seen_failed; null for a normal visit).
+// SetGrouperState writes the cursor, the watermark, the frontier (#694) and the gap; failed_at is
+// cleared only while it is still the one the visit saw (seen_failed; null for a normal visit).
 func (q *Queries) SetGrouperState(ctx context.Context, arg SetGrouperStateParams) error {
 	_, err := q.db.Exec(ctx, setGrouperState,
 		arg.OrgID,
@@ -609,7 +667,70 @@ func (q *Queries) SetGrouperState(ctx context.Context, arg SetGrouperStateParams
 		arg.Watermark,
 		arg.Fencing,
 		arg.GapUntil,
+		arg.Frontier,
 		arg.SeenFailed,
+	)
+	return err
+}
+
+const setInstanceIncidents = `-- name: SetInstanceIncidents :exec
+UPDATE alert_instances i SET incident_id = u.inc
+FROM ROWS FROM (
+    unnest($2::uuid[]),
+    unnest($3::bytea[]),
+    unnest($4::uuid[])) AS u(rule_id, labels_hash, inc)
+WHERE i.org_id = $1 AND i.rule_id = u.rule_id AND i.labels_hash = u.labels_hash
+  AND i.incident_id IS DISTINCT FROM u.inc
+`
+
+type SetInstanceIncidentsParams struct {
+	OrgID        pgtype.UUID
+	RuleIds      []pgtype.UUID
+	LabelsHashes [][]byte
+	Incs         []pgtype.UUID
+}
+
+// SetInstanceIncidents sets the incident each active member is in on its instance.
+func (q *Queries) SetInstanceIncidents(ctx context.Context, arg SetInstanceIncidentsParams) error {
+	_, err := q.db.Exec(ctx, setInstanceIncidents,
+		arg.OrgID,
+		arg.RuleIds,
+		arg.LabelsHashes,
+		arg.Incs,
+	)
+	return err
+}
+
+const stampTransitions = `-- name: StampTransitions :exec
+
+UPDATE alert_transitions t SET incident_id = u.inc
+FROM ROWS FROM (
+    unnest($2::uuid[]),
+    unnest($3::bytea[]),
+    unnest($4::timestamptz[]),
+    unnest($5::uuid[])) AS u(rule_id, labels_hash, at, inc)
+WHERE t.org_id = $1 AND t.rule_id = u.rule_id AND t.labels_hash = u.labels_hash AND t.at = u.at
+  AND t.kind = 'state' AND t.incident_id IS NULL
+`
+
+type StampTransitionsParams struct {
+	OrgID        pgtype.UUID
+	RuleIds      []pgtype.UUID
+	LabelsHashes [][]byte
+	Ats          []pgtype.Timestamptz
+	Incs         []pgtype.UUID
+}
+
+// Incident routing (#694, T16 §4.6.1, T11 §4.13.1).
+// StampTransitions stamps the state transitions the grouper folded with their incident: once (an
+// unstamped row only), the only UPDATE of alert_transitions.
+func (q *Queries) StampTransitions(ctx context.Context, arg StampTransitionsParams) error {
+	_, err := q.db.Exec(ctx, stampTransitions,
+		arg.OrgID,
+		arg.RuleIds,
+		arg.LabelsHashes,
+		arg.Ats,
+		arg.Incs,
 	)
 	return err
 }

@@ -16,6 +16,9 @@ type Notification = model.Notification
 // MetaGroupKey is the meta notifications' group key (model.MetaGroupKey).
 const MetaGroupKey = model.MetaGroupKey
 
+// IncidentRef names a notification's incident (#694).
+type IncidentRef = model.IncidentRef
+
 // Alert is one alert of a notification (model.Alert).
 type Alert = model.Alert
 

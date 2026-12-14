@@ -22,7 +22,9 @@ type Node struct {
 	Ref     string
 	GroupBy []string
 	All     bool
-	Timing  Timing
+	// Incident is groupBy ["@incident"]: one group per incident and receiver reference (#694).
+	Incident bool
+	Timing   Timing
 }
 
 // matcher is a compiled matcher; text is its canonical text (§3.2).
@@ -59,6 +61,8 @@ type Compiled struct {
 	root      *cnode
 	nodes     map[string]*Node
 	maxRepeat time.Duration
+	// hasIncident is true when a node groups by incident (#694).
+	hasIncident bool
 }
 
 // Compile validates t (receivers excepted, Validate with live nil) and compiles it (§3.3): node
@@ -79,7 +83,7 @@ func Compile(t Tree, version int64) (*Compiled, []FieldError) {
 	root := &Node{ID: RouteID(rootKey), Ref: ref, Timing: inherit(DefaultTiming, t.Settings)}
 	root.Path = []string{root.ID}
 	setGroupBy(root, gb)
-	c := &Compiled{Version: version, nodes: map[string]*Node{root.ID: root}, maxRepeat: root.Timing.RepeatInterval}
+	c := &Compiled{Version: version, nodes: map[string]*Node{root.ID: root}, maxRepeat: root.Timing.RepeatInterval, hasIncident: root.Incident}
 	c.root = &cnode{node: root}
 	c.root.children = c.compileRoutes(t.Routes, root, rootKey)
 	return c, nil
@@ -88,6 +92,7 @@ func Compile(t Tree, version int64) (*Compiled, []FieldError) {
 func setGroupBy(n *Node, gb []string) {
 	n.GroupBy = gb
 	n.All = len(gb) == 1 && gb[0] == AllLabels
+	n.Incident = len(gb) == 1 && gb[0] == IncidentGroup
 }
 
 // inherit applies a node's timings over its parent's (validated: they parse).
@@ -125,6 +130,7 @@ func (c *Compiled) compileRoutes(rs []Route, parent *Node, parentKey string) []*
 			gb = slices.Clone(*r.GroupBy)
 		}
 		setGroupBy(n, gb)
+		c.hasIncident = c.hasIncident || n.Incident
 		c.nodes[n.ID] = n
 		c.maxRepeat = max(c.maxRepeat, n.Timing.RepeatInterval)
 		cn := &cnode{node: n, cont: r.Continue}
@@ -149,6 +155,10 @@ func (c *Compiled) Node(id string) (*Node, bool) {
 
 // Root is the root node.
 func (c *Compiled) Root() *Node { return c.root.node }
+
+// HasIncident reports whether any node groups by incident (#694): the dispatcher's ingest then
+// waits for the incident grouper.
+func (c *Compiled) HasIncident() bool { return c.hasIncident }
 
 // MaxRepeat is the longest RepeatInterval of any node.
 func (c *Compiled) MaxRepeat() time.Duration { return c.maxRepeat }
@@ -211,6 +221,43 @@ func GroupKey(ref string, labels map[string]string) string {
 	}
 	b.WriteByte('}')
 	return b.String()
+}
+
+// The key forms of an incident node's groups (#694 §3.2). Neither contains "|{", so neither collides
+// with a label group's key r1|<ref>|{…} or a legacy default:{…} key.
+const (
+	incidentKeyMark = "|@incident="
+	ruleKeyMark     = "|@rule="
+)
+
+// IncidentKey is the group key of an incident's group at a receiver reference (#694):
+// r1|<ref>|@incident=<incident id>.
+func IncidentKey(ref string, inc uuid.UUID) string {
+	return "r1|" + ref + incidentKeyMark + inc.String()
+}
+
+// RuleKey is the group key of a rule's fallback group at a receiver reference (#694), for an
+// episode placed at an incident node without an incident: r1|<ref>|@rule=<rule id>.
+func RuleKey(ref string, rule uuid.UUID) string { return "r1|" + ref + ruleKeyMark + rule.String() }
+
+// ParseIncidentKey is the incident of an IncidentKey; ok is false for any other key.
+func ParseIncidentKey(key string) (uuid.UUID, bool) { return parseKey(key, incidentKeyMark) }
+
+// ParseRuleKey is the rule of a RuleKey; ok is false for any other key.
+func ParseRuleKey(key string) (uuid.UUID, bool) { return parseKey(key, ruleKeyMark) }
+
+// parseKey reads r1|<ref><mark><uuid>: a canonical uuid after the last mark.
+func parseKey(key, mark string) (uuid.UUID, bool) {
+	i := strings.LastIndex(key, mark)
+	if !strings.HasPrefix(key, "r1|") || i < len("r1|") {
+		return uuid.UUID{}, false
+	}
+	s := key[i+len(mark):]
+	id, err := uuid.Parse(s)
+	if err != nil || id.String() != s {
+		return uuid.UUID{}, false
+	}
+	return id, true
 }
 
 // GroupHash is SHA-256("g2\x00" ‖ key).

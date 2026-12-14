@@ -73,3 +73,35 @@ func TestOffsetStable(t *testing.T) {
 		t.Errorf("due ticks %v and %v, want equal and set", dueA, dueB)
 	}
 }
+
+// TestDueTickFloor (#694 §3.3, plan r2 #1, r3 #1): a due tick below the organisation's floor runs
+// at the floor's next whole millisecond instead (off the grid, so the next tick realigns); the
+// grid ticks it skips are missed (notRun); a rule done at or past the floor is not due.
+func TestDueTickFloor(t *testing.T) {
+	iv := time.Minute
+	grid0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC) // the newest grid tick at now
+	now := grid0.Add(50 * time.Second)
+	floorUs := grid0.Add(40*time.Second + 500250*time.Microsecond)
+	want := grid0.Add(40*time.Second + 501*time.Millisecond)
+
+	due, missed := eval.DueTickFloor(now, 0, iv, time.Time{}, floorUs)
+	if !due.Equal(want) || missed != nil {
+		t.Errorf("never evaluated: due %v missed %+v, want %v and none", due, missed, want)
+	}
+	due, missed = eval.DueTickFloor(now, 0, iv, grid0.Add(-iv), floorUs)
+	if !due.Equal(want) || missed == nil || !missed.First.Equal(grid0) || !missed.Last.Equal(grid0) || missed.N != 1 ||
+		missed.Reason != core.MissedNotRun {
+		t.Errorf("on the grid at 09:59: due %v missed %+v, want %v and {10:00:00, n 1, notRun}", due, missed, want)
+	}
+	if due, missed = eval.DueTickFloor(now, 0, iv, want, floorUs); !due.IsZero() || missed != nil {
+		t.Errorf("done at the floor: due %v missed %+v, want not due", due, missed)
+	}
+	floorMs := grid0.Add(40*time.Second + 500*time.Millisecond)
+	if due, _ = eval.DueTickFloor(now, 0, iv, time.Time{}, floorMs); !due.Equal(floorMs) {
+		t.Errorf("a whole-millisecond floor: due %v, want %v", due, floorMs)
+	}
+	// A floor at or below the due tick changes nothing.
+	if due, missed = eval.DueTickFloor(now, 0, iv, grid0.Add(-iv), grid0); !due.Equal(grid0) || missed != nil {
+		t.Errorf("floor at the tick: due %v missed %+v, want %v", due, missed, grid0)
+	}
+}

@@ -61,7 +61,8 @@ type fakeDB struct {
 	nInstances   int
 	writeHook    func(n int) (apply bool, err error)
 	instanceHook func(ctx context.Context, ids []uuid.UUID) error
-	pauseErr     error // RuleTickState fails with it when set
+	pauseErr     error                    // RuleTickState fails with it when set
+	frontiers    map[core.OrgID]time.Time // the grouper's persisted frontiers (#694)
 
 	// The heartbeat (#645): the organisations with a heartbeat contact point, the error of their
 	// read, and every heartbeat event inserted (by idem key), with the Write that inserted it.
@@ -226,6 +227,15 @@ func (o fakeOrg) RuleTickState(ctx context.Context, id uuid.UUID) (bool, int64, 
 	}
 	// The fakes keep no epoch: -1 skips the check.
 	return o.f.refs[id].Paused, -1, nil
+}
+
+func (o fakeOrg) GrouperFrontier(context.Context) (*time.Time, error) {
+	o.f.mu.Lock()
+	defer o.f.mu.Unlock()
+	if f, ok := o.f.frontiers[o.org]; ok {
+		return &f, nil
+	}
+	return nil, nil
 }
 
 func (o fakeOrg) RuleEvalMarks(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]time.Time, error) {

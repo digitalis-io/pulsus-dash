@@ -219,3 +219,25 @@ func TestRenderDeterministic(t *testing.T) {
 		t.Error(e)
 	}
 }
+
+// TestRenderIncident (#694 §3.5): .Incident.ID is the payload's incident number and .Incident.Title
+// the routed alerts' common alertname; without an incident both are empty.
+func TestRenderIncident(t *testing.T) {
+	e := New()
+	src := `{{ .Incident.ID }}/{{ .Incident.Title }}`
+	for _, c := range []struct {
+		inc  *model.IncidentRef
+		want string
+	}{{&model.IncidentRef{ID: "INC-42"}, "INC-42/Checkout"}, {nil, "/"}} {
+		n := sampleWith(map[string]string{"alertname": "Checkout"})
+		n.Incident = c.inc
+		out, err := e.Render(context.Background(), model.RenderInput{Kind: "webhook", N: n, Receiver: "r", ExternalURL: SampleURL,
+			Overrides: model.TemplateOverrides{Title: ptr(src)}}, redact.Default())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out.Title != c.want {
+			t.Errorf("incident %v: title %q, want %q", c.inc, out.Title, c.want)
+		}
+	}
+}

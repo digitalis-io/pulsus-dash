@@ -350,3 +350,75 @@ SELECT coalesce((SELECT revision FROM s), 0)::bigint AS route_revision, (c.id IS
   coalesce(c.integrations::text, '[]')::text AS integrations, coalesce(c.receiver_revision, 0)::bigint AS receiver_revision,
   (SELECT rules FROM h)::text AS rules
 FROM (SELECT 1) AS one LEFT JOIN c ON true;
+
+-- Incident routing (#694 §3.4). Every statement runs in the dispatcher's organisation-bound,
+-- fenced ingest or flush transaction.
+
+-- GrouperGate is the grouper's progress the ingest gate needs: its cursor, its lowest held event
+-- (0: none), whether it failed, and its gap; no row: the grouper never visited.
+-- name: GrouperGate :many
+SELECT s.after_id,
+  coalesce((SELECT min(p.event_id) FROM incident_grouper_pending p WHERE p.org_id = sqlc.arg(org_id)), 0)::bigint AS min_pending,
+  (s.failed_at IS NOT NULL)::boolean AS failed, s.gap_until
+FROM incident_grouper_state s WHERE s.org_id = sqlc.arg(org_id);
+
+-- FirstVisibleAbove is the id and visibility of the first unconsumed transition event (the kind
+-- the grouper folds) above g.
+-- name: FirstVisibleAbove :many
+SELECT id, coalesce(visible_at, created_at)::timestamptz AS visible FROM alert_events
+WHERE org_id = sqlc.arg(org_id) AND consumed_at IS NULL AND id > sqlc.arg(g)::bigint
+  AND kind = 'transition' AND rule_id IS NOT NULL ORDER BY id LIMIT 1;
+
+-- IncidentsAt is, per (rule, hash, start), the newest stamped state transition at or before start
+-- (its time, incident and state) and the incident whose membership of the alert covers start
+-- (joined at or before it and not left before it; written by every release since #678), null
+-- when none or more than one does (#694 review r2).
+-- name: IncidentsAt :many
+SELECT k.rule_id::uuid AS rule_id, k.labels_hash::bytea AS labels_hash, k.at::timestamptz AS at, t.at AS stamp_at, t.incident_id,
+  coalesce(t.to_state, '')::text AS to_state,
+  (SELECT CASE WHEN count(*) = 1 THEN (array_agg(m.incident_id))[1] END FROM incident_alerts m
+     WHERE m.org_id = sqlc.arg(org_id) AND m.rule_id = k.rule_id AND m.labels_hash = k.labels_hash
+       AND m.joined_at <= k.at AND (m.left_at IS NULL OR m.left_at >= k.at))::uuid AS member
+FROM ROWS FROM (
+    unnest(sqlc.arg(rule_ids)::uuid[]),
+    unnest(sqlc.arg(labels_hashes)::bytea[]),
+    unnest(sqlc.arg(ats)::timestamptz[])) AS k(rule_id, labels_hash, at)
+LEFT JOIN LATERAL (SELECT x.at, x.incident_id, x.to_state FROM alert_transitions x
+  WHERE x.org_id = sqlc.arg(org_id) AND x.rule_id = k.rule_id AND x.labels_hash = k.labels_hash AND x.at <= k.at
+    AND x.kind = 'state' AND x.incident_id IS NOT NULL ORDER BY x.at DESC LIMIT 1) t ON true;
+
+-- name: IncidentRoute :many
+SELECT group_key FROM incident_routes WHERE org_id = sqlc.arg(org_id) AND incident_id = sqlc.arg(incident_id) AND ref = sqlc.arg(ref);
+
+-- name: InsertIncidentRoute :exec
+INSERT INTO incident_routes (org_id, incident_id, ref, group_key, created_at, fencing)
+VALUES (sqlc.arg(org_id), sqlc.arg(incident_id), sqlc.arg(ref), sqlc.arg(group_key), sqlc.arg(created_at), sqlc.arg(fencing))
+ON CONFLICT (org_id, incident_id, ref) DO NOTHING;
+
+-- name: InsertRouteFallback :exec
+INSERT INTO incident_route_fallbacks (org_id, rule_id, labels_hash, starts_at, ref, group_key, created_at)
+VALUES (sqlc.arg(org_id), sqlc.arg(rule_id), sqlc.arg(labels_hash), sqlc.arg(starts_at), sqlc.arg(ref), sqlc.arg(group_key), sqlc.arg(created_at))
+ON CONFLICT (org_id, rule_id, labels_hash, starts_at, ref) DO NOTHING;
+
+-- MemberFallbacks is the fallback placements at ref of the members of an incident, by start.
+-- name: MemberFallbacks :many
+SELECT f.rule_id, f.labels_hash, f.starts_at, f.group_key FROM incident_route_fallbacks f
+JOIN incident_alerts a ON a.org_id = f.org_id AND a.rule_id = f.rule_id AND a.labels_hash = f.labels_hash
+WHERE f.org_id = sqlc.arg(org_id) AND a.org_id = sqlc.arg(org_id) AND a.incident_id = sqlc.arg(incident_id) AND f.ref = sqlc.arg(ref)
+ORDER BY f.starts_at, f.rule_id, f.labels_hash;
+
+-- name: PruneRouteFallbacks :execrows
+DELETE FROM incident_route_fallbacks WHERE org_id = sqlc.arg(org_id) AND created_at < sqlc.arg(before);
+
+-- name: IncidentNumber :many
+SELECT number FROM incidents WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id);
+
+-- FirstUnsettledOpen is the first transition event in (g, eb], consumed or not, of an alert with an
+-- open episode: the cut to an incident route waits for the grouper to settle it (#694 review r1 #1).
+-- name: FirstUnsettledOpen :many
+SELECT e.id, coalesce(e.visible_at, e.created_at)::timestamptz AS visible FROM alert_events e
+WHERE e.org_id = sqlc.arg(org_id) AND e.kind = 'transition' AND e.rule_id IS NOT NULL
+  AND e.id > sqlc.arg(g)::bigint AND e.id <= sqlc.arg(eb)::bigint
+  AND EXISTS (SELECT 1 FROM notify_alerts a WHERE a.org_id = sqlc.arg(org_id) AND a.ends_at IS NULL
+    AND a.alert_key = uuid_send(e.rule_id) || e.labels_hash)
+ORDER BY e.id LIMIT 1;

@@ -6146,7 +6146,7 @@ type PlannedRankReason string
 // PolicyDuration <int><unit> terms in this order, kept as written; at most 365 days
 type PolicyDuration = string
 
-// PolicyGroupBy Label names, or exactly ["..."] (every routing label); [] is one group per receiver
+// PolicyGroupBy Label names, or exactly ["..."] (every routing label), or exactly ["@incident"] (one group per incident and receiver, #694: the group key is the incident's, decided at dispatch; the simulator shows r1|<ref>|@incident); [] is one group per receiver. A save stores a route new to the head (by id) whose groupBy is unset with ["@incident"]; the root and the routes already in the head are kept as written
 type PolicyGroupBy = []string
 
 // PolicyMatcher defines model for PolicyMatcher.
@@ -6165,7 +6165,7 @@ type PolicyMatcherOp string
 type PolicyRoute struct {
 	Continue *bool `json:"continue,omitempty"`
 
-	// GroupBy Label names, or exactly ["..."] (every routing label); [] is one group per receiver
+	// GroupBy Label names, or exactly ["..."] (every routing label), or exactly ["@incident"] (one group per incident and receiver, #694: the group key is the incident's, decided at dispatch; the simulator shows r1|<ref>|@incident); [] is one group per receiver. A save stores a route new to the head (by id) whose groupBy is unset with ["@incident"]; the root and the routes already in the head are kept as written
 	GroupBy *PolicyGroupBy `json:"groupBy,omitempty"`
 
 	// GroupInterval <int><unit> terms in this order, kept as written; at most 365 days
@@ -6189,7 +6189,7 @@ type PolicyRoute struct {
 
 // PolicyTree The root matches every alert; unset root settings take the defaults (groupBy [alertname], 10s, 5m, 4h); receiver absent is the default contact point. At most 500 routes, 12 levels deep.
 type PolicyTree struct {
-	// GroupBy Label names, or exactly ["..."] (every routing label); [] is one group per receiver
+	// GroupBy Label names, or exactly ["..."] (every routing label), or exactly ["@incident"] (one group per incident and receiver, #694: the group key is the incident's, decided at dispatch; the simulator shows r1|<ref>|@incident); [] is one group per receiver. A save stores a route new to the head (by id) whose groupBy is unset with ["@incident"]; the root and the routes already in the head are kept as written
 	GroupBy *PolicyGroupBy `json:"groupBy,omitempty"`
 
 	// GroupInterval <int><unit> terms in this order, kept as written; at most 365 days

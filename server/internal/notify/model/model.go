@@ -82,6 +82,14 @@ type Notification struct {
 	PauseCheckRules *[]uuid.UUID `json:"pauseCheckRules,omitempty"`
 	// Digest is set on a digest job (#633): its members; Alerts is then empty.
 	Digest *Digest `json:"digest,omitempty"`
+	// Incident is set on an incident group's notification (#694): its incident's number only.
+	Incident *IncidentRef `json:"incident,omitempty"`
+}
+
+// IncidentRef names a notification's incident (#694 §3.5): "INC-42". Nothing else of the incident
+// is carried: its title, other members and entities may be outside the receiver's scope.
+type IncidentRef struct {
+	ID string `json:"id"`
 }
 
 // Alert is one alert of a notification. Fingerprint is 16 hex of the instance's labels_hash.

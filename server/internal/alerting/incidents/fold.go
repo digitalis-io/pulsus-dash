@@ -167,9 +167,20 @@ func Score(origin bool, hops int, within bool) float64 {
 	return s
 }
 
+// Stamp is the incident a folded transition touched (#694 §4.2): the member, the event time and
+// the incident.
+type Stamp struct {
+	Member   Member
+	At       time.Time
+	Incident uuid.UUID
+}
+
 // Fold applies evs in the given order (the late ones, then the due ones) to s (§4.2). hops nil is
-// SameEntity; newID makes the id of each incident it opens.
-func Fold(s *State, evs []Event, hops Hops, newID func() uuid.UUID) {
+// SameEntity; newID makes the id of each incident it opens. It returns the stamps (#694 §4.2):
+// every Enter with the incident it touched (an active update, a closed interval, a re-entry, a
+// join or a new incident) and every Leave that ended a member with the incident it left, in fold
+// order; an ignored Leave, a Cut, a Delete and a recovery's Fresh Enter are not stamped.
+func Fold(s *State, evs []Event, hops Hops, newID func() uuid.UUID) []Stamp {
 	if hops == nil {
 		hops = SameEntity
 	}
@@ -191,14 +202,23 @@ func Fold(s *State, evs []Event, hops Hops, newID func() uuid.UUID) {
 			f.enter(e)
 		}
 	}
+	return f.stamps
 }
 
 // folder is one fold over a state: of indexes the incidents of each member, in state order.
 type folder struct {
-	s     *State
-	hops  Hops
-	newID func() uuid.UUID
-	of    map[Member][]*Incident
+	s      *State
+	hops   Hops
+	newID  func() uuid.UUID
+	of     map[Member][]*Incident
+	stamps []Stamp
+}
+
+// stamp records that e touched c (a recovery's Fresh Enter is never stamped).
+func (f *folder) stamp(e Event, c *Incident) {
+	if !e.Fresh {
+		f.stamps = append(f.stamps, Stamp{Member: e.Member, At: e.At, Incident: c.ID})
+	}
 }
 
 func later(a, b time.Time) time.Time {
@@ -305,6 +325,7 @@ func (f *folder) leave(e Event) {
 	end(ms, e.At)
 	c.LastActivityAt, c.Dirty = later(c.LastActivityAt, e.At), true
 	settle(c, e.At)
+	f.stamp(e, c)
 }
 
 // onset records an Enter of an active member on c.
@@ -322,6 +343,7 @@ func (f *folder) enter(e Event) {
 		c.LastActivityAt = later(c.LastActivityAt, e.At)
 		c.Severity = higher(c.Severity, e.Severity)
 		c.Dirty = true
+		f.stamp(e, c)
 		return
 	}
 	if !e.Fresh {
@@ -354,6 +376,7 @@ func (f *folder) closed(e Event) bool {
 	if e.At.Before(best.OpenedAt) {
 		best.OpenedAt, best.Dirty = e.At, true
 	}
+	f.stamp(e, best)
 	return true
 }
 
@@ -381,6 +404,7 @@ func (f *folder) reenter(e Event) bool {
 		best.Status, best.ResolvedAt = Open, nil
 	}
 	onset(best, e)
+	f.stamp(e, best)
 	return true
 }
 
@@ -414,6 +438,7 @@ func (f *folder) join(e Event) {
 	best.Members[e.Member] = ms
 	best.OpenedAt = earlier(best.OpenedAt, e.At)
 	onset(best, e)
+	f.stamp(e, best)
 }
 
 // entities is c's distinct member entities.

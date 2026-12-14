@@ -34,6 +34,9 @@ type orgReader interface {
 	// RuleTickState reads a rule's pause flag (#616; false for a deleted rule) and evaluation
 	// epoch (#682) now.
 	RuleTickState(ctx context.Context, id uuid.UUID) (paused bool, epoch int64, err error)
+	// GrouperFrontier reads the frontier the incident grouper persisted (#694; nil: none), the
+	// organisation's floor.
+	GrouperFrontier(ctx context.Context) (*time.Time, error)
 }
 
 // writer is the term's fenced writer (*leader.Writer).

@@ -19,6 +19,7 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/lease"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
@@ -104,6 +105,8 @@ type Evaluator struct {
 
 	// The current term, owned by Work (one pass at a time).
 	t *term
+	// progress is the last published Progress of the current term (#694); nil: none.
+	progress atomic.Pointer[Progress]
 }
 
 // New returns an evaluator over o.DB.
@@ -172,6 +175,7 @@ type reloadReq struct {
 
 type reloadRes struct {
 	req   reloadReq
+	floor *time.Time // the organisation's persisted frontier (#694)
 	marks map[uuid.UUID]time.Time
 	insts map[uuid.UUID]map[instKey]*instance
 	err   error
@@ -188,7 +192,7 @@ type term struct {
 	done chan *result
 	busy int // dispatched, not yet drained
 
-	loadCh chan map[uuid.UUID]*ruleState
+	loadCh chan loaded
 	ready  bool
 
 	rules map[uuid.UUID]*ruleState
@@ -203,6 +207,20 @@ type term struct {
 	// replayHours are the hours this term recorded per organisation (#666 §4.1): each is written
 	// once a term.
 	replayHours map[core.OrgID]map[time.Time]bool
+
+	// The frontier (#694 §3.3): the tick of each rule's job in flight (dispatched, its result not
+	// yet taken), the organisations whose transition events this pass committed, and each
+	// organisation's floor: the highest frontier published in the term or persisted by the
+	// grouper. No tick is dispatched below its organisation's floor.
+	inflight map[uuid.UUID]time.Time
+	wrote    map[core.OrgID]bool
+	floor    map[core.OrgID]time.Time
+}
+
+// loaded is a term's initial state: the rules and each organisation's persisted frontier.
+type loaded struct {
+	rules  map[uuid.UUID]*ruleState
+	floors map[core.OrgID]time.Time
 }
 
 // pass is one work pass (plan #569 §4.3). It never waits for a query, a load or a reload.
@@ -222,10 +240,13 @@ func (e *Evaluator) pass(ctx context.Context, w writer) error {
 	}
 	if !t.ready {
 		select {
-		case rules := <-t.loadCh:
-			t.rules, t.ready = rules, true
-			for id, rs := range rules {
+		case l := <-t.loadCh:
+			t.rules, t.ready = l.rules, true
+			for id, rs := range l.rules {
 				t.gens[id] = rs.gen
+			}
+			for org, f := range l.floors {
+				t.raiseFloor(org, f)
 			}
 		default:
 			return leader.ErrNoProgress
@@ -242,6 +263,7 @@ func (e *Evaluator) pass(ctx context.Context, w writer) error {
 	now := e.o.Clock()
 	e.reloads(t, now)
 	e.dispatch(t, snap, now)
+	e.publish(t, snap, now)
 	if e.wedged.Load() {
 		e.abdicate(ctx)
 		return leader.ErrNotLeader
@@ -252,9 +274,11 @@ func (e *Evaluator) pass(ctx context.Context, w writer) error {
 // newTerm starts a term's workers, reloaders and loader, on a context that ends with the term's.
 func (e *Evaluator) newTerm(ctx context.Context, f core.Fence) *term {
 	tctx, cancel := context.WithCancel(ctx)
+	e.progress.Store(nil)
 	t := &term{fence: f, ctx: tctx, cancel: cancel, jobs: make(chan *job, e.o.Workers), done: make(chan *result, e.o.Workers),
-		loadCh: make(chan map[uuid.UUID]*ruleState, 1), gens: map[uuid.UUID]uint64{}, rules: map[uuid.UUID]*ruleState{},
-		reloadQ: make(chan reloadReq, 256), reloadDone: make(chan reloadRes, 256)}
+		loadCh: make(chan loaded, 1), gens: map[uuid.UUID]uint64{}, rules: map[uuid.UUID]*ruleState{},
+		reloadQ: make(chan reloadReq, 256), reloadDone: make(chan reloadRes, 256),
+		inflight: map[uuid.UUID]time.Time{}, wrote: map[core.OrgID]bool{}, floor: map[core.OrgID]time.Time{}}
 	for range e.o.Workers {
 		t.wg.Add(1)
 		go e.worker(t)
@@ -296,9 +320,9 @@ func (e *Evaluator) stopTerm(t *term) {
 func (e *Evaluator) load(t *term) {
 	backoff := loadBackoff
 	for {
-		rules, err := e.loadOnce(t.ctx)
+		l, err := e.loadOnce(t.ctx)
 		if err == nil {
-			t.loadCh <- rules
+			t.loadCh <- l
 			return
 		}
 		if t.ctx.Err() != nil {
@@ -312,13 +336,14 @@ func (e *Evaluator) load(t *term) {
 	}
 }
 
-func (e *Evaluator) loadOnce(ctx context.Context) (map[uuid.UUID]*ruleState, error) {
+func (e *Evaluator) loadOnce(ctx context.Context) (loaded, error) {
 	ctx, cancel := context.WithTimeout(ctx, loadTimeout)
 	defer cancel()
 	refs, err := e.rd.RulesForEval(ctx)
 	if err != nil {
-		return nil, err
+		return loaded{}, err
 	}
+	floors := map[core.OrgID]time.Time{}
 	rules := make(map[uuid.UUID]*ruleState, len(refs))
 	var orgs []core.OrgID
 	for _, r := range refs {
@@ -329,6 +354,13 @@ func (e *Evaluator) loadOnce(ctx context.Context) (map[uuid.UUID]*ruleState, err
 	}
 	for _, org := range orgs {
 		err := e.rd.ReadOrg(ctx, org, func(ctx context.Context, or orgReader) error {
+			f, err := or.GrouperFrontier(ctx)
+			if err != nil {
+				return err
+			}
+			if f != nil {
+				floors[org] = f.UTC()
+			}
 			return or.Instances(ctx, nil, func(row core.InstanceRow) error {
 				rs, ok := rules[row.Rule]
 				if !ok {
@@ -344,13 +376,13 @@ func (e *Evaluator) loadOnce(ctx context.Context) (map[uuid.UUID]*ruleState, err
 			})
 		})
 		if err != nil {
-			return nil, err
+			return loaded{}, err
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return loaded{}, err
 	}
-	return rules, nil
+	return loaded{rules: rules, floors: floors}, nil
 }
 
 // utc is t in UTC; the zero time stays zero.
@@ -384,6 +416,11 @@ func (e *Evaluator) reload(ctx context.Context, req reloadReq) reloadRes {
 	defer cancel()
 	res := reloadRes{req: req, insts: make(map[uuid.UUID]map[instKey]*instance, len(req.ids))}
 	res.err = e.rd.ReadOrg(ctx, req.org, func(ctx context.Context, or orgReader) error {
+		f, err := or.GrouperFrontier(ctx)
+		if err != nil {
+			return err
+		}
+		res.floor = f
 		marks, err := or.RuleEvalMarks(ctx, req.ids)
 		if err != nil {
 			return err
@@ -689,6 +726,9 @@ func (e *Evaluator) applyReload(t *term, rr reloadRes, now time.Time) {
 	if rr.err != nil && t.ctx.Err() == nil {
 		e.log.Warn("alerting_reload_failed", "org", rr.req.org.String(), "rules", len(rr.req.ids), "error", rr.err.Error())
 	}
+	if rr.err == nil && rr.floor != nil {
+		t.raiseFloor(rr.req.org, *rr.floor)
+	}
 	for _, id := range rr.req.ids {
 		rs := t.rules[id]
 		if rs == nil || rs.gen != rr.req.gens[id] || !rs.queued {
@@ -718,7 +758,7 @@ func (e *Evaluator) dispatch(t *term, snap *snapshot, now time.Time) {
 		if rs == nil || rs.dirty || now.Before(rs.retryAt) {
 			continue
 		}
-		tick, missed := dueTick(now, r.Offset, r.Interval, rs.lastDone)
+		tick, missed := e.dueOf(t, r, rs, now)
 		if tick.IsZero() {
 			continue
 		}
@@ -740,7 +780,100 @@ func (e *Evaluator) dispatch(t *term, snap *snapshot, now time.Time) {
 			return
 		}
 		e.setRunning(j.rule.ID)
+		t.inflight[j.rule.ID] = j.tick
 		t.busy++
 		t.jobs <- j
 	}
+}
+
+// dueOf is the rule's due tick at now: dueTick, no tick below the organisation's floor (#694; the
+// heartbeat rule, which writes no transition, is not clamped).
+func (e *Evaluator) dueOf(t *term, r *Rule, rs *ruleState, now time.Time) (time.Time, *core.MissedRange) {
+	if r.Heartbeat {
+		return dueTick(now, r.Offset, r.Interval, rs.lastDone)
+	}
+	return dueTickFloor(now, r.Offset, r.Interval, rs.lastDone, t.floor[r.Org])
+}
+
+// taken records that the pass took the rule's result (committed or discarded): its job is no
+// longer in flight.
+func (e *Evaluator) taken(t *term, id uuid.UUID) {
+	delete(t.inflight, id)
+	e.resultTaken(id)
+}
+
+// raiseFloor raises the organisation's floor to f.
+func (t *term) raiseFloor(org core.OrgID, f time.Time) {
+	if f.After(t.floor[org]) {
+		t.floor[org] = f.UTC()
+	}
+}
+
+// publish publishes the pass's Progress at now (#694 §3.3): per organisation with rules in the
+// snapshot, the frontier is the earliest of now and, over its rules but the heartbeat, the tick of
+// a job in flight, the newest grid tick of a rule not yet in the term, and the due tick; floored to
+// the microsecond. Every transition event timed before it is committed: a rule's ticks before its
+// job in flight or its due tick are, and a rule not due ticks next after now. Rules the snapshot
+// does not have yet tick at or above the floor, which the published frontier raises.
+func (e *Evaluator) publish(t *term, snap *snapshot, now time.Time) {
+	if snap == nil {
+		return
+	}
+	at := now.UTC().Truncate(time.Microsecond)
+	orgs := map[core.OrgID]OrgProgress{}
+	for _, r := range snap.list {
+		if r.Heartbeat {
+			continue
+		}
+		op, ok := orgs[r.Org]
+		if !ok {
+			op.Frontier = at
+		}
+		var b time.Time
+		if rs := t.rules[r.ID]; rs == nil {
+			b = lease.TickAt(at.Add(-r.Offset), r.Interval).Add(r.Offset).UTC()
+		} else {
+			b = t.inflight[r.ID]
+			if due, _ := e.dueOf(t, r, rs, at); !due.IsZero() && (b.IsZero() || due.Before(b)) {
+				b = due
+			}
+		}
+		if !b.IsZero() && b.Before(op.Frontier) {
+			op.Frontier = b
+		}
+		orgs[r.Org] = op
+	}
+	for org, op := range orgs {
+		op.Frontier = op.Frontier.Truncate(time.Microsecond)
+		op.Wrote = t.wrote[org]
+		orgs[org] = op
+		t.raiseFloor(org, op.Frontier)
+	}
+	clear(t.wrote)
+	e.progress.Store(&Progress{Token: t.fence.Token, At: at, Orgs: orgs})
+}
+
+// OrgProgress is one organisation's published progress (#694 §3.3): every transition event timed
+// strictly before Frontier is committed; Wrote is true when the pass committed transition events
+// of the organisation.
+type OrgProgress struct {
+	Frontier time.Time
+	Wrote    bool
+}
+
+// Progress is the evaluator's progress, published at the end of each pass of a term (Token).
+type Progress struct {
+	Token int64
+	At    time.Time
+	Orgs  map[core.OrgID]OrgProgress
+}
+
+// Progress is the last published progress; false until the term's rules are loaded. Safe from
+// any goroutine: a published Progress is never changed.
+func (e *Evaluator) Progress() (Progress, bool) {
+	p := e.progress.Load()
+	if p == nil {
+		return Progress{}, false
+	}
+	return *p, true
 }

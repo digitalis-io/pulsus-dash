@@ -59,3 +59,6 @@ func (e *Evaluator) Abandoned() int64 { return e.abandoned.Load() }
 
 // CarryID is the carry id of #666 §4.1.
 var CarryID = carryID
+
+// DueTickFloor is dueTickFloor (#694).
+var DueTickFloor = dueTickFloor

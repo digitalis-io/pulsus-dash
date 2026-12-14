@@ -6,7 +6,10 @@ import (
 	"math/rand/v2"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 var (
@@ -150,5 +153,65 @@ func TestRouteDeterministicProperty(t *testing.T) {
 		if !slices.Equal(after[:len(after)-1], before) {
 			t.Fatalf("seed %d: a fresh sibling changed other ids:\n%v\n%v", seed, before, after)
 		}
+	}
+}
+
+// TestRouteIncidentMatch (#694 §3.2): a node grouping by incident matches with Incident set, an
+// empty group key and a zero hash (the dispatcher keys it); a child grouping by job routes as
+// before.
+func TestRouteIncidentMatch(t *testing.T) {
+	raw := `{"groupBy":["@incident"],"routes":[{"matchers":[{"name":"team","op":"=","value":"db"}],"groupBy":["job"],"routes":[]}]}`
+	tree, fe := ParseTree([]byte(raw))
+	if fe != nil {
+		t.Fatal(fe)
+	}
+	c, fe := Compile(tree, 1)
+	if fe != nil {
+		t.Fatal(fe)
+	}
+	if !c.Root().Incident || !c.HasIncident() {
+		t.Fatalf("root Incident %v, HasIncident %v, want both true", c.Root().Incident, c.HasIncident())
+	}
+	m := c.Route(map[string]string{"alertname": "A", "job": "api"}).Matches
+	if len(m) != 1 || !m[0].Incident || m[0].GroupKey != "" || m[0].GroupHash != ([32]byte{}) || len(m[0].GroupLabels) != 0 {
+		t.Fatalf("root match %+v, want Incident with key \"\", zero hash, no labels", m)
+	}
+	m = c.Route(map[string]string{"team": "db", "job": "api"}).Matches
+	want := GroupKey(DefaultRef, map[string]string{"job": "api"})
+	if len(m) != 1 || m[0].Incident || m[0].GroupKey != want || m[0].GroupHash != GroupHash(want) {
+		t.Fatalf("child match %+v, want the job group %s", m, want)
+	}
+	plain, _ := Compile(Builtin(), 0)
+	if plain.HasIncident() {
+		t.Error("the built-in tree has an incident node")
+	}
+}
+
+// TestIncidentKeys (#694 §3.2): the incident and rule keys, and their parse.
+func TestIncidentKeys(t *testing.T) {
+	inc := uuid.MustParse("0193a000-0000-7000-8000-000000000001")
+	rule := uuid.MustParse("0193a000-0000-7000-8000-000000000002")
+	k := IncidentKey("cp-a", inc)
+	if k != "r1|cp-a|@incident="+inc.String() {
+		t.Fatalf("IncidentKey = %q", k)
+	}
+	if got, ok := ParseIncidentKey(k); !ok || got != inc {
+		t.Errorf("ParseIncidentKey(%q) = %v, %v; want %v", k, got, ok, inc)
+	}
+	if got, ok := ParseIncidentKey(IncidentKey(DefaultRef, inc)); !ok || got != inc {
+		t.Errorf("ParseIncidentKey(@default key) = %v, %v", got, ok)
+	}
+	r := RuleKey("cp-a", rule)
+	if r != "r1|cp-a|@rule="+rule.String() {
+		t.Fatalf("RuleKey = %q", r)
+	}
+	for _, k := range []string{r, GroupKey("cp-a", map[string]string{"incident": inc.String()}), GroupKey("cp-a", nil),
+		`default:{rule="` + rule.String() + `"}`, "r1|cp-a|@incident=not-a-uuid", "r1|cp-a|@incident=" + inc.String() + "x", ""} {
+		if _, ok := ParseIncidentKey(k); ok {
+			t.Errorf("ParseIncidentKey(%q) parsed, want refused", k)
+		}
+	}
+	if strings.Contains(k, "|{") || strings.Contains(r, "|{") {
+		t.Error("an incident or rule key contains |{ (a label key's form)")
 	}
 }

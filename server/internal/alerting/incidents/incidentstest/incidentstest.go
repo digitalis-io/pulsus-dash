@@ -155,3 +155,17 @@ func Instance(t testing.TB, superURL string, org core.OrgID, rule uuid.UUID, n b
 		ON CONFLICT (org_id, rule_id, labels_hash) DO UPDATE SET state = excluded.state, state_since = excluded.state_since,
 		active_at = excluded.active_at, fired_at = excluded.fired_at`, uuid.UUID(org), rule, Hash(n), string(lb), state, since)
 }
+
+// Transition inserts the alert_transitions row of rule's series n moving to to at at (superuser
+// SQL): kind "state", or "flag" with flag set; the transition the evaluator writes beside its event.
+func Transition(t testing.TB, superURL string, org core.OrgID, rule uuid.UUID, n byte, to string, at time.Time, flag bool) {
+	t.Helper()
+	kind := "state"
+	if flag {
+		kind = "flag"
+	}
+	storetest.Exec(t, superURL, `INSERT INTO alert_transitions (org_id, rclass, at, id, rule_id, rule_version, labels_hash, kind, from_state,
+		to_state, from_since, flags_before, flags_after, severity, tenant_binding_id, labels, fencing, data_status)
+		VALUES ($1, 13, $2, gen_random_uuid(), $3, 1, $4, $5, 'normal', $6, $2, 0, 0, 'SEV2', gen_random_uuid(), '{}', 1, 'ok')`,
+		uuid.UUID(org), at, rule, Hash(n), kind, to)
+}

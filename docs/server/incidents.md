@@ -2,15 +2,17 @@
 
 The **grouper** (`internal/alerting/incidents`, #678) groups alerts into **incidents** and keeps them
 in Postgres. It runs on the alerting leader in every pass, after the evaluator and before the
-dispatcher, whether `alerting.delivery.enabled` is true or not. Today the only reader is the
-backtest: its recall and lead time come from these incidents
-([alert rules API](alert-rules-api.md#backtest)). Nothing pages per incident yet.
+dispatcher, whether `alerting.delivery.enabled` is true or not. Its readers are the backtest (its
+recall and lead time, [alert rules API](alert-rules-api.md#backtest)) and, since #694, routing by
+incident: a policy node with `groupBy: ["@incident"]` pages once per incident
+([routing](alert-routing.md#routing-by-incident)).
 
 This page is for developers and operators. The user's view is
 [Alerting](../user/alerting.md#incidents); the operator's runbook is
 [Operating alerting](../operations/alerting.md#incident-grouping).
 
-Design: [T16](../../designs/technical/T16-alert-evaluator.md) §4.6 and §4.6.1 (grouping as built),
+Design: [T16](../../designs/technical/T16-alert-evaluator.md) §4.6 and §4.6.1 (grouping as built,
+the frontier and the stamps), [ADR-0080](../../designs/adr/0080-incident-groups-wait-for-the-grouper.md),
 §4.5.1 (the backtest's history), T16-006 (fenced leader writes), T16-012 (sticky, reserved);
 [T11](../../designs/technical/T11-postgres-schema.md) §4.5 (the tables) and §4.13.1 (the prune
 bound); [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md),
@@ -67,7 +69,58 @@ grouper folds in **event-time order** with a bounded wait:
    Cut, Delete, Leave, Enter, then rule, labels hash, id). The others stay held.
 
 So the result does not depend on arrival order or batch splits as long as an event arrives within
-L of its time (`prop:incident-fold-batching`). Incidents appear about **L after onset**.
+L of its time (`prop:incident-fold-batching`). Without the frontier (below), incidents appear about
+**L after onset**.
+
+### The frontier (#694)
+
+The evaluator knows when every transition event before a time is committed, so the grouper need
+not wait for the watermark. At the end of each pass the evaluator publishes, per organisation, a
+**frontier** F (T16 §4.6.1): the earliest of the pass time and, over the organisation's rules (the
+heartbeat rule excluded), the tick of a job in flight, the due tick, and the newest grid tick of a
+rule not yet loaded; floored to the microsecond. Every transition event timed strictly before F is
+committed. With it:
+
+- an event is **settled** when it is at or before the watermark or strictly before the frontier
+  (an event at exactly F may still be in flight); a fresh settled event is late;
+- each visit reads the frontier for its own term only (`Progress(org, token)`); after a read that
+  was not full the persisted frontier becomes `max(f, F)` (`incident_grouper_state.frontier`); the
+  held events settled under the new watermark and frontier fold at once, with the deletions
+  settled under them;
+- the evaluator never dispatches a tick below its organisation's **floor**, the highest frontier it
+  published in the term or read from `incident_grouper_state.frontier` (at its term load and at a
+  rule's reload): a due tick below it runs at the floor's next whole millisecond instead (off the
+  grid, so the next tick realigns; the grid ticks skipped are missed, `notRun`). So a rule created,
+  resumed, rescheduled, restored or reloaded after a publish never writes an event behind a
+  frontier already used.
+
+So with no tick in flight an event folds in the pass that commits it. A tick in flight holds F for
+at most the query timeout (30 s); with nothing published (a term starting) the watermark applies
+(L). The organisations the evaluator wrote in its last pass are visited first, and skip the idle
+rule. L itself is unchanged.
+
+A rule deletion is not an evaluator event: a deletion whose `deleted_at` is before the frontier but
+that commits after the grouper read the deletions is applied at the next visit, possibly after
+events past it were folded (with the watermark alone this needed a delete transaction open for
+more than L).
+
+### Stamps and the instance mapping (#694)
+
+Each visit writes, in the same transaction:
+
+| Folded | Written |
+|---|---|
+| An Enter (an active update, a closed interval, a re-entry, a join, a new incident) | its state transition (`alert_transitions` row at the event's time) stamped with the incident it touched |
+| A Leave that ended the alert | its state transition stamped with the incident it left |
+| An ignored Leave, a Cut, a Delete; a flag row | nothing |
+| Every changed alert, after the fold | `alert_instances.incident_id`: the incident it is active in, else null (only where it still names the incident it left) |
+| A recovery's Fresh Enter | no stamp (no transition at the episode start is rewritten); the instance maps to its new incident |
+
+A stamp is written once (`incident_id IS NULL`), the only UPDATE `pulsus_app` may run on
+`alert_transitions` (T11 §4.13.1). The dispatcher reads the stamps and, without one (after a
+recovery, or for a transition a previous release folded), the membership rows that cover the
+episode's start to place an episode in its incident's group. The instance mapping is for readers
+of the live state.
 
 A **late** event (for example catch-up ticks after an outage) is folded on its own, first, in the
 same visit: it may join or open an open incident (moving its start earlier), but it never touches
@@ -86,8 +139,9 @@ A deposed leader's visit fails on the fence and writes nothing; the next term re
 committed state. A visit is written even when it reads nothing, so the watermark moves and a
 deleted rule's alerts leave once the watermark passes the deletion.
 
-Organisations are visited round-robin; no new organisation is started after 300 ms of a pass. An
-organisation whose last visit read nothing and held nothing is visited every 5 s, not every pass.
+Organisations are visited round-robin, those the evaluator's last pass wrote first; no new
+organisation is started after 300 ms of a pass. An organisation whose last visit read nothing and
+held nothing is visited every 5 s, not every pass, unless the evaluator just wrote it.
 The organisation list is cached for 10 s.
 
 ## The outbox prune and recovery
@@ -122,7 +176,8 @@ The grouper's next visit then **recovers** with a clean cut, in one transaction:
 - every live alert (firing, or pending at SEV1 or SEV2, of a rule not deleted) enters afresh at
   the start of its current episode; these alerts group only among themselves;
 - nothing from before the recovery is replayed: the held events are deleted, the cursor moves to
-  the organisation's highest outbox id and the watermark to `now − L`;
+  the organisation's highest outbox id and the watermark to `now − L` (the frontier is kept);
+- each live alert's instance maps to the incident it entered (`alert_instances.incident_id`);
 - `gap_until` is set to the recovery time, read from Postgres in the recovery's transaction (as
   `failed_at` is: neither uses a replica's clock), so the cut incidents always end before it:
   incident history before it may be incomplete;
@@ -160,6 +215,10 @@ yet, nothing was lost.
 
 All five carry the RLS template (T11-003). See [Server database](database.md#schema-migration-29).
 
+Migration 33 (#694) adds `incident_grouper_state.frontier`, the dispatcher's `incident_routes` and
+`incident_route_fallbacks`, and the app role's `UPDATE (incident_id)` on `alert_transitions`
+([Server database](database.md#schema-migration-33)).
+
 ## Metrics and logs
 
 | Metric | Type | Meaning |
@@ -177,7 +236,8 @@ when a previous release's prune deleted events it never read.
 ## Limits
 
 - Grouping is by the same entity only, until the T15 origin term and the T12 hops land.
-- Incidents appear about 2 minutes after onset (L); nothing pages per incident yet.
+- With the evaluator's frontier an incident appears in the pass that commits its first event; a
+  tick in flight holds it for up to 30 s, and without a published frontier it waits for L (2 min).
 - 1 000 events per organisation visit; 300 ms per pass before no new organisation starts.
 - The history read returns at most 1 000 incidents (`truncated` beyond).
 - The history is unavailable while the grouper is failed, and for windows starting before its gap.
@@ -187,8 +247,7 @@ when a previous release's prune deleted events it never read.
 These follow #678 (T16 §4.6, §4.8, §4.15):
 
 - the T15 origin term, merges of incidents that share an origin, alert roles, and the T12 hops;
-- routing by incident (`group_by: Incident`, one page per incident) and `incident_id` on
-  instances and transitions;
+- routing to the owner of an incident's origin (#703);
 - the incident list and detail, the feed's incident rows, human merge and split (`sticky`), and
   `INV-n`.
 
@@ -204,3 +263,10 @@ within L and any batch split, the state reloaded between passes, equal to one fo
 case of `itest:backtest-route` (`TestBacktestContextPostgres`, which writes
 `wire/fixtures/backtest-context/history.json` with `-update`, read by the client's figures test);
 `TestServeGroupsWithoutDelivery`; and `TestIncidentsOldBinary` (`make itest-old-binary`).
+
+Routing by incident (#694): `TestSettleFrontier`, `TestFoldStamps` and the frontier in
+`prop:incident-fold-batching` (each batch split with a random frontier at or before the earliest
+event still to arrive: the same incidents and stamps, nothing late); the itests
+`TestGrouperFrontierFoldsNow`, `TestSettleFrontierPersistedEqualTime`, `TestGrouperStampsTransitions`
+and `TestGrouperVisitsWrittenOrgFirst`; the evaluator's `TestProgressFrontier` and `TestDueTickFloor`;
+and `e2e:one-page-per-incident`'s `TestFrontierLifecycle` (`cmd/pulsus-dash`).

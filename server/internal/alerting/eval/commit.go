@@ -30,14 +30,14 @@ func (e *Evaluator) commit(ctx context.Context, t *term, w writer, start time.Ti
 	keep := t.queue[:0]
 	for _, r := range t.queue {
 		if rs := t.rules[r.j.rule.ID]; rs == nil || rs.gen != r.j.gen {
-			e.resultTaken(r.j.rule.ID) // stale generation: the rule left the snapshot meanwhile
+			e.taken(t, r.j.rule.ID) // stale generation: the rule left the snapshot meanwhile
 			continue
 		}
 		if r.skip {
 			// Its pause read failed (#616): no query ran and nothing is written; the tick is still
 			// due (lastDone unchanged), so a pass at least retryAfterCommit later runs it again.
 			t.rules[r.j.rule.ID].retryAt = e.o.Clock().Add(retryAfterCommit)
-			e.resultTaken(r.j.rule.ID)
+			e.taken(t, r.j.rule.ID)
 			continue
 		}
 		keep = append(keep, r)
@@ -102,9 +102,11 @@ func (e *Evaluator) writeChunk(ctx context.Context, t *term, w writer, chunk []*
 	// moved are the rules whose mark some run of the transaction moved (a batch the writer commits
 	// twice moves them in the first only).
 	moved := map[uuid.UUID]bool{}
+	wrote := false // the committed run inserted outbox events (#694: the grouper visits first)
 	txStart := time.Now()
 	err := w.Write(ctx, org, func(ctx context.Context, tx evalTx) error {
 		keys, events, stale, err := tx.WriteEvalBatch(ctx, b)
+		wrote = len(events) > 0
 		for _, k := range keys {
 			deleted[k] = true
 		}
@@ -135,11 +137,14 @@ func (e *Evaluator) writeChunk(ctx context.Context, t *term, w writer, chunk []*
 			if rs := t.rules[r.j.rule.ID]; rs != nil {
 				rs.dirty, rs.reloadAt, rs.retryAt = true, time.Time{}, now.Add(retryAfterCommit)
 			}
-			e.resultTaken(r.j.rule.ID)
+			e.taken(t, r.j.rule.ID)
 		}
 		return nil
 	}
 	t.commitFailing = false
+	if wrote {
+		t.wrote[chunk[0].j.rule.Org] = true
+	}
 	committed := e.o.Clock()
 	for _, m := range b.Marks {
 		if moved[m.Rule] {
@@ -161,14 +166,14 @@ func (e *Evaluator) writeChunk(ctx context.Context, t *term, w writer, chunk []*
 			if rs := t.rules[id]; rs != nil {
 				rs.dirty, rs.reloadAt = true, time.Time{}
 			}
-			e.resultTaken(id)
+			e.taken(t, id)
 			continue
 		}
 		if rs := t.rules[id]; rs != nil {
 			rs.insts = r.applyDeleted(id, deleted)
 			rs.lastDone, rs.held = r.j.tick, false
 		}
-		e.resultTaken(id)
+		e.taken(t, id)
 		e.o.Metrics.observe(r.j.tick, r.started, r.j.missed)
 		if e.o.OnCommit != nil {
 			e.o.OnCommit(CommitInfo{Rule: id, Tick: r.j.tick, Started: r.started, Committed: committed, TxDur: txDur})
@@ -208,7 +213,7 @@ func (e *Evaluator) commitHeartbeats(ctx context.Context, t *term, w writer) err
 		case errors.Is(err, core.ErrFenced), errors.Is(err, leader.ErrNotLeader), ctx.Err() != nil:
 			e.o.Metrics.heartbeatTick("fenced")
 			for _, rest := range hbs[i:] {
-				e.resultTaken(rest.j.rule.ID)
+				e.taken(t, rest.j.rule.ID)
 			}
 			return err
 		default:
@@ -217,14 +222,14 @@ func (e *Evaluator) commitHeartbeats(ctx context.Context, t *term, w writer) err
 			if rs := t.rules[id]; rs != nil {
 				rs.retryAt = e.o.Clock().Add(retryAfterCommit)
 			}
-			e.resultTaken(id)
+			e.taken(t, id)
 			continue
 		}
 		e.o.Metrics.heartbeatTick("committed")
 		if rs := t.rules[id]; rs != nil {
 			rs.lastDone, rs.held = r.j.tick, false
 		}
-		e.resultTaken(id)
+		e.taken(t, id)
 		if e.o.OnCommit != nil {
 			e.o.OnCommit(CommitInfo{Rule: id, Tick: r.j.tick, Started: r.started, Committed: e.o.Clock(), TxDur: txDur})
 		}

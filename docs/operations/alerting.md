@@ -1008,9 +1008,10 @@ WHERE resource_kind = 'notification_template' ORDER BY at DESC LIMIT 50;
 ### Incident grouping
 
 The [grouper](../server/incidents.md) runs on the leader after the evaluator, delivery enabled or
-not. It reads each transition event in the next pass and folds it about 2 minutes (the lateness
-bound L) after its time. `dash_alerting_incident_grouper_lag_seconds` (the oldest event it has not
-read yet) is 0 or a few seconds while healthy and grows only when no leader runs or a visit keeps
+not. With the evaluator's frontier (#694) it folds a transition event in the pass that commits it;
+a rule tick still running holds it for at most 30 s, and right after a takeover it waits for the
+lateness bound L (2 minutes). `dash_alerting_incident_grouper_lag_seconds` (the oldest event it has
+not read yet) is 0 or a few seconds while healthy and grows only when no leader runs or a visit keeps
 failing.
 
 - **Lag growing.** Check that a leader exists ([no leader](#no-leader-or-leadership-flapping)) and
@@ -1037,9 +1038,35 @@ failing.
 To look at it, as in [looking at the tables](#looking-at-the-tables):
 
 ```sql
-SELECT after_id, watermark, failed_at, gap_until, updated_at FROM incident_grouper_state;
+SELECT after_id, watermark, frontier, failed_at, gap_until, updated_at FROM incident_grouper_state;
 SELECT count(*) FROM incident_grouper_pending;
 SELECT number, status, severity, opened_at, resolved_at FROM incidents ORDER BY number DESC LIMIT 20;
+```
+
+### Incident routing
+
+A policy node with `groupBy: ["@incident"]` pages once per incident and receiver (#694,
+[routing by incident](../server/alert-routing.md#routing-by-incident)); routes added to a policy
+through the API get it by default. The dispatcher's ingest of an organisation with such a node waits
+for the grouper, at most 150 s.
+
+- **Pages late.** `dash_alerting_incident_route_hold_seconds` is how long each wait lasted:
+  normally under a second; up to 30 s while a rule's query runs long; up to 2 minutes after a
+  takeover. Longer means the grouper is behind: see [incident grouping](#incident-grouping).
+- **Pages per rule instead of per incident.** `dash_alerting_incident_route_fallback_total` counts
+  the episodes placed in their rule's fallback group (`r1|<ref>|@rule=<rule id>`).
+  `reason="hold_expired"` is a **stall signal**: the grouper did not group an alert within 150 s,
+  so it paged on its own; look at the grouper's lag and failures. `reason="no_incident"` is normal
+  for NoData and Error alerts (never grouped) and for deleted rules. Once the grouper catches up,
+  the incident adopts the earliest fallback group at each receiver, so later alerts of that
+  incident join it (no second page).
+- **The roll.** A schema-32 leader cannot load a policy with `@incident`: it routes nothing for
+  that organisation (its flushes fail with the policy unreadable) until a schema-33 replica leads.
+  Save `@incident` trees, or add routes, only once every replica runs schema 33.
+
+```sql
+SELECT incident_id, ref, group_key, created_at FROM incident_routes ORDER BY created_at DESC LIMIT 20;
+SELECT rule_id, starts_at, ref, group_key FROM incident_route_fallbacks ORDER BY created_at DESC LIMIT 20;
 ```
 
 ### Retention
@@ -1245,6 +1272,18 @@ stays open:
 SELECT pid, state, xact_start, left(query, 120) AS query FROM pg_stat_activity
 WHERE datname = current_database() AND xact_start < now() - interval '10 seconds' ORDER BY xact_start;
 ```
+
+## Upgrading to schema 33
+
+Migration 33 (#694) adds `incident_grouper_state.frontier`, two new, empty tables
+(`incident_routes`, `incident_route_fallbacks`) and the app role's `UPDATE (incident_id)` on
+`alert_transitions`, under a 5 s lock timeout. Run
+`pulsus-dash migrate` with the new binary, then roll the replicas. A schema-32 replica reads and
+writes none of it and serves normally (`TestIncidentRoutingOldBinary`, `make itest-old-binary`);
+while it leads, transitions are not stamped and nothing routes by incident. Existing policies are
+unchanged: only routes added after the upgrade group by incident. Do not save
+`@incident` trees before the roll completes ([incident routing](#incident-routing)). A rollback is
+safe once no policy version in use has `@incident`.
 
 ## Upgrading to schema 32
 

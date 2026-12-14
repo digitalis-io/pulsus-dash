@@ -143,6 +143,9 @@ type Dispatcher struct {
 	hb core.HeartbeatBudget
 	// limitsState is the rate-limit activation state the last pass read (#633; "" none yet).
 	limitsState string
+	// holdFrom is, per organisation whose ingest waits for the incident grouper, the visibility of
+	// the first event held (#694: dash_alerting_incident_route_hold_seconds).
+	holdFrom map[core.OrgID]time.Time
 
 	hooks hooks
 }
@@ -248,7 +251,8 @@ func New(o Options) (*Dispatcher, error) {
 	return &Dispatcher{o: o, log: logger, m: m, noReceiver: map[core.OrgID]time.Time{}, batch: map[core.OrgID]int{}, stalled: map[groupRef]bool{},
 		stallCursor: map[core.OrgID][32]byte{}, stallTries: map[groupRef]int{},
 		pruneBatch: pruneBatch, cuts: map[core.OrgID]*cut{}, pendingSince: map[core.OrgID]time.Time{}, cache: policy.NewCache(),
-		termStamped: map[core.OrgID]bool{}, stampedAt: map[core.OrgID]time.Time{}, hb: core.NewHeartbeatBudget(o.DeliveryPoll)}, nil
+		termStamped: map[core.OrgID]bool{}, stampedAt: map[core.OrgID]time.Time{}, hb: core.NewHeartbeatBudget(o.DeliveryPoll),
+		holdFrom: map[core.OrgID]time.Time{}}, nil
 }
 
 // writer is the term's fenced writer (*leader.Writer; the itests' own).
@@ -570,6 +574,7 @@ func (d *Dispatcher) endTermLocked() {
 	clear(d.pendingSince)
 	clear(d.termStamped)
 	clear(d.stampedAt)
+	clear(d.holdFrom)
 	d.m.groups.Set(0)
 	d.m.pending.Set(0)
 }
@@ -738,6 +743,12 @@ func (d *Dispatcher) Prune(ctx context.Context, now time.Time) (PruneCounts, err
 			total.Nflog += c.Nflog
 			total.Lineages += c.Lineages
 			total.Episodes += c.Episodes
+			// The incident routes' fallback records (#694), kept as long as the events.
+			fb, err := tx.PruneRouteFallbacks(ctx, now.Add(-keepEvents))
+			if err != nil {
+				return err
+			}
+			total.RouteFallbacks += fb
 			// Settled pause spans are kept for 2 × RepeatInterval, and while a group of the rule is
 			// still due before the span settled (#616).
 			n, err := tx.PrunePauseSpans(ctx, 2*repeat)
