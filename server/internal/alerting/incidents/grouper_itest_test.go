@@ -60,7 +60,7 @@ func newGEnv(t *testing.T, c storetest.Cluster) *genv {
 
 func (e *genv) grouper(t *testing.T, batch int) *Grouper {
 	t.Helper()
-	g, err := New(Options{DB: e.db, Clock: e.clock.Now, Batch: batch, Logger: slog.New(slog.DiscardHandler), Registerer: e.reg})
+	g, err := New(Options{DB: e.db, Clock: e.clock.Now, Batch: batch, Logger: slog.New(slog.DiscardHandler), Registerer: e.reg, TestDBNow: e.clock.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,6 +306,74 @@ func TestGrouperBadBody(t *testing.T) {
 			}
 			if v := metricValue(t, e.reg, "dash_alerting_incident_grouper_failed_total", "decode"); v != 1 {
 				t.Errorf("failed{decode} = %v, want 1", v)
+			}
+		})
+	}
+}
+
+// transition writes one state transition of rule's series 1 at at (superuser SQL), creating the
+// month's class-13 leaf when it is missing.
+func (e *genv) transition(t *testing.T, org core.OrgID, r uuid.UUID, from, to string, at time.Time) {
+	t.Helper()
+	lo := time.Date(at.Year(), at.Month(), 1, 0, 0, 0, 0, time.UTC)
+	leaf := "alert_transitions_r13_" + lo.Format("2006_01")
+	if e.q(t, "SELECT (to_regclass($1) IS NULL)::text", "public."+leaf) == "true" {
+		storetest.Exec(t, e.tdb.SuperURL, "CREATE TABLE public."+leaf+" PARTITION OF public.alert_transitions_r13 FOR VALUES FROM ('"+
+			lo.Format(time.RFC3339)+"') TO ('"+lo.AddDate(0, 1, 0).Format(time.RFC3339)+"')")
+	}
+	storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO alert_transitions (org_id, rclass, at, id, rule_id, rule_version, labels_hash, kind, from_state,
+		to_state, from_since, flags_before, flags_after, severity, entity_id, tenant_binding_id, labels, fencing, data_status)
+		VALUES ($1, 13, $2, gen_random_uuid(), $3, 1, $4, 'state', $5, $6, $2, 0, 0, 'SEV2', NULL, gen_random_uuid(), '{"entity_id":"e1"}', 1, 'ok')`,
+		uuid.UUID(org), at, r, incidentstest.Hash(1), from, to)
+}
+
+// TestGrouperN1PruneGap (code review r1 #4): while a previous release leads for longer than its
+// 7-day keep, its prune deletes events the grouper never read. When this release leads again, its
+// grouper sees that it last visited more than 6 days ago from a cursor as old, and that the first
+// transition after the cursor is no longer in the outbox: it marks itself failed and recovers, so
+// the gap reads as unavailable instead of incomplete. An organisation with nothing after its
+// cursor is left alone.
+func TestGrouperN1PruneGap(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newGEnv(t, c)
+			now := time.Now().UTC().Truncate(time.Millisecond)
+			base := now.Add(-9 * 24 * time.Hour)
+			orgB, _ := core.NewOrgID()
+			storetest.Exec(t, e.tdb.SuperURL, "INSERT INTO orgs (id, slug, name) VALUES ($1, 'org-b', 'Org B')", uuid.UUID(orgB))
+			ra := e.rule(t, "a")
+			rb := incidentstest.Rule(t, e.tdb.SuperURL, orgB, "b", "SEV2")
+			e.emit(t, ra, 1, "firing", base, "e1")
+			e.transition(t, e.org, ra, "normal", "firing", base)
+			incidentstest.Emit(t, e.tdb.SuperURL, orgB, incidentstest.Event{Rule: rb, Series: 1, To: "firing", At: base, Entity: "e2"})
+			g := e.grouper(t, 0)
+			e.clock.Set(base.Add(time.Hour))
+			e.work(t, g)
+			i1 := e.incidentOf(t, ra, 1)
+			if i1 == "" {
+				t.Fatal("A is not grouped")
+			}
+			// The previous release leads for 8 days: no grouper visit; A's normal at base + 2 h is
+			// consumed and pruned (its transition row stays), a later firing of A is still in the outbox.
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE incident_grouper_state SET updated_at = now() - interval '8 days'")
+			e.transition(t, e.org, ra, "firing", "normal", base.Add(2*time.Hour))
+			e.emit(t, ra, 1, "firing", now.Add(-time.Hour), "e1")
+			incidentstest.Instance(t, e.tdb.SuperURL, e.org, ra, 1, "firing", "e1", now.Add(-time.Hour))
+			r := now.Add(time.Minute)
+			e.clock.Set(r)
+			e.work(t, g)
+			if got := e.q(t, "SELECT (gap_until = $2 AND failed_at IS NULL)::text FROM incident_grouper_state WHERE org_id = $1", uuid.UUID(e.org), r); got != "true" {
+				t.Errorf("org A: gap_until %s, want the recovery at %v", e.q(t, "SELECT coalesce(gap_until::text, 'null') FROM incident_grouper_state WHERE org_id = $1", uuid.UUID(e.org)), r)
+			}
+			if st := e.q(t, "SELECT status FROM incidents WHERE id = $1", i1); st != "resolved" {
+				t.Errorf("A's old incident is %s, want resolved by the cut", st)
+			}
+			h, err := NewSource(e.db).History(itestCtx(t), rcOf(e.org), core.IncidentQuery{Entities: []string{"e1"}, FromMs: ms(base), ToMs: ms(now)})
+			if err != nil || h.Available {
+				t.Errorf("history over the N-1 period: %+v %v, want unavailable", h, err)
+			}
+			if got := e.q(t, "SELECT coalesce(gap_until::text, 'null') FROM incident_grouper_state WHERE org_id = $1", uuid.UUID(orgB)); got != "null" {
+				t.Errorf("org B (nothing after its cursor) recovered: gap_until %s", got)
 			}
 		})
 	}

@@ -47,6 +47,9 @@ type Options struct {
 	Budget     time.Duration
 	Logger     *slog.Logger
 	Registerer prometheus.Registerer
+	// TestDBNow, tests only (nil in production), replaces the Postgres now() the recovery and the
+	// N-1 check read in their transaction: the SQL takes it as an explicit parameter.
+	TestDBNow func() time.Time
 }
 
 // Writer is a fenced writer of one term (leader.Writer).

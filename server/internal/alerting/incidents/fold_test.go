@@ -409,3 +409,43 @@ func ownerOf(u *uuid.UUID) string {
 	}
 	return u.String()
 }
+
+// Code review r1 #2: a late Enter inside a closed interval of a resolved incident makes a fresh
+// decision against the open incidents, whether or not that resolved incident was loaded (which
+// depends on the other due events of the batch). A{e1} was in R over [T0, T0+10m]; the watermark
+// is T0+20m; a late Enter of A at T0+5m arrives alone, or with an unrelated due Enter B{e2} at
+// T0+21m whose time loads R (resolved at or after T0+21m − 15m).
+func TestFoldLateEnterLoadIndependent(t *testing.T) {
+	a, b := mem(1, 1), mem(2, 1)
+	base := &State{}
+	Fold(base, sorted(enter(a, "e1", at(0)), leave(a, at(10))), SameEntity, ids())
+	if len(base.Incidents) != 1 || base.Incidents[0].Status != Resolved {
+		t.Fatal("setup: R is not resolved")
+	}
+	base.Incidents[0].Number = 1
+	lateA := late(enter(a, "e1", at(5)))
+	dueB := enter(b, "e2", at(21))
+	// Alone: no due event, the grouper loads the open incidents only (R is not loaded).
+	alone := &State{}
+	Fold(alone, []Event{lateA}, SameEntity, ids())
+	// With B: R is loaded and B folds after the late events.
+	with := &State{Incidents: []*Incident{clone(base.Incidents[0])}}
+	Fold(with, []Event{lateA, dueB}, SameEntity, ids())
+	of := func(s *State) string {
+		for _, c := range s.Incidents {
+			if c.Number == 1 {
+				continue
+			}
+			if _, ok := c.Members[a]; ok {
+				return dump([]*Incident{c})
+			}
+		}
+		return "none"
+	}
+	if got, want := of(with), of(alone); got != want || want == "none" {
+		t.Errorf("A's incident with B in the batch:\n%s\nalone:\n%s", got, want)
+	}
+	if r := with.Incidents[0]; r.Status != Resolved || !r.OpenedAt.Equal(at(0)) || !r.ResolvedAt.Equal(at(10)) || r.Members[a].Active {
+		t.Errorf("the late Enter touched the resolved incident: %s", dump([]*Incident{r}))
+	}
+}

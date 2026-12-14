@@ -101,6 +101,9 @@ type Options struct {
 	DeliveryPoll time.Duration
 	Logger       *slog.Logger
 	Registerer   prometheus.Registerer
+	// TestDBNow, tests only (nil in production), replaces Postgres now() as the incident grouper's
+	// failure time in the retention run (#678 §4.4): the SQL takes it as an explicit parameter.
+	TestDBNow func() time.Time
 }
 
 // Dispatcher is the leader's dispatcher. Work is called by one pass at a time.

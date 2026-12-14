@@ -118,3 +118,38 @@ func TestIncidentSourceRLS(t *testing.T) {
 		})
 	}
 }
+
+// TestIncidentSourceScope (code review r1 #1): the history honours the caller's data scope, the
+// one the backtest's data read uses. An entity outside it reads as an entity with no incidents:
+// the same answer as {e9}, nothing about the entity's incidents disclosed. Until T10 an entity_id
+// label cannot be placed under scope clauses, so only the full tenant covers entities.
+func TestIncidentSourceScope(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newGEnv(t, c)
+			seedIncident(t, e.tdb.SuperURL, e.org, 1, at(0), nil, "e1")
+			src := NewSource(e.db)
+			q := core.IncidentQuery{Entities: []string{"e1"}, FromMs: ms(at(-60)), ToMs: ms(at(60)), Limit: 1000}
+			full, err := src.History(itestCtx(t), rcOf(e.org), q)
+			if err != nil || len(full.Items) != 1 {
+				t.Fatalf("full scope: %+v %v, want the incident", full, err)
+			}
+			none, err := src.History(itestCtx(t), rcOf(e.org), core.IncidentQuery{Entities: []string{"e9"}, FromMs: q.FromMs, ToMs: q.ToMs, Limit: 1000})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name, s := range map[string]core.DataScope{
+				"restricted": core.ScopedTenant(core.ScopeClause{Attrs: map[string][]string{"namespace": {"payments"}}}),
+				"no clauses": core.ScopedTenant(),
+				"unset":      {},
+			} {
+				rc := rcOf(e.org)
+				rc.Scope = s
+				got, err := src.History(itestCtx(t), rc, q)
+				if err != nil || fmt.Sprintf("%+v", got) != fmt.Sprintf("%+v", none) {
+					t.Errorf("%s scope: %+v %v, want the answer of an entity with no incidents %+v", name, got, err, none)
+				}
+			}
+		})
+	}
+}

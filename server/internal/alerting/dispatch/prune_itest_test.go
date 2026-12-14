@@ -37,7 +37,8 @@ func newGPEnv(t *testing.T, c storetest.Cluster) *gpenv {
 	t.Helper()
 	e := newEnv(t, c, func(o *envOptions) { o.noWorker = true })
 	clk := incidentstest.NewClock(time.Now())
-	g, err := incidents.New(incidents.Options{DB: e.db, Clock: clk.Now, Logger: slog.New(slog.DiscardHandler), Registerer: prometheus.NewRegistry()})
+	g, err := incidents.New(incidents.Options{DB: e.db, Clock: clk.Now, Logger: slog.New(slog.DiscardHandler), Registerer: prometheus.NewRegistry(),
+		TestDBNow: clk.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,9 +66,20 @@ func (e *gpenv) consumed(t *testing.T, lo, hi int64, c time.Time) {
 		lo, hi, c, uuid.UUID(e.org))
 }
 
+// prune runs the retention run at now, with now as the Postgres time of the grouper's mark.
 func (e *gpenv) prune(t *testing.T, now time.Time) {
 	t.Helper()
-	d, _ := e.dispatcher(t, DefaultTiming)
+	e.pruneAs(t, now, func() time.Time { return now })
+}
+
+// pruneAs runs the retention run at the replica time now; dbNow nil leaves Postgres now().
+func (e *gpenv) pruneAs(t *testing.T, now time.Time, dbNow func() time.Time) {
+	t.Helper()
+	d, err := New(Options{DB: e.db, Clock: e.clock.Now, PublicURL: "https://dash.example.test", JobLifetime: 24 * time.Hour, Timing: DefaultTiming,
+		Logger: e.logger, Registerer: prometheus.NewRegistry(), TestDBNow: dbNow})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := d.Prune(itestCtx(t), now); err != nil {
 		t.Fatalf("prune: %v", err)
 	}
@@ -344,4 +356,45 @@ func gaugeValue(t *testing.T, reg *prometheus.Registry, name string) float64 {
 	}
 	t.Fatalf("no gauge %s", name)
 	return 0
+}
+
+// TestRecoverySkewedClock (code review r1 #3): the failure mark and the recovery's gap are both
+// Postgres time, whatever the replica's clock says: a replica 3 h ahead neither marks the failure
+// in the future nor cuts the old incident after the gap.
+func TestRecoverySkewedClock(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newGPEnv(t, c)
+			now := time.Now().Truncate(time.Millisecond)
+			t0 := now.Add(-15 * day)
+			ra := e.rule(t, e.org, "a", nil)
+			first := e.emitAt(t, ra, 1, "firing", t0, "e1")
+			e.group(t, t0.Add(time.Hour))
+			i1 := e.q("SELECT incident_id::text FROM incident_alerts WHERE rule_id = $1", ra)
+			lost := e.emitAt(t, ra, 1, "normal", t0.Add(2*time.Hour), "e1")
+			e.consumed(t, first, lost, t0)
+			incidentstest.Instance(t, e.tdb.SuperURL, e.org, ra, 1, "normal", "e1", t0.Add(2*time.Hour))
+			skew := 3 * time.Hour
+			e.pruneAs(t, time.Now().Add(skew), nil)
+			if d := e.q("SELECT (abs(extract(epoch FROM failed_at - now())) < 60)::text FROM incident_grouper_state WHERE org_id = $1", uuid.UUID(e.org)); d != "true" {
+				t.Errorf("failed_at %s is not Postgres time (now %s)", e.q("SELECT failed_at::text FROM incident_grouper_state WHERE org_id = $1", uuid.UUID(e.org)),
+					e.q("SELECT now()::text"))
+			}
+			clk := incidentstest.NewClock(time.Now().Add(skew))
+			g, err := incidents.New(incidents.Options{DB: e.db, Clock: clk.Now, Logger: slog.New(slog.DiscardHandler), Registerer: prometheus.NewRegistry()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := g.Pass(itestCtx(t), e.gw); err != nil {
+				t.Fatal(err)
+			}
+			if d := e.q("SELECT (abs(extract(epoch FROM gap_until - now())) < 60 AND failed_at IS NULL)::text FROM incident_grouper_state WHERE org_id = $1", uuid.UUID(e.org)); d != "true" {
+				t.Errorf("gap_until %s is not Postgres time (now %s)", e.q("SELECT coalesce(gap_until::text, 'null') FROM incident_grouper_state WHERE org_id = $1", uuid.UUID(e.org)),
+					e.q("SELECT now()::text"))
+			}
+			if ok := e.q("SELECT (i.resolved_at <= s.gap_until)::text FROM incidents i, incident_grouper_state s WHERE i.id = $1 AND s.org_id = $2", i1, uuid.UUID(e.org)); ok != "true" {
+				t.Errorf("the cut incident ends after the gap: resolved %s", e.q("SELECT coalesce(resolved_at::text, 'open') FROM incidents WHERE id = $1", i1))
+			}
+		})
+	}
 }
