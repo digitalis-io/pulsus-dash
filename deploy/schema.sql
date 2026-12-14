@@ -158,7 +158,7 @@ DECLARE
   rel regclass;
   ok boolean;
 BEGIN
-  IF cls IS NULL OR NOT ((tbl IN ('alert_transitions', 'alert_transition_carries', 'notification_deliveries', 'notification_job_log', 'alert_notifications')
+  IF cls IS NULL OR NOT ((tbl IN ('alert_transitions', 'notification_deliveries', 'notification_job_log', 'alert_notifications')
                           AND cls IN (3, 6, 13, 25, 37)) OR (tbl = 'rule_eval_stats' AND cls IN (30, 90))) THEN
     RAISE EXCEPTION 'unknown alerting class %_r%', tbl, cls USING ERRCODE = '22023';
   END IF;
@@ -190,7 +190,7 @@ DECLARE
   want text := pg_catalog.format('FOR VALUES FROM (%L) TO (%L)', lo::text, hi::text);
   ok boolean;
 BEGIN
-  IF parent !~ '^(alert_transitions|alert_transition_carries|notification_deliveries|notification_job_log|alert_notifications)_r(3|6|13|25|37)$'
+  IF parent !~ '^(alert_transitions|notification_deliveries|notification_job_log|alert_notifications)_r(3|6|13|25|37)$'
      AND parent !~ '^rule_eval_stats_r(30|90)$' THEN
     RAISE EXCEPTION 'unknown alerting parent %', parent USING ERRCODE = '22023';
   END IF;
@@ -227,7 +227,6 @@ BEGIN
   PERFORM pg_catalog.set_config('pulsus.rules_for_eval', 'on', true);
   FOR spec IN SELECT * FROM (VALUES
       ('alert_transitions', 'at', 'alert_history', 'month', 3, 'YYYY_MM', '(3|6|13|25|37)'),
-      ('alert_transition_carries', 'at', 'alert_history', 'month', 3, 'YYYY_MM', '(3|6|13|25|37)'),
       ('rule_eval_stats', 'hour', 'eval_health', 'day', 7, 'YYYY_MM_DD', '(30|90)'),
       ('notification_deliveries', 'at', 'alert_history', 'month', 3, 'YYYY_MM', '(3|6|13|25|37)'),
       ('notification_job_log', 'at', 'alert_history', 'month', 3, 'YYYY_MM', '(3|6|13|25|37)'),
@@ -760,8 +759,7 @@ BEGIN
   IF o IS NULL THEN
     RAISE EXCEPTION 'retention converge without an organisation' USING ERRCODE = '22023';
   END IF;
-  dom := CASE unit WHEN 'alert_transitions' THEN 'alert_history' WHEN 'alert_transition_carries' THEN 'alert_history'
-                   WHEN 'notification_deliveries' THEN 'alert_history'
+  dom := CASE unit WHEN 'alert_transitions' THEN 'alert_history' WHEN 'notification_deliveries' THEN 'alert_history'
                    WHEN 'notification_jobs' THEN 'alert_history' WHEN 'rule_eval_stats' THEN 'eval_health' END;
   IF dom IS NULL THEN
     RAISE EXCEPTION 'unknown retention unit %', unit USING ERRCODE = '22023';
@@ -788,34 +786,13 @@ BEGIN
                 WHERE x.org_id = o AND x.rclass = k.rclass AND x.at = k.at AND x.id = k.id RETURNING x.*),
          i AS (INSERT INTO public.alert_transitions (org_id, rclass, at, id, rule_id, rule_version, labels_hash, kind, from_state,
                  to_state, from_since, flags_before, flags_after, active_at, value, threshold, severity, entity_id, tenant_binding_id,
-                 incident_id, actor_kind, actor_id, labels, fencing, data_status, state_since, fired_at, resolved_at)
+                 incident_id, actor_kind, actor_id, labels, fencing, data_status)
                SELECT b.org_id, cur, b.at, b.id, b.rule_id, b.rule_version, b.labels_hash, b.kind, b.from_state,
                  b.to_state, b.from_since, b.flags_before, b.flags_after, b.active_at, b.value, b.threshold, b.severity, b.entity_id,
-                 b.tenant_binding_id, b.incident_id, b.actor_kind, b.actor_id, b.labels, b.fencing, b.data_status,
-                 b.state_since, b.fired_at, b.resolved_at FROM b
+                 b.tenant_binding_id, b.incident_id, b.actor_kind, b.actor_id, b.labels, b.fencing, b.data_status FROM b
                ON CONFLICT DO NOTHING)
     SELECT pg_catalog.count(*) INTO moved FROM b;
     remaining := EXISTS (SELECT 1 FROM public.alert_transitions x WHERE x.org_id = o AND x.rclass <> cur);
-
-  ELSIF unit = 'alert_transition_carries' THEN
-    WITH k AS (SELECT x.rclass, x.at, x.id FROM public.alert_transition_carries x
-                WHERE x.org_id = o AND x.rclass <> cur AND x.at < fl ORDER BY x.at LIMIT lim FOR UPDATE SKIP LOCKED),
-         d AS (DELETE FROM public.alert_transition_carries x USING k
-                WHERE x.org_id = o AND x.rclass = k.rclass AND x.at = k.at AND x.id = k.id RETURNING 1)
-    SELECT pg_catalog.count(*) INTO purged FROM d;
-    WITH k AS (SELECT x.rclass, x.at, x.id FROM public.alert_transition_carries x
-                WHERE x.org_id = o AND x.rclass <> cur AND x.at >= fl ORDER BY x.at LIMIT (lim - purged) FOR UPDATE SKIP LOCKED),
-         b AS (DELETE FROM public.alert_transition_carries x USING k
-                WHERE x.org_id = o AND x.rclass = k.rclass AND x.at = k.at AND x.id = k.id RETURNING x.*),
-         i AS (INSERT INTO public.alert_transition_carries (org_id, rclass, at, id, rule_id, rule_version, labels_hash, reason, state,
-                 state_since, flags, data_status, active_at, fired_at, resolved_at, severity, labels, entity_id, tenant_binding_id,
-                 acked_by, acked_at, fencing)
-               SELECT b.org_id, cur, b.at, b.id, b.rule_id, b.rule_version, b.labels_hash, b.reason, b.state,
-                 b.state_since, b.flags, b.data_status, b.active_at, b.fired_at, b.resolved_at, b.severity, b.labels, b.entity_id,
-                 b.tenant_binding_id, b.acked_by, b.acked_at, b.fencing FROM b
-               ON CONFLICT DO NOTHING)
-    SELECT pg_catalog.count(*) INTO moved FROM b;
-    remaining := EXISTS (SELECT 1 FROM public.alert_transition_carries x WHERE x.org_id = o AND x.rclass <> cur);
 
   ELSIF unit = 'notification_deliveries' THEN
     WITH k AS (SELECT x.rclass, x.at, x.id FROM public.notification_deliveries x
@@ -962,7 +939,7 @@ BEGIN
     SELECT p.org_id, p.domain, u.tbl, p.changed_at, p.converged_at
       FROM public.retention_policies p
       JOIN public.orgs g ON g.id = p.org_id AND g.deleted_at IS NULL
-      JOIN (VALUES ('alert_history', 'alert_transitions'), ('alert_history', 'alert_transition_carries'), ('alert_history', 'notification_deliveries'),
+      JOIN (VALUES ('alert_history', 'alert_transitions'), ('alert_history', 'notification_deliveries'),
                    ('alert_history', 'notification_jobs'), ('eval_health', 'rule_eval_stats')) AS u(domain, tbl)
         ON u.domain = p.domain
       LEFT JOIN public.retention_progress w ON w.org_id = p.org_id AND w.domain = p.domain AND w.tbl = u.tbl
@@ -1182,8 +1159,6 @@ CREATE TABLE public.alert_instances (
     idle_since timestamp with time zone,
     episode bigint DEFAULT 0 NOT NULL,
     acked_episode bigint,
-    history_version bigint,
-    carry_since timestamp with time zone,
     CONSTRAINT alert_instances_labels_hash_check CHECK ((octet_length(labels_hash) = 8)),
     CONSTRAINT alert_instances_state_check CHECK ((state = ANY (ARRAY['normal'::text, 'pending'::text, 'firing'::text, 'resolved'::text, 'nodata'::text, 'error'::text, 'paused'::text])))
 )
@@ -1239,30 +1214,6 @@ ALTER TABLE ONLY public.alert_notifications_r13 FORCE ROW LEVEL SECURITY;
 
 
 --
--- Name: alert_replay_coverage; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.alert_replay_coverage (
-    org_id uuid NOT NULL,
-    since timestamp with time zone NOT NULL
-);
-
-ALTER TABLE ONLY public.alert_replay_coverage FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: alert_replay_hours; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.alert_replay_hours (
-    org_id uuid NOT NULL,
-    hour timestamp with time zone NOT NULL
-);
-
-ALTER TABLE ONLY public.alert_replay_hours FORCE ROW LEVEL SECURITY;
-
-
---
 -- Name: alert_rule_batch_idempotency; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1280,21 +1231,6 @@ CREATE TABLE public.alert_rule_batch_idempotency (
 );
 
 ALTER TABLE ONLY public.alert_rule_batch_idempotency FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: alert_rule_deletions; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.alert_rule_deletions (
-    org_id uuid NOT NULL,
-    rule_id uuid NOT NULL,
-    deleted_at timestamp with time zone NOT NULL,
-    restored_at timestamp with time zone NOT NULL,
-    CONSTRAINT alert_rule_deletions_check CHECK ((restored_at >= deleted_at))
-);
-
-ALTER TABLE ONLY public.alert_rule_deletions FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -1424,692 +1360,6 @@ ALTER TABLE ONLY public.alert_rules FORCE ROW LEVEL SECURITY;
 
 
 --
--- Name: alert_transition_carries; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.alert_transition_carries (
-    org_id uuid NOT NULL,
-    rclass bigint NOT NULL,
-    at timestamp with time zone NOT NULL,
-    id uuid NOT NULL,
-    rule_id uuid NOT NULL,
-    rule_version bigint NOT NULL,
-    labels_hash bytea NOT NULL,
-    reason text NOT NULL,
-    state text NOT NULL,
-    state_since timestamp with time zone NOT NULL,
-    flags smallint NOT NULL,
-    data_status text NOT NULL,
-    active_at timestamp with time zone,
-    fired_at timestamp with time zone,
-    resolved_at timestamp with time zone,
-    severity text NOT NULL,
-    labels jsonb NOT NULL,
-    entity_id uuid,
-    tenant_binding_id uuid NOT NULL,
-    acked_by uuid,
-    acked_at timestamp with time zone,
-    fencing bigint NOT NULL,
-    CONSTRAINT alert_transition_carries_data_status_check CHECK ((data_status = ANY (ARRAY['ok'::text, 'noData'::text, 'error'::text]))),
-    CONSTRAINT alert_transition_carries_labels_hash_check CHECK ((octet_length(labels_hash) = 8)),
-    CONSTRAINT alert_transition_carries_reason_check CHECK ((reason = ANY (ARRAY['interval'::text, 'rule'::text]))),
-    CONSTRAINT alert_transition_carries_state_check CHECK ((state = ANY (ARRAY['normal'::text, 'pending'::text, 'firing'::text, 'resolved'::text, 'nodata'::text, 'error'::text, 'paused'::text])))
-)
-PARTITION BY LIST (rclass);
-
-ALTER TABLE ONLY public.alert_transition_carries FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: alert_transition_carries_r13; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.alert_transition_carries_r13 (
-    org_id uuid NOT NULL,
-    rclass bigint NOT NULL,
-    at timestamp with time zone NOT NULL,
-    id uuid NOT NULL,
-    rule_id uuid NOT NULL,
-    rule_version bigint NOT NULL,
-    labels_hash bytea NOT NULL,
-    reason text NOT NULL,
-    state text NOT NULL,
-    state_since timestamp with time zone NOT NULL,
-    flags smallint NOT NULL,
-    data_status text NOT NULL,
-    active_at timestamp with time zone,
-    fired_at timestamp with time zone,
-    resolved_at timestamp with time zone,
-    severity text NOT NULL,
-    labels jsonb NOT NULL,
-    entity_id uuid,
-    tenant_binding_id uuid NOT NULL,
-    acked_by uuid,
-    acked_at timestamp with time zone,
-    fencing bigint NOT NULL,
-    CONSTRAINT alert_transition_carries_data_status_check CHECK ((data_status = ANY (ARRAY['ok'::text, 'noData'::text, 'error'::text]))),
-    CONSTRAINT alert_transition_carries_labels_hash_check CHECK ((octet_length(labels_hash) = 8)),
-    CONSTRAINT alert_transition_carries_reason_check CHECK ((reason = ANY (ARRAY['interval'::text, 'rule'::text]))),
-    CONSTRAINT alert_transition_carries_state_check CHECK ((state = ANY (ARRAY['normal'::text, 'pending'::text, 'firing'::text, 'resolved'::text, 'nodata'::text, 'error'::text, 'paused'::text])))
-)
-PARTITION BY RANGE (at);
-
-ALTER TABLE ONLY public.alert_transition_carries_r13 FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: alert_transition_carries_r13_2025_11; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.alert_transition_carries_r13_2025_11 (
-    org_id uuid NOT NULL,
-    rclass bigint NOT NULL,
-    at timestamp with time zone NOT NULL,
-    id uuid NOT NULL,
-    rule_id uuid NOT NULL,
-    rule_version bigint NOT NULL,
-    labels_hash bytea NOT NULL,
-    reason text NOT NULL,
-    state text NOT NULL,
-    state_since timestamp with time zone NOT NULL,
-    flags smallint NOT NULL,
-    data_status text NOT NULL,
-    active_at timestamp with time zone,
-    fired_at timestamp with time zone,
-    resolved_at timestamp with time zone,
-    severity text NOT NULL,
-    labels jsonb NOT NULL,
-    entity_id uuid,
-    tenant_binding_id uuid NOT NULL,
-    acked_by uuid,
-    acked_at timestamp with time zone,
-    fencing bigint NOT NULL,
-    CONSTRAINT alert_transition_carries_data_status_check CHECK ((data_status = ANY (ARRAY['ok'::text, 'noData'::text, 'error'::text]))),
-    CONSTRAINT alert_transition_carries_labels_hash_check CHECK ((octet_length(labels_hash) = 8)),
-    CONSTRAINT alert_transition_carries_reason_check CHECK ((reason = ANY (ARRAY['interval'::text, 'rule'::text]))),
-    CONSTRAINT alert_transition_carries_state_check CHECK ((state = ANY (ARRAY['normal'::text, 'pending'::text, 'firing'::text, 'resolved'::text, 'nodata'::text, 'error'::text, 'paused'::text])))
-);
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2025_11 FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: alert_transition_carries_r13_2025_12; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.alert_transition_carries_r13_2025_12 (
-    org_id uuid NOT NULL,
-    rclass bigint NOT NULL,
-    at timestamp with time zone NOT NULL,
-    id uuid NOT NULL,
-    rule_id uuid NOT NULL,
-    rule_version bigint NOT NULL,
-    labels_hash bytea NOT NULL,
-    reason text NOT NULL,
-    state text NOT NULL,
-    state_since timestamp with time zone NOT NULL,
-    flags smallint NOT NULL,
-    data_status text NOT NULL,
-    active_at timestamp with time zone,
-    fired_at timestamp with time zone,
-    resolved_at timestamp with time zone,
-    severity text NOT NULL,
-    labels jsonb NOT NULL,
-    entity_id uuid,
-    tenant_binding_id uuid NOT NULL,
-    acked_by uuid,
-    acked_at timestamp with time zone,
-    fencing bigint NOT NULL,
-    CONSTRAINT alert_transition_carries_data_status_check CHECK ((data_status = ANY (ARRAY['ok'::text, 'noData'::text, 'error'::text]))),
-    CONSTRAINT alert_transition_carries_labels_hash_check CHECK ((octet_length(labels_hash) = 8)),
-    CONSTRAINT alert_transition_carries_reason_check CHECK ((reason = ANY (ARRAY['interval'::text, 'rule'::text]))),
-    CONSTRAINT alert_transition_carries_state_check CHECK ((state = ANY (ARRAY['normal'::text, 'pending'::text, 'firing'::text, 'resolved'::text, 'nodata'::text, 'error'::text, 'paused'::text])))
-);
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2025_12 FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: alert_transition_carries_r13_2026_01; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.alert_transition_carries_r13_2026_01 (
-    org_id uuid NOT NULL,
-    rclass bigint NOT NULL,
-    at timestamp with time zone NOT NULL,
-    id uuid NOT NULL,
-    rule_id uuid NOT NULL,
-    rule_version bigint NOT NULL,
-    labels_hash bytea NOT NULL,
-    reason text NOT NULL,
-    state text NOT NULL,
-    state_since timestamp with time zone NOT NULL,
-    flags smallint NOT NULL,
-    data_status text NOT NULL,
-    active_at timestamp with time zone,
-    fired_at timestamp with time zone,
-    resolved_at timestamp with time zone,
-    severity text NOT NULL,
-    labels jsonb NOT NULL,
-    entity_id uuid,
-    tenant_binding_id uuid NOT NULL,
-    acked_by uuid,
-    acked_at timestamp with time zone,
-    fencing bigint NOT NULL,
-    CONSTRAINT alert_transition_carries_data_status_check CHECK ((data_status = ANY (ARRAY['ok'::text, 'noData'::text, 'error'::text]))),
-    CONSTRAINT alert_transition_carries_labels_hash_check CHECK ((octet_length(labels_hash) = 8)),
-    CONSTRAINT alert_transition_carries_reason_check CHECK ((reason = ANY (ARRAY['interval'::text, 'rule'::text]))),
-    CONSTRAINT alert_transition_carries_state_check CHECK ((state = ANY (ARRAY['normal'::text, 'pending'::text, 'firing'::text, 'resolved'::text, 'nodata'::text, 'error'::text, 'paused'::text])))
-);
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2026_01 FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: alert_transition_carries_r13_2026_02; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.alert_transition_carries_r13_2026_02 (
-    org_id uuid NOT NULL,
-    rclass bigint NOT NULL,
-    at timestamp with time zone NOT NULL,
-    id uuid NOT NULL,
-    rule_id uuid NOT NULL,
-    rule_version bigint NOT NULL,
-    labels_hash bytea NOT NULL,
-    reason text NOT NULL,
-    state text NOT NULL,
-    state_since timestamp with time zone NOT NULL,
-    flags smallint NOT NULL,
-    data_status text NOT NULL,
-    active_at timestamp with time zone,
-    fired_at timestamp with time zone,
-    resolved_at timestamp with time zone,
-    severity text NOT NULL,
-    labels jsonb NOT NULL,
-    entity_id uuid,
-    tenant_binding_id uuid NOT NULL,
-    acked_by uuid,
-    acked_at timestamp with time zone,
-    fencing bigint NOT NULL,
-    CONSTRAINT alert_transition_carries_data_status_check CHECK ((data_status = ANY (ARRAY['ok'::text, 'noData'::text, 'error'::text]))),
-    CONSTRAINT alert_transition_carries_labels_hash_check CHECK ((octet_length(labels_hash) = 8)),
-    CONSTRAINT alert_transition_carries_reason_check CHECK ((reason = ANY (ARRAY['interval'::text, 'rule'::text]))),
-    CONSTRAINT alert_transition_carries_state_check CHECK ((state = ANY (ARRAY['normal'::text, 'pending'::text, 'firing'::text, 'resolved'::text, 'nodata'::text, 'error'::text, 'paused'::text])))
-);
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2026_02 FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: alert_transition_carries_r13_2026_03; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.alert_transition_carries_r13_2026_03 (
-    org_id uuid NOT NULL,
-    rclass bigint NOT NULL,
-    at timestamp with time zone NOT NULL,
-    id uuid NOT NULL,
-    rule_id uuid NOT NULL,
-    rule_version bigint NOT NULL,
-    labels_hash bytea NOT NULL,
-    reason text NOT NULL,
-    state text NOT NULL,
-    state_since timestamp with time zone NOT NULL,
-    flags smallint NOT NULL,
-    data_status text NOT NULL,
-    active_at timestamp with time zone,
-    fired_at timestamp with time zone,
-    resolved_at timestamp with time zone,
-    severity text NOT NULL,
-    labels jsonb NOT NULL,
-    entity_id uuid,
-    tenant_binding_id uuid NOT NULL,
-    acked_by uuid,
-    acked_at timestamp with time zone,
-    fencing bigint NOT NULL,
-    CONSTRAINT alert_transition_carries_data_status_check CHECK ((data_status = ANY (ARRAY['ok'::text, 'noData'::text, 'error'::text]))),
-    CONSTRAINT alert_transition_carries_labels_hash_check CHECK ((octet_length(labels_hash) = 8)),
-    CONSTRAINT alert_transition_carries_reason_check CHECK ((reason = ANY (ARRAY['interval'::text, 'rule'::text]))),
-    CONSTRAINT alert_transition_carries_state_check CHECK ((state = ANY (ARRAY['normal'::text, 'pending'::text, 'firing'::text, 'resolved'::text, 'nodata'::text, 'error'::text, 'paused'::text])))
-);
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2026_03 FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: alert_transition_carries_r13_2026_04; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.alert_transition_carries_r13_2026_04 (
-    org_id uuid NOT NULL,
-    rclass bigint NOT NULL,
-    at timestamp with time zone NOT NULL,
-    id uuid NOT NULL,
-    rule_id uuid NOT NULL,
-    rule_version bigint NOT NULL,
-    labels_hash bytea NOT NULL,
-    reason text NOT NULL,
-    state text NOT NULL,
-    state_since timestamp with time zone NOT NULL,
-    flags smallint NOT NULL,
-    data_status text NOT NULL,
-    active_at timestamp with time zone,
-    fired_at timestamp with time zone,
-    resolved_at timestamp with time zone,
-    severity text NOT NULL,
-    labels jsonb NOT NULL,
-    entity_id uuid,
-    tenant_binding_id uuid NOT NULL,
-    acked_by uuid,
-    acked_at timestamp with time zone,
-    fencing bigint NOT NULL,
-    CONSTRAINT alert_transition_carries_data_status_check CHECK ((data_status = ANY (ARRAY['ok'::text, 'noData'::text, 'error'::text]))),
-    CONSTRAINT alert_transition_carries_labels_hash_check CHECK ((octet_length(labels_hash) = 8)),
-    CONSTRAINT alert_transition_carries_reason_check CHECK ((reason = ANY (ARRAY['interval'::text, 'rule'::text]))),
-    CONSTRAINT alert_transition_carries_state_check CHECK ((state = ANY (ARRAY['normal'::text, 'pending'::text, 'firing'::text, 'resolved'::text, 'nodata'::text, 'error'::text, 'paused'::text])))
-);
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2026_04 FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: alert_transition_carries_r13_2026_05; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.alert_transition_carries_r13_2026_05 (
-    org_id uuid NOT NULL,
-    rclass bigint NOT NULL,
-    at timestamp with time zone NOT NULL,
-    id uuid NOT NULL,
-    rule_id uuid NOT NULL,
-    rule_version bigint NOT NULL,
-    labels_hash bytea NOT NULL,
-    reason text NOT NULL,
-    state text NOT NULL,
-    state_since timestamp with time zone NOT NULL,
-    flags smallint NOT NULL,
-    data_status text NOT NULL,
-    active_at timestamp with time zone,
-    fired_at timestamp with time zone,
-    resolved_at timestamp with time zone,
-    severity text NOT NULL,
-    labels jsonb NOT NULL,
-    entity_id uuid,
-    tenant_binding_id uuid NOT NULL,
-    acked_by uuid,
-    acked_at timestamp with time zone,
-    fencing bigint NOT NULL,
-    CONSTRAINT alert_transition_carries_data_status_check CHECK ((data_status = ANY (ARRAY['ok'::text, 'noData'::text, 'error'::text]))),
-    CONSTRAINT alert_transition_carries_labels_hash_check CHECK ((octet_length(labels_hash) = 8)),
-    CONSTRAINT alert_transition_carries_reason_check CHECK ((reason = ANY (ARRAY['interval'::text, 'rule'::text]))),
-    CONSTRAINT alert_transition_carries_state_check CHECK ((state = ANY (ARRAY['normal'::text, 'pending'::text, 'firing'::text, 'resolved'::text, 'nodata'::text, 'error'::text, 'paused'::text])))
-);
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2026_05 FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: alert_transition_carries_r13_2026_06; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.alert_transition_carries_r13_2026_06 (
-    org_id uuid NOT NULL,
-    rclass bigint NOT NULL,
-    at timestamp with time zone NOT NULL,
-    id uuid NOT NULL,
-    rule_id uuid NOT NULL,
-    rule_version bigint NOT NULL,
-    labels_hash bytea NOT NULL,
-    reason text NOT NULL,
-    state text NOT NULL,
-    state_since timestamp with time zone NOT NULL,
-    flags smallint NOT NULL,
-    data_status text NOT NULL,
-    active_at timestamp with time zone,
-    fired_at timestamp with time zone,
-    resolved_at timestamp with time zone,
-    severity text NOT NULL,
-    labels jsonb NOT NULL,
-    entity_id uuid,
-    tenant_binding_id uuid NOT NULL,
-    acked_by uuid,
-    acked_at timestamp with time zone,
-    fencing bigint NOT NULL,
-    CONSTRAINT alert_transition_carries_data_status_check CHECK ((data_status = ANY (ARRAY['ok'::text, 'noData'::text, 'error'::text]))),
-    CONSTRAINT alert_transition_carries_labels_hash_check CHECK ((octet_length(labels_hash) = 8)),
-    CONSTRAINT alert_transition_carries_reason_check CHECK ((reason = ANY (ARRAY['interval'::text, 'rule'::text]))),
-    CONSTRAINT alert_transition_carries_state_check CHECK ((state = ANY (ARRAY['normal'::text, 'pending'::text, 'firing'::text, 'resolved'::text, 'nodata'::text, 'error'::text, 'paused'::text])))
-);
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2026_06 FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: alert_transition_carries_r13_2026_07; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.alert_transition_carries_r13_2026_07 (
-    org_id uuid NOT NULL,
-    rclass bigint NOT NULL,
-    at timestamp with time zone NOT NULL,
-    id uuid NOT NULL,
-    rule_id uuid NOT NULL,
-    rule_version bigint NOT NULL,
-    labels_hash bytea NOT NULL,
-    reason text NOT NULL,
-    state text NOT NULL,
-    state_since timestamp with time zone NOT NULL,
-    flags smallint NOT NULL,
-    data_status text NOT NULL,
-    active_at timestamp with time zone,
-    fired_at timestamp with time zone,
-    resolved_at timestamp with time zone,
-    severity text NOT NULL,
-    labels jsonb NOT NULL,
-    entity_id uuid,
-    tenant_binding_id uuid NOT NULL,
-    acked_by uuid,
-    acked_at timestamp with time zone,
-    fencing bigint NOT NULL,
-    CONSTRAINT alert_transition_carries_data_status_check CHECK ((data_status = ANY (ARRAY['ok'::text, 'noData'::text, 'error'::text]))),
-    CONSTRAINT alert_transition_carries_labels_hash_check CHECK ((octet_length(labels_hash) = 8)),
-    CONSTRAINT alert_transition_carries_reason_check CHECK ((reason = ANY (ARRAY['interval'::text, 'rule'::text]))),
-    CONSTRAINT alert_transition_carries_state_check CHECK ((state = ANY (ARRAY['normal'::text, 'pending'::text, 'firing'::text, 'resolved'::text, 'nodata'::text, 'error'::text, 'paused'::text])))
-);
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2026_07 FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: alert_transition_carries_r13_2026_08; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.alert_transition_carries_r13_2026_08 (
-    org_id uuid NOT NULL,
-    rclass bigint NOT NULL,
-    at timestamp with time zone NOT NULL,
-    id uuid NOT NULL,
-    rule_id uuid NOT NULL,
-    rule_version bigint NOT NULL,
-    labels_hash bytea NOT NULL,
-    reason text NOT NULL,
-    state text NOT NULL,
-    state_since timestamp with time zone NOT NULL,
-    flags smallint NOT NULL,
-    data_status text NOT NULL,
-    active_at timestamp with time zone,
-    fired_at timestamp with time zone,
-    resolved_at timestamp with time zone,
-    severity text NOT NULL,
-    labels jsonb NOT NULL,
-    entity_id uuid,
-    tenant_binding_id uuid NOT NULL,
-    acked_by uuid,
-    acked_at timestamp with time zone,
-    fencing bigint NOT NULL,
-    CONSTRAINT alert_transition_carries_data_status_check CHECK ((data_status = ANY (ARRAY['ok'::text, 'noData'::text, 'error'::text]))),
-    CONSTRAINT alert_transition_carries_labels_hash_check CHECK ((octet_length(labels_hash) = 8)),
-    CONSTRAINT alert_transition_carries_reason_check CHECK ((reason = ANY (ARRAY['interval'::text, 'rule'::text]))),
-    CONSTRAINT alert_transition_carries_state_check CHECK ((state = ANY (ARRAY['normal'::text, 'pending'::text, 'firing'::text, 'resolved'::text, 'nodata'::text, 'error'::text, 'paused'::text])))
-);
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2026_08 FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: alert_transition_carries_r13_2026_09; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.alert_transition_carries_r13_2026_09 (
-    org_id uuid NOT NULL,
-    rclass bigint NOT NULL,
-    at timestamp with time zone NOT NULL,
-    id uuid NOT NULL,
-    rule_id uuid NOT NULL,
-    rule_version bigint NOT NULL,
-    labels_hash bytea NOT NULL,
-    reason text NOT NULL,
-    state text NOT NULL,
-    state_since timestamp with time zone NOT NULL,
-    flags smallint NOT NULL,
-    data_status text NOT NULL,
-    active_at timestamp with time zone,
-    fired_at timestamp with time zone,
-    resolved_at timestamp with time zone,
-    severity text NOT NULL,
-    labels jsonb NOT NULL,
-    entity_id uuid,
-    tenant_binding_id uuid NOT NULL,
-    acked_by uuid,
-    acked_at timestamp with time zone,
-    fencing bigint NOT NULL,
-    CONSTRAINT alert_transition_carries_data_status_check CHECK ((data_status = ANY (ARRAY['ok'::text, 'noData'::text, 'error'::text]))),
-    CONSTRAINT alert_transition_carries_labels_hash_check CHECK ((octet_length(labels_hash) = 8)),
-    CONSTRAINT alert_transition_carries_reason_check CHECK ((reason = ANY (ARRAY['interval'::text, 'rule'::text]))),
-    CONSTRAINT alert_transition_carries_state_check CHECK ((state = ANY (ARRAY['normal'::text, 'pending'::text, 'firing'::text, 'resolved'::text, 'nodata'::text, 'error'::text, 'paused'::text])))
-);
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2026_09 FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: alert_transition_carries_r13_2026_10; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.alert_transition_carries_r13_2026_10 (
-    org_id uuid NOT NULL,
-    rclass bigint NOT NULL,
-    at timestamp with time zone NOT NULL,
-    id uuid NOT NULL,
-    rule_id uuid NOT NULL,
-    rule_version bigint NOT NULL,
-    labels_hash bytea NOT NULL,
-    reason text NOT NULL,
-    state text NOT NULL,
-    state_since timestamp with time zone NOT NULL,
-    flags smallint NOT NULL,
-    data_status text NOT NULL,
-    active_at timestamp with time zone,
-    fired_at timestamp with time zone,
-    resolved_at timestamp with time zone,
-    severity text NOT NULL,
-    labels jsonb NOT NULL,
-    entity_id uuid,
-    tenant_binding_id uuid NOT NULL,
-    acked_by uuid,
-    acked_at timestamp with time zone,
-    fencing bigint NOT NULL,
-    CONSTRAINT alert_transition_carries_data_status_check CHECK ((data_status = ANY (ARRAY['ok'::text, 'noData'::text, 'error'::text]))),
-    CONSTRAINT alert_transition_carries_labels_hash_check CHECK ((octet_length(labels_hash) = 8)),
-    CONSTRAINT alert_transition_carries_reason_check CHECK ((reason = ANY (ARRAY['interval'::text, 'rule'::text]))),
-    CONSTRAINT alert_transition_carries_state_check CHECK ((state = ANY (ARRAY['normal'::text, 'pending'::text, 'firing'::text, 'resolved'::text, 'nodata'::text, 'error'::text, 'paused'::text])))
-);
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2026_10 FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: alert_transition_carries_r13_2026_11; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.alert_transition_carries_r13_2026_11 (
-    org_id uuid NOT NULL,
-    rclass bigint NOT NULL,
-    at timestamp with time zone NOT NULL,
-    id uuid NOT NULL,
-    rule_id uuid NOT NULL,
-    rule_version bigint NOT NULL,
-    labels_hash bytea NOT NULL,
-    reason text NOT NULL,
-    state text NOT NULL,
-    state_since timestamp with time zone NOT NULL,
-    flags smallint NOT NULL,
-    data_status text NOT NULL,
-    active_at timestamp with time zone,
-    fired_at timestamp with time zone,
-    resolved_at timestamp with time zone,
-    severity text NOT NULL,
-    labels jsonb NOT NULL,
-    entity_id uuid,
-    tenant_binding_id uuid NOT NULL,
-    acked_by uuid,
-    acked_at timestamp with time zone,
-    fencing bigint NOT NULL,
-    CONSTRAINT alert_transition_carries_data_status_check CHECK ((data_status = ANY (ARRAY['ok'::text, 'noData'::text, 'error'::text]))),
-    CONSTRAINT alert_transition_carries_labels_hash_check CHECK ((octet_length(labels_hash) = 8)),
-    CONSTRAINT alert_transition_carries_reason_check CHECK ((reason = ANY (ARRAY['interval'::text, 'rule'::text]))),
-    CONSTRAINT alert_transition_carries_state_check CHECK ((state = ANY (ARRAY['normal'::text, 'pending'::text, 'firing'::text, 'resolved'::text, 'nodata'::text, 'error'::text, 'paused'::text])))
-);
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2026_11 FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: alert_transition_carries_r13_2026_12; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.alert_transition_carries_r13_2026_12 (
-    org_id uuid NOT NULL,
-    rclass bigint NOT NULL,
-    at timestamp with time zone NOT NULL,
-    id uuid NOT NULL,
-    rule_id uuid NOT NULL,
-    rule_version bigint NOT NULL,
-    labels_hash bytea NOT NULL,
-    reason text NOT NULL,
-    state text NOT NULL,
-    state_since timestamp with time zone NOT NULL,
-    flags smallint NOT NULL,
-    data_status text NOT NULL,
-    active_at timestamp with time zone,
-    fired_at timestamp with time zone,
-    resolved_at timestamp with time zone,
-    severity text NOT NULL,
-    labels jsonb NOT NULL,
-    entity_id uuid,
-    tenant_binding_id uuid NOT NULL,
-    acked_by uuid,
-    acked_at timestamp with time zone,
-    fencing bigint NOT NULL,
-    CONSTRAINT alert_transition_carries_data_status_check CHECK ((data_status = ANY (ARRAY['ok'::text, 'noData'::text, 'error'::text]))),
-    CONSTRAINT alert_transition_carries_labels_hash_check CHECK ((octet_length(labels_hash) = 8)),
-    CONSTRAINT alert_transition_carries_reason_check CHECK ((reason = ANY (ARRAY['interval'::text, 'rule'::text]))),
-    CONSTRAINT alert_transition_carries_state_check CHECK ((state = ANY (ARRAY['normal'::text, 'pending'::text, 'firing'::text, 'resolved'::text, 'nodata'::text, 'error'::text, 'paused'::text])))
-);
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2026_12 FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: alert_transition_carries_r13_2027_01; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.alert_transition_carries_r13_2027_01 (
-    org_id uuid NOT NULL,
-    rclass bigint NOT NULL,
-    at timestamp with time zone NOT NULL,
-    id uuid NOT NULL,
-    rule_id uuid NOT NULL,
-    rule_version bigint NOT NULL,
-    labels_hash bytea NOT NULL,
-    reason text NOT NULL,
-    state text NOT NULL,
-    state_since timestamp with time zone NOT NULL,
-    flags smallint NOT NULL,
-    data_status text NOT NULL,
-    active_at timestamp with time zone,
-    fired_at timestamp with time zone,
-    resolved_at timestamp with time zone,
-    severity text NOT NULL,
-    labels jsonb NOT NULL,
-    entity_id uuid,
-    tenant_binding_id uuid NOT NULL,
-    acked_by uuid,
-    acked_at timestamp with time zone,
-    fencing bigint NOT NULL,
-    CONSTRAINT alert_transition_carries_data_status_check CHECK ((data_status = ANY (ARRAY['ok'::text, 'noData'::text, 'error'::text]))),
-    CONSTRAINT alert_transition_carries_labels_hash_check CHECK ((octet_length(labels_hash) = 8)),
-    CONSTRAINT alert_transition_carries_reason_check CHECK ((reason = ANY (ARRAY['interval'::text, 'rule'::text]))),
-    CONSTRAINT alert_transition_carries_state_check CHECK ((state = ANY (ARRAY['normal'::text, 'pending'::text, 'firing'::text, 'resolved'::text, 'nodata'::text, 'error'::text, 'paused'::text])))
-);
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2027_01 FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: alert_transition_carries_r13_2027_02; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.alert_transition_carries_r13_2027_02 (
-    org_id uuid NOT NULL,
-    rclass bigint NOT NULL,
-    at timestamp with time zone NOT NULL,
-    id uuid NOT NULL,
-    rule_id uuid NOT NULL,
-    rule_version bigint NOT NULL,
-    labels_hash bytea NOT NULL,
-    reason text NOT NULL,
-    state text NOT NULL,
-    state_since timestamp with time zone NOT NULL,
-    flags smallint NOT NULL,
-    data_status text NOT NULL,
-    active_at timestamp with time zone,
-    fired_at timestamp with time zone,
-    resolved_at timestamp with time zone,
-    severity text NOT NULL,
-    labels jsonb NOT NULL,
-    entity_id uuid,
-    tenant_binding_id uuid NOT NULL,
-    acked_by uuid,
-    acked_at timestamp with time zone,
-    fencing bigint NOT NULL,
-    CONSTRAINT alert_transition_carries_data_status_check CHECK ((data_status = ANY (ARRAY['ok'::text, 'noData'::text, 'error'::text]))),
-    CONSTRAINT alert_transition_carries_labels_hash_check CHECK ((octet_length(labels_hash) = 8)),
-    CONSTRAINT alert_transition_carries_reason_check CHECK ((reason = ANY (ARRAY['interval'::text, 'rule'::text]))),
-    CONSTRAINT alert_transition_carries_state_check CHECK ((state = ANY (ARRAY['normal'::text, 'pending'::text, 'firing'::text, 'resolved'::text, 'nodata'::text, 'error'::text, 'paused'::text])))
-);
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2027_02 FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: alert_transition_carries_r13_2027_03; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.alert_transition_carries_r13_2027_03 (
-    org_id uuid NOT NULL,
-    rclass bigint NOT NULL,
-    at timestamp with time zone NOT NULL,
-    id uuid NOT NULL,
-    rule_id uuid NOT NULL,
-    rule_version bigint NOT NULL,
-    labels_hash bytea NOT NULL,
-    reason text NOT NULL,
-    state text NOT NULL,
-    state_since timestamp with time zone NOT NULL,
-    flags smallint NOT NULL,
-    data_status text NOT NULL,
-    active_at timestamp with time zone,
-    fired_at timestamp with time zone,
-    resolved_at timestamp with time zone,
-    severity text NOT NULL,
-    labels jsonb NOT NULL,
-    entity_id uuid,
-    tenant_binding_id uuid NOT NULL,
-    acked_by uuid,
-    acked_at timestamp with time zone,
-    fencing bigint NOT NULL,
-    CONSTRAINT alert_transition_carries_data_status_check CHECK ((data_status = ANY (ARRAY['ok'::text, 'noData'::text, 'error'::text]))),
-    CONSTRAINT alert_transition_carries_labels_hash_check CHECK ((octet_length(labels_hash) = 8)),
-    CONSTRAINT alert_transition_carries_reason_check CHECK ((reason = ANY (ARRAY['interval'::text, 'rule'::text]))),
-    CONSTRAINT alert_transition_carries_state_check CHECK ((state = ANY (ARRAY['normal'::text, 'pending'::text, 'firing'::text, 'resolved'::text, 'nodata'::text, 'error'::text, 'paused'::text])))
-);
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2027_03 FORCE ROW LEVEL SECURITY;
-
-
---
 -- Name: alert_transitions; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2139,9 +1389,6 @@ CREATE TABLE public.alert_transitions (
     labels jsonb NOT NULL,
     fencing bigint NOT NULL,
     data_status text NOT NULL,
-    state_since timestamp with time zone,
-    fired_at timestamp with time zone,
-    resolved_at timestamp with time zone,
     CONSTRAINT alert_transitions_data_status_check CHECK ((data_status = ANY (ARRAY['ok'::text, 'noData'::text, 'error'::text]))),
     CONSTRAINT alert_transitions_kind_check CHECK ((kind = ANY (ARRAY['state'::text, 'flag'::text])))
 )
@@ -2180,9 +1427,6 @@ CREATE TABLE public.alert_transitions_r13 (
     labels jsonb NOT NULL,
     fencing bigint NOT NULL,
     data_status text NOT NULL,
-    state_since timestamp with time zone,
-    fired_at timestamp with time zone,
-    resolved_at timestamp with time zone,
     CONSTRAINT alert_transitions_data_status_check CHECK ((data_status = ANY (ARRAY['ok'::text, 'noData'::text, 'error'::text]))),
     CONSTRAINT alert_transitions_kind_check CHECK ((kind = ANY (ARRAY['state'::text, 'flag'::text])))
 )
@@ -2602,10 +1846,46 @@ CREATE TABLE public.incident_grouper_state (
     updated_at timestamp with time zone NOT NULL,
     failed_at timestamp with time zone,
     gap_until timestamp with time zone,
+    frontier timestamp with time zone,
     CONSTRAINT incident_grouper_state_after_id_check CHECK ((after_id >= 0))
 );
 
 ALTER TABLE ONLY public.incident_grouper_state FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: incident_route_fallbacks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.incident_route_fallbacks (
+    org_id uuid NOT NULL,
+    rule_id uuid NOT NULL,
+    labels_hash bytea NOT NULL,
+    starts_at timestamp with time zone NOT NULL,
+    ref text NOT NULL,
+    group_key text NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    CONSTRAINT incident_route_fallbacks_labels_hash_check CHECK ((octet_length(labels_hash) = 8))
+);
+
+ALTER TABLE ONLY public.incident_route_fallbacks FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: incident_routes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.incident_routes (
+    org_id uuid NOT NULL,
+    incident_id uuid NOT NULL,
+    ref text NOT NULL,
+    group_key text NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    fencing bigint NOT NULL,
+    CONSTRAINT incident_routes_ref_check CHECK (((char_length(ref) >= 1) AND (char_length(ref) <= 200)))
+);
+
+ALTER TABLE ONLY public.incident_routes FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -3450,132 +2730,6 @@ ALTER TABLE ONLY public.alert_notifications ATTACH PARTITION public.alert_notifi
 
 
 --
--- Name: alert_transition_carries_r13; Type: TABLE ATTACH; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries ATTACH PARTITION public.alert_transition_carries_r13 FOR VALUES IN ('13');
-
-
---
--- Name: alert_transition_carries_r13_2025_11; Type: TABLE ATTACH; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13 ATTACH PARTITION public.alert_transition_carries_r13_2025_11 FOR VALUES FROM ('2025-11-01 00:00:00+00') TO ('2025-12-01 00:00:00+00');
-
-
---
--- Name: alert_transition_carries_r13_2025_12; Type: TABLE ATTACH; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13 ATTACH PARTITION public.alert_transition_carries_r13_2025_12 FOR VALUES FROM ('2025-12-01 00:00:00+00') TO ('2026-01-01 00:00:00+00');
-
-
---
--- Name: alert_transition_carries_r13_2026_01; Type: TABLE ATTACH; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13 ATTACH PARTITION public.alert_transition_carries_r13_2026_01 FOR VALUES FROM ('2026-01-01 00:00:00+00') TO ('2026-02-01 00:00:00+00');
-
-
---
--- Name: alert_transition_carries_r13_2026_02; Type: TABLE ATTACH; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13 ATTACH PARTITION public.alert_transition_carries_r13_2026_02 FOR VALUES FROM ('2026-02-01 00:00:00+00') TO ('2026-03-01 00:00:00+00');
-
-
---
--- Name: alert_transition_carries_r13_2026_03; Type: TABLE ATTACH; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13 ATTACH PARTITION public.alert_transition_carries_r13_2026_03 FOR VALUES FROM ('2026-03-01 00:00:00+00') TO ('2026-04-01 00:00:00+00');
-
-
---
--- Name: alert_transition_carries_r13_2026_04; Type: TABLE ATTACH; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13 ATTACH PARTITION public.alert_transition_carries_r13_2026_04 FOR VALUES FROM ('2026-04-01 00:00:00+00') TO ('2026-05-01 00:00:00+00');
-
-
---
--- Name: alert_transition_carries_r13_2026_05; Type: TABLE ATTACH; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13 ATTACH PARTITION public.alert_transition_carries_r13_2026_05 FOR VALUES FROM ('2026-05-01 00:00:00+00') TO ('2026-06-01 00:00:00+00');
-
-
---
--- Name: alert_transition_carries_r13_2026_06; Type: TABLE ATTACH; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13 ATTACH PARTITION public.alert_transition_carries_r13_2026_06 FOR VALUES FROM ('2026-06-01 00:00:00+00') TO ('2026-07-01 00:00:00+00');
-
-
---
--- Name: alert_transition_carries_r13_2026_07; Type: TABLE ATTACH; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13 ATTACH PARTITION public.alert_transition_carries_r13_2026_07 FOR VALUES FROM ('2026-07-01 00:00:00+00') TO ('2026-08-01 00:00:00+00');
-
-
---
--- Name: alert_transition_carries_r13_2026_08; Type: TABLE ATTACH; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13 ATTACH PARTITION public.alert_transition_carries_r13_2026_08 FOR VALUES FROM ('2026-08-01 00:00:00+00') TO ('2026-09-01 00:00:00+00');
-
-
---
--- Name: alert_transition_carries_r13_2026_09; Type: TABLE ATTACH; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13 ATTACH PARTITION public.alert_transition_carries_r13_2026_09 FOR VALUES FROM ('2026-09-01 00:00:00+00') TO ('2026-10-01 00:00:00+00');
-
-
---
--- Name: alert_transition_carries_r13_2026_10; Type: TABLE ATTACH; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13 ATTACH PARTITION public.alert_transition_carries_r13_2026_10 FOR VALUES FROM ('2026-10-01 00:00:00+00') TO ('2026-11-01 00:00:00+00');
-
-
---
--- Name: alert_transition_carries_r13_2026_11; Type: TABLE ATTACH; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13 ATTACH PARTITION public.alert_transition_carries_r13_2026_11 FOR VALUES FROM ('2026-11-01 00:00:00+00') TO ('2026-12-01 00:00:00+00');
-
-
---
--- Name: alert_transition_carries_r13_2026_12; Type: TABLE ATTACH; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13 ATTACH PARTITION public.alert_transition_carries_r13_2026_12 FOR VALUES FROM ('2026-12-01 00:00:00+00') TO ('2027-01-01 00:00:00+00');
-
-
---
--- Name: alert_transition_carries_r13_2027_01; Type: TABLE ATTACH; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13 ATTACH PARTITION public.alert_transition_carries_r13_2027_01 FOR VALUES FROM ('2027-01-01 00:00:00+00') TO ('2027-02-01 00:00:00+00');
-
-
---
--- Name: alert_transition_carries_r13_2027_02; Type: TABLE ATTACH; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13 ATTACH PARTITION public.alert_transition_carries_r13_2027_02 FOR VALUES FROM ('2027-02-01 00:00:00+00') TO ('2027-03-01 00:00:00+00');
-
-
---
--- Name: alert_transition_carries_r13_2027_03; Type: TABLE ATTACH; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13 ATTACH PARTITION public.alert_transition_carries_r13_2027_03 FOR VALUES FROM ('2027-03-01 00:00:00+00') TO ('2027-04-01 00:00:00+00');
-
-
---
 -- Name: alert_transitions_r13; Type: TABLE ATTACH; Schema: public; Owner: -
 --
 
@@ -3667,35 +2821,11 @@ ALTER TABLE ONLY public.alert_notifications_r13
 
 
 --
--- Name: alert_replay_coverage alert_replay_coverage_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_replay_coverage
-    ADD CONSTRAINT alert_replay_coverage_pkey PRIMARY KEY (org_id);
-
-
---
--- Name: alert_replay_hours alert_replay_hours_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_replay_hours
-    ADD CONSTRAINT alert_replay_hours_pkey PRIMARY KEY (org_id, hour);
-
-
---
 -- Name: alert_rule_batch_idempotency alert_rule_batch_idempotency_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.alert_rule_batch_idempotency
     ADD CONSTRAINT alert_rule_batch_idempotency_pkey PRIMARY KEY (org_id, idem_key);
-
-
---
--- Name: alert_rule_deletions alert_rule_deletions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_rule_deletions
-    ADD CONSTRAINT alert_rule_deletions_pkey PRIMARY KEY (org_id, rule_id, deleted_at);
 
 
 --
@@ -3736,158 +2866,6 @@ ALTER TABLE ONLY public.alert_rules
 
 ALTER TABLE ONLY public.alert_rules
     ADD CONSTRAINT alert_rules_pkey PRIMARY KEY (org_id, id);
-
-
---
--- Name: alert_transition_carries alert_transition_carries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries
-    ADD CONSTRAINT alert_transition_carries_pkey PRIMARY KEY (org_id, rclass, at, id);
-
-
---
--- Name: alert_transition_carries_r13 alert_transition_carries_r13_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13
-    ADD CONSTRAINT alert_transition_carries_r13_pkey PRIMARY KEY (org_id, rclass, at, id);
-
-
---
--- Name: alert_transition_carries_r13_2025_11 alert_transition_carries_r13_2025_11_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2025_11
-    ADD CONSTRAINT alert_transition_carries_r13_2025_11_pkey PRIMARY KEY (org_id, rclass, at, id);
-
-
---
--- Name: alert_transition_carries_r13_2025_12 alert_transition_carries_r13_2025_12_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2025_12
-    ADD CONSTRAINT alert_transition_carries_r13_2025_12_pkey PRIMARY KEY (org_id, rclass, at, id);
-
-
---
--- Name: alert_transition_carries_r13_2026_01 alert_transition_carries_r13_2026_01_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2026_01
-    ADD CONSTRAINT alert_transition_carries_r13_2026_01_pkey PRIMARY KEY (org_id, rclass, at, id);
-
-
---
--- Name: alert_transition_carries_r13_2026_02 alert_transition_carries_r13_2026_02_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2026_02
-    ADD CONSTRAINT alert_transition_carries_r13_2026_02_pkey PRIMARY KEY (org_id, rclass, at, id);
-
-
---
--- Name: alert_transition_carries_r13_2026_03 alert_transition_carries_r13_2026_03_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2026_03
-    ADD CONSTRAINT alert_transition_carries_r13_2026_03_pkey PRIMARY KEY (org_id, rclass, at, id);
-
-
---
--- Name: alert_transition_carries_r13_2026_04 alert_transition_carries_r13_2026_04_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2026_04
-    ADD CONSTRAINT alert_transition_carries_r13_2026_04_pkey PRIMARY KEY (org_id, rclass, at, id);
-
-
---
--- Name: alert_transition_carries_r13_2026_05 alert_transition_carries_r13_2026_05_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2026_05
-    ADD CONSTRAINT alert_transition_carries_r13_2026_05_pkey PRIMARY KEY (org_id, rclass, at, id);
-
-
---
--- Name: alert_transition_carries_r13_2026_06 alert_transition_carries_r13_2026_06_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2026_06
-    ADD CONSTRAINT alert_transition_carries_r13_2026_06_pkey PRIMARY KEY (org_id, rclass, at, id);
-
-
---
--- Name: alert_transition_carries_r13_2026_07 alert_transition_carries_r13_2026_07_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2026_07
-    ADD CONSTRAINT alert_transition_carries_r13_2026_07_pkey PRIMARY KEY (org_id, rclass, at, id);
-
-
---
--- Name: alert_transition_carries_r13_2026_08 alert_transition_carries_r13_2026_08_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2026_08
-    ADD CONSTRAINT alert_transition_carries_r13_2026_08_pkey PRIMARY KEY (org_id, rclass, at, id);
-
-
---
--- Name: alert_transition_carries_r13_2026_09 alert_transition_carries_r13_2026_09_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2026_09
-    ADD CONSTRAINT alert_transition_carries_r13_2026_09_pkey PRIMARY KEY (org_id, rclass, at, id);
-
-
---
--- Name: alert_transition_carries_r13_2026_10 alert_transition_carries_r13_2026_10_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2026_10
-    ADD CONSTRAINT alert_transition_carries_r13_2026_10_pkey PRIMARY KEY (org_id, rclass, at, id);
-
-
---
--- Name: alert_transition_carries_r13_2026_11 alert_transition_carries_r13_2026_11_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2026_11
-    ADD CONSTRAINT alert_transition_carries_r13_2026_11_pkey PRIMARY KEY (org_id, rclass, at, id);
-
-
---
--- Name: alert_transition_carries_r13_2026_12 alert_transition_carries_r13_2026_12_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2026_12
-    ADD CONSTRAINT alert_transition_carries_r13_2026_12_pkey PRIMARY KEY (org_id, rclass, at, id);
-
-
---
--- Name: alert_transition_carries_r13_2027_01 alert_transition_carries_r13_2027_01_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2027_01
-    ADD CONSTRAINT alert_transition_carries_r13_2027_01_pkey PRIMARY KEY (org_id, rclass, at, id);
-
-
---
--- Name: alert_transition_carries_r13_2027_02 alert_transition_carries_r13_2027_02_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2027_02
-    ADD CONSTRAINT alert_transition_carries_r13_2027_02_pkey PRIMARY KEY (org_id, rclass, at, id);
-
-
---
--- Name: alert_transition_carries_r13_2027_03 alert_transition_carries_r13_2027_03_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_transition_carries_r13_2027_03
-    ADD CONSTRAINT alert_transition_carries_r13_2027_03_pkey PRIMARY KEY (org_id, rclass, at, id);
 
 
 --
@@ -4096,6 +3074,22 @@ ALTER TABLE ONLY public.incident_grouper_pending
 
 ALTER TABLE ONLY public.incident_grouper_state
     ADD CONSTRAINT incident_grouper_state_pkey PRIMARY KEY (org_id);
+
+
+--
+-- Name: incident_route_fallbacks incident_route_fallbacks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.incident_route_fallbacks
+    ADD CONSTRAINT incident_route_fallbacks_pkey PRIMARY KEY (org_id, rule_id, labels_hash, starts_at, ref);
+
+
+--
+-- Name: incident_routes incident_routes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.incident_routes
+    ADD CONSTRAINT incident_routes_pkey PRIMARY KEY (org_id, incident_id, ref);
 
 
 --
@@ -4553,139 +3547,6 @@ CREATE INDEX alert_rule_links_state ON public.alert_rule_links USING btree (org_
 
 
 --
--- Name: alert_transition_carries_rule; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX alert_transition_carries_rule ON ONLY public.alert_transition_carries USING btree (org_id, rule_id, at);
-
-
---
--- Name: alert_transition_carries_r13_org_id_rule_id_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX alert_transition_carries_r13_org_id_rule_id_at_idx ON ONLY public.alert_transition_carries_r13 USING btree (org_id, rule_id, at);
-
-
---
--- Name: alert_transition_carries_r13_2025_11_org_id_rule_id_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX alert_transition_carries_r13_2025_11_org_id_rule_id_at_idx ON public.alert_transition_carries_r13_2025_11 USING btree (org_id, rule_id, at);
-
-
---
--- Name: alert_transition_carries_r13_2025_12_org_id_rule_id_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX alert_transition_carries_r13_2025_12_org_id_rule_id_at_idx ON public.alert_transition_carries_r13_2025_12 USING btree (org_id, rule_id, at);
-
-
---
--- Name: alert_transition_carries_r13_2026_01_org_id_rule_id_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX alert_transition_carries_r13_2026_01_org_id_rule_id_at_idx ON public.alert_transition_carries_r13_2026_01 USING btree (org_id, rule_id, at);
-
-
---
--- Name: alert_transition_carries_r13_2026_02_org_id_rule_id_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX alert_transition_carries_r13_2026_02_org_id_rule_id_at_idx ON public.alert_transition_carries_r13_2026_02 USING btree (org_id, rule_id, at);
-
-
---
--- Name: alert_transition_carries_r13_2026_03_org_id_rule_id_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX alert_transition_carries_r13_2026_03_org_id_rule_id_at_idx ON public.alert_transition_carries_r13_2026_03 USING btree (org_id, rule_id, at);
-
-
---
--- Name: alert_transition_carries_r13_2026_04_org_id_rule_id_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX alert_transition_carries_r13_2026_04_org_id_rule_id_at_idx ON public.alert_transition_carries_r13_2026_04 USING btree (org_id, rule_id, at);
-
-
---
--- Name: alert_transition_carries_r13_2026_05_org_id_rule_id_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX alert_transition_carries_r13_2026_05_org_id_rule_id_at_idx ON public.alert_transition_carries_r13_2026_05 USING btree (org_id, rule_id, at);
-
-
---
--- Name: alert_transition_carries_r13_2026_06_org_id_rule_id_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX alert_transition_carries_r13_2026_06_org_id_rule_id_at_idx ON public.alert_transition_carries_r13_2026_06 USING btree (org_id, rule_id, at);
-
-
---
--- Name: alert_transition_carries_r13_2026_07_org_id_rule_id_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX alert_transition_carries_r13_2026_07_org_id_rule_id_at_idx ON public.alert_transition_carries_r13_2026_07 USING btree (org_id, rule_id, at);
-
-
---
--- Name: alert_transition_carries_r13_2026_08_org_id_rule_id_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX alert_transition_carries_r13_2026_08_org_id_rule_id_at_idx ON public.alert_transition_carries_r13_2026_08 USING btree (org_id, rule_id, at);
-
-
---
--- Name: alert_transition_carries_r13_2026_09_org_id_rule_id_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX alert_transition_carries_r13_2026_09_org_id_rule_id_at_idx ON public.alert_transition_carries_r13_2026_09 USING btree (org_id, rule_id, at);
-
-
---
--- Name: alert_transition_carries_r13_2026_10_org_id_rule_id_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX alert_transition_carries_r13_2026_10_org_id_rule_id_at_idx ON public.alert_transition_carries_r13_2026_10 USING btree (org_id, rule_id, at);
-
-
---
--- Name: alert_transition_carries_r13_2026_11_org_id_rule_id_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX alert_transition_carries_r13_2026_11_org_id_rule_id_at_idx ON public.alert_transition_carries_r13_2026_11 USING btree (org_id, rule_id, at);
-
-
---
--- Name: alert_transition_carries_r13_2026_12_org_id_rule_id_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX alert_transition_carries_r13_2026_12_org_id_rule_id_at_idx ON public.alert_transition_carries_r13_2026_12 USING btree (org_id, rule_id, at);
-
-
---
--- Name: alert_transition_carries_r13_2027_01_org_id_rule_id_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX alert_transition_carries_r13_2027_01_org_id_rule_id_at_idx ON public.alert_transition_carries_r13_2027_01 USING btree (org_id, rule_id, at);
-
-
---
--- Name: alert_transition_carries_r13_2027_02_org_id_rule_id_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX alert_transition_carries_r13_2027_02_org_id_rule_id_at_idx ON public.alert_transition_carries_r13_2027_02 USING btree (org_id, rule_id, at);
-
-
---
--- Name: alert_transition_carries_r13_2027_03_org_id_rule_id_at_idx; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX alert_transition_carries_r13_2027_03_org_id_rule_id_at_idx ON public.alert_transition_carries_r13_2027_03 USING btree (org_id, rule_id, at);
-
-
---
 -- Name: alert_transitions_entity; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4868,6 +3729,13 @@ CREATE INDEX incident_alerts_entity ON public.incident_alerts USING btree (org_i
 
 
 --
+-- Name: incident_route_fallbacks_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX incident_route_fallbacks_created ON public.incident_route_fallbacks USING btree (org_id, created_at);
+
+
+--
 -- Name: incidents_open; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5047,258 +3915,6 @@ ALTER INDEX public.alert_notifications_instance ATTACH PARTITION public.alert_no
 --
 
 ALTER INDEX public.alert_notifications_pkey ATTACH PARTITION public.alert_notifications_r13_pkey;
-
-
---
--- Name: alert_transition_carries_r13_2025_11_org_id_rule_id_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_org_id_rule_id_at_idx ATTACH PARTITION public.alert_transition_carries_r13_2025_11_org_id_rule_id_at_idx;
-
-
---
--- Name: alert_transition_carries_r13_2025_11_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_pkey ATTACH PARTITION public.alert_transition_carries_r13_2025_11_pkey;
-
-
---
--- Name: alert_transition_carries_r13_2025_12_org_id_rule_id_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_org_id_rule_id_at_idx ATTACH PARTITION public.alert_transition_carries_r13_2025_12_org_id_rule_id_at_idx;
-
-
---
--- Name: alert_transition_carries_r13_2025_12_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_pkey ATTACH PARTITION public.alert_transition_carries_r13_2025_12_pkey;
-
-
---
--- Name: alert_transition_carries_r13_2026_01_org_id_rule_id_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_org_id_rule_id_at_idx ATTACH PARTITION public.alert_transition_carries_r13_2026_01_org_id_rule_id_at_idx;
-
-
---
--- Name: alert_transition_carries_r13_2026_01_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_pkey ATTACH PARTITION public.alert_transition_carries_r13_2026_01_pkey;
-
-
---
--- Name: alert_transition_carries_r13_2026_02_org_id_rule_id_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_org_id_rule_id_at_idx ATTACH PARTITION public.alert_transition_carries_r13_2026_02_org_id_rule_id_at_idx;
-
-
---
--- Name: alert_transition_carries_r13_2026_02_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_pkey ATTACH PARTITION public.alert_transition_carries_r13_2026_02_pkey;
-
-
---
--- Name: alert_transition_carries_r13_2026_03_org_id_rule_id_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_org_id_rule_id_at_idx ATTACH PARTITION public.alert_transition_carries_r13_2026_03_org_id_rule_id_at_idx;
-
-
---
--- Name: alert_transition_carries_r13_2026_03_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_pkey ATTACH PARTITION public.alert_transition_carries_r13_2026_03_pkey;
-
-
---
--- Name: alert_transition_carries_r13_2026_04_org_id_rule_id_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_org_id_rule_id_at_idx ATTACH PARTITION public.alert_transition_carries_r13_2026_04_org_id_rule_id_at_idx;
-
-
---
--- Name: alert_transition_carries_r13_2026_04_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_pkey ATTACH PARTITION public.alert_transition_carries_r13_2026_04_pkey;
-
-
---
--- Name: alert_transition_carries_r13_2026_05_org_id_rule_id_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_org_id_rule_id_at_idx ATTACH PARTITION public.alert_transition_carries_r13_2026_05_org_id_rule_id_at_idx;
-
-
---
--- Name: alert_transition_carries_r13_2026_05_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_pkey ATTACH PARTITION public.alert_transition_carries_r13_2026_05_pkey;
-
-
---
--- Name: alert_transition_carries_r13_2026_06_org_id_rule_id_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_org_id_rule_id_at_idx ATTACH PARTITION public.alert_transition_carries_r13_2026_06_org_id_rule_id_at_idx;
-
-
---
--- Name: alert_transition_carries_r13_2026_06_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_pkey ATTACH PARTITION public.alert_transition_carries_r13_2026_06_pkey;
-
-
---
--- Name: alert_transition_carries_r13_2026_07_org_id_rule_id_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_org_id_rule_id_at_idx ATTACH PARTITION public.alert_transition_carries_r13_2026_07_org_id_rule_id_at_idx;
-
-
---
--- Name: alert_transition_carries_r13_2026_07_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_pkey ATTACH PARTITION public.alert_transition_carries_r13_2026_07_pkey;
-
-
---
--- Name: alert_transition_carries_r13_2026_08_org_id_rule_id_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_org_id_rule_id_at_idx ATTACH PARTITION public.alert_transition_carries_r13_2026_08_org_id_rule_id_at_idx;
-
-
---
--- Name: alert_transition_carries_r13_2026_08_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_pkey ATTACH PARTITION public.alert_transition_carries_r13_2026_08_pkey;
-
-
---
--- Name: alert_transition_carries_r13_2026_09_org_id_rule_id_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_org_id_rule_id_at_idx ATTACH PARTITION public.alert_transition_carries_r13_2026_09_org_id_rule_id_at_idx;
-
-
---
--- Name: alert_transition_carries_r13_2026_09_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_pkey ATTACH PARTITION public.alert_transition_carries_r13_2026_09_pkey;
-
-
---
--- Name: alert_transition_carries_r13_2026_10_org_id_rule_id_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_org_id_rule_id_at_idx ATTACH PARTITION public.alert_transition_carries_r13_2026_10_org_id_rule_id_at_idx;
-
-
---
--- Name: alert_transition_carries_r13_2026_10_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_pkey ATTACH PARTITION public.alert_transition_carries_r13_2026_10_pkey;
-
-
---
--- Name: alert_transition_carries_r13_2026_11_org_id_rule_id_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_org_id_rule_id_at_idx ATTACH PARTITION public.alert_transition_carries_r13_2026_11_org_id_rule_id_at_idx;
-
-
---
--- Name: alert_transition_carries_r13_2026_11_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_pkey ATTACH PARTITION public.alert_transition_carries_r13_2026_11_pkey;
-
-
---
--- Name: alert_transition_carries_r13_2026_12_org_id_rule_id_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_org_id_rule_id_at_idx ATTACH PARTITION public.alert_transition_carries_r13_2026_12_org_id_rule_id_at_idx;
-
-
---
--- Name: alert_transition_carries_r13_2026_12_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_pkey ATTACH PARTITION public.alert_transition_carries_r13_2026_12_pkey;
-
-
---
--- Name: alert_transition_carries_r13_2027_01_org_id_rule_id_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_org_id_rule_id_at_idx ATTACH PARTITION public.alert_transition_carries_r13_2027_01_org_id_rule_id_at_idx;
-
-
---
--- Name: alert_transition_carries_r13_2027_01_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_pkey ATTACH PARTITION public.alert_transition_carries_r13_2027_01_pkey;
-
-
---
--- Name: alert_transition_carries_r13_2027_02_org_id_rule_id_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_org_id_rule_id_at_idx ATTACH PARTITION public.alert_transition_carries_r13_2027_02_org_id_rule_id_at_idx;
-
-
---
--- Name: alert_transition_carries_r13_2027_02_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_pkey ATTACH PARTITION public.alert_transition_carries_r13_2027_02_pkey;
-
-
---
--- Name: alert_transition_carries_r13_2027_03_org_id_rule_id_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_org_id_rule_id_at_idx ATTACH PARTITION public.alert_transition_carries_r13_2027_03_org_id_rule_id_at_idx;
-
-
---
--- Name: alert_transition_carries_r13_2027_03_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_r13_pkey ATTACH PARTITION public.alert_transition_carries_r13_2027_03_pkey;
-
-
---
--- Name: alert_transition_carries_r13_org_id_rule_id_at_idx; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_rule ATTACH PARTITION public.alert_transition_carries_r13_org_id_rule_id_at_idx;
-
-
---
--- Name: alert_transition_carries_r13_pkey; Type: INDEX ATTACH; Schema: public; Owner: -
---
-
-ALTER INDEX public.alert_transition_carries_pkey ATTACH PARTITION public.alert_transition_carries_r13_pkey;
 
 
 --
@@ -5591,35 +4207,11 @@ ALTER TABLE ONLY public.alert_instances
 
 
 --
--- Name: alert_replay_coverage alert_replay_coverage_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_replay_coverage
-    ADD CONSTRAINT alert_replay_coverage_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.orgs(id);
-
-
---
--- Name: alert_replay_hours alert_replay_hours_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_replay_hours
-    ADD CONSTRAINT alert_replay_hours_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.orgs(id);
-
-
---
 -- Name: alert_rule_batch_idempotency alert_rule_batch_idempotency_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.alert_rule_batch_idempotency
     ADD CONSTRAINT alert_rule_batch_idempotency_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.orgs(id);
-
-
---
--- Name: alert_rule_deletions alert_rule_deletions_org_id_rule_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alert_rule_deletions
-    ADD CONSTRAINT alert_rule_deletions_org_id_rule_id_fkey FOREIGN KEY (org_id, rule_id) REFERENCES public.alert_rules(org_id, id);
 
 
 --
@@ -5756,6 +4348,14 @@ ALTER TABLE ONLY public.incident_alerts
 
 ALTER TABLE ONLY public.incident_grouper_state
     ADD CONSTRAINT incident_grouper_state_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.orgs(id);
+
+
+--
+-- Name: incident_routes incident_routes_org_id_incident_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.incident_routes
+    ADD CONSTRAINT incident_routes_org_id_incident_id_fkey FOREIGN KEY (org_id, incident_id) REFERENCES public.incidents(org_id, id);
 
 
 --
@@ -5923,28 +4523,10 @@ ALTER TABLE public.alert_notifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.alert_notifications_r13 ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: alert_replay_coverage; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.alert_replay_coverage ENABLE ROW LEVEL SECURITY;
-
---
--- Name: alert_replay_hours; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.alert_replay_hours ENABLE ROW LEVEL SECURITY;
-
---
 -- Name: alert_rule_batch_idempotency; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
 ALTER TABLE public.alert_rule_batch_idempotency ENABLE ROW LEVEL SECURITY;
-
---
--- Name: alert_rule_deletions; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.alert_rule_deletions ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: alert_rule_idempotency; Type: ROW SECURITY; Schema: public; Owner: -
@@ -5969,120 +4551,6 @@ ALTER TABLE public.alert_rule_versions ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.alert_rules ENABLE ROW LEVEL SECURITY;
-
---
--- Name: alert_transition_carries; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.alert_transition_carries ENABLE ROW LEVEL SECURITY;
-
---
--- Name: alert_transition_carries_r13; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.alert_transition_carries_r13 ENABLE ROW LEVEL SECURITY;
-
---
--- Name: alert_transition_carries_r13_2025_11; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.alert_transition_carries_r13_2025_11 ENABLE ROW LEVEL SECURITY;
-
---
--- Name: alert_transition_carries_r13_2025_12; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.alert_transition_carries_r13_2025_12 ENABLE ROW LEVEL SECURITY;
-
---
--- Name: alert_transition_carries_r13_2026_01; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.alert_transition_carries_r13_2026_01 ENABLE ROW LEVEL SECURITY;
-
---
--- Name: alert_transition_carries_r13_2026_02; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.alert_transition_carries_r13_2026_02 ENABLE ROW LEVEL SECURITY;
-
---
--- Name: alert_transition_carries_r13_2026_03; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.alert_transition_carries_r13_2026_03 ENABLE ROW LEVEL SECURITY;
-
---
--- Name: alert_transition_carries_r13_2026_04; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.alert_transition_carries_r13_2026_04 ENABLE ROW LEVEL SECURITY;
-
---
--- Name: alert_transition_carries_r13_2026_05; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.alert_transition_carries_r13_2026_05 ENABLE ROW LEVEL SECURITY;
-
---
--- Name: alert_transition_carries_r13_2026_06; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.alert_transition_carries_r13_2026_06 ENABLE ROW LEVEL SECURITY;
-
---
--- Name: alert_transition_carries_r13_2026_07; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.alert_transition_carries_r13_2026_07 ENABLE ROW LEVEL SECURITY;
-
---
--- Name: alert_transition_carries_r13_2026_08; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.alert_transition_carries_r13_2026_08 ENABLE ROW LEVEL SECURITY;
-
---
--- Name: alert_transition_carries_r13_2026_09; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.alert_transition_carries_r13_2026_09 ENABLE ROW LEVEL SECURITY;
-
---
--- Name: alert_transition_carries_r13_2026_10; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.alert_transition_carries_r13_2026_10 ENABLE ROW LEVEL SECURITY;
-
---
--- Name: alert_transition_carries_r13_2026_11; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.alert_transition_carries_r13_2026_11 ENABLE ROW LEVEL SECURITY;
-
---
--- Name: alert_transition_carries_r13_2026_12; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.alert_transition_carries_r13_2026_12 ENABLE ROW LEVEL SECURITY;
-
---
--- Name: alert_transition_carries_r13_2027_01; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.alert_transition_carries_r13_2027_01 ENABLE ROW LEVEL SECURITY;
-
---
--- Name: alert_transition_carries_r13_2027_02; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.alert_transition_carries_r13_2027_02 ENABLE ROW LEVEL SECURITY;
-
---
--- Name: alert_transition_carries_r13_2027_03; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.alert_transition_carries_r13_2027_03 ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: alert_transitions; Type: ROW SECURITY; Schema: public; Owner: -
@@ -6205,6 +4673,18 @@ ALTER TABLE public.incident_grouper_pending ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.incident_grouper_state ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: incident_route_fallbacks; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.incident_route_fallbacks ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: incident_routes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.incident_routes ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: incidents; Type: ROW SECURITY; Schema: public; Owner: -
@@ -6345,31 +4825,10 @@ CREATE POLICY org_isolation ON public.alert_notifications_r13 USING (((org_id = 
 
 
 --
--- Name: alert_replay_coverage org_isolation; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY org_isolation ON public.alert_replay_coverage USING ((org_id = public.pulsus_org())) WITH CHECK ((org_id = public.pulsus_org()));
-
-
---
--- Name: alert_replay_hours org_isolation; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY org_isolation ON public.alert_replay_hours USING ((org_id = public.pulsus_org())) WITH CHECK ((org_id = public.pulsus_org()));
-
-
---
 -- Name: alert_rule_batch_idempotency org_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
 CREATE POLICY org_isolation ON public.alert_rule_batch_idempotency USING ((org_id = public.pulsus_org())) WITH CHECK ((org_id = public.pulsus_org()));
-
-
---
--- Name: alert_rule_deletions org_isolation; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY org_isolation ON public.alert_rule_deletions USING ((org_id = public.pulsus_org())) WITH CHECK ((org_id = public.pulsus_org()));
 
 
 --
@@ -6398,139 +4857,6 @@ CREATE POLICY org_isolation ON public.alert_rule_versions USING ((org_id = publi
 --
 
 CREATE POLICY org_isolation ON public.alert_rules USING ((org_id = public.pulsus_org())) WITH CHECK ((org_id = public.pulsus_org()));
-
-
---
--- Name: alert_transition_carries org_isolation; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY org_isolation ON public.alert_transition_carries USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)) AND (at OPERATOR(public.>=|) ( SELECT public.pulsus_policy_floor('alert_history'::text) AS pulsus_policy_floor)))) WITH CHECK ((org_id = public.pulsus_org()));
-
-
---
--- Name: alert_transition_carries_r13 org_isolation; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY org_isolation ON public.alert_transition_carries_r13 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)) AND (at OPERATOR(public.>=|) ( SELECT public.pulsus_policy_floor('alert_history'::text) AS pulsus_policy_floor)))) WITH CHECK ((org_id = public.pulsus_org()));
-
-
---
--- Name: alert_transition_carries_r13_2025_11 org_isolation; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY org_isolation ON public.alert_transition_carries_r13_2025_11 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)) AND (at OPERATOR(public.>=|) ( SELECT public.pulsus_policy_floor('alert_history'::text) AS pulsus_policy_floor)))) WITH CHECK ((org_id = public.pulsus_org()));
-
-
---
--- Name: alert_transition_carries_r13_2025_12 org_isolation; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY org_isolation ON public.alert_transition_carries_r13_2025_12 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)) AND (at OPERATOR(public.>=|) ( SELECT public.pulsus_policy_floor('alert_history'::text) AS pulsus_policy_floor)))) WITH CHECK ((org_id = public.pulsus_org()));
-
-
---
--- Name: alert_transition_carries_r13_2026_01 org_isolation; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY org_isolation ON public.alert_transition_carries_r13_2026_01 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)) AND (at OPERATOR(public.>=|) ( SELECT public.pulsus_policy_floor('alert_history'::text) AS pulsus_policy_floor)))) WITH CHECK ((org_id = public.pulsus_org()));
-
-
---
--- Name: alert_transition_carries_r13_2026_02 org_isolation; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY org_isolation ON public.alert_transition_carries_r13_2026_02 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)) AND (at OPERATOR(public.>=|) ( SELECT public.pulsus_policy_floor('alert_history'::text) AS pulsus_policy_floor)))) WITH CHECK ((org_id = public.pulsus_org()));
-
-
---
--- Name: alert_transition_carries_r13_2026_03 org_isolation; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY org_isolation ON public.alert_transition_carries_r13_2026_03 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)) AND (at OPERATOR(public.>=|) ( SELECT public.pulsus_policy_floor('alert_history'::text) AS pulsus_policy_floor)))) WITH CHECK ((org_id = public.pulsus_org()));
-
-
---
--- Name: alert_transition_carries_r13_2026_04 org_isolation; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY org_isolation ON public.alert_transition_carries_r13_2026_04 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)) AND (at OPERATOR(public.>=|) ( SELECT public.pulsus_policy_floor('alert_history'::text) AS pulsus_policy_floor)))) WITH CHECK ((org_id = public.pulsus_org()));
-
-
---
--- Name: alert_transition_carries_r13_2026_05 org_isolation; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY org_isolation ON public.alert_transition_carries_r13_2026_05 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)) AND (at OPERATOR(public.>=|) ( SELECT public.pulsus_policy_floor('alert_history'::text) AS pulsus_policy_floor)))) WITH CHECK ((org_id = public.pulsus_org()));
-
-
---
--- Name: alert_transition_carries_r13_2026_06 org_isolation; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY org_isolation ON public.alert_transition_carries_r13_2026_06 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)) AND (at OPERATOR(public.>=|) ( SELECT public.pulsus_policy_floor('alert_history'::text) AS pulsus_policy_floor)))) WITH CHECK ((org_id = public.pulsus_org()));
-
-
---
--- Name: alert_transition_carries_r13_2026_07 org_isolation; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY org_isolation ON public.alert_transition_carries_r13_2026_07 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)) AND (at OPERATOR(public.>=|) ( SELECT public.pulsus_policy_floor('alert_history'::text) AS pulsus_policy_floor)))) WITH CHECK ((org_id = public.pulsus_org()));
-
-
---
--- Name: alert_transition_carries_r13_2026_08 org_isolation; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY org_isolation ON public.alert_transition_carries_r13_2026_08 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)) AND (at OPERATOR(public.>=|) ( SELECT public.pulsus_policy_floor('alert_history'::text) AS pulsus_policy_floor)))) WITH CHECK ((org_id = public.pulsus_org()));
-
-
---
--- Name: alert_transition_carries_r13_2026_09 org_isolation; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY org_isolation ON public.alert_transition_carries_r13_2026_09 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)) AND (at OPERATOR(public.>=|) ( SELECT public.pulsus_policy_floor('alert_history'::text) AS pulsus_policy_floor)))) WITH CHECK ((org_id = public.pulsus_org()));
-
-
---
--- Name: alert_transition_carries_r13_2026_10 org_isolation; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY org_isolation ON public.alert_transition_carries_r13_2026_10 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)) AND (at OPERATOR(public.>=|) ( SELECT public.pulsus_policy_floor('alert_history'::text) AS pulsus_policy_floor)))) WITH CHECK ((org_id = public.pulsus_org()));
-
-
---
--- Name: alert_transition_carries_r13_2026_11 org_isolation; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY org_isolation ON public.alert_transition_carries_r13_2026_11 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)) AND (at OPERATOR(public.>=|) ( SELECT public.pulsus_policy_floor('alert_history'::text) AS pulsus_policy_floor)))) WITH CHECK ((org_id = public.pulsus_org()));
-
-
---
--- Name: alert_transition_carries_r13_2026_12 org_isolation; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY org_isolation ON public.alert_transition_carries_r13_2026_12 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)) AND (at OPERATOR(public.>=|) ( SELECT public.pulsus_policy_floor('alert_history'::text) AS pulsus_policy_floor)))) WITH CHECK ((org_id = public.pulsus_org()));
-
-
---
--- Name: alert_transition_carries_r13_2027_01 org_isolation; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY org_isolation ON public.alert_transition_carries_r13_2027_01 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)) AND (at OPERATOR(public.>=|) ( SELECT public.pulsus_policy_floor('alert_history'::text) AS pulsus_policy_floor)))) WITH CHECK ((org_id = public.pulsus_org()));
-
-
---
--- Name: alert_transition_carries_r13_2027_02 org_isolation; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY org_isolation ON public.alert_transition_carries_r13_2027_02 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)) AND (at OPERATOR(public.>=|) ( SELECT public.pulsus_policy_floor('alert_history'::text) AS pulsus_policy_floor)))) WITH CHECK ((org_id = public.pulsus_org()));
-
-
---
--- Name: alert_transition_carries_r13_2027_03 org_isolation; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY org_isolation ON public.alert_transition_carries_r13_2027_03 USING (((org_id = public.pulsus_org()) AND (at >= public.pulsus_floor('alert_history'::text)) AND (at OPERATOR(public.>=|) ( SELECT public.pulsus_policy_floor('alert_history'::text) AS pulsus_policy_floor)))) WITH CHECK ((org_id = public.pulsus_org()));
 
 
 --
@@ -6657,6 +4983,20 @@ CREATE POLICY org_isolation ON public.incident_grouper_pending USING ((org_id = 
 --
 
 CREATE POLICY org_isolation ON public.incident_grouper_state USING ((org_id = public.pulsus_org())) WITH CHECK ((org_id = public.pulsus_org()));
+
+
+--
+-- Name: incident_route_fallbacks org_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY org_isolation ON public.incident_route_fallbacks USING ((org_id = public.pulsus_org())) WITH CHECK ((org_id = public.pulsus_org()));
+
+
+--
+-- Name: incident_routes org_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY org_isolation ON public.incident_routes USING ((org_id = public.pulsus_org())) WITH CHECK ((org_id = public.pulsus_org()));
 
 
 --
@@ -6999,13 +5339,6 @@ CREATE POLICY retention_converge ON public.alert_notifications TO pulsus_owner U
 
 
 --
--- Name: alert_transition_carries retention_converge; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY retention_converge ON public.alert_transition_carries TO pulsus_owner USING (((org_id = public.pulsus_org()) AND (current_setting('pulsus.retention_converge'::text, true) = 'on'::text))) WITH CHECK (((org_id = public.pulsus_org()) AND (current_setting('pulsus.retention_converge'::text, true) = 'on'::text)));
-
-
---
 -- Name: alert_transitions retention_converge; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -7045,13 +5378,6 @@ CREATE POLICY retention_converge ON public.rule_eval_stats TO pulsus_owner USING
 --
 
 CREATE POLICY retention_hold ON public.alert_notifications FOR SELECT TO pulsus_owner USING ((current_setting('pulsus.rules_for_eval'::text, true) = 'on'::text));
-
-
---
--- Name: alert_transition_carries retention_hold; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY retention_hold ON public.alert_transition_carries FOR SELECT TO pulsus_owner USING ((current_setting('pulsus.rules_for_eval'::text, true) = 'on'::text));
 
 
 --
@@ -7193,16 +5519,13 @@ GRANT SELECT,INSERT,UPDATE ON TABLE public.alert_ack_seq TO pulsus_app;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.alert_events TO pulsus_app;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.alert_instances TO pulsus_app;
 GRANT SELECT,INSERT ON TABLE public.alert_notifications TO pulsus_app;
-GRANT SELECT,INSERT ON TABLE public.alert_replay_coverage TO pulsus_app;
-GRANT SELECT,INSERT,DELETE ON TABLE public.alert_replay_hours TO pulsus_app;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.alert_rule_batch_idempotency TO pulsus_app;
-GRANT SELECT,INSERT ON TABLE public.alert_rule_deletions TO pulsus_app;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.alert_rule_idempotency TO pulsus_app;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.alert_rule_links TO pulsus_app;
 GRANT SELECT,INSERT ON TABLE public.alert_rule_versions TO pulsus_app;
 GRANT SELECT,INSERT,UPDATE ON TABLE public.alert_rules TO pulsus_app;
-GRANT SELECT,INSERT ON TABLE public.alert_transition_carries TO pulsus_app;
 GRANT SELECT,INSERT ON TABLE public.alert_transitions TO pulsus_app;
+GRANT UPDATE(incident_id) ON TABLE public.alert_transitions TO pulsus_app;
 GRANT SELECT,INSERT,DELETE ON TABLE public.annotations TO pulsus_app;
 GRANT SELECT,INSERT,UPDATE ON TABLE public.audit_chain_heads TO pulsus_app;
 GRANT SELECT,INSERT ON TABLE public.audit_events TO pulsus_app;
@@ -7221,6 +5544,8 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.heartbeat_state TO pulsus_app;
 GRANT SELECT,INSERT,UPDATE ON TABLE public.incident_alerts TO pulsus_app;
 GRANT SELECT,INSERT,DELETE ON TABLE public.incident_grouper_pending TO pulsus_app;
 GRANT SELECT,INSERT,UPDATE ON TABLE public.incident_grouper_state TO pulsus_app;
+GRANT SELECT,INSERT,DELETE ON TABLE public.incident_route_fallbacks TO pulsus_app;
+GRANT SELECT,INSERT ON TABLE public.incident_routes TO pulsus_app;
 GRANT SELECT,INSERT,UPDATE ON TABLE public.incidents TO pulsus_app;
 GRANT SELECT ON TABLE public.install_state TO pulsus_app;
 GRANT SELECT ON TABLE public.install_state TO pulsus_maint;

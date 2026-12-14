@@ -141,6 +141,7 @@ type PruneDispatchCounts struct {
 	Events, Nflog, Lineages, Episodes int64
 	PauseSpans                        int64 // settled rule pause spans no deadline can reach (#616)
 	RateBuckets, Digests              int64 // rate logs unwritten for 24 h; digests no longer pending (#633)
+	RouteFallbacks                    int64 // incident route fallback records older than 7 days (#694)
 }
 
 func optInt8(p *int64) pgtype.Int8 {
@@ -655,4 +656,160 @@ func (t *OrgTx) StampEventsVisible(ctx context.Context, ids []int64) error {
 		return fmt.Errorf("store: stamp events visible: %w", err)
 	}
 	return nil
+}
+
+// GrouperGate is the incident grouper's progress the dispatcher's ingest gate reads (#694 §4.1):
+// its cursor, its lowest held event (0: none), whether it is failed and its gap. Found is false
+// when the grouper never visited the organisation.
+type GrouperGate struct {
+	Found      bool
+	AfterID    int64
+	MinPending int64
+	Failed     bool
+	GapUntil   *time.Time
+}
+
+// GrouperGate reads the grouper's progress.
+func (t *OrgTx) GrouperGate(ctx context.Context) (GrouperGate, error) {
+	rows, err := t.q.GrouperGate(ctx, pgUUID(t.org))
+	if err != nil {
+		return GrouperGate{}, fmt.Errorf("store: grouper gate: %w", err)
+	}
+	if len(rows) == 0 {
+		return GrouperGate{}, nil
+	}
+	r := rows[0]
+	return GrouperGate{Found: true, AfterID: r.AfterID, MinPending: r.MinPending, Failed: r.Failed, GapUntil: stampPtr(r.GapUntil)}, nil
+}
+
+// FirstVisibleAbove is the visibility of the first unconsumed event above id g; ok is false when
+// none is pending.
+func (t *OrgTx) FirstVisibleAbove(ctx context.Context, g int64) (time.Time, bool, error) {
+	rows, err := t.q.FirstVisibleAbove(ctx, dbgen.FirstVisibleAboveParams{OrgID: pgUUID(t.org), G: g})
+	if err != nil {
+		return time.Time{}, false, fmt.Errorf("store: first visible above: %w", err)
+	}
+	if len(rows) == 0 {
+		return time.Time{}, false, nil
+	}
+	return rows[0].Time, true, nil
+}
+
+// EpisodeStart names an episode by its alert and start.
+type EpisodeStart struct {
+	Rule       uuid.UUID
+	LabelsHash [8]byte
+	Start      time.Time
+}
+
+// IncidentAt is an episode's newest stamped state transition at or before its start (Stamped
+// false: none) and its instance's current incident (nil: none).
+type IncidentAt struct {
+	Stamped  bool
+	StampAt  time.Time
+	Incident uuid.UUID
+	ToState  string
+	Current  *uuid.UUID
+}
+
+// IncidentsAt reads the stamps and the instances' incidents of the episodes, in their order.
+func (t *OrgTx) IncidentsAt(ctx context.Context, eps []EpisodeStart) ([]IncidentAt, error) {
+	if len(eps) == 0 {
+		return nil, nil
+	}
+	p := dbgen.IncidentsAtParams{OrgID: pgUUID(t.org)}
+	for _, e := range eps {
+		p.RuleIds = append(p.RuleIds, pgUUID(e.Rule))
+		p.LabelsHashes = append(p.LabelsHashes, e.LabelsHash[:])
+		p.Ats = append(p.Ats, stamp(e.Start))
+	}
+	rows, err := t.q.IncidentsAt(ctx, p)
+	if err != nil {
+		return nil, fmt.Errorf("store: incidents at: %w", err)
+	}
+	if len(rows) != len(eps) {
+		return nil, fmt.Errorf("store: incidents at: %d rows for %d episodes", len(rows), len(eps))
+	}
+	out := make([]IncidentAt, 0, len(rows))
+	for _, r := range rows {
+		a := IncidentAt{Stamped: r.IncidentID.Valid, ToState: r.ToState, Current: uuidPtr(r.Current)}
+		if a.Stamped {
+			a.StampAt, a.Incident = r.StampAt.Time, uuid.UUID(r.IncidentID.Bytes)
+		}
+		out = append(out, a)
+	}
+	return out, nil
+}
+
+// IncidentRoute is the group key recorded for the incident at ref ("" and false: none).
+func (t *OrgTx) IncidentRoute(ctx context.Context, inc uuid.UUID, ref string) (string, bool, error) {
+	rows, err := t.q.IncidentRoute(ctx, dbgen.IncidentRouteParams{OrgID: pgUUID(t.org), IncidentID: pgUUID(inc), Ref: ref})
+	if err != nil {
+		return "", false, fmt.Errorf("store: incident route: %w", err)
+	}
+	if len(rows) == 0 {
+		return "", false, nil
+	}
+	return rows[0], true, nil
+}
+
+// InsertIncidentRoute records the incident's group key at ref unless one is recorded.
+func (t *OrgTx) InsertIncidentRoute(ctx context.Context, inc uuid.UUID, ref, key string, at time.Time, fence int64) error {
+	if err := t.q.InsertIncidentRoute(ctx, dbgen.InsertIncidentRouteParams{OrgID: pgUUID(t.org), IncidentID: pgUUID(inc), Ref: ref, GroupKey: key,
+		CreatedAt: stamp(at), Fencing: fence}); err != nil {
+		return fmt.Errorf("store: insert incident route: %w", err)
+	}
+	return nil
+}
+
+// RouteFallback is an episode placed in its rule's fallback group at a reference.
+type RouteFallback struct {
+	Rule       uuid.UUID
+	LabelsHash [8]byte
+	Start      time.Time
+	GroupKey   string
+}
+
+// InsertRouteFallback records an episode's fallback placement at ref.
+func (t *OrgTx) InsertRouteFallback(ctx context.Context, f RouteFallback, ref string, at time.Time) error {
+	if err := t.q.InsertRouteFallback(ctx, dbgen.InsertRouteFallbackParams{OrgID: pgUUID(t.org), RuleID: pgUUID(f.Rule), LabelsHash: f.LabelsHash[:],
+		StartsAt: stamp(f.Start), Ref: ref, GroupKey: f.GroupKey, CreatedAt: stamp(at)}); err != nil {
+		return fmt.Errorf("store: insert route fallback: %w", err)
+	}
+	return nil
+}
+
+// MemberFallbacks lists the fallback placements at ref of the incident's members, by start.
+func (t *OrgTx) MemberFallbacks(ctx context.Context, inc uuid.UUID, ref string) ([]RouteFallback, error) {
+	rows, err := t.q.MemberFallbacks(ctx, dbgen.MemberFallbacksParams{OrgID: pgUUID(t.org), IncidentID: pgUUID(inc), Ref: ref})
+	if err != nil {
+		return nil, fmt.Errorf("store: member fallbacks: %w", err)
+	}
+	out := make([]RouteFallback, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, RouteFallback{Rule: uuid.UUID(r.RuleID.Bytes), LabelsHash: hash8(r.LabelsHash), Start: r.StartsAt.Time, GroupKey: r.GroupKey})
+	}
+	return out, nil
+}
+
+// PruneRouteFallbacks deletes the fallback placements recorded before before.
+func (t *OrgTx) PruneRouteFallbacks(ctx context.Context, before time.Time) (int64, error) {
+	n, err := t.q.PruneRouteFallbacks(ctx, dbgen.PruneRouteFallbacksParams{OrgID: pgUUID(t.org), Before: stamp(before)})
+	if err != nil {
+		return 0, fmt.Errorf("store: prune route fallbacks: %w", err)
+	}
+	return n, nil
+}
+
+// IncidentNumber is the organisation's incident's number (false: no such incident in the
+// organisation).
+func (t *OrgTx) IncidentNumber(ctx context.Context, inc uuid.UUID) (int64, bool, error) {
+	rows, err := t.q.IncidentNumber(ctx, dbgen.IncidentNumberParams{OrgID: pgUUID(t.org), ID: pgUUID(inc)})
+	if err != nil {
+		return 0, false, fmt.Errorf("store: incident number: %w", err)
+	}
+	if len(rows) == 0 {
+		return 0, false, nil
+	}
+	return rows[0], true, nil
 }

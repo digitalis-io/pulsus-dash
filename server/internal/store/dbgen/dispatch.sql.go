@@ -416,6 +416,37 @@ func (q *Queries) EpisodesByKeys(ctx context.Context, arg EpisodesByKeysParams) 
 	return items, nil
 }
 
+const firstVisibleAbove = `-- name: FirstVisibleAbove :many
+SELECT coalesce(visible_at, created_at)::timestamptz AS visible FROM alert_events
+WHERE org_id = $1 AND consumed_at IS NULL AND id > $2::bigint ORDER BY id LIMIT 1
+`
+
+type FirstVisibleAboveParams struct {
+	OrgID pgtype.UUID
+	G     int64
+}
+
+// FirstVisibleAbove is the visibility of the first unconsumed event above g.
+func (q *Queries) FirstVisibleAbove(ctx context.Context, arg FirstVisibleAboveParams) ([]pgtype.Timestamptz, error) {
+	rows, err := q.db.Query(ctx, firstVisibleAbove, arg.OrgID, arg.G)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.Timestamptz
+	for rows.Next() {
+		var visible pgtype.Timestamptz
+		if err := rows.Scan(&visible); err != nil {
+			return nil, err
+		}
+		items = append(items, visible)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const groupEpisodes = `-- name: GroupEpisodes :many
 SELECT group_hash, alert_key, starts_at, state, rule_id, labels::text AS labels, ends_at, event_id, origin,
   coalesce(array_to_string(route_ids, ','), '')::text AS route_ids
@@ -472,6 +503,201 @@ func (q *Queries) GroupEpisodes(ctx context.Context, arg GroupEpisodesParams) ([
 	return items, nil
 }
 
+const grouperGate = `-- name: GrouperGate :many
+
+SELECT s.after_id,
+  coalesce((SELECT min(p.event_id) FROM incident_grouper_pending p WHERE p.org_id = $1), 0)::bigint AS min_pending,
+  (s.failed_at IS NOT NULL)::boolean AS failed, s.gap_until
+FROM incident_grouper_state s WHERE s.org_id = $1
+`
+
+type GrouperGateRow struct {
+	AfterID    int64
+	MinPending int64
+	Failed     bool
+	GapUntil   pgtype.Timestamptz
+}
+
+// Incident routing (#694 §3.4). Every statement runs in the dispatcher's organisation-bound,
+// fenced ingest or flush transaction.
+// GrouperGate is the grouper's progress the ingest gate needs: its cursor, its lowest held event
+// (0: none), whether it failed, and its gap; no row: the grouper never visited.
+func (q *Queries) GrouperGate(ctx context.Context, orgID pgtype.UUID) ([]GrouperGateRow, error) {
+	rows, err := q.db.Query(ctx, grouperGate, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GrouperGateRow
+	for rows.Next() {
+		var i GrouperGateRow
+		if err := rows.Scan(
+			&i.AfterID,
+			&i.MinPending,
+			&i.Failed,
+			&i.GapUntil,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const incidentNumber = `-- name: IncidentNumber :many
+SELECT number FROM incidents WHERE org_id = $1 AND id = $2
+`
+
+type IncidentNumberParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+func (q *Queries) IncidentNumber(ctx context.Context, arg IncidentNumberParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, incidentNumber, arg.OrgID, arg.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var number int64
+		if err := rows.Scan(&number); err != nil {
+			return nil, err
+		}
+		items = append(items, number)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const incidentRoute = `-- name: IncidentRoute :many
+SELECT group_key FROM incident_routes WHERE org_id = $1 AND incident_id = $2 AND ref = $3
+`
+
+type IncidentRouteParams struct {
+	OrgID      pgtype.UUID
+	IncidentID pgtype.UUID
+	Ref        string
+}
+
+func (q *Queries) IncidentRoute(ctx context.Context, arg IncidentRouteParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, incidentRoute, arg.OrgID, arg.IncidentID, arg.Ref)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var group_key string
+		if err := rows.Scan(&group_key); err != nil {
+			return nil, err
+		}
+		items = append(items, group_key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const incidentsAt = `-- name: IncidentsAt :many
+SELECT k.rule_id::uuid AS rule_id, k.labels_hash::bytea AS labels_hash, k.at::timestamptz AS at, t.at AS stamp_at, t.incident_id,
+  coalesce(t.to_state, '')::text AS to_state, i.incident_id AS current
+FROM ROWS FROM (
+    unnest($1::uuid[]),
+    unnest($2::bytea[]),
+    unnest($3::timestamptz[])) AS k(rule_id, labels_hash, at)
+LEFT JOIN LATERAL (SELECT x.at, x.incident_id, x.to_state FROM alert_transitions x
+  WHERE x.org_id = $4 AND x.rule_id = k.rule_id AND x.labels_hash = k.labels_hash AND x.at <= k.at
+    AND x.kind = 'state' AND x.incident_id IS NOT NULL ORDER BY x.at DESC LIMIT 1) t ON true
+LEFT JOIN alert_instances i ON i.org_id = $4 AND i.rule_id = k.rule_id AND i.labels_hash = k.labels_hash
+`
+
+type IncidentsAtParams struct {
+	RuleIds      []pgtype.UUID
+	LabelsHashes [][]byte
+	Ats          []pgtype.Timestamptz
+	OrgID        pgtype.UUID
+}
+
+type IncidentsAtRow struct {
+	RuleID     pgtype.UUID
+	LabelsHash []byte
+	At         pgtype.Timestamptz
+	StampAt    pgtype.Timestamptz
+	IncidentID pgtype.UUID
+	ToState    string
+	Current    pgtype.UUID
+}
+
+// IncidentsAt is, per (rule, hash, start), the newest stamped state transition at or before start
+// (its time, incident and state) and the instance's current incident.
+func (q *Queries) IncidentsAt(ctx context.Context, arg IncidentsAtParams) ([]IncidentsAtRow, error) {
+	rows, err := q.db.Query(ctx, incidentsAt,
+		arg.RuleIds,
+		arg.LabelsHashes,
+		arg.Ats,
+		arg.OrgID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []IncidentsAtRow
+	for rows.Next() {
+		var i IncidentsAtRow
+		if err := rows.Scan(
+			&i.RuleID,
+			&i.LabelsHash,
+			&i.At,
+			&i.StampAt,
+			&i.IncidentID,
+			&i.ToState,
+			&i.Current,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const insertIncidentRoute = `-- name: InsertIncidentRoute :exec
+INSERT INTO incident_routes (org_id, incident_id, ref, group_key, created_at, fencing)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (org_id, incident_id, ref) DO NOTHING
+`
+
+type InsertIncidentRouteParams struct {
+	OrgID      pgtype.UUID
+	IncidentID pgtype.UUID
+	Ref        string
+	GroupKey   string
+	CreatedAt  pgtype.Timestamptz
+	Fencing    int64
+}
+
+func (q *Queries) InsertIncidentRoute(ctx context.Context, arg InsertIncidentRouteParams) error {
+	_, err := q.db.Exec(ctx, insertIncidentRoute,
+		arg.OrgID,
+		arg.IncidentID,
+		arg.Ref,
+		arg.GroupKey,
+		arg.CreatedAt,
+		arg.Fencing,
+	)
+	return err
+}
+
 const insertNflog = `-- name: InsertNflog :one
 INSERT INTO nflog (org_id, lineage_id, seq, idem_key, route_id, group_key, firing, resolved, firing_set_hash,
   resolved_set_hash, reason, jobs, window_start, sent_at, fence)
@@ -521,6 +747,35 @@ func (q *Queries) InsertNflog(ctx context.Context, arg InsertNflogParams) (int32
 	var inserted int32
 	err := row.Scan(&inserted)
 	return inserted, err
+}
+
+const insertRouteFallback = `-- name: InsertRouteFallback :exec
+INSERT INTO incident_route_fallbacks (org_id, rule_id, labels_hash, starts_at, ref, group_key, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (org_id, rule_id, labels_hash, starts_at, ref) DO NOTHING
+`
+
+type InsertRouteFallbackParams struct {
+	OrgID      pgtype.UUID
+	RuleID     pgtype.UUID
+	LabelsHash []byte
+	StartsAt   pgtype.Timestamptz
+	Ref        string
+	GroupKey   string
+	CreatedAt  pgtype.Timestamptz
+}
+
+func (q *Queries) InsertRouteFallback(ctx context.Context, arg InsertRouteFallbackParams) error {
+	_, err := q.db.Exec(ctx, insertRouteFallback,
+		arg.OrgID,
+		arg.RuleID,
+		arg.LabelsHash,
+		arg.StartsAt,
+		arg.Ref,
+		arg.GroupKey,
+		arg.CreatedAt,
+	)
+	return err
 }
 
 const lastNflog = `-- name: LastNflog :one
@@ -669,6 +924,52 @@ func (q *Queries) MarkGrouperFailed(ctx context.Context, arg MarkGrouperFailedPa
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const memberFallbacks = `-- name: MemberFallbacks :many
+SELECT f.rule_id, f.labels_hash, f.starts_at, f.group_key FROM incident_route_fallbacks f
+JOIN incident_alerts a ON a.org_id = f.org_id AND a.rule_id = f.rule_id AND a.labels_hash = f.labels_hash
+WHERE f.org_id = $1 AND a.org_id = $1 AND a.incident_id = $2 AND f.ref = $3
+ORDER BY f.starts_at, f.rule_id, f.labels_hash
+`
+
+type MemberFallbacksParams struct {
+	OrgID      pgtype.UUID
+	IncidentID pgtype.UUID
+	Ref        string
+}
+
+type MemberFallbacksRow struct {
+	RuleID     pgtype.UUID
+	LabelsHash []byte
+	StartsAt   pgtype.Timestamptz
+	GroupKey   string
+}
+
+// MemberFallbacks is the fallback placements at ref of the members of an incident, by start.
+func (q *Queries) MemberFallbacks(ctx context.Context, arg MemberFallbacksParams) ([]MemberFallbacksRow, error) {
+	rows, err := q.db.Query(ctx, memberFallbacks, arg.OrgID, arg.IncidentID, arg.Ref)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MemberFallbacksRow
+	for rows.Next() {
+		var i MemberFallbacksRow
+		if err := rows.Scan(
+			&i.RuleID,
+			&i.LabelsHash,
+			&i.StartsAt,
+			&i.GroupKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const openLineage = `-- name: OpenLineage :one
@@ -1090,6 +1391,23 @@ type PrunePauseSpansParams struct {
 // whose first deadline falls inside the span).
 func (q *Queries) PrunePauseSpans(ctx context.Context, arg PrunePauseSpansParams) (int64, error) {
 	result, err := q.db.Exec(ctx, prunePauseSpans, arg.OrgID, arg.KeepS)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const pruneRouteFallbacks = `-- name: PruneRouteFallbacks :execrows
+DELETE FROM incident_route_fallbacks WHERE org_id = $1 AND created_at < $2
+`
+
+type PruneRouteFallbacksParams struct {
+	OrgID  pgtype.UUID
+	Before pgtype.Timestamptz
+}
+
+func (q *Queries) PruneRouteFallbacks(ctx context.Context, arg PruneRouteFallbacksParams) (int64, error) {
+	result, err := q.db.Exec(ctx, pruneRouteFallbacks, arg.OrgID, arg.Before)
 	if err != nil {
 		return 0, err
 	}
