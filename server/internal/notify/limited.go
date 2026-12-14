@@ -103,7 +103,8 @@ func (r *job) lookupHost(ctx context.Context, tx *store.OrgTx) error {
 }
 
 // repairHost derives the destination host in the secrets' snapshot (§4.6): email from its
-// settings; a URL integration through a second use of its url secret. A host that cannot be read
+// settings; a URL integration through a second use of its URL secret (HostKey: url, or the push
+// endpoint). A host that cannot be read
 // fails the job (invalid integration settings); an unusable secret fails it as any send would.
 func (r *job) repairHost(ctx context.Context, tx *store.OrgTx, permanent, retry *string) error {
 	if !r.hostRepair {
@@ -122,11 +123,12 @@ func (r *job) repairHost(ctx context.Context, tx *store.OrgTx, permanent, retry 
 			return errStop
 		}
 	}
-	ref, hasURL := refs["url"]
+	key := HostKey(r.nt)
+	ref, hasURL := refs[key]
 	if !hasURL {
 		r.host = hf.HostOf(r.integ.Settings, nil)
 	} else {
-		p, err := r.w.o.Secrets.GetForUse(ctx, tx, ref, secrets.Owner{Table: "contact_points", ID: r.cp.ID, Field: r.integ.UID + ".url"})
+		p, err := r.w.o.Secrets.GetForUse(ctx, tx, ref, secrets.Owner{Table: "contact_points", ID: r.cp.ID, Field: r.integ.UID + "." + key})
 		switch {
 		case errors.Is(err, secrets.ErrNotFound), errors.Is(err, secrets.ErrBinding), errors.Is(err, secrets.ErrDisabled),
 			errors.Is(err, secrets.ErrKEKUnavailable):
@@ -139,7 +141,7 @@ func (r *job) repairHost(ctx context.Context, tx *store.OrgTx, permanent, retry 
 			return err
 		}
 		if err := secrets.UseAll([]secrets.Plain{p}, func(bs [][]byte) error {
-			r.host = hf.HostOf(r.integ.Settings, map[string][]byte{"url": bs[0]})
+			r.host = hf.HostOf(r.integ.Settings, map[string][]byte{key: bs[0]})
 			return nil
 		}); err != nil {
 			*permanent = msgSecret
@@ -226,7 +228,16 @@ func (r *job) renderDigest(ctx context.Context, policy redact.Policy, groupID st
 		ms = append(ms, memberOut{n: m, title: out.Title, text: out.Text, html: out.HTML, fallback: out.Fallback})
 	}
 	single := func() (RenderResult, []Alert, error) {
-		res, sel, o := r.renderSelected(ctx, policy, groupID, d.Members[0])
+		// Member 1 alone is its own notification: its group's id, as its single send would carry
+		// (#662: a push's tag groups one alert group's pushes).
+		gid := groupID
+		if r.groupIDOf != nil {
+			var err error
+			if gid, err = r.groupIDOf(d.Members[0].GroupKey); err != nil {
+				return RenderResult{}, nil, &errSingle{renderFailed}
+			}
+		}
+		res, sel, o := r.renderSelected(ctx, policy, gid, d.Members[0])
 		if o != renderOK {
 			return RenderResult{}, nil, &errSingle{o}
 		}

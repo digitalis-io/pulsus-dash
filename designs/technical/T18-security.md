@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.18-rc · 2026-12-09 |
+| **Version** | 1.19-rc · 2026-12-14 |
 | **Milestone** | M-UI1 (headers, CSP, sanitiser) → M-UI4 (secrets, egress guard, action framework v1, AI guardrails) → M-UI6 (sessions with authentication (D12), sandboxed WASM modules, compliance) |
 | **Related ADRs** | [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md), [ADR-0042](../adr/0042-app-worker-policy.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001 and ADR-0002), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T18-security.md (not tracked) |
@@ -498,6 +498,14 @@ decrypt.
   older than 90 days is retired by the next write. Without a KEK the store is disabled: a set
   answers 503 `secret_store_unconfigured`. KMS providers, external references and KEK re-wrap
   come later (#603).
+- **Organisation-owned VAPID key (#662).** The push integration's VAPID key pair is a secret owned
+  by the organisation's row (`{orgs, <org>, alerting.push.vapid}`): the hex of a P-256 scalar,
+  sealed under the organisation's DEK with the AAD of that owner, so no other organisation's
+  binding can read or open it. It is created on first use (`CreateIfAbsent`, one value and one
+  `secret.create` audit across replicas) and opened only inside a send's `UseAll` or to derive the
+  public key the key route serves. It is not rotated in v1. The push subscription's endpoint and
+  keys are ordinary integration secrets; the message is encrypted per attempt, so the stored body
+  holds no secret.
 
 - **KEK providers:** AWS KMS, GCP Cloud KMS, Azure Key Vault, HashiCorp Vault Transit, or a **local
   KEK file** (air-gapped, mounted from a Kubernetes Secret, 0400). Unwrapped DEKs are cached in
@@ -862,6 +870,7 @@ See §4. The data-scope design is in T10 (draft); tenant isolation in Postgres i
 | 1.16-rc | 2026-12-03 | #604: T18-024 as built for notifications: one versioned policy per organisation over a non-removable floor (keys, secret, card, IBAN, e-mail), tenants only add (keys, phone on, ip off, capped RE2 rules), merged spans and masks, the version read per render, fail closed; permission `redaction.write` (Admin) for #391 |
 | 1.17-rc | 2026-12-04 | #574: §0 and T18-021 egress `Dial` and `TLSConfig` for SMTP relays under the same policy, `egress.allow_plain_smtp`, the `egress-dial` lint; T18-030 the `smtp_reply` class, receiver reasons from a closed list, the bounded SMTP reply reader keeping codes only |
 | 1.18-rc | 2026-12-09 | #641: permission `retention.write` (Admin) for the retention class routes, for #391 to provide |
+| 1.19-rc | 2026-12-14 | #662: §4.8 the organisation-owned VAPID key of the push integration |
 
 **Changes versus the draft:**
 1. **Execution identity (ALR-080, SCN-021).** The draft said actions execute with the action's

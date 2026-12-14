@@ -38,6 +38,8 @@ type Options struct {
 	Rand func() float64
 	// HostLimits are alerting.delivery.host_limits (#633): the send log's destination host limits.
 	HostLimits map[string]RateLimit
+	// Now is the worker's clock for a render's RenderInput.At and DeliveryCtx.Now (nil = time.Now).
+	Now func() time.Time
 
 	hooks        hooks
 	pauseRecheck time.Duration // how long a paused rule's job is deferred (tests; 0 = 30 s)
@@ -59,6 +61,7 @@ const (
 	hookBeforeSend                   // inside the send's UseAll, immediately before the strict-expiry check and the notifier call (#645)
 	hookLimits                       // inside the mark transaction, after LimitsActive read the activation row (#633)
 	hookBuckets                      // inside the mark transaction, before the send log's buckets are read (#633)
+	hookBeforeSeq                    // inside the mark transaction of a GoneTracker's job, before its send sequence is taken (#662)
 )
 
 // HookInfo describes the run at a hook point.

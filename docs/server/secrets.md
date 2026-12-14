@@ -64,6 +64,15 @@ JSON, for system-owned secrets such as an organisation's delivery
 [group key](webhook.md#the-body) (owner `orgs`, field `notify.group-key`). Its row keeps no
 `last4` (`NULL`), so no part of a key is stored in clear; user secrets keep `last4` as above.
 
+**Organisation secrets created on first use.** `notify.EnsureOrgSecret` (and `EnsureOrgSecretTx`
+inside a caller's transaction) makes sure an organisation-owned slot holds a value, using
+`Store.CreateIfAbsent`. That insert is `ON CONFLICT DO NOTHING`, so replicas racing on first use
+keep one value, and only the winner appends `secret.create`. The row keeps no `last4`.
+`CreateIfAbsent` refuses to run after the transaction has appended an audit event
+(`ErrLockOrder`). The slots created this way are the history routes' instance key
+(`alerting.instance-key`, through `EnsureOrgKey`) and the push integration's VAPID key
+(`alerting.push.vapid`: the hex of a P-256 scalar, [push](push.md#the-vapid-key), #662).
+
 Invalid input is an `*InputError` whose `Error()` is `secrets: invalid input (<key>)` and never
 carries the value:
 

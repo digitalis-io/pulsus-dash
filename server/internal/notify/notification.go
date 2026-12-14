@@ -30,7 +30,9 @@ type RenderedNotification struct {
 	Notification
 	Title, Body string
 	// HTML is the email kind's HTML fragment (#573's RenderOutput.HTML), "" for other kinds.
-	HTML      string
+	HTML string
+	// Push is the push output (#630's RenderOutput.Push) of a PushComposer's render, else "".
+	Push      string
 	GroupID   string
 	Fallback  string
 	Truncated int
@@ -66,6 +68,21 @@ type SessionRenderer interface {
 // secret's host; email: the relay host); "" when it cannot be read.
 type HostOf interface {
 	HostOf(settings json.RawMessage, secrets map[string][]byte) string
+}
+
+// HostSecret is an optional Notifier method (#662): the secret key whose value is the URL of
+// the destination host, which HostOf reads under that key. Without it the key is "url" (webhook
+// and Slack); the push kind's is its endpoint.
+type HostSecret interface {
+	HostSecretKey() string
+}
+
+// HostKey is the secret key of nt's destination URL (HostSecret, else "url").
+func HostKey(nt Notifier) string {
+	if h, ok := nt.(HostSecret); ok {
+		return h.HostSecretKey()
+	}
+	return "url"
 }
 
 // AlertSelector is an optional Notifier method: the alerts it would send, in its order, after

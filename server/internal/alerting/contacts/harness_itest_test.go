@@ -35,6 +35,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/push"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/slack"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webhook"
@@ -143,6 +144,7 @@ func newEnv(t *testing.T, c storetest.Cluster, o envOpts) *env {
 			panic(err)
 		}
 		notify.Register(em)
+		notify.Register(push.New(push.Options{PublicURL: "https://dash.example.test"}))
 	})
 	tdb := storetest.NewDB(t, c)
 	seed := func() (core.BootstrapSeed, error) {

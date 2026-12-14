@@ -717,6 +717,15 @@ paths:
       responses:
         '200': { description: The status, content: { application/json: { schema: { $ref: '#/components/schemas/AlertingStatus' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/push/vapid-key:
+    get:
+      operationId: getPushVapidKey
+      tags: [alerting]
+      description: 'The organisation''s VAPID public key (#662, RFC 8292): the applicationServerKey a browser subscribes with before a push integration is saved. The key pair is organisation-owned (secret owner {orgs, <org>, alerting.push.vapid}), created on first use by any replica (one key, one secret.create audit) and not rotated in v1. Privately cacheable for an hour. Hand-written handler; excluded from server generation.'
+      x-permission: alert.contact.read
+      responses:
+        '200': { description: The public key, headers: { Cache-Control: { description: 'private, max-age=3600', schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/PushVapidKey' } } } }
+        '503': { description: 'hint.reason secret_store_unconfigured (no KEK), or the store is unavailable', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/instances:
     get:
       operationId: listAlertInstances
@@ -3353,6 +3362,113 @@ components:
         kind: { type: string, const: slack }
         disabled: { type: boolean }
         settings: { $ref: '#/components/schemas/SlackSettings' }
+    PushVapidKey:
+      type: object
+      additionalProperties: false
+      required: [publicKey]
+      description: The organisation's VAPID public key (#662).
+      properties:
+        publicKey: { type: string, pattern: '^[A-Za-z0-9_-]{87}$', description: 'The 65-byte uncompressed P-256 point, base64url without padding' }
+    PushKeys:
+      type: object
+      additionalProperties: false
+      description: 'A push subscription''s keys as read: both secrets.'
+      properties:
+        p256dh: { $ref: '#/components/schemas/SecretStatus' }
+        auth: { $ref: '#/components/schemas/SecretStatus' }
+    PushKeysWrite:
+      type: object
+      additionalProperties: false
+      description: 'A push subscription''s keys as written: p256dh, the browser''s P-256 public key (base64url without padding, 65 bytes on the curve), and auth, its auth secret (base64url without padding, 16 bytes). An omitted key keeps the stored one on update.'
+      properties:
+        p256dh: { $ref: '#/components/schemas/SecretInput' }
+        auth: { $ref: '#/components/schemas/SecretInput' }
+    PushKeysCreate:
+      type: object
+      additionalProperties: false
+      required: [p256dh, auth]
+      description: A push subscription's keys on create, both required.
+      properties:
+        p256dh: { $ref: '#/components/schemas/SecretInput' }
+        auth: { $ref: '#/components/schemas/SecretInput' }
+    PushSubscription:
+      type: object
+      additionalProperties: false
+      required: [keys]
+      description: 'A browser PushSubscription as read: the endpoint and the keys, all secrets.'
+      properties:
+        endpoint: { $ref: '#/components/schemas/SecretStatus' }
+        keys: { $ref: '#/components/schemas/PushKeys' }
+    PushSubscriptionWrite:
+      type: object
+      additionalProperties: false
+      required: [keys]
+      description: 'A browser PushSubscription on update; an omitted secret keeps the stored one.'
+      properties:
+        endpoint: { $ref: '#/components/schemas/SecretInput' }
+        keys: { $ref: '#/components/schemas/PushKeysWrite' }
+    PushSubscriptionCreate:
+      type: object
+      additionalProperties: false
+      required: [endpoint, keys]
+      description: 'A browser PushSubscription on create: the endpoint (absolute https, or http with egress.allow_http; no user info; at most 2048 bytes) and the keys.'
+      properties:
+        endpoint: { $ref: '#/components/schemas/SecretInput' }
+        keys: { $ref: '#/components/schemas/PushKeysCreate' }
+    PushSettings:
+      type: object
+      additionalProperties: false
+      required: [subscription]
+      description: 'A push integration''s settings as read (#662): the subscription, the TTL in seconds and the urgency.'
+      properties:
+        subscription: { $ref: '#/components/schemas/PushSubscription' }
+        ttlSeconds: { type: integer, minimum: 0, maximum: 2419200 }
+        urgency: { type: string, x-go-type: string, enum: [auto, very-low, low, normal, high] }
+    PushSettingsWrite:
+      type: object
+      additionalProperties: false
+      required: [subscription]
+      description: 'A push integration''s settings on update. Requires server.public_url (contact.push.public_url_required).'
+      properties:
+        subscription: { $ref: '#/components/schemas/PushSubscriptionWrite' }
+        ttlSeconds: { type: integer, minimum: 0, maximum: 2419200, default: 14400, description: 'How long the push service keeps an undelivered message (TTL header); 0 to 28 days' }
+        urgency: { type: string, x-go-type: string, enum: [auto, very-low, low, normal, high], default: auto, description: 'The Urgency header; auto maps test, resolved and the severity' }
+    PushSettingsCreate:
+      type: object
+      additionalProperties: false
+      required: [subscription]
+      description: 'A push integration''s settings on create. Requires server.public_url (contact.push.public_url_required).'
+      properties:
+        subscription: { $ref: '#/components/schemas/PushSubscriptionCreate' }
+        ttlSeconds: { type: integer, minimum: 0, maximum: 2419200, default: 14400 }
+        urgency: { type: string, x-go-type: string, enum: [auto, very-low, low, normal, high], default: auto }
+    PushIntegrationWrite:
+      type: object
+      additionalProperties: false
+      required: [kind, settings]
+      properties:
+        uid: { $ref: '#/components/schemas/IntegrationUid' }
+        kind: { type: string, const: push }
+        disabled: { type: boolean, default: false }
+        settings: { $ref: '#/components/schemas/PushSettingsWrite' }
+    PushIntegrationCreate:
+      type: object
+      additionalProperties: false
+      required: [kind, settings]
+      properties:
+        uid: { $ref: '#/components/schemas/IntegrationUid' }
+        kind: { type: string, const: push }
+        disabled: { type: boolean, default: false }
+        settings: { $ref: '#/components/schemas/PushSettingsCreate' }
+    PushIntegration:
+      type: object
+      additionalProperties: false
+      required: [uid, kind, disabled, settings]
+      properties:
+        uid: { $ref: '#/components/schemas/IntegrationUid' }
+        kind: { type: string, const: push }
+        disabled: { type: boolean }
+        settings: { $ref: '#/components/schemas/PushSettings' }
     EmailAuth:
       type: object
       additionalProperties: false
@@ -3469,30 +3585,35 @@ components:
         - { $ref: '#/components/schemas/WebhookIntegrationWrite' }
         - { $ref: '#/components/schemas/SlackIntegrationWrite' }
         - { $ref: '#/components/schemas/EmailIntegrationWrite' }
+        - { $ref: '#/components/schemas/PushIntegrationWrite' }
       discriminator:
         propertyName: kind
         mapping:
           webhook: '#/components/schemas/WebhookIntegrationWrite'
           slack: '#/components/schemas/SlackIntegrationWrite'
           email: '#/components/schemas/EmailIntegrationWrite'
+          push: '#/components/schemas/PushIntegrationWrite'
     IntegrationCreate:
       description: 'One integration as created, by kind (#574), with its required secrets.'
       oneOf:
         - { $ref: '#/components/schemas/WebhookIntegrationCreate' }
         - { $ref: '#/components/schemas/SlackIntegrationCreate' }
         - { $ref: '#/components/schemas/EmailIntegrationCreate' }
+        - { $ref: '#/components/schemas/PushIntegrationCreate' }
       discriminator:
         propertyName: kind
         mapping:
           webhook: '#/components/schemas/WebhookIntegrationCreate'
           slack: '#/components/schemas/SlackIntegrationCreate'
           email: '#/components/schemas/EmailIntegrationCreate'
+          push: '#/components/schemas/PushIntegrationCreate'
     Integration:
       description: 'One integration as read, by kind (#574); an integration whose kind this server cannot show is UnsupportedIntegration.'
       oneOf:
         - { $ref: '#/components/schemas/WebhookIntegration' }
         - { $ref: '#/components/schemas/SlackIntegration' }
         - { $ref: '#/components/schemas/EmailIntegration' }
+        - { $ref: '#/components/schemas/PushIntegration' }
         - { $ref: '#/components/schemas/UnsupportedIntegration' }
     ContactPointTemplates:
       type: object

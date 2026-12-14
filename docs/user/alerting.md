@@ -633,8 +633,8 @@ action is refused today.
 ## Contact points and notifications
 
 A contact point has a name, one or more integrations (all of them receive every notification):
-a [generic webhook](#the-generic-webhook), [Slack](#slack) or [email](#email), and delivery
-settings. Contact points are managed through the
+a [generic webhook](#the-generic-webhook), [Slack](#slack), [email](#email) or
+[push](#push), and delivery settings. Contact points are managed through the
 [contact points API](../server/contact-points.md) (the editor screen is coming); one of them can be
 the organisation's default, and one its **fallback** ([when alerting itself fails](#when-alerting-itself-fails)).
 
@@ -789,6 +789,42 @@ first message of the same alert group: a group's firing, updates and resolution 
 conversation in your mail client until the group ends. If the relay refuses, the delivery history
 shows its SMTP code (for example 550 for an unknown recipient); a relay on a private address needs
 the operator to open it to your organisation ([details](../server/email.md)).
+
+### Push
+
+The push integration sends a notification to one browser or phone that has the PulsusIX app open
+or installed, through the browser's own push service (Web Push). The app will subscribe a device
+for you and save the integration (epic #16). Until then, an integration is created through the
+[contact points API](../server/contact-points.md) with a browser's push subscription. The browser
+subscribes with the organisation's key from `GET /api/dash/v1/alerting/push/vapid-key`, and the
+endpoint and keys it returns are stored as secrets:
+
+```json
+{"uid": "phone", "kind": "push", "settings": {
+  "subscription": {"endpoint": {"value": "https://push.example.test/…"},
+                   "keys": {"p256dh": {"value": "BCVx…"}, "auth": {"value": "BTBZ…"}}},
+  "ttlSeconds": 14400, "urgency": "auto"}}
+```
+
+- **What it shows.** The one-line [push message](#push-notifications) and its link into the
+  Alert Lens; tapping it opens the alert. Pushes of one alert group share a tag, so a device can
+  group them. A digest of held notifications arrives as one push per notification.
+- **`ttlSeconds`** (default 4 hours, up to 28 days) is how long the push service keeps a
+  notification for a device that is offline. After that it is dropped, unseen. Each notification
+  is kept separately: an offline phone that comes back gets the firing and the resolution, not just
+  the last one.
+- **`urgency`.** `auto` (the default) asks for `high` for SEV1 and SEV2, `low` for SEV4 and for
+  resolved notifications, and `normal` otherwise and for test sends. A phone in battery saving may
+  hold `low` and `very-low` pushes until it wakes. Set `very-low`, `low`, `normal` or `high` to
+  use one urgency for everything.
+- **When the device unsubscribes.** If the browser was unsubscribed or the app removed, the push
+  service answers that the subscription is gone. That notification fails without a retry, and
+  later notifications to the same subscription fail at once with `push subscription gone`, so the
+  contact point shows as failing. A test send still tries. Subscribe the device again and save
+  the integration with the new subscription to resume.
+- The server needs `server.public_url` set (the link and the push key's contact). Without it the
+  integration is refused with `contact.push.public_url_required` ([operating
+  push](../operations/alerting.md#push-notifications); [details](../server/push.md)).
 
 **Kinds.** An integration keeps its kind: to change a Slack integration to email, remove it and add
 a new one.
@@ -968,9 +1004,8 @@ The full list is in [templates](../server/templates.md#the-language). For exampl
 ### Push notifications
 
 A push to a phone or a browser has room for one short line, so its message is composed for you
-(there is no push template). The push integration itself is coming
-([#662](https://github.com/digitalis-io/pulsus-dash/issues/662)); the message and its link are
-ready, and the template preview shows the push of the sample notification (`outputs.push`).
+(there is no push template). The [push integration](#push) sends it; the template preview shows
+the push of the sample notification (`outputs.push`).
 
 A push is at most **178 characters**:
 
@@ -1419,7 +1454,8 @@ here.
 | Notification templates: defaults with the RCA card, contact point title and text overrides, preview | available ([notification templates](#notification-templates)) |
 | A shared template library and the preview of a rule with a past firing | coming, [#628](https://github.com/digitalis-io/pulsus-dash/issues/628) |
 | Push message and its compact Alert Lens link (shown in the template preview) | available ([push notifications](#push-notifications)) |
-| Push notifications to phones and browsers (Web Push) | coming, [#662](https://github.com/digitalis-io/pulsus-dash/issues/662) |
+| Push notifications to phones and browsers (Web Push delivery, through the API) | available ([push](#push)) |
+| The app's push subscription screen and service worker, ack from a push | coming, epic [#16](https://github.com/digitalis-io/pulsus-dash/issues/16) |
 | Slack (incoming webhook) and email (SMTP relay) integrations | available ([Slack](#slack), [email](#email)) |
 | Per-receiver rate limits, host limits and the email digest | available ([rate limits and digests](#rate-limits-and-digests)) |
 | The Slack app (threads, buttons) | designed (ALR-057), not yet scheduled |

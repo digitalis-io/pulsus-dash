@@ -1,7 +1,7 @@
 # Contact points API
 
 A contact point is a named list of integrations (the [generic webhook](webhook.md),
-[Slack](slack.md) and [email](email.md), #574) and its delivery settings. This page covers the store and its REST routes under
+[Slack](slack.md) and [email](email.md), #574, and [push](push.md), #662) and its delivery settings. This page covers the store and its REST routes under
 `/api/dash/v1/alerting/contact-points` (#600): how secrets are written and read, the body rules,
 optimistic concurrency, deletion, audit, and the test send of one integration through the
 [delivery engine](alert-delivery.md). The [user guide](../user/alerting.md#contact-points-and-notifications)
@@ -33,6 +33,7 @@ which holds every permission. The routes declare `x-permission` for when permiss
 | `DELETE /{uid}` | `alert.contact.write` | 204 |
 | `POST /{uid}/integrations/{integration}/test` | `alert.contact.write` | 200 `ContactPointTestResult` |
 | `POST /api/dash/v1/alerting/templates/preview` (#573) | `alert.contact.write` | 200 `TemplatePreview` ([templates](templates.md#the-preview-route)) |
+| `GET /api/dash/v1/alerting/push/vapid-key` (#662) | `alert.contact.read` | 200 `PushVapidKey`: the organisation's VAPID public key a browser subscribes with ([push](push.md#the-vapid-key)) |
 
 Contact points belong to the organisation (T11-002); every statement runs in an
 organisation-bound transaction under RLS (T11-003), so another organisation's uid answers 404.
@@ -127,13 +128,13 @@ its OpenAPI response schema.
 | `/templates/title`, `/templates/text` | absent, `null` or 1 to 16 384 bytes; then the template check below | `contact.templates.<member>.invalid` |
 | `/integrations` | required, at most 20 | `contact.integrations.invalid` |
 | `/integrations/<i>/uid` | `^[a-z0-9][a-z0-9-]{0,19}$`, unique; absent: 8 random `[0-9a-z]` | `contact.integrations.uid.invalid` |
-| `/integrations/<i>/kind` | a registered kind (`webhook`, `slack`, `email`) | `contact.integrations.kind.invalid` |
+| `/integrations/<i>/kind` | a registered kind (`webhook`, `slack`, `email`, `push`) | `contact.integrations.kind.invalid` |
 | `/integrations/<i>/kind` | the stored kind of the uid, when the uid is stored ([kinds](#kinds)) | `contact.integrations.kind.immutable` |
 | `/integrations/<i>/settings/auth/password` | email: a kept password needs the relay identity it was set for ([email](email.md#settings)) | `contact.secret.rebind_required` |
 | `/integrations/<i>/settings` | an object | `contact.settings.invalid` |
 | a slot | a valid `SecretInput` | `secret.invalid_form`, `secret.empty`, `secret.too_long`, `secret.not_utf8`, `secret.value.nul` |
 | a secret form outside the slots | refused | `secret.inactive` |
-| any setting | the notifier's validation of the resolved settings | its key, for example `contact.url.invalid` ([webhook](webhook.md#settings), [Slack](slack.md#settings), [email](email.md#settings) settings) |
+| any setting | the notifier's validation of the resolved settings | its key, for example `contact.url.invalid` ([webhook](webhook.md#settings), [Slack](slack.md#settings), [email](email.md#settings), [push](push.md#settings) settings; push also needs `server.public_url`: `contact.push.public_url_required` at the settings) |
 | `/version`, `/etag`, `/createdAt`, `/updatedAt`, `/health`, `/limitsState` | integer, string, RFC 3339, object, string; ignored (a read view is a valid write body) | `contact.<name>.invalid` |
 
 Validation runs before anything is sealed: a refused body writes no row, secret, data key or audit
@@ -142,8 +143,8 @@ event.
 ### Kinds
 
 In OpenAPI, `IntegrationWrite`, `IntegrationCreate` and `Integration` are a `oneOf` over the kinds,
-discriminated by `kind` (#574): `WebhookIntegration*`, `SlackIntegration*` and
-`EmailIntegration*`, each closed with its own settings schema, and on read `UnsupportedIntegration`
+discriminated by `kind` (#574): `WebhookIntegration*`, `SlackIntegration*`,
+`EmailIntegration*` and `PushIntegration*` (#662), each closed with its own settings schema, and on read `UnsupportedIntegration`
 (`unsupported: true`, no settings) for a stored kind this server cannot show. A URL-only webhook
 and a Slack integration have alike settings; the `kind` constant keeps every body on exactly one
 branch.

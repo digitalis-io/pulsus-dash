@@ -50,6 +50,10 @@ type Hook struct {
 	// when set, is stored in the secret store and referenced as auth.password (#574).
 	Email        map[string]any
 	SMTPPassword string
+	// P256DH and Auth are a push integration's subscription keys (kind "push", #662): with URL as
+	// the endpoint, the three secrets endpoint, p256dh and auth (base64url as a browser gives them).
+	P256DH string
+	Auth   string
 }
 
 // ContactPoint is a test contact point with one integration (uid "hook"). Default makes it the
@@ -101,7 +105,13 @@ func SeedContactPoint(t testing.TB, db *store.Db, s *secrets.Store, org core.Org
 		h.Kind = "webhook"
 	}
 	inputs := map[string]secrets.Input{}
-	if h.Kind != "email" {
+	switch h.Kind {
+	case "email":
+	case "push":
+		inputs["hook.endpoint"] = secretInput(t, h.URL)
+		inputs["hook.p256dh"] = secretInput(t, h.P256DH)
+		inputs["hook.auth"] = secretInput(t, h.Auth)
+	default:
 		inputs["hook.url"] = secretInput(t, h.URL)
 	}
 	if h.SMTPPassword != "" {
@@ -165,6 +175,10 @@ func SeedContactPoint(t testing.TB, db *store.Db, s *secrets.Store, org core.Org
 				settings["auth"] = auth
 			}
 		}
+		if h.Kind == "push" {
+			settings = map[string]any{"subscription": map[string]any{"endpoint": ref("endpoint"),
+				"keys": map[string]any{"p256dh": ref("p256dh"), "auth": ref("auth")}}}
+		}
 		integ, _ := json.Marshal([]map[string]any{{"uid": "hook", "kind": h.Kind, "disabled": h.Disabled, "settings": settings}})
 		delivery, _ := json.Marshal(map[string]any{"retries": cp.Retries, "timeoutSeconds": cp.TimeoutSeconds, "sendResolved": !cp.NoSendResolved})
 		now := time.Now().UTC()
@@ -179,6 +193,20 @@ func SeedContactPoint(t testing.TB, db *store.Db, s *secrets.Store, org core.Org
 		t.Fatalf("seed contact point: %v", err)
 	}
 	return id
+}
+
+// ReplaceSecret writes value into the contact point's secret field (an owner field such as
+// "hook.endpoint") as a save does: the row keeps its ref and gets a new rotated_at (#662).
+func ReplaceSecret(t testing.TB, db *store.Db, s *secrets.Store, org core.OrgID, cp uuid.UUID, field, value string) {
+	t.Helper()
+	err := db.Tx(ctx(t), org, func(c context.Context, tx *store.OrgTx) error {
+		_, err := s.ApplyAll(c, tx, core.LocalActor(), secrets.OwnerRow{Table: "contact_points", ID: cp},
+			map[string]secrets.Input{field: secretInput(t, value)})
+		return err
+	})
+	if err != nil {
+		t.Fatalf("replace secret: %v", err)
+	}
 }
 
 // Job is a test job. Zero values: kind notification, integration kind webhook, 6 attempts, 10 s

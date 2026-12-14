@@ -33,6 +33,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/push"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/slack"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webhook"
@@ -109,6 +110,7 @@ func registerAll() {
 		panic(err)
 	}
 	notify.Register(em)
+	notify.Register(push.New(push.Options{AllowHTTP: true, PublicURL: "https://dash.example.test"}))
 }
 
 // newEnvAt is newEnv with the migrations of fsys (nil: this binary's).
@@ -200,6 +202,7 @@ type wopts struct {
 	pauseRecheck time.Duration // 0 = the worker's default
 	poll         time.Duration // 0 = 200 ms
 	hostLimits   map[string]notify.RateLimit
+	now          func() time.Time // nil = time.Now
 }
 
 // running is a started worker; kill stops its claiming at once (a crash), stop shuts it down.
@@ -240,7 +243,7 @@ func (e *env) start(t *testing.T, o wopts) *running {
 		o.poll = 200 * time.Millisecond
 	}
 	opts := notify.Options{DB: db, Secrets: e.sec, Egress: e.eg, Redaction: o.redaction, Templates: templates.New(), Workers: o.workers, Poll: o.poll,
-		PublicURL: o.publicURL, Version: "1.0.0-test", Logger: e.logger, Registerer: reg, Rand: func() float64 { return 0 }, HostLimits: o.hostLimits}
+		PublicURL: o.publicURL, Version: "1.0.0-test", Logger: e.logger, Registerer: reg, Rand: func() float64 { return 0 }, HostLimits: o.hostLimits, Now: o.now}
 	notify.SetHooks(&opts, o.at, o.finalised)
 	if o.pauseRecheck > 0 {
 		notify.SetPauseRecheck(&opts, o.pauseRecheck)

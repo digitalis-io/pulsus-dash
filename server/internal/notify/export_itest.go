@@ -24,6 +24,7 @@ const (
 	HookBeforeSend  = hookBeforeSend
 	HookLimits      = hookLimits
 	HookBuckets     = hookBuckets
+	HookBeforeSeq   = hookBeforeSeq
 )
 
 // SetHooks installs the test hooks on o.

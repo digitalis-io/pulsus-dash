@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ci:go-lint depguard self-test (T05-002): each fixture uses a package outside the directory its
 # depguard or forbidigo rule allows, so the lint must fail with that rule's message (T11-023,
-# T06-001, T06-005, plan #62 §4.9; the language-module isolation of T06-028, plan #116 §3.6; arrow-go only in internal/arrowwire, plan #68 B1; no goroutine dumps in internal/secrets and internal/notify, plans #571 §4.7 and #572 §3.3; the template sandbox, #573 §3.1; the push link codec a leaf, #630). The lint runs on a copy of server/ in a temporary directory;
+# T06-001, T06-005, plan #62 §4.9; the language-module isolation of T06-028, plan #116 §3.6; arrow-go only in internal/arrowwire, plan #68 B1; no goroutine dumps in internal/secrets and internal/notify, plans #571 §4.7 and #572 §3.3; the template sandbox, #573 §3.1; the push link codec a leaf, #630; the Web Push crypto a leaf, #662). The lint runs on a copy of server/ in a temporary directory;
 # the checkout is never written.
 #
 # Usage: check-depguard-fixture.sh   (from any directory inside the repository)
@@ -46,6 +46,7 @@ check stackInSecrets stack_in_secrets.go.txt secrets-stack "secrets-stack: no de
 check stackInNotify stack_in_notify.go.txt secrets-stack "secrets-stack: no debug.Stack in a secret-using path; use secrets.Frames() (T18-030)" notify
 check osInGotmpl os_in_gotmpl.go.txt gotmpl-sandbox "gotmpl-sandbox: the template executor reads no file, process or environment (#573, T16-019)" gotmpl
 check coreInPushlink core_in_pushlink.go.txt pushlink-leaf "pushlink-leaf: the push link codec imports only the standard library (#630)" notify/pushlink
+check coreInWebpush core_in_webpush.go.txt webpush-leaf "webpush-leaf: the Web Push crypto imports only the standard library (#662)" notify/webpush
 
 if [ "$(git -C "$ROOT" status --porcelain)" != "$before" ]; then
   echo "the depguard self-test changed the checkout"

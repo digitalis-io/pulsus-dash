@@ -664,6 +664,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/alerting/push/vapid-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The organisation's VAPID public key (#662, RFC 8292): the applicationServerKey a browser subscribes with before a push integration is saved. The key pair is organisation-owned (secret owner {orgs, <org>, alerting.push.vapid}), created on first use by any replica (one key, one secret.create audit) and not rotated in v1. Privately cacheable for an hour. Hand-written handler; excluded from server generation. */
+        get: operations["getPushVapidKey"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/alerting/instances": {
         parameters: {
             query?: never;
@@ -3314,6 +3331,103 @@ export interface components {
             disabled: boolean;
             settings: components["schemas"]["SlackSettings"];
         };
+        /** @description The organisation's VAPID public key (#662). */
+        PushVapidKey: {
+            /** @description The 65-byte uncompressed P-256 point, base64url without padding */
+            publicKey: string;
+        };
+        /** @description A push subscription's keys as read: both secrets. */
+        PushKeys: {
+            p256dh?: components["schemas"]["SecretStatus"];
+            auth?: components["schemas"]["SecretStatus"];
+        };
+        /** @description A push subscription's keys as written: p256dh, the browser's P-256 public key (base64url without padding, 65 bytes on the curve), and auth, its auth secret (base64url without padding, 16 bytes). An omitted key keeps the stored one on update. */
+        PushKeysWrite: {
+            p256dh?: components["schemas"]["SecretInput"];
+            auth?: components["schemas"]["SecretInput"];
+        };
+        /** @description A push subscription's keys on create, both required. */
+        PushKeysCreate: {
+            p256dh: components["schemas"]["SecretInput"];
+            auth: components["schemas"]["SecretInput"];
+        };
+        /** @description A browser PushSubscription as read: the endpoint and the keys, all secrets. */
+        PushSubscription: {
+            endpoint?: components["schemas"]["SecretStatus"];
+            keys: components["schemas"]["PushKeys"];
+        };
+        /** @description A browser PushSubscription on update; an omitted secret keeps the stored one. */
+        PushSubscriptionWrite: {
+            endpoint?: components["schemas"]["SecretInput"];
+            keys: components["schemas"]["PushKeysWrite"];
+        };
+        /** @description A browser PushSubscription on create: the endpoint (absolute https, or http with egress.allow_http; no user info; at most 2048 bytes) and the keys. */
+        PushSubscriptionCreate: {
+            endpoint: components["schemas"]["SecretInput"];
+            keys: components["schemas"]["PushKeysCreate"];
+        };
+        /** @description A push integration's settings as read (#662): the subscription, the TTL in seconds and the urgency. */
+        PushSettings: {
+            subscription: components["schemas"]["PushSubscription"];
+            ttlSeconds?: number;
+            /** @enum {string} */
+            urgency?: "auto" | "very-low" | "low" | "normal" | "high";
+        };
+        /** @description A push integration's settings on update. Requires server.public_url (contact.push.public_url_required). */
+        PushSettingsWrite: {
+            subscription: components["schemas"]["PushSubscriptionWrite"];
+            /**
+             * @description How long the push service keeps an undelivered message (TTL header); 0 to 28 days
+             * @default 14400
+             */
+            ttlSeconds: number;
+            /**
+             * @description The Urgency header; auto maps test, resolved and the severity
+             * @default auto
+             * @enum {string}
+             */
+            urgency: "auto" | "very-low" | "low" | "normal" | "high";
+        };
+        /** @description A push integration's settings on create. Requires server.public_url (contact.push.public_url_required). */
+        PushSettingsCreate: {
+            subscription: components["schemas"]["PushSubscriptionCreate"];
+            /** @default 14400 */
+            ttlSeconds: number;
+            /**
+             * @default auto
+             * @enum {string}
+             */
+            urgency: "auto" | "very-low" | "low" | "normal" | "high";
+        };
+        PushIntegrationWrite: {
+            uid?: components["schemas"]["IntegrationUid"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "push";
+            /** @default false */
+            disabled: boolean;
+            settings: components["schemas"]["PushSettingsWrite"];
+        };
+        PushIntegrationCreate: {
+            uid?: components["schemas"]["IntegrationUid"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "push";
+            /** @default false */
+            disabled: boolean;
+            settings: components["schemas"]["PushSettingsCreate"];
+        };
+        PushIntegration: {
+            uid: components["schemas"]["IntegrationUid"];
+            /** @constant */
+            kind: "push";
+            disabled: boolean;
+            settings: components["schemas"]["PushSettings"];
+        };
         EmailAuth: {
             username: string;
             password?: components["schemas"]["SecretStatus"];
@@ -3422,11 +3536,11 @@ export interface components {
             unsupported: true;
         };
         /** @description One integration as written on update, by kind (#574). A stored uid keeps its kind: another kind under it is contact.integrations.kind.immutable (remove it and add one under a new uid). */
-        IntegrationWrite: components["schemas"]["WebhookIntegrationWrite"] | components["schemas"]["SlackIntegrationWrite"] | components["schemas"]["EmailIntegrationWrite"];
+        IntegrationWrite: components["schemas"]["WebhookIntegrationWrite"] | components["schemas"]["SlackIntegrationWrite"] | components["schemas"]["EmailIntegrationWrite"] | components["schemas"]["PushIntegrationWrite"];
         /** @description One integration as created, by kind (#574), with its required secrets. */
-        IntegrationCreate: components["schemas"]["WebhookIntegrationCreate"] | components["schemas"]["SlackIntegrationCreate"] | components["schemas"]["EmailIntegrationCreate"];
+        IntegrationCreate: components["schemas"]["WebhookIntegrationCreate"] | components["schemas"]["SlackIntegrationCreate"] | components["schemas"]["EmailIntegrationCreate"] | components["schemas"]["PushIntegrationCreate"];
         /** @description One integration as read, by kind (#574); an integration whose kind this server cannot show is UnsupportedIntegration. */
-        Integration: components["schemas"]["WebhookIntegration"] | components["schemas"]["SlackIntegration"] | components["schemas"]["EmailIntegration"] | components["schemas"]["UnsupportedIntegration"];
+        Integration: components["schemas"]["WebhookIntegration"] | components["schemas"]["SlackIntegration"] | components["schemas"]["EmailIntegration"] | components["schemas"]["PushIntegration"] | components["schemas"]["UnsupportedIntegration"];
         /** @description A contact point's template overrides (#573, ALR-064): Go template syntax over the notification data model (T16 §4.11). An absent or null member renders the default. Checked at save: a template that does not parse, uses a forbidden function or form, or fails on the sample notification is contact.templates.<member>.invalid; one over its budget contact.templates.<member>.budget. */
         ContactPointTemplates: {
             /** @description The title template (null = the default); finished to at most 250 characters */
@@ -6818,6 +6932,37 @@ export interface operations {
                 };
             };
             /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getPushVapidKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The public key */
+            200: {
+                headers: {
+                    /** @description private, max-age=3600 */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushVapidKey"];
+                };
+            };
+            /** @description hint.reason secret_store_unconfigured (no KEK), or the store is unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

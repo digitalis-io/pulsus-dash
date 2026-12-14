@@ -39,13 +39,23 @@ func digestMember(i int) notify.Notification {
 // its job, as the dispatcher's flush does; it returns the job id and the members' keys.
 func (e *env) digestJob(t *testing.T, cp uuid.UUID, n int) (uuid.UUID, [][]byte) {
 	t.Helper()
+	members := make([]notify.Notification, 0, n)
+	for i := range n {
+		members = append(members, digestMember(i+1))
+	}
+	return e.digestJobOf(t, cp, "webhook", members)
+}
+
+// digestJobOf is digestJob with the integration kind and the members given (#662: push digests).
+func (e *env) digestJobOf(t *testing.T, cp uuid.UUID, kind string, members []notify.Notification) (uuid.UUID, [][]byte) {
+	t.Helper()
 	id, job := uuid.New(), uuid.New()
 	d := &model.Digest{Cause: "rate_limit", Host: "127.0.0.1", From: time.Now().UTC(), To: time.Now().UTC()}
 	var keys [][]byte
-	for i := range n {
+	for i, m := range members {
 		k := sha256.Sum256([]byte(id.String() + fmt.Sprint(i)))
 		keys = append(keys, k[:])
-		d.Members = append(d.Members, digestMember(i+1))
+		d.Members = append(d.Members, m)
 		d.Keys = append(d.Keys, hex.EncodeToString(k[:]))
 	}
 	rules := []uuid.UUID{}
@@ -59,7 +69,7 @@ func (e *env) digestJob(t *testing.T, cp uuid.UUID, n int) (uuid.UUID, [][]byte)
 		t.Fatal(err)
 	}
 	err = e.db.Tx(itestCtx(t), e.org, func(ctx context.Context, tx *store.OrgTx) error {
-		if err := tx.CreateDigest(ctx, store.Digest{ID: id, JobID: job, ContactPointID: cp, IntegrationUID: "hook", IntegrationKind: "webhook",
+		if err := tx.CreateDigest(ctx, store.Digest{ID: id, JobID: job, ContactPointID: cp, IntegrationUID: "hook", IntegrationKind: kind,
 			Cause: "rate_limit", State: "open", Host: "127.0.0.1", OpenedAt: time.Now(), DueAt: time.Now()}, 1); err != nil {
 			return err
 		}
@@ -73,7 +83,7 @@ func (e *env) digestJob(t *testing.T, cp uuid.UUID, n int) (uuid.UUID, [][]byte)
 			return err
 		}
 		_, err := tx.EnqueueDeliveryJobs(ctx, []store.NewDeliveryJob{{ID: job, IdemKey: sha256.Sum256(job[:]), ContactPointID: cp, IntegrationUID: "hook",
-			IntegrationKind: "webhook", Kind: "notification", MaxAttempts: 6, TimeoutMs: 10000, Lifetime: time.Hour, Fencing: 1, Payload: payload,
+			IntegrationKind: kind, Kind: "notification", MaxAttempts: 6, TimeoutMs: 10000, Lifetime: time.Hour, Fencing: 1, Payload: payload,
 			DigestDue: true}})
 		return err
 	})

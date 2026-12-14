@@ -102,6 +102,9 @@ type Deps struct {
 	Scope func(core.Principal) core.DataScope
 	// AuditPartitions is the audit partition health for /readyz; nil reports unknown.
 	AuditPartitions interface{ Check() string }
+	// PushKey is the organisation's VAPID public key, 65 bytes (#662: push.PublicKey); nil (or a
+	// zero Org) answers its route with 503.
+	PushKey func(ctx context.Context, org core.OrgID) ([]byte, error)
 	// HTTP2Limits are the board range scheduler's caps over HTTP/2 or HTTP/3, sent in the
 	// bootstrap (config client.http2_*, #554); the zero value sends none.
 	HTTP2Limits HTTP2Limits
@@ -161,6 +164,7 @@ func New(d Deps) http.Handler {
 	(&templateRoutes{d: d}).mount(r)
 	(&policyRoutes{d: d}).mount(r)
 	(&retentionRoutes{d: d}).mount(r)
+	(&pushKeyRoutes{d: d}).mount(r)
 	r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
 		WriteError(w, http.StatusMethodNotAllowed, api.Invalid, "method not allowed")
 	})

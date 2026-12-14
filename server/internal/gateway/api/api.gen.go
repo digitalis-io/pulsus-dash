@@ -1919,6 +1919,51 @@ func (e PromRangeRequestRank) Valid() bool {
 	}
 }
 
+// Defines values for PushIntegrationKind.
+const (
+	PushIntegrationKindPush PushIntegrationKind = "push"
+)
+
+// Valid indicates whether the value is a known member of the PushIntegrationKind enum.
+func (e PushIntegrationKind) Valid() bool {
+	switch e {
+	case PushIntegrationKindPush:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PushIntegrationCreateKind.
+const (
+	PushIntegrationCreateKindPush PushIntegrationCreateKind = "push"
+)
+
+// Valid indicates whether the value is a known member of the PushIntegrationCreateKind enum.
+func (e PushIntegrationCreateKind) Valid() bool {
+	switch e {
+	case PushIntegrationCreateKindPush:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PushIntegrationWriteKind.
+const (
+	PushIntegrationWriteKindPush PushIntegrationWriteKind = "push"
+)
+
+// Valid indicates whether the value is a known member of the PushIntegrationWriteKind enum.
+func (e PushIntegrationWriteKind) Valid() bool {
+	switch e {
+	case PushIntegrationWriteKindPush:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for QueryLang.
 const (
 	QueryLangLogql  QueryLang = "logql"
@@ -6185,6 +6230,133 @@ type PromValuesResponse struct {
 	Values       []string     `json:"values"`
 }
 
+// PushIntegration defines model for PushIntegration.
+type PushIntegration struct {
+	Disabled bool                `json:"disabled"`
+	Kind     PushIntegrationKind `json:"kind"`
+
+	// Settings A push integration's settings as read (#662): the subscription, the TTL in seconds and the urgency.
+	Settings PushSettings   `json:"settings"`
+	Uid      IntegrationUid `json:"uid"`
+}
+
+// PushIntegrationKind defines model for PushIntegration.Kind.
+type PushIntegrationKind string
+
+// PushIntegrationCreate defines model for PushIntegrationCreate.
+type PushIntegrationCreate struct {
+	Disabled *bool                     `json:"disabled,omitempty"`
+	Kind     PushIntegrationCreateKind `json:"kind"`
+
+	// Settings A push integration's settings on create. Requires server.public_url (contact.push.public_url_required).
+	Settings PushSettingsCreate `json:"settings"`
+	Uid      *IntegrationUid    `json:"uid,omitempty"`
+}
+
+// PushIntegrationCreateKind defines model for PushIntegrationCreate.Kind.
+type PushIntegrationCreateKind string
+
+// PushIntegrationWrite defines model for PushIntegrationWrite.
+type PushIntegrationWrite struct {
+	Disabled *bool                    `json:"disabled,omitempty"`
+	Kind     PushIntegrationWriteKind `json:"kind"`
+
+	// Settings A push integration's settings on update. Requires server.public_url (contact.push.public_url_required).
+	Settings PushSettingsWrite `json:"settings"`
+	Uid      *IntegrationUid   `json:"uid,omitempty"`
+}
+
+// PushIntegrationWriteKind defines model for PushIntegrationWrite.Kind.
+type PushIntegrationWriteKind string
+
+// PushKeys A push subscription's keys as read: both secrets.
+type PushKeys struct {
+	// Auth The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	Auth *SecretStatus `json:"auth,omitempty"`
+
+	// P256dh The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	P256dh *SecretStatus `json:"p256dh,omitempty"`
+}
+
+// PushKeysCreate A push subscription's keys on create, both required.
+type PushKeysCreate struct {
+	// Auth Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	Auth *SecretInput `json:"auth"`
+
+	// P256dh Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	P256dh *SecretInput `json:"p256dh"`
+}
+
+// PushKeysWrite A push subscription's keys as written: p256dh, the browser's P-256 public key (base64url without padding, 65 bytes on the curve), and auth, its auth secret (base64url without padding, 16 bytes). An omitted key keeps the stored one on update.
+type PushKeysWrite struct {
+	// Auth Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	Auth *SecretInput `json:"auth,omitempty"`
+
+	// P256dh Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	P256dh *SecretInput `json:"p256dh,omitempty"`
+}
+
+// PushSettings A push integration's settings as read (#662): the subscription, the TTL in seconds and the urgency.
+type PushSettings struct {
+	// Subscription A browser PushSubscription as read: the endpoint and the keys, all secrets.
+	Subscription PushSubscription `json:"subscription"`
+	TtlSeconds   *int             `json:"ttlSeconds,omitempty"`
+	Urgency      *string          `json:"urgency,omitempty"`
+}
+
+// PushSettingsCreate A push integration's settings on create. Requires server.public_url (contact.push.public_url_required).
+type PushSettingsCreate struct {
+	// Subscription A browser PushSubscription on create: the endpoint (absolute https, or http with egress.allow_http; no user info; at most 2048 bytes) and the keys.
+	Subscription PushSubscriptionCreate `json:"subscription"`
+	TtlSeconds   *int                   `json:"ttlSeconds,omitempty"`
+	Urgency      *string                `json:"urgency,omitempty"`
+}
+
+// PushSettingsWrite A push integration's settings on update. Requires server.public_url (contact.push.public_url_required).
+type PushSettingsWrite struct {
+	// Subscription A browser PushSubscription on update; an omitted secret keeps the stored one.
+	Subscription PushSubscriptionWrite `json:"subscription"`
+
+	// TtlSeconds How long the push service keeps an undelivered message (TTL header); 0 to 28 days
+	TtlSeconds *int `json:"ttlSeconds,omitempty"`
+
+	// Urgency The Urgency header; auto maps test, resolved and the severity
+	Urgency *string `json:"urgency,omitempty"`
+}
+
+// PushSubscription A browser PushSubscription as read: the endpoint and the keys, all secrets.
+type PushSubscription struct {
+	// Endpoint The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	Endpoint *SecretStatus `json:"endpoint,omitempty"`
+
+	// Keys A push subscription's keys as read: both secrets.
+	Keys PushKeys `json:"keys"`
+}
+
+// PushSubscriptionCreate A browser PushSubscription on create: the endpoint (absolute https, or http with egress.allow_http; no user info; at most 2048 bytes) and the keys.
+type PushSubscriptionCreate struct {
+	// Endpoint Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	Endpoint *SecretInput `json:"endpoint"`
+
+	// Keys A push subscription's keys on create, both required.
+	Keys PushKeysCreate `json:"keys"`
+}
+
+// PushSubscriptionWrite A browser PushSubscription on update; an omitted secret keeps the stored one.
+type PushSubscriptionWrite struct {
+	// Endpoint Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	Endpoint *SecretInput `json:"endpoint,omitempty"`
+
+	// Keys A push subscription's keys as written: p256dh, the browser's P-256 public key (base64url without padding, 65 bytes on the curve), and auth, its auth secret (base64url without padding, 16 bytes). An omitted key keeps the stored one on update.
+	Keys PushKeysWrite `json:"keys"`
+}
+
+// PushVapidKey The organisation's VAPID public key (#662).
+type PushVapidKey struct {
+	// PublicKey The 65-byte uncompressed P-256 point, base64url without padding
+	PublicKey string `json:"publicKey"`
+}
+
 // Query defines model for Query.
 type Query struct {
 	Lang   QueryLang `json:"lang"`
@@ -7826,6 +7998,32 @@ func (t *Integration) MergeEmailIntegration(v EmailIntegration) error {
 	return err
 }
 
+// AsPushIntegration returns the union data inside the Integration as a PushIntegration
+func (t Integration) AsPushIntegration() (PushIntegration, error) {
+	var body PushIntegration
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPushIntegration overwrites any union data inside the Integration as the provided PushIntegration
+func (t *Integration) FromPushIntegration(v PushIntegration) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePushIntegration performs a merge with any union data inside the Integration, using the provided PushIntegration
+func (t *Integration) MergePushIntegration(v PushIntegration) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 // AsUnsupportedIntegration returns the union data inside the Integration as a UnsupportedIntegration
 func (t Integration) AsUnsupportedIntegration() (UnsupportedIntegration, error) {
 	var body UnsupportedIntegration
@@ -7964,6 +8162,40 @@ func (t *IntegrationCreate) MergeEmailIntegrationCreate(v EmailIntegrationCreate
 	return err
 }
 
+// AsPushIntegrationCreate returns the union data inside the IntegrationCreate as a PushIntegrationCreate
+func (t IntegrationCreate) AsPushIntegrationCreate() (PushIntegrationCreate, error) {
+	var body PushIntegrationCreate
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPushIntegrationCreate overwrites any union data inside the IntegrationCreate as the provided PushIntegrationCreate
+func (t *IntegrationCreate) FromPushIntegrationCreate(v PushIntegrationCreate) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"push"}`))
+	t.union = b
+	return err
+}
+
+// MergePushIntegrationCreate performs a merge with any union data inside the IntegrationCreate, using the provided PushIntegrationCreate
+func (t *IntegrationCreate) MergePushIntegrationCreate(v PushIntegrationCreate) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"push"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t IntegrationCreate) Discriminator() (string, error) {
 	var discriminator struct {
 		Discriminator string `json:"kind"`
@@ -7980,6 +8212,8 @@ func (t IntegrationCreate) ValueByDiscriminator() (interface{}, error) {
 	switch discriminator {
 	case "email":
 		return t.AsEmailIntegrationCreate()
+	case "push":
+		return t.AsPushIntegrationCreate()
 	case "slack":
 		return t.AsSlackIntegrationCreate()
 	case "webhook":
@@ -8101,6 +8335,40 @@ func (t *IntegrationWrite) MergeEmailIntegrationWrite(v EmailIntegrationWrite) e
 	return err
 }
 
+// AsPushIntegrationWrite returns the union data inside the IntegrationWrite as a PushIntegrationWrite
+func (t IntegrationWrite) AsPushIntegrationWrite() (PushIntegrationWrite, error) {
+	var body PushIntegrationWrite
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPushIntegrationWrite overwrites any union data inside the IntegrationWrite as the provided PushIntegrationWrite
+func (t *IntegrationWrite) FromPushIntegrationWrite(v PushIntegrationWrite) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"push"}`))
+	t.union = b
+	return err
+}
+
+// MergePushIntegrationWrite performs a merge with any union data inside the IntegrationWrite, using the provided PushIntegrationWrite
+func (t *IntegrationWrite) MergePushIntegrationWrite(v PushIntegrationWrite) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"push"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t IntegrationWrite) Discriminator() (string, error) {
 	var discriminator struct {
 		Discriminator string `json:"kind"`
@@ -8117,6 +8385,8 @@ func (t IntegrationWrite) ValueByDiscriminator() (interface{}, error) {
 	switch discriminator {
 	case "email":
 		return t.AsEmailIntegrationWrite()
+	case "push":
+		return t.AsPushIntegrationWrite()
 	case "slack":
 		return t.AsSlackIntegrationWrite()
 	case "webhook":
