@@ -303,6 +303,11 @@ func TestStrictExpiryDelayedClaim(t *testing.T) {
 			// within the 5 s send timeout of the arrival.
 			transit func(arrived, exp time.Time) time.Time
 			late    bool
+			// anchor restarts a delivered case's E at its claim (#711): at the first claim pass at
+			// or after the target, expires_at becomes the Postgres clock + anchoredLifetime (due_at
+			// 1 s later), so the steps a loaded host stretches before the delay under test are not
+			// charged against a 3.4 s E.
+			anchor bool
 		}
 		sleepAt := func(at notify.HookPoint, until func(exp time.Time) time.Time) func(time.Time) func(notify.HookPoint, *notify.HookInfo) bool {
 			return func(exp time.Time) func(notify.HookPoint, *notify.HookInfo) bool {
@@ -330,11 +335,12 @@ func TestStrictExpiryDelayedClaim(t *testing.T) {
 			{name: "a claimed past expiry", sendIn: -5 * time.Second},
 			{name: "b held before the mark", hook: sleepAt(notify.HookBeforeMark, pastExp)},
 			{name: "b held in the mark", hook: sleepAt(notify.HookInMark, pastExp)},
-			{name: "c 2 s after the mark", hook: sleepAt(notify.HookAfterMark, func(time.Time) time.Time { return time.Now().Add(2 * time.Second) }), sent: true, reqs: 1},
+			{name: "c 2 s after the mark", hook: sleepAt(notify.HookAfterMark, func(time.Time) time.Time { return time.Now().Add(2 * time.Second) }), sent: true, reqs: 1,
+				anchor: true},
 			{name: "d held after the mark", hook: sleepAt(notify.HookAfterMark, pastExp)},
 			{name: "k held at the send boundary", hook: sleepAt(notify.HookBeforeSend, pastExp)},
 			{name: "e backoff past expiry", answer: retryAfter("10"), reqs: 1},
-			{name: "f backoff inside E", answer: retryAfter("1"), sent: true, reqs: 2},
+			{name: "f backoff inside E", answer: retryAfter("1"), sent: true, reqs: 2, anchor: true},
 			// (l) The send starts before the expiry and reaches the receiver (recorded) only after it,
 			// within the send's 5 s timeout: delivered. (m) The run is held at the notifier boundary
 			// until 0.5 s before the expiry and the receiver answers 4 s after the send started: the
@@ -402,17 +408,14 @@ func TestStrictExpiryDelayedClaim(t *testing.T) {
 					}
 					t.Cleanup(db.Close)
 					o.db = db
-					// Claims wait from just before the target until it has passed (the hook below),
-					// so the first claim statement after the proxy is armed is the one that takes
-					// the job.
-					go func() {
-						time.Sleep(time.Until(target.Add(-50 * time.Millisecond)))
-						x.proxy(p, exp)
-					}()
 				}
 				var mu sync.Mutex
 				var locals []time.Time
-				claims := map[int64]time.Time{}
+				// claimExp is each claim token's claim_expires_at (now() + 13 s with the 1 s timeout),
+				// read on the Postgres clock while its run is in the claimed hook.
+				claimExp := map[int64]time.Time{}
+				var armOnce, anchorOnce sync.Once
+				anchored := exp // the expiry the W check is against: exp, or the anchored one
 				var hook func(notify.HookPoint, *notify.HookInfo) bool
 				if x.hook != nil {
 					hook = x.hook(exp)
@@ -420,17 +423,42 @@ func TestStrictExpiryDelayedClaim(t *testing.T) {
 				lost := x.timeout == 1000
 				o.at = func(pt notify.HookPoint, info *notify.HookInfo) bool {
 					if pt == notify.HookClaimStart && p != nil {
-						if now := time.Now(); now.After(target.Add(-200*time.Millisecond)) && now.Before(target.Add(100*time.Millisecond)) {
-							time.Sleep(time.Until(target.Add(100 * time.Millisecond)))
-						}
+						// No claim pass starts before the target has passed; the first one after it
+						// arms the proxy before its claim statement (#711). The claim loop runs one
+						// pass at a time, so the held reply is that pass's claim, the one that takes
+						// the job.
+						time.Sleep(time.Until(target.Add(100 * time.Millisecond)))
+						armOnce.Do(func() { x.proxy(p, exp) })
+					}
+					if pt == notify.HookClaimStart && x.anchor && !time.Now().Before(target) {
+						anchorOnce.Do(func() {
+							v := storetest.QueryString(t, e.tdb.SuperURL, `UPDATE delivery_jobs SET expires_at = a.x, due_at = a.x + interval '1 second'
+								FROM (SELECT clock_timestamp() + make_interval(secs => $2) AS x) a WHERE id = $1
+								RETURNING (extract(epoch FROM expires_at) * 1e6)::bigint::text`, id, anchoredLifetime.Seconds())
+							us, err := strconv.ParseInt(v, 10, 64)
+							if err != nil {
+								t.Errorf("anchored expires_at %q: %v", v, err)
+							}
+							mu.Lock()
+							anchored = time.UnixMicro(us)
+							mu.Unlock()
+						})
 					}
 					if pt == notify.HookClaimed && info.Job == id {
 						mu.Lock()
 						locals = append(locals, info.Local)
-						if _, ok := claims[info.Token]; !ok {
-							claims[info.Token] = time.Now()
-						}
 						mu.Unlock()
+						if lost {
+							ce := storetest.QueryString(t, e.tdb.SuperURL, `SELECT (extract(epoch FROM claim_expires_at) * 1e6)::bigint::text
+								FROM delivery_jobs WHERE id = $1 AND claim_token = $2`, id, info.Token)
+							v, err := strconv.ParseInt(ce, 10, 64)
+							if err != nil {
+								t.Errorf("claim %d: claim_expires_at %q: %v", info.Token, ce, err)
+							}
+							mu.Lock()
+							claimExp[info.Token] = time.UnixMicro(v)
+							mu.Unlock()
+						}
 					}
 					if lost && pt == notify.HookAfterMark && info.Job == id && info.Token == 1 {
 						return false // the run ends after the mark: the claim is lost
@@ -461,8 +489,11 @@ func TestStrictExpiryDelayedClaim(t *testing.T) {
 					if j.status != "delivered" || len(reqs) == 0 {
 						t.Fatalf("job %s, %d requests; want delivered", j.status, len(reqs))
 					}
-					if last := reqs[len(reqs)-1]; last.at.After(target.Add(hbE + 5*time.Second)) {
-						t.Errorf("arrived %v after the target, want ≤ W %v", last.at.Sub(target), hbE+5*time.Second)
+					mu.Lock()
+					w := anchored.Add(5 * time.Second) // W: the expiry + the 5 s send timeout
+					mu.Unlock()
+					if last := reqs[len(reqs)-1]; last.at.After(w) {
+						t.Errorf("arrived %v after the expiry, want ≤ W (the expiry + 5 s)", last.at.Sub(w.Add(-5*time.Second)))
 					}
 				}
 				started := storetest.QueryInt(t, e.tdb.SuperURL, `SELECT count(*) FROM notification_deliveries d JOIN delivery_jobs j ON j.id = d.job_id
@@ -492,11 +523,15 @@ func TestStrictExpiryDelayedClaim(t *testing.T) {
 						t.Errorf("%d requests, want 2 (503, then 200)", n)
 					}
 				case 'g':
+					// On the Postgres clock (#711): a claim's claim_expires_at is its now() + 13 s, so
+					// the re-claim's now() is its claim_expires_at − 13 s.
 					mu.Lock()
-					first, second := claims[1], claims[2]
+					first, second := claimExp[1], claimExp[2]
 					mu.Unlock()
-					if second.IsZero() || second.Sub(first) < 13*time.Second || second.Before(exp) {
-						t.Errorf("re-claim %v after the claim (expiry %v after it), want ≥ 13 s and past expires_at", second.Sub(first), exp.Sub(first))
+					const claimLen = 13 * time.Second
+					if first.IsZero() || second.IsZero() || second.Sub(first) < claimLen || second.Add(-claimLen).Before(exp) {
+						t.Errorf("re-claim %v after the claim (expiry %v after it), want ≥ %v and past expires_at", second.Sub(first),
+							exp.Sub(first.Add(-claimLen)), claimLen)
 					}
 				}
 				if p != nil {
