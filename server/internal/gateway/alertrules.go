@@ -682,11 +682,17 @@ func (a *ruleRoutes) create(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	paused, perr := createPaused(r)
+	if perr != nil {
+		writeReqError(w, perr)
+		return
+	}
 	spec, ok := ruleBody(w, r)
 	if !ok {
 		return
 	}
-	res, err := a.d.AlertRules.CreateRuleKeyed(r.Context(), ruleRC(r.Context()), spec, key, renderRule)
+	res, err := a.d.AlertRules.CreateRuleKeyed(r.Context(), ruleRC(r.Context()), spec, key, renderRule,
+		core.RuleCreateOptions{Paused: paused})
 	if errors.Is(err, core.ErrIdempotencyKeyReused) {
 		writeKeyReused(w)
 		return
@@ -704,6 +710,24 @@ func (a *ruleRoutes) create(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	_, _ = w.Write(res.Body)
+}
+
+// createPaused is the create's paused query parameter (#627): absent or "false" is false, "true"
+// is true; any other value, or the parameter twice, is 400 rules.paused.invalid at /paused.
+func createPaused(r *http.Request) (bool, *reqError) {
+	vs, ok := r.URL.Query()["paused"]
+	if !ok {
+		return false, nil
+	}
+	if len(vs) == 1 {
+		switch vs[0] {
+		case "true":
+			return true, nil
+		case "false":
+			return false, nil
+		}
+	}
+	return false, fieldError("/paused", "rules.paused.invalid", msgInvalidRequest)
 }
 
 // writeKeyReused answers a key live with another request (#629, #527): 422 with no rule data.

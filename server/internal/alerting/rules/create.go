@@ -3,6 +3,7 @@ package rules
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 
@@ -20,7 +21,7 @@ import (
 // owned by the caller, with its link rows, an alert_rule.create audit event whose diff adds the
 // whole spec, and a notification at commit.
 func (s *Service) CreateRule(ctx context.Context, rc *core.RequestCtx, raw []byte) (core.AlertRule, error) {
-	res, err := s.CreateRuleKeyed(ctx, rc, raw, "", nil)
+	res, err := s.CreateRuleKeyed(ctx, rc, raw, "", nil, core.RuleCreateOptions{})
 	return res.Rule, err
 }
 
@@ -34,7 +35,11 @@ func (s *Service) CreateRule(ctx context.Context, rc *core.RequestCtx, raw []byt
 // whatever the rule has become since, to a caller who can read the rule (else
 // core.ErrIdempotencyReplayForbidden), and another spec is core.ErrIdempotencyKeyReused. A
 // concurrent create with the same key waits for the first to commit, then replays it.
-func (s *Service) CreateRuleKeyed(ctx context.Context, rc *core.RequestCtx, raw []byte, key core.IdempotencyKey, render core.RuleRender) (core.RuleCreateResult, error) {
+//
+// o.Paused creates the rule paused in the same write (#627): the row paused, an open pause span,
+// one alert_rule.create event and no alert_rule.pause. The key's request hash binds the flag
+// (createHash), so the same key and spec with the other flag is core.ErrIdempotencyKeyReused.
+func (s *Service) CreateRuleKeyed(ctx context.Context, rc *core.RequestCtx, raw []byte, key core.IdempotencyKey, render core.RuleRender, o core.RuleCreateOptions) (core.RuleCreateResult, error) {
 	if key != "" && !key.Valid() {
 		return core.RuleCreateResult{}, errInvalidKey
 	}
@@ -56,7 +61,7 @@ func (s *Service) CreateRuleKeyed(ctx context.Context, rc *core.RequestCtx, raw 
 			return fmt.Errorf("rules: new rule id: %w", err)
 		}
 		if key != "" {
-			holder, claimed, err := s.claimKey(ctx, tx, key, p.hash, id)
+			holder, claimed, err := s.claimKey(ctx, tx, key, createHash(p.hash, o.Paused), id)
 			if err != nil || !claimed {
 				if err == nil {
 					err = s.checkReplay(ctx, rc, tx, holder.UID)
@@ -73,7 +78,7 @@ func (s *Service) CreateRuleKeyed(ctx context.Context, rc *core.RequestCtx, raw 
 		if err != nil {
 			return err
 		}
-		if out, err = s.insertRule(ctx, rc, tx, id, p, "", locks, insertOpts{}); err != nil {
+		if out, err = s.insertRule(ctx, rc, tx, id, p, "", locks, insertOpts{Paused: o.Paused}); err != nil {
 			return err
 		}
 		res = core.RuleCreateResult{Rule: out, UID: out.UID, ETag: out.ETag}
@@ -95,9 +100,19 @@ func (s *Service) CreateRuleKeyed(ctx context.Context, rc *core.RequestCtx, raw 
 		s.logger.InfoContext(ctx, "alert rule create replayed", "op", "create", "rule", res.UID, "request_id", rc.RequestID)
 	} else {
 		s.logger.InfoContext(ctx, "alert rule saved", "op", "create", "rule", out.UID, "version", out.Version,
-			"links", len(out.LinkStatus), "keyed", key != "", "request_id", rc.RequestID)
+			"links", len(out.LinkStatus), "keyed", key != "", "paused", o.Paused, "request_id", rc.RequestID)
 	}
 	return res, nil
+}
+
+// createHash is the request hash a single create's Idempotency-Key is claimed with (#627): the
+// canonical spec's hash h for a live create (as before the flag existed, so a stored key of a live
+// create still replays), sha256(h || "\x00paused") for a paused one.
+func createHash(h [32]byte, paused bool) [32]byte {
+	if !paused {
+		return h
+	}
+	return sha256.Sum256(append(h[:], "\x00paused"...))
 }
 
 // errUIDTaken is an import's create whose uid a rule took since its read (#682): the import

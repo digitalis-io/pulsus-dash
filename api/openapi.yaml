@@ -231,6 +231,7 @@ paths:
       x-permission: alert.rule.write
       parameters:
         - { name: Idempotency-Key, in: header, required: false, description: 'One key per draft, the same on every retry: 1 to 255 characters from U+0021 to U+007E, sent once', schema: { type: string, minLength: 1, maxLength: 255, pattern: '^[!-~]+$' } }
+        - { name: paused, in: query, required: false, description: 'true creates the rule paused (#627): no query runs and no notification is sent until it is resumed; false or absent: live. One write: the rule row paused, an open pause span and one alert_rule.create event (no alert_rule.pause). The Idempotency-Key''s request hash binds the flag, so the same key with the other flag is 422', schema: { type: string, enum: ['true', 'false'] } }
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRuleWrite' } } } }
       responses:
         '201':
@@ -240,7 +241,7 @@ paths:
             Location: { description: URL of the new rule, schema: { type: string } }
             Idempotent-Replayed: { description: '"true" when this is the stored answer of an earlier create with the same Idempotency-Key and spec (its ETag and body as they were then); absent otherwise', schema: { type: string, enum: ['true'] } }
           content: { application/json: { schema: { $ref: '#/components/schemas/AlertRule' } } }
-        '400': { description: 'Invalid request or rule (fields), or an invalid Idempotency-Key (hint reason idempotency_key_invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '400': { description: 'Invalid request or rule (fields), an invalid paused (rules.paused.invalid at /paused: a value other than true or false, or the parameter twice), or an invalid Idempotency-Key (hint reason idempotency_key_invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '403': { description: 'forbidden: the caller lacks the permission (hint reason, request_access owner_team or board; a link''s board at its /spec/links/<i>/board pointer, rule.links.board.forbidden), or the request replayed for its Idempotency-Key made a rule the caller cannot read (hint reason idempotency_replay_forbidden; no rule, uid or ETag; #527), or scope_denied: the data scope does not cover the rule''s queries', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '422': { description: 'The Idempotency-Key was used in the last 24 h with another spec, or a batch holds it (conflict, hint reason idempotency_key_reused; no rule, uid or ETag); nothing written', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }

@@ -1,22 +1,24 @@
 /**
  * `e2e:standalone-rule-editor` (#528 §5; ALR-099, ALR-100, ALR-101): the rule editor against the
  * http-mode BFF, its Postgres and the PulsusDB fake, in the window of the `queries-*` transcripts.
- * A rule written from scratch previews the evaluator's planned text at the rule's step and saves
- * as version 1 without links; the condition types draw their lines; Explore's Create alert carries
- * the rate and the label filters in navigation state; pin, detach and a conflict save only
- * `links` or the draft; the screens pass axe in both themes. Chromium only (`chromiumOnly`).
+ * A rule written from scratch shows its backtest (#627): the chart, its handle and the four
+ * figures; the handle's keys change the Condition value with no new backtest read, and Save writes
+ * version 1 at that value. The condition types draw their handles; Explore's Create alert carries
+ * the rate and the label filters in navigation state; Save paused creates the rule paused and
+ * Resume turns it on at version 1; pin, detach and a conflict save only `links` or the draft; a pin
+ * to a new chart adds a line panel to the board (its badge and "Alerts (1)"), a pin to a chart of
+ * another query reads drifted at once, and Detach all clears the board; the screens pass axe in
+ * both themes. Chromium only (`chromiumOnly`).
  */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { createBoard, deleteBoard } from './boardApi.ts';
-import { fakeRequests } from './fake.ts';
 
 const FROM = '2026-01-01T00:00:00.000Z';
 const TO = '2026-01-01T01:00:00.000Z';
 const WINDOW = `from=${encodeURIComponent(FROM)}&to=${encodeURIComponent(TO)}&refresh=off`;
 const RULES_API = '/api/dash/v1/alerting/rules';
-const RATIO = '(queries_select_rate\n) / (queries_insert_rate\n)';
 /** A saved rule's editor URL (not `…/new`). */
 const SAVED = /\/alerts\/rules\/(?!new\b)[a-z0-9-]+\?/;
 
@@ -100,27 +102,47 @@ test.describe('e2e:standalone-rule-editor (fake)', () => {
     board = null;
   });
 
-  test('create', async ({ page, request }) => {
-    test.setTimeout(120_000);
-    const before = (
-      await fakeRequests(request, { path: '/api/v1/query_range', query: RATIO, step: '60' })
-    ).length;
+  test('create: the backtest, its handle, Save at its value', async ({ page, request }) => {
+    test.setTimeout(180_000);
+    let posts = 0;
+    page.on('request', (r) => {
+      if (r.method() === 'POST' && r.url().includes('/alerting/backtest')) posts++;
+    });
     await page.goto(`/t/demo/alerts/rules/new?${WINDOW}`);
     await typeRule(page, `Ratio ${crypto.randomUUID()}`);
-    await expect(page.locator('[data-rule-preview] [data-frame-ready="true"]')).toHaveCount(1);
-    await expect
-      .poll(
-        async () =>
-          (await fakeRequests(request, { path: '/api/v1/query_range', query: RATIO, step: '60' }))
-            .length,
-      )
-      .toBeGreaterThan(before);
-    await expect(page.getByText('Step 1m (the rule’s)')).toBeVisible();
+    // (a) The backtest replaces the preview: its chart, its handle and the four figures.
+    const chart = page.locator('[data-backtest-chart]');
+    await expect(chart).toBeVisible();
+    await expect(page.locator('[data-rule-preview]')).toHaveCount(0);
+    const figures = page.locator('[data-backtest-figures]');
+    await expect(figures).toHaveAttribute('data-fresh', 'current', { timeout: 60_000 });
+    for (const name of [
+      /^Would have fired/,
+      /^Matched incidents/,
+      /^Pages \/ month/,
+      /^Median lead/,
+    ]) {
+      await expect(figures.getByText(name)).toBeVisible();
+    }
+    const handle = page.getByRole('slider', { name: 'Alert threshold' });
+    await expect(handle).toBeVisible();
+    await axe(page, 'editor with backtest');
+    const first = posts;
+    expect(first).toBeGreaterThan(0);
+    const value = page.getByRole('textbox', { name: 'Threshold value' });
+    await handle.focus();
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowUp');
+    await expect(value).not.toHaveValue('2');
+    const moved = Number(await value.inputValue());
+    await expect(handle).toHaveAttribute('aria-valuenow', String(moved));
+    await expect(figures).toHaveAttribute('data-fresh', 'current');
+    expect(posts - first).toBe(0);
     await page.getByRole('button', { name: /^Save rule/ }).click();
     await expect(page).toHaveURL(SAVED);
     rule = uidOf(page);
     const saved = await getRule(request, rule ?? '');
     expect(saved.version).toBe(1);
+    expect(saved.spec['condition']).toMatchObject({ value: moved });
     expect(saved.spec).not.toHaveProperty('links');
     await page.goto(`/t/demo/alerts/rules?link=standalone&${WINDOW}`);
     const row = page.locator('[data-rule-row]').filter({ hasText: String(saved.spec['title']) });
@@ -131,23 +153,18 @@ test.describe('e2e:standalone-rule-editor (fake)', () => {
     test.setTimeout(120_000);
     await page.goto(`/t/demo/alerts/rules/new?${WINDOW}`);
     await typeRule(page, `Kinds ${crypto.randomUUID()}`);
-    const preview = page.locator('[data-rule-preview]');
-    await expect(preview.locator('[data-frame-ready="true"]')).toHaveCount(1);
-    await expect(preview).toHaveAttribute('data-threshold-lines', '1');
+    const chart = page.locator('[data-backtest-chart]');
+    // The chart's crosshair is a slider too: count the alert handles only.
+    const handles = chart.getByRole('slider', { name: /^Alert threshold/ });
+    await expect(handles).toHaveCount(1, { timeout: 60_000 });
     await page.getByRole('radio', { name: 'Range' }).click();
     await page.getByRole('textbox', { name: 'Low value' }).fill('1');
     await page.getByRole('textbox', { name: 'High value' }).fill('3');
-    await expect(preview).toHaveAttribute('data-threshold-lines', '2');
+    await expect(handles).toHaveCount(2);
     for (const kind of ['Change', 'No data']) {
       await page.getByRole('radio', { name: kind }).click();
-      await expect(preview).toHaveAttribute('data-threshold-lines', '0');
-      await expect(
-        preview.getByText(
-          'Change and No data have no line; the backtest shows when they would fire',
-        ),
-      ).toBeVisible();
+      await expect(handles).toHaveCount(0);
     }
-    await expect(page.getByText('Backtest arrives with the next alerting release.')).toBeVisible();
     await expect(page.getByText(/\b(true|false)\b/)).toHaveCount(0);
 
     // Explore, rate off, a label filter: Create alert carries both in navigation state.
@@ -161,17 +178,7 @@ test.describe('e2e:standalone-rule-editor (fake)', () => {
     await page.getByRole('textbox', { name: 'Title' }).fill(`Filtered ${crypto.randomUUID()}`);
     await page.getByRole('textbox', { name: 'Owner team' }).fill('payments');
     await page.getByRole('textbox', { name: 'Threshold value' }).fill('1');
-    await expect
-      .poll(
-        async () =>
-          (
-            await fakeRequests(request, {
-              path: '/api/v1/query_range',
-              query: 'http_requests_total{job="checkout"}',
-            })
-          ).length,
-      )
-      .toBeGreaterThan(0);
+    await expect(page.locator('[data-backtest-chart]')).toBeVisible();
     await page.getByRole('button', { name: /^Save rule/ }).click();
     await expect(page).toHaveURL(SAVED);
     rule = uidOf(page);
@@ -181,6 +188,132 @@ test.describe('e2e:standalone-rule-editor (fake)', () => {
     ]);
     expect(saved.spec['filters']).toEqual([{ label: 'job', value: 'checkout' }]);
     expect(page.url()).not.toContain('job');
+  });
+
+  test('save paused, then resume', async ({ page, request }) => {
+    test.setTimeout(120_000);
+    await page.goto(`/t/demo/alerts/rules/new?${WINDOW}`);
+    await typeRule(page, `Paused ${crypto.randomUUID()}`);
+    // (b) One create, paused.
+    await page.getByRole('button', { name: 'Save paused' }).click();
+    await expect(page).toHaveURL(SAVED);
+    rule = uidOf(page);
+    await expect(page.locator('[data-paused-chip]')).toHaveText('Paused');
+    const paused = (await (await request.get(`${RULES_API}/${rule ?? ''}`)).json()) as WireRule & {
+      paused: boolean;
+    };
+    expect(paused.paused).toBe(true);
+    expect(paused.version).toBe(1);
+    await page.getByRole('button', { name: 'Rule actions' }).click();
+    await page.getByRole('menuitem', { name: 'Resume rule' }).click();
+    await expect(page.locator('[data-paused-chip]')).toHaveCount(0);
+    const live = (await (await request.get(`${RULES_API}/${rule ?? ''}`)).json()) as WireRule & {
+      paused: boolean;
+    };
+    expect(live.paused).toBe(false);
+    expect(live.version).toBe(1);
+  });
+
+  test('new chart, drift at pin, overlay badge, detach all', async ({ page, request }) => {
+    test.setTimeout(180_000);
+    const boardTitle = `New chart ${crypto.randomUUID()}`;
+    board = await createBoard(request, boardTitle, [
+      {
+        id: 'p-1',
+        title: 'Select rate',
+        text: 'queries_select_rate',
+        grid: [0, 0, 8, 12],
+        vis: { kind: 'line' },
+      },
+      {
+        id: 'p-2',
+        title: 'Doubled ratio',
+        text: '',
+        grid: [0, 12, 8, 12],
+        queries: [
+          { ref: 'A', lang: 'promql', text: 'queries_select_rate * 2' },
+          { ref: 'B', lang: 'promql', text: 'queries_insert_rate' },
+          { ref: 'C', lang: 'expression', text: 'A / B' },
+        ],
+        vis: { kind: 'line' },
+      },
+    ]);
+    const title = `Charted ${crypto.randomUUID()}`;
+    await page.goto(`/t/demo/alerts/rules/new?${WINDOW}`);
+    await typeRule(page, title);
+    await page.getByRole('button', { name: /^Save rule/ }).click();
+    await expect(page).toHaveURL(SAVED);
+    rule = uidOf(page);
+    const boardHead = async () =>
+      (await (await request.get(`/api/dash/v1/boards/${board ?? ''}`)).json()) as {
+        version: number;
+        spec: {
+          panels: {
+            id: string;
+            title: string;
+            vis: { kind: string };
+            queries?: { ref: string }[];
+          }[];
+        };
+      };
+    const before = await boardHead();
+
+    // (c) Pin → New chart on this board.
+    const pinTo = async (chart: string | RegExp) => {
+      await page.getByRole('button', { name: 'Pin to a board…' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Pin to a board' });
+      await dialog.getByRole('button', { name: /Board/ }).click();
+      await page.getByRole('option', { name: boardTitle }).click();
+      await dialog.locator('label').filter({ hasText: chart }).click();
+      await dialog.getByRole('button', { name: 'Pin', exact: true }).click();
+      await expect(dialog).toBeHidden();
+    };
+    await pinTo('New chart on this board');
+    await expect(page.getByText(/^v2 ·/)).toBeVisible();
+    const after = await boardHead();
+    expect(after.version).toBe(before.version + 1);
+    const added = after.spec.panels.find((p) => /^al-[a-z0-9]{8}$/.test(p.id));
+    expect(added).toBeDefined();
+    expect(added?.title).toBe(title);
+    expect(added?.vis.kind).toBe('line');
+    expect(added?.queries?.map((q) => q.ref)).toEqual(['A', 'B', 'C']);
+    await expect(page.locator('[data-link-row="0"]')).toContainText('In sync');
+
+    // (d) A chart with another query: drifted from the pin's own answer.
+    await pinTo('Doubled ratio');
+    await expect(page.getByText(/^v3 ·/)).toBeVisible();
+    await expect(page.locator('[data-link-row="1"]')).toContainText(
+      '≠ This chart shows a different query',
+    );
+
+    // The board: the new chart's badge and its Alerts (1) list.
+    const id = added?.id ?? '';
+    await page.goto(`/t/demo/board/${board}?${WINDOW}`);
+    const chart = page.locator(`[data-panel-id="${id}"]`);
+    await expect(chart.getByRole('button', { name: /^Alerts: / })).toHaveCount(1, {
+      timeout: 30_000,
+    });
+    await chart.getByRole('button', { name: `Panel menu: ${title}` }).click();
+    await page.getByRole('menuitem', { name: 'Alerts (1)' }).click();
+    await expect(
+      page.getByRole('dialog', { name: `Alerts: ${title}` }).getByText(title),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // (e) Detach all: no badge, no Alerts item; the rule is standalone.
+    await page.goto(`/t/demo/alerts/rules/${rule ?? ''}?${WINDOW}`);
+    await page.getByRole('button', { name: 'Detach all' }).click();
+    await expect(page.getByText(/^v4 ·/)).toBeVisible();
+    await page.goto(`/t/demo/board/${board}?${WINDOW}`);
+    await expect(chart.getByRole('heading', { name: title })).toBeVisible();
+    await expect(chart.getByRole('button', { name: /^Alerts: / })).toHaveCount(0);
+    await chart.getByRole('button', { name: `Panel menu: ${title}` }).click();
+    await expect(page.getByRole('menuitem', { name: /^Alerts \(/ })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.goto(`/t/demo/alerts/rules?link=standalone&${WINDOW}`);
+    await expect(
+      page.locator('[data-rule-row]').filter({ hasText: title }).getByText('Standalone'),
+    ).toBeVisible();
   });
 
   test('pin, detach, conflict', async ({ page, request }) => {

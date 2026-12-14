@@ -26,6 +26,9 @@ import {
   type LinkEval,
 } from '../../alerts/links/state';
 import { ruleYamlDocument } from '../../alerts/ruleYaml';
+import { allPanels } from '../../boards/editorState';
+import { panelQueries } from '../../boards/panelQueries';
+import { isDataPanel } from '../../widgets/spec';
 import { canonicalJson } from '../../boards/spec';
 import type { StubLinkedRule } from './overlays';
 import type { Completeness } from '../../data/decode';
@@ -35,7 +38,10 @@ import {
   ExportTooBroadError,
   RuleConflictError,
   type AlertRule,
+  type AlertRulePin,
+  type BoardSpec,
   type CreatedAlertRule,
+  type DataPanelSpec,
   type DetachOutcome,
   type LinkDrift,
   type ResyncExpect,
@@ -178,6 +184,9 @@ const conflict = (reason: 'unlinked' | 'panelChanged', message: string): ApiErro
 interface Stored {
   readonly uid: string;
   readonly version: number;
+  /** The ETag: moves with every version and every pause or resume (#616, #627). */
+  readonly etag: number;
+  readonly paused: boolean;
   readonly updatedAt: number;
   readonly spec: AlertRuleSpec;
 }
@@ -199,6 +208,67 @@ function optionCursor(cursor: string): readonly [string, string] {
   throw new ApiError('invalid', 'invalid request', {
     fields: [{ pointer: '/cursor', messageKey: 'rules.options.cursor.invalid' }],
   });
+}
+
+/** The pin route's limits (#579): links of a rule, panels of a board, a new panel's size. */
+const PIN_LINKS_MAX = 8;
+const BOARD_PANELS_MAX = 200;
+const NEW_PANEL_W = 12;
+const NEW_PANEL_H = 8;
+
+/** A pin refused at `pointer` with `rule.pin.<key>` (400 invalid pin). */
+const pinRefused = (pointer: string, key: string): ApiError =>
+  new ApiError('invalid', 'invalid pin', { fields: [{ pointer, messageKey: `rule.pin.${key}` }] });
+
+type PanelLang = 'promql' | 'logql' | 'expression';
+type QueryRef = 'A' | 'B' | 'C' | 'D';
+const isPanelLang = (l: string): l is PanelLang =>
+  l === 'promql' || l === 'logql' || l === 'expression';
+
+/** "al-" and 8 characters of [a-z0-9], as the server's new panel id. */
+function newPanelId(): string {
+  const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  const buf = crypto.getRandomValues(new Uint8Array(8));
+  return `al-${Array.from(buf, (b) => chars[b % chars.length] ?? 'a').join('')}`;
+}
+
+/**
+ * The link of a pin to the existing panel `id` of a board (#579 §3.6, in order): the panel exists,
+ * has a data query, its first data language is the rule's, and its closure has every ref; the
+ * source is the board head and the panel's hash.
+ */
+function existingPanelLink(
+  board: string,
+  bs: BoardSpec,
+  version: number,
+  id: string,
+  refs: readonly string[],
+  spec: AlertRuleSpec,
+): RuleLinkOf {
+  const found = allPanels(bs).find((x) => x.panel.id === id);
+  if (found === undefined) throw pinRefused('/panel', 'panel.unknown');
+  const pq = isDataPanel(found.panel)
+    ? panelQueries(found.panel).map((q) => ({ ref: q.ref, lang: q.lang, text: q.text }))
+    : [];
+  const lang = pq.find((q) => q.lang !== 'expression')?.lang;
+  if (lang !== 'promql' && lang !== 'logql') throw pinRefused('/panel', 'panel.notData');
+  if (lang !== spec.queries.find((q) => q.lang !== 'expression')?.lang) {
+    throw pinRefused('/panel', 'lang.mismatch');
+  }
+  refs.forEach((r, j) => {
+    try {
+      closure(pq, [r]);
+    } catch {
+      throw pinRefused(`/refs/${String(j)}`, 'panel.refMissing');
+    }
+  });
+  return {
+    board,
+    panel: id,
+    refs: [...refs],
+    origin: false,
+    source: { boardVersion: version, queryHash: queryHash(pq, refs) },
+  };
 }
 
 export class StubRules {
@@ -262,8 +332,7 @@ export class StubRules {
       updatedAt: new Date(r.updatedAt).toISOString(),
       updatedBy: { kind: 'local', name: this.author() },
       links: { count: (r.spec.links ?? []).length },
-      // The stub has no pause route; every rule runs (#632).
-      paused: false,
+      paused: r.paused,
     };
   }
 
@@ -282,7 +351,8 @@ export class StubRules {
         unlinked: evs.filter((x) => x.ev.state === 'unlinked').length,
         ...(reason === undefined ? {} : { reason }),
       },
-      state: st?.state ?? 'normal',
+      // A paused rule's state is paused, whatever it was (as the list query reads it).
+      state: r.paused ? 'paused' : (st?.state ?? 'normal'),
       counts: { ...NO_COUNTS, ...st?.counts },
       ...(st?.lastEvalAt === undefined ? {} : { lastEvalAt: st.lastEvalAt }),
       ...(st?.lastEvalStatus === undefined ? {} : { lastEvalStatus: st.lastEvalStatus }),
@@ -298,7 +368,7 @@ export class StubRules {
   private rule(r: Stored): AlertRule {
     return {
       ...this.summary(r),
-      etag: String(r.version),
+      etag: String(r.etag),
       schemaVersion: 1,
       spec: structuredClone(r.spec),
       folder: ROOT_FOLDER.uid,
@@ -373,7 +443,7 @@ export class StubRules {
       ruleHash = '';
     }
     return {
-      etag: String(r.version),
+      etag: String(r.etag),
       link: {
         board,
         panel,
@@ -414,7 +484,7 @@ export class StubRules {
   ): { rule: AlertRule; changed: boolean } {
     const r = this.head(uid);
     this.linkOf(r, board, panel);
-    if (etag !== String(r.version)) throw new RuleConflictError(this.rule(r), null);
+    if (etag !== String(r.etag)) throw new RuleConflictError(this.rule(r), null);
     const d = this.drift(uid, board, panel);
     if (d.link.state === 'unlinked') {
       throw conflict('unlinked', 'the linked panel is not on the board');
@@ -425,8 +495,7 @@ export class StubRules {
     }
     const spec = resyncedSpec(r.spec, d);
     this.check(spec);
-    const next: Stored = { uid, version: r.version + 1, updatedAt: this.tick(), spec };
-    this.rules.set(uid, next);
+    const next = this.nextVersion(r, spec);
     return { rule: this.rule(next), changed: true };
   }
 
@@ -439,9 +508,10 @@ export class StubRules {
    * create's answer as it was (`replayed`, whatever the rule became since); with another spec
    * `conflict` (`idempotency_key_reused`). The stub's keys never expire.
    */
-  create(spec: AlertRuleSpec, idempotencyKey?: string): CreatedAlertRule {
+  create(spec: AlertRuleSpec, idempotencyKey?: string, paused = false): CreatedAlertRule {
     this.check(spec);
-    const canon = canonicalJson(spec);
+    // The key's request hash binds the paused flag (#627).
+    const canon = `${canonicalJson(spec)}${paused ? '\u0000paused' : ''}`;
     if (idempotencyKey !== undefined && this.batchKeys.has(idempotencyKey)) {
       throw new ApiError('conflict', 'Idempotency-Key was used with another request', {
         detail: { hint: { reason: 'idempotency_key_reused' } },
@@ -459,7 +529,14 @@ export class StubRules {
       }
     }
     const uid = `r-${String(this.next++)}`;
-    const r: Stored = { uid, version: 1, updatedAt: this.tick(), spec: structuredClone(spec) };
+    const r: Stored = {
+      uid,
+      version: 1,
+      etag: 1,
+      paused,
+      updatedAt: this.tick(),
+      spec: structuredClone(spec),
+    };
     this.rules.set(uid, r);
     const answer = this.rule(r);
     if (idempotencyKey !== undefined) {
@@ -507,20 +584,13 @@ export class StubRules {
   save(uid: string, etag: string, spec: AlertRuleSpec): { rule: AlertRule; changed: boolean } {
     const head = this.head(uid);
     this.check(spec);
-    if (etag !== String(head.version)) {
+    if (etag !== String(head.etag)) {
       throw new RuleConflictError(this.rule(head), structuredClone(spec));
     }
     if (canonicalJson(head.spec) === canonicalJson(spec)) {
       return { rule: this.rule(head), changed: false };
     }
-    const r: Stored = {
-      uid,
-      version: head.version + 1,
-      updatedAt: this.tick(),
-      spec: structuredClone(spec),
-    };
-    this.rules.set(uid, r);
-    return { rule: this.rule(r), changed: true };
+    return { rule: this.rule(this.nextVersion(head, structuredClone(spec))), changed: true };
   }
 
   /**
@@ -531,20 +601,157 @@ export class StubRules {
   detach(uid: string, etag: string | null, board: string, panel: string): DetachOutcome {
     const head = this.head(uid);
     if (etag === null) throw new ApiError('invalid', 'If-Match is required');
-    if (etag !== String(head.version)) throw new RuleConflictError(this.rule(head), null);
+    if (etag !== String(head.etag)) throw new RuleConflictError(this.rule(head), null);
     const spec = detachFromPanel(head.spec, board, panel);
     if ((spec.links ?? []).length === (head.spec.links ?? []).length) {
       throw new ApiError('notFound', 'alert rule link not found');
     }
-    const r: Stored = { uid, version: head.version + 1, updatedAt: this.tick(), spec };
-    this.rules.set(uid, r);
-    const rule = this.rule(r);
+    const rule = this.rule(this.nextVersion(head, spec));
     return { kind: 'saved', rule, changed: true, etag: rule.etag };
+  }
+
+  /** The rule's next version: `spec`, version and ETag + 1, paused as it was. */
+  private nextVersion(head: Stored, spec: AlertRuleSpec): Stored {
+    const r: Stored = {
+      ...head,
+      version: head.version + 1,
+      etag: head.etag + 1,
+      updatedAt: this.tick(),
+      spec,
+    };
+    this.rules.set(head.uid, r);
+    return r;
+  }
+
+  /**
+   * As the pause and resume routes (#616): a stale `etag` `RuleConflictError`; the rule already in
+   * that state unchanged; else the ETag + 1, no new version.
+   */
+  setPaused(uid: string, etag: string, paused: boolean): { rule: AlertRule; changed: boolean } {
+    const head = this.head(uid);
+    if (etag !== String(head.etag)) throw new RuleConflictError(this.rule(head), null);
+    if (head.paused === paused) return { rule: this.rule(head), changed: false };
+    const r: Stored = { ...head, paused, etag: head.etag + 1 };
+    this.rules.set(uid, r);
+    return { rule: this.rule(r), changed: true };
+  }
+
+  /**
+   * As the pin route (#579 §4, in its order of checks): 404; a stale `etag`
+   * `RuleConflictError`; the target's shape, an unknown ref, `links.tooMany`, `duplicate` and
+   * `newPanel.ref`; then the board's: `board.unknown`, an existing panel's `panel.unknown`,
+   * `panel.notData`, `lang.mismatch` and `panel.refMissing`, a new panel's `board.full`. A new
+   * panel (`addPanel` puts it on the board as its next version) is a line chart titled as the rule
+   * showing the closure of the condition ref; the link's source is the board's version and the
+   * panel's hash. The rule is saved as the next version with the link added.
+   */
+  pin(
+    uid: string,
+    etag: string,
+    p: AlertRulePin,
+    saveBoard: (board: string, spec: BoardSpec) => number,
+  ): { rule: AlertRule; changed: boolean } {
+    const head = this.head(uid);
+    if (etag !== String(head.etag)) throw new RuleConflictError(this.rule(head), null);
+    const spec = head.spec;
+    const links = spec.links ?? [];
+    const newPanel = p.newPanel === true;
+    const refs = p.refs ?? [];
+    if ((p.panel !== undefined) === newPanel) throw pinRefused('', 'target.invalid');
+    if (p.panel !== undefined && p.refs === undefined) throw pinRefused('/refs', 'refs.required');
+    if (newPanel && p.refs !== undefined) throw pinRefused('/refs', 'refs.unexpected');
+    refs.forEach((r, j) => {
+      if (!spec.queries.some((q) => q.ref === r)) {
+        throw pinRefused(`/refs/${String(j)}`, 'ref.unknown');
+      }
+    });
+    if (links.length >= PIN_LINKS_MAX) throw pinRefused('', 'links.tooMany');
+    if (!newPanel && links.some((l) => l.board === p.board && l.panel === p.panel)) {
+      throw pinRefused('/panel', 'duplicate');
+    }
+    const ref = spec.condition.ref;
+    const shown = ref === undefined ? [] : closure(spec.queries, [ref]);
+    if (newPanel && shown.length === 1 && shown[0]?.ref !== 'A') {
+      throw pinRefused('/newPanel', 'newPanel.ref');
+    }
+    const board = this.boardHead(p.board);
+    if (board.status !== 'live') throw pinRefused('/board', 'board.unknown');
+    const link =
+      newPanel && ref !== undefined
+        ? this.addPanel(p.board, board.spec, spec.title, spec.queries, shown, ref, saveBoard)
+        : existingPanelLink(p.board, board.spec, board.version, p.panel ?? '', refs, spec);
+    const next = this.nextVersion(head, { ...spec, links: [...links, link] });
+    return { rule: this.rule(next), changed: true };
+  }
+
+  /**
+   * The rule's new chart on `board` (#579 §4): a line panel titled as the rule showing `shown` (one
+   * query as its query, more as queries), 12 × 8 at x 0 below the last panel of the first section
+   * (else of the top-level panels), with an id new to the board; the board saved as its next
+   * version. Its link to the panel with `ref`, sourced from that version and the panel's hash.
+   */
+  private addPanel(
+    board: string,
+    bs: BoardSpec,
+    title: string,
+    queries: AlertRuleSpec['queries'],
+    shown: readonly HashQuery[],
+    ref: string,
+    saveBoard: (board: string, spec: BoardSpec) => number,
+  ): RuleLinkOf {
+    const ids = new Set(allPanels(bs).map((x) => x.panel.id));
+    if (ids.size >= BOARD_PANELS_MAX) throw pinRefused('/board', 'board.full');
+    let id = newPanelId();
+    while (ids.has(id) || this.linkedPanel(board, id)) id = newPanelId();
+    const first = bs.sections[0];
+    const container = first === undefined ? bs.panels : first.panels;
+    const y = container.reduce((m, x) => Math.max(m, x.grid.y + x.grid.h), 0);
+    // The closure's queries as the rule holds them (their languages typed).
+    const qs = shown.flatMap((h) => {
+      const q = queries.find((x) => x.ref === h.ref);
+      return q === undefined || !isPanelLang(q.lang)
+        ? []
+        : [{ ref: q.ref as QueryRef, lang: q.lang, text: q.text }];
+    });
+    // One query is the panel's query (a data query: a one-query closure has no expression).
+    const one = qs.length === 1 ? qs[0] : undefined;
+    const panel: DataPanelSpec = {
+      id,
+      title,
+      grid: { x: 0, y, w: NEW_PANEL_W, h: NEW_PANEL_H },
+      ...(one !== undefined && one.lang !== 'expression'
+        ? { query: { lang: one.lang, text: one.text } }
+        : { queries: qs }),
+      vis: { kind: 'line' },
+    };
+    const next: BoardSpec =
+      first === undefined
+        ? { ...bs, panels: [...bs.panels, panel] }
+        : {
+            ...bs,
+            sections: [{ ...first, panels: [...first.panels, panel] }, ...bs.sections.slice(1)],
+          };
+    const version = saveBoard(board, next);
+    const pq = panelQueries(panel).map((q) => ({ ref: q.ref, lang: q.lang, text: q.text }));
+    return {
+      board,
+      panel: id,
+      refs: [ref],
+      origin: false,
+      source: { boardVersion: version, queryHash: queryHash(pq, [ref]) },
+    };
+  }
+
+  /** Whether a rule's link names panel `id` of `board` (a new panel's id is new to them too). */
+  private linkedPanel(board: string, id: string): boolean {
+    return [...this.rules.values()].some((r) =>
+      (r.spec.links ?? []).some((l) => l.board === board && l.panel === id),
+    );
   }
 
   remove(uid: string, etag: string): void {
     const head = this.head(uid);
-    if (etag !== String(head.version)) throw new RuleConflictError(this.rule(head), null);
+    if (etag !== String(head.etag)) throw new RuleConflictError(this.rule(head), null);
     this.rules.delete(uid);
     this.states.delete(uid);
   }

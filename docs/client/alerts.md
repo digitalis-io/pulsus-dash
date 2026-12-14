@@ -1,16 +1,18 @@
 # Alerts: the Rules room and the rule editor
 
-The client's alerting screens of #528 Part A: Alerts › Rules, the standalone rule editor and
+The client's alerting screens of #528: Alerts › Rules, the standalone rule editor and
 Explore's **Create alert**. How to use them is in [Alerting](../user/alerting.md#writing-a-rule-in-the-app);
 the routes they call are the [alert rules API](../server/alert-rules-api.md), its
 [rule preview](../server/alert-rules-api.md#rule-preview) and the
 [contact points API](../server/contact-points.md). The [backtest](#backtest)'s fetch, simulation and
-figures are built (#578) and drawn on the panel's chart in the alert window, with the draggable
-alert line and the lanes ([#673](#the-backtest-on-the-chart-673)); Part B
-([#627](https://github.com/digitalis-io/pulsus-dash/issues/627)) draws them in the standalone
-editor and pins as a new panel.
+figures (#578) are drawn with the draggable alert line and the lanes on the panel's chart in the
+alert window ([#673](#the-backtest-on-the-chart-673)) and in the standalone editor
+([#627](#the-editor-backtest-save-paused-and-pin-627)), through one shared hook,
+`useRuleBacktest`. The editor also saves a rule paused, pauses and resumes it, and pins through
+the pin route, to an existing chart or a new one.
 
-Designs: ALR-088, ALR-099, ALR-100 and ALR-101 (subsets) and ALR-102 (all but the Unlinked and
+Designs: ALR-011, ALR-088, ALR-099, ALR-100, ALR-101 and VIZ-059 (#627: the editor's backtest,
+Save paused, pin to a new chart and drift from the pin's answer), ALR-102 (all but the Unlinked and
 Drifted facets, #579) in
 [07 Alerting](../../designs/product/07-alerting.md); T16-031 and T16-032 (the client's use of the
 query hash) in [T16](../../designs/technical/T16-alert-evaluator.md) §4.17 and §5.1; T09-004 (the
@@ -29,15 +31,16 @@ threshold lines) in [T27](../../designs/technical/T27-time-series-style-axes-and
 | `src/alerts/preview.ts` | `previewDraft`, `useRulePreviewRun`, `candidateStepMs`, `fitsPreview` |
 | `src/alerts/core/` | the TS twin of the alert core (`step`, `fromSpec`, `instanceHealth`, [Alert evaluator core](../server/alert-core.md#the-ts-twin)), the burn windows (`burnScores`, `burnData`, `windowOf` in `burn.ts`, #684), the backtest's `prepare`, `simulate`, `simulateNaive`, `tickInputs` and `figures` (#578) |
 | `src/alerts/backtest.ts` | `chunksOf`, `joinChunks`, `withPast`, `fetchBacktest`, `contextSeries`, `contextKey`, `useBacktestContext`, `useBacktest` (#578) |
+| `src/alerts/useRuleBacktest.ts`, `rulePanel.ts` | `useRuleBacktest`, `spanWindow`, `boundsOf`: the backtest of a rule being edited, shared by the alert drawer and the rule editor; `rulePanel`, the editor chart's synthetic line panel (#627) |
 | `src/alerts/fieldErrors.ts` | `errorTarget` (pointer → target), `errorMessage` (`alerts.err.<key>`) |
-| `src/alerts/links/hash.ts`, `pin.ts` | the query hash (T16-032); `pinCandidate`, `applyIntent` |
+| `src/alerts/links/hash.ts`, `pin.ts` | the query hash (T16-032); `pinCandidate`, `PinTarget`, `pinBody`, `newPanelRefusal`, `pinRefusal` (#627), `applyIntent` (detach and detach all) |
 | `src/alerts/links/state.ts`, `text.ts`, `diff.ts`, `resync.ts` | `evaluateLink` (the server's link evaluation, for the stub); `linkStateTexts`; `textDiff`; `resyncedSpec`, `specPreviewDraft`, `readLinkPair`, `resyncLink` ([below](#drift-compare-and-re-sync-674)) |
 | `src/alerts/ruleYaml.ts`, `managed.ts` | `ruleYamlDocument`, the canonical YAML of one rule; `managedLabel` ([below](#rules-as-code-672)) |
 | `src/api/Api.ts`, `HttpApi.ts`, `StubApi.ts`, `stub/rules.ts`, `stub/backtest.ts` | the rule, contact-point, preview and backtest methods; the stub's rule store and preview, loaded on first use (the stub is in the initial bundle, the rule validator is not); the stub backtest (three synthetic series on the epoch grid, one routing group, no incident history) |
 | `src/data/decode.ts` | `decodeRulePreview` |
 | `src/state/useRuleListParams.ts` | the Rules room's URL keys (`q`, `link`, `board`, `team`, `folder`, `kind`, `severity`, `state`); `RULE_STATES`, `RULE_KINDS`, `RULE_SEVERITIES`, `RULE_LIST_KEYS`, `NO_RULE_FILTER` |
 | `src/state/useLeaving.ts` | `isLeaving(router, path)`, `useIsLeaving()`, `stillOn(router, key)`: the data router (provided by `App`), read live, has left `path` or is on its way elsewhere |
-| `src/pages/alerts/` | `RulesPage` (with `LinkCell`), `FilterCombo` (#529), `RuleEditorPage`, `RuleQueriesField`, `ConditionBuilder`, `BurnWindowsField` (#684), `RulePreview`, `RuleSideCards` (with `RuleYamlCard`, #672), `PinDialog`, `ManagedBadge` (#672), `ImportDialog` and `ImportDialog.module.css` (#682), `RuleConflict` (conflict, outcome unknown, delete, leave guard), `ErrorSummary`, `Alerts.module.css` |
+| `src/pages/alerts/` | `RulesPage` (with `LinkCell`), `FilterCombo` (#529), `RuleEditorPage`, `RuleQueriesField`, `ConditionBuilder`, `BurnWindowsField` (#684), `RulePreview`, `RuleBacktest`, `RuleEditorHead` (header and footer) and `linkIntents.ts` (#627), `RuleSideCards` (with `RuleYamlCard`, #672), `PinDialog`, `ManagedBadge` (#672), `ImportDialog` and `ImportDialog.module.css` (#682), `RuleConflict` (conflict, outcome unknown, delete, leave guard), `ErrorSummary`, `Alerts.module.css` |
 | `src/i18n/messages.alerts.ts`, `src/alerts/t.ts` | the `alerts.*` strings and `ta()`, their own catalogue so they load with the alerts route chunks (the sidebar's and Explore's few are in `messages.en-GB.ts`) |
 
 ## Routes
@@ -132,6 +135,9 @@ refused save; a targeted problem is a button ("Interval: At least 30 s").
 
 ## Preview
 
+The editor shows the preview only for a condition the backtest cannot simulate (a saved anomaly or
+composite rule), below the backtest's notice
+([#627](#the-editor-backtest-save-paused-and-pin-627)).
 `previewDraft(d, runTexts)` is the draft's planning members (`kind`, `queries` at the texts they
 last ran, `condition: {ref}`, `interval`, `tenant`, the kept members) and nothing else. An SLO burn
 draft goes as kind `threshold`: the route plans its ratio ref unchanged.
@@ -153,7 +159,8 @@ The backtest (#578; ALR-005, ALR-006, ALR-011; [T16](../../designs/technical/T16
 condition query's series once, and the browser simulates the rule over them for every change of
 threshold, `for` or policy, with no round trip. The routes are the
 [backtest routes](../server/alert-rules-api.md#backtest). The alert window draws it on the panel's
-chart ([below](#the-backtest-on-the-chart-673)); the standalone editor's drawing is #627.
+chart ([below](#the-backtest-on-the-chart-673)), and the standalone editor in its backtest row
+([#627](#the-editor-backtest-save-paused-and-pin-627)), both through `useRuleBacktest`.
 
 Three hooks (`src/alerts/backtest.ts`):
 
@@ -161,7 +168,8 @@ Three hooks (`src/alerts/backtest.ts`):
   the figures' context (`figuresContext`), the draft's core rule (`rule`) or why there is none
   (`problem`: `invalid`, or `unsupported` for a kind the core cannot simulate). `opts.preview`
   overrides `previewDraft(draft)` in the data key and the chunk body (the Re-sync cards pass each
-  spec's own `specPreviewDraft`, so each query keeps its language).
+  spec's own `specPreviewDraft`, so each query keeps its language); `opts.enabled` false reads
+  nothing (default true).
 - `useBacktestSim(data, figuresContext)`: the simulation engine of the data
   ([the shard pool](#the-shard-pool-673)), made by an effect when the data arrives and disposed
   when it changes or the caller unmounts; a new figures context re-merges without simulating.
@@ -359,9 +367,12 @@ enforced.
 
 | Action | Request | Then |
 |---|---|---|
-| Save (new) | `createAlertRule(spec)` | the rule is cached; if the editor is still open (not left, not discarded, no navigation away under way, read when the answer arrives) the URL becomes `alerts/rules/{uid}` (replace) and "Rule saved as version 1" is announced; a 400 fills the summary; 403 "Your data scope does not cover these queries"; a lost answer (`network`, `unavailable`, `unknown`, any other failure but 400, 403, 404, 429) is **outcome unknown** |
+| Save (new) | `createAlertRule(spec, key)` | the rule is cached; if the editor is still open (not left, not discarded, no navigation away under way, read when the answer arrives) the URL becomes `alerts/rules/{uid}` (replace) and "Rule saved as version 1" is announced; a 400 fills the summary; 403 "Your data scope does not cover these queries"; a lost answer (`network`, `unavailable`, `unknown`, any other failure but 400, 403, 404, 429) is **outcome unknown** |
 | Save (edit) | `saveAlertRule(uid, etag, spec)` | a new head; `changed: false` is "No changes to save"; a `RuleConflictError` opens the conflict dialog |
-| Pin, Detach, Detach all | `saveAlertRule(uid, etag, applyIntent(head.spec, intent, board))` | only `links` change (Detach all removes the key in one save); a 409 makes the current rule the head and the draft, then the intent is applied to it again (the board refetched) and saved on its etag, at most three more rounds; after the last, "The link change was not saved" with Pin again or Detach again |
+| Save paused (new, #627) | `createAlertRule(spec, key, {paused: true})` | as Save (new), with "Saved version 1 · paused"; the rule is created paused in one write. An outcome-unknown create remembers the flag, so Create anyway posts the same key with the same flag |
+| Pause rule, Resume rule (#627) | `pauseAlertRule(uid, etag)`, `resumeAlertRule(uid, etag)` | the answer's rule is the head (its ETag moved, no new version); the draft and its base are kept, so unsaved edits stay unsaved; "Rule paused" or "Rule resumed"; a 409 opens the conflict dialog, a managed refusal locks the editor |
+| Pin (#627) | `pinAlertRuleLink(uid, etag, pinBody(head.spec, target))` | the answer's rule is the head and the draft; "Pinned to ‹board›", or "Pinned to ‹board› as a new chart" (the board's queries are invalidated); a 409 makes the current rule the head and pins again on its etag, at most three more rounds; a refusal says why ([below](#the-editor-backtest-save-paused-and-pin-627)); a lost answer is never retried |
+| Detach, Detach all | `saveAlertRule(uid, etag, applyIntent(head.spec, intent))` | only `links` change (Detach all removes the key in one save); a 409 makes the current rule the head and the draft, then the intent is applied to it again and saved on its etag, at most three more rounds; after the last, "The link change was not saved" with Pin again or Detach again |
 | Delete | `deleteAlertRule(uid, etag)` | the rule leaves the cache; back to Rules if the editor is still open and no navigation away is under way (`isLeaving`, read when the answer arrives); a 409 is "This rule was changed; reload to delete it" |
 
 **Outcome unknown.** The draft is kept and nothing is retried: Save rule and Mod+S are disabled
@@ -400,10 +411,9 @@ current etag (a new conflict reopens the dialog).
 **Links.** `pinCandidate(spec, board, panel)` reads a panel: another language (`otherLanguage`),
 no closure of the condition ref (`missingRef`), linked already (`alreadyPinned`), else the source
 `{boardVersion, queryHash(panel queries, [condition.ref])}` and `same` when that equals the rule's
-own hash. `applyIntent` changes only `links`: a pin adds `{board, panel, refs: [condition.ref],
-origin: false, source}` (`tooMany` at 8 links; `panelGone` when the chart left the board before
-the pin), a detach removes its link, detach all removes the key, and `done` means nothing is left
-to change. Pin to a board lists the organisation's boards; when that list is cut at 1 000, a
+own hash. A pin goes through the pin route ([#627](#the-editor-backtest-save-paused-and-pin-627)).
+`applyIntent` changes only `links`: a detach removes its link, detach all removes the key, and
+`done` means nothing is left to change. Pin to a board lists the organisation's boards; when that list is cut at 1 000, a
 **Find a board** search asks the server (`listBoards` with `q`). Pin and Detach need a saved, clean rule ("Save
 your changes first"). The Boards card compares each linked panel's query hash with the rule's:
 "= Same query", "≠ Different query", or "Not yet checked" while the board cannot be read; the
@@ -413,6 +423,101 @@ server's link states are in the [rule link lifecycle](../server/rule-link-lifecy
 author has left the editor. Sign-in, sessions and sign-out are deferred to #60 (one fixed local
 principal, no sign-out); when they land, these cache writes must be tied to the session that sent
 the request and dropped once it has ended.
+
+## The editor backtest, Save paused and Pin (#627)
+
+The standalone editor's backtest row, Save paused with Pause and Resume, and pin through the pin
+route, to an existing chart or a new one (ALR-011, ALR-099, ALR-100, ALR-101, VIZ-059;
+[T16](../../designs/technical/T16-alert-evaluator.md) §4.17 and §5.3, T16-030, T16-032, T16-036).
+How to use them is in [Alerting](../user/alerting.md#the-backtest-in-the-editor).
+
+**`useRuleBacktest`** (`src/alerts/useRuleBacktest.ts`) is #673's drawer backtest made a hook, used
+by the drawer and the editor alike: the window (`spanWindow`: the span ending when the caller
+mounted, floored to the rule's interval), `useBacktestData`, `useBacktestSim`, `useLiveSim`, the
+edited rule (`edits`: the draft's core rule with its bounds, `boundsOf`, its chip and its commit
+into `condition`), the Fired spans and the notice. Its inputs:
+
+| Input | Drawer | Editor |
+|---|---|---|
+| `fired` | `{board: panel's board}` | `{board: links[0].board}` of the saved rule, else null (no Fired row, no overlay read) |
+| `preview` | absent (`previewDraft(draft)`) | `previewDraft(draft, runTexts)` once every query has run, else null (nothing read) |
+| `defaultSpan` | `7d` | `widest`: the first of 30 d, 7 d, 1 d within 50 000 ticks at the interval (30 d at 1 m, 7 d at 30 s, 1 d at 10 s) until one is chosen |
+| `fetchUnsupported` | true: the data of a condition the core cannot simulate is still read, as #673 did | false: nothing is read |
+| `unit` | the panel's unit | none |
+
+`unsupported` is a saved rule whose kind or condition the core cannot simulate (anomaly,
+composite). An SLO burn rule is simulated over its lead (#684 part 2) in the editor as in the
+drawer. The notice, first match wins: unsupported ("No backtest for this condition yet"),
+then a draft whose queries have not run ("Run the queries to see the backtest"), then no owner
+team ("Choose an owner team to run the backtest"), then the run's state as in the drawer.
+
+**The backtest row.** `RuleBacktest` replaces the preview: the card "Backtest", the four figures
+(`BacktestFigures`) and `BacktestChart` with `rulePanel(title)` (`id: 'rule'`, `vis {kind: 'line'}`,
+12 × 8, no query), the window, the span switcher, the alert line and its handle, Would fire and
+(for a linked rule) Fired. The handle commits the value into the Condition field (no read);
+`for`, keep firing, severity and notify re-simulate only; a run of a query, the interval, the
+filters, the binding or the span read again. `readOnly` (a managed rule, or a pin or create in
+flight) draws each bound's line and chip with no `ValueHandle` (`StaticValueLine`: no slider,
+nothing focusable). For an unsupported condition the card says so and `RulePreview` shows below it
+on the page's window. A refusal of the backtest's draft (`invalid` with `/draft/…` fields) targets
+the fields as the preview's did.
+
+**Save paused, Pause and Resume.** Save paused (a new rule only, left of Save rule) is the create
+with `{paused: true}` (`?paused=true`, one write: no second request can be lost between the
+create and a pause); the rule page then announces "Saved version 1 · paused". The header shows a
+**Paused** chip (`StateEncoding.unknown`, as the Rules list shows a paused rule) while the head is
+paused, and the ⋯ menu holds Pause rule or Resume rule, disabled when managed, saving or locked.
+
+**Pin.** `PinDialog` lists, once a board is chosen, **New chart on this board** first ("A line
+chart of the rule's queries, in the board's first section"; disabled with "Needs the condition on
+query A or on an expression" when `newPanelRefusal(spec)`: the closure of the condition's ref is
+one query whose ref is not A), then the board's charts as before; Pin hands the page a `PinTarget`.
+`runLinkIntent` (`src/pages/alerts/linkIntents.ts`) pins with `pinAlertRuleLink(uid, etag,
+pinBody(spec, target))`: `{board, panel, refs: [condition.ref]}` or `{board, newPanel: true}`. The
+link's state is the answer's `linkStatus`, so a chart that shows another query reads "≠ This chart
+shows a different query" from the pin's own answer, and a new chart "In sync". A new chart
+invalidates `['board', tenant, board]` and `['boards']`. `pinRefusal` reads the route's refusals:
+
+| Answer | Notice |
+|---|---|
+| `rule.pin.duplicate` | Already pinned |
+| `rule.pin.lang.mismatch`, `.panel.refMissing`, `.links.tooMany` | the chart queries another language; the chart lacks a query the condition reads; at most 8 panels |
+| `rule.pin.panel.unknown`, `.panel.notData` | the chart is no longer on the board |
+| `rule.pin.board.unknown`, `.board.full`, `.newPanel.ref` | the board no longer exists; the board holds the most charts it can; a new chart needs the condition on query A or on an expression |
+| `ForbiddenError` (no `board.read`, or no `board.write` for a new chart) | you cannot change this board |
+
+After a 409 round the notice is wrapped ("The rule changed: …") with Pin again. A pin with no
+answer (network, 5xx) is never sent again: the rule is read again and that read becomes the head,
+so the Boards card shows the link if it was made ("The pin may not have been saved. The rule was
+read again"); a new chart's board queries are invalidated as for a pin that answered. If that read
+fails too, the pin is unresolved (`LinkNotice.checking`): the card says "Checking the pin…" with
+**Read the rule again** (a read only, never the pin), Pin, Detach and Detach all are disabled with
+the same reason, and the first read that answers, the button's or a refetch of the rule's query
+after the pin (`dataUpdatedAt` past its time), becomes the head and resolves it. Editing stays
+open meanwhile, so the read is reconciled against the draft as it is when the read answers: a
+clean draft takes the whole head; a dirty one keeps its edits and takes the head's links (into the
+draft and its base). If nothing but the links changed on the server (the lost pin), it also takes
+the head's version and ETag; if anything else changed (`sameButLinks` false: someone else saved),
+it keeps its own version and ETag and only shows the new links, so Save meets their change as a
+409 and opens the conflict dialog instead of overwriting it.
+
+**Stub.** `StubApi` keeps `paused` on the rule (the ETag moves on a pause or resume, the version
+does not; a paused rule's list state is `paused`), binds the paused flag into a create key's hash,
+and answers the pin route in the server's order of checks: the target's shape, an unknown ref,
+`links.tooMany`, `duplicate`, `newPanel.ref`, then `board.unknown`, an existing chart's
+`panel.unknown`, `panel.notData`, `lang.mismatch` and `panel.refMissing`, a new chart's
+`board.full`. A new chart is `al-` and 8 characters, titled as the rule, a line of the closure's
+queries, 12 × 8 below the last panel of the first section (else of the top-level panels), saved as
+the board's next version; its link is sourced from that version.
+
+**Tests.** `src/alerts/useRuleBacktest.test.tsx` (the notice's order and the fetch gate, the
+drawer still reading an unsupported condition, the widest span), `rulePanel.test.ts`,
+`links/pin.test.ts` (bodies and refusals); `src/pages/alerts/RuleEditorBacktest.test.tsx` (the row
+replaces the preview, the handle commits with no read, each condition's spans, the fall-back, the
+Fired row, read-only when managed, Save paused, its lost answer, Pause and Resume);
+`PinDialog.test.tsx` (the route, drift from the pin's answer, the new chart, a lost answer);
+`src/pages/board/PanelAlertEditor.test.tsx` (the drawer through the shared hook);
+`src/api/StubApiLinks.test.ts`; `e2e:standalone-rule-editor`; `golden:rule-editor`.
 
 ## Finding rules (#529)
 
@@ -660,7 +765,9 @@ is in [Alerting](../user/alerting.md#the-backtest-on-the-chart).
 | `src/pages/board/RuleSwitcher.tsx`, `ThresholdDragLayer.tsx` | the drawer's rule switcher; drag-to-create on board panels |
 | `src/dev/BacktestDragHarness.tsx` | the harness of `bench:backtest-drag` and `e2e:backtest-pool-isolation` (the Vite dev server only, never in a build) |
 
-**The chart.** `BacktestChart` draws the engine's decimated series through `ChartFrame` over 1, 7
+**The chart.** The drawer's backtest is `useRuleBacktest` with `defaultSpan: '7d'` and
+`fetchUnsupported: true` ([#627](#the-editor-backtest-save-paused-and-pin-627)).
+`BacktestChart` draws the engine's decimated series through `ChartFrame` over 1, 7
 or 30 days (7 by default) ending when the window opened, floored to the rule's interval (the chart's
 own `window`, not the board's range; the updating dim applies at once, with no transition into
 it, and the results fade back in over `motion-fast` when current); a span over
@@ -948,7 +1055,8 @@ backtest (#578): `src/alerts/core/{corpus,parity,rule,simulate,figures}.test.ts`
 `src/alerts/backtest.test.ts`, and the zero-tick answer in `src/api/HttpApi.test.ts`;
 `links/{pin,state,text,diff,resync}.test.ts`; `src/api/HttpApiRules.test.ts`, `StubApiRules.test.ts`,
 `StubApiLinks.test.ts` (#674);
-`src/pages/alerts/{RuleEditorPage,ConditionBuilder,PinDialog,RuleSideCards,RulesPage,ManagedBadge}.test.tsx`
+`src/pages/alerts/{RuleEditorPage,RuleEditorBacktest,ConditionBuilder,PinDialog,RuleSideCards,RulesPage,ManagedBadge}.test.tsx`,
+`src/alerts/{useRuleBacktest,rulePanel}.test.ts(x)` (#627)
 (#672: the export, the managed row, badge, editor lock and pin dialog, the YAML card),
 `src/pages/alerts/ImportDialog.test.tsx` (#682: preview and commit, refused items, a changed
 import, a file over 16 MiB) and the import call in `src/api/HttpApiRules.test.ts`,

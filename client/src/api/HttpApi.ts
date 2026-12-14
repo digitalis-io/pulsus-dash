@@ -43,6 +43,7 @@ import {
   ImportRefusedError,
   ImportSyntaxError,
   ImportTooBroadError,
+  type AlertRulePin,
   type Board,
   type AnnotationList,
   type BoardPage,
@@ -1219,14 +1220,22 @@ export class HttpApi implements Api {
     return toRule(r);
   }
 
-  async createAlertRule(spec: AlertRuleSpec, idempotencyKey?: string): Promise<CreatedAlertRule> {
+  async createAlertRule(
+    spec: AlertRuleSpec,
+    idempotencyKey?: string,
+    opts?: { readonly paused?: true },
+  ): Promise<CreatedAlertRule> {
     // Set inside the request (#629): the header of the 201 that answered it.
     const seen = { replayed: false };
     const r = await callRule(async () => {
       const res = await this.client.POST('/api/dash/v1/alerting/rules', {
-        ...(idempotencyKey === undefined
-          ? {}
-          : { params: { header: { 'Idempotency-Key': idempotencyKey } } }),
+        params: {
+          // `?paused=true` (#627): the rule is created paused in the same write.
+          ...(opts?.paused === true ? { query: { paused: 'true' as const } } : {}),
+          ...(idempotencyKey === undefined
+            ? {}
+            : { header: { 'Idempotency-Key': idempotencyKey } }),
+        },
         body: { spec: wireSpec(spec) },
       });
       seen.replayed = res.response.headers.get('Idempotent-Replayed') === 'true';
@@ -1351,6 +1360,56 @@ export class HttpApi implements Api {
         this.client.POST('/api/dash/v1/alerting/rules/{uid}/links/{board}/{panel}/resync', {
           params: { path: { uid, board, panel }, header: ifMatch(etag) },
           body: { expect: { boardVersion: expect.boardVersion, panelHash: expect.panelHash } },
+        }),
+      200,
+    );
+    return { rule: toRule(r.rule), changed: r.changed };
+  }
+
+  /** `POST …/rules/{uid}/pause` (#616) with `If-Match`; errors as the rule routes'. */
+  async pauseAlertRule(
+    uid: string,
+    etag: string,
+  ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }> {
+    const r = await callRule(
+      () =>
+        this.client.POST('/api/dash/v1/alerting/rules/{uid}/pause', {
+          params: { path: { uid }, header: ifMatch(etag) },
+        }),
+      200,
+    );
+    return { rule: toRule(r.rule), changed: r.changed };
+  }
+
+  /** `POST …/rules/{uid}/resume` (#616) with `If-Match`; errors as the rule routes'. */
+  async resumeAlertRule(
+    uid: string,
+    etag: string,
+  ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }> {
+    const r = await callRule(
+      () =>
+        this.client.POST('/api/dash/v1/alerting/rules/{uid}/resume', {
+          params: { path: { uid }, header: ifMatch(etag) },
+        }),
+      200,
+    );
+    return { rule: toRule(r.rule), changed: r.changed };
+  }
+
+  /**
+   * `POST …/rules/{uid}/links` (#579) with `If-Match` and the pin: 400 → `ApiError('invalid')`
+   * with the `rule.pin.*` fields, 403 → `ForbiddenError`, 409 as a save's.
+   */
+  async pinAlertRuleLink(
+    uid: string,
+    etag: string,
+    pin: AlertRulePin,
+  ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }> {
+    const r = await callRule(
+      () =>
+        this.client.POST('/api/dash/v1/alerting/rules/{uid}/links', {
+          params: { path: { uid }, header: ifMatch(etag) },
+          body: pin,
         }),
       200,
     );

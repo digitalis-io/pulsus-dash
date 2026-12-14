@@ -262,6 +262,55 @@ describe('rule routes (#528 §3.1, ALR-099)', () => {
     expect((e as ApiError).detail.hint?.['reason']).toBe('idempotency_key_reused');
   });
 
+  it('paused create, pause, resume and pin (#627 §3.2)', async () => {
+    const { api: a, requests } = api((req) =>
+      Promise.resolve(
+        req.url.endsWith('/alerting/rules') || req.url.includes('/alerting/rules?')
+          ? json(201, wireRule(1))
+          : json(200, { rule: wireRule(2), changed: true }, { ETag: '"2"' }),
+      ),
+    );
+    await a.createAlertRule(SPEC, 'k-1', { paused: true });
+    expect(new URL(requests[0]?.url ?? '').search).toBe('?paused=true');
+    expect(requests[0]?.headers.get('Idempotency-Key')).toBe('k-1');
+    await a.createAlertRule(SPEC);
+    expect(new URL(requests[1]?.url ?? '').search).toBe('');
+    const uid = 'k3v9q2x7m1p0ab';
+    expect((await a.pauseAlertRule(uid, '1')).rule.version).toBe(2);
+    expect(requests[2]?.method).toBe('POST');
+    expect(new URL(requests[2]?.url ?? '').pathname).toBe(
+      `/api/dash/v1/alerting/rules/${uid}/pause`,
+    );
+    expect(requests[2]?.headers.get('If-Match')).toBe('"1"');
+    await a.resumeAlertRule(uid, '2');
+    expect(new URL(requests[3]?.url ?? '').pathname).toBe(
+      `/api/dash/v1/alerting/rules/${uid}/resume`,
+    );
+    expect(requests[3]?.headers.get('If-Match')).toBe('"2"');
+    await a.pinAlertRuleLink(uid, '2', { board: 'checkout', newPanel: true });
+    expect(new URL(requests[4]?.url ?? '').pathname).toBe(
+      `/api/dash/v1/alerting/rules/${uid}/links`,
+    );
+    expect(requests[4]?.headers.get('If-Match')).toBe('"2"');
+    expect(await requests[4]?.json()).toEqual({ board: 'checkout', newPanel: true });
+    const refused = api(() =>
+      Promise.resolve(
+        json(400, err('invalid', [{ pointer: '/newPanel', message_key: 'rule.pin.newPanel.ref' }])),
+      ),
+    );
+    const e = await rejection(
+      refused.api.pinAlertRuleLink(uid, '2', { board: 'b', newPanel: true }),
+    );
+    expect(e).toBeInstanceOf(ApiError);
+    expect((e as ApiError).fields).toEqual([
+      { pointer: '/newPanel', messageKey: 'rule.pin.newPanel.ref' },
+    ]);
+    const stale = api(() =>
+      Promise.resolve(json(409, { ...err('conflict'), current: wireRule(3) })),
+    );
+    expect(await rejection(stale.api.pauseAlertRule(uid, '1'))).toBeInstanceOf(RuleConflictError);
+  });
+
   it('detachAlertRuleLink (#530 §3.6): DELETE …/links/{board}/{panel}, 200 or 204', async () => {
     const { api: a, requests } = api(() =>
       Promise.resolve(json(200, { rule: wireRule(8), changed: true }, { ETag: '"8"' })),

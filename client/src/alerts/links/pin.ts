@@ -1,15 +1,23 @@
 /**
- * Pin and detach as link intents (#528 §3.4; ALR-101, T16-031, T16-032 client hash use). Pinning
- * and detaching save the rule with only `spec.links` changed (T16 Table 4.17b); the server's pin
- * route (#579) is used by the pin screens of #627. A pin is checked against the board as it is when it is applied, so a 409 re-applies
- * the intent to the rule as it is now and never resends an old spec.
+ * Pin and detach as link intents (#528 §3.4, #627 §3.4; ALR-101, T16-031, T16-032 client hash use).
+ * A pin goes through the server's pin route (#579): `pinBody` is its body, to an existing panel or a
+ * new chart, and `pinRefusal` reads its refusals; the server checks the board, adds a new chart and
+ * sets the link's state. A detach saves the rule with only `spec.links` changed (T16 Table 4.17b),
+ * applied to the rule as it is now, so a 409 never resends an old spec. `pinCandidate` is what the
+ * pin dialog says of each chart.
  */
-import type { Board, DataPanelSpec } from '../../api/types';
-import { allPanels } from '../../boards/editorState';
+import {
+  ForbiddenError,
+  isApiError,
+  type AlertRulePin,
+  type Board,
+  type DataPanelSpec,
+} from '../../api/types';
 import { panelQueries } from '../../boards/panelQueries';
-import { isDataPanel } from '../../widgets/spec';
 import type { AlertRuleSpec, RuleLink } from '../spec';
-import { queryHash } from './hash';
+import { closure, queryHash, type HashQuery } from './hash';
+
+type RefName = NonNullable<AlertRulePin['refs']>[number];
 
 export type PinCandidate =
   | {
@@ -28,14 +36,12 @@ export type PinCandidate =
     };
 
 export type LinkIntent =
-  | { readonly kind: 'pin' | 'detach'; readonly board: string; readonly panel: string }
+  | { readonly kind: 'pin'; readonly target: PinTarget }
+  | { readonly kind: 'detach'; readonly board: string; readonly panel: string }
   | { readonly kind: 'detachAll' };
 
-export type IntentRefusal =
-  'done' | 'tooMany' | 'panelGone' | Extract<PinCandidate, { ok: false }>['reason'];
-
-/** At most this many links on a rule (T16 §5.3). */
-export const MAX_LINKS = 8;
+/** The intents `applyIntent` saves as `links` (a pin goes through the route). */
+export type DetachIntent = Exclude<LinkIntent, { readonly kind: 'pin' }>;
 
 /** The rule's data language: its first PromQL or LogQL query's. */
 function ruleLang(spec: AlertRuleSpec): string | undefined {
@@ -79,14 +85,6 @@ export function pinCandidate(
   };
 }
 
-/** The data panel `id` of `board`, if any. */
-function panelOf(board: Board, id: string): DataPanelSpec | undefined {
-  for (const { panel } of allPanels(board.spec)) {
-    if (panel.id === id && isDataPanel(panel)) return panel;
-  }
-  return undefined;
-}
-
 /** `spec` with `links` (the key removed when empty). */
 function withLinks(spec: AlertRuleSpec, links: readonly RuleLink[]): AlertRuleSpec {
   const rest: { -readonly [K in keyof AlertRuleSpec]?: AlertRuleSpec[K] } = { ...spec };
@@ -95,46 +93,84 @@ function withLinks(spec: AlertRuleSpec, links: readonly RuleLink[]): AlertRuleSp
 }
 
 /**
- * `spec` with the intent applied to its links only: a pin re-checks the (refetched) board, a
- * detach removes its link, detach all removes the key. `done` when there is nothing to change (the
- * link is there already, or gone); `panelGone` when the chart left the board before the pin.
+ * `spec` with the detach applied to its links only: a detach removes its link, detach all removes
+ * the key. `done` when there is nothing to change (the link, or every link, is gone).
  */
 export function applyIntent(
   spec: AlertRuleSpec,
-  i: LinkIntent,
-  board: Board | null,
+  i: DetachIntent,
 ):
   | { readonly ok: true; readonly spec: AlertRuleSpec }
-  | { readonly ok: false; readonly reason: IntentRefusal } {
+  | { readonly ok: false; readonly reason: 'done' } {
   const links = spec.links ?? [];
   if (i.kind === 'detachAll') {
     return links.length === 0
       ? { ok: false, reason: 'done' }
       : { ok: true, spec: withLinks(spec, []) };
   }
-  const has = links.some((l) => l.board === i.board && l.panel === i.panel);
-  if (i.kind === 'detach') {
-    if (!has) return { ok: false, reason: 'done' };
-    return {
-      ok: true,
-      spec: withLinks(
-        spec,
-        links.filter((l) => !(l.board === i.board && l.panel === i.panel)),
-      ),
-    };
+  const kept = links.filter((l) => !(l.board === i.board && l.panel === i.panel));
+  return kept.length === links.length
+    ? { ok: false, reason: 'done' }
+    : { ok: true, spec: withLinks(spec, kept) };
+}
+
+/** Where a pin goes (#627 §3.4): an existing panel of the board, or a new chart on it. */
+export type PinTarget =
+  | { readonly board: string; readonly panel: string }
+  | { readonly board: string; readonly newPanel: true };
+
+/** The pin route's body of a target: an existing panel with the condition's ref, or a new chart. */
+export function pinBody(spec: AlertRuleSpec, t: PinTarget): AlertRulePin {
+  if ('newPanel' in t) return { board: t.board, newPanel: true };
+  const ref = spec.condition.ref;
+  return { board: t.board, panel: t.panel, refs: ref === undefined ? [] : [ref as RefName] };
+}
+
+/**
+ * Why a new chart cannot carry the rule's link (the server's `rule.pin.newPanel.ref`): the closure
+ * of the condition's ref is one query whose ref is not A (a one-query panel reads as ref A, so it
+ * could never be in sync); null when it can.
+ */
+export function newPanelRefusal(spec: AlertRuleSpec): 'newPanelRef' | null {
+  const ref = spec.condition.ref;
+  if (ref === undefined) return null;
+  let shown: HashQuery[];
+  try {
+    shown = closure(spec.queries, [ref]);
+  } catch {
+    return null;
   }
-  if (has || board === null) return { ok: false, reason: 'done' };
-  const panel = panelOf(board, i.panel);
-  if (panel === undefined) return { ok: false, reason: 'panelGone' };
-  if (links.length >= MAX_LINKS) return { ok: false, reason: 'tooMany' };
-  const c = pinCandidate(spec, board, panel);
-  if (!c.ok) return { ok: false, reason: c.reason };
-  const refs = spec.condition.ref === undefined ? [] : [spec.condition.ref];
-  return {
-    ok: true,
-    spec: withLinks(spec, [
-      ...links,
-      { board: board.uid, panel: panel.id, refs, origin: false, source: c.source },
-    ]),
-  };
+  return shown.length === 1 && shown[0]?.ref !== 'A' ? 'newPanelRef' : null;
+}
+
+export type PinRefusal =
+  | 'done'
+  | 'otherLanguage'
+  | 'missingRef'
+  | 'tooMany'
+  | 'panelGone'
+  | 'boardGone'
+  | 'boardFull'
+  | 'newPanelRef'
+  | 'noBoardAccess';
+
+/** The pin route's refusals (#579 §3.6) by message key. */
+const REFUSALS: Readonly<Record<string, PinRefusal>> = {
+  'rule.pin.duplicate': 'done',
+  'rule.pin.lang.mismatch': 'otherLanguage',
+  'rule.pin.panel.refMissing': 'missingRef',
+  'rule.pin.links.tooMany': 'tooMany',
+  'rule.pin.panel.unknown': 'panelGone',
+  'rule.pin.panel.notData': 'panelGone',
+  'rule.pin.board.unknown': 'boardGone',
+  'rule.pin.board.full': 'boardFull',
+  'rule.pin.newPanel.ref': 'newPanelRef',
+};
+
+/** A pin route's refusal (its first field's, or no board access); null when `e` is not one. */
+export function pinRefusal(e: unknown): PinRefusal | null {
+  if (e instanceof ForbiddenError) return 'noBoardAccess';
+  if (!isApiError(e, 'invalid')) return null;
+  const key = e.fields[0]?.messageKey;
+  return key === undefined ? null : (REFUSALS[key] ?? null);
 }

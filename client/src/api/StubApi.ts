@@ -100,6 +100,7 @@ import {
 } from './types';
 import type {
   AlertRule,
+  AlertRulePin,
   BacktestChunk,
   BacktestChunkRequest,
   BacktestContext,
@@ -1141,9 +1142,49 @@ export class StubApi implements Api {
     return settle(() => r.get(uid), signal);
   }
 
-  async createAlertRule(spec: AlertRuleSpec, idempotencyKey?: string): Promise<CreatedAlertRule> {
+  async createAlertRule(
+    spec: AlertRuleSpec,
+    idempotencyKey?: string,
+    opts?: { readonly paused?: true },
+  ): Promise<CreatedAlertRule> {
     const r = await this.rules();
-    return settle(() => r.create(spec, idempotencyKey));
+    return settle(() => r.create(spec, idempotencyKey, opts?.paused === true));
+  }
+
+  async pauseAlertRule(
+    uid: string,
+    etag: string,
+  ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }> {
+    const r = await this.rules();
+    return settle(() => r.setPaused(uid, etag, true));
+  }
+
+  async resumeAlertRule(
+    uid: string,
+    etag: string,
+  ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }> {
+    const r = await this.rules();
+    return settle(() => r.setPaused(uid, etag, false));
+  }
+
+  /**
+   * The pin route (#579) as `StubRules.pin` answers it; a new chart is saved on the board as its
+   * next version (version + 1, no ETag asked, as the server does).
+   */
+  async pinAlertRuleLink(
+    uid: string,
+    etag: string,
+    pin: AlertRulePin,
+  ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }> {
+    const r = await this.rules();
+    return settle(() =>
+      r.pin(uid, etag, pin, (board, spec) => {
+        const b = this.boards.find((x) => x.uid === board);
+        if (b === undefined) throw new ApiError('notFound', 'board not found');
+        this.bump(b, spec);
+        return b.version;
+      }),
+    );
   }
 
   async createAlertRules(
