@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/history"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/incidents"
@@ -168,18 +167,14 @@ func TestKeepsHumanResolveOldBinary(t *testing.T) {
 			}
 			// The resolve moves 10 minutes back (triggers off), so A's leave and re-fire after it are
 			// settled for the previous release's grouper at once.
-			conn, err := pgx.Connect(ctx, db.SuperURL)
-			if err != nil {
-				t.Fatal(err)
-			}
+			sess := storetest.OpenSession(t, db.SuperURL)
 			for _, q := range []string{"SET session_replication_role = replica",
 				"UPDATE incidents SET resolved_at = resolved_at - interval '10 min', last_activity_at = last_activity_at - interval '10 min'",
-				"UPDATE incident_alerts SET left_at = left_at - interval '10 min'"} {
-				if _, err := conn.Exec(ctx, q); err != nil {
+				"UPDATE incident_alerts SET left_at = left_at - interval '10 min'", "SET session_replication_role = origin"} {
+				if _, err := sess.Rows(q); err != nil {
 					t.Fatalf("%s: %v", q, err)
 				}
 			}
-			_ = conn.Close(ctx)
 			snap := func() string {
 				return storetest.QueryString(t, db.SuperURL, `SELECT i.status || '|' || i.resolved_at::text || '|' || coalesce(i.resolved_by::text, '') || '|' ||
 					(SELECT string_agg(a.active::text || ' ' || coalesce(a.left_at::text, ''), ';') FROM incident_alerts a WHERE a.incident_id = i.id)

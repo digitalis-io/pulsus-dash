@@ -488,11 +488,11 @@ func TestNocQueueOneIncident(t *testing.T) {
 					Last bool             `json:"last"`
 				}
 				_ = json.Unmarshal(b, &f)
-				switch {
-				case f.Type == "incidents.snapshot":
+				switch f.Type {
+				case "incidents.snapshot":
 					incRows = append(incRows, f.Rows...)
 					incDone = incDone || f.Last
-				case f.Type == "alerts.snapshot":
+				case "alerts.snapshot":
 					alertRows = append(alertRows, f.Rows...)
 					alertDone = alertDone || f.Last
 				}

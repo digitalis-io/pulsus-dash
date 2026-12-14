@@ -100,10 +100,10 @@ func (e *fenv) groupNow(t *testing.T) {
 }
 
 // fire writes rule's instance n firing on entity e1 and its outbox event five minutes ago.
-func (e *fenv) fire(t *testing.T, rule uuid.UUID, n uint64, sev string) {
+func (e *fenv) fire(t *testing.T, rule uuid.UUID, n byte, sev string) {
 	t.Helper()
-	e.insert(t, rule, n, "firing", "entity_id", "e1")
-	incidentstest.Emit(t, e.tdb.SuperURL, e.org, incidentstest.Event{Rule: rule, Series: byte(n), To: "firing", At: time.Now().Add(-5 * time.Minute),
+	e.insert(t, rule, uint64(n), "firing", "entity_id", "e1")
+	incidentstest.Emit(t, e.tdb.SuperURL, e.org, incidentstest.Event{Rule: rule, Series: n, To: "firing", At: time.Now().Add(-5 * time.Minute),
 		Entity: "e1", Severity: sev})
 }
 
@@ -125,10 +125,8 @@ func TestFeedIncidentRows(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newFEnv(t, c)
 			r := e.replica(t, nil)
-			var rules []uuid.UUID
 			for _, title := range []string{"R1", "R2", "R3"} {
 				id, _ := e.createRule(t, spec(title, "SEV3"))
-				rules = append(rules, id)
 				e.fire(t, id, 1, "SEV3")
 			}
 			cl := e.client(t, r)

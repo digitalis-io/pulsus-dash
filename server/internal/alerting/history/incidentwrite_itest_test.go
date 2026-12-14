@@ -3,14 +3,12 @@
 package history_test
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
@@ -231,32 +229,21 @@ func TestIncidentResolveVisibility(t *testing.T) {
 }
 
 // holdGrouperState holds the grouper's state row FOR UPDATE (a visit in flight) for d, in its own
-// superuser transaction; done is closed when it committed.
+// superuser transaction on one session; done is closed when it committed.
 func (e *ienv) holdGrouperState(t *testing.T, d time.Duration) (held, done chan struct{}) {
 	t.Helper()
 	held, done = make(chan struct{}), make(chan struct{})
+	s := storetest.OpenSession(t, e.tdb.SuperURL)
 	go func() {
 		defer close(done)
-		ctx := context.Background()
-		conn, err := pgx.Connect(ctx, e.tdb.SuperURL)
-		if err != nil {
-			t.Errorf("connect: %v", err)
-			close(held)
-			return
-		}
-		defer func() { _ = conn.Close(ctx) }()
-		tx, err := conn.Begin(ctx)
-		if err != nil {
-			t.Errorf("begin: %v", err)
-			close(held)
-			return
-		}
-		if _, err := tx.Exec(ctx, "SELECT 1 FROM incident_grouper_state FOR UPDATE"); err != nil {
-			t.Errorf("lock: %v", err)
+		for _, q := range []string{"BEGIN", "SELECT 1::text FROM incident_grouper_state FOR UPDATE"} {
+			if _, err := s.Rows(q); err != nil {
+				t.Errorf("%s: %v", q, err)
+			}
 		}
 		close(held)
 		time.Sleep(d)
-		if err := tx.Commit(ctx); err != nil {
+		if _, err := s.Rows("COMMIT"); err != nil {
 			t.Errorf("commit: %v", err)
 		}
 	}()
