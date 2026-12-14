@@ -12,6 +12,9 @@ import (
 	"text/template"
 	"time"
 
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gotmpl"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/model"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
@@ -136,6 +139,23 @@ func BenchmarkTemplateRender(b *testing.B) {
 	for b.Loop() {
 		if _, err := e.Render(context.Background(), in, redact.Default()); err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkTemplateRenderLibrary (bench:template-render, #628): one render of the email defaults
+// with a text override calling a 64 KiB library entry, the library resolved from the cache.
+func BenchmarkTemplateRenderLibrary(b *testing.B) {
+	e := New()
+	body := `{{ define "footer" }}` + strings.Repeat("x", MaxLibraryBody-64) + `{{ .CommonLabels.team }}{{ end }}`
+	lib := e.ResolveLibrary(core.OrgID{1}, []model.NamedTemplate{{Name: "footer", Body: body, ID: uuid.New(), Version: 1}})
+	text := `{{ template "footer" . }}`
+	in := model.RenderInput{Kind: "email", N: Sample(), Receiver: "r", ExternalURL: SampleURL, Overrides: model.TemplateOverrides{Text: &text}, Library: lib}
+	b.ReportAllocs()
+	for b.Loop() {
+		out, err := e.Render(context.Background(), in, redact.Default())
+		if err != nil || out.Fallback != "" {
+			b.Fatal(err, out.Fallback)
 		}
 	}
 }

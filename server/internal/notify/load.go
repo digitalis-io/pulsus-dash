@@ -335,4 +335,3 @@ func (r *job) loaded(ctx context.Context, err error, permanent, retry string, re
 	}
 	return true
 }
-
