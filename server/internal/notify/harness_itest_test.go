@@ -342,6 +342,19 @@ func (rc *receiver) all() []req {
 	return append([]req(nil), rc.reqs...)
 }
 
+// keyCount is the number of requests with the Idempotency-Key key (quoted) the receiver got.
+func (rc *receiver) keyCount(key string) int {
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	n := 0
+	for _, r := range rc.reqs {
+		if r.header.Get("Idempotency-Key") == key {
+			n++
+		}
+	}
+	return n
+}
+
 // keys returns the distinct Idempotency-Key values the receiver got.
 func (rc *receiver) keys() map[string]int {
 	out := map[string]int{}
@@ -619,25 +632,49 @@ func (a *expiryAnchor) wasReached(step string) {
 	}
 }
 
-// observedWebhook is the webhook notifier with its sends observable per job (#643): every other
-// method is the webhook's own; a job with an observer has it called with the context its send ran
-// under, once the send has returned.
+// observedWebhook is the webhook notifier with its sends observable per job (#643, #711): every
+// other method is the webhook's own; a job with an observer has its before called as each send
+// starts and its after once the send has returned, with the context the send ran under and when
+// that context's Done fired (zero: it had not fired by the return).
 type observedWebhook struct{ *webhook.Notifier }
 
-// sendObservers maps a job id to its observer (func(context.Context, error)).
+// sendObserver observes one job's sends; before's result is passed to the same send's after.
+type sendObserver struct {
+	before func(dc *notify.DeliveryCtx) any
+	after  func(ctx context.Context, dc *notify.DeliveryCtx, state any, err error, doneAt time.Time)
+}
+
+// sendObservers maps a job id to its *sendObserver.
 var sendObservers sync.Map
 
-// Send runs the webhook's send, then the job's observer with the send's context and error.
+// Send runs the webhook's send between the job's observer calls.
 func (n observedWebhook) Send(ctx context.Context, rn *notify.RenderedNotification, dc *notify.DeliveryCtx) (notify.Receipt, error) {
+	v, ok := sendObservers.Load(dc.Job)
+	if !ok {
+		return n.Notifier.Send(ctx, rn, dc)
+	}
+	o := v.(*sendObserver)
+	var state any
+	if o.before != nil {
+		state = o.before(dc)
+	}
+	// When ctx's Done fires, in process: AfterFunc runs once it has, and a stop that fails means
+	// it has started, so its time is read after it ends.
+	fired := make(chan time.Time, 1)
+	stop := context.AfterFunc(ctx, func() { fired <- time.Now() })
 	rc, err := n.Notifier.Send(ctx, rn, dc)
-	if f, ok := sendObservers.Load(dc.Job); ok {
-		f.(func(context.Context, error))(ctx, err)
+	var doneAt time.Time
+	if !stop() {
+		doneAt = <-fired
+	}
+	if o.after != nil {
+		o.after(ctx, dc, state, err, doneAt)
 	}
 	return rc, err
 }
 
-// observeSend calls f after every webhook send of job until the test ends.
-func observeSend(t *testing.T, job uuid.UUID, f func(ctx context.Context, err error)) {
-	sendObservers.Store(job, f)
+// observeSends observes every webhook send of job until the test ends.
+func observeSends(t *testing.T, job uuid.UUID, o *sendObserver) {
+	sendObservers.Store(job, o)
 	t.Cleanup(func() { sendObservers.Delete(job) })
 }
