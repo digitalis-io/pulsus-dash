@@ -169,7 +169,6 @@ and with their exact rules in the [server configuration table](README.md#configu
 | The Slack app (buttons, threads) | ALR-057 |
 | Routing, grouping and per-route timings | [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
 | Acks, the live feed, MTTA and replay (`state-at`) | [#640](https://github.com/digitalis-io/pulsus-dash/issues/640) (#576 part B) |
-| The 90-day evaluation health class (staged in #641) | [#667](https://github.com/digitalis-io/pulsus-dash/issues/667) |
 | The alert pack (self-alerts on leader and clock problems) | [#659](https://github.com/digitalis-io/pulsus-dash/issues/659) |
 | Incident grouping and the backtest's incident source (the backtest answers no incident history until then) | [#678](https://github.com/digitalis-io/pulsus-dash/issues/678) |
 | Link states, drift and re-sync | [#579](https://github.com/digitalis-io/pulsus-dash/issues/579) |

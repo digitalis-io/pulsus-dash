@@ -932,8 +932,12 @@ WHERE contact_point_id = '<id>' AND error_class IN ('redaction', 'redaction_unav
 An organisation's alert history is kept 13 months unless it chooses 3, 6, 25 or 37
 ([retention classes](../server/retention.md)). Change it with
 `PUT /api/dash/v1/retention/alert_history` and `{"class": 6}`, and read every domain with
-`GET /api/dash/v1/retention` (permission `retention.write`). Evaluation health (`eval_health`)
-stays at 30 days in this release; 90 days answers `422 retention.class.unavailable`.
+`GET /api/dash/v1/retention` (permission `retention.write`). Evaluation health (`eval_health`,
+the hourly rule evaluation stats behind the alerting status) is kept 30 days unless the
+organisation chooses 90: `PUT /api/dash/v1/retention/eval_health` and `{"class": 90}`. A rolling
+upgrade from a release that has the retention classes (#641) may change it mid-roll: that
+release's alerting status counts every class, so both releases answer the same evaluation, error,
+late and missed counts. Do not choose 90 days while a release older than #641 still serves.
 
 - **It works mid-roll.** From the change's commit every replica hides the rows older than the new
   retention, including a replica of the previous release, which reads the policy floor through

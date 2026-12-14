@@ -604,7 +604,6 @@ paths:
         '400': { description: 'Not exactly {"class": integer} (retention.schema.invalid), or a class the domain does not offer (/class retention.class.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: Unknown domain (retention.domain.unknown), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '413': { description: Request body over 1 KiB, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '422': { description: 'A class available from the next release (/class retention.class.unavailable): eval_health 90 days', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, or the partitions could not be locked within 5 s, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/redaction-policy/test:
     post:

@@ -127,7 +127,7 @@ func historyAts(t *testing.T, addr, uid string) []int64 {
 // release serves beside this one on schema 25 while the organisation's alert history changes
 // from 13 to 6 months. This release's PUT answers 200; the previous release's next history read
 // omits the month −8 transition, also when it starts after the PUT; its maintenance still
-// succeeds; the staged eval_health 90 is refused (422); with eval_health at 30 and rule ticks
+// succeeds; with eval_health at 30 and rule ticks
 // written by both releases, both answer the same evaluation counts; with the notification jobs
 // stopped after 2 of 4 one-job batches, the previous release lists all 4 notifications with their
 // log fields; and its class-13 writes are moved by the converge job.
@@ -173,10 +173,6 @@ func TestRetentionOldBinary(t *testing.T) {
 			}
 			if ats := historyAts(t, old, uid); slices.Contains(ats, old8) || !slices.Contains(ats, monthStart(-2).Add(48*time.Hour).UnixMilli()) {
 				t.Errorf("after the change the previous release lists %v, want month −2 and not month −8", ats)
-			}
-			if code, _, b := doAt(t, n.addr, "PUT", "/api/dash/v1/retention/eval_health", []byte(`{"class":90}`)); code != http.StatusUnprocessableEntity ||
-				!strings.Contains(string(b), "retention.class.unavailable") {
-				t.Errorf("PUT eval_health 90 = %d %s, want 422 retention.class.unavailable", code, b)
 			}
 
 			// The previous release stops; this release leads and ticks; the previous release

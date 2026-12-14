@@ -20,7 +20,9 @@
 # TestFeedOldBinary whenever it predates migration 23 (the alert feed, #640) and this one has it, and
 # TestRetentionOldBinary whenever it predates migration 25 (the retention classes, #641) and this one has it, and
 # TestRuleLinksOldBinary whenever it predates migration 27 (the link rows' checked head, #579) and this one has it, and
-# TestRuleEpochOldBinary whenever it predates migration 28 (the rule evaluation epoch, #682) and this one has it. A required local gate for every change to the board schema or spec (hosted CI is
+# TestRuleEpochOldBinary whenever it predates migration 28 (the rule evaluation epoch, #682) and this one has it, and
+# TestEvalHealth90OldBinary whenever both have migration 25 (eval_health 90 days offered, #667: the
+# previous release's status query must count every class). A required local gate for every change to the board schema or spec (hosted CI is
 # not a gate).
 #
 # Usage: server/scripts/itest-old-binary.sh   (make itest-old-binary; needs DASH_ITEST_PG_URLS)
@@ -168,5 +170,8 @@ if [ "$OLD_SCHEMA" -lt 27 ] && [ "$CUR_SCHEMA" -ge 27 ] && ! grep -qE -- '^--- P
 fi
 if [ "$OLD_SCHEMA" -lt 28 ] && [ "$CUR_SCHEMA" -ge 28 ] && ! grep -qE -- '^--- PASS: TestRuleEpochOldBinary \(' "$LOG"; then
   fail "TestRuleEpochOldBinary did not pass for schema $OLD_SCHEMA < 28 <= $CUR_SCHEMA"
+fi
+if [ "$OLD_SCHEMA" -ge 25 ] && [ "$CUR_SCHEMA" -ge 25 ] && ! grep -qE -- '^--- PASS: TestEvalHealth90OldBinary \(' "$LOG"; then
+  fail "TestEvalHealth90OldBinary did not pass for schemas $OLD_SCHEMA and $CUR_SCHEMA >= 25"
 fi
 echo "itest-old-binary: PASS"

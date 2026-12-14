@@ -6320,15 +6320,6 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description A class available from the next release (/class retention.class.unavailable): eval_health 90 days */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
             /** @description Configuration store unavailable */
             503: {
                 headers: {

@@ -18,11 +18,12 @@ Source: `server/migrations/00025_retention_classes.sql`, `server/queries/retenti
 | Domain | Tables | Grain | Classes now | Default |
 |---|---|---|---|---|
 | `alert_history` | `alert_transitions`, `notification_deliveries`, `notification_job_log`, `alert_notifications` | month | 3, 6, 13, 25, 37 | 13 |
-| `eval_health` | `rule_eval_stats` | day | 30 | 30 |
+| `eval_health` | `rule_eval_stats` | day | 30, 90 | 30 |
 
-`eval_health` 90 days is **staged**: the schema, the partitions and the converge job support it,
-but `PUT` refuses it with `422` until the next release (#667). The previous release's alerting
-status counts only class 30, so its counts would differ from this release's while both run. The
+`eval_health` 90 days is offered from #667. It was staged in #641 (schema, partitions and converge
+support, `PUT` refused with `422`) because the release before #641 counts only class 30 in its
+alerting status; #641's status query counts every class, so with #641 as the previous release
+both releases of a roll answer the same evaluation counts (`TestEvalHealth90OldBinary`). The
 other domains of T11 Table 4.11a (`anomaly`, `pyramids`, `change_events`, `audit`) come with their
 tables. `core.RetentionDomains` lists the domains; `TestRetentionDomainsMatchSQL` checks that the
 SQL side agrees with it.
@@ -34,7 +35,7 @@ domain has its default class.
 
 | Column | Meaning |
 |---|---|
-| `rclass` | the class (months, or days for `eval_health`); a CHECK allows only the classes above, 90 for `eval_health` included |
+| `rclass` | the class (months, or days for `eval_health`); a CHECK allows only the classes above |
 | `changed_at`, `changed_by` | the last change and its actor |
 | `floor_min` | set by a change to a **longer** class: the floor the shorter class had then. Rows older than it had expired and may already be dropped, so they stay hidden |
 | `converged_at` | set once every converge unit of the domain was found clean under this `changed_at`; `NULL` while the earlier class's rows remain |
@@ -184,7 +185,6 @@ and answers `changed: false`.
 | 400 `/class retention.class.invalid` | a non-integer class, or a class the domain does not offer |
 | 404 `retention.domain.unknown` | an unknown domain |
 | 413 | a body over 1 KiB |
-| 422 `/class retention.class.unavailable` | a staged class (`eval_health` 90): available from the next release |
 | 503 | the store is unavailable, or the partitions could not be locked within 5 s; retry |
 
 `RetentionPolicy` has `domain`, `unit` (`month` or `day`), `class`, `default`, `classes` (the
@@ -227,4 +227,7 @@ converge job. See the [operations page](../operations/alerting.md#retention). Th
 Gates: `itest:retention-drop` (`TestRetentionDropPerClass`, `TestRetentionDropTenancy`,
 `TestRetentionDrop`), `itest:retention-converge` (the converge, hold, fairness and RLS-plan tests
 in `server/internal/store` and `server/internal/retention`), `itest:retention-old-binary`
-(`TestRetentionOldBinary`, `make itest-old-binary`).
+(`TestRetentionOldBinary`, `make itest-old-binary`), `itest:eval-health-90` (`TestEvalHealth90`:
+`PUT` 90 answers 200 and new stats are class 90) and `itest:eval-health-90-old-binary`
+(`TestEvalHealth90OldBinary`, `make itest-old-binary`: the previous release and this one under a
+90-day policy answer equal status counts).

@@ -75,9 +75,9 @@ func errorFields(body map[string]any) []string {
 	return out
 }
 
-// TestRetentionRoutes (T11-009, plan #641 §3.4): the GET shape; PUT 200; a string class, an extra
-// key or a class not offered 400; a staged class 422; an unknown domain 404; an oversized body
-// 413; a service error or no service 503.
+// TestRetentionRoutes (T11-009, plan #641 §3.4, #667): the GET shape (eval_health offers 30 and
+// 90 days); PUT 200, eval_health 90 included; a string class, an extra key or a class not offered
+// 400; an unknown domain 404; an oversized body 413; a service error or no service 503.
 func TestRetentionRoutes(t *testing.T) {
 	const route = "/api/dash/v1/retention"
 	f := &fakeRetention{}
@@ -87,12 +87,15 @@ func TestRetentionRoutes(t *testing.T) {
 	}
 	b, _ := json.Marshal(body)
 	want := `{"domains":[{"changedAt":"2026-12-01T00:00:00Z","class":6,"classes":[3,6,13,25,37],"converging":true,"default":13,"domain":"alert_history","floor":"2026-06-01T00:00:00Z","unit":"month"},` +
-		`{"class":30,"classes":[30],"converging":false,"default":30,"domain":"eval_health","floor":"2026-11-01T00:00:00Z","unit":"day"}]}`
+		`{"class":30,"classes":[30,90],"converging":false,"default":30,"domain":"eval_health","floor":"2026-11-01T00:00:00Z","unit":"day"}]}`
 	if string(b) != want {
 		t.Errorf("GET body %s,\nwant %s", b, want)
 	}
 	if st, body := doRetention(t, f, http.MethodPut, route+"/alert_history", `{"class":6}`); st != http.StatusOK || body["changed"] != true || f.class != 6 {
 		t.Errorf("PUT 6 = %d %v, want 200 changed", st, body)
+	}
+	if st, body := doRetention(t, f, http.MethodPut, route+"/eval_health", `{"class":90}`); st != http.StatusOK || body["changed"] != true || f.class != 90 {
+		t.Errorf("PUT eval_health 90 = %d %v, want 200 changed (#667)", st, body)
 	}
 	for _, tc := range []struct {
 		name, path, body string
@@ -102,7 +105,7 @@ func TestRetentionRoutes(t *testing.T) {
 		{"string class", "/alert_history", `{"class":"6"}`, http.StatusBadRequest, "/class retention.class.invalid"},
 		{"extra key", "/alert_history", `{"class":6,"x":1}`, http.StatusBadRequest, "/x retention.schema.invalid"},
 		{"class not offered", "/alert_history", `{"class":7}`, http.StatusBadRequest, "/class retention.class.invalid"},
-		{"staged class", "/eval_health", `{"class":90}`, http.StatusUnprocessableEntity, "/class retention.class.unavailable"},
+		{"eval_health class not offered", "/eval_health", `{"class":60}`, http.StatusBadRequest, "/class retention.class.invalid"},
 		{"unknown domain", "/anomaly", `{"class":13}`, http.StatusNotFound, " retention.domain.unknown"},
 		{"too large", "/alert_history", `{"class":6,"pad":"` + strings.Repeat("x", 2048) + `"}`, http.StatusRequestEntityTooLarge, ""},
 	} {
