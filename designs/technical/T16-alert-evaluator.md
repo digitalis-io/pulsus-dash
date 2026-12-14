@@ -893,7 +893,7 @@ late. It joins the held events as an **Analysis** event at that time (Cut < Dele
 Analysis < Enter, then incident) and folds once #694's frontier passes it (about one evaluator
 pass), else within L; a held result never moves a full read's watermark. A folded result is
 deleted in its visit; an invalid one is deleted and counted (`decode`); the recovery deletes them
-all; an organisation with result rows is not idle. Results are events, not "the analysis as of
+all; an organisation with result rows held, or whose read was full (1 000), is not idle. Results are events, not "the analysis as of
 now", so merges are batch-independent (`prop:incident-fold-batching`).
 
 **Fold rules.**
@@ -902,7 +902,7 @@ now", so merges are batch-independent (`prop:incident-fold-batching`).
 |---|---|
 | Analysis for c, c not loaded, not open, or merged | ignored |
 | Analysis for open c | c's origin (`origin_unit`, `origin_entity_key`, `origin_explained`, `origin_at`) is the result's, roles of c recomputed; the **merge set** E is c and every other open incident whose origin has the same unit, **then** less every incident with a sticky member or human-resolved. If c was removed or \|E\| < 2, no merge; else the earliest of E in state order (lowest number; new ones last) survives and every other one merges into it, in state order |
-| Merge s → t at the result's time | each member of s combined into t's copy (or s's copy when t has none): either copy active → active, no `left_at`, the earlier join, the later last Enter; both inactive → the earlier join, the later last Enter, the later leave. Then s's active members end at the time. t: the earlier opening, the later onset and activity, the higher severity, the result's origin, roles. s: resolved at the time, `merged_into` t, activity ≥ the time; its own origin, title and ack stay. Path compression: every incident merged into s names t (in memory for the loaded ones, `RepointMerged` for the rest), so `merged_into` is always one hop to an unmerged incident |
+| Merge s → t at the result's time | each member of s combined into t's copy (or s's copy when t has none): either copy active → active, no `left_at`, the earlier join, the later last Enter; both inactive → the earlier join, the later last Enter, the later leave. Then s's active members end at the time. t: the earlier opening, the later onset and activity, the higher severity, the result's origin, roles. s: resolved at the time, `merged_into` t, activity ≥ the time; its own origin, title and ack stay (the guard freezes the ack from the merge on). Path compression: every incident merged into s names t (in memory for the loaded ones, `RepointMerged` for the rest), so `merged_into` is always one hop to an unmerged incident |
 | Roles of c (after an Analysis, a merge, a join or a re-entry into c) | per member: `origin` when its entity is c's origin entity, `victim` when c's origin explains it, else `none` (also without an origin); a member row is written only when its role changes |
 | Join score | `origin` = c has an origin, the alert has an entity and c's origin explains it; `Score(origin, hops(e, entities(c)), within)`; ties as §4.6.1 |
 | Candidates of a join, a re-entry and a closed interval | never a merged incident; a moved member re-enters its copy in the survivor |

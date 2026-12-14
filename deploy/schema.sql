@@ -595,6 +595,10 @@ BEGIN
       NEW.resolved_at := OLD.resolved_at;
       NEW.resolved_by := OLD.resolved_by;
       NEW.merged_into := coalesce(NEW.merged_into, OLD.merged_into);
+      IF OLD.merged_into IS NOT NULL THEN
+        NEW.acked_at := OLD.acked_at;
+        NEW.acked_by := OLD.acked_by;
+      END IF;
     END IF;
     RETURN NEW;
   END IF;

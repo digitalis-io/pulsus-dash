@@ -1087,7 +1087,8 @@ the change within a second.
 - **The roll (schema 34 leader on schema 35, #693).** A previous release's grouper does not know
   merges: it may "reopen" a merged incident when one of its alerts fires again within 15 minutes.
   The guard (extended by migration 35) keeps the merged incident resolved and merged and its
-  members as the merge left them; the residual is as above (the alert is in no incident until its
+  members as the merge left them, and keeps its ack (the previous release's reopen and ack
+  clearing do not clear it); the residual is as above (the alert is in no incident until its
   next onset). It never reads `incident_origin_results`: results written meanwhile wait for this
   release's grouper.
 

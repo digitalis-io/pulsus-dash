@@ -1089,7 +1089,7 @@ rewrite, under a 5 s lock timeout and a 1 min statement timeout.
 | `incidents_origin` CHECK, `NOT VALID` | `origin_unit` and `origin_at` set together; the bounds above; `merged_into` only on a resolved incident and never its own id |
 | `incident_alerts.role` | `origin`, `victim` or `none` (default; CHECK `incident_alerts_role`, `NOT VALID`) |
 | `incident_origin_results` | the stage-1 results (ADR-0081): `id` (identity), `incident_id` (composite foreign key to `incidents`), `unit`, `entity_key` (null or 1 to 256), `explained` (at most 500), `created_at` (`clock_timestamp()`), `at` (the event time, set once by the grouper's first read). RLS template (T11-003); `pulsus_app` may select, insert and delete, and update `at` only |
-| `pulsus_incident_resolve_guard()` | replaced: an incident is frozen once `resolved_by` or `merged_into` is set; an update of a frozen one keeps `status`, `resolved_at`, `resolved_by` and its merge (`merged_into` re-pointed, never cleared); its members are never inserted, changed or moved ([the resolve guard](incidents.md#the-resolve-guard)) |
+| `pulsus_incident_resolve_guard()` | replaced: an incident is frozen once `resolved_by` or `merged_into` is set; an update of a frozen one keeps `status`, `resolved_at`, `resolved_by` and its merge (`merged_into` re-pointed, never cleared), and a merged one its ack (`acked_at`, `acked_by`); its members are never inserted, changed or moved ([the resolve guard](incidents.md#the-resolve-guard)) |
 
 After the migrations `migrate` builds the follow-up index `incidents_merged (org_id, merged_into)
 WHERE merged_into IS NOT NULL` concurrently (T11-013): the path compression's `RepointMerged`. The

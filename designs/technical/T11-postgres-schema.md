@@ -675,7 +675,8 @@ CREATE TABLE incident_origin_results (org_id uuid NOT NULL, id bigint GENERATED 
   PRIMARY KEY (org_id, id), FOREIGN KEY (org_id, incident_id) REFERENCES incidents (org_id, id));
 -- pulsus_incident_resolve_guard() replaced: an incident is frozen once resolved_by or merged_into
 -- is set; an update of a frozen incident keeps status, resolved_at, resolved_by and its merge
--- (merged_into re-pointed, never cleared); a member of a frozen incident is skipped on insert and
+-- (merged_into re-pointed, never cleared), and a merged one its ack (acked_at, acked_by: a previous
+-- release's reopen and ack clearing never clear it); a member of a frozen incident is skipped on insert and
 -- kept unchanged on update (also not moved out or in).
 ```
 

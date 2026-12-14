@@ -48,7 +48,8 @@ GRANT UPDATE (at) ON incident_origin_results TO pulsus_app;
 -- The resolve guard (#695 §3.1), generalised (#693 §3.1): an incident is frozen once a human
 -- resolved it (resolved_by) or it merged into another (merged_into). An update of a frozen incident
 -- keeps its status, its resolve time and its resolver, and its merge (re-pointed to another
--- incident, never cleared); a member of a frozen incident is never inserted (the statement skips
+-- incident, never cleared); a merged incident also keeps its ack (acked_at, acked_by), which a
+-- previous release's reopen of it, or its ack clearing, would otherwise clear; a member of a frozen incident is never inserted (the statement skips
 -- the row) and never changed, moved out or moved in (the update keeps the row as it was). The
 -- grouper writes a merge's members before it sets merged_into, so the guard never stops it. Runs as
 -- the invoker.
@@ -61,6 +62,10 @@ BEGIN
       NEW.resolved_at := OLD.resolved_at;
       NEW.resolved_by := OLD.resolved_by;
       NEW.merged_into := coalesce(NEW.merged_into, OLD.merged_into);
+      IF OLD.merged_into IS NOT NULL THEN
+        NEW.acked_at := OLD.acked_at;
+        NEW.acked_by := OLD.acked_by;
+      END IF;
     END IF;
     RETURN NEW;
   END IF;

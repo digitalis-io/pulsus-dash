@@ -47,7 +47,7 @@ replica, and finishing at an arbitrary time after the incident opened. The quest
    copy (active when either copy is), the loser resolves with `merged_into` naming the survivor,
    and path compression keeps every `merged_into` one hop to an unmerged incident. No member row is
    deleted, no group is re-placed and nothing is sent. The database guard freezes a merged incident
-   and its members against any writer; re-pointing is allowed, clearing never.
+   and its members against any writer, its ack included; re-pointing is allowed, clearing never.
 5. **Topology is a per-organisation seam.** `Options.Topology(ctx, org)` returns the visit's hops
    (`GraphHops` over the T12 graph); an error scores the same entity for the visit and is counted.
 

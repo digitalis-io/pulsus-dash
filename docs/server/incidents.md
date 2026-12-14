@@ -425,7 +425,8 @@ UPDATE on `incident_alerts`), extended by migration 35, keeps a human resolve an
 
 - an update of a frozen incident keeps `status = 'resolved'`, its `resolved_at`, its `resolved_by`
   and its merge: `merged_into` may be re-pointed to another incident (the path compression) but
-  never cleared (other columns may still move);
+  never cleared; a **merged** incident also keeps its ack (`acked_at`, `acked_by`), so neither a
+  previous release's reopen of it nor any ack clearing changes it (other columns may still move);
 - a member of a frozen incident is never inserted (the row is skipped), never changed and never
   moved out of it or into it (the row stays as it was).
 
