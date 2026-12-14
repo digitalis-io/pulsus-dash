@@ -30,7 +30,7 @@ type TemplatePreviews interface {
 
 const (
 	templatesPreviewRoute = "/api/dash/v1/alerting/templates/preview"
-	maxPreviewBody        = 64 << 10
+	maxPreviewBody        = 160 << 10 // two 16 KiB overrides and a 64 KiB library draft, JSON-escaped
 	msgInvalidPreview     = "invalid template preview"
 )
 
@@ -38,7 +38,8 @@ type templateRoutes struct{ d Deps }
 
 // previewShape is the request's member names.
 var previewShape = &redact.Shape{Keys: map[string]*redact.Shape{"kind": nil,
-	"templates": {Keys: map[string]*redact.Shape{"title": nil, "text": nil}}}}
+	"templates": {Keys: map[string]*redact.Shape{"title": nil, "text": nil}},
+	"library":   {Keys: map[string]*redact.Shape{"name": nil, "body": nil}}}}
 
 func (a *templateRoutes) mount(r chi.Router) { r.Post(templatesPreviewRoute, a.preview) }
 
@@ -47,6 +48,7 @@ type (
 	previewRequestJSON struct {
 		Kind      *string          `json:"kind"`
 		Templates *json.RawMessage `json:"templates"`
+		Library   *json.RawMessage `json:"library"`
 	}
 	previewTemplatesJSON struct {
 		Title *string `json:"title"`
@@ -86,8 +88,26 @@ func strictDecode(body []byte, v any) bool {
 }
 
 // previewRequest decodes and checks the request: a malformed body is 400, a kind or member
-// outside the schema 422.
-func previewRequest(body []byte) (string, core.ContactPointTemplates, *reqError) {
+// outside the schema 422. A library draft (#628) must be {name, body} or null; its content is the
+// save check's, reported in the preview's errors.
+func previewRequest(body []byte) (string, core.ContactPointTemplates, *core.TemplateDraft, *reqError) {
+	kind, o, e := previewOverrides(body)
+	if e != nil {
+		return "", o, nil, e
+	}
+	var req previewRequestJSON
+	if !strictDecode(body, &req) || req.Library == nil || bytes.Equal(bytes.TrimSpace(*req.Library), []byte("null")) {
+		return kind, o, nil, nil
+	}
+	var d libraryCreateJSON
+	if !strictDecode(*req.Library, &d) || d.Name == nil || d.Body == nil {
+		return "", o, nil, fieldError("/library", "templates.preview.invalid", msgInvalidPreview)
+	}
+	return kind, o, &core.TemplateDraft{Name: *d.Name, Body: *d.Body}, nil
+}
+
+// previewOverrides is the request's kind and overrides.
+func previewOverrides(body []byte) (string, core.ContactPointTemplates, *reqError) {
 	var req previewRequestJSON
 	var o core.ContactPointTemplates
 	// Exact member names first (encoding/json alone accepts any case), as the contact point
@@ -133,12 +153,12 @@ func (a *templateRoutes) preview(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	kind, o, e := previewRequest(body)
+	kind, o, draft, e := previewRequest(body)
 	if e != nil {
 		writeReqError(w, e)
 		return
 	}
-	res, err := a.d.Templates.PreviewTemplates(r.Context(), ruleRC(r.Context()), kind, o, nil)
+	res, err := a.d.Templates.PreviewTemplates(r.Context(), ruleRC(r.Context()), kind, o, draft)
 	switch {
 	case errors.Is(err, redact.ErrPolicy):
 		a.d.Logger.WarnContext(r.Context(), "template preview", "error", msgPolicyUnusable, "request_id", rcFrom(r.Context()).RequestID)

@@ -179,8 +179,9 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	reg := telemetry.NewRegistry()
 	sec := secrets.New(db, ring, logger)
 	delivery := cfg.Alerting.Delivery.Enabled
-	// One template engine (#573) for the worker, the contact points' save check and the preview.
-	tpl := templates.New()
+	// One template engine (#573) for the worker, the contact points' save check and the preview,
+	// with the library cache (#628) shared by them.
+	tpl := templates.NewWithLogger(logger)
 	// The dispatcher (#601) runs on the leader after the evaluator and the incident grouper (#678),
 	// on the lease's Postgres clock (pgClock, set once the lease exists), only with delivery enabled
 	// (dispRun); its retention runs on every replica whether delivery is enabled or not. The
@@ -307,7 +308,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			Assets: set, Build: core.Build(store.SchemaLatest()), Bootstrap: db.BootstrapView,
 			Now: time.Now, PulsusDB: pdb,
 			Boards: boards.New(db, logger), Annotations: annotations.New(db), AlertRules: ruleSvc, Redaction: redact.NewService(db, logger),
-			ContactPoints: cps, Templates: cps, Policies: policy.NewService(policy.Options{DB: db, Logger: logger}),
+			ContactPoints: cps, Templates: cps, NotificationTemplates: cps, Policies: policy.NewService(policy.Options{DB: db, Logger: logger}),
 			AlertHistory: history.New(db, loader, sec).WithLogger(logger), AlertFeed: feedHub, AlertOverlays: overlays.New(db, loader, authz.ReadFilter(az)), Authz: az, Org: install.BootstrapOrg, AuditPartitions: partitions,
 			AlertingStatus: status.Status, Retention: ret,
 			// The incidents the grouper writes (#678): the backtest's recall and lead time.

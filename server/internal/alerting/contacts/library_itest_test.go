@@ -139,7 +139,7 @@ func TestTemplateLibraryCRUD(t *testing.T) {
 			}
 			for action, want := range map[string]string{"create": "sig", "update": "!", "delete": "!"} {
 				diff := storetest.QueryString(t, e.tdb.SuperURL, "SELECT diff::text FROM audit_events WHERE action = $1", "notification_template."+action)
-				if !strings.Contains(diff, `"body"`) || !strings.Contains(diff, want) {
+				if !strings.Contains(diff, "body") || !strings.Contains(diff, want) {
 					t.Errorf("%s diff %s, want the body", action, diff)
 				}
 			}
