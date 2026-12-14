@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/gotmpl"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/model"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/spec"
@@ -409,7 +410,13 @@ func (s *Service) storedLibrary(ctx context.Context, tx *store.OrgTx) (*template
 	}
 	lib, cerr := s.eng.Compile(named(rows))
 	if cerr != nil {
-		s.logger.WarnContext(ctx, "alerting_template_library_unusable", "org", tx.OrgID().String(), "error", cerr.Error())
+		// The organisation and the code only: never a template name, source or value.
+		code := string(gotmpl.CodeParse)
+		var te *gotmpl.Error
+		if errors.As(cerr, &te) {
+			code = string(te.Code)
+		}
+		s.logger.WarnContext(ctx, "alerting_template_library_unusable", "org", tx.OrgID().String(), "code", code)
 		return nil, nil
 	}
 	return lib, nil
