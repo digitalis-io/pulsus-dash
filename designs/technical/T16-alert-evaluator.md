@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.45-rc · 2026-12-14 |
+| **Version** | 1.46-rc · 2026-12-14 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -111,7 +111,7 @@ SCN-007).
 | [ALR-039](../product/07-alerting.md#alr-039--incident-swimlanes) | §4.15 transitions + deliveries + changes on one axis | `e2e:incident-swimlanes` |
 | [ALR-040](../product/07-alerting.md#alr-040--alerts-in-viewports) | §4.7 `ALERTS` per series with threshold annotation; §4.17 coverage by link (panels) and query hash (Explore, T16-032) | `e2e:viewport-firing-bands` |
 | [ALR-041](../product/07-alerting.md#alr-041--alerts-in-lens-chips-and-home) | §4.15 alerts for entity + dependencies with role; severity → health dot | `e2e:lens-alert-header` |
-| [ALR-042](../product/07-alerting.md#alr-042--global-incident-counter) | §4.15 `my_unacked_incidents` counter | `e2e:global-incident-counter` |
+| [ALR-042](../product/07-alerting.md#alr-042--global-incident-counter) | §4.15 `my_unacked_incidents` counter; the feed's `incidents.counters` as built (#695 part 1) | `e2e:global-incident-counter`; `itest:incident-feed` (#695) |
 | [ALR-043](../product/07-alerting.md#alr-043--noc-wall-alerts) | §4.15 incident queue with salience inputs (unowned age) | `e2e:noc-wall-queue` |
 | [ALR-044](../product/07-alerting.md#alr-044--mobile-alert-handling) | §4.10 PWA push v1; §4.9 as built: push delivery (#662; the service worker and the subscription UI are #16); §5.1 ack/silence/escalate API used by T20 (draft) | `e2e:mobile-ack-propagation`; `itest:push-delivery`, `itest:push-gone` |
 | [ALR-045](../product/07-alerting.md#alr-045--rule-history-view) | §4.16 rule history + summary line; §5.1 `…/rules/{uid}/history` (#576 part A); MTTA in the summary (#640) | `itest:rule-history-summary` |
@@ -169,7 +169,7 @@ SCN-007).
 | [ALR-103](../product/07-alerting.md#alr-103--rules-as-code-one-format-for-both) | §5.3 export and import; [T11](T11-postgres-schema.md) §4.9, T11-019 | `unit:rule-yaml-canonical`; `itest:rule-yaml-roundtrip` |
 | [ALR-104](../product/07-alerting.md#alr-104--permissions-to-create-edit-and-link-rules) | §8 T16-036, T16-023 | `itest:rule-link-rbac` |
 | [AI-001](../product/06-ai-copilot.md#ai-001--rca-triggers) | §4.6 one `incident.created` per incident triggers auto-RCA (co-satisfies with T15 (draft)) | `e2e:one-rca-per-incident` |
-| [AI-039](../product/06-ai-copilot.md#ai-039--incident-grouping) | §4.6 incident grouping; §4.6.1 the store and fold as built (#678) | `e2e:one-page-per-incident`; `itest:incident-grouping`, `prop:incident-fold-batching` (#678) |
+| [AI-039](../product/06-ai-copilot.md#ai-039--incident-grouping) | §4.6 incident grouping; §4.6.1 the store and fold as built (#678); §4.15 the incident rows as built (#695 part 1) | `e2e:one-page-per-incident`; `itest:incident-grouping`, `prop:incident-fold-batching` (#678); `itest:incident-feed`, `itest:incident-api` (#695) |
 | [IA-018](../product/02-information-architecture.md#ia-018--context-relevant-alert-count) | §4.15 `context_firing_count` (Context entity set + dependencies) | `e2e:context-alert-count` |
 | [ENT-002](../product/11-enterprise.md#ent-002--service-accounts) | §4.13 ack by service-account token audited as the SA | `itest:sa-token-ack` |
 | [ENT-017](../product/11-enterprise.md#ent-017--append-only-audit-log) | §4.13, §4.15 every ack, silence and callback action audited | `itest:audit-alert-actions` |
@@ -780,8 +780,9 @@ one.
 
 The grouper (`internal/alerting/incidents`) is a leader step after the evaluator and before the
 dispatcher, with or without delivery (T16-006). It stores incidents (T11 §4.5), feeds the backtest
-(§4.5.1) and, since #694, routing by incident (§4.8.1); merges, roles, the feed's rows, human merge
-and split, and owner-of-origin routing (#703) are not built.
+(§4.5.1), since #694 routing by incident (§4.8.1), and since #695 the incident API and the feed's
+incident rows (§4.15); merges, roles, human merge and split, and owner-of-origin routing (#703) are
+not built.
 
 **Score as built.** `origin` is false (T15 is not built) and `hops` is a seam answering 0 for the
 same entity and "no path" otherwise. The time term is `at ∈ [start − 10 min, last onset + 10 min]`
@@ -795,7 +796,7 @@ to the earlier start, then the lower number.
 `resolved` or `paused`; other states and human events (`actor` set) are ignored. An Enter of an
 active member moves its last Enter; one at or before the member's last leave in an incident only
 moves that incident's start; one after it re-enters the latest such incident that is open, or
-resolved within 15 min (reopened); otherwise the score decides. A Leave after the member's last
+resolved within 15 min and not by a human (reopened); otherwise the score decides. A Leave after the member's last
 Enter ends it, and the incident resolves at its latest member leave when none is active; an older
 Leave is ignored. Severity never lowers. Numbers come from `org_sequences` in state order (`INC-n`).
 
@@ -836,6 +837,17 @@ active in, else null where it still names the one it left. A recovery's Fresh En
 (no transition at the episode start is rewritten) and maps the instance to its new incident in the
 recovery's transaction; the dispatcher places unstamped episodes by the membership covering their
 start (§4.8.1).
+
+**Human resolve (#695).** A resolve through the API (§5.1) ends every active member at t, then
+resolves the incident at t with `resolved_by`. Such an incident is never re-entered: its members
+left at the resolve, a Leave of one is ignored, and a later Enter joins or opens another. A
+database guard (T11 §4.5, migration 34) enforces it against any writer: an update of a
+human-resolved incident keeps its status, `resolved_at` and `resolved_by`, and its members are
+never inserted or changed. The resolve takes the grouper's state row `FOR SHARE` before the
+incident, so it waits for a visit in flight and a later visit waits for it. **A reopen clears the
+incident's ack** (`acked_at`, `acked_by`; also a leave and re-entry folded in one visit), and the
+incident is unowned from the re-entry. An incident ack or resolve changes no group key (§4.8.1) and
+sends nothing.
 
 **Deletions** are read from `alert_rules.deleted_at`: Enters at or after a rule's deletion D are
 dropped, and once the watermark reaches D every active member of the rule leaves at D, also on a
@@ -1759,6 +1771,34 @@ reads its live rows as spans of 5 000 rows in key order, read concurrently (4 pe
 reads per replica), each page encoded outside its transaction, and sent by one consumer in key
 order; `bench:alert-feed-100k` enforces the §7 alert feed budget.
 
+**Incidents as built (#695 part 1).** The feed and the API serve the incident rows. A socket may
+send `incidents.subscribe {id}` (the same id space and 16-subscription cap; `alerts.unsubscribe`
+ends it) and gets `incidents.snapshot {id, reset, rows ≤ 500, last}` of every open incident visible
+to the caller, read in pages of 500 (each in its own snapshot, no cap), then `incidents.delta {id,
+upsert, remove: [INC-n]}` and `incidents.counters {id, myUnacked}`; errors are `alerts.error`. Every
+write of `incidents` or `incident_alerts` NOTIFYs `dash_incident_feed` (`org:incident id`); a
+member inserted or changing `active` also notifies its instance on `dash_alert_feed`, whose row
+gains `incident` (`INC-n`, its newest active membership; never set by state-at). **Visibility and
+derivation:** R is the members whose rule the caller may read and A its active ones; R empty is
+hidden (never listed or sent; the unknown incident's 404). `id`, `number`, `ackedBy`, `ackedAt`
+are stored; `status` is open iff A ≠ ∅, else resolved at R's latest `left_at` (`resolvedBy` then);
+`severity` R's highest head severity; `openedAt`, `lastOnsetAt`, `lastActivityAt` over R;
+`unownedSince` null when acked or A = ∅, else max(`unacked_at`, A's earliest `last_enter_at`);
+`careScore` the interim score (open: w × (0.5 + 0.05 × min(\|A\|, 10)), w = 1.0, 0.7, 0.4, 0.2 for
+SEV1 to SEV4; resolved 0); `alertCount` \|R\|, `activeAlertCount` \|A\|; `title` and `firstEntity`
+R's earliest-joined member's (redacted; `origin_entity` waits for #693); `entityIds` R's redacted
+entities (≤ 50). The stored severity, title, status, times and owner team never reach the wire.
+Per subscription a **held set** keeps every visible open incident sent (its row hash, acked,
+mine, its rules); a batch re-reads the changed incidents once per organisation and sends an upsert
+only for a row that differs (a resolved one too, which leaves the set), a remove for a held one no
+longer visible, and the counter when `myUnacked` (unacked and the caller's, over the held set:
+every incident until teams exist, D12) changes; a hidden member's change sends nothing. A rule
+notice re-reads every open incident of the rule and every held one listing it. The detail's
+**timeline** (ALR-039 data) is per member: state spans, acks and notifications over
+`[openedAt − 15 min, resolvedAt or now]` (at most 7 days; > 500 or > 200 rows: truncated). Not
+built: `context_firing_count`, the Context filter, the Arrow snapshot, `origin_entity` (#693), and
+the client's incidents room (#695 part 2).
+
 #### T16-026 — Acks propagate within one second
 **MUST** — An ack (or unack) from any view, the Alert Lens, the mobile card, Slack/Teams or a
 paging integration MUST commit as an unfenced flag transition from any API replica (the ack
@@ -2044,7 +2084,10 @@ the re-synced spec (each query in its own language) over 7 days on the rule's gr
 | `GET /api/dash/v1/alerting/push/vapid-key` | The organisation's VAPID public key (#662; `alert.contact.read`): `{publicKey}`, 87 base64url characters, created on first use; `Cache-Control: private, max-age=3600`; 503 `secret_store_unconfigured` without a KEK |
 | `GET /api/dash/v1/alerting/status` | T16-039: leader, members, lease, clock offset, tick and outbox health; any replica, from Postgres |
 | `GET /api/dash/v1/alerting/state-at?t&rule` | The state at a past time (#666, §4.15): `{t, rows}` of feed rows as of `t`; `rule` ≤ 50; 400 `alerts.query.t.invalid` (absent, repeated, not epoch ms, after now + 1 min) and `alerts.query.rule.invalid`; 422 `alerts.stateAt.outOfRetention` (`hint.oldest`), `alerts.stateAt.incomplete` (`hint.reason`), `alerts.stateAt.tooBroad`; 403 a restricted scope; 503 as the history routes; `alert.rule.read`, `Cache-Control: no-store`, streamed (a failure after the first byte aborts the connection) |
-| `POST /api/dash/v1/alerting/incidents/{id}/{ack,unack,assign,merge,split,escalate}`, bulk variants | List and mobile actions |
+| `GET /api/dash/v1/alerting/incidents?status&from&to&limit&cursor` | The incidents visible to the caller (#695 part 1, §4.15): number descending, the derived status (`open` default, `resolved`, `all`), `limit` 1–200 (default 50), a cursor bound to status and window; `alert.rule.read`; 400 `alerts.query.<param>.invalid`, `history.cursor.invalid`; 403 a restricted scope; 503 as the history routes |
+| `GET /api/dash/v1/alerting/incidents/{id}` | One incident (`INC-n`) with at most 200 members of R and their lanes (ALR-039 data); a malformed id, an unknown, another organisation's or a hidden incident is one 404 |
+| `POST /api/dash/v1/alerting/incidents/{id}/{ack,unack,resolve}` | #695 part 1 (`alert.ack`, no body; 200 the incident as the write's transaction reads it; one audit event each): ack (409 `alerts.incident.notOpen` when resolved for the caller), unack, resolve (403 `forbidden` `incident.partialRead` after the 404 when a member's rule is unreadable; waits at most 1 s for a grouper visit, else 503 `query_timeout`); an incident ack acks no member |
+| `POST /api/dash/v1/alerting/incidents/{id}/{assign,merge,split,escalate}`, bulk variants | List and mobile actions (merge and split: #695 part 3) |
 | `POST /api/dash/v1/alerting/silences` (`?preview=true`), `/maintenance`, `/mute-timings`, `/escalation-chains` | |
 | `GET /api/dash/v1/alerting/maintenance/occurrences` | Expanded windows for charts |
 | `GET/POST /api/dash/v1/alerting/contact-points`, `GET/PUT/DELETE …/contact-points/{uid}` | Contact point CRUD (#600): write-only secret slots (`SecretInput` in, `SecretStatus` out), `If-Match` on save and delete, soft delete with the uid kept reserved |
@@ -2511,6 +2554,7 @@ credentials.
 | 1.43-rc | 2026-12-14 | #628 part 1: §4.11 the template library as built (named sources compiled with the defaults into one set, the static save check and its keys, the in-use refusal by referrers that stop compiling, the advisory library lock and lock order, `"<id>.<version>"` ETags and audit, the render's one statement checked against the secrets' snapshot, the cache and the broken-library fallback, the preview's draft entry); §5.1 the five library routes and the preview's `library`; Satisfies ALR-064 adds `itest:template-library` |
 | 1.44-rc | 2026-12-14 | #694 ([ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)): §4.6.1 the evaluator's frontier and floor, the frontier in Settle and the deletions, written organisations first, the stamps and the instance mapping with the recovery's; new §4.8.1 (routing by incident as built: `["@incident"]`, the keys, the bounded ingest gate, placement with `incident_routes` and rule fallbacks, the id-only payload, the new-route default, the simulator; `owner_of_origin` to #703; no stage-1 hold); §3 ALR-074 adds `itest:incident-routing`, SCN-006 `e2e:one-page-per-incident` |
 | 1.45-rc | 2026-12-14 | #709: §4.11 the notification preview as built (the worker's render in one read-only snapshot, past jobs for their own contact point, digests' recovered prefix or `as_sent`, withheld alerts, template errors without source, the 4 MiB payload and 16 MiB answer); §5.1 `POST …/alerting/preview` as built, the draft's members beside it as `backtest/context`; Satisfies ALR-013 adds `e2e:rule-notification-preview`, ALR-064 `itest:notification-preview-parity` |
+| 1.46-rc | 2026-12-14 | #695 part 1: §4.15 incidents as built (`incidents.subscribe`, the paged snapshot, deltas, `incidents.counters`, the held set, rule notices, the alert row's `incident`; visibility from R and the derivation table; the interim care score; the detail's timeline; `origin_entity` waits for #693, `firstEntity` meanwhile); §4.6.1 the human resolve, the resolve guard, no re-entry of a human resolve, a reopen clears the ack; §5.1 the list, the detail, ack, unack and resolve; §3 ALR-042 and AI-039 add `itest:incident-feed` and `itest:incident-api` |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to
