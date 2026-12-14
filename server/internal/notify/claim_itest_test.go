@@ -787,6 +787,68 @@ func TestDeliveryFinaliseBudget(t *testing.T) {
 				t.Errorf("dash_alerting_delivery_claims_expired_total = %v, want 0", got)
 			}
 		})
+		// Review r1: a finalise that starts after Postgres reports the claim expired, before any
+		// reclaim, runs on the old 5 s floor. Its token still matches, so it records its outcome
+		// and decides the job (ADR-0074 §3, T16-038: the token fences the finalise), exactly as
+		// before #716: one request, no resend. Its commit is not counted as extended.
+		t.Run(c.Name+"/after the claim, before a reclaim", func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			rc := newReceiver(t, status(200))
+			id, _ := e.oneSecond(t, rc, 5, notifytest.Job{})
+			var once sync.Once
+			var mu sync.Mutex
+			var expired bool
+			var deadline, resumed time.Time
+			a := e.start(t, wopts{workers: 1, at: func(p notify.HookPoint, info *notify.HookInfo) bool {
+				if info == nil || info.Job != id {
+					return true
+				}
+				switch p {
+				case notify.HookAfterSend:
+					once.Do(func() {
+						// The one worker's one slot is this run: nothing reclaims the job meanwhile.
+						end := time.Now().Add(claimWait)
+						ok := false
+						for !ok && time.Now().Before(end) {
+							ok = storetest.QueryString(t, e.tdb.SuperURL,
+								"SELECT (claim_expires_at <= clock_timestamp())::text FROM delivery_jobs WHERE id = $1", id) == "true"
+							if !ok {
+								time.Sleep(50 * time.Millisecond)
+							}
+						}
+						mu.Lock()
+						expired, resumed = ok, time.Now()
+						mu.Unlock()
+					})
+				case notify.HookFinalise:
+					mu.Lock()
+					deadline = info.FinaliseDeadline
+					mu.Unlock()
+				}
+				return true
+			}})
+			waitFor(t, claimWait, "the job to finish", e.done(t, id))
+			mu.Lock()
+			exp, dl, at := expired, deadline, resumed
+			mu.Unlock()
+			if !exp {
+				t.Fatal("the claim never expired while the run was held")
+			}
+			if d := dl.Sub(at); d < notify.FinaliseLimit {
+				t.Errorf("the late finalise's budget %v, want at least the %v floor", d, notify.FinaliseLimit)
+			}
+			rows := e.rows(t, id)
+			if j := e.job(t, id); rc.count() != 1 || j.status != "delivered" || j.lost != 0 || !equal(statuses(rows), "delivered") {
+				t.Errorf("%d requests, job %s (lost %d), rows %v; want the one delivered attempt, no resend", rc.count(), j.status, j.lost, statuses(rows))
+			}
+			if got := metric(t, a.reg, "dash_alerting_delivery_finalise_extended_total", nil); got != 0 {
+				t.Errorf("dash_alerting_delivery_finalise_extended_total = %v, want 0", got)
+			}
+			if got := metric(t, a.reg, "dash_alerting_delivery_claims_expired_total", nil); got != 0 {
+				t.Errorf("dash_alerting_delivery_claims_expired_total = %v, want 0", got)
+			}
+		})
 		t.Run(c.Name+"/past the claim", func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, c)

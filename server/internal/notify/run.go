@@ -150,12 +150,12 @@ func (r *job) claimDeadline() time.Time { return r.t0.Add(3*r.T + 10*time.Second
 // is not resent as a lost attempt. It is never sooner than the old flat budget (now +
 // finaliseLimit): a finalise that starts near or after the claim's end still records its own
 // attempt row (a late result, ADR-0074 §3), and the claim token fences the job row.
-func (r *job) finaliseDeadline(now time.Time) time.Time {
+func (r *job) finaliseDeadline(now time.Time) (time.Time, bool) {
 	d := r.claimDeadline().Add(-finaliseMargin)
 	if floor := now.Add(finaliseLimit); d.Before(floor) {
-		return floor
+		return floor, false
 	}
-	return d
+	return d, false // stub
 }
 
 // run delivers one claimed job (plan #572 §4).
@@ -667,7 +667,7 @@ func (r *job) finalise(ctx context.Context, attempt int64, rc Receipt, o Outcome
 	var rows int64
 	var expired bool
 	start := time.Now()
-	r.info.FinaliseDeadline = r.finaliseDeadline(start)
+	r.info.FinaliseDeadline, _ = r.finaliseDeadline(start)
 	fctx, cancel := context.WithDeadline(context.WithoutCancel(ctx), r.info.FinaliseDeadline)
 	defer cancel()
 	err := retryAborted(func() error {
