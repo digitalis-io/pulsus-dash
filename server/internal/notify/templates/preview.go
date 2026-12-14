@@ -97,7 +97,7 @@ func budget(c gotmpl.Code) bool {
 // Validate checks overrides at save (§4.2): each member must be 1 to 16384 bytes of UTF-8, parse,
 // use no forbidden form, and execute on Sample() for every kind. A failure is
 // contact.templates.<member>.invalid, or .budget for a budget.
-func (e *Engine) Validate(kinds []string, o model.TemplateOverrides) []core.FieldIssue {
+func (e *Engine) Validate(kinds []string, o model.TemplateOverrides, lib *Library) []core.FieldIssue {
 	if len(kinds) == 0 {
 		kinds = []string{"webhook"}
 	}
@@ -132,7 +132,7 @@ func (e *Engine) Validate(kinds []string, o model.TemplateOverrides) []core.Fiel
 // diagnostics of the very executions that produced them. A policy failure returns no preview; a
 // push link that cannot be built or kept (model.ErrPushLink, model.ErrPushLinkRedacted) fails it
 // as ErrRender does.
-func (e *Engine) Preview(ctx context.Context, kind string, o model.TemplateOverrides, p redact.Policy) (PreviewResult, error) {
+func (e *Engine) Preview(ctx context.Context, kind string, o model.TemplateOverrides, lib *Library, p redact.Policy) (PreviewResult, error) {
 	d, err := buildData(Sample(), "Preview", SampleURL, false, p)
 	if err != nil {
 		return PreviewResult{}, err

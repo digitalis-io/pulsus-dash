@@ -25,6 +25,9 @@ const (
 	HookLimits      = hookLimits
 	HookBuckets     = hookBuckets
 	HookBeforeSeq   = hookBeforeSeq
+	// The render's load transaction, before and after its contact point and library read (#628).
+	HookLoadTemplates      = hookLoadTemplates
+	HookAfterLoadTemplates = hookAfterLoadTemplates
 )
 
 // SetHooks installs the test hooks on o.

@@ -107,6 +107,19 @@ type Alert struct {
 // TemplateOverrides are a contact point's own title and text templates (nil: the default).
 type TemplateOverrides = core.ContactPointTemplates
 
+// NamedTemplate is one entry of the organisation's template library (#628, T16 §4.11): its name,
+// its Go template source, and its row's id and version (with id, the render cache's key: an
+// (id, version) never names two bodies).
+type NamedTemplate struct {
+	Name, Body string
+	ID         uuid.UUID
+	Version    int64
+}
+
+// Library is a compiled template library, opaque to the delivery worker (#628): the renderer
+// that made it reads it back from RenderInput.Library. A nil Library renders the defaults alone.
+type Library interface{ LibraryKey() string }
+
 // RenderInput is what one render needs: the integration kind, the notification with the alerts
 // actually sent, the receiver (the contact point's name), the public URL, whether the job is a
 // test send, and the contact point's overrides. PushBase is the base of the push's compact link
@@ -121,6 +134,8 @@ type RenderInput struct {
 	Overrides   TemplateOverrides
 	PushBase    string
 	At          time.Time
+	// Library is the organisation's template library the overrides may call (#628); nil: none.
+	Library Library
 }
 
 // RenderOutput is a render's finished outputs. Push is the push body (at most 178 characters,

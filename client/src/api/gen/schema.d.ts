@@ -877,9 +877,46 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Renders the sample notification (rule Checkout error rate: one firing, one NoData and one resolved alert) for an integration kind with the given title and text overrides, under the organisation's redaction policy, as the delivery worker would (#573, ALR-064). An override that fails is listed in errors (its code, line, column and at most 80 bytes of the template source, never data) and the outputs are the defaults'; ok is then false and fallback the first failed code. outputs.sms is the plain text cut at 160 characters; outputs.push is the push body (#630). A push link the policy would alter fails the preview (503). Nothing is stored or audited; the response is not cached. Hand-written handler; excluded from server generation. */
+        /** @description Renders the sample notification (rule Checkout error rate: one firing, one NoData and one resolved alert) for an integration kind with the given title and text overrides, under the organisation's redaction policy, as the delivery worker would (#573, ALR-064). An override that fails is listed in errors (its code, line, column and at most 80 bytes of the template source, never data) and the outputs are the defaults'; ok is then false and fallback the first failed code. outputs.sms is the plain text cut at 160 characters; outputs.push is the push body (#630). With library, a draft library entry replaces or adds that name for this preview only (#628): checked as a save is, each issue is an error with template library (parse and forbidden positioned, any other issue forbidden at 0) and the stored library renders; a clean draft renders with the stored library and the draft. A push link the policy would alter fails the preview (503). Nothing is stored or audited; the response is not cached. Hand-written handler; excluded from server generation. */
         post: operations["previewTemplates"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/notification-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The organisation's template library (#628, ALR-064, T16 §4.11), by name: named Go template sources that contact point overrides and other entries call with {{template "name" .}}. At most 100 entries. Hand-written handler; excluded from server generation. */
+        get: operations["listNotificationTemplates"];
+        put?: never;
+        /** @description Creates a library entry at version 1, audited notification_template.create. Checked statically, nothing executes: the name (pattern; not a default template's name, not pulsus., override. or defaults/, not html) and the body (1 to 65 536 bytes of UTF-8 that parse with no forbidden form, whose defines are neither reserved nor another entry's, and whose every {{template}} call resolves); at most 100 entries and 512 KiB per organisation. A write that would stop a saved override or entry compiling is refused (template_in_use). Hand-written handler; excluded from server generation. */
+        post: operations["createNotificationTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/notification-templates/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description One library entry with its body, the names it calls and what calls anything it provides (usedBy), read in one snapshot. Hand-written handler; excluded from server generation. */
+        get: operations["getNotificationTemplate"];
+        /** @description Saves the entry's body at version + 1 when If-Match is its ETag (name, id and version match), audited notification_template.update; the body that is stored already writes nothing (changed false). Checked as on create. Hand-written handler; excluded from server generation. */
+        put: operations["updateNotificationTemplate"];
+        post?: never;
+        /** @description Deletes the entry when If-Match is its ETag, audited notification_template.delete; refused while a saved override or entry calls anything it provides (template_in_use). Hand-written handler; excluded from server generation. */
+        delete: operations["deleteNotificationTemplate"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3548,6 +3585,64 @@ export interface components {
             /** @description The text template (null = the default); finished to at most 256 KiB */
             text?: string | null;
         };
+        /** @description A library entry's name (#628), the name overrides call it by */
+        NotificationTemplateName: string;
+        /** @description A library entry's Go template source (T16 §4.11): at most 65 536 bytes of UTF-8 */
+        NotificationTemplateBody: string;
+        NotificationTemplateCreate: {
+            name: components["schemas"]["NotificationTemplateName"];
+            body: components["schemas"]["NotificationTemplateBody"];
+        };
+        NotificationTemplateWrite: {
+            body: components["schemas"]["NotificationTemplateBody"];
+        };
+        /** @description What calls an entry, sorted, at most 100 each. */
+        NotificationTemplateRefs: {
+            /** @description Contact point uids */
+            contactPoints: string[];
+            /** @description Library entry names */
+            templates: string[];
+        };
+        NotificationTemplateSummary: {
+            name: components["schemas"]["NotificationTemplateName"];
+            /** Format: int64 */
+            version: number;
+            /** @description "<id>.<version>" without the quotes: the lowercase UUID of the row, new on each create, and the version */
+            etag: string;
+            bytes: number;
+            /** @description The names the body defines besides its own */
+            defines: string[];
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        NotificationTemplate: {
+            name: components["schemas"]["NotificationTemplateName"];
+            /** Format: int64 */
+            version: number;
+            etag: string;
+            bytes: number;
+            defines: string[];
+            /** Format: date-time */
+            updatedAt: string;
+            body: components["schemas"]["NotificationTemplateBody"];
+            /** @description Every name its {{template}} actions call, sorted */
+            calls: string[];
+            usedBy: components["schemas"]["NotificationTemplateRefs"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        NotificationTemplateList: {
+            items: components["schemas"]["NotificationTemplateSummary"][];
+        };
+        NotificationTemplateSaveResult: {
+            changed: boolean;
+            template: components["schemas"]["NotificationTemplate"];
+        };
+        /** @description A stale If-Match; current is the entry as it is now. */
+        NotificationTemplateConflict: {
+            error: components["schemas"]["ErrorBody"];
+            current: components["schemas"]["NotificationTemplate"];
+        };
         TemplatePreviewRequest: {
             /**
              * @description The integration kind whose outputs and escaping are previewed
@@ -3555,11 +3650,13 @@ export interface components {
              */
             kind: "email" | "slack" | "webhook";
             templates?: components["schemas"]["ContactPointTemplates"] | null;
+            /** @description A draft library entry for this preview only (#628): it replaces the stored entry of its name, or adds one */
+            library?: components["schemas"]["NotificationTemplateCreate"] | null;
         };
-        /** @description One override's failure. line and col are 1-based where known (a syntax error has a line only, col 0); context is at most 80 bytes of the template source. */
+        /** @description One override's failure, or the draft library entry's (template library, */
         TemplatePreviewError: {
             /** @enum {string} */
-            template: "title" | "text";
+            template: "title" | "text" | "library";
             code: components["schemas"]["TemplateErrorCode"];
             line: number;
             col: number;
@@ -7690,7 +7787,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Request body over 64 KiB */
+            /** @description Request body over 160 KiB */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -7701,6 +7798,310 @@ export interface operations {
             };
             /** @description An unknown kind (templates.preview.kind.invalid) or an override outside 1 to 16 384 bytes (contact.templates.<member>.invalid) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listNotificationTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The library */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationTemplateList"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createNotificationTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationTemplateCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    /** @description Strong entity tag "<id>.<version>" */
+                    ETag?: string;
+                    /** @description URL of the new entry */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationTemplate"];
+                };
+            };
+            /** @description Not a JSON object, or an unknown or wrong-case member (template.schema.invalid) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The name is taken (hint.reason template_exists), or a saved override or entry would stop compiling (hint.reason template_in_use, hint.refs NotificationTemplateRefs) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Request body over 160 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Invalid members (fields: pointer /name or /body, message_key template.*), sorted by pointer */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getNotificationTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: components["schemas"]["NotificationTemplateName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The entry */
+            200: {
+                headers: {
+                    /** @description Strong entity tag "<id>.<version>" */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationTemplate"];
+                };
+            };
+            /** @description No such entry */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updateNotificationTemplate: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string;
+            };
+            path: {
+                name: components["schemas"]["NotificationTemplateName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationTemplateWrite"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    /** @description Strong entity tag "<id>.<version>" */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationTemplateSaveResult"];
+                };
+            };
+            /** @description Not a JSON object, an unknown or wrong-case member, or a malformed If-Match (template.schema.invalid) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such entry */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Changed since it was read (NotificationTemplateConflict, hint.reason stale, with current), or a saved override or entry would stop compiling (ErrorEnvelope, hint.reason template_in_use, hint.refs) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationTemplateConflict"] | components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Request body over 160 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Invalid members (fields: pointer /name or /body, message_key template.*), sorted by pointer */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description If-Match is required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteNotificationTemplate: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string;
+            };
+            path: {
+                name: components["schemas"]["NotificationTemplateName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A malformed If-Match (template.schema.invalid) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such entry */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Changed since it was read (NotificationTemplateConflict, hint.reason stale, with current), or a saved override or entry calls it (ErrorEnvelope, hint.reason template_in_use, hint.refs) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationTemplateConflict"] | components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description If-Match is required */
+            428: {
                 headers: {
                     [name: string]: unknown;
                 };

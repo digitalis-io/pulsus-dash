@@ -55,7 +55,7 @@ var errUnchanged = errors.New("contacts: unchanged")
 
 // hooks are itest hooks; nil in production.
 type hooks struct {
-	afterLock, beforeCAS, afterCAS, workDone, afterRowRead func()
+	afterLock, beforeCAS, afterCAS, workDone, afterRowRead, afterLibraryRead func()
 }
 
 func call(f func()) {
@@ -111,7 +111,7 @@ func (s *Service) checkTemplates(p *prepared) error {
 			kinds = append(kinds, in.Kind)
 		}
 	}
-	if bad := s.eng.Validate(kinds, p.Templates); len(bad) > 0 {
+	if bad := s.eng.Validate(kinds, p.Templates, nil); len(bad) > 0 {
 		slices.SortFunc(bad, func(a, b core.FieldIssue) int { return strings.Compare(a.Pointer, b.Pointer) })
 		return &core.FieldsError{Fields: bad}
 	}
@@ -121,7 +121,7 @@ func (s *Service) checkTemplates(p *prepared) error {
 // PreviewTemplates renders the sample notification for kind with the overrides under the
 // organisation's redaction policy, read in its own transaction as the worker reads it (#573
 // §3.3). An unusable policy is redact.ErrPolicy.
-func (s *Service) PreviewTemplates(ctx context.Context, rc *core.RequestCtx, kind string, o core.ContactPointTemplates) (templates.PreviewResult, error) {
+func (s *Service) PreviewTemplates(ctx context.Context, rc *core.RequestCtx, kind string, o core.ContactPointTemplates, draft *core.TemplateDraft) (templates.PreviewResult, error) {
 	var policy redact.Policy
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
@@ -131,7 +131,7 @@ func (s *Service) PreviewTemplates(ctx context.Context, rc *core.RequestCtx, kin
 	if err != nil {
 		return templates.PreviewResult{}, err
 	}
-	return s.eng.Preview(ctx, kind, o, policy)
+	return s.eng.Preview(ctx, kind, o, nil, policy)
 }
 
 // mapErr maps the store's and the secret store's errors to the API's (§3.1): a second default

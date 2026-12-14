@@ -1,0 +1,13 @@
+-- data --
+sample
+-- library a --
+A[{{ template "b" . }}]
+-- library b --
+B[{{ template "c" .CommonLabels }}]
+-- library c --
+C={{ .team }}
+-- template --
+{{ template "a" . }}
+-- want --
+A[B[C=payments]]
+-- end --

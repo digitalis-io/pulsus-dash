@@ -97,6 +97,24 @@ func SeedContactPoint(t testing.TB, db *store.Db, s *secrets.Store, org core.Org
 	if cp.Name == "" {
 		cp.Name = uid
 	}
+	writeContactPoint(t, db, s, org, id, uid, cp, false)
+	return id
+}
+
+// UpdateContactPoint saves cp over the contact point id in one transaction of org, as one PUT
+// does (#628): its secrets are set again (the refs kept), and the row is written at version + 1
+// with cp's name, integration, delivery and templates.
+func UpdateContactPoint(t testing.TB, db *store.Db, s *secrets.Store, org core.OrgID, id uuid.UUID, uid string, cp ContactPoint) {
+	t.Helper()
+	if cp.Name == "" {
+		cp.Name = uid
+	}
+	writeContactPoint(t, db, s, org, id, uid, cp, true)
+}
+
+// writeContactPoint inserts (or with update, saves) the contact point and its secrets.
+func writeContactPoint(t testing.TB, db *store.Db, s *secrets.Store, org core.OrgID, id uuid.UUID, uid string, cp ContactPoint, update bool) {
+	t.Helper()
 	if cp.TimeoutSeconds == 0 {
 		cp.TimeoutSeconds = 10
 	}
@@ -186,13 +204,16 @@ func SeedContactPoint(t testing.TB, db *store.Db, s *secrets.Store, org core.Org
 		if cp.Templates != "" {
 			tpl = []byte(cp.Templates)
 		}
-		return tx.InsertContactPoint(c, store.ContactPointRow{ID: id, UID: uid, Name: cp.Name, Integrations: integ, Delivery: delivery,
-			IsDefault: cp.Default, IsHeartbeat: cp.Heartbeat, Version: 1, CreatedAt: now, UpdatedAt: now, Templates: tpl})
+		row := store.ContactPointRow{ID: id, UID: uid, Name: cp.Name, Integrations: integ, Delivery: delivery,
+			IsDefault: cp.Default, IsHeartbeat: cp.Heartbeat, Version: 1, CreatedAt: now, UpdatedAt: now, Templates: tpl}
+		if update {
+			return tx.UpdateContactPoint(c, row)
+		}
+		return tx.InsertContactPoint(c, row)
 	})
 	if err != nil {
-		t.Fatalf("seed contact point: %v", err)
+		t.Fatalf("write contact point: %v", err)
 	}
-	return id
 }
 
 // ReplaceSecret writes value into the contact point's secret field (an owner field such as

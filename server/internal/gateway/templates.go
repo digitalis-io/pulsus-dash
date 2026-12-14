@@ -25,7 +25,7 @@ import (
 // TemplatePreviews renders the sample notification with overrides under the organisation's
 // redaction policy (contacts.Service).
 type TemplatePreviews interface {
-	PreviewTemplates(ctx context.Context, rc *core.RequestCtx, kind string, o core.ContactPointTemplates) (templates.PreviewResult, error)
+	PreviewTemplates(ctx context.Context, rc *core.RequestCtx, kind string, o core.ContactPointTemplates, draft *core.TemplateDraft) (templates.PreviewResult, error)
 }
 
 const (
@@ -138,7 +138,7 @@ func (a *templateRoutes) preview(w http.ResponseWriter, r *http.Request) {
 		writeReqError(w, e)
 		return
 	}
-	res, err := a.d.Templates.PreviewTemplates(r.Context(), ruleRC(r.Context()), kind, o)
+	res, err := a.d.Templates.PreviewTemplates(r.Context(), ruleRC(r.Context()), kind, o, nil)
 	switch {
 	case errors.Is(err, redact.ErrPolicy):
 		a.d.Logger.WarnContext(r.Context(), "template preview", "error", msgPolicyUnusable, "request_id", rcFrom(r.Context()).RequestID)

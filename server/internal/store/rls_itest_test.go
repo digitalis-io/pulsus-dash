@@ -126,6 +126,8 @@ var fixtures = map[string]rlsFixture{
 	// The push subscription state (#662).
 	"push_subscription_state": {"org_id", `INSERT INTO push_subscription_state (org_id, contact_point_id, integration_uid, endpoint_ref, endpoint_rotated_at,
 		send_seq, job_id, attempt, state, status) SELECT $1, $2, $3, $2, now(), 1, $2, 1, 'ok', 201`},
+	// The template library (#628).
+	"notification_templates": {"org_id", "INSERT INTO notification_templates (org_id, name, id, body, version) VALUES ($1, $3, $2, 'x', 1)"},
 }
 
 // insertOrder respects foreign keys.
@@ -138,7 +140,8 @@ var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "boar
 	"heartbeat_state", "deployment_heartbeat", "notification_policies", "notify_rate_buckets", "notify_integration_hosts", "notify_digests", "notify_digest_members",
 	"alert_ack_seq", "alert_ack_log",
 	"retention_policies", "retention_progress",
-	"org_sequences", "incidents", "incident_alerts", "incident_grouper_state", "incident_grouper_pending", "push_subscription_state"}
+	"org_sequences", "incidents", "incident_alerts", "incident_grouper_state", "incident_grouper_pending", "push_subscription_state",
+	"notification_templates"}
 
 // tenantTables lists every ordinary or partitioned table in public except the non-tenant ones and
 // the partitions (reached only through their parent, T11-026).

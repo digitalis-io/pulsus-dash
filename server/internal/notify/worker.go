@@ -15,6 +15,7 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/model"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
@@ -49,20 +50,29 @@ type Options struct {
 type hookPoint int
 
 const (
-	hookClaimed     hookPoint = iota // the claim has committed, before the run decides anything
-	hookBeforeCheck                  // after the load, before the local deadline check
-	hookBeforeMark                   // after the check, before MarkSendStarted
-	hookAfterMark                    // after the mark, before the send
-	hookAfterSend                    // after the send, before the finalise
-	hookFinalise                     // inside the finalise transaction, with the job and attempt rows locked
-	hookInMark                       // inside the mark transaction, after the mark, before COMMIT
-	hookClaimStart                   // a claim pass's entry for one organisation, after the organisation lookup, before its connection (info nil)
-	hookLoadSecrets                  // inside the secrets' snapshot, after the contact point read, before the secrets are read
-	hookBeforeSend                   // inside the send's UseAll, immediately before the strict-expiry check and the notifier call (#645)
-	hookLimits                       // inside the mark transaction, after LimitsActive read the activation row (#633)
-	hookBuckets                      // inside the mark transaction, before the send log's buckets are read (#633)
-	hookBeforeSeq                    // inside the mark transaction of a GoneTracker's job, before its send sequence is taken (#662)
+	hookClaimed            hookPoint = iota // the claim has committed, before the run decides anything
+	hookBeforeCheck                         // after the load, before the local deadline check
+	hookBeforeMark                          // after the check, before MarkSendStarted
+	hookAfterMark                           // after the mark, before the send
+	hookAfterSend                           // after the send, before the finalise
+	hookFinalise                            // inside the finalise transaction, with the job and attempt rows locked
+	hookInMark                              // inside the mark transaction, after the mark, before COMMIT
+	hookClaimStart                          // a claim pass's entry for one organisation, after the organisation lookup, before its connection (info nil)
+	hookLoadSecrets                         // inside the secrets' snapshot, after the contact point read, before the secrets are read
+	hookBeforeSend                          // inside the send's UseAll, immediately before the strict-expiry check and the notifier call (#645)
+	hookLimits                              // inside the mark transaction, after LimitsActive read the activation row (#633)
+	hookBuckets                             // inside the mark transaction, before the send log's buckets are read (#633)
+	hookBeforeSeq                           // inside the mark transaction of a GoneTracker's job, before its send sequence is taken (#662)
+	hookLoadTemplates                       // inside the render's load transaction, before the contact point and library read (#628)
+	hookAfterLoadTemplates                  // inside the render's load transaction, after that read, before the render (#628)
 )
+
+// LibraryResolver is an optional method of Options.Templates (#628, *templates.Engine): the
+// organisation's compiled template library from the rows the render's one statement read, cached
+// by their ids and versions. A nil Library renders the defaults alone.
+type LibraryResolver interface {
+	ResolveLibrary(org core.OrgID, ts []model.NamedTemplate) model.Library
+}
 
 // HookInfo describes the run at a hook point.
 type HookInfo struct {

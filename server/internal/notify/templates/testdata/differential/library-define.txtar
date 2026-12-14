@@ -1,0 +1,9 @@
+-- data --
+sample
+-- library footer --
+{{ define "footer.sig" }}— {{ .Receiver }}{{ end }}Footer for {{ .Status }} ({{ len .Alerts }}): {{ template "footer.sig" . }}
+-- template --
+{{ template "footer" . }} | {{ template "footer.sig" . }}
+-- want --
+Footer for firing (3): — Payments on-call | — Payments on-call
+-- end --

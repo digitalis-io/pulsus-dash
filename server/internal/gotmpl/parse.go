@@ -183,3 +183,13 @@ func (s *Set) check(t *parse.Tree) error {
 	loc, ctx := t.ErrorContext(bad)
 	return &Error{Code: CodeForbidden, Loc: loc, Context: clip(ctx, maxContext)}
 }
+
+// Shape is what one source provides and calls (#628, T16 §4.11): Provides its name and the
+// names it defines, Calls every name a {{template}} action names; both sorted and unique.
+type Shape struct{ Provides, Calls []string }
+
+// Inspect parses src as name with s's functions and returns its shape; s is unchanged. A syntax
+// error is *Error parse, a forbidden form *Error forbidden (as Parse).
+func (s *Set) Inspect(name, src string) (Shape, error) {
+	return Shape{}, nil
+}

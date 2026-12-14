@@ -9,7 +9,9 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -65,11 +67,19 @@ func specOf(kind string) kindSpec {
 // Engine renders notifications; one is shared by the worker, the preview and the contact point
 // service. It is immutable and safe for concurrent use.
 type Engine struct {
-	set *gotmpl.Set
+	set      *gotmpl.Set
+	logger   *slog.Logger
+	compiles atomic.Int64 // library compiles (the tests' counter)
 }
 
 // New parses the embedded defaults; it panics if one fails to parse (a build defect).
-func New() *Engine {
+func New() *Engine { return NewWithLogger(nil) }
+
+// NewWithLogger is New with the logger of the library cache's events (nil discards).
+func NewWithLogger(logger *slog.Logger) *Engine {
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
 	entries, err := defaultFS.ReadDir("defaults")
 	if err != nil {
 		panic(err)
@@ -86,7 +96,7 @@ func New() *Engine {
 	if err != nil {
 		panic(fmt.Sprintf("templates: a default template does not parse: %v", err))
 	}
-	return &Engine{set: set}
+	return &Engine{set: set, logger: logger}
 }
 
 // hook is the policy over one action value.

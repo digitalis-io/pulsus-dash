@@ -51,6 +51,9 @@ import (
 
 const cpRoute = "/api/dash/v1/alerting/contact-points"
 
+// ntRoute is the template library's route (#628).
+const ntRoute = "/api/dash/v1/alerting/notification-templates"
+
 func itestCtx(t *testing.T) context.Context {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	t.Cleanup(cancel)
@@ -190,7 +193,11 @@ func newEnv(t *testing.T, c storetest.Cluster, o envOpts) *env {
 // server serves the gateway over svc for the env's organisation.
 func (e *env) server(t *testing.T, svc core.ContactPoints) *httptest.Server {
 	t.Helper()
-	srv := httptest.NewServer(gateway.New(gateway.Deps{Logger: e.logger, ContactPoints: svc, Org: e.org}))
+	d := gateway.Deps{Logger: e.logger, ContactPoints: svc, Org: e.org}
+	if lib, ok := svc.(core.NotificationTemplates); ok {
+		d.NotificationTemplates = lib // the template library (#628)
+	}
+	srv := httptest.NewServer(gateway.New(d))
 	t.Cleanup(srv.Close)
 	return srv
 }
@@ -198,7 +205,7 @@ func (e *env) server(t *testing.T, svc core.ContactPoints) *httptest.Server {
 // httptestServer serves the gateway over the env's service for another organisation.
 func httptestServer(t *testing.T, e *env, org core.OrgID) *httptest.Server {
 	t.Helper()
-	srv := httptest.NewServer(gateway.New(gateway.Deps{Logger: e.logger, ContactPoints: e.svc, Org: org}))
+	srv := httptest.NewServer(gateway.New(gateway.Deps{Logger: e.logger, ContactPoints: e.svc, NotificationTemplates: e.svc, Org: org}))
 	t.Cleanup(srv.Close)
 	return srv
 }
@@ -314,8 +321,17 @@ func compile(t *testing.T, ptr string) *jsonschema.Schema {
 	return s
 }
 
-// templateOf maps a contact-point request path to its OpenAPI path template.
+// templateOf maps a contact-point or template library request path to its OpenAPI path template.
 func templateOf(path string) (string, bool) {
+	if rest, ok := strings.CutPrefix(path, ntRoute); ok {
+		switch {
+		case rest == "":
+			return ntRoute, true
+		case strings.Count(rest, "/") == 1:
+			return ntRoute + "/{name}", true
+		}
+		return "", false
+	}
 	rest := strings.TrimPrefix(path, cpRoute)
 	if rest == path {
 		return "", false

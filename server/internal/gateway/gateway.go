@@ -78,6 +78,9 @@ type Deps struct {
 	AlertingStatus func(ctx context.Context, org core.OrgID) (core.AlertingStatus, error)
 	// Templates is the template preview (#573); nil (or a zero Org) answers the preview with 503.
 	Templates TemplatePreviews
+	// NotificationTemplates is the template library (#628); nil (or a zero Org) answers its routes
+	// with 503.
+	NotificationTemplates core.NotificationTemplates
 	// RuleSource plans a rule preview's draft as the evaluator's tick does (#528 §3.6); nil with a
 	// PulsusDB client is a source over that client and Types.
 	RuleSource *pdbsource.Source

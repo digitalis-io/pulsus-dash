@@ -278,3 +278,26 @@ func TestPushRedaction(t *testing.T) {
 		t.Errorf("zero At: %v, want ErrPushLink", err)
 	}
 }
+
+// TestPushWithLibraryTitle (T16-027, #630 A, #628): the push composes from the title slot's
+// output when the title calls a library template, within 178 runes, ending with the link.
+func TestPushWithLibraryTitle(t *testing.T) {
+	e := New()
+	lib, err := e.Compile([]model.NamedTemplate{{Name: "t", Body: strings.Repeat("a", 300), Version: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := buildData(Sample(), "Payments on-call", SampleURL, false, redact.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := model.RenderInput{Kind: "webhook", N: Sample(), Receiver: "Payments on-call", ExternalURL: SampleURL, PushBase: SampleURL, At: SampleAt,
+		Overrides: model.TemplateOverrides{Title: ptr(`{{ template "t" . }}`)}, Library: lib}
+	out, err := e.renderData(context.Background(), in, d, redact.Default())
+	if err != nil || out.Fallback != "" {
+		t.Fatalf("render: %v fallback %q", err, out.Fallback)
+	}
+	if n := utf8.RuneCountInString(out.Push); n > pushlink.PushLimit || !strings.HasSuffix(out.Push, " "+sampleLink) || !strings.HasPrefix(out.Push, "aaa") {
+		t.Errorf("push %q (%d runes)", out.Push, n)
+	}
+}
