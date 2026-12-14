@@ -1,22 +1,23 @@
 # Alert state and history API
 
-Alert state and history (#576 part A, #640): the current state of alert instances, a rule's
-transition history with its summary (including MTTA), what was sent for each alert, the sends of
-a notification job, and acknowledging an instance. The reads are hand-written `GET`s in
+Alert state and history (#576 part A, #640, #666): the current state of alert instances, their
+state at a past time, a rule's transition history with its summary (including MTTA), what was sent
+for each alert, the sends of a notification job, and acknowledging an instance. The reads are
+hand-written `GET`s in
 `internal/gateway/alerthistory.go`, the ack and unack hand-written `POST`s in
 `internal/gateway/alertack.go`, all over `internal/alerting/history`; the rule list's state fields
-are in [Alert rules API](alert-rules-api.md). The live feed is [its own page](alert-feed.md);
-historical replay (`state-at`) is #666. The board overlay read (#526) is
-[below](#board-overlay-read).
+are in [Alert rules API](alert-rules-api.md). The live feed is [its own page](alert-feed.md). The state
+at a past time (`state-at`, #666) is [below](#state-at-a-past-time), as is the
+[board overlay read](#board-overlay-read) (#526).
 
-Design: [T16](../../designs/technical/T16-alert-evaluator.md) §4.7, §4.16 and §5.1,
-[T11](../../designs/technical/T11-postgres-schema.md) §4.13.6,
+Design: [T16](../../designs/technical/T16-alert-evaluator.md) §4.7, §4.15, §4.16 and §5.1,
+[T11](../../designs/technical/T11-postgres-schema.md) §4.13.6, §4.13.7 and §5.3,
 [ADR-0012](../../designs/adr/0012-derived-state-in-postgres.md),
 [ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md),
 [ADR-0076](../../designs/adr/0076-notification-episodes-and-lineages.md). Requirements ALR-045,
-ALR-047, ALR-068, ALR-084, ALR-102, ALR-020 (the API part), ENT-017
+ALR-047, ALR-068, ALR-084, ALR-102, ALR-020 and ALR-021 (the API parts), ENT-017
 ([07](../../designs/product/07-alerting.md), [11](../../designs/product/11-enterprise.md)); T16-026,
-T16-009, T16-023.
+T16-009, T16-023, T16-036.
 
 ## Routes
 
@@ -36,6 +37,7 @@ use the same scope. Times are ms since the Unix epoch.
 | `GET …/alerting/jobs/{job}/attempts` | `limit` 1–100 (50), `cursor` | `AttemptPage`: `{items, nextCursor?}` |
 | `POST …/alerting/rules/{uid}/instances/{instance}/ack` | — (no body) | `AlertInstance` with `lastNotification?` ([Acknowledging](#acknowledging)) |
 | `POST …/alerting/rules/{uid}/instances/{instance}/unack` | — (no body) | `AlertInstance` with `lastNotification?` |
+| `GET …/alerting/state-at` | `t` (required), `rule` (uid, repeatable, ≤ 50) | `AlertStateAt`: `{t, rows}` ([State at a past time](#state-at-a-past-time)) |
 
 The schemas are in `api/openapi.yaml`. An instance is `{rule, instance, isPlaceholder, state, since,
 activeAt?, firedAt?, resolvedAt?, lastEvalAt?, value?, flags, dataStatus, severity, entityId?,
@@ -63,14 +65,82 @@ from `paused` (`normal`, `pending`, `firing`, `nodata` or `error`).
 | Status | When |
 |---|---|
 | 304 | `If-None-Match` is `*` or holds the response's ETag |
-| 400 | `alerts.query.<param>.invalid` (`rule`, `state`, `labels`, `limit`, `from`, `to`, `kind`, `instance`); `history.window.invalid` (`from ≥ to`, or `to` more than 1 min after now); `history.window.tooLong` (over 400 days); `history.cursor.invalid` |
+| 400 | `alerts.query.<param>.invalid` (`rule`, `state`, `labels`, `limit`, `from`, `to`, `kind`, `instance`, and `state-at`'s `t`: absent, repeated, not epoch ms or after now + 1 min); `history.window.invalid` (`from ≥ to`, or `to` more than 1 min after now); `history.window.tooLong` (over 400 days); `history.cursor.invalid` |
 | 403 | A restricted data scope |
 | 404 | An unknown rule (a deleted one on the state routes); an instance id unknown or of another rule or organisation; an unknown job, a test send or a job never frozen |
 | 409 | An ack of an instance not `firing`, `nodata` or `error` (`hint.reason` `alerts.ack.notActive`) |
-| 503 | `hint.reason` `redaction_policy_failed`, `secret_store_unconfigured`, `query_timeout` (the 5 s statement timeout; for an ack, 2 s, or a wait over 1 s for a tick in flight) or `store_unavailable` |
+| 422 | `state-at` only: `alerts.stateAt.outOfRetention` (`/t`, `hint.oldest`), `alerts.stateAt.incomplete` (`/t`, `hint.reason` `beforeCoverage`, `evaluatorGap`, `ruleGap` or `olderRelease`), `alerts.stateAt.tooBroad` (`/rule`, code `too_broad`) |
+| 503 | `hint.reason` `redaction_policy_failed`, `secret_store_unconfigured`, `query_timeout` (the 5 s statement timeout; 10 s for `state-at`; for an ack, 2 s, or a wait over 1 s for a tick in flight) or `store_unavailable` (also a read filter that fails) |
 
 The ack routes also answer `400 alerts.ack.body.invalid` for a body and `405` for another method;
 they need `alert.ack` (the local principal holds it, D12) and a full-tenant scope.
+
+## State at a past time
+
+`GET /api/dash/v1/alerting/state-at?t=<ms>&rule=<uid>…` returns the organisation's instances as
+they were at `t`. That is every instance that was not `normal` then, of the rules created by `t`
+and not deleted at `t` (all of them, or the named ones) that the caller may read. Each rule is
+authorised as its head was at `t`: the read filter is asked about the owner team of the newest
+version created at or before `t`. So a rule moved to another team after `t` still answers to the
+team that owned it then (T16-036). A uid that is unknown, not visible at `t` or not readable adds
+no row and never causes a refusal.
+
+A row is an `AlertFeedRow` as of `t` (the feed's row: no annotations, no last notification). Rows
+come in `(rule id, labels hash)` order.
+
+| Field | As of `t` |
+|---|---|
+| `state`, `since`, `activeAt`, `firedAt`, `resolvedAt`, `flags` (bits 1–4), `dataStatus` | The instance's opening row: the evaluator's newest transition or carry at or before `t`, as that tick wrote it. A later tick's values never show. |
+| `labels` | The opening row's. A relabel applies from the tick that merges it, which writes a carry. |
+| `severity` | The rule head's at `t`, as the live feed shows the head's. |
+| `acked`, `ackedBy`, `ackedAt` | The episode's newest ack evidence at or before `t`: an ack or unack row, or a carry's copy of the instance's effective ack. Shown only while the state is `firing`, `nodata` or `error`. |
+| `value`, `lastEvalAt` | Absent: they are not stored per tick. |
+
+A timer that the evaluator shifts on a skipped tick (a first error under `alert`, no data under
+`ignore`) writes no row, so its value at `t` is the opening row's.
+
+The answer is streamed: `200 {"t":…,"rows":[…]}` with `Cache-Control: no-store`. The rows are
+prepared in pages of 1 000 in the read's snapshot and encoded after it commits, on 4 workers with
+part A's redaction (T16-019). The first page is encoded before any byte is written, so its failure
+is still an error answer. A failure on a later page aborts the connection (`http.ErrAbortHandler`),
+so a client never reads a cut body as whole.
+
+### How it is read
+
+The read is one READ ONLY snapshot with a 10 s statement timeout (`history.Service.StateAt`,
+`internal/store/stateat.go`):
+
+1. The window is `[t − 48 h, t]`. It must not start before the later of the alert history floor
+   and the evaluation health floor, because the read needs both the rows and the evaluated hours.
+   If it does, the answer is `422 alerts.stateAt.outOfRetention` with `hint.oldest`, the oldest `t`
+   answerable now.
+2. The rules visible at `t` (`RulesAt`, metadata only) go through the read filter. If none is
+   readable, the answer is an empty `200`.
+3. Completeness is checked in this order, each failure a `422 alerts.stateAt.incomplete` with
+   `hint.reason`:
+   - `beforeCoverage`: the organisation's replay coverage starts after the window's start.
+   - `evaluatorGap`: a run of the window over 21 h has no recorded replay hour, so the leader did
+     not evaluate.
+   - `ruleGap`: a readable rule has such a run without an evaluated hour in `rule_eval_stats`. The
+     rule was deleted and restored, stuck, or is evaluated less often than every 21 h or so.
+4. The window scan of the readable rules' transitions and carries is streamed, never held whole.
+   It keeps, per instance, the opening row and the ack evidence of each episode. Over 1 000 000
+   rows is `422 alerts.stateAt.tooBroad` (`/rule`: name fewer rules). The rules the caller may not
+   read are never scanned or counted.
+5. The opening rows of the live instances are read in batches of 1 000. An opening row that the
+   previous release wrote (a transition without `state_since`) is
+   `422 alerts.stateAt.incomplete` `olderRelease`. Nothing is reconstructed; the instance's next
+   row or carry from this release ends the refusal, within a day.
+
+### Why the window is enough
+
+The leader writes a carry, a full snapshot of a live instance with its episode's ack, in two
+cases: at the first tick of a new rule version that writes no transition for the instance, and a
+day after the episode start or the last carry (see
+[Evaluator](alert-evaluator.md#carries-and-replay-hours)). So when the leader and every readable
+rule were evaluated with no run over 21 h, every instance live at `t` has its opening row in the
+window, and an episode that began earlier has a carry in it. `TestStateAtMatchesReference` checks
+this against every stored row.
 
 ## Acknowledging
 
@@ -300,6 +370,13 @@ built by `migrate` after the migrations, concurrently (`ensureFollowUpIndexes`, 
 instance list) and `alert_transitions_rule (org_id, rule_id, at, id)` (the rule history), built per
 leaf and attached. Queries are correct without them, only slower.
 
+Migration 30 (#666) adds what the state at a past time reads: the transitions' `state_since`,
+`fired_at` and `resolved_at` (the tick's own timers; `NULL` on human rows and on rows of the
+previous release), `alert_transition_carries` (class `alert_history`, monthly leaves, the index
+`(org_id, rule_id, at)`), `alert_replay_coverage` (the organisation's first recorded hour) and
+`alert_replay_hours` (one row per hour the leader evaluated in, pruned daily below the alert
+history floor less 3 days). See [Database](database.md#schema-migration-30).
+
 ## Statements
 
 `server/queries/alerthistory.sql`; each names `org_id` (T11-002).
@@ -314,6 +391,18 @@ leaf and attached. Queries are correct without them, only slower.
 | `RuleNotifications`, `InstanceNotifications` | members in the window (one instance's, by `alert_notifications_instance`), the page cut first, then each one's log row by its primary key and its contact point; keyset on the primary key |
 | `JobLogAt`, `JobAttempts` | the job's log row; its sends (`attempt > 0`, the decision rows left out) from the log's `at`, keyset `(at, id)` |
 | `FreezeJobLog`, `FreezeMembers` | the freeze (members in chunks of 1 000) |
+
+The state at a past time uses these statements:
+
+| Statement | Shape |
+|---|---|
+| `StateAtFloor` | the later of the alert history and evaluation health floors |
+| `RulesAt` | the rules visible at `t`, with their head's owner team and severity then |
+| `ReplayCoverage` | the coverage start, and the longest run of the window without a replay hour (≤ 49 hour rows) |
+| `RuleEvalGaps` | whether a rule has a run over 21 h without an evaluated hour (≤ 49 stats rows a rule) |
+| `stateAtWindowSQL` (`internal/store/stateat.go`) | the window's transitions and carries, streamed through `alert_transitions_rule` and `alert_transition_carries_rule` |
+| `StateAtOpening` | the opening rows by key, in order |
+| `PruneReplayHours` | the daily prune of the replay hours |
 
 The ack's statements are in `server/queries/alertack.sql`: `LockInstanceForAck`,
 `InstanceBinding`, `SetAck`, `ClockTimestamp`, `InsertHumanTransition`, `InsertHumanEvent`,
@@ -332,6 +421,11 @@ The ack's statements are in `server/queries/alertack.sql`: `LockInstanceForAck`,
   about 15 items a 4 MiB page, with a page and its continuation each allocating about 60 MiB on
   the server for 500 such instances or transitions (`TestLargeLabelsPaging`).
 - About 0.1 KB per member row and 0.3 KB per log row.
+- A state-at read scans at most 2 leaves per class of each history table and no row before its
+  window: for one rule of 40 instances, and for 50 rules of 2 000 instances in 300-day episodes
+  with daily carries, beside 400 000 other rows (`TestStateAtCost`). It holds one opening row and
+  the newest ack evidence of each episode per instance of the readable rules, and one page of
+  1 000 records at a time; the window scan stops at 1 000 000 rows.
 
 ## Rollout gaps
 
@@ -342,6 +436,13 @@ them (`itest:history-old-binary`). A replica of the previous release (schema 22)
 as acked even after the episode moved (it has no episode); its dispatcher folds ack events with
 equal state, flags and labels, which changes no decision (only the episode's event id moves,
 `TestFoldHumanEventOld`).
+
+The state at a past time refuses, rather than reconstructs, what the previous release wrote:
+in the first 48 h after the upgrade (`beforeCoverage`), while the previous release leads (it
+records no replay hour, so `evaluatorGap` once that lasts over 21 h), and for an instance whose
+interval it opened (`olderRelease`, until this release's next row or carry for it, within a day).
+The previous release never reads the carries, the coverage tables or the new columns, and its
+answers are unchanged by them (`itest:state-at-old-binary`).
 
 ## Tests
 
@@ -365,4 +466,13 @@ of 300 spans), `TestBoardOverlaysLinks` and `TestBoardOverlaysFailClosed`; `ites
 `TestAckRouteParse`, `TestAckPermissionDeclared` (`internal/gateway`), `TestAckUnack`,
 `TestAckRefusals`, `TestAckEpisodeScope`, `TestInstanceDerivedAck`, `itest:ack-during-tick`
 (`TestAckDuringTick`), `TestRuleHistoryMTTA` (`internal/alerting/history`), `TestEpisodeTrigger`
-(`internal/store`), `TestDeleteIgnoresStaleAck` (`internal/alerting/eval`).
+(`internal/store`), `TestDeleteIgnoresStaleAck` (`internal/alerting/eval`). The state at a past
+time: `TestStateAtRoute`, `TestHistoryPermissionDeclared` (`internal/gateway`); `TestCarryRows`,
+`TestRowTimers`, `TestReplayHours` (`internal/alerting/eval`); `itest:alert-replay-at-t`
+(`TestAlertReplayAtT`, against `api/fixtures/state-at/expected.json`), `TestStateAtErrorSides`,
+`TestStateAtRuleEdit`, `TestStateAtRuleFilter`, `TestStateAtEviction`, `TestStateAtAckEpisode`,
+`TestCarryAckSnapshot`, `TestStateAtIncomplete`, `TestStateAtOwnership`, `TestStateAtCapAuthorised`,
+`TestStateAtMatchesReference`, `TestStateAtRedacted`, `TestStateAtTenancy` and
+`itest:alert-replay-cost` (`TestStateAtCost`) (`internal/alerting/history`); `TestConvergeCarries`,
+`TestPruneReplayHours`, `TestMigration30Additive` (`internal/store`); `itest:state-at-old-binary`
+(`TestStateAtOldBinary`, `make itest-old-binary`).
