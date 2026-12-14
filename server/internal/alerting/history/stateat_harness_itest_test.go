@@ -283,16 +283,6 @@ func teamFilter(team string) core.RuleReadFilter {
 	}
 }
 
-// insertCarry writes one carry row of rule's instance (superuser).
-func (e *henv) insertCarry(t *testing.T, rule uuid.UUID, hash [8]byte, at time.Time, state string, since time.Time, labels map[string]string) {
-	t.Helper()
-	lb, _ := json.Marshal(labels)
-	storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO alert_transition_carries (org_id, rclass, at, id, rule_id, rule_version, labels_hash, reason, state,
-		state_since, flags, data_status, severity, labels, tenant_binding_id, fencing)
-		SELECT org_id, 13, $2, gen_random_uuid(), id, head_version, $3, 'interval', $4, $5, 0, 'ok', 'SEV2', $6::jsonb,
-		  (SELECT b.id FROM tenant_bindings b LIMIT 1), 1 FROM alert_rules WHERE id = $1`, rule, at, hash[:], state, since, string(lb))
-}
-
 // insertNewRows writes n evaluator state rows of rule's instance hash (as this release writes them,
 // state_since set) from at, one a minute.
 func (e *henv) insertNewRows(t *testing.T, rule uuid.UUID, hash [8]byte, at time.Time, n int, to string, labels map[string]string) {

@@ -225,7 +225,7 @@ func TestStateAtMatchesReference(t *testing.T) {
 			e.setCreated(t, id, h.k0.Add(-4*24*time.Hour))
 			h.ids, h.uid = []uuid.UUID{id}, []string{uid}
 			e.seedCoverage(t, h.k0.Add(-4*24*time.Hour), h.k0, id)
-			rng := rand.New(rand.NewPCG(666, 666))
+			rng := rand.New(rand.NewPCG(666, 666)) //nolint:gosec // a seeded, reproducible test corpus
 			var mu sync.Mutex
 			value := make([]float64, series)
 			for i := range value {

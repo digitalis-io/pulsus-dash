@@ -4,6 +4,7 @@ package history_test
 
 import (
 	"context"
+	"encoding/hex"
 	"slices"
 	"sync"
 	"testing"
@@ -229,23 +230,11 @@ func b2f(b bool) float64 {
 func lhOf(t *testing.T, h *hourly, rule uuid.UUID, host string) [8]byte {
 	t.Helper()
 	var out [8]byte
-	s := h.e.super.String("SELECT encode(labels_hash, 'hex') FROM alert_instances WHERE rule_id = $1 AND labels->>'host' = $2", rule, host)
-	if len(s) != 16 {
+	b, err := hex.DecodeString(h.e.super.String("SELECT encode(labels_hash, 'hex') FROM alert_instances WHERE rule_id = $1 AND labels->>'host' = $2", rule, host))
+	if err != nil || len(b) != len(out) {
 		t.Fatalf("no instance %s", host)
 	}
-	for i := range out {
-		var b byte
-		for _, ch := range s[2*i : 2*i+2] {
-			b <<= 4
-			switch {
-			case ch >= '0' && ch <= '9':
-				b |= byte(ch - '0')
-			default:
-				b |= byte(ch-'a') + 10
-			}
-		}
-		out[i] = b
-	}
+	copy(out[:], b)
 	return out
 }
 
