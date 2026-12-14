@@ -290,6 +290,11 @@ func TestCarryAckSnapshot(t *testing.T) {
 			}
 			x := func(at time.Time) map[string]any {
 				t.Helper()
+				// The read may be past the clock's hour end (a late tick offset); no tick is due
+				// before the next hour's.
+				if h.e.clock.Now().Before(at) {
+					h.e.clock.Set(at)
+				}
 				r := hostRow(h.e.stateAt(t, at).rows(t), uid, "x")
 				if r == nil {
 					t.Fatalf("no X at %v", at)

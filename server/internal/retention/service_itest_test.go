@@ -98,8 +98,8 @@ func TestConvergeFairness(t *testing.T) {
 			if n := h.count(t, b, "alert_transitions", 6); n != 1 || !h.converged(t, b) {
 				t.Errorf("B: %d moved, converged %v; want 1 and converged", n, h.converged(t, b))
 			}
-			if n := storetest.QueryInt(t, h.db.SuperURL, "SELECT count(*) FROM retention_progress"); n != 6 {
-				t.Errorf("%d pairs touched, want 6 (2 policies × 3 units)", n)
+			if n := storetest.QueryInt(t, h.db.SuperURL, "SELECT count(*) FROM retention_progress"); n != 8 {
+				t.Errorf("%d pairs touched, want 8 (2 policies × 4 units)", n)
 			}
 		})
 	}
