@@ -634,6 +634,67 @@ describe('pin through the route (#627 §4.3; ALR-101)', () => {
     expect(pin).toHaveBeenCalledTimes(1);
   });
 
+  it('an edit made while Read the rule again is in flight survives it (review r3 #1)', async () => {
+    const api = stub();
+    const r = await api.createAlertRule(SPEC);
+    const pin = losePinAnswer(api);
+    const real = api.getAlertRule.bind(api);
+    const { user } = open(api, r.uid);
+    const title = await loaded();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((res) => {
+      release = res;
+    });
+    let mode: 'fail' | 'gate' = 'fail';
+    vi.spyOn(api, 'getAlertRule').mockImplementation(async (...args) => {
+      if (mode === 'fail') throw new ApiError('network', 'the BFF could not be reached');
+      await gate;
+      return real(...args);
+    });
+    await choose(user, /Error ratio/);
+    await screen.findByRole('button', { name: 'Read the rule again' });
+    // The draft is clean when the read starts; the edit comes while it is pending.
+    mode = 'gate';
+    await user.click(screen.getByRole('button', { name: 'Read the rule again' }));
+    await user.type(title, ' edited');
+    release();
+    await editKept(api, r.uid, title, user);
+    expect(pin).toHaveBeenCalledTimes(1);
+  });
+
+  it('a concurrent edit by someone else is not overwritten: Save opens the conflict (review r3 #2)', async () => {
+    const api = stub();
+    const r = await api.createAlertRule(SPEC);
+    losePinAnswer(api);
+    const v = await unresolvedWithEdit(api, r.uid);
+    // After the lost pin (v2), another user changes the threshold (v3).
+    const now = await api.getAlertRule(r.uid).catch(() => null);
+    expect(now).toBeNull();
+    v.state.failing = false;
+    const theirs = await api.getAlertRule(r.uid);
+    await api.saveAlertRule(r.uid, theirs.etag, {
+      ...theirs.spec,
+      condition: { type: 'threshold', ref: 'C', op: 'above', value: 0.05 },
+    });
+    await act(async () => {
+      await v.queryClient.refetchQueries({ queryKey: ['alertRule', r.uid] });
+    });
+    await waitFor(() => {
+      expect(screen.queryAllByText('Checking the pin…')).toHaveLength(0);
+    });
+    // The edit stays, and the Boards card shows the link the lost pin made.
+    expect((v.title as HTMLInputElement).value).toBe(`${SPEC.title} edited`);
+    expect(document.querySelector('[data-link-row="0"]')).not.toBeNull();
+    const save = vi.spyOn(api, 'saveAlertRule');
+    await v.user.click(screen.getByRole('button', { name: /^Save rule/ }));
+    expect(await screen.findByRole('dialog', { name: 'This rule changed' })).toBeTruthy();
+    expect(save.mock.calls[0]?.[1]).toBe('1');
+    const head = await api.getAlertRule(r.uid);
+    expect(head.version).toBe(3);
+    expect(head.spec.condition).toMatchObject({ value: 0.05 });
+    expect(head.spec.title).toBe(SPEC.title);
+  });
+
   it('a new chart whose answer was lost refreshes the board (review r1 #2)', async () => {
     const api = stub();
     const r = await api.createAlertRule(SPEC);
