@@ -1310,20 +1310,65 @@ export class StubApi implements Api {
     return settle(() => stubBacktestContext(body), signal);
   }
 
-  /** Not yet implemented (#709). */
+  /**
+   * A preview of one webhook integration whose raw body is the request itself (#709): the stub has
+   * no delivery engine, so it shows what it was asked.
+   */
   previewNotification(
-    _req: AlertNotificationPreviewRequest,
-    _signal?: AbortSignal,
+    req: AlertNotificationPreviewRequest,
+    signal?: AbortSignal,
   ): Promise<AlertNotificationPreview> {
-    return Promise.reject(new ApiError('unknown', 'not implemented'));
+    return settle(() => {
+      const raw = JSON.stringify(req, null, 2);
+      const draft = req.rule.draft !== undefined;
+      return {
+        renderedAt: Date.now(),
+        identity: draft ? 'draft' : 'saved',
+        notify: req.rule.notify ?? true,
+        source: 'job' in req.firing ? 'job' : 'backtest',
+        status: 'firing',
+        alerts: 1,
+        policyVersion: null,
+        groupIdPlaceholder: true,
+        truncated: false,
+        targets: [
+          {
+            routeId: null,
+            routePath: [],
+            contactPoint: { uid: 'stub', name: 'Stub webhook' },
+            integrations: [
+              {
+                uid: 'stub-1',
+                kind: 'webhook',
+                status: 'rendered',
+                reason: null,
+                sent: false,
+                withheld: 0,
+                members: null,
+                fallback: null,
+                stored: null,
+                errors: [],
+                kept: 1,
+                truncated: 0,
+                size: raw.length,
+                sha256: null,
+                payload: { kind: 'webhook', raw },
+              },
+            ],
+          },
+        ],
+      };
+    }, signal);
   }
 
-  /** Not yet implemented (#709). */
   listAlertNotifications(
-    _uid: string,
+    uid: string,
     _q: { readonly from: number; readonly to: number; readonly limit?: number },
-    _signal?: AbortSignal,
+    signal?: AbortSignal,
   ): Promise<AlertNotificationPage> {
-    return Promise.reject(new ApiError('unknown', 'not implemented'));
+    return settle(
+      () => ({ rule: { uid, title: uid, paused: false, deleted: false }, items: [] }),
+      signal,
+    );
   }
 }

@@ -5,14 +5,26 @@
  * the saved head as its export document, with Copy).
  */
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { useEffect, useId, useState, type JSX, type ReactNode } from 'react';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type JSX,
+  type ReactNode,
+} from 'react';
 import { queryHash } from '../../alerts/links/hash';
 import { ruleYamlDocument } from '../../alerts/ruleYaml';
 import { linkStateTexts } from '../../alerts/links/text';
 import { SEVERITIES, type Row, type RuleDraft } from '../../alerts/draft';
 import { severityState } from '../../alerts/condition';
 import type { AlertRuleSpec } from '../../alerts/spec';
-import type { AlertRule, Board } from '../../api/types';
+import { useBacktestFirings, type RuleMeta } from '../../alerts/notificationPreview';
+import type { BacktestData } from '../../alerts/core/simulate';
+import type { LiveSim } from '../board/backtestLive';
+import type { AlertRule, Board, PreviewDraft } from '../../api/types';
 import { useApi } from '../../app/providers';
 import { allPanels } from '../../boards/editorState';
 import { panelQueries } from '../../boards/panelQueries';
@@ -274,13 +286,62 @@ export function RowsCard(p: {
   );
 }
 
+/** The notification preview drawer (#709), loaded on first open. */
+const NotificationPreviewDrawer = lazy(() => import('./NotificationPreviewDrawer'));
+
+/** What the notification preview reads of the editor (#709 §4.3). */
+export interface NotificationPreviewInput {
+  readonly head: AlertRule | null;
+  readonly dirty: boolean;
+  readonly draft: PreviewDraft | null;
+  readonly meta: RuleMeta;
+  readonly live: LiveSim | null;
+  readonly data: BacktestData | null;
+}
+
+/** The Preview notification button and its drawer. */
+function PreviewButton({ input }: { readonly input: NotificationPreviewInput }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const firings = useBacktestFirings(input.live, input.data);
+  return (
+    <>
+      <Button
+        ref={opener}
+        onPress={() => {
+          setOpen(true);
+        }}
+      >
+        {ta('alerts.notify.preview')}
+      </Button>
+      {open && (
+        <Suspense fallback={null}>
+          <NotificationPreviewDrawer
+            head={input.head}
+            dirty={input.dirty}
+            draft={input.draft}
+            meta={input.meta}
+            backtest={firings}
+            onClose={() => {
+              setOpen(false);
+              opener.current?.focus();
+            }}
+          />
+        </Suspense>
+      )}
+    </>
+  );
+}
+
 /**
  * Notifications (§4.2): whether the rule notifies, and where: the default contact point, none
- * ("these alerts will not notify"), not determinable (the list was cut) or not readable.
+ * ("these alerts will not notify"), not determinable (the list was cut) or not readable. With
+ * `preview`, the Preview notification button (#709).
  */
 export function NotificationsCard(p: {
   readonly notify: boolean;
   readonly onNotify: (on: boolean) => void;
+  readonly preview?: NotificationPreviewInput;
 }): JSX.Element {
   const api = useApi();
   const cps = useQuery({
@@ -316,6 +377,7 @@ export function NotificationsCard(p: {
       <p className={cx(styles['notifyLine'])} data-tone={tone}>
         {line}
       </p>
+      {p.preview !== undefined && <PreviewButton input={p.preview} />}
     </RuleCard>
   );
 }

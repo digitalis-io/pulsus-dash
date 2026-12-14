@@ -5,6 +5,7 @@
 # make e2e-build-release),
 # and E2E_PG_APP_URL / E2E_PG_OWNER_URL pointing at a database with the
 # roles of server/deploy/postgres-roles.sql (docs/development/build-and-ci.md#end-to-end-tests).
+# The KEK is build/e2e-kek.key (made on first start).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
@@ -30,8 +31,18 @@ export PULSUS_DASH_SERVER_LISTEN=localhost:$port
 # No admin listener: the e2e BFFs run side by side, and each would bind its default port 9090 (#631).
 export PULSUS_DASH_SERVER_ADMIN_LISTEN=
 export PULSUS_DASH_LOG_FORMAT=text
-# No KEK here: alerting delivery off (it needs one, #617).
+# Alerting delivery off (#617): nothing is sent. The secret store has a KEK (#709: the contact
+# points' secrets and the notification preview), created on first use under build/ and kept, so a
+# kept database's secrets still open; a database kept across a removed key fails to open them.
 export PULSUS_DASH_ALERTING_DELIVERY_ENABLED=false
+kek=build/e2e-kek.key
+if [ ! -s "$kek" ]; then
+  mkdir -p build
+  (umask 077 && openssl rand -base64 32 >"$kek")
+fi
+chmod 600 "$kek"
+export PULSUS_DASH_KEK_PROVIDER=file
+export PULSUS_DASH_KEK_KEY_REF="file:$(pwd)/$kek"
 
 # migrate is idempotent; two servers starting together serialise on its advisory lock.
 "$bin" migrate

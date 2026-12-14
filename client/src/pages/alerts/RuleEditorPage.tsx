@@ -37,6 +37,7 @@ import {
   useRulePreviewRun,
 } from '../../alerts/preview';
 import { useRuleBacktest } from '../../alerts/useRuleBacktest';
+import { ruleMeta } from '../../alerts/notificationPreview';
 import {
   isApiError,
   ReplayForbiddenError,
@@ -815,6 +816,14 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
               notify={draft.notify}
               onNotify={(notify) => {
                 update({ notify });
+              }}
+              preview={{
+                head,
+                dirty,
+                draft: backtestDraft,
+                meta: ruleMeta(draft),
+                live: bt.live,
+                data: bt.run.data,
               }}
             />
           </div>

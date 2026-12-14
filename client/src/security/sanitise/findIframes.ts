@@ -79,3 +79,16 @@ export function findIframes(html: string): readonly IframeHit[] {
   walk(parse(html, { sourceCodeLocationInfo: true }), hit);
   return [...hits.values()].sort((a, b) => a.offset - b.offset);
 }
+
+/** The tree types of `parseHtmlDocument`. */
+export type HtmlNode = DefaultTreeAdapterTypes.Node;
+export type HtmlElement = DefaultTreeAdapterTypes.Element;
+export type HtmlText = DefaultTreeAdapterTypes.TextNode;
+
+/**
+ * The spec parse of a whole document (#709: the notification preview's email HTML, which its
+ * allowlist renderer walks; no node reaches the DOM). parse5 stays imported here alone (ADR-0024).
+ */
+export function parseHtmlDocument(html: string): DefaultTreeAdapterTypes.Document {
+  return parse(html);
+}

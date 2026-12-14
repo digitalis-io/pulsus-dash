@@ -34,6 +34,7 @@ const LAZY = [
   // The geomap host and scene (plan #234 Part 3 §4.8).
   ['src/charts/GeoMapFrame.tsx', 'assets/GeoMapFrame-x.js'],
   ['src/engine/canvas2d/geo/scene.ts', 'assets/scene-x.js'],
+  ['src/pages/alerts/NotificationPreviewDrawer.tsx', 'assets/NotificationPreviewDrawer-x.js'],
 ] as const;
 
 interface Overrides {
