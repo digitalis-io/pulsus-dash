@@ -719,3 +719,56 @@ func TestIncidentCutoverWaitsForGrouper(t *testing.T) {
 		})
 	}
 }
+
+// TestIncidentCutoverMembershipChanges (#694 code review r2 #1): A's episode opened in incident 1,
+// unstamped (as a previous release folds it). While a cut to an incident route waits for the
+// grouper, a recovery cuts incident 1 and A re-enters incident 2 at its episode's start. The switch
+// places A's open episode with incident 1 or in its rule's fallback group, never with incident 2.
+func TestIncidentCutoverMembershipChanges(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			e.cp(t, e.org, "cp-w", false)
+			// SEV2 heads: the recovery enters live alerts of a known severity only.
+			a, b := e.rule(t, e.org, "a", map[string]any{"title": "A"}), e.rule(t, e.org, "b", map[string]any{"title": "B"})
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			ig := e.incGrouper(t, w)
+			t0 := e.clock.Now()
+			e.route(t, d, w, e.org, `{"receiver":"cp-a","groupBy":["alertname"],"routes":[]}`)
+			e.fireI(t, e.org, a, 1, "firing", t0, "e1")
+			e.passAt(t, d, w, t0)
+			e.group(t, ig, w)
+			i1 := e.incID(t, e.org, 1)
+			// As a previous release leaves it: no stamp, no instance mapping.
+			e.q("UPDATE alert_transitions SET incident_id = NULL WHERE org_id = $1 RETURNING 'ok'", uuid.UUID(e.org))
+			e.q("UPDATE alert_instances SET incident_id = NULL WHERE org_id = $1 RETURNING 'ok'", uuid.UUID(e.org))
+			// B's transition is consumed under the label route while the grouper lags: the cut waits.
+			e.fireI(t, e.org, b, 1, "firing", t0.Add(time.Second), "e9")
+			e.passAt(t, d, w, t0.Add(time.Second))
+			v := e.put(t, e.org, `{"receiver":"cp-w","groupBy":["@incident"],"routes":[]}`)
+			e.passAt(t, d, w, t0.Add(2*time.Second))
+			if got := e.routedVersion(e.org); got == v {
+				t.Fatalf("switched before the grouper settled B")
+			}
+			// The recovery: incident 1 is cut, A re-enters incident 2 at its episode's start.
+			e.q("UPDATE incident_grouper_state SET failed_at = $2 WHERE org_id = $1 RETURNING 'ok'", uuid.UUID(e.org), t0.Add(3*time.Second))
+			e.clock.Set(t0.Add(4 * time.Second))
+			e.group(t, ig, w)
+			i2 := uuid.MustParse(e.q(`SELECT incident_id::text FROM incident_alerts WHERE org_id = $1 AND rule_id = $2 AND active`, uuid.UUID(e.org), a))
+			if i2 == i1 {
+				t.Fatalf("A is still active in incident 1 after the recovery")
+			}
+			e.passTimes(t, d, w, t0, 4*time.Second, 20*time.Second)
+			if got := e.routedVersion(e.org); got != v {
+				t.Fatalf("routed version %d, want %d", got, v)
+			}
+			key := e.q(`SELECT g.group_key FROM notify_alerts n JOIN notify_groups g ON g.org_id = n.org_id AND g.group_hash = n.group_hash
+				WHERE n.org_id = $1 AND n.rule_id = $2 AND n.ends_at IS NULL AND g.receiver_ref = 'cp-w'`, uuid.UUID(e.org), a)
+			if key == policy.IncidentKey("cp-w", i2) || (key != policy.IncidentKey("cp-w", i1) && key != policy.RuleKey("cp-w", a)) {
+				t.Errorf("A's episode at cp-w in %s, want incident 1's group or A's fallback group, never incident 2's", key)
+			}
+		})
+	}
+}
