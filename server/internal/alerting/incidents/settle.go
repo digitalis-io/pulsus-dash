@@ -8,16 +8,18 @@ import (
 	"github.com/google/uuid"
 )
 
-// Settle splits the held and the newly read events by the watermark (§4.1). A fresh event at or
-// before w is late; the others are held. The new watermark w2 is max(w, H − L) when the read was
-// full (H the newest event time), else max(w, now − L); the held events at or before w2 are due,
-// the rest are kept. late, due and keep are in Less order.
+// Settle splits the held and the newly read events by the watermark w and the frontier f (§4.1,
+// #694 §3.3). An event is settled under (w, f) when it is at or before w or strictly before f (the
+// evaluator committed every transition event timed before its frontier). A fresh event settled
+// under (w, f) is late; the others are held. The new watermark w2 is max(w, H − L) when the read
+// was full (H the newest event time), else max(w, now − L); the new frontier f2 is max(f, fnew)
+// when the read was not full and fnew is known (not zero), else f. The held events settled under
+// (w2, f2) are due, the rest are kept. late, due and keep are in Less order.
 func Settle(w, f time.Time, pending, fresh []Event, full bool, now, fnew time.Time) (late, due, keep []Event, w2, f2 time.Time) {
-	f2 = f
 	held := make([]Event, 0, len(pending)+len(fresh))
 	held = append(held, pending...)
 	for _, e := range fresh {
-		if !w.IsZero() && !e.At.After(w) {
+		if settled(e.At, w, f) {
 			e.Late = true
 			late = append(late, e)
 			continue
@@ -36,8 +38,12 @@ func Settle(w, f time.Time, pending, fresh []Event, full bool, now, fnew time.Ti
 	} else {
 		w2 = later(w, now.Add(-Lateness))
 	}
+	f2 = f
+	if !full && !fnew.IsZero() {
+		f2 = later(f, fnew)
+	}
 	for _, e := range held {
-		if !e.At.After(w2) {
+		if settled(e.At, w2, f2) {
 			due = append(due, e)
 		} else {
 			keep = append(keep, e)
@@ -47,6 +53,12 @@ func Settle(w, f time.Time, pending, fresh []Event, full bool, now, fnew time.Ti
 	SortEvents(due)
 	SortEvents(keep)
 	return late, due, keep, w2, f2
+}
+
+// settled reports whether an event at t is settled under the watermark w and the frontier f (a
+// zero bound settles nothing).
+func settled(t, w, f time.Time) bool {
+	return (!w.IsZero() && !t.After(w)) || (!f.IsZero() && t.Before(f))
 }
 
 // SortEvents sorts evs in Less order.
@@ -75,9 +87,10 @@ func dropDeleted(evs []Event, dels map[uuid.UUID]time.Time) []Event {
 }
 
 // ApplyDeletions drops every Enter of a deleted rule r at or after its deletion time D_r, and adds
-// Delete{r, D_r} for every rule whose D_r is at or before w2. The order of evs is kept; the
-// Deletes are appended (the caller sorts).
-func ApplyDeletions(evs []Event, dels map[uuid.UUID]time.Time, w2 time.Time) []Event {
+// Delete{r, D_r} for every rule whose D_r is settled under the watermark w2 and the frontier f2
+// (at or before w2, or before f2: a deletion folds in event-time order with the events the
+// frontier settles). The order of evs is kept; the Deletes are appended (the caller sorts).
+func ApplyDeletions(evs []Event, dels map[uuid.UUID]time.Time, w2, f2 time.Time) []Event {
 	out := dropDeleted(evs, dels)
 	rules := make([]uuid.UUID, 0, len(dels))
 	for r := range dels {
@@ -85,7 +98,7 @@ func ApplyDeletions(evs []Event, dels map[uuid.UUID]time.Time, w2 time.Time) []E
 	}
 	slices.SortFunc(rules, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
 	for _, r := range rules {
-		if d := dels[r]; !d.After(w2) {
+		if d := dels[r]; settled(d, w2, f2) {
 			out = append(out, Event{Kind: Delete, Member: Member{Rule: r}, At: d})
 		}
 	}

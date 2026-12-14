@@ -57,7 +57,7 @@ func TestApplyDeletions(t *testing.T) {
 	evs := []Event{enter(m, "e1", d.Add(-time.Minute)), enter(m, "e1", d), enter(m, "e1", d.Add(time.Minute))}
 	dels := map[uuid.UUID]time.Time{m.Rule: d}
 
-	got := ApplyDeletions(evs, dels, d.Add(time.Minute))
+	got := ApplyDeletions(evs, dels, d.Add(time.Minute), time.Time{})
 	var enters, deletes []Event
 	for _, e := range got {
 		switch e.Kind {
@@ -74,7 +74,7 @@ func TestApplyDeletions(t *testing.T) {
 		t.Errorf("w2 ≥ D: deletes %+v, want Delete{r, D}", deletes)
 	}
 
-	got = ApplyDeletions(evs, dels, d.Add(-time.Second))
+	got = ApplyDeletions(evs, dels, d.Add(-time.Second), time.Time{})
 	if len(got) != 1 || got[0].Kind != Enter || !got[0].At.Equal(d.Add(-time.Minute)) {
 		t.Errorf("w2 < D: %v, want only the Enter at D−1m and no Delete", times(got))
 	}

@@ -310,7 +310,7 @@ func foldOnce(arr []arrival, dels map[uuid.UUID]time.Time) (string, string) {
 	for _, a := range arr {
 		evs = append(evs, a.e)
 	}
-	evs = ApplyDeletions(evs, dels, T0.Add(1000*time.Hour))
+	evs = ApplyDeletions(evs, dels, T0.Add(1000*time.Hour), time.Time{})
 	s := &State{}
 	st := Fold(s, sorted(evs...), SameEntity, ids())
 	for i, c := range s.Incidents {
@@ -354,7 +354,7 @@ func foldBatched(r *rand.Rand, arr []arrival, dels map[uuid.UUID]time.Time) (str
 				}
 			}
 		}
-		evs := sorted(ApplyDeletions(due, d, w2)...)
+		evs := sorted(ApplyDeletions(due, d, w2, f2)...)
 		if len(evs) == 0 {
 			return
 		}
