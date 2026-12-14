@@ -436,8 +436,8 @@ async function checkoutKey(request: APIRequestContext): Promise<string> {
     headers: { Accept: 'application/json' },
   });
   expect(r.status()).toBe(200);
-  const body = (await r.json()) as { series?: { key: string; labels: Record<string, string> }[] };
-  const s = (body.series ?? []).find((x) => x.labels['job'] === 'shop/checkout');
+  const body = (await r.json()) as { frames?: { key: string; labels: Record<string, string> }[] };
+  const s = (body.frames ?? []).find((x) => x.labels['job'] === 'shop/checkout');
   expect(s).toBeDefined();
   return s?.key ?? '';
 }

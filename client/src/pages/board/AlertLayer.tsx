@@ -336,6 +336,7 @@ function Lanes(p: AlertLayerProps): JSX.Element {
   const tipRef = useRef<HTMLDivElement>(null);
   const cueBoxes = useRef<CueBox[]>([]);
   const rows = model.lanes.length;
+  const listed = options.some((os) => os.length > 0);
   const activeOpt = active === null ? null : (options[active.lane]?.[active.i] ?? null);
 
   useLayoutEffect(() => {
@@ -576,34 +577,37 @@ function Lanes(p: AlertLayerProps): JSX.Element {
           {`+${String(fold.folded)}`}
         </span>
       )}
-      <div
-        ref={boxRef}
-        className={cx(styles['listbox'])}
-        role="listbox"
-        tabIndex={0}
-        aria-label={ta('alerts.lane.listbox')}
-        {...(activeOpt === null ? {} : { 'aria-activedescendant': activeOpt.id })}
-        onFocus={() => {
-          if (active === null) setActive(firstOf(options));
-        }}
-        onKeyDown={onKeyDown}
-        onPointerMove={onPointerMove}
-        onPointerLeave={() => {
-          setHover(null);
-        }}
-      >
-        {options.flat().map((o) => (
-          <span
-            key={o.id}
-            id={o.id}
-            role="option"
-            aria-selected={activeOpt?.id === o.id}
-            className={cx(styles['option'])}
-          >
-            {o.label}
-          </span>
-        ))}
-      </div>
+      {/* Lanes with no span (and no fold) have nothing to list: no stop, no empty listbox. */}
+      {listed && (
+        <div
+          ref={boxRef}
+          className={cx(styles['listbox'])}
+          role="listbox"
+          tabIndex={0}
+          aria-label={ta('alerts.lane.listbox')}
+          {...(activeOpt === null ? {} : { 'aria-activedescendant': activeOpt.id })}
+          onFocus={() => {
+            if (active === null) setActive(firstOf(options));
+          }}
+          onKeyDown={onKeyDown}
+          onPointerMove={onPointerMove}
+          onPointerLeave={() => {
+            setHover(null);
+          }}
+        >
+          {options.flat().map((o) => (
+            <span
+              key={o.id}
+              id={o.id}
+              role="option"
+              aria-selected={activeOpt?.id === o.id}
+              className={cx(styles['option'])}
+            >
+              {o.label}
+            </span>
+          ))}
+        </div>
+      )}
       <div
         ref={tipRef}
         className={cx(styles['tip'])}

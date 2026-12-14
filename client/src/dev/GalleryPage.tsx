@@ -19,7 +19,13 @@ import { usePageTitle } from '../shell/PageTitle';
 import { useTimeContext } from '../state/useTimeContext';
 import { size, space } from '../styles/tokens';
 import styles from './GalleryPage.module.css';
-import { GALLERY_SEED, galleryEntries } from './gallery';
+import { GALLERY_SEED, galleryEntries, type GalleryId } from './gallery';
+
+/**
+ * Entries drawn after every other chart: a page added there leaves the pixel positions (and the
+ * baselines) of the pages above it as they were.
+ */
+const LAST: ReadonlySet<GalleryId> = new Set(['line-alerts']);
 import { galleryBarcharts, type BarchartGalleryEntry } from './galleryBars';
 import { galleryPies, type PieGalleryEntry } from './galleryPies';
 import { PieChart } from '../charts/PieChart';
@@ -107,17 +113,19 @@ export function GalleryPage() {
       <div className={cx(styles['charts'])} hidden={set3d}>
         {!bench &&
           !set3d &&
-          entries.map((e) => (
-            <Card key={e.id} title={e.spec.title}>
-              <div data-gallery-id={e.id}>
-                <ChartFrame
-                  spec={e.spec}
-                  data={e.data}
-                  {...(e.events === undefined ? {} : { events: e.events })}
-                />
-              </div>
-            </Card>
-          ))}
+          entries
+            .filter((e) => !LAST.has(e.id))
+            .map((e) => (
+              <Card key={e.id} title={e.spec.title}>
+                <div data-gallery-id={e.id}>
+                  <ChartFrame
+                    spec={e.spec}
+                    data={e.data}
+                    {...(e.events === undefined ? {} : { events: e.events })}
+                  />
+                </div>
+              </Card>
+            ))}
         {!bench &&
           stats.map((e) => (
             <Card key={e.id} title={e.spec.title}>
@@ -132,6 +140,21 @@ export function GalleryPage() {
             <BarchartCard key={e.id} e={e} bench={bench} />
           ))}
         {!bench && pies.map((e) => <PieCard key={e.id} e={e} />)}
+        {!bench &&
+          !set3d &&
+          entries
+            .filter((e) => LAST.has(e.id))
+            .map((e) => (
+              <Card key={e.id} title={e.spec.title}>
+                <div data-gallery-id={e.id}>
+                  <ChartFrame
+                    spec={e.spec}
+                    data={e.data}
+                    {...(e.events === undefined ? {} : { events: e.events })}
+                  />
+                </div>
+              </Card>
+            ))}
       </div>
     </div>
   );

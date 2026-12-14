@@ -42,7 +42,7 @@ const PANELS: PanelInput[] = [
     title: 'p99 pinned',
     text: P99,
     grid: [0, 9, 8, 7],
-    vis: { kind: 'line', unit: SECONDS, axes: [{ side: 'left', min: 0, max: 10 }] },
+    vis: { kind: 'line', unit: SECONDS, axes: { left: { min: 0, max: 10 } } },
   },
 ];
 
@@ -170,25 +170,34 @@ async function pixels(page: Page, png: Buffer): Promise<{ w: number; data: numbe
 const near = (a: readonly number[], b: readonly number[], tol = 6): boolean =>
   a.every((v, i) => Math.abs(v - (b[i] ?? 0)) <= tol);
 
-/** The plot rows drawn edge to edge (bar the notch) in the colour of the alert line's row. */
-async function solidRows(page: Page, p: Locator): Promise<{ rows: number[]; line: number }> {
+/**
+ * The plot rows drawn edge to edge (bar the notch at the right end) in one colour, each row in the
+ * colour of its own left end; the baseline (the plot's last row) left out. The tint changes the
+ * background and the canvas' grid where it lies, so only a line over the canvas can be one colour
+ * across. Also the rows the alert line covers.
+ */
+async function solidRows(page: Page, p: Locator): Promise<{ rows: number[]; line: number[] }> {
   const { frame, x, y, w, h } = await plotOf(p);
   const img = await pixels(page, await frame.screenshot());
-  const line = await p
+  const box = await p
     .locator('[data-alert-line]')
     .first()
     .evaluate((el) => {
       const host = el.closest('[data-chart-frame]');
       const r = el.getBoundingClientRect();
-      return Math.round(r.top + r.height / 2 - (host?.getBoundingClientRect().top ?? 0));
+      const top = host?.getBoundingClientRect().top ?? 0;
+      return { top: r.top - top, bottom: r.bottom - top };
     });
+  const line: number[] = [];
+  for (let r = Math.floor(box.top); r < Math.ceil(box.bottom); r++) line.push(r);
   const at = (cx: number, cy: number): number[] => {
     const k = (cy * img.w + cx) * 4;
     return img.data.slice(k, k + 4);
   };
-  const ink = at(Math.round(x) + 2, line);
   const rows: number[] = [];
-  for (let r = Math.ceil(y); r < Math.floor(y + h); r++) {
+  const last = Math.round(y + h) - 1;
+  for (let r = Math.ceil(y); r < last; r++) {
+    const ink = at(Math.ceil(x) + 1, r);
     let solid = true;
     for (let c = Math.ceil(x) + 1; c < Math.floor(x + w) - 14; c++) {
       if (!near(at(c, r), ink)) {
@@ -206,8 +215,8 @@ async function checkoutKey(request: APIRequestContext): Promise<string> {
     data: { query: P99, from: FROM, to: TO, width_px: 600 },
     headers: { Accept: 'application/json' },
   });
-  const b = (await r.json()) as { series?: { key: string; labels: Record<string, string> }[] };
-  return (b.series ?? []).find((s) => s.labels['job'] === 'shop/checkout')?.key ?? '';
+  const b = (await r.json()) as { frames?: { key: string; labels: Record<string, string> }[] };
+  return (b.frames ?? []).find((s) => s.labels['job'] === 'shop/checkout')?.key ?? '';
 }
 
 test.describe('golden:panel-alert-overlays (fake)', () => {
@@ -256,7 +265,7 @@ test.describe('golden:panel-alert-overlays (fake)', () => {
           if (theme === 'greyscale' || theme === 'forced') {
             const { rows, line } = await solidRows(page, p1);
             expect(rows.length).toBeGreaterThan(0);
-            expect(rows.every((r) => Math.abs(r - line) <= 1)).toBe(true);
+            expect(rows.filter((r) => !line.includes(r))).toEqual([]);
           }
         }
         await page.emulateMedia({ forcedColors: 'none' });
