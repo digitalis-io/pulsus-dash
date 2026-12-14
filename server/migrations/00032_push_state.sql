@@ -18,7 +18,7 @@ CREATE TABLE push_subscription_state (org_id uuid NOT NULL REFERENCES orgs (id),
   endpoint_ref uuid NOT NULL, endpoint_rotated_at timestamptz NOT NULL,
   send_seq bigint NOT NULL, job_id uuid NOT NULL, attempt bigint NOT NULL,
   state text NOT NULL CHECK (state IN ('ok', 'gone')),
-  status smallint NOT NULL CHECK (status BETWEEN 200 AND 299 OR status IN (404, 410)),
+  status bigint NOT NULL CHECK (status BETWEEN 200 AND 299 OR status IN (404, 410)),
   PRIMARY KEY (org_id, contact_point_id, integration_uid));
 
 -- RLS template (T11-003).

@@ -78,7 +78,7 @@ func (t *OrgTx) RecordPushOutcome(ctx context.Context, o PushOutcome) (bool, err
 	}
 	n, err := t.q.RecordPushOutcome(ctx, dbgen.RecordPushOutcomeParams{OrgID: pgUUID(t.org), ContactPointID: pgUUID(o.CP), IntegrationUid: o.Integ,
 		EndpointRef: pgUUID(o.Ref), EndpointRotatedAt: stamp(o.Version), SendSeq: o.Seq, JobID: pgUUID(o.Job),
-		Attempt: o.Attempt, State: state, Status: int16(o.Status)}) // #nosec G115 -- checked within 200-599 above
+		Attempt: o.Attempt, State: state, Status: int64(o.Status)})
 	if err != nil {
 		return false, fmt.Errorf("store: record push outcome: %w", err)
 	}

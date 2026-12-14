@@ -75,7 +75,7 @@ type RecordPushOutcomeParams struct {
 	JobID             pgtype.UUID
 	Attempt           int64
 	State             string
-	Status            int16
+	Status            int64
 }
 
 // RecordPushOutcome writes the outcome only while the endpoint version is current (the secret's
