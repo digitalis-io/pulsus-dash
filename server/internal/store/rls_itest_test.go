@@ -130,9 +130,9 @@ var fixtures = map[string]rlsFixture{
 	"notification_templates": {"org_id", "INSERT INTO notification_templates (org_id, name, id, body, version) VALUES ($1, $3, $2, 'x', 1)"},
 	// Incident routing (#694).
 	"incident_routes": {"org_id", `INSERT INTO incident_routes (org_id, incident_id, ref, group_key, created_at, fencing)
-		SELECT $1, i.id, $3, 'r1|' || $3 || '|@incident=' || i.id::text, now(), 1 FROM incidents i WHERE i.org_id = $1 AND $2::uuid IS NOT NULL`},
+		SELECT $1, i.id, $3::text, 'r1|' || $3::text || '|@incident=' || i.id::text, now(), 1 FROM incidents i WHERE i.org_id = $1 AND $2::uuid IS NOT NULL`},
 	"incident_route_fallbacks": {"org_id", `INSERT INTO incident_route_fallbacks (org_id, rule_id, labels_hash, starts_at, ref, group_key, created_at)
-		SELECT $1, $2, '\x0102030405060708', now(), $3, 'r1|' || $3 || '|@rule=' || $2::text, now()`},
+		SELECT $1, $2::uuid, '\x0102030405060708', now(), $3::text, 'r1|' || $3::text || '|@rule=' || $2::uuid::text, now()`},
 }
 
 // insertOrder respects foreign keys.

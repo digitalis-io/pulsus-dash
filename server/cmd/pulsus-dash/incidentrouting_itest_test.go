@@ -146,10 +146,8 @@ func TestOnePagePerIncident(t *testing.T) {
 			s := p.serve(t, src.fake())
 			defer s.stop(t)
 			p.incidentRoute(t, s.addr, `{"receiver":"hook","groupBy":["@incident"],"groupWait":"40s","routes":[]}`)
-			var ids []uuid.UUID
 			for _, title := range []string{"r1", "r2", "r3", "r4"} {
-				_, id, _ := createRuleAt(t, s.addr, p.db.SuperURL, title, "30s", false)
-				ids = append(ids, id)
+				createRuleAt(t, s.addr, p.db.SuperURL, title, "30s", false)
 			}
 			for _, title := range []string{"r1", "r2", "r3"} {
 				src.set(title, "e1")
