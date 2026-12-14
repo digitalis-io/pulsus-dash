@@ -12,15 +12,17 @@ This page is for developers and operators. The user's view is
 [Alerting](../user/alerting.md#incidents); the operator's runbook is
 [Operating alerting](../operations/alerting.md#incident-grouping).
 
-Design: [T16](../../designs/technical/T16-alert-evaluator.md) §4.6 and §4.6.1 (grouping as built,
-the frontier and the stamps), [ADR-0080](../../designs/adr/0080-incident-groups-wait-for-the-grouper.md),
+Design: [T16](../../designs/technical/T16-alert-evaluator.md) §4.6, §4.6.1 (grouping as built,
+the frontier and the stamps) and §4.6.2 (origins, merges, roles and the topology seam, #693),
+[ADR-0080](../../designs/adr/0080-incident-groups-wait-for-the-grouper.md),
+[ADR-0081](../../designs/adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md),
 §4.5.1 (the backtest's history), §4.15 and §5.1 (the incident API and feed, #695), T16-006 (fenced
-leader writes), T16-012 (sticky, reserved), T16-026 (acks within one second);
+leader writes), T16-012 (sticky, reserved), T16-026 (acks within one second), T16-042 (merges);
 [T11](../../designs/technical/T11-postgres-schema.md) §4.5 (the tables, the resolve guard) and
 §4.13.1 (the prune bound), T11-003, T11-017 (audit); [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md),
 [ADR-0012](../../designs/adr/0012-derived-state-in-postgres.md); requirements AI-039 (the grouping
-store and fold), ALR-011 (recall and lead time), IA-009 (`INC-n`), and the data side of ALR-016,
-ALR-018, ALR-028, ALR-039, ALR-042 and ALR-043 (#695).
+store and fold), SCN-006 (the grouping seams), ALR-011 (recall and lead time), IA-009 (`INC-n`),
+and the data side of ALR-016, ALR-018, ALR-028, ALR-039, ALR-042 and ALR-043 (#695).
 
 ## What groups
 
@@ -38,21 +40,25 @@ within = the onset is in [incident start − 10 min, incident's last onset + 10 
 ```
 
 The best candidate with a score of at least 0.45 is joined (ties: the earlier start, then the lower
-number). Otherwise the alert opens a new incident. In this release `origin` is always false (T15
-is not built) and `hops` is 0 for the same entity and "no path" otherwise (the T12 topology seam).
-So an alert joins only an incident on **the same entity** whose onsets chain within 10 minutes. An
-alert without an entity always opens its own incident (its score is at most 0.2). One topology hop
-would score at most 0.31, so plugging in the T12 graph alone changes no decision.
+number). Otherwise the alert opens a new incident. `origin` holds when the candidate has an
+[origin](#origins-merges-and-roles-693) that explains the alert's entity; `hops` comes from the
+organisation's [topology](#the-topology-seam) (0 for the same entity; no path otherwise until T12
+provides a graph). No origin result is written yet (T15 stage 1 is #693 part 2) and no topology is
+wired in `serve` (#693 part 3), so in this release an alert joins only an incident on **the same
+entity** whose onsets chain within 10 minutes. An alert without an entity always opens its own
+incident (its score is at most 0.2, or 0.7 by an origin, which needs an entity). One topology hop
+scores at most 0.31, so the graph alone changes no decision; with an origin it orders candidates.
 
 | Event | Effect |
 |---|---|
 | Enter, the alert active in an incident | its last Enter moves; the incident's activity and severity follow |
 | Enter, the alert left an incident after this time | an interval already closed: only the incident's start may move earlier |
-| Enter, the alert left an incident before this time | it re-enters the latest such incident that is open, or resolved within the last 15 minutes and **not by a human** (reopened; a reopen clears the incident's ack, #695) |
+| Enter, the alert left an incident before this time | it re-enters the latest such incident that is open, or resolved within the last 15 minutes and **not by a human** and **not merged** (reopened; a reopen clears the incident's ack, #695) |
 | Enter, otherwise | the candidates above: join, or open a new incident |
 | Leave, after the alert's last Enter | the alert leaves; the incident resolves when no alert is active, at the latest leave |
 | Leave, otherwise | ignored: it closes an interval already folded |
 | Rule deleted at D | every active alert of the rule leaves at D; its Enters at or after D are dropped |
+| Analysis (a stage-1 result) | the incident's origin, roles and merges ([below](#origins-merges-and-roles-693)) |
 
 A **human-resolved** incident (resolved through the [API](#the-incident-api), `resolved_by` set) is
 never re-entered: its alerts left at the resolve, a Leave of one is ignored, and its next Enter
@@ -74,7 +80,8 @@ grouper folds in **event-time order** with a bounded wait:
 3. The watermark moves to `now − L` (L = 2 minutes, the lateness bound) when the read was not full,
    or to `newest event time − L` when it was. It never moves back.
 4. The held events at or before the new watermark are folded in event-time order (time, then
-   Cut, Delete, Leave, Enter, then rule, labels hash, id). The others stay held.
+   Cut, Delete, Leave, Analysis, Enter, then rule, labels hash, incident, id). The others stay
+   held.
 
 So the result does not depend on arrival order or batch splits as long as an event arrives within
 L of its time (`prop:incident-fold-batching`). Without the frontier (below), incidents appear about
@@ -135,6 +142,96 @@ same visit: it may join or open an open incident (moving its start earlier), but
 a resolved one. Only the open incidents decide it (a late Enter inside a closed interval of a
 resolved incident is decided afresh), so the result does not depend on which resolved incidents
 the visit's other events happened to load.
+
+## Origins, merges and roles (#693)
+
+Part 1 of #693 builds the grouper's side behind two seams. Nothing writes to either yet: T15 stage
+1 writes origin results in part 2, and the T12 graph implements the topology in part 3. Until then
+every decision is the same-entity grouping above.
+
+### Origin results (ADR-0081)
+
+Stage 1 of the AI RCA (T15) answers an incident with an **origin**: a unit (1 to 200 characters), an
+origin entity (optional, at most 256) and the entities it explains (at most 500, each 1 to 256).
+It writes it to `incident_origin_results` from any replica (`OrgTx.InsertOriginResult`, after
+`incidents.ValidateOrigin`, which also sorts and deduplicates the explained entities). A result is
+an **event**, not a state read "as of now":
+
+1. Each visit reads up to 1 000 results of the organisation in id order. A result never read before
+   is stamped once, in the visit's transaction: `at = StampAt(created_at, w, f) = max(created_at,
+   w + 1 µs, f)` over the **committed** watermark and frontier. So a fresh stamp is never settled
+   under the bounds already committed: a result is never late, and it folds in event-time order
+   with the alerts' events, whichever visit read it (`prop:incident-fold-batching`).
+2. The results join the held events as `Analysis` events at `at`; they are due when the watermark
+   or the frontier passes `at` (about one evaluator pass with the frontier, else within L). A held
+   result does not move a full read's watermark.
+3. A folded result is deleted in the visit that folds it; a kept one waits in its table. An
+   organisation with result rows is not idle.
+4. A result outside the bounds is deleted, counted as `failed_total{reason="decode"}` and logged
+   (`alerting_incident_grouper_decode` with `origin_result`).
+5. The recovery deletes every result with the held events: none is applied after a cut.
+
+### The origin term and roles
+
+An Analysis applies only to an incident that is loaded, open and not merged; otherwise it is
+ignored (and still deleted). The incident takes the origin (`origin_unit`, `origin_entity_key`,
+`origin_explained`, `origin_at`), replacing any earlier one: a later result may change the unit,
+and nobody leaves. While it has an origin, an entering alert whose entity the origin explains
+scores the origin term (0.5) against it: with the 0.2 of an onset within 10 minutes it joins
+(0.7), on its own it still clears 0.45. A late Enter may join an open incident by its origin,
+never a resolved or merged one.
+
+Every member has a **role** (`incident_alerts.role`): `origin` when its entity is the origin
+entity, `victim` when the origin explains its entity, `none` otherwise or without an origin. Roles
+are recomputed after an Analysis, a merge, and a join or re-entry into the incident; a member row
+is written only when its role changes.
+
+### Merges
+
+After an Analysis sets incident c's origin, its **merge set** is c and every other open incident
+whose origin has the same unit, **less** every incident with a sticky member (T16-012) or resolved
+by a human. If c was removed, or fewer than two remain, nothing merges. Otherwise the earliest of the
+set in number order (the lowest number; incidents opened in the same visit come last) survives and
+every other one merges into it, in number order (T16-042):
+
+| Who | Effect |
+|---|---|
+| Each member m of the loser s, into the survivor t | t's copy (or s's copy when t has none): **active** when either copy is (left time cleared), joined at the earlier join, last entered at the later; both inactive: the earlier join, the later last Enter and the later leave |
+| s's active members | end at the result's time `at` |
+| t | the earlier opening, the later onset and activity, the higher severity, the result's origin, roles recomputed |
+| s | resolved at `at`, `merged_into = t`, its activity at least `at`; its own origin, title and ack stay |
+| Every incident merged into s | now names t (path compression): one hop, always to an unmerged incident |
+
+A merge adds no transition stamp and sends nothing: the groups already placed keep their keys
+(ADR-0077 §3, ADR-0080), an alert's later episode follows its latest Enter stamp
+([routing](alert-routing.md#merges)), and a moved active alert's `alert_instances.incident_id`
+names the survivor. A merged incident never changes again (the guard below), is never re-entered,
+joined or merged, and its alerts re-enter their copies in the survivor.
+
+### Writes, in order
+
+In the visit's transaction, after the fold:
+
+1. every changed incident; one merged in this fold is written with its merge cleared (a new one is
+   its members' foreign key);
+2. every changed member, the moved ones included: the losers are not frozen yet, so the guard lets
+   their leaves through;
+3. the incidents merged in this fold, with `merged_into` (the final survivor) and resolved; then
+   `RepointMerged` per merge, in fold order, for the incidents merged earlier and not loaded. From
+   here the guard freezes them and their members;
+4. the ack clearing of reopened incidents (#695), the transition stamps (none from a merge) and
+   the instance mapping (#694).
+
+### The topology seam
+
+`Options.Topology` (`incidents.TopologyFunc`, `func(ctx, org) (Hops, error)`) is the
+organisation's topology for one visit, asked only when the visit folds something; nil (as `serve`
+wires it in this release) is `SameEntity` for every organisation. `incidents.GraphHops(g)` turns an
+`incidents.Graph` (`Neighbours(e)`: the entity keys one hop away, dependency and runs-on edges in
+both directions) into Hops: 0 on the same entity, else a breadth-first search up to 3 hops; -1
+beyond 3, for no entity, or once the search visited more than 10 000 entities. A topology error
+makes the visit use `SameEntity`, counts `dash_alerting_incident_topology_unavailable_total` and
+logs `alerting_incident_topology_unavailable` (warn); the visit commits.
 
 ## One visit
 
@@ -232,6 +329,13 @@ resolve guard and the feed's NOTIFY triggers on both incident tables; `migrate` 
 follow-up index `incident_alerts_member_active (org_id, rule_id, labels_hash) WHERE active` (the
 feed rows' incident) concurrently ([Server database](database.md#schema-migration-34)).
 
+Migration 35 (#693) adds `incidents.merged_into`, `origin_unit`, `origin_entity_key`,
+`origin_explained` and `origin_at`, `incident_alerts.role` (default `none`), the
+`incident_origin_results` table (RLS template; the app role may select, insert and delete, and
+update `at` only) and extends the resolve guard to merged incidents; `migrate` then builds the
+follow-up index `incidents_merged (org_id, merged_into) WHERE merged_into IS NOT NULL` concurrently
+([Server database](database.md#schema-migration-35)).
+
 ## The incident API
 
 Since #695 (part 1) the history service (`internal/alerting/history`, `incidents.go` and
@@ -270,6 +374,13 @@ hidden incident). Every member-derived value is computed from R:
 | `alertCount`, `activeAlertCount` | \|R\|, \|A\| |
 | `title`, `firstEntity` | R's earliest-joined member's (ties: rule, labels hash) current rule title and entity, redacted |
 | `entityIds` | R's distinct entities, redacted as the `entity_id` label is, sorted, at most 50 |
+| `originEntity` | the entity of R's earliest-joined member with role `origin`, redacted; absent when none (#693) |
+| `mergedInto` | the detail only: the incident a merged incident merged into (always the survivor, one read) |
+
+Each member of the detail carries its `role` (`origin`, `victim` or `none`). A merged incident is
+never listed (`open`, `resolved` and `all` leave it out, as do the feed's snapshot and rule notices
+and the backtest's history); its detail still answers, resolved, with `mergedInto`. A merged
+incident's members are a subset of its survivor's, so naming the survivor reveals nothing.
 
 The stored severity, title, status, times and owner team never reach the wire, so a hidden
 member's severity, title, onset or re-entry never shows. A caller who reads only some members can
@@ -308,12 +419,14 @@ the incident is unowned from the re-entry.
 ### The resolve guard
 
 Migration 34's `pulsus_incident_resolve_guard` (BEFORE UPDATE on `incidents`, BEFORE INSERT OR
-UPDATE on `incident_alerts`) keeps a human resolve against **any** writer, this release's grouper,
-a previous release's grouper or any statement of `pulsus_app`:
+UPDATE on `incident_alerts`), extended by migration 35, keeps a human resolve and a merge against
+**any** writer, this release's grouper, a previous release's grouper or any statement of
+`pulsus_app`. An incident is **frozen** once `resolved_by` or `merged_into` is set:
 
-- an update of an incident with `resolved_by` set keeps `status = 'resolved'`, its `resolved_at`
-  and its `resolved_by` (other columns may still move);
-- a member of such an incident is never inserted (the row is skipped), never changed and never
+- an update of a frozen incident keeps `status = 'resolved'`, its `resolved_at`, its `resolved_by`
+  and its merge: `merged_into` may be re-pointed to another incident (the path compression) but
+  never cleared (other columns may still move);
+- a member of a frozen incident is never inserted (the row is skipped), never changed and never
   moved out of it or into it (the row stays as it was).
 
 The resolve itself ends the members before it sets `resolved_by`, so the guard never stops it. The
@@ -327,18 +440,23 @@ The feed: [incident subscriptions](alert-feed.md#incident-subscriptions).
 | Metric | Type | Meaning |
 |---|---|---|
 | `dash_alerting_incidents_opened_total` | counter | incidents opened (leader only) |
-| `dash_alerting_incident_grouper_failed_total{reason}` | counter | `decode`: an event body skipped; `tx`: an organisation visit rolled back (retried next pass) |
+| `dash_alerting_incident_grouper_failed_total{reason}` | counter | `decode`: an event body or an invalid origin result skipped; `tx`: an organisation visit rolled back (retried next pass) |
+| `dash_alerting_incident_topology_unavailable_total` | counter | visits whose organisation topology failed: they scored hops as `SameEntity` (#693) |
 | `dash_alerting_incident_grouper_lag_seconds` | gauge | age of the oldest transition event above any organisation's cursor (every replica, with the [backlog gauges](../operations/alerting.md#the-backlog)) |
 
 Logs: `alerting_incident_grouper_failed` (warn: `stage`, `org`, `error`),
-`alerting_incident_grouper_decode` (warn: `org`, `event`), `alerting_incident_grouper_recovered`
-(warn: `org`, `failed_at`, `gap_until`, `live`, `opened`), `alerting_incident_grouper_visit` (debug)
+`alerting_incident_grouper_decode` (warn: `org`, `event` or `origin_result`),
+`alerting_incident_topology_unavailable` (warn: `org`, `error`), `alerting_incident_grouper_recovered`
+(warn: `org`, `failed_at`, `gap_until`, `live`, `opened`), `alerting_incident_grouper_visit` (debug,
+with `merged`)
 and `alerting_incident_grouper_pruned` (error), from the prune at the hard cap or from the grouper
 when a previous release's prune deleted events it never read.
 
 ## Limits
 
-- Grouping is by the same entity only, until the T15 origin term and the T12 hops land.
+- Grouping is by the same entity only, until T15 writes origin results (#693 part 2) and the T12
+  graph is wired as the topology (#693 part 3).
+- 1 000 origin results per organisation visit; a hop search stops at 3 hops or 10 000 entities.
 - With the evaluator's frontier an incident appears in the pass that commits its first event; a
   tick in flight holds it for up to 30 s, and without a published frontier it waits for L (2 min).
 - 1 000 events per organisation visit; 300 ms per pass before no new organisation starts.
@@ -349,8 +467,9 @@ when a previous release's prune deleted events it never read.
 
 These follow #678 (T16 §4.6, §4.8, §4.15):
 
-- the T15 origin term, merges of incidents that share an origin, alert roles, and the T12 hops
-  (`origin_entity` waits for #693; `firstEntity` stands in meanwhile);
+- the writers of the #693 seams: T15 stage 1 writing `incident_origin_results` (#693 part 2, with
+  `e2e:storyboard-f0`) and the T12 graph implementing `incidents.Graph`, wired in `serve` (#693
+  part 3);
 - routing to the owner of an incident's origin (#703);
 - the rest of #695, each its own part: the incidents room in the client (part 2: the live list in
   care order, member swimlanes, the chrome's `⚠ n` from `myUnacked`), human merge and split with
@@ -384,3 +503,17 @@ and `TestIncidentRoutes` (the routes and the spec); `itest:incident-api`: `TestI
 `TestIncidentResolveGuard` and `TestMigration34` (store); `itest:incident-feed`: the `TestFeedIncident*`
 tests (feed) and `TestNocQueueOneIncident` (`cmd/pulsus-dash`); and `TestIncidentAPIOldBinary` and
 `TestKeepsHumanResolveOldBinary` (`make itest-old-binary`).
+
+Origins, merges and roles (#693 part 1): `TestLessAnalysis`, `TestGraphHops`, `TestValidateOrigin`,
+`TestStampAt`, `TestSettleFullIgnoresAnalysis`, `TestFoldOriginJoins`, `TestFoldOriginMerge`,
+`TestFoldMergeSkips`, `TestFoldMergeStickyLowest`, `TestFoldMergeIntervals`,
+`TestFoldMergedNoReentry`, `TestFoldOriginChange` and the results and merges in
+`prop:incident-fold-batching` (0 to 4 results per sequence, stamped at their first read, with
+`GraphHops` over e1–e2–e3: the same incidents, roles, origins, merges and stamps, nothing late, at
+least 100 merges over the 300 sequences); the itests `TestGrouperOriginResults`,
+`TestGrouperOriginNeverLate`, `TestGrouperMergeWrites`, `TestGrouperMergeChainCompressed`,
+`TestGrouperTopology`, `TestIncidentStoryboardGrouping` (SCN-006 through the seams, with the test
+writer `incidentstest.WriteOrigin` and a fixture graph) and `TestIncidentHistoryExcludesMerged`;
+`TestRecoveryDropsOriginResults` (dispatch); `TestMergeGuard`, `TestOriginResultsRLS` and
+`TestMigration35` (store); `TestIncidentMergedReads` (history); `TestFeedIncidentMerged` (feed);
+and `TestIncidentOriginsOldBinary` (`make itest-old-binary`).

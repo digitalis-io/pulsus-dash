@@ -91,6 +91,12 @@ they return, who sees which incident and what each write does are in
 The list and the detail need `alert.rule.read`, the writes `alert.ack` (the local principal holds
 both, D12), and every route a full-tenant scope. The list carries no ETag. Its status and window apply to each incident as the caller sees it (from R after the read check), so a page scans at most 10 × `limit` incidents and may be short with a `nextCursor`.
 
+Since #693 (part 1) an `Incident` may carry `originEntity` (the entity of the caller's
+earliest-joined member with role `origin`, redacted; absent when none), the detail's members carry
+`role` (`origin`, `victim` or `none`), and a **merged** incident is left out of the list for every
+status. Its detail still answers 200: resolved, with `mergedInto` naming the incident it merged
+into (always the survivor). See [Origins, merges and roles](incidents.md#origins-merges-and-roles-693).
+
 ## State at a past time
 
 `GET /api/dash/v1/alerting/state-at?t=<ms>&rule=<uid>…` returns the organisation's instances as

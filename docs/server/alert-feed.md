@@ -184,9 +184,11 @@ served by the same hub, loop and phases (BUFFERING, CATCHUP, LIVE) as an alert s
   built from its R: open and different from the held row → `upsert`; held and now resolved for the
   caller → its resolved row, once, and it leaves the held set (resolved rows reach the client only
   so); resolved and never held → nothing (so a hidden member's activity on an incident resolved for
-  the caller never shows); held and now hidden → `remove`; a hidden member's change builds the same
-  row and sends nothing. A changed `myUnacked`
-  sends `incidents.counters`.
+  the caller never shows); held and now hidden → `remove`; held and now **merged** into another
+  incident (#693) → `remove`, and it leaves the held set (the survivor's row, which took its
+  members, is an `upsert` of the same batch); a hidden member's change builds the same row and sends
+  nothing. A changed `myUnacked` sends `incidents.counters`. A merged incident is never in a
+  snapshot or a rule notice's re-read. Rows may carry `originEntity` (#693).
 - **Rule notices.** A `dash_alerting_rules` notice of a rule re-reads, as a live batch, every open
   incident with a member of the rule (all pages) and every held incident listing it: a rule that
   became readable adds the incidents it makes visible and its members to those already sent; one

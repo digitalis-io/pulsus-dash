@@ -1073,6 +1073,40 @@ A schema-33 binary serves schema 34 (`TestIncidentAPIOldBinary`, `TestKeepsHuman
 and the guard keeps a human resolve against its grouper. There is no Down section (T11-012); the
 reverse drops the triggers, the functions, the index and the four columns.
 
+## Schema (migration 35)
+
+`server/migrations/00035_incident_origins.sql` (#693 part 1, T11 §4.5,
+[origins, merges and roles](incidents.md#origins-merges-and-roles-693),
+[ADR-0081](../../designs/adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md)) is
+metadata, one new empty table and one function replaced (T11-012): nullable columns, a constant
+default, `NOT VALID` constraints (validated by the next release, T11-013); no backfill and no
+rewrite, under a 5 s lock timeout and a 1 min statement timeout.
+
+| Change | Detail |
+|---|---|
+| `incidents.merged_into` | the incident this one merged into: always a root (one hop), never itself; null when not merged. Composite foreign key `incidents_merged_into (org_id, merged_into)` to `incidents`, `NOT VALID` |
+| `incidents.origin_unit`, `origin_entity_key`, `origin_explained`, `origin_at` | the latest stage-1 origin: unit (1 to 200 characters), origin entity, explained entities (at most 500), the result's event time |
+| `incidents_origin` CHECK, `NOT VALID` | `origin_unit` and `origin_at` set together; the bounds above; `merged_into` only on a resolved incident and never its own id |
+| `incident_alerts.role` | `origin`, `victim` or `none` (default; CHECK `incident_alerts_role`, `NOT VALID`) |
+| `incident_origin_results` | the stage-1 results (ADR-0081): `id` (identity), `incident_id` (composite foreign key to `incidents`), `unit`, `entity_key` (null or 1 to 256), `explained` (at most 500), `created_at` (`clock_timestamp()`), `at` (the event time, set once by the grouper's first read). RLS template (T11-003); `pulsus_app` may select, insert and delete, and update `at` only |
+| `pulsus_incident_resolve_guard()` | replaced: an incident is frozen once `resolved_by` or `merged_into` is set; an update of a frozen one keeps `status`, `resolved_at`, `resolved_by` and its merge (`merged_into` re-pointed, never cleared); its members are never inserted, changed or moved ([the resolve guard](incidents.md#the-resolve-guard)) |
+
+After the migrations `migrate` builds the follow-up index `incidents_merged (org_id, merged_into)
+WHERE merged_into IS NOT NULL` concurrently (T11-013): the path compression's `RepointMerged`. The
+statements are in `server/queries/incidents.sql`: `InsertOriginResult`, `OriginResults`,
+`StampOriginResults`, `DeleteOriginResults`, `DeleteAllOriginResults` and `RepointMerged` (new);
+`LoadIncidents`, `LoadIncidentMembers`, `UpsertIncidents`, `UpsertIncidentMembers`,
+`IncidentHistory`, `IncidentPage`, `IncidentOpenPage`, `IncidentsOfRule`, `IncidentsByID`,
+`IncidentByNumber` (with `merged_into_number`, one read) and `IncidentFactMembers` (changed); each
+names `org_id` (T11-002).
+
+A schema-34 binary serves schema 35 (`TestIncidentOriginsOldBinary`, `make itest-old-binary`): it
+never reads the results (they wait for this release), its upserts list their columns (the role and
+the origin stay as written), and the guard keeps a merged incident resolved and merged against its
+re-entry (the re-activation it believes it made is dropped: the alert stays out of an incident
+until its next Enter). There is no Down section (T11-012); the reverse drops the table, the
+columns, the constraints and the index and restores migration 34's guard.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):

@@ -155,6 +155,16 @@ node's as usual (an imported `groupWait: 30s` waits 30 s, T16-025). The payload 
 incident's number only (`incident: {id}`), and templates see it as `.Incident.ID`
 ([templates](templates.md#the-data-model)).
 
+### Merges
+
+When the grouper merges an incident into another (#693, T16-042,
+[origins and merges](incidents.md#merges)), routing does not move: nothing is sent for the merge,
+and the groups already placed for the merged incident keep their keys (ADR-0077 §3, ADR-0080), so
+nobody is paged again. A later episode of an alert that moved to the survivor is placed by its
+latest Enter stamp: in the merged incident's group until it re-enters, then in the survivor's. A new
+alert joining the survivor uses the survivor's record as before. A human-resolved incident and one
+with a sticky member are never merged.
+
 **The simulator** cannot know the incident: an incident node's match shows `groupKey
 "r1|<ref>|@incident"` and no group labels. The backtest's group routing (`RouteSets`) counts an
 incident node as one group per reference, with the same key.
