@@ -7,8 +7,8 @@ hand-written `GET`s in
 `internal/gateway/alerthistory.go`, the ack and unack hand-written `POST`s in
 `internal/gateway/alertack.go`, all over `internal/alerting/history`; the rule list's state fields
 are in [Alert rules API](alert-rules-api.md). The live feed is [its own page](alert-feed.md). The state
-at a past time (`state-at`, #666) is [below](#state-at-a-past-time), as is the
-[board overlay read](#board-overlay-read) (#526).
+at a past time (`state-at`, #666) is [below](#state-at-a-past-time), as are the
+[board overlay read](#board-overlay-read) (#526) and the [incident routes](#incidents) (#695).
 
 Design: [T16](../../designs/technical/T16-alert-evaluator.md) §4.7, §4.15, §4.16 and §5.1,
 [T11](../../designs/technical/T11-postgres-schema.md) §4.13.6, §4.13.7 and §5.3,
@@ -74,6 +74,22 @@ from `paused` (`normal`, `pending`, `firing`, `nodata` or `error`).
 
 The ack routes also answer `400 alerts.ack.body.invalid` for a body and `405` for another method;
 they need `alert.ack` (the local principal holds it, D12) and a full-tenant scope.
+
+## Incidents
+
+The same service answers the incident routes (#695 part 1, `internal/gateway/incidents.go`): what
+they return, who sees which incident and what each write does are in
+[Incident grouping](incidents.md#the-incident-api). Their parameters and errors:
+
+| Route | Parameters | Errors |
+|---|---|---|
+| `GET /api/dash/v1/alerting/incidents` (`listIncidents`) | `status` `open` (default), `resolved` or `all`; `from`, `to` epoch ms (an incident overlapping the window); `limit` 1 to 200 (default 50); `cursor` | 400 `alerts.query.{status,from,to,limit}.invalid`, `history.cursor.invalid` (also a cursor of another status or window); 403 `scope.restricted`; 503 as the reads |
+| `GET …/incidents/{id}` (`getIncident`) | `id` `INC-n` | 404 (one body for a malformed id, an unknown, another organisation's or a hidden incident); 403; 503 |
+| `POST …/incidents/{id}/ack`, `/unack` (`ackIncident`, `unackIncident`) | no body | 400 `alerts.incident.body.invalid`; 404; 409 `alerts.incident.notOpen` (ack of an incident resolved for the caller); 403; 503 `query_timeout` past a 1 s lock wait |
+| `POST …/incidents/{id}/resolve` (`resolveIncident`) | no body | as ack, without the 409; 403 `forbidden` with `hint.reason` `incident.partialRead` when a member's rule is unreadable (only after the 404 checks) |
+
+The list and the detail need `alert.rule.read`, the writes `alert.ack` (the local principal holds
+both, D12), and every route a full-tenant scope. The list carries no ETag.
 
 ## State at a past time
 
