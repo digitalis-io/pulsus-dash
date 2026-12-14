@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.42-rc · 2026-12-14 |
+| **Version** | 1.43-rc · 2026-12-14 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -130,7 +130,7 @@ SCN-007).
 | [ALR-061](../product/07-alerting.md#alr-061--test-notification) | §4.9 T16-028 test send, response inline | `contract:test-notification` |
 | [ALR-062](../product/07-alerting.md#alr-062--secrets-are-write-only) | §8 secrets via `SecretStore` ([T18](T18-security.md) §4.8) | `itest:secret-write-only` |
 | [ALR-063](../product/07-alerting.md#alr-063--used-by-blast-radius) | §5.1 `used-by` from `rule_routes` and the policy tree | `itest:contact-point-used-by` |
-| [ALR-064](../product/07-alerting.md#alr-064--template-language-with-live-preview) | §4.11 `internal/gotmpl` with per-target preview, SMS 160 | `golden:gotmpl-differential`, `itest:template-delivery`, `itest:template-preview` |
+| [ALR-064](../product/07-alerting.md#alr-064--template-language-with-live-preview) | §4.11 `internal/gotmpl` with per-target preview, SMS 160; the organisation's template library, its static save check and the preview's draft entry (#628 part 1) | `golden:gotmpl-differential`, `itest:template-delivery`, `itest:template-preview`, `itest:template-library` |
 | [ALR-065](../product/07-alerting.md#alr-065--default-templates-carry-the-rca-card) | §4.11 default templates with `.RCA`; T16-027 ≤ 178-char push body and its compact link (#630 part A; push transport #662) | `golden:default-templates-rca` |
 | [ALR-067](../product/07-alerting.md#alr-067--redaction-on-every-outbound-payload) | §4.11 T16-019 redaction at output time | `itest:redaction-all-payloads`, `unit:redaction-policy`, `fuzz:gotmpl-sandbox` |
 | [ALR-068](../product/07-alerting.md#alr-068--every-attempt-recorded) | §4.9 T16-016; T11 `notification_deliveries`; §4.7 membership at freeze and the per-alert notification route (#576 part A) | `itest:delivery-attempt-record` |
@@ -1361,8 +1361,8 @@ Adaptive Card, email HTML and text, and SMS truncated to 160 characters with a `
 - **Preview.** `POST /api/dash/v1/alerting/templates/preview` renders a fixed sample (one firing,
   one NoData, one resolved alert) for `email`, `slack` or `webhook` under the organisation's
   policy, with the SMS cut at 160 characters and each override's error (code, line, column, at
-  most 80 bytes of template source, never data). The rule and past-firing preview (§5.1) and the
-  template library are #573 part B.
+  most 80 bytes of template source, never data). The template library is #628 part 1, below; the
+  rule and past-firing preview (§5.1) is #628 part 2.
 - **Defaults.** Title `● Firing (N): <alertname> · <severity>`; text: the RCA card when present,
   then at most ten alerts with glyph, summary, times and `lensLink`, then `… and N more`; Slack
   text in chat markup with `<url|Open in Alert Lens>`; email HTML with the card and the alerts as
@@ -1394,6 +1394,57 @@ Adaptive Card, email HTML and text, and SMS truncated to 160 characters with a `
   link outlives their cleanup.
 - **Preview.** The template preview's outputs carry `push`, the sample's push rendered at
   2026-01-01T00:30Z with the sample URL as its base.
+
+*As built (#628 part 1):*
+
+- **The library.** An organisation's `notification_templates` (T11 §4.6) are named Go template
+  sources: an entry's name and every name it `define`s are templates that overrides and other
+  entries call with `{{template "name" .}}`. The defaults and every entry compile into one
+  immutable `gotmpl.Set`; an override joins it with `Set.With`. A library template runs in its
+  caller's budget, output hook and escaping mode (T16-019, T16-020), so a call from a Slack text
+  is chat markup and every value passes the policy. Limits: 100 entries, 65 536 bytes each and
+  512 KiB per organisation.
+- **The save check** is static; nothing executes (a fragment's dot may be one alert). A name
+  matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$` and is not reserved: a default template's name, the
+  prefixes `pulsus.`, `override.` and `defaults/`, and `html`. The body is 1 to 65 536 bytes of
+  UTF-8 that parse with no forbidden form; its defines are neither reserved nor another entry's;
+  every name it calls resolves in the defaults, the library or its own defines. The keys are
+  `template.name.{invalid,reserved,taken}`, `template.define.{reserved,taken}`,
+  `template.body.{invalid,unresolved}` and `template.limit.{count,size}` (422). A write is also
+  refused (409 `template_in_use` with the referrers, at most 100 of each) when it would stop
+  another entry's calls resolving or a saved override member compiling: joining the library with
+  no non-empty template defined twice and every call resolving. So a define that would collide
+  with an override's own is refused as a stranded call is. A contact point save checks its
+  overrides against the stored library the same way (an unresolved call, even in a branch the
+  sample never runs, is `contact.templates.<member>.invalid`).
+- **Serialisation.** A transaction-scoped advisory lock on `'pulsus.tpllib:' ‖ org`: a library
+  write takes it exclusively and reads the library and every saved override under it; a contact
+  point save with overrides takes it shared from its library read to its commit. Neither commits a
+  dangling reference. Lock order: contact point row → library (shared) → secrets → audit; a library
+  write takes library → audit and no contact point row.
+- **Versions and audit.** An entry is a mutable row (T11-005): its ETag is the strong
+  `"<id>.<version>"`, the id new on each create, so a tag is never repeated after the entry is
+  deleted and created again; PUT and DELETE match the name, id and version (else 409 `stale` with
+  `current`). The stored body again is `changed: false`, writing nothing. Each write is audited
+  `notification_template.create`, `.update` or `.delete` (T11-017), the diff carrying the body.
+- **The render.** A job without a body reads the contact point and, when it has overrides, the
+  library in one statement. For a kind with secrets, the secrets' snapshot comes first and the
+  statement's contact point version must equal the snapshot's before the body is stored: a save
+  between them makes the run take the snapshot again once, and a second save releases the claim
+  with no attempt counted. The body therefore never pairs old overrides or library with new
+  settings or secrets. A body that is stored already is sent as stored (ADR-0074 §4). The library
+  is cached per organisation and the rows' (id, version), hex SHA-256 of the organisation and the
+  pairs in id order, LRU past 512 libraries or 32 MiB of source. A library whose rows do not
+  compile together is cached broken, logged `alerting_template_library_unusable` (organisation
+  and code), and renders the defaults alone. A call to a template the set lacks fails the override
+  with `exec`: the default renders and the fallback is flagged (T16-020).
+- **Routes and preview.** The five routes of §5.1 (`alert.contact.read` for reads,
+  `alert.contact.write` for writes); bodies are strict (an unknown or wrong-case member, or a
+  malformed `If-Match`, is 400 `template.schema.invalid`) and at most 160 KiB. The template
+  preview takes `library: {name, body} | null`, a draft that replaces or adds that entry for this
+  preview only: checked as a save is, each issue is an error of `template: library` (`parse` and
+  `forbidden` positioned, any other issue `forbidden` at 0) and the stored library renders
+  (`ok: false`); a clean draft renders with an uncached compile of the library and the draft.
 
 #### T16-019 — Redaction at output time
 **MUST** — Every interpolated value, including AI-generated text in `.RCA`, MUST pass the org's
@@ -1885,7 +1936,8 @@ the re-synced spec (each query in its own language) over 7 days on the rule's gr
 | `POST /api/dash/v1/alerting/backtest` | One chunk (§4.5.1, #578): `{draft, ownerTeam, from, to, ruleUid?, pastMs?}` → the draft's condition ref planned as the preview's and read on the rule's grid (the saved rule's offset grid, else the epoch grid), shifted back by `pastMs`; DSF or the range JSON body, at most 10 000 points and 500 series (`backtest.series_cap`); a chunk with no tick 200 `{"ticks":0}` with `X-Pulsus-Ticks: 0`. `alert.rule.write` on the owner team; `PriorityBacktest` (T16-010); every refusal before the read makes no PulsusDB call |
 | `POST /api/dash/v1/alerting/backtest/context` | `{ownerTeam, title, severity, labels?, series: [{labels}] (1 to 501), from, to}` → `{groups: [{key, waitMs, intervalMs, repeatMs}], seriesGroups, policyVersion, history}`: each series routed through the routed policy version, the incident history of their entities (`{available:false}` until #678). `alert.rule.write` on the owner team |
 | `POST /api/dash/v1/alerting/preview` | `{rule, firing_ref, contact_point}` → rendered payload per integration (#573 part B) |
-| `POST /api/dash/v1/alerting/templates/preview` | `{kind, templates}` → the sample notification rendered for the kind under the organisation's policy: title, text, HTML, a 160-character SMS cut, the push (#630), and each override's error with its position (#573) |
+| `POST /api/dash/v1/alerting/templates/preview` | `{kind, templates, library?}` → the sample notification rendered for the kind under the organisation's policy: title, text, HTML, a 160-character SMS cut, the push (#630), and each override's error with its position (#573); `library` is a draft library entry for this preview only (#628) |
+| `GET, POST /api/dash/v1/alerting/notification-templates`; `GET, PUT, DELETE …/notification-templates/{name}` | The organisation's template library (#628 part 1, §4.11): list, create (201, `ETag` `"<id>.<version>"`), read with `defines`, `calls` and `usedBy`, save under `If-Match` (`changed`), delete; 409 `template_exists`, `stale` with `current`, or `template_in_use` with `refs` |
 | `GET /a/{uid}/{fp}/{win}` | A push's compact link (#630; `alert.rule.read`): reads only the rule, in the caller's organisation and through the rule read filter (a rule unknown, in another organisation or filtered is the same 404); a relative 302 to the Alert Lens with the link's fixed window (`Cache-Control: no-store`, `Referrer-Policy: no-referrer`); only the 302 has a `Location` |
 | `POST /api/dash/v1/alerting/routing/simulate` | Route simulator |
 | `GET /api/dash/v1/alerting/instances?rule&state&labels&limit&cursor` | The current instances of live rules (#576 part A): state, flags, data status, value, redacted labels; opaque instance ids and encrypted cursors under the organisation's instance key; label filters on the redacted labels; weak ETag |
@@ -2359,6 +2411,7 @@ credentials.
 | 1.40-rc | 2026-12-14 | #678: new §4.6.1 (the grouper as built: `origin` false and the `hops` seam; the time term `at ∈ [start − 10 min, last onset + 10 min]` with chained onsets, was \|Δonset\| ≤ 10 min; entering and leaving states, re-entry and resolution; the watermark, L = 2 min, and late events; deletions in event time; one fenced visit; the outbox prune bounded by the cursor, the 14-day cap and the clean-cut recovery with `gap_until`, both Postgres time; late Enters decided by the open incidents only; the N-1 prune check on the last visit); §4.5.1 the history filtered to the caller's data scope; §4.5.1 the context's history from `incidents` and its unavailable states; §3 ALR-011 and AI-039 rows add `itest:backtest-route` (real-source case), `itest:incident-grouping` and `prop:incident-fold-batching` |
 | 1.41-rc | 2026-12-14 | #666: §4.3 carries (rule and interval, overdue carries at any tick), the row timers, `history_version` and `carry_since`, the replay hours and coverage, and the window bound; T16-009 table adds them; §4.15 the state at a past time as built, with its refusals (`outOfRetention` on the later of the two floors, `incomplete`, `tooBroad`); §5.1 the `state-at` route; §10 `itest:alert-replay-at-t`, `itest:alert-replay-cost`, `itest:state-at-old-binary` |
 | 1.42-rc | 2026-12-14 | #662: §4.9 push delivery as built (settings, the `PDP1` v1 envelope T20 adopts, encryption per attempt, VAPID per organisation over the T20 draft, the job's `Topic`, the gone state per endpoint version ordered by the send sequence); residual duplicates for push; T16-014 as built (404 and 410 recorded gone); §4.10 the envelope; §5.1 the VAPID key route; §12 six rejected alternatives; §3 ALR-044 and ALR-055 with the push itests |
+| 1.43-rc | 2026-12-14 | #628 part 1: §4.11 the template library as built (named sources compiled with the defaults into one set, the static save check and its keys, the in-use refusal by referrers that stop compiling, the advisory library lock and lock order, `"<id>.<version>"` ETags and audit, the render's one statement checked against the secrets' snapshot, the cache and the broken-library fallback, the preview's draft entry); §5.1 the five library routes and the preview's `library`; Satisfies ALR-064 adds `itest:template-library` |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

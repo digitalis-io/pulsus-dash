@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.38-rc · 2026-12-14 |
+| **Version** | 1.39-rc · 2026-12-14 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -375,7 +375,7 @@ The same `<kind>` + `<kind>_versions` pair is used for:
 - `journeys`;
 - `slos`;
 - `alert_rules` (§4.6);
-- `contact_points`, `notification_templates`, `action_definitions`;
+- `contact_points`, `action_definitions` (`notification_templates` is a mutable, audited row instead, §4.6, #628);
 - `schematics`;
 - `playlists`.
 
@@ -699,7 +699,13 @@ CREATE TABLE notification_policies (org_id uuid, version int, tree jsonb NOT NUL
   created_at timestamptz, PRIMARY KEY (org_id, version));   -- whole tree versioned, like Alertmanager
 CREATE TABLE inhibition_rules (org_id uuid, id uuid, source_matchers jsonb, target_matchers jsonb,
   equal text[], PRIMARY KEY (org_id, id));
-CREATE TABLE notification_templates (org_id uuid, name text, body text, head_version int, PRIMARY KEY (org_id, name));
+CREATE TABLE notification_templates (org_id uuid NOT NULL REFERENCES orgs (id),   -- #628, migration 32
+  name text NOT NULL CHECK (name ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$'),
+  id uuid NOT NULL,                            -- new on each create: with version, the ETag and the render cache's key
+  body text NOT NULL CHECK (octet_length(body) BETWEEN 1 AND 65536),
+  version bigint NOT NULL CHECK (version >= 1),
+  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (org_id, name), UNIQUE (org_id, id));
 CREATE TABLE escalation_chains (org_id uuid, id uuid, name text, steps jsonb NOT NULL,     -- [{receiver, after, until_ack}]
   PRIMARY KEY (org_id, id));
 CREATE TABLE escalation_timers (org_id uuid, incident_id uuid, chain_id uuid, step smallint,
@@ -788,7 +794,7 @@ body) and `notification_deliveries.template_fallback text` (copied from the job 
 insert by the invoker trigger `notification_deliveries_template_fallback`, so a schema-14 writer's
 rows carry it too). Three nullable columns without a default: metadata only, no rewrite, no new grant
 (T11-012); a schema-14 binary ignores them and leaves them NULL. The template library
-(`notification_templates`) is #573 part B.
+(`notification_templates`) is #628, migration 32 below.
 
 **#577 pipeline watchdog** (migration 19, [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md)):
 `job_leases.vacant_since timestamptz` (when `alerting/leader` became vacant: a graceful release
@@ -998,6 +1004,17 @@ ref and `rotated_at`, locked `FOR SHARE`, so a stale version writes nothing. On 
 only a row of another version, or of the same version with a smaller `send_seq`. `pulsus_app`
 holds `SELECT, INSERT, UPDATE, DELETE` on the table and `USAGE` on the sequence. A schema-30
 binary never reads either, and leaves `send_seq` NULL.
+
+**#628 template library** (migration 32): `notification_templates` as in the DDL above, one new,
+empty table under the T11-003 RLS template; no backfill, no rewrite (T11-013), and `pulsus_app`
+holds `SELECT, INSERT, UPDATE, DELETE`. An entry is a mutable, audited row, not a
+`<kind>_versions` pair: `version` moves on every save (T11-005) and every write is audited
+`notification_template.*` with the body in the diff (T11-017). A library write takes the
+transaction-scoped advisory lock `'pulsus.tpllib:' ‖ org` exclusively; a contact point save with
+overrides takes it shared. The render reads the contact point and the library in one statement
+(`contact_points LEFT JOIN notification_templates` on the organisation, when the contact point
+has overrides). A schema-31 binary never reads the table; an override calling a library entry
+falls back to the default there (`template_fallback` `exec`). The reverse drops the table.
 
 **#524 Part A subset** (migration 8): `alert_rules`, `alert_rule_versions` and `alert_rule_links`
 as above, with `bigint` versions and ETags, `alert_rules.deleted_at` (§4.0 soft delete; versions
@@ -2158,3 +2175,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.36-rc | 2026-12-14 | #678 (migration 29): §4.5 the incident tables as built (`org_sequences`, `incidents` with `last_onset_at` and the status CHECK, `incident_alerts` with `entity_key`, `last_enter_at`, `active` and `left_at`, `incident_grouper_state` with `cursor_at`, `incident_grouper_pending`; their indexes and grants; numbering by upsert in the grouper's fenced transaction); §4.6 the outbox prune bounded by the grouper's cursor, the lock and the 14-day `failed_at` mark at the Postgres time |
 | 1.37-rc | 2026-12-14 | #666 (migration 30): §4.6 `alert_instances.history_version` and `carry_since`, `alert_replay_coverage` and `alert_replay_hours`, `alert_rule_deletions` (written by a restore); §4.13.1 the row timers `state_since`, `fired_at`, `resolved_at`; new §4.13.7 `alert_transition_carries` (class `alert_history`, a converge unit); Table 4.11a and T11-007 add the carries; §5.3 the state at `t` read from the opening row within `[t − 48 h, t]`, with its refusals |
 | 1.38-rc | 2026-12-14 | #662 (migration 31): §4.6 `push_subscription_state`, the `push_send_seq` sequence and the conditional outcome write; §4.13 `notification_deliveries.send_seq` |
+| 1.39-rc | 2026-12-14 | #628 (migration 32): §4.6 `notification_templates` as built (CHECKs on name and body, `id` new on each create, `bigint` version replacing `head_version int`), a mutable, audited row with its advisory library lock and the render's one-statement read; §4.1 the table leaves the `<kind>_versions` list |
