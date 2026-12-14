@@ -91,7 +91,7 @@ func TestStateAtOldBinary(t *testing.T) {
 			// (a) The previous release leads and fires three instances.
 			old, stopOld := startOldDatasourceStoppable(t, bin, db, up.URL, extra)
 			spec := `{"title":"replay","ownerTeam":"sre","kind":"threshold","queries":[{"ref":"A","lang":"promql","text":"up"}],` +
-				`"condition":{"type":"threshold","ref":"A","op":"above","value":0.5},"interval":"10s","for":"0","severity":"SEV2"}`
+				`"condition":{"type":"threshold","ref":"A","op":"above","value":0.5},"interval":"30s","for":"0","severity":"SEV2"}`
 			code, _, b := doAt(t, old, "POST", "/api/dash/v1/alerting/rules", []byte(`{"spec":`+spec+`}`))
 			if code != 201 {
 				t.Fatalf("the previous release's rule create: %d %s", code, b)
