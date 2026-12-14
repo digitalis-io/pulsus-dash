@@ -5,12 +5,14 @@
 package templates
 
 import (
+	"container/list"
 	"context"
 	"embed"
 	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -65,11 +67,14 @@ func specOf(kind string) kindSpec {
 }
 
 // Engine renders notifications; one is shared by the worker, the preview and the contact point
-// service. It is immutable and safe for concurrent use.
+// service. It is safe for concurrent use: its defaults are immutable, and its library cache
+// (#628) is guarded by cacheMu.
 type Engine struct {
 	set      *gotmpl.Set
 	logger   *slog.Logger
-	compiles atomic.Int64 // library compiles (the tests' counter)
+	cacheMu  sync.Mutex
+	cache    libraryCache
+	compiles atomic.Int64 // the library cache's compiles (its misses)
 }
 
 // New parses the embedded defaults; it panics if one fails to parse (a build defect).
@@ -96,7 +101,7 @@ func NewWithLogger(logger *slog.Logger) *Engine {
 	if err != nil {
 		panic(fmt.Sprintf("templates: a default template does not parse: %v", err))
 	}
-	return &Engine{set: set, logger: logger}
+	return &Engine{set: set, logger: logger, cache: libraryCache{ll: list.New(), byKey: map[string]*list.Element{}}}
 }
 
 // hook is the policy over one action value.
@@ -166,18 +171,20 @@ type slot struct {
 // exec renders one slot: the override, then on its *gotmpl.Error the default. failed is the
 // override's error when it fell back.
 func (e *Engine) exec(ctx context.Context, s slot, d *Data, p redact.Policy) (out string, failed *gotmpl.Error, err error) {
-	out, _, _, failed, err = e.execPlain(ctx, s, d, p)
+	out, _, _, failed, err = e.execPlain(ctx, e.set, s, d, p)
 	return out, failed, err
 }
 
 // execPlain is exec that, for a slot asking for it, also returns the override's output escaped
 // as plain text from the same evaluation; plainOK is false when the override fell back, there is
-// none, or the plain output overflowed its own budget (an empty plain output is valid).
-func (e *Engine) execPlain(ctx context.Context, s slot, d *Data, p redact.Policy) (out, plain string, plainOK bool, failed *gotmpl.Error, err error) {
+// none, or the plain output overflowed its own budget (an empty plain output is valid). The
+// override joins base: the organisation's library (#628) or the defaults. A library template it
+// calls runs in the override's budget, hook and mode; a template it names that base lacks is exec.
+func (e *Engine) execPlain(ctx context.Context, base *gotmpl.Set, s slot, d *Data, p redact.Policy) (out, plain string, plainOK bool, failed *gotmpl.Error, err error) {
 	o := gotmpl.Options{Mode: s.mode, Limits: gotmpl.DefaultLimits, Hook: hook(p)}
 	if s.override != nil {
 		var set *gotmpl.Set
-		if set, err = e.set.With(s.name, *s.override); err == nil {
+		if set, err = base.With(s.name, *s.override); err == nil {
 			if s.plain {
 				// The plain output has its own budget: when it overflows, only it is lost.
 				out, plain, plainOK, err = set.ExecuteBoth(ctx, s.name, d, o, gotmpl.ModeText)
@@ -205,8 +212,8 @@ func (e *Engine) execPlain(ctx context.Context, s slot, d *Data, p redact.Policy
 	return out, "", false, failed, nil
 }
 
-func (e *Engine) runOverride(ctx context.Context, name, src string, d *Data, o gotmpl.Options) (string, error) {
-	set, err := e.set.With(name, src)
+func runOverride(ctx context.Context, base *gotmpl.Set, name, src string, d *Data, o gotmpl.Options) (string, error) {
+	set, err := base.With(name, src)
 	if err != nil {
 		return "", err
 	}
@@ -294,8 +301,9 @@ func (e *Engine) renderSlots(ctx context.Context, in model.RenderInput, d *Data,
 	var out model.RenderOutput
 	res := make([]string, len(slots))
 	runs := make([]slotResult, len(slots))
+	base := e.base(in.Library)
 	for i, s := range slots {
-		raw, plain, plainOK, failed, err := e.execPlain(ctx, s, d, p)
+		raw, plain, plainOK, failed, err := e.execPlain(ctx, base, s, d, p)
 		if err != nil {
 			return model.RenderOutput{}, nil, err
 		}
