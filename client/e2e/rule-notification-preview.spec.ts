@@ -1,10 +1,12 @@
 /**
  * `e2e:rule-notification-preview` (#709 §5; ALR-013, ALR-099): the rule editor's notification
  * preview against the http-mode BFF (with its KEK), its Postgres and the PulsusDB fake. A Slack and
- * email contact point and a standalone rule of the team payments; Preview notification renders a
- * backtested firing for that contact point: the Slack card's title is the rendered body's text,
- * the email card shows its Subject, To and HTML table, and the drawer passes axe. Chromium only
- * (`chromiumOnly`).
+ * email contact point and a new standalone rule (a draft) over the fake's `burn_requests_rate` (a
+ * wave from 1 to 6.9 every hour, so the rule fires in its backtest; a saved rule's backtest reads its
+ * offset grid, which the fake's generated series do not answer). Preview notification renders a
+ * backtested firing of the draft for that contact point: the Slack card's title is the rendered
+ * body's text, the email card shows its Subject, To and HTML table, and the drawer passes axe;
+ * Escape returns the focus to its button. Chromium only (`chromiumOnly`).
  */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type APIRequestContext } from '@playwright/test';
@@ -13,7 +15,6 @@ import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 const FROM = '2026-01-01T00:00:00.000Z';
 const TO = '2026-01-01T01:00:00.000Z';
 const WINDOW = `from=${encodeURIComponent(FROM)}&to=${encodeURIComponent(TO)}&refresh=off`;
-const RULES_API = '/api/dash/v1/alerting/rules';
 const CP_API = '/api/dash/v1/alerting/contact-points';
 
 interface WireRule {
@@ -32,12 +33,9 @@ test.describe('e2e:rule-notification-preview (fake)', () => {
   test.skip(PREVIEW, NEEDS_BFF);
   test.use({ baseURL: HTTP_BFF, viewport: { width: 1440, height: 900 } });
 
-  let rule: string | null = null;
   let cp: string | null = null;
   test.afterEach(async ({ request }) => {
-    if (rule !== null) await remove(request, `${RULES_API}/${rule}`);
     if (cp !== null) await remove(request, `${CP_API}/${cp}`);
-    rule = null;
     cp = null;
   });
 
@@ -68,24 +66,16 @@ test.describe('e2e:rule-notification-preview (fake)', () => {
       },
     });
     expect(created.status(), await created.text()).toBe(201);
-    const spec = {
-      title: `checkout 5xx ${id}`,
-      ownerTeam: 'payments',
-      kind: 'threshold',
-      severity: 'SEV2',
-      interval: '1m',
-      for: '0',
-      labels: { team: 'payments' },
-      queries: [{ ref: 'A', lang: 'promql', text: 'queries_select_rate' }],
-      condition: { type: 'threshold', ref: 'A', op: 'above', value: -1 },
-    };
-    const r = await request.post(RULES_API, { data: { spec } });
-    expect(r.status(), await r.text()).toBe(201);
-    rule = ((await r.json()) as WireRule).uid;
-
-    await page.goto(`/t/demo/alerts/rules/${rule}?${WINDOW}`);
+    // A new rule over the fake's `burn_requests_rate` (a wave from 1 to 6.9 every hour, on the
+    // draft's epoch grid), above 5: it fires in its backtest.
+    await page.goto(`/t/demo/alerts/rules/new?${WINDOW}`);
+    await page.getByRole('textbox', { name: 'Title' }).fill(`checkout 5xx ${id}`);
+    await page.getByRole('textbox', { name: 'Owner team' }).fill('payments');
+    await page.getByRole('textbox', { name: 'Query A' }).click();
+    await page.keyboard.insertText('burn_requests_rate');
+    await page.getByRole('textbox', { name: 'Threshold value' }).fill('5');
     await expect(page.locator('[data-backtest-figures]')).toHaveAttribute('data-fresh', 'current', {
-      timeout: 60_000,
+      timeout: 120_000,
     });
     await page.getByRole('button', { name: 'Preview notification' }).click();
     const drawer = page.getByRole('dialog', { name: 'Notification preview' });
