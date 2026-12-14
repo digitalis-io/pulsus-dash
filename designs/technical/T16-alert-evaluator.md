@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.41-rc · 2026-12-14 |
+| **Version** | 1.42-rc · 2026-12-14 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -113,7 +113,7 @@ SCN-007).
 | [ALR-041](../product/07-alerting.md#alr-041--alerts-in-lens-chips-and-home) | §4.15 alerts for entity + dependencies with role; severity → health dot | `e2e:lens-alert-header` |
 | [ALR-042](../product/07-alerting.md#alr-042--global-incident-counter) | §4.15 `my_unacked_incidents` counter | `e2e:global-incident-counter` |
 | [ALR-043](../product/07-alerting.md#alr-043--noc-wall-alerts) | §4.15 incident queue with salience inputs (unowned age) | `e2e:noc-wall-queue` |
-| [ALR-044](../product/07-alerting.md#alr-044--mobile-alert-handling) | §4.10 PWA push v1; §5.1 ack/silence/escalate API used by T20 (draft) | `e2e:mobile-ack-propagation` |
+| [ALR-044](../product/07-alerting.md#alr-044--mobile-alert-handling) | §4.10 PWA push v1; §4.9 as built: push delivery (#662; the service worker and the subscription UI are #16); §5.1 ack/silence/escalate API used by T20 (draft) | `e2e:mobile-ack-propagation`; `itest:push-delivery`, `itest:push-gone` |
 | [ALR-045](../product/07-alerting.md#alr-045--rule-history-view) | §4.16 rule history + summary line; §5.1 `…/rules/{uid}/history` (#576 part A); MTTA in the summary (#640) | `itest:rule-history-summary` |
 | [ALR-046](../product/07-alerting.md#alr-046--rule-versions-and-beforeafter-backtest) | §4.5 before/after backtest of two versions | `itest:before-after-backtest` |
 | [ALR-047](../product/07-alerting.md#alr-047--per-instance-breakdown-and-evaluation-health) | §4.2 T16-011 pipeline watchdog ([ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md)), T16-037 late and missed ticks; §4.16 per-instance grid; §5.1 per-instance history and the instance routes (#576 part A) | `chaos:rule-not-evaluating` (2 skipped intervals → alert within one visit gap); `itest:leader-catchup`; `itest:rule-history-summary` |
@@ -122,7 +122,7 @@ SCN-007).
 | [ALR-050](../product/07-alerting.md#alr-050--segment-trends) | §4.16 incident-hours per segment | `itest:segment-trends-reference` |
 | [ALR-051](../product/07-alerting.md#alr-051--ops-metrics) | §4.16 ops-metric definitions | `itest:ops-metrics-reference` |
 | [ALR-052](../product/07-alerting.md#alr-052--incident-archive) | §4.16 archive search (T11 incidents) | `itest:incident-archive-search` |
-| [ALR-055](../product/07-alerting.md#alr-055--v1-endpoints) | §4.10 v1 tier; §4.9 as built: webhook (#572), Slack and email (#574); T16-015 email digest mode (#633) | `contract:endpoints-v1` (recorded provider contracts); `itest:slack-delivery`, `itest:email-delivery`, `itest:email-digest` |
+| [ALR-055](../product/07-alerting.md#alr-055--v1-endpoints) | §4.10 v1 tier; §4.9 as built: webhook (#572), Slack and email (#574), Pulsus PWA push (#662); T16-015 email digest mode (#633) | `contract:endpoints-v1` (recorded provider contracts); `itest:slack-delivery`, `itest:email-delivery`, `itest:email-digest`, `itest:push-delivery`, `itest:push-gone`, `itest:push-gone-races`, `itest:push-topic` |
 | [ALR-057](../product/07-alerting.md#alr-057--interactive-chat-messages) | §4.13 Slack/Teams interactivity, update in place | `contract:slack-interactive`; `contract:teams-action-execute` |
 | [ALR-058](../product/07-alerting.md#alr-058--two-way-sync-with-paging-and-itsm) | §4.13 two-way sync | `contract:pagerduty-two-way` (≤ 10 s); `contract:servicenow-ticket-sync` |
 | [ALR-059](../product/07-alerting.md#alr-059--existing-contact-point-import) | §4.10 import maps types available now; T11 §4.10 report | `itest:dashboard-import-corpus` |
@@ -1107,6 +1107,46 @@ type DeliveryError struct {
     the effective one (the override, else the host). The worker reads the settings, the binding
     and the password in one REPEATABLE READ snapshot, so a concurrent save that changes the relay
     and the password is seen whole or not at all.
+  - *Push (#662, as built).* Kind `push`: one browser `PushSubscription` per integration.
+    - *Settings:* `{subscription: {endpoint, keys: {p256dh, auth}}, ttlSeconds, urgency}`. The
+      three subscription members are secrets (keys `endpoint`, `p256dh`, `auth`). The endpoint is a
+      receiver URL (`https`, or `http` with `egress.allow_http`). `p256dh` is unpadded base64url of
+      65 bytes on P-256, and `auth` of 16 bytes. `ttlSeconds` is an integer from 0 to 2 419 200
+      (default 14 400). `urgency` is `auto` (the default), `very-low`, `low`, `normal` or `high`.
+      Without `server.public_url` the settings are refused (`contact.push.public_url_required`).
+    - *Body:* rendered once per job (ADR-0074) into the binary envelope `PDP1` v1, which T20
+      (draft) adopts: `"PDP1" | flags u16be | sev u8 | n u8 = 6 | 6 × (len u16be | bytes)`. The
+      fields are title, body, tag, url, ack and card, and the whole envelope is at most 3072 bytes.
+      The body is #630's push output, redacted, with its link last; the url is that link. The tag
+      is 24 bytes of `SHA-256("pulsus-push-tag\0" ‖ group id)` (the client's grouping only). The
+      title, ack and card stay empty until #16. Flags are test and resolved, and `sev` is the
+      lowest SEV1–SEV4 of the firing alerts (else of all of them). A job without a push output fails
+      `push link unavailable`. A digest is sent one member per push.
+    - *Send:* every attempt encrypts the stored envelope afresh (RFC 8291 `aes128gcm`, one record,
+      new salt and ephemeral key), so nothing secret is stored (T16-022). It signs a VAPID JWT
+      (RFC 8292, ES256, `aud` the endpoint's origin, `exp` 12 h, `sub` `server.public_url`) and
+      posts through the egress client. The headers are `TTL`, `Urgency` (`auto`: test → normal,
+      resolved → low, SEV1–2 → high, SEV4 → low, else normal) and `Topic`. The crypto is in-tree
+      (`notify/webpush`, standard library only, lint `webpush-leaf`), pinned by the RFC 8291
+      Appendix A vector.
+    - *Topic per job:* 24 bytes of `SHA-256("pulsus-push-topic\0" ‖ idempotency key)`. A push
+      service replaces an undelivered message only with one of the same topic (RFC 8030 §5.4), so a
+      retry replaces its own copy, and an offline device still receives each distinct job.
+    - *VAPID key per organisation:* this follows the issue rather than the T20 draft's deployment
+      key. It is an organisation-owned secret (`{orgs, <org>, alerting.push.vapid}`, the hex of a
+      P-256 scalar), created on first use with `CreateIfAbsent` (one key, one `secret.create` audit
+      across replicas) and not rotated in v1. `GET …/alerting/push/vapid-key` serves its public key
+      (§5.1).
+    - *Gone state:* a 404 or 410 (already permanent, T16-014) records `gone` in
+      `push_subscription_state` ([T11](T11-postgres-schema.md) §4.6) for the endpoint version the
+      attempt used: the endpoint secret's ref and `rotated_at`, read with the secret. A 2xx records
+      `ok`. A later notification job whose version is recorded gone fails
+      `push subscription gone`, unsent and without an attempt row. Test jobs are always sent.
+      Saving a new endpoint value changes `rotated_at`, so the row no longer matches.
+    - *Ordering:* an outcome applies only while its version is still current (versions compare by
+      equality; the store has no version counter and no clock orders them). Within a version, the
+      larger send sequence wins (`push_send_seq`, taken in the mark transaction immediately before
+      the mark, kept on the attempt row as `send_seq`).
   - *Kind binding.* `delivery_jobs.integration_kind` records the kind at enqueue; a job whose uid
     now has another kind fails `integration kind changed` before render or send, and the API refuses
     a stored uid under another kind (`contact.integrations.kind.immutable`).
@@ -1118,7 +1158,8 @@ type DeliveryError struct {
 - **Residual duplicates.** Delivery is at least once. A receiver can see a duplicate only when an
   attempt's outcome is unknown (worker lost, or claim expired, after the request left) and the
   endpoint ignores the key: generic webhook (receivers may dedup on `Idempotency-Key`), email
-  (`Message-ID`; most mail stores do not dedup), Slack incoming webhook (no key field). The Slack app
+  (`Message-ID`; most mail stores do not dedup), Slack incoming webhook (no key field), push (the
+  job's `Topic` replaces only a copy not yet delivered). The Slack app
   integration puts the key in the message metadata and, on a retry after an unknown outcome, reads
   the channel's last 20 messages for it and updates instead of posting.
 
@@ -1132,6 +1173,9 @@ MUST stop retrying immediately.
 *As built (#574):* an SMTP reply 400–499 is retryable (no `Retry-After`; the backoff applies); a
 reply 500–599 and a send the client stopped itself (`starttls_unavailable`, `auth_unavailable`,
 `size_exceeded`, `reply_too_large`, code 0) are permanent. Slack answers follow the HTTP rows.
+
+*As built (#662):* a push service's 404 or 410 is permanent like any other 4xx; the worker also
+records the endpoint version gone (§4.9), so later notification jobs to it fail unsent.
 
 #### T16-015 — Rate limits coalesce, never drop
 **MUST** — A per-integration token bucket (configured, e.g. 30/min) and a per-destination-host
@@ -1259,7 +1303,8 @@ predicate, dedup field) run by the generic webhook engine, shipped as data and v
   and ServiceNow and Jira (ticket status ↔ incident status) at v1; the v2 paging and ITSM recipes
   declare it where the provider API allows.
 - **PWA push** payloads are rendered on the server into the binary envelope of T20 (draft), so the
-  service worker's `push` handler parses nothing and stays within its 50 ms budget (PRF-041).
+  service worker's `push` handler parses nothing and stays within its 50 ms budget (PRF-041). The
+  envelope as built is `PDP1` v1 (§4.9, #662); T20 adopts it.
 - **Existing contact point import** maps contact-point types 1:1 to whatever is available at import time and lists
   the rest as unmapped ([T11](T11-postgres-schema.md) §4.10, ALR-059).
 - Automation at v1 uses the generic webhook as the action transport (ALR-080).
@@ -1846,6 +1891,7 @@ the re-synced spec (each query in its own language) over 7 days on the rule's gr
 | `GET /api/dash/v1/alerting/rules/{uid}/instances/{instance}` | One instance with its last notification (#576 part A) |
 | `POST /api/dash/v1/alerting/rules/{uid}/instances/{instance}/{ack,unack}` | Ack or unack one instance in its current episode (#640; `alert.ack`, no body): 200 the instance as a read shows it (already so: nothing written); 409 `alerts.ack.notActive` outside Firing, NoData and Error; 403 a restricted scope; 404; 503 (a lock wait over 1 s is `query_timeout`) |
 | `GET /api/dash/v1/alerting/feed` (WebSocket) | The live alert-set feed, v1 JSON (§4.15; #640): `alerts.subscribe {id, filter: {ruleUids?}, resumeSeq?}`, snapshots, deltas and `alerts.ack` frames; same-origin, 1 000 sockets per replica, 16 subscriptions per socket |
+| `GET /api/dash/v1/alerting/push/vapid-key` | The organisation's VAPID public key (#662; `alert.contact.read`): `{publicKey}`, 87 base64url characters, created on first use; `Cache-Control: private, max-age=3600`; 503 `secret_store_unconfigured` without a KEK |
 | `GET /api/dash/v1/alerting/status` | T16-039: leader, members, lease, clock offset, tick and outbox health; any replica, from Postgres |
 | `GET /api/dash/v1/alerting/state-at?t&rule` | The state at a past time (#666, §4.15): `{t, rows}` of feed rows as of `t`; `rule` ≤ 50; 400 `alerts.query.t.invalid` (absent, repeated, not epoch ms, after now + 1 min) and `alerts.query.rule.invalid`; 422 `alerts.stateAt.outOfRetention` (`hint.oldest`), `alerts.stateAt.incomplete` (`hint.reason`), `alerts.stateAt.tooBroad`; 403 a restricted scope; 503 as the history routes; `alert.rule.read`, `Cache-Control: no-store`, streamed (a failure after the first byte aborts the connection) |
 | `POST /api/dash/v1/alerting/incidents/{id}/{ack,unack,assign,merge,split,escalate}`, bulk variants | List and mobile actions |
@@ -2245,6 +2291,12 @@ credentials.
 | The full `lensLink` in a push (#630) | Over 85 characters plus the base, and `to=now` moves the window after the push |
 | Millisecond window tokens in the push link (#630) | Two more characters each, for precision the Alert Lens does not need |
 | A separate push link base key (#630) | `server.public_url` is the URL users open; one validated key instead of two |
+| A third-party Web Push library (#662) | Its own HTTP client bypasses the egress policy (T18-021); the crypto is small and pinned by the RFC 8291 vector |
+| Encrypting the push at render (#662) | The stored body would depend on the subscription's secrets (T16-022); encrypting per attempt keeps it secret-free |
+| Disabling the integration on a 410 (#662) | Edits user configuration; a gone state per endpoint version is undone by saving a new endpoint |
+| A VAPID key table (#662) | The organisation's secret slot already exists, with its audit and AAD binding |
+| JSON push payloads (#662) | The service worker would parse JSON in its 50 ms budget (§4.10, PRF-041) |
+| The group key as the push `Topic` (#662) | A push service replaces an undelivered message with the next one of the same topic, so an offline device would lose the firing push to its resolution |
 
 ## 13. Open questions
 
@@ -2305,6 +2357,7 @@ credentials.
 | 1.39-rc | 2026-12-13 | #627: §5.3 `createAlertRule` takes `paused` (one write: pause span, no pause audit), and the Idempotency-Key's request hash binds it (§5.1 too); §4.17 as built: the rule editor pins (both forms) through `…/links` with the link state from the answer, draws the drawer's backtest through one shared hook (30 d default, Fired lane only for linked rules, the preview for a condition the core cannot simulate), and Save paused |
 | 1.40-rc | 2026-12-14 | #678: new §4.6.1 (the grouper as built: `origin` false and the `hops` seam; the time term `at ∈ [start − 10 min, last onset + 10 min]` with chained onsets, was \|Δonset\| ≤ 10 min; entering and leaving states, re-entry and resolution; the watermark, L = 2 min, and late events; deletions in event time; one fenced visit; the outbox prune bounded by the cursor, the 14-day cap and the clean-cut recovery with `gap_until`, both Postgres time; late Enters decided by the open incidents only; the N-1 prune check on the last visit); §4.5.1 the history filtered to the caller's data scope; §4.5.1 the context's history from `incidents` and its unavailable states; §3 ALR-011 and AI-039 rows add `itest:backtest-route` (real-source case), `itest:incident-grouping` and `prop:incident-fold-batching` |
 | 1.41-rc | 2026-12-14 | #666: §4.3 carries (rule and interval, overdue carries at any tick), the row timers, `history_version` and `carry_since`, the replay hours and coverage, and the window bound; T16-009 table adds them; §4.15 the state at a past time as built, with its refusals (`outOfRetention` on the later of the two floors, `incomplete`, `tooBroad`); §5.1 the `state-at` route; §10 `itest:alert-replay-at-t`, `itest:alert-replay-cost`, `itest:state-at-old-binary` |
+| 1.42-rc | 2026-12-14 | #662: §4.9 push delivery as built (settings, the `PDP1` v1 envelope T20 adopts, encryption per attempt, VAPID per organisation over the T20 draft, the job's `Topic`, the gone state per endpoint version ordered by the send sequence); residual duplicates for push; T16-014 as built (404 and 410 recorded gone); §4.10 the envelope; §5.1 the VAPID key route; §12 six rejected alternatives; §3 ALR-044 and ALR-055 with the push itests |
 
 **Changes versus the draft:**
 1. **§4.7 rewritten (ADR-0012).** The draft wrote transitions and notifications as OTLP logs to

@@ -972,6 +972,29 @@ converge unit (its retention status may list the unit as pending). There is no D
 (T11-012): the reverse restores migration 25's functions and drops the four tables and the five
 columns, which loses only the replay history.
 
+## Schema (migration 31)
+
+`server/migrations/00031_push_state.sql` (#662, T11 §4.6, [push](push.md#gone-subscriptions)) adds
+one new, empty table, one sequence and one nullable column without a default: no backfill and no
+table rewrite (T11-012 to T11-014), under a 5 s lock timeout.
+
+| Object | Columns and checks |
+|---|---|
+| `push_subscription_state` | `(org_id, contact_point_id, integration_uid)`: `endpoint_ref` and `endpoint_rotated_at` (the endpoint secret's version the outcome is for), `send_seq`, `job_id`, `attempt`, `state` `ok` or `gone`, `status` a 2xx or 404 or 410 |
+| `push_send_seq` | a `bigint` sequence: one value per push attempt, taken in its mark transaction; no tenant data, never reset |
+| `notification_deliveries.send_seq` | `bigint`, nullable: a push attempt's send sequence; NULL for every other kind and every earlier row |
+
+The table carries the RLS template; `pulsus_app` holds `SELECT, INSERT, UPDATE, DELETE` on it and
+`USAGE` on the sequence. The statements are in `server/queries/pushstate.sql`: `NextPushSendSeq`,
+`SecretVersion`, `PushGone` and `RecordPushOutcome`. The last is one statement that inserts from
+the endpoint's `secrets` row with the given ref and `rotated_at`, locked `FOR SHARE`, so it writes
+nothing for a version no longer current. On conflict it updates only a row of another version, or
+of the same version with a smaller `send_seq`. `InsertDelivery` writes `send_seq`. A schema-30
+binary serves schema 31: it never reads the table or the sequence, its attempt rows leave
+`send_seq` NULL, and it fails push jobs as `integration kind not supported` (remove push
+integrations before a rollback). There is no Down section (T11-012); the reverse drops the table,
+the sequence and the column.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):

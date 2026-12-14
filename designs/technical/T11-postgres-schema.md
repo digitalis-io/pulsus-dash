@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.37-rc · 2026-12-14 |
+| **Version** | 1.38-rc · 2026-12-14 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -975,6 +975,30 @@ table or the WAL. A delete is soft (`deleted_at`, `is_default` cleared; `pulsus_
 `DELETE` on the table) and the uid stays reserved by `UNIQUE (org_id, uid)`. A test send's job
 (`kind` `test`) carries an absolute `expires_at` passed in by the API.
 
+**#662 push subscription state** (migration 31): the push integration's last outcome per
+integration and endpoint version ([T16](T16-alert-evaluator.md) §4.9). One new, empty table under
+the T11-003 RLS template, one sequence and one nullable column; no backfill, no rewrite (T11-013).
+
+```sql
+CREATE TABLE push_subscription_state (org_id uuid NOT NULL REFERENCES orgs (id),
+  contact_point_id uuid NOT NULL, integration_uid text NOT NULL,
+  endpoint_ref uuid NOT NULL, endpoint_rotated_at timestamptz NOT NULL,     -- the endpoint version
+  send_seq bigint NOT NULL, job_id uuid NOT NULL, attempt bigint NOT NULL,
+  state text NOT NULL CHECK (state IN ('ok', 'gone')),
+  status bigint NOT NULL CHECK (status BETWEEN 200 AND 299 OR status IN (404, 410)),
+  PRIMARY KEY (org_id, contact_point_id, integration_uid));
+CREATE SEQUENCE push_send_seq AS bigint;           -- no tenant data; never reset
+ALTER TABLE notification_deliveries ADD COLUMN send_seq bigint;   -- push attempts only
+```
+
+The worker takes `nextval('push_send_seq')` in a push attempt's mark transaction, immediately
+before the mark, and keeps it on the attempt row. It records the outcome in the finalise
+transaction with one statement: the insert selects from the endpoint's `secrets` row with that
+ref and `rotated_at`, locked `FOR SHARE`, so a stale version writes nothing. On conflict it updates
+only a row of another version, or of the same version with a smaller `send_seq`. `pulsus_app`
+holds `SELECT, INSERT, UPDATE, DELETE` on the table and `USAGE` on the sequence. A schema-30
+binary never reads either, and leaves `send_seq` NULL.
+
 **#524 Part A subset** (migration 8): `alert_rules`, `alert_rule_versions` and `alert_rule_links`
 as above, with `bigint` versions and ETags, `alert_rules.deleted_at` (§4.0 soft delete; versions
 are kept), `owner_team_id` null until teams (T10), and the T11-003 RLS template. The stored `spec`
@@ -1632,6 +1656,9 @@ Row size ≈ 0.5 KB. Same retention domain as transitions (ALR-084).
 job's last attempt (attempt ≥ 1) by `(org_id, job_id, attempt)` for its answer, and a job with an
 `in_flight` row counts as a pending test.
 
+*#662 (migration 31):* `send_seq bigint`, nullable and without a default (metadata only,
+T11-014): a push attempt's send sequence (§4.6), NULL for every other kind.
+
 #### 4.13.3 `anomaly_scores` and `anomaly_baselines`
 
 The anomaly sweep (a per-tenant [T06](T06-bff-architecture.md) job, every 30 s) keeps scores in memory and persists them at
@@ -2130,3 +2157,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.35-rc | 2026-12-13 | #667: Table 4.11a `eval_health` offers 90 days (no longer staged, no 422): the previous release (#641) counts every class in its alerting status |
 | 1.36-rc | 2026-12-14 | #678 (migration 29): §4.5 the incident tables as built (`org_sequences`, `incidents` with `last_onset_at` and the status CHECK, `incident_alerts` with `entity_key`, `last_enter_at`, `active` and `left_at`, `incident_grouper_state` with `cursor_at`, `incident_grouper_pending`; their indexes and grants; numbering by upsert in the grouper's fenced transaction); §4.6 the outbox prune bounded by the grouper's cursor, the lock and the 14-day `failed_at` mark at the Postgres time |
 | 1.37-rc | 2026-12-14 | #666 (migration 30): §4.6 `alert_instances.history_version` and `carry_since`, `alert_replay_coverage` and `alert_replay_hours`, `alert_rule_deletions` (written by a restore); §4.13.1 the row timers `state_since`, `fired_at`, `resolved_at`; new §4.13.7 `alert_transition_carries` (class `alert_history`, a converge unit); Table 4.11a and T11-007 add the carries; §5.3 the state at `t` read from the opening row within `[t − 48 h, t]`, with its refusals |
+| 1.38-rc | 2026-12-14 | #662 (migration 31): §4.6 `push_subscription_state`, the `push_send_seq` sequence and the conditional outcome write; §4.13 `notification_deliveries.send_seq` |

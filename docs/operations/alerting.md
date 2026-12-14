@@ -289,7 +289,7 @@ SELECT c.uid, s.integration_uid, s.state, s.status, s.job_id
 FROM push_subscription_state s JOIN contact_points c ON c.org_id = s.org_id AND c.id = s.contact_point_id;
 ```
 
-**Rolling back.** The previous release (schema 31) does not know the push kind: it fails push jobs
+**Rolling back.** The previous release (schema 30) does not know the push kind: it fails push jobs
 `integration kind not supported` and shows the integration as unsupported. Remove push
 integrations before a rollback if that matters.
 
