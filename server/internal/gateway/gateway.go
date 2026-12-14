@@ -60,6 +60,9 @@ type Deps struct {
 	// AlertHistory is the alert state and history read side (#576); nil (or a zero Org) answers
 	// every state and history route with 503.
 	AlertHistory core.AlertHistory
+	// AlertIncidents is the incident API (#695); nil (or a zero Org) answers every incident route
+	// with 503.
+	AlertIncidents core.AlertIncidents
 	// AlertFeed is the live alert feed (#640); nil (or a zero Org) answers its upgrade with 503.
 	AlertFeed *feed.Hub
 	// AlertOverlays is the board overlay read (#526); nil (or a zero Org) answers it with 503.
@@ -159,6 +162,7 @@ func New(d Deps) http.Handler {
 	hr := &historyRoutes{d: d}
 	hr.mount(r)
 	(&ackRoutes{h: hr}).mount(r)
+	(&incidentRoutes{d: d, h: hr}).mount(r)
 	(&feedRoutes{d: d}).mount(r)
 	(&overlayRoutes{d: d}).mount(r)
 	preview := &previewRoutes{q: q, src: d.RuleSource}

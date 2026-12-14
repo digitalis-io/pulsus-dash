@@ -25,7 +25,8 @@
 # TestEvalHealth90OldBinary whenever both have migration 25 (eval_health 90 days offered, #667: the
 # previous release's status query must count every class), and
 # TestIncidentsOldBinary whenever it predates migration 29 (the incident tables, #678) and this one has it, and
-# TestIncidentRoutingOldBinary and TestIncidentRoutingUpgradeOldBinary whenever it predates migration 33 (incident routing, #694) and this one has it. A required local gate for every change to the board schema or spec (hosted CI is
+# TestIncidentRoutingOldBinary and TestIncidentRoutingUpgradeOldBinary whenever it predates migration 33 (incident routing, #694) and this one has it, and
+# TestIncidentAPIOldBinary and TestKeepsHumanResolveOldBinary whenever it predates migration 34 (the incident API and its resolve guard, #695) and this one has it. A required local gate for every change to the board schema or spec (hosted CI is
 # not a gate).
 #
 # Usage: server/scripts/itest-old-binary.sh   (make itest-old-binary; needs DASH_ITEST_PG_URLS)
@@ -189,4 +190,9 @@ fi
 if [ "$OLD_SCHEMA" -lt 33 ] && [ "$CUR_SCHEMA" -ge 33 ] && ! grep -qE -- '^--- PASS: TestIncidentRoutingUpgradeOldBinary \(' "$LOG"; then
   fail "TestIncidentRoutingUpgradeOldBinary did not pass for schema $OLD_SCHEMA < 33 <= $CUR_SCHEMA"
 fi
+for t in TestIncidentAPIOldBinary TestKeepsHumanResolveOldBinary; do
+  if [ "$OLD_SCHEMA" -lt 34 ] && [ "$CUR_SCHEMA" -ge 34 ] && ! grep -qE -- "^--- PASS: $t \\(" "$LOG"; then
+    fail "$t did not pass for schema $OLD_SCHEMA < 34 <= $CUR_SCHEMA"
+  fi
+done
 echo "itest-old-binary: PASS"

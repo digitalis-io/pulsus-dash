@@ -1044,6 +1044,35 @@ Both tables carry the RLS template. `pulsus_app` holds `SELECT, INSERT` on `inci
 writes none of it (`TestIncidentRoutingOldBinary`, `make itest-old-binary`). There is no Down
 section (T11-012); the reverse drops the two tables and the column and revokes the grant.
 
+## Schema (migration 34)
+
+`server/migrations/00034_incident_api.sql` (#695 part 1, T11 §4.5,
+[the incident API](incidents.md#the-incident-api)) is metadata only (T11-012): four nullable
+columns, two invoker functions and six triggers; no backfill, no rewrite and no new grant, under a
+5 s lock timeout and a 1 min statement timeout.
+
+| Change | Detail |
+|---|---|
+| `incidents.acked_at`, `acked_by` | the incident's ack (an incident ack acks no member); cleared by an unack and by the grouper's reopen |
+| `incidents.unacked_at` | the last unack (the incident is unowned from it) |
+| `incidents.resolved_by` | the human who resolved it, set once by a resolve through the API; null for an open incident or one the grouper resolved |
+| `pulsus_incident_resolve_guard()`, triggers `incidents_resolve_guard` (BEFORE UPDATE on `incidents`) and `incident_alerts_resolve_guard` (BEFORE INSERT OR UPDATE on `incident_alerts`) | a human-resolved incident keeps `status`, `resolved_at` and `resolved_by`; a member of one is never inserted, changed, or moved out of or into it. Runs as the invoker, for every role ([the resolve guard](incidents.md#the-resolve-guard)) |
+| `pulsus_incident_feed_notify()`, triggers `incidents_feed`, `incidents_feed_update`, `incident_alerts_feed`, `incident_alerts_feed_update` | `org:incident id` on `dash_incident_feed` for every insert and every update that changed the row; a member inserted or changing `active` also notifies `dash_alert_feed` with its instance key ([incident subscriptions](alert-feed.md#incident-subscriptions)) |
+
+After the migrations `migrate` builds the follow-up index `incident_alerts_member_active
+(org_id, rule_id, labels_hash) WHERE active` concurrently (T11-013): the feed reads' lookup of an
+instance's incident (`FeedInstancesByKeys`, `FeedLiveInstances`, `FeedLiveRange`). The incident
+API's statements are in `server/queries/incidents.sql` (`IncidentPage`, `IncidentOpenPage`,
+`IncidentsOfRule`, `IncidentsByID`, `IncidentByNumber`, `IncidentByNumberForUpdate`,
+`IncidentFactMembers`, `IncidentLaneTransitions`, `IncidentLaneNotifications`,
+`GrouperStateShare`, `AckIncident`, `UnackIncident`, `LeaveIncidentMembers`, `ResolveIncident`,
+and the grouper's `ClearIncidentAcks`), each naming `org_id` (T11-002).
+
+A schema-33 binary serves schema 34 (`TestIncidentAPIOldBinary`, `TestKeepsHumanResolveOldBinary`,
+`make itest-old-binary`): it never reads the new columns, its writes fire the notifies (harmless),
+and the guard keeps a human resolve against its grouper. There is no Down section (T11-012); the
+reverse drops the triggers, the functions, the index and the four columns.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):

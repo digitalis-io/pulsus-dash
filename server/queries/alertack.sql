@@ -106,12 +106,18 @@ SELECT clock_timestamp()::timestamptz AS t;
 -- name: FeedInstancesByKeys :many
 SELECT r.uid, i.rule_id, i.labels_hash, i.labels::text AS labels, i.is_placeholder, i.state, i.state_since, i.active_at, i.fired_at,
        i.resolved_at, i.last_eval_at, i.last_value, i.flags, coalesce(i.eval_state->>'data', '')::text AS data, i.entity_id,
-       i.acked_by, i.acked_at, i.episode, i.acked_episode
+       i.acked_by, i.acked_at, i.episode, i.acked_episode,
+       coalesce((SELECT n.number FROM incident_alerts ia JOIN incidents n ON n.org_id = ia.org_id AND n.id = ia.incident_id
+        WHERE ia.org_id = i.org_id AND ia.rule_id = i.rule_id AND ia.labels_hash = i.labels_hash AND ia.active
+        ORDER BY ia.joined_at DESC LIMIT 1), 0)::bigint AS incident_number
 FROM alert_instances i
 JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
 JOIN ROWS FROM (unnest(sqlc.arg(rule_ids)::uuid[]), unnest(sqlc.arg(labels_hashes)::bytea[])) AS u(rule_id, labels_hash)
   ON i.rule_id = u.rule_id AND i.labels_hash = u.labels_hash
 WHERE i.org_id = sqlc.arg(org_id);
+
+-- The feed reads name each instance's incident (#695): the number of its active membership,
+-- newest joined (0: none), by the follow-up index incident_alerts_member_active.
 
 -- FeedLiveInstances is one page of a snapshot: the live instances (state other than normal, the
 -- partial index alert_instances_active) of the given live rules (every live rule when rule_ids is
@@ -119,7 +125,10 @@ WHERE i.org_id = sqlc.arg(org_id);
 -- name: FeedLiveInstances :many
 SELECT r.uid, i.rule_id, i.labels_hash, i.labels::text AS labels, i.is_placeholder, i.state, i.state_since, i.active_at, i.fired_at,
        i.resolved_at, i.last_eval_at, i.last_value, i.flags, coalesce(i.eval_state->>'data', '')::text AS data, i.entity_id,
-       i.acked_by, i.acked_at, i.episode, i.acked_episode
+       i.acked_by, i.acked_at, i.episode, i.acked_episode,
+       coalesce((SELECT n.number FROM incident_alerts ia JOIN incidents n ON n.org_id = ia.org_id AND n.id = ia.incident_id
+        WHERE ia.org_id = i.org_id AND ia.rule_id = i.rule_id AND ia.labels_hash = i.labels_hash AND ia.active
+        ORDER BY ia.joined_at DESC LIMIT 1), 0)::bigint AS incident_number
 FROM alert_instances i
 JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
 WHERE i.org_id = sqlc.arg(org_id) AND i.state <> 'normal'
@@ -144,7 +153,10 @@ ORDER BY i.rule_id, i.labels_hash OFFSET sqlc.arg(skip) LIMIT 1;
 -- name: FeedLiveRange :many
 SELECT r.uid, i.rule_id, i.labels_hash, i.labels::text AS labels, i.is_placeholder, i.state, i.state_since, i.active_at, i.fired_at,
        i.resolved_at, i.last_eval_at, i.last_value, i.flags, coalesce(i.eval_state->>'data', '')::text AS data, i.entity_id,
-       i.acked_by, i.acked_at, i.episode, i.acked_episode
+       i.acked_by, i.acked_at, i.episode, i.acked_episode,
+       coalesce((SELECT n.number FROM incident_alerts ia JOIN incidents n ON n.org_id = ia.org_id AND n.id = ia.incident_id
+        WHERE ia.org_id = i.org_id AND ia.rule_id = i.rule_id AND ia.labels_hash = i.labels_hash AND ia.active
+        ORDER BY ia.joined_at DESC LIMIT 1), 0)::bigint AS incident_number
 FROM alert_instances i
 JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
 WHERE i.org_id = sqlc.arg(org_id) AND i.state <> 'normal'

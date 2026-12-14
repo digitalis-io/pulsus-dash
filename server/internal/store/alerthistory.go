@@ -53,6 +53,9 @@ type InstanceRecord struct {
 	// §4.2): the ack is effective only while they are equal.
 	Episode      int64
 	AckedEpisode *int64
+	// IncidentNumber is the number of the incident the instance is active in (the feed reads,
+	// #695); nil for none or a read that does not name it.
+	IncidentNumber *int64
 }
 
 // InstanceFilter selects a page of instances: the rule uids (none: every live rule), the states

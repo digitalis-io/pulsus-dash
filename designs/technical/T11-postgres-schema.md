@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.40-rc · 2026-12-14 |
+| **Version** | 1.41-rc · 2026-12-14 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -625,6 +625,31 @@ dispatcher records a key once, `ON CONFLICT DO NOTHING`) and `SELECT, INSERT, DE
 `incident_route_fallbacks` (pruned after 7 days with the outbox). The grouper persists the frontier
 it used and keeps `alert_instances.incident_id` on the incident each alert is active in. A
 schema-32 binary serves schema 33 (it reads and writes none of it); no Down section (T11-012).
+
+*#695 part 1 (migration 34), the incident API ([T16](T16-alert-evaluator.md) §4.15, §4.6.1):*
+
+```sql
+ALTER TABLE incidents ADD COLUMN acked_at timestamptz, ADD COLUMN acked_by uuid,   -- the incident's ack (no member's)
+  ADD COLUMN unacked_at timestamptz, ADD COLUMN resolved_by uuid;                  -- the last unack; a human resolve's actor
+-- pulsus_incident_resolve_guard(), invoker: BEFORE UPDATE ON incidents keeps status 'resolved',
+-- resolved_at and resolved_by once resolved_by is set; BEFORE INSERT OR UPDATE ON incident_alerts
+-- skips the insert of, and keeps unchanged (also not moved out or in), a member of such an incident.
+-- pulsus_incident_feed_notify(), invoker: AFTER INSERT, and AFTER UPDATE WHEN (OLD.* IS DISTINCT
+-- FROM NEW.*), on both tables: 'org:incident id' on dash_incident_feed; a member inserted or
+-- changing active also 'org:rule:labels_hash hex' on dash_alert_feed.
+```
+
+Metadata only (four nullable columns, two functions, six triggers), no new grant. A human resolve
+ends the active members, then sets `status`, `resolved_at`, `resolved_by` and `last_activity_at` in
+one organisation-bound transaction that first takes the grouper's state row `FOR SHARE`; from
+then on the guard keeps the incident and its members as the resolve left them, against any writer
+(a previous release's grouper included). The grouper's upsert clears the ack when it reopens a
+stored-resolved incident (`CASE WHEN incidents.status = 'resolved' AND excluded.status = 'open'`),
+and `ClearIncidentAcks` clears it for a reopen within one visit. The follow-up index
+`incident_alerts_member_active (org_id, rule_id, labels_hash) WHERE active` (built concurrently by
+`migrate`, T11-013) serves the feed rows' incident. A schema-33 binary serves schema 34: it never
+reads the new columns, its writes fire the notifies, and the guard keeps a human resolve; no Down
+section (T11-012; the reverse drops the triggers, the functions, the index and the columns).
 
 ### 4.6 Alerting configuration and live state (store for [T16](T16-alert-evaluator.md))
 
@@ -2206,3 +2231,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.38-rc | 2026-12-14 | #662 (migration 31): §4.6 `push_subscription_state`, the `push_send_seq` sequence and the conditional outcome write; §4.13 `notification_deliveries.send_seq` |
 | 1.39-rc | 2026-12-14 | #628 (migration 32): §4.6 `notification_templates` as built (CHECKs on name and body, `id` new on each create, `bigint` version replacing `head_version int`), a mutable, audited row with its advisory library lock and the render's one-statement read; §4.1 the table leaves the `<kind>_versions` list |
 | 1.40-rc | 2026-12-14 | #694 (migration 33, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)): §4.5 `incident_grouper_state.frontier`, `incident_routes` and `incident_route_fallbacks` with their grants; §4.13.1 `incident_id` written once by the grouper, the app role's only UPDATE on `alert_transitions` (`UPDATE (incident_id)`) |
+| 1.41-rc | 2026-12-14 | #695 part 1 (migration 34): §4.5 `incidents.acked_at`, `acked_by`, `unacked_at`, `resolved_by`; the resolve guard on `incidents` and `incident_alerts`; the incident feed's NOTIFY triggers; the grouper's reopen clears the ack; the follow-up index `incident_alerts_member_active` |

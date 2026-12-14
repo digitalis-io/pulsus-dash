@@ -624,7 +624,9 @@ then fails as changed; it never tells you about a rule you may not see.
 
 Pulsus Dash groups alerts into **incidents**, numbered per organisation (`INC-1`, `INC-2`, …).
 They feed the backtest's figures, and a route grouping by incident sends **one page per
-incident** ([routing](#one-page-per-incident)); the incident list is coming.
+incident** ([routing](#one-page-per-incident)). The incident API lists them, shows each one with
+its alerts and their timelines, and lets you acknowledge and resolve them (below); the incidents
+room in the app is coming.
 
 - An alert **joins** an incident when it starts firing (or goes Pending at SEV1 or SEV2) on the
   **same `entity_id`** as the incident's alerts, within 10 minutes of the incident's first or
@@ -638,6 +640,32 @@ incident** ([routing](#one-page-per-incident)); the incident list is coming.
   the deletion time.
 - An incident appears as soon as its first alert's transition is written (a few seconds; up to
   2 minutes right after a leader change).
+
+### What you see of an incident
+
+You see an incident when you may read at least one of its alerts' rules, and everything about it
+comes from those alerts only: its severity, title, start, alert counts and entities, and whether it
+is **open** (one of them still firing) or **resolved**. An incident whose alerts you may not read at
+all does not exist for you. So two people can see the same incident differently, and one may see
+it resolved while another, who reads more of its alerts, still sees it open. Today everyone reads
+every rule (the one local user), so everyone sees every incident whole.
+
+Each incident has a **care score** from 0 to 1 that orders the incidents that need you: higher for
+a higher severity and more alerts still firing, 0 once resolved. An incident is **unowned** from the
+moment an alert starts it (or re-fires in it) until someone acknowledges it.
+
+### Acknowledging and resolving an incident
+
+- **Acknowledge** an open incident to say you own it: it records you and the time, and it stops
+  counting as unowned. It does not acknowledge its alerts (acknowledge those one by one, or wait for
+  the bulk action). Acknowledging a resolved incident is refused. **Unacknowledge** to give it up.
+- If the incident resolves and then reopens (an alert fires again within 15 minutes), its
+  acknowledgement is cleared: it needs an owner again.
+- **Resolve** an incident to close it by hand: its alerts leave it at once and it is marked resolved
+  by you. It stays resolved: if one of its alerts fires again, that alert starts (or joins) another
+  incident. You need to be able to read every alert of the incident to resolve it.
+- Every acknowledgement, unacknowledgement and resolve is in the audit log, and reaches everyone's
+  live view within a second.
 
 **The backtest's recall and lead time** (Matched incidents, Median lead) come from these
 incidents: a simulated firing matches an incident on its entity that starts up to 30 minutes after

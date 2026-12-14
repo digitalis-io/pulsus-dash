@@ -431,7 +431,8 @@ func (d *Db) ListenNotices(ctx context.Context, chs []core.NotifyChannel, out ch
 		return errors.New("store: no notify channel")
 	}
 	for _, ch := range chs {
-		if ch != core.NotifyAlertingLease && ch != core.NotifyAlertingRules && ch != core.NotifyDeliveryJobs && ch != core.NotifyAlertFeed {
+		if ch != core.NotifyAlertingLease && ch != core.NotifyAlertingRules && ch != core.NotifyDeliveryJobs && ch != core.NotifyAlertFeed &&
+			ch != core.NotifyIncidentFeed {
 			return fmt.Errorf("store: unknown notify channel %q", ch)
 		}
 	}

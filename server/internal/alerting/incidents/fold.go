@@ -85,10 +85,15 @@ type Incident struct {
 	LastOnsetAt    time.Time
 	LastActivityAt time.Time
 	ResolvedAt     *time.Time
-	Members        map[Member]*MemberState
-	Dirty          bool
+	// HumanResolved marks an incident a human resolved (resolved_by set, #695): it is never
+	// re-entered, and the database keeps it resolved against any writer.
+	HumanResolved bool
+	Members       map[Member]*MemberState
+	Dirty         bool
 	// fresh marks an incident opened by a Fresh Enter in this fold.
 	fresh bool
+	// reopened marks an incident this fold reopened (#695 §4.4: its ack is cleared).
+	reopened bool
 }
 
 // MemberState mirrors an incident_alerts row.
@@ -381,7 +386,8 @@ func (f *folder) closed(e Event) bool {
 }
 
 // reenter makes m active again in the latest incident it left before the Enter that is open, or
-// (not late) resolved within the activity window; a resolved one reopens.
+// (not late) resolved within the activity window and not by a human (#695 §4.4: a human resolve is
+// never re-entered; the Enter then joins or opens another); a resolved one reopens.
 func (f *folder) reenter(e Event) bool {
 	var best *Incident
 	var bestLeft time.Time
@@ -390,7 +396,7 @@ func (f *folder) reenter(e Event) bool {
 		if ms.Active || ms.LeftAt == nil || !e.At.After(*ms.LeftAt) {
 			continue
 		}
-		ok := c.Status == Open || (!e.Late && c.ResolvedAt != nil && !c.ResolvedAt.Before(e.At.Add(-activityWindow)))
+		ok := c.Status == Open || (!e.Late && !c.HumanResolved && c.ResolvedAt != nil && !c.ResolvedAt.Before(e.At.Add(-activityWindow)))
 		if ok && (best == nil || !ms.LeftAt.Before(bestLeft)) {
 			best, bestLeft = c, *ms.LeftAt
 		}
@@ -401,7 +407,7 @@ func (f *folder) reenter(e Event) bool {
 	ms := best.Members[e.Member]
 	ms.Active, ms.LeftAt, ms.LastEnterAt, ms.Dirty = true, nil, e.At, true
 	if best.Status != Open {
-		best.Status, best.ResolvedAt = Open, nil
+		best.Status, best.ResolvedAt, best.reopened = Open, nil, true
 	}
 	onset(best, e)
 	f.stamp(e, best)

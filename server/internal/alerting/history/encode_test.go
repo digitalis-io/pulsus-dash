@@ -87,6 +87,9 @@ func randInstance(r *rand.Rand) core.AlertInstance {
 			i.Labels[randString(r)] = randString(r)
 		}
 	}
+	if r.IntN(2) == 0 {
+		i.Incident = core.IncidentID(int64(1 + r.IntN(1000))) // #695: the row's incident
+	}
 	return i
 }
 

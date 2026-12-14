@@ -3,9 +3,10 @@
 The **grouper** (`internal/alerting/incidents`, #678) groups alerts into **incidents** and keeps them
 in Postgres. It runs on the alerting leader in every pass, after the evaluator and before the
 dispatcher, whether `alerting.delivery.enabled` is true or not. Its readers are the backtest (its
-recall and lead time, [alert rules API](alert-rules-api.md#backtest)) and, since #694, routing by
-incident: a policy node with `groupBy: ["@incident"]` pages once per incident
-([routing](alert-routing.md#routing-by-incident)).
+recall and lead time, [alert rules API](alert-rules-api.md#backtest)), since #694 routing by
+incident (a policy node with `groupBy: ["@incident"]` pages once per incident,
+[routing](alert-routing.md#routing-by-incident)), and since #695 the [incident API](#the-incident-api)
+and the [live feed](alert-feed.md#incident-subscriptions).
 
 This page is for developers and operators. The user's view is
 [Alerting](../user/alerting.md#incidents); the operator's runbook is
@@ -13,11 +14,13 @@ This page is for developers and operators. The user's view is
 
 Design: [T16](../../designs/technical/T16-alert-evaluator.md) §4.6 and §4.6.1 (grouping as built,
 the frontier and the stamps), [ADR-0080](../../designs/adr/0080-incident-groups-wait-for-the-grouper.md),
-§4.5.1 (the backtest's history), T16-006 (fenced leader writes), T16-012 (sticky, reserved);
-[T11](../../designs/technical/T11-postgres-schema.md) §4.5 (the tables) and §4.13.1 (the prune
-bound); [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md),
+§4.5.1 (the backtest's history), §4.15 and §5.1 (the incident API and feed, #695), T16-006 (fenced
+leader writes), T16-012 (sticky, reserved), T16-026 (acks within one second);
+[T11](../../designs/technical/T11-postgres-schema.md) §4.5 (the tables, the resolve guard) and
+§4.13.1 (the prune bound), T11-003, T11-017 (audit); [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md),
 [ADR-0012](../../designs/adr/0012-derived-state-in-postgres.md); requirements AI-039 (the grouping
-store and fold), ALR-011 (recall and lead time) and IA-009 (`INC-n`).
+store and fold), ALR-011 (recall and lead time), IA-009 (`INC-n`), and the data side of ALR-016,
+ALR-018, ALR-028, ALR-039, ALR-042 and ALR-043 (#695).
 
 ## What groups
 
@@ -45,11 +48,16 @@ would score at most 0.31, so plugging in the T12 graph alone changes no decision
 |---|---|
 | Enter, the alert active in an incident | its last Enter moves; the incident's activity and severity follow |
 | Enter, the alert left an incident after this time | an interval already closed: only the incident's start may move earlier |
-| Enter, the alert left an incident before this time | it re-enters the latest such incident that is open, or resolved within the last 15 minutes (reopened) |
+| Enter, the alert left an incident before this time | it re-enters the latest such incident that is open, or resolved within the last 15 minutes and **not by a human** (reopened; a reopen clears the incident's ack, #695) |
 | Enter, otherwise | the candidates above: join, or open a new incident |
 | Leave, after the alert's last Enter | the alert leaves; the incident resolves when no alert is active, at the latest leave |
 | Leave, otherwise | ignored: it closes an interval already folded |
 | Rule deleted at D | every active alert of the rule leaves at D; its Enters at or after D are dropped |
+
+A **human-resolved** incident (resolved through the [API](#the-incident-api), `resolved_by` set) is
+never re-entered: its alerts left at the resolve, a Leave of one is ignored, and its next Enter
+joins or opens another incident. The database's [resolve guard](#the-resolve-guard) enforces this
+against any writer.
 
 An incident's severity is the highest of its alerts' and never lowers. Its title and owner team are
 those of the rule of the alert that opened it. Incidents are numbered per organisation from 1
@@ -219,6 +227,101 @@ Migration 33 (#694) adds `incident_grouper_state.frontier`, the dispatcher's `in
 `incident_route_fallbacks`, and the app role's `UPDATE (incident_id)` on `alert_transitions`
 ([Server database](database.md#schema-migration-33)).
 
+Migration 34 (#695) adds `incidents.acked_at`, `acked_by`, `unacked_at` and `resolved_by`, the
+resolve guard and the feed's NOTIFY triggers on both incident tables; `migrate` then builds the
+follow-up index `incident_alerts_member_active (org_id, rule_id, labels_hash) WHERE active` (the
+feed rows' incident) concurrently ([Server database](database.md#schema-migration-34)).
+
+## The incident API
+
+Since #695 (part 1) the history service (`internal/alerting/history`, `incidents.go` and
+`incidentwrite.go`) is also `core.AlertIncidents`, behind five hand-written routes
+(`internal/gateway/incidents.go`, [state and history API](alert-history-api.md#incidents)):
+
+| Route | Permission | Answer |
+|---|---|---|
+| `GET /api/dash/v1/alerting/incidents?status&from&to&limit&cursor` | `alert.rule.read` | `IncidentPage`, number descending; `status` `open` (default), `resolved` or `all`, and the window, both on the incident derived as below; `limit` 1 to 200 (default 50); a page scans at most 10 × `limit` incidents and, cut there, is short with a `nextCursor` |
+| `GET …/incidents/{id}` | `alert.rule.read` | `IncidentDetail`: the incident, at most 200 members (active first, then by joined time) and each member's lane |
+| `POST …/incidents/{id}/ack`, `…/unack` | `alert.ack` | `Incident` as the write's transaction reads it |
+| `POST …/incidents/{id}/resolve` | `alert.ack` | `Incident` |
+
+The id is `INC-n` (`^INC-[1-9][0-9]{0,17}$`). Reads run in one READ ONLY snapshot with a 5 s
+statement timeout, the organisation's redaction policy and its instance key, as the alert history
+reads do; a restricted data scope is refused (403 `scope.restricted`).
+
+### Who sees what
+
+Only the members whose rule the caller may read count (**R**; A is R's active members): the
+gateway's readable set pins each rule to its owner team, and the read check is asked about each
+rule as the snapshot sees it (T11-024, #530). An incident with R empty is **hidden**: the list never
+shows it, the feed never sends it, and the detail and every write answer the unknown incident's
+404 (the same body for an id that does not parse, an unknown number, another organisation's and a
+hidden incident). Every member-derived value is computed from R:
+
+| Field | Value |
+|---|---|
+| `id`, `number`, `ackedBy`, `ackedAt` | stored |
+| `status`, `resolvedAt` | `open` iff A is not empty; else `resolved` at the latest `left_at` over R |
+| `resolvedBy` | stored, only while the derived status is `resolved` |
+| `severity` | the highest head-spec severity of R's rules |
+| `openedAt`, `lastOnsetAt`, `lastActivityAt` | the earliest `joined_at`, the latest `last_enter_at`, the latest `last_enter_at` or `left_at`, over R |
+| `unownedSince` | absent when acked or A is empty; else the later of `unacked_at` and the earliest `last_enter_at` over A |
+| `careScore` | the interim care score below, from `severity`, `status` and \|A\| |
+| `alertCount`, `activeAlertCount` | \|R\|, \|A\| |
+| `title`, `firstEntity` | R's earliest-joined member's (ties: rule, labels hash) current rule title and entity, redacted |
+| `entityIds` | R's distinct entities, redacted as the `entity_id` label is, sorted, at most 50 |
+
+The stored severity, title, status, times and owner team never reach the wire, so a hidden
+member's severity, title, onset or re-entry never shows. A caller who reads only some members can
+see an incident resolved that is still open for others.
+
+**Care score (interim, ALR-028 data).** Open: `w × (0.5 + 0.05 × min(active, 10))` with `w` = 1.0,
+0.7, 0.4 and 0.2 for SEV1 to SEV4; resolved: 0; rounded to 3 decimals. Part 2's room orders by it.
+
+### Lanes (ALR-039 data)
+
+The detail's timeline is `[openedAt − 15 min, resolvedAt or now]`, at most its last 7 days. Per
+member: its state spans (the state before the window starts at the window; `normal` spans are not
+shown; the last one has no `to` while the instance is still in it), its human acks and unacks (flag
+rows changing the ack bit), and its notifications (sent as, integration kind, outcome). A lane with
+more than 500 transitions or 200 notifications in the window keeps the first ones and is
+`truncated`.
+
+### Writes
+
+Each write is one organisation-bound transaction from any replica (no fence), with a 1 s lock
+wait and 2 s statements (503 `query_timeout` past them):
+
+| Write | In order | Audit |
+|---|---|---|
+| ack | lock the incident; unknown or R empty: 404; derived `resolved`: 409 `alerts.incident.notOpen`; already acked: the answer, no write; else `acked_at` = the Postgres clock, `acked_by` = the caller | `incident.ack` `{"acked": true}` |
+| unack | lock; 404 as ack; not acked: the answer; else the ack columns cleared and `unacked_at` = the clock | `incident.unack` `{"acked": false}` |
+| resolve | the grouper's state row `FOR SHARE` (no row: 404); lock; 404 as ack; a member whose rule the caller may not read: 403 `forbidden` `incident.partialRead` (after the 404, so a hidden incident is never confirmed); resolved: the answer; else every active member leaves at t, the incident is resolved at t by the caller, and the instances stop naming it | `incident.resolve` `{"members": n}` |
+
+An incident ack acks no member alert (bulk ack is ALR-037's) and changes no routing group. The
+resolve's `FOR SHARE` waits for a grouper visit in flight (which holds the row `FOR UPDATE`), and a
+later visit waits for the resolve: lock order is the state row, then the incident. Ack and unack
+take no state lock; the grouper changes the ack columns only when it reopens an incident, on the
+locked row. A reopen clears the ack (also when the leave and the re-entry fold in one visit), and
+the incident is unowned from the re-entry.
+
+### The resolve guard
+
+Migration 34's `pulsus_incident_resolve_guard` (BEFORE UPDATE on `incidents`, BEFORE INSERT OR
+UPDATE on `incident_alerts`) keeps a human resolve against **any** writer, this release's grouper,
+a previous release's grouper or any statement of `pulsus_app`:
+
+- an update of an incident with `resolved_by` set keeps `status = 'resolved'`, its `resolved_at`
+  and its `resolved_by` (other columns may still move);
+- a member of such an incident is never inserted (the row is skipped), never changed and never
+  moved out of it or into it (the row stays as it was).
+
+The resolve itself ends the members before it sets `resolved_by`, so the guard never stops it. The
+guard is what keeps a resolve during a rolling upgrade: a previous release's grouper believes it
+reopened the incident, and nothing it writes to it sticks ([roll residual](../operations/alerting.md#incident-acks-and-resolves)).
+
+The feed: [incident subscriptions](alert-feed.md#incident-subscriptions).
+
 ## Metrics and logs
 
 | Metric | Type | Meaning |
@@ -246,10 +349,12 @@ when a previous release's prune deleted events it never read.
 
 These follow #678 (T16 §4.6, §4.8, §4.15):
 
-- the T15 origin term, merges of incidents that share an origin, alert roles, and the T12 hops;
+- the T15 origin term, merges of incidents that share an origin, alert roles, and the T12 hops
+  (`origin_entity` waits for #693; `firstEntity` stands in meanwhile);
 - routing to the owner of an incident's origin (#703);
-- the incident list and detail, the feed's incident rows, human merge and split (`sticky`), and
-  `INV-n`.
+- the rest of #695, each its own part: the incidents room in the client (part 2: the live list in
+  care order, member swimlanes, the chrome's `⚠ n` from `myUnacked`), human merge and split with
+  `sticky` (part 3), `INV-n` investigations (part 4), and the calendar and archive search (part 5).
 
 ## Tests
 
@@ -270,3 +375,12 @@ event still to arrive: the same incidents and stamps, nothing late); the itests
 `TestGrouperFrontierFoldsNow`, `TestSettleFrontierPersistedEqualTime`, `TestGrouperStampsTransitions`
 and `TestGrouperVisitsWrittenOrgFirst`; the evaluator's `TestProgressFrontier` and `TestDueTickFloor`;
 and `e2e:one-page-per-incident`'s `TestFrontierLifecycle` (`cmd/pulsus-dash`).
+
+The incident API (#695 part 1): `TestCareScore`, `TestParseIncidentID`, `TestFoldHumanResolvedNoReentry`
+and `TestIncidentRoutes` (the routes and the spec); `itest:incident-api`: `TestIncidentList`,
+`TestIncidentDetail`, `TestIncidentMixedVisibility`, `TestIncidentReadFilter` (history),
+`TestIncidentAckUnack`, `TestIncidentAckClearedOnReopen`, `TestIncidentResolve`,
+`TestIncidentResolveVisibility`, `TestIncidentResolveWaitsForGrouper`, `TestIncidentWritesRLS`,
+`TestIncidentResolveGuard` and `TestMigration34` (store); `itest:incident-feed`: the `TestFeedIncident*`
+tests (feed) and `TestNocQueueOneIncident` (`cmd/pulsus-dash`); and `TestIncidentAPIOldBinary` and
+`TestKeepsHumanResolveOldBinary` (`make itest-old-binary`).

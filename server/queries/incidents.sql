@@ -72,9 +72,10 @@ ORDER BY i.rule_id, i.labels_hash;
 SELECT coalesce(max(id), 0)::bigint AS id FROM alert_events WHERE org_id = sqlc.arg(org_id);
 
 -- LoadIncidents is the incidents a fold may touch: the open ones and those resolved at or after
--- since, in number order.
+-- since, in number order; human_resolved marks a human resolve (#695: never re-entered).
 -- name: LoadIncidents :many
-SELECT id, number, title, severity, status, owner_team_id, opened_at, last_onset_at, last_activity_at, resolved_at
+SELECT id, number, title, severity, status, owner_team_id, opened_at, last_onset_at, last_activity_at, resolved_at,
+  (resolved_by IS NOT NULL)::boolean AS human_resolved
 FROM incidents WHERE org_id = sqlc.arg(org_id) AND (status = 'open' OR resolved_at >= sqlc.arg(since))
 ORDER BY number;
 
@@ -111,7 +112,14 @@ FROM ROWS FROM (
   AS u(id, number, title, severity, status, owner_team_id, opened_at, last_onset_at, last_activity_at, resolved_at)
 ON CONFLICT (org_id, id) DO UPDATE SET severity = excluded.severity, status = excluded.status,
   opened_at = excluded.opened_at, last_onset_at = excluded.last_onset_at,
-  last_activity_at = excluded.last_activity_at, resolved_at = excluded.resolved_at;
+  last_activity_at = excluded.last_activity_at, resolved_at = excluded.resolved_at,
+  acked_at = CASE WHEN incidents.status = 'resolved' AND excluded.status = 'open' THEN NULL ELSE incidents.acked_at END,
+  acked_by = CASE WHEN incidents.status = 'resolved' AND excluded.status = 'open' THEN NULL ELSE incidents.acked_by END;
+
+-- ClearIncidentAcks clears the ack of the incidents the grouper reopened (#695 §4.4).
+-- name: ClearIncidentAcks :exec
+UPDATE incidents SET acked_at = NULL, acked_by = NULL
+WHERE org_id = sqlc.arg(org_id) AND id = ANY(sqlc.arg(ids)::uuid[]) AND acked_at IS NOT NULL;
 
 -- name: UpsertIncidentMembers :exec
 INSERT INTO incident_alerts (org_id, incident_id, rule_id, labels_hash, entity_key, joined_at, last_enter_at, active, left_at)
@@ -195,3 +203,133 @@ WHERE i.org_id = sqlc.arg(org_id) AND i.rule_id = u.rule_id AND i.labels_hash = 
 -- row is none.
 -- name: GrouperFrontier :many
 SELECT frontier FROM incident_grouper_state WHERE org_id = sqlc.arg(org_id);
+
+-- The incident API (#695 part 1, T16 §4.15, §5.1): the history service's reads in its READ ONLY
+-- snapshot, and its human writes in an organisation-bound transaction. R is the members whose
+-- rule the caller may read: read_all, or (read_ids[i], read_teams[i]) pinned to the rule head's
+-- owner team (T11-024).
+
+-- IncidentPage is one batch of the list's scan: the incidents below number before (number
+-- descending) with at least one member of R. The derived status and the window are decided in Go
+-- on the members the read check keeps (#695 code review r1 #2); only the open filter is bounded
+-- here: a stored-resolved incident has no active member.
+-- name: IncidentPage :many
+SELECT i.id, i.number
+FROM incidents i
+WHERE i.org_id = sqlc.arg(org_id) AND i.number < sqlc.arg(before)
+  AND (NOT sqlc.arg(open_only)::boolean OR i.status = 'open')
+  AND EXISTS (
+    SELECT 1 FROM incident_alerts a
+    WHERE a.org_id = i.org_id AND a.incident_id = i.id
+      AND (sqlc.arg(read_all)::boolean OR EXISTS (
+             SELECT 1 FROM alert_rules r
+             JOIN alert_rule_versions rv ON rv.org_id = r.org_id AND rv.rule_id = r.id AND rv.version = r.head_version,
+             ROWS FROM (unnest(sqlc.arg(read_ids)::uuid[]), unnest(sqlc.arg(read_teams)::text[])) AS rs(id, team)
+             WHERE r.org_id = a.org_id AND r.id = a.rule_id AND rs.id = r.id AND rs.team = coalesce(rv.spec->>'ownerTeam', ''))))
+ORDER BY i.number DESC
+LIMIT sqlc.arg(lim)::int;
+
+-- IncidentOpenPage is one page of the stored-open incidents below number before, number
+-- descending (the feed's snapshot).
+-- name: IncidentOpenPage :many
+SELECT id, number FROM incidents
+WHERE org_id = sqlc.arg(org_id) AND status = 'open' AND number < sqlc.arg(before)
+ORDER BY number DESC LIMIT sqlc.arg(lim)::int;
+
+-- IncidentsOfRule is one page of the stored-open incidents with a member of rule, below number
+-- before, number descending (the feed's rule notice).
+-- name: IncidentsOfRule :many
+SELECT i.id, i.number FROM incidents i
+WHERE i.org_id = sqlc.arg(org_id) AND i.status = 'open' AND i.number < sqlc.arg(before)
+  AND EXISTS (SELECT 1 FROM incident_alerts a WHERE a.org_id = i.org_id AND a.incident_id = i.id AND a.rule_id = sqlc.arg(rule_id))
+ORDER BY i.number DESC LIMIT sqlc.arg(lim)::int;
+
+-- name: IncidentsByID :many
+SELECT id, number, status, resolved_by, acked_at, acked_by, unacked_at FROM incidents
+WHERE org_id = sqlc.arg(org_id) AND id = ANY(sqlc.arg(ids)::uuid[]);
+
+-- name: IncidentByNumber :many
+SELECT id, number, status, resolved_by, acked_at, acked_by, unacked_at FROM incidents
+WHERE org_id = sqlc.arg(org_id) AND number = sqlc.arg(number);
+
+-- IncidentByNumberForUpdate is IncidentByNumber locking the row to COMMIT (a human write).
+-- name: IncidentByNumberForUpdate :many
+SELECT id, number, status, resolved_by, acked_at, acked_by, unacked_at FROM incidents
+WHERE org_id = sqlc.arg(org_id) AND number = sqlc.arg(number) FOR UPDATE;
+
+-- IncidentFactMembers is every member of the incidents ids with its rule (uid, title, owner team,
+-- head severity and owner team, deleted) and its instance's state and labels (normal and none
+-- without an instance row), in (incident, joined_at, rule, labels_hash) order.
+-- name: IncidentFactMembers :many
+SELECT a.incident_id, a.rule_id, a.labels_hash, coalesce(a.entity_key, '')::text AS entity, a.joined_at, a.last_enter_at, a.active, a.left_at,
+  a.sticky, r.uid, r.title, r.owner_team_id, (r.deleted_at IS NOT NULL)::boolean AS deleted,
+  coalesce(v.spec->>'severity', '')::text AS severity, coalesce(v.spec->>'ownerTeam', '')::text AS spec_team,
+  coalesce(n.state, 'normal')::text AS state, coalesce(n.labels::text, '')::text AS labels
+FROM incident_alerts a
+JOIN alert_rules r ON r.org_id = a.org_id AND r.id = a.rule_id
+JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+LEFT JOIN alert_instances n ON n.org_id = a.org_id AND n.rule_id = a.rule_id AND n.labels_hash = a.labels_hash
+WHERE a.org_id = sqlc.arg(org_id) AND r.org_id = sqlc.arg(org_id) AND v.org_id = sqlc.arg(org_id)
+  AND a.incident_id = ANY(sqlc.arg(ids)::uuid[])
+ORDER BY a.incident_id, a.joined_at, a.rule_id, a.labels_hash;
+
+-- IncidentLaneTransitions is each member's (rule_ids[i], labels_hashes[i]; ord i + 1) lane rows:
+-- its newest state row before from_at (before = true), then its state rows and its human flag rows
+-- changing bit 0 (the ack) in [from_at, to_at), oldest first, at most 501 (more: truncated).
+-- name: IncidentLaneTransitions :many
+SELECT m.ord::bigint AS ord, x.at, x.kind, x.to_state, x.flags_after, x.before
+FROM ROWS FROM (unnest(sqlc.arg(rule_ids)::uuid[]), unnest(sqlc.arg(labels_hashes)::bytea[])) WITH ORDINALITY AS m(rule_id, labels_hash, ord)
+CROSS JOIN LATERAL (
+  SELECT b.at, b.kind, b.to_state, b.flags_after, true AS before FROM (
+    SELECT t.at, t.kind, t.to_state, t.flags_after FROM alert_transitions t
+    WHERE t.org_id = sqlc.arg(org_id) AND t.rule_id = m.rule_id AND t.labels_hash = m.labels_hash AND t.kind = 'state'
+      AND t.at < sqlc.arg(from_at)
+    ORDER BY t.at DESC, t.id DESC LIMIT 1) b
+  UNION ALL
+  SELECT w.at, w.kind, w.to_state, w.flags_after, false AS before FROM (
+    SELECT t.at, t.id, t.kind, t.to_state, t.flags_after FROM alert_transitions t
+    WHERE t.org_id = sqlc.arg(org_id) AND t.rule_id = m.rule_id AND t.labels_hash = m.labels_hash
+      AND t.at >= sqlc.arg(from_at) AND t.at < sqlc.arg(to_at)
+      AND (t.kind = 'state' OR (t.actor_kind IS NOT NULL AND (t.flags_before # t.flags_after) & 1 <> 0))
+    ORDER BY t.at, t.id LIMIT 501) w
+) x
+ORDER BY m.ord, x.before DESC, x.at;
+
+-- IncidentLaneNotifications is each member's alert notifications in [from_at, to_at), oldest
+-- first, at most 201 (more: truncated), with their job's integration kind and outcome.
+-- name: IncidentLaneNotifications :many
+SELECT m.ord::bigint AS ord, n.at, n.sent_as, j.integration_kind, j.outcome
+FROM ROWS FROM (unnest(sqlc.arg(rule_ids)::uuid[]), unnest(sqlc.arg(labels_hashes)::bytea[])) WITH ORDINALITY AS m(rule_id, labels_hash, ord)
+CROSS JOIN LATERAL (
+  SELECT x.org_id, x.at, x.job_id, x.sent_as FROM alert_notifications x
+  WHERE x.org_id = sqlc.arg(org_id) AND x.rule_id = m.rule_id AND x.labels_hash = m.labels_hash
+    AND x.at >= sqlc.arg(from_at) AND x.at < sqlc.arg(to_at)
+  ORDER BY x.at, x.job_id LIMIT 201) n
+CROSS JOIN LATERAL (SELECT l.integration_kind, l.outcome FROM notification_job_log l
+  WHERE l.org_id = n.org_id AND l.at = n.at AND l.job_id = n.job_id LIMIT 1) j
+ORDER BY m.ord, n.at;
+
+-- GrouperStateShare takes the grouper's state row FOR SHARE (a human resolve, #695 §4.3): it waits
+-- for a grouper visit in flight, and a later visit waits for the resolve. No row: no grouper.
+-- name: GrouperStateShare :many
+SELECT 1::int AS one FROM incident_grouper_state WHERE org_id = sqlc.arg(org_id) FOR SHARE;
+
+-- name: AckIncident :exec
+UPDATE incidents SET acked_at = sqlc.arg(at), acked_by = sqlc.arg(actor) WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id);
+
+-- name: UnackIncident :exec
+UPDATE incidents SET acked_at = NULL, acked_by = NULL, unacked_at = sqlc.arg(at) WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id);
+
+-- LeaveIncidentMembers ends every active member of the incident at at (never before its last
+-- enter) and returns them.
+-- name: LeaveIncidentMembers :many
+UPDATE incident_alerts SET active = false, left_at = greatest(sqlc.arg(at)::timestamptz, last_enter_at)
+WHERE org_id = sqlc.arg(org_id) AND incident_id = sqlc.arg(id) AND active
+RETURNING rule_id, labels_hash;
+
+-- ResolveIncident resolves the incident at at by actor (after its members left: the guard freezes
+-- them from here).
+-- name: ResolveIncident :exec
+UPDATE incidents SET status = 'resolved', resolved_at = sqlc.arg(at), resolved_by = sqlc.arg(actor),
+  last_activity_at = greatest(last_activity_at, sqlc.arg(at)::timestamptz)
+WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id);

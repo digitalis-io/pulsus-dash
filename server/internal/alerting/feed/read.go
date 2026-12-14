@@ -362,7 +362,7 @@ func (h *Hub) batch(ctx context.Context, org core.OrgID, keys map[core.InstanceK
 	h.mu.Lock()
 	var bs []*batchSub
 	for sb := range h.subs {
-		if sb.ended || sb.sess.rc.Org != org || (sb.state != stLive && sb.state != stCatchup) {
+		if sb.inc != nil || sb.ended || sb.sess.rc.Org != org || (sb.state != stLive && sb.state != stCatchup) {
 			continue
 		}
 		b := &batchSub{sb: sb, catchup: sb.state == stCatchup, seq: sb.seq, keys: keys}

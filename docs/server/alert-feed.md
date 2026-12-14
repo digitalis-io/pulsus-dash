@@ -4,8 +4,11 @@ The live alert feed (#640) is a WebSocket of JSON text frames that keeps a clien
 current: a snapshot of the live instances of its rules, then the changed rows, and every
 acknowledgement and unacknowledgement as its own frame in commit order. It is the v1 of the
 alert-set feed of [T16](../../designs/technical/T16-alert-evaluator.md) §4.15: JSON instead of
-the Arrow snapshot, filtered by rule only (no Context filter, incident rows or counters yet).
-Acks are written through the [state and history API](alert-history-api.md#acknowledging).
+the Arrow snapshot, filtered by rule only (no Context filter yet). Since #695 a socket may also
+subscribe to the organisation's [incidents](#incident-subscriptions): their rows, changes and the
+caller's unacknowledged count; every alert row names the incident it is active in. Acks are written
+through the [state and history API](alert-history-api.md#acknowledging), incident acks and resolves
+through the [incident API](incidents.md#the-incident-api).
 
 Code: `internal/alerting/feed` (the hub, its sessions and reads), `internal/gateway/alertfeed.go`
 (the upgrade and the socket), the triggers of migration 23 and `store.Db.ListenNotices`.
@@ -43,7 +46,8 @@ Client → server (each at most 4 KiB, else close 1009):
 | Message | Meaning |
 |---|---|
 | `{type: "alerts.subscribe", id, filter: {ruleUids?}, resumeSeq?}` | `id` matches `^[A-Za-z0-9_-]{1,64}$`, unique on the socket; `ruleUids` at most 50 (absent or empty: every readable live rule); `resumeSeq` the last `alerts.ack` seq (or snapshot `seq`) the client applied, on a reconnect |
-| `{type: "alerts.unsubscribe", id}` | Ends that subscription: nothing more of it is sent (a snapshot in flight stops), and the id is free at once |
+| `{type: "incidents.subscribe", id}` | An [incident subscription](#incident-subscriptions) (#695): the same id space and 16-subscription cap; no filter and no `resumeSeq` |
+| `{type: "alerts.unsubscribe", id}` | Ends that subscription (an incident one too): nothing more of it is sent (a snapshot in flight stops), and the id is free at once |
 | `{type: "ping"}` | Answered `{type: "pong"}`; send one at least every 25 s |
 
 Server → client:
@@ -54,12 +58,17 @@ Server → client:
 | `{type: "alerts.delta", id, upsert, remove}` | Rows changed: `upsert` live rows, `remove` `{rule, instance}` of rows no longer live (gone, `normal`, or their rule deleted) |
 | `{type: "alerts.ack", id, seq, rule, instance, acked, actor: {kind, id}, at}` | One per ack and unack, in seq order (never n+1 without n, for the rules shown), always before the row's upsert |
 | `{type: "alerts.ruleRemoved", id, rule}` | A rule of the subscription was deleted or is no longer readable; no row of that rule follows it (a snapshot in flight restarts without it, as a `reset` snapshot) |
-| `{type: "alerts.error", id?, code, message}` | With `id`, that subscription ended |
+| `{type: "alerts.error", id?, code, message}` | With `id`, that subscription ended (an incident subscription's too) |
+| `{type: "incidents.snapshot", id, reset, rows, last}` | The visible open incidents (`Incident` rows), at most 500 a frame, `last` on the final frame; `reset` on a resync |
+| `{type: "incidents.delta", id, upsert, remove}` | `upsert` open incidents whose row changed, and once a held incident resolved for the caller (a resolved incident never held is not sent); `remove` the ids (`INC-n`) of incidents sent before and no longer visible |
+| `{type: "incidents.counters", id, myUnacked}` | The caller's open, unacknowledged incidents: after the snapshot, then whenever the count changes |
 | `{type: "pong"}` | The answer to a ping |
 
 A row is `AlertFeedRow`: the [instance](alert-history-api.md#routes) without `annotations` and
 `lastNotification`, labels redacted by the organisation's policy (T16-019), `acked`, `ackedBy`
-and `ackedAt` only while the ack is effective. The schemas are `AlertFeedClient`,
+and `ackedAt` only while the ack is effective, and (#695) `incident`, the `INC-n` of the incident it
+is active in (its newest active membership; absent when none; never in a state-at row). The
+schemas are `AlertFeedClient`,
 `AlertFeedServer` and `AlertFeedRow` in `api/openapi.yaml`.
 
 `alerts.error` codes: `alerts.subscribe.invalid` (a bad id or filter, over 50 uids),
@@ -149,6 +158,44 @@ The rows encode as before, byte for byte: the label decode, the row encoder and 
 prefilter ([redaction](redaction.md#performance)) have fallbacks to the general path and
 differential tests against it.
 
+## Incident subscriptions
+
+`incidents.subscribe` (#695 part 1, T16 §4.15) keeps a client's incident set current. It is
+served by the same hub, loop and phases (BUFFERING, CATCHUP, LIVE) as an alert subscription:
+
+- **Notices.** Every write of an `incidents` or `incident_alerts` row NOTIFYs `dash_incident_feed`
+  with `org:incident id` (migration 34's triggers: `AFTER INSERT`, and `AFTER UPDATE` when the row
+  changed). A member inserted or changing `active` also notifies its instance on `dash_alert_feed`,
+  so the alert row's `incident` follows. The hub LISTENs on the three channels on its one lease
+  connection.
+- **Snapshot.** The organisation's stored-open incidents are read 500 a page, number descending,
+  each page in its own short READ ONLY snapshot; the rules of each page go through the rule read
+  filter, and each incident is built from R (the members whose rule the caller may read,
+  [derivation](incidents.md#who-sees-what)). The visible ones whose derived status is open are
+  sent in frames of at most 500 rows, without a cap; hidden-only and resolved incidents are never
+  in a snapshot. Then one `incidents.counters`. Changes during the snapshot are buffered (by id)
+  and re-read at the catch-up.
+- **Held set.** Per subscription, every visible open incident sent: its row's hash, whether it is
+  acked, whether it is the caller's, and its members' rules. `myUnacked` counts the held incidents
+  that are unacked and the caller's (every incident until teams exist, #391 to #393, D12;
+  `Options.MyTeams` decides once they do).
+- **Live batches.** Per organisation, one read of the changed incidents (and of the CATCHUP
+  subscriptions' buffered ones), shared by its subscriptions. Per subscription each incident is
+  built from its R: open and different from the held row → `upsert`; held and now resolved for the
+  caller → its resolved row, once, and it leaves the held set (resolved rows reach the client only
+  so); resolved and never held → nothing (so a hidden member's activity on an incident resolved for
+  the caller never shows); held and now hidden → `remove`; a hidden member's change builds the same
+  row and sends nothing. A changed `myUnacked`
+  sends `incidents.counters`.
+- **Rule notices.** A `dash_alerting_rules` notice of a rule re-reads, as a live batch, every open
+  incident with a member of the rule (all pages) and every held incident listing it: a rule that
+  became readable adds the incidents it makes visible and its members to those already sent; one
+  that became unreadable removes the incidents it alone made visible. A grant that changes
+  readability without a rule notice must emit one, or resync (#391 to #393).
+- **Resync.** A dropped LISTEN, or over 100 000 buffered incidents, resyncs the subscription: a
+  fresh snapshot with `reset: true`. A failed batch read is retried after 1 s; a policy or key
+  failure ends the subscription (`alerts.error` with the reason).
+
 ## Ack frames, resume and resync
 
 Each ack and unack takes the organisation's next seq in `alert_ack_seq` (the row stays locked to
@@ -187,7 +234,8 @@ resyncs every subscription when the LISTEN connection reopens or drops a notice 
 | Snapshot page reads | 8 per replica |
 | Queued per socket | 32 MiB of deltas and frames (4001) |
 | Writes | 10 s per frame |
-| Snapshots at once | 4 per replica |
+| Snapshots at once | 4 per replica (alert and incident subscriptions together) |
+| Incident snapshot | Any size: pages of 500 incidents, frames of 500 rows |
 
 A 100 000-instance snapshot streams as 200 frames. Its server time, the wall time from the first
 read to the last frame queued, has a 500 ms budget (T16 §7), enforced by the local gate
@@ -218,3 +266,8 @@ notice to its delta queued), `dash_alert_feed_resyncs_total{reason}` (`listen`, 
 `TestFeedTriggerCost`, `TestFeedRangeReads`, `TestFeedRangePlans` (`internal/store`); `e2e:ack-propagation`
 (`TestAckPropagation`, two replicas, 100 acks, p95 ≤ 1 s) and `itest:feed-old-binary`
 (`TestFeedOldBinary`, `make itest-old-binary`) (`cmd/pulsus-dash`).
+
+Incident subscriptions (#695, `itest:incident-feed`): `TestFeedIncidentRows`,
+`TestFeedIncidentAckWithinOneSecond`, `TestFeedIncidentBuffered`, `TestFeedIncidentSnapshotPaged`,
+`TestFeedIncidentRuleAccess`, `TestFeedIncidentHiddenChange` (`internal/alerting/feed`) and
+`TestNocQueueOneIncident` (`cmd/pulsus-dash`).

@@ -1045,6 +1045,38 @@ SELECT count(*) FROM incident_grouper_pending;
 SELECT number, status, severity, opened_at, resolved_at FROM incidents ORDER BY number DESC LIMIT 20;
 ```
 
+### Incident acks and resolves
+
+Since #695 incidents are acknowledged, unacknowledged and resolved through the
+[incident API](../server/incidents.md#the-incident-api) from any replica; each write is one short
+transaction with an audit event (`incident.ack`, `incident.unack`, `incident.resolve`) and an info
+log `incident write` (`op`, `incident`, `request_id`). The live feed's incident subscriptions get
+the change within a second.
+
+- **A resolve answers 503 `query_timeout`.** It waits at most 1 s for the grouper's visit in flight
+  (the state row); a longer visit (a large backlog, a slow disk) refuses it and writes nothing.
+  Retry; if it keeps happening, look at the grouper's lag and visit failures
+  ([incident grouping](#incident-grouping)).
+- **A resolved incident stays resolved.** A human resolve (`incidents.resolved_by` set) is never
+  re-entered: the database's resolve guard keeps its status, its resolve time and its members as
+  the resolve left them, whoever writes. An alert of it that fires again starts or joins another
+  incident.
+- **The roll (schema 33 leader on schema 34).** A previous release's grouper does not know the
+  human resolve: it may "reopen" such an incident within 15 minutes of the resolve. The guard drops
+  every write of that reopen to the incident and its members, so the incident stays resolved. The
+  residual: in that same visit the previous release may map the alert's instance
+  (`alert_instances.incident_id`) to the resolved incident and believe the alert joined it, and it
+  may try to join another alert to it (the guard skips the insert). Such an alert is in no incident
+  until its next onset; it still notifies by its rule (an `@incident` route places it in its rule's
+  fallback group). And a previous release's reopen of a grouper-resolved, acked incident keeps the
+  ack. Both end when the roll ends.
+
+```sql
+SELECT number, status, acked_at, acked_by, unacked_at, resolved_at, resolved_by FROM incidents
+  ORDER BY number DESC LIMIT 20;
+SELECT at, action, resource_id, diff FROM audit_events WHERE resource_kind = 'incident' ORDER BY at DESC LIMIT 20;
+```
+
 ### Incident routing
 
 A policy node with `groupBy: ["@incident"]` pages once per incident and receiver (#694,

@@ -67,6 +67,8 @@ type Service struct {
 	// hook told each state-at statement that reads rule rows and its rule ids.
 	stateAtCap  int
 	stateAtHook func(stmt string, rules []uuid.UUID)
+	// incidentPage is the incident snapshot's page size (0: incidentPageSize; #695).
+	incidentPage int
 }
 
 var _ core.AlertHistory = (*Service)(nil)
@@ -148,7 +150,8 @@ func classify(ctx context.Context, err error) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, core.ErrNotFound), errors.Is(err, core.ErrScopeDenied), errors.Is(err, core.ErrCursorInvalid),
-		errors.Is(err, core.ErrAckNotActive), errors.Is(err, core.ErrStateAtTooBroad), errors.As(err, &sr), errors.As(err, &si):
+		errors.Is(err, core.ErrAckNotActive), errors.Is(err, core.ErrStateAtTooBroad), errors.As(err, &sr), errors.As(err, &si),
+		errors.Is(err, core.ErrIncidentNotOpen), errors.Is(err, core.ErrIncidentPartialRead):
 		return err
 	case errors.As(err, &hu):
 		return hu
@@ -297,6 +300,9 @@ func buildInstance(r store.InstanceRecord, id string, labels map[string]string, 
 	if alertcore.EffectiveAck(r.State, r.Flags, r.AckedEpisode, r.Episode) {
 		out.Flags = flagNames(r.Flags)
 		out.AckedBy, out.AckedAt = r.AckedBy, r.AckedAt
+	}
+	if r.IncidentNumber != nil {
+		out.Incident = core.IncidentID(*r.IncidentNumber)
 	}
 	return out
 }

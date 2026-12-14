@@ -109,6 +109,10 @@ func appendFeedRow(b []byte, i core.AlertInstance) []byte {
 		}
 		b = append(b, '}')
 	}
+	if i.Incident != "" {
+		b = append(b, `,"incident":`...)
+		b = appendJSONString(b, i.Incident)
+	}
 	return append(b, '}')
 }
 

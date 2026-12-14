@@ -168,7 +168,10 @@ func (q *Queries) DeleteAckLogThrough(ctx context.Context, arg DeleteAckLogThrou
 const feedInstancesByKeys = `-- name: FeedInstancesByKeys :many
 SELECT r.uid, i.rule_id, i.labels_hash, i.labels::text AS labels, i.is_placeholder, i.state, i.state_since, i.active_at, i.fired_at,
        i.resolved_at, i.last_eval_at, i.last_value, i.flags, coalesce(i.eval_state->>'data', '')::text AS data, i.entity_id,
-       i.acked_by, i.acked_at, i.episode, i.acked_episode
+       i.acked_by, i.acked_at, i.episode, i.acked_episode,
+       coalesce((SELECT n.number FROM incident_alerts ia JOIN incidents n ON n.org_id = ia.org_id AND n.id = ia.incident_id
+        WHERE ia.org_id = i.org_id AND ia.rule_id = i.rule_id AND ia.labels_hash = i.labels_hash AND ia.active
+        ORDER BY ia.joined_at DESC LIMIT 1), 0)::bigint AS incident_number
 FROM alert_instances i
 JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
 JOIN ROWS FROM (unnest($1::uuid[]), unnest($2::bytea[])) AS u(rule_id, labels_hash)
@@ -183,25 +186,26 @@ type FeedInstancesByKeysParams struct {
 }
 
 type FeedInstancesByKeysRow struct {
-	Uid           string
-	RuleID        pgtype.UUID
-	LabelsHash    []byte
-	Labels        string
-	IsPlaceholder bool
-	State         string
-	StateSince    pgtype.Timestamptz
-	ActiveAt      pgtype.Timestamptz
-	FiredAt       pgtype.Timestamptz
-	ResolvedAt    pgtype.Timestamptz
-	LastEvalAt    pgtype.Timestamptz
-	LastValue     pgtype.Float8
-	Flags         int16
-	Data          string
-	EntityID      pgtype.UUID
-	AckedBy       pgtype.UUID
-	AckedAt       pgtype.Timestamptz
-	Episode       int64
-	AckedEpisode  pgtype.Int8
+	Uid            string
+	RuleID         pgtype.UUID
+	LabelsHash     []byte
+	Labels         string
+	IsPlaceholder  bool
+	State          string
+	StateSince     pgtype.Timestamptz
+	ActiveAt       pgtype.Timestamptz
+	FiredAt        pgtype.Timestamptz
+	ResolvedAt     pgtype.Timestamptz
+	LastEvalAt     pgtype.Timestamptz
+	LastValue      pgtype.Float8
+	Flags          int16
+	Data           string
+	EntityID       pgtype.UUID
+	AckedBy        pgtype.UUID
+	AckedAt        pgtype.Timestamptz
+	Episode        int64
+	AckedEpisode   pgtype.Int8
+	IncidentNumber int64
 }
 
 // FeedInstancesByKeys is InstancesByKeys with the labels: the feed's re-read of changed keys.
@@ -234,6 +238,7 @@ func (q *Queries) FeedInstancesByKeys(ctx context.Context, arg FeedInstancesByKe
 			&i.AckedAt,
 			&i.Episode,
 			&i.AckedEpisode,
+			&i.IncidentNumber,
 		); err != nil {
 			return nil, err
 		}
@@ -246,9 +251,13 @@ func (q *Queries) FeedInstancesByKeys(ctx context.Context, arg FeedInstancesByKe
 }
 
 const feedLiveInstances = `-- name: FeedLiveInstances :many
+
 SELECT r.uid, i.rule_id, i.labels_hash, i.labels::text AS labels, i.is_placeholder, i.state, i.state_since, i.active_at, i.fired_at,
        i.resolved_at, i.last_eval_at, i.last_value, i.flags, coalesce(i.eval_state->>'data', '')::text AS data, i.entity_id,
-       i.acked_by, i.acked_at, i.episode, i.acked_episode
+       i.acked_by, i.acked_at, i.episode, i.acked_episode,
+       coalesce((SELECT n.number FROM incident_alerts ia JOIN incidents n ON n.org_id = ia.org_id AND n.id = ia.incident_id
+        WHERE ia.org_id = i.org_id AND ia.rule_id = i.rule_id AND ia.labels_hash = i.labels_hash AND ia.active
+        ORDER BY ia.joined_at DESC LIMIT 1), 0)::bigint AS incident_number
 FROM alert_instances i
 JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
 WHERE i.org_id = $1 AND i.state <> 'normal'
@@ -267,27 +276,30 @@ type FeedLiveInstancesParams struct {
 }
 
 type FeedLiveInstancesRow struct {
-	Uid           string
-	RuleID        pgtype.UUID
-	LabelsHash    []byte
-	Labels        string
-	IsPlaceholder bool
-	State         string
-	StateSince    pgtype.Timestamptz
-	ActiveAt      pgtype.Timestamptz
-	FiredAt       pgtype.Timestamptz
-	ResolvedAt    pgtype.Timestamptz
-	LastEvalAt    pgtype.Timestamptz
-	LastValue     pgtype.Float8
-	Flags         int16
-	Data          string
-	EntityID      pgtype.UUID
-	AckedBy       pgtype.UUID
-	AckedAt       pgtype.Timestamptz
-	Episode       int64
-	AckedEpisode  pgtype.Int8
+	Uid            string
+	RuleID         pgtype.UUID
+	LabelsHash     []byte
+	Labels         string
+	IsPlaceholder  bool
+	State          string
+	StateSince     pgtype.Timestamptz
+	ActiveAt       pgtype.Timestamptz
+	FiredAt        pgtype.Timestamptz
+	ResolvedAt     pgtype.Timestamptz
+	LastEvalAt     pgtype.Timestamptz
+	LastValue      pgtype.Float8
+	Flags          int16
+	Data           string
+	EntityID       pgtype.UUID
+	AckedBy        pgtype.UUID
+	AckedAt        pgtype.Timestamptz
+	Episode        int64
+	AckedEpisode   pgtype.Int8
+	IncidentNumber int64
 }
 
+// The feed reads name each instance's incident (#695): the number of its active membership,
+// newest joined (0: none), by the follow-up index incident_alerts_member_active.
 // FeedLiveInstances is one page of a snapshot: the live instances (state other than normal, the
 // partial index alert_instances_active) of the given live rules (every live rule when rule_ids is
 // empty), keyset on (rule_id, labels_hash).
@@ -326,6 +338,7 @@ func (q *Queries) FeedLiveInstances(ctx context.Context, arg FeedLiveInstancesPa
 			&i.AckedAt,
 			&i.Episode,
 			&i.AckedEpisode,
+			&i.IncidentNumber,
 		); err != nil {
 			return nil, err
 		}
@@ -340,7 +353,10 @@ func (q *Queries) FeedLiveInstances(ctx context.Context, arg FeedLiveInstancesPa
 const feedLiveRange = `-- name: FeedLiveRange :many
 SELECT r.uid, i.rule_id, i.labels_hash, i.labels::text AS labels, i.is_placeholder, i.state, i.state_since, i.active_at, i.fired_at,
        i.resolved_at, i.last_eval_at, i.last_value, i.flags, coalesce(i.eval_state->>'data', '')::text AS data, i.entity_id,
-       i.acked_by, i.acked_at, i.episode, i.acked_episode
+       i.acked_by, i.acked_at, i.episode, i.acked_episode,
+       coalesce((SELECT n.number FROM incident_alerts ia JOIN incidents n ON n.org_id = ia.org_id AND n.id = ia.incident_id
+        WHERE ia.org_id = i.org_id AND ia.rule_id = i.rule_id AND ia.labels_hash = i.labels_hash AND ia.active
+        ORDER BY ia.joined_at DESC LIMIT 1), 0)::bigint AS incident_number
 FROM alert_instances i
 JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id AND r.deleted_at IS NULL
 WHERE i.org_id = $1 AND i.state <> 'normal'
@@ -362,25 +378,26 @@ type FeedLiveRangeParams struct {
 }
 
 type FeedLiveRangeRow struct {
-	Uid           string
-	RuleID        pgtype.UUID
-	LabelsHash    []byte
-	Labels        string
-	IsPlaceholder bool
-	State         string
-	StateSince    pgtype.Timestamptz
-	ActiveAt      pgtype.Timestamptz
-	FiredAt       pgtype.Timestamptz
-	ResolvedAt    pgtype.Timestamptz
-	LastEvalAt    pgtype.Timestamptz
-	LastValue     pgtype.Float8
-	Flags         int16
-	Data          string
-	EntityID      pgtype.UUID
-	AckedBy       pgtype.UUID
-	AckedAt       pgtype.Timestamptz
-	Episode       int64
-	AckedEpisode  pgtype.Int8
+	Uid            string
+	RuleID         pgtype.UUID
+	LabelsHash     []byte
+	Labels         string
+	IsPlaceholder  bool
+	State          string
+	StateSince     pgtype.Timestamptz
+	ActiveAt       pgtype.Timestamptz
+	FiredAt        pgtype.Timestamptz
+	ResolvedAt     pgtype.Timestamptz
+	LastEvalAt     pgtype.Timestamptz
+	LastValue      pgtype.Float8
+	Flags          int16
+	Data           string
+	EntityID       pgtype.UUID
+	AckedBy        pgtype.UUID
+	AckedAt        pgtype.Timestamptz
+	Episode        int64
+	AckedEpisode   pgtype.Int8
+	IncidentNumber int64
 }
 
 // FeedLiveRange is one page of a closed span (after, to] of a snapshot (#670): FeedLiveInstances
@@ -423,6 +440,7 @@ func (q *Queries) FeedLiveRange(ctx context.Context, arg FeedLiveRangeParams) ([
 			&i.AckedAt,
 			&i.Episode,
 			&i.AckedEpisode,
+			&i.IncidentNumber,
 		); err != nil {
 			return nil, err
 		}
