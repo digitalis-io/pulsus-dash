@@ -11,7 +11,8 @@ import {
   type ExplorePrefill,
   type RuleDraft,
 } from '../../alerts/draft';
-import { checkRuleSpec } from '../../alerts/spec';
+import { checkRuleSpec, type AlertRuleSpec } from '../../alerts/spec';
+import { canonicalJson } from '../../boards/spec';
 import type { FieldError } from '../../api/types';
 
 /** What a create or a pin hands the next page in navigation state. */
@@ -54,4 +55,9 @@ export function ownerTeamStored(): string {
   } catch {
     return '';
   }
+}
+
+/** Whether two specs differ in nothing but their links (review r3 #2). */
+export function sameButLinks(a: AlertRuleSpec, b: AlertRuleSpec): boolean {
+  return canonicalJson({ ...a, links: [] }) === canonicalJson({ ...b, links: [] });
 }

@@ -17,7 +17,7 @@
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
-import { Link, useBlocker, useLocation, useNavigate } from 'react-router';
+import { useBlocker, useLocation, useNavigate } from 'react-router';
 import {
   draftFromExplore,
   draftFromSpec,
@@ -57,7 +57,6 @@ import { usePageTitle } from '../../shell/PageTitle';
 import { useShellRoute } from '../../shell/useShellRoute';
 import { useTimeContext } from '../../state/useTimeContext';
 import { useIsLeaving } from '../../state/useLeaving';
-import { isApplePlatform } from '../../theme/platform';
 import pages from '../pages.module.css';
 import styles from './Alerts.module.css';
 import { ConditionBuilder } from './ConditionBuilder';
@@ -78,11 +77,12 @@ import {
   RuleYamlCard,
 } from './RuleSideCards';
 import { SeriesMatcher } from './SeriesMatcher';
-import { RuleEditorHead } from './RuleEditorHead';
+import { RuleEditorFooter, RuleEditorHead } from './RuleEditorHead';
 import {
   clientChecks,
   navState,
   ownerTeamStored,
+  sameButLinks,
   textsOf,
   type EditorNavState,
   type Uncertain,
@@ -250,6 +250,13 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
   useEffect(() => {
     draftRef.current = draft;
   }, [draft]);
+  // The base and head as last rendered: a read that lands later reconciles against them (review r3).
+  const baseRef = useRef(base);
+  const headRef = useRef(head);
+  useEffect(() => {
+    baseRef.current = base;
+    headRef.current = head;
+  });
   const update = useCallback((patch: Partial<RuleDraft>) => {
     if (lockedRef.current) return;
     if (patch.title !== undefined && titleLockedRef.current) return;
@@ -354,21 +361,28 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
     }
   };
   /**
-   * The read that resolves an unresolved pin (review r1 #1) as the head. Editing is open while the
-   * pin is unresolved (review r2 #1): a clean draft takes the whole head; a dirty one keeps every
-   * edit and takes only the head's links (draft and base alike, so they add no change of their
-   * own), while the head brings the version and ETag a save is checked against (409 → the
-   * conflict dialog).
+   * The read that resolves an unresolved pin (review r1 #1), against the draft as it is when the
+   * read answers (review r3 #1; editing is open meanwhile). A clean draft takes the whole head. A
+   * dirty one keeps every edit and takes the head's links (draft and base alike, so they add no
+   * change of their own); then, when nothing but the links changed on the server (the lost pin),
+   * it takes the head's version and ETag too. When anything else changed (someone else saved), it
+   * keeps its version and ETag and only shows the new links, so Save meets their change as a 409
+   * and the conflict dialog, and nothing is overwritten (review r3 #2).
    */
   const reconcile = (r: AlertRule): void => {
-    if (!dirty) {
+    const h = headRef.current;
+    if (!isDirty(draftRef.current, baseRef.current)) {
       accept(r, true);
       return;
     }
-    accept(r, false);
     const links = r.spec.links ?? [];
     setDraft((d) => ({ ...d, links }));
     setBase((b) => ({ ...b, links }));
+    if (h === null || sameButLinks(h.spec, r.spec)) {
+      accept(r, false);
+      return;
+    }
+    setHead({ ...h, spec: { ...h.spec, links }, linkStatus: r.linkStatus });
   };
   // An unresolved pin (review r1 #1): a read of the rule that answers after the pin's (a refetch of
   // its query) becomes the head and resolves it.
@@ -698,7 +712,6 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
             ? ta('alerts.boards.saveFirst')
             : null;
   const notes = managedRefused && managed !== null ? [managed.text] : [];
-  const mod = isApplePlatform(navigator) ? '⌘' : 'Ctrl';
 
   return (
     <div ref={root} className={cx(styles['editor'])} data-rule-editor="">
@@ -885,42 +898,25 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
           )}
         </div>
       </div>
-      <footer className={cx(styles['footer'])} data-rule-footer="">
-        <p className={cx(styles['footerMessage'])} role="status">
-          {message ??
-            (locked
-              ? ta('alerts.editor.locked')
-              : saving
-                ? ta('alerts.editor.saving')
-                : head === null
-                  ? ta('alerts.editor.draftNew')
-                  : dirty
-                    ? ta('alerts.editor.draftDirty')
-                    : ta('alerts.editor.draftClean', { n: head.version }))}
-        </p>
-        <Link to={rulesPath} className={cx(styles['secondaryLink'])}>
-          {ta('alerts.editor.cancel')}
-        </Link>
-        {head === null && (
-          <Button
-            isDisabled={saving || uncertain !== null || managed !== null}
-            onPress={savePaused}
-          >
-            {ta('alerts.editor.savePaused')}
-          </Button>
-        )}
-        <Button
-          variant="primary"
-          isDisabled={saving || uncertain !== null || managed !== null}
-          onPress={save}
-          aria-keyshortcuts={isApplePlatform(navigator) ? 'Meta+S' : 'Control+S'}
-        >
-          {ta('alerts.editor.save')}
-          <kbd className={cx(styles['kbd'])} aria-hidden="true">
-            {ta('alerts.editor.saveHint', { mod })}
-          </kbd>
-        </Button>
-      </footer>
+      <RuleEditorFooter
+        status={
+          message ??
+          (locked
+            ? ta('alerts.editor.locked')
+            : saving
+              ? ta('alerts.editor.saving')
+              : head === null
+                ? ta('alerts.editor.draftNew')
+                : dirty
+                  ? ta('alerts.editor.draftDirty')
+                  : ta('alerts.editor.draftClean', { n: head.version }))
+        }
+        rulesPath={rulesPath}
+        isNew={head === null}
+        saveOff={saving || uncertain !== null || managed !== null}
+        onSave={save}
+        onSavePaused={savePaused}
+      />
       <div className={cx(styles['srOnly'])} aria-live="polite">
         {announcer.text}
       </div>

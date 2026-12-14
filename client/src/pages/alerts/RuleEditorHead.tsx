@@ -1,16 +1,20 @@
 /**
- * The rule editor's header row (#528 §4, #627 §4.2): the link chip, the version, the Paused chip
- * of a paused rule (`StateEncoding.unknown`, as the Rules list shows it) and the ⋯ menu of a saved
- * rule with Pause rule or Resume rule and Delete rule….
+ * The rule editor's header row and footer (#528 §4, #627 §4.2). The header: the link chip, the
+ * version, the Paused chip of a paused rule (`StateEncoding.unknown`, as the Rules list shows it)
+ * and the ⋯ menu of a saved rule with Pause rule or Resume rule and Delete rule…. The sticky
+ * footer: the draft's status, Cancel, Save paused (a new rule) and Save rule (Mod+S).
  */
 import type { JSX } from 'react';
 import { MenuTrigger } from 'react-aria-components';
+import { Link, type To } from 'react-router';
 import { ta } from '../../alerts/t';
 import type { AlertRule } from '../../api/types';
+import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { IconButton } from '../../kit/IconButton';
 import { Menu, MenuItem } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
+import { isApplePlatform } from '../../theme/platform';
 import { StateEncoding } from '../../theme/stateEncoding';
 import styles from './Alerts.module.css';
 import { LinkChip } from './RulesPage';
@@ -65,5 +69,44 @@ export function RuleEditorHead(p: {
         </MenuTrigger>
       )}
     </div>
+  );
+}
+
+export function RuleEditorFooter(p: {
+  /** What the footer says of the draft. */
+  readonly status: string;
+  readonly rulesPath: To;
+  /** A new rule: Save paused shows. */
+  readonly isNew: boolean;
+  readonly saveOff: boolean;
+  readonly onSave: () => void;
+  readonly onSavePaused: () => void;
+}): JSX.Element {
+  const apple = isApplePlatform(navigator);
+  return (
+    <footer className={cx(styles['footer'])} data-rule-footer="">
+      <p className={cx(styles['footerMessage'])} role="status">
+        {p.status}
+      </p>
+      <Link to={p.rulesPath} className={cx(styles['secondaryLink'])}>
+        {ta('alerts.editor.cancel')}
+      </Link>
+      {p.isNew && (
+        <Button isDisabled={p.saveOff} onPress={p.onSavePaused}>
+          {ta('alerts.editor.savePaused')}
+        </Button>
+      )}
+      <Button
+        variant="primary"
+        isDisabled={p.saveOff}
+        onPress={p.onSave}
+        aria-keyshortcuts={apple ? 'Meta+S' : 'Control+S'}
+      >
+        {ta('alerts.editor.save')}
+        <kbd className={cx(styles['kbd'])} aria-hidden="true">
+          {ta('alerts.editor.saveHint', { mod: apple ? '⌘' : 'Ctrl' })}
+        </kbd>
+      </Button>
+    </footer>
   );
 }

@@ -40,7 +40,7 @@ threshold lines) in [T27](../../designs/technical/T27-time-series-style-axes-and
 | `src/data/decode.ts` | `decodeRulePreview` |
 | `src/state/useRuleListParams.ts` | the Rules room's URL keys (`q`, `link`, `board`, `team`, `folder`, `kind`, `severity`, `state`); `RULE_STATES`, `RULE_KINDS`, `RULE_SEVERITIES`, `RULE_LIST_KEYS`, `NO_RULE_FILTER` |
 | `src/state/useLeaving.ts` | `isLeaving(router, path)`, `useIsLeaving()`, `stillOn(router, key)`: the data router (provided by `App`), read live, has left `path` or is on its way elsewhere |
-| `src/pages/alerts/` | `RulesPage` (with `LinkCell`), `FilterCombo` (#529), `RuleEditorPage`, `RuleQueriesField`, `ConditionBuilder`, `BurnWindowsField` (#684), `RulePreview`, `RuleBacktest`, `RuleEditorHead` and `linkIntents.ts` (#627), `RuleSideCards` (with `RuleYamlCard`, #672), `PinDialog`, `ManagedBadge` (#672), `ImportDialog` and `ImportDialog.module.css` (#682), `RuleConflict` (conflict, outcome unknown, delete, leave guard), `ErrorSummary`, `Alerts.module.css` |
+| `src/pages/alerts/` | `RulesPage` (with `LinkCell`), `FilterCombo` (#529), `RuleEditorPage`, `RuleQueriesField`, `ConditionBuilder`, `BurnWindowsField` (#684), `RulePreview`, `RuleBacktest`, `RuleEditorHead` (header and footer) and `linkIntents.ts` (#627), `RuleSideCards` (with `RuleYamlCard`, #672), `PinDialog`, `ManagedBadge` (#672), `ImportDialog` and `ImportDialog.module.css` (#682), `RuleConflict` (conflict, outcome unknown, delete, leave guard), `ErrorSummary`, `Alerts.module.css` |
 | `src/i18n/messages.alerts.ts`, `src/alerts/t.ts` | the `alerts.*` strings and `ta()`, their own catalogue so they load with the alerts route chunks (the sidebar's and Explore's few are in `messages.en-GB.ts`) |
 
 ## Routes
@@ -494,9 +494,12 @@ fails too, the pin is unresolved (`LinkNotice.checking`): the card says "Checkin
 **Read the rule again** (a read only, never the pin), Pin, Detach and Detach all are disabled with
 the same reason, and the first read that answers, the button's or a refetch of the rule's query
 after the pin (`dataUpdatedAt` past its time), becomes the head and resolves it. Editing stays
-open meanwhile: a clean draft takes the whole head, a dirty one keeps its edits and takes only the
-head's links (into the draft and its base), with the head's version and ETag, so a save is checked
-against that head and a real conflict opens the conflict dialog.
+open meanwhile, so the read is reconciled against the draft as it is when the read answers: a
+clean draft takes the whole head; a dirty one keeps its edits and takes the head's links (into the
+draft and its base). If nothing but the links changed on the server (the lost pin), it also takes
+the head's version and ETag; if anything else changed (`sameButLinks` false: someone else saved),
+it keeps its own version and ETag and only shows the new links, so Save meets their change as a
+409 and opens the conflict dialog instead of overwriting it.
 
 **Stub.** `StubApi` keeps `paused` on the rule (the ETag moves on a pause or resume, the version
 does not; a paused rule's list state is `paused`), binds the paused flag into a create key's hash,
