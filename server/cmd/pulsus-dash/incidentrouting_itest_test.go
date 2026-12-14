@@ -379,23 +379,37 @@ func frontierLifecycle(t *testing.T, c storetest.Cluster, variant string) {
 		t.Errorf("R2 fired at %v, below the frontier %v persisted before it (late)", at, f0)
 	}
 	waitUntil(t, time.Minute, "R2 grouped", func() bool {
-		return storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM incident_alerts WHERE rule_id = $1", r2) > 0
+		return storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM incident_alerts WHERE rule_id = $1 AND active", r2) > 0
 	})
+	// The incident each is active in (after a recovery R1 is also a resolved member of the one the
+	// recovery cut).
 	inc := func(rule uuid.UUID) string {
-		return storetest.QueryString(t, p.db.SuperURL, `SELECT incident_id::text FROM incident_alerts WHERE rule_id = $1 ORDER BY joined_at DESC LIMIT 1`, rule)
+		return storetest.QueryString(t, p.db.SuperURL, `SELECT coalesce((SELECT incident_id::text FROM incident_alerts WHERE rule_id = $1 AND active
+			ORDER BY joined_at DESC LIMIT 1), '')`, rule)
 	}
 	r1 := uuid.MustParse(storetest.QueryString(t, p.db.SuperURL, "SELECT id::text FROM alert_rules WHERE title = 'r1'"))
-	if inc(r2) != inc(r1) {
-		t.Errorf("R2 in incident %s, R1 in %s; want one incident", inc(r2), inc(r1))
+	if inc(r2) == "" || inc(r2) != inc(r1) {
+		t.Fatalf("R2 in incident %q, R1 in %q; want one incident", inc(r2), inc(r1))
 	}
-	waitUntil(t, time.Minute, "R2's episode", func() bool {
-		return storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM notify_alerts WHERE rule_id = $1", r2) > 0
+	key := policy.IncidentKey("hook", uuid.MustParse(inc(r2)))
+	firsts := func() int64 {
+		return storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM nflog WHERE group_key = $1 AND reason = 'first'", key)
+	}
+	waitUntil(t, 2*time.Minute, "R2 in its incident's group and the group's first page", func() bool {
+		return storetest.QueryInt(t, p.db.SuperURL, `SELECT count(*) FROM notify_alerts a JOIN notify_groups g ON g.org_id = a.org_id
+			AND g.group_hash = a.group_hash WHERE a.rule_id = $1 AND g.group_key = $2`, r2, key) > 0 && firsts() > 0
 	})
-	if n := storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM notify_groups WHERE group_key LIKE '%|@incident=%'"); n != 1 {
-		t.Errorf("%d incident groups, want 1", n)
+	time.Sleep(15 * time.Second)
+	if n := firsts(); n != 1 {
+		t.Errorf("%d first pages in the incident's group, want 1 (nflog: %s)", n,
+			storetest.QueryString(t, p.db.SuperURL, "SELECT coalesce(string_agg(group_key || ' ' || reason, '; ' ORDER BY sent_at), '') FROM nflog"))
 	}
-	if n := storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM nflog WHERE reason = 'first'"); n != 1 {
-		t.Errorf("%d first pages, want 1", n)
+	// After a recovery the incident the recovery cut keeps the group R1's episode was placed in
+	// (sticky, ADR-0077 §3): one group per incident.
+	if variant != "recovery" {
+		if n := storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM notify_groups WHERE group_key LIKE '%|@incident=%'"); n != 1 {
+			t.Errorf("%d incident groups, want 1", n)
+		}
 	}
 }
 
