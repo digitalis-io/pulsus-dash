@@ -126,7 +126,8 @@ var fixtures = map[string]rlsFixture{
 
 // insertOrder respects foreign keys.
 var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "board_versions", "audit_events", "audit_chain_heads", "stars", "recent_views", "annotations", "alert_rules", "alert_rule_versions", "alert_rule_links",
-	"alert_rule_idempotency", "alert_rule_batch_idempotency", "alert_instances", "alert_transitions", "alert_events", "rule_eval_stats", "data_keys", "secrets", "contact_points", "delivery_jobs",
+	"alert_rule_idempotency", "alert_rule_batch_idempotency", "alert_instances", "alert_transitions", "alert_transition_carries", "alert_replay_coverage",
+	"alert_replay_hours", "alert_events", "rule_eval_stats", "data_keys", "secrets", "contact_points", "delivery_jobs",
 	"notification_deliveries", "redaction_policies", "notify_route_state", "dispatch_state", "notify_groups", "notify_alerts", "nflog_lineages", "nflog", "rule_pause_spans",
 	"notification_job_log", "alert_notifications",
 	"pipeline_alerts", "pipeline_notify_state", "pipeline_lanes", "pipeline_member_sent", "pipeline_integration_health", "pipeline_integration_outcomes",

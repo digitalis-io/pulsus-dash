@@ -45,16 +45,6 @@ func transitionID(org core.OrgID, rule uuid.UUID, lh [8]byte, from, to alertcore
 	return u
 }
 
-// placeholderHash is the labels_hash of a rule's placeholder instance: the first 8 bytes of
-// SHA-256("placeholder\x00" ‖ rule id). It is domain-separated from every series key (xxh3 of the
-// labels), so a series without labels is never the placeholder.
-func placeholderHash(rule uuid.UUID) [8]byte {
-	h := sha256.Sum256(append([]byte("placeholder\x00"), rule[:]...))
-	var out [8]byte
-	copy(out[:], h[:8])
-	return out
-}
-
 // eventBody is the outbox body, version 1 (the dispatcher's input, #572).
 type eventBody struct {
 	V           int               `json:"v"`
@@ -91,7 +81,20 @@ func marshalBody(r *Rule, placeholder bool, labels map[string]string, rec alertc
 		T: tick.UTC().Format("2006-01-02T15:04:05.000Z"), Value: finite(value), Severity: string(r.Core.Severity), Notify: r.Notify})
 }
 
-// carryID is the deterministic id of a carry row (#666 §4.1): not yet implemented.
+// carryID is the deterministic id of a carry row (#666 §4.1): the first 16 bytes of SHA-256 of
+// "c1" ‖ org ‖ rule ‖ labels_hash ‖ tick (unix ms, big-endian), as a UUIDv8. A re-run of the tick
+// inserts nothing.
 func carryID(org core.OrgID, rule uuid.UUID, lh [8]byte, tickMs int64) uuid.UUID {
-	return uuid.Nil
+	b := make([]byte, 0, 2+16+16+8+8)
+	b = append(b, "c1"...)
+	b = append(b, org[:]...)
+	b = append(b, rule[:]...)
+	b = append(b, lh[:]...)
+	b = binary.BigEndian.AppendUint64(b, uint64(tickMs)) //nolint:gosec // the bit pattern of the ms
+	h := sha256.Sum256(b)
+	var u uuid.UUID
+	copy(u[:], h[:16])
+	u[6] = u[6]&0x0f | 0x80
+	u[8] = u[8]&0x3f | 0x80
+	return u
 }

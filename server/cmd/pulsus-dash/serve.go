@@ -345,6 +345,11 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		} else {
 			logger.InfoContext(ctx, "ack log pruned", "deleted", n)
 		}
+		if n, err := feed.PruneReplayHours(ctx, db); err != nil {
+			logger.ErrorContext(ctx, "alerting_replay_hours_prune_failed", "error", err.Error())
+		} else {
+			logger.InfoContext(ctx, "replay hours pruned", "deleted", n)
+		}
 		pruneAll(ctx, jobs, disp, ret, logger)
 	}
 	go func() {

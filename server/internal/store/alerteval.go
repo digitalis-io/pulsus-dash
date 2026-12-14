@@ -67,7 +67,8 @@ func (t *OrgTx) RuleEvalMarks(ctx context.Context, ids []uuid.UUID) (map[uuid.UU
 
 // instancesSQL streams the evaluator's columns of the organisation's instances: of the rules $3
 // when $2, else all. It is not a sqlc statement: sqlc's :many would hold every row in memory.
-const instancesSQL = `SELECT rule_id, labels_hash, is_placeholder, labels, series_labels, eval_state, history_since, idle_since
+const instancesSQL = `SELECT rule_id, labels_hash, is_placeholder, labels, series_labels, eval_state, history_since, idle_since,
+  coalesce(history_version, 0), carry_since
 FROM alert_instances WHERE org_id = $1 AND (NOT $2::boolean OR rule_id = ANY($3::uuid[]))`
 
 // Instances streams the instances of the given rules (nil: all) to fn, which may stop the read by
@@ -82,12 +83,17 @@ func (t *OrgTx) Instances(ctx context.Context, ids []uuid.UUID, fn func(core.Ins
 		var rule pgtype.UUID
 		var lh, labels, series, state []byte
 		var placeholder bool
-		var since, idle pgtype.Timestamptz
-		if err := rows.Scan(&rule, &lh, &placeholder, &labels, &series, &state, &since, &idle); err != nil {
+		var since, idle, carry pgtype.Timestamptz
+		var hv int64
+		if err := rows.Scan(&rule, &lh, &placeholder, &labels, &series, &state, &since, &idle, &hv, &carry); err != nil {
 			return fmt.Errorf("store: instances: %w", err)
 		}
 		r := core.InstanceRow{Rule: uuid.UUID(rule.Bytes), Placeholder: placeholder, Labels: labels, SeriesLabels: series,
-			EvalState: state, HistorySince: since.Time}
+			EvalState: state, HistorySince: since.Time, HistoryVersion: hv}
+		if carry.Valid {
+			at := carry.Time
+			r.CarrySince = &at
+		}
 		copy(r.LabelsHash[:], lh)
 		if idle.Valid {
 			at := idle.Time
@@ -103,7 +109,10 @@ func (t *OrgTx) Instances(ctx context.Context, ids []uuid.UUID, fn func(core.Ins
 	return nil
 }
 
-// WriteEvalBatch writes one chunk of rule ticks in the caller's fenced transaction (T16-007). It
+// WriteEvalBatch writes one chunk of rule ticks in the caller's fenced transaction (T16-007): the
+// marks, the instances, the transitions, the carries (after the instances: each copies the ack of
+// the row the upsert locked, #666), the events, the stats and the replay hours of the marks that
+// moved. It
 // moves the marks first, each only forward and only while its rule's evaluation epoch is still the
 // one its tick read (#682), and writes the other rows only for the rules whose mark moved, so a
 // batch committed twice writes nothing the second time and a tick that began before a restore
@@ -157,10 +166,16 @@ func (t *OrgTx) WriteEvalBatch(ctx context.Context, b core.EvalBatch) (deleted [
 	if err := t.insertTransitions(ctx, b, in); err != nil {
 		return nil, nil, nil, err
 	}
+	if err := t.insertCarries(ctx, b, in); err != nil {
+		return nil, nil, nil, err
+	}
 	if events, err = t.insertEvents(ctx, b, in); err != nil {
 		return nil, nil, nil, err
 	}
 	if err := t.upsertStats(ctx, b, in); err != nil {
+		return nil, nil, nil, err
+	}
+	if err := t.recordReplayHours(ctx, b, in); err != nil {
 		return nil, nil, nil, err
 	}
 	return deleted, events, stale, nil
@@ -198,6 +213,8 @@ func (t *OrgTx) upsertInstances(ctx context.Context, b core.EvalBatch, in map[uu
 		p.EvalStates = append(p.EvalStates, string(u.EvalState))
 		p.HistorySinces = append(p.HistorySinces, stamp(u.HistorySince))
 		p.IdleSinces = append(p.IdleSinces, nullStamp(u.IdleSince))
+		p.HistoryVersions = append(p.HistoryVersions, u.HistoryVersion)
+		p.CarrySinces = append(p.CarrySinces, nullStamp(u.CarrySince))
 	}
 	if len(p.RuleIds) == 0 {
 		return nil
@@ -262,12 +279,67 @@ func (t *OrgTx) insertTransitions(ctx context.Context, b core.EvalBatch, in map[
 		p.Bindings = append(p.Bindings, pgUUID(r.Binding))
 		p.Labels = append(p.Labels, string(r.Labels))
 		p.DataStatuses = append(p.DataStatuses, r.DataStatus)
+		p.StateSinces = append(p.StateSinces, nullStamp(r.StateSince))
+		p.FiredAts = append(p.FiredAts, nullStamp(r.FiredAt))
+		p.ResolvedAts = append(p.ResolvedAts, nullStamp(r.ResolvedAt))
 	}
 	if len(p.Ats) == 0 {
 		return nil
 	}
 	if err := t.q.InsertTransitions(ctx, p); err != nil {
 		return fmt.Errorf("store: insert transitions: %w", err)
+	}
+	return nil
+}
+
+func (t *OrgTx) insertCarries(ctx context.Context, b core.EvalBatch, in map[uuid.UUID]bool) error {
+	p := dbgen.InsertCarriesParams{Fencing: b.Fencing}
+	for _, c := range b.Carries {
+		if !in[c.Rule] {
+			continue
+		}
+		p.Ats = append(p.Ats, stamp(c.At))
+		p.Ids = append(p.Ids, pgUUID(c.ID))
+		p.RuleIds = append(p.RuleIds, pgUUID(c.Rule))
+		p.RuleVersions = append(p.RuleVersions, c.RuleVersion)
+		p.LabelsHashes = append(p.LabelsHashes, c.LabelsHash[:])
+		p.Reasons = append(p.Reasons, c.Reason)
+		p.States = append(p.States, c.State)
+		p.StateSinces = append(p.StateSinces, stamp(c.StateSince))
+		p.Flags = append(p.Flags, c.Flags)
+		p.DataStatuses = append(p.DataStatuses, c.DataStatus)
+		p.ActiveAts = append(p.ActiveAts, nullStamp(c.ActiveAt))
+		p.FiredAts = append(p.FiredAts, nullStamp(c.FiredAt))
+		p.ResolvedAts = append(p.ResolvedAts, nullStamp(c.ResolvedAt))
+		p.Severities = append(p.Severities, c.Severity)
+		p.Labels = append(p.Labels, jsonOr(c.Labels))
+		p.Bindings = append(p.Bindings, pgUUID(c.Binding))
+	}
+	if len(p.Ats) == 0 {
+		return nil
+	}
+	if err := t.q.InsertCarries(ctx, p); err != nil {
+		return fmt.Errorf("store: insert carries: %w", err)
+	}
+	return nil
+}
+
+// recordReplayHours records the batch's replay hours that a moved mark falls in (#666 §4.1).
+func (t *OrgTx) recordReplayHours(ctx context.Context, b core.EvalBatch, in map[uuid.UUID]bool) error {
+	var hours []pgtype.Timestamptz
+	for _, h := range b.ReplayHours {
+		for _, m := range b.Marks {
+			if in[m.Rule] && m.At.UTC().Truncate(time.Hour).Equal(h) {
+				hours = append(hours, stamp(h))
+				break
+			}
+		}
+	}
+	if len(hours) == 0 {
+		return nil
+	}
+	if err := t.q.RecordReplayHours(ctx, hours); err != nil {
+		return fmt.Errorf("store: record replay hours: %w", err)
 	}
 	return nil
 }

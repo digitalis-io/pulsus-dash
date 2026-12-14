@@ -742,6 +742,55 @@ func (q *Queries) LastInstanceNotification(ctx context.Context, arg LastInstance
 	return items, nil
 }
 
+const pruneReplayHours = `-- name: PruneReplayHours :execrows
+DELETE FROM alert_replay_hours WHERE org_id = $1 AND hour < pulsus_floor('alert_history') - interval '3 days'
+`
+
+// PruneReplayHours deletes the organisation's recorded hours older than its alert history floor
+// less 3 days (#666): no read reaches them. The coverage start is kept.
+func (q *Queries) PruneReplayHours(ctx context.Context, orgID pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, pruneReplayHours, orgID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const replayCoverage = `-- name: ReplayCoverage :one
+WITH h AS (
+  SELECT greatest(x.hour, $2::timestamptz) AS s, least(x.hour + interval '1 hour', $3::timestamptz) AS e
+  FROM alert_replay_hours x
+  WHERE x.org_id = $1 AND x.hour > $2::timestamptz - interval '1 hour' AND x.hour <= $3::timestamptz),
+g AS (
+  SELECT h.s - lag(h.e, 1, $2::timestamptz) OVER (ORDER BY h.s) AS gap FROM h
+  UNION ALL
+  SELECT $3::timestamptz - coalesce((SELECT max(h.e) FROM h), $2::timestamptz))
+SELECT (SELECT c.since FROM alert_replay_coverage c WHERE c.org_id = $1) AS since,
+       extract(epoch FROM coalesce(max(g.gap), interval '0'))::float8 AS longest_s
+FROM g
+`
+
+type ReplayCoverageParams struct {
+	OrgID pgtype.UUID
+	Lo    pgtype.Timestamptz
+	T     pgtype.Timestamptz
+}
+
+type ReplayCoverageRow struct {
+	Since    pgtype.Timestamptz
+	LongestS float64
+}
+
+// ReplayCoverage is the organisation's coverage start (NULL: none recorded) and the longest run of
+// [lo, t], in seconds, that no recorded hour covers (an hour row covers [hour, hour + 1 h); the
+// edges lo and t count). At most 49 hour rows are read.
+func (q *Queries) ReplayCoverage(ctx context.Context, arg ReplayCoverageParams) (ReplayCoverageRow, error) {
+	row := q.db.QueryRow(ctx, replayCoverage, arg.OrgID, arg.Lo, arg.T)
+	var i ReplayCoverageRow
+	err := row.Scan(&i.Since, &i.LongestS)
+	return i, err
+}
+
 const ruleAnyByUID = `-- name: RuleAnyByUID :one
 
 SELECT id, uid, title, paused, (deleted_at IS NOT NULL)::boolean AS deleted, last_eval_at, coalesce(last_eval_status, '')::text AS last_eval_status
@@ -830,6 +879,50 @@ func (q *Queries) RuleDisplay(ctx context.Context, arg RuleDisplayParams) ([]Rul
 		return nil, err
 	}
 	return items, nil
+}
+
+const ruleEvalGaps = `-- name: RuleEvalGaps :one
+WITH w AS (
+  SELECT v.rule_id, greatest($2::timestamptz, min(v.created_at)) AS lo
+  FROM alert_rule_versions v
+  WHERE v.org_id = $3 AND v.rule_id = ANY($4::uuid[])
+  GROUP BY v.rule_id),
+h AS (
+  SELECT s.rule_id, greatest(s.hour, w.lo) AS s, least(s.hour + interval '1 hour', $5::timestamptz) AS e, w.lo
+  FROM rule_eval_stats s JOIN w ON w.rule_id = s.rule_id
+  WHERE s.org_id = $3 AND s.rule_id = ANY($4::uuid[]) AND s.evals > 0
+    AND s.hour >= date_trunc('hour', $2::timestamptz, 'UTC') AND s.hour <= $5::timestamptz
+    AND s.hour + interval '1 hour' > w.lo),
+g AS (
+  SELECT h.s - lag(h.e, 1, h.lo) OVER (PARTITION BY h.rule_id ORDER BY h.s) AS gap FROM h
+  UNION ALL
+  SELECT $5::timestamptz - coalesce((SELECT max(h.e) FROM h WHERE h.rule_id = w.rule_id), w.lo) FROM w)
+SELECT coalesce(bool_or(g.gap > make_interval(secs => $1::float8)), false)::boolean AS gap FROM g
+`
+
+type RuleEvalGapsParams struct {
+	MaxGapS float64
+	Lo      pgtype.Timestamptz
+	OrgID   pgtype.UUID
+	Ids     []pgtype.UUID
+	T       pgtype.Timestamptz
+}
+
+// RuleEvalGaps reports whether any of the given rules has a run longer than max_gap_s seconds in
+// [greatest(lo, its creation), t] without an evaluated hour of rule_eval_stats (a row covers
+// [hour, hour + 1 h)): a rule not evaluated then (deleted and restored, stuck, or evaluated more
+// rarely). At most 49 stats rows are read per rule.
+func (q *Queries) RuleEvalGaps(ctx context.Context, arg RuleEvalGapsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, ruleEvalGaps,
+		arg.MaxGapS,
+		arg.Lo,
+		arg.OrgID,
+		arg.Ids,
+		arg.T,
+	)
+	var gap bool
+	err := row.Scan(&gap)
+	return gap, err
 }
 
 const ruleHistorySummary = `-- name: RuleHistorySummary :one
@@ -1080,6 +1173,67 @@ func (q *Queries) RuleTransitions(ctx context.Context, arg RuleTransitionsParams
 	return items, nil
 }
 
+const rulesAt = `-- name: RulesAt :many
+
+SELECT r.id, r.uid, c.created_at, coalesce(h.spec->>'ownerTeam', '')::text AS owner_team,
+       coalesce(h.spec->>'severity', '')::text AS severity
+FROM alert_rules r
+CROSS JOIN LATERAL (SELECT v.created_at FROM alert_rule_versions v
+                    WHERE v.org_id = r.org_id AND v.rule_id = r.id ORDER BY v.version LIMIT 1) c
+CROSS JOIN LATERAL (SELECT v.spec FROM alert_rule_versions v
+                    WHERE v.org_id = r.org_id AND v.rule_id = r.id AND v.created_at <= $1::timestamptz
+                    ORDER BY v.version DESC LIMIT 1) h
+WHERE r.org_id = $2 AND c.created_at <= $1::timestamptz
+  AND (r.deleted_at IS NULL OR r.deleted_at > $1::timestamptz)
+  AND (cardinality($3::text[]) = 0 OR r.uid = ANY($3::text[]))
+ORDER BY r.id
+`
+
+type RulesAtParams struct {
+	T     pgtype.Timestamptz
+	OrgID pgtype.UUID
+	Uids  []string
+}
+
+type RulesAtRow struct {
+	ID        pgtype.UUID
+	Uid       string
+	CreatedAt pgtype.Timestamptz
+	OwnerTeam string
+	Severity  string
+}
+
+// The state at a past time (#666, T11 §5.3, T16 §4.15). Each runs in the read's organisation-bound
+// READ ONLY snapshot; the window scan (stateAtWindowSQL, internal/store/stateat.go) is streamed.
+// RulesAt lists the organisation's rules created at or before t and not deleted at t (all, or the
+// given uids), with their creation (version 1's time) and the owner team and severity of their head
+// at t (the newest version created at or before t). Metadata only: no spec leaves the database.
+func (q *Queries) RulesAt(ctx context.Context, arg RulesAtParams) ([]RulesAtRow, error) {
+	rows, err := q.db.Query(ctx, rulesAt, arg.T, arg.OrgID, arg.Uids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RulesAtRow
+	for rows.Next() {
+		var i RulesAtRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Uid,
+			&i.CreatedAt,
+			&i.OwnerTeam,
+			&i.Severity,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setStatementTimeout = `-- name: SetStatementTimeout :exec
 SELECT set_config('statement_timeout', $1::text, true)
 `
@@ -1087,4 +1241,109 @@ SELECT set_config('statement_timeout', $1::text, true)
 func (q *Queries) SetStatementTimeout(ctx context.Context, timeout string) error {
 	_, err := q.db.Exec(ctx, setStatementTimeout, timeout)
 	return err
+}
+
+const stateAtFloor = `-- name: StateAtFloor :one
+SELECT greatest(pulsus_floor('alert_history'), pulsus_floor('eval_health'))::timestamptz AS floor
+`
+
+// StateAtFloor is the oldest time whose history a state-at read can prove (#666): the later of the
+// alert history floor (the rows) and the evaluation health floor (the evaluated hours the read
+// checks); NULL when neither is bound.
+func (q *Queries) StateAtFloor(ctx context.Context) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, stateAtFloor)
+	var floor pgtype.Timestamptz
+	err := row.Scan(&floor)
+	return floor, err
+}
+
+const stateAtOpening = `-- name: StateAtOpening :many
+SELECT u.src::int AS src, u.rule_id::uuid AS rule_id, u.labels_hash::bytea AS labels_hash, o.state::text AS state,
+       coalesce(o.from_state, '')::text AS from_state, o.flags::smallint AS flags, o.data_status::text AS data_status,
+       o.state_since::timestamptz AS state_since, o.active_at::timestamptz AS active_at, o.fired_at::timestamptz AS fired_at,
+       o.resolved_at::timestamptz AS resolved_at, o.labels::jsonb AS labels, o.entity_id::uuid AS entity_id
+FROM ROWS FROM (
+    unnest($1::int[]),
+    unnest($2::uuid[]),
+    unnest($3::bytea[]),
+    unnest($4::timestamptz[]),
+    unnest($5::uuid[])) AS u(src, rule_id, labels_hash, at, id)
+CROSS JOIN LATERAL (
+  SELECT t.to_state AS state, t.from_state, t.flags_after AS flags, t.data_status, t.state_since, t.active_at, t.fired_at,
+         t.resolved_at, t.labels, t.entity_id
+  FROM alert_transitions t
+  WHERE u.src = 0 AND t.org_id = $6 AND t.rule_id = u.rule_id AND t.at = u.at AND t.id = u.id
+  UNION ALL
+  SELECT c.state, NULL::text, c.flags, c.data_status, c.state_since, c.active_at, c.fired_at, c.resolved_at, c.labels, c.entity_id
+  FROM alert_transition_carries c
+  WHERE u.src = 1 AND c.org_id = $6 AND c.rule_id = u.rule_id AND c.at = u.at AND c.id = u.id) o
+ORDER BY u.rule_id, u.labels_hash
+`
+
+type StateAtOpeningParams struct {
+	Srcs    []int32
+	RuleIds []pgtype.UUID
+	Hashes  [][]byte
+	Ats     []pgtype.Timestamptz
+	Ids     []pgtype.UUID
+	OrgID   pgtype.UUID
+}
+
+type StateAtOpeningRow struct {
+	Src        int32
+	RuleID     pgtype.UUID
+	LabelsHash []byte
+	State      string
+	FromState  string
+	Flags      int16
+	DataStatus string
+	StateSince pgtype.Timestamptz
+	ActiveAt   pgtype.Timestamptz
+	FiredAt    pgtype.Timestamptz
+	ResolvedAt pgtype.Timestamptz
+	Labels     []byte
+	EntityID   pgtype.UUID
+}
+
+// StateAtOpening reads the opening rows the window scan chose, by (src, rule, labels_hash, at, id):
+// an evaluator transition (src 0) or a carry (src 1), in (rule, labels_hash) order.
+func (q *Queries) StateAtOpening(ctx context.Context, arg StateAtOpeningParams) ([]StateAtOpeningRow, error) {
+	rows, err := q.db.Query(ctx, stateAtOpening,
+		arg.Srcs,
+		arg.RuleIds,
+		arg.Hashes,
+		arg.Ats,
+		arg.Ids,
+		arg.OrgID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StateAtOpeningRow
+	for rows.Next() {
+		var i StateAtOpeningRow
+		if err := rows.Scan(
+			&i.Src,
+			&i.RuleID,
+			&i.LabelsHash,
+			&i.State,
+			&i.FromState,
+			&i.Flags,
+			&i.DataStatus,
+			&i.StateSince,
+			&i.ActiveAt,
+			&i.FiredAt,
+			&i.ResolvedAt,
+			&i.Labels,
+			&i.EntityID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

@@ -3,6 +3,7 @@
 package keyhash
 
 import (
+	"crypto/sha256"
 	"slices"
 	"strconv"
 	"strings"
@@ -58,4 +59,14 @@ func Hex(k uint64) string {
 		s = strings.Repeat("0", 16-len(s)) + s
 	}
 	return s
+}
+
+// Placeholder is the labels_hash of a rule's placeholder instance (#569, #666): the first 8 bytes
+// of SHA-256("placeholder\x00" ‖ rule id). It is domain-separated from every series key (xxh3 of
+// the labels), so a series without labels is never the placeholder.
+func Placeholder(rule [16]byte) [8]byte {
+	h := sha256.Sum256(append([]byte("placeholder\x00"), rule[:]...))
+	var out [8]byte
+	copy(out[:], h[:8])
+	return out
 }

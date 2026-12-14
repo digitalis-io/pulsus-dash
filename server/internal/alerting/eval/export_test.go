@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
+	"github.com/digitalis-io/pulsus-dash/server/internal/keyhash"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
@@ -22,7 +23,7 @@ var (
 	DueTick         = dueTick
 	IdemKey         = idemKey
 	TransitionID    = transitionID
-	PlaceholderHash = placeholderHash
+	PlaceholderHash = keyhash.Placeholder
 )
 
 // NewWith returns an evaluator over rd instead of o.DB.
