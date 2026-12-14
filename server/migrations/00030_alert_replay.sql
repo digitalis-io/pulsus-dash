@@ -41,7 +41,6 @@ CREATE TABLE alert_transition_carries (org_id uuid NOT NULL, rclass bigint NOT N
   acked_by uuid, acked_at timestamptz, fencing bigint NOT NULL,
   PRIMARY KEY (org_id, rclass, at, id)) PARTITION BY LIST (rclass);
 -- The state-at window scan's index (a new, empty table: no row is locked or read).
--- squawk-ignore require-concurrent-index-creation
 CREATE INDEX alert_transition_carries_rule ON alert_transition_carries (org_id, rule_id, at);
 
 -- The organisation's first hour the leader recorded (set once), and the hours it evaluated in: a
