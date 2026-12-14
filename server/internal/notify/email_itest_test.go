@@ -478,8 +478,9 @@ func TestEmailPartialFinalReplyResends(t *testing.T) {
 // TestEmailPasswordRotationSnapshot (#574 review r2 #1): while the worker is between its read of
 // the contact point and its read of the password, one save moves the integration to another relay
 // and replaces the password (the secret row keeps its id). The worker reads both from one
-// snapshot, so it sends the previous password to the previous relay; the previous relay never
-// receives the new password, and the new relay gets nothing from this job.
+// snapshot, and the render refuses a contact point other than the snapshot's (#628 §4.1), so the
+// run reads them again: the new password goes to the new relay, and the previous relay never
+// receives the new password.
 func TestEmailPasswordRotationSnapshot(t *testing.T) {
 	t.Parallel()
 	for _, c := range storetest.Clusters(t) {
@@ -542,14 +543,25 @@ func TestEmailPasswordRotationSnapshot(t *testing.T) {
 					t.Fatalf("the previous relay received the new password")
 				}
 			}
-			if len(got) != 1 || !strings.HasSuffix(got[0], "\x00"+oldPW) {
-				t.Errorf("the previous relay got %d credential lines, want the previous password once", len(got))
+			// The job had no body: the render checks the snapshot's contact point (#628 §4.1), so the
+			// save makes the run take the snapshot again and send the new pair, whole.
+			var gotNext []string
+			for _, s := range next.Sessions() {
+				for _, l := range s.Lines {
+					if r, ok := strings.CutPrefix(l, "auth-response "); ok {
+						dec, _ := base64.StdEncoding.DecodeString(r)
+						gotNext = append(gotNext, string(dec))
+					}
+				}
 			}
-			if next.Conns() != 0 {
-				t.Errorf("%d connections to the new relay from the old job, want 0", next.Conns())
+			if len(got) != 0 {
+				t.Errorf("the previous relay got %d credential lines, want none (the run read the saved pair)", len(got))
+			}
+			if len(gotNext) != 1 || !strings.HasSuffix(gotNext[0], "\x00"+newPW) {
+				t.Errorf("the new relay got %d credential lines, want the new password once", len(gotNext))
 			}
 			if j := e.job(t, id); j.status != "delivered" {
-				t.Errorf("job %s %q, want delivered with the previous pair", j.status, j.lastErr)
+				t.Errorf("job %s %q, want delivered with the new pair", j.status, j.lastErr)
 			}
 		})
 	}

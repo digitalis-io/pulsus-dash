@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -131,6 +132,7 @@ func (r *job) loadSecrets(ctx context.Context) bool {
 // (loadRerun); without it, the destination host is read here.
 func (r *job) loadRender(ctx context.Context, want *int64) loadOutcome {
 	w := r.w
+	snap := r.cp // the secrets' snapshot's contact point (when want is set)
 	var permanent, retry string
 	var redaction, unavailable, rerun bool
 	err := w.o.DB.Tx(ctx, r.org, func(ctx context.Context, tx *store.OrgTx) error {
@@ -148,7 +150,9 @@ func (r *job) loadRender(ctx context.Context, want *int64) loadOutcome {
 		if !w.at(hookAfterLoadTemplates, r.info) {
 			return errStop
 		}
-		if want != nil && cp.Version != *want {
+		// The snapshot's row: its version, and its integrations as a writer that does not move the
+		// version (none should) could still change them; a send pairs the render with these.
+		if want != nil && (cp.Version != *want || !bytes.Equal(cp.Integrations, snap.Integrations)) {
 			rerun = true
 			return errRerun
 		}
