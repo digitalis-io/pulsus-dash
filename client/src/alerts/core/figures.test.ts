@@ -1,8 +1,10 @@
 /** The backtest's figures (ALR-011; #578 §4.4): firings, incidents, lead time and pages. */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { coreRule, T0 } from '../../test/backtestSynth';
 import { contextSeries } from '../backtest';
-import { figures, type FiguresContext, type Group } from './figures';
+import { figures, type FiguresContext, type Group, type IncidentHistory } from './figures';
 import { prepare, simulate, type BacktestData, type Simulation } from './simulate';
 import type { State, Transition } from './types';
 
@@ -207,5 +209,38 @@ describe('backtest figures (ALR-011)', () => {
     expect(f.fired).toBe(1);
     expect(f.pagesPerMonth).toBeNull();
     expect(figures(sim, d, ctx({ routing: null, notify: false })).pagesPerMonth).toBe(0);
+  });
+  // ALR-011, #678: the history the context route answers over incidents grouped in Postgres
+  // (`wire/fixtures/backtest-context/history.json`, written by the server's itest).
+  it('figures: real incident history', () => {
+    const fx = JSON.parse(
+      readFileSync(
+        join(process.cwd(), '..', 'wire', 'fixtures', 'backtest-context', 'history.json'),
+        'utf8',
+      ),
+    ) as { t0Ms: number; history: IncidentHistory };
+    const t0 = fx.t0Ms;
+    const d: BacktestData = {
+      startMs: t0 - 30 * MIN,
+      stepMs: MIN,
+      n: 90,
+      series: [{ entity_id: 'e1' }, { entity_id: 'e3' }].map((l, i) => ({
+        key: `k${String(i)}`,
+        labels: l,
+        values: new Float64Array(90).fill(NaN),
+        past: null,
+      })),
+      truncated: false,
+    };
+    const sim: Simulation = {
+      runs: [
+        { series: 0, records: firing(t0 + 2 * MIN, t0 + 20 * MIN) },
+        { series: 1, records: firing(t0 + 50 * MIN, t0 + 55 * MIN) },
+      ],
+    };
+    const f = figures(sim, d, ctx({ history: fx.history }));
+    expect([f.matched, f.incidents, f.unmatchedFirings, f.medianLeadMs]).toEqual([
+      1, 2, 1, 480_000,
+    ]);
   });
 });

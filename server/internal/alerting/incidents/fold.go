@@ -1,0 +1,428 @@
+// Package incidents groups alerts into incidents (#678, T16 §4.6, AI-039) and reads them back as
+// the backtest's incident history (T16 §4.5 step 3, ALR-011).
+//
+// The grouper is a leader step after the evaluator: it reads the evaluator's transition events from
+// the alert_events outbox, holds them until a watermark passes them, and folds them in event-time
+// order into the incidents and incident_alerts tables, all in one fenced transaction per
+// organisation. Settle and Fold are pure: the order of arrival and the batch boundaries do not
+// change the result (prop:incident-fold-batching).
+package incidents
+
+import (
+	"bytes"
+	"math"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+const (
+	// Lateness is L, how long an event may arrive after its event time and still be folded in order.
+	Lateness = 2 * time.Minute
+	// JoinScore is the least score that joins an incident (T16 §4.6).
+	JoinScore = 0.45
+	// activityWindow bounds the candidates (last activity) and a resolved incident's re-entry.
+	activityWindow = 15 * time.Minute
+	// onsetWindow is the time term's margin around an incident's onsets.
+	onsetWindow = 10 * time.Minute
+)
+
+// Member is one alert: a rule's instance by its labels hash.
+type Member struct {
+	Rule uuid.UUID
+	Hash [8]byte
+}
+
+// Kind is an event's kind. At equal times they fold in this order: Cut < Delete < Leave < Enter.
+type Kind int8
+
+const (
+	// Cut ends every open incident at its time (recovery only, §4.4).
+	Cut Kind = iota
+	// Delete is a rule's deletion: every active member of the rule leaves.
+	Delete
+	// Leave is an alert leaving its active state.
+	Leave
+	// Enter is an alert entering Firing (or Pending at SEV1 or SEV2).
+	Enter
+)
+
+// Event is one fold input. A Delete names its rule only (Member.Rule); a Cut names nothing. Late is
+// an event at or before the committed watermark; Fresh is a recovery Enter.
+type Event struct {
+	ID        int64
+	Kind      Kind
+	Member    Member
+	Severity  string
+	Entity    string
+	At        time.Time
+	Late      bool
+	Fresh     bool
+	Title     string
+	OwnerTeam *uuid.UUID
+}
+
+// Status is an incident's status.
+type Status int8
+
+const (
+	// Open is an incident with at least one active member.
+	Open Status = iota
+	// Resolved is an incident whose members all left.
+	Resolved
+)
+
+// Incident mirrors an incidents row (Number 0 until written) with its members.
+type Incident struct {
+	ID             uuid.UUID
+	Number         int64
+	Title          string
+	Severity       string
+	Status         Status
+	OwnerTeam      *uuid.UUID
+	OpenedAt       time.Time
+	LastOnsetAt    time.Time
+	LastActivityAt time.Time
+	ResolvedAt     *time.Time
+	Members        map[Member]*MemberState
+	Dirty          bool
+	// fresh marks an incident opened by a Fresh Enter in this fold.
+	fresh bool
+}
+
+// MemberState mirrors an incident_alerts row.
+type MemberState struct {
+	Entity      string
+	JoinedAt    time.Time
+	LastEnterAt time.Time
+	Active      bool
+	LeftAt      *time.Time
+	Sticky      bool
+	Dirty       bool
+}
+
+// State is the incidents a fold may touch, loaded in number order; the ones it opens are appended.
+type State struct {
+	Incidents []*Incident
+}
+
+// Classify maps a transition's target state to an event kind (§4.2): firing, or pending at SEV1 or
+// SEV2, enters; normal, resolved and paused leave; anything else is ignored (false).
+func Classify(to, severity string) (Kind, bool) {
+	switch to {
+	case "firing":
+		return Enter, true
+	case "pending":
+		if severity == "SEV1" || severity == "SEV2" {
+			return Enter, true
+		}
+	case "normal", "resolved", "paused":
+		return Leave, true
+	}
+	return 0, false
+}
+
+// Less orders events by (At, Kind, Rule, Hash, ID).
+func Less(a, b Event) bool {
+	if !a.At.Equal(b.At) {
+		return a.At.Before(b.At)
+	}
+	if a.Kind != b.Kind {
+		return a.Kind < b.Kind
+	}
+	if c := bytes.Compare(a.Member.Rule[:], b.Member.Rule[:]); c != 0 {
+		return c < 0
+	}
+	if c := bytes.Compare(a.Member.Hash[:], b.Member.Hash[:]); c != 0 {
+		return c < 0
+	}
+	return a.ID < b.ID
+}
+
+// Hops is the topology seam: the hops from entity e to the nearest of ents, -1 when there is no
+// path within 3.
+type Hops func(e string, ents []string) int
+
+// SameEntity is the Hops of this release: 0 when e is not empty and one of ents, else -1.
+func SameEntity(e string, ents []string) int {
+	if e != "" && slices.Contains(ents, e) {
+		return 0
+	}
+	return -1
+}
+
+// Score is T16 §4.6's score: 0.5·[origin] + 0.3·e^(−hops) (0 when hops < 0) + 0.2·[within].
+func Score(origin bool, hops int, within bool) float64 {
+	s := 0.0
+	if origin {
+		s += 0.5
+	}
+	if hops >= 0 {
+		s += 0.3 * math.Exp(-float64(hops))
+	}
+	if within {
+		s += 0.2
+	}
+	return s
+}
+
+// Fold applies evs in the given order (the late ones, then the due ones) to s (§4.2). hops nil is
+// SameEntity; newID makes the id of each incident it opens.
+func Fold(s *State, evs []Event, hops Hops, newID func() uuid.UUID) {
+	if hops == nil {
+		hops = SameEntity
+	}
+	f := folder{s: s, hops: hops, newID: newID, of: map[Member][]*Incident{}}
+	for _, c := range s.Incidents {
+		for m := range c.Members {
+			f.of[m] = append(f.of[m], c)
+		}
+	}
+	for _, e := range evs {
+		switch e.Kind {
+		case Cut:
+			f.cut(e.At)
+		case Delete:
+			f.delete(e.Member.Rule, e.At)
+		case Leave:
+			f.leave(e)
+		case Enter:
+			f.enter(e)
+		}
+	}
+}
+
+// folder is one fold over a state: of indexes the incidents of each member, in state order.
+type folder struct {
+	s     *State
+	hops  Hops
+	newID func() uuid.UUID
+	of    map[Member][]*Incident
+}
+
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
+
+func earlier(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
+}
+
+// higher is the higher of two severities (SEV1 highest).
+func higher(a, b string) string {
+	if b != "" && (a == "" || b < a) {
+		return b
+	}
+	return a
+}
+
+// end makes ms inactive at t (never before its last Enter).
+func end(ms *MemberState, t time.Time) {
+	t = later(t, ms.LastEnterAt)
+	ms.Active, ms.LeftAt, ms.Dirty = false, &t, true
+}
+
+// settle resolves c when no member is active, at the latest member leave (fallback: at).
+func settle(c *Incident, at time.Time) {
+	if c.Status != Open {
+		return
+	}
+	var last *time.Time
+	for _, ms := range c.Members {
+		if ms.Active {
+			return
+		}
+		if ms.LeftAt != nil && (last == nil || ms.LeftAt.After(*last)) {
+			last = ms.LeftAt
+		}
+	}
+	t := at
+	if last != nil {
+		t = *last
+	}
+	c.Status, c.ResolvedAt, c.Dirty = Resolved, &t, true
+}
+
+// cut ends every open incident at at: its active members leave (at their last Enter if later).
+func (f *folder) cut(at time.Time) {
+	for _, c := range f.s.Incidents {
+		if c.Status != Open {
+			continue
+		}
+		for _, ms := range c.Members {
+			if ms.Active {
+				end(ms, at)
+			}
+		}
+		settle(c, at)
+	}
+}
+
+// delete makes every active member of rule leave at its deletion time d.
+func (f *folder) delete(rule uuid.UUID, d time.Time) {
+	for _, c := range f.s.Incidents {
+		if c.Status != Open {
+			continue
+		}
+		touched := false
+		for m, ms := range c.Members {
+			if m.Rule == rule && ms.Active {
+				end(ms, d)
+				touched = true
+			}
+		}
+		if touched {
+			c.LastActivityAt, c.Dirty = later(c.LastActivityAt, d), true
+			settle(c, d)
+		}
+	}
+}
+
+// active is the incident m is active in, if any.
+func (f *folder) active(m Member) (*Incident, *MemberState) {
+	for _, c := range f.of[m] {
+		if ms := c.Members[m]; ms.Active {
+			return c, ms
+		}
+	}
+	return nil, nil
+}
+
+// leave ends m's interval when it is active and the Leave is after its last Enter; otherwise the
+// Leave closes an interval already folded, or one already closed, and is ignored.
+func (f *folder) leave(e Event) {
+	c, ms := f.active(e.Member)
+	if c == nil || !e.At.After(ms.LastEnterAt) {
+		return
+	}
+	end(ms, e.At)
+	c.LastActivityAt, c.Dirty = later(c.LastActivityAt, e.At), true
+	settle(c, e.At)
+}
+
+// onset records an Enter of an active member on c.
+func onset(c *Incident, e Event) {
+	c.LastOnsetAt = later(c.LastOnsetAt, e.At)
+	c.LastActivityAt = later(c.LastActivityAt, e.At)
+	c.Severity = higher(c.Severity, e.Severity)
+	c.Dirty = true
+}
+
+func (f *folder) enter(e Event) {
+	m := e.Member
+	if c, ms := f.active(m); c != nil {
+		ms.LastEnterAt, ms.Dirty = later(ms.LastEnterAt, e.At), true
+		c.LastActivityAt = later(c.LastActivityAt, e.At)
+		c.Severity = higher(c.Severity, e.Severity)
+		c.Dirty = true
+		return
+	}
+	if !e.Fresh {
+		if f.closed(e) || f.reenter(e) {
+			return
+		}
+	}
+	f.join(e)
+}
+
+// closed handles an Enter inside an interval of m already closed (at or before its LeftAt): it
+// only moves the incident's start. A late Enter considers the open incidents only: a resolved one
+// may or may not be loaded (that depends on the other due events of the visit), so it never
+// decides a late event, which then makes a fresh decision against the open incidents.
+func (f *folder) closed(e Event) bool {
+	var best *Incident
+	var bestLeft time.Time
+	for _, c := range f.of[e.Member] {
+		ms := c.Members[e.Member]
+		if ms.Active || ms.LeftAt == nil || e.At.After(*ms.LeftAt) || (e.Late && c.Status != Open) {
+			continue
+		}
+		if best == nil || ms.LeftAt.Before(bestLeft) {
+			best, bestLeft = c, *ms.LeftAt
+		}
+	}
+	if best == nil {
+		return false
+	}
+	if e.At.Before(best.OpenedAt) {
+		best.OpenedAt, best.Dirty = e.At, true
+	}
+	return true
+}
+
+// reenter makes m active again in the latest incident it left before the Enter that is open, or
+// (not late) resolved within the activity window; a resolved one reopens.
+func (f *folder) reenter(e Event) bool {
+	var best *Incident
+	var bestLeft time.Time
+	for _, c := range f.of[e.Member] {
+		ms := c.Members[e.Member]
+		if ms.Active || ms.LeftAt == nil || !e.At.After(*ms.LeftAt) {
+			continue
+		}
+		ok := c.Status == Open || (!e.Late && c.ResolvedAt != nil && !c.ResolvedAt.Before(e.At.Add(-activityWindow)))
+		if ok && (best == nil || !ms.LeftAt.Before(bestLeft)) {
+			best, bestLeft = c, *ms.LeftAt
+		}
+	}
+	if best == nil {
+		return false
+	}
+	ms := best.Members[e.Member]
+	ms.Active, ms.LeftAt, ms.LastEnterAt, ms.Dirty = true, nil, e.At, true
+	if best.Status != Open {
+		best.Status, best.ResolvedAt = Open, nil
+	}
+	onset(best, e)
+	return true
+}
+
+// join adds m to the best open candidate scoring at least JoinScore, or opens a new incident. A
+// Fresh Enter considers only the incidents other Fresh Enters opened.
+func (f *folder) join(e Event) {
+	var best *Incident
+	bestScore := 0.0
+	for _, c := range f.s.Incidents {
+		if c.Status != Open || c.LastActivityAt.Before(e.At.Add(-activityWindow)) || (e.Fresh && !c.fresh) {
+			continue
+		}
+		within := !e.At.Before(c.OpenedAt.Add(-onsetWindow)) && !e.At.After(c.LastOnsetAt.Add(onsetWindow))
+		sc := Score(false, f.hops(e.Entity, entities(c)), within)
+		if sc < JoinScore {
+			continue
+		}
+		if best == nil || sc > bestScore || (sc == bestScore && c.OpenedAt.Before(best.OpenedAt)) {
+			best, bestScore = c, sc
+		}
+	}
+	ms := &MemberState{Entity: e.Entity, JoinedAt: e.At, LastEnterAt: e.At, Active: true, Dirty: true}
+	if best == nil {
+		best = &Incident{ID: f.newID(), Title: e.Title, Severity: e.Severity, Status: Open, OwnerTeam: e.OwnerTeam,
+			OpenedAt: e.At, LastOnsetAt: e.At, LastActivityAt: e.At, Members: map[Member]*MemberState{}, Dirty: true, fresh: e.Fresh}
+		f.s.Incidents = append(f.s.Incidents, best)
+	}
+	if _, ok := best.Members[e.Member]; !ok {
+		f.of[e.Member] = append(f.of[e.Member], best)
+	}
+	best.Members[e.Member] = ms
+	best.OpenedAt = earlier(best.OpenedAt, e.At)
+	onset(best, e)
+}
+
+// entities is c's distinct member entities.
+func entities(c *Incident) []string {
+	out := make([]string, 0, len(c.Members))
+	for _, ms := range c.Members {
+		if ms.Entity != "" && !slices.Contains(out, ms.Entity) {
+			out = append(out, ms.Entity)
+		}
+	}
+	return out
+}

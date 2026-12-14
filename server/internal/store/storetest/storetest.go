@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net"
@@ -17,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -469,33 +471,57 @@ func CreateLeaf(t testing.TB, dsn string, k int) string {
 }
 
 // AheadFS returns the embedded migrations plus testdata/ahead migrations up to version upTo,
-// simulating a newer binary's migration set.
+// simulating a newer binary's migration set; the testdata ones follow the latest real migration.
 func AheadFS(t testing.TB, upTo int64) fs.FS {
 	t.Helper()
 	out := fstest.MapFS{}
-	add := func(fsys fs.FS) {
+	read := func(fsys fs.FS) ([]string, map[string]int64) {
 		entries, err := fs.ReadDir(fsys, ".")
 		if err != nil {
 			t.Fatal(err)
 		}
+		var names []string
+		vs := map[string]int64{}
 		for _, e := range entries {
 			v, err := strconv.ParseInt(strings.SplitN(e.Name(), "_", 2)[0], 10, 64)
-			if err != nil || !strings.HasSuffix(e.Name(), ".sql") || v > upTo {
+			if err != nil || !strings.HasSuffix(e.Name(), ".sql") {
 				continue
 			}
-			b, err := fs.ReadFile(fsys, e.Name())
-			if err != nil {
-				t.Fatal(err)
-			}
-			out[e.Name()] = &fstest.MapFile{Data: b, Mode: 0o644}
+			names = append(names, e.Name())
+			vs[e.Name()] = v
+		}
+		sort.Strings(names)
+		return names, vs
+	}
+	copyAs := func(fsys fs.FS, from, to string) {
+		b, err := fs.ReadFile(fsys, from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[to] = &fstest.MapFile{Data: b, Mode: 0o644}
+	}
+	real, vs := read(migrations.FS)
+	var latest int64
+	for _, n := range real {
+		latest = max(latest, vs[n])
+		if vs[n] <= upTo {
+			copyAs(migrations.FS, n, n)
 		}
 	}
-	add(migrations.FS)
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("cannot locate storetest.go")
 	}
-	add(os.DirFS(filepath.Join(filepath.Dir(file), "..", "testdata", "ahead")))
+	// The no-op migrations are numbered after the latest real one, in file order (their own
+	// numbers are ignored), so a new real migration never collides with them.
+	ahead := os.DirFS(filepath.Join(filepath.Dir(file), "..", "testdata", "ahead"))
+	names, _ := read(ahead)
+	for k, n := range names {
+		v := latest + int64(k) + 1
+		if v <= upTo {
+			copyAs(ahead, n, fmt.Sprintf("%05d_%s", v, strings.SplitN(n, "_", 2)[1]))
+		}
+	}
 	return out
 }
 

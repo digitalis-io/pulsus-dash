@@ -395,3 +395,36 @@ func (v *visits) count() int {
 	defer v.mu.Unlock()
 	return len(v.seen)
 }
+
+// TestServeGroupsWithoutDelivery (#678, T16-006): with delivery off the leader still groups: a rule
+// firing on {entity_id: e1} opens incident 1 within L + 10 s of its transition, and no delivery
+// job is made.
+func TestServeGroupsWithoutDelivery(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db, _, _ := migratedDB(t, c, "")
+			cfg, env := dbConfig(t, db, seedYAML)
+			p := &pipelineEnv{db: db, cfg: cfg, env: env}
+			src := &evaltest.FakeSource{Fn: func(*eval.Rule, time.Time) (eval.Answer, error) {
+				return eval.Answer{Series: []eval.Series{{Labels: []keyhash.Label{{Name: "entity_id", Value: "e1"}}, Value: 1}}}, nil
+			}}
+			s := p.serve(t, src)
+			defer s.stop(t)
+			createRule(t, s.addr, "Grouped")
+			waitUntil(t, 90*time.Second, "the firing transition", func() bool {
+				return storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM alert_events WHERE kind = 'transition' AND body->>'to' = 'firing'") == 1
+			})
+			fired := pgTimeOf(t, db.SuperURL, "SELECT (body->>'t')::timestamptz FROM alert_events WHERE kind = 'transition' AND body->>'to' = 'firing'")
+			waitUntil(t, 3*time.Minute, "incident 1", func() bool {
+				return storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM incidents WHERE number = 1 AND status = 'open'") == 1
+			})
+			now := pgTimeOf(t, db.SuperURL, "SELECT now()")
+			if late := now.Sub(fired); late > 2*time.Minute+10*time.Second+5*time.Second {
+				t.Errorf("incident 1 seen %v after its transition, want within L + 10 s", late)
+			}
+			if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM delivery_jobs"); n != 0 {
+				t.Errorf("%d delivery jobs with delivery off, want 0", n)
+			}
+		})
+	}
+}

@@ -439,9 +439,13 @@ The body is at most 1 MiB: `title` 1 to 200 bytes, `severity` SEV1 to SEV4, `lab
    with the built-in root's timings.
 2. **History.** The distinct `entity_id` values of the merged sets are read from the organisation's
    `core.IncidentSource` over `[from − 30 min, to]`, at most 1 000 incidents. No entity: no read,
-   and `{"available": true, "truncated": false, "incidents": []}`. Until incident grouping exists
-   ([#678](https://github.com/digitalis-io/pulsus-dash/issues/678)) the source is
-   `backtestinc.Unavailable`, which answers `{"available": false}`. A failing source is 503.
+   and `{"available": true, "truncated": false, "incidents": []}`. The source is
+   `incidents.Source` ([incident grouping](incidents.md#the-incident-history-backtest), #678): the
+   incidents the grouper wrote, with an alert on one of the entities, overlapping the window (both
+   ends inclusive), in start order. It answers `{"available": false}` while the grouper is marked
+   failed after the outbox prune passed its cursor, and for a window starting before the
+   recovery's gap (`gap_until`): history there may be incomplete. A nil source in `Deps` is
+   `backtestinc.Unavailable` (always `{"available": false}`). A failing source is 503.
 
 ```json
 {
@@ -453,7 +457,10 @@ The body is at most 1 MiB: `title` 1 to 200 bytes, `severity` SEV1 to SEV4, `lab
 ```
 
 `seriesGroups[i]` are the indexes in `groups` of request series `i`'s groups. An incident is
-`{id, startMs, endMs (null while open), entities}`. An `IncidentSource` reads only `rc.Org`'s rows:
+`{id, startMs, endMs (null while open), entities}`: `id` is the incident's uuid, `startMs` its
+earliest alert onset, `endMs` its resolution (the last alert's leave), `entities` its alerts'
+distinct `entity_id` values, sorted. `wire/fixtures/backtest-context/history.json` is an answer over
+real grouped incidents (`TestBacktestContextPostgres`), read by the client's figures test. An `IncidentSource` reads only `rc.Org`'s rows:
 the organisation comes from the request context, never from the body.
 
 ## Idempotent create
@@ -811,9 +818,12 @@ detaches from its own page by saving the spec with `links` changed.
 drift mark, Compare and Re-sync dialog ([client alerts](../client/alerts.md#drift-compare-and-re-sync)).
 
 **Shipped with #578.** The [backtest routes](#backtest) and the TS core twin; the incident source is
-#678. The alert window draws the backtest on the panel's chart with #673, with no route change
+#678 (below). The alert window draws the backtest on the panel's chart with #673, with no route change
 ([client alerts](../client/alerts.md#the-backtest-on-the-chart-673)), and the standalone editor with
 #627.
+
+**Shipped with #678.** The backtest context's incident history from the grouper's incidents
+(`incidents.Source`; [incident grouping](incidents.md)).
 
 **Shipped with #672.** The canonical YAML, the export route, `folder` and `managedBy` on the rule
 and list items, and the managed lock on save, delete, pause and resume

@@ -584,6 +584,32 @@ document 2, line 9.").
 A rule you cannot read is treated as if its uid were free: the preview shows **New**, and the import
 then fails as changed; it never tells you about a rule you may not see.
 
+## Incidents
+
+Pulsus Dash groups alerts into **incidents**, numbered per organisation (`INC-1`, `INC-2`, …).
+Today they feed the backtest's figures; the incident list and one page per incident are coming.
+
+- An alert **joins** an incident when it starts firing (or goes Pending at SEV1 or SEV2) on the
+  **same `entity_id`** as the incident's alerts, within 10 minutes of the incident's first or
+  latest onset, while the incident has been active in the last 15 minutes. Onsets can chain: an
+  alert 8 minutes after the first, then another 9 minutes after that, are one incident.
+- An alert **without an `entity_id`** label is always its own incident. Give your rules' series an
+  `entity_id` label to have them grouped.
+- An incident **resolves** when its last alert stops firing. If one of its alerts fires again within
+  15 minutes, the same incident reopens; later, it is a new incident.
+- Its severity is the highest of its alerts'. Deleting a rule ends its alerts in their incidents at
+  the deletion time.
+- An incident appears about **2 minutes** after its first alert fires.
+
+**The backtest's recall and lead time** (Matched incidents, Median lead) come from these
+incidents: a simulated firing matches an incident on its entity that starts up to 30 minutes after
+it, and the lead time is how much earlier the rule would have fired. History starts when incident
+grouping started on your installation (about a week of alerts before that are grouped when it
+first runs). If alerting was stopped for more than two weeks, history before its recovery may be
+incomplete: the backtest then shows "—" for matched incidents and lead time on windows that start
+before it, rather than wrong numbers. With a restricted data scope the
+backtest shows no matched incidents: incidents are matched only for the entities your scope covers.
+
 ## Who may add, edit and detach rules
 
 Alert rules follow the permissions of product 07 Table 4.4 (ALR-104):
@@ -1340,6 +1366,8 @@ here.
 | Heartbeat (dead-man's switch), per organisation and for the deployment | available ([the heartbeat](#the-heartbeat-a-dead-mans-switch)) |
 | The alert pack (self-alerts on leader and clock problems) | coming, [#659](https://github.com/digitalis-io/pulsus-dash/issues/659) |
 | Backtest | available on the chart ([the backtest on the chart](#the-backtest-on-the-chart)); in the standalone editor, [#627](https://github.com/digitalis-io/pulsus-dash/issues/627) |
+| Incidents: alerts on one entity grouped into `INC-n`, feeding the backtest's recall and lead time | available ([incidents](#incidents)) |
+| Grouping across related entities (probable origin), one page per incident, the incident list and detail, merging and splitting incidents | designed ([T16](../../designs/technical/T16-alert-evaluator.md) §4.6), coming after [#678](https://github.com/digitalis-io/pulsus-dash/issues/678) |
 | Link states, the Unlinked and Drifted filters, and the pin, drift and re-sync API | available ([link states](#link-states)) |
 | Drift, Compare and Re-sync screens | available ([drift, Compare and Re-sync](#drift-compare-and-re-sync)) |
 | SLO burn conditions: author, evaluate, notify | available ([SLO burn conditions](#slo-burn-conditions)) |

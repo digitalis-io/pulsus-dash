@@ -503,7 +503,12 @@ or not (finished delivery jobs are pruned in the same run); it needs no lease. W
 its routed version (at least 4 h) — it deletes, per organisation:
 
 - at most 10,000 consumed events with `consumed_at` older than 7 days (unconsumed events stay,
-  for a later enablement);
+  for a later enablement). A transition event goes only once the
+  [incident grouper](incidents.md#the-outbox-prune-and-recovery) read it (its id at or below the
+  grouper's cursor; none before the organisation's first grouper visit). First, the run waits for
+  a grouper visit in flight and, when a consumed transition event above the cursor is older than
+  14 days (the keep plus 7 days), marks the grouper failed (`alerting_incident_grouper_pruned`, at
+  error) and prunes past the cursor; the grouper's next visit recovers;
 - at most 10,000 `nflog` rows, one allowance shared in this order: the rows of open lineages but
   the latest, sent before `cut`; the rows but the latest of **dead** lineages (closed, or whose
   latest row is `all_resolved`, once that row or the close is older than `cut`); then dead

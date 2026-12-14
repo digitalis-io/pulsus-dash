@@ -122,7 +122,8 @@ embedded in the binary.
    `msg=listening addr=…`. If `server.public_url` is set, start the
    [public-URL self-check](#public-url-self-check).
 10. Start the [alerting leader candidate](alerting-leader.md): the lease, the term loop and the
-   `members` heartbeat; the leader's pass is the evaluator, then the dispatcher, then (delivery
+   `members` heartbeat; the leader's pass is the evaluator, then the
+   [incident grouper](incidents.md) (delivery enabled or not), then the dispatcher, then (delivery
    enabled) the [deployment heartbeat](alert-heartbeat.md#the-deployment-heartbeat)'s step. A replica whose
    lease connections are not session-affine keeps serving without candidacy. From here
    `GET /api/dash/v1/alerting/status` answers ([status](alerting-status.md)); before, it is 503.

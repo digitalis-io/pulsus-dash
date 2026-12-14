@@ -7,9 +7,9 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 )
 
-// Unavailable is the production core.IncidentSource until incident grouping exists (#678): it
-// reads nothing and answers that no incident history is available, so the backtest shows no
-// recall and no lead time.
+// Unavailable is the nil default of gateway.Deps.Incidents (production wires incidents.Source,
+// #678): it reads nothing and answers that no incident history is available, so the backtest
+// shows no recall and no lead time.
 type Unavailable struct{}
 
 var _ core.IncidentSource = Unavailable{}

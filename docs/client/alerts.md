@@ -297,8 +297,11 @@ closes the group. Flushes after the window's end are not counted.
 - A NaN sample is a gap (noSeries), not a NaN value.
 - Instances are never deleted (the evaluator deletes idle ones after 15 minutes).
 - No silences, maintenance windows or incident grouping act on the pages.
-- Until incident grouping exists (#678) the history is unavailable, so `matched`, `incidents` and
-  `medianLeadMs` are null.
+- The history comes from the server's incidents ([incident grouping](../server/incidents.md), #678):
+  alerts on one `entity_id` whose onsets chain within 10 minutes form one incident, which appears
+  about 2 minutes after its onset; history starts when grouping started. While the grouper is
+  recovering from a lost outbox, or for a window starting before its gap, the history is
+  unavailable and `matched`, `incidents` and `medianLeadMs` are null.
 - At most 50 000 ticks and 500 series: about 173 MB at 500 × 43 201 ticks, twice that with a
   change condition's past.
 - The threshold, absence and SLO burn kinds have a core rule (`fromSpec`); anomaly and composite
@@ -796,7 +799,7 @@ New alert; a clean draft `open`s the other rule's window, a dirty one asks "Disc
 ‹title›?" with Keep editing and Discard and switch; disabled while a save is frozen), then
 `BacktestFigures`: "Would have fired · 12" (in the health colour), "Matched incidents · 2/2", "Pages
 / month · 3.4", "Median lead · 4m"; a figure not known says "—", with "No incident history to match
-against" while #678 is open, and pages are busy while the context loads. The states: "Running the
+against" while the incident history is unavailable ([incident grouping](../server/incidents.md#the-incident-history-backtest)), and pages are busy while the context loads. The states: "Running the
 backtest…", "The query answered no series in this window", "The backtest could not run", "No
 backtest for this condition yet" (a saved anomaly, SLO-burn or composite rule), and the tick limit.
 
