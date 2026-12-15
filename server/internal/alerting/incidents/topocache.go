@@ -83,7 +83,10 @@ type CacheOptions struct {
 
 // entry is an organisation's cache state.
 type entry struct {
-	askedAt time.Time
+	// askedAt is the last ask (idle eviction); firstDue the first, fixed until the first job
+	// starts: a never-loaded organisation's place in the queue.
+	askedAt  time.Time
+	firstDue time.Time
 	// answered: an ok or none load finished. snap nil is none (SameEntity).
 	answered bool
 	snap     *Snapshot
@@ -187,7 +190,7 @@ func (c *TopologyCache) Topology(_ context.Context, org core.OrgID) (Hops, error
 	c.mu.Lock()
 	e := c.entries[org]
 	if e == nil {
-		c.entries[org] = &entry{askedAt: now}
+		c.entries[org] = &entry{askedAt: now, firstDue: now}
 		c.mu.Unlock()
 		c.poke()
 		return nil, ErrTopologyLoad
@@ -306,7 +309,7 @@ func (c *TopologyCache) dispatch(ctx context.Context) {
 			continue
 		}
 		if !e.started {
-			dues = append(dues, due{org, e.askedAt})
+			dues = append(dues, due{org, e.firstDue})
 		} else if next := e.startedAt.Add(c.o.Refresh); !now.Before(next) {
 			dues = append(dues, due{org, next})
 		}
@@ -342,6 +345,11 @@ func (c *TopologyCache) runJob(ctx context.Context, org core.OrgID, token uint64
 	var snap *Snapshot
 	if err == nil {
 		snap, err = c.build(jctx, d, c.o.MaxEdges)
+	}
+	if jerr := jctx.Err(); jerr != nil && ctx.Err() == nil {
+		// Past JobTimeout: whatever the loader or the build returned late is an error, so the
+		// answer is kept (a cancelled Run is apply's case).
+		snap, err = nil, jerr
 	}
 	cancel()
 	if r := c.apply(ctx, org, token, d.AsOf, snap, err); r == resultError || r == resultTooLarge {

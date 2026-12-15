@@ -49,12 +49,27 @@ type Snapshot struct {
 // BuildSnapshot interns the keys in byte order, adds each edge in both directions, drops
 // self-loops, edges with an empty key and duplicates, sorts every adjacency list, and keeps the
 // aliases whose key and value are non-empty and differ. It returns ErrGraphTooLarge when
-// len(d.Edges) > maxEdges, and ctx.Err() at each phase and every 65 536 edges.
+// len(d.Edges) > maxEdges, and ctx.Err() at the start of each phase, every 65 536 steps of each
+// pass (edges, keys, pairs, rows or aliases) and before it returns.
 func BuildSnapshot(ctx context.Context, d GraphData, maxEdges int) (*Snapshot, error) {
 	if len(d.Edges) > maxEdges || len(d.Edges) > math.MaxInt32/2 {
 		return nil, ErrGraphTooLarge
 	}
-	if err := ctx.Err(); err != nil {
+	hook, _ := ctx.Value(buildPhaseKey{}).(func(string))
+	phase := func(p string) error {
+		if hook != nil {
+			hook(p)
+		}
+		return ctx.Err()
+	}
+	// every is ctx.Err() on every 65 536th step i of a phase.
+	every := func(i int) error {
+		if i%buildCheckEvery == 0 {
+			return ctx.Err()
+		}
+		return nil
+	}
+	if err := phase("intern"); err != nil {
 		return nil, err
 	}
 	// Intern in arrival order; the pairs hold arrival indices.
@@ -71,17 +86,15 @@ func BuildSnapshot(ctx context.Context, d GraphData, maxEdges int) (*Snapshot, e
 	}
 	pairs := make([]int32, 0, 2*len(d.Edges))
 	for i, e := range d.Edges {
-		if i%buildCheckEvery == 0 {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
+		if err := every(i); err != nil {
+			return nil, err
 		}
 		if e.From == "" || e.To == "" || e.From == e.To {
 			continue
 		}
 		pairs = append(pairs, intern(e.From), intern(e.To))
 	}
-	if err := ctx.Err(); err != nil {
+	if err := phase("sort"); err != nil {
 		return nil, err
 	}
 	// Byte order: rank[arrival] is the final index.
@@ -91,43 +104,59 @@ func BuildSnapshot(ctx context.Context, d GraphData, maxEdges int) (*Snapshot, e
 		order[i] = int32(i) // #nosec G115 -- fewer than MaxInt32 keys: the edge count is checked first
 	}
 	slices.SortFunc(order, func(a, b int32) int { return strings.Compare(keys[a], keys[b]) })
-	if err := ctx.Err(); err != nil {
+	if err := phase("rank"); err != nil {
 		return nil, err
 	}
 	rank := make([]int32, n)
 	sorted := make([]string, n)
 	for r, a := range order {
+		if err := every(r); err != nil {
+			return nil, err
+		}
 		rank[a] = int32(r) // #nosec G115 -- fewer than MaxInt32 keys: the edge count is checked first
 		sorted[r] = keys[a]
 		index[keys[a]] = int32(r) // #nosec G115 -- fewer than MaxInt32 keys: the edge count is checked first
 	}
 	for i := range pairs {
+		if err := every(i); err != nil {
+			return nil, err
+		}
 		pairs[i] = rank[pairs[i]]
 	}
-	if err := ctx.Err(); err != nil {
+	if err := phase("count"); err != nil {
 		return nil, err
 	}
 	// Rows: count, prefix sums, fill.
 	off := make([]int32, n+1)
-	for _, k := range pairs {
+	for i, k := range pairs {
+		if err := every(i); err != nil {
+			return nil, err
+		}
 		off[k+1]++
 	}
 	for i := 1; i <= n; i++ {
+		if err := every(i); err != nil {
+			return nil, err
+		}
 		off[i] += off[i-1]
+	}
+	if err := phase("fill"); err != nil {
+		return nil, err
 	}
 	pos := slices.Clone(off[:n])
 	adj := make([]int32, len(pairs))
 	for i := 0; i < len(pairs); i += 2 {
-		if i%(2*buildCheckEvery) == 0 {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
+		if err := every(i / 2); err != nil {
+			return nil, err
 		}
 		u, v := pairs[i], pairs[i+1]
 		adj[pos[u]] = v
 		pos[u]++
 		adj[pos[v]] = u
 		pos[v]++
+	}
+	if err := phase("rows"); err != nil {
+		return nil, err
 	}
 	// Sort each row and drop its duplicates, compacting in place.
 	w, done := int32(0), 0
@@ -143,7 +172,7 @@ func BuildSnapshot(ctx context.Context, d GraphData, maxEdges int) (*Snapshot, e
 			adj[w] = x
 			w++
 		}
-		if done += len(row); done >= buildCheckEvery {
+		if done += len(row) + 1; done >= buildCheckEvery {
 			done = 0
 			if err := ctx.Err(); err != nil {
 				return nil, err
@@ -151,8 +180,17 @@ func BuildSnapshot(ctx context.Context, d GraphData, maxEdges int) (*Snapshot, e
 		}
 	}
 	off[n] = w
+	if err := phase("alias"); err != nil {
+		return nil, err
+	}
 	var alias map[string]string
+	i := 0
 	for k, v := range d.Aliases {
+		if i++; i%buildCheckEvery == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
 		if k == "" || v == "" || k == v {
 			continue
 		}
@@ -160,6 +198,9 @@ func BuildSnapshot(ctx context.Context, d GraphData, maxEdges int) (*Snapshot, e
 			alias = map[string]string{}
 		}
 		alias[k] = v
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	return &Snapshot{keys: sorted, index: index, off: off, adj: slices.Clip(adj[:w]), alias: alias, asOf: d.AsOf}, nil
 }
