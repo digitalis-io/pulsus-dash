@@ -1,0 +1,184 @@
+package incidents
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"math/rand/v2"
+	"slices"
+	"testing"
+	"time"
+)
+
+// #707 part 1: the per-organisation graph snapshot (§3.1) and its hop search (§4.3).
+
+// chainEdges is the storyboard chain gateway–checkout–payments–psp-api.
+func chainEdges() []GraphEdge {
+	return []GraphEdge{{"gateway", "checkout"}, {"checkout", "payments"}, {"payments", "psp-api"}}
+}
+
+func mustSnapshot(t testing.TB, d GraphData) *Snapshot {
+	t.Helper()
+	s, err := BuildSnapshot(context.Background(), d, 3_000_000)
+	if err != nil {
+		t.Fatalf("BuildSnapshot: %v", err)
+	}
+	return s
+}
+
+// TestBuildSnapshot (§3.1): both directions, no self-loop, no empty key, no duplicate; sorted
+// neighbours; nil for an unknown key; AsOf kept.
+func TestBuildSnapshot(t *testing.T) {
+	asOf := T0.Add(-time.Minute)
+	s := mustSnapshot(t, GraphData{Edges: []GraphEdge{{"a", "b"}, {"b", "a"}, {"a", "a"}, {"", "c"}, {"b", "c"}, {"a", "b"}}, AsOf: asOf})
+	if got := s.Edges(); got != 2 {
+		t.Errorf("Edges() = %d, want 2", got)
+	}
+	for _, c := range []struct {
+		e    string
+		want []string
+	}{{"a", []string{"b"}}, {"b", []string{"a", "c"}}, {"c", []string{"b"}}, {"z", nil}} {
+		if got := s.Neighbours(c.e); !slices.Equal(got, c.want) || (c.want == nil && got != nil) {
+			t.Errorf("Neighbours(%q) = %#v, want %#v", c.e, got, c.want)
+		}
+	}
+	if !s.AsOf().Equal(asOf) {
+		t.Errorf("AsOf() = %v, want %v", s.AsOf(), asOf)
+	}
+}
+
+// TestBuildSnapshotTooLarge (§4.2): the cap counts the edges as given, duplicates included.
+func TestBuildSnapshotTooLarge(t *testing.T) {
+	d := GraphData{Edges: []GraphEdge{{"a", "b"}, {"b", "a"}, {"b", "c"}, {"c", "b"}}}
+	if _, err := BuildSnapshot(context.Background(), d, 3); !errors.Is(err, ErrGraphTooLarge) {
+		t.Errorf("cap 3: err %v, want ErrGraphTooLarge", err)
+	}
+	s, err := BuildSnapshot(context.Background(), d, 4)
+	if err != nil {
+		t.Fatalf("cap 4: %v", err)
+	}
+	if got := s.Edges(); got != 2 {
+		t.Errorf("cap 4: Edges() = %d, want 2", got)
+	}
+}
+
+// TestSnapshotStoryboardChain (issue acceptance 1): the storyboard chain's hops and the one-hop
+// score with an origin, inside the window.
+func TestSnapshotStoryboardChain(t *testing.T) {
+	h := mustSnapshot(t, GraphData{Edges: chainEdges()}).Hops()
+	for _, c := range []struct {
+		e    string
+		ents []string
+		want int
+	}{{"payments", []string{"psp-api"}, 1}, {"gateway", []string{"psp-api"}, 3}, {"payments", []string{"payments"}, 0},
+		{"ledger", []string{"psp-api"}, -1}, {"", []string{"psp-api"}, -1}} {
+		if got := h(c.e, c.ents); got != c.want {
+			t.Errorf("hops(%q, %v) = %d, want %d", c.e, c.ents, got, c.want)
+		}
+	}
+	if sc := Score(true, 1, true); sc < 0.6 || math.Abs(sc-0.8104) > 1e-4 {
+		t.Errorf("Score(true, 1, true) = %.4f, want 0.8104", sc)
+	}
+}
+
+// TestSnapshotAliases (issue: non-canonical keys): an alias resolves to its canonical key on both
+// sides; an identity or empty alias is dropped.
+func TestSnapshotAliases(t *testing.T) {
+	s := mustSnapshot(t, GraphData{Edges: chainEdges(), Aliases: map[string]string{"svc-payments": "payments", "x": "x", "": "y"}})
+	h := s.Hops()
+	for _, c := range []struct {
+		e    string
+		ents []string
+		want int
+	}{{"svc-payments", []string{"psp-api"}, 1}, {"svc-payments", []string{"payments"}, 0}, {"payments", []string{"svc-payments"}, 0}} {
+		if got := h(c.e, c.ents); got != c.want {
+			t.Errorf("hops(%q, %v) = %d, want %d", c.e, c.ents, got, c.want)
+		}
+	}
+	if got := s.Canonical("x"); got != "x" {
+		t.Errorf("Canonical(x) = %q, want x", got)
+	}
+	if got := s.Canonical(""); got != "" {
+		t.Errorf("Canonical(\"\") = %q, want \"\"", got)
+	}
+	if got := s.Canonical("svc-payments"); got != "payments" {
+		t.Errorf("Canonical(svc-payments) = %q, want payments", got)
+	}
+}
+
+// TestSnapshotEmptyIsSameEntity (§4.3): an empty snapshot answers exactly SameEntity.
+func TestSnapshotEmptyIsSameEntity(t *testing.T) {
+	h := mustSnapshot(t, GraphData{}).Hops()
+	r := rand.New(rand.NewPCG(707, 0))
+	pool := []string{"", "e1", "e2", "e3", "e4", "e5"}
+	for i := range 500 {
+		e := pool[r.IntN(len(pool))]
+		ents := make([]string, r.IntN(4))
+		for j := range ents {
+			ents[j] = pool[r.IntN(len(pool))]
+		}
+		if got, want := h(e, ents), SameEntity(e, ents); got != want {
+			t.Fatalf("query %d: hops(%q, %v) = %d, SameEntity %d", i, e, ents, got, want)
+		}
+	}
+}
+
+// TestSnapshotHopsEqualsGraphHops (§4.3): the snapshot's balls answer as GraphHops over the same
+// graph, on random graphs (one closure past its memo cap) and on a star past the 10 000 cap.
+func TestSnapshotHopsEqualsGraphHops(t *testing.T) {
+	r := rand.New(rand.NewPCG(707, 1))
+	for gi := range 50 {
+		keys := make([]string, 300)
+		for i := range keys {
+			keys[i] = fmt.Sprintf("k%03d", i)
+		}
+		edges := make([]GraphEdge, 900)
+		for i := range edges {
+			edges[i] = GraphEdge{keys[r.IntN(len(keys))], keys[r.IntN(len(keys))]}
+		}
+		s := mustSnapshot(t, GraphData{Edges: edges})
+		want := GraphHops(s)
+		got := s.Hops()
+		if gi == 0 {
+			got = s.hops(500) // past its memo cap: balls computed and dropped
+		}
+		pool := append([]string{"", "unknown"}, keys...)
+		es := make([]string, 40) // repeated e
+		for i := range es {
+			es[i] = pool[r.IntN(len(pool))]
+		}
+		for q := range 2000 {
+			e := es[r.IntN(len(es))]
+			ents := make([]string, 1+r.IntN(6))
+			for j := range ents {
+				ents[j] = pool[r.IntN(len(pool))]
+			}
+			r.Shuffle(len(ents), func(i, j int) { ents[i], ents[j] = ents[j], ents[i] })
+			if g, w := got(e, ents), want(e, ents); g != w {
+				t.Fatalf("graph %d query %d: hops(%q, %v) = %d, GraphHops %d", gi, q, e, ents, g, w)
+			}
+		}
+	}
+	var star []GraphEdge
+	leaf := func(i int) string { return fmt.Sprintf("l%05d", i) }
+	for i := range 10050 {
+		star = append(star, GraphEdge{"hub", leaf(i)})
+	}
+	s := mustSnapshot(t, GraphData{Edges: star})
+	got, want := s.Hops(), GraphHops(s)
+	for _, c := range []struct {
+		e    string
+		ents []string
+		cap  bool
+	}{{leaf(0), []string{"hub"}, false}, {leaf(0), []string{leaf(10049)}, true}, {leaf(0), []string{leaf(5)}, false},
+		{"hub", []string{leaf(10049)}, false}, {leaf(7), []string{leaf(10049), "hub"}, false}} {
+		g, w := got(c.e, c.ents), want(c.e, c.ents)
+		if g != w {
+			t.Errorf("star: hops(%q, %v) = %d, GraphHops %d", c.e, c.ents, g, w)
+		}
+		if c.cap && g != -1 {
+			t.Errorf("star: hops(%q, %v) = %d, want -1 (past the cap)", c.e, c.ents, g)
+		}
+	}
+}
