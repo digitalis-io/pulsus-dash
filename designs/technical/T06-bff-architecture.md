@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.23-rc · 2026-12-12 |
+| **Version** | 1.24-rc · 2026-12-15 |
 | **Milestone** | M-UI1 (gateway, planner host, PulsusDB client, L1 cache, self-telemetry) → M-UI3 (split roles, Redis L2, workers, leases) → M-UI4 (evaluator, notifier, ai roles, HA) → M-UI6 (OIDC auth, multi-tenant quotas UI, audit export) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (supersedes ADR-0001 for the server), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T06-bff-architecture.md (not tracked) |
@@ -102,7 +102,7 @@ and the external API surface. Two components get their own documents: the scene 
 | [ALR-087](../product/07-alerting.md#alr-087--alerting-survives-without-pulsusdb-ingest) | §4.8, T06-017 | `itest:alerting-no-ingest`: the alerting suite passes with the PulsusDB ingest endpoint returning `403` for Dash |
 | [ENT-006](../product/11-enterprise.md#ent-006--scoped-users-see-no-out-of-scope-data) | §4.1 (`RequestCtx.scope`), §4.3 (the authority on the final query), §8, T06-002, T06-029 | `prop:scope-proof`: every outbound PulsusDB request in the fuzz corpus carries a `ScopeProof`; `itest:scope-paths` (T10 (draft) co-owns); `itest:plan-authority`: a request whose `query` is already the planned text of another request still goes through `Plan`, and the query sent upstream equals that request's own `planned.query` |
 | [AI-048](../product/06-ai-copilot.md#ai-048--mcp-server) | §5.1 (`/mcp` mount), §4.10 (ExternalAgent class), §8 | `itest:mcp-scoped-budgeted`: an MCP call with a team-scoped token returns only in-scope entities, is charged to the ExternalAgent budget and is audited |
-| [PRF-013](../product/09-performance-contract.md#prf-013--rca-stage-1-ready) | §4.6 (stage-1 job scheduling), §7 | `load:rca-stage1-lag`: `dash_job_lag_seconds{job="rca1"}` p99 ≤ 1 s on the replay corpus (T15 (draft) co-owns the 10 s target) |
+| [PRF-013](../product/09-performance-contract.md#prf-013--rca-stage-1-ready) | §4.6 (stage-1 job scheduling), §4.8, §7 | `load:rca-stage1-lag`: `dash_job_lag_seconds{job="rca1"}` p99 ≤ 1 s; until #720 on the stage-1 lag corpus (12 storyboard scenarios on a fixture graph, an interim workload check, T05 §7.1), then on the T05 §4.5 replay corpus (T15 co-owns the 10 s target) |
 | [EST-046](../product/15-estate-navigation.md#est-046--entity-graph-cache-and-ephemeral-history) | §4.6 (catalogue refresh job, 60 s) | `itest:catalogue-refresh-60s`: a new seeded pod appears in the snapshot within 60 s ([T12](T12-entity-catalogue.md) co-owns) |
 
 ## 4. Design
@@ -610,6 +610,11 @@ wiring).
   `dash_json_to_arrow_seconds`, `dash_budget_rejections_total{class}`, `dash_job_lag_seconds{job}`,
   `dash_scope_proof_missing_total`, `dash_virtual_leak_total`, and the evaluator and notifier
   families from T16.
+- `dash_job_lag_seconds{job}` is a **histogram** of the time from a job entering its queue to its
+  run starting, one `job` value per job kind (`rca1`, RCA stage 1, first, #721). Its buckets
+  (5 ms to 30 s) have 1 s exactly as a boundary, so the §7 bound "p99 ≤ 1 s" is read exactly from
+  the `le="1"` bucket. One vec per process (`telemetry.NewJobLag`), registered once and shared by
+  the job kinds; the only label is `job`, so no tenant data reaches the admin port.
 - A Prometheus `/metrics` endpoint is also exposed for operators who scrape, on the separate admin
   port ([T19](T19-deployment.md)), never on the public listener.
 - Browser RUM (frame time p99, long tasks, input latency) is posted by the shim's byte pump to
@@ -939,7 +944,7 @@ clusters are supported for one minor version ([T19](T19-deployment.md)).
 | L1 hit to first byte on the wire | ≤ 2 ms | PRF-026 | span `cache.lookup` |
 | Catalogue resolve (`{{entity}}`, Atlas inventory) | ≤ 5 ms from snapshot | PRF-012 | span |
 | Virtual-source query (1 week of `ALERTS`, one tenant, ≤ 1 000 series) | p95 ≤ 150 ms | ALR-085 | `bench:vsrc-alerts-week` against seeded Postgres |
-| Stage-1 RCA kick-off after alert fires | ≤ 1 s scheduling latency on ai/worker | PRF-013 "RCA card < 10 s" | `dash_job_lag_seconds{job="rca1"}` |
+| Stage-1 RCA kick-off after alert fires | ≤ 1 s scheduling latency on the alerting leader ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md)) | PRF-013 "RCA card < 10 s" | p99 of the histogram `dash_job_lag_seconds{job="rca1"}` (§4.8); `load:rca-stage1-lag` |
 | OIDC callback to session | ≤ 50 ms excluding IdP time | PRF-008 (warm re-login) | span `auth.callback` |
 | Memory per api replica | ≤ 2 GiB at 1k concurrent sessions (512 MiB L1 + 1 MiB per session on average) | — | `load:api-1k-sessions` |
 
@@ -1059,3 +1064,4 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.21-rc | 2026-12-08 | #645: §4.9 implemented keys add `alerting.heartbeat.{receiver_url_ref, receiver_token_ref}` (the deployment heartbeat's receiver) |
 | 1.22-rc | 2026-12-09 | #530: T06-023 Go form adds `x-permission-any` (alternative permissions of one operation) |
 | 1.23-rc | 2026-12-12 | #578: §4.10 v1 note: the backtest priority (`PriorityBacktest`) is served in the Interactive lane and budget, never the Alerting one (T16-010) |
+| 1.24-rc | 2026-12-15 | #721: §4.8 `dash_job_lag_seconds{job}` is a histogram (queue entry to run start, buckets with 1 s exact; one `job` per job kind, `rca1` first), not a gauge: a gauge gives no p99; §7 stage-1 kick-off runs on the alerting leader (ADR-0082), measured by the histogram's p99, `load:rca-stage1-lag`; §3 PRF-013: the gate runs on the stage-1 lag corpus until #720 moves it to the T05 §4.5 replay corpus |
