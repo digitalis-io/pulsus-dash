@@ -921,8 +921,9 @@ func (q *Queries) IncidentsOfRule(ctx context.Context, arg IncidentsOfRuleParams
 
 const insertOriginResult = `-- name: InsertOriginResult :one
 
-INSERT INTO incident_origin_results (org_id, incident_id, unit, entity_key, explained)
-VALUES ($1, $2, $3, nullif($4::text, ''), $5::text[])
+INSERT INTO incident_origin_results (org_id, incident_id, unit, entity_key, explained, onset, created_at)
+VALUES ($1, $2, $3, nullif($4::text, ''), $5::text[],
+  $6, coalesce($7::timestamptz, clock_timestamp()))
 RETURNING id
 `
 
@@ -932,10 +933,14 @@ type InsertOriginResultParams struct {
 	Unit       string
 	EntityKey  string
 	Explained  []string
+	Onset      pgtype.Timestamptz
+	CreatedAt  pgtype.Timestamptz
 }
 
 // Stage-1 origin results (#693, ADR-0081): written by T15 on any replica; read, stamped and
 // deleted by the grouper in its fenced visit.
+// InsertOriginResult writes a result (a clear: unit ”, no entity, nothing explained); onset is the
+// origin episode's start (#706, null: unchecked at fold), created_at the clock's (null: now).
 func (q *Queries) InsertOriginResult(ctx context.Context, arg InsertOriginResultParams) (int64, error) {
 	row := q.db.QueryRow(ctx, insertOriginResult,
 		arg.OrgID,
@@ -943,6 +948,8 @@ func (q *Queries) InsertOriginResult(ctx context.Context, arg InsertOriginResult
 		arg.Unit,
 		arg.EntityKey,
 		arg.Explained,
+		arg.Onset,
+		arg.CreatedAt,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -1264,7 +1271,7 @@ func (q *Queries) NextIncidentNumber(ctx context.Context, orgID pgtype.UUID) (in
 }
 
 const originResults = `-- name: OriginResults :many
-SELECT id, incident_id, unit, coalesce(entity_key, '')::text AS entity_key, explained, created_at, at FROM incident_origin_results
+SELECT id, incident_id, unit, coalesce(entity_key, '')::text AS entity_key, explained, created_at, at, onset FROM incident_origin_results
 WHERE org_id = $1 ORDER BY id LIMIT $2::int
 `
 
@@ -1281,6 +1288,7 @@ type OriginResultsRow struct {
 	Explained  []string
 	CreatedAt  pgtype.Timestamptz
 	At         pgtype.Timestamptz
+	Onset      pgtype.Timestamptz
 }
 
 func (q *Queries) OriginResults(ctx context.Context, arg OriginResultsParams) ([]OriginResultsRow, error) {
@@ -1300,6 +1308,7 @@ func (q *Queries) OriginResults(ctx context.Context, arg OriginResultsParams) ([
 			&i.Explained,
 			&i.CreatedAt,
 			&i.At,
+			&i.Onset,
 		); err != nil {
 			return nil, err
 		}
