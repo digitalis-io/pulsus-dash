@@ -686,8 +686,8 @@ func TestPromqlInstantRangeMacros(t *testing.T) {
 	}
 
 	// $__range_s and $__range_ms, with step_ms for the other macros alongside.
-	rec = postJSON(h, instantPath, instantBody("vector($__range_s) + vector(${__range_ms}) + vector($__interval_ms)", `"range_ms":3600000`, `"step_ms":15000`))
-	if b := s.add(t, rec); rec.Code != 200 || b.Planned == nil || b.Planned.Query != "vector(3600) + vector(3600000) + vector(15000)" {
+	rec = postJSON(h, instantPath, instantBody("vector($__range_s) + vector(${__range_ms}) + count_over_time(m[$__interval])", `"range_ms":3600000`, `"step_ms":15000`))
+	if b := s.add(t, rec); rec.Code != 200 || b.Planned == nil || b.Planned.Query != "vector(3600) + vector(3600000) + count_over_time(m[15s])" {
 		t.Errorf("I2: %d %.300s", rec.Code, rec.Body.String())
 	}
 	// $__range rounds to whole seconds as on the range route (#291).
