@@ -307,7 +307,11 @@ func (r *job) splitDigest(ctx context.Context, tx *store.OrgTx) error {
 		if err != nil {
 			return fmt.Errorf("notify: digest member %d: %w", i, err)
 		}
-		seq, err := tx.AddDigestMember(ctx, rem.ID, key, payload, now)
+		var lin *uuid.UUID // an owner member keeps its lineage in the remainder (#703)
+		if l, ok := r.memberLineage[d.Keys[i]]; ok {
+			lin = &l
+		}
+		seq, err := tx.AddDigestMemberOf(ctx, rem.ID, key, payload, now, lin)
 		if err != nil {
 			return err
 		}

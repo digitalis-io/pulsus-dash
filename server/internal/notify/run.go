@@ -45,7 +45,21 @@ const (
 	msgMarkFailed       = "mark failed"
 	msgRulePaused       = core.DeliveryHeldRulePaused
 	msgSendToken        = "waiting for a send token"
+	// msgSuperseded is the last_error of owner work refused at the send gate (#703); the outcome
+	// trigger counts no health outcome for it.
+	msgSuperseded = "superseded: receiver changed"
 )
+
+// The send gate's decision reason and the kinds of dash_alerting_delivery_superseded_total (#703).
+const (
+	reasonSuperseded = "superseded"
+	supersededJob    = "job"
+	supersededMember = "digest_member"
+)
+
+// gateJitterMax bounds the jitter added to a gated row's pause hold (#703 §3.3): the held row polls
+// every 30 s + jitter, so after a resume an older binary's wake missed it is claimed within ≈ 35 s.
+const gateJitterMax = 5 * time.Second
 
 // pauseRecheckDefault is how long a job of a paused rule is deferred before it is looked at again.
 const pauseRecheckDefault = 30 * time.Second
@@ -100,6 +114,11 @@ type job struct {
 	diag        func(model.SlotError)
 	digestFixed int
 	oversize    []byte
+	// The send gate's freeze of a digest (#703): the payload's digest and pause rules as claimed
+	// (each render's freeze filters them afresh) and the owner members' lineages by hex key.
+	origDigest    *model.Digest
+	origRules     *[]uuid.UUID
+	memberLineage map[string]uuid.UUID
 }
 
 // errStop ends a load whose outcome is already decided (written or not).
@@ -247,7 +266,7 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 	ph := sha256.Sum256(wire)
 	mark.PayloadHash = ph[:]
 	var attempt int64
-	var ok, held, waiting bool
+	var ok, held, waiting, superseded bool
 	var heldRows int64
 	// A strict job's mark runs under its expiry (#600 review r2, #645): the pool acquire, the lock
 	// wait and the statement all end by then (its context and lock_timeout), and the statement
@@ -262,6 +281,23 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 				return err
 			}
 		}
+		// The send gate (#703 §4.2): an owner job's lineage is read FOR SHARE until COMMIT, before
+		// anything else: an owner change waits for this mark, or this mark sees it and refuses the
+		// job (expired, superseded, no mark, no send).
+		if j.LineageID != nil {
+			gone, err := tx.LineageGate(ctx, *j.LineageID)
+			if err != nil {
+				return err
+			}
+			if gone {
+				superseded = true
+				if heldRows, err = tx.SupersedeJob(ctx, j.ID, j.ClaimToken); err != nil || heldRows == 0 {
+					return err
+				}
+				return tx.InsertDeliveryDecision(ctx, r.supersededDecision(r.base))
+			}
+			w.at(hookGated, r.info)
+		}
 		// The originating rule's pause is checked in the transaction that would mark the attempt
 		// (#616): a paused rule's notification is deferred, never sent, whether it is a first
 		// attempt queued before the pause or a retry falling due during it.
@@ -275,7 +311,7 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 				// Deferred in this transaction, under the rule's KEY SHARE: a resume (FOR UPDATE)
 				// waits for it and then wakes the job, so no deferral lands after a resume.
 				held = true
-				heldRows, err = tx.HoldDeliveryJob(ctx, j.ID, j.ClaimToken, r.pauseRecheck(), msgRulePaused)
+				heldRows, err = tx.HoldDeliveryJob(ctx, j.ID, j.ClaimToken, r.pauseWait(), msgRulePaused)
 				return err
 			}
 		}
@@ -306,6 +342,11 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 		return err
 	})
 	cancelMark()
+	if err == nil && superseded {
+		r.releasePlains()
+		r.supersededJob(heldRows)
+		return
+	}
 	if err == nil && held {
 		r.releasePlains()
 		r.holdPaused(ctx, heldRows)
@@ -881,6 +922,33 @@ func (r *job) rules() []uuid.UUID {
 	return out
 }
 
+// pauseWait is a paused rule's hold: the recheck, plus a jitter of at most gateJitterMax for a
+// gated row (#703 §3.3), whose hold polls even after a resume an older binary's wake missed.
+func (r *job) pauseWait() time.Duration {
+	if !r.j.Gated {
+		return r.pauseRecheck()
+	}
+	return r.pauseRecheck() + time.Duration(r.w.rand()*float64(gateJitterMax))
+}
+
+// supersededDecision is the decision row of owner work refused at the send gate (#703): attempt 0,
+// expired, reason superseded; base names the group (a digest member's own).
+func (r *job) supersededDecision(base store.DeliveryAttempt) store.DeliveryAttempt {
+	d := base
+	d.Status, d.Reason, d.Error, d.IntegrationKind = "expired", reasonSuperseded, msgSuperseded, r.j.IntegrationKind
+	return d
+}
+
+// supersededJob finishes the run of a job the send gate refused (rows 1): counted and logged.
+func (r *job) supersededJob(rows int64) {
+	if rows > 0 {
+		r.w.m.superseded.WithLabelValues(supersededJob).Inc()
+		r.w.logger.Info("alerting_delivery_superseded", "org", r.org.String(), "job", r.j.ID.String(), "contact_point", r.j.ContactPointID.String(),
+			"reason", msgSuperseded)
+	}
+	r.hookFinalised(rows)
+}
+
 // pauseRecheck is how long a paused rule's job is deferred before it is looked at again.
 func (r *job) pauseRecheck() time.Duration {
 	if r.w.o.pauseRecheck > 0 {
@@ -899,7 +967,7 @@ func (r *job) holdPaused(ctx context.Context, rows int64) {
 		return
 	}
 	r.w.logger.Info("alerting_delivery_held", "org", r.org.String(), "job", r.j.ID.String(), "contact_point", r.cp.UID,
-		"retry_in", r.pauseRecheck().String())
+		"retry_in", r.pauseRecheck().String(), "gated", r.j.Gated)
 	r.hookFinalised(rows)
 }
 

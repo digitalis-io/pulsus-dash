@@ -18,6 +18,9 @@ type metrics struct {
 	// finaliseExtended counts finalises after a send that took more than the old flat 5 s and
 	// decided the job under their claim, with a deadline within it (#716).
 	finaliseExtended prometheus.Counter
+	// superseded counts owner work refused at the send gate (#703): a job, or a digest member
+	// dropped at the freeze.
+	superseded *prometheus.CounterVec
 }
 
 func newMetrics(reg prometheus.Registerer) (*metrics, error) {
@@ -35,11 +38,17 @@ func newMetrics(reg prometheus.Registerer) (*metrics, error) {
 			Help: "Delivery attempts held until the send log's next token (rate limits), by integration kind."}, []string{"kind"}),
 		finaliseExtended: prometheus.NewCounter(prometheus.CounterOpts{Name: "dash_alerting_delivery_finalise_extended_total",
 			Help: "Finalises after a send that took more than 5 s and decided the job within its claim (each a lost resend avoided)."}),
+		superseded: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dash_alerting_delivery_superseded_total",
+			Help: "Owner-of-origin work refused at the send gate because its owner changed, by kind: job, or digest_member (dropped at the digest's freeze)."},
+			[]string{"kind"}),
+	}
+	for _, k := range []string{supersededJob, supersededMember} {
+		m.superseded.WithLabelValues(k)
 	}
 	if reg == nil {
 		return m, nil
 	}
-	for _, c := range []prometheus.Collector{m.attempts, m.duration, m.inFlight, m.claimsExpired, m.sendHeld, m.finaliseExtended} {
+	for _, c := range []prometheus.Collector{m.attempts, m.duration, m.inFlight, m.claimsExpired, m.sendHeld, m.finaliseExtended, m.superseded} {
 		if err := reg.Register(c); err != nil {
 			return nil, err
 		}
