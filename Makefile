@@ -20,7 +20,7 @@ SQUAWK_SHA256 := a61661808119a82515565503111099b070c869f73698f61cb1785de5d0c8b11
 	engine-wasm-st engine-wasm-probe e2e-build-probe e2e-build-release client-dev \
 	engine-gpu-smoke engine-bench \
 	go-licenses no-pulsusdb-host geo-test geo-data geo-check dev-env dev-db dev-migrate dev-up dev-down dev-reset itest-local itest-old-binary dev-smoke \
-	itest-local-selftest bench-bff bench-alert-feed bench-incident-topology cpu-instr cpu-instr-update release schema-sql schema-sql-check image alert-core-ref
+	itest-local-selftest bench-bff bench-alert-feed bench-incident-topology load-rca-stage1-lag cpu-instr cpu-instr-update release schema-sql schema-sql-check image alert-core-ref
 
 # Dev stack (dev/compose.yaml, docs/development/dev-stack.md). COMPOSE may be any Docker Compose v2
 # compatible command. DEV_ENV_FILE is untracked: it holds the local settings and the PulsusDB URL.
@@ -330,6 +330,13 @@ bench-alert-feed:
 # no database; a blocking local gate for changes to the topology cache.
 bench-incident-topology:
 	TOPOLOGY_BENCH=enforce go -C server test -count=1 -run '^TestTopologyEstateBudget$$' -v ./internal/alerting/incidents/
+
+# load:rca-stage1-lag (#721, T05 §7.1, PRF-013): stage 1 on the lag corpus (12 storyboard
+# scenarios, 4x compressed) with the production runner; dash_job_lag_seconds{job="rca1"} p99
+# <= 1 s. No -race. Needs DASH_ITEST_PG_URLS, or ITEST_GOAL=load-rca-stage1-lag make itest-local.
+load-rca-stage1-lag:
+	@test -n "$${DASH_ITEST_PG_URLS:-}" || { echo "DASH_ITEST_PG_URLS is not set"; exit 1; }
+	RCA_LAG_LOAD=enforce CGO_ENABLED=1 go -C server test -tags itest -count=1 -run '^TestStage1LagLoad$$' -v ./internal/rca/
 
 # The BFF budgets (plan #62 §8.1, T05-006). bench-bff runs the two time budgets: under
 # REFERENCE_LAB=1 they fail over their thresholds, elsewhere they skip (reference lab only).

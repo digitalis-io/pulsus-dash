@@ -16,6 +16,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
+	"github.com/digitalis-io/pulsus-dash/server/internal/telemetry"
 )
 
 // The runner's defaults.
@@ -102,8 +103,9 @@ type key struct {
 
 // job is a queued run with the writer of the term that queued it.
 type job struct {
-	w Writer
-	k key
+	w      Writer
+	k      key
+	queued time.Time // when the job entered the queue (kept when its incident is queued again)
 }
 
 // Runner runs stage 1 on the alerting leader (§4.1): the grouper's OnCommit and the leader's sweep
@@ -117,7 +119,10 @@ type Runner struct {
 	dropped   prometheus.Counter
 	graphDown prometheus.Counter
 	sweepCut  prometheus.Counter
-	wake      chan struct{}
+	// lag is JobLag's rca1 series (T06 §4.8), created in New so it is exported at 0.
+	lag  prometheus.Observer
+	now  func() time.Time
+	wake chan struct{}
 
 	mu         sync.Mutex
 	queue      []job
@@ -165,11 +170,23 @@ func New(o Options) (*Runner, error) {
 	if r.log == nil {
 		r.log = slog.New(slog.DiscardHandler)
 	}
+	r.now = o.TestLagClock
+	if r.now == nil {
+		r.now = time.Now
+	}
 	for _, out := range outcomes {
 		r.runs.WithLabelValues(string(out))
 	}
+	collectors := []prometheus.Collector{r.runs, r.duration, r.dropped, r.graphDown, r.sweepCut}
+	if o.JobLag == nil {
+		// No shared vec (tests): the runner's own, registered with its other metrics.
+		o.JobLag = telemetry.NewJobLag()
+		collectors = append(collectors, o.JobLag)
+	}
+	r.o.JobLag = o.JobLag
+	r.lag = o.JobLag.WithLabelValues(JobLagJob)
 	if o.Registerer != nil {
-		for _, c := range []prometheus.Collector{r.runs, r.duration, r.dropped, r.graphDown, r.sweepCut} {
+		for _, c := range collectors {
 			if err := o.Registerer.Register(c); err != nil {
 				return nil, fmt.Errorf("rca metrics: %w", err)
 			}
@@ -212,8 +229,9 @@ func (r *Runner) endTermLocked() {
 	r.fence, r.termCtx, r.termCancel, r.lastSweep, r.sweepLeft = core.Fence{}, nil, nil, time.Time{}, nil
 }
 
-// addLocked queues j unless its incident is queued already (true: queued or already there); a
-// full queue refuses it (false). r.mu is held.
+// addLocked queues j unless its incident is queued already (true: queued or already there; the
+// queued job keeps its stamp, so its lag counts from the first demand); a full queue refuses it
+// (false). A queued job is stamped now (dash_job_lag_seconds). r.mu is held.
 func (r *Runner) addLocked(j job) bool {
 	if r.inQueue[j.k] {
 		return true
@@ -221,6 +239,7 @@ func (r *Runner) addLocked(j job) bool {
 	if len(r.queue) >= r.o.Queue {
 		return false
 	}
+	j.queued = r.now()
 	r.queue = append(r.queue, j)
 	r.inQueue[j.k] = true
 	return true
@@ -260,7 +279,8 @@ func (r *Runner) queued() []key {
 	return out
 }
 
-// take dequeues the first job whose incident is not running, marks it running and returns it with
+// take dequeues the first job whose incident is not running, marks it running, observes its lag
+// (dash_job_lag_seconds{job="rca1"}: now minus its queue stamp; once per run) and returns it with
 // its term's context; ok is false when there is none.
 func (r *Runner) take() (job, context.Context, bool) {
 	r.mu.Lock()
@@ -272,6 +292,7 @@ func (r *Runner) take() (job, context.Context, bool) {
 		r.queue = append(r.queue[:i:i], r.queue[i+1:]...)
 		delete(r.inQueue, j.k)
 		r.running[j.k] = true
+		r.lag.Observe(r.now().Sub(j.queued).Seconds())
 		if len(r.queue) > 0 {
 			r.signal()
 		}
