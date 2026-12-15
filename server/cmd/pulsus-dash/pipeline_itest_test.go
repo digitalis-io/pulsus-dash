@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"net"
+	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -411,12 +413,21 @@ func TestServeGroupsWithoutDelivery(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			db, _, _ := migratedDB(t, c, "")
 			cfg, env := dbConfig(t, db, seedYAML)
-			p := &pipelineEnv{db: db, cfg: cfg, env: env}
+			p := &pipelineEnv{db: db, cfg: cfg, env: append(env, "PULSUS_DASH_SERVER_ADMIN_LISTEN=127.0.0.1:0")}
 			src := &evaltest.FakeSource{Fn: func(*eval.Rule, time.Time) (eval.Answer, error) {
 				return eval.Answer{Series: []eval.Series{{Labels: []keyhash.Label{{Name: "entity_id", Value: "e1"}}, Value: 1}}}, nil
 			}}
 			s := p.serve(t, src)
 			defer s.stop(t)
+			admin := ""
+			for _, l := range strings.Split(s.stderr.String(), "\n") {
+				if m := addrPattern.FindStringSubmatch(l); m != nil && strings.Contains(l, `"msg":"admin listening"`) {
+					admin = m[1]
+				}
+			}
+			if admin == "" {
+				t.Fatal("no admin listener address in the log")
+			}
 			createRule(t, s.addr, "Grouped")
 			waitUntil(t, 90*time.Second, "the firing transition", func() bool {
 				return storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM alert_events WHERE kind = 'transition' AND body->>'to' = 'firing'") == 1
@@ -433,6 +444,13 @@ func TestServeGroupsWithoutDelivery(t *testing.T) {
 			waitUntil(t, 10*time.Second, "incident 1's origin", func() bool {
 				return storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM incidents WHERE number = 1 AND origin_unit LIKE 'e2:e1@%'") == 1
 			})
+			// T06 §4.8, T19-018 (#721): serve registers dash_job_lag_seconds on the admin registry and
+			// the runner observes its runs into it.
+			code, b := httpGet(t, "http://"+admin+"/metrics")
+			m := regexp.MustCompile(`(?m)^dash_job_lag_seconds_count\{job="rca1"\} (\d+)$`).FindSubmatch(b)
+			if code != http.StatusOK || m == nil || string(m[1]) == "0" {
+				t.Errorf("admin /metrics %d: dash_job_lag_seconds_count{job=\"rca1\"} %q, want at least one run observed", code, m)
+			}
 			if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM delivery_jobs"); n != 0 {
 				t.Errorf("%d delivery jobs with delivery off, want 0", n)
 			}
