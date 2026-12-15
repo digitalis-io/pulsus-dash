@@ -3,8 +3,8 @@ package dispatch
 import (
 	"context"
 	"encoding/hex"
-	"errors"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 

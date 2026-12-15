@@ -183,6 +183,9 @@ func waitGate(t *testing.T, what string, cond func() bool) {
 
 const supersededText = "superseded: receiver changed"
 
+// seedReason marks a seeded digest member's coalesced row (TestGateFreezeConcurrent).
+const seedReason = "itest_seed"
+
 // supersededRows counts the job's superseded decision rows (attempt 0, expired, reason superseded).
 func (o *ownerEnv) supersededRows(t *testing.T, job uuid.UUID) int {
 	t.Helper()
@@ -734,13 +737,31 @@ func TestGateExpiresDuringRoll(t *testing.T) {
 // TestGateFreezeConcurrent (#703 §4.2 lock order, r4 #2): 50 rounds, each flushing the due digests
 // (members of the current lineage among them) while a deadline (a) moves the owner, superseding the
 // lineage and coalescing the new first into the next open digest, or (b) retires the lineage on a
-// revision change of its contact point: no deadlock and no lock timeout; every digest job accounts
-// for each of its members (kept in the stored payload, or dropped with a superseded row); seqs stay
-// unique.
+// revision change of its contact point. The commit order is controlled in two rounds of three: the
+// freeze commits first (every member kept, no superseded row) or the supersede does (the worker's
+// claim waits for it: every owner member dropped, only the seeds kept); the third round races them
+// freely. No deadlock and no lock timeout; every digest job accounts for each of its members (kept
+// in the stored payload, or dropped with a superseded row); seqs stay unique.
 func TestGateFreezeConcurrent(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
-			o := newOwnerEnv(t, c, ownerOpts{})
+			o := newOwnerEnv(t, c, ownerOpts{env: []func(*envOptions){noWorker}})
+			// The worker's claim of a job in held waits until the job is released (the supersede-first
+			// rounds).
+			var hmu sync.Mutex
+			held := map[uuid.UUID]chan struct{}{}
+			o.gateWorker(t, func(p notify.HookPoint, info *notify.HookInfo) bool {
+				if p != notify.HookClaimed {
+					return true
+				}
+				hmu.Lock()
+				ch := held[info.Job]
+				hmu.Unlock()
+				if ch != nil {
+					<-ch
+				}
+				return true
+			}, nil)
 			o.activate(t)
 			ids := map[string]uuid.UUID{}
 			for _, uid := range []string{"cp-a", "cp-b"} {
@@ -768,7 +789,7 @@ func TestGateFreezeConcurrent(t *testing.T) {
 							return err
 						}
 						gk := sha256.Sum256([]byte(n.GroupKey))
-						return tx.InsertDeliveryDecision(ctx, store.DeliveryAttempt{JobID: dg.JobID, Status: "coalesced", Reason: causeRateLimit,
+						return tx.InsertDeliveryDecision(ctx, store.DeliveryAttempt{JobID: dg.JobID, Status: "coalesced", Reason: seedReason,
 							ContactPointID: cp, IntegrationKind: "webhook", GroupKey: gk[:], RouteID: n.RouteID, RoutePath: n.RoutePath, Fencing: 1})
 					}); err != nil {
 						t.Fatal(err)
@@ -782,7 +803,7 @@ func TestGateFreezeConcurrent(t *testing.T) {
 			o.fire(t, r1, 1, "firing", 0, "e1")
 			o.deadline(t, 11*time.Second)
 			gh := policy.GroupHash(o.ownerKey(t, 1))
-			kept, dropped, raced := 0, 0, 0
+			kept, dropped, raced, freezeFirst, supersedeFirst := 0, 0, 0, 0, 0
 			failed := 0
 			for round := 1; round <= 50; round++ {
 				if round%2 == 1 {
@@ -805,20 +826,48 @@ func TestGateFreezeConcurrent(t *testing.T) {
 				ctx := itestCtx(t)
 				o.d.beginPass()
 				o.d.ownerView(ctx, o.org)
-				// The digests' flush and the deadline run together; the worker freezes each digest
-				// job as soon as its flush commits.
+				var jds []uuid.UUID
+				for _, r := range rows {
+					jds = append(jds, uuid.MustParse(r[0]))
+				}
+				mode := round % 3 // 0: the freeze commits first; 1: the supersede does; 2: a free race
+				var release []chan struct{}
+				if mode == 1 {
+					hmu.Lock()
+					for _, jd := range jds {
+						ch := make(chan struct{})
+						held[jd] = ch
+						release = append(release, ch)
+					}
+					hmu.Unlock()
+				}
 				var wg sync.WaitGroup
 				var flushErr, deadlineErr error
-				wg.Add(2)
-				go func() {
-					defer wg.Done()
-					flushErr = o.d.flushDigests(ctx, o.w, []core.OrgID{o.org}, time.Now().Add(10*time.Second))
-				}()
-				go func() {
+				deadline := func() {
 					defer wg.Done()
 					_, deadlineErr = o.d.flush(ctx, o.w, o.org, gh)
-				}()
+				}
+				wg.Add(1)
+				if mode == 2 {
+					// The digests' flush and the deadline run together; the worker freezes each digest
+					// job as soon as its flush commits.
+					go deadline()
+					flushErr = o.d.flushDigests(ctx, o.w, []core.OrgID{o.org}, time.Now().Add(10*time.Second))
+				} else {
+					flushErr = o.d.flushDigests(ctx, o.w, []core.OrgID{o.org}, time.Now().Add(10*time.Second))
+					if mode == 0 {
+						for _, jd := range jds { // every freeze has committed (its body stored)
+							waitGate(t, "the freeze", func() bool {
+								return o.q("SELECT (body IS NOT NULL OR done_at IS NOT NULL)::text FROM delivery_jobs WHERE id = $1", jd) == "true"
+							})
+						}
+					}
+					go deadline()
+				}
 				wg.Wait()
+				for _, ch := range release { // the supersede has committed: the claims go on
+					close(ch)
+				}
 				if flushErr != nil {
 					t.Fatalf("round %d: flush digests: %v", round, flushErr)
 				}
@@ -838,16 +887,30 @@ func TestGateFreezeConcurrent(t *testing.T) {
 						}
 					}
 					coalesced := o.n(t, "SELECT count(*) FROM notification_deliveries WHERE job_id = $1 AND status = 'coalesced'", jd)
+					seeds := o.n(t, "SELECT count(*) FROM notification_deliveries WHERE job_id = $1 AND status = 'coalesced' AND reason = $2", jd, seedReason)
 					sup := o.supersededRows(t, jd)
 					if coalesced != members+sup {
 						t.Errorf("round %d: job %s: %d coalesced, %d kept, %d superseded", round, jd, coalesced, members, sup)
+					}
+					switch {
+					case round%3 == 0 && (sup != 0 || members != coalesced):
+						t.Errorf("round %d (freeze first): job %s kept %d of %d, %d superseded; want every member kept", round, jd, members, coalesced, sup)
+					case round%3 == 1 && (members != seeds || sup != coalesced-seeds || sup == 0):
+						t.Errorf("round %d (supersede first): job %s kept %d (seeds %d), %d superseded of %d; want every owner member dropped",
+							round, jd, members, seeds, sup, coalesced)
+					}
+					switch round % 3 {
+					case 0:
+						freezeFirst++
+					case 1:
+						supersedeFirst++
 					}
 					kept += members
 					dropped += sup
 				}
 			}
-			if raced < 25 {
-				t.Errorf("%d digest jobs raced a deadline, want at least 25", raced)
+			if raced < 25 || freezeFirst < 8 || supersedeFirst < 8 {
+				t.Errorf("%d digest jobs raced a deadline (%d freeze first, %d supersede first), want at least 25 (8, 8)", raced, freezeFirst, supersedeFirst)
 			}
 			if v := counter(t, o.reg, "dash_alerting_dispatch_failed_total", "stage", "digest"); v != 0 || failed != 0 {
 				t.Errorf("%v failed digest flushes, %d failed deadlines", v, failed)
