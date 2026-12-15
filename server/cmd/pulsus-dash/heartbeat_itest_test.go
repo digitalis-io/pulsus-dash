@@ -153,8 +153,25 @@ func TestHeartbeatOnlyOrgTakeover(t *testing.T) {
 			// heartbeat goes on from its term start, whichever leader scheduled the target.
 			firstCommit(t, p.db.SuperURL, tokB, time.Minute)
 			own := p.hb.WaitArrival(t, term, 2*time.Minute)
-			if lim := term.Add(30*time.Second + 2*time.Second + p.budget.W); own.At.After(lim) {
-				t.Errorf("the first arrival after the new term %v after its start, want ≤ 30 s + 2 s + W", own.At.Sub(term))
+			// The first arrival after the takeover answers the next target of the schedule the old
+			// leader wrote (targets P apart, #645, ADR-0079): the test kills it just after an arrival, so
+			// that target falls about P − 16 s ≈ 36 s after the new term's start, not within 30 s. The
+			// bound is therefore that target + 2 s + W (the delivery poll's phase and the receiver's
+			// transit, W), and the target itself is at most P after the term's start, so a stalled
+			// schedule still fails. The target is the earliest job send_at after the last arrival
+			// before the term.
+			var before time.Time
+			for _, a := range p.hb.Arrivals() {
+				if a.At.Before(term) && a.At.After(before) {
+					before = a.At
+				}
+			}
+			target := pgTimeOf(t, p.db.SuperURL, "SELECT min(send_at) FROM delivery_jobs WHERE send_at > $1", before)
+			if lim := term.Add(p.budget.P); target.After(lim) {
+				t.Errorf("the next heartbeat target %v after the new term's start, want ≤ P (%v)", target.Sub(term), p.budget.P)
+			}
+			if lim := target.Add(2*time.Second + p.budget.W); own.At.After(lim) {
+				t.Errorf("the first arrival after the new term %v after its target, want ≤ 2 s + W", own.At.Sub(target))
 			}
 			time.Sleep(2 * time.Minute)
 			if as := p.hb.Between(own.At.Add(-time.Millisecond), time.Now()); notifytest.MaxGap(as) > 60*time.Second || len(as) < 2 {
