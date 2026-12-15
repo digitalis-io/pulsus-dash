@@ -23,7 +23,7 @@ proves the rule fires ([build and CI](../development/build-and-ci.md#make-target
 | Route | Body or parameters | 200 body | Deadline |
 |---|---|---|---|
 | `POST /api/dash/v1/query/promql/range?tenant=<slug>` | `{"query", "from", "to", "width_px", "timeout_ms"?, "vars"?, "rate"?, "step_ms"?, "range_ms"?, "filters"?}` (ms since the epoch; `query` is the raw text; [Range store inputs](#range-store-inputs-304)) | `PromRangeResponse`, streamed, `planned` first; a DSF body when `Accept` asks for it ([Formats](#formats)) | `timeout_ms`: 200 to 120 000, default 30 000 |
-| `POST /api/dash/v1/query/promql/instant?tenant=<slug>` | `{"query", "at", "timeout_ms"?, "vars"?, "step_ms"?, "filters"?}` | `PromInstantResponse`, `planned` first | as above |
+| `POST /api/dash/v1/query/promql/instant?tenant=<slug>` | `{"query", "at", "timeout_ms"?, "vars"?, "step_ms"?, "range_ms"?, "filters"?}` | `PromInstantResponse`, `planned` first | as above |
 | `GET /api/dash/v1/prom/labels` | `tenant`, `from`, `to`, `match` (repeatable), `limit` (1 to 10 000, default 1 000) | `PromValuesResponse` | 10 s |
 | `GET /api/dash/v1/prom/label/{name}/values` | `name` (1 to 256 bytes), as above | `PromValuesResponse` | 10 s |
 | `GET /api/dash/v1/prom/series` | as labels; at least one `match` | `PromSeriesResponse` | 10 s |
@@ -93,7 +93,8 @@ subsections below up to [Fixtures](#fixtures) describe the PromQL module.
 | `rate` (range) | boolean, default `true` | the rate chip |
 | `filters` | at most 20 `{"name", "value"}`, each name `^[A-Za-z_][A-Za-z0-9_.]{0,99}$`, each value 1 to 200 characters of UTF-8 | the board's `f=` ([label filters](#label-filters-193)); the same on the LogQL routes |
 | `step_ms` (instant) | 1 000 to 86 400 000 | the step of `$__interval`, `$__rate_interval` and the rate rewrite; without it an instant query is not rated |
-| `from`, `to` (range) | the route's bounds | the window `to − from` of `$__range`, `$__range_s` and `$__range_ms` ([below](#range-macros)); the instant body has no window |
+| `from`, `to` (range) | the route's bounds | the window `to − from` of `$__range`, `$__range_s` and `$__range_ms` ([below](#range-macros)) |
+| `range_ms` (instant) | 1 to 2⁵³ − 1; 400 `/range_ms` `field.range` outside | the window of the range macros (#563): boards and Explore send the panel's `to − from`; absent, a range macro is refused |
 | substituted text | 2 MiB (2 097 152 bytes, the request-body limit) | the processing cap, counted before the text is built: in `Prepare` with the placeholder macros, and again in `Plan` with the macros at the resolved step (a `1500ms` is longer than the `1s` placeholder) |
 | planned text | 65 536 bytes | checked on the final planned text only |
 
@@ -213,11 +214,16 @@ part in the processing cap and the planned-text limit as the step macros do: `Pr
 them as their placeholders, `CheckCap` and `Plan` at their values, and a planned text that the
 window makes longer than 65 536 bytes is refused with 413 and the plan.
 
-Only the range route has a window. The instant body has `at` and no `from` or `to`, so a range
-macro in an instant query is refused before any I/O with 400 `/query` `query.no_window`, with or
-without `step_ms` (the refusal table). The Go planner takes the window as `Inputs.RangeMs`; a
-caller with an instant query and a window (the alert evaluator, with its rule's range) gets the
-macros, and they need no step.
+The instant body has `at` and no `from` or `to`; its window is `range_ms` (#563), which boards and
+Explore send with every instant request as the panel's `to − from`. With it the instant route
+substitutes the range macros exactly as the range route does for the same window, so an Instant
+bar chart of `sum by (pod) (increase(m[$__range]))` on a 1 h board sends
+`sum by (pod) (increase(m[1h]))` at `at`, the text the range route sends for that window, and each
+bar is the range route's value at the window's end. The range macros need no `step_ms`. Without
+`range_ms` a range macro is refused before any I/O with 400 `/query` `query.no_window` (the
+refusal table); every other refusal is unchanged, so a variable the request has no value for is
+still `variable.missing`. The Go planner takes the window as `Inputs.RangeMs`; the alert
+evaluator's rule queries set none, so a range macro there stays refused.
 
 ### What `planned` says
 
@@ -253,7 +259,7 @@ The first refusal wins, in this order. Pointers escape `~` as `~0` and `/` as `~
 | an empty, over-200-character or non-UTF-8 filter value | 400 | `/filters/<i>/value`, `field.range` | `a filter value must be 1 to 200 characters` (or `… must be UTF-8`) |
 | PromQL only: `filters` with a text the upstream parser cannot read | 400 | `/filters`, `query.invalid` | `label filters need a query the planner can parse` |
 | a macro in an instant query without `step_ms` | 400 | `/step_ms`, `field.required` | `step_ms is required for $__interval and $__rate_interval` |
-| a range macro without a window (every instant query) | 400 | `/query`, `query.no_window` | `$__range, $__range_s and $__range_ms need a time window, and the request has none` |
+| a range macro without a window (an instant query without `range_ms`) | 400 | `/query`, `query.no_window` | `$__range, $__range_s and $__range_ms need a time window, and the request has none` |
 | the substituted text over 2 MiB | 413 | `/query`, `query.too_large_to_plan` | `the substituted query is over 2097152 bytes, the most the server processes`; `hint.reason: processing_cap`, no `planned` |
 | LogQL only (row 9b): a `#` outside strings in the substituted or the planned text | 400 | `/query`, `query.invalid` | `unexpected '#' at byte <N>: LogQL has no comments`; `hint.position.offset` is N, the `#` in the raw text; no `planned` ([below](#row-9b-a-top-level--is-refused)) |
 | the planned text over 65 536 bytes | 413 | `/query`, `query.sent_too_large` | `the planned query is over 65536 bytes`; the full `planned` (`bytes` is `len(planned.query)`) |

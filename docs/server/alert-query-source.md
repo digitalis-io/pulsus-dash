@@ -33,7 +33,7 @@ The source plans the query that the rule's `condition.ref` names:
 | Variables | Described in [Variables, fan-out and All](#variables-fan-out-and-all) |
 | Filters | Each `filters` entry is added to every selector as an equality matcher, as on the panels |
 | Metric types | Read only when the plan depends on them, through the source's own per-binding cache (60 s). The read runs in the alerting lane. If it fails, the tick fails (`ErrTypesUnavailable`): a rule is never planned without them |
-| Checks | The panels' refusals apply: a reserved selector (`query.reserved`), `$__range` and its variants (`query.no_window`, because an instant query has no window), the size limits, and a variable value that cannot be written where it is referenced (`variable.unrepresentable`) |
+| Checks | The panels' refusals apply: a reserved selector (`query.reserved`), `$__range` and its variants (`query.no_window`, because a rule's instant query carries no window, unlike a panel's), the size limits, and a variable value that cannot be written where it is referenced (`variable.unrepresentable`) |
 
 PromQL goes to `POST /api/v1/query` with `query` and `time`. LogQL goes to
 `GET /api/logs/v1/query` with `query`, `time` in nanoseconds, `limit=1000` and

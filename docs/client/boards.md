@@ -985,8 +985,10 @@ ref no rank and no note: one instant query is one set (T07-032, ADR-0070).
 | Multi-query (refs A–D) | a range run per ref | an instant run per ref; an expression ref runs its expanded text instant |
 | LogQL query | the log run | the same log (range) run, with the header note below |
 
-A query error (such as `$__range`, which the instant route refuses since #291) shows as on an
-instant stat.
+Every instant request carries the panel's window length as `rangeMs` (`range_ms`, #563), so
+`$__range`, `$__range_s` and `$__range_ms` are the board's window: `sum by (x) (increase(m[$__range]))`
+draws one bar per `x`, the total over the window at its end. A query error shows as on an instant
+stat.
 
 **LogQL and language switches.** There is no LogQL instant route, so Instant is PromQL's.
 `instantIgnored(vis, lang)` is true for a LogQL panel with `runsInstant(vis)`; such a panel runs
