@@ -941,7 +941,9 @@ T12 tables exists (#707 part 2: #720, after #383, #326, #335, #331). Part 2 sets
   non-canonical `entity_id` to its canonical key, `AsOf`). `BuildSnapshot` makes an immutable CSR:
   keys interned in byte order, both directions, self-loops, empty keys and duplicates dropped,
   sorted neighbours; `ErrGraphTooLarge` over 3 000 000 edges (checked first); `ctx.Err()` at the start of
-  each phase, every 65 536 steps of each pass and before returning. `Snapshot.Hops()` equals `GraphHops` after canonicalising both
+  each phase, every 65 536 steps of each pass (rows over 65 536 entries radix sorted with checks in
+  their passes) and before returning; only the key sort over strings cannot stop part-way (≈ 0.3 s
+  for 1.3M keys), and `JobTimeout + Grace` abandonment bounds an overrun. `Snapshot.Hops()` equals `GraphHops` after canonicalising both
   sides: the **ball** of e is the first `MaxVisited` (10 000) keys `GraphHops`' search discovers
   (neighbours ascending), each within `MaxHops` (3); the answer is the least hop of the candidate's
   keys in it, else -1. Balls are memoised per visit up to 1 000 000 entries. An empty snapshot is
@@ -959,7 +961,7 @@ T12 tables exists (#707 part 2: #720, after #383, #326, #335, #331). Part 2 sets
   organisation **stuck** (never re-dispatched, even after an idle eviction) until the goroutine
   exits and discarding its result; drops the entries not asked for `Idle` (10 min); and starts the
   due organisations (no job, not stuck, never loaded or `Refresh` since the last **start**) in
-  order of due time (never loaded: the first ask, fixed). A result returned past `JobTimeout` is an
+  order of due time (never loaded: the first ask, fixed), ties in arrival order. A result returned past `JobTimeout` is an
   error and keeps the answer. EST-046's 60 s is the nominal **start** cadence, not a completion bound; a job
   longer than `Refresh` is followed at the next dispatch after it ends. On stop, `Run` waits at
   most `Grace` and closes: later results are discarded.

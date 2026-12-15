@@ -253,7 +253,10 @@ immutable `Snapshot`: the keys interned in byte order, every edge in both direct
 neighbours, with self-loops, edges with an empty key and duplicates dropped, and the aliases whose
 key and value are non-empty and differ. It fails with `ErrGraphTooLarge` over the edge cap (checked
 first) and with `ctx.Err()` at the start of each phase, every 65 536 steps of each pass (edges,
-keys, pairs, rows, aliases) and before it returns. `Snapshot.Hops()` is one visit's
+keys, pairs, rows, aliases; across the rows, a row over 65 536 entries is radix sorted with
+checks in its passes) and before it returns. The one step that cannot stop part-way is the sort of
+the keys (strings): about 0.3 s for the 1.3M keys of `bench:incident-topology-estate`, and a job
+overrunning its deadline there is still bounded by abandonment at `JobTimeout + Grace`. `Snapshot.Hops()` is one visit's
 `Hops`, equal to `GraphHops` over the same graph after both sides are canonicalised: the hop search
 from an entity keeps its **ball** (the first 10 000 keys the breadth-first search discovers within
 3 hops, neighbours in ascending order) and answers the least hop of the candidate's keys in it. The
@@ -288,7 +291,8 @@ second, on a wake and whenever a job ends; each dispatch:
    its late result is discarded;
 2. drops the entries not asked for `Idle` and without a job (their edges leave the gauge);
 3. starts the due loads, earliest due first, while slots are free. A never-loaded organisation is
-   due from its **first** ask, which later asks do not move, so it keeps its place in the queue. An organisation is due when it
+   due from its **first** ask, which later asks do not move, so it keeps its place in the queue;
+   equal due times go in arrival order (first ask), never by organisation id. An organisation is due when it
    has no job, is not stuck, and was never loaded or its last job **started** `Refresh` ago. One
    job per organisation, never two at once: a job longer than `Refresh` is followed at the next
    dispatch after it ends.
