@@ -526,7 +526,7 @@
 | [PRF-010](product/09-performance-contract.md#prf-010--warm-navigation-to-first-coarse-lens-data) | Warm navigation to first coarse Lens data | MUST | M-UI2 | T07 §4.6, §4.9, §7 | `load:synthetic-lens` p75 first coarse < 300 ms on seeded PulsusDB |
 | [PRF-011](product/09-performance-contract.md#prf-011--lens-fully-refined) | Lens fully refined | MUST | M-UI2 | T07 §4.6, §7 | `load:synthetic-lens` p75 fully refined < 1.5 s |
 | [PRF-012](product/09-performance-contract.md#prf-012--atlas-first-paint) | Atlas first paint | MUST | M-UI3 | — | — |
-| [PRF-013](product/09-performance-contract.md#prf-013--rca-stage-1-ready) | RCA Stage 1 ready | MUST | M-UI4 | T06 §4.6 (stage-1 job scheduling), §7 | `load:rca-stage1-lag`: `dash_job_lag_seconds{job="rca1"}` p99 ≤ 1 s on the replay corpus (T15 (draft) co-owns the 10 s target) |
+| [PRF-013](product/09-performance-contract.md#prf-013--rca-stage-1-ready) | RCA Stage 1 ready | MUST | M-UI4 | T06 §4.6 (stage-1 job scheduling), §4.8, §7 | `load:rca-stage1-lag`: `dash_job_lag_seconds{job="rca1"}` p99 ≤ 1 s; until #720 on the stage-1 lag corpus (12 storyboard scenarios on a fixture graph, an interim workload check, T05 §7.1), then on the T05 §4.5 replay corpus (T15 co-owns the 10 s target) |
 | [PRF-014](product/09-performance-contract.md#prf-014--rca-stage-2-ready) | RCA Stage 2 ready | MUST | M-UI4 | — | — |
 | [PRF-015](product/09-performance-contract.md#prf-015--live-tail-latency) | Live tail latency | MUST | M-UI2 | — | — |
 | [PRF-016](product/09-performance-contract.md#prf-016--10⁸-line-chart-points) | 10⁸ line-chart points | MUST | M-UI0 | T02 §4.4<br>T04 §4.2, §5.7 | `bench:frame-line-1e8`; `golden:gallery` (1 ms adjacency at epoch-scale timestamps)<br>`bench:frame-line-1e8`; `bench:decode-r1` |

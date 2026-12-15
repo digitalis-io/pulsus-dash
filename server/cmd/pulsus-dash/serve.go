@@ -620,7 +620,13 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 		// the leader's sweep the open ones, and the runner's workers (process lifetime) write their
 		// origin results fenced by the term that queued them. No graph yet (the T12 graph is #720):
 		// every run is degraded to the incident's own entities.
-		rc, err := rca.New(rca.Options{DB: db, Logger: logger, Registerer: reg, TestSweepHook: e.RCASweepHook})
+		// The process's job-lag histogram (T06 §4.8, #721), shared by the job kinds; stage 1 is rca1.
+		jobLag := telemetry.NewJobLag()
+		if err := reg.Register(jobLag); err != nil {
+			stopEval()
+			return nil, fmt.Errorf("job lag metric: %w", err)
+		}
+		rc, err := rca.New(rca.Options{DB: db, Logger: logger, Registerer: reg, JobLag: jobLag, TestSweepHook: e.RCASweepHook})
 		if err != nil {
 			stopEval()
 			return nil, err

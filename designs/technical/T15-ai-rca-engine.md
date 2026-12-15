@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.0-rc · 2026-12-15 |
+| **Version** | 1.1-rc · 2026-12-15 |
 | **Milestone** | M-UI4 (stage 1 as built: own entities, onsets, fenced results) → M-UI4 later parts (the T12 graph, #720; health and edge series, origination, the change feed and compare) |
 | **Related ADRs** | [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0015](../adr/0015-go-bff.md) |
 | **Source draft** | plans/tech/T15-ai-rca-mcp.md (not tracked); stage 2, the evidence ledger, calibration and MCP stay in the draft |
@@ -148,7 +148,7 @@ explained. `incident_origin_runs` holds one row per incident: the inputs hash, e
 ## 7. Performance budget
 
 A run has 5 s; no write starts after 3 s; the snapshot and the write are a few indexed statements
-over the incident's members. The PRF-013 lag gauge and its gate are a follow-up.
+over the incident's members. Scheduling lag is `dash_job_lag_seconds{job="rca1"}` ([T06](T06-bff-architecture.md) §4.8); PRF-013's gate `load:rca-stage1-lag` holds its p99 ≤ 1 s ([T05](T05-testing-and-performance.md) §7.1).
 
 ## 8. Security, tenancy & RBAC
 
@@ -193,3 +193,4 @@ None.
 | Version | Date | Change |
 |---|---|---|
 | 1.0-rc | 2026-12-15 | #706: promoted stage 1 from the draft; §4.1 the target; §4.2 as built (own entities and onsets, units, the fenced runner, the clear); T15-001 to T15-007; [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md) |
+| 1.1-rc | 2026-12-15 | #721: §7 scheduling lag is `dash_job_lag_seconds{job="rca1"}` (T06 §4.8), held at p99 ≤ 1 s by `load:rca-stage1-lag` (T05 §7.1; interim, on the stage-1 lag corpus until #720) |

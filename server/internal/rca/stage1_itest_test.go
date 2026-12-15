@@ -780,6 +780,15 @@ func TestStage1Storyboard(t *testing.T) {
 			if got := e.origin(t, e.incident(t, 1)); got != "e7:psp-api@2026-12-01T12:19:40.000Z" {
 				t.Errorf("INC-1 origin %s", got)
 			}
+			// T06 §7 (#721): every run the queue started is one dash_job_lag_seconds{job="rca1"}
+			// observation.
+			var runs float64
+			for _, out := range outcomes {
+				runs += counter(t, e.reg, "dash_rca_stage1_runs_total", string(out))
+			}
+			if n, _, _ := lagSeries(t, e.reg); runs == 0 || float64(n) != runs {
+				t.Errorf("dash_job_lag_seconds_count %d, want the %v stage-1 runs (> 0)", n, runs)
+			}
 		})
 	}
 }

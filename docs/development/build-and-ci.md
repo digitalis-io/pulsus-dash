@@ -1264,6 +1264,7 @@ cgo.
 | `make bench-bff` | the two time budgets `TestBudgetPromqlDecode` and `TestBudgetBffOverhead`: with `REFERENCE_LAB=1` they fail over 30 ms per 10⁶ points, or over 5 ms (p50) and 20 ms (p99) of BFF overhead; without it they skip ([budgets](../server/pulsusdb.md#budgets-t06-7-t05-006)) | `bench:promql-decode`, `bench:bff-overhead` (reference lab) |
 | `make bench-alert-feed` | `TestFeedSnapshot100k` with `ALERT_FEED_BENCH=enforce`, no `-race`: the median server time of three timed 100 000-row feed snapshots must be at most 500 ms, and a race build or `GOMAXPROCS` below 8 fails; needs `DASH_ITEST_PG_URLS` ([bench-alert-feed](#bench-alert-feed)) | `bench:alert-feed-100k` (local, blocking) |
 | `make bench-incident-topology` | `TestTopologyEstateBudget` with `TOPOLOGY_BENCH=enforce`, no `-race`, no database: the topology snapshot of seed 707's estate (1.3M keys, 2.2M edges) builds in at most 8 s and 250 000 edges in at most 1 s, the heap stays at most 400 MB, `Topology` answers at p99 ≤ 1 ms and one visit's 20 000 hop calls take at most 300 ms (median of 3) ([incident grouping](../server/incidents.md#the-topology-cache-707-part-1)) | `bench:incident-topology-estate` (local, blocking) |
+| `make load-rca-stage1-lag` | `TestStage1LagLoad` with `RCA_LAG_LOAD=enforce`, no `-race`: RCA stage 1 on the stage-1 lag corpus with the production runner; `dash_job_lag_seconds{job="rca1"}` must have a p99 of at most 1 s; about 80 s per cluster; needs `DASH_ITEST_PG_URLS` ([load-rca-stage1-lag](#load-rca-stage1-lag)) | `load:rca-stage1-lag` (local, blocking) |
 | `make go-licenses` | `server/scripts/go-licenses.sh` (licence check and `build/THIRD_PARTY_NOTICES.txt`), then its self-test `server/scripts/check-go-licenses-fixture.sh` | `ci:go-licenses` |
 | `make geo-test` | `python3 -I -m unittest discover -s tools/geo -p 'test_*.py'` ([geo data](#geo-data)) | `unit:geo-build`, `unit:geo-gazetteer-build` |
 | `make geo-data` | `npm --prefix client run geo-data` | `ci:geo-data` |
@@ -1424,6 +1425,44 @@ pinned `pg16` and `pg15` images of `dev/compose.yaml` with their default configu
 host. The target there is a median of at most 300 ms (200 ms of headroom); the PR records the
 times, the median, `GOMAXPROCS` and the load average. A host loaded by other work may miss the
 budget: rerun it when the load is lower rather than looping.
+
+### load-rca-stage1-lag
+
+`load:rca-stage1-lag` (#721, T05 §7.1, PRF-013, T06 §7) is a blocking local gate for changes to RCA
+stage 1's runner, queue or triggers (`internal/rca`) and the job-lag histogram
+(`internal/telemetry/joblag.go`). It is an **interim workload check**: until #720 brings the
+production graph and the T05 §4.5 replay corpus, it runs on the **stage-1 lag corpus**, the
+storyboard (`incidentstest.StoryboardAlerts`, 14 alerts) copied as 12 entity-disjoint scenarios
+(`s00.` to `s11.`, each on its own fixture chain `gateway`–`checkout`–`payments`–`psp-api`)
+staggered 10 s apart: 168 alerts. On each PostgreSQL in `DASH_ITEST_PG_URLS`, `TestStage1LagLoad`
+replays them at 4× event-time compression (one event second every 250 ms, the sweep every 7.5 s)
+through the real grouper, the real sweep and the production runner (4 workers, queue 4 096, page
+200), then runs on past the corpus's end until two consecutive ticks are quiescent (nothing queued
+or running, no result waiting to fold; at most 40 ticks). No load generator runs: the corpus is the
+load. It proves the bound for this workload only; with #720 the gate moves to the replay corpus and
+the bound is checked again there.
+
+It fails when the exported `dash_job_lag_seconds{job="rca1"}` has fewer than 99 % of its
+observations in the `le="1"` bucket (`p99 > 1 s: <within>/<count>`, checked first), with fewer than
+100 observations, on any `timeout`, `error` or `ambiguous` run, on a dropped job, when the replay
+does not settle, or on a wrong outcome: per scenario, one open incident holding all 14 of its
+alerts with the origin of its `psp-api`'s first episode, every other incident of the scenario
+merged into it, and no incident mixing scenarios. It logs every bucket and the runs per outcome.
+
+| How it runs | Result |
+|---|---|
+| `make load-rca-stage1-lag` (sets `RCA_LAG_LOAD=enforce`, no `-race`) | the gate |
+| `RCA_LAG_REGRESS=1 make load-rca-stage1-lag` | each analysed run holds its worker 1.1 s: the gate must fail at the lag check (T05-002) |
+| `make itest` (`-race`, no `RCA_LAG_LOAD`) | skipped |
+
+A tick that starts more than 250 ms after its slot fails the test at once (`pacing missed at tick
+<i> by <d>: the workload is distorted, rerun on an idle host`): the host is busy, so rerun it when
+the load is lower rather than looping. `DASH_ITEST_PG_URLS` must be set (else
+`DASH_ITEST_PG_URLS is not set`); or run it against the dev compose stack:
+
+```sh
+ITEST_GOAL=load-rca-stage1-lag make itest-local
+```
 
 ### `ci:asset-integrity`
 

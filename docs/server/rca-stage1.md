@@ -13,9 +13,11 @@ T15-007), [ADR-0082](../../designs/adr/0082-stage-1-runs-on-the-alerting-leader-
 [ADR-0081](../../designs/adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md);
 [T16](../../designs/technical/T16-alert-evaluator.md) §4.6.2 (the grouper's side), T16-006
 (fenced writes); [T11](../../designs/technical/T11-postgres-schema.md) §4.5 (migration 36),
-T11-003; [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md). Requirements:
-AI-001 (a run per new incident, re-runs on new evidence), AI-002 (deterministic, no model, 5 s;
-partial), AI-039 and SCN-006 (at the seam).
+T11-003; [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md);
+[T06](../../designs/technical/T06-bff-architecture.md) §4.8 and §7 (the job-lag histogram and the
+stage-1 kick-off budget). Requirements: AI-001 (a run per new incident, re-runs on new evidence),
+AI-002 (deterministic, no model, 5 s; partial), PRF-013 (its lag gate, interim until #720),
+AI-039 and SCN-006 (at the seam).
 
 ## What it reads
 
@@ -102,6 +104,10 @@ plus one sweep per drop. Four workers run the jobs for the process lifetime, one
 a time. Each run is bound to its term: `EndTerm` (the leader's `OnTermEnd`) drops the queue and the
 cursors and cancels the runs in flight. A job queued by an older term is dropped.
 
+A job's **lag** is the time from its entering the queue to a worker starting its run, observed
+once per run in `dash_job_lag_seconds{job="rca1"}`; an incident queued again while it waits keeps
+its first stamp.
+
 ## Configuration
 
 Nothing to configure. `rca.Options` fixes Workers 4, Queue 4 096, Sweep 30 s and Page 200, and
@@ -128,6 +134,7 @@ Nothing to configure. `rca.Options` fixes Workers 4, Queue 4 096, Sweep 30 s and
 | `dash_rca_stage1_dropped_total` | counter | jobs not queued because the queue was full |
 | `dash_rca_stage1_graph_unavailable_total` | counter | runs whose graph failed (they ran degraded) |
 | `dash_rca_stage1_sweep_cut_total` | counter | sweeps stopped by their 2 s budget (resumed on the next pass) |
+| `dash_job_lag_seconds{job="rca1"}` | histogram | per run, the time from the job entering the queue (`OnCommit`, the sweep, a `stale` re-queue; an incident queued again keeps its first stamp) to its run starting; buckets from 5 ms to 30 s with 1 s exactly among them. The vec is shared by the process's job kinds (T06 §4.8); `serve` registers it, and the series is exported at 0 from start-up |
 | `dash_alerting_incident_origin_obsolete_total` | counter | results the grouper discarded at fold ([incident grouping](incidents.md#metrics-and-logs)) |
 
 Logs: `rca_stage1_failed` (warn: `org`, `incident`, `outcome` (`timeout`, `ambiguous` or
@@ -145,7 +152,12 @@ Logs: `rca_stage1_failed` (warn: `org`, `incident`, `outcome` (`timeout`, `ambig
   3 s, and the fenced transaction has 2 s.
 - A new incident may page before it merges, a few seconds later. The first notification does not
   wait for stage 1.
-- The `rca1` job-lag gauge and the PRF-013 gate `load:rca-stage1-lag` are a follow-up.
+- PRF-013's gate `load:rca-stage1-lag` runs on the stage-1 lag corpus (12 storyboard scenarios,
+  fixture graph); it moves to the replay corpus with #720
+  ([build and CI](../development/build-and-ci.md#load-rca-stage1-lag)).
+- A stalled queue is invisible to `dash_job_lag_seconds`: a job is observed only when its run
+  starts, so a backed-up or stuck queue shows no lag until jobs start. Watch the rate of
+  `dash_rca_stage1_runs_total` next to it ([operating alerting](../operations/alerting.md#incident-grouping)).
 
 ## The roll (schema 35 to 36)
 
@@ -157,7 +169,8 @@ next touch or sweep (`TestStage1ClearOldBinary`).
 
 Unit (`make test`): `TestScope`, `TestRankStoryboard`, `TestRankOnsetSlack`,
 `TestRankOnsetSlackTies`, `TestRankDeterministic`, `TestUnit`, `TestInputsHash` and
-`TestRunnerQueue` (`internal/rca`); `TestFoldOriginClear` and the clears in
+`TestRunnerQueue`, `TestJobLagObserved`, `TestJobLagEndTermUnobserved` and `TestJobLagShared`
+(`internal/rca`); `TestNewJobLag` and `TestJobLagWithin` (`internal/telemetry`); `TestFoldOriginClear` and the clears in
 `prop:incident-fold-batching` (`internal/alerting/incidents`).
 
 `itest:rca-stage1` (PostgreSQL 15 and 16, `internal/rca`, beside the grouper on a settable clock):
@@ -167,8 +180,12 @@ Unit (`make test`): `TestScope`, `TestRankStoryboard`, `TestRankOnsetSlack`,
 `TestPendingThenNoCandidate`, `TestClearRacesMerge`, `TestStage1StaleInputs`, `TestStage1Clear`,
 `TestStage1Takeover`, `TestStage1Deadline`, `TestStage1Sweep`, `TestStage1SweepBudget` (a sweep blocked on a lock or the pool returns within 2 s and resumes), `TestStage1SweepSlowRollback` (a stalled rollback: within 2.5 s), `TestStage1SweepRotatesCut` (a blocked organisation does not starve the next; a cut list is retried), `TestStage1OnsetMillisecondSwap` and `TestStage1Storyboard` (SCN-006 at
 the seam: the storyboard's 14 alerts on a fixture graph end as INC-1 with three incidents merged
-into it, 14 active alerts, 3 origin and 11 victim roles); `TestMigration36`,
+into it, 14 active alerts, 3 origin and 11 victim roles, and one job-lag observation per run); `TestMigration36`,
 `TestSchemaConventions` and `TestRLSCrossOrg` (`internal/store`); `TestRecoveryDropsOriginRuns`
 (`internal/alerting/dispatch`); `TestGrouperOnCommit` (`itest:incident-grouping`);
-`TestServeGroupsWithoutDelivery` (stage 1 sets the origin in `serve`); and
+`TestServeGroupsWithoutDelivery` (stage 1 sets the origin in `serve`, and its runs reach `dash_job_lag_seconds{job="rca1"}` on the admin listener, #721); and
 `TestServeSweepBlockedKeepsLease` (a sweep blocked on every page keeps the lease renewed and the passes going); `TestFoldOriginJoinAgeAndLiveness` and `TestGrouperOriginUnsupportedNoJoin` (the origin term); and `TestStage1ClearOldBinary` (`make itest-old-binary`).
+
+`load:rca-stage1-lag` (`make load-rca-stage1-lag`, no `-race`): `TestStage1LagLoad` replays the
+lag corpus with the production runner and holds `dash_job_lag_seconds{job="rca1"}` at p99 ≤ 1 s
+([build and CI](../development/build-and-ci.md#load-rca-stage1-lag)).
