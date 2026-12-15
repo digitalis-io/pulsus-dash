@@ -793,10 +793,12 @@ func tier(healthy, failing int, dur func(i int) func(n int) (int, int)) []simOrg
 func TestCacheRefreshCadence(t *testing.T) {
 	checkTier := func(t *testing.T, res simResult, orgs []simOrg, gap time.Duration) {
 		t.Helper()
+		var worst time.Duration
 		for _, s := range orgs {
 			if s.failing {
 				continue
 			}
+			worst = max(worst, maxGap(res.completions[s.org]))
 			if g := maxGap(res.completions[s.org]); g > gap {
 				t.Errorf("%s: completion gap %v, want ≤ %v", s.org, g, gap)
 			}
@@ -804,6 +806,7 @@ func TestCacheRefreshCadence(t *testing.T) {
 				t.Errorf("%s: %d jobs at once, want 1", s.org, n)
 			}
 		}
+		t.Logf("worst completion gap %v (bound %v), worst age %v (bound 171 s)", worst, gap, res.maxAge)
 		if res.maxAge > 171*time.Second {
 			t.Errorf("worst age %v, want ≤ 171 s", res.maxAge)
 		}
