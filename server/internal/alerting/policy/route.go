@@ -19,7 +19,8 @@ type Step struct {
 	Failed    *Failed `json:"failed,omitempty"`
 }
 
-// Match is one routing result: the node, its receiver reference and the alert's group.
+// Match is one routing result: the node, its placement reference (the node's receiver reference,
+// or OwnerRef of it at an owner-of-origin node, #703) and the alert's group.
 type Match struct {
 	Node        *Node
 	Ref         string
@@ -92,8 +93,12 @@ func (n *cnode) fail(labels map[string]string) *Failed {
 // match is the alert's group at a node: groupBy's labels that are present, or every label. At an
 // incident node the group is the alert's incident, known only at dispatch: no key, no labels.
 func match(n *Node, labels map[string]string) Match {
+	ref := n.Ref
+	if n.Owner {
+		ref = OwnerRef(n.Ref)
+	}
 	if n.Incident {
-		return Match{Node: n, Ref: n.Ref, GroupLabels: map[string]string{}, Incident: true}
+		return Match{Node: n, Ref: ref, GroupLabels: map[string]string{}, Incident: true}
 	}
 	var gl map[string]string
 	if n.All {
@@ -109,6 +114,6 @@ func match(n *Node, labels map[string]string) Match {
 			}
 		}
 	}
-	key := GroupKey(n.Ref, gl)
-	return Match{Node: n, Ref: n.Ref, GroupLabels: gl, GroupKey: key, GroupHash: GroupHash(key)}
+	key := GroupKey(ref, gl)
+	return Match{Node: n, Ref: ref, GroupLabels: gl, GroupKey: key, GroupHash: GroupHash(key)}
 }

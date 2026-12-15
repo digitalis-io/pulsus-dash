@@ -73,15 +73,20 @@ b AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost, d.digest_due_at AS 
   WHERE d.org_id = $2 AND d.done_at IS NULL AND d.digest_due_at <= now()
     AND (d.claim_expires_at IS NULL OR d.claim_expires_at <= now())
   ORDER BY d.digest_due_at LIMIT $3::int FOR UPDATE SKIP LOCKED),
-c AS (SELECT u.id, u.lost FROM (SELECT id, lost, eff FROM a UNION ALL SELECT id, lost, eff FROM b) u ORDER BY u.eff LIMIT $3::int)
+g AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost, d.gate_due_at AS eff FROM delivery_jobs d
+  WHERE d.org_id = $2 AND d.done_at IS NULL AND d.gate_due_at <= now()
+    AND (d.claim_expires_at IS NULL OR d.claim_expires_at <= now())
+  ORDER BY d.gate_due_at LIMIT $3::int FOR UPDATE SKIP LOCKED),
+c AS (SELECT u.id, u.lost FROM (SELECT id, lost, eff FROM a UNION ALL SELECT id, lost, eff FROM b UNION ALL SELECT id, lost, eff FROM g) u ORDER BY u.eff LIMIT $3::int)
 UPDATE delivery_jobs j SET claimed_by = $1::uuid, claim_token = j.claim_token + 1,
   claim_expires_at = now() + make_interval(secs => 3 * j.timeout_ms / 1000.0 + 10),
-  expires_at = CASE WHEN j.expires_at = 'infinity' AND j.digest_lifetime IS NOT NULL THEN now() + j.digest_lifetime ELSE j.expires_at END
+  expires_at = least(CASE WHEN j.expires_at = 'infinity' AND j.digest_lifetime IS NOT NULL THEN now() + j.digest_lifetime ELSE j.expires_at END,
+    j.gate_expires_at)
 FROM c WHERE j.org_id = $2 AND j.id = c.id
 RETURNING j.id, j.idem_key, j.contact_point_id, j.integration_uid, j.integration_idx, j.integration_kind, j.kind, j.due_at, j.attempt,
   j.max_attempts, j.lost_resends, j.timeout_ms, j.expires_at, j.body, j.body_hash, j.claim_token, j.fencing,
   j.payload::text AS payload, j.created_at, j.unknown_pending, c.lost::boolean AS lost, j.send_at,
-  clock_timestamp()::timestamptz AS db_now
+  clock_timestamp()::timestamptz AS db_now, j.lineage_id, (j.gate_due_at IS NOT NULL)::boolean AS gated
 `
 
 type ClaimDeliveryJobsParams struct {
@@ -114,13 +119,18 @@ type ClaimDeliveryJobsRow struct {
 	Lost            bool
 	SendAt          pgtype.Timestamptz
 	DbNow           pgtype.Timestamptz
+	LineageID       pgtype.UUID
+	Gated           bool
 }
 
 // ClaimDeliveryJobs claims due jobs whose claim is absent or expired: claim_token + 1 and a claim
 // of 3·timeout + 10 s (ADR-0074). lost is true when a previous claim expired. A parked heartbeat
 // job (#645) is due at its send_at. A digest job (#633 §4.7) is due by digest_due_at (its own
 // branch, never by due_at), and its first claim sets expires_at from the lifetime stored at its
-// enqueue. db_now is clock_timestamp() while this statement runs, not the transaction's start:
+// enqueue. A gated row (#703: an owner job, or a digest job with an owner member) is due by
+// gate_due_at (its own branch g; its due_at is 'infinity' and its send_at and digest_due_at NULL),
+// and its claim caps expires_at at gate_expires_at, so a row past it is expired by the worker
+// unsent. db_now is clock_timestamp() while this statement runs, not the transaction's start:
 // the worker's local expiry anchor is taken just before it is sent.
 func (q *Queries) ClaimDeliveryJobs(ctx context.Context, arg ClaimDeliveryJobsParams) ([]ClaimDeliveryJobsRow, error) {
 	rows, err := q.db.Query(ctx, claimDeliveryJobs, arg.Worker, arg.OrgID, arg.N)
@@ -155,6 +165,8 @@ func (q *Queries) ClaimDeliveryJobs(ctx context.Context, arg ClaimDeliveryJobsPa
 			&i.Lost,
 			&i.SendAt,
 			&i.DbNow,
+			&i.LineageID,
+			&i.Gated,
 		); err != nil {
 			return nil, err
 		}
@@ -219,6 +231,7 @@ SELECT coalesce(d.reason, '')::text AS reason, d.at FROM notification_deliveries
 LEFT JOIN delivery_jobs j ON j.org_id = d.org_id AND j.id = d.job_id
 WHERE d.org_id = $1 AND d.contact_point_id = $2::uuid AND d.at >= $3
   AND d.status NOT IN ('in_flight', 'test') AND NOT coalesce(j.kind = 'test', false)
+  AND NOT (d.status = 'expired' AND coalesce(d.reason, '') = 'superseded')
 ORDER BY d.at DESC LIMIT 1
 `
 
@@ -234,8 +247,8 @@ type ContactPointLatestRow struct {
 }
 
 // ContactPointLatest is the contact point's newest finished notification row since at (#615),
-// test sends left out as in DeliveryOutcomes: its reason and time; the health reason when the
-// reason is a refusal.
+// test sends and superseded decisions (#703) left out as in DeliveryOutcomes: its reason and time;
+// the health reason when the reason is a refusal.
 func (q *Queries) ContactPointLatest(ctx context.Context, arg ContactPointLatestParams) (ContactPointLatestRow, error) {
 	row := q.db.QueryRow(ctx, contactPointLatest, arg.OrgID, arg.ContactPointID, arg.At)
 	var i ContactPointLatestRow
@@ -306,7 +319,7 @@ func (q *Queries) DeliveryJobForPreview(ctx context.Context, arg DeliveryJobForP
 }
 
 const deliveryJobsStats = `-- name: DeliveryJobsStats :one
-SELECT count(*)::bigint AS pending, min(coalesce(digest_due_at, send_at, due_at))::timestamptz AS oldest_due
+SELECT count(*)::bigint AS pending, min(coalesce(gate_due_at, digest_due_at, send_at, due_at))::timestamptz AS oldest_due
 FROM delivery_jobs WHERE org_id = $1 AND done_at IS NULL
 `
 
@@ -329,6 +342,7 @@ SELECT d.contact_point_id::uuid AS contact_point_id, d.status,
 FROM notification_deliveries d
 LEFT JOIN delivery_jobs j ON j.org_id = d.org_id AND j.id = d.job_id
 WHERE d.org_id = $1 AND d.at >= $2 AND d.status <> 'in_flight' AND d.contact_point_id IS NOT NULL
+  AND NOT (d.status = 'expired' AND coalesce(d.reason, '') = 'superseded')
   AND ($3::uuid IS NULL OR d.contact_point_id = $3::uuid)
 GROUP BY 1, 2, 3
 `
@@ -351,7 +365,8 @@ type DeliveryOutcomesRow struct {
 // since at by contact point, final status (in_flight excluded) and whether they belong to a test
 // send (a test row, or any row of a kind=test job, such as the expiry of an unsent test), with the
 // newest row's time; one contact point, or every one when contact_point_id is NULL. A row whose job
-// was already pruned counts as a notification unless its status is test.
+// was already pruned counts as a notification unless its status is test. A job superseded at the
+// send gate (#703, the T16-038 exception) has no health outcome: its decision row is left out.
 func (q *Queries) DeliveryOutcomes(ctx context.Context, arg DeliveryOutcomesParams) ([]DeliveryOutcomesRow, error) {
 	rows, err := q.db.Query(ctx, deliveryOutcomes, arg.OrgID, arg.At, arg.ContactPointID)
 	if err != nil {
@@ -380,12 +395,12 @@ func (q *Queries) DeliveryOutcomes(ctx context.Context, arg DeliveryOutcomesPara
 
 const enqueueDeliveryJobs = `-- name: EnqueueDeliveryJobs :execrows
 INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, integration_kind, kind, due_at,
-  max_attempts, timeout_ms, expires_at, fencing, payload, digest_due_at, digest_lifetime)
+  max_attempts, timeout_ms, expires_at, fencing, payload, digest_due_at, digest_lifetime, lineage_id)
 SELECT $1::uuid, u.id, u.idem_key, u.cp, u.iuid, u.iidx, u.ikind, u.kind,
   CASE WHEN u.digest THEN 'infinity'::timestamptz ELSE now() END, u.max_attempts, u.timeout_ms,
   CASE WHEN u.digest THEN 'infinity'::timestamptz ELSE COALESCE(u.expires_at, now() + make_interval(secs => u.lifetime_ms / 1000.0)) END,
   u.fencing, u.payload::jsonb, CASE WHEN u.digest THEN now() END,
-  CASE WHEN u.digest THEN make_interval(secs => u.lifetime_ms / 1000.0) END
+  CASE WHEN u.digest THEN make_interval(secs => u.lifetime_ms / 1000.0) END, u.lineage
 FROM ROWS FROM (
     unnest($2::uuid[]),
     unnest($3::bytea[]),
@@ -400,8 +415,9 @@ FROM ROWS FROM (
     unnest($12::timestamptz[]),
     unnest($13::bigint[]),
     unnest($14::text[]),
-    unnest($15::boolean[]))
-  AS u(id, idem_key, cp, iuid, iidx, ikind, kind, max_attempts, timeout_ms, lifetime_ms, expires_at, fencing, payload, digest)
+    unnest($15::boolean[]),
+    unnest($16::uuid[]))
+  AS u(id, idem_key, cp, iuid, iidx, ikind, kind, max_attempts, timeout_ms, lifetime_ms, expires_at, fencing, payload, digest, lineage)
 ON CONFLICT (org_id, idem_key) DO NOTHING
 `
 
@@ -421,12 +437,14 @@ type EnqueueDeliveryJobsParams struct {
 	Fencings         []int64
 	Payloads         []string
 	Digests          []bool
+	Lineages         []pgtype.UUID
 }
 
 // EnqueueDeliveryJobs: expires_at is the absolute expires_ats element when not NULL (a test job's
 // deadline, #600), else now() + its lifetime. A digest job (#633 §4.7) is due by digest_due_at
 // (now()) with due_at and expires_at 'infinity', so no schema-21 claim selects it, and keeps its
-// lifetime in digest_lifetime for its first claim.
+// lifetime in digest_lifetime for its first claim. An owner job (#703) names its lineage: the
+// gated-row trigger then keeps it from an older worker's claim (due by gate_due_at).
 func (q *Queries) EnqueueDeliveryJobs(ctx context.Context, arg EnqueueDeliveryJobsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, enqueueDeliveryJobs,
 		arg.OrgID,
@@ -444,6 +462,7 @@ func (q *Queries) EnqueueDeliveryJobs(ctx context.Context, arg EnqueueDeliveryJo
 		arg.Fencings,
 		arg.Payloads,
 		arg.Digests,
+		arg.Lineages,
 	)
 	if err != nil {
 		return 0, err
@@ -523,7 +542,10 @@ func (q *Queries) FinishDeliveryJob(ctx context.Context, arg FinishDeliveryJobPa
 
 const holdDeliveryJob = `-- name: HoldDeliveryJob :execrows
 UPDATE delivery_jobs SET
-  due_at = CASE WHEN digest_due_at IS NULL THEN least(now() + make_interval(secs => $1::bigint / 1000.0), expires_at) ELSE due_at END,
+  due_at = CASE WHEN digest_due_at IS NULL AND gate_due_at IS NULL
+    THEN least(now() + make_interval(secs => $1::bigint / 1000.0), expires_at) ELSE due_at END,
+  gate_due_at = CASE WHEN gate_due_at IS NULL THEN NULL
+    ELSE least(now() + make_interval(secs => $1::bigint / 1000.0), expires_at) END,
   digest_due_at = CASE WHEN digest_due_at IS NULL THEN NULL
     ELSE least(now() + make_interval(secs => $1::bigint / 1000.0), expires_at) END,
   last_error = $2, claim_expires_at = NULL, unknown_pending = false
@@ -542,7 +564,8 @@ type HoldDeliveryJobParams struct {
 // HoldDeliveryJob (#616) defers a claimed job whose rule is paused, in the mark transaction that
 // read the rule FOR KEY SHARE: due again after wait, never later than its expires_at. Decided on
 // the database clock: a job at or past expires_at is not held (0 rows), and the worker expires it.
-// A digest job is held on digest_due_at (#633 §4.7); a held send waits for its token the same way.
+// A digest job is held on digest_due_at (#633 §4.7), a gated row (#703) on gate_due_at; a held
+// send waits for its token the same way.
 func (q *Queries) HoldDeliveryJob(ctx context.Context, arg HoldDeliveryJobParams) (int64, error) {
 	result, err := q.db.Exec(ctx, holdDeliveryJob,
 		arg.WaitMs,
@@ -800,7 +823,9 @@ func (q *Queries) ReleaseDeliveryJob(ctx context.Context, arg ReleaseDeliveryJob
 
 const retryDeliveryJob = `-- name: RetryDeliveryJob :execrows
 UPDATE delivery_jobs SET
-  due_at = CASE WHEN send_at IS NULL AND digest_due_at IS NULL THEN now() + make_interval(secs => $1::bigint / 1000.0) ELSE due_at END,
+  due_at = CASE WHEN send_at IS NULL AND digest_due_at IS NULL AND gate_due_at IS NULL
+    THEN now() + make_interval(secs => $1::bigint / 1000.0) ELSE due_at END,
+  gate_due_at = CASE WHEN gate_due_at IS NULL THEN NULL ELSE now() + make_interval(secs => $1::bigint / 1000.0) END,
   send_at = CASE WHEN send_at IS NULL THEN NULL ELSE now() + make_interval(secs => $1::bigint / 1000.0) END,
   digest_due_at = CASE WHEN digest_due_at IS NULL THEN NULL ELSE now() + make_interval(secs => $1::bigint / 1000.0) END,
   last_error = $2, claim_expires_at = NULL, unknown_pending = false
@@ -817,7 +842,7 @@ type RetryDeliveryJobParams struct {
 
 // RetryDeliveryJob makes the job due again after wait; a parked heartbeat job (#645) moves its
 // send_at and keeps its due_at (past its expires_at); a digest job (#633 §4.7) moves its
-// digest_due_at.
+// digest_due_at; a gated row (#703) its gate_due_at, never a finite due_at.
 func (q *Queries) RetryDeliveryJob(ctx context.Context, arg RetryDeliveryJobParams) (int64, error) {
 	result, err := q.db.Exec(ctx, retryDeliveryJob,
 		arg.WaitMs,
@@ -849,28 +874,55 @@ func (q *Queries) SetContactPointHeartbeat(ctx context.Context, arg SetContactPo
 }
 
 const setDeliveryJobBody = `-- name: SetDeliveryJobBody :execrows
-UPDATE delivery_jobs SET body = $1, body_hash = $2, template_fallback = $3
-WHERE org_id = $4 AND id = $5 AND claim_token = $6 AND body IS NULL AND done_at IS NULL
+UPDATE delivery_jobs SET body = $1, body_hash = $2, template_fallback = $3,
+  payload = coalesce($4::text::jsonb, payload)
+WHERE org_id = $5 AND id = $6 AND claim_token = $7 AND body IS NULL AND done_at IS NULL
 `
 
 type SetDeliveryJobBodyParams struct {
 	Body             []byte
 	BodyHash         []byte
 	TemplateFallback pgtype.Text
+	Payload          pgtype.Text
 	OrgID            pgtype.UUID
 	ID               pgtype.UUID
 	Token            int64
 }
 
+// SetDeliveryJobBody stores the body; a payload, when given, replaces the stored one (a digest's
+// freeze persists its filtered members for the retries, #703).
 func (q *Queries) SetDeliveryJobBody(ctx context.Context, arg SetDeliveryJobBodyParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setDeliveryJobBody,
 		arg.Body,
 		arg.BodyHash,
 		arg.TemplateFallback,
+		arg.Payload,
 		arg.OrgID,
 		arg.ID,
 		arg.Token,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const supersedeJob = `-- name: SupersedeJob :execrows
+UPDATE delivery_jobs SET status = 'expired', done_at = now(), claim_expires_at = NULL, unknown_pending = false,
+  last_error = 'superseded: receiver changed'
+WHERE org_id = $1 AND id = $2 AND claim_token = $3 AND done_at IS NULL
+`
+
+type SupersedeJobParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+	Token int64
+}
+
+// SupersedeJob ends a claimed owner job refused at the send gate (#703): expired, with its own
+// last_error, which the outcome trigger does not count for health; fenced by the claim token.
+func (q *Queries) SupersedeJob(ctx context.Context, arg SupersedeJobParams) (int64, error) {
+	result, err := q.db.Exec(ctx, supersedeJob, arg.OrgID, arg.ID, arg.Token)
 	if err != nil {
 		return 0, err
 	}

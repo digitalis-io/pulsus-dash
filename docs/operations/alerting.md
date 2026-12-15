@@ -492,6 +492,9 @@ The delivery engine and the dispatcher register these while delivery is enabled.
 | `dash_alerting_host_unknown_total` | counter | notifications coalesced because their integration's destination host was not recorded (sent at once as a digest; the digest job records the host) |
 | `dash_alerting_send_held_total` | counter; `kind` | attempts held for the send log's next token |
 | `dash_alerting_rate_limits_active` | gauge | 1 while rate limits are enforced, else 0 (on the leader) |
+| `dash_alerting_owner_receiver_total` | counter; `source` (`origin`, `alert_entity`, `frozen`, `route`, `kept`) | owner-of-origin deadlines by where their receiver came from ([owner-of-origin routing](#owner-of-origin-routing)) |
+| `dash_alerting_owner_view_unavailable_total` | counter; `reason` (`error`, `timeout`, `busy`) | ownership views not available to a dispatch pass |
+| `dash_alerting_delivery_superseded_total` | counter; `kind` (`job`, `digest_member`) | owner-of-origin work refused at the send gate after an owner change |
 
 ### The pipeline watchdog
 
@@ -1146,6 +1149,34 @@ SELECT incident_id, ref, group_key, created_at FROM incident_routes ORDER BY cre
 SELECT rule_id, starts_at, ref, group_key FROM incident_route_fallbacks ORDER BY created_at DESC LIMIT 20;
 ```
 
+### Owner-of-origin routing
+
+A policy node with `ownerOfOrigin: true` (#703 part 1,
+[routing](../server/alert-routing.md#routing-to-the-owner-of-the-origin)) pages the owner of the
+incident's origin entity. Until #723 wires the ownership seam in `serve`, such groups page their
+route's receiver (`dash_alerting_owner_receiver_total{source="route"}`).
+
+- **Ownership unavailable.** `dash_alerting_owner_view_unavailable_total` counts passes that could
+  not read the ownership view: `error`, `timeout` (250 ms), `busy` (the previous call has not
+  returned). Each such deadline keeps the receiver it paged last (`source="kept"`), or uses the
+  route's receiver before the first page. A steady rate means the ownership source is slow or
+  failing; pages still go out.
+- **An owner change** pages the new owner with `first` and refuses the old owner's queued work
+  (`dash_alerting_delivery_superseded_total`): such jobs end `expired` with `last_error`
+  `superseded: receiver changed`, with no health outcome for the contact point.
+- **The roll.** Owner work (gated rows) waits for a schema-37 worker: a schema-36 worker never
+  claims it. Roll every replica within the delivery lifetime (`alerting.delivery.job_lifetime`,
+  24 h): a gated job still unclaimed at `gate_expires_at` (its enqueue + lifetime, the roll's time
+  included) ends `expired`, unsent. A schema-36 leader cannot load a tree with `ownerOfOrigin` and
+  routes nothing for that organisation: save such trees once every replica runs schema 37.
+
+```sql
+SELECT id, contact_point_id, gate_due_at, gate_expires_at, last_error FROM delivery_jobs
+WHERE done_at IS NULL AND gate_due_at IS NOT NULL ORDER BY gate_due_at LIMIT 20;
+SELECT id, receiver, closed_at, superseded_at FROM nflog_lineages WHERE superseded_at IS NOT NULL
+ORDER BY superseded_at DESC LIMIT 20;
+```
+
 ### Retention
 
 An organisation's alert history is kept 13 months unless it chooses 3, 6, 25 or 37
@@ -1349,6 +1380,16 @@ stays open:
 SELECT pid, state, xact_start, left(query, 120) AS query FROM pg_stat_activity
 WHERE datname = current_database() AND xact_start < now() - interval '10 seconds' ORDER BY xact_start;
 ```
+
+## Upgrading to schema 37
+
+Migration 37 (#703) adds nullable columns, the trigger `delivery_jobs_gate_owner` and replaces two
+functions, under a 5 s lock timeout; `migrate` then builds three indexes concurrently. **Upgrade
+to schema 36 everywhere first**: a schema-35 binary refuses a schema-37 database. Run
+`pulsus-dash migrate` with the new binary, then roll the replicas. A schema-36 replica serves
+normally (`TestOwnerMixedVersion`, `make itest-old-binary`) and never sends owner-of-origin work;
+none exists until a policy sets `ownerOfOrigin`, which a schema-36 leader cannot load: save it only
+once every replica runs schema 37 ([owner-of-origin routing](#owner-of-origin-routing)).
 
 ## Upgrading to schema 36
 

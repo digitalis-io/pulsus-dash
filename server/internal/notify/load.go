@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -135,7 +136,17 @@ func (r *job) loadRender(ctx context.Context, want *int64) loadOutcome {
 	snap := r.cp // the secrets' snapshot's contact point (when want is set)
 	var permanent, retry string
 	var redaction, unavailable, rerun bool
+	var gate freezeGate
 	err := w.o.DB.Tx(ctx, r.org, func(ctx context.Context, tx *store.OrgTx) error {
+		// A digest's freeze starts at the send gate (#703 §4.2): its digest locked, its members of a
+		// superseded lineage dropped (one decision row each); none left supersedes the job.
+		gate = freezeGate{}
+		if r.n.Digest != nil {
+			var err error
+			if gate, err = r.gateDigest(ctx, tx); err != nil || gate.all {
+				return err
+			}
+		}
 		if !w.at(hookLoadTemplates, r.info) {
 			return errStop
 		}
@@ -215,7 +226,15 @@ func (r *job) loadRender(ctx context.Context, want *int64) loadOutcome {
 			permanent = linkMessage(outcome)
 			return errStop
 		}
-		n, err := tx.SetDeliveryJobBody(ctx, r.j.ID, r.j.ClaimToken, res.Body, sha256.Sum256(res.Body), res.Fallback)
+		// A freeze that dropped members persists the payload it kept: the retries send and
+		// pause-check the same notification.
+		var payload []byte
+		if gate.dropped > 0 {
+			if payload, err = json.Marshal(r.n); err != nil {
+				return fmt.Errorf("notify: frozen payload: %w", err)
+			}
+		}
+		n, err := tx.SetDeliveryJobBodyPayload(ctx, r.j.ID, r.j.ClaimToken, res.Body, sha256.Sum256(res.Body), res.Fallback, payload)
 		if err != nil {
 			return err
 		}
@@ -255,8 +274,18 @@ func (r *job) loadRender(ctx context.Context, want *int64) loadOutcome {
 	if rerun {
 		return loadRerun
 	}
+	if err == nil && gate.all {
+		r.releasePlains()
+		w.m.superseded.WithLabelValues(supersededMember).Add(float64(gate.dropped))
+		r.supersededJob(gate.rows)
+		return loadStopped
+	}
 	if !r.loaded(ctx, err, permanent, retry, redaction, unavailable) {
 		return loadStopped
+	}
+	if gate.dropped > 0 {
+		w.m.superseded.WithLabelValues(supersededMember).Add(float64(gate.dropped))
+		w.logger.Info("alerting_digest_members_superseded", "org", r.org.String(), "job", r.j.ID.String(), "dropped", gate.dropped)
 	}
 	return loadOK
 }

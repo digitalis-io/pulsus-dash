@@ -1675,6 +1675,31 @@ func (q *Queries) WakeHeldDigestJobs(ctx context.Context, arg WakeHeldDigestJobs
 	return result.RowsAffected(), nil
 }
 
+const wakeHeldGatedJobs = `-- name: WakeHeldGatedJobs :execrows
+UPDATE delivery_jobs SET gate_due_at = least(gate_due_at, now())
+WHERE org_id = $1 AND done_at IS NULL AND gate_due_at IS NOT NULL AND last_error = $2::text
+  AND least(expires_at, gate_expires_at) > now()
+  AND (payload->'pauseCheckRules' @> to_jsonb($3::uuid::text)
+       OR payload->'alerts' @> jsonb_build_array(jsonb_build_object('ruleId', $3::uuid::text)))
+`
+
+type WakeHeldGatedJobsParams struct {
+	OrgID  pgtype.UUID
+	Held   string
+	RuleID pgtype.UUID
+}
+
+// #703: a resume wakes the held gated rows (owner jobs and digest jobs with an owner member) that
+// carry the rule: their gate_due_at now (an older binary's wake misses a gated digest; its hold
+// polls).
+func (q *Queries) WakeHeldGatedJobs(ctx context.Context, arg WakeHeldGatedJobsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, wakeHeldGatedJobs, arg.OrgID, arg.Held, arg.RuleID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const wakeHeldJobs = `-- name: WakeHeldJobs :execrows
 UPDATE delivery_jobs SET due_at = least(due_at, now())
 WHERE org_id = $1 AND done_at IS NULL AND last_error = $2::text AND expires_at > now()

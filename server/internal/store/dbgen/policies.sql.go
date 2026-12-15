@@ -117,7 +117,8 @@ SELECT coalesce((SELECT array_agg(p.version ORDER BY p.version) FROM notificatio
     AND p.version >= coalesce((SELECT s.policy_version FROM dispatch_state s WHERE s.org_id = $1), 0)
     AND jsonb_path_exists(p.tree, 'strict $.**.receiver ? (@ == $u)', jsonb_build_object('u', $2::text))),
     '{}')::bigint[] AS versions,
-  (SELECT count(*) FROM notify_groups g WHERE g.org_id = $1 AND g.receiver_ref = $2::text)::bigint AS groups
+  (SELECT count(*) FROM notify_groups g WHERE g.org_id = $1
+     AND g.receiver_ref IN ($2::text, '@owner:' || $2::text))::bigint AS groups
 `
 
 type PolicyRefsInUseParams struct {
@@ -131,7 +132,8 @@ type PolicyRefsInUseRow struct {
 }
 
 // PolicyRefsInUse lists what names the contact point uid: the versions in [the routed version,
-// the head] whose tree names it, and the groups whose receiver reference is it.
+// the head] whose tree names it, and the groups whose receiver reference is it (an owner group's,
+// '@owner:' || uid, included, #703).
 func (q *Queries) PolicyRefsInUse(ctx context.Context, arg PolicyRefsInUseParams) (PolicyRefsInUseRow, error) {
 	row := q.db.QueryRow(ctx, policyRefsInUse, arg.OrgID, arg.Uid)
 	var i PolicyRefsInUseRow

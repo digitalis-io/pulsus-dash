@@ -385,3 +385,8 @@ RETURNING rule_id, labels_hash;
 UPDATE incidents SET status = 'resolved', resolved_at = sqlc.arg(at), resolved_by = sqlc.arg(actor),
   last_activity_at = greatest(last_activity_at, sqlc.arg(at)::timestamptz)
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id);
+
+-- IncidentOriginEntity is the incident's origin entity ('' none) for owner-of-origin routing
+-- (#703), in the dispatcher's flush transaction.
+-- name: IncidentOriginEntity :one
+SELECT coalesce(origin_entity_key, '')::text AS entity FROM incidents WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id);

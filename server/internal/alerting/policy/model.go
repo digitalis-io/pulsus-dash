@@ -13,6 +13,9 @@ type Settings struct {
 	GroupWait      *string   `json:"groupWait,omitempty"`
 	GroupInterval  *string   `json:"groupInterval,omitempty"`
 	RepeatInterval *string   `json:"repeatInterval,omitempty"`
+	// OwnerOfOrigin pages the owner of the incident's origin entity (ALR-073, #703): nil inherits,
+	// the root's default is false. It needs the effective groupBy ["@incident"].
+	OwnerOfOrigin *bool `json:"ownerOfOrigin,omitempty"`
 }
 
 // Tree is the root of a policy: it matches every alert. Receiver nil is @default, the
@@ -52,6 +55,10 @@ var DefaultTiming = Timing{GroupWait: 10 * time.Second, GroupInterval: 5 * time.
 
 // DefaultRef is the receiver reference of the organisation's default contact point.
 const DefaultRef = "@default"
+
+// OwnerPrefix marks an owner-of-origin group's placement reference (#703, ADR-0083):
+// "@owner:" + the configured receiver reference, the fallback.
+const OwnerPrefix = "@owner:"
 
 // AllLabels is the groupBy value that groups by every routing label.
 const AllLabels = "..."

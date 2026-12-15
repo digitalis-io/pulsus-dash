@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -98,6 +99,8 @@ type flushed struct {
 	// those coalesced because their integration's host was not known.
 	coalesced   map[string]int
 	hostUnknown int
+	// ownerSource is an owner-of-origin deadline's receiver source (#703), "" for other groups.
+	ownerSource string
 }
 
 // flush decides the group's due deadline W in one fenced transaction (#601 §4.3) and reports
@@ -107,10 +110,22 @@ func (d *Dispatcher) flush(ctx context.Context, w writer, org core.OrgID, gh [32
 	fence := w.Fence()
 	var out flushed
 	c := d.cuts[org]
-	err := w.Write(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
-		out = flushed{}
-		return d.flushTx(ctx, tx, org, gh, now, fence, c, &out)
-	})
+	write := func() error {
+		return w.Write(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
+			out = flushed{}
+			return d.flushTx(ctx, tx, org, gh, now, fence, c, &out)
+		})
+	}
+	// An organisation routing to owners reads its ownership view before the fenced transaction
+	// (#703): never inside it. A group found to need one first rolls back, reads it and runs again.
+	if d.ownerOrgs[org] {
+		d.ownerView(ctx, org)
+	}
+	err := write()
+	if errors.Is(err, errNeedOwnerView) {
+		d.ownerView(ctx, org)
+		err = write()
+	}
 	if err != nil {
 		return false, err
 	}
@@ -130,6 +145,9 @@ func (d *Dispatcher) flush(ctx context.Context, w writer, org core.OrgID, gh [32
 		d.m.coalesced.WithLabelValues(cause).Add(float64(n))
 	}
 	d.m.hostUnknown.Add(float64(out.hostUnknown))
+	if out.ownerSource != "" {
+		d.m.ownerReceiver.WithLabelValues(out.ownerSource).Inc()
+	}
 	if out.skipped != "" {
 		d.m.skipped.WithLabelValues(out.skipped).Inc()
 		if out.skipped == "no_receiver" {
@@ -385,6 +403,10 @@ type flusher struct {
 	rev func(Episode) int64
 	// routeID is the nflog rows' route id.
 	routeID string
+	// owner is an owner-of-origin group's deadline (#703): its jobs and coalesced members carry
+	// their lineage (lin, set by enqueue).
+	owner bool
+	lin   *uuid.UUID
 }
 
 // row writes the lineage's next nflog row, opening a lineage with a random id when l is nil; it
@@ -498,6 +520,11 @@ func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, n 
 	if err != nil {
 		return nil, err
 	}
+	f.lin = nil
+	if f.owner {
+		id := l.ID
+		f.lin = &id
+	}
 	batch := make([]store.NewDeliveryJob, 0, jobs)
 	for _, idx := range rt.integ {
 		if active {
@@ -516,7 +543,7 @@ func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, n 
 		ix := int16(min(idx, 1<<15-1)) // #nosec G115 -- bounded above
 		batch = append(batch, store.NewDeliveryJob{ID: id, IdemKey: notify.JobKey(key[:], idx), ContactPointID: rt.snap.Receiver,
 			IntegrationUID: rt.uids[idx], IntegrationIdx: ix, IntegrationKind: rt.kinds[idx], Kind: "notification", MaxAttempts: rt.maxAttempts,
-			TimeoutMs: rt.timeoutMs, Lifetime: f.d.o.JobLifetime, Fencing: f.fence.Token, Payload: payload})
+			TimeoutMs: rt.timeoutMs, Lifetime: f.d.o.JobLifetime, Fencing: f.fence.Token, Payload: payload, LineageID: f.lin})
 	}
 	inserted, err := f.tx.EnqueueDeliveryJobs(f.ctx(), batch)
 	if err != nil {
@@ -582,7 +609,7 @@ func (f *flusher) cleanup(eps []Episode, open *store.Lineage, latest []Member, e
 	}
 	ng := *f.g
 	ng.NextFlushAt, ng.Cutoff, ng.CutoffHolds, ng.CreatedAt, ng.Decided = maxTime(first, enabled), nil, nil, f.now, false
-	ng.Receiver, ng.RouteRevision, ng.ReceiverRevision = nil, nil, nil
+	ng.Receiver, ng.RouteRevision, ng.ReceiverRevision, ng.EffectiveRef, ng.RoutingEntityKey = nil, nil, nil, nil, nil
 	if ng.ReceiverRef == nil { // a legacy group keeps its recorded receiver and revisions
 		ng.Receiver, ng.RouteRevision = f.g.Receiver, f.g.RouteRevision
 	}

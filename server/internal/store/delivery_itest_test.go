@@ -200,3 +200,128 @@ func TestEnqueueIdempotent(t *testing.T) {
 		})
 	}
 }
+
+// TestGateOwnerTrigger (#703 §3.1, r5 #1, #3): the roll barrier keeps every gated row (an owner job,
+// or a digest job inserted with an owner member) at due_at 'infinity' with send_at and
+// digest_due_at NULL, whichever statement writes it, any finite due written moving into
+// gate_due_at (the earliest); an ungated row is untouched.
+func TestGateOwnerTrigger(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			d := openApp(t, db)
+			org := newOrg(t, db, "org-a")
+			cp := seedContactPoint(t, d, org, "cp-a")
+			ctx := itestCtx(t)
+			lineage := uuid.New()
+			insert := func(name string, lin *uuid.UUID, digest bool) uuid.UUID {
+				t.Helper()
+				j := newJob(cp, name)
+				j.LineageID, j.DigestDue = lin, digest
+				if digest {
+					j.Lifetime = time.Hour
+				}
+				if err := d.Tx(ctx, org, func(ctx context.Context, tx *OrgTx) error {
+					_, err := tx.EnqueueDeliveryJobs(ctx, []NewDeliveryJob{j})
+					return err
+				}); err != nil {
+					t.Fatalf("enqueue %s: %v", name, err)
+				}
+				return j.ID
+			}
+			q := func(sql string, args ...any) string {
+				t.Helper()
+				return storetest.QueryString(t, db.SuperURL, sql, args...)
+			}
+			gated := func(what string, id uuid.UUID, gate time.Time) {
+				t.Helper()
+				got := q(`SELECT (due_at = 'infinity')::text || '|' || (send_at IS NULL)::text || '|' || (digest_due_at IS NULL)::text || '|' ||
+					(gate_due_at = $2)::text FROM delivery_jobs WHERE id = $1`, id, gate)
+				if got != "true|true|true|true" {
+					t.Errorf("%s: due infinity|send null|digest null|gate = %s: %s (gate %s)", what, gate.Format(time.RFC3339Nano), got,
+						q("SELECT gate_due_at::text FROM delivery_jobs WHERE id = $1", id))
+				}
+			}
+			base := time.Now().UTC().Truncate(time.Millisecond)
+			at := func(d time.Duration) time.Time { return base.Add(d) }
+			g := insert("g", &lineage, false)
+			if got := q(`SELECT (due_at = 'infinity')::text || '|' || (gate_due_at BETWEEN now() - interval '1 minute' AND now() + interval '1 minute')::text || '|' ||
+				(gate_expires_at = expires_at AND isfinite(expires_at))::text || '|' || (lineage_id = $2)::text FROM delivery_jobs WHERE id = $1`, g, lineage); got != "true|true|true|true" {
+				t.Errorf("insert: %s, want due infinity, gate now, gate_expires_at = expires_at, lineage", got)
+			}
+			far := at(time.Hour)
+			push := func() {
+				t.Helper()
+				storetest.Exec(t, db.SuperURL, "UPDATE delivery_jobs SET gate_due_at = $2 WHERE id = $1", g, far)
+			}
+			push()
+			gated("gate_due_at written", g, far)
+			storetest.Exec(t, db.SuperURL, "UPDATE delivery_jobs SET due_at = $2 WHERE id = $1", g, at(10*time.Minute))
+			gated("due_at = t", g, at(10*time.Minute))
+			push()
+			storetest.Exec(t, db.SuperURL, "UPDATE delivery_jobs SET due_at = least(due_at, $2) WHERE id = $1", g, at(5*time.Minute))
+			gated("least(due_at, t) (an older wake)", g, at(5*time.Minute))
+			push()
+			storetest.Exec(t, db.SuperURL, "UPDATE delivery_jobs SET send_at = $2 WHERE id = $1", g, at(4*time.Minute))
+			gated("send_at", g, at(4*time.Minute))
+			push()
+			storetest.Exec(t, db.SuperURL, "UPDATE delivery_jobs SET digest_due_at = $2 WHERE id = $1", g, at(3*time.Minute))
+			gated("digest_due_at", g, at(3*time.Minute))
+			push()
+			storetest.Exec(t, db.SuperURL, `INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, kind, due_at,
+				max_attempts, timeout_ms, expires_at, fencing, payload)
+				SELECT org_id, gen_random_uuid(), idem_key, contact_point_id, integration_uid, integration_idx, kind, $2, max_attempts, timeout_ms, expires_at, fencing, payload
+				FROM delivery_jobs WHERE id = $1
+				ON CONFLICT (org_id, idem_key) DO UPDATE SET due_at = EXCLUDED.due_at`, g, at(2*time.Minute))
+			gated("ON CONFLICT DO UPDATE", g, at(2*time.Minute))
+			storetest.Exec(t, db.SuperURL, "UPDATE delivery_jobs SET gate_due_at = $2, due_at = $3 WHERE id = $1", g, far, at(time.Minute))
+			gated("gate_due_at later than a written due_at", g, at(time.Minute))
+			p := insert("p", nil, false)
+			due := q("SELECT due_at::text FROM delivery_jobs WHERE id = $1", p)
+			storetest.Exec(t, db.SuperURL, "UPDATE delivery_jobs SET lineage_id = gen_random_uuid() WHERE id = $1", p)
+			if got := q("SELECT (due_at = 'infinity')::text || '|' || (gate_due_at = $2::timestamptz)::text FROM delivery_jobs WHERE id = $1", p, due); got != "true|true" {
+				t.Errorf("lineage_id set on a plain row: %s, want due infinity and gate_due_at its due", got)
+			}
+			u := insert("u", nil, false)
+			storetest.Exec(t, db.SuperURL, "UPDATE delivery_jobs SET due_at = $2 WHERE id = $1", u, at(7*time.Minute))
+			if got := q("SELECT (due_at = $2)::text || '|' || (gate_due_at IS NULL)::text FROM delivery_jobs WHERE id = $1", u, at(7*time.Minute)); got != "true|true" {
+				t.Errorf("an ungated row: %s, want its due_at and no gate", got)
+			}
+			// Digest jobs: gated on INSERT when a member of their digest has a lineage.
+			digestJob := func(name string, lin *uuid.UUID) uuid.UUID {
+				t.Helper()
+				job := uuid.New()
+				err := d.Tx(ctx, org, func(ctx context.Context, tx *OrgTx) error {
+					dg := Digest{ID: uuid.New(), JobID: job, ContactPointID: cp, IntegrationUID: "hook", IntegrationKind: "webhook", Cause: "rate_limit",
+						State: "open", OpenedAt: base, DueAt: base, Sealed: true}
+					if err := tx.CreateDigest(ctx, dg, 1); err != nil {
+						return err
+					}
+					k := sha256.Sum256([]byte(name + "/member"))
+					if _, err := tx.AddDigestMemberOf(ctx, dg.ID, k[:], []byte(`{"v":1}`), base, lin); err != nil {
+						return err
+					}
+					j := newJob(cp, name)
+					j.ID, j.DigestDue, j.Lifetime = job, true, time.Hour
+					_, err := tx.EnqueueDeliveryJobs(ctx, []NewDeliveryJob{j})
+					return err
+				})
+				if err != nil {
+					t.Fatalf("digest job %s: %v", name, err)
+				}
+				return job
+			}
+			od := digestJob("owner-digest", &lineage)
+			if got := q(`SELECT (due_at = 'infinity')::text || '|' || (digest_due_at IS NULL)::text || '|' ||
+				(gate_due_at BETWEEN now() - interval '1 minute' AND now() + interval '1 minute')::text || '|' ||
+				(gate_expires_at BETWEEN now() + interval '59 minutes' AND now() + interval '61 minutes')::text || '|' || (lineage_id IS NULL)::text
+				FROM delivery_jobs WHERE id = $1`, od); got != "true|true|true|true|true" {
+				t.Errorf("a digest job with an owner member: %s, want gated with gate_expires_at at enqueue + lifetime", got)
+			}
+			pd := digestJob("plain-digest", nil)
+			if got := q("SELECT (digest_due_at IS NOT NULL)::text || '|' || (gate_due_at IS NULL)::text FROM delivery_jobs WHERE id = $1", pd); got != "true|true" {
+				t.Errorf("a digest job without an owner member: %s, want ungated", got)
+			}
+		})
+	}
+}

@@ -30,6 +30,10 @@ type metrics struct {
 	// group, by reason, and the ingest gate's waits for the grouper.
 	incFallback *prometheus.CounterVec
 	incHold     prometheus.Histogram
+	// Owner-of-origin routing's (#703): the receiver each owner deadline used, by source, and the
+	// ownership views not available, by reason.
+	ownerReceiver    *prometheus.CounterVec
+	ownerUnavailable *prometheus.CounterVec
 }
 
 func newMetrics(reg prometheus.Registerer) (*metrics, error) {
@@ -72,6 +76,12 @@ func newMetrics(reg prometheus.Registerer) (*metrics, error) {
 		incHold: prometheus.NewHistogram(prometheus.HistogramOpts{Name: "dash_alerting_incident_route_hold_seconds",
 			Help:    "How long the ingest of an organisation with an incident route waited for the incident grouper, per wait.",
 			Buckets: []float64{0.5, 1, 2.5, 5, 10, 30, 60, 120, 150, 300}}),
+		ownerReceiver: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dash_alerting_owner_receiver_total",
+			Help: "Owner-of-origin deadlines by the source of their receiver: origin, alert_entity, frozen (the entity fixed at the first page), route (the route's receiver) or kept (the recorded receiver, the ownership view being unavailable)."},
+			[]string{"source"}),
+		ownerUnavailable: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dash_alerting_owner_view_unavailable_total",
+			Help: "Ownership views not available to an owner-of-origin pass, by reason: error, timeout, busy (the previous call has not returned)."},
+			[]string{"reason"}),
 	}
 	for _, o := range []string{hbEnqueued, hbAhead, hbStale, hbRestarted, hbNoDestination} {
 		m.hbEnqueued.WithLabelValues(o)
@@ -83,7 +93,8 @@ func newMetrics(reg prometheus.Registerer) (*metrics, error) {
 		return m, nil
 	}
 	for _, c := range []prometheus.Collector{m.groups, m.sent, m.jobs, m.skipped, m.deferred, m.failed, m.lag, m.pending, m.deferCut, m.cutover, m.hbEnqueued,
-		m.coalesced, m.digestJobs, m.hostUnknown, m.limitsActive, m.incFallback, m.incHold} {
+		m.coalesced, m.digestJobs, m.hostUnknown, m.limitsActive, m.incFallback, m.incHold,
+		m.ownerReceiver, m.ownerUnavailable} {
 		if err := reg.Register(c); err != nil {
 			return nil, err
 		}

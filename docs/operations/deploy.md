@@ -286,7 +286,13 @@ even when the N+1 window would let it start. Deploy each release that adds a mig
 waiting for every replica to run it before the next `migrate`. The development environment is
 redeployed after every merge, so its N−1 is always the previous main build.
 
-For example, schema 27 (#579) adds the link rows' checked head: a schema-26 replica writes link rows
+For example, schema 37 (#703) gates owner-of-origin jobs with a trigger that a schema-36 worker
+respects, but a schema-35 binary refuses a schema-37 database outright: the path is 35 → (36
+everywhere) → 37. Owner jobs wait for a schema-37 worker at most until their `gate_expires_at`
+(enqueue + the delivery lifetime, the roll included), then expire unsent
+([operating alerting](alerting.md#upgrading-to-schema-37)).
+
+Likewise, schema 27 (#579) adds the link rows' checked head: a schema-26 replica writes link rows
 without it and recomputes nothing on a board save, and the link sweeper of the schema-27 replicas
 fixes those rows ([rule link lifecycle](../server/rule-link-lifecycle.md#rolling-upgrade)). A
 replica older than schema 26 is not covered by that test.

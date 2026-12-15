@@ -65,6 +65,7 @@ const (
 	hookBeforeSeq                           // inside the mark transaction of a GoneTracker's job, before its send sequence is taken (#662)
 	hookLoadTemplates                       // inside the render's load transaction, before the contact point and library read (#628)
 	hookAfterLoadTemplates                  // inside the render's load transaction, after that read, before the render (#628)
+	hookGated                               // inside the mark transaction of an owner job, after its lineage was read FOR SHARE and found live (#703)
 )
 
 // LibraryResolver is an optional method of Options.Templates (#628, *templates.Engine): the

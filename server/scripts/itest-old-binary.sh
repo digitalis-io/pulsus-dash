@@ -28,7 +28,9 @@
 # TestIncidentRoutingOldBinary and TestIncidentRoutingUpgradeOldBinary whenever it predates migration 33 (incident routing, #694) and this one has it, and
 # TestIncidentAPIOldBinary and TestKeepsHumanResolveOldBinary whenever it predates migration 34 (the incident API and its resolve guard, #695) and this one has it, and
 # TestIncidentOriginsOldBinary whenever it predates migration 35 (incident origins and merges, #693) and this one has it, and
-# TestStage1ClearOldBinary whenever it predates migration 36 (stage-1 run records and the clear, #706) and this one has it. A required local gate for every change to the board schema or spec (hosted CI is
+# TestStage1ClearOldBinary whenever it predates migration 36 (stage-1 run records and the clear, #706) and this one has it, and
+# TestOwnerMixedVersion and TestGateHeldDigestOldResume whenever it predates migration 37 (owner-of-origin routing's gated rows, #703)
+# and this one has it. A required local gate for every change to the board schema or spec (hosted CI is
 # not a gate).
 #
 # Usage: server/scripts/itest-old-binary.sh   (make itest-old-binary; needs DASH_ITEST_PG_URLS)
@@ -39,11 +41,11 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 
 # RUN_PATTERN selects every Test*OldBinary test (any valid Go identifier between Test and
-# OldBinary, digits and _ included) and the heartbeat's three named ones (#645); PASS_PATTERN is a
-# top-level PASS line of one of them.
+# OldBinary, digits and _ included), the heartbeat's three named ones (#645) and owner routing's two
+# (#703); PASS_PATTERN is a top-level PASS line of one of them.
 # The selector assumes ASCII Test*OldBinary names (the repository's test names are ASCII).
-RUN_PATTERN='^(Test[A-Za-z0-9_]*OldBinary|TestHeartbeatOldBinaryRoll|TestHeartbeatOldWorker|TestContactOldBinaryPut)$'
-PASS_PATTERN='^--- PASS: (Test[A-Za-z0-9_]*OldBinary|TestHeartbeatOldBinaryRoll|TestHeartbeatOldWorker|TestContactOldBinaryPut) \('
+RUN_PATTERN='^(Test[A-Za-z0-9_]*OldBinary|TestHeartbeatOldBinaryRoll|TestHeartbeatOldWorker|TestContactOldBinaryPut|TestOwnerMixedVersion|TestGateHeldDigestOldResume)$'
+PASS_PATTERN='^--- PASS: (Test[A-Za-z0-9_]*OldBinary|TestHeartbeatOldBinaryRoll|TestHeartbeatOldWorker|TestContactOldBinaryPut|TestOwnerMixedVersion|TestGateHeldDigestOldResume) \('
 
 # self_test checks both patterns: Go's -run selection over a fixture package of test names (in
 # build/, removed on exit), and the PASS lines over sample go test output.
@@ -203,4 +205,9 @@ fi
 if [ "$OLD_SCHEMA" -lt 36 ] && [ "$CUR_SCHEMA" -ge 36 ] && ! grep -qE -- '^--- PASS: TestStage1ClearOldBinary \(' "$LOG"; then
   fail "TestStage1ClearOldBinary did not pass for schema $OLD_SCHEMA < 36 <= $CUR_SCHEMA"
 fi
+for t in TestOwnerMixedVersion TestGateHeldDigestOldResume; do
+  if [ "$OLD_SCHEMA" -lt 37 ] && [ "$CUR_SCHEMA" -ge 37 ] && ! grep -qE -- "^--- PASS: $t \\(" "$LOG"; then
+    fail "$t did not pass for schema $OLD_SCHEMA < 37 <= $CUR_SCHEMA"
+  fi
+done
 echo "itest-old-binary: PASS"

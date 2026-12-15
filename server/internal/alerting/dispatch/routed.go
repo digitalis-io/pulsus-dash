@@ -3,6 +3,7 @@ package dispatch
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -102,15 +103,29 @@ func sortedUUIDs(m map[uuid.UUID]bool) []uuid.UUID {
 //  4. One RoutedSnapshot; the snapshot's paused rules are held too; a deleted rule's open
 //     episodes end at max(start, deleted_at) (a rule gone at W*) and stay eligible.
 //  5. The recorded receiver's lineage is retired when the contact point or its revision changed
-//     (@default: the route revision; an explicit uid: its receiver revision).
+//     (@default: the route revision; an explicit uid: its receiver revision). An owner-of-origin
+//     group (#703, ownerReceiver) resolves its receiver first and compares the receiver pair; the
+//     retired lineage is also superseded, which the send gate refuses.
 //  6. to 9. WindowRouted and DecideRouted with the shortest repeat; a sending row records each
 //     member's rule revision; cleanup; decided.
 func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.OrgID, g store.NotifyGroupRow, now time.Time, fence core.Fence,
 	c *cut, enabled time.Time, routed int64, out *flushed) error {
+	ref := policy.DefaultRef
+	if g.ReceiverRef != nil {
+		ref = *g.ReceiverRef
+	}
+	base, owner := policy.SplitRef(ref)
+	if owner {
+		d.ownerOrgs[org] = true
+		if _, ok := d.views[org]; !ok {
+			return errNeedOwnerView // read outside the transaction, then decided again
+		}
+	}
 	comp, err := policy.Load(ctx, tx, d.cache, org, routed)
 	if err != nil {
 		return err
 	}
+	d.ownerOrgs[org] = owner || comp.HasOwner()
 	rows, err := tx.GroupEpisodes(ctx, g.Hash)
 	if err != nil {
 		return err
@@ -139,10 +154,6 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 		}
 	}
 	out.lag = now.Sub(w)
-	ref := policy.DefaultRef
-	if g.ReceiverRef != nil {
-		ref = *g.ReceiverRef
-	}
 	contributing := map[uuid.UUID]bool{}
 	present := map[uuid.UUID]bool{} // the rules of the group's copies
 	for _, e := range eps {
@@ -230,7 +241,13 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 	if err := d.hooks.call(ctx, hookFlushBeforeSnapshot, g.GroupKey); err != nil {
 		return err
 	}
-	snap, err := tx.RoutedSnapshot(ctx, ref, rules)
+	var own ownerPick
+	var snap store.RoutedSnapshot
+	if owner {
+		own, snap, err = d.ownerReceiver(ctx, tx, org, g, base, eps, w, rules)
+	} else {
+		snap, err = tx.RoutedSnapshot(ctx, ref, rules)
+	}
 	if err != nil {
 		return err
 	}
@@ -242,6 +259,7 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 	if allHeld(present, held) {
 		return hold()
 	}
+	out.ownerSource = own.source
 	// A deleted (or gone) rule's open episodes end at max(start, deleted_at) (W* when gone).
 	var ended []store.EpisodeRow
 	for i := range eps {
@@ -305,9 +323,11 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 				fr = append(fr, store.EpisodeRow{RouteIDs: routesOf[e.Bytes()]})
 			}
 			return routedTiming(comp, fr).GroupWait
-		}}
+		}, owner: owner}
 
-	// Retire the recorded receiver's lineage when the contact point or its revision changed.
+	// Retire the recorded receiver's lineage when the contact point or its revision changed. An
+	// owner group compares the receiver pair (contact point, receiver revision) whatever its
+	// reference, and its retired lineage is superseded in this transaction (§4.8.2).
 	explicit := ref != policy.DefaultRef
 	cur, rec := snap.RouteRevision, g.RouteRevision
 	if explicit {
@@ -322,6 +342,11 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 			if err := f.reset(old, *g.Receiver); err != nil {
 				return err
 			}
+			if owner {
+				if err := tx.SupersedeLineage(ctx, old.ID, w); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	g.Receiver = nil
@@ -332,6 +357,13 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 		g.ReceiverRevision = &cur
 	} else {
 		g.RouteRevision = &cur
+	}
+	if owner {
+		g.EffectiveRef = nil
+		if snap.Found {
+			uid := snap.UID
+			g.EffectiveRef = &uid
+		}
 	}
 	legacyRev := int64(0)
 	if g.NotifyRevision != nil {
@@ -412,6 +444,11 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 					return err
 				}
 				open, latest = l, membersOf(firing)
+				if owner && g.RoutingEntityKey == nil && dec.Reason == "first" {
+					// The first page fixes the entity (T16-042: later origins and merges move nothing).
+					e := own.entity
+					g.RoutingEntityKey = &e
+				}
 			} else {
 				out.skipped = "no_integration"
 			}
@@ -421,6 +458,80 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 	}
 	g.Decided = true
 	return f.cleanup(eps, open, latest, enabled)
+}
+
+// errNeedOwnerView rolls back an owner group's deadline whose organisation has no ownership view
+// for this pass yet: it is read outside the transaction, then the deadline is decided again.
+var errNeedOwnerView = errors.New("dispatch: the ownership view is read before the deadline")
+
+// ownerPick is an owner group's receiver choice at a deadline: its source (the metric's label) and
+// the entity a first page fixes ("" none).
+type ownerPick struct {
+	source, entity string
+}
+
+// ownerReceiver resolves an owner group's receiver at W (§4.8.2) and returns its RoutedSnapshot.
+// The entities are the one fixed at the first page, or before it the incident's origin entity and
+// the alert entity. Without a view the recorded contact point is kept (else base); with one, the
+// first entity whose owner's contact point is live pages it, else base. At most three snapshots.
+func (d *Dispatcher) ownerReceiver(ctx context.Context, tx *store.OrgTx, org core.OrgID, g store.NotifyGroupRow, base string, eps []Episode,
+	w time.Time, rules []uuid.UUID) (ownerPick, store.RoutedSnapshot, error) {
+	var entities []string
+	frozen := g.RoutingEntityKey != nil
+	origin := ""
+	if frozen {
+		entities = []string{*g.RoutingEntityKey}
+	} else {
+		if inc, ok := policy.ParseIncidentKey(g.GroupKey); ok {
+			var err error
+			if origin, err = tx.IncidentOriginEntity(ctx, inc); err != nil {
+				return ownerPick{}, store.RoutedSnapshot{}, err
+			}
+		}
+		entities = []string{origin, alertEntityOf(eps, w)}
+	}
+	fallback := ownerPick{source: sourceRoute}
+	for _, e := range entities {
+		if e != "" {
+			fallback.entity = e
+			break
+		}
+	}
+	pv := d.views[org]
+	if !pv.ok {
+		if g.EffectiveRef != nil {
+			snap, err := tx.RoutedSnapshot(ctx, *g.EffectiveRef, rules)
+			if err != nil || snap.Found {
+				return ownerPick{source: sourceKept, entity: fallback.entity}, snap, err
+			}
+		}
+		snap, err := tx.RoutedSnapshot(ctx, base, rules)
+		return fallback, snap, err
+	}
+	rest := entities
+	for {
+		uid, _, ent, ok := resolveOwner(pv.v, rest)
+		if !ok {
+			break
+		}
+		snap, err := tx.RoutedSnapshot(ctx, uid, rules)
+		if err != nil {
+			return ownerPick{}, store.RoutedSnapshot{}, err
+		}
+		if snap.Found {
+			src := sourceAlert
+			switch {
+			case frozen:
+				src = sourceFrozen
+			case ent == origin:
+				src = sourceOrigin
+			}
+			return ownerPick{source: src, entity: ent}, snap, nil
+		}
+		rest = rest[slices.Index(rest, ent)+1:] // the owner's contact point is not live: the next entity
+	}
+	snap, err := tx.RoutedSnapshot(ctx, base, rules)
+	return fallback, snap, err
 }
 
 // pgTime is t at the precision Postgres stores (microseconds, UTC). Every Go-side instant compared

@@ -166,3 +166,34 @@ func TestValidateIncidentGroupBy(t *testing.T) {
 		t.Errorf("root groupBy [@incident]: %v, want valid", got)
 	}
 }
+
+// TestValidateOwnerOfOrigin (#703 §3.2, ALR-073): an effective ownerOfOrigin needs the effective
+// groupBy ["@incident"] (inherited both ways), else policy.owner_of_origin.needs_incident at the
+// node's ownerOfOrigin; false is always valid; null and a wrong type are policy.schema.invalid.
+func TestValidateOwnerOfOrigin(t *testing.T) {
+	const o = `"receiver":"cp-a","groupBy":["@incident"],"ownerOfOrigin":true`
+	for _, tc := range []struct {
+		name, raw string
+		want      []string
+	}{
+		{"no @incident", `{"ownerOfOrigin":true,"routes":[]}`, []string{"/ownerOfOrigin " + CodeOwnerNeedsIncident}},
+		{"O", `{` + o + `,"routes":[]}`, nil},
+		{"inheriting [job] child", `{` + o + `,"routes":[{"matchers":[{"name":"a","op":"=","value":"x"}],"groupBy":["job"]}]}`,
+			[]string{"/routes/0/ownerOfOrigin " + CodeOwnerNeedsIncident}},
+		{"child turns it on", `{"groupBy":["job"],"routes":[{"matchers":[],"ownerOfOrigin":true}]}`,
+			[]string{"/routes/0/ownerOfOrigin " + CodeOwnerNeedsIncident}},
+		{"false", `{` + o + `,"routes":[{"matchers":[],"groupBy":["job"],"ownerOfOrigin":false}]}`, nil},
+		{"false at the root", `{"ownerOfOrigin":false,"routes":[]}`, nil},
+		{"null", `{"groupBy":["@incident"],"ownerOfOrigin":null,"routes":[]}`, []string{"/ownerOfOrigin " + CodeSchema}},
+		{"null on a route", `{"groupBy":["@incident"],"routes":[{"matchers":[],"ownerOfOrigin":null}]}`, []string{"/routes/0/ownerOfOrigin " + CodeSchema}},
+		{"a string", `{"groupBy":["@incident"],"ownerOfOrigin":"true","routes":[]}`, []string{"/ownerOfOrigin " + CodeSchema}},
+	} {
+		var got []string
+		for _, f := range check(tc.raw) {
+			got = append(got, f.Pointer+" "+f.Code)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

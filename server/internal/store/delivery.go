@@ -44,6 +44,9 @@ type NewDeliveryJob struct {
 	// claimed by a schema-21 worker), digest_due_at is now() and the first claim sets expires_at
 	// from Lifetime, stored as digest_lifetime.
 	DigestDue bool
+	// LineageID is an owner-of-origin group's lineage (#703): the job is gated (the database keeps
+	// it from an older worker's claim) and refused at the send gate once the lineage is superseded.
+	LineageID *uuid.UUID
 }
 
 // ClaimedJob is a job this worker claimed. Lost is true when the job's previous claim expired.
@@ -82,6 +85,10 @@ type ClaimedJob struct {
 	// claim statement was sent: the anchor of every local deadline derived from expires_at − DBNow
 	// (#600, #645). The wait for a connection and BEGIN come before it.
 	Local time.Time
+	// LineageID is an owner-of-origin job's lineage (#703), nil otherwise; Gated is a gated row
+	// (gate_due_at set: an owner job, or a digest job with an owner member).
+	LineageID *uuid.UUID
+	Gated     bool
 }
 
 // DeliveryAttempt is a notification_deliveries row to insert: a send mark (MarkSendStarted) or a
@@ -172,6 +179,7 @@ func (t *OrgTx) EnqueueDeliveryJobs(ctx context.Context, jobs []NewDeliveryJob) 
 		p.Fencings = append(p.Fencings, j.Fencing)
 		p.Payloads = append(p.Payloads, string(j.Payload))
 		p.Digests = append(p.Digests, j.DigestDue)
+		p.Lineages = append(p.Lineages, optUUID(j.LineageID))
 	}
 	n, err := t.q.EnqueueDeliveryJobs(ctx, p)
 	if err != nil {
@@ -203,7 +211,7 @@ func (t *OrgTx) ClaimDeliveryJobs(ctx context.Context, worker uuid.UUID, n int) 
 			IntegrationIdx: r.IntegrationIdx, IntegrationKind: r.IntegrationKind, Kind: r.Kind, DueAt: r.DueAt.Time, Attempt: r.Attempt, MaxAttempts: r.MaxAttempts,
 			LostResends: r.LostResends, TimeoutMs: r.TimeoutMs, ExpiresAt: r.ExpiresAt.Time, Body: r.Body, BodyHash: r.BodyHash,
 			ClaimToken: r.ClaimToken, Fencing: r.Fencing, Payload: []byte(r.Payload), CreatedAt: r.CreatedAt.Time, Lost: r.Lost,
-			Marked: r.UnknownPending, DBNow: r.DbNow.Time, Local: local}
+			Marked: r.UnknownPending, DBNow: r.DbNow.Time, Local: local, LineageID: uuidPtr(r.LineageID), Gated: r.Gated}
 		if r.SendAt.Valid {
 			at := r.SendAt.Time
 			j.SendAt = &at
@@ -245,8 +253,16 @@ func (t *OrgTx) MarkLostUnknown(ctx context.Context, job uuid.UUID) (bool, error
 // already has a body). Every delivery row of the job copies the fallback (migration 15's
 // trigger, whichever binary inserts the row).
 func (t *OrgTx) SetDeliveryJobBody(ctx context.Context, id uuid.UUID, token int64, body []byte, hash [32]byte, fallback string) (int64, error) {
+	return t.SetDeliveryJobBodyPayload(ctx, id, token, body, hash, fallback, nil)
+}
+
+// SetDeliveryJobBodyPayload is SetDeliveryJobBody that also replaces the stored payload when
+// payload is not nil: a digest's freeze persists the members it kept (#703), so its retries send
+// and pause-check the same notification.
+func (t *OrgTx) SetDeliveryJobBodyPayload(ctx context.Context, id uuid.UUID, token int64, body []byte, hash [32]byte, fallback string,
+	payload []byte) (int64, error) {
 	n, err := t.q.SetDeliveryJobBody(ctx, dbgen.SetDeliveryJobBodyParams{Body: body, BodyHash: hash[:], TemplateFallback: optText(fallback),
-		OrgID: pgUUID(t.org), ID: pgUUID(id), Token: token})
+		Payload: pgtype.Text{String: string(payload), Valid: payload != nil}, OrgID: pgUUID(t.org), ID: pgUUID(id), Token: token})
 	if err != nil {
 		return 0, fmt.Errorf("store: set delivery body: %w", err)
 	}

@@ -101,7 +101,8 @@ ORDER BY next_flush_at LIMIT sqlc.arg(n)::int;
 
 -- name: LockNotifyGroup :one
 SELECT group_hash, route_id, group_key, rule_id, next_flush_at, cutoff_event_id, receiver, notify_revision, route_revision,
-  created_at, receiver_ref, coalesce(group_labels::text, '')::text AS group_labels, receiver_revision, cutoff_holds, cutoff_deadline, decided
+  created_at, receiver_ref, coalesce(group_labels::text, '')::text AS group_labels, receiver_revision, cutoff_holds, cutoff_deadline, decided,
+  effective_ref, routing_entity_key
 FROM notify_groups WHERE org_id = $1 AND group_hash = $2 FOR UPDATE;
 
 -- name: UpdateNotifyGroup :exec
@@ -109,7 +110,7 @@ UPDATE notify_groups SET next_flush_at = sqlc.arg(next_flush_at), cutoff_event_i
   receiver = sqlc.narg(receiver), notify_revision = sqlc.narg(notify_revision), route_revision = sqlc.narg(route_revision),
   fencing = sqlc.arg(fencing), receiver_revision = sqlc.narg(receiver_revision), cutoff_holds = sqlc.narg(cutoff_holds)::uuid[],
   cutoff_deadline = sqlc.narg(cutoff_deadline),
-  decided = sqlc.arg(decided)
+  decided = sqlc.arg(decided), effective_ref = sqlc.narg(effective_ref), routing_entity_key = sqlc.narg(routing_entity_key)
 WHERE org_id = sqlc.arg(org_id) AND group_hash = sqlc.arg(group_hash);
 
 -- name: DeleteNotifyGroup :exec
@@ -176,6 +177,16 @@ UPDATE nflog_lineages SET last_seq = last_seq + 1 WHERE org_id = $1 AND id = $2 
 -- name: CloseLineage :exec
 UPDATE nflog_lineages SET closed_at = sqlc.arg(closed_at) WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND closed_at IS NULL;
 
+-- SupersedeLineage marks a lineage superseded (#703: an owner change, in the deadline's fenced
+-- transaction that retires it), once.
+-- name: SupersedeLineage :exec
+UPDATE nflog_lineages SET superseded_at = sqlc.arg(at) WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND superseded_at IS NULL;
+
+-- LineageGate reads an owner job's lineage FOR SHARE in the mark transaction (#703 §4.2): an owner
+-- change waits for the mark, or the mark sees it. No row reads as live.
+-- name: LineageGate :many
+SELECT (superseded_at IS NOT NULL)::boolean AS superseded FROM nflog_lineages WHERE org_id = $1 AND id = $2 FOR SHARE;
+
 -- name: LastNflog :one
 SELECT seq, firing::text AS firing, sent_at, reason FROM nflog WHERE org_id = $1 AND lineage_id = $2 ORDER BY seq DESC LIMIT 1;
 
@@ -229,7 +240,8 @@ DELETE FROM nflog d WHERE d.org_id = $1 AND (d.lineage_id, d.seq) IN (
 -- A dead lineage is closed, or its latest row is all_resolved, and that row (or the close) is
 -- older than cut. PruneDeadNflogRows deletes at most n of its rows but the latest;
 -- PruneDeadLineages then removes at most n dead lineages whose latest row is their only one, with
--- it: the latest row stays until its lineage goes.
+-- it: the latest row stays until its lineage goes. A superseded lineage (#703) stays while an owner
+-- job or digest member of it is pending: a missing lineage would read as live at the send gate.
 -- name: PruneDeadNflogRows :execrows
 DELETE FROM nflog d WHERE d.org_id = $1 AND (d.lineage_id, d.seq) IN (
   SELECT x.lineage_id, x.seq FROM nflog x JOIN nflog_lineages l ON l.org_id = x.org_id AND l.id = x.lineage_id
@@ -244,6 +256,9 @@ WITH dead AS (SELECT l.id FROM nflog_lineages l
     WHERE l.org_id = $1 AND (l.closed_at IS NOT NULL OR y.reason = 'all_resolved')
       AND coalesce(y.sent_at, l.closed_at) < sqlc.arg(cut)
       AND NOT EXISTS (SELECT 1 FROM nflog o WHERE o.org_id = l.org_id AND o.lineage_id = l.id AND o.seq < l.last_seq)
+      AND (l.superseded_at IS NULL
+           OR (NOT EXISTS (SELECT 1 FROM delivery_jobs j WHERE j.org_id = l.org_id AND j.lineage_id = l.id AND j.done_at IS NULL)
+               AND NOT EXISTS (SELECT 1 FROM notify_digest_members m WHERE m.org_id = l.org_id AND m.lineage_id = l.id)))
     LIMIT sqlc.arg(n)::int),
   gone AS (DELETE FROM nflog n USING dead WHERE n.org_id = $1 AND n.lineage_id = dead.id RETURNING 1),
   lin AS (DELETE FROM nflog_lineages z USING dead WHERE z.org_id = $1 AND z.id = dead.id RETURNING 1)

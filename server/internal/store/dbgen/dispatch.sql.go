@@ -859,6 +859,37 @@ func (q *Queries) LastNflog(ctx context.Context, arg LastNflogParams) (LastNflog
 	return i, err
 }
 
+const lineageGate = `-- name: LineageGate :many
+SELECT (superseded_at IS NOT NULL)::boolean AS superseded FROM nflog_lineages WHERE org_id = $1 AND id = $2 FOR SHARE
+`
+
+type LineageGateParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+// LineageGate reads an owner job's lineage FOR SHARE in the mark transaction (#703 §4.2): an owner
+// change waits for the mark, or the mark sees it. No row reads as live.
+func (q *Queries) LineageGate(ctx context.Context, arg LineageGateParams) ([]bool, error) {
+	rows, err := q.db.Query(ctx, lineageGate, arg.OrgID, arg.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []bool
+	for rows.Next() {
+		var superseded bool
+		if err := rows.Scan(&superseded); err != nil {
+			return nil, err
+		}
+		items = append(items, superseded)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockDispatchState = `-- name: LockDispatchState :one
 SELECT enabled_at, policy_version FROM dispatch_state WHERE org_id = $1 FOR UPDATE
 `
@@ -888,7 +919,8 @@ func (q *Queries) LockGrouperState(ctx context.Context, orgID pgtype.UUID) error
 
 const lockNotifyGroup = `-- name: LockNotifyGroup :one
 SELECT group_hash, route_id, group_key, rule_id, next_flush_at, cutoff_event_id, receiver, notify_revision, route_revision,
-  created_at, receiver_ref, coalesce(group_labels::text, '')::text AS group_labels, receiver_revision, cutoff_holds, cutoff_deadline, decided
+  created_at, receiver_ref, coalesce(group_labels::text, '')::text AS group_labels, receiver_revision, cutoff_holds, cutoff_deadline, decided,
+  effective_ref, routing_entity_key
 FROM notify_groups WHERE org_id = $1 AND group_hash = $2 FOR UPDATE
 `
 
@@ -914,6 +946,8 @@ type LockNotifyGroupRow struct {
 	CutoffHolds      []pgtype.UUID
 	CutoffDeadline   pgtype.Timestamptz
 	Decided          bool
+	EffectiveRef     pgtype.Text
+	RoutingEntityKey pgtype.Text
 }
 
 func (q *Queries) LockNotifyGroup(ctx context.Context, arg LockNotifyGroupParams) (LockNotifyGroupRow, error) {
@@ -936,6 +970,8 @@ func (q *Queries) LockNotifyGroup(ctx context.Context, arg LockNotifyGroupParams
 		&i.CutoffHolds,
 		&i.CutoffDeadline,
 		&i.Decided,
+		&i.EffectiveRef,
+		&i.RoutingEntityKey,
 	)
 	return i, err
 }
@@ -1325,6 +1361,9 @@ WITH dead AS (SELECT l.id FROM nflog_lineages l
     WHERE l.org_id = $1 AND (l.closed_at IS NOT NULL OR y.reason = 'all_resolved')
       AND coalesce(y.sent_at, l.closed_at) < $2
       AND NOT EXISTS (SELECT 1 FROM nflog o WHERE o.org_id = l.org_id AND o.lineage_id = l.id AND o.seq < l.last_seq)
+      AND (l.superseded_at IS NULL
+           OR (NOT EXISTS (SELECT 1 FROM delivery_jobs j WHERE j.org_id = l.org_id AND j.lineage_id = l.id AND j.done_at IS NULL)
+               AND NOT EXISTS (SELECT 1 FROM notify_digest_members m WHERE m.org_id = l.org_id AND m.lineage_id = l.id)))
     LIMIT $3::int),
   gone AS (DELETE FROM nflog n USING dead WHERE n.org_id = $1 AND n.lineage_id = dead.id RETURNING 1),
   lin AS (DELETE FROM nflog_lineages z USING dead WHERE z.org_id = $1 AND z.id = dead.id RETURNING 1)
@@ -1367,7 +1406,8 @@ type PruneDeadNflogRowsParams struct {
 // A dead lineage is closed, or its latest row is all_resolved, and that row (or the close) is
 // older than cut. PruneDeadNflogRows deletes at most n of its rows but the latest;
 // PruneDeadLineages then removes at most n dead lineages whose latest row is their only one, with
-// it: the latest row stays until its lineage goes.
+// it: the latest row stays until its lineage goes. A superseded lineage (#703) stays while an owner
+// job or digest member of it is pending: a missing lineage would read as live at the send gate.
 func (q *Queries) PruneDeadNflogRows(ctx context.Context, arg PruneDeadNflogRowsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, pruneDeadNflogRows, arg.OrgID, arg.Cut, arg.N)
 	if err != nil {
@@ -1766,6 +1806,23 @@ func (q *Queries) RulePendingThrough(ctx context.Context, arg RulePendingThrough
 	return pending, err
 }
 
+const supersedeLineage = `-- name: SupersedeLineage :exec
+UPDATE nflog_lineages SET superseded_at = $1 WHERE org_id = $2 AND id = $3 AND superseded_at IS NULL
+`
+
+type SupersedeLineageParams struct {
+	At    pgtype.Timestamptz
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+// SupersedeLineage marks a lineage superseded (#703: an owner change, in the deadline's fenced
+// transaction that retires it), once.
+func (q *Queries) SupersedeLineage(ctx context.Context, arg SupersedeLineageParams) error {
+	_, err := q.db.Exec(ctx, supersedeLineage, arg.At, arg.OrgID, arg.ID)
+	return err
+}
+
 const switchPolicy = `-- name: SwitchPolicy :exec
 INSERT INTO dispatch_state (org_id, enabled_at, policy_version, switched_at)
 VALUES ($1, $2, $3, $4)
@@ -1794,8 +1851,8 @@ UPDATE notify_groups SET next_flush_at = $1, cutoff_event_id = $2,
   receiver = $3, notify_revision = $4, route_revision = $5,
   fencing = $6, receiver_revision = $7, cutoff_holds = $8::uuid[],
   cutoff_deadline = $9,
-  decided = $10
-WHERE org_id = $11 AND group_hash = $12
+  decided = $10, effective_ref = $11, routing_entity_key = $12
+WHERE org_id = $13 AND group_hash = $14
 `
 
 type UpdateNotifyGroupParams struct {
@@ -1809,6 +1866,8 @@ type UpdateNotifyGroupParams struct {
 	CutoffHolds      []pgtype.UUID
 	CutoffDeadline   pgtype.Timestamptz
 	Decided          bool
+	EffectiveRef     pgtype.Text
+	RoutingEntityKey pgtype.Text
 	OrgID            pgtype.UUID
 	GroupHash        []byte
 }
@@ -1825,6 +1884,8 @@ func (q *Queries) UpdateNotifyGroup(ctx context.Context, arg UpdateNotifyGroupPa
 		arg.CutoffHolds,
 		arg.CutoffDeadline,
 		arg.Decided,
+		arg.EffectiveRef,
+		arg.RoutingEntityKey,
 		arg.OrgID,
 		arg.GroupHash,
 	)

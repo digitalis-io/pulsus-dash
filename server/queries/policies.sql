@@ -32,13 +32,15 @@ SELECT coalesce((SELECT s.policy_version FROM dispatch_state s WHERE s.org_id = 
 SELECT uid, name, is_default FROM contact_points WHERE org_id = $1 AND deleted_at IS NULL ORDER BY uid;
 
 -- PolicyRefsInUse lists what names the contact point uid: the versions in [the routed version,
--- the head] whose tree names it, and the groups whose receiver reference is it.
+-- the head] whose tree names it, and the groups whose receiver reference is it (an owner group's,
+-- '@owner:' || uid, included, #703).
 -- name: PolicyRefsInUse :one
 SELECT coalesce((SELECT array_agg(p.version ORDER BY p.version) FROM notification_policies p WHERE p.org_id = sqlc.arg(org_id)
     AND p.version >= coalesce((SELECT s.policy_version FROM dispatch_state s WHERE s.org_id = sqlc.arg(org_id)), 0)
     AND jsonb_path_exists(p.tree, 'strict $.**.receiver ? (@ == $u)', jsonb_build_object('u', sqlc.arg(uid)::text))),
     '{}')::bigint[] AS versions,
-  (SELECT count(*) FROM notify_groups g WHERE g.org_id = sqlc.arg(org_id) AND g.receiver_ref = sqlc.arg(uid)::text)::bigint AS groups;
+  (SELECT count(*) FROM notify_groups g WHERE g.org_id = sqlc.arg(org_id)
+     AND g.receiver_ref IN (sqlc.arg(uid)::text, '@owner:' || sqlc.arg(uid)::text))::bigint AS groups;
 
 -- RuleIDAnyByUID is the rule's id, deleted or not (the simulator's legacy group key).
 -- name: RuleIDAnyByUID :one

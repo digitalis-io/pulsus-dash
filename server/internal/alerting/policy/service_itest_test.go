@@ -511,3 +511,47 @@ func TestSimulateModesUnchanged(t *testing.T) {
 		})
 	}
 }
+
+// TestSimulateOwnerRoute (itest:route-owner-of-origin, ALR-072, #703 §3.2): O = {receiver:
+// fallback, groupBy ["@incident"], ownerOfOrigin: true} is saved and read back with the flag; the
+// simulator shows the match's ownerOfOrigin, the fallback as its receiver and the placeholder key
+// r1|@owner:fallback|@incident; RouteSets keys the group the same way.
+func TestSimulateOwnerRoute(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			ctx := itestCtx(t)
+			storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, version, created_at, updated_at)
+				VALUES ($1, gen_random_uuid(), 'fallback', 'Fallback', '[]', '{}', 1, now(), now())`, uuid.UUID(e.org))
+			const o = `{"receiver":"fallback","groupBy":["@incident"],"ownerOfOrigin":true,"routes":[]}`
+			if _, err := e.svc.Save(ctx, rc(e.org), 0, []byte(o)); err != nil {
+				t.Fatal(err)
+			}
+			v, err := e.svc.Get(ctx, rc(e.org))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if v.Tree.OwnerOfOrigin == nil || !*v.Tree.OwnerOfOrigin {
+				t.Errorf("GET ownerOfOrigin = %v, want true", v.Tree.OwnerOfOrigin)
+			}
+			res, err := e.svc.Simulate(ctx, rc(e.org), policy.SimRequest{Labels: map[string]string{"alertname": "A", "entity_id": "e1"}, Version: "head"})
+			if err != nil || len(res.Matches) != 1 {
+				t.Fatalf("simulate = %+v, %v", res, err)
+			}
+			m := res.Matches[0]
+			if !m.OwnerOfOrigin || m.Receiver.Ref != "fallback" || m.Receiver.UID == nil || *m.Receiver.UID != "fallback" || m.Receiver.Missing {
+				t.Errorf("match ownerOfOrigin %v receiver %+v, want true and the live fallback", m.OwnerOfOrigin, m.Receiver)
+			}
+			if m.GroupKey == nil || *m.GroupKey != "r1|@owner:fallback|@incident" {
+				t.Errorf("group key %v, want r1|@owner:fallback|@incident", m.GroupKey)
+			}
+			dsp := storetest.OpenSession(t, e.tdb.SuperURL)
+			dsp.String("SELECT set_config('pulsus.dispatcher', '2', false)")
+			dsp.String(`INSERT INTO dispatch_state (org_id, enabled_at, policy_version) VALUES ($1, now(), 1) RETURNING 'ok'`, uuid.UUID(e.org))
+			rs, err := e.svc.RouteSets(ctx, rc(e.org), []map[string]string{{"alertname": "A"}})
+			if err != nil || len(rs.Groups) != 1 || rs.Groups[0].Key != "r1|@owner:fallback|@incident" {
+				t.Errorf("route sets = %+v, %v, want the one group r1|@owner:fallback|@incident", rs, err)
+			}
+		})
+	}
+}

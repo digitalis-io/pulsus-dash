@@ -177,6 +177,43 @@ the value), so it routes nothing for that organisation until the upgrade complet
 `@incident` trees once every replica runs this release
 ([operating](../operations/alerting.md#incident-routing)).
 
+## Routing to the owner of the origin
+
+`ownerOfOrigin: true` on the root or a route (#703 part 1, ALR-073, T16 §4.8.2,
+[ADR-0083](../../designs/adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md))
+pages the team that owns the incident's origin entity instead of the route's `receiver`:
+
+```json
+{ "receiver": "fallback", "groupBy": ["@incident"], "ownerOfOrigin": true, "routes": [] }
+```
+
+- **The field.** A boolean, inherited like the timings; the root's default is `false`, and a child
+  may set `false` to turn it off below. An effective `true` needs the effective `groupBy`
+  `["@incident"]`, else the save is refused with `<node>/ownerOfOrigin
+  policy.owner_of_origin.needs_incident` (also for a child that inherits `true` and sets
+  `groupBy: ["job"]`). `null` or a non-boolean is `policy.schema.invalid`.
+- **Keys.** The node's groups are placed under the reference `@owner:<receiver>`:
+  `r1|@owner:fallback|@incident=<incident id>`, and `r1|@owner:fallback|@rule=<rule id>` for a
+  rule fallback group. A contact point uid never starts with `@`, so these keys never collide with
+  a plain one. The receiver named by `receiver` (here `fallback`) is the **fallback**; it cannot be
+  deleted while such a group exists (`409 contact_point_in_use`).
+- **The chain.** At each notification the dispatcher asks the ownership seam for the owner of, in
+  order: the incident's origin entity (stage 1, [origins](incidents.md#merges)), the alert's entity
+  (the `entity_id` label of the earliest alert still firing), and pages the first owner whose
+  contact point exists; otherwise the fallback. **The first page fixes the entity**: later origins
+  and merges never move the page (T16-042). If the owner of the fixed entity changes, the new owner
+  gets a `first` notification with the current firing set and the old owner gets nothing more (no
+  resolve either); work already queued for the old owner is refused at the send gate
+  ([delivery](alert-delivery.md#the-send-gate)).
+- **Until part 2.** The ownership seam is not wired in `serve` yet (#723 maps teams to contact
+  points): every owner-of-origin group pages its fallback today, under its `@owner:` key.
+- **The simulator** shows `ownerOfOrigin: true` on the match, the fallback as `receiver`, and the
+  key `r1|@owner:<receiver>|@incident`; the notification preview renders for the fallback. The
+  backtest's group routing keys such a node the same way.
+- **The roll.** A previous release's leader refuses a tree with `ownerOfOrigin` (its strict parser)
+  and routes nothing for that organisation; save such trees once every replica runs schema 37
+  ([operating](../operations/alerting.md#owner-of-origin-routing)).
+
 ## How the dispatcher applies a version
 
 The full rules are in the [dispatcher](alert-dispatcher.md#routing); in short:
@@ -215,6 +252,11 @@ random trees); `TestPolicyFirstPutGateway` in `internal/gateway`.
 Incident groups (#694): `TestValidateIncidentGroupBy`, `TestRouteIncidentMatch`, `TestIncidentKeys`
 (unit); `TestSaveNewRouteDefaultsIncident` and `TestSimulateIncidentRoute` (itests); the
 dispatcher's are on [its page](alert-dispatcher.md#tests).
+
+Owner of origin (#703, `itest:route-owner-of-origin`): `TestValidateOwnerOfOrigin`,
+`TestCompileOwnerRef` (unit), `TestPolicyOwnerOfOriginWire` (`internal/gateway`),
+`TestSimulateOwnerRoute` (itest), `TestContactInUseOwnerRef` (`internal/alerting/contacts`), and
+`TestSimulatorParity`'s owner case; the dispatcher's and the send gate's are on their pages.
 
 Itests (PG 15 and 16): `TestPolicySaveAndGet`, `TestPolicySaveConcurrent`, `TestPolicyRLS`
 (`internal/alerting/policy`); `TestContactPointInUse` (`internal/alerting/contacts`);

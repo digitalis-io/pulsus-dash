@@ -6766,6 +6766,9 @@ type PolicyRoute struct {
 	Matchers *[]PolicyMatcher `json:"matchers,omitempty"`
 	Name     *string          `json:"name,omitempty"`
 
+	// OwnerOfOrigin Page the owner team of the incident's origin entity, else of the alert's entity, else receiver; the entity is fixed at the first page, its owner resolved at each notification; needs the effective groupBy ["@incident"]; inherited (the root's default is false)
+	OwnerOfOrigin *bool `json:"ownerOfOrigin,omitempty"`
+
 	// Receiver A live contact point uid; inherited when absent
 	Receiver *string `json:"receiver,omitempty"`
 
@@ -6784,7 +6787,10 @@ type PolicyTree struct {
 
 	// GroupWait <int><unit> terms in this order, kept as written; at most 365 days
 	GroupWait *PolicyDuration `json:"groupWait,omitempty"`
-	Receiver  *string         `json:"receiver,omitempty"`
+
+	// OwnerOfOrigin Page the owner team of the incident's origin entity, else of the alert's entity, else receiver; the entity is fixed at the first page, its owner resolved at each notification; needs the effective groupBy ["@incident"]; inherited (the root's default is false)
+	OwnerOfOrigin *bool   `json:"ownerOfOrigin,omitempty"`
+	Receiver      *string `json:"receiver,omitempty"`
 
 	// RepeatInterval <int><unit> terms in this order, kept as written; at most 365 days
 	RepeatInterval *PolicyDuration `json:"repeatInterval,omitempty"`
@@ -7356,7 +7362,10 @@ type RoutingSimulation struct {
 		GroupKey    *string           `json:"groupKey"`
 		GroupLabels map[string]string `json:"groupLabels"`
 		Name        string            `json:"name"`
-		Receiver    struct {
+
+		// OwnerOfOrigin The match pages the owner of the origin (#703); receiver is then the fallback
+		OwnerOfOrigin bool `json:"ownerOfOrigin"`
+		Receiver      struct {
 			Missing bool    `json:"missing"`
 			Name    *string `json:"name"`
 			Ref     string  `json:"ref"`

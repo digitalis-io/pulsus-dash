@@ -845,6 +845,30 @@ common name. Nothing else of the incident is sent, so a team only sees its own a
 The operator can turn all notifications off (`alerting.delivery.enabled: false`); a test send
 then answers `409` with the reason `delivery_disabled`.
 
+
+#### Page the owning team
+
+A route that groups by incident can page **the team that owns the incident's origin** instead of a
+fixed contact point: set `ownerOfOrigin: true` on it (or on the root) with `groupBy: ["@incident"]`;
+its `receiver` becomes the **fallback**.
+
+```json
+{ "receiver": "on-call-fallback", "groupBy": ["@incident"], "ownerOfOrigin": true, "routes": [] }
+```
+
+- The owner is looked up for the incident's origin entity (when root-cause analysis found one),
+  else for the alert's own entity (`entity_id`); with no owner, or no contact point for it, the
+  fallback is paged.
+- **The first entity sticks.** Once the incident has paged, a later origin or a merge does not
+  move it to another team. If that entity's owning team changes, the new team gets a fresh page
+  with everything still firing, and the old team gets nothing more (not even the resolve).
+- The routing simulator marks such a route with `ownerOfOrigin` and shows the fallback as the
+  receiver; the notification preview renders for the fallback.
+- **For now** owners are not connected to contact points yet, so these routes page the fallback;
+  the owner lookup arrives with the team mapping (#723). The setting is accepted today so policies
+  can be prepared.
+- The fallback contact point cannot be deleted while an incident is grouped under it.
+
 ### The generic webhook
 
 The webhook integration POSTs (or PUTs) JSON to a URL you choose
@@ -1646,7 +1670,7 @@ here.
 | Backtest | available on the chart ([the backtest on the chart](#the-backtest-on-the-chart)); in the standalone editor, [#627](https://github.com/digitalis-io/pulsus-dash/issues/627) |
 | Incidents: alerts on one entity grouped into `INC-n`, feeding the backtest's recall and lead time | available ([incidents](#incidents)) |
 | Grouping across related entities (probable origin), the incident list and detail, merging and splitting incidents | designed ([T16](../../designs/technical/T16-alert-evaluator.md) §4.6), coming after [#678](https://github.com/digitalis-io/pulsus-dash/issues/678) |
-| Routing an incident to the owner of its origin | coming, [#703](https://github.com/digitalis-io/pulsus-dash/issues/703) |
+| Routing an incident to the owner of its origin | the setting and its fallback now ([page the owning team](#page-the-owning-team)); owners connected to contact points coming, [#723](https://github.com/digitalis-io/pulsus-dash/issues/723) |
 | Link states, the Unlinked and Drifted filters, and the pin, drift and re-sync API | available ([link states](#link-states)) |
 | Drift, Compare and Re-sync screens | available ([drift, Compare and Re-sync](#drift-compare-and-re-sync)) |
 | SLO burn conditions: author, evaluate, notify | available ([SLO burn conditions](#slo-burn-conditions)) |

@@ -75,6 +75,11 @@ type NotifyGroupRow struct {
 	// cleared, that deadline is the one decided (#575 review r3).
 	CutoffDeadline *time.Time
 	Decided        bool
+	// EffectiveRef is an owner-of-origin group's recorded contact point uid (#703): the receiver
+	// its last deadline used. RoutingEntityKey is the entity fixed at its first page ("" none);
+	// nil until then.
+	EffectiveRef     *string
+	RoutingEntityKey *string
 }
 
 // GroupRule is a group's rule with its head spec's fields. Found is false when the rule is gone.
@@ -426,11 +431,19 @@ func (t *OrgTx) LockNotifyGroup(ctx context.Context, group [32]byte) (NotifyGrou
 		id := uuid.UUID(r.Receiver.Bytes)
 		g.Receiver = &id
 	}
+	if r.EffectiveRef.Valid {
+		v := r.EffectiveRef.String
+		g.EffectiveRef = &v
+	}
+	if r.RoutingEntityKey.Valid {
+		v := r.RoutingEntityKey.String
+		g.RoutingEntityKey = &v
+	}
 	return g, true, nil
 }
 
 // UpdateNotifyGroup writes the group's deadline, cutoff (with its held rules), receiver,
-// revisions, decided flag and fencing.
+// revisions, decided flag, fencing, and an owner group's effective reference and frozen entity.
 func (t *OrgTx) UpdateNotifyGroup(ctx context.Context, g NotifyGroupRow) error {
 	var holds []pgtype.UUID
 	deadline := nullStamp(g.CutoffDeadline)
@@ -446,7 +459,7 @@ func (t *OrgTx) UpdateNotifyGroup(ctx context.Context, g NotifyGroupRow) error {
 	err := t.q.UpdateNotifyGroup(ctx, dbgen.UpdateNotifyGroupParams{NextFlushAt: stamp(g.NextFlushAt), CutoffEventID: optInt8(g.Cutoff),
 		Receiver: optUUID(g.Receiver), NotifyRevision: optInt8(g.NotifyRevision), RouteRevision: optInt8(g.RouteRevision),
 		Fencing: g.Fencing, ReceiverRevision: optInt8(g.ReceiverRevision), CutoffHolds: holds, CutoffDeadline: deadline, Decided: g.Decided || g.ReceiverRef == nil,
-		OrgID: pgUUID(t.org), GroupHash: g.Hash[:]})
+		EffectiveRef: optTextPtr(g.EffectiveRef), RoutingEntityKey: optTextPtr(g.RoutingEntityKey), OrgID: pgUUID(t.org), GroupHash: g.Hash[:]})
 	if err != nil {
 		return fmt.Errorf("store: update notify group: %w", err)
 	}
