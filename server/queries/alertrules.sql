@@ -84,6 +84,16 @@ UPDATE delivery_jobs SET digest_due_at = least(digest_due_at, now())
 WHERE org_id = sqlc.arg(org_id) AND done_at IS NULL AND digest_due_at IS NOT NULL AND last_error = sqlc.arg(held)::text
   AND expires_at > now() AND payload->'pauseCheckRules' @> to_jsonb(sqlc.arg(rule_id)::uuid::text);
 
+-- name: WakeHeldGatedJobs :execrows
+-- #703: a resume wakes the held gated rows (owner jobs and digest jobs with an owner member) that
+-- carry the rule: their gate_due_at now (an older binary's wake misses a gated digest; its hold
+-- polls).
+UPDATE delivery_jobs SET gate_due_at = least(gate_due_at, now())
+WHERE org_id = sqlc.arg(org_id) AND done_at IS NULL AND gate_due_at IS NOT NULL AND last_error = sqlc.arg(held)::text
+  AND least(expires_at, gate_expires_at) > now()
+  AND (payload->'pauseCheckRules' @> to_jsonb(sqlc.arg(rule_id)::uuid::text)
+       OR payload->'alerts' @> jsonb_build_array(jsonb_build_object('ruleId', sqlc.arg(rule_id)::uuid::text)));
+
 -- name: SoftDeleteRule :exec
 UPDATE alert_rules SET deleted_at = now(), etag = etag + 1 WHERE org_id = $1 AND id = $2;
 

@@ -104,10 +104,10 @@ VALUES (sqlc.arg(org_id), sqlc.arg(id), sqlc.arg(job_id), sqlc.arg(contact_point
 ON CONFLICT (org_id, id) DO NOTHING;
 
 -- AddDigestMember appends a member (seq members + 1) unless its key is already a member of any
--- digest; no row means it was.
+-- digest; no row means it was. An owner member (#703) names its lineage.
 -- name: AddDigestMember :one
-INSERT INTO notify_digest_members (org_id, digest_id, seq, idem_key, payload, coalesced_at)
-SELECT d.org_id, d.id, d.members + 1, sqlc.arg(idem_key), sqlc.arg(payload)::jsonb, sqlc.arg(at)
+INSERT INTO notify_digest_members (org_id, digest_id, seq, idem_key, payload, coalesced_at, lineage_id)
+SELECT d.org_id, d.id, d.members + 1, sqlc.arg(idem_key), sqlc.arg(payload)::jsonb, sqlc.arg(at), sqlc.narg(lineage_id)::uuid
 FROM notify_digests d WHERE d.org_id = sqlc.arg(org_id) AND d.id = sqlc.arg(digest_id) AND d.members < 100
 ON CONFLICT (org_id, idem_key) DO NOTHING
 RETURNING seq;
@@ -137,8 +137,20 @@ SELECT id, job_id, contact_point_id, integration_uid, integration_idx, integrati
 FROM notify_digests WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) FOR UPDATE;
 
 -- name: DigestMembers :many
-SELECT seq, idem_key, payload::text AS payload, coalesced_at FROM notify_digest_members
+SELECT seq, idem_key, payload::text AS payload, coalesced_at, lineage_id FROM notify_digest_members
 WHERE org_id = sqlc.arg(org_id) AND digest_id = sqlc.arg(digest_id) ORDER BY seq;
+
+-- LockDigestByJob locks the job's sending digest (#703: a digest's freeze, first).
+-- name: LockDigestByJob :one
+SELECT id FROM notify_digests WHERE org_id = sqlc.arg(org_id) AND job_id = sqlc.arg(job_id) FOR UPDATE;
+
+-- DigestMemberLineages are the digest's owner members (#703) with their lineages and whether each
+-- is superseded (a missing lineage reads as live); no lineage is locked.
+-- name: DigestMemberLineages :many
+SELECT m.idem_key, m.lineage_id, (l.superseded_at IS NOT NULL)::boolean AS superseded
+FROM notify_digest_members m LEFT JOIN nflog_lineages l ON l.org_id = m.org_id AND l.id = m.lineage_id
+WHERE m.org_id = sqlc.arg(org_id) AND m.digest_id = sqlc.arg(digest_id) AND m.lineage_id IS NOT NULL
+ORDER BY m.seq;
 
 -- name: MoveDigest :exec
 UPDATE notify_digests SET due_at = sqlc.arg(due_at), fencing = sqlc.arg(fencing) WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id);

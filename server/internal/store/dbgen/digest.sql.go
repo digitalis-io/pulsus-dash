@@ -76,28 +76,30 @@ func (q *Queries) ActivationState(ctx context.Context, livenessMs int64) (Activa
 }
 
 const addDigestMember = `-- name: AddDigestMember :one
-INSERT INTO notify_digest_members (org_id, digest_id, seq, idem_key, payload, coalesced_at)
-SELECT d.org_id, d.id, d.members + 1, $1, $2::jsonb, $3
-FROM notify_digests d WHERE d.org_id = $4 AND d.id = $5 AND d.members < 100
+INSERT INTO notify_digest_members (org_id, digest_id, seq, idem_key, payload, coalesced_at, lineage_id)
+SELECT d.org_id, d.id, d.members + 1, $1, $2::jsonb, $3, $4::uuid
+FROM notify_digests d WHERE d.org_id = $5 AND d.id = $6 AND d.members < 100
 ON CONFLICT (org_id, idem_key) DO NOTHING
 RETURNING seq
 `
 
 type AddDigestMemberParams struct {
-	IdemKey  []byte
-	Payload  []byte
-	At       pgtype.Timestamptz
-	OrgID    pgtype.UUID
-	DigestID pgtype.UUID
+	IdemKey   []byte
+	Payload   []byte
+	At        pgtype.Timestamptz
+	LineageID pgtype.UUID
+	OrgID     pgtype.UUID
+	DigestID  pgtype.UUID
 }
 
 // AddDigestMember appends a member (seq members + 1) unless its key is already a member of any
-// digest; no row means it was.
+// digest; no row means it was. An owner member (#703) names its lineage.
 func (q *Queries) AddDigestMember(ctx context.Context, arg AddDigestMemberParams) (int64, error) {
 	row := q.db.QueryRow(ctx, addDigestMember,
 		arg.IdemKey,
 		arg.Payload,
 		arg.At,
+		arg.LineageID,
 		arg.OrgID,
 		arg.DigestID,
 	)
@@ -223,8 +225,48 @@ func (q *Queries) DeleteIntegrationHosts(ctx context.Context, arg DeleteIntegrat
 	return err
 }
 
+const digestMemberLineages = `-- name: DigestMemberLineages :many
+SELECT m.idem_key, m.lineage_id, (l.superseded_at IS NOT NULL)::boolean AS superseded
+FROM notify_digest_members m LEFT JOIN nflog_lineages l ON l.org_id = m.org_id AND l.id = m.lineage_id
+WHERE m.org_id = $1 AND m.digest_id = $2 AND m.lineage_id IS NOT NULL
+ORDER BY m.seq
+`
+
+type DigestMemberLineagesParams struct {
+	OrgID    pgtype.UUID
+	DigestID pgtype.UUID
+}
+
+type DigestMemberLineagesRow struct {
+	IdemKey    []byte
+	LineageID  pgtype.UUID
+	Superseded bool
+}
+
+// DigestMemberLineages are the digest's owner members (#703) with their lineages and whether each
+// is superseded (a missing lineage reads as live); no lineage is locked.
+func (q *Queries) DigestMemberLineages(ctx context.Context, arg DigestMemberLineagesParams) ([]DigestMemberLineagesRow, error) {
+	rows, err := q.db.Query(ctx, digestMemberLineages, arg.OrgID, arg.DigestID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DigestMemberLineagesRow
+	for rows.Next() {
+		var i DigestMemberLineagesRow
+		if err := rows.Scan(&i.IdemKey, &i.LineageID, &i.Superseded); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const digestMembers = `-- name: DigestMembers :many
-SELECT seq, idem_key, payload::text AS payload, coalesced_at FROM notify_digest_members
+SELECT seq, idem_key, payload::text AS payload, coalesced_at, lineage_id FROM notify_digest_members
 WHERE org_id = $1 AND digest_id = $2 ORDER BY seq
 `
 
@@ -238,6 +280,7 @@ type DigestMembersRow struct {
 	IdemKey     []byte
 	Payload     string
 	CoalescedAt pgtype.Timestamptz
+	LineageID   pgtype.UUID
 }
 
 func (q *Queries) DigestMembers(ctx context.Context, arg DigestMembersParams) ([]DigestMembersRow, error) {
@@ -254,6 +297,7 @@ func (q *Queries) DigestMembers(ctx context.Context, arg DigestMembersParams) ([
 			&i.IdemKey,
 			&i.Payload,
 			&i.CoalescedAt,
+			&i.LineageID,
 		); err != nil {
 			return nil, err
 		}
@@ -428,6 +472,23 @@ func (q *Queries) LockDigest(ctx context.Context, arg LockDigestParams) (LockDig
 		&i.Sealed,
 	)
 	return i, err
+}
+
+const lockDigestByJob = `-- name: LockDigestByJob :one
+SELECT id FROM notify_digests WHERE org_id = $1 AND job_id = $2 FOR UPDATE
+`
+
+type LockDigestByJobParams struct {
+	OrgID pgtype.UUID
+	JobID pgtype.UUID
+}
+
+// LockDigestByJob locks the job's sending digest (#703: a digest's freeze, first).
+func (q *Queries) LockDigestByJob(ctx context.Context, arg LockDigestByJobParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockDigestByJob, arg.OrgID, arg.JobID)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const lockRateBuckets = `-- name: LockRateBuckets :many

@@ -754,6 +754,24 @@ func (q *Queries) IncidentOpenPage(ctx context.Context, arg IncidentOpenPagePara
 	return items, nil
 }
 
+const incidentOriginEntity = `-- name: IncidentOriginEntity :one
+SELECT coalesce(origin_entity_key, '')::text AS entity FROM incidents WHERE org_id = $1 AND id = $2
+`
+
+type IncidentOriginEntityParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+// IncidentOriginEntity is the incident's origin entity (” none) for owner-of-origin routing
+// (#703), in the dispatcher's flush transaction.
+func (q *Queries) IncidentOriginEntity(ctx context.Context, arg IncidentOriginEntityParams) (string, error) {
+	row := q.db.QueryRow(ctx, incidentOriginEntity, arg.OrgID, arg.ID)
+	var entity string
+	err := row.Scan(&entity)
+	return entity, err
+}
+
 const incidentPage = `-- name: IncidentPage :many
 
 SELECT i.id, i.number

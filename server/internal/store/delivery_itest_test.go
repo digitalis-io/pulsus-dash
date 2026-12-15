@@ -293,7 +293,7 @@ func TestGateOwnerTrigger(t *testing.T) {
 				job := uuid.New()
 				err := d.Tx(ctx, org, func(ctx context.Context, tx *OrgTx) error {
 					dg := Digest{ID: uuid.New(), JobID: job, ContactPointID: cp, IntegrationUID: "hook", IntegrationKind: "webhook", Cause: "rate_limit",
-						State: "open", OpenedAt: base, DueAt: base}
+						State: "open", OpenedAt: base, DueAt: base, Sealed: true}
 					if err := tx.CreateDigest(ctx, dg, 1); err != nil {
 						return err
 					}

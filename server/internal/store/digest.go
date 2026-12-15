@@ -257,8 +257,14 @@ func (t *OrgTx) CreateDigest(ctx context.Context, d Digest, fence int64) error {
 // AddDigestMember appends a member to the locked digest (seq = members + 1, sealed at 100) and
 // returns its seq; 0 when the key is already a member of a digest (nothing is written).
 func (t *OrgTx) AddDigestMember(ctx context.Context, digest uuid.UUID, idemKey, payload []byte, at time.Time) (int64, error) {
+	return t.AddDigestMemberOf(ctx, digest, idemKey, payload, at, nil)
+}
+
+// AddDigestMemberOf is AddDigestMember of a member of lineage, an owner-of-origin group's (#703);
+// nil is none.
+func (t *OrgTx) AddDigestMemberOf(ctx context.Context, digest uuid.UUID, idemKey, payload []byte, at time.Time, lineage *uuid.UUID) (int64, error) {
 	seq, err := t.q.AddDigestMember(ctx, dbgen.AddDigestMemberParams{IdemKey: idemKey, Payload: payload, At: ts0(at), OrgID: pgUUID(t.org),
-		DigestID: pgUUID(digest)})
+		DigestID: pgUUID(digest), LineageID: optUUID(lineage)})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, nil
 	}
@@ -310,7 +316,8 @@ func (t *OrgTx) DigestMembers(ctx context.Context, id uuid.UUID) ([]DigestMember
 	}
 	out := make([]DigestMember, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, DigestMember{Seq: r.Seq, IdemKey: r.IdemKey, Payload: []byte(r.Payload), CoalescedAt: pgTime(r.CoalescedAt)})
+		out = append(out, DigestMember{Seq: r.Seq, IdemKey: r.IdemKey, Payload: []byte(r.Payload), CoalescedAt: pgTime(r.CoalescedAt),
+			Lineage: uuidPtr(r.LineageID)})
 	}
 	return out, nil
 }

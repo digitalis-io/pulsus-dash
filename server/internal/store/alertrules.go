@@ -216,6 +216,12 @@ func (t *OrgTx) WakeHeldJobs(ctx context.Context, rule uuid.UUID, held string) (
 		return 0, fmt.Errorf("store: wake held digest jobs: %w", err)
 	}
 	n += nd
+	// The held gated rows carrying the rule (#703): their gate_due_at now.
+	ng, err := t.q.WakeHeldGatedJobs(ctx, dbgen.WakeHeldGatedJobsParams{OrgID: pgUUID(t.org), RuleID: pgUUID(rule), Held: held})
+	if err != nil {
+		return 0, fmt.Errorf("store: wake held gated jobs: %w", err)
+	}
+	n += ng
 	if n > 0 {
 		// The delivery workers' wake-up, delivered at commit (as an enqueue sends it): an idle
 		// worker claims the woken jobs at once, not at its next poll.

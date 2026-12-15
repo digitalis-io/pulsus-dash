@@ -312,7 +312,8 @@ const (
 
 // followUps are the steps, in order.
 var followUps = []func(ctx context.Context, conn *sql.Conn) error{validateRouteIDs, ensureNotifyAlertsKey, ensureInstancesActive, ensureTransitionsRule, ensureContactFallback,
-	ensureContactHeartbeat, validateRuleAuthorName, validateRuleLinkCheckedHead, ensureIncidentMemberActive, ensureIncidentsMerged}
+	ensureContactHeartbeat, validateRuleAuthorName, validateRuleLinkCheckedHead, ensureIncidentMemberActive, ensureIncidentsMerged,
+	ensureOwnerRouting}
 
 // ensureFollowUpIndexes runs every follow-up step on one connection of db.
 func ensureFollowUpIndexes(ctx context.Context, db *sql.DB) error {
@@ -445,6 +446,35 @@ func ensureIncidentsMerged(ctx context.Context, conn *sql.Conn) error {
 	return ensurePlainIndex(ctx, conn, "incidents_merged",
 		"CREATE INDEX CONCURRENTLY IF NOT EXISTS incidents_merged ON public.incidents (org_id, merged_into) WHERE merged_into IS NOT NULL",
 		"CREATE INDEX incidents_merged ON public.incidents USING btree (org_id, merged_into) WHERE (merged_into IS NOT NULL)")
+}
+
+// ensureOwnerRouting: owner-of-origin routing's indexes (#703), once the schema has its gated rows:
+// the gated claim branch's (org_id, gate_due_at), the pending owner jobs and the digest members by
+// lineage (the retention keeps a superseded lineage while one of them is pending).
+func ensureOwnerRouting(ctx context.Context, conn *sql.Conn) error {
+	var ok bool
+	if err := conn.QueryRowContext(ctx, "SELECT to_regprocedure('public.pulsus_gate_owner_job()') IS NOT NULL").Scan(&ok); err != nil {
+		return fmt.Errorf("store: follow-up indexes: %w", err)
+	}
+	if !ok {
+		return nil
+	}
+	for _, x := range []struct{ name, create, want string }{
+		{"delivery_jobs_gate_due",
+			"CREATE INDEX CONCURRENTLY IF NOT EXISTS delivery_jobs_gate_due ON public.delivery_jobs (org_id, gate_due_at) WHERE gate_due_at IS NOT NULL AND done_at IS NULL",
+			"CREATE INDEX delivery_jobs_gate_due ON public.delivery_jobs USING btree (org_id, gate_due_at) WHERE ((gate_due_at IS NOT NULL) AND (done_at IS NULL))"},
+		{"delivery_jobs_lineage",
+			"CREATE INDEX CONCURRENTLY IF NOT EXISTS delivery_jobs_lineage ON public.delivery_jobs (org_id, lineage_id) WHERE lineage_id IS NOT NULL AND done_at IS NULL",
+			"CREATE INDEX delivery_jobs_lineage ON public.delivery_jobs USING btree (org_id, lineage_id) WHERE ((lineage_id IS NOT NULL) AND (done_at IS NULL))"},
+		{"notify_digest_members_lineage",
+			"CREATE INDEX CONCURRENTLY IF NOT EXISTS notify_digest_members_lineage ON public.notify_digest_members (org_id, lineage_id) WHERE lineage_id IS NOT NULL",
+			"CREATE INDEX notify_digest_members_lineage ON public.notify_digest_members USING btree (org_id, lineage_id) WHERE (lineage_id IS NOT NULL)"},
+	} {
+		if err := ensurePlainIndex(ctx, conn, x.name, x.create, x.want); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // The rule history's index (#576): ON ONLY the parent and the class parent, built concurrently on
