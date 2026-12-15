@@ -42,6 +42,8 @@ type DigestMember struct {
 	IdemKey     []byte
 	Payload     []byte
 	CoalescedAt time.Time
+	// Lineage is an owner-of-origin member's lineage (#703), nil otherwise.
+	Lineage *uuid.UUID
 }
 
 // Activation is the deployment's rate-limit activation (§4.1): the delivery_activation row's state

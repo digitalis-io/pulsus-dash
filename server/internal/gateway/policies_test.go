@@ -114,3 +114,51 @@ func TestPolicyPutRejectsNUL(t *testing.T) {
 		t.Errorf("PUT = %d %v, want 400 /routes/0/name policy.schema.invalid", r.status, fields)
 	}
 }
+
+// ownerSimPolicies answers a simulation with an owner-of-origin match and a plain one.
+type ownerSimPolicies struct{ fakePolicies }
+
+func (f *ownerSimPolicies) Simulate(context.Context, *core.RequestCtx, policy.SimRequest) (policy.SimResult, error) {
+	fb, owner, plain := "fallback", "r1|@owner:fallback|@incident", "r1|cp-a|{}"
+	return policy.SimResult{Version: 1, Matches: []policy.SimMatch{
+		{RouteID: "r1", RoutePath: []string{"r1"}, Receiver: policy.SimReceiver{Ref: fb, UID: &fb, Name: &fb}, GroupBy: []string{"@incident"},
+			GroupLabels: map[string]string{}, GroupKey: &owner, OwnerOfOrigin: true},
+		{RouteID: "r2", RoutePath: []string{"r1", "r2"}, Receiver: policy.SimReceiver{Ref: "cp-a", Missing: true}, GroupBy: []string{},
+			GroupLabels: map[string]string{}, GroupKey: &plain}}}, nil
+}
+
+// TestPolicyOwnerOfOriginWire (ALR-072, #703 §3.4): ownerOfOrigin round-trips through PUT on the
+// root and a route; null is policy.schema.invalid at its pointer; every simulation match carries
+// the required ownerOfOrigin (true with the fallback as receiver, false otherwise).
+func TestPolicyOwnerOfOriginWire(t *testing.T) {
+	f := &ownerSimPolicies{}
+	h := New(Deps{Policies: f, Org: core.OrgID{1}})
+	body := `{"receiver":"fallback","groupBy":["@incident"],"ownerOfOrigin":true,"routes":[{"matchers":[],"ownerOfOrigin":false}]}`
+	r := doRule(t, h, "PUT", policyPath, body, map[string]string{"If-Match": `"0"`})
+	if r.status != 200 {
+		t.Fatalf("PUT = %d %s", r.status, r.raw)
+	}
+	p, _ := r.body["policy"].(map[string]any)
+	tree, _ := p["policy"].(map[string]any)
+	routes, _ := tree["routes"].([]any)
+	if tree["ownerOfOrigin"] != true || len(routes) != 1 || routes[0].(map[string]any)["ownerOfOrigin"] != false {
+		t.Errorf("PUT body %s, want ownerOfOrigin true on the root and false on the route", r.raw)
+	}
+	r = doRule(t, h, "PUT", policyPath, `{"groupBy":["@incident"],"ownerOfOrigin":null,"routes":[]}`, map[string]string{"If-Match": `"1"`})
+	if _, _, fields := errorOf(r); r.status != 400 || !slices.Equal(fields, []string{"/ownerOfOrigin policy.schema.invalid"}) {
+		t.Errorf("null = %d %v, want 400 /ownerOfOrigin policy.schema.invalid", r.status, fields)
+	}
+	r = doRule(t, h, "POST", "/api/dash/v1/alerting/routing/simulate", `{"labels":{"alertname":"A"}}`, nil)
+	ms, _ := r.body["matches"].([]any)
+	if r.status != 200 || len(ms) != 2 {
+		t.Fatalf("simulate = %d %s", r.status, r.raw)
+	}
+	m0, m1 := ms[0].(map[string]any), ms[1].(map[string]any)
+	rcv, _ := m0["receiver"].(map[string]any)
+	if m0["ownerOfOrigin"] != true || rcv["uid"] != "fallback" || m0["groupKey"] != "r1|@owner:fallback|@incident" {
+		t.Errorf("owner match %v, want ownerOfOrigin true, receiver fallback", m0)
+	}
+	if v, ok := m1["ownerOfOrigin"]; !ok || v != false {
+		t.Errorf("plain match %v, want ownerOfOrigin false present", m1)
+	}
+}

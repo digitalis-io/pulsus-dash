@@ -24,7 +24,10 @@ type Node struct {
 	All     bool
 	// Incident is groupBy ["@incident"]: one group per incident and receiver reference (#694).
 	Incident bool
-	Timing   Timing
+	// Owner is an effective ownerOfOrigin (#703): the node's groups are placed under
+	// OwnerRef(Ref), and Ref stays the configured receiver, the fallback.
+	Owner  bool
+	Timing Timing
 }
 
 // matcher is a compiled matcher; text is its canonical text (§3.2).
@@ -171,6 +174,16 @@ func (c *Compiled) idAt(path []int) string {
 	}
 	return n.node.ID
 }
+
+// HasOwner reports whether any node routes to the owner of the origin (#703).
+func (c *Compiled) HasOwner() bool { return false }
+
+// OwnerRef is the placement reference of an owner-of-origin node whose receiver reference is ref.
+func OwnerRef(ref string) string { return ref }
+
+// SplitRef splits a placement reference into the configured receiver reference and whether it is
+// an owner-of-origin reference.
+func SplitRef(ref string) (base string, owner bool) { return ref, false }
 
 // Builtin is the tree shown at version 0: the interim route of ADR-0076 §8, the default contact
 // point, one group per rule, 10 s / 5 min / 4 h.

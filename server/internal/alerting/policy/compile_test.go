@@ -108,3 +108,55 @@ func TestPolicyKeysGolden(t *testing.T) {
 		t.Errorf("Fingerprint = %s", got)
 	}
 }
+
+// TestCompileOwnerRef (#703 §3.2): a node with an effective ownerOfOrigin places its groups under
+// @owner:<its receiver reference> and keeps Ref as the configured receiver (the fallback); a child
+// switching it off is placed under its plain reference. SplitRef inverts OwnerRef, and an owner
+// incident key parses like any other.
+func TestCompileOwnerRef(t *testing.T) {
+	c := mustCompile(t, `{"receiver":"fallback","groupBy":["@incident"],"ownerOfOrigin":true,"routes":[
+		{"matchers":[{"name":"team","op":"=","value":"a"}],"receiver":"cp-a"},
+		{"matchers":[{"name":"team","op":"=","value":"b"}],"receiver":"cp-a","ownerOfOrigin":false}]}`)
+	if !c.HasOwner() {
+		t.Errorf("HasOwner() = false, want true")
+	}
+	for _, tc := range []struct {
+		team, ref, nodeRef string
+		owner              bool
+	}{{"z", "@owner:fallback", "fallback", true}, {"a", "@owner:cp-a", "cp-a", true}, {"b", "cp-a", "cp-a", false}} {
+		ms := c.Route(map[string]string{"team": tc.team}).Matches
+		if len(ms) != 1 {
+			t.Fatalf("team %s: %d matches", tc.team, len(ms))
+		}
+		m := ms[0]
+		if m.Ref != tc.ref || m.Node.Ref != tc.nodeRef || m.Node.Owner != tc.owner || !m.Incident {
+			t.Errorf("team %s: ref %q node %q owner %v incident %v, want %q %q %v true", tc.team, m.Ref, m.Node.Ref, m.Node.Owner, m.Incident,
+				tc.ref, tc.nodeRef, tc.owner)
+		}
+	}
+	for _, ref := range []string{"fallback", "cp-a", DefaultRef} {
+		if base, owner := SplitRef(OwnerRef(ref)); base != ref || !owner {
+			t.Errorf("SplitRef(OwnerRef(%q)) = %q %v", ref, base, owner)
+		}
+		if base, owner := SplitRef(ref); base != ref || owner {
+			t.Errorf("SplitRef(%q) = %q %v, want the ref and false", ref, base, owner)
+		}
+	}
+	if OwnerRef("cp-a") != "@owner:cp-a" {
+		t.Errorf("OwnerRef(cp-a) = %q", OwnerRef("cp-a"))
+	}
+	inc := uuid.MustParse("6f1c4f3e-8c62-4f44-9d59-0a1b2c3d4e5f")
+	key := IncidentKey(OwnerRef("cp-a"), inc)
+	if key != "r1|@owner:cp-a|@incident="+inc.String() {
+		t.Errorf("IncidentKey = %q", key)
+	}
+	if got, ok := ParseIncidentKey(key); !ok || got != inc {
+		t.Errorf("ParseIncidentKey(%q) = %v %v", key, got, ok)
+	}
+	if got, ok := ParseRuleKey(RuleKey(OwnerRef("fallback"), inc)); !ok || got != inc {
+		t.Errorf("ParseRuleKey(owner rule key) = %v %v", got, ok)
+	}
+	if mustCompile(t, `{"groupBy":["@incident"],"routes":[]}`).HasOwner() {
+		t.Errorf("HasOwner() of a tree without ownerOfOrigin = true")
+	}
+}

@@ -44,6 +44,9 @@ type NewDeliveryJob struct {
 	// claimed by a schema-21 worker), digest_due_at is now() and the first claim sets expires_at
 	// from Lifetime, stored as digest_lifetime.
 	DigestDue bool
+	// LineageID is an owner-of-origin group's lineage (#703): the job is gated (the database keeps
+	// it from an older worker's claim) and refused at the send gate once the lineage is superseded.
+	LineageID *uuid.UUID
 }
 
 // ClaimedJob is a job this worker claimed. Lost is true when the job's previous claim expired.
@@ -82,6 +85,10 @@ type ClaimedJob struct {
 	// claim statement was sent: the anchor of every local deadline derived from expires_at − DBNow
 	// (#600, #645). The wait for a connection and BEGIN come before it.
 	Local time.Time
+	// LineageID is an owner-of-origin job's lineage (#703), nil otherwise; Gated is a gated row
+	// (gate_due_at set: an owner job, or a digest job with an owner member).
+	LineageID *uuid.UUID
+	Gated     bool
 }
 
 // DeliveryAttempt is a notification_deliveries row to insert: a send mark (MarkSendStarted) or a

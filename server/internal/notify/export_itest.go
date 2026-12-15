@@ -28,6 +28,8 @@ const (
 	// The render's load transaction, before and after its contact point and library read (#628).
 	HookLoadTemplates      = hookLoadTemplates
 	HookAfterLoadTemplates = hookAfterLoadTemplates
+	// The mark transaction of an owner job, its lineage read FOR SHARE and live (#703).
+	HookGated = hookGated
 )
 
 // FinaliseLimit is the finalise's minimum budget, the old flat one (#716).

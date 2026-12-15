@@ -1464,3 +1464,41 @@ func TestIncidentRouteFailover(t *testing.T) {
 		})
 	}
 }
+
+// TestOwnerOfOriginFailover (T16-013, #703 §4.1): the deadline that moves incident 1 from cp-a to
+// cp-b crashes after its reset row (before commit); the next leader decides it: exactly one reset,
+// one supersede and one first to cp-b.
+func TestOwnerOfOriginFailover(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			o, _, _ := pageOwnerOnce(t, c)
+			o.waitPosts(t, "cp-a", 1)
+			o.f.set(o.org, "e1", "cp-b")
+			o.d.withHook(func(_ context.Context, p hookPoint, reason string) error {
+				if p == hookFlushAfterNflog && reason == "reset" {
+					return errCrash
+				}
+				return nil
+			})
+			o.deadline(t, 71*time.Second)
+			if got := reasons(o.nflog(t, o.org), true); got != "first" || o.n(t, "SELECT count(*) FROM nflog_lineages WHERE superseded_at IS NOT NULL") != 0 {
+				t.Fatalf("term 1 left nflog %s and a superseded lineage, want nothing", got)
+			}
+			d2, _ := o.ownerDispatcher(t, o.f)
+			w2 := o.leader(t)
+			o.at(72 * time.Second)
+			o.pass(t, d2, w2)
+			o.at(73 * time.Second)
+			o.pass(t, d2, w2)
+			if got := reasons(o.nflog(t, o.org), true); got != "first,reset,first" {
+				t.Errorf("nflog %s, want first, reset, first", got)
+			}
+			if got := o.lineages(t); got != "cp-a:true:true cp-b:false:false" {
+				t.Errorf("lineages %s, want A closed and superseded once, B open", got)
+			}
+			if got := o.pages(t); got != "first@cp-a first@cp-b" {
+				t.Errorf("pages %s, want first@cp-a first@cp-b", got)
+			}
+		})
+	}
+}

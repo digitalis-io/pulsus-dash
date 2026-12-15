@@ -101,6 +101,9 @@ type Options struct {
 	DeliveryPoll time.Duration
 	Logger       *slog.Logger
 	Registerer   prometheus.Registerer
+	// Owners is the ownership seam of owner-of-origin routing (#703); nil: no owner is known and an
+	// owner-of-origin group pages its route's receiver.
+	Owners Owners
 	// TestDBNow, tests only (nil in production), replaces Postgres now() as the incident grouper's
 	// failure time in the retention run (#678 §4.4): the SQL takes it as an explicit parameter.
 	TestDBNow func() time.Time

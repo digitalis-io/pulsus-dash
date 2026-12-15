@@ -421,6 +421,8 @@ type SimMatch struct {
 	GroupLabels map[string]string
 	GroupKey    *string
 	Timing      Timing
+	// OwnerOfOrigin is the node's effective ownerOfOrigin (#703): Receiver is then the fallback.
+	OwnerOfOrigin bool
 }
 
 // SimResult is a simulation's answer: the version routed (for a draft, Draft and the head's

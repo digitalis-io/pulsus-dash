@@ -372,3 +372,51 @@ func TestCredentialsRefInBinding(t *testing.T) {
 		})
 	}
 }
+
+// TestOwnerRoutingStagedUpgrade (#703 §3.1 rollout): 35 → 36 → 37 one migration set at a time, then
+// this release serves (/readyz 200) with the follow-up indexes of migration 37 valid; a schema-35
+// database migrated by this release's migrate in one run gets 36 and 37.
+func TestOwnerRoutingStagedUpgrade(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := storetest.NewDB(t, c)
+			for _, v := range []int64{35, 36} {
+				if _, err := store.Migrate(itestCtx(t), db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, v), Seed: staticSeed}); err != nil {
+					t.Fatalf("migrate to v%d: %v", v, err)
+				}
+				if got := versionOf(t, db); got != v {
+					t.Fatalf("version %d, want %d", got, v)
+				}
+			}
+			cfg, env := dbConfig(t, db, seedYAML)
+			r := migrateCLI(t, cfg, env)
+			if r.code != 0 {
+				t.Fatalf("exit %d stderr %q", r.code, r.stderr)
+			}
+			wantLines(t, "migrate", r.stdout, "applied 00037_owner_routing.sql", "schema at version 37")
+			for _, idx := range []string{"delivery_jobs_gate_due", "delivery_jobs_lineage", "notify_digest_members_lineage"} {
+				if got := storetest.QueryString(t, db.SuperURL, "SELECT coalesce((SELECT indisvalid::text FROM pg_index WHERE indexrelid = to_regclass($1)), 'absent')",
+					"public."+idx); got != "true" {
+					t.Errorf("index %s: %s, want valid", idx, got)
+				}
+			}
+			s := startServe(t, cfg, env)
+			s.waitReady(t)
+			if code, _ := s.get(t, "/readyz"); code != 200 {
+				t.Errorf("/readyz = %d, want 200", code)
+			}
+			s.stop(t)
+			// One run from 35.
+			db2 := storetest.NewDB(t, c)
+			if _, err := store.Migrate(itestCtx(t), db2.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, 35), Seed: staticSeed}); err != nil {
+				t.Fatalf("migrate to v35: %v", err)
+			}
+			cfg2, env2 := dbConfig(t, db2, seedYAML)
+			r = migrateCLI(t, cfg2, env2)
+			if r.code != 0 {
+				t.Fatalf("from 35: exit %d stderr %q", r.code, r.stderr)
+			}
+			wantLines(t, "migrate from 35", r.stdout, "applied 00036_incident_origin_runs.sql", "applied 00037_owner_routing.sql", "schema at version 37")
+		})
+	}
+}

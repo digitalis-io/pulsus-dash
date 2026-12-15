@@ -27,6 +27,9 @@ const (
 	CodeRoot          = "policy.root.invalid"
 	CodeReceiver      = "policy.receiver.unknown"
 	CodeSchema        = "policy.schema.invalid"
+	// CodeOwnerNeedsIncident: an effective ownerOfOrigin without the effective groupBy
+	// ["@incident"] (#703).
+	CodeOwnerNeedsIncident = "policy.owner_of_origin.needs_incident"
 )
 
 // The limits of a tree (§3.1).

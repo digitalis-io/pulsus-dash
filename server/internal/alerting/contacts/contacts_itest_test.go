@@ -1048,3 +1048,36 @@ func TestTemplateLibraryDeleteRace(t *testing.T) {
 		})
 	}
 }
+
+// TestContactInUseOwnerRef (#703 §3.1, itest:route-owner-of-origin): a retained owner-of-origin
+// group whose fallback is x (receiver_ref @owner:x) keeps x from being deleted: the API answers 409
+// contact_point_in_use, and a delete by any writer is refused PD409 by the trigger.
+func TestContactInUseOwnerRef(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			e.create(t, newCP("x", 5, map[string]any{"url": value("https://hook.example.test/x")}))
+			dsp := storetest.OpenSession(t, e.tdb.SuperURL)
+			dsp.String("SELECT set_config('pulsus.dispatcher', '2', false)")
+			dsp.String(`INSERT INTO notify_groups (org_id, group_hash, route_id, group_key, next_flush_at, created_at, fencing, receiver_ref, decided)
+				VALUES ($1, sha256('g'::bytea), 'r', 'r1|@owner:x|@incident=00000000-0000-0000-0000-000000000001', now(), now(), 0, '@owner:x', true)
+				RETURNING 'ok'`, uuid.UUID(e.org))
+			etag := e.do(t, http.MethodGet, cpRoute+"/x", "").header.Get("ETag")
+			r := e.do(t, http.MethodDelete, cpRoute+"/x", "", "If-Match", etag)
+			eb, _ := r.body["error"].(map[string]any)
+			h, _ := eb["hint"].(map[string]any)
+			if r.status != http.StatusConflict || h["reason"] != "contact_point_in_use" {
+				t.Errorf("delete = %d %s, want 409 contact_point_in_use", r.status, r.raw)
+			}
+			_, err := dsp.Rows(`UPDATE contact_points SET deleted_at = now() WHERE org_id = $1 AND uid = 'x'`, uuid.UUID(e.org))
+			if store.SQLState(err) != "PD409" {
+				t.Errorf("a direct delete = %v, want PD409", err)
+			}
+			dsp.String(`DELETE FROM notify_groups WHERE org_id = $1 RETURNING 'ok'`, uuid.UUID(e.org))
+			etag = e.do(t, http.MethodGet, cpRoute+"/x", "").header.Get("ETag")
+			if r := e.do(t, http.MethodDelete, cpRoute+"/x", "", "If-Match", etag); r.status != http.StatusNoContent {
+				t.Errorf("delete once nothing names x = %d %s", r.status, r.raw)
+			}
+		})
+	}
+}

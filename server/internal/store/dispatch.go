@@ -75,6 +75,11 @@ type NotifyGroupRow struct {
 	// cleared, that deadline is the one decided (#575 review r3).
 	CutoffDeadline *time.Time
 	Decided        bool
+	// EffectiveRef is an owner-of-origin group's recorded contact point uid (#703): the receiver
+	// its last deadline used. RoutingEntityKey is the entity fixed at its first page ("" none);
+	// nil until then.
+	EffectiveRef     *string
+	RoutingEntityKey *string
 }
 
 // GroupRule is a group's rule with its head spec's fields. Found is false when the rule is gone.
