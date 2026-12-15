@@ -1135,6 +1135,45 @@ result without the fold-time check; once this release leads, its next run writes
 (ADR-0082 decision B). There is no Down section (T11-012); the reverse drops the table and the
 column and restores migration 35's unit CHECK.
 
+## Schema (migration 37)
+
+`server/migrations/00037_owner_routing.sql` (#703 part 1, T11 §4.6,
+[ADR-0083](../../designs/adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md),
+[owner of origin](alert-dispatcher.md#owner-of-origin), [the send gate](alert-delivery.md#the-send-gate))
+is metadata, one new trigger and two functions replaced (T11-012): nullable columns, no backfill and
+no rewrite, under a 5 s lock timeout and a 1 min statement timeout.
+
+| Change | Detail |
+|---|---|
+| `notify_groups.effective_ref`, `routing_entity_key` | an owner group's recorded contact point uid; the entity fixed at its first page (`''` none) |
+| `nflog_lineages.superseded_at` | set only by an owner change, in the deadline's fenced transaction |
+| `delivery_jobs.lineage_id`, `gate_due_at`, `gate_expires_at` | an owner job's lineage; a gated row's due time and absolute expiry (enqueue + lifetime) |
+| `notify_digest_members.lineage_id` | an owner member's lineage |
+| `pulsus_gate_owner_job()`, trigger `delivery_jobs_gate_owner` | `BEFORE INSERT OR UPDATE` of `delivery_jobs`, as the invoker: a row with `lineage_id` or `gate_due_at` (on INSERT also a digest job whose digest has an owner member) keeps `due_at` `infinity` and `send_at` and `digest_due_at` NULL; a finite due written moves into `gate_due_at` (the earliest); on INSERT `gate_expires_at` is `expires_at`, or `now()` + `digest_lifetime` |
+| `pulsus_contact_in_use()` (migration 17) | also refuses (PD409) a contact point that an owner group names (`receiver_ref = '@owner:' || uid`) |
+| `pulsus_integration_outcome()` (migration 19) | no outcome for a job expired `superseded: receiver changed` |
+
+Follow-up indexes, built concurrently by `migrate` after the migrations: `delivery_jobs_gate_due
+(org_id, gate_due_at) WHERE gate_due_at IS NOT NULL AND done_at IS NULL` (the gated claim branch),
+`delivery_jobs_lineage (org_id, lineage_id) WHERE lineage_id IS NOT NULL AND done_at IS NULL` and
+`notify_digest_members_lineage (org_id, lineage_id) WHERE lineage_id IS NOT NULL` (the retention).
+
+New statements: `SupersedeLineage`, `LineageGate` (`FOR SHARE`) in `dispatch.sql`; `SupersedeJob`
+in `delivery.sql`; `LockDigestByJob`, `DigestMemberLineages` in `digest.sql`; `IncidentOriginEntity`
+in `incidents.sql`; `WakeHeldGatedJobs` in `alertrules.sql`. Changed: the claim's gated branch and
+`gate_expires_at` cap, the retry and hold of a gated row, the enqueue's and the members' lineage,
+`SetDeliveryJobBody`'s optional payload, the groups' new columns, `PruneDeadLineages` (a superseded
+lineage stays while an unfinished job or a member names it), `PolicyRefsInUse` (`@owner:` groups),
+the health reads (`DeliveryOutcomes`, `ContactPointLatest`) leaving superseded decision rows out,
+and `DeliveryJobsStats` (`coalesce(gate_due_at, …)`). Each names `org_id` (T11-002).
+
+A schema-36 binary serves schema 37 (`TestOwnerMixedVersion`, `TestGateHeldDigestOldResume`,
+`make itest-old-binary`): it never claims owner work, whatever it writes to a gated row, its leader
+refuses an owner tree, and a digest it flushes holding an owner member is gated. A schema-35 binary
+refuses schema 37 in `serve` and `migrate` (deploy 36 everywhere first). There is no Down section
+(T11-012); the reverse drops the trigger, its function and the columns and restores the two
+functions.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):

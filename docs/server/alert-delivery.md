@@ -66,6 +66,13 @@ effective due time. Its first claim sets `expires_at = now() + digest_lifetime` 
 in force at its enqueue) in the claim statement; from then on a digest job is an ordinary job.
 `RetryDeliveryJob` and `HoldDeliveryJob` move a digest job's `digest_due_at`, never its `due_at`.
 
+A **gated** row (#703: an owner-of-origin job, or a digest job inserted with an owner member) has
+`due_at` `infinity` and `send_at` and `digest_due_at` NULL, kept so by a trigger on every write
+whatever binary writes it ([the send gate](#the-send-gate)). The claim's third branch is
+`gate_due_at <= now()` (index `delivery_jobs_gate_due`), and a gated claim caps `expires_at` at
+`gate_expires_at` (enqueue + lifetime), so a row past it ends `expired` by the run's usual check,
+unsent. Retries and holds of a gated row move `gate_due_at`.
+
 - `n` is the number of free slots, at most 32 per organisation and pass. A pass repeats at once
   while it claimed jobs and slots remain free. Otherwise the worker waits for a `NOTIFY` on
   `dash_delivery_jobs` (sent by every enqueue; the `LISTEN` holds a lease connection, so it needs a
@@ -243,6 +250,40 @@ remainder under the admission log. The log row's reason is `digest`, and an aler
 (firing, then resolved in a later member) is recorded once, as the later member sent it. A paused
 member rule holds the digest job like any job (its `pauseCheckRules` are the members' union), and
 a resume wakes it (`WakeHeldDigestJobs`).
+
+## The send gate
+
+Owner-of-origin work (#703 part 1, T16 §4.8.2,
+[ADR-0083](../../designs/adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md))
+is refused once its owner changed: the [dispatcher](alert-dispatcher.md#owner-of-origin) supersedes
+the old receiver's lineage (`nflog_lineages.superseded_at`) in the deadline that pages the new one,
+and every owner job and digest member carries its lineage.
+
+- **A plain job** (`lineage_id` set). The mark transaction first reads the lineage `FOR SHARE`, before
+  the pause check: an owner change waits for this mark, or this mark sees it. Superseded, the job
+  ends `expired` with `last_error` `superseded: receiver changed` and a decision row (attempt 0,
+  `expired`, reason `superseded`); no mark is written and nothing is sent, also for a retry or a
+  resend after an `unknown` outcome. A missing lineage row reads as live (the retention keeps a
+  superseded one while its work is pending).
+- **A digest job**, at its freeze (the render that stores the body): the sending digest is locked
+  first, then its members' lineages are read (not locked). A member of a superseded lineage is
+  dropped with its own decision row; the body, the stored payload (for the retries) and the pause
+  check use the kept members, whose pause rules alone hold the job. With none kept the job ends
+  expired as above and its digest is deleted. A split keeps each member's lineage in the remainder.
+- **No health outcome.** A superseded job is not a delivery failure: the outcome trigger records
+  nothing for it and the contact point's health leaves its decision rows out (the T16-038
+  exception).
+- **Gated rows.** Owner work is invisible to a schema-36 worker: the trigger
+  `delivery_jobs_gate_owner` keeps it at `due_at` infinity (an older binary's wake, retry, hold or
+  upsert moves the due into `gate_due_at`). A pause hold of a gated row polls every 30 s plus up
+  to 5 s, so after a resume an older binary's wake missed (it never wakes a gated digest) it is
+  claimed within about 35 s; this release's resume sets `gate_due_at` to now.
+- **Lock order**: `notify_groups` → `nflog_lineages` → rule rows → `notify_digests` →
+  `delivery_jobs`. The mark takes the lineage, then the rule (`FOR KEY SHARE`), then the job; the
+  freeze takes the sending digest, then the job, and no lineage.
+- **Residuals.** A send that passed the gate (marked before the change committed, or a digest frozen
+  before it) completes at most once within its claim (≤ 100 s), and a frozen digest's retries resend
+  its body. A superseded `unknown` outcome is not resent. The old owner gets no resolve.
 
 ## Classification and retries
 
@@ -446,6 +487,7 @@ also with delivery disabled.
 | `dash_egress_denied_total` | counter; `reason` = `mode`, `scheme`, `host`, `denied_cidr`, `cluster_cidr` |
 | `dash_alerting_email_thread_invalid_total` | counter; an email whose payload `thread` was malformed, sent without `In-Reply-To` ([email](email.md#threading)) |
 | `dash_alerting_send_held_total` | counter; `kind`: attempts held for the send log's next token (#633) |
+| `dash_alerting_delivery_superseded_total` | counter; `kind` = `job`, `digest_member`: owner-of-origin work refused at the send gate (#703) |
 
 ## Logs
 
@@ -453,7 +495,9 @@ also with delivery disabled.
 |---|---|---|
 | `alerting_delivery_failed` | warn | `org`, `contact_point` (uid), `kind`, `attempt`, `code`, `class`, `error` (`SendError.Error()` or a fixed message), `content_type` (the class) |
 | `alerting_delivery_refused` | warn | `org`, `contact_point` (uid), `integration` (uid), `job`, `attempt`, `reason` (a refusal reason, [above](#refusals)) |
-| `alerting_delivery_held` | info | `org`, `job`, `contact_point`, `retry_in`; the job's rule is paused |
+| `alerting_delivery_held` | info | `org`, `job`, `contact_point`, `retry_in`, `gated`; the job's rule is paused |
+| `alerting_delivery_superseded` | info | `org`, `job`, `contact_point` (id), `reason`; an owner job refused at the send gate (#703) |
+| `alerting_digest_members_superseded` | info | `org`, `job`, `dropped`; a digest's freeze dropped superseded members (#703) |
 | `alerting_delivery_claim_expired` | warn | `org`, `job`, `marked` |
 | `alerting_delivery_finalise_slow` | warn | `org`, `job`, `attempt`, `took`; a finalise took more than 5 s and decided the job within its claim (#716) |
 | `alerting_delivery_expired` | warn | `org`, `job`, `reason` |
@@ -525,6 +569,14 @@ real secret store with a KEK file, `httptest` receivers and captured logs.
 - `itest:push-delivery`, `itest:push-gone`, `itest:push-gone-races` and `itest:push-topic`
   (`push_itest_test.go`, #662): [push](push.md#tests). A digest's first member sent alone is
   rendered under its own group's id (`TestPushDigestTags`).
+- `itest:owner-send-gate` (#703, `internal/alerting/dispatch/owner_gate_itest_test.go`, the
+  dispatcher and a worker together): `TestGateRetryBeforePass`, `TestGateExpiredAndLiveClaims`,
+  `TestGateRace` (the owner change waits for a mark holding the lineage; or refuses the job),
+  `TestGateDigestMixed`, `TestGateDigestPauseRules`, `TestGateDigestOnlySuperseded`,
+  `TestGatePrunedNflog`, `TestDigestAppendAfterSupersede`, `TestGateExpiresDuringRoll` and
+  `TestGateFreezeConcurrent` (50 rounds of freezes racing owner changes: no deadlock); the
+  trigger's `TestGateOwnerTrigger` (`internal/store`); `TestGateHeldDigestOldResume` and
+  `TestOwnerMixedVersion` under `make itest-old-binary`.
 - `itest:template-delivery` (`templates_itest_test.go`) covers overrides, the fallback flag on the
   job and its rows, frozen and schema-14 bodies, the `[TEST]` marker, `maxAlerts` before
   rendering, the 4 MiB rounds and the checked replacement.

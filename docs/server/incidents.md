@@ -620,7 +620,8 @@ These follow #678 (T16 §4.6, §4.8, §4.15):
   entity tables, its RLS itest, the estate bench with the Postgres read, the `serve` wiring and
   the production-wired storyboard replay `e2e:storyboard-f0` (#720, after #383, #326, #335 and
   #331);
-- routing to the owner of an incident's origin (#703);
+- the ownership seam of owner-of-origin routing (#703 part 1 builds the routing behind it, see
+  [routing](alert-routing.md#routing-to-the-owner-of-the-origin); #723 maps teams to contact points);
 - the rest of #695, each its own part: the incidents room in the client (part 2: the live list in
   care order, member swimlanes, the chrome's `⚠ n` from `myUnacked`), human merge and split with
   `sticky` (part 3), `INV-n` investigations (part 4), and the calendar and archive search (part 5).

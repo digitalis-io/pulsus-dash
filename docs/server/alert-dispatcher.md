@@ -414,6 +414,42 @@ pages there, even when its incident already has a group; this needs a grouper st
 a new term places an episode in the same group, with the same `nflog` key: one page (T16-013). A
 takeover inside the ingest rolls the record back with it.
 
+### Owner of origin
+
+A group placed under `@owner:<ref>` (#703 part 1, T16 §4.8.2,
+[ADR-0083](../../designs/adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md),
+[routing](alert-routing.md#routing-to-the-owner-of-the-origin)) resolves its receiver at each
+deadline instead of using `<ref>`, the fallback:
+
+- **The ownership seam.** `dispatch.Options.Owners` (`View(ctx, org) (OwnerView, error)`; an
+  `OwnerView`'s `Receiver(entity)` returns the owner team and its contact point uid, in memory).
+  It is read **once per organisation and pass, before the fenced transaction**: an organisation
+  known to route to owners reads it before its first owner deadline; a group that needs one first
+  rolls its transaction back, reads it and is decided again. At most one call per organisation is
+  in flight, each under a 250 ms context; a call still running after 250 ms is abandoned (counted
+  `timeout`) and the organisation is `busy` (no new call) until it returns, its result discarded.
+  `serve` passes `nil` until #723: no entity has an owner.
+- **The entities.** Before the group's first page: the incident's origin entity
+  (`incidents.origin_entity_key`) and the alert entity (the `entity_id` of the earliest episode, by
+  start then key, active at W, else of all). After it: only the entity the first page fixed
+  (`notify_groups.routing_entity_key`, `''` for none).
+- **The receiver.** With a view, the first entity whose owner's contact point uid is live
+  (`RoutedSnapshot` by uid, under RLS: another organisation's uid is never found) pages it, else
+  the fallback. Without one (an error, a timeout, busy), the recorded uid
+  (`notify_groups.effective_ref`) is kept, else the fallback. At most three snapshots per deadline.
+- **Owner change.** The group records the uid, the contact point and its receiver revision. When
+  the pair (contact point, receiver revision) differs from the recorded one, the open lineage gets
+  its reset row and is closed at W and **superseded** (`nflog_lineages.superseded_at`), and the new
+  receiver's lineage starts with `first` and the current firing set, in the same fenced
+  transaction. `@default` and the default's uid at the same revision are one receiver (no retire);
+  an integration change bumps the revision (retire).
+- **Freezing the entity.** A `first` row written while no entity is fixed fixes the one that
+  resolved the owner (with the route's receiver: the origin, else the alert entity, else `''`). A
+  group deleted and created again starts unfixed.
+- **Lineage on owner work.** Every job and coalesced digest member of an owner group carries its
+  lineage (`delivery_jobs.lineage_id`, `notify_digest_members.lineage_id`), which makes it gated
+  and checked at the [send gate](alert-delivery.md#the-send-gate).
+
 ### The dispatch guard
 
 Every write transaction of this dispatcher (ingest, flush, switch, prune) first runs
@@ -606,6 +642,8 @@ by the dispatcher:
 | `dash_alerting_rate_limits_active` | gauge | 1 while the rate limits are active |
 | `dash_alerting_incident_route_fallback_total` | counter; `reason` (`no_incident`, `hold_expired`) | episodes placed at an incident node in their rule's fallback group (#694) |
 | `dash_alerting_incident_route_hold_seconds` | histogram | how long an organisation's ingest waited for the incident grouper, per wait |
+| `dash_alerting_owner_receiver_total` | counter; `source` (`origin`, `alert_entity`, `frozen`, `route`, `kept`) | owner-of-origin deadlines by where their receiver came from (#703) |
+| `dash_alerting_owner_view_unavailable_total` | counter; `reason` (`error`, `timeout`, `busy`) | ownership views not available to a pass (#703) |
 
 The gauges read 0 whenever the term ends (the candidate calls `EndTerm` on every exit of a term,
 `leader.Deps.OnTermEnd`) and when `serve` shuts down.
@@ -622,6 +660,13 @@ or sent`, and a test send answers `409 delivery_disabled`. The dispatcher also u
 (#633; [operating](../operations/alerting.md#rate-limits-and-digests)).
 
 ## Tests
+
+Owner of origin (#703): `TestResolveOwner`, `TestAlertEntityOf`, `TestOwnerCallerBounds` (unit);
+`owner_itest_test.go` (`itest:route-owner-of-origin`: `TestOwnerOfOriginPagesOwnerOnce`,
+`TestOwnerOfOriginOwnerChange`, `TestOwnerOfOriginNoOwner`, `TestOwnerOfOriginFallbackChain`,
+`TestOwnerOfOriginMergeNoRepage`, `TestOwnerOfOriginUnavailable`, `TestOwnerEquivalentRefs`,
+`TestOwnerOfOriginTenancy`) and `TestOwnerOfOriginFailover`; the send gate's tests are on the
+[delivery page](alert-delivery.md#tests).
 
 Unit (`go test ./internal/alerting/dispatch`): `TestKeysGolden` (the key vectors),
 `TestFoldTable`, `TestParseEvent`, `TestParseHumanEvent`, `TestFoldHumanEventOld`, `TestWindowDecideTable`, `TestBuildPayload`; `TestSequence` in
