@@ -252,7 +252,8 @@ edges, its aliases from a non-canonical `entity_id` value to the canonical key, 
 immutable `Snapshot`: the keys interned in byte order, every edge in both directions, sorted
 neighbours, with self-loops, edges with an empty key and duplicates dropped, and the aliases whose
 key and value are non-empty and differ. It fails with `ErrGraphTooLarge` over the edge cap (checked
-first) and with `ctx.Err()` at each phase and every 65 536 edges. `Snapshot.Hops()` is one visit's
+first) and with `ctx.Err()` at the start of each phase, every 65 536 steps of each pass (edges,
+keys, pairs, rows, aliases) and before it returns. `Snapshot.Hops()` is one visit's
 `Hops`, equal to `GraphHops` over the same graph after both sides are canonicalised: the hop search
 from an entity keeps its **ball** (the first 10 000 keys the breadth-first search discovers within
 3 hops, neighbours in ascending order) and answers the least hop of the candidate's keys in it. The
@@ -286,14 +287,17 @@ second, on a wake and whenever a job ends; each dispatch:
    eviction, so a loader that ignores its ctx leaks at most one goroutine per organisation), and
    its late result is discarded;
 2. drops the entries not asked for `Idle` and without a job (their edges leave the gauge);
-3. starts the due loads, earliest due first, while slots are free. An organisation is due when it
+3. starts the due loads, earliest due first, while slots are free. A never-loaded organisation is
+   due from its **first** ask, which later asks do not move, so it keeps its place in the queue. An organisation is due when it
    has no job, is not stuck, and was never loaded or its last job **started** `Refresh` ago. One
    job per organisation, never two at once: a job longer than `Refresh` is followed at the next
    dispatch after it ends.
 
 A job loads and builds under one `JobTimeout` deadline, without the mutex. When `Run`'s ctx ends,
 it stops dispatching, waits at most `Grace` for the jobs in flight and closes; a result arriving
-after that, or from a cancelled job, changes nothing and counts nothing.
+after that, or from a cancelled job, changes nothing and counts nothing. A result returned after
+the job's `JobTimeout` (by a loader or build that overran its deadline) counts as `error` and
+keeps the answer, whether it was a graph or `ErrNoGraph`.
 
 | Option | Default | Meaning |
 |---|---|---|
