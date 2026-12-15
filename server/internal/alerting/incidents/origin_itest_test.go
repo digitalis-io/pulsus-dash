@@ -449,6 +449,7 @@ func TestGrouperOnCommit(t *testing.T) {
 			stale := e.w
 			e.w = &incidentstest.Writer{DB: e.db, F: incidentstest.Lease(t, e.tdb.SuperURL)}
 			e.emit(t, b, 1, "firing", T0, "e2")
+			e.clock.Set(e.clock.Now().Add(10 * time.Second)) // past the idle delay: the pass visits
 			if err := g.Pass(itestCtx(t), stale); !errors.Is(err, core.ErrFenced) {
 				t.Fatalf("fenced pass: %v", err)
 			}

@@ -129,7 +129,7 @@ func TestRankOnsetSlackTies(t *testing.T) {
 func TestRankDeterministic(t *testing.T) {
 	onsets, edges := storyboard()
 	want := Rank(onsets, edges)
-	r := rand.New(rand.NewPCG(7, 11))
+	r := rand.New(rand.NewPCG(7, 11)) //nolint:gosec // a seeded permutation test, not a secret
 	for i := range 200 {
 		es := slices.Clone(edges)
 		r.Shuffle(len(es), func(a, b int) { es[a], es[b] = es[b], es[a] })
