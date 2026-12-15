@@ -459,3 +459,47 @@ func TestGrouperOnCommit(t *testing.T) {
 		})
 	}
 }
+
+// TestGrouperOriginUnsupportedNoJoin (#706 code review r1 #1): an incident whose origin episode
+// ended (its clear not written or folded yet) takes no alert by its origin: B on an explained
+// entity opens its own incident.
+func TestGrouperOriginUnsupportedNoJoin(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		for _, ended := range []bool{false, true} {
+			name := c.Name + "/live"
+			if ended {
+				name = c.Name + "/ended"
+			}
+			t.Run(name, func(t *testing.T) {
+				e := newGEnv(t, c)
+				a, b := e.rule(t, "a"), e.rule(t, "b")
+				incidentstest.Instance(t, e.tdb.SuperURL, e.org, a, 1, "firing", "e1", T0)
+				e.emit(t, a, 1, "firing", T0, "e1")
+				g := e.grouper(t, 0)
+				e.clock.Set(at(2))
+				e.work(t, g)
+				i1 := e.incident(t, 1)
+				incidentstest.WriteOrigin(t, e.tdb.SuperURL, e.org, i1, "e2:e1@2026-12-01T10:00:00.000Z", "e1", []string{"e1", "e2"}, at(1))
+				e.work(t, g)
+				e.clock.Set(at(4))
+				e.work(t, g)
+				if got := e.q(t, "SELECT coalesce(origin_unit, 'null') FROM incidents WHERE id = $1", i1); got == "null" {
+					t.Fatal("INC-1 has no origin")
+				}
+				if ended {
+					incidentstest.Ended(t, e.tdb.SuperURL, e.org, a, 1, "nodata", at(4))
+				}
+				e.emit(t, b, 1, "firing", at(5), "e2")
+				e.clock.Set(at(8))
+				e.work(t, g)
+				want := i1.String()
+				if ended {
+					want = e.incident(t, 2).String()
+				}
+				if got := e.incidentOf(t, b, 1); got != want {
+					t.Errorf("A ended %v: B in %s, want %s", ended, got, want)
+				}
+			})
+		}
+	}
+}

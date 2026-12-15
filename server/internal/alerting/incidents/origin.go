@@ -59,3 +59,7 @@ func StampAt(createdAt time.Time, w, f *time.Time) time.Time {
 	}
 	return at
 }
+
+// UnitOnset is the origin episode's start a stage-1 unit names (T15-004: "…@<UTC ms>"); false for
+// a unit without one (stub).
+func UnitOnset(unit string) (time.Time, bool) { return time.Time{}, false }

@@ -42,6 +42,9 @@ const (
 	// Budget is a run's deadline; no write starts after WriteFrom.
 	Budget    = 5 * time.Second
 	WriteFrom = 3 * time.Second
+	// SweepBudget bounds one leader pass's sweep: the organisation list, the pool waits and every
+	// organisation's page (code review r1 #2).
+	SweepBudget = 2 * time.Second
 )
 
 // maxKey is the longest entity key stage 1 reads (incident_origin_results.entity_key).

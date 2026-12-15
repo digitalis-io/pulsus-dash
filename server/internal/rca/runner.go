@@ -50,6 +50,9 @@ type Options struct {
 	// TestHook, tests only (nil in production), is called at a run's stages: "analysed" (after the
 	// snapshot, before the deadline check) and "before-commit" (the write done, COMMIT not issued).
 	TestHook func(stage string)
+	// TestSweepHook, tests only (nil in production), is called with the sweep's context before each
+	// organisation's page (a blocked or slow sweep).
+	TestSweepHook func(ctx context.Context)
 }
 
 // Outcome is how one run ended (dash_rca_stage1_runs_total{outcome}).

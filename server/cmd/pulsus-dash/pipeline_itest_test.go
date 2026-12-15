@@ -37,6 +37,8 @@ type pipelineEnv struct {
 	rc  *notifytest.Receiver
 	// holdGrouper, when set, skips the incident grouper's passes while it returns true (#694).
 	holdGrouper func() bool
+	// sweepHook, when set, is stage 1's sweep hook (#706 r1 #2).
+	sweepHook func(ctx context.Context)
 }
 
 func newPipelineEnv(t *testing.T, c storetest.Cluster, extra string) *pipelineEnv {
@@ -60,7 +62,8 @@ func (p *pipelineEnv) serve(t *testing.T, src eval.QuerySource) *served {
 	s := &served{cancel: cancel, ready: make(chan string, 1), done: make(chan int, 1), stdout: &lockedBuffer{}, stderr: &lockedBuffer{}}
 	go func() {
 		s.done <- run(ctx, runEnv{Args: []string{"serve", "--api-only", "--config", p.cfg}, Environ: p.env, Stdout: s.stdout, Stderr: s.stderr,
-			Listener: ln, Ready: s.ready, QuerySource: src, HoldGrouper: p.holdGrouper})
+			Listener: ln, Ready: s.ready, QuerySource: src, HoldGrouper: p.holdGrouper,
+			RCASweepHook: p.sweepHook})
 	}()
 	t.Cleanup(func() {
 		cancel()

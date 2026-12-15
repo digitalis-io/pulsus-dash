@@ -699,6 +699,35 @@ func TestLessAnalysis(t *testing.T) {
 	}
 }
 
+// Code review r1 #1 (#706): the origin term holds only while the origin episode is at most an hour
+// old at the alert's time and still live: an incident kept active past the hour takes no alert by
+// its origin, nor does one whose origin episode ended before its clear folded.
+func TestFoldOriginJoinAgeAndLiveness(t *testing.T) {
+	for _, x := range []struct {
+		name  string
+		at    float64
+		ended bool
+		join  bool
+	}{{"within the hour", 50, false, true}, {"past the hour", 90, false, false}, {"episode ended", 50, true, false}} {
+		a, b, d := mem(1, 1), mem(2, 1), mem(3, 1)
+		// I1: A on e1 since T0 (the origin's episode), B on e9 keeping it active.
+		i1 := mk(1, map[Member]*MemberState{a: act("e1", at(0), at(0)), b: act("e9", at(x.at-5), at(x.at-5))})
+		i1.Origin = &Origin{Unit: "e2:e1@2026-12-01T10:00:00.000Z", Entity: "e1", Explained: []string{"e1", "e2"}, At: at(1), Onset: T0,
+			Ended: x.ended}
+		s := &State{Incidents: []*Incident{i1}}
+		Fold(s, []Event{enter(d, "e2", at(x.at))}, SameEntity, ids())
+		if got := of(t, s, d) == i1; got != x.join {
+			t.Errorf("%s: D joined I1 %v, want %v", x.name, got, x.join)
+		}
+	}
+	if on, ok := UnitOnset("e2:e1@2026-12-01T10:00:00.000Z"); !ok || !on.Equal(T0) {
+		t.Errorf("UnitOnset = %v %v, want T0", on, ok)
+	}
+	if _, ok := UnitOnset("psp-unit"); ok {
+		t.Error("UnitOnset read an onset from a unit without one")
+	}
+}
+
 // AI-039: an alert on an entity the origin explains joins by the origin term; others do not; an
 // incident past its activity window takes no join.
 func TestFoldOriginJoins(t *testing.T) {

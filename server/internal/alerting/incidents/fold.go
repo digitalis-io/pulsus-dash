@@ -60,6 +60,11 @@ type Origin struct {
 	Unit, Entity string
 	Explained    []string
 	At           time.Time
+	// Onset is the origin episode's start, read from a stage-1 unit (#706, T15-004; zero: unknown,
+	// no age limit). Ended marks an origin whose episode is no longer live (the grouper checks it
+	// before each fold, ADR-0082). Neither is stored.
+	Onset time.Time
+	Ended bool
 }
 
 // Event is one fold input. A Delete names its rule only (Member.Rule); a Cut names nothing; an

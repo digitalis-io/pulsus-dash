@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/incidents"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/incidents/incidentstest"
@@ -778,6 +779,68 @@ func TestStage1Storyboard(t *testing.T) {
 			}
 			if got := e.origin(t, e.incident(t, 1)); got != "e7:psp-api@2026-12-01T12:19:40.000Z" {
 				t.Errorf("INC-1 origin %s", got)
+			}
+		})
+	}
+}
+
+// Code review r1 #2: a sweep blocked on a lock, or on the pool, returns within its 2 s budget
+// without an error; the cut is counted once; the next pass resumes where it stopped, before the
+// sweep interval.
+func TestStage1SweepBudget(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name+"/lock", func(t *testing.T) {
+			e := newREnv(t, c, envOpts{runner: func(o *Options) { o.Sweep = time.Hour }})
+			storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO incidents (org_id, id, number, title, severity, status, opened_at, last_onset_at, last_activity_at)
+				SELECT $1, gen_random_uuid(), n, 'i' || n, 'SEV2', 'open', $2, $2, $2 FROM generate_series(1, 3) n`, uuid.UUID(e.org), T0)
+			commit := storetest.InTx(t, e.tdb.SuperURL, "LOCK TABLE incidents IN ACCESS EXCLUSIVE MODE")
+			ctx, cancel := context.WithTimeout(itestCtx(t), 10*time.Second)
+			defer cancel()
+			start := time.Now()
+			err := e.r.sweep(ctx, e.w)
+			took := time.Since(start)
+			commit()
+			if err != nil || took > SweepBudget+time.Second {
+				t.Fatalf("blocked sweep: %v after %v, want nil within the %v budget", err, took, SweepBudget)
+			}
+			if v := counter(t, e.reg, "dash_rca_stage1_sweep_cut_total", ""); v != 1 {
+				t.Errorf("sweep cuts %v, want 1", v)
+			}
+			if err := e.r.sweep(itestCtx(t), e.w); err != nil {
+				t.Fatal(err)
+			}
+			if q := e.r.queued(); len(q) != 3 {
+				t.Errorf("the next pass queued %d, want the 3 open incidents (resumed before the 1 h interval)", len(q))
+			}
+		})
+		t.Run(c.Name+"/pool", func(t *testing.T) {
+			e := newREnv(t, c, envOpts{})
+			db, err := store.Open(itestCtx(t), e.tdb.AppURL, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(db.Close)
+			r, err := New(Options{DB: db, Sweep: time.Nanosecond, Registerer: prometheus.NewRegistry()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			held, release := make(chan struct{}), make(chan struct{})
+			go func() {
+				_ = db.Tx(context.Background(), e.org, func(context.Context, *store.OrgTx) error {
+					close(held)
+					<-release
+					return nil
+				})
+			}()
+			<-held
+			ctx, cancel := context.WithTimeout(itestCtx(t), 10*time.Second)
+			defer cancel()
+			start := time.Now()
+			err = r.sweep(ctx, e.w)
+			took := time.Since(start)
+			close(release)
+			if err != nil || took > SweepBudget+time.Second {
+				t.Errorf("sweep waiting on the pool: %v after %v, want nil within the %v budget", err, took, SweepBudget)
 			}
 		})
 	}
