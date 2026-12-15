@@ -110,7 +110,7 @@ func TestSnapshotAliases(t *testing.T) {
 // TestSnapshotEmptyIsSameEntity (§4.3): an empty snapshot answers exactly SameEntity.
 func TestSnapshotEmptyIsSameEntity(t *testing.T) {
 	h := mustSnapshot(t, GraphData{}).Hops()
-	r := rand.New(rand.NewPCG(707, 0))
+	r := rand.New(rand.NewPCG(707, 0)) // #nosec G404 -- a seeded test fixture
 	pool := []string{"", "e1", "e2", "e3", "e4", "e5"}
 	for i := range 500 {
 		e := pool[r.IntN(len(pool))]
@@ -127,7 +127,7 @@ func TestSnapshotEmptyIsSameEntity(t *testing.T) {
 // TestSnapshotHopsEqualsGraphHops (§4.3): the snapshot's balls answer as GraphHops over the same
 // graph, on random graphs (one closure past its memo cap) and on a star past the 10 000 cap.
 func TestSnapshotHopsEqualsGraphHops(t *testing.T) {
-	r := rand.New(rand.NewPCG(707, 1))
+	r := rand.New(rand.NewPCG(707, 1)) // #nosec G404 -- a seeded test fixture
 	for gi := range 50 {
 		keys := make([]string, 300)
 		for i := range keys {

@@ -64,7 +64,7 @@ func BuildSnapshot(ctx context.Context, d GraphData, maxEdges int) (*Snapshot, e
 		if i, ok := index[k]; ok {
 			return i
 		}
-		i := int32(len(keys))
+		i := int32(len(keys)) // #nosec G115 -- fewer than MaxInt32 keys: the edge count is checked first
 		index[k] = i
 		keys = append(keys, k)
 		return i
@@ -88,7 +88,7 @@ func BuildSnapshot(ctx context.Context, d GraphData, maxEdges int) (*Snapshot, e
 	n := len(keys)
 	order := make([]int32, n)
 	for i := range order {
-		order[i] = int32(i)
+		order[i] = int32(i) // #nosec G115 -- fewer than MaxInt32 keys: the edge count is checked first
 	}
 	slices.SortFunc(order, func(a, b int32) int { return strings.Compare(keys[a], keys[b]) })
 	if err := ctx.Err(); err != nil {
@@ -97,9 +97,9 @@ func BuildSnapshot(ctx context.Context, d GraphData, maxEdges int) (*Snapshot, e
 	rank := make([]int32, n)
 	sorted := make([]string, n)
 	for r, a := range order {
-		rank[a] = int32(r)
+		rank[a] = int32(r) // #nosec G115 -- fewer than MaxInt32 keys: the edge count is checked first
 		sorted[r] = keys[a]
-		index[keys[a]] = int32(r)
+		index[keys[a]] = int32(r) // #nosec G115 -- fewer than MaxInt32 keys: the edge count is checked first
 	}
 	for i := range pairs {
 		pairs[i] = rank[pairs[i]]

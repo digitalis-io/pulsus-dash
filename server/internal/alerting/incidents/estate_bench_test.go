@@ -38,7 +38,7 @@ const (
 )
 
 func newEstate() *estate {
-	r := rand.New(rand.NewPCG(707, 707))
+	r := rand.New(rand.NewPCG(707, 707)) // #nosec G404 -- a seeded test fixture
 	svc := make([]string, estateServices)
 	for i := range svc {
 		svc[i] = "svc-" + strconv.Itoa(i)
@@ -147,7 +147,7 @@ func TestTopologyEstateBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.build = func(context.Context, GraphData, int) (*Snapshot, error) { return s, nil }
-	c.Topology(ctx, orgA)
+	_, _ = c.Topology(ctx, orgA)
 	c.dispatch(ctx)
 	c.settle()
 	lat := make([]time.Duration, 10_000)

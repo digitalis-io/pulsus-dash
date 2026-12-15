@@ -120,8 +120,10 @@ func (c *TopologyCache) cycle(ctx context.Context) {
 	c.settle()
 }
 
-func (c *TopologyCache) loadsOf(result string) float64 { return testutil.ToFloat64(c.loads.WithLabelValues(result)) }
-func (c *TopologyCache) edgesHeld() float64            { return testutil.ToFloat64(c.edges) }
+func (c *TopologyCache) loadsOf(result string) float64 {
+	return testutil.ToFloat64(c.loads.WithLabelValues(result))
+}
+func (c *TopologyCache) edgesHeld() float64 { return testutil.ToFloat64(c.edges) }
 
 // answer is org's cached answer: its snapshot (nil for none) and freshAt; ok false without one.
 func (c *TopologyCache) answer(org core.OrgID) (*Snapshot, time.Time, bool) {
@@ -249,7 +251,7 @@ func TestCacheNoGraphLifecycle(t *testing.T) {
 		t.Fatalf("T0: gauge %v, want 3", v)
 	}
 	clk.Set(T0.Add(time.Minute))
-	c.Topology(ctx, orgA)
+	_, _ = c.Topology(ctx, orgA)
 	c.cycle(ctx)
 	wantHops(t, c, orgA, "e1", []string{"e1"}, 0)
 	wantHops(t, c, orgA, "e1", []string{"e2"}, -1)
@@ -262,7 +264,7 @@ func TestCacheNoGraphLifecycle(t *testing.T) {
 	}
 	for _, m := range []time.Duration{2, 3} {
 		clk.Set(T0.Add(m * time.Minute))
-		c.Topology(ctx, orgA)
+		_, _ = c.Topology(ctx, orgA)
 		c.cycle(ctx)
 	}
 	if v := c.loadsOf("error"); v != 2 {
@@ -294,7 +296,7 @@ func TestCacheStale(t *testing.T) {
 	})
 	c := newTestCache(t, CacheOptions{Loader: ld, Clock: clk.Now})
 	ctx := context.Background()
-	c.Topology(ctx, orgA)
+	_, _ = c.Topology(ctx, orgA)
 	c.cycle(ctx)
 	clk.Set(T0.Add(2 * time.Minute))
 	c.cycle(ctx)
@@ -319,7 +321,7 @@ func TestCacheRefreshDue(t *testing.T) {
 	})
 	c := newTestCache(t, CacheOptions{Loader: ld, Clock: clk.Now})
 	ctx := context.Background()
-	c.Topology(ctx, orgA)
+	_, _ = c.Topology(ctx, orgA)
 	c.cycle(ctx)
 	clk.Set(T0.Add(30 * time.Second))
 	wantHops(t, c, orgA, "payments", []string{"bank"}, -1)
@@ -342,7 +344,7 @@ func TestCacheIdleDropped(t *testing.T) {
 	ld := newLoader(func(context.Context, core.OrgID, int) (GraphData, error) { return chainData(clk.Now()), nil })
 	c := newTestCache(t, CacheOptions{Loader: ld, Clock: clk.Now})
 	ctx := context.Background()
-	c.Topology(ctx, orgA)
+	_, _ = c.Topology(ctx, orgA)
 	c.cycle(ctx)
 	clk.Set(T0.Add(10*time.Minute + time.Second))
 	c.cycle(ctx)
@@ -366,8 +368,8 @@ func TestCachePerOrg(t *testing.T) {
 	})
 	c := newTestCache(t, CacheOptions{Loader: ld, Clock: clk.Now})
 	ctx := context.Background()
-	c.Topology(ctx, orgA)
-	c.Topology(ctx, orgB)
+	_, _ = c.Topology(ctx, orgA)
+	_, _ = c.Topology(ctx, orgB)
 	c.cycle(ctx)
 	wantHops(t, c, orgA, "payments", []string{"psp-api"}, 1)
 	wantHops(t, c, orgB, "payments", []string{"psp-api"}, -1)
@@ -388,7 +390,7 @@ func TestCacheTooLargeKeepsOld(t *testing.T) {
 	})
 	c := newTestCache(t, CacheOptions{Loader: ld, Clock: clk.Now, MaxEdges: 3})
 	ctx := context.Background()
-	c.Topology(ctx, orgA)
+	_, _ = c.Topology(ctx, orgA)
 	c.cycle(ctx)
 	clk.Set(T0.Add(time.Minute))
 	c.cycle(ctx)
@@ -433,7 +435,7 @@ func TestCacheCancelDuringLoad(t *testing.T) {
 	})
 	c := newTestCache(t, CacheOptions{Loader: ld, Clock: time.Now})
 	stop := runCache(c)
-	c.Topology(context.Background(), orgA)
+	_, _ = c.Topology(context.Background(), orgA)
 	recv(t, entered, "the load")
 	if d := stop(); d > time.Second {
 		t.Errorf("Run returned after %v, want ≤ 1 s", d)
@@ -450,7 +452,7 @@ func bigGraph(n int) GraphData {
 	for i := range keys {
 		keys[i] = "k" + strconv.Itoa(i)
 	}
-	r := rand.New(rand.NewPCG(707, 2))
+	r := rand.New(rand.NewPCG(707, 2)) // #nosec G404 -- a seeded test fixture
 	edges := make([]GraphEdge, n)
 	for i := range edges {
 		edges[i] = GraphEdge{keys[r.IntN(len(keys))], keys[r.IntN(len(keys))]}
@@ -469,7 +471,7 @@ func TestCacheCancelDuringBuild(t *testing.T) {
 		return BuildSnapshot(ctx, d, maxEdges)
 	}
 	stop := runCache(c)
-	c.Topology(context.Background(), orgA)
+	_, _ = c.Topology(context.Background(), orgA)
 	recv(t, building, "the build")
 	time.Sleep(10 * time.Millisecond)
 	if d := stop(); d > time.Second {
@@ -540,10 +542,10 @@ func TestCacheAbandonsStuckLoader(t *testing.T) {
 	c.tick = 20 * time.Millisecond
 	stop := runCache(c)
 	defer stop()
-	c.Topology(context.Background(), s)
+	_, _ = c.Topology(context.Background(), s)
 	recv(t, entered, "the load")
 	started := time.Now()
-	c.Topology(context.Background(), h)
+	_, _ = c.Topology(context.Background(), h)
 	if !waitFor(400*time.Millisecond-time.Since(started), func() bool { _, _, ok := c.answer(h); return ok }) {
 		t.Fatal("H not loaded within 400 ms of S's start")
 	}
@@ -553,7 +555,7 @@ func TestCacheAbandonsStuckLoader(t *testing.T) {
 	if !waitFor(2*time.Second, func() bool { return !c.hasEntry(s) }) {
 		t.Fatal("S not evicted as idle")
 	}
-	c.Topology(context.Background(), s)
+	_, _ = c.Topology(context.Background(), s)
 	time.Sleep(200 * time.Millisecond)
 	if n := ld.n(s); n != 1 {
 		t.Fatalf("S loaded %d times while its first job lives, want 1", n)
@@ -582,7 +584,7 @@ func TestCacheRunReturnsWithStuckLoader(t *testing.T) {
 		Grace: 100 * time.Millisecond})
 	c.tick = 20 * time.Millisecond
 	stop := runCache(c)
-	c.Topology(context.Background(), orgA)
+	_, _ = c.Topology(context.Background(), orgA)
 	recv(t, entered, "the load")
 	if d := stop(); d > 300*time.Millisecond {
 		t.Errorf("Run returned after %v, want ≤ Grace + 200 ms", d)
@@ -624,7 +626,7 @@ func TestCacheLogsNoEntity(t *testing.T) {
 		return GraphData{}, errors.New("edge payments unreadable")
 	})
 	c := newTestCache(t, CacheOptions{Loader: ld, Clock: clk.Now, Logger: slog.New(slog.NewJSONHandler(&buf, nil))})
-	c.Topology(context.Background(), orgA)
+	_, _ = c.Topology(context.Background(), orgA)
 	c.cycle(context.Background())
 	out := buf.String()
 	for _, want := range []string{`"msg":"alerting_incident_topology_load_failed"`, `"org":"` + orgA.String() + `"`, `"result":"error"`} {
@@ -765,7 +767,7 @@ func maxGap(ts []time.Time) time.Duration {
 // build in [0, build] when total is 0).
 func seededDur(i, total, load, build int) func(n int) (int, int) {
 	return func(n int) (int, int) {
-		r := rand.New(rand.NewPCG(707, uint64(i)<<20|uint64(n)))
+		r := rand.New(rand.NewPCG(707, uint64(i)<<20|uint64(n))) // #nosec G404 G115 -- a seeded test fixture; small non-negative ints
 		if total > 0 {
 			d := r.IntN(total + 1)
 			l := r.IntN(d + 1)

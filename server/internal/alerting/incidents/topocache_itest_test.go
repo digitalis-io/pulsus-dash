@@ -48,7 +48,7 @@ func newTopoEnv(t *testing.T, c storetest.Cluster) *topoEnv {
 func (te *topoEnv) pass(t *testing.T, at time.Time) {
 	t.Helper()
 	te.clock.Set(at)
-	te.cache.Topology(itestCtx(t), te.org)
+	_, _ = te.cache.Topology(itestCtx(t), te.org)
 	te.cache.dispatch(itestCtx(t))
 	te.cache.settle()
 	te.work(t, te.g)
