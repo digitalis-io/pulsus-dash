@@ -461,7 +461,9 @@ leader's move): `dash_rca_stage1_runs_total{outcome}` (`written`, `cleared`, `no
 `dash_rca_stage1_duration_seconds` (histogram, 0.01 s to 8 s), `dash_rca_stage1_dropped_total`
 (jobs not queued, the queue full) and `dash_rca_stage1_graph_unavailable_total` (runs whose graph
 failed; none until a graph is wired, #720) and `dash_rca_stage1_sweep_cut_total` (sweeps stopped by
-their 2 s budget per pass and resumed on the next one).
+their 2 s budget per pass and resumed on the next one). `dash_job_lag_seconds{job="rca1"}`
+(histogram, 5 ms to 30 s, #721) is each run's wait from entering the queue to its start (T06
+§4.8).
 
 ### Delivery and dispatch
 
@@ -1066,6 +1068,14 @@ failing.
   queued; the sweep queues them again). A steady rise of `dash_rca_stage1_sweep_cut_total` means the
   sweep's reads are slow (look at the database); the leader pass is not held. `fenced` and `stale` are expected around a takeover and
   busy incidents. Nothing needs restarting: every incident is run again by the next touch or sweep.
+  Scheduling lag (PRF-013) is
+  `histogram_quantile(0.99, sum by (le) (rate(dash_job_lag_seconds_bucket{job="rca1"}[5m])))`;
+  healthy is well under 1 s. A sustained p99 above 1 s means the queue is backed up: look at
+  `dash_rca_stage1_duration_seconds`, the number of open incidents the sweep queues (up to 200 per
+  organisation every 30 s) and the database. A suggested alert is p99 above 1 s for 10 minutes. The
+  histogram counts a job only when its run starts, so a stalled queue is invisible in it (as are
+  jobs dropped by a full queue, `dash_rca_stage1_dropped_total`, and the wait behind a sweep's
+  burst until those runs start): a stage-1 run rate of zero while incidents open is the signal.
 - **Topology unavailable.** Once a topology is wired,
   `dash_alerting_incident_topology_unavailable_total` counts the visits whose organisation graph
   failed, with `alerting_incident_topology_unavailable` (warn: `org`, `error`): those visits score
