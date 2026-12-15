@@ -183,7 +183,7 @@ the seam: the storyboard's 14 alerts on a fixture graph end as INC-1 with three 
 into it, 14 active alerts, 3 origin and 11 victim roles, and one job-lag observation per run); `TestMigration36`,
 `TestSchemaConventions` and `TestRLSCrossOrg` (`internal/store`); `TestRecoveryDropsOriginRuns`
 (`internal/alerting/dispatch`); `TestGrouperOnCommit` (`itest:incident-grouping`);
-`TestServeGroupsWithoutDelivery` (stage 1 sets the origin in `serve`); and
+`TestServeGroupsWithoutDelivery` (stage 1 sets the origin in `serve`, and its runs reach `dash_job_lag_seconds{job="rca1"}` on the admin listener, #721); and
 `TestServeSweepBlockedKeepsLease` (a sweep blocked on every page keeps the lease renewed and the passes going); `TestFoldOriginJoinAgeAndLiveness` and `TestGrouperOriginUnsupportedNoJoin` (the origin term); and `TestStage1ClearOldBinary` (`make itest-old-binary`).
 
 `load:rca-stage1-lag` (`make load-rca-stage1-lag`, no `-race`): `TestStage1LagLoad` replays the
