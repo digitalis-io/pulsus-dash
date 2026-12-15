@@ -286,9 +286,13 @@ func TestBuildSnapshotCancelLargeRow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nb := s.Neighbours("hub")
-	if len(nb) != len(distinct) || !slices.IsSorted(nb) {
-		t.Errorf("hub: %d neighbours (sorted %v), want %d sorted", len(nb), slices.IsSorted(nb), len(distinct))
+	want := make([]string, 0, len(distinct))
+	for l := range distinct {
+		want = append(want, l)
+	}
+	slices.Sort(want)
+	if nb := s.Neighbours("hub"); !slices.Equal(nb, want) {
+		t.Errorf("hub: %d neighbours, want the %d distinct leaves in byte order", len(nb), len(want))
 	}
 	// The rows phase holds 4M entries (2M in the hub's row): at least one check per 65 536.
 	if n := pc.counts["rows"]; n < 4_000_000/65_536 {
@@ -323,5 +327,41 @@ func TestBuildSnapshotCancelOrderFill(t *testing.T) {
 	}
 	if slices.Contains(pc.seen, "rank") {
 		t.Errorf("the build went on to the rank phase: %v", pc.seen)
+	}
+}
+
+// TestRadixSortMatchesSort (code review r3): the large-row radix sort, then the row compaction,
+// equals slices.Sort plus dedup: values at the byte boundaries, large ones and repeats.
+func TestRadixSortMatchesSort(t *testing.T) {
+	r := rand.New(rand.NewPCG(707, 4)) // #nosec G404 -- a seeded test fixture
+	bounds := []int32{0, 1, 254, 255, 256, 257, 65_534, 65_535, 65_536, 65_537, 16_777_215, 16_777_216,
+		16_777_217, 1 << 30, math.MaxInt32 - 1, math.MaxInt32}
+	for _, n := range []int{1, 2, 300, 65_537, 200_000} {
+		for _, pool := range []string{"boundaries", "random", "repeats"} {
+			row := make([]int32, n)
+			for i := range row {
+				switch pool {
+				case "boundaries":
+					row[i] = bounds[r.IntN(len(bounds))]
+				case "random":
+					row[i] = r.Int32()
+				default:
+					row[i] = int32(r.IntN(7)) * 65_536 // #nosec G115 -- small
+				}
+			}
+			want := slices.Clone(row)
+			slices.Sort(want)
+			want = slices.Compact(want)
+			got := slices.Clone(row)
+			if err := radixSort(context.Background(), got, make([]int32, n), func() error { return nil }); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.IsSorted(got) {
+				t.Fatalf("n %d %s: radix result not sorted", n, pool)
+			}
+			if got = slices.Compact(got); !slices.Equal(got, want) {
+				t.Errorf("n %d %s: radix sort plus dedup differs from slices.Sort plus dedup (%d vs %d values)", n, pool, len(got), len(want))
+			}
+		}
 	}
 }
