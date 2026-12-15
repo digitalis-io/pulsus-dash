@@ -169,6 +169,10 @@ func TestGateHeldDigestOldResume(t *testing.T) {
 			if took := ps[0].At.Sub(resumed); took > 35*time.Second {
 				t.Errorf("sent %v after the previous release's resume, want ≤ 35 s", took)
 			}
+			// The request arrives before the finalise commits.
+			waitUntil(t, 30*time.Second, "the digest job finalised", func() bool {
+				return storetest.QueryString(t, o.db.SuperURL, "SELECT (done_at IS NOT NULL)::text FROM delivery_jobs WHERE id = $1", dg.JobID) == "true"
+			})
 			if got := storetest.QueryString(t, o.db.SuperURL, "SELECT (status = 'delivered' AND done_at < gate_expires_at)::text FROM delivery_jobs WHERE id = $1",
 				dg.JobID); got != "true" {
 				t.Errorf("the digest job delivered before gate_expires_at: %s", got)
