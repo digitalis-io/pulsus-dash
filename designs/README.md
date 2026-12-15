@@ -167,6 +167,7 @@ See the sections below. They are completed as documents are promoted.
 | T09 | [Query editors](technical/T09-query-editors.md) | Review |
 | T11 | [Postgres schema & config lifecycle](technical/T11-postgres-schema.md) | Review |
 | T12 | [Entity catalogue & graph service](technical/T12-entity-catalogue.md) | Review |
+| T15 | [AI RCA engine: stage 1](technical/T15-ai-rca-engine.md) | Review |
 | T16 | [Alert evaluator & notification service](technical/T16-alert-evaluator.md) | Review |
 | T18 | [Security](technical/T18-security.md) | Review |
 | T19 | [Deployment & operations](technical/T19-deployment.md) | Review |
@@ -188,7 +189,7 @@ See the sections below. They are completed as documents are promoted.
 - T10 auth & data scopes (blocked on O1);
 - T13 local analytics engine;
 - T14 layout engines;
-- T15 AI/RCA/MCP;
+- T15 AI/RCA/MCP beyond stage 1 (stage 2, the evidence ledger, calibration, MCP);
 - T17 collaboration;
 - T20 mobile PWA.
 

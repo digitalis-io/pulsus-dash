@@ -700,3 +700,77 @@ func TestMigration35(t *testing.T) {
 		})
 	}
 }
+
+// TestMigration36 (T11-002, T11-003, T11-012, #706): the stage-1 run records under the RLS template
+// with their CHECKs and the app role's grants (a composite foreign key: a row naming another
+// organisation's incident is 23503, a row of another organisation 42501), and the results' onset
+// and the NOT VALID CHECK that admits a clear (unit ”, no entity, nothing explained).
+func TestMigration36(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			db := storetest.NewDB(t, c)
+			seed := func() (core.BootstrapSeed, error) {
+				return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",
+					Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
+			}
+			if _, err := store.Migrate(ctx, db.OwnerURL, store.MigrateOptions{Seed: seed}); err != nil {
+				t.Fatalf("migrate: %v", err)
+			}
+			cols := func(table string, names ...string) string {
+				return storetest.QueryString(t, db.SuperURL, `SELECT coalesce(string_agg(column_name || ':' || data_type || ':' || is_nullable ||
+					':' || coalesce(column_default, '-'), ' ' ORDER BY column_name), '') FROM information_schema.columns WHERE table_name = $1
+					AND column_name = ANY($2)`, table, names)
+			}
+			if got := cols("incident_origin_runs", "org_id", "incident_id", "inputs_hash", "engine_version", "degraded", "unit", "fencing", "ran_at"); got !=
+				"degraded:boolean:NO:- engine_version:text:NO:- fencing:bigint:NO:- incident_id:uuid:NO:- inputs_hash:bytea:NO:- "+
+					"org_id:uuid:NO:- ran_at:timestamp with time zone:NO:clock_timestamp() unit:text:YES:-" {
+				t.Errorf("incident_origin_runs columns %q", got)
+			}
+			if got := cols("incident_origin_results", "onset"); got != "onset:timestamp with time zone:YES:-" {
+				t.Errorf("incident_origin_results.onset %q", got)
+			}
+			if got := storetest.QueryString(t, db.SuperURL, `SELECT string_agg(conname || ':' || convalidated::text, ' ' ORDER BY conname) FROM pg_constraint
+				WHERE conrelid = 'public.incident_origin_results'::regclass AND contype = 'c' AND conname LIKE '%unit%'`); got != "incident_origin_results_unit:false" {
+				t.Errorf("results unit constraints %q, want the NOT VALID one only", got)
+			}
+			if got := storetest.QueryString(t, db.SuperURL, `SELECT string_agg(privilege_type, ',' ORDER BY privilege_type) FROM information_schema.role_table_grants
+				WHERE grantee = 'pulsus_app' AND table_name = 'incident_origin_runs'`); got != "DELETE,INSERT,SELECT,UPDATE" {
+				t.Errorf("app grants %q", got)
+			}
+			if got := storetest.QueryString(t, db.SuperURL, `SELECT relrowsecurity::text || ' ' || relforcerowsecurity::text FROM pg_class
+				WHERE oid = 'public.incident_origin_runs'::regclass`); got != "true true" {
+				t.Errorf("row security %q", got)
+			}
+			orgA := uuid.MustParse(storetest.QueryString(t, db.SuperURL, "SELECT bootstrap_org_id::text FROM install_state"))
+			orgB := uuid.New()
+			storetest.Exec(t, db.SuperURL, "INSERT INTO orgs (id, slug, name) VALUES ($1, 'org-b', 'Org B')", orgB)
+			inc := uuid.New()
+			storetest.Exec(t, db.SuperURL, `INSERT INTO incidents (org_id, id, number, title, severity, status, opened_at, last_onset_at, last_activity_at)
+				VALUES ($1, $2, 1, 'i', 'SEV2', 'open', now(), now(), now())`, orgA, inc)
+			ins := `INSERT INTO incident_origin_runs (org_id, incident_id, inputs_hash, engine_version, degraded, unit, fencing)
+				VALUES ($1, $2, sha256('x'::bytea), 's1-v2', true, NULL, 1)`
+			if code := storetest.OrgExecCode(t, db.AppURL, orgB, ins, orgB, inc); code != "23503" {
+				t.Errorf("org B naming org A's incident: %q, want 23503", code)
+			}
+			if code := storetest.OrgExecCode(t, db.AppURL, orgB, ins, orgA, inc); code != "42501" {
+				t.Errorf("org B writing an org A row: %q, want 42501", code)
+			}
+			for name, x := range map[string]struct{ sql, code string }{
+				"short hash": {`INSERT INTO incident_origin_runs (org_id, incident_id, inputs_hash, engine_version, degraded, fencing)
+					VALUES ($1, $2, '\x01', 's1-v2', true, 1)`, "23514"},
+				"empty unit": {`INSERT INTO incident_origin_runs (org_id, incident_id, inputs_hash, engine_version, degraded, unit, fencing)
+					VALUES ($1, $2, sha256('x'::bytea), 's1-v2', true, '', 1)`, "23514"},
+				"a clear": {`INSERT INTO incident_origin_results (org_id, incident_id, unit, explained) VALUES ($1, $2, '', '{}')`, ""},
+				"a clear with an entity": {`INSERT INTO incident_origin_results (org_id, incident_id, unit, entity_key, explained)
+					VALUES ($1, $2, '', 'e1', '{}')`, "23514"},
+				"a clear explaining": {`INSERT INTO incident_origin_results (org_id, incident_id, unit, explained) VALUES ($1, $2, '', '{e1}')`, "23514"},
+			} {
+				if code := storetest.ExecCode(t, db.SuperURL, x.sql, orgA, inc); code != x.code {
+					t.Errorf("%s: %q, want %q", name, code, x.code)
+				}
+			}
+		})
+	}
+}

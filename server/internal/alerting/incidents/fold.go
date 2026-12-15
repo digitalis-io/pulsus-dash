@@ -46,7 +46,8 @@ const (
 	// Leave is an alert leaving its active state.
 	Leave
 	// Analysis is a stage-1 origin result for an incident (#693, ADR-0081): it sets the incident's
-	// origin and may merge the open incidents sharing its unit.
+	// origin and may merge the open incidents sharing its unit; a clear (Origin.Unit "", #706)
+	// removes the origin.
 	Analysis
 	// Enter is an alert entering Firing (or Pending at SEV1 or SEV2).
 	Enter
@@ -59,6 +60,11 @@ type Origin struct {
 	Unit, Entity string
 	Explained    []string
 	At           time.Time
+	// Onset is the origin episode's start, read from a stage-1 unit (#706, T15-004; zero: unknown,
+	// no age limit). Ended marks an origin whose episode is no longer live (the grouper checks it
+	// before each fold, ADR-0082). Neither is stored.
+	Onset time.Time
+	Ended bool
 }
 
 // Event is one fold input. A Delete names its rule only (Member.Rule); a Cut names nothing; an
@@ -478,7 +484,7 @@ func (f *folder) join(e Event) {
 			continue
 		}
 		within := !e.At.Before(c.OpenedAt.Add(-onsetWindow)) && !e.At.After(c.LastOnsetAt.Add(onsetWindow))
-		origin := c.Origin != nil && e.Entity != "" && slices.Contains(c.Origin.Explained, e.Entity)
+		origin := originHolds(c.Origin, e.At) && e.Entity != "" && slices.Contains(c.Origin.Explained, e.Entity)
 		sc := Score(origin, f.hops(e.Entity, entities(c)), within)
 		if sc < JoinScore {
 			continue
@@ -559,10 +565,11 @@ func frozen(c *Incident) bool {
 }
 
 // analysis applies a stage-1 result to its incident c (§4.2): ignored unless c is loaded, open and
-// not merged. c takes the origin and its members their roles; then the merge set E is c and every
-// other open incident whose origin has the same unit, less the frozen ones. When c stays in E and
-// E has two or more, the earliest of E in state order survives and the others merge into it, in
-// state order.
+// not merged. A clear (no unit, ADR-0082) removes c's origin and its members' roles and never
+// merges. Otherwise c takes the origin and its members their roles; then the merge set E is c and
+// every other open incident whose origin has the same unit, less the frozen ones. When c stays in
+// E and E has two or more, the earliest of E in state order survives and the others merge into
+// it, in state order.
 func (f *folder) analysis(e Event) {
 	if e.Origin == nil {
 		return
@@ -575,6 +582,11 @@ func (f *folder) analysis(e Event) {
 		}
 	}
 	if c == nil || c.Status != Open || c.MergedInto != nil {
+		return
+	}
+	if e.Origin.Unit == "" {
+		c.Origin, c.Dirty = nil, true
+		roles(c)
 		return
 	}
 	o := *e.Origin

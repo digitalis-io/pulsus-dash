@@ -87,7 +87,7 @@ func TestSchemaConventions(t *testing.T) {
 				"notify_integration_hosts", "notify_digests", "notify_digest_members", "alert_ack_seq", "alert_ack_log", "retention_policies", "retention_progress",
 				"org_sequences", "incidents", "incident_alerts", "incident_grouper_state", "incident_grouper_pending", "push_subscription_state",
 				"notification_templates",
-				"incident_routes", "incident_route_fallbacks", "incident_origin_results"} {
+				"incident_routes", "incident_route_fallbacks", "incident_origin_results", "incident_origin_runs"} {
 				if !seen[want] {
 					t.Errorf("table %s is missing", want)
 				}

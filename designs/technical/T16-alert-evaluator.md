@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.48-rc · 2026-12-15 |
+| **Version** | 1.49-rc · 2026-12-15 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
-| **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
+| **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
 
 ## 0. Applicability under ADR-0015 and ADR-0014 (2026-11-19)
@@ -168,14 +168,14 @@ SCN-007).
 | [ALR-102](../product/07-alerting.md#alr-102--rule-list-search-and-link-filters) | §5.3 list with `link` facets, the team, folder, kind and severity filters and the filter options route (#529); [T11](T11-postgres-schema.md) §4.6 `alert_rule_links`; the list's state, counts, last evaluation and `state` filter (#576 part A) | `itest:rule-list-filters`; `bench:inp-rooms` (Rules room) |
 | [ALR-103](../product/07-alerting.md#alr-103--rules-as-code-one-format-for-both) | §5.3 export and import; [T11](T11-postgres-schema.md) §4.9, T11-019 | `unit:rule-yaml-canonical`; `itest:rule-yaml-roundtrip` |
 | [ALR-104](../product/07-alerting.md#alr-104--permissions-to-create-edit-and-link-rules) | §8 T16-036, T16-023 | `itest:rule-link-rbac` |
-| [AI-001](../product/06-ai-copilot.md#ai-001--rca-triggers) | §4.6 one `incident.created` per incident triggers auto-RCA (co-satisfies with T15 (draft)) | `e2e:one-rca-per-incident` |
+| [AI-001](../product/06-ai-copilot.md#ai-001--rca-triggers) | §4.6 one `incident.created` per incident triggers auto-RCA (co-satisfies with [T15](T15-ai-rca-engine.md) §4.2); §4.6.2 the writer: the grouper's OnCommit and the sweep run [T15](T15-ai-rca-engine.md) stage 1 per new incident and on new evidence (#706) | `e2e:one-rca-per-incident`; `itest:rca-stage1` (#706) |
 | [AI-039](../product/06-ai-copilot.md#ai-039--incident-grouping) | §4.6 incident grouping; §4.6.1 the store and fold as built (#678); §4.6.2 origins, merges, roles and the topology seam as built (#693 part 1); §4.15 the incident rows as built (#695 part 1) | `e2e:one-page-per-incident`; `itest:incident-grouping`, `prop:incident-fold-batching` (#678); `itest:incident-feed`, `itest:incident-api` (#695); `itest:incident-grouping`'s `TestIncidentStoryboardGrouping` (the storyboard through the seams, #693) |
 | [IA-018](../product/02-information-architecture.md#ia-018--context-relevant-alert-count) | §4.15 `context_firing_count` (Context entity set + dependencies) | `e2e:context-alert-count` |
 | [ENT-002](../product/11-enterprise.md#ent-002--service-accounts) | §4.13 ack by service-account token audited as the SA | `itest:sa-token-ack` |
 | [ENT-017](../product/11-enterprise.md#ent-017--append-only-audit-log) | §4.13, §4.15 every ack, silence and callback action audited | `itest:audit-alert-actions` |
 | [ENT-029](../product/11-enterprise.md#ent-029--high-availability) | §4.2 one fenced leader lease ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)), takeover ≤ 20 s, T16-006, T16-037; §4.8 idempotent outbox and nflog, T16-013, T16-038, T16-040 ([ADR-0076](../adr/0076-notification-episodes-and-lineages.md)) | `chaos:leader-kill` (no missed interval, no duplicate page); `itest:alert-ha-failover`; `itest:dispatch-webhook`; `itest:lease-fencing`; `chaos:pg-failover`; `chaos:leader-paging` |
 | [PRF-041](../product/09-performance-contract.md#prf-041--push-handler-wall-time) | §4.10 PWA push payload pre-rendered as a binary envelope | `bench:push-handler` (with T20 (draft)) |
-| [SCN-006](../product/13-core-flow-storyboard.md#scn-006--one-incident-not-14-alerts) | §4.6 grouping before routing; §4.6.2 the origin term and merges behind their seams (#693); §4.8.1 one group per incident | `e2e:storyboard-f0` (INC-2041 with 14 alerts at 12:23:00; #693 part 2); `e2e:one-page-per-incident`; `itest:incident-grouping`'s `TestIncidentStoryboardGrouping` (seam acceptance, #693 part 1) |
+| [SCN-006](../product/13-core-flow-storyboard.md#scn-006--one-incident-not-14-alerts) | §4.6 grouping before routing; §4.6.2 the origin term and merges behind their seams (#693); §4.8.1 one group per incident | `e2e:storyboard-f0` (INC-2041 with 14 alerts at 12:23:00, production-wired; #720); `e2e:one-page-per-incident`; `itest:incident-grouping`'s `TestIncidentStoryboardGrouping` (seam acceptance, #693 part 1); `itest:rca-stage1`'s `TestStage1Storyboard` (real stage-1 results on a fixture graph, #706) |
 | [SCN-007](../product/13-core-flow-storyboard.md#scn-007--the-page-answers-how-bad-where-what-changed) | §4.8 page deadline, §4.11 default template | `e2e:storyboard-f0` (page ≤ 15 s after first firing) |
 | [SCN-011](../product/13-core-flow-storyboard.md#scn-011--sam-acks) | §4.15 ack fan-out | `e2e:ack-propagation` |
 
@@ -879,12 +879,13 @@ the Postgres time and runs the same recovery (conservative and time-independent)
 
 The grouper's side of the origin term, merges and roles, behind two seams
 ([ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md)): stage-1 **origin
-results** reach the fold as timed events, and a per-organisation **topology** answers the hops. No
-writer exists yet: T15 stage 1 writes results in #693 part 2 (with `e2e:storyboard-f0`), and the T12
-graph implements the topology in #693 part 3. One hop alone scores 0.31 < 0.45, so nothing changes a
-production decision before stage 1 writes an origin.
+results** reach the fold as timed events, and a per-organisation **topology** answers the hops. T15
+stage 1 writes the results (#706, the writer below), and the T12 graph implements the topology
+(#693 part 3, production wiring #720). One hop alone scores 0.31 < 0.45, so nothing changes a
+production decision before stage 1 writes an origin; the production-wired replay with
+`e2e:storyboard-f0` is #720.
 
-**Origin results.** T15 writes `incident_origin_results` (T11 §4.5) from any replica: incident,
+**Origin results.** T15 writes `incident_origin_results` (T11 §4.5) on the alerting leader (#706): incident,
 unit (1 to 200 characters), origin entity (optional, ≤ 256), explained entities (≤ 500, each 1 to
 256; `ValidateOrigin` sorts and deduplicates them). Each visit reads ≤ 1 000 results in id order
 and stamps a result never read before, once, at `StampAt = max(created_at, w + 1 µs, f)` over the
@@ -904,7 +905,7 @@ now", so merges are batch-independent (`prop:incident-fold-batching`).
 | Analysis for open c | c's origin (`origin_unit`, `origin_entity_key`, `origin_explained`, `origin_at`) is the result's, roles of c recomputed; the **merge set** E is c and every other open incident whose origin has the same unit, **then** less every incident with a sticky member or human-resolved. If c was removed or \|E\| < 2, no merge; else the earliest of E in state order (lowest number; new ones last) survives and every other one merges into it, in state order |
 | Merge s → t at the result's time | each member of s combined into t's copy (or s's copy when t has none): either copy active → active, no `left_at`, the earlier join, the later last Enter; both inactive → the earlier join, the later last Enter, the later leave. Then s's active members end at the time. t: the earlier opening, the later onset and activity, the higher severity, the result's origin, roles. s: resolved at the time, `merged_into` t, activity ≥ the time; its own origin, title and ack stay (the guard freezes the ack from the merge on). Path compression: every incident merged into s names t (in memory for the loaded ones, `RepointMerged` for the rest), so `merged_into` is always one hop to an unmerged incident |
 | Roles of c (after an Analysis, a merge, a join or a re-entry into c) | per member: `origin` when its entity is c's origin entity, `victim` when c's origin explains it, else `none` (also without an origin); a member row is written only when its role changes |
-| Join score | `origin` = c has an origin, the alert has an entity and c's origin explains it; `Score(origin, hops(e, entities(c)), within)`; ties as §4.6.1 |
+| Join score | `origin` = c has an origin, the alert has an entity and c's origin explains it, and (#706) the origin's episode is live and started at most an hour before the alert (the onset a stage-1 unit names; a unit without one has no age limit); `Score(origin, hops(e, entities(c)), within)`; ties as §4.6.1 |
 | Candidates of a join, a re-entry and a closed interval | never a merged incident; a moved member re-enters its copy in the survivor |
 | A later Analysis changes c's unit | roles recomputed; nobody leaves; merges with the new unit's holders; never splits |
 | Late Enter | may join an open incident by origin; never a resolved or merged one |
@@ -994,6 +995,28 @@ detail answers with `mergedInto` (§4.15); the feed sends a held incident that m
 **Roll.** A schema-34 binary on schema 35 never reads the results (they wait); its upserts list
 their columns, so roles and origins stay; its re-entry of a merged incident is dropped by the guard
 (the residual as #695's: the alert is in no incident until its next Enter).
+
+**The writer (#706, [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md)).**
+[T15](T15-ai-rca-engine.md) §4.2 stage 1 runs on the alerting leader. `Options.OnCommit(w, org,
+incidents)` is called after each **committed** visit (never a fenced or failed one) with the pass's
+writer and the incidents the visit changed that are open and not merged after it; `serve` wires it
+to the stage-1 runner's queue, and the runner's sweep is the leader pass's last step. Each run writes
+at most one result and its run record (`incident_origin_runs`, T11 §4.5) in the queuing term's
+fenced transaction, after the grouper's state row `FOR SHARE`, so a run and a visit never
+interleave.
+
+| Case | Grouper |
+|---|---|
+| A result due to fold that carries an `onset` (not a clear) | Checked first, in the visit's transaction (state row `FOR UPDATE`): an active member on its entity, anywhere in the organisation, whose instance is pending or firing with `active_at = onset`; none: the result is deleted, `dash_alerting_incident_origin_obsolete_total` counts it, it never merges. `Fold` stays pure |
+| A result without an `onset` (a test writer, #693) | Not checked |
+| A **clear** (unit `''`, no entity, nothing explained; `ValidateOrigin` admits it) | The incident's origin is removed (`origin_*` null), its roles recomputed (all `none`); never merges; ignored on a merged incident |
+| The evaluator changes the episode after the fold | The next touch or sweep writes a new result or a clear |
+| A merged incident | The (validated) merge stands, its clear is ignored; the sweep reconciles the survivor's own origin |
+| Recovery | Deletes the results and the run records in its transaction; the fresh incidents it opens are touched (OnCommit) and run |
+| An open incident's origin whose episode ended, its clear not folded yet; or an origin episode older than an hour | Each visit that folds checks every loaded open origin with `OriginEpisodeLive` (to the millisecond its unit names); an ended one, or one more than an hour older than the alert, scores no origin term (code review r1 #1). Roles and merges are unchanged until the clear |
+
+A schema-35 grouper on schema 36 deletes a clear as undecodable (`decode`) and folds a result
+without the onset check; this release's next run writes the clear again (ADR-0082 decision B).
 
 #### T16-042 — Merges keep the lowest number and never re-route
 **MUST** — An automatic merge MUST keep the lowest-numbered incident of its merge set as the
@@ -2688,6 +2711,7 @@ credentials.
 | 1.45-rc | 2026-12-14 | #709: §4.11 the notification preview as built (the worker's render in one read-only snapshot, past jobs for their own contact point, digests' recovered prefix or `as_sent`, withheld alerts, template errors without source, the 4 MiB payload and 16 MiB answer); §5.1 `POST …/alerting/preview` as built, the draft's members beside it as `backtest/context`; Satisfies ALR-013 adds `e2e:rule-notification-preview`, ALR-064 `itest:notification-preview-parity` |
 | 1.47-rc | 2026-12-14 | #693 part 1 ([ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), Proposed): new §4.6.2 (origins, merges, roles and topology hops as built: stage-1 results as timed Analysis events stamped at their first read, the origin term, merge sets less sticky and human-resolved incidents, the lowest number survives, combined members, path compression, roles, the write order, routing untouched, the topology seam and its metric, the reads, the roll); new T16-042 (merges keep the lowest number and never re-route); §4.6.1 the score's seams and the Analysis kind in the fold order; §4.15 `originEntity`, member `role`, `mergedInto`, merged incidents never listed; §3 AI-039 and SCN-006 add `TestIncidentStoryboardGrouping` |
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
+| 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
 | 1.46-rc | 2026-12-14 | #695 part 1: §4.15 incidents as built (`incidents.subscribe`, the paged snapshot, resolved rows only for held incidents, the list's filters on R, deltas, `incidents.counters`, the held set, rule notices, the alert row's `incident`; visibility from R and the derivation table; the interim care score; the detail's timeline; `origin_entity` waits for #693, `firstEntity` meanwhile); §4.6.1 the human resolve, the resolve guard, no re-entry of a human resolve, a reopen clears the ack; §5.1 the list, the detail, ack, unack and resolve; §3 ALR-042 and AI-039 add `itest:incident-feed` and `itest:incident-api` |
 
 **Changes versus the draft:**

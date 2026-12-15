@@ -17,6 +17,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval/evaltest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/feed/feedtest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/keyhash"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
@@ -37,6 +38,8 @@ type pipelineEnv struct {
 	rc  *notifytest.Receiver
 	// holdGrouper, when set, skips the incident grouper's passes while it returns true (#694).
 	holdGrouper func() bool
+	// sweepHook, when set, is stage 1's sweep hook (#706 r1 #2).
+	sweepHook func(ctx context.Context, org core.OrgID)
 }
 
 func newPipelineEnv(t *testing.T, c storetest.Cluster, extra string) *pipelineEnv {
@@ -60,7 +63,8 @@ func (p *pipelineEnv) serve(t *testing.T, src eval.QuerySource) *served {
 	s := &served{cancel: cancel, ready: make(chan string, 1), done: make(chan int, 1), stdout: &lockedBuffer{}, stderr: &lockedBuffer{}}
 	go func() {
 		s.done <- run(ctx, runEnv{Args: []string{"serve", "--api-only", "--config", p.cfg}, Environ: p.env, Stdout: s.stdout, Stderr: s.stderr,
-			Listener: ln, Ready: s.ready, QuerySource: src, HoldGrouper: p.holdGrouper})
+			Listener: ln, Ready: s.ready, QuerySource: src, HoldGrouper: p.holdGrouper,
+			RCASweepHook: p.sweepHook})
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -399,9 +403,9 @@ func (v *visits) count() int {
 	return len(v.seen)
 }
 
-// TestServeGroupsWithoutDelivery (#678, T16-006): with delivery off the leader still groups: a rule
-// firing on {entity_id: e1} opens incident 1 within L + 10 s of its transition, and no delivery
-// job is made.
+// TestServeGroupsWithoutDelivery (#678, T16-006, #706): with delivery off the leader still groups: a
+// rule firing on {entity_id: e1} opens incident 1 within L + 10 s of its transition, stage 1 sets
+// its origin within 10 s more, and no delivery job is made.
 func TestServeGroupsWithoutDelivery(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -425,6 +429,10 @@ func TestServeGroupsWithoutDelivery(t *testing.T) {
 			if late := now.Sub(fired); late > 2*time.Minute+10*time.Second+5*time.Second {
 				t.Errorf("incident 1 seen %v after its transition, want within L + 10 s", late)
 			}
+			// Stage 1 (#706, AI-001) runs on the new incident and the grouper folds its origin.
+			waitUntil(t, 10*time.Second, "incident 1's origin", func() bool {
+				return storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM incidents WHERE number = 1 AND origin_unit LIKE 'e2:e1@%'") == 1
+			})
 			if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM delivery_jobs"); n != 0 {
 				t.Errorf("%d delivery jobs with delivery off, want 0", n)
 			}

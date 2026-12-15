@@ -417,3 +417,91 @@ func TestGrouperReopenMergeClearsAck(t *testing.T) {
 		})
 	}
 }
+
+// TestGrouperOnCommit (#706 §4.1): a committed visit calls OnCommit with the pass's writer, the
+// organisation and the incidents it changed that are open and unmerged; a visit that changed none,
+// and a fenced pass, call nothing.
+func TestGrouperOnCommit(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newGEnv(t, c)
+			type call struct {
+				w   Writer
+				org core.OrgID
+				ids []uuid.UUID
+			}
+			var calls []call
+			g := e.grouperWith(t, Options{OnCommit: func(w Writer, org core.OrgID, ids []uuid.UUID) {
+				calls = append(calls, call{w, org, append([]uuid.UUID(nil), ids...)})
+			}})
+			a, b := e.rule(t, "a"), e.rule(t, "b")
+			e.emit(t, a, 1, "firing", T0, "e1")
+			e.work(t, g)
+			i1 := e.incident(t, 1)
+			if len(calls) != 1 || calls[0].w != Writer(e.w) || calls[0].org != e.org || len(calls[0].ids) != 1 || calls[0].ids[0] != i1 {
+				t.Fatalf("calls %+v, want one with the writer, the organisation and [INC-1]", calls)
+			}
+			e.clock.Set(e.clock.Now().Add(10 * time.Second))
+			e.work(t, g)
+			if len(calls) != 1 {
+				t.Errorf("a visit that changed nothing called OnCommit: %+v", calls[1:])
+			}
+			stale := e.w
+			e.w = &incidentstest.Writer{DB: e.db, F: incidentstest.Lease(t, e.tdb.SuperURL)}
+			e.emit(t, b, 1, "firing", T0, "e2")
+			e.clock.Set(e.clock.Now().Add(10 * time.Second)) // past the idle delay: the pass visits
+			if err := g.Pass(itestCtx(t), stale); !errors.Is(err, core.ErrFenced) {
+				t.Fatalf("fenced pass: %v", err)
+			}
+			if len(calls) != 1 {
+				t.Errorf("a fenced pass called OnCommit: %+v", calls[1:])
+			}
+		})
+	}
+}
+
+// TestGrouperOriginUnsupportedNoJoin (#706 code review r1 #1): an incident whose origin episode
+// ended (its clear not written or folded yet) takes no alert by its origin: B on an explained
+// entity opens its own incident.
+func TestGrouperOriginUnsupportedNoJoin(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		for _, ended := range []bool{false, true} {
+			name := c.Name + "/live"
+			if ended {
+				name = c.Name + "/ended"
+			}
+			t.Run(name, func(t *testing.T) {
+				e := newGEnv(t, c)
+				a, b := e.rule(t, "a"), e.rule(t, "b")
+				// A's episode starts at T0 + 123.456789 ms: the unit names it to the millisecond.
+				onset := T0.Add(123456789 * time.Nanosecond)
+				incidentstest.Instance(t, e.tdb.SuperURL, e.org, a, 1, "firing", "e1", onset)
+				e.emit(t, a, 1, "firing", onset, "e1")
+				g := e.grouper(t, 0)
+				e.clock.Set(at(3))
+				e.work(t, g)
+				i1 := e.incident(t, 1)
+				incidentstest.WriteOrigin(t, e.tdb.SuperURL, e.org, i1, "e2:e1@2026-12-01T10:00:00.123Z", "e1", []string{"e1", "e2"}, at(1))
+				e.work(t, g)
+				e.clock.Set(at(4))
+				e.work(t, g)
+				if got := e.q(t, "SELECT coalesce(origin_unit, 'null') FROM incidents WHERE id = $1", i1); got == "null" {
+					t.Fatal("INC-1 has no origin")
+				}
+				if ended {
+					incidentstest.Ended(t, e.tdb.SuperURL, e.org, a, 1, "nodata", at(4))
+				}
+				e.emit(t, b, 1, "firing", at(5), "e2")
+				e.clock.Set(at(8))
+				e.work(t, g)
+				want := i1.String()
+				if ended {
+					want = e.incident(t, 2).String()
+				}
+				if got := e.incidentOf(t, b, 1); got != want {
+					t.Errorf("A ended %v: B in %s, want %s", ended, got, want)
+				}
+			})
+		}
+	}
+}

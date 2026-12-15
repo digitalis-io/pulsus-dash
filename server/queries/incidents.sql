@@ -155,13 +155,16 @@ ON CONFLICT (org_id, incident_id, rule_id, labels_hash) DO UPDATE SET joined_at 
 -- Stage-1 origin results (#693, ADR-0081): written by T15 on any replica; read, stamped and
 -- deleted by the grouper in its fenced visit.
 
+-- InsertOriginResult writes a result (a clear: unit '', no entity, nothing explained); onset is the
+-- origin episode's start (#706, null: unchecked at fold), created_at the clock's (null: now).
 -- name: InsertOriginResult :one
-INSERT INTO incident_origin_results (org_id, incident_id, unit, entity_key, explained)
-VALUES (sqlc.arg(org_id), sqlc.arg(incident_id), sqlc.arg(unit), nullif(sqlc.arg(entity_key)::text, ''), sqlc.arg(explained)::text[])
+INSERT INTO incident_origin_results (org_id, incident_id, unit, entity_key, explained, onset, created_at)
+VALUES (sqlc.arg(org_id), sqlc.arg(incident_id), sqlc.arg(unit), nullif(sqlc.arg(entity_key)::text, ''), sqlc.arg(explained)::text[],
+  sqlc.narg(onset), coalesce(sqlc.narg(created_at)::timestamptz, clock_timestamp()))
 RETURNING id;
 
 -- name: OriginResults :many
-SELECT id, incident_id, unit, coalesce(entity_key, '')::text AS entity_key, explained, created_at, at FROM incident_origin_results
+SELECT id, incident_id, unit, coalesce(entity_key, '')::text AS entity_key, explained, created_at, at, onset FROM incident_origin_results
 WHERE org_id = sqlc.arg(org_id) ORDER BY id LIMIT sqlc.arg(lim)::int;
 
 -- StampOriginResults sets each result's event time once (an unstamped row only).

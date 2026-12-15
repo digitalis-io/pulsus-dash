@@ -169,3 +169,37 @@ func Transition(t testing.TB, superURL string, org core.OrgID, rule uuid.UUID, n
 		VALUES ($1, 13, $2, gen_random_uuid(), $3, 1, $4, $5, 'normal', $6, $2, 0, 0, 'SEV2', gen_random_uuid(), '{}', 1, 'ok')`,
 		uuid.UUID(org), at, rule, Hash(n), kind, to)
 }
+
+// Ended writes rule's series n as ended (superuser SQL): state (normal, nodata, …) since since, no
+// active episode (active_at null), as the evaluator leaves an instance whose episode ended.
+func Ended(t testing.TB, superURL string, org core.OrgID, rule uuid.UUID, n byte, state string, since time.Time) {
+	t.Helper()
+	storetest.Exec(t, superURL, `UPDATE alert_instances SET state = $4, state_since = $5, active_at = NULL WHERE org_id = $1 AND rule_id = $2
+		AND labels_hash = $3`, uuid.UUID(org), rule, Hash(n), state, since)
+}
+
+// Alert is one storyboard alert: its entity and its onset.
+type Alert struct {
+	Entity string
+	At     time.Time
+}
+
+// StoryboardAlerts is the INC-2041 storyboard's 14 alerts (SCN-006, AI-039) in onset order: psp-api
+// ×3 at 12:19:40, payments ×1 at 12:19:42 and ×3 from 12:21:05, checkout ×4 from 12:21:30 and
+// gateway ×3 from 12:22:10 (one second apart), on 2026-12-01 UTC. Its graph is the chain
+// gateway–checkout–payments–psp-api.
+func StoryboardAlerts() []Alert {
+	day := func(h, m, s int) time.Time { return time.Date(2026, 12, 1, h, m, s, 0, time.UTC) }
+	var out []Alert
+	add := func(entity string, n int, from time.Time, step time.Duration) {
+		for i := range n {
+			out = append(out, Alert{entity, from.Add(time.Duration(i) * step)})
+		}
+	}
+	add("psp-api", 3, day(12, 19, 40), 0)
+	add("payments", 1, day(12, 19, 42), 0)
+	add("payments", 3, day(12, 21, 5), time.Second)
+	add("checkout", 4, day(12, 21, 30), time.Second)
+	add("gateway", 3, day(12, 22, 10), time.Second)
+	return out
+}

@@ -16,6 +16,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
 	"github.com/digitalis-io/pulsus-dash/server/internal/config"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/lease"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 )
@@ -65,6 +66,9 @@ type runEnv struct {
 	// HoldGrouper, while it returns true, skips the incident grouper's leader passes (a stalled
 	// grouper, #694). Tests only; nil in production.
 	HoldGrouper func() bool
+	// RCASweepHook is stage 1's sweep hook (rca.Options.TestSweepHook): called with the sweep's
+	// context before each organisation's page. Tests only; nil in production.
+	RCASweepHook func(ctx context.Context, org core.OrgID)
 }
 
 // signalContext is cancelled by SIGINT or SIGTERM. The process exits when run returns, so the

@@ -47,6 +47,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webhook"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
+	"github.com/digitalis-io/pulsus-dash/server/internal/rca"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
 	"github.com/digitalis-io/pulsus-dash/server/internal/retention"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
@@ -582,6 +583,7 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 	work := e.LeaderWork
 	var c *leader.Candidate
 	var stopEval context.CancelFunc
+	var rcaEndTerm func()
 	source := e.QuerySource
 	if source == nil && work == nil {
 		// The PulsusDB source (#570) on the gateway's client: one set of lanes per process, the
@@ -611,11 +613,23 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 		// Postgres clock.
 		// The evaluator's frontier (#694): an event committed before it folds in the pass that
 		// commits it, without waiting for the watermark.
-		grp, err := incidents.New(incidents.Options{DB: db, Clock: l.Clock().Now, Logger: logger, Registerer: reg, Progress: evalProgress(ev)})
+		// T15 stage 1 (#706, ADR-0082): the grouper queues the incidents each committed visit changed,
+		// the leader's sweep the open ones, and the runner's workers (process lifetime) write their
+		// origin results fenced by the term that queued them. No graph yet (the T12 graph is #720):
+		// every run is degraded to the incident's own entities.
+		rc, err := rca.New(rca.Options{DB: db, Logger: logger, Registerer: reg, TestSweepHook: e.RCASweepHook})
 		if err != nil {
 			stopEval()
 			return nil, err
 		}
+		go rc.Run(evalCtx)
+		grp, err := incidents.New(incidents.Options{DB: db, Clock: l.Clock().Now, Logger: logger, Registerer: reg, Progress: evalProgress(ev),
+			OnCommit: rc.Enqueue})
+		if err != nil {
+			stopEval()
+			return nil, err
+		}
+		rcaEndTerm = rc.EndTerm
 		var dispWork, hbWork leader.WorkFunc
 		if disp != nil {
 			// The dispatcher (#601) after the grouper, on the lease's Postgres clock.
@@ -635,17 +649,22 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 				return grp.Work(ctx, w)
 			}
 		}
-		work = leaderWork(ev.Work, grpWork, dispWork, hbWork)
+		work = leaderWork(ev.Work, grpWork, dispWork, hbWork, rc.Work)
 	}
 	deps := leader.Deps{DB: db, Lease: l, Org: install.BootstrapOrg, Work: work, Self: self, Logger: logger,
 		SyncStandby: db.SyncStandby}
-	if disp != nil {
+	if disp != nil || rcaEndTerm != nil {
 		// A term that ends between passes zeroes the dispatcher's gauges (code review r1 #7) and the
-		// deployment heartbeat's.
+		// deployment heartbeat's, and drops stage 1's queue and runs (#706).
 		deps.OnTermEnd = func() {
-			disp.EndTerm()
-			if hb != nil {
-				hb.EndTerm()
+			if disp != nil {
+				disp.EndTerm()
+				if hb != nil {
+					hb.EndTerm()
+				}
+			}
+			if rcaEndTerm != nil {
+				rcaEndTerm()
 			}
 		}
 	}
@@ -882,11 +901,12 @@ func evalProgress(ev *eval.Evaluator) incidents.ProgressFunc {
 	}
 }
 
-// leaderWork is the alerting leader's pass: the evaluator, the incident grouper, the dispatcher
-// and the heartbeat's provisioning, in this order, the nil ones skipped (#678 §3.3).
-func leaderWork(ev, grp, disp, hb leader.WorkFunc) leader.WorkFunc {
+// leaderWork is the alerting leader's pass: the evaluator, the incident grouper, the dispatcher,
+// the heartbeat's provisioning and stage 1's sweep (#706), in this order, the nil ones skipped
+// (#678 §3.3).
+func leaderWork(ev, grp, disp, hb, rcaSweep leader.WorkFunc) leader.WorkFunc {
 	var fs []leader.WorkFunc
-	for _, f := range []leader.WorkFunc{ev, grp, disp, hb} {
+	for _, f := range []leader.WorkFunc{ev, grp, disp, hb, rcaSweep} {
 		if f != nil {
 			fs = append(fs, f)
 		}

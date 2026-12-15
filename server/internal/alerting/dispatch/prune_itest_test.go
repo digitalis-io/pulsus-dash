@@ -16,6 +16,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/incidents"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/incidents/incidentstest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/rca"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -292,6 +293,51 @@ func TestRecoveryDropsOriginResults(t *testing.T) {
 			}
 			if n := e.n(t, "SELECT count(*) FROM incidents WHERE origin_unit IS NOT NULL"); n != 0 {
 				t.Errorf("%d incidents with an origin, want none applied", n)
+			}
+		})
+	}
+}
+
+// TestRecoveryDropsOriginRuns (#706 §4.4): the recovery deletes the stage-1 results and the run
+// records in its transaction; the fresh incident it opens is queued, run and folded.
+func TestRecoveryDropsOriginRuns(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newGPEnv(t, c)
+			now := time.Now().Truncate(time.Millisecond)
+			t0 := now.Add(-time.Hour)
+			r, err := rca.New(rca.Options{DB: e.db, TestNow: e.gclock.Now, Logger: slog.New(slog.DiscardHandler), Registerer: prometheus.NewRegistry()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			g, err := incidents.New(incidents.Options{DB: e.db, Clock: e.gclock.Now, Logger: slog.New(slog.DiscardHandler),
+				Registerer: prometheus.NewRegistry(), TestDBNow: e.gclock.Now, OnCommit: r.Enqueue})
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.g = g
+			ra := e.rule(t, e.org, "a", nil)
+			incidentstest.Instance(t, e.tdb.SuperURL, e.org, ra, 1, "firing", "e1", t0)
+			e.emitAt(t, ra, 1, "firing", t0, "e1")
+			e.group(t, t0.Add(5*time.Minute))
+			if err := r.Drain(itestCtx(t)); err != nil {
+				t.Fatal(err)
+			}
+			if n := e.n(t, "SELECT (SELECT count(*) FROM incident_origin_results) * 10 + (SELECT count(*) FROM incident_origin_runs)"); n != 11 {
+				t.Fatalf("results*10 + runs = %d, want one of each", n)
+			}
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE incident_grouper_state SET failed_at = $2 WHERE org_id = $1", uuid.UUID(e.org), t0.Add(8*time.Minute))
+			e.group(t, now)
+			if n := e.n(t, "SELECT (SELECT count(*) FROM incident_origin_results) + (SELECT count(*) FROM incident_origin_runs)"); n != 0 {
+				t.Fatalf("%d result and run rows after the recovery, want none", n)
+			}
+			if err := r.Drain(itestCtx(t)); err != nil {
+				t.Fatal(err)
+			}
+			e.group(t, now.Add(3*time.Minute))
+			want := "e2:e1@" + t0.UTC().Format("2006-01-02T15:04:05.000Z")
+			if got := e.q("SELECT coalesce(origin_unit, 'null') FROM incidents WHERE number = 2"); got != want {
+				t.Errorf("the fresh incident's origin %s, want %s", got, want)
 			}
 		})
 	}

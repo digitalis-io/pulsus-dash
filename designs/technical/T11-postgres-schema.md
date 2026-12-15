@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.42-rc · 2026-12-14 |
+| **Version** | 1.43-rc · 2026-12-15 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -692,6 +692,33 @@ it never reads the results (they wait), its upserts list their columns (the role
 stay), and the guard keeps a merged incident resolved and merged against its re-entry; no Down
 section (T11-012; the reverse drops the table, the columns, the constraints and the index and
 restores migration 34's guard).
+
+*#706 (migration 36, [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md)),
+stage-1 run records and the clear ([T15](T15-ai-rca-engine.md) §4.2, [T16](T16-alert-evaluator.md) §4.6.2):*
+
+```sql
+CREATE TABLE incident_origin_runs (org_id uuid NOT NULL, incident_id uuid NOT NULL,   -- one row per incident
+  inputs_hash bytea NOT NULL CHECK (octet_length(inputs_hash) = 32),
+  engine_version text NOT NULL CHECK (char_length(engine_version) BETWEEN 1 AND 32),
+  degraded boolean NOT NULL,
+  unit text CHECK (char_length(unit) BETWEEN 1 AND 200),                              -- null: no candidate
+  fencing bigint NOT NULL,
+  ran_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (org_id, incident_id), FOREIGN KEY (org_id, incident_id) REFERENCES incidents (org_id, id));
+ALTER TABLE incident_origin_results ADD COLUMN onset timestamptz,                    -- the origin episode's start
+  DROP CONSTRAINT incident_origin_results_unit_check,
+  ADD CONSTRAINT incident_origin_results_unit CHECK (char_length(unit) <= 200
+    AND (unit <> '' OR (entity_key IS NULL AND cardinality(explained) = 0))) NOT VALID;  -- a clear: unit ''
+```
+
+Metadata and one new empty table: a nullable column and a `NOT VALID` constraint (validated by the
+next release, T11-013). The run records carry the RLS template; `pulsus_app` holds `SELECT,
+INSERT, UPDATE, DELETE` on them (the leader's stage-1 runner upserts one per run in its fenced
+transaction; the grouper's recovery deletes them all). A run record's composite foreign key keeps it
+in its incident's organisation. A schema-35 binary serves schema 36 (T11-015): it never reads the
+run records, deletes a clear as undecodable and folds a result without the onset check; this
+release's next run writes the clear again. No Down section (T11-012; the reverse drops the table and
+the column and restores migration 35's unit CHECK).
 
 ### 4.6 Alerting configuration and live state (store for [T16](T16-alert-evaluator.md))
 
@@ -2274,4 +2301,5 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.39-rc | 2026-12-14 | #628 (migration 32): §4.6 `notification_templates` as built (CHECKs on name and body, `id` new on each create, `bigint` version replacing `head_version int`), a mutable, audited row with its advisory library lock and the render's one-statement read; §4.1 the table leaves the `<kind>_versions` list |
 | 1.40-rc | 2026-12-14 | #694 (migration 33, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)): §4.5 `incident_grouper_state.frontier`, `incident_routes` and `incident_route_fallbacks` with their grants; §4.13.1 `incident_id` written once by the grouper, the app role's only UPDATE on `alert_transitions` (`UPDATE (incident_id)`) |
 | 1.42-rc | 2026-12-14 | #693 part 1 (migration 35, [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md)): §4.5 `incidents.merged_into` and the origin columns with their `NOT VALID` foreign key and CHECK, `incident_alerts.role`, the `incident_origin_results` table (RLS template, `SELECT, INSERT, DELETE` and `UPDATE (at)` for the app role), the resolve guard extended to merged incidents (re-pointing allowed, clearing never), the follow-up index `incidents_merged` |
+| 1.43-rc | 2026-12-15 | #706 (migration 36, [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md)): §4.5 the `incident_origin_runs` table (RLS template, `SELECT, INSERT, UPDATE, DELETE` for the app role, a composite foreign key to the incident), `incident_origin_results.onset` and the `NOT VALID` unit CHECK that admits a clear |
 | 1.41-rc | 2026-12-14 | #695 part 1 (migration 34): §4.5 `incidents.acked_at`, `acked_by`, `unacked_at`, `resolved_by`; the resolve guard on `incidents` and `incident_alerts`; the incident feed's NOTIFY triggers; the grouper's reopen clears the ack; the follow-up index `incident_alerts_member_active` |

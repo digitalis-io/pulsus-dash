@@ -227,9 +227,14 @@ func TestFoldLateEvent(t *testing.T) {
 // GraphHops over e1–e2–e3.
 func TestFoldBatching(t *testing.T) {
 	r := rand.New(rand.NewPCG(678, 0)) //nolint:gosec // a seeded property test, not a secret
-	opened, framed, merges := 0, 0, 0
+	opened, framed, merges, clears := 0, 0, 0, 0
 	for seq := range 300 {
 		evs, dels, res := genSequence(r)
+		for _, x := range res {
+			if x.Origin.Unit == "" {
+				clears++
+			}
+		}
 		got, gotStamps, lateSeen, early, stamped := foldBatched(r, evs, dels, res)
 		want, wantStamps := foldOnce(evs, dels, stamped)
 		opened += strings.Count(want, "#")
@@ -254,6 +259,9 @@ func TestFoldBatching(t *testing.T) {
 	if merges < 100 {
 		t.Errorf("%d merges over 300 sequences: the merge property is vacuous", merges)
 	}
+	if clears < 50 {
+		t.Errorf("%d clears over 300 sequences: the clear is vacuous", clears)
+	}
 }
 
 // stampText is a deterministic text of stamps, sorted.
@@ -277,8 +285,8 @@ var propGraph = GraphHops(chain("e1", "e2", "e3"))
 // genSequence is one random history: 6 rules × 3 hashes, each alert with a fixed entity of
 // {e1, e2, e3, ""}, random kinds and severities 0 to 6 min apart, some rule deletions, and 0 to 4
 // stage-1 results (created in the first 30 minutes, while the first incidents are likely open, for
-// the k-th incident created, k in 1..6, unit u1 or u2, explaining a subset of {e1, e2, e3}; At is
-// their creation, stamped later).
+// the k-th incident created, k in 1..6, unit u1 or u2, explaining a subset of {e1, e2, e3}, one in
+// five followed by a clear; At is their creation, stamped later).
 func genSequence(r *rand.Rand) ([]arrival, map[uuid.UUID]time.Time, []Event) {
 	ents := []string{"e1", "e2", "e3", ""}
 	entity := map[Member]string{}
@@ -325,6 +333,12 @@ func genSequence(r *rand.Rand) ([]arrival, map[uuid.UUID]time.Time, []Event) {
 		created := base.Add(time.Duration(r.Int64N(int64(3 * time.Minute))))
 		res = append(res, Event{ID: int64(1000 + i), Kind: Analysis, Incident: uuid.UUID{0xee, 15: byte(k)}, At: created, //nolint:gosec // k ≤ 6
 			Origin: &Origin{Unit: []string{"u1", "u2"}[r.IntN(2)], Entity: ents[r.IntN(len(ents))], Explained: ex}})
+		// One result in five is followed by a clear (#706, ADR-0082: no unit, entity or explained
+		// entity) for a random incident, up to 3 minutes later.
+		if r.IntN(5) == 0 {
+			res = append(res, Event{ID: int64(2000 + i), Kind: Analysis, Incident: uuid.UUID{0xee, 15: byte(1 + r.IntN(6))}, //nolint:gosec // ≤ 6
+				At: created.Add(time.Duration(r.Int64N(int64(3 * time.Minute)))), Origin: &Origin{}})
+		}
 	}
 	return out, dels, res
 }
@@ -685,6 +699,35 @@ func TestLessAnalysis(t *testing.T) {
 	}
 }
 
+// Code review r1 #1 (#706): the origin term holds only while the origin episode is at most an hour
+// old at the alert's time and still live: an incident kept active past the hour takes no alert by
+// its origin, nor does one whose origin episode ended before its clear folded.
+func TestFoldOriginJoinAgeAndLiveness(t *testing.T) {
+	for _, x := range []struct {
+		name  string
+		at    float64
+		ended bool
+		join  bool
+	}{{"within the hour", 50, false, true}, {"past the hour", 90, false, false}, {"episode ended", 50, true, false}} {
+		a, b, d := mem(1, 1), mem(2, 1), mem(3, 1)
+		// I1: A on e1 since T0 (the origin's episode), B on e9 keeping it active.
+		i1 := mk(1, map[Member]*MemberState{a: act("e1", at(0), at(0)), b: act("e9", at(x.at-5), at(x.at-5))})
+		i1.Origin = &Origin{Unit: "e2:e1@2026-12-01T10:00:00.000Z", Entity: "e1", Explained: []string{"e1", "e2"}, At: at(1), Onset: T0,
+			Ended: x.ended}
+		s := &State{Incidents: []*Incident{i1}}
+		Fold(s, []Event{enter(d, "e2", at(x.at))}, SameEntity, ids())
+		if got := of(t, s, d) == i1; got != x.join {
+			t.Errorf("%s: D joined I1 %v, want %v", x.name, got, x.join)
+		}
+	}
+	if on, ok := UnitOnset("e2:e1@2026-12-01T10:00:00.000Z"); !ok || !on.Equal(T0) {
+		t.Errorf("UnitOnset = %v %v, want T0", on, ok)
+	}
+	if _, ok := UnitOnset("psp-unit"); ok {
+		t.Error("UnitOnset read an onset from a unit without one")
+	}
+}
+
 // AI-039: an alert on an entity the origin explains joins by the origin term; others do not; an
 // incident past its activity window takes no join.
 func TestFoldOriginJoins(t *testing.T) {
@@ -763,6 +806,44 @@ func TestFoldOriginMerge(t *testing.T) {
 	}
 	if want := []Repoint{{i3.ID, i2.ID}, {i2.ID, i1.ID}}; !slices.Equal(s.Repoints, want) {
 		t.Errorf("repoints %v, want %v", s.Repoints, want)
+	}
+}
+
+// ADR-0082: a clear (no unit) removes the origin and the roles and never merges; a later result
+// with the unit the cleared incident had merges nothing into it.
+func TestFoldOriginClear(t *testing.T) {
+	if ex, err := ValidateOrigin("", "", nil); err != nil || len(ex) != 0 {
+		t.Fatalf("ValidateOrigin of a clear: %v %v, want accepted", ex, err)
+	}
+	if _, err := ValidateOrigin("", "e1", nil); err == nil {
+		t.Error("ValidateOrigin accepted a clear naming an entity")
+	}
+	if _, err := ValidateOrigin("", "", []string{"e1"}); err == nil {
+		t.Error("ValidateOrigin accepted a clear explaining an entity")
+	}
+	a, b := mem(1, 1), mem(2, 1)
+	i1 := withOrigin(mk(1, map[Member]*MemberState{a: act("e1", at(0), at(0))}), "u", "e1", "e1")
+	i1.Members[a].Role = RoleOrigin
+	i2 := mk(2, map[Member]*MemberState{b: act("e1", at(1), at(1))})
+	s := &State{Incidents: []*Incident{i1, i2}}
+	Fold(s, []Event{{ID: 1, Kind: Analysis, Incident: i1.ID, At: at(5), Origin: &Origin{}}, analysis(i2.ID, "u", "e1", []string{"e1"}, at(6))},
+		SameEntity, ids())
+	if i1.Origin != nil || !i1.Dirty || i1.Members[a].Role != RoleNone || !i1.Members[a].Dirty {
+		t.Errorf("I1 after the clear: origin %+v, dirty %v, A %+v; want no origin, A none", i1.Origin, i1.Dirty, i1.Members[a])
+	}
+	if i1.MergedInto != nil || i2.MergedInto != nil || i1.Status != Open || i2.Status != Open || len(s.Repoints) != 0 {
+		t.Errorf("a merge: I1 into %s, I2 into %s", mergedInto(i1), mergedInto(i2))
+	}
+	if i2.Origin == nil || i2.Origin.Unit != "u" || i2.Members[b].Role != RoleOrigin {
+		t.Errorf("I2 origin %+v, B %v; want u, origin", i2.Origin, i2.Members[b].Role)
+	}
+	// A clear on a merged incident is ignored.
+	i3 := withOrigin(mk(3, map[Member]*MemberState{mem(3, 1): gone("e3", at(0), at(0), at(1))}), "v", "e3")
+	i3.MergedInto = &i2.ID
+	s.Incidents = append(s.Incidents, i3)
+	Fold(s, []Event{{ID: 2, Kind: Analysis, Incident: i3.ID, At: at(7), Origin: &Origin{}}}, SameEntity, ids())
+	if i3.Origin == nil || i3.Origin.Unit != "v" {
+		t.Errorf("the clear of merged I3 applied: %+v", i3.Origin)
 	}
 }
 

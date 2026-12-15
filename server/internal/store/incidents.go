@@ -126,7 +126,8 @@ type IncidentMemberRow struct {
 }
 
 // OriginResult is a stage-1 origin result (incident_origin_results, ADR-0081): At is its event
-// time, nil until the grouper's first read stamps it.
+// time, nil until the grouper's first read stamps it; Onset its origin episode's start (#706,
+// ADR-0082; nil: not checked at fold); Unit "" a clear.
 type OriginResult struct {
 	ID        int64
 	Incident  uuid.UUID
@@ -135,6 +136,7 @@ type OriginResult struct {
 	Explained []string
 	CreatedAt time.Time
 	At        *time.Time
+	Onset     *time.Time
 }
 
 // IncidentFactMember is one member of an incident as the incident API reads it (#695): the
@@ -460,14 +462,17 @@ func (t *OrgTx) RepointMerged(ctx context.Context, from, into uuid.UUID) error {
 	return nil
 }
 
-// InsertOriginResult writes a stage-1 result for incident (T15, #693 part 2; the caller validates it
-// with incidents.ValidateOrigin) and returns its id; entity "" is none.
-func (t *OrgTx) InsertOriginResult(ctx context.Context, incident uuid.UUID, unit, entity string, explained []string) (int64, error) {
+// InsertOriginResult writes a stage-1 result for incident (T15, #706; the caller validates it with
+// incidents.ValidateOrigin) and returns its id: unit "" is a clear (no entity, nothing explained),
+// entity "" none, onset the origin episode's start (nil: not checked at fold), createdAt its
+// creation (nil: the Postgres clock).
+func (t *OrgTx) InsertOriginResult(ctx context.Context, incident uuid.UUID, unit, entity string, explained []string, onset,
+	createdAt *time.Time) (int64, error) {
 	if explained == nil {
 		explained = []string{}
 	}
 	id, err := t.q.InsertOriginResult(ctx, dbgen.InsertOriginResultParams{OrgID: pgUUID(t.org), IncidentID: pgUUID(incident), Unit: unit,
-		EntityKey: entity, Explained: explained})
+		EntityKey: entity, Explained: explained, Onset: nullStamp(onset), CreatedAt: nullStamp(createdAt)})
 	if err != nil {
 		return 0, fmt.Errorf("store: insert origin result: %w", err)
 	}
@@ -483,7 +488,7 @@ func (t *OrgTx) OriginResults(ctx context.Context, limit int) ([]OriginResult, e
 	out := make([]OriginResult, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, OriginResult{ID: r.ID, Incident: uuid.UUID(r.IncidentID.Bytes), Unit: r.Unit, Entity: r.EntityKey, Explained: r.Explained,
-			CreatedAt: r.CreatedAt.Time, At: stampPtr(r.At)})
+			CreatedAt: r.CreatedAt.Time, At: stampPtr(r.At), Onset: stampPtr(r.Onset)})
 	}
 	return out, nil
 }

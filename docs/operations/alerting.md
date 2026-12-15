@@ -452,7 +452,16 @@ every replica reports the same values whatever its own clock; alert on `max`.
 The incident grouper registers two counters on every replica (only the leader's move):
 `dash_alerting_incidents_opened_total` (incidents opened) and
 `dash_alerting_incident_grouper_failed_total{reason}` (`decode`: an outbox event body skipped;
-`tx`: an organisation visit rolled back and retried next pass).
+`tx`: an organisation visit rolled back and retried next pass), and
+`dash_alerting_incident_origin_obsolete_total` (stage-1 results discarded at fold, #706).
+
+RCA stage 1 ([RCA stage 1](../server/rca-stage1.md), #706) registers on every replica (only the
+leader's move): `dash_rca_stage1_runs_total{outcome}` (`written`, `cleared`, `no_candidate`,
+`unchanged`, `stale`, `not_open`, `timeout`, `fenced`, `ambiguous`, `error`),
+`dash_rca_stage1_duration_seconds` (histogram, 0.01 s to 8 s), `dash_rca_stage1_dropped_total`
+(jobs not queued, the queue full) and `dash_rca_stage1_graph_unavailable_total` (runs whose graph
+failed; none until a graph is wired, #720) and `dash_rca_stage1_sweep_cut_total` (sweeps stopped by
+their 2 s budget per pass and resumed on the next one).
 
 ### Delivery and dispatch
 
@@ -1036,13 +1045,24 @@ failing.
   backtest then answers `available: false` for windows starting before `gap_until` and normally
   after it. Nothing needs doing; find out why the grouper stopped (no leader for days, a visit
   failing every pass).
-- **Origins and merges (#693).** Nothing writes origin results in this release (T15 stage 1 is
-  #693 part 2), and no topology is wired (part 3), so grouping is by the same entity only. Once
-  results arrive, each is stamped at its first read and folded about one evaluator pass later; the
-  folded ones are deleted, so `incident_origin_results` stays small. A result outside its bounds is
-  deleted with `alerting_incident_grouper_decode` (`origin_result`) and `{reason="decode"}`. A
-  merge resolves the merged incident (`merged_into` names its survivor), pages nobody and never
-  re-places a group. A recovery deletes every result.
+- **Origins and merges (#693, #706).** [RCA stage 1](../server/rca-stage1.md) runs on the leader
+  for every new incident, on new evidence and on a 30 s sweep of the open ones, and writes origin
+  results; no topology or graph is wired yet (#720), so origins and merges are by the same entity's
+  current episode. Each result is stamped at its first read and folded about one evaluator pass
+  later; the folded ones are deleted, so `incident_origin_results` stays small. A result outside its
+  bounds is deleted with `alerting_incident_grouper_decode` (`origin_result`) and
+  `{reason="decode"}`; one whose origin episode ended before the fold is deleted as obsolete
+  (`dash_alerting_incident_origin_obsolete_total`; a few are normal when alerts flap). A merge
+  resolves the merged incident (`merged_into` names its survivor), pages nobody and never re-places
+  a group. A recovery deletes every result and every run record.
+- **Stage 1 runs.** `dash_rca_stage1_runs_total{outcome}`: `unchanged` dominates while nothing
+  changes; `written` and `cleared` follow new incidents and ended episodes. Look into a sustained
+  rate of `timeout` (the database is slow or a run record is locked; `rca_stage1_failed` names the
+  incident), `error` (`rca_stage1_failed` with the error), `ambiguous` (a commit whose answer was
+  lost; the next run reconciles it) or `dash_rca_stage1_dropped_total` (more than 4 096 incidents
+  queued; the sweep queues them again). A steady rise of `dash_rca_stage1_sweep_cut_total` means the
+  sweep's reads are slow (look at the database); the leader pass is not held. `fenced` and `stale` are expected around a takeover and
+  busy incidents. Nothing needs restarting: every incident is run again by the next touch or sweep.
 - **Topology unavailable.** Once a topology is wired,
   `dash_alerting_incident_topology_unavailable_total` counts the visits whose organisation graph
   failed, with `alerting_incident_topology_unavailable` (warn: `org`, `error`): those visits score
@@ -1052,6 +1072,8 @@ To look at it, as in [looking at the tables](#looking-at-the-tables):
 
 ```sql
 SELECT after_id, watermark, frontier, failed_at, gap_until, updated_at FROM incident_grouper_state;
+SELECT i.number, r.unit, r.degraded, r.engine_version, r.fencing, r.ran_at FROM incident_origin_runs r
+  JOIN incidents i ON i.org_id = r.org_id AND i.id = r.incident_id ORDER BY r.ran_at DESC LIMIT 20;
 SELECT count(*) FROM incident_grouper_pending;
 SELECT number, status, severity, opened_at, resolved_at FROM incidents ORDER BY number DESC LIMIT 20;
 SELECT number, status, merged_into, origin_unit, origin_at FROM incidents WHERE origin_unit IS NOT NULL
@@ -1327,6 +1349,17 @@ stays open:
 SELECT pid, state, xact_start, left(query, 120) AS query FROM pg_stat_activity
 WHERE datname = current_database() AND xact_start < now() - interval '10 seconds' ORDER BY xact_start;
 ```
+
+## Upgrading to schema 36
+
+Migration 36 (#706) adds one new, empty table (`incident_origin_runs`), the nullable column
+`incident_origin_results.onset` and a `NOT VALID` CHECK replacing the results' unit CHECK, under a
+5 s lock timeout. Run `pulsus-dash migrate` with the new binary, then roll the replicas. A
+schema-35 replica serves normally (`TestStage1ClearOldBinary`, `make itest-old-binary`). While a
+schema-35 replica leads, stage 1 does not run; it deletes a clear written by this release as
+undecodable (`dash_alerting_incident_grouper_failed_total{reason="decode"}` moves once) and folds a
+result without checking its onset. Once a new replica leads, the next run of each incident repairs
+it (the clear is written again). Nothing needs doing.
 
 ## Upgrading to schema 33
 
