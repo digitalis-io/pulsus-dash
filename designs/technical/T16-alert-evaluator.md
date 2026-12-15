@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.47-rc · 2026-12-14 |
+| **Version** | 1.48-rc · 2026-12-15 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -931,6 +931,61 @@ folds; nil (as `serve` wires it) is `SameEntity`. `GraphHops(g)` over an `incide
 same entity, else a breadth-first search ≤ 3 hops; -1 beyond, for no entity, or past 10 000
 visited entities. A topology error scores `SameEntity` for the visit, counts
 `dash_alerting_incident_topology_unavailable_total` and logs a warning; the visit commits.
+
+**As built (#707 part 1): the topology cache.** `TopologyCache` is the seam's implementation for
+the leader; it is **not wired in `serve`** (`Options.Topology` stays nil) until its loader over the
+T12 tables exists (#707 part 2: #720, after #383, #326, #335, #331). Part 2 sets
+`Topology: cache.Topology` and runs `cache.Run` beside the grouper.
+
+- *Snapshot.* A `GraphLoader` returns `GraphData` (edges between entity keys, aliases from a
+  non-canonical `entity_id` to its canonical key, `AsOf`). `BuildSnapshot` makes an immutable CSR:
+  keys interned in byte order, both directions, self-loops, empty keys and duplicates dropped,
+  sorted neighbours; `ErrGraphTooLarge` over 3 000 000 edges (checked first); `ctx.Err()` at the start of
+  each phase, every 65 536 steps of each pass (rows over 65 536 entries radix sorted with checks in
+  their passes) and before returning; only the key sort over strings cannot stop part-way (≈ 0.3 s
+  for 1.3M keys), and `JobTimeout + Grace` abandonment bounds an overrun. `Snapshot.Hops()` equals `GraphHops` after canonicalising both
+  sides: the **ball** of e is the first `MaxVisited` (10 000) keys `GraphHops`' search discovers
+  (neighbours ascending), each within `MaxHops` (3); the answer is the least hop of the candidate's
+  keys in it, else -1. Balls are memoised per visit up to 1 000 000 entries. An empty snapshot is
+  exactly `SameEntity`.
+- *Answers.* `Topology(ctx, org)` takes a mutex only, never reads and never waits on a load. No
+  entry, no finished load, or only failed loads: `ErrTopologyLoad` (the entry is created and `Run`
+  woken). Otherwise the answer (a snapshot, or `none` when the loader returned `ErrNoGraph`:
+  `SameEntity`, not an outage) with `freshAt` = min(`AsOf`, the job's start) (`none`: the start);
+  older than `Stale` (5 min) it is `ErrTopologyStale`. Only `ok` and `none` loads replace an
+  answer, so a failing organisation expires to `SameEntity` plus the #693 metric; the graph is
+  never wrong, only absent.
+- *Scheduling.* `Run`: one dispatcher (every 1 s, on a wake and at every job's end) and at most
+  `Workers` (4) jobs, one per organisation. A dispatch abandons the jobs started more than
+  `JobTimeout` (20 s, load and build under one deadline) + `Grace` (5 s) ago, keeping the
+  organisation **stuck** (never re-dispatched, even after an idle eviction) until the goroutine
+  exits and discarding its result; drops the entries not asked for `Idle` (10 min); and starts the
+  due organisations (no job, not stuck, never loaded or `Refresh` since the last **start**) in
+  order of due time (never loaded: the first ask, fixed), ties in arrival order. A result returned past `JobTimeout` is an
+  error and keeps the answer. EST-046's 60 s is the nominal **start** cadence, not a completion bound; a job
+  longer than `Refresh` is followed at the next dispatch after it ends. On stop, `Run` waits at
+  most `Grace` and closes: later results are discarded.
+- *Capacity and bounds.* Σ healthy (load + build) + Σ failing (`JobTimeout + Grace` + 1 s tick)
+  ≤ 0.8 × `Refresh` × `Workers` (192 worker-seconds). Tiers: **Standard**, ≤ 48 organisations (≤ 2
+  timing out), ≤ 250 000 edges, load ≤ 2 s, build ≤ 1 s: queue wait ≤ 46.75 s, completion gap
+  ≤ 111 s, worst age ≤ 171 s; **Large estate**, ≤ 8 organisations (≤ 1 timing out), ≤ 3M edges,
+  load and build ≤ 8 s each: queue wait ≤ 30.5 s, gap ≤ 108 s, worst age ≤ 168 s. The gap is
+  `Refresh` + Q + (Dmax − Dmin) + 1 s; the age adds Dmax and the 60 s `AsOf` lag the loader
+  contract allows. Inside a tier a healthy organisation never expires (`Stale` 300 s); beyond one,
+  answers expire and `refresh_lag_seconds` shows it.
+- *Loader contract* ([T12](T12-entity-catalogue.md) §5.4): read only `org`; return within 1 s of
+  ctx's cancellation or deadline; `AsOf` at most 60 s before the read, advancing on every
+  completed refresh of the source.
+- *Metrics and logs.* `dash_alerting_incident_topology_loads_total{result}` (`ok`, `none`,
+  `error`, `too_large`, pre-created), `…_topology_edges` (edges held; a replaced or dropped
+  snapshot subtracts its own), `…_topology_abandoned_total`, `…_topology_refresh_lag_seconds`
+  (the oldest answer's age at each dispatch); `alerting_incident_topology_load_failed` (warn:
+  `org`, `result`; never the loader's error text, T12-018).
+- *Leader only* (T16-006): followers never ask, so they hold nothing; a former leader's entries
+  drop after `Idle`. Old and new snapshots coexist during at most `Workers` jobs.
+- Gates: `TestCache*` and `TestSnapshot*` (units, `TestCacheRefreshCadence` checks the tiers'
+  bounds under a fake clock), `itest:incident-grouping`'s `TestGrouperTopologyCacheJoins` and
+  `TestGrouperTopologyCacheUnavailable`, and `bench:incident-topology-estate` (T05 §7.1).
 
 **Reads.** The incident lists (open, resolved, all; the feed's snapshot and rule notices) and the
 backtest's history leave merged incidents out; the survivor spans the union. A merged incident's
@@ -2632,6 +2687,7 @@ credentials.
 | 1.44-rc | 2026-12-14 | #694 ([ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)): §4.6.1 the evaluator's frontier and floor, the frontier in Settle and the deletions, written organisations first, the stamps and the instance mapping with the recovery's; new §4.8.1 (routing by incident as built: `["@incident"]`, the keys, the bounded ingest gate, placement with `incident_routes` and rule fallbacks, the id-only payload, the new-route default, the simulator; `owner_of_origin` to #703; no stage-1 hold); §3 ALR-074 adds `itest:incident-routing`, SCN-006 `e2e:one-page-per-incident` |
 | 1.45-rc | 2026-12-14 | #709: §4.11 the notification preview as built (the worker's render in one read-only snapshot, past jobs for their own contact point, digests' recovered prefix or `as_sent`, withheld alerts, template errors without source, the 4 MiB payload and 16 MiB answer); §5.1 `POST …/alerting/preview` as built, the draft's members beside it as `backtest/context`; Satisfies ALR-013 adds `e2e:rule-notification-preview`, ALR-064 `itest:notification-preview-parity` |
 | 1.47-rc | 2026-12-14 | #693 part 1 ([ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), Proposed): new §4.6.2 (origins, merges, roles and topology hops as built: stage-1 results as timed Analysis events stamped at their first read, the origin term, merge sets less sticky and human-resolved incidents, the lowest number survives, combined members, path compression, roles, the write order, routing untouched, the topology seam and its metric, the reads, the roll); new T16-042 (merges keep the lowest number and never re-route); §4.6.1 the score's seams and the Analysis kind in the fold order; §4.15 `originEntity`, member `role`, `mergedInto`, merged incidents never listed; §3 AI-039 and SCN-006 add `TestIncidentStoryboardGrouping` |
+| 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.46-rc | 2026-12-14 | #695 part 1: §4.15 incidents as built (`incidents.subscribe`, the paged snapshot, resolved rows only for held incidents, the list's filters on R, deltas, `incidents.counters`, the held set, rule notices, the alert row's `incident`; visibility from R and the derivation table; the interim care score; the detail's timeline; `origin_entity` waits for #693, `firstEntity` meanwhile); §4.6.1 the human resolve, the resolve guard, no re-entry of a human resolve, a reopen clears the ack; §5.1 the list, the detail, ack, unack and resolve; §3 ALR-042 and AI-039 add `itest:incident-feed` and `itest:incident-api` |
 
 **Changes versus the draft:**

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.2-rc · 2026-11-25 |
+| **Version** | 1.3-rc · 2026-12-15 |
 | **Milestone** | M-UI2 (catalogue, schema, R3 fallback) → M-UI3 (graph diffs, change feed, health, classes, Kubernetes model, three clouds) → M-UI5 (connectors, network inventory, devices, further clouds) → M-UI6 (remaining clouds, reachability, facilities) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (supersedes ADR-0001 for the server), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T12-entity-catalogue.md (not tracked) |
@@ -852,7 +852,7 @@ state, headline bindings); R8 / TraceQL metrics and LogQL `query_range` (fallbac
 | T10 (draft) | `CompiledScope::matches(&Entity)`, `HiddenPolicy` per org | T10 owns scope compilation |
 | T13 (draft) | Entity ids as pyramid keys; anomaly profile encoding | |
 | T15 (draft) | `Catalogue`, `ChangeFeed`, `Health`; onset ranking; control plane as candidate origin (INF-021) | T15 refits weights |
-| [T16](T16-alert-evaluator.md) | `view` + `selector_for`; ownership; freshness; workload → pods; `catalogue.diff` bus topic | |
+| [T16](T16-alert-evaluator.md) | `view` + `selector_for`; ownership; freshness; workload → pods; `catalogue.diff` bus topic; the grouper's topology: `incidents.GraphLoader` (T16 §4.6.2), implemented in #707 part 2 (#720) | `LoadGraph(ctx, org)` returns the organisation's dependency ∪ runs-on edges (both directions are taken) between canonical `EntityId` strings, the aliases from other `entity_id` values to their `EntityId`, and `AsOf`, the catalogue's last completed refresh of the organisation: it advances on every refresh and is at most 60 s before the read; it reads only `org` under RLS (T11-003), returns within 1 s of ctx's cancellation or deadline, and its errors reach no response or log (T12-018). EST-046's 60 s is the nominal start cadence of these loads; T16 §4.6.2 bounds their completion per tier |
 | [T18](T18-security.md) | Connector credentials, webhook secrets (T18-029), egress (T18-021) | |
 | [T05](T05-testing-and-performance.md) | New gates (§10); mixed-estate fixture in `pulsus-synth` | T05 owns the catalogue |
 
@@ -998,3 +998,4 @@ Packs ship with the binary; a pack update is a patch release.
 | 1.0-rc | 2026-11-18 | Promoted from draft; extended for [16 Infrastructure model](../product/16-infrastructure-model.md): class taxonomy, mapping packs and org overrides, cloud hierarchy and metric joins, Kubernetes model from both cluster-state sources, read-only connectors with network inventory and flows, on-prem devices, shape columns for T02. Aligned with ADR-0012 (no PulsusDB writes), T06 leases and T11 DDL |
 | 1.1-rc | 2026-11-19 | [ADR-0015](../adr/0015-go-bff.md): new §0; the catalogue, change feed and health are Go packages; class and shape tables are one data file generated into Go and Rust; connectors use the Go SDKs |
 | 1.2-rc | 2026-11-25 | #181 ([T24](T24-geo-schematic-and-widget-panels.md) part B2): T12-010 gains the canonical form (the `canon` bytes, XXH3-128 big-endian as a lower-case UUID, also the `entityRef`), canonicalisation against the §4.2 kind table, the stored canonical map and the vectors; a re-identified id matches nothing. T12-018 gains a note: it applies to structured entity data, and free text in a visible record (annotation text and tags, log lines) is not parsed for entity names |
+| 1.3-rc | 2026-12-15 | #707 part 1: §5.4 the [T16] row adds the `incidents.GraphLoader` contract (dependency ∪ runs-on in both directions, aliases to `EntityId`, `AsOf` advancing on every refresh and at most 60 s old, only the organisation under RLS, within 1 s of cancellation), implemented in #707 part 2; EST-046's 60 s is the nominal start cadence, its completion bounded per tier in T16 §4.6.2 |

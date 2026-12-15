@@ -20,7 +20,7 @@ SQUAWK_SHA256 := a61661808119a82515565503111099b070c869f73698f61cb1785de5d0c8b11
 	engine-wasm-st engine-wasm-probe e2e-build-probe e2e-build-release client-dev \
 	engine-gpu-smoke engine-bench \
 	go-licenses no-pulsusdb-host geo-test geo-data geo-check dev-env dev-db dev-migrate dev-up dev-down dev-reset itest-local itest-old-binary dev-smoke \
-	itest-local-selftest bench-bff bench-alert-feed cpu-instr cpu-instr-update release schema-sql schema-sql-check image alert-core-ref
+	itest-local-selftest bench-bff bench-alert-feed bench-incident-topology cpu-instr cpu-instr-update release schema-sql schema-sql-check image alert-core-ref
 
 # Dev stack (dev/compose.yaml, docs/development/dev-stack.md). COMPOSE may be any Docker Compose v2
 # compatible command. DEV_ENV_FILE is untracked: it holds the local settings and the PulsusDB URL.
@@ -323,6 +323,13 @@ dev-smoke:
 bench-alert-feed:
 	@test -n "$${DASH_ITEST_PG_URLS:-}" || { echo "DASH_ITEST_PG_URLS is not set"; exit 1; }
 	ALERT_FEED_BENCH=enforce CGO_ENABLED=1 go -C server test -tags itest -count=1 -run '^TestFeedSnapshot100k$$' -v ./internal/alerting/feed/
+
+# bench:incident-topology-estate (#707, T05 §7.1): the topology snapshot of seed 707's estate
+# (1.3M keys, 2.2M edges) builds in ≤ 8 s, 250 000 edges in ≤ 1 s, holds ≤ 400 MB of heap, answers
+# Topology at p99 ≤ 1 ms and one visit's 20 000 hop calls in ≤ 300 ms (median of 3). No -race and
+# no database; a blocking local gate for changes to the topology cache.
+bench-incident-topology:
+	TOPOLOGY_BENCH=enforce go -C server test -count=1 -run '^TestTopologyEstateBudget$$' -v ./internal/alerting/incidents/
 
 # The BFF budgets (plan #62 §8.1, T05-006). bench-bff runs the two time budgets: under
 # REFERENCE_LAB=1 they fail over their thresholds, elsewhere they skip (reference lab only).

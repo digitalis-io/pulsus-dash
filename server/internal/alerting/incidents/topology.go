@@ -8,10 +8,10 @@ import (
 )
 
 const (
-	// maxHops is the farthest hop the topology term scores (T16 §4.6).
-	maxHops = 3
-	// maxVisited bounds a hop search: past it, the entities are too far apart to score.
-	maxVisited = 10000
+	// MaxHops is the farthest hop the topology term scores (T16 §4.6).
+	MaxHops = 3
+	// MaxVisited bounds a hop search: past it, the entities are too far apart to score.
+	MaxVisited = 10000
 )
 
 // Graph is the topology seam's graph (#693, T16 §4.6): the entity keys (entity_id label values)
@@ -38,7 +38,7 @@ func GraphHops(g Graph) Hops {
 		}
 		seen := map[string]bool{e: true}
 		frontier := []string{e}
-		for hop := 1; hop <= maxHops && len(frontier) > 0; hop++ {
+		for hop := 1; hop <= MaxHops && len(frontier) > 0; hop++ {
 			var next []string
 			for _, x := range frontier {
 				for _, y := range g.Neighbours(x) {
@@ -49,7 +49,7 @@ func GraphHops(g Graph) Hops {
 						return hop
 					}
 					seen[y] = true
-					if len(seen) > maxVisited {
+					if len(seen) > MaxVisited {
 						return -1
 					}
 					next = append(next, y)
