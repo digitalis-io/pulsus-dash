@@ -330,7 +330,9 @@ Inside a tier a healthy organisation's answer never expires. Beyond one, answers
 **Leader memory.** Only the leader asks, so only the leader holds snapshots; a former leader's
 entries drop after `Idle`. A 2.2M-edge estate's snapshot plus its loaded data takes about 200 MB
 (`bench:incident-topology-estate` bounds it at 400 MB); while an organisation reloads, its old and
-new snapshots coexist, for at most `Workers` organisations at once.
+new snapshots coexist, for at most `Workers` organisations at once. A visit's `Hops` closure adds
+4 bytes of scratch per key of the organisation's graph (about 5 MB for that estate) on its first
+hop search, plus its memo.
 
 ## One visit
 
