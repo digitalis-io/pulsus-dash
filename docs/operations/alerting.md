@@ -460,7 +460,8 @@ leader's move): `dash_rca_stage1_runs_total{outcome}` (`written`, `cleared`, `no
 `unchanged`, `stale`, `not_open`, `timeout`, `fenced`, `ambiguous`, `error`),
 `dash_rca_stage1_duration_seconds` (histogram, 0.01 s to 8 s), `dash_rca_stage1_dropped_total`
 (jobs not queued, the queue full) and `dash_rca_stage1_graph_unavailable_total` (runs whose graph
-failed; none until a graph is wired, #720).
+failed; none until a graph is wired, #720) and `dash_rca_stage1_sweep_cut_total` (sweeps stopped by
+their 2 s budget per pass and resumed on the next one).
 
 ### Delivery and dispatch
 
@@ -1059,7 +1060,8 @@ failing.
   rate of `timeout` (the database is slow or a run record is locked; `rca_stage1_failed` names the
   incident), `error` (`rca_stage1_failed` with the error), `ambiguous` (a commit whose answer was
   lost; the next run reconciles it) or `dash_rca_stage1_dropped_total` (more than 4 096 incidents
-  queued; the sweep queues them again). `fenced` and `stale` are expected around a takeover and
+  queued; the sweep queues them again). A steady rise of `dash_rca_stage1_sweep_cut_total` means the
+  sweep's reads are slow (look at the database); the leader pass is not held. `fenced` and `stale` are expected around a takeover and
   busy incidents. Nothing needs restarting: every incident is run again by the next touch or sweep.
 - **Topology unavailable.** Once a topology is wired,
   `dash_alerting_incident_topology_unavailable_total` counts the visits whose organisation graph

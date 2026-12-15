@@ -190,7 +190,11 @@ the explained entities and admits a clear). A result is an **event**, not a stat
    the folded ones, counted in `dash_alerting_incident_origin_obsolete_total`, logged at debug
    (`alerting_incident_origin_obsolete`) and never applied or merged on. A result without an
    `onset` (the test writer `incidentstest.WriteOrigin`) is not checked; `Fold` stays pure.
-8. **The clear.** A clear removes the incident's origin (`origin_*` null) and sets every member's
+8. **The origin term's limits (#706).** Before each fold the grouper checks every loaded open
+   incident's origin whose unit names an onset with the same query (to the millisecond): an origin
+   whose episode ended (its clear not folded yet), or one more than an hour older than the entering
+   alert, scores no origin term. A unit without an onset (the test writer) has no such limit.
+9. **The clear.** A clear removes the incident's origin (`origin_*` null) and sets every member's
    role to `none`; it never merges. A clear for a merged incident is ignored.
 
 ### OnCommit (#706)

@@ -91,8 +91,12 @@ fold ([T16](T16-alert-evaluator.md) §4.6.2).
 
 **Triggers.** The grouper's `OnCommit` after each committed visit (the incidents it changed, open
 and unmerged) and the leader's sweep (every 30 s, per organisation, a page of 200 open incidents
-after a cursor). A bounded queue (4 096) deduplicates by incident; four workers run one job per
-incident at a time.
+after a cursor). The sweep runs under a 2 s budget per pass (the organisation list, pool waits and
+pages); a sweep the budget cut resumes with the organisations it did not page on the next pass and
+is counted (`dash_rca_stage1_sweep_cut_total`), so it never holds the leader pass or the lease's
+progress. A bounded queue (4 096) deduplicates by incident; four workers run one job per incident
+at a time. The grouper scores the origin term only while the origin's episode is live and at most
+an hour old (T16 §4.6.2).
 
 #### T15-001 — Stage 1 is deterministic on its inputs
 **MUST** — Stage 1 MUST rank the same candidates for the same inputs, whatever their order, and
@@ -160,6 +164,7 @@ runner is leader-only and needs no user permission (it reads alert state, not te
 | Term change | `fenced`; the new term's sweep runs it |
 | COMMIT outcome unknown | `ambiguous`; the next run reconciles (T15-005) |
 | Full queue | `dash_rca_stage1_dropped_total`; the sweep queues it again |
+| A slow or blocked sweep | Cut at 2 s per pass, resumed on the next pass; `dash_rca_stage1_sweep_cut_total` |
 | A schema-35 leader during the roll | Deletes clears as undecodable and skips the onset check; this release's next run writes the clear again |
 
 ## 10. Testing

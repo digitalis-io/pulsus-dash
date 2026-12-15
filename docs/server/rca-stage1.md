@@ -79,6 +79,8 @@ not see it.
 
 The grouper checks every result again at fold. A result whose origin episode ended in the meantime
 is discarded as **obsolete** (decision A, [incident grouping](incidents.md#origin-results-adr-0081)).
+An applied origin scores the join's origin term only while its episode is live and started at most
+an hour before the alert; the episode is compared to the millisecond its unit names.
 A lost or ambiguous write, a clear deleted by a previous release, or a result folded late is
 repaired by the next run: `unchanged` needs the applied origin to match.
 
@@ -91,7 +93,7 @@ pairs) and the onsets (by key, milliseconds).
 | Trigger | What |
 |---|---|
 | The grouper's `OnCommit` | After each committed visit: the incidents it changed that are open and not merged, with the pass's writer (new incidents, joins, leaves, re-entries, folded results) |
-| The sweep (`Runner.Work`) | The leader pass's last step, at most every 30 s: per organisation, the next 200 open, unmerged incidents after a cursor (by number). The cursor moves to the last one queued; a full queue stops the page there; a short page queued whole wraps to 0. The cursors reset at a term's start |
+| The sweep (`Runner.Work`) | The leader pass's last step, at most every 30 s: per organisation, the next 200 open, unmerged incidents after a cursor (by number). The cursor moves to the last one queued; a full queue stops the page there; a short page queued whole wraps to 0. The cursors reset at a term's start. A sweep has 2 s per pass (`SweepBudget`) for the organisation list, pool waits and pages: when it runs out the sweep stops, counts `dash_rca_stage1_sweep_cut_total`, logs `rca_stage1_sweep_cut` (info), and the next pass resumes with the organisations not paged yet, so a slow database never holds the leader pass or its lease |
 | `stale` | The job is queued again |
 
 The queue holds at most 4 096 jobs and keeps one per incident. A full queue drops the rest and
@@ -105,7 +107,7 @@ cursors and cancels the runs in flight. A job queued by an older term is dropped
 Nothing to configure. `rca.Options` fixes Workers 4, Queue 4 096, Sweep 30 s and Page 200, and
 `Graph` nil (no graph until #720). The constants are in `internal/rca/stage1.go`: `MaxDepth` 4,
 `MaxScope` 500, `MaxVisited` 10 000, `OnsetSlack` 30 s, `TimeScale` 60 s, `Before` 60 min,
-`After` 5 min, `Budget` 5 s, `WriteFrom` 3 s, `EngineVersion` `s1-v2`.
+`After` 5 min, `Budget` 5 s, `WriteFrom` 3 s, `SweepBudget` 2 s, `EngineVersion` `s1-v2`.
 
 ## Tables
 
@@ -125,12 +127,14 @@ Nothing to configure. `rca.Options` fixes Workers 4, Queue 4 096, Sweep 30 s and
 | `dash_rca_stage1_duration_seconds` | histogram | run durations, buckets from 0.01 s to 8 s |
 | `dash_rca_stage1_dropped_total` | counter | jobs not queued because the queue was full |
 | `dash_rca_stage1_graph_unavailable_total` | counter | runs whose graph failed (they ran degraded) |
+| `dash_rca_stage1_sweep_cut_total` | counter | sweeps stopped by their 2 s budget (resumed on the next pass) |
 | `dash_alerting_incident_origin_obsolete_total` | counter | results the grouper discarded at fold ([incident grouping](incidents.md#metrics-and-logs)) |
 
 Logs: `rca_stage1_failed` (warn: `org`, `incident`, `outcome` (`timeout`, `ambiguous` or
 `error`), `duration_ms`, `error`), `rca_stage1_ran` (debug: `org`, `incident`, `outcome`,
 `duration_ms`, `unit`), `rca_stage1_graph_unavailable` (warn: `org`, `error`) and
-`rca_stage1_sweep_failed` (warn: `stage`, `org`, `error`).
+`rca_stage1_sweep_failed` (warn: `stage`, `org`, `error`) and `rca_stage1_sweep_cut` (info: `stage`,
+`org`, `budget_ms`).
 
 ## Limits
 
@@ -161,10 +165,10 @@ Unit (`make test`): `TestScope`, `TestRankStoryboard`, `TestRankOnsetSlack`,
 `TestStage1SameEntityMerge`, `TestStage1OldEpisodeNoMerge`, `TestStage1NotOpen`,
 `TestUnchangedNeedsUnit`, `TestStage1StaleSnapshot`, `TestFoldValidatesOrigin`,
 `TestPendingThenNoCandidate`, `TestClearRacesMerge`, `TestStage1StaleInputs`, `TestStage1Clear`,
-`TestStage1Takeover`, `TestStage1Deadline`, `TestStage1Sweep` and `TestStage1Storyboard` (SCN-006 at
+`TestStage1Takeover`, `TestStage1Deadline`, `TestStage1Sweep`, `TestStage1SweepBudget` (a sweep blocked on a lock or the pool returns within 2 s and resumes) and `TestStage1Storyboard` (SCN-006 at
 the seam: the storyboard's 14 alerts on a fixture graph end as INC-1 with three incidents merged
 into it, 14 active alerts, 3 origin and 11 victim roles); `TestMigration36`,
 `TestSchemaConventions` and `TestRLSCrossOrg` (`internal/store`); `TestRecoveryDropsOriginRuns`
 (`internal/alerting/dispatch`); `TestGrouperOnCommit` (`itest:incident-grouping`);
 `TestServeGroupsWithoutDelivery` (stage 1 sets the origin in `serve`); and
-`TestStage1ClearOldBinary` (`make itest-old-binary`).
+`TestServeSweepBlockedKeepsLease` (a sweep blocked on every page keeps the lease renewed and the passes going); `TestFoldOriginJoinAgeAndLiveness` and `TestGrouperOriginUnsupportedNoJoin` (the origin term); and `TestStage1ClearOldBinary` (`make itest-old-binary`).
