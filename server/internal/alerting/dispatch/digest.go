@@ -124,7 +124,7 @@ func (f *flusher) coalesce(rt route, idx int, key [32]byte, n *notify.Notificati
 		}
 	}
 	jk := notify.JobKey(key[:], idx)
-	seq, err := tx.AddDigestMember(ctx, dg.ID, jk[:], payload, f.now)
+	seq, err := tx.AddDigestMemberOf(ctx, dg.ID, jk[:], payload, f.now, f.lin)
 	if err != nil || seq == 0 {
 		return err
 	}

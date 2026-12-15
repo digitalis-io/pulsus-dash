@@ -1490,7 +1490,7 @@ func TestOwnerOfOriginFailover(t *testing.T) {
 			o.pass(t, d2, w2)
 			o.at(73 * time.Second)
 			o.pass(t, d2, w2)
-			if got := reasons(o.nflog(t, o.org), true); got != "first,reset,first" {
+			if got := sortedReasons(o.nflog(t, o.org)); got != "first,first,reset" {
 				t.Errorf("nflog %s, want first, reset, first", got)
 			}
 			if got := o.lineages(t); got != "cp-a:true:true cp-b:false:false" {

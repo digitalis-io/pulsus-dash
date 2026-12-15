@@ -149,6 +149,12 @@ type Dispatcher struct {
 	// holdFrom is, per organisation whose ingest waits for the incident grouper, the visibility of
 	// the first event held (#694: dash_alerting_incident_route_hold_seconds).
 	holdFrom map[core.OrgID]time.Time
+	// owners calls the ownership seam (#703; nil when Options.Owners is unset); views are this
+	// pass's ownership views, read once per organisation; ownerOrgs the organisations whose routed
+	// version has an owner-of-origin node, as last seen.
+	owners    *ownerCaller
+	views     map[core.OrgID]passView
+	ownerOrgs map[core.OrgID]bool
 
 	hooks hooks
 }
@@ -251,11 +257,15 @@ func New(o Options) (*Dispatcher, error) {
 	if err != nil {
 		return nil, fmt.Errorf("dispatch: metrics: %w", err)
 	}
-	return &Dispatcher{o: o, log: logger, m: m, noReceiver: map[core.OrgID]time.Time{}, batch: map[core.OrgID]int{}, stalled: map[groupRef]bool{},
+	d := &Dispatcher{o: o, log: logger, m: m, noReceiver: map[core.OrgID]time.Time{}, batch: map[core.OrgID]int{}, stalled: map[groupRef]bool{},
 		stallCursor: map[core.OrgID][32]byte{}, stallTries: map[groupRef]int{},
 		pruneBatch: pruneBatch, cuts: map[core.OrgID]*cut{}, pendingSince: map[core.OrgID]time.Time{}, cache: policy.NewCache(),
 		termStamped: map[core.OrgID]bool{}, stampedAt: map[core.OrgID]time.Time{}, hb: core.NewHeartbeatBudget(o.DeliveryPoll),
-		holdFrom: map[core.OrgID]time.Time{}}, nil
+		holdFrom: map[core.OrgID]time.Time{}, views: map[core.OrgID]passView{}, ownerOrgs: map[core.OrgID]bool{}}
+	if o.Owners != nil {
+		d.owners = newOwnerCaller(o.Owners, m, OwnerTimeout)
+	}
+	return d, nil
 }
 
 // writer is the term's fenced writer (*leader.Writer; the itests' own).
@@ -285,6 +295,7 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 		d.fence = f
 	}
 	start := time.Now()
+	d.beginPass()
 	d.activate(ctx)
 	orgs, err := d.orgList(ctx)
 	if err != nil {
@@ -552,6 +563,9 @@ func (d *Dispatcher) stampProgress(ctx context.Context, w writer, order []core.O
 	}
 	return nil
 }
+
+// beginPass starts a pass: the ownership views are read afresh (#703).
+func (d *Dispatcher) beginPass() { d.views = map[core.OrgID]passView{} }
 
 // stop ends the term's state on a fenced or ended term and returns err.
 func (d *Dispatcher) stop(err error) error {

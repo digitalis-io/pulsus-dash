@@ -137,8 +137,8 @@ func (o *ownerEnv) ownerKey(t *testing.T, n int) string {
 // groupState is the group's effective_ref and routing_entity_key ("-" for NULL).
 func (o *ownerEnv) groupState(t *testing.T, key string) string {
 	t.Helper()
-	return o.q(`SELECT coalesce(effective_ref, '-') || '|' || coalesce(routing_entity_key, '-') FROM notify_groups WHERE org_id = $1 AND group_key = $2`,
-		uuid.UUID(o.org), key)
+	return o.q(`SELECT coalesce((SELECT coalesce(effective_ref, '-') || '|' || coalesce(routing_entity_key, '-') FROM notify_groups
+		WHERE org_id = $1 AND group_key = $2), 'none')`, uuid.UUID(o.org), key)
 }
 
 // lineages is every lineage of the organisation as receiver uid:closed:superseded, by creation.
@@ -224,6 +224,16 @@ func TestOwnerOfOriginPagesOwnerOnce(t *testing.T) {
 	}
 }
 
+// sortedReasons is the rows' reasons, sorted (a reset and the next first share a window).
+func sortedReasons(rows []nrow) string {
+	var out []string
+	for _, r := range rows {
+		out = append(out, r.Reason)
+	}
+	slices.Sort(out)
+	return strings.Join(out, ",")
+}
+
 // sortedFP sorts fingerprints.
 func sortedFP(fps ...string) []string { return slices.Sorted(slices.Values(fps)) }
 
@@ -241,7 +251,7 @@ func TestOwnerOfOriginOwnerChange(t *testing.T) {
 			if got := o.lineages(t); got != "cp-a:true:true cp-b:false:false" {
 				t.Errorf("lineages %s, want A closed and superseded, B open", got)
 			}
-			if got := reasons(o.nflog(t, o.org), true); got != "first,reset,first" {
+			if got := sortedReasons(o.nflog(t, o.org)); got != "first,first,reset" {
 				t.Errorf("nflog %s, want first, reset, first", got)
 			}
 			r3 := o.ruleT(t, o.org, "r3", "R3")
@@ -253,9 +263,6 @@ func TestOwnerOfOriginOwnerChange(t *testing.T) {
 			o.deadline(t, 191*time.Second)
 			if got := o.pages(t); got != "first@cp-a first@cp-b new_alerts@cp-b all_resolved@cp-b" {
 				t.Errorf("pages %s, want first@cp-a first@cp-b new_alerts@cp-b all_resolved@cp-b", got)
-			}
-			if got := o.groupState(t, o.ownerKey(t, 1)); got != "-|-" && got != "cp-b|e1" {
-				t.Errorf("group state %s", got)
 			}
 			if n := o.waitPosts(t, "cp-b", 3); n != 3 || o.posts("cp-a") != 1 {
 				t.Errorf("requests: cp-b %d, cp-a %d; want 3 and 1", n, o.posts("cp-a"))

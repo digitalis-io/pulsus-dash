@@ -197,7 +197,10 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	hostLimits := hostLimitsOf(cfg)
 	disp, err := dispatch.New(dispatch.Options{DB: db, Clock: pgClock.Now, PublicURL: cfg.Server.PublicURL,
 		JobLifetime: time.Duration(cfg.Alerting.Delivery.JobLifetime), Timing: dispatch.DefaultTiming, HostLimits: hostLimits, Logger: logger,
-		Registerer: reg, DeliveryPoll: time.Duration(cfg.Alerting.Delivery.Poll)})
+		Registerer: reg, DeliveryPoll: time.Duration(cfg.Alerting.Delivery.Poll),
+		// The ownership seam of owner-of-origin routing (#703) is wired by part 2 (#723): until then
+		// an owner-of-origin group pages its route's receiver.
+		Owners: nil})
 	if err != nil {
 		return fail(e, exitRuntime, err.Error())
 	}

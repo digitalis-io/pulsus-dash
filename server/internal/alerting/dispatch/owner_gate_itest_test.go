@@ -289,7 +289,7 @@ func TestGateExpiredAndLiveClaims(t *testing.T) {
 			release := g.hold("/cp-a")
 			defer release()
 			o.gateWorker(t, func(p notify.HookPoint, info *notify.HookInfo) bool {
-				return !(p == notify.HookAfterMark && info.Job == j1 && info.Attempt == 1)
+				return p != notify.HookAfterMark || info.Job != j1 || info.Attempt != 1
 			}, nil)
 			waitGate(t, "j1 marked and j2's request held", func() bool {
 				return o.n(t, "SELECT count(*) FROM notification_deliveries WHERE job_id = $1 AND status = 'in_flight'", j1) == 1 && g.count("/cp-a") == 1
@@ -653,6 +653,9 @@ func TestDigestAppendAfterSupersede(t *testing.T) {
 			dg := o.digestOf(t, job(1), job(2), job(3))
 			lineage := uuid.MustParse(o.q("SELECT lineage_id::text FROM delivery_jobs WHERE id = $1", job(1)))
 			if err := o.db.Tx(itestCtx(t), o.org, func(ctx context.Context, tx *store.OrgTx) error {
+				if err := tx.MarkDispatcher(ctx); err != nil {
+					return err
+				}
 				return tx.SupersedeLineage(ctx, lineage, o.clock.Now())
 			}); err != nil {
 				t.Fatal(err)
@@ -790,8 +793,8 @@ func TestGateFreezeConcurrent(t *testing.T) {
 						THEN integrations || '[{"uid":"x1","kind":"webhook","disabled":true,"settings":{}}]'::jsonb ELSE integrations - 1 END
 						WHERE uid = $1 AND org_id = $2 RETURNING 'ok'`, owner, uuid.UUID(o.org))
 				}
-				seed(round)
-				// The open digests holding an owner member fall due; their jobs are this round's.
+				// The open digests holding an owner member fall due; their jobs are this round's. Every
+				// contact point then has an open digest again, so the deadline's first coalesces.
 				rows, err := o.super.Rows(`UPDATE notify_digests d SET due_at = '2000-01-01' WHERE d.org_id = $1 AND d.state = 'open'
 					AND EXISTS (SELECT 1 FROM notify_digest_members m WHERE m.org_id = d.org_id AND m.digest_id = d.id AND m.lineage_id IS NOT NULL)
 					RETURNING d.job_id::text`, uuid.UUID(o.org))
@@ -800,20 +803,39 @@ func TestGateFreezeConcurrent(t *testing.T) {
 				}
 				o.at(11*time.Second + time.Duration(round)*time.Minute)
 				ctx := itestCtx(t)
-				if err := o.d.flushDigests(ctx, o.w, []core.OrgID{o.org}, time.Now().Add(10*time.Second)); err != nil {
-					t.Fatalf("round %d: flush digests: %v", round, err)
+				o.d.beginPass()
+				o.d.ownerView(ctx, o.org)
+				// The digests' flush and the deadline run together; the worker freezes each digest
+				// job as soon as its flush commits.
+				var wg sync.WaitGroup
+				var flushErr, deadlineErr error
+				wg.Add(2)
+				go func() {
+					defer wg.Done()
+					flushErr = o.d.flushDigests(ctx, o.w, []core.OrgID{o.org}, time.Now().Add(10*time.Second))
+				}()
+				go func() {
+					defer wg.Done()
+					_, deadlineErr = o.d.flush(ctx, o.w, o.org, gh)
+				}()
+				wg.Wait()
+				if flushErr != nil {
+					t.Fatalf("round %d: flush digests: %v", round, flushErr)
 				}
-				if _, err := o.d.flush(ctx, o.w, o.org, gh); err != nil {
+				if deadlineErr != nil {
 					failed++
-					t.Errorf("round %d: deadline: %v", round, err)
+					t.Errorf("round %d: deadline: %v", round, deadlineErr)
 				}
+				seed(round)
 				for _, r := range rows {
 					jd := uuid.MustParse(r[0])
 					raced++
-					o.waitJob(t, jd)
 					members := 0
-					if n := o.digestPayload(t, jd); n.Digest != nil {
-						members = len(n.Digest.Members)
+					// A job superseded whole keeps its payload as enqueued: none of it was kept.
+					if st := o.waitJob(t, jd); !strings.HasPrefix(st, "expired|"+supersededText) {
+						if n := o.digestPayload(t, jd); n.Digest != nil {
+							members = len(n.Digest.Members)
+						}
 					}
 					coalesced := o.n(t, "SELECT count(*) FROM notification_deliveries WHERE job_id = $1 AND status = 'coalesced'", jd)
 					sup := o.supersededRows(t, jd)
