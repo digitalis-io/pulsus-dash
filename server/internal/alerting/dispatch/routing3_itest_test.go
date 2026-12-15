@@ -284,6 +284,30 @@ func TestSimulatorParity(t *testing.T) {
 					}
 				}
 			}
+
+			// (d) An owner-of-origin route (#703) with the ownership seam unset: the fallback pages, as
+			// the simulator's receiver says, in the incident key its owner placeholder stands for.
+			org = e.newOrg(t, "sim-d")
+			e.cp(t, org, "fallback", false)
+			o := e.ruleT(t, org, "u-o", "O")
+			ig := e.incGrouper(t, w)
+			td := t0.Add(10 * time.Hour)
+			e.clock.Set(td)
+			e.route(t, d, w, org, `{"receiver":"fallback","groupBy":["@incident"],"ownerOfOrigin":true,"routes":[]}`)
+			e.fireI(t, org, o, 1, "firing", td, "e1")
+			e.clock.Set(td.Add(time.Second))
+			e.group(t, ig, w)
+			e.passTimes(t, d, w, td, time.Second, 11*time.Second)
+			sim, err = e.pol.Simulate(ctx, rcOf(org), policy.SimRequest{Labels: routingLabels(map[string]string{"entity_id": "e1"}, o, "O")})
+			if err != nil || len(sim.Matches) != 1 {
+				t.Fatalf("(d) simulate = %+v, %v", sim, err)
+			}
+			m := sim.Matches[0]
+			js = e.sent(t, org)
+			if len(js) != 1 || !m.OwnerOfOrigin || m.Receiver.UID == nil || *m.Receiver.UID != js[0].CP || m.GroupKey == nil ||
+				!strings.HasPrefix(js[0].N.GroupKey, *m.GroupKey+"=") {
+				t.Errorf("(d) simulated %+v (key %v), sent %s %v", m, m.GroupKey, summary(js), js)
+			}
 		})
 	}
 }

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.43-rc · 2026-12-15 |
+| **Version** | 1.44-rc · 2026-12-15 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -1132,6 +1132,29 @@ overrides takes it shared. The render reads the contact point and the library in
 (`contact_points LEFT JOIN notification_templates` on the organisation, when the contact point
 has overrides). A schema-31 binary never reads the table; an override calling a library entry
 falls back to the default there (`template_fallback` `exec`). The reverse drops the table.
+
+**#703 owner-of-origin routing** (migration 37,
+[ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md)):
+`notify_groups.effective_ref text` (an owner group's recorded contact point uid) and
+`routing_entity_key text` (the entity fixed at its first page, `''` none); `nflog_lineages.superseded_at
+timestamptz` (set only by an owner change, in the deadline's fenced transaction);
+`delivery_jobs.lineage_id uuid`, `gate_due_at timestamptz`, `gate_expires_at timestamptz` and
+`notify_digest_members.lineage_id uuid`, null on every row but owner work. The trigger
+`delivery_jobs_gate_owner` (`pulsus_gate_owner_job()`, `BEFORE INSERT OR UPDATE`, as the invoker)
+keeps every gated row (a `lineage_id` or `gate_due_at`; on INSERT also a digest job whose digest has
+an owner member) at `due_at` 'infinity' with `send_at` and `digest_due_at` NULL, any finite due
+written by any binary moved into `gate_due_at` (the earliest); on INSERT `gate_expires_at` is the
+finite `expires_at`, else `now()` + `digest_lifetime`. A schema-37 claim has a third branch on
+`gate_due_at` and caps `expires_at` at `gate_expires_at`; retries and holds of a gated row move
+`gate_due_at`. `pulsus_contact_in_use` (migration 17) also refuses a contact point named by an owner
+group (`receiver_ref = '@owner:' || uid`); `pulsus_integration_outcome` (migration 19) records no
+outcome for a job expired `superseded: receiver changed`. The retention keeps a superseded lineage
+while an unfinished job or a digest member names it. Follow-up indexes, built concurrently by
+`migrate`: `delivery_jobs_gate_due (org_id, gate_due_at)` and `delivery_jobs_lineage (org_id,
+lineage_id)` on unfinished rows, `notify_digest_members_lineage (org_id, lineage_id)`. A schema-36
+binary serves schema 37 and never claims owner work; a schema-35 binary refuses it (serve and
+migrate). Metadata, one trigger and two functions replaced (T11-012); no Down section (the reverse
+drops the trigger, its function and the columns and restores the two functions).
 
 **#524 Part A subset** (migration 8): `alert_rules`, `alert_rule_versions` and `alert_rule_links`
 as above, with `bigint` versions and ETags, `alert_rules.deleted_at` (§4.0 soft delete; versions
@@ -2302,4 +2325,5 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.40-rc | 2026-12-14 | #694 (migration 33, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)): §4.5 `incident_grouper_state.frontier`, `incident_routes` and `incident_route_fallbacks` with their grants; §4.13.1 `incident_id` written once by the grouper, the app role's only UPDATE on `alert_transitions` (`UPDATE (incident_id)`) |
 | 1.42-rc | 2026-12-14 | #693 part 1 (migration 35, [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md)): §4.5 `incidents.merged_into` and the origin columns with their `NOT VALID` foreign key and CHECK, `incident_alerts.role`, the `incident_origin_results` table (RLS template, `SELECT, INSERT, DELETE` and `UPDATE (at)` for the app role), the resolve guard extended to merged incidents (re-pointing allowed, clearing never), the follow-up index `incidents_merged` |
 | 1.43-rc | 2026-12-15 | #706 (migration 36, [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md)): §4.5 the `incident_origin_runs` table (RLS template, `SELECT, INSERT, UPDATE, DELETE` for the app role, a composite foreign key to the incident), `incident_origin_results.onset` and the `NOT VALID` unit CHECK that admits a clear |
+| 1.44-rc | 2026-12-15 | #703 part 1 (migration 37, [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md)): §4.6 the owner groups' `effective_ref` and `routing_entity_key`, `nflog_lineages.superseded_at`, the gated rows' `lineage_id`, `gate_due_at` and `gate_expires_at`, the members' `lineage_id`, the roll-barrier trigger, the in-use check of `@owner:` groups, no outcome for a superseded job, the retention of a superseded lineage, three follow-up indexes |
 | 1.41-rc | 2026-12-14 | #695 part 1 (migration 34): §4.5 `incidents.acked_at`, `acked_by`, `unacked_at`, `resolved_by`; the resolve guard on `incidents` and `incident_alerts`; the incident feed's NOTIFY triggers; the grouper's reopen clears the ack; the follow-up index `incident_alerts_member_active` |

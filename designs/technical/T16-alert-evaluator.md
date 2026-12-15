@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.49-rc · 2026-12-15 |
+| **Version** | 1.50-rc · 2026-12-15 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
-| **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md) |
+| **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
 
 ## 0. Applicability under ADR-0015 and ADR-0014 (2026-11-19)
@@ -138,7 +138,7 @@ SCN-007).
 | [ALR-070](../product/07-alerting.md#alr-070--heartbeat-dead-mans-switch) | §4.9 T16-018 Watchdog through evaluate → schedule → deliver ([ADR-0079](../adr/0079-heartbeat-synthetic-tick-outside-the-groups.md)) | `chaos:heartbeat-stops` (leader, ingest, commits, workers, Postgres each stopped → the last arrival by F + 73.4 s or F + W, the receiver alarms) |
 | [ALR-071](../product/07-alerting.md#alr-071--policy-tree-editor-with-traffic-sankey) | §4.8 Sankey over `notification_deliveries` route paths | `itest:sankey-vs-deliveries` |
 | [ALR-072](../product/07-alerting.md#alr-072--routing-simulator) | §4.8 simulator on the dispatcher's compiled tree ([ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md)); silences, mute timings, maintenance later | `itest:routing-simulator-parity` |
-| [ALR-073](../product/07-alerting.md#alr-073--route-to-the-owner-of-the-origin-entity) | §4.8 `owner_of_origin` | `itest:route-owner-of-origin` |
+| [ALR-073](../product/07-alerting.md#alr-073--route-to-the-owner-of-the-origin-entity) | §4.8 `owner_of_origin` | `itest:route-owner-of-origin`; `itest:owner-send-gate` |
 | [ALR-074](../product/07-alerting.md#alr-074--grouping-and-timing) | §4.8 label grouping and route timings ([ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md)); `group_by: Incident` (§4.8.1, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)); T16-025 | `itest:routing-parity`; `itest:incident-routing`; `e2e:one-page-per-incident` |
 | [ALR-075](../product/07-alerting.md#alr-075--escalation-chains) | §4.8 escalation chains; delegation | `itest:escalation-chain` |
 | [ALR-076](../product/07-alerting.md#alr-076--mute-timings) | §4.8 mute timings; decision row "muted (…)" | `itest:mute-timing-status` |
@@ -782,7 +782,8 @@ The grouper (`internal/alerting/incidents`) is a leader step after the evaluator
 dispatcher, with or without delivery (T16-006). It stores incidents (T11 §4.5), feeds the backtest
 (§4.5.1), since #694 routing by incident (§4.8.1), and since #695 the incident API and the feed's
 incident rows (§4.15); since #693 part 1 the origin term, merges, roles and the topology seam behind
-their seams (§4.6.2); human merge and split, and owner-of-origin routing (#703) are not built.
+their seams (§4.6.2), and since #703 part 1 owner-of-origin routing behind its seam (§4.8.2); human
+merge and split are not built.
 
 **Score as built.** `origin` holds when the candidate's origin explains the alert's entity, and
 `hops` is the organisation's topology seam (§4.6.2); with no origin result written yet (T15 stage 1,
@@ -1218,6 +1219,9 @@ claim and `claim_expires_at = now() + 3 · timeout + 10 s`
   attempt, and `pulsus_app` updates only the outcome columns of attempt rows.
 - **The key.** Every send MUST carry the key where the endpoint has a field for it: the
   `Idempotency-Key` header (webhook), the dedup key (paging endpoints), `Message-ID` (email).
+- **The exception (#703).** An owner-of-origin job, or digest member, whose lineage an owner change
+  superseded MUST be finalised `expired` at the send gate, not sent or resent, with no health
+  outcome (§4.8.2).
 
 #### T16-040 — Delivery needs a KEK
 **MUST** — With `alerting.delivery.enabled` true (the default), `serve` and `config check --for
@@ -1270,12 +1274,70 @@ any `groupBy` ([ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)).
   comparison; the root, the routes already in the head, version 0 and every timing are untouched
   (T16-025). The 10 s incident default of the bullets above is the root's default.
 - **The simulator** shows an incident node's group key as `r1|<ref>|@incident` with no labels.
-- **Not built.** `owner_of_origin` (ALR-073) is #703; the stage-1 RCA hold, victim inhibition and
-  `incident_id` on `notification_deliveries` are later work.
+- **`owner_of_origin`** (ALR-073) is `ownerOfOrigin` (§4.8.2): its groups are placed under
+  `@owner:<ref>`. The stage-1 RCA hold, victim inhibition and `incident_id` on
+  `notification_deliveries` are later work.
 - **Residual.** A new member's Enter not grouped within `MaxHold` pages in its rule's fallback
   group although its incident already has a group (a stall over 150 s, counted as `hold_expired`).
 - **A previous release** refuses an `@incident` tree (`policy.Load` fails) and routes nothing for
   that organisation until upgraded.
+
+#### 4.8.2 Owner of origin as built (#703 part 1)
+
+[ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md). Part 1
+builds routing behind the ownership seam; `serve` leaves the seam unset (every owner group pages its
+fallback) until part 2 (#723) maps teams to contact points.
+
+- **The setting.** `ownerOfOrigin` on the root or a route, inherited, the root's default false; an
+  effective `true` needs the effective `groupBy` `["@incident"]`, else
+  `<node>/ownerOfOrigin policy.owner_of_origin.needs_incident`; `null` is `policy.schema.invalid`.
+- **Keys.** Such a node's groups are placed under `@owner:<ref>`, `<ref>` its configured receiver
+  (the fallback): `r1|@owner:<ref>|@incident=<id>`, and `@rule=` for a rule fallback group. The
+  simulator shows `ownerOfOrigin: true`, the fallback as `receiver` and the key
+  `r1|@owner:<ref>|@incident`; the notification preview renders for the fallback.
+- **The seam.** `Owners.View(ctx, org)` returns an immutable `OwnerView` whose `Receiver(entity)`
+  names the owner team and its contact point uid without I/O. The dispatcher reads it once per
+  organisation and pass, before the fenced transaction (a group needing one first rolls back, reads
+  it, and is decided again), at most one call per organisation in flight, 250 ms per call; a call
+  still running is abandoned and its late result discarded when it returns
+  (`dash_alerting_owner_view_unavailable_total{reason=error|timeout|busy}`).
+- **A deadline.** The entities are the one fixed at the first page (`routing_entity_key`), or
+  before it the incident's origin entity and the alert entity (the `entity_id` of the earliest
+  (start, key) episode active at W, else of all). With a view, the first entity whose owner's
+  contact point is live pages it, else the fallback; without one, the recorded contact point
+  (`effective_ref`) is kept, else the fallback
+  (`dash_alerting_owner_receiver_total{source=origin|alert_entity|frozen|route|kept}`). The group
+  records the uid and the receiver pair (contact point, receiver revision); a pair different from
+  the recorded one retires the open lineage (a reset row, closed at W) and marks it superseded, and
+  the new receiver gets `first` with the current firing set, in the one fenced transaction
+  (T16-013). `@default` and its uid at the same revision are one receiver. A `first` row while no
+  entity is fixed fixes the entity that resolved the owner (else the origin, the alert entity,
+  `''`).
+- **After the first page** only the fixed entity counts: a refined origin or a merge moves nothing
+  (T16-042); an owner change of that entity does.
+- **The send gate.** An owner job and an owner digest member carry their lineage. The worker reads
+  an owner job's lineage `FOR SHARE` in the mark transaction before the pause check; superseded, the
+  job ends `expired`, `last_error` "superseded: receiver changed", with a decision row (attempt 0,
+  reason `superseded`), no mark and no send. A digest's freeze first locks the sending digest, then
+  reads its members' lineages (no lock), drops the superseded ones (a decision row each), persists
+  the kept payload with the kept members' pause rules, and supersedes a job left empty (its digest
+  deleted); a split keeps each member's lineage
+  (`dash_alerting_delivery_superseded_total{kind=job|digest_member}`).
+- **Gated rows.** Owner work is gated by a trigger on every write of `delivery_jobs`: `due_at`
+  infinity, `send_at` and `digest_due_at` NULL, any finite due moved into `gate_due_at` (T11 §4.6).
+  A worker claims it by `gate_due_at`, its expiry capped at `gate_expires_at` (enqueue + lifetime,
+  the roll included); a retry or hold moves `gate_due_at`; a pause hold polls every 30 s plus up to
+  5 s; a resume sets it now.
+- **Lock order.** `notify_groups` → `nflog_lineages` → rule rows → `notify_digests` →
+  `delivery_jobs`. The deadline: group, lineage (bump, reset, supersede), rules (read), the open
+  digest, the job; the plain mark: lineage `FOR SHARE`, rule `FOR KEY SHARE`, job; the freeze and
+  split: the sending digest, the job, the digest's delete, the remainder (a new row).
+- **Residuals.** A send past the gate (marked, or frozen first) completes at most once within its
+  claim (≤ 100 s); a frozen digest's retries resend its body; a superseded unknown outcome is not
+  resent; the old owner gets no resolve.
+- **The roll.** A schema-36 worker never claims owner work; its leader refuses an owner tree (its
+  strict parser) and a digest it flushes holding an owner member is gated. A release adding a
+  migration is never skipped: 35 → 36 → 37.
 
 ### 4.9 Delivery workers
 
@@ -2231,7 +2293,7 @@ the re-synced spec (each query in its own language) over 7 days on the rule's gr
 | `POST /api/dash/v1/alerting/templates/preview` | `{kind, templates, library?}` → the sample notification rendered for the kind under the organisation's policy: title, text, HTML, a 160-character SMS cut, the push (#630), and each override's error with its position (#573); `library` is a draft library entry for this preview only (#628) |
 | `GET, POST /api/dash/v1/alerting/notification-templates`; `GET, PUT, DELETE …/notification-templates/{name}` | The organisation's template library (#628 part 1, §4.11): list, create (201, `ETag` `"<id>.<version>"`), read with `defines`, `calls` and `usedBy`, save under `If-Match` (`changed`), delete; 409 `template_exists`, `stale` with `current`, or `template_in_use` with `refs` |
 | `GET /a/{uid}/{fp}/{win}` | A push's compact link (#630; `alert.rule.read`): reads only the rule, in the caller's organisation and through the rule read filter (a rule unknown, in another organisation or filtered is the same 404); a relative 302 to the Alert Lens with the link's fixed window (`Cache-Control: no-store`, `Referrer-Policy: no-referrer`); only the 302 has a `Location` |
-| `POST /api/dash/v1/alerting/routing/simulate` | Route simulator |
+| `POST /api/dash/v1/alerting/routing/simulate` | Route simulator; each match carries `ownerOfOrigin` (#703: `receiver` is then the fallback, §4.8.2) |
 | `GET /api/dash/v1/alerting/instances?rule&state&labels&limit&cursor` | The current instances of live rules (#576 part A): state, flags, data status, value, redacted labels; opaque instance ids and encrypted cursors under the organisation's instance key; label filters on the redacted labels; weak ETag |
 | `GET /api/dash/v1/alerting/rules/{uid}/instances/{instance}` | One instance with its last notification (#576 part A) |
 | `POST /api/dash/v1/alerting/rules/{uid}/instances/{instance}/{ack,unack}` | Ack or unack one instance in its current episode (#640; `alert.ack`, no body): 200 the instance as a read shows it (already so: nothing written); 409 `alerts.ack.notActive` outside Firing, NoData and Error; 403 a restricted scope; 404; 503 (a lock wait over 1 s is `query_timeout`) |
@@ -2436,6 +2498,10 @@ stores ship.
 | `POST …/alerting/rules/import?dryRun=true\|false[&digest=sha256:<hex>]`, body `application/yaml` | `alert.rule.write` (+ the save's permissions per document) | Dry run first (T11-020, #682): part A's YAML read strictly ([T11](T11-postgres-schema.md) §4.9), each document checked as a save and classified, the first failure answering: `invalid` (parse, envelope or spec errors), `reservedUid` (`export`), `duplicateUid` (an earlier document's), `unknownFolder` (the root is made by a commit), a rule the caller cannot read taken as no rule (T16-036: item and digest as an unused uid's), `forbidden` (write on the target, then on a new team; without a target write on the team; `board.read` per added or changed link), `managed` (T11-019, also when unchanged), `invalid` tenant, `folderMove`; else `create`, `restore` (deleted), `unchanged` (same content hash) or `update`. `boardMissing` lists the links to no live board (saved unlinked). The `AlertRuleImportReport` `{dryRun, committable, digest, counts, items}`; the digest is SHA-256 over the items' index, uid, action, reason, content hash, folder, target ETag (0 for none) and missing links. A commit sends the digest: in one transaction, a `pg_advisory_xact_lock` per document uid in byte order, the targets read and read-checked, their rows locked `SKIP LOCKED` (3 tries, 100 ms apart; a row held or no longer readable is the same 409 an unused uid taken meanwhile is), the link locks, the items again: another digest → 409 `conflict` `importChanged`, a refused item → 422 `import.refused` with the report, else every item written (new and restored rules paused, versions `source='import'`, audits `alert_rule.import.*`), all or none. 400 `rules.dryRun.invalid`, `rules.digest.required`, `rules.digest.invalid`, `import.yaml.syntax` `{document, line}`; 413 over 16 MiB (its own limit, T06-021); 415 unless `application/yaml`; 422 `too_broad` over 500 documents; 503 on a store or authoriser error, a newer schema or 60 s |
 
 The rule paths above take `{uid}`, like boards; the §5.1 rows that say `{id}` mean the rule uid.
+
+**Notification policy fields (#703).** `PolicyTree` and `PolicyRoute` gain `ownerOfOrigin?: boolean`
+(inherited, the root's default false; needs the effective `groupBy` `["@incident"]`, §4.8.2), and
+`RoutingSimulation.matches[]` the required `ownerOfOrigin: boolean`.
 
 ## 6. Data & storage
 
@@ -2657,6 +2723,7 @@ credentials.
 | T16-5 | "Pages per on-call shift" (ALR-051) needs shift boundaries; without a synced paging schedule we fall back to calendar days | Confirm the fallback with the product owner |
 | T16-6 | The 178-character push limit (ALR-065) awaits product-owner confirmation per 07 | Implement as a configurable constant |
 | T16-7 | ALR-042 defines the chrome's `⚠ n` as un-acked incidents for the user's teams; IA-018 defines it as firing alerts relevant to the current Context | Product owner to reconcile; both counters are served |
+| T16-8 | Owner of origin (#703 part 2, #723): a team's contact point is a T10 team default, or a Dash mapping by team uid? | Product owner to decide before part 2; part 1 builds the seam (§4.8.2) |
 
 ## 14. Change log
 
@@ -2712,6 +2779,7 @@ credentials.
 | 1.47-rc | 2026-12-14 | #693 part 1 ([ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), Proposed): new §4.6.2 (origins, merges, roles and topology hops as built: stage-1 results as timed Analysis events stamped at their first read, the origin term, merge sets less sticky and human-resolved incidents, the lowest number survives, combined members, path compression, roles, the write order, routing untouched, the topology seam and its metric, the reads, the roll); new T16-042 (merges keep the lowest number and never re-route); §4.6.1 the score's seams and the Analysis kind in the fold order; §4.15 `originEntity`, member `role`, `mergedInto`, merged incidents never listed; §3 AI-039 and SCN-006 add `TestIncidentStoryboardGrouping` |
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
+| 1.50-rc | 2026-12-15 | #703 part 1 ([ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md), Proposed): new §4.8.2 (owner of origin as built behind the `Owners` seam: `ownerOfOrigin` and its validation, `@owner:` keys, the bounded per-pass view, the entity fixed at the first page, the receiver pair, the supersede, the send gate at the mark and at a digest's freeze, gated rows, the lock order, residuals, the roll); §4.8.1 `owner_of_origin` points to it; T16-038 the superseded exception; §5.1 and §5.3 the wire fields; §13 T16-8 (part 2's team contact points); §3 ALR-073 adds `itest:owner-send-gate` |
 | 1.46-rc | 2026-12-14 | #695 part 1: §4.15 incidents as built (`incidents.subscribe`, the paged snapshot, resolved rows only for held incidents, the list's filters on R, deltas, `incidents.counters`, the held set, rule notices, the alert row's `incident`; visibility from R and the derivation table; the interim care score; the detail's timeline; `origin_entity` waits for #693, `firstEntity` meanwhile); §4.6.1 the human resolve, the resolve guard, no re-entry of a human resolve, a reopen clears the ack; §5.1 the list, the detail, ack, unack and resolve; §3 ALR-042 and AI-039 add `itest:incident-feed` and `itest:incident-api` |
 
 **Changes versus the draft:**
