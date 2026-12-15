@@ -400,7 +400,7 @@ func TestPendingThenNoCandidate(t *testing.T) {
 			if out := e.run(t, i1); out != Cleared {
 				t.Fatalf("no candidate with a result pending: %s, want cleared", out)
 			}
-			if got := e.results(t); got != u0+":e1:e1,::" {
+			if got := e.results(t); got != u0+":e1:e1,:-:" {
 				t.Errorf("results %q, want the result then a clear", got)
 			}
 			e.settle(t, at(3))

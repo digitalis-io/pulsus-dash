@@ -72,7 +72,7 @@ func newREnv(t *testing.T, c storetest.Cluster, o envOpts) *renv {
 	org := core.OrgID(uuid.MustParse(storetest.QueryString(t, tdb.SuperURL, "SELECT bootstrap_org_id::text FROM install_state")))
 	e := &renv{tdb: tdb, db: db, org: org, w: &incidentstest.Writer{DB: db, F: incidentstest.Lease(t, tdb.SuperURL)},
 		clock: incidentstest.NewClock(T0), reg: prometheus.NewRegistry(), graph: o.graph, hooks: map[string]func(){}}
-	ro := Options{DB: db, Logger: slog.New(slog.DiscardHandler), Registerer: e.reg, TestNow: e.clock.Now, TestHook: e.hook}
+	ro := Options{DB: db, Sweep: time.Nanosecond, Logger: slog.New(slog.DiscardHandler), Registerer: e.reg, TestNow: e.clock.Now, TestHook: e.hook}
 	if o.graph != nil {
 		ro.Graph = func(context.Context, core.OrgID) (incidents.Graph, error) { return e.currentGraph(), nil }
 	}
