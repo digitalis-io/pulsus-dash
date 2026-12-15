@@ -484,7 +484,7 @@ func (f *folder) join(e Event) {
 			continue
 		}
 		within := !e.At.Before(c.OpenedAt.Add(-onsetWindow)) && !e.At.After(c.LastOnsetAt.Add(onsetWindow))
-		origin := c.Origin != nil && e.Entity != "" && slices.Contains(c.Origin.Explained, e.Entity)
+		origin := originHolds(c.Origin, e.At) && e.Entity != "" && slices.Contains(c.Origin.Explained, e.Entity)
 		sc := Score(origin, f.hops(e.Entity, entities(c)), within)
 		if sc < JoinScore {
 			continue

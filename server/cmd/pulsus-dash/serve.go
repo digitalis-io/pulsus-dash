@@ -617,7 +617,7 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 		// the leader's sweep the open ones, and the runner's workers (process lifetime) write their
 		// origin results fenced by the term that queued them. No graph yet (the T12 graph is #720):
 		// every run is degraded to the incident's own entities.
-		rc, err := rca.New(rca.Options{DB: db, Logger: logger, Registerer: reg})
+		rc, err := rca.New(rca.Options{DB: db, Logger: logger, Registerer: reg, TestSweepHook: e.RCASweepHook})
 		if err != nil {
 			stopEval()
 			return nil, err

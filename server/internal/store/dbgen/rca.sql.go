@@ -25,7 +25,7 @@ const originEpisodeLive = `-- name: OriginEpisodeLive :one
 SELECT EXISTS (SELECT 1 FROM incident_alerts a JOIN alert_instances i ON i.org_id = a.org_id AND i.rule_id = a.rule_id
   AND i.labels_hash = a.labels_hash
   WHERE a.org_id = $1 AND a.active AND a.entity_key = $2::text AND i.state IN ('pending', 'firing')
-    AND i.active_at = $3)::boolean AS live
+    AND date_trunc('milliseconds', i.active_at) = date_trunc('milliseconds', $3::timestamptz))::boolean AS live
 `
 
 type OriginEpisodeLiveParams struct {
@@ -36,7 +36,8 @@ type OriginEpisodeLiveParams struct {
 
 // OriginEpisodeLive reports whether an episode of entity that started at onset is still current:
 // an active member of any incident of the organisation on entity whose instance is pending or
-// firing with that active_at (the grouper's fold-time check, ADR-0082 decision A).
+// firing with that active_at, to the millisecond (a unit names its onset in milliseconds, T15-004;
+// the grouper's fold-time check, ADR-0082 decision A, and its origin term, #706 r1 #1).
 func (q *Queries) OriginEpisodeLive(ctx context.Context, arg OriginEpisodeLiveParams) (bool, error) {
 	row := q.db.QueryRow(ctx, originEpisodeLive, arg.OrgID, arg.Entity, arg.Onset)
 	var live bool

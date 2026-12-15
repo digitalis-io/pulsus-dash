@@ -508,6 +508,17 @@ func (g *Grouper) fold(ctx context.Context, tx *store.OrgTx, evs []Event, since 
 		return 0, 0, 0, nil, err
 	}
 	s := stateOf(incs, members)
+	// An open incident's origin whose episode is no longer live scores no origin term (#706 code
+	// review r1 #1); its clear follows from stage 1.
+	for _, c := range s.Incidents {
+		if o := c.Origin; c.Status == Open && o != nil && !o.Onset.IsZero() && o.Entity != "" {
+			live, err := tx.OriginEpisodeLive(ctx, o.Entity, o.Onset)
+			if err != nil {
+				return 0, 0, 0, nil, err
+			}
+			o.Ended = !live
+		}
+	}
 	stamps := Fold(s, evs, hops, g.o.NewID)
 	opened := 0
 	for _, c := range s.Incidents {
@@ -618,6 +629,7 @@ func stateOf(incs []store.IncidentRow, members []store.IncidentMemberRow) *State
 			HumanResolved: r.HumanResolved, MergedInto: r.MergedInto, Members: map[Member]*MemberState{}}
 		if o := r.Origin; o != nil {
 			c.Origin = &Origin{Unit: o.Unit, Entity: o.Entity, Explained: o.Explained, At: o.At}
+			c.Origin.Onset, _ = UnitOnset(o.Unit)
 		}
 		if r.Status == store.IncidentResolved {
 			c.Status = Resolved
@@ -737,8 +749,9 @@ func (g *Grouper) originEvents(ctx context.Context, tx *store.OrgTx, st store.Gr
 			stampIDs, stampAts = append(stampIDs, r.ID), append(stampAts, at)
 		}
 		at = at.UTC()
+		onset, _ := UnitOnset(r.Unit)
 		evs = append(evs, Event{ID: r.ID, Kind: Analysis, Incident: r.Incident, At: at,
-			Origin: &Origin{Unit: r.Unit, Entity: r.Entity, Explained: explained, At: at}})
+			Origin: &Origin{Unit: r.Unit, Entity: r.Entity, Explained: explained, At: at, Onset: onset}})
 		if r.Onset != nil && r.Unit != "" && r.Entity != "" {
 			onsets[r.ID] = *r.Onset
 		}

@@ -106,6 +106,7 @@ type Runner struct {
 	duration  prometheus.Histogram
 	dropped   prometheus.Counter
 	graphDown prometheus.Counter
+	sweepCut  prometheus.Counter
 	wake      chan struct{}
 
 	mu         sync.Mutex
@@ -117,6 +118,9 @@ type Runner struct {
 	termCtx    context.Context
 	termCancel context.CancelFunc
 	lastSweep  time.Time
+	// sweepLeft is the organisations a sweep cut by its budget has not paged yet (the next pass
+	// resumes with them).
+	sweepLeft []core.OrgID
 }
 
 // New returns a runner with its metrics registered on o.Registerer.
@@ -145,6 +149,8 @@ func New(o Options) (*Runner, error) {
 			Help: "RCA stage-1 jobs not queued because the queue was full (#706); the sweep queues them again."}),
 		graphDown: prometheus.NewCounter(prometheus.CounterOpts{Name: "dash_rca_stage1_graph_unavailable_total",
 			Help: "RCA stage-1 runs whose organisation graph failed: they ran degraded on the own entities (#706)."}),
+		sweepCut: prometheus.NewCounter(prometheus.CounterOpts{Name: "dash_rca_stage1_sweep_cut_total",
+			Help: "RCA stage-1 sweeps stopped by their 2 s budget; the next pass resumes them (#706)."}),
 	}
 	if r.log == nil {
 		r.log = slog.New(slog.DiscardHandler)
@@ -153,7 +159,7 @@ func New(o Options) (*Runner, error) {
 		r.runs.WithLabelValues(string(out))
 	}
 	if o.Registerer != nil {
-		for _, c := range []prometheus.Collector{r.runs, r.duration, r.dropped, r.graphDown} {
+		for _, c := range []prometheus.Collector{r.runs, r.duration, r.dropped, r.graphDown, r.sweepCut} {
 			if err := o.Registerer.Register(c); err != nil {
 				return nil, fmt.Errorf("rca metrics: %w", err)
 			}
@@ -193,7 +199,7 @@ func (r *Runner) endTermLocked() {
 		r.termCancel()
 	}
 	r.queue, r.inQueue, r.cursor = nil, map[key]bool{}, map[core.OrgID]int64{}
-	r.fence, r.termCtx, r.termCancel, r.lastSweep = core.Fence{}, nil, nil, time.Time{}
+	r.fence, r.termCtx, r.termCancel, r.lastSweep, r.sweepLeft = core.Fence{}, nil, nil, time.Time{}, nil
 }
 
 // addLocked queues j unless its incident is queued already (true: queued or already there); a
@@ -325,47 +331,95 @@ func (r *Runner) Drain(ctx context.Context) error {
 
 // Work is the leader's sweep step (leader.WorkFunc, last in the pass): at most every Sweep, per
 // organisation, it queues the next page of open, unmerged incidents after the organisation's
-// cursor with this pass's writer. It returns only ctx's error; other failures are logged.
+// cursor with this pass's writer, within SweepBudget per pass. It returns only ctx's error; other
+// failures are logged.
 func (r *Runner) Work(ctx context.Context, w *leader.Writer) error { return r.sweep(ctx, w) }
 
-// sweep is Work with any writer. The cursor moves to the last incident queued (a full queue stops
-// the page there); a short page queued whole wraps it to 0. The cursors reset at a term's start.
+// sweep is Work with any writer, bounded by SweepBudget (code review r1 #2): the organisation
+// list, every pool wait and every organisation's page run under one deadline derived from ctx, so
+// a slow or blocked sweep never holds the leader pass (nor, through it, the lease's progress). A
+// sweep starts at most every Sweep with the organisation list; a sweep the deadline cut keeps the
+// organisations it did not page and the next pass resumes there, before the interval. The cursor
+// moves to the last incident queued (a full queue stops the page there); a short page queued whole
+// wraps it to 0. The cursors reset at a term's start. A deadline stop is not an error: it is
+// counted (dash_rca_stage1_sweep_cut_total) and logged once per cut.
 func (r *Runner) sweep(ctx context.Context, w Writer) error {
 	r.mu.Lock()
-	if !r.termLocked(w) || (!r.lastSweep.IsZero() && time.Since(r.lastSweep) < r.o.Sweep) {
+	if !r.termLocked(w) {
 		r.mu.Unlock()
 		return nil
 	}
-	r.lastSweep = time.Now()
+	resume := len(r.sweepLeft) > 0
+	if !resume && !r.lastSweep.IsZero() && time.Since(r.lastSweep) < r.o.Sweep {
+		r.mu.Unlock()
+		return nil
+	}
+	if !resume {
+		r.lastSweep = time.Now()
+	}
 	r.mu.Unlock()
-	orgs, err := r.o.DB.AlertingOrgIDs(ctx)
-	if err != nil {
+	sctx, cancel := context.WithTimeout(ctx, SweepBudget)
+	defer cancel()
+	cut := func(stage string, org core.OrgID) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		r.log.Warn("rca_stage1_sweep_failed", "stage", "orgs", "error", err.Error())
+		r.sweepCut.Inc()
+		r.log.Info("rca_stage1_sweep_cut", "stage", stage, "org", org.String(), "budget_ms", SweepBudget.Milliseconds())
 		return nil
 	}
-	for _, org := range orgs {
-		r.mu.Lock()
-		after := r.cursor[org]
-		r.mu.Unlock()
-		var page []store.RCAOpenIncident
-		if err := r.o.DB.Tx(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
-			var err error
-			page, err = tx.RCAOpenIncidentsAfter(ctx, after, r.o.Page)
-			return err
-		}); err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
+	if !resume {
+		orgs, err := r.o.DB.AlertingOrgIDs(sctx)
+		if err != nil {
+			if sctx.Err() != nil {
+				return cut("orgs", core.OrgID{})
 			}
-			r.log.Warn("rca_stage1_sweep_failed", "stage", "page", "org", org.String(), "error", err.Error())
-			continue
+			r.log.Warn("rca_stage1_sweep_failed", "stage", "orgs", "error", err.Error())
+			return nil
 		}
 		r.mu.Lock()
 		if !r.termLocked(w) {
 			r.mu.Unlock()
 			return nil
+		}
+		r.sweepLeft = orgs
+		r.mu.Unlock()
+	}
+	for {
+		r.mu.Lock()
+		if !r.termLocked(w) || len(r.sweepLeft) == 0 {
+			r.mu.Unlock()
+			return nil
+		}
+		org := r.sweepLeft[0]
+		after := r.cursor[org]
+		r.mu.Unlock()
+		if r.o.TestSweepHook != nil {
+			r.o.TestSweepHook(sctx)
+		}
+		var page []store.RCAOpenIncident
+		err := sctx.Err()
+		if err == nil {
+			err = r.o.DB.Tx(sctx, org, func(ctx context.Context, tx *store.OrgTx) error {
+				var err error
+				page, err = tx.RCAOpenIncidentsAfter(ctx, after, r.o.Page)
+				return err
+			})
+		}
+		if err != nil && sctx.Err() != nil {
+			// The organisation stays first: the next pass resumes with it.
+			return cut("page", org)
+		}
+		r.mu.Lock()
+		if !r.termLocked(w) {
+			r.mu.Unlock()
+			return nil
+		}
+		r.sweepLeft = r.sweepLeft[1:]
+		if err != nil {
+			r.mu.Unlock()
+			r.log.Warn("rca_stage1_sweep_failed", "stage", "page", "org", org.String(), "error", err.Error())
+			continue
 		}
 		cursor, full := after, false
 		for _, inc := range page {
@@ -383,7 +437,6 @@ func (r *Runner) sweep(ctx context.Context, w Writer) error {
 		r.mu.Unlock()
 		r.signal()
 	}
-	return nil
 }
 
 // errAbort ends a write that has nothing to write (its outcome is set).
