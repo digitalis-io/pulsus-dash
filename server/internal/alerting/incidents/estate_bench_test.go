@@ -115,13 +115,17 @@ func TestTopologyEstateBudget(t *testing.T) {
 	}
 	es := newEstate()
 	ctx := context.Background()
+	// The phases' start times: the key sort (not cancellable inside, T16 §4.6.2) is "sort" to "rank".
+	marks := map[string]time.Time{}
+	phased := context.WithValue(ctx, buildPhaseKey{}, func(p string) { marks[p] = time.Now() })
 	start := time.Now()
-	s, err := BuildSnapshot(ctx, es.data, 3_000_000)
+	s, err := BuildSnapshot(phased, es.data, 3_000_000)
 	build := time.Since(start)
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	t.Logf("estate: %d keys, %d edges given, %d kept; build %v", es.keysN, len(es.data.Edges), s.Edges(), build)
+	t.Logf("estate: %d keys, %d edges given, %d kept; build %v; key sort (with the order fill) %v",
+		es.keysN, len(es.data.Edges), s.Edges(), build, marks["rank"].Sub(marks["sort"]))
 	if build > 8*time.Second {
 		t.Errorf("build %v, want ≤ 8 s (Large tier)", build)
 	}

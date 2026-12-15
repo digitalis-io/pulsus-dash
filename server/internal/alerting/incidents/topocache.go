@@ -1,7 +1,7 @@
 package incidents
 
 import (
-	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -87,6 +87,9 @@ type entry struct {
 	// starts: a never-loaded organisation's place in the queue.
 	askedAt  time.Time
 	firstDue time.Time
+	// enq is the entry's place in arrival order, fixed at its first ask: it breaks equal due
+	// times, so a later arrival never overtakes an earlier one.
+	enq uint64
 	// answered: an ok or none load finished. snap nil is none (SameEntity).
 	answered bool
 	snap     *Snapshot
@@ -114,9 +117,10 @@ type TopologyCache struct {
 	// stuck holds the abandoned job of an organisation until its goroutine exits; it outlives an
 	// idle eviction.
 	stuck    map[core.OrgID]uint64
-	seq      uint64
-	inflight int // jobs holding a slot
-	live     int // job goroutines, the abandoned ones included
+	seq      uint64 // job tokens
+	enqSeq   uint64 // arrival order of the entries
+	inflight int    // jobs holding a slot
+	live     int    // job goroutines, the abandoned ones included
 	closed   bool
 
 	loads     *prometheus.CounterVec
@@ -190,7 +194,8 @@ func (c *TopologyCache) Topology(_ context.Context, org core.OrgID) (Hops, error
 	c.mu.Lock()
 	e := c.entries[org]
 	if e == nil {
-		c.entries[org] = &entry{askedAt: now, firstDue: now}
+		c.enqSeq++
+		c.entries[org] = &entry{askedAt: now, firstDue: now, enq: c.enqSeq}
 		c.mu.Unlock()
 		c.poke()
 		return nil, ErrTopologyLoad
@@ -272,10 +277,12 @@ wait:
 type due struct {
 	org core.OrgID
 	at  time.Time
+	enq uint64
 }
 
 // dispatch is one scheduling step (§4.2): abandon the jobs past JobTimeout + Grace, drop the idle
-// entries, set the refresh lag, and start the due loads, earliest due first, while slots are free.
+// entries, set the refresh lag, and start the due loads, earliest due first (then the earliest
+// first ask), while slots are free.
 func (c *TopologyCache) dispatch(ctx context.Context) {
 	now := c.o.Clock()
 	var abandoned []core.OrgID
@@ -309,9 +316,9 @@ func (c *TopologyCache) dispatch(ctx context.Context) {
 			continue
 		}
 		if !e.started {
-			dues = append(dues, due{org, e.firstDue})
+			dues = append(dues, due{org, e.firstDue, e.enq})
 		} else if next := e.startedAt.Add(c.o.Refresh); !now.Before(next) {
-			dues = append(dues, due{org, next})
+			dues = append(dues, due{org, next, e.enq})
 		}
 	}
 	c.lag.Set(lag.Seconds())
@@ -319,7 +326,7 @@ func (c *TopologyCache) dispatch(ctx context.Context) {
 		if c := a.at.Compare(b.at); c != 0 {
 			return c
 		}
-		return bytes.Compare(a.org[:], b.org[:])
+		return cmp.Compare(a.enq, b.enq)
 	})
 	for _, d := range dues {
 		if c.inflight >= c.o.Workers {

@@ -101,6 +101,9 @@ func BuildSnapshot(ctx context.Context, d GraphData, maxEdges int) (*Snapshot, e
 	n := len(keys)
 	order := make([]int32, n)
 	for i := range order {
+		if err := every(i); err != nil {
+			return nil, err
+		}
 		order[i] = int32(i) // #nosec G115 -- fewer than MaxInt32 keys: the edge count is checked first
 	}
 	slices.SortFunc(order, func(a, b int32) int { return strings.Compare(keys[a], keys[b]) })
@@ -158,25 +161,41 @@ func BuildSnapshot(ctx context.Context, d GraphData, maxEdges int) (*Snapshot, e
 	if err := phase("rows"); err != nil {
 		return nil, err
 	}
-	// Sort each row and drop its duplicates, compacting in place.
-	w, done := int32(0), 0
+	// Sort each row and drop its duplicates, compacting in place. step counts the entries handled
+	// across the rows: ctx is checked every 65 536 of them, inside a large row too. A row over
+	// 65 536 entries is radix sorted (its passes check ctx); a smaller one costs at most that.
+	steps := 0
+	step := func() error {
+		if steps++; steps%buildCheckEvery == 0 {
+			return ctx.Err()
+		}
+		return nil
+	}
+	var tmp []int32
+	w := int32(0)
 	for i := range n {
 		lo, hi := off[i], off[i+1]
 		row := adj[lo:hi]
-		slices.Sort(row)
+		if len(row) > buildCheckEvery {
+			if cap(tmp) < len(row) {
+				tmp = make([]int32, len(row))
+			}
+			if err := radixSort(ctx, row, tmp[:len(row)], step); err != nil {
+				return nil, err
+			}
+		} else {
+			slices.Sort(row)
+		}
 		off[i] = w
 		for j, x := range row {
+			if err := step(); err != nil {
+				return nil, err
+			}
 			if j > 0 && x == row[j-1] {
 				continue
 			}
 			adj[w] = x
 			w++
-		}
-		if done += len(row) + 1; done >= buildCheckEvery {
-			done = 0
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
 		}
 	}
 	off[n] = w
@@ -203,6 +222,38 @@ func BuildSnapshot(ctx context.Context, d GraphData, maxEdges int) (*Snapshot, e
 		return nil, err
 	}
 	return &Snapshot{keys: sorted, index: index, off: off, adj: slices.Clip(adj[:w]), alias: alias, asOf: d.AsOf}, nil
+}
+
+// radixSort sorts row (non-negative indices) ascending in four 8-bit LSD passes through tmp
+// (len(row)), checking ctx between passes and calling step for every entry of every pass.
+func radixSort(ctx context.Context, row, tmp []int32, step func() error) error {
+	src, dst := row, tmp
+	for shift := 0; shift < 32; shift += 8 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		var count [257]int
+		for _, x := range src {
+			if err := step(); err != nil {
+				return err
+			}
+			count[(uint32(x)>>shift)&0xff+1]++ // #nosec G115 -- indices are non-negative
+		}
+		for b := 1; b <= 256; b++ {
+			count[b] += count[b-1]
+		}
+		for _, x := range src {
+			if err := step(); err != nil {
+				return err
+			}
+			b := (uint32(x) >> shift) & 0xff // #nosec G115 -- indices are non-negative
+			dst[count[b]] = x
+			count[b]++
+		}
+		src, dst = dst, src
+	}
+	// Four passes: the result is back in row.
+	return ctx.Err()
 }
 
 // Neighbours is the keys one hop from e, ascending; nil for an unknown key (incidents.Graph).
