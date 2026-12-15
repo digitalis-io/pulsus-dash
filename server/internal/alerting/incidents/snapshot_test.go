@@ -258,11 +258,11 @@ func (c *phaseCtx) Err() error {
 }
 
 // buildPhased runs BuildSnapshot under a phaseCtx.
-func buildPhased(d GraphData, cancelPhase string, cancelAt int) (*Snapshot, error, *phaseCtx) {
+func buildPhased(d GraphData, cancelPhase string, cancelAt int) (*Snapshot, *phaseCtx, error) {
 	pc := &phaseCtx{Context: context.Background(), counts: map[string]int{}, cancelPhase: cancelPhase, cancelAt: cancelAt}
 	ctx := context.WithValue(pc, buildPhaseKey{}, func(p string) { pc.phase = p; pc.seen = append(pc.seen, p) })
 	s, err := BuildSnapshot(ctx, d, 3_000_000)
-	return s, err, pc
+	return s, pc, err
 }
 
 // TestBuildSnapshotCancelLargeRow (code review r2 #1): one row of 2M entries (the hub's, 100 000
@@ -282,7 +282,7 @@ func TestBuildSnapshotCancelLargeRow(t *testing.T) {
 		distinct[l] = true
 	}
 	d := GraphData{Edges: edges}
-	s, err, pc := buildPhased(d, "", 0)
+	s, pc, err := buildPhased(d, "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +294,7 @@ func TestBuildSnapshotCancelLargeRow(t *testing.T) {
 	if n := pc.counts["rows"]; n < 4_000_000/65_536 {
 		t.Errorf("rows phase: %d ctx checks over 4M entries, want ≥ %d", n, 4_000_000/65_536)
 	}
-	s, err, pc = buildPhased(d, "rows", 3)
+	s, pc, err = buildPhased(d, "rows", 3)
 	if !errors.Is(err, context.Canceled) || s != nil {
 		t.Errorf("cancelled inside the hub's row: (%v, %v), want (nil, context.Canceled)", s != nil, err)
 	}
@@ -310,14 +310,14 @@ func TestBuildSnapshotCancelLargeRow(t *testing.T) {
 // 65 536 keys; a cancellation there ends the build before the rank phase.
 func TestBuildSnapshotCancelOrderFill(t *testing.T) {
 	d := bigGraph(600_000) // 300 000 keys
-	_, err, pc := buildPhased(d, "", 0)
+	_, pc, err := buildPhased(d, "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if n := pc.counts["sort"]; n < 1+300_000/65_536 {
 		t.Errorf("sort phase: %d ctx checks over 300 000 keys, want ≥ %d", n, 1+300_000/65_536)
 	}
-	s, err, pc := buildPhased(d, "sort", 2)
+	s, pc, err := buildPhased(d, "sort", 2)
 	if !errors.Is(err, context.Canceled) || s != nil {
 		t.Errorf("cancelled in the order fill: (%v, %v), want (nil, context.Canceled)", s != nil, err)
 	}
