@@ -175,7 +175,8 @@ func TestAdminListener(t *testing.T) {
 					for _, m := range []string{"dash_alerting_lease_fencing", "dash_alerting_leader_changes_total{reason=\"acquired\"} 1",
 						"dash_alerting_lease_renew_seconds_bucket", "dash_alerting_fenced_writes_rejected_total 0",
 						"dash_alerting_clock_offset_seconds", "go_goroutines",
-						"\ndash_alerting_outbox_pending 1\n", "\ndash_alerting_delivery_jobs_pending 1\n"} {
+						"\ndash_alerting_outbox_pending 1\n", "\ndash_alerting_delivery_jobs_pending 1\n",
+						"\ndash_job_lag_seconds_count{job=\"rca1\"}"} {
 						if !strings.Contains(body, m) {
 							t.Errorf("/metrics lacks %q", m)
 						}

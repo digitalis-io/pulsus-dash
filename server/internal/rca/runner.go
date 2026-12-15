@@ -54,7 +54,16 @@ type Options struct {
 	// organisation inside each organisation's page transaction, before its read (a blocked or slow
 	// sweep, a slow cleanup).
 	TestSweepHook func(ctx context.Context, org core.OrgID)
+	// JobLag is the process's dash_job_lag_seconds (telemetry.NewJobLag, registered by its
+	// owner). nil: the runner builds one and registers it on Registerer with its other metrics.
+	JobLag *prometheus.HistogramVec
+	// TestLagClock, tests only (nil in production: time.Now), stamps a job's queue time and its
+	// start.
+	TestLagClock func() time.Time
 }
+
+// JobLagJob is the runner's job label of dash_job_lag_seconds (T06 §7).
+const JobLagJob = "rca1"
 
 // Outcome is how one run ended (dash_rca_stage1_runs_total{outcome}).
 type Outcome string
