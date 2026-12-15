@@ -32,8 +32,8 @@ func TestFixtureNotInBinary(t *testing.T) {
 	}
 }
 
-// unit TestLeaderWorkOrder (#678 §4.1): the leader's pass runs the evaluator, the grouper, the
-// dispatcher and the heartbeat in this order, skipping the nil ones.
+// unit TestLeaderWorkOrder (#678 §4.1, #706): the leader's pass runs the evaluator, the grouper,
+// the dispatcher, the heartbeat and stage 1's sweep in this order, skipping the nil ones.
 func TestLeaderWorkOrder(t *testing.T) {
 	var got []string
 	step := func(name string) leader.WorkFunc {
@@ -42,17 +42,17 @@ func TestLeaderWorkOrder(t *testing.T) {
 			return nil
 		}
 	}
-	if err := leaderWork(step("ev"), step("grp"), step("disp"), step("hb"))(context.Background(), nil); err != nil {
+	if err := leaderWork(step("ev"), step("grp"), step("disp"), step("hb"), step("rca"))(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(got, ",") != "ev,grp,disp,hb" {
-		t.Errorf("order %v, want ev, grp, disp, hb", got)
+	if strings.Join(got, ",") != "ev,grp,disp,hb,rca" {
+		t.Errorf("order %v, want ev, grp, disp, hb, rca", got)
 	}
 	got = nil
-	if err := leaderWork(step("ev"), step("grp"), nil, nil)(context.Background(), nil); err != nil {
+	if err := leaderWork(step("ev"), step("grp"), nil, nil, step("rca"))(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(got, ",") != "ev,grp" {
-		t.Errorf("without delivery %v, want ev, grp", got)
+	if strings.Join(got, ",") != "ev,grp,rca" {
+		t.Errorf("without delivery %v, want ev, grp, rca", got)
 	}
 }
