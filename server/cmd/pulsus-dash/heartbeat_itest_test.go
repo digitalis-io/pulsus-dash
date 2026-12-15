@@ -126,8 +126,9 @@ func TestHeartbeatHealthyGaps(t *testing.T) {
 
 // TestHeartbeatOnlyOrgTakeover (heartbeat-only organisation): a cold start whose organisation has
 // only the heartbeat point beats within tick + 2 s + W; after the leader is killed (SIGKILL) the
-// new leader's own schedule arrives by its term start + 30 s + 2 s + W; no target and
-// integration ever has two jobs.
+// first arrival after the new term answers the next scheduled target (at most P after the term's
+// start) within that target + 2 s + W, and the heartbeat goes on (#645); no target and integration
+// ever has two jobs.
 func TestHeartbeatOnlyOrgTakeover(t *testing.T) {
 	t.Parallel()
 	for _, c := range storetest.Clusters(t) {
