@@ -70,13 +70,18 @@ func lagCorpus() ([]lagAlert, mapGraph, time.Time) {
 	return out, g, last
 }
 
-// quiescent reports whether the runner has nothing queued or running and no result waits to fold.
-func (e *renv) quiescent(t *testing.T) bool {
+// busy is what keeps the replay from quiescence: jobs queued or running, or results waiting to
+// fold ("" quiescent).
+func (e *renv) busy(t *testing.T) string {
 	t.Helper()
 	e.r.mu.Lock()
-	busy := len(e.r.queue) > 0 || len(e.r.running) > 0
+	queued, running := len(e.r.queue), len(e.r.running)
 	e.r.mu.Unlock()
-	return !busy && e.n(t, "SELECT count(*) FROM incident_origin_results") == 0
+	pending := e.n(t, "SELECT count(*) FROM incident_origin_results")
+	if queued == 0 && running == 0 && pending == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d queued, %d running, %d results pending", queued, running, pending)
 }
 
 // TestStage1LagLoad is the gate (make load-rca-stage1-lag; skipped unless RCA_LAG_LOAD=enforce, no
@@ -148,13 +153,10 @@ func TestStage1LagLoad(t *testing.T) {
 			}
 			// The tail: event time goes on (a result folds only once the frontier passes its stamp)
 			// until two consecutive ticks end quiescent.
-			calm := 0
-			for n := 0; calm < 2; n, i = n+1, i+1 {
-				if n == lagTail {
-					t.Fatalf("not quiescent %d ticks after the corpus's end", lagTail)
-				}
+			calm, busy := 0, ""
+			for n := 0; calm < 2 && n < lagTail; n, i = n+1, i+1 {
 				tick(i)
-				if e.quiescent(t) {
+				if busy = e.busy(t); busy == "" {
 					calm++
 				} else {
 					calm = 0
@@ -162,7 +164,8 @@ func TestStage1LagLoad(t *testing.T) {
 			}
 			took := time.Since(start)
 
-			// The gate first: the exported histogram's p99.
+			// The gate first: the exported histogram's p99 (also when the tail did not settle, so a
+			// backed-up queue fails here, T05-002).
 			stat, ok, err := telemetry.JobLagWithin(e.reg, JobLagJob, 1, 0.99)
 			e.logLag(t, took)
 			if err != nil {
@@ -170,6 +173,9 @@ func TestStage1LagLoad(t *testing.T) {
 			}
 			if !ok {
 				t.Fatalf("dash_job_lag_seconds{job=\"rca1\"} p99 > 1 s: %d/%d within 1 s", stat.Within, stat.Count)
+			}
+			if calm < 2 {
+				t.Fatalf("not quiescent %d ticks after the corpus's end (%s)", lagTail, busy)
 			}
 			t.Logf("dash_job_lag_seconds{job=\"rca1\"} p99 <= 1 s: %d/%d within 1 s", stat.Within, stat.Count)
 			if stat.Count < lagMinRuns {
