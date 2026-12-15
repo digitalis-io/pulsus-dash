@@ -19,9 +19,13 @@ const (
 var ErrOriginInvalid = errors.New("incidents: invalid origin")
 
 // ValidateOrigin checks a stage-1 result (ADR-0081): unit 1 to 200 characters, entity "" or 1 to
-// 256, at most 500 explained entities, each not empty and at most 256 characters. It returns the
-// explained entities sorted and unique.
+// 256, at most 500 explained entities, each not empty and at most 256 characters; or a clear
+// (ADR-0082): unit, entity and explained all empty. It returns the explained entities sorted and
+// unique.
 func ValidateOrigin(unit, entity string, explained []string) ([]string, error) {
+	if unit == "" && entity == "" && len(explained) == 0 {
+		return []string{}, nil
+	}
 	if n := utf8.RuneCountInString(unit); n < 1 || n > maxOriginUnit {
 		return nil, fmt.Errorf("%w: unit of %d characters", ErrOriginInvalid, n)
 	}
