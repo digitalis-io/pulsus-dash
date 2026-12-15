@@ -55,7 +55,8 @@ func newOwnerRollEnv(t *testing.T, c storetest.Cluster) *ownerRollEnv {
 // pause pauses or resumes R through the API at addr.
 func (o *ownerRollEnv) pause(t *testing.T, addr, op string) {
 	t.Helper()
-	if code, _, b := doAt(t, addr, "POST", "/api/dash/v1/alerting/rules/"+o.uid+"/"+op, []byte(`{}`)); code/100 != 2 {
+	_, h, _ := doAt(t, addr, "GET", "/api/dash/v1/alerting/rules/"+o.uid, nil)
+	if code, _, b := doAt(t, addr, "POST", "/api/dash/v1/alerting/rules/"+o.uid+"/"+op, []byte(`{}`), "If-Match", h.Get("ETag")); code/100 != 2 {
 		t.Fatalf("%s R at %s = %d %s", op, addr, code, b)
 	}
 }
@@ -195,6 +196,10 @@ func TestOwnerMixedVersion(t *testing.T) {
 			o := newOwnerRollEnv(t, c)
 			la, lb := uuid.New(), uuid.New()
 			key := "r1|@owner:fallback|@incident=00000000-0000-0000-0000-000000000001"
+			for cp, l := range map[string]uuid.UUID{"a": la, "b": lb} {
+				o.exec(t, `INSERT INTO nflog_lineages (org_id, id, receiver, group_hash, last_seq, msgid_domain)
+					VALUES ($1, $2, $3, sha256(convert_to($4, 'UTF8')), 1, 'dash.example.test')`, uuid.UUID(o.org), l, o.cps[cp], key)
+			}
 			a := o.enqueue(t, "a", ownerPayload(o.rule, key), &la)
 			waitUntil(t, 60*time.Second, "A held for R", func() bool {
 				return storetest.QueryString(t, o.db.SuperURL, "SELECT (last_error = $2 AND done_at IS NULL)::text FROM delivery_jobs WHERE id = $1",
@@ -203,6 +208,9 @@ func TestOwnerMixedVersion(t *testing.T) {
 			o.cur.stop(t)
 			// The owner moves: LA superseded, B on LB.
 			if err := o.app.Tx(itestCtx(t), o.org, func(ctx context.Context, tx *store.OrgTx) error {
+				if err := tx.MarkDispatcher(ctx); err != nil {
+					return err
+				}
 				return tx.SupersedeLineage(ctx, la, time.Now())
 			}); err != nil {
 				t.Fatal(err)
@@ -244,6 +252,10 @@ func TestOwnerMixedVersion(t *testing.T) {
 			cur := o.startLeader(t)
 			defer cur.stop(t)
 			o.pause(t, cur.addr, "resume")
+			if got := storetest.QueryString(t, o.db.SuperURL, `SELECT (due_at = 'infinity')::text || '|' ||
+				(gate_due_at BETWEEN now() - interval '5 seconds' AND now())::text FROM delivery_jobs WHERE id = $1`, a); got != "true|true" {
+				t.Errorf("A after this release's resume: due_at infinity|gate_due_at now = %s", got)
+			}
 			plainNew := o.enqueue(t, "a", ownerPayload(free, "plain-new"), nil)
 			for _, id := range []uuid.UUID{a, b, dg.JobID, plainNew} {
 				waitUntil(t, 60*time.Second, "the jobs done", func() bool {
