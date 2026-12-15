@@ -13,9 +13,11 @@ This page is for developers and operators. The user's view is
 [Operating alerting](../operations/alerting.md#incident-grouping).
 
 Design: [T16](../../designs/technical/T16-alert-evaluator.md) §4.6, §4.6.1 (grouping as built,
-the frontier and the stamps) and §4.6.2 (origins, merges, roles and the topology seam, #693),
-[ADR-0080](../../designs/adr/0080-incident-groups-wait-for-the-grouper.md),
+the frontier and the stamps) and §4.6.2 (origins, merges, roles and the topology seam, #693; the
+writer, #706), [ADR-0080](../../designs/adr/0080-incident-groups-wait-for-the-grouper.md),
 [ADR-0081](../../designs/adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md),
+[ADR-0082](../../designs/adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md),
+[T15](../../designs/technical/T15-ai-rca-engine.md) §4.2 (stage 1, [RCA stage 1](rca-stage1.md)),
 §4.5.1 (the backtest's history), §4.15 and §5.1 (the incident API and feed, #695), T16-006 (fenced
 leader writes), T16-012 (sticky, reserved), T16-026 (acks within one second), T16-042 (merges);
 [T12](../../designs/technical/T12-entity-catalogue.md) §5.4 and T12-018 (the topology cache's loader
@@ -46,11 +48,14 @@ The best candidate with a score of at least 0.45 is joined (ties: the earlier st
 number). Otherwise the alert opens a new incident. `origin` holds when the candidate has an
 [origin](#origins-merges-and-roles-693) that explains the alert's entity; `hops` comes from the
 organisation's [topology](#the-topology-seam) (0 for the same entity; no path otherwise until T12
-provides a graph). No origin result is written yet (T15 stage 1 is #693 part 2) and no topology is
-wired in `serve` (#693 part 3), so in this release an alert joins only an incident on **the same
-entity** whose onsets chain within 10 minutes. An alert without an entity always opens its own
-incident (its score is at most 0.2, or 0.7 by an origin, which needs an entity). One topology hop
-scores at most 0.31, so the graph alone changes no decision; with an origin it orders candidates.
+provides a graph). Since #706 [stage 1](rca-stage1.md) writes every open incident's origin; no
+topology or graph is wired in `serve` yet (#720), so stage 1 explains only an incident's own
+entities: an alert joins an incident on **the same entity** whose onsets chain within 10 minutes,
+or (by the origin term) one whose origin explains that entity. Two incidents whose origins name the
+same entity's same episode **merge** (below). An alert without an entity always opens its
+own incident (its score is at most 0.2, or 0.7 by an origin, which needs an entity). One topology
+hop scores at most 0.31, so the graph alone changes no decision; with an origin it orders
+candidates.
 
 | Event | Effect |
 |---|---|
@@ -148,17 +153,18 @@ the visit's other events happened to load.
 
 ## Origins, merges and roles (#693)
 
-Part 1 of #693 builds the grouper's side behind two seams. Nothing writes to either yet: T15 stage
-1 writes origin results in part 2, and the T12 graph implements the topology in part 3. Until then
-every decision is the same-entity grouping above.
+Part 1 of #693 builds the grouper's side behind two seams. Since #706 [stage 1](rca-stage1.md)
+writes the origin results on the alerting leader; the T12 graph implementing the topology is wired
+in #720. Until then stage 1 runs degraded on each incident's own entities.
 
 ### Origin results (ADR-0081)
 
 Stage 1 of the AI RCA (T15) answers an incident with an **origin**: a unit (1 to 200 characters), an
-origin entity (optional, at most 256) and the entities it explains (at most 500, each 1 to 256).
-It writes it to `incident_origin_results` from any replica (`OrgTx.InsertOriginResult`, after
-`incidents.ValidateOrigin`, which also sorts and deduplicates the explained entities). A result is
-an **event**, not a state read "as of now":
+origin entity (optional, at most 256), the entities it explains (at most 500, each 1 to 256) and the
+origin episode's start (`onset`, #706); or a **clear** (unit `''`, no entity, nothing explained).
+The leader's [stage-1 runner](rca-stage1.md) writes it to `incident_origin_results`
+(`OrgTx.InsertOriginResult`, after `incidents.ValidateOrigin`, which also sorts and deduplicates
+the explained entities and admits a clear). A result is an **event**, not a state read "as of now":
 
 1. Each visit reads up to 1 000 results of the organisation in id order. A result never read before
    is stamped once, in the visit's transaction: `at = StampAt(created_at, w, f) = max(created_at,
@@ -174,7 +180,26 @@ an **event**, not a state read "as of now":
    is read on the next pass, not after the idle delay.
 5. A result outside the bounds is deleted, counted as `failed_total{reason="decode"}` and logged
    (`alerting_incident_grouper_decode` with `origin_result`).
-6. The recovery deletes every result with the held events: none is applied after a cut.
+6. The recovery deletes every result with the held events, and every stage-1 run record
+   (`incident_origin_runs`, #706): none is applied after a cut, and the incidents it opens run
+   afresh.
+7. **Fold-time validation (#706, ADR-0082 decision A).** A due result that carries an `onset` and
+   is not a clear is checked first, in the visit's transaction: is there an active member on its
+   entity, in any incident of the organisation, whose instance is `pending` or `firing` with
+   `active_at = onset`? If not, its episode ended after stage 1 read it: the result is deleted with
+   the folded ones, counted in `dash_alerting_incident_origin_obsolete_total`, logged at debug
+   (`alerting_incident_origin_obsolete`) and never applied or merged on. A result without an
+   `onset` (the test writer `incidentstest.WriteOrigin`) is not checked; `Fold` stays pure.
+8. **The clear.** A clear removes the incident's origin (`origin_*` null) and sets every member's
+   role to `none`; it never merges. A clear for a merged incident is ignored.
+
+### OnCommit (#706)
+
+`Options.OnCommit(w, org, incidents)` is called after each **committed** organisation visit
+(never a fenced, failed or rolled-back one) with the pass's writer, the organisation and the
+incidents the visit changed that are open and not merged after it (in state order; the recovery's
+fresh incidents included). `serve` wires it to the stage-1 runner's queue (`rca.Runner.Enqueue`,
+non-blocking). A visit that changed nothing calls nothing.
 
 ### The origin term and roles
 
@@ -234,7 +259,7 @@ In the visit's transaction, after the fold:
 organisation's topology for one visit, asked only when the visit folds something; nil (as `serve`
 wires it in this release) is `SameEntity` for every organisation. `incidents.GraphHops(g)` turns an
 `incidents.Graph` (`Neighbours(e)`: the entity keys one hop away, dependency and runs-on edges in
-both directions) into Hops: 0 on the same entity, else a breadth-first search up to 3 hops; -1
+both directions; stage 1's scope uses the same interface) into Hops: 0 on the same entity, else a breadth-first search up to 3 hops; -1
 beyond 3, for no entity, or once the search visited more than 10 000 entities. A topology error
 makes the visit use `SameEntity`, counts `dash_alerting_incident_topology_unavailable_total` and
 logs `alerting_incident_topology_unavailable` (warn); the visit commits.
@@ -556,13 +581,15 @@ The feed: [incident subscriptions](alert-feed.md#incident-subscriptions).
 | `dash_alerting_incident_topology_edges` | gauge | distinct edges the topology cache holds, over its organisations (#707) |
 | `dash_alerting_incident_topology_abandoned_total` | counter | topology jobs abandoned past `JobTimeout + Grace` (#707) |
 | `dash_alerting_incident_topology_refresh_lag_seconds` | gauge | the oldest cached topology answer's age, set at each dispatch (#707) |
+| `dash_alerting_incident_origin_obsolete_total` | counter | stage-1 results discarded at fold because their origin episode was no longer live (#706) |
 | `dash_alerting_incident_grouper_lag_seconds` | gauge | age of the oldest transition event above any organisation's cursor (every replica, with the [backlog gauges](../operations/alerting.md#the-backlog)) |
 
 Logs: `alerting_incident_grouper_failed` (warn: `stage`, `org`, `error`),
 `alerting_incident_grouper_decode` (warn: `org`, `event` or `origin_result`),
 `alerting_incident_topology_unavailable` (warn: `org`, `error`), `alerting_incident_topology_load_failed`
 (warn: `org`, `result` = `error`, `too_large` or `abandoned`; never the loader's error text, which
-may name entities, T12-018), `alerting_incident_grouper_recovered`
+may name entities, T12-018), `alerting_incident_origin_obsolete` (debug: `org`, `origin_result`,
+`incident`), `alerting_incident_grouper_recovered`
 (warn: `org`, `failed_at`, `gap_until`, `live`, `opened`), `alerting_incident_grouper_visit` (debug,
 with `merged`)
 and `alerting_incident_grouper_pruned` (error), from the prune at the hard cap or from the grouper
@@ -570,8 +597,8 @@ when a previous release's prune deleted events it never read.
 
 ## Limits
 
-- Grouping is by the same entity only, until T15 writes origin results (#693 part 2) and the T12
-  graph is wired as the topology (#693 part 3).
+- Until the T12 graph is wired (#720), stage 1 explains only an incident's own entities: grouping
+  and merges are by the same entity (merges on the same episode only).
 - 1 000 origin results per organisation visit; a hop search stops at 3 hops or 10 000 entities.
 - The topology cache: 3 000 000 edges per organisation (`ErrGraphTooLarge` keeps the previous
   answer), a memo of 1 000 000 ball entries per visit, and no loader in `serve` until #720.
@@ -585,10 +612,10 @@ when a previous release's prune deleted events it never read.
 
 These follow #678 (T16 §4.6, §4.8, §4.15):
 
-- the writers of the #693 seams: T15 stage 1 writing `incident_origin_results` (#693 part 2, with
-  `e2e:storyboard-f0`) and the T12 graph behind the topology cache: the `GraphLoader` over the
-  T12 entity tables, its RLS itest, the estate bench with the Postgres read and the `serve` wiring
-  (#720, after #383, #326, #335 and #331);
+- the T12 graph behind the topology cache and stage 1's graph: the `GraphLoader` over the T12
+  entity tables, its RLS itest, the estate bench with the Postgres read, the `serve` wiring and
+  the production-wired storyboard replay `e2e:storyboard-f0` (#720, after #383, #326, #335 and
+  #331);
 - routing to the owner of an incident's origin (#703);
 - the rest of #695, each its own part: the incidents room in the client (part 2: the live list in
   care order, member swimlanes, the chrome's `⚠ n` from `myUnacked`), human merge and split with
@@ -645,3 +672,8 @@ and `TestCacheRefreshCadence`: the tiers' completion gaps and ages under a fake 
 `TestGrouperTopologyCacheJoins` and `TestGrouperTopologyCacheUnavailable`; and
 `bench:incident-topology-estate` (`make bench-incident-topology`: `TestTopologyEstateBudget`, with
 the report-only `BenchmarkTopologyEstateHops`).
+
+The writer (#706): `TestFoldOriginClear` and the clears in `prop:incident-fold-batching` (one result
+in five followed by a clear); `TestGrouperOnCommit` (`itest:incident-grouping`); and
+`itest:rca-stage1` ([RCA stage 1](rca-stage1.md#tests)), which covers the fold-time validation
+(`TestFoldValidatesOrigin`), the clear and the recovery's run records.

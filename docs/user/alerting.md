@@ -641,20 +641,31 @@ room in the app is coming.
 - An incident appears as soon as its first alert's transition is written (a few seconds; up to
   2 minutes right after a leader change).
 
-### Grouping by origin (coming)
+### Origins, roles and merges
 
-Today an alert joins an incident only on the same `entity_id`. The grouping is ready for **origin
-analysis**, which is not switched on yet: once it is, Pulsus Dash works out where an incident
-started (its **origin**, for example a payment provider's API) and which other entities it explains
-(for example the payments, checkout and gateway services that depend on it). Then:
+Every open incident gets an **origin**: where it started, worked out within a few seconds of the
+incident opening and again whenever its alerts change (no AI model is involved). Today, without a
+map of how your services depend on each other, the origin is the incident's entity whose alerts
+(still firing) started first, and it explains only that entity. Once Pulsus Dash knows the
+dependencies (coming), the origin can be another service and explain the services that depend on
+it and started after it: for example a payment provider's API, explaining the payments, checkout
+and gateway services. Then:
 
-- an alert on an entity the origin explains **joins** the incident, even on another entity;
-- incidents that turn out to share an origin **merge** into the one with the lowest number. The
-  merged incident is resolved and names the incident it merged into, its alerts carry on in that
-  incident, and nobody is paged again for the merge. An incident someone resolved by hand, or one
-  whose membership was set by hand, is never merged;
+- an alert on an entity the origin explains **joins** the incident;
 - each alert of an incident has a **role**: **origin** (on the origin's entity), **victim** (on an
-  entity the origin explains) or none.
+  entity the origin explains) or none;
+- incidents with the **same origin** (the same entity, in the same firing episode) **merge** into
+  the one with the lowest number. For example, if `INC-1` is about `payments` firing since 10:00 and
+  another alert on `payments` opens `INC-2` at 10:20 while the first is still firing, `INC-2`
+  merges into `INC-1` a few seconds later. The merged incident is resolved and names the incident
+  it merged into, its alerts carry on in that incident, and nobody is paged again for the merge. An
+  incident someone resolved by hand, or one whose membership was set by hand, is never merged;
+- an origin whose alerts all stopped firing (without the incident resolving, for example a rule
+  with no data) is **cleared**: the incident loses its origin and its roles, and merges with
+  nothing.
+
+A new incident may page before it merges, a few seconds later. An incident that starts more than
+an hour after the other one's episode began does not merge with it.
 
 ### What you see of an incident
 

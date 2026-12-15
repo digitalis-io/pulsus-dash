@@ -1107,6 +1107,34 @@ re-entry (the re-activation it believes it made is dropped: the alert stays out 
 until its next Enter). There is no Down section (T11-012); the reverse drops the table, the
 columns, the constraints and the index and restores migration 34's guard.
 
+## Schema (migration 36)
+
+`server/migrations/00036_incident_origin_runs.sql` (#706, T11 §4.5, [RCA stage 1](rca-stage1.md),
+[ADR-0082](../../designs/adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md)) is
+metadata and one new empty table (T11-012): a nullable column and a `NOT VALID` constraint
+(validated by the next release, T11-013); no backfill and no rewrite, under a 5 s lock timeout and a
+1 min statement timeout.
+
+| Change | Detail |
+|---|---|
+| `incident_origin_runs` | one row per incident: its latest stage-1 run's `inputs_hash` (32 bytes), `engine_version` (1 to 32 characters), `degraded`, `unit` (1 to 200 characters; null: no candidate), `fencing` (the run's term) and `ran_at` (`clock_timestamp()`). Primary key and composite foreign key `(org_id, incident_id)` to `incidents`. RLS template (T11-003); `pulsus_app` may select, insert, update and delete |
+| `incident_origin_results.onset` | the origin episode's start (null: not checked at fold, the test writer) |
+| `incident_origin_results_unit` CHECK, `NOT VALID` | replaces `incident_origin_results_unit_check`: a unit of at most 200 characters, and `''` (a clear) only with no entity and nothing explained |
+
+The statements are in `server/queries/rca.sql` (new): `RCAIncident`, `RCAIncidentForShare`,
+`RCAIncidentEntities`, `RCAEntityOnsets`, `RCARun`, `RCAPendingResults`, `RecordOriginRun`,
+`RCAOpenIncidentsAfter`, `OriginEpisodeLive` and `DeleteAllOriginRuns`; `InsertOriginResult`
+(the onset and an optional `created_at`) and `OriginResults` (the onset) change in
+`server/queries/incidents.sql`. Each names `org_id` (T11-002). The run records and the results are
+written by the stage-1 runner in the leader's fenced transaction; the grouper's recovery deletes
+both.
+
+A schema-35 binary serves schema 36 (`TestStage1ClearOldBinary`, `make itest-old-binary`): it never
+reads the run records or the onset, deletes a clear as undecodable (counted as `decode`) and folds a
+result without the fold-time check; once this release leads, its next run writes the clear again
+(ADR-0082 decision B). There is no Down section (T11-012); the reverse drops the table and the
+column and restores migration 35's unit CHECK.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):
