@@ -237,3 +237,91 @@ func TestBuildSnapshotCancelPhases(t *testing.T) {
 		t.Errorf("the alias copy checked its ctx %d times over 200 000 aliases, want ≥ 3", extra)
 	}
 }
+
+// phaseCtx counts its Err calls per BuildSnapshot phase (set by the phase hook) and answers
+// context.Canceled from the cancelAt-th call in cancelPhase on.
+type phaseCtx struct {
+	context.Context
+	phase       string
+	counts      map[string]int
+	seen        []string
+	cancelPhase string
+	cancelAt    int
+}
+
+func (c *phaseCtx) Err() error {
+	c.counts[c.phase]++
+	if c.cancelPhase != "" && c.phase == c.cancelPhase && c.counts[c.phase] >= c.cancelAt {
+		return context.Canceled
+	}
+	return nil
+}
+
+// buildPhased runs BuildSnapshot under a phaseCtx.
+func buildPhased(d GraphData, cancelPhase string, cancelAt int) (*Snapshot, error, *phaseCtx) {
+	pc := &phaseCtx{Context: context.Background(), counts: map[string]int{}, cancelPhase: cancelPhase, cancelAt: cancelAt}
+	ctx := context.WithValue(pc, buildPhaseKey{}, func(p string) { pc.phase = p; pc.seen = append(pc.seen, p) })
+	s, err := BuildSnapshot(ctx, d, 3_000_000)
+	return s, err, pc
+}
+
+// TestBuildSnapshotCancelLargeRow (code review r2 #1): one row of 2M entries (the hub's, 100 000
+// distinct neighbours) is sorted and compacted with a ctx check every 65 536 entries; a
+// cancellation inside it ends the build at that check.
+func TestBuildSnapshotCancelLargeRow(t *testing.T) {
+	r := rand.New(rand.NewPCG(707, 3)) // #nosec G404 -- a seeded test fixture
+	leaves := make([]string, 100_000)
+	for i := range leaves {
+		leaves[i] = "leaf-" + strconv.Itoa(i)
+	}
+	edges := make([]GraphEdge, 2_000_000)
+	distinct := map[string]bool{}
+	for i := range edges {
+		l := leaves[r.IntN(len(leaves))]
+		edges[i] = GraphEdge{"hub", l}
+		distinct[l] = true
+	}
+	d := GraphData{Edges: edges}
+	s, err, pc := buildPhased(d, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nb := s.Neighbours("hub")
+	if len(nb) != len(distinct) || !slices.IsSorted(nb) {
+		t.Errorf("hub: %d neighbours (sorted %v), want %d sorted", len(nb), slices.IsSorted(nb), len(distinct))
+	}
+	// The rows phase holds 4M entries (2M in the hub's row): at least one check per 65 536.
+	if n := pc.counts["rows"]; n < 4_000_000/65_536 {
+		t.Errorf("rows phase: %d ctx checks over 4M entries, want ≥ %d", n, 4_000_000/65_536)
+	}
+	s, err, pc = buildPhased(d, "rows", 3)
+	if !errors.Is(err, context.Canceled) || s != nil {
+		t.Errorf("cancelled inside the hub's row: (%v, %v), want (nil, context.Canceled)", s != nil, err)
+	}
+	if n := pc.counts["rows"]; n != 3 {
+		t.Errorf("rows phase: %d checks, want 3 (it returns at the cancelling check)", n)
+	}
+	if slices.Contains(pc.seen, "alias") {
+		t.Errorf("the build went on to the alias phase: %v", pc.seen)
+	}
+}
+
+// TestBuildSnapshotCancelOrderFill (code review r2 #1): the key order's fill checks its ctx every
+// 65 536 keys; a cancellation there ends the build before the rank phase.
+func TestBuildSnapshotCancelOrderFill(t *testing.T) {
+	d := bigGraph(600_000) // 300 000 keys
+	_, err, pc := buildPhased(d, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := pc.counts["sort"]; n < 1+300_000/65_536 {
+		t.Errorf("sort phase: %d ctx checks over 300 000 keys, want ≥ %d", n, 1+300_000/65_536)
+	}
+	s, err, pc := buildPhased(d, "sort", 2)
+	if !errors.Is(err, context.Canceled) || s != nil {
+		t.Errorf("cancelled in the order fill: (%v, %v), want (nil, context.Canceled)", s != nil, err)
+	}
+	if slices.Contains(pc.seen, "rank") {
+		t.Errorf("the build went on to the rank phase: %v", pc.seen)
+	}
+}

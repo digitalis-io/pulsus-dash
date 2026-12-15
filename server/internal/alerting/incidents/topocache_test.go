@@ -939,3 +939,43 @@ func TestCacheLateResultIsError(t *testing.T) {
 		t.Errorf("gauge %v, want 3", v)
 	}
 }
+
+// TestCacheFirstLoadArrivalOrder (code review r2 #2): on a fixed clock, never-loaded organisations
+// asked at the same time load in the order they were first asked, not in id order.
+func TestCacheFirstLoadArrivalOrder(t *testing.T) {
+	clk := newSimClock(T0)
+	release := make(chan struct{})
+	busy := orgN(30)
+	arrivals := []core.OrgID{orgN(23), orgN(22), orgN(21)} // ids in reverse order
+	var mu sync.Mutex
+	var order []core.OrgID
+	ld := newLoader(func(_ context.Context, org core.OrgID, _ int) (GraphData, error) {
+		if org == busy {
+			<-release
+		} else {
+			mu.Lock()
+			order = append(order, org)
+			mu.Unlock()
+		}
+		return chainData(clk.Now()), nil
+	})
+	c := newTestCache(t, CacheOptions{Loader: ld, Clock: clk.Now, Workers: 1})
+	ctx := context.Background()
+	_, _ = c.Topology(ctx, busy)
+	c.dispatch(ctx)
+	for _, org := range arrivals {
+		_, _ = c.Topology(ctx, org)
+		c.dispatch(ctx)
+	}
+	_, _ = c.Topology(ctx, arrivals[0]) // asked again, same time
+	close(release)
+	c.settle()
+	for range 3 {
+		c.cycle(ctx)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(order, arrivals) {
+		t.Errorf("first loads in order %v, want arrival order %v", order, arrivals)
+	}
+}
