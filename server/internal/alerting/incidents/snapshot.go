@@ -295,3 +295,7 @@ func (s *Snapshot) hops(memoCap int) Hops {
 		return best
 	}
 }
+
+// buildPhaseKey is a context key for a func(phase string) BuildSnapshot calls at the start of each
+// phase (tests).
+type buildPhaseKey struct{}

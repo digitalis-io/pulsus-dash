@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -793,7 +794,7 @@ func tier(healthy, failing int, dur func(i int) func(n int) (int, int)) []simOrg
 // organisations complete within its gap bound and never go stale; no more than Workers jobs run;
 // one job per organisation.
 func TestCacheRefreshCadence(t *testing.T) {
-	checkTier := func(t *testing.T, res simResult, orgs []simOrg, gap time.Duration) {
+	checkTier := func(t *testing.T, res simResult, orgs []simOrg, gap, age time.Duration) {
 		t.Helper()
 		var worst time.Duration
 		for _, s := range orgs {
@@ -808,18 +809,18 @@ func TestCacheRefreshCadence(t *testing.T) {
 				t.Errorf("%s: %d jobs at once, want 1", s.org, n)
 			}
 		}
-		t.Logf("worst completion gap %v (bound %v), worst age %v (bound 171 s)", worst, gap, res.maxAge)
-		if res.maxAge > 171*time.Second {
-			t.Errorf("worst age %v, want ≤ 171 s", res.maxAge)
+		t.Logf("worst completion gap %v (bound %v), worst age %v (bound %v)", worst, gap, res.maxAge, age)
+		if res.maxAge > age {
+			t.Errorf("worst age %v, want ≤ %v", res.maxAge, age)
 		}
 	}
 	t.Run("standard", func(t *testing.T) {
 		orgs := tier(5, 2, func(i int) func(int) (int, int) { return seededDur(i, 3, 0, 0) })
-		checkTier(t, simulate(t, CacheOptions{Workers: 4}, orgs), orgs, 111*time.Second)
+		checkTier(t, simulate(t, CacheOptions{Workers: 4}, orgs), orgs, 111*time.Second, 171*time.Second)
 	})
 	t.Run("standard full", func(t *testing.T) {
 		orgs := tier(46, 2, func(i int) func(int) (int, int) { return seededDur(i, 3, 0, 0) })
-		checkTier(t, simulate(t, CacheOptions{Workers: 4}, orgs), orgs, 111*time.Second)
+		checkTier(t, simulate(t, CacheOptions{Workers: 4}, orgs), orgs, 111*time.Second, 171*time.Second)
 	})
 	t.Run("r4 case", func(t *testing.T) {
 		var orgs []simOrg
@@ -834,14 +835,14 @@ func TestCacheRefreshCadence(t *testing.T) {
 		fifth := simOrg{org: orgN(200), from: T0.Add(time.Second), dur: func(int) (int, int) { return 1, 0 }}
 		orgs = append(orgs, fifth)
 		res := simulate(t, CacheOptions{Workers: 4}, orgs)
-		checkTier(t, res, orgs, 111*time.Second)
+		checkTier(t, res, orgs, 111*time.Second, 171*time.Second)
 		if g := maxGap(res.completions[fifth.org]); g > 66*time.Second {
 			t.Errorf("the fifth: completion gap %v, want ≤ 66 s", g)
 		}
 	})
 	t.Run("large", func(t *testing.T) {
 		orgs := tier(7, 1, func(i int) func(int) (int, int) { return seededDur(i, 0, 8, 8) })
-		checkTier(t, simulate(t, CacheOptions{Workers: 4}, orgs), orgs, 108*time.Second)
+		checkTier(t, simulate(t, CacheOptions{Workers: 4}, orgs), orgs, 108*time.Second, 168*time.Second)
 	})
 	t.Run("overrun", func(t *testing.T) {
 		o := simOrg{org: orgN(300), from: T0, dur: func(int) (int, int) { return 70, 0 }}
@@ -856,4 +857,85 @@ func TestCacheRefreshCadence(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestCacheFirstLoadFIFO (code review r1 #1): a never-loaded organisation keeps its place in the
+// queue however often it is asked; later arrivals wait behind it.
+func TestCacheFirstLoadFIFO(t *testing.T) {
+	clk := newSimClock(T0)
+	release := make(chan struct{})
+	busy, a, b, c3 := orgN(10), orgN(13), orgN(11), orgN(12) // a sorts after b and c3
+	var mu sync.Mutex
+	var order []core.OrgID
+	ld := newLoader(func(_ context.Context, org core.OrgID, _ int) (GraphData, error) {
+		if org == busy {
+			<-release
+		} else {
+			mu.Lock()
+			order = append(order, org)
+			mu.Unlock()
+		}
+		return chainData(clk.Now()), nil
+	})
+	c := newTestCache(t, CacheOptions{Loader: ld, Clock: clk.Now, Workers: 1})
+	ctx := context.Background()
+	_, _ = c.Topology(ctx, busy)
+	c.dispatch(ctx) // the one worker is busy
+	for i, org := range []core.OrgID{a, b, c3} {
+		clk.Set(T0.Add(time.Duration(i+1) * time.Second))
+		_, _ = c.Topology(ctx, org)
+		c.dispatch(ctx)
+	}
+	for i := range 5 { // a is asked again on every visit
+		clk.Set(T0.Add(time.Duration(4+i) * time.Second))
+		_, _ = c.Topology(ctx, a)
+		c.dispatch(ctx)
+	}
+	close(release)
+	c.settle()
+	for range 3 {
+		c.cycle(ctx)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if want := []core.OrgID{a, b, c3}; !slices.Equal(order, want) {
+		t.Errorf("first loads in order %v, want %v (first asked first)", order, want)
+	}
+}
+
+// TestCacheLateResultIsError (code review r1 #2): a load that returns after its JobTimeout, before
+// its abandonment, counts as an error and keeps the answer, a success and ErrNoGraph alike.
+func TestCacheLateResultIsError(t *testing.T) {
+	clk := newSimClock(T0)
+	ld := newLoader(func(ctx context.Context, _ core.OrgID, n int) (GraphData, error) {
+		if n == 1 {
+			return chainData(clk.Now()), nil
+		}
+		<-ctx.Done() // past the job's deadline, then an answer anyway
+		if n == 2 {
+			d := chainData(clk.Now())
+			d.Edges = append(d.Edges, GraphEdge{"psp-api", "bank"})
+			return d, nil
+		}
+		return GraphData{}, ErrNoGraph
+	})
+	c := newTestCache(t, CacheOptions{Loader: ld, Clock: clk.Now, JobTimeout: 20 * time.Millisecond, Grace: time.Hour})
+	ctx := context.Background()
+	_, _ = c.Topology(ctx, orgA)
+	c.cycle(ctx)
+	for i, m := range []time.Duration{1, 2} {
+		clk.Set(T0.Add(m * time.Minute))
+		c.cycle(ctx)
+		if v := c.loadsOf("error"); v != float64(i+1) {
+			t.Errorf("late load %d: loads{error} = %v, want %d", i+1, v, i+1)
+		}
+		wantHops(t, c, orgA, "payments", []string{"psp-api"}, 1)
+		wantHops(t, c, orgA, "payments", []string{"bank"}, -1)
+	}
+	if ok, none := c.loadsOf("ok"), c.loadsOf("none"); ok != 1 || none != 0 {
+		t.Errorf("loads{ok} = %v, loads{none} = %v, want 1 and 0", ok, none)
+	}
+	if v := c.edgesHeld(); v != 3 {
+		t.Errorf("gauge %v, want 3", v)
+	}
 }

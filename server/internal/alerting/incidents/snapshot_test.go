@@ -7,6 +7,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -180,5 +181,59 @@ func TestSnapshotHopsEqualsGraphHops(t *testing.T) {
 		if c.cap && g != -1 {
 			t.Errorf("star: hops(%q, %v) = %d, want -1 (past the cap)", c.e, c.ents, g)
 		}
+	}
+}
+
+// countingCtx counts its Err calls; it never ends.
+type countingCtx struct {
+	context.Context
+	n int
+}
+
+func (c *countingCtx) Err() error { c.n++; return nil }
+
+// TestBuildSnapshotCancelPhases (code review r1 #3): a cancellation at the start of any phase
+// after the sort ends the build before the next phase, never with a snapshot; the alias copy
+// checks its ctx every 65 536 aliases.
+func TestBuildSnapshotCancelPhases(t *testing.T) {
+	d := bigGraph(200_000)
+	d.Aliases = map[string]string{}
+	for i := range 200_000 {
+		d.Aliases["alias-"+strconv.Itoa(i)] = "k" + strconv.Itoa(i%1000)
+	}
+	next := map[string]string{"rank": "count", "count": "fill", "fill": "rows", "rows": "alias", "alias": ""}
+	for _, at := range []string{"rank", "count", "alias"} {
+		ctx, cancel := context.WithCancel(context.Background())
+		var seen []string
+		ctx = context.WithValue(ctx, buildPhaseKey{}, func(p string) {
+			seen = append(seen, p)
+			if p == at {
+				cancel()
+			}
+		})
+		s, err := BuildSnapshot(ctx, d, 3_000_000)
+		cancel()
+		if !errors.Is(err, context.Canceled) || s != nil {
+			t.Errorf("cancelled at %s: (%v, %v), want (nil, context.Canceled)", at, s != nil, err)
+		}
+		if !slices.Contains(seen, at) {
+			t.Errorf("cancelled at %s: phases %v never reached it", at, seen)
+		}
+		if n := next[at]; n != "" && slices.Contains(seen, n) {
+			t.Errorf("cancelled at %s: the build went on to %s (phases %v)", at, n, seen)
+		}
+	}
+	plain := GraphData{Edges: d.Edges[:10]}
+	without := &countingCtx{Context: context.Background()}
+	if _, err := BuildSnapshot(without, plain, 3_000_000); err != nil {
+		t.Fatal(err)
+	}
+	plain.Aliases = d.Aliases
+	with := &countingCtx{Context: context.Background()}
+	if _, err := BuildSnapshot(with, plain, 3_000_000); err != nil {
+		t.Fatal(err)
+	}
+	if extra := with.n - without.n; extra < 200_000/65_536 {
+		t.Errorf("the alias copy checked its ctx %d times over 200 000 aliases, want ≥ 3", extra)
 	}
 }
