@@ -3350,6 +3350,7 @@ components:
         groupWait: { $ref: '#/components/schemas/PolicyDuration' }
         groupInterval: { $ref: '#/components/schemas/PolicyDuration' }
         repeatInterval: { $ref: '#/components/schemas/PolicyDuration' }
+        ownerOfOrigin: { type: boolean, description: 'Page the owner team of the incident''s origin entity, else of the alert''s entity, else receiver; the entity is fixed at the first page, its owner resolved at each notification; needs the effective groupBy ["@incident"]; inherited (the root''s default is false)' }
         routes: { type: array, items: { $ref: '#/components/schemas/PolicyRoute' } }
     PolicyTree:
       type: object
@@ -3361,6 +3362,7 @@ components:
         groupWait: { $ref: '#/components/schemas/PolicyDuration' }
         groupInterval: { $ref: '#/components/schemas/PolicyDuration' }
         repeatInterval: { $ref: '#/components/schemas/PolicyDuration' }
+        ownerOfOrigin: { type: boolean, description: 'Page the owner team of the incident''s origin entity, else of the alert''s entity, else receiver; the entity is fixed at the first page, its owner resolved at each notification; needs the effective groupBy ["@incident"]; inherited (the root''s default is false)' }
         routes: { type: array, items: { $ref: '#/components/schemas/PolicyRoute' } }
     NotificationPolicy:
       type: object
@@ -3396,7 +3398,7 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [routeId, routePath, name, receiver, groupBy, groupLabels, groupKey, timings]
+            required: [routeId, routePath, name, receiver, groupBy, groupLabels, groupKey, timings, ownerOfOrigin]
             properties:
               routeId: { type: string }
               routePath: { type: array, items: { type: string } }
@@ -3414,6 +3416,7 @@ components:
                 additionalProperties: false
                 required: [groupWaitMs, groupIntervalMs, repeatIntervalMs]
                 properties: { groupWaitMs: { type: integer, format: int64 }, groupIntervalMs: { type: integer, format: int64 }, repeatIntervalMs: { type: integer, format: int64 } }
+              ownerOfOrigin: { type: boolean, description: 'The match pages the owner of the origin (#703); receiver is then the fallback' }
         trace:
           type: array
           items:

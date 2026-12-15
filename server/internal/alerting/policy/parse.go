@@ -162,6 +162,12 @@ func parseSetting(s *Settings, m member, p string) []FieldError {
 			gb = append(gb, v)
 		}
 		s.GroupBy = &gb
+	case "ownerOfOrigin":
+		b, ok := boolean(m.raw)
+		if !ok {
+			return schemaErr(p)
+		}
+		s.OwnerOfOrigin = &b
 	case "groupWait", "groupInterval", "repeatInterval":
 		v, ok := text(m.raw)
 		if !ok {

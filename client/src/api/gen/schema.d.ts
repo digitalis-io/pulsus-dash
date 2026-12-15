@@ -3308,6 +3308,8 @@ export interface components {
             groupWait?: components["schemas"]["PolicyDuration"];
             groupInterval?: components["schemas"]["PolicyDuration"];
             repeatInterval?: components["schemas"]["PolicyDuration"];
+            /** @description Page the owner team of the incident's origin entity, else of the alert's entity, else receiver; the entity is fixed at the first page, its owner resolved at each notification; needs the effective groupBy ["@incident"]; inherited (the root's default is false) */
+            ownerOfOrigin?: boolean;
             routes?: components["schemas"]["PolicyRoute"][];
         };
         /** @description The root matches every alert; unset root settings take the defaults (groupBy [alertname], 10s, 5m, 4h); receiver absent is the default contact point. At most 500 routes, 12 levels deep. */
@@ -3317,6 +3319,8 @@ export interface components {
             groupWait?: components["schemas"]["PolicyDuration"];
             groupInterval?: components["schemas"]["PolicyDuration"];
             repeatInterval?: components["schemas"]["PolicyDuration"];
+            /** @description Page the owner team of the incident's origin entity, else of the alert's entity, else receiver; the entity is fixed at the first page, its owner resolved at each notification; needs the effective groupBy ["@incident"]; inherited (the root's default is false) */
+            ownerOfOrigin?: boolean;
             routes?: components["schemas"]["PolicyRoute"][];
         };
         NotificationPolicy: {
@@ -3377,6 +3381,8 @@ export interface components {
                     /** Format: int64 */
                     repeatIntervalMs: number;
                 };
+                /** @description The match pages the owner of the origin (#703); receiver is then the fallback */
+                ownerOfOrigin: boolean;
             }[];
             trace: {
                 routeId: string;

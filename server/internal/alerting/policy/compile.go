@@ -64,8 +64,10 @@ type Compiled struct {
 	root      *cnode
 	nodes     map[string]*Node
 	maxRepeat time.Duration
-	// hasIncident is true when a node groups by incident (#694).
+	// hasIncident is true when a node groups by incident (#694), hasOwner when a node routes to the
+	// owner of the origin (#703).
 	hasIncident bool
+	hasOwner    bool
 }
 
 // Compile validates t (receivers excepted, Validate with live nil) and compiles it (§3.3): node
@@ -83,10 +85,11 @@ func Compile(t Tree, version int64) (*Compiled, []FieldError) {
 		ref = *t.Receiver
 	}
 	rootKey := "{}"
-	root := &Node{ID: RouteID(rootKey), Ref: ref, Timing: inherit(DefaultTiming, t.Settings)}
+	root := &Node{ID: RouteID(rootKey), Ref: ref, Timing: inherit(DefaultTiming, t.Settings), Owner: t.OwnerOfOrigin != nil && *t.OwnerOfOrigin}
 	root.Path = []string{root.ID}
 	setGroupBy(root, gb)
-	c := &Compiled{Version: version, nodes: map[string]*Node{root.ID: root}, maxRepeat: root.Timing.RepeatInterval, hasIncident: root.Incident}
+	c := &Compiled{Version: version, nodes: map[string]*Node{root.ID: root}, maxRepeat: root.Timing.RepeatInterval, hasIncident: root.Incident,
+		hasOwner: root.Owner}
 	c.root = &cnode{node: root}
 	c.root.children = c.compileRoutes(t.Routes, root, rootKey)
 	return c, nil
@@ -123,7 +126,11 @@ func (c *Compiled) compileRoutes(rs []Route, parent *Node, parentKey string) []*
 			key += "#" + strconv.Itoa(n)
 		}
 		sets[set]++
-		n := &Node{ID: RouteID(key), Name: r.Name, Ref: parent.Ref, Timing: inherit(parent.Timing, r.Settings)}
+		n := &Node{ID: RouteID(key), Name: r.Name, Ref: parent.Ref, Timing: inherit(parent.Timing, r.Settings), Owner: parent.Owner}
+		if r.OwnerOfOrigin != nil {
+			n.Owner = *r.OwnerOfOrigin
+		}
+		c.hasOwner = c.hasOwner || n.Owner
 		n.Path = append(slices.Clone(parent.Path), n.ID)
 		if r.Receiver != nil {
 			n.Ref = *r.Receiver
@@ -175,15 +182,18 @@ func (c *Compiled) idAt(path []int) string {
 	return n.node.ID
 }
 
-// HasOwner reports whether any node routes to the owner of the origin (#703).
-func (c *Compiled) HasOwner() bool { return false }
+// HasOwner reports whether any node routes to the owner of the origin (#703): the dispatcher then
+// reads the organisation's ownership view before its owner groups' deadlines.
+func (c *Compiled) HasOwner() bool { return c.hasOwner }
 
-// OwnerRef is the placement reference of an owner-of-origin node whose receiver reference is ref.
-func OwnerRef(ref string) string { return ref }
+// OwnerRef is the placement reference of an owner-of-origin node whose receiver reference is ref
+// (#703, ADR-0083): "@owner:" + ref. A contact point uid (^[a-z0-9-]{1,40}$) never starts with
+// "@", so the two never collide.
+func OwnerRef(ref string) string { return OwnerPrefix + ref }
 
-// SplitRef splits a placement reference into the configured receiver reference and whether it is
-// an owner-of-origin reference.
-func SplitRef(ref string) (base string, owner bool) { return ref, false }
+// SplitRef splits a placement reference into the configured receiver reference (the fallback) and
+// whether it is an owner-of-origin reference.
+func SplitRef(ref string) (base string, owner bool) { return strings.CutPrefix(ref, OwnerPrefix) }
 
 // Builtin is the tree shown at version 0: the interim route of ADR-0076 §8, the default contact
 // point, one group per rule, 10 s / 5 min / 4 h.

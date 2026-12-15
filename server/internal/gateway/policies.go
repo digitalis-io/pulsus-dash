@@ -103,6 +103,8 @@ type (
 		GroupLabels map[string]string `json:"groupLabels"`
 		GroupKey    *string           `json:"groupKey"`
 		Timings     simTimingsJSON    `json:"timings"`
+		// OwnerOfOrigin (#703): the match pages the owner of the origin; Receiver is the fallback.
+		OwnerOfOrigin bool `json:"ownerOfOrigin"`
 	}
 	simResultJSON struct {
 		Version int64          `json:"version"`
@@ -293,7 +295,7 @@ func (a *policyRoutes) simulate(w http.ResponseWriter, r *http.Request) {
 	for _, m := range res.Matches {
 		out.Matches = append(out.Matches, simMatchJSON{RouteID: m.RouteID, RoutePath: m.RoutePath, Name: m.Name,
 			Receiver: simReceiverJSON{Ref: m.Receiver.Ref, UID: m.Receiver.UID, Name: m.Receiver.Name, Missing: m.Receiver.Missing},
-			GroupBy:  m.GroupBy, GroupLabels: m.GroupLabels, GroupKey: m.GroupKey,
+			GroupBy:  m.GroupBy, GroupLabels: m.GroupLabels, GroupKey: m.GroupKey, OwnerOfOrigin: m.OwnerOfOrigin,
 			Timings: simTimingsJSON{GroupWaitMs: m.Timing.GroupWait.Milliseconds(), GroupIntervalMs: m.Timing.GroupInterval.Milliseconds(),
 				RepeatIntervalMs: m.Timing.RepeatInterval.Milliseconds()}})
 	}

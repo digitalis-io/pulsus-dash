@@ -95,14 +95,16 @@ type validator struct {
 
 func (v *validator) add(p, code string) { v.errs = append(v.errs, FieldError{Pointer: p, Code: code}) }
 
-// Validate checks the tree's limits, matchers, groupBy and durations (§3.1, ADR-0077), and with
-// live non-nil that every receiver names a live contact point. The errors are sorted by pointer;
-// nil when the tree is valid.
+// Validate checks the tree's limits, matchers, groupBy and durations (§3.1, ADR-0077), that an
+// effective ownerOfOrigin comes with the effective groupBy ["@incident"] (#703), and with live
+// non-nil that every receiver names a live contact point. The errors are sorted by pointer; nil
+// when the tree is valid.
 func Validate(t Tree, live func(uid string) bool) []FieldError {
 	v := &validator{live: live}
 	v.receiver(t.Receiver, "")
 	iv, rep := v.settings(t.Settings, "", DefaultTiming.GroupInterval, DefaultTiming.RepeatInterval, true)
-	v.routesAt(t.Routes, "", 1, iv, rep)
+	eff := v.owner(effective{}, t.Settings, "")
+	v.routesAt(t.Routes, "", 1, iv, rep, eff)
 	if v.routes > MaxRoutes {
 		v.add("", CodeRoutes)
 	}
@@ -179,7 +181,27 @@ func (v *validator) settings(s Settings, p string, iv, rep time.Duration, root b
 	return iv, rep
 }
 
-func (v *validator) routesAt(rs []Route, p string, depth int, iv, rep time.Duration) {
+// effective is a node's effective groupBy ["@incident"] and ownerOfOrigin (the root's defaults:
+// groupBy [alertname], ownerOfOrigin false).
+type effective struct{ incident, owner bool }
+
+// owner applies a node's settings over its parent's effective ones and checks that an effective
+// ownerOfOrigin groups by incident.
+func (v *validator) owner(parent effective, s Settings, p string) effective {
+	e := parent
+	if s.GroupBy != nil {
+		e.incident = len(*s.GroupBy) == 1 && (*s.GroupBy)[0] == IncidentGroup
+	}
+	if s.OwnerOfOrigin != nil {
+		e.owner = *s.OwnerOfOrigin
+	}
+	if e.owner && !e.incident {
+		v.add(p+"/ownerOfOrigin", CodeOwnerNeedsIncident)
+	}
+	return e
+}
+
+func (v *validator) routesAt(rs []Route, p string, depth int, iv, rep time.Duration, parent effective) {
 	for i := range rs {
 		r := &rs[i]
 		rp := p + "/routes/" + strconv.Itoa(i)
@@ -191,7 +213,7 @@ func (v *validator) routesAt(rs []Route, p string, depth int, iv, rep time.Durat
 		v.matchers(r.Matchers, rp)
 		v.receiver(r.Receiver, rp)
 		civ, crep := v.settings(r.Settings, rp, iv, rep, false)
-		v.routesAt(r.Routes, rp, depth+1, civ, crep)
+		v.routesAt(r.Routes, rp, depth+1, civ, crep, v.owner(parent, r.Settings, rp))
 	}
 }
 

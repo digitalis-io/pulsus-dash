@@ -493,8 +493,10 @@ func (s *Service) simulate(ctx context.Context, tx *store.OrgTx, org core.OrgID,
 		}
 	}
 	for _, m := range tr.Matches {
+		// The receiver is the node's configured one: an owner-of-origin match's fallback (#703); the
+		// group key is by the placement reference.
 		sm := SimMatch{RouteID: m.Node.ID, RoutePath: m.Node.Path, Name: m.Node.Name, GroupBy: m.Node.GroupBy, GroupLabels: m.GroupLabels,
-			Timing: m.Node.Timing, Receiver: receiverOf(m.Ref, live)}
+			Timing: m.Node.Timing, Receiver: receiverOf(m.Node.Ref, live), OwnerOfOrigin: m.Node.Owner}
 		key := m.GroupKey
 		if m.Incident {
 			key = incidentPlaceholder(m.Ref)
