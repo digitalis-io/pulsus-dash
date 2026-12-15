@@ -44,10 +44,14 @@ var ErrCommitDeclined = errors.New("store: commit declined")
 // starts then and the work's deadline never cancels an issued commit. BeforeCommit, when set,
 // runs after fn succeeded and before COMMIT is issued; false rolls back with ErrCommitDeclined.
 // Snapshot runs the transaction READ ONLY at REPEATABLE READ: every statement sees one snapshot.
+// RollbackLimit, when set, bounds the rollback instead of 5 s; a rollback past it leaves the
+// connection closed or still in its transaction, so the pool destroys it rather than reuse it and
+// Postgres aborts the transaction (#706: a time-bounded caller's cleanup).
 type TxOptions struct {
-	CommitCtx    func() (context.Context, context.CancelFunc)
-	BeforeCommit func() bool
-	Snapshot     bool
+	CommitCtx     func() (context.Context, context.CancelFunc)
+	BeforeCommit  func() bool
+	Snapshot      bool
+	RollbackLimit time.Duration
 }
 
 // Tx is the only way to obtain a transaction (T11-003). It begins a READ COMMITTED transaction,
@@ -83,8 +87,12 @@ func (d *Db) tx(ctx context.Context, org core.OrgID, o TxOptions, fn func(ctx co
 		if committed {
 			return
 		}
-		// Roll back even when ctx is already cancelled, within rollbackLimit.
-		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackLimit)
+		// Roll back even when ctx is already cancelled, within rollbackLimit (or o.RollbackLimit).
+		limit := rollbackLimit
+		if o.RollbackLimit > 0 {
+			limit = o.RollbackLimit
+		}
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
 		defer cancel()
 		_ = tx.Rollback(rctx)
 	}()

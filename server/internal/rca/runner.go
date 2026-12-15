@@ -337,10 +337,12 @@ func (r *Runner) Drain(ctx context.Context) error {
 func (r *Runner) Work(ctx context.Context, w *leader.Writer) error { return r.sweep(ctx, w) }
 
 // sweep is Work with any writer, bounded by SweepBudget (code review r1 #2): the organisation
-// list, every pool wait and every organisation's page run under one deadline derived from ctx, so
-// a slow or blocked sweep never holds the leader pass (nor, through it, the lease's progress). A
-// sweep starts at most every Sweep with the organisation list; a sweep the deadline cut keeps the
-// organisations it did not page and the next pass resumes there, before the interval. The cursor
+// list, every pool wait and every organisation's page run under one deadline derived from ctx, and
+// each page's rollback within sweepCleanup, so a slow or blocked sweep never holds the leader pass
+// (nor, through it, the lease's progress) past SweepBudget + sweepCleanup. A sweep starts at most
+// every Sweep with the organisation list (a cut list is retried on the next pass); a sweep the
+// deadline cut keeps the organisations it did not page, the cut one moved to the back with its
+// cursor, and the next pass resumes with them, before the interval. The cursor
 // moves to the last incident queued (a full queue stops the page there); a short page queued whole
 // wraps it to 0. The cursors reset at a term's start. A deadline stop is not an error: it is
 // counted (dash_rca_stage1_sweep_cut_total) and logged once per cut.
@@ -354,9 +356,6 @@ func (r *Runner) sweep(ctx context.Context, w Writer) error {
 	if !resume && !r.lastSweep.IsZero() && time.Since(r.lastSweep) < r.o.Sweep {
 		r.mu.Unlock()
 		return nil
-	}
-	if !resume {
-		r.lastSweep = time.Now()
 	}
 	r.mu.Unlock()
 	sctx, cancel := context.WithTimeout(ctx, SweepBudget)
@@ -383,7 +382,9 @@ func (r *Runner) sweep(ctx context.Context, w Writer) error {
 			r.mu.Unlock()
 			return nil
 		}
-		r.sweepLeft = orgs
+		// The interval starts once the list is read: a list the budget cut is retried on the next
+		// pass (code review r2 #5).
+		r.sweepLeft, r.lastSweep = orgs, time.Now()
 		r.mu.Unlock()
 	}
 	for {
@@ -398,7 +399,10 @@ func (r *Runner) sweep(ctx context.Context, w Writer) error {
 		var page []store.RCAOpenIncident
 		err := sctx.Err()
 		if err == nil {
-			err = r.o.DB.Tx(sctx, org, func(ctx context.Context, tx *store.OrgTx) error {
+			// The cleanup is bounded too (code review r2 #2): a rollback past sweepCleanup drops the
+			// connection, so Postgres aborts the transaction and the sweep ends by SweepBudget +
+			// sweepCleanup.
+			err = r.o.DB.TxWith(sctx, org, store.TxOptions{RollbackLimit: sweepCleanup}, func(ctx context.Context, tx *store.OrgTx) error {
 				if r.o.TestSweepHook != nil {
 					r.o.TestSweepHook(ctx, org)
 				}
@@ -408,7 +412,13 @@ func (r *Runner) sweep(ctx context.Context, w Writer) error {
 			})
 		}
 		if err != nil && sctx.Err() != nil {
-			// The organisation stays first: the next pass resumes with it.
+			// The organisation goes to the back with its cursor kept (code review r2 #3): the next
+			// pass starts with the next organisation, and this one resumes after them.
+			r.mu.Lock()
+			if r.termLocked(w) && len(r.sweepLeft) > 0 && r.sweepLeft[0] == org {
+				r.sweepLeft = append(r.sweepLeft[1:], org)
+			}
+			r.mu.Unlock()
 			return cut("page", org)
 		}
 		r.mu.Lock()
@@ -489,7 +499,7 @@ func inputs(ctx context.Context, tx *store.OrgTx, inc store.RCAIncident, id uuid
 	if err != nil {
 		return Inputs{}, err
 	}
-	return Inputs{Degraded: degraded, Capped: capped, From: from, To: to, Scope: scope, Edges: edges, Onsets: onsets}, nil
+	return Inputs{Degraded: degraded, Capped: capped, From: from, To: to, Scope: scope, Edges: edges, Onsets: canonicalOnsets(onsets)}, nil
 }
 
 // sameUnit reports whether two nullable units are equal (nil equals nil).

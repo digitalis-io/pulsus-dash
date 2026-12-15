@@ -47,6 +47,9 @@ const (
 	SweepBudget = 2 * time.Second
 )
 
+// sweepCleanup bounds a sweep page's rollback (code review r2 #2).
+const sweepCleanup = 500 * time.Millisecond
+
 // maxKey is the longest entity key stage 1 reads (incident_origin_results.entity_key).
 const maxKey = 256
 
@@ -212,8 +215,16 @@ func Rank(onsets map[string]time.Time, edges [][2]string) []Candidate {
 	return out
 }
 
-// canonicalOnsets is onsets at the precision every later step uses (code review r2 #4): stub.
-func canonicalOnsets(onsets map[string]time.Time) map[string]time.Time { return onsets }
+// canonicalOnsets is onsets truncated to the millisecond, the precision of the inputs hash, the
+// units and the grouper's episode checks (code review r2 #4), so ranking sees what they see; ties
+// within a millisecond break by the entity key.
+func canonicalOnsets(onsets map[string]time.Time) map[string]time.Time {
+	out := make(map[string]time.Time, len(onsets))
+	for k, t := range onsets {
+		out[k] = t.UTC().Truncate(time.Millisecond)
+	}
+	return out
+}
 
 // Unit is c's origin unit (T15-004): "e<n>:<key>@<onset>", n the key's character count and the
 // onset in UTC milliseconds, when that is at most 200 characters (a key of at most 170); else
