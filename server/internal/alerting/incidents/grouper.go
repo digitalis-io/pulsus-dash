@@ -63,6 +63,10 @@ type Options struct {
 	// TestDBNow, tests only (nil in production), replaces the Postgres now() the recovery and the
 	// N-1 check read in their transaction: the SQL takes it as an explicit parameter.
 	TestDBNow func() time.Time
+	// OnCommit is called after each committed organisation visit with the pass's writer and the
+	// incidents the visit changed that are open and not merged (#706: stage 1's trigger); nil
+	// calls nothing.
+	OnCommit func(w Writer, org core.OrgID, incidents []uuid.UUID)
 }
 
 // Writer is a fenced writer of one term (leader.Writer).

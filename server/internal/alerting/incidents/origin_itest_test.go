@@ -417,3 +417,44 @@ func TestGrouperReopenMergeClearsAck(t *testing.T) {
 		})
 	}
 }
+
+// TestGrouperOnCommit (#706 §4.1): a committed visit calls OnCommit with the pass's writer, the
+// organisation and the incidents it changed that are open and unmerged; a visit that changed none,
+// and a fenced pass, call nothing.
+func TestGrouperOnCommit(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newGEnv(t, c)
+			type call struct {
+				w   Writer
+				org core.OrgID
+				ids []uuid.UUID
+			}
+			var calls []call
+			g := e.grouperWith(t, Options{OnCommit: func(w Writer, org core.OrgID, ids []uuid.UUID) {
+				calls = append(calls, call{w, org, append([]uuid.UUID(nil), ids...)})
+			}})
+			a, b := e.rule(t, "a"), e.rule(t, "b")
+			e.emit(t, a, 1, "firing", T0, "e1")
+			e.work(t, g)
+			i1 := e.incident(t, 1)
+			if len(calls) != 1 || calls[0].w != Writer(e.w) || calls[0].org != e.org || len(calls[0].ids) != 1 || calls[0].ids[0] != i1 {
+				t.Fatalf("calls %+v, want one with the writer, the organisation and [INC-1]", calls)
+			}
+			e.clock.Set(e.clock.Now().Add(10 * time.Second))
+			e.work(t, g)
+			if len(calls) != 1 {
+				t.Errorf("a visit that changed nothing called OnCommit: %+v", calls[1:])
+			}
+			stale := e.w
+			e.w = &incidentstest.Writer{DB: e.db, F: incidentstest.Lease(t, e.tdb.SuperURL)}
+			e.emit(t, b, 1, "firing", T0, "e2")
+			if err := g.Pass(itestCtx(t), stale); !errors.Is(err, core.ErrFenced) {
+				t.Fatalf("fenced pass: %v", err)
+			}
+			if len(calls) != 1 {
+				t.Errorf("a fenced pass called OnCommit: %+v", calls[1:])
+			}
+		})
+	}
+}

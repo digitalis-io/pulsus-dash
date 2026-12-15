@@ -136,6 +136,9 @@ var fixtures = map[string]rlsFixture{
 	// The stage-1 origin results (#693).
 	"incident_origin_results": {"org_id", `INSERT INTO incident_origin_results (org_id, incident_id, unit, explained)
 		SELECT $1, i.id, $3::text, '{}' FROM incidents i WHERE i.org_id = $1 AND $2::uuid IS NOT NULL`},
+	// The stage-1 run records (#706).
+	"incident_origin_runs": {"org_id", `INSERT INTO incident_origin_runs (org_id, incident_id, inputs_hash, engine_version, degraded, unit, fencing)
+		SELECT $1, i.id, sha256(convert_to($2::uuid::text, 'UTF8')), 's1-v2', true, $3::text, 1 FROM incidents i WHERE i.org_id = $1`},
 }
 
 // insertOrder respects foreign keys.
@@ -150,7 +153,7 @@ var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "boar
 	"retention_policies", "retention_progress",
 	"org_sequences", "incidents", "incident_alerts", "incident_grouper_state", "incident_grouper_pending", "push_subscription_state",
 	"notification_templates",
-	"incident_routes", "incident_route_fallbacks", "incident_origin_results"}
+	"incident_routes", "incident_route_fallbacks", "incident_origin_results", "incident_origin_runs"}
 
 // tenantTables lists every ordinary or partitioned table in public except the non-tenant ones and
 // the partitions (reached only through their parent, T11-026).
