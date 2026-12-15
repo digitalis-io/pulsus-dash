@@ -50,9 +50,10 @@ type Options struct {
 	// TestHook, tests only (nil in production), is called at a run's stages: "analysed" (after the
 	// snapshot, before the deadline check) and "before-commit" (the write done, COMMIT not issued).
 	TestHook func(stage string)
-	// TestSweepHook, tests only (nil in production), is called with the sweep's context before each
-	// organisation's page (a blocked or slow sweep).
-	TestSweepHook func(ctx context.Context)
+	// TestSweepHook, tests only (nil in production), is called with the sweep's context and the
+	// organisation inside each organisation's page transaction, before its read (a blocked or slow
+	// sweep, a slow cleanup).
+	TestSweepHook func(ctx context.Context, org core.OrgID)
 }
 
 // Outcome is how one run ended (dash_rca_stage1_runs_total{outcome}).
@@ -394,13 +395,13 @@ func (r *Runner) sweep(ctx context.Context, w Writer) error {
 		org := r.sweepLeft[0]
 		after := r.cursor[org]
 		r.mu.Unlock()
-		if r.o.TestSweepHook != nil {
-			r.o.TestSweepHook(sctx)
-		}
 		var page []store.RCAOpenIncident
 		err := sctx.Err()
 		if err == nil {
 			err = r.o.DB.Tx(sctx, org, func(ctx context.Context, tx *store.OrgTx) error {
+				if r.o.TestSweepHook != nil {
+					r.o.TestSweepHook(ctx, org)
+				}
 				var err error
 				page, err = tx.RCAOpenIncidentsAfter(ctx, after, r.o.Page)
 				return err

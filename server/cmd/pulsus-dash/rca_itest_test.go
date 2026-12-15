@@ -10,6 +10,7 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval/evaltest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/keyhash"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
@@ -24,7 +25,7 @@ func TestServeSweepBlockedKeepsLease(t *testing.T) {
 			db, _, _ := migratedDB(t, c, "")
 			cfg, env := dbConfig(t, db, seedYAML)
 			var calls atomic.Int64
-			p := &pipelineEnv{db: db, cfg: cfg, env: env, sweepHook: func(ctx context.Context) {
+			p := &pipelineEnv{db: db, cfg: cfg, env: env, sweepHook: func(ctx context.Context, _ core.OrgID) {
 				calls.Add(1)
 				<-ctx.Done()
 			}}

@@ -17,6 +17,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval/evaltest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/feed/feedtest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/keyhash"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
@@ -38,7 +39,7 @@ type pipelineEnv struct {
 	// holdGrouper, when set, skips the incident grouper's passes while it returns true (#694).
 	holdGrouper func() bool
 	// sweepHook, when set, is stage 1's sweep hook (#706 r1 #2).
-	sweepHook func(ctx context.Context)
+	sweepHook func(ctx context.Context, org core.OrgID)
 }
 
 func newPipelineEnv(t *testing.T, c storetest.Cluster, extra string) *pipelineEnv {

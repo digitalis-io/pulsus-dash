@@ -212,6 +212,9 @@ func Rank(onsets map[string]time.Time, edges [][2]string) []Candidate {
 	return out
 }
 
+// canonicalOnsets is onsets at the precision every later step uses (code review r2 #4): stub.
+func canonicalOnsets(onsets map[string]time.Time) map[string]time.Time { return onsets }
+
 // Unit is c's origin unit (T15-004): "e<n>:<key>@<onset>", n the key's character count and the
 // onset in UTC milliseconds, when that is at most 200 characters (a key of at most 170); else
 // "h:<the first 40 hex digits of sha256(key)>@<onset>". The prefixes are disjoint and the count

@@ -210,3 +210,24 @@ func TestInputsHash(t *testing.T) {
 		t.Error("the scope's order changed the hash")
 	}
 }
+
+// Code review r2 #4: onsets are canonical to the millisecond once loaded, so two input sets whose
+// microsecond order swaps within one millisecond rank and hash the same.
+func TestCanonicalOnsetsRankAndHash(t *testing.T) {
+	early, late := T0.Add(100*time.Microsecond), T0.Add(700*time.Microsecond)
+	a := canonicalOnsets(map[string]time.Time{"e1": late, "e2": early})
+	b := canonicalOnsets(map[string]time.Time{"e1": early, "e2": late})
+	edges := [][2]string{{"e1", "e2"}}
+	ra, rb := Rank(a, edges), Rank(b, edges)
+	if !reflect.DeepEqual(ra, rb) || len(ra) == 0 || ra[0].Entity != "e1" {
+		t.Errorf("ranks differ or the tie is not broken by key: %+v vs %+v", ra, rb)
+	}
+	ha := Inputs{Onsets: a, Edges: edges}.Hash()
+	hb := Inputs{Onsets: b, Edges: edges}.Hash()
+	if !bytes.Equal(ha, hb) {
+		t.Error("hashes differ")
+	}
+	if !ra[0].Onset.Equal(T0) {
+		t.Errorf("onset %v, want T0 (truncated to the millisecond)", ra[0].Onset)
+	}
+}
