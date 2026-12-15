@@ -654,6 +654,60 @@ func TestPromqlRangeMacros(t *testing.T) {
 	assertAuthority(t, fake, s)
 }
 
+// itest:promql-instant-range, issue #563: with range_ms the instant route plans the range macros
+// as the range route does, so an Instant panel's `increase(m[$__range])` sends the range route's
+// text, evaluated once at the window's end. A variable it cannot resolve is still refused.
+func TestPromqlInstantRangeMacros(t *testing.T) {
+	fake := pulsusfake.New(pulsusfake.Default(), pulsusfake.Options{Generate: true})
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+	h := plannedGateway(t, srv.URL, fixedNow)
+	s := &served{}
+	const q = "sum by (x) (increase(m[$__range]))"
+
+	// The range route over 6 h, and the instant route at its end with the same window.
+	rec := postJSON(h, rangePath, `{"query":`+jsonString(q)+`,"from":1767207600000,"to":1767229200000,"width_px":1200}`)
+	ranged := s.add(t, rec)
+	if rec.Code != 200 || ranged.Planned == nil || ranged.Planned.Query != "sum by (x) (increase(m[6h]))" {
+		t.Fatalf("I1 range: %d %.300s", rec.Code, rec.Body.String())
+	}
+	before := len(fake.Requests())
+	rec = postJSON(h, instantPath, instantBody(q, `"range_ms":21600000`))
+	if rec.Code != 200 {
+		t.Fatalf("I1: %d %.300s", rec.Code, rec.Body.String())
+	}
+	if b := s.add(t, rec); b.Planned == nil || b.Planned.Query != ranged.Planned.Query || b.Planned.Expanded != b.Planned.Query {
+		t.Errorf("I1: planned %.300s, want the range route's %q", rec.Body.String(), ranged.Planned.Query)
+	}
+	sent := fake.Requests()[before:]
+	if len(sent) != 1 || sent[0].Path != "/api/v1/query" || sent[0].Form.Get("query") != "sum by (x) (increase(m[6h]))" ||
+		sent[0].Form.Get("time") != "1767229200" {
+		t.Errorf("I1: upstream %+v", sent)
+	}
+
+	// $__range_s and $__range_ms, with step_ms for the other macros alongside.
+	rec = postJSON(h, instantPath, instantBody("vector($__range_s) + vector(${__range_ms}) + vector($__interval_ms)", `"range_ms":3600000`, `"step_ms":15000`))
+	if b := s.add(t, rec); rec.Code != 200 || b.Planned == nil || b.Planned.Query != "vector(3600) + vector(3600000) + vector(15000)" {
+		t.Errorf("I2: %d %.300s", rec.Code, rec.Body.String())
+	}
+	// $__range rounds to whole seconds as on the range route (#291).
+	rec = postJSON(h, instantPath, instantBody("vector($__range_s) + vector($__range_ms)", `"range_ms":90400`))
+	if b := s.add(t, rec); rec.Code != 200 || b.Planned == nil || b.Planned.Query != "vector(90) + vector(90400)" {
+		t.Errorf("I3: %d %.300s", rec.Code, rec.Body.String())
+	}
+
+	// Refusals, before any upstream request.
+	before = len(fake.Requests())
+	wantError(t, "I4", postJSON(h, instantPath, instantBody(q, `"range_ms":0`)), 400, "invalid", "/range_ms", "field.range")
+	wantError(t, "I5", postJSON(h, instantPath, instantBody(q, `"range_ms":9007199254740992`)), 400, "invalid", "/range_ms", "field.range")
+	wantError(t, "I6", postJSON(h, instantPath, instantBody("increase(m[$__range]) + $nope", `"range_ms":3600000`)), 400, "invalid", "/vars/nope", "variable.missing")
+	wantError(t, "I7", postJSON(h, instantPath, instantBody("rate(m[$__interval])", `"range_ms":3600000`)), 400, "invalid", "/step_ms", "field.required")
+	if n := len(fake.Requests()) - before; n != 0 {
+		t.Errorf("I4-I7: %d upstream requests", n)
+	}
+	assertAuthority(t, fake, s)
+}
+
 // structuredCase is a #289 case of a shared plan fixture: its vars kept as JSON.
 type structuredCase struct {
 	Name   string `json:"name"`

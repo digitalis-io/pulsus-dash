@@ -119,6 +119,11 @@ export interface InstantRequest {
   filters?: readonly LabelFilter[];
   /** The step of `$__interval`, `$__rate_interval` and the rate rewrite; omitted = none. */
   stepMs?: number;
+  /**
+   * The window's length, to − from, for `$__range`, `$__range_s` and `$__range_ms` (#563);
+   * omitted = none, and a range macro is refused.
+   */
+  rangeMs?: number;
 }
 
 /** A board variable's values (`POST /variables/values`, plan #289 §3.5). */

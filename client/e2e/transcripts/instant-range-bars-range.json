@@ -1,0 +1,21 @@
+{
+  "name": "instant-range-bars-range",
+  "provenance": {
+    "synthetic": "#563: the same planned text on the range route; its value at the window's end equals the instant answer"
+  },
+  "match": {
+    "method": "POST",
+    "paths": [
+      "/api/v1/query_range"
+    ],
+    "query": "sum by (pod) (increase(inst_range_total[1h]))"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-instant-range-bars-range-1"
+    },
+    "body": {"status":"success","data":{"resultType":"matrix","result":[{"metric":{"pod":"a"},"values":[[1767225600,"30"],[1767227400,"35"],[1767229200,"40"]]},{"metric":{"pod":"b"},"values":[[1767225600,"100"],[1767227400,"110"],[1767229200,"120"]]},{"metric":{"pod":"c"},"values":[[1767225600,"5"],[1767227400,"6"],[1767229200,"7"]]}]}}
+  }
+}

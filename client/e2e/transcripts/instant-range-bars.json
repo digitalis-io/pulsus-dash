@@ -1,0 +1,21 @@
+{
+  "name": "instant-range-bars",
+  "provenance": {
+    "synthetic": "#563: the planned sum by (pod) (increase(inst_range_total[1h])) at the window's end, as the instant route sends it from range_ms"
+  },
+  "match": {
+    "method": "POST",
+    "paths": [
+      "/api/v1/query"
+    ],
+    "query": "sum by (pod) (increase(inst_range_total[1h]))"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-instant-range-bars-1"
+    },
+    "body": {"status":"success","data":{"resultType":"vector","result":[{"metric":{"pod":"a"},"value":[1767229200,"40"]},{"metric":{"pod":"b"},"value":[1767229200,"120"]},{"metric":{"pod":"c"},"value":[1767229200,"7"]}]}}
+  }
+}
