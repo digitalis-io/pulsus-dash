@@ -4,13 +4,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
-
-	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/model"
@@ -291,91 +288,6 @@ func (r *job) loadRender(ctx context.Context, want *int64) loadOutcome {
 		w.logger.Info("alerting_digest_members_superseded", "org", r.org.String(), "job", r.j.ID.String(), "dropped", gate.dropped)
 	}
 	return loadOK
-}
-
-// freezeGate is what a digest's send gate did in the freeze's transaction: the members dropped,
-// and whether none was left (all: the job was superseded; rows is its finish's row count).
-type freezeGate struct {
-	dropped int
-	all     bool
-	rows    int64
-}
-
-// gateDigest is a digest's send gate at its freeze (#703 §4.2), first in the transaction that
-// stores its body: the sending digest is locked (FOR UPDATE), then its owner members' lineages are
-// read (not locked); the members of a superseded lineage are dropped from the job's notification,
-// each with a superseded decision row, and the pause rules become the kept members' own. With none
-// left the job is superseded and its digest deleted. Each attempt filters the payload as claimed.
-func (r *job) gateDigest(ctx context.Context, tx *store.OrgTx) (freezeGate, error) {
-	if r.origDigest == nil {
-		r.origDigest, r.origRules = r.n.Digest, r.n.PauseCheckRules
-	}
-	r.n.Digest, r.n.PauseCheckRules, r.memberLineage = r.origDigest, r.origRules, nil
-	digest, ok, err := tx.LockDigestByJob(ctx, r.j.ID)
-	if err != nil || !ok {
-		return freezeGate{}, err
-	}
-	ms, err := tx.DigestMemberLineages(ctx, digest)
-	if err != nil || len(ms) == 0 {
-		return freezeGate{}, err
-	}
-	gone := map[string]bool{}
-	r.memberLineage = make(map[string]uuid.UUID, len(ms))
-	for _, m := range ms {
-		k := hex.EncodeToString(m.IdemKey)
-		r.memberLineage[k] = m.Lineage
-		if m.Superseded {
-			gone[k] = true
-		}
-	}
-	if len(gone) == 0 {
-		return freezeGate{}, nil
-	}
-	d := *r.origDigest
-	d.Members, d.Keys = nil, nil
-	var g freezeGate
-	for i, m := range r.origDigest.Members {
-		if i < len(r.origDigest.Keys) && gone[r.origDigest.Keys[i]] {
-			g.dropped++
-			gk := sha256.Sum256([]byte(m.GroupKey))
-			base := r.base
-			base.GroupKey, base.RouteID, base.RoutePath = gk[:], m.RouteID, m.RoutePath
-			if err := tx.InsertDeliveryDecision(ctx, r.supersededDecision(base)); err != nil {
-				return freezeGate{}, err
-			}
-			continue
-		}
-		d.Members = append(d.Members, m)
-		if i < len(r.origDigest.Keys) {
-			d.Keys = append(d.Keys, r.origDigest.Keys[i])
-		}
-	}
-	if len(d.Members) == 0 {
-		g.all = true
-		if g.rows, err = tx.SupersedeJob(ctx, r.j.ID, r.j.ClaimToken); err != nil {
-			return g, err
-		}
-		if g.rows == 0 {
-			return g, errStop // taken over: nothing of this freeze is written
-		}
-		return g, tx.DeleteDigestByJob(ctx, r.j.ID)
-	}
-	rules := []uuid.UUID{}
-	for _, m := range d.Members {
-		if m.PauseCheckRules != nil {
-			rules = append(rules, *m.PauseCheckRules...)
-			continue
-		}
-		for _, a := range m.Alerts {
-			if a.RuleID != uuid.Nil {
-				rules = append(rules, a.RuleID)
-			}
-		}
-	}
-	slices.SortFunc(rules, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
-	rules = slices.Compact(rules)
-	r.n.Digest, r.n.PauseCheckRules = &d, &rules
-	return g, nil
 }
 
 // readIntegration reads the contact point and the job's integration in tx: a permanent message

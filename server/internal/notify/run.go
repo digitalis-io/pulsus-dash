@@ -50,17 +50,6 @@ const (
 	msgSuperseded = "superseded: receiver changed"
 )
 
-// The send gate's decision reason and the kinds of dash_alerting_delivery_superseded_total (#703).
-const (
-	reasonSuperseded = "superseded"
-	supersededJob    = "job"
-	supersededMember = "digest_member"
-)
-
-// gateJitterMax bounds the jitter added to a gated row's pause hold (#703 §3.3): the held row polls
-// every 30 s + jitter, so after a resume an older binary's wake missed it is claimed within ≈ 35 s.
-const gateJitterMax = 5 * time.Second
-
 // pauseRecheckDefault is how long a job of a paused rule is deferred before it is looked at again.
 const pauseRecheckDefault = 30 * time.Second
 
@@ -920,33 +909,6 @@ func (r *job) rules() []uuid.UUID {
 		}
 	}
 	return out
-}
-
-// pauseWait is a paused rule's hold: the recheck, plus a jitter of at most gateJitterMax for a
-// gated row (#703 §3.3), whose hold polls even after a resume an older binary's wake missed.
-func (r *job) pauseWait() time.Duration {
-	if !r.j.Gated {
-		return r.pauseRecheck()
-	}
-	return r.pauseRecheck() + time.Duration(r.w.rand()*float64(gateJitterMax))
-}
-
-// supersededDecision is the decision row of owner work refused at the send gate (#703): attempt 0,
-// expired, reason superseded; base names the group (a digest member's own).
-func (r *job) supersededDecision(base store.DeliveryAttempt) store.DeliveryAttempt {
-	d := base
-	d.Status, d.Reason, d.Error, d.IntegrationKind = "expired", reasonSuperseded, msgSuperseded, r.j.IntegrationKind
-	return d
-}
-
-// supersededJob finishes the run of a job the send gate refused (rows 1): counted and logged.
-func (r *job) supersededJob(rows int64) {
-	if rows > 0 {
-		r.w.m.superseded.WithLabelValues(supersededJob).Inc()
-		r.w.logger.Info("alerting_delivery_superseded", "org", r.org.String(), "job", r.j.ID.String(), "contact_point", r.j.ContactPointID.String(),
-			"reason", msgSuperseded)
-	}
-	r.hookFinalised(rows)
 }
 
 // pauseRecheck is how long a paused rule's job is deferred before it is looked at again.
