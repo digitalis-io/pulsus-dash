@@ -95,8 +95,7 @@ func TestStage1LagLoad(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			alerts, graph, last := lagCorpus()
-			var e *renv
-			e = newREnv(t, c, envOpts{graph: graph, topology: true, onCommit: true, runner: func(o *Options) {
+			e := newREnv(t, c, envOpts{graph: graph, topology: true, onCommit: true, runner: func(o *Options) {
 				o.Sweep = lagSweep
 				if regress {
 					o.TestHook = func(stage string) {
