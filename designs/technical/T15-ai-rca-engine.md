@@ -67,7 +67,7 @@ leader ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-inpu
 | Input | As built | Degradation |
 |---|---|---|
 | Scope | The incident's own member entities, then the graph's breadth-first search (T15-003) | No graph (`serve` today, #720): own entities only; `degraded` set |
-| Onsets | Per entity in scope, the earliest `active_at` of an active member (of any incident of the organisation) whose instance is pending or firing, within W = [opened − 60 min, max(opened + 5 min, last onset)] | An entity with no current episode in W has no onset |
+| Onsets | Per entity in scope, the earliest `active_at` (truncated to the millisecond, the precision of the hash and the units; ties break by key) of an active member (of any incident of the organisation) whose instance is pending or firing, within W = [opened − 60 min, max(opened + 5 min, last onset)] | An entity with no current episode in W has no onset |
 | Health and edge series, origination, change feed, compare | Not read | Constant for this engine version; units are entities, never edges |
 
 **Ranking (T15-001, T15-002).** The anomalous entities Gₐ are those with an onset. For each
@@ -92,9 +92,10 @@ fold ([T16](T16-alert-evaluator.md) §4.6.2).
 **Triggers.** The grouper's `OnCommit` after each committed visit (the incidents it changed, open
 and unmerged) and the leader's sweep (every 30 s, per organisation, a page of 200 open incidents
 after a cursor). The sweep runs under a 2 s budget per pass (the organisation list, pool waits and
-pages); a sweep the budget cut resumes with the organisations it did not page on the next pass and
-is counted (`dash_rca_stage1_sweep_cut_total`), so it never holds the leader pass or the lease's
-progress. A bounded queue (4 096) deduplicates by incident; four workers run one job per incident
+pages) plus 500 ms for a page's rollback (past it the connection is dropped and Postgres aborts the
+transaction); a sweep the budget cut resumes with the organisations it did not page on the next
+pass, the cut one moved to the back with its cursor, and is counted
+(`dash_rca_stage1_sweep_cut_total`), so it never holds the leader pass or the lease's progress. A bounded queue (4 096) deduplicates by incident; four workers run one job per incident
 at a time. The grouper scores the origin term only while the origin's episode is live and at most
 an hour old (T16 §4.6.2).
 

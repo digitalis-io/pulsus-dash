@@ -22,7 +22,7 @@ partial), AI-039 and SCN-006 (at the seam).
 | Input | As built | When it is missing |
 |---|---|---|
 | Scope | The incident's member entities (at most 500; a key over 256 characters is dropped). With a graph, a breadth-first search over it, up to 4 hops, 500 entities and 10 000 visited entities, each hop in key order | `serve` has no graph yet (#720): the scope is the incident's own entities and every run is **degraded** |
-| Onsets | For each entity in scope, the earliest `active_at` of an alert that is active in any incident of the organisation and whose instance is `pending` or `firing`, within W = [opened − 60 min, max(opened + 5 min, last onset)] | An entity with no current episode in W has no onset and is not anomalous |
+| Onsets | Truncated to the millisecond (the precision of the hash, the units and the grouper's checks; ties break by key). For each entity in scope, the earliest `active_at` of an alert that is active in any incident of the organisation and whose instance is `pending` or `firing`, within W = [opened − 60 min, max(opened + 5 min, last onset)] | An entity with no current episode in W has no onset and is not anomalous |
 | Health and edge series, error origination, the change feed, compare | Not read in this release | Constant for the engine version (`s1-v2`); a candidate is always an entity, never an edge |
 
 `active_at` is the start of an instance's current episode (it is cleared when the episode ends), so
@@ -93,7 +93,7 @@ pairs) and the onsets (by key, milliseconds).
 | Trigger | What |
 |---|---|
 | The grouper's `OnCommit` | After each committed visit: the incidents it changed that are open and not merged, with the pass's writer (new incidents, joins, leaves, re-entries, folded results) |
-| The sweep (`Runner.Work`) | The leader pass's last step, at most every 30 s: per organisation, the next 200 open, unmerged incidents after a cursor (by number). The cursor moves to the last one queued; a full queue stops the page there; a short page queued whole wraps to 0. The cursors reset at a term's start. A sweep has 2 s per pass (`SweepBudget`) for the organisation list, pool waits and pages: when it runs out the sweep stops, counts `dash_rca_stage1_sweep_cut_total`, logs `rca_stage1_sweep_cut` (info), and the next pass resumes with the organisations not paged yet, so a slow database never holds the leader pass or its lease |
+| The sweep (`Runner.Work`) | The leader pass's last step, at most every 30 s: per organisation, the next 200 open, unmerged incidents after a cursor (by number). The cursor moves to the last one queued; a full queue stops the page there; a short page queued whole wraps to 0. The cursors reset at a term's start. A sweep has 2 s per pass (`SweepBudget`) for the organisation list, pool waits and pages, and each page's rollback another 500 ms at most (past it the connection is dropped and Postgres aborts the transaction), so a sweep ends within 2.5 s. When the budget runs out the sweep stops, counts `dash_rca_stage1_sweep_cut_total` and logs `rca_stage1_sweep_cut` (info). The next pass resumes with the organisations not paged yet; the one cut goes to the back with its cursor kept, so a blocked organisation never starves the others; a cut organisation list is read again on the next pass. A slow database never holds the leader pass or its lease |
 | `stale` | The job is queued again |
 
 The queue holds at most 4 096 jobs and keeps one per incident. A full queue drops the rest and
@@ -165,7 +165,7 @@ Unit (`make test`): `TestScope`, `TestRankStoryboard`, `TestRankOnsetSlack`,
 `TestStage1SameEntityMerge`, `TestStage1OldEpisodeNoMerge`, `TestStage1NotOpen`,
 `TestUnchangedNeedsUnit`, `TestStage1StaleSnapshot`, `TestFoldValidatesOrigin`,
 `TestPendingThenNoCandidate`, `TestClearRacesMerge`, `TestStage1StaleInputs`, `TestStage1Clear`,
-`TestStage1Takeover`, `TestStage1Deadline`, `TestStage1Sweep`, `TestStage1SweepBudget` (a sweep blocked on a lock or the pool returns within 2 s and resumes) and `TestStage1Storyboard` (SCN-006 at
+`TestStage1Takeover`, `TestStage1Deadline`, `TestStage1Sweep`, `TestStage1SweepBudget` (a sweep blocked on a lock or the pool returns within 2 s and resumes), `TestStage1SweepSlowRollback` (a stalled rollback: within 2.5 s), `TestStage1SweepRotatesCut` (a blocked organisation does not starve the next; a cut list is retried), `TestStage1OnsetMillisecondSwap` and `TestStage1Storyboard` (SCN-006 at
 the seam: the storyboard's 14 alerts on a fixture graph end as INC-1 with three incidents merged
 into it, 14 active alerts, 3 origin and 11 victim roles); `TestMigration36`,
 `TestSchemaConventions` and `TestRLSCrossOrg` (`internal/store`); `TestRecoveryDropsOriginRuns`
