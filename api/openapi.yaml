@@ -1392,6 +1392,7 @@ components:
         timeout_ms: { type: integer, minimum: 200, maximum: 120000, default: 30000 }
         vars: { $ref: '#/components/schemas/QueryVars' }
         step_ms: { type: integer, format: int64, minimum: 1000, maximum: 86400000 }   # macros and the rate rewrite apply only with it
+        range_ms: { type: integer, format: int64, minimum: 1, maximum: 9007199254740991 }   # the panel's window, to − from, for the range macros (#563); absent = a range macro is refused (query.no_window)
         filters: { $ref: '#/components/schemas/LabelFilters' }   # the board's f= (#193): equality matchers on every selector
     LabelFilters:
       description: Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).

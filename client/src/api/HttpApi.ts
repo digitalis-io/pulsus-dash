@@ -871,6 +871,7 @@ export class HttpApi implements Api {
       ...(req.timeoutMs === undefined ? {} : { timeout_ms: req.timeoutMs }),
       ...(req.vars === undefined ? {} : { vars: { ...req.vars } }),
       ...(req.stepMs === undefined ? {} : { step_ms: req.stepMs }),
+      ...(req.rangeMs === undefined ? {} : { range_ms: req.rangeMs }),
       ...filtersMember(req.filters),
     } as InstantBody;
     const { data, error, response } = await send(() =>

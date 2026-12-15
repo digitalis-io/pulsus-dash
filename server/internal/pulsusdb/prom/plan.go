@@ -47,7 +47,7 @@ type Inputs struct {
 	// StepMs is the base step: range, the PromGrid step; instant, step_ms or 0.
 	StepMs int64
 	// RangeMs is the request window, to − from, for $__range, $__range_s and $__range_ms: range,
-	// the request's; instant, 0 (the request carries no window).
+	// the request's; instant, the request's range_ms (#563), or 0 when it has none.
 	RangeMs int64
 	// Filters are the label filters (#193): every selector gains each as an equality matcher.
 	Filters []labelfilter.Filter
@@ -214,8 +214,8 @@ func RangeSeconds(rangeMs int64) int64 {
 	return max(1, (rangeMs+500)/1000)
 }
 
-// noWindow is the refusal of a range macro without a window (#291): the request has no from and
-// to (an instant query), so $__range has no value.
+// noWindow is the refusal of a range macro without a window (#291): an instant request without
+// range_ms (#563) has no from and to, so $__range has no value.
 func noWindow() *PlanError {
 	return inputError("/query", "query.no_window", "$__range, $__range_s and $__range_ms need a time window, and the request has none")
 }

@@ -719,6 +719,7 @@ export class StubApi implements Api {
         vars: req.vars ?? {},
         kind: 'instant',
         stepMs: req.stepMs ?? 0,
+        ...(req.rangeMs === undefined ? {} : { rangeMs: req.rangeMs }),
         rate: true,
       },
       signal,

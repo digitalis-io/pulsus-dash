@@ -91,12 +91,14 @@ type rangeRequest struct {
 }
 
 type instantRequest struct {
-	Query     *string              `json:"query"`
-	At        *int64               `json:"at"`
-	TimeoutMs *int64               `json:"timeout_ms"`
-	Vars      vars.Map             `json:"vars"`
-	StepMs    *int64               `json:"step_ms"`
-	Filters   []labelfilter.Filter `json:"filters"`
+	Query     *string  `json:"query"`
+	At        *int64   `json:"at"`
+	TimeoutMs *int64   `json:"timeout_ms"`
+	Vars      vars.Map `json:"vars"`
+	StepMs    *int64   `json:"step_ms"`
+	// RangeMs is the panel's window length, for the range macros (#563); absent = no window.
+	RangeMs *int64               `json:"range_ms"`
+	Filters []labelfilter.Filter `json:"filters"`
 }
 
 // queryHolder is a body with a query member, for readBody's UTF-8 pointer.
@@ -470,20 +472,24 @@ func (q *dataRoutes) serveInstant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	timeout, te := timeoutOf(req.TimeoutMs)
-	var stepMs int64
+	var stepMs, rangeMs int64
 	if req.StepMs != nil {
 		stepMs = *req.StepMs
 	}
+	if req.RangeMs != nil {
+		rangeMs = *req.RangeMs
+	}
 	if e := firstError(rangeIf(*req.At < 0 || *req.At > maxTimeMs, "/at", "at is out of range"), te,
-		rangeIf(req.StepMs != nil && (stepMs < minStepMs || stepMs > maxStepMs), "/step_ms", "step_ms must be between 1000 and 86400000")); e != nil {
+		rangeIf(req.StepMs != nil && (stepMs < minStepMs || stepMs > maxStepMs), "/step_ms", "step_ms must be between 1000 and 86400000"),
+		rangeIf(req.RangeMs != nil && (rangeMs < 1 || rangeMs > maxRangeMs), "/range_ms", "range_ms must be between 1 and 9007199254740991")); e != nil {
 		writeReqError(w, e)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
-	// The instant body has no window, so a range macro is refused (#291).
+	// The range macros take range_ms, the panel's window (#563); without it they are refused (#291).
 	pr, e := q.planFor(ctx, nil, tenant, promplan.Inputs{Query: *req.Query, Vars: req.Vars, Kind: promplan.KindInstant, Rate: true, StepMs: stepMs,
-		Filters: req.Filters})
+		RangeMs: rangeMs, Filters: req.Filters})
 	if e != nil || pr == nil {
 		if e != nil {
 			writeReqError(w, e)
