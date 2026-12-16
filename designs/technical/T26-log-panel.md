@@ -357,8 +357,10 @@ baseline window `B` has the length of `W = [from, to)`: `prev` ends at `from`, `
   keeps PulsusDB's order; its `total` sums its samples and `bins` folds them onto `SPARK_BINS` 60
   equal bins of `W` (bin `⌊(t − from) × 60 / (to − from)⌋`). It is `new` when `B`'s list lacks it
   and `B` is not empty, else `seen`. The first `NEW_VERIFY` 10 `new` patterns with a fragment
-  (T26-043) are checked by `sum(count_over_time(<text> |= "<fragment>" [<len B>]))` at `B`'s end;
-  a non-zero count makes them `seen`.
+  (T26-043) are checked by `sum(count_over_time(<text> |~ "<regex>" [<len B>]))` evaluated 1 ns
+  before `B`'s end, so the range is exactly `[lo, hi)`; the regex is the fragment's literal runs
+  quoted, each white-space run `[\s\v]+`, so every spacing the template normalises matches. A
+  non-zero count makes them `seen`.
 - **Otherwise**, without `templates`: `{kind: 'pipeline'}` and no upstream call. With `templates`
   (1 to 200, each at most 512 bytes; else `400 patterns.templates`): one `/patterns` call over the
   text of the query's first selector for `B`, a `status` per template as above, the verification
@@ -915,4 +917,4 @@ scrollbar when on.
 | 1.1-rc | 2026-11-29 | #227: part L2, the shown-list pipeline, dedupe, context lines (T26-020 to T26-027); the minimap over derived rows |
 | 1.2-rc | 2026-11-29 | #225: part L3, log patterns with sparklines, counts and the NEW badge, the patterns route and the loaded source (T26-040 to T26-052) |
 | 1.3-rc | 2026-11-29 | #228: part L4, the list's own scroll position, wheel, touch, keys and scrollbar input, no slices, `DERIVED_ROWS` 10⁶ (T26-060 to T26-069) |
-| 1.4-rc | 2026-12-16 | #375: the patterns route as built: `unverified` status, `filters`, `planned` in every body, saturation, proof-only `new`, at most 4 counts at a time, `approximation` and `pattern_coverage` (T26-042, T26-047 to T26-049, §5.5, §9) |
+| 1.4-rc | 2026-12-16 | #375: the patterns route as built: `unverified` status, `filters`, `planned` in every body, saturation, proof-only `new` (a white-space tolerant regex count over exactly `[lo, hi)`), at most 4 counts at a time, `approximation` and `pattern_coverage` (T26-042, T26-047 to T26-049, §5.5, §9) |

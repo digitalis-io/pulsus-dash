@@ -1514,8 +1514,13 @@ server: the browser builds its own templates from the lines it already has
   lists is `seen`; every other row is a **candidate**.
 - **Verification.** PulsusDB answers only its top 1 000 patterns per call, so a candidate may be
   in B and just not listed. The first 10 candidates (in row order) that have a fragment are
-  counted over B: `sum(count_over_time(<selector> |= "<fragment>" [<W's length>]))` at B's end, at
-  most 4 at a time. A count with any finite value above 0 makes the row `seen`; a complete answer
+  counted over B: `sum(count_over_time(<selector> |~ "<regex>" [<W's length>]))`, at most 4 at a
+  time. The regex is the fragment's literal runs regex-quoted, each white-space run written
+  `[\s\v]+`, so a line with two spaces or a tab where the template has one space still matches
+  (`timeout calling payments after` is `timeout[\s\v]+calling[\s\v]+payments[\s\v]+after`).
+  The count is evaluated 1 ns before B's end: a LogQL range covers `(at − length, at]`, so with
+  `at` = `hi` − 1 ns it covers exactly B = `[lo, hi)` at ns resolution (a line at `lo` counts, a
+  line at `hi` does not). A count with any finite value above 0 makes the row `seen`; a complete answer
   whose values are all exactly 0 (or an empty vector) makes it `new`. Anything else leaves it
   **`unverified`**: a failed count (timeout, 429, 5xx, a log or matrix result), NaN, ±Inf or a
   negative value, an answer marked truncated, with warnings or with skipped native histograms, a
@@ -1528,7 +1533,7 @@ server: the browser builds its own templates from the lines it already has
 **Statuses body.** `kind: statuses`, `planned`, `baseline_empty`, `truncated` (B's list only),
 `statuses` (one of `new`, `seen` or `unverified` per sent template, in request order) and
 `completeness`. The rules above apply to the sent templates; the counts run over the whole planned
-text (`{app="x"} |= "err" |= "<fragment>"`), so a template is `new` only if no line of the query
+text (`{app="x"} |= "err" |~ "<regex>"`), so a template is `new` only if no line of the query
 matched it in B.
 
 **Completeness.** The calls' completeness merged in call order (W, B, then the counts): `truncated`
@@ -1546,8 +1551,8 @@ white space into at most 64 tokens; a token keeps its wrapper punctuation, a `ke
 the result is cut at 512 bytes, on a code point. `logs.FragmentOf` is a template's longest literal
 run between `<_>` marks, trimmed, if it is at least 3 bytes. The shared fixture
 `wire/fixtures/json/log-templates.json` holds the cases both halves must pass (`unit:log-templates`).
-A fragment reaches PulsusDB only inside a `"…"` string (escaped by the substitution rules), never
-spliced raw.
+A fragment reaches PulsusDB only as `logs.FragmentRegex` (its literals quoted by
+`regexp.QuoteMeta`) inside a `"…"` string (escaped by the substitution rules), never spliced raw.
 
 **Errors.** A `/patterns` error fails the request as on the volume route (the first cancels the
 other call), with `planned`: PulsusDB's 400 text is 400 `invalid`, with its message and no position. A deadline passed during the counts is 504 `upstream_timeout`; a browser
@@ -1557,9 +1562,8 @@ would call it.
 **Logs and limits.** One debug record `logql_patterns` per answer: tenant, kind, rows, the coverage
 counts and the request id; never the query, templates or fragments. A request makes at most 2
 `/patterns` calls and 10 counts (4 at a time) inside the tenant's concurrency cap. Limits:
-PulsusDB's top 1 000 per call, so a long tail can be missing from W or B; and a fragment is a
-literal substring, so it can miss lines whose white space PulsusDB normalised (a run of spaces in
-the line, one space in the template), and such a row can then be counted `new`.
+PulsusDB's top 1 000 per call, so a long tail can be missing from W or B, which the
+verification covers only for the first 10 candidates.
 
 ### Completion
 

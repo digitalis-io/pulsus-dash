@@ -82,8 +82,8 @@ the `/api/logs/v1/patterns` answer shape of a development PulsusDB. `logs-patter
 `timeout calling payments after <_>` (error, 1 832 lines from 12:22), `GET <_> <_> <_>` and
 `user=<_> logged in`; `logs-patterns-baseline-7d` (W − 7 d) and `logs-patterns-baseline-prev`
 (11:00–12:00) list the last two; `logs-patterns-count` and `logs-patterns-count-pipeline` answer
-the verification counts of the first template, over `{app="checkout"}` and over
-`{app="checkout"} |= "payments"`, with an empty vector at any `time`.
+the verification counts of the first template (its regex line filter), over `{app="checkout"}`
+and over `{app="checkout"} |= "payments"`, with an empty vector at any `time`.
 
 **Adding a page transcript.** Work out the exact requests `LogQueryRange` sends for the page
 (`start` and `end` as `%019d` ns, the main fetch's `limit` is the request's `limit + 1` up to
@@ -258,8 +258,9 @@ GET with a query over 8 KiB is accepted; the client's POST fallback for such a q
 
 The `patterns` subtest (#375) uses the same `DASH_CONTRACT_LOGQL_SELECTOR` over the last hour: it
 asserts that `/api/logs/v1/patterns` accepts `step` in ms (`60000ms`), that every entry's `pattern`
-is a string and every sample a `[int, int]` pair, and that a pipeline (`<selector> |= "a"`) is a 400
-the client maps to `KindQueryInvalid`.
+is a string and every sample a `[int, int]` pair, that a pipeline (`<selector> |= "a"`) is a 400
+the client maps to `KindQueryInvalid`, and that a verification count (`|~ "a[\\s\\v]+b"`) at a time
+1 ns before a whole second is accepted.
 
 ## The logql-lexer contract subtest
 
