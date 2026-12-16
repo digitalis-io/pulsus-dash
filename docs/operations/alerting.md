@@ -330,10 +330,26 @@ integrations before a rollback if that matters.
 
 **Evaluation.** One leader evaluates every rule with 64 query workers (fixed). The design target
 for one leader is 20 000 enabled rules and 500 000 instances at a 1-minute interval, with at most
-2 vCPU per 5 000 rules excluding query time, and a tick lag p99 under 10 s (T16 §7). The capacity
-bench that holds the leader to it is [#591](https://github.com/digitalis-io/pulsus-dash/issues/591);
-sharding the evaluator is the later step if it is exceeded (ADR-0073 §12). Give the replicas equal
-resources: any of them may lead.
+2 vCPU per 5 000 rules excluding query time, and a tick lag p99 under 10 s (T16 §7). Sharding the
+evaluator is the later step if it is exceeded (ADR-0073 §12). Give the replicas equal resources: any
+of them may lead.
+
+**Measured: the full-scale bench currently misses.** `bench:leader-capacity`
+([build and CI](../development/build-and-ci.md#chaos-alerting-and-bench-leader)) runs one leader at
+`GOMAXPROCS=8` over 20 000 rules and 500 000 instances with delivery on and 1 500 bindings. On a
+16-CPU host (load average 2.4 to 4.5, PostgreSQL 16, PulsusDB answering in 50 ms) it did not get past
+the warm-up in two runs (2026-12-16): the 20 000 rules were created in 46 to 55 s, but after 4 min
+only about 1 500 rules had been evaluated and 32 000 to 38 000 instances existed. The leader loses
+its lease again and again: its work pass makes no progress for 10 s, so it withholds the renewal
+(`alerting_renew_withheld`), releases (`alerting_lease_released_without_term`, `why=liveness`) and
+re-acquires 15 s later, while the incident grouper's visit times out allocating incident numbers
+(`alerting_incident_grouper_failed`, `store: next incident number: timeout`). No tick lag,
+transaction or dispatch figure exists yet at this scale; see the leader capacity issue
+[#737](https://github.com/digitalis-io/pulsus-dash/issues/737). Until it is fixed, do not plan one
+leader for this many rules and instances; a deployment with many rules that start firing at once
+should watch `alerting_renew_withheld` and the leadership changes. The same leader holds its lease
+under `chaos:leader-kill`'s 50 rules × 100 series: 20 SIGKILLs, each takeover in 5.0 to 6.0 s with a
+6 s TTL, no missed tick and every firing written once.
 
 **The alerting lane.** Rule queries use their own `pulsusdb.alerting_concurrency` slots per tenant
 binding and never wait behind board queries. Slots needed ≈ queries per second × median query
@@ -358,8 +374,9 @@ if `dash_alerting_delivery_oldest_due_seconds` grows while receivers are slow.
 **Dispatch.** The dispatcher runs on the leader after the evaluator, within 1.5 s per pass: it
 ingests at most 1,000 outbox events per organisation and pass, then flushes due groups in one
 fenced transaction per deadline (about 70 groups per second at 20 000 groups). A backlog shows as
-`dash_alerting_outbox_pending` and `dash_alerting_dispatch_flush_lag_seconds`; its capacity bench is
-[#591](https://github.com/digitalis-io/pulsus-dash/issues/591).
+`dash_alerting_outbox_pending` and `dash_alerting_dispatch_flush_lag_seconds`. Its full-scale
+figures come with `bench:leader-capacity` once the leader holds its lease there
+([#737](https://github.com/digitalis-io/pulsus-dash/issues/737)).
 
 **Backtests.** A backtest reads its window once through the backtest routes (at most 3 chunks in
 flight per backtest, on the interactive lane, never the alerting lane); dragging the threshold, or
