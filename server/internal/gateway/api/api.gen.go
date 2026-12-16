@@ -1244,6 +1244,21 @@ func (e ClockCountdownAfter) Valid() bool {
 	}
 }
 
+// Defines values for CompletenessApproximation.
+const (
+	PatternDiff CompletenessApproximation = "pattern_diff"
+)
+
+// Valid indicates whether the value is a known member of the CompletenessApproximation enum.
+func (e CompletenessApproximation) Valid() bool {
+	switch e {
+	case PatternDiff:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CompletenessReadCache.
 const (
 	Bypass CompletenessReadCache = "bypass"
@@ -1790,6 +1805,93 @@ const (
 func (e LogPreviewPlannedLanguage) Valid() bool {
 	switch e {
 	case LogPreviewPlannedLanguageLogql:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LogqlPatternBaseline.
+const (
+	LogqlPatternBaselineN1d  LogqlPatternBaseline = "1d"
+	LogqlPatternBaselineN7d  LogqlPatternBaseline = "7d"
+	LogqlPatternBaselinePrev LogqlPatternBaseline = "prev"
+)
+
+// Valid indicates whether the value is a known member of the LogqlPatternBaseline enum.
+func (e LogqlPatternBaseline) Valid() bool {
+	switch e {
+	case LogqlPatternBaselineN1d:
+		return true
+	case LogqlPatternBaselineN7d:
+		return true
+	case LogqlPatternBaselinePrev:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LogqlPatternStatus.
+const (
+	LogqlPatternStatusNew        LogqlPatternStatus = "new"
+	LogqlPatternStatusSeen       LogqlPatternStatus = "seen"
+	LogqlPatternStatusUnverified LogqlPatternStatus = "unverified"
+)
+
+// Valid indicates whether the value is a known member of the LogqlPatternStatus enum.
+func (e LogqlPatternStatus) Valid() bool {
+	switch e {
+	case LogqlPatternStatusNew:
+		return true
+	case LogqlPatternStatusSeen:
+		return true
+	case LogqlPatternStatusUnverified:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LogqlPatternStatusesKind.
+const (
+	Statuses LogqlPatternStatusesKind = "statuses"
+)
+
+// Valid indicates whether the value is a known member of the LogqlPatternStatusesKind enum.
+func (e LogqlPatternStatusesKind) Valid() bool {
+	switch e {
+	case Statuses:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LogqlPatternsListKind.
+const (
+	Patterns LogqlPatternsListKind = "patterns"
+)
+
+// Valid indicates whether the value is a known member of the LogqlPatternsListKind enum.
+func (e LogqlPatternsListKind) Valid() bool {
+	switch e {
+	case Patterns:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LogqlPatternsPipelineKind.
+const (
+	Pipeline LogqlPatternsPipelineKind = "pipeline"
+)
+
+// Valid indicates whether the value is a known member of the LogqlPatternsPipelineKind enum.
+func (e LogqlPatternsPipelineKind) Valid() bool {
+	switch e {
+	case Pipeline:
 		return true
 	default:
 		return false
@@ -3328,22 +3430,22 @@ func (e VisOptionsBarAlignment) Valid() bool {
 
 // Defines values for VisOptionsBaselineOffset.
 const (
-	N1d  VisOptionsBaselineOffset = "1d"
-	N1h  VisOptionsBaselineOffset = "1h"
-	N28d VisOptionsBaselineOffset = "28d"
-	N7d  VisOptionsBaselineOffset = "7d"
+	VisOptionsBaselineOffsetN1d  VisOptionsBaselineOffset = "1d"
+	VisOptionsBaselineOffsetN1h  VisOptionsBaselineOffset = "1h"
+	VisOptionsBaselineOffsetN28d VisOptionsBaselineOffset = "28d"
+	VisOptionsBaselineOffsetN7d  VisOptionsBaselineOffset = "7d"
 )
 
 // Valid indicates whether the value is a known member of the VisOptionsBaselineOffset enum.
 func (e VisOptionsBaselineOffset) Valid() bool {
 	switch e {
-	case N1d:
+	case VisOptionsBaselineOffsetN1d:
 		return true
-	case N1h:
+	case VisOptionsBaselineOffsetN1h:
 		return true
-	case N28d:
+	case VisOptionsBaselineOffsetN28d:
 		return true
-	case N7d:
+	case VisOptionsBaselineOffsetN7d:
 		return true
 	default:
 		return false
@@ -5704,14 +5806,21 @@ type ClockZone struct {
 
 // Completeness defines model for Completeness.
 type Completeness struct {
-	DataAgeMs          *int64                 `json:"data_age_ms,omitempty"`
-	Infos              []string               `json:"infos"`
+	Approximation *CompletenessApproximation `json:"approximation,omitempty"`
+	DataAgeMs     *int64                     `json:"data_age_ms,omitempty"`
+	Infos         []string                   `json:"infos"`
+
+	// PatternCoverage What the patterns route's baseline diff covered (T26-042). candidates = verified_new + verified_seen + unverified.
+	PatternCoverage    *PatternCoverage       `json:"pattern_coverage,omitempty"`
 	QueryId            *string                `json:"query_id,omitempty"`
 	ReadCache          *CompletenessReadCache `json:"read_cache,omitempty"`
 	ReadCacheThroughMs *int64                 `json:"read_cache_through_ms,omitempty"`
 	Truncated          bool                   `json:"truncated"`
 	Warnings           []string               `json:"warnings"`
 }
+
+// CompletenessApproximation defines model for Completeness.Approximation.
+type CompletenessApproximation string
 
 // CompletenessReadCache defines model for Completeness.ReadCache.
 type CompletenessReadCache string
@@ -6429,6 +6538,83 @@ type LogStream struct {
 	Labels  map[string]string `json:"labels"`
 }
 
+// LogqlPattern defines model for LogqlPattern.
+type LogqlPattern struct {
+	Bins     []int64            `json:"bins"`
+	Status   LogqlPatternStatus `json:"status"`
+	Template string             `json:"template"`
+	Total    int64              `json:"total"`
+}
+
+// LogqlPatternBaseline defines model for LogqlPatternBaseline.
+type LogqlPatternBaseline string
+
+// LogqlPatternStatus defines model for LogqlPatternStatus.
+type LogqlPatternStatus string
+
+// LogqlPatternStatuses defines model for LogqlPatternStatuses.
+type LogqlPatternStatuses struct {
+	BaselineEmpty bool                     `json:"baseline_empty"`
+	Completeness  Completeness             `json:"completeness"`
+	Kind          LogqlPatternStatusesKind `json:"kind"`
+
+	// Planned What the server planned and sent for a LogQL query (ADR-0021, T06-029).
+	Planned   LogqlPlannedQuery    `json:"planned"`
+	Statuses  []LogqlPatternStatus `json:"statuses"`
+	Truncated bool                 `json:"truncated"`
+}
+
+// LogqlPatternStatusesKind defines model for LogqlPatternStatuses.Kind.
+type LogqlPatternStatusesKind string
+
+// LogqlPatternsList defines model for LogqlPatternsList.
+type LogqlPatternsList struct {
+	BaselineEmpty bool                  `json:"baseline_empty"`
+	Completeness  Completeness          `json:"completeness"`
+	Kind          LogqlPatternsListKind `json:"kind"`
+	Patterns      []LogqlPattern        `json:"patterns"`
+
+	// Planned What the server planned and sent for a LogQL query (ADR-0021, T06-029).
+	Planned   LogqlPlannedQuery `json:"planned"`
+	StepMs    int64             `json:"step_ms"`
+	Truncated bool              `json:"truncated"`
+}
+
+// LogqlPatternsListKind defines model for LogqlPatternsList.Kind.
+type LogqlPatternsListKind string
+
+// LogqlPatternsPipeline defines model for LogqlPatternsPipeline.
+type LogqlPatternsPipeline struct {
+	Kind LogqlPatternsPipelineKind `json:"kind"`
+
+	// Planned What the server planned and sent for a LogQL query (ADR-0021, T06-029).
+	Planned LogqlPlannedQuery `json:"planned"`
+}
+
+// LogqlPatternsPipelineKind defines model for LogqlPatternsPipeline.Kind.
+type LogqlPatternsPipelineKind string
+
+// LogqlPatternsRequest defines model for LogqlPatternsRequest.
+type LogqlPatternsRequest struct {
+	Baseline LogqlPatternBaseline `json:"baseline"`
+
+	// Filters Label filters (the board's f=,
+	Filters   *LabelFilters `json:"filters,omitempty"`
+	From      int64         `json:"from"`
+	Query     string        `json:"query"`
+	Templates *[]string     `json:"templates,omitempty"`
+	TimeoutMs *int          `json:"timeout_ms,omitempty"`
+	To        int64         `json:"to"`
+
+	// Vars Variable values by name (names ^[A-Za-z_][A-Za-z0-9_]{0,63}$). A plain string is written as given (an undefined variable, today's behaviour); VarMulti carries literal picks and VarAll a regex, written only where T07-031 allows. The server substitutes them (ADR-0021).
+	Vars *QueryVars `json:"vars,omitempty"`
+}
+
+// LogqlPatternsResponse defines model for LogqlPatternsResponse.
+type LogqlPatternsResponse struct {
+	union json.RawMessage
+}
+
 // LogqlPlannedQuery What the server planned and sent for a LogQL query (ADR-0021, T06-029).
 type LogqlPlannedQuery struct {
 	Bytes    int    `json:"bytes"`
@@ -6688,6 +6874,17 @@ type PanelQueryRefRef string
 type PanelUnit struct {
 	Id     string  `json:"id"`
 	Suffix *string `json:"suffix,omitempty"`
+}
+
+// PatternCoverage What the patterns route's baseline diff covered (T26-042). candidates = verified_new + verified_seen + unverified.
+type PatternCoverage struct {
+	Candidates   int  `json:"candidates"`
+	ListCap      int  `json:"list_cap"`
+	Saturated    bool `json:"saturated"`
+	Unverified   int  `json:"unverified"`
+	VerifiedNew  int  `json:"verified_new"`
+	VerifiedSeen int  `json:"verified_seen"`
+	VerifyCap    int  `json:"verify_cap"`
 }
 
 // PlannedQuery What the server planned and sent (ADR-0021, T06-029).
@@ -9368,6 +9565,143 @@ func (t IntegrationWrite) MarshalJSON() ([]byte, error) {
 }
 
 func (t *IntegrationWrite) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsLogqlPatternsList returns the union data inside the LogqlPatternsResponse as a LogqlPatternsList
+func (t LogqlPatternsResponse) AsLogqlPatternsList() (LogqlPatternsList, error) {
+	var body LogqlPatternsList
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromLogqlPatternsList overwrites any union data inside the LogqlPatternsResponse as the provided LogqlPatternsList
+func (t *LogqlPatternsResponse) FromLogqlPatternsList(v LogqlPatternsList) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"patterns"}`))
+	t.union = b
+	return err
+}
+
+// MergeLogqlPatternsList performs a merge with any union data inside the LogqlPatternsResponse, using the provided LogqlPatternsList
+func (t *LogqlPatternsResponse) MergeLogqlPatternsList(v LogqlPatternsList) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"patterns"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsLogqlPatternStatuses returns the union data inside the LogqlPatternsResponse as a LogqlPatternStatuses
+func (t LogqlPatternsResponse) AsLogqlPatternStatuses() (LogqlPatternStatuses, error) {
+	var body LogqlPatternStatuses
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromLogqlPatternStatuses overwrites any union data inside the LogqlPatternsResponse as the provided LogqlPatternStatuses
+func (t *LogqlPatternsResponse) FromLogqlPatternStatuses(v LogqlPatternStatuses) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"statuses"}`))
+	t.union = b
+	return err
+}
+
+// MergeLogqlPatternStatuses performs a merge with any union data inside the LogqlPatternsResponse, using the provided LogqlPatternStatuses
+func (t *LogqlPatternsResponse) MergeLogqlPatternStatuses(v LogqlPatternStatuses) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"statuses"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsLogqlPatternsPipeline returns the union data inside the LogqlPatternsResponse as a LogqlPatternsPipeline
+func (t LogqlPatternsResponse) AsLogqlPatternsPipeline() (LogqlPatternsPipeline, error) {
+	var body LogqlPatternsPipeline
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromLogqlPatternsPipeline overwrites any union data inside the LogqlPatternsResponse as the provided LogqlPatternsPipeline
+func (t *LogqlPatternsResponse) FromLogqlPatternsPipeline(v LogqlPatternsPipeline) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"pipeline"}`))
+	t.union = b
+	return err
+}
+
+// MergeLogqlPatternsPipeline performs a merge with any union data inside the LogqlPatternsResponse, using the provided LogqlPatternsPipeline
+func (t *LogqlPatternsResponse) MergeLogqlPatternsPipeline(v LogqlPatternsPipeline) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"pipeline"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t LogqlPatternsResponse) Discriminator() (string, error) {
+	var discriminator struct {
+		Discriminator string `json:"kind"`
+	}
+	err := json.Unmarshal(t.union, &discriminator)
+	return discriminator.Discriminator, err
+}
+
+func (t LogqlPatternsResponse) ValueByDiscriminator() (interface{}, error) {
+	discriminator, err := t.Discriminator()
+	if err != nil {
+		return nil, err
+	}
+	switch discriminator {
+	case "patterns":
+		return t.AsLogqlPatternsList()
+	case "pipeline":
+		return t.AsLogqlPatternsPipeline()
+	case "statuses":
+		return t.AsLogqlPatternStatuses()
+	default:
+		return nil, errors.New("unknown discriminator value: " + discriminator)
+	}
+}
+
+func (t LogqlPatternsResponse) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *LogqlPatternsResponse) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

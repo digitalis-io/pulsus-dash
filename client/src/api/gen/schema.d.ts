@@ -1208,6 +1208,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/query/logql/patterns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Log patterns diffed against a baseline window (T26-042). Hand-written handler; excluded from server generation. */
+        post: operations["postLogqlPatterns"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/logs/labels": {
         parameters: {
             query?: never;
@@ -1471,6 +1488,19 @@ export interface components {
             read_cache?: "hit" | "miss" | "bypass" | "other";
             /** Format: int64 */
             read_cache_through_ms?: number;
+            /** @enum {string} */
+            approximation?: "pattern_diff";
+            pattern_coverage?: components["schemas"]["PatternCoverage"];
+        };
+        /** @description What the patterns route's baseline diff covered (T26-042). candidates = verified_new + verified_seen + unverified. */
+        PatternCoverage: {
+            list_cap: number;
+            verify_cap: number;
+            candidates: number;
+            verified_new: number;
+            verified_seen: number;
+            unverified: number;
+            saturated: boolean;
         };
         PromRangeResponse: {
             planned: components["schemas"]["PlannedQuery"];
@@ -1633,6 +1663,65 @@ export interface components {
             completeness: components["schemas"]["Completeness"];
         };
         LogqlRangeResponse: components["schemas"]["LogqlStreamsResponse"] | components["schemas"]["LogqlSeriesResponse"];
+        /** @enum {string} */
+        LogqlPatternBaseline: "prev" | "1d" | "7d";
+        /** @enum {string} */
+        LogqlPatternStatus: "new" | "seen" | "unverified";
+        LogqlPatternsRequest: {
+            query: string;
+            vars?: components["schemas"]["QueryVars"];
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            baseline: components["schemas"]["LogqlPatternBaseline"];
+            templates?: string[];
+            /** @default 30000 */
+            timeout_ms: number;
+            filters?: components["schemas"]["LabelFilters"];
+        };
+        LogqlPattern: {
+            template: string;
+            /** Format: int64 */
+            total: number;
+            bins: number[];
+            status: components["schemas"]["LogqlPatternStatus"];
+        };
+        LogqlPatternsList: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "patterns";
+            planned: components["schemas"]["LogqlPlannedQuery"];
+            /** Format: int64 */
+            step_ms: number;
+            baseline_empty: boolean;
+            truncated: boolean;
+            patterns: components["schemas"]["LogqlPattern"][];
+            completeness: components["schemas"]["Completeness"];
+        };
+        LogqlPatternStatuses: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "statuses";
+            planned: components["schemas"]["LogqlPlannedQuery"];
+            baseline_empty: boolean;
+            truncated: boolean;
+            statuses: components["schemas"]["LogqlPatternStatus"][];
+            completeness: components["schemas"]["Completeness"];
+        };
+        LogqlPatternsPipeline: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "pipeline";
+            planned: components["schemas"]["LogqlPlannedQuery"];
+        };
+        LogqlPatternsResponse: components["schemas"]["LogqlPatternsList"] | components["schemas"]["LogqlPatternStatuses"] | components["schemas"]["LogqlPatternsPipeline"];
         DatasourceStatus: {
             /** @enum {string} */
             state: "not_checked" | "ok" | "unreachable" | "unauthorised" | "error";
@@ -9342,6 +9431,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LogqlVolumeResponse"];
+                };
+            };
+            /** @description Error (400 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postLogqlPatterns: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LogqlPatternsRequest"];
+            };
+        };
+        responses: {
+            /** @description Patterns */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogqlPatternsResponse"];
                 };
             };
             /** @description Error (400 */
