@@ -2,7 +2,8 @@
  * `bench:log-scroll`'s sweep (#380, T26-069): the pure parts. A **stall** is a frame during input
  * in which the list could move but does not. The bench samples once per animation frame, in the
  * page, what any build of the list shows (so the check also runs on a build with slices, the D13
- * proof): the input since the previous sample, the top row and whether either end is in view.
+ * proof): the input since the previous sample, and after the frame's callbacks the top row and
+ * whether either end is in view.
  */
 
 /** One animation frame of the sweep's in-page recorder. */
@@ -13,7 +14,8 @@ export interface SweepSample {
   readonly wheel: number;
   /** The pointer's latest `clientY`. */
   readonly y: number;
-  /** The top fully visible row's ordinal and offset as a token; null when no row is shown. */
+  /** The top fully visible row's ordinal and offset as a token, after the frame's rAF callbacks
+   *  (so after the list applied this sample's input); null when no row is shown. */
   readonly top: string | null;
   /** The list can move down (the last held row is not in view) and up (nor the first). */
   readonly canDown: boolean;
@@ -65,11 +67,11 @@ export function inputDir(prev: SweepSample, cur: SweepSample, drag?: DragRange):
   return d > 0 ? 1 : d < 0 ? -1 : 0;
 }
 
-/** The samples judged for stalls whose input asked for a move (so a recorder that saw no input
- *  is not read as 0 stalls). */
+/** The samples after the first whose input asked for a move (so a recorder that saw no input is
+ *  not read as 0 stalls). */
 export function inputFrames(s: readonly SweepSample[], drag?: DragRange): number {
   let n = 0;
-  for (let k = 1; k + 1 < s.length; k += 1) {
+  for (let k = 1; k < s.length; k += 1) {
     const a = s[k - 1];
     const b = s[k];
     if (a !== undefined && b !== undefined && inputDir(a, b, drag) !== 0) n += 1;
@@ -77,20 +79,25 @@ export function inputFrames(s: readonly SweepSample[], drag?: DragRange): number
   return n;
 }
 
-/** The stalls of `s`: a sample k whose input (since k − 1) asked to move the way the list could
- *  move at k − 1, while the top row at k + 1 is still the one at k − 1. Input applied in the same
- *  frame or the next one counts as a move, whichever order the frame's callbacks ran in; the first
- *  and last samples are not judged. */
+/** The stalls of `s`, each sample's input and top row taken in the same frame (the top row after
+ *  the list's own frame callbacks ran): a sample k whose input (since k − 1) asked to move the way
+ *  the list could move at k − 1, while its top row is still the one at k − 1. Only a gesture's
+ *  first input frame (the first in `s`) has one frame of latency: it stalls only when the top row
+ *  at k + 1 is still the one at k − 1. The first sample is not judged. */
 export function stalls(s: readonly SweepSample[], drag?: DragRange): number {
   let n = 0;
-  for (let k = 1; k + 1 < s.length; k += 1) {
+  let first = true;
+  for (let k = 1; k < s.length; k += 1) {
     const a = s[k - 1];
     const b = s[k];
-    const c = s[k + 1];
-    if (a === undefined || b === undefined || c === undefined) continue;
+    if (a === undefined || b === undefined) continue;
     const d = inputDir(a, b, drag);
-    if (d === 0 || !(d > 0 ? a.canDown : a.canUp)) continue;
-    if (a.top !== null && c.top === a.top) n += 1;
+    if (d === 0) continue;
+    const latency = first;
+    first = false;
+    if (!(d > 0 ? a.canDown : a.canUp) || a.top === null) continue;
+    const then = latency ? s[k + 1] : b;
+    if (then !== undefined && then.top === a.top) n += 1;
   }
   return n;
 }
