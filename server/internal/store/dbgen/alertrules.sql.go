@@ -133,8 +133,9 @@ func (q *Queries) DeleteRuleLinks(ctx context.Context, arg DeleteRuleLinksParams
 }
 
 const endPauseSpans = `-- name: EndPauseSpans :exec
-UPDATE rule_pause_spans SET resumed_at = coalesce(resumed_at, now()), settled_at = now()
-WHERE org_id = $1 AND rule_id = $2 AND settled_at IS NULL
+UPDATE rule_pause_spans s SET resumed_at = coalesce(s.resumed_at, d.at), settled_at = d.at
+FROM (SELECT coalesce((SELECT a.deleted_at FROM alert_rules a WHERE a.org_id = $1 AND a.id = $2), now()) AS at) d
+WHERE s.org_id = $1 AND s.rule_id = $2 AND s.settled_at IS NULL
 `
 
 type EndPauseSpansParams struct {
@@ -142,8 +143,9 @@ type EndPauseSpansParams struct {
 	RuleID pgtype.UUID
 }
 
-// #616: a deleted rule's unsettled spans end at its deletion (in the delete's transaction, so
-// deleted_at = now()): deadlines before it stay held, later ones are closeDeleted's.
+// #616: a deleted rule's unsettled spans end at its deletion (in the delete's transaction, after
+// SoftDeleteRule): deadlines before it stay held, later ones are closeDeleted's. The deletion is
+// the row's deleted_at, which migration 38's trigger stamps after the row lock (#635).
 func (q *Queries) EndPauseSpans(ctx context.Context, arg EndPauseSpansParams) error {
 	_, err := q.db.Exec(ctx, endPauseSpans, arg.OrgID, arg.RuleID)
 	return err

@@ -61,10 +61,12 @@ INSERT INTO rule_pause_spans (org_id, rule_id, span_id, paused_at) VALUES ($1, $
 UPDATE rule_pause_spans SET resumed_at = now() WHERE org_id = $1 AND rule_id = $2 AND resumed_at IS NULL;
 
 -- name: EndPauseSpans :exec
--- #616: a deleted rule's unsettled spans end at its deletion (in the delete's transaction, so
--- deleted_at = now()): deadlines before it stay held, later ones are closeDeleted's.
-UPDATE rule_pause_spans SET resumed_at = coalesce(resumed_at, now()), settled_at = now()
-WHERE org_id = $1 AND rule_id = $2 AND settled_at IS NULL;
+-- #616: a deleted rule's unsettled spans end at its deletion (in the delete's transaction, after
+-- SoftDeleteRule): deadlines before it stay held, later ones are closeDeleted's. The deletion is
+-- the row's deleted_at, which migration 38's trigger stamps after the row lock (#635).
+UPDATE rule_pause_spans s SET resumed_at = coalesce(s.resumed_at, d.at), settled_at = d.at
+FROM (SELECT coalesce((SELECT a.deleted_at FROM alert_rules a WHERE a.org_id = $1 AND a.id = $2), now()) AS at) d
+WHERE s.org_id = $1 AND s.rule_id = $2 AND s.settled_at IS NULL;
 
 -- name: WakeHeldJobs :execrows
 -- #616: a resume makes the rule's held notification jobs due now, so a job deferred to its
