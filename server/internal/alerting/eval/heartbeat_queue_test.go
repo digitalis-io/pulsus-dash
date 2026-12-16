@@ -164,7 +164,7 @@ func TestHeartbeatStaleDropped(t *testing.T) {
 		h := newHarness(t, db, &evaltest.FakeSource{Fn: valueA}, eval.Options{Workers: 1, Metrics: m})
 		_ = h.pass() // the term starts
 		synctest.Wait()
-		_ = h.pass() // loaded: the five ticks are handed over
+		_ = h.pass()                 // loaded: the five ticks are handed over
 		time.Sleep(55 * time.Second) // no pass: no newer tick replaces the waiting one
 		synctest.Wait()
 		if n := hbOutcomes(t, reg)["stale"]; n < 1 {

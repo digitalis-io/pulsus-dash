@@ -15,6 +15,7 @@ func TestCleanupDeadline(t *testing.T) {
 	start := time.Now()
 	ctx, done := cleanupCtx(parent)
 	defer done()
+	after := time.Now()
 	if ctx.Err() != nil {
 		t.Fatalf("cleanup context ended with its cancelled parent: %v", ctx.Err())
 	}
@@ -22,7 +23,7 @@ func TestCleanupDeadline(t *testing.T) {
 	if !ok {
 		t.Fatal("cleanup context has no deadline")
 	}
-	if d := dl.Sub(start); d <= 0 || d > 2*time.Second {
-		t.Errorf("cleanup deadline %v after its start, want within 2 s", d)
+	if !dl.After(start) || dl.After(after.Add(2*time.Second)) {
+		t.Errorf("cleanup deadline %v after its start, want within 2 s", dl.Sub(start))
 	}
 }
