@@ -635,6 +635,55 @@ describe('unit:log-stream (#379: the list owns its position)', () => {
   });
 });
 
+describe('unit:log-stream (#379 review r1: measured heights stay bounded)', () => {
+  it('paging with eviction under wrap keeps measurements within the held rows', async () => {
+    installResizeObserver();
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+    const size = vi.spyOn(Map.prototype, 'set');
+    try {
+      const cap = 2_000;
+      const synth = createSynthLogApi({ total: 50_000 });
+      const pager = new LogPager(synth, input, { entries: cap });
+      await pager.start();
+      await pager.loadTail();
+      const ref = createRef<LogStreamHandle>();
+      mount({ pager, ref, wrap: true, prefetchRows: 0 });
+      const measuredMaps = new Set<Map<unknown, unknown>>();
+      for (let i = 0; i < 12; i += 1) {
+        act(() => {
+          ref.current?.scrollBy(1e9);
+        });
+        size.mockClear();
+        for (const el of document.querySelectorAll('[data-log-row]')) resizeOf(el, 800, 72);
+        // The maps keyed by ordinal that the measurement wrote to.
+        for (const c of size.mock.contexts) if (c instanceof Map) measuredMaps.add(c);
+        act(() => {
+          vi.advanceTimersByTime(16);
+        });
+        await act(() => pager.loadTail());
+        act(() => {
+          vi.advanceTimersByTime(16);
+        });
+      }
+      expect(pager.buffer.firstOrd).toBeGreaterThanOrEqual(10_000);
+      const held = pager.buffer.endOrd - pager.buffer.firstOrd;
+      expect(measuredMaps.size).toBeGreaterThan(0);
+      for (const m of measuredMaps) {
+        for (const k of m.keys()) {
+          if (typeof k !== 'number') continue;
+          expect(k, 'a measured ordinal still held').toBeGreaterThanOrEqual(pager.buffer.firstOrd);
+          expect(k).toBeLessThan(pager.buffer.endOrd);
+        }
+        expect(m.size).toBeLessThanOrEqual(held);
+      }
+      pager.dispose();
+    } finally {
+      size.mockRestore();
+      vi.useRealTimers();
+    }
+  }, 30_000);
+});
+
 describe('unit:log-stream-prefetch (plan #67)', () => {
   it('prefetchRows 50 waits for the reader; the default prefetches at once', async () => {
     // The next page's requests (a call of loadTail while one is in flight sends nothing).

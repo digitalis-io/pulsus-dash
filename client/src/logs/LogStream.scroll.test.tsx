@@ -358,6 +358,37 @@ describe('unit:log-scroll-input', () => {
     pager.dispose();
   });
 
+  it('a wheel over a nested scroller stops a running fling (T26-063)', async () => {
+    const lines = createSynthLogApi({ total: 2_000, lineLength: 4_000 });
+    const pager = new LogPager(lines, input);
+    await pager.start();
+    mount({ pager, wrap: true });
+    const line = document.querySelector<HTMLElement>('[data-log-row] [data-log-nested]');
+    expect(line, 'a wrapped line is a nested scroller').not.toBeNull();
+    if (line === null) return;
+    Object.defineProperty(line, 'scrollHeight', { configurable: true, value: 2_400 });
+    Object.defineProperty(line, 'clientHeight', { configurable: true, value: 600 });
+    line.scrollTop = 0;
+    // A touch fling on the list (over the viewport, not the line).
+    pointer('pointerdown', 500);
+    for (let k = 1; k <= 10; k += 1) {
+      advance(10);
+      pointer('pointermove', 500 - 30 * k);
+    }
+    pointer('pointerup', 200);
+    frames(2);
+    const flinging = pos();
+    frames(1);
+    expect(pos(), 'the fling is running').not.toEqual(flinging);
+    // A wheel over the line, which can scroll that way: the line's, not prevented; the fling stops.
+    expect(wheel(100, { target: line })).toBe(false);
+    frames(1);
+    const held = pos();
+    frames(5);
+    expect(pos()).toEqual(held);
+    pager.dispose();
+  });
+
   it.each(['full', 'reduced'] as const)(
     'keys (%s motion): the viewport and a focused row',
     (motion) => {
