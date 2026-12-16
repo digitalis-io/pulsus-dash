@@ -31,7 +31,11 @@ type Fixture struct {
 	Tree   json.RawMessage `json:"tree"`
 	Cases  []struct {
 		Labels map[string]string `json:"labels"`
-		Expect []FixtureExpect   `json:"expect"`
+		// Active and InhibitedBy are an inhibition case's sources and the first inhibiting
+		// rule's name (#635; null: not inhibited).
+		Active      []map[string]string `json:"active"`
+		InhibitedBy *string             `json:"inhibitedBy"`
+		Expect      []FixtureExpect     `json:"expect"`
 	} `json:"cases"`
 }
 
@@ -66,8 +70,20 @@ func namesOf(c *Compiled, n *Node) []string {
 	return out
 }
 
-// TestRoutingFixtures (R1-13): every captured case routes to exactly its expected matches, in
-// order: the receiver reference, the route names, the group labels and the timings.
+// FixtureSources are a case's active alerts as inhibition sources, keyed by their index.
+func FixtureSources(active []map[string]string) []Source {
+	out := make([]Source, 0, len(active))
+	for i, a := range active {
+		var k [24]byte
+		k[23] = byte(i + 1)
+		out = append(out, Source{Key: k, Labels: a})
+	}
+	return out
+}
+
+// TestRoutingFixtures (R1-13, #635): every captured case routes to exactly its expected matches,
+// in order: the receiver reference, the route names, the group labels and the timings; an
+// inhibition case is inhibited by exactly its expected rule over its sources.
 func TestRoutingFixtures(t *testing.T) {
 	cases := 0
 	for name, fx := range loadFixtures(t) {
@@ -84,6 +100,15 @@ func TestRoutingFixtures(t *testing.T) {
 		}
 		for i, cs := range fx.Cases {
 			cases++
+			if cs.Active != nil || cs.InhibitedBy != nil {
+				got := c.Inhibits(cs.Labels, c.Sources(FixtureSources(cs.Active)))
+				switch {
+				case cs.InhibitedBy == nil && got != nil:
+					t.Errorf("%s case %d: inhibited by %s, want none", name, i, got.RuleName)
+				case cs.InhibitedBy != nil && (got == nil || got.RuleName != *cs.InhibitedBy):
+					t.Errorf("%s case %d: inhibited by %+v, want %s", name, i, got, *cs.InhibitedBy)
+				}
+			}
 			got := c.Route(cs.Labels).Matches
 			if len(got) != len(cs.Expect) {
 				t.Errorf("%s case %d: %d matches, want %d", name, i, len(got), len(cs.Expect))

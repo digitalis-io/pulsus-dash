@@ -18,6 +18,10 @@ type metrics struct {
 	pending  prometheus.Gauge
 	deferCut prometheus.Counter
 	cutover  *prometheus.CounterVec
+	// The chunked cut's (#635 §4.4): the chunks committed, and how long the organisation in a cut
+	// has been frozen (0 when none).
+	chunks prometheus.Counter
+	frozen prometheus.Gauge
 	// The heartbeat's schedule steps by outcome (#645 §3.6).
 	hbEnqueued *prometheus.CounterVec
 	// The rate limits' (#633): coalesced notifications and digest jobs by cause, notifications
@@ -59,6 +63,10 @@ func newMetrics(reg prometheus.Registerer) (*metrics, error) {
 			Help: "Policy cutovers whose boundary was dropped because pre-boundary work was left (a failed or still due group)."}),
 		cutover: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dash_alerting_dispatch_cutover_total",
 			Help: "Policy switch attempts, by outcome (switched, waiting, deferred, failed)."}, []string{"outcome"}),
+		chunks: prometheus.NewCounter(prometheus.CounterOpts{Name: "dash_alerting_policy_cutover_chunks_total",
+			Help: "Chunks of chunked policy switches committed (#635)."}),
+		frozen: prometheus.NewGauge(prometheus.GaugeOpts{Name: "dash_alerting_policy_cut_frozen_seconds",
+			Help: "How long the organisation in a chunked policy switch has been frozen since its boundary (0 when none)."}),
 		coalesced: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dash_alerting_coalesced_total",
 			Help: "Notifications coalesced into a digest instead of sent, by cause (rate_limit, schedule)."}, []string{"cause"}),
 		digestJobs: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dash_alerting_digest_jobs_total",
@@ -92,7 +100,7 @@ func newMetrics(reg prometheus.Registerer) (*metrics, error) {
 	if reg == nil {
 		return m, nil
 	}
-	for _, c := range []prometheus.Collector{m.groups, m.sent, m.jobs, m.skipped, m.deferred, m.failed, m.lag, m.pending, m.deferCut, m.cutover, m.hbEnqueued,
+	for _, c := range []prometheus.Collector{m.groups, m.sent, m.jobs, m.skipped, m.deferred, m.failed, m.lag, m.pending, m.deferCut, m.cutover, m.chunks, m.frozen, m.hbEnqueued,
 		m.coalesced, m.digestJobs, m.hostUnknown, m.limitsActive, m.incFallback, m.incHold,
 		m.ownerReceiver, m.ownerUnavailable} {
 		if err := reg.Register(c); err != nil {

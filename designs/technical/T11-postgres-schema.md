@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.45-rc · 2026-12-16 |
+| **Version** | 1.46-rc · 2026-12-16 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -79,7 +79,7 @@ conventions of §4.0.
 | [ALR-054](../product/07-alerting.md#alr-054--past-incidents-reopen-in-full) | §4.5 investigations, evidence, `recordings`; §4.15 artefact fallback | `itest:investigation-reopen` |
 | [ALR-059](../product/07-alerting.md#alr-059--existing-contact-point-import) | §4.10 alerting importer: contact points 1:1, report | `itest:dashboard-import-corpus` |
 | [ALR-062](../product/07-alerting.md#alr-062--secrets-are-write-only) | §4.0 secrets only via `secret_ref`; §4.7 `secrets` | `itest:secret-write-only` |
-| [ALR-063](../product/07-alerting.md#alr-063--used-by-blast-radius) | §4.6 `rule_routes` / contact-point references indexed both ways | `itest:contact-point-used-by` |
+| [ALR-063](../product/07-alerting.md#alr-063--used-by-blast-radius) | §4.6 `rule_routes` (#635: the routes each rule was placed at) and the policy tree read by route | `itest:contact-point-used-by` |
 | [ALR-068](../product/07-alerting.md#alr-068--every-attempt-recorded) | §4.13.2 `notification_deliveries` per attempt; §4.13.6 `notification_job_log` and `alert_notifications` (#576 part A) | `itest:delivery-attempt-record` |
 | [ALR-071](../product/07-alerting.md#alr-071--policy-tree-editor-with-traffic-sankey) | §4.13.2 `route_id` on each delivery; 7-day aggregate (§7) | `itest:sankey-vs-deliveries` (within 1 %) |
 | [ALR-077](../product/07-alerting.md#alr-077--silences-with-preview-reason-and-audit) | §4.6 `silences` require `reason`; audit (§4.7) | `itest:silence-reason-audit` |
@@ -794,9 +794,10 @@ CREATE TABLE alert_rule_batch_idempotency (org_id uuid, idem_key text NOT NULL, 
                                            -- null together, only inside the claiming transaction
   PRIMARY KEY (org_id, idem_key));
 CREATE INDEX ON alert_rule_batch_idempotency (org_id, created_at); -- pruning
-CREATE TABLE rule_routes (org_id uuid, rule_id uuid, route_id text, contact_point_id uuid,
-  PRIMARY KEY (org_id, rule_id, route_id, contact_point_id));      -- derived; drives "Used by"
-CREATE INDEX ON rule_routes (org_id, contact_point_id);
+CREATE TABLE rule_routes (org_id uuid NOT NULL REFERENCES orgs (id), rule_id uuid NOT NULL,   -- #635, migration 39
+  route_id text NOT NULL, seen_at timestamptz NOT NULL,           -- derived at placement; drives "Used by"
+  PRIMARY KEY (org_id, rule_id, route_id));
+CREATE INDEX rule_routes_route ON rule_routes (org_id, route_id);
 
 CREATE TABLE alert_instances (org_id uuid, rule_id uuid, labels_hash bytea, labels jsonb NOT NULL,
   entity_id uuid, state text NOT NULL, state_since timestamptz NOT NULL, active_at timestamptz,
@@ -814,8 +815,7 @@ CREATE TABLE contact_points (org_id uuid, id uuid, uid text, name text, integrat
   PRIMARY KEY (org_id, id), UNIQUE (org_id, uid));
 CREATE TABLE notification_policies (org_id uuid, version int, tree jsonb NOT NULL, created_by uuid,
   created_at timestamptz, PRIMARY KEY (org_id, version));   -- whole tree versioned, like Alertmanager
-CREATE TABLE inhibition_rules (org_id uuid, id uuid, source_matchers jsonb, target_matchers jsonb,
-  equal text[], PRIMARY KEY (org_id, id));
+-- Inhibition rules are part of notification_policies.tree (inhibitRules, #635): no table of their own.
 CREATE TABLE notification_templates (org_id uuid NOT NULL REFERENCES orgs (id),   -- #628, migration 32
   name text NOT NULL CHECK (name ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$'),
   id uuid NOT NULL,                            -- new on each create: with version, the ETag and the render cache's key
@@ -1079,6 +1079,51 @@ no saved policy; an unmarked write first takes the routing lock in shared mode f
 so it serialises with the first save. Metadata only, no
 backfill (T11-012, T11-013); a schema-16 binary serves the schema, and its dispatcher writes for a
 routed organisation are refused.
+
+**#635 routing part B** (migration 39,
+[ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) §2 and §8), one transaction
+under a 5 s lock timeout:
+
+```sql
+CREATE TABLE rule_routes (org_id uuid NOT NULL REFERENCES orgs (id), rule_id uuid NOT NULL,
+  route_id text NOT NULL, seen_at timestamptz NOT NULL, PRIMARY KEY (org_id, rule_id, route_id));
+CREATE INDEX rule_routes_route ON rule_routes (org_id, route_id);
+CREATE TABLE inhibit_sources (org_id uuid NOT NULL REFERENCES orgs (id), alert_key bytea NOT NULL,
+  starts_at timestamptz NOT NULL, effective_from timestamptz NOT NULL, effective_to timestamptz,
+  rule_id uuid NOT NULL, state text NOT NULL, labels jsonb NOT NULL,
+  PRIMARY KEY (org_id, alert_key, starts_at, effective_from));
+CREATE INDEX inhibit_sources_to ON inhibit_sources (org_id, effective_to);
+CREATE TABLE cut_plan (org_id uuid NOT NULL REFERENCES orgs (id), target bigint NOT NULL,
+  alert_key bytea NOT NULL, starts_at timestamptz NOT NULL, group_hash bytea NOT NULL,
+  op text NOT NULL CHECK (op IN ('keep','add','drop','end')), route_ids text[], group_key text,
+  ref text, group_labels jsonb, next_flush_at timestamptz, incident_id uuid, fallback boolean,
+  ends_at timestamptz,
+  PRIMARY KEY (org_id, target, alert_key, starts_at, group_hash));
+ALTER TABLE nflog ADD COLUMN carried jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE alert_rule_versions ADD COLUMN effective_at timestamptz;  -- NULL (older rows): created_at
+ALTER TABLE notify_alerts ADD COLUMN inhibited_by text;
+ALTER TABLE dispatch_state ADD COLUMN cut_target bigint, ADD COLUMN cut_b timestamptz,
+  ADD COLUMN cut_eb bigint, ADD COLUMN cut_cursor bytea,
+  ADD COLUMN sources_ready boolean NOT NULL DEFAULT false,
+  ADD COLUMN cut_planned boolean NOT NULL DEFAULT false;
+```
+
+The three tables take the RLS template; `pulsus_app` holds `SELECT, INSERT, UPDATE, DELETE`.
+Row triggers, as the invoker, whichever binary writes: `alert_rule_versions_effective` (`BEFORE
+INSERT`) stamps a NULL `effective_at` with `clock_timestamp()` after the rule row's `FOR UPDATE`;
+`alert_rules_deleted_stamp` (`BEFORE UPDATE OF deleted_at`, when it becomes set) turns a
+`deleted_at` written as `now()` into `clock_timestamp()`; `alert_rule_deletions_restored_stamp`
+(`BEFORE INSERT`) turns a `restored_at` written as `now()` into `greatest(clock_timestamp(),
+deleted_at)` after the rule row's lock. `pulsus_dispatch_guard` is replaced: `'3'` (this release's
+dispatcher) passes; `'2'` (the previous release's) passes unless the organisation's
+`dispatch_state.cut_target` is set (P0001); any other write keeps migration 17's check;
+`inhibit_sources` and `cut_plan` join the guard. The sources guard, `pulsus_sources_guard()` on
+`alert_events` (`BEFORE UPDATE OF consumed_at`, when it becomes set) and `notify_alerts`
+(`BEFORE INSERT OR UPDATE OR DELETE`): a write without `pulsus.dispatch_writer = 'sources_v1'`
+(set `LOCAL` by this release's `MarkDispatcher`, first in every dispatcher transaction) for an
+organisation with `sources_ready` fails (P0001) and its transaction rolls back. `cut_plan` is a
+chunked cut's plan (op `end` carries `ends_at`); `cut_planned` marks it written whole. Metadata
+only, no backfill (T11-012); a schema-38 binary serves the schema.
 
 **#601 dispatcher** (migration 13, [ADR-0076](../adr/0076-notification-episodes-and-lineages.md)):
 `notify_route_state`, `dispatch_state`, `notify_groups`, `notify_alerts` (episodes),
@@ -2289,7 +2334,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 5. **Product alignment:** `users.totp_secret_ref` removed, because MFA is the IdP's (ENT-011); evidence producer `human` → `user` plus `external` (AI-014); waypoints get
    team visibility (IA-008); `org_sequences` for `INC-n`/`INV-n` (IA-009); `ai_feedback` carries
    engine version and model id (AI-054); `kiosk_pairings`, `identity_links`, `rule_routes`,
-   `rule_eval_stats`, `noise_reports`, `escalation_*`, `inhibition_rules`, `annotations` and
+   `rule_eval_stats`, `noise_reports`, `escalation_*`, inhibition rules (in the policy tree since #635), `annotations` and
    `artefacts`/`lo_blobs` (ENT-021 fallback) added.
 6. **Restore semantics:** reconciliation after PITR uses `alert_transitions` in Postgres, not the
    PulsusDB copy, which no longer exists.
@@ -2336,6 +2381,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.40-rc | 2026-12-14 | #694 (migration 33, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)): §4.5 `incident_grouper_state.frontier`, `incident_routes` and `incident_route_fallbacks` with their grants; §4.13.1 `incident_id` written once by the grouper, the app role's only UPDATE on `alert_transitions` (`UPDATE (incident_id)`) |
 | 1.42-rc | 2026-12-14 | #693 part 1 (migration 35, [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md)): §4.5 `incidents.merged_into` and the origin columns with their `NOT VALID` foreign key and CHECK, `incident_alerts.role`, the `incident_origin_results` table (RLS template, `SELECT, INSERT, DELETE` and `UPDATE (at)` for the app role), the resolve guard extended to merged incidents (re-pointing allowed, clearing never), the follow-up index `incidents_merged` |
 | 1.43-rc | 2026-12-15 | #706 (migration 36, [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md)): §4.5 the `incident_origin_runs` table (RLS template, `SELECT, INSERT, UPDATE, DELETE` for the app role, a composite foreign key to the incident), `incident_origin_results.onset` and the `NOT VALID` unit CHECK that admits a clear |
+| 1.46-rc | 2026-12-16 | #635 (migration 39, [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) amended): §4.6 drops the planned `inhibition_rules` table (the rules are in the policy tree); `rule_routes` as built; `inhibit_sources`, `cut_plan`, `nflog.carried`, `alert_rule_versions.effective_at`, `notify_alerts.inhibited_by`, the cut columns of `dispatch_state`; the three stamp triggers; the guard's `'3'` and its refusal of `'2'` mid-cut; the sources guard |
 | 1.45-rc | 2026-12-16 | #593 (migration 38): §4.6 `job_leases.successor` and `handoff_until`, and the trigger `job_leases_handoff_bar` that bars every acquire but the successor's during a handoff |
 | 1.44-rc | 2026-12-15 | #703 part 1 (migration 37, [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md)): §4.6 the owner groups' `effective_ref` and `routing_entity_key`, `nflog_lineages.superseded_at`, the gated rows' `lineage_id`, `gate_due_at` and `gate_expires_at`, the members' `lineage_id`, the roll-barrier trigger, the in-use check of `@owner:` groups, no outcome for a superseded job, the retention of a superseded lineage, three follow-up indexes |
 | 1.41-rc | 2026-12-14 | #695 part 1 (migration 34): §4.5 `incidents.acked_at`, `acked_by`, `unacked_at`, `resolved_by`; the resolve guard on `incidents` and `incident_alerts`; the incident feed's NOTIFY triggers; the grouper's reopen clears the ack; the follow-up index `incident_alerts_member_active` |

@@ -498,7 +498,7 @@ func (q *Queries) FirstVisibleAbove(ctx context.Context, arg FirstVisibleAbovePa
 
 const groupEpisodes = `-- name: GroupEpisodes :many
 SELECT group_hash, alert_key, starts_at, state, rule_id, labels::text AS labels, ends_at, event_id, origin,
-  coalesce(array_to_string(route_ids, ','), '')::text AS route_ids
+  coalesce(array_to_string(route_ids, ','), '')::text AS route_ids, coalesce(inhibited_by, '')::text AS inhibited_by
 FROM notify_alerts WHERE org_id = $1 AND group_hash = $2
 ORDER BY alert_key, starts_at FOR UPDATE
 `
@@ -509,16 +509,17 @@ type GroupEpisodesParams struct {
 }
 
 type GroupEpisodesRow struct {
-	GroupHash []byte
-	AlertKey  []byte
-	StartsAt  pgtype.Timestamptz
-	State     string
-	RuleID    pgtype.UUID
-	Labels    string
-	EndsAt    pgtype.Timestamptz
-	EventID   int64
-	Origin    pgtype.Timestamptz
-	RouteIds  string
+	GroupHash   []byte
+	AlertKey    []byte
+	StartsAt    pgtype.Timestamptz
+	State       string
+	RuleID      pgtype.UUID
+	Labels      string
+	EndsAt      pgtype.Timestamptz
+	EventID     int64
+	Origin      pgtype.Timestamptz
+	RouteIds    string
+	InhibitedBy string
 }
 
 func (q *Queries) GroupEpisodes(ctx context.Context, arg GroupEpisodesParams) ([]GroupEpisodesRow, error) {
@@ -541,6 +542,7 @@ func (q *Queries) GroupEpisodes(ctx context.Context, arg GroupEpisodesParams) ([
 			&i.EventID,
 			&i.Origin,
 			&i.RouteIds,
+			&i.InhibitedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -753,10 +755,10 @@ func (q *Queries) InsertIncidentRoute(ctx context.Context, arg InsertIncidentRou
 
 const insertNflog = `-- name: InsertNflog :one
 INSERT INTO nflog (org_id, lineage_id, seq, idem_key, route_id, group_key, firing, resolved, firing_set_hash,
-  resolved_set_hash, reason, jobs, window_start, sent_at, fence)
+  resolved_set_hash, reason, jobs, window_start, sent_at, fence, carried)
 VALUES ($1, $2, $3, $4, $5, $6,
   $7::jsonb, $8::jsonb, $9, $10, $11,
-  $12, $13, $14, $15)
+  $12, $13, $14, $15, $16::jsonb)
 ON CONFLICT DO NOTHING RETURNING 1::int AS inserted
 `
 
@@ -776,6 +778,7 @@ type InsertNflogParams struct {
 	WindowStart     pgtype.Timestamptz
 	SentAt          pgtype.Timestamptz
 	Fence           int64
+	Carried         []byte
 }
 
 // InsertNflog writes one row; a replayed (lineage, seq) or key inserts nothing and returns no row.
@@ -796,6 +799,7 @@ func (q *Queries) InsertNflog(ctx context.Context, arg InsertNflogParams) (int32
 		arg.WindowStart,
 		arg.SentAt,
 		arg.Fence,
+		arg.Carried,
 	)
 	var inserted int32
 	err := row.Scan(&inserted)
@@ -832,7 +836,7 @@ func (q *Queries) InsertRouteFallback(ctx context.Context, arg InsertRouteFallba
 }
 
 const lastNflog = `-- name: LastNflog :one
-SELECT seq, firing::text AS firing, sent_at, reason FROM nflog WHERE org_id = $1 AND lineage_id = $2 ORDER BY seq DESC LIMIT 1
+SELECT seq, firing::text AS firing, sent_at, reason, carried::text AS carried FROM nflog WHERE org_id = $1 AND lineage_id = $2 ORDER BY seq DESC LIMIT 1
 `
 
 type LastNflogParams struct {
@@ -841,10 +845,11 @@ type LastNflogParams struct {
 }
 
 type LastNflogRow struct {
-	Seq    int64
-	Firing string
-	SentAt pgtype.Timestamptz
-	Reason string
+	Seq     int64
+	Firing  string
+	SentAt  pgtype.Timestamptz
+	Reason  string
+	Carried string
 }
 
 func (q *Queries) LastNflog(ctx context.Context, arg LastNflogParams) (LastNflogRow, error) {
@@ -855,6 +860,7 @@ func (q *Queries) LastNflog(ctx context.Context, arg LastNflogParams) (LastNflog
 		&i.Firing,
 		&i.SentAt,
 		&i.Reason,
+		&i.Carried,
 	)
 	return i, err
 }
@@ -977,7 +983,7 @@ func (q *Queries) LockNotifyGroup(ctx context.Context, arg LockNotifyGroupParams
 }
 
 const markDispatcher = `-- name: MarkDispatcher :exec
-SELECT set_config('pulsus.dispatcher', '2', true)
+SELECT set_config('pulsus.dispatcher', '3', true), set_config('pulsus.dispatch_writer', 'sources_v1', true)
 `
 
 // MarkDispatcher marks the transaction as this release's dispatcher: the guard trigger lets its

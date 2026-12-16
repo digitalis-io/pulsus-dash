@@ -56,7 +56,7 @@ func TestPolicyCutoverBench(t *testing.T) {
 				}
 				return out
 			}
-			e.super.String("SELECT set_config('pulsus.dispatcher', '2', false)")
+			e.markWriter()
 			e.super.String(`WITH gi AS (INSERT INTO notify_groups (org_id, group_hash, route_id, group_key, next_flush_at, created_at, fencing,
 				receiver_ref, group_labels, decided)
 				SELECT $1, u.h, $2, u.k, now() + interval '1 hour', now(), 0, '@default', u.l::jsonb, true

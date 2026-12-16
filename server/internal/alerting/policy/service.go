@@ -7,9 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"regexp"
 	"slices"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
@@ -96,6 +99,13 @@ func canonical(t Tree) []byte {
 		return out
 	}
 	t.Routes = strip(t.Routes)
+	if t.InhibitRules != nil {
+		ir := slices.Clone(t.InhibitRules)
+		for i := range ir {
+			ir[i].ID = ""
+		}
+		t.InhibitRules = ir
+	}
 	b, err := json.Marshal(t)
 	if err != nil { // plain structs of strings always marshal
 		return []byte("{}")
@@ -117,6 +127,15 @@ func withIDs(t Tree, c *Compiled) Tree {
 		return out
 	}
 	t.Routes = set(t.Routes, nil)
+	if t.InhibitRules != nil {
+		ir := slices.Clone(t.InhibitRules)
+		for i := range ir {
+			if i < len(c.inhibits) {
+				ir[i].ID = c.inhibits[i].id
+			}
+		}
+		t.InhibitRules = ir
+	}
 	return t
 }
 
@@ -224,68 +243,19 @@ func (s *Service) Save(ctx context.Context, rc *core.RequestCtx, ifMatch int64, 
 		if err := tx.LockRouting(ctx); err != nil {
 			return err
 		}
-		cur, row, found, err := head(ctx, tx)
-		if err != nil {
-			return err
-		}
-		if cur.Version != ifMatch {
-			return &ConflictError{Current: cur}
-		}
 		t, fe := ParseTree(raw)
 		if fe != nil {
+			// The head is checked first: a stale If-Match is a conflict whatever the body.
+			if cur, _, _, err := head(ctx, tx); err != nil {
+				return err
+			} else if cur.Version != ifMatch {
+				return &ConflictError{Current: cur}
+			}
 			return &ValidationError{Fields: fe}
 		}
-		live, err := liveSet(ctx, tx)
-		if err != nil {
-			return err
-		}
-		if fe := Validate(t, func(uid string) bool { _, ok := live[uid]; return ok }); fe != nil {
-			return &ValidationError{Fields: fe}
-		}
-		old := Builtin()
-		var oldC *Compiled
-		if found {
-			if old, oldC, err = parseStored(row); err != nil {
-				return err
-			}
-		}
-		if s.o.IncidentDefault {
-			t = fillIncident(t, oldC)
-		}
-		canon := canonical(t)
-		if bytes.Equal(canon, canonical(old)) {
-			res = SaveResult{View: cur}
-			return nil
-		}
-		next := store.PolicyRow{Version: cur.Version + 1, Tree: canon, CreatedAt: s.o.Clock().UTC().Truncate(time.Microsecond), CreatedBy: rc.Actor}
-		ok, err := tx.InsertPolicy(ctx, next)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			cur, _, _, err := head(ctx, tx)
-			if err != nil {
-				return err
-			}
-			return &ConflictError{Current: cur}
-		}
-		if err := s.audit(ctx, tx, rc, old, t, cur.Version, next.Version, next.CreatedAt); err != nil {
-			return err
-		}
-		if _, err := tx.PrunePolicies(ctx, min(next.Version-99, cur.Routed)); err != nil {
-			return err
-		}
-		if s.o.BeforeCommit != nil {
-			if err := s.o.BeforeCommit(ctx); err != nil {
-				return err
-			}
-		}
-		v, err := viewOf(next, true, cur.Routed)
-		if err != nil {
-			return err
-		}
-		res = SaveResult{View: v, Changed: true}
-		return nil
+		var err error
+		res, _, err = s.saveTree(ctx, tx, rc, ifMatch, t, s.o.IncidentDefault, "")
+		return err
 	})
 	var ce *ConflictError
 	var ve *ValidationError
@@ -299,6 +269,77 @@ func (s *Service) Save(ctx context.Context, rc *core.RequestCtx, ifMatch int64, 
 		s.o.Logger.InfoContext(ctx, "notification_policy_saved", "org", rc.Org.String(), "version", res.View.Version, "request_id", rc.RequestID)
 	}
 	return res, nil
+}
+
+// saveTree is a save of the tree t in tx under the routing lock (Save, and an import's commit with
+// fill false and action notification_policy.import): the head check, the validation against the
+// live contact points, the @incident fill when fill is set, the unchanged check, the insert, the
+// audit (action, or create or update when ""), the prune. It returns the result and the diff.
+func (s *Service) saveTree(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, ifMatch int64, t Tree, fill bool, action string) (SaveResult,
+	ImportDiff, error) {
+	cur, row, found, err := head(ctx, tx)
+	if err != nil {
+		return SaveResult{}, ImportDiff{}, err
+	}
+	if cur.Version != ifMatch {
+		return SaveResult{}, ImportDiff{}, &ConflictError{Current: cur}
+	}
+	live, err := liveSet(ctx, tx)
+	if err != nil {
+		return SaveResult{}, ImportDiff{}, err
+	}
+	if fe := Validate(t, func(uid string) bool { _, ok := live[uid]; return ok }); fe != nil {
+		return SaveResult{}, ImportDiff{}, &ValidationError{Fields: fe}
+	}
+	old := Builtin()
+	var oldC *Compiled
+	if found {
+		if old, oldC, err = parseStored(row); err != nil {
+			return SaveResult{}, ImportDiff{}, err
+		}
+	}
+	if fill {
+		t = fillIncident(t, oldC)
+	}
+	diff := diffTrees(old, t)
+	canon := canonical(t)
+	if bytes.Equal(canon, canonical(old)) {
+		return SaveResult{View: cur}, diff, nil
+	}
+	next := store.PolicyRow{Version: cur.Version + 1, Tree: canon, CreatedAt: s.o.Clock().UTC().Truncate(time.Microsecond), CreatedBy: rc.Actor}
+	ok, err := tx.InsertPolicy(ctx, next)
+	if err != nil {
+		return SaveResult{}, ImportDiff{}, err
+	}
+	if !ok {
+		cur, _, _, err := head(ctx, tx)
+		if err != nil {
+			return SaveResult{}, ImportDiff{}, err
+		}
+		return SaveResult{}, ImportDiff{}, &ConflictError{Current: cur}
+	}
+	if action == "" {
+		action = "notification_policy.update"
+		if cur.Version == 0 {
+			action = "notification_policy.create"
+		}
+	}
+	if err := s.audit(ctx, tx, rc, action, diff, cur.Version, next.Version, next.CreatedAt); err != nil {
+		return SaveResult{}, ImportDiff{}, err
+	}
+	if _, err := tx.PrunePolicies(ctx, min(next.Version-99, cur.Routed)); err != nil {
+		return SaveResult{}, ImportDiff{}, err
+	}
+	if s.o.BeforeCommit != nil {
+		if err := s.o.BeforeCommit(ctx); err != nil {
+			return SaveResult{}, ImportDiff{}, err
+		}
+	}
+	v, err := viewOf(next, true, cur.Routed)
+	if err != nil {
+		return SaveResult{}, ImportDiff{}, err
+	}
+	return SaveResult{View: v, Changed: true}, diff, nil
 }
 
 // fillIncident is the policy editor's default (#694 §3.2): every route of t whose id is not a node
@@ -357,35 +398,56 @@ func routeSigs(t Tree) map[string]string {
 	return out
 }
 
-// audit records notification_policy.create (the first version) or .update with the node ids
-// added, removed and changed (never matcher values).
-func (s *Service) audit(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, old, cur Tree, from, to int64, at time.Time) error {
-	a, b := routeSigs(old), routeSigs(cur)
-	added, removed, changed := []string{}, []string{}, []string{}
+// diffTrees is the node ids a save adds, removes and changes, and the inhibition rule ids it adds,
+// removes and renames (never matcher values).
+func diffTrees(old, cur Tree) ImportDiff {
+	d := ImportDiff{Routes: diffIDs(routeSigs(old), routeSigs(cur)), InhibitRules: diffIDs(inhibitSigs(old), inhibitSigs(cur))}
+	return d
+}
+
+// diffIDs compares two id → signature maps.
+func diffIDs(a, b map[string]string) DiffIDs {
+	d := DiffIDs{Added: []string{}, Removed: []string{}, Changed: []string{}}
 	for id, sig := range b {
 		switch o, ok := a[id]; {
 		case !ok:
-			added = append(added, id)
+			d.Added = append(d.Added, id)
 		case o != sig:
-			changed = append(changed, id)
+			d.Changed = append(d.Changed, id)
 		}
 	}
 	for id := range a {
 		if _, ok := b[id]; !ok {
-			removed = append(removed, id)
+			d.Removed = append(d.Removed, id)
 		}
 	}
-	slices.Sort(added)
-	slices.Sort(removed)
-	slices.Sort(changed)
+	slices.Sort(d.Added)
+	slices.Sort(d.Removed)
+	slices.Sort(d.Changed)
+	return d
+}
+
+// inhibitSigs maps each inhibition rule id of t to its name.
+func inhibitSigs(t Tree) map[string]string {
+	out := map[string]string{}
+	c, fe := Compile(t, 0)
+	if fe != nil {
+		return out
+	}
+	for i, id := range c.InhibitIDs() {
+		out[id] = t.InhibitRules[i].Name
+	}
+	return out
+}
+
+// audit records the action (notification_policy.create, .update or .import) with the node ids
+// added, removed and changed, and the inhibition rules' (never matcher values).
+func (s *Service) audit(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, action string, d ImportDiff, from, to int64, at time.Time) error {
 	diff, err := json.Marshal(map[string]any{"from": from, "to": to,
-		"routes": map[string][]string{"added": added, "removed": removed, "changed": changed}})
+		"routes":       map[string][]string{"added": d.Routes.Added, "removed": d.Routes.Removed, "changed": d.Routes.Changed},
+		"inhibitRules": map[string][]string{"added": d.InhibitRules.Added, "removed": d.InhibitRules.Removed, "changed": d.InhibitRules.Changed}})
 	if err != nil {
 		return fmt.Errorf("policy: audit diff: %w", err)
-	}
-	action := "notification_policy.update"
-	if from == 0 {
-		action = "notification_policy.create"
 	}
 	id, err := core.NewID()
 	if err != nil {
@@ -397,10 +459,30 @@ func (s *Service) audit(ctx context.Context, tx *store.OrgTx, rc *core.RequestCt
 }
 
 // SimRequest is a simulation: labels, the version ("routed", the default, or "head") or a draft.
+// Sources, when HasSources, are the inhibition sources to evaluate (#635 §3.3), else the live
+// ones; Readable is the caller's readable rules (nil: every rule, T16-036).
 type SimRequest struct {
-	Labels  map[string]string
-	Version string
-	Draft   []byte
+	Labels     map[string]string
+	Version    string
+	Draft      []byte
+	Sources    []map[string]string
+	HasSources bool
+	Readable   *core.RuleSet
+}
+
+// SimInhibition is a simulation's inhibition (#635 §3.3): Scope "all" or "readable" (with Note),
+// the first inhibiting rule (nil: none) and every rule's step.
+type SimInhibition struct {
+	Scope       string
+	Note        string
+	InhibitedBy *SimInhibitedBy
+	Rules       []InhibitStep
+}
+
+// SimInhibitedBy is the inhibiting rule and its source's labels.
+type SimInhibitedBy struct {
+	ID, Name string
+	Source   map[string]string
 }
 
 // SimReceiver is a match's receiver: its reference, the contact point it names now, or Missing.
@@ -428,10 +510,11 @@ type SimMatch struct {
 // SimResult is a simulation's answer: the version routed (for a draft, Draft and the head's
 // version), its matches and the trace.
 type SimResult struct {
-	Version int64
-	Draft   bool
-	Matches []SimMatch
-	Trace   []Step
+	Version    int64
+	Draft      bool
+	Matches    []SimMatch
+	Trace      []Step
+	Inhibition SimInhibition
 }
 
 // Simulate routes labels as the dispatcher would (§3.4): through the routed version (the
@@ -507,7 +590,118 @@ func (s *Service) simulate(ctx context.Context, tx *store.OrgTx, org core.OrgID,
 		}
 		res.Matches = append(res.Matches, sm)
 	}
+	inh, err := s.simInhibition(ctx, tx, c, req)
+	if err != nil {
+		return SimResult{}, err
+	}
+	res.Inhibition = inh
 	return res, nil
+}
+
+// scopedNote is the note of a simulation whose caller reads some rules only (T16-036).
+const scopedNote = "Sources outside your rule scope were not evaluated"
+
+// simInhibition is a simulation's inhibition (#635 §3.3): the version's rules over the given
+// sources, else the live ones (the sources in effect now, of rules not deleted now, their labels
+// with the rules' heads in effect now). A caller who does not read every rule is answered from the
+// sources of the rules it reads only, with scope "readable" and the note: nothing in the answer
+// depends on a source it cannot read.
+func (s *Service) simInhibition(ctx context.Context, tx *store.OrgTx, c *Compiled, req SimRequest) (SimInhibition, error) {
+	out := SimInhibition{Scope: "all", Rules: []InhibitStep{}}
+	if req.Readable != nil && !req.Readable.All {
+		out.Scope, out.Note = "readable", scopedNote
+	}
+	if !c.HasInhibit() {
+		return out, nil
+	}
+	var src []Source
+	if req.HasSources {
+		for i, l := range req.Sources {
+			var k [24]byte
+			k[20], k[21], k[22], k[23] = byte(i>>24), byte(i>>16), byte(i>>8), byte(i) //nolint:gosec // an index below 1 000
+			src = append(src, Source{Key: k, Labels: l})
+		}
+	} else {
+		var err error
+		if src, err = liveSources(ctx, tx, s.o.Clock().UTC(), req.Readable); err != nil {
+			return SimInhibition{}, err
+		}
+	}
+	set := c.Sources(src)
+	out.Rules = c.InhibitTrace(req.Labels, set)
+	if x := c.Inhibits(req.Labels, set); x != nil {
+		out.InhibitedBy = &SimInhibitedBy{ID: x.RuleID, Name: x.RuleName, Source: x.Source.Labels}
+	}
+	return out, nil
+}
+
+// liveSources are the sources in effect at now of the rules read allows (nil: every rule), with
+// the routing labels of their rules' heads in effect at now.
+func liveSources(ctx context.Context, tx *store.OrgTx, now time.Time, read *core.RuleSet) ([]Source, error) {
+	vers, err := tx.SourcesAt(ctx, now)
+	if err != nil {
+		return nil, err
+	}
+	var readable map[uuid.UUID]bool
+	if read != nil && !read.All {
+		rs, err := tx.UsedByRules(ctx, *read)
+		if err != nil {
+			return nil, err
+		}
+		readable = map[uuid.UUID]bool{}
+		for _, r := range rs {
+			readable[r.ID] = true
+		}
+	}
+	ruleSet := map[uuid.UUID]bool{}
+	for _, v := range vers {
+		if readable == nil || readable[v.Rule] {
+			ruleSet[v.Rule] = true
+		}
+	}
+	ids := make([]uuid.UUID, 0, len(ruleSet))
+	for id := range ruleSet {
+		ids = append(ids, id)
+	}
+	gone, err := tx.RulesIneligibleAt(ctx, ids, now)
+	if err != nil {
+		return nil, err
+	}
+	heads, err := tx.RuleHeadsAt(ctx, ids, now)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Source, 0, len(vers))
+	for _, v := range vers {
+		h, ok := heads[v.Rule]
+		if !ruleSet[v.Rule] || !ok || gone[v.Rule] {
+			continue
+		}
+		var labels map[string]string
+		if err := json.Unmarshal(v.Labels, &labels); err != nil {
+			return nil, fmt.Errorf("policy: source labels: %w", err)
+		}
+		out = append(out, Source{Key: v.Key, Rule: v.Rule, Labels: RoutingLabels(labels, h.UID, h.Title, h.Sev, v.State)})
+	}
+	return out, nil
+}
+
+// RoutingLabels are an alert's routing labels (T16 §4.7, the dispatcher's alertLabels): its
+// labels plus alertname, pulsus_rule_uid, alertstate=firing and pulsus_state (these override), and
+// severity unless set.
+func RoutingLabels(labels map[string]string, uid, title, severity, state string) map[string]string {
+	out := maps.Clone(labels)
+	if out == nil {
+		out = map[string]string{}
+	}
+	if _, ok := out["severity"]; !ok && severity != "" {
+		out["severity"] = severity
+	}
+	out["alertname"] = title
+	out["pulsus_rule_uid"] = uid
+	out["alertstate"] = "firing"
+	out["pulsus_state"] = state
+	return out
 }
 
 // simTree is the tree a simulation routes through: the draft (validated), or the routed or head

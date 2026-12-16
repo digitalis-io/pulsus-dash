@@ -1,0 +1,129 @@
+package contacts
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/policy"
+	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
+)
+
+// The blast radius of a contact point (#635 §3.3, §3.4, ALR-063): the routes that place alerts
+// under it and the rules that use it, as the caller may see them (T16-036), and the confirmed
+// delete.
+
+// WithAuthz sets the authoriser used-by and delete read the caller's rule scope from (nil: Local).
+func (s *Service) WithAuthz(a core.Authorizer) *Service {
+	s.authz = a
+	return s
+}
+
+// readable is the caller's readable rules.
+func (s *Service) readable(ctx context.Context, rc *core.RequestCtx) (core.RuleSet, error) {
+	set, err := authz.Or(s.authz).ReadableRules(ctx, rc)
+	if err != nil {
+		return core.RuleSet{}, fmt.Errorf("contacts: readable rules: %w", err)
+	}
+	return set, nil
+}
+
+// UsedBy is the contact point's used-by answer (§3.4), read in one repeatable-read transaction;
+// core.ErrNotFound when it is not live.
+func (s *Service) UsedBy(ctx context.Context, rc *core.RequestCtx, uid string) (policy.UsedBy, error) {
+	set, err := s.readable(ctx, rc)
+	if err != nil {
+		return policy.UsedBy{}, err
+	}
+	var ub policy.UsedBy
+	err = s.db.TxWith(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
+		row, err := tx.ContactPointByUID(ctx, uid)
+		if err != nil {
+			return err
+		}
+		ub, err = s.usedBy(ctx, tx, rc.Org, row, set)
+		return err
+	})
+	if err != nil {
+		return policy.UsedBy{}, mapErr(err)
+	}
+	return ub, nil
+}
+
+// usedBy computes the answer in tx: the routed version and the head (version 0 the built-in tree),
+// the live rules the caller reads, their rule_routes at the routed version's nodes, whether a
+// policy version or a group names the contact point, and the groups placed under it.
+func (s *Service) usedBy(ctx context.Context, tx *store.OrgTx, org core.OrgID, cp store.ContactPointRow, set core.RuleSet) (policy.UsedBy, error) {
+	routed, head, err := tx.OrgPolicyState(ctx)
+	if err != nil {
+		return policy.UsedBy{}, err
+	}
+	in := policy.UsedByInput{ContactPoint: cp.UID, IsDefault: cp.IsDefault, ScopeAll: set.All, Observed: map[uuid.UUID][]string{}}
+	for _, v := range []int64{routed, head} {
+		if len(in.Versions) > 0 && in.Versions[0].Version == v {
+			continue
+		}
+		c, err := policy.Load(ctx, tx, s.policies, org, v)
+		if err != nil {
+			return policy.UsedBy{}, err
+		}
+		in.Versions = append(in.Versions, policy.UsedVersion{Version: v, Comp: c})
+	}
+	rules, err := tx.UsedByRules(ctx, set)
+	if err != nil {
+		return policy.UsedBy{}, err
+	}
+	for _, r := range rules {
+		var labels map[string]string
+		if err := json.Unmarshal(r.Labels, &labels); err != nil {
+			return policy.UsedBy{}, fmt.Errorf("contacts: rule labels: %w", err)
+		}
+		in.Rules = append(in.Rules, policy.UsedRuleIn{ID: r.ID, UID: r.UID, Title: r.Title, Labels: labels})
+	}
+	obs, err := tx.RuleRoutesAt(ctx, in.Versions[0].Comp.NodeIDs())
+	if err != nil {
+		return policy.UsedBy{}, err
+	}
+	for _, o := range obs {
+		in.Observed[o.Rule] = append(in.Observed[o.Rule], o.Route)
+	}
+	refs, err := tx.PolicyRefsInUse(ctx, cp.UID)
+	if err != nil {
+		return policy.UsedBy{}, err
+	}
+	in.Deletable = len(refs.Versions) == 0 && refs.Groups == 0
+	if set.All {
+		n, err := tx.UsedByGroups(ctx, cp.UID, cp.IsDefault)
+		if err != nil {
+			return policy.UsedBy{}, err
+		}
+		in.Groups = int(n)
+	}
+	return policy.UsedByOf(in), nil
+}
+
+// confirmDelete is the used-by check of a delete (§3.3), after the contact point's row lock and the
+// routing lock: a contact point no listed route places alerts under is deleted as before; otherwise
+// the caller must read every rule (403 org_wide_required) and confirm the current digest (428
+// confirm_required without one, 409 used_by_changed with another).
+func (s *Service) confirmDelete(ctx context.Context, tx *store.OrgTx, org core.OrgID, cp store.ContactPointRow, set core.RuleSet, confirm string) error {
+	ub, err := s.usedBy(ctx, tx, org, cp, set)
+	if err != nil {
+		return err
+	}
+	switch {
+	case len(ub.Routes) == 0:
+		return nil
+	case !set.All:
+		return &policy.UsedByRefusal{Reason: policy.ReasonOrgWide, UsedBy: ub}
+	case confirm == "":
+		return &policy.UsedByRefusal{Reason: policy.ReasonConfirm, UsedBy: ub}
+	case confirm != ub.Digest:
+		return &policy.UsedByRefusal{Reason: policy.ReasonChanged, UsedBy: ub}
+	}
+	return nil
+}

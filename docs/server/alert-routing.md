@@ -1,7 +1,8 @@
 # Alert routing: the notification policy tree
 
 Each organisation has one **notification policy**: a versioned tree that routes every alert to
-receivers (contact points) and groups alerts into notifications (#575, ALR-072, ALR-074). The
+receivers (contact points) and groups alerts into notifications (#575, ALR-072, ALR-074), with its
+inhibition rules (#635). The
 [dispatcher](alert-dispatcher.md) routes by it; the routing simulator routes by the same compiled
 tree (`policy.Compiled.Route`), so a simulation is what the dispatcher does. The code is
 `internal/alerting/policy` (model, parser, validation, compiled tree, service) and
@@ -12,7 +13,8 @@ is [Alerting](../user/alerting.md#routing-notifications); the operator's is
 [Operating alerting](../operations/alerting.md#upgrading-to-schema-17).
 
 Design: [ADR-0077](../../designs/adr/0077-policy-groups-by-receiver-and-label-set.md) (groups by
-receiver and label set, the dispatcher-assigned cutover, durations),
+receiver and label set, the dispatcher-assigned cutover and its chunked form, durations,
+inhibition),
 [ADR-0076](../../designs/adr/0076-notification-episodes-and-lineages.md) (episodes, lineages),
 [ADR-0080](../../designs/adr/0080-incident-groups-wait-for-the-grouper.md) (incident groups),
 [T16](../../designs/technical/T16-alert-evaluator.md) §4.8 and §4.8.1 (T16-013, T16-025, T16-029),
@@ -63,6 +65,10 @@ A refused tree is a 400 with `fields: [{pointer, message_key}]`, sorted by point
 | Root | no `matchers` or `continue` | `policy.root.invalid` |
 | Receiver | a live contact point uid | `policy.receiver.unknown` |
 | Shape | an unknown or case-variant member, a repeated member, `null`, a wrong type, a name over 64 characters | `policy.schema.invalid` |
+| Inhibition rules | at most 100 | `policy.limits.inhibit` |
+| A rule's sides | at most 32 matchers each, checked as a route's | `policy.limits.matchers` and the matcher keys |
+| A rule's `equal` | at most 32 distinct label names | `policy.inhibit.equal` |
+| A rule's `name` | at most 64 characters | `policy.inhibit.name` |
 
 ### Ids and keys
 
@@ -77,11 +83,83 @@ A refused tree is a 400 with `fields: [{pointer, message_key}]`, sorted by point
 | rule fallback key | `r1|<ref>|@rule=<rule id>` (#694): an episode at an incident node without an incident |
 | group hash | SHA-256(`"g2\x00"` ‖ group key) |
 | wire fingerprint | in a routed group, 16 hex of SHA-256(`"fp1"` ‖ rule id ‖ labels hash), so two rules with the same series labels differ; a legacy group keeps 16 hex of the labels hash |
+| inhibition rule id | `i` + 16 hex of SHA-256(`"ik1\x00"` ‖ source set ‖ `"\x00"` ‖ target set ‖ `"\x00"` ‖ the sorted `equal` names joined by `,`), `#n` appended for the n-th earlier rule with the same key (#635) |
 
 Neither incident key contains `|{`, so they never collide with a label group's key. A group is a
 **(receiver reference, group labels)** pair: a group keeps its key, its lineage and
 its notifications as long as its reference and labels do. `@default` and an explicit uid naming
 the same contact point are two groups.
+
+## Inhibition rules
+
+An inhibition rule (#635, ALR-072) stops a **target** alert from paging while a **source** alert
+is active. The rules are part of the policy document (`inhibitRules`), so they are saved,
+versioned, audited, imported and switched to with the tree:
+
+```json
+{"inhibitRules": [{"name": "node down mutes its pods",
+  "sourceMatchers": [{"name": "alertname", "op": "=", "value": "NodeDown"}],
+  "targetMatchers": [{"name": "severity", "op": "=~", "value": "warning|info"}],
+  "equal": ["node"]}]}
+```
+
+| Rule | Semantics |
+|---|---|
+| Target | The alert matches every `targetMatchers` matcher (`[]` matches every alert). |
+| Source | An active episode of the organisation (any group, any state) that matches every `sourceMatchers` matcher and has the target's value for each `equal` label (a missing label reads `""`). |
+| Two-sided | When the target matches `sourceMatchers` too, sources that also match `targetMatchers` are skipped: an alert never inhibits itself, and a set of alerts that are all sources and targets never mutes itself. |
+| Result | The first rule (in order) with a source inhibits; the reported source is the one with the lowest alert key. |
+| Labels | A source's and a target's labels are their routing labels, with the rule's title and severity **in effect at the deadline** (below). |
+| Silences | Not sources (unlike some other systems), nor are paused rules' copies until they resume. |
+
+`Compiled.Inhibits` is the one inhibitor: the dispatcher calls it at each deadline and the
+simulator calls it too, so the two agree (`itest:routing-simulator-parity`).
+
+**At a deadline W** the dispatcher reads the sources in effect at W from `inhibit_sources` (every
+episode's labels and state, versioned over time by the ingest), drops the sources of rules deleted
+at W, and labels each with its rule's head in effect at W (the version of greatest number whose
+`effective_at` is at or before W). A target that is inhibited is not paged; one already sent is
+**carried**: kept as sent, not listed as firing, and resolved when it ends. Details are on the
+[dispatcher's page](alert-dispatcher.md#inhibition).
+
+## Used-by
+
+`GET /api/dash/v1/alerting/contact-points/{uid}/used-by` (ALR-063) lists what uses a contact
+point: the routes of the routed and head versions that place alerts under it, and the rules that
+use it. See [contact points](contact-points.md#used-by-and-a-confirmed-delete) for the answer
+and the confirmed delete.
+
+| Part | Rule |
+|---|---|
+| Routes | Every node (the root too) whose placement reference is the contact point: its uid, an owner node's `@owner:<uid>`, and while it is the organisation's default, `@default` and `@owner:@default` (`viaDefault`). At version 0, the built-in root. |
+| Rules | The first basis that applies: **observed** (a `rule_routes` row: the dispatcher placed the rule's alert at a listed route of the routed version), **predicted** (the routing walk reaches a listed node through matchers on labels the rule fixes), **possible** (it reaches one only through a matcher on a label the rule does not fix). |
+| Known labels | The rule's spec `labels` (they override the query's), `alertname`, `pulsus_rule_uid`, `alertstate=firing`. Everything else is unknown, `severity` unless the spec's `labels` set it and `pulsus_state` included. A matcher on an unknown label is unknown; a definite failure, or an earlier non-`continue` sibling that definitely matches, excludes a node. |
+| Scope | A caller who does not read every rule (T16-036) sees only the rules it reads: `scope: "readable"`, no `groups`, `complete: false`; unreadable rules are never listed or counted. |
+| Digest | `sha256:` + SHA-256(`"ub1\n"` ‖ scope ‖ the sorted `routeId@version` ‖ the sorted visible `uid:basis` ‖ `deletable`): what a delete confirms. |
+
+## YAML import and export
+
+A route block written for other alerting systems imports into the tree (#635, T16-025):
+
+| YAML | Tree |
+|---|---|
+| `receiver` | A live contact point by uid, else the one with that name (else 422 `policy.import.receiver_unknown`, or `…receiver_ambiguous` for two). The root's receiver naming the default contact point is stored as no receiver (`@default`). |
+| `group_by` | As written; an omitted root `group_by` is `[]` (one group per receiver). |
+| `group_wait`, `group_interval`, `repeat_interval` | The text as written (checked as the API's durations); an omitted root timing stays unset: the root then waits 10 s, 5 min and 4 h (T16-025). |
+| `matchers`, `match`, `match_re` | Matchers: `name op value` strings (`=`, `!=`, `=~`, `!~`; a value double-quoted with escapes, or bare), several per item in braces `{a="b", c="d"}`; `match` as `=`, `match_re` as `=~`, each sorted by name; anything else is `policy.import.matcher`. |
+| `continue`, `routes`, `name`, `owner_of_origin` | As the tree's (`name` and `owner_of_origin` are this product's fields; the export writes them when set). |
+| `inhibit_rules` | `source_matchers`, `target_matchers`, `equal`, `name`, and the older `source_match(_re)` and `target_match(_re)`. |
+| `mute_time_intervals`, `active_time_intervals`, any other key | 422 `policy.import.unsupported` at its pointer. |
+| Top level | `route` (with `inhibit_rules`), or a bare route block. Other top-level keys (`global`, `receivers`, …) are not imported and are listed in `ignored`. |
+| Reader | One plain YAML document: anchors, aliases, repeated keys, other tags or several documents are 400 `policy.import.yaml` with the line. |
+
+The converted tree is validated as a save is; every refused field comes back in a 422
+`{error: {fields: [{pointer, message_key, line}]}}` with the document line it came from.
+
+The **export** (`GET …/notification-policy/export[?version=routed|head]`) writes the head (or the
+routed version) back as `route:` and `inhibit_rules:`: the root's receiver is the default contact
+point's uid when it has none, only the fields set are written, durations as stored. Importing an
+export changes nothing (`changed: false`).
 
 ## The API
 
@@ -91,7 +169,10 @@ The routes are organisation-scoped (D12); the local principal holds both permiss
 |---|---|---|
 | `GET /api/dash/v1/alerting/notification-policy` | `alert.policy.read` | `{policy, version, etag, routedVersion, updatedAt?, updatedBy?, builtIn}` and `ETag`. Before the first save, version 0 is the built-in interim route (`groupBy ["pulsus_rule_uid"]`, `10s`/`5m`/`4h`, the default contact point) with `builtIn: true`. `routedVersion` is the version the dispatcher routes by. Each route carries its read-only `id`. |
 | `PUT …/notification-policy` | `alert.policy.write` | `If-Match: "<version>"` (`"0"` for the first save; required: 428 without, 400 for a weak or malformed tag). 200 `{policy, changed}`; an unchanged tree writes nothing (`changed: false`); 409 `{error, current}` when the head moved; 400; 413; 503. |
-| `POST /api/dash/v1/alerting/routing/simulate` | `alert.policy.read` | `{labels: 1 to 64 pairs, version?: "routed" (default) | "head", policy?: <tree>}` → `{version, draft, matches: [{routeId, routePath, name, receiver: {ref, uid, name, missing}, groupBy, groupLabels, groupKey, timings: {groupWaitMs, groupIntervalMs, repeatIntervalMs}}], trace: [{routeId, depth, evaluated, matched, continue, failed?: {matcher, value}}]}`, `Cache-Control: no-store`. A draft `policy` is validated as a save is (errors under `/policy`). At version 0 `groupKey` is the interim route's key of the rule named by `pulsus_rule_uid` (`null` without one, or for a value no rule uid can be: not `^[a-z0-9-]{1,40}$`). |
+| `POST /api/dash/v1/alerting/routing/simulate` | `alert.policy.read` | `{labels: 1 to 64 pairs, version?: "routed" (default) | "head", policy?: <tree>, sources?: [labels]}` → `{version, draft, matches: [{routeId, routePath, name, receiver: {ref, uid, name, missing}, groupBy, groupLabels, groupKey, timings: {groupWaitMs, groupIntervalMs, repeatIntervalMs}}], trace: [{routeId, depth, evaluated, matched, continue, failed?: {matcher, value}}], inhibition: {scope, note?, inhibitedBy: {id, name, source} | null, rules: [{ruleId, name, targetMatched, targetFailed?, inhibits}]}}`, `Cache-Control: no-store`. A draft `policy` is validated as a save is (errors under `/policy`). At version 0 `groupKey` is the interim route's key of the rule named by `pulsus_rule_uid` (`null` without one, or for a value no rule uid can be: not `^[a-z0-9-]{1,40}$`). `sources` (at most 1 000 label sets of 1 to 64 pairs; else 400 `policy.simulate.sources`) replace the live sources; without them the live ones are used (in effect now, labelled with the rules' heads in effect now). A caller who does not read every rule gets `scope: "readable"` and the note "Sources outside your rule scope were not evaluated": the answer is computed from the sources of the rules it reads only, so nothing in it depends on a source it cannot read (T16-036). |
+| `POST …/notification-policy/import?dryRun=true\|false` | dry run `alert.policy.read`; commit `alert.policy.write` | `application/yaml` body of at most 1 MiB (413; another media type 415). A commit needs `If-Match` (428, 409 stale). 200 `{dryRun, policy, changed, version, diff: {routes, inhibitRules}, ignored, receivers: [{name, uid}]}`; 400 `policy.import.yaml` with `line`; 422 fields with `line`. A commit is a save without the new-route default, audited as `notification_policy.import`. |
+| `GET …/notification-policy/export[?version=routed\|head]` | `alert.policy.read` | `application/yaml` with the version's `ETag`; `head` by default. |
+| `GET …/contact-points/{uid}/used-by` | `alert.contact.read` | The used-by answer ([above](#used-by)); 404. |
 
 ```sh
 # Read the head and its ETag.
@@ -111,7 +192,8 @@ curl -s -X POST -H 'Content-Type: application/json' \
 is parsed and validated, its receivers against the live contact points; a tree equal to the head
 writes nothing; version `head + 1` is inserted (a concurrent insert is a 409); the save is audited
 as `notification_policy.create` (the first) or `notification_policy.update` with
-`{from, to, routes: {added, removed, changed}}` (route ids only, never values); versions below
+`{from, to, routes: {added, removed, changed}, inhibitRules: {added, removed, changed}}` (ids
+only, never values); versions below
 `min(head − 99, routedVersion)` are pruned. The save never writes the dispatcher's state: the
 dispatcher picks the new version up at its next pass (below).
 
@@ -123,10 +205,12 @@ and every timing are kept as written (T16-025). Re-saving the head as read write
 service option is `policy.Options.IncidentDefault` (`serve` sets it); the routing corpus
 (`itest:routing-parity`) and a future import path save trees as written.
 
-**Deleting a contact point** that a version in `[routedVersion, head]` or a group's receiver
-reference names is refused by the `contact_points_in_use` trigger (SQLSTATE `PD409`), whichever
-binary deletes it; the API answers 409 with `hint.reason contact_point_in_use` and
-`hint.refs {versions, groups}` ([contact points](contact-points.md)). The trigger takes the same
+**Deleting a contact point** that a listed route of the routed or head version places alerts under
+needs a caller who reads every rule and the confirmed used-by digest (#635, [contact
+points](contact-points.md#used-by-and-a-confirmed-delete)). One that a version in
+`[routedVersion, head]` or a group's receiver reference names is still refused by the
+`contact_points_in_use` trigger (SQLSTATE `PD409`), whichever binary deletes it; the API answers
+409 with `hint.reason contact_point_in_use` and `hint.refs {versions, groups}`. The trigger takes the same
 routing lock, so a delete and a save naming the contact point serialise: exactly one commits.
 
 **In a caller's transaction.** `Service.SimulateTx(ctx, tx, org, labels)` is the routed mode of
@@ -225,6 +309,10 @@ The full rules are in the [dispatcher](alert-dispatcher.md#routing); in short:
   transaction re-places every open episode under the new version and records it with
   `switched_at = B`. If pre-B work is left at the end of the pass (a failed or still-due group), B
   is dropped (`dash_alerting_policy_cutover_deferred_total`) and a fresh one is assigned next pass.
+  Over 2 000 open alert keys the switch is a **chunked cut** (#635): durable, in fenced chunks of
+  2 000 keys, the organisation frozen meanwhile, resumed by the next leader with the same B, E_B,
+  target and rule heads, and equal to an atomic switch at its first chunk
+  ([dispatcher](alert-dispatcher.md#the-chunked-cut)).
 - **Sticky placement.** An episode is placed when it opens and at a switch only. At a switch, a
   copy in a group whose reference the new version still routes to is kept (with its lineage: no
   re-page); references it no longer routes to are withdrawn silently; new references get copies.
@@ -237,10 +325,11 @@ The full rules are in the [dispatcher](alert-dispatcher.md#routing); in short:
 
 ## Fixtures
 
-`wire/fixtures/routing/*.json` hold 13 trees and 169 cases (labels → the expected references,
+`wire/fixtures/routing/*.json` hold 17 trees and 196 cases (labels → the expected references,
 route names, group labels and timings), captured once from the reference routing semantics and
 stored as data with their SHA-256s in its `README.md`; they are never regenerated from this
-code. The trees set the root's `groupBy` and timings.
+code. The trees set the root's `groupBy` and timings. Files 14 to 17 (#635) add inhibition rules,
+each case's sources (`active`) and its expected first inhibiting rule (`inhibitedBy`, or `null`).
 
 ## Tests
 
@@ -264,7 +353,16 @@ Itests (PG 15 and 16): `TestPolicySaveAndGet`, `TestPolicySaveConcurrent`, `Test
 `itest:routing-simulator-parity` (`TestSimulatorParity`) in `internal/alerting/dispatch`; the
 dispatcher's routing itests are listed on its page.
 
+Inhibition, used-by and import (#635): `TestValidateInhibit`, `TestInhibitsTable`,
+`TestInhibitIDsGolden`, `TestImportConvert` (unit, `internal/alerting/policy`);
+`TestImportGateway` (`internal/gateway`); `TestImportRoundTrip` (`itest:policy-yaml-roundtrip`,
+`internal/alerting/policy`); `TestSimulatorInhibitParity` (`itest:routing-simulator-parity`),
+`TestSimulatorScopedSource`, `TestInhibitRLS` and `TestImportedTimingsDeliver`
+(`internal/alerting/dispatch`); the used-by tests (`itest:contact-point-used-by`) are on the
+[contact points page](contact-points.md#tests).
+
 Benches (report-only): `bench:policy-route` is `BenchmarkPolicyRoute` (one alert through 500 routes
-with regexes; budget 50 µs); `bench:policy-cutover` is `TestPolicyCutoverBench` in
+with regexes; budget 50 µs) and `BenchmarkPolicyInhibit` (one target under 100 inhibition rules over
+20 000 sources; budget 50 µs); `bench:policy-cutover` is `TestPolicyCutoverBench` in
 `internal/alerting/dispatch`, an itest run with `DASH_BENCH=1` (the pass that switches 20 000 open
 episodes in 200 groups; budget 1 s).

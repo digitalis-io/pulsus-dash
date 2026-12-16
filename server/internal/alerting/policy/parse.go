@@ -132,6 +132,10 @@ func ParseTree(raw []byte) (Tree, []FieldError) {
 			rs, fe := parseRoutes(m.raw, p, 1)
 			errs = append(errs, fe...)
 			t.Routes = rs
+		case "inhibitRules":
+			ir, fe := parseInhibitRules(m.raw, p)
+			errs = append(errs, fe...)
+			t.InhibitRules = ir
 		default:
 			if fe := parseSetting(&t.Settings, m, p); fe != nil {
 				errs = append(errs, fe...)
@@ -300,6 +304,73 @@ func parseMatchers(raw json.RawMessage, p string) ([]Matcher, []FieldError) {
 			errs = append(errs, schemaErr(mp)...)
 		}
 		out = append(out, m)
+	}
+	return out, errs
+}
+
+// parseInhibitRules reads the inhibitRules array (#635 §3.1): each rule an object of id
+// (read-only, ignored), name, sourceMatchers, targetMatchers and equal; a null, an unknown or
+// repeated member or a wrong type is policy.schema.invalid at its pointer. The name's length and
+// the limits are Validate's.
+func parseInhibitRules(raw json.RawMessage, p string) ([]InhibitRule, []FieldError) {
+	es, ok := elements(raw)
+	if !ok {
+		return nil, schemaErr(p)
+	}
+	out := make([]InhibitRule, 0, len(es))
+	var errs []FieldError
+	for i, e := range es {
+		rp := p + "/" + strconv.Itoa(i)
+		r := InhibitRule{SourceMatchers: []Matcher{}, TargetMatchers: []Matcher{}, Equal: []string{}}
+		ms, ok := members(e)
+		if !ok {
+			errs = append(errs, schemaErr(rp)...)
+			out = append(out, r)
+			continue
+		}
+		for _, m := range ms {
+			mp := rp + "/" + escapePointer(m.name)
+			switch m.name {
+			case "id":
+				if _, ok := text(m.raw); !ok {
+					errs = append(errs, schemaErr(mp)...)
+				}
+			case "name":
+				s, ok := text(m.raw)
+				if !ok {
+					errs = append(errs, schemaErr(mp)...)
+					continue
+				}
+				r.Name = s
+			case "sourceMatchers", "targetMatchers":
+				mt, fe := parseMatchers(m.raw, mp)
+				errs = append(errs, fe...)
+				if m.name == "sourceMatchers" {
+					r.SourceMatchers = mt
+				} else {
+					r.TargetMatchers = mt
+				}
+			case "equal":
+				vs, ok := elements(m.raw)
+				if !ok {
+					errs = append(errs, schemaErr(mp)...)
+					continue
+				}
+				eq := make([]string, 0, len(vs))
+				for j, v := range vs {
+					s, ok := text(v)
+					if !ok {
+						errs = append(errs, schemaErr(mp+"/"+strconv.Itoa(j))...)
+						continue
+					}
+					eq = append(eq, s)
+				}
+				r.Equal = eq
+			default:
+				errs = append(errs, schemaErr(mp)...)
+			}
+		}
+		out = append(out, r)
 	}
 	return out, errs
 }

@@ -3,6 +3,7 @@ package policy
 import (
 	"encoding/hex"
 	"maps"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -158,5 +159,32 @@ func TestCompileOwnerRef(t *testing.T) {
 	}
 	if mustCompile(t, `{"groupBy":["@incident"],"routes":[]}`).HasOwner() {
 		t.Errorf("HasOwner() of a tree without ownerOfOrigin = true")
+	}
+}
+
+// TestInhibitIDsGolden (#635 §3.1): an inhibition rule's id is "i" + 16 hex of SHA-256("ik1\x00" ‖
+// source set ‖ "\x00" ‖ target set ‖ "\x00" ‖ sorted equal joined by ","), the checked-in vectors
+// (computed independently of this package): reordering the matchers or equal keeps it, and a second
+// rule with the same key gets #1.
+func TestInhibitIDsGolden(t *testing.T) {
+	const (
+		r1   = "iad6cfe0206aa3e51" // {severity="critical"} \0 {severity="warning"} \0 cluster
+		r1n1 = "ib304ad6e1eb100bf" // the same again: #1
+		r5   = "i4252df684f2453c8" // {env="prod",severity="critical"} \0 {severity="warning"} \0 cluster,node
+	)
+	tree := `{"routes":[],"inhibitRules":[
+		{"name":"one","sourceMatchers":[{"name":"severity","op":"=","value":"critical"}],"targetMatchers":[{"name":"severity","op":"=","value":"warning"}],"equal":["cluster"]},
+		{"name":"two","sourceMatchers":[{"name":"severity","op":"=","value":"critical"}],"targetMatchers":[{"name":"severity","op":"=","value":"warning"}],"equal":["cluster"]},
+		{"name":"five","sourceMatchers":[{"name":"severity","op":"=","value":"critical"},{"name":"env","op":"=","value":"prod"}],"targetMatchers":[{"name":"severity","op":"=","value":"warning"}],"equal":["node","cluster"]}]}`
+	for run := 0; run < 2; run++ {
+		c := mustCompile(t, tree)
+		got := c.InhibitIDs()
+		if want := []string{r1, r1n1, r5}; !slices.Equal(got, want) {
+			t.Fatalf("run %d: ids %v, want %v", run, got, want)
+		}
+	}
+	if got := InhibitID(InhibitKey(InhibitRule{SourceMatchers: []Matcher{{"severity", "=", "critical"}},
+		TargetMatchers: []Matcher{{"severity", "=", "warning"}}, Equal: []string{"cluster"}})); got != r1 {
+		t.Errorf("InhibitID = %s, want %s", got, r1)
 	}
 }

@@ -42,6 +42,61 @@ func (f *fakePolicies) Simulate(context.Context, *core.RequestCtx, policy.SimReq
 	return policy.SimResult{}, nil
 }
 
+func (f *fakePolicies) Import(_ context.Context, _ *core.RequestCtx, raw []byte, o policy.ImportOptions) (policy.ImportResult, error) {
+	f.saves++
+	im, err := policy.ImportYAML(raw, nil)
+	if err != nil {
+		return policy.ImportResult{}, err
+	}
+	if !o.DryRun && o.IfMatch != f.version {
+		return policy.ImportResult{}, &policy.ConflictError{Current: policy.View{Version: f.version}}
+	}
+	if !o.DryRun {
+		f.version++
+	}
+	return policy.ImportResult{DryRun: o.DryRun, View: policy.View{Tree: im.Tree, Version: f.version}, Changed: true, Version: f.version}, nil
+}
+
+func (f *fakePolicies) Export(context.Context, *core.RequestCtx, string) ([]byte, int64, error) {
+	return []byte("route: {}\n"), f.version, nil
+}
+
+const policyImportPath = "/api/dash/v1/alerting/notification-policy/import"
+
+// TestImportGateway (#635 §3.3): the import route's refusals before the service decides: a body
+// that is not application/yaml is 415, one over 1 MiB 413, a commit without If-Match 428, with a
+// stale one 409, and a document that is not plain YAML 400 policy.import.yaml with its line.
+func TestImportGateway(t *testing.T) {
+	f := &fakePolicies{version: 1}
+	h := New(Deps{Policies: f, Org: core.OrgID{1}})
+	yaml := map[string]string{"Content-Type": "application/yaml"}
+	doc := "route:\n  group_by: [alertname]\n"
+	if r := doRule(t, h, "POST", policyImportPath+"?dryRun=true", doc, map[string]string{"Content-Type": "application/json"}); r.status != 415 {
+		t.Errorf("JSON body = %d %s, want 415", r.status, r.raw)
+	}
+	big := "route:\n  group_by: [" + strings.Repeat("a", policy.MaxBodyBytes) + "]\n"
+	if r := doRule(t, h, "POST", policyImportPath+"?dryRun=true", big, yaml); r.status != 413 {
+		t.Errorf("1 MiB + 1 = %d, want 413", r.status)
+	}
+	if r := doRule(t, h, "POST", policyImportPath+"?dryRun=false", doc, yaml); r.status != 428 {
+		t.Errorf("commit without If-Match = %d %s, want 428", r.status, r.raw)
+	}
+	withMatch := map[string]string{"Content-Type": "application/yaml", "If-Match": `"0"`}
+	if r := doRule(t, h, "POST", policyImportPath+"?dryRun=false", doc, withMatch); r.status != 409 || r.body["current"] == nil {
+		t.Errorf("stale If-Match = %d %s, want 409 with current", r.status, r.raw)
+	}
+	r := doRule(t, h, "POST", policyImportPath+"?dryRun=true", "route:\n  receiver: a\n  receiver: b\n", yaml)
+	if _, _, fields := errorOf(r); r.status != 400 || !slices.Equal(fields, []string{" policy.import.yaml"}) || !strings.Contains(string(r.raw), `"line":3`) {
+		t.Errorf("duplicate key = %d %s, want 400 policy.import.yaml at line 3", r.status, r.raw)
+	}
+	if r := doRule(t, h, "POST", policyImportPath+"?dryRun=true", doc, yaml); r.status != 200 || r.body["dryRun"] != true {
+		t.Errorf("dry run = %d %s, want 200", r.status, r.raw)
+	}
+	if f.saves != 3 {
+		t.Errorf("the service saw %d imports, want 3 (the stale, the bad YAML and the dry run)", f.saves)
+	}
+}
+
 const policyPath = "/api/dash/v1/alerting/notification-policy"
 
 // TestPolicyFirstPutGateway (§3.4, R1-1, R1-12): If-Match "0" is the first save, once; If-Match

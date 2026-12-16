@@ -30,7 +30,9 @@
 # TestIncidentOriginsOldBinary whenever it predates migration 35 (incident origins and merges, #693) and this one has it, and
 # TestStage1ClearOldBinary whenever it predates migration 36 (stage-1 run records and the clear, #706) and this one has it, and
 # TestOwnerMixedVersion and TestGateHeldDigestOldResume whenever it predates migration 37 (owner-of-origin routing's gated rows, #703)
-# and this one has it. A required local gate for every change to the board schema or spec (hosted CI is
+# and this one has it, and
+# TestInhibitSourcesUpgradeOldBinary, TestChunkedSwitchOldLeaderOldBinary and TestSourcesGuardOldLeaderOldBinary whenever it predates migration 39 (routing part B:
+# inhibition sources and the chunked cut, #635) and this one has it. A required local gate for every change to the board schema or spec (hosted CI is
 # not a gate).
 #
 # Usage: server/scripts/itest-old-binary.sh   (make itest-old-binary; needs DASH_ITEST_PG_URLS)
@@ -208,6 +210,11 @@ fi
 for t in TestOwnerMixedVersion TestGateHeldDigestOldResume; do
   if [ "$OLD_SCHEMA" -lt 37 ] && [ "$CUR_SCHEMA" -ge 37 ] && ! grep -qE -- "^--- PASS: $t \\(" "$LOG"; then
     fail "$t did not pass for schema $OLD_SCHEMA < 37 <= $CUR_SCHEMA"
+  fi
+done
+for t in TestInhibitSourcesUpgradeOldBinary TestChunkedSwitchOldLeaderOldBinary TestSourcesGuardOldLeaderOldBinary; do
+  if [ "$OLD_SCHEMA" -lt 39 ] && [ "$CUR_SCHEMA" -ge 39 ] && ! grep -qE -- "^--- PASS: $t \\(" "$LOG"; then
+    fail "$t did not pass for schema $OLD_SCHEMA < 39 <= $CUR_SCHEMA"
   fi
 done
 echo "itest-old-binary: PASS"

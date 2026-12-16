@@ -255,7 +255,7 @@ func TestDecideTableRouted(t *testing.T) {
 		t.Fatalf("%d rows, want 15", len(cases))
 	}
 	for _, c := range cases {
-		win := WindowRouted(c.eps, c.last, w, c.rules, c.legacy)
+		win := WindowRouted(c.eps, c.last, w, c.rules, c.legacy, nil)
 		d := DecideRouted(c.last, win, w, time.Minute, c.send)
 		got := want{reason: d.Reason, status: d.Status, firing: membersOf(append(append([]Episode(nil), win.Active...), win.Held...)),
 			resolved: membersOf(win.Resolved)}
@@ -271,5 +271,88 @@ func TestDecideTableRouted(t *testing.T) {
 		if !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s:\n got %+v\nwant %+v", c.name, got, c.want)
 		}
+	}
+}
+
+// TestWindowRoutedInhibited (#635 §5.1 W1–W8, §4.2): an inhibited active member (⊘) is neither
+// Active, H nor fresh; a latest member (firing or carried) active and inhibited is carried, a
+// carried member that ended is resolved and one released is sent again in Active. Repeat 4 h,
+// sendResolved on.
+func TestWindowRoutedInhibited(t *testing.T) {
+	rA, rB := ruleR, ruleS
+	a, b := key(rA, 1), key(rB, 2)
+	on := RuleState{Revision: 0, Notify: true}
+	held := RuleState{Revision: 0, Notify: true, Held: true}
+	rules := func(sa RuleState) map[uuid.UUID]RuleState { return map[uuid.UUID]RuleState{rA: sa, rB: on} }
+	ea, eb := ep(a, "firing", 0, nil, 1), ep(b, "firing", 0, nil, 2)
+	eaEnd, ebEnd := ep(a, "firing", 0, tp(50), 3), ep(b, "firing", 0, tp(50), 4)
+	n0 := func(ms ...Member) map[[33]byte]int64 {
+		out := map[[33]byte]int64{}
+		for _, m := range ms {
+			out[m.Bytes()] = 0
+		}
+		return out
+	}
+	row := func(sentAt int, firing, carried []Member) Last {
+		return Last{Found: true, SentAt: at(sentAt), Firing: firing, Carried: carried, Revs: n0(append(append([]Member(nil), firing...), carried...)...)}
+	}
+	inhib := func(ks ...[24]byte) func(Episode) bool {
+		return func(e Episode) bool {
+			for _, k := range ks {
+				if e.Key == k {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	type want struct {
+		active, held, resolved, carried []Member
+		fresh                           bool
+		reason, status                  string
+	}
+	w := at(100)
+	repeat := 4 * time.Hour
+	fresh := row(90, []Member{ea.Member}, nil)
+	fresh.Revs[ea.Bytes()] = 7 // the rule's revision is 0 now: A is fresh
+	cases := []struct {
+		name  string
+		eps   []Episode
+		last  Last
+		rules map[uuid.UUID]RuleState
+		inh   func(Episode) bool
+		w     time.Time
+		want  want
+	}{
+		{"W1", []Episode{ea}, row(90, []Member{ea.Member}, nil), rules(on), inhib(a), w, want{carried: []Member{ea.Member}}},
+		{"W2", []Episode{ea, ebEnd}, row(90, []Member{ea.Member, eb.Member}, nil), rules(on), inhib(a), w,
+			want{resolved: []Member{eb.Member}, carried: []Member{ea.Member}, reason: "some_resolved", status: "resolved"}},
+		{"W3", []Episode{eaEnd}, row(95, nil, []Member{ea.Member}), rules(on), inhib(a), w,
+			want{resolved: []Member{ea.Member}, reason: "all_resolved", status: "resolved"}},
+		{"W4", []Episode{ea}, Last{}, rules(on), inhib(a), w, want{}},
+		{"W5", []Episode{ea}, row(90, nil, []Member{ea.Member}), rules(on), inhib(), w, want{active: []Member{ea.Member}}},
+		{"W6", []Episode{ea}, row(90, nil, []Member{ea.Member}), rules(on), inhib(), at(90).Add(repeat),
+			want{active: []Member{ea.Member}, reason: "repeat", status: "firing"}},
+		{"W7", []Episode{ea}, row(90, []Member{ea.Member}, nil), rules(held), inhib(a), w, want{carried: []Member{ea.Member}}},
+		{"W8", []Episode{ea}, fresh, rules(on), inhib(a), w, want{}},
+	}
+	norm := func(ms []Member) []Member {
+		if len(ms) == 0 {
+			return nil
+		}
+		return ms
+	}
+	for _, c := range cases {
+		win := WindowRouted(c.eps, c.last, c.w, c.rules, 0, c.inh)
+		d := DecideRouted(c.last, win, c.w, repeat, true)
+		got := want{active: norm(membersOf(win.Active)), held: norm(membersOf(win.Held)), resolved: norm(membersOf(win.Resolved)),
+			carried: norm(membersOf(win.Carried)), fresh: win.Fresh}
+		if d.Send {
+			got.reason, got.status = d.Reason, d.Status
+		}
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s:\n got %+v\nwant %+v", c.name, got, c.want)
+		}
+		_ = eaEnd
 	}
 }

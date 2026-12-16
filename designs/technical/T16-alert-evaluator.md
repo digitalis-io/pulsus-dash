@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.51-rc · 2026-12-16 |
+| **Version** | 1.52-rc · 2026-12-16 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -1204,8 +1204,8 @@ before them under the routed version, and switches in one fenced transaction (or
 deadline before B is left). A routed group uses the shortest interval and repeat of its copies'
 routes, lowers an undecided group's first deadline to the shortest wait, and decides once at its
 latest due deadline. Notify revisions and pause holds apply per rule inside a shared group. The
-routing simulator routes through the same compiled tree. Inhibition, YAML import and the chunked
-switch are #575 part B.
+routing simulator routes through the same compiled tree. Inhibition, used-by, YAML import and the
+chunked switch are built by #635 (§4.8.3).
 
 #### T16-013 — No duplicate notification across failover
 **MUST** — The dispatcher MUST record each send in `nflog` (lineage, seq, the sent firing and
@@ -1362,6 +1362,58 @@ fallback) until part 2 (#723) maps teams to contact points.
 - **The roll.** A schema-36 worker never claims owner work; its leader refuses an owner tree (its
   strict parser) and a digest it flushes holding an owner member is gated. A release adding a
   migration is never skipped: 35 → 36 → 37.
+
+#### 4.8.3 Inhibition, used-by, import and the chunked cut as built (#635)
+
+[ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) §2 (the chunked cut) and §8
+(inhibition), as amended:
+
+- **Inhibition rules** (`inhibitRules` in the policy document): at most 100; each side at most 32
+  matchers checked as a route's; `equal` at most 32 distinct label names (`policy.inhibit.equal`);
+  a name at most 64 characters (`policy.inhibit.name`); id `i` + 16 hex of SHA-256(`"ik1\x00"` ‖
+  source set ‖ `"\x00"` ‖ target set ‖ `"\x00"` ‖ sorted `equal`), `#n` for duplicates. The first
+  rule whose target side matches and that has a source inhibits; a target matching both sides skips
+  sources matching both; the reported source is the lowest alert key. The captured fixtures 14–17
+  (`wire/fixtures/routing`) cover equal labels, the two-sided rule, several rules and regexes.
+- **Sources** are versioned per episode in `inhibit_sources` by the routed ingest (open, change,
+  end; a same-tick restatement in place; no overlap per key) and read as of a deadline W, labelled
+  with each rule's head in effect at W (`alert_rule_versions.effective_at`); a rule deleted at W
+  (`deleted_at` at or before W, or a recorded deletion holding W) has none. Their rules' rows are
+  held `FOR SHARE` after the group's and the lineages' locks; row triggers stamp a version's
+  `effective_at`, a deletion and a restore after the rule row's lock. The retention floor is the
+  least of now, every group's next and deferred deadline and every unconsumed event's visibility.
+  A routed organisation's first ingest of this release (or a version-0 organisation's first
+  switch) backfills one version per episode open or ended since the floor.
+- **At a deadline** with inhibition every group takes the organisation-wide cutoff. An inhibited
+  active member is neither Active, H nor fresh; a latest member still active and inhibited is
+  **carried** (`nflog.carried`), resolved when it ends; "no row" needs no firing and no carried
+  member; `all_resolved` needs Active, H and Carried empty; `some_resolved` with nothing firing
+  sends status `resolved`. A copy's `inhibited_by` records the rule; when it becomes set, one
+  decision row (attempt 0, `inhibited`, reason `inhibited by <name or id>`, with the alert's
+  `rule_id` and `labels_hash`).
+- **The simulator** answers `inhibition: {scope, note, inhibitedBy, rules}` over given `sources`
+  (at most 1 000) or the live ones; a caller who does not read every rule is answered from the
+  sources of the rules it reads only (`scope: "readable"` and a constant note, T16-036).
+- **Used-by** (ALR-063): the nodes of the routed and head versions whose placement reference is the
+  contact point (its uid, `@owner:<uid>`, and while it is the default `@default` and
+  `@owner:@default`); each readable rule's first basis: observed (`rule_routes`, written at every
+  placement, `seen_at` hourly, pruned 30 days after the rule's deletion or the route's last sight),
+  predicted (a three-valued walk reaches a listed node through known labels: the spec's `labels`,
+  `alertname`, `pulsus_rule_uid`, `alertstate`), possible (through an unknown one); a digest. A
+  delete of a contact point a listed route uses needs an organisation-wide caller and the digest
+  as `confirm`, recomputed under the contact point's and the routing lock.
+- **YAML import** (T16-025): a route block (`route` with `inhibit_rules`, or a bare block) from one
+  plain YAML document; receivers by uid or unique name, the root's default stored as `@default`;
+  timings as written, an omitted root `group_by` is `[]`, omitted root timings stay unset; a commit
+  is a save without the new-route default, audited `notification_policy.import`. The export writes
+  the head or the routed version back; re-importing it changes nothing.
+- **The chunked cut**: over 2 000 open keys, a durable cut planned from one repeatable-read
+  snapshot into `cut_plan` (placement, incident routes and rule fallbacks, first deadlines), then
+  applied in fenced chunks of 2 000 keys; the organisation frozen meanwhile (flush refused by the
+  durable cut, no progress stamp, heartbeats still scheduled); replanned or resumed by the next
+  leader; the previous release's dispatcher (`pulsus.dispatcher` `'2'`; this release marks `'3'`
+  and `pulsus.dispatch_writer = 'sources_v1'`) refused for an organisation in a cut, and refused
+  any fold or episode write once the organisation's sources are backfilled.
 
 ### 4.9 Delivery workers
 
@@ -2317,7 +2369,8 @@ the re-synced spec (each query in its own language) over 7 days on the rule's gr
 | `POST /api/dash/v1/alerting/templates/preview` | `{kind, templates, library?}` → the sample notification rendered for the kind under the organisation's policy: title, text, HTML, a 160-character SMS cut, the push (#630), and each override's error with its position (#573); `library` is a draft library entry for this preview only (#628) |
 | `GET, POST /api/dash/v1/alerting/notification-templates`; `GET, PUT, DELETE …/notification-templates/{name}` | The organisation's template library (#628 part 1, §4.11): list, create (201, `ETag` `"<id>.<version>"`), read with `defines`, `calls` and `usedBy`, save under `If-Match` (`changed`), delete; 409 `template_exists`, `stale` with `current`, or `template_in_use` with `refs` |
 | `GET /a/{uid}/{fp}/{win}` | A push's compact link (#630; `alert.rule.read`): reads only the rule, in the caller's organisation and through the rule read filter (a rule unknown, in another organisation or filtered is the same 404); a relative 302 to the Alert Lens with the link's fixed window (`Cache-Control: no-store`, `Referrer-Policy: no-referrer`); only the 302 has a `Location` |
-| `POST /api/dash/v1/alerting/routing/simulate` | Route simulator; each match carries `ownerOfOrigin` (#703: `receiver` is then the fallback, §4.8.2) |
+| `POST /api/dash/v1/alerting/routing/simulate` | Route simulator; each match carries `ownerOfOrigin` (#703: `receiver` is then the fallback, §4.8.2); `sources?` and the answer's `inhibition` (#635, §4.8.3) |
+| `POST /api/dash/v1/alerting/notification-policy/import?dryRun`, `GET …/notification-policy/export?version` | YAML route-block import (dry run `alert.policy.read`, commit `alert.policy.write` with `If-Match`; 400 `policy.import.yaml` with the line, 413, 415, 422 fields with lines) and export (#635, §4.8.3) |
 | `GET /api/dash/v1/alerting/instances?rule&state&labels&limit&cursor` | The current instances of live rules (#576 part A): state, flags, data status, value, redacted labels; opaque instance ids and encrypted cursors under the organisation's instance key; label filters on the redacted labels; weak ETag |
 | `GET /api/dash/v1/alerting/rules/{uid}/instances/{instance}` | One instance with its last notification (#576 part A) |
 | `POST /api/dash/v1/alerting/rules/{uid}/instances/{instance}/{ack,unack}` | Ack or unack one instance in its current episode (#640; `alert.ack`, no body): 200 the instance as a read shows it (already so: nothing written); 409 `alerts.ack.notActive` outside Firing, NoData and Error; 403 a restricted scope; 404; 503 (a lock wait over 1 s is `query_timeout`) |
@@ -2332,7 +2385,7 @@ the re-synced spec (each query in its own language) over 7 days on the rule's gr
 | `POST /api/dash/v1/alerting/silences` (`?preview=true`), `/maintenance`, `/mute-timings`, `/escalation-chains` | |
 | `GET /api/dash/v1/alerting/maintenance/occurrences` | Expanded windows for charts |
 | `GET/POST /api/dash/v1/alerting/contact-points`, `GET/PUT/DELETE …/contact-points/{uid}` | Contact point CRUD (#600): write-only secret slots (`SecretInput` in, `SecretStatus` out), `If-Match` on save and delete, soft delete with the uid kept reserved |
-| `POST /api/dash/v1/alerting/contact-points/{uid}/integrations/{integration}/test`, `GET …/{uid}/used-by` | Real test send (T16-028); blast radius |
+| `POST /api/dash/v1/alerting/contact-points/{uid}/integrations/{integration}/test`, `GET …/{uid}/used-by` | Real test send (T16-028); blast radius (#635, §4.8.3: routes, rules by basis, scope, digest); `DELETE …/{uid}?confirm=` of a contact point routes use: 403 `org_wide_required`, 428 `confirm_required`, 409 `used_by_changed` |
 | `GET /api/dash/v1/alerting/rules/{uid}/history?from&to&instance&kind&limit&cursor` | A rule's transitions newest first in a window (default 24 h, at most 400 d, carried in the cursor), the window's summary (fired, flaps, last evaluation, acked and MTTA, #640) on the first page; deleted rules by uid with `rule.deleted` (#576 part A, ALR-045, ALR-047) |
 | `GET /api/dash/v1/alerting/rules/{uid}/notifications?from&to&instance&limit&cursor` | What was sent per alert: the frozen jobs' members with their integration and outcome (#576 part A, ALR-068) |
 | `GET /api/dash/v1/alerting/jobs/{job}/attempts?limit&cursor` | A frozen notification job's sends (attempt ≥ 1), oldest first (#576 part A, T16-016) |
@@ -2624,7 +2677,16 @@ credentials.
 - **Routing parity** (`itest:routing-parity`): the captured routing corpus (`wire/fixtures/routing`:
   trees and label sets with expected receivers, groups and timings captured once from the
   reference routing semantics, stored as data) saved through the API and delivered by the
-  dispatcher, including `continue`; inhibition and time intervals join with #575 part B.
+  dispatcher, including `continue` and (#635) the inhibition fixtures 14–17, each case in its own
+  organisation with its sources fired first; time intervals join later.
+- **Routing part B** (#635): `itest:routing-simulator-parity` (the simulator's `inhibitedBy` equals
+  the dispatcher's over live and given sources), `itest:contact-point-used-by` (3 routes and 41
+  rules listed, the confirmed delete), `itest:policy-yaml-roundtrip` (durations byte-equal through
+  import, export and re-import), `itest:alert-ha-failover`'s chunked cut (a leader killed after a
+  chunk or before the last commit), and `bench:policy-cutover` (`DASH_BENCH=1`: 20 000 and
+  100 000 open keys, each chunk transaction at most 1 s, the cut at most 20 s; blocking);
+  `bench:policy-route` (report-only: one alert through 500 routes, one target under 100 inhibition
+  rules over 20 000 sources, each at most 50 µs).
 - **HA chaos** (`chaos:leader-kill`, `itest:alert-ha-failover`): kill/pause leaders, partition
   Postgres connections; assert no duplicate and no lost notifications (counted at a fake receiver
   that dedups nothing) across 10k simulated incidents, and no more than one late and no missed tick.
@@ -2803,6 +2865,7 @@ credentials.
 | 1.47-rc | 2026-12-14 | #693 part 1 ([ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), Proposed): new §4.6.2 (origins, merges, roles and topology hops as built: stage-1 results as timed Analysis events stamped at their first read, the origin term, merge sets less sticky and human-resolved incidents, the lowest number survives, combined members, path compression, roles, the write order, routing untouched, the topology seam and its metric, the reads, the roll); new T16-042 (merges keep the lowest number and never re-route); §4.6.1 the score's seams and the Analysis kind in the fold order; §4.15 `originEntity`, member `role`, `mergedInto`, merged incidents never listed; §3 AI-039 and SCN-006 add `TestIncidentStoryboardGrouping` |
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
+| 1.52-rc | 2026-12-16 | #635 ([ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) amended): new §4.8.3 (inhibition rules in the policy document, versioned sources read as of W with the rule heads in effect at W, carried members, the inhibited decision row; used-by with `rule_routes` and the confirmed delete; the YAML import and export; the chunked cut planned from one snapshot, its durable freeze and the sources guard); §4.8 points to it; §5.1 the import, export, used-by and simulate rows; §10 routing parity with inhibition, the part B gates and the `bench:policy-cutover` budgets |
 | 1.51-rc | 2026-12-16 | #593: §4.2 clarifies the PulsusDB-partition yield of ADR-0073 §8 as built: an answer is headers counted at receipt; the 60 s window with a call in it; the `runtimeinfo` probe per PulsusDB binding of every organisation with a rule, in its own slot at phase + k·15 s, 5 s timeout, in the binding's reserved alerting probe slot; the scale bound of 1,500 bindings per process with its log and `dash_alerting_probe_over_capacity`; `okAtMs` in Postgres time; the peer test (heartbeat ≤ 15 s, not wedged, `okAtMs` ≤ 30 s); the generation re-check at acceptance; `NOTIFY`, ≤ 1 yield per 5 min; the targeted handoff (code review r1 #1): the freshest peer is the successor, `job_leases.successor` and `handoff_until` for one TTL enforced by the `job_leases_handoff_bar` trigger for every binary, barred candidates retry at `handoff_until`, the 2·TTL hold-off, no release by holder after a failed yield statement; §3 ENT-029 adds `itest:alerting-pulsusdb-yield` |
 | 1.50-rc | 2026-12-15 | #703 part 1 ([ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md), Proposed): new §4.8.2 (owner of origin as built behind the `Owners` seam: `ownerOfOrigin` and its validation, `@owner:` keys, the bounded per-pass view, the entity fixed at the first page, the receiver pair, the supersede, the send gate at the mark and at a digest's freeze, gated rows, the lock order, residuals, the roll); §4.8.1 `owner_of_origin` points to it; T16-038 the superseded exception; §5.1 and §5.3 the wire fields; §13 T16-8 (part 2's team contact points); §3 ALR-073 adds `itest:owner-send-gate` |
 | 1.46-rc | 2026-12-14 | #695 part 1: §4.15 incidents as built (`incidents.subscribe`, the paged snapshot, resolved rows only for held incidents, the list's filters on R, deltas, `incidents.counters`, the held set, rule notices, the alert row's `incident`; visibility from R and the derivation table; the interim care score; the detail's timeline; `origin_entity` waits for #693, `firstEntity` meanwhile); §4.6.1 the human resolve, the resolve guard, no re-entry of a human resolve, a reopen clears the ack; §5.1 the list, the detail, ack, unack and resolve; §3 ALR-042 and AI-039 add `itest:incident-feed` and `itest:incident-api` |

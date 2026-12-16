@@ -68,6 +68,8 @@ type Compiled struct {
 	// owner of the origin (#703).
 	hasIncident bool
 	hasOwner    bool
+	// inhibits are the inhibition rules in order (#635 §3.1).
+	inhibits []cinhibit
 }
 
 // Compile validates t (receivers excepted, Validate with live nil) and compiles it (§3.3): node
@@ -92,7 +94,21 @@ func Compile(t Tree, version int64) (*Compiled, []FieldError) {
 		hasOwner: root.Owner}
 	c.root = &cnode{node: root}
 	c.root.children = c.compileRoutes(t.Routes, root, rootKey)
+	c.compileInhibits(t.InhibitRules)
 	return c, nil
+}
+
+// compileMatchers compiles validated matchers.
+func compileMatchers(ms []Matcher) []matcher {
+	out := make([]matcher, 0, len(ms))
+	for _, m := range ms {
+		cm := matcher{name: m.Name, op: m.Op, value: m.Value, text: matcherText(m)}
+		if m.Op == "=~" || m.Op == "!~" {
+			cm.re = regexp.MustCompile("^(?:" + m.Value + ")$") // validated by Validate
+		}
+		out = append(out, cm)
+	}
+	return out
 }
 
 func setGroupBy(n *Node, gb []string) {
@@ -143,14 +159,7 @@ func (c *Compiled) compileRoutes(rs []Route, parent *Node, parentKey string) []*
 		c.hasIncident = c.hasIncident || n.Incident
 		c.nodes[n.ID] = n
 		c.maxRepeat = max(c.maxRepeat, n.Timing.RepeatInterval)
-		cn := &cnode{node: n, cont: r.Continue}
-		for _, m := range r.Matchers {
-			cm := matcher{name: m.Name, op: m.Op, value: m.Value, text: matcherText(m)}
-			if m.Op == "=~" || m.Op == "!~" {
-				cm.re = regexp.MustCompile("^(?:" + m.Value + ")$") // validated by Validate
-			}
-			cn.matchers = append(cn.matchers, cm)
-		}
+		cn := &cnode{node: n, cont: r.Continue, matchers: compileMatchers(r.Matchers)}
 		cn.children = c.compileRoutes(r.Routes, n, key)
 		out = append(out, cn)
 	}
@@ -295,4 +304,13 @@ func Fingerprint(rule uuid.UUID, labelsHash [8]byte) string {
 	b = append(b, labelsHash[:]...)
 	h := sha256.Sum256(b)
 	return hex.EncodeToString(h[:8])
+}
+
+// NodeIDs are the ids of every node, the root included, in no particular order.
+func (c *Compiled) NodeIDs() []string {
+	out := make([]string, 0, len(c.nodes))
+	for id := range c.nodes {
+		out = append(out, id)
+	}
+	return out
 }

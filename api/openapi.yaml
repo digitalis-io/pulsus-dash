@@ -680,17 +680,31 @@ paths:
     delete:
       operationId: deleteContactPoint
       tags: [alerting]
-      description: Soft-deletes the contact point when If-Match equals its ETag; its secrets are deleted (secret.delete each, then contact_point.delete), its uid stays reserved and its pending jobs fail. Hand-written handler; excluded from server generation.
+      description: 'Soft-deletes the contact point when If-Match equals its ETag; its secrets are deleted (secret.delete each, then contact_point.delete), its uid stays reserved and its pending jobs fail. A contact point that a route of the routed or head version places alerts under (#635, ALR-063) needs a caller who reads every rule (else 403 org_wide_required) and confirm, the digest of its used-by answer, recomputed under the contact point''s and the routing lock (428 confirm_required without one, 409 used_by_changed with another; both with usedBy). Hand-written handler; excluded from server generation.'
       x-permission: alert.contact.write
       parameters:
         - { name: uid, in: path, required: true, schema: { type: string } }
         - { name: If-Match, in: header, required: false, schema: { type: string } }
+        - { name: confirm, in: query, required: false, schema: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }, description: The used-by digest the caller confirms }
       responses:
         '204': { description: Deleted }
         '400': { description: Malformed If-Match, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'Routes place alerts under the contact point and the caller does not read every rule (error.code org_wide_required)', content: { application/json: { schema: { $ref: '#/components/schemas/ContactPointUsedByRefusal' } } } }
         '404': { description: Contact point not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '409': { description: 'Changed since it was read (ContactPointConflict), or named by a notification policy version in [routed, head] or a group''s receiver reference (#575: an ErrorEnvelope with hint.reason contact_point_in_use and hint.refs {versions, groups}), or a provisioned contact point other than the deployment heartbeat''s (hint.reason contact_point_managed, #645: the deployment heartbeat''s point may be deleted, the operator''s removal step)', content: { application/json: { schema: { oneOf: [{ $ref: '#/components/schemas/ContactPointConflict' }, { $ref: '#/components/schemas/ErrorEnvelope' }] } } } }
-        '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'Changed since it was read (ContactPointConflict), or named by a notification policy version in [routed, head] or a group''s receiver reference (#575: an ErrorEnvelope with hint.reason contact_point_in_use and hint.refs {versions, groups}), or a provisioned contact point other than the deployment heartbeat''s (hint.reason contact_point_managed, #645: the deployment heartbeat''s point may be deleted, the operator''s removal step), or confirm is not the current used-by digest (#635: error.code used_by_changed with usedBy)', content: { application/json: { schema: { oneOf: [{ $ref: '#/components/schemas/ContactPointConflict' }, { $ref: '#/components/schemas/ErrorEnvelope' }, { $ref: '#/components/schemas/ContactPointUsedByRefusal' }] } } } }
+        '428': { description: 'If-Match is required, or routes place alerts under the contact point and confirm is missing (#635: error.code confirm_required with usedBy)', content: { application/json: { schema: { oneOf: [{ $ref: '#/components/schemas/ErrorEnvelope' }, { $ref: '#/components/schemas/ContactPointUsedByRefusal' }] } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/contact-points/{uid}/used-by:
+    get:
+      operationId: getContactPointUsedBy
+      tags: [alerting]
+      description: 'What uses the contact point (#635, ALR-063): the routes of the routed and head versions placing alerts under it (its uid, an owner route''s @owner:uid, and while it is the default @default), and the rules that use it, by uid (at most 2 000): observed (placed at a listed route of the routed version), predicted (the policy routes the rule''s fixed labels there) or possible (only through a label the rule does not fix). A caller who does not read every rule sees only the rules it reads (scope readable, no group count, never complete, T16-036). digest is what a delete confirms. One repeatable-read snapshot. Hand-written handler; excluded from server generation.'
+      x-permission: alert.contact.read
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: The used-by answer, content: { application/json: { schema: { $ref: '#/components/schemas/ContactPointUsedBy' } } } }
+        '404': { description: Contact point not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/contact-points/{uid}/integrations/{integration}/test:
     post:
@@ -1102,16 +1116,47 @@ paths:
         '413': { description: 'Body over 1 MiB (fields: policy.limits.size)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/notification-policy/import:
+    post:
+      operationId: importNotificationPolicy
+      tags: [alerting]
+      description: 'Imports a YAML route block (#635, T16-025): a top-level route (with inhibit_rules; other keys are listed in ignored) or a bare route block; one plain YAML document (no anchors, aliases, repeated keys or other tags). Receivers name a live contact point by uid, else by a unique name (the root''s default is stored as no receiver); timings are kept as written, an omitted root group_by is [] and omitted root timings stay unset (10s / 5m / 4h); matchers, match and match_re are read, time intervals are unsupported. A dry run (alert.policy.read) writes nothing; a commit (alert.policy.write) saves the tree as the next version when If-Match is the head, without the @incident default for new routes, audited as notification_policy.import. Hand-written handler; excluded from server generation.'
+      x-permission: alert.policy.write
+      parameters:
+        - { name: dryRun, in: query, required: false, schema: { type: boolean } }
+        - { name: If-Match, in: header, required: false, schema: { type: string, pattern: '^"(0|[1-9][0-9]{0,18})"$' } }
+      requestBody: { required: true, content: { application/yaml: { schema: { type: string } } } }
+      responses:
+        '200': { description: The converted policy, saved unless a dry run, content: { application/json: { schema: { $ref: '#/components/schemas/NotificationPolicyImport' } } } }
+        '400': { description: 'Not one plain YAML document (fields: policy.import.yaml with its line), or a bad dryRun or If-Match', content: { application/json: { schema: { $ref: '#/components/schemas/PolicyImportError' } } } }
+        '409': { description: The head changed since it was read, content: { application/json: { schema: { $ref: '#/components/schemas/NotificationPolicyConflict' } } } }
+        '413': { description: 'Body over 1 MiB (fields: policy.limits.size)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '415': { description: The body is not application/yaml, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '422': { description: 'A field that does not convert or validate: each with its pointer, message key (policy.import.unsupported, policy.import.matcher, policy.import.receiver_unknown, policy.import.receiver_ambiguous, or a save''s policy.* keys) and line', content: { application/json: { schema: { $ref: '#/components/schemas/PolicyImportError' } } } }
+        '428': { description: If-Match is required for a commit, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/notification-policy/export:
+    get:
+      operationId: exportNotificationPolicy
+      tags: [alerting]
+      description: 'The head (the default) or the routed version as a YAML route block (#635): route with the root''s receiver the default contact point''s uid when it has none, only the fields set, durations as stored, and inhibit_rules. Hand-written handler; excluded from server generation.'
+      x-permission: alert.policy.read
+      parameters:
+        - { name: version, in: query, required: false, schema: { type: string, enum: [routed, head] } }
+      responses:
+        '200': { description: The YAML, headers: { ETag: { description: Strong entity tag of the version, schema: { type: string } } }, content: { application/yaml: { schema: { type: string } } } }
+        '400': { description: Bad version, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/routing/simulate:
     post:
       operationId: simulateRouting
       tags: [alerting]
-      description: 'Routes a label set as the dispatcher would (ALR-072): through the routed version (the default), the head, or a draft tree in policy (validated as a save is). Each match names its route, receiver (the contact point it resolves to now, or missing), groupBy, group labels, group key and timings; the trace lists every node reached and the first failing matcher of each. At version 0 the group key is the interim route''s default:{rule="<id>"} of the rule named by pulsus_rule_uid (null without one). Nothing is stored or audited; the response is not cached. Hand-written handler; excluded from server generation.'
+      description: 'Routes a label set as the dispatcher would (ALR-072): through the routed version (the default), the head, or a draft tree in policy (validated as a save is). Each match names its route, receiver (the contact point it resolves to now, or missing), groupBy, group labels, group key and timings; the trace lists every node reached and the first failing matcher of each. At version 0 the group key is the interim route''s default:{rule="<id>"} of the rule named by pulsus_rule_uid (null without one). inhibition (#635) is the version''s inhibition rules over the given sources, else the live ones: inhibitedBy and each rule''s step; a caller who does not read every rule is answered from the sources of the rules it reads only (scope readable, with note, T16-036). Nothing is stored or audited; the response is not cached. Hand-written handler; excluded from server generation.'
       x-permission: alert.policy.read
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RoutingSimulateRequest' } } } }
       responses:
         '200': { description: The matches and the trace, headers: { Cache-Control: { description: no-store, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/RoutingSimulation' } } } }
-        '400': { description: 'Not a RoutingSimulateRequest (policy.schema.invalid at "", /labels or /version), or a refused draft (fields under /policy)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '400': { description: 'Not a RoutingSimulateRequest (policy.schema.invalid at "", /labels or /version; policy.simulate.sources at /sources), or a refused draft (fields under /policy)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '413': { description: 'Body over 1 MiB (fields: policy.limits.size)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/query/promql/range:
@@ -3451,6 +3496,97 @@ components:
         repeatInterval: { $ref: '#/components/schemas/PolicyDuration' }
         ownerOfOrigin: { type: boolean, description: 'Page the owner team of the incident''s origin entity, else of the alert''s entity, else receiver; the entity is fixed at the first page, its owner resolved at each notification; needs the effective groupBy ["@incident"]; inherited (the root''s default is false)' }
         routes: { type: array, items: { $ref: '#/components/schemas/PolicyRoute' } }
+        inhibitRules: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/PolicyInhibitRule' }, description: 'The inhibition rules (#635): a target matching every targetMatcher is not paged while a source matching every sourceMatcher has its values of the equal labels' }
+    PolicyInhibitRule:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: string, readOnly: true, description: 'i + 16 hex of the rule key (its matcher sets and equal); ignored on input' }
+        name: { type: string, maxLength: 64 }
+        sourceMatchers: { type: array, maxItems: 32, items: { $ref: '#/components/schemas/PolicyMatcher' } }
+        targetMatchers: { type: array, maxItems: 32, items: { $ref: '#/components/schemas/PolicyMatcher' } }
+        equal: { type: array, maxItems: 32, items: { type: string }, description: Distinct label names; a missing label reads empty }
+    NotificationPolicyImport:
+      type: object
+      additionalProperties: false
+      required: [dryRun, policy, changed, version, diff, ignored, receivers]
+      properties:
+        dryRun: { type: boolean }
+        policy: { $ref: '#/components/schemas/NotificationPolicy' }
+        changed: { type: boolean }
+        version: { type: integer, format: int64, minimum: 0, description: The saved version; the head's for a dry run or an unchanged commit }
+        diff:
+          type: object
+          additionalProperties: false
+          required: [routes, inhibitRules]
+          properties:
+            routes: { $ref: '#/components/schemas/PolicyIDDiff' }
+            inhibitRules: { $ref: '#/components/schemas/PolicyIDDiff' }
+        ignored: { type: array, items: { type: string }, description: Top-level keys of the document that were not imported }
+        receivers: { type: array, items: { type: object, additionalProperties: false, required: [name, uid], properties: { name: { type: string }, uid: { type: [string, 'null'] } } } }
+    PolicyIDDiff:
+      type: object
+      additionalProperties: false
+      required: [added, removed, changed]
+      properties: { added: { type: array, items: { type: string } }, removed: { type: array, items: { type: string } }, changed: { type: array, items: { type: string } } }
+    PolicyImportError:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message, fields]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            fields: { type: array, items: { type: object, additionalProperties: false, required: [pointer, message_key, line], properties: { pointer: { type: string }, message_key: { type: string }, line: { type: integer } } } }
+    ContactPointUsedBy:
+      type: object
+      additionalProperties: false
+      required: [contactPoint, routes, rules, scope, rulesTotal, possibleRules, complete, deletable, digest]
+      properties:
+        contactPoint: { type: string }
+        routes:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [routeId, name, path, versions, explicit, viaDefault]
+            properties:
+              routeId: { type: string }
+              name: { type: string }
+              path: { type: array, items: { type: string } }
+              versions: { type: array, items: { type: string }, description: The policy versions (routed, head) the route is in }
+              explicit: { type: boolean, description: The route's receiver reference is the contact point's uid }
+              viaDefault: { type: boolean, description: The route's receiver is the default and the contact point is it }
+        rules:
+          type: array
+          maxItems: 2000
+          items:
+            type: object
+            additionalProperties: false
+            required: [uid, title, basis, routeIds]
+            properties:
+              uid: { type: string }
+              title: { type: string }
+              basis: { type: string, enum: [observed, predicted, possible] }
+              routeIds: { type: array, items: { type: string } }
+        scope: { type: string, enum: [all, readable] }
+        rulesTotal: { type: integer }
+        possibleRules: { type: integer }
+        groups: { type: integer, description: 'The groups placed under the contact point, only for a caller who reads every rule' }
+        complete: { type: boolean }
+        deletable: { type: boolean, description: 'No policy version from the routed to the head and no group names it' }
+        digest: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
+    ContactPointUsedByRefusal:
+      type: object
+      additionalProperties: false
+      required: [error, usedBy]
+      properties:
+        error: { type: object, additionalProperties: false, required: [code, message], properties: { code: { type: string, enum: [org_wide_required, confirm_required, used_by_changed] }, message: { type: string } } }
+        usedBy: { $ref: '#/components/schemas/ContactPointUsedBy' }
     NotificationPolicy:
       type: object
       additionalProperties: false
@@ -3473,10 +3609,11 @@ components:
         labels: { type: object, minProperties: 1, maxProperties: 64, additionalProperties: { type: string } }
         version: { type: string, enum: [routed, head] }
         policy: { $ref: '#/components/schemas/PolicyTree' }
+        sources: { type: array, maxItems: 1000, items: { type: object, minProperties: 1, maxProperties: 64, additionalProperties: { type: string } }, description: 'The inhibition sources to evaluate (#635); absent: the live sources' }
     RoutingSimulation:
       type: object
       additionalProperties: false
-      required: [version, draft, matches, trace]
+      required: [version, draft, matches, trace, inhibition]
       properties:
         version: { type: integer, format: int64, minimum: 0, description: The version routed; for a draft, the head }
         draft: { type: boolean }
@@ -3517,6 +3654,29 @@ components:
               matched: { type: boolean }
               continue: { type: boolean }
               failed: { type: object, additionalProperties: false, required: [matcher, value], properties: { matcher: { type: string }, value: { type: [string, 'null'] } } }
+        inhibition:
+          type: object
+          additionalProperties: false
+          required: [scope, inhibitedBy, rules]
+          properties:
+            scope: { type: string, enum: [all, readable] }
+            note: { type: string }
+            inhibitedBy:
+              oneOf:
+                - { type: 'null' }
+                - { type: object, additionalProperties: false, required: [id, name, source], properties: { id: { type: string }, name: { type: string }, source: { type: object, additionalProperties: { type: string } } } }
+            rules:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [ruleId, name, targetMatched, inhibits]
+                properties:
+                  ruleId: { type: string }
+                  name: { type: string }
+                  targetMatched: { type: boolean }
+                  targetFailed: { type: object, additionalProperties: false, required: [matcher, value], properties: { matcher: { type: string }, value: { type: [string, 'null'] } } }
+                  inhibits: { type: boolean }
     RedactionKeyValue: { type: object, additionalProperties: false, required: [key, value], properties: { key: { type: string }, value: { type: string, maxLength: 65536 } } }
     RedactionTestRequest:
       type: object

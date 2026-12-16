@@ -197,3 +197,73 @@ func TestValidateOwnerOfOrigin(t *testing.T) {
 		}
 	}
 }
+
+// inhibitTree is a tree with the inhibition rules rules (raw JSON objects).
+func inhibitTree(rules ...string) string {
+	return `{"routes":[],"inhibitRules":[` + strings.Join(rules, ",") + `]}`
+}
+
+// inhibitRule is one rule with n source matchers, the target severity="warning" and equal.
+func inhibitRule(n int, equal ...string) string {
+	ms := make([]string, n)
+	for i := range ms {
+		ms[i] = fmt.Sprintf(`{"name":"l%d","op":"=","value":"v"}`, i)
+	}
+	eq, _ := json.Marshal(equal)
+	if equal == nil {
+		eq = []byte("[]")
+	}
+	return `{"name":"r","sourceMatchers":[` + strings.Join(ms, ",") + `],"targetMatchers":[{"name":"severity","op":"=","value":"warning"}],"equal":` + string(eq) + `}`
+}
+
+// TestValidateInhibit (#635 §5.1 V1–V10): the inhibition rules' limits and values, each refused at
+// its pointer with its code; the limits themselves pass.
+func TestValidateInhibit(t *testing.T) {
+	many := func(n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = inhibitRule(1)
+		}
+		return out
+	}
+	names := func(n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = fmt.Sprintf("n%d", i)
+		}
+		return out
+	}
+	cases := []struct {
+		name, raw string
+		want      []FieldError
+	}{
+		{"V1", inhibitTree(many(101)...), []FieldError{{"/inhibitRules", CodeInhibitLimit}}},
+		{"V2", inhibitTree(inhibitRule(33)), []FieldError{{"/inhibitRules/0/sourceMatchers", CodeMatchers}}},
+		{"V3", inhibitTree(inhibitRule(1, "bad-name")), []FieldError{{"/inhibitRules/0/equal/0", CodeInhibitEqual}}},
+		{"V4", inhibitTree(inhibitRule(1, "a", "a")), []FieldError{{"/inhibitRules/0/equal/1", CodeInhibitEqual}}},
+		{"V5", inhibitTree(inhibitRule(1, names(33)...)), []FieldError{{"/inhibitRules/0/equal", CodeInhibitEqual}}},
+		{"V6", inhibitTree(`{"sourceMatchers":[{"name":"a","op":"=~","value":"("}],"targetMatchers":[],"equal":[]}`),
+			[]FieldError{{"/inhibitRules/0/sourceMatchers/0/value", CodeRegex}}},
+		{"V7", `{"routes":[],"inhibitRules":null}`, []FieldError{{"/inhibitRules", CodeSchema}}},
+		{"V8", inhibitTree(`{"sourceMatchers":[],"targetMatchers":[],"equal":[],"foo":1}`), []FieldError{{"/inhibitRules/0/foo", CodeSchema}}},
+		{"V9", inhibitTree(`{"name":"` + strings.Repeat("é", 65) + `","sourceMatchers":[],"targetMatchers":[],"equal":[]}`),
+			[]FieldError{{"/inhibitRules/0/name", CodeInhibitName}}},
+	}
+	for _, c := range cases {
+		if got := check(c.raw); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+	// V10: the limits themselves.
+	at := make([]string, 100)
+	for i := range at {
+		at[i] = inhibitRule(32, names(32)...)
+	}
+	tr, fe := ParseTree([]byte(inhibitTree(at...)))
+	if fe != nil || len(tr.InhibitRules) != 100 {
+		t.Fatalf("V10: parse %v, %d rules", fe, len(tr.InhibitRules))
+	}
+	if got := Validate(tr, nil); got != nil {
+		t.Errorf("V10: %v, want nil", got)
+	}
+}

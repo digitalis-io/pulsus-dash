@@ -88,18 +88,7 @@ func buildPayload(h payloadHead, d Decision, firing, resolved []Episode, sendRes
 // alertLabels are the episode's labels plus alertname, pulsus_rule_uid, alertstate=firing and
 // pulsus_state (these override, as the ALERTS series of T16 §4.7), and severity unless set.
 func alertLabels(r ruleInfo, e Episode) map[string]string {
-	out := maps.Clone(e.Labels)
-	if out == nil {
-		out = map[string]string{}
-	}
-	if _, ok := out["severity"]; !ok && r.Severity != "" {
-		out["severity"] = r.Severity
-	}
-	out["alertname"] = r.Title
-	out["pulsus_rule_uid"] = r.UID
-	out["alertstate"] = "firing"
-	out["pulsus_state"] = e.State
-	return out
+	return policy.RoutingLabels(e.Labels, r.UID, r.Title, r.Severity, e.State)
 }
 
 // common is the pairs every alert shares ({} for none).

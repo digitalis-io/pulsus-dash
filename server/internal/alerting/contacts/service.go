@@ -20,6 +20,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/policy"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/model"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
@@ -78,6 +79,10 @@ type Service struct {
 	now      func() time.Time
 	hooks    hooks
 	delivery bool
+	// authz is the caller's rule scope for used-by and delete (#635; nil: Local); policies the
+	// compiled policy versions used-by reads.
+	authz    core.Authorizer
+	policies *policy.Cache
 }
 
 var _ core.ContactPoints = (*Service)(nil)
@@ -97,7 +102,7 @@ func New(db *store.Db, sec *secrets.Store, logger *slog.Logger, deliveryEnabled 
 	if err != nil {
 		panic(err) // without a registerer the loader cannot fail
 	}
-	return &Service{eng: eng, redact: loader, db: db, sec: sec, logger: logger, now: time.Now, delivery: deliveryEnabled}
+	return &Service{eng: eng, redact: loader, db: db, sec: sec, logger: logger, now: time.Now, delivery: deliveryEnabled, policies: policy.NewCache()}
 }
 
 // checkTemplates is the engine's save check of the overrides over the integrations' kinds
@@ -130,11 +135,11 @@ func (s *Service) checkTemplates(ctx context.Context, tx *store.OrgTx, p *prepar
 // §3.3), with the organisation's library read there too (#628): the stored one, or with draft
 // replacing or adding an entry for this preview only. An unusable policy is redact.ErrPolicy.
 func (s *Service) PreviewTemplates(ctx context.Context, rc *core.RequestCtx, kind string, o core.ContactPointTemplates, draft *core.TemplateDraft) (templates.PreviewResult, error) {
-	var policy redact.Policy
+	var rp redact.Policy
 	var lib []model.NamedTemplate
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
-		if policy, err = s.redact.PolicyFor(ctx, rc.Org, tx); err != nil {
+		if rp, err = s.redact.PolicyFor(ctx, rc.Org, tx); err != nil {
 			return err
 		}
 		lib, err = previewLibrary(ctx, tx)
@@ -144,10 +149,10 @@ func (s *Service) PreviewTemplates(ctx context.Context, rc *core.RequestCtx, kin
 		return templates.PreviewResult{}, err
 	}
 	if draft != nil {
-		return s.eng.PreviewDraft(ctx, kind, o, lib, model.NamedTemplate{Name: draft.Name, Body: draft.Body}, policy)
+		return s.eng.PreviewDraft(ctx, kind, o, lib, model.NamedTemplate{Name: draft.Name, Body: draft.Body}, rp)
 	}
 	l, _ := s.eng.ResolveLibrary(rc.Org, lib).(*templates.Library)
-	return s.eng.Preview(ctx, kind, o, l, policy)
+	return s.eng.Preview(ctx, kind, o, l, rp)
 }
 
 // mapErr maps the store's and the secret store's errors to the API's (§3.1): a second default
@@ -541,11 +546,21 @@ func secretsChanged(p *prepared) bool {
 
 // DeleteContactPoint soft-deletes a contact point when ifMatch equals its version: its secrets
 // are deleted (secret.delete each), then contact_point.delete is audited. Its uid stays
-// reserved; its pending jobs fail as "contact point deleted".
-func (s *Service) DeleteContactPoint(ctx context.Context, rc *core.RequestCtx, uid string, ifMatch int64) error {
-	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+// reserved; its pending jobs fail as "contact point deleted". One that a route of the routed or
+// head version places alerts under needs an organisation-wide caller and confirm, its used-by
+// digest, recomputed under the contact point's and the routing lock (#635 §3.3): a
+// *policy.UsedByRefusal otherwise.
+func (s *Service) DeleteContactPoint(ctx context.Context, rc *core.RequestCtx, uid string, ifMatch int64, confirm string) error {
+	set, err := s.readable(ctx, rc)
+	if err != nil {
+		return err
+	}
+	err = s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		row, err := tx.LockContactPoint(ctx, uid)
 		if err != nil {
+			return err
+		}
+		if err := tx.LockRouting(ctx); err != nil {
 			return err
 		}
 		// The deployment heartbeat's point may be deleted: that is the operator's removal step
@@ -555,6 +570,9 @@ func (s *Service) DeleteContactPoint(ctx context.Context, rc *core.RequestCtx, u
 		}
 		if row.Version != ifMatch {
 			return s.stale(ctx, tx, row)
+		}
+		if err := s.confirmDelete(ctx, tx, rc.Org, row, set, confirm); err != nil {
+			return err
 		}
 		if _, err := s.sec.DeleteOwner(ctx, tx, rc.Actor, secrets.OwnerRow{Table: ownerTable, ID: row.ID}); err != nil {
 			return err

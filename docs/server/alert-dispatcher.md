@@ -294,6 +294,27 @@ The policy save writes only the version; the leader applies it (§4.1):
 A crash rolls the switch back and a new term assigns its own B; a committed switch is seen by the
 next term (`policy_version` = P).
 
+### The chunked cut
+
+Over 2 000 open alert keys one switch transaction would lock too much for too long, so the switch
+is a **durable cut** in fenced chunks (#635 §4.4, D8, `bench:policy-cutover`):
+
+| Phase | What happens |
+|---|---|
+| Choose | Step 3's checks, under the locks; with at most 2 000 open keys the switch is the single transaction above. Otherwise `StartCut` records `dispatch_state.cut_target = P`, `cut_b = B`, `cut_eb = E_B` and the transaction commits. |
+| Plan | The whole switch is computed from **one repeatable-read snapshot**: placement under P with the rule heads then, the incident resolution (each incident's route at a reference, or a member's rule fallback group, decided once and reused for every later placement in the plan), the grouper gate, and each added group's first deadline (`max(origin, B) + wait`). It is written to `cut_plan` in fenced batches of 5 000 rows; the last batch sets `cut_planned`. |
+| Chunk k | A fenced transaction holding `dispatch_state` `FOR UPDATE`, whose stored cut must be this one and planned: it applies the plan rows of the next 2 000 alert keys after `cut_cursor` (ended copies end, kept ones take P's route ids, added ones join their planned groups, dropped ones are withdrawn), writes the planned `incident_routes` and `incident_route_fallbacks` and the rule routes, then `AdvanceCut` moves the cursor. Nothing is recomputed: a grouper advance or a rule edit after the plan changes nothing. |
+| Last chunk | (b) clears the cutoffs, (d) `SwitchPolicy(P, B)`, `EndCut`; the plan is deleted. |
+| During | The organisation is **frozen**: no ingest (its events wait) except its heartbeat ticks, which are still routed and consumed (ADR-0079); no flush, refused durably: each flush first reads `cut_target` `FOR SHARE` and decides nothing while it is set, whatever the leader holds in memory; no progress stamp, so `dispatch_stalled` fires for a stuck cut. Its target stays P (a newer head is applied by the next cut). |
+| Failover | A failed step rolls back; the cut row stays. The next pass (or the next leader) reads it in the organisation's ingest turn: before `cut_planned` it deletes the partial plan and plans again; after it, it resumes at the cursor. |
+
+The result is the atomic switch's taken at the plan's snapshot (`TestChunkedSwitch`,
+`TestChunkedSwitchRuleEdits`, `TestChunkedSwitchGrouperAdvance`,
+`TestChunkedSwitchIncidentFallback`, `TestCutFreezeDurable`, `TestStuckCutWatchdogHeartbeat`). A
+pass runs chunks until the cut completes or ten pass budgets are spent. The previous release's
+dispatcher (marked `'2'`) is refused for an organisation in a cut (P0001), so it never routes it by
+the old version mid-cut.
+
 ### The routed flush
 
 A due group of a routed organisation (a routed group or a retained legacy one) is decided once,
@@ -308,7 +329,8 @@ in one fenced transaction:
    left (its members withdrawn) is never held, whatever rules its latest row names: it goes to
    cleanup.
 3. **Cutoff.** A routed group's is organisation-wide (its newest pending event; a legacy group's:
-   its rule's), at most E_B during a cut, stored with `cutoff_holds` and with the deadline it was
+   its rule's, unless the routed version has inhibition rules: then a legacy group's is
+   organisation-wide too, so every source event up to W* is folded first, #635), at most E_B during a cut, stored with `cutoff_holds` and with the deadline it was
    taken for (`cutoff_deadline`), and re-taken when the held rules change; while an event up to it
    is pending, the deadline is deferred. A deferred deadline is decided first, by this leader or the
    next, before the catch-up computes a later one.
@@ -327,11 +349,13 @@ in one fenced transaction:
    `notify_revision`) is **fresh**: neither kept nor resolved. No lineage is retired for notify.
 7. **Timings.** The shortest GroupInterval and RepeatInterval over every route in every present
    copy's `route_ids` (a NULL or unknown route counts as the root).
-8. **Window.** Eligible are the copies of notifying, non-held rules. Active: the eligible copies
-   running at W*. **H**: the latest firing members of held, still-notifying rules whose copy is
-   still in the group and whose `n` is the rule's revision. Resolved: the eligible, non-fresh
-   latest firing members that ended. A latest member whose copy left the group (**withdrawn**) is
-   in none of them.
+8. **Window.** Eligible are the copies of notifying, non-held rules. An eligible copy running at W*
+   that is [inhibited](#inhibition) is **Inhibited**, never Active, H or fresh. Active: the other
+   eligible copies running at W*. **Carried**: the latest members (firing or carried, held ones
+   too) still running at W* and inhibited. **H**: the latest members of held, still-notifying rules
+   whose copy is still in the group, not inhibited, and whose `n` is the rule's revision. Resolved:
+   the eligible, non-fresh latest members (firing or carried) that ended. A latest member whose copy
+   left the group (**withdrawn**) is in none of them.
 9. **Decide** (first match), then the row's firing set is Active ∪ H; cleanup as above, where
    without a new row only the latest members whose rule still notifies at the revision they were
    sent with are retained (a disabled or stale identity never keeps a group, or its contact
@@ -342,13 +366,54 @@ in one fenced transaction:
 
 | # | Condition | Reason, status |
 |---|---|---|
-| 1 | no latest row (or one with no firing member), nothing eligible active | none |
-| 2 | no latest row (or one with no firing member), or an active member is fresh | `first`, firing, in the open lineage (resolved members ride along) |
-| 3 | an active member is not in the latest firing set | `new_alerts`, firing |
-| 4 | nothing active, H empty, Resolved not empty | `all_resolved`, resolved (jobs only with `sendResolved`) |
-| 5 | Resolved not empty and `sendResolved` | `some_resolved`, firing (H stays firing: a partial resolve) |
+| 1 | no latest row (or one with no firing and no carried member), nothing eligible active | none |
+| 2 | no latest row (or one with no firing and no carried member), or an active member is fresh | `first`, firing, in the open lineage (resolved members ride along) |
+| 3 | an active member is not in the latest firing or carried set | `new_alerts`, firing |
+| 4 | nothing active, H and Carried empty, Resolved not empty | `all_resolved`, resolved (jobs only with `sendResolved`) |
+| 5 | Resolved not empty and `sendResolved` | `some_resolved`, firing (H stays firing: a partial resolve); resolved when nothing is firing (only carried members are left) |
 | 6 | something active and W* − the latest `sent_at` ≥ RepeatInterval | `repeat`, firing |
 | 7 | otherwise | none; cleanup resets a group with nothing active and nothing retained (a withdrawn group ends with a `reset` row, no resolved) |
+
+A row stores its carried members in `nflog.carried` (`[]` when none); they are retained by the
+cleanup as the firing ones are.
+
+### Inhibition
+
+With inhibition rules in the routed version (#635 §4.1, §4.2, [rules](alert-routing.md#inhibition-rules)):
+
+**Source history.** The routed ingest writes, in its fenced transaction, a version of each
+episode's instance labels and state to `inhibit_sources` over `[effective_from, effective_to)`:
+
+| Event at t | `inhibit_sources` |
+|---|---|
+| An episode opens | a version `[t, ∞)` (upserted by its key) |
+| Its labels or state change | in the version's own tick (a same-tick restatement, as `Fold`) the version is updated in place; else it is closed at t and a version `[t, ∞)` opens |
+| It ends (an event, a deleted rule's close at a deadline or at a switch) | the open version is closed; a zero-length one is deleted; a replay finds none open |
+| A new version | refused (the transaction rolls back) when it overlaps another version of its alert key |
+
+**At a deadline W**, after the group's and the lineages' locks: the versions in effect at W are
+read, their rules' rows (and the targets') are held `FOR SHARE` in uid order, then the rules
+deleted at W (`deleted_at` at or before W, or a recorded deletion `[deleted_at, restored_at)`
+holding W) are dropped and each source is labelled with its rule's head in effect at W: the version
+of greatest number whose `effective_at` (else `created_at`) is at or before W. Row triggers stamp
+`alert_rule_versions.effective_at`, `alert_rules.deleted_at` and `alert_rule_deletions.restored_at`
+after the rule row's lock, whichever binary writes, so a save, delete or restore racing a decision
+commits first (and is seen) or waits for the decision and is stamped after W. The targets are
+labelled the same way; `Compiled.Inhibits` decides each.
+
+**Writes.** Each copy's `notify_alerts.inhibited_by` is the inhibiting rule's id; when it becomes
+set, one decision row (`notification_deliveries`, attempt 0, status `inhibited`, reason
+`inhibited by <name or id>`, with the alert's `rule_id` and `labels_hash`) is written in the same
+transaction.
+
+**Upgrade.** An organisation's sources are backfilled once (`dispatch_state.sources_ready`): at a
+routed organisation's first ingest of this release (before any deadline) or at a version-0
+organisation's first switch, one version `[starts_at, ends_at)` of each episode open or ended at or
+after the prune floor F whose alert key has none.
+
+**Rule routes.** Every placement (an episode's open, a switch or a chunk) records
+`rule_routes (rule, route)` with `seen_at`, moved at most hourly: the used-by answer's
+**observed** basis ([contact points](contact-points.md#used-by-and-a-confirmed-delete)).
 
 The payload of a routed group carries its `groupKey`, `groupLabels`, the `routeId`/`routePath` of
 its first copy's route, `pauseCheckRules` (the rules of the eligible alerts it carries, which the worker
@@ -453,12 +518,20 @@ deadline instead of using `<ref>`, the fallback:
 ### The dispatch guard
 
 Every write transaction of this dispatcher (ingest, flush, switch, prune) first runs
-`SELECT set_config('pulsus.dispatcher', '2', true)`. The `pulsus_dispatch_guard` trigger on
+`SELECT set_config('pulsus.dispatcher', '3', true)` (`'2'` before #635; with `pulsus.dispatch_writer = 'sources_v1'` since #635 A1). The `pulsus_dispatch_guard` trigger on
 `notify_groups`, `notify_alerts`, `nflog_lineages`, `nflog`, `dispatch_state`, on
 `alert_events.consumed_at` (when it becomes set) and on deletes of `alert_events` and
 `rule_pause_spans` refuses (P0001) any other write for an organisation that has saved a policy: a
 leader of the previous release, which knows only the interim route, changes nothing of it during
-a roll, its retention included. An unmarked write first takes the organisation's routing lock in
+a roll, its retention included. The previous release's marked writes (`'2'`) pass, except for an
+organisation in a [chunked cut](#the-chunked-cut) (P0001); `inhibit_sources` and `cut_plan`
+are guarded too. This release's mark also sets `pulsus.dispatch_writer = 'sources_v1'`: once an
+organisation's inhibition sources are backfilled (`dispatch_state.sources_ready`), the sources
+guard refuses (P0001) any episode write (`notify_alerts`) or event consumption
+(`alert_events.consumed_at`) without it, so a previous-release leader can neither fold nor end its
+episodes without their source versions. Its transaction rolls back and is retried; the
+organisation waits for an upgraded leader, while organisations never routed by this release run
+normally under the previous one. An unmarked write first takes the organisation's routing lock in
 shared mode until it commits, and the first save takes it exclusively, so a previous-release
 write either commits before the save can or waits for it and is refused. Its work is done late,
 and once, by the upgraded leader.
@@ -612,7 +685,12 @@ its routed version (at least 4 h) — it deletes, per organisation:
 - at most 10,000 episodes of deleted groups;
 - the rate logs not written for 24 hours, and the `sending` digests no longer pending (their job
   done, gone or frozen); an open digest is never pruned (#633);
-- the incident routes' fallback records (`incident_route_fallbacks`) older than 7 days (#694).
+- the incident routes' fallback records (`incident_route_fallbacks`) older than 7 days (#694);
+- at most 10,000 inhibition source versions ended before the floor F: the least of now, every
+  group's next and deferred deadline, and the visibility of every unconsumed event, so no undecided
+  or future deadline loses a source it needs (#635);
+- at most 10,000 `rule_routes` rows of rules deleted more than 30 days ago, or of route ids in
+  neither the routed nor the head version not seen for 30 days.
 
 It logs `dispatch state pruned` with the counts of rows actually deleted, or
 `alerting_dispatch_prune_failed`.
@@ -635,6 +713,8 @@ by the dispatcher:
 | `dash_alerting_policy_pending_seconds` | gauge | how long the oldest saved policy not yet switched to has been seen pending by this leader term |
 | `dash_alerting_policy_cutover_deferred_total` | counter | cuts dropped because a deadline before B was left (a failing or unreached group) |
 | `dash_alerting_dispatch_cutover_total` | counter; `outcome` (`switched`, `waiting`, `deferred`, `failed`) | switch attempts |
+| `dash_alerting_policy_cutover_chunks_total` | counter | chunks of chunked switches committed (#635) |
+| `dash_alerting_policy_cut_frozen_seconds` | gauge | how long the organisation in a chunked switch has been frozen since its B (0 when none) |
 | `dash_alerting_dispatch_flush_lag_seconds` | histogram | time from a deadline to its decision |
 | `dash_alerting_coalesced_total` | counter; `cause` (`rate_limit`, `schedule`) | notifications coalesced into digests (#633) |
 | `dash_alerting_digest_jobs_total` | counter; `cause` | digest jobs enqueued |
@@ -732,3 +812,16 @@ and `TestIncidentPayloadFailClosed` (`routing_itest_test.go`, with the real grou
 `TestIncidentRouteFailover` (`failover_itest_test.go`); `e2e:one-page-per-incident` is in
 `cmd/pulsus-dash` (`TestOnePagePerIncident*`, `TestFrontierLifecycle`); `TestIncidentRoutingOldBinary`
 (`make itest-old-binary`).
+
+Inhibition, rule routes and the chunked cut (#635): the unit test `TestWindowRoutedInhibited`
+(W1 to W8); `inhibit_itest_test.go` (`TestInhibitionSuppresses`,
+`TestInhibitSourceCleanedBeforeDeferred`, `TestInhibitSourceRelabel`,
+`TestInhibitLegacyGroupCutoff`, `TestInhibitSourceRuleDeleted`, `TestInhibitSourceSameTick`,
+`TestInhibitRuleSaveRace`, `TestInhibitSourceRuleEdits`, `TestCarriedResolve`);
+`routing5_itest_test.go` (`TestSimulatorInhibitParity`, `TestSimulatorScopedSource`,
+`TestInhibitRLS`, `TestRuleRoutesPrune`, `TestImportedTimingsDeliver`); `TestRoutingParity` runs the
+inhibition fixtures; `chunk_itest_test.go` (`TestChunkedSwitch`, `TestChunkedSwitchRuleEdits`,
+`itest:alert-ha-failover`'s `TestChunkedSwitchFailover`, and `bench:policy-cutover`'s
+`TestChunkedCutoverBench`, run with `DASH_BENCH=1`: 20 000 and 100 000 open keys, each chunk at
+most 1 s, the cut at most 20 s); `TestInhibitSourcesUpgradeOldBinary` and
+`TestChunkedSwitchOldLeaderOldBinary` (`make itest-old-binary`).

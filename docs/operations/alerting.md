@@ -753,6 +753,38 @@ once every outbox event up to the boundary is folded and no group due before it 
 - No leader, or a schema-16 leader during a roll: see
   [upgrading to schema 17](#upgrading-to-schema-17).
 
+### A policy switch is frozen
+
+Over 2 000 open alerts a policy switch runs as a **chunked cut** (#635): the organisation's
+notifications pause while it runs (its events wait in the outbox, nothing is decided; its
+heartbeat still runs), normally for seconds (`bench:policy-cutover`: 100 000 open alerts in under
+20 s). The switch is planned first, from one snapshot, into `cut_plan`; the chunks apply the plan.
+
+- `dash_alerting_policy_cut_frozen_seconds` above a minute, or
+  `dash_alerting_policy_cutover_chunks_total` not rising, or `dispatch_stalled` firing (a frozen
+  organisation stamps no flush progress): a chunk keeps failing. The leader logs
+  `alerting_dispatch_failed` with `stage=cutover`; fix the cause (a database error or timeout,
+  usually) and the next pass resumes from the last committed chunk.
+- The cut is durable: `SELECT cut_target, cut_b, cut_eb, cut_cursor, cut_planned FROM
+  dispatch_state WHERE org_id = …` shows it (the target version, its boundary, the last event
+  folded before it, the last alert key placed, whether its plan is written whole). A new leader
+  replans a cut not yet planned and resumes a planned one at its cursor, with the same boundary
+  and plan; never clear it by hand while a leader runs. Each flush reads the row, so the freeze
+  holds whatever a leader remembers.
+- A previous-release leader (during a roll) cannot write an organisation in a cut (its writes fail
+  with P0001 `…in a chunked policy switch`): finish the roll and the upgraded leader completes it.
+- Events folded late by the freeze are decided as of their deadlines, so nothing is lost; the
+  notifications go out when the cut completes.
+
+### Inhibition
+
+Inhibition rules (#635) are part of the policy. A muted target shows in the delivery log as an
+`inhibited` decision row (`notification_deliveries`, attempt 0) naming the rule. Its sources are
+read from `inhibit_sources`, which the leader keeps per episode; the daily retention deletes
+versions that ended before the oldest deadline still to decide. A database restored from an older
+backup or a schema-38 leader that ran in between may leave sources missing: the upgraded leader
+backfills them once per organisation (`alerting_inhibit_sources_backfilled` in its log).
+
 ### The `GroupWait` contract
 
 A group's first notification waits `GroupWait` (10 s) from the moment its first firing became
@@ -1435,6 +1467,33 @@ stays open:
 SELECT pid, state, xact_start, left(query, 120) AS query FROM pg_stat_activity
 WHERE datname = current_database() AND xact_start < now() - interval '10 seconds' ORDER BY xact_start;
 ```
+
+## Upgrading to schema 39
+
+Migration 39 (#635) adds three tables (`rule_routes`, `inhibit_sources`, `cut_plan`),
+nullable or constant-default columns, three stamp triggers and the sources guard, and replaces the
+dispatch guard,
+under a 5 s lock timeout; nothing is rewritten. **Upgrade to schema 38 everywhere first**: a
+schema-37 binary refuses a schema-39 database. Run `pulsus-dash migrate` with the new binary, then
+roll the replicas.
+
+- A schema-38 replica serves normally (`TestInhibitSourcesUpgradeOldBinary`,
+  `TestChunkedSwitchOldLeaderOldBinary`, `make itest-old-binary`). Its leader keeps dispatching,
+  except for an organisation in the middle of a chunked switch (its writes are refused until the
+  upgraded leader completes the switch).
+- **Save inhibition rules only once every replica runs schema 39**: a schema-38 leader cannot load
+  a policy with `inhibitRules` and stops dispatching that organisation until an upgraded leader
+  takes over.
+- The upgraded leader's first ingest per organisation backfills the inhibition sources of the
+  episodes the previous release folded (once; logged as `alerting_inhibit_sources_backfilled`).
+  From then on a schema-38 leader cannot fold that organisation's events or end or clean its
+  episodes (P0001 `…inhibition sources are tracked`, logged as a failed ingest or flush; its
+  transaction rolls back and nothing is lost): its notifications wait for an upgraded leader, so
+  finish the roll promptly once an upgraded leader has run. Organisations the upgraded leader
+  never routed run normally under the schema-38 leader (`TestSourcesGuardOldLeaderOldBinary`).
+- The row triggers stamp a rule version's `effective_at` and a deletion's time after the rule
+  row's lock, whichever binary writes, so a previous-release API replica's rule saves are ordered
+  correctly too.
 
 ## Upgrading to schema 38
 

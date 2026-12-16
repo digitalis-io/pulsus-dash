@@ -47,12 +47,16 @@ const (
 	// RepeatInterval + 24 h; at most pruneBatch rows per organisation and table.
 	keepEvents = 7 * 24 * time.Hour
 	keepNflog  = 24 * time.Hour
-	pruneBatch = 10000
+	// keepRuleRoutes is how long a rule_routes row of a deleted rule or a gone route is kept (#635).
+	keepRuleRoutes = 30 * 24 * time.Hour
+	pruneBatch     = 10000
 	// grouperHardCap bounds how long a consumed transition event waits above the incident
 	// grouper's cursor (#678 §4.4): past it the grouper is marked failed and the event is pruned.
 	grouperHardCap = keepEvents + 7*24*time.Hour
 	// defaultJobLifetime is a delivery job's lifetime when Options.JobLifetime is 0.
 	defaultJobLifetime = 24 * time.Hour
+	// cutChunkKeys is the most open alert keys one switch transaction places (#635 §4.4).
+	cutChunkKeys = 2000
 	// progressEvery is how often an organisation's completed flush passes are stamped (#577: the
 	// watchdog's dispatch_stalled reads the stamp).
 	progressEvery = 10 * time.Second
@@ -79,6 +83,11 @@ type cut struct {
 	b  time.Time
 	eb int64
 	p  int64
+	// chunked is a durable cut (#635 §4.4): the organisation is frozen (no ingest, no flush) until
+	// it completes; chunks counts the chunks this term committed.
+	chunked bool
+	planned bool
+	chunks  int
 }
 
 // Options configure a Dispatcher.
@@ -133,6 +142,9 @@ type Dispatcher struct {
 	// with the normal fenced deadline instead of the cap. Cleared by a flush that commits.
 	stallTries map[groupRef]int
 	pruneBatch int // the retention allowance per organisation and table (itests lower it)
+	// cutChunk is the most open alert keys one switch transaction places (#635 §4.4): a switch
+	// over more is a chunked cut (cutChunkKeys; itests raise it to force the atomic switch).
+	cutChunk int
 	// cuts are the organisations' pending switches (§4.1), for this term only: a new term assigns
 	// its own B. pendingSince is when the term first saw each organisation's head ahead.
 	cuts         map[core.OrgID]*cut
@@ -213,6 +225,10 @@ const (
 	hookSwitchCommitted                      // after a switch committed
 	hookPolicyRead                           // inside an ingest transaction, after the policy state was read
 	hookBeforeEnqueue                        // inside an ingest transaction, after the heartbeat's clock read, before its enqueue
+	hookInhibitLocked                        // inside a flush transaction, after the sources' rule rows were locked FOR SHARE (#635)
+	hookChunkBeforeCommit                    // inside a chunk transaction of a chunked switch, after its writes; reason: the chunk number (#635)
+	hookChunkCommitted                       // after a chunk of a chunked switch committed; reason: the chunk number (#635)
+	hookPlanStep                             // a chunked cut's steps (#635 A1-3): before its recording ("begin") and after it committed ("recorded"); after the partial-plan cleanup ("cleaned"), the plan's snapshot read ("snapshot") and each plan batch ("batch")
 )
 
 // hooks are itest hooks; nil in production. An error from at inside a transaction rolls it back.
@@ -259,7 +275,7 @@ func New(o Options) (*Dispatcher, error) {
 	}
 	d := &Dispatcher{o: o, log: logger, m: m, noReceiver: map[core.OrgID]time.Time{}, batch: map[core.OrgID]int{}, stalled: map[groupRef]bool{},
 		stallCursor: map[core.OrgID][32]byte{}, stallTries: map[groupRef]int{},
-		pruneBatch: pruneBatch, cuts: map[core.OrgID]*cut{}, pendingSince: map[core.OrgID]time.Time{}, cache: policy.NewCache(),
+		pruneBatch: pruneBatch, cutChunk: cutChunkKeys, cuts: map[core.OrgID]*cut{}, pendingSince: map[core.OrgID]time.Time{}, cache: policy.NewCache(),
 		termStamped: map[core.OrgID]bool{}, stampedAt: map[core.OrgID]time.Time{}, hb: core.NewHeartbeatBudget(o.DeliveryPoll),
 		holdFrom: map[core.OrgID]time.Time{}, views: map[core.OrgID]passView{}, ownerOrgs: map[core.OrgID]bool{}}
 	if o.Owners != nil {
@@ -355,10 +371,18 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 		if d.cuts[org] == nil {
 			continue
 		}
+		chunked := d.cuts[org].chunked
 		drop, err := d.trySwitch(ctx, w, org)
 		if err != nil {
 			if fatal(ctx, err) {
 				return d.stop(err)
+			}
+			if chunked || d.cuts[org] == nil {
+				// A chunked cut's failure: its durable row is resumed next pass (or term); the
+				// organisation stays frozen meanwhile.
+				d.failed("cutover", org, err)
+				delete(d.cuts, org)
+				continue
 			}
 			// A failed switch (its commit may even have landed) is handled as the stall: B, E_B and
 			// the target are dropped, the normal pass runs under the durable routed version, and the
@@ -546,8 +570,15 @@ func (d *Dispatcher) stampProgress(ctx context.Context, w writer, order []core.O
 		if at, ok := d.stampedAt[org]; ok && time.Since(at) < progressEvery {
 			continue
 		}
+		frozen := false
 		err := w.Write(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
 			if err := tx.MarkDispatcher(ctx); err != nil { // dispatch_state is guarded (#575)
+				return err
+			}
+			// An unfinished chunked cut stamps no progress (#635 A1-4): its organisation flushes
+			// nothing, so dispatch_stalled fires when the cut is stuck.
+			var err error
+			if frozen, err = tx.CutFrozen(ctx); err != nil || frozen {
 				return err
 			}
 			return tx.StampFlushProgress(ctx, token)
@@ -559,7 +590,9 @@ func (d *Dispatcher) stampProgress(ctx context.Context, w writer, order []core.O
 			d.failed("stamp", org, err)
 			continue
 		}
-		d.stampedAt[org] = time.Now()
+		if !frozen {
+			d.stampedAt[org] = time.Now()
+		}
 	}
 	return nil
 }
@@ -604,25 +637,44 @@ func (d *Dispatcher) through(org core.OrgID) int64 {
 	return noLimit
 }
 
-// before bounds the organisation's deadlines: B while a cut is pending.
+// before bounds the organisation's deadlines: B while a cut is pending; none at all while a
+// chunked cut runs (the organisation is frozen, #635 §4.4).
 func (d *Dispatcher) before(org core.OrgID) time.Time {
 	if c := d.cuts[org]; c != nil {
+		if c.chunked {
+			return time.Time{}
+		}
 		return c.b
 	}
 	return farFuture
 }
 
-// planCut reads the organisation's routed version and head in the ingest transaction, in the
+// assignCut reads the organisation's routed version and head in the ingest transaction, in the
 // organisation's own turn (§4.1 step 1): a head ahead without a cut gets one, B the leader's clock
 // and E_B the newest event id; a head no longer ahead (switched, by this term or another) ends
 // the cut. An organisation without a policy costs this one read.
-func (d *Dispatcher) planCut(ctx context.Context, tx *store.OrgTx, org core.OrgID) error {
+func (d *Dispatcher) assignCut(ctx context.Context, tx *store.OrgTx, org core.OrgID) error {
 	routed, head, err := tx.OrgPolicyState(ctx)
 	if err != nil {
 		return err
 	}
 	if err := d.hooks.call(ctx, hookPolicyRead, org.String()); err != nil {
 		return err
+	}
+	// A durable chunked cut (#635 §4.4), this term's or an earlier one's: resumed with its stored B,
+	// E_B and target.
+	dc, err := tx.DispatchCut(ctx)
+	if err != nil {
+		return err
+	}
+	if dc.Active {
+		if c := d.cuts[org]; c == nil || !c.chunked || c.p != dc.Target || !c.b.Equal(dc.B) {
+			d.cuts[org] = &cut{b: dc.B, eb: dc.EB, p: dc.Target, chunked: true, planned: dc.Planned}
+		}
+		if _, ok := d.pendingSince[org]; !ok {
+			d.pendingSince[org] = time.Now()
+		}
+		return nil
 	}
 	if head <= routed {
 		delete(d.cuts, org)
@@ -766,6 +818,27 @@ func (d *Dispatcher) Prune(ctx context.Context, now time.Time) (PruneCounts, err
 				return err
 			}
 			total.RouteFallbacks += fb
+			// The inhibition sources ended before the floor F, which no undecided or future
+			// deadline reaches (#635 §4.1), and the rule routes of rules deleted more than 30 days
+			// ago or of routes in neither the routed nor the head version unseen for 30 days (§4.3).
+			floor, err := tx.SourcesFloor(ctx, now)
+			if err != nil {
+				return err
+			}
+			sources, err := tx.PruneInhibitSources(ctx, floor, d.pruneBatch)
+			if err != nil {
+				return err
+			}
+			total.Sources += sources
+			keep, err := d.liveRouteIDs(ctx, tx, org)
+			if err != nil {
+				return err
+			}
+			rr, err := tx.PruneRuleRoutes(ctx, keep, now.Add(-keepRuleRoutes), d.pruneBatch)
+			if err != nil {
+				return err
+			}
+			total.RuleRoutes += rr
 			// Settled pause spans are kept for 2 × RepeatInterval, and while a group of the rule is
 			// still due before the span settled (#616).
 			n, err := tx.PrunePauseSpans(ctx, 2*repeat)
@@ -787,4 +860,21 @@ func (d *Dispatcher) Prune(ctx context.Context, now time.Time) (PruneCounts, err
 		}
 	}
 	return total, nil
+}
+
+// liveRouteIDs are the node ids of the organisation's routed and head versions (#635 §4.3).
+func (d *Dispatcher) liveRouteIDs(ctx context.Context, tx *store.OrgTx, org core.OrgID) ([]string, error) {
+	routed, head, err := tx.OrgPolicyState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, v := range []int64{routed, head} {
+		c, err := policy.Load(ctx, tx, d.cache, org, v)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c.NodeIDs()...)
+	}
+	return out, nil
 }

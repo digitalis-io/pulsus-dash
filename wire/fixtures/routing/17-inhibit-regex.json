@@ -1,0 +1,140 @@
+{
+ "source": "captured",
+ "tree": {
+  "groupBy": [],
+  "groupWait": "10s",
+  "groupInterval": "5m",
+  "repeatInterval": "4h",
+  "routes": [
+   {
+    "name": "a",
+    "matchers": [
+     {
+      "name": "team",
+      "op": "=",
+      "value": "a"
+     }
+    ],
+    "continue": false,
+    "receiver": "cp-a",
+    "routes": []
+   }
+  ],
+  "inhibitRules": [
+   {
+    "name": "R2",
+    "sourceMatchers": [
+     {
+      "name": "alertname",
+      "op": "=",
+      "value": "NodeDown"
+     }
+    ],
+    "targetMatchers": [
+     {
+      "name": "severity",
+      "op": "=~",
+      "value": "warning|info"
+     }
+    ],
+    "equal": [
+     "node"
+    ]
+   }
+  ]
+ },
+ "cases": [
+  {
+   "labels": {
+    "node": "n1",
+    "severity": "info"
+   },
+   "active": [
+    {
+     "alertname": "NodeDown",
+     "node": "n1"
+    }
+   ],
+   "inhibitedBy": "R2",
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [],
+     "groupLabels": {},
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "node": "n1",
+    "severity": "page"
+   },
+   "active": [
+    {
+     "alertname": "NodeDown",
+     "node": "n1"
+    }
+   ],
+   "inhibitedBy": null,
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [],
+     "groupLabels": {},
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "node": "n1",
+    "severity": "info"
+   },
+   "active": [
+    {
+     "alertname": "NodeDownX",
+     "node": "n1"
+    }
+   ],
+   "inhibitedBy": null,
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [],
+     "groupLabels": {},
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "node": "n2",
+    "severity": "info"
+   },
+   "active": [
+    {
+     "alertname": "NodeDown",
+     "node": "n1"
+    }
+   ],
+   "inhibitedBy": null,
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [],
+     "groupLabels": {},
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  }
+ ]
+}
