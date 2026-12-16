@@ -1460,7 +1460,7 @@ Compose v2) for the bench.
 | Build | `-race -tags itest`, timeout 40 min | `-tags itest`, no `-race`, `GOMAXPROCS=8`, timeout 30 min |
 | Duration | about 10 minutes (the clusters run in parallel) | about 15 minutes |
 | Host | any; the bounds are dominated by the lease TTL | 16 logical CPUs recommended: the leader's 8 Ps, Postgres and the fake share the host |
-| Result | `--- PASS`, or the failed assertion | one `bench:leader-capacity` log line with every figure, `GOMAXPROCS`, the CPU count, the load average at the start and the end, and the leader's CPU seconds over the window |
+| Result | `--- PASS`, or the failed assertion | one `bench:leader-capacity` log line with every figure, the grouping figures `incidents-open` and `grouper-backlog` (#737), `GOMAXPROCS`, the CPU count, the load average at the start and the end, and the leader's CPU seconds over the window |
 | Cleanup | the children are killed when the test ends; the temporary directory is removed | the same, and `down -v` of the bench project on every exit |
 
 Both export `TMPDIR` and `GOTMPDIR` as `build/gate-tmp/<target>` (ignored, emptied before and
@@ -1470,8 +1470,11 @@ removed after the run), so `go test`, the test binary and its `serve` children k
 The bench fails at once with `bench:leader-capacity: reference prerequisites not met` under `-race`,
 with `GOMAXPROCS` other than 8 or without `DASH_BENCH_PULSUS_URL`, and with `bench setup: …` when a
 phase does not finish within its bound (the fake answering, the rules created in 5 min, the
-warm-up in 4 min, the takeover in 2 min): those are setup failures, not results. A budget miss
-fails with
+warm-up in 4 min, the takeover in 2 min): those are setup failures, not results. A warm-up that
+does not finish also reports the two grouping figures (#737): `incidents-open`, the open incidents
+(`SELECT count(*) FROM incidents WHERE status = 'open'`), and `grouper-backlog`, the outbox events
+after the grouper's cursor (`SELECT count(*) FROM alert_events e JOIN incident_grouper_state g USING
+(org_id) WHERE e.id > g.after_id`); the report line carries them too. A budget miss fails with
 
 ```
 bench:leader-capacity MISS: <figure> <value> > <budget>; report to the owner (ADR-0073 §12: sharding moves into M-UI4); do not tune

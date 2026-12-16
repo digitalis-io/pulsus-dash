@@ -2,7 +2,8 @@
 
 The evaluator runs the alert rules on the [alerting leader](alerting-leader.md). Every `serve`
 process keeps a warm cache of compiled rules. While a process leads, its work pass schedules each
-rule's due tick on a grid in Postgres time and hands the tick to a bounded worker pool. A worker
+rule's due tick on a grid in Postgres time and queues the tick for a bounded worker pool, which
+runs the queue between passes. A worker
 asks the `QuerySource` for the rule's answer and steps every instance through the
 [evaluator core](alert-core.md). The pass then commits finished rule ticks in fenced transactions:
 instance state, transitions, carries, outbox events, the rule's last evaluated tick, its
@@ -13,6 +14,8 @@ plans each rule's PromQL or LogQL query as a panel does and sends it in PulsusDB
 The tests use `evaltest.FakeSource`.
 
 Design: [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md) §3 to §7;
+[ADR-0084](../../designs/adr/0084-leader-liveness-is-scheduler-progress.md) (progress marks, `Step`,
+the term change);
 [T16](../../designs/technical/T16-alert-evaluator.md) §4.2, §4.3, T16-006, T16-007, T16-011,
 T16-029, T16-030 and T16-037, and §4.3's carries (#666); [T11](../../designs/technical/T11-postgres-schema.md) §4.6, §4.13.1,
 T11-008, T11-010 and T11-011; [ADR-0069](../../designs/adr/0069-alert-rules-own-their-queries-and-links.md)
@@ -21,7 +24,8 @@ T11-008, T11-010 and T11-011; [ADR-0069](../../designs/adr/0069-alert-rules-own-
 
 ## The pass
 
-The leader's candidate calls `Evaluator.Work` every 500 ms. A pass never waits for a query, a load
+The leader's candidate calls `Evaluator.Work` every 500 ms, and `Evaluator.Step` after each of
+the grouper, the dispatcher and the heartbeat provisioning. A pass never waits for a query, a load
 or a reload:
 
 | Step | What happens |
@@ -32,10 +36,46 @@ or a reload:
 | Snapshot | A rule that left the cache loses its term state (its rows stay). A rule in the cache without term state (new, or back) is dirty with a new generation. This runs before the commit, so a result whose rule left the cache meanwhile is discarded, never written |
 | Commit | Per organisation, in chunks of at most 200 rule ticks or 5,000 instance rows. A rule tick is never split, and no chunk starts later than 4 s into the pass |
 | Reloads | Dirty rules go to the reloaders: per organisation, one transaction reads the rules' `last_eval_at` and instances, with a 10 s deadline. A failed reload is logged as `alerting_reload_failed` and retried after 1, 2, 4 and then every 8 s. Only those rules wait |
-| Dispatch | Each rule that is not dirty and not running gets its due tick (below). Jobs go out in tick order while workers are free |
+| Dispatch | Each rule that is not dirty and not running gets its due tick (below). Jobs are queued in tick order, up to [the queue bound](#the-queue-737); a heartbeat tick's result is queued for the next commit at once |
+| Idle | A confirmed idle marks the leader's progress ([below](#progress-marks-and-step-737)) |
+| Publish (`Work` only) | The frontier ([below](#the-frontier-and-the-floor-694)) |
 
 A rule is dirty when it enters the cache, when it comes back after being left out, and after a
 failed commit. So no rule is ever evaluated from empty state while durable state exists.
+
+### Progress marks and `Step` (#737)
+
+The lease's liveness is the evaluator's progress
+([ADR-0084](../../designs/adr/0084-leader-liveness-is-scheduler-progress.md),
+[alerting leader](alerting-leader.md#liveness-the-evaluators-progress-737)). The evaluator calls
+`MarkProgress` on the term's writer once per committed chunk that moved an ordinary rule's mark,
+and once at the end of a `Work` or `Step` that confirms idle: the term is loaded; no commit failed
+and no queued tick was superseded in that call; every ordinary rule is loaded, not reloading, not
+held back by `retryAt` and its last commit not failed; and its due tick, if any, is queued or held
+by this term's guard, with no undone tick an interval old or older. A heartbeat commit never marks.
+
+`Step` is a pass without the publish: drain, snapshot, commit, reloads, dispatch and the idle mark,
+on the current term once loaded (else nothing). Only `Work` publishes `Progress` (#694): what a
+`Step` wrote is published by the next `Work`, and a tick a `Step` queued is after the last publish,
+so the frontier holds.
+
+### The queue (#737)
+
+A term queues up to 32 × `Workers` ticks (2,048 at the default 64): dispatched and not yet drained.
+The workers run the queue between passes, so throughput is `Workers` / query time (1,280 ticks/s at
+64 workers and 50 ms) rather than `Workers` per pass; the ticks over the bound wait for a later
+pass, oldest first. A job is bound to its term's token:
+
+| When | What happens |
+|---|---|
+| A worker takes a job whose tick is an interval old or older (now ≥ tick + interval), or finds it so after the pause read | The job is **superseded**: no query, nothing written; the rule's last tick stays, so the next dispatch runs its newest tick and records this one in the missed range (`notRun`, T16-037) |
+| The term ends while a job runs | Its result is cancelled and never written |
+| A result of another term's token | Never written |
+| The next term starts | `dropTerm` cancels the old term's context (every query context derives from it), closes its call gate (a query goroutine calls the source only through it) and clears its guard entries |
+
+So after a term change an old call that enters the source gets a cancelled context, an old query
+goroutine that had not reached the gate never calls the source, old results are discarded, and the
+guard's `FOR SHARE` lock serialises any old write against the takeover.
 
 **The heartbeat rule (#645).** Each refresh also reads `heartbeat_org_ids()` (a failed read keeps
 the previous snapshot) and adds one synthetic rule per organisation with a live heartbeat contact
@@ -128,8 +168,9 @@ returned, it is **abandoned**:
 - The rule stays out of dispatch until the call returns, and its ticks meanwhile are missed with
   reason `queryRunning`. `alerting_query_abandoned` is logged once per rule.
 - An abandoned call holds no worker and never delays another rule.
-- A process-wide guard allows at most one job and one query goroutine per rule. It holds over
-  every term and every cache change.
+- A guard allows at most one job and one query goroutine per rule and term. It is keyed by the
+  term's token and the rule (#737), so a call of an ended term that never returns does not keep its
+  rule from the next term; the count of abandoned calls is process-wide.
 
 **Wedged source.** More than 4 × `Workers` abandoned calls, over all rules (deleted and replaced
 ones included), wedge the evaluator for good. It logs `alerting_query_source_wedged` (`abandoned`,
@@ -358,7 +399,9 @@ Every other absent instance is kept and stepped (`noSeries`) on every tick, so a
 | The same batch committed twice | The mark does not move, so nothing more is written. The transition id and `idem_key` conflicts also cover partial re-runs |
 | Writes failing for 70 s | Each pass re-runs the newest due tick. At recovery the commit records that tick as late and the older ones as missed |
 | Guard fails | `core.ErrFenced`: the term steps down and uncommitted results are dropped |
-| Source hangs | The deadline turns it into an error (Error from the second, per policy) and the worker moves on. A call that ignores cancellation keeps only its rule out (missed, `queryRunning`). Above 4 × `Workers` abandoned calls the process abdicates and a standby leads |
+| Source hangs | The deadline turns it into an error (Error from the second, per policy) and the worker moves on. A call that ignores cancellation keeps only its rule out (missed, `queryRunning`) in its term. Above 4 × `Workers` abandoned calls the process abdicates and a standby leads |
+| More due ticks than the queue holds | The rest wait for a later pass; no idle is confirmed meanwhile, so if no chunk commits for 10 s the lease is lost (ADR-0084) |
+| A queued tick outlives its interval | Superseded: dropped unqueried, recorded as missed (`notRun`) at the rule's next commit |
 | Rule left out of the cache and back in the same term | Reloaded before dispatch: timers, state and flags carry on; the ticks it was out are missed (`notRun`) |
 | Missing partition leaf | The insert fails and the tick is retried (never silently lost). Maintenance keeps 3 months and 7 days ahead |
 | A version that changes only links, the title or annotations | The instances are kept (keyed by rule id): no transition (T16-030) |
@@ -382,6 +425,9 @@ Every other absent instance is kept and stepped (`noSeries`) on every tick, so a
 ## Limits
 
 - One process evaluates every rule. Sharding is ADR-0073 §12.
+- Capacity: 64 workers and the 32-tick-per-worker queue run up to `Workers` / query time ticks per
+  second (1,280 at 50 ms), against 333 per second at T16 §7's 20,000 rules on a 1-minute interval.
+  `bench:leader-capacity` measures the whole leader ([below](#the-leader-kill-chaos-gate-and-the-capacity-bench-591)).
 - Silences and maintenance windows are not built yet. The [pipeline watchdog](alert-watchdog.md)
   (#577) pages `rule_not_evaluating` when a rule's `last_eval_at` (or its creation or last resume)
   is more than 2 intervals old, whatever the cause. The tick
@@ -396,8 +442,8 @@ Every other absent instance is kept and stepped (`noSeries`) on every tick, so a
 
 | Path | Role |
 |---|---|
-| `internal/alerting/eval` | `Evaluator` (`Run`, `Work`, `Wedged`), the cache, the grid, the keys, the tick and the commit |
-| `internal/alerting/eval/evaltest` | `FakeSource`: scripted answers, delays, calls that hang with or without honouring the context, call counters |
+| `internal/alerting/eval` | `Evaluator` (`Run`, `Work`, `Step`, `Wedged`), the cache, the grid, the keys, the queue, the guard and the call gate, the tick, the commit and the progress marks; `Options.TestBeforeCall` and `TestBeforeSource` are test-only hooks (nil in production) |
+| `internal/alerting/eval/evaltest` | `FakeSource`: scripted answers, delays, calls that hang with or without honouring the context, call counters, `MaxInFlight` and `CallLog`; a call whose context already ended answers nothing |
 | `internal/store/alerteval.go`, `queries/alerteval.sql` | `RuleSpecsAt`, `RuleEvalMarks`, `Instances` (streamed), `WriteEvalBatch` (with `InsertCarries` and `RecordReplayHours`) |
 | `cmd/pulsus-dash` (`serve.go`) | builds the evaluator over the [alert query source](alert-query-source.md) on the gateway's PulsusDB client; `runEnv.QuerySource` replaces it in tests, and `runEnv.LeaderWork` replaces the evaluator; `runEnv.EvalOnCommit` and `runEnv.ProbeCall` are the bench's recorders ([below](#the-leader-kill-chaos-gate-and-the-capacity-bench-591)) |
 
@@ -421,6 +467,13 @@ The itests (`make itest`, PostgreSQL 15 and 16) are:
 - with the production source over a strict fake PulsusDB: `itest:rule-query-exec`,
   `itest:alerting-no-ingest` and `TestPanelRuleEqualsQueryRule`
   ([alert query source](alert-query-source.md#code-and-tests)).
+
+Progress and the queue (#737, `progress_test.go`): `TestProgressMarks`, `TestNoMarkOnCommitFailure`,
+`TestNoMarkWhenBlocked`, `TestSlowQueriesIdle`, `TestHeartbeatsDoNotMaskStall`,
+`TestStepDoesNotPublish`, `TestDispatchBeyondWorkers`, `TestQueueBound`,
+`TestQueuedTickSuperseded`, `TestTermChangeQueuedAndBlocked`, `TestNoCallAfterDropTerm`,
+`TestCancelledSourceAfterDropTerm`; the itest `TestCancelledSourceAfterDropTermPulsusDB` runs the
+last with the production source over a PulsusDB stand-in (no request).
 
 The frontier (#694): `TestProgressFrontier` and `TestDueTickFloor` (unit); `TestFrontierLifecycle`
 in `cmd/pulsus-dash` (a rule created, resumed, rescheduled, restored, or created after a recovery
@@ -495,7 +548,9 @@ waits for its full cache refresh and SIGTERMs A. The checks, each reported as
 | (i) | `failingSinceMs` in A's `members.stats`, every second; `alerting_probe_over_capacity` | never; none |
 | (j) | B's first commit after its acquisition; `alerting_load_failed` on B; missed ticks across the takeover | ≤ 10 s; none; 0 |
 
-It ends with one `bench:leader-capacity` log line holding every figure, `GOMAXPROCS`,
+It ends with one `bench:leader-capacity` log line holding every figure, the grouping figures
+`incidents-open` (open incidents) and `grouper-backlog` (outbox events after the grouper's cursor,
+#737; also on a warm-up miss), `GOMAXPROCS`,
 `runtime.NumCPU`, `/proc/loadavg` at the start and the end, and A's CPU seconds over the window
 (`/proc/<pid>/stat` utime + stime). The window analysis of (f) and (h) is two pure functions,
 `renewalGap` and `analyseProbes` (`cmd/pulsus-dash/bench_window_test.go`), unit-tested on
