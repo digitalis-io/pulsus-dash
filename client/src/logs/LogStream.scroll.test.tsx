@@ -389,6 +389,32 @@ describe('unit:log-scroll-input', () => {
     pager.dispose();
   });
 
+  it.each([
+    ['ctrl', { ctrl: true }],
+    ['sideways', { dx: 50 }],
+  ] as const)('a %s wheel stops a running fling and is left alone (T26-063)', (_, o) => {
+    const m = mount();
+    act(() => {
+      // Mid-list, so the fling has room.
+      m.handle().scrollToIndex(1_000);
+    });
+    pointer('pointerdown', 500);
+    for (let k = 1; k <= 10; k += 1) {
+      advance(10);
+      pointer('pointermove', 500 - 30 * k);
+    }
+    pointer('pointerup', 200);
+    frames(2);
+    const flinging = pos();
+    frames(1);
+    expect(pos(), 'the fling is running').not.toEqual(flinging);
+    expect(wheel(10, o)).toBe(false);
+    frames(1);
+    const held = pos();
+    frames(5);
+    expect(pos()).toEqual(held);
+  });
+
   it.each(['full', 'reduced'] as const)(
     'keys (%s motion): the viewport and a focused row',
     (motion) => {
