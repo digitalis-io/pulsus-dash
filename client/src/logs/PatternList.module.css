@@ -1,5 +1,5 @@
-/* The patterns list (T26-045 to T26-047, T26-049; #376 §4.3, §4.4): laid over the log list's
-   body; the card or panel is the surface, so no fill of its own. */
+/* The patterns list (T26-044 to T26-047, T26-049; #376 §4.3, §4.4; #377 §4.3): laid over the log
+   list's body; the card or panel is the surface, so no fill of its own. */
 
 .root {
   display: flex;
@@ -110,6 +110,12 @@
   opacity: var(--opacity-tag);
 }
 
+/* A badge that arrives while its row is shown fades in (T26-047, #377; opacity only; none under
+   reduced motion). */
+:global(:where(:root[data-motion='full'])) .badge[data-late] {
+  animation: patterns-in var(--motion-fast) var(--motion-easing-out);
+}
+
 /* The count (T26-045): end-aligned, en-GB grouping, tabular figures. */
 .count {
   overflow: hidden;
@@ -164,6 +170,35 @@
   margin: 0;
   padding: var(--space-2);
   color: var(--text-muted);
+}
+
+/* The loaded source's status strip (T26-049, #377): "Could not check the baseline." and Retry. */
+.status {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  min-height: var(--size-log-row);
+  margin: 0;
+  padding-inline: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+/* The Other footer (T26-044, #377): "1,234 lines in other patterns". */
+.other {
+  flex: none;
+  height: var(--size-log-row);
+  margin: 0;
+  padding-inline: var(--space-2);
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--size-log-row);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .srOnly {

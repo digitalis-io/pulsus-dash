@@ -2,8 +2,9 @@
  * The Patterns layer of `LogStream` (T26-040, T26-041; #376 §4.1, §4.2): laid over the log list's
  * body while Patterns is shown. Showing it asks the pager's `PatternCache` for the baseline (one call
  * per pager and baseline; a remount over the same pager, such as full screen, sends nothing), and
- * shows `PatternList`, a lazy chunk, with "Loading patterns…" until it loads. Nothing of the patterns
- * view is fetched or built until Patterns is first shown (T26-052).
+ * shows `PatternList`, a lazy chunk, with "Loading patterns…" until it loads; with a `pipeline`
+ * answer the list builds the pager's loaded source (#377) from the pager and the api passed on.
+ * Nothing of the patterns view is fetched or built until Patterns is first shown (T26-052).
  */
 import { lazy, Suspense, useCallback, useEffect, type JSX } from 'react';
 import type { Api } from '../api/Api';
@@ -38,7 +39,15 @@ export function PatternLayer({ pager, api, baseline, sort, fade }: PatternLayerP
       <Suspense
         fallback={<p className={cx(styles['patternLoading'])}>{t('logs.patterns.loading')}</p>}
       >
-        <PatternList state={entry} baseline={baseline} sort={sort} onRetry={onRetry} fade={fade} />
+        <PatternList
+          state={entry}
+          baseline={baseline}
+          sort={sort}
+          onRetry={onRetry}
+          fade={fade}
+          pager={pager}
+          api={api}
+        />
       </Suspense>
     </div>
   );

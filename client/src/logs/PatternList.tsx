@@ -1,16 +1,22 @@
 /**
- * The patterns list (T26-045 to T26-050; #376 §4.3, §4.4): the lazy chunk of Show › Patterns,
- * laid over the log list's body while the lists of lines stay mounted under it. A 24 px summary
- * line, then a named region (a tab stop) holding a list virtualised by `@tanstack/react-virtual`
- * over exact 24 px rows: the NEW badge (the word, with the hidden "absent from the baseline"), the
- * count in tabular figures, the 60-bin sparkline (an inline SVG, aria-hidden) and the template in
- * the monospace face with each `<_>` muted, as text nodes (T18-013). The list keeps its active
- * pattern (the row last focused) as a roving tab stop: after a sort or a new answer it is the one row
- * with tabindex 0 and is scrolled into view, without taking focus from the control that changed it,
- * so Tab back into the list lands on it (the first row when the pattern is gone). Before any row was
- * active, and while the active row is out of the viewport, the region is the tab stop and Enter on it
- * focuses the first visible row; ↑ and ↓ move by one row. A patterns answer is announced politely once (T08-018). Rows and the list's
- * height are placed through CSSOM (T08-023).
+ * The patterns list (T26-044 to T26-050; #376 §4.3, §4.4; #377 §4.3): the lazy chunk of Show ›
+ * Patterns, laid over the log list's body while the lists of lines stay mounted under it. A 24 px
+ * summary line, then a named region (a tab stop) holding a list virtualised by
+ * `@tanstack/react-virtual` over exact 24 px rows: the NEW badge (the word, with the hidden "absent
+ * from the baseline"), the count in tabular figures, the 60-bin sparkline (an inline SVG,
+ * aria-hidden) and the template in the monospace face with each `<_>` muted, as text nodes
+ * (T18-013). The list keeps its active pattern (the row last focused) as a roving tab stop: after a
+ * sort or a new answer it is the one row with tabindex 0 and is scrolled into view, without taking
+ * focus from the control that changed it, so Tab back into the list lands on it (the first row when
+ * the pattern is gone). Before any row was active, and while the active row is out of the viewport,
+ * the region is the tab stop and Enter on it focuses the first visible row; ↑ and ↓ move by one
+ * row. Rows and the list's height are placed through CSSOM (T08-023).
+ *
+ * A `patterns` answer is the server source: its rows, announced politely once (T08-018). A
+ * `pipeline` answer is the loaded source (`useLoadedPatterns`): the templates of the held rows,
+ * their statuses arriving in batches ("Checking the baseline…"), a status strip with Retry when a
+ * status call fails (no badges then), the Other footer past `PATTERN_MAX`, and a badge that arrives
+ * while its row is shown fades in (T26-047); one announcement per settle.
  */
 import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
 import {
@@ -22,15 +28,28 @@ import {
   type JSX,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
+import type { Api } from '../api/Api';
 import type { PatternBaseline, PatternRow, PatternsResult } from '../api/types';
 import { t } from '../i18n/t';
 import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
 import { size } from '../styles/tokens';
 import { useListAnnouncer } from '../widgets/lists/announce';
+import { LoadedPatterns, useLoadedPatterns } from './loadedPatterns';
+import type { LogPager } from './logPager';
 import type { PatternsState } from './patternCache';
 import type { PatternSort } from './patternMode';
-import { linesSuffix, newCount, rowText, sortPatterns, sparkPath, summaryText } from './patterns';
+import {
+  linesSuffix,
+  loadedSummaryText,
+  newCount,
+  otherText,
+  rowText,
+  sortPatterns,
+  sparkPath,
+  summaryText,
+  type ListRow,
+} from './patterns';
 import styles from './PatternList.module.css';
 
 export interface PatternListProps {
@@ -40,6 +59,10 @@ export interface PatternListProps {
   readonly onRetry: () => void;
   /** A user's switch to Patterns: the list fades in (full motion only). */
   readonly fade: boolean;
+  /** The pager whose held rows the loaded source templates (#377). */
+  readonly pager: LogPager;
+  /** The loaded source's status calls (#377). */
+  readonly api: Pick<Api, 'queryPatterns'>;
 }
 
 type ListResult = Extract<PatternsResult, { kind: 'patterns' }>;
@@ -72,8 +95,10 @@ function Template({ text }: { text: string }): JSX.Element {
   );
 }
 
-function Spark({ bins }: { bins: readonly number[] }): JSX.Element {
-  const path = useMemo(() => sparkPath(bins), [bins]);
+/** The sparkline; `version` re-draws the loaded source's live bins. */
+function Spark({ bins, version }: { bins: ArrayLike<number>; version: number }): JSX.Element {
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the loaded bins change in place
+  const path = useMemo(() => sparkPath(bins), [bins, version]);
   return (
     <svg
       className={cx(styles['spark'])}
@@ -102,14 +127,91 @@ function Spark({ bins }: { bins: readonly number[] }): JSX.Element {
   );
 }
 
-export default function PatternList(p: PatternListProps): JSX.Element {
-  const { state, baseline, sort, onRetry, fade } = p;
-  const result = state.phase === 'ready' ? state.result : null;
-  const list: ListResult | null = result?.kind === 'patterns' ? result : null;
-  const rows = useMemo(
-    () => (list === null ? NO_ROWS : sortPatterns(list.patterns, sort)),
-    [list, sort],
+/** The NEW badge (T26-047); `late` is read once at mount and kept for the badge's life. */
+function Badge({ late }: { late: boolean }): JSX.Element {
+  const [fades] = useState(late);
+  return (
+    <span className={cx(styles['badge'])} data-pattern-new="" data-late={fades ? '' : undefined}>
+      {t('logs.patterns.new')}
+      <span className={cx(styles['srOnly'])}>{`${t('logs.patterns.new.hidden')} `}</span>
+    </span>
   );
+}
+
+interface RowProps {
+  readonly r: ListRow;
+  readonly index: number;
+  readonly setSize: number;
+  readonly isNew: boolean;
+  readonly baseline: PatternBaseline;
+  readonly version: number;
+  readonly tabbable: boolean;
+  readonly onKey: (e: ReactKeyboardEvent<HTMLDivElement>, i: number) => void;
+  readonly onActive: (template: string) => void;
+}
+
+function PatternRowView(p: RowProps): JSX.Element {
+  const { r, index, isNew, baseline } = p;
+  // `sawPending`: the row was committed without a status for this baseline, so a badge that
+  // arrives now fades in (T26-047). Set after a render without the status, cleared after the
+  // render it arrives in and by another baseline. A commit-time memory the render reads on purpose:
+  // a change to it needs no render of its own.
+  const sawPending = useRef({ pending: false, baseline });
+  const pending = r.status === undefined;
+  // eslint-disable-next-line react-hooks/refs -- the last commit's memory, read once per render
+  const late = sawPending.current.pending && sawPending.current.baseline === baseline;
+  useLayoutEffect(() => {
+    sawPending.current = { pending, baseline };
+  });
+  // eslint-disable-next-line react-hooks/refs -- `late` is that memory, read at the badge's mount
+  const badge = isNew ? <Badge late={late} /> : null;
+  const sr = linesSuffix(r.total);
+  return (
+    // Focusable for ↑ and ↓ (a roving tab stop); no press action in L3 (T26-050).
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
+    <div
+      data-index={index}
+      data-pattern-row=""
+      className={cx(styles['row'])}
+      role="listitem"
+      aria-label={rowText(isNew ? r : { ...r, status: 'seen' })}
+      aria-posinset={index + 1}
+      aria-setsize={p.setSize}
+      title={r.template}
+      // A roving tab stop (T26-050).
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+      tabIndex={p.tabbable ? 0 : -1}
+      onKeyDown={(e) => {
+        p.onKey(e, index);
+      }}
+      onFocus={() => {
+        p.onActive(r.template);
+      }}
+    >
+      <span className={cx(styles['badgeSlot'])}>{badge}</span>
+      <span className={cx(styles['count'])}>
+        {COUNT.format(r.total)}
+        <span className={cx(styles['srOnly'])}>{`${sr} `}</span>
+      </span>
+      <Spark bins={r.bins} version={p.version} />
+      <Template text={r.template} />
+    </div>
+  );
+}
+
+interface RowsProps {
+  /** In the shown order. */
+  readonly rows: readonly ListRow[];
+  readonly sort: PatternSort;
+  /** Badges are shown (not with an empty baseline or a failed status call). */
+  readonly badges: boolean;
+  readonly busy: boolean;
+  readonly baseline: PatternBaseline;
+  readonly version: number;
+}
+
+/** The region and its virtualised list (T26-045, T26-048, T26-050). */
+function PatternRows({ rows, sort, badges, busy, baseline, version }: RowsProps): JSX.Element {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   /** The active pattern: the row last focused, kept across a sort or a new answer (T26-048,
@@ -125,7 +227,6 @@ export default function PatternList(p: PatternListProps): JSX.Element {
   const targetIndex = target === null ? -1 : rows.findIndex((r) => r.template === target);
   /** A row to focus once it is mounted (after ↑ or ↓ scrolled to it). */
   const pendingFocus = useRef<string | null>(null);
-  const { text: live, announce } = useListAnnouncer();
 
   // eslint-disable-next-line react-hooks/incompatible-library -- the build has no React Compiler; nothing memoises the virtualiser's functions
   const virtualizer = useVirtualizer({
@@ -196,18 +297,6 @@ export default function PatternList(p: PatternListProps): JSX.Element {
     el.focus();
   });
 
-  // One polite announcement per answer (T26-049, T08-018).
-  useEffect(() => {
-    if (list === null) return;
-    const n = list.patterns.length;
-    const k = COUNT.format(newCount(list));
-    announce(
-      n === 1
-        ? t('logs.patterns.announce.one', { k })
-        : t('logs.patterns.announce', { n: COUNT.format(n), k }),
-    );
-  }, [list, announce]);
-
   const onRegionKey = (e: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (e.key !== 'Enter' || e.target !== e.currentTarget) return;
     const top = e.currentTarget.getBoundingClientRect().top;
@@ -227,6 +316,73 @@ export default function PatternList(p: PatternListProps): JSX.Element {
     if (next !== i) focusIndex(next);
   };
 
+  return (
+    // A scrollable region is a tab stop (as the log list); Enter focuses its first visible row.
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
+    <div
+      ref={scrollerRef}
+      className={cx(styles['scroller'])}
+      data-log-scroller="patterns"
+      role="region"
+      aria-label={t('logs.patterns.region')}
+      tabIndex={targetInView ? -1 : 0}
+      onKeyDown={onRegionKey}
+    >
+      <div
+        ref={listRef}
+        className={cx(styles['list'])}
+        role="list"
+        aria-label={t('logs.patterns.region')}
+        aria-busy={busy ? 'true' : undefined}
+      >
+        {items.map((it) => {
+          const r = rows[it.index];
+          if (r === undefined) return null;
+          return (
+            <PatternRowView
+              key={r.template}
+              r={r}
+              index={it.index}
+              setSize={rows.length}
+              isNew={badges && r.status === 'new'}
+              baseline={baseline}
+              version={version}
+              tabbable={r.template === target}
+              onKey={onRowKey}
+              onActive={setActive}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** "n patterns, k new", or "1 pattern, k new". */
+function announcement(n: number, k: number): string {
+  const kk = COUNT.format(k);
+  return n === 1
+    ? t('logs.patterns.announce.one', { k: kk })
+    : t('logs.patterns.announce', { n: COUNT.format(n), k: kk });
+}
+
+/** The server source (#376): the route's rows, loading, and its failure with Retry. */
+function ServerPatternList(p: PatternListProps): JSX.Element {
+  const { state, baseline, sort, onRetry, fade } = p;
+  const result = state.phase === 'ready' ? state.result : null;
+  const list: ListResult | null = result?.kind === 'patterns' ? result : null;
+  const rows = useMemo(
+    () => (list === null ? NO_ROWS : sortPatterns(list.patterns, sort)),
+    [list, sort],
+  );
+  const { text: live, announce } = useListAnnouncer();
+
+  // One polite announcement per answer (T26-049, T08-018).
+  useEffect(() => {
+    if (list === null) return;
+    announce(announcement(list.patterns.length, newCount(list)));
+  }, [list, announce]);
+
   // An empty baseline shows no badge (T26-049): every status is `seen` then.
   const badges = list !== null && !list.baselineEmpty;
   const summary =
@@ -236,88 +392,6 @@ export default function PatternList(p: PatternListProps): JSX.Element {
         ? null
         : summaryText(list, baseline);
 
-  let body: JSX.Element;
-  if (state.phase === 'error') {
-    body = (
-      <div className={cx(styles['message'])} role="alert">
-        <span>{t('logs.patterns.failed')}</span>
-        <Button onPress={onRetry}>{t('logs.patterns.retry')}</Button>
-      </div>
-    );
-  } else if (result?.kind === 'pipeline') {
-    // The loaded source is #377's: an interim note.
-    body = <p className={cx(styles['message'])}>{t('logs.patterns.pipeline')}</p>;
-  } else {
-    const busy = state.phase === 'idle' || state.phase === 'loading';
-    body = (
-      // A scrollable region is a tab stop (as the log list); Enter focuses its first visible row.
-      // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
-      <div
-        ref={scrollerRef}
-        className={cx(styles['scroller'])}
-        data-log-scroller="patterns"
-        role="region"
-        aria-label={t('logs.patterns.region')}
-        tabIndex={targetInView ? -1 : 0}
-        onKeyDown={onRegionKey}
-      >
-        <div
-          ref={listRef}
-          className={cx(styles['list'])}
-          role="list"
-          aria-label={t('logs.patterns.region')}
-          aria-busy={busy ? 'true' : undefined}
-        >
-          {items.map((it) => {
-            const r = rows[it.index];
-            if (r === undefined) return null;
-            const isNew = badges && r.status === 'new';
-            const sr = linesSuffix(r.total);
-            return (
-              // Focusable for ↑ and ↓; no press action in L3 (T26-050).
-              // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
-              <div
-                key={r.template}
-                data-index={it.index}
-                data-pattern-row=""
-                className={cx(styles['row'])}
-                role="listitem"
-                aria-label={rowText(isNew ? r : { ...r, status: 'seen' })}
-                aria-posinset={it.index + 1}
-                aria-setsize={rows.length}
-                title={r.template}
-                tabIndex={r.template === target ? 0 : -1}
-                onKeyDown={(e) => {
-                  onRowKey(e, it.index);
-                }}
-                onFocus={() => {
-                  setActive(r.template);
-                }}
-              >
-                <span className={cx(styles['badgeSlot'])}>
-                  {isNew && (
-                    <span className={cx(styles['badge'])} data-pattern-new="">
-                      {t('logs.patterns.new')}
-                      <span className={cx(styles['srOnly'])}>
-                        {`${t('logs.patterns.new.hidden')} `}
-                      </span>
-                    </span>
-                  )}
-                </span>
-                <span className={cx(styles['count'])}>
-                  {COUNT.format(r.total)}
-                  <span className={cx(styles['srOnly'])}>{`${sr} `}</span>
-                </span>
-                <Spark bins={r.bins} />
-                <Template text={r.template} />
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className={cx(styles['root'])} data-log-patterns="" data-fade={fade ? '' : undefined}>
       {summary !== null && (
@@ -325,10 +399,103 @@ export default function PatternList(p: PatternListProps): JSX.Element {
           {summary}
         </p>
       )}
-      {body}
+      {state.phase === 'error' ? (
+        <div className={cx(styles['message'])} role="alert">
+          <span>{t('logs.patterns.failed')}</span>
+          <Button onPress={onRetry}>{t('logs.patterns.retry')}</Button>
+        </div>
+      ) : (
+        <PatternRows
+          rows={rows}
+          sort={sort}
+          badges={badges}
+          busy={state.phase === 'idle' || state.phase === 'loading'}
+          baseline={baseline}
+          version={0}
+        />
+      )}
       <span className={cx(styles['srOnly'])} aria-live="polite" data-log-patterns-live="">
         {live}
       </span>
     </div>
+  );
+}
+
+/** The loaded source (#377): the held rows' templates and their statuses. */
+function LoadedPatternList(p: PatternListProps): JSX.Element {
+  const { pager, api, baseline, sort, fade } = p;
+  const view = useLoadedPatterns(pager, baseline, api);
+  const { status, scanning } = view;
+  const rows = useMemo(() => sortPatterns(view.rows, sort), [view.rows, sort]);
+  const { text: live, announce } = useListAnnouncer();
+  const failed = status.phase === 'error';
+  // No badge with an empty baseline or after a failed status call (T26-049).
+  const badges = !failed && !status.baselineEmpty;
+  let k = 0;
+  if (badges) for (const r of view.rows) if (r.status === 'new') k += 1;
+  const n = view.rows.length;
+  const checking = !failed && status.pending > 0;
+  const summary = loadedSummaryText(
+    {
+      n,
+      k,
+      lines: view.lines,
+      unverified: status.unverified,
+      baselineEmpty: status.baselineEmpty,
+      checking,
+      scanning,
+    },
+    baseline,
+  );
+
+  // One polite announcement once the scan and the statuses settle (T26-049, T08-018).
+  const settled = !scanning && !checking;
+  useEffect(() => {
+    if (settled) announce(announcement(n, k));
+  }, [settled, n, k, announce]);
+
+  const onRetry = (): void => {
+    pager.patterns.loaded(() => new LoadedPatterns(pager))?.retry(baseline);
+  };
+
+  return (
+    <div className={cx(styles['root'])} data-log-patterns="" data-fade={fade ? '' : undefined}>
+      <p className={cx(styles['summary'])} data-pattern-summary="">
+        {summary}
+      </p>
+      {failed && (
+        <div className={cx(styles['status'])} role="alert" data-pattern-status="">
+          <span>{t('logs.patterns.checkFailed')}</span>
+          <Button variant="ghost" onPress={onRetry}>
+            {t('logs.patterns.retry')}
+          </Button>
+        </div>
+      )}
+      <PatternRows
+        rows={rows}
+        sort={sort}
+        badges={badges}
+        busy={scanning}
+        baseline={baseline}
+        version={view.version}
+      />
+      {view.other > 0 && (
+        <p className={cx(styles['other'])} data-pattern-other="">
+          {otherText(view.other)}
+        </p>
+      )}
+      <span className={cx(styles['srOnly'])} aria-live="polite" data-log-patterns-live="">
+        {live}
+      </span>
+    </div>
+  );
+}
+
+export default function PatternList(p: PatternListProps): JSX.Element {
+  const { state } = p;
+  return state.phase === 'ready' && state.result.kind === 'pipeline' ? (
+    <LoadedPatternList {...p} />
+  ) : (
+    <ServerPatternList {...p} />
   );
 }

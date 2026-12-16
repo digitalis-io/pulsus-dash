@@ -1260,8 +1260,13 @@ export const messages = {
   'logs.patterns.failed': 'Could not load patterns.',
   'logs.patterns.retry': 'Retry',
   'logs.patterns.approx': 'NEW compares templates with the baseline window; {n} not checked',
-  'logs.patterns.pipeline':
-    'Patterns are shown for a stream selector only, such as {app="checkout"}.',
+  // The loaded source (T26-044, T26-049, #377).
+  'logs.patterns.summary.loaded': 'from {n} loaded lines',
+  'logs.patterns.summary.loaded.one': 'from 1 loaded line',
+  'logs.patterns.checking': 'Checking the baseline…',
+  'logs.patterns.checkFailed': 'Could not check the baseline.',
+  'logs.patterns.other': '{n} lines in other patterns',
+  'logs.patterns.other.one': '1 line in other patterns',
   'logs.patterns.announce': '{n} patterns, {k} new',
   'logs.patterns.announce.one': '1 pattern, {k} new',
   'logs.patterns.summary.count': '{n} patterns',
