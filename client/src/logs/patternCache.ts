@@ -3,8 +3,10 @@
  * baseline, kept with the pager (`LogPager.patterns`), so leaving Patterns, another baseline, or a
  * remount of the stream (full screen) sends nothing again. At most one call per baseline, so at
  * most three per pager; each is bounded by `withTimeout` and aborted by `dispose()` (the pager's),
- * after which every answer is ignored. Every change bumps `version` and calls the listeners. Main
- * thread; no decode and no rendering here.
+ * after which every answer is ignored. Every change bumps `version` and calls the listeners. It
+ * also keeps the pager's loaded source (`loaded`, #377: made by the lazy `PatternList` chunk the
+ * first time Patterns shows a `pipeline` answer) and disposes it with itself. Main thread; no
+ * decode and no rendering here.
  */
 import { useSyncExternalStore } from 'react';
 import type { Api } from '../api/Api';
@@ -32,6 +34,7 @@ export class PatternCache {
   private readonly entries = new Map<PatternBaseline, PatternsState>();
   private readonly flights = new Map<PatternBaseline, AbortController>();
   private readonly listeners = new Set<() => void>();
+  private loadedSource: { dispose(): void } | null = null;
   private disposed = false;
   private v = 0;
 
@@ -39,14 +42,20 @@ export class PatternCache {
     this.input = input;
   }
 
-  /** Stub (#377 tests first): made on every call. */
+  /**
+   * The pager's loaded source (#377): made by `make` on the first call and kept until `dispose()`,
+   * which disposes it; null once disposed.
+   */
   loaded<T extends { dispose(): void }>(make: () => T): T | null {
-    return make();
+    if (this.disposed) return null;
+    if (this.loadedSource === null) this.loadedSource = make();
+    // The one object `make` returned: every caller passes the same kind.
+    return this.loadedSource as T;
   }
 
-  /** Stub (#377 tests first). */
+  /** The loaded source if it was made, else null. */
   peekLoaded(): { dispose(): void } | null {
-    return null;
+    return this.loadedSource;
   }
 
   /** +1 on every change. */
@@ -82,11 +91,13 @@ export class PatternCache {
     };
   };
 
-  /** Aborts every call in flight; later answers change nothing; listeners are dropped. */
+  /** Aborts every call in flight and disposes the loaded source; later answers change nothing;
+   *  listeners are dropped. */
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
     this.listeners.clear();
+    this.loadedSource?.dispose();
     for (const c of this.flights.values()) c.abort();
     this.flights.clear();
   }
@@ -94,16 +105,7 @@ export class PatternCache {
   private send(api: Pick<Api, 'queryPatterns'>, b: PatternBaseline): void {
     const controller = new AbortController();
     const i = this.input;
-    const req: PatternsRequest = {
-      query: i.query,
-      fromMs: i.fromMs,
-      toMs: i.toMs,
-      baseline: b,
-      ...(i.timeoutMs === undefined ? {} : { timeoutMs: i.timeoutMs }),
-      // No variables, no member (a board panel's pager holds `{}`).
-      ...(i.vars === undefined || Object.keys(i.vars).length === 0 ? {} : { vars: i.vars }),
-      ...(i.filters === undefined || i.filters.length === 0 ? {} : { filters: i.filters }),
-    };
+    const req = patternsRequest(i, b);
     this.flights.set(b, controller);
     this.entries.set(b, LOADING);
     this.changed();
@@ -131,6 +133,28 @@ export class PatternCache {
     this.v += 1;
     for (const l of [...this.listeners]) l();
   }
+}
+
+/**
+ * The patterns body of a pager's input (T26-041): its query, window, timeout, variables and filters
+ * (none of the empty ones) and the baseline; with `templates`, the loaded source's statuses (#377).
+ */
+export function patternsRequest(
+  i: LogPagerInput,
+  b: PatternBaseline,
+  templates?: readonly string[],
+): PatternsRequest {
+  return {
+    query: i.query,
+    fromMs: i.fromMs,
+    toMs: i.toMs,
+    baseline: b,
+    ...(templates === undefined ? {} : { templates }),
+    ...(i.timeoutMs === undefined ? {} : { timeoutMs: i.timeoutMs }),
+    // No variables, no member (a board panel's pager holds `{}`).
+    ...(i.vars === undefined || Object.keys(i.vars).length === 0 ? {} : { vars: i.vars }),
+    ...(i.filters === undefined || i.filters.length === 0 ? {} : { filters: i.filters }),
+  };
 }
 
 const NO_SUBSCRIBE = (): (() => void) => () => undefined;
