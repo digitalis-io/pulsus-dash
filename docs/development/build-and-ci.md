@@ -67,7 +67,7 @@ when `GITHUB_ACTIONS` is `true`. No script prints environment values.
 | `check-bundle-modules.ts [--cache <dir>] <outDir>…` | no findings | findings | a build's `modules.json` is missing or unreadable | `forbidden-module` | `scripts/__fixtures__/bundle-modules/` |
 | `pack-assets.ts --gen-key DIR` / `--in DIST --out OUT --key KEY` | packed / key pair written | — | `pack: <reason>` | — | `pack-assets.test.ts` (a symlink, a missing `--in`) |
 | `keyboard-coverage.ts <dir> <project>` | covered | findings | a part file unreadable, not JSON, `version` ≠ 1 or of another project; arguments missing | `keyboard-part-missing`, `keyboard-part-duplicate`, `keyboard-empty`, `keyboard-uncovered`, `keyboard-unvisited`, `keyboard-skip-unbacked`, `keyboard-skip-unused` | `keyboard-coverage.test.ts`; `keyboard-coverage-reporter.test.ts` with `scripts/fixtures/kbd-reporter/` |
-| `e2e-complete.ts <listed.json> <project> <shard.json>...` | complete | findings | a report unreadable or not JSON; no listed test for the project; no shard report | `e2e-test-missing`, `e2e-test-duplicate`, `e2e-test-not-run`, `e2e-test-skipped`, `e2e-test-failed`, `e2e-skip-unused`, `e2e-test-unexpected` | `e2e-complete.test.ts` with `scripts/__fixtures__/e2e-complete/firefox-log-stream.json` (a real Firefox report) |
+| `e2e-complete.ts <listed.json> <project> <shard.json>...` | complete | findings | a report unreadable or not JSON; no listed test for the project; no shard report | `e2e-test-missing`, `e2e-test-duplicate`, `e2e-test-not-run`, `e2e-test-skipped`, `e2e-test-failed`, `e2e-skip-unused`, `e2e-test-unexpected` | `e2e-complete.test.ts` with `scripts/__fixtures__/e2e-complete/firefox-perf-log-page-load.json` (a Firefox report of the allowed skip, in the shape of a real one) |
 
 ### Keyboard coverage and e2e completeness
 
@@ -543,19 +543,24 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
   `window.__logStreamBenchConfig` with `page.addInitScript` before the page loads, waits for
   `[data-prefilled="true"]` and drives `window.__logStreamBench`
   ([Log stream](../client/logs.md#the-harness-and-its-gates)).
-- **`e2e:log-stream`** (`e2e/log-stream.spec.ts`, Chromium, Firefox and WebKit; E6 Chromium only,
-  PRF-020, VIZ-034): "at rest" is no `scroll` event for 300 ms. E1 the top row keeps its ordinal and
-  offset (within 1 px) across far-end eviction, fixed and wrapped rows; E2 the same across three
-  re-slices of a 2 000-row slice, wheel 400 px per step; E3 the last of 10⁶ held rows (`End`) is
-  inside the scroller; E4 wrapping keeps the top row, a 400-character line wrapped to 40–2 000 px;
-  E5 a wrapped 20 000-character slice stays within 8 × 10⁶ px with rows of at most 2 000 px and does
-  not re-slice or write `scrollTop` for 2 s at rest; E7a and E7b (viewport pinned to 1 440 × 900,
-  40 000-character lines estimated one row each, and a precondition that every mounted line wraps
-  past 100 lines) rows taller than estimated are re-sliced back within `maxPx` at rest
-  (`reslices.extent`) and within `hardPx` while 80 wheel events of 2 000 px run (`reslices.hard`
-  while scrolling; the list height sampled each frame stays ≤ `hardPx` + 120 000 px); E6 a CDP touch
-  gesture makes no `scrollTop` write while it runs, and the top row is kept at each re-slice.
-- **`e2e:log-filter`** (`e2e/log-stream.spec.ts`, Chromium, Firefox and WebKit, #288, PRF-020): Filter
+- **`e2e:log-stream`** (`e2e/log-stream.spec.ts`, Chromium only by owner policy, Firefox and WebKit
+  deferred to #462; PRF-020, VIZ-034; from #379 the list's own position): "at rest" is no change of
+  a list's `data-log-index` or `data-log-offset` for 300 ms. E1 the top row keeps its ordinal and
+  offset (within 1 px) across far-end eviction, fixed and wrapped rows, and the viewport's
+  `scrollTop` stays 0; E3 one `End` brings the last of 10⁶ held rows inside the viewport while the
+  tail page lands, with no retry; E4 wrapping keeps the top row, a 400-character line wrapped to
+  40–2 400 px; E5 `End` on 30 000 wrapped 20 000-character lines shows row 30 000, every row at most
+  2 400 px, and the position does not change for 2 s at rest; E7 (viewport pinned to 1 440 × 900,
+  40 000-character lines estimated one row each) every mounted line wraps past 100 lines, its row is
+  at most 2 400 px and the line scrolls inside it, at rest and after wheeling.
+- **`e2e:log-fling`** (`e2e/log-fling.spec.ts`, Chromium only by owner policy, #462; #379, VIZ-034,
+  T26-060 to T26-066): four CDP mouse-wheel gestures of −30 000 px at 6 000 px/s from ordinals
+  199 000 to 799 000 travel 29 400–30 600 px with 0 stalls (`frames()`); the thumb and the minimap
+  strip dragged first to last in 3 s; nested scrollers first; keys from a row; a wheel at the list's
+  end chaining to the board and the page; CDP touch drags 1:1 with no jump and a fling ≥ 500 ms;
+  tall measured rows never moving the top row ([Log stream: the harness and its
+  gates](../client/logs.md#the-harness-and-its-gates)).
+- **`e2e:log-filter`** (`e2e/log-stream.spec.ts`, Chromium only from #379, #288, PRF-020): Filter
   lines over 10⁶ held lines lists the 111 matches with the count `111 of 1,000,000` and the polite
   announcement; the longest frame gap while it scans stays under 250 ms (annotation `longest frame
   gap (ms)`, one frame on Chromium); clearing restores the same top row; Esc clears with focus kept
@@ -573,15 +578,23 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
   - **Trace.** Categories `devtools.timeline`, `disabled-by-default-devtools.timeline`,
     `blink.user_timing`, `cc`, `benchmark`, `input`, `input.scrolling`. `scripts/longTasks.ts` with
     `marks: {start: 'bench:start', end: 'bench:end'}` counts the tasks between the two marks (a task
-    after the last input counts); `scripts/eventLatency.ts` reads every scroll-update `EventLatency`
-    (`GESTURE_SCROLL_UPDATE`, `FIRST_GESTURE_SCROLL_UPDATE`, `INERTIAL_GESTURE_SCROLL_UPDATE`), from
-    the input's OS timestamp to the presentation of the frame that shows it: the PRF-003 proxy
+    after the last input counts); `scripts/eventLatency.ts` reads every `EventLatency` of the list's
+    input (`LIST_INPUT_TYPES`: `MOUSE_WHEEL`, since from #379 the list handles its wheels on the
+    main thread, and the scroll updates `GESTURE_SCROLL_UPDATE`, `FIRST_GESTURE_SCROLL_UPDATE`,
+    `INERTIAL_GESTURE_SCROLL_UPDATE`; the control scroller keeps the scroll updates), from the
+    input's OS timestamp to the presentation of the frame that shows it: the PRF-003 proxy
     (photons are not observable; on the lab the error is at most one refresh plus the panel's
     response time; headless CI presents through a software compositor, an earlier point, so CI
-    values are a lower bound and are reported only).
+    values are a lower bound and are reported only). Beside it, **input to rAF** (labelled "proxy: no
+    raster or present") is always reported: for each wheel event the list applied, its `timeStamp`
+    to the start of the loop frame that applied it (the harness's `frames()`), `samples`, `medianMs`
+    and `p99Ms`.
   - **Always (blocking in CI's `e2e` Chromium `rest` shard):** 10⁶ held, the crossing made a request,
     `endOrd − firstOrd` 10⁶ and `firstOrd` ≥ 1 000 after it, at least one `wheel` or `scroll`
-    dispatch, `ciOver` 0, at least 50 latencies.
+    dispatch, `ciOver` 0, at least 50 presentation samples, else at least 50 input-to-rAF samples (the
+    source is recorded as `latencySource`). Without presentation samples PRF-003 and PRF-004 are a
+    `warning` ("no presentation samples"), and under `LOG_BENCH_GATE=enforce` they fail as
+    unverified.
   - **`LOG_BENCH_GATE=enforce`** (the reference lab and the local D13 proofs), unrounded against
     `vsyncMs`: fling median interval ≤ `vsyncMs` at ≥ 60 Hz (PRF-001), every crossing interval up to
     2 frames after the landing ≤ 2 × `vsyncMs` (PRF-020), `EventLatency` median ≤ `vsyncMs` and p99
@@ -589,12 +602,13 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
     each breach is a `warning` annotation. If the lab misses PRF-001 at 10⁶ lines, PRF-020 returns
     to M-UI2 (roadmap Table 2.1b, D6) and #69 meets it.
   - Report: `test-results/bench-log-scroll.json` (`held`, `vsyncMs`, `control`, `fling`,
-    `crossing`, `eventLatency`, `longTasks`, `ciOver`, `worstMs`, `windowMs`, `mode`).
+    `crossing`, `eventLatency`, `inputToRaf`, `latencySource`, `longTasks`, `ciOver`, `worstMs`,
+    `windowMs`, `mode`).
   - **Minimap and Prettify JSON (#370, T26-011).** A second test opens the harness on its
     `log-json` lines (JSON, logfmt and plain in turn) with `minimap` and `prettify` on, so every
     third row is printed and measured; phases 0, 1 and 3 as above (10⁶ held, calibrate at row
     500 000, the same fling), with the same always checks (inputs, `ciOver` 0, at least 50
-    latencies) and lab criteria (fling median, `EventLatency` median and p99, no task over 16 ms).
+    presentation or input-to-rAF samples) and lab criteria (fling median, `EventLatency` median and p99, no task over 16 ms).
     Report: `test-results/bench-log-scroll-pretty.json`.
 - **`bench:log-page-load`** (`e2e/perf-log-page-load.spec.ts`, Chromium only (it skips itself in
   the other engines), http BFF and the fake, PRF-005, PRF-020, #66 Part C): the main-thread cost of

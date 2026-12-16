@@ -1,8 +1,8 @@
 # Log stream: buffer, pager and `LogStream`
 
 The client side of a LogQL log query's lines (issue #66 Part B): `src/logs/` holds the in-memory
-log buffer, the cursor pager over `Api.queryLogs`, the virtualised list `LogStream` with its
-severity gutter, wrap and order controls, the Filter lines field (#288), the minimap of error
+log buffer, the cursor pager over `Api.queryLogs`, the list `LogStream` with its own scroll
+position (#379, T26 part L4), its severity gutter, wrap and order controls, the Filter lines field (#288), the minimap of error
 density with Previous error and Next error and the Display menu (#368, T26 part L1), the line tree
 (#369), Prettify JSON (#370), dedupe (#372), context lines (#373), the patterns view (#376) and its patterns of loaded lines (#377), and the hooks a page mounts it with. Explore › Logs
 (#66 Part C, [Explore: the Logs page](explore.md#logs-page)) mounts it in its **Log lines** card;
@@ -56,10 +56,12 @@ return pager === null ? null : (
 - `useLogPagerState(pager)` is `useSyncExternalStore(pager.subscribe, pager.getState)`.
 - `LogStream` renders nothing for a metric result (`phase: 'series'`); the caller draws
   `state.series`. The caller sizes the root (`height: 100%` inside a sized box).
-- The handle (`ref`) has `scrollToOrd(ord)`: clamped to the held range, re-slices around `ord` and
-  aligns it to the top; and `scrollToIndex(i)`: row `i` of the **shown list** to the top, which is
-  `scrollToOrd(firstOrd + i)` on the unfiltered list and the derived list's own `scrollToIndex`
-  while a stage (Filter lines, context lines, dedupe) is active.
+- The handle (`ref`) has `scrollToOrd(ord)`: clamped to the held range, row `ord` at the top;
+  `scrollToIndex(i)`: row `i` of the **shown list** to the top, which is `scrollToOrd(firstOrd + i)`
+  on the unfiltered list and the derived list's own `scrollToIndex` while a stage (Filter lines,
+  context lines, dedupe) is active; and (#379) `scrollBy(dy)` and `position()` on the shown list.
+  `onFrame` receives each frame of the shown list's loop ([Position and
+  input](#position-and-input-379)).
 - `minimap` (default `true`) shows the minimap column; `onMinimapChange` adds the **Minimap** item
   to the Display menu. `prettify` (default `false`) prints JSON lines ([Prettify
   JSON](#prettify-json-370)); `onPrettifyChange` adds the **Prettify JSON** item. An absent handler
@@ -126,52 +128,58 @@ nanosecond and the data does not change (the documented limit of #65).
 
 ## `LogStream` (`logs/LogStream.tsx`)
 
-A DOM list (ADR-0007: no charting library; ADR-0014 §2: main thread) virtualised by
-`@tanstack/react-virtual` over a **slice** of the buffer.
+A DOM list (ADR-0007: no charting library; ADR-0014 §2: main thread) over every held row, with
+its own scroll position (#379, [T26](../../designs/technical/T26-log-panel.md) part L4). There is no
+slice and no native vertical scrolling: the list moves itself, a frame at a time.
 
-### Slice and anchoring (`logs/slice.ts`)
+### Position and input (#379)
 
 | Topic | Rule |
 |---|---|
-| Bounds | `DEFAULT_VIEW`: at most `cap` 200 000 rows (plus `margin` 20 000 while scrolling) and `maxPx` 8 × 10⁶ px at rest, `hardPx` 12 × 10⁶ px always, so the virtualiser holds at most ~220 000 offsets and the list stays below Firefox's element height limit (about 17.9 × 10⁶ px) |
-| Growth | after each change, the slice end grows towards the buffer end (`growSlice`): to `start + cap + margin` while scrolling, to `start + cap` at rest |
-| At rest | no wheel or touch scrolling (the virtualiser's `isScrolling`, 150 ms after the last scroll) and no touch down (listened for on whichever scroller is mounted, also one mounted after a metric result; a scroller removed during a touch ends it). Only then the slice moves, when the viewport comes within `marginOf` (at most a quarter of the slice) of a slice edge, the slice holds ordinals no longer held, is over `cap`, or its measured extent is over `maxPx` |
-| Re-slice | the anchor (the first row at the top and `scrollTop` minus its start: `anchorOf`), the slice around it (`sliceAround`: rows added below and above alternately within `cap` and `maxPx`), and after the commit `scrollTop` = the anchor row's start + its offset (`restoreOffset`). A re-slice that would change nothing writes nothing, so a still viewport never re-slices twice. With wrap, the anchor is re-applied while rows measure, for at most 10 frames, stopping at once on a wheel, touch, key or pointer press |
-| While scrolling | nothing writes `scrollTop`, so no write lands in a wheel or touch fling; rows evicted meanwhile show as empty placeholders of their last known height (measured, or the estimate made while the row was held) until the next re-slice, so nothing below them moves. The one exception is a measured extent over `hardPx` (rows measured taller than estimated), re-sliced at once |
-| After a write | a `scrollTop` write is seen by the virtualiser only with its scroll event; until then no re-slice, load or protection is decided from its rows, and the anchor's rows (one viewport from the anchor ± `OVERSCAN`) are what the buffer protects |
-| New pager, wrap change, `scrollToOrd` | a new pager starts at its first row (`scrollTop` 0); a wrap change and `scrollToOrd` re-slice with the anchor of what is shown, or of the ordinal asked for |
+| Position | `{index, offset}` (`logs/viewport.ts`, T26-060): the row at the viewport's top and the px of it above the top, over the list's own **index space**: the head sentinel at 0 while earlier rows can load (`!atStart`), the held rows, then the tail sentinel at `length` (the derived list: its rows, then the footer). It is the only scroll state; `data-log-index` and `data-log-offset` on the viewport (`[data-log-scroller]`) show it. Each list has its own (#288: the unfiltered list keeps its position under the derived list) |
+| Moves | `movePos(p, dy, heights, vp)` moves by px and clamps between `{0, 0}` and `endPos` (the sentinel's bottom on the viewport's bottom, T26-066); with `uniformPx` (no wrap, no Prettify JSON, no open row, no head sentinel or gap rows) a move and the end are O(1) at 10⁶ rows, else the walk is over the rows passed. `fractionOf` and `posAtFraction` map the position to the **row fraction** `(index + offset / height) / length` the minimap and the scrollbar use, so unknown heights never move the thumb |
+| Layout | `layoutRows(p, vp, heights)` (T26-061): `OVERSCAN` 10 rows above the top row, every visible row and 10 below the last visible one; `tops[k]` from row `first`'s top and `above`, the px of rows `[first, index)`. `useLogWindow` (`logs/useLogWindow.ts`) holds the position and the window `[first, end)`; React renders only when the window changes, into a **pool** of `⌈vp / 24⌉ + 2 × OVERSCAN + 2` row elements keyed by slot (`index mod pool`). Each row's `top` is written through CSSOM where it changed, and the row layer (`[data-log-layer]`) gets one `transform: translateY(−above − offset)` (T08-023): a move within the window writes the transform only |
+| Measurement | rows marked `data-log-measure` (every row with wrap; a printed JSON row with Prettify JSON) are observed by one shared `ResizeObserver` per list into `measuredPx` (by ordinal), which replaces the estimate in every walk. A slot showing another row is observed again, so its first notification measures it. A change lays the list out again in the next loop frame: rows from the changed one down get their new `top`, and a change above the top row moves `above` with it, so the top row's screen y holds (the offset moves only if the top row shrinks below it). A wrap, Prettify JSON or column change drops every measurement; opening or closing a row drops its own. Without `ResizeObserver` rows keep their estimates |
+| DOM | the viewport is `overflow-x: auto; overflow-y: hidden` with `touch-action: pan-x pinch-zoom` and `overscroll-behavior-x: contain`; the list (`[data-log-rows]`, `role=list`) is `height: 100%; overflow-y: clip`, so nothing has a vertical scroll range (the viewport's `scrollTop` stays 0); unwrapped lines still scroll sideways natively. A wrapped line, a printed line over 100 lines and an open tree are **nested scrollers** (`data-log-nested`), with no `overscroll-behavior` |
+| Loop | `useLogScroll` (`logs/useLogScroll.ts`, T26-062, T26-063): wheel px, a glide's ease-out step, momentum, a touch drag and a held selection are summed into one move per animation frame; the loop runs only while something is pending. An end clamps: a frame whose move falls short of its input ends the glide and the momentum and drops the pending px, at the head and the tail alike, and nothing restarts it (T26-066). Each frame reports a `FrameSample` (`t`, `input`, `moved`, `clamped`, the `timeStamp` of each wheel event applied) to `onFrame` |
+| Wheel | a non-passive listener on the viewport. A nested scroller under the pointer that can scroll that way takes the whole event (natively); the list takes the next one once it is at its boundary, and no event is split. `ctrlKey` (pinch zoom) and a dominant `deltaX` are left alone. Pixels: mode 0 as is, lines × 24, pages × (viewport − 24). The event is `preventDefault`ed only when the list can move that way, or within the 300 ms latch (`LATCH_MS`: the list moved, and the previous wheel came, under 300 ms ago); otherwise it chains natively to the board or the page. A prevented event over 72 px (a mouse notch) glides over `motion.fast` with ease-out, extending a running glide; a smaller one, or any under reduced motion, moves in the next frame. A wheel stops momentum |
+| Touch and pen | a primary touch or pen press stops motion and captures the pointer; each move goes to the nested scroller under the press while it can scroll that way, else to the list 1:1. On release the velocity over the last 100 ms continues as momentum `v₀ · e^(−t / 325 ms)` (`Momentum`), stopping below 0.02 px/ms, at an end (the nested scroller's boundary for its momentum) or on any press, wheel or key; it is kept under reduced motion (the platform's response, not added motion). A cancelled pointer has no momentum. A mouse press on a row (a text selection) held above or below the viewport moves the list by up to 40 rows a second, in proportion to the distance up to 96 px |
+| Keys | on the viewport or a focused row (not from an editable target or a nested control): ↑ ↓ on the viewport move 24 px (a row keeps its own focus move, then the row is kept in view); Page Up, Page Down, Space and Shift+Space glide by the viewport less 24 px; Home and End glide to the first row and the end, and from more than two viewports away jump to one viewport short first. A key stops momentum. From a focused row, when the glide ends (at once under reduced motion) focus goes, without scrolling, to the first row (Home), the last (End), else the first fully visible row (T26-064). Space on a row with an Inspector host inspects it and does not page (T25-005) |
+| Scrollbar | with the minimap on, its strip and box are the scrollbar (press and drag jump, T26-003). With it off, `LogScrollbar` (`logs/LogScrollbar.tsx`, T26-065): a 12 px column (`size.log-scrollbar`) at the inline end with a 6 px track (`size.log-scrollbar-track`, `segment-track`, 3 px corners) and a thumb (`segment-thumb`, a 1 px `border-control` edge, 3 px corners) `clamp(track × visible / n, 24, track)` px high (`size.log-scrollbar-thumb-min`) at `fraction / fractionEnd` of the free track. A thumb drag seeks the row fraction at most once a frame; a press on the track pages towards the pointer; any press stops motion. The column is `aria-hidden` (the keys are the accessible form); forced colours: the thumb `CanvasText`, the track outlined |
+| Anchoring | the anchor is the position itself (T26-067): eviction at the head or a head page shifts `index` by the rows that went before it (`shiftForEviction`), so the top row keeps its ordinal and offset and nothing on screen moves; motion keeps running. A tail page while a fling or a glide runs extends the list under it and the motion carries on. A wrap or Prettify JSON change keeps the index (so the top row's ordinal), with no re-apply loop. `scrollToOrd(ord)` and `scrollToIndex(i)` set `{i, 0}`, clamped; a new pager starts at `{0, 0}` |
+| Handle | `LogStreamHandle`: `scrollToOrd`, `scrollToIndex`, `scrollBy(dy)` (at once) and `position()` (`{index, offset, ord}`; the head sentinel stands for the row before the first held one); `onFrame` receives each `FrameSample`. `DerivedLogListHandle` adds `scrollBy`, `scrollToFraction`, `pageBy`, `stop` and `position`; its `onView(v, topOrd)` reports each move |
 
 ### Loading near the ends
 
-After each change the view protects the shown rows (± `OVERSCAN` 10) from eviction, and requests
-the next page when the tail sentinel is in the slice and the last visible row is within
-`prefetchRows` of the buffer end, or the page before the head when the head sentinel is in the
-slice and the first visible row is within `prefetchRows` of the buffer start. `prefetchRows` is a
-prop, `PREFETCH_ROWS` 2 000 by default (Explore › Logs); a board log panel passes
-`PANEL_PREFETCH_ROWS` 50 (plan #67), so a board of log panels loads one page each and the next only
-for the panel a reader scrolls (`unit:log-stream-prefetch`). The reader's last scroll
-direction gates the two ends. It comes from the change of `scrollTop` in each scroll event that no
-programmatic write made (LogStream's restore writes and the virtualiser's measurement corrections
-are recorded and skipped), so a scrollbar drag counts; and from wheel, key (arrow, Page, Home, End,
-Space) and touch input, which also count at an edge, where nothing scrolls. `scrollToOrd` counts as
-a move towards the ordinal. The direction is state, so a change runs the load decision even
-without a scroll event. The tail loads unless the reader last moved up; the head (an evicted page)
-loads only after the reader moved up. Without this, a buffer narrower than both prefetch zones (a
-small cap, or very long lines filling the text cap) would load a page at one end, evict the other end's page, and load it back, without end.
+After each window change of the unfiltered list, with `a` and `b` the first and last visible
+ordinals, the list protects `[a − 10, b + 11)` from eviction and requests the next page when the
+last visible row is within `prefetchRows` of the buffer end and the reader did not last move up,
+or the page before the head when earlier rows can load, the first visible row is within
+`prefetchRows` of the buffer start and the reader last moved up. `prefetchRows` is a prop,
+`PREFETCH_ROWS` 2 000 by default (Explore › Logs); a board log panel passes `PANEL_PREFETCH_ROWS`
+50 (plan #67), so a board of log panels loads one page each and the next only for the panel a
+reader scrolls (`unit:log-stream-prefetch`). The reader's direction is the sign of each change of
+the top row's ordinal (an eviction's shift keeps the ordinal, so it is no move), and of wheel and
+key input (arrow, Page, Home, End), which also counts at an end where nothing moves; `scrollToOrd`
+counts as a move towards its ordinal. It is state, so a change runs the load decision even when
+nothing moves. Gating the two ends this way keeps a buffer narrower than both prefetch zones from
+loading a page at one end, evicting the other end's page and loading it back, without end. An
+empty buffer shows the tail sentinel at `{0, 0}`. While the derived list or Patterns lies over it,
+the unfiltered list neither loads nor protects, and its input is off.
 
 ### Rows
 
 | Topic | Rule |
 |---|---|
-| Height | without wrap or Prettify JSON every row is `size.log-row` (24 px since #282 Part 2a) and never measured, so the extent is exact (an open row's tree adds an exact height, [Line tree](#line-tree-369)); with wrap rows are measured (border box, at least one line), estimated by `wrapLines` at `perLine` = ⌊line width / (`font.size.sm` × `font.advance.mono`)⌋ columns (line width: the first mounted line, before any the scroller − 240 px). An estimate is kept (`logs/estimates.ts`) while its row is held or in the slice, so an evicted row in the slice keeps its height as a placeholder, and dropped after, so the cache is bounded by the buffer and the slice however far the reader pages. A wrapped line shows at most 100 lines (2 400 px) and scrolls inside its row beyond that |
+| Height | without wrap or Prettify JSON every row is `size.log-row` (24 px since #282 Part 2a) and never measured (an open row's tree adds an exact height, [Line tree](#line-tree-369)); with wrap rows are measured (border box, at least one line), estimated by `wrapLines` at `perLine` = ⌊line width / (`font.size.sm` × `font.advance.mono`)⌋ columns (line width: the first mounted line, before any the viewport − 240 px). An estimate is kept (`logs/estimates.ts`) while its row is held and dropped after, so the cache is bounded by the buffer however far the reader pages. A wrapped line shows at most 100 lines (2 400 px) and scrolls inside its row beyond that |
 | Gutter | the level tag (#282 Part 2a; `[data-log-glyph]`, `aria-hidden`): the three-letter glyph (`CRT ERR WRN INF DBG TRC UNK`) in 11 px semibold mono `text`, 16 px high (`size.log-tag`, 4 px above and below in the 24 px row), three glyphs plus 8 px wide, 3 px corners, on a tint of the level's colour (`--level-<level>`, default `--level-unknown`) at `opacity.tag` through the [tint pattern](visual-design.md#the-tint-pattern-part-2a); then the level name for screen readers (VIZ-067: never colour alone). In forced colours the tag has a `CanvasText` border and no tint; the glyph still names the level (T08-019). After the gutter every row has the 24 px disclosure slot of the [line tree](#line-tree-369) |
 | Row | 4 px inline padding; an inspectable row's hover is `surface-hover` with 4 px corners; the selected row is unchanged. The scroller has no border, corners or fill of its own: the card or the panel is the surface (its focus ring is kept) |
 | Timestamp | `formatLogTime(ms, tz)`: `2026-01-01 00:58:20.000` in the browser's zone (`useTimeZone()`), milliseconds truncated from the nanosecond timestamp |
 | Line | a text node in JetBrains Mono (`--font-mono`); never parsed as HTML |
-| Placement | each row's `translateY` and the list's height are set through CSSOM in layout effects (T08-023) |
+| Placement | each row's `top` and the row layer's `translateY` are set through CSSOM ([Position and input](#position-and-input-379), T08-023) |
 | Selection (T25-006) | `logRowMatch(row, selection, loaded)`: a row whose stream is among the page selection's keys (if any) and whose time is in its `[fromMs, toMs)` (if any) is `data-selected`, with the `selection` background, a 2 px `focus` bar and the hidden word "selected"; when the selection is relevant to this stream (a key among the buffer's streams, `LogBuffer.hasStream`, or an interval with no keys) the other rows are `data-muted` and show their line in `text-muted`. A selection whose keys are all foreign changes nothing |
-| Inspect (T25-005) | rows are `tabIndex=-1` with or without an Inspector host (T26-008): Enter on the scroller focuses the first visible row, ↑ and ↓ move by one mounted row, → and ← open and close a structured row's tree; when the focused row unmounts, focus goes to the scroller. With `onInspect` (from `useChartInspect`): a row click inspects it (not while a text selection is anchored in the row, and never from the disclosure or the tree), and Enter or Space on a focused row inspects. The target carries the row's stream labels, level, exact `tsNs`, line, structured metadata and parsed fields (`LogRow.metadata`, `LogRow.parsed`) |
-| Screen readers | the scroller is a named `region` and a tab stop; the list is a named `list`; each row is a `listitem` with `aria-posinset` (ordinal + 1) and `aria-setsize` (the total once known, else −1). The arrow, Page, Home and End keys scroll natively |
+| Inspect (T25-005) | rows are `tabIndex=-1` with or without an Inspector host (T26-008): Enter on the viewport focuses the first visible row, ↑ and ↓ move by one row (focus without scrolling, then the row is kept in view), → and ← open and close a structured row's tree; when the focused row's slot shows another row (or it unmounts), focus goes to the viewport. With `onInspect` (from `useChartInspect`): a row click inspects it (not while a text selection is anchored in the row, and never from the disclosure or the tree), and Enter or Space on a focused row inspects. The target carries the row's stream labels, level, exact `tsNs`, line, structured metadata and parsed fields (`LogRow.metadata`, `LogRow.parsed`) |
+| Screen readers | the viewport is a named `region` and a tab stop; the list is a named `list`; each row is a `listitem` with `aria-posinset` (ordinal + 1) and `aria-setsize` (the total once known, else −1); only pooled rows are in the tree (T26-068). The arrow, Page, Space, Home and End keys move the list as native scrolling did ([Position and input](#position-and-input-379)) |
 
 ### Sentinels
 
@@ -197,10 +205,10 @@ request shapes are unchanged, so a board panel's filter never edits the panel's 
 | Match | `lineMatcher(text)` (`logs/lineFilter.ts`): a literal substring that ignores case (a `RegExp` with `i` over the escaped text; `includes` when the text has no cased character). The empty text is no filter. At most `FILTER_MAX_LENGTH` 200 characters |
 | Index | `LineFilterIndex`: the matching ordinals, ascending (page order, so the order control applies), over a scanned range it keeps inside the held range. `step(buffer, rows)` drops the matches of evicted pages, scans an appended page (tail) and a re-fetched page (head), at most `rows` rows a step, through `LogBuffer.forEachLine` (no row objects). A text that contains the previous one (ignoring case) refines at most `REFINE_MAX` 50 000 previous matches instead of scanning again |
 | Scan | `useLineFilter(pager, state, text)` steps the index in a layout effect (the first slice is painted with the keystroke), then in `setTimeout` tasks of at most `SLICE_MS` 4 ms, `STEP_ROWS` 4 096 rows a step, and renders progress at most every `PUBLISH_MS` 100 ms. Every pager change steps it again. Over 10⁶ held lines the longest frame gap measured while it scans is one frame (`e2e:log-filter`, Chromium) |
-| List | the matches show in the derived list (`DerivedLogList`, [the shown list](#the-shown-list-and-the-derived-list-372)), a second virtualised list laid over the unfiltered one (`position: absolute`), which stays mounted with `inert` and `visibility: hidden`, so its slice and `scrollTop` survive and clearing shows the same top row. While hidden it neither loads, protects nor re-slices. The derived list fades in over `motion.fast` (opacity only, none under reduced motion) and starts at the top for each new text |
-| Bounds | at most `DERIVED_ROWS` 100 000 rows, and with wrap or Prettify JSON at most `DERIVED_PX` 8 × 10⁶ px of estimates (`LogBuffer.lineRowsAt`, no row objects); the footer then says "Showing the first N matches. Narrow the filter to see the rest." |
+| List | the matches show in the derived list (`DerivedLogList`, [the shown list](#the-shown-list-and-the-derived-list-372)), a second list with its own position laid over the unfiltered one (`position: absolute`), which stays mounted with `inert` and `visibility: hidden`, so its position survives and clearing shows the same top row. While hidden it neither loads nor protects, and its input is off. The derived list fades in over `motion.fast` (opacity only, none under reduced motion) and starts at the top for each new text |
+| Bounds | at most `DERIVED_ROWS` 10⁶ rows (#379: every held line can match); past it the footer says "Showing the first 1,000,000 matches. Narrow the filter to see the rest." |
 | Footer | the last row: "Filtering…" while the scan runs, the cap note, or "No loaded lines match “…”", then the tail sentinel (Load more lines, Loading more lines…, Retry, Run again, End of results). The filtered list loads only when asked: Load more lines appends the next page, which is scanned in turn and may evict head pages as in the unfiltered list |
-| Rows | the same content as the unfiltered list (`logs/logRow.tsx`: tag or hidden level, timestamp, saved row labels (#298), line, selection match and mute, Inspector target); `aria-posinset` is the position among the matches, `aria-setsize` the match count once the scan is done and not capped, else −1. ↑/↓ move between mounted matches; Enter or Space inspects; Enter on the region focuses the first visible match |
+| Rows | the same content as the unfiltered list (`logs/logRow.tsx`: tag or hidden level, timestamp, saved row labels (#298), line, selection match and mute, Inspector target); `aria-posinset` is the position among the matches, `aria-setsize` the match count once the scan is done and not capped, else −1. ↑/↓ move between matches (kept in view); Enter or Space inspects; Enter on the region focuses the first visible match |
 | Count | `12 of 3,400` (matches of held lines, `en-GB` grouping) at the field's end in `font.size.xs` tabular figures, italic while scanning; `aria-hidden`, since a polite live region (`useListAnnouncer`, T08-018: one write per 2 s, latest wins) announces "12 of 3,400 loaded lines match" or "No loaded lines match" once the scan is done |
 | Keys | Esc in a non-empty field clears it and keeps focus (and sets Context lines back to None, #373); in an empty field it does nothing (the field is not marked `data-escape-ladder`, so the page's Esc ladder skips it, T25-007). The clear button (×, 20 px, fades in with text) is a tab stop while there is text (react-aria leaves it out of the order; every control is keyboard-operable, IA-015); Enter or Space on it clears and returns focus to the input. The keyboard script (L33) types, clears with the button and with Esc |
 | State | the text is the list's own state: kept across runs of the same list (order change, Run again), not in the URL and not saved; a board panel's full screen is another list with its own filter |
@@ -217,9 +225,9 @@ then dedupe's groups when Dedupe is not Off. Each stage hands the next a `ShownS
 
 | Topic | Rule |
 |---|---|
-| Bound | `DERIVED_ROWS` 100 000 shown rows (`logs/derived.ts`; was `FILTER_ROWS`), and `DERIVED_PX` with wrap or Prettify JSON. Past it the footer says "Showing the first 100,000 rows." and, without a filter, "Turn dedupe off to see the rest." (Filter lines alone keeps #288's note; with context lines the rows are not all matches, so it says "Showing the first 100,000 rows."). Load more lines still appends and every stage scans it |
+| Bound | `DERIVED_ROWS` 10⁶ shown rows (`logs/derived.ts`; was `FILTER_ROWS`; 100 000 with a pixel bound before #379). Past it the footer says "Showing the first 1,000,000 rows." and, without a filter, "Turn dedupe off to see the rest." (Filter lines alone keeps #288's note; with context lines the rows are not all matches, so it says "Showing the first 1,000,000 rows."). Load more lines still appends and every stage scans it |
 | Footer | `derivedNotes`: while a stage scans "Filtering…" or "Deduplicating…"; once done "1,234 duplicate lines hidden" (none when 0), then the cap note or Filter lines' no-match note (`[data-log-derived-note]`), then the tail sentinel |
-| Stage change | turning dedupe on, or changing Context lines, keeps the top row's ordinal when it is still shown (the row, or the group that holds it: `ShownSequence.holds(i, ord)`, a run of ordinals over the held rows and the group's input rows over a filtered or context sequence, whose ordinals need not be contiguous; the list waits for the scan of the new input to reach it, and a reader's scroll ends the wait), else starts at the top; clearing the filter returns to the top row the filter was typed over, on whichever list then shows (the derived list while dedupe is on, else the unfiltered list, also when dedupe changed while filtering); turning it off with no filter puts the unfiltered list on the derived list's top row. A new filter text starts at the top (#288) |
+| Stage change | turning dedupe on, or changing Context lines, keeps the top row's ordinal when it is still shown (the row, or the group that holds it: `ShownSequence.holds(i, ord)`, a run of ordinals over the held rows and the group's input rows over a filtered or context sequence, whose ordinals need not be contiguous; the list waits for the scan of the new input to reach it, and a reader's wheel, touch, key or press ends the wait), else starts at the top; clearing the filter returns to the top row the filter was typed over, on whichever list then shows (the derived list while dedupe is on, else the unfiltered list, also when dedupe changed while filtering); turning it off with no filter puts the unfiltered list on the derived list's top row. A new filter text starts at the top (#288) |
 | Rows | as the unfiltered list's; a row standing for a group shows the group's first row (its Inspector target, T25-005). `aria-setsize` counts shown rows, and the list is `aria-busy` while a stage scans. Hooks: `[data-log-derived]` on the scroller, `[data-log-filtered]` while Filter lines is set |
 | Minimap | the strip and Previous/Next error map the derived list's shown rows (`sequenceSource(buffer, seq, n)`, T26-026): a row represents its group's lines; one pass makes prefix sums of the lines and errors, so a redraw reads them and never every row. An error group stands for all its lines (a group never mixes levels), so its bar is full and "Error 1 of 2 loaded lines" counts lines |
 
@@ -268,8 +276,8 @@ then a 24 px column (`size.log-minimap`) at the inline end: **Previous error** a
 | Bars | `barLength(d, dmax, 12)`: 0 for `d = 0`, else `max(2, round(12 × d / dmax))` px from the track's inline start, `dmax` the strip's densest bin: one error never vanishes, the densest band is the longest bar. Length, not colour, carries density (VIZ-067) |
 | Look | the track is 12 px (`size.log-minimap-track`), centred, `segment-track` fill, 3 px corners (`radius.tag`), clipping the canvas; the viewport box under the bars is `segment-thumb` with a 1 px `border-control` edge and 3 px corners, at least 4 px high (`size.log-minimap-box-min`, `boxOf`); bars are the canvas's CSS colour, `level-error` in the current theme. Forced colours: bars `CanvasText`, the box edge `Highlight`, the track outlined in `CanvasText` |
 | Redraw (T26-011) | one `requestAnimationFrame` per change of the shown list (a page in or out, a published filter step, the listed match count), the strip's size (a `ResizeObserver`), the theme (`data-theme`) or forced colours, never on scroll. The canvas records `data-draw-ms` and `data-draws` (the gates read them). No 2D context: no strip, the buttons stay |
-| Box | placed through CSSOM (`translateY` and height, T08-023) by the handle's `place(top, visible)`, which each list calls from its own commit with its first visible row and visible count: scrolling moves only the box. The column is memoised and re-renders only when the shown list changes |
-| Press | a primary press on the strip outside the box jumps so the row under the pointer (`rowAtY`) is centred (`top = row − ⌊visible / 2⌋`); a press on the box keeps the pointer's row offset in it. While the pointer is held (pointer capture), moves are coalesced to one jump per animation frame; release (or a move without buttons) ends the drag. A jump is `scrollToIndex` (on the unfiltered list a re-slice that counts as a move towards the row for loading). The press stops the wrap re-anchor. Wheel and touch over the strip are not handled |
+| Box | placed through CSSOM (`translateY` and height, T08-023) by the handle's `place(top, visible)`, which each list calls after each move with its top row (fractional: `index + offset / height`) and visible count: scrolling moves only the box. The column is memoised and re-renders only when the shown list changes |
+| Press | a primary press on the strip outside the box jumps so the row under the pointer (`rowAtY`) is centred (`top = row − ⌊visible / 2⌋`); a press on the box keeps the pointer's row offset in it. While the pointer is held (pointer capture), moves are coalesced to one jump per animation frame; release (or a move without buttons) ends the drag. A jump is `scrollToIndex` (a position change; on the unfiltered list it counts as a move towards the row for loading). The press stops the list's motion. Wheel and touch over the strip are not handled |
 | Buttons (T26-004) | from the first visible row `t`, Next error goes to the first error below `t`, Previous error to the last error above it, brought to the second row (`scrollToIndex(max(0, e − 1))`); focus stays on the button. The polite announcer (T08-018, the list's live region, one write per 2 s) says "Error 3 of 41 loaded lines, 12:00:01.123" (rank among the shown list's errors, `en-GB` grouping, the row's time of day in the page's zone); with none that way "No later error" / "No earlier error" and nothing moves. Both are disabled while the shown list has no error. The strip is `aria-hidden` and not a tab stop |
 | Motion (VL-016) | a press outside the box or a button glides the box over `motion.fast` (a transform transition, set for that jump only); turning the minimap on fades the column in over `motion.fast` (opacity; not when it mounts with the list); neither under reduced motion |
 | Display menu (T26-010) | after Wrap lines, a 28 px `sliders-horizontal` icon button **Display** (`logs/LogDisplayMenu.tsx`) opens a multiple-selection menu with the checkbox item **Minimap**; a pointer or Space toggles and keeps it open, Enter toggles and closes it |
@@ -286,8 +294,8 @@ staged: the tree; links from values come later). On board Logs panels and Explor
 | Cache | `structOf(pager, ord, line)`: per pager, `STRUCT_CACHE` 1 024 results, least recently used out; another line at the same ordinal is read again. Only mounted rows are read; a line with no `{`, `[` or `=` is plain at once. `structure` of a 65 536-unit line takes about 1.7 ms in Node on the development host (`unit:log-json` reports it; the budget is ≤ 2 ms on (b)) |
 | Tree rows | `treeRows(s, open, shown)`: depth first, the root open (its children are depth 1), a container open when its JSON Pointer (RFC 6901, `~0` and `~1`) is in `open`. A row is `key: value`: strings in quotes (C0 controls escaped as `\n`, `\t`, `\u0001` to stay on one line), numbers and literals as written, a closed container `{…} 3 keys` or `[…] 12 items`, an open one its key only. A container lists `TREE_PAGE` 200 children, then **Show 200 more (of 1,234)**; array items are keyed by index. A logfmt line is a flat tree of its pairs (values unquoted) |
 | Disclosure | every row has a 24 px slot after the level tag (`[data-log-disclosure-slot]`); a row whose tree has a node shows a 24 × 24 button there (`[data-log-disclosure]`, `chevron-right`, turned 90° when open over `motion.fast`, none under reduced motion; "Expand line" / "Collapse line", `aria-expanded`). It is not a tab stop (the row is; → and ← are its keys). A press toggles the row and never inspects it; a press in the tree does not either. `[]` and `{}` have no node, so no button |
-| Tree | under the line, in 12 px mono: 20 px node rows (`size.log-tree-row`), indented 16 px per depth (`size.log-tree-indent`, set as `--depth` through CSSOM); depth 1 lines up with the timestamp. A 24 px column holds a container's chevron. The key is `text-muted`; values are cut with an ellipsis, strings in `syn-string`, numbers in `syn-number`, literals in `syn-keyword`, summaries in `text-muted` (the quotes, not the colour, mark a string); **Show more** is `accent` text in the UI font. Hover is `surface-hover` with 4 px corners. The tree is as wide as the viewport (`100cqi` of the scroller) and sticky at its inline start, so it stays in view while an unwrapped line scrolls sideways. It shows at most `TREE_ROWS` 100 node rows and scrolls inside the row beyond (`overscroll-behavior: contain`). New node rows fade in over `motion.fast` (opacity only; when a row is opened, and the nodes a container or page adds; not when a row scrolls back into view; none under reduced motion). Forced colours: values `CanvasText`, Show more `LinkText`, focus `Highlight` |
-| Height | without wrap an open row is exactly `24 + 20 × min(nodes, 100) + 4` px (`openRowPx`): the list sets it through `virtualizer.resizeItem` and CSSOM, never measures it, and a row closing above the viewport keeps the view in place. With wrap an open row is measured as wrapped rows are (its estimate adds the tree) |
+| Tree | under the line, in 12 px mono: 20 px node rows (`size.log-tree-row`), indented 16 px per depth (`size.log-tree-indent`, set as `--depth` through CSSOM); depth 1 lines up with the timestamp. A 24 px column holds a container's chevron. The key is `text-muted`; values are cut with an ellipsis, strings in `syn-string`, numbers in `syn-number`, literals in `syn-keyword`, summaries in `text-muted` (the quotes, not the colour, mark a string); **Show more** is `accent` text in the UI font. Hover is `surface-hover` with 4 px corners. The tree is as wide as the viewport (`100cqi` of the scroller) and sticky at its inline start, so it stays in view while an unwrapped line scrolls sideways. It shows at most `TREE_ROWS` 100 node rows and scrolls inside the row beyond, a nested scroller (`data-log-nested`) that takes the wheel and drags first, then hands them to the list (#379). New node rows fade in over `motion.fast` (opacity only; when a row is opened, and the nodes a container or page adds; not when a row scrolls back into view; none under reduced motion). Forced colours: values `CanvasText`, Show more `LinkText`, focus `Highlight` |
+| Height | without wrap an open row is exactly `24 + 20 × min(nodes, 100) + 4` px (`openRowPx`): the list's estimate and CSSOM set it, it is never measured, and a row closing above the viewport keeps the view in place. With wrap an open row is measured as wrapped rows are (its estimate adds the tree) |
 | Open state | `expandOf(pager)` (`logs/expand.ts`): the pager's open rows and, per row, its open containers (by JSON Pointer) and pages shown; one state for the unfiltered and the filtered list. At most `EXPAND_MAX` 50 open rows: opening a 51st closes the least recently opened. A row evicted from the held range drops its state, so re-fetched it shows closed. A new pager starts with none open |
 | Keys | on a focused structured row, → opens it and → again focuses its first node; ← closes it. In the tree (`role="tree"`, named "Fields of the line at ‹time›"; `treeitem`s with `aria-level`, `aria-setsize`, `aria-posinset` among their siblings and `aria-expanded` on containers): ↑ ↓ move, → opens a container or enters an open one, ← closes an open container or goes to the parent, Home and End go to the first and last node, Enter on **Show more** shows the next page (focus on its first new node); ← on a closed top-level node and Esc return focus to the row. Handled keys are not passed on: they never move the list's row focus, and Esc is `preventDefault`ed so the page's Esc ladder skips it (T25-007). A press on a container node opens or closes it; on Show more it shows the next page |
 
@@ -301,7 +309,7 @@ board Logs panels and Explore › Logs alike, in the unfiltered and the filtered
 |---|---|
 | Printing | `prettyJson(line)` (`logs/structured.ts`): null unless `structure(line)` is JSON ([Line tree](#line-tree-369)); else the same tokens in the same order with only the white space between them changed: a line break after `{`, `[` and `,`, two spaces of indent per depth, `": "` after a key, `{}` and `[]` for empty containers. Numbers, literals and strings keep their spelling (`2.50`, `12345678901234567890`, `"x\u00e9"`): it is not `JSON.parse` and `JSON.stringify`. Fixture J row 0 prints 12 lines. `prettyOf(pager, ord, line)` prints a mounted row once, over the structured cache |
 | Count | `prettyLineCount(line)` is the accept pass's count (above): equal to the printed lines for valid JSON (`unit:log-json` checks it on 500 seeded values, half of them against `JSON.stringify(…, null, 2)`), at most 100; a candidate that is not valid JSON keeps its count as the estimate and is shown raw |
-| Height | a row whose count is not 0 is `data-pretty` and measured, as a wrapped row is; its estimate is `24 × count` px (plus an open tree's `20 × nodes + 4`), so the slice's and the filtered list's pixel bounds hold before rows are measured. Other rows keep the exact 24 px. A printed line shows at most 100 lines: at the bound (`data-pretty="long"`) it scrolls inside its row, as a long wrapped line does. With wrap each printed line wraps. Turning it on or off drops the measurements and keeps the top row (the wrap change's anchor) |
+| Height | a row whose count is not 0 is `data-pretty` and measured, as a wrapped row is; its estimate is `24 × count` px (plus an open tree's `20 × nodes + 4`), so the list's layout is close before rows are measured. Other rows keep the exact 24 px. A printed line shows at most 100 lines: at the bound (`data-pretty="long"`) it scrolls inside its row, as a long wrapped line does. With wrap each printed line wraps. Turning it on or off drops the measurements and keeps the top row (the wrap change's anchor) |
 | Raw line | Filter lines, the tree and the Inspector read the raw line; the printed text is a text node (T18-013) |
 | Display menu | the **Prettify JSON** checkbox item after Minimap; a pointer or Space toggles and keeps the menu open, Enter toggles and closes it, Esc closes it |
 
@@ -319,7 +327,7 @@ browser. The browser never reads the query to choose (ADR-0021): the route's ans
 | Part | Behaviour |
 |---|---|
 | Toolbar | **Show** (Lines, Patterns) first. In Patterns, Filter lines, the order, Wrap and Display are hidden; **Baseline** (Previous window, 1 day earlier, 7 days earlier; default 7 days earlier) and **Sort** (Care, Count, A–Z; default Care) show instead, label beside trigger. A metric result has no Show control |
-| Body | `PatternLayer` (`logs/PatternLayer.tsx`) lies over the body; the lists and the minimap stay mounted, `inert` and `visibility: hidden`, so Lines shows the same top row again with no request, and while Patterns is shown the hidden list neither loads nor re-slices. A user's switch fades the shown layer in over `motion.fast` (opacity only; none under reduced motion and none on first mount) |
+| Body | `PatternLayer` (`logs/PatternLayer.tsx`) lies over the body; the lists and the minimap stay mounted, `inert` and `visibility: hidden`, so Lines shows the same top row again with no request, and while Patterns is shown the hidden lists neither load nor take input. A user's switch fades the shown layer in over `motion.fast` (opacity only; none under reduced motion and none on first mount) |
 | Source | `LogPager.patterns` is a `PatternCache` (`logs/patternCache.ts`): `ensure(api, baseline)` sends `queryPatterns(tenant, {query, fromMs, toMs, baseline, vars?, filters?, timeoutMs?})` from the pager's input once per baseline, so at most three calls per pager; leaving Patterns, another baseline or a remount over the same pager (full screen opening or closing) sends nothing. Each call is bounded by `withTimeout`; the pager's `dispose()` (a new run) aborts the calls in flight and later answers are ignored. `retry` drops the entry and asks again. `usePatternEntry(pager, baseline)` reads an entry with `useSyncExternalStore` |
 | Chunk | `PatternList` (`logs/PatternList.tsx`, with `logs/patterns.ts`) is a lazy chunk (in `bundle-budgets.json`'s `required.lazyModules`), loaded the first time Patterns is shown, "Loading patterns…" until then; `HttpApi.queryPatterns` decodes the body with `data/decodePatterns.ts`, its own chunk, loaded with the first answer. Nothing of the view is fetched or built until Patterns is shown |
 | Rows | 24 px exact (`size.log-row`, never measured), virtualised: the badge slot (40 px), the count (72 px, end-aligned, `en-GB` grouping, tabular figures, the hidden " lines."), the sparkline (96 × 16 px inline SVG, aria-hidden: a 1 px `accent` line through the bin centres at `y = 15 − round(14 × c / cmax)` over its area at `opacity.tag`; an all-0 row draws a `hairline` base; in forced colours `CanvasText`, no area; it never animates) and the template in `--font-mono` on one line with an ellipsis, each `<_>` in `text-muted`, as text nodes; the full template is the row's tooltip. Hover is `surface-hover` with 4 px corners; a row has no press action |
@@ -360,7 +368,8 @@ T26-049, T26-052). Everything below is in the lazy `PatternList` chunk (`logs/te
 state colour (VL-003); and `size.log-row` (24, was 20), `size.log-tag` (16), `size.log-sentinel` (40)
 and `size.log-level-bar` (3, no longer drawn since the tag replaced the bar); `size.log-tree-row`
 (20) and `size.log-tree-indent` (16) for the line tree (#369); `size.log-minimap` (24),
-`size.log-minimap-track` (12) and `size.log-minimap-box-min` (4) (#368).
+`size.log-minimap-track` (12) and `size.log-minimap-box-min` (4) (#368); `size.log-scrollbar` (12),
+`size.log-scrollbar-track` (6) and `size.log-scrollbar-thumb-min` (24) for the scrollbar (#379).
 
 ## The harness and its gates
 
@@ -369,9 +378,9 @@ and `size.log-level-bar` (3, no longer drawn since the tag replaced the bar); `s
 same data, `limit` and direction (whole groups, a split group continued by `(ts, skip)`, one
 nanosecond past a group), without JSON; the shared fixture `wire/fixtures/json/logql-paging.json`
 is passed by both (`unit:log-synth`, `TestPagingFixture`). A test sets
-`window.__logStreamBenchConfig` (`total`, `prefillTo`, `capEntries`, `latencyMs`, `view`, `wrap`,
+`window.__logStreamBenchConfig` (`total`, `prefillTo`, `capEntries`, `latencyMs`, `wrap`,
 `lineLength`, `wrapEstimate`, `page`, `errors`, `minimap`, `prettify`, `repeat`, `dedupe`,
-`filter`, `context`) before the page loads; `page: 'log-patterns'` (#376) starts in Show ›
+`filter`, `context`, `jsonWide`, `chain`) before the page loads; `page: 'log-patterns'` (#376) starts in Show ›
 Patterns over `src/dev/logPatternsFixture.ts` (8 patterns: 2 NEW, 1 unverified, a 180-character
 template, a late spike; "· 1 not checked"), answered by a harness `queryPatterns` for any baseline;
 `page: 'log-patterns-loaded'` (#377) starts in Lines over `loadedLine(i)` (`op‹word› handled request
@@ -379,28 +388,59 @@ template, a late spike; "· 1 not checked"), answered by a harness `queryPattern
 `templates`, else the statuses (NEW for the words 200–239), pushing each call's `performance.now()`
 and size to `window.__patternStatusCalls`;
 `page: 'log-json'` (#369) generates JSON, logfmt and plain lines in turn
-(`src/dev/logJsonLines.ts`) in place of the padded synth lines; `page: 'log-dedupe'` (#372) runs of
+(`src/dev/logJsonLines.ts`) in place of the padded synth lines, and with `jsonWide: true` (#379)
+every tenth entry from 3 is one object of 150 keys of 120 characters (`jsonWideLine`: its wrapped
+line passes 100 lines and its open tree scrolls inside its row); `chain: true` (#379) puts the
+stream in a 400 px box over 2 000 px of filler, so the page scrolls; `page: 'log-dedupe'` (#372) runs of
 equal lines of several levels (`src/dev/logDedupeLines.ts`, a 26-entry cycle); `repeat: n` (#372)
 repeats each synth line and its level n times; `dedupe` starts with that mode; `filter` and
 `context` (#729) start with that Filter lines text and Context lines (`LogStream`'s
 `initialFilter`; Context needs text, and both stay the list's own state afterwards); `prettify: true`
-(#370) starts with Prettify JSON on; `minimap: false` starts without the minimap column (E5b keeps the line width it
-was written for); `errors` sets the levels: `synth` (default, entry `i` has level `i % 7`), `band`
+(#370) starts with Prettify JSON on; `minimap: false` starts without the minimap column (the scrollbar column instead); `errors` sets the levels: `synth` (default, entry `i` has level `i % 7`), `band`
 (errors every second entry in 700 000–720 000 and at 25 000 + k × 50 000, info otherwise) or
 `bands` (the golden page's bands). `?page=log-minimap` is the golden page: 10 000 lines, all held,
-banded errors, scrolled to row 5 000; the default holds 10⁶ of 2 × 10⁶ entries with
+banded errors, scrolled to row 5 000; `?page=log-scrollbar` (#379) the same 10 000 lines with the
+minimap off, at row 5 000; the default holds 10⁶ of 2 × 10⁶ entries with
 50 ms page latency after the prefill. The stream is rendered once the prefill is done, when the
-page sets `data-prefilled="true"` and exposes `window.__logStreamBench` (`scrollToOrd`, `loadTail`, `state()`, `topRow()`,
-`reslicesLog()`, `showControl(on)`).
+page sets `data-prefilled="true"` and exposes `window.__logStreamBench` (`scrollToOrd`, `loadTail`,
+`state()`, `topRow()`, `showControl(on)` and, from #379, `position()` (the shown list's
+`{index, offset, ord}`), `scrollBy(dy)` (at once), `markFrames()` and `frames()`: the shown list's
+`FrameSample`s since the mark, each with `jump`, the screen-y change of the previous frame's top
+row plus `moved` (0 when nothing moved but what was meant; null when that row is unmounted)).
+"At rest" in the specs is no change of a list's `data-log-index` or `data-log-offset` for 300 ms
+(`e2e/logStreamBench.ts`).
 
-- `e2e:log-stream` (`e2e/log-stream.spec.ts`, Chromium, Firefox and WebKit; E6 Chromium only): the
-  top row keeps its ordinal and offset across far-end eviction and re-slicing with fixed and
-  wrapped rows (wheel) and touch (no `scrollTop` write during the gesture); the last of 10⁶ held
-  rows is reachable; a wrapped slice stays within 8 × 10⁶ px with rows of at most 100 lines (2 400 px at 24 px rows) and does
-  not re-slice at rest; rows taller than estimated (40 000-character lines at a pinned 1 440 × 900
-  viewport) are re-sliced back within the bound, at rest and while scrolling; wrapping keeps the
-  top row.
-- `e2e:log-filter` (`e2e/log-stream.spec.ts`, every browser): over 10⁶ held lines a filter narrows
+- `unit:log-viewport` (`logs/viewport.test.ts`, #379): moves over fixed and variable rows with the
+  end clamp, `layoutRows`, O(1) moves at 10⁶ rows, the row-fraction round trip, `shiftForEviction`,
+  `Momentum` (310 ± 1 px after 1 s from 1 px/ms, 318 ± 1 px in all) and the wheel's px.
+- `unit:log-scroll-input` (`logs/LogStream.scroll.test.tsx`, #379; jsdom, 10⁶ rows, 800 × 240, fake
+  frames and clock, minimap off): the per-frame wheel sum, `preventDefault` only when moving or
+  within the latch, `ctrlKey` and `deltaX` left alone, glides and reduced motion, the clamp at both
+  ends with one clamped frame and none after (a head page then keeps the top ordinal), touch and pen
+  drags with momentum stopped by a press or a key, nested routing (wheel and drag), the keys from
+  the viewport and a row in full and reduced motion, and the scrollbar. `unit:log-stream` adds no
+  `scrollTop` write on the list (wheel, keys, `scrollToOrd`, wrap, a filter) with all 300 000 matches
+  listed, and anchoring: a row measured taller above the top moves nothing, below it the rows under
+  it move, and the top row's ordinal and offset survive a head eviction; momentum carries past the
+  old end on a tail page.
+- `e2e:log-stream` (`e2e/log-stream.spec.ts`, Chromium only by owner policy; Firefox and WebKit are
+  #462): the top row keeps its ordinal and offset across far-end eviction with fixed and wrapped
+  rows and the viewport's `scrollTop` stays 0; End reaches the last of 10⁶ held rows with no retry;
+  wrapping keeps the top row; End reaches the last of 30 000 wrapped rows (each at most 100 lines,
+  2 400 px) and the list is still for 2 s; at a pinned 1 440 × 900 viewport every mounted line of
+  40 000 characters wraps past 100 lines, its row is at most 2 400 px and the line scrolls inside it.
+- `e2e:log-fling` (`e2e/log-fling.spec.ts`, Chromium only, #462): four CDP mouse-wheel flings of
+  30 000 px at 6 000 px/s from ordinals 199 000, 399 000, 599 000 and 799 000 travel 29 400–30 600 px
+  with no stall (a frame whose input could not move a list that could); a drag of the thumb, then
+  of the minimap strip, from the first row to the last in 3 s shows row 1 000 000 and "End of
+  results"; a long line and an open tree (`jsonWide`) take the wheel until their bottom, then the
+  list does; Page Down, End and Home from a clicked row move the list and leave focus on a row in
+  view; a wheel at the end of a board's Errors panel scrolls the board, and on the `chain` page a
+  wheel over a nested line at its bottom scrolls the page; a touch drag follows the finger (each
+  frame's move within 1 px of its input, no jump over 1 px, 3 000 ± 1 px in all, still for 2 s) and
+  a fast one flings on for at least 500 ms; 80 wheels over rows estimated 24 px and measured up to
+  2 400 px move no top row by more than 1 px in any frame, with no stall.
+- `e2e:log-filter` (`e2e/log-stream.spec.ts`, Chromium only from #379): over 10⁶ held lines a filter narrows
   them to the 111 matches with the count and the polite announcement, the longest frame gap while
   it scans stays under 250 ms (recorded as an annotation), the unfiltered list is inert, the clear
   button restores the same top row, and Esc clears the field with focus kept. The field is 28 px
@@ -412,7 +452,7 @@ page sets `data-prefilled="true"` and exposes `window.__logStreamBench` (`scroll
   moves in one frame making one jump, a press on the box, Next and Previous error with their
   announcements, disabled buttons without errors, one draw and none while scrolling, the Display
   menu and the filtered list's `scrollToIndex`.
-- `e2e:log-minimap` (`e2e/log-stream.spec.ts`, every browser): over 10⁶ held lines (`errors:
+- `e2e:log-minimap` (`e2e/log-stream.spec.ts`, Chromium only from #379): over 10⁶ held lines (`errors:
   'band'`) the column is 24 px and the track 12 px with 3 px corners; a drag from the box to the
   band at 71 % puts the top row in ordinals 700 000–720 000 with the longest frame gap under 250 ms
   (recorded with the redraw time as annotations); Next error from row 680 000 puts 699 999 at the top
@@ -441,7 +481,10 @@ page sets `data-prefilled="true"` and exposes `window.__logStreamBench` (`scroll
   (`log-context-<theme>.png`; T26-023, T26-024), and (#376) `log-patterns`: the patterns list of
   the harness page `log-patterns` with its summary line, NEW badges, counts, sparklines and the
   long template cut with an ellipsis, 1100 × 560, with animations off
-  (`log-patterns-<theme>.png`; T26-045 to T26-047, T26-049).
+  (`log-patterns-<theme>.png`; T26-045 to T26-047, T26-049), and (#379) `log-scrollbar`: the
+  harness page `?page=log-scrollbar`, the scrollbar column with its thumb mid-way
+  (`log-scrollbar-<theme>.png`; T26-065). From #379 the list has no native vertical scrollbar, so
+  the earlier pages' baselines were made again.
 - `unit:log-patterns-view` (`logs/patterns.test.ts`, `logs/patternCache.test.ts`,
   `logs/LogStream.patterns.test.tsx`, `data/decodePatterns.test.ts`, `api/HttpApiPatterns.test.ts`,
   the stub's patterns in `api/StubApi.test.ts`, `pages/explore/LogsStreamCard.test.tsx`, BL34–BL36
@@ -491,7 +534,7 @@ page sets `data-prefilled="true"` and exposes `window.__logStreamBench` (`scroll
   `initialFilter`.
 - `e2e:log-dedupe` (`e2e/log-dedupe.spec.ts`, every browser): 10⁶ held lines, each repeated four
   times; Display › Dedupe › Signature from the keyboard scans, then shows "750,000
-  duplicate lines hidden" and the cap note at 100 000 rows, announces "250,000 rows for 1,000,000
+  duplicate lines hidden" (no cap note: from #379 all 250 000 rows are listed), announces "250,000 rows for 1,000,000
   loaded lines", the rows are every fourth ordinal with `×4` and "4 similar lines", and the longest
   frame gap while it scans (from the first frame that shows the derived list) stays under 250 ms
   (recorded with the scan time), and the list is `aria-busy` until it is done; Off shows the
@@ -502,12 +545,20 @@ page sets `data-prefilled="true"` and exposes `window.__logStreamBench` (`scroll
   [Build, test and CI](../development/build-and-ci.md#end-to-end-tests). From #370 a second test
   flings the same 30 000 px over 10⁶ held `log-json` lines with the minimap and Prettify JSON on
   (every third row printed and measured), with the same always checks and lab criteria
-  (`test-results/bench-log-scroll-pretty.json`).
+  (`test-results/bench-log-scroll-pretty.json`). From #379 the list moves itself, so its wheels are
+  main-thread `MOUSE_WHEEL` events: the presentation samples are the `EventLatency` of
+  `LIST_INPUT_TYPES` (`MOUSE_WHEEL` and the scroll updates), and **input to rAF** (labelled "proxy:
+  no raster or present": from each applied wheel event's `timeStamp` to the start of the frame
+  that applied it, from `frames()`) is always reported beside it. The always check needs ≥ 50
+  presentation samples, else ≥ 50 input-to-rAF samples, and records the source; without
+  presentation samples PRF-003 and PRF-004 are a warning ("no presentation samples") and fail as
+  unverified under `LOG_BENCH_GATE=enforce`.
 
 ## Limits
 
-- The scrollbar covers the slice, not the whole buffer: its thumb jumps at a re-slice, and a fling
-  stops at the slice's end (at most once per 200 000 rows); what is shown does not move (Q-B1).
+- The list has no native vertical scrolling (#379): middle-button autoscroll does not move it, and
+  find in page finds only the mounted rows (about two viewports' worth); Filter lines searches every
+  held line.
 - A re-fetched page that changed is never spliced in: the stream shows the drift notice and Run
   again (Q-B2).
 - Over 5 000 entries at one nanosecond the BFF can repeat or skip entries at a page boundary (#65).
@@ -520,7 +571,7 @@ page sets `data-prefilled="true"` and exposes `window.__logStreamBench` (`scroll
   is measured, so with Prettify JSON on a fling mounts measured rows as wrap does.
 - Dedupe folds consecutive rows of the held lines only: equal lines with other lines between them
   stay apart, a folded group cannot be expanded (turn dedupe off to see its rows), and at most
-  100 000 shown rows are listed.
+  10⁶ shown rows are listed.
 - Patterns of the server source are the route's list (at most 1 000 templates, at most 10 NEW
   candidates proved by a count; the rest are "not checked"), keyed by template alone; a row has no
   filter or exclude action yet and the baseline is one of three fixed windows. Sort is not saved
@@ -532,10 +583,10 @@ page sets `data-prefilled="true"` and exposes `window.__logStreamBench` (`scroll
   check.
 - Context lines are the held lines around a match only: context is counted in rows, not time, and
   is not fetched from the server around a row of the same stream; a hit near an evicted page shows
-  only the held rows around it. At most 100 000 shown rows are listed.
+  only the held rows around it. At most 10⁶ shown rows are listed.
 - The minimap maps the held lines only (at most 10⁶), not the query's whole time range; a jump to a
   row whose page was let go loads it again as scrolling does. While Filter lines narrows the list it
-  maps the listed matches (at most 100 000).
+  maps the listed matches (at most 10⁶).
 - Filter lines matches the held lines only (at most 10⁶, or fewer under the text cap): lines not
   loaded yet, or evicted, are not searched; to search the whole range, put a line filter in the
   query (`|= "text"`). There is no regular-expression or case-sensitive mode and no highlight of the
@@ -559,7 +610,8 @@ T26-008: the line tree; T26-009 to T26-011: Prettify JSON and the saved options)
 (T26-020 to T26-022, T26-024 to T26-027: the shown list, dedupe and its saved option; T26-020,
 T26-023, T26-024, T26-026: context lines), part L3 (T26-040, T26-041, T26-045 to T26-051: the
 patterns view, its source and its saved options; T26-043, T26-044, T26-047, T26-049, T26-052: the
-patterns of loaded lines), [04 Surfaces](../../designs/product/04-surfaces.md) (SRF-034 staged, SRF-036, SRF-037),
+patterns of loaded lines), part L4 (T26-060 to T26-068: the list's own position, layout,
+wheel, touch, keys, the scrollbar, ends and anchoring; #379), [04 Surfaces](../../designs/product/04-surfaces.md) (SRF-034 staged, SRF-036, SRF-037),
 [01a Audiences](../../designs/product/01a-audiences-and-perspectives.md) (AUD-010),
 [02 Information architecture](../../designs/product/02-information-architecture.md) (IA-022),
 [08 Visual language](../../designs/product/08-visual-language.md) (VL-016).
