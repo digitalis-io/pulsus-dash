@@ -8,7 +8,7 @@
  * pattern (the row last focused) as a roving tab stop: after a sort or a new answer it is the one row
  * with tabindex 0 and is scrolled into view, without taking focus from the control that changed it,
  * so Tab back into the list lands on it (the first row when the pattern is gone). Before any row was
- * active, and while the active row is scrolled out, the region is the tab stop and Enter on it
+ * active, and while the active row is out of the viewport, the region is the tab stop and Enter on it
  * focuses the first visible row; ↑ and ↓ move by one row. A patterns answer is announced politely once (T08-018). Rows and the list's
  * height are placed through CSSOM (T08-023).
  */
@@ -137,8 +137,14 @@ export default function PatternList(p: PatternListProps): JSX.Element {
   });
   const items: VirtualItem[] = virtualizer.getVirtualItems();
   const totalPx = virtualizer.getTotalSize();
-  // The region is the tab stop unless the target row is mounted to take Tab itself.
-  const targetMounted = targetIndex >= 0 && items.some((it) => it.index === targetIndex);
+  // The region is the tab stop unless the target row is in the viewport to take Tab itself: a
+  // mounted row may be an overscan row off-screen, so its laid-out box (the same as its rect in the
+  // scroller) is read against the viewport, which the virtualiser re-renders on every scroll.
+  const targetItem = targetIndex >= 0 ? items.find((it) => it.index === targetIndex) : undefined;
+  const viewTop = virtualizer.scrollOffset ?? 0;
+  const viewBottom = viewTop + (virtualizer.scrollRect?.height ?? 0);
+  const targetInView =
+    targetItem !== undefined && targetItem.end > viewTop && targetItem.start < viewBottom;
 
   // Rows and the list's height through CSSOM (T08-023).
   useLayoutEffect(() => {
@@ -252,7 +258,7 @@ export default function PatternList(p: PatternListProps): JSX.Element {
         data-log-scroller="patterns"
         role="region"
         aria-label={t('logs.patterns.region')}
-        tabIndex={targetMounted ? -1 : 0}
+        tabIndex={targetInView ? -1 : 0}
         onKeyDown={onRegionKey}
       >
         <div
