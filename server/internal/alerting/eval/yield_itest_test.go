@@ -5,6 +5,7 @@ package eval_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -15,7 +16,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -489,11 +489,8 @@ func mixedVersionHandoff(t *testing.T, c storetest.Cluster, live bool) {
 	e, id := yieldEnv(t, c)
 	ctx, cancel := context.WithCancel(itestCtx(t))
 	defer cancel()
-	pool, err := pgxpool.New(ctx, e.tdb.AppURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
+	// O's own connection, used by its goroutine only.
+	oconn := storetest.OpenSession(t, e.tdb.AppURL)
 	holderO := uuid.New()
 	type oRec struct {
 		start, end time.Time
@@ -525,16 +522,22 @@ func mixedVersionHandoff(t *testing.T, c storetest.Cluster, live bool) {
 			case <-tk.C:
 			}
 			start := time.Now()
-			var acquired bool
-			err := pool.QueryRow(ctx, schema37Acquire, core.JobAlertingLeader, holderO, int64(6000)).Scan(&acquired)
+			rows, err := oconn.Rows(schema37Acquire, core.JobAlertingLeader, holderO, int64(6000))
 			if ctx.Err() != nil {
 				return
+			}
+			acquired := false
+			if err == nil && len(rows) != 1 {
+				err = fmt.Errorf("%d result rows, want 1", len(rows))
+			}
+			if err == nil {
+				acquired = rows[0][0] == "true"
 			}
 			omu.Lock()
 			orecs = append(orecs, oRec{start, time.Now(), acquired, err})
 			omu.Unlock()
 			if live {
-				_, _ = pool.Exec(ctx, `INSERT INTO members (instance, name, roles, version, started_at, heartbeat)
+				_, _ = oconn.Rows(`INSERT INTO members (instance, name, roles, version, started_at, heartbeat)
 					VALUES ($1, 'old', '{all}', 'schema-37', now(), now())
 					ON CONFLICT (instance) DO UPDATE SET heartbeat = now()`, holderO)
 			}
