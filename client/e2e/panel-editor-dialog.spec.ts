@@ -785,17 +785,27 @@ test.describe('panel editor dialog', () => {
       page
         .locator('[data-chart-frame]')
         .evaluateAll((fs) => fs.map((f) => (f as HTMLElement).dataset['frameId'] ?? ''));
-    /** Each of `want` shows Loading after `from`, then drawn and inked. */
-    const clearedThenDrawn = async (from: number, want: readonly string[]): Promise<void> => {
+    /**
+     * Each of `want` is redrawn at its new size after `from`: its canvas holds the frame's size,
+     * and its last record is drawn and inked, after Loading if it showed Loading. A frame whose
+     * data is at hand redraws in the resize's own observer step (Canvas 2D draws synchronously),
+     * so it may never show Loading; the records below prove it is never blank either way.
+     */
+    const redrawn = async (from: number, want: readonly string[]): Promise<void> => {
       const after = (await records()).slice(from);
+      const sized = await page.locator('[data-chart-frame] canvas').evaluateAll((cs) =>
+        cs.map((c) => {
+          const e = c as HTMLCanvasElement;
+          const id = e.closest<HTMLElement>('[data-chart-frame]')?.dataset['frameId'] ?? '';
+          const dpr = globalThis.devicePixelRatio;
+          return { id, ok: Math.abs(e.width - e.clientWidth * dpr) <= dpr };
+        }),
+      );
       for (const id of want) {
+        expect(sized.find((x) => x.id === id)?.ok, `${id} canvas at its new size`).toBe(true);
         const seq = after.flatMap((r) => r.filter((x) => x.id === id));
-        const first = seq.findIndex((x) => x.pending === 1);
-        expect(first, `${id} shows Loading after the resize`).toBeGreaterThanOrEqual(0);
-        expect(
-          seq.slice(first).some((x) => x.pending === 0 && x.inked),
-          `${id} drawn after Loading`,
-        ).toBe(true);
+        const last = seq.at(-1);
+        expect(last?.pending === 0 && last.inked, `${id} drawn after the resize`).toBe(true);
       }
     };
 
@@ -807,10 +817,10 @@ test.describe('panel editor dialog', () => {
     let from = (await records()).length;
     await page.setViewportSize({ width: 1200, height: 900 });
     // The grid takes its new width from a ResizeObserver (#111), so the frames may start Loading a
-    // frame after the resize: retry until each has shown Loading and then drawn.
+    // frame after the resize: retry until each has drawn at its new size.
     await expect(async () => {
       await settle(2);
-      await clearedThenDrawn(from, board);
+      await redrawn(from, board);
     }).toPass({ timeout: 10_000 });
 
     await page.getByRole('button', { name: 'Full screen: Request rate' }).click();
@@ -822,7 +832,7 @@ test.describe('panel editor dialog', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect(async () => {
       await settle(3);
-      await clearedThenDrawn(from, [...board, fullId]);
+      await redrawn(from, [...board, fullId]);
     }).toPass({ timeout: 10_000 });
 
     for (const [i, r] of (await records()).entries()) {
