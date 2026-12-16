@@ -302,21 +302,57 @@ describe('unit:log-patterns-view (LogStream)', () => {
     expect(document.activeElement).toBe(patternRows()[1]);
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'ArrowUp' });
     expect(document.activeElement).toBe(patternRows()[0]);
-    const get = patternRows().find((r) => r.getAttribute('title') === 'GET <_> <_> <_>');
+    // GET was the active row; Sort › A–Z moves focus to the Sort select, and the list keeps GET as
+    // its tab target, in view (#376 r1): Tab from Sort lands on it, wherever it sorted to.
+    const getRow = (): HTMLElement | undefined =>
+      patternRows().find((r) => r.getAttribute('title') === 'GET <_> <_> <_>');
     act(() => {
-      get?.focus();
+      getRow()?.focus();
     });
     await pick(a.user, /Sort/, 'A–Z');
     await waitFor(() => {
       expect(templates()[0]).toBe('GET <_> <_> <_>');
     });
-    act(() => {
-      get?.focus();
-    });
-    expect(document.activeElement?.getAttribute('title')).toBe('GET <_> <_> <_>');
-    expect(document.activeElement).toBe(
-      patternRows().find((r) => r.getAttribute('title') === 'GET <_> <_> <_>'),
+    const sortButton = screen.getByRole('button', { name: /Sort/ });
+    expect(document.activeElement).toBe(sortButton);
+    expect(getRow()).toHaveAttribute('tabindex', '0');
+    expect(patternRows().filter((r) => r.getAttribute('tabindex') === '0')).toHaveLength(1);
+    expect(region).toHaveAttribute('tabindex', '-1');
+    const scroller = region;
+    const top = translateY(getRow());
+    expect(top).toBeGreaterThanOrEqual(scroller.scrollTop);
+    expect(top + 24).toBeLessThanOrEqual(scroller.scrollTop + scroller.clientHeight);
+    // Tab from Sort: the next tab stop is GET's row. jsdom does not apply `inert`, so the browser's
+    // Tab order is read here: focusable in document order, outside the inert lines and minimap.
+    const tabStops = [
+      ...document.querySelectorAll<HTMLElement>('button, input, [tabindex]'),
+    ].filter(
+      (el) => el.tabIndex >= 0 && !el.hasAttribute('disabled') && el.closest('[inert]') === null,
     );
+    expect(tabStops[tabStops.indexOf(sortButton) + 1]).toBe(getRow());
+  });
+
+  it('a new answer without the active pattern: the first row is the tab target', async () => {
+    const api = scriptedPatternsApi();
+    const a = await mount({ api, mode: 'patterns' });
+    await api.calls[0]?.resolve(patternsR());
+    await waitFor(() => {
+      expect(patternRows()).toHaveLength(3);
+    });
+    act(() => {
+      patternRows()
+        .find((r) => r.getAttribute('title') === 'user=<_> logged in')
+        ?.focus();
+    });
+    await pick(a.user, /Baseline/, '1 day earlier');
+    const [first, second] = patternsR().patterns;
+    if (first === undefined || second === undefined) throw new Error('R has rows');
+    await api.calls[1]?.resolve(patternsR({ patterns: [first, second] }));
+    await waitFor(() => {
+      expect(patternRows()).toHaveLength(2);
+    });
+    expect(patternRows()[0]).toHaveAttribute('tabindex', '0');
+    expect(patternRows()[1]).toHaveAttribute('tabindex', '-1');
   });
 
   it('Lines keeps its top row: no range request, and the fade only after a switch', async () => {
