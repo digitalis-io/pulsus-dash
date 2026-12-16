@@ -1,7 +1,8 @@
 /**
  * The Log lines card of Explore › Logs (plan #66 Part C §3.9; SRF-036 subset): the merged
- * completeness of the pages read, and `LogStream` (order, wrap, the virtualised list) at a fixed
- * height, or a loading note until the pager of the current run exists.
+ * completeness of the pages read (in Patterns, the patterns answer's, #376), and `LogStream`
+ * (order, wrap, the virtualised list, Show › Patterns) at a fixed height, or a loading note until
+ * the pager of the current run exists.
  */
 import { useMemo, type JSX } from 'react';
 import { t } from '../../i18n/t';
@@ -12,6 +13,7 @@ import { cx } from '../../kit/cx';
 import type { Api } from '../../api/Api';
 import type { PatternBaseline } from '../../api/types';
 import type { DedupeMode } from '../../logs/dedupe';
+import { patternsCompleteness, usePatternEntry } from '../../logs/patternCache';
 import type { LogMode } from '../../logs/patternMode';
 import { LogStream } from '../../logs/LogStream';
 import type { LogPager, LogPagerState } from '../../logs/logPager';
@@ -48,7 +50,13 @@ export interface LogsStreamCardProps {
 }
 
 export function LogsStreamCard(p: LogsStreamCardProps): JSX.Element {
-  const completeness = p.state?.completeness ?? null;
+  // While Patterns is shown the notice is the patterns answer's (T26-049, PRF-031; #376 §4.3).
+  const patterns = usePatternEntry(p.pager, p.patternBaseline);
+  const patternNotice = useMemo(() => patternsCompleteness(patterns), [patterns]);
+  const completeness =
+    p.mode === 'patterns' && p.state?.phase !== 'series'
+      ? patternNotice
+      : (p.state?.completeness ?? null);
   const q = p.q;
   const origin = useMemo<Omit<InspectOrigin, 'window'>>(
     () => ({

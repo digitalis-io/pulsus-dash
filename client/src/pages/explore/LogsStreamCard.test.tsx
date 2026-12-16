@@ -86,7 +86,13 @@ describe('unit:log-patterns-view (LogsStreamCard)', () => {
       expect(api.calls).toHaveLength(1);
     });
     expect(notice()).toBeNull();
-    await api.calls[0]?.resolve(patternsR({ truncated: true, approximation: null }));
+    await api.calls[0]?.resolve(
+      patternsR({
+        truncated: true,
+        approximation: null,
+        completeness: { ...EMPTY_COMPLETENESS, truncated: true },
+      }),
+    );
     await waitFor(() => {
       expect(within(notice() ?? document.body).getByText('Partial data')).toBeInTheDocument();
     });

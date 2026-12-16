@@ -107,6 +107,7 @@ import { IconButton } from '../../kit/IconButton';
 import { Menu, MenuItem } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
 import { LogStream } from '../../logs/LogStream';
+import { patternsCompleteness, usePatternEntry, type PatternsState } from '../../logs/patternCache';
 import type { BoardFilter } from '../../state/boardParams';
 import { useFollowing } from '../../state/followWindow';
 import { useTimeContext } from '../../state/useTimeContext';
@@ -873,6 +874,11 @@ export function PanelBody({
             onPrettifyChange={s.setPrettify}
             dedupe={s.dedupe}
             onDedupeChange={s.setDedupe}
+            mode={s.mode}
+            onModeChange={s.setMode}
+            patternBaseline={s.patternBaseline}
+            onPatternBaselineChange={s.setPatternBaseline}
+            patternsApi={s.patternsApi}
             onDirectionChange={s.setDirection}
             onRerun={s.rerun}
             prefetchRows={PANEL_PREFETCH_ROWS}
@@ -979,9 +985,11 @@ export function PanelBody({
 
 /**
  * The completeness badge shows with any frame, bar chart or message view of an outcome (§4.2); a
- * LogQL stream panel's is its pager's (plan #67 §3.4), with its stream view too.
+ * LogQL stream panel's is its pager's (plan #67 §3.4), with its stream view too, and while Patterns
+ * is shown the patterns answer's (`patterns`, #376 §4.3; none while it loads, fails or is the
+ * loaded source).
  */
-function noticesOf(run: PanelRun, view: PanelView) {
+function noticesOf(run: PanelRun, view: PanelView, patterns: PatternsState) {
   // A bar chart's header badge too (PRF-031): its meter shows the detail under the bars.
   const drawn =
     view.kind === 'frame' ||
@@ -991,6 +999,9 @@ function noticesOf(run: PanelRun, view: PanelView) {
     view.kind === 'bargauge' ||
     view.kind === 'message';
   if (run.stream !== null) {
+    if (view.kind === 'stream' && run.stream.mode === 'patterns') {
+      return patternsCompleteness(patterns);
+    }
     return drawn || view.kind === 'stream' ? streamMeta(run.stream.state).completeness : null;
   }
   return run.outcome !== null && drawn ? run.outcome.result.completeness : null;
@@ -1251,7 +1262,10 @@ const DataPanelFrame = forwardRef<
   // A refresh over a shown outcome stays quiet: the chart follows it (no shimmer).
   const quiet = useFollowing() && run.outcome !== null;
   const shimmer = useDelayedFlag(run.fetching && !quiet, SHIMMER_MS);
-  const notices = noticesOf(run, view);
+  // The shown baseline's patterns (#376 §4.3): read on every render, so the badge follows an answer
+  // with no pager event; a new pager resubscribes.
+  const patterns = usePatternEntry(run.stream?.pager ?? null, run.stream?.patternBaseline ?? '7d');
+  const notices = useMemo(() => noticesOf(run, view, patterns), [run, view, patterns]);
   // The body's size, across message states and remounts of its chart (#90); full screen holds its own.
   const frameSize = useRef<FrameSize | null>(null);
   // The alert window's chart keeps its own (#527).

@@ -2,7 +2,8 @@
  * The Explore › Logs keys of the URL search (IA-022, plan #66 Part C §3.1): `q` (the LogQL query),
  * `dir` (`forward` = oldest first; absent = newest first), `wrap` (`on` wraps the lines),
  * `minimap` (`off` hides the minimap, T26-010), `pretty` (`on` prettifies JSON lines, T26-010) and
- * `dedupe` (`exact`, `numbers` or `signature`, T26-025).
+ * `dedupe` (`exact`, `numbers` or `signature`, T26-025), `view` (`patterns` shows the patterns,
+ * T26-051) and `baseline` (`prev` or `1d`, T26-051).
  * With
  * `contextSearch.ts` this is the only reader and writer of these keys (ADR-0017). Reading defaults
  * and canonicalises; writing omits default values and keeps every pair sorted by key.
@@ -46,7 +47,16 @@ export const DEFAULT_LOGS: LogsParams = Object.freeze({
   patternBaseline: '7d',
 });
 
-const LOGS_KEYS: readonly string[] = ['q', 'dir', 'wrap', 'minimap', 'pretty', 'dedupe'];
+const LOGS_KEYS: readonly string[] = [
+  'q',
+  'dir',
+  'wrap',
+  'minimap',
+  'pretty',
+  'dedupe',
+  'view',
+  'baseline',
+];
 
 /** First value of each key, as `readExploreParams`. */
 export function readLogsParams(rest: readonly SearchParamPair[]): LogsParams {
@@ -63,7 +73,7 @@ export function readLogsParams(rest: readonly SearchParamPair[]): LogsParams {
   };
 }
 
-/** `rest` without `q`, `dir`, `wrap`, `minimap`, `pretty`, `dedupe`, plus the non-default keys, sorted by key (stable, UTF-16). */
+/** `rest` without `q`, `dir`, `wrap`, `minimap`, `pretty`, `dedupe`, `view`, `baseline`, plus the non-default keys, sorted by key (stable, UTF-16). */
 export function writeLogsParams(
   rest: readonly SearchParamPair[],
   p: LogsParams,
@@ -75,6 +85,8 @@ export function writeLogsParams(
   if (!p.minimap) out.push(['minimap', 'off']);
   if (p.prettify) out.push(['pretty', 'on']);
   if (p.dedupe !== 'off') out.push(['dedupe', p.dedupe]);
+  if (p.mode !== 'lines') out.push(['view', p.mode]);
+  if (p.patternBaseline !== '7d') out.push(['baseline', p.patternBaseline]);
   // Array.prototype.sort is stable; `<` compares UTF-16 code units, as `readContextSearch`.
   return out.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 }

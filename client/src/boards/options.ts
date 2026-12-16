@@ -9,7 +9,8 @@
  * the gauge version, #430; a line's colourBy by v27, #484, T30 §6; the bar chart's, pie's, bar
  * gauge's and histogram's queryType by v29, the instant-kinds version, #551, T22-020; the bar
  * chart's groupBy and groupMode by v30, the grouped-bars version, #434, T22 §4.9.2; a line's
- * tooltip by v32, the tooltip version, #583, T27-016): the
+ * tooltip by v32, the tooltip version, #583, T27-016; a Logs panel's view mode and patternBaseline
+ * by v33, the log-patterns version, #376, T26 §5.3): the
  * keys each kind allows, their types, members and values, the kinds not drawn yet, a kind change
  * (valid values only, #173 Part 3a), and the bar chart's defaults. The Go tables
  * (`server/internal/spec/shape.go`, `validate.go`) are the same; both
@@ -75,6 +76,7 @@ export const OPTION_ORDER: readonly OptionKey[] = Object.freeze([
   'minimap',
   'prettify',
   'dedupe',
+  'patternBaseline',
   'mappings',
   'showValues',
   'rowHeight',
@@ -322,7 +324,17 @@ export const OPTION_KEYS: Readonly<Record<PanelVisKind, readonly OptionKey[]>> =
     'graphMode',
     'queryType',
   ],
-  logs: ['wrap', 'order', 'rowLabels', 'level', 'minimap', 'prettify', 'dedupe'],
+  logs: [
+    'mode',
+    'wrap',
+    'order',
+    'rowLabels',
+    'level',
+    'minimap',
+    'prettify',
+    'dedupe',
+    'patternBaseline',
+  ],
   barchart: [
     'reducer',
     'baselineOffset',
@@ -462,6 +474,9 @@ export const OPTION_VALUES = Object.freeze({
   level: ['tag', 'none'],
   queryType: ['range', 'instant'],
   dedupe: ['off', 'exact', 'numbers', 'signature'],
+  // The log-patterns version (#376, T26 §5.3): a Logs panel's view and patterns baseline.
+  logMode: ['lines', 'patterns'],
+  patternBaseline: ['prev', '1d', '7d'],
   showValues: ['auto', 'always', 'never'],
   // The table version (#414, T22 §4.7.8): the table's and the bar gauge's own values.
   rows: ['series', 'time'],

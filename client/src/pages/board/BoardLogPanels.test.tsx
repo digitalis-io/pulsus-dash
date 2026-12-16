@@ -98,6 +98,14 @@ async function open(panels: readonly PanelSpec[], extra = ''): Promise<LogBoard>
   return t;
 }
 
+/** A patterns answer at the 1 000 cap: its completeness is truncated (the server's, T26-042). */
+const truncatedR = () =>
+  patternsR({
+    truncated: true,
+    approximation: null,
+    completeness: { ...EMPTY_COMPLETENESS, truncated: true },
+  });
+
 const list = (title: string) =>
   within(panelOf(title)).getByRole('list', { name: `Log lines: ${title}` });
 
@@ -915,10 +923,16 @@ describe('unit:board-log-panels', () => {
     const d = await editorOn(t, 'S');
     await t.user.click(within(d).getByRole('button', { name: /Baseline/ }));
     await t.user.click(await screen.findByRole('option', { name: '1 day earlier' }));
+    const before = t.logs.length;
     await t.user.click(within(d).getByRole('button', { name: 'Done' }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
+    // The changed panel runs again: its first page.
+    await waitFor(() => {
+      expect(t.logs.length).toBeGreaterThan(before);
+    });
+    await t.logs.at(-1)?.resolve(lines(3));
     await waitFor(() => {
       expect(within(showIn(panelOf('S'))).getByRole('radio', { name: 'Patterns' })).toBeChecked();
     });
@@ -950,7 +964,7 @@ describe('unit:board-log-panels', () => {
     });
     await flush();
     expect(badge('Partial data')).toBeNull();
-    await scripted.calls[0]?.resolve(patternsR({ truncated: true, approximation: null }));
+    await scripted.calls[0]?.resolve(truncatedR());
     await waitFor(() => {
       expect(badge('Partial data')).not.toBeNull();
     });
@@ -986,17 +1000,17 @@ describe('unit:board-log-panels', () => {
       expect(t.logs).toHaveLength(2);
     });
     await waitFor(() => {
-      expect(scripted.calls).toHaveLength(3);
-    });
-    expect(scripted.calls[2]?.req.baseline).toBe('prev');
-    await waitFor(() => {
       expect(badge('Warnings')).toBeNull();
     });
     await t.logs[1]?.resolve(lines(3));
+    await waitFor(() => {
+      expect(scripted.calls).toHaveLength(3);
+    });
+    expect(scripted.calls[2]?.req.baseline).toBe('prev');
     await flush();
     expect(badge('Warnings')).toBeNull();
     expect(badge('Partial data')).toBeNull();
-    await scripted.calls[2]?.resolve(patternsR({ truncated: true, approximation: null }));
+    await scripted.calls[2]?.resolve(truncatedR());
     await waitFor(() => {
       expect(badge('Partial data')).not.toBeNull();
     });
