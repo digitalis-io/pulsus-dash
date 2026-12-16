@@ -279,7 +279,8 @@ class ScrollLoop implements LogScroll {
     const dy = d.lastY - e.clientY;
     d.lastY = e.clientY;
     d.samples.push(now, e.clientY);
-    while (d.samples.length > 2 && (d.samples[0] ?? now) < now - MOMENTUM_WINDOW_MS) {
+    // The window's samples and the one before it (the velocity's start).
+    while (d.samples.length > 4 && (d.samples[2] ?? now) < now - MOMENTUM_WINDOW_MS) {
       d.samples.splice(0, 2);
     }
     if (dy === 0) return;
@@ -300,17 +301,12 @@ class ScrollLoop implements LogScroll {
     if (d === null || e.pointerId !== d.id) return;
     this.drag = null;
     const now = performance.now();
-    // The velocity over the last 100 ms, to the lift.
-    let t0 = now;
-    let y0 = e.clientY;
-    for (let i = 0; i < d.samples.length; i += 2) {
-      const t = d.samples[i] ?? now;
-      if (t >= now - MOMENTUM_WINDOW_MS) {
-        t0 = t;
-        y0 = d.samples[i + 1] ?? y0;
-        break;
-      }
-    }
+    // The velocity over the last 100 ms to the lift, from the last sample before them (so moves
+    // further apart than the window still count; a finger held still then lifted has none).
+    const s = d.samples;
+    while (s.length > 2 && (s[2] ?? now) < now - MOMENTUM_WINDOW_MS) s.splice(0, 2);
+    const t0 = s[0] ?? now;
+    const y0 = s[1] ?? e.clientY;
     const v = now > t0 ? (y0 - e.clientY) / (now - t0) : 0;
     if (Math.abs(v) < MOMENTUM_MIN) return;
     this.momentum = new Momentum(v);
