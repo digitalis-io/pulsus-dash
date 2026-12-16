@@ -7,6 +7,10 @@
  * list stays within the element height limit, as the slice does); the last row is the footer: the
  * notes of `derivedNotes` and the tail sentinel (Load more lines loads the next page, which every
  * stage scans in turn). A row standing for a group of two or more shows the `×n` badge (T26-024).
+ * With Context lines (T26-023, T26-024; #373) a hit has the accent bar and the hidden word "match",
+ * a context row shows its line muted, and the first row of a run after skipped rows carries the
+ * gap: a hairline rule above it with 4 px space (24 + 1 + 4 = 29 px) and the hidden "6 lines
+ * skipped".
  */
 import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
 import {
@@ -23,7 +27,8 @@ import {
 import { LOG_LEVELS } from '../data/logFrame';
 import type { InspectorTarget, Selection } from '../inspector/types';
 import { cx } from '../kit/cx';
-import { size } from '../styles/tokens';
+import { t } from '../i18n/t';
+import { border, size, space } from '../styles/tokens';
 import type { DedupeMode, ShownSequence } from './dedupe';
 import { DERIVED_ROWS, derivedNotes, type DerivedState } from './derived';
 import { expandOf } from './expand';
@@ -38,6 +43,9 @@ export { DERIVED_ROWS } from './derived';
 export const DERIVED_PX = 8_000_000;
 
 const ROW_PX = size['log-row'];
+/** A gap row's rule and the space under it (T26-023): 1 + 4 px over the row. */
+export const GAP_PX = border.hairline + space['1'];
+const COUNT = new Intl.NumberFormat('en-GB');
 const SENTINEL_PX = size['log-sentinel'];
 const OVERSCAN = 10;
 
@@ -214,7 +222,8 @@ export function DerivedLogList(props: DerivedLogListProps): JSX.Element {
       // An open unwrapped row is exactly its tree's height, never measured (T26-007); a
       // prettified row is estimated from its printed lines (T26-009) and measured.
       const tree = expand.isOpen(o) ? treeExtraPx(expand, pager, buffer.rowAt(o)) : 0;
-      return ROW_PX * buffer.lineRowsAt(o, wrap, prettify, perLine) + tree;
+      const gap = seq.gapBefore(i) > 0 ? GAP_PX : 0;
+      return ROW_PX * buffer.lineRowsAt(o, wrap, prettify, perLine) + tree + gap;
     },
     // `seq` keeps its identity while rows are only appended (`DedupeIndex.view`): the rows laid
     // out stay, and only the added ones are measured.
@@ -460,6 +469,10 @@ export function DerivedLogList(props: DerivedLogListProps): JSX.Element {
     const { match, mute } = logRowMatch(row, selection, loaded);
     const open = treeExtraPx(expand, pager, row) > 0;
     const pretty = prettify ? buffer.prettyLinesAt(o) : 0;
+    // Context lines (T26-023, T26-024): hits and context rows, and the gap before a run.
+    const hit = stages.context && seq.hitAt(it.index);
+    const around = stages.context && !hit;
+    const gap = seq.gapBefore(it.index);
     return (
       <div
         key={o}
@@ -473,6 +486,9 @@ export function DerivedLogList(props: DerivedLogListProps): JSX.Element {
         data-muted={mute ? '' : undefined}
         data-open={open ? '' : undefined}
         data-pretty={prettyAttr(pretty)}
+        data-log-hit={hit ? '' : undefined}
+        data-log-context={around ? '' : undefined}
+        data-log-gap={gap > 0 ? gap : undefined}
         className={cx(
           styles['row'],
           open && styles['rowOpen'],
@@ -500,13 +516,21 @@ export function DerivedLogList(props: DerivedLogListProps): JSX.Element {
               },
             })}
       >
+        {gap > 0 && (
+          <span className={cx(styles['srOnly'])}>
+            {gap === 1
+              ? t('logs.context.skipped.one')
+              : t('logs.context.skipped', { n: COUNT.format(gap) })}
+          </span>
+        )}
+        {hit && <span className={cx(styles['srOnly'])}>{t('logs.context.match')}</span>}
         <RowBody
           x={expand}
           pager={pager}
           row={row}
           tz={tz}
           match={match}
-          mute={mute}
+          mute={mute || around}
           level={levelDisplay}
           rowLabels={rowLabels}
           prettify={prettify}

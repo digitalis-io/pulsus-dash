@@ -93,7 +93,6 @@ const footer = (): string | null | undefined =>
 const live = (): string | null | undefined =>
   document.querySelector('[data-log-filter-live]')?.textContent;
 
-
 const searchbox = (): HTMLInputElement =>
   screen.getByRole<HTMLInputElement>('searchbox', { name: 'Filter lines' });
 const translateY = (el: HTMLElement | undefined): number =>
@@ -111,7 +110,7 @@ async function contextItems(): Promise<HTMLElement[]> {
 
 /** Display › Context lines › `label`. */
 async function pickContext(label: string): Promise<void> {
-  const item = (await contextItems()).find((i) => i.textContent?.startsWith(label) === true);
+  const item = (await contextItems()).find((i) => i.textContent.startsWith(label));
   expect(item, `Context ${label}`).toBeDefined();
   fireEvent.click(item ?? document.body);
 }
@@ -223,6 +222,7 @@ describe('unit:log-stream-dedupe', () => {
     expect(DERIVED_ROWS).toBe(100_000);
     const base = {
       filter: false,
+      context: false,
       dedupe: true,
       complete: true,
       capped: false,
@@ -250,12 +250,16 @@ describe('unit:log-stream-dedupe', () => {
     expect(derivedNotes({ ...f, capped: true })).toEqual([
       'Showing the first 100,000 matches. Narrow the filter to see the rest.',
     ]);
+    // With context the rows are not all matches (#373).
+    expect(derivedNotes({ ...f, context: true, capped: true })).toEqual([
+      'Showing the first 100,000 rows.',
+    ]);
   });
 
   it('DS8 Context lines are disabled until the filter has text, with "Filter lines first"', async () => {
     await mount({ onDedupeChange: vi.fn() });
     let items = await contextItems();
-    expect(items.map((i) => i.textContent?.replace('Filter lines first', ''))).toEqual([
+    expect(items.map((i) => i.textContent.replace('Filter lines first', ''))).toEqual([
       'None',
       '2',
       '5',

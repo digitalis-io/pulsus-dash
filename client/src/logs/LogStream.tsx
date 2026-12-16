@@ -38,6 +38,7 @@ import { font, size } from '../styles/tokens';
 import { RowEstimates } from './estimates';
 import { useListAnnouncer } from '../widgets/lists/announce';
 import { expandOf } from './expand';
+import type { ContextLines } from './context';
 import { matchSequence, type DedupeMode } from './dedupe';
 import { DerivedLogList, type DerivedLogListHandle } from './DerivedLogList';
 import { lineRowsOf, type LogRow } from './logBuffer';
@@ -236,9 +237,15 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
   const tz = useTimeZone();
   /** The Filter lines text (#288): client-side only, kept across runs of this list. */
   const [filterText, setFilterText] = useState('');
+  /** Context lines (T26-023): the list's own, like the filter text; None again when it clears. */
+  const [context, setContext] = useState<ContextLines>(0);
+  const onFilterText = useCallback((text: string) => {
+    setFilterText(text);
+    if (text === '') setContext(0);
+  }, []);
   const { text: filterLive, announce } = useListAnnouncer();
-  // The shown list (T26-020): held rows, then Filter lines, then dedupe; any stage: derived.
-  const shown = useShownList(pager, state, filterText, dedupe, announce);
+  // The shown list (T26-020): held rows, then Filter lines, context, dedupe; any stage: derived.
+  const shown = useShownList(pager, state, filterText, dedupe, context, announce);
   const { filter, filtering, derived, seq } = shown;
   const matchCount = filter?.index.ords.length ?? 0;
   const filterDone = filter?.index.complete ?? false;
@@ -252,13 +259,17 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
   const topOrdRef = useRef<number | null>(null);
   /** The rows the derived list lists (its caps applied): the minimap maps those. */
   const [derivedShown, setDerivedShown] = useState(0);
-  /** The derived list's key: a stage change (dedupe on or off) carries the top row; a new filter
+  /** The derived list's key: a stage change (dedupe or context) carries the top row; a new filter
    *  text starts at the top (#288). */
-  const stageKey = `${filterText}|${dedupe}`;
-  const [stage, setStage] = useState({ key: stageKey, dedupe, anchor: null as number | null });
+  const stageKey = `${filterText}|${dedupe}|${String(context)}`;
+  const [stage, setStage] = useState({
+    key: stageKey,
+    text: filterText,
+    anchor: null as number | null,
+  });
   if (stage.key !== stageKey) {
-    const kept = stage.dedupe !== dedupe ? topOrdRef.current : null;
-    setStage({ key: stageKey, dedupe, anchor: kept });
+    const kept = stage.text === filterText ? topOrdRef.current : null;
+    setStage({ key: stageKey, text: filterText, anchor: kept });
   }
   // The column fades in when the minimap is turned on, not when it mounts with the list.
   const [minimapSeen, setMinimapSeen] = useState(minimap);
@@ -920,7 +931,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     <div className={cx(styles['root'])} data-wrap={wrap ? 'true' : 'false'} data-log-stream="">
       <LogToolbar
         filterText={filterText}
-        onFilterText={setFilterText}
+        onFilterText={onFilterText}
         count={
           filter === null
             ? null
@@ -938,6 +949,9 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
           minimap,
           prettify,
           dedupe,
+          context,
+          onContextChange: setContext,
+          contextDisabled: !filtering,
           ...(onMinimapChange === undefined ? {} : { onMinimapChange }),
           ...(onPrettifyChange === undefined ? {} : { onPrettifyChange }),
           ...(onDedupeChange === undefined ? {} : { onDedupeChange }),

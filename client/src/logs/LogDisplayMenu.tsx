@@ -1,10 +1,13 @@
 /**
  * The log toolbar's Display menu (T26-010, T26-025): a 28 px icon button (`sliders-horizontal`)
  * after Wrap lines whose menu holds the checkbox items Minimap and Prettify JSON, then the
- * **Dedupe** section, a single choice of Off, Exact, Numbers and Signature. Each item (and the
- * section) shows only when its change handler is given; with none the button is not rendered. A
- * pointer or Space toggles a checkbox and keeps the menu open, Enter toggles and closes it (React
- * Aria's selection menu); a Dedupe choice is the same with radio items.
+ * **Dedupe** section, a single choice of Off, Exact, Numbers and Signature, and the **Context
+ * lines** section (#373), a single choice of None, 2, 5 and 10, disabled with the note "Filter lines
+ * first" while the filter is empty. Each item (and the Dedupe section) shows only when its change
+ * handler is given; with none the button is not rendered. Context lines are the list's own state,
+ * so their section shows whenever the menu does. A pointer or Space toggles a checkbox and keeps
+ * the menu open, Enter toggles and closes it (React Aria's selection menu); a Dedupe or Context
+ * choice is the same with radio items.
  */
 import type { JSX } from 'react';
 import { MenuTrigger, type Selection } from 'react-aria-components';
@@ -13,6 +16,7 @@ import { IconButton } from '../kit/IconButton';
 import { Menu, MenuItem, MenuSection } from '../kit/Menu';
 import { Popover } from '../kit/Popover';
 import { cx } from '../kit/cx';
+import { CONTEXT_CHOICES, type ContextLines } from './context';
 import { DEDUPE_MODES, type DedupeMode } from './dedupe';
 import styles from './LogMinimap.module.css';
 
@@ -23,6 +27,11 @@ export interface LogDisplayMenuProps {
   readonly onPrettifyChange?: (on: boolean) => void;
   readonly dedupe: DedupeMode;
   readonly onDedupeChange?: (m: DedupeMode) => void;
+  /** Context lines (T26-023): the list's own choice. */
+  readonly context: ContextLines;
+  readonly onContextChange: (n: ContextLines) => void;
+  /** Filter lines has no text: the Context items are disabled. */
+  readonly contextDisabled: boolean;
 }
 
 type ItemId = 'minimap' | 'prettify';
@@ -41,6 +50,9 @@ export function LogDisplayMenu({
   onPrettifyChange,
   dedupe,
   onDedupeChange,
+  context,
+  onContextChange,
+  contextDisabled,
 }: LogDisplayMenuProps): JSX.Element | null {
   const checks = onMinimapChange !== undefined || onPrettifyChange !== undefined;
   if (!checks && onDedupeChange === undefined) return null;
@@ -61,6 +73,12 @@ export function LogDisplayMenu({
     const next = DEDUPE_MODES.find((m) => keys.has(m));
     if (next !== undefined && next !== dedupe) onDedupeChange(next);
   };
+  const onContext = (keys: Selection): void => {
+    if (keys === 'all' || contextDisabled) return;
+    const next = CONTEXT_CHOICES.find((n) => keys.has(String(n)));
+    if (next !== undefined && next !== context) onContextChange(next);
+  };
+  const disabledNote = contextDisabled ? t('logs.context.disabled') : undefined;
   return (
     <MenuTrigger>
       <IconButton
@@ -101,6 +119,26 @@ export function LogDisplayMenu({
               ))}
             </MenuSection>
           )}
+          <MenuSection
+            title={t('logs.context')}
+            aria-label={t('logs.context')}
+            {...(disabledNote === undefined ? {} : { note: disabledNote })}
+            selectionMode="single"
+            disallowEmptySelection
+            selectedKeys={[String(context)]}
+            onSelectionChange={onContext}
+          >
+            {CONTEXT_CHOICES.map((n) => (
+              <MenuItem
+                key={n}
+                id={String(n)}
+                isDisabled={contextDisabled}
+                {...(disabledNote === undefined ? {} : { description: disabledNote })}
+              >
+                {n === 0 ? t('logs.context.none') : t('logs.context.n', { n })}
+              </MenuItem>
+            ))}
+          </MenuSection>
         </Menu>
       </Popover>
     </MenuTrigger>

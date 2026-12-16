@@ -1,6 +1,6 @@
 /**
- * The dedupe scan (T26-022; #372): a `DedupeIndex` for the pager and the mode over the stage before
- * it (the held rows, or Filter lines' matches), stepped as the line filter is: in the layout effect,
+ * The dedupe scan (T26-022; #372, #373): a `DedupeIndex` for the pager and the mode over the stage
+ * before it (the held rows, Filter lines' matches, or the context rows around them), stepped as the line filter is: in the layout effect,
  * then in `setTimeout` tasks of at most `SLICE_MS` and `STEP_ROWS` rows, publishing at most every
  * `PUBLISH_MS` (the first slice and the end at once). A page appended, re-fetched or evicted, or a
  * published filter step, steps it again; another mode, pager or input stage starts a new index.
@@ -29,8 +29,9 @@ export interface DedupeView {
 }
 
 /**
- * The groups of `mode` over the held rows, or over `filter`'s matches while `filtering`; null while
- * dedupe is off or the filter's first slice is not published yet.
+ * The groups of `mode` over the held rows, over `filter`'s matches while `filtering`, or over
+ * `context` when given (T26-023); null while dedupe is off or the filter's first slice is not
+ * published yet.
  */
 export function useDedupe(
   pager: LogPager,
@@ -38,6 +39,7 @@ export function useDedupe(
   mode: DedupeMode,
   filtering: boolean,
   filter: LineFilterView | null,
+  context: ShownSequence | null = null,
 ): DedupeView | null {
   const [view, setView] = useState<DedupeView | null>(null);
   const last = useRef<{ pager: LogPager; index: DedupeIndex } | null>(null);
@@ -54,9 +56,11 @@ export function useDedupe(
         : new DedupeIndex(mode);
     last.current = { pager, index };
     const input = (): ShownSequence =>
-      filtering && filter !== null
-        ? matchSequence(filter.index.ords, filter.index.ords.length)
-        : heldSequence(pager.buffer);
+      context !== null
+        ? context
+        : filtering && filter !== null
+          ? matchSequence(filter.index.ords, filter.index.ords.length)
+          : heldSequence(pager.buffer);
     let timer: ReturnType<typeof setTimeout> | null = null;
     let published = -Infinity;
     const run = (): void => {
@@ -88,7 +92,7 @@ export function useDedupe(
     return () => {
       if (timer !== null) clearTimeout(timer);
     };
-  }, [pager, state, mode, filtering, filter]);
+  }, [pager, state, mode, filtering, filter, context]);
 
   // Until the new mode's first slice is published, nothing is shown for it.
   return mode === 'off' || view === null || view.index.mode !== mode ? null : view;
