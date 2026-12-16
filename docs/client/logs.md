@@ -483,8 +483,7 @@ row plus `moved` (0 when nothing moved but what was meant; null when that row is
   long template cut with an ellipsis, 1100 × 560, with animations off
   (`log-patterns-<theme>.png`; T26-045 to T26-047, T26-049), and (#379) `log-scrollbar`: the
   harness page `?page=log-scrollbar`, the scrollbar column with its thumb mid-way
-  (`log-scrollbar-<theme>.png`; T26-065). From #379 the list has no native vertical scrollbar, so
-  the earlier pages' baselines were made again.
+  (`log-scrollbar-<theme>.png`; T26-065). The earlier pages' baselines are unchanged by #379.
 - `unit:log-patterns-view` (`logs/patterns.test.ts`, `logs/patternCache.test.ts`,
   `logs/LogStream.patterns.test.tsx`, `data/decodePatterns.test.ts`, `api/HttpApiPatterns.test.ts`,
   the stub's patterns in `api/StubApi.test.ts`, `pages/explore/LogsStreamCard.test.tsx`, BL34–BL36
