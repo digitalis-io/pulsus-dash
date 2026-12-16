@@ -302,7 +302,8 @@ not progress. No mark for 10 s withholds the renewal; the term ends ≤ 22 s aft
 `leader.Sequence` returns `ErrNoProgress` joined with the other steps' errors when any step made
 none. The leader's pass is `Work, grouper, Step, dispatcher, Step, heartbeat, Step, sweep`: `Step`
 is a pass without the frontier's publish (drain, commit, reloads, dispatch, idle), so marks stay
-under about 8 s apart. The evaluator queues up to 32 × workers ticks per term (2,048 at 64), oldest
+under about 8 s apart; a Work or Step starts at most 32 heartbeat commits, none 1 s after the
+first, the rest kept in order for the next. The evaluator queues up to 32 × workers ticks per term (2,048 at 64), oldest
 first; the workers run them between passes (1,280 ticks/s at 64 workers and 50 ms queries, against
 333 needed at 20k rules per minute). A job carries its term's token; a queued tick whose interval
 has passed when a worker takes it, or after its pause read, is **superseded**: dropped unqueried,

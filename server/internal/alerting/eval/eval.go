@@ -228,6 +228,8 @@ type term struct {
 	rules map[uuid.UUID]*ruleState
 	gens  map[uuid.UUID]uint64
 	queue []*result
+	// hbQueue are the heartbeat results a Work or Step left for the next (in order, #737).
+	hbQueue []*result
 
 	reloadQ    chan reloadReq
 	reloadDone chan reloadRes
@@ -407,7 +409,7 @@ func (e *Evaluator) newTerm(ctx context.Context, f core.Fence) *term {
 func (e *Evaluator) stopTerm(t *term) {
 	e.dropTerm(t)
 	e.o.Metrics.heartbeatAge(0)
-	t.queue = nil
+	t.queue, t.hbQueue = nil, nil
 	go func() {
 		t.wg.Wait()
 		for {

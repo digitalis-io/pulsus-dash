@@ -21,6 +21,12 @@ const (
 	chunkRows  = 5000
 	// commitBudget: no chunk starts later than this into the pass.
 	commitBudget = 4 * time.Second
+	// heartbeatsPerRun and heartbeatBudget bound the heartbeat commits of one Work or Step: at
+	// most 32, none started 1 s after the first (code review r1 #1), so ordinary commits and the
+	// idle mark follow well inside the 10 s liveness window. The rest wait, in order, for the next
+	// Work or Step.
+	heartbeatsPerRun = 32
+	heartbeatBudget  = time.Second
 )
 
 // commit writes the queued results. core.ErrFenced and leader.ErrNotLeader end the term and are
@@ -206,13 +212,23 @@ func (e *Evaluator) writeChunk(ctx context.Context, t *term, w writer, chunk []*
 	return nil
 }
 
-// commitHeartbeats takes the heartbeat results out of the queue and commits each in its own fenced
-// Write: the organisation's heartbeat event (a replay inserts nothing), stamped visible as the
-// last statement (ADR-0076). core.ErrFenced and leader.ErrNotLeader end the term; any other error
-// leaves the tick due (lastDone unchanged) and retries it after 1 s; a commit moves lastDone.
+// commitHeartbeats takes the heartbeat results out of the queue, behind the ones an earlier Work or
+// Step left, and commits each in its own fenced Write: the organisation's heartbeat event (a
+// replay inserts nothing), stamped visible as the last statement (ADR-0076). At most
+// heartbeatsPerRun start, none after heartbeatBudget; the rest stay queued in order (#737 code
+// review r1 #1). core.ErrFenced and leader.ErrNotLeader end the term; any other error leaves the
+// tick due (lastDone unchanged) and retries it after 1 s; a commit moves lastDone.
 func (e *Evaluator) commitHeartbeats(ctx context.Context, t *term, w writer) error {
 	keep := t.queue[:0]
 	var hbs []*result
+	for _, r := range t.hbQueue {
+		if rs := t.rules[r.j.rule.ID]; rs == nil || rs.gen != r.j.gen {
+			e.taken(t, r.j.rule.ID) // left the snapshot while it waited
+			continue
+		}
+		hbs = append(hbs, r)
+	}
+	t.hbQueue = nil
 	for _, r := range t.queue {
 		if r.hb {
 			hbs = append(hbs, r)
@@ -221,7 +237,12 @@ func (e *Evaluator) commitHeartbeats(ctx context.Context, t *term, w writer) err
 		keep = append(keep, r)
 	}
 	t.queue = keep
+	begin := time.Now()
 	for i, r := range hbs {
+		if i >= heartbeatsPerRun || (i > 0 && time.Since(begin) >= heartbeatBudget) {
+			t.hbQueue = append(t.hbQueue, hbs[i:]...)
+			break
+		}
 		id := r.j.rule.ID
 		txStart := time.Now()
 		err := w.Write(ctx, r.j.rule.Org, func(ctx context.Context, tx evalTx) error {

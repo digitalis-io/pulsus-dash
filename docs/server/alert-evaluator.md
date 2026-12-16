@@ -83,7 +83,9 @@ point: id `HeartbeatRuleID(org)`, never stored; interval 30 s; offset `Heartbeat
 is never dirty (it has no state), so a new term ticks it at once. Its job runs no pause read and no
 query, and its result leaves the commit queue before the chunks: each heartbeat tick commits in its
 own fenced transaction, `InsertHeartbeatEvent` then `StampEventsVisible`, with no
-`WriteEvalBatch`. `ErrFenced` and `ErrNotLeader` end the term; any other error retries the same
+`WriteEvalBatch`. One `Work` or `Step` starts at most 32 heartbeat commits, none 1 s after its
+first (#737): the rest wait, in order, for the next `Work` or `Step`, so ordinary commits and the
+idle mark are never held back past the liveness window. `ErrFenced` and `ErrNotLeader` end the term; any other error retries the same
 tick after 1 s; only a commit moves its last tick. Metrics:
 `dash_alerting_heartbeat_ticks_total{outcome}` and `dash_alerting_heartbeat_age_seconds`
 ([heartbeat](alert-heartbeat.md)).
