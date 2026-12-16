@@ -76,6 +76,15 @@ group at `t0 + 300` (`a3` twice, `b3`, `c3`); the levels come from the metadata 
 (`limit` `2`) is answered by `logs-hang-page`. The captured errors carry an `X-Pulsus-Query-Id`,
 as the development deployment's 400 and 422 answers do.
 
+**The patterns transcripts** (#375, T26 §10) answer the [patterns route](../server/pulsusdb.md#the-patterns-route-t26-042)
+for `{app="checkout"}` over W = 2026-11-19 12:00–13:00 at `step` `60000ms`; all are synthetic, in
+the `/api/logs/v1/patterns` answer shape of a development PulsusDB. `logs-patterns-window` lists
+`timeout calling payments after <_>` (error, 1 832 lines from 12:22), `GET <_> <_> <_>` and
+`user=<_> logged in`; `logs-patterns-baseline-7d` (W − 7 d) and `logs-patterns-baseline-prev`
+(11:00–12:00) list the last two; `logs-patterns-count` and `logs-patterns-count-pipeline` answer
+the verification counts of the first template (its regex line filter), over `{app="checkout"}`
+and over `{app="checkout"} |= "payments"`, with an empty vector at any `time`.
+
 **Adding a page transcript.** Work out the exact requests `LogQueryRange` sends for the page
 (`start` and `end` as `%019d` ns, the main fetch's `limit` is the request's `limit + 1` up to
 5 000, a group fetch is `(T − 1, T]` with `limit` 5000), write one transcript per request with those
@@ -246,6 +255,12 @@ in page order. Its raw requests send `categorize-labels`, as page requests do; t
 case asserts that PulsusDB answers with `data.encodingFlags` naming it and an object third element
 on every entry, and that the same request without the flag gets the plain shape. It logs, without asserting, whether `resultType` precedes `result`, and whether a
 GET with a query over 8 KiB is accepted; the client's POST fallback for such a query must succeed.
+
+The `patterns` subtest (#375) uses the same `DASH_CONTRACT_LOGQL_SELECTOR` over the last hour: it
+asserts that `/api/logs/v1/patterns` accepts `step` in ms (`60000ms`), that every entry's `pattern`
+is a string and every sample a `[int, int]` pair, that a pipeline (`<selector> |= "a"`) is a 400
+the client maps to `KindQueryInvalid`, and that a verification count (`|~ "a[\\s\\v]+b"`) at a time
+1 ns before a whole second is accepted.
 
 ## The logql-lexer contract subtest
 

@@ -1,0 +1,164 @@
+{
+ "description": "T26-043 templates (fixture P): templateOf(line) and fragmentOf(template), read by the Go and TS unit:log-templates tests. White space is ASCII space, tab, LF, VT, FF and CR. A key is the text before the core's first '=' or ':' and must be non-empty. A case gives line, or line_repeat (text repeated count times); a fragment of null is none.",
+ "cases": [
+  {
+   "name": "P1 trailing number with a unit",
+   "line": "timeout calling payments after 1500ms",
+   "template": "timeout calling payments after <_>",
+   "fragment": "timeout calling payments after"
+  },
+  {
+   "name": "P2 path, status and duration",
+   "line": "GET /api/v1/users 200 12ms",
+   "template": "GET <_> <_> <_>",
+   "fragment": "GET"
+  },
+  {
+   "name": "P3 key=value without a digit",
+   "line": "user=alice logged in",
+   "template": "user=alice logged in",
+   "fragment": "user=alice logged in"
+  },
+  {
+   "name": "P4 key=value and a quoted value",
+   "line": "status=500 path=\"/a\"",
+   "template": "status=<_> path=\"/a\"",
+   "fragment": "path=\"/a\""
+  },
+  {
+   "name": "P5 wrapper punctuation",
+   "line": "(retry 3)",
+   "template": "(retry <_>)",
+   "fragment": "(retry"
+  },
+  {
+   "name": "P6 the first separator splits",
+   "line": "a:b:c1",
+   "template": "a:<_>",
+   "fragment": null
+  },
+  {
+   "name": "P7 a word over 64 bytes",
+   "line": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "template": "<_>",
+   "fragment": null
+  },
+  {
+   "name": "a word of exactly 64 bytes",
+   "line": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+   "template": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+   "fragment": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+  },
+  {
+   "name": "runs of white space",
+   "line": "  a\t\tb \r\n c  ",
+   "template": "a b c",
+   "fragment": "a b c"
+  },
+  {
+   "name": "empty line",
+   "line": "",
+   "template": "",
+   "fragment": null
+  },
+  {
+   "name": "white space only",
+   "line": " \t ",
+   "template": "",
+   "fragment": null
+  },
+  {
+   "name": "brackets around a date",
+   "line": "[2026-11-29] [INFO] started",
+   "template": "[<_>] [INFO] started",
+   "fragment": "] [INFO] started"
+  },
+  {
+   "name": "JSON-ish token",
+   "line": "{\"a\":1, \"b\":\"x\"}",
+   "template": "{\"a\":<_>, \"b\":\"x\"}",
+   "fragment": ", \"b\":\"x\"}"
+  },
+  {
+   "name": "empty key is not a key",
+   "line": "=5 :x",
+   "template": "<_> :x",
+   "fragment": null
+  },
+  {
+   "name": "empty value",
+   "line": "key= other:",
+   "template": "key= other:",
+   "fragment": "key= other:"
+  },
+  {
+   "name": "trailing sentence punctuation",
+   "line": "done. took 3.",
+   "template": "done. took <_>.",
+   "fragment": "done. took"
+  },
+  {
+   "name": "only wrapper characters",
+   "line": "( ) \"\"",
+   "template": "( ) \"\"",
+   "fragment": "( ) \"\""
+  },
+  {
+   "name": "non-ASCII letters",
+   "line": "héllo wörld",
+   "template": "héllo wörld",
+   "fragment": "héllo wörld"
+  },
+  {
+   "name": "the literal mark",
+   "line": "a <_> b",
+   "template": "a <_> b",
+   "fragment": null
+  },
+  {
+   "name": "1 024 bytes cut at a code point",
+   "line": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa xyzwéééééééééééééééééééé",
+   "template": "<_> xyzwééééééééé",
+   "fragment": "xyzwééééééééé"
+  },
+  {
+   "name": "2 000 bytes of 200 tokens: 1 024 bytes, 64 tokens, 512 bytes",
+   "line_repeat": {
+    "text": "abcdefghi ",
+    "count": 200
+   },
+   "template": "abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi ab",
+   "fragment": "abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi abcdefghi ab"
+  }
+ ],
+ "fragments": [
+  {
+   "template": "a <_> bcd <_> ef",
+   "fragment": "bcd"
+  },
+  {
+   "template": "ab <_> cd",
+   "fragment": null
+  },
+  {
+   "template": "abc <_> def",
+   "fragment": "abc"
+  },
+  {
+   "template": "<_>",
+   "fragment": null
+  },
+  {
+   "template": "<_> <_>",
+   "fragment": null
+  },
+  {
+   "template": "ts=<_> level=info msg=\"opened log stream\" target=<_>",
+   "fragment": "level=info msg=\"opened log stream\" target="
+  },
+  {
+   "template": "  spaced   <_>",
+   "fragment": "spaced"
+  }
+ ]
+}

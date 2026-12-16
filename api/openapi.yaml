@@ -1241,6 +1241,17 @@ paths:
       responses:
         '200': { description: Frames and completeness, content: { application/json: { schema: { $ref: '#/components/schemas/LogqlVolumeResponse' } } } }
         default: { description: Error (400, 404, 413, 422, 429, 502, 503, 504), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/query/logql/patterns:
+    post:
+      operationId: postLogqlPatterns
+      tags: [query]
+      description: Log patterns diffed against a baseline window (T26-042). Hand-written handler; excluded from server generation.
+      x-permission: query.read
+      parameters: [{ $ref: '#/components/parameters/Tenant' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/LogqlPatternsRequest' } } } }
+      responses:
+        '200': { description: Patterns, statuses or the pipeline answer, content: { application/json: { schema: { $ref: '#/components/schemas/LogqlPatternsResponse' } } } }
+        default: { description: Error (400, 404, 413, 422, 429, 502, 503, 504), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/logs/labels:
     get:
       operationId: getLogsLabels
@@ -1509,6 +1520,21 @@ components:
         data_age_ms: { type: integer, format: int64, minimum: 0 }
         read_cache: { type: string, enum: [hit, miss, bypass, other] }
         read_cache_through_ms: { type: integer, format: int64, minimum: 0 }
+        approximation: { type: string, enum: [pattern_diff] }   # T06 Completeness.approximation (T07-024): set only by the patterns route
+        pattern_coverage: { $ref: '#/components/schemas/PatternCoverage' }   # the patterns route only
+    PatternCoverage:
+      description: What the patterns route's baseline diff covered (T26-042). candidates = verified_new + verified_seen + unverified.
+      type: object
+      additionalProperties: false
+      required: [list_cap, verify_cap, candidates, verified_new, verified_seen, unverified, saturated]
+      properties:
+        list_cap: { type: integer }                    # 1000: the most patterns PulsusDB answers per call
+        verify_cap: { type: integer }                  # 10: the most candidates counted
+        candidates: { type: integer, minimum: 0 }      # rows absent from the baseline
+        verified_new: { type: integer, minimum: 0 }
+        verified_seen: { type: integer, minimum: 0 }
+        unverified: { type: integer, minimum: 0 }
+        saturated: { type: boolean }                   # a total or bin stopped at 2^63-1
     PromRangeResponse:
       type: object
       additionalProperties: false
@@ -1672,6 +1698,66 @@ components:
         - { $ref: '#/components/schemas/LogqlStreamsResponse' }
         - { $ref: '#/components/schemas/LogqlSeriesResponse' }
       discriminator: { propertyName: kind, mapping: { streams: '#/components/schemas/LogqlStreamsResponse', series: '#/components/schemas/LogqlSeriesResponse' } }
+    LogqlPatternBaseline: { type: string, enum: [prev, 1d, 7d] }
+    LogqlPatternStatus: { type: string, enum: [new, seen, unverified] }
+    LogqlPatternsRequest:
+      type: object
+      additionalProperties: false
+      required: [query, from, to, baseline]
+      properties:
+        query: { type: string, minLength: 1, maxLength: 131072 }   # raw text; the server checks UTF-8 bytes and plans it (ADR-0021)
+        vars: { $ref: '#/components/schemas/QueryVars' }
+        from: { type: integer, format: int64, minimum: 0 }
+        to: { type: integer, format: int64, maximum: 9223372036854 }
+        baseline: { $ref: '#/components/schemas/LogqlPatternBaseline' }
+        templates: { type: array, minItems: 1, maxItems: 200, items: { type: string, maxLength: 512 } }   # at most 512 UTF-8 bytes each, server-checked
+        timeout_ms: { type: integer, minimum: 200, maximum: 120000, default: 30000 }
+        filters: { $ref: '#/components/schemas/LabelFilters' }   # the board's f= (#193): equality matchers on every selector
+    LogqlPattern:
+      type: object
+      additionalProperties: false
+      required: [template, total, bins, status]
+      properties:
+        template: { type: string }
+        total: { type: integer, format: int64, minimum: 0 }
+        bins: { type: array, minItems: 60, maxItems: 60, items: { type: integer, format: int64, minimum: 0 } }
+        status: { $ref: '#/components/schemas/LogqlPatternStatus' }
+    LogqlPatternsList:
+      type: object
+      additionalProperties: false
+      required: [kind, planned, step_ms, baseline_empty, truncated, patterns, completeness]
+      properties:
+        kind: { type: string, enum: [patterns] }
+        planned: { $ref: '#/components/schemas/LogqlPlannedQuery' }
+        step_ms: { type: integer, format: int64 }
+        baseline_empty: { type: boolean }
+        truncated: { type: boolean }
+        patterns: { type: array, items: { $ref: '#/components/schemas/LogqlPattern' } }
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    LogqlPatternStatuses:
+      type: object
+      additionalProperties: false
+      required: [kind, planned, baseline_empty, truncated, statuses, completeness]
+      properties:
+        kind: { type: string, enum: [statuses] }
+        planned: { $ref: '#/components/schemas/LogqlPlannedQuery' }
+        baseline_empty: { type: boolean }
+        truncated: { type: boolean }
+        statuses: { type: array, items: { $ref: '#/components/schemas/LogqlPatternStatus' } }   # in the request's template order
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    LogqlPatternsPipeline:
+      type: object
+      additionalProperties: false
+      required: [kind, planned]
+      properties:
+        kind: { type: string, enum: [pipeline] }
+        planned: { $ref: '#/components/schemas/LogqlPlannedQuery' }
+    LogqlPatternsResponse:
+      oneOf:
+        - { $ref: '#/components/schemas/LogqlPatternsList' }
+        - { $ref: '#/components/schemas/LogqlPatternStatuses' }
+        - { $ref: '#/components/schemas/LogqlPatternsPipeline' }
+      discriminator: { propertyName: kind, mapping: { patterns: '#/components/schemas/LogqlPatternsList', statuses: '#/components/schemas/LogqlPatternStatuses', pipeline: '#/components/schemas/LogqlPatternsPipeline' } }
     DatasourceStatus:                         # bootstrap still returns not_checked
       type: object
       additionalProperties: false
