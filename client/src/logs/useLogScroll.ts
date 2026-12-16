@@ -178,6 +178,9 @@ class ScrollLoop implements LogScroll {
     input += this.dragPx;
     this.dragPx = 0;
     input += this.selectPx(dt);
+    // A glide's last steps can be a few 1e−9 px: no input (the position snaps them away, so they
+    // would read as a frame that could not move).
+    if (Math.abs(input) < 1e-6) input = 0;
     const wheelTs = this.wheelTs;
     this.wheelTs = [];
     const moved = this.host.current.move(input);
