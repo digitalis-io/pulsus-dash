@@ -100,8 +100,8 @@ const treeOf = (ord: number): HTMLElement => within(row(ord)).getByRole('tree');
 const nodes = (ord: number): HTMLElement[] => within(treeOf(ord)).getAllByRole('treeitem');
 const key = (el: Element, k: string) => fireEvent.keyDown(el, { key: k });
 const focused = (): Element | null => document.activeElement;
-const translateY = (el: HTMLElement): number =>
-  Number(/translateY\((-?[\d.]+)px\)/.exec(el.style.transform)?.[1] ?? NaN);
+/** A row's top in the row layer (#379: each row's CSSOM `top`). */
+const translateY = (el: HTMLElement): number => parseFloat(el.style.top);
 
 describe('unit:log-stream-json', () => {
   it('S1 every row has the slot; the disclosure only on rows 0 and 2', async () => {

@@ -9,7 +9,11 @@
  * with `filter` and `context` (#729) it starts filtered with Context lines (`log-context`);
  * `page: 'log-patterns'` (#376) starts in Show › Patterns over `logPatternsFixture`;
  * `page: 'log-patterns-loaded'` (#377) starts in Lines over lines of 240 templates (`loadedLine`),
- * whose route answers `pipeline`, then the loaded source's statuses (`loadedPatternsApi`).
+ * whose route answers `pipeline`, then the loaded source's statuses (`loadedPatternsApi`);
+ * `?page=log-scrollbar` (#379): 10 000 lines, the minimap off (the scrollbar column), at row 5 000.
+ * From #379 the harness reads the list's position and its frames (`position`, `markFrames`,
+ * `frames`); `jsonWide` makes every tenth `log-json` entry a 150-key object, and `chain` puts the
+ * stream in a 400 px box over 2 000 px of filler, so the page scrolls (`e2e:log-fling`).
  */
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useLocation } from 'react-router';
@@ -21,15 +25,16 @@ import type { ContextLines } from '../logs/context';
 import type { DedupeMode } from '../logs/dedupe';
 import { MAX_ENTRIES } from '../logs/logBuffer';
 import { LogPager, PAGE_LIMIT, type EndStatus } from '../logs/logPager';
-import { LogStream, type LogStreamHandle, type ResliceCause } from '../logs/LogStream';
+import { LogStream, type LogPosition, type LogStreamHandle } from '../logs/LogStream';
 import type { LogMode } from '../logs/patternMode';
-import { DEFAULT_VIEW, type ViewLimits } from '../logs/slice';
+import type { FrameSample } from '../logs/useLogScroll';
 import { usePageTitle } from '../shell/PageTitle';
 import { useShellRoute } from '../shell/useShellRoute';
 import { dedupeLevel, dedupeLine } from './logDedupeLines';
-import { jsonLine } from './logJsonLines';
+import { jsonLine, jsonWideLine } from './logJsonLines';
 import { loadedLine, loadedPatternsApi, logPatternsFixture } from './logPatternsFixture';
 import { createSynthLogApi, type SynthLogApi } from './logSynth';
+import { cx } from '../kit/cx';
 import styles from './LogStreamBenchPage.module.css';
 
 /** Set by a test with `page.addInitScript` before the page loads; absent → BENCH_CONFIG. */
@@ -38,7 +43,6 @@ interface LogStreamBenchConfig {
   readonly prefillTo: number;
   readonly capEntries: number;
   readonly latencyMs: number;
-  readonly view?: ViewLimits;
   readonly wrap?: boolean;
   readonly lineLength?: number;
   readonly wrapEstimate?: 'bound' | 'row';
@@ -63,26 +67,26 @@ interface LogStreamBenchConfig {
   readonly filter?: string;
   /** Context lines at first, with `filter` (#729); default None. */
   readonly context?: ContextLines;
+  /** With `page: 'log-json'` (#379): entry `i % 10 === 3` is a 150-key object (`jsonWideLine`). */
+  readonly jsonWide?: boolean;
+  /** #379: the stream in a 400 px box over 2 000 px of filler, so the page scrolls. */
+  readonly chain?: boolean;
 }
-
-type Counts = Record<ResliceCause, number>;
 
 interface TopRow {
   readonly ord: number;
   readonly top: number;
 }
 
-interface ResliceRecord {
-  readonly cause: ResliceCause;
-  readonly scrolling: boolean;
-  readonly before: TopRow | null;
+/** A frame of the shown list (`FrameSample`) and `jump`: the previous frame's top row's screen-y
+ *  change plus `moved` (null when that row is not mounted). */
+interface FrameRecord extends FrameSample {
+  readonly jump: number | null;
 }
 
 declare global {
   interface Window {
     __logStreamBenchConfig?: Partial<LogStreamBenchConfig>;
-    /** Every `scrollTop` write since the page loaded; kept when the harness unmounts. */
-    __logStreamBenchWrites?: number;
     __logStreamBench?: {
       scrollToOrd(ord: number): void;
       loadTail(): Promise<void>;
@@ -92,17 +96,18 @@ declare global {
         held: number;
         tail: EndStatus;
         calls: number;
-        writes: number;
-        reslices: Counts;
-        reslicesScrolling: Counts;
       };
       /** The ordinal and the top offset (px, relative to the scroller) of the first row whose
        *  top is at or below the scroller's top. */
       topRow(): TopRow | null;
-      /** Every re-slice that wrote, with `topRow()` when it was decided. */
-      reslicesLog(): ResliceRecord[];
-      /** `performance.now()` of each `scrollTop` write `LogStream` made. */
-      writesAt(): number[];
+      /** The shown list's position (#379). */
+      position(): LogPosition | null;
+      /** Moves the shown list `dy` px at once. */
+      scrollBy(dy: number): void;
+      /** Starts recording the shown list's frames anew. */
+      markFrames(): void;
+      /** The frames since `markFrames`; null when the stream is not mounted. */
+      frames(): FrameRecord[] | null;
       /** Swaps the stream for the control scroller `[data-log-control]` and back (B.3 phase 2). */
       showControl(on: boolean): void;
     };
@@ -116,13 +121,20 @@ const BENCH_CONFIG: LogStreamBenchConfig = {
   latencyMs: 50,
 };
 /** `?page=log-minimap` (`golden:log-stream`): all of 10 000 lines held, banded errors, the top
- *  row at `start`. */
+ *  row at `start`; `?page=log-scrollbar` (#379): 10 000 lines, the minimap off, at row 5 000. */
 const PAGES: Readonly<Record<string, Partial<LogStreamBenchConfig> & { start: number }>> = {
   'log-minimap': {
     total: 10_000,
     prefillTo: 10_000,
     latencyMs: 0,
     errors: 'bands',
+    start: 5_000,
+  },
+  'log-scrollbar': {
+    total: 10_000,
+    prefillTo: 10_000,
+    latencyMs: 0,
+    minimap: false,
     start: 5_000,
   },
 };
@@ -161,11 +173,24 @@ const CONTROL_PX = 2_000_000;
 const controlHeight = (el: HTMLDivElement | null): void => {
   if (el !== null) el.style.height = `${String(CONTROL_PX)}px`;
 };
+/** `chain` (#379): the stream's box and the filler under it, through CSSOM. */
+const CHAIN_BOX_PX = 400;
+const CHAIN_FILLER_PX = 2_000;
+const heightOf =
+  (px: number) =>
+  (el: HTMLDivElement | null): void => {
+    if (el !== null) el.style.height = `${String(px)}px`;
+  };
+const chainBox = heightOf(CHAIN_BOX_PX);
+const chainFiller = heightOf(CHAIN_FILLER_PX);
 
-const zero = (): Counts => ({ edge: 0, extent: 0, hard: 0, wrap: 0, scrollTo: 0 });
+/** The shown list's viewport: the derived list's while a stage is set. */
+const shownScroller = (): Element | null =>
+  document.querySelector('[data-log-scroller="derived"]') ??
+  document.querySelector('[data-log-scroller]');
 
 function topRow(): TopRow | null {
-  const scroller = document.querySelector('[data-log-scroller]');
+  const scroller = shownScroller();
   if (scroller === null) return null;
   const top = scroller.getBoundingClientRect().top;
   let best: TopRow | null = null;
@@ -217,13 +242,30 @@ export function LogStreamBenchPage(): JSX.Element {
   const [prefilled, setPrefilled] = useState(false);
   const [control, setControl] = useState(false);
   const stream = useRef<LogStreamHandle>(null);
-  const counters = useRef({
-    writes: 0,
-    writesAt: [] as number[],
-    reslices: zero(),
-    reslicesScrolling: zero(),
-    log: [] as ResliceRecord[],
+  /** The frames since `markFrames`, and the previous frame's top row and its screen y. */
+  const recording = useRef<{ frames: FrameRecord[] | null; top: TopRow | null }>({
+    frames: null,
+    top: null,
   });
+  /** The top row (`position().ord`) and its screen y, or null. */
+  const topNow = (): TopRow | null => {
+    const ord = stream.current?.position().ord;
+    if (ord === undefined || ord === null) return null;
+    const el = shownScroller()?.querySelector(`[data-log-row][data-ord="${String(ord)}"]`);
+    return el == null ? null : { ord, top: el.getBoundingClientRect().top };
+  };
+  const onFrame = (f: FrameSample): void => {
+    const r = recording.current;
+    if (r.frames === null) return;
+    const prev = r.top;
+    let jump: number | null = null;
+    if (prev !== null) {
+      const el = shownScroller()?.querySelector(`[data-log-row][data-ord="${String(prev.ord)}"]`);
+      if (el != null) jump = el.getBoundingClientRect().top - prev.top + f.moved;
+    }
+    r.frames.push({ ...f, jump });
+    r.top = topNow();
+  };
 
   useEffect(() => {
     const lineLength = config.lineLength ?? 100;
@@ -241,7 +283,9 @@ export function LogStreamBenchPage(): JSX.Element {
     const synth = createSynthLogApi({
       total: config.total,
       lineLength,
-      ...(config.page === 'log-json' ? { lineOf: jsonLine } : {}),
+      ...(config.page === 'log-json'
+        ? { lineOf: config.jsonWide === true ? jsonWideLine : jsonLine }
+        : {}),
       ...(config.page === 'log-dedupe' ? { lineOf: dedupeLine, levelOf: dedupeLevel } : {}),
       ...(config.page === 'log-patterns-loaded' ? { lineOf: loadedLine } : {}),
       ...repeated,
@@ -291,7 +335,6 @@ export function LogStreamBenchPage(): JSX.Element {
 
   useEffect(() => {
     if (run === null) return undefined;
-    const c = counters.current;
     window.__logStreamBench = {
       scrollToOrd: (ord) => {
         stream.current?.scrollToOrd(ord);
@@ -305,14 +348,17 @@ export function LogStreamBenchPage(): JSX.Element {
           held: run.pager.buffer.length,
           tail: s.tail.status,
           calls: run.synth.calls.length,
-          writes: c.writes,
-          reslices: { ...c.reslices },
-          reslicesScrolling: { ...c.reslicesScrolling },
         };
       },
       topRow,
-      reslicesLog: () => [...c.log],
-      writesAt: () => [...c.writesAt],
+      position: () => stream.current?.position() ?? null,
+      scrollBy: (dy) => {
+        stream.current?.scrollBy(dy);
+      },
+      markFrames: () => {
+        recording.current = { frames: [], top: topNow() };
+      },
+      frames: () => (stream.current === null ? null : [...(recording.current.frames ?? [])]),
       showControl: setControl,
     };
     return () => {
@@ -320,9 +366,44 @@ export function LogStreamBenchPage(): JSX.Element {
     };
   }, [run]);
 
+  const streamEl =
+    run === null || !prefilled ? null : (
+      <LogStream
+        ref={stream}
+        pager={run.pager}
+        label={t('logStreamBench.list')}
+        wrap={wrap}
+        onWrapChange={setWrap}
+        minimap={minimap}
+        onMinimapChange={setMinimap}
+        prettify={prettify}
+        onPrettifyChange={setPrettify}
+        dedupe={dedupe}
+        onDedupeChange={setDedupe}
+        {...(patternsApi === null
+          ? {}
+          : {
+              mode,
+              onModeChange: setMode,
+              patternBaseline: baseline,
+              onPatternBaselineChange: setBaseline,
+              patternsApi,
+            })}
+        {...(config.filter === undefined
+          ? {}
+          : { initialFilter: { text: config.filter, context: config.context ?? 0 } })}
+        onDirectionChange={setDirection}
+        onRerun={() => {
+          setRunId((n) => n + 1);
+        }}
+        wrapEstimate={config.wrapEstimate ?? 'bound'}
+        onFrame={onFrame}
+      />
+    );
+
   return (
     <div
-      className={styles['page']}
+      className={cx(styles['page'], config.chain === true && styles['chain'])}
       data-prefilled={prefilled ? 'true' : 'false'}
       data-harness-page={config.page ?? 'log-stream'}
     >
@@ -332,50 +413,14 @@ export function LogStreamBenchPage(): JSX.Element {
         <div className={styles['control']} data-log-control="" tabIndex={0}>
           <div ref={controlHeight} />
         </div>
-      ) : run === null || !prefilled ? null : (
-        <LogStream
-          ref={stream}
-          pager={run.pager}
-          label={t('logStreamBench.list')}
-          wrap={wrap}
-          onWrapChange={setWrap}
-          minimap={minimap}
-          onMinimapChange={setMinimap}
-          prettify={prettify}
-          onPrettifyChange={setPrettify}
-          dedupe={dedupe}
-          onDedupeChange={setDedupe}
-          {...(patternsApi === null
-            ? {}
-            : {
-                mode,
-                onModeChange: setMode,
-                patternBaseline: baseline,
-                onPatternBaselineChange: setBaseline,
-                patternsApi,
-              })}
-          {...(config.filter === undefined
-            ? {}
-            : { initialFilter: { text: config.filter, context: config.context ?? 0 } })}
-          onDirectionChange={setDirection}
-          onRerun={() => {
-            setRunId((n) => n + 1);
-          }}
-          view={config.view ?? DEFAULT_VIEW}
-          wrapEstimate={config.wrapEstimate ?? 'bound'}
-          onScrollWrite={() => {
-            counters.current.writes += 1;
-            counters.current.writesAt.push(performance.now());
-            window.__logStreamBenchWrites = (window.__logStreamBenchWrites ?? 0) + 1;
-          }}
-          onReslice={(cause, scrolling) => {
-            const c = counters.current;
-            c.reslices[cause] += 1;
-            if (scrolling) c.reslicesScrolling[cause] += 1;
-            c.log.push({ cause, scrolling, before: topRow() });
-          }}
-        />
+      ) : config.chain === true ? (
+        <div ref={chainBox} data-log-chain="">
+          {streamEl}
+        </div>
+      ) : (
+        streamEl
       )}
+      {config.chain === true && <div ref={chainFiller} data-log-filler="" />}
     </div>
   );
 }

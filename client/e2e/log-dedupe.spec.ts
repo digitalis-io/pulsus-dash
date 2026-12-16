@@ -1,8 +1,8 @@
 /**
  * `e2e:log-dedupe` (T26 §10; T26-021, T26-022, T26-027; #372; every browser): the log harness with
  * 10⁶ held lines, each repeated four times (`repeat: 4`). Display › Dedupe › Signature (from the
- * keyboard) is busy ("Deduplicating…") while it scans, then shows "750,000 duplicate lines hidden" and the
- * cap note at 100 000 rows, and the polite count; the longest frame gap while it scans stays under
+ * keyboard) is busy ("Deduplicating…") while it scans, then shows "750,000 duplicate lines hidden"
+ * (no cap note: from #379 all 250 000 rows are listed) and the polite count; the longest frame gap while it scans stays under
  * 250 ms (recorded with the scan time); Off shows the unfiltered list again.
  */
 import { expect, test } from '@playwright/test';
@@ -80,14 +80,12 @@ test('e2e:log-dedupe', async ({ page }) => {
     );
   expect(gap, 'the scan runs in slices').toBeLessThan(250);
 
-  // At the end of the list: the hidden count and the cap note.
+  // At the end of the list: the hidden count; no cap note (#379: DERIVED_ROWS 10⁶ lists all
+  // 250 000 rows).
   await derived.focus();
   await page.keyboard.press('End');
   const notes = page.locator('[data-log-derived-footer] [data-log-derived-note]');
-  await expect(notes).toHaveText([
-    '750,000 duplicate lines hidden',
-    'Showing the first 100,000 rows. Turn dedupe off to see the rest.',
-  ]);
+  await expect(notes).toHaveText(['750,000 duplicate lines hidden']);
   // The list was busy while it scanned ("Deduplicating…" in its footer, `unit:log-stream-dedupe`),
   // then not; a footer seen during the scan said so.
   const { notes: seen, busy } = await page.evaluate(() => {

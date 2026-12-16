@@ -1,6 +1,6 @@
 // unit:log-stream (plan #66 Part B §5.3): LogStream in jsdom.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { createRef } from 'react';
+import { createRef, type RefObject } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/types';
 import { LOG_LEVELS } from '../data/logFrame';
@@ -58,7 +58,16 @@ function stream(p: Props) {
   };
 }
 
+/** The last mounted stream's handle (`mount` attaches one unless the test passes its own). */
+let handle: RefObject<LogStreamHandle | null> = createRef<LogStreamHandle>();
+
 function mount(p: Props) {
+  if (p.ref === undefined) {
+    handle = createRef<LogStreamHandle>();
+    p = { ...p, ref: handle };
+  } else if (typeof p.ref === 'object' && p.ref !== null) {
+    handle = p.ref;
+  }
   const s = stream(p);
   const r = render(s.ui);
   return {
@@ -88,10 +97,11 @@ async function synthPager(pages: number, total = 20_000) {
   return { synth, pager };
 }
 
+/** Moves the list to `top` px from its first row (clamped at its end), as a scrollbar drag. */
 async function scrollTo(top: number) {
   await act(async () => {
-    scroller().scrollTop = top;
-    fireEvent.scroll(scroller());
+    handle.current?.scrollBy(-1e12);
+    handle.current?.scrollBy(top);
     await new Promise((r) => setTimeout(r, 0));
   });
 }
@@ -259,7 +269,7 @@ describe('unit:log-stream', () => {
     act(() => {
       ref.current?.scrollToOrd(1000);
     });
-    await scrollTo(scroller().scrollTop);
+    await act(() => new Promise((r) => setTimeout(r, 0)));
     await waitFor(() => {
       expect(noCursor()).toBe(2);
     });
@@ -319,7 +329,7 @@ describe('unit:log-stream', () => {
     act(() => {
       ref.current?.scrollToOrd(5000);
     });
-    await scrollTo(scroller().scrollTop);
+    await act(() => new Promise((r) => setTimeout(r, 0)));
     await waitFor(() => {
       expect(rowOf(5001)).not.toBeNull();
     });
@@ -394,7 +404,7 @@ describe('unit:log-stream', () => {
       };
       // Down to the end of the held rows, then back to the top, by drag (scroll events).
       for (let i = 0; i < 3; i += 1) {
-        await scrollTo(scroller().scrollHeight);
+        await scrollTo(1e9);
         await settle();
       }
       await steady('after the drag down');
@@ -407,41 +417,7 @@ describe('unit:log-stream', () => {
     20_000,
   );
 
-  // Code review r2 #1: the touch hold follows the scroller element, not the first mount.
-  it('L15 after a series result, a held touch on the new stream holds every re-slice', async () => {
-    const metric = scriptedLogsApi();
-    const p1 = new LogPager(metric, input);
-    void p1.start();
-    const onReslice = vi.fn();
-    const onScrollWrite = vi.fn();
-    const view = { cap: 2000, margin: 500, maxPx: 8_000_000, hardPx: 12_000_000 };
-    const { container, rerenderWith } = mount({ pager: p1, view, onReslice, onScrollWrite });
-    await act(() => metric.resolve(0, seriesResult()));
-    expect(container).toBeEmptyDOMElement();
-    const { pager } = await synthPager(10);
-    rerenderWith({ pager });
-    await waitFor(() => {
-      expect(rowOf(1)).not.toBeNull();
-    });
-    const settle = () => act(() => new Promise((r) => setTimeout(r, 300)));
-    await settle();
-    onReslice.mockClear();
-    onScrollWrite.mockClear();
-    fireEvent.touchStart(scroller(), { touches: [{ clientY: 300 }] });
-    // The finger drags into the slice's bottom margin, then stays down past the scroll reset.
-    fireEvent.touchMove(scroller(), { touches: [{ clientY: 100 }] });
-    await scrollTo(1700 * ROW);
-    await settle();
-    expect(onReslice).not.toHaveBeenCalled();
-    expect(onScrollWrite).not.toHaveBeenCalled();
-    // The finger lifts: the list is at rest and re-slices around the shown rows.
-    fireEvent.touchEnd(scroller(), { touches: [] });
-    await waitFor(() => {
-      expect(onReslice).toHaveBeenCalledWith('edge', false);
-    });
-  });
-
-  // Code review r2 #2: wrapped-row estimates are pruned to the held rows and the slice.
+  // Code review r2 #2: wrapped-row estimates are pruned to the held rows.
   it('L16 with wrap, the estimate cache stays bounded while paging through evictions', async () => {
     const set = vi.spyOn(RowEstimates.prototype, 'set');
     try {
@@ -460,11 +436,9 @@ describe('unit:log-stream', () => {
       const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
       const settle = () => advance(300);
       await settle();
-      const list = (): HTMLElement => screen.getByRole('list');
       for (let i = 0; i < 40 && pager.buffer.firstOrd < 8000; i += 1) {
         act(() => {
-          scroller().scrollTop = parseFloat(list().style.height) - 400;
-          fireEvent.scroll(scroller());
+          handle.current?.scrollBy(1e9);
         });
         await advance(0);
         await settle();
@@ -472,7 +446,7 @@ describe('unit:log-stream', () => {
       expect(pager.buffer.firstOrd).toBeGreaterThanOrEqual(8000);
       const cache = set.mock.contexts.at(-1);
       if (!(cache instanceof RowEstimates)) throw new Error('no estimate cache');
-      // The held rows and a slice of at most those rows: never every row ever visited.
+      // The held rows: never every row ever visited.
       expect(cache.size).toBeLessThanOrEqual(2 * cap);
     } finally {
       vi.useRealTimers();
@@ -533,17 +507,17 @@ describe('unit:log-stream (#379: the list owns its position)', () => {
         },
         { timeout: 60_000 },
       );
-      await waitFor(() => {
-        expect(document.querySelector('[data-log-derived-footer]')?.textContent).not.toMatch(
-          /Showing the first/,
-        );
-      });
       act(() => {
         ref.current?.scrollToIndex(299_999);
       });
       await waitFor(() => {
         expect(rowOf(300_000)).not.toBeNull();
       });
+      // The footer: no cap note (DERIVED_ROWS is 10⁶).
+      expect(document.querySelector('[data-log-derived-footer]')?.textContent ?? '').not.toMatch(
+        /Showing the first/,
+      );
+      expect(document.querySelector('[data-log-derived-footer]')).not.toBeNull();
       expect(writes()).toBe(0);
     } finally {
       set.mockRestore();
@@ -614,8 +588,9 @@ describe('unit:log-stream (#379: the list owns its position)', () => {
       expect(at).toMatchObject({ ord: 2_500, offset: 7 });
       await act(() => pager.loadTail());
       expect(pager.buffer.firstOrd).toBe(1_000);
+      // 1 000 rows went before the top, and the head sentinel came in above them.
       expect(ref.current?.position()).toEqual({
-        index: (at?.index ?? 0) - 1_000,
+        index: (at?.index ?? 0) - 1_000 + 1,
         offset: 7,
         ord: 2_500,
       });

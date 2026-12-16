@@ -302,6 +302,7 @@ export function LogTree(props: {
       ref={ref}
       className={cx(styles['tree'])}
       data-log-tree=""
+      data-log-nested=""
       data-inset={level}
       role="tree"
       // Focus is on its nodes; the tree itself is reached by → from the row (T26-008).
@@ -378,6 +379,8 @@ export function RowBody(props: {
   /** The lines a dedupe group stands for (T26-024); absent or 1 without a badge. */
   readonly dupes?: number;
   readonly dupesSimilar?: boolean;
+  /** The line scrolls inside its row (wrap, or a long printed row): `data-log-nested`. */
+  readonly nested?: boolean;
 }): JSX.Element {
   const { x, pager, row, tz, match, mute, level, rowLabels, prettify, dupes, dupesSimilar } = props;
   const printed = prettify ? prettyOf(pager, row.ord, row.line) : null;
@@ -392,6 +395,7 @@ export function RowBody(props: {
       slot={<DisclosureSlot x={x} pager={pager} row={row} />}
       {...(printed === null ? {} : { text: printed })}
       {...(dupes === undefined ? {} : { dupes, dupesSimilar: dupesSimilar ?? false })}
+      nested={props.nested ?? false}
     />
   );
   const tree = openTree(x, pager, row);

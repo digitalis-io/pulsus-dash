@@ -337,6 +337,9 @@ pub mod size {
     pub const LOG_MINIMAP_BOX_MIN: f32 = 4.0;
     pub const LOG_MINIMAP_TRACK: f32 = 12.0;
     pub const LOG_ROW: f32 = 24.0;
+    pub const LOG_SCROLLBAR: f32 = 12.0;
+    pub const LOG_SCROLLBAR_THUMB_MIN: f32 = 24.0;
+    pub const LOG_SCROLLBAR_TRACK: f32 = 6.0;
     pub const LOG_SENTINEL: f32 = 40.0;
     pub const LOG_STREAM: f32 = 560.0;
     pub const LOG_TAG: f32 = 16.0;

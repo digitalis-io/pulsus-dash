@@ -55,12 +55,7 @@ const FOUR: T[] = [
   { file: 'b.spec.ts', path: ['three'] },
   { file: 'b.spec.ts', path: ['B', 'four'] },
 ];
-/** Firefox's allowed skips (config/e2eSkips.ts): listed, and skipped in `rest`. */
-const E6T: T = {
-  file: 'log-stream.spec.ts',
-  path: ['e2e:log-stream', 'E6 touch: no scroll write during the gesture'],
-  status: 'skipped',
-};
+/** Firefox's allowed skip (config/e2eSkips.ts): listed, and skipped in `rest`. */
 const PLT: T = {
   file: 'perf-log-page-load.spec.ts',
   path: [
@@ -69,29 +64,31 @@ const PLT: T = {
   ],
   status: 'skipped',
 };
-const SKIPS = [E6T, PLT];
+const SKIPS = [PLT];
 const listed = (tests: readonly T[]) =>
   report([...tests, ...SKIPS].map((t) => ({ ...t, status: 'expected' as const, results: 0 })));
-const withE6 = ([name, tests]: [string, T[]]): { name: string; report: unknown } => ({
+const withSkips = ([name, tests]: [string, T[]]): { name: string; report: unknown } => ({
   name,
   report: report(name === 'rest' ? [...tests, ...SKIPS] : tests),
 });
 const ids = (l: unknown, shards: [string, T[]][]): string[] =>
-  checkE2eComplete(l, shards.map(withE6), 'firefox').map((f) => `${f.rule} ${f.subject ?? ''}`);
+  checkE2eComplete(l, shards.map(withSkips), 'firefox').map((f) => `${f.rule} ${f.subject ?? ''}`);
 
 const REAL = JSON.parse(
   readFileSync(
-    new URL('./__fixtures__/e2e-complete/firefox-log-stream.json', import.meta.url),
+    new URL('./__fixtures__/e2e-complete/firefox-perf-log-page-load.json', import.meta.url),
     'utf8',
   ),
 ) as unknown;
-const E6 = 'log-stream.spec.ts › e2e:log-stream › E6 touch: no scroll write during the gesture';
-/** The real firefox report, with every test's project or E6's status replaced. */
-function realAs(o: { project?: string; e6?: Status }): unknown {
+const PL =
+  'perf-log-page-load.spec.ts › bench:log-page-load › bench:log-page-load (checks always; lab threshold with LOG_BENCH_GATE=enforce)';
+/** The firefox report of the allowed skip, with every test's project or the skip's status
+ *  replaced. */
+function realAs(o: { project?: string; skip?: Status }): unknown {
   return JSON.parse(JSON.stringify(REAL), function (this: Record<string, unknown>, k, v: unknown) {
     if (k === 'projectName' && o.project !== undefined) return o.project;
-    if (k === 'tests' && this['title'] === E6.split(' › ').at(-1) && o.e6 !== undefined) {
-      return (v as Record<string, unknown>[]).map((t) => ({ ...t, status: o.e6 }));
+    if (k === 'tests' && this['title'] === PL.split(' › ').at(-1) && o.skip !== undefined) {
+      return (v as Record<string, unknown>[]).map((t) => ({ ...t, status: o.skip }));
     }
     return v;
   }) as unknown;
@@ -134,7 +131,7 @@ describe('ci:e2e-complete (#130, T05-002)', () => {
           ['rest', [b1]],
           ['rest-b', [b1, b2]],
         ] as [string, T[]][]
-      ).map(withE6),
+      ).map(withSkips),
       'firefox',
     );
     expect(f.map((x) => `${x.rule} ${x.subject ?? ''}`)).toEqual([
@@ -151,23 +148,17 @@ describe('ci:e2e-complete (#130, T05-002)', () => {
   });
 
   it('allowed skip passes only where allowed', () => {
-    // The real report holds log-stream.spec.ts only: the other allowed skip is added beside it.
-    const one = (real: unknown, project: string) => {
-      const r = {
-        suites: [
-          ...(real as { suites: unknown[] }).suites,
-          ...(report([PLT]) as { suites: unknown[] }).suites,
-        ],
-      };
-      return checkE2eComplete(r, [{ name: 'rest', report: r }], project).map(
+    const one = (r: unknown, project: string) =>
+      checkE2eComplete(r, [{ name: 'rest', report: r }], project).map(
         (f) => `${f.rule} ${f.subject ?? ''}`,
       );
-    };
     expect(one(REAL, 'firefox')).toEqual([]);
     expect(one(realAs({ project: 'chromium' }), 'chromium')).toEqual([
-      `e2e-test-skipped ${E6} [chromium]`,
+      `e2e-test-skipped ${PL} [chromium]`,
     ]);
-    expect(one(realAs({ e6: 'expected' }), 'firefox')).toEqual([`e2e-skip-unused ${E6} [firefox]`]);
+    expect(one(realAs({ skip: 'expected' }), 'firefox')).toEqual([
+      `e2e-skip-unused ${PL} [firefox]`,
+    ]);
   });
 
   it('failed, unexpected; other project ignored', () => {

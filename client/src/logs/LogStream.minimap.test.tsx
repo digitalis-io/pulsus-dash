@@ -1,6 +1,7 @@
 // unit:log-minimap (T26 §10 "press, drag, buttons"; T26-001 to T26-005, T26-010, T26-011):
 // LogStream in jsdom with the minimap column.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOG_LEVELS } from '../data/logFrame';
 import { jsonLine } from '../dev/logJsonLines';
@@ -8,8 +9,9 @@ import { createSynthLogApi } from '../dev/logSynth';
 import { TimeZoneContext } from '../state/timeZone';
 import { size } from '../styles/tokens';
 import { installLayout } from '../test/fakeLayout';
+import { logPos } from '../test/logScroll';
 import { LogPager, type LogPagerInput } from './logPager';
-import { LogStream, type LogStreamProps } from './LogStream';
+import { LogStream, type LogStreamHandle, type LogStreamProps } from './LogStream';
 
 const ROW = size['log-row'];
 const ERROR = LOG_LEVELS.indexOf('error');
@@ -47,6 +49,8 @@ async function pager10k(levelOf: (i: number) => number = (i) => (i % 1000 === 0 
   return pager;
 }
 
+const handle = createRef<LogStreamHandle>();
+
 function mount(pager: LogPager, p: Partial<LogStreamProps> = {}) {
   const props: LogStreamProps = {
     pager,
@@ -55,7 +59,7 @@ function mount(pager: LogPager, p: Partial<LogStreamProps> = {}) {
     onWrapChange: vi.fn(),
     onDirectionChange: vi.fn(),
     onRerun: vi.fn(),
-    onScrollWrite: vi.fn(),
+    ref: handle,
     ...p,
   };
   const r = render(
@@ -77,13 +81,21 @@ const box = (): HTMLElement => q('[data-log-minimap-box]');
 const live = (): string | null | undefined =>
   document.querySelector('[data-log-filter-live]')?.textContent;
 
-/** The scroller's scroll event after a write (jsdom fires none). */
-async function settle(el: HTMLElement = scroller()): Promise<void> {
+/** Lets a jump's commit and effects run. */
+async function settle(): Promise<void> {
   await act(async () => {
-    fireEvent.scroll(el);
     await new Promise((r) => setTimeout(r, 0));
   });
 }
+/** The list's position as a row and px (#379: no `scrollTop`). */
+const at = (el: HTMLElement = scroller()) => logPos(el);
+/** Moves the shown list to row `row` at once. */
+const moveTo = (row: number): void => {
+  act(() => {
+    handle.current?.scrollBy(-1e12);
+    handle.current?.scrollBy(row * ROW);
+  });
+};
 
 async function ready(): Promise<void> {
   await waitFor(() => {
@@ -106,42 +118,47 @@ describe('unit:log-minimap (LogStream)', () => {
   });
 
   it('MS2 a press outside the box centres the row under the pointer', async () => {
-    const { props } = mount(await pager10k());
+    mount(await pager10k());
     await ready();
     const visible = Number(box().dataset['visible']);
     const want = 5000 - Math.floor(visible / 2);
     fireEvent.pointerDown(strip(), { clientY: STRIP / 2, button: 0, pointerId: 1 });
     fireEvent.pointerUp(strip(), { clientY: STRIP / 2, button: 0, pointerId: 1 });
     await settle();
-    expect(scroller().scrollTop).toBe(want * ROW);
+    expect(at()).toEqual({ index: want, offset: 0 });
     expect(box().dataset['top']).toBe(String(want));
-    expect(props.onScrollWrite).toHaveBeenCalledTimes(1);
   });
 
   it('MS3 a drag jumps at most once per animation frame; release ends it', async () => {
-    const { props } = mount(await pager10k());
+    mount(await pager10k());
     await ready();
     vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
-    const writes = props.onScrollWrite as ReturnType<typeof vi.fn>;
-    fireEvent.pointerDown(strip(), { clientY: 30, button: 0, pointerId: 1 });
-    expect(writes).toHaveBeenCalledTimes(1);
-    fireEvent.pointerMove(strip(), { clientY: 60, buttons: 1, pointerId: 1 });
-    fireEvent.pointerMove(strip(), { clientY: 90, buttons: 1, pointerId: 1 });
-    fireEvent.pointerMove(strip(), { clientY: 120, buttons: 1, pointerId: 1 });
-    expect(writes).toHaveBeenCalledTimes(1);
+    act(() => {
+      fireEvent.pointerDown(strip(), { clientY: 30, button: 0, pointerId: 1 });
+    });
+    const pressed = at();
+    expect(pressed.index).toBeGreaterThan(0);
+    act(() => {
+      fireEvent.pointerMove(strip(), { clientY: 60, buttons: 1, pointerId: 1 });
+      fireEvent.pointerMove(strip(), { clientY: 90, buttons: 1, pointerId: 1 });
+      fireEvent.pointerMove(strip(), { clientY: 120, buttons: 1, pointerId: 1 });
+    });
+    expect(at()).toEqual(pressed);
     act(() => {
       vi.advanceTimersToNextFrame();
     });
-    expect(writes).toHaveBeenCalledTimes(2);
     // The last position wins: the row under 120 px, less the pointer's offset in the box.
     const visible = Number(box().dataset['visible']);
-    expect(scroller().scrollTop).toBe((4000 - Math.floor(visible / 2)) * ROW);
-    fireEvent.pointerUp(strip(), { clientY: 120, button: 0, pointerId: 1 });
-    fireEvent.pointerMove(strip(), { clientY: 200, buttons: 0, pointerId: 1 });
+    expect(at()).toEqual({ index: 4000 - Math.floor(visible / 2), offset: 0 });
+    const dragged = at();
+    act(() => {
+      fireEvent.pointerUp(strip(), { clientY: 120, button: 0, pointerId: 1 });
+      fireEvent.pointerMove(strip(), { clientY: 200, buttons: 0, pointerId: 1 });
+    });
     act(() => {
       vi.advanceTimersToNextFrame();
     });
-    expect(writes).toHaveBeenCalledTimes(2);
+    expect(at()).toEqual(dragged);
   });
 
   it('MS4 a press on the box keeps the pointer offset within it', async () => {
@@ -162,40 +179,36 @@ describe('unit:log-minimap (LogStream)', () => {
   });
 
   it('MS5 Next error brings the next error to the second row and announces it', async () => {
-    const { props } = mount(await pager10k());
+    mount(await pager10k());
     await ready();
     const next = screen.getByRole('button', { name: 'Next error' });
     next.focus();
     fireEvent.click(next);
     await settle();
-    expect(scroller().scrollTop).toBe(999 * ROW);
+    expect(at()).toEqual({ index: 999, offset: 0 });
     expect(box().dataset['top']).toBe('999');
     expect(live()).toBe('Error 2 of 10 loaded lines, 00:59:59.000');
     expect(document.activeElement).toBe(next);
-    expect(props.onScrollWrite).toHaveBeenCalledTimes(1);
   });
 
   it('MS6 Previous error at the first error says so and moves nothing', async () => {
-    const { props } = mount(await pager10k());
+    mount(await pager10k());
     await ready();
     fireEvent.click(screen.getByRole('button', { name: 'Previous error' }));
     await settle();
     expect(live()).toBe('No earlier error');
-    expect(props.onScrollWrite).not.toHaveBeenCalled();
-    expect(scroller().scrollTop).toBe(0);
+    expect(at()).toEqual({ index: 0, offset: 0 });
   });
 
   it('MS7 Next error past the last error says so', async () => {
     mount(await pager10k());
     await ready();
-    act(() => {
-      scroller().scrollTop = 9500 * ROW;
-    });
+    moveTo(9500);
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'Next error' }));
     await settle();
     expect(live()).toBe('No later error');
-    expect(scroller().scrollTop).toBe(9500 * ROW);
+    expect(at()).toEqual({ index: 9500, offset: 0 });
   });
 
   it('MS8 both buttons are disabled while the shown list has no error', async () => {
@@ -233,9 +246,7 @@ describe('unit:log-minimap (LogStream)', () => {
     for (const b of bars) expect(b.args[2]).toBe(12);
     const before = box().style.transform;
     for (const top of [100, 2000, 6000]) {
-      act(() => {
-        scroller().scrollTop = top * ROW;
-      });
+      moveTo(top);
       await settle();
     }
     await act(async () => {
@@ -289,8 +300,8 @@ describe('unit:log-minimap (LogStream)', () => {
     });
     const filtered = q('[data-log-filtered]');
     fireEvent.click(screen.getByRole('button', { name: 'Next error' }));
-    await settle(filtered);
-    expect(filtered.scrollTop).toBe(110 * ROW);
+    await settle();
+    expect(at(filtered)).toEqual({ index: 110, offset: 0 });
     expect(box().dataset['top']).toBe('110');
   });
 

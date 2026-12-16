@@ -7,7 +7,7 @@
 import { t } from '../i18n/t';
 
 /** Shown rows listed at most by the derived list (was `FILTER_ROWS`; 10⁶ from L4). */
-export const DERIVED_ROWS = 100_000;
+export const DERIVED_ROWS = 1_000_000;
 
 const COUNT = new Intl.NumberFormat('en-GB');
 
@@ -20,7 +20,7 @@ export interface DerivedState {
   readonly dedupe: boolean;
   /** Every stage has scanned every held line. */
   readonly complete: boolean;
-  /** `DERIVED_ROWS` (or the pixel bound) stopped the list. */
+  /** `DERIVED_ROWS` stopped the list. */
   readonly capped: boolean;
   /** Input lines dedupe folded away. */
   readonly hidden: number;
