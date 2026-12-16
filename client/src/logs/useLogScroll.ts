@@ -209,14 +209,15 @@ class ScrollLoop implements LogScroll {
   };
 
   private readonly onWheel = (e: WheelEvent): void => {
+    // Any wheel stops momentum, the list's or a nested scroller's (T26-063), also one the list
+    // leaves alone (pinch zoom, sideways).
+    this.momentum = null;
     const el = this.el;
     if (el === null || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
     const h = this.host.current;
     const px = wheelPixels(e, h.viewportPx());
     if (px === 0) return;
     const sign = px > 0 ? 1 : -1;
-    // Any wheel stops momentum, the list's or a nested scroller's (T26-063).
-    this.momentum = null;
     const inner = nestedOf(e.target, el);
     // The nested scroller takes the whole event, natively, while it can scroll that way.
     if (inner !== null && canScroll(inner, sign)) return;
