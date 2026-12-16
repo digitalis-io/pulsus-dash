@@ -247,6 +247,20 @@ func sample(ctx context.Context, wg *sync.WaitGroup, sess *storetest.Session, ev
 	})
 }
 
+// groupingFigures are the report's grouping figures (#737): the open incidents and the outbox
+// events after the grouper's cursor ("?" when a read failed).
+func groupingFigures(sess *storetest.Session) (open, backlog string) {
+	open, err := one(sess, "SELECT count(*)::text FROM incidents WHERE status = 'open'")
+	if err != nil {
+		open = "?"
+	}
+	backlog, err = one(sess, `SELECT count(*)::text FROM alert_events e JOIN incident_grouper_state g USING (org_id) WHERE e.id > g.after_id`)
+	if err != nil {
+		backlog = "?"
+	}
+	return open, backlog
+}
+
 // one is the single value of a one-row, one-column text query.
 func one(sess *storetest.Session, sql string, args ...any) (string, error) {
 	rows, err := sess.Rows(sql, args...)
@@ -397,7 +411,9 @@ func runLeaderCapacityBench(t *testing.T, c storetest.Cluster, url string) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("bench setup: warm-up not done within 4 min: %d rules committed twice, %s instances", twice, inst)
+			open, backlog := groupingFigures(d.s)
+			t.Fatalf("bench setup: warm-up not done within 4 min: %d rules committed twice, %s instances, incidents-open %s grouper-backlog %s",
+				twice, inst, open, backlog)
 		}
 		time.Sleep(2 * time.Second)
 	}
@@ -646,13 +662,14 @@ func runLeaderCapacityBench(t *testing.T, c storetest.Cluster, url string) {
 	if m := d.s.String("SELECT coalesce(sum(missed), 0)::text FROM rule_eval_stats WHERE hour >= date_trunc('hour', to_timestamp($1::float8 / 1000))", float64(w0)); m != "0" {
 		miss("(j) missed across the takeover %s > 0", m)
 	}
+	incOpen, backlog := groupingFigures(d.s)
 	t.Logf("bench:leader-capacity rules %d instances %d bindings %d window %s commits %d tick-lag-p99 %.2fs tx-p99 %.1fms missed/errors %s "+
 		"transitions/tick %.2f%% token %d renew-gap-max %dms outbox-age-max %.1fs probes %d bindings-probed %d probe-gap-max %.2fs "+
 		"probe-jitter-p99 %.3fs probes-failed %d failing-samples %d/%d takeover-first-commit %.2fs leader-cpu %.1fs (%.2f cores) "+
-		"GOMAXPROCS %d NumCPU %d loadavg-start %q loadavg-end %q",
+		"incidents-open %s grouper-backlog %s GOMAXPROCS %d NumCPU %d loadavg-start %q loadavg-end %q",
 		benchRules, benchInstances, benchBindings, time.UnixMilli(w0).UTC().Format(time.RFC3339), len(win), lag99, tx99, me,
 		transPct, token3, renewGap, outboxMax, len(probes), len(byBinding), maxGap, jitter99, notOK, s.failing, s.stats, bStart,
-		cpuWindow, cpuWindow/benchWindow.Seconds(), runtime.GOMAXPROCS(0), runtime.NumCPU(), loadStart, loadEnd)
+		cpuWindow, cpuWindow/benchWindow.Seconds(), incOpen, backlog, runtime.GOMAXPROCS(0), runtime.NumCPU(), loadStart, loadEnd)
 	for _, m := range misses {
 		t.Errorf(benchMiss, m)
 	}
