@@ -112,3 +112,6 @@ func FirstSelector(text string, c Class) (string, bool) {
 func VerifyQuery(text, fragment string, rangeMs int64) string {
 	return "sum(count_over_time(" + text + ` |= "` + encodeDQ(fragment) + `" [` + FormatDuration(rangeMs) + "]))"
 }
+
+// FragmentRegex is the regex of a fragment for the count's |~ line filter.
+func FragmentRegex(fragment string) string { return "" }

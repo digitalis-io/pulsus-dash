@@ -646,4 +646,15 @@ func contractPatterns(t *testing.T, c *Client, rc *core.RequestCtx, rec *recorde
 	if _, err := c.LogPatterns(ctxWithin(t, 30*time.Second), rc, q); kindOf(err) != KindQueryInvalid {
 		t.Errorf("a pipeline: %v, want KindQueryInvalid", err)
 	}
+	// The verification count's shape (review #375 r1): a regex line filter whose white-space runs
+	// are [\s\v]+, evaluated 1 ns before the window's end.
+	count := `sum(count_over_time(` + sel + ` |~ "a[\\s\\v]+b" [1h]))`
+	rs, err := c.LogQuery(ctxWithin(t, 30*time.Second), rc, LogInstantQuery{Query: count, At: to.Add(-time.Nanosecond)})
+	if err != nil {
+		t.Fatalf("verification count: %v", err)
+	}
+	_ = rs.Close()
+	if f := rec.lastForm(); !strings.HasSuffix(f.Get("time"), "999999999") {
+		t.Errorf("count time %q, want 1 ns before a whole second", f.Get("time"))
+	}
 }

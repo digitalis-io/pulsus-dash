@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusfake/fakeharness"
@@ -31,8 +33,16 @@ const (
 // patNs is a ms time as the upstream's ns parameter.
 func patNs(ms int64) string { return strconv.FormatInt(ms*1_000_000, 10) }
 
+// reA is A's fragment as the count's regex line filter, written in a "…" string: each white-space
+// run matches any run of white space (review #375 r1).
+const reA = `timeout[\\s\\v]+calling[\\s\\v]+payments[\\s\\v]+after`
+
 // patCnt is the verification count of A's fragment over text (cnt(x) of plan §5).
-func patCnt(text string) string { return `sum(count_over_time(` + text + ` |= "` + fragA + `" [1h]))` }
+func patCnt(text string) string { return `sum(count_over_time(` + text + ` |~ "` + reA + `" [1h]))` }
+
+// patAt is the count's evaluation time for a baseline ending at hiMs: 1 ns before it, so the range
+// (hi − 1 ns − len, hi − 1 ns] is the baseline [lo, hi) at ns resolution.
+func patAt(hiMs int64) string { return strconv.FormatInt(hiMs*1_000_000-1, 10) }
 
 // patEntry is one /patterns entry: samples (s, count).
 func patEntry(tpl, level string, samples ...[2]int64) string {
@@ -81,6 +91,8 @@ type patScript struct {
 	mu    sync.Mutex
 	lists map[string][]string
 	count func(query string) string
+	// countReq, when set, answers a count from the whole request (lineCount).
+	countReq func(r *http.Request) string
 }
 
 // setCount and setLists change the script between requests.
@@ -124,10 +136,13 @@ func patUpstream(t *testing.T, s *patScript) *logUpstream {
 			writeJSONBody(w, `{"status":"success","data":[`+strings.Join(es, ",")+`]}`)
 		case "/api/logs/v1/query":
 			s.mu.Lock()
-			f := s.count
+			f, fr := s.count, s.countReq
 			s.mu.Unlock()
 			v := ""
-			if f != nil {
+			switch {
+			case fr != nil:
+				v = fr(r)
+			case f != nil:
 				v = f(r.Form.Get("query"))
 			}
 			countAnswer(w, v)
@@ -306,8 +321,8 @@ func TestLogqlPatternsSelectorOnly(t *testing.T) {
 			t.Errorf("count queries %q", got)
 		}
 		for _, r := range rs {
-			if r.Path == "/api/logs/v1/query" && r.Form.Get("time") != patNs(patTo-patWeek) {
-				t.Errorf("count time %s, want B's end", r.Form.Get("time"))
+			if r.Path == "/api/logs/v1/query" && r.Form.Get("time") != patAt(patTo-patWeek) {
+				t.Errorf("count time %s, want 1 ns before B's end", r.Form.Get("time"))
 			}
 		}
 	}
@@ -454,7 +469,7 @@ func TestLogqlPatternsVerifyCap(t *testing.T) {
 	}
 	s := &patScript{lists: map[string][]string{patNs(patFrom): w, patNs(patFrom - patWeek): {patEntry(tplB, "", [2]int64{1, 1})}},
 		count: func(q string) string {
-			if strings.Contains(q, `"new pattern 3"`) {
+			if strings.Contains(q, `pattern[\\s\\v]+3"`) {
 				return "1"
 			}
 			return ""
@@ -465,7 +480,7 @@ func TestLogqlPatternsVerifyCap(t *testing.T) {
 	p := decodePatterns(t, rec)
 	var want []string
 	for i := range 10 {
-		want = append(want, `sum(count_over_time({app="x"} |= "new pattern `+strconv.Itoa(i)+`" [1h]))`)
+		want = append(want, `sum(count_over_time({app="x"} |~ "new[\\s\\v]+pattern[\\s\\v]+`+strconv.Itoa(i)+`" [1h]))`)
 	}
 	slices.Sort(want)
 	if got := patCountQueries(up.requests()); !slices.Equal(got, want) {
@@ -714,5 +729,85 @@ func TestLogqlPatternsFake(t *testing.T) {
 	rec := postJSON(h, patternsPath, patternsBody(`{app="checkout"} |= "payments"`, "7d", `,"templates":["`+tplB+`","`+tplA+`"]`))
 	if p := decodePatterns(t, rec); !slices.Equal(p.Statuses, []string{"seen", "new"}) {
 		t.Errorf("fake statuses: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// patLine is one baseline line PulsusDB holds: its time (ns) and text.
+type patLine struct {
+	ns   int64
+	text string
+}
+
+// lineCount answers a verification count as PulsusDB evaluates it: the lines in (time − range,
+// time] that match the query's |~ regex.
+func lineCount(t *testing.T, lines []patLine) func(*http.Request) string {
+	return func(r *http.Request) string {
+		q := r.Form.Get("query")
+		i := strings.Index(q, ` |~ "`)
+		if i < 0 {
+			t.Errorf("count without a regex filter: %s", q)
+			return ""
+		}
+		lit, err := strconv.QuotedPrefix(q[i+4:])
+		if err != nil {
+			t.Errorf("count without a regex filter: %s", q)
+			return ""
+		}
+		expr, _ := strconv.Unquote(lit)
+		re := regexp.MustCompile(expr)
+		rng, err := time.ParseDuration(strings.TrimSuffix(q[strings.LastIndex(q, " [")+2:], "]))"))
+		at, err2 := strconv.ParseInt(r.Form.Get("time"), 10, 64)
+		if err != nil || err2 != nil {
+			t.Errorf("count range or time: %s at %s", q, r.Form.Get("time"))
+			return ""
+		}
+		n := 0
+		for _, l := range lines {
+			if l.ns > at-rng.Nanoseconds() && l.ns <= at && re.MatchString(l.text) {
+				n++
+			}
+		}
+		if n == 0 {
+			return ""
+		}
+		return strconv.Itoa(n)
+	}
+}
+
+// A baseline line whose white space differs from the template's (two spaces, a tab) proves the
+// pattern seen (review #375 r1, T26-042): the fragment is matched as a regex.
+func TestLogqlPatternsVerifyWhitespace(t *testing.T) {
+	s := selectorScript()
+	loNs := (patFrom - patWeek) * 1_000_000
+	s.countReq = lineCount(t, []patLine{{loNs + 60_000_000_000, "timeout  calling\tpayments   after 1500ms"}})
+	up := patUpstream(t, s)
+	h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
+	rec := postJSON(h, patternsPath, patternsBody(`{app="x"}`, "7d", ""))
+	if p := decodePatterns(t, rec); len(p.Patterns) != 2 || p.Patterns[0].Status != "seen" || p.coverage().VerifiedSeen != 1 {
+		t.Errorf("whitespace: %s", rec.Body.String())
+	}
+}
+
+// The count covers exactly the baseline [lo, hi) (review #375 r1): a line at lo counts, a line at
+// hi does not.
+func TestLogqlPatternsVerifyBounds(t *testing.T) {
+	loNs, hiNs := (patFrom-patWeek)*1_000_000, (patTo-patWeek)*1_000_000
+	const line = "timeout calling payments after 1500ms"
+	for _, c := range []struct {
+		name   string
+		ns     int64
+		status string
+	}{
+		{"at lo", loNs, "seen"}, {"1 ns before lo", loNs - 1, "new"},
+		{"1 ns before hi", hiNs - 1, "seen"}, {"at hi", hiNs, "new"},
+	} {
+		s := selectorScript()
+		s.countReq = lineCount(t, []patLine{{c.ns, line}})
+		up := patUpstream(t, s)
+		h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
+		rec := postJSON(h, patternsPath, patternsBody(`{app="x"}`, "7d", ""))
+		if p := decodePatterns(t, rec); len(p.Patterns) != 2 || p.Patterns[0].Status != c.status {
+			t.Errorf("%s: %s", c.name, rec.Body.String())
+		}
 	}
 }

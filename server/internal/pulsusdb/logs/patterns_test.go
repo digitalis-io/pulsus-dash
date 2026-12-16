@@ -1,6 +1,9 @@
 package logs
 
-import "testing"
+import (
+	"regexp"
+	"testing"
+)
 
 // unit:logql-patterns-route (planner half, T26-042): baselines, the step, the bins, the selector
 // classification and the verification text.
@@ -99,16 +102,41 @@ func TestVerifyQuery(t *testing.T) {
 		want       string
 	}{
 		{`{app="x"}`, "timeout calling payments after", 3_600_000,
-			`sum(count_over_time({app="x"} |= "timeout calling payments after" [1h]))`},
+			`sum(count_over_time({app="x"} |~ "timeout[\\s\\v]+calling[\\s\\v]+payments[\\s\\v]+after" [1h]))`},
 		{`{app="x"} |= "err"`, `say "hi" \ now`, 86_400_000,
-			`sum(count_over_time({app="x"} |= "err" |= "say \"hi\" \\ now" [1d]))`},
+			`sum(count_over_time({app="x"} |= "err" |~ "say[\\s\\v]+\"hi\"[\\s\\v]+\\\\[\\s\\v]+now" [1d]))`},
 		{`{app="x"}`, "tab\there\nnl", 3_600_001,
-			`sum(count_over_time({app="x"} |= "tab\there\nnl" [3600001ms]))`},
-		{`{app="x"}`, "héllo", 600_000, `sum(count_over_time({app="x"} |= "héllo" [10m]))`},
+			`sum(count_over_time({app="x"} |~ "tab[\\s\\v]+here[\\s\\v]+nl" [3600001ms]))`},
+		{`{app="x"}`, "héllo", 600_000, `sum(count_over_time({app="x"} |~ "héllo" [10m]))`},
+		{`{app="x"}`, "a.b (c)", 600_000, `sum(count_over_time({app="x"} |~ "a\\.b[\\s\\v]+\\(c\\)" [10m]))`},
 	} {
 		got := VerifyQuery(c.text, c.frag, c.rangeMs)
 		if got != c.want {
 			t.Errorf("VerifyQuery(%q, %q) = %s, want %s", c.text, c.frag, got, c.want)
+		}
+	}
+}
+
+// The fragment's regex matches every white-space form TemplateOf normalises, and only the
+// fragment's literal text (T26-042, review #375 r1).
+func TestFragmentRegex(t *testing.T) {
+	const frag = "timeout calling payments (x.y)"
+	re, err := regexp.Compile(FragmentRegex(frag))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{
+		"timeout calling payments (x.y) after 15ms",
+		"timeout  calling\tpayments \v\f\r\n (x.y)",
+		"at 12:00 timeout calling payments (x.y)",
+	} {
+		if !re.MatchString(line) {
+			t.Errorf("%q: no match", line)
+		}
+	}
+	for _, line := range []string{"timeout calling payments (xay)", "timeoutcalling payments (x.y)", "Timeout calling payments (x.y)"} {
+		if re.MatchString(line) {
+			t.Errorf("%q: matched", line)
 		}
 	}
 }

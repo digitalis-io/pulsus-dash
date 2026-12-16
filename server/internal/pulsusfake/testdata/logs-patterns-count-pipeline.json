@@ -8,7 +8,7 @@
     "paths": [
       "/api/logs/v1/query"
     ],
-    "query": "sum(count_over_time({app=\"checkout\"} |= \"payments\" |= \"timeout calling payments after\" [1h]))"
+    "query": "sum(count_over_time({app=\"checkout\"} |= \"payments\" |~ \"timeout[\\\\s\\\\v]+calling[\\\\s\\\\v]+payments[\\\\s\\\\v]+after\" [1h]))"
   },
   "response": {
     "status": 200,
