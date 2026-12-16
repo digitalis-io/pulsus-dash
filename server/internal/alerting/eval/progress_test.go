@@ -73,9 +73,21 @@ func (f *fakeDB) nHeartbeats() int {
 // due is left undispatched.
 func TestProgressMarks(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
+		const iv = 30 * time.Second
 		db := newFakeDB()
 		db.hbOrgs = []core.OrgID{testOrg}
-		addRules(t, db, 3)
+		// The rules tick at least 5 s from the heartbeat, so some passes commit a heartbeat only.
+		hbOff := core.HeartbeatOffset(testOrg)
+		for range 3 {
+			for {
+				id := uuid.New()
+				if d := (eval.OffsetOf(id, iv) - hbOff + iv) % iv; d >= 5*time.Second && d <= 25*time.Second {
+					db.addRule(t, id, defaultSpec())
+					db.setMark(id, before(id, iv, time.Now()))
+					break
+				}
+			}
+		}
 		h := newHarness(t, db, &evaltest.FakeSource{Fn: valueA}, eval.Options{Workers: 2})
 		end := time.Now().Add(130 * time.Second)
 		loaded, withChunk, hbOnly, bad := 0, 0, 0, 0
@@ -317,31 +329,25 @@ func TestQueuedTickSuperseded(t *testing.T) {
 
 // TestTermChangeQueuedAndBlocked (T16-006, T16-037): at a term change the old term's queued jobs
 // never run, its calls are cancelled, and a call that ignores the cancellation does not keep its
-// rule from the new term: every rule commits under the new token once, and marks resume.
+// rule from the new term: every rule commits under the new token, each tick called once, and marks
+// resume.
 func TestTermChangeQueuedAndBlocked(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		const iv = 30 * time.Second
 		db := newFakeDB()
 		ids := addDue(t, db, 20)
-		now := time.Now()
-		r0 := ids[0]
-		for _, id := range ids {
-			if before(id, iv, now).Before(before(r0, iv, now)) {
-				r0 = id
-			}
-		}
 		var mu sync.Mutex
 		changed := false
+		var r0 uuid.UUID // the first rule called: its call ignores the cancellation
 		src := &evaltest.FakeSource{Fn: valueA, Hang: func(r *eval.Rule) (bool, bool) {
 			mu.Lock()
 			defer mu.Unlock()
+			if r0 == (uuid.UUID{}) {
+				r0 = r.ID
+			}
 			return !changed, r.ID == r0
 		}}
 		h := newHarness(t, db, src, eval.Options{Workers: 2})
 		h.until(5*time.Second, "two calls in flight", func() bool { return src.Live() == 2 && len(src.CallLog()) == 2 })
-		if n := src.Calls(r0, before(r0, iv, now)); n != 1 {
-			t.Fatalf("R0 not among the calls in flight (%d)", n)
-		}
 		mu.Lock()
 		changed = true
 		mu.Unlock()
@@ -355,15 +361,26 @@ func TestTermChangeQueuedAndBlocked(t *testing.T) {
 			}
 			return true
 		})
-		perRule := map[uuid.UUID]int{}
+		// One token-2 call per rule tick: a rule may tick again within the window, never twice.
+		type key struct {
+			rule uuid.UUID
+			tick int64
+		}
+		perTick, perRule := map[key]int{}, map[uuid.UUID]int{}
 		for _, c := range src.CallLog() {
 			if !c.Start.Before(change) {
+				perTick[key{c.Rule, c.Tick.UnixMilli()}]++
 				perRule[c.Rule]++
 			}
 		}
+		for k, n := range perTick {
+			if n != 1 {
+				t.Errorf("rule %s tick %d: %d calls after the change, want 1", k.rule, k.tick, n)
+			}
+		}
 		for _, id := range ids {
-			if perRule[id] != 1 {
-				t.Errorf("rule %s: %d calls after the change, want 1", id, perRule[id])
+			if perRule[id] == 0 {
+				t.Errorf("rule %s: no call after the change", id)
 			}
 		}
 		if slices.Contains(db.fencings(), 1) {

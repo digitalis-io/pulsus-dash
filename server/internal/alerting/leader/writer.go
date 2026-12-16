@@ -44,5 +44,12 @@ func (w *Writer) Write(ctx context.Context, org core.OrgID, fn func(context.Cont
 	return err
 }
 
-// MarkProgress reports scheduler progress to the lease (ADR-0084).
-func (w *Writer) MarkProgress() {}
+// MarkProgress reports scheduler progress to the term's lease (ADR-0084): the evaluator calls it
+// after each committed chunk of ordinary rule ticks and after a confirmed idle. It does nothing on
+// a nil Writer, without a lease, or after the term ended.
+func (w *Writer) MarkProgress() {
+	if w == nil || w.lease == nil || w.ctx == nil || w.ctx.Err() != nil {
+		return
+	}
+	w.lease.Progress()
+}

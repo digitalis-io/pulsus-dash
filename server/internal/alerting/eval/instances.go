@@ -72,6 +72,10 @@ type result struct {
 	rows    int
 	skip    bool // the tick could not read its rule's pause flag: nothing ran, nothing is written (#616)
 	hb      bool // a heartbeat tick (#645): its own fenced Write commits the heartbeat event
+	// superseded: a newer tick replaced it while it was queued (#737, T16-037): nothing ran, nothing
+	// is written. cancelled: its term ended while it ran; it is never written.
+	superseded bool
+	cancelled  bool
 }
 
 // settles reports whether a rule's instances after an unpaused tick settle its resumed pause

@@ -626,10 +626,12 @@ func TestProgressFrontier(t *testing.T) {
 		db.setMark(r4, before(r4, iv, now))
 		var mu sync.Mutex
 		hold := true
+		// R1 hangs until released; R2, queued behind it (#737), hangs to its deadline, so it is still
+		// in flight after R1 commits.
 		src := &evaltest.FakeSource{Fn: valueA, Hang: func(r *eval.Rule) (bool, bool) {
 			mu.Lock()
 			defer mu.Unlock()
-			return hold && r.ID == r1, true
+			return (hold && r.ID == r1) || r.ID == r2, r.ID == r1
 		}}
 		h := newHarness(t, db, src, eval.Options{Workers: 1})
 		if _, ok := h.ev.Progress(); ok {

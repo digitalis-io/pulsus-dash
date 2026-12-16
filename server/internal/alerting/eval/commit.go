@@ -25,10 +25,30 @@ const (
 
 // commit writes the queued results. core.ErrFenced and leader.ErrNotLeader end the term and are
 // returned as they are; any other error marks the chunk's rules dirty (reloaded before they run
-// again, so an ambiguous commit is never evaluated twice) and drops their results.
+// again, so an ambiguous commit is never evaluated twice) and drops their results. A result of
+// another term's token is never written; a cancelled or superseded one is taken unwritten. Each
+// committed chunk that moved an ordinary rule's mark marks progress once (ADR-0084).
 func (e *Evaluator) commit(ctx context.Context, t *term, w writer, start time.Time) error {
 	keep := t.queue[:0]
 	for _, r := range t.queue {
+		if r.j.token != t.fence.Token {
+			continue // an ended term's: its guard entry is dropTerm's
+		}
+		if r.cancelled {
+			e.taken(t, r.j.rule.ID)
+			continue
+		}
+		if r.superseded {
+			// A newer tick replaced it while it was queued (T16-037): lastDone stays and no retry
+			// waits, so the next dispatch runs the newest tick and records this one in its missed
+			// range (notRun).
+			if rs := t.rules[r.j.rule.ID]; rs != nil {
+				rs.held = false
+			}
+			t.call.superseded = true
+			e.taken(t, r.j.rule.ID)
+			continue
+		}
 		if rs := t.rules[r.j.rule.ID]; rs == nil || rs.gen != r.j.gen {
 			e.taken(t, r.j.rule.ID) // stale generation: the rule left the snapshot meanwhile
 			continue
@@ -132,10 +152,11 @@ func (e *Evaluator) writeChunk(ctx context.Context, t *term, w writer, chunk []*
 			e.log.Warn("alerting_commit_failed", "token", t.fence.Token, "rule_ticks", len(chunk), "error", err.Error())
 		}
 		t.commitFailing = true
+		t.call.commitFailed = true
 		now := e.o.Clock()
 		for _, r := range chunk {
 			if rs := t.rules[r.j.rule.ID]; rs != nil {
-				rs.dirty, rs.reloadAt, rs.retryAt = true, time.Time{}, now.Add(retryAfterCommit)
+				rs.dirty, rs.reloadAt, rs.retryAt, rs.commitFailed = true, time.Time{}, now.Add(retryAfterCommit), true
 			}
 			e.taken(t, r.j.rule.ID)
 		}
@@ -144,6 +165,9 @@ func (e *Evaluator) writeChunk(ctx context.Context, t *term, w writer, chunk []*
 	t.commitFailing = false
 	if wrote {
 		t.wrote[chunk[0].j.rule.Org] = true
+	}
+	if len(moved) > 0 {
+		w.MarkProgress()
 	}
 	committed := e.o.Clock()
 	for _, m := range b.Marks {
@@ -171,7 +195,7 @@ func (e *Evaluator) writeChunk(ctx context.Context, t *term, w writer, chunk []*
 		}
 		if rs := t.rules[id]; rs != nil {
 			rs.insts = r.applyDeleted(id, deleted)
-			rs.lastDone, rs.held = r.j.tick, false
+			rs.lastDone, rs.held, rs.commitFailed = r.j.tick, false, false
 		}
 		e.taken(t, id)
 		e.o.Metrics.observe(r.j.tick, r.started, r.j.missed)

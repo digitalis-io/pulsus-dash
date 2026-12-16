@@ -2,7 +2,8 @@
 // runs one work pass every 500 ms whose writes are fenced by the term's token, it keeps this
 // process's members row, and it shuts down in the order of T19-008. The work is the evaluator's
 // pass (internal/alerting/eval) followed by the dispatcher's (internal/alerting/dispatch, #601)
-// when delivery is enabled, as one Sequence; nil is idle.
+// when delivery is enabled, as one Sequence; nil is idle. With Deps.SchedulerProgress the lease's
+// liveness is the evaluator's progress (ADR-0084): only Writer.MarkProgress reports it.
 package leader
 
 import (
@@ -44,8 +45,9 @@ type WorkFunc func(ctx context.Context, w *Writer) error
 var ErrNotLeader = errors.New("leader: not leading")
 
 // ErrNoProgress is returned by a pass that made no progress (the evaluator's state is still
-// loading, #569): it is not an error and is not logged, and the term loop does not report
-// progress for that pass, so the liveness gate (ADR-0073 §2) ends a term that never loads.
+// loading, #569): it is not an error and is not logged (the other errors a Sequence joined with it
+// are), and the term loop does not report progress for that pass, so the liveness gate (ADR-0073
+// §2) ends a term that never loads.
 var ErrNoProgress = errors.New("leader: pass made no progress")
 
 // AbdicateQuerySourceWedged is the abdication reason of a wedged query source (#569): the members
@@ -217,7 +219,9 @@ func (c *Candidate) term(t lease.Term) {
 	}
 	w := &Writer{fence: t.Fence, ctx: passCtx, db: c.fenced, lease: c.d.Lease, org: c.d.Org}
 	for passCtx.Err() == nil {
-		progress := true
+		// Without SchedulerProgress, a pass not matching ErrNoProgress is progress; with it, only
+		// the evaluator's Writer.MarkProgress is (ADR-0084).
+		progress := !c.d.SchedulerProgress
 		if c.d.Work != nil {
 			done := make(chan struct{})
 			c.mu.Lock()
@@ -236,6 +240,9 @@ func (c *Candidate) term(t lease.Term) {
 				return
 			case errors.Is(err, ErrNoProgress):
 				progress = false
+				if other := otherErrors(err); other != nil && passCtx.Err() == nil {
+					c.log.Warn("alerting_pass_failed", "token", t.Fence.Token, "error", other.Error())
+				}
 			case err != nil && passCtx.Err() == nil:
 				c.log.Warn("alerting_pass_failed", "token", t.Fence.Token, "error", err.Error())
 			}
@@ -388,11 +395,13 @@ func (c *Candidate) Shutdown(ctx context.Context) error {
 
 // Sequence runs fs in order as one pass (#601: the evaluator, then the dispatcher). A fenced or
 // ended term (core.ErrFenced, ErrNotLeader) stops it at once and is returned. Any other error,
-// and ErrNoProgress, lets the rest run: the first other error is returned, else ErrNoProgress
-// when any step made no progress (the liveness gate still sees a term that never loads).
+// and ErrNoProgress, lets the rest run. When any step made no progress the pass made none: the
+// result is ErrNoProgress joined with the other errors in step order (ErrNoProgress alone when
+// there are none), so the liveness gate still sees a term that never loads and the errors are
+// still logged (#737). Otherwise the first error is returned, or nil.
 func Sequence(fs ...WorkFunc) WorkFunc {
 	return func(ctx context.Context, w *Writer) error {
-		var first error
+		var errs []error
 		noProgress := false
 		for _, f := range fs {
 			err := f(ctx, w)
@@ -402,13 +411,45 @@ func Sequence(fs ...WorkFunc) WorkFunc {
 				return err
 			case errors.Is(err, ErrNoProgress):
 				noProgress = true
-			case first == nil:
-				first = err
+				if other := otherErrors(err); other != nil {
+					errs = append(errs, other)
+				}
+			default:
+				errs = append(errs, err)
 			}
 		}
-		if first == nil && noProgress {
+		switch {
+		case noProgress && len(errs) == 0:
 			return ErrNoProgress
+		case noProgress:
+			return errors.Join(append([]error{ErrNoProgress}, errs...)...)
+		case len(errs) > 0:
+			return errs[0]
 		}
-		return first
+		return nil
 	}
+}
+
+// otherErrors is err without ErrNoProgress: the other errors a Sequence joined with it; nil when
+// nothing is left.
+func otherErrors(err error) error {
+	if err == nil {
+		return nil
+	}
+	if j, ok := err.(interface{ Unwrap() []error }); ok {
+		var rest []error
+		for _, e := range j.Unwrap() {
+			if e = otherErrors(e); e != nil {
+				rest = append(rest, e)
+			}
+		}
+		if len(rest) == 0 {
+			return nil
+		}
+		return errors.Join(rest...)
+	}
+	if errors.Is(err, ErrNoProgress) {
+		return nil
+	}
+	return err
 }

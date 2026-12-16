@@ -1,9 +1,11 @@
 // Package eval is the alert evaluator loop (#569, T16 §4.2–§4.3, ADR-0073 §3–§7): the alerting
 // leader's work pass. Every candidate keeps a warm cache of compiled rules (Run); while leading,
-// each pass (Work) schedules due ticks on the Postgres-time grid, feeds a bounded worker pool that
-// queries the QuerySource and steps alertcore, and commits finished rule ticks per organisation in
-// fenced transactions. Memory advances only after a commit; a failed commit reloads the rule from
-// Postgres, so an ambiguous commit is never evaluated twice.
+// each pass (Work, and Step between the leader's other steps) schedules due ticks on the
+// Postgres-time grid into a queue of up to 32 ticks per worker, which a bounded worker pool drains
+// between passes, querying the QuerySource and stepping alertcore, and commits finished rule ticks
+// per organisation in fenced transactions. Memory advances only after a commit; a failed commit
+// reloads the rule from Postgres, so an ambiguous commit is never evaluated twice. Each committed
+// chunk of ordinary rule ticks, and each confirmed idle, marks the leader's progress (ADR-0084).
 package eval
 
 import (
@@ -43,6 +45,9 @@ const (
 	retryAfterCommit = time.Second
 	// abdicateBudget bounds OnWedged (the release handover).
 	abdicateBudget = 2 * time.Second
+	// queuePerWorker bounds the ticks out per term (dispatched, their results not yet drained) to
+	// queuePerWorker × Workers (#737, T16 §7): 2,048 at 64 workers.
+	queuePerWorker = 32
 )
 
 // Options configure an Evaluator.
@@ -77,12 +82,20 @@ type CommitInfo struct {
 	TxDur              time.Duration
 }
 
-// runEntry is a rule's job in flight, process-wide: from dispatch until its result has been taken
-// by a pass (committed or discarded) and its query call has returned.
+// runEntry is a rule's job in flight in one term (runKey): from dispatch until its result has been
+// taken by a pass (committed or discarded, or the term dropped) and its query call has returned.
 type runEntry struct {
 	pendingResult bool
 	pendingQuery  bool
+	calling       bool // the call passed the term's gate (it may be in Source.Eval)
 	abandoned     bool
+}
+
+// runKey is a running guard's key (#737): the term's token and the rule. A call of an ended term
+// that never returns keeps its own entry, never the successor's rule, out of dispatch.
+type runKey struct {
+	token int64
+	rule  uuid.UUID
 }
 
 // Evaluator is the evaluator of one process: the cache (Run) and the leader's pass (Work).
@@ -100,9 +113,9 @@ type Evaluator struct {
 	bad        map[verKey]string
 	skipLogged map[verKey]bool
 
-	// Process-wide, over every term.
+	// The running guard (per term token) and the abandoned calls (process-wide, over every term).
 	runMu         sync.Mutex
-	running       map[uuid.UUID]*runEntry
+	running       map[runKey]*runEntry
 	abandonLogged map[uuid.UUID]bool
 	abandoned     atomic.Int64
 	wedged        atomic.Bool
@@ -133,7 +146,7 @@ func New(o Options) *Evaluator {
 		logger = slog.New(slog.DiscardHandler)
 	}
 	e := &Evaluator{o: o, log: logger, compiled: map[verKey]*compiled{}, bad: map[verKey]string{}, skipLogged: map[verKey]bool{},
-		running: map[uuid.UUID]*runEntry{}, abandonLogged: map[uuid.UUID]bool{}}
+		running: map[runKey]*runEntry{}, abandonLogged: map[uuid.UUID]bool{}}
 	if o.DB != nil {
 		e.rd = dbReader{o.DB}
 	}
@@ -145,18 +158,20 @@ func (e *Evaluator) Work(ctx context.Context, w *leader.Writer) error {
 	return e.pass(ctx, leaderWriter{w})
 }
 
-// Step is a pass without publish (ADR-0084): it runs between the leader's other steps.
+// Step is a pass without publish (ADR-0084, #694): the leader runs it between its other steps,
+// so the evaluator commits, dispatches and marks progress while they run. It does nothing before
+// the term's rules are loaded (Work loads them); only Work publishes Progress.
 func (e *Evaluator) Step(ctx context.Context, w *leader.Writer) error {
 	return e.step(ctx, leaderWriter{w})
 }
 
-func (e *Evaluator) step(ctx context.Context, w writer) error { return nil }
-
 // Wedged reports whether abandoned query calls exceeded the process-wide bound; it never clears.
 func (e *Evaluator) Wedged() bool { return e.wedged.Load() }
 
-// job is one rule tick dispatched to a worker. insts is the rule's map at dispatch, read-only.
+// job is one rule tick dispatched to a worker, bound to its term's token. insts is the rule's map
+// at dispatch, read-only.
 type job struct {
+	token  int64
 	rule   *Rule
 	gen    uint64
 	tick   time.Time
@@ -177,6 +192,9 @@ type ruleState struct {
 	retryAt     time.Time // not dispatched before
 	held        bool      // held back by the running guard in the current gap
 	heartbeat   bool      // the organisation's heartbeat rule (#645)
+	// commitFailed: the rule's last commit failed (cleared by its next commit); no idle is
+	// confirmed meanwhile (ADR-0084).
+	commitFailed bool
 }
 
 type reloadReq struct {
@@ -216,6 +234,12 @@ type term struct {
 
 	commitFailing bool
 
+	// calls is the term's call gate (#737): closed by dropTerm, after which no query of the term
+	// calls the source.
+	calls gate
+	// call are this Work or Step's events that refuse a confirmed idle (ADR-0084).
+	call callFlags
+
 	// replayHours are the hours this term recorded per organisation (#666 §4.1): each is written
 	// once a term.
 	replayHours map[core.OrgID]map[time.Time]bool
@@ -227,6 +251,17 @@ type term struct {
 	inflight map[uuid.UUID]time.Time
 	wrote    map[core.OrgID]bool
 	floor    map[core.OrgID]time.Time
+}
+
+// gate is a term's call gate.
+type gate struct {
+	mu     sync.Mutex
+	closed bool
+}
+
+// callFlags are one Work or Step's events: an ordinary commit failed, a queued tick was superseded.
+type callFlags struct {
+	commitFailed, superseded bool
 }
 
 // loaded is a term's initial state: the rules and each organisation's persisted frontier.
@@ -241,7 +276,6 @@ func (e *Evaluator) pass(ctx context.Context, w writer) error {
 		e.abdicate(ctx)
 		return leader.ErrNotLeader
 	}
-	start := time.Now()
 	t := e.t
 	if f := w.Fence(); t == nil || t.fence != f {
 		if t != nil {
@@ -264,18 +298,55 @@ func (e *Evaluator) pass(ctx context.Context, w writer) error {
 			return leader.ErrNoProgress
 		}
 	}
+	snap, now, err := e.run(ctx, t, w)
+	if err != nil {
+		return err
+	}
+	e.publish(t, snap, now)
+	return e.wedgedEnd(ctx)
+}
+
+// step is Step's pass: run without publish, on the current term once loaded (else nothing).
+func (e *Evaluator) step(ctx context.Context, w writer) error {
+	if e.wedged.Load() {
+		e.abdicate(ctx)
+		return leader.ErrNotLeader
+	}
+	t := e.t
+	if t == nil || t.fence != w.Fence() || !t.ready {
+		return nil
+	}
+	if _, _, err := e.run(ctx, t, w); err != nil {
+		return err
+	}
+	return e.wedgedEnd(ctx)
+}
+
+// run is a loaded term's pass but the publish: drain, snapshot, commit, reloads, dispatch, then a
+// progress mark when the evaluator is confirmed idle (ADR-0084). It returns the snapshot and the
+// time it dispatched at.
+func (e *Evaluator) run(ctx context.Context, t *term, w writer) (*snapshot, time.Time, error) {
+	start := time.Now()
+	t.call = callFlags{}
 	e.drain(t)
 	// The snapshot first: a rule that left it loses its term state before anything commits, so
 	// a result that finished while it was being removed is discarded, never written.
 	snap := e.snap.Load()
 	e.syncSnapshot(t, snap)
 	if err := e.commit(ctx, t, w, start); err != nil {
-		return err
+		return nil, time.Time{}, err
 	}
 	now := e.o.Clock()
 	e.reloads(t, now)
 	e.dispatch(t, snap, now)
-	e.publish(t, snap, now)
+	if e.idle(t, snap, now) {
+		w.MarkProgress()
+	}
+	return snap, now, nil
+}
+
+// wedgedEnd ends the pass of a wedged evaluator (it abdicates).
+func (e *Evaluator) wedgedEnd(ctx context.Context) error {
 	if e.wedged.Load() {
 		e.abdicate(ctx)
 		return leader.ErrNotLeader
@@ -283,11 +354,51 @@ func (e *Evaluator) pass(ctx context.Context, w writer) error {
 	return nil
 }
 
+// idle reports a confirmed idle (ADR-0084): this Work or Step committed no failure and superseded
+// nothing, and every ordinary rule (the heartbeat rules are ignored) is loaded, not reloading, not
+// held back by retryAt, with its last commit not failed, and its due tick, if any, queued or held
+// by this term's guard with no undone tick one interval old or older. A rule over the queue bound
+// therefore fails it, and so does a call that never returns once its rule falls an interval
+// behind (the wedge rule and the watchdog own that call, T16-011).
+func (e *Evaluator) idle(t *term, snap *snapshot, now time.Time) bool {
+	if snap == nil || t.call.commitFailed || t.call.superseded {
+		return false
+	}
+	for _, r := range snap.list {
+		if r.Heartbeat {
+			continue
+		}
+		rs := t.rules[r.ID]
+		if rs == nil || rs.dirty || rs.queued || now.Before(rs.retryAt) || rs.commitFailed {
+			return false
+		}
+		tick, missed := e.dueOf(t, r, rs, now)
+		if tick.IsZero() {
+			continue
+		}
+		oldest := tick
+		if missed != nil {
+			oldest = missed.First
+		}
+		if !now.Before(oldest.Add(r.Interval)) {
+			return false
+		}
+		if _, out := t.inflight[r.ID]; out {
+			continue
+		}
+		if !e.isRunning(t.fence.Token, r.ID) {
+			return false
+		}
+	}
+	return true
+}
+
 // newTerm starts a term's workers, reloaders and loader, on a context that ends with the term's.
 func (e *Evaluator) newTerm(ctx context.Context, f core.Fence) *term {
 	tctx, cancel := context.WithCancel(ctx)
 	e.progress.Store(nil)
-	t := &term{fence: f, ctx: tctx, cancel: cancel, jobs: make(chan *job, e.o.Workers), done: make(chan *result, e.o.Workers),
+	bound := queuePerWorker * e.o.Workers
+	t := &term{fence: f, ctx: tctx, cancel: cancel, jobs: make(chan *job, bound), done: make(chan *result, bound),
 		loadCh: make(chan loaded, 1), gens: map[uuid.UUID]uint64{}, rules: map[uuid.UUID]*ruleState{},
 		reloadQ: make(chan reloadReq, 256), reloadDone: make(chan reloadRes, 256),
 		inflight: map[uuid.UUID]time.Time{}, wrote: map[core.OrgID]bool{}, floor: map[core.OrgID]time.Time{}}
@@ -302,29 +413,46 @@ func (e *Evaluator) newTerm(ctx context.Context, f core.Fence) *term {
 	return t
 }
 
-// stopTerm ends a term: its context is cancelled, and once its workers have left, every result
-// and job it still holds is discarded (taken), so the running guard clears.
+// stopTerm ends a term: dropTerm cancels it and releases its guard, and once its workers have
+// left, every job and result it still holds is discarded without a write.
 func (e *Evaluator) stopTerm(t *term) {
-	t.cancel()
+	e.dropTerm(t)
 	e.o.Metrics.heartbeatAge(0)
-	queued := t.queue
 	t.queue = nil
 	go func() {
 		t.wg.Wait()
-		for _, r := range queued {
-			e.resultTaken(r.j.rule.ID)
-		}
 		for {
 			select {
-			case r := <-t.done:
-				e.resultTaken(r.j.rule.ID)
-			case j := <-t.jobs:
-				e.resultTaken(j.rule.ID)
+			case <-t.done:
+			case <-t.jobs:
 			default:
 				return
 			}
 		}
 	}()
+}
+
+// dropTerm drops a term (#737 §4.2): it cancels the term's context (every query context derives
+// from it, so a call that enters the source later gets a cancelled context), closes the term's
+// call gate (no query of the term calls the source after it), and clears the term's guard
+// entries: those without a query in flight go, the others only count abandonment until their call
+// returns. Their token is the term's, so none of them keeps a rule from the successor.
+func (e *Evaluator) dropTerm(t *term) {
+	t.cancel()
+	t.calls.mu.Lock()
+	t.calls.closed = true
+	t.calls.mu.Unlock()
+	e.runMu.Lock()
+	defer e.runMu.Unlock()
+	for k, ent := range e.running {
+		if k.token != t.fence.Token {
+			continue
+		}
+		ent.pendingResult = false
+		if !ent.pendingQuery {
+			delete(e.running, k)
+		}
+	}
 }
 
 // load reads the term's initial state: rules_for_eval (each rule's last tick), then each
@@ -458,7 +586,8 @@ func (e *Evaluator) reload(ctx context.Context, req reloadReq) reloadRes {
 	return res
 }
 
-// worker runs jobs until the term ends.
+// worker runs jobs until the term ends. A job taken after the end yields no result (dropTerm
+// owns its guard entry).
 func (e *Evaluator) worker(t *term) {
 	defer t.wg.Done()
 	for {
@@ -466,25 +595,42 @@ func (e *Evaluator) worker(t *term) {
 		case <-t.ctx.Done():
 			return
 		case j := <-t.jobs:
-			t.done <- e.runJob(t.ctx, j) // never blocks: at most Workers jobs are out
+			if t.ctx.Err() != nil || j.token != t.fence.Token {
+				return
+			}
+			t.done <- e.runJob(t, j) // never blocks: at most queuePerWorker × Workers jobs are out
 		}
 	}
 }
 
 // runJob runs one rule tick (plan #569 §4.4 step 1): the query in its own goroutine under its
 // deadline, then the tick. At the deadline (plus 100 ms) the worker leaves with ErrQueryDeadline;
-// the call, if it has not returned, is abandoned and keeps only its rule out of dispatch.
-func (e *Evaluator) runJob(ctx context.Context, j *job) *result {
+// the call, if it has not returned, is abandoned and keeps only its rule out of dispatch. A tick a
+// newer one replaced while it was queued (now ≥ tick + interval) is superseded: dropped without a
+// query, before and after the pause read (#737, T16-037).
+func (e *Evaluator) runJob(t *term, j *job) *result {
 	started := e.o.Clock()
 	if j.rule.Heartbeat {
 		// No pause read and no query (#645 §4.1): the commit writes the heartbeat event.
 		return &result{j: j, started: started, hb: true}
 	}
-	paused, epoch, ok := e.tickState(ctx, j.rule)
+	if !started.Before(j.tick.Add(j.rule.Interval)) {
+		return &result{j: j, started: started, superseded: true}
+	}
+	paused, epoch, ok := e.tickState(t.ctx, j.rule)
+	if t.ctx.Err() != nil {
+		return &result{j: j, started: started, cancelled: true}
+	}
+	if !e.o.Clock().Before(j.tick.Add(j.rule.Interval)) {
+		return &result{j: j, started: started, superseded: true}
+	}
 	if !ok {
 		return &result{j: j, started: started, skip: true}
 	}
-	res := e.runTick(ctx, j, paused, started)
+	res := e.runTick(t, j, paused, started)
+	if t.ctx.Err() != nil {
+		res.cancelled = true
+	}
 	// Every mark carries the epoch the tick read (#682): a restore committed since moves the
 	// rule's epoch, and the commit then writes nothing of this tick.
 	for i := range res.b.Marks {
@@ -493,25 +639,35 @@ func (e *Evaluator) runJob(ctx context.Context, j *job) *result {
 	return res
 }
 
-// runTick queries the source (unless paused) and builds the tick's result.
-func (e *Evaluator) runTick(ctx context.Context, j *job, paused bool, started time.Time) *result {
+// runTick queries the source (unless paused) and builds the tick's result. The query goroutine
+// calls the source only through the term's call gate, with a context derived from the term's.
+func (e *Evaluator) runTick(t *term, j *job, paused bool, started time.Time) *result {
 	var ans Answer
 	var qerr error
 	if !paused {
 		timeout := min(j.rule.Interval, maxQueryTimeout, e.o.QueryTimeout)
-		qctx, cancel := context.WithTimeout(ctx, timeout)
+		qctx, cancel := context.WithTimeout(t.ctx, timeout)
 		type answer struct {
 			a   Answer
 			err error
 		}
 		ch := make(chan answer, 1)
-		e.queryStarted(j.rule.ID)
+		e.queryStarted(j.token, j.rule.ID)
 		go func() {
 			defer cancel()
+			if !e.beginCall(t, j) {
+				// The term was dropped: no source call.
+				e.queryReturned(j.token, j.rule.ID)
+				ch <- answer{err: context.Canceled}
+				return
+			}
+			if h := e.o.TestBeforeSource; h != nil {
+				h(j.rule.ID, j.token)
+			}
 			a, err := e.o.Source.Eval(qctx, j.rule, j.tick)
 			// Returned before the answer is handed over, so a committed result never finds its
 			// call still counted as running.
-			e.queryReturned(j.rule.ID)
+			e.queryReturned(j.token, j.rule.ID)
 			ch <- answer{a, err}
 		}()
 		timer := time.NewTimer(timeout + abandonGrace)
@@ -569,66 +725,88 @@ func (e *Evaluator) tickState(ctx context.Context, r *Rule) (paused bool, epoch 
 	return paused, epoch, true
 }
 
-// The running guard: process-wide, over every term.
+// beginCall is a query goroutine's first action: after TestBeforeCall (tests only), it passes the
+// term's call gate (false: the term was dropped, no source call) and marks the guard entry calling.
+func (e *Evaluator) beginCall(t *term, j *job) bool {
+	if h := e.o.TestBeforeCall; h != nil {
+		h(j.rule.ID, j.token)
+	}
+	t.calls.mu.Lock()
+	defer t.calls.mu.Unlock()
+	if t.calls.closed {
+		return false
+	}
+	e.runMu.Lock()
+	if ent := e.running[runKey{j.token, j.rule.ID}]; ent != nil {
+		ent.calling = true
+	}
+	e.runMu.Unlock()
+	return true
+}
 
-func (e *Evaluator) isRunning(id uuid.UUID) bool {
+// The running guard: per term token and rule (#737); the abandoned count is process-wide.
+
+func (e *Evaluator) isRunning(token int64, id uuid.UUID) bool {
 	e.runMu.Lock()
 	defer e.runMu.Unlock()
-	_, ok := e.running[id]
+	_, ok := e.running[runKey{token, id}]
 	return ok
 }
 
-func (e *Evaluator) setRunning(id uuid.UUID) {
+func (e *Evaluator) setRunning(token int64, id uuid.UUID) {
 	e.runMu.Lock()
-	e.running[id] = &runEntry{pendingResult: true}
+	e.running[runKey{token, id}] = &runEntry{pendingResult: true}
 	e.runMu.Unlock()
 }
 
-func (e *Evaluator) queryStarted(id uuid.UUID) {
+func (e *Evaluator) queryStarted(token int64, id uuid.UUID) {
 	e.runMu.Lock()
-	if ent := e.running[id]; ent != nil {
+	if ent := e.running[runKey{token, id}]; ent != nil {
 		ent.pendingQuery = true
 	}
 	e.runMu.Unlock()
 }
 
-func (e *Evaluator) queryReturned(id uuid.UUID) {
+func (e *Evaluator) queryReturned(token int64, id uuid.UUID) {
 	e.runMu.Lock()
 	defer e.runMu.Unlock()
-	ent := e.running[id]
+	k := runKey{token, id}
+	ent := e.running[k]
 	if ent == nil {
 		return
 	}
-	ent.pendingQuery = false
+	ent.pendingQuery, ent.calling = false, false
 	if ent.abandoned {
 		ent.abandoned = false
 		e.abandoned.Add(-1)
 	}
 	if !ent.pendingResult {
-		delete(e.running, id)
+		delete(e.running, k)
 	}
 }
 
 // resultTaken records that a pass took the rule's result (committed or discarded).
-func (e *Evaluator) resultTaken(id uuid.UUID) {
+func (e *Evaluator) resultTaken(token int64, id uuid.UUID) {
 	e.runMu.Lock()
 	defer e.runMu.Unlock()
-	ent := e.running[id]
+	k := runKey{token, id}
+	ent := e.running[k]
 	if ent == nil {
 		return
 	}
 	ent.pendingResult = false
 	if !ent.pendingQuery {
-		delete(e.running, id)
+		delete(e.running, k)
 	}
 }
 
 // markAbandoned counts a call past its deadline that has not returned; above 4 × Workers the
-// evaluator is wedged for good (plan #569 §4.4 step 1).
+// evaluator is wedged for good (plan #569 §4.4 step 1). A query goroutine that never passed the
+// call gate is not a source call and is not counted.
 func (e *Evaluator) markAbandoned(j *job) {
 	e.runMu.Lock()
-	ent := e.running[j.rule.ID]
-	if ent == nil || !ent.pendingQuery || ent.abandoned {
+	ent := e.running[runKey{j.token, j.rule.ID}]
+	if ent == nil || !ent.pendingQuery || !ent.calling || ent.abandoned {
 		e.runMu.Unlock()
 		return
 	}
@@ -757,13 +935,16 @@ func (e *Evaluator) applyReload(t *term, rr reloadRes, now time.Time) {
 	}
 }
 
-// dispatch sends the due ticks to the workers in tick order while workers are free (step 5). A
-// rule whose previous job is still running is not dispatched; its ticks become missed with reason
-// queryRunning.
+// dispatch queues the due ticks for the workers in tick order (step 5), up to queuePerWorker ×
+// Workers out per term (#737): the workers run them between passes, and the ones over the bound
+// wait for a later pass. A rule whose previous job of this term is still out is not dispatched;
+// its ticks become missed with reason queryRunning. A heartbeat tick runs no query (#645 §4.1):
+// its result is queued for the next commit at once, never behind a query.
 func (e *Evaluator) dispatch(t *term, snap *snapshot, now time.Time) {
 	if snap == nil {
 		return
 	}
+	tok := t.fence.Token
 	var due []*job
 	for _, r := range snap.list {
 		rs := t.rules[r.ID]
@@ -774,7 +955,7 @@ func (e *Evaluator) dispatch(t *term, snap *snapshot, now time.Time) {
 		if tick.IsZero() {
 			continue
 		}
-		if e.isRunning(r.ID) {
+		if e.isRunning(tok, r.ID) {
 			rs.held = true
 			continue
 		}
@@ -784,14 +965,21 @@ func (e *Evaluator) dispatch(t *term, snap *snapshot, now time.Time) {
 				missed.Reason = core.MissedQueryRunning
 			}
 		}
-		due = append(due, &job{rule: r, gen: rs.gen, tick: tick, missed: missed, insts: rs.insts})
+		due = append(due, &job{token: tok, rule: r, gen: rs.gen, tick: tick, missed: missed, insts: rs.insts})
 	}
 	slices.SortStableFunc(due, func(a, b *job) int { return cmp.Compare(a.tick.UnixMilli(), b.tick.UnixMilli()) })
+	bound := queuePerWorker * e.o.Workers
 	for _, j := range due {
-		if t.busy >= e.o.Workers {
-			return
+		if j.rule.Heartbeat {
+			e.setRunning(tok, j.rule.ID)
+			t.inflight[j.rule.ID] = j.tick
+			t.queue = append(t.queue, &result{j: j, started: now, hb: true})
+			continue
 		}
-		e.setRunning(j.rule.ID)
+		if t.busy >= bound {
+			continue
+		}
+		e.setRunning(tok, j.rule.ID)
 		t.inflight[j.rule.ID] = j.tick
 		t.busy++
 		t.jobs <- j
@@ -811,7 +999,7 @@ func (e *Evaluator) dueOf(t *term, r *Rule, rs *ruleState, now time.Time) (time.
 // longer in flight.
 func (e *Evaluator) taken(t *term, id uuid.UUID) {
 	delete(t.inflight, id)
-	e.resultTaken(id)
+	e.resultTaken(t.fence.Token, id)
 }
 
 // raiseFloor raises the organisation's floor to f.
