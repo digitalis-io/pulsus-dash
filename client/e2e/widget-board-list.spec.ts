@@ -18,7 +18,7 @@ import { B, findS, oldServer, wireOf } from '../src/widgets/boardList/fixtures.t
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { deleteBoard } from './boardApi.ts';
 import { listPanelSpec, routeBoardLists, type ListAnswer } from './boardListRoutes.ts';
-import { axeSerious, BOARD_TIME } from './helpers.ts';
+import { animationsDone, axeSerious, BOARD_TIME } from './helpers.ts';
 
 declare global {
   interface Window {
@@ -209,8 +209,11 @@ test.describe('Board list widget', () => {
       // In the pinned Firefox, an axe run on this board is followed by a content-process crash
       // (SIGSEGV) on a later step; without axe the steps pass. The DOM is engine-independent, so
       // axe runs in Chromium and WebKit, and every other step runs in all three.
+      // After the transitions: a fresh load slides the sidebar's current-row fill under its
+      // indicator, and axe would read the row's colours half way.
       const axe = async (what: string) => {
         if (info.project.name === 'firefox') return;
+        await animationsDone(page);
         expect(await axeSerious(page), what).toEqual([]);
       };
 
