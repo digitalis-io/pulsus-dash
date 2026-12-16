@@ -1273,21 +1273,6 @@ func (q *Queries) MaxEventId(ctx context.Context, orgID pgtype.UUID) (int64, err
 	return id, err
 }
 
-const nextIncidentNumber = `-- name: NextIncidentNumber :one
-INSERT INTO org_sequences AS s (org_id, kind, next) VALUES ($1, 'incident', 2)
-ON CONFLICT (org_id, kind) DO UPDATE SET next = s.next + 1
-RETURNING (next - 1)::bigint AS number
-`
-
-// NextIncidentNumber takes the organisation's next incident number (1 first); the row stays
-// locked until COMMIT, so numbers follow commit order and a rollback reuses none.
-func (q *Queries) NextIncidentNumber(ctx context.Context, orgID pgtype.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, nextIncidentNumber, orgID)
-	var number int64
-	err := row.Scan(&number)
-	return number, err
-}
-
 const originResults = `-- name: OriginResults :many
 SELECT id, incident_id, unit, coalesce(entity_key, '')::text AS entity_key, explained, created_at, at, onset FROM incident_origin_results
 WHERE org_id = $1 ORDER BY id LIMIT $2::int
@@ -1569,6 +1554,28 @@ func (q *Queries) StampTransitions(ctx context.Context, arg StampTransitionsPara
 		arg.Incs,
 	)
 	return err
+}
+
+const takeIncidentNumbers = `-- name: TakeIncidentNumbers :one
+INSERT INTO org_sequences AS s (org_id, kind, next)
+VALUES ($1, 'incident', 1 + $2::bigint)
+ON CONFLICT (org_id, kind) DO UPDATE SET next = s.next + $2::bigint
+RETURNING (next - $2::bigint)::bigint AS first
+`
+
+type TakeIncidentNumbersParams struct {
+	OrgID pgtype.UUID
+	N     int64
+}
+
+// TakeIncidentNumbers takes the organisation's next n consecutive incident numbers (1 first) and
+// returns the first (#737: one statement per grouper visit). The row stays locked until COMMIT,
+// so numbers follow commit order, and a rollback uses none up.
+func (q *Queries) TakeIncidentNumbers(ctx context.Context, arg TakeIncidentNumbersParams) (int64, error) {
+	row := q.db.QueryRow(ctx, takeIncidentNumbers, arg.OrgID, arg.N)
+	var first int64
+	err := row.Scan(&first)
+	return first, err
 }
 
 const unackIncident = `-- name: UnackIncident :exec

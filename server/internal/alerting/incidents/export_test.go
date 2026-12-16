@@ -1,6 +1,8 @@
 package incidents
 
 import (
+	"context"
+
 	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -11,7 +13,7 @@ import (
 // FoldCounted is Fold that also returns the join candidates scored and the merge-set candidates
 // examined.
 func FoldCounted(s *State, evs []Event, hops Hops, newID func() uuid.UUID) (stamps []Stamp, scored, unitSeen int) {
-	f := fold(s, evs, hops, newID)
+	f := fold(context.Background(), s, evs, hops, newID)
 	return f.stamps, f.scored, f.unitSeen
 }
 
@@ -19,6 +21,5 @@ func FoldCounted(s *State, evs []Event, hops Hops, newID func() uuid.UUID) (stam
 func (g *Grouper) Batch(org core.OrgID) int {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	_ = org
-	return g.o.Batch
+	return g.batchOf(org)
 }

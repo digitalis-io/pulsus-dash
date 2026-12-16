@@ -84,12 +84,14 @@ ORDER BY number;
 SELECT incident_id, rule_id, labels_hash, entity_key, joined_at, last_enter_at, active, left_at, sticky, role
 FROM incident_alerts WHERE org_id = sqlc.arg(org_id) AND incident_id = ANY(sqlc.arg(ids)::uuid[]);
 
--- NextIncidentNumber takes the organisation's next incident number (1 first); the row stays
--- locked until COMMIT, so numbers follow commit order and a rollback reuses none.
--- name: NextIncidentNumber :one
-INSERT INTO org_sequences AS s (org_id, kind, next) VALUES (sqlc.arg(org_id), 'incident', 2)
-ON CONFLICT (org_id, kind) DO UPDATE SET next = s.next + 1
-RETURNING (next - 1)::bigint AS number;
+-- TakeIncidentNumbers takes the organisation's next n consecutive incident numbers (1 first) and
+-- returns the first (#737: one statement per grouper visit). The row stays locked until COMMIT,
+-- so numbers follow commit order, and a rollback uses none up.
+-- name: TakeIncidentNumbers :one
+INSERT INTO org_sequences AS s (org_id, kind, next)
+VALUES (sqlc.arg(org_id), 'incident', 1 + sqlc.arg(n)::bigint)
+ON CONFLICT (org_id, kind) DO UPDATE SET next = s.next + sqlc.arg(n)::bigint
+RETURNING (next - sqlc.arg(n)::bigint)::bigint AS first;
 
 -- RuleMeta is the title and owner team of the rules ids.
 -- name: RuleMeta :many

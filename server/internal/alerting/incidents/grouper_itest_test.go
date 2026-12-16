@@ -689,13 +689,12 @@ func (h *countLogs) count(msg string) int {
 
 // TestGrouperBatchShrinks (#737 §3.3, review r2 #6): a visit that overruns its deadline halves
 // the organisation's batch until one commits; three commits in a row double it again (cap 1000);
-// every event is folded.
+// every event is folded. The events are behind the watermark, so each visit folds what it reads.
 func TestGrouperBatchShrinks(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newGEnv(t, c)
 			a := e.rule(t, "a")
-			e.bulkEmit(t, e.org, a, 1000, T0)
 			cost := func(ctx context.Context, events int) error {
 				timer := time.NewTimer(time.Duration(events) * 3 * time.Millisecond)
 				defer timer.Stop()
@@ -707,6 +706,10 @@ func TestGrouperBatchShrinks(t *testing.T) {
 				}
 			}
 			g := e.grouperWith(t, Options{TestFoldCost: cost})
+			// An empty visit first: the watermark (now − L) passes T0, so the events fold as they are
+			// read, a batch at a time.
+			e.work(t, g)
+			e.bulkEmit(t, e.org, a, 1000, T0)
 			stamp := func() string {
 				return e.q(t, "SELECT coalesce((SELECT updated_at::text FROM incident_grouper_state WHERE org_id = $1), '')", uuid.UUID(e.org))
 			}
@@ -771,9 +774,8 @@ func TestGrouperVisitOverrun(t *testing.T) {
 			e := newGEnv(t, c)
 			orgB, _ := core.NewOrgID()
 			storetest.Exec(t, e.tdb.SuperURL, "INSERT INTO orgs (id, slug, name) VALUES ($1, 'org-b', 'Org B')", uuid.UUID(orgB))
-			e.bulkEmit(t, e.org, e.rule(t, "a"), 1000, T0)
+			ra := e.rule(t, "a")
 			rb := incidentstest.Rule(t, e.tdb.SuperURL, orgB, "b", "SEV2")
-			e.bulkEmit(t, orgB, rb, 3, T0)
 			var slept atomic.Bool
 			cost := func(_ context.Context, events int) error {
 				if events > 500 && slept.CompareAndSwap(false, true) {
@@ -793,6 +795,12 @@ func TestGrouperVisitOverrun(t *testing.T) {
 				return nil
 			}
 			work := leader.Sequence(mark, func(ctx context.Context, _ *leader.Writer) error { return g.Pass(ctx, e.w) }, mark)
+			// Empty visits first: the watermarks (now − L) pass T0, so the events fold as they are read.
+			e.work(t, g)
+			e.work(t, g)
+			e.bulkEmit(t, e.org, ra, 1000, T0)
+			e.bulkEmit(t, orgB, rb, 3, T0)
+			e.clock.Set(e.clock.Now().Add(6 * time.Second)) // past the idle rule
 			incidentsOf := func(org core.OrgID) int64 {
 				return e.n(t, "SELECT count(*) FROM incidents WHERE org_id = $1", uuid.UUID(org))
 			}
