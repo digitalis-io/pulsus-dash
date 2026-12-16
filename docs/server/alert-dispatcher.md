@@ -301,15 +301,17 @@ is a **durable cut** in fenced chunks (#635 §4.4, D8, `bench:policy-cutover`):
 
 | Phase | What happens |
 |---|---|
-| Choose | Step 3's checks, under the locks; with at most 2 000 open keys the switch is the single transaction above. |
-| Chunk 1 | `StartCut`: `dispatch_state.cut_target = P`, `cut_b = B`, `cut_eb = E_B`; every rule's routing head (uid, title, severity, `deleted_at`) is copied to `cut_rule_heads`; then as a chunk. |
-| Chunk k | A fenced transaction whose stored cut must be this one: (a0) and (a) for the next 2 000 open alert keys after `cut_cursor`, with the **heads of `cut_rule_heads`** (a rule renamed or deleted after chunk 1 is placed as it was then); added groups' deadlines from `max(origin, B) + wait`; the rule routes; `AdvanceCut` moves the cursor. |
-| Last chunk | (b) clears the cutoffs, (d) `SwitchPolicy(P, B)`, `EndCut` and the heads are dropped. |
-| During | The organisation is **frozen**: no ingest (its events wait), no flush; its target stays P (a newer head is applied by the next cut). |
-| Failover | A failed chunk rolls back; the cut row stays. The next pass (or the next leader) reads it in the organisation's ingest turn and resumes with the stored B, E_B, P and heads. |
+| Choose | Step 3's checks, under the locks; with at most 2 000 open keys the switch is the single transaction above. Otherwise `StartCut` records `dispatch_state.cut_target = P`, `cut_b = B`, `cut_eb = E_B` and the transaction commits. |
+| Plan | The whole switch is computed from **one repeatable-read snapshot**: placement under P with the rule heads then, the incident resolution (each incident's route at a reference, or a member's rule fallback group, decided once and reused for every later placement in the plan), the grouper gate, and each added group's first deadline (`max(origin, B) + wait`). It is written to `cut_plan` in fenced batches of 5 000 rows; the last batch sets `cut_planned`. |
+| Chunk k | A fenced transaction holding `dispatch_state` `FOR UPDATE`, whose stored cut must be this one and planned: it applies the plan rows of the next 2 000 alert keys after `cut_cursor` (ended copies end, kept ones take P's route ids, added ones join their planned groups, dropped ones are withdrawn), writes the planned `incident_routes` and `incident_route_fallbacks` and the rule routes, then `AdvanceCut` moves the cursor. Nothing is recomputed: a grouper advance or a rule edit after the plan changes nothing. |
+| Last chunk | (b) clears the cutoffs, (d) `SwitchPolicy(P, B)`, `EndCut`; the plan is deleted. |
+| During | The organisation is **frozen**: no ingest (its events wait) except its heartbeat ticks, which are still routed and consumed (ADR-0079); no flush, refused durably: each flush first reads `cut_target` `FOR SHARE` and decides nothing while it is set, whatever the leader holds in memory; no progress stamp, so `dispatch_stalled` fires for a stuck cut. Its target stays P (a newer head is applied by the next cut). |
+| Failover | A failed step rolls back; the cut row stays. The next pass (or the next leader) reads it in the organisation's ingest turn: before `cut_planned` it deletes the partial plan and plans again; after it, it resumes at the cursor. |
 
-The result is the atomic switch's at chunk 1 (`TestChunkedSwitch`, `TestChunkedSwitchRuleEdits`).
-A pass runs chunks until the cut completes or ten pass budgets are spent. The previous release's
+The result is the atomic switch's taken at the plan's snapshot (`TestChunkedSwitch`,
+`TestChunkedSwitchRuleEdits`, `TestChunkedSwitchGrouperAdvance`,
+`TestChunkedSwitchIncidentFallback`, `TestCutFreezeDurable`, `TestStuckCutWatchdogHeartbeat`). A
+pass runs chunks until the cut completes or ten pass budgets are spent. The previous release's
 dispatcher (marked `'2'`) is refused for an organisation in a cut (P0001), so it never routes it by
 the old version mid-cut.
 
@@ -516,14 +518,20 @@ deadline instead of using `<ref>`, the fallback:
 ### The dispatch guard
 
 Every write transaction of this dispatcher (ingest, flush, switch, prune) first runs
-`SELECT set_config('pulsus.dispatcher', '3', true)` (`'2'` before #635). The `pulsus_dispatch_guard` trigger on
+`SELECT set_config('pulsus.dispatcher', '3', true)` (`'2'` before #635; with `pulsus.dispatch_writer = 'sources_v1'` since #635 A1). The `pulsus_dispatch_guard` trigger on
 `notify_groups`, `notify_alerts`, `nflog_lineages`, `nflog`, `dispatch_state`, on
 `alert_events.consumed_at` (when it becomes set) and on deletes of `alert_events` and
 `rule_pause_spans` refuses (P0001) any other write for an organisation that has saved a policy: a
 leader of the previous release, which knows only the interim route, changes nothing of it during
 a roll, its retention included. The previous release's marked writes (`'2'`) pass, except for an
-organisation in a [chunked cut](#the-chunked-cut) (P0001); `inhibit_sources` and `cut_rule_heads`
-are guarded too. An unmarked write first takes the organisation's routing lock in
+organisation in a [chunked cut](#the-chunked-cut) (P0001); `inhibit_sources` and `cut_plan`
+are guarded too. This release's mark also sets `pulsus.dispatch_writer = 'sources_v1'`: once an
+organisation's inhibition sources are backfilled (`dispatch_state.sources_ready`), the sources
+guard refuses (P0001) any episode write (`notify_alerts`) or event consumption
+(`alert_events.consumed_at`) without it, so a previous-release leader can neither fold nor end its
+episodes without their source versions. Its transaction rolls back and is retried; the
+organisation waits for an upgraded leader, while organisations never routed by this release run
+normally under the previous one. An unmarked write first takes the organisation's routing lock in
 shared mode until it commits, and the first save takes it exclusively, so a previous-release
 write either commits before the save can or waits for it and is refused. Its work is done late,
 and once, by the upgraded leader.

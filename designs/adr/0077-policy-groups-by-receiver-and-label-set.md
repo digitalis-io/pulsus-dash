@@ -58,13 +58,18 @@ routed version. The head and routed version are read in each organisation's own 
 in an up-front scan. A crash rolls back; a new term picks its own B.
 
 **The chunked cut (#635).** Over 2 000 open alert keys the switch is a durable cut: its first
-fenced transaction records P, B and E_B in the organisation's dispatch state and snapshots every
-rule's routing head (uid, title, severity, deletion); each chunk then places the next 2 000 keys
-(in key order) with those heads and advances a cursor; the last clears the cutoffs, records P with
-`switched_at = B` and ends the cut. The organisation is frozen meanwhile (no ingest, no flush; its
-target stays P), and a new leader resumes the cut with the stored B, E_B, P and heads, so the result
-is the atomic switch's at the first chunk. The previous release's dispatcher is refused for an
-organisation in a cut.
+fenced transaction records P, B and E_B in the organisation's dispatch state; the whole switch is
+then planned from one repeatable-read snapshot (placement with the rule heads then, incident
+resolution with each incident's route decided once, the grouper gate, first deadlines) into a
+persisted plan, written in fenced batches the last of which marks it planned; each chunk applies
+the plan rows of the next 2 000 keys (in key order), recomputing nothing, and advances a cursor; the
+last clears the cutoffs, records P with `switched_at = B`, ends the cut and deletes the plan. The
+organisation is frozen meanwhile: no ingest but its heartbeat ticks, no flush (each flush reads the
+durable cut first), no progress stamp (a stuck cut raises `dispatch_stalled`); its target stays P.
+A new leader replans a cut not yet planned and resumes a planned one at its cursor, so the result
+is the atomic switch's at the plan's snapshot. The previous release's dispatcher is refused for an
+organisation in a cut, and, once this release has backfilled an organisation's inhibition sources,
+for any fold or episode write there (the sources guard).
 
 ### 3. Placement changes only at open and switch
 
@@ -166,5 +171,6 @@ the sources of the rules it reads (T16-036).
 | Positional route ids | inserting a route renames its siblings |
 | An `inhibition_rules` table | a second versioned object, saved, audited and switched apart from the tree it applies to |
 | Per-pass source snapshots | a deferred deadline would see the sources of a later pass, not of its W |
-| Blocking rule edits during a chunked cut | a cut of many chunks would stall rule authoring; the head snapshot gives the same result |
+| Blocking rule edits during a chunked cut | a cut of many chunks would stall rule authoring; the plan's snapshot gives the same result |
+| Placing each chunk against current state | a grouper advance or rule edit between chunks would split the result from the atomic switch's |
 | Merging an import into the head | ambiguous for reordered routes; an import replaces the tree as a save does |

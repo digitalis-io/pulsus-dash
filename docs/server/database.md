@@ -1180,22 +1180,23 @@ functions.
 [ADR-0077](../../designs/adr/0077-policy-groups-by-receiver-and-label-set.md) §2 and §8,
 [inhibition](alert-dispatcher.md#inhibition), [the chunked cut](alert-dispatcher.md#the-chunked-cut),
 [used-by](contact-points.md#used-by-and-a-confirmed-delete)) is three new tables, nullable or
-constant-default columns, three stamp triggers and the guard function replaced (T11-012): no
+constant-default columns, three stamp triggers, the sources guard and the guard function replaced (T11-012): no
 backfill and no rewrite, under a 5 s lock timeout and a 1 min statement timeout.
 
 | Change | Detail |
 |---|---|
 | `rule_routes` | `(org_id, rule_id, route_id)` with `seen_at`: the routes of the routed version a rule's episodes were placed at, moved at most hourly; index `rule_routes_route (org_id, route_id)` |
 | `inhibit_sources` | `(org_id, alert_key, starts_at, effective_from)` with `effective_to` (NULL open), `rule_id`, `state`, `labels`: every episode's instance labels and state over time; index `inhibit_sources_to (org_id, effective_to)`; the versions of one alert key never overlap (the writer's check) |
-| `cut_rule_heads` | `(org_id, rule_id)` with `uid`, `title`, `severity`, `deleted_at`: the rule heads a chunked switch routes by, taken at its first chunk |
+| `cut_plan` | `(org_id, target, alert_key, starts_at, group_hash)` with `op` (`keep`, `add`, `drop`, `end`), `route_ids`, `group_key`, `ref`, `group_labels`, `next_flush_at`, `incident_id`, `fallback`, `ends_at`: a chunked switch's plan, computed from one repeatable-read snapshot and applied by its chunks; deleted when the cut ends |
 | `nflog.carried` | `jsonb NOT NULL DEFAULT '[]'`: the members a row keeps as sent while inhibited |
 | `alert_rule_versions.effective_at` | when the version took effect; NULL on older rows reads as `created_at` |
 | `notify_alerts.inhibited_by` | the inhibition rule id a copy was inhibited by at its group's last decision |
-| `dispatch_state.cut_target`, `cut_b`, `cut_eb`, `cut_cursor`, `sources_ready` | the durable chunked cut (target, B, E_B, the last alert key placed); whether the organisation's sources were backfilled |
+| `dispatch_state.cut_target`, `cut_b`, `cut_eb`, `cut_cursor`, `cut_planned`, `sources_ready` | the durable chunked cut (target, B, E_B, the last alert key placed, whether its plan is written whole); whether the organisation's sources were backfilled |
 | `pulsus_rule_version_effective()`, trigger `alert_rule_versions_effective` | `BEFORE INSERT`: a NULL `effective_at` takes `clock_timestamp()` after the rule row's `FOR UPDATE` lock |
 | `pulsus_rule_deleted_stamp()`, trigger `alert_rules_deleted_stamp` | `BEFORE UPDATE OF deleted_at` when it becomes set: a `deleted_at` written as the transaction's time (`now()`, every release's delete) becomes `clock_timestamp()`; an explicit other time is kept |
 | `pulsus_rule_restored_stamp()`, trigger `alert_rule_deletions_restored_stamp` | `BEFORE INSERT`: a `restored_at` written as `now()` becomes `greatest(clock_timestamp(), deleted_at)` after the rule row's lock |
-| `pulsus_dispatch_guard()` (migration 17) | replaced: `'3'` (this release's dispatcher) passes; `'2'` (the previous release's) passes unless the organisation is in a chunked cut (P0001); any other write keeps migration 17's check. New triggers on `inhibit_sources` and `cut_rule_heads` |
+| `pulsus_dispatch_guard()` (migration 17) | replaced: `'3'` (this release's dispatcher) passes; `'2'` (the previous release's) passes unless the organisation is in a chunked cut (P0001); any other write keeps migration 17's check. New triggers on `inhibit_sources` and `cut_plan` |
+| `pulsus_sources_guard()`, triggers `alert_events_sources_guard` (`BEFORE UPDATE OF consumed_at` when it becomes set) and `notify_alerts_sources_guard` (`BEFORE INSERT OR UPDATE OR DELETE`) | without `pulsus.dispatch_writer = 'sources_v1'` (set by this release's `MarkDispatcher`), refuses (P0001) the write for an organisation with `sources_ready`: a previous-release leader cannot fold or end episodes without their sources |
 
 RLS and `org_isolation` on the three tables; `pulsus_app` holds `SELECT, INSERT, UPDATE, DELETE`
 on them.
@@ -1205,17 +1206,19 @@ New statements (`queries/routingb.sql`): the source writes (`OpenSourceVersions`
 deadline (`SourcesAt`, `LockRulesShare`, `RulesIneligibleAt`, `RuleHeadsAt`), the retention
 (`SourcesFloor`, `PruneInhibitSources`, `PruneRuleRoutes`), the upgrade (`BackfillInhibitSources`,
 `SetSourcesReady`), `SetInhibitedBy`, `UpsertRuleRoutes`, `RuleRoutesAt`, the cut (`DispatchCut`,
-`StartCut`, `AdvanceCut`, `EndCut`, `SnapshotCutHeads`, `CutRuleHeads`, `DropCutHeads`,
-`OrgOpenKeyCount`, `OrgOpenEpisodesAfter`) and used-by (`UsedByRules`, `UsedByGroups`). Changed:
-`MarkDispatcher` sets `'3'`; `GroupEpisodes` reads `inhibited_by`; `LastNflog` and `InsertNflog`
+`StartCut`, `AdvanceCut`, `EndCut`, `DeleteCutPlan`, `SetCutPlanned`, `CutFrozen`, `InsertCutPlan`,
+`CutPlanChunk`, `OrgOpenKeyCount`, `OrgOpenEpisodesBetween`, `OrgOpenEpisodesRead`), the frozen
+heartbeat (`PendingHeartbeats`) and used-by (`UsedByRules`, `UsedByGroups`). Changed:
+`MarkDispatcher` sets `'3'` and `pulsus.dispatch_writer = 'sources_v1'`; `GroupEpisodes` reads `inhibited_by`; `LastNflog` and `InsertNflog`
 carry `carried`; `InsertDelivery` writes `rule_id` and `labels_hash`. Each names `org_id`
 (T11-002).
 
 A schema-38 binary serves schema 39 (`TestInhibitSourcesUpgradeOldBinary`,
-`TestChunkedSwitchOldLeaderOldBinary`, `make itest-old-binary`): it never reads the new tables or
+`TestChunkedSwitchOldLeaderOldBinary`, `TestSourcesGuardOldLeaderOldBinary`, `make itest-old-binary`): it never reads the new tables or
 columns, its dispatcher marks `'2'` and is refused only mid-cut, and its strict parser refuses a
 policy with `inhibitRules`, so its leader never routes such an organisation. The episodes it folds
-have no source versions: this release backfills them at its first ingest per organisation. There
+have no source versions: this release backfills them at its first ingest per organisation, and from
+then on the sources guard refuses its folds and episode writes there. There
 is no Down section (T11-012); the reverse drops the tables, the columns, the three triggers and
 their functions and restores migration 17's `pulsus_dispatch_guard`.
 

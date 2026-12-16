@@ -1093,15 +1093,19 @@ CREATE TABLE inhibit_sources (org_id uuid NOT NULL REFERENCES orgs (id), alert_k
   rule_id uuid NOT NULL, state text NOT NULL, labels jsonb NOT NULL,
   PRIMARY KEY (org_id, alert_key, starts_at, effective_from));
 CREATE INDEX inhibit_sources_to ON inhibit_sources (org_id, effective_to);
-CREATE TABLE cut_rule_heads (org_id uuid NOT NULL REFERENCES orgs (id), rule_id uuid NOT NULL,
-  uid text NOT NULL, title text NOT NULL, severity text NOT NULL, deleted_at timestamptz,
-  PRIMARY KEY (org_id, rule_id));
+CREATE TABLE cut_plan (org_id uuid NOT NULL REFERENCES orgs (id), target bigint NOT NULL,
+  alert_key bytea NOT NULL, starts_at timestamptz NOT NULL, group_hash bytea NOT NULL,
+  op text NOT NULL CHECK (op IN ('keep','add','drop','end')), route_ids text[], group_key text,
+  ref text, group_labels jsonb, next_flush_at timestamptz, incident_id uuid, fallback boolean,
+  ends_at timestamptz,
+  PRIMARY KEY (org_id, target, alert_key, starts_at, group_hash));
 ALTER TABLE nflog ADD COLUMN carried jsonb NOT NULL DEFAULT '[]';
 ALTER TABLE alert_rule_versions ADD COLUMN effective_at timestamptz;  -- NULL (older rows): created_at
 ALTER TABLE notify_alerts ADD COLUMN inhibited_by text;
 ALTER TABLE dispatch_state ADD COLUMN cut_target bigint, ADD COLUMN cut_b timestamptz,
   ADD COLUMN cut_eb bigint, ADD COLUMN cut_cursor bytea,
-  ADD COLUMN sources_ready boolean NOT NULL DEFAULT false;
+  ADD COLUMN sources_ready boolean NOT NULL DEFAULT false,
+  ADD COLUMN cut_planned boolean NOT NULL DEFAULT false;
 ```
 
 The three tables take the RLS template; `pulsus_app` holds `SELECT, INSERT, UPDATE, DELETE`.
@@ -1113,8 +1117,13 @@ INSERT`) stamps a NULL `effective_at` with `clock_timestamp()` after the rule ro
 deleted_at)` after the rule row's lock. `pulsus_dispatch_guard` is replaced: `'3'` (this release's
 dispatcher) passes; `'2'` (the previous release's) passes unless the organisation's
 `dispatch_state.cut_target` is set (P0001); any other write keeps migration 17's check;
-`inhibit_sources` and `cut_rule_heads` join the guard. Metadata only, no backfill (T11-012); a
-schema-38 binary serves the schema.
+`inhibit_sources` and `cut_plan` join the guard. The sources guard, `pulsus_sources_guard()` on
+`alert_events` (`BEFORE UPDATE OF consumed_at`, when it becomes set) and `notify_alerts`
+(`BEFORE INSERT OR UPDATE OR DELETE`): a write without `pulsus.dispatch_writer = 'sources_v1'`
+(set `LOCAL` by this release's `MarkDispatcher`, first in every dispatcher transaction) for an
+organisation with `sources_ready` fails (P0001) and its transaction rolls back. `cut_plan` is a
+chunked cut's plan (op `end` carries `ends_at`); `cut_planned` marks it written whole. Metadata
+only, no backfill (T11-012); a schema-38 binary serves the schema.
 
 **#601 dispatcher** (migration 13, [ADR-0076](../adr/0076-notification-episodes-and-lineages.md)):
 `notify_route_state`, `dispatch_state`, `notify_groups`, `notify_alerts` (episodes),
@@ -2372,7 +2381,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.40-rc | 2026-12-14 | #694 (migration 33, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)): §4.5 `incident_grouper_state.frontier`, `incident_routes` and `incident_route_fallbacks` with their grants; §4.13.1 `incident_id` written once by the grouper, the app role's only UPDATE on `alert_transitions` (`UPDATE (incident_id)`) |
 | 1.42-rc | 2026-12-14 | #693 part 1 (migration 35, [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md)): §4.5 `incidents.merged_into` and the origin columns with their `NOT VALID` foreign key and CHECK, `incident_alerts.role`, the `incident_origin_results` table (RLS template, `SELECT, INSERT, DELETE` and `UPDATE (at)` for the app role), the resolve guard extended to merged incidents (re-pointing allowed, clearing never), the follow-up index `incidents_merged` |
 | 1.43-rc | 2026-12-15 | #706 (migration 36, [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md)): §4.5 the `incident_origin_runs` table (RLS template, `SELECT, INSERT, UPDATE, DELETE` for the app role, a composite foreign key to the incident), `incident_origin_results.onset` and the `NOT VALID` unit CHECK that admits a clear |
-| 1.46-rc | 2026-12-16 | #635 (migration 39, [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) amended): §4.6 drops the planned `inhibition_rules` table (the rules are in the policy tree); `rule_routes` as built; `inhibit_sources`, `cut_rule_heads`, `nflog.carried`, `alert_rule_versions.effective_at`, `notify_alerts.inhibited_by`, the cut columns of `dispatch_state`; the three stamp triggers; the guard's `'3'` and its refusal of `'2'` mid-cut |
+| 1.46-rc | 2026-12-16 | #635 (migration 39, [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) amended): §4.6 drops the planned `inhibition_rules` table (the rules are in the policy tree); `rule_routes` as built; `inhibit_sources`, `cut_plan`, `nflog.carried`, `alert_rule_versions.effective_at`, `notify_alerts.inhibited_by`, the cut columns of `dispatch_state`; the three stamp triggers; the guard's `'3'` and its refusal of `'2'` mid-cut; the sources guard |
 | 1.45-rc | 2026-12-16 | #593 (migration 38): §4.6 `job_leases.successor` and `handoff_until`, and the trigger `job_leases_handoff_bar` that bars every acquire but the successor's during a handoff |
 | 1.44-rc | 2026-12-15 | #703 part 1 (migration 37, [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md)): §4.6 the owner groups' `effective_ref` and `routing_entity_key`, `nflog_lineages.superseded_at`, the gated rows' `lineage_id`, `gate_due_at` and `gate_expires_at`, the members' `lineage_id`, the roll-barrier trigger, the in-use check of `@owner:` groups, no outcome for a superseded job, the retention of a superseded lineage, three follow-up indexes |
 | 1.41-rc | 2026-12-14 | #695 part 1 (migration 34): §4.5 `incidents.acked_at`, `acked_by`, `unacked_at`, `resolved_by`; the resolve guard on `incidents` and `incident_alerts`; the incident feed's NOTIFY triggers; the grouper's reopen clears the ack; the follow-up index `incident_alerts_member_active` |
