@@ -24,9 +24,10 @@
  * first row to the last. An in-page recorder samples each frame's input, top row and ends
  * (`scripts/logScrollSweep.ts`), so the count of **stalls** (a frame during input in which the list
  * could move but does not) also runs on a build with slices (the D13 proof). Each loop frame's
- * script (input, layout, pool update) is annotated. Always: 0 stalls. With `LOG_BENCH_GATE=enforce`:
- * the sweep's interval median ≤ 1 vsync at ≥ 60 Hz, `EventLatency` median ≤ 1 and p99 ≤ 2 vsyncs,
- * no task over 16 ms between its marks; otherwise each breach is a `warning`.
+ * script (input, layout, pool update) is annotated. Always: each fling and the drag start where
+ * they should, and 0 stalls. The lab criteria (the sweep's interval median ≤ 1 vsync at ≥ 60 Hz,
+ * `EventLatency` median ≤ 1 and p99 ≤ 2 vsyncs, no task over 16 ms between its marks) are
+ * `warning`s in both modes, also under `LOG_BENCH_GATE=enforce`, until the reference lab (#136).
  *
  * From #370 (T26-011) a second fling: the harness's `log-json` lines (JSON, logfmt and plain in
  * turn) at 10⁶ held with the minimap and Prettify JSON on, so every third row is a measured,
@@ -72,6 +73,8 @@ const CATEGORIES = [
 /** The sweep (#380, T26-069): flings from 1 000 rows before these ordinals, and the drag's time. */
 const SWEEP_ORDS = [200_000, 400_000, 600_000, 800_000];
 const DRAG_MS = 3_000;
+/** How far from its ordinal (rows) a fling may start after the jump to it. */
+const START_ROWS = 2;
 
 declare global {
   interface Window {
@@ -101,16 +104,16 @@ function latencyChecks(
   proxy: readonly number[],
   vsyncMs: number,
   what: string,
-  /** The sample count is an always check (the sweep's is a lab criterion only, #380). */
-  samplesAlways = true,
+  /** `warn` (the sweep, #380): the sample count and every criterion are warnings only. */
+  lab: Lab = 'gate',
 ): void {
   const source = presentation.length >= 50 ? 'presentation' : 'inputToRaf';
   info.annotations.push({ type: `latency source${what}`, description: source });
   const n = source === 'presentation' ? presentation.length : proxy.length;
-  if (samplesAlways) expect.soft(n, `latency samples (${source})`).toBeGreaterThanOrEqual(50);
-  else check(info, n >= 50, `${String(n)} latency samples (${source}) ≥ 50${what}`);
+  if (lab === 'gate') expect.soft(n, `latency samples (${source})`).toBeGreaterThanOrEqual(50);
+  else check(info, n >= 50, `${String(n)} latency samples (${source}) ≥ 50${what}`, lab);
   if (presentation.length === 0) {
-    if (enforce) {
+    if (enforce && lab === 'gate') {
       expect.soft(false, `PRF-003/PRF-004 unverified: no presentation samples${what}`).toBe(true);
     } else {
       info.annotations.push({
@@ -124,11 +127,13 @@ function latencyChecks(
     info,
     median(presentation) <= vsyncMs + EPS,
     `PRF-003: EventLatency median ${median(presentation).toFixed(2)} ms ≤ 1 vsync${what}`,
+    lab,
   );
   check(
     info,
     percentile(presentation, 99) <= 2 * vsyncMs + EPS,
     `PRF-004: EventLatency p99 ${percentile(presentation, 99).toFixed(2)} ms ≤ 2 vsyncs${what}`,
+    lab,
   );
 }
 
@@ -151,8 +156,11 @@ async function recorder(page: Page, on: boolean): Promise<number[]> {
 }
 
 /** Starts the sweep's in-page recorder (`y0`: the pointer's y now), or stops it and returns its
- *  samples: once a frame, the wheel `deltaY` since the last frame, the pointer's y, the top row
- *  and whether the first or last held row is in view. Only the harness's `topRow` and `state` and
+ *  samples. Once a frame, in two phases: its rAF callback takes the wheel `deltaY` since the last
+ *  frame and the pointer's y (the input the frame's callbacks apply), then a `ResizeObserver` on a
+ *  1 px probe it resizes, which runs after every rAF callback and the layout of that frame, reads
+ *  the top row and whether the first or last held row is in view: the position the frame's input
+ *  produced, whatever order the rAF callbacks ran in. Only the harness's `topRow` and `state` and
  *  the rows' `data-ord`, so it reads a build with slices too (#380). */
 async function sweepRecorder(page: Page, on: boolean, y0 = 0): Promise<SweepSample[]> {
   return page.evaluate(
@@ -174,12 +182,16 @@ async function sweepRecorder(page: Page, on: boolean, y0 = 0): Promise<SweepSamp
       const opts = { capture: true, passive: true };
       addEventListener('wheel', onWheel, opts);
       addEventListener('pointermove', onMove, opts);
-      const tick = (t: number): void => {
-        if (!w.on) {
-          removeEventListener('wheel', onWheel, opts);
-          removeEventListener('pointermove', onMove, opts);
-          return;
-        }
+      const probe = document.createElement('div');
+      probe.style.cssText =
+        'position:fixed;left:0;top:0;width:1px;height:1px;visibility:hidden;pointer-events:none';
+      document.body.append(probe);
+      let input: { t: number; wheel: number; y: number } | null = null;
+      // Phase 2: after the frame's rAF callbacks and layout.
+      const ro = new ResizeObserver(() => {
+        if (input === null) return;
+        const i = input;
+        input = null;
         const b = window.__logStreamBench;
         const scroller =
           document.querySelector('[data-log-scroller="derived"]') ??
@@ -192,14 +204,27 @@ async function sweepRecorder(page: Page, on: boolean, y0 = 0): Promise<SweepSamp
         const last = s === undefined ? undefined : row(s.endOrd - 1);
         const first = s === undefined ? undefined : row(s.firstOrd);
         w.samples.push({
-          t,
-          wheel: w.wheel,
-          y: w.y,
+          ...i,
           top: top === null ? null : `${String(top.ord)}:${top.top.toFixed(3)}`,
           canDown: last === undefined || box === undefined || last.bottom > box.bottom + 0.5,
           canUp: first === undefined || box === undefined || first.top < box.top - 0.5,
         });
+      });
+      ro.observe(probe);
+      let wide = false;
+      // Phase 1: the frame's input.
+      const tick = (t: number): void => {
+        if (!w.on) {
+          removeEventListener('wheel', onWheel, opts);
+          removeEventListener('pointermove', onMove, opts);
+          ro.disconnect();
+          probe.remove();
+          return;
+        }
+        input = { t, wheel: w.wheel, y: w.y };
         w.wheel = 0;
+        wide = !wide;
+        probe.style.width = wide ? '2px' : '1px';
         requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
@@ -250,13 +275,20 @@ async function traced(page: Page, act: () => Promise<void>): Promise<TraceEvent[
     .traceEvents;
 }
 
-function check(info: TestInfo, ok: boolean, what: string): void {
+/** How a lab criterion is held: `gate` fails under `LOG_BENCH_GATE=enforce` and warns otherwise;
+ *  `warn` (the sweep's, #380) warns in both modes until the reference lab (#136) exists. */
+type Lab = 'gate' | 'warn';
+
+function check(info: TestInfo, ok: boolean, what: string, lab: Lab = 'gate'): void {
   // Soft: every threshold is observed on its own, also when another one fails (D13).
-  if (enforce) expect.soft(ok, what).toBe(true);
+  if (enforce && lab === 'gate') expect.soft(ok, what).toBe(true);
   else if (!ok)
     info.annotations.push({
       type: 'warning',
-      description: `${what} (lab gate: LOG_BENCH_GATE=enforce)`,
+      description:
+        lab === 'gate'
+          ? `${what} (lab gate: LOG_BENCH_GATE=enforce)`
+          : `${what} (a warning until the reference lab, #136)`,
     });
 }
 
@@ -361,6 +393,11 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
       const from = ord - 1_000;
       await scrollToOrd(page, from);
       await atRest(page);
+      // The fling starts where it should, before any input is recorded.
+      const at = (await topRow(page))?.ord ?? -1;
+      expect
+        .soft(Math.abs(at - from), `the fling from ${String(from)} starts at row ${String(at)}`)
+        .toBeLessThanOrEqual(START_ROWS);
       await markFrames(page);
       await sweepRecorder(page, true);
       await recorder(page, true);
@@ -386,14 +423,19 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
 
     // The thumb from the first row to past the track's end in DRAG_MS: each move as soon as the
     // last one is dispatched (the thumb seeks at most once a frame).
-    await scrollToOrd(page, (await state(page)).firstOrd);
+    const firstOrd = (await state(page)).firstOrd;
+    await scrollToOrd(page, firstOrd);
     await atRest(page);
+    expect.soft((await topRow(page))?.ord, 'the drag starts at the first held row').toBe(firstOrd);
     const thumbAt = page.locator('[data-log-scrollbar-thumb]');
     await expect.soft(thumbAt, 'a scrollbar thumb to drag').toBeVisible();
     const thumb = (await thumbAt.count()) > 0 ? await thumbAt.boundingBox() : null;
     const track =
       thumb === null ? null : await page.locator('[data-log-scrollbar-track]').boundingBox();
     if (thumb !== null && track !== null) {
+      expect
+        .soft(Math.abs(thumb.y - track.y), 'the thumb starts at the top of its track')
+        .toBeLessThanOrEqual(1);
       const x = thumb.x + thumb.width / 2;
       const y0 = thumb.y + 2;
       const lo = track.y + (y0 - thumb.y);
@@ -411,7 +453,7 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
       }
       await page.mouse.up();
       sweepIntervals.push(...intervals(await recorder(page, false)));
-      // Two frames more: the last move's seek is judged on the frame after it.
+      // Two frames more, so the last move's frame is sampled.
       await afterFrames(page, 2);
       const samples = await sweepRecorder(page, false);
       drag = {
@@ -508,18 +550,20 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
   );
   check(info, lt.over16 === 0, `PRF-005: ${String(lt.over16)} tasks over 16 ms between the marks`);
 
-  // The sweep (#380, T26-069): always 0 stalls; the lab criteria otherwise.
+  // The sweep (#380, T26-069): always 0 stalls; the lab criteria are warnings in both modes.
   expect.soft(sweepStalls, 'sweep stalls (T26-069)').toBe(0);
-  latencyChecks(info, sweepLatency, sweepInputToRaf, vsyncMs, ' (sweep)', false);
+  latencyChecks(info, sweepLatency, sweepInputToRaf, vsyncMs, ' (sweep)', 'warn');
   check(
     info,
     sweep.intervals.p50Ms <= vsyncMs + EPS && vsyncMs <= 1000 / 60 + EPS,
     `PRF-001: sweep interval median ${sweep.intervals.p50Ms.toFixed(2)} ms ≤ vsync ${vsyncMs.toFixed(2)} ms at ≥ 60 Hz`,
+    'warn',
   );
   check(
     info,
     sweepLt.over16 === 0,
     `PRF-005: ${String(sweepLt.over16)} tasks over 16 ms between the sweep's marks`,
+    'warn',
   );
 });
 

@@ -608,28 +608,34 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
     ends of #66), each from rest, then a 3 s drag of `[data-log-scrollbar-thumb]` from the first row
     to 20 px past the track's end, each pointer move sent once the last one is dispatched (about one
     every two frames on a CI host; the thumb seeks at most once a frame). An in-page recorder
-    (`sweepRecorder`) samples once a frame the wheel `deltaY` since the last frame, the pointer's y,
-    the top fully visible row (`topRow()`: its ordinal and offset) and whether the first or last
-    held row is in view; it reads only `topRow`, `state` and the rows' `data-ord`, so it runs on a
-    build with slices too. `scripts/logScrollSweep.ts` (unit tests in `logScrollSweep.test.ts`) counts the
+    (`sweepRecorder`) samples once a frame in two phases: its rAF callback takes the wheel `deltaY`
+    since the last frame and the pointer's y (the input the frame's callbacks apply); a
+    `ResizeObserver` on a 1 px probe that callback resizes, which runs after every rAF callback and
+    the layout of the same frame, then reads the top fully visible row (`topRow()`: its ordinal and
+    offset) and whether the first or last held row is in view, so each sample's position is the one
+    its input produced whatever order the rAF callbacks ran in. It reads only `topRow`, `state` and
+    the rows' `data-ord`, so it runs on a build with slices too. `scripts/logScrollSweep.ts` (unit tests in `logScrollSweep.test.ts`) counts the
     **stalls**: a frame k whose input (a wheel, or in the drag a pointer move inside the y range
     where the thumb's fraction changes) asks to move the way the list could move at k − 1, while
-    the top row at k + 1 is still the one at k − 1 (input applied in its frame or the next counts as
-    a move, whichever order the frame's callbacks ran in). **Script per frame**: each loop frame's
+    the top row at k is still the one at k − 1: every such frame counts, also when the list moves
+    only on alternate frames. Only the gesture's first input frame (the first in its recording)
+    has one frame of latency: it is a stall only if the top row at k + 1 is still the one at k − 1. **Script per frame**: each loop frame's
     `scriptMs` from `frames()` (the input, the layout and the pool update, T26-069's ≤ 4 ms on the
     reference machine) is annotated with its median, p95 and maximum; the drag's seeks are not loop
     frames and are not in it. `EventLatency` and input to rAF are read as above, and the long tasks
     between the sweep's marks with `pointermove` among the inputs.
-    - **Always:** 0 stalls (`sweep stalls (T26-069)`), with input seen in each fling and in the
+    - **Always:** each fling starts within 2 rows of its ordinal (`topRow()` after the jump, before
+      any input is recorded) and the drag at the first held row with the thumb at the top of its
+      track; 0 stalls (`sweep stalls (T26-069)`), with input seen in each fling and in the
       drag (`inputFrames` > 0, so a recorder that saw nothing is not read as 0 stalls), each fling's
       top row past its ordinal and the drag reaching the last row; the always checks above are
       unchanged.
-    - **`LOG_BENCH_GATE=enforce`:** the sweep's frame-interval median (the flings' and the drag's
-      rAF intervals) ≤ `vsyncMs` at ≥ 60 Hz (PRF-001), `EventLatency` median ≤ `vsyncMs` and p99
-      ≤ 2 × `vsyncMs` with at least 50 samples (PRF-003, PRF-004), no task over 16 ms between
-      `sweep:start` and `sweep:end` (PRF-005). Each breach is a `warning` annotation in CI mode; the
-      gate fails on them only under `enforce`, which stays a warning until the reference lab (#136)
-      exists.
+    - **Lab criteria (warnings in both modes):** the sweep's frame-interval median (the flings'
+      and the drag's rAF intervals) ≤ `vsyncMs` at ≥ 60 Hz (PRF-001), `EventLatency` median
+      ≤ `vsyncMs` and p99 ≤ 2 × `vsyncMs` with at least 50 samples (PRF-003, PRF-004), no task over
+      16 ms between `sweep:start` and `sweep:end` (PRF-005). Each breach is a `warning` annotation
+      ("a warning until the reference lab, #136"), also under `LOG_BENCH_GATE=enforce`: unlike the
+      phases above, the sweep's lab criteria do not fail the test until the lab exists.
     - **D13 proof (local):** with #379 reverted (slices restored) and this spec on top (the old
       harness has no `frames()` and no scrollbar thumb, so the drag's check fails and the loop
       frames are empty), the sweep's stall check fails once the flings reach a slice end: with the
