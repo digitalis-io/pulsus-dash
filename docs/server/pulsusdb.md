@@ -30,6 +30,7 @@ proves the rule fires ([build and CI](../development/build-and-ci.md#make-target
 | `GET /api/dash/v1/prom/metadata` | `tenant`, `metric` (optional), `limit` | `PromMetadataResponse` | 10 s |
 | `POST /api/dash/v1/query/logql/range?tenant=<slug>` | `{"query", "from", "to", "width_px", "limit"?, "direction"?, "cursor"?, "timeout_ms"?, "vars"?, "filters"?}` (`query` is the raw text) | `LogqlRangeResponse`: a log page (`kind: streams`) or frames streamed on the grid (`kind: series`), `planned` after `kind` | `timeout_ms`, shared by every upstream request of the page |
 | `POST /api/dash/v1/query/logql/volume?tenant=<slug>` | `{"query", "from", "to", "width_px", "timeout_ms"?, "vars"?, "filters"?}` | `LogqlVolumeResponse`, `planned` first, one frame per level | `timeout_ms` |
+| `POST /api/dash/v1/query/logql/patterns?tenant=<slug>` | `{"query", "from", "to", "baseline", "templates"?, "timeout_ms"?, "vars"?, "filters"?}` | `LogqlPatternsResponse`: `kind` (`patterns`, `statuses` or `pipeline`), then `planned` ([The patterns route](#the-patterns-route-t26-042)) | `timeout_ms`, shared by every upstream call |
 | `GET /api/dash/v1/logs/labels` | `tenant`, `from`, `to`, `query` (optional, at most 65 536 bytes), `limit` | `PromValuesResponse` | 10 s |
 | `GET /api/dash/v1/logs/label/{name}/values` | `name` (1 to 256 bytes), as above | `PromValuesResponse` | 10 s |
 | `GET /api/dash/v1/logs/series` | `tenant`, `from`, `to`, `match` (repeatable, at least one), `limit` | `PromSeriesResponse` | 10 s |
@@ -37,7 +38,7 @@ proves the rule fires ([build and CI](../development/build-and-ci.md#make-target
 
 The schemas are in `api/openapi.yaml`. Every operation declares `x-permission: query.read`, the
 T06-023 declaration that M-UI6 will check, and the required `tenant` parameter
-(`^[a-z0-9-]{1,40}$`). The four POST routes are hand-written so that they can stream or write
+(`^[a-z0-9-]{1,40}$`). The five POST routes are hand-written so that they can stream or write
 their own body; the eight GET routes are generated strict handlers. A parameter the generated code cannot bind (missing, or not
 an integer) is answered with its field error (`field.required` or `field.type`, `tenant.invalid`
 for the tenant) by the gateway's request error handler.
@@ -1259,6 +1260,7 @@ record (T06-006, T06-009).
 | `LogQueryRange` | `logs_query_range` | `GET /api/logs/v1/query_range` (query string), 1 to 3 times per page | `query` (byte for byte, T07-002), `start`, `end`, `step` (`<n>ms`), `limit`, `direction` | yes, per request | yes |
 | `LogVolume` | `logs_volume` | `GET /api/logs/v1/query_range` | `query` (the planned volume text below, byte for byte), `start` = grid start, `end` = grid end, `step` | yes | yes |
 | `LogQuery` | `logs_query` | `GET /api/logs/v1/query` (a POST form over 8 KiB) | `query` (byte for byte), `time` (ns), `limit=1000`, `direction=backward`; decoded whole: a vector or a scalar, anything else (a log query's `streams`) is `KindProtocol` | yes | yes |
+| `LogPatterns` | `logs_patterns` | `GET /api/logs/v1/patterns` (a POST form over 8 KiB) | `query` (a stream selector, byte for byte), `start`, `end` (ns), `step` (`<n>ms`); decoded whole, at most 1 000 entries kept ([the patterns route](#the-patterns-route-t26-042)) | yes | no (the route deadline) |
 | `LogLabels` | `logs_labels` | `GET /api/logs/v1/labels` | `start`, `end`; `query` only when set | yes | no (10 s) |
 | `LogLabelValues` | `logs_label_values` | `GET /api/logs/v1/label/<name, path-escaped>/values` | as `LogLabels` | yes | no (10 s) |
 | `LogSeries` | `logs_series` | `GET /api/logs/v1/series` | `match[]` in order, `start`, `end` | yes | no (10 s) |
@@ -1402,7 +1404,7 @@ and no position. An error on the second or third request of a page fails the pag
 
 ## LogQL routes
 
-The five log routes run Part A's calls (above) for the browser. Their wire names are snake_case
+The six log routes run Part A's calls (above) for the browser. Their wire names are snake_case
 (`ts_ns`, `width_px`), as on the PromQL routes.
 
 ### Range: log pages and metric results
@@ -1452,6 +1454,112 @@ then the grid and frames of the [PromQL range body](#json-frames-t04-0-adr-0014-
 level that has lines, labelled exactly `{"level": <name>}`, in the order critical, error, warn, info, debug,
 trace, unknown ([volume](#volume)). It is written after `LogVolume` has read the whole upstream
 matrix, so a failure mid-matrix is a 504 or 502 envelope, never a partial aggregate.
+
+### The patterns route (T26-042)
+
+`POST /api/dash/v1/query/logql/patterns` is the server half of the log panel's Patterns view
+([VIZ-035](../../designs/product/05-visualisation-catalogue.md), [T26-042](../../designs/technical/T26-log-panel.md)): which
+message shapes are in the window, and which are **new** against a baseline. PulsusDB has no
+pattern diff of its own, so the route builds one from its `/patterns` route (the BFF fallback of
+[T07 §4.12 R9](../../designs/technical/T07-scene-query-planner.md)) and says so in the body
+([T07-024](../../designs/technical/T07-scene-query-planner.md)).
+
+**Request.** `query` (the raw text), `from` and `to` (ms, the window W), `baseline` (`prev`, `1d`
+or `7d`), and optionally `templates` (1 to 200 strings of at most 512 bytes each), `timeout_ms`,
+`vars` and `filters`. The baseline window B has W's length: `prev` is the window just before W,
+`1d` and `7d` are W one or seven days earlier. Every check runs before any upstream call, in this
+order: the tenant and body; `query`, `from`, `to` and `baseline` present (`field.required`); `from`
+at least 0, `to` within the [supported time range](#supported-time-range), `from < to` and
+`timeout_ms` (`field.range`); the baseline name and a B that starts at 0 or later (`/baseline`
+`field.range`); the templates (`/templates` `patterns.templates`); then the text is planned as a
+range query at the patterns step ([LogQL planning](#logql-planning)), so variables, filters, the
+reserved-selector guard and the byte limits are those of the range route. Every refusal after
+planning carries `planned`.
+
+The step of every `/patterns` call is `max(10 s, ⌈(to − from) / 600 000⌉ × 10 s)`: 60 s for an hour,
+24 min for a day. It is the body's `step_ms` and `planned.step_ms`.
+
+**What the route answers depends on the planned text.**
+
+| Planned text | `templates` | Upstream calls | 200 body |
+|---|---|---|---|
+| One closed stream selector, nothing else (`{app="x"}`) | ignored (still checked) | `/patterns` over W and over B in parallel, then at most 10 counts | `kind: patterns` |
+| Anything else (`{app="x"} \|= "err"`, a metric query) | absent | none | `{"kind":"pipeline","planned":{…}}` |
+| Anything else, with a closed first selector | present | `/patterns` over B for the first selector, then at most 10 counts over the whole text | `kind: statuses` |
+| No closed selector (`{app="x"`) | present | none | 400 `/query` `query.invalid`, with `planned` |
+
+PulsusDB refuses any pipeline stage on `/patterns`, so a pipelined query cannot be listed on the
+server: the browser builds its own templates from the lines it already has
+([T26-043](../../designs/technical/T26-log-panel.md), #377) and asks for their statuses.
+
+**Patterns body.** `kind`, `planned`, `step_ms`, `baseline_empty`, `truncated`, `patterns`,
+`completeness`, in that order:
+
+```json
+{"kind":"patterns","planned":{"query":"{app=\"checkout\"}","expanded":"{app=\"checkout\"}","bytes":16,"step_ms":60000},
+ "step_ms":60000,"baseline_empty":false,"truncated":false,
+ "patterns":[{"template":"timeout calling payments after <_>","total":1832,"bins":[0,…,48,…,56],"status":"new"},
+   {"template":"GET <_> <_> <_>","total":900,"bins":[15,…,15],"status":"seen"}],
+ "completeness":{"truncated":false,"warnings":[],"infos":[],"query_id":"…","approximation":"pattern_diff",
+   "pattern_coverage":{"list_cap":1000,"verify_cap":10,"candidates":1,"verified_new":1,"verified_seen":0,"unverified":0,"saturated":false}}}
+```
+
+- **Rows** are W's templates in PulsusDB's order. PulsusDB lists a template once per level; the
+  route merges them into one row at the template's first position, the counts added. `bins` are
+  60 sparkline bins over W (a sample at `t` falls in bin `⌊(t − from) × 60 / (to − from)⌋`, samples
+  before W in the first and at or after its end in the last); `total` is their sum. Totals and bins
+  stop at 2⁶³ − 1 rather than wrap, and `pattern_coverage.saturated` says so.
+- **Statuses.** With an empty baseline (`baseline_empty`: B listed nothing) every row is `seen`
+  and nothing is counted: there is nothing to be new against. Otherwise a row whose template B
+  lists is `seen`; every other row is a **candidate**.
+- **Verification.** PulsusDB answers only its top 1 000 patterns per call, so a candidate may be
+  in B and just not listed. The first 10 candidates (in row order) that have a fragment are
+  counted over B: `sum(count_over_time(<selector> |= "<fragment>" [<W's length>]))` at B's end, at
+  most 4 at a time. A count with any finite value above 0 makes the row `seen`; a complete answer
+  whose values are all exactly 0 (or an empty vector) makes it `new`. Anything else leaves it
+  **`unverified`**: a failed count (timeout, 429, 5xx, a log or matrix result), NaN, ±Inf or a
+  negative value, an answer marked truncated, with warnings or with skipped native histograms, a
+  count text over the 65 536-byte limit (not sent), a candidate past the tenth, or a template with
+  no fragment. So `new` always means a count proved absence. A count failure never fails the
+  request; `completeness.warnings` gains `NEW not verified for <n> patterns`.
+- **`truncated`** is true when W or B answered 1 000 entries or more (the list may have been cut);
+  it is ORed into `completeness.truncated`.
+
+**Statuses body.** `kind: statuses`, `planned`, `baseline_empty`, `truncated` (B's list only),
+`statuses` (one of `new`, `seen` or `unverified` per sent template, in request order) and
+`completeness`. The rules above apply to the sent templates; the counts run over the whole planned
+text (`{app="x"} |= "err" |= "<fragment>"`), so a template is `new` only if no line of the query
+matched it in B.
+
+**Completeness.** The calls' completeness merged in call order (W, B, then the counts): `truncated`
+ORed, warnings and infos without exact duplicates, at most 20 each, the query id and read cache of
+the first call, no `data_age_ms`. `approximation: pattern_diff` names the fallback and
+`pattern_coverage` says what it covered: `list_cap` 1 000, `verify_cap` 10, `candidates` (rows
+absent from B) = `verified_new` + `verified_seen` + `unverified`, and `saturated`. Both members
+appear only on this route.
+
+**Templates and fragments.** PulsusDB's templates are upstream text: each is redacted and cut like
+any other upstream string ([untrusted text](#upstream-text-is-untrusted-t06-024)). `logs.TemplateOf`
+is the Go half of the browser's template rule (T26-043): the line's first 1 024 bytes, split on
+white space into at most 64 tokens; a token keeps its wrapper punctuation, a `key=value` or
+`key:value` keeps its key, and a core or value with an ASCII digit or over 64 bytes becomes `<_>`;
+the result is cut at 512 bytes, on a code point. `logs.FragmentOf` is a template's longest literal
+run between `<_>` marks, trimmed, if it is at least 3 bytes. The shared fixture
+`wire/fixtures/json/log-templates.json` holds the cases both halves must pass (`unit:log-templates`).
+A fragment reaches PulsusDB only inside a `"…"` string (escaped by the substitution rules), never
+spliced raw.
+
+**Errors.** A `/patterns` error fails the request as on the volume route (the first cancels the
+other call), with `planned`: PulsusDB's 400 text is 400 `invalid`, with its message and no position. A deadline passed during the counts is 504 `upstream_timeout`; a browser
+abort writes nothing. Without a PulsusDB client the route answers 503 (`KindConfig`) whenever it
+would call it.
+
+**Logs and limits.** One debug record `logql_patterns` per answer: tenant, kind, rows, the coverage
+counts and the request id; never the query, templates or fragments. A request makes at most 2
+`/patterns` calls and 10 counts (4 at a time) inside the tenant's concurrency cap. Limits:
+PulsusDB's top 1 000 per call, so a long tail can be missing from W or B; and a fragment is a
+literal substring, so it can miss lines whose white space PulsusDB normalised (a run of spaces in
+the line, one space in the template), and such a row can then be counted `new`.
 
 ### Completion
 
