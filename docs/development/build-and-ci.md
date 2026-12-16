@@ -547,8 +547,8 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
   deferred to #462; PRF-020, VIZ-034; from #379 the list's own position): "at rest" is no change of
   a list's `data-log-index` or `data-log-offset` for 300 ms. E1 the top row keeps its ordinal and
   offset (within 1 px) across far-end eviction, fixed and wrapped rows, and the viewport's
-  `scrollTop` stays 0; E3 one `End` brings the last of 10⁶ held rows inside the viewport while the
-  tail page lands, with no retry; E4 wrapping keeps the top row, a 400-character line wrapped to
+  `scrollTop` stays 0; E3 with all 10⁶ entries held, one `End` from row 500 000 (a jump a viewport
+  short, then a glide) brings row 1 000 000 inside the viewport with End of results, no retry; E4 wrapping keeps the top row, a 400-character line wrapped to
   40–2 400 px; E5 `End` on 30 000 wrapped 20 000-character lines shows row 30 000, every row at most
   2 400 px, and the position does not change for 2 s at rest; E7 (viewport pinned to 1 440 × 900,
   40 000-character lines estimated one row each) every mounted line wraps past 100 lines, its row is

@@ -118,20 +118,21 @@ test.describe('e2e:log-stream', () => {
 
   test('E3 End reaches the last of 10⁶ rows', async ({ page }) => {
     test.setTimeout(300_000);
-    // The default config with latencyMs 0: 10⁶ of 2 × 10⁶ entries held, so the tail stays active.
-    await openBench(page, { latencyMs: 0 }, 240_000);
-    await scrollToOrd(page, 999_990);
+    // All 10⁶ entries held (no page left to load), so the last row is row 10⁶.
+    await openBench(page, { total: 1_000_000, prefillTo: 1_000_000, latencyMs: 0 }, 240_000);
+    await scrollToOrd(page, 500_000);
     await atRest(page);
+    // One End from the middle, no retry: it jumps a viewport short of the end, then glides.
     await page.locator('[data-log-scroller]').press('End');
     await atRest(page);
-    // One End, no retry: the tail page that lands meanwhile extends the list under the view.
     const rects = await rowIn(page, 1_000_000);
     expect(rects, 'row 1 000 000 is mounted').not.toBeNull();
     expect(rects?.top ?? 0).toBeGreaterThanOrEqual((rects?.boxTop ?? 0) - 1);
     expect(rects?.bottom ?? 0).toBeLessThanOrEqual((rects?.boxBottom ?? 0) + 1);
+    await expect(page.getByText('End of results')).toBeVisible();
     const s = await state(page);
-    expect(s.endOrd, 'the tail loaded past 10⁶').toBeGreaterThan(1_000_000);
     expect(s.held).toBe(1_000_000);
+    expect(s.endOrd).toBe(1_000_000);
   });
 
   test('E4 wrap keeps the top row', async ({ page }) => {

@@ -273,9 +273,17 @@ test.describe('e2e:log-fling', () => {
     // The harness: the list at its end, a nested line at its bottom; the wheel scrolls the page.
     await openBench(page, { ...E7_CONFIG, chain: true });
     const scroller = page.locator('[data-log-scroller=""]');
-    await scroller.focus();
-    await page.keyboard.press('End');
-    await atRest(page);
+    // End until the end holds: rows estimated 24 px measure up to 2 400 px once mounted, which
+    // moves the end further down (the top row stays put, T26-061).
+    let held: string | null = null;
+    for (let i = 0; i < 10; i += 1) {
+      await scroller.focus();
+      await page.keyboard.press('End');
+      await atRest(page);
+      const now = JSON.stringify(await position(page));
+      if (now === held) break;
+      held = now;
+    }
     await page.waitForTimeout(400);
     const p = await position(page);
     // The line of the row at the top, scrolled to its bottom.
