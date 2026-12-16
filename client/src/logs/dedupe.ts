@@ -29,6 +29,9 @@ export interface ShownSequence {
   gapBefore(i: number): number;
   /** Lines row i represents (1 before dedupe). */
   countAt(i: number): number;
+  /** Row i stands for held ordinal `ord` (its own, or one its dedupe group folds); absent: only
+   *  `ordAt(i)`. */
+  holds?(i: number, ord: number): boolean;
   /** What the rows are read from: the buffer for the held rows, else an array. A sequence of the
    *  same source and a greater length has only appended rows. */
   readonly source: object;
@@ -422,6 +425,11 @@ export class DedupeIndex {
           hitAt: HIT,
           gapBefore: NO_GAP,
           countAt,
+          // A group over the held rows is a run of ordinals.
+          holds: (g, ord) => {
+            const s0 = starts[g];
+            return s0 !== undefined && ord >= s0 && ord < s0 + countAt(g);
+          },
           source: starts,
         }
       : {
@@ -432,6 +440,22 @@ export class DedupeIndex {
           hitAt: (g) => this.input?.hitAt(inputRow(g)) ?? true,
           gapBefore: (g) => this.input?.gapBefore(inputRow(g)) ?? 0,
           countAt,
+          // A group over a derived input is the input rows up to the next group's first: their
+          // ordinals ascend but need not be contiguous (a filter or context skips rows).
+          holds: (g, ord) => {
+            const input = this.input;
+            if (input === null || g < 0 || g >= starts.length) return false;
+            let lo = inputRow(g);
+            let hi = (g + 1 < starts.length ? inputRow(g + 1) : this.to) - 1;
+            while (lo <= hi) {
+              const mid = (lo + hi) >>> 1;
+              const o = input.ordAt(mid);
+              if (o === ord) return true;
+              if (o < ord) lo = mid + 1;
+              else hi = mid - 1;
+            }
+            return false;
+          },
           source: starts,
         };
     this.viewOf = { starts, held, seq };

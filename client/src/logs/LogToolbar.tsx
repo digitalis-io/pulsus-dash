@@ -1,6 +1,6 @@
 /**
  * The log list's toolbar (plan #66 Part B §3.7; #288, T26-010, T26-025): Filter lines with its
- * count, the order, Wrap lines and the Display menu, in that order.
+ * count, the order, Wrap lines and the Display menu (with Context lines, #373), in that order.
  */
 import type { JSX } from 'react';
 import { t } from '../i18n/t';

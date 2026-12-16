@@ -38,6 +38,7 @@ import { font, size } from '../styles/tokens';
 import { RowEstimates } from './estimates';
 import { useListAnnouncer } from '../widgets/lists/announce';
 import { expandOf } from './expand';
+import type { ContextLines } from './context';
 import { matchSequence, type DedupeMode } from './dedupe';
 import { DerivedLogList, type DerivedLogListHandle } from './DerivedLogList';
 import { lineRowsOf, type LogRow } from './logBuffer';
@@ -236,9 +237,15 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
   const tz = useTimeZone();
   /** The Filter lines text (#288): client-side only, kept across runs of this list. */
   const [filterText, setFilterText] = useState('');
+  /** Context lines (T26-023): the list's own, like the filter text; None again when it clears. */
+  const [context, setContext] = useState<ContextLines>(0);
+  const onFilterText = useCallback((text: string) => {
+    setFilterText(text);
+    if (text === '') setContext(0);
+  }, []);
   const { text: filterLive, announce } = useListAnnouncer();
-  // The shown list (T26-020): held rows, then Filter lines, then dedupe; any stage: derived.
-  const shown = useShownList(pager, state, filterText, dedupe, announce);
+  // The shown list (T26-020): held rows, then Filter lines, context, dedupe; any stage: derived.
+  const shown = useShownList(pager, state, filterText, dedupe, context, announce);
   const { filter, filtering, derived, seq } = shown;
   const matchCount = filter?.index.ords.length ?? 0;
   const filterDone = filter?.index.complete ?? false;
@@ -250,15 +257,25 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
   const shownTopRef = useRef(0);
   /** The held ordinal at the top of the list on screen: a stage change keeps it (T26-020). */
   const topOrdRef = useRef<number | null>(null);
+  /** The unfiltered list's own top row (kept while it is hidden under the derived list). */
+  const plainTopRef = useRef<number | null>(null);
   /** The rows the derived list lists (its caps applied): the minimap maps those. */
   const [derivedShown, setDerivedShown] = useState(0);
-  /** The derived list's key: a stage change (dedupe on or off) carries the top row; a new filter
-   *  text starts at the top (#288). */
-  const stageKey = `${filterText}|${dedupe}`;
-  const [stage, setStage] = useState({ key: stageKey, dedupe, anchor: null as number | null });
+  /** The derived list's key: a stage change (dedupe or context) carries the top row; a new filter
+   *  text starts at the top (#288); clearing the filter returns to the top row it was typed over
+   *  (`unfiltered`: the derived list's, while dedupe keeps it shown). */
+  const stageKey = `${filterText}|${dedupe}|${String(context)}`;
+  const [stage, setStage] = useState({
+    key: stageKey,
+    text: filterText,
+    anchor: null as number | null,
+    unfiltered: null as number | null,
+  });
   if (stage.key !== stageKey) {
-    const kept = stage.dedupe !== dedupe ? topOrdRef.current : null;
-    setStage({ key: stageKey, dedupe, anchor: kept });
+    const top = topOrdRef.current;
+    const unfiltered = stage.text === '' ? top : stage.unfiltered;
+    const kept = stage.text === filterText ? top : filterText === '' ? unfiltered : null;
+    setStage({ key: stageKey, text: filterText, anchor: kept, unfiltered });
   }
   // The column fades in when the minimap is turned on, not when it mounts with the list.
   const [minimapSeen, setMinimapSeen] = useState(minimap);
@@ -695,14 +712,18 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     else scrollToOrd(pager.buffer.firstOrd + i);
   };
 
-  // Dedupe turned off with no filter: the unfiltered list shows the derived list's top row
-  // (T26-020; clearing a filter keeps #288's own position).
-  const wasDerived = useRef<{ derived: boolean; dedupe: DedupeMode }>({ derived, dedupe });
+  // Back from the derived list to the unfiltered one (T26-020): it shows the stage's anchor, the
+  // row the derived list would keep. Dedupe turned off keeps the derived list's top row; clearing
+  // the filter returns to the row it was typed over, whatever dedupe did meanwhile. The derived
+  // list places the same anchor when it stays shown, so every path has one target. An unfiltered
+  // list already there keeps its exact position (#288).
+  const wasDerived = useRef(derived);
   useLayoutEffect(() => {
     const was = wasDerived.current;
-    wasDerived.current = { derived, dedupe };
-    const top = topOrdRef.current;
-    if (was.derived && !derived && was.dedupe !== 'off' && top !== null) scrollToOrd(top);
+    wasDerived.current = derived;
+    if (!was || derived) return;
+    const target = stage.anchor;
+    if (target !== null && target !== plainTopRef.current) scrollToOrd(target);
   });
 
   useImperativeHandle(ref, () => ({ scrollToOrd, scrollToIndex }));
@@ -714,6 +735,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     const n = state.endOrd - state.firstOrd;
     if (range === null || n <= 0) {
       shownTopRef.current = 0;
+      plainTopRef.current = null;
       minimapRef.current?.place(0, 0);
       return;
     }
@@ -722,6 +744,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     const end = Math.min(Math.max(b - state.firstOrd, top), n - 1);
     shownTopRef.current = top;
     topOrdRef.current = state.firstOrd + top;
+    plainTopRef.current = state.firstOrd + top;
     minimapRef.current?.place(top, end - top + 1);
   });
 
@@ -920,7 +943,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     <div className={cx(styles['root'])} data-wrap={wrap ? 'true' : 'false'} data-log-stream="">
       <LogToolbar
         filterText={filterText}
-        onFilterText={setFilterText}
+        onFilterText={onFilterText}
         count={
           filter === null
             ? null
@@ -938,6 +961,9 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
           minimap,
           prettify,
           dedupe,
+          context,
+          onContextChange: setContext,
+          contextDisabled: !filtering,
           ...(onMinimapChange === undefined ? {} : { onMinimapChange }),
           ...(onPrettifyChange === undefined ? {} : { onPrettifyChange }),
           ...(onDedupeChange === undefined ? {} : { onDedupeChange }),

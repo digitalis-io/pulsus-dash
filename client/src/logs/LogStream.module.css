@@ -181,6 +181,50 @@
   outline-offset: calc(var(--size-focus-ring) * -1);
 }
 
+/* Context lines (T26-023, T26-024): the first row of a run after skipped rows carries the gap, a
+   hairline rule above it with 4 px space (24 + 1 + 4 = 29 px, exact); a hit has a 2 px accent bar
+   at its inline start (below the gap), a selected hit the selection's bar instead. */
+.row[data-log-gap] {
+  --log-gap: calc(var(--border-hairline) + var(--space-1));
+
+  height: calc(var(--size-log-row) + var(--log-gap));
+  padding-top: var(--log-gap);
+}
+
+.row[data-log-gap]::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  inset-inline: 0;
+  height: var(--border-hairline);
+  background: var(--hairline);
+}
+
+.row[data-log-hit]::after {
+  content: '';
+  position: absolute;
+  top: var(--log-gap, 0);
+  bottom: 0;
+  inset-inline-start: 0;
+  width: calc(var(--border-hairline) * 2);
+  background: var(--accent);
+}
+
+.row[data-log-hit][data-selected]::after {
+  display: none;
+}
+
+@media (forced-colors: active) {
+  .row[data-log-gap]::before {
+    background: CanvasText;
+  }
+
+  .row[data-log-hit]::after {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+}
+
 /* T25-006: a selected row has the selection background and a 2 px focus bar at the gutter's edge;
    a muted one shows its line in text-muted (never alpha on text, VL-009). */
 .row[data-selected] {

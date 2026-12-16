@@ -49,6 +49,27 @@
   color: var(--text-on-accent);
 }
 
+/* A disabled item: muted, no fill on focus or hover (it takes neither). */
+.item[data-disabled] {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+/* A section's note under its title: why its items are disabled. */
+.note {
+  display: block;
+  font-weight: var(--font-weight-regular);
+}
+
+.srOnly {
+  position: absolute;
+  width: var(--border-hairline);
+  height: var(--border-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .check {
   display: inline-flex;
   width: var(--size-icon);
@@ -73,5 +94,9 @@
 
   .item[data-focused] .check {
     color: HighlightText;
+  }
+
+  .item[data-disabled] {
+    color: GrayText;
   }
 }
