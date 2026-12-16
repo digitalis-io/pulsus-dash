@@ -8,12 +8,13 @@
  * lines folded under Exact, with their ×n badges); #729 the page `log-dedupe` filtered with
  * Context lines (`log-context`: hits with their accent bar, muted context rows and a 29 px gap row
  * with its hairline rule); #376 the page `log-patterns` (Show › Patterns on the patterns fixture:
- * NEW badges, counts, sparklines, an unverified row, a long template and the summary line); later
- * pages join this spec.
+ * NEW badges, counts, sparklines, an unverified row, a long template and the summary line); #379
+ * the page `log-scrollbar` (minimap off: the scrollbar column, its thumb mid-way); later pages
+ * join this spec.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { waitReady } from './helpers.ts';
-import { BENCH_URL, openBench } from './logStreamBench.ts';
+import { BENCH_URL, openBench, scrollBy } from './logStreamBench.ts';
 
 const nodes = (page: Page, ord: number) =>
   page.locator(`[data-log-row][data-ord="${String(ord)}"]`).getByRole('treeitem');
@@ -66,9 +67,7 @@ test.describe('golden:log-stream', () => {
     await page.mouse.move(0, 0);
     const list = page.locator('[data-log-scroller]');
     // The end of the printed row, its tree, the logfmt and plain rows and the next printed row.
-    await list.evaluate((el) => {
-      el.scrollTop = 380;
-    });
+    await scrollBy(page, 380);
     for (const theme of ['dark', 'light', 'forced'] as const) {
       if (theme === 'forced') await page.emulateMedia({ forcedColors: 'active' });
       else {
@@ -237,6 +236,40 @@ test.describe('golden:log-stream (log-patterns)', () => {
         () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
       );
       await expect(root).toHaveScreenshot(`log-patterns-${theme}.png`, {
+        animations: 'disabled',
+      });
+    }
+  });
+});
+
+test.describe('golden:log-stream (log-scrollbar)', () => {
+  test.use({ viewport: { width: 1100, height: 560 } });
+
+  // #379 (T26-065): with the minimap off, the 12 px column with its 6 px track and the thumb at
+  // row 5 000 of 10 000.
+  test('golden:log-stream log-scrollbar', async ({ page }) => {
+    test.setTimeout(90_000);
+    const url = `${BENCH_URL}?page=log-scrollbar`;
+    await page.goto(url);
+    await waitReady(page, url);
+    await page.locator('[data-prefilled="true"]').waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const root = page.locator('[data-log-stream]');
+    await expect(root.locator('[data-log-scrollbar-thumb]')).toBeVisible();
+    await expect(root.locator('[data-log-row][data-ord="5000"]')).toBeVisible();
+    await page.mouse.move(0, 0);
+    for (const theme of ['dark', 'light', 'forced'] as const) {
+      if (theme === 'forced') await page.emulateMedia({ forcedColors: 'active' });
+      else {
+        await page.emulateMedia({ forcedColors: 'none' });
+        await page.evaluate((t) => {
+          document.documentElement.dataset['theme'] = t;
+        }, theme);
+      }
+      await page.evaluate(
+        () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+      );
+      await expect(root).toHaveScreenshot(`log-scrollbar-${theme}.png`, {
         animations: 'disabled',
       });
     }

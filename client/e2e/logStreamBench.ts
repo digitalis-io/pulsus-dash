@@ -1,26 +1,18 @@
 /**
  * The dev-only log stream harness (`/t/demo/dev/log-stream`, plan #66 Part B, B.2) as the e2e
  * specs drive it: the config set before the page loads, `window.__logStreamBench`, and "at rest"
- * (no `scroll` event on the scroller for 300 ms, B.4).
+ * (no change of a list's `data-log-index` or `data-log-offset` for 300 ms, #379).
  */
 import { expect, type Page } from '@playwright/test';
 import { waitReady } from './helpers.ts';
 
 export const BENCH_URL = '/t/demo/dev/log-stream';
 
-export interface ViewLimits {
-  readonly cap: number;
-  readonly margin: number;
-  readonly maxPx: number;
-  readonly hardPx: number;
-}
-
 export interface BenchConfig {
   readonly total: number;
   readonly prefillTo: number;
   readonly capEntries: number;
   readonly latencyMs: number;
-  readonly view?: ViewLimits;
   readonly wrap?: boolean;
   readonly lineLength?: number;
   readonly wrapEstimate?: 'bound' | 'row';
@@ -44,11 +36,13 @@ export interface BenchConfig {
   readonly filter?: string;
   /** Context lines at first, with `filter` (#729); default None. */
   readonly context?: 0 | 2 | 5 | 10;
+  /** With `page: 'log-json'` (#379): entry `i % 10 === 3` is a 150-key object. */
+  readonly jsonWide?: boolean;
+  /** #379: the stream in a 400 px box over 2 000 px of filler, so the page scrolls. */
+  readonly chain?: boolean;
 }
 
 export const MAX_ENTRIES = 1_000_000;
-
-export type Cause = 'edge' | 'extent' | 'hard' | 'wrap' | 'scrollTo';
 
 export interface TopRow {
   readonly ord: number;
@@ -61,17 +55,25 @@ export interface BenchState {
   readonly held: number;
   readonly tail: string;
   readonly calls: number;
-  readonly writes: number;
-  readonly reslices: Readonly<Record<Cause, number>>;
-  /** The same counts, for re-slices made while the virtualiser's `isScrolling` was true. */
-  readonly reslicesScrolling: Readonly<Record<Cause, number>>;
 }
 
-export interface ResliceRecord {
-  readonly cause: Cause;
-  readonly scrolling: boolean;
-  /** `topRow()` when the re-slice was decided, before its commit. */
-  readonly before: TopRow | null;
+/** The shown list's position: its top row's index, the pixels of it above the top and its
+ *  ordinal (null on a sentinel of the derived list). */
+export interface Position {
+  readonly index: number;
+  readonly offset: number;
+  readonly ord: number | null;
+}
+
+/** One frame of the list's loop (`FrameSample`) and `jump`: the screen-y change of the previous
+ *  frame's top row plus `moved` (0 when nothing moved but what was meant), null if unmounted. */
+export interface FrameRecord {
+  readonly t: number;
+  readonly input: number;
+  readonly moved: number;
+  readonly clamped: boolean;
+  readonly wheelTs: readonly number[];
+  readonly jump: number | null;
 }
 
 declare global {
@@ -82,12 +84,13 @@ declare global {
       loadTail(): Promise<void>;
       state(): BenchState;
       topRow(): TopRow | null;
-      reslicesLog(): ResliceRecord[];
-      writesAt(): number[];
+      position(): Position | null;
+      scrollBy(dy: number): void;
+      markFrames(): void;
+      frames(): FrameRecord[] | null;
       showControl(on: boolean): void;
     };
     __lastScrollAt?: number;
-    __logStreamBenchWrites?: number;
   }
 }
 
@@ -106,17 +109,17 @@ export async function openBench(
   await page.locator('[data-prefilled="true"]').waitFor({ timeout });
   await page.evaluate(() => {
     window.__lastScrollAt = performance.now();
-    document.querySelector('[data-log-scroller]')?.addEventListener(
-      'scroll',
-      () => {
-        window.__lastScrollAt = performance.now();
-      },
-      { passive: true, capture: true },
-    );
+    new MutationObserver(() => {
+      window.__lastScrollAt = performance.now();
+    }).observe(document.body, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-log-index', 'data-log-offset'],
+    });
   });
 }
 
-/** Waits until no `scroll` event for 300 ms. */
+/** Waits until no list's position changes for 300 ms. */
 export async function atRest(page: Page): Promise<void> {
   await page.waitForFunction(
     () => performance.now() - (window.__lastScrollAt ?? 0) >= 300,
@@ -135,11 +138,29 @@ export const state = (page: Page): Promise<BenchState> =>
 export const topRow = (page: Page): Promise<TopRow | null> =>
   page.evaluate(() => window.__logStreamBench?.topRow() ?? null);
 
-export const reslicesLog = (page: Page): Promise<ResliceRecord[]> =>
-  page.evaluate(() => window.__logStreamBench?.reslicesLog() ?? []);
+export const position = (page: Page): Promise<Position | null> =>
+  page.evaluate(() => window.__logStreamBench?.position() ?? null);
 
-export const sliceStart = (page: Page): Promise<string | null> =>
-  page.locator('[data-slice-start]').getAttribute('data-slice-start');
+/** Moves the shown list by `dy` px at once (no glide). */
+export async function scrollBy(page: Page, dy: number): Promise<void> {
+  await page.evaluate((d) => {
+    window.__logStreamBench?.scrollBy(d);
+  }, dy);
+}
+
+/** Starts recording the list's frames (`frames` reads them). */
+export async function markFrames(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    window.__logStreamBench?.markFrames();
+  });
+}
+
+export const frames = (page: Page): Promise<FrameRecord[]> =>
+  page.evaluate(() => window.__logStreamBench?.frames() ?? []);
+
+/** Frames in which input could not move a list that could move (T26-069). */
+export const stallsOf = (fs: readonly FrameRecord[]): number =>
+  fs.filter((f) => f.input !== 0 && f.moved === 0 && !f.clamped).length;
 
 export async function scrollToOrd(page: Page, ord: number): Promise<void> {
   await page.evaluate((o) => {
@@ -173,7 +194,7 @@ export function expectSameTop(a: TopRow | null, b: TopRow | null, what: string):
 /** The list's height and every mounted row's height and `.line` box. */
 export const rowBoxes = (page: Page) =>
   page.evaluate(() => {
-    const list = document.querySelector<HTMLElement>('[data-slice-start]');
+    const list = document.querySelector<HTMLElement>('[data-log-rows]');
     const rows = [...document.querySelectorAll<HTMLElement>('[data-log-row]')].map((r) => {
       const line = r.querySelector<HTMLElement>('[data-log-line]');
       const lh = line === null ? 0 : parseFloat(getComputedStyle(line).lineHeight);

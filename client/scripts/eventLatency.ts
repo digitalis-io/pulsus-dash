@@ -12,6 +12,10 @@ export const SCROLL_UPDATE_TYPES = [
   'INERTIAL_GESTURE_SCROLL_UPDATE',
 ] as const;
 
+/** The list's own input (#379): its wheels are main-thread `MOUSE_WHEEL` events, and any native
+ *  scroll updates. */
+export const LIST_INPUT_TYPES = ['MOUSE_WHEEL', ...SCROLL_UPDATE_TYPES] as const;
+
 const idOf = (e: TraceEvent): string =>
   `${String(e.pid)}:${e.id ?? e.id2?.local ?? e.id2?.global ?? ''}`;
 

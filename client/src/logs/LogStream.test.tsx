@@ -1,5 +1,5 @@
 // unit:log-stream (plan #66 Part B §5.3): LogStream in jsdom.
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/types';
@@ -7,6 +7,7 @@ import { LOG_LEVELS } from '../data/logFrame';
 import { createSynthLogApi } from '../dev/logSynth';
 import { TimeZoneContext } from '../state/timeZone';
 import { installLayout } from '../test/fakeLayout';
+import { installResizeObserver, resizeOf } from '../test/fakeResizeObserver';
 import { logFrame, pageRows, seriesResult, streamInfo, streamsResult } from '../test/logFrames';
 import { SelectionContext } from '../inspector/host';
 import type { Selection } from '../inspector/types';
@@ -478,6 +479,185 @@ describe('unit:log-stream', () => {
       set.mockRestore();
     }
   }, 20_000);
+});
+
+describe('unit:log-stream (#379: the list owns its position)', () => {
+  /** A row's top in the viewport: its CSSOM `top` plus the layer's `translateY`. */
+  function screenTop(ord: number): number {
+    const el = document.querySelector<HTMLElement>(`[data-log-row][data-ord="${String(ord)}"]`);
+    const layer = document.querySelector<HTMLElement>('[data-log-layer]');
+    const ty = Number(
+      /translateY\((-?[\d.e+-]+)px\)/.exec(layer?.style.transform ?? '')?.[1] ?? NaN,
+    );
+    return parseFloat(el?.style.top ?? 'NaN') + ty;
+  }
+  const rowEl = (ord: number): HTMLElement => {
+    const el = document.querySelector<HTMLElement>(`[data-log-row][data-ord="${String(ord)}"]`);
+    if (el === null) throw new Error(`no row ${String(ord)}`);
+    return el;
+  };
+
+  it('no slice: no scrollTop write on the list; 300 000 matches are all listed', async () => {
+    const { pager } = await synthPager(300, 300_000);
+    const set = vi.spyOn(Element.prototype, 'scrollTop', 'set');
+    const writes = (): number =>
+      set.mock.contexts.filter((c) => c instanceof Element && c.hasAttribute('data-log-scroller'))
+        .length;
+    try {
+      const ref = createRef<LogStreamHandle>();
+      const { rerenderWith } = mount({ pager, ref });
+      await waitFor(() => {
+        expect(rowOf(1)).not.toBeNull();
+      });
+      fireEvent.wheel(scroller(), { deltaY: 300 });
+      fireEvent.keyDown(scroller(), { key: 'PageDown' });
+      fireEvent.keyDown(scroller(), { key: 'End' });
+      await act(() => new Promise((r) => setTimeout(r, 300)));
+      act(() => {
+        ref.current?.scrollToOrd(250_000);
+      });
+      await waitFor(() => {
+        expect(rowOf(250_001)).not.toBeNull();
+      });
+      rerenderWith({ wrap: true });
+      await act(() => new Promise((r) => setTimeout(r, 100)));
+      rerenderWith({ wrap: false });
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Filter lines' }), {
+        target: { value: 'synth' },
+      });
+      await waitFor(
+        () => {
+          expect(document.querySelector('[data-log-filter-count]')?.textContent).toBe(
+            '300,000 of 300,000',
+          );
+        },
+        { timeout: 60_000 },
+      );
+      await waitFor(() => {
+        expect(document.querySelector('[data-log-derived-footer]')?.textContent).not.toMatch(
+          /Showing the first/,
+        );
+      });
+      act(() => {
+        ref.current?.scrollToIndex(299_999);
+      });
+      await waitFor(() => {
+        expect(rowOf(300_000)).not.toBeNull();
+      });
+      expect(writes()).toBe(0);
+    } finally {
+      set.mockRestore();
+      pager.dispose();
+    }
+  }, 120_000);
+
+  it('anchoring and eviction: measured rows above the top move nothing; the top row survives eviction', async () => {
+    installResizeObserver();
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+    try {
+      const { pager } = await synthPager(3);
+      const ref = createRef<LogStreamHandle>();
+      mount({ pager, ref, wrap: true });
+      act(() => {
+        ref.current?.scrollToOrd(500);
+      });
+      const frame = (): void => {
+        act(() => {
+          vi.advanceTimersByTime(16);
+        });
+      };
+      // Every mounted row measures 48 px, then row 495 (above the top) 96 px.
+      for (const el of document.querySelectorAll('[data-log-row]')) resizeOf(el, 800, 48);
+      frame();
+      const top500 = screenTop(500);
+      expect(top500).toBe(0);
+      resizeOf(rowEl(495), 800, 96);
+      frame();
+      expect(screenTop(500)).toBe(top500);
+      expect(ref.current?.position()).toMatchObject({ ord: 500, offset: 0 });
+      // Row 505 (below the top) grows by 48 px: row 506 moves down by 48 px.
+      const top506 = screenTop(506);
+      resizeOf(rowEl(505), 800, 96);
+      frame();
+      expect(screenTop(506)).toBe(top506 + 48);
+      // Window unchanged, row 502 grows: every later row stacks on its measured height.
+      resizeOf(rowEl(502), 800, 144);
+      frame();
+      const mounted = [...document.querySelectorAll<HTMLElement>('[data-log-row]')]
+        .map((el) => Number(el.dataset['ord']))
+        .filter((o) => o >= 502)
+        .sort((a, b) => a - b);
+      const heightOf = (o: number): number => (o === 502 ? 144 : o === 505 ? 96 : 48);
+      for (const o of mounted.slice(1)) {
+        expect(screenTop(o), `row ${String(o)}`).toBe(screenTop(o - 1) + heightOf(o - 1));
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+
+    // Eviction: cap 3 000, the top at ordinal 2 500 + 7 px; a tail page evicts 1 000 rows.
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+    try {
+      cleanup();
+      const synth = createSynthLogApi({ total: 50_000 });
+      const pager = new LogPager(synth, input, { entries: 3_000 });
+      await pager.start();
+      await pager.loadTail();
+      await pager.loadTail();
+      const ref = createRef<LogStreamHandle>();
+      mount({ pager, ref, prefetchRows: 0 });
+      act(() => {
+        ref.current?.scrollToOrd(2_500);
+        ref.current?.scrollBy(7);
+      });
+      const at = ref.current?.position();
+      expect(at).toMatchObject({ ord: 2_500, offset: 7 });
+      await act(() => pager.loadTail());
+      expect(pager.buffer.firstOrd).toBe(1_000);
+      expect(ref.current?.position()).toEqual({
+        index: (at?.index ?? 0) - 1_000,
+        offset: 7,
+        ord: 2_500,
+      });
+      // A momentum running towards the end carries on past the old end when a tail page lands.
+      act(() => {
+        ref.current?.scrollBy(1_000_000);
+        ref.current?.scrollBy(-200);
+      });
+      const oldEnd = pager.buffer.endOrd;
+      const sc = scroller();
+      const touch = (type: string, y: number): void => {
+        act(() => {
+          sc.dispatchEvent(
+            new PointerEvent(type, {
+              clientY: y,
+              pointerId: 3,
+              pointerType: 'touch',
+              isPrimary: true,
+              buttons: type === 'pointerup' ? 0 : 1,
+              bubbles: true,
+            }),
+          );
+        });
+      };
+      touch('pointerdown', 400);
+      for (let k = 1; k <= 5; k += 1) {
+        act(() => {
+          vi.advanceTimersByTime(10);
+        });
+        touch('pointermove', 400 - 20 * k);
+      }
+      touch('pointerup', 300);
+      await act(() => pager.loadTail());
+      act(() => {
+        vi.advanceTimersByTime(600);
+      });
+      expect(ref.current?.position().ord ?? 0).toBeGreaterThan(oldEnd - 10);
+      pager.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('unit:log-stream-prefetch (plan #67)', () => {

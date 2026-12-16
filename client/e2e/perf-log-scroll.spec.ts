@@ -5,10 +5,15 @@
  * Phases: 0 ready (10⁶ held); 1 vsync calibrated at rest; 2 the same gesture on a static control
  * scroller (the browser's floor); 3 a 30 000 px scripted fling in the middle; 4 a fling across the
  * buffer end that loads, renders and evicts a page, the window running to 1 s after it lands;
- * 5 the trace: long tasks between the `bench:start` and `bench:end` marks and the scroll-update
- * `EventLatency` durations (input to presentation, the PRF-003 proxy: photons are not observable).
+ * 5 the trace: long tasks between the `bench:start` and `bench:end` marks and the `EventLatency`
+ * durations of the list's input (`LIST_INPUT_TYPES`: from #379 the list moves itself, so its wheels
+ * are `MOUSE_WHEEL` events; input to presentation, the PRF-003 proxy: photons are not observable).
+ * `inputToRaf` is always reported beside it: for each wheel event the list applied, the time from
+ * its `timeStamp` to the start of the frame that applied it (a proxy with no raster or present).
  *
- * Always: held at the cap, the load made, `ciOver` 0, at least 50 latencies. With
+ * Always: held at the cap, the load made, `ciOver` 0, at least 50 presentation samples, else at
+ * least 50 `inputToRaf` samples (the source is recorded). Without presentation samples PRF-003 and
+ * PRF-004 are a `warning` ("no presentation samples"), and fail as unverified under the gate. With
  * `LOG_BENCH_GATE=enforce` (the reference lab and the local D13 proofs), unrounded against the
  * calibrated vsync interval: fling median ≤ 1 vsync at ≥ 60 Hz, crossing ≤ 2 vsyncs, `EventLatency`
  * median ≤ 1 and p99 ≤ 2 vsyncs, no task over 16 ms; otherwise each breach is a `warning`.
@@ -19,9 +24,18 @@
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test, type CDPSession, type Page, type TestInfo } from '@playwright/test';
-import { eventLatencies, SCROLL_UPDATE_TYPES } from '../scripts/eventLatency.ts';
+import { eventLatencies, LIST_INPUT_TYPES, SCROLL_UPDATE_TYPES } from '../scripts/eventLatency.ts';
 import { longTasks, type TraceEvent } from '../scripts/longTasks.ts';
-import { atRest, centre, openBench, scrollToOrd, state } from './logStreamBench.ts';
+import {
+  atRest,
+  centre,
+  frames,
+  markFrames,
+  openBench,
+  scrollToOrd,
+  state,
+  type FrameRecord,
+} from './logStreamBench.ts';
 
 const enforce = process.env['LOG_BENCH_GATE'] === 'enforce';
 /** Floating-point noise of rAF timestamps (ms): equal frame intervals compare equal. Not rounding. */
@@ -50,6 +64,51 @@ function percentile(xs: readonly number[], p: number): number {
 }
 const median = (xs: readonly number[]) => percentile(xs, 50);
 const intervals = (ts: readonly number[]) => ts.slice(1).map((t, i) => t - (ts[i] ?? t));
+
+/** ms from each applied wheel event's `timeStamp` to the frame that applied it (#379). */
+const inputToRafOf = (fs: readonly FrameRecord[]): number[] =>
+  fs.flatMap((f) => f.wheelTs.map((ts) => f.t - ts));
+
+const summary = (xs: readonly number[]) => ({
+  samples: xs.length,
+  medianMs: median(xs),
+  p99Ms: percentile(xs, 99),
+});
+
+/** The always check on latency samples, and PRF-003/004 on the presentation samples (#379). */
+function latencyChecks(
+  info: TestInfo,
+  presentation: readonly number[],
+  proxy: readonly number[],
+  vsyncMs: number,
+  what: string,
+): void {
+  const source = presentation.length >= 50 ? 'presentation' : 'inputToRaf';
+  info.annotations.push({ type: `latency source${what}`, description: source });
+  const n = source === 'presentation' ? presentation.length : proxy.length;
+  expect.soft(n, `latency samples (${source})`).toBeGreaterThanOrEqual(50);
+  if (presentation.length === 0) {
+    if (enforce) {
+      expect.soft(false, `PRF-003/PRF-004 unverified: no presentation samples${what}`).toBe(true);
+    } else {
+      info.annotations.push({
+        type: 'warning',
+        description: `PRF-003/PRF-004: no presentation samples${what}`,
+      });
+    }
+    return;
+  }
+  check(
+    info,
+    median(presentation) <= vsyncMs + EPS,
+    `PRF-003: EventLatency median ${median(presentation).toFixed(2)} ms ≤ 1 vsync${what}`,
+  );
+  check(
+    info,
+    percentile(presentation, 99) <= 2 * vsyncMs + EPS,
+    `PRF-004: EventLatency p99 ${percentile(presentation, 99).toFixed(2)} ms ≤ 2 vsyncs${what}`,
+  );
+}
 
 async function recorder(page: Page, on: boolean): Promise<number[]> {
   return page.evaluate((start) => {
@@ -144,9 +203,11 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
   let fling: number[] = [];
   let crossing: number[] = [];
   let calls = 0;
+  let listFrames: FrameRecord[] = [];
   const events = await traced(page, async () => {
     // 3 fling.
     await page.evaluate(() => performance.mark('bench:start'));
+    await markFrames(page);
     await recorder(page, true);
     await gesture(page, cdp);
     fling = intervals(await recorder(page, false));
@@ -170,10 +231,11 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
     await page.waitForFunction((t) => performance.now() >= t + 1000, landedAt, {
       polling: 'raf',
     });
-    const frames = await recorder(page, false);
+    const rafs = await recorder(page, false);
     const until = landedAt + 2 * vsyncMs;
-    crossing = intervals(frames.filter((t) => t <= until));
+    crossing = intervals(rafs.filter((t) => t <= until));
     await page.evaluate(() => performance.mark('bench:end'));
+    listFrames = await frames(page);
     const s = await state(page);
     calls = s.calls - calls0;
     expect.soft(calls, 'the crossing made a request').toBeGreaterThan(0);
@@ -188,18 +250,17 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
   });
   // The same trace on #90's window (first to last input): a task after the last input is outside.
   const inputWindow = longTasks(events, { inputs: ['wheel', 'scroll'] });
-  const latency = eventLatencies(events, { types: SCROLL_UPDATE_TYPES });
+  const latency = eventLatencies(events, { types: LIST_INPUT_TYPES });
+  const inputToRaf = inputToRafOf(listFrames);
   const report = {
     held: ready.held,
     vsyncMs,
     control: { medianMs: median(control), p99Ms: percentile(control, 99) },
     fling: { frames: fling.length, medianMs: median(fling), maxMs: Math.max(0, ...fling) },
     crossing: { frames: crossing.length, maxMs: Math.max(0, ...crossing), calls },
-    eventLatency: {
-      samples: latency.length,
-      medianMs: median(latency),
-      p99Ms: percentile(latency, 99),
-    },
+    eventLatency: summary(latency),
+    inputToRaf: { ...summary(inputToRaf), label: 'input to rAF (proxy: no raster or present)' },
+    latencySource: latency.length >= 50 ? 'presentation' : 'inputToRaf',
     longTasks: lt.over16,
     longTasksInputWindow: inputWindow.over16,
     // Each task over 16 ms as [start in trace µs, wall ms], in each window.
@@ -214,13 +275,13 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
   writeFileSync('test-results/bench-log-scroll.json', `${JSON.stringify(report, null, 2)}\n`);
   info.annotations.push({
     type: 'bench:log-scroll',
-    description: `vsync ${vsyncMs.toFixed(2)} ms; fling median ${report.fling.medianMs.toFixed(2)} ms; crossing max ${report.crossing.maxMs.toFixed(2)} ms; EventLatency median ${report.eventLatency.medianMs.toFixed(2)} ms, p99 ${report.eventLatency.p99Ms.toFixed(2)} ms (control ${report.control.medianMs.toFixed(2)} / ${report.control.p99Ms.toFixed(2)} ms); ${String(lt.over16)} tasks over 16 ms`,
+    description: `vsync ${vsyncMs.toFixed(2)} ms; fling median ${report.fling.medianMs.toFixed(2)} ms; crossing max ${report.crossing.maxMs.toFixed(2)} ms; EventLatency median ${report.eventLatency.medianMs.toFixed(2)} ms, p99 ${report.eventLatency.p99Ms.toFixed(2)} ms (${String(latency.length)} samples; control ${report.control.medianMs.toFixed(2)} / ${report.control.p99Ms.toFixed(2)} ms); input to rAF (proxy: no raster or present) median ${report.inputToRaf.medianMs.toFixed(2)} ms, p99 ${report.inputToRaf.p99Ms.toFixed(2)} ms (${String(inputToRaf.length)} samples); ${String(lt.over16)} tasks over 16 ms`,
   });
 
   // Always (after the report, so a failing run still records its numbers).
   expect.soft((lt.counts['wheel'] ?? 0) + (lt.counts['scroll'] ?? 0), 'inputs').toBeGreaterThan(0);
   expect.soft(lt.ciOver, 'ciOver').toBe(0);
-  expect.soft(latency.length, 'EventLatency samples').toBeGreaterThanOrEqual(50);
+  latencyChecks(info, latency, inputToRaf, vsyncMs, '');
 
   check(
     info,
@@ -231,16 +292,6 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
     info,
     report.crossing.maxMs <= 2 * vsyncMs + EPS,
     `PRF-020: crossing max ${report.crossing.maxMs.toFixed(2)} ms ≤ 2 vsyncs`,
-  );
-  check(
-    info,
-    report.eventLatency.medianMs <= vsyncMs + EPS,
-    `PRF-003: EventLatency median ${report.eventLatency.medianMs.toFixed(2)} ms ≤ 1 vsync`,
-  );
-  check(
-    info,
-    report.eventLatency.p99Ms <= 2 * vsyncMs + EPS,
-    `PRF-004: EventLatency p99 ${report.eventLatency.p99Ms.toFixed(2)} ms ≤ 2 vsyncs`,
   );
   check(info, lt.over16 === 0, `PRF-005: ${String(lt.over16)} tasks over 16 ms between the marks`);
 });
@@ -271,12 +322,15 @@ test('bench:log-scroll prettify (functional always; lab thresholds with LOG_BENC
   // 3 fling.
   const before = await page.evaluate(() => window.__logStreamBench?.topRow()?.ord ?? -1);
   let fling: number[] = [];
+  let listFrames: FrameRecord[] = [];
   const events = await traced(page, async () => {
     await page.evaluate(() => performance.mark('bench:start'));
+    await markFrames(page);
     await recorder(page, true);
     await gesture(page, cdp);
     fling = intervals(await recorder(page, false));
     await page.evaluate(() => performance.mark('bench:end'));
+    listFrames = await frames(page);
   });
   const moved = await page.evaluate(() => window.__logStreamBench?.topRow()?.ord ?? -1);
   expect.soft(moved, 'the fling moved the list').not.toBe(before);
@@ -286,18 +340,17 @@ test('bench:log-scroll prettify (functional always; lab thresholds with LOG_BENC
     inputs: ['wheel', 'scroll'],
     marks: { start: 'bench:start', end: 'bench:end' },
   });
-  const latency = eventLatencies(events, { types: SCROLL_UPDATE_TYPES });
+  const latency = eventLatencies(events, { types: LIST_INPUT_TYPES });
+  const inputToRaf = inputToRafOf(listFrames);
   const report = {
     held: ready.held,
     vsyncMs,
     pretty: true,
     minimap: true,
     fling: { frames: fling.length, medianMs: median(fling), maxMs: Math.max(0, ...fling) },
-    eventLatency: {
-      samples: latency.length,
-      medianMs: median(latency),
-      p99Ms: percentile(latency, 99),
-    },
+    eventLatency: summary(latency),
+    inputToRaf: { ...summary(inputToRaf), label: 'input to rAF (proxy: no raster or present)' },
+    latencySource: latency.length >= 50 ? 'presentation' : 'inputToRaf',
     longTasks: lt.over16,
     tasks: lt.tasks.map((x) => [x.tsUs, Math.round(x.durMs * 10) / 10]),
     ciOver: lt.ciOver,
@@ -312,28 +365,18 @@ test('bench:log-scroll prettify (functional always; lab thresholds with LOG_BENC
   );
   info.annotations.push({
     type: 'bench:log-scroll (minimap and prettify)',
-    description: `vsync ${vsyncMs.toFixed(2)} ms; fling median ${report.fling.medianMs.toFixed(2)} ms, max ${report.fling.maxMs.toFixed(2)} ms; EventLatency median ${report.eventLatency.medianMs.toFixed(2)} ms, p99 ${report.eventLatency.p99Ms.toFixed(2)} ms; ${String(lt.over16)} tasks over 16 ms`,
+    description: `vsync ${vsyncMs.toFixed(2)} ms; fling median ${report.fling.medianMs.toFixed(2)} ms, max ${report.fling.maxMs.toFixed(2)} ms; EventLatency median ${report.eventLatency.medianMs.toFixed(2)} ms, p99 ${report.eventLatency.p99Ms.toFixed(2)} ms (${String(latency.length)} samples); input to rAF (proxy: no raster or present) median ${report.inputToRaf.medianMs.toFixed(2)} ms, p99 ${report.inputToRaf.p99Ms.toFixed(2)} ms (${String(inputToRaf.length)} samples); ${String(lt.over16)} tasks over 16 ms`,
   });
 
   // Always.
   expect.soft((lt.counts['wheel'] ?? 0) + (lt.counts['scroll'] ?? 0), 'inputs').toBeGreaterThan(0);
   expect.soft(lt.ciOver, 'ciOver').toBe(0);
-  expect.soft(latency.length, 'EventLatency samples').toBeGreaterThanOrEqual(50);
+  latencyChecks(info, latency, inputToRaf, vsyncMs, ' (minimap and prettify on)');
 
   check(
     info,
     report.fling.medianMs <= vsyncMs + EPS && vsyncMs <= 1000 / 60 + EPS,
     `PRF-001: fling median ${report.fling.medianMs.toFixed(2)} ms ≤ vsync ${vsyncMs.toFixed(2)} ms at ≥ 60 Hz (minimap and prettify on)`,
-  );
-  check(
-    info,
-    report.eventLatency.medianMs <= vsyncMs + EPS,
-    `PRF-003: EventLatency median ${report.eventLatency.medianMs.toFixed(2)} ms ≤ 1 vsync (minimap and prettify on)`,
-  );
-  check(
-    info,
-    report.eventLatency.p99Ms <= 2 * vsyncMs + EPS,
-    `PRF-004: EventLatency p99 ${report.eventLatency.p99Ms.toFixed(2)} ms ≤ 2 vsyncs (minimap and prettify on)`,
   );
   check(
     info,

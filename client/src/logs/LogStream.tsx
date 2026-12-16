@@ -64,6 +64,7 @@ import type { LogMode, PatternSort } from './patternMode';
 import { RowBody, rowArrowKey, treeExtraPx } from './LogTree';
 import { useScrollerInput } from './useScrollerInput';
 import { useShownList } from './useShownList';
+import type { FrameSample } from './useLogScroll';
 import {
   DEFAULT_VIEW,
   anchorOf,
@@ -105,6 +106,10 @@ export interface LogStreamHandle {
   /** Aligns row `i` of the shown list to the top: `scrollToOrd(firstOrd + i)` on the unfiltered
    *  list, the filtered list's `scrollToIndex` while Filter lines narrows it (T26-003). */
   scrollToIndex(i: number): void;
+  /** Stub (tests first, #379). */
+  scrollBy(dy: number): void;
+  /** Stub (tests first, #379). */
+  position(): { index: number; offset: number; ord: number | null };
 }
 
 /** Why a re-slice wrote `scrollTop` (B.4): `edge`, `extent` and `hard` are §4.5's triggers. */
@@ -165,6 +170,8 @@ export interface LogStreamProps {
   /** 'bound' (default): `wrapLines`; 'row': every wrapped row estimated 20 px (the harness's E7 only). */
   readonly wrapEstimate?: 'bound' | 'row';
   readonly ref?: Ref<LogStreamHandle>;
+  /** Stub (tests first, #379). */
+  readonly onFrame?: (s: FrameSample) => void;
   /** A row click or Enter/Space on a focused row (T25-005); absent without an Inspector host. */
   readonly onInspect?: (
     t: InspectorTarget,
@@ -774,7 +781,12 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     if (target !== null && target !== plainTopRef.current) scrollToOrd(target);
   });
 
-  useImperativeHandle(ref, () => ({ scrollToOrd, scrollToIndex }));
+  useImperativeHandle(ref, () => ({
+    scrollToOrd,
+    scrollToIndex,
+    scrollBy: () => undefined,
+    position: () => ({ index: NaN, offset: NaN, ord: null }),
+  }));
 
   // The minimap's box over the unfiltered list's visible rows, in this render's commit (scrolling
   // moves only the box, T26-005); the derived list places it from its own commit.
