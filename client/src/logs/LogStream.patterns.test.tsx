@@ -650,10 +650,21 @@ describe('unit:log-patterns-view (LogStream, loaded source)', () => {
     expect(strip).toHaveTextContent('Could not check the baseline.');
     expect(badges()).toHaveLength(0);
     await a.user.click(within(strip).getByRole('button', { name: 'Retry' }));
+    // Waiting for the 2 s gap: still no badges; the strip says the check is running again.
     expect(a.api.calls).toHaveLength(3);
+    expect(badges()).toHaveLength(0);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(document.querySelector('[data-pattern-status]')).toHaveTextContent(
+      'Checking the baseline…',
+    );
     await tick(a.pager, clock, 2000);
     expect(a.api.calls).toHaveLength(4);
     expect(a.api.calls[3]?.req.templates).toEqual(a.api.calls[2]?.req.templates);
+    // The retry in flight: still no badges.
+    expect(badges()).toHaveLength(0);
+    expect(document.querySelector('[data-pattern-status]')).toHaveTextContent(
+      'Checking the baseline…',
+    );
     await a.api.calls[3]?.resolve(statusesResult(Array.from({ length: 50 }, () => 'seen')));
     await waitFor(() => {
       expect(rowOf(job(0))?.querySelector('[data-pattern-new]')).not.toBeNull();

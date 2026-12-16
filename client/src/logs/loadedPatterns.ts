@@ -11,7 +11,7 @@
  * timer for the rest), the first `STATUS_BATCH` templates without a status in Care order. A
  * `statuses` answer of the batch's length records them (an empty baseline makes every present and
  * later template `seen` and ends the calls); another kind or length, or a rejection, is the
- * baseline's `error` until Retry. A template whose slot is freed loses its statuses (it is asked
+ * baseline's `error` until Retry, and `failed` (no badges) until a retried answer is accepted. A template whose slot is freed loses its statuses (it is asked
  * again if it returns), and an answer for it sent before is dropped. Each call is bounded by
  * `withTimeout`; `dispose()` aborts it. The browser never reads the query (ADR-0021): the route's
  * `pipeline` answer decides the source. Main thread; in the lazy `PatternList` chunk.
@@ -35,6 +35,9 @@ export interface BaselineStatuses {
   readonly statuses: ReadonlyMap<string, PatternStatus>;
   readonly phase: StatusPhase;
   readonly baselineEmpty: boolean;
+  /** A status call failed and no retry has succeeded since: no badges for this baseline (T26-049).
+   *  Set with `error`; kept while Retry waits and flies; cleared by an accepted answer. */
+  readonly failed: boolean;
   /** Templates whose status is `unverified`. */
   readonly unverified: number;
   /** Templates without a status. */
@@ -44,7 +47,10 @@ export interface BaselineStatuses {
 /** A baseline's statuses. */
 interface Entry {
   readonly statuses: Map<string, PatternStatus>;
+  /** The scheduler's phase. */
   phase: StatusPhase;
+  /** The unresolved failure, apart from the phase (see `BaselineStatuses.failed`). */
+  failed: boolean;
   baselineEmpty: boolean;
 }
 
@@ -109,6 +115,7 @@ export class LoadedPatterns {
       statuses: map,
       phase: e?.phase ?? 'idle',
       baselineEmpty: e?.baselineEmpty ?? false,
+      failed: e?.failed ?? false,
       unverified,
       pending,
     };
@@ -149,7 +156,8 @@ export class LoadedPatterns {
     this.send(shown.api, shown.b, batch);
   }
 
-  /** The baseline's failure cleared; its batch is sent again under the 2 s rule. */
+  /** The baseline's batch is sent again under the 2 s rule; it stays `failed` (no badges) until an
+   *  answer is accepted. */
   retry(b: PatternBaseline): void {
     if (this.disposed) return;
     const e = this.entry(b);
@@ -180,7 +188,7 @@ export class LoadedPatterns {
   private entry(b: PatternBaseline): Entry {
     let e = this.entries.get(b);
     if (e === undefined) {
-      e = { statuses: new Map(), phase: 'idle', baselineEmpty: false };
+      e = { statuses: new Map(), phase: 'idle', failed: false, baselineEmpty: false };
       this.entries.set(b, e);
     }
     return e;
@@ -210,7 +218,9 @@ export class LoadedPatterns {
         // An abort (dispose) changes nothing.
         if (isAbort(error) || this.disposed || this.flight !== flight) return;
         this.flight = null;
-        this.entry(b).phase = 'error';
+        const e = this.entry(b);
+        e.phase = 'error';
+        e.failed = true;
         this.changed();
         this.pump();
       },
@@ -223,8 +233,10 @@ export class LoadedPatterns {
     const e = this.entry(flight.b);
     if (r.kind !== 'statuses' || r.statuses.length !== flight.batch.length) {
       e.phase = 'error';
+      e.failed = true;
     } else {
       e.phase = 'idle';
+      e.failed = false;
       if (r.baselineEmpty) e.baselineEmpty = true;
       flight.batch.forEach((template, i) => {
         if (flight.dropped.has(template)) return;
@@ -276,6 +288,7 @@ const EMPTY: LoadedView = Object.freeze({
     statuses: new Map<string, PatternStatus>(),
     phase: 'idle' as const,
     baselineEmpty: false,
+    failed: false,
     unverified: 0,
     pending: 0,
   }),

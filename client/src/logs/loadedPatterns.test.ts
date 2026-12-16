@@ -223,6 +223,55 @@ describe('unit:log-patterns-view (LoadedPatterns)', () => {
     }
   });
 
+  it('failed: kept through the Retry wait and flight; cleared by a success, set again by a failure', async () => {
+    const { pager } = await pagerOf(manyFrame(250));
+    let fail = false;
+    const api = statusApi((req) => (fail ? new ApiError('timeout', 'timed out') : allSeen(req)));
+    const lp = loaded(pager);
+    lp.show(api, '7d');
+    scan(lp, pager);
+    await advance(100);
+    expect(lp.statuses('7d').failed).toBe(false);
+    fail = true;
+    await advance(1900);
+    expect(api.calls).toHaveLength(2);
+    await advance(100);
+    expect(lp.statuses('7d').phase).toBe('error');
+    expect(lp.statuses('7d').failed).toBe(true);
+    // Retry: waiting for the 2 s gap, then in flight, `failed` holds.
+    fail = false;
+    lp.retry('7d');
+    expect(lp.statuses('7d').phase).toBe('idle');
+    expect(lp.statuses('7d').failed).toBe(true);
+    await advance(1800);
+    expect(api.calls).toHaveLength(2);
+    expect(lp.statuses('7d').failed).toBe(true);
+    await advance(100);
+    expect(api.calls).toHaveLength(3);
+    expect(lp.statuses('7d').phase).toBe('checking');
+    expect(lp.statuses('7d').failed).toBe(true);
+    await advance(100);
+    expect(lp.statuses('7d').phase).toBe('idle');
+    expect(lp.statuses('7d').failed).toBe(false);
+    expect(lp.statuses('7d').pending).toBe(0);
+  });
+
+  it('failed again: a retry that fails brings the error back', async () => {
+    const { pager } = await pagerOf(manyFrame(3));
+    const api = statusApi(() => new ApiError('timeout', 'timed out'));
+    const lp = loaded(pager);
+    lp.show(api, '7d');
+    scan(lp, pager);
+    await advance(100);
+    expect(lp.statuses('7d').phase).toBe('error');
+    lp.retry('7d');
+    expect(lp.statuses('7d').failed).toBe(true);
+    await advance(2000);
+    expect(api.calls).toHaveLength(2);
+    expect(lp.statuses('7d').phase).toBe('error');
+    expect(lp.statuses('7d').failed).toBe(true);
+  });
+
   it('new pages: the next batch is exactly their new templates', async () => {
     const { pager, logs } = await pagerOf(manyFrame(3));
     const api = statusApi();

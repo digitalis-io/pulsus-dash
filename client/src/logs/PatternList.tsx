@@ -429,8 +429,9 @@ function LoadedPatternList(p: PatternListProps): JSX.Element {
   const rows = useMemo(() => sortPatterns(view.rows, sort), [view.rows, sort]);
   const { text: live, announce } = useListAnnouncer();
   const failed = status.phase === 'error';
-  // No badge with an empty baseline or after a failed status call (T26-049).
-  const badges = !failed && !status.baselineEmpty;
+  // No badge with an empty baseline, or after a failed status call until a retry succeeds
+  // (T26-049): also while the retry waits for its gap or is in flight.
+  const badges = !status.failed && !status.baselineEmpty;
   let k = 0;
   if (badges) for (const r of view.rows) if (r.status === 'new') k += 1;
   const n = view.rows.length;
@@ -463,13 +464,20 @@ function LoadedPatternList(p: PatternListProps): JSX.Element {
       <p className={cx(styles['summary'])} data-pattern-summary="">
         {summary}
       </p>
-      {failed && (
+      {failed ? (
         <div className={cx(styles['status'])} role="alert" data-pattern-status="">
           <span>{t('logs.patterns.checkFailed')}</span>
           <Button variant="ghost" onPress={onRetry}>
             {t('logs.patterns.retry')}
           </Button>
         </div>
+      ) : (
+        status.failed && (
+          // A retry waiting for its gap or in flight: the badges stay hidden until it succeeds.
+          <p className={cx(styles['status'])} role="status" data-pattern-status="">
+            {t('logs.patterns.checking')}
+          </p>
+        )
       )}
       <PatternRows
         rows={rows}

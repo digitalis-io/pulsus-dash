@@ -202,7 +202,8 @@ Lines) adds them; lines the card lets go are taken out again.
   patterns the check could not prove absent.
 - If a check fails, a line under the summary says "Could not check the baseline." with
   **Retry**, and no row shows NEW for that baseline until a check succeeds. Retry sends the batch
-  again (still at most one batch every 2 seconds).
+  again (still at most one batch every 2 seconds); until it comes back the line says "Checking the
+  baseline…" and the badges stay hidden.
 - At most 10 000 patterns are listed. Lines of any later pattern are counted in the footer, for
   example "1,234 lines in other patterns"; when listed patterns' lines are let go, those patterns
   are taken off the list and the others take their places.
