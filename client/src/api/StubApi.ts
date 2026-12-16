@@ -1074,19 +1074,34 @@ export class StubApi implements Api {
     }, signal);
   }
 
-  /** The log patterns of a window (T26-041; #376 §4.6). */
+  /**
+   * The log patterns of a window (T26-041; #376 §4.6): the planner mirror plans the text as the
+   * range route does, then `stub/patterns` (its own chunk) answers R, the statuses or `pipeline`.
+   */
   queryPatterns(
     tenant: string,
-    _req: PatternsRequest,
+    req: PatternsRequest,
     signal?: AbortSignal,
   ): Promise<PatternsResult> {
-    return settle(() => {
-      this.checkTenant(tenant);
-      return {
-        kind: 'pipeline' as const,
-        planned: { query: '', expanded: '', bytes: 0, stepMs: 0 },
-      };
-    }, signal);
+    if (planners === null || (anyStructured(req.vars) && !mirrorLoaded())) {
+      return Promise.all([loadPlanners(), anyStructured(req.vars) ? loadMirror() : null]).then(() =>
+        this.queryPatterns(tenant, req, signal),
+      );
+    }
+    return import('./stub/patterns').then(({ patternStepMs, stubPatterns }) =>
+      settle(() => {
+        this.checkTenant(tenant);
+        const stepMs = patternStepMs(req.fromMs, req.toMs);
+        const planned = this.planLogs({
+          query: req.query,
+          vars: req.vars ?? {},
+          kind: 'range',
+          stepMs,
+          rangeMs: req.toMs - req.fromMs,
+        });
+        return stubPatterns(req, planned, stepMs);
+      }, signal),
+    );
   }
 
   /**
