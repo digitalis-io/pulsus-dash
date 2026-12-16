@@ -70,3 +70,6 @@ var DueTickFloor = dueTickFloor
 func (e *Evaluator) HeartbeatGoroutines() (writes, loggers int64) {
 	return e.hbWrites.Load(), e.hbLoggers.Load()
 }
+
+// EndLifetime ends the evaluator's lifetime context (Run's, for an evaluator never Run).
+func (e *Evaluator) EndLifetime() { e.lifeCancel() }

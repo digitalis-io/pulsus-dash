@@ -63,6 +63,8 @@ const (
 // now, on each NOTIFY or LISTEN (re)registration after a 100 ms debounce, and every Refresh. A
 // failed refresh keeps the previous snapshot.
 func (e *Evaluator) Run(ctx context.Context) {
+	// The evaluator's lifetime ends with Run's context: the heartbeat failure logger stops then.
+	context.AfterFunc(ctx, e.lifeCancel)
 	wake, ready := make(chan struct{}, 1), make(chan struct{}, 1)
 	listenDone := make(chan struct{})
 	go func() {

@@ -642,6 +642,7 @@ func newHarness(t *testing.T, db *fakeDB, src *evaltest.FakeSource, o eval.Optio
 // writes (hbDelay ignores the context), so the bubble ends with no goroutine left.
 func (h *harness) stop() {
 	h.cancel()
+	h.ev.EndLifetime()
 	if h.src != nil {
 		h.src.Release()
 	}

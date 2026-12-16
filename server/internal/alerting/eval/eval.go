@@ -123,6 +123,14 @@ type Evaluator struct {
 
 	// The heartbeat writers' goroutines alive (#737): writes and loggers, over every term.
 	hbWrites, hbLoggers atomic.Int64
+	// The heartbeat failure logger (#737 code review r6 #1): one for the evaluator's lifetime
+	// (life, ended by Run's context), started with the first writer, fed through hbLogs; a full
+	// buffer drops the entry and counts it in hbLogDropped.
+	life         context.Context
+	lifeCancel   context.CancelFunc
+	hbLogOnce    sync.Once
+	hbLogs       chan hbLog
+	hbLogDropped atomic.Int64
 
 	// The current term, owned by Work (one pass at a time).
 	t *term
@@ -149,7 +157,8 @@ func New(o Options) *Evaluator {
 		logger = slog.New(slog.DiscardHandler)
 	}
 	e := &Evaluator{o: o, log: logger, compiled: map[verKey]*compiled{}, bad: map[verKey]string{}, skipLogged: map[verKey]bool{},
-		running: map[runKey]*runEntry{}, abandonLogged: map[uuid.UUID]bool{}}
+		running: map[runKey]*runEntry{}, abandonLogged: map[uuid.UUID]bool{}, hbLogs: make(chan hbLog, heartbeatLogBuffer)}
+	e.life, e.lifeCancel = context.WithCancel(context.Background())
 	if o.DB != nil {
 		e.rd = dbReader{o.DB}
 	}

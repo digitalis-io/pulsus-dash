@@ -97,10 +97,12 @@ term's context, `InsertHeartbeatEvent` then `StampEventsVisible`, with no `Write
   covers in-memory bookkeeping only.
 - A write never waits for an observer: it records its outcome and retry state, wakes the writer
   (so a failed write is retried 1 s later whatever the log does), counts its outcome (a Prometheus
-  counter, which never blocks) and hands a failure to the term's single logger goroutine through a
-  64-entry buffer. When the buffer is full (a stalled log handler) the entry is dropped and counted
-  (`hbWriter.logDropped`), never waited for. So a stalled handler holds one logger goroutine per
-  term at most, and the write goroutines stay within max(`Workers`, 4) in flight.
+  counter, which never blocks) and hands a failure, with its term's token, to the evaluator's single
+  failure logger through a 64-entry buffer. That logger is one goroutine for the evaluator's
+  lifetime (it ends with `Run`'s context), whatever the terms. When the buffer is full (a stalled
+  log handler) the entry is dropped and counted (`Evaluator.hbLogDropped`), never waited for. So a
+  stalled handler holds one logger goroutine in all, and the write goroutines stay within
+  max(`Workers`, 4) in flight.
 - The writer follows the snapshot: a heartbeat rule that leaves it loses its waiting tick, its
   retry and its done state, and one that comes back (a new generation) starts afresh. A write in
   flight for a rule that left may still commit (it was fenced and current when it started), but it
