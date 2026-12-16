@@ -8,6 +8,10 @@
 
 /** One animation frame of the sweep's in-page recorder. */
 export interface SweepSample {
+  /** The recording's frame number, from 0, one a frame. */
+  readonly frame: number;
+  /** The frame's position was delivered (false: the probe's observer did not run for it). */
+  readonly observed: boolean;
   /** `performance.now()` at the sample (the frame's rAF time). */
   readonly t: number;
   /** The `deltaY` sum of the wheel events since the previous sample (0: none). */
@@ -100,4 +104,16 @@ export function stalls(s: readonly SweepSample[], drag?: DragRange): number {
     if (then !== undefined && then.top === a.top) n += 1;
   }
   return n;
+}
+
+/** Frames of a recording that cannot be judged. */
+export interface SampleGaps {
+  readonly missing: number;
+  readonly nullTops: number;
+}
+
+export function sampleGaps(s: readonly SweepSample[], drag?: DragRange): SampleGaps {
+  void s;
+  void drag;
+  return { missing: -1, nullTops: -1 };
 }

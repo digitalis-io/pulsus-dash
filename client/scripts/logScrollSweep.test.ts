@@ -4,6 +4,7 @@ import {
   inputFrames,
   percentile,
   quantiles,
+  sampleGaps,
   stalls,
   type SweepSample,
 } from './logScrollSweep.ts';
@@ -12,8 +13,16 @@ import {
 const at = (
   i: number,
   top: string | null,
-  o: { wheel?: number; y?: number; canDown?: boolean; canUp?: boolean } = {},
+  o: {
+    wheel?: number;
+    y?: number;
+    canDown?: boolean;
+    canUp?: boolean;
+    observed?: boolean;
+  } = {},
 ): SweepSample => ({
+  frame: i,
+  observed: o.observed ?? true,
   t: i * 16.7,
   wheel: o.wheel ?? 0,
   y: o.y ?? 0,
@@ -73,15 +82,11 @@ describe('stalls', () => {
     expect(stalls(same)).toBe(0);
   });
 
-  it('allows one frame of latency on the first input frame of a gesture only', () => {
-    // The first input frame moves in the next one: no stall.
+  it('judges the first input frame against the pre-input baseline, with no latency allowed', () => {
+    // A stationary first input frame, then movement: one stall.
     const first = [at(0, 'a'), at(1, 'a', { wheel: 30 }), at(2, 'b', { wheel: 30 }), at(3, 'c')];
-    expect(stalls(first)).toBe(0);
-    // Nor when the first input frame is the last sample.
-    expect(stalls([at(0, 'a'), at(1, 'a', { wheel: 30 })])).toBe(0);
-    // Still put over the first input frame and the next: a stall.
-    const late = [at(0, 'a'), at(1, 'a', { wheel: 30 }), at(2, 'a'), at(3, 'b')];
-    expect(stalls(late)).toBe(1);
+    expect(stalls(first)).toBe(1);
+    expect(stalls([at(0, 'a'), at(1, 'a', { wheel: 30 })])).toBe(1);
     // A later input frame that does not move is a stall, though the next one moves.
     const lag = [
       at(0, 'a'),
@@ -104,14 +109,13 @@ describe('stalls', () => {
       at(5, 'D', w),
     ];
     expect(stalls(alternate)).toBe(2);
-    // Positions A, A, B, B, C: the first input frame is tolerated (A, B two frames on), the
-    // second stationary one is not.
+    // Positions A, A, B, B, C: both stationary input frames.
     const aabbc = [at(0, 'A'), at(1, 'A', w), at(2, 'B', w), at(3, 'B', w), at(4, 'C', w)];
-    expect(stalls(aabbc)).toBe(1);
+    expect(stalls(aabbc)).toBe(2);
     // The same in a drag, a pointer move every frame.
     const drag = { lo: 0, hi: 1_000 };
     const ys = ['A', 'A', 'B', 'B', 'C', 'C'].map((top, i) => at(i, top, { y: 10 * i }));
-    expect(stalls(ys, drag)).toBe(2);
+    expect(stalls(ys, drag)).toBe(3);
   });
 
   it('counts each frame of input over which the top row stays put', () => {
@@ -142,9 +146,9 @@ describe('stalls', () => {
     const drag = { lo: 100, hi: 400 };
     const moving = [
       at(0, 'r0', { y: 100 }),
-      at(1, 'r0', { y: 120 }),
-      at(2, 'r1', { y: 140 }),
-      at(3, 'r2', { y: 160 }),
+      at(1, 'r1', { y: 120 }),
+      at(2, 'r2', { y: 140 }),
+      at(3, 'r3', { y: 160 }),
       at(4, 'r3', { y: 160 }),
     ];
     expect(stalls(moving, drag)).toBe(0);
@@ -181,5 +185,34 @@ describe('stalls', () => {
     expect(inputFrames(s)).toBe(1);
     expect(inputFrames([at(0, 'a'), at(1, 'a', { wheel: 30 })])).toBe(1);
     expect(inputFrames([at(0, 'a', { wheel: 30 })])).toBe(0);
+  });
+});
+
+describe('sampleGaps', () => {
+  const w = { wheel: 30 };
+
+  it('finds none in a recording with a delivery and a position for every frame', () => {
+    expect(sampleGaps([at(0, 'a'), at(1, 'b', w), at(2, 'c', w), at(3, 'c')])).toEqual({
+      missing: 0,
+      nullTops: 0,
+    });
+  });
+
+  it('counts a frame whose position was not delivered, or whose frame id was skipped', () => {
+    const lost = [at(0, 'a'), at(1, null, { ...w, observed: false }), at(2, 'c', w)];
+    expect(sampleGaps(lost).missing).toBe(1);
+    const skipped = [at(0, 'a'), at(1, 'b', w), at(3, 'c', w)];
+    expect(sampleGaps(skipped).missing).toBe(1);
+    expect(sampleGaps([]).missing).toBe(1);
+  });
+
+  it('counts an input frame, or its baseline, with no row shown', () => {
+    expect(sampleGaps([at(0, 'a'), at(1, null, w), at(2, 'c', w)]).nullTops).toBe(2);
+    expect(sampleGaps([at(0, null), at(1, 'b', w)]).nullTops).toBe(1);
+    // Without input a frame with no row shown is not judged.
+    expect(sampleGaps([at(0, 'a'), at(1, null), at(2, 'a')]).nullTops).toBe(0);
+    // A drag's pointer move is input.
+    const drag = { lo: 0, hi: 100 };
+    expect(sampleGaps([at(0, 'a', { y: 10 }), at(1, null, { y: 20 })], drag).nullTops).toBe(1);
   });
 });
