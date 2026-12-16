@@ -66,6 +66,25 @@ func analyseProbes(starts map[uuid.UUID][]int64, w0, w1 int64) probeWindow {
 	return out
 }
 
+// probesCollected reports whether the bench may stop reading probe starts after the window
+// [w0, w1) (Unix ns) at now: every one of bindings bindings has a start at or after w1, or now is
+// past w1 + 2 × 15 s, a binding still without one is then short (#591 code review r2 #1).
+func probesCollected(starts map[uuid.UUID][]int64, bindings int, w1, now int64) bool {
+	if now >= w1+int64(2*probeEvery) {
+		return true
+	}
+	after := 0
+	for _, ss := range starts {
+		for _, s := range ss {
+			if s >= w1 {
+				after++
+				break
+			}
+		}
+	}
+	return after >= bindings
+}
+
 // renewalGap is (f)'s largest gap (ms) between successive distinct renewals, including the age of
 // the last one at the window's end endMs (#591 code review r1 #2: a renewal that stalls near the
 // end must not pass); with no renewal it is MaxInt64.
@@ -164,5 +183,33 @@ func TestBenchRenewalGap(t *testing.T) {
 	}
 	if g := renewalGap(nil, end); g <= 7_000 {
 		t.Errorf("no renewal in the window: gap %d ms, want > 7000", g)
+	}
+}
+
+func TestBenchProbesCollected(t *testing.T) {
+	const w1 = int64(1_300 * time.Second)
+	a, b := uuid.New(), uuid.New()
+	sec := int64(time.Second)
+	// Just after the window: b's next start is not recorded yet, so collection goes on.
+	st := map[uuid.UUID][]int64{a: {w1 - 14*sec, w1 + sec}, b: {w1 - 2*sec}}
+	if probesCollected(st, 2, w1, w1+2*sec) {
+		t.Error("collection stopped while b had no start after the window")
+	}
+	// b's next start arrives: done.
+	st[b] = append(st[b], w1+13*sec)
+	if !probesCollected(st, 2, w1, w1+14*sec) {
+		t.Error("collection went on with every binding past the window")
+	}
+	// A binding that never probes again: done at w1 + 30 s, and it is short.
+	st = map[uuid.UUID][]int64{a: {w1 - 14*sec, w1 + sec}, b: {w1 - 2*sec}}
+	if probesCollected(st, 2, w1, w1+29*sec) {
+		t.Error("collection stopped before w1 + 30 s")
+	}
+	if !probesCollected(st, 2, w1, w1+30*sec) {
+		t.Error("collection went on past w1 + 30 s")
+	}
+	// A binding not yet seen at all counts as missing.
+	if probesCollected(map[uuid.UUID][]int64{a: {w1 + sec}}, 2, w1, w1+5*sec) {
+		t.Error("collection stopped with one of two bindings seen")
 	}
 }

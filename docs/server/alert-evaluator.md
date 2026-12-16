@@ -501,7 +501,8 @@ It ends with one `bench:leader-capacity` log line holding every figure, `GOMAXPR
 `renewalGap` and `analyseProbes` (`cmd/pulsus-dash/bench_window_test.go`), unit-tested on
 synthetic timelines by `TestBenchRenewalGap` and `TestBenchProbeWindow`: a prober that stops after
 one round, starts late or skips two slots in a row fails, and so does a renewal that stalls near the
-window's end.
+window's end. After the window the bench keeps reading probe starts until every binding has one past
+the window or `w1 + 2 × 15 s` has passed (`probesCollected`, `TestBenchProbesCollected`).
 
 **The `serve-bench` seams.** `DASH_ITEST_CHILD=serve-bench` runs `serve --api-only` as `serve-plain`
 does, plus two test-only `runEnv` hooks, nil in production: `EvalOnCommit` (passed to

@@ -492,7 +492,21 @@ func runLeaderCapacityBench(t *testing.T, c storetest.Cluster, url string) {
 			}
 		}
 	}
-	probes = append(probes, aProbes.probes(t)...)
+	// Probe starts until every binding has one after the window, or w1 + 2 × 15 s (r2 #1).
+	startsOf := func() map[uuid.UUID][]int64 {
+		m := map[uuid.UUID][]int64{}
+		for _, pr := range probes {
+			m[pr.binding] = append(m[pr.binding], pr.start)
+		}
+		return m
+	}
+	for {
+		probes = append(probes, aProbes.probes(t)...)
+		if probesCollected(startsOf(), benchBindings, local(w1).UnixNano(), time.Now().UnixNano()) {
+			break
+		}
+		time.Sleep(time.Second)
+	}
 	win := inWindow()
 
 	// 5. Takeover: B, its full cache refresh, then SIGTERM A.
@@ -595,10 +609,9 @@ func runLeaderCapacityBench(t *testing.T, c storetest.Cluster, url string) {
 		miss("(g) outbox_stalled or dispatch_stalled rows %s > 0", n)
 	}
 	// Every start of every binding: the window's coverage needs the starts beyond its boundaries.
-	byBinding := map[uuid.UUID][]int64{}
+	byBinding := startsOf()
 	notOK := 0
 	for _, pr := range probes {
-		byBinding[pr.binding] = append(byBinding[pr.binding], pr.start)
 		if !pr.ok && pr.start >= local(w0).UnixNano() && pr.start < local(w1).UnixNano() {
 			notOK++
 		}
