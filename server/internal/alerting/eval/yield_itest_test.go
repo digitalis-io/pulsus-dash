@@ -41,11 +41,30 @@ func (s *switchRT) RoundTrip(r *http.Request) (*http.Response, error) {
 	return s.inner.RoundTrip(r)
 }
 
-// countingStore records the start of every TryAcquire of a lease store.
+// countingStore records the start of every TryAcquire and pool Release of a lease store.
 type countingStore struct {
 	lease.Store
 	mu       sync.Mutex
 	acquires []time.Time
+	releases []time.Time
+}
+
+// Release is the release of a lease held without a term (the yield's).
+func (s *countingStore) Release(ctx context.Context, key string, holder uuid.UUID) (bool, error) {
+	s.mu.Lock()
+	s.releases = append(s.releases, time.Now())
+	s.mu.Unlock()
+	return s.Store.Release(ctx, key, holder)
+}
+
+// firstRelease is the start of the first pool Release (zero: none).
+func (s *countingStore) firstRelease() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.releases) == 0 {
+		return time.Time{}
+	}
+	return s.releases[0]
 }
 
 func (s *countingStore) OpenLeaseConn(ctx context.Context) (lease.LeaseConn, error) {
@@ -152,7 +171,9 @@ func TestYieldToReachableStandby(t *testing.T) {
 			waitFor(t, 10*time.Second, "B's fresh okAtMs", func() bool { return e.okAtFresh(b) })
 			rtA.cut.Store(true)
 			waitFor(t, 15*time.Second, "A yields", a.yieldedTerm)
-			yieldAt := time.Now()
+			// The yield's release starts after the term ended; the hold-off counts from its end.
+			waitFor(t, 2*time.Second, "A's release", func() bool { return !storeA.firstRelease().IsZero() })
+			yieldAt := storeA.firstRelease()
 			if a.leading() {
 				t.Error("A leads after its term yielded")
 			}
