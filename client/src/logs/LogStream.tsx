@@ -220,6 +220,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     onPrettifyChange,
     dedupe = 'off',
     onDedupeChange,
+    initialFilter,
     onDirectionChange,
     onRerun,
     prefetchRows = PREFETCH_ROWS,
@@ -245,9 +246,11 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
   );
   const tz = useTimeZone();
   /** The Filter lines text (#288): client-side only, kept across runs of this list. */
-  const [filterText, setFilterText] = useState('');
+  const [filterText, setFilterText] = useState(initialFilter?.text ?? '');
   /** Context lines (T26-023): the list's own, like the filter text; None again when it clears. */
-  const [context, setContext] = useState<ContextLines>(0);
+  const [context, setContext] = useState<ContextLines>(() =>
+    initialFilter === undefined || initialFilter.text === '' ? 0 : (initialFilter.context ?? 0),
+  );
   const onFilterText = useCallback((text: string) => {
     setFilterText(text);
     if (text === '') setContext(0);
