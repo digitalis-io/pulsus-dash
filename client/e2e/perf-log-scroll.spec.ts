@@ -37,6 +37,7 @@ import { expect, test, type CDPSession, type Page, type TestInfo } from '@playwr
 import { eventLatencies, LIST_INPUT_TYPES, SCROLL_UPDATE_TYPES } from '../scripts/eventLatency.ts';
 import { longTasks, type TraceEvent } from '../scripts/longTasks.ts';
 import {
+  inputFrames,
   percentile,
   quantiles,
   stalls,
@@ -344,10 +345,16 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
   await page.getByRole('button', { name: 'Display' }).click();
   await page.getByRole('menuitemcheckbox', { name: 'Minimap' }).click();
   await page.keyboard.press('Escape');
-  const sweepFlings: { from: number; to: number | null; frames: number; stalls: number }[] = [];
+  const sweepFlings: {
+    from: number;
+    to: number | null;
+    frames: number;
+    inputFrames: number;
+    stalls: number;
+  }[] = [];
   const sweepIntervals: number[] = [];
   const sweepLoop: FrameRecord[] = [];
-  let drag = { ran: false, frames: 0, stalls: 0, reachedEnd: false };
+  let drag = { ran: false, frames: 0, inputFrames: 0, stalls: 0, reachedEnd: false };
   const sweepEvents = await traced(page, async () => {
     await page.evaluate(() => performance.mark('sweep:start'));
     for (const ord of SWEEP_ORDS) {
@@ -363,16 +370,28 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
       const samples = await sweepRecorder(page, false);
       sweepLoop.push(...(await frames(page)));
       const to = (await topRow(page))?.ord ?? null;
-      sweepFlings.push({ from, to, frames: samples.length, stalls: stalls(samples) });
+      const fling = {
+        from,
+        to,
+        frames: samples.length,
+        inputFrames: inputFrames(samples),
+        stalls: stalls(samples),
+      };
+      sweepFlings.push(fling);
+      expect
+        .soft(fling.inputFrames, `input seen in the fling from ${String(from)}`)
+        .toBeGreaterThan(0);
       expect.soft(to ?? 0, `the sweep's fling from ${String(from)} moved`).toBeGreaterThan(ord);
     }
 
     // The thumb from the first row to past the track's end in DRAG_MS, one move a frame.
     await scrollToOrd(page, (await state(page)).firstOrd);
     await atRest(page);
-    const thumb = await page.locator('[data-log-scrollbar-thumb]').boundingBox();
-    const track = await page.locator('[data-log-scrollbar-track]').boundingBox();
-    expect.soft(thumb, 'a scrollbar thumb to drag').not.toBeNull();
+    const thumbAt = page.locator('[data-log-scrollbar-thumb]');
+    await expect.soft(thumbAt, 'a scrollbar thumb to drag').toBeVisible();
+    const thumb = (await thumbAt.count()) > 0 ? await thumbAt.boundingBox() : null;
+    const track =
+      thumb === null ? null : await page.locator('[data-log-scrollbar-track]').boundingBox();
     if (thumb !== null && track !== null) {
       const x = thumb.x + thumb.width / 2;
       const y0 = thumb.y + 2;
@@ -398,9 +417,11 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
       drag = {
         ran: true,
         frames: samples.length,
+        inputFrames: inputFrames(samples, range),
         stalls: stalls(samples, range),
         reachedEnd: samples.some((x) => !x.canDown),
       };
+      expect.soft(drag.inputFrames, 'input seen in the drag').toBeGreaterThan(0);
       expect.soft(drag.reachedEnd, 'the drag reached the last row').toBe(true);
     }
     await page.evaluate(() => performance.mark('sweep:end'));

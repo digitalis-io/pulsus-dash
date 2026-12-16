@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { inputDir, percentile, quantiles, stalls, type SweepSample } from './logScrollSweep.ts';
+import {
+  inputDir,
+  inputFrames,
+  percentile,
+  quantiles,
+  stalls,
+  type SweepSample,
+} from './logScrollSweep.ts';
 
 /** A sample at frame `i`: `wheel` px, pointer `y`, top row token `top`; both ends out of view. */
 const at = (
@@ -122,5 +129,19 @@ describe('stalls', () => {
     expect(stalls(past, drag)).toBe(0);
     // Without the range, pointer moves are not input.
     expect(stalls(stuck)).toBe(0);
+  });
+
+  it('counts the judged frames with input', () => {
+    const drag = { lo: 100, hi: 400 };
+    const s = [
+      at(0, 'r0', { y: 100 }),
+      at(1, 'r0', { y: 120 }),
+      at(2, 'r1', { y: 120, wheel: 30 }),
+      at(3, 'r2', { y: 120 }),
+      at(4, 'r3', { y: 500 }),
+    ];
+    expect(inputFrames(s, drag)).toBe(2);
+    expect(inputFrames(s)).toBe(1);
+    expect(inputFrames([at(0, 'a'), at(1, 'a', { wheel: 30 })])).toBe(0);
   });
 });

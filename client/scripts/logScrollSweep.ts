@@ -65,6 +65,18 @@ export function inputDir(prev: SweepSample, cur: SweepSample, drag?: DragRange):
   return d > 0 ? 1 : d < 0 ? -1 : 0;
 }
 
+/** The samples judged for stalls whose input asked for a move (so a recorder that saw no input
+ *  is not read as 0 stalls). */
+export function inputFrames(s: readonly SweepSample[], drag?: DragRange): number {
+  let n = 0;
+  for (let k = 1; k + 1 < s.length; k += 1) {
+    const a = s[k - 1];
+    const b = s[k];
+    if (a !== undefined && b !== undefined && inputDir(a, b, drag) !== 0) n += 1;
+  }
+  return n;
+}
+
 /** The stalls of `s`: a sample k whose input (since k − 1) asked to move the way the list could
  *  move at k − 1, while the top row at k + 1 is still the one at k − 1. Input applied in the same
  *  frame or the next one counts as a move, whichever order the frame's callbacks ran in; the first

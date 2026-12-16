@@ -619,7 +619,10 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
     reference machine) is annotated with its median, p95 and maximum; the drag's seeks are not loop
     frames and are not in it. `EventLatency` and input to rAF are read as above, and the long tasks
     between the sweep's marks with `pointermove` among the inputs.
-    - **Always:** 0 stalls (`sweep stalls (T26-069)`); the always checks above are unchanged.
+    - **Always:** 0 stalls (`sweep stalls (T26-069)`), with input seen in each fling and in the
+      drag (`inputFrames` > 0, so a recorder that saw nothing is not read as 0 stalls), each fling's
+      top row past its ordinal and the drag reaching the last row; the always checks above are
+      unchanged.
     - **`LOG_BENCH_GATE=enforce`:** the sweep's frame-interval median (the flings' and the drag's
       rAF intervals) ≤ `vsyncMs` at ≥ 60 Hz (PRF-001), `EventLatency` median ≤ `vsyncMs` and p99
       ≤ 2 × `vsyncMs` with at least 50 samples (PRF-003, PRF-004), no task over 16 ms between
@@ -631,7 +634,8 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
   - Report: `test-results/bench-log-scroll.json` (`held`, `vsyncMs`, `control`, `fling`,
     `crossing`, `eventLatency`, `inputToRaf`, `latencySource`, `longTasks`, `ciOver`, `worstMs`,
     `windowMs`, `mode`, and from #380 `sweep`: `stalls`, `flings` (`from`, `to`, `frames`,
-    `stalls` each), `drag` (`ms`, `ran`, `frames`, `stalls`, `reachedEnd`), `intervals` (`samples`,
+    `inputFrames`, `stalls` each), `drag` (`ms`, `ran`, `frames`, `inputFrames`, `stalls`,
+    `reachedEnd`), `intervals` (`samples`,
     `p50Ms`, `p90Ms`, `p95Ms`, `p99Ms`, `maxMs`), `scriptMs` (the same quantiles), `scriptMsP95`,
     `eventLatency`, `inputToRaf`, `latencySource`, `longTasks`, `tasks`, `ciOver`, `worstMs`,
     `windowMs`).
