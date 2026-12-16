@@ -28,9 +28,11 @@ import (
 // heartbeatMinParallel: the writer runs max(Workers, heartbeatMinParallel) writes at once.
 const heartbeatMinParallel = 4
 
-// hbOrg is one heartbeat rule's (organisation's) state in the writer.
+// hbOrg is one heartbeat rule's (organisation's) state in the writer, for one generation of the
+// rule: a rule that leaves the snapshot loses it, and one that comes back starts afresh.
 type hbOrg struct {
 	rule     *Rule
+	gen      uint64
 	pending  time.Time // the tick waiting to be written (zero: none): only the newest is kept
 	inflight time.Time // the tick being written (zero: none): one write per organisation at a time
 	done     time.Time // the newest tick committed: an older one is never written
@@ -41,6 +43,7 @@ type hbOrg struct {
 // hbOutcome is one finished heartbeat write, for the pass to apply.
 type hbOutcome struct {
 	rule      uuid.UUID
+	gen       uint64
 	tick      time.Time
 	started   time.Time
 	committed time.Time
@@ -58,8 +61,11 @@ type hbWriter struct {
 	limit int
 	wake  chan struct{}
 
+	// mu guards the fields below. Its critical sections are in-memory bookkeeping only: no log,
+	// metric, write or other call that may block runs under it (#737 code review r4 #1).
 	mu      sync.Mutex
 	orgs    map[uuid.UUID]*hbOrg
+	busy    map[uuid.UUID]bool // a write in flight per rule, whatever its generation
 	running int
 	stopped bool // the term ended: no write starts
 	out     []hbOutcome
@@ -70,32 +76,42 @@ type hbWriter struct {
 // bounded to 2 s); nothing waits for them.
 func (e *Evaluator) newHBWriter(t *term, w writer) *hbWriter {
 	h := &hbWriter{e: e, ctx: t.ctx, w: w, token: t.fence.Token, limit: max(e.o.Workers, heartbeatMinParallel),
-		wake: make(chan struct{}, 1), orgs: map[uuid.UUID]*hbOrg{}}
+		wake: make(chan struct{}, 1), orgs: map[uuid.UUID]*hbOrg{}, busy: map[uuid.UUID]bool{}}
 	go h.run()
 	return h
 }
 
-// hand hands a heartbeat rule's due tick to the writer without blocking: a tick not newer than the
-// one committed, being written or waiting is ignored, and a newer one replaces the tick still
-// waiting (superseded).
-func (h *hbWriter) hand(r *Rule, tick time.Time) {
+// hand hands a heartbeat rule's due tick, of generation gen, to the writer without blocking: a
+// tick not newer than the one committed, being written or waiting is ignored, and a newer one
+// replaces the tick still waiting (superseded). Another generation's state is discarded first.
+func (h *hbWriter) hand(r *Rule, gen uint64, tick time.Time) {
 	h.mu.Lock()
 	o := h.orgs[r.ID]
-	if o == nil {
-		o = &hbOrg{}
+	if o == nil || o.gen != gen {
+		o = &hbOrg{gen: gen}
 		h.orgs[r.ID] = o
 	}
 	o.rule = r
-	switch {
-	case !tick.After(o.done), !o.inflight.IsZero() && !tick.After(o.inflight), !o.pending.IsZero() && !tick.After(o.pending):
+	if !tick.After(o.done) || (!o.inflight.IsZero() && !tick.After(o.inflight)) || (!o.pending.IsZero() && !tick.After(o.pending)) {
 		h.mu.Unlock()
 		return
-	case !o.pending.IsZero():
-		h.e.o.Metrics.heartbeatTick("superseded")
 	}
+	superseded := !o.pending.IsZero()
 	o.pending = tick
 	h.mu.Unlock()
+	if superseded {
+		h.e.o.Metrics.heartbeatTick("superseded")
+	}
 	h.signal()
+}
+
+// forget discards a heartbeat rule that left the snapshot: its waiting tick, its retry and its
+// done state. A write of it in flight may still commit (it was fenced and current when it
+// started); it is neither retried nor applied.
+func (h *hbWriter) forget(id uuid.UUID) {
+	h.mu.Lock()
+	delete(h.orgs, id)
+	h.mu.Unlock()
 }
 
 func (h *hbWriter) signal() {
@@ -132,21 +148,30 @@ func (h *hbWriter) run() {
 }
 
 // start starts the writes it can, the organisation written longest ago first, then the oldest
-// tick. A waiting tick more than core.HeartbeatFresh old when its write would start is dropped
-// (stale): the dispatcher would ignore it, and the next tick replaces it. It returns the earliest
-// retry instant of an organisation held back by a failed write (zero: none).
+// tick; one write per rule at a time, whatever its generation. A waiting tick more than
+// core.HeartbeatFresh old when its write would start is dropped (stale): the dispatcher would
+// ignore it, and the next tick replaces it. It returns the earliest retry instant of an
+// organisation held back by a failed write (zero: none).
 func (h *hbWriter) start() time.Time {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.stopped || h.ctx.Err() != nil {
-		return time.Time{}
+	type launch struct {
+		o    *hbOrg
+		r    *Rule
+		gen  uint64
+		tick time.Time
 	}
+	var launches []launch
+	stale := 0
 	now := h.e.o.Clock()
 	wall := time.Now()
 	var next time.Time
+	h.mu.Lock()
+	if h.stopped || h.ctx.Err() != nil {
+		h.mu.Unlock()
+		return time.Time{}
+	}
 	var ready []*hbOrg
-	for _, o := range h.orgs {
-		if o.pending.IsZero() || !o.inflight.IsZero() {
+	for id, o := range h.orgs {
+		if o.pending.IsZero() || !o.inflight.IsZero() || h.busy[id] {
 			continue
 		}
 		if wall.Before(o.retryAt) {
@@ -173,19 +198,28 @@ func (h *hbWriter) start() time.Time {
 		tick := o.pending
 		o.pending = time.Time{}
 		if now.Sub(tick) > core.HeartbeatFresh {
-			h.e.o.Metrics.heartbeatTick("stale")
+			stale++
 			continue
 		}
 		o.inflight = tick
+		h.busy[o.rule.ID] = true
 		h.running++
-		go h.write(o, o.rule, tick)
+		launches = append(launches, launch{o: o, r: o.rule, gen: o.gen, tick: tick})
+	}
+	h.mu.Unlock()
+	for range stale {
+		h.e.o.Metrics.heartbeatTick("stale")
+	}
+	for _, l := range launches {
+		go h.write(l.o, l.r, l.gen, l.tick)
 	}
 	return next
 }
 
 // write writes one tick in its own fenced transaction under the term's context and records the
-// outcome.
-func (h *hbWriter) write(o *hbOrg, r *Rule, tick time.Time) {
+// outcome. An outcome of a rule that left the snapshot, or of another generation, is neither
+// applied nor retried.
+func (h *hbWriter) write(o *hbOrg, r *Rule, gen uint64, tick time.Time) {
 	started := h.e.o.Clock()
 	txStart := time.Now()
 	err := h.w.Write(h.ctx, r.Org, func(ctx context.Context, tx evalTx) error {
@@ -196,30 +230,45 @@ func (h *hbWriter) write(o *hbOrg, r *Rule, tick time.Time) {
 		return tx.StampEventsVisible(ctx, []int64{evID})
 	})
 	dur := time.Since(txStart)
+	committedAt := h.e.o.Clock()
+	ended := err != nil && (errors.Is(err, core.ErrFenced) || errors.Is(err, leader.ErrNotLeader) || h.ctx.Err() != nil)
 	h.mu.Lock()
 	h.running--
-	o.inflight = time.Time{}
+	delete(h.busy, r.ID)
+	current := h.orgs[r.ID] == o
+	if current {
+		o.inflight = time.Time{}
+	}
 	switch {
 	case err == nil:
-		h.e.o.Metrics.heartbeatTick("committed")
-		if tick.After(o.done) {
-			o.done = tick
+		if current {
+			if tick.After(o.done) {
+				o.done = tick
+			}
+			o.written = time.Now()
+			h.out = append(h.out, hbOutcome{rule: r.ID, gen: gen, tick: tick, started: started, committed: committedAt, dur: dur})
 		}
-		o.written = time.Now()
-		h.out = append(h.out, hbOutcome{rule: r.ID, tick: tick, started: started, committed: h.e.o.Clock(), dur: dur})
-	case errors.Is(err, core.ErrFenced), errors.Is(err, leader.ErrNotLeader), h.ctx.Err() != nil:
-		h.e.o.Metrics.heartbeatTick("fenced")
+	case ended:
 		h.stopped = true
-		h.out = append(h.out, hbOutcome{rule: r.ID, tick: tick, end: err})
+		h.out = append(h.out, hbOutcome{rule: r.ID, gen: gen, tick: tick, end: err})
 	default:
-		h.e.o.Metrics.heartbeatTick("failed")
-		h.e.log.Warn("alerting_heartbeat_commit_failed", "org", r.Org.String(), "tick", tick.UnixMilli(), "error", err.Error())
-		o.retryAt = time.Now().Add(retryAfterCommit)
-		if o.pending.IsZero() {
-			o.pending = tick // the same tick again after 1 s, unless a newer one is handed over
+		if current {
+			o.retryAt = time.Now().Add(retryAfterCommit)
+			if o.pending.IsZero() {
+				o.pending = tick // the same tick again after 1 s, unless a newer one is handed over
+			}
 		}
 	}
 	h.mu.Unlock()
+	switch {
+	case err == nil:
+		h.e.o.Metrics.heartbeatTick("committed")
+	case ended:
+		h.e.o.Metrics.heartbeatTick("fenced")
+	default:
+		h.e.o.Metrics.heartbeatTick("failed")
+		h.e.log.Warn("alerting_heartbeat_commit_failed", "org", r.Org.String(), "tick", tick.UnixMilli(), "error", err.Error())
+	}
 	h.signal()
 }
 
@@ -247,7 +296,11 @@ func (e *Evaluator) drainHeartbeats(t *term) error {
 			}
 			continue
 		}
-		if rs := t.rules[o.rule]; rs != nil && o.tick.After(rs.lastDone) {
+		rs := t.rules[o.rule]
+		if rs == nil || rs.gen != o.gen {
+			continue // the rule left the snapshot, or came back as a new generation, meanwhile
+		}
+		if o.tick.After(rs.lastDone) {
 			rs.lastDone, rs.held = o.tick, false
 		}
 		if e.o.OnCommit != nil {

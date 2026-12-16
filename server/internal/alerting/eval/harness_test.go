@@ -3,9 +3,9 @@ package eval_test
 import (
 	"bytes"
 	"context"
-	"errors"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"slices"
 	"sync"

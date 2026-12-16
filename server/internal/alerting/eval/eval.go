@@ -728,9 +728,12 @@ func (e *Evaluator) syncSnapshot(t *term, snap *snapshot) {
 	if snap == nil {
 		return
 	}
-	for id := range t.rules {
+	for id, rs := range t.rules {
 		if _, ok := snap.rules[id]; !ok {
 			delete(t.rules, id)
+			if rs.heartbeat && t.hb != nil {
+				t.hb.forget(id) // its waiting tick, retry and done state go with it (#737)
+			}
 		}
 	}
 	for _, r := range snap.list {
@@ -828,7 +831,7 @@ func (e *Evaluator) dispatch(t *term, snap *snapshot, now time.Time) {
 			continue
 		}
 		if r.Heartbeat {
-			t.hb.hand(r, tick)
+			t.hb.hand(r, rs.gen, tick)
 			continue
 		}
 		if e.isRunning(tok, r.ID) {

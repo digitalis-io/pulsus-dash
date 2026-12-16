@@ -93,7 +93,14 @@ term's context, `InsertHeartbeatEvent` then `StampEventsVisible`, with no `Write
   the dispatcher ignores a tick older than 40 s (T16-018), and the next tick replaces it.
 - Up to max(`Workers`, 4) writes run at once, the organisation written longest ago first.
 - The writer records each outcome; `Work` and `Step` take them without blocking and apply them (the
-  rule's last tick, `OnCommit`), so the rule state stays on the pass goroutine.
+  rule's last tick, `OnCommit`), so the rule state stays on the pass goroutine. The writer's lock
+  covers in-memory bookkeeping only: it logs and counts after releasing it, so a stalled log
+  handler never holds `Work` or `Step`.
+- The writer follows the snapshot: a heartbeat rule that leaves it loses its waiting tick, its
+  retry and its done state, and one that comes back (a new generation) starts afresh. A write in
+  flight for a rule that left may still commit (it was fenced and current when it started), but it
+  is not retried and its outcome is not applied; one write per rule at a time, whatever its
+  generation.
 - `ErrFenced` and `ErrNotLeader` stop the writer and end the term at the next `Work` or `Step`. The
   term's drop cancels the writer's context first and waits for nothing: a write in flight ends with
   its fenced transaction (2 s) and its rollback (bounded to 2 s). Any other error retries the same
