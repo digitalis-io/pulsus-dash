@@ -327,9 +327,9 @@ test.describe('e2e:explore-picker-inert', () => {
     expect(await underInert(picker)).toBe(false);
     expect(await underInert(list)).toBe(false);
 
-    // P2: Tab releases and moves on to Run.
+    // P2: Tab releases and moves on to the next control, Create alert (#637), before Run.
     await page.keyboard.press('Tab');
-    await expect(run).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Create alert' })).toBeFocused();
     await expect(list).toHaveCount(0);
     await expect(inert).toHaveCount(0);
 
