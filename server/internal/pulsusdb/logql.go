@@ -265,6 +265,7 @@ func (c *Client) LogVolume(ctx context.Context, rc *core.RequestCtx, q VolumeQue
 	}
 	rs, _, err := c.openLogs(ctx, resp, logMode{matrix: true}, g)
 	if err != nil {
+		err = resp.stamp(err)
 		c.logCall(ctx, rc, cl.route, t0, resp, err)
 		return nil, Completeness{}, err
 	}
@@ -343,7 +344,7 @@ func (c *Client) LogQuery(ctx context.Context, rc *core.RequestCtx, q LogInstant
 		err = protocolError()
 	}
 	if err != nil {
-		err = readError(ctx, err)
+		err = resp.stamp(readError(ctx, err))
 		resp.close()
 		c.logCall(ctx, rc, cl.route, start, resp, err)
 		return nil, err

@@ -19,26 +19,45 @@ type class uint8
 const (
 	classInteractive class = iota
 	classAlerting
+	// classAlertingProbe is the reserved probe slot of a binding's alerting lane (#593, T16-010):
+	// capacity 1, runtimeinfo only, on the alerting transport and retry budget. Rule queries never
+	// take it and probes never take a rule slot.
+	classAlertingProbe
 )
 
 // classOf is the class of a request's priority.
 func classOf(p core.Priority) class {
-	if p == core.PriorityAlerting {
+	switch p {
+	case core.PriorityAlerting:
 		return classAlerting
+	case core.PriorityAlertingProbe:
+		return classAlertingProbe
 	}
 	return classInteractive
 }
 
+// alerting reports whether c is served on the alerting transport and retry budget.
+func (c class) alerting() bool { return c == classAlerting || c == classAlertingProbe }
+
 // String is the class's name, also the log's class=.
 func (c class) String() string {
-	if c == classAlerting {
+	switch c {
+	case classAlerting:
 		return "alerting"
+	case classAlertingProbe:
+		return "alerting_probe"
 	}
 	return "interactive"
 }
 
-// budgetKey is the retry budget of one class against one cluster.
-func budgetKey(cluster string, c class) string { return cluster + "\x00" + c.String() }
+// budgetKey is the retry budget of one class against one cluster: the probe slot shares the
+// alerting class's budget.
+func budgetKey(cluster string, c class) string {
+	if c.alerting() {
+		c = classAlerting
+	}
+	return cluster + "\x00" + c.String()
+}
 
 // retryBudget allows a retry only while retries stay within 10 % of the requests of the last
 // 10 s, per cluster and class (T06-009, T16-010). Every attempt is a request; every retry is also a
@@ -108,22 +127,25 @@ type laneKey struct {
 }
 
 // tenantLimiter bounds the calls in flight per tenant binding and class (T06 §4.10): n
-// interactive slots and alerting alerting slots, in separate channels.
+// interactive slots, alerting alerting slots and one probe slot, in separate channels.
 type tenantLimiter struct {
 	n, alerting int
 	slots       sync.Map // laneKey → chan struct{} with the class's capacity
 }
 
 // acquire takes a slot of binding id in class c; the returned func frees it once. An interactive
-// call waits at most 50 ms (then KindBusy); an alerting call waits until ctx ends, never shed (its
-// caller maps the ctx error: KindTimeout at the deadline).
+// call waits at most 50 ms (then KindBusy); an alerting call or a probe waits until ctx ends, never
+// shed (its caller maps the ctx error: KindTimeout at the deadline).
 func (l *tenantLimiter) acquire(ctx context.Context, id uuid.UUID, c class) (func(), error) {
 	k := laneKey{id, c}
 	v, ok := l.slots.Load(k)
 	if !ok {
 		n := l.n
-		if c == classAlerting {
+		switch c {
+		case classAlerting:
 			n = l.alerting
+		case classAlertingProbe:
+			n = 1
 		}
 		v, _ = l.slots.LoadOrStore(k, make(chan struct{}, n))
 	}
@@ -134,7 +156,7 @@ func (l *tenantLimiter) acquire(ctx context.Context, id uuid.UUID, c class) (fun
 		return release, nil
 	default:
 	}
-	if c == classAlerting {
+	if c.alerting() {
 		select {
 		case ch <- struct{}{}:
 			return release, nil

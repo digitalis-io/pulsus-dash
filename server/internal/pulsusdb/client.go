@@ -248,6 +248,26 @@ type response struct {
 	release  func()
 	status   int
 	attempts int
+	facts    callFacts // what the call's attempts did (#593)
+}
+
+// callFacts are the facts of a call's attempts: whether one left the process (sent) and whether
+// any received HTTP headers (gotHeaders), whatever the final outcome (#593 §4.1).
+type callFacts struct{ sent, gotHeaders bool }
+
+// stamp copies the call's facts onto err when it is an *Error built after do (a body that stalls,
+// is cut or is malformed), and the status when the error has none. It returns err.
+func (r *response) stamp(err error) error {
+	var pe *Error
+	if r == nil || !errors.As(err, &pe) {
+		return err
+	}
+	pe.Sent = pe.Sent || r.facts.sent
+	pe.GotHeaders = pe.GotHeaders || r.facts.gotHeaders
+	if pe.Status == 0 {
+		pe.Status = r.status
+	}
+	return err
 }
 
 // close drains nothing, closes the body and frees the slot; it is idempotent.
@@ -277,8 +297,9 @@ func readError(ctx context.Context, err error) error {
 	return protocolError()
 }
 
-// do runs the checks of §4.1 step 6 in order (scope, reserved selectors, kind, credentials, the
-// tenant slot), then the attempts. It returns a 2xx response, or the call's error.
+// do runs the checks of §4.1 step 6 in order (scope, reserved selectors, kind, the probe slot's
+// route, credentials, the tenant slot), then the attempts. It returns a 2xx response, or the
+// call's error stamped with the attempts' facts (response.stamp).
 func (c *Client) do(ctx context.Context, rc *core.RequestCtx, cl call) (*response, error) {
 	if !rc.Scope.IsFullTenant() {
 		return nil, newError(KindScopeDenied)
@@ -288,6 +309,10 @@ func (c *Client) do(ctx context.Context, rc *core.RequestCtx, cl call) (*respons
 	}
 	b := rc.Tenant.Binding
 	if b.Kind != "pulsusdb" {
+		return nil, newError(KindConfig)
+	}
+	if classOf(rc.Priority) == classAlertingProbe && cl.route != routeRuntimeInfo {
+		// The reserved probe slot carries the runtimeinfo check only (#593 §3.1).
 		return nil, newError(KindConfig)
 	}
 	cred, err := c.credential(ctx, rc)
@@ -302,16 +327,17 @@ func (c *Client) do(ctx context.Context, rc *core.RequestCtx, cl call) (*respons
 		}
 		return nil, err
 	}
-	resp, attempts, last, err := c.attempts(ctx, rc, cl, cred, red)
+	var facts callFacts
+	resp, attempts, last, err := c.attempts(ctx, rc, cl, cred, red, &facts)
 	if err != nil {
 		release()
-		r := &response{attempts: attempts}
+		r := &response{attempts: attempts, facts: facts}
 		var pe *Error
 		if last != nil && errors.As(err, &pe) {
 			r.rawID = last.Get("X-Pulsus-Query-Id")
 			pe.QueryID = readHeaders(last, red).QueryID
 		}
-		return r, err
+		return r, r.stamp(err)
 	}
 	rawID := resp.Header.Get("X-Pulsus-Query-Id")
 	hdr := readHeaders(resp.Header, red)
@@ -322,15 +348,17 @@ func (c *Client) do(ctx context.Context, rc *core.RequestCtx, cl call) (*respons
 			release()
 			e := protocolError()
 			e.Status, e.QueryID = resp.StatusCode, hdr.QueryID
-			return &response{attempts: attempts, rawID: rawID}, e
+			r := &response{attempts: attempts, rawID: rawID, facts: facts}
+			return r, r.stamp(e)
 		}
 		return &response{body: closer{&capReader{r: resp.Body, left: cl.limit, capped: cl.capped}, resp.Body}, capped: cl.capped, decode: cl.decode,
-			format: f, red: red, hdr: hdr, rawID: rawID, release: release, status: resp.StatusCode, attempts: attempts}, nil
+			format: f, red: red, hdr: hdr, rawID: rawID, release: release, status: resp.StatusCode, attempts: attempts, facts: facts}, nil
 	}
 	e := c.statusError(ctx, resp, red, hdr, cl)
 	_ = resp.Body.Close()
 	release()
-	return &response{attempts: attempts, rawID: rawID, status: resp.StatusCode}, e
+	r := &response{attempts: attempts, rawID: rawID, status: resp.StatusCode, facts: facts}
+	return r, r.stamp(e)
 }
 
 // closer reads through r and closes c.
@@ -390,8 +418,11 @@ func clusterKey(raw string) string {
 }
 
 // attempts sends the request, retrying per §4.3. It returns a response that is not a retryable
-// 503, or the error of the last attempt with the headers of its response, if it had one.
-func (c *Client) attempts(ctx context.Context, rc *core.RequestCtx, cl call, cred string, red redactor) (*http.Response, int, http.Header, error) {
+// 503, or the error of the last attempt with the headers of its response, if it had one. It
+// records in facts whether an attempt was sent and whether any received headers; when an attempt
+// receives headers it calls the ctx's OnHeaders hook first, before any body is read (#593).
+func (c *Client) attempts(ctx context.Context, rc *core.RequestCtx, cl call, cred string, red redactor,
+	facts *callFacts) (*http.Response, int, http.Header, error) {
 	b := rc.Tenant.Binding
 	cluster := budgetKey(clusterKey(b.DatasourceURL), classOf(rc.Priority))
 	limit := maxAttempts
@@ -415,10 +446,17 @@ func (c *Client) attempts(ctx context.Context, rc *core.RequestCtx, cl call, cre
 		c.budget.record(cluster, c.o.Now(), n > 1)
 		// The target is the tenant binding's datasource URL, set by the operator (T06-006).
 		hc := c.http
-		if classOf(rc.Priority) == classAlerting {
+		if classOf(rc.Priority).alerting() {
 			hc = c.alertHTTP
 		}
+		facts.sent = true
 		resp, err := hc.Do(req) // #nosec G704 -- the binding's configured URL, not request input
+		if err == nil {
+			facts.gotHeaders = true
+			if fn := OnHeaders(ctx); fn != nil {
+				fn(c.o.Now())
+			}
+		}
 		var last error
 		var hdr http.Header
 		switch {
