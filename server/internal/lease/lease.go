@@ -167,6 +167,7 @@ type Lease struct {
 	refused       bool // the lease connections are not session-affine: no candidacy
 	cur           *term
 	fenced        *core.Fence // a Fenced request for the current term
+	yielding      *core.Fence // an accepted Yield of the current term (#593)
 	lastProgress  time.Time
 	reserveWarned bool // alerting_lease_reserve_failed logged since the last success
 
@@ -215,15 +216,31 @@ func (l *Lease) Current() (core.Fence, bool) {
 	return l.cur.fence, true
 }
 
-// Yield asks the lease loop to end term f with reason yielded (#593, ADR-0073 §8).
+// Yield asks the lease loop to end term f with reason yielded (#593, ADR-0073 §8): the loop
+// releases the lease by holder with its NOTIFY, then makes no acquire attempt, NOTIFY included,
+// for one TTL, so a reachable standby leads. Under the lease's mutex it requires f to be the
+// current term's fence, no Release or refusal, and still() true (the PulsusDB health re-check,
+// which takes only its own lock); otherwise it returns false and changes nothing. It is
+// asynchronous: the term ends on Run's goroutine.
 func (l *Lease) Yield(f core.Fence, still func() bool) bool {
-	return false
+	l.mu.Lock()
+	ok := l.cur != nil && l.cur.fence == f && !l.stopping && !l.refused && still()
+	if ok {
+		l.yielding = &f
+	}
+	l.mu.Unlock()
+	if ok {
+		l.poke()
+	}
+	return ok
 }
 
 // Refused reports whether candidacy ended for the process lifetime (Refuse, or the session
 // refusal).
 func (l *Lease) Refused() bool {
-	return false
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.refused
 }
 
 // Fenced reports that a write with f failed its guard. The term steps down with reason fenced
@@ -274,7 +291,7 @@ func (l *Lease) logLeadership(f core.Fence, r Reason) {
 func (l *Lease) stepDown(r Reason) {
 	l.mu.Lock()
 	t := l.cur
-	l.cur, l.fenced = nil, nil
+	l.cur, l.fenced, l.yielding = nil, nil, nil
 	l.o.Metrics.notLeading()
 	l.mu.Unlock()
 	if t != nil {
@@ -291,7 +308,7 @@ func (l *Lease) refuse() {
 	already := l.refused
 	l.refused = true
 	t := l.cur
-	l.cur, l.fenced = nil, nil
+	l.cur, l.fenced, l.yielding = nil, nil, nil
 	l.o.Metrics.notLeading()
 	l.mu.Unlock()
 	if t != nil {
@@ -661,7 +678,7 @@ func (l *Lease) lead(ctx context.Context, res core.AcquireResult, begin, recv ti
 	}
 	l.cur = &term{fence: f, cancel: tcancel}
 	l.o.Metrics.leading(f.Token)
-	l.fenced = nil
+	l.fenced, l.yielding = nil, nil
 	l.wakePending = false
 	l.lastProgress = recv
 	l.mu.Unlock()
@@ -694,7 +711,7 @@ func (l *Lease) lead(ctx context.Context, res core.AcquireResult, begin, recv ti
 		}
 		l.mu.Lock()
 		stopping, refused, cur := l.stopping, l.refused, l.cur
-		fenced := l.fenced
+		fenced, yielding := l.fenced, l.yielding
 		l.fenced = nil
 		last := l.lastProgress
 		l.mu.Unlock()
@@ -703,6 +720,15 @@ func (l *Lease) lead(ctx context.Context, res core.AcquireResult, begin, recv ti
 		}
 		if fenced != nil && *fenced == f {
 			l.stepDown(ReasonFenced)
+			return true
+		}
+		if yielding != nil && *yielding == f {
+			// The PulsusDB-partition yield (#593): end the term (its context first), release by
+			// holder with the NOTIFY (the guard's FOR SHARE makes it wait for a fenced commit in
+			// flight; 1 s budget, else the lease expires in one TTL) and hold off one TTL.
+			l.stepDown(ReasonYielded)
+			l.releaseOwn(ctx, "yielded", f.Token)
+			l.heldOff = true
 			return true
 		}
 		now := l.o.Now()
@@ -821,7 +847,7 @@ func (l *Lease) release(ctx context.Context, r Reason, refuse bool) error {
 		l.loopCancel()
 	}
 	conn, res, sent, t := l.conn, l.reserved, l.sent, l.cur
-	l.reserved, l.cur, l.fenced = nil, nil, nil
+	l.reserved, l.cur, l.fenced, l.yielding = nil, nil, nil, nil
 	l.o.Metrics.notLeading()
 	l.mu.Unlock()
 	l.poke()

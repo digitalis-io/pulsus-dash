@@ -983,7 +983,10 @@ func TestLeaseYield(t *testing.T) {
 			t.Fatal("Yield of the current term refused")
 		}
 		synctest.Wait()
-		if _, _, end, _ := h.term(0); end < 0 {
+		h.mu.Lock()
+		tm := h.terms[0]
+		h.mu.Unlock()
+		if tm.Ctx.Err() == nil {
 			t.Error("the term did not end")
 		}
 		if _, ok := h.l.Current(); ok {

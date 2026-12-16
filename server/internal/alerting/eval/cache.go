@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,6 +30,9 @@ const (
 type snapshot struct {
 	rules map[uuid.UUID]*Rule
 	list  []*Rule // by organisation, then id
+	// bindings are the PulsusDB bindings of the organisations with a rule, by organisation, then
+	// slug: the prober's set (#593).
+	bindings []core.TenantBinding
 }
 
 // verKey is one version of one rule.
@@ -142,6 +146,11 @@ func (e *Evaluator) refresh(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
+			for _, b := range bindings {
+				if b.Kind == "pulsusdb" {
+					snap.bindings = append(snap.bindings, b)
+				}
+			}
 			var need []core.EvalRuleRef
 			for _, r := range byOrg[org] {
 				k := verKey{r.ID, r.Version}
@@ -196,6 +205,12 @@ func (e *Evaluator) refresh(ctx context.Context) error {
 			return c
 		}
 		return bytes.Compare(a.ID[:], b.ID[:])
+	})
+	slices.SortFunc(snap.bindings, func(a, b core.TenantBinding) int {
+		if c := bytes.Compare(a.OrgID[:], b.OrgID[:]); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Slug, b.Slug)
 	})
 	e.snap.Store(snap)
 	return nil
@@ -296,7 +311,11 @@ func ResolveBinding(slug *string, bindings []core.TenantBinding) (core.TenantBin
 // last published refresh (heartbeat-only organisations excluded), sorted by (OrgID, Slug): the
 // prober's set (#593). A copy.
 func (e *Evaluator) Bindings() []core.TenantBinding {
-	return nil
+	s := e.snap.Load()
+	if s == nil {
+		return nil
+	}
+	return slices.Clone(s.bindings)
 }
 
 // snapshotRule returns the published rule id.
