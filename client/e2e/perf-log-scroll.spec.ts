@@ -76,6 +76,8 @@ const SWEEP_ORDS = [200_000, 400_000, 600_000, 800_000];
 const DRAG_MS = 3_000;
 /** How far from its ordinal (rows) a fling may start after the jump to it. */
 const START_ROWS = 2;
+/** How long a sweep recorder waits for its pre-input baseline (ms). */
+const BASELINE_MS = 2_000;
 
 declare global {
   interface Window {
@@ -85,6 +87,7 @@ declare global {
       on: boolean;
       wheel: number;
       y: number;
+      pointer: number;
       samples: SweepSample[];
       flush?: () => void;
     };
@@ -162,31 +165,26 @@ async function recorder(page: Page, on: boolean): Promise<number[]> {
   }, on);
 }
 
-/** Starts the sweep's in-page recorder (`y0`: the pointer's y now), or stops it and returns its
- *  samples. Once a frame, in two phases: its rAF callback takes the wheel `deltaY` since the last
- *  frame and the pointer's y (the input the frame's callbacks apply), then a `ResizeObserver` on a
- *  1 px probe it resizes, which runs after every rAF callback and the layout of that frame, reads
- *  the top row and whether the first or last held row is in view: the position the frame's input
- *  produced, whatever order the rAF callbacks ran in. Only the harness's `topRow` and `state` and
- *  the rows' `data-ord`, so it reads a build with slices too (#380). */
-async function sweepRecorder(page: Page, on: boolean, y0 = 0): Promise<SweepSample[]> {
+/** Starts the sweep's in-page recorder (`y0`: the pointer's y now); resolves true once its first
+ *  sample, the pre-input baseline, is recorded (delivered, a row shown, no input in its frame;
+ *  frames before it are dropped), false if none within `BASELINE_MS`. Once a frame, in two phases:
+ *  its rAF callback takes the wheel `deltaY` and the `pointermove`s since the last frame and the
+ *  pointer's y (the input the frame's callbacks apply), then a `ResizeObserver` on a 1 px probe it
+ *  resizes, which runs after every rAF callback and the layout of that frame, reads the top row and
+ *  whether the first or last held row is in view: the position the frame's input produced,
+ *  whatever order the rAF callbacks ran in. Only the harness's `topRow` and `state` and the rows'
+ *  `data-ord`, so it reads a build with slices too (#380). */
+async function startSweep(page: Page, y0 = 0): Promise<boolean> {
   return page.evaluate(
-    ({ start, y }) => {
-      if (!start) {
-        const w = window.__sweep;
-        if (w === undefined) return [];
-        w.on = false;
-        // A frame still waiting for its position at the stop is missing too.
-        w.flush?.();
-        return w.samples;
-      }
-      const w: NonNullable<Window['__sweep']> = { on: true, wheel: 0, y, samples: [] };
+    ({ y, baselineMs }) => {
+      const w: NonNullable<Window['__sweep']> = { on: true, wheel: 0, y, pointer: 0, samples: [] };
       window.__sweep = w;
       const onWheel = (e: WheelEvent): void => {
         w.wheel += e.deltaY;
       };
       const onMove = (e: PointerEvent): void => {
         w.y = e.clientY;
+        w.pointer += 1;
       };
       const opts = { capture: true, passive: true };
       addEventListener('wheel', onWheel, opts);
@@ -195,12 +193,30 @@ async function sweepRecorder(page: Page, on: boolean, y0 = 0): Promise<SweepSamp
       probe.style.cssText =
         'position:fixed;left:0;top:0;width:1px;height:1px;visibility:hidden;pointer-events:none';
       document.body.append(probe);
-      let input: { frame: number; t: number; wheel: number; y: number } | null = null;
+      let based = false;
+      let baseline: (ok: boolean) => void = () => undefined;
+      const done = new Promise<boolean>((resolve) => {
+        baseline = resolve;
+        setTimeout(() => {
+          resolve(false);
+        }, baselineMs);
+      });
+      /** Before the baseline, frames are dropped until one is a clean pre-input baseline. */
+      const push = (x: SweepSample): void => {
+        if (!based) {
+          if (!x.observed || x.top === null || x.wheel !== 0 || x.pointer > 0) return;
+          based = true;
+          baseline(true);
+        }
+        w.samples.push(x);
+      };
+      let input: { frame: number; t: number; wheel: number; y: number; pointer: number } | null =
+        null;
       let frame = 0;
       /** A frame whose position the probe's observer did not deliver: recorded as missing. */
       const undelivered = (): void => {
         if (input === null) return;
-        w.samples.push({ ...input, observed: false, top: null, canDown: true, canUp: true });
+        push({ ...input, observed: false, top: null, canDown: true, canUp: true });
         input = null;
       };
       w.flush = undelivered;
@@ -220,7 +236,7 @@ async function sweepRecorder(page: Page, on: boolean, y0 = 0): Promise<SweepSamp
           scroller?.querySelector(`[data-ord="${String(ord)}"]`)?.getBoundingClientRect();
         const last = s === undefined ? undefined : row(s.endOrd - 1);
         const first = s === undefined ? undefined : row(s.firstOrd);
-        w.samples.push({
+        push({
           ...i,
           observed: true,
           top: top === null ? null : `${String(top.ord)}:${top.top.toFixed(3)}`,
@@ -240,18 +256,31 @@ async function sweepRecorder(page: Page, on: boolean, y0 = 0): Promise<SweepSamp
           probe.remove();
           return;
         }
-        input = { frame, t, wheel: w.wheel, y: w.y };
+        input = { frame, t, wheel: w.wheel, y: w.y, pointer: w.pointer };
         frame += 1;
         w.wheel = 0;
+        w.pointer = 0;
         wide = !wide;
         probe.style.width = wide ? '2px' : '1px';
         requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
-      return [];
+      return done;
     },
-    { start: on, y: y0 },
+    { y: y0, baselineMs: BASELINE_MS },
   );
+}
+
+/** Stops the sweep's recorder and returns its samples (from the baseline). */
+async function stopSweep(page: Page): Promise<SweepSample[]> {
+  return page.evaluate(() => {
+    const w = window.__sweep;
+    if (w === undefined) return [];
+    w.on = false;
+    // A frame still waiting for its position at the stop is missing too.
+    w.flush?.();
+    return w.samples;
+  });
 }
 
 /** Resolves after `n` animation frames. */
@@ -402,6 +431,7 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
     to: number | null;
     frames: number;
     inputFrames: number;
+    noBaseline: boolean;
     missing: number;
     nullTops: number;
     stalls: number;
@@ -414,6 +444,7 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
     ran: false,
     frames: 0,
     inputFrames: 0,
+    noBaseline: true,
     missing: 0,
     nullTops: 0,
     stalls: 0,
@@ -431,12 +462,14 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
         .soft(Math.abs(at - from), `the fling from ${String(from)} starts at row ${String(at)}`)
         .toBeLessThanOrEqual(START_ROWS);
       await markFrames(page);
-      await sweepRecorder(page, true);
+      expect
+        .soft(await startSweep(page), `fling from ${String(from)}: a pre-input baseline within 2 s`)
+        .toBe(true);
       await recorder(page, true);
       await gesture(page, cdp);
       sweepIntervals.push(...intervals(await recorder(page, false)));
       await atRest(page);
-      const samples = await sweepRecorder(page, false);
+      const samples = await stopSweep(page);
       sweepLoop.push(...(await frames(page)));
       const to = (await topRow(page))?.ord ?? null;
       const fling = {
@@ -449,6 +482,9 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
       };
       sweepFlings.push(fling);
       sweepSamples.push({ gesture: `fling from ${String(from)}`, samples });
+      expect
+        .soft(fling.noBaseline, `fling from ${String(from)}: no pre-input baseline`)
+        .toBe(false);
       expect
         .soft(fling.missing, `fling from ${String(from)}: frames with no position delivered`)
         .toBe(0);
@@ -472,7 +508,10 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
     const thumb = (await thumbAt.count()) > 0 ? await thumbAt.boundingBox() : null;
     const track =
       thumb === null ? null : await page.locator('[data-log-scrollbar-track]').boundingBox();
-    if (thumb !== null && track !== null) {
+    expect
+      .soft(track?.height ?? 0, 'a scrollbar track with a height to drag along')
+      .toBeGreaterThan(0);
+    if (thumb !== null && track !== null && track.height > 0) {
       expect
         .soft(Math.abs(thumb.y - track.y), 'the thumb starts at the top of its track')
         .toBeLessThanOrEqual(1);
@@ -482,7 +521,7 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
       const range: DragRange = { lo, hi: lo + track.height - thumb.height };
       const to = track.y + track.height + 20;
       await page.mouse.move(x, y0);
-      await sweepRecorder(page, true, y0);
+      expect.soft(await startSweep(page, y0), 'drag: a pre-input baseline within 2 s').toBe(true);
       await recorder(page, true);
       await page.mouse.down();
       const t0 = Date.now();
@@ -495,7 +534,7 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
       sweepIntervals.push(...intervals(await recorder(page, false)));
       // Two frames more, so the last move's frame is sampled.
       await afterFrames(page, 2);
-      const samples = await sweepRecorder(page, false);
+      const samples = await stopSweep(page);
       drag = {
         ran: true,
         frames: samples.length,
@@ -505,11 +544,13 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
         reachedEnd: samples.some((x) => !x.canDown),
       };
       sweepSamples.push({ gesture: 'drag', samples });
+      expect.soft(drag.noBaseline, 'drag: no pre-input baseline').toBe(false);
       expect.soft(drag.missing, 'drag: frames with no position delivered').toBe(0);
       expect.soft(drag.nullTops, 'drag: input frames with no row shown').toBe(0);
       expect.soft(drag.inputFrames, 'input seen in the drag').toBeGreaterThan(0);
       expect.soft(drag.reachedEnd, 'the drag reached the last row').toBe(true);
     }
+    expect.soft(drag.ran, 'the drag ran').toBe(true);
     await page.evaluate(() => performance.mark('sweep:end'));
   });
   const sweepLt = longTasks(sweepEvents, {
@@ -523,6 +564,7 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
   const parts = [...sweepFlings, drag];
   const sweep = {
     stalls: sweepStalls,
+    noBaseline: parts.filter((x) => x.noBaseline).length,
     missing: parts.reduce((n, x) => n + x.missing, 0),
     nullTops: parts.reduce((n, x) => n + x.nullTops, 0),
     flings: sweepFlings,

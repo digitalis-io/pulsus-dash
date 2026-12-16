@@ -110,7 +110,8 @@ export interface SampleGaps {
   readonly nullTops: number;
 }
 
-/** What a recording lacks for `stalls` to judge it: `missing`, frames whose position was not
+/** What a recording lacks for `stalls` to judge it: `noBaseline`, sample 0 is not a pre-input
+ *  baseline (not delivered, no row shown, or input in it; an empty recording too); `missing`, frames whose position was not
  *  delivered or whose frame number was skipped (an empty recording has no baseline: 1);
  *  `nullTops`, input frames whose position, or whose baseline (the frame before), shows no row. */
 export function sampleGaps(s: readonly SweepSample[], drag?: DragRange): SampleGaps {
@@ -127,5 +128,8 @@ export function sampleGaps(s: readonly SweepSample[], drag?: DragRange): SampleG
     if (a === undefined || inputDir(a, b, drag) === 0) continue;
     if (a.top === null || b.top === null) nullTops += 1;
   }
-  return { noBaseline: false, missing, nullTops };
+  const b0 = s[0];
+  const noBaseline =
+    b0 === undefined || !b0.observed || b0.top === null || b0.wheel !== 0 || b0.pointer > 0;
+  return { noBaseline, missing, nullTops };
 }

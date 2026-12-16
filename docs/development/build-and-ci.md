@@ -608,7 +608,7 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
     ends of #66), each from rest, then a 3 s drag of `[data-log-scrollbar-thumb]` from the first row
     to 20 px past the track's end, each pointer move sent once the last one is dispatched (about one
     every two frames on a CI host; the thumb seeks at most once a frame). An in-page recorder
-    (`sweepRecorder`) samples once a frame in two phases: its rAF callback takes the wheel `deltaY`
+    (`startSweep`, `stopSweep`) samples once a frame in two phases: its rAF callback takes the wheel `deltaY`
     since the last frame and the pointer's y (the input the frame's callbacks apply); a
     `ResizeObserver` on a 1 px probe that callback resizes, which runs after every rAF callback and
     the layout of the same frame, then reads the top fully visible row (`topRow()`: its ordinal and
@@ -617,20 +617,25 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
     the rows' `data-ord`, so it runs on a build with slices too. `scripts/logScrollSweep.ts` (unit tests in `logScrollSweep.test.ts`) counts the
     **stalls**: a frame k whose input (a wheel, or in the drag a pointer move inside the y range
     where the thumb's fraction changes) asks to move the way the list could move at k − 1, while
-    the top row at k is still the one at k − 1: every such frame counts, the first one too (each
-    recording starts before the gesture, so its first sample is the pre-input baseline), also when
-    the list moves only on alternate frames. Each sample carries its frame number and whether the
-    probe's observer delivered its position; `sampleGaps` counts `missing` frames (no delivery, or a
-    skipped frame number) and `nullTops` (an input frame, or the frame before it, with no row
-    shown). **Script per frame**: each loop frame's
+    the top row at k is still the one at k − 1: every such frame counts, the first one too, also
+    when the list moves only on alternate frames. Each recording starts with a **pre-input
+    baseline**: `startSweep` drops frames until one is delivered, shows a row and has no wheel or
+    `pointermove` in it, and resolves only then (false after 2 s); each fling and the drag await it
+    before any input. Each sample carries its frame number, its `pointermove` count and whether the
+    probe's observer delivered its position; `sampleGaps` reports `noBaseline` (sample 0 not
+    delivered, showing no row, or with input in it; an empty recording), `missing` frames (no
+    delivery, or a skipped frame number) and `nullTops` (an input frame, or the frame before it,
+    with no row shown). **Script per frame**: each loop frame's
     `scriptMs` from `frames()` (the input, the layout and the pool update, T26-069's ≤ 4 ms on the
     reference machine) is annotated with its median, p95 and maximum; the drag's seeks are not loop
     frames and are not in it. `EventLatency` and input to rAF are read as above, and the long tasks
     between the sweep's marks with `pointermove` among the inputs.
     - **Always:** each fling starts within 2 rows of its ordinal (`topRow()` after the jump, before
       any input is recorded) and the drag at the first held row with the thumb at the top of its
-      track; in each fling and the drag no `missing` frame and no `nullTops` ("frames with no
-      position delivered", "input frames with no row shown"); 0 stalls (`sweep stalls (T26-069)`),
+      track, and the track a non-zero height; the drag ran (`the drag ran`); in each fling and the
+      drag a pre-input baseline within 2 s and none of `noBaseline` ("no pre-input baseline"),
+      `missing` ("frames with no position delivered") or `nullTops` ("input frames with no row
+      shown"); 0 stalls (`sweep stalls (T26-069)`),
       with input seen in each fling and in the
       drag (`inputFrames` > 0, so a recorder that saw nothing is not read as 0 stalls), each fling's
       top row past its ordinal and the drag reaching the last row; the always checks above are
@@ -649,9 +654,10 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
       reaches an end and records no stall (that needs a fling of about 120 000 rows).
   - Report: `test-results/bench-log-scroll.json` (`held`, `vsyncMs`, `control`, `fling`,
     `crossing`, `eventLatency`, `inputToRaf`, `latencySource`, `longTasks`, `ciOver`, `worstMs`,
-    `windowMs`, `mode`, and from #380 `sweep`: `stalls`, `missing`, `nullTops`, `flings` (`from`,
-    `to`, `frames`, `inputFrames`, `missing`, `nullTops`, `stalls` each), `drag` (`ms`, `ran`,
-    `frames`, `inputFrames`, `missing`, `nullTops`, `stalls`, `reachedEnd`), `intervals` (`samples`,
+    `windowMs`, `mode`, and from #380 `sweep`: `stalls`, `noBaseline` (gestures without one),
+    `missing`, `nullTops`, `flings` (`from`, `to`, `frames`, `inputFrames`, `noBaseline`,
+    `missing`, `nullTops`, `stalls` each), `drag` (`ms`, `ran`, `frames`, `inputFrames`,
+    `noBaseline`, `missing`, `nullTops`, `stalls`, `reachedEnd`), `intervals` (`samples`,
     `p50Ms`, `p90Ms`, `p95Ms`, `p99Ms`, `maxMs`), `scriptMs` (the same quantiles), `scriptMsP95`,
     `eventLatency`, `inputToRaf`, `latencySource`, `longTasks`, `tasks`, `ciOver`, `worstMs`,
     `windowMs`). Beside it, `test-results/bench-log-scroll-sweep-samples.json` holds every sweep
