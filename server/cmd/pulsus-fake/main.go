@@ -1,7 +1,9 @@
 // Command pulsus-fake serves the PulsusDB transcripts of internal/pulsusfake for the dev stack
 // (plan #62 §4.7): pulsus-fake [--listen ADDR] [--transcripts DIR] [--generate=true|false]
-// [--control]. --control serves GET /__fake/requests and POST /__fake/reset for the e2e rig and
-// keeps the newest 1 000 records (plan #63 §3.6).
+// [--control] [--flip-series N --flip-period P --flip-interval D] [--generate-delay D]
+// [--max-records N]. --control serves GET /__fake/requests and POST /__fake/reset for the e2e rig
+// and keeps the newest 1 000 records (plan #63 §3.6). The flip flags and the delay are
+// bench:leader-capacity's workload (#591).
 package main
 
 import (
@@ -28,33 +30,24 @@ func main() {
 }
 
 func run(args []string) int {
-	fs := flag.NewFlagSet("pulsus-fake", flag.ContinueOnError)
-	listen := fs.String("listen", "localhost:9091", "address to listen on")
-	dir := fs.String("transcripts", "", "directory of *.json transcripts (default: the embedded set)")
-	generate := fs.Bool("generate", true, "answer unmatched range and instant queries with a generated series")
-	control := fs.Bool("control", false, "serve /__fake/requests and /__fake/reset; keep records")
-	clip := fs.Bool("clip-grid", false, "answer a range transcript's matrix with only its samples on the request's grid")
-	if err := fs.Parse(args); err != nil {
-		return 2
+	c, code := parseArgs(args, os.Stderr)
+	if code != 0 {
+		return code
 	}
 	ts := pulsusfake.Default()
-	if *dir != "" {
+	if c.dir != "" {
 		var err error
-		if ts, err = pulsusfake.Load(os.DirFS(*dir)); err != nil {
+		if ts, err = pulsusfake.Load(os.DirFS(c.dir)); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 2
 		}
 	}
-	o := pulsusfake.Options{Generate: *generate, ClipToGrid: *clip}
-	if *control {
-		o.MaxRecords = controlRecords
-	}
-	f := pulsusfake.New(ts, o)
-	h := newHandler(f, *control, os.Stdout)
+	f := pulsusfake.New(ts, c.opts)
+	h := newHandler(f, c.control, os.Stdout)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp", *listen)
+	ln, err := lc.Listen(ctx, "tcp", c.listen)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "pulsus-fake: listen:", err)
 		return 1
@@ -76,6 +69,60 @@ func run(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// cmdConfig is the parsed command line.
+type cmdConfig struct {
+	listen, dir string
+	control     bool
+	opts        pulsusfake.Options
+}
+
+// parseArgs parses the flags; a refused command line returns exit code 2 (its message on stderr).
+func parseArgs(args []string, stderr io.Writer) (cmdConfig, int) {
+	fs := flag.NewFlagSet("pulsus-fake", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	listen := fs.String("listen", "localhost:9091", "address to listen on")
+	dir := fs.String("transcripts", "", "directory of *.json transcripts (default: the embedded set)")
+	generate := fs.Bool("generate", true, "answer unmatched range and instant queries with a generated series")
+	control := fs.Bool("control", false, "serve /__fake/requests and /__fake/reset; keep records")
+	clip := fs.Bool("clip-grid", false, "answer a range transcript's matrix with only its samples on the request's grid")
+	flipSeries := fs.Int("flip-series", 0, "answer instant queries with this many flip series (0: off)")
+	flipPeriod := fs.Int("flip-period", 100, "the flip period in ticks (even, ≥ 2): each series changes value every period/2 ticks")
+	flipInterval := fs.Duration("flip-interval", 60*time.Second, "the flip tick (whole seconds)")
+	delay := fs.Duration("generate-delay", 0, "wait this long before every generated answer")
+	maxRecords := fs.Int("max-records", 0, "keep only the newest N records (0: all); without it --control keeps 1000")
+	if err := fs.Parse(args); err != nil {
+		return cmdConfig{}, 2
+	}
+	bad := func(msg string) (cmdConfig, int) {
+		_, _ = fmt.Fprintln(stderr, "pulsus-fake:", msg)
+		return cmdConfig{}, 2
+	}
+	switch {
+	case *flipSeries < 0:
+		return bad("--flip-series must not be negative")
+	case *flipPeriod < 2 || *flipPeriod%2 != 0:
+		return bad("--flip-period must be even and at least 2")
+	case *flipInterval < time.Second || *flipInterval%time.Second != 0:
+		return bad("--flip-interval must be a positive whole number of seconds")
+	case *delay < 0:
+		return bad("--generate-delay must not be negative")
+	case *maxRecords < 0:
+		return bad("--max-records must not be negative")
+	}
+	o := pulsusfake.Options{Generate: *generate, ClipToGrid: *clip, GenerateDelay: *delay, MaxRecords: *maxRecords}
+	// --control keeps 1,000 records unless --max-records is given: an explicit value wins, 0 too
+	// (keep all; #591 code review r1 #3).
+	set := false
+	fs.Visit(func(f *flag.Flag) { set = set || f.Name == "max-records" })
+	if *control && !set {
+		o.MaxRecords = controlRecords
+	}
+	if *flipSeries > 0 {
+		o.Flip = &pulsusfake.Flip{Series: *flipSeries, Period: *flipPeriod, IntervalS: int64(*flipInterval / time.Second)}
+	}
+	return cmdConfig{listen: *listen, dir: *dir, control: *control, opts: o}, 0
 }
 
 // controlRecords bounds the records a --control fake keeps (the oldest are dropped).

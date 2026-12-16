@@ -20,7 +20,7 @@ SQUAWK_SHA256 := a61661808119a82515565503111099b070c869f73698f61cb1785de5d0c8b11
 	engine-wasm-st engine-wasm-probe e2e-build-probe e2e-build-release client-dev \
 	engine-gpu-smoke engine-bench \
 	go-licenses no-pulsusdb-host geo-test geo-data geo-check dev-env dev-db dev-migrate dev-up dev-down dev-reset itest-local itest-old-binary dev-smoke \
-	itest-local-selftest bench-bff bench-alert-feed bench-incident-topology load-rca-stage1-lag cpu-instr cpu-instr-update release schema-sql schema-sql-check image alert-core-ref
+	itest-local-selftest bench-bff bench-alert-feed chaos-alerting bench-leader bench-incident-topology load-rca-stage1-lag cpu-instr cpu-instr-update release schema-sql schema-sql-check image alert-core-ref
 
 # Dev stack (dev/compose.yaml, docs/development/dev-stack.md). COMPOSE may be any Docker Compose v2
 # compatible command. DEV_ENV_FILE is untracked: it holds the local settings and the PulsusDB URL.
@@ -337,6 +337,34 @@ bench-incident-topology:
 load-rca-stage1-lag:
 	@test -n "$${DASH_ITEST_PG_URLS:-}" || { echo "DASH_ITEST_PG_URLS is not set"; exit 1; }
 	RCA_LAG_LOAD=enforce CGO_ENABLED=1 go -C server test -tags itest -count=1 -run '^TestStage1LagLoad$$' -v ./internal/rca/
+
+# chaos:leader-kill and bench:leader-capacity (#591). BENCH_* are the bench's own compose project
+# and ports. The gates' temporary directory (TMPDIR and GOTMPDIR, inherited by the serve children):
+# under the ignored build/, emptied before and removed after every run; never the system temp dir.
+BENCH_PROJECT ?= pulsus-dash-bench
+BENCH_PG16_PORT ?= 57434
+BENCH_FAKE_PORT ?= 59092
+GATE_TMP = $(CURDIR)/build/gate-tmp/$@
+
+# chaos:leader-kill (#591, T05 §7.1): 3 replicas, 20 SIGKILLs of the leader. Needs
+# DASH_ITEST_PG_URLS, or ITEST_GOAL=chaos-alerting make itest-local.
+chaos-alerting:
+	@test -n "$${DASH_ITEST_PG_URLS:-}" || { echo "DASH_ITEST_PG_URLS is not set"; exit 1; }
+	rm -rf $(GATE_TMP) && mkdir -p $(GATE_TMP) && trap 'rm -rf $(GATE_TMP)' EXIT; \
+	  export TMPDIR=$(GATE_TMP) GOTMPDIR=$(GATE_TMP); \
+	  DASH_ITEST_CHAOS=1 CGO_ENABLED=1 go -C server test -race -tags itest -count=1 -timeout 40m -run '^TestChaosLeaderKill$$' -v ./cmd/pulsus-dash/
+
+# bench:leader-capacity (#591, T16 §7): its own pg16 and pulsus-fake-bench, removed on every exit.
+bench-leader:
+	rm -rf $(GATE_TMP) && mkdir -p $(GATE_TMP) && \
+	trap '$(COMPOSE) -f dev/compose.yaml -p $(BENCH_PROJECT) --profile bench down -v; rm -rf $(GATE_TMP)' EXIT; \
+	  export TMPDIR=$(GATE_TMP) GOTMPDIR=$(GATE_TMP); \
+	  DEV_PG16_PORT=$(BENCH_PG16_PORT) DEV_PULSUS_FAKE_BENCH_PORT=$(BENCH_FAKE_PORT) \
+	  $(COMPOSE) -f dev/compose.yaml -p $(BENCH_PROJECT) --profile bench up -d --wait pg16 pulsus-fake-bench && \
+	  DASH_BENCH=1 GOMAXPROCS=8 DASH_BENCH_PULSUS_URL=http://localhost:$(BENCH_FAKE_PORT) \
+	  DASH_ITEST_PG_URLS='pg16=postgres://postgres@localhost:$(BENCH_PG16_PORT)/postgres?sslmode=disable' \
+	  CGO_ENABLED=1 go -C server test -tags itest -count=1 -timeout 30m -run '^TestLeaderCapacityBench$$' \
+	  -v ./cmd/pulsus-dash/
 
 # The BFF budgets (plan #62 §8.1, T05-006). bench-bff runs the two time budgets: under
 # REFERENCE_LAB=1 they fail over their thresholds, elsewhere they skip (reference lab only).

@@ -144,6 +144,39 @@ The image is `dev/pulsus-fake.Dockerfile`, a static binary on `scratch`; its
 `ci:fake-image` builds and runs it and checks that `runtimeinfo` answers with
 `X-Pulsus-Query-Id: fake-runtimeinfo-1` within 10 s.
 
+## The flip generator (bench:leader-capacity)
+
+`bench:leader-capacity` ([build and CI](build-and-ci.md#chaos-alerting-and-bench-leader)) needs a PulsusDB whose rule
+answers change at a known rate and take a known time. The generator has two options for it
+(`pulsusfake.Options.Flip` and `GenerateDelay`, #591):
+
+| Flag | Default | Effect |
+|---|---|---|
+| `--flip-series N` | `0` (off) | an unmatched instant query (`/api/v1/query`) is answered with N series `{series="0"}` … `{series="<N−1>"}` instead of the one sin series; range queries are unchanged |
+| `--flip-period P` | `100` | the period in ticks; even and at least 2 |
+| `--flip-interval D` | `60s` | the tick; a whole number of seconds |
+| `--generate-delay D` | `0` | every generated answer (instant or range, flip or not) waits D first; a request cancelled meanwhile is recorded `cancelled` and gets no body |
+| `--max-records N` | `0` (keep all) | keep only the newest N records; without the flag `--control` keeps 1 000, and an explicit N wins, `--max-records=0` (keep all) included |
+
+Series i of query text q at the form's `time` t (seconds) has the value
+
+```
+k = ⌊t / interval⌋;  h = fnv32a(q ‖ 0x00 ‖ decimal(i)) mod P
+v = ⌊(k + h) / (P/2)⌋ mod 2          (0 or 1)
+```
+
+so each series changes value once every P/2 ticks, and 2/P of all series change on every tick (2 %
+at the default 100). The value depends only on the query text, the series and the tick, so any
+replica or retry asking for the same tick gets the same answer, and the `time` is echoed in each
+sample. An odd or smaller period, a negative count, delay or record bound, or an interval that is
+not a positive whole number of seconds exits 2. `TestFlipValues`, `TestFlipRate` and
+`TestGenerateDelay` (`internal/pulsusfake`) and `TestFlipFlags` (`cmd/pulsus-fake`) cover them.
+
+The compose profile `bench` of `dev/compose.yaml` adds the service `pulsus-fake-bench` with the
+bench's workload: `--generate-delay=50ms --flip-series=25 --flip-period=100 --flip-interval=60s
+--max-records=1000`, on loopback port `DEV_PULSUS_FAKE_BENCH_PORT` (default 59092). Only
+`make bench-leader` starts it, in its own project, and removes it on exit.
+
 ## In the e2e suite: control mode
 
 `tools/e2e/fake.sh PORT` runs `build/e2e-fake/pulsus-fake --listen localhost:PORT --transcripts
@@ -331,6 +364,7 @@ with the `captured`, `pulsusdb`, `method` and `sanitised` header, and run the `l
 | `unit:query-hash` | `internal/keyhash/keyhash_test.go` |
 | `unit:contract-window` | `internal/pulsusdb/contract_window_test.go` |
 | `ci:go-test` (control mode, e2e transcripts) | `cmd/pulsus-fake/control_test.go`, `cmd/pulsus-fake/transcripts_test.go` |
+| `ci:go-test` (the flip generator, #591) | `internal/pulsusfake/fake_test.go` (`TestFlipValues`, `TestFlipRate`, `TestGenerateDelay`), `cmd/pulsus-fake/main_test.go` (`TestFlipFlags`) |
 | `unit:stream-decode`, `unit:updec`, `unit:decoration`, `unit:retry-budget`, `unit:tenant-limit`, `unit:timeout-budget`, `unit:credential-strength`, `unit:virtual-guard`, `unit:sanitise`, `unit:error-position`, `unit:promql-step` | `internal/pulsusdb/*_test.go` |
 | `unit:range-golden`, `unit:range-streams`, `unit:range-abort`, `unit:prom-routes`, `unit:body-validation`, `unit:upstream-errors`, `unit:deadlines`, `unit:body-limits`, `unit:redact-adversarial`, `unit:redact-prop`, `unit:permission-declared` | `internal/gateway/*_test.go` |
 | `unit:log-cursor` | `internal/gateway/cursor_test.go` |

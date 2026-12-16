@@ -610,6 +610,7 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 		// its pass is the leader's work. A wedged query source abdicates this process (§4.4).
 		ev := eval.New(eval.Options{DB: db, Source: source, Clock: l.Clock().Now,
 			QueryTimeout: time.Duration(cfg.Alerting.Evaluator.QueryTimeout), Logger: logger, Metrics: em,
+			OnCommit: e.EvalOnCommit,
 			OnWedged: func(ctx context.Context) {
 				if err := c.Abdicate(ctx, leader.AbdicateQuerySourceWedged); err != nil {
 					logger.Warn("alerting_abdicate_failed", "error", err.Error())
@@ -621,8 +622,16 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 		if health != nil {
 			// The PulsusDB prober (#593): every candidate, for the process lifetime, probes every
 			// binding of every organisation with a rule; its latest answer is the heartbeat's okAtMs.
-			prober, err = pdbsource.NewProber(pdbsource.ProberOptions{PulsusDB: pdb, Bindings: ev.Bindings, Health: health,
-				PGNow: l.Clock().Now, Registerer: reg, Logger: logger})
+			po := pdbsource.ProberOptions{PulsusDB: pdb, Bindings: ev.Bindings, Health: health,
+				PGNow: l.Clock().Now, Registerer: reg, Logger: logger}
+			if e.ProbeCall != nil {
+				// The bench's probe recorder (#591) around the production call.
+				po.Call = e.ProbeCall(func(ctx context.Context, rc *core.RequestCtx) error {
+					_, err := pdb.RuntimeInfo(ctx, rc)
+					return err
+				})
+			}
+			prober, err = pdbsource.NewProber(po)
 			if err != nil {
 				stopEval()
 				return nil, err

@@ -399,7 +399,7 @@ Every other absent instance is kept and stepped (`noSeries`) on every tick, so a
 | `internal/alerting/eval` | `Evaluator` (`Run`, `Work`, `Wedged`), the cache, the grid, the keys, the tick and the commit |
 | `internal/alerting/eval/evaltest` | `FakeSource`: scripted answers, delays, calls that hang with or without honouring the context, call counters |
 | `internal/store/alerteval.go`, `queries/alerteval.sql` | `RuleSpecsAt`, `RuleEvalMarks`, `Instances` (streamed), `WriteEvalBatch` (with `InsertCarries` and `RecordReplayHours`) |
-| `cmd/pulsus-dash` (`serve.go`) | builds the evaluator over the [alert query source](alert-query-source.md) on the gateway's PulsusDB client; `runEnv.QuerySource` replaces it in tests, and `runEnv.LeaderWork` replaces the evaluator |
+| `cmd/pulsus-dash` (`serve.go`) | builds the evaluator over the [alert query source](alert-query-source.md) on the gateway's PulsusDB client; `runEnv.QuerySource` replaces it in tests, and `runEnv.LeaderWork` replaces the evaluator; `runEnv.EvalOnCommit` and `runEnv.ProbeCall` are the bench's recorders ([below](#the-leader-kill-chaos-gate-and-the-capacity-bench-591)) |
 
 The unit tests run the evaluator over an in-memory fake inside `testing/synctest` bubbles. They
 cover the grid and the offset, the key golden values, the result mapping, retention, the query
@@ -426,4 +426,88 @@ The frontier (#694): `TestProgressFrontier` and `TestDueTickFloor` (unit); `Test
 in `cmd/pulsus-dash` (a rule created, resumed, rescheduled, restored, or created after a recovery
 and a takeover never ticks below the persisted frontier).
 
-`chaos:leader-kill` and `bench:leader-capacity` are #591.
+### The leader-kill chaos gate and the capacity bench (#591)
+
+Two local gates run the production `serve` as child processes of the itest binary (the
+`DASH_ITEST_CHILD` re-exec of `child_itest_test.go`), so a kill is a real SIGKILL and the leader
+runs everything a leader runs: the evaluator, the grouper, the dispatcher, RCA stage 1, the prober
+and the yield watcher. Neither runs in `make itest`: the tests skip without `DASH_ITEST_CHAOS=1` and
+`DASH_BENCH=1`. How to run them, their duration and the miss policy are in
+[build and CI](../development/build-and-ci.md#chaos-alerting-and-bench-leader).
+
+**`chaos:leader-kill`** (`TestChaosLeaderKill`, `cmd/pulsus-dash/chaos_leader_itest_test.go`; on
+every cluster of `DASH_ITEST_PG_URLS`, in parallel). The lease is `ttl: 6s, renew: 1s, poll: 500ms`
+and the seed binding points at `chaosPDB`, an in-test PulsusDB: the instant query
+`up{chaos="r<n>"}` answers 100 series `{series="s<i>"}` at the form's `time` with
+`chaosValue(n, i, ⌊time / 30⌋, s0)`, which is 0 before the grid index `s0` and then 1 when
+`(k + n + i) mod 4 < 2`; every other request is the default fake's. The test
+
+1. starts replica A, creates 50 rules (`chaos r0` … `chaos r49`, 30 s, threshold `> 0.5`, `for: 0`,
+   `damping: false`) through its API, then starts B and C;
+2. sets `s0` two grid indices after the newest evaluated tick once every rule has evaluated, and
+   waits until every rule has evaluated `s0` (the token then is f0);
+3. SIGKILLs the leader 20 times, each `2 s + (k mod 5)·5 s` after its term was seen, finding it by
+   its `alerting_leadership` line, and starts a replacement at once;
+4. waits until every rule has evaluated `e = max(now + 2, s0 + 9)` (grid indices), checks the
+   replicas, and SIGTERMs them.
+
+It asserts (a) each takeover in at most 9 s (TTL + 3 s) and a final token of f0 + 20; (b) no missed
+tick and no error in `rule_eval_stats`, at most 20 late ticks per rule; (c) at least 10 000 expected
+firings, each exactly one `alert_events` row with its `idem_key` (kind `transition`, rule, labels
+hash, `body.ruleId`, labels `{"series": "s<i>"}`, from, `to: firing`, and `body.t` parsed as
+RFC 3339 equal to the tick) and exactly one `state` row in `alert_transitions` (rule, labels hash,
+labels, from, to, and `at` compared as a time, never as text); (d) no other firing (from anything
+but `firing`) in either table at or before the rule's `e` tick, and no (rule, labels hash, at)
+twice; (e) no `alerting_yield` line, `job_leases.successor` null, and every live replica's
+`members.stats.pulsusdb.okAtMs` within 30 s of Postgres now.
+
+The expected set (`expectedFirings`, `chaos_expect_test.go`, unit-tested by
+`TestChaosExpectedFirings`) is derived from `chaosValue` and the tick grid alone: a firing at grid
+index g in `[s0, e]` where the value is 1 and was 0 at g − 1, at tick `g·30 000 + OffsetOf(rule,
+30 s)` ms, from `normal` for the series' first firing and `resolved` after (Resolved is held 15 min,
+T16-002; a run is shorter). Its key is built from bytes in the test, not by the evaluator's
+helpers: SHA-256 of `"t1" ‖ org ‖ rule ‖ BE64(keyhash.Labels({series="s<i>"})) ‖ len(from) ‖ from ‖
+0x06 "firing" ‖ BE64(tick ms)`.
+
+**`bench:leader-capacity`** (`TestLeaderCapacityBench`, `cmd/pulsus-dash/bench_leader_itest_test.go`;
+PostgreSQL 16 only, other clusters skip with a log). It fails at once with
+`bench:leader-capacity: reference prerequisites not met` under `-race`, with `GOMAXPROCS` other
+than 8 or without `DASH_BENCH_PULSUS_URL`. On a delivering database (KEK, loopback egress, delivery
+on) with the seed binding and 1,499 more (`b0001` … `b1499`) pointing at `pulsus-fake-bench`, it
+starts leader A, creates a default contact point with one webhook to an in-test receiver and 20,000
+rules (`bench r<n>`, 60 s, `up{bench="r<n>"}`), 16 requests at a time. Each rule's query gets the
+flip generator's 25 series ([testing against PulsusDB](../development/testing-pulsusdb.md#the-flip-generator-benchleader-capacity)):
+500,000 instances, 2 % changing value per tick. After the warm-up (500,000 instances, two commits of
+every rule) it measures the window `[W0, W0 + 5 min)` from the next whole minute, then starts B,
+waits for its full cache refresh and SIGTERMs A. The checks, each reported as
+`bench:leader-capacity MISS: <figure> <value> > <budget>`:
+
+| | Figure | Budget |
+|---|---|---|
+| (a) | commits in the window | 100,000: each rule once per tick |
+| (b) | tick lag, committed − tick, p99 | < 10 s |
+| (c) | write transaction (`txDur`) p99 | < 500 ms |
+| (d) | `missed`, `errors` in `rule_eval_stats` for the window's hours | 0 |
+| (e) | state transitions per tick (workload check) | 1.5–2.5 % of 500,000 |
+| (f) | A's token from the warm-up to the takeover; gap between successive `renewed_at`, and the last one's age at the window's end | unchanged; ≤ 7 s |
+| (g) | oldest unconsumed `alert_events` row, every 5 s; `outbox_stalled`, `dispatch_stalled` | ≤ 60 s; none |
+| (h) | bindings covered: each has a probe start before the window, one after it and at least ⌊300 / 15⌋ − 1 = 19 inside; gap between a binding's starts across the whole window, from the last start before it to the first after it; p99 of \|gap − 15 s\| over those gaps; failed probes in the window | 1,500; ≤ 30 s (2 × 15 s); ≤ 1 s; 0 |
+| (i) | `failingSinceMs` in A's `members.stats`, every second; `alerting_probe_over_capacity` | never; none |
+| (j) | B's first commit after its acquisition; `alerting_load_failed` on B; missed ticks across the takeover | ≤ 10 s; none; 0 |
+
+It ends with one `bench:leader-capacity` log line holding every figure, `GOMAXPROCS`,
+`runtime.NumCPU`, `/proc/loadavg` at the start and the end, and A's CPU seconds over the window
+(`/proc/<pid>/stat` utime + stime). The window analysis of (f) and (h) is two pure functions,
+`renewalGap` and `analyseProbes` (`cmd/pulsus-dash/bench_window_test.go`), unit-tested on
+synthetic timelines by `TestBenchRenewalGap` and `TestBenchProbeWindow`: a prober that stops after
+one round, starts late or skips two slots in a row fails, and so does a renewal that stalls near the
+window's end. After the window the bench keeps reading probe starts until every binding has one past
+the window or `w1 + 2 × 15 s` has passed (`probesCollected`, `TestBenchProbesCollected`).
+
+**The `serve-bench` seams.** `DASH_ITEST_CHILD=serve-bench` runs `serve --api-only` as `serve-plain`
+does, plus two test-only `runEnv` hooks, nil in production: `EvalOnCommit` (passed to
+`eval.Options.OnCommit`) writes `<rule> <tick ms> <started ms> <committed ms> <txDur µs>` per
+committed rule tick to `DASH_ITEST_COMMITS_FILE`, and `ProbeCall` (wrapping the prober's
+`PulsusDB.RuntimeInfo` call, `pdbsource.ProberOptions.Call`) writes `<binding> <start unix ns>
+<end unix ns> <ok 0/1>` per probe to `DASH_ITEST_PROBES_FILE`. Both are buffered and flushed every
+second and at exit. Started and committed are on the Postgres clock.

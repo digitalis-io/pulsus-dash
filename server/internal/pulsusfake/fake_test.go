@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -331,5 +333,133 @@ func TestClipToGrid(t *testing.T) {
 	vec := []byte(`{"status":"success","data":{"resultType":"vector","result":[]}}`)
 	if string(clipMatrix(r, vec)) != string(vec) {
 		t.Error("a vector body changed")
+	}
+}
+
+// flipWant is the flip formula of Flip's doc, computed here independently of the fake.
+func flipWant(q string, i int, k int64, period int) float64 {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(q))
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(strconv.Itoa(i)))
+	hv := int64(h.Sum32() % uint32(period)) //nolint:gosec // period > 0
+	return float64(((k + hv) / int64(period/2)) % 2)
+}
+
+// flipVector posts an instant query and returns its time echo and its values by series.
+func flipVector(t *testing.T, base, q, at string) (map[string]string, map[string]float64) {
+	t.Helper()
+	resp, body := post(t, base, "/api/v1/query", url.Values{"query": {q}, "time": {at}})
+	if resp.StatusCode != 200 {
+		t.Fatalf("flip %q at %s: %d %s", q, at, resp.StatusCode, body)
+	}
+	var out struct {
+		Status string `json:"status"`
+		Data   struct {
+			ResultType string `json:"resultType"`
+			Result     []struct {
+				Metric map[string]string `json:"metric"`
+				Value  [2]any            `json:"value"`
+			} `json:"result"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(body), &out); err != nil || out.Status != "success" || out.Data.ResultType != "vector" {
+		t.Fatalf("flip body %s: %v", body, err)
+	}
+	times, vals := map[string]string{}, map[string]float64{}
+	for _, r := range out.Data.Result {
+		s := r.Metric["series"]
+		if len(r.Metric) != 1 || s == "" {
+			t.Fatalf("flip metric %v, want only series", r.Metric)
+		}
+		ts, _ := r.Value[0].(float64)
+		times[s] = strconv.FormatFloat(ts, 'f', -1, 64)
+		vs, _ := r.Value[1].(string)
+		v, err := strconv.ParseFloat(vs, 64)
+		if err != nil {
+			t.Fatalf("flip value %v: %v", r.Value[1], err)
+		}
+		vals[s] = v
+	}
+	return times, vals
+}
+
+// The flip generator (#591 §3.1): Series series, each value the formula of the query, series and
+// tick, the time echoed.
+func TestFlipValues(t *testing.T) {
+	f := New(nil, Options{Generate: true, Flip: &Flip{Series: 3, Period: 4, IntervalS: 30}})
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	const q = `up{bench="r7"}`
+	for k := int64(0); k < 8; k++ {
+		at := strconv.FormatInt(k*30, 10)
+		times, vals := flipVector(t, srv.URL, q, at)
+		if len(vals) != 3 {
+			t.Fatalf("k %d: %d series, want 3", k, len(vals))
+		}
+		for i := range 3 {
+			s := strconv.Itoa(i)
+			if times[s] != at {
+				t.Errorf("k %d series %s: time %s, want %s", k, s, times[s], at)
+			}
+			if want := flipWant(q, i, k, 4); vals[s] != want {
+				t.Errorf("k %d series %s: value %v, want %v", k, s, vals[s], want)
+			}
+		}
+	}
+}
+
+// The flip rate (#591, T16 §10): 2 % of the instances change value per tick.
+func TestFlipRate(t *testing.T) {
+	f := New(nil, Options{Generate: true, Flip: &Flip{Series: 25, Period: 100, IntervalS: 60}})
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	const k = 29_000_000 // a tick of 2025
+	changed, total := 0, 0
+	for n := range 1000 {
+		q := fmt.Sprintf(`up{bench="r%d"}`, n)
+		_, a := flipVector(t, srv.URL, q, strconv.FormatInt(k*60, 10))
+		_, b := flipVector(t, srv.URL, q, strconv.FormatInt((k+1)*60, 10))
+		if len(a) != 25 || len(b) != 25 {
+			t.Fatalf("%s: %d and %d series, want 25", q, len(a), len(b))
+		}
+		for s, v := range a {
+			total++
+			if b[s] != v {
+				changed++
+			}
+		}
+	}
+	if pct := 100 * float64(changed) / float64(total); total != 25_000 || pct < 1.8 || pct > 2.2 {
+		t.Errorf("%d of %d instances changed (%.2f %%), want 1.8–2.2 %%", changed, total, pct)
+	}
+}
+
+// GenerateDelay (#591 §3.1): a generated answer waits for it; a request cancelled meanwhile is
+// recorded Cancelled and gets no body.
+func TestGenerateDelay(t *testing.T) {
+	f := New(nil, Options{Generate: true, GenerateDelay: 50 * time.Millisecond})
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	t0 := time.Now()
+	resp, body := post(t, srv.URL, "/api/v1/query", url.Values{"query": {"up"}, "time": {"60"}})
+	if el := time.Since(t0); resp.StatusCode != 200 || el < 50*time.Millisecond {
+		t.Errorf("delayed answer %d after %v, want 200 after ≥ 50 ms (%s)", resp.StatusCode, el, body)
+	}
+	f.Reset()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/api/v1/query", strings.NewReader("query=up&time=60"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if r, err := http.DefaultClient.Do(req); err == nil {
+		b, _ := io.ReadAll(r.Body)
+		_ = r.Body.Close()
+		t.Errorf("the cancelled request got %d %q, want no answer", r.StatusCode, b)
+	}
+	wctx, wcancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer wcancel()
+	rec, err := f.WaitCancelled(wctx, "generated")
+	if err != nil || !rec.Cancelled || rec.Completed {
+		t.Errorf("WaitCancelled = %+v, %v", rec, err)
 	}
 }

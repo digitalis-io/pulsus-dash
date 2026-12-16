@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"os"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/lease"
@@ -20,8 +22,9 @@ import (
 )
 
 // TestMain re-executes the test binary as a serve process for the process-level lease tests
-// (alerting_itest_test.go) when DASH_ITEST_CHILD=serve, and as a plain serve process when
-// DASH_ITEST_CHILD=serve-plain.
+// (alerting_itest_test.go) when DASH_ITEST_CHILD=serve, as a plain serve process when
+// DASH_ITEST_CHILD=serve-plain, and as a plain serve process that records its commits and probes
+// when DASH_ITEST_CHILD=serve-bench (#591).
 func TestMain(m *testing.M) {
 	switch os.Getenv("DASH_ITEST_CHILD") {
 	case "serve":
@@ -30,6 +33,8 @@ func TestMain(m *testing.M) {
 		// A fresh process running serve as a release does (no test work, no injected source).
 		os.Exit(run(signalContext(), runEnv{Args: []string{"serve", "--api-only", "--config", os.Getenv("DASH_ITEST_CHILD_CONFIG")},
 			Environ: os.Environ(), Stdout: os.Stdout, Stderr: os.Stderr}))
+	case "serve-bench":
+		os.Exit(runBenchChild())
 	}
 	os.Exit(m.Run())
 }
@@ -136,4 +141,106 @@ func (c *stallConn) TryAcquire(ctx context.Context, key string, holder uuid.UUID
 	<-ctx.Done()
 	childLog("itest_stall_ended", "elapsed_ms", time.Since(start).Milliseconds())
 	return res, ctx.Err()
+}
+
+// runBenchChild runs serve as serve-plain does, writing one line per committed rule tick to
+// DASH_ITEST_COMMITS_FILE (<rule> <tick ms> <started ms> <committed ms> <txDur µs>) and one per
+// probe to DASH_ITEST_PROBES_FILE (<binding> <start unix ns> <end unix ns> <ok 0/1>). Both are
+// buffered, flushed every second and at exit (#591 §3.2).
+func runBenchChild() int {
+	commits, err := openRecordFile(os.Getenv("DASH_ITEST_COMMITS_FILE"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "serve-bench:", err)
+		return exitRuntime
+	}
+	probes, err := openRecordFile(os.Getenv("DASH_ITEST_PROBES_FILE"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "serve-bench:", err)
+		return exitRuntime
+	}
+	stop := make(chan struct{})
+	flushed := make(chan struct{})
+	go func() {
+		defer close(flushed)
+		t := time.NewTicker(time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				commits.flush()
+				probes.flush()
+			}
+		}
+	}()
+	e := runEnv{Args: []string{"serve", "--api-only", "--config", os.Getenv("DASH_ITEST_CHILD_CONFIG")},
+		Environ: os.Environ(), Stdout: os.Stdout, Stderr: os.Stderr,
+		EvalOnCommit: func(c eval.CommitInfo) {
+			commits.line(fmt.Sprintf("%s %d %d %d %d", c.Rule, c.Tick.UnixMilli(), c.Started.UnixMilli(), c.Committed.UnixMilli(), c.TxDur.Microseconds()))
+		},
+		ProbeCall: func(next func(context.Context, *core.RequestCtx) error) func(context.Context, *core.RequestCtx) error {
+			return func(ctx context.Context, rc *core.RequestCtx) error {
+				start := time.Now()
+				err := next(ctx, rc)
+				ok := 0
+				if err == nil {
+					ok = 1
+				}
+				probes.line(fmt.Sprintf("%s %d %d %d", rc.Tenant.Binding.ID, start.UnixNano(), time.Now().UnixNano(), ok))
+				return err
+			}
+		},
+	}
+	code := run(signalContext(), e)
+	close(stop)
+	<-flushed
+	commits.close()
+	probes.close()
+	return code
+}
+
+// recordFile is one buffered line file of a serve-bench child.
+type recordFile struct {
+	mu sync.Mutex
+	f  *os.File
+	w  *bufio.Writer
+}
+
+func openRecordFile(path string) (*recordFile, error) {
+	if path == "" {
+		return &recordFile{}, nil
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600) //nolint:gosec // the test's own temp file
+	if err != nil {
+		return nil, err
+	}
+	return &recordFile{f: f, w: bufio.NewWriterSize(f, 1<<20)}, nil
+}
+
+func (r *recordFile) line(s string) {
+	if r.w == nil {
+		return
+	}
+	r.mu.Lock()
+	_, _ = r.w.WriteString(s)
+	_ = r.w.WriteByte('\n')
+	r.mu.Unlock()
+}
+
+func (r *recordFile) flush() {
+	if r.w == nil {
+		return
+	}
+	r.mu.Lock()
+	_ = r.w.Flush()
+	r.mu.Unlock()
+}
+
+func (r *recordFile) close() {
+	if r.w == nil {
+		return
+	}
+	r.flush()
+	_ = r.f.Close()
 }

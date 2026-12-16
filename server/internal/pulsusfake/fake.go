@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"math"
 	"net/http"
@@ -27,6 +28,25 @@ type Options struct {
 	// grid (start ≤ t ≤ end, on the step), as a real PulsusDB does (#304: the range store asks for
 	// neighbouring windows and coarser steps of a recorded query).
 	ClipToGrid bool
+	// Flip, when set, makes the generator answer an instant query with Flip's series (nil: the
+	// one sin series).
+	Flip *Flip
+	// GenerateDelay is waited before every generated answer; a request cancelled meanwhile is
+	// recorded as for a transcript's DelayMs.
+	GenerateDelay time.Duration
+}
+
+// Flip makes the generator answer an instant query (/api/v1/query) with Series series
+// {series="<i>"}, i < Series, and series i's value at form time t (seconds) for query q:
+//
+//	k = ⌊t / IntervalS⌋;  h = fnv32a(q ‖ 0x00 ‖ decimal(i)) mod Period
+//	v = ⌊(k + h) / (Period/2)⌋ mod 2          (0 or 1)
+//
+// so each instance changes value once every Period/2 ticks: 2/Period of them per tick (#591).
+// Period is even and ≥ 2. Range queries are unchanged.
+type Flip struct {
+	Series, Period int
+	IntervalS      int64
 }
 
 // Recorded is one request the fake received.
@@ -143,8 +163,19 @@ func (f *Fake) replay(w http.ResponseWriter, r *http.Request, rec *Recorded, res
 }
 
 // generate answers one series {fake="generated"} with sin(t_s / 600) on the request's grid
-// (query_range) or at its time (query).
+// (query_range) or at its time (query), or with Options.Flip an instant query with the flip
+// series; Options.GenerateDelay is waited first.
 func (f *Fake) generate(w http.ResponseWriter, r *http.Request, rec *Recorded) {
+	if f.o.GenerateDelay > 0 {
+		t := time.NewTimer(f.o.GenerateDelay)
+		defer t.Stop()
+		select {
+		case <-t.C:
+		case <-r.Context().Done():
+			f.cancelled(rec)
+			return
+		}
+	}
 	num := func(k string, def float64) float64 {
 		v, err := strconv.ParseFloat(r.Form.Get(k), 64)
 		if err != nil {
@@ -156,11 +187,15 @@ func (f *Fake) generate(w http.ResponseWriter, r *http.Request, rec *Recorded) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Pulsus-Query-Id", "fake-generated")
 	var body string
-	if r.URL.Path == "/api/v1/query" {
+	switch {
+	case r.URL.Path == "/api/v1/query" && f.o.Flip != nil:
+		at := num("time", float64(time.Now().Unix()))
+		body = flipBody(*f.o.Flip, r.Form.Get("query"), at)
+	case r.URL.Path == "/api/v1/query":
 		at := num("time", float64(time.Now().Unix()))
 		body = fmt.Sprintf(`{"status":"success","data":{"resultType":"vector","result":[{"metric":{"fake":"generated"},"value":[%s,%q]}]}}`,
 			strconv.FormatFloat(at, 'f', -1, 64), val(at))
-	} else {
+	default:
 		start, end, step := num("start", 0), num("end", 0), num("step", 15)
 		if step <= 0 {
 			step = 15
@@ -178,6 +213,33 @@ func (f *Fake) generate(w http.ResponseWriter, r *http.Request, rec *Recorded) {
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.WriteString(w, body)
 	f.update(rec, func(x *Recorded) { x.Completed = true })
+}
+
+// flipBody is the vector body of the flip series of query q at time at (seconds, ≥ 0): series i is
+// ⌊(k + h) / (Period/2)⌋ mod 2 with k = ⌊at / IntervalS⌋ and h = fnv32a(q ‖ 0x00 ‖ decimal(i))
+// mod Period.
+func flipBody(fl Flip, q string, at float64) string {
+	k := int64(math.Floor(at / float64(fl.IntervalS)))
+	half := int64(fl.Period / 2)
+	ts := strconv.FormatFloat(at, 'f', -1, 64)
+	var b strings.Builder
+	b.Grow(64 + fl.Series*48)
+	b.WriteString(`{"status":"success","data":{"resultType":"vector","result":[`)
+	h := fnv.New32a()
+	for i := range fl.Series {
+		h.Reset()
+		_, _ = h.Write([]byte(q))
+		_, _ = h.Write([]byte{0})
+		_, _ = h.Write([]byte(strconv.Itoa(i)))
+		hv := int64(h.Sum32() % uint32(fl.Period)) //nolint:gosec // Period is validated ≥ 2
+		v := ((k + hv) / half) % 2
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(&b, `{"metric":{"series":"%d"},"value":[%s,"%d"]}`, i, ts, v)
+	}
+	b.WriteString("]}}")
+	return b.String()
 }
 
 // clipMatrix is body with every matrix series' samples outside the request's grid dropped (every
