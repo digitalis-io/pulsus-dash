@@ -66,6 +66,8 @@ func TestE2ETranscripts(t *testing.T) {
 		"legend-list-twelve",
 		// The Explore › Logs set (plan #66 Part C §3.13).
 		"logs-checkout-1h", "logs-checkout-brushed",
+		// The pipeline query of e2e:log-patterns' loaded-lines patterns (#736).
+		"logs-checkout-pipeline-range",
 		// The board Logs panel of e2e:log-patterns (#376): its lines, copies of the fake's testdata.
 		"logs-checkout-range",
 		"logs-checkout-volume-1h", "logs-checkout-volume-brushed",
@@ -76,8 +78,9 @@ func TestE2ETranscripts(t *testing.T) {
 		"logs-label-values-app", "logs-labels", "logs-metric-checkout",
 		"logs-paging-1", "logs-paging-2", "logs-paging-volume", "logs-parse-error",
 		// The patterns route of e2e:log-patterns (#375, #376): copies of the fake's testdata.
-		"logs-patterns-baseline-7d", "logs-patterns-baseline-prev", "logs-patterns-count",
-		"logs-patterns-window",
+		"logs-patterns-baseline-7d", "logs-patterns-baseline-prev",
+		"logs-patterns-count-pipeline", // the patterns route over a pipeline query (#736)
+		"logs-patterns-count", "logs-patterns-window",
 		"logs-slow-volume",
 		"logs-slow", "logs-too-broad", "logs-truncated-volume", "logs-truncated",
 		"metadata", "metric-names",
