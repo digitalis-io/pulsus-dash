@@ -37,6 +37,7 @@ func (s *Source) readBurn(ctx context.Context, rc *core.RequestCtx, p Planned, f
 		lr, err := s.o.PulsusDB.LogQueryRange(ctx, rc, pulsusdb.LogRangeQuery{Query: p.Query, Grid: g,
 			Window: pulsusdb.LogWindow{LoNs: from * 1_000_000, HiNs: t * 1_000_000}, Limit: 1, Direction: pulsusdb.Backward,
 			MaxBodyBytes: body, Decode: burnDecode(lim)})
+		s.o.Health.Record(Classify(err))
 		if err != nil {
 			return nil, burnReadError(err)
 		}
@@ -48,6 +49,7 @@ func (s *Source) readBurn(ctx context.Context, rc *core.RequestCtx, p Planned, f
 		var err error
 		rs, err = s.o.PulsusDB.QueryRange(ctx, rc, pulsusdb.RangeQuery{Query: p.Query, Start: time.UnixMilli(from),
 			End: time.UnixMilli(t), StepMs: step, MaxBodyBytes: body, Decode: burnDecode(lim)})
+		s.o.Health.Record(Classify(err))
 		if err != nil {
 			return nil, burnReadError(err)
 		}
