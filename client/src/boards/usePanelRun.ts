@@ -430,7 +430,14 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
             }
             return { key: queryKey, planned: r.planned, result: fromRange(r) };
           }
-          const req = { query: text, atMs: toMs - shift, vars: sent, stepMs };
+          // The window's length goes with it: `$__range` is the panel's window (#563).
+          const req = {
+            query: text,
+            atMs: toMs - shift,
+            vars: sent,
+            stepMs,
+            rangeMs: toMs - fromMs,
+          };
           const r = await share.run(
             JSON.stringify(['instant', tenant, scope, refreshEpoch, req]),
             s,

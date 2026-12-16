@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.25-rc · 2026-12-08 |
+| **Version** | 1.26-rc · 2026-12-15 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -217,8 +217,9 @@ JSON form and is held to the same semantics by shared fixtures (§0).
   change: `$__range` is the window rounded to the nearest whole second (half up, at least 1 s) as a
   duration, `$__range_s` those seconds and `$__range_ms` the window in milliseconds. Like the step
   macros they are placeholders in `Prepare` and count towards the processing cap and the
-  planned-text limit at their values. A request without a window (the PromQL instant route) is
-  refused with `query.no_window` before any I/O. **Lower** builds the `LogicalQuery` from the planned text, and
+  planned-text limit at their values. The PromQL instant route takes its window as `range_ms`, the
+  panel's `to − from` (#563); a request without a window (an instant request without `range_ms`,
+  an alert rule's query) is refused with `query.no_window` before any I/O. **Lower** builds the `LogicalQuery` from the planned text, and
   `LogicalKey` hashes those bytes.
 - **Follow-up gate `unit:bind-classify-template`** (required of the issue that implements scene Bind
   and templates; #112 has no templates and covers the order with variables, `unit:plan-classify`
@@ -1400,4 +1401,5 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.22-rc | 2026-12-02 | [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md): the alert evaluation budget row names the T16 alerting leader as the capacity unit, sharded per ADR-0073 §12 |
 | 1.24-rc | 2026-12-03 | #562 ([ADR-0075](../adr/0075-board-context-waits-for-the-foreground.md)): §4.6 and T07-012 v1 notes: the flanks wait for 1 s with no panel or Explore query fetching, the ladder until armed (a gesture, a window key or 5 s of an open gate), context capped at ⌊L / 2⌋, Refine never preempted, flank and ladder requests cover their buckets across refresh ticks; §3 PRF-028 row: `e2e:board-context` |
 | 1.25-rc | 2026-12-08 | #652: T07-012 v1 note: a board panel more than one viewport-height off-screen renders a placeholder until it nears the viewport; the panels in view render first |
+| 1.26-rc | 2026-12-15 | #563: §4.1 Plan: the PromQL instant route takes the range macros' window as `range_ms` (the panel's `to − from`); only a request without one is refused `query.no_window` |
 | 1.23-rc | 2026-12-03 | #570: §4.8 the alert evaluation row: above Interactive, its own per-binding lane, never shed (it said "after Interactive", contradicting T16-010); T07-031 note: `RegexVars` for an alert rule's fan-out (the whole-value rule, `rule.fanout.partialUse`, `=` written `=~` with several values or All) and `VarUses` |

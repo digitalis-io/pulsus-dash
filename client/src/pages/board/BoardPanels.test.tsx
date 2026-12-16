@@ -168,6 +168,7 @@ describe('panel runs', () => {
       atMs: T13,
       vars: {},
       stepMs: 15000,
+      rangeMs: T13 - T12,
     } satisfies InstantRequest);
     const r = await (t.instant.mock.results[0]?.value as Promise<InstantResult>);
     expect(r.kind).toBe('scalar');

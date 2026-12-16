@@ -711,6 +711,36 @@ describe('StubApi planning (plan #112 A.7, A.11)', () => {
     expect(ok.planned.query).toBe('rate(x[1m])');
   });
 
+  it('T5b: an instant query plans the range macros from rangeMs (#563)', async () => {
+    const api = new StubApi();
+    const q = 'sum by (x) (increase(m_total[$__range]))';
+    const ranged = await api.queryRange('demo', { query: q, ...W });
+    expect(ranged.planned.query).toBe('sum by (x) (increase(m_total[1h]))');
+    await expect(
+      api.queryInstant('demo', { query: q, atMs: W.toMs, rangeMs: 3_600_000 }),
+    ).resolves.toMatchObject({ planned: { query: ranged.planned.query } });
+    await expect(
+      api.queryInstant('demo', {
+        query: 'vector($__range_s) + vector(${__range_ms})',
+        atMs: 1,
+        rangeMs: 90_400,
+      }),
+    ).resolves.toMatchObject({ planned: { query: 'vector(90) + vector(90400)' } });
+    const none = await errorOf(api.queryInstant('demo', { query: q, atMs: 1 }));
+    expect(none.kind).toBe('queryInvalid');
+    expect(none.message).toBe(
+      '$__range, $__range_s and $__range_ms need a time window, and the request has none',
+    );
+    const missing = await errorOf(
+      api.queryInstant('demo', {
+        query: 'increase(m_total[$__range]) + $nope',
+        atMs: 1,
+        rangeMs: 3_600_000,
+      }),
+    );
+    expect(missing.fields).toEqual([{ pointer: '/vars/nope', messageKey: 'variable.missing' }]);
+  });
+
   it('T6: a variable that names a virtual source is refused before metadata', async () => {
     const api = new StubApi();
     const meta = vi.spyOn(api, 'promMetadata');

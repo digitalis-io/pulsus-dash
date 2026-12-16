@@ -869,6 +869,14 @@ describe('HttpApi planning (plan #112 A.7, A.11)', () => {
     expect(await requests[0]?.text()).toBe('{"query":"q","at":5,"step_ms":15000}');
   });
 
+  it('H2b: the instant body carries range_ms (#563)', async () => {
+    const { api: a, requests } = api(() => Promise.resolve(json(200, gaugeRaw)));
+    await a.queryInstant('demo', { query: 'q', atMs: 5, stepMs: 15000, rangeMs: 3_600_000 });
+    expect(await requests[0]?.text()).toBe(
+      '{"query":"q","at":5,"step_ms":15000,"range_ms":3600000}',
+    );
+  });
+
   it('H3: the range golden decodes planned', async () => {
     const { api: a } = api(() => Promise.resolve(json(200, counterRaw)));
     const r = await a.queryRange('demo', R);

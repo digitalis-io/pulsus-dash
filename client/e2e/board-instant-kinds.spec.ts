@@ -3,6 +3,10 @@
  * http-mode BFF: a bar chart and a histogram with `queryType: 'instant'` send one instant query each
  * at the window's end and no range query. The bar chart draws one bar per series from its one sample
  * (`instant-bars`); the histogram bins one value per series (`instant-pods`, width 10).
+ *
+ * #563: an Instant bar chart of `sum by (pod) (increase(m[$__range]))` sends the window's length as
+ * `range_ms`; the instant route plans `[1h]` as the range route does, and draws one bar per pod equal
+ * to the range route's value at the window's end (`instant-range-bars`, `instant-range-bars-range`).
  */
 import { expect, test, type Locator, type Page, type Request } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
@@ -73,6 +77,57 @@ test.describe('e2e:board-instant-kinds (fake)', () => {
     expect(
       await fakeRequests(request, { path: '/api/v1/query_range', query: 'inst_bars' }),
     ).toEqual([]);
+  });
+
+  test('bar chart over $__range', async ({ page, request }, info) => {
+    const text = 'sum by (pod) (increase(inst_range_total[$__range]))';
+    const planned = 'sum by (pod) (increase(inst_range_total[1h]))';
+    uid = await createBoard(request, `Instant range ${info.project.name} ${crypto.randomUUID()}`, [
+      {
+        id: 'p-1',
+        title: 'Pods over the window',
+        text,
+        grid: [0, 0, 6, 10],
+        vis: { kind: 'barchart', options: { queryType: 'instant' } },
+      },
+    ]);
+    const bodies: unknown[] = [];
+    page.on('request', (r: Request) => {
+      if (r.method() === 'POST' && new URL(r.url()).pathname === INSTANT)
+        bodies.push(r.postDataJSON());
+    });
+    const sent = track(page, text);
+    await page.goto(`/t/demo/board/${uid}?${WIN}`);
+    const bars = panel(page, 'Pods over the window');
+    await expect(bars).toHaveAttribute('data-panel-vis', 'barchart');
+    await expect
+      .poll(() => bars.getByRole('listbox').getByRole('option').allTextContents())
+      .toEqual(['b: 120', 'a: 40', 'c: 7']);
+    await expect.poll(() => sent.instant).toBe(1);
+    expect(sent.range).toBe(0);
+    expect(bodies).toContainEqual(
+      expect.objectContaining({ query: text, at: TO_MS, range_ms: TO_MS - FROM_MS }),
+    );
+    const fake = await fakeRequests(request, { path: '/api/v1/query', query: planned });
+    expect(fake.length).toBeGreaterThan(0);
+    for (const r of fake) expect(Number(r.time)).toBe(sec(TO_MS));
+    // The range route over the same window: its value at the window's end is each bar's.
+    const res = await request.post(`${RANGE}?tenant=demo`, {
+      data: { query: text, from: FROM_MS, to: TO_MS, width_px: 1200, step_ms: 1_800_000 },
+    });
+    expect(res.status()).toBe(200);
+    const body = (await res.json()) as {
+      planned: { query: string };
+      frames: { labels: Record<string, string>; timestamps: number[]; values: number[] }[];
+    };
+    expect(body.planned.query).toBe(planned);
+    const atEnd = Object.fromEntries(
+      body.frames.map((f): [string, number | undefined] => [
+        f.labels['pod'] ?? '',
+        f.values[f.timestamps.indexOf(TO_MS)],
+      ]),
+    );
+    expect(atEnd).toEqual({ a: 40, b: 120, c: 7 });
   });
 
   test('histogram', async ({ page, request }, info) => {

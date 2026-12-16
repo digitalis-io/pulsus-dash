@@ -43,7 +43,7 @@ templates, anomaly, journey, composite) are refused when a rule is saved
 
 Each tick runs the condition's query as an **instant query** at the tick's time, planned exactly as
 a board panel plans the same text ([what a tick sends](../server/alert-query-source.md#what-a-tick-sends)).
-`$__range` and its variants are refused, because an instant query has no window. An SLO burn
+`$__range` and its variants are refused, because a rule's instant query has no window. An SLO burn
 rule reads its ratio as a range query on its tick grid instead ([below](#slo-burn-conditions)). A rule made from
 a panel keeps the panel's step, so `$__rate_interval` means the same thing on both.
 

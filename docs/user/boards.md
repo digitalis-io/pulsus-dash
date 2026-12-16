@@ -203,9 +203,11 @@ and what the server makes of it:
   show), `$__rate_interval` the rate
   window for that step (the step plus 15 s, at least 1 minute: `1m` at 30 s), and `$__range` the
   board's time range (`$__range_s` and `$__range_ms` the same in seconds and milliseconds), so
-  `sum(increase(x_total[$__range]))` is the total over the board's window. A query whose result
-  is a scalar or a string runs as an instant query, which has no window, so the range macros are
-  refused there.
+  `sum(increase(x_total[$__range]))` is the total over the board's window. This holds for
+  instant queries too (a panel set to Instant, or a query whose result is a scalar or a string):
+  they are evaluated once at the window's end, with `$__range` still the board's time range, so an
+  Instant bar chart of `sum by (pod) (increase(x_total[$__range]))` shows one bar per pod, the
+  total over the window.
 - **A counter is drawn as a rate.** A bare counter such as `http_requests_total` is sent as
   `rate(http_requests_total[<window>])` with the window for the panel's step, and the header reads
   "in /s".

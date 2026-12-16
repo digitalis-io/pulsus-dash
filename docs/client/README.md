@@ -545,7 +545,7 @@ from `api/openapi.yaml` (ADR-0014 §1, ADR-0015); requests go to the page's orig
 | `recordView` | `PUT /api/dash/v1/me/recent-boards/{uid}?at=<ms>`, with the signal | 204; 404 → `notFound` |
 | `signOut` | none | resolves; never offered, because `canSignOut` is false |
 | `queryRange` | `POST /api/dash/v1/query/promql/range?tenant=…` `{query, from, to, width_px}` (`step_ms`, `range_ms`, `vars`, `rate` and `timeout_ms` only when given; boards and Explore always send `step_ms`) | decoded by `data/decode.ts` into `{startMs, endMs, stepMs, series, completeness}`; errors below |
-| `queryInstant` | `POST …/query/promql/instant?tenant=…` `{query, at}` | a `series` (vector or matrix), `scalar` or `string` result; errors below |
+| `queryInstant` | `POST …/query/promql/instant?tenant=…` `{query, at}` (`step_ms`, `range_ms`, `vars`, `filters` and `timeout_ms` only when given; boards and Explore send `step_ms` and `range_ms`, the window's `to − from`) | a `series` (vector or matrix), `scalar` or `string` result; errors below |
 | `queryLogs` | `POST …/query/logql/range?tenant=…` `{query, from, to, width_px}`, plus `limit`, `direction`, `cursor` and `timeout_ms` only when given, with the signal | decoded by `decodeLogs`; errors below (a 400 on `/cursor`, `/limit` or `/direction` is `unknown`) |
 | `queryVolume` | `POST …/query/logql/volume?tenant=…` `{query, from, to, width_px}` (`timeout_ms` only when given) | decoded by `decodeVolume`; errors below |
 | `checkDataSource` | `GET /api/dash/v1/datasource/check?tenant=…` | `{state, checkedAtMs?}` (`not_checked` → `notChecked`); errors below |

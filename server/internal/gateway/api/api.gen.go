@@ -6929,6 +6929,7 @@ type PromInstantRequest struct {
 	// Filters Label filters (the board's f=,
 	Filters   *LabelFilters `json:"filters,omitempty"`
 	Query     string        `json:"query"`
+	RangeMs   *int64        `json:"range_ms,omitempty"`
 	StepMs    *int64        `json:"step_ms,omitempty"`
 	TimeoutMs *int          `json:"timeout_ms,omitempty"`
 

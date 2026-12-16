@@ -325,7 +325,13 @@ export function useExploreRun(a: RunInput): ExploreRun {
       }
       const r = await api.queryInstant(
         tenant,
-        { query: q, atMs: toMs, stepMs, ...(filters.length === 0 ? {} : { filters }) },
+        {
+          query: q,
+          atMs: toMs,
+          stepMs,
+          rangeMs: toMs - fromMs,
+          ...(filters.length === 0 ? {} : { filters }),
+        },
         signal,
       );
       return done(r.planned, fromInstant(r));

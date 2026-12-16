@@ -137,6 +137,7 @@ describe('MetricsPage runs', () => {
       query: 'scalar(vector(1)) / 0',
       atMs: W0 + HOUR,
       stepMs: 15000,
+      rangeMs: HOUR,
     });
     expect(rng).toHaveLength(0);
     expect(await screen.findByRole('radio', { name: 'Auto (Stat)' })).toBeChecked();

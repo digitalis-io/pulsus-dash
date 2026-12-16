@@ -796,12 +796,28 @@ describe('instant bar chart, pie, bar gauge and histogram', () => {
       });
       expect(instant).toHaveBeenCalledTimes(1);
       expect(instant.mock.calls[0]?.[1].atMs).toBe(W.toMs);
+      expect(instant.mock.calls[0]?.[1].rangeMs).toBe(H);
       expect(m.api.calls).toHaveLength(0);
       const result = m.recs.get('i')?.run?.outcome?.result;
       expect(result?.kind === 'series' ? result.source : result?.kind).toBe('instant');
       instant.mockRestore();
     });
   }
+
+  // #563: the window's length goes with the instant query, so `$__range` is the window.
+  it('an instant bar chart of increase over $__range plans the window', async () => {
+    const instant = vi.spyOn(StubApi.prototype, 'queryInstant');
+    const q = 'sum by (x) (increase(m_total[$__range]))';
+    const m = mount([panel('r', q, { kind: 'barchart', options: { queryType: 'instant' } })], W);
+    m.api.auto = answer(ONE);
+    await waitFor(() => {
+      expect(m.recs.get('r')?.run?.outcome).not.toBeNull();
+    });
+    expect(instant).toHaveBeenCalledTimes(1);
+    expect(instant.mock.calls[0]?.[1]).toMatchObject({ query: q, atMs: W.toMs, rangeMs: H });
+    expect(m.recs.get('r')?.run?.outcome?.planned.query).toBe('sum by (x) (increase(m_total[1h]))');
+    instant.mockRestore();
+  });
 
   it('an instant bar chart of topk sends no rank', async () => {
     const instant = vi.spyOn(StubApi.prototype, 'queryInstant');

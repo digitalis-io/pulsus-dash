@@ -1377,6 +1377,8 @@ export interface components {
             vars?: components["schemas"]["QueryVars"];
             /** Format: int64 */
             step_ms?: number;
+            /** Format: int64 */
+            range_ms?: number;
             filters?: components["schemas"]["LabelFilters"];
         };
         /** @description Label filters (the board's f=, */
