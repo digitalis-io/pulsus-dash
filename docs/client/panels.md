@@ -616,8 +616,9 @@ of the same patterns), the name (with the state glyph when non-OK), the value in
 percent in `text-muted`, both in tabular figures and right-aligned. Under the pie the legend keeps its rows whole (at most 60 %
 of the cell, then it scrolls) and the pie takes the rest. Beside the pie, under 340 px the value
 column goes and under 260 px the percent too; under it, the value goes below 220 px (both stay on
-the wedges, in the tooltip and in the table view). In a cell at most 200 px tall the rows pack to
-18 px in the small type, so a legend of six fits a small tile. Under the pie the coverage meter shows only when it is not
+the wedges, in the tooltip and in the table view). In a cell at most 200 px tall the rows take the small type but
+keep the 24 px target height (`size-target-min`), so a legend of six fits a 144 px tile and a
+shorter one scrolls. Under the pie the coverage meter shows only when it is not
 `100 %`, as the stat's does (`data-coverage-meter`). Hovering or focusing
 an entry lights its wedge, and a lit wedge lights its entry (`data-hot`);
 the aggregate reads `Other (a, b, c)` on one line and, while it holds a share, lists its members

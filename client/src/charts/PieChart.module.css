@@ -265,12 +265,11 @@
 }
 
 /* The responsive rules come after the base ones, so they win at equal specificity. */
-/* A short cell packs the legend's rows (the list chip's height, the small type), so a full legend
-   of six fits a small tile beside its pie. */
+/* A short cell packs the legend in the small type; its rows keep the target height (24 px), so a
+   full legend of six fits a 144 px tile beside its pie, and a shorter one scrolls. */
 @container pie (max-height: 200px) {
   .entry,
   .member {
-    min-height: calc(var(--size-list-chip) - var(--space-0-5));
     font-size: var(--font-size-xs);
   }
 }
