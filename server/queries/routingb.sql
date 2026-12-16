@@ -162,14 +162,16 @@ DELETE FROM cut_rule_heads WHERE org_id = $1;
 SELECT count(DISTINCT alert_key)::bigint AS n FROM notify_alerts WHERE org_id = $1 AND ends_at IS NULL;
 
 -- OrgOpenEpisodesAfter locks the open copies of the next n open alert keys after the cursor, in
--- alert-key order.
+-- alert-key order: the n-th key bounds a range scan of the key index.
 -- name: OrgOpenEpisodesAfter :many
-WITH k AS (SELECT DISTINCT x.alert_key FROM notify_alerts x WHERE x.org_id = sqlc.arg(org_id) AND x.ends_at IS NULL
-    AND x.alert_key > sqlc.arg(cursor)::bytea ORDER BY x.alert_key LIMIT sqlc.arg(n)::int)
+WITH bound AS (SELECT k.alert_key AS hi FROM (SELECT DISTINCT x.alert_key FROM notify_alerts x
+    WHERE x.org_id = sqlc.arg(org_id) AND x.ends_at IS NULL AND x.alert_key > sqlc.arg(cursor)::bytea
+    ORDER BY x.alert_key LIMIT sqlc.arg(n)::int) k ORDER BY k.alert_key DESC LIMIT 1)
 SELECT a.group_hash, a.alert_key, a.starts_at, a.state, a.rule_id, a.labels::text AS labels, a.ends_at, a.event_id, a.origin,
   coalesce(array_to_string(a.route_ids, ','), '')::text AS route_ids, coalesce(g.receiver_ref, '@default')::text AS ref
 FROM notify_alerts a JOIN notify_groups g ON g.org_id = a.org_id AND g.group_hash = a.group_hash
-WHERE a.org_id = sqlc.arg(org_id) AND a.ends_at IS NULL AND a.alert_key IN (SELECT alert_key FROM k)
+WHERE a.org_id = sqlc.arg(org_id) AND a.ends_at IS NULL AND a.alert_key > sqlc.arg(cursor)::bytea
+  AND a.alert_key <= (SELECT hi FROM bound)
 ORDER BY a.alert_key, a.starts_at, a.group_hash FOR UPDATE OF a;
 
 -- UsedByRules are the organisation's live rules the caller may read (T11-024, #530), with the
