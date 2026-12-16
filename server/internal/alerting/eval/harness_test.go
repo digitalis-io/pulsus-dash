@@ -619,11 +619,18 @@ func newHarness(t *testing.T, db *fakeDB, src *evaltest.FakeSource, o eval.Optio
 	return h
 }
 
-// stop ends the term's goroutines and releases every hung call.
+// stop ends the term's goroutines and releases every hung call; it outwaits the slow heartbeat
+// writes (hbDelay ignores the context), so the bubble ends with no goroutine left.
 func (h *harness) stop() {
 	h.cancel()
 	if h.src != nil {
 		h.src.Release()
+	}
+	h.db.mu.Lock()
+	d := h.db.hbDelay
+	h.db.mu.Unlock()
+	if d > 0 {
+		time.Sleep(d + time.Second)
 	}
 }
 

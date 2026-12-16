@@ -197,17 +197,17 @@ func (h *harness) leaderCycle(d time.Duration) {
 	}
 }
 
-// TestHeartbeatBacklogSlowLeaderSteps (code review r3 #1, T16-018): 600 organisations whose
-// heartbeat writes take 100 ms, on 16 workers (600 × 0.1 s ÷ 16 ≈ 3.8 s, inside the capacity
+// TestHeartbeatBacklogSlowLeaderSteps (code review r3 #1, T16-018): 1,000 organisations whose
+// heartbeat writes take 100 ms, on 16 workers (1,000 × 0.1 s ÷ 16 ≈ 6.3 s, inside the capacity
 // rule), with the leader's other steps at their worst case: every committed heartbeat is at most
 // 40 s old when its write starts, every organisation commits one at least every 60 s once warm,
-// and progress marks stay under 10 s apart.
+// and progress marks stay under 10 s apart once the term loaded.
 func TestHeartbeatBacklogSlowLeaderSteps(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const delay = 100 * time.Millisecond
 		db := newFakeDB()
 		db.hbDelay = delay
-		db.hbOrgs = hbOrgs(600, 0xf0)
+		db.hbOrgs = hbOrgs(1000, 0xf0)
 		addRules(t, db, 20)
 		h := newHarness(t, db, &evaltest.FakeSource{Fn: valueA}, eval.Options{Workers: 16})
 		start := time.Now()
@@ -247,11 +247,13 @@ func checkHeartbeats(t *testing.T, db *fakeDB, delay time.Duration, start, end t
 			t.Errorf("org %v: last heartbeat %v before the end (> 60 s)", org, end.Sub(prev))
 		}
 	}
+	// From the first mark: the term's load comes with the first Work after it (Step does nothing
+	// before), a leader cycle after the start.
 	marks := db.marksIn(start, end)
 	if len(marks) == 0 {
 		t.Fatal("no progress mark")
 	}
-	gap := marks[0].at.Sub(start)
+	gap := end.Sub(marks[len(marks)-1].at)
 	for i := 1; i < len(marks); i++ {
 		gap = max(gap, marks[i].at.Sub(marks[i-1].at))
 	}
@@ -275,6 +277,9 @@ func TestHeartbeatStalledCleanup(t *testing.T) {
 		marks := db.marksIn(start, time.Now())
 		gap := time.Duration(0)
 		prev := start
+		if len(marks) > 0 {
+			prev = marks[0].at // from the first mark: the load comes with the second Work
+		}
 		for _, m := range marks {
 			gap, prev = max(gap, m.at.Sub(prev)), m.at
 		}

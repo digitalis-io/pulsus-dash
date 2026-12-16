@@ -69,7 +69,7 @@ func (f *fakeDB) nHeartbeats() int {
 }
 
 // TestProgressMarks (ADR-0084): every committed chunk of ordinary rule ticks marks progress once,
-// a heartbeat-only commit never does, and every loaded pass ends with one idle mark when nothing
+// a heartbeat commit (the heartbeat writer's) never does, and every loaded pass ends with one idle mark when nothing
 // due is left undispatched.
 func TestProgressMarks(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -92,8 +92,10 @@ func TestProgressMarks(t *testing.T) {
 		end := time.Now().Add(130 * time.Second)
 		loaded, withChunk, hbOnly, bad := 0, 0, 0, 0
 		for time.Now().Before(end) {
+			// Over the pass and the wait after it: the heartbeat writer commits on its own (#737).
 			m0, c0, hb0 := db.nProgress(), db.nBatches(), db.nHeartbeats()
 			err := h.pass()
+			time.Sleep(500 * time.Millisecond)
 			dm, dc, dhb := db.nProgress()-m0, db.nBatches()-c0, db.nHeartbeats()-hb0
 			switch {
 			case errors.Is(err, errNoProgress):
@@ -115,7 +117,6 @@ func TestProgressMarks(t *testing.T) {
 					hbOnly++
 				}
 			}
-			time.Sleep(500 * time.Millisecond)
 		}
 		if loaded < 200 || withChunk < 4 || hbOnly < 3 {
 			t.Errorf("%d loaded passes, %d with chunks, %d with a heartbeat commit only: the property is vacuous", loaded, withChunk, hbOnly)
