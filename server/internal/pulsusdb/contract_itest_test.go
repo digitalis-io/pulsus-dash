@@ -233,6 +233,7 @@ func TestPulsusDBContract(t *testing.T) {
 		}
 	})
 	t.Run("logql", func(t *testing.T) { contractLogQL(t, c, rc) })
+	t.Run("patterns", func(t *testing.T) { contractPatterns(t, c, rc, rec, from, now) })
 	// The lexer probe (plan #121 §3.4) has its own client on an unbuffered transport: the 64 KiB
 	// bound of rawLogResponse and rawBuildInfo is then the only read of a probe body (the
 	// recorder transport above reads whole bodies).
@@ -593,4 +594,56 @@ func contractLogQL(t *testing.T, c *Client, rc *core.RequestCtx) {
 		g, err := rawLogQuery(ctx(), c, rc, logForm(long.Query, lo, hi, 10, "backward", nsParam))
 		t.Logf("a GET with a %d-byte query: status %d, %v", len(long.Query), g.status, err)
 	})
+}
+
+// contractPatterns (T26-042, #375): /api/logs/v1/patterns over the last hour of the probed
+// selector answers string patterns with [[s, count], …] integer samples and accepts step in ms;
+// a pipeline is a 400 the client maps to KindQueryInvalid.
+func contractPatterns(t *testing.T, c *Client, rc *core.RequestCtx, rec *recorder, from, to time.Time) {
+	sel := os.Getenv("DASH_CONTRACT_LOGQL_SELECTOR")
+	if sel == "" {
+		t.Skip("DASH_CONTRACT_LOGQL_SELECTOR is not set")
+	}
+	q := PatternsQuery{Query: sel, StartMs: from.UnixMilli(), EndMs: to.UnixMilli(), StepMs: 60_000}
+	r, err := c.LogPatterns(ctxWithin(t, 30*time.Second), rc, q)
+	if err != nil {
+		t.Fatalf("LogPatterns: %v", err)
+	}
+	if f := rec.lastForm(); f.Get("step") != "60000ms" {
+		t.Errorf("step sent as %q", f.Get("step"))
+	}
+	var body struct {
+		Status string `json:"status"`
+		Data   []struct {
+			Pattern any     `json:"pattern"`
+			Samples [][]any `json:"samples"`
+		} `json:"data"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(rec.last()))
+	dec.UseNumber()
+	if err := dec.Decode(&body); err != nil || body.Status != "success" {
+		t.Fatalf("body: %v, status %q", err, body.Status)
+	}
+	for i, e := range body.Data {
+		if _, ok := e.Pattern.(string); !ok {
+			t.Errorf("entry %d: pattern %T", i, e.Pattern)
+		}
+		for _, s := range e.Samples {
+			ok := len(s) == 2
+			for _, v := range s {
+				n, isNum := v.(json.Number)
+				if _, err := strconv.ParseInt(string(n), 10, 64); !isNum || err != nil {
+					ok = false
+				}
+			}
+			if !ok {
+				t.Errorf("entry %d: sample %v is not [int, int]", i, s)
+			}
+		}
+	}
+	t.Logf("patterns: %d entries (%d kept)", r.Entries, len(r.Patterns))
+	q.Query = sel + ` |= "a"`
+	if _, err := c.LogPatterns(ctxWithin(t, 30*time.Second), rc, q); kindOf(err) != KindQueryInvalid {
+		t.Errorf("a pipeline: %v, want KindQueryInvalid", err)
+	}
 }
