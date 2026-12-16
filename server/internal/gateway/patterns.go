@@ -408,7 +408,7 @@ func (p *patternsRun) done(kind string, rows int, cov patternCoverage) {
 }
 
 // verify is the status of each candidate template (T26-042): the first NewVerify with a fragment
-// are counted over text at B's end, at most countConcurrency at a time; a count that proves
+// are counted over text over exactly B, at most countConcurrency at a time; a count that proves
 // presence is seen, one that proves absence is new, and every other candidate is unverified. A
 // count error never fails the request; the route deadline does (504, written here, ok false),
 // and a browser abort writes nothing. counts holds the completeness of each count that answered,
@@ -462,7 +462,9 @@ func (p *patternsRun) verify(text string, cands []string, cov *patternCoverage) 
 // seen; values all exactly 0 (or none) with a complete answer are new; else unverified. The
 // completeness is nil when the count failed.
 func (p *patternsRun) count(text string) (patternStatus, *pulsusdb.Completeness) {
-	rs, err := p.q.d.PulsusDB.LogQuery(p.ctx, p.rc, pulsusdb.LogInstantQuery{Query: text, At: time.UnixMilli(p.pw.hi)})
+	// At hi − 1 ns the range (at − (hi − lo), at] is exactly the baseline [lo, hi) at ns resolution.
+	at := time.UnixMilli(p.pw.hi).Add(-time.Nanosecond)
+	rs, err := p.q.d.PulsusDB.LogQuery(p.ctx, p.rc, pulsusdb.LogInstantQuery{Query: text, At: at})
 	if err != nil {
 		return statusUnverified, nil
 	}

@@ -2,6 +2,7 @@ package logs
 
 import (
 	"math/bits"
+	"regexp"
 	"strings"
 )
 
@@ -105,13 +106,28 @@ func FirstSelector(text string, c Class) (string, bool) {
 	return text[s.From:s.To], true
 }
 
-// VerifyQuery is the count that verifies a NEW pattern (T26-042, T07 §4.12):
-// sum(count_over_time(<text> |= "<fragment>" [<range>])), the fragment written as a "…" string
-// that reads back as itself (encodeDQ, FuzzEncodeDQ), never spliced raw, and the range the
-// baseline's length (FormatDuration).
-func VerifyQuery(text, fragment string, rangeMs int64) string {
-	return "sum(count_over_time(" + text + ` |= "` + encodeDQ(fragment) + `" [` + FormatDuration(rangeMs) + "]))"
+// templateSpaceRun is the regex of one run of white space as TemplateOf splits on it (ASCII space,
+// tab, LF, VT, FF and CR); [\s\v] since RE2's \s leaves out VT.
+const templateSpaceRun = `[\s\v]+`
+
+// FragmentRegex is the regex a fragment's lines match (T26-042): each literal run regex-quoted and
+// each white-space run any run of white space, so every spacing a template normalises to one space
+// matches (a line with two spaces or a tab between the words still proves the pattern present).
+func FragmentRegex(fragment string) string {
+	var b strings.Builder
+	for i, w := range strings.FieldsFunc(fragment, isTemplateSpaceRune) {
+		if i > 0 {
+			b.WriteString(templateSpaceRun)
+		}
+		b.WriteString(regexp.QuoteMeta(w))
+	}
+	return b.String()
 }
 
-// FragmentRegex is the regex of a fragment for the count's |~ line filter.
-func FragmentRegex(fragment string) string { return "" }
+// VerifyQuery is the count that verifies a NEW pattern (T26-042, T07 §4.12):
+// sum(count_over_time(<text> |~ "<FragmentRegex(fragment)>" [<range>])), the regex written as a
+// "…" string that reads back as itself (encodeDQ, FuzzEncodeDQ), never spliced raw, and the range
+// the baseline's length (FormatDuration).
+func VerifyQuery(text, fragment string, rangeMs int64) string {
+	return "sum(count_over_time(" + text + ` |~ "` + encodeDQ(FragmentRegex(fragment)) + `" [` + FormatDuration(rangeMs) + "]))"
+}

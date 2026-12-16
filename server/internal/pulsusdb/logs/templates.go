@@ -21,6 +21,9 @@ func isTemplateSpace(c byte) bool {
 	return c == ' ' || (c >= '\t' && c <= '\r')
 }
 
+// isTemplateSpaceRune is isTemplateSpace for a rune.
+func isTemplateSpaceRune(r rune) bool { return r >= 0 && r < utf8.RuneSelf && isTemplateSpace(byte(r)) }
+
 // isOpen and isClose are the wrapper characters a token keeps: its leading run of ( [ { < " '
 // and its trailing run of ) ] } > " ' , ; : .
 func isOpen(c byte) bool {
@@ -122,7 +125,7 @@ func TemplateOf(line string) string {
 func FragmentOf(template string) (string, bool) {
 	best := ""
 	for part := range strings.SplitSeq(template, Mark) {
-		part = strings.TrimFunc(part, func(r rune) bool { return r >= 0 && r < utf8.RuneSelf && isTemplateSpace(byte(r)) })
+		part = strings.TrimFunc(part, isTemplateSpaceRune)
 		if len(part) > len(best) {
 			best = part
 		}
