@@ -411,7 +411,7 @@ type flusher struct {
 
 // row writes the lineage's next nflog row, opening a lineage with a random id when l is nil; it
 // returns the lineage and the row's key. A replayed row aborts the transaction.
-func (f *flusher) row(l *store.Lineage, receiver uuid.UUID, reason string, firing, resolved []Episode, jobs int) (*store.Lineage, [32]byte, error) {
+func (f *flusher) row(l *store.Lineage, receiver uuid.UUID, reason string, firing, resolved, carried []Episode, jobs int) (*store.Lineage, [32]byte, error) {
 	if l == nil {
 		id, err := uuid.NewRandom()
 		if err != nil {
@@ -437,7 +437,7 @@ func (f *flusher) row(l *store.Lineage, receiver uuid.UUID, reason string, firin
 	}
 	err = f.tx.InsertNflog(f.ctx(), store.NflogRow{Lineage: l.ID, Seq: seq, IdemKey: key, RouteID: rid, GroupKey: f.g.GroupKey,
 		Firing: sentJSON(firing, f.rev), Resolved: sentJSON(resolved, f.rev), FiringHash: SetHash(membersOf(firing)), ResolvedHash: SetHash(membersOf(resolved)),
-		Reason: reason, Jobs: int64(jobs), WindowStart: f.w, SentAt: f.now, Fence: f.fence.Token})
+		Reason: reason, Jobs: int64(jobs), WindowStart: f.w, SentAt: f.now, Fence: f.fence.Token, Carried: sentJSON(carried, f.rev)})
 	if err != nil {
 		return nil, [32]byte{}, err
 	}
@@ -453,7 +453,7 @@ func (f *flusher) ctx() context.Context { return f.c }
 
 // reset writes a reset row (firing [], no jobs) on l and closes it at W.
 func (f *flusher) reset(l store.Lineage, receiver uuid.UUID) error {
-	if _, _, err := f.row(&l, receiver, "reset", nil, nil, 0); err != nil {
+	if _, _, err := f.row(&l, receiver, "reset", nil, nil, nil, 0); err != nil {
 		return err
 	}
 	return f.tx.CloseLineage(f.ctx(), l.ID, f.w)
@@ -466,7 +466,7 @@ func (f *flusher) send(open *store.Lineage, rt route, dec Decision, win Window, 
 	if len(rt.integ) > 0 && (dec.Status == "firing" || rt.sendResolved) {
 		jobs = len(rt.integ)
 	}
-	l, key, err := f.row(open, rt.snap.Receiver, dec.Reason, win.Active, win.Resolved, jobs)
+	l, key, err := f.row(open, rt.snap.Receiver, dec.Reason, win.Active, win.Resolved, nil, jobs)
 	if err != nil {
 		return nil, err
 	}
@@ -494,14 +494,14 @@ func (f *flusher) payload(l *store.Lineage, n notify.Notification) ([]byte, erro
 	return b, nil
 }
 
-// sendRouted writes a routed decision's row (firing with H, the resolved members) and enqueues the
-// payload n on every enabled integration when it notifies.
-func (f *flusher) sendRouted(open *store.Lineage, rt route, dec Decision, firing, resolved []Episode, n notify.Notification) (*store.Lineage, error) {
+// sendRouted writes a routed decision's row (firing with H, the resolved members, the carried ones)
+// and enqueues the payload n on every enabled integration when it notifies.
+func (f *flusher) sendRouted(open *store.Lineage, rt route, dec Decision, firing, resolved, carried []Episode, n notify.Notification) (*store.Lineage, error) {
 	jobs := 0
 	if len(rt.integ) > 0 && (dec.Status == "firing" || rt.sendResolved) {
 		jobs = len(rt.integ)
 	}
-	l, key, err := f.row(open, rt.snap.Receiver, dec.Reason, firing, resolved, jobs)
+	l, key, err := f.row(open, rt.snap.Receiver, dec.Reason, firing, resolved, carried, jobs)
 	if err != nil || jobs == 0 {
 		return l, err
 	}

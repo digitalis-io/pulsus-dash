@@ -646,10 +646,11 @@ func (q *Queries) InsertContactPoint(ctx context.Context, arg InsertContactPoint
 
 const insertDelivery = `-- name: InsertDelivery :exec
 INSERT INTO notification_deliveries (org_id, rclass, at, id, group_key, route_id, route_path, contact_point_id,
-  integration_idx, integration_kind, attempt, status, reason, payload_hash, error, error_class, job_id, fencing, send_seq)
+  integration_idx, integration_kind, attempt, status, reason, payload_hash, error, error_class, job_id, fencing, send_seq, rule_id, labels_hash)
 VALUES ($1, pulsus_rclass('alert_history'), now(), $2, $3, $4, $5::text[],
   $6, $7, $8, $9, $10,
-  $11, $12, $13, $14, $15, $16, $17)
+  $11, $12, $13, $14, $15, $16, $17,
+  $18, $19)
 `
 
 type InsertDeliveryParams struct {
@@ -670,6 +671,8 @@ type InsertDeliveryParams struct {
 	JobID           pgtype.UUID
 	Fencing         int64
 	SendSeq         pgtype.Int8
+	RuleID          pgtype.UUID
+	LabelsHash      []byte
 }
 
 func (q *Queries) InsertDelivery(ctx context.Context, arg InsertDeliveryParams) error {
@@ -691,6 +694,8 @@ func (q *Queries) InsertDelivery(ctx context.Context, arg InsertDeliveryParams) 
 		arg.JobID,
 		arg.Fencing,
 		arg.SendSeq,
+		arg.RuleID,
+		arg.LabelsHash,
 	)
 	return err
 }

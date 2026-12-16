@@ -43,7 +43,7 @@ ORDER BY a.alert_key, a.starts_at FOR UPDATE OF a;
 
 -- name: GroupEpisodes :many
 SELECT group_hash, alert_key, starts_at, state, rule_id, labels::text AS labels, ends_at, event_id, origin,
-  coalesce(array_to_string(route_ids, ','), '')::text AS route_ids
+  coalesce(array_to_string(route_ids, ','), '')::text AS route_ids, coalesce(inhibited_by, '')::text AS inhibited_by
 FROM notify_alerts WHERE org_id = $1 AND group_hash = $2
 ORDER BY alert_key, starts_at FOR UPDATE;
 
@@ -188,15 +188,15 @@ UPDATE nflog_lineages SET superseded_at = sqlc.arg(at) WHERE org_id = sqlc.arg(o
 SELECT (superseded_at IS NOT NULL)::boolean AS superseded FROM nflog_lineages WHERE org_id = $1 AND id = $2 FOR SHARE;
 
 -- name: LastNflog :one
-SELECT seq, firing::text AS firing, sent_at, reason FROM nflog WHERE org_id = $1 AND lineage_id = $2 ORDER BY seq DESC LIMIT 1;
+SELECT seq, firing::text AS firing, sent_at, reason, carried::text AS carried FROM nflog WHERE org_id = $1 AND lineage_id = $2 ORDER BY seq DESC LIMIT 1;
 
 -- InsertNflog writes one row; a replayed (lineage, seq) or key inserts nothing and returns no row.
 -- name: InsertNflog :one
 INSERT INTO nflog (org_id, lineage_id, seq, idem_key, route_id, group_key, firing, resolved, firing_set_hash,
-  resolved_set_hash, reason, jobs, window_start, sent_at, fence)
+  resolved_set_hash, reason, jobs, window_start, sent_at, fence, carried)
 VALUES (sqlc.arg(org_id), sqlc.arg(lineage_id), sqlc.arg(seq), sqlc.arg(idem_key), sqlc.arg(route_id), sqlc.arg(group_key),
   sqlc.arg(firing)::jsonb, sqlc.arg(resolved)::jsonb, sqlc.arg(firing_set_hash), sqlc.arg(resolved_set_hash), sqlc.arg(reason),
-  sqlc.arg(jobs), sqlc.arg(window_start), sqlc.arg(sent_at), sqlc.arg(fence))
+  sqlc.arg(jobs), sqlc.arg(window_start), sqlc.arg(sent_at), sqlc.arg(fence), sqlc.arg(carried)::jsonb)
 ON CONFLICT DO NOTHING RETURNING 1::int AS inserted;
 
 -- The retention run (24 h): consumed events older than keep; the rows of open lineages but the
@@ -273,7 +273,7 @@ DELETE FROM notify_alerts d WHERE d.org_id = $1 AND (d.group_hash, d.alert_key, 
 -- MarkDispatcher marks the transaction as this release's dispatcher: the guard trigger lets its
 -- writes to a routed organisation's state through (#575, N2).
 -- name: MarkDispatcher :exec
-SELECT set_config('pulsus.dispatcher', '2', true);
+SELECT set_config('pulsus.dispatcher', '3', true);
 
 -- OrgPolicyState is the routed version and the head of the organisation's policy.
 -- name: OrgPolicyState :one

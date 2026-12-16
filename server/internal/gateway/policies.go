@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -38,8 +39,12 @@ type NotificationPolicies interface {
 }
 
 const (
-	policyRoute      = "/api/dash/v1/alerting/notification-policy"
-	simulateRoute    = "/api/dash/v1/alerting/routing/simulate"
+	policyRoute       = "/api/dash/v1/alerting/notification-policy"
+	simulateRoute     = "/api/dash/v1/alerting/routing/simulate"
+	policyImportRoute = "/api/dash/v1/alerting/notification-policy/import"
+	policyExportRoute = "/api/dash/v1/alerting/notification-policy/export"
+	// maxSimSources bounds a simulation's given inhibition sources (#635 §3.3).
+	maxSimSources    = 1000
 	msgInvalidTree   = "invalid notification policy"
 	maxSimulateLabel = 64
 )
@@ -53,6 +58,8 @@ func (a *policyRoutes) mount(r chi.Router) {
 	r.Get(policyRoute, a.get)
 	r.Put(policyRoute, a.put)
 	r.Post(simulateRoute, a.simulate)
+	r.Post(policyImportRoute, a.importYAML)
+	r.Get(policyExportRoute, a.export)
 }
 
 func (a *policyRoutes) available(w http.ResponseWriter) bool {
@@ -86,6 +93,7 @@ type (
 		Labels  map[string]json.RawMessage `json:"labels"`
 		Version json.RawMessage            `json:"version"`
 		Policy  json.RawMessage            `json:"policy"`
+		Sources json.RawMessage            `json:"sources"`
 	}
 	simReceiverJSON struct {
 		Ref     string  `json:"ref"`
@@ -111,10 +119,46 @@ type (
 		OwnerOfOrigin bool `json:"ownerOfOrigin"`
 	}
 	simResultJSON struct {
-		Version int64          `json:"version"`
-		Draft   bool           `json:"draft"`
-		Matches []simMatchJSON `json:"matches"`
-		Trace   []policy.Step  `json:"trace"`
+		Version    int64             `json:"version"`
+		Draft      bool              `json:"draft"`
+		Matches    []simMatchJSON    `json:"matches"`
+		Trace      []policy.Step     `json:"trace"`
+		Inhibition simInhibitionJSON `json:"inhibition"`
+	}
+	// simInhibitionJSON is a simulation's inhibition (#635 §3.3).
+	simInhibitionJSON struct {
+		Scope       string               `json:"scope"`
+		Note        string               `json:"note,omitempty"`
+		InhibitedBy *simInhibitedByJSON  `json:"inhibitedBy"`
+		Rules       []policy.InhibitStep `json:"rules"`
+	}
+	simInhibitedByJSON struct {
+		ID     string            `json:"id"`
+		Name   string            `json:"name"`
+		Source map[string]string `json:"source"`
+	}
+	// policyImportResultJSON is an import's answer (#635 §3.3).
+	policyImportResultJSON struct {
+		DryRun    bool                    `json:"dryRun"`
+		Policy    policyJSON              `json:"policy"`
+		Changed   bool                    `json:"changed"`
+		Version   int64                   `json:"version"`
+		Diff      policy.ImportDiff       `json:"diff"`
+		Ignored   []string                `json:"ignored"`
+		Receivers []policy.ImportReceiver `json:"receivers"`
+	}
+	policyImportErrorJSON struct {
+		Error policyImportErrorBodyJSON `json:"error"`
+	}
+	policyImportErrorBodyJSON struct {
+		Code    api.ErrorCode           `json:"code"`
+		Message string                  `json:"message"`
+		Fields  []policyImportFieldJSON `json:"fields"`
+	}
+	policyImportFieldJSON struct {
+		Pointer    string `json:"pointer"`
+		MessageKey string `json:"message_key"`
+		Line       int    `json:"line"`
 	}
 )
 
@@ -236,7 +280,7 @@ func simulateRequest(body []byte) (policy.SimRequest, *reqError) {
 		return policy.SimRequest{}, fieldError("", policy.CodeSchema, msgInvalidRequest)
 	}
 	for k := range members {
-		if k != "labels" && k != "version" && k != "policy" {
+		if k != "labels" && k != "version" && k != "policy" && k != "sources" {
 			return policy.SimRequest{}, fieldError("/"+strings.NewReplacer("~", "~0", "/", "~1").Replace(k), policy.CodeSchema, msgInvalidRequest)
 		}
 	}
@@ -274,6 +318,39 @@ func simulateRequest(body []byte) (policy.SimRequest, *reqError) {
 		}
 		out.Draft = req.Policy
 	}
+	if len(req.Sources) > 0 {
+		srcs, e := simSources(req.Sources)
+		if e != nil {
+			return policy.SimRequest{}, e
+		}
+		out.Sources, out.HasSources = srcs, true
+	}
+	return out, nil
+}
+
+// simSources reads a simulation's given inhibition sources (#635 §3.3): at most 1 000 label sets
+// of 1 to 64 string pairs each, else 400 policy.simulate.sources.
+func simSources(raw json.RawMessage) ([]map[string]string, *reqError) {
+	bad := fieldError("/sources", "policy.simulate.sources", msgInvalidRequest)
+	var sets []map[string]json.RawMessage
+	if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("[")) || json.Unmarshal(raw, &sets) != nil || len(sets) > maxSimSources {
+		return nil, bad
+	}
+	out := make([]map[string]string, 0, len(sets))
+	for _, set := range sets {
+		if len(set) < 1 || len(set) > maxSimulateLabel {
+			return nil, bad
+		}
+		m := make(map[string]string, len(set))
+		for k, v := range set {
+			var s string
+			if !bytes.HasPrefix(bytes.TrimSpace(v), []byte(`"`)) || json.Unmarshal(v, &s) != nil {
+				return nil, bad
+			}
+			m[k] = s
+		}
+		out = append(out, m)
+	}
 	return out, nil
 }
 
@@ -290,12 +367,30 @@ func (a *policyRoutes) simulate(w http.ResponseWriter, r *http.Request) {
 		writeReqError(w, e)
 		return
 	}
+	// The caller's rule scope (T16-036): a caller who does not read every rule is answered from the
+	// sources of the rules it reads only.
+	set, err := readable(r.Context(), a.d)
+	if err != nil {
+		a.fail(r.Context(), w, "simulate", "/policy", err)
+		return
+	}
+	req.Readable = &set
 	res, err := a.d.Policies.Simulate(r.Context(), ruleRC(r.Context()), req)
 	if err != nil {
 		a.fail(r.Context(), w, "simulate", "/policy", err)
 		return
 	}
-	out := simResultJSON{Version: res.Version, Draft: res.Draft, Matches: make([]simMatchJSON, 0, len(res.Matches)), Trace: res.Trace}
+	out := simResultJSON{Version: res.Version, Draft: res.Draft, Matches: make([]simMatchJSON, 0, len(res.Matches)), Trace: res.Trace,
+		Inhibition: simInhibitionJSON{Scope: res.Inhibition.Scope, Note: res.Inhibition.Note, Rules: res.Inhibition.Rules}}
+	if out.Inhibition.Scope == "" {
+		out.Inhibition.Scope = "all"
+	}
+	if out.Inhibition.Rules == nil {
+		out.Inhibition.Rules = []policy.InhibitStep{}
+	}
+	if by := res.Inhibition.InhibitedBy; by != nil {
+		out.Inhibition.InhibitedBy = &simInhibitedByJSON{ID: by.ID, Name: by.Name, Source: by.Source}
+	}
 	for _, m := range res.Matches {
 		out.Matches = append(out.Matches, simMatchJSON{RouteID: m.RouteID, RoutePath: m.RoutePath, Name: m.Name,
 			Receiver: simReceiverJSON{Ref: m.Receiver.Ref, UID: m.Receiver.UID, Name: m.Receiver.Name, Missing: m.Receiver.Missing},
@@ -305,4 +400,102 @@ func (a *policyRoutes) simulate(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, out)
+}
+
+// importYAML answers POST …/notification-policy/import?dryRun=true|false (#635 §3.3): a YAML route
+// block of at most 1 MiB (413; another media type 415); a commit needs If-Match (428, 409 stale).
+// 200 with the converted policy; 400 policy.import.yaml with its line for a document that is not
+// one plain YAML document; 422 with each field's pointer, code and line.
+func (a *policyRoutes) importYAML(w http.ResponseWriter, r *http.Request) {
+	if !a.available(w) {
+		return
+	}
+	mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || (mt != "application/yaml" && mt != "application/x-yaml" && mt != "text/yaml") {
+		WriteError(w, http.StatusUnsupportedMediaType, api.Invalid, "the body must be application/yaml")
+		return
+	}
+	var o policy.ImportOptions
+	switch r.URL.Query().Get("dryRun") {
+	case "true":
+		o.DryRun = true
+	case "false", "":
+	default:
+		WriteError(w, http.StatusBadRequest, api.Invalid, "dryRun must be true or false")
+		return
+	}
+	if !o.DryRun {
+		h := r.Header.Get("If-Match")
+		if h == "" {
+			WriteError(w, http.StatusPreconditionRequired, api.Invalid, msgIfMatchNeeded)
+			return
+		}
+		m := policyIfMatch.FindStringSubmatch(h)
+		if m == nil {
+			WriteError(w, http.StatusBadRequest, api.Invalid, msgIfMatchBad)
+			return
+		}
+		if o.IfMatch, err = strconv.ParseInt(m[1], 10, 64); err != nil {
+			WriteError(w, http.StatusBadRequest, api.Invalid, msgIfMatchBad)
+			return
+		}
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, policy.MaxBodyBytes))
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLarge):
+		writePolicyFields(w, http.StatusRequestEntityTooLarge, "", []policy.FieldError{{Pointer: "", Code: policy.CodeSize}})
+		return
+	case err != nil:
+		WriteError(w, http.StatusBadRequest, api.Invalid, "bad request")
+		return
+	}
+	res, err := a.d.Policies.Import(r.Context(), ruleRC(r.Context()), body, o)
+	var ye *policy.YAMLError
+	var ie *policy.ImportError
+	switch {
+	case errors.As(err, &ye):
+		writeJSON(w, http.StatusBadRequest, policyImportErrorJSON{Error: policyImportErrorBodyJSON{Code: api.Invalid, Message: "the document is not plain YAML",
+			Fields: []policyImportFieldJSON{{Pointer: "", MessageKey: policy.CodeImportYAML, Line: ye.Line}}}})
+		return
+	case errors.As(err, &ie):
+		fields := make([]policyImportFieldJSON, 0, len(ie.Fields))
+		for _, f := range ie.Fields {
+			fields = append(fields, policyImportFieldJSON{Pointer: f.Pointer, MessageKey: f.Code, Line: f.Line})
+		}
+		writeJSON(w, http.StatusUnprocessableEntity, policyImportErrorJSON{Error: policyImportErrorBodyJSON{Code: api.Invalid, Message: msgInvalidTree, Fields: fields}})
+		return
+	case err != nil:
+		a.fail(r.Context(), w, "import", "", err)
+		return
+	}
+	if !res.DryRun {
+		w.Header().Set("ETag", etag(res.Version))
+	}
+	writeJSON(w, http.StatusOK, policyImportResultJSON{DryRun: res.DryRun, Policy: toPolicyJSON(res.View), Changed: res.Changed, Version: res.Version,
+		Diff: res.Diff, Ignored: res.Ignored, Receivers: res.Receivers})
+}
+
+// export answers GET …/notification-policy/export[?version=routed|head]: the version as YAML with
+// its ETag (head by default).
+func (a *policyRoutes) export(w http.ResponseWriter, r *http.Request) {
+	if !a.available(w) {
+		return
+	}
+	v := r.URL.Query().Get("version")
+	switch v {
+	case "", "head", "routed":
+	default:
+		WriteError(w, http.StatusBadRequest, api.Invalid, "version must be routed or head")
+		return
+	}
+	out, version, err := a.d.Policies.Export(r.Context(), ruleRC(r.Context()), v)
+	if err != nil {
+		a.fail(r.Context(), w, "export", "", err)
+		return
+	}
+	w.Header().Set("ETag", etag(version))
+	w.Header().Set("Content-Type", "application/yaml")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(out) // #nosec G705 -- YAML the service encoded from the stored tree, served as application/yaml
 }

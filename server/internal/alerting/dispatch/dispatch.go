@@ -47,7 +47,9 @@ const (
 	// RepeatInterval + 24 h; at most pruneBatch rows per organisation and table.
 	keepEvents = 7 * 24 * time.Hour
 	keepNflog  = 24 * time.Hour
-	pruneBatch = 10000
+	// keepRuleRoutes is how long a rule_routes row of a deleted rule or a gone route is kept (#635).
+	keepRuleRoutes = 30 * 24 * time.Hour
+	pruneBatch     = 10000
 	// grouperHardCap bounds how long a consumed transition event waits above the incident
 	// grouper's cursor (#678 §4.4): past it the grouper is marked failed and the event is pruned.
 	grouperHardCap = keepEvents + 7*24*time.Hour
@@ -81,6 +83,10 @@ type cut struct {
 	b  time.Time
 	eb int64
 	p  int64
+	// chunked is a durable cut (#635 §4.4): the organisation is frozen (no ingest, no flush) until
+	// it completes; chunks counts the chunks this term committed.
+	chunked bool
+	chunks  int
 }
 
 // Options configure a Dispatcher.
@@ -363,10 +369,18 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 		if d.cuts[org] == nil {
 			continue
 		}
+		chunked := d.cuts[org].chunked
 		drop, err := d.trySwitch(ctx, w, org)
 		if err != nil {
 			if fatal(ctx, err) {
 				return d.stop(err)
+			}
+			if chunked || d.cuts[org] == nil {
+				// A chunked cut's failure: its durable row is resumed next pass (or term); the
+				// organisation stays frozen meanwhile.
+				d.failed("cutover", org, err)
+				delete(d.cuts, org)
+				continue
 			}
 			// A failed switch (its commit may even have landed) is handled as the stall: B, E_B and
 			// the target are dropped, the normal pass runs under the durable routed version, and the
@@ -612,9 +626,13 @@ func (d *Dispatcher) through(org core.OrgID) int64 {
 	return noLimit
 }
 
-// before bounds the organisation's deadlines: B while a cut is pending.
+// before bounds the organisation's deadlines: B while a cut is pending; none at all while a
+// chunked cut runs (the organisation is frozen, #635 §4.4).
 func (d *Dispatcher) before(org core.OrgID) time.Time {
 	if c := d.cuts[org]; c != nil {
+		if c.chunked {
+			return time.Time{}
+		}
 		return c.b
 	}
 	return farFuture
@@ -631,6 +649,21 @@ func (d *Dispatcher) planCut(ctx context.Context, tx *store.OrgTx, org core.OrgI
 	}
 	if err := d.hooks.call(ctx, hookPolicyRead, org.String()); err != nil {
 		return err
+	}
+	// A durable chunked cut (#635 §4.4), this term's or an earlier one's: resumed with its stored B,
+	// E_B and target.
+	dc, err := tx.DispatchCut(ctx)
+	if err != nil {
+		return err
+	}
+	if dc.Active {
+		if c := d.cuts[org]; c == nil || !c.chunked || c.p != dc.Target || !c.b.Equal(dc.B) {
+			d.cuts[org] = &cut{b: dc.B, eb: dc.EB, p: dc.Target, chunked: true}
+		}
+		if _, ok := d.pendingSince[org]; !ok {
+			d.pendingSince[org] = time.Now()
+		}
+		return nil
 	}
 	if head <= routed {
 		delete(d.cuts, org)
@@ -774,6 +807,27 @@ func (d *Dispatcher) Prune(ctx context.Context, now time.Time) (PruneCounts, err
 				return err
 			}
 			total.RouteFallbacks += fb
+			// The inhibition sources ended before the floor F, which no undecided or future
+			// deadline reaches (#635 §4.1), and the rule routes of rules deleted more than 30 days
+			// ago or of routes in neither the routed nor the head version unseen for 30 days (§4.3).
+			floor, err := tx.SourcesFloor(ctx, now)
+			if err != nil {
+				return err
+			}
+			sources, err := tx.PruneInhibitSources(ctx, floor, d.pruneBatch)
+			if err != nil {
+				return err
+			}
+			total.Sources += sources
+			keep, err := d.liveRouteIDs(ctx, tx, org)
+			if err != nil {
+				return err
+			}
+			rr, err := tx.PruneRuleRoutes(ctx, keep, now.Add(-keepRuleRoutes), d.pruneBatch)
+			if err != nil {
+				return err
+			}
+			total.RuleRoutes += rr
 			// Settled pause spans are kept for 2 × RepeatInterval, and while a group of the rule is
 			// still due before the span settled (#616).
 			n, err := tx.PrunePauseSpans(ctx, 2*repeat)
@@ -795,4 +849,21 @@ func (d *Dispatcher) Prune(ctx context.Context, now time.Time) (PruneCounts, err
 		}
 	}
 	return total, nil
+}
+
+// liveRouteIDs are the node ids of the organisation's routed and head versions (#635 §4.3).
+func (d *Dispatcher) liveRouteIDs(ctx context.Context, tx *store.OrgTx, org core.OrgID) ([]string, error) {
+	routed, head, err := tx.OrgPolicyState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, v := range []int64{routed, head} {
+		c, err := policy.Load(ctx, tx, d.cache, org, v)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c.NodeIDs()...)
+	}
+	return out, nil
 }

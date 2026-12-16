@@ -50,6 +50,9 @@ type EpisodeRow struct {
 	Origin    time.Time
 	RouteIDs  []string
 	Ref       string
+	// InhibitedBy is the inhibition rule the copy was inhibited by at its group's last decision
+	// ("" none, #635).
+	InhibitedBy string
 }
 
 // NotifyGroupRow is a notify_groups row. Cutoff, Receiver and the revisions are nil until set.
@@ -121,6 +124,8 @@ type LastNflog struct {
 	Firing []byte
 	SentAt time.Time
 	Reason string
+	// Carried are the members kept as sent while inhibited (#635).
+	Carried []byte
 }
 
 // NflogRow is an nflog row to insert.
@@ -139,6 +144,8 @@ type NflogRow struct {
 	WindowStart  time.Time
 	SentAt       time.Time
 	Fence        int64
+	// Carried are the members kept as sent while inhibited (#635; nil: none).
+	Carried []byte
 }
 
 // PruneDispatchCounts are the rows one retention run deleted.
@@ -147,6 +154,7 @@ type PruneDispatchCounts struct {
 	PauseSpans                        int64 // settled rule pause spans no deadline can reach (#616)
 	RateBuckets, Digests              int64 // rate logs unwritten for 24 h; digests no longer pending (#633)
 	RouteFallbacks                    int64 // incident route fallback records older than 7 days (#694)
+	Sources, RuleRoutes               int64 // inhibition source versions before the floor; stale rule routes (#635)
 }
 
 func optInt8(p *int64) pgtype.Int8 {
@@ -317,7 +325,7 @@ func (t *OrgTx) GroupEpisodes(ctx context.Context, group [32]byte) ([]EpisodeRow
 	out := make([]EpisodeRow, 0, len(rows))
 	for _, r := range rows {
 		e := episodeOf(r.GroupHash, r.AlertKey, r.StartsAt, r.State, r.RuleID, r.Labels, r.EndsAt, r.EventID, r.Origin)
-		e.RouteIDs = routeIDs(r.RouteIds)
+		e.RouteIDs, e.InhibitedBy = routeIDs(r.RouteIds), r.InhibitedBy
 		out = append(out, e)
 	}
 	return out, nil
@@ -595,7 +603,7 @@ func (t *OrgTx) LastNflog(ctx context.Context, lineage uuid.UUID) (LastNflog, bo
 	if err != nil {
 		return LastNflog{}, false, fmt.Errorf("store: last nflog: %w", err)
 	}
-	return LastNflog{Seq: r.Seq, Firing: []byte(r.Firing), SentAt: r.SentAt.Time, Reason: r.Reason}, true, nil
+	return LastNflog{Seq: r.Seq, Firing: []byte(r.Firing), SentAt: r.SentAt.Time, Reason: r.Reason, Carried: []byte(r.Carried)}, true, nil
 }
 
 // ErrNflogConflict is an nflog row whose (lineage, seq) or key already exists: a replay.
@@ -606,7 +614,7 @@ func (t *OrgTx) InsertNflog(ctx context.Context, r NflogRow) error {
 	_, err := t.q.InsertNflog(ctx, dbgen.InsertNflogParams{OrgID: pgUUID(t.org), LineageID: pgUUID(r.Lineage), Seq: r.Seq, IdemKey: r.IdemKey[:],
 		RouteID: r.RouteID, GroupKey: r.GroupKey, Firing: r.Firing, Resolved: r.Resolved, FiringSetHash: r.FiringHash[:],
 		ResolvedSetHash: r.ResolvedHash[:], Reason: r.Reason, Jobs: r.Jobs, WindowStart: stamp(r.WindowStart), SentAt: stamp(r.SentAt),
-		Fence: r.Fence})
+		Fence: r.Fence, Carried: carriedJSON(r.Carried)})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNflogConflict
 	}
@@ -839,4 +847,12 @@ func (t *OrgTx) FirstUnsettledOpen(ctx context.Context, g, eb int64) (int64, tim
 		return 0, time.Time{}, false, nil
 	}
 	return rows[0].ID, rows[0].Visible.Time, true, nil
+}
+
+// carriedJSON is a row's carried members, [] when none.
+func carriedJSON(b []byte) []byte {
+	if len(b) == 0 {
+		return []byte("[]")
+	}
+	return b
 }

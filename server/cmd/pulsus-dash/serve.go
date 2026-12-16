@@ -301,10 +301,11 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		stopFeed()
 		<-feedDone
 	}()
-	cps := contacts.New(db, sec, logger, delivery, tpl)
-	// One authoriser for the rule service, the gateway and the overlay read (#530): the local
-	// principal holds every permission until sign-in and roles land (D12, #391–#393).
+	// One authoriser for the rule service, the gateway, the overlay read (#530) and the contact
+	// points' used-by (#635): the local principal holds every permission until sign-in and roles
+	// land (D12, #391–#393).
 	az := authz.Local{}
+	cps := contacts.New(db, sec, logger, delivery, tpl).WithAuthz(az)
 	ruleSvc := rules.NewWith(db, logger, rules.Options{Authz: az})
 	ruleSvc.SetRedaction(loader)
 	polSvc := policy.NewService(policy.Options{DB: db, Logger: logger, IncidentDefault: true})

@@ -623,8 +623,25 @@ export interface paths {
         /** @description Saves the contact point at version + 1 when If-Match equals its ETag. A secret echoed as its status or absent keeps the stored value, value sets it, null clears it; a slot removed from the body is cleared. A save that changes nothing writes nothing (changed false). Hand-written handler; excluded from server generation. */
         put: operations["updateContactPoint"];
         post?: never;
-        /** @description Soft-deletes the contact point when If-Match equals its ETag; its secrets are deleted (secret.delete each, then contact_point.delete), its uid stays reserved and its pending jobs fail. Hand-written handler; excluded from server generation. */
+        /** @description Soft-deletes the contact point when If-Match equals its ETag; its secrets are deleted (secret.delete each, then contact_point.delete), its uid stays reserved and its pending jobs fail. A contact point that a route of the routed or head version places alerts under (#635, ALR-063) needs a caller who reads every rule (else 403 org_wide_required) and confirm, the digest of its used-by answer, recomputed under the contact point's and the routing lock (428 confirm_required without one, 409 used_by_changed with another; both with usedBy). Hand-written handler; excluded from server generation. */
         delete: operations["deleteContactPoint"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/contact-points/{uid}/used-by": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What uses the contact point (#635, ALR-063): the routes of the routed and head versions placing alerts under it (its uid, an owner route's @owner:uid, and while it is the default @default), and the rules that use it, by uid (at most 2 000): observed (placed at a listed route of the routed version), predicted (the policy routes the rule's fixed labels there) or possible (only through a label the rule does not fix). A caller who does not read every rule sees only the rules it reads (scope readable, no group count, never complete, T16-036). digest is what a delete confirms. One repeatable-read snapshot. Hand-written handler; excluded from server generation. */
+        get: operations["getContactPointUsedBy"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1042,6 +1059,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/alerting/notification-policy/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Imports a YAML route block (#635, T16-025): a top-level route (with inhibit_rules; other keys are listed in ignored) or a bare route block; one plain YAML document (no anchors, aliases, repeated keys or other tags). Receivers name a live contact point by uid, else by a unique name (the root's default is stored as no receiver); timings are kept as written, an omitted root group_by is [] and omitted root timings stay unset (10s / 5m / 4h); matchers, match and match_re are read, time intervals are unsupported. A dry run (alert.policy.read) writes nothing; a commit (alert.policy.write) saves the tree as the next version when If-Match is the head, without the @incident default for new routes, audited as notification_policy.import. Hand-written handler; excluded from server generation. */
+        post: operations["importNotificationPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/alerting/notification-policy/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The head (the default) or the routed version as a YAML route block (#635): route with the root's receiver the default contact point's uid when it has none, only the fields set, durations as stored, and inhibit_rules. Hand-written handler; excluded from server generation. */
+        get: operations["exportNotificationPolicy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/alerting/routing/simulate": {
         parameters: {
             query?: never;
@@ -1051,7 +1102,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Routes a label set as the dispatcher would (ALR-072): through the routed version (the default), the head, or a draft tree in policy (validated as a save is). Each match names its route, receiver (the contact point it resolves to now, or missing), groupBy, group labels, group key and timings; the trace lists every node reached and the first failing matcher of each. At version 0 the group key is the interim route's default:{rule="<id>"} of the rule named by pulsus_rule_uid (null without one). Nothing is stored or audited; the response is not cached. Hand-written handler; excluded from server generation. */
+        /** @description Routes a label set as the dispatcher would (ALR-072): through the routed version (the default), the head, or a draft tree in policy (validated as a save is). Each match names its route, receiver (the contact point it resolves to now, or missing), groupBy, group labels, group key and timings; the trace lists every node reached and the first failing matcher of each. At version 0 the group key is the interim route's default:{rule="<id>"} of the rule named by pulsus_rule_uid (null without one). inhibition (#635) is the version's inhibition rules over the given sources, else the live ones: inhibitedBy and each rule's step; a caller who does not read every rule is answered from the sources of the rules it reads only (scope readable, with note, T16-036). Nothing is stored or audited; the response is not cached. Hand-written handler; excluded from server generation. */
         post: operations["simulateRouting"];
         delete?: never;
         options?: never;
@@ -3413,6 +3464,92 @@ export interface components {
             /** @description Page the owner team of the incident's origin entity, else of the alert's entity, else receiver; the entity is fixed at the first page, its owner resolved at each notification; needs the effective groupBy ["@incident"]; inherited (the root's default is false) */
             ownerOfOrigin?: boolean;
             routes?: components["schemas"]["PolicyRoute"][];
+            /** @description The inhibition rules (#635): a target matching every targetMatcher is not paged while a source matching every sourceMatcher has its values of the equal labels */
+            inhibitRules?: components["schemas"]["PolicyInhibitRule"][];
+        };
+        PolicyInhibitRule: {
+            /** @description i + 16 hex of the rule key (its matcher sets and equal); ignored on input */
+            readonly id?: string;
+            name?: string;
+            sourceMatchers?: components["schemas"]["PolicyMatcher"][];
+            targetMatchers?: components["schemas"]["PolicyMatcher"][];
+            /** @description Distinct label names; a missing label reads empty */
+            equal?: string[];
+        };
+        NotificationPolicyImport: {
+            dryRun: boolean;
+            policy: components["schemas"]["NotificationPolicy"];
+            changed: boolean;
+            /**
+             * Format: int64
+             * @description The saved version; the head's for a dry run or an unchanged commit
+             */
+            version: number;
+            diff: {
+                routes: components["schemas"]["PolicyIDDiff"];
+                inhibitRules: components["schemas"]["PolicyIDDiff"];
+            };
+            /** @description Top-level keys of the document that were not imported */
+            ignored: string[];
+            receivers: {
+                name: string;
+                uid: string | null;
+            }[];
+        };
+        PolicyIDDiff: {
+            added: string[];
+            removed: string[];
+            changed: string[];
+        };
+        PolicyImportError: {
+            error: {
+                code: string;
+                message: string;
+                fields: {
+                    pointer: string;
+                    message_key: string;
+                    line: number;
+                }[];
+            };
+        };
+        ContactPointUsedBy: {
+            contactPoint: string;
+            routes: {
+                routeId: string;
+                name: string;
+                path: string[];
+                /** @description The policy versions (routed */
+                versions: string[];
+                /** @description The route's receiver reference is the contact point's uid */
+                explicit: boolean;
+                /** @description The route's receiver is the default and the contact point is it */
+                viaDefault: boolean;
+            }[];
+            rules: {
+                uid: string;
+                title: string;
+                /** @enum {string} */
+                basis: "observed" | "predicted" | "possible";
+                routeIds: string[];
+            }[];
+            /** @enum {string} */
+            scope: "all" | "readable";
+            rulesTotal: number;
+            possibleRules: number;
+            /** @description The groups placed under the contact point, only for a caller who reads every rule */
+            groups?: number;
+            complete: boolean;
+            /** @description No policy version from the routed to the head and no group names it */
+            deletable: boolean;
+            digest: string;
+        };
+        ContactPointUsedByRefusal: {
+            error: {
+                /** @enum {string} */
+                code: "org_wide_required" | "confirm_required" | "used_by_changed";
+                message: string;
+            };
+            usedBy: components["schemas"]["ContactPointUsedBy"];
         };
         NotificationPolicy: {
             policy: components["schemas"]["PolicyTree"];
@@ -3441,6 +3578,10 @@ export interface components {
             /** @enum {string} */
             version?: "routed" | "head";
             policy?: components["schemas"]["PolicyTree"];
+            /** @description The inhibition sources to evaluate (#635); absent: the live sources */
+            sources?: {
+                [key: string]: string;
+            }[];
         };
         RoutingSimulation: {
             /**
@@ -3486,6 +3627,28 @@ export interface components {
                     value: string | null;
                 };
             }[];
+            inhibition: {
+                /** @enum {string} */
+                scope: "all" | "readable";
+                note?: string;
+                inhibitedBy: null | {
+                    id: string;
+                    name: string;
+                    source: {
+                        [key: string]: string;
+                    };
+                };
+                rules: {
+                    ruleId: string;
+                    name: string;
+                    targetMatched: boolean;
+                    targetFailed?: {
+                        matcher: string;
+                        value: string | null;
+                    };
+                    inhibits: boolean;
+                }[];
+            };
         };
         RedactionKeyValue: {
             key: string;
@@ -7346,7 +7509,10 @@ export interface operations {
     };
     deleteContactPoint: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The used-by digest the caller confirms */
+                confirm?: string;
+            };
             header?: {
                 "If-Match"?: string;
             };
@@ -7373,6 +7539,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description Routes place alerts under the contact point and the caller does not read every rule (error.code org_wide_required) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactPointUsedByRefusal"];
+                };
+            };
             /** @description Contact point not found */
             404: {
                 headers: {
@@ -7382,17 +7557,57 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Changed since it was read (ContactPointConflict), or named by a notification policy version in [routed, head] or a group's receiver reference (#575: an ErrorEnvelope with hint.reason contact_point_in_use and hint.refs {versions, groups}), or a provisioned contact point other than the deployment heartbeat's (hint.reason contact_point_managed, #645: the deployment heartbeat's point may be deleted, the operator's removal step) */
+            /** @description Changed since it was read (ContactPointConflict), or named by a notification policy version in [routed, head] or a group's receiver reference (#575: an ErrorEnvelope with hint.reason contact_point_in_use and hint.refs {versions, groups}), or a provisioned contact point other than the deployment heartbeat's (hint.reason contact_point_managed, #645: the deployment heartbeat's point may be deleted, the operator's removal step), or confirm is not the current used-by digest (#635: error.code used_by_changed with usedBy) */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ContactPointConflict"] | components["schemas"]["ErrorEnvelope"];
+                    "application/json": components["schemas"]["ContactPointConflict"] | components["schemas"]["ErrorEnvelope"] | components["schemas"]["ContactPointUsedByRefusal"];
                 };
             };
-            /** @description If-Match is required */
+            /** @description If-Match is required, or routes place alerts under the contact point and confirm is missing (#635: error.code confirm_required with usedBy) */
             428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"] | components["schemas"]["ContactPointUsedByRefusal"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getContactPointUsedBy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The used-by answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactPointUsedBy"];
+                };
+            };
+            /** @description Contact point not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9060,6 +9275,139 @@ export interface operations {
             };
         };
     };
+    importNotificationPolicy: {
+        parameters: {
+            query?: {
+                dryRun?: boolean;
+            };
+            header?: {
+                "If-Match"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/yaml": string;
+            };
+        };
+        responses: {
+            /** @description The converted policy */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPolicyImport"];
+                };
+            };
+            /** @description Not one plain YAML document (fields: policy.import.yaml with its line), or a bad dryRun or If-Match */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyImportError"];
+                };
+            };
+            /** @description The head changed since it was read */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPolicyConflict"];
+                };
+            };
+            /** @description Body over 1 MiB (fields: policy.limits.size) */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The body is not application/yaml */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A field that does not convert or validate: each with its pointer, message key (policy.import.unsupported, policy.import.matcher, policy.import.receiver_unknown, policy.import.receiver_ambiguous, or a save's policy.* keys) and line */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyImportError"];
+                };
+            };
+            /** @description If-Match is required for a commit */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    exportNotificationPolicy: {
+        parameters: {
+            query?: {
+                version?: "routed" | "head";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The YAML */
+            200: {
+                headers: {
+                    /** @description Strong entity tag of the version */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/yaml": string;
+                };
+            };
+            /** @description Bad version */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     simulateRouting: {
         parameters: {
             query?: never;
@@ -9084,7 +9432,7 @@ export interface operations {
                     "application/json": components["schemas"]["RoutingSimulation"];
                 };
             };
-            /** @description Not a RoutingSimulateRequest (policy.schema.invalid at "", /labels or /version), or a refused draft (fields under /policy) */
+            /** @description Not a RoutingSimulateRequest (policy.schema.invalid at "", /labels or /version; policy.simulate.sources at /sources), or a refused draft (fields under /policy) */
             400: {
                 headers: {
                     [name: string]: unknown;

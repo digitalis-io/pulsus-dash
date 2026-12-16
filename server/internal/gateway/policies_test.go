@@ -92,8 +92,8 @@ func TestImportGateway(t *testing.T) {
 	if r := doRule(t, h, "POST", policyImportPath+"?dryRun=true", doc, yaml); r.status != 200 || r.body["dryRun"] != true {
 		t.Errorf("dry run = %d %s, want 200", r.status, r.raw)
 	}
-	if f.saves != 2 {
-		t.Errorf("the service saw %d imports, want 2", f.saves)
+	if f.saves != 3 {
+		t.Errorf("the service saw %d imports, want 3 (the stale, the bad YAML and the dry run)", f.saves)
 	}
 }
 

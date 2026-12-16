@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/policy"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
 )
@@ -44,6 +45,47 @@ func (a *contactRoutes) mount(r chi.Router) {
 	r.Put(contactsRoute+"/{uid}", a.update)
 	r.Delete(contactsRoute+"/{uid}", a.remove)
 	r.Post(contactsRoute+"/{uid}/integrations/{integration}/test", a.test)
+	r.Get(contactsRoute+"/{uid}/used-by", a.usedBy)
+}
+
+// ContactUsage is the used-by read of a contact point service (#635 §3.3; contacts.Service).
+type ContactUsage interface {
+	UsedBy(ctx context.Context, rc *core.RequestCtx, uid string) (policy.UsedBy, error)
+}
+
+// usedByRefusalJSON is a refused delete's body (#635 §3.3): the reason as the error code and the
+// used-by answer it was judged by.
+type usedByRefusalJSON struct {
+	Error  usedByErrorJSON `json:"error"`
+	UsedBy policy.UsedBy   `json:"usedBy"`
+}
+
+type usedByErrorJSON struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// usedBy answers GET …/contact-points/{uid}/used-by: 200 with the used-by answer, 404.
+func (a *contactRoutes) usedBy(w http.ResponseWriter, r *http.Request) {
+	if !a.available(w) {
+		return
+	}
+	uid, ok := contactUID(w, r)
+	if !ok {
+		return
+	}
+	u, ok := a.d.ContactPoints.(ContactUsage)
+	if !ok {
+		WriteError(w, http.StatusServiceUnavailable, api.Unavailable, msgUnavailable)
+		return
+	}
+	ub, err := u.UsedBy(r.Context(), annotationRC(r.Context()), uid)
+	if err != nil {
+		a.fail(r.Context(), w, "used-by", err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, ub)
 }
 
 // available writes 503 and returns false without a service or an organisation.
@@ -160,7 +202,17 @@ func toCPJSON(c core.ContactPoint) cpJSON {
 func (a *contactRoutes) fail(ctx context.Context, w http.ResponseWriter, op string, err error) {
 	var fe *core.FieldsError
 	var ce *core.ContactPointConflictError
+	var ur *policy.UsedByRefusal
 	switch {
+	case errors.As(err, &ur):
+		status, msg := http.StatusConflict, "what uses the contact point changed since it was read"
+		switch ur.Reason {
+		case policy.ReasonOrgWide:
+			status, msg = http.StatusForbidden, "deleting a contact point routes use needs access to every rule"
+		case policy.ReasonConfirm:
+			status, msg = http.StatusPreconditionRequired, "routes and rules use the contact point: confirm with its used-by digest"
+		}
+		writeJSON(w, status, usedByRefusalJSON{Error: usedByErrorJSON{Code: ur.Reason, Message: msg}, UsedBy: ur.UsedBy})
 	case errors.As(err, &fe):
 		fields := make([]api.FieldError, 0, len(fe.Fields))
 		for _, f := range fe.Fields {

@@ -217,7 +217,9 @@ func TestSimulatorScopedSource(t *testing.T) {
 				t.Errorf("organisation-wide: %+v, want c=a inhibited by R1", sim.Inhibition)
 			}
 			e.super.String("SELECT set_config('pulsus.dispatcher', '3', false)")
-			storetest.Exec(t, e.tdb.SuperURL, "DELETE FROM inhibit_sources WHERE org_id = $1 AND rule_id = $2", uuid.UUID(e.org), t2)
+			if _, err := e.super.Rows("DELETE FROM inhibit_sources WHERE org_id = $1 AND rule_id = $2", uuid.UUID(e.org), t2); err != nil {
+				t.Fatal(err)
+			}
 			for _, cl := range []string{"a", "b", "z"} {
 				b, _ := json.Marshal(ask(cl, scoped))
 				if string(b) != before[cl] {

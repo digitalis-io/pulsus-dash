@@ -1283,6 +1283,66 @@ func (e CompletenessReadCache) Valid() bool {
 	}
 }
 
+// Defines values for ContactPointUsedByRulesBasis.
+const (
+	Observed  ContactPointUsedByRulesBasis = "observed"
+	Possible  ContactPointUsedByRulesBasis = "possible"
+	Predicted ContactPointUsedByRulesBasis = "predicted"
+)
+
+// Valid indicates whether the value is a known member of the ContactPointUsedByRulesBasis enum.
+func (e ContactPointUsedByRulesBasis) Valid() bool {
+	switch e {
+	case Observed:
+		return true
+	case Possible:
+		return true
+	case Predicted:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ContactPointUsedByScope.
+const (
+	ContactPointUsedByScopeAll      ContactPointUsedByScope = "all"
+	ContactPointUsedByScopeReadable ContactPointUsedByScope = "readable"
+)
+
+// Valid indicates whether the value is a known member of the ContactPointUsedByScope enum.
+func (e ContactPointUsedByScope) Valid() bool {
+	switch e {
+	case ContactPointUsedByScopeAll:
+		return true
+	case ContactPointUsedByScopeReadable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ContactPointUsedByRefusalErrorCode.
+const (
+	ConfirmRequired ContactPointUsedByRefusalErrorCode = "confirm_required"
+	OrgWideRequired ContactPointUsedByRefusalErrorCode = "org_wide_required"
+	UsedByChanged   ContactPointUsedByRefusalErrorCode = "used_by_changed"
+)
+
+// Valid indicates whether the value is a known member of the ContactPointUsedByRefusalErrorCode enum.
+func (e ContactPointUsedByRefusalErrorCode) Valid() bool {
+	switch e {
+	case ConfirmRequired:
+		return true
+	case OrgWideRequired:
+		return true
+	case UsedByChanged:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DatasourceStatusState.
 const (
 	DatasourceStatusStateError        DatasourceStatusState = "error"
@@ -2606,6 +2666,24 @@ func (e RoutingSimulateRequestVersion) Valid() bool {
 	case Head:
 		return true
 	case Routed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RoutingSimulationInhibitionScope.
+const (
+	RoutingSimulationInhibitionScopeAll      RoutingSimulationInhibitionScope = "all"
+	RoutingSimulationInhibitionScopeReadable RoutingSimulationInhibitionScope = "readable"
+)
+
+// Valid indicates whether the value is a known member of the RoutingSimulationInhibitionScope enum.
+func (e RoutingSimulationInhibitionScope) Valid() bool {
+	switch e {
+	case RoutingSimulationInhibitionScopeAll:
+		return true
+	case RoutingSimulationInhibitionScopeReadable:
 		return true
 	default:
 		return false
@@ -5972,6 +6050,59 @@ type ContactPointTestResult struct {
 	Status *int `json:"status,omitempty"`
 }
 
+// ContactPointUsedBy defines model for ContactPointUsedBy.
+type ContactPointUsedBy struct {
+	Complete     bool   `json:"complete"`
+	ContactPoint string `json:"contactPoint"`
+
+	// Deletable No policy version from the routed to the head and no group names it
+	Deletable bool   `json:"deletable"`
+	Digest    string `json:"digest"`
+
+	// Groups The groups placed under the contact point, only for a caller who reads every rule
+	Groups        *int `json:"groups,omitempty"`
+	PossibleRules int  `json:"possibleRules"`
+	Routes        []struct {
+		// Explicit The route's receiver reference is the contact point's uid
+		Explicit bool     `json:"explicit"`
+		Name     string   `json:"name"`
+		Path     []string `json:"path"`
+		RouteId  string   `json:"routeId"`
+
+		// Versions The policy versions (routed
+		Versions []string `json:"versions"`
+
+		// ViaDefault The route's receiver is the default and the contact point is it
+		ViaDefault bool `json:"viaDefault"`
+	} `json:"routes"`
+	Rules []struct {
+		Basis    ContactPointUsedByRulesBasis `json:"basis"`
+		RouteIds []string                     `json:"routeIds"`
+		Title    string                       `json:"title"`
+		Uid      string                       `json:"uid"`
+	} `json:"rules"`
+	RulesTotal int                     `json:"rulesTotal"`
+	Scope      ContactPointUsedByScope `json:"scope"`
+}
+
+// ContactPointUsedByRulesBasis defines model for ContactPointUsedBy.Rules.Basis.
+type ContactPointUsedByRulesBasis string
+
+// ContactPointUsedByScope defines model for ContactPointUsedBy.Scope.
+type ContactPointUsedByScope string
+
+// ContactPointUsedByRefusal defines model for ContactPointUsedByRefusal.
+type ContactPointUsedByRefusal struct {
+	Error struct {
+		Code    ContactPointUsedByRefusalErrorCode `json:"code"`
+		Message string                             `json:"message"`
+	} `json:"error"`
+	UsedBy ContactPointUsedBy `json:"usedBy"`
+}
+
+// ContactPointUsedByRefusalErrorCode defines model for ContactPointUsedByRefusal.Error.Code.
+type ContactPointUsedByRefusalErrorCode string
+
 // ContactPointWrite A contact point as written. uid on create (absent = generated); on PUT absent or the path's. version, etag, createdAt, updatedAt and health are type-checked and ignored, so a GET body is a valid PUT body.
 type ContactPointWrite struct {
 	CreatedAt *time.Time            `json:"createdAt,omitempty"`
@@ -6747,6 +6878,27 @@ type NotificationPolicyConflict struct {
 	Error   ErrorBody          `json:"error"`
 }
 
+// NotificationPolicyImport defines model for NotificationPolicyImport.
+type NotificationPolicyImport struct {
+	Changed bool `json:"changed"`
+	Diff    struct {
+		InhibitRules PolicyIDDiff `json:"inhibitRules"`
+		Routes       PolicyIDDiff `json:"routes"`
+	} `json:"diff"`
+	DryRun bool `json:"dryRun"`
+
+	// Ignored Top-level keys of the document that were not imported
+	Ignored   []string           `json:"ignored"`
+	Policy    NotificationPolicy `json:"policy"`
+	Receivers []struct {
+		Name string  `json:"name"`
+		Uid  *string `json:"uid"`
+	} `json:"receivers"`
+
+	// Version The saved version; the head's for a dry run or an unchanged commit
+	Version int64 `json:"version"`
+}
+
 // NotificationPolicySaveResult defines model for NotificationPolicySaveResult.
 type NotificationPolicySaveResult struct {
 	Changed bool               `json:"changed"`
@@ -6933,6 +7085,38 @@ type PolicyDuration = string
 // PolicyGroupBy Label names, or exactly ["..."] (every routing label), or exactly ["@incident"] (one group per incident and receiver, #694: the group key is the incident's, decided at dispatch; the simulator shows r1|<ref>|@incident); [] is one group per receiver. A save stores a route new to the head (by id) whose groupBy is unset with ["@incident"]; the root and the routes already in the head are kept as written
 type PolicyGroupBy = []string
 
+// PolicyIDDiff defines model for PolicyIDDiff.
+type PolicyIDDiff struct {
+	Added   []string `json:"added"`
+	Changed []string `json:"changed"`
+	Removed []string `json:"removed"`
+}
+
+// PolicyImportError defines model for PolicyImportError.
+type PolicyImportError struct {
+	Error struct {
+		Code   string `json:"code"`
+		Fields []struct {
+			Line       int    `json:"line"`
+			MessageKey string `json:"message_key"`
+			Pointer    string `json:"pointer"`
+		} `json:"fields"`
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+// PolicyInhibitRule defines model for PolicyInhibitRule.
+type PolicyInhibitRule struct {
+	// Equal Distinct label names; a missing label reads empty
+	Equal *[]string `json:"equal,omitempty"`
+
+	// Id i + 16 hex of the rule key (its matcher sets and equal); ignored on input
+	Id             *string          `json:"id,omitempty"`
+	Name           *string          `json:"name,omitempty"`
+	SourceMatchers *[]PolicyMatcher `json:"sourceMatchers,omitempty"`
+	TargetMatchers *[]PolicyMatcher `json:"targetMatchers,omitempty"`
+}
+
 // PolicyMatcher defines model for PolicyMatcher.
 type PolicyMatcher struct {
 	Name string          `json:"name"`
@@ -6984,6 +7168,9 @@ type PolicyTree struct {
 
 	// GroupWait <int><unit> terms in this order, kept as written; at most 365 days
 	GroupWait *PolicyDuration `json:"groupWait,omitempty"`
+
+	// InhibitRules The inhibition rules (#635): a target matching every targetMatcher is not paged while a source matching every sourceMatcher has its values of the equal labels
+	InhibitRules *[]PolicyInhibitRule `json:"inhibitRules,omitempty"`
 
 	// OwnerOfOrigin Page the owner team of the incident's origin entity, else of the alert's entity, else receiver; the entity is fixed at the first page, its owner resolved at each notification; needs the effective groupBy ["@incident"]; inherited (the root's default is false)
 	OwnerOfOrigin *bool   `json:"ownerOfOrigin,omitempty"`
@@ -7545,7 +7732,10 @@ type RoutingSimulateRequest struct {
 	Labels map[string]string `json:"labels"`
 
 	// Policy The root matches every alert; unset root settings take the defaults (groupBy [alertname], 10s, 5m, 4h); receiver absent is the default contact point. At most 500 routes, 12 levels deep.
-	Policy  *PolicyTree                    `json:"policy,omitempty"`
+	Policy *PolicyTree `json:"policy,omitempty"`
+
+	// Sources The inhibition sources to evaluate (#635); absent: the live sources
+	Sources *[]map[string]string           `json:"sources,omitempty"`
 	Version *RoutingSimulateRequestVersion `json:"version,omitempty"`
 }
 
@@ -7554,7 +7744,26 @@ type RoutingSimulateRequestVersion string
 
 // RoutingSimulation defines model for RoutingSimulation.
 type RoutingSimulation struct {
-	Draft   bool `json:"draft"`
+	Draft      bool `json:"draft"`
+	Inhibition struct {
+		InhibitedBy *struct {
+			Id     string            `json:"id"`
+			Name   string            `json:"name"`
+			Source map[string]string `json:"source"`
+		} `json:"inhibitedBy"`
+		Note  *string `json:"note,omitempty"`
+		Rules []struct {
+			Inhibits     bool   `json:"inhibits"`
+			Name         string `json:"name"`
+			RuleId       string `json:"ruleId"`
+			TargetFailed *struct {
+				Matcher string  `json:"matcher"`
+				Value   *string `json:"value"`
+			} `json:"targetFailed,omitempty"`
+			TargetMatched bool `json:"targetMatched"`
+		} `json:"rules"`
+		Scope RoutingSimulationInhibitionScope `json:"scope"`
+	} `json:"inhibition"`
 	Matches []struct {
 		GroupBy     []string          `json:"groupBy"`
 		GroupKey    *string           `json:"groupKey"`
@@ -7592,6 +7801,9 @@ type RoutingSimulation struct {
 	// Version The version routed; for a draft
 	Version int64 `json:"version"`
 }
+
+// RoutingSimulationInhibitionScope defines model for RoutingSimulation.Inhibition.Scope.
+type RoutingSimulationInhibitionScope string
 
 // RuleBurnWindow defines model for RuleBurnWindow.
 type RuleBurnWindow struct {

@@ -58,6 +58,16 @@ func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID, left 
 				return err
 			}
 		}
+		if c := d.cuts[org]; c != nil && c.chunked {
+			return nil // a chunked switch freezes the organisation's ingest until it completes (#635 §4.4)
+		}
+		// The upgrade's backfill (#635 §4.1): a routed organisation's first ingest of this release,
+		// before any of its deadlines is decided.
+		if routed > 0 {
+			if err := d.backfillSources(ctx, tx, org, now); err != nil {
+				return err
+			}
+		}
 		// The term's first fenced write for the organisation: the progress stamp's capability and
 		// the term's token (#577). An older leader never writes it, so its rows are never judged.
 		if termStamp {
@@ -243,13 +253,25 @@ func (d *Dispatcher) foldRouted(ctx context.Context, tx *store.OrgTx, org core.O
 	if err != nil {
 		return err
 	}
+	open, err := tx.OpenSourceVersions(ctx, keys)
+	if err != nil {
+		return err
+	}
+	sources := newSourceModel(open)
+	var placedAt []store.RuleRoute
 	groups := map[[32]byte]groupPlacement{}
 	first := map[[32]byte]time.Time{}
 	for _, ev := range evs {
 		rule := ruleOf(ev.Key)
 		info := infoOf(rule, heads[rule])
-		placed[ev.Key] = FoldPlaced(placed[ev.Key], ev, func(e Episode) []Copy {
+		before := placed[ev.Key]
+		placed[ev.Key] = FoldPlaced(before, ev, func(e Episode) []Copy {
 			cs, gp := placeCopies(comp, info, e, pl.keyer(rule, info.UID))
+			for _, c := range cs {
+				for _, id := range c.RouteIDs {
+					placedAt = append(placedAt, store.RuleRoute{Rule: rule, Route: id})
+				}
+			}
 			for h, g := range gp {
 				next := maxTime(e.Origin.Add(g.wait), enabled)
 				if cur, ok := first[h]; !ok || next.Before(cur) {
@@ -259,9 +281,16 @@ func (d *Dispatcher) foldRouted(ctx context.Context, tx *store.OrgTx, org core.O
 			}
 			return cs
 		})
+		sources.apply(ev, plainOf(before), plainOf(placed[ev.Key]))
 	}
 	if pl.err != nil {
 		return pl.err
+	}
+	if err := tx.WriteInhibitSources(ctx, sources.writes()); err != nil {
+		return err
+	}
+	if err := tx.UpsertRuleRoutes(ctx, placedAt, now); err != nil {
+		return err
 	}
 	var out []store.EpisodeRow
 	for k, list := range placed {
@@ -313,4 +342,33 @@ func episodeRow(gh [32]byte, rule uuid.UUID, e Episode) (store.EpisodeRow, error
 	}
 	return store.EpisodeRow{GroupHash: gh, Key: e.Key, Start: e.Start, State: e.State, Rule: rule, Labels: b, End: e.End, EventID: e.EventID,
 		Origin: e.Origin}, nil
+}
+
+// plainOf is the placed episodes without their copies.
+func plainOf(ps []Placed) []Episode {
+	out := make([]Episode, len(ps))
+	for i := range ps {
+		out[i] = ps[i].Episode
+	}
+	return out
+}
+
+// backfillSources writes, once per organisation (until sources_ready), a version of every episode
+// open or ended at or after the prune floor whose key has none: the episodes an earlier release
+// folded without inhibition sources (#635 §4.1 "Upgrade").
+func (d *Dispatcher) backfillSources(ctx context.Context, tx *store.OrgTx, org core.OrgID, now time.Time) error {
+	c, err := tx.DispatchCut(ctx)
+	if err != nil || c.SourcesReady {
+		return err
+	}
+	floor, err := tx.SourcesFloor(ctx, now)
+	if err != nil {
+		return err
+	}
+	n, err := tx.BackfillInhibitSources(ctx, floor)
+	if err != nil {
+		return err
+	}
+	d.log.Info("alerting_inhibit_sources_backfilled", "org", org.String(), "versions", n)
+	return nil
 }

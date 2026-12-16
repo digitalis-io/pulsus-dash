@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"encoding/json"
+	"slices"
 
 	"fmt"
 	"github.com/google/uuid"
@@ -286,14 +287,17 @@ func ruleOf(k [24]byte) uuid.UUID {
 	return u
 }
 
-// WindowRouted is the routed group's window at w (§4.3 steps 6 to 8, N7, R5-2). A rule missing
-// from rules (gone) counts as notifying and not held. Eligible members are those of notifying,
-// non-held rules. Active is the eligible episodes running at w; a latest firing member whose
-// recorded notify revision n (legacyRev when it has none) differs from its rule's is fresh: it is
-// neither kept nor resolved, and when it is active the decision is a first. Held (H) is the latest
-// firing members of held, still-notifying rules whose copy is still in the group and whose n is the
-// rule's revision. Resolved is the eligible, non-fresh latest firing members that ended. A latest
-// member whose copy left the group (withdrawn) is in none of them.
+// WindowRouted is the routed group's window at w (§4.3 steps 6 to 8, N7, R5-2; #635 §4.2). A rule
+// missing from rules (gone) counts as notifying and not held. Eligible members are those of
+// notifying, non-held rules. An eligible episode running at w that inhibited reports is in
+// Inhibited, never Active, H or fresh. Active is the other eligible episodes running at w; a
+// latest member (firing or carried) whose recorded notify revision n (legacyRev when it has none)
+// differs from its rule's is fresh: it is neither kept, carried nor resolved, and when it is active
+// the decision is a first. Carried is the latest members (firing or carried, held ones too) still
+// running at w and inhibited: kept as sent, not listed as firing. Held (H) is the latest members of
+// held, still-notifying rules whose copy is still in the group, not inhibited, and whose n is the
+// rule's revision. Resolved is the eligible, non-fresh latest members that ended. A latest member
+// whose copy left the group (withdrawn) is in none of them.
 func WindowRouted(eps []Episode, last Last, w time.Time, rules map[uuid.UUID]RuleState, legacyRev int64, inhibited func(Episode) bool) RoutedWindow {
 	state := func(k [24]byte) RuleState {
 		if rs, ok := rules[ruleOf(k)]; ok {
@@ -307,8 +311,10 @@ func WindowRouted(eps []Episode, last Last, w time.Time, rules map[uuid.UUID]Rul
 		}
 		return legacyRev
 	}
-	sent := make(map[[33]byte]Member, len(last.Firing))
-	for _, m := range last.Firing {
+	inh := func(e Episode) bool { return inhibited != nil && inhibited(e) }
+	latest := latestMembers(last)
+	sent := make(map[[33]byte]Member, len(latest))
+	for _, m := range latest {
 		sent[m.Bytes()] = m
 	}
 	var win RoutedWindow
@@ -320,12 +326,16 @@ func WindowRouted(eps []Episode, last Last, w time.Time, rules map[uuid.UUID]Rul
 		if !rs.Notify || rs.Held || !e.activeAt(w) {
 			continue
 		}
+		if inh(*e) {
+			win.Inhibited = append(win.Inhibited, *e)
+			continue
+		}
 		win.Active = append(win.Active, *e)
 		if m, ok := sent[e.Bytes()]; ok && rev(m) != rs.Revision {
 			win.Fresh = true
 		}
 	}
-	for _, m := range last.Firing {
+	for _, m := range latest {
 		e, present := byID[m.Bytes()]
 		if !present {
 			continue // withdrawn
@@ -333,12 +343,12 @@ func WindowRouted(eps []Episode, last Last, w time.Time, rules map[uuid.UUID]Rul
 		rs := state(m.Key)
 		switch {
 		case !rs.Notify:
-		case rs.Held:
-			if rev(m) == rs.Revision {
-				win.Held = append(win.Held, *e)
-			}
 		case rev(m) != rs.Revision:
-			// fresh: neither kept nor resolved
+			// fresh: neither kept, carried nor resolved
+		case e.activeAt(w) && inh(*e):
+			win.Carried = append(win.Carried, *e)
+		case rs.Held:
+			win.Held = append(win.Held, *e)
 		case !e.activeAt(w):
 			win.Resolved = append(win.Resolved, *e)
 		}
@@ -346,11 +356,32 @@ func WindowRouted(eps []Episode, last Last, w time.Time, rules map[uuid.UUID]Rul
 	return win
 }
 
-// DecideRouted is the routed decision table (§4.3), first matching row. A latest row with an empty
-// firing set (an all_resolved kept open by a held member) reads as no row.
+// latestMembers are the latest row's firing and carried members, each once.
+func latestMembers(last Last) []Member {
+	if len(last.Carried) == 0 {
+		return last.Firing
+	}
+	out := slices.Clone(last.Firing)
+	seen := make(map[[33]byte]bool, len(out))
+	for _, m := range out {
+		seen[m.Bytes()] = true
+	}
+	for _, m := range last.Carried {
+		if !seen[m.Bytes()] {
+			seen[m.Bytes()] = true
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// DecideRouted is the routed decision table (§4.3, #635 §4.2), first matching row. A latest row
+// with empty firing and carried sets (an all_resolved kept open by a held member) reads as no row;
+// a carried member counts as sent; all_resolved needs Active, H and Carried empty; some_resolved
+// with nothing firing sends status resolved.
 func DecideRouted(last Last, win RoutedWindow, w time.Time, repeat time.Duration, sendResolved bool) Decision {
 	firing := Decision{Send: true, Status: "firing"}
-	noRow := !last.Found || len(last.Firing) == 0
+	noRow := !last.Found || (len(last.Firing) == 0 && len(last.Carried) == 0)
 	switch {
 	case noRow && len(win.Active) == 0:
 		return Decision{}
@@ -358,8 +389,9 @@ func DecideRouted(last Last, win RoutedWindow, w time.Time, repeat time.Duration
 		firing.Reason = "first"
 		return firing
 	}
-	sent := make(map[[33]byte]bool, len(last.Firing))
-	for _, m := range last.Firing {
+	latest := latestMembers(last)
+	sent := make(map[[33]byte]bool, len(latest))
+	for _, m := range latest {
 		sent[m.Bytes()] = true
 	}
 	for _, e := range win.Active {
@@ -369,10 +401,13 @@ func DecideRouted(last Last, win RoutedWindow, w time.Time, repeat time.Duration
 		}
 	}
 	switch {
-	case len(win.Active) == 0 && len(win.Held) == 0 && len(win.Resolved) > 0:
+	case len(win.Active) == 0 && len(win.Held) == 0 && len(win.Carried) == 0 && len(win.Resolved) > 0:
 		return Decision{Send: true, Reason: "all_resolved", Status: "resolved"}
 	case len(win.Resolved) > 0 && sendResolved:
 		firing.Reason = "some_resolved"
+		if len(win.Active) == 0 && len(win.Held) == 0 {
+			firing.Status = "resolved" // only carried members remain firing: nothing is listed as firing
+		}
 		return firing
 	case len(win.Active) > 0 && w.Sub(last.SentAt) >= repeat:
 		firing.Reason = "repeat"

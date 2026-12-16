@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -173,7 +174,11 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 				if err != nil {
 					return err
 				}
-				for _, m := range ms {
+				cs, err := parseSent(carriedOf(row))
+				if err != nil {
+					return err
+				}
+				for _, m := range append(ms, cs...) {
 					contributing[ruleOf(m.Key)] = true
 				}
 			}
@@ -202,9 +207,12 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 	if g.Cutoff != nil && !slices.Equal(g.CutoffHolds, heldList) {
 		g.Cutoff = nil // the held rules changed: re-take the cutoff
 	}
+	// With inhibition every group, a legacy one too, takes the organisation-wide cutoff: every
+	// source event up to W is folded before W is decided (#635 §4.2 step 1).
+	orgWide := g.Rule == uuid.Nil || comp.HasInhibit()
 	if g.Cutoff == nil {
 		var max *int64
-		if g.Rule == uuid.Nil {
+		if orgWide {
 			max, err = tx.OrgMaxPending(ctx)
 		} else {
 			max, err = tx.RuleMaxPending(ctx, g.Rule)
@@ -225,7 +233,7 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 	}
 	if g.Cutoff != nil {
 		var pending bool
-		if g.Rule == uuid.Nil {
+		if orgWide {
 			pending, err = tx.OrgPendingThrough(ctx, *g.Cutoff)
 		} else {
 			pending, err = tx.RulePendingThrough(ctx, g.Rule, *g.Cutoff)
@@ -284,6 +292,9 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 		ended = append(ended, r)
 	}
 	if err := tx.UpsertEpisodes(ctx, ended); err != nil {
+		return err
+	}
+	if err := closeSources(ctx, tx, ended); err != nil {
 		return err
 	}
 	rt, err := decodeRoute(store.RouteSnapshot{Found: snap.Found, Receiver: snap.Receiver, Name: snap.Name, Delivery: snap.Delivery,
@@ -369,6 +380,36 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 	if g.NotifyRevision != nil {
 		legacyRev = *g.NotifyRevision
 	}
+	// The deadline's inhibition (#635 §4.2 step 1a), after the group's and the lineages' locks:
+	// the sources in effect at W, their rules' rows held FOR SHARE.
+	var in *inhibitor
+	inhibited := func(Episode) bool { return false }
+	if comp.HasInhibit() {
+		var targets []Episode
+		for _, e := range eps {
+			if e.activeAt(w) {
+				targets = append(targets, e)
+			}
+		}
+		if in, err = d.inhibitorAt(ctx, tx, comp, targets, w); err != nil {
+			return err
+		}
+		inhibited = func(e Episode) bool { return in.of(e) != nil }
+	}
+	prevInhibited := map[[33]byte]string{}
+	for _, r := range rows {
+		if r.InhibitedBy != "" {
+			e := Episode{Member: Member{Key: r.Key, State: r.State, Start: r.Start.UTC()}}
+			prevInhibited[e.Bytes()] = r.InhibitedBy
+		}
+	}
+	cp := uuid.Nil
+	if snap.Found {
+		cp = snap.Receiver
+	}
+	if err := f.markInhibited(in, eps, prevInhibited, cp, h.routePath); err != nil {
+		return err
+	}
 	var open *store.Lineage
 	var latest []Member
 	if snap.Found {
@@ -388,13 +429,18 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 				if err != nil {
 					return err
 				}
-				last = Last{Found: true, Seq: row.Seq, Firing: ms, SentAt: row.SentAt, Revs: revs}
+				cs, crevs, err := parseSentRevs(carriedOf(row))
+				if err != nil {
+					return err
+				}
+				maps.Copy(revs, crevs)
+				last = Last{Found: true, Seq: row.Seq, Firing: ms, SentAt: row.SentAt, Revs: revs, Carried: cs}
 			}
 		}
 		// Without a new row, cleanup retains only the latest members still eligible to be resolved
 		// or kept: a rule that still notifies at the revision the member was sent with (a held
 		// member qualifies too). A disabled or revision-stale identity never keeps a group alive.
-		for _, m := range last.Firing {
+		for _, m := range latestMembers(last) {
 			rs, ok := states[ruleOf(m.Key)]
 			n, has := last.Revs[m.Bytes()]
 			if !has {
@@ -404,7 +450,7 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 				latest = append(latest, m)
 			}
 		}
-		win := WindowRouted(eps, last, w, states, legacyRev, nil)
+		win := WindowRouted(eps, last, w, states, legacyRev, inhibited)
 		dec := DecideRouted(last, win, w, tm.RepeatInterval, rt.sendResolved)
 		if dec.Send {
 			if len(rt.integ) > 0 || dec.Reason == "all_resolved" {
@@ -439,11 +485,11 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 					r := n.Alerts[i].RuleID
 					n.Alerts[i].HeldRuleID, n.Alerts[i].RuleID = &r, uuid.UUID{}
 				}
-				l, err := f.sendRouted(open, rt, dec, firing, win.Resolved, n)
+				l, err := f.sendRouted(open, rt, dec, firing, win.Resolved, win.Carried, n)
 				if err != nil {
 					return err
 				}
-				open, latest = l, membersOf(firing)
+				open, latest = l, append(membersOf(firing), membersOf(win.Carried)...)
 				if owner && g.RoutingEntityKey == nil && dec.Reason == "first" {
 					// The first page fixes the entity (T16-042: later origins and merges move nothing).
 					e := own.entity
@@ -453,7 +499,7 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 				out.skipped = "no_integration"
 			}
 		}
-	} else if len(WindowRouted(eps, Last{}, w, states, legacyRev, nil).Active) > 0 {
+	} else if len(WindowRouted(eps, Last{}, w, states, legacyRev, inhibited).Active) > 0 {
 		out.skipped = "no_receiver"
 	}
 	g.Decided = true
@@ -538,3 +584,11 @@ func (d *Dispatcher) ownerReceiver(ctx context.Context, tx *store.OrgTx, org cor
 // with a stored timestamp (now, B, deadlines) goes through it, so an instant falls on the same side
 // of a boundary in Go as in SQL (#575 review r10).
 func pgTime(t time.Time) time.Time { return t.UTC().Truncate(time.Microsecond) }
+
+// carriedOf is a latest row's carried members ([] before #635).
+func carriedOf(row store.LastNflog) []byte {
+	if len(row.Carried) == 0 {
+		return []byte("[]")
+	}
+	return row.Carried
+}

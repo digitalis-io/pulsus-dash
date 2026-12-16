@@ -109,6 +109,10 @@ type DeliveryAttempt struct {
 	Fencing         int64
 	// SendSeq is a push attempt's send sequence (#662, NextPushSendSeq); 0 is NULL.
 	SendSeq int64
+	// RuleID and LabelsHash name the alert of an alert-level decision row (an inhibition, #635);
+	// zero is NULL.
+	RuleID     uuid.UUID
+	LabelsHash []byte
 }
 
 // AttemptOutcome is the outcome FinishAttempt writes. Without Answered, response_code,
@@ -290,6 +294,10 @@ func (t *OrgTx) insertDelivery(ctx context.Context, attempt int64, a DeliveryAtt
 	if a.JobID != uuid.Nil {
 		p.JobID = pgUUID(a.JobID)
 	}
+	if a.RuleID != uuid.Nil {
+		p.RuleID = pgUUID(a.RuleID)
+	}
+	p.LabelsHash = a.LabelsHash
 	if err := t.q.InsertDelivery(ctx, p); err != nil {
 		return fmt.Errorf("store: insert delivery row: %w", err)
 	}

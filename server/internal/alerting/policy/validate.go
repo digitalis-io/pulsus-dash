@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // The message codes of a refused tree (§3.1).
@@ -49,6 +50,10 @@ const (
 	MaxRegexInstTotal = 100000
 	MaxGroupBy        = 32
 	MaxNameRunes      = 64
+	// MaxInhibitRules and MaxEqual bound the inhibition rules (#635 §3.1); each side has at most
+	// MaxMatchers matchers.
+	MaxInhibitRules = 100
+	MaxEqual        = 32
 	// minGroupInterval is the floor of groupInterval (ADR-0077, R4-3).
 	minGroupInterval = time.Second
 )
@@ -110,6 +115,7 @@ func Validate(t Tree, live func(uid string) bool) []FieldError {
 	iv, rep := v.settings(t.Settings, "", DefaultTiming.GroupInterval, DefaultTiming.RepeatInterval, true)
 	eff := v.owner(effective{}, t.Settings, "")
 	v.routesAt(t.Routes, "", 1, iv, rep, eff)
+	v.inhibitRules(t.InhibitRules)
 	if v.routes > MaxRoutes {
 		v.add("", CodeRoutes)
 	}
@@ -222,13 +228,48 @@ func (v *validator) routesAt(rs []Route, p string, depth int, iv, rep time.Durat
 	}
 }
 
-func (v *validator) matchers(ms []Matcher, p string) {
+// inhibitRules checks the inhibition rules (#635 §3.1): at most MaxInhibitRules, each name at
+// most MaxNameRunes runes, each side's matchers as a route's, and equal at most MaxEqual distinct
+// label names.
+func (v *validator) inhibitRules(rs []InhibitRule) {
+	if rs == nil {
+		return
+	}
+	if len(rs) > MaxInhibitRules {
+		v.add("/inhibitRules", CodeInhibitLimit)
+		return
+	}
+	for i, r := range rs {
+		p := "/inhibitRules/" + strconv.Itoa(i)
+		if utf8.RuneCountInString(r.Name) > MaxNameRunes {
+			v.add(p+"/name", CodeInhibitName)
+		}
+		v.matcherList(r.SourceMatchers, p+"/sourceMatchers")
+		v.matcherList(r.TargetMatchers, p+"/targetMatchers")
+		if len(r.Equal) > MaxEqual {
+			v.add(p+"/equal", CodeInhibitEqual)
+			continue
+		}
+		seen := map[string]bool{}
+		for j, n := range r.Equal {
+			if !labelName.MatchString(n) || seen[n] {
+				v.add(p+"/equal/"+strconv.Itoa(j), CodeInhibitEqual)
+			}
+			seen[n] = true
+		}
+	}
+}
+
+func (v *validator) matchers(ms []Matcher, p string) { v.matcherList(ms, p+"/matchers") }
+
+// matcherList checks the matchers at pointer p (a route's or an inhibition rule's side).
+func (v *validator) matcherList(ms []Matcher, p string) {
 	if len(ms) > MaxMatchers {
-		v.add(p+"/matchers", CodeMatchers)
+		v.add(p, CodeMatchers)
 		return
 	}
 	for i, m := range ms {
-		mp := p + "/matchers/" + strconv.Itoa(i)
+		mp := p + "/" + strconv.Itoa(i)
 		if !labelName.MatchString(m.Name) {
 			v.add(mp+"/name", CodeMatcherName)
 		}

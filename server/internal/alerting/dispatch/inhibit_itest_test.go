@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
@@ -49,9 +48,11 @@ func (e *henv) sourceRows(t *testing.T, org core.OrgID, rule uuid.UUID, lh byte)
 }
 
 // deferAt makes the next pass's deadlines defer: an event of rule u (another series each time)
-// committed after that pass's ingest, so the routed cutoff covers it.
+// committed after that pass's ingest, so the routed cutoff covers it. The pass first folds another
+// event of u, so that its ingest commits (the hook's point).
 func (e *henv) deferAt(t *testing.T, d *Dispatcher, org core.OrgID, u uuid.UUID, lh byte, at time.Time) {
 	t.Helper()
+	e.emitL(t, org, u, lh+100, "firing", at, map[string]string{"severity": "info"})
 	once := false
 	d.withHook(func(_ context.Context, p hookPoint, _ string) error {
 		if p == hookIngestCommitted && !once {
@@ -253,6 +254,8 @@ func TestInhibitLegacyGroupCutoff(t *testing.T) {
 			e.emitL(t, e.org, tg, 1, "firing", t0, map[string]string{"severity": "warning", "cluster": "a"})
 			e.passAt(t, d, w, t0) // the legacy group of T, due at t0 + 5 s
 			e.route(t, d, w, e.org, `{"groupBy":["pulsus_rule_uid"],"routes":[],"inhibitRules":[`+inhR1+`]}`)
+			u := e.ruleT(t, e.org, "u", "U")
+			e.emitL(t, e.org, u, 1, "firing", t0.Add(4*time.Second), map[string]string{"severity": "info"}) // the pass's ingest commits
 			once := false
 			d.withHook(func(_ context.Context, p hookPoint, _ string) error {
 				if p == hookIngestCommitted && !once {
@@ -369,27 +372,14 @@ func TestInhibitSourceSameTick(t *testing.T) {
 // transaction inserting the version and moving the head; started is closed once the version
 // insert holds the rule row's lock; the transaction commits when release is closed.
 func (e *henv) renameRule(t *testing.T, rule uuid.UUID, version int, title string, started, release chan struct{}) error {
-	conn, err := pgx.Connect(itestCtx(t), e.tdb.SuperURL)
-	if err != nil {
-		return err
-	}
-	defer conn.Close(context.Background())
-	tx, err := conn.Begin(itestCtx(t))
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback(context.Background()) }()
 	spec := `{"title":"` + title + `","severity":""}`
-	if _, err := tx.Exec(itestCtx(t), `INSERT INTO alert_rule_versions (org_id, rule_id, version, spec, schema_version, content_hash, author_kind, source)
-		SELECT org_id, id, $2, $3::text::jsonb, 1, sha256(convert_to($3::text, 'UTF8')), 'local', 'ui' FROM alert_rules WHERE id = $1`, rule, version, spec); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(itestCtx(t), "UPDATE alert_rules SET head_version = $2, title = $3 WHERE id = $1", rule, version, title); err != nil {
-		return err
-	}
+	commit := storetest.InTx(t, e.tdb.SuperURL, `WITH v AS (INSERT INTO alert_rule_versions (org_id, rule_id, version, spec, schema_version, content_hash, author_kind, source)
+		SELECT org_id, id, $2, $3::text::jsonb, 1, sha256(convert_to($3::text, 'UTF8')), 'local', 'ui' FROM alert_rules WHERE id = $1 RETURNING rule_id)
+		UPDATE alert_rules SET head_version = $2, title = $4 WHERE id = (SELECT rule_id FROM v)`, rule, version, spec, title)
 	close(started)
 	<-release
-	return tx.Commit(itestCtx(t))
+	commit()
+	return nil
 }
 
 // TestInhibitRuleSaveRace (plan review r5 #3, r6 #2): the source's rule is renamed A → B (the
@@ -493,6 +483,7 @@ func TestInhibitSourceRuleEdits(t *testing.T) {
 				e.route(t, d, w, e.org, inhTree(`"groupWait":"3s","groupInterval":"3s"`, rule))
 				e.emitL(t, e.org, tg, 1, "firing", t0, map[string]string{"severity": "warning", "cluster": "a"})
 				e.passAt(t, d, w, t0)
+				e.emitL(t, e.org, u, 2, "firing", t0.Add(2*time.Second), map[string]string{"severity": "info"}) // the pass's ingest commits
 				d.withHook(func(_ context.Context, p hookPoint, _ string) error {
 					if p == hookIngestCommitted {
 						d.hooks.at = nil
@@ -512,12 +503,25 @@ func TestInhibitSourceRuleEdits(t *testing.T) {
 				d2, _ := e.dispatcher(t, tt)
 				w2 := e.leader(t)
 				e.passAt(t, d2, w2, t0.Add(5*time.Second)) // folds the source's open, decides t3
-				if js := to(e.sent(t, e.org), "cp-a"); len(js) != 0 {
-					t.Fatalf("severity %v: t3 sent %s, want inhibited", bySeverity, summary(js))
+				// The target, not the source: the source opened after its edit is placed by its new head
+				// (with severity warning, in the target's group).
+				target := fp(tg, 1)
+				pagedTarget := func() string {
+					for _, j := range to(e.sent(t, e.org), "cp-a") {
+						for _, f := range j.N.Firing {
+							if f == target {
+								return j.N.Reason
+							}
+						}
+					}
+					return ""
+				}
+				if r := pagedTarget(); r != "" {
+					t.Fatalf("severity %v: the target was paged at t3 (%s), want inhibited", bySeverity, r)
 				}
 				e.passAt(t, d2, w2, t0.Add(6*time.Second))
-				if js := to(e.sent(t, e.org), "cp-a"); len(js) != 1 || js[0].N.Reason != "first" {
-					t.Errorf("severity %v: t6 sent %s, want first", bySeverity, summary(js))
+				if r := pagedTarget(); r == "" {
+					t.Errorf("severity %v: the target was not paged at t6 (%s), want it sent", bySeverity, summary(to(e.sent(t, e.org), "cp-a")))
 				}
 			})
 		}
