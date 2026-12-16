@@ -90,7 +90,8 @@ export class PatternCache {
       toMs: i.toMs,
       baseline: b,
       ...(i.timeoutMs === undefined ? {} : { timeoutMs: i.timeoutMs }),
-      ...(i.vars === undefined ? {} : { vars: i.vars }),
+      // No variables, no member (a board panel's pager holds `{}`).
+      ...(i.vars === undefined || Object.keys(i.vars).length === 0 ? {} : { vars: i.vars }),
       ...(i.filters === undefined || i.filters.length === 0 ? {} : { filters: i.filters }),
     };
     this.flights.set(b, controller);
