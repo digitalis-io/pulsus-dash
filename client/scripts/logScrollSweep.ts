@@ -18,6 +18,8 @@ export interface SweepSample {
   readonly wheel: number;
   /** The pointer's latest `clientY`. */
   readonly y: number;
+  /** The `pointermove` events since the previous sample. */
+  readonly pointer: number;
   /** The top fully visible row's ordinal and offset as a token, after the frame's rAF callbacks
    *  (so after the list applied this sample's input); null when no row is shown. */
   readonly top: string | null;
@@ -103,6 +105,7 @@ export function stalls(s: readonly SweepSample[], drag?: DragRange): number {
 
 /** Frames of a recording that cannot be judged. */
 export interface SampleGaps {
+  readonly noBaseline: boolean;
   readonly missing: number;
   readonly nullTops: number;
 }
@@ -111,7 +114,7 @@ export interface SampleGaps {
  *  delivered or whose frame number was skipped (an empty recording has no baseline: 1);
  *  `nullTops`, input frames whose position, or whose baseline (the frame before), shows no row. */
 export function sampleGaps(s: readonly SweepSample[], drag?: DragRange): SampleGaps {
-  if (s.length === 0) return { missing: 1, nullTops: 0 };
+  if (s.length === 0) return { noBaseline: true, missing: 1, nullTops: 0 };
   let missing = 0;
   let nullTops = 0;
   const f0 = s[0]?.frame ?? 0;
@@ -124,5 +127,5 @@ export function sampleGaps(s: readonly SweepSample[], drag?: DragRange): SampleG
     if (a === undefined || inputDir(a, b, drag) === 0) continue;
     if (a.top === null || b.top === null) nullTops += 1;
   }
-  return { missing, nullTops };
+  return { noBaseline: false, missing, nullTops };
 }

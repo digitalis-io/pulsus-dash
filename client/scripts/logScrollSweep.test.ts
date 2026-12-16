@@ -16,6 +16,7 @@ const at = (
   o: {
     wheel?: number;
     y?: number;
+    pointer?: number;
     canDown?: boolean;
     canUp?: boolean;
     observed?: boolean;
@@ -26,6 +27,7 @@ const at = (
   t: i * 16.7,
   wheel: o.wheel ?? 0,
   y: o.y ?? 0,
+  pointer: o.pointer ?? 0,
   top,
   canDown: o.canDown ?? true,
   canUp: o.canUp ?? true,
@@ -193,9 +195,19 @@ describe('sampleGaps', () => {
 
   it('finds none in a recording with a delivery and a position for every frame', () => {
     expect(sampleGaps([at(0, 'a'), at(1, 'b', w), at(2, 'c', w), at(3, 'c')])).toEqual({
+      noBaseline: false,
       missing: 0,
       nullTops: 0,
     });
+  });
+
+  it('has no pre-input baseline when input arrives in sample 0, or sample 0 shows nothing', () => {
+    expect(sampleGaps([at(0, 'a', w), at(1, 'b', w)]).noBaseline).toBe(true);
+    expect(sampleGaps([at(0, 'a', { pointer: 1 }), at(1, 'b')]).noBaseline).toBe(true);
+    expect(sampleGaps([at(0, null), at(1, 'b', w)]).noBaseline).toBe(true);
+    expect(sampleGaps([at(0, 'a', { observed: false }), at(1, 'b', w)]).noBaseline).toBe(true);
+    expect(sampleGaps([]).noBaseline).toBe(true);
+    expect(sampleGaps([at(0, 'a'), at(1, 'b', w)]).noBaseline).toBe(false);
   });
 
   it('counts a frame whose position was not delivered, or whose frame id was skipped', () => {
