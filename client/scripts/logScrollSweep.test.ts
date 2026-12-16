@@ -68,13 +68,50 @@ describe('inputDir', () => {
 });
 
 describe('stalls', () => {
-  it('counts no stall when each input moves the list in its frame or the next', () => {
-    // Applied in the same frame.
+  it('counts no stall when each input moves the list in its frame', () => {
     const same = [at(0, 'a'), at(1, 'b', { wheel: 30 }), at(2, 'c', { wheel: 30 }), at(3, 'd')];
     expect(stalls(same)).toBe(0);
-    // Applied one frame later (the list's callback ran after the sample).
-    const next = [at(0, 'a'), at(1, 'a', { wheel: 30 }), at(2, 'b', { wheel: 30 }), at(3, 'c')];
-    expect(stalls(next)).toBe(0);
+  });
+
+  it('allows one frame of latency on the first input frame of a gesture only', () => {
+    // The first input frame moves in the next one: no stall.
+    const first = [at(0, 'a'), at(1, 'a', { wheel: 30 }), at(2, 'b', { wheel: 30 }), at(3, 'c')];
+    expect(stalls(first)).toBe(0);
+    // Nor when the first input frame is the last sample.
+    expect(stalls([at(0, 'a'), at(1, 'a', { wheel: 30 })])).toBe(0);
+    // Still put over the first input frame and the next: a stall.
+    const late = [at(0, 'a'), at(1, 'a', { wheel: 30 }), at(2, 'a'), at(3, 'b')];
+    expect(stalls(late)).toBe(1);
+    // A later input frame that does not move is a stall, though the next one moves.
+    const lag = [
+      at(0, 'a'),
+      at(1, 'b', { wheel: 30 }),
+      at(2, 'b', { wheel: 30 }),
+      at(3, 'c', { wheel: 30 }),
+    ];
+    expect(stalls(lag)).toBe(1);
+  });
+
+  it('counts every other frame of input when the list moves on alternate frames', () => {
+    // Input every frame; positions A, B, B, C, C, D: a two-frame window would see a move each time.
+    const w = { wheel: 30 };
+    const alternate = [
+      at(0, 'A', w),
+      at(1, 'B', w),
+      at(2, 'B', w),
+      at(3, 'C', w),
+      at(4, 'C', w),
+      at(5, 'D', w),
+    ];
+    expect(stalls(alternate)).toBe(2);
+    // Positions A, A, B, B, C: the first input frame is tolerated (A, B two frames on), the
+    // second stationary one is not.
+    const aabbc = [at(0, 'A'), at(1, 'A', w), at(2, 'B', w), at(3, 'B', w), at(4, 'C', w)];
+    expect(stalls(aabbc)).toBe(1);
+    // The same in a drag, a pointer move every frame.
+    const drag = { lo: 0, hi: 1_000 };
+    const ys = ['A', 'A', 'B', 'B', 'C', 'C'].map((top, i) => at(i, top, { y: 10 * i }));
+    expect(stalls(ys, drag)).toBe(2);
   });
 
   it('counts each frame of input over which the top row stays put', () => {
@@ -131,7 +168,7 @@ describe('stalls', () => {
     expect(stalls(stuck)).toBe(0);
   });
 
-  it('counts the judged frames with input', () => {
+  it('counts the frames with input after the first sample', () => {
     const drag = { lo: 100, hi: 400 };
     const s = [
       at(0, 'r0', { y: 100 }),
@@ -140,8 +177,9 @@ describe('stalls', () => {
       at(3, 'r2', { y: 120 }),
       at(4, 'r3', { y: 500 }),
     ];
-    expect(inputFrames(s, drag)).toBe(2);
+    expect(inputFrames(s, drag)).toBe(3);
     expect(inputFrames(s)).toBe(1);
-    expect(inputFrames([at(0, 'a'), at(1, 'a', { wheel: 30 })])).toBe(0);
+    expect(inputFrames([at(0, 'a'), at(1, 'a', { wheel: 30 })])).toBe(1);
+    expect(inputFrames([at(0, 'a', { wheel: 30 })])).toBe(0);
   });
 });
