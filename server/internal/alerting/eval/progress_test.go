@@ -597,3 +597,52 @@ func TestStepDoesNotPublish(t *testing.T) {
 		}
 	})
 }
+
+// TestSlowHeartbeatsKeepMarks (code review r1 #1): many slow heartbeat transactions due at once
+// alongside healthy ordinary rules never keep a pass from marking progress for the liveness
+// window; the heartbeats left over are committed by later passes, every tick in order.
+func TestSlowHeartbeatsKeepMarks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const iv = 30 * time.Second
+		db := newFakeDB()
+		db.hbDelay = 500 * time.Millisecond
+		for i := range 25 {
+			org := core.OrgID(uuid.UUID{0xb0, 15: byte(i + 1)}) //nolint:gosec // < 26
+			db.hbOrgs = append(db.hbOrgs, org)
+		}
+		addRules(t, db, 20)
+		h := newHarness(t, db, &evaltest.FakeSource{Fn: valueA}, eval.Options{Workers: 4})
+		start := time.Now()
+		h.run(95 * time.Second)
+		marks := db.marksIn(start, time.Now())
+		if len(marks) < 10 {
+			t.Fatalf("%d progress marks in 95 s, want many", len(marks))
+		}
+		gap := marks[0].at.Sub(start)
+		for i := 1; i < len(marks); i++ {
+			gap = max(gap, marks[i].at.Sub(marks[i-1].at))
+		}
+		if end := time.Now().Sub(marks[len(marks)-1].at); end > gap {
+			gap = end
+		}
+		if gap >= 10*time.Second {
+			t.Errorf("largest gap between progress marks %v, want < 10 s (the liveness window)", gap)
+		}
+		per := map[core.OrgID][]time.Time{}
+		for _, e := range db.heartbeats() {
+			per[e.org] = append(per[e.org], e.tick)
+		}
+		for _, org := range db.hbOrgs {
+			ticks := per[org]
+			if len(ticks) < 3 {
+				t.Errorf("org %v: %d heartbeat events in 95 s, want at least 3", org, len(ticks))
+				continue
+			}
+			for i := 1; i < len(ticks); i++ {
+				if d := ticks[i].Sub(ticks[i-1]); d != iv {
+					t.Errorf("org %v: heartbeat ticks %v then %v, want consecutive 30 s ticks (none dropped)", org, ticks[i-1], ticks[i])
+				}
+			}
+		}
+	})
+}

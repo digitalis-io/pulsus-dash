@@ -75,6 +75,8 @@ type fakeDB struct {
 	// fails every WriteEvalBatch (the heartbeat inserts still commit).
 	progress []progressMark
 	batchErr error
+	// hbDelay makes every heartbeat insert take this long (#737 code review r1 #1).
+	hbDelay time.Duration
 }
 
 // progressMark is one MarkProgress call.
@@ -144,6 +146,12 @@ func (f *fakeDB) HeartbeatOrgIDs(context.Context) ([]core.OrgID, error) {
 // taken (a replay inserts nothing).
 func (x *fakeTx) InsertHeartbeatEvent(_ context.Context, ev core.HeartbeatEvent) (int64, bool, error) {
 	f := x.f
+	f.mu.Lock()
+	delay := f.hbDelay
+	f.mu.Unlock()
+	if delay > 0 {
+		time.Sleep(delay) // a slow heartbeat transaction (a timer in the synctest bubble)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	e := hbEvent{org: x.org, tick: ev.Tick, fencing: ev.Fencing, write: x.n, at: time.Now()}
