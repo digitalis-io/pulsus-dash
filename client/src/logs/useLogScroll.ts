@@ -215,10 +215,11 @@ class ScrollLoop implements LogScroll {
     const px = wheelPixels(e, h.viewportPx());
     if (px === 0) return;
     const sign = px > 0 ? 1 : -1;
-    const inner = nestedOf(e.target, el);
-    // The nested scroller takes the whole event while it can scroll that way.
-    if (inner !== null && canScroll(inner, sign)) return;
+    // Any wheel stops momentum, the list's or a nested scroller's (T26-063).
     this.momentum = null;
+    const inner = nestedOf(e.target, el);
+    // The nested scroller takes the whole event, natively, while it can scroll that way.
+    if (inner !== null && canScroll(inner, sign)) return;
     const now = performance.now();
     const latched = now - this.lastMoveAt < LATCH_MS && now - this.lastWheelAt < LATCH_MS;
     this.lastWheelAt = now;
