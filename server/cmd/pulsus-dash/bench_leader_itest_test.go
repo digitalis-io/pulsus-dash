@@ -370,9 +370,10 @@ func runLeaderCapacityBench(t *testing.T, c storetest.Cluster, url string) {
 		}
 	}()
 	wg.Wait()
+	createErr := ctx.Err()
 	cancel()
-	if t.Failed() || ctx.Err() != nil {
-		t.Fatalf("bench setup: 20,000 rules not created within 5 min (%v)", ctx.Err())
+	if t.Failed() || createErr != nil {
+		t.Fatalf("bench setup: 20,000 rules not created within 5 min (%v)", createErr)
 	}
 	rules := map[uuid.UUID]bool{}
 	rows, err := d.s.Rows("SELECT id::text FROM alert_rules WHERE deleted_at IS NULL AND title LIKE 'bench r%'")
