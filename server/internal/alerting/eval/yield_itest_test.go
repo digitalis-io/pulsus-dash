@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -522,7 +523,9 @@ func mixedVersionHandoff(t *testing.T, c storetest.Cluster, live bool) {
 			case <-tk.C:
 			}
 			start := time.Now()
-			rows, err := oconn.Rows(schema37Acquire, core.JobAlertingLeader, holderO, int64(6000))
+			// The schema-37 statement, its acquired column read as text (the session scans text).
+			rows, err := oconn.Rows(strings.Replace(schema37Acquire, "::bool AS acquired", "::bool::text AS acquired", 1),
+				core.JobAlertingLeader, holderO, int64(6000))
 			if ctx.Err() != nil {
 				return
 			}
