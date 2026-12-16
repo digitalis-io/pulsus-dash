@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.3-rc · 2026-11-29 |
+| **Version** | 1.4-rc · 2026-12-16 |
 | **Milestone** | M-UI2 |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/225, plans/226, plans/227, plans/228 (not tracked) |
@@ -367,6 +367,16 @@ baseline window `B` has the length of `W = [from, to)`: `prev` ends at `from`, `
 `baselineEmpty` is true when `B`'s list is empty; then every status is `seen`. `truncated` is true
 when a list has 1 000 entries. PulsusDB errors map as on the volume route.
 
+Totals and bins saturate at 2⁶³ − 1 (`pattern_coverage.saturated`). `new` is set only when a count
+proved absence: every value finite and exactly 0 (or an empty vector) and the answer complete (not
+truncated, no warnings, no skipped histograms); a value above 0 makes the pattern `seen`. A count
+that fails, is over the sent-bytes limit (not sent), or answers NaN, ±Inf or anything not numeric,
+and every candidate past the 10-check cap or without a fragment, is `unverified`, with the warning
+"NEW not verified for n patterns"; a count failure never fails the request. At most 4 counts run at
+a time. The statuses' `truncated` reads `B`'s list only. `templates` with no closed selector in the
+text are `400 query.invalid`. Every body carries `planned`; a body that ran the diff names the
+fallback in `completeness.approximation` (`pattern_diff`, T07-024) with `pattern_coverage`.
+
 #### T26-043 — Templates in the browser
 **MUST** — `templateOf(line)` follows PulsusDB's documented token classes: the line's first 1 024
 UTF-8 bytes (cut at a code point) are split on runs of white space into at most 64 tokens; a token
@@ -406,18 +416,21 @@ base. In forced colours the stroke is `CanvasText` and there is no fill. It neve
 (`size.log-tag`), 4 px inline padding, 3 px corners (`radius.tag`), on the `accent` tint (the tint
 pattern), with the hidden text "absent from the baseline". A badge that arrives after the row is
 shown fades in over `motion.fast` (opacity only; none under reduced motion). In forced colours it
-has a `CanvasText` border. The word, not the colour, is the mark (VIZ-067).
+has a `CanvasText` border. The word, not the colour, is the mark (VIZ-067). An `unverified` row
+shows no badge.
 
 #### T26-048 — Care order
 **MUST** — **Sort** (a select, session state) is **Care** (default), **Count** or **A–Z**. Care:
 `new` first, then total descending, then the template in code-unit order; Count: total
-descending, then the template; A–Z: `Intl.Collator('en-GB')` over the template. Statuses that
-arrive re-sort Care once per publish, keeping the focused row in view.
+descending, then the template; A–Z: `Intl.Collator('en-GB')` over the template. Care sorts an
+`unverified` row as `seen`. Statuses that arrive re-sort Care once per publish, keeping the
+focused row in view.
 
 #### T26-049 — Summary and announcements
 **MUST** — A 24 px line above the list in `font.size.xs` `text-muted` says "142 patterns · 3 new ·
 baseline 7 days earlier", then "· top 1,000 patterns" when `truncated` and, for the loaded source,
-"· from 3,400 loaded lines". With `baselineEmpty` it says "No lines in the baseline window; NEW is
+"· from 3,400 loaded lines", and "· n not checked" when `pattern_coverage.unverified` n is above 0.
+With `baselineEmpty` it says "No lines in the baseline window; NEW is
 not shown". While statuses are pending, "Checking the baseline…"; when the status call fails,
 "Could not check the baseline." with Retry, and no badges. No patterns: "No patterns in this time
 range". The polite announcer (T08-018) says "142 patterns, 3 new" once the list is complete.
@@ -630,15 +643,16 @@ export interface PatternsRequest {
   query: string; fromMs: number; toMs: number; baseline: PatternBaseline;
   templates?: readonly string[];            // 1…200, each ≤ 512 bytes: the loaded source's statuses
   timeoutMs?: number; vars?: Readonly<Record<string, VarValue>>;
+  filters?: readonly LabelFilter[];         // the board's f= (#193)
 }
-export type PatternStatus = 'new' | 'seen';
+export type PatternStatus = 'new' | 'seen' | 'unverified';
 export type PatternsResult =
-  | { kind: 'patterns'; stepMs: number; baselineEmpty: boolean; truncated: boolean;
+  | { kind: 'patterns'; planned: LogPlanned; stepMs: number; baselineEmpty: boolean; truncated: boolean;
       patterns: readonly { template: string; total: number; bins: readonly number[] /* 60 */;
                            status: PatternStatus }[]; completeness: Completeness }
-  | { kind: 'statuses'; baselineEmpty: boolean; truncated: boolean;
+  | { kind: 'statuses'; planned: LogPlanned; baselineEmpty: boolean; truncated: boolean;
       statuses: readonly PatternStatus[] /* request order */; completeness: Completeness }
-  | { kind: 'pipeline' };
+  | { kind: 'pipeline'; planned: LogPlanned };
 // Api gains: queryPatterns(tenant: string, req: PatternsRequest, signal?: AbortSignal): Promise<PatternsResult>;
 
 export function templateOf(line: string): string;          // T26-043
@@ -657,6 +671,11 @@ export const SPARK_BINS = 60, PATTERN_MAX = 10_000, STATUS_BATCH = 200, NEW_VERI
 // LogStreamProps: mode?: LogMode (default 'lines'); onModeChange?; patternBaseline?: PatternBaseline
 // (default '7d'); onPatternBaselineChange?
 ```
+
+The wire is snake_case (`from`, `to`, `timeout_ms`, `step_ms`, `baseline_empty`); these camelCase
+names are the client's, mapped in #376. A body that ran the diff carries
+`completeness.approximation: 'pattern_diff'` and `completeness.pattern_coverage` (`list_cap`,
+`verify_cap`, `candidates`, `verified_new`, `verified_seen`, `unverified`, `saturated`).
 
 The JSON answer is the `log_patterns/1` columns ([T04](T04-wire-format-and-data-plane.md)) that L3
 uses: `level`, `baseline_total` and the GONE and ↑↓ statuses stay out until a design shows them.
@@ -730,7 +749,8 @@ and its upstream calls take the tenant's slots and deadline (T06-010).
 | Over `DERIVED_ROWS` | the cap note; Load more lines still appends and scans |
 | Baseline before retention, or empty | `baselineEmpty`: no NEW, the summary says why |
 | Baseline list truncated at 1 000 | a NEW may only have left the top 1 000; the first 10 are verified, the summary says "top 1,000 patterns" |
-| A browser template differs from PulsusDB's | it reads as absent; verification by fragment turns the first 10 back to seen |
+| A browser template differs from PulsusDB's | it reads as absent; verification turns the first 10 back to seen; the rest are unverified |
+| Count fails | `unverified`, no badge, warning |
 | Status call fails | no badges; "Could not check the baseline." + Retry |
 | Over `PATTERN_MAX` templates | later templates count in Other |
 | A wheel at the list's end | passes on to the page, unless the list moved in the last 300 ms |
@@ -895,3 +915,4 @@ scrollbar when on.
 | 1.1-rc | 2026-11-29 | #227: part L2, the shown-list pipeline, dedupe, context lines (T26-020 to T26-027); the minimap over derived rows |
 | 1.2-rc | 2026-11-29 | #225: part L3, log patterns with sparklines, counts and the NEW badge, the patterns route and the loaded source (T26-040 to T26-052) |
 | 1.3-rc | 2026-11-29 | #228: part L4, the list's own scroll position, wheel, touch, keys and scrollbar input, no slices, `DERIVED_ROWS` 10⁶ (T26-060 to T26-069) |
+| 1.4-rc | 2026-12-16 | #375: the patterns route as built: `unverified` status, `filters`, `planned` in every body, saturation, proof-only `new`, at most 4 counts at a time, `approximation` and `pattern_coverage` (T26-042, T26-047 to T26-049, §5.5, §9) |
