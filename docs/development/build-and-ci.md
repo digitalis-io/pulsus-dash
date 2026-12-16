@@ -629,8 +629,12 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
       `sweep:start` and `sweep:end` (PRF-005). Each breach is a `warning` annotation in CI mode; the
       gate fails on them only under `enforce`, which stays a warning until the reference lab (#136)
       exists.
-    - **D13 proof (local):** with #379 reverted (slices restored) and this spec on top, the sweep's
-      stall check fails.
+    - **D13 proof (local):** with #379 reverted (slices restored) and this spec on top (the old
+      harness has no `frames()` and no scrollbar thumb, so the drag's check fails and the loop
+      frames are empty), the sweep's stall check fails once the flings reach a slice end: with the
+      old suite's 2 000-row slices (`E2_VIEW`), 9 stalls a fling, 36 in all. With the default
+      200 000-row slices a jump re-centres the slice at rest, so a 1 250-row fling from rest never
+      reaches an end and records no stall (that needs a fling of about 120 000 rows).
   - Report: `test-results/bench-log-scroll.json` (`held`, `vsyncMs`, `control`, `fling`,
     `crossing`, `eventLatency`, `inputToRaf`, `latencySource`, `longTasks`, `ciOver`, `worstMs`,
     `windowMs`, `mode`, and from #380 `sweep`: `stalls`, `flings` (`from`, `to`, `frames`,
