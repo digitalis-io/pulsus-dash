@@ -516,7 +516,7 @@ sum of a run of glides is kept, so a new notch extends the run. Under reduced mo
 #### T26-063 — Touch and pen
 **MUST** — The viewport has `touch-action: pan-x pinch-zoom`; a primary touch or pen pointer
 drags the position 1:1; each move goes to the nested scroller under the press while it can scroll
-that way (at the move's start), else to the list. On release, the velocity over the last 100 ms continues as momentum
+that way (at the move's start), else to the list. On release, the velocity over the last 100 ms (from the last move before them) continues as momentum
 `v(t) = v₀ · e^(−t / 325 ms)`, at the last move's target, and stops below 0.02 px/ms, at an end (the nested scroller's boundary
 for its momentum), or on any press, wheel or key; a cancelled pointer has none.
 Momentum is kept under reduced motion: it is the platform's response to the gesture, not added
@@ -540,8 +540,9 @@ into view. A key stops momentum.
 off, a 12 px column at the inline end holds a 6 px track (`segment-track`, 3 px corners) and a thumb
 (`segment-thumb`, 1 px `border-control` edge, 3 px corners, at least 24 px). Both map the **row
 fraction** `(index + offset / height) / n`, as the minimap maps rows, so unknown heights never move
-the thumb. A drag sets the position from the pointer at most once per frame; a press on the track
-moves one viewport towards the pointer. The column is `aria-hidden` (the keys are the accessible
+the thumb. A drag sets the position from the pointer at most once per frame, and at or past the
+track's or the strip's ends it goes to the first or the last row; a press on the track moves one
+viewport towards the pointer. The column is `aria-hidden` (the keys are the accessible
 form). In forced colours the thumb is `CanvasText`.
 
 #### T26-066 — Ends, loading and momentum
@@ -982,5 +983,5 @@ scrollbar when on.
 | 1.3-rc | 2026-11-29 | #228: part L4, the list's own scroll position, wheel, touch, keys and scrollbar input, no slices, `DERIVED_ROWS` 10⁶ (T26-060 to T26-069) |
 | 1.4-rc | 2026-12-16 | #375: the patterns route as built: `unverified` status, `filters`, `planned` in every body, saturation, proof-only `new` (a white-space tolerant regex count over exactly `[lo, hi)`), at most 4 counts at a time, `approximation` and `pattern_coverage` (T26-042, T26-047 to T26-049, §5.5, §9) |
 | 1.5-rc | 2026-12-16 | #376: the patterns view as built: §5.5's `patterns` and `statuses` carry `approximation` and `coverage`, `LogStreamProps` adds `patternsApi` (Show needs it); T26-041 the answers live with the pager and a `pipeline` answer shows an interim note until #377; T26-049 in Patterns the notice and the badge read the patterns answer's completeness (PRF-031) |
-| 1.7-rc | 2026-12-16 | #379: L4's list as built: §5.6 adds `uniformPx`, `endPos`, `canScroll`, `FrameSample`, `useLogWindow.ts` and the handles' `scrollBy` and `position`; T26-061 one shared `ResizeObserver` per list into `measuredPx`, the next frame's layout; T26-062 and T26-063 the nested scroller first (the list from the next event) and native chaining (no `overscroll-behavior-y`); T26-064 keys from a row, Space inspecting with an Inspector host, focus to a visible row, Home and End jumping then gliding; T26-066 the signed clamp; T26-020 `DERIVED_ROWS` 10⁶ in its text; §10 the L4 e2e rows Chromium only (#462) and the dedupe row without a cap note. No ADR, Postgres or wire change |
+| 1.7-rc | 2026-12-16 | #379: L4's list as built: §5.6 adds `uniformPx`, `endPos`, `canScroll`, `FrameSample`, `useLogWindow.ts` and the handles' `scrollBy` and `position`; T26-061 one shared `ResizeObserver` per list into `measuredPx`, the next frame's layout; T26-062 and T26-063 the nested scroller first (the list from the next event) and native chaining (no `overscroll-behavior-y`); T26-064 keys from a row, Space inspecting with an Inspector host, focus to a visible row, Home and End jumping then gliding; T26-066 the signed clamp; the release velocity measured from the last move before the 100 ms window; a minimap drag at or past the strip's ends goes to the first or the last row (the strip as the scrollbar, T26-065); T26-020 `DERIVED_ROWS` 10⁶ in its text; §10 the L4 e2e rows Chromium only (#462) and the dedupe row without a cap note. No ADR, Postgres or wire change |
 | 1.6-rc | 2026-12-16 | #377: the loaded source as built: T26-041 a `pipeline` answer starts it (no interim note); T26-044 per-page codes `id × 64 + bin`, pruning on every pager change, slot reuse with the Other rescan, the status-call rules; T26-047 what "shown" means for the late fade; T26-049 the loaded summary; §5.5 `PatternIndex.prune`, `LogBuffer.heldPage`, `sparkPath(ArrayLike<number>)`, `LoadedPatterns`; §9 a status answer of another kind or length. No ADR, Postgres or wire change |
