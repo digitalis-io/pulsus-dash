@@ -94,6 +94,8 @@ Run at least two replicas for alerting HA. Nothing needs configuring for one rep
 | Leader cut off from Postgres | it cannot renew; it stops leading at its local deadline (`ttl` − 3 s after its last renewal started) | as a crash |
 | Leader's work makes no progress for 10 s (for example its instance load keeps failing) | it stops renewing (`alerting_renew_withheld`), and its term ends at its local deadline | about 22 s |
 | Leader's PulsusDB calls hang and ignore cancellation | after more than 4 × 64 abandoned calls, the process gives up the lease for its lifetime (`members.stats.querySourceWedged`); a standby leads | the release handover |
+| Leader alone cut off from PulsusDB, a standby reaches it | the leader yields the lease (`alerting_yield`, `reason=yielded`) and makes no attempt for one `ttl`; the standby leads on the `NOTIFY` | about 60 to 70 s after PulsusDB was lost, then the release handover |
+| Every replica cut off from PulsusDB, or a single replica | no yield: the leader keeps leading and its ticks go to Error under their policy | — |
 | Postgres failover | the leader misses renewals and steps down; after failover a candidate acquires, reloads and carries on | as a crash, after Postgres is back |
 
 **What a failover costs.** A new leader carries on from what is in Postgres: it evaluates each
@@ -107,9 +109,29 @@ dies is taken over when its claim expires, `3 × timeout + 10 s` after the claim
 default 10 s contact point timeout). If the send had started, the outcome is unknown and the job is
 resent with the same `Idempotency-Key` and the same body bytes.
 
-**Leader yield on a PulsusDB partition** (a leader that cannot reach PulsusDB hands over to one that
-can) is [#593](https://github.com/digitalis-io/pulsus-dash/issues/593). Until then, rules on a
-leader cut off from PulsusDB go to Error under their policy.
+**Leader yield on a PulsusDB partition** (#593, ADR-0073 §8). Every replica probes each PulsusDB
+binding of every organisation with a rule every 15 s and writes its latest answer into its
+`members` row (`stats.pulsusdb.okAtMs`, Postgres time). A leader whose PulsusDB calls got no
+response headers for 60 s (with at least one call in that time) yields to a replica whose heartbeat
+is at most 15 s old, that is not wedged, and whose `okAtMs` is at most 30 s old. Any response,
+even a 401 or a 503, is an answer: a PulsusDB that is down or slow for everyone gives no replica a
+fresh answer, so nobody yields. The hand-over takes about 60 to 70 s; a leader yields at most once
+every 5 minutes. A single replica, or one whose standbys are cut off too, never yields
+(`alerting_yield_skipped reason=no_peer`, once) and its rules go to Error under their policy.
+Nothing is configured. The partition is judged per replica, not per binding: a leader that reaches
+one PulsusDB cluster but not another does not yield ([details](../server/alerting-leader.md#pulsusdb-partition-yield)).
+
+Reading the members rows:
+
+```sql
+SELECT instance, name, heartbeat, stats->'pulsusdb'->>'okAtMs' AS ok_at_ms,
+       stats->'pulsusdb'->>'failingSinceMs' AS failing_since_ms, stats->>'querySourceWedged' AS wedged,
+       (extract(epoch FROM now()) * 1000 - (stats->'pulsusdb'->>'okAtMs')::numeric) / 1000 AS answer_age_s
+  FROM members ORDER BY heartbeat DESC;
+```
+
+A replica with `answer_age_s` above 30, or no `ok_at_ms`, cannot take a yield. `failing_since_ms`
+is set while that replica's PulsusDB calls get no response.
 
 **Synchronous standby.** The no-duplicate guarantee across a Postgres failover assumes a
 synchronous standby: an asynchronous replica promoted after losing writes may re-derive and re-send
@@ -309,6 +331,13 @@ latency in seconds, where a `change` rule counts twice: `(rules + change rules) 
 640 queries per second, 1.9 times the 333 per second of 20 000 rules per minute. A shortfall shows
 as late ticks, not errors.
 
+**PulsusDB probes.** Every replica, leading or not, sends one `runtimeinfo` probe per PulsusDB
+binding of every organisation with a rule every 15 s (timeout 5 s), in the binding's reserved
+probe slot beside the alerting lane. One replica supports **1,500 bindings**: 100 probes per second.
+Above it the probes still run, `alerting_probe_over_capacity` is logged once and
+`dash_alerting_probe_over_capacity` is 1; alert on it (below). Spreading the probes over replicas
+is a later step.
+
 **Delivery.** Each replica sends at most `alerting.delivery.workers` requests at once. Throughput
 per replica ≈ workers ÷ median send latency: 16 workers at 0.5 s is about 32 sends per second, and
 all replicas share the queue. A worker claims at most 32 jobs per organisation per pass. A slow or
@@ -431,6 +460,7 @@ server:
 | `dash_alerting_lease_renew_seconds` | histogram, 5 ms to 5 s | lease renewal latency |
 | `dash_alerting_fenced_writes_rejected_total` | counter | leader writes refused by the lease guard |
 | `dash_alerting_clock_offset_seconds` | gauge | Postgres clock minus this replica's clock |
+| `dash_alerting_probe_over_capacity` | gauge | 1 while this replica has more than 1,500 PulsusDB bindings to probe, else 0 |
 | `dash_alerting_ticks_total` | counter; `outcome` (`on_time`, `late`, `missed`) | rule ticks on the leader |
 | `dash_alerting_tick_lag_seconds` | histogram, 0.1 s to 120 s | from a tick to its evaluation's start |
 
@@ -541,6 +571,8 @@ Alert on the metrics; the logs and tables in the third column find the cause
 | Lease renewals slow | `histogram_quantile(0.99, sum by (le) (rate(dash_alerting_lease_renew_seconds_bucket[5m]))) > 1` | Postgres latency, replica CPU starvation |
 | Writes fenced | `sum(increase(dash_alerting_fenced_writes_rejected_total[15m])) > 0` | `alerting_leadership reason=fenced`: a paused leader; harmless once |
 | Clock offset | `max(abs(dash_alerting_clock_offset_seconds)) > 2` for 5 min | `alerting_clock_offset`; NTP |
+| Leader yields | `sum(increase(dash_alerting_leader_changes_total{reason="yielded"}[1h])) > 0` | `alerting_yield` with `failing_since` and `peer`: the leader's network path to PulsusDB ([no leader](#no-leader-or-leadership-flapping)) |
+| Probes over capacity | `max(dash_alerting_probe_over_capacity) == 1` | `alerting_probe_over_capacity` with `bindings` ([capacity](#capacity)) |
 | Evaluation behind | `histogram_quantile(0.99, sum by (le) (rate(dash_alerting_tick_lag_seconds_bucket[10m]))) > 10` for 10 min | `late` and `missed` in `rule_eval_stats`; `alerting_query_abandoned`, `alerting_query_source_wedged` |
 | Ticks missed | `sum(increase(dash_alerting_ticks_total{outcome="missed"}[15m])) > 0` | `missed_ranges` in `rule_eval_stats` ([evaluation behind](#evaluation-falling-behind)) |
 | Rules not evaluated | the watchdog's `rule_not_evaluating` and `evaluation_stalled` meta-alerts reach the fallback contact point ([pipeline alerts](#pipeline-meta-alerts)) | `evaluation.neverEvaluated` and `oldestEvalAgeMs`, and `pipeline.alerts` in the status; `alerting_rule_skipped`, `alerting_rule_plan_refused` |
@@ -626,6 +658,8 @@ The holder is a `members.instance`. Then find the cause in the replicas' logs:
 | `alerting_leadership reason=fenced` | a write found the lease taken: the process was paused past `ttl` | as above; harmless once |
 | `alerting_query_source_wedged`, `alerting_lease_refused` | PulsusDB calls ignored cancellation; this replica gave up the lease for its lifetime (`members.stats` has `querySourceWedged`) | restart that replica. If every replica is wedged, nothing leads: check PulsusDB and the network to it |
 | `alerting_clock_offset` | the replica's clock is more than 1 s from Postgres | fix NTP on the replica and the Postgres hosts; the offset is corrected, not refused |
+| `alerting_yield`, then `alerting_leadership reason=yielded` | the leader got no PulsusDB response for 60 s while another replica did | check the network from that replica to PulsusDB (`alerting_probe_failed` names the binding). It yields at most once every 5 min |
+| `alerting_yield_skipped reason=no_peer` | the leader is cut off from PulsusDB and no replica has a fresh answer | check PulsusDB itself, or the path from every replica; with one replica, add another |
 
 A single replica restarted after a crash leads again within `ttl` + 1 s; that is not an outage.
 

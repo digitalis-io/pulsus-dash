@@ -8,8 +8,8 @@ per-binding lanes per process. Rule ticks run in their own **alerting lane**, so
 behind board queries.
 
 The source only reads. It calls the instant query routes, the range query routes for SLO burn rules
-([below](#slo-burn-rules)) and, when a plan needs metric types, the metadata route. It never calls
-a PulsusDB write path.
+([below](#slo-burn-rules)) and, when a plan needs metric types, the metadata route; the
+[prober](#the-prober) calls the runtimeinfo route. It never calls a PulsusDB write path.
 
 Design: [T16](../../designs/technical/T16-alert-evaluator.md) §4.2, T16-003, T16-008, T16-010,
 T16-023 and T16-034; [T07](../../designs/technical/T07-scene-query-planner.md) §4.8, §4.14 and
@@ -18,7 +18,9 @@ T07-031; [T06](../../designs/technical/T06-bff-architecture.md) §4.10;
 [ADR-0021](../../designs/adr/0021-query-planning-is-server-side.md);
 [ADR-0069](../../designs/adr/0069-alert-rules-own-their-queries-and-links.md); ALR-004, ALR-087,
 ALR-088 and ALR-098 in [07](../../designs/product/07-alerting.md); the SLO burn buffer is #684
-(T16 §4.1, T16-041, ALR-001, ALR-011).
+(T16 §4.1, T16-041, ALR-001, ALR-011); the health window and the prober are #593
+([ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md) §8, T16 §4.2, T16-010,
+ENT-029).
 
 ## What a tick sends
 
@@ -208,6 +210,56 @@ Count each change rule twice, because it sends two queries: `(rules + change rul
 per second. That is about 1.9 times the 333 per second of 20 000 rules per minute. A shortfall
 shows as late ticks, not as errors ([evaluator](alert-evaluator.md#ticks)).
 
+## Health window
+
+`Health` (`health.go`) is this process's PulsusDB reachability, which the
+[leader's yield](alerting-leader.md#pulsusdb-partition-yield) reads. An **answer** is HTTP
+response headers of any status: a 401, a 503 or a body that then fails all count. A sent call that
+got no headers (a transport error, a deadline before headers) is a **no response**. A call that was
+never sent (a plan refusal, the scope, a misconfigured binding, a slot wait) or was cancelled says
+nothing. `Classify(err)` maps a call's error to `OutcomeReached`, `OutcomeNoResponse` or
+`OutcomeNone` from the client's `Error.Sent` and `Error.GotHeaders`
+([PulsusDB client](pulsusdb.md#call-facts-and-the-header-hook)).
+
+| Event | Effect |
+|---|---|
+| headers arrive (`Reached`, the client's header hook, at receipt) | the no-response streak ends; the generation moves |
+| a call ends with no response (`Record(OutcomeNoResponse)`) | the streak starts if it had not; the last no response is now |
+| a call ends otherwise | nothing (its headers were counted at receipt) |
+
+It is **partitioned** when the streak is at least 60 s old and the last no response is within 60 s:
+no answer for 60 s with at least one call in that time. `Still(gen)` re-checks it under the same
+lock with the generation unchanged, so headers received after `Partitioned` returned refuse a yield.
+
+`Source.Eval` puts the header hook in the tick's context, so every call of a tick (the main query,
+the change condition's `t − over` query, the burn reads, the metric types) counts at header
+receipt, even if the tick is then cancelled; the queries and the burn reads record their outcome at
+their end. In serve the window is 60 s on the wall clock; a test source has none.
+
+## The prober
+
+`Prober` (`probe.go`) runs on every candidate for the process lifetime, leading or not. Its set is
+`eval.(*Evaluator).Bindings()`: every binding of kind `pulsusdb` of every organisation with at
+least one rule in the last cache refresh (organisations with only a heartbeat contact point are
+left out), read again every second.
+
+| Part | Rule |
+|---|---|
+| Slots | each binding has its own slot, started when it joins the set (all at start) and cancelled when it leaves: probes at start + phase + k·15 s, the phase drawn once in [0, 15 s), so the first probe is within 15 s and no gap is longer |
+| Call | `RuntimeInfo` in the binding's organisation (local actor and principal, full tenant scope), priority `PriorityAlertingProbe`, request id `alert/probe/<slug>`, timeout 5 s. It takes the binding's reserved probe slot in the alerting lane, so saturated rule slots never delay it and probes never take a rule slot |
+| No queue | one probe per binding in flight: the timeout is below the interval, and a slot that passed while its probe ran is skipped |
+| Answer | the header hook records the answer in the health window and advances `okAtMs`; nothing else advances it |
+| End | the outcome is recorded in the health window |
+
+`Stats()` is the heartbeat's `pulsusdb` object ([members](alerting-leader.md#members)):
+`okAtMs`, the latest probe header instant, and `failingSinceMs`, the streak's start, both shifted
+into Postgres time by the lease clock's offset taken at the call; nil when both are unset.
+
+**Scale bound.** One process supports **1,500 bindings** (100 probes per second). Above it the
+probes still run, one per binding, and the process logs `alerting_probe_over_capacity` once per
+crossing and sets `dash_alerting_probe_over_capacity` to 1 (0 again at or below the bound).
+Sharding the probe set is a later M-UI4 step.
+
 ## Logs
 
 | `msg` | Level | Fields |
@@ -215,7 +267,10 @@ shows as late ticks, not as errors ([evaluator](alert-evaluator.md#ticks)).
 | `alerting_rule_plan_refused` | warn | `rule`, `version`, `ref`, `key`; once per rule version |
 | `alerting_query_failed` | warn | `rule`, `ref`, `kind`, `status`, `query_id_hash`; at most once per rule every 5 min |
 | `alerting_query_recovered` | info | `rule`; the first answer after a failure was logged |
-| `pulsusdb` | debug/warn | the client's record of every call, with `class=alerting` and `request_id=alert/<uid>/<tick ms>` ([PulsusDB client logs](pulsusdb.md#logs)) |
+| `alerting_probe_failed` | warn | `tenant` (the binding's slug), `kind`; the first probe of a binding without an answer, once per streak |
+| `alerting_probe_recovered` | info | `tenant`; the first answer after `alerting_probe_failed` |
+| `alerting_probe_over_capacity` | warn | `bindings`, `bound`; the set grew past 1,500 bindings, once per crossing |
+| `pulsusdb` | debug/warn | the client's record of every call, with `class=alerting` and `request_id=alert/<uid>/<tick ms>`, or `class=alerting_probe` and `request_id=alert/probe/<slug>` ([PulsusDB client logs](pulsusdb.md#logs)) |
 
 No record carries a query text, a variable value or an upstream message. A cancel by the evaluator
 is not logged.
@@ -240,18 +295,20 @@ is not logged.
 - Native histograms are refused, not evaluated.
 - The step of a rule without `planStepMs` is its interval, so a rule made by hand may plan a
   different window than a panel showing the same text.
-- The yield of a leader cut off from PulsusDB is #593.
+- A partition is judged per process, not per binding: a leader that reaches one PulsusDB cluster
+  but not another does not yield.
+- Probing beyond 1,500 bindings per process is not supported (the gauge and the log above).
 
 ## Code and tests
 
 | Path | Role |
 |---|---|
-| `internal/alerting/pdbsource` | `Source` (`Eval`, `Plan`), the plan (§4.1), the result mapping, the logs; `burn.go` (the burn buffer, budget, slots and install) and `burnread.go` (the range read and its decoding caps) |
+| `internal/alerting/pdbsource` | `Source` (`Eval`, `Plan`), the plan (§4.1), the result mapping, the logs; `burn.go` (the burn buffer, budget, slots and install) and `burnread.go` (the range read and its decoding caps); `health.go` (`Classify`, `Health`) and `probe.go` (`Prober`) |
 | `internal/alertlinks/expand.go` | `Expand`, sharing `ReferencedRefs`' scanner |
 | `internal/pulsusdb/prom`, `internal/pulsusdb/logs` | `Inputs.RegexVars` (the fan-out rewrite and `rule.fanout.partialUse`), `VarUses`; `logs.KindInstant` |
 | `internal/pulsusdb` | `LogQuery`; the lanes and retry budgets per class; `Completeness.SkippedHistograms`; `RangeQuery.MaxBodyBytes` and `.Decode`, `LogRangeQuery.MaxBodyBytes` and `.Decode` (`DecodeLimits`), `IsBodyCap` |
 | `internal/core` | `DataScope.Fingerprint` |
-| `cmd/pulsus-dash` (`serve.go`) | builds the source on the gateway's client; `runEnv.QuerySource` replaces it in tests |
+| `cmd/pulsus-dash` (`serve.go`) | builds the source on the gateway's client with the health window, and the prober on the evaluator's binding set and the lease clock; `runEnv.QuerySource` replaces both in tests |
 
 - Unit: `unit:plan-parity` (`TestRulePlanParity`, `TestRuleVarsParity`: the rule plans the panel
   route's text byte for byte), `TestPlanInputs`, `TestRegexVars`, `TestVarUses`,
@@ -259,7 +316,12 @@ is not logged.
   `wire/fixtures/alert-rule-spec/`), `TestExpandFixture`, `TestTypesUnavailable`,
   `TestResultMapping`, `TestHistogramSamples`, `TestChangePast`, `TestRequestCtx`,
   `TestEvalHonoursCancel`, `TestEvalHonoursDeadline`, `TestTickSentFirst`, `TestAlertingLane`, `TestRetryBudgetPerClass`,
-  `TestLogQuery`; the burn source's `TestBurnBuffer`, `TestBurnScopeChange`, `TestBurnLateSample`,
+  `TestLogQuery`; the health window's `TestClassify`, `TestHealth503ThenTransport`,
+  `TestHeadersThenCancel`, `TestHealthWindow`, `TestSourceRecordsHealth`; the prober's
+  `TestProberCoversEveryBinding`, `TestProberScale` (1,500 bindings, every phase 0, all but one
+  silent: the reachable one keeps its grid, all 1,500 run at once), `TestProberOverCapacity`,
+  `TestProbeSlotUnderSaturatedLane`, `TestProberOkAt`, `TestProbeHeadersThenBodyFails`,
+  `TestProberOkAtAnswers`, `TestProberStats`; `TestEvaluatorBindings` (`internal/alerting/eval`); the burn source's `TestBurnBuffer`, `TestBurnScopeChange`, `TestBurnLateSample`,
   `TestBurnHighCardinality`, `TestBurnLabelHeavy`, `TestBurnIncrementalNewSeries`,
   `TestBurnFullCapBody`, `TestBurnBudget`, `TestBurnPressure`, `TestBurnGapRecovery`,
   `TestBurnConcurrent` and `TestBurnAnswer` (`burn_test.go`); `TestBurnDecodeCaps` (a 16 MiB string, 33 labels, 4 097 label bytes: each refused with a bounded allocation), `TestBurnReservationHeld`, `TestBurnBudgetConcurrent` and `TestBurnEvictionPinned` (an answer's pinned buffer survives eviction; a slot waiter whose buffer is evicted reads afresh; the count stays within the budget and no dropped buffer stays counted) and `TestBurnOrphanCharged` (a buffer installed by a cold read, pinned by a rerun and dropped by a new version stays counted until the rerun unpins it) (`burn_mem_test.go`); `TestBodyCapRefusesCaptureAboveDataBody` and `TestDecodeLimitsZeroUnchanged` (`internal/pulsusdb`); and `TestBurnLimitsConfig`.
