@@ -101,6 +101,38 @@ export function summaryText(
   return parts.join(' · ');
 }
 
+/** A row of either source (#377 stub). */
+export interface ListRow {
+  readonly template: string;
+  readonly total: number;
+  readonly bins: ArrayLike<number>;
+  readonly status?: PatternStatus;
+}
+
+/** Stub (#377 tests first). */
+export function loadedSummaryText(
+  v: {
+    n: number;
+    k: number;
+    lines: number;
+    unverified: number;
+    baselineEmpty: boolean;
+    checking: boolean;
+    scanning: boolean;
+  },
+  b: PatternBaseline,
+): string {
+  void v;
+  void b;
+  return '';
+}
+
+/** Stub (#377 tests first). */
+export function otherText(n: number): string {
+  void n;
+  return '';
+}
+
 /** " lines." after a row's count, hidden (T26-050). */
 export function linesSuffix(total: number): string {
   return total === 1 ? t('logs.patterns.lines.one') : t('logs.patterns.lines');

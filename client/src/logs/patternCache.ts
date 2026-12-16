@@ -39,6 +39,16 @@ export class PatternCache {
     this.input = input;
   }
 
+  /** Stub (#377 tests first): made on every call. */
+  loaded<T extends { dispose(): void }>(make: () => T): T | null {
+    return make();
+  }
+
+  /** Stub (#377 tests first). */
+  peekLoaded(): { dispose(): void } | null {
+    return null;
+  }
+
   /** +1 on every change. */
   get version(): number {
     return this.v;
