@@ -257,6 +257,8 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
   const shownTopRef = useRef(0);
   /** The held ordinal at the top of the list on screen: a stage change keeps it (T26-020). */
   const topOrdRef = useRef<number | null>(null);
+  /** The unfiltered list's own top row (kept while it is hidden under the derived list). */
+  const plainTopRef = useRef<number | null>(null);
   /** The rows the derived list lists (its caps applied): the minimap maps those. */
   const [derivedShown, setDerivedShown] = useState(0);
   /** The derived list's key: a stage change (dedupe or context) carries the top row; a new filter
@@ -710,14 +712,18 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     else scrollToOrd(pager.buffer.firstOrd + i);
   };
 
-  // Dedupe turned off with no filter: the unfiltered list shows the derived list's top row
-  // (T26-020; clearing a filter keeps #288's own position).
-  const wasDerived = useRef<{ derived: boolean; dedupe: DedupeMode }>({ derived, dedupe });
+  // Back from the derived list to the unfiltered one (T26-020): it shows the stage's anchor, the
+  // row the derived list would keep. Dedupe turned off keeps the derived list's top row; clearing
+  // the filter returns to the row it was typed over, whatever dedupe did meanwhile. The derived
+  // list places the same anchor when it stays shown, so every path has one target. An unfiltered
+  // list already there keeps its exact position (#288).
+  const wasDerived = useRef(derived);
   useLayoutEffect(() => {
     const was = wasDerived.current;
-    wasDerived.current = { derived, dedupe };
-    const top = topOrdRef.current;
-    if (was.derived && !derived && was.dedupe !== 'off' && top !== null) scrollToOrd(top);
+    wasDerived.current = derived;
+    if (!was || derived) return;
+    const target = stage.anchor;
+    if (target !== null && target !== plainTopRef.current) scrollToOrd(target);
   });
 
   useImperativeHandle(ref, () => ({ scrollToOrd, scrollToIndex }));
@@ -729,6 +735,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     const n = state.endOrd - state.firstOrd;
     if (range === null || n <= 0) {
       shownTopRef.current = 0;
+      plainTopRef.current = null;
       minimapRef.current?.place(0, 0);
       return;
     }
@@ -737,6 +744,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     const end = Math.min(Math.max(b - state.firstOrd, top), n - 1);
     shownTopRef.current = top;
     topOrdRef.current = state.firstOrd + top;
+    plainTopRef.current = state.firstOrd + top;
     minimapRef.current?.place(top, end - top + 1);
   });
 
