@@ -30,6 +30,11 @@ const (
 	// CodeOwnerNeedsIncident: an effective ownerOfOrigin without the effective groupBy
 	// ["@incident"] (#703).
 	CodeOwnerNeedsIncident = "policy.owner_of_origin.needs_incident"
+	// The inhibition rules' codes (#635 §3.1): more than MaxInhibitRules, an invalid, repeated or
+	// too long equal list, a name over MaxNameRunes runes.
+	CodeInhibitLimit = "policy.limits.inhibit"
+	CodeInhibitEqual = "policy.inhibit.equal"
+	CodeInhibitName  = "policy.inhibit.name"
 )
 
 // The limits of a tree (§3.1).

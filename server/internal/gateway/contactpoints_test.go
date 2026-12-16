@@ -57,7 +57,7 @@ func (f *fakeContacts) SaveContactPoint(_ context.Context, _ *core.RequestCtx, u
 	return core.ContactPointSaveResult{ContactPoint: f.cp, Changed: true}, f.err
 }
 
-func (f *fakeContacts) DeleteContactPoint(_ context.Context, _ *core.RequestCtx, uid string, ifMatch int64) error {
+func (f *fakeContacts) DeleteContactPoint(_ context.Context, _ *core.RequestCtx, uid string, ifMatch int64, _ string) error {
 	f.record("delete " + uid)
 	f.ifMatch = ifMatch
 	return f.err

@@ -230,7 +230,10 @@ type ContactPoints interface {
 	GetContactPoint(ctx context.Context, rc *RequestCtx, uid string) (ContactPoint, error)
 	CreateContactPoint(ctx context.Context, rc *RequestCtx, body []byte) (ContactPoint, error)
 	SaveContactPoint(ctx context.Context, rc *RequestCtx, uid string, ifMatch int64, body []byte) (ContactPointSaveResult, error)
-	DeleteContactPoint(ctx context.Context, rc *RequestCtx, uid string, ifMatch int64) error
+	// DeleteContactPoint deletes the contact point when ifMatch is its version; one a listed route
+	// places alerts under needs an organisation-wide caller and confirm, the digest of its used-by
+	// answer (#635 §3.3).
+	DeleteContactPoint(ctx context.Context, rc *RequestCtx, uid string, ifMatch int64, confirm string) error
 	// TestIntegration enqueues a test send of one integration and answers by its deadline
 	// (start + the contact point's timeout); its work goroutine may outlive the call, bounded.
 	TestIntegration(ctx context.Context, rc *RequestCtx, uid, integration string) (ContactPointTest, error)

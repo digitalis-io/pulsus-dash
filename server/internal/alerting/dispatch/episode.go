@@ -182,6 +182,9 @@ type Last struct {
 	// Revs are the firing members' recorded notify revisions (n, R3-2), by Member.Bytes; a member
 	// without one was written before routing (#575) and reads as the group's notify revision.
 	Revs map[[33]byte]int64
+	// Carried are the row's members kept as sent while inhibited (#635 §4.2): sent once, not
+	// listed as firing, resolved when they end.
+	Carried []Member
 }
 
 // Window is a group at its deadline W (#601 §4.4): Active are the episodes running at W;
@@ -270,7 +273,10 @@ type RuleState struct {
 // ended, and Fresh whether an active member's rule changed its notify revision since it was sent.
 type RoutedWindow struct {
 	Active, Held, Resolved []Episode
-	Fresh                  bool
+	// Inhibited are the eligible episodes running at W that an inhibition rule mutes (#635 §4.2);
+	// Carried the latest row's members among them, kept as sent.
+	Inhibited, Carried []Episode
+	Fresh              bool
 }
 
 // ruleOf is the rule of a fingerprint (its first 16 bytes).
@@ -288,7 +294,7 @@ func ruleOf(k [24]byte) uuid.UUID {
 // firing members of held, still-notifying rules whose copy is still in the group and whose n is the
 // rule's revision. Resolved is the eligible, non-fresh latest firing members that ended. A latest
 // member whose copy left the group (withdrawn) is in none of them.
-func WindowRouted(eps []Episode, last Last, w time.Time, rules map[uuid.UUID]RuleState, legacyRev int64) RoutedWindow {
+func WindowRouted(eps []Episode, last Last, w time.Time, rules map[uuid.UUID]RuleState, legacyRev int64, inhibited func(Episode) bool) RoutedWindow {
 	state := func(k [24]byte) RuleState {
 		if rs, ok := rules[ruleOf(k)]; ok {
 			return rs

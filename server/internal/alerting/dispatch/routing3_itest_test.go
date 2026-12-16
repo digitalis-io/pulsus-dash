@@ -26,7 +26,10 @@ type routingFixture struct {
 	Tree  json.RawMessage `json:"tree"`
 	Cases []struct {
 		Labels map[string]string `json:"labels"`
-		Expect []struct {
+		// Active and InhibitedBy are an inhibition case's sources and expected rule (#635).
+		Active      []map[string]string `json:"active"`
+		InhibitedBy *string             `json:"inhibitedBy"`
+		Expect      []struct {
 			Ref         string            `json:"ref"`
 			RouteNames  []string          `json:"routeNames"`
 			GroupLabels map[string]string `json:"groupLabels"`
@@ -123,8 +126,9 @@ func setOf(m map[string]bool) string {
 	return strings.Join(out, "; ")
 }
 
-// TestRoutingParity (itest:routing-parity, ALR-074): every captured fixture tree, saved and
-// switched, delivers each case's firing to exactly the expected contact points and group keys.
+// TestRoutingParity (itest:routing-parity, ALR-074, #635): every captured fixture tree, saved and
+// switched, delivers each case's firing to exactly the expected contact points and group keys; an
+// inhibition case (its own organisation, its sources fired first) is not delivered when inhibited.
 func TestRoutingParity(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -135,6 +139,10 @@ func TestRoutingParity(t *testing.T) {
 			i := 0
 			for name, fx := range routingFixtures(t) {
 				i++
+				if strings.Contains(string(fx.Tree), `"inhibitRules"`) {
+					e.inhibitParity(t, d, w, base.Add(time.Duration(i)*time.Hour), name, fx)
+					continue
+				}
 				org := e.newOrg(t, fmt.Sprintf("parity-%d", i))
 				rules := map[string]uuid.UUID{}
 				for _, title := range []string{"A", "B", "C", "D"} {
@@ -173,6 +181,56 @@ func TestRoutingParity(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// inhibitParity runs an inhibition fixture's cases, each in its own organisation: the sources
+// (rule titled by their alertname, else S) fire first, then the target (rule T); the target is
+// delivered to its expected group exactly when it is not inhibited.
+func (e *henv) inhibitParity(t *testing.T, d *Dispatcher, w writer, base time.Time, name string, fx routingFixture) {
+	t.Helper()
+	for k, cs := range fx.Cases {
+		org := e.newOrg(t, fmt.Sprintf("inh-%s-%d", name[:2], k))
+		rules := map[string]uuid.UUID{}
+		ruleOf := func(labels map[string]string, def string) (uuid.UUID, string) {
+			title := def
+			if a, ok := labels["alertname"]; ok {
+				title = a
+			}
+			if _, ok := rules[title]; !ok {
+				rules[title] = e.ruleT(t, org, "u-"+strings.ToLower(title), title)
+			}
+			return rules[title], title
+		}
+		t0 := base.Add(time.Duration(k) * time.Minute)
+		e.clock.Set(t0)
+		e.route(t, d, w, org, string(fx.Tree))
+		for j, src := range cs.Active {
+			r, _ := ruleOf(src, "S")
+			series := maps.Clone(src)
+			delete(series, "alertname")
+			e.emitL(t, org, r, byte(j+1), "firing", t0.Add(time.Second), series)
+		}
+		tr, _ := ruleOf(cs.Labels, "T")
+		series := maps.Clone(cs.Labels)
+		delete(series, "alertname")
+		e.emitL(t, org, tr, 100, "firing", t0.Add(2*time.Second), series)
+		e.passTimes(t, d, w, t0, 2*time.Second, 12*time.Second)
+		f := fp(tr, 100)
+		got := deliveredGroups(e.sent(t, org))[f]
+		want := map[string]bool{}
+		if cs.InhibitedBy == nil {
+			for _, x := range cs.Expect {
+				cp := x.Ref
+				if cp == policy.DefaultRef {
+					cp = "cp-d"
+				}
+				want[cp+" "+policy.GroupKey(x.Ref, x.GroupLabels)] = true
+			}
+		}
+		if setOf(got) != setOf(want) {
+			t.Errorf("%s case %d (inhibited by %v): the target was delivered to {%s}, want {%s}", name, k, cs.InhibitedBy, setOf(got), setOf(want))
+		}
 	}
 }
 

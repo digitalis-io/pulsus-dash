@@ -397,10 +397,30 @@ func (s *Service) audit(ctx context.Context, tx *store.OrgTx, rc *core.RequestCt
 }
 
 // SimRequest is a simulation: labels, the version ("routed", the default, or "head") or a draft.
+// Sources, when HasSources, are the inhibition sources to evaluate (#635 §3.3), else the live
+// ones; Readable is the caller's readable rules (nil: every rule, T16-036).
 type SimRequest struct {
-	Labels  map[string]string
-	Version string
-	Draft   []byte
+	Labels     map[string]string
+	Version    string
+	Draft      []byte
+	Sources    []map[string]string
+	HasSources bool
+	Readable   *core.RuleSet
+}
+
+// SimInhibition is a simulation's inhibition (#635 §3.3): Scope "all" or "readable" (with Note),
+// the first inhibiting rule (nil: none) and every rule's step.
+type SimInhibition struct {
+	Scope       string
+	Note        string
+	InhibitedBy *SimInhibitedBy
+	Rules       []InhibitStep
+}
+
+// SimInhibitedBy is the inhibiting rule and its source's labels.
+type SimInhibitedBy struct {
+	ID, Name string
+	Source   map[string]string
 }
 
 // SimReceiver is a match's receiver: its reference, the contact point it names now, or Missing.
@@ -428,10 +448,11 @@ type SimMatch struct {
 // SimResult is a simulation's answer: the version routed (for a draft, Draft and the head's
 // version), its matches and the trace.
 type SimResult struct {
-	Version int64
-	Draft   bool
-	Matches []SimMatch
-	Trace   []Step
+	Version    int64
+	Draft      bool
+	Matches    []SimMatch
+	Trace      []Step
+	Inhibition SimInhibition
 }
 
 // Simulate routes labels as the dispatcher would (§3.4): through the routed version (the

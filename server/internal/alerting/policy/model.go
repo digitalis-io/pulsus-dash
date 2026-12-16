@@ -24,6 +24,21 @@ type Tree struct {
 	Receiver *string `json:"receiver,omitempty"`
 	Settings
 	Routes []Route `json:"routes"`
+	// InhibitRules are the organisation's inhibition rules (#635, §3.1): stored in the versioned
+	// document, so one save, audit, import and switch covers them.
+	InhibitRules []InhibitRule `json:"inhibitRules,omitempty"`
+}
+
+// InhibitRule is one inhibition rule (#635 §3.1): an alert matching every target matcher is not
+// paged while a source alert matching every source matcher has the same value of each equal label
+// (a missing label reads ""). [] matchers match every alert. ID is read-only (computed from the
+// matcher sets and equal, §3.1); Name is for display only.
+type InhibitRule struct {
+	ID             string    `json:"id,omitempty"`
+	Name           string    `json:"name,omitempty"`
+	SourceMatchers []Matcher `json:"sourceMatchers"`
+	TargetMatchers []Matcher `json:"targetMatchers"`
+	Equal          []string  `json:"equal"`
 }
 
 // Route is a child node. ID is read-only (computed from the matchers' path, §3.2); Name is for

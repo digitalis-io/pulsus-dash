@@ -1,0 +1,224 @@
+{
+ "source": "captured",
+ "tree": {
+  "groupBy": [],
+  "groupWait": "10s",
+  "groupInterval": "5m",
+  "repeatInterval": "4h",
+  "routes": [
+   {
+    "name": "a",
+    "matchers": [
+     {
+      "name": "team",
+      "op": "=",
+      "value": "a"
+     }
+    ],
+    "continue": false,
+    "receiver": "cp-a",
+    "routes": []
+   }
+  ],
+  "inhibitRules": [
+   {
+    "name": "R1",
+    "sourceMatchers": [
+     {
+      "name": "severity",
+      "op": "=",
+      "value": "critical"
+     }
+    ],
+    "targetMatchers": [
+     {
+      "name": "severity",
+      "op": "=",
+      "value": "warning"
+     }
+    ],
+    "equal": [
+     "cluster"
+    ]
+   },
+   {
+    "name": "R2",
+    "sourceMatchers": [
+     {
+      "name": "alertname",
+      "op": "=",
+      "value": "NodeDown"
+     }
+    ],
+    "targetMatchers": [
+     {
+      "name": "severity",
+      "op": "=~",
+      "value": "warning|info"
+     }
+    ],
+    "equal": [
+     "node"
+    ]
+   },
+   {
+    "name": "R4",
+    "sourceMatchers": [],
+    "targetMatchers": [
+     {
+      "name": "team",
+      "op": "=",
+      "value": "x"
+     }
+    ],
+    "equal": [
+     "svc"
+    ]
+   }
+  ]
+ },
+ "cases": [
+  {
+   "labels": {
+    "svc": "1",
+    "team": "x"
+   },
+   "active": [
+    {
+     "svc": "1",
+     "team": "y"
+    }
+   ],
+   "inhibitedBy": "R4",
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [],
+     "groupLabels": {},
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "cluster": "a",
+    "node": "n1",
+    "severity": "warning"
+   },
+   "active": [
+    {
+     "cluster": "a",
+     "severity": "critical"
+    },
+    {
+     "alertname": "NodeDown",
+     "node": "n1"
+    }
+   ],
+   "inhibitedBy": "R1",
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [],
+     "groupLabels": {},
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "node": "n1",
+    "severity": "info"
+   },
+   "active": [
+    {
+     "alertname": "NodeDown",
+     "node": "n1"
+    }
+   ],
+   "inhibitedBy": "R2",
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [],
+     "groupLabels": {},
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "cluster": "a",
+    "node": "n1",
+    "severity": "warning"
+   },
+   "active": [
+    {
+     "alertname": "NodeDown",
+     "node": "n1"
+    }
+   ],
+   "inhibitedBy": "R2",
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [],
+     "groupLabels": {},
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "cluster": "a",
+    "node": "n1",
+    "severity": "warning"
+   },
+   "active": [],
+   "inhibitedBy": null,
+   "expect": [
+    {
+     "ref": "@default",
+     "routeNames": [],
+     "groupLabels": {},
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  },
+  {
+   "labels": {
+    "svc": "1",
+    "team": "a"
+   },
+   "active": [
+    {
+     "svc": "1",
+     "team": "y"
+    }
+   ],
+   "inhibitedBy": null,
+   "expect": [
+    {
+     "ref": "cp-a",
+     "routeNames": [
+      "a"
+     ],
+     "groupLabels": {},
+     "groupWaitMs": 10000,
+     "groupIntervalMs": 300000,
+     "repeatIntervalMs": 14400000
+    }
+   ]
+  }
+ ]
+}

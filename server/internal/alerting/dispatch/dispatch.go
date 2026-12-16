@@ -53,6 +53,8 @@ const (
 	grouperHardCap = keepEvents + 7*24*time.Hour
 	// defaultJobLifetime is a delivery job's lifetime when Options.JobLifetime is 0.
 	defaultJobLifetime = 24 * time.Hour
+	// cutChunkKeys is the most open alert keys one switch transaction places (#635 §4.4).
+	cutChunkKeys = 2000
 	// progressEvery is how often an organisation's completed flush passes are stamped (#577: the
 	// watchdog's dispatch_stalled reads the stamp).
 	progressEvery = 10 * time.Second
@@ -133,6 +135,9 @@ type Dispatcher struct {
 	// with the normal fenced deadline instead of the cap. Cleared by a flush that commits.
 	stallTries map[groupRef]int
 	pruneBatch int // the retention allowance per organisation and table (itests lower it)
+	// cutChunk is the most open alert keys one switch transaction places (#635 §4.4): a switch
+	// over more is a chunked cut (cutChunkKeys; itests raise it to force the atomic switch).
+	cutChunk int
 	// cuts are the organisations' pending switches (§4.1), for this term only: a new term assigns
 	// its own B. pendingSince is when the term first saw each organisation's head ahead.
 	cuts         map[core.OrgID]*cut
@@ -213,6 +218,9 @@ const (
 	hookSwitchCommitted                      // after a switch committed
 	hookPolicyRead                           // inside an ingest transaction, after the policy state was read
 	hookBeforeEnqueue                        // inside an ingest transaction, after the heartbeat's clock read, before its enqueue
+	hookInhibitLocked                        // inside a flush transaction, after the sources' rule rows were locked FOR SHARE (#635)
+	hookChunkBeforeCommit                    // inside a chunk transaction of a chunked switch, after its writes; reason: the chunk number (#635)
+	hookChunkCommitted                       // after a chunk of a chunked switch committed; reason: the chunk number (#635)
 )
 
 // hooks are itest hooks; nil in production. An error from at inside a transaction rolls it back.
@@ -259,7 +267,7 @@ func New(o Options) (*Dispatcher, error) {
 	}
 	d := &Dispatcher{o: o, log: logger, m: m, noReceiver: map[core.OrgID]time.Time{}, batch: map[core.OrgID]int{}, stalled: map[groupRef]bool{},
 		stallCursor: map[core.OrgID][32]byte{}, stallTries: map[groupRef]int{},
-		pruneBatch: pruneBatch, cuts: map[core.OrgID]*cut{}, pendingSince: map[core.OrgID]time.Time{}, cache: policy.NewCache(),
+		pruneBatch: pruneBatch, cutChunk: cutChunkKeys, cuts: map[core.OrgID]*cut{}, pendingSince: map[core.OrgID]time.Time{}, cache: policy.NewCache(),
 		termStamped: map[core.OrgID]bool{}, stampedAt: map[core.OrgID]time.Time{}, hb: core.NewHeartbeatBudget(o.DeliveryPoll),
 		holdFrom: map[core.OrgID]time.Time{}, views: map[core.OrgID]passView{}, ownerOrgs: map[core.OrgID]bool{}}
 	if o.Owners != nil {

@@ -78,6 +78,8 @@ type Service struct {
 	now      func() time.Time
 	hooks    hooks
 	delivery bool
+	// authz is the caller's rule scope for used-by and delete (#635; nil: Local).
+	authz core.Authorizer
 }
 
 var _ core.ContactPoints = (*Service)(nil)
@@ -542,7 +544,7 @@ func secretsChanged(p *prepared) bool {
 // DeleteContactPoint soft-deletes a contact point when ifMatch equals its version: its secrets
 // are deleted (secret.delete each), then contact_point.delete is audited. Its uid stays
 // reserved; its pending jobs fail as "contact point deleted".
-func (s *Service) DeleteContactPoint(ctx context.Context, rc *core.RequestCtx, uid string, ifMatch int64) error {
+func (s *Service) DeleteContactPoint(ctx context.Context, rc *core.RequestCtx, uid string, ifMatch int64, confirm string) error {
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		row, err := tx.LockContactPoint(ctx, uid)
 		if err != nil {

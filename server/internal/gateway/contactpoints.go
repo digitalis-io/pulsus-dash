@@ -347,7 +347,7 @@ func (a *contactRoutes) remove(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := a.d.ContactPoints.DeleteContactPoint(r.Context(), annotationRC(r.Context()), uid, ifMatch); err != nil {
+	if err := a.d.ContactPoints.DeleteContactPoint(r.Context(), annotationRC(r.Context()), uid, ifMatch, r.URL.Query().Get("confirm")); err != nil {
 		a.fail(r.Context(), w, "delete", err)
 		return
 	}

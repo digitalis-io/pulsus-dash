@@ -31,6 +31,10 @@ type NotificationPolicies interface {
 	Simulate(ctx context.Context, rc *core.RequestCtx, req policy.SimRequest) (policy.SimResult, error)
 	// RouteSets routes a backtest's label sets through the routed version (#578).
 	RouteSets(ctx context.Context, rc *core.RequestCtx, sets []map[string]string) (policy.RouteSetsResult, error)
+	// Import converts a YAML route block and saves it unless a dry run (#635 §3.3); Export writes
+	// a version as YAML.
+	Import(ctx context.Context, rc *core.RequestCtx, raw []byte, o policy.ImportOptions) (policy.ImportResult, error)
+	Export(ctx context.Context, rc *core.RequestCtx, version string) ([]byte, int64, error)
 }
 
 const (
