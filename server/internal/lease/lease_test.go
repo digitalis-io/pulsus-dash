@@ -953,3 +953,136 @@ func TestLeaseRefuse(t *testing.T) {
 		h.stop(t)
 	})
 }
+
+// after returns the times in ts at or after d.
+func after(ts []time.Duration, d time.Duration) []time.Duration {
+	var out []time.Duration
+	for _, t := range ts {
+		if t >= d {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// TestLeaseYield (#593 issue scope 4, ADR-0073 §8): an accepted yield ends the term with reason
+// yielded, releases by holder (with its NOTIFY) once, and makes no acquire attempt for one TTL,
+// not even on a NOTIFY; then the lease competes again.
+func TestLeaseYield(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFake()
+		h, reg := startWithMetrics(t, f)
+		time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
+		fe, ok := h.l.Current()
+		if !ok {
+			t.Fatal("not leading")
+		}
+		yieldAt := f.since()
+		if !h.l.Yield(fe, func() bool { return true }) {
+			t.Fatal("Yield of the current term refused")
+		}
+		synctest.Wait()
+		if _, _, end, _ := h.term(0); end < 0 {
+			t.Error("the term did not end")
+		}
+		if _, ok := h.l.Current(); ok {
+			t.Error("still leading after the yield")
+		}
+		if r := reasons(h); len(r) != 2 || r[1] != "yielded" {
+			t.Errorf("leadership reasons %v, want [acquired yielded]", r)
+		}
+		if n := len(f.of("release")); n != 1 {
+			t.Errorf("%d releases, want 1", n)
+		}
+		time.Sleep(time.Second)
+		f.notify()
+		time.Sleep(defaultParams.TTL - time.Second - 100*time.Millisecond)
+		synctest.Wait()
+		if a := after(f.of("acquire"), yieldAt); len(a) != 0 {
+			t.Errorf("acquire attempts at %v within one TTL of the yield at %v, want none", a, yieldAt)
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if a := after(f.of("acquire"), yieldAt); len(a) != 1 {
+			t.Errorf("acquire attempts %v after the hold-off, want one", a)
+		}
+		if v := metricValue(t, reg, "dash_alerting_leader_changes_total", "reason", "yielded"); v != 1 {
+			t.Errorf("changes{yielded} = %v, want 1", v)
+		}
+		h.stop(t)
+	})
+}
+
+// TestLeaseYieldRefused (#593 §3.4): Yield is refused, changing nothing, for another term's
+// fence, when still() is false, and after Refuse or Release.
+func TestLeaseYieldRefused(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFake()
+		h := start(t, f, defaultParams, 0.5)
+		time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
+		fe, ok := h.l.Current()
+		if !ok {
+			t.Fatal("not leading")
+		}
+		older := fe
+		older.Token--
+		if h.l.Yield(older, func() bool { return true }) {
+			t.Error("Yield of an older fence accepted")
+		}
+		if h.l.Yield(fe, func() bool { return false }) {
+			t.Error("Yield with still() false accepted")
+		}
+		synctest.Wait()
+		if cur, ok := h.l.Current(); !ok || cur != fe {
+			t.Errorf("term changed by a refused yield: %+v, %v", cur, ok)
+		}
+		if n := len(f.of("release")); n != 0 {
+			t.Errorf("%d releases after refused yields, want 0", n)
+		}
+		if h.l.Refused() {
+			t.Error("Refused() before any refusal")
+		}
+		if err := h.l.Refuse(context.Background(), "test"); err != nil {
+			t.Fatal(err)
+		}
+		if !h.l.Refused() {
+			t.Error("Refused() false after Refuse")
+		}
+		releases := len(f.of("release"))
+		if h.l.Yield(fe, func() bool { return true }) {
+			t.Error("Yield accepted after Refuse")
+		}
+		synctest.Wait()
+		if n := len(f.of("release")); n != releases {
+			t.Errorf("a refused yield released (%d → %d)", releases, n)
+		}
+		h.stop(t)
+	})
+	synctest.Test(t, func(t *testing.T) {
+		f := newFake()
+		h := start(t, f, defaultParams, 0.5)
+		time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
+		fe, ok := h.l.Current()
+		if !ok {
+			t.Fatal("not leading")
+		}
+		if err := h.l.Release(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		releases := len(f.of("release"))
+		if h.l.Yield(fe, func() bool { return true }) {
+			t.Error("Yield accepted after Release")
+		}
+		synctest.Wait()
+		if n := len(f.of("release")); n != releases {
+			t.Errorf("a refused yield released (%d → %d)", releases, n)
+		}
+		if h.l.Refused() {
+			t.Error("Refused() after a plain Release")
+		}
+		h.stop(t)
+	})
+}

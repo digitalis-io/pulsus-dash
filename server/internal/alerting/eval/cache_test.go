@@ -245,3 +245,42 @@ func TestPauseReadFailureSkipsTick(t *testing.T) {
 		}
 	})
 }
+
+// TestEvaluatorBindings (#593 issue AC 2): the prober's set is every PulsusDB binding of every
+// organisation with a rule in the last refresh, the rule's own binding or not; organisations with
+// no rule, or only a heartbeat, are left out.
+func TestEvaluatorBindings(t *testing.T) {
+	db := newFakeDB()
+	org2 := core.OrgID(uuid.MustParse("01938a3b-0000-7000-8000-0000000000b2"))
+	org3 := core.OrgID(uuid.MustParse("01938a3b-0000-7000-8000-0000000000b3"))
+	bind := func(org core.OrgID, slug, kind string) core.TenantBinding {
+		return core.TenantBinding{OrgID: org, ID: uuid.New(), Slug: slug, DatasourceURL: "http://" + slug, Kind: kind}
+	}
+	a, b, v := bind(testOrg, "a", "pulsusdb"), bind(testOrg, "b", "pulsusdb"), bind(testOrg, "v", "virtual")
+	db.bindings = map[core.OrgID][]core.TenantBinding{testOrg: {a, b, v}, org2: {bind(org2, "c", "pulsusdb")},
+		org3: {bind(org3, "d", "pulsusdb")}}
+	db.hbOrgs = []core.OrgID{org3}
+	s := defaultSpec()
+	s.Tenant = ptr("a")
+	id := db.addRule(t, uuid.UUID{}, s)
+	h := newHarness(t, db, &evaltest.FakeSource{}, eval.Options{})
+	if got := h.ev.Bindings(); !reflect.DeepEqual(got, []core.TenantBinding{a, b}) {
+		t.Errorf("Bindings() = %v, want [org1/a org1/b]", got)
+	}
+	got := h.ev.Bindings()
+	if len(got) > 0 {
+		got[0].Slug = "mutated"
+		if h.ev.Bindings()[0].Slug != "a" {
+			t.Error("Bindings() is not a copy")
+		}
+	}
+	db.mu.Lock()
+	delete(db.refs, id)
+	db.mu.Unlock()
+	if err := h.ev.Refresh(h.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.ev.Bindings(); len(got) != 0 {
+		t.Errorf("Bindings() = %v after the only rule was deleted, want []", got)
+	}
+}

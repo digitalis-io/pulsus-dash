@@ -81,6 +81,16 @@ type Deps struct {
 	SyncStandby func(ctx context.Context) (live int64, sync bool, err error)
 	// Status reads the alerting status of an organisation (store.Db.AlertingStatus); nil is DB's.
 	Status StatusDB
+	// Partition is this process's PulsusDB health (#593); nil runs no yield watcher.
+	Partition Partition
+	// PulsusDBStats is the heartbeat's "pulsusdb" stats object (the prober's); nil writes none.
+	PulsusDBStats func() map[string]any
+	// Peers reads the reachable peers; nil is DB.
+	Peers PeersDB
+	// Yield are the yield watcher's timings (zero fields take their defaults).
+	Yield YieldParams
+	// HeartbeatEvery is the members heartbeat interval; 0 is 5 s.
+	HeartbeatEvery time.Duration
 }
 
 // StatusDB reads the alerting status from Postgres (store.Db).
@@ -99,7 +109,8 @@ type Candidate struct {
 
 	mu         sync.Mutex
 	shutting   bool
-	stats      []byte // members.stats (nil: NULL)
+	stats      []byte    // members.stats (nil: NULL)
+	lastYield  time.Time // the last accepted yield (process lifetime, #593)
 	runCancel  context.CancelFunc
 	passCancel context.CancelFunc
 	passDone   chan struct{} // closed when the pass in flight returns

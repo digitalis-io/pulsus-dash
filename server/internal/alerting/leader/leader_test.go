@@ -449,3 +449,72 @@ func TestTermEndHook(t *testing.T) {
 		<-done
 	})
 }
+
+// statsMembers records the stats of every heartbeat.
+type statsMembers struct {
+	mu    sync.Mutex
+	stats [][]byte
+}
+
+func (m *statsMembers) Heartbeat(_ context.Context, mb core.Member) error {
+	m.mu.Lock()
+	m.stats = append(m.stats, mb.Stats)
+	m.mu.Unlock()
+	return nil
+}
+func (m *statsMembers) DeleteMember(context.Context, uuid.UUID) error { return nil }
+
+func (m *statsMembers) last() ([]byte, int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.stats) == 0 {
+		return nil, 0
+	}
+	return m.stats[len(m.stats)-1], len(m.stats)
+}
+
+// TestHeartbeatStats (#593 §3.5): members.stats is built per beat: the prober's object under
+// "pulsusdb" while candidacy lasts; after an abdication for a wedged source only the wedged flag;
+// with neither, NULL.
+func TestHeartbeatStats(t *testing.T) {
+	for _, withStats := range []bool{true, false} {
+		synctest.Test(t, func(t *testing.T) {
+			f := newFake()
+			m := &statsMembers{}
+			self := core.Member{Instance: uuid.MustParse("01938a3b-0000-7000-8000-000000000001"), Name: "test", Version: "test", Roles: []string{"all"}}
+			l := lease.New(f, core.JobAlertingLeader, self.Instance, params, lease.Options{Rand: func() float64 { return 0.5 }})
+			d := Deps{Fenced: &fakeFenced{}, Members: m, Lease: l, Org: org, Self: self, HeartbeatEvery: time.Second}
+			if withStats {
+				d.PulsusDBStats = func() map[string]any { return map[string]any{"okAtMs": 5} }
+			}
+			c := New(d)
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan struct{})
+			go func() { defer close(done); c.Run(ctx) }()
+			time.Sleep(2500 * time.Millisecond)
+			synctest.Wait()
+			s, n := m.last()
+			if n < 3 {
+				t.Errorf("%d heartbeats in 2.5 s at 1 s, want 3", n)
+			}
+			if withStats && string(s) != `{"pulsusdb":{"okAtMs":5}}` {
+				t.Errorf("stats %s, want {\"pulsusdb\":{\"okAtMs\":5}}", s)
+			}
+			if !withStats && s != nil {
+				t.Errorf("stats %s without a prober, want NULL", s)
+			}
+			if withStats {
+				if err := c.Abdicate(context.Background(), AbdicateQuerySourceWedged); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(10 * time.Millisecond)
+				synctest.Wait()
+				if s, _ := m.last(); string(s) != `{"querySourceWedged":true}` {
+					t.Errorf("stats %s after the abdication, want {\"querySourceWedged\":true}", s)
+				}
+			}
+			cancel()
+			<-done
+		})
+	}
+}

@@ -4,8 +4,11 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
@@ -152,6 +155,51 @@ func TestListenWakes(t *testing.T) {
 			}
 			storetest.Exec(t, db.SuperURL, "NOTIFY dash_alerting_lease, 'alerting/leader'")
 			waitWake("for a NOTIFY after the reconnect")
+		})
+	}
+}
+
+// TestReachablePeers (#593 §3.6): a peer qualifies with a heartbeat within live, no wedged flag
+// and a numeric okAtMs within fresh of the Postgres clock; self never does.
+func TestReachablePeers(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			id := func(n int) uuid.UUID { return uuid.MustParse(fmt.Sprintf("01938a3b-0000-7000-8000-%012d", n)) }
+			self, p1, p2, p3, p4, p5, p6 := id(100), id(1), id(2), id(3), id(4), id(5), id(6)
+			okAt := func(ago string) string {
+				return `jsonb_build_object('pulsusdb', jsonb_build_object('okAtMs', (extract(epoch FROM now()) * 1000 - ` + ago + `)::bigint))`
+			}
+			for _, r := range []struct {
+				id        uuid.UUID
+				heartbeat string
+				stats     string
+			}{
+				{self, "now()", okAt("0")},
+				{p1, "now()", okAt("29500")},
+				{p2, "now() - interval '20 seconds'", okAt("0")},
+				{p3, "now()", okAt("30500")},
+				{p4, "now()", `'{"pulsusdb": {"okAtMs": "x"}}'::jsonb`},
+				{p5, "now()", okAt("0") + ` || '{"querySourceWedged": true}'::jsonb`},
+				{p6, "now()", "NULL"},
+			} {
+				storetest.Exec(t, db.SuperURL, `INSERT INTO members (instance, name, roles, version, started_at, heartbeat, stats)
+					VALUES ($1, 'h', '{all}', 'v', now(), `+r.heartbeat+`, `+r.stats+`)`, r.id)
+			}
+			d, err := Open(itestCtx(t), db.AppURL, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.Close()
+			ctx, cancel := context.WithTimeout(itestCtx(t), 2*time.Second)
+			defer cancel()
+			got, err := d.ReachablePeers(ctx, self, 15*time.Second, 30*time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != 1 || got[0] != p1 {
+				t.Errorf("ReachablePeers = %v, want [%s]", got, p1)
+			}
 		})
 	}
 }

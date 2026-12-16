@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -325,5 +326,54 @@ func TestEvalHonoursCancel(t *testing.T) {
 			t.Fatalf("fake records %+v, want one cancelled request", recs)
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// TestSourceRecordsHealth (#593 issue scope 1): a tick's calls feed the health window: a transport
+// error starts the streak, a 503's headers clear it, an answer keeps it clear, and a plan refusal
+// sends nothing and records nothing.
+func TestSourceRecordsHealth(t *testing.T) {
+	var n atomic.Int32
+	u := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+		switch n.Add(1) {
+		case 1:
+			hijack(w)
+		case 2:
+			reply(w, 503, `{"status":"error","errorType":"unavailable","error":"x"}`)
+		default:
+			reply(w, 200, emptyVector)
+		}
+	})
+	clk := newClock()
+	h := pdbsource.NewHealth(time.Minute, clk.Now)
+	src, _ := source(nil, func(o *pdbsource.Options) { o.Health = h })
+	r := ruleOf(t, spec("promql", "sum(rate(x[5m]))"), u.URL)
+	if _, err := src.Eval(ctxWithin(t, 5*time.Second), r, tick); err == nil {
+		t.Fatal("tick 1: no error from a closed connection")
+	}
+	if _, ok := h.FailingSince(); !ok {
+		t.Error("tick 1: a transport error did not start the streak")
+	}
+	if _, err := src.Eval(ctxWithin(t, 5*time.Second), r, tick); err == nil {
+		t.Fatal("tick 2: no error from a 503")
+	}
+	if _, ok := h.FailingSince(); ok {
+		t.Error("tick 2: a 503's headers did not clear the streak")
+	}
+	if _, err := src.Eval(ctxWithin(t, 5*time.Second), r, tick); err != nil {
+		t.Fatalf("tick 3: %v", err)
+	}
+	if _, ok := h.FailingSince(); ok {
+		t.Error("tick 3: the streak is set after an answer")
+	}
+	other := ruleOf(t, spec("promql", "sum(rate(x[5m]))"), u.URL)
+	other.Tenant.OrgID = otherOrg
+	before := len(u.requests())
+	var pe *pdbsource.PlanError
+	if _, err := src.Eval(ctxWithin(t, 5*time.Second), other, tick); !errors.As(err, &pe) {
+		t.Fatalf("plan refusal: %v, want *PlanError", err)
+	}
+	if _, ok := h.FailingSince(); ok || len(u.requests()) != before {
+		t.Error("a plan refusal sent a request or recorded an outcome")
 	}
 }

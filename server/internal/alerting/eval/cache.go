@@ -292,6 +292,13 @@ func ResolveBinding(slug *string, bindings []core.TenantBinding) (core.TenantBin
 	return core.TenantBinding{}, false
 }
 
+// Bindings is every binding of kind "pulsusdb" of every organisation with at least one rule in the
+// last published refresh (heartbeat-only organisations excluded), sorted by (OrgID, Slug): the
+// prober's set (#593). A copy.
+func (e *Evaluator) Bindings() []core.TenantBinding {
+	return nil
+}
+
 // snapshotRule returns the published rule id.
 func (e *Evaluator) snapshotRule(id uuid.UUID) (*Rule, bool) {
 	s := e.snap.Load()

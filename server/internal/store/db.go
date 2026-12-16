@@ -430,3 +430,10 @@ func (d *Db) LimitsStateNow(ctx context.Context) (string, error) {
 	}
 	return s, nil
 }
+
+// ReachablePeers lists the other members that may lead in this process's place (#593, ADR-0073
+// §8): a heartbeat within live, not wedged, and a PulsusDB answer within fresh by the Postgres
+// clock. It reads members only, which holds no organisation's data.
+func (d *Db) ReachablePeers(ctx context.Context, self uuid.UUID, live, fresh time.Duration) ([]uuid.UUID, error) {
+	return nil, nil
+}

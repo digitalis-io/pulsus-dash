@@ -215,6 +215,17 @@ func (l *Lease) Current() (core.Fence, bool) {
 	return l.cur.fence, true
 }
 
+// Yield asks the lease loop to end term f with reason yielded (#593, ADR-0073 §8).
+func (l *Lease) Yield(f core.Fence, still func() bool) bool {
+	return false
+}
+
+// Refused reports whether candidacy ended for the process lifetime (Refuse, or the session
+// refusal).
+func (l *Lease) Refused() bool {
+	return false
+}
+
 // Fenced reports that a write with f failed its guard. The term steps down with reason fenced
 // only if f is the current fence; an older term's fence is ignored.
 func (l *Lease) Fenced(f core.Fence) {

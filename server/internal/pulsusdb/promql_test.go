@@ -1,6 +1,8 @@
 package pulsusdb
 
 import (
+	"context"
+	"errors"
 	"io"
 	"net/http"
 	"testing"
@@ -42,4 +44,48 @@ func TestPromStepSeconds(t *testing.T) {
 			t.Errorf("step %d ms: upstream step %q, want %q", cs.ms, got, cs.want)
 		}
 	}
+}
+
+// stalledBody answers 200 with the JSON content type and the first bytes of a body, then stalls
+// until the request ends.
+func stalledBody(t *testing.T) *upstream {
+	return newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(200)
+		_, _ = io.WriteString(w, `{"status":"success","data":{`)
+		_ = http.NewResponseController(w).Flush()
+		<-r.Context().Done()
+	})
+}
+
+// checkBodyError wants kind with Status 200 and GotHeaders set.
+func checkBodyError(t *testing.T, name string, err error, kind ErrorKind) {
+	t.Helper()
+	var e *Error
+	if !errors.As(err, &e) || e.Kind != kind {
+		t.Errorf("%s: err %v, want %v", name, err, kind)
+		return
+	}
+	if e.Status != 200 || !e.GotHeaders || !e.Sent {
+		t.Errorf("%s: Status %d, Sent %v, GotHeaders %v; want 200, true, true", name, e.Status, e.Sent, e.GotHeaders)
+	}
+}
+
+// TestBodyErrorCarriesHeaders (#593 §4.1, review r2 #5): a 2xx whose body stalls or is malformed
+// fails with the headers' facts: Status 200 and GotHeaders, on every route the alerting source and
+// the prober use.
+func TestBodyErrorCarriesHeaders(t *testing.T) {
+	u := stalledBody(t)
+	c := New(Options{})
+	ctx := func() context.Context { return ctxWithin(t, 300*time.Millisecond) }
+	_, err := c.Query(ctx(), rcFor(testBinding(u.URL)), InstantQuery{Query: "up", At: time.UnixMilli(1767229200000)})
+	checkBodyError(t, "Query", err, KindTimeout)
+	_, err = c.QueryRange(ctx(), rcFor(testBinding(u.URL)), counterRange("up"))
+	checkBodyError(t, "QueryRange", err, KindTimeout)
+	_, err = c.RuntimeInfo(ctx(), rcFor(testBinding(u.URL)))
+	checkBodyError(t, "RuntimeInfo", err, KindTimeout)
+
+	bad := newUpstream(t, answer(200, `{"status":"success","data":[`))
+	_, err = c.RuntimeInfo(ctxWithin(t, 5*time.Second), rcFor(testBinding(bad.URL)))
+	checkBodyError(t, "RuntimeInfo, malformed", err, KindProtocol)
 }

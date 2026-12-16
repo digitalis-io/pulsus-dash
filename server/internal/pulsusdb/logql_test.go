@@ -577,3 +577,17 @@ func TestLogQuery(t *testing.T) {
 		t.Errorf("9 KiB query: %d requests, method %v; want one POST", len(reqs), reqs)
 	}
 }
+
+// TestBodyErrorCarriesHeadersLog is TestBodyErrorCarriesHeaders for the LogQL routes: an instant
+// log query and a log range query whose 200 body stalls.
+func TestBodyErrorCarriesHeadersLog(t *testing.T) {
+	u := stalledBody(t)
+	c := New(Options{})
+	_, err := c.LogQuery(ctxWithin(t, 300*time.Millisecond), rcFor(testBinding(u.URL)),
+		LogInstantQuery{Query: `count_over_time({a="b"}[1m])`, At: time.UnixMilli(1767229200000)})
+	checkBodyError(t, "LogQuery", err, KindTimeout)
+	g := Grid{Start: 1767225600000, End: 1767229200000, Step: 60_000}
+	_, err = c.LogQueryRange(ctxWithin(t, 300*time.Millisecond), rcFor(testBinding(u.URL)), LogRangeQuery{Query: `{a="b"}`, Grid: g,
+		Window: LogWindow{LoNs: g.Start * 1e6, HiNs: g.End * 1e6}, Limit: 10})
+	checkBodyError(t, "LogQueryRange", err, KindTimeout)
+}

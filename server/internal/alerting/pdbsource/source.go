@@ -46,6 +46,9 @@ type Options struct {
 	BurnBudgetBytes int64
 	BurnMaxSeries   int
 	Registerer      prometheus.Registerer
+	// Health receives every call's outcome (#593): headers at receipt, no response at the call's
+	// end. nil records nothing.
+	Health *Health
 }
 
 // Source answers rule ticks from PulsusDB. It is safe for concurrent use.

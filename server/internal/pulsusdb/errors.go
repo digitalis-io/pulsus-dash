@@ -71,6 +71,10 @@ type Error struct {
 	// Field and Reserved are set for KindVirtual only: the input that named a reserved selector
 	// ("query", "match/<i>" or "metric") and the reserved name.
 	Field, Reserved string
+	// Sent: an attempt of the call left the process. GotHeaders: any attempt received HTTP
+	// response headers, whatever the final error (#593). Both are false for a call refused before
+	// sending (scope, reserved selectors, kind, credentials, the tenant slot).
+	Sent, GotHeaders bool
 	// bodyCap marks errBodyCap (IsBodyCap).
 	bodyCap bool
 }

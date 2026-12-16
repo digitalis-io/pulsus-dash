@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"net/http"
 	"strconv"
 	"sync"
 	"testing"
@@ -16,10 +17,12 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval/evaltest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/pdbsource"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/rules"
 	rulespec "github.com/digitalis-io/pulsus-dash/server/internal/alerting/spec"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/lease"
+	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
@@ -174,6 +177,18 @@ type nodeOpts struct {
 	refresh      time.Duration
 	fenced       func(leader.FencedDB) leader.FencedDB
 	reader       func(eval.Reader) eval.Reader
+	// yield runs the production PulsusDB source with the partition yield (#593): its health window,
+	// the prober and the watcher, over transport. It replaces source and src.
+	yield *yieldOpts
+	// leaseStore wraps the lease's store (the tests count its calls).
+	leaseStore func(lease.Store) lease.Store
+}
+
+// yieldOpts are a node's PulsusDB partition yield (#593) at test timings.
+type yieldOpts struct {
+	transport                http.RoundTripper // both PulsusDB classes
+	window, probe, heartbeat time.Duration
+	params                   leader.YieldParams
 }
 
 // itestParams is a short lease: ttl 6 s, renew 1 s, poll 500 ms (a TTL at the 3 s deadline margin
@@ -190,6 +205,8 @@ type node struct {
 	self   core.Member
 	src    *evaltest.FakeSource
 	log    *logRec
+	health *pdbsource.Health // with nodeOpts.yield
+	prober *pdbsource.Prober // with nodeOpts.yield
 	cancel context.CancelFunc
 	done   chan struct{}
 	once   sync.Once
@@ -222,7 +239,18 @@ func (e *ienv) start(t *testing.T, o nodeOpts) *node {
 	n := &node{t: t, db: db, src: o.src, log: &logRec{}, done: make(chan struct{})}
 	logger := slog.New(n.log)
 	n.self = core.Member{Instance: uuid.New(), Name: "itest", Version: "test", Roles: []string{"all"}, StartedAt: time.Now()}
-	n.l = lease.New(lease.FromDB(db), core.JobAlertingLeader, n.self.Instance, o.params, lease.Options{Logger: logger})
+	ls := lease.FromDB(db)
+	if o.leaseStore != nil {
+		ls = o.leaseStore(ls)
+	}
+	n.l = lease.New(ls, core.JobAlertingLeader, n.self.Instance, o.params, lease.Options{Logger: logger})
+	var pdb *pulsusdb.Client
+	if o.yield != nil {
+		n.health = pdbsource.NewHealth(o.yield.window, time.Now)
+		pdb = pulsusdb.New(pulsusdb.Options{Transport: o.yield.transport, AlertingTransport: o.yield.transport})
+		source = pdbsource.New(pdbsource.Options{PulsusDB: pdb, Health: n.health, Logger: logger})
+		n.src = nil
+	}
 	n.ev = eval.New(eval.Options{DB: db, Source: source, Clock: e.clock.Now, Workers: o.workers, QueryTimeout: o.queryTimeout,
 		Refresh: o.refresh, Logger: logger,
 		OnCommit: func(c eval.CommitInfo) {
@@ -239,9 +267,23 @@ func (e *ienv) start(t *testing.T, o nodeOpts) *node {
 	if o.fenced != nil {
 		fenced = o.fenced(db)
 	}
-	n.cand = leader.New(leader.Deps{DB: db, Fenced: fenced, Lease: n.l, Org: e.org, Work: n.ev.Work, Self: n.self, Logger: logger})
+	deps := leader.Deps{DB: db, Fenced: fenced, Lease: n.l, Org: e.org, Work: n.ev.Work, Self: n.self, Logger: logger}
+	if o.yield != nil {
+		p, err := pdbsource.NewProber(pdbsource.ProberOptions{PulsusDB: pdb, Bindings: n.ev.Bindings, Health: n.health,
+			PGNow: n.l.Clock().Now, Every: o.yield.probe, Timeout: o.yield.probe * 4 / 5, Logger: logger})
+		if err != nil {
+			t.Fatal(err)
+		}
+		n.prober = p
+		deps.Partition, deps.PulsusDBStats = n.health, p.Stats
+		deps.Yield, deps.HeartbeatEvery = o.yield.params, o.yield.heartbeat
+	}
+	n.cand = leader.New(deps)
 	ctx, cancel := context.WithCancel(context.Background())
 	n.cancel = cancel
+	if n.prober != nil {
+		go n.prober.Run(ctx)
+	}
 	go n.ev.Run(ctx)
 	go func() { defer close(n.done); n.cand.Run(ctx) }()
 	t.Cleanup(n.stop)
