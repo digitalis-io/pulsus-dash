@@ -1,9 +1,11 @@
 package eval
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -21,12 +23,13 @@ const (
 	chunkRows  = 5000
 	// commitBudget: no chunk starts later than this into the pass.
 	commitBudget = 4 * time.Second
-	// heartbeatsPerRun and heartbeatBudget bound the heartbeat commits of one Work or Step: at
-	// most 32, none started 1 s after the first (code review r1 #1), so ordinary commits and the
-	// idle mark follow well inside the 10 s liveness window. The rest wait, in order, for the next
-	// Work or Step.
+	// heartbeatsPerRun and heartbeatBudget bound the heartbeat writes one Work or Step starts: at
+	// most 32, none 1 s after the first (code review r1 #1), so ordinary commits and the idle mark
+	// follow well inside the 10 s liveness window. The rest wait for the next Work or Step.
 	heartbeatsPerRun = 32
 	heartbeatBudget  = time.Second
+	// heartbeatMinParallel: heartbeat writes run max(Workers, heartbeatMinParallel) at once.
+	heartbeatMinParallel = 4
 )
 
 // commit writes the queued results. core.ErrFenced and leader.ErrNotLeader end the term and are
@@ -212,55 +215,119 @@ func (e *Evaluator) writeChunk(ctx context.Context, t *term, w writer, chunk []*
 	return nil
 }
 
-// commitHeartbeats takes the heartbeat results out of the queue, behind the ones an earlier Work or
-// Step left, and commits each in its own fenced Write: the organisation's heartbeat event (a
-// replay inserts nothing), stamped visible as the last statement (ADR-0076). At most
-// heartbeatsPerRun start, none after heartbeatBudget; the rest stay queued in order (#737 code
-// review r1 #1). core.ErrFenced and leader.ErrNotLeader end the term; any other error leaves the
-// tick due (lastDone unchanged) and retries it after 1 s; a commit moves lastDone.
+// commitHeartbeats writes the waiting heartbeat results (one per organisation, its newest tick),
+// the organisation written longest ago first, each in its own fenced Write: the organisation's heartbeat event (a replay
+// inserts nothing), stamped visible as the last statement (ADR-0076). Up to max(Workers, 4) run
+// at once; at most heartbeatsPerRun start, none after heartbeatBudget, and the rest wait for the
+// next Work or Step. A tick more than core.HeartbeatFresh old when its write would start is not
+// written (stale): the dispatcher would ignore it, and the organisation's next tick replaces it
+// (#737 code review r2 #1, T16-018). It waits for every write it started. core.ErrFenced and
+// leader.ErrNotLeader end the term; any other error leaves the tick due (lastDone unchanged) and
+// retries it after 1 s; a commit moves lastDone.
 func (e *Evaluator) commitHeartbeats(ctx context.Context, t *term, w writer) error {
-	keep := t.queue[:0]
-	var hbs []*result
-	for _, r := range t.hbQueue {
-		if rs := t.rules[r.j.rule.ID]; rs == nil || rs.gen != r.j.gen {
-			e.taken(t, r.j.rule.ID) // left the snapshot while it waited
+	hbs := make([]*result, 0, len(t.hbPending))
+	for id, r := range t.hbPending {
+		if rs := t.rules[id]; rs == nil || rs.gen != r.j.gen {
+			delete(t.hbPending, id)
+			e.taken(t, id) // left the snapshot while it waited
 			continue
 		}
 		hbs = append(hbs, r)
 	}
-	t.hbQueue = nil
-	for _, r := range t.queue {
-		if r.hb {
-			hbs = append(hbs, r)
-			continue
+	// The organisation written longest ago first (round-robin under a backlog), then the oldest tick.
+	slices.SortFunc(hbs, func(a, b *result) int {
+		if c := t.rules[a.j.rule.ID].lastDone.Compare(t.rules[b.j.rule.ID].lastDone); c != 0 {
+			return c
 		}
-		keep = append(keep, r)
+		if c := a.j.tick.Compare(b.j.tick); c != 0 {
+			return c
+		}
+		return bytes.Compare(a.j.rule.ID[:], b.j.rule.ID[:])
+	})
+	type outcome struct {
+		r   *result
+		err error
+		dur time.Duration
 	}
-	t.queue = keep
+	var (
+		mu   sync.Mutex
+		outs []outcome
+		wg   sync.WaitGroup
+	)
+	wctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	slots := make(chan struct{}, max(e.o.Workers, heartbeatMinParallel))
 	begin := time.Now()
-	for i, r := range hbs {
-		if i >= heartbeatsPerRun || (i > 0 && time.Since(begin) >= heartbeatBudget) {
-			t.hbQueue = append(t.hbQueue, hbs[i:]...)
+	started := 0
+starting:
+	for _, r := range hbs {
+		if started >= heartbeatsPerRun {
+			break
+		}
+		select {
+		case slots <- struct{}{}:
+		default:
+			left := heartbeatBudget - time.Since(begin)
+			if left <= 0 {
+				break starting
+			}
+			timer := time.NewTimer(left)
+			select {
+			case slots <- struct{}{}:
+				timer.Stop()
+			case <-timer.C:
+				break starting
+			case <-wctx.Done():
+				timer.Stop()
+				break starting
+			}
+		}
+		if started > 0 && time.Since(begin) >= heartbeatBudget {
+			<-slots
 			break
 		}
 		id := r.j.rule.ID
-		txStart := time.Now()
-		err := w.Write(ctx, r.j.rule.Org, func(ctx context.Context, tx evalTx) error {
-			evID, ok, err := tx.InsertHeartbeatEvent(ctx, core.HeartbeatEvent{Tick: r.j.tick, Fencing: t.fence.Token})
-			if err != nil || !ok {
-				return err
+		if e.o.Clock().Sub(r.j.tick) > core.HeartbeatFresh {
+			<-slots
+			delete(t.hbPending, id)
+			e.o.Metrics.heartbeatTick("stale")
+			e.taken(t, id)
+			continue
+		}
+		delete(t.hbPending, id)
+		started++
+		wg.Go(func() {
+			defer func() { <-slots }()
+			txStart := time.Now()
+			err := w.Write(wctx, r.j.rule.Org, func(ctx context.Context, tx evalTx) error {
+				evID, ok, err := tx.InsertHeartbeatEvent(ctx, core.HeartbeatEvent{Tick: r.j.tick, Fencing: t.fence.Token})
+				if err != nil || !ok {
+					return err
+				}
+				return tx.StampEventsVisible(ctx, []int64{evID})
+			})
+			if errors.Is(err, core.ErrFenced) || errors.Is(err, leader.ErrNotLeader) {
+				cancel() // the term ended: the other writes stop too
 			}
-			return tx.StampEventsVisible(ctx, []int64{evID})
+			mu.Lock()
+			outs = append(outs, outcome{r: r, err: err, dur: time.Since(txStart)})
+			mu.Unlock()
 		})
-		txDur := time.Since(txStart)
+	}
+	wg.Wait()
+	var end error
+	for _, o := range outs {
+		r, err := o.r, o.err
+		id := r.j.rule.ID
 		switch {
 		case err == nil:
-		case errors.Is(err, core.ErrFenced), errors.Is(err, leader.ErrNotLeader), ctx.Err() != nil:
+		case errors.Is(err, core.ErrFenced), errors.Is(err, leader.ErrNotLeader), ctx.Err() != nil, wctx.Err() != nil:
 			e.o.Metrics.heartbeatTick("fenced")
-			for _, rest := range hbs[i:] {
-				e.taken(t, rest.j.rule.ID)
+			e.taken(t, id)
+			if end == nil || errors.Is(err, core.ErrFenced) || errors.Is(err, leader.ErrNotLeader) {
+				end = err
 			}
-			return err
+			continue
 		default:
 			e.o.Metrics.heartbeatTick("failed")
 			e.log.Warn("alerting_heartbeat_commit_failed", "org", r.j.rule.Org.String(), "tick", r.j.tick.UnixMilli(), "error", err.Error())
@@ -276,8 +343,15 @@ func (e *Evaluator) commitHeartbeats(ctx context.Context, t *term, w writer) err
 		}
 		e.taken(t, id)
 		if e.o.OnCommit != nil {
-			e.o.OnCommit(CommitInfo{Rule: id, Tick: r.j.tick, Started: r.started, Committed: e.o.Clock(), TxDur: txDur})
+			e.o.OnCommit(CommitInfo{Rule: id, Tick: r.j.tick, Started: r.started, Committed: e.o.Clock(), TxDur: o.dur})
 		}
+	}
+	if end != nil {
+		for id := range t.hbPending {
+			e.taken(t, id)
+		}
+		clear(t.hbPending)
+		return end
 	}
 	e.o.Metrics.heartbeatAges(t, e.o.Clock())
 	return nil

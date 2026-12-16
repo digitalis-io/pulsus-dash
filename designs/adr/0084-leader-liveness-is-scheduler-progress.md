@@ -46,10 +46,13 @@ let a leader whose evaluator never commits keep the lease as long as its grouper
    (#694): drain, commit, reloads, dispatch, idle. Between two marks there is at most one other step
    plus the evaluator's own work before its first ordinary commit: the grouper's 300 ms budget plus
    one visit waited for at most 2.1 s, the dispatcher's 1.5 s plus a 2 s transaction, the heartbeat's
-   2 s transaction, or the sweep's 2.5 s. Heartbeat commits, which never mark, are bounded per
-   Work or Step (at most 32, none started 1 s after the first; the rest wait in order for the next
-   call), so they add at most one 2 s transaction beyond that second. The worst gap, about 8 s,
-   stays under 10 s.
+   2 s transaction, or the sweep's 2.5 s. Heartbeat writes, which never mark, are bounded per
+   Work or Step: up to max(workers, 4) at once, at most 32 started and none 1 s after the first;
+   the rest wait for the next call. So they add at most one 2 s transaction beyond that second.
+   The worst gap, about 8 s, stays under 10 s. Each organisation keeps at most one waiting
+   heartbeat (its newest tick), and a tick more than 40 s old when its write would start is
+   dropped, never written: fresh heartbeats (T16-018) hold while organisations × heartbeat
+   transaction latency ÷ max(workers, 4) stays under 30 s.
 5. **Due ticks in flight count as idle**, as ADR-0073 §2 says ("not every query finished"): slow
    healthy queries keep the lease. A call that never returns makes its rule fall an interval
    behind, which fails idle within one interval; the wedge rule (ADR-0073 §8) and the pipeline

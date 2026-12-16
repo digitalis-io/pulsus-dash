@@ -582,7 +582,7 @@ The delivery engine and the dispatcher register these while delivery is enabled.
 
 | Metric | Type and labels | Meaning |
 |---|---|---|
-| `dash_alerting_heartbeat_ticks_total` | counter; `outcome` (`committed`, `failed`, `fenced`) | heartbeat ticks on the leader; a failed one is retried after 1 s |
+| `dash_alerting_heartbeat_ticks_total` | counter; `outcome` (`committed`, `failed`, `fenced`, `superseded`, `stale`) | heartbeat ticks on the leader; a failed one is retried after 1 s; `superseded` and `stale` ticks were not written (replaced by a newer tick, or older than 40 s): growing, they mean heartbeat writes fall behind (organisations × transaction latency ÷ max(workers, 4) ≥ 30 s) |
 | `dash_alerting_heartbeat_enqueued_total` | counter; `outcome` (`enqueued`, `ahead`, `stale`, `restarted`, `no_destination`) | the dispatcher's schedule steps: jobs enqueued, nothing new needed, a tick too old to schedule, the schedule begun again, no enabled heartbeat integration |
 | `dash_alerting_heartbeat_age_seconds` | gauge | on the leader, the largest time since an organisation's last committed tick (0 elsewhere) |
 | `dash_alerting_heartbeat_deployment` | gauge; `state` (`unconfigured`, `pending`, `conflict`, `provisioned`) | on the leader, 1 on the deployment heartbeat's last reported state |

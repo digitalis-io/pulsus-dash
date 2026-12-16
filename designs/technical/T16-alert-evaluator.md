@@ -302,8 +302,8 @@ not progress. No mark for 10 s withholds the renewal; the term ends ≤ 22 s aft
 `leader.Sequence` returns `ErrNoProgress` joined with the other steps' errors when any step made
 none. The leader's pass is `Work, grouper, Step, dispatcher, Step, heartbeat, Step, sweep`: `Step`
 is a pass without the frontier's publish (drain, commit, reloads, dispatch, idle), so marks stay
-under about 8 s apart; a Work or Step starts at most 32 heartbeat commits, none 1 s after the
-first, the rest kept in order for the next. The evaluator queues up to 32 × workers ticks per term (2,048 at 64), oldest
+under about 8 s apart; a Work or Step starts at most 32 heartbeat writes (T16-018's capacity
+below), none 1 s after the first, the rest kept for the next. The evaluator queues up to 32 × workers ticks per term (2,048 at 64), oldest
 first; the workers run them between passes (1,280 ticks/s at 64 workers and 50 ms queries, against
 333 needed at 20k rules per minute). A job carries its term's token; a queued tick whose interval
 has passed when a worker takes it, or after its pause read, is **superseded**: dropped unqueried,
@@ -1675,6 +1675,14 @@ and pause; a delivery worker MUST never start a heartbeat send at or after its t
 jobs, strict expiry). There MUST be no side channel that pings the receiver directly, so stopping
 the evaluator, the router, the workers or Postgres stops the heartbeat. Two arrivals are at most
 60 s apart; the receiver's period SHOULD be 60 s and its grace 2 minutes.
+
+*Capacity (#737, [ADR-0084](../adr/0084-leader-liveness-is-scheduler-progress.md)):* each
+organisation has at most one heartbeat result waiting, its newest tick (an older one not yet
+written is superseded); a waiting tick more than 40 s old when its write would start is dropped
+(stale), never written; up to max(workers, 4) heartbeat writes run at once, the organisation
+written longest ago first, at most 32 started per Work or Step and none 1 s after the first. Fresh
+heartbeats therefore hold while organisations × heartbeat transaction latency ÷ max(workers, 4)
+stays under 30 s.
 
 - **Interactive updates**: integrations with `update_in_place` (Slack `chat.update`, Teams card
   update, PagerDuty dedup key) edit the same message as the incident evolves (acked, origin found,

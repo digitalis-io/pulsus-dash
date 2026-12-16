@@ -83,11 +83,22 @@ point: id `HeartbeatRuleID(org)`, never stored; interval 30 s; offset `Heartbeat
 is never dirty (it has no state), so a new term ticks it at once. Its job runs no pause read and no
 query, and its result leaves the commit queue before the chunks: each heartbeat tick commits in its
 own fenced transaction, `InsertHeartbeatEvent` then `StampEventsVisible`, with no
-`WriteEvalBatch`. One `Work` or `Step` starts at most 32 heartbeat commits, none 1 s after its
-first (#737): the rest wait, in order, for the next `Work` or `Step`, so ordinary commits and the
-idle mark are never held back past the liveness window. `ErrFenced` and `ErrNotLeader` end the term; any other error retries the same
-tick after 1 s; only a commit moves its last tick. Metrics:
-`dash_alerting_heartbeat_ticks_total{outcome}` and `dash_alerting_heartbeat_age_seconds`
+`WriteEvalBatch`. Under a backlog (#737):
+
+- Each organisation has at most one heartbeat waiting, its newest tick: a newer tick replaces an
+  older one not yet written (`outcome="superseded"`).
+- A waiting tick more than 40 s old when its write would start is not written (`outcome="stale"`):
+  the dispatcher ignores a tick older than 40 s (T16-018), and the next tick replaces it.
+- Up to max(`Workers`, 4) heartbeat writes run at once, the organisation written longest ago first.
+  One `Work` or `Step` starts at most 32, none 1 s after its first, and waits for them before the
+  ordinary commits; the rest wait for the next `Work` or `Step`. So ordinary commits and the idle
+  mark are never held back past the liveness window.
+
+Heartbeats stay fresh while organisations × heartbeat transaction latency ÷ max(`Workers`, 4)
+stays under 30 s (for example 1,000 organisations at 100 ms on 64 workers: about 1.6 s). `ErrFenced` and `ErrNotLeader` end the term (the other writes are
+cancelled); any other error retries the same tick after 1 s; only a commit moves its last tick.
+Metrics: `dash_alerting_heartbeat_ticks_total{outcome}` (`committed`, `failed`, `fenced`,
+`superseded`, `stale`) and `dash_alerting_heartbeat_age_seconds`
 ([heartbeat](alert-heartbeat.md)).
 
 ## Ticks

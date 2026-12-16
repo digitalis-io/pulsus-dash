@@ -228,8 +228,9 @@ type term struct {
 	rules map[uuid.UUID]*ruleState
 	gens  map[uuid.UUID]uint64
 	queue []*result
-	// hbQueue are the heartbeat results a Work or Step left for the next (in order, #737).
-	hbQueue []*result
+	// hbPending is each heartbeat rule's result waiting to be written: at most one per
+	// organisation, its newest tick (#737 code review r2 #1).
+	hbPending map[uuid.UUID]*result
 
 	reloadQ    chan reloadReq
 	reloadDone chan reloadRes
@@ -392,7 +393,8 @@ func (e *Evaluator) newTerm(ctx context.Context, f core.Fence) *term {
 	t := &term{fence: f, ctx: tctx, cancel: cancel, jobs: make(chan *job, bound), done: make(chan *result, bound),
 		loadCh: make(chan loaded, 1), gens: map[uuid.UUID]uint64{}, rules: map[uuid.UUID]*ruleState{},
 		reloadQ: make(chan reloadReq, 256), reloadDone: make(chan reloadRes, 256),
-		inflight: map[uuid.UUID]time.Time{}, wrote: map[core.OrgID]bool{}, floor: map[core.OrgID]time.Time{}}
+		inflight: map[uuid.UUID]time.Time{}, wrote: map[core.OrgID]bool{}, floor: map[core.OrgID]time.Time{},
+		hbPending: map[uuid.UUID]*result{}}
 	for range e.o.Workers {
 		t.wg.Add(1)
 		go e.worker(t)
@@ -409,7 +411,7 @@ func (e *Evaluator) newTerm(ctx context.Context, f core.Fence) *term {
 func (e *Evaluator) stopTerm(t *term) {
 	e.dropTerm(t)
 	e.o.Metrics.heartbeatAge(0)
-	t.queue, t.hbQueue = nil, nil
+	t.queue, t.hbPending = nil, nil
 	go func() {
 		t.wg.Wait()
 		for {
@@ -808,7 +810,8 @@ func (e *Evaluator) applyReload(t *term, rr reloadRes, now time.Time) {
 // Workers out per term (#737): the workers run them between passes, and the ones over the bound
 // wait for a later pass. A rule whose previous job of this term is still out is not dispatched;
 // its ticks become missed with reason queryRunning. A heartbeat tick runs no query (#645 §4.1):
-// its result is queued for the next commit at once, never behind a query.
+// its result waits for the next commit at once, never behind a query, and replaces the
+// organisation's older one still waiting (superseded, #737 code review r2 #1).
 func (e *Evaluator) dispatch(t *term, snap *snapshot, now time.Time) {
 	if snap == nil {
 		return
@@ -822,6 +825,10 @@ func (e *Evaluator) dispatch(t *term, snap *snapshot, now time.Time) {
 		}
 		tick, missed := e.dueOf(t, r, rs, now)
 		if tick.IsZero() {
+			continue
+		}
+		if r.Heartbeat {
+			e.queueHeartbeat(t, r, rs, tick, now)
 			continue
 		}
 		if e.isRunning(tok, r.ID) {
@@ -839,12 +846,6 @@ func (e *Evaluator) dispatch(t *term, snap *snapshot, now time.Time) {
 	slices.SortStableFunc(due, func(a, b *job) int { return cmp.Compare(a.tick.UnixMilli(), b.tick.UnixMilli()) })
 	bound := queuePerWorker * e.o.Workers
 	for _, j := range due {
-		if j.rule.Heartbeat {
-			e.setRunning(tok, j.rule.ID)
-			t.inflight[j.rule.ID] = j.tick
-			t.queue = append(t.queue, &result{j: j, started: now, hb: true})
-			continue
-		}
 		if t.busy >= bound {
 			continue
 		}
@@ -853,6 +854,22 @@ func (e *Evaluator) dispatch(t *term, snap *snapshot, now time.Time) {
 		t.busy++
 		t.jobs <- j
 	}
+}
+
+// queueHeartbeat queues a heartbeat rule's due tick for the next commit: a pending result of an
+// older tick is replaced (counted superseded), one of the same tick kept.
+func (e *Evaluator) queueHeartbeat(t *term, r *Rule, rs *ruleState, tick, now time.Time) {
+	j := &job{token: t.fence.Token, rule: r, gen: rs.gen, tick: tick, insts: rs.insts}
+	if p := t.hbPending[r.ID]; p != nil {
+		if !tick.After(p.j.tick) {
+			return
+		}
+		e.o.Metrics.heartbeatTick("superseded")
+	} else {
+		e.setRunning(t.fence.Token, r.ID)
+	}
+	t.inflight[r.ID] = tick
+	t.hbPending[r.ID] = &result{j: j, started: now, hb: true}
 }
 
 // dueOf is the rule's due tick at now: dueTick, no tick below the organisation's floor (#694; the
