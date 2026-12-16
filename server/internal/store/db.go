@@ -435,5 +435,14 @@ func (d *Db) LimitsStateNow(ctx context.Context) (string, error) {
 // §8): a heartbeat within live, not wedged, and a PulsusDB answer within fresh by the Postgres
 // clock. It reads members only, which holds no organisation's data.
 func (d *Db) ReachablePeers(ctx context.Context, self uuid.UUID, live, fresh time.Duration) ([]uuid.UUID, error) {
-	return nil, nil
+	rows, err := dbgen.New(d.pool).ReachablePeers(ctx, dbgen.ReachablePeersParams{Self: pgUUID(self), LiveMs: live.Milliseconds(),
+		FreshMs: fresh.Milliseconds()})
+	if err != nil {
+		return nil, scrub(fmt.Errorf("store: reachable peers: %w", err), d.password)
+	}
+	out := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, uuid.UUID(r.Bytes))
+	}
+	return out, nil
 }

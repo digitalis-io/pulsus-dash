@@ -68,6 +68,48 @@ func (q *Queries) PruneMembers(ctx context.Context) error {
 	return err
 }
 
+const reachablePeers = `-- name: ReachablePeers :many
+SELECT instance FROM members
+ WHERE instance <> $1
+   AND heartbeat > now() - $2::bigint * interval '1 millisecond'
+   AND coalesce(stats->>'querySourceWedged', 'false') <> 'true'
+   AND CASE WHEN jsonb_typeof(stats #> '{pulsusdb,okAtMs}') = 'number'
+            THEN (stats #>> '{pulsusdb,okAtMs}')::numeric >= extract(epoch FROM now()) * 1000 - $3::bigint
+            ELSE false END
+ ORDER BY instance
+`
+
+type ReachablePeersParams struct {
+	Self    pgtype.UUID
+	LiveMs  int64
+	FreshMs int64
+}
+
+// ReachablePeers lists the other members a partitioned leader may yield to (#593, ADR-0073 §8): a
+// heartbeat within live_ms, not wedged, and a numeric pulsusdb.okAtMs (Unix ms, Postgres time)
+// within fresh_ms of now(). members holds no organisation's data (as StatusMembers). The CASE
+// keeps the cast from a non-numeric okAtMs: AND does not short-circuit. The parameters are
+// sqlc.arg: after a minus, @name would read as the prefix operator @.
+func (q *Queries) ReachablePeers(ctx context.Context, arg ReachablePeersParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, reachablePeers, arg.Self, arg.LiveMs, arg.FreshMs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var instance pgtype.UUID
+		if err := rows.Scan(&instance); err != nil {
+			return nil, err
+		}
+		items = append(items, instance)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const releaseLease = `-- name: ReleaseLease :execrows
 UPDATE job_leases SET expires_at = '-infinity', vacant_since = now() WHERE job_key = $1 AND holder = $2 AND expires_at > now()
 `

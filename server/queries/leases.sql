@@ -41,6 +41,21 @@ INSERT INTO members (instance, name, roles, version, started_at, heartbeat, stat
 VALUES (@instance, @name, @roles, @version, @started_at, now(), sqlc.narg(stats)::jsonb, @capabilities::text[])
 ON CONFLICT (instance) DO UPDATE SET heartbeat = now(), stats = EXCLUDED.stats, capabilities = EXCLUDED.capabilities;
 
+-- ReachablePeers lists the other members a partitioned leader may yield to (#593, ADR-0073 §8): a
+-- heartbeat within live_ms, not wedged, and a numeric pulsusdb.okAtMs (Unix ms, Postgres time)
+-- within fresh_ms of now(). members holds no organisation's data (as StatusMembers). The CASE
+-- keeps the cast from a non-numeric okAtMs: AND does not short-circuit. The parameters are
+-- sqlc.arg: after a minus, @name would read as the prefix operator @.
+-- name: ReachablePeers :many
+SELECT instance FROM members
+ WHERE instance <> sqlc.arg(self)
+   AND heartbeat > now() - sqlc.arg(live_ms)::bigint * interval '1 millisecond'
+   AND coalesce(stats->>'querySourceWedged', 'false') <> 'true'
+   AND CASE WHEN jsonb_typeof(stats #> '{pulsusdb,okAtMs}') = 'number'
+            THEN (stats #>> '{pulsusdb,okAtMs}')::numeric >= extract(epoch FROM now()) * 1000 - sqlc.arg(fresh_ms)::bigint
+            ELSE false END
+ ORDER BY instance;
+
 -- name: PruneMembers :exec
 DELETE FROM members WHERE heartbeat < now() - interval '1 hour';
 
