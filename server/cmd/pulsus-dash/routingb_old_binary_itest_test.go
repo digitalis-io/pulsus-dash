@@ -157,14 +157,23 @@ func TestChunkedSwitchOldLeaderOldBinary(t *testing.T) {
 				SELECT a.org_id, a.id, a.uid, a.title, coalesce(v.spec->>'severity', ''), a.deleted_at FROM alert_rules a
 				JOIN alert_rule_versions v ON v.org_id = a.org_id AND v.rule_id = a.id AND v.version = a.head_version WHERE a.org_id = $1`, uuid.UUID(p.org))
 			p.emitEvent(t, r, 200)
-			before := p.state(t)
+			// The dispatcher's tables only: the previous release's evaluator may append outbox events.
+			dispatcherState := func() string {
+				st := p.state(t)
+				return st[:strings.LastIndex(st, "|")]
+			}
+			before := dispatcherState()
+			pending := func() int64 {
+				return storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM alert_events WHERE org_id = $1 AND rule_id = $2 AND labels_hash = $3 AND consumed_at IS NULL",
+					uuid.UUID(p.org), r, []byte{0, 0, 0, 0, 0, 0, 0, 200})
+			}
 			old := startOldLeader(t, bin, p.db, p.org.String(), p.kek)
 			waitCond(t, 60*time.Second, "the previous release's refusal", func() bool {
 				return strings.Contains(old.out.String(), "chunked policy switch")
 			})
 			time.Sleep(5 * time.Second)
-			if after := p.state(t); after != before {
-				t.Fatalf("the previous release changed the organisation mid-cut:\n%s\n%s", before, after)
+			if after := dispatcherState(); after != before || pending() != 1 {
+				t.Fatalf("the previous release changed the organisation mid-cut (event pending %d):\n%s\n%s", pending(), before, after)
 			}
 			old.stop()
 			cur = p.startLeader(t)
@@ -175,9 +184,7 @@ func TestChunkedSwitchOldLeaderOldBinary(t *testing.T) {
 			if n := storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM dispatch_state WHERE org_id = $1 AND cut_target IS NULL", uuid.UUID(p.org)); n != 1 {
 				t.Errorf("the cut row is still set")
 			}
-			waitCond(t, 30*time.Second, "the event's fold", func() bool {
-				return storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM alert_events WHERE org_id = $1 AND consumed_at IS NULL AND kind = 'transition'", uuid.UUID(p.org)) == 0
-			})
+			waitCond(t, 30*time.Second, "the event's fold", func() bool { return pending() == 0 })
 		})
 	}
 }
