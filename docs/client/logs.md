@@ -242,7 +242,7 @@ of Filter lines; the rows around it are **context** rows.
 | Count | the filter's count stays the hits ("4 of 10"); `aria-setsize` counts the shown rows |
 | Dedupe | runs after context: two rows fold only with the same role (both hits or both context) and no gap between them. Fixture K, `12ms`, Context 2 and Exact: 0×2 (hit), 2, 3, 6, 7, 8×2 (hit), 6 rows |
 | Menu | the Display menu's **Context lines** section (a labelled group of `menuitemradio`s: None, 2, 5, 10) after Dedupe. While the filter is empty its items are disabled; the section's title shows the note "Filter lines first" and each item has it as its description (`aria-describedby`). Picking one fades the derived list as any stage change does |
-| State | `LogStream`'s own (`useState`, default None): kept across runs of the list, not in the URL and not saved. Clearing the filter (the clear button, Esc in the field, or deleting the text) sets it back to None, and the unfiltered list shows at the same top row (#288) |
+| State | `LogStream`'s own (`useState`, default None, or the optional `initialFilter` prop's `context` when its `text` is not empty: the log harness's golden page only, #729): kept across runs of the list, not in the URL and not saved. Clearing the filter (the clear button, Esc in the field, or deleting the text) sets it back to None, and the unfiltered list shows at the same top row (#288) |
 
 ### Minimap and error navigation (#368)
 
@@ -313,11 +313,13 @@ same data, `limit` and direction (whole groups, a split group continued by `(ts,
 nanosecond past a group), without JSON; the shared fixture `wire/fixtures/json/logql-paging.json`
 is passed by both (`unit:log-synth`, `TestPagingFixture`). A test sets
 `window.__logStreamBenchConfig` (`total`, `prefillTo`, `capEntries`, `latencyMs`, `view`, `wrap`,
-`lineLength`, `wrapEstimate`, `page`, `errors`, `minimap`, `prettify`, `repeat`, `dedupe`) before
-the page loads; `page: 'log-json'` (#369) generates JSON, logfmt and plain lines in turn
+`lineLength`, `wrapEstimate`, `page`, `errors`, `minimap`, `prettify`, `repeat`, `dedupe`,
+`filter`, `context`) before the page loads; `page: 'log-json'` (#369) generates JSON, logfmt and plain lines in turn
 (`src/dev/logJsonLines.ts`) in place of the padded synth lines; `page: 'log-dedupe'` (#372) runs of
 equal lines of several levels (`src/dev/logDedupeLines.ts`, a 26-entry cycle); `repeat: n` (#372)
-repeats each synth line and its level n times; `dedupe` starts with that mode; `prettify: true`
+repeats each synth line and its level n times; `dedupe` starts with that mode; `filter` and
+`context` (#729) start with that Filter lines text and Context lines (`LogStream`'s
+`initialFilter`; Context needs text, and both stay the list's own state afterwards); `prettify: true`
 (#370) starts with Prettify JSON on; `minimap: false` starts without the minimap column (E5b keeps the line width it
 was written for); `errors` sets the levels: `synth` (default, entry `i` has level `i % 7`), `band`
 (errors every second entry in 700 000–720 000 and at 25 000 + k × 50 000, info otherwise) or
@@ -368,7 +370,11 @@ page sets `data-prefilled="true"` and exposes `window.__logStreamBench` (`scroll
   page `log-minimap` (`?page=log-minimap`: banded errors, the box mid-way) in the same three
   (`log-minimap-<theme>.png`), and (#370) `log-json` with Prettify JSON on and the first row open
   (`log-json-pretty-<theme>.png`), and (#372) `log-dedupe` under Exact, the derived list with its
-  `×n` badges (`log-dedupe-<theme>.png`).
+  `×n` badges (`log-dedupe-<theme>.png`), and (#729) `log-context`: the page `log-dedupe` with
+  Filter lines `declined` and Context 2 (config `filter`, `context`), the derived list with the
+  hits 4–5 and 30–31 and their accent bars, the muted context rows around them and the 29 px gap
+  rows at 2 ("2 lines skipped") and 28 ("20 lines skipped") with their hairline rules
+  (`log-context-<theme>.png`; T26-023, T26-024).
 - `e2e:log-context` (`e2e/log-context.spec.ts`, Chromium): a board Logs panel over the fake's 40
   lines (`e2e/transcripts/logs-context-1h.json`, `{app="context"}`, hits at ordinals 3, 20, 25 and
   37). The Context items are disabled until the filter has text; Filter lines `timeout` with
@@ -376,7 +382,8 @@ page sets `data-prefilled="true"` and exposes `window.__logStreamBench` (`scroll
   lines skipped") and 32 ("1 line skipped"), context rows muted and the count "4 of 40"; Esc in the
   field clears the filter and the context. `unit:log-context` (`context.test.ts`) covers the runs,
   merging, clipping, gaps, hits and dedupe over them; `unit:log-stream-dedupe`
-  (`LogStream.dedupe.test.tsx`) the menu section, the marks, the 29 px gap and clearing.
+  (`LogStream.dedupe.test.tsx`) the menu section, the marks, the 29 px gap, clearing and (#729)
+  `initialFilter`.
 - `e2e:log-dedupe` (`e2e/log-dedupe.spec.ts`, every browser): 10⁶ held lines, each repeated four
   times; Display › Dedupe › Signature from the keyboard scans, then shows "750,000
   duplicate lines hidden" and the cap note at 100 000 rows, announces "250,000 rows for 1,000,000
