@@ -64,10 +64,10 @@ func startOld(t *testing.T, bin string, db *storetest.TestDB) string {
 	return startOldWith(t, bin, db, "")
 }
 
-// startOldWith is startOld with extra YAML. The previous release is given no variable it does
-// not know (alerting.delivery.enabled came with #617). Its admin listener (#631) is off: the
-// default port may be taken on the host, and a previous release without the key is before this
-// gate's merge base.
+// startOldWith is startOld with extra YAML. Its admin listener (#631) is off: the default port
+// may be taken on the host, and a previous release without the key is before this gate's merge
+// base. Delivery is off as for this release (alerting.delivery.enabled came with #617, also before
+// the merge base): with it on, a previous release since #622 refuses to start without a KEK.
 func startOldWith(t *testing.T, bin string, db *storetest.TestDB, extra string) string {
 	t.Helper()
 	return startOldServerWith(t, bin, db, "  admin_listen: \"\"\n", extra)
@@ -88,7 +88,7 @@ func startOldServerWith(t *testing.T, bin string, db *storetest.TestDB, server, 
 	cfg, env := dbConfig(t, db, seedYAML+"server:\n  listen: "+addr+"\n"+server+extra)
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, bin, "serve", "--api-only", "--config", cfg) //nolint:gosec // the test's own build of the previous release
-	cmd.Env = slices.DeleteFunc(env, func(v string) bool { return v == deliveryOff || v == adminOff })
+	cmd.Env = slices.DeleteFunc(env, func(v string) bool { return v == adminOff })
 	var out lockedBuffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Start(); err != nil {
