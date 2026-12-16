@@ -136,6 +136,11 @@ var fixtures = map[string]rlsFixture{
 	// The stage-1 origin results (#693).
 	"incident_origin_results": {"org_id", `INSERT INTO incident_origin_results (org_id, incident_id, unit, explained)
 		SELECT $1, i.id, $3::text, '{}' FROM incidents i WHERE i.org_id = $1 AND $2::uuid IS NOT NULL`},
+	// Routing part B (#635): rule routes, inhibition sources and a chunked cut's rule heads.
+	"rule_routes": {"org_id", "INSERT INTO rule_routes (org_id, rule_id, route_id, seen_at) VALUES ($1, $2, $3, now())"},
+	"inhibit_sources": {"org_id", `INSERT INTO inhibit_sources (org_id, alert_key, starts_at, effective_from, rule_id, state, labels)
+		SELECT $1, sha256($2::uuid::text::bytea)::bytea || '\x0000000000000000'::bytea, now(), now(), $2, 'firing', jsonb_build_object('l', $3::text)`},
+	"cut_rule_heads": {"org_id", "INSERT INTO cut_rule_heads (org_id, rule_id, uid, title, severity) VALUES ($1, $2, $3, $3, '')"},
 	// The stage-1 run records (#706).
 	"incident_origin_runs": {"org_id", `INSERT INTO incident_origin_runs (org_id, incident_id, inputs_hash, engine_version, degraded, unit, fencing)
 		SELECT $1, i.id, sha256(convert_to($2::uuid::text, 'UTF8')), 's1-v2', true, $3::text, 1 FROM incidents i WHERE i.org_id = $1`},
@@ -146,6 +151,7 @@ var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "boar
 	"alert_rule_idempotency", "alert_rule_batch_idempotency", "alert_instances", "alert_transitions", "alert_transition_carries", "alert_replay_coverage",
 	"alert_replay_hours", "alert_rule_deletions", "alert_events", "rule_eval_stats", "data_keys", "secrets", "contact_points", "delivery_jobs",
 	"notification_deliveries", "redaction_policies", "notify_route_state", "dispatch_state", "notify_groups", "notify_alerts", "nflog_lineages", "nflog", "rule_pause_spans",
+	"rule_routes", "inhibit_sources", "cut_rule_heads",
 	"notification_job_log", "alert_notifications",
 	"pipeline_alerts", "pipeline_notify_state", "pipeline_lanes", "pipeline_member_sent", "pipeline_integration_health", "pipeline_integration_outcomes",
 	"heartbeat_state", "deployment_heartbeat", "notification_policies", "notify_rate_buckets", "notify_integration_hosts", "notify_digests", "notify_digest_members",

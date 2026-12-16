@@ -444,8 +444,9 @@ func TestContactPointDefaultUnique(t *testing.T) {
 			if code, reason := errorOf(r); r.status != http.StatusConflict || code != "conflict" || reason != "default_taken" || r.body["current"] != nil {
 				t.Errorf("second default: %d %s", r.status, r.raw)
 			}
-			if d := e.do(t, http.MethodDelete, cpRoute+"/a", "", "If-Match", `"1"`); d.status != http.StatusNoContent {
-				t.Fatalf("delete a: %d", d.status)
+			// The default contact point is used by the built-in root (#635): its delete is confirmed.
+			if d := e.deleteConfirmed(t, "a", `"1"`); d.status != http.StatusNoContent {
+				t.Fatalf("delete a: %d %s", d.status, d.raw)
 			}
 			secretsBefore := e.count(t, "SELECT count(*) FROM secrets")
 			urls := []string{"https://hook.example.test/concurrent-c-0123456789", "https://hook.example.test/concurrent-d-0123456789"}
@@ -916,7 +917,8 @@ func TestContactPointInUse(t *testing.T) {
 			inUse := func(what string) {
 				t.Helper()
 				etag := e.do(t, http.MethodGet, cpRoute+"/x", "").header.Get("ETag")
-				r := e.do(t, http.MethodDelete, cpRoute+"/x", "", "If-Match", etag)
+				// A route that names x needs the confirmed delete first (#635); the trigger still refuses.
+				r := e.deleteConfirmed(t, "x", etag)
 				eb, _ := r.body["error"].(map[string]any)
 				h, _ := eb["hint"].(map[string]any)
 				if r.status != http.StatusConflict || h["reason"] != "contact_point_in_use" || h["refs"] == nil {
@@ -1080,4 +1082,20 @@ func TestContactInUseOwnerRef(t *testing.T) {
 			}
 		})
 	}
+}
+
+// deleteConfirmed deletes the contact point; when routes use it (428 confirm_required, #635) it
+// deletes again with the answer's digest.
+func (e *env) deleteConfirmed(t *testing.T, uid, etag string) resp {
+	t.Helper()
+	r := e.do(t, http.MethodDelete, cpRoute+"/"+uid, "", "If-Match", etag)
+	if r.status != http.StatusPreconditionRequired {
+		return r
+	}
+	ub, _ := r.body["usedBy"].(map[string]any)
+	digest, _ := ub["digest"].(string)
+	if digest == "" {
+		t.Fatalf("delete %s: 428 without a digest: %s", uid, r.raw)
+	}
+	return e.do(t, http.MethodDelete, cpRoute+"/"+uid+"?confirm="+digest, "", "If-Match", etag)
 }

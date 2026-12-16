@@ -58,9 +58,6 @@ func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID, left 
 				return err
 			}
 		}
-		if c := d.cuts[org]; c != nil && c.chunked {
-			return nil // a chunked switch freezes the organisation's ingest until it completes (#635 §4.4)
-		}
 		// The upgrade's backfill (#635 §4.1): a routed organisation's first ingest of this release,
 		// before any of its deadlines is decided.
 		if routed > 0 {
@@ -74,6 +71,9 @@ func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID, left 
 			if err := tx.StampFlushTerm(ctx, fence.Token); err != nil {
 				return err
 			}
+		}
+		if c := d.cuts[org]; c != nil && c.chunked {
+			return nil // a chunked switch freezes the organisation's ingest until it completes (#635 §4.4)
 		}
 		// The incident gate (#694 §4.1): an organisation with an incident node ingests only what
 		// the grouper has settled, waiting at most maxHold.
