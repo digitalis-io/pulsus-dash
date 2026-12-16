@@ -295,8 +295,9 @@ func TestQueuedTickSuperseded(t *testing.T) {
 		now := time.Now()
 		var x, y uuid.UUID
 		for {
+			// Both ticks at least 5 s from their next, so neither moves before the first dispatch.
 			x, y = uuid.New(), uuid.New()
-			if a, b := before(x, iv, now), before(y, iv, now); a.Before(b) {
+			if a, b := before(x, iv, now), before(y, iv, now); a.Before(b) && a.After(now.Add(-iv+5*time.Second)) {
 				break
 			}
 		}
