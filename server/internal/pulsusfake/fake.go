@@ -27,6 +27,25 @@ type Options struct {
 	// grid (start ≤ t ≤ end, on the step), as a real PulsusDB does (#304: the range store asks for
 	// neighbouring windows and coarser steps of a recorded query).
 	ClipToGrid bool
+	// Flip, when set, makes the generator answer an instant query with Flip's series (nil: the
+	// one sin series).
+	Flip *Flip
+	// GenerateDelay is waited before every generated answer; a request cancelled meanwhile is
+	// recorded as for a transcript's DelayMs.
+	GenerateDelay time.Duration
+}
+
+// Flip makes the generator answer an instant query (/api/v1/query) with Series series
+// {series="<i>"}, i < Series, and series i's value at form time t (seconds) for query q:
+//
+//	k = ⌊t / IntervalS⌋;  h = fnv32a(q ‖ 0x00 ‖ decimal(i)) mod Period
+//	v = ⌊(k + h) / (Period/2)⌋ mod 2          (0 or 1)
+//
+// so each instance changes value once every Period/2 ticks: 2/Period of them per tick (#591).
+// Period is even and ≥ 2. Range queries are unchanged.
+type Flip struct {
+	Series, Period int
+	IntervalS      int64
 }
 
 // Recorded is one request the fake received.

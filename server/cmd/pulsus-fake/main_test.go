@@ -1,0 +1,60 @@
+package main
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusfake"
+)
+
+// The flip and bench flags (#591 §3.1) fill the fake's options; a bad value exits 2.
+func TestFlipFlags(t *testing.T) {
+	c, code := parseArgs([]string{"--flip-series", "25", "--flip-period", "100", "--flip-interval", "60s", "--generate-delay", "50ms",
+		"--max-records", "1000"}, io.Discard)
+	want := pulsusfake.Options{Generate: true, MaxRecords: 1000, GenerateDelay: 50 * time.Millisecond,
+		Flip: &pulsusfake.Flip{Series: 25, Period: 100, IntervalS: 60}}
+	if code != 0 || !reflect.DeepEqual(c.opts, want) {
+		t.Errorf("bench flags: code %d, options %+v (flip %+v), want %+v (flip %+v)", code, c.opts, c.opts.Flip, want, want.Flip)
+	}
+	// The defaults: no flip, no delay, every record kept; --control still keeps 1,000.
+	c, code = parseArgs(nil, io.Discard)
+	if code != 0 || c.opts.Flip != nil || c.opts.GenerateDelay != 0 || c.opts.MaxRecords != 0 {
+		t.Errorf("defaults: code %d, options %+v", code, c.opts)
+	}
+	c, code = parseArgs([]string{"--flip-series", "3"}, io.Discard)
+	if code != 0 || !reflect.DeepEqual(c.opts.Flip, &pulsusfake.Flip{Series: 3, Period: 100, IntervalS: 60}) {
+		t.Errorf("flip defaults: code %d, flip %+v, want period 100 and interval 60 s", code, c.opts.Flip)
+	}
+	if c, code = parseArgs([]string{"--control"}, io.Discard); code != 0 || c.opts.MaxRecords != controlRecords {
+		t.Errorf("--control: code %d, max records %d, want %d", code, c.opts.MaxRecords, controlRecords)
+	}
+	for _, bad := range [][]string{
+		{"--flip-series", "3", "--flip-period", "3"},
+		{"--flip-series", "3", "--flip-period", "0"},
+		{"--flip-series", "-1"},
+		{"--generate-delay", "-1ms"},
+		{"--max-records", "-1"},
+		{"--flip-series", "3", "--flip-interval", "-60s"},
+	} {
+		if _, code := parseArgs(bad, io.Discard); code != 2 {
+			t.Errorf("%v: exit %d, want 2", bad, code)
+		}
+	}
+	// --max-records 5 keeps the newest 5.
+	c, code = parseArgs([]string{"--max-records", "5"}, io.Discard)
+	if code != 0 || c.opts.MaxRecords != 5 {
+		t.Fatalf("--max-records 5: code %d, max records %d", code, c.opts.MaxRecords)
+	}
+	f := pulsusfake.New(nil, c.opts)
+	for range 6 {
+		f.Serve(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/v1/query", strings.NewReader("")))
+	}
+	if n := len(f.Requests()); n != 5 {
+		t.Errorf("--max-records 5 kept %d records, want 5", n)
+	}
+}

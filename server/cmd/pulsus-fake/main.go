@@ -28,33 +28,24 @@ func main() {
 }
 
 func run(args []string) int {
-	fs := flag.NewFlagSet("pulsus-fake", flag.ContinueOnError)
-	listen := fs.String("listen", "localhost:9091", "address to listen on")
-	dir := fs.String("transcripts", "", "directory of *.json transcripts (default: the embedded set)")
-	generate := fs.Bool("generate", true, "answer unmatched range and instant queries with a generated series")
-	control := fs.Bool("control", false, "serve /__fake/requests and /__fake/reset; keep records")
-	clip := fs.Bool("clip-grid", false, "answer a range transcript's matrix with only its samples on the request's grid")
-	if err := fs.Parse(args); err != nil {
-		return 2
+	c, code := parseArgs(args, os.Stderr)
+	if code != 0 {
+		return code
 	}
 	ts := pulsusfake.Default()
-	if *dir != "" {
+	if c.dir != "" {
 		var err error
-		if ts, err = pulsusfake.Load(os.DirFS(*dir)); err != nil {
+		if ts, err = pulsusfake.Load(os.DirFS(c.dir)); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 2
 		}
 	}
-	o := pulsusfake.Options{Generate: *generate, ClipToGrid: *clip}
-	if *control {
-		o.MaxRecords = controlRecords
-	}
-	f := pulsusfake.New(ts, o)
-	h := newHandler(f, *control, os.Stdout)
+	f := pulsusfake.New(ts, c.opts)
+	h := newHandler(f, c.control, os.Stdout)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp", *listen)
+	ln, err := lc.Listen(ctx, "tcp", c.listen)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "pulsus-fake: listen:", err)
 		return 1
@@ -76,6 +67,32 @@ func run(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// cmdConfig is the parsed command line.
+type cmdConfig struct {
+	listen, dir string
+	control     bool
+	opts        pulsusfake.Options
+}
+
+// parseArgs parses the flags; a refused command line returns exit code 2 (its message on stderr).
+func parseArgs(args []string, stderr io.Writer) (cmdConfig, int) {
+	fs := flag.NewFlagSet("pulsus-fake", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	listen := fs.String("listen", "localhost:9091", "address to listen on")
+	dir := fs.String("transcripts", "", "directory of *.json transcripts (default: the embedded set)")
+	generate := fs.Bool("generate", true, "answer unmatched range and instant queries with a generated series")
+	control := fs.Bool("control", false, "serve /__fake/requests and /__fake/reset; keep records")
+	clip := fs.Bool("clip-grid", false, "answer a range transcript's matrix with only its samples on the request's grid")
+	if err := fs.Parse(args); err != nil {
+		return cmdConfig{}, 2
+	}
+	o := pulsusfake.Options{Generate: *generate, ClipToGrid: *clip}
+	if *control {
+		o.MaxRecords = controlRecords
+	}
+	return cmdConfig{listen: *listen, dir: *dir, control: *control, opts: o}, 0
 }
 
 // controlRecords bounds the records a --control fake keeps (the oldest are dropped).

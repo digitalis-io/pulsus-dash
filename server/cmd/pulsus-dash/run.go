@@ -69,6 +69,11 @@ type runEnv struct {
 	// RCASweepHook is stage 1's sweep hook (rca.Options.TestSweepHook): called with the sweep's
 	// context before each organisation's page. Tests only; nil in production.
 	RCASweepHook func(ctx context.Context, org core.OrgID)
+	// EvalOnCommit receives every committed rule tick (eval.Options.OnCommit). ProbeCall wraps
+	// each prober call (next is PulsusDB.RuntimeInfo). Tests only (#591's bench); nil in
+	// production.
+	EvalOnCommit func(eval.CommitInfo)
+	ProbeCall    func(next func(context.Context, *core.RequestCtx) error) func(context.Context, *core.RequestCtx) error
 }
 
 // signalContext is cancelled by SIGINT or SIGTERM. The process exits when run returns, so the
