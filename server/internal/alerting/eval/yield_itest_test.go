@@ -49,9 +49,10 @@ type countingStore struct {
 	lease.Store
 	before func()
 
-	mu       sync.Mutex
-	acquires []acquireRec
-	yields   []time.Time
+	mu        sync.Mutex
+	acquires  []acquireRec
+	yields    []time.Time
+	committed []time.Time // when each YieldLease that handed the lease over returned
 }
 
 // acquireRec is one TryAcquire: its start, end and result.
@@ -66,7 +67,23 @@ func (s *countingStore) YieldLease(ctx context.Context, f core.Fence, successor 
 	s.mu.Lock()
 	s.yields = append(s.yields, time.Now())
 	s.mu.Unlock()
-	return s.Store.YieldLease(ctx, f, successor, ttl)
+	ok, err := s.Store.YieldLease(ctx, f, successor, ttl)
+	if ok && err == nil {
+		s.mu.Lock()
+		s.committed = append(s.committed, time.Now())
+		s.mu.Unlock()
+	}
+	return ok, err
+}
+
+// firstCommitted is when the first handoff's transaction had committed (zero: none).
+func (s *countingStore) firstCommitted() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.committed) == 0 {
+		return time.Time{}
+	}
+	return s.committed[0]
 }
 
 // firstYield is the start of the first YieldLease (zero: none).
@@ -550,9 +567,10 @@ func mixedVersionHandoff(t *testing.T, c storetest.Cluster, live bool) {
 
 	rtA := newSwitchRT()
 	storeA, storeB := &countingStore{}, &countingStore{}
-	// B's first attempt after A's yield waits until O completed one after it (≤ 5 s).
+	// B's first attempt after A's handoff committed waits until O completed one that started after
+	// the commit (≤ 5 s): that attempt ran against the handoff, not the live lease.
 	storeB.before = func() {
-		y := storeA.firstYield()
+		y := storeA.firstCommitted()
 		if y.IsZero() {
 			return
 		}
@@ -567,8 +585,8 @@ func mixedVersionHandoff(t *testing.T, c storetest.Cluster, live bool) {
 	a.waitCommit(id, newest(id, 30*time.Second, base))
 	waitFor(t, 10*time.Second, "B's fresh okAtMs", func() bool { return e.okAtFresh(b) })
 	rtA.cut.Store(true)
-	waitFor(t, 15*time.Second, "A's yield statement", func() bool { return !storeA.firstYield().IsZero() })
-	yieldAt := storeA.firstYield()
+	waitFor(t, 15*time.Second, "A's committed handoff", func() bool { return !storeA.firstCommitted().IsZero() })
+	yieldAt := storeA.firstCommitted()
 	waitFor(t, 7*time.Second, "B leads", b.leading)
 	if s := e.successor(); s != "" {
 		t.Errorf("successor %q after B's acquisition, want cleared", s)
