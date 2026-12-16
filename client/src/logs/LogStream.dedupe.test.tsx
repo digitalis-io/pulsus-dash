@@ -489,8 +489,12 @@ describe('unit:log-stream-dedupe', () => {
     await waitFor(() => {
       expect(derived()).toBeNull();
     });
+    // The unfiltered list is written to the saved row (one slice: row = ordinal × 24 px; jsdom
+    // fires no scroll for the write, so the minimap box is not read here).
     await waitFor(() => {
-      expect(plainTop()).toBe(saved);
+      expect(document.querySelector<HTMLElement>('[data-log-scroller=""]')?.scrollTop).toBe(
+        saved * ROW,
+      );
     });
   });
 
