@@ -76,7 +76,7 @@ SELECT instance FROM members
    AND CASE WHEN jsonb_typeof(stats #> '{pulsusdb,okAtMs}') = 'number'
             THEN (stats #>> '{pulsusdb,okAtMs}')::numeric >= extract(epoch FROM now()) * 1000 - $3::bigint
             ELSE false END
- ORDER BY instance
+ ORDER BY (stats #>> '{pulsusdb,okAtMs}')::numeric DESC, instance
 `
 
 type ReachablePeersParams struct {
@@ -88,7 +88,8 @@ type ReachablePeersParams struct {
 // ReachablePeers lists the other members a partitioned leader may yield to (#593, ADR-0073 §8): a
 // heartbeat within live_ms, not wedged, and a numeric pulsusdb.okAtMs (Unix ms, Postgres time)
 // within fresh_ms of now(). members holds no organisation's data (as StatusMembers). The CASE
-// keeps the cast from a non-numeric okAtMs: AND does not short-circuit. The parameters are
+// keeps the cast from a non-numeric okAtMs: AND does not short-circuit. The freshest answer comes
+// first (the yield's successor), then the lowest instance. The parameters are
 // sqlc.arg: after a minus, @name would read as the prefix operator @.
 func (q *Queries) ReachablePeers(ctx context.Context, arg ReachablePeersParams) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, reachablePeers, arg.Self, arg.LiveMs, arg.FreshMs)
@@ -163,13 +164,17 @@ func (q *Queries) RenewLease(ctx context.Context, arg RenewLeaseParams) (RenewLe
 const tryAcquireLease = `-- name: TryAcquireLease :one
 
 WITH acq AS (UPDATE job_leases SET holder = $1, fencing = fencing + 1, acquired_at = now(),
-         renewed_at = now(), expires_at = now() + $3::bigint * interval '1 millisecond'
+         renewed_at = now(), expires_at = now() + $3::bigint * interval '1 millisecond',
+         successor = NULL, handoff_until = NULL
    WHERE job_leases.job_key = $2 AND expires_at <= now() RETURNING holder, fencing, acquired_at, expires_at)
 SELECT (a.fencing IS NOT NULL OR (l.holder = $1 AND l.expires_at > now()))::bool AS acquired,
        (a.fencing IS NULL AND l.holder = $1 AND l.expires_at > now())::bool AS adopted,
        COALESCE(a.holder, l.holder)::uuid AS holder,
        COALESCE(a.fencing, l.fencing)::bigint AS fencing, COALESCE(a.acquired_at, l.acquired_at)::timestamptz AS acquired_at,
-       COALESCE(a.expires_at, l.expires_at)::timestamptz AS expires_at, now()::timestamptz AS pg_now
+       (CASE WHEN a.fencing IS NULL AND l.expires_at <= now() AND l.handoff_until > now()
+                  AND l.successor <> $1
+             THEN l.handoff_until ELSE COALESCE(a.expires_at, l.expires_at) END)::timestamptz AS expires_at,
+       now()::timestamptz AS pg_now
   FROM job_leases l LEFT JOIN acq a ON true WHERE l.job_key = $2
 `
 
@@ -194,7 +199,10 @@ type TryAcquireLeaseRow struct {
 // TryAcquireLease acquires an expired lease (token + 1), or adopts this holder's own live lease
 // unchanged (same token, same expiry): a lease this process committed but never recorded, for
 // example when the reply to its COMMIT was lost, starts a term on the next attempt (#586). A
-// holder id is unique per process, so no other holder can ever adopt.
+// holder id is unique per process, so no other holder can ever adopt. An acquisition clears a
+// handoff (#593). During a handoff the job_leases_handoff_bar trigger skips the UPDATE for anyone
+// but the successor, and such a candidate is told handoff_until as the expiry, so its expiry-timed
+// try runs when the handoff lapses.
 func (q *Queries) TryAcquireLease(ctx context.Context, arg TryAcquireLeaseParams) (TryAcquireLeaseRow, error) {
 	row := q.db.QueryRow(ctx, tryAcquireLease, arg.Holder, arg.JobKey, arg.TtlMs)
 	var i TryAcquireLeaseRow
@@ -239,4 +247,35 @@ func (q *Queries) UpsertMember(ctx context.Context, arg UpsertMemberParams) erro
 		arg.Capabilities,
 	)
 	return err
+}
+
+const yieldLease = `-- name: YieldLease :execrows
+UPDATE job_leases SET expires_at = '-infinity', vacant_since = now(), successor = $1,
+       handoff_until = now() + $2::bigint * interval '1 millisecond'
+ WHERE job_key = $3 AND holder = $4 AND fencing = $5 AND expires_at > now()
+`
+
+type YieldLeaseParams struct {
+	Successor pgtype.UUID
+	TtlMs     int64
+	JobKey    string
+	Holder    pgtype.UUID
+	Fencing   int64
+}
+
+// YieldLease hands the live lease of a fence to its successor (#593, ADR-0073 s8): vacated, with
+// the vacancy stamped, and only the successor may acquire it until handoff_until. It runs with
+// NotifyLease in one transaction. No row: the fence holds no live lease, nothing changed.
+func (q *Queries) YieldLease(ctx context.Context, arg YieldLeaseParams) (int64, error) {
+	result, err := q.db.Exec(ctx, yieldLease,
+		arg.Successor,
+		arg.TtlMs,
+		arg.JobKey,
+		arg.Holder,
+		arg.Fencing,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

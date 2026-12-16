@@ -321,7 +321,7 @@ func (e *ienv) holder() string {
 
 // handoffUntil reads the lease row's handoff_until (zero when NULL).
 func (e *ienv) handoffUntil(t *testing.T) time.Time {
-	ms := e.n(t, "SELECT coalesce((extract(epoch FROM handoff_until) * 1000)::bigint, 0) FROM job_leases WHERE job_key = 'alerting/leader'")
+	ms := e.n(t, "SELECT coalesce(floor(extract(epoch FROM handoff_until) * 1000)::bigint, 0) FROM job_leases WHERE job_key = 'alerting/leader'")
 	if ms == 0 {
 		return time.Time{}
 	}
@@ -438,6 +438,8 @@ func TestHandoffSuccessorDies(t *testing.T) {
 			if dead == b.self.Instance {
 				other = cn
 			}
+			// The statement was recorded at its start: wait for its commit.
+			waitFor(t, 2*time.Second, "the handoff committed", func() bool { return e.successor() != "" })
 			if e.successor() != dead.String() {
 				t.Fatalf("successor %s, want the dead node %s", e.successor(), dead)
 			}

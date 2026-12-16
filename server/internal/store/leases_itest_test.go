@@ -218,7 +218,7 @@ func TestReachablePeers(t *testing.T) {
 // leaseMs reads a job_leases timestamp column of key as Unix ms (-1 for NULL).
 func leaseMs(t *testing.T, db *storetest.TestDB, key, col string) int64 {
 	t.Helper()
-	return storetest.QueryInt(t, db.SuperURL, `SELECT coalesce((extract(epoch FROM `+col+`) * 1000)::bigint, -1) FROM job_leases WHERE job_key = $1`, key)
+	return storetest.QueryInt(t, db.SuperURL, `SELECT coalesce(floor(extract(epoch FROM `+col+`) * 1000)::bigint, -1) FROM job_leases WHERE job_key = $1`, key)
 }
 
 // handoffEnv is a migrated database, the app's store and one lease connection.
