@@ -233,9 +233,17 @@ func TestProberScale(t *testing.T) {
 	if len(probes) < 11 {
 		t.Fatalf("the reachable binding was probed %d times in %v, want ≥ 11 (k = 0…10)", len(probes), 11*every+every/2)
 	}
+	// The grid's start is estimated by the earliest probe less its k·Every (a late first probe
+	// would otherwise shift every expectation); each probe k is on that grid within 30 ms.
+	grid := probes[0]
+	for k := 1; k <= 10; k++ {
+		if g := probes[k].Add(-time.Duration(k) * every); g.Before(grid) {
+			grid = g
+		}
+	}
 	for k := 0; k <= 10; k++ {
-		if d := probes[k].Sub(probes[0]) - time.Duration(k)*every; d < -30*time.Millisecond || d > 30*time.Millisecond {
-			t.Errorf("probe %d at %v, want %v ± 30 ms", k, probes[k].Sub(probes[0]), time.Duration(k)*every)
+		if d := probes[k].Sub(grid) - time.Duration(k)*every; d < -30*time.Millisecond || d > 30*time.Millisecond {
+			t.Errorf("probe %d at %v, want %v ± 30 ms", k, probes[k].Sub(grid), time.Duration(k)*every)
 		}
 	}
 	if m := peak.Load(); m != n {
@@ -471,13 +479,15 @@ func TestProberOkAtAnswers(t *testing.T) {
 					return err
 				}})
 			stop := runProber(t, p)
+			var probeErr error
 			select {
-			case <-done:
+			case probeErr = <-done:
 			case <-time.After(2 * time.Second):
 				t.Fatal("no probe within 2 s")
 			}
 			stop()
 			if _, got := p.Stats()["okAtMs"]; got != tc.want {
+				t.Logf("probe error: %v", probeErr)
 				t.Errorf("okAtMs present = %v, want %v (stats %v)", got, tc.want, p.Stats())
 			}
 		})
