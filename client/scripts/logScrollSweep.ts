@@ -28,9 +28,9 @@ export interface DragRange {
 
 /** Nearest-rank percentile `p` (0–100) of `xs`; 0 when empty. */
 export function percentile(xs: readonly number[], p: number): number {
-  void xs;
-  void p;
-  return 0;
+  const s = [...xs].sort((a, b) => a - b);
+  const i = Math.min(s.length - 1, Math.max(0, Math.ceil((p / 100) * s.length) - 1));
+  return s[i] ?? 0;
 }
 
 export interface Quantiles {
@@ -44,17 +44,25 @@ export interface Quantiles {
 
 /** The quantiles of `xs` (ms). */
 export function quantiles(xs: readonly number[]): Quantiles {
-  void xs;
-  return { samples: 0, p50Ms: 0, p90Ms: 0, p95Ms: 0, p99Ms: 0, maxMs: 0 };
+  return {
+    samples: xs.length,
+    p50Ms: percentile(xs, 50),
+    p90Ms: percentile(xs, 90),
+    p95Ms: percentile(xs, 95),
+    p99Ms: percentile(xs, 99),
+    maxMs: xs.reduce((m, x) => Math.max(m, x), 0),
+  };
 }
+
+const clamp = (y: number, r: DragRange): number => Math.min(r.hi, Math.max(r.lo, y));
 
 /** The direction input asked for between two samples: the wheel's sign, else (in a drag) the
  *  sign of the pointer's move within `drag`; 0 when there was none. */
 export function inputDir(prev: SweepSample, cur: SweepSample, drag?: DragRange): -1 | 0 | 1 {
-  void prev;
-  void cur;
-  void drag;
-  return 0;
+  if (cur.wheel !== 0) return cur.wheel > 0 ? 1 : -1;
+  if (drag === undefined) return 0;
+  const d = clamp(cur.y, drag) - clamp(prev.y, drag);
+  return d > 0 ? 1 : d < 0 ? -1 : 0;
 }
 
 /** The stalls of `s`: a sample k whose input (since k − 1) asked to move the way the list could
@@ -62,7 +70,15 @@ export function inputDir(prev: SweepSample, cur: SweepSample, drag?: DragRange):
  *  frame or the next one counts as a move, whichever order the frame's callbacks ran in; the first
  *  and last samples are not judged. */
 export function stalls(s: readonly SweepSample[], drag?: DragRange): number {
-  void s;
-  void drag;
-  return -1;
+  let n = 0;
+  for (let k = 1; k + 1 < s.length; k += 1) {
+    const a = s[k - 1];
+    const b = s[k];
+    const c = s[k + 1];
+    if (a === undefined || b === undefined || c === undefined) continue;
+    const d = inputDir(a, b, drag);
+    if (d === 0 || !(d > 0 ? a.canDown : a.canUp)) continue;
+    if (a.top !== null && c.top === a.top) n += 1;
+  }
+  return n;
 }

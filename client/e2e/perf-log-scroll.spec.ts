@@ -5,7 +5,7 @@
  * Phases: 0 ready (10⁶ held); 1 vsync calibrated at rest; 2 the same gesture on a static control
  * scroller (the browser's floor); 3 a 30 000 px scripted fling in the middle; 4 a fling across the
  * buffer end that loads, renders and evicts a page, the window running to 1 s after it lands;
- * 5 the trace: long tasks between the `bench:start` and `bench:end` marks and the `EventLatency`
+ * 5 the sweep (below); 6 the trace of phases 3 and 4: long tasks between the `bench:start` and `bench:end` marks and the `EventLatency`
  * durations of the list's input (`LIST_INPUT_TYPES`: from #379 the list moves itself, so its wheels
  * are `MOUSE_WHEEL` events; input to presentation, the PRF-003 proxy: photons are not observable).
  * `inputToRaf` is always reported beside it: for each wheel event the list applied, the time from
@@ -18,6 +18,16 @@
  * calibrated vsync interval: fling median ≤ 1 vsync at ≥ 60 Hz, crossing ≤ 2 vsyncs, `EventLatency`
  * median ≤ 1 and p99 ≤ 2 vsyncs, no task over 16 ms; otherwise each breach is a `warning`.
  *
+ * From #380 (T26-069) phase 5 is the **sweep**, in its own trace between `sweep:start` and
+ * `sweep:end`: wheel flings (the same gesture) from 1 000 rows before ordinals 200 000, 400 000,
+ * 600 000 and 800 000, then with Display › Minimap off a 3 s drag of the scrollbar thumb from the
+ * first row to the last. An in-page recorder samples each frame's input, top row and ends
+ * (`scripts/logScrollSweep.ts`), so the count of **stalls** (a frame during input in which the list
+ * could move but does not) also runs on a build with slices (the D13 proof). Each loop frame's
+ * script (input, layout, pool update) is annotated. Always: 0 stalls. With `LOG_BENCH_GATE=enforce`:
+ * the sweep's interval median ≤ 1 vsync at ≥ 60 Hz, `EventLatency` median ≤ 1 and p99 ≤ 2 vsyncs,
+ * no task over 16 ms between its marks; otherwise each breach is a `warning`.
+ *
  * From #370 (T26-011) a second fling: the harness's `log-json` lines (JSON, logfmt and plain in
  * turn) at 10⁶ held with the minimap and Prettify JSON on, so every third row is a measured,
  * printed row; the same fling, the same always checks and lab criteria (`bench-log-scroll-pretty.json`).
@@ -27,6 +37,13 @@ import { expect, test, type CDPSession, type Page, type TestInfo } from '@playwr
 import { eventLatencies, LIST_INPUT_TYPES, SCROLL_UPDATE_TYPES } from '../scripts/eventLatency.ts';
 import { longTasks, type TraceEvent } from '../scripts/longTasks.ts';
 import {
+  percentile,
+  quantiles,
+  stalls,
+  type DragRange,
+  type SweepSample,
+} from '../scripts/logScrollSweep.ts';
+import {
   atRest,
   centre,
   frames,
@@ -34,6 +51,7 @@ import {
   openBench,
   scrollToOrd,
   state,
+  topRow,
   type FrameRecord,
 } from './logStreamBench.ts';
 
@@ -50,18 +68,18 @@ const CATEGORIES = [
   'input.scrolling',
 ];
 
+/** The sweep (#380, T26-069): flings from 1 000 rows before these ordinals, and the drag's time. */
+const SWEEP_ORDS = [200_000, 400_000, 600_000, 800_000];
+const DRAG_MS = 3_000;
+
 declare global {
   interface Window {
     __frames?: number[];
     __recording?: boolean;
+    __sweep?: { on: boolean; wheel: number; y: number; samples: SweepSample[] };
   }
 }
 
-function percentile(xs: readonly number[], p: number): number {
-  const s = [...xs].sort((a, b) => a - b);
-  const i = Math.min(s.length - 1, Math.max(0, Math.ceil((p / 100) * s.length) - 1));
-  return s[i] ?? 0;
-}
 const median = (xs: readonly number[]) => percentile(xs, 50);
 const intervals = (ts: readonly number[]) => ts.slice(1).map((t, i) => t - (ts[i] ?? t));
 
@@ -82,11 +100,14 @@ function latencyChecks(
   proxy: readonly number[],
   vsyncMs: number,
   what: string,
+  /** The sample count is an always check (the sweep's is a lab criterion only, #380). */
+  samplesAlways = true,
 ): void {
   const source = presentation.length >= 50 ? 'presentation' : 'inputToRaf';
   info.annotations.push({ type: `latency source${what}`, description: source });
   const n = source === 'presentation' ? presentation.length : proxy.length;
-  expect.soft(n, `latency samples (${source})`).toBeGreaterThanOrEqual(50);
+  if (samplesAlways) expect.soft(n, `latency samples (${source})`).toBeGreaterThanOrEqual(50);
+  else check(info, n >= 50, `${String(n)} latency samples (${source}) ≥ 50${what}`);
   if (presentation.length === 0) {
     if (enforce) {
       expect.soft(false, `PRF-003/PRF-004 unverified: no presentation samples${what}`).toBe(true);
@@ -127,6 +148,81 @@ async function recorder(page: Page, on: boolean): Promise<number[]> {
     return window.__frames ?? [];
   }, on);
 }
+
+/** Starts the sweep's in-page recorder (`y0`: the pointer's y now), or stops it and returns its
+ *  samples: once a frame, the wheel `deltaY` since the last frame, the pointer's y, the top row
+ *  and whether the first or last held row is in view. Only the harness's `topRow` and `state` and
+ *  the rows' `data-ord`, so it reads a build with slices too (#380). */
+async function sweepRecorder(page: Page, on: boolean, y0 = 0): Promise<SweepSample[]> {
+  return page.evaluate(
+    ({ start, y }) => {
+      if (!start) {
+        const w = window.__sweep;
+        if (w === undefined) return [];
+        w.on = false;
+        return w.samples;
+      }
+      const w = { on: true, wheel: 0, y, samples: [] as SweepSample[] };
+      window.__sweep = w;
+      const onWheel = (e: WheelEvent): void => {
+        w.wheel += e.deltaY;
+      };
+      const onMove = (e: PointerEvent): void => {
+        w.y = e.clientY;
+      };
+      const opts = { capture: true, passive: true };
+      addEventListener('wheel', onWheel, opts);
+      addEventListener('pointermove', onMove, opts);
+      const tick = (t: number): void => {
+        if (!w.on) {
+          removeEventListener('wheel', onWheel, opts);
+          removeEventListener('pointermove', onMove, opts);
+          return;
+        }
+        const b = window.__logStreamBench;
+        const scroller =
+          document.querySelector('[data-log-scroller="derived"]') ??
+          document.querySelector('[data-log-scroller]');
+        const s = b?.state();
+        const top = b?.topRow() ?? null;
+        const box = scroller?.getBoundingClientRect();
+        const row = (ord: number) =>
+          scroller?.querySelector(`[data-ord="${String(ord)}"]`)?.getBoundingClientRect();
+        const last = s === undefined ? undefined : row(s.endOrd - 1);
+        const first = s === undefined ? undefined : row(s.firstOrd);
+        w.samples.push({
+          t,
+          wheel: w.wheel,
+          y: w.y,
+          top: top === null ? null : `${String(top.ord)}:${top.top.toFixed(3)}`,
+          canDown: last === undefined || box === undefined || last.bottom > box.bottom + 0.5,
+          canUp: first === undefined || box === undefined || first.top < box.top - 0.5,
+        });
+        w.wheel = 0;
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+      return [];
+    },
+    { start: on, y: y0 },
+  );
+}
+
+/** Resolves after `n` animation frames. */
+const afterFrames = (page: Page, n: number): Promise<void> =>
+  page.evaluate(
+    (k) =>
+      new Promise<void>((resolve) => {
+        let left = k;
+        const tick = (): void => {
+          left -= 1;
+          if (left <= 0) resolve();
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+    n,
+  );
 
 async function gesture(
   page: Page,
@@ -243,7 +339,98 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
     expect.soft(s.firstOrd, 'a head page evicted').toBeGreaterThanOrEqual(1_000);
   });
 
-  // 5 trace.
+  // 5 sweep (#380, T26-069): flings across the old slice ends, then a thumb drag over 10⁶ held.
+  // Display › Minimap off first, outside the trace: the scrollbar column and its thumb (T26-065).
+  await page.getByRole('button', { name: 'Display' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Minimap' }).click();
+  await page.keyboard.press('Escape');
+  const sweepFlings: { from: number; to: number | null; frames: number; stalls: number }[] = [];
+  const sweepIntervals: number[] = [];
+  const sweepLoop: FrameRecord[] = [];
+  let drag = { ran: false, frames: 0, stalls: 0, reachedEnd: false };
+  const sweepEvents = await traced(page, async () => {
+    await page.evaluate(() => performance.mark('sweep:start'));
+    for (const ord of SWEEP_ORDS) {
+      const from = ord - 1_000;
+      await scrollToOrd(page, from);
+      await atRest(page);
+      await markFrames(page);
+      await sweepRecorder(page, true);
+      await recorder(page, true);
+      await gesture(page, cdp);
+      sweepIntervals.push(...intervals(await recorder(page, false)));
+      await atRest(page);
+      const samples = await sweepRecorder(page, false);
+      sweepLoop.push(...(await frames(page)));
+      const to = (await topRow(page))?.ord ?? null;
+      sweepFlings.push({ from, to, frames: samples.length, stalls: stalls(samples) });
+      expect.soft(to ?? 0, `the sweep's fling from ${String(from)} moved`).toBeGreaterThan(ord);
+    }
+
+    // The thumb from the first row to past the track's end in DRAG_MS, one move a frame.
+    await scrollToOrd(page, (await state(page)).firstOrd);
+    await atRest(page);
+    const thumb = await page.locator('[data-log-scrollbar-thumb]').boundingBox();
+    const track = await page.locator('[data-log-scrollbar-track]').boundingBox();
+    expect.soft(thumb, 'a scrollbar thumb to drag').not.toBeNull();
+    if (thumb !== null && track !== null) {
+      const x = thumb.x + thumb.width / 2;
+      const y0 = thumb.y + 2;
+      const lo = track.y + (y0 - thumb.y);
+      const range: DragRange = { lo, hi: lo + track.height - thumb.height };
+      const to = track.y + track.height + 20;
+      await page.mouse.move(x, y0);
+      await sweepRecorder(page, true, y0);
+      await recorder(page, true);
+      await page.mouse.down();
+      const t0 = Date.now();
+      for (;;) {
+        const p = Math.min(1, (Date.now() - t0) / DRAG_MS);
+        await page.mouse.move(x, y0 + (to - y0) * p);
+        if (p >= 1) break;
+        await afterFrames(page, 1);
+      }
+      await page.mouse.up();
+      sweepIntervals.push(...intervals(await recorder(page, false)));
+      // Two frames more: the last move's seek is judged on the frame after it.
+      await afterFrames(page, 2);
+      const samples = await sweepRecorder(page, false);
+      drag = {
+        ran: true,
+        frames: samples.length,
+        stalls: stalls(samples, range),
+        reachedEnd: samples.some((x) => !x.canDown),
+      };
+      expect.soft(drag.reachedEnd, 'the drag reached the last row').toBe(true);
+    }
+    await page.evaluate(() => performance.mark('sweep:end'));
+  });
+  const sweepLt = longTasks(sweepEvents, {
+    inputs: ['wheel', 'scroll', 'pointermove'],
+    marks: { start: 'sweep:start', end: 'sweep:end' },
+  });
+  const sweepLatency = eventLatencies(sweepEvents, { types: LIST_INPUT_TYPES });
+  const sweepInputToRaf = inputToRafOf(sweepLoop);
+  const scriptMs = quantiles(sweepLoop.map((f) => f.scriptMs));
+  const sweepStalls = sweepFlings.reduce((n, f) => n + f.stalls, 0) + drag.stalls;
+  const sweep = {
+    stalls: sweepStalls,
+    flings: sweepFlings,
+    drag: { ms: DRAG_MS, ...drag },
+    intervals: quantiles(sweepIntervals),
+    scriptMs: { ...scriptMs, label: 'loop frame script: input, layout, pool update' },
+    scriptMsP95: scriptMs.p95Ms,
+    eventLatency: summary(sweepLatency),
+    inputToRaf: summary(sweepInputToRaf),
+    latencySource: sweepLatency.length >= 50 ? 'presentation' : 'inputToRaf',
+    longTasks: sweepLt.over16,
+    tasks: sweepLt.tasks.map((x) => [x.tsUs, Math.round(x.durMs * 10) / 10]),
+    ciOver: sweepLt.ciOver,
+    worstMs: sweepLt.worstMs,
+    windowMs: sweepLt.windowMs,
+  };
+
+  // 6 trace.
   const lt = longTasks(events, {
     inputs: ['wheel', 'scroll'],
     marks: { start: 'bench:start', end: 'bench:end' },
@@ -269,6 +456,7 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
     ciOver: lt.ciOver,
     worstMs: lt.worstMs,
     windowMs: lt.windowMs,
+    sweep,
     mode: enforce ? 'enforce' : 'ci',
   };
   mkdirSync('test-results', { recursive: true });
@@ -276,6 +464,10 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
   info.annotations.push({
     type: 'bench:log-scroll',
     description: `vsync ${vsyncMs.toFixed(2)} ms; fling median ${report.fling.medianMs.toFixed(2)} ms; crossing max ${report.crossing.maxMs.toFixed(2)} ms; EventLatency median ${report.eventLatency.medianMs.toFixed(2)} ms, p99 ${report.eventLatency.p99Ms.toFixed(2)} ms (${String(latency.length)} samples; control ${report.control.medianMs.toFixed(2)} / ${report.control.p99Ms.toFixed(2)} ms); input to rAF (proxy: no raster or present) median ${report.inputToRaf.medianMs.toFixed(2)} ms, p99 ${report.inputToRaf.p99Ms.toFixed(2)} ms (${String(inputToRaf.length)} samples); ${String(lt.over16)} tasks over 16 ms`,
+  });
+  info.annotations.push({
+    type: 'bench:log-scroll sweep',
+    description: `${String(sweepStalls)} stalls (flings ${sweepFlings.map((f) => String(f.stalls)).join(', ')}; drag ${drag.ran ? String(drag.stalls) : 'not run'}); intervals median ${sweep.intervals.p50Ms.toFixed(2)} ms, p99 ${sweep.intervals.p99Ms.toFixed(2)} ms, max ${sweep.intervals.maxMs.toFixed(2)} ms (${String(sweep.intervals.samples)}); script per loop frame median ${scriptMs.p50Ms.toFixed(2)} ms, p95 ${scriptMs.p95Ms.toFixed(2)} ms, max ${scriptMs.maxMs.toFixed(2)} ms (${String(scriptMs.samples)} frames); EventLatency median ${sweep.eventLatency.medianMs.toFixed(2)} ms, p99 ${sweep.eventLatency.p99Ms.toFixed(2)} ms (${String(sweepLatency.length)} samples); ${String(sweepLt.over16)} tasks over 16 ms`,
   });
 
   // Always (after the report, so a failing run still records its numbers).
@@ -294,6 +486,20 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
     `PRF-020: crossing max ${report.crossing.maxMs.toFixed(2)} ms ≤ 2 vsyncs`,
   );
   check(info, lt.over16 === 0, `PRF-005: ${String(lt.over16)} tasks over 16 ms between the marks`);
+
+  // The sweep (#380, T26-069): always 0 stalls; the lab criteria otherwise.
+  expect.soft(sweepStalls, 'sweep stalls (T26-069)').toBe(0);
+  latencyChecks(info, sweepLatency, sweepInputToRaf, vsyncMs, ' (sweep)', false);
+  check(
+    info,
+    sweep.intervals.p50Ms <= vsyncMs + EPS && vsyncMs <= 1000 / 60 + EPS,
+    `PRF-001: sweep interval median ${sweep.intervals.p50Ms.toFixed(2)} ms ≤ vsync ${vsyncMs.toFixed(2)} ms at ≥ 60 Hz`,
+  );
+  check(
+    info,
+    sweepLt.over16 === 0,
+    `PRF-005: ${String(sweepLt.over16)} tasks over 16 ms between the sweep's marks`,
+  );
 });
 
 // From #370 (T26-011): the same fling with the minimap and Prettify JSON on, over JSON lines.

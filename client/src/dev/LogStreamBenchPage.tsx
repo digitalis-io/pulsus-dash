@@ -79,9 +79,11 @@ interface TopRow {
 }
 
 /** A frame of the shown list (`FrameSample`) and `jump`: the previous frame's top row's screen-y
- *  change plus `moved` (null when that row is not mounted). */
+ *  change plus `moved` (null when that row is not mounted); `scriptMs`: the frame's script from its
+ *  start to the sample, the input, the layout and the pool update (#380, T26-069). */
 interface FrameRecord extends FrameSample {
   readonly jump: number | null;
+  readonly scriptMs: number;
 }
 
 declare global {
@@ -255,6 +257,8 @@ export function LogStreamBenchPage(): JSX.Element {
     return el == null ? null : { ord, top: el.getBoundingClientRect().top };
   };
   const onFrame = (f: FrameSample): void => {
+    // First, before this recorder's own layout reads.
+    const scriptMs = performance.now() - f.t;
     const r = recording.current;
     if (r.frames === null) return;
     const prev = r.top;
@@ -263,7 +267,7 @@ export function LogStreamBenchPage(): JSX.Element {
       const el = shownScroller()?.querySelector(`[data-log-row][data-ord="${String(prev.ord)}"]`);
       if (el != null) jump = el.getBoundingClientRect().top - prev.top + f.moved;
     }
-    r.frames.push({ ...f, jump });
+    r.frames.push({ ...f, jump, scriptMs });
     r.top = topNow();
   };
 

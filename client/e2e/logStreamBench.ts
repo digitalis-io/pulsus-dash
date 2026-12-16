@@ -66,7 +66,8 @@ export interface Position {
 }
 
 /** One frame of the list's loop (`FrameSample`) and `jump`: the screen-y change of the previous
- *  frame's top row plus `moved` (0 when nothing moved but what was meant), null if unmounted. */
+ *  frame's top row plus `moved` (0 when nothing moved but what was meant), null if unmounted;
+ *  `scriptMs`: the frame's script from its start to the sample (input, layout, pool update; #380). */
 export interface FrameRecord {
   readonly t: number;
   readonly input: number;
@@ -74,6 +75,7 @@ export interface FrameRecord {
   readonly clamped: boolean;
   readonly wheelTs: readonly number[];
   readonly jump: number | null;
+  readonly scriptMs: number;
 }
 
 declare global {
