@@ -817,14 +817,18 @@ func (w fencedWriter) Write(ctx context.Context, org core.OrgID, fn func(ctx con
 
 // TestCancelledSourceAfterDropTermPulsusDB (review r4 #4): TestCancelledSourceAfterDropTerm with
 // the production source over a PulsusDB stand-in: the old term's call enters the source with a
-// cancelled context and sends no request; the rule commits under the new token only.
+// cancelled context and sends no rule query; the rule commits under the new token only.
 func TestCancelledSourceAfterDropTermPulsusDB(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newIEnv(t, c)
 			e.createRule(t, defaultSpec())
-			p := &proxy{next: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			p := &proxy{next: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
+				if r.URL.Path == "/api/v1/metadata" {
+					_, _ = w.Write([]byte(`{"status":"success","data":{}}`))
+					return
+				}
 				_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"vector","result":[]}}`))
 			})}
 			srv := httptest.NewServer(p)
@@ -889,8 +893,19 @@ func TestCancelledSourceAfterDropTermPulsusDB(t *testing.T) {
 			if calls := src.calls(); len(calls) < 1 || !calls[0] {
 				t.Errorf("source calls %v, want the first with its context ended", calls)
 			}
-			if n := len(p.queries()); n != 0 {
-				t.Errorf("%d PulsusDB requests from the old term's call, want 0", n)
+			// The metric types cache's fill (/api/v1/metadata) is detached from its caller by design
+			// (a shared cache, pulsusdb/prom TypesCache); the rule's query is never sent.
+			ruleQueries := func() int {
+				n := 0
+				for _, q := range p.queries() {
+					if q.path == "/api/v1/query" || q.path == "/api/logs/v1/query" {
+						n++
+					}
+				}
+				return n
+			}
+			if n := ruleQueries(); n != 0 {
+				t.Errorf("%d rule queries from the old term's call, want 0: %+v", n, p.queries())
 			}
 			waitFor(t, 10*time.Second, "the commit under token 2", func() bool {
 				_ = ev.Pass(ctx, w2)
@@ -903,8 +918,8 @@ func TestCancelledSourceAfterDropTermPulsusDB(t *testing.T) {
 			if slices.Contains(written, 1) {
 				t.Errorf("writes under token 1: %v", written)
 			}
-			if n := len(p.queries()); n != 1 {
-				t.Errorf("%d PulsusDB requests, want 1 (the new term's)", n)
+			if n := ruleQueries(); n != 1 {
+				t.Errorf("%d rule queries, want 1 (the new term's): %+v", n, p.queries())
 			}
 		})
 	}
