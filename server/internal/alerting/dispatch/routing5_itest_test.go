@@ -216,7 +216,7 @@ func TestSimulatorScopedSource(t *testing.T) {
 			if sim := ask("a", nil); inhibitedName(sim) != "R1" || sim.Inhibition.Scope != "all" {
 				t.Errorf("organisation-wide: %+v, want c=a inhibited by R1", sim.Inhibition)
 			}
-			e.super.String("SELECT set_config('pulsus.dispatcher', '3', false)")
+			e.markWriter()
 			if _, err := e.super.Rows("DELETE FROM inhibit_sources WHERE org_id = $1 AND rule_id = $2", uuid.UUID(e.org), t2); err != nil {
 				t.Fatal(err)
 			}
@@ -267,7 +267,7 @@ func TestRuleRoutesPrune(t *testing.T) {
 			w := e.leader(t)
 			e.route(t, d, w, e.org, `{"groupBy":["team"],"routes":[{"name":"a","matchers":[{"name":"team","op":"=","value":"a"}]}]}`)
 			live := mustCompileTree(t, e, e.org).Root().ID
-			e.super.String("SELECT set_config('pulsus.dispatcher', '3', false)")
+			e.markWriter()
 			for _, id := range []string{live, "r0000000000000001"} {
 				storetest.Exec(t, e.tdb.SuperURL, "INSERT INTO rule_routes (org_id, rule_id, route_id, seen_at) VALUES ($1, $2, $3, now() - interval '40 days')",
 					uuid.UUID(e.org), r, id)

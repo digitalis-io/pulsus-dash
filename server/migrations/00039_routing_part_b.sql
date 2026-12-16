@@ -1,7 +1,7 @@
 -- +goose Up
 -- Notification routing part B (#635, T16 §4.8, T11 §4.6, ADR-0077 §2 and §8): the routes each rule
 -- was placed at (rule_routes, used-by), the versioned inhibition sources (inhibit_sources), the rule
--- heads a chunked switch routes by (cut_rule_heads), the members an nflog row carries while
+-- placement plan a chunked switch applies (cut_plan), the members an nflog row carries while
 -- inhibited, the time a rule version took effect, the inhibition of a copy, and the durable cut of
 -- a chunked switch with the sources' backfill flag. Three new tables, nullable or constant-default
 -- columns, three stamp triggers and the guard replaced (T11-012): metadata only, no rewrite and no
@@ -29,7 +29,15 @@ CREATE TABLE inhibit_sources (org_id uuid NOT NULL REFERENCES orgs (id), alert_k
   PRIMARY KEY (org_id, alert_key, starts_at, effective_from));
 CREATE INDEX inhibit_sources_to ON inhibit_sources (org_id, effective_to);
 
--- The rule heads a chunked switch routes by (§4.4), taken at its first chunk.
+-- A chunked switch's placement plan (§4.4, A1-3), built from one repeatable-read snapshot and
+-- applied chunk by chunk: one row per copy of an open episode (op keep, add, drop or end), with an
+-- added copy's group and, at an incident node, its incident or its rule fallback; ends_at is an
+-- ended copy's end.
+CREATE TABLE cut_plan (org_id uuid NOT NULL REFERENCES orgs (id), target bigint NOT NULL,
+  alert_key bytea NOT NULL, starts_at timestamptz NOT NULL, group_hash bytea NOT NULL,
+  op text NOT NULL CHECK (op IN ('keep', 'add', 'drop', 'end')), route_ids text[], group_key text,
+  ref text, group_labels jsonb, next_flush_at timestamptz, incident_id uuid, fallback boolean,
+  ends_at timestamptz, PRIMARY KEY (org_id, target, alert_key, starts_at, group_hash));
 CREATE TABLE cut_rule_heads (org_id uuid NOT NULL REFERENCES orgs (id), rule_id uuid NOT NULL,
   uid text NOT NULL, title text NOT NULL, severity text NOT NULL, deleted_at timestamptz,
   PRIMARY KEY (org_id, rule_id));
@@ -42,18 +50,21 @@ ALTER TABLE alert_rule_versions ADD COLUMN effective_at timestamptz;
 -- The inhibition rule a copy was inhibited by at its group's last decision (NULL: not inhibited).
 ALTER TABLE notify_alerts ADD COLUMN inhibited_by text;
 -- The durable cut of a chunked switch (§4.4): target P, boundary B, E_B and the last alert key
--- placed; sources_ready once inhibit_sources was backfilled for the organisation.
+-- placed, cut_planned once its plan is written; sources_ready once inhibit_sources was
+-- backfilled for the organisation.
 ALTER TABLE dispatch_state ADD COLUMN cut_target bigint, ADD COLUMN cut_b timestamptz,
   ADD COLUMN cut_eb bigint, ADD COLUMN cut_cursor bytea,
-  ADD COLUMN sources_ready boolean NOT NULL DEFAULT false;
+  ADD COLUMN sources_ready boolean NOT NULL DEFAULT false, ADD COLUMN cut_planned boolean NOT NULL DEFAULT false;
 
 ALTER TABLE rule_routes ENABLE ROW LEVEL SECURITY;  ALTER TABLE rule_routes FORCE ROW LEVEL SECURITY;
 CREATE POLICY org_isolation ON rule_routes USING (org_id = pulsus_org()) WITH CHECK (org_id = pulsus_org());
 ALTER TABLE inhibit_sources ENABLE ROW LEVEL SECURITY;  ALTER TABLE inhibit_sources FORCE ROW LEVEL SECURITY;
 CREATE POLICY org_isolation ON inhibit_sources USING (org_id = pulsus_org()) WITH CHECK (org_id = pulsus_org());
+ALTER TABLE cut_plan ENABLE ROW LEVEL SECURITY;  ALTER TABLE cut_plan FORCE ROW LEVEL SECURITY;
+CREATE POLICY org_isolation ON cut_plan USING (org_id = pulsus_org()) WITH CHECK (org_id = pulsus_org());
 ALTER TABLE cut_rule_heads ENABLE ROW LEVEL SECURITY;  ALTER TABLE cut_rule_heads FORCE ROW LEVEL SECURITY;
 CREATE POLICY org_isolation ON cut_rule_heads USING (org_id = pulsus_org()) WITH CHECK (org_id = pulsus_org());
-GRANT SELECT, INSERT, UPDATE, DELETE ON rule_routes, inhibit_sources, cut_rule_heads TO pulsus_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON rule_routes, inhibit_sources, cut_plan, cut_rule_heads TO pulsus_app;
 
 -- +goose StatementBegin
 -- A new rule version's effective_at: the time after the rule row's lock (any release's writer), so
@@ -137,5 +148,5 @@ END $$;
 -- +goose StatementEnd
 CREATE TRIGGER inhibit_sources_dispatch_guard BEFORE INSERT OR UPDATE OR DELETE ON inhibit_sources
   FOR EACH ROW EXECUTE FUNCTION pulsus_dispatch_guard();
-CREATE TRIGGER cut_rule_heads_dispatch_guard BEFORE INSERT OR UPDATE OR DELETE ON cut_rule_heads
+CREATE TRIGGER cut_plan_dispatch_guard BEFORE INSERT OR UPDATE OR DELETE ON cut_plan
   FOR EACH ROW EXECUTE FUNCTION pulsus_dispatch_guard();

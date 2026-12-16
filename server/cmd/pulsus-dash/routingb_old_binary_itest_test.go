@@ -136,7 +136,7 @@ func TestChunkedSwitchOldLeaderOldBinary(t *testing.T) {
 				binary.BigEndian.PutUint64(k[16:], uint64(i)) //nolint:gosec // small
 				return k
 			}
-			p.exec(t, "SELECT set_config('pulsus.dispatcher', '3', false)")
+			p.exec(t, "SELECT set_config('pulsus.dispatcher', '3', false), set_config('pulsus.dispatch_writer', 'sources_v1', false)")
 			for s := range 25 {
 				labels := `{"shard":"` + string(rune('a'+s)) + `"}`
 				gk := policy.GroupKey(policy.DefaultRef, map[string]string{"shard": string(rune('a' + s))})
@@ -151,11 +151,9 @@ func TestChunkedSwitchOldLeaderOldBinary(t *testing.T) {
 					SELECT $1, $2, k, now(), 'firing', $3, $4::jsonb, 1, now(), ARRAY[$5] FROM unnest($6::bytea[]) AS k`, uuid.UUID(p.org), h[:], r, labels, root, keys)
 			}
 			p.save(t, `{"groupBy":["shard"],"groupWait":"1h","routes":[{"name":"x","matchers":[{"name":"shard","op":"=","value":"z"}],"receiver":"cp-a"}]}`)
+			// A cut not yet planned (#635 A1-3): this release plans it when it resumes.
 			p.exec(t, `UPDATE dispatch_state SET cut_target = 2, cut_b = now(), cut_eb = (SELECT coalesce(max(id), 0) FROM alert_events WHERE org_id = $1),
-				cut_cursor = $2 WHERE org_id = $1`, uuid.UUID(p.org), key(1999))
-			p.exec(t, `INSERT INTO cut_rule_heads (org_id, rule_id, uid, title, severity, deleted_at)
-				SELECT a.org_id, a.id, a.uid, a.title, coalesce(v.spec->>'severity', ''), a.deleted_at FROM alert_rules a
-				JOIN alert_rule_versions v ON v.org_id = a.org_id AND v.rule_id = a.id AND v.version = a.head_version WHERE a.org_id = $1`, uuid.UUID(p.org))
+				cut_cursor = NULL, cut_planned = false WHERE org_id = $1`, uuid.UUID(p.org))
 			p.emitEvent(t, r, 200)
 			// The dispatcher's tables only: the previous release's evaluator may append outbox events.
 			dispatcherState := func() string {
@@ -201,4 +199,95 @@ func mustRoot(t *testing.T, tree string) string {
 		t.Fatal(fe)
 	}
 	return c.Root().ID
+}
+
+// TestSourcesGuardOldLeaderOldBinary (#635 A1-1): once this release has backfilled an
+// organisation's inhibition sources (sources_ready), the previous release's leader cannot write
+// its source-bearing state: its fold of a source's event and its flush of a deleted rule's episode
+// (the end and the cleanup) are refused (P0001), logged, and change nothing; an organisation this
+// release never routed runs normally under it. After the handback, the inhibition is that of a run
+// that was always this release's: the source folded late inhibits its target.
+func TestSourcesGuardOldLeaderOldBinary(t *testing.T) {
+	bin := oldBinary(t)
+	if oldSchema(t) >= routingBMigration {
+		t.Skip("the sources guard needs a previous release before migration 39")
+	}
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			p := newPolicyEnv(t, c)
+			cur := p.startLeader(t)
+			cp := []byte(`{"uid":"cp-a","name":"cp-a","isDefault":true,"delivery":{"retries":2,"timeoutSeconds":5,"sendResolved":true},
+				"integrations":[{"uid":"hook","kind":"webhook","settings":{"url":{"value":"` + p.rc.URL + `/a"}}}]}`)
+			if code, _, b := doAt(t, cur.addr, "POST", "/api/dash/v1/alerting/contact-points", cp); code != 201 {
+				t.Fatalf("create contact point = %d %s", code, b)
+			}
+			s, tg, del := p.quietRule(t, cur.addr, "S"), p.quietRule(t, cur.addr, "T"), p.quietRule(t, cur.addr, "D")
+			p.save(t, `{"groupBy":["severity"],"groupWait":"2s","groupInterval":"10m","repeatInterval":"1h","routes":[],"inhibitRules":[`+
+				`{"name":"R1","sourceMatchers":[{"name":"severity","op":"=","value":"critical"}],"targetMatchers":[{"name":"severity","op":"=","value":"warning"}],"equal":["cluster"]}]}`)
+			ready := func() bool {
+				return storetest.QueryString(t, p.db.SuperURL, "SELECT coalesce((SELECT sources_ready::text FROM dispatch_state WHERE org_id = $1), '-')", uuid.UUID(p.org)) == "true"
+			}
+			p.emitAt(t, del, 1, "firing", time.Now().UTC(), map[string]string{"severity": "info"})
+			waitCond(t, 60*time.Second, "the routed ingest backfills the sources", ready)
+			waitCond(t, 30*time.Second, "D's fold", func() bool {
+				return storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM alert_events WHERE org_id = $1 AND consumed_at IS NULL AND kind = 'transition'", uuid.UUID(p.org)) == 0
+			})
+			cur.stop(t)
+			// An organisation this release never routed, with a rule and an event.
+			other := uuid.New()
+			storetest.Exec(t, p.db.SuperURL, "INSERT INTO orgs (id, slug, name) VALUES ($1, 'other', 'Other')", other)
+			storetest.Exec(t, p.db.SuperURL, "INSERT INTO folders (org_id, id, uid, title, path) VALUES ($1, gen_random_uuid(), 'root', 'Root', '/')", other)
+			orule := uuid.New()
+			storetest.Exec(t, p.db.SuperURL, `INSERT INTO alert_rules (org_id, id, uid, folder_id, owner_sa_id, title, kind, head_version, etag, shard)
+				SELECT $1, $2, 'o', f.id, gen_random_uuid(), 'O', 'threshold', 1, 1, 0 FROM folders f WHERE f.org_id = $1`, other, orule)
+			storetest.Exec(t, p.db.SuperURL, `INSERT INTO alert_rule_versions (org_id, rule_id, version, spec, schema_version, content_hash, author_kind, source)
+				VALUES ($1, $2, 1, '{"title":"O","severity":"SEV2"}', 1, sha256('o'::bytea), 'local', 'ui')`, other, orule)
+			idem := make([]byte, 32)
+			_, _ = rand.Read(idem)
+			body := `{"v":1,"rule":"r","ruleId":"` + orule.String() + `","version":1,"placeholder":false,"labels":{},"from":"pending","to":"firing",` +
+				`"flags":[],"data":"ok","t":"` + time.Now().UTC().Format("2006-01-02T15:04:05.000Z") + `","value":1,"severity":"SEV2","notify":true}`
+			storetest.Exec(t, p.db.SuperURL, `INSERT INTO alert_events (org_id, rule_id, labels_hash, kind, idem_key, fencing, body, visible_at)
+				VALUES ($1, $2, '\x0000000000000001', 'transition', $3, 1, $4::jsonb, now())`, other, orule, idem, body)
+
+			old := startOldLeader(t, bin, p.db, p.org.String(), p.kek)
+			// The source fires (its fold is refused) and D is deleted (its flush is refused).
+			t0 := time.Now().UTC()
+			p.emitAt(t, s, 1, "firing", t0, map[string]string{"severity": "critical", "cluster": "a"})
+			storetest.Exec(t, p.db.SuperURL, "UPDATE alert_rules SET deleted_at = now() WHERE id = $1", del)
+			p.exec(t, "UPDATE notify_groups SET next_flush_at = now() WHERE org_id = $1", uuid.UUID(p.org)) // D's group is due
+			waitCond(t, 60*time.Second, "the previous release's refusal", func() bool {
+				return strings.Contains(old.out.String(), "sources are tracked")
+			})
+			waitCond(t, 30*time.Second, "the other organisation's fold", func() bool {
+				return storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM alert_events WHERE org_id = $1 AND consumed_at IS NULL", other) == 0
+			})
+			time.Sleep(5 * time.Second)
+			if n := storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM alert_events WHERE org_id = $1 AND rule_id = $2 AND consumed_at IS NULL", uuid.UUID(p.org), s); n != 1 {
+				t.Errorf("the source's event was consumed by the previous release (%d pending)", n)
+			}
+			if n := storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM notify_alerts WHERE org_id = $1 AND rule_id = $2 AND ends_at IS NULL", uuid.UUID(p.org), del); n != 1 {
+				t.Errorf("the previous release ended or cleaned D's episode (%d open copies)", n)
+			}
+			// D is restored (its deletion recorded, as a restore does).
+			storetest.Exec(t, p.db.SuperURL, `INSERT INTO alert_rule_deletions (org_id, rule_id, deleted_at, restored_at)
+				SELECT org_id, id, deleted_at, now() FROM alert_rules WHERE id = $1`, del)
+			storetest.Exec(t, p.db.SuperURL, "UPDATE alert_rules SET deleted_at = NULL WHERE id = $1", del)
+			old.stop()
+
+			// The handback: the target fires; the source folded late inhibits it.
+			cur = p.startLeader(t)
+			defer cur.stop(t)
+			p.emitAt(t, tg, 1, "firing", time.Now().UTC(), map[string]string{"severity": "warning", "cluster": "a"})
+			p.rc.Wait(t, 1, 60*time.Second) // the source's critical group pages
+			time.Sleep(8 * time.Second)
+			for _, x := range p.rc.Posts() {
+				if strings.Contains(string(x.Body), `"severity":"warning"`) && strings.Contains(string(x.Body), `"alertname":"T"`) {
+					t.Errorf("the target was paged after the handback, want inhibited by the source: %s", x.Body)
+				}
+			}
+			if n := storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM inhibit_sources WHERE org_id = $1 AND rule_id = $2", uuid.UUID(p.org), s); n != 1 {
+				t.Errorf("%d source versions of S after the handback, want 1", n)
+			}
+		})
+	}
 }

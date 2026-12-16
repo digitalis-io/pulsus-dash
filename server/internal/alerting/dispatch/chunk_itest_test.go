@@ -68,7 +68,7 @@ func (e *henv) seedOpen(t *testing.T, org core.OrgID, rule uuid.UUID, n, moved, 
 			aGroups, aKeys, aLabelStr = append(aGroups, h[:]), append(aKeys, k), append(aLabelStr, string(ab))
 		}
 	}
-	e.super.String("SELECT set_config('pulsus.dispatcher', '3', false)")
+	e.markWriter()
 	e.super.String(`WITH gi AS (INSERT INTO notify_groups (org_id, group_hash, route_id, group_key, next_flush_at, created_at, fencing,
 		receiver_ref, group_labels, decided)
 		SELECT $1, u.h, $2, u.k, $6::timestamptz + interval '1 hour', $6, 0, '@default', u.l::jsonb, true
@@ -345,5 +345,142 @@ func TestChunkedCutoverBench(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// incTree routes the alerts of rules Q and Z to cp-b by incident; the rest stays at cp-d by shard.
+const incTree = `{"groupBy":["shard"],"groupWait":"10s","groupInterval":"1m","repeatInterval":"1h","routes":[` +
+	`{"name":"inc","matchers":[{"name":"alertname","op":"=~","value":"Q|Z"}],"receiver":"cp-b","groupBy":["@incident"]}]}`
+
+// incidentID is the incident the incident tests share across their organisations (its key is in
+// the group keys compared).
+var incidentID = uuid.MustParse("0a000000-0000-4000-8000-000000000001")
+
+// seedIncident inserts the open incident incidentID of org with no member.
+func (e *henv) seedIncident(t *testing.T, org core.OrgID, at time.Time) {
+	t.Helper()
+	storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO incidents (org_id, id, number, title, severity, status, opened_at, last_onset_at, last_activity_at)
+		VALUES ($1, $2, 1, 'Incident', 'SEV2', 'open', $3, $3, $3)`, uuid.UUID(org), incidentID, at)
+}
+
+// joinIncident makes rule's series i (a seedOpen key) a member of incidentID from joined.
+func (e *henv) joinIncident(t *testing.T, org core.OrgID, rule uuid.UUID, i int, joined time.Time) {
+	t.Helper()
+	lh := make([]byte, 8)
+	binary.BigEndian.PutUint64(lh, uint64(i)) //nolint:gosec // small
+	storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO incident_alerts (org_id, incident_id, rule_id, labels_hash, joined_at, last_enter_at, active)
+		VALUES ($1, $2, $3, $4, $5, $5, true)`, uuid.UUID(org), incidentID, rule, lh, joined)
+}
+
+// incidentPlacement is the organisation's placement with its incident routes and rule fallbacks.
+func (e *henv) incidentPlacement(t *testing.T, org core.OrgID) string {
+	t.Helper()
+	return e.placement(t, org) + "#" + e.q(`SELECT coalesce((SELECT string_agg(incident_id::text || '/' || ref || '/' || group_key, ';' ORDER BY ref)
+			FROM incident_routes WHERE org_id = $1), '') || '#' ||
+		coalesce((SELECT string_agg(rule_id::text || encode(labels_hash, 'hex') || '/' || ref || '/' || group_key, ';' ORDER BY rule_id, labels_hash)
+			FROM incident_route_fallbacks WHERE org_id = $1), '')`, org)
+}
+
+// TestChunkedSwitchGrouperAdvance (#635 A1-3): the grouper adds a key of a later chunk to the
+// incident after the first chunk; a takeover completes the cut: the placement, the incident routes
+// and the rule fallbacks are the atomic switch's (planned before the advance).
+func TestChunkedSwitchGrouperAdvance(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			t0 := e.clock.Now()
+			origin := t0.Add(-time.Minute)
+			da, _ := e.dispatcher(t, tt)
+			da.cutChunk = 1 << 30
+			wa := e.leader(t)
+			atomic := e.chunkOrg(t, da, wa, "atomic", 4981, 0, origin)
+			e.seedIncident(t, atomic.org, origin.Add(-time.Hour))
+			e.joinIncident(t, atomic.org, atomic.z, 0, origin.Add(-time.Hour))
+			e.put(t, atomic.org, incTree)
+			e.passAt(t, da, wa, t0.Add(time.Second))
+			if e.routedVersion(atomic.org) != 2 {
+				t.Fatal("the atomic switch did not commit")
+			}
+
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			co := e.chunkOrg(t, d, w, "chunked", 4981, 0, origin)
+			e.seedIncident(t, co.org, origin.Add(-time.Hour))
+			e.joinIncident(t, co.org, co.z, 0, origin.Add(-time.Hour))
+			e.put(t, co.org, incTree)
+			d.withHook(func(_ context.Context, p hookPoint, reason string) error {
+				if p == hookChunkCommitted && reason == "1" {
+					e.joinIncident(t, co.org, co.z, 1, origin.Add(-time.Hour)) // the grouper advances
+					return errCrash
+				}
+				return nil
+			})
+			e.passAt(t, d, w, t0.Add(time.Second))
+			d2, _ := e.dispatcher(t, tt)
+			w2 := e.leader(t)
+			e.passAt(t, d2, w2, t0.Add(2*time.Second))
+			if e.routedVersion(co.org) != 2 {
+				t.Fatal("the takeover did not complete the cut")
+			}
+			if got, want := e.incidentPlacement(t, co.org), e.incidentPlacement(t, atomic.org); got != want {
+				t.Errorf("the cut's placement differs from the atomic switch planned before the grouper advanced")
+			}
+		})
+	}
+}
+
+// TestChunkedSwitchIncidentFallback (#635 A1-3): a member of the incident placed in its rule's
+// fallback group at cp-b before the grouper stamped it makes that group the incident's route at
+// cp-b in the plan; a leader killed after the first chunk is taken over: incident_routes (I, cp-b)
+// holds that @rule= key, and the rows are the atomic switch's.
+func TestChunkedSwitchIncidentFallback(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			t0 := e.clock.Now()
+			origin := t0.Add(-time.Minute)
+			setup := func(o chunkOrg) {
+				e.seedIncident(t, o.org, origin.Add(-time.Hour))
+				// Q's series 0 was placed at cp-b in its rule's fallback group before the grouper
+				// stamped it into the incident: its recorded fallback decides the incident's route.
+				e.joinIncident(t, o.org, o.a, 0, origin.Add(-time.Hour))
+				storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO incident_route_fallbacks (org_id, rule_id, labels_hash, starts_at, ref, group_key, created_at)
+					VALUES ($1, $2, '\x0000000000000000', $3, 'cp-b', $4, $3)`, uuid.UUID(o.org), o.a, origin, policy.RuleKey("cp-b", o.a))
+				e.joinIncident(t, o.org, o.z, 0, origin.Add(-time.Hour))
+				e.put(t, o.org, incTree)
+			}
+			da, _ := e.dispatcher(t, tt)
+			da.cutChunk = 1 << 30
+			wa := e.leader(t)
+			atomic := e.chunkOrg(t, da, wa, "atomic", 4981, 0, origin)
+			setup(atomic)
+			e.passAt(t, da, wa, t0.Add(time.Second))
+
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			co := e.chunkOrg(t, d, w, "chunked", 4981, 0, origin)
+			setup(co)
+			d.withHook(func(_ context.Context, p hookPoint, reason string) error {
+				if p == hookChunkCommitted && reason == "1" {
+					return errCrash
+				}
+				return nil
+			})
+			e.passAt(t, d, w, t0.Add(time.Second))
+			d2, _ := e.dispatcher(t, tt)
+			w2 := e.leader(t)
+			e.passAt(t, d2, w2, t0.Add(2*time.Second))
+			if e.routedVersion(co.org) != 2 {
+				t.Fatal("the takeover did not complete the cut")
+			}
+			want := policy.RuleKey("cp-b", co.a)
+			if got := e.q("SELECT coalesce((SELECT group_key FROM incident_routes WHERE org_id = $1 AND incident_id = $2 AND ref = 'cp-b'), '-')",
+				co.org, incidentID); got != want {
+				t.Errorf("incident_routes (I, cp-b) = %s, want the member's fallback %s", got, want)
+			}
+			if got, want := e.incidentPlacement(t, co.org), e.incidentPlacement(t, atomic.org); got != want {
+				t.Errorf("the cut's placement differs from the atomic switch")
+			}
+		})
 	}
 }
