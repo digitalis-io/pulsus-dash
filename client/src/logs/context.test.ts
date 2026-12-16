@@ -154,7 +154,8 @@ describe('unit:log-context', () => {
     expect(v.holds?.(4, 8)).toBe(false);
     // Over Filter lines' matches 0, 1, 8, 9 Exact makes one group: 0, 1, 8 and 9, not 2–7.
     const m = new DedupeIndex('exact');
-    while (!m.step(buffer, matchSequence([0, 1, 8, 9], 4), 3));
+    const matches = matchSequence([0, 1, 8, 9], 4);
+    while (!m.step(buffer, matches, 3));
     const mv = m.view();
     expect(mv.length).toBe(1);
     expect([0, 1, 8, 9].map((o) => mv.holds?.(0, o))).toEqual([true, true, true, true]);

@@ -328,9 +328,9 @@ export function DerivedLogList(props: DerivedLogListProps): JSX.Element {
     }
     const i = rowAtOrBefore(seq, shown, a.ord);
     const o = i >= 0 ? seq.ordAt(i) : -1;
-    // A group shown at `o` covers the held ordinals up to `o + count − 1` when its rows are held
-    // rows in order (dedupe without a filter).
-    const covers = o === a.ord || (!stages.filter && i >= 0 && a.ord < o + seq.countAt(i));
+    // The row shown at `o`, or the dedupe group there that folds the anchor (T26-020): over the
+    // held rows a run of ordinals, over a filtered or context sequence its input rows' ordinals.
+    const covers = o === a.ord || (i >= 0 && (seq.holds?.(i, a.ord) ?? false));
     if (covers) {
       placed.current = a.key;
       const offset = virtualizer.measurementsCache[i]?.start;

@@ -260,16 +260,20 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
   /** The rows the derived list lists (its caps applied): the minimap maps those. */
   const [derivedShown, setDerivedShown] = useState(0);
   /** The derived list's key: a stage change (dedupe or context) carries the top row; a new filter
-   *  text starts at the top (#288). */
+   *  text starts at the top (#288); clearing the filter returns to the top row it was typed over
+   *  (`unfiltered`: the derived list's, while dedupe keeps it shown). */
   const stageKey = `${filterText}|${dedupe}|${String(context)}`;
   const [stage, setStage] = useState({
     key: stageKey,
     text: filterText,
     anchor: null as number | null,
+    unfiltered: null as number | null,
   });
   if (stage.key !== stageKey) {
-    const kept = stage.text === filterText ? topOrdRef.current : null;
-    setStage({ key: stageKey, text: filterText, anchor: kept });
+    const top = topOrdRef.current;
+    const unfiltered = stage.text === '' ? top : stage.unfiltered;
+    const kept = stage.text === filterText ? top : filterText === '' ? unfiltered : null;
+    setStage({ key: stageKey, text: filterText, anchor: kept, unfiltered });
   }
   // The column fades in when the minimap is turned on, not when it mounts with the list.
   const [minimapSeen, setMinimapSeen] = useState(minimap);

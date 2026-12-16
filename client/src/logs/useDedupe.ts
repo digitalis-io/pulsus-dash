@@ -26,6 +26,8 @@ export interface DedupeView {
   readonly hidden: number;
   /** The scan has reached every row of its input. */
   readonly complete: boolean;
+  /** The input's `source` the groups were made over. */
+  readonly source: object;
 }
 
 /**
@@ -68,6 +70,7 @@ export function useDedupe(
       const now = performance.now();
       const until = now + SLICE_MS;
       const seq = input();
+      const source = seq.source;
       let done = index.step(pager.buffer, seq, STEP_ROWS);
       while (!done && performance.now() < until) done = index.step(pager.buffer, seq, STEP_ROWS);
       if (!done && now - published < PUBLISH_MS) {
@@ -76,7 +79,7 @@ export function useDedupe(
       }
       published = now;
       setView((v) =>
-        v !== null && v.index === index && v.version === index.version
+        v !== null && v.index === index && v.version === index.version && v.source === source
           ? v
           : {
               index,
@@ -84,6 +87,7 @@ export function useDedupe(
               seq: index.view(),
               hidden: index.hidden,
               complete: done,
+              source,
             },
       );
       if (!done) timer = setTimeout(run, 0);
@@ -94,6 +98,16 @@ export function useDedupe(
     };
   }, [pager, state, mode, filtering, filter, context]);
 
-  // Until the new mode's first slice is published, nothing is shown for it.
-  return mode === 'off' || view === null || view.index.mode !== mode ? null : view;
+  // Until the first slice for this mode and this input is published, nothing is shown: groups
+  // of another input (the filter just cleared, context turned on) would place the list's anchor
+  // on rows that are about to change.
+  const source =
+    context !== null
+      ? context.source
+      : filtering && filter !== null
+        ? filter.index.ords
+        : pager.buffer;
+  return mode === 'off' || view === null || view.index.mode !== mode || view.source !== source
+    ? null
+    : view;
 }
