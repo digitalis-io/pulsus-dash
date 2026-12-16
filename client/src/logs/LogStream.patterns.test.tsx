@@ -471,15 +471,24 @@ interface Clock {
 }
 
 /** A pager over `frame` (one page) and `LogStream` in Lines; `seed` runs before the first render. */
-async function mountLoaded(o: { frame?: LogFrame; seed?: (pager: LogPager) => void } = {}) {
+async function mountLoaded(
+  o: {
+    frame?: LogFrame;
+    seed?: (pager: LogPager) => void;
+    caps?: { entries: number };
+    cursor?: string;
+  } = {},
+) {
   const logs = scriptedLogsApi();
-  const pager = new LogPager(logs, input);
+  const pager = new LogPager(logs, input, o.caps);
   pagers.push(pager);
   void pager.start();
   o.seed?.(pager);
   const api = scriptedPatternsApi();
   const r = render(<Host pager={pager} api={api} />);
-  await act(() => logs.resolve(0, streamsResult(o.frame ?? linesFrame(Q, at(12, 0, 30)), null)));
+  await act(() =>
+    logs.resolve(0, streamsResult(o.frame ?? linesFrame(Q, at(12, 0, 30)), o.cursor ?? null)),
+  );
   return { ...r, logs, pager, api, user: userEvent.setup() };
 }
 
@@ -671,6 +680,71 @@ describe('unit:log-patterns-view (LogStream, loaded source)', () => {
     });
     expect(rowOf(job(0))?.querySelector('[data-pattern-new]')).not.toHaveAttribute('data-late');
     expect(document.querySelector('[data-pattern-status]')).toBeNull();
+  });
+
+  it('check failed, its batch evicted: Retry settles at once with no request; known badges back', async () => {
+    const clock: Clock = { t: 0 };
+    /** `job(from)` … `job(to − 1)`, each on `n` lines. */
+    const jobs = (from: number, to: number, n: number, atMs: number): LogFrame => {
+      const lines: string[] = [];
+      for (let i = from; i < to; i++) for (let j = 0; j < n; j++) lines.push(job(i));
+      return linesFrame(lines, atMs);
+    };
+    // Page 0: 50 templates of 1 line (the second batch); page 1: 200 of 2 lines (the first).
+    const a = await mountLoaded({
+      frame: jobs(200, 250, 1, at(12, 5)),
+      cursor: 'c1',
+      caps: { entries: 450 },
+      seed: seeded(clock),
+    });
+    void a.pager.loadTail();
+    await act(() =>
+      a.logs.resolve(a.logs.calls.length - 1, streamsResult(jobs(0, 200, 2, at(12, 20)), 'c2')),
+    );
+    expect(a.pager.buffer.length).toBe(450);
+    await toPatterns(a.user);
+    await a.api.calls[0]?.resolve(PIPELINE);
+    await waitFor(() => {
+      expect(a.api.calls).toHaveLength(2);
+    });
+    expect(a.api.calls[1]?.req.templates).toHaveLength(200);
+    await a.api.calls[1]?.resolve(
+      statusesResult(sentOf(a.api, 1).map((x) => (x === job(0) ? 'new' : 'seen'))),
+    );
+    await waitFor(() => {
+      expect(rowOf(job(0))?.querySelector('[data-pattern-new]')).not.toBeNull();
+    });
+    await tick(a.pager, clock, 2000);
+    expect(a.api.calls).toHaveLength(3);
+    expect(a.api.calls[2]?.req.templates).toEqual(
+      Array.from({ length: 50 }, (_, i) => job(200 + i)),
+    );
+    await a.api.calls[2]?.reject(new ApiError('timeout', 'timed out'));
+    const strip = await screen.findByRole('alert');
+    expect(badges()).toHaveLength(0);
+    // Page 2 (lines of known templates) evicts page 0: the failed batch's templates are gone.
+    a.pager.protect(null);
+    void a.pager.loadTail();
+    await act(() =>
+      a.logs.resolve(a.logs.calls.length - 1, streamsResult(jobs(1, 2, 50, at(12, 40)), null)),
+    );
+    expect(a.pager.buffer.headPage).toBe(1);
+    await waitFor(() => {
+      expect(patternRows().length).toBeGreaterThan(0);
+    });
+    // The error strip stays until Retry.
+    expect(screen.getByRole('alert')).toBe(strip);
+    expect(badges()).toHaveLength(0);
+    await a.user.click(within(strip).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => {
+      expect(document.querySelector('[data-pattern-status]')).toBeNull();
+    });
+    await tick(a.pager, clock, 2000);
+    expect(a.api.calls).toHaveLength(3);
+    const badge = rowOf(job(0))?.querySelector('[data-pattern-new]');
+    expect(badge).not.toBeNull();
+    expect(badge).not.toHaveAttribute('data-late');
+    expect(summary()).not.toContain('Checking the baseline…');
   });
 
   it('Other footer: lines of templates past the cap', async () => {

@@ -11,7 +11,8 @@
  * timer for the rest), the first `STATUS_BATCH` templates without a status in Care order. A
  * `statuses` answer of the batch's length records them (an empty baseline makes every present and
  * later template `seen` and ends the calls); another kind or length, or a rejection, is the
- * baseline's `error` until Retry, and `failed` (no badges) until a retried answer is accepted. A template whose slot is freed loses its statuses (it is asked
+ * baseline's `error` until Retry, and `failed` (no badges) until a retried answer is accepted, or
+ * until a pass finds no held template left to check (its batch was evicted). A template whose slot is freed loses its statuses (it is asked
  * again if it returns), and an answer for it sent before is dropped. Each call is bounded by
  * `withTimeout`; `dispose()` aborts it. The browser never reads the query (ADR-0021): the route's
  * `pipeline` answer decides the source. Main thread; in the lazy `PatternList` chunk.
@@ -144,7 +145,15 @@ export class LoadedPatterns {
     if (e.phase === 'error' || e.baselineEmpty) return;
     if (!this.index.complete || this.flight !== null) return;
     const batch = this.batch(e);
-    if (batch.length === 0) return;
+    if (batch.length === 0) {
+      // Nothing held is left unchecked (a failed batch's templates were evicted): every status
+      // held came from an accepted answer, so the failure is settled without a request.
+      if (e.failed) {
+        e.failed = false;
+        this.changed();
+      }
+      return;
+    }
     const wait = this.lastSentAt + STATUS_GAP_MS - this.now();
     if (wait > 0) {
       this.gap = setTimeout(() => {

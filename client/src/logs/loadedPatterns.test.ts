@@ -272,6 +272,46 @@ describe('unit:log-patterns-view (LoadedPatterns)', () => {
     expect(lp.statuses('7d').failed).toBe(true);
   });
 
+  it('failed, its batch evicted: Retry clears it with no request', async () => {
+    /** `tpl(from)` … `tpl(to − 1)`, each on `n` lines. */
+    const jobs = (from: number, to: number, n: number, atMs: number): LogFrame => {
+      const lines: string[] = [];
+      for (let i = from; i < to; i++) for (let j = 0; j < n; j++) lines.push(tpl(i));
+      return linesFrame(lines, atMs);
+    };
+    // Page 0: the second batch (50 of 1 line); page 1: the first (200 of 2 lines).
+    const { pager, logs } = await pagerOf(jobs(200, 250, 1, at(12, 5)), { entries: 450 });
+    await loadTail(pager, logs, jobs(0, 200, 2, at(12, 20)), 'c2');
+    let fail = false;
+    const api = statusApi((req) =>
+      fail
+        ? new ApiError('timeout', 'timed out')
+        : statusesResult((req.templates ?? []).map((t) => (t === tpl(0) ? 'new' : 'seen'))),
+    );
+    const lp = loaded(pager);
+    lp.show(api, '7d');
+    scan(lp, pager);
+    await advance(100);
+    expect(lp.statuses('7d').statuses.get(tpl(0))).toBe('new');
+    fail = true;
+    await advance(2000);
+    expect(api.calls).toHaveLength(2);
+    expect(lp.statuses('7d').phase).toBe('error');
+    // Page 2 (known templates) evicts page 0: the failed batch's templates are gone.
+    await loadTail(pager, logs, jobs(1, 2, 50, at(12, 40)), null);
+    expect(pager.buffer.headPage).toBe(1);
+    scan(lp, pager);
+    expect(lp.statuses('7d').phase).toBe('error');
+    expect(lp.statuses('7d').failed).toBe(true);
+    lp.retry('7d');
+    const s = lp.statuses('7d');
+    expect(s.phase).toBe('idle');
+    expect(s.failed).toBe(false);
+    expect(s.pending).toBe(0);
+    await advance(5000);
+    expect(api.calls).toHaveLength(2);
+  });
+
   it('new pages: the next batch is exactly their new templates', async () => {
     const { pager, logs } = await pagerOf(manyFrame(3));
     const api = statusApi();
