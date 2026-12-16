@@ -190,8 +190,14 @@ func TestProberCoversEveryBinding(t *testing.T) {
 
 // TestProberScale (review r3 #3): 1,500 bindings, every phase 0, all but one silent to the
 // deadline: the reachable one is still probed on its grid, none missed; all 1,500 probes run at
-// once (no queue); the gauge stays 0.
+// once (no queue); the gauge stays 0. It runs in a synctest bubble: the slots' timing is that of
+// the prober's own schedule, not of the host's load (the probes of all 1,500 bindings fire at the
+// same instants, so on a loaded host the reachable one's wake-up can lag by tens of ms).
 func TestProberScale(t *testing.T) {
+	synctest.Test(t, testProberScale)
+}
+
+func testProberScale(t *testing.T) {
 	const n = 1500
 	every, timeout := 150*time.Millisecond, 50*time.Millisecond
 	set := &bindingSet{bs: manyBindings(n)}
