@@ -208,9 +208,11 @@ export function boardSteps(s: Script) {
         };
         /** Show › Patterns of `n` (#376, T26-040): the toggle group (arrows move, Space selects),
          *  then Baseline and Sort (Home, ArrowDown to the last option, Enter: the default baseline;
-         *  A–Z, then Care again), then Lines. The stub's panels have a line filter, so the body is
-         *  the interim note. */
-        const patternControls = async (title: string, n: string): Promise<void> => {
+         *  A–Z, then Care again), then Lines. Only one list is in Patterns at a time, so Baseline and
+         *  Sort have no `#n`. The stub's panels have a line filter: the body is the interim note.
+         *  In the panel editor (`editor`) the log display's own Show (`#2`) is operated with the
+         *  arrows only, so the draft keeps Lines. */
+        const patternControls = async (title: string, n: string, editor = false): Promise<void> => {
           await s.on(`radio "Lines"${n}`, 'Space');
           await press('ArrowRight');
           await press('Space');
@@ -222,15 +224,19 @@ export function boardSteps(s: Script) {
             await press('Enter');
             await expect(page.getByRole('listbox', { name: listbox })).toBeHidden();
           };
-          await pickIn(`button "7 days earlier Baseline"${n}`, 'Baseline', 2);
-          await pickIn(`button "Care Sort"${n}`, 'Sort', 2);
-          await pickIn(`button "A–Z Sort"${n}`, 'Sort', 0);
+          await pickIn('button "7 days earlier Baseline"', 'Baseline', 2);
+          await pickIn('button "Care Sort"', 'Sort', 2);
+          await pickIn('button "A–Z Sort"', 'Sort', 0);
           await s.on(`radio "Patterns"${n}`, 'ArrowLeft');
           await press('Space');
           await expect(rowsOf(title).first()).toBeVisible();
+          if (editor) {
+            await s.on('radio "Lines" #2', 'ArrowRight');
+            await press('ArrowLeft');
+          }
         };
         /** The order options (one tab stop; arrows move, Space selects) and Wrap lines of `n`. */
-        const streamControls = async (title: string, n = ''): Promise<void> => {
+        const streamControls = async (title: string, n = '', editor = false): Promise<void> => {
           await expect(rowsOf(title).first()).toBeVisible();
           await s.focus(`radio "Newest first"${n}`, { max: 160 });
           await press('Space');
@@ -244,7 +250,7 @@ export function boardSteps(s: Script) {
           await expect(rowsOf(title).first()).toBeVisible();
           await s.on(`checkbox "Wrap lines"${n}`, 'Space');
           await press('Space');
-          await patternControls(title, n);
+          await patternControls(title, n, editor);
           await minimapControls(n);
           await s.focus(`region "Log lines: ${title}"`, { max: 160 });
         };
@@ -277,7 +283,7 @@ export function boardSteps(s: Script) {
             await showPanel(title);
             await s.menuItem(`button "Panel menu: ${title}"`, 0);
             await expect(editor).toBeVisible();
-            await streamControls(title);
+            await streamControls(title, '', true);
             await closeEditor();
           }
 
