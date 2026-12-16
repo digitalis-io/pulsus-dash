@@ -622,9 +622,7 @@ func TestSlowHeartbeatsKeepMarks(t *testing.T) {
 		for i := 1; i < len(marks); i++ {
 			gap = max(gap, marks[i].at.Sub(marks[i-1].at))
 		}
-		if end := time.Now().Sub(marks[len(marks)-1].at); end > gap {
-			gap = end
-		}
+		gap = max(gap, time.Since(marks[len(marks)-1].at))
 		if gap >= 10*time.Second {
 			t.Errorf("largest gap between progress marks %v, want < 10 s (the liveness window)", gap)
 		}
