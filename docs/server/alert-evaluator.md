@@ -81,22 +81,27 @@ guard's `FOR SHARE` lock serialises any old write against the takeover.
 the previous snapshot) and adds one synthetic rule per organisation with a live heartbeat contact
 point: id `HeartbeatRuleID(org)`, never stored; interval 30 s; offset `HeartbeatOffset(org)`. It
 is never dirty (it has no state), so a new term ticks it at once. Its job runs no pause read and no
-query, and its result leaves the commit queue before the chunks: each heartbeat tick commits in its
-own fenced transaction, `InsertHeartbeatEvent` then `StampEventsVisible`, with no
-`WriteEvalBatch`. Under a backlog (#737):
+query. Heartbeat ticks never count as progress, so they leave the commit path (#737): `Work` and
+`Step` only hand each due tick, without blocking, to the term's **heartbeat writer**, and never
+wait for a heartbeat write. The writer commits each tick in its own fenced transaction under the
+term's context, `InsertHeartbeatEvent` then `StampEventsVisible`, with no `WriteEvalBatch`:
 
 - Each organisation has at most one heartbeat waiting, its newest tick: a newer tick replaces an
-  older one not yet written (`outcome="superseded"`).
+  older one not yet written (`outcome="superseded"`). One write per organisation at a time, never
+  an older tick after a newer one.
 - A waiting tick more than 40 s old when its write would start is not written (`outcome="stale"`):
   the dispatcher ignores a tick older than 40 s (T16-018), and the next tick replaces it.
-- Up to max(`Workers`, 4) heartbeat writes run at once, the organisation written longest ago first.
-  One `Work` or `Step` starts at most 32, none 1 s after its first, and waits for them before the
-  ordinary commits; the rest wait for the next `Work` or `Step`. So ordinary commits and the idle
-  mark are never held back past the liveness window.
+- Up to max(`Workers`, 4) writes run at once, the organisation written longest ago first.
+- The writer records each outcome; `Work` and `Step` take them without blocking and apply them (the
+  rule's last tick, `OnCommit`), so the rule state stays on the pass goroutine.
+- `ErrFenced` and `ErrNotLeader` stop the writer and end the term at the next `Work` or `Step`. The
+  term's drop cancels the writer's context first and waits for nothing: a write in flight ends with
+  its fenced transaction (2 s) and its rollback (bounded to 2 s). Any other error retries the same
+  tick after 1 s, unless a newer one arrived; only a commit moves its last tick.
 
-Heartbeats stay fresh while organisations × heartbeat transaction latency ÷ max(`Workers`, 4)
-stays under 30 s (for example 1,000 organisations at 100 ms on 64 workers: about 1.6 s). `ErrFenced` and `ErrNotLeader` end the term (the other writes are
-cancelled); any other error retries the same tick after 1 s; only a commit moves its last tick.
+The writer's throughput does not depend on the leader's cycle: heartbeats stay fresh while
+organisations × heartbeat transaction latency ÷ max(`Workers`, 4) stays under 30 s (for example
+1,000 organisations at 100 ms on 64 workers: about 1.6 s).
 Metrics: `dash_alerting_heartbeat_ticks_total{outcome}` (`committed`, `failed`, `fenced`,
 `superseded`, `stale`) and `dash_alerting_heartbeat_age_seconds`
 ([heartbeat](alert-heartbeat.md)).

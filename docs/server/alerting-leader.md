@@ -46,7 +46,9 @@ lease row, so a takeover `UPDATE` waits until every leader transaction in flight
 rolled back, then re-checks the expiry (T11-011). A guard that finds no row rolls back with
 `core.ErrFenced` and the term steps down with reason `fenced`. A fenced transaction is bounded to
 2 s: a 2 s context deadline, plus `statement_timeout` and `idle_in_transaction_session_timeout` of
-2 s, so a share lock never holds a renewal back for long, even when the Go side stalls.
+2 s, so a share lock never holds a renewal back for long, even when the Go side stalls. Its
+rollback, after a failure or a cancellation, runs under its own 2 s deadline (#737), so a stalled
+cleanup never holds the caller longer.
 
 The leader's work gets a `Writer` per term. It is bound to that term's fence and context, never to
 the current one: a pass that outlives its term gets `ErrNotLeader` and makes no database call, and
