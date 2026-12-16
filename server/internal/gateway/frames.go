@@ -74,6 +74,12 @@ func appendFrame(b []byte, s *pulsusdb.Series) []byte {
 
 // appendCompleteness appends the completeness block; dataAgeMs < 0 omits data_age_ms.
 func appendCompleteness(b []byte, c pulsusdb.Completeness, dataAgeMs int64) []byte {
+	return append(appendCompletenessMembers(b, c, dataAgeMs), '}')
+}
+
+// appendCompletenessMembers is appendCompleteness without its closing '}', so a route can add
+// members (the patterns route's approximation and pattern_coverage, T07-024).
+func appendCompletenessMembers(b []byte, c pulsusdb.Completeness, dataAgeMs int64) []byte {
 	b = append(b, `{"truncated":`...)
 	b = strconv.AppendBool(b, c.Truncated)
 	list := func(name string, xs []string) {
@@ -104,5 +110,5 @@ func appendCompleteness(b []byte, c pulsusdb.Completeness, dataAgeMs int64) []by
 		b = append(b, `,"read_cache_through_ms":`...)
 		b = strconv.AppendInt(b, c.ReadCacheThroughMs, 10)
 	}
-	return append(b, '}')
+	return b
 }
