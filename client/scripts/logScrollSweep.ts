@@ -83,25 +83,20 @@ export function inputFrames(s: readonly SweepSample[], drag?: DragRange): number
   return n;
 }
 
-/** The stalls of `s`, each sample's input and top row taken in the same frame (the top row after
- *  the list's own frame callbacks ran): a sample k whose input (since k − 1) asked to move the way
- *  the list could move at k − 1, while its top row is still the one at k − 1. Only a gesture's
- *  first input frame (the first in `s`) has one frame of latency: it stalls only when the top row
- *  at k + 1 is still the one at k − 1. The first sample is not judged. */
+/** The stalls of `s`, each sample's input and position taken in the same frame (the position after
+ *  the frame's rAF callbacks and layout, so after the list applied the input): a sample k whose
+ *  input (since k − 1) asked to move the way the list could move at k − 1, while its top row is
+ *  still the one at k − 1. The first sample is the pre-input baseline; every input frame is
+ *  judged, the first one too. */
 export function stalls(s: readonly SweepSample[], drag?: DragRange): number {
   let n = 0;
-  let first = true;
   for (let k = 1; k < s.length; k += 1) {
     const a = s[k - 1];
     const b = s[k];
     if (a === undefined || b === undefined) continue;
     const d = inputDir(a, b, drag);
-    if (d === 0) continue;
-    const latency = first;
-    first = false;
-    if (!(d > 0 ? a.canDown : a.canUp) || a.top === null) continue;
-    const then = latency ? s[k + 1] : b;
-    if (then !== undefined && then.top === a.top) n += 1;
+    if (d === 0 || !(d > 0 ? a.canDown : a.canUp) || a.top === null) continue;
+    if (b.top === a.top) n += 1;
   }
   return n;
 }
@@ -112,8 +107,22 @@ export interface SampleGaps {
   readonly nullTops: number;
 }
 
+/** What a recording lacks for `stalls` to judge it: `missing`, frames whose position was not
+ *  delivered or whose frame number was skipped (an empty recording has no baseline: 1);
+ *  `nullTops`, input frames whose position, or whose baseline (the frame before), shows no row. */
 export function sampleGaps(s: readonly SweepSample[], drag?: DragRange): SampleGaps {
-  void s;
-  void drag;
-  return { missing: -1, nullTops: -1 };
+  if (s.length === 0) return { missing: 1, nullTops: 0 };
+  let missing = 0;
+  let nullTops = 0;
+  const f0 = s[0]?.frame ?? 0;
+  for (let k = 0; k < s.length; k += 1) {
+    const b = s[k];
+    if (b === undefined) continue;
+    if (!b.observed) missing += 1;
+    else if (b.frame !== f0 + k) missing += 1;
+    const a = s[k - 1];
+    if (a === undefined || inputDir(a, b, drag) === 0) continue;
+    if (a.top === null || b.top === null) nullTops += 1;
+  }
+  return { missing, nullTops };
 }

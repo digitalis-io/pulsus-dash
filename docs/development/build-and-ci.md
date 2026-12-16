@@ -617,16 +617,21 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
     the rows' `data-ord`, so it runs on a build with slices too. `scripts/logScrollSweep.ts` (unit tests in `logScrollSweep.test.ts`) counts the
     **stalls**: a frame k whose input (a wheel, or in the drag a pointer move inside the y range
     where the thumb's fraction changes) asks to move the way the list could move at k − 1, while
-    the top row at k is still the one at k − 1: every such frame counts, also when the list moves
-    only on alternate frames. Only the gesture's first input frame (the first in its recording)
-    has one frame of latency: it is a stall only if the top row at k + 1 is still the one at k − 1. **Script per frame**: each loop frame's
+    the top row at k is still the one at k − 1: every such frame counts, the first one too (each
+    recording starts before the gesture, so its first sample is the pre-input baseline), also when
+    the list moves only on alternate frames. Each sample carries its frame number and whether the
+    probe's observer delivered its position; `sampleGaps` counts `missing` frames (no delivery, or a
+    skipped frame number) and `nullTops` (an input frame, or the frame before it, with no row
+    shown). **Script per frame**: each loop frame's
     `scriptMs` from `frames()` (the input, the layout and the pool update, T26-069's ≤ 4 ms on the
     reference machine) is annotated with its median, p95 and maximum; the drag's seeks are not loop
     frames and are not in it. `EventLatency` and input to rAF are read as above, and the long tasks
     between the sweep's marks with `pointermove` among the inputs.
     - **Always:** each fling starts within 2 rows of its ordinal (`topRow()` after the jump, before
       any input is recorded) and the drag at the first held row with the thumb at the top of its
-      track; 0 stalls (`sweep stalls (T26-069)`), with input seen in each fling and in the
+      track; in each fling and the drag no `missing` frame and no `nullTops` ("frames with no
+      position delivered", "input frames with no row shown"); 0 stalls (`sweep stalls (T26-069)`),
+      with input seen in each fling and in the
       drag (`inputFrames` > 0, so a recorder that saw nothing is not read as 0 stalls), each fling's
       top row past its ordinal and the drag reaching the last row; the always checks above are
       unchanged.
@@ -644,12 +649,13 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
       reaches an end and records no stall (that needs a fling of about 120 000 rows).
   - Report: `test-results/bench-log-scroll.json` (`held`, `vsyncMs`, `control`, `fling`,
     `crossing`, `eventLatency`, `inputToRaf`, `latencySource`, `longTasks`, `ciOver`, `worstMs`,
-    `windowMs`, `mode`, and from #380 `sweep`: `stalls`, `flings` (`from`, `to`, `frames`,
-    `inputFrames`, `stalls` each), `drag` (`ms`, `ran`, `frames`, `inputFrames`, `stalls`,
-    `reachedEnd`), `intervals` (`samples`,
+    `windowMs`, `mode`, and from #380 `sweep`: `stalls`, `missing`, `nullTops`, `flings` (`from`,
+    `to`, `frames`, `inputFrames`, `missing`, `nullTops`, `stalls` each), `drag` (`ms`, `ran`,
+    `frames`, `inputFrames`, `missing`, `nullTops`, `stalls`, `reachedEnd`), `intervals` (`samples`,
     `p50Ms`, `p90Ms`, `p95Ms`, `p99Ms`, `maxMs`), `scriptMs` (the same quantiles), `scriptMsP95`,
     `eventLatency`, `inputToRaf`, `latencySource`, `longTasks`, `tasks`, `ciOver`, `worstMs`,
-    `windowMs`).
+    `windowMs`). Beside it, `test-results/bench-log-scroll-sweep-samples.json` holds every sweep
+    sample of each gesture (the evidence for a stall or a gap).
   - **Minimap and Prettify JSON (#370, T26-011).** A second test opens the harness on its
     `log-json` lines (JSON, logfmt and plain in turn) with `minimap` and `prettify` on, so every
     third row is printed and measured; phases 0, 1 and 3 as above (10⁶ held, calibrate at row

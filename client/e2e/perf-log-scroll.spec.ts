@@ -41,6 +41,7 @@ import {
   inputFrames,
   percentile,
   quantiles,
+  sampleGaps,
   stalls,
   type DragRange,
   type SweepSample,
@@ -80,7 +81,13 @@ declare global {
   interface Window {
     __frames?: number[];
     __recording?: boolean;
-    __sweep?: { on: boolean; wheel: number; y: number; samples: SweepSample[] };
+    __sweep?: {
+      on: boolean;
+      wheel: number;
+      y: number;
+      samples: SweepSample[];
+      flush?: () => void;
+    };
   }
 }
 
@@ -169,9 +176,11 @@ async function sweepRecorder(page: Page, on: boolean, y0 = 0): Promise<SweepSamp
         const w = window.__sweep;
         if (w === undefined) return [];
         w.on = false;
+        // A frame still waiting for its position at the stop is missing too.
+        w.flush?.();
         return w.samples;
       }
-      const w = { on: true, wheel: 0, y, samples: [] as SweepSample[] };
+      const w: NonNullable<Window['__sweep']> = { on: true, wheel: 0, y, samples: [] };
       window.__sweep = w;
       const onWheel = (e: WheelEvent): void => {
         w.wheel += e.deltaY;
@@ -186,7 +195,15 @@ async function sweepRecorder(page: Page, on: boolean, y0 = 0): Promise<SweepSamp
       probe.style.cssText =
         'position:fixed;left:0;top:0;width:1px;height:1px;visibility:hidden;pointer-events:none';
       document.body.append(probe);
-      let input: { t: number; wheel: number; y: number } | null = null;
+      let input: { frame: number; t: number; wheel: number; y: number } | null = null;
+      let frame = 0;
+      /** A frame whose position the probe's observer did not deliver: recorded as missing. */
+      const undelivered = (): void => {
+        if (input === null) return;
+        w.samples.push({ ...input, observed: false, top: null, canDown: true, canUp: true });
+        input = null;
+      };
+      w.flush = undelivered;
       // Phase 2: after the frame's rAF callbacks and layout.
       const ro = new ResizeObserver(() => {
         if (input === null) return;
@@ -205,6 +222,7 @@ async function sweepRecorder(page: Page, on: boolean, y0 = 0): Promise<SweepSamp
         const first = s === undefined ? undefined : row(s.firstOrd);
         w.samples.push({
           ...i,
+          observed: true,
           top: top === null ? null : `${String(top.ord)}:${top.top.toFixed(3)}`,
           canDown: last === undefined || box === undefined || last.bottom > box.bottom + 0.5,
           canUp: first === undefined || box === undefined || first.top < box.top - 0.5,
@@ -214,6 +232,7 @@ async function sweepRecorder(page: Page, on: boolean, y0 = 0): Promise<SweepSamp
       let wide = false;
       // Phase 1: the frame's input.
       const tick = (t: number): void => {
+        undelivered();
         if (!w.on) {
           removeEventListener('wheel', onWheel, opts);
           removeEventListener('pointermove', onMove, opts);
@@ -221,7 +240,8 @@ async function sweepRecorder(page: Page, on: boolean, y0 = 0): Promise<SweepSamp
           probe.remove();
           return;
         }
-        input = { t, wheel: w.wheel, y: w.y };
+        input = { frame, t, wheel: w.wheel, y: w.y };
+        frame += 1;
         w.wheel = 0;
         wide = !wide;
         probe.style.width = wide ? '2px' : '1px';
@@ -382,11 +402,23 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
     to: number | null;
     frames: number;
     inputFrames: number;
+    missing: number;
+    nullTops: number;
     stalls: number;
   }[] = [];
+  /** Every sample of each gesture, written beside the report (the evidence for a stall). */
+  const sweepSamples: { gesture: string; samples: SweepSample[] }[] = [];
   const sweepIntervals: number[] = [];
   const sweepLoop: FrameRecord[] = [];
-  let drag = { ran: false, frames: 0, inputFrames: 0, stalls: 0, reachedEnd: false };
+  let drag = {
+    ran: false,
+    frames: 0,
+    inputFrames: 0,
+    missing: 0,
+    nullTops: 0,
+    stalls: 0,
+    reachedEnd: false,
+  };
   const sweepEvents = await traced(page, async () => {
     await page.evaluate(() => performance.mark('sweep:start'));
     for (const ord of SWEEP_ORDS) {
@@ -412,9 +444,17 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
         to,
         frames: samples.length,
         inputFrames: inputFrames(samples),
+        ...sampleGaps(samples),
         stalls: stalls(samples),
       };
       sweepFlings.push(fling);
+      sweepSamples.push({ gesture: `fling from ${String(from)}`, samples });
+      expect
+        .soft(fling.missing, `fling from ${String(from)}: frames with no position delivered`)
+        .toBe(0);
+      expect
+        .soft(fling.nullTops, `fling from ${String(from)}: input frames with no row shown`)
+        .toBe(0);
       expect
         .soft(fling.inputFrames, `input seen in the fling from ${String(from)}`)
         .toBeGreaterThan(0);
@@ -460,9 +500,13 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
         ran: true,
         frames: samples.length,
         inputFrames: inputFrames(samples, range),
+        ...sampleGaps(samples, range),
         stalls: stalls(samples, range),
         reachedEnd: samples.some((x) => !x.canDown),
       };
+      sweepSamples.push({ gesture: 'drag', samples });
+      expect.soft(drag.missing, 'drag: frames with no position delivered').toBe(0);
+      expect.soft(drag.nullTops, 'drag: input frames with no row shown').toBe(0);
       expect.soft(drag.inputFrames, 'input seen in the drag').toBeGreaterThan(0);
       expect.soft(drag.reachedEnd, 'the drag reached the last row').toBe(true);
     }
@@ -476,8 +520,11 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
   const sweepInputToRaf = inputToRafOf(sweepLoop);
   const scriptMs = quantiles(sweepLoop.map((f) => f.scriptMs));
   const sweepStalls = sweepFlings.reduce((n, f) => n + f.stalls, 0) + drag.stalls;
+  const parts = [...sweepFlings, drag];
   const sweep = {
     stalls: sweepStalls,
+    missing: parts.reduce((n, x) => n + x.missing, 0),
+    nullTops: parts.reduce((n, x) => n + x.nullTops, 0),
     flings: sweepFlings,
     drag: { ms: DRAG_MS, ...drag },
     intervals: quantiles(sweepIntervals),
@@ -524,6 +571,10 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
   };
   mkdirSync('test-results', { recursive: true });
   writeFileSync('test-results/bench-log-scroll.json', `${JSON.stringify(report, null, 2)}\n`);
+  writeFileSync(
+    'test-results/bench-log-scroll-sweep-samples.json',
+    `${JSON.stringify(sweepSamples)}\n`,
+  );
   info.annotations.push({
     type: 'bench:log-scroll',
     description: `vsync ${vsyncMs.toFixed(2)} ms; fling median ${report.fling.medianMs.toFixed(2)} ms; crossing max ${report.crossing.maxMs.toFixed(2)} ms; EventLatency median ${report.eventLatency.medianMs.toFixed(2)} ms, p99 ${report.eventLatency.p99Ms.toFixed(2)} ms (${String(latency.length)} samples; control ${report.control.medianMs.toFixed(2)} / ${report.control.p99Ms.toFixed(2)} ms); input to rAF (proxy: no raster or present) median ${report.inputToRaf.medianMs.toFixed(2)} ms, p99 ${report.inputToRaf.p99Ms.toFixed(2)} ms (${String(inputToRaf.length)} samples); ${String(lt.over16)} tasks over 16 ms`,
