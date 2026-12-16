@@ -43,15 +43,14 @@ func persisted(s *State) string {
 	return b.String()
 }
 
-// sameEntityScan is SameEntity as a non-nil Hops: the fold scans every incident.
-func sameEntityScan(e string, ents []string) int { return SameEntity(e, ents) }
-
-// TestFoldIndexedEqualsScan (AI-039): over 300 random histories, folded in two parts with the
-// state reloaded between them, the indexed fold (hops nil) leaves every persisted field, the
-// repoints and the stamps (in order) as the scan with SameEntity does.
+// TestFoldIndexedEqualsScan (AI-039, code review r1 #2): over 300 random histories, folded in two
+// parts with the state reloaded between them, the indexed fold (hops nil) leaves every persisted
+// field, the repoints and the stamps (in order) as a brute-force scan does (FoldScan: every join,
+// the result's incident and every merge set read the whole state), origin changes and merges
+// within one fold included.
 func TestFoldIndexedEqualsScan(t *testing.T) {
 	r := rand.New(rand.NewPCG(737, 0)) //nolint:gosec // a seeded property test, not a secret
-	opened, joins, merges := 0, 0, 0
+	opened, joins, merges, mergeFolds, originChanges := 0, 0, 0, 0, 0
 	for seq := range 300 {
 		arr, dels, res := genSequence(r)
 		evs := make([]Event, 0, len(arr)+len(res))
@@ -67,9 +66,9 @@ func TestFoldIndexedEqualsScan(t *testing.T) {
 		for i, c := range base.Incidents {
 			c.Number = int64(i + 1)
 		}
-		var got, want [2]string
-		var gotRep, wantRep []Repoint
-		for k, hops := range []Hops{nil, sameEntityScan} {
+		var text [2][2]string
+		var reps [2][]Repoint
+		for k := range 2 {
 			s := &State{}
 			for _, c := range base.Incidents {
 				s.Incidents = append(s.Incidents, clone(c))
@@ -78,31 +77,48 @@ func TestFoldIndexedEqualsScan(t *testing.T) {
 			for range len(base.Incidents) {
 				next()
 			}
-			st := Fold(s, evs[split:], hops, next)
-			text := [2]string{persisted(s), fmt.Sprint(st)}
+			var st []Stamp
 			if k == 0 {
-				got, gotRep = text, s.Repoints
-				continue
+				st = Fold(s, evs[split:], nil, next)
+			} else {
+				st = FoldScan(s, evs[split:], next)
+				opened += len(s.Incidents)
+				merges += len(s.Repoints)
+				if len(s.Repoints) > 0 {
+					mergeFolds++
+				}
+				for _, c := range s.Incidents {
+					joins += len(c.Members) - 1
+				}
 			}
-			want, wantRep = text, s.Repoints
-			opened += len(s.Incidents)
-			merges += len(s.Repoints)
-			for _, c := range s.Incidents {
-				joins += len(c.Members) - 1
+			text[k], reps[k] = [2]string{persisted(s), fmt.Sprint(st)}, s.Repoints
+		}
+		// An origin change: a result for an incident that already had one, in the compared fold.
+		had := map[uuid.UUID]bool{}
+		for _, c := range base.Incidents {
+			had[c.ID] = c.Origin != nil
+		}
+		for _, e := range evs[split:] {
+			if e.Kind == Analysis {
+				if had[e.Incident] {
+					originChanges++
+				}
+				had[e.Incident] = true
 			}
 		}
-		if got[0] != want[0] {
-			t.Fatalf("sequence %d: indexed state differs\n got:\n%s\nwant:\n%s", seq, got[0], want[0])
+		if text[0][0] != text[1][0] {
+			t.Fatalf("sequence %d: indexed state differs\n got:\n%s\nwant:\n%s", seq, text[0][0], text[1][0])
 		}
-		if got[1] != want[1] {
-			t.Fatalf("sequence %d: indexed stamps differ\n got: %s\nwant: %s", seq, got[1], want[1])
+		if text[0][1] != text[1][1] {
+			t.Fatalf("sequence %d: indexed stamps differ\n got: %s\nwant: %s", seq, text[0][1], text[1][1])
 		}
-		if !slices.Equal(gotRep, wantRep) {
-			t.Fatalf("sequence %d: repoints %v, want %v", seq, gotRep, wantRep)
+		if !slices.Equal(reps[0], reps[1]) {
+			t.Fatalf("sequence %d: repoints %v, want %v", seq, reps[0], reps[1])
 		}
 	}
-	if opened < 300 || joins < 100 || merges < 50 {
-		t.Errorf("%d incidents, %d joins, %d merges over 300 sequences: the property is vacuous", opened, joins, merges)
+	if opened < 300 || joins < 100 || merges < 50 || mergeFolds < 30 || originChanges < 30 {
+		t.Errorf("%d incidents, %d joins, %d merges (%d folds with one), %d origin changes over 300 sequences: the property is vacuous",
+			opened, joins, merges, mergeFolds, originChanges)
 	}
 }
 

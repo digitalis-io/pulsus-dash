@@ -254,15 +254,17 @@ func Fold(s *State, evs []Event, hops Hops, newID func() uuid.UUID) []Stamp {
 // scores, graph scans, merge sets, cut and delete scans) and then returns ctx.Err(): the state is partial, and the
 // grouper's visit rolls back. It bounds nothing by itself; it lets a cancelled visit exit sooner.
 func FoldCtx(ctx context.Context, s *State, evs []Event, hops Hops, newID func() uuid.UUID) ([]Stamp, error) {
-	f := fold(ctx, s, evs, hops, newID)
+	f := fold(ctx, s, evs, hops, newID, false)
 	return f.stamps, f.err
 }
 
 // ctxEvery is how many candidates a fold examines between two checks of its context.
 const ctxEvery = 256
 
-func fold(ctx context.Context, s *State, evs []Event, hops Hops, newID func() uuid.UUID) *folder {
-	f := &folder{s: s, hops: hops, newID: newID, ctx: ctx, of: map[Member][]*Incident{},
+// fold runs a fold; scan (tests only) makes every lookup a scan of the state, the reference the
+// indexed lookups are checked against.
+func fold(ctx context.Context, s *State, evs []Event, hops Hops, newID func() uuid.UUID, scan bool) *folder {
+	f := &folder{s: s, hops: hops, newID: newID, ctx: ctx, scan: scan, of: map[Member][]*Incident{},
 		pos: make(map[*Incident]int, len(s.Incidents)), byID: make(map[uuid.UUID]*Incident, len(s.Incidents)),
 		byEntity: map[string][]*Incident{}, byExplain: map[string][]*Incident{}, byUnit: map[string][]*Incident{}}
 	for i, c := range s.Incidents {
@@ -304,6 +306,7 @@ func fold(ctx context.Context, s *State, evs []Event, hops Hops, newID func() uu
 type folder struct {
 	s      *State
 	hops   Hops // nil: SameEntity over the indexed candidates
+	scan   bool // tests only: no index lookups, every candidate set scanned
 	newID  func() uuid.UUID
 	of     map[Member][]*Incident
 	stamps []Stamp
@@ -590,7 +593,7 @@ func (f *folder) reenter(e Event) bool {
 func (f *folder) join(e Event) {
 	var cands []*Incident
 	switch {
-	case f.hops != nil:
+	case f.scan || f.hops != nil:
 		cands = f.s.Incidents
 	case e.Entity != "":
 		cands = f.lookup(f.byEntity[e.Entity], f.byExplain[e.Entity])
@@ -706,6 +709,15 @@ func (f *folder) analysis(e Event) {
 		return
 	}
 	c := f.byID[e.Incident]
+	if f.scan {
+		c = nil
+		for _, x := range f.s.Incidents {
+			if x.ID == e.Incident {
+				c = x
+				break
+			}
+		}
+	}
 	if c == nil || c.Status != Open || c.MergedInto != nil {
 		return
 	}
@@ -723,7 +735,11 @@ func (f *folder) analysis(e Event) {
 		return
 	}
 	var set []*Incident
-	for _, x := range f.lookup([]*Incident{c}, f.byUnit[o.Unit]) {
+	cands := f.s.Incidents
+	if !f.scan {
+		cands = f.lookup([]*Incident{c}, f.byUnit[o.Unit])
+	}
+	for _, x := range cands {
 		if !f.step() {
 			return
 		}
