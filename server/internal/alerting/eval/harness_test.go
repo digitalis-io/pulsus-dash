@@ -150,7 +150,7 @@ func (x *fakeTx) InsertHeartbeatEvent(_ context.Context, ev core.HeartbeatEvent)
 	delay := f.hbDelay
 	f.mu.Unlock()
 	if delay > 0 {
-		time.Sleep(delay) // a slow heartbeat transaction (a timer in the synctest bubble)
+		time.Sleep(delay) // a slow heartbeat transaction, whatever its context (a synctest timer)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()

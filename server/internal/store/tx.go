@@ -35,6 +35,11 @@ func pgUUID(u [16]byte) pgtype.UUID { return pgtype.UUID{Bytes: u, Valid: true} 
 // so a transaction on a stalled connection ends within this bound.
 const rollbackLimit = 5 * time.Second
 
+// cleanupCtx is the context of a deferred rollback: not cancelled with ctx.
+func cleanupCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithoutCancel(ctx), func() {}
+}
+
 // ErrCommitDeclined is returned by TxWith when BeforeCommit declined the commit: the transaction
 // was rolled back.
 var ErrCommitDeclined = errors.New("store: commit declined")
