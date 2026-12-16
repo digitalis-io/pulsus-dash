@@ -109,6 +109,16 @@ The **Log lines** card lists the lines, **newest first** by default.
   hidden"), and screen readers hear "120 rows for 3,400 loaded lines". With **Filter lines** it
   folds the matching lines. A folded row opens in the Inspector as its first line; turn dedupe off
   to see every line. At most 100 000 rows are listed.
+- **Context lines** (in **Display**) show the loaded lines around each match of **Filter lines**:
+  **2**, **5** or **10** lines before and after it, or **None**. Type a filter first: until then
+  the choices are greyed out and the menu says "Filter lines first". Matches close together share
+  their context, so no line shows twice. A match has a blue bar at its left edge (screen readers
+  hear "match"); the lines around it are in grey text. Where lines are left out between two groups,
+  a thin rule marks the jump, and screen readers hear how many were skipped ("6 lines skipped").
+  The count in the field still counts the matches. With **Dedupe** on, repeated matches fold
+  together and repeated context lines fold together, but a match never folds into a context line.
+  Clearing the filter (**×** or **Escape**) sets Context lines back to **None**. Context lines are
+  not kept in the address.
 - Each line starts with a coloured bar and a three-letter level glyph, then the time and the
   line. The glyphs are `CRT` (critical), `ERR` (error), `WRN` (warning), `INF` (info), `DBG`
   (debug), `TRC` (trace) and `UNK` (no level). Screen readers announce the level's name, not the
@@ -199,7 +209,8 @@ under **Warnings**; other notes under **Notes**.
 | The minimap maps the loaded lines | Lines not loaded yet, or let go, are not on the strip; a jump that needs lines let go loads them again |
 
 Not built yet: live tail, patterns, detected fields, links from a line or a field to its trace,
-copying or filtering from a field, expanding a folded row, and context lines.
+copying or filtering from a field, expanding a folded row, and context lines from the server
+around a line (context shows loaded lines only, counted in lines, not time).
 
 Requirements: [SRF-033](../../designs/product/04-surfaces.md#srf-033--log-volume-histogram),
 [SRF-036](../../designs/product/04-surfaces.md#srf-036--log-stream) (the stream and its
@@ -213,5 +224,5 @@ fields tree; links later), [VIZ-034](../../designs/product/05-visualisation-cata
 design rules [T09](../../designs/technical/T09-query-editors.md) (query editors),
 [T26](../../designs/technical/T26-log-panel.md) part L1 (the minimap, T26-001 to T26-005; the fields tree, T26-006 to T26-008;
 Prettify JSON and the Display menu, T26-009 to T26-011), part L2 (dedupe, T26-020 to T26-022 and
-T26-024 to T26-027) and
+T26-024 to T26-027; context lines, T26-023) and
 [ADR-0021](../../designs/adr/0021-query-planning-is-server-side.md) (the server plans the query).

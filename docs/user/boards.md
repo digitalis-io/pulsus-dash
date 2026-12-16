@@ -331,7 +331,9 @@ named "Log lines: `<panel>`", **newest first**:
   **Display** › **Minimap** hides or shows it, and **Display** › **Prettify JSON** lays each JSON
   line out over several rows, and **Display** › **Dedupe** folds runs of the same line into one row
   with a count ([Explore: logs](explore-logs.md#the-log-lines)), for you on this page.
-  Both start from the panel's saved display each time the board opens.
+  Both start from the panel's saved display each time the board opens. With a filter typed,
+  **Display** › **Context lines** shows 2, 5 or 10 lines around each match; it is never saved and
+  goes back to **None** when the filter is cleared.
 - **Expanding a line.** A JSON or logfmt line has a **›** after its level: press it (or **→** on
   the focused line) to show its fields under it, with values exactly as written; it never opens the
   Inspector ([Explore: logs](explore-logs.md#the-log-lines)). Open lines are not saved.

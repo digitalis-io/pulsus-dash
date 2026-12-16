@@ -4,7 +4,7 @@ The client side of a LogQL log query's lines (issue #66 Part B): `src/logs/` hol
 log buffer, the cursor pager over `Api.queryLogs`, the virtualised list `LogStream` with its
 severity gutter, wrap and order controls, the Filter lines field (#288), the minimap of error
 density with Previous error and Next error and the Display menu (#368, T26 part L1), the line tree
-(#369), Prettify JSON (#370), dedupe (#372), and the hooks a page mounts it with. Explore › Logs
+(#369), Prettify JSON (#370), dedupe (#372), context lines (#373), and the hooks a page mounts it with. Explore › Logs
 (#66 Part C, [Explore: the Logs page](explore.md#logs-page)) mounts it in its **Log lines** card;
 the dev-only harness `/t/:tenant/dev/log-stream` drives it for the gates.
 
@@ -56,7 +56,7 @@ return pager === null ? null : (
 - The handle (`ref`) has `scrollToOrd(ord)`: clamped to the held range, re-slices around `ord` and
   aligns it to the top; and `scrollToIndex(i)`: row `i` of the **shown list** to the top, which is
   `scrollToOrd(firstOrd + i)` on the unfiltered list and the derived list's own `scrollToIndex`
-  while a stage (Filter lines, dedupe) is active.
+  while a stage (Filter lines, context lines, dedupe) is active.
 - `minimap` (default `true`) shows the minimap column; `onMinimapChange` adds the **Minimap** item
   to the Display menu. `prettify` (default `false`) prints JSON lines ([Prettify
   JSON](#prettify-json-370)); `onPrettifyChange` adds the **Prettify JSON** item. An absent handler
@@ -70,6 +70,9 @@ return pager === null ? null : (
   Logs keeps it in the URL as `dedupe=exact|numbers|signature` (off omitted); a board Logs panel
   starts from its saved `vis.options.dedupe` (board spec v17) and keeps a viewer's change for the
   session (`PanelStream.dedupe`).
+- Context lines ([Context lines](#context-lines-373)) are the list's own state, like the filter
+  text: no prop, not in the URL and not saved. Their section shows whenever the Display menu does
+  (any of the handlers above).
 
 ## `LogBuffer` (`logs/logBuffer.ts`)
 
@@ -189,23 +192,24 @@ request shapes are unchanged, so a board panel's filter never edits the panel's 
 | Footer | the last row: "Filtering…" while the scan runs, the cap note, or "No loaded lines match “…”", then the tail sentinel (Load more lines, Loading more lines…, Retry, Run again, End of results). The filtered list loads only when asked: Load more lines appends the next page, which is scanned in turn and may evict head pages as in the unfiltered list |
 | Rows | the same content as the unfiltered list (`logs/logRow.tsx`: tag or hidden level, timestamp, saved row labels (#298), line, selection match and mute, Inspector target); `aria-posinset` is the position among the matches, `aria-setsize` the match count once the scan is done and not capped, else −1. ↑/↓ move between mounted matches; Enter or Space inspects; Enter on the region focuses the first visible match |
 | Count | `12 of 3,400` (matches of held lines, `en-GB` grouping) at the field's end in `font.size.xs` tabular figures, italic while scanning; `aria-hidden`, since a polite live region (`useListAnnouncer`, T08-018: one write per 2 s, latest wins) announces "12 of 3,400 loaded lines match" or "No loaded lines match" once the scan is done |
-| Keys | Esc in a non-empty field clears it and keeps focus; in an empty field it does nothing (the field is not marked `data-escape-ladder`, so the page's Esc ladder skips it, T25-007). The clear button (×, 20 px, fades in with text) is a tab stop while there is text (react-aria leaves it out of the order; every control is keyboard-operable, IA-015); Enter or Space on it clears and returns focus to the input. The keyboard script (L33) types, clears with the button and with Esc |
+| Keys | Esc in a non-empty field clears it and keeps focus (and sets Context lines back to None, #373); in an empty field it does nothing (the field is not marked `data-escape-ladder`, so the page's Esc ladder skips it, T25-007). The clear button (×, 20 px, fades in with text) is a tab stop while there is text (react-aria leaves it out of the order; every control is keyboard-operable, IA-015); Enter or Space on it clears and returns focus to the input. The keyboard script (L33) types, clears with the button and with Esc |
 | State | the text is the list's own state: kept across runs of the same list (order change, Run again), not in the URL and not saved; a board panel's full screen is another list with its own filter |
 | Look | one 28 px control (`size.control`), 6 px corners (`radius`), the field fill inside the `border-field` boundary, the focus ring on the whole control; `CanvasText` border in forced colours |
 
 ### The shown list and the derived list (#372)
 
 The shown list is a pipeline (T26-020, `logs/useShownList.ts`): the held rows, then Filter lines'
-matches when it has text, then dedupe's groups when Dedupe is not Off. Each stage hands the next a
-`ShownSequence` (`logs/dedupe.ts`: `length`, `ordAt`, `hitAt`, `gapBefore`, `countAt` and its
-`source`; `heldSequence`, `matchSequence`). With no stage active the unfiltered list shows; with any,
+matches when it has text, then the context rows around them when Context lines is not None (#373),
+then dedupe's groups when Dedupe is not Off. Each stage hands the next a `ShownSequence`
+(`logs/dedupe.ts`: `length`, `ordAt`, `hitAt`, `gapBefore`, `countAt` and its `source`;
+`heldSequence`, `matchSequence`; `logs/context.ts`: `contextSequence`). With no stage active the unfiltered list shows; with any,
 `DerivedLogList` (`logs/DerivedLogList.tsx`, the filtered list of #288 renamed) shows the result.
 
 | Topic | Rule |
 |---|---|
-| Bound | `DERIVED_ROWS` 100 000 shown rows (`logs/derived.ts`; was `FILTER_ROWS`), and `DERIVED_PX` with wrap or Prettify JSON. Past it the footer says "Showing the first 100,000 rows." and, without a filter, "Turn dedupe off to see the rest." (Filter lines alone keeps #288's note). Load more lines still appends and every stage scans it |
+| Bound | `DERIVED_ROWS` 100 000 shown rows (`logs/derived.ts`; was `FILTER_ROWS`), and `DERIVED_PX` with wrap or Prettify JSON. Past it the footer says "Showing the first 100,000 rows." and, without a filter, "Turn dedupe off to see the rest." (Filter lines alone keeps #288's note; with context lines the rows are not all matches, so it says "Showing the first 100,000 rows."). Load more lines still appends and every stage scans it |
 | Footer | `derivedNotes`: while a stage scans "Filtering…" or "Deduplicating…"; once done "1,234 duplicate lines hidden" (none when 0), then the cap note or Filter lines' no-match note (`[data-log-derived-note]`), then the tail sentinel |
-| Stage change | turning dedupe on keeps the top row's ordinal when it is still shown (the row, or the group that holds it; the list waits for the scan to reach it, and a reader's scroll ends the wait), else starts at the top; turning it off with no filter puts the unfiltered list on the derived list's top row. A new filter text starts at the top (#288) |
+| Stage change | turning dedupe on, or changing Context lines, keeps the top row's ordinal when it is still shown (the row, or the group that holds it; the list waits for the scan to reach it, and a reader's scroll ends the wait), else starts at the top; turning it off with no filter puts the unfiltered list on the derived list's top row. A new filter text starts at the top (#288) |
 | Rows | as the unfiltered list's; a row standing for a group shows the group's first row (its Inspector target, T25-005). `aria-setsize` counts shown rows, and the list is `aria-busy` while a stage scans. Hooks: `[data-log-derived]` on the scroller, `[data-log-filtered]` while Filter lines is set |
 | Minimap | the strip and Previous/Next error map the derived list's shown rows (`sequenceSource(buffer, seq, n)`, T26-026): a row represents its group's lines; one pass makes prefix sums of the lines and errors, so a redraw reads them and never every row. An error group stands for all its lines (a group never mixes levels), so its bar is full and "Error 1 of 2 loaded lines" counts lines |
 
@@ -222,6 +226,23 @@ matches when it has text, then dedupe's groups when Dedupe is not Off. Each stag
 | Scan | `useDedupe(pager, state, mode, filtering, filter)` steps as Filter lines does: in the layout effect, then `setTimeout` tasks of at most `SLICE_MS` 4 ms and `STEP_ROWS` 4 096 rows, publishing at most every `PUBLISH_MS` 100 ms. Once every stage is done the polite announcer says "120 rows for 3,400 loaded lines" |
 | Badge | a group of two or more shows `×12` after the timestamp (`[data-log-dupes]`): `font.size.xs` tabular figures, 16 px high (`size.log-tag`), 3 px corners (`radius.tag`), `segment-track` fill, `text-muted`, `aria-hidden`; the row reads "12 identical lines" (Exact) or "12 similar lines" (Numbers, Signature). Forced colours: a `CanvasText` border and text |
 | Menu | the Display menu's **Dedupe** section (a labelled group of `menuitemradio`s: Off, Exact, Numbers, Signature) after the checkbox items; Enter or a pointer picks one and closes the menu. Turning it on or off fades the derived list as Filter lines does (none under reduced motion) |
+
+### Context lines (#373)
+
+**Context lines** in the Display menu show the held lines around each Filter lines match, so a hit
+reads with what came before and after it (T26-020, T26-023, T26-024, T26-026). A **hit** is a match
+of Filter lines; the rows around it are **context** rows.
+
+| Topic | Rule |
+|---|---|
+| Rows | with Filter lines active and Context `N` ∈ {2, 5, 10}, every held row within `N` rows of a hit in display order, clipped to the held range. Ranges that overlap or touch merge into one **run**. Fixture K with `12ms` (hits 0, 1, 8, 9) and Context 2 shows the runs 0–3 and 6–9: 8 rows |
+| Build | `contextSequence(hits, n, held, ctx)` (`logs/context.ts`): one pass over the first `n` hits makes the runs (held ordinals, first shown row, first hit); a row is read through its run, the last run read kept so in-order reads do not search, and `hitAt` searches the run's hits. 100 000 shown rows build in well under 10 ms (`unit:log-context` reports it). Each build is a new `source`, so a dedupe stage after it rebuilds. `useShownList` rebuilds it when the filter publishes a step or the held range changes |
+| Gap | the first row of a run after skipped held rows carries `gapBefore` = the rows skipped (also before the first run). It shows a 1 px `hairline` rule above the row with 4 px space under it: the row is 24 + 1 + 4 = 29 px, exact (`GAP_PX`, in the derived list's estimate; wrapped and printed rows are measured with it), and the hidden text "6 lines skipped" ("1 line skipped"). The minimap does not draw gaps |
+| Marks | with Context on, a hit has a 2 px `accent` bar at its inline start (under the gap's space) and the hidden word "match"; a context row shows its line in `text-muted`. The bar, not the tint, tells them apart; a selected hit shows the selection's bar instead. Forced colours: the bar is `Highlight`, the gap's rule `CanvasText`. Hooks: `[data-log-hit]`, `[data-log-context]`, `[data-log-gap="n"]` |
+| Count | the filter's count stays the hits ("4 of 10"); `aria-setsize` counts the shown rows |
+| Dedupe | runs after context: two rows fold only with the same role (both hits or both context) and no gap between them. Fixture K, `12ms`, Context 2 and Exact: 0×2 (hit), 2, 3, 6, 7, 8×2 (hit), 6 rows |
+| Menu | the Display menu's **Context lines** section (a labelled group of `menuitemradio`s: None, 2, 5, 10) after Dedupe. While the filter is empty its items are disabled; the section's title shows the note "Filter lines first" and each item has it as its description (`aria-describedby`). Picking one fades the derived list as any stage change does |
+| State | `LogStream`'s own (`useState`, default None): kept across runs of the list, not in the URL and not saved. Clearing the filter (the clear button, Esc in the field, or deleting the text) sets it back to None, and the unfiltered list shows at the same top row (#288) |
 
 ### Minimap and error navigation (#368)
 
@@ -348,6 +369,14 @@ page sets `data-prefilled="true"` and exposes `window.__logStreamBench` (`scroll
   (`log-minimap-<theme>.png`), and (#370) `log-json` with Prettify JSON on and the first row open
   (`log-json-pretty-<theme>.png`), and (#372) `log-dedupe` under Exact, the derived list with its
   `×n` badges (`log-dedupe-<theme>.png`).
+- `e2e:log-context` (`e2e/log-context.spec.ts`, Chromium): a board Logs panel over the fake's 40
+  lines (`e2e/transcripts/logs-context-1h.json`, `{app="context"}`, hits at ordinals 3, 20, 25 and
+  37). The Context items are disabled until the filter has text; Filter lines `timeout` with
+  Context 5 shows the runs 0–8, 15–30 and 32–39, the hits marked, the 29 px gap rows at 15 ("6
+  lines skipped") and 32 ("1 line skipped"), context rows muted and the count "4 of 40"; Esc in the
+  field clears the filter and the context. `unit:log-context` (`context.test.ts`) covers the runs,
+  merging, clipping, gaps, hits and dedupe over them; `unit:log-stream-dedupe`
+  (`LogStream.dedupe.test.tsx`) the menu section, the marks, the 29 px gap and clearing.
 - `e2e:log-dedupe` (`e2e/log-dedupe.spec.ts`, every browser): 10⁶ held lines, each repeated four
   times; Display › Dedupe › Signature from the keyboard scans, then shows "750,000
   duplicate lines hidden" and the cap note at 100 000 rows, announces "250,000 rows for 1,000,000
@@ -374,13 +403,15 @@ page sets `data-prefilled="true"` and exposes `window.__logStreamBench` (`scroll
   wrap off.
 - The line tree reads whole-line JSON and logfmt only: no JSON after a prefix, no links from values
   (to traces or entities) and no copy or filter from a node; a line over 65 536 units or deeper than
-  64 stays plain, and so is not prettified. No live tail or context lines (M-UI2); no GPU text
-  (#69).
+  64 stays plain, and so is not prettified. No live tail (M-UI2); no GPU text (#69).
 - A printed JSON line shows at most 100 lines and scrolls inside its row beyond; a prettified row
   is measured, so with Prettify JSON on a fling mounts measured rows as wrap does.
 - Dedupe folds consecutive rows of the held lines only: equal lines with other lines between them
   stay apart, a folded group cannot be expanded (turn dedupe off to see its rows), and at most
-  100 000 shown rows are listed. Dedupe is not context lines (#373).
+  100 000 shown rows are listed.
+- Context lines are the held lines around a match only: context is counted in rows, not time, and
+  is not fetched from the server around a row of the same stream; a hit near an evicted page shows
+  only the held rows around it. At most 100 000 shown rows are listed.
 - The minimap maps the held lines only (at most 10⁶), not the query's whole time range; a jump to a
   row whose page was let go loads it again as scrolling does. While Filter lines narrows the list it
   maps the listed matches (at most 100 000).
@@ -404,5 +435,6 @@ T08-018, T08-019, T08-022, T08-023, T08-027), [T05](../../designs/technical/T05-
 selection); [T26](../../designs/technical/T26-log-panel.md) part L1 (T26-001 to T26-005, T26-010
 the minimap item, T26-011: the minimap, Previous and Next error, the Display menu; T26-006 to
 T26-008: the line tree; T26-009 to T26-011: Prettify JSON and the saved options), part L2
-(T26-020 to T26-022, T26-024 to T26-027: the shown list, dedupe and its saved option), [04 Surfaces](../../designs/product/04-surfaces.md) (SRF-036, SRF-037),
+(T26-020 to T26-022, T26-024 to T26-027: the shown list, dedupe and its saved option; T26-020,
+T26-023, T26-024, T26-026: context lines), [04 Surfaces](../../designs/product/04-surfaces.md) (SRF-036, SRF-037),
 [08 Visual language](../../designs/product/08-visual-language.md) (VL-016).
