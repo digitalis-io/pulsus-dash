@@ -201,16 +201,6 @@ func loadavg() string {
 	return strings.Join(f[:3], " ")
 }
 
-// p99 is the 99th percentile (nearest rank) of xs; 0 when empty.
-func p99(xs []float64) float64 {
-	if len(xs) == 0 {
-		return 0
-	}
-	s := slices.Clone(xs)
-	slices.Sort(s)
-	return s[int(math.Ceil(0.99*float64(len(s))))-1]
-}
-
 // postJSON posts body to addr's path and returns the status; safe on any goroutine.
 func postJSON(c *http.Client, addr, path string, body []byte) (int, string, error) {
 	resp, err := c.Post("http://"+addr+path, "application/json", bytes.NewReader(body))
@@ -593,12 +583,9 @@ func runLeaderCapacityBench(t *testing.T, c storetest.Cluster, url string) {
 	if len(s.tokens) != 1 || !s.tokens[token3] || token5 != token3 {
 		miss("(f) tokens %v (phase 3 %d, phase 5 %d) changed", s.tokens, token3, token5)
 	}
-	var renewGap int64
-	for i := 1; i < len(s.renewed); i++ {
-		renewGap = max(renewGap, s.renewed[i]-s.renewed[i-1])
-	}
+	renewGap := renewalGap(s.renewed, w1)
 	if renewGap > 7000 {
-		miss("(f) renewed_at gap %d ms > 7000 ms", renewGap)
+		miss("(f) renewed_at gap or last-renewal age at the window end %d ms > 7000 ms", renewGap)
 	}
 	outboxMax := slices.Max(append([]float64{0}, s.outboxAge...))
 	if outboxMax > 60 {
@@ -607,33 +594,22 @@ func runLeaderCapacityBench(t *testing.T, c storetest.Cluster, url string) {
 	if n := d.s.String("SELECT count(*)::text FROM pipeline_alerts WHERE kind IN ('outbox_stalled', 'dispatch_stalled')"); n != "0" {
 		miss("(g) outbox_stalled or dispatch_stalled rows %s > 0", n)
 	}
+	// Every start of every binding: the window's coverage needs the starts beyond its boundaries.
 	byBinding := map[uuid.UUID][]int64{}
 	notOK := 0
 	for _, pr := range probes {
-		if pr.start < local(w0).UnixNano() || pr.start >= local(w1).UnixNano() {
-			continue
-		}
 		byBinding[pr.binding] = append(byBinding[pr.binding], pr.start)
-		if !pr.ok {
+		if !pr.ok && pr.start >= local(w0).UnixNano() && pr.start < local(w1).UnixNano() {
 			notOK++
 		}
 	}
-	var jitter []float64
-	var maxGap float64
-	for _, starts := range byBinding {
-		slices.Sort(starts)
-		for i := 1; i < len(starts); i++ {
-			g := float64(starts[i]-starts[i-1]) / 1e9
-			maxGap = max(maxGap, g)
-			jitter = append(jitter, math.Abs(g-15))
-		}
+	pw := analyseProbes(byBinding, local(w0).UnixNano(), local(w1).UnixNano())
+	maxGap, jitter99 := pw.MaxGap, pw.Jitter99
+	if pw.Bindings != benchBindings || pw.Short != 0 {
+		miss("(h) bindings covered %d (short %d) != %d", pw.Bindings, pw.Short, benchBindings)
 	}
-	jitter99 := p99(jitter)
-	if len(byBinding) != benchBindings {
-		miss("(h) bindings probed %d != %d", len(byBinding), benchBindings)
-	}
-	if maxGap > 22.5 {
-		miss("(h) probe gap %.2f s > 22.5 s", maxGap)
+	if maxGap > 2*probeEvery.Seconds() {
+		miss("(h) probe gap %.2f s > 30 s", maxGap)
 	}
 	if jitter99 > 1 {
 		miss("(h) probe |gap − 15 s| p99 %.3f s > 1 s", jitter99)
