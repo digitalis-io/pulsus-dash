@@ -322,11 +322,19 @@ func runLeaderCapacityBench(t *testing.T, c storetest.Cluster, url string) {
 
 	// 2. A, the default contact point and the 20,000 rules, 16 requests at a time.
 	a, aCommits, aProbes := d.startBench(t, dir, "a")
+	waitLogSlow(t, a, 30*time.Second, "listening")
 	addr := a.addr(t, "listening")
 	cp := []byte(`{"name":"bench","isDefault":true,"delivery":{"retries":2,"timeoutSeconds":5,"sendResolved":true},
 		"integrations":[{"uid":"hook","kind":"webhook","settings":{"url":{"value":"` + p.rc.URL + `/hook"}}}]}`)
 	if code, _, b := doAt(t, addr, "POST", "/api/dash/v1/alerting/contact-points", cp); code != 201 {
 		t.Fatalf("bench setup: create the contact point: %d %s", code, b)
+	}
+	deadline = time.Now().Add(30 * time.Second)
+	for d.s.String("SELECT count(*)::text FROM members") != "1" {
+		if time.Now().After(deadline) {
+			t.Fatal("bench setup: A wrote no members row within 30 s")
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
 	aInst := d.s.String("SELECT instance::text FROM members")
 	created := time.Now()
@@ -508,7 +516,7 @@ func runLeaderCapacityBench(t *testing.T, c storetest.Cluster, url string) {
 	time.Sleep(60 * time.Second)
 	_, token5 := d.lease(t)
 	a.signal(t, syscall.SIGTERM)
-	b.waitLog(t, 2*time.Minute, "alerting_leadership", `"reason":"acquired"`)
+	waitLogSlow(t, b, 2*time.Minute, "alerting_leadership", `"reason":"acquired"`)
 	acquired, _ := strconv.ParseInt(d.s.String("SELECT (extract(epoch FROM acquired_at) * 1000)::bigint::text FROM job_leases WHERE job_key = 'alerting/leader'"), 10, 64)
 	var bFirst *commitRec
 	deadline = time.Now().Add(2 * time.Minute)

@@ -183,7 +183,6 @@ and with their exact rules in the [server configuration table](README.md#configu
 | The alert pack (self-alerts on leader and clock problems) | [#659](https://github.com/digitalis-io/pulsus-dash/issues/659) |
 | The incident origin term, merges, roles and topology hops; routing by incident (one page per incident); the incident list, detail, feed rows, human merge and split, and `INV-n` (follow-ups of [#678](https://github.com/digitalis-io/pulsus-dash/issues/678); [incident grouping](incidents.md#not-built-yet)) | epic [#12](https://github.com/digitalis-io/pulsus-dash/issues/12) |
 | Link states, drift and re-sync | [#579](https://github.com/digitalis-io/pulsus-dash/issues/579) |
-| Leader-kill chaos gate and capacity bench | [#591](https://github.com/digitalis-io/pulsus-dash/issues/591) |
 | Leader yield on a PulsusDB partition | [#593](https://github.com/digitalis-io/pulsus-dash/issues/593) |
 | Webhook mTLS and OAuth2 | [#602](https://github.com/digitalis-io/pulsus-dash/issues/602) |
 | KEK rotation and recovery tooling | [#603](https://github.com/digitalis-io/pulsus-dash/issues/603) |

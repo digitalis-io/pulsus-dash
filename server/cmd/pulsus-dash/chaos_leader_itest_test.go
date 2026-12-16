@@ -141,6 +141,19 @@ func waitMarks(t *testing.T, s *storetest.Session, ids map[int]uuid.UUID, g int6
 	}
 }
 
+// waitLogSlow waits up to d for r's msg line with every substring, reading every 200 ms (#591's
+// gates poll no faster: the host's CPU belongs to the replicas).
+func waitLogSlow(t *testing.T, r *replica, d time.Duration, msg string, subs ...string) {
+	t.Helper()
+	deadline := time.Now().Add(d)
+	for r.logged(msg, subs...) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("no %s %v log after %v", msg, subs, d)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
 // holderReplica returns the live replica whose alerting_leadership line names holder h; it waits
 // up to 5 s for the line.
 func holderReplica(t *testing.T, live []*replica, h string) int {
@@ -184,6 +197,7 @@ func runChaosLeaderKill(t *testing.T, c storetest.Cluster) {
 	var all, live []*replica
 	a := d.startPlain(t)
 	all, live = append(all, a), append(live, a)
+	waitLogSlow(t, a, 30*time.Second, "listening")
 	addr := a.addr(t, "listening")
 	for n := range chaosRuleCount {
 		if code, _, b := doAt(t, addr, "POST", "/api/dash/v1/alerting/rules", chaosRule(n)); code != 201 {
@@ -261,7 +275,7 @@ func runChaosLeaderKill(t *testing.T, c storetest.Cluster) {
 		r.signal(t, syscall.SIGTERM)
 	}
 	for _, r := range live {
-		_ = r.exitCode(t, 20*time.Second)
+		_ = r.exitCode(t, 40*time.Second)
 	}
 
 	// 7. The assertions (§5 (a)–(d)).
