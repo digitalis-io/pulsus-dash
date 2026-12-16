@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Proposed (2026-12-04) |
+| **Status** | Proposed (2026-12-04; amended 2026-12-16 by #635: §2 the chunked cut, new §8 inhibition) |
 | **Amends** | [ADR-0076](0076-notification-episodes-and-lineages.md) §1 (an episode has a copy per group), §2 (a routed group decides once at its latest due deadline), §3 (cutoffs bounded by E_B, re-taken when the held rules change), §4 (withdrawn and held members; `all_resolved` only with an empty firing set), §6 and §8 (revision scopes, per-rule notify, the interim route as version 0) |
 | **Applies** | [ADR-0073](0073-leader-elected-alert-evaluation.md) (the fenced leader), [ADR-0074](0074-delivery-claims-marks-and-stored-bodies.md) (delivery, unchanged), [ADR-0012](0012-derived-state-in-postgres.md) |
-| **Source** | #575 part A (notification policy routing and grouping) and its plan reviews r1 to r5 |
+| **Source** | #575 part A (notification policy routing and grouping) and its plan reviews r1 to r5; #635 (part B: inhibition, used-by, YAML import, the chunked cut) and its plan reviews r1 to r6 |
 | **See** | [07](../product/07-alerting.md) ALR-072, ALR-074; [11](../product/11-enterprise.md) ENT-029; [T16](../technical/T16-alert-evaluator.md) §4.8, T16-013, T16-025, T16-029; [T11](../technical/T11-postgres-schema.md) §4.6 |
 
 ## Context
@@ -57,6 +57,15 @@ normal pass runs under the durable routed version, and the next pass re-reads th
 routed version. The head and routed version are read in each organisation's own ingest turn, not
 in an up-front scan. A crash rolls back; a new term picks its own B.
 
+**The chunked cut (#635).** Over 2 000 open alert keys the switch is a durable cut: its first
+fenced transaction records P, B and E_B in the organisation's dispatch state and snapshots every
+rule's routing head (uid, title, severity, deletion); each chunk then places the next 2 000 keys
+(in key order) with those heads and advances a cursor; the last clears the cutoffs, records P with
+`switched_at = B` and ends the cut. The organisation is frozen meanwhile (no ingest, no flush; its
+target stays P), and a new leader resumes the cut with the stored B, E_B, P and heads, so the result
+is the atomic switch's at the first chunk. The previous release's dispatcher is refused for an
+organisation in a cut.
+
 ### 3. Placement changes only at open and switch
 
 An episode is placed when it opens (every match of the routed version for its routing labels) and
@@ -105,14 +114,41 @@ previous-release leader changes nothing of it; the upgraded leader does that wor
 unmarked write takes the organisation's routing lock in shared mode until it commits and the save
 takes it exclusively, so the check cannot race the first save.
 
+### 8. Inhibition rules are part of the versioned document (#635)
+
+Inhibition rules live in the policy document (`inhibitRules`): one save, audit, import and switch
+covers them, and the dispatcher and the simulator share one `Compiled.Inhibits`. A target matching
+a rule's target side is not paged while a **source** (an episode of the organisation active at the
+deadline W, in any group) matches its source side with the target's values of the `equal` labels;
+a target matching both sides is not inhibited by sources that also match the target side, and the
+first inhibiting rule wins. To decide exactly as of W:
+
+- the routed ingest versions every episode's instance labels and state in `inhibit_sources` over
+  `[effective_from, effective_to)` (a same-tick restatement updates in place), retained until the
+  prune floor (the least of now, every group's deadline and every unconsumed event's visibility)
+  passes their end; an upgrade backfills them once;
+- with inhibition every group, a legacy one too, takes the organisation-wide cutoff;
+- a deadline reads the versions in effect at W, holds their rules' rows `FOR SHARE` (uid order),
+  drops rules deleted at W and labels each source with its rule's head in effect at W (row
+  triggers stamp a version's `effective_at`, a deletion and a restore after the rule row's lock, so
+  a racing edit is seen or stamped after W);
+- an inhibited sent member is **carried** in `nflog` (kept as sent, not listed as firing) until it
+  ends, when it resolves; `all_resolved` needs nothing carried.
+
+Silenced alerts are not sources. A simulation for a caller who does not read every rule uses only
+the sources of the rules it reads (T16-036).
+
 ## Consequences
 
 - An edit never re-pages a receiver that keeps an alert with the same grouping; a moved alert is
   withdrawn silently from the old receiver and paged as `first` at the new one.
 - The simulator and the dispatcher share one compiled tree, so the simulator is exact for the
   routed and head versions.
-- A switch locks every group of the organisation for one transaction (benched by
-  `bench:policy-cutover`; chunking is #575 part B).
+- A switch locks every group of the organisation for one transaction up to 2 000 open keys;
+  beyond, the chunked cut freezes the organisation for the cut's duration instead
+  (`bench:policy-cutover`: each chunk at most 1 s, 100 000 keys in at most 20 s).
+- Inhibition costs a read of the sources in effect at each deadline of a version with rules, and
+  one source version per episode change.
 - During a roll after a first save, notifications of that organisation wait for an upgraded
   leader.
 - Sticky placement keeps an alert in its group after a `groupBy` edit until it resolves.
@@ -128,3 +164,7 @@ takes it exclusively, so the check cannot race the first save.
 | Retiring every group at a switch | re-pages every receiver on every edit |
 | Routing at flush time | groups and deadlines move under decisions already taken |
 | Positional route ids | inserting a route renames its siblings |
+| An `inhibition_rules` table | a second versioned object, saved, audited and switched apart from the tree it applies to |
+| Per-pass source snapshots | a deferred deadline would see the sources of a later pass, not of its W |
+| Blocking rule edits during a chunked cut | a cut of many chunks would stall rule authoring; the head snapshot gives the same result |
+| Merging an import into the head | ambiguous for reordered routes; an import replaces the tree as a save does |

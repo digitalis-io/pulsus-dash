@@ -30,7 +30,8 @@ which holds every permission. The routes declare `x-permission` for when permiss
 | `POST` | `alert.contact.write` | 201 `ContactPoint`, `ETag`, `Location` |
 | `GET /{uid}` | `alert.contact.read` | 200 `ContactPoint`, `ETag` |
 | `PUT /{uid}` | `alert.contact.write` | 200 `ContactPointSaveResult`, `ETag` |
-| `DELETE /{uid}` | `alert.contact.write` | 204 |
+| `DELETE /{uid}[?confirm=sha256:<hex>]` | `alert.contact.write` | 204 ([confirmed](#used-by-and-a-confirmed-delete) when routes use it) |
+| `GET /{uid}/used-by` (#635) | `alert.contact.read` | 200 `ContactPointUsedBy` ([below](#used-by-and-a-confirmed-delete)) |
 | `POST /{uid}/integrations/{integration}/test` | `alert.contact.write` | 200 `ContactPointTestResult` |
 | `POST /api/dash/v1/alerting/templates/preview` (#573) | `alert.contact.write` | 200 `TemplatePreview` ([templates](templates.md#the-preview-route)) |
 | `GET`, `POST /api/dash/v1/alerting/notification-templates`; `GET`, `PUT`, `DELETE …/{name}` (#628) | `alert.contact.read` (reads), `alert.contact.write` (writes) | the template library ([templates](templates.md#the-template-library)) |
@@ -228,6 +229,9 @@ A create or save runs in one transaction of the organisation, in the secret stor
 | uid taken (also a deleted one), second default, second fallback, second heartbeat point, test running, integration disabled, test send with `alerting.delivery.enabled: false` | 409 | `conflict` | envelope, `hint.reason` `uid_taken`, `default_taken`, `fallback_taken`, `heartbeat_taken`, `test_running`, `integration_disabled`, `delivery_disabled` |
 | PUT of a provisioned contact point (`managed_by` starts `provisioning:`, #645), or DELETE of one other than the deployment heartbeat's | 409 | `conflict` | envelope, `hint.reason` `contact_point_managed` |
 | delete of a contact point a notification policy version in `[routedVersion, head]` or a group's receiver reference names (#575) | 409 | `conflict` | envelope, `hint.reason` `contact_point_in_use`, `hint.refs` `{versions: [...], groups: n}` |
+| delete of a contact point routes use, by a caller who does not read every rule (#635) | 403 | `org_wide_required` | `{error, usedBy}` |
+| delete of a contact point routes use without `confirm` | 428 | `confirm_required` | `{error, usedBy}` |
+| delete with a `confirm` other than the current used-by digest | 409 | `used_by_changed` | `{error, usedBy}` |
 | `If-Match` absent | 428 | `invalid` | envelope |
 | a value written with no KEK configured (possible only with `alerting.delivery.enabled: false`, since delivery needs a KEK, #617) | 503 | `unavailable` | `hint.reason: secret_store_unconfigured` |
 | test send not enqueued by its deadline | 503 | `unavailable` | `hint.reason: test_timeout` |
@@ -247,6 +251,40 @@ reserved (a create with it answers `uid_taken`), and pending jobs of the contact
 after taking the organisation's routing lock (so a delete racing a save that names the contact
 point lets exactly one commit), and the API answers 409 `contact_point_in_use` with the versions
 and the number of groups (read after the refused transaction; logged as `contact point in use`).
+
+### Used-by and a confirmed delete
+
+`GET /{uid}/used-by` (#635, ALR-063) answers what uses the contact point, read in one
+repeatable-read snapshot ([routing](alert-routing.md#used-by) has the rules):
+
+```json
+{"contactPoint": "db-pager", "scope": "all", "complete": true, "deletable": false, "groups": 4,
+ "rulesTotal": 41, "possibleRules": 0, "digest": "sha256:…",
+ "routes": [{"routeId": "r1f8c85e344bf2db3", "name": "database", "path": ["rdc0048fadb2c0732", "r1f8c85e344bf2db3"],
+             "versions": ["7"], "explicit": true, "viaDefault": false}],
+ "rules": [{"uid": "db-latency", "title": "DB latency", "basis": "observed", "routeIds": ["r1f8c85e344bf2db3"]}]}
+```
+
+| Field | Meaning |
+|---|---|
+| `routes` | The nodes of the routed and head versions (`versions`) placing alerts under the contact point: by its uid (`explicit`), or through `@default` while it is the default (`viaDefault`); an owner-of-origin route's fallback counts. |
+| `rules` | The rules that use it, by uid, at most 2 000: `observed` (the dispatcher placed one of its alerts at a listed route), `predicted` (the policy routes the rule's fixed labels there), `possible` (only through a label the rule does not fix, such as the query's). |
+| `scope`, `complete` | `all` for a caller who reads every rule; `readable` otherwise: only the rules it reads are listed and counted, `groups` is left out, and `complete` is false. `complete` is also false with a `possible` rule or more than 2 000 rules. |
+| `deletable` | No policy version in `[routedVersion, head]` and no group names it: the in-use trigger lets a delete through. |
+| `digest` | What a delete confirms. |
+
+A **delete** of a contact point no listed route uses is unchanged. Otherwise, after the contact
+point's row lock and the routing lock, the service recomputes the answer: a caller who does not read
+every rule gets 403 `org_wide_required`; without `confirm` 428 `confirm_required`; with a `confirm`
+that is not the current digest 409 `used_by_changed` (each with `usedBy`, the answer it was judged
+by); with the current digest the delete proceeds, and the in-use trigger may still refuse it (409
+`contact_point_in_use`) while a policy version or a group names it. Re-point the routes, let the
+dispatcher switch and the groups close, and a plain delete goes through.
+
+```sh
+curl -s "$BASE/api/dash/v1/alerting/contact-points/db-pager/used-by"
+curl -s -X DELETE -H 'If-Match: "3"' "$BASE/api/dash/v1/alerting/contact-points/db-pager?confirm=sha256:…"
+```
 
 **Provisioned contact points (#645).** The alerting leader provisions the deployment heartbeat's
 point `dash-deployment-heartbeat` (`managed_by provisioning:heartbeat`) from its own
@@ -354,7 +392,15 @@ is sent. A save that changes nothing writes nothing.
 
 ## Not built yet
 
-The editor screen (ALR-060), "used by" (ALR-063), import (ALR-059), testing unsaved settings,
+The editor screen (ALR-060), the "used by" screen (ALR-063; the API is built, #635), import (ALR-059), testing unsaved settings,
 `managed_by` beyond the deployment heartbeat's point, name uniqueness, the Slack app (ALR-057), a
 default rate limit for new contact points, webhook mTLS and OAuth2 (#602),
 the rule and past-firing preview (#628 part 2), and permission enforcement (#393).
+
+## Tests
+
+Used-by and the confirmed delete (#635, `itest:contact-point-used-by`, PG 15 and 16, in
+`internal/alerting/contacts`): `TestUsedByThreeRoutes41Rules` (3 routes, 41 rules: 30 observed, 11
+predicted), `TestUsedByDynamicLabel` (possible rules), `TestUsedByScopes` (a scoped caller's view,
+digest and 403), `TestDeleteNeedsConfirm` (428, 409 `used_by_changed`, 409 `contact_point_in_use`,
+204) and `TestUsedByDefault` (the default contact point and an owner-of-origin route; version 0).

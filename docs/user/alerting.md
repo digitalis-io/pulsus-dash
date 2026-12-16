@@ -818,7 +818,66 @@ the routed version, the saved head or a draft.
   `d`, `w`, `y`), at most 365 days; `groupInterval` is at least `1s`, and `repeatInterval` is at
   least the `groupInterval`. A late look-up after an outage decides once, at the latest due time.
 - **Contact points in use.** A contact point a policy (or a current notification group) names
-  cannot be deleted: change the policy first.
+  cannot be deleted: change the policy first. Before you delete one, ask what uses it
+  ([used-by](#what-uses-a-contact-point)).
+
+#### Inhibition: one root cause, one page
+
+An **inhibition rule** (#635) stops pages that only repeat a bigger problem: while a *source*
+alert fires, a *target* alert with the same values of the `equal` labels does not page.
+
+```json
+{ "inhibitRules": [ { "name": "node down mutes its pods",
+    "sourceMatchers": [ { "name": "alertname", "op": "=", "value": "NodeDown" } ],
+    "targetMatchers": [ { "name": "severity", "op": "=~", "value": "warning|info" } ],
+    "equal": [ "node" ] } ] }
+```
+
+- The rules are part of the policy: you save, version and import them with the routes.
+- An alert never inhibits itself; when an alert matches both sides, it is not muted by alerts that
+  are themselves targets.
+- **Already paged?** A target that paged before its source started is not paged again and its
+  later resolve still arrives, so your incident tool closes it.
+- When the source resolves, a still-firing target pages (as a new alert, or at its next repeat if it
+  had paged before).
+- The decision uses the labels and the rule names **as they were** at the notification's time, so
+  renaming the source rule later changes nothing already decided.
+- The delivery log shows an **inhibited** row (once per muting) with the rule's name.
+- The **simulator** shows whether an alert would be inhibited and by which rule, against the alerts
+  firing now or against sources you give it. If you may read only some rules, it only uses those
+  rules' alerts, and says so: *Sources outside your rule scope were not evaluated*.
+
+#### Importing a route block
+
+A YAML route block written for other alerting tools imports into the policy (#635), through
+`POST …/notification-policy/import` ([API](../server/alert-routing.md#yaml-import-and-export)):
+`?dryRun=true` shows the result and what would change without saving; without it the policy is
+saved (send the policy's `ETag` as `If-Match`).
+
+- Timings are kept exactly as written (`1m30s` stays `1m30s`). **A root without `group_wait` waits
+  10 s** (and 5 min, 4 h for the others); a root without `group_by` sends one notification per
+  contact point.
+- `receiver` names a contact point by its uid or its name; the default contact point at the root
+  is stored as "the default", so changing the default later follows.
+- `matchers`, `match`, `match_re` and `inhibit_rules` are read; time intervals are not supported
+  yet (a 422 names the line). Other top-level sections (`global`, `receivers`) are listed as
+  ignored.
+- `GET …/notification-policy/export` writes the policy back as YAML; importing it again changes
+  nothing.
+
+#### What uses a contact point
+
+`GET …/contact-points/<uid>/used-by` (#635) lists the routes that send to a contact point and the
+rules that use it: **observed** (it already received one of the rule's alerts), **predicted** (the
+policy sends the rule's alerts there) and **possible** (it depends on labels the rule's query
+decides).
+
+- **Deleting** a contact point that routes use needs a confirmation: the delete answers `428` with
+  the same list and a `digest`; delete again with `?confirm=<digest>`. If something changed in
+  between, you get `409 used_by_changed` with the new list. If you may read only some rules, you
+  cannot delete such a contact point (`403`): ask someone who can see every rule.
+- While the policy (or a current notification) still names it, the delete is still refused
+  (`409 contact_point_in_use`): point the routes elsewhere first.
 
 #### One page per incident
 
@@ -1659,7 +1718,8 @@ here.
 | Per-receiver rate limits, host limits and the email digest | available ([rate limits and digests](#rate-limits-and-digests)) |
 | The Slack app (threads, buttons) | designed (ALR-057), not yet scheduled |
 | Webhook mTLS client certificates and OAuth2 client credentials | coming, [#602](https://github.com/digitalis-io/pulsus-dash/issues/602) |
-| Inhibition, the policy's used-by view and import, the policy editor screen | coming, [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
+| Inhibition, a contact point's used-by and confirmed delete, YAML import and export of the policy (API) | available ([inhibition](#inhibition-one-root-cause-one-page), [importing a route block](#importing-a-route-block), [what uses a contact point](#what-uses-a-contact-point)) |
+| The policy editor screen, the used-by screen | coming, [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
 | Alert state and history API: current alerts, history with its summary, what was sent per alert, attempts; the rule list's state and last evaluation | available ([alert state and history](#alert-state-and-history)) |
 | Acknowledgement per episode, the live alert feed (API) and MTTA | available ([acknowledging an alert](#acknowledging-an-alert)) |
 | Historical replay: the state of every alert at a past time (API) | available ([the state at a past time](#the-state-at-a-past-time)); the replay view in the app is coming |
