@@ -11,7 +11,9 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/watchdog"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -127,8 +129,8 @@ func TestCutFreezeDurable(t *testing.T) {
 }
 
 // TestStuckCutWatchdogHeartbeat (#635 A1-4): an organisation whose chunked cut fails every pass
-// gets no flush progress stamp (the watchdog's dispatch_stalled fires), and its heartbeat ticks
-// are still scheduled, each tick's jobs enqueued.
+// for 5 minutes gets no new flush progress stamp, so the watchdog's dispatch_stalled fires, and
+// its heartbeat is still scheduled: each minute's tick enqueues new jobs, at most a minute apart.
 func TestStuckCutWatchdogHeartbeat(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -140,36 +142,86 @@ func TestStuckCutWatchdogHeartbeat(t *testing.T) {
 			w := e.leader(t)
 			e.route(t, d, w, e.org, `{"groupBy":["team"],"routes":[]}`)
 			e.emitL(t, e.org, r, 1, "firing", e.clock.Now(), map[string]string{"team": "x"})
+			d.stampedAt = map[core.OrgID]time.Time{}
 			e.pass(t, d, w)
+			stamp := e.q("SELECT coalesce(flush_progress_at::text, '-') FROM dispatch_state WHERE org_id = $1", e.org)
+			if stamp == "-" {
+				t.Fatal("no flush progress stamp before the cut")
+			}
 			e.put(t, e.org, `{"groupBy":["team"],"routes":[{"name":"n","matchers":[{"name":"team","op":"=","value":"y"}]}]}`)
 			e.setCut(t, e.org, 2, e.clock.Now())
-			e.markWriter()
-			if _, err := e.super.Rows("UPDATE dispatch_state SET flush_progress_at = NULL WHERE org_id = $1", uuid.UUID(e.org)); err != nil {
-				t.Fatal(err)
-			}
 			d.withHook(func(_ context.Context, p hookPoint, _ string) error {
 				if p == hookChunkBeforeCommit {
 					return errCrash
 				}
 				return nil
 			})
-			d.stampedAt = map[core.OrgID]time.Time{}
-			for i := range 5 {
+			jobs := 0
+			for i := range 6 {
 				if i > 0 {
+					// A minute passes: the heartbeat's state and jobs, and the progress stamp, age.
 					e.warp(t, e.org, time.Minute)
+					e.markWriter()
+					if _, err := e.super.Rows("UPDATE dispatch_state SET flush_progress_at = flush_progress_at - interval '1 minute' WHERE org_id = $1",
+						uuid.UUID(e.org)); err != nil {
+						t.Fatal(err)
+					}
+					stamp = e.q("SELECT flush_progress_at::text FROM dispatch_state WHERE org_id = $1", e.org)
 				}
 				e.emitHB(t, e.org, e.pgNow(t).Add(-500*time.Millisecond).Truncate(time.Millisecond))
-				e.pass(t, d, w)
 				d.stampedAt = map[core.OrgID]time.Time{} // every pass may stamp
-				if n := len(e.hbJobs(t, e.org)); n == 0 {
-					t.Fatalf("tick %d: no heartbeat job while the cut is stuck", i)
+				e.pass(t, d, w)
+				n := len(e.hbJobs(t, e.org))
+				if n <= jobs {
+					t.Fatalf("tick %d: no new heartbeat job while the cut is stuck (%d jobs, %d before)", i, n, jobs)
 				}
-				if s := e.q("SELECT coalesce(flush_progress_at::text, '-') FROM dispatch_state WHERE org_id = $1", e.org); s != "-" {
-					t.Fatalf("tick %d: flush progress stamped (%s) while the cut is unfinished", i, s)
+				jobs = n
+				if got := e.q("SELECT flush_progress_at::text FROM dispatch_state WHERE org_id = $1", e.org); got != stamp {
+					t.Fatalf("tick %d: flush progress stamped (%s, was %s) while the cut is unfinished", i, got, stamp)
+				}
+			}
+			// The ticks' jobs are at most a minute apart.
+			var targets []time.Time
+			for _, j := range e.hbJobs(t, e.org) {
+				if len(targets) == 0 || !j.Target.Equal(targets[len(targets)-1]) {
+					targets = append(targets, j.Target)
+				}
+			}
+			for k := 1; k < len(targets); k++ {
+				if gap := targets[k].Sub(targets[k-1]); gap > time.Minute+time.Second {
+					t.Errorf("heartbeat jobs %v apart (%v then %v), want at most 1 min", gap, targets[k-1], targets[k])
 				}
 			}
 			if e.n(t, "SELECT count(*) FROM dispatch_state WHERE org_id = $1 AND cut_target IS NOT NULL", e.org) != 1 {
 				t.Errorf("the cut is gone")
+			}
+			// The watchdog reads the organisation's dispatch: the stamp is 5 minutes old.
+			var in watchdog.OrgInput
+			if err := e.db.Tx(context.Background(), e.org, func(ctx context.Context, tx *store.OrgTx) error {
+				pd, err := tx.PipelineDispatch(ctx)
+				if err != nil {
+					return err
+				}
+				var at time.Time
+				if pd.ProgressAt != nil {
+					at = *pd.ProgressAt
+				}
+				var out time.Time
+				if pd.OutboxOldest != nil {
+					out = *pd.OutboxOldest
+				}
+				in = watchdog.OrgInput{Now: e.pgNow(t), DeliveryEnabled: true, Leader: watchdog.LeaderInput{Live: true, Token: w.Fence().Token},
+					OutboxOldest: out, Flush: watchdog.FlushInput{Capable: pd.Capable, Token: pd.Token, ProgressAt: at}}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			stalled := false
+			for _, f := range watchdog.Detect(in) {
+				stalled = stalled || f.Kind == core.PipelineDispatchStalled
+			}
+			if !stalled {
+				t.Errorf("dispatch_stalled did not fire for the stuck cut: %+v", watchdog.Detect(in))
 			}
 		})
 	}

@@ -110,6 +110,9 @@ func (d *Dispatcher) trySwitch(ctx context.Context, w writer, org core.OrgID) (b
 		return false, nil
 	}
 	if !c.chunked {
+		if err := d.hooks.call(ctx, hookPlanStep, "begin"); err != nil {
+			return false, err
+		}
 		now := d.now()
 		var st switchState
 		err := w.Write(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
@@ -121,6 +124,9 @@ func (d *Dispatcher) trySwitch(ctx context.Context, w writer, org core.OrgID) (b
 		}
 		if !st.started {
 			return d.switchOutcome(ctx, org, c, st)
+		}
+		if err := d.hooks.call(ctx, hookPlanStep, "recorded"); err != nil {
+			return false, err
 		}
 		c.chunked = true
 	}
@@ -347,6 +353,9 @@ func (d *Dispatcher) planCut(ctx context.Context, w writer, org core.OrgID, c *c
 		return tx.DeleteCutPlan(ctx)
 	})
 	if err != nil || planned {
+		return err
+	}
+	if err := d.hooks.call(ctx, hookPlanStep, "cleaned"); err != nil {
 		return err
 	}
 	now := d.now()

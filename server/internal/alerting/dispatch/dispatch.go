@@ -228,7 +228,7 @@ const (
 	hookInhibitLocked                        // inside a flush transaction, after the sources' rule rows were locked FOR SHARE (#635)
 	hookChunkBeforeCommit                    // inside a chunk transaction of a chunked switch, after its writes; reason: the chunk number (#635)
 	hookChunkCommitted                       // after a chunk of a chunked switch committed; reason: the chunk number (#635)
-	hookPlanStep                             // after a cut plan's snapshot read ("snapshot") or a plan batch committed ("batch") (#635 A1-3)
+	hookPlanStep                             // a chunked cut's steps (#635 A1-3): before its recording ("begin") and after it committed ("recorded"); after the partial-plan cleanup ("cleaned"), the plan's snapshot read ("snapshot") and each plan batch ("batch")
 )
 
 // hooks are itest hooks; nil in production. An error from at inside a transaction rolls it back.

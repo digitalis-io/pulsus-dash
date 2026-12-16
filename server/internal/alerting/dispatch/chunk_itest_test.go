@@ -307,8 +307,9 @@ func TestChunkedSwitchFailover(t *testing.T) {
 }
 
 // TestChunkedCutoverBench (bench:policy-cutover, D8): the chunked switch of 20 000 and of 100 000
-// open keys, half of them moved: each fenced transaction (a plan batch or a chunk) at most 1 s, the
-// whole cut at most 20 s.
+// open keys, half of them moved: each fenced transaction of the cut (its recording, the partial-plan
+// cleanup, each plan batch and each chunk) at most 1 s, the whole cut at most 20 s; the plan's
+// read-only snapshot is reported apart.
 // Runs only with DASH_BENCH=1.
 func TestChunkedCutoverBench(t *testing.T) {
 	if os.Getenv("DASH_BENCH") != "1" {
@@ -323,24 +324,36 @@ func TestChunkedCutoverBench(t *testing.T) {
 				w := e.leader(t)
 				co := e.chunkOrg(t, d, w, "", n, n/2, t0.Add(-time.Minute))
 				e.put(t, co.org, movedTree)
-				// Each fenced transaction is timed: a plan batch or a chunk; the plan's snapshot read
-				// (repeatable read, read-only, no lock held) is reported apart.
+				// Every fenced transaction of the cut is timed against the 1 s budget, each from the
+				// previous step: the cut's recording (from just before it), the partial-plan cleanup
+				// (with the cut's in-memory state), each plan batch and each chunk. The plan's
+				// snapshot read (repeatable read, read-only, no lock held) is reported apart.
 				var mu sync.Mutex
-				last, slowest, chunks, batches, snapshot, slowBatch := time.Now(), time.Duration(0), 0, 0, time.Duration(0), time.Duration(0)
+				last := time.Now()
+				var slowest, slowBatch, snapshot, recorded, cleaned time.Duration
+				chunks, batches := 0, 0
 				d.withHook(func(_ context.Context, p hookPoint, reason string) error {
 					mu.Lock()
 					defer mu.Unlock()
+					took := time.Since(last)
 					switch {
+					case p == hookPlanStep && reason == "begin":
 					case p == hookPlanStep && reason == "snapshot":
-						snapshot, last = time.Since(last), time.Now()
+						snapshot = took
+					case p == hookPlanStep && reason == "recorded":
+						recorded, slowest = took, max(slowest, took)
+					case p == hookPlanStep && reason == "cleaned":
+						cleaned, slowest = took, max(slowest, took)
 					case p == hookPlanStep:
-						slowest, last = max(slowest, time.Since(last)), time.Now()
-						slowBatch = max(slowBatch, slowest)
+						slowBatch, slowest = max(slowBatch, took), max(slowest, took)
 						batches++
 					case p == hookChunkCommitted:
-						slowest, last = max(slowest, time.Since(last)), time.Now()
+						slowest = max(slowest, took)
 						chunks++
+					default:
+						return nil
 					}
+					last = time.Now()
 					return nil
 				})
 				start := time.Now()
@@ -349,10 +362,10 @@ func TestChunkedCutoverBench(t *testing.T) {
 					e.passAt(t, d, w, t0.Add(time.Second))
 				}
 				took := time.Since(start)
-				t.Logf("bench:policy-cutover: %d keys, plan snapshot %v in %d batches (slowest %v), %d chunks, slowest fenced transaction %v (budget 1 s), the cut %v (budget 20 s)",
-					n, snapshot, batches, slowBatch, chunks, slowest, took)
+				t.Logf("bench:policy-cutover: %d keys, recording %v, cleanup %v, plan snapshot %v in %d batches (slowest %v), %d chunks, "+
+					"slowest fenced transaction %v (budget 1 s), the cut %v (budget 20 s)", n, recorded, cleaned, snapshot, batches, slowBatch, chunks, slowest, took)
 				if slowest > time.Second || took > 20*time.Second {
-					t.Errorf("over budget: slowest chunk %v, the cut %v", slowest, took)
+					t.Errorf("over budget: slowest fenced transaction %v, the cut %v", slowest, took)
 				}
 			})
 		}
