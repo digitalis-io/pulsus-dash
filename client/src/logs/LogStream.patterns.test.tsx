@@ -12,6 +12,7 @@ import type { Api } from '../api/Api';
 import { ApiError, type PatternBaseline } from '../api/types';
 import { TimeZoneContext } from '../state/timeZone';
 import { installLayout } from '../test/fakeLayout';
+import { logPos } from '../test/logScroll';
 import { logFrame, pageRows, streamsResult } from '../test/logFrames';
 import { patternsR, scriptedPatternsApi } from '../test/patternsFixture';
 import { scriptedLogsApi } from '../test/scriptedLogsApi';
@@ -399,18 +400,14 @@ describe('unit:log-patterns-view (LogStream)', () => {
       if (el === null) throw new Error('no scroller');
       return el;
     };
+    /** The ordinal of the list's top row (#379: its position's index). */
     const topOrd = (): number => {
-      const top = scroller().scrollTop;
+      const top = logPos(scroller()).index;
       const row = [...scroller().querySelectorAll<HTMLElement>('[data-log-row]')].find(
-        (r) => translateY(r) <= top && top < translateY(r) + 24,
+        (r) => Number(r.dataset['index']) === top,
       );
       return Number(row?.dataset['ord'] ?? NaN);
     };
-    // The scroll event of the write: the virtualiser lays out the rows at the new offset.
-    await act(async () => {
-      fireEvent.scroll(scroller());
-      await new Promise((r) => setTimeout(r, 0));
-    });
     await waitFor(() => {
       expect(topOrd()).toBe(120);
     });

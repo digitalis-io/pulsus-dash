@@ -1,0 +1,52 @@
+/* The log list's scrollbar with the minimap off (T26-065): a 12 px column, a 6 px track
+   (`segment-track`) and the thumb (`segment-thumb`, a 1 px `border-control` edge), 3 px corners.
+   The thumb is placed through CSSOM (T08-023). */
+
+.column {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  width: var(--size-log-scrollbar);
+  min-height: 0;
+  padding-block: var(--space-1);
+  box-sizing: border-box;
+}
+
+.column[inert] {
+  visibility: hidden;
+}
+
+.track {
+  position: relative;
+  width: var(--size-log-scrollbar-track);
+  height: 100%;
+  border-radius: var(--radius-tag);
+  background: var(--segment-track);
+  cursor: default;
+  touch-action: none;
+  user-select: none;
+}
+
+.thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--size-log-scrollbar-thumb-min);
+  border: var(--border-hairline) solid var(--border-control);
+  border-radius: var(--radius-tag);
+  background: var(--segment-thumb);
+}
+
+@media (forced-colors: active) {
+  .track {
+    border: var(--border-hairline) solid CanvasText;
+  }
+
+  .thumb {
+    forced-color-adjust: none;
+    border-color: CanvasText;
+    background: CanvasText;
+  }
+}

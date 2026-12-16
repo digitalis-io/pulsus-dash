@@ -14,12 +14,6 @@ export interface AllowedSkip {
 
 export const ALLOWED_SKIPS: readonly AllowedSkip[] = [
   {
-    file: 'log-stream.spec.ts',
-    title: 'E6 touch: no scroll write during the gesture',
-    projects: ['firefox', 'webkit'],
-    reason: 'CDP touch events are Chromium only',
-  },
-  {
     file: 'perf-log-page-load.spec.ts',
     title: 'bench:log-page-load (checks always; lab threshold with LOG_BENCH_GATE=enforce)',
     projects: ['firefox', 'webkit'],

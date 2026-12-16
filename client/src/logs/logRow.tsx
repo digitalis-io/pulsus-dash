@@ -142,6 +142,9 @@ export function LogRowContent(props: {
   readonly dupes?: number;
   /** The group's hidden text: "similar lines" (Numbers, Signature) or "identical lines" (Exact). */
   readonly dupesSimilar?: boolean;
+  /** The line can scroll inside its row (wrapped, or printed past 100 lines): it takes the wheel
+   *  and drags first (`data-log-nested`, T26-062). */
+  readonly nested?: boolean;
 }): JSX.Element {
   const { row, tz, match, mute, rowLabels } = props;
   const level = LOG_LEVELS[row.level] ?? 'unknown';
@@ -164,7 +167,11 @@ export function LogRowContent(props: {
         <DupesBadge n={props.dupes} similar={props.dupesSimilar ?? false} />
       )}
       <RowLabels names={rowLabels} labels={row.stream.labels} />
-      <span className={cx(styles['line'], mute && styles['muted'])} data-log-line="">
+      <span
+        className={cx(styles['line'], mute && styles['muted'])}
+        data-log-line=""
+        data-log-nested={props.nested === true ? '' : undefined}
+      >
         {props.text ?? row.line}
       </span>
     </>

@@ -25,7 +25,12 @@ export class FakeResizeObserver {
     const targets =
       only === undefined ? [...this.targets] : [...this.targets].filter((t) => t === only);
     const entries = targets.map(
-      (target) => ({ target, contentRect: { width, height } }) as unknown as ResizeObserverEntry,
+      (target) =>
+        ({
+          target,
+          contentRect: { width, height },
+          borderBoxSize: [{ inlineSize: width, blockSize: height }],
+        }) as unknown as ResizeObserverEntry,
     );
     if (entries.length > 0) this.cb(entries, this);
   }

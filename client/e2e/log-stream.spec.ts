@@ -1,10 +1,11 @@
 /**
- * `e2e:log-stream` (plan #66 Part B, B.4; PRF-020, VIZ-034): the log stream on the dev-only
- * harness over the synthetic log API. The top row keeps its ordinal and offset across far-end
- * eviction and re-slicing (fixed and wrapped rows, wheel in every browser, touch in Chromium);
- * the last of 10⁶ held rows is reachable; a wrapped slice stays within its pixel bound with rows
- * of at most 2 000 px; rows taller than estimated are re-sliced back within the bound; wrapping
- * keeps the top row.
+ * `e2e:log-stream` (plan #66 Part B, B.4; from #379 the list's own position, T26 L4; PRF-020,
+ * VIZ-034): the log stream on the dev-only harness over the synthetic log API. The top row keeps
+ * its ordinal and offset across far-end eviction (fixed and wrapped rows) and the viewport never
+ * scrolls natively; End reaches the last of 10⁶ held rows; a wrapped list ends on its last row
+ * with rows of at most 100 lines and stays still at rest; wrapping keeps the top row; lines that
+ * wrap past 100 lines scroll inside their rows. Chromium only (owner policy; Firefox and WebKit
+ * are #462).
  */
 import { expect, test, type Page } from '@playwright/test';
 import { colour, size } from '../src/styles/tokens.ts';
@@ -14,10 +15,9 @@ import {
   atRest,
   expectSameTop,
   openBench,
-  reslicesLog,
+  position,
   rowBoxes,
   scrollToOrd,
-  sliceStart,
   state,
   topRow,
   wheel,
@@ -27,8 +27,6 @@ import {
 /** A wrapped row's cap: 100 lines of `size.log-row` (24 px since #282 Part 2a: 2 400 px). */
 const MAX_ROW_PX = 100 * size['log-row'];
 
-const E2_VIEW = { cap: 2_000, margin: 200, maxPx: 8_000_000, hardPx: 12_000_000 };
-const E7_VIEW = { cap: 2_000, margin: 200, maxPx: 40_000, hardPx: 1_000_000_000 };
 const E7_CONFIG: BenchConfig = {
   total: 3_000,
   prefillTo: 3_000,
@@ -37,7 +35,6 @@ const E7_CONFIG: BenchConfig = {
   wrap: true,
   lineLength: 40_000,
   wrapEstimate: 'row',
-  view: E7_VIEW,
 };
 
 /** Wheels down until the top row is in the last page of the prefilled buffer (the list's end
@@ -51,19 +48,8 @@ async function wheelToNearEnd(page: Page, prefill: number): Promise<void> {
   }
 }
 
-/** E2 and E6: the top row is kept at every re-slice decided since `from` records. */
-async function expectKeptSince(page: Page, from: number, what: string): Promise<number> {
-  const log = await reslicesLog(page);
-  const now = await topRow(page);
-  for (const r of log.slice(from)) {
-    if (r.cause === 'edge' || r.cause === 'extent' || r.cause === 'hard') {
-      expectSameTop(r.before, now, `${what}: ${r.cause} re-slice`);
-    }
-  }
-  return log.length;
-}
-
-/** The E7 precondition: every mounted row's line wraps past 100 lines. */
+/** The E7 precondition: every mounted row's line wraps past 100 lines; each row is at most
+ *  100 lines high and its line scrolls inside it. */
 async function expectWrapsPast100(page: Page): Promise<void> {
   const { rows } = await rowBoxes(page);
   expect(rows.length).toBeGreaterThan(0);
@@ -71,8 +57,26 @@ async function expectWrapsPast100(page: Page): Promise<void> {
     expect(r.lines, `row ${String(r.ord)} wraps to ${r.lines.toFixed(1)} lines`).toBeGreaterThan(
       100,
     );
+    expect.soft(r.height, `row ${String(r.ord)} height`).toBeLessThanOrEqual(MAX_ROW_PX);
+    expect
+      .soft(r.scrollHeight, `row ${String(r.ord)} scrolls inside`)
+      .toBeGreaterThan(r.clientHeight);
   }
 }
+
+/** The viewport's native vertical offset: always 0 (T26-060). */
+const viewportScrollTop = (page: Page): Promise<number> =>
+  page.locator('[data-log-scroller=""]').evaluate((e) => e.scrollTop);
+
+/** Row `posinset`'s box and the viewport's, or null when the row is not mounted. */
+const rowIn = (page: Page, posinset: number) =>
+  page.evaluate((n) => {
+    const r = document.querySelector(`[aria-posinset="${String(n)}"]`)?.getBoundingClientRect();
+    const b = document.querySelector('[data-log-scroller]')?.getBoundingClientRect();
+    return r === undefined || b === undefined
+      ? null
+      : { top: r.top, bottom: r.bottom, boxTop: b.top, boxBottom: b.bottom };
+  }, posinset);
 
 test.describe('e2e:log-stream', () => {
   test.describe.configure({ timeout: 300_000 });
@@ -98,7 +102,6 @@ test.describe('e2e:log-stream', () => {
       for (let i = 0; i < 20 && evictions < 2; i += 1) {
         const before = (await state(page)).firstOrd;
         await page.evaluate(() => window.__logStreamBench?.loadTail());
-        // The eviction's re-slice runs at rest after the page lands; its write is a scroll event.
         await page.waitForTimeout(500);
         await atRest(page);
         const s = await state(page);
@@ -109,72 +112,27 @@ test.describe('e2e:log-stream', () => {
       }
       expect((await state(page)).firstOrd - first).toBeGreaterThanOrEqual(2_000);
       expectSameTop(kept, await topRow(page), 'at the end');
-    });
-
-    test(`E2 re-slicing keeps the top row (${wrap ? 'wrapped' : 'fixed'} rows)`, async ({
-      page,
-    }) => {
-      await openBench(page, {
-        total: 50_000,
-        prefillTo: 20_000,
-        capEntries: MAX_ENTRIES,
-        latencyMs: 0,
-        view: E2_VIEW,
-        wrap,
-        ...(wrap ? { lineLength: 300 } : {}),
-      });
-      await scrollToOrd(page, 1_000);
-      await atRest(page);
-      let changes = 0;
-      let seen = (await reslicesLog(page)).length;
-      let start = await sliceStart(page);
-      for (let i = 0; i < 600 && changes < 3; i += 1) {
-        await wheel(page, 400);
-        await atRest(page);
-        const now = await sliceStart(page);
-        if (now !== start) {
-          changes += 1;
-          seen = await expectKeptSince(page, seen, `change ${String(changes)}`);
-          start = now;
-        }
-      }
-      expect(changes).toBe(3);
+      expect(await viewportScrollTop(page), 'the viewport never scrolls natively').toBe(0);
     });
   }
 
-  test('E3 the last of 10⁶ rows is reachable', async ({ page }) => {
+  test('E3 End reaches the last of 10⁶ rows', async ({ page }) => {
     test.setTimeout(300_000);
-    // The default config with latencyMs 0: 10⁶ of 2 × 10⁶ entries held, so the tail stays active.
-    await openBench(page, { latencyMs: 0 }, 240_000);
-    const rowIn = () =>
-      page.evaluate(() => {
-        const r = document.querySelector('[aria-posinset="1000000"]')?.getBoundingClientRect();
-        const b = document.querySelector('[data-log-scroller]')?.getBoundingClientRect();
-        return r === undefined || b === undefined
-          ? null
-          : { top: r.top, bottom: r.bottom, boxTop: b.top, boxBottom: b.bottom };
-      });
-    await scrollToOrd(page, 999_990);
+    // All 10⁶ entries held (no page left to load), so the last row is row 10⁶.
+    await openBench(page, { total: 1_000_000, prefillTo: 1_000_000, latencyMs: 0 }, 240_000);
+    await scrollToOrd(page, 500_000);
     await atRest(page);
+    // One End from the middle, no retry: it jumps a viewport short of the end, then glides.
     await page.locator('[data-log-scroller]').press('End');
     await atRest(page);
-    // Firefox and WebKit animate End, and the tail prefetch extends the list under the
-    // animation, so the settled view can lie past row 10⁶: it is then reached by scrollToOrd.
-    let rects = await rowIn();
-    const inside = (x: typeof rects) =>
-      x !== null && x.top >= x.boxTop - 1 && x.bottom <= x.boxBottom + 1;
-    // An End animation still running can override one scrollToOrd write: try up to three times.
-    for (let i = 0; i < 3 && !inside(rects); i += 1) {
-      await scrollToOrd(page, 999_999);
-      await atRest(page);
-      rects = await rowIn();
-    }
+    const rects = await rowIn(page, 1_000_000);
     expect(rects, 'row 1 000 000 is mounted').not.toBeNull();
     expect(rects?.top ?? 0).toBeGreaterThanOrEqual((rects?.boxTop ?? 0) - 1);
     expect(rects?.bottom ?? 0).toBeLessThanOrEqual((rects?.boxBottom ?? 0) + 1);
+    await expect(page.getByText('End of results')).toBeVisible();
     const s = await state(page);
-    expect(s.endOrd, 'the tail loaded past 10⁶').toBeGreaterThan(1_000_000);
     expect(s.held).toBe(1_000_000);
+    expect(s.endOrd).toBe(1_000_000);
   });
 
   test('E4 wrap keeps the top row', async ({ page }) => {
@@ -201,7 +159,7 @@ test.describe('e2e:log-stream', () => {
   });
 
   // Soft assertions: each of E5's checks is observed on its own (D13).
-  test('E5 the wrapped extent is bounded and still at rest', async ({ page }) => {
+  test('E5 End reaches the last wrapped row and the list is still at rest', async ({ page }) => {
     await openBench(
       page,
       {
@@ -214,76 +172,23 @@ test.describe('e2e:log-stream', () => {
       },
       240_000,
     );
-    await scrollToOrd(page, 29_999);
+    await page.locator('[data-log-scroller]').press('End');
     await atRest(page);
-    const { listHeight, rows } = await rowBoxes(page);
-    expect.soft(listHeight, 'list height').toBeLessThanOrEqual(8_000_000);
+    const { rows } = await rowBoxes(page);
     for (const r of rows)
       expect.soft(r.height, `row ${String(r.ord)}`).toBeLessThanOrEqual(MAX_ROW_PX);
-    const rects = await page.evaluate(() => {
-      const r = document.querySelector('[aria-posinset="30000"]')?.getBoundingClientRect();
-      const b = document.querySelector('[data-log-scroller]')?.getBoundingClientRect();
-      return r === undefined || b === undefined
-        ? null
-        : { top: r.top, bottom: r.bottom, boxTop: b.top, boxBottom: b.bottom };
-    });
+    const rects = await rowIn(page, 30_000);
     expect.soft(rects, 'row 30 000 is mounted').not.toBeNull();
     expect.soft(rects?.bottom ?? 0).toBeGreaterThan(rects?.boxTop ?? 0);
     expect.soft(rects?.top ?? 0).toBeLessThan(rects?.boxBottom ?? 0);
-    const start = await sliceStart(page);
-    const writes = (await state(page)).writes;
+    const at = await position(page);
     await page.waitForTimeout(2_000);
-    expect.soft(await sliceStart(page), 'slice start at rest').toBe(start);
-    expect.soft((await state(page)).writes, 'writes at rest').toBe(writes);
+    expect.soft(await position(page), 'position at rest').toEqual(at);
   });
 
-  // E5's stationary check on its own, on a lighter pixel-limited slice: 2 000-character lines
-  // (about 14 lines a row) under a 400 000 px bound give a slice of about 1 400 rows, whose
-  // margin is a quarter of it; a still viewport must not re-slice or write again. The write
-  // counts below are for the line width the list has without the minimap column (#368): 24 px
-  // narrower lines settle in one more re-slice in Firefox and WebKit, also without the column.
-  test('E5b a pixel-limited slice does not re-slice at rest', async ({ page }) => {
-    const config = {
-      minimap: false,
-      total: 30_000,
-      prefillTo: 30_000,
-      capEntries: MAX_ENTRIES,
-      latencyMs: 0,
-      wrap: true,
-      lineLength: 2_000,
-      view: { cap: 200_000, margin: 20_000, maxPx: 400_000, hardPx: 12_000_000 },
-    };
-    // 1. The list as loaded, untouched: at most one scrollTop write (a page-lifetime count, so a
-    //    re-slice loop that ends the page is still counted).
-    await page.addInitScript((c) => {
-      window.__logStreamBenchConfig = c;
-    }, config);
-    await page.goto('/t/demo/dev/log-stream');
-    await page.waitForTimeout(4_000);
-    const loaded = await page.evaluate(() => window.__logStreamBenchWrites ?? 0);
-    await page.waitForTimeout(2_000);
-    const later = await page.evaluate(() => window.__logStreamBenchWrites ?? 0);
-    // One settling re-slice may follow the first measurements, and one more when JetBrains Mono
-    // arrives: rows first measured in the fallback face (13 lines of 24 px) re-measure at 16 lines
-    // and take the extent over maxPx. Where `wrapLines` under-counts a row by a line (Firefox and
-    // WebKit, with the 24 px disclosure slot of #369 narrowing the line), the rows that re-slice
-    // mounts measure taller once more and settle it with a third. A still viewport then never
-    // re-slices again.
-    expect.soft(loaded, 'scrollTop writes of the untouched list').toBeLessThanOrEqual(3);
-    expect.soft(later, 'scrollTop writes 2 s later').toBe(loaded);
-    // 2. After scrollToOrd, at rest: neither the slice nor the writes change for 2 s.
-    await openBench(page, config);
-    await scrollToOrd(page, 15_000);
-    await atRest(page);
-    const start = await sliceStart(page);
-    const writes = (await state(page)).writes;
-    await page.waitForTimeout(2_000);
-    expect.soft(await sliceStart(page), 'slice start at rest').toBe(start);
-    expect.soft((await state(page)).writes, 'writes at rest').toBe(writes);
-  });
-
-  // The E7 workload, checked on its own: every mounted line of the E7 config wraps past 100
-  // lines, at rest after scrollToOrd(1 000) and after wheeling as E7a and E7b do.
+  // The E7 workload: every mounted line of the E7 config wraps past 100 lines, its row stays at
+  // most 100 lines high and the line scrolls inside it, at rest after scrollToOrd(1 000) and after
+  // wheeling.
   test('E7 workload: every mounted line wraps past 100 lines', async ({ page }) => {
     await page.setViewportSize({ width: 1_440, height: 900 });
     await openBench(page, E7_CONFIG);
@@ -301,150 +206,6 @@ test.describe('e2e:log-stream', () => {
     }
     await atRest(page);
     await expectWrapsPast100(page);
-  });
-
-  test('E7a rows taller than estimated are re-sliced at rest', async ({ page }) => {
-    await page.setViewportSize({ width: 1_440, height: 900 });
-    await openBench(page, E7_CONFIG);
-    await scrollToOrd(page, 1_000);
-    await atRest(page);
-    // The workload (every line wraps past 100 lines) is checked on its own, by the E7 workload test.
-    expect.soft((await state(page)).reslices.extent, 'reslices.extent').toBeGreaterThanOrEqual(1);
-    let seen = 0;
-    for (let step = 0; step <= 5; step += 1) {
-      if (step > 0) {
-        await wheel(page, 600);
-        await atRest(page);
-      }
-      const { listHeight, rows } = await rowBoxes(page);
-      expect.soft(listHeight, `step ${String(step)}: list height`).toBeLessThanOrEqual(40_000);
-      for (const r of rows) {
-        expect.soft(r.height, `row ${String(r.ord)} height`).toBeLessThanOrEqual(MAX_ROW_PX);
-        expect
-          .soft(r.scrollHeight, `row ${String(r.ord)} scrolls inside`)
-          .toBeGreaterThan(r.clientHeight);
-      }
-      const log = await reslicesLog(page);
-      const now = await topRow(page);
-      for (const r of log.slice(seen)) {
-        if (r.cause === 'extent' && step > 0) expectSameTop(r.before, now, `step ${String(step)}`);
-      }
-      seen = log.length;
-    }
-  });
-
-  test('E7b rows taller than estimated are re-sliced while scrolling', async ({ page }) => {
-    await page.setViewportSize({ width: 1_440, height: 900 });
-    await openBench(page, { ...E7_CONFIG, view: { ...E7_VIEW, hardPx: 60_000 } });
-    await scrollToOrd(page, 1_000);
-    await atRest(page);
-    // Every frame's list height while the wheel events run.
-    await page.evaluate(() => {
-      const w = window as unknown as { __heights: number[]; __sampling: boolean };
-      w.__heights = [];
-      w.__sampling = true;
-      const tick = () => {
-        const list = document.querySelector<HTMLElement>('[data-slice-start]');
-        w.__heights.push(list?.getBoundingClientRect().height ?? 0);
-        if (w.__sampling) requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
-    });
-    for (let i = 0; i < 80; i += 1) {
-      await wheel(page, 2_000);
-      await page.waitForTimeout(50);
-    }
-    const heights = await page.evaluate(() => {
-      const w = window as unknown as { __heights: number[]; __sampling: boolean };
-      w.__sampling = false;
-      return w.__heights;
-    });
-    expect((await state(page)).reslicesScrolling.hard).toBeGreaterThanOrEqual(1);
-    expect(Math.max(...heights)).toBeLessThanOrEqual(60_000 + 120_000);
-  });
-
-  test('E6 touch: no scroll write during the gesture', async ({ browser, browserName }) => {
-    test.skip(browserName !== 'chromium', 'CDP touch events are Chromium only');
-    // A tall viewport, so one uninterrupted 3 000 px drag fits inside the scroller.
-    const context = await browser.newContext({
-      hasTouch: true,
-      viewport: { width: 1_440, height: 3_400 },
-    });
-    const page = await context.newPage();
-    try {
-      await openBench(page, {
-        total: 50_000,
-        prefillTo: 20_000,
-        capEntries: MAX_ENTRIES,
-        latencyMs: 0,
-        view: E2_VIEW,
-      });
-      await scrollToOrd(page, 1_000);
-      await atRest(page);
-      await page.evaluate(() => {
-        const w = window as unknown as { __scrolls: number[] };
-        w.__scrolls = [];
-        document
-          .querySelector('[data-log-scroller]')
-          ?.addEventListener('scroll', () => w.__scrolls.push(performance.now()), {
-            passive: true,
-            capture: true,
-          });
-      });
-      const cdp = await context.newCDPSession(page);
-      const box = await page.locator('[data-log-scroller]').boundingBox();
-      if (box === null) throw new Error('no box');
-      expect(box.height, 'the scroller holds a 3 000 px drag').toBeGreaterThan(3_100);
-      const x = box.x + box.width / 2;
-      const y0 = box.y + box.height - 20;
-      const now = () => page.evaluate(() => performance.now());
-      let changes = 0;
-      let seen = (await reslicesLog(page)).length;
-      let start = await sliceStart(page);
-      for (let i = 0; i < 40 && changes < 2; i += 1) {
-        // One uninterrupted gesture: a single touchStart, 60 moves of 50 px, one touchEnd
-        // (Chromium flings on), from CDP touch events: headless Chromium's
-        // synthesizeScrollGesture with a touch source does not scroll.
-        const t0 = await now();
-        await cdp.send('Input.dispatchTouchEvent', {
-          type: 'touchStart',
-          touchPoints: [{ x, y: y0 }],
-        });
-        for (let step = 1; step <= 60; step += 1) {
-          await cdp.send('Input.dispatchTouchEvent', {
-            type: 'touchMove',
-            touchPoints: [{ x, y: y0 - step * 50 }],
-          });
-          await page.waitForTimeout(16);
-        }
-        const t1 = await now();
-        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-        await atRest(page);
-        const { writes, scrolls } = await page.evaluate(() => ({
-          writes: window.__logStreamBench?.writesAt() ?? [],
-          scrolls: (window as unknown as { __scrolls: number[] }).__scrolls,
-        }));
-        for (const w of writes.filter((t) => t >= t0)) {
-          expect(w > t1, `a scrollTop write at ${w.toFixed(0)} ms while the finger was down`).toBe(
-            true,
-          );
-          // After the finger lifts (and any fling): a write only at rest, 150 ms after the last scroll.
-          const before = scrolls.filter((t) => t < w).at(-1) ?? 0;
-          expect(w - before, 'a scrollTop write while the list scrolled').toBeGreaterThanOrEqual(
-            140,
-          );
-        }
-        const nowStart = await sliceStart(page);
-        if (nowStart !== start) {
-          changes += 1;
-          seen = await expectKeptSince(page, seen, `touch change ${String(changes)}`);
-          start = nowStart;
-        }
-      }
-      expect(changes).toBe(2);
-    } finally {
-      await context.close();
-    }
   });
 });
 

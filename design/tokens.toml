@@ -420,6 +420,11 @@ log-tag = 16
 log-minimap = 24
 log-minimap-track = 12
 log-minimap-box-min = 4
+# The log list's scrollbar with the minimap off (T26-065, #379): its column, the track and the
+# thumb's least height.
+log-scrollbar = 12
+log-scrollbar-track = 6
+log-scrollbar-thumb-min = 24
 # A JSON or logfmt tree under an expanded log line (T26-007): a node row and the indent per depth.
 log-tree-row = 20
 log-tree-indent = 16

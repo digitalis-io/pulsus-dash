@@ -1,12 +1,13 @@
 // unit:log-stream (plan #66 Part B §5.3): LogStream in jsdom.
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { createRef } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createRef, type RefObject } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/types';
 import { LOG_LEVELS } from '../data/logFrame';
 import { createSynthLogApi } from '../dev/logSynth';
 import { TimeZoneContext } from '../state/timeZone';
 import { installLayout } from '../test/fakeLayout';
+import { installResizeObserver, resizeOf } from '../test/fakeResizeObserver';
 import { logFrame, pageRows, seriesResult, streamInfo, streamsResult } from '../test/logFrames';
 import { SelectionContext } from '../inspector/host';
 import type { Selection } from '../inspector/types';
@@ -57,7 +58,16 @@ function stream(p: Props) {
   };
 }
 
+/** The last mounted stream's handle (`mount` attaches one unless the test passes its own). */
+let handle: RefObject<LogStreamHandle | null> = createRef<LogStreamHandle>();
+
 function mount(p: Props) {
+  if (p.ref === undefined) {
+    handle = createRef<LogStreamHandle>();
+    p = { ...p, ref: handle };
+  } else if (typeof p.ref === 'object' && p.ref !== null) {
+    handle = p.ref;
+  }
   const s = stream(p);
   const r = render(s.ui);
   return {
@@ -87,10 +97,11 @@ async function synthPager(pages: number, total = 20_000) {
   return { synth, pager };
 }
 
+/** Moves the list to `top` px from its first row (clamped at its end), as a scrollbar drag. */
 async function scrollTo(top: number) {
   await act(async () => {
-    scroller().scrollTop = top;
-    fireEvent.scroll(scroller());
+    handle.current?.scrollBy(-1e12);
+    handle.current?.scrollBy(top);
     await new Promise((r) => setTimeout(r, 0));
   });
 }
@@ -258,7 +269,7 @@ describe('unit:log-stream', () => {
     act(() => {
       ref.current?.scrollToOrd(1000);
     });
-    await scrollTo(scroller().scrollTop);
+    await act(() => new Promise((r) => setTimeout(r, 0)));
     await waitFor(() => {
       expect(noCursor()).toBe(2);
     });
@@ -318,7 +329,7 @@ describe('unit:log-stream', () => {
     act(() => {
       ref.current?.scrollToOrd(5000);
     });
-    await scrollTo(scroller().scrollTop);
+    await act(() => new Promise((r) => setTimeout(r, 0)));
     await waitFor(() => {
       expect(rowOf(5001)).not.toBeNull();
     });
@@ -393,7 +404,7 @@ describe('unit:log-stream', () => {
       };
       // Down to the end of the held rows, then back to the top, by drag (scroll events).
       for (let i = 0; i < 3; i += 1) {
-        await scrollTo(scroller().scrollHeight);
+        await scrollTo(1e9);
         await settle();
       }
       await steady('after the drag down');
@@ -406,41 +417,7 @@ describe('unit:log-stream', () => {
     20_000,
   );
 
-  // Code review r2 #1: the touch hold follows the scroller element, not the first mount.
-  it('L15 after a series result, a held touch on the new stream holds every re-slice', async () => {
-    const metric = scriptedLogsApi();
-    const p1 = new LogPager(metric, input);
-    void p1.start();
-    const onReslice = vi.fn();
-    const onScrollWrite = vi.fn();
-    const view = { cap: 2000, margin: 500, maxPx: 8_000_000, hardPx: 12_000_000 };
-    const { container, rerenderWith } = mount({ pager: p1, view, onReslice, onScrollWrite });
-    await act(() => metric.resolve(0, seriesResult()));
-    expect(container).toBeEmptyDOMElement();
-    const { pager } = await synthPager(10);
-    rerenderWith({ pager });
-    await waitFor(() => {
-      expect(rowOf(1)).not.toBeNull();
-    });
-    const settle = () => act(() => new Promise((r) => setTimeout(r, 300)));
-    await settle();
-    onReslice.mockClear();
-    onScrollWrite.mockClear();
-    fireEvent.touchStart(scroller(), { touches: [{ clientY: 300 }] });
-    // The finger drags into the slice's bottom margin, then stays down past the scroll reset.
-    fireEvent.touchMove(scroller(), { touches: [{ clientY: 100 }] });
-    await scrollTo(1700 * ROW);
-    await settle();
-    expect(onReslice).not.toHaveBeenCalled();
-    expect(onScrollWrite).not.toHaveBeenCalled();
-    // The finger lifts: the list is at rest and re-slices around the shown rows.
-    fireEvent.touchEnd(scroller(), { touches: [] });
-    await waitFor(() => {
-      expect(onReslice).toHaveBeenCalledWith('edge', false);
-    });
-  });
-
-  // Code review r2 #2: wrapped-row estimates are pruned to the held rows and the slice.
+  // Code review r2 #2: wrapped-row estimates are pruned to the held rows.
   it('L16 with wrap, the estimate cache stays bounded while paging through evictions', async () => {
     const set = vi.spyOn(RowEstimates.prototype, 'set');
     try {
@@ -459,11 +436,9 @@ describe('unit:log-stream', () => {
       const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
       const settle = () => advance(300);
       await settle();
-      const list = (): HTMLElement => screen.getByRole('list');
       for (let i = 0; i < 40 && pager.buffer.firstOrd < 8000; i += 1) {
         act(() => {
-          scroller().scrollTop = parseFloat(list().style.height) - 400;
-          fireEvent.scroll(scroller());
+          handle.current?.scrollBy(1e9);
         });
         await advance(0);
         await settle();
@@ -471,13 +446,242 @@ describe('unit:log-stream', () => {
       expect(pager.buffer.firstOrd).toBeGreaterThanOrEqual(8000);
       const cache = set.mock.contexts.at(-1);
       if (!(cache instanceof RowEstimates)) throw new Error('no estimate cache');
-      // The held rows and a slice of at most those rows: never every row ever visited.
+      // The held rows: never every row ever visited.
       expect(cache.size).toBeLessThanOrEqual(2 * cap);
     } finally {
       vi.useRealTimers();
       set.mockRestore();
     }
   }, 20_000);
+});
+
+describe('unit:log-stream (#379: the list owns its position)', () => {
+  /** A row's top in the viewport: its CSSOM `top` plus the layer's `translateY`. */
+  function screenTop(ord: number): number {
+    const el = document.querySelector<HTMLElement>(`[data-log-row][data-ord="${String(ord)}"]`);
+    const layer = document.querySelector<HTMLElement>('[data-log-layer]');
+    const ty = Number(
+      /translateY\((-?[\d.e+-]+)px\)/.exec(layer?.style.transform ?? '')?.[1] ?? NaN,
+    );
+    return parseFloat(el?.style.top ?? 'NaN') + ty;
+  }
+  const rowEl = (ord: number): HTMLElement => {
+    const el = document.querySelector<HTMLElement>(`[data-log-row][data-ord="${String(ord)}"]`);
+    if (el === null) throw new Error(`no row ${String(ord)}`);
+    return el;
+  };
+
+  it('no slice: no scrollTop write on the list; 300 000 matches are all listed', async () => {
+    const { pager } = await synthPager(300, 300_000);
+    const set = vi.spyOn(Element.prototype, 'scrollTop', 'set');
+    const writes = (): number =>
+      set.mock.contexts.filter((c) => c instanceof Element && c.hasAttribute('data-log-scroller'))
+        .length;
+    try {
+      const ref = createRef<LogStreamHandle>();
+      const { rerenderWith } = mount({ pager, ref });
+      await waitFor(() => {
+        expect(rowOf(1)).not.toBeNull();
+      });
+      fireEvent.wheel(scroller(), { deltaY: 300 });
+      fireEvent.keyDown(scroller(), { key: 'PageDown' });
+      fireEvent.keyDown(scroller(), { key: 'End' });
+      await act(() => new Promise((r) => setTimeout(r, 300)));
+      act(() => {
+        ref.current?.scrollToOrd(250_000);
+      });
+      await waitFor(() => {
+        expect(rowOf(250_001)).not.toBeNull();
+      });
+      rerenderWith({ wrap: true });
+      await act(() => new Promise((r) => setTimeout(r, 100)));
+      rerenderWith({ wrap: false });
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Filter lines' }), {
+        target: { value: 'synth' },
+      });
+      await waitFor(
+        () => {
+          expect(document.querySelector('[data-log-filter-count]')?.textContent).toBe(
+            '300,000 of 300,000',
+          );
+        },
+        { timeout: 60_000 },
+      );
+      act(() => {
+        ref.current?.scrollToIndex(299_999);
+      });
+      await waitFor(() => {
+        expect(rowOf(300_000)).not.toBeNull();
+      });
+      // The footer: no cap note (DERIVED_ROWS is 10⁶).
+      expect(document.querySelector('[data-log-derived-footer]')?.textContent ?? '').not.toMatch(
+        /Showing the first/,
+      );
+      expect(document.querySelector('[data-log-derived-footer]')).not.toBeNull();
+      expect(writes()).toBe(0);
+    } finally {
+      set.mockRestore();
+      pager.dispose();
+    }
+  }, 120_000);
+
+  it('anchoring and eviction: measured rows above the top move nothing; the top row survives eviction', async () => {
+    installResizeObserver();
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+    try {
+      const { pager } = await synthPager(3);
+      const ref = createRef<LogStreamHandle>();
+      mount({ pager, ref, wrap: true });
+      act(() => {
+        ref.current?.scrollToOrd(500);
+      });
+      const frame = (): void => {
+        act(() => {
+          vi.advanceTimersByTime(16);
+        });
+      };
+      // Every mounted row measures 48 px, then row 495 (above the top) 96 px.
+      for (const el of document.querySelectorAll('[data-log-row]')) resizeOf(el, 800, 48);
+      frame();
+      const top500 = screenTop(500);
+      expect(top500).toBe(0);
+      resizeOf(rowEl(495), 800, 96);
+      frame();
+      expect(screenTop(500)).toBe(top500);
+      expect(ref.current?.position()).toMatchObject({ ord: 500, offset: 0 });
+      // Row 505 (below the top) grows by 48 px: row 506 moves down by 48 px.
+      const top506 = screenTop(506);
+      resizeOf(rowEl(505), 800, 96);
+      frame();
+      expect(screenTop(506)).toBe(top506 + 48);
+      // Window unchanged, row 502 grows: every later row stacks on its measured height.
+      resizeOf(rowEl(502), 800, 144);
+      frame();
+      const mounted = [...document.querySelectorAll<HTMLElement>('[data-log-row]')]
+        .map((el) => Number(el.dataset['ord']))
+        .filter((o) => o >= 502)
+        .sort((a, b) => a - b);
+      const heightOf = (o: number): number => (o === 502 ? 144 : o === 505 ? 96 : 48);
+      for (const o of mounted.slice(1)) {
+        expect(screenTop(o), `row ${String(o)}`).toBe(screenTop(o - 1) + heightOf(o - 1));
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+
+    // Eviction: cap 3 000, the top at ordinal 2 500 + 7 px; a tail page evicts 1 000 rows.
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+    try {
+      cleanup();
+      const synth = createSynthLogApi({ total: 50_000 });
+      const pager = new LogPager(synth, input, { entries: 3_000 });
+      await pager.start();
+      await pager.loadTail();
+      await pager.loadTail();
+      const ref = createRef<LogStreamHandle>();
+      mount({ pager, ref, prefetchRows: 0 });
+      act(() => {
+        ref.current?.scrollToOrd(2_500);
+        ref.current?.scrollBy(7);
+      });
+      const at = ref.current?.position();
+      expect(at).toMatchObject({ ord: 2_500, offset: 7 });
+      await act(() => pager.loadTail());
+      expect(pager.buffer.firstOrd).toBe(1_000);
+      // 1 000 rows went before the top, and the head sentinel came in above them.
+      expect(ref.current?.position()).toEqual({
+        index: (at?.index ?? 0) - 1_000 + 1,
+        offset: 7,
+        ord: 2_500,
+      });
+      // A momentum running towards the end carries on past the old end when a tail page lands.
+      act(() => {
+        ref.current?.scrollBy(1_000_000);
+        ref.current?.scrollBy(-200);
+      });
+      const oldEnd = pager.buffer.endOrd;
+      const sc = scroller();
+      const touch = (type: string, y: number): void => {
+        act(() => {
+          sc.dispatchEvent(
+            new PointerEvent(type, {
+              clientY: y,
+              pointerId: 3,
+              pointerType: 'touch',
+              isPrimary: true,
+              buttons: type === 'pointerup' ? 0 : 1,
+              bubbles: true,
+            }),
+          );
+        });
+      };
+      touch('pointerdown', 400);
+      for (let k = 1; k <= 5; k += 1) {
+        act(() => {
+          vi.advanceTimersByTime(10);
+        });
+        touch('pointermove', 400 - 20 * k);
+      }
+      touch('pointerup', 300);
+      await act(() => pager.loadTail());
+      act(() => {
+        vi.advanceTimersByTime(600);
+      });
+      expect(ref.current?.position().ord ?? 0).toBeGreaterThan(oldEnd - 10);
+      pager.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('unit:log-stream (#379 review r1: measured heights stay bounded)', () => {
+  it('paging with eviction under wrap keeps measurements within the held rows', async () => {
+    installResizeObserver();
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+    const size = vi.spyOn(Map.prototype, 'set');
+    try {
+      const cap = 2_000;
+      const synth = createSynthLogApi({ total: 50_000 });
+      const pager = new LogPager(synth, input, { entries: cap });
+      await pager.start();
+      await pager.loadTail();
+      const ref = createRef<LogStreamHandle>();
+      mount({ pager, ref, wrap: true, prefetchRows: 0 });
+      const measuredMaps = new Set<Map<unknown, unknown>>();
+      for (let i = 0; i < 12; i += 1) {
+        act(() => {
+          ref.current?.scrollBy(1e9);
+        });
+        size.mockClear();
+        for (const el of document.querySelectorAll('[data-log-row]')) resizeOf(el, 800, 72);
+        // The maps keyed by ordinal that the measurement wrote to.
+        for (const c of size.mock.contexts) if (c instanceof Map) measuredMaps.add(c);
+        act(() => {
+          vi.advanceTimersByTime(16);
+        });
+        await act(() => pager.loadTail());
+        act(() => {
+          vi.advanceTimersByTime(16);
+        });
+      }
+      expect(pager.buffer.firstOrd).toBeGreaterThanOrEqual(10_000);
+      const held = pager.buffer.endOrd - pager.buffer.firstOrd;
+      expect(measuredMaps.size).toBeGreaterThan(0);
+      for (const m of measuredMaps) {
+        for (const k of m.keys()) {
+          if (typeof k !== 'number') continue;
+          expect(k, 'a measured ordinal still held').toBeGreaterThanOrEqual(pager.buffer.firstOrd);
+          expect(k).toBeLessThan(pager.buffer.endOrd);
+        }
+        expect(m.size).toBeLessThanOrEqual(held);
+      }
+      pager.dispose();
+    } finally {
+      size.mockRestore();
+      vi.useRealTimers();
+    }
+  }, 30_000);
 });
 
 describe('unit:log-stream-prefetch (plan #67)', () => {

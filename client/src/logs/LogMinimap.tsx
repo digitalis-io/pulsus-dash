@@ -282,7 +282,12 @@ function LogMinimapImpl(props: LogMinimapProps): JSX.Element {
     moveRaf.current = requestAnimationFrame(() => {
       moveRaf.current = null;
       glide(false);
-      jumpTo(rowAtY(pendingY.current, heightRef.current, sourceRef.current.length) - d.offset);
+      // At or past the strip's ends the list goes to its first or last row, as a scrollbar's
+      // thumb does (T26-065, #379), whatever the pointer's row offset in the box.
+      const y = pendingY.current;
+      const h = heightRef.current;
+      const n = sourceRef.current.length;
+      jumpTo(y <= 0 ? 0 : y >= h - 1 ? n - 1 : rowAtY(y, h, n) - d.offset);
     });
   };
 

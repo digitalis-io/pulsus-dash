@@ -1,20 +1,18 @@
 /**
- * The virtualised log list (plan #66 Part B §3.7, §4.5; VIZ-034 subset, VIZ-067, PRF-020): a DOM
- * list (ADR-0007) virtualised by `@tanstack/react-virtual` over a slice of the pager's buffer of
- * at most `view.cap` rows and `view.maxPx` pixels. The slice moves only at rest (no scroll and no
- * touch down), and every move restores the viewport by an explicit anchor, so eviction, re-fetch,
- * re-slicing and wrap never move what the reader sees. Rows are a fixed `size.log-row` without
- * wrap and measured with wrap (at most 100 lines; a longer line scrolls inside its row). The gutter
- * shows the level as a tag (#282 Part 2a §4.7): the three-letter glyph on a tint of the level's
- * colour, and the level name for screen readers. With the minimap on (T26-001), the body ends in
- * the minimap column, which maps the whole shown list (every held row, or the matches of Filter
- * lines) and jumps the list on a press, a drag and Previous or Next error. With Prettify JSON
- * (T26-009) a JSON row shows its printed text and is measured as a wrapped row is, estimated from
- * the buffer's pretty-line count. With the patterns route (T26-040, #376) Show › Patterns lays
- * `PatternLayer` over the body; the lists and the minimap stay mounted, inert and hidden, so Lines
- * shows the same top row again without a request.
+ * The log list (plan #66 Part B §3.7; VIZ-034, VIZ-067, PRF-020; from #379 T26 L4): a DOM list
+ * (ADR-0007) over every held row, with its own position (`useLogWindow`, T26-060): no slice and no
+ * native vertical scrolling, a pool of row elements painted through CSSOM, wheel, touch, keys and
+ * the scrollbar moving the position one frame at a time, and eviction, re-fetch, wrap and prettify
+ * keeping the top row (T26-066, T26-067). Rows are a fixed `size.log-row` without wrap and measured
+ * with wrap (at most 100 lines; a longer line scrolls inside its row). The gutter shows the level
+ * as a tag (#282 Part 2a §4.7): the three-letter glyph on a tint of the level's colour, and the
+ * level name for screen readers. With the minimap on (T26-001) the body ends in the minimap column,
+ * which maps the whole shown list and is its scrollbar; with it off, `LogScrollbar` (T26-065). With
+ * Prettify JSON (T26-009) a JSON row shows its printed text and is measured as a wrapped row is.
+ * With the patterns route (T26-040, #376) Show › Patterns lays `PatternLayer` over the body; the
+ * lists and the minimap stay mounted, inert, hidden and idle, so Lines shows the same top row
+ * again without a request.
  */
-import { elementScroll, useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
 import {
   useCallback,
   useEffect,
@@ -48,6 +46,7 @@ import { DerivedLogList, type DerivedLogListHandle } from './DerivedLogList';
 import { lineRowsOf, type LogRow } from './logBuffer';
 import { LogToolbar } from './LogToolbar';
 import { LogMinimap, type ErrorStep, type LogMinimapHandle } from './LogMinimap';
+import { LogScrollbar, type LogScrollbarHandle } from './LogScrollbar';
 import { heldSource, sequenceSource } from './minimap';
 import {
   NO_LABELS,
@@ -62,30 +61,16 @@ import type { LogPager } from './logPager';
 import { PatternLayer } from './PatternLayer';
 import type { LogMode, PatternSort } from './patternMode';
 import { RowBody, rowArrowKey, treeExtraPx } from './LogTree';
-import { useScrollerInput } from './useScrollerInput';
 import { useShownList } from './useShownList';
-import {
-  DEFAULT_VIEW,
-  anchorOf,
-  growSlice,
-  indexOf,
-  layoutOf,
-  ordAt,
-  restoreOffset,
-  sliceAround,
-  startOf,
-  wantsRecentre,
-  type Anchor,
-  type Layout,
-  type Slice,
-  type ViewLimits,
-} from './slice';
+import type { FrameSample } from './useLogScroll';
+import { useLogWindow, type LogView } from './useLogWindow';
+import { OVERSCAN, type RowHeights } from './viewport';
 import styles from './LogStream.module.css';
 
 export { logRowMatch } from './logRow';
+export { OVERSCAN } from './viewport';
 
 export const PREFETCH_ROWS = 2_000;
-export const OVERSCAN = 10;
 
 const ROW_PX = size['log-row'];
 const SENTINEL_PX = size['log-sentinel'];
@@ -96,19 +81,26 @@ const NO_ROWS = matchSequence([], 0);
 const noBaselineChange = (): void => undefined;
 /** The gutter and timestamp, before any line is mounted to measure. */
 const LINE_INSET_PX = 240;
-/** Frames the wrapped re-slice re-applies its anchor while rows measure (§4.5 step 4). */
-const RESTORE_FRAMES = 10;
 
-export interface LogStreamHandle {
-  /** Clamped to the held range; re-slices around `ord`, then aligns it to the top. */
-  scrollToOrd(ord: number): void;
-  /** Aligns row `i` of the shown list to the top: `scrollToOrd(firstOrd + i)` on the unfiltered
-   *  list, the filtered list's `scrollToIndex` while Filter lines narrows it (T26-003). */
-  scrollToIndex(i: number): void;
+/** The shown list's position (#379): its top row's index, the px of it above the top, and its
+ *  ordinal (the head sentinel stands for the row before the first held one; null on the derived
+ *  list's footer). */
+export interface LogPosition {
+  readonly index: number;
+  readonly offset: number;
+  readonly ord: number | null;
 }
 
-/** Why a re-slice wrote `scrollTop` (B.4): `edge`, `extent` and `hard` are §4.5's triggers. */
-export type ResliceCause = 'edge' | 'extent' | 'hard' | 'wrap' | 'scrollTo';
+export interface LogStreamHandle {
+  /** Clamped to the held range: row `ord` at the top. */
+  scrollToOrd(ord: number): void;
+  /** Aligns row `i` of the shown list to the top: `scrollToOrd(firstOrd + i)` on the unfiltered
+   *  list, the derived list's `scrollToIndex` while a stage narrows it (T26-003). */
+  scrollToIndex(i: number): void;
+  /** Moves the shown list `dy` px at once. */
+  scrollBy(dy: number): void;
+  position(): LogPosition;
+}
 
 /** `LogStreamProps.initialFilter`: Filter lines text and its Context lines (T26-023). */
 export interface InitialFilter {
@@ -156,70 +148,17 @@ export interface LogStreamProps {
   readonly onRerun: () => void;
   /** Rows from either end of the held range at which that end loads (default PREFETCH_ROWS). */
   readonly prefetchRows?: number;
-  /** DEFAULT_VIEW unless a test or the harness narrows it. */
-  readonly view?: ViewLimits;
-  /** Called after each `scrollTop` write `LogStream` makes (the harness counts them, E6). */
-  readonly onScrollWrite?: () => void;
-  /** Called when a re-slice decides to write, before its commit (the harness records it, B.4). */
-  readonly onReslice?: (cause: ResliceCause, isScrolling: boolean) => void;
-  /** 'bound' (default): `wrapLines`; 'row': every wrapped row estimated 20 px (the harness's E7 only). */
+  /** 'bound' (default): `wrapLines`; 'row': every wrapped row estimated 24 px (the harness's E7). */
   readonly wrapEstimate?: 'bound' | 'row';
   readonly ref?: Ref<LogStreamHandle>;
+  /** Each frame of the shown list's loop (#379: the harness's frames, #380's stalls). */
+  readonly onFrame?: (s: FrameSample) => void;
   /** A row click or Enter/Space on a focused row (T25-005); absent without an Inspector host. */
   readonly onInspect?: (
     t: InspectorTarget,
     source: 'pointer' | 'keyboard',
     returnFocus: HTMLElement | null,
   ) => void;
-}
-
-interface Restore {
-  readonly anchor: Anchor;
-  readonly cause: ResliceCause;
-}
-
-interface ViewState {
-  readonly pager: LogPager;
-  readonly slice: Slice;
-  /** Set with a re-slice; its layout effect writes `scrollTop`, then clears it. */
-  readonly restore: Restore | null;
-}
-
-/** The committed positions the anchor of a wrap change is taken from. */
-interface Committed {
-  readonly items: readonly { index: number; start: number; end: number }[];
-  /** `scrollTop` at that commit: the virtualiser's measurements of the next commit can move it. */
-  readonly scrollTop: number;
-  readonly slice: Slice;
-  readonly layout: Layout;
-}
-
-/** A wrapped row's border-box height; never less than one line. */
-function measureRow(el: Element, entry: ResizeObserverEntry | undefined): number {
-  const box = entry?.borderBoxSize[0];
-  const px = box === undefined ? el.getBoundingClientRect().height : box.blockSize;
-  return Math.max(ROW_PX, Math.round(px));
-}
-
-const sameSlice = (a: Slice, b: Slice): boolean => a.start === b.start && a.end === b.end;
-
-function initialSlice(pager: LogPager, view: ViewLimits): Slice {
-  const b = pager.buffer;
-  return sliceAround(b.firstOrd, b.firstOrd, b.endOrd, view, () => ROW_PX);
-}
-
-/** First and last visible ordinal, clamped into the slice (sentinels map to its edges). */
-function visibleOrds(
-  range: { startIndex: number; endIndex: number } | null,
-  s: Slice,
-  l: Layout,
-): { a: number; b: number } {
-  if (s.end <= s.start || range === null) return { a: s.start, b: s.start };
-  const ord = (i: number, edge: number): number => {
-    const o = ordAt(i, s, l);
-    return o === 'head' ? s.start : o === 'tail' ? s.end - 1 : Math.min(Math.max(o, s.start), edge);
-  };
-  return { a: ord(range.startIndex, s.end - 1), b: ord(range.endIndex, s.end - 1) };
 }
 
 export function LogStream(props: LogStreamProps): JSX.Element | null {
@@ -245,26 +184,16 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     onDirectionChange,
     onRerun,
     prefetchRows = PREFETCH_ROWS,
-    view: limits = DEFAULT_VIEW,
-    onScrollWrite,
-    onReslice,
     wrapEstimate = 'bound',
     ref,
+    onFrame,
     onInspect,
   } = props;
   const selection = useSelection();
-  /** The ordinal of the focused row: when it unmounts, focus goes to the scroller (T25 §4.2). */
+  /** The ordinal of the focused row: when its slot shows another row, focus goes to the viewport
+   *  (T25 §4.2). */
   const focusedOrd = useRef<number | null>(null);
   const state = useSyncExternalStore(pager.subscribe, pager.getState);
-  // The pixel bounds are the list's: the rows get them less the room of both sentinels.
-  const view = useMemo(
-    () => ({
-      ...limits,
-      maxPx: limits.maxPx - 2 * SENTINEL_PX,
-      hardPx: limits.hardPx - 2 * SENTINEL_PX,
-    }),
-    [limits],
-  );
   const tz = useTimeZone();
   /** The Filter lines text (#288): client-side only, kept across runs of this list. */
   const [filterText, setFilterText] = useState(initialFilter?.text ?? '');
@@ -285,6 +214,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
   const heldCount = filter?.held ?? 0;
   const buffer = pager.buffer;
   const minimapRef = useRef<LogMinimapHandle | null>(null);
+  const scrollbarRef = useRef<LogScrollbarHandle | null>(null);
   const derivedRef = useRef<DerivedLogListHandle | null>(null);
   /** The shown list's first visible row (the minimap's box), for Previous and Next error. */
   const shownTopRef = useRef(0);
@@ -292,7 +222,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
   const topOrdRef = useRef<number | null>(null);
   /** The unfiltered list's own top row (kept while it is hidden under the derived list). */
   const plainTopRef = useRef<number | null>(null);
-  /** The rows the derived list lists (its caps applied): the minimap maps those. */
+  /** The rows the derived list lists (its cap applied): the minimap maps those. */
   const [derivedShown, setDerivedShown] = useState(0);
   /** The derived list's key: a stage change (dedupe or context) carries the top row; a new filter
    *  text starts at the top (#288); clearing the filter returns to the top row it was typed over
@@ -305,6 +235,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     unfiltered: null as number | null,
   });
   if (stage.key !== stageKey) {
+    // eslint-disable-next-line react-hooks/refs -- the top row of the last commit, read once per stage change
     const top = topOrdRef.current;
     const unfiltered = stage.text === '' ? top : stage.unfiltered;
     const kept = stage.text === filterText ? top : filterText === '' ? unfiltered : null;
@@ -336,28 +267,15 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [buffer, state.firstOrd, state.endOrd, derived, seq, shown.version, derivedShown],
   );
-  const scrollerRef = useRef<HTMLDivElement | null>(null);
-  /** The mounted scroller, as state: its input listeners follow the element (a series result
-   *  removes it, a later stream mounts another). */
-  const [scrollerEl, setScrollerEl] = useState<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
-  const committedRef = useRef<Committed | null>(null);
-  const cancelRestoreRef = useRef<(() => void) | null>(null);
   const [perLine, setPerLine] = useState(80);
-  const [touching, setTouching] = useState(false);
-  const scrollerCallback = useCallback((el: HTMLDivElement | null) => {
-    scrollerRef.current = el;
-    setScrollerEl(el);
-    // A removed scroller ends any touch on it: no touchend will come.
-    if (el === null) setTouching(false);
-  }, []);
   /** Rows are measured with wrap, and prettified rows with Prettify JSON (T26-009). */
   const measured = wrap || prettify;
-  /** The display the committed positions were laid out for: a change re-anchors (wrap, prettify). */
-  const display = `${String(wrap)}|${String(prettify)}`;
-  const [displaySeen, setDisplaySeen] = useState(display);
-  /** The reader's last scroll direction (per pager), as state: a change runs the load decision
-   *  of §4.5 even when nothing scrolls (a wheel at an edge). */
+  /** A new pager starts at its first row; its rows' measurements are another list's. */
+  const [run, setRun] = useState({ pager, n: 0 });
+  if (run.pager !== pager) setRun({ pager, n: run.n + 1 });
+  /** The reader's last direction (per pager), as state: a change runs the load decision of §4.4
+   *  even when nothing moves (a wheel at an end). */
   const [dirState, setDirState] = useState<{ pager: LogPager; dir: 'down' | 'up' | null }>({
     pager,
     dir: null,
@@ -369,39 +287,19 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     },
     [pager],
   );
-  /** The offset of the last programmatic write (LogStream's or the virtualiser's): its scroll
-   *  event is not the reader's. */
-  const programmaticRef = useRef<number | null>(null);
 
-  // A new pager starts at its first row (§4.5).
-  const [vs, setVs] = useState<ViewState>(() => ({
-    pager,
-    slice: initialSlice(pager, view),
-    restore: null,
-  }));
-  let current = vs;
-  if (vs.pager !== pager) {
-    current = { pager, slice: initialSlice(pager, view), restore: null };
-    setVs(current);
-  }
-  const slice = current.slice;
-  const layout = layoutOf(slice, state.firstOrd, state.endOrd, state.atStart);
-
-  // A row's estimate is kept once made, so a row evicted while the list scrolls keeps its last
-  // known height as a placeholder and nothing below it moves (§3.5); it is dropped once the row is
-  // neither held nor in the slice (the effect below).
+  // A row's estimate is kept once made; the cache is bounded by the held rows (the effect below).
   const estimates = useMemo(
     () => new RowEstimates(),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a new cache whenever the estimate rule changes
     [buffer, wrap, prettify, wrapEstimate, perLine],
   );
-  /** The pager's open rows (T26-007), shared with the filtered list; a change re-renders. */
+  /** The pager's open rows (T26-007), shared with the derived list; a change re-renders. */
   const expand = expandOf(pager);
-  useSyncExternalStore(expand.subscribe, expand.getVersion);
+  const expandVersion = useSyncExternalStore(expand.subscribe, expand.getVersion);
   const estimateOrd = useCallback(
     (ord: number): number => {
       // An open row without wrap is exactly its tree's height, never measured (T26-007).
-      // (Called for every row of the slice: a Map lookup before any row is read.)
       // A prettified row's printed lines (T26-009), from the accept pass: no row is read.
       if (!wrap) {
         const lines = prettify ? Math.max(1, buffer.prettyLinesAt(ord)) : 1;
@@ -421,61 +319,86 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     },
     [buffer, wrap, prettify, wrapEstimate, perLine, estimates, expand, pager],
   );
-  const getItemKey = useCallback(
-    (i: number): number | string => ordAt(i, slice, layout),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the layout is a function of these
-    [slice.start, slice.end, layout.head, layout.tail],
-  );
-  const estimateSize = useCallback(
-    (i: number): number => {
-      const o = getItemKey(i);
-      return typeof o === 'number' ? estimateOrd(o) : SENTINEL_PX;
-    },
-    [getItemKey, estimateOrd],
-  );
 
-  // eslint-disable-next-line react-hooks/incompatible-library -- the build has no React Compiler; nothing memoises the virtualiser's functions
-  const virtualizer = useVirtualizer({
-    count: layout.count,
-    getScrollElement: () => scrollerRef.current,
-    estimateSize,
-    getItemKey,
-    overscan: OVERSCAN,
-    anchorTo: 'start',
-    followOnAppend: false,
-    isScrollingResetDelay: 150,
-    measureElement: measureRow,
-    scrollToFn: (offset, options, instance) => {
-      programmaticRef.current = offset + (options.adjustments ?? 0);
-      elementScroll(offset, options, instance);
-    },
+  // The index space (T26-060): the head sentinel while earlier rows can load, every held row, then
+  // the tail sentinel at `length`.
+  const head = state.atStart ? 0 : 1;
+  const firstOrd = state.firstOrd;
+  const length = Math.max(0, state.endOrd - state.firstOrd) + head;
+  const ordAt = useCallback(
+    (i: number): number | 'head' | 'tail' =>
+      i >= length ? 'tail' : i < head ? 'head' : firstOrd + i - head,
+    [length, head, firstOrd],
+  );
+  const heights = useMemo<RowHeights>(
+    () => ({
+      length,
+      uniformPx: !wrap && !prettify && head === 0 && expand.openCount === 0 ? ROW_PX : undefined,
+      heightAt: (i) => (i >= length || i < head ? SENTINEL_PX : estimateOrd(firstOrd + i - head)),
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `expandVersion`: a row opened or closed
+    [length, head, firstOrd, wrap, prettify, estimateOrd, expand, expandVersion],
+  );
+  /** The last view of the unfiltered list: the load decision and the handle read it. */
+  const viewRef = useRef<LogView | null>(null);
+  /** The ordinal-space top of the last view: its change is the reader's direction (T26-066). */
+  const lastTopRef = useRef<{ run: number; top: number } | null>(null);
+  const placeShown = (v: LogView, rows: number): void => {
+    const top = Math.min(Math.max(v.top, 0), Math.max(0, rows - 1));
+    minimapRef.current?.place(top, v.visible);
+    scrollbarRef.current?.place(v);
+  };
+  const onPlainView = (v: LogView): void => {
+    viewRef.current = v;
+    const n = state.endOrd - state.firstOrd;
+    const topOrd = firstOrd + v.top - head;
+    const last = lastTopRef.current;
+    lastTopRef.current = { run: run.n, top: topOrd };
+    if (last !== null && last.run === run.n && Math.abs(topOrd - last.top) > 1e-6) {
+      setDirection(topOrd > last.top ? 'down' : 'up');
+    }
+    if (derived) return;
+    if (n <= 0) {
+      shownTopRef.current = 0;
+      plainTopRef.current = null;
+      minimapRef.current?.place(0, 0);
+      return;
+    }
+    const top = Math.min(Math.max(v.first - head, 0), n - 1);
+    shownTopRef.current = top;
+    topOrdRef.current = firstOrd + top;
+    plainTopRef.current = firstOrd + top;
+    placeShown({ ...v, top: v.top - head }, n);
+  };
+  const enabled = state.phase === 'streams' && !derived && !patterns;
+  // Rows evicted or loaded at the head: the same top row, so nothing on screen moves (T26-066),
+  // and motion keeps running; a new pager: its first row.
+  const [held, setHeld] = useState({ run: run.n, firstOrd, head, removed: 0, resets: 0 });
+  if (held.run !== run.n) {
+    setHeld({ run: run.n, firstOrd, head, removed: held.removed, resets: held.resets + 1 });
+  } else if (held.firstOrd !== firstOrd || held.head !== head) {
+    const removed = held.removed + (firstOrd - held.firstOrd) + (held.head - head);
+    setHeld({ ...held, firstOrd, head, removed });
+  }
+  const win = useLogWindow({
+    heights,
+    ordAt,
+    measured,
+    measureKey: `${String(run.n)}|${String(wrap)}|${String(prettify)}|${String(perLine)}|${wrapEstimate}`,
+    enabled,
+    shift: held,
+    onView: onPlainView,
+    ...(onFrame === undefined ? {} : { onFrame }),
   });
-  const items: VirtualItem[] = virtualizer.getVirtualItems();
-  const totalPx = virtualizer.getTotalSize();
-  const sentinelsPx = (layout.head ? SENTINEL_PX : 0) + (layout.tail ? SENTINEL_PX : 0);
-  /** The slice's rows only: what `maxPx` and `hardPx` bound. */
-  const extentPx = totalPx - sentinelsPx;
-  const isScrolling = virtualizer.isScrolling;
-  const range = virtualizer.range;
-  const rangeStart = range?.startIndex ?? -1;
-  const rangeEnd = range?.endIndex ?? -1;
 
-  const heightOf = (ord: number): number =>
-    measured ? (virtualizer.itemSizeCache.get(ord) ?? estimateOrd(ord)) : estimateOrd(ord);
-
-  // A row opened or closed (here, in the filtered list, or by EXPAND_MAX): its new height. Without
-  // wrap it is set, exact, and never measured; with wrap (or a prettified row) a mounted row is
-  // measured as it changes, and another gets its estimate.
+  // A row opened or closed (here, in the derived list, or by EXPAND_MAX): its estimate and its
+  // measurement go; the commit lays the list out again.
   const onTreeChange = useRef<(changed: readonly number[]) => void>(() => undefined);
   useLayoutEffect(() => {
     onTreeChange.current = (changed) => {
       for (const ord of changed) {
         estimates.delete(ord);
-        const i = indexOf(ord, slice, layout);
-        if (i === null) continue;
-        const mounted = listRef.current?.querySelector(`[data-log-row][data-ord="${String(ord)}"]`);
-        if (mounted != null && (wrap || mounted.hasAttribute('data-pretty'))) continue;
-        virtualizer.resizeItem(i, estimateOrd(ord));
+        win.forget(ord);
       }
     };
   });
@@ -490,269 +413,90 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
   useEffect(() => {
     expand.retain(state.firstOrd, state.endOrd);
   }, [expand, state.firstOrd, state.endOrd]);
-
-  const write = (scroller: HTMLElement, top: number): void => {
-    scroller.scrollTop = top;
-    programmaticRef.current = scroller.scrollTop;
-    onScrollWrite?.();
-  };
-
-  /** §4.5 re-slice: steps 1–3 (step 3's write is the layout effect below). */
-  const reslice = (cause: ResliceCause, anchor?: Anchor): void => {
-    const scroller = scrollerRef.current;
-    if (scroller === null) return;
-    const a =
-      anchor ?? anchorOf(items, scroller.scrollTop, slice, layout, state.firstOrd, state.endOrd);
-    const next = sliceAround(a.ord, state.firstOrd, state.endOrd, view, heightOf);
-    const forced = cause === 'wrap' || cause === 'scrollTo';
-    if (!forced && sameSlice(next, slice) && extentPx <= view.maxPx) return;
-    onReslice?.(cause, isScrolling || touching);
-    // Until the virtualiser has seen the restored offset, the anchor's rows are what is shown.
-    const rows = Math.ceil(scroller.clientHeight / ROW_PX);
-    pager.protect({ from: a.ord - OVERSCAN, to: a.ord + rows + OVERSCAN + 1 });
-    const restore = { anchor: a, cause };
-    // A re-slice decided in an effect applies only to the state it was decided on; an explicit
-    // one (scrollToOrd, wrap) always applies.
-    setVs((v) =>
-      forced || (v.pager === pager && sameSlice(v.slice, slice) && v.restore === null)
-        ? { pager, slice: next, restore }
-        : v,
-    );
-  };
-
-  // Only held rows and the slice's rows (placeholders included) are ever estimated or anchored to:
-  // every other estimate goes, so the cache is bounded by the buffer and the slice.
+  // Only held rows are estimated: every other estimate goes, so the cache is bounded by the buffer.
   useEffect(() => {
-    estimates.retain(Math.min(state.firstOrd, slice.start), Math.max(state.endOrd, slice.end));
-  }, [estimates, state.firstOrd, state.endOrd, slice.start, slice.end]);
+    estimates.retain(state.firstOrd, state.endOrd);
+  }, [estimates, state.firstOrd, state.endOrd]);
 
-  // The columns per line (§3.7 estimateSize): the scroller's width less the first mounted line's
-  // inset in its row (the gutter and the timestamp), the same with or without wrap (an unwrapped
-  // row is as wide as its line), so a wrap change starts from the right estimate.
+  // The columns per line (§3.7): the viewport's width less the first mounted line's inset in its
+  // row (the gutter and the timestamp), the same with or without wrap, so a wrap change starts
+  // from the right estimate.
+  const viewportEl = useRef<HTMLDivElement | null>(null);
+  const [el, setEl] = useState<HTMLDivElement | null>(null);
+  const attach = win.viewportRef;
+  const viewportRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      viewportEl.current = node;
+      setEl(node);
+      attach(node);
+    },
+    [attach],
+  );
   useLayoutEffect(() => {
-    const scroller = scrollerRef.current;
     const line = listRef.current?.querySelector<HTMLElement>('[data-log-line]');
     const inset =
       line !== null && line !== undefined && line.offsetLeft > 0 ? line.offsetLeft : LINE_INSET_PX;
-    const width = (scroller?.clientWidth ?? 0) - inset;
+    const width = (viewportEl.current?.clientWidth ?? 0) - inset;
     const next = Math.max(1, Math.floor(width / COLUMN_PX));
-    if (next !== perLine) {
-      setPerLine(next);
-      if (wrap) virtualizer.measure();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when wrap or the mounted rows change
-  }, [wrap, perLine, rangeStart, rangeEnd]);
+    if (next !== perLine) setPerLine(next);
+  }, [wrap, perLine, win.window.first, win.window.end]);
 
-  // A wrap or prettify change: the anchor of the committed positions, every measurement dropped, a
-  // re-slice.
-  useLayoutEffect(() => {
-    if (display === displaySeen) return;
-    setDisplaySeen(display);
-    const scroller = scrollerRef.current;
-    const c = committedRef.current;
-    if (scroller === null || c === null) return;
-    const a = anchorOf(c.items, c.scrollTop, c.slice, c.layout, state.firstOrd, state.endOrd);
-    virtualizer.measure();
-    reslice('wrap', a);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on a wrap or prettify change only
-  }, [display, displaySeen]);
-
-  // Rows and the list's height through CSSOM (T08-023); the committed positions are kept.
-  useLayoutEffect(() => {
-    const list = listRef.current;
-    if (list === null) return;
-    list.style.height = `${String(totalPx)}px`;
-    const byIndex = new Map(items.map((it) => [it.index, it]));
-    for (const el of list.children) {
-      if (!(el instanceof HTMLElement)) continue;
-      const it = byIndex.get(Number(el.dataset['index']));
-      if (it === undefined) continue;
-      el.style.transform = `translateY(${String(it.start)}px)`;
-      if (el.dataset['placeholder'] !== undefined) el.style.height = `${String(it.size)}px`;
-      else {
-        // An open unwrapped row's exact height (T26-007); every other row keeps its CSS height
-        // (a prettified row is measured). Written only when it changes: every commit of a scroll
-        // runs this for every row.
-        const exact =
-          !wrap && el.dataset['open'] !== undefined && el.dataset['pretty'] === undefined;
-        const h = exact ? `${String(it.size)}px` : '';
-        if (el.style.height !== h) el.style.height = h;
-      }
-    }
-    committedRef.current = {
-      items: items.map((it) => ({ index: it.index, start: it.start, end: it.end })),
-      scrollTop: scrollerRef.current?.scrollTop ?? 0,
-      slice,
-      layout,
-    };
-  });
-
-  // §4.5 step 3 (and step 4 with wrap): restore the anchor after the re-slice's commit.
-  useLayoutEffect(() => {
-    const r = current.restore;
-    const scroller = scrollerRef.current;
-    if (r === null || scroller === null) return;
-    const maxScroll = (): number => virtualizer.getTotalSize() - scroller.clientHeight;
-    // Step 3: the virtualiser's offsets after the commit.
-    const target = (): number => {
-      virtualizer.getVirtualItems();
-      const measured = (i: number): number | undefined => virtualizer.measurementsCache[i]?.start;
-      return restoreOffset(
-        r.anchor,
-        (i) => startOf(i, measured, slice, layout, heightOf, SENTINEL_PX),
-        slice,
-        layout,
-        maxScroll(),
-      );
-    };
-    // Step 4 (wrap): from the laid-out rows, since rows measured before the virtualiser saw the
-    // write moved them without a correction. The mounted row nearest the anchor, plus the heights
-    // between; `exact` once the anchor row itself is mounted.
-    const laidOut = (): { px: number; exact: boolean } => {
-      virtualizer.getVirtualItems();
-      const list = listRef.current;
-      const a = r.anchor.ord;
-      let best: { ord: number; top: number } | null = null;
-      if (list !== null) {
-        const listTop = list.getBoundingClientRect().top;
-        for (const el of list.querySelectorAll<HTMLElement>('[data-ord]')) {
-          const o = Number(el.dataset['ord']);
-          if (best === null || Math.abs(o - a) < Math.abs(best.ord - a)) {
-            best = { ord: o, top: el.getBoundingClientRect().top - listTop };
-          }
-        }
-      }
-      if (best === null || a < slice.start || a >= slice.end) {
-        return { px: target(), exact: false };
-      }
-      let start = best.top;
-      for (let o = best.ord; o < a; o += 1) start += heightOf(o);
-      for (let o = a; o < best.ord; o += 1) start -= heightOf(o);
-      const px = Math.min(Math.max(start + r.anchor.offsetPx, 0), Math.max(0, maxScroll()));
-      return { px, exact: best.ord === a };
-    };
-    let last = target();
-    write(scroller, last);
-    setVs((v) => (v.restore === r ? { ...v, restore: null } : v));
-    cancelRestoreRef.current?.();
-    if (!measured) return;
-    let frames = 0;
-    let raf = 0;
-    const stop = () => {
-      cancelAnimationFrame(raf);
-      for (const type of ['wheel', 'touchstart', 'keydown', 'pointerdown']) {
-        scroller.removeEventListener(type, stop);
-      }
-      if (cancelRestoreRef.current === stop) cancelRestoreRef.current = null;
-    };
-    const tick = () => {
-      const next = laidOut();
-      frames += 1;
-      if ((next.exact && Math.abs(next.px - last) < 1) || frames >= RESTORE_FRAMES) {
-        stop();
-        return;
-      }
-      last = next.px;
-      if (Math.abs(next.px - scroller.scrollTop) >= 1) write(scroller, next.px);
-      raf = requestAnimationFrame(tick);
-    };
-    for (const type of ['wheel', 'touchstart', 'keydown', 'pointerdown']) {
-      scroller.addEventListener(type, stop, { passive: true });
-    }
-    cancelRestoreRef.current = stop;
-    raf = requestAnimationFrame(tick);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when a re-slice sets a restore
-  }, [current.restore]);
-
-  useEffect(
-    () => () => {
-      cancelRestoreRef.current?.();
-    },
-    [],
-  );
-
-  // A new pager: back to the top.
-  const pagerSeen = useRef(pager);
-  useLayoutEffect(() => {
-    if (pagerSeen.current === pager) return;
-    pagerSeen.current = pager;
-    const scroller = scrollerRef.current;
-    if (scroller === null) return;
-    write(scroller, 0);
-  });
-
-  // The reader's scroll direction and whether a touch is down (§4.5), on the mounted scroller.
-  useScrollerInput(scrollerEl, programmaticRef, setDirection, setTouching);
-
-  // After a render whose visible range or state changed: protect, grow, load, re-slice (§4.5).
+  // The reader's direction also from wheel and key input, which counts at an end where nothing
+  // moves: the tail prefetches unless the reader last moved up, the head only after the reader
+  // moved up, so the two ends never evict each other's pages in turn (§4.4).
   useEffect(() => {
-    // While the derived list is shown, the hidden list neither loads nor re-slices (#288).
-    // Nor while Patterns lies over both (T26-052: switching rebuilds neither list).
-    if (state.phase !== 'streams' || current.restore !== null || derived || patterns) return;
-    // Until the virtualiser has seen the scroller's offset (a write's scroll event is async), its
-    // items describe another position than `scrollTop`: wait for the scroll event's render.
-    const scroller = scrollerRef.current;
-    const seen = virtualizer.scrollOffset;
-    if (scroller === null || seen === null || Math.abs(seen - scroller.scrollTop) > 1) return;
-    const { a, b } = visibleOrds(range, slice, layout);
+    if (el === null) return undefined;
+    const onWheel = (e: WheelEvent): void => {
+      if (e.deltaY !== 0 && !e.ctrlKey) setDirection(e.deltaY > 0 ? 'down' : 'up');
+    };
+    const onKey = (e: KeyboardEvent): void => {
+      if (['ArrowDown', 'PageDown', 'End'].includes(e.key)) setDirection('down');
+      else if (['ArrowUp', 'PageUp', 'Home'].includes(e.key)) setDirection('up');
+    };
+    el.addEventListener('wheel', onWheel, { passive: true });
+    el.addEventListener('keydown', onKey, { passive: true });
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('keydown', onKey);
+    };
+  }, [el, setDirection]);
+
+  // After each window change: protect the rows shown and load near the ends (§4.4).
+  useEffect(() => {
+    // While the derived list is shown, the hidden list neither loads nor protects (#288); nor
+    // while Patterns lies over both (T26-052: switching rebuilds neither list).
+    if (state.phase !== 'streams' || derived || patterns) return;
+    const v = viewRef.current;
+    if (v === null || state.endOrd <= state.firstOrd) return;
+    const ord = (i: number): number =>
+      Math.min(Math.max(state.firstOrd + i - head, state.firstOrd), state.endOrd - 1);
+    const a = ord(v.first);
+    const b = ord(v.last);
     pager.protect({ from: a - OVERSCAN, to: b + OVERSCAN + 1 });
-    const dir = direction;
-    if (layout.tail && state.endOrd - b <= prefetchRows && dir !== 'up') void pager.loadTail();
-    if (layout.head && a - state.firstOrd <= prefetchRows && dir === 'up') {
+    if (state.endOrd - b <= prefetchRows && direction !== 'up') void pager.loadTail();
+    if (!state.atStart && a - state.firstOrd <= prefetchRows && direction === 'up') {
       void pager.loadHead();
     }
-    const scrolling = isScrolling || touching;
-    if (scrolling) {
-      if (extentPx > view.hardPx) {
-        reslice('hard');
-        return;
-      }
-    } else if (wantsRecentre(slice, a, b, state.firstOrd, state.endOrd, extentPx, view)) {
-      const edge = wantsRecentre(slice, a, b, state.firstOrd, state.endOrd, 0, view);
-      reslice(edge ? 'edge' : 'extent');
-      return;
-    }
-    // growSlice is the while-scrolling rule (cap + margin); at rest the slice grows to cap only,
-    // else wantsRecentre's `s.end − s.start > cap` would re-slice it back after every growth.
-    const grown = growSlice(
-      slice,
-      state.endOrd,
-      scrolling ? view : { ...view, margin: 0 },
-      extentPx,
-      heightOf,
-    );
-    if (!sameSlice(grown, slice)) {
-      setVs((v) =>
-        v.pager === pager && sameSlice(v.slice, slice) && v.restore === null
-          ? { pager, slice: grown, restore: null }
-          : v,
-      );
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- §4.5: runs when the visible range, the state or the extent changes
-  }, [
-    rangeStart,
-    rangeEnd,
-    state,
-    slice,
-    isScrolling,
-    touching,
-    extentPx,
-    current.restore,
-    direction,
-    derived,
-    patterns,
-  ]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- §4.4: runs when the window, the state or the direction changes
+  }, [win.window.first, win.window.end, state, direction, derived, patterns]);
 
+  const position = (): LogPosition => {
+    const p = win.pos();
+    const o = ordAt(p.index);
+    return {
+      index: p.index,
+      offset: p.offset,
+      ord: o === 'head' ? firstOrd - 1 : o === 'tail' ? state.endOrd - 1 : o,
+    };
+  };
   const scrollToOrd = (ord: number): void => {
     const b = pager.buffer;
     if (b.endOrd <= b.firstOrd) return;
     const o = Math.min(Math.max(Math.round(ord), b.firstOrd), b.endOrd - 1);
-    const scroller = scrollerRef.current;
-    if (scroller !== null) {
-      const at = anchorOf(items, scroller.scrollTop, slice, layout, state.firstOrd, state.endOrd);
-      if (o !== at.ord) setDirection(o < at.ord ? 'up' : 'down');
-    }
-    reslice('scrollTo', { ord: o, offsetPx: 0 });
+    const at = position().ord;
+    if (at !== null && o !== at) setDirection(o < at ? 'up' : 'down');
+    win.stop();
+    win.setPos({ index: o - b.firstOrd + head, offset: 0 });
   };
   /** Row `i` of the shown list to the top (the minimap's jumps, T26-003). */
   const scrollToIndex = (i: number): void => {
@@ -772,38 +516,37 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     if (!was || derived) return;
     const target = stage.anchor;
     if (target !== null && target !== plainTopRef.current) scrollToOrd(target);
+    else if (viewRef.current !== null) onPlainView(viewRef.current);
   });
 
-  useImperativeHandle(ref, () => ({ scrollToOrd, scrollToIndex }));
+  useImperativeHandle(ref, () => ({
+    scrollToOrd,
+    scrollToIndex,
+    scrollBy(dy) {
+      if (derived) derivedRef.current?.scrollBy(dy);
+      else win.scrollBy(dy);
+    },
+    position: () =>
+      derived ? (derivedRef.current?.position() ?? { index: 0, offset: 0, ord: null }) : position(),
+  }));
 
-  // The minimap's box over the unfiltered list's visible rows, in this render's commit (scrolling
-  // moves only the box, T26-005); the derived list places it from its own commit.
-  useLayoutEffect(() => {
-    if (derived) return;
-    const n = state.endOrd - state.firstOrd;
-    if (range === null || n <= 0) {
-      shownTopRef.current = 0;
-      plainTopRef.current = null;
-      minimapRef.current?.place(0, 0);
-      return;
-    }
-    const { a, b } = visibleOrds(range, slice, layout);
-    const top = Math.min(Math.max(a - state.firstOrd, 0), n - 1);
-    const end = Math.min(Math.max(b - state.firstOrd, top), n - 1);
-    shownTopRef.current = top;
-    topOrdRef.current = state.firstOrd + top;
-    plainTopRef.current = state.firstOrd + top;
-    minimapRef.current?.place(top, end - top + 1);
-  });
-
-  /** The latest jump and step handlers, behind stable callbacks: the memoised minimap re-renders
-   *  only when the shown list changes. */
-  const minimapActs = useRef<{
+  /** The latest jump and step handlers, behind stable callbacks: the memoised minimap and
+   *  scrollbar re-render only when the shown list changes. */
+  const acts = useRef<{
     scrollToIndex: (i: number) => void;
     step: (dir: 1 | -1, step: ErrorStep | null) => void;
-  }>({ scrollToIndex, step: () => undefined });
+    seek: (f: number) => void;
+    page: (dir: 1 | -1) => void;
+    stop: () => void;
+  }>({
+    scrollToIndex,
+    step: () => undefined,
+    seek: () => undefined,
+    page: () => undefined,
+    stop: () => undefined,
+  });
   useLayoutEffect(() => {
-    minimapActs.current = {
+    acts.current = {
       scrollToIndex,
       step: (dir, step) => {
         if (step === null) {
@@ -824,41 +567,78 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
           }),
         );
       },
+      seek: (f) => {
+        if (derived) derivedRef.current?.scrollToFraction(f);
+        else win.scrollToFraction(f);
+      },
+      page: (dir) => {
+        if (derived) derivedRef.current?.pageBy(dir);
+        else win.pageBy(dir);
+      },
+      stop: () => {
+        win.stop();
+        derivedRef.current?.stop();
+      },
     };
   });
   const onMinimapJump = useCallback((i: number) => {
-    minimapActs.current.scrollToIndex(i);
+    acts.current.scrollToIndex(i);
   }, []);
   const onMinimapStep = useCallback((dir: 1 | -1, step: ErrorStep | null) => {
-    minimapActs.current.step(dir, step);
+    acts.current.step(dir, step);
   }, []);
-  const onMinimapPress = useCallback(() => {
-    // A pointer press stops the wrap re-anchor (§4.5 step 4).
-    cancelRestoreRef.current?.();
+  /** A press on the minimap or the scrollbar stops the list's motion. */
+  const onPress = useCallback(() => {
+    acts.current.stop();
+  }, []);
+  const onSeek = useCallback((f: number) => {
+    acts.current.seek(f);
+  }, []);
+  const onPage = useCallback((dir: 1 | -1) => {
+    acts.current.page(dir);
   }, []);
   const onDerivedView = useCallback(
-    (top: number, visible: number, topOrd: number | null) => {
+    (v: LogView, topOrd: number | null) => {
       if (!derived) return;
-      shownTopRef.current = top;
+      shownTopRef.current = Math.max(0, Math.min(v.first, Math.max(0, v.n - 1)));
       topOrdRef.current = topOrd;
-      minimapRef.current?.place(top, visible);
+      placeShown(v, v.n);
     },
     [derived],
   );
 
-  // The focused row unmounted (scrolled out, evicted): focus goes to the scroller.
+  // The focused row's slot shows another row now (or it unmounted): focus goes to the viewport.
   useLayoutEffect(() => {
     const o = focusedOrd.current;
     if (o === null) return;
-    if (listRef.current?.querySelector(`[data-ord="${String(o)}"]`) != null) return;
-    focusedOrd.current = null;
     const a = document.activeElement;
-    if (a === null || a === document.body) scrollerRef.current?.focus();
+    const list = listRef.current;
+    const inList = a instanceof HTMLElement && list !== null && list.contains(a);
+    // Focus in the row (or its tree) still showing that ordinal stays.
+    if (inList && a.closest<HTMLElement>('[data-log-row]')?.dataset['ord'] === String(o)) return;
+    focusedOrd.current = null;
+    if (a === null || a === document.body || inList) {
+      viewportEl.current?.focus({ preventScroll: true });
+    }
   });
 
-  /** Keyboard row navigation (T25 §4.2): ↑/↓ by one mounted row; → and ← open and close a
+  // An open unwrapped row's exact height (T26-007); every other row keeps its CSS height (a
+  // prettified row is measured). Written only when it changes.
+  useLayoutEffect(() => {
+    const layer = listRef.current?.firstElementChild;
+    if (layer == null) return;
+    for (const el of layer.children) {
+      if (!(el instanceof HTMLElement) || el.dataset['logRow'] === undefined) continue;
+      const exact = !wrap && el.dataset['open'] !== undefined && el.dataset['pretty'] === undefined;
+      const h = exact ? `${String(heights.heightAt(Number(el.dataset['index'])))}px` : '';
+      // eslint-disable-next-line react-hooks/immutability -- a row element of the list's ref (CSSOM, T08-023)
+      if (el.style.height !== h) el.style.height = h;
+    }
+  });
+
+  /** Keyboard row navigation (T25 §4.2): ↑/↓ by one row (kept in view); → and ← open and close a
    *  structured row (T26-008); Enter or Space inspects, with an Inspector host. */
-  const onRowKey = (e: ReactKeyboardEvent<HTMLDivElement>, row: LogRow): void => {
+  const onRowKey = (e: ReactKeyboardEvent<HTMLDivElement>, row: LogRow, index: number): void => {
     if (e.target !== e.currentTarget) return;
     if (rowArrowKey(e, expand, pager, row)) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -867,7 +647,9 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
         `[data-ord="${String(row.ord + step)}"][data-log-row]`,
       );
       e.preventDefault();
-      next?.focus();
+      if (next == null) return;
+      next.focus({ preventScroll: true });
+      win.ensureVisible(index + step);
       return;
     }
     if (onInspect !== undefined && (e.key === 'Enter' || e.key === ' ')) {
@@ -877,74 +659,73 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     }
   };
 
-  /** Enter on the scroller focuses the first visible row (rows are focusable with or without an
-   *  Inspector host, T26-008). */
+  /** Enter on the viewport focuses the first visible row (rows are focusable with or without an
+   *  Inspector host, T26-008); the arrow, Page, Space, Home and End keys move the list (T26-064). */
   const onScrollerKey = (e: ReactKeyboardEvent<HTMLDivElement>): void => {
-    if (e.key !== 'Enter' || e.target !== e.currentTarget) return;
-    const scroller = e.currentTarget;
-    const top = scroller.getBoundingClientRect().top;
-    const rowsNow = [...(listRef.current?.querySelectorAll<HTMLElement>('[data-log-row]') ?? [])];
-    const first = rowsNow.find((r) => r.getBoundingClientRect().bottom > top) ?? rowsNow[0];
-    if (first === undefined) return;
-    e.preventDefault();
-    first.focus();
+    if (e.key === 'Enter' && e.target === e.currentTarget) {
+      const top = e.currentTarget.getBoundingClientRect().top;
+      const rowsNow = [...(listRef.current?.querySelectorAll<HTMLElement>('[data-log-row]') ?? [])]
+        .filter((r) => Number(r.dataset['index']) >= win.pos().index)
+        .sort((a, b) => Number(a.dataset['index']) - Number(b.dataset['index']));
+      const first = rowsNow.find((r) => r.getBoundingClientRect().bottom > top) ?? rowsNow[0];
+      if (first === undefined) return;
+      e.preventDefault();
+      first.focus({ preventScroll: true });
+      return;
+    }
+    win.onKey(e);
   };
-
-  const rowRef = useCallback(
-    (el: HTMLDivElement | null) => {
-      // With wrap every row is measured; with Prettify JSON only the JSON candidates (T26-009).
-      if (wrap || (prettify && (el === null || el.dataset['pretty'] !== undefined))) {
-        virtualizer.measureElement(el);
-      }
-    },
-    // perLine: a new ref re-measures every mounted row after the estimate changed.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [virtualizer, wrap, prettify, perLine],
-  );
 
   if (state.phase === 'series') return null;
 
+  const { layerRef } = win;
   const total = state.total;
   const loaded = (key: string): boolean => buffer.hasStream(key);
-  const rows = items.map((it) => {
-    const o = ordAt(it.index, slice, layout);
+  const rows: JSX.Element[] = [];
+  for (let i = win.window.first; i < win.window.end; i += 1) {
+    const key = i % win.pool;
+    const o = ordAt(i);
     if (o === 'head' || o === 'tail') {
-      return (
-        <div key={o} data-index={it.index} className={cx(styles['sentinel'])} role="listitem">
+      rows.push(
+        <div key={key} data-index={i} className={cx(styles['sentinel'])} role="listitem">
           {o === 'head' ? headSentinel(pager, state, onRerun) : tailSentinel(pager, state, onRerun)}
-        </div>
+        </div>,
       );
+      continue;
     }
     const row = buffer.rowAt(o);
     if (row === null) {
-      return (
+      rows.push(
         <div
-          key={o}
-          data-index={it.index}
+          key={key}
+          data-index={i}
           data-ord={o}
           data-placeholder=""
           className={cx(styles['row'])}
           aria-hidden="true"
-        />
+        />,
       );
+      continue;
     }
     const level = LOG_LEVELS[row.level] ?? 'unknown';
     const { match, mute } = logRowMatch(row, selection, loaded);
     const open = treeExtraPx(expand, pager, row) > 0;
     const pretty = prettify ? buffer.prettyLinesAt(o) : 0;
-    return (
+    const prettyMark = prettyAttr(pretty);
+    rows.push(
       <div
-        key={o}
-        ref={rowRef}
-        data-index={it.index}
+        key={key}
+        ref={win.rowRef}
+        data-index={i}
         data-ord={o}
         data-log-row=""
+        data-log-measure={wrap || prettyMark !== undefined ? '' : undefined}
         data-zoom-origin=""
         data-level={level}
         data-selected={match ? '' : undefined}
         data-muted={mute ? '' : undefined}
         data-open={open ? '' : undefined}
-        data-pretty={prettyAttr(pretty)}
+        data-pretty={prettyMark}
         className={cx(
           styles['row'],
           open && styles['rowOpen'],
@@ -957,7 +738,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
           // Rows are focusable whether or not an Inspector host is present (T26-008).
           tabIndex: -1,
           onKeyDown: (e: ReactKeyboardEvent<HTMLDivElement>) => {
-            onRowKey(e, row);
+            onRowKey(e, row, i);
           },
           onFocus: () => {
             focusedOrd.current = o;
@@ -982,10 +763,11 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
           level={levelDisplay}
           rowLabels={rowLabels}
           prettify={prettify}
+          nested={wrap || prettyMark === 'long'}
         />
-      </div>
+      </div>,
     );
-  });
+  }
 
   return (
     <div className={cx(styles['root'])} data-wrap={wrap ? 'true' : 'false'} data-log-stream="">
@@ -1039,7 +821,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
           {/* Enter on the region focuses its first visible row (T25 §4.2). */}
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
           <div
-            ref={scrollerCallback}
+            ref={viewportRef}
             className={cx(styles['scroller'])}
             data-log-scroller=""
             inert={derived}
@@ -1055,9 +837,11 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
               className={cx(styles['list'])}
               role="list"
               aria-label={label}
-              data-slice-start={slice.start}
+              data-log-rows=""
             >
-              {rows}
+              <div ref={layerRef} className={cx(styles['layer'])} data-log-layer="">
+                {rows}
+              </div>
             </div>
           </div>
           {derived && (
@@ -1079,21 +863,31 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
               onRerun={onRerun}
               level={levelDisplay}
               rowLabels={rowLabels}
+              enabled={!patterns}
               onView={onDerivedView}
               onShown={setDerivedShown}
               ref={derivedRef}
+              {...(onFrame === undefined ? {} : { onFrame })}
               {...(onInspect === undefined ? {} : { onInspect })}
             />
           )}
         </div>
-        {minimap && (
+        {minimap ? (
           <LogMinimap
             ref={minimapRef}
             source={minimapSource}
             onJump={onMinimapJump}
-            onPress={onMinimapPress}
+            onPress={onPress}
             onErrorStep={onMinimapStep}
             fadeIn={minimapFade}
+            inert={patterns}
+          />
+        ) : (
+          <LogScrollbar
+            ref={scrollbarRef}
+            onSeek={onSeek}
+            onPage={onPage}
+            onPress={onPress}
             inert={patterns}
           />
         )}

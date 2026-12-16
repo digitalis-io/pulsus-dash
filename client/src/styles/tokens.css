@@ -384,6 +384,9 @@
   --size-log-minimap-box-min: 4px;
   --size-log-minimap-track: 12px;
   --size-log-row: 24px;
+  --size-log-scrollbar: 12px;
+  --size-log-scrollbar-thumb-min: 24px;
+  --size-log-scrollbar-track: 6px;
   --size-log-sentinel: 40px;
   --size-log-stream: 560px;
   --size-log-tag: 16px;

@@ -5,15 +5,17 @@
 // the context rows around Filter lines hits with their marks and the 29 px gap row, context with
 // dedupe, and clearing the filter resetting Context (T26-020, T26-023 to T26-026).
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LogLevel } from '../data/logFrame';
 import { TimeZoneContext } from '../state/timeZone';
 import { installLayout } from '../test/fakeLayout';
+import { logPos } from '../test/logScroll';
 import { logFrame, streamsResult } from '../test/logFrames';
 import { scriptedLogsApi } from '../test/scriptedLogsApi';
 import { DERIVED_ROWS, derivedNotes } from './derived';
 import { LogPager, type LogPagerInput } from './logPager';
-import { LogStream, type LogStreamProps } from './LogStream';
+import { LogStream, type LogStreamHandle, type LogStreamProps } from './LogStream';
 
 const input: LogPagerInput = {
   tenant: 'demo',
@@ -61,6 +63,8 @@ const K_ROWS: Rows = {
   levelOf: (i) => K_LEVELS[i % 10] ?? 'info',
 };
 
+const handle = createRef<LogStreamHandle>();
+
 async function mount(p: Partial<LogStreamProps> = {}, shape: Rows = K_ROWS) {
   const api = scriptedLogsApi();
   const pager = new LogPager(api, input);
@@ -72,6 +76,7 @@ async function mount(p: Partial<LogStreamProps> = {}, shape: Rows = K_ROWS) {
     onWrapChange: vi.fn(),
     onDirectionChange: vi.fn(),
     onRerun: vi.fn(),
+    ref: handle,
     ...p,
   };
   const ui = (q: Partial<LogStreamProps>) => (
@@ -109,19 +114,20 @@ const searchbox = (): HTMLInputElement =>
   screen.getByRole<HTMLInputElement>('searchbox', { name: 'Filter lines' });
 const derivedScroller = (): HTMLElement | null =>
   document.querySelector<HTMLElement>('[data-log-scroller="derived"]');
-/** Scrolls the derived list to `px` and lets the virtualiser report its view. */
+/** Moves the shown list (the derived list while a stage is set) to `px` from its first row. */
 async function scrollDerived(px: number): Promise<void> {
   await act(async () => {
-    const el = derivedScroller();
-    if (el === null) throw new Error('no derived list');
-    el.scrollTop = px;
-    fireEvent.scroll(el);
+    handle.current?.scrollBy(-1e12);
+    handle.current?.scrollBy(px);
     await new Promise((r) => setTimeout(r, 0));
   });
 }
+/** A list's position (#379: no `scrollTop`). */
+const posOf = (el: Element | null | undefined) => logPos(el ?? null);
+const row = (index: number) => ({ index, offset: 0 });
 const ROW = 24;
-const translateY = (el: HTMLElement | undefined): number =>
-  Number(/translateY\((-?[\d.]+)px\)/.exec(el?.style.transform ?? '')?.[1] ?? NaN);
+/** A row's top in the row layer (#379: each row's CSSOM `top`). */
+const translateY = (el: HTMLElement | undefined): number => parseFloat(el?.style.top ?? 'NaN');
 const rowOf = (ord: number): HTMLElement | undefined =>
   derivedRows().find((r) => r.dataset['ord'] === String(ord));
 
@@ -244,7 +250,7 @@ describe('unit:log-stream-dedupe', () => {
   });
 
   it('DS7 the footer notes: scanning, hidden, none and the cap (T26-020, T26-022)', () => {
-    expect(DERIVED_ROWS).toBe(100_000);
+    expect(DERIVED_ROWS).toBe(1_000_000);
     const base = {
       filter: false,
       context: false,
@@ -260,11 +266,11 @@ describe('unit:log-stream-dedupe', () => {
     expect(derivedNotes(base)).toEqual([]);
     expect(derivedNotes({ ...base, capped: true, hidden: 750_000 })).toEqual([
       '750,000 duplicate lines hidden',
-      'Showing the first 100,000 rows. Turn dedupe off to see the rest.',
+      'Showing the first 1,000,000 rows. Turn dedupe off to see the rest.',
     ]);
     expect(derivedNotes({ ...base, filter: true, capped: true, hidden: 3 })).toEqual([
       '3 duplicate lines hidden',
-      'Showing the first 100,000 rows.',
+      'Showing the first 1,000,000 rows.',
     ]);
     expect(derivedNotes({ ...base, filter: true, matches: 0, text: 'x' })).toEqual([
       'No loaded lines match “x”',
@@ -273,11 +279,11 @@ describe('unit:log-stream-dedupe', () => {
     const f = { ...base, filter: true, dedupe: false };
     expect(derivedNotes({ ...f, complete: false })).toEqual(['Filtering…']);
     expect(derivedNotes({ ...f, capped: true })).toEqual([
-      'Showing the first 100,000 matches. Narrow the filter to see the rest.',
+      'Showing the first 1,000,000 matches. Narrow the filter to see the rest.',
     ]);
     // With context the rows are not all matches (#373).
     expect(derivedNotes({ ...f, context: true, capped: true })).toEqual([
-      'Showing the first 100,000 rows.',
+      'Showing the first 1,000,000 rows.',
     ]);
   });
 
@@ -374,7 +380,7 @@ describe('unit:log-stream-dedupe', () => {
   it('DS12 clearing the filter (button or Esc) returns Context to None and the unfiltered list', async () => {
     await mount({ onDedupeChange: vi.fn() });
     const main = document.querySelector<HTMLElement>('[data-log-scroller=""]');
-    const top = main?.scrollTop;
+    const top = posOf(main);
     for (const clear of ['button', 'escape'] as const) {
       fireEvent.change(searchbox(), { target: { value: '12ms' } });
       await pickContext('5');
@@ -386,7 +392,7 @@ describe('unit:log-stream-dedupe', () => {
       expect(searchbox().value).toBe('');
       expect(derived()).toBeNull();
       expect(main).not.toHaveAttribute('inert');
-      expect(main?.scrollTop).toBe(top);
+      expect(posOf(main)).toEqual(top);
       const items = await contextItems();
       expect(items[0]).toHaveAttribute('aria-checked', 'true');
       fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
@@ -410,14 +416,14 @@ describe('unit:log-stream-dedupe', () => {
         expect(derivedRows().length).toBeGreaterThan(0);
       });
       await scrollDerived(40 * ROW);
-      const top = derivedScroller()?.scrollTop;
-      expect(top).toBe(40 * ROW);
+      const top = posOf(derivedScroller());
+      expect(top).toEqual(row(40));
       fireEvent.change(searchbox(), { target: { value: '12ms' } });
       await waitFor(() => {
         expect(document.querySelector('[data-log-filtered]')).not.toBeNull();
       });
       await waitFor(() => {
-        expect(derivedScroller()?.scrollTop).toBe(0);
+        expect(posOf(derivedScroller())).toEqual(row(0));
       });
       if (clear === 'button') fireEvent.click(screen.getByRole('button', { name: 'Clear filter' }));
       else fireEvent.keyDown(searchbox(), { key: 'Escape' });
@@ -426,7 +432,7 @@ describe('unit:log-stream-dedupe', () => {
         expect(document.querySelector('[data-log-filtered]')).toBeNull();
       });
       await waitFor(() => {
-        expect(derivedScroller()?.scrollTop).toBe(top);
+        expect(posOf(derivedScroller())).toEqual(top);
       });
       await scrollDerived(0);
     }
@@ -449,7 +455,7 @@ describe('unit:log-stream-dedupe', () => {
     r.rerenderWith({ dedupe: 'exact' });
     // Its group starts at ordinal 80, row 40 of the groups (two per 4 ordinals).
     await waitFor(() => {
-      expect(derivedScroller()?.scrollTop).toBe(40 * ROW);
+      expect(posOf(derivedScroller())).toEqual(row(40));
     });
     await waitFor(() => {
       expect(rowOf(80)?.querySelector('[data-log-dupes]')?.textContent).toBe('×2');
@@ -458,8 +464,8 @@ describe('unit:log-stream-dedupe', () => {
 
   /** The derived list's row at its scroll top: its ordinal. */
   const derivedTop = (): number | undefined => {
-    const top = derivedScroller()?.scrollTop;
-    const r = derivedRows().find((x) => translateY(x) === top);
+    const top = posOf(derivedScroller());
+    const r = derivedRows().find((x) => Number(x.dataset['index']) === top.index);
     return r === undefined ? undefined : Number(r.dataset['ord']);
   };
   /** The unfiltered list's top row (the minimap's box: shown row = ordinal here). */
@@ -489,24 +495,17 @@ describe('unit:log-stream-dedupe', () => {
     await waitFor(() => {
       expect(derived()).toBeNull();
     });
-    // The unfiltered list is written to the saved row (one slice: row = ordinal × 24 px; jsdom
-    // fires no scroll for the write, so the minimap box is not read here).
+    // The unfiltered list is at the saved row (row = ordinal here).
     await waitFor(() => {
-      expect(document.querySelector<HTMLElement>('[data-log-scroller=""]')?.scrollTop).toBe(
-        saved * ROW,
-      );
+      expect(posOf(document.querySelector('[data-log-scroller=""]'))).toEqual(row(saved));
     });
   });
 
   it('DS16 dedupe Off, scroll, filter, dedupe on, clear: the deduplicated list shows the group holding the saved row', async () => {
     const r = await mount({}, { ...K_ROWS, n: 200 });
     const main = document.querySelector<HTMLElement>('[data-log-scroller=""]');
-    await act(async () => {
-      if (main === null) throw new Error('no list');
-      main.scrollTop = 40 * ROW;
-      fireEvent.scroll(main);
-      await new Promise((x) => setTimeout(x, 0));
-    });
+    expect(main).not.toBeNull();
+    await scrollDerived(40 * ROW);
     await waitFor(() => {
       expect(plainTop()).toBe(40);
     });

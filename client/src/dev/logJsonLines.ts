@@ -24,3 +24,15 @@ export function jsonLine(i: number): string {
       return `worker ${String(i % 8)} heartbeat ok`;
   }
 }
+
+/** `jsonWide` (#379, `e2e:log-fling`): entry `i % 10 === 3` is one object of 150 keys of 120
+ *  characters each, so its wrapped line passes 100 lines and its open tree scrolls inside its row;
+ *  every other entry is `jsonLine(i)`. */
+export function jsonWideLine(i: number): string {
+  if (i % 10 !== 3) return jsonLine(i);
+  const pairs: string[] = [];
+  for (let k = 0; k < 150; k += 1) {
+    pairs.push(`"key_${String(k).padStart(3, '0')}":"${'v'.repeat(119)}${String(k % 10)}"`);
+  }
+  return `{${pairs.join(',')}}`;
+}

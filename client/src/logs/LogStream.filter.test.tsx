@@ -3,11 +3,13 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSynthLogApi } from '../dev/logSynth';
 import { TimeZoneContext } from '../state/timeZone';
+import { createRef } from 'react';
 import { installLayout } from '../test/fakeLayout';
+import { logPos } from '../test/logScroll';
 import { size } from '../styles/tokens';
 import { ANNOUNCE_GAP_MS } from '../widgets/lists/announce';
 import { LogPager, type LogPagerInput } from './logPager';
-import { LogStream, type LogStreamProps } from './LogStream';
+import { LogStream, type LogStreamHandle, type LogStreamProps } from './LogStream';
 
 const ROW = size['log-row'];
 
@@ -37,6 +39,8 @@ async function synthPager(pages: number, total: number) {
   return { synth, pager };
 }
 
+const handle = createRef<LogStreamHandle>();
+
 function mount(pager: LogPager, p: Partial<LogStreamProps> = {}) {
   const props: LogStreamProps = {
     pager,
@@ -45,6 +49,7 @@ function mount(pager: LogPager, p: Partial<LogStreamProps> = {}) {
     onWrapChange: vi.fn(),
     onDirectionChange: vi.fn(),
     onRerun: vi.fn(),
+    ref: handle,
     ...p,
   };
   render(
@@ -102,8 +107,7 @@ describe('unit:log-stream-filter', () => {
     const { pager } = await synthPager(1, 1000);
     mount(pager);
     await act(async () => {
-      mainScroller().scrollTop = 100 * ROW;
-      fireEvent.scroll(mainScroller());
+      handle.current?.scrollBy(100 * ROW);
       await new Promise((r) => setTimeout(r, 0));
     });
     type('line 4');
@@ -115,7 +119,7 @@ describe('unit:log-stream-filter', () => {
     expect(filtered()).toBeNull();
     expect(count()).toBeUndefined();
     expect(mainScroller()).not.toHaveAttribute('inert');
-    expect(mainScroller().scrollTop).toBe(100 * ROW);
+    expect(logPos(mainScroller())).toEqual({ index: 100, offset: 0 });
   });
 
   it('LF3 Escape clears a non-empty field and keeps focus in it', async () => {
