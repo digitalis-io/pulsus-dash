@@ -65,6 +65,8 @@ func TestE2ETranscripts(t *testing.T) {
 		// The Explore › Logs set (plan #66 Part C §3.13).
 		"logs-checkout-1h", "logs-checkout-brushed", "logs-checkout-volume-1h",
 		"logs-checkout-volume-brushed",
+		// Context lines on a board Logs panel (#373).
+		"logs-context-1h",
 		// The JSON tree on a board Logs panel (#369).
 		"logs-json-1h",
 		"logs-label-values-app", "logs-labels", "logs-metric-checkout",
