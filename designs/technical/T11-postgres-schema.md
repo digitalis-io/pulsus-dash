@@ -794,7 +794,7 @@ CREATE TABLE alert_rule_batch_idempotency (org_id uuid, idem_key text NOT NULL, 
                                            -- null together, only inside the claiming transaction
   PRIMARY KEY (org_id, idem_key));
 CREATE INDEX ON alert_rule_batch_idempotency (org_id, created_at); -- pruning
-CREATE TABLE rule_routes (org_id uuid NOT NULL REFERENCES orgs (id), rule_id uuid NOT NULL,   -- #635, migration 38
+CREATE TABLE rule_routes (org_id uuid NOT NULL REFERENCES orgs (id), rule_id uuid NOT NULL,   -- #635, migration 39
   route_id text NOT NULL, seen_at timestamptz NOT NULL,           -- derived at placement; drives "Used by"
   PRIMARY KEY (org_id, rule_id, route_id));
 CREATE INDEX rule_routes_route ON rule_routes (org_id, route_id);
@@ -1080,7 +1080,7 @@ so it serialises with the first save. Metadata only, no
 backfill (T11-012, T11-013); a schema-16 binary serves the schema, and its dispatcher writes for a
 routed organisation are refused.
 
-**#635 routing part B** (migration 38,
+**#635 routing part B** (migration 39,
 [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) §2 and §8), one transaction
 under a 5 s lock timeout:
 
@@ -1114,7 +1114,7 @@ deleted_at)` after the rule row's lock. `pulsus_dispatch_guard` is replaced: `'3
 dispatcher) passes; `'2'` (the previous release's) passes unless the organisation's
 `dispatch_state.cut_target` is set (P0001); any other write keeps migration 17's check;
 `inhibit_sources` and `cut_rule_heads` join the guard. Metadata only, no backfill (T11-012); a
-schema-37 binary serves the schema.
+schema-38 binary serves the schema.
 
 **#601 dispatcher** (migration 13, [ADR-0076](../adr/0076-notification-episodes-and-lineages.md)):
 `notify_route_state`, `dispatch_state`, `notify_groups`, `notify_alerts` (episodes),

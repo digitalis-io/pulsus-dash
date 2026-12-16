@@ -1174,9 +1174,9 @@ refuses schema 37 in `serve` and `migrate` (deploy 36 everywhere first). There i
 (T11-012); the reverse drops the trigger, its function and the columns and restores the two
 functions.
 
-## Schema (migration 38)
+## Schema (migration 39)
 
-`server/migrations/00038_routing_part_b.sql` (#635, T11 §4.6,
+`server/migrations/00039_routing_part_b.sql` (#635, T11 §4.6,
 [ADR-0077](../../designs/adr/0077-policy-groups-by-receiver-and-label-set.md) §2 and §8,
 [inhibition](alert-dispatcher.md#inhibition), [the chunked cut](alert-dispatcher.md#the-chunked-cut),
 [used-by](contact-points.md#used-by-and-a-confirmed-delete)) is three new tables, nullable or
@@ -1211,7 +1211,7 @@ deadline (`SourcesAt`, `LockRulesShare`, `RulesIneligibleAt`, `RuleHeadsAt`), th
 carry `carried`; `InsertDelivery` writes `rule_id` and `labels_hash`. Each names `org_id`
 (T11-002).
 
-A schema-37 binary serves schema 38 (`TestInhibitSourcesUpgradeOldBinary`,
+A schema-38 binary serves schema 39 (`TestInhibitSourcesUpgradeOldBinary`,
 `TestChunkedSwitchOldLeaderOldBinary`, `make itest-old-binary`): it never reads the new tables or
 columns, its dispatcher marks `'2'` and is refused only mid-cut, and its strict parser refuses a
 policy with `inhibitRules`, so its leader never routes such an organisation. The episodes it folds

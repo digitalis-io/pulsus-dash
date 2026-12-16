@@ -778,7 +778,7 @@ Inhibition rules (#635) are part of the policy. A muted target shows in the deli
 `inhibited` decision row (`notification_deliveries`, attempt 0) naming the rule. Its sources are
 read from `inhibit_sources`, which the leader keeps per episode; the daily retention deletes
 versions that ended before the oldest deadline still to decide. A database restored from an older
-backup or a schema-37 leader that ran in between may leave sources missing: the upgraded leader
+backup or a schema-38 leader that ran in between may leave sources missing: the upgraded leader
 backfills them once per organisation (`alerting_inhibit_sources_backfilled` in its log).
 
 ### The `GroupWait` contract

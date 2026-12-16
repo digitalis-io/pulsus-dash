@@ -63,7 +63,7 @@ UPDATE rule_pause_spans SET resumed_at = now() WHERE org_id = $1 AND rule_id = $
 -- name: EndPauseSpans :exec
 -- #616: a deleted rule's unsettled spans end at its deletion (in the delete's transaction, after
 -- SoftDeleteRule): deadlines before it stay held, later ones are closeDeleted's. The deletion is
--- the row's deleted_at, which migration 38's trigger stamps after the row lock (#635).
+-- the row's deleted_at, which migration 39's trigger stamps after the row lock (#635).
 UPDATE rule_pause_spans s SET resumed_at = coalesce(s.resumed_at, d.at), settled_at = d.at
 FROM (SELECT coalesce((SELECT a.deleted_at FROM alert_rules a WHERE a.org_id = $1 AND a.id = $2), now()) AS at) d
 WHERE s.org_id = $1 AND s.rule_id = $2 AND s.settled_at IS NULL;

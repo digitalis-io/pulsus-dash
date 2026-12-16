@@ -8,7 +8,7 @@
 -- backfill. There is no Down section (T11-012); the reverse drops the tables, the columns, the
 -- stamp triggers and their functions and restores migration 17's pulsus_dispatch_guard.
 --
--- A schema-37 binary serves this schema: its dispatcher marks its writes '2', which the guard lets
+-- A schema-38 binary serves this schema: its dispatcher marks its writes '2', which the guard lets
 -- through except while an organisation is in a chunked switch (dispatch_state.cut_target set); its
 -- strict parser refuses a policy with inhibitRules, so its leader never routes such an
 -- organisation; it never reads the new tables or columns.

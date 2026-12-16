@@ -18,7 +18,7 @@ import (
 
 // routingBMigration is the schema version of routing part B (#635): inhibition sources, the
 // chunked cut and the guard's '3'.
-const routingBMigration = 38
+const routingBMigration = 39
 
 // emitAt writes an outbox event of rule's series lh moving to to at "at" with the series labels.
 func (p *policyEnv) emitAt(t *testing.T, rule uuid.UUID, lh byte, to string, at time.Time, labels map[string]string) {
@@ -51,7 +51,7 @@ func waitCond(t *testing.T, within time.Duration, what string, cond func() bool)
 func TestInhibitSourcesUpgradeOldBinary(t *testing.T) {
 	bin := oldBinary(t)
 	if oldSchema(t) >= routingBMigration {
-		t.Skip("the sources' backfill needs a previous release before migration 38")
+		t.Skip("the sources' backfill needs a previous release before migration 39")
 	}
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -111,7 +111,7 @@ func TestInhibitSourcesUpgradeOldBinary(t *testing.T) {
 func TestChunkedSwitchOldLeaderOldBinary(t *testing.T) {
 	bin := oldBinary(t)
 	if oldSchema(t) >= routingBMigration {
-		t.Skip("the chunked cut needs a previous release before migration 38")
+		t.Skip("the chunked cut needs a previous release before migration 39")
 	}
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {

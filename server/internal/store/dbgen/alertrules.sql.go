@@ -145,7 +145,7 @@ type EndPauseSpansParams struct {
 
 // #616: a deleted rule's unsettled spans end at its deletion (in the delete's transaction, after
 // SoftDeleteRule): deadlines before it stay held, later ones are closeDeleted's. The deletion is
-// the row's deleted_at, which migration 38's trigger stamps after the row lock (#635).
+// the row's deleted_at, which migration 39's trigger stamps after the row lock (#635).
 func (q *Queries) EndPauseSpans(ctx context.Context, arg EndPauseSpansParams) error {
 	_, err := q.db.Exec(ctx, endPauseSpans, arg.OrgID, arg.RuleID)
 	return err
