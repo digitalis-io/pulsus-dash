@@ -355,6 +355,46 @@ describe('unit:log-patterns-view (LogStream)', () => {
     expect(patternRows()[1]).toHaveAttribute('tabindex', '-1');
   });
 
+  it('the active row scrolled just out of view (overscan keeps it mounted): the region is the tab stop', async () => {
+    const api = scriptedPatternsApi();
+    await mount({ api, mode: 'patterns' });
+    // 40 rows of 24 px in a 400 px scroller.
+    const [first] = patternsR().patterns;
+    if (first === undefined) throw new Error('R has rows');
+    const many = Array.from({ length: 40 }, (_, i) => ({
+      ...first,
+      template: `job ${String(i).padStart(2, '0')} done in <_>`,
+      total: 1000 - i,
+      status: 'seen' as const,
+    }));
+    await api.calls[0]?.resolve(patternsR({ patterns: many }));
+    const region = await screen.findByRole('region', { name: 'Log patterns' });
+    await waitFor(() => {
+      expect(patternRows().length).toBeGreaterThan(0);
+    });
+    region.focus();
+    fireEvent.keyDown(region, { key: 'Enter' });
+    const row0 = patternRows()[0];
+    expect(document.activeElement).toBe(row0);
+    expect(region).toHaveAttribute('tabindex', '-1');
+    // Scrolled 48 px: row 0 is above the viewport, still mounted by the overscan.
+    await act(async () => {
+      region.scrollTop = 48;
+      fireEvent.scroll(region);
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(row0?.isConnected).toBe(true);
+    expect(row0).toHaveAttribute('tabindex', '0');
+    expect(region).toHaveAttribute('tabindex', '0');
+    // Back in view: the row takes Tab again.
+    await act(async () => {
+      region.scrollTop = 0;
+      fireEvent.scroll(region);
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(region).toHaveAttribute('tabindex', '-1');
+  });
+
   it('Lines keeps its top row: no range request, and the fade only after a switch', async () => {
     const api = scriptedPatternsApi();
     const ref = createRef<LogStreamHandle>();
