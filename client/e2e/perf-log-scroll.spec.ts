@@ -384,7 +384,8 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
       expect.soft(to ?? 0, `the sweep's fling from ${String(from)} moved`).toBeGreaterThan(ord);
     }
 
-    // The thumb from the first row to past the track's end in DRAG_MS, one move a frame.
+    // The thumb from the first row to past the track's end in DRAG_MS: each move as soon as the
+    // last one is dispatched (the thumb seeks at most once a frame).
     await scrollToOrd(page, (await state(page)).firstOrd);
     await atRest(page);
     const thumbAt = page.locator('[data-log-scrollbar-thumb]');
@@ -407,7 +408,6 @@ test('bench:log-scroll (functional always; lab thresholds with LOG_BENCH_GATE=en
         const p = Math.min(1, (Date.now() - t0) / DRAG_MS);
         await page.mouse.move(x, y0 + (to - y0) * p);
         if (p >= 1) break;
-        await afterFrames(page, 1);
       }
       await page.mouse.up();
       sweepIntervals.push(...intervals(await recorder(page, false)));

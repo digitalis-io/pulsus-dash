@@ -606,7 +606,8 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
     and its thumb show, T26-065), then its own trace between `sweep:start` and `sweep:end`: the same
     gesture from 1 000 rows before ordinals 200 000, 400 000, 600 000 and 800 000 (the old slice
     ends of #66), each from rest, then a 3 s drag of `[data-log-scrollbar-thumb]` from the first row
-    to 20 px past the track's end, one pointer move a frame. An in-page recorder
+    to 20 px past the track's end, each pointer move sent once the last one is dispatched (about one
+    every two frames on a CI host; the thumb seeks at most once a frame). An in-page recorder
     (`sweepRecorder`) samples once a frame the wheel `deltaY` since the last frame, the pointer's y,
     the top fully visible row (`topRow()`: its ordinal and offset) and whether the first or last
     held row is in view; it reads only `topRow`, `state` and the rows' `data-ord`, so it runs on a
