@@ -200,7 +200,8 @@ func TestYieldRecheck(t *testing.T) {
 }
 
 // TestYieldRecheckHeaders (review r3 #7): a real alert query whose headers arrive while the peers
-// are read, its body still blocked, refuses the yield: the headers count at receipt.
+// are read, its body still blocked, refuses the yield: the headers count at receipt, so the
+// lease's re-check sees the generation moved.
 func TestYieldRecheckHeaders(t *testing.T) {
 	var mu sync.Mutex
 	now := time.UnixMilli(1767229200000)
@@ -209,7 +210,12 @@ func TestYieldRecheckHeaders(t *testing.T) {
 	h := partitioned(clock, advance)
 	headers := make(chan struct{})
 	release := make(chan struct{})
+	reading := make(chan struct{}) // the watcher is reading the peers
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-reading:
+		case <-time.After(5 * time.Second):
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(200)
 		_ = http.NewResponseController(w).Flush()
@@ -234,11 +240,18 @@ func TestYieldRecheckHeaders(t *testing.T) {
 	rule := &eval.Rule{Org: org, ID: uuid.New(), UID: "r-1", Version: 1, Spec: s, Core: cr, Interval: time.Minute, Binding: b.ID, Tenant: b}
 	src := pdbsource.New(pdbsource.Options{PulsusDB: pulsusdb.New(pulsusdb.Options{}), Health: h})
 	log := &attrLogs{}
+	var once sync.Once
 	peers := &fakePeers{fn: func(ctx context.Context) ([]uuid.UUID, error) {
+		once.Do(func() { close(reading) })
 		select {
 		case <-headers:
 		case <-ctx.Done():
 			return nil, ctx.Err()
+		}
+		// The headers reach the client: its header hook ends the streak (at receipt, before the
+		// body, which stays blocked).
+		for _, failing := h.FailingSince(); failing && ctx.Err() == nil; _, failing = h.FailingSince() {
+			time.Sleep(time.Millisecond)
 		}
 		return []uuid.UUID{peerB}, nil
 	}}
