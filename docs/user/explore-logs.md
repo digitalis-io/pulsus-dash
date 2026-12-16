@@ -172,7 +172,9 @@ It adds "· top 1,000 patterns" when there were more patterns than the list keep
 checked" when some candidates could not be proved absent from the baseline (they show no NEW badge).
 "No lines in the baseline window; NEW is not shown" means there was nothing to compare with. Screen
 readers hear "142 patterns, 3 new" when the list arrives. Tab to the list and press **Enter** to
-reach the first row, then **↑** and **↓** to move through the rows.
+reach the first row, then **↑** and **↓** to move through the rows. After you change **Sort** or
+**Baseline**, Tab back into the list returns to the row you were on (or the first row when its
+pattern is gone).
 
 While Patterns is shown, the card's notice is the patterns' own: **Partial data** when the list hit
 its 1 000-pattern cap, **Warnings** such as "NEW not verified for 2 patterns", and a note that NEW
