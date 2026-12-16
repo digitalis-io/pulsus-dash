@@ -14,7 +14,6 @@
   overflow: auto;
 }
 
-
 /* `chain` (#379): the stream in a 400 px box over 2 000 px of filler (heights through CSSOM), so
    the page scrolls. */
 .chain {
