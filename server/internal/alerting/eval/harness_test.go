@@ -3,6 +3,7 @@ package eval_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"encoding/binary"
 	"encoding/json"
 	"log/slog"
@@ -77,6 +78,9 @@ type fakeDB struct {
 	batchErr error
 	// hbDelay makes every heartbeat insert take this long (#737 code review r1 #1).
 	hbDelay time.Duration
+	// hbDelayOrg overrides hbDelay per organisation; hbFail fails an organisation's inserts.
+	hbDelayOrg map[core.OrgID]time.Duration
+	hbFail     map[core.OrgID]bool
 }
 
 // progressMark is one MarkProgress call.
@@ -147,7 +151,10 @@ func (f *fakeDB) HeartbeatOrgIDs(context.Context) ([]core.OrgID, error) {
 func (x *fakeTx) InsertHeartbeatEvent(_ context.Context, ev core.HeartbeatEvent) (int64, bool, error) {
 	f := x.f
 	f.mu.Lock()
-	delay := f.hbDelay
+	delay, fail := f.hbDelay, f.hbFail[x.org]
+	if d, ok := f.hbDelayOrg[x.org]; ok {
+		delay = d
+	}
 	f.mu.Unlock()
 	if delay > 0 {
 		time.Sleep(delay) // a slow heartbeat transaction, whatever its context (a synctest timer)
@@ -156,6 +163,9 @@ func (x *fakeTx) InsertHeartbeatEvent(_ context.Context, ev core.HeartbeatEvent)
 	defer f.mu.Unlock()
 	e := hbEvent{org: x.org, tick: ev.Tick, fencing: ev.Fencing, write: x.n, at: time.Now()}
 	f.hbWrites = append(f.hbWrites, e)
+	if fail {
+		return 0, false, errors.New("heartbeat insert failed")
+	}
 	if !x.apply {
 		return 0, false, nil
 	}
@@ -536,6 +546,9 @@ func series(labels []keyhash.Label, v float64) eval.Series {
 type logRec struct {
 	mu   sync.Mutex
 	recs []logEntry
+	// blockMsg, when set, makes Handle block on block for that message (a stalled log handler).
+	blockMsg string
+	block    chan struct{}
 }
 
 type logEntry struct {
@@ -547,6 +560,12 @@ func (h *logRec) Enabled(context.Context, slog.Level) bool { return true }
 func (h *logRec) Handle(_ context.Context, r slog.Record) error {
 	e := logEntry{msg: r.Message, attrs: map[string]any{}}
 	r.Attrs(func(a slog.Attr) bool { e.attrs[a.Key] = a.Value.Any(); return true })
+	h.mu.Lock()
+	blockMsg, block := h.blockMsg, h.block
+	h.mu.Unlock()
+	if block != nil && r.Message == blockMsg {
+		<-block
+	}
 	h.mu.Lock()
 	h.recs = append(h.recs, e)
 	h.mu.Unlock()
@@ -628,6 +647,9 @@ func (h *harness) stop() {
 	}
 	h.db.mu.Lock()
 	d := h.db.hbDelay
+	for _, x := range h.db.hbDelayOrg {
+		d = max(d, x)
+	}
 	h.db.mu.Unlock()
 	if d > 0 {
 		time.Sleep(d + time.Second)
