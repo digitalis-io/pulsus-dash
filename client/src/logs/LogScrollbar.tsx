@@ -5,7 +5,15 @@
  * towards the pointer. Hidden from assistive technology (the keys are the accessible form); placed
  * through CSSOM by `place` (T08-023).
  */
-import { memo, useImperativeHandle, useRef, type JSX, type PointerEvent, type Ref } from 'react';
+import {
+  memo,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  type JSX,
+  type PointerEvent,
+  type Ref,
+} from 'react';
 import { cx } from '../kit/cx';
 import type { LogView } from './useLogWindow';
 import { THUMB_MIN_PX } from './viewport';
@@ -38,27 +46,55 @@ function LogScrollbarImpl(props: LogScrollbarProps): JSX.Element {
   const thumbRef = useRef<HTMLDivElement | null>(null);
   const thumb = useRef<Thumb>({ top: 0, h: 0, track: 0, fractionEnd: 0 });
   const drag = useRef<{ id: number; grab: number } | null>(null);
+  /** The track's height, read on mount and resize only: a move never forces a layout. */
+  const trackPx = useRef(0);
+  const lastView = useRef<LogView | null>(null);
   const pendingY = useRef(0);
   const raf = useRef(0);
 
+  const placeThumb = (v: LogView): void => {
+    lastView.current = v;
+    const el = thumbRef.current;
+    if (el === null) return;
+    const th = trackPx.current;
+    const h = Math.min(th, Math.max(THUMB_MIN_PX, v.n > 0 ? (th * v.visible) / v.n : th));
+    const top = (v.fractionEnd > 0 ? Math.min(1, v.fraction / v.fractionEnd) : 0) * (th - h);
+    const t = thumb.current;
+    if (t.top !== top) el.style.transform = `translateY(${String(top)}px)`;
+    if (t.h !== h) el.style.height = `${String(h)}px`;
+    thumb.current = { top, h, track: th, fractionEnd: v.fractionEnd };
+  };
+  const placeRef = useRef(placeThumb);
+  useLayoutEffect(() => {
+    placeRef.current = placeThumb;
+  });
   useImperativeHandle(
     ref,
     () => ({
       place(v: LogView) {
-        const track = trackRef.current;
-        const el = thumbRef.current;
-        if (track === null || el === null) return;
-        const th = track.clientHeight;
-        const h = Math.min(th, Math.max(THUMB_MIN_PX, v.n > 0 ? (th * v.visible) / v.n : th));
-        const top = (v.fractionEnd > 0 ? Math.min(1, v.fraction / v.fractionEnd) : 0) * (th - h);
-        const t = thumb.current;
-        if (t.top !== top) el.style.transform = `translateY(${String(top)}px)`;
-        if (t.h !== h) el.style.height = `${String(h)}px`;
-        thumb.current = { top, h, track: th, fractionEnd: v.fractionEnd };
+        placeRef.current(v);
       },
     }),
     [],
   );
+
+  // The track's height, now and on every resize; the thumb follows.
+  useLayoutEffect(() => {
+    const track = trackRef.current;
+    if (track === null) return undefined;
+    const read = (): void => {
+      trackPx.current = track.clientHeight;
+      const v = lastView.current;
+      if (v !== null) placeRef.current(v);
+    };
+    read();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const o = new ResizeObserver(read);
+    o.observe(track);
+    return () => {
+      o.disconnect();
+    };
+  }, []);
 
   const yOf = (e: PointerEvent<HTMLDivElement>): number =>
     e.clientY - e.currentTarget.getBoundingClientRect().top;
