@@ -246,7 +246,8 @@ func TestHeartbeatRetryLogBlocked(t *testing.T) {
 
 // TestHeartbeatGoroutinesBounded (code review r5 #1): over repeated failures, the failure log
 // stalled for good, and three term changes, the writers' goroutines stay bounded: the writes in
-// flight within the in-flight limit, the old terms' writes gone, at most one logger per term.
+// flight within the in-flight limit, the old terms' writes gone, and one failure logger in all
+// (the evaluator's, whatever the terms; code review r6 #1).
 func TestHeartbeatGoroutinesBounded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		db := newFakeDB()
@@ -262,24 +263,22 @@ func TestHeartbeatGoroutinesBounded(t *testing.T) {
 		h.log.blockMsg, h.log.block = "alerting_heartbeat_commit_failed", block
 		h.log.mu.Unlock()
 		const limit = 4 // max(Workers, 4)
-		terms := int64(1)
-		for tok := int64(2); tok <= 4; tok++ {
+		for tok := int64(2); tok <= 5; tok++ {
 			h.run(20 * time.Second)
 			synctest.Wait()
 			writes, loggers := h.ev.HeartbeatGoroutines()
-			if writes > limit || loggers > terms {
-				t.Errorf("term %d: %d write and %d logger goroutines, want at most %d and %d", tok-1, writes, loggers, limit, terms)
+			if writes > limit || loggers > 1 {
+				t.Errorf("term %d: %d write and %d logger goroutines, want at most %d and 1", tok-1, writes, loggers, limit)
 			}
 			db.setFence(tok)
-			terms++
 		}
 		h.run(20 * time.Second)
 		synctest.Wait()
-		if writes, loggers := h.ev.HeartbeatGoroutines(); writes > limit || loggers > terms {
-			t.Errorf("after three term changes: %d write and %d logger goroutines, want at most %d and %d", writes, loggers, limit, terms)
+		if writes, loggers := h.ev.HeartbeatGoroutines(); writes > limit || loggers > 1 {
+			t.Errorf("after four term changes: %d write and %d logger goroutines, want at most %d and 1", writes, loggers, limit)
 		}
 		if n := len(db.hbWrites); n < 40 {
-			t.Errorf("%d heartbeat writes over 80 s of failures, want them retried (at least 40)", n)
+			t.Errorf("%d heartbeat writes over 100 s of failures, want them retried (at least 40)", n)
 		}
 	})
 }
