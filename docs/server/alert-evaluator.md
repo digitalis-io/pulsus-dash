@@ -489,15 +489,19 @@ waits for its full cache refresh and SIGTERMs A. The checks, each reported as
 | (c) | write transaction (`txDur`) p99 | < 500 ms |
 | (d) | `missed`, `errors` in `rule_eval_stats` for the window's hours | 0 |
 | (e) | state transitions per tick (workload check) | 1.5–2.5 % of 500,000 |
-| (f) | A's token from the warm-up to the takeover; gap between successive `renewed_at` | unchanged; ≤ 7 s |
+| (f) | A's token from the warm-up to the takeover; gap between successive `renewed_at`, and the last one's age at the window's end | unchanged; ≤ 7 s |
 | (g) | oldest unconsumed `alert_events` row, every 5 s; `outbox_stalled`, `dispatch_stalled` | ≤ 60 s; none |
-| (h) | bindings probed; gap between a binding's probe starts; p99 of \|gap − 15 s\|; failed probes | 1,500; ≤ 22.5 s; ≤ 1 s; 0 |
+| (h) | bindings covered: each has a probe start before the window, one after it and at least ⌊300 / 15⌋ − 1 = 19 inside; gap between a binding's starts across the whole window, from the last start before it to the first after it; p99 of \|gap − 15 s\| over those gaps; failed probes in the window | 1,500; ≤ 30 s (2 × 15 s); ≤ 1 s; 0 |
 | (i) | `failingSinceMs` in A's `members.stats`, every second; `alerting_probe_over_capacity` | never; none |
 | (j) | B's first commit after its acquisition; `alerting_load_failed` on B; missed ticks across the takeover | ≤ 10 s; none; 0 |
 
 It ends with one `bench:leader-capacity` log line holding every figure, `GOMAXPROCS`,
 `runtime.NumCPU`, `/proc/loadavg` at the start and the end, and A's CPU seconds over the window
-(`/proc/<pid>/stat` utime + stime).
+(`/proc/<pid>/stat` utime + stime). The window analysis of (f) and (h) is two pure functions,
+`renewalGap` and `analyseProbes` (`cmd/pulsus-dash/bench_window_test.go`), unit-tested on
+synthetic timelines by `TestBenchRenewalGap` and `TestBenchProbeWindow`: a prober that stops after
+one round, starts late or skips two slots in a row fails, and so does a renewal that stalls near the
+window's end.
 
 **The `serve-bench` seams.** `DASH_ITEST_CHILD=serve-bench` runs `serve --api-only` as `serve-plain`
 does, plus two test-only `runEnv` hooks, nil in production: `EvalOnCommit` (passed to

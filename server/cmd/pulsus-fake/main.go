@@ -91,7 +91,7 @@ func parseArgs(args []string, stderr io.Writer) (cmdConfig, int) {
 	flipPeriod := fs.Int("flip-period", 100, "the flip period in ticks (even, ≥ 2): each series changes value every period/2 ticks")
 	flipInterval := fs.Duration("flip-interval", 60*time.Second, "the flip tick (whole seconds)")
 	delay := fs.Duration("generate-delay", 0, "wait this long before every generated answer")
-	maxRecords := fs.Int("max-records", 0, "keep only the newest N records (0: all; --control alone keeps 1000)")
+	maxRecords := fs.Int("max-records", 0, "keep only the newest N records (0: all); without it --control keeps 1000")
 	if err := fs.Parse(args); err != nil {
 		return cmdConfig{}, 2
 	}
@@ -112,7 +112,11 @@ func parseArgs(args []string, stderr io.Writer) (cmdConfig, int) {
 		return bad("--max-records must not be negative")
 	}
 	o := pulsusfake.Options{Generate: *generate, ClipToGrid: *clip, GenerateDelay: *delay, MaxRecords: *maxRecords}
-	if *control && o.MaxRecords == 0 {
+	// --control keeps 1,000 records unless --max-records is given: an explicit value wins, 0 too
+	// (keep all; #591 code review r1 #3).
+	set := false
+	fs.Visit(func(f *flag.Flag) { set = set || f.Name == "max-records" })
+	if *control && !set {
 		o.MaxRecords = controlRecords
 	}
 	if *flipSeries > 0 {

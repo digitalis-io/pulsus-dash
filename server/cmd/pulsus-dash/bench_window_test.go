@@ -18,28 +18,46 @@ const probeEvery = 15 * time.Second
 // probeWindow is (h)'s coverage over the window [w0, w1) (Unix ns) of each binding's probe starts.
 type probeWindow struct {
 	Bindings int     // bindings with a start in the window
-	Short    int     // bindings with too few starts in the window or no start beyond a boundary
-	MaxGap   float64 // seconds
-	Jitter99 float64 // p99 of |gap − 15 s|, seconds
+	Short    int     // of those, bindings with fewer than minProbesIn starts in it or no start beyond a boundary
+	MaxGap   float64 // seconds, boundaries included
+	Jitter99 float64 // p99 of |gap − 15 s|, seconds, boundaries included
 }
 
+// minProbesIn is the fewest starts a binding needs inside a window of w: ⌊w / 15 s⌋ − 1.
+func minProbesIn(w time.Duration) int { return int(w/probeEvery) - 1 }
+
+// analyseProbes measures each binding's gaps across the whole window: from its last start before
+// w0, through its starts inside, to its first start at or after w1. A binding with no start on
+// either side of the window, or fewer than minProbesIn starts inside it, is Short (#591 code review
+// r1 #1: a prober that stops must not pass).
 func analyseProbes(starts map[uuid.UUID][]int64, w0, w1 int64) probeWindow {
 	var out probeWindow
 	var jitter []float64
+	need := minProbesIn(time.Duration(w1 - w0))
 	for _, ss := range starts {
-		in := make([]int64, 0, len(ss))
-		for _, s := range ss {
+		ss = slices.Clone(ss)
+		slices.Sort(ss)
+		first := -1 // index of the first start in the window
+		n := 0
+		for i, s := range ss {
 			if s >= w0 && s < w1 {
-				in = append(in, s)
+				if first < 0 {
+					first = i
+				}
+				n++
 			}
 		}
-		if len(in) == 0 {
+		if n == 0 {
 			continue
 		}
 		out.Bindings++
-		slices.Sort(in)
-		for i := 1; i < len(in); i++ {
-			g := float64(in[i]-in[i-1]) / 1e9
+		lo, hi := first, first+n-1 // the starts inside are ss[lo..hi]
+		if lo == 0 || hi == len(ss)-1 || n < need {
+			out.Short++
+		}
+		from, to := max(lo-1, 0), min(hi+1, len(ss)-1)
+		for i := from + 1; i <= to; i++ {
+			g := float64(ss[i]-ss[i-1]) / 1e9
 			out.MaxGap = max(out.MaxGap, g)
 			jitter = append(jitter, math.Abs(g-probeEvery.Seconds()))
 		}
@@ -48,9 +66,14 @@ func analyseProbes(starts map[uuid.UUID][]int64, w0, w1 int64) probeWindow {
 	return out
 }
 
-// renewalGap is (f)'s largest gap (ms) between successive distinct renewals.
+// renewalGap is (f)'s largest gap (ms) between successive distinct renewals, including the age of
+// the last one at the window's end endMs (#591 code review r1 #2: a renewal that stalls near the
+// end must not pass); with no renewal it is MaxInt64.
 func renewalGap(renewed []int64, endMs int64) int64 {
-	var g int64
+	if len(renewed) == 0 {
+		return math.MaxInt64
+	}
+	g := endMs - renewed[len(renewed)-1]
 	for i := 1; i < len(renewed); i++ {
 		g = max(g, renewed[i]-renewed[i-1])
 	}

@@ -156,7 +156,7 @@ answers change at a known rate and take a known time. The generator has two opti
 | `--flip-period P` | `100` | the period in ticks; even and at least 2 |
 | `--flip-interval D` | `60s` | the tick; a whole number of seconds |
 | `--generate-delay D` | `0` | every generated answer (instant or range, flip or not) waits D first; a request cancelled meanwhile is recorded `cancelled` and gets no body |
-| `--max-records N` | `0` (keep all) | keep only the newest N records; `--control` alone keeps 1 000, an explicit N wins |
+| `--max-records N` | `0` (keep all) | keep only the newest N records; without the flag `--control` keeps 1 000, and an explicit N wins, `--max-records=0` (keep all) included |
 
 Series i of query text q at the form's `time` t (seconds) has the value
 

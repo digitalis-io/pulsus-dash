@@ -33,6 +33,13 @@ func TestFlipFlags(t *testing.T) {
 	if c, code = parseArgs([]string{"--control"}, io.Discard); code != 0 || c.opts.MaxRecords != controlRecords {
 		t.Errorf("--control: code %d, max records %d, want %d", code, c.opts.MaxRecords, controlRecords)
 	}
+	// An explicit --max-records wins over --control's 1,000, 0 (keep all) included.
+	if c, code = parseArgs([]string{"--control", "--max-records", "5"}, io.Discard); code != 0 || c.opts.MaxRecords != 5 {
+		t.Errorf("--control --max-records 5: code %d, max records %d, want 5", code, c.opts.MaxRecords)
+	}
+	if c, code = parseArgs([]string{"--control", "--max-records=0"}, io.Discard); code != 0 || c.opts.MaxRecords != 0 {
+		t.Errorf("--control --max-records=0: code %d, max records %d, want 0 (keep all)", code, c.opts.MaxRecords)
+	}
 	for _, bad := range [][]string{
 		{"--flip-series", "3", "--flip-period", "3"},
 		{"--flip-series", "3", "--flip-period", "0"},
