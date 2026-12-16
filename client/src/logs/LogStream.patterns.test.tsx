@@ -339,6 +339,11 @@ describe('unit:log-patterns-view (LogStream)', () => {
       );
       return Number(row?.dataset['ord'] ?? NaN);
     };
+    // The scroll event of the write: the virtualiser lays out the rows at the new offset.
+    await act(async () => {
+      fireEvent.scroll(scroller());
+      await new Promise((r) => setTimeout(r, 0));
+    });
     await waitFor(() => {
       expect(topOrd()).toBe(120);
     });

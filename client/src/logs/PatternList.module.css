@@ -1,1 +1,200 @@
-/* The patterns list (T26-045 to T26-047). */
+/* The patterns list (T26-045 to T26-047, T26-049; #376 §4.3, §4.4): laid over the log list's
+   body; the card or panel is the surface, so no fill of its own. */
+
+.root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+/* A user's switch to Patterns fades the list in (opacity only; none under reduced motion). */
+:global(:where(:root[data-motion='full'])) .root[data-fade] {
+  animation: patterns-in var(--motion-fast) var(--motion-easing-out);
+}
+
+@keyframes patterns-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The 24 px summary line (T26-049): "142 patterns · 3 new · baseline 7 days earlier". */
+.summary {
+  flex: none;
+  height: var(--size-log-row);
+  margin: 0;
+  padding-inline: var(--space-2);
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--size-log-row);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.scroller {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  color: var(--text);
+}
+
+.scroller:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: calc(var(--size-focus-ring) * -1);
+}
+
+.list {
+  position: relative;
+}
+
+/* A row (T26-045): 24 px exact, never measured; the badge slot (40 px), the count (72 px), the
+   sparkline (96 px), then the template. */
+.row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  grid-template-columns:
+    var(--space-10) calc(var(--size-log-row) * 3) calc(var(--size-log-row) * 4)
+    minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--size-log-row);
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-xs);
+}
+
+.row:hover {
+  background: var(--surface-hover);
+}
+
+.row:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: calc(var(--size-focus-ring) * -1);
+}
+
+.badgeSlot {
+  display: flex;
+  align-items: center;
+}
+
+/* The NEW badge (T26-047): 11 px semibold on the accent tint (a pseudo-element at opacity.tag, as
+   the level tag), 16 px high, 4 px inline padding, 3 px corners; the word is the mark (VIZ-067). */
+.badge {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--size-log-tag);
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-tag);
+  color: var(--text);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1;
+}
+
+.badge::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--accent);
+  content: '';
+  opacity: var(--opacity-tag);
+}
+
+/* The count (T26-045): end-aligned, en-GB grouping, tabular figures. */
+.count {
+  overflow: hidden;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The sparkline (T26-046): a 1 px accent line over its area at opacity.tag; static. */
+.spark {
+  display: block;
+  overflow: visible;
+}
+
+.sparkLine {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: var(--border-hairline);
+  stroke-linejoin: round;
+}
+
+.sparkArea {
+  fill: var(--accent);
+  fill-opacity: var(--opacity-tag);
+}
+
+.sparkBase {
+  stroke: var(--hairline);
+  stroke-width: var(--border-hairline);
+}
+
+/* The template (T26-045): monospace on one line, cut with an ellipsis; each `<_>` muted. */
+.template {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  white-space: pre;
+  text-overflow: ellipsis;
+}
+
+.mark {
+  color: var(--text-muted);
+}
+
+.message {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2);
+  color: var(--text-muted);
+}
+
+.srOnly {
+  position: absolute;
+  width: var(--border-hairline);
+  height: var(--border-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (forced-colors: active) {
+  .badge {
+    border: var(--border-hairline) solid CanvasText;
+  }
+
+  .badge::before {
+    display: none;
+  }
+
+  .sparkLine,
+  .sparkBase {
+    stroke: CanvasText;
+  }
+
+  .sparkArea {
+    display: none;
+  }
+
+  .scroller:focus-visible,
+  .row:focus-visible {
+    outline-color: Highlight;
+  }
+}
