@@ -113,10 +113,16 @@ resent with the same `Idempotency-Key` and the same body bytes.
 binding of every organisation with a rule every 15 s and writes its latest answer into its
 `members` row (`stats.pulsusdb.okAtMs`, Postgres time). A leader whose PulsusDB calls got no
 response headers for 60 s (with at least one call in that time) yields to a replica whose heartbeat
-is at most 15 s old, that is not wedged, and whose `okAtMs` is at most 30 s old. Any response,
-even a 401 or a 503, is an answer: a PulsusDB that is down or slow for everyone gives no replica a
-fresh answer, so nobody yields. The hand-over takes about 60 to 70 s; a leader yields at most once
-every 5 minutes. A single replica, or one whose standbys are cut off too, never yields
+is at most 15 s old, that is not wedged, and whose `okAtMs` is at most 30 s old: the one with the
+freshest answer is named the successor, and only it may take the lease for one `ttl` (a
+`job_leases` trigger enforces it, also against replicas of the previous release during a roll).
+Any response headers, even of a 401 or a 503, are an answer. So a PulsusDB that returns HTTP errors
+still gives every replica fresh answers and nobody yields for it; the yield happens only when the
+leader receives no response headers at all while another replica does (a network path to PulsusDB
+that is cut, or a PulsusDB that answers nobody, gives no replica an answer). The hand-over takes
+about 60 to 70 s; a successor that dies before taking the lease adds one `ttl`, after which every
+standby competes. The yielding replica makes no attempt for 2 × `ttl`, and a leader yields at most
+once every 5 minutes. A single replica, or one whose standbys are cut off too, never yields
 (`alerting_yield_skipped reason=no_peer`, once) and its rules go to Error under their policy.
 Nothing is configured. The partition is judged per replica, not per binding: a leader that reaches
 one PulsusDB cluster but not another does not yield ([details](../server/alerting-leader.md#pulsusdb-partition-yield)).
@@ -131,7 +137,12 @@ SELECT instance, name, heartbeat, stats->'pulsusdb'->>'okAtMs' AS ok_at_ms,
 ```
 
 A replica with `answer_age_s` above 30, or no `ok_at_ms`, cannot take a yield. `failing_since_ms`
-is set while that replica's PulsusDB calls get no response.
+is set while that replica's PulsusDB calls get no response. During a handoff the lease row names
+the successor:
+
+```sql
+SELECT holder, fencing, expires_at, successor, handoff_until FROM job_leases WHERE job_key = 'alerting/leader';
+```
 
 **Synchronous standby.** The no-duplicate guarantee across a Postgres failover assumes a
 synchronous standby: an asynchronous replica promoted after losing writes may re-derive and re-send
@@ -1424,6 +1435,14 @@ stays open:
 SELECT pid, state, xact_start, left(query, 120) AS query FROM pg_stat_activity
 WHERE datname = current_database() AND xact_start < now() - interval '10 seconds' ORDER BY xact_start;
 ```
+
+## Upgrading to schema 38
+
+Migration 38 (#593) adds the nullable columns `job_leases.successor` and `handoff_until` and the
+trigger `job_leases_handoff_bar`, under a 5 s lock timeout; nothing is rewritten. Run
+`pulsus-dash migrate` with the new binary, then roll the replicas. A schema-37 replica serves
+normally: it writes no PulsusDB answer, so it is never named a successor, and the trigger bars its
+acquire during a handoff (it reads as not acquired, without an error, and the replica polls on).
 
 ## Upgrading to schema 37
 
