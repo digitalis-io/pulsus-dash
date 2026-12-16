@@ -4,9 +4,12 @@
  * line, then a named region (a tab stop) holding a list virtualised by `@tanstack/react-virtual`
  * over exact 24 px rows: the NEW badge (the word, with the hidden "absent from the baseline"), the
  * count in tabular figures, the 60-bin sparkline (an inline SVG, aria-hidden) and the template in
- * the monospace face with each `<_>` muted, as text nodes (T18-013). Rows are keyed by template, so
- * a sort keeps the focused row focused; ↑ and ↓ move by one row, Enter on the region focuses the
- * first visible one. A patterns answer is announced politely once (T08-018). Rows and the list's
+ * the monospace face with each `<_>` muted, as text nodes (T18-013). The list keeps its active
+ * pattern (the row last focused) as a roving tab stop: after a sort or a new answer it is the one row
+ * with tabindex 0 and is scrolled into view, without taking focus from the control that changed it,
+ * so Tab back into the list lands on it (the first row when the pattern is gone). Before any row was
+ * active, and while the active row is scrolled out, the region is the tab stop and Enter on it
+ * focuses the first visible row; ↑ and ↓ move by one row. A patterns answer is announced politely once (T08-018). Rows and the list's
  * height are placed through CSSOM (T08-023).
  */
 import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
@@ -15,6 +18,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   type JSX,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
@@ -108,9 +112,18 @@ export default function PatternList(p: PatternListProps): JSX.Element {
   );
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
-  /** The focused row's template: a sort keeps it focused and in view (T26-048, T26-050). */
-  const focused = useRef<string | null>(null);
-  /** A row to focus once it is mounted (after ↑, ↓ or a sort scrolled to it). */
+  /** The active pattern: the row last focused, kept across a sort or a new answer (T26-048,
+   *  T26-050), wherever focus is now. */
+  const [active, setActive] = useState<string | null>(null);
+  /** The roving tab target: the active pattern, or the first row when it is gone. */
+  const target =
+    active === null
+      ? null
+      : rows.some((r) => r.template === active)
+        ? active
+        : (rows[0]?.template ?? null);
+  const targetIndex = target === null ? -1 : rows.findIndex((r) => r.template === target);
+  /** A row to focus once it is mounted (after ↑ or ↓ scrolled to it). */
   const pendingFocus = useRef<string | null>(null);
   const { text: live, announce } = useListAnnouncer();
 
@@ -124,6 +137,8 @@ export default function PatternList(p: PatternListProps): JSX.Element {
   });
   const items: VirtualItem[] = virtualizer.getVirtualItems();
   const totalPx = virtualizer.getTotalSize();
+  // The region is the tab stop unless the target row is mounted to take Tab itself.
+  const targetMounted = targetIndex >= 0 && items.some((it) => it.index === targetIndex);
 
   // Rows and the list's height through CSSOM (T08-023).
   useLayoutEffect(() => {
@@ -155,17 +170,15 @@ export default function PatternList(p: PatternListProps): JSX.Element {
     else pendingFocus.current = row.template;
   };
 
-  // A sort keeps the focused row in view and focused.
-  const sortSeen = useRef(sort);
+  // A sort or a new answer keeps the tab target in view; focus stays where it is (the Sort or
+  // Baseline select that changed it).
+  const orderSeen = useRef({ sort, rows });
   useLayoutEffect(() => {
-    if (sortSeen.current === sort) return;
-    sortSeen.current = sort;
-    const f = focused.current;
-    if (f === null || !(listRef.current?.contains(document.activeElement) ?? false)) return;
-    const i = rows.findIndex((r) => r.template === f);
-    if (i >= 0) focusIndex(i);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on a sort change only
-  }, [sort]);
+    const seen = orderSeen.current;
+    if (seen.sort === sort && seen.rows === rows) return;
+    orderSeen.current = { sort, rows };
+    if (targetIndex >= 0) virtualizer.scrollToIndex(targetIndex, { align: 'auto' });
+  });
 
   // A row scrolled to for focus: focused once mounted.
   useLayoutEffect(() => {
@@ -239,8 +252,7 @@ export default function PatternList(p: PatternListProps): JSX.Element {
         data-log-scroller="patterns"
         role="region"
         aria-label={t('logs.patterns.region')}
-        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-        tabIndex={0}
+        tabIndex={targetMounted ? -1 : 0}
         onKeyDown={onRegionKey}
       >
         <div
@@ -268,12 +280,12 @@ export default function PatternList(p: PatternListProps): JSX.Element {
                 aria-posinset={it.index + 1}
                 aria-setsize={rows.length}
                 title={r.template}
-                tabIndex={-1}
+                tabIndex={r.template === target ? 0 : -1}
                 onKeyDown={(e) => {
                   onRowKey(e, it.index);
                 }}
                 onFocus={() => {
-                  focused.current = r.template;
+                  setActive(r.template);
                 }}
               >
                 <span className={cx(styles['badgeSlot'])}>
