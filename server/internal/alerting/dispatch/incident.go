@@ -1,10 +1,12 @@
 package dispatch
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"time"
 
@@ -137,6 +139,31 @@ type incidentPlacer struct {
 	// expiredAbove: an episode opened by an event above it was ingested past an expired hold.
 	expiredAbove int64
 	err          error
+	// dry is a cut plan's placer (#635 A1-3): it writes nothing; the incident routes and rule
+	// fallbacks it decides are kept in routes and planned, and read by its later placements.
+	dry     bool
+	routes  map[incRef]string
+	planned []plannedFallback
+}
+
+// incRef is an incident's route at a receiver reference.
+type incRef struct {
+	inc uuid.UUID
+	ref string
+}
+
+// plannedFallback is a rule fallback a dry placer decided.
+type plannedFallback struct {
+	store.RouteFallback
+	ref string
+}
+
+// placed is an incident node's placement of an episode: its group key and labels, and its
+// incident (nil: none, the rule's fallback group).
+type placed struct {
+	key      string
+	labels   map[string]string
+	incident *uuid.UUID
 }
 
 func (d *Dispatcher) newPlacer(ctx context.Context, tx *store.OrgTx, now time.Time, fence int64, gt incidentGate) *incidentPlacer {
@@ -147,69 +174,104 @@ func (d *Dispatcher) newPlacer(ctx context.Context, tx *store.OrgTx, now time.Ti
 	return &incidentPlacer{ctx: ctx, tx: tx, m: d.m, now: now, fence: fence, gapUntil: gt.gapUntil, expiredAbove: above}
 }
 
+// newPlanPlacer is a cut plan's dry placer (A1-3), reading in tx.
+func (d *Dispatcher) newPlanPlacer(ctx context.Context, tx *store.OrgTx, now time.Time, gt incidentGate) *incidentPlacer {
+	p := d.newPlacer(ctx, tx, now, 0, gt)
+	p.dry, p.routes = true, map[incRef]string{}
+	return p
+}
+
 // keyer is the placer's keyer for the episodes of rule (uid its rule's uid).
 func (p *incidentPlacer) keyer(rule uuid.UUID, uid string) keyer {
 	return func(m policy.Match, e Episode) (string, map[string]string) {
-		key, labels, err := p.place(m.Ref, rule, uid, e)
+		pl, err := p.place(m.Ref, rule, uid, e)
 		if err != nil && p.err == nil {
 			p.err = err
 		}
-		return key, labels
+		return pl.key, pl.labels
 	}
 }
 
 // place is the group of episode e of rule at an incident node of reference ref (§4.4): its
 // incident's recorded group at ref, else the earliest fallback group of a member episode of that
 // incident at ref, else the incident's own group, recorded once; without an incident, the rule's
-// fallback group, recorded and counted.
-func (p *incidentPlacer) place(ref string, rule uuid.UUID, uid string, e Episode) (string, map[string]string, error) {
+// fallback group, recorded and counted. A dry placer records nothing: it keeps its decisions for
+// its later placements.
+func (p *incidentPlacer) place(ref string, rule uuid.UUID, uid string, e Episode) (placed, error) {
 	var hash [8]byte
 	copy(hash[:], e.Key[16:])
 	inc, ok, err := p.incidentOf(rule, hash, e.Start)
 	if err != nil {
-		return "", nil, err
+		return placed{}, err
 	}
 	if !ok {
 		key := policy.RuleKey(ref, rule)
-		if err := p.tx.InsertRouteFallback(p.ctx, store.RouteFallback{Rule: rule, LabelsHash: hash, Start: e.Start, GroupKey: key}, ref, p.now); err != nil {
-			return "", nil, err
+		fb := store.RouteFallback{Rule: rule, LabelsHash: hash, Start: e.Start, GroupKey: key}
+		if p.dry {
+			p.planned = append(p.planned, plannedFallback{RouteFallback: fb, ref: ref})
+		} else {
+			if err := p.tx.InsertRouteFallback(p.ctx, fb, ref, p.now); err != nil {
+				return placed{}, err
+			}
+			reason := fallbackNoIncident
+			if e.EventID > p.expiredAbove {
+				reason = fallbackHoldExpired
+			}
+			p.m.incFallback.WithLabelValues(reason).Inc()
 		}
-		reason := fallbackNoIncident
-		if e.EventID > p.expiredAbove {
-			reason = fallbackHoldExpired
-		}
-		p.m.incFallback.WithLabelValues(reason).Inc()
-		return key, map[string]string{"pulsus_rule_uid": uid}, nil
+		return placed{key: key, labels: map[string]string{"pulsus_rule_uid": uid}}, nil
 	}
-	key, found, err := p.tx.IncidentRoute(p.ctx, inc, ref)
-	if err != nil {
-		return "", nil, err
+	k := incRef{inc, ref}
+	key, found := p.routes[k]
+	if !found {
+		if key, found, err = p.tx.IncidentRoute(p.ctx, inc, ref); err != nil {
+			return placed{}, err
+		}
 	}
 	if !found {
 		key = policy.IncidentKey(ref, inc)
 		fbs, err := p.tx.MemberFallbacks(p.ctx, inc, ref)
 		if err != nil {
-			return "", nil, err
+			return placed{}, err
 		}
+		for _, pf := range p.planned {
+			if pf.ref == ref {
+				fbs = append(fbs, pf.RouteFallback)
+			}
+		}
+		slices.SortStableFunc(fbs, func(a, b store.RouteFallback) int {
+			if c := a.Start.Compare(b.Start); c != 0 {
+				return c
+			}
+			if c := bytes.Compare(a.Rule[:], b.Rule[:]); c != 0 {
+				return c
+			}
+			return bytes.Compare(a.LabelsHash[:], b.LabelsHash[:])
+		})
 		for _, fb := range fbs {
 			if i, ok, err := p.incidentOf(fb.Rule, fb.LabelsHash, fb.Start); err != nil {
-				return "", nil, err
+				return placed{}, err
 			} else if ok && i == inc {
 				key = fb.GroupKey
 				break
 			}
 		}
-		if err := p.tx.InsertIncidentRoute(p.ctx, inc, ref, key, p.now, p.fence); err != nil {
-			return "", nil, err
-		}
-		if key, found, err = p.tx.IncidentRoute(p.ctx, inc, ref); err != nil {
-			return "", nil, err
-		} else if !found {
-			return "", nil, errIncidentRoute
+		if !p.dry {
+			if err := p.tx.InsertIncidentRoute(p.ctx, inc, ref, key, p.now, p.fence); err != nil {
+				return placed{}, err
+			}
+			if key, found, err = p.tx.IncidentRoute(p.ctx, inc, ref); err != nil {
+				return placed{}, err
+			} else if !found {
+				return placed{}, errIncidentRoute
+			}
 		}
 	}
+	if p.dry {
+		p.routes[k] = key
+	}
 	labels, err := p.labelsOf(key)
-	return key, labels, err
+	return placed{key: key, labels: labels, incident: &inc}, err
 }
 
 // errIncidentRoute is an incident route that was recorded and not read back.
@@ -304,15 +366,16 @@ func (p *incidentPlacer) resolve(add []Copy, groups map[[32]byte]groupPlacement,
 		if !g.incident {
 			continue
 		}
-		key, labels, err := p.place(g.ref, rule, uid, e)
+		pl, err := p.place(g.ref, rule, uid, e)
 		if err != nil {
 			return nil, nil, err
 		}
-		b, err := json.Marshal(labels)
+		b, err := json.Marshal(pl.labels)
 		if err != nil { // a map of strings always marshals
 			b = []byte("{}")
 		}
-		g.key, g.labels = key, b
+		g.key, g.labels, g.incidentID, g.fallback = pl.key, b, pl.incident, pl.incident == nil
+		key := pl.key
 		add[i].Group = policy.GroupHash(key)
 		out[add[i].Group] = g
 	}

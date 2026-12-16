@@ -4,7 +4,7 @@
 -- placement plan a chunked switch applies (cut_plan), the members an nflog row carries while
 -- inhibited, the time a rule version took effect, the inhibition of a copy, and the durable cut of
 -- a chunked switch with the sources' backfill flag. Three new tables, nullable or constant-default
--- columns, three stamp triggers and the guard replaced (T11-012): metadata only, no rewrite and no
+-- columns, three stamp triggers, the sources guard and the dispatch guard replaced (T11-012): metadata only, no rewrite and no
 -- backfill. There is no Down section (T11-012); the reverse drops the tables, the columns, the
 -- stamp triggers and their functions and restores migration 17's pulsus_dispatch_guard.
 --
@@ -38,10 +38,6 @@ CREATE TABLE cut_plan (org_id uuid NOT NULL REFERENCES orgs (id), target bigint 
   op text NOT NULL CHECK (op IN ('keep', 'add', 'drop', 'end')), route_ids text[], group_key text,
   ref text, group_labels jsonb, next_flush_at timestamptz, incident_id uuid, fallback boolean,
   ends_at timestamptz, PRIMARY KEY (org_id, target, alert_key, starts_at, group_hash));
-CREATE TABLE cut_rule_heads (org_id uuid NOT NULL REFERENCES orgs (id), rule_id uuid NOT NULL,
-  uid text NOT NULL, title text NOT NULL, severity text NOT NULL, deleted_at timestamptz,
-  PRIMARY KEY (org_id, rule_id));
-
 -- The members a row keeps as sent while they are inhibited (§4.2): resolved once they end.
 ALTER TABLE nflog ADD COLUMN carried jsonb NOT NULL DEFAULT '[]';
 -- When a rule version took effect (a row trigger's post-lock stamp); NULL on older rows reads as
@@ -62,9 +58,7 @@ ALTER TABLE inhibit_sources ENABLE ROW LEVEL SECURITY;  ALTER TABLE inhibit_sour
 CREATE POLICY org_isolation ON inhibit_sources USING (org_id = pulsus_org()) WITH CHECK (org_id = pulsus_org());
 ALTER TABLE cut_plan ENABLE ROW LEVEL SECURITY;  ALTER TABLE cut_plan FORCE ROW LEVEL SECURITY;
 CREATE POLICY org_isolation ON cut_plan USING (org_id = pulsus_org()) WITH CHECK (org_id = pulsus_org());
-ALTER TABLE cut_rule_heads ENABLE ROW LEVEL SECURITY;  ALTER TABLE cut_rule_heads FORCE ROW LEVEL SECURITY;
-CREATE POLICY org_isolation ON cut_rule_heads USING (org_id = pulsus_org()) WITH CHECK (org_id = pulsus_org());
-GRANT SELECT, INSERT, UPDATE, DELETE ON rule_routes, inhibit_sources, cut_plan, cut_rule_heads TO pulsus_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON rule_routes, inhibit_sources, cut_plan TO pulsus_app;
 
 -- +goose StatementBegin
 -- A new rule version's effective_at: the time after the rule row's lock (any release's writer), so
@@ -150,3 +144,36 @@ CREATE TRIGGER inhibit_sources_dispatch_guard BEFORE INSERT OR UPDATE OR DELETE 
   FOR EACH ROW EXECUTE FUNCTION pulsus_dispatch_guard();
 CREATE TRIGGER cut_plan_dispatch_guard BEFORE INSERT OR UPDATE OR DELETE ON cut_plan
   FOR EACH ROW EXECUTE FUNCTION pulsus_dispatch_guard();
+
+-- +goose StatementBegin
+-- The sources guard (A1-1): once this release has backfilled an organisation's inhibition sources
+-- (dispatch_state.sources_ready), a write of its episodes or a consumption of its outbox by a
+-- transaction not marked as this release's dispatcher (pulsus.dispatch_writer = 'sources_v1', set
+-- with the dispatcher's mark) fails (P0001): a previous release's leader would fold or end episodes
+-- without their source versions. Its whole transaction rolls back and is retried; the organisation
+-- waits for an upgraded leader. Runs as the invoker.
+CREATE FUNCTION pulsus_sources_guard() RETURNS trigger
+  LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+DECLARE
+  org uuid;
+BEGIN
+  IF current_setting('pulsus.dispatch_writer', true) IS DISTINCT FROM 'sources_v1' THEN
+    IF TG_OP = 'DELETE' THEN
+      org := OLD.org_id;
+    ELSE
+      org := NEW.org_id;
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.dispatch_state s WHERE s.org_id = org AND s.sources_ready) THEN
+      RAISE EXCEPTION 'the dispatcher of an earlier release cannot write an organisation whose inhibition sources are tracked' USING ERRCODE = 'P0001';
+    END IF;
+  END IF;
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
+  RETURN NEW;
+END $$;
+-- +goose StatementEnd
+CREATE TRIGGER alert_events_sources_guard BEFORE UPDATE OF consumed_at ON alert_events
+  FOR EACH ROW WHEN (OLD.consumed_at IS NULL AND NEW.consumed_at IS NOT NULL) EXECUTE FUNCTION pulsus_sources_guard();
+CREATE TRIGGER notify_alerts_sources_guard BEFORE INSERT OR UPDATE OR DELETE ON notify_alerts
+  FOR EACH ROW EXECUTE FUNCTION pulsus_sources_guard();

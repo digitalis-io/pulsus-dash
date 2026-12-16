@@ -19,7 +19,7 @@ import (
 // ingest folds one batch of the organisation's outbox, the events with id at most E_B while a cut
 // is pending, into episodes in one fenced transaction (#601 §4.2): under the interim
 // route at policy version 0, else placed by the routed version (#575 §4.2). With plan, it first
-// reads the organisation's policy state and assigns or ends its cut (planCut). The first ingest of an
+// reads the organisation's policy state and assigns or ends its cut (assignCut). The first ingest of an
 // organisation records its enablement. A group gaining an episode is created with its first
 // deadline at max(visible + GroupWait, enabled_at); an existing group keeps its deadline (an
 // undecided routed group's is lowered, N4). Every event read is consumed, heartbeat and meta
@@ -54,7 +54,7 @@ func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID, left 
 			}
 		}
 		if plan {
-			if err := d.planCut(ctx, tx, org); err != nil {
+			if err := d.assignCut(ctx, tx, org); err != nil {
 				return err
 			}
 		}
@@ -73,7 +73,9 @@ func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID, left 
 			}
 		}
 		if c := d.cuts[org]; c != nil && c.chunked {
-			return nil // a chunked switch freezes the organisation's ingest until it completes (#635 §4.4)
+			// A chunked switch freezes the organisation's ingest until it completes (#635 §4.4); its
+			// heartbeat is scheduled still (ADR-0079, A1-4): the ticks are routed and consumed.
+			return d.frozenHeartbeat(ctx, tx, org, now, fence.Token)
 		}
 		// The incident gate (#694 §4.1): an organisation with an incident node ingests only what
 		// the grouper has settled, waiting at most maxHold.

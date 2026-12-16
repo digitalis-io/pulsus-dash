@@ -1208,6 +1208,34 @@ $$;
 
 
 --
+-- Name: pulsus_sources_guard(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.pulsus_sources_guard() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+DECLARE
+  org uuid;
+BEGIN
+  IF current_setting('pulsus.dispatch_writer', true) IS DISTINCT FROM 'sources_v1' THEN
+    IF TG_OP = 'DELETE' THEN
+      org := OLD.org_id;
+    ELSE
+      org := NEW.org_id;
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.dispatch_state s WHERE s.org_id = org AND s.sources_ready) THEN
+      RAISE EXCEPTION 'the dispatcher of an earlier release cannot write an organisation whose inhibition sources are tracked' USING ERRCODE = 'P0001';
+    END IF;
+  END IF;
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
+  RETURN NEW;
+END $$;
+
+
+--
 -- Name: rules_for_eval(integer, integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2539,19 +2567,28 @@ ALTER TABLE ONLY public.contact_points FORCE ROW LEVEL SECURITY;
 
 
 --
--- Name: cut_rule_heads; Type: TABLE; Schema: public; Owner: -
+-- Name: cut_plan; Type: TABLE; Schema: public; Owner: -
 --
 
-CREATE TABLE public.cut_rule_heads (
+CREATE TABLE public.cut_plan (
     org_id uuid NOT NULL,
-    rule_id uuid NOT NULL,
-    uid text NOT NULL,
-    title text NOT NULL,
-    severity text NOT NULL,
-    deleted_at timestamp with time zone
+    target bigint NOT NULL,
+    alert_key bytea NOT NULL,
+    starts_at timestamp with time zone NOT NULL,
+    group_hash bytea NOT NULL,
+    op text NOT NULL,
+    route_ids text[],
+    group_key text,
+    ref text,
+    group_labels jsonb,
+    next_flush_at timestamp with time zone,
+    incident_id uuid,
+    fallback boolean,
+    ends_at timestamp with time zone,
+    CONSTRAINT cut_plan_op_check CHECK ((op = ANY (ARRAY['keep'::text, 'add'::text, 'drop'::text, 'end'::text])))
 );
 
-ALTER TABLE ONLY public.cut_rule_heads FORCE ROW LEVEL SECURITY;
+ALTER TABLE ONLY public.cut_plan FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -2669,7 +2706,8 @@ CREATE TABLE public.dispatch_state (
     cut_b timestamp with time zone,
     cut_eb bigint,
     cut_cursor bytea,
-    sources_ready boolean DEFAULT false NOT NULL
+    sources_ready boolean DEFAULT false NOT NULL,
+    cut_planned boolean DEFAULT false NOT NULL
 );
 
 ALTER TABLE ONLY public.dispatch_state FORCE ROW LEVEL SECURITY;
@@ -4328,11 +4366,11 @@ ALTER TABLE ONLY public.contact_points
 
 
 --
--- Name: cut_rule_heads cut_rule_heads_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: cut_plan cut_plan_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.cut_rule_heads
-    ADD CONSTRAINT cut_rule_heads_pkey PRIMARY KEY (org_id, rule_id);
+ALTER TABLE ONLY public.cut_plan
+    ADD CONSTRAINT cut_plan_pkey PRIMARY KEY (org_id, target, alert_key, starts_at, group_hash);
 
 
 --
@@ -5911,6 +5949,13 @@ CREATE TRIGGER alert_events_dispatch_guard_delete BEFORE DELETE ON public.alert_
 
 
 --
+-- Name: alert_events alert_events_sources_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER alert_events_sources_guard BEFORE UPDATE OF consumed_at ON public.alert_events FOR EACH ROW WHEN (((old.consumed_at IS NULL) AND (new.consumed_at IS NOT NULL))) EXECUTE FUNCTION public.pulsus_sources_guard();
+
+
+--
 -- Name: alert_instances alert_instances_episode; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -5988,10 +6033,10 @@ CREATE TRIGGER contact_points_route_revision AFTER INSERT OR DELETE OR UPDATE ON
 
 
 --
--- Name: cut_rule_heads cut_rule_heads_dispatch_guard; Type: TRIGGER; Schema: public; Owner: -
+-- Name: cut_plan cut_plan_dispatch_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER cut_rule_heads_dispatch_guard BEFORE INSERT OR DELETE OR UPDATE ON public.cut_rule_heads FOR EACH ROW EXECUTE FUNCTION public.pulsus_dispatch_guard();
+CREATE TRIGGER cut_plan_dispatch_guard BEFORE INSERT OR DELETE OR UPDATE ON public.cut_plan FOR EACH ROW EXECUTE FUNCTION public.pulsus_dispatch_guard();
 
 
 --
@@ -6111,6 +6156,13 @@ CREATE TRIGGER notification_deliveries_template_fallback BEFORE INSERT ON public
 --
 
 CREATE TRIGGER notify_alerts_dispatch_guard BEFORE INSERT OR DELETE OR UPDATE ON public.notify_alerts FOR EACH ROW EXECUTE FUNCTION public.pulsus_dispatch_guard();
+
+
+--
+-- Name: notify_alerts notify_alerts_sources_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER notify_alerts_sources_guard BEFORE INSERT OR DELETE OR UPDATE ON public.notify_alerts FOR EACH ROW EXECUTE FUNCTION public.pulsus_sources_guard();
 
 
 --
@@ -6271,11 +6323,11 @@ ALTER TABLE ONLY public.boards
 
 
 --
--- Name: cut_rule_heads cut_rule_heads_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: cut_plan cut_plan_org_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
-ALTER TABLE ONLY public.cut_rule_heads
-    ADD CONSTRAINT cut_rule_heads_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.orgs(id);
+ALTER TABLE ONLY public.cut_plan
+    ADD CONSTRAINT cut_plan_org_id_fkey FOREIGN KEY (org_id) REFERENCES public.orgs(id);
 
 
 --
@@ -6755,10 +6807,10 @@ ALTER TABLE public.boards ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.contact_points ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: cut_rule_heads; Type: ROW SECURITY; Schema: public; Owner: -
+-- Name: cut_plan; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
-ALTER TABLE public.cut_rule_heads ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.cut_plan ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: data_keys; Type: ROW SECURITY; Schema: public; Owner: -
@@ -7249,10 +7301,10 @@ CREATE POLICY org_isolation ON public.contact_points USING ((org_id = public.pul
 
 
 --
--- Name: cut_rule_heads org_isolation; Type: POLICY; Schema: public; Owner: -
+-- Name: cut_plan org_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY org_isolation ON public.cut_rule_heads USING ((org_id = public.pulsus_org())) WITH CHECK ((org_id = public.pulsus_org()));
+CREATE POLICY org_isolation ON public.cut_plan USING ((org_id = public.pulsus_org())) WITH CHECK ((org_id = public.pulsus_org()));
 
 
 --
@@ -7917,7 +7969,7 @@ GRANT SELECT,INSERT ON TABLE public.audit_events TO pulsus_app;
 GRANT SELECT,INSERT ON TABLE public.board_versions TO pulsus_app;
 GRANT SELECT,INSERT,UPDATE ON TABLE public.boards TO pulsus_app;
 GRANT SELECT,INSERT,UPDATE ON TABLE public.contact_points TO pulsus_app;
-GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.cut_rule_heads TO pulsus_app;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.cut_plan TO pulsus_app;
 GRANT SELECT,INSERT,UPDATE ON TABLE public.data_keys TO pulsus_app;
 GRANT SELECT,UPDATE ON TABLE public.delivery_activation TO pulsus_app;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.delivery_jobs TO pulsus_app;

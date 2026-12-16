@@ -1,9 +1,11 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -299,6 +301,8 @@ type DispatchCut struct {
 	EB           int64
 	Cursor       []byte
 	SourcesReady bool
+	// Planned: its plan is written whole (A1-3).
+	Planned bool
 }
 
 // DispatchCut reads the cut row (zero when the organisation has no dispatch state).
@@ -311,7 +315,7 @@ func (t *OrgTx) DispatchCut(ctx context.Context) (DispatchCut, error) {
 		return DispatchCut{}, nil
 	}
 	r := rows[0]
-	c := DispatchCut{SourcesReady: r.SourcesReady, Cursor: r.CutCursor}
+	c := DispatchCut{SourcesReady: r.SourcesReady, Cursor: r.CutCursor, Planned: r.CutPlanned}
 	if r.CutTarget.Valid {
 		c.Active, c.Target, c.B, c.EB = true, r.CutTarget.Int64, r.CutB.Time.UTC(), r.CutEb.Int64
 	}
@@ -336,40 +340,120 @@ func (t *OrgTx) AdvanceCut(ctx context.Context, cursor [24]byte) error {
 	return nil
 }
 
-// EndCut clears the cut and drops its rule heads.
+// EndCut clears the cut and deletes its plan.
 func (t *OrgTx) EndCut(ctx context.Context) error {
 	if err := t.q.EndCut(ctx, pgUUID(t.org)); err != nil {
 		return fmt.Errorf("store: end cut: %w", err)
 	}
-	if err := t.q.DropCutHeads(ctx, pgUUID(t.org)); err != nil {
-		return fmt.Errorf("store: drop cut heads: %w", err)
+	return t.DeleteCutPlan(ctx)
+}
+
+// DeleteCutPlan deletes the organisation's cut plan (a partial plan is replanned).
+func (t *OrgTx) DeleteCutPlan(ctx context.Context) error {
+	if err := t.q.DeleteCutPlan(ctx, pgUUID(t.org)); err != nil {
+		return fmt.Errorf("store: delete cut plan: %w", err)
 	}
 	return nil
 }
 
-// SnapshotCutHeads takes every rule's routing head for the cut.
-func (t *OrgTx) SnapshotCutHeads(ctx context.Context) error {
-	if err := t.q.SnapshotCutHeads(ctx, pgUUID(t.org)); err != nil {
-		return fmt.Errorf("store: snapshot cut heads: %w", err)
+// SetCutPlanned records that the cut's plan is written whole.
+func (t *OrgTx) SetCutPlanned(ctx context.Context) error {
+	if err := t.q.SetCutPlanned(ctx, pgUUID(t.org)); err != nil {
+		return fmt.Errorf("store: cut planned: %w", err)
 	}
 	return nil
 }
 
-// CutRuleHeads are the cut's rule heads of the rules (a rule created after the snapshot is absent).
-func (t *OrgTx) CutRuleHeads(ctx context.Context, rules []uuid.UUID) (map[uuid.UUID]RoutingRuleHead, error) {
-	out := map[uuid.UUID]RoutingRuleHead{}
-	if len(rules) == 0 {
-		return out, nil
-	}
-	rows, err := t.q.CutRuleHeads(ctx, dbgen.CutRuleHeadsParams{OrgID: pgUUID(t.org), RuleIds: pgUUIDs(rules)})
+// CutFrozen reports whether the organisation is in a chunked cut, holding its dispatch state
+// FOR SHARE until COMMIT (A1-2).
+func (t *OrgTx) CutFrozen(ctx context.Context) (bool, error) {
+	rows, err := t.q.CutFrozen(ctx, pgUUID(t.org))
 	if err != nil {
-		return nil, fmt.Errorf("store: cut rule heads: %w", err)
+		return false, fmt.Errorf("store: cut frozen: %w", err)
 	}
-	for _, r := range rows {
-		id := uuid.UUID(r.RuleID.Bytes)
-		out[id] = RoutingRuleHead{ID: id, UID: r.Uid, Title: r.Title, Sev: r.Severity, DeletedAt: stampPtr(r.DeletedAt)}
+	return len(rows) > 0 && rows[0], nil
+}
+
+// PlanRow is one row of a cut plan (A1-3): a copy of an open episode kept (with its new route
+// ids), added (with its group and, at an incident node, its incident or its rule fallback),
+// dropped, or ended at EndsAt (a deleted rule's).
+type PlanRow struct {
+	Key         [24]byte
+	Start       time.Time
+	Group       [32]byte
+	Op          string
+	RouteIDs    []string
+	GroupKey    string
+	Ref         string
+	GroupLabels []byte
+	NextFlushAt *time.Time
+	Incident    *uuid.UUID
+	Fallback    bool
+	EndsAt      *time.Time
+}
+
+func optStamp(p *time.Time) pgtype.Timestamptz {
+	if p == nil {
+		return pgtype.Timestamptz{}
 	}
-	return out, nil
+	return stamp(*p)
+}
+
+// InsertCutPlan writes plan rows of the cut to target.
+func (t *OrgTx) InsertCutPlan(ctx context.Context, target int64, rows []PlanRow) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	p := dbgen.InsertCutPlanParams{OrgID: pgUUID(t.org), Target: target}
+	for i := range rows {
+		r := &rows[i]
+		inc := pgtype.UUID{}
+		if r.Incident != nil {
+			inc = pgUUID(*r.Incident)
+		}
+		p.AlertKeys, p.Starts, p.GroupHashes, p.Ops = append(p.AlertKeys, r.Key[:]), append(p.Starts, stamp(r.Start)), append(p.GroupHashes, r.Group[:]),
+			append(p.Ops, r.Op)
+		p.RouteIds, p.GroupKeys, p.Refs, p.GroupLabels = append(p.RouteIds, strings.Join(r.RouteIDs, ",")), append(p.GroupKeys, r.GroupKey),
+			append(p.Refs, r.Ref), append(p.GroupLabels, string(r.GroupLabels))
+		p.NextFlushes, p.Incidents, p.Fallbacks, p.Ends = append(p.NextFlushes, optStamp(r.NextFlushAt)), append(p.Incidents, inc),
+			append(p.Fallbacks, r.Fallback), append(p.Ends, optStamp(r.EndsAt))
+	}
+	if err := t.q.InsertCutPlan(ctx, p); err != nil {
+		return fmt.Errorf("store: insert cut plan: %w", err)
+	}
+	return nil
+}
+
+// CutPlanChunk is the plan rows of the next n planned alert keys after cursor (nil: from the
+// first), in key order, with the number of keys.
+func (t *OrgTx) CutPlanChunk(ctx context.Context, target int64, cursor []byte, n int) ([]PlanRow, int, error) {
+	if cursor == nil {
+		cursor = []byte{}
+	}
+	rows, err := t.q.CutPlanChunk(ctx, dbgen.CutPlanChunkParams{OrgID: pgUUID(t.org), Target: target, Cursor: cursor, N: int32(min(n, 1<<30))}) //nolint:gosec // bounded
+	if err != nil {
+		return nil, 0, fmt.Errorf("store: cut plan chunk: %w", err)
+	}
+	out := make([]PlanRow, 0, len(rows))
+	keys := 0
+	for i, r := range rows {
+		p := PlanRow{Start: r.StartsAt.Time.UTC(), Op: r.Op, RouteIDs: routeIDs(r.RouteIds), GroupKey: r.GroupKey, Ref: r.Ref, Fallback: r.Fallback,
+			NextFlushAt: stampPtr(r.NextFlushAt), EndsAt: stampPtr(r.EndsAt)}
+		if r.GroupLabels != "" {
+			p.GroupLabels = []byte(r.GroupLabels)
+		}
+		copy(p.Key[:], r.AlertKey)
+		copy(p.Group[:], r.GroupHash)
+		if r.IncidentID.Valid {
+			id := uuid.UUID(r.IncidentID.Bytes)
+			p.Incident = &id
+		}
+		if i == 0 || !bytes.Equal(rows[i-1].AlertKey, r.AlertKey) {
+			keys++
+		}
+		out = append(out, p)
+	}
+	return out, keys, nil
 }
 
 // OrgOpenKeyCount is the organisation's number of open alert keys.
@@ -381,20 +465,51 @@ func (t *OrgTx) OrgOpenKeyCount(ctx context.Context) (int64, error) {
 	return n, nil
 }
 
-// OrgOpenEpisodesAfter locks and returns the open copies of the next n open alert keys after
-// cursor (nil: from the first), in alert-key order.
-func (t *OrgTx) OrgOpenEpisodesAfter(ctx context.Context, cursor []byte, n int) ([]EpisodeRow, error) {
-	if cursor == nil {
-		cursor = []byte{}
+// OrgOpenEpisodesBetween locks and returns the open copies of the alert keys in (lo, hi], in
+// alert-key order.
+func (t *OrgTx) OrgOpenEpisodesBetween(ctx context.Context, lo, hi []byte) ([]EpisodeRow, error) {
+	if lo == nil {
+		lo = []byte{}
 	}
-	rows, err := t.q.OrgOpenEpisodesAfter(ctx, dbgen.OrgOpenEpisodesAfterParams{OrgID: pgUUID(t.org), Cursor: cursor, N: int32(min(n, 1<<30))}) //nolint:gosec // bounded
+	rows, err := t.q.OrgOpenEpisodesBetween(ctx, dbgen.OrgOpenEpisodesBetweenParams{OrgID: pgUUID(t.org), Lo: lo, Hi: hi})
 	if err != nil {
-		return nil, fmt.Errorf("store: open episodes after: %w", err)
+		return nil, fmt.Errorf("store: open episodes between: %w", err)
 	}
 	out := make([]EpisodeRow, 0, len(rows))
 	for _, r := range rows {
 		e := episodeOf(r.GroupHash, r.AlertKey, r.StartsAt, r.State, r.RuleID, r.Labels, r.EndsAt, r.EventID, r.Origin)
 		e.RouteIDs, e.Ref = routeIDs(r.RouteIds), r.Ref
+		out = append(out, e)
+	}
+	return out, nil
+}
+
+// OrgOpenEpisodesRead returns every open copy of the organisation, unlocked, in alert-key order (a
+// plan's snapshot read).
+func (t *OrgTx) OrgOpenEpisodesRead(ctx context.Context) ([]EpisodeRow, error) {
+	rows, err := t.q.OrgOpenEpisodesRead(ctx, pgUUID(t.org))
+	if err != nil {
+		return nil, fmt.Errorf("store: open episodes: %w", err)
+	}
+	out := make([]EpisodeRow, 0, len(rows))
+	for _, r := range rows {
+		e := episodeOf(r.GroupHash, r.AlertKey, r.StartsAt, r.State, r.RuleID, r.Labels, r.EndsAt, r.EventID, r.Origin)
+		e.RouteIDs, e.Ref = routeIDs(r.RouteIds), r.Ref
+		out = append(out, e)
+	}
+	return out, nil
+}
+
+// PendingHeartbeats locks and returns at most n unconsumed heartbeat ticks of the organisation.
+func (t *OrgTx) PendingHeartbeats(ctx context.Context, n int) ([]DispatchEvent, error) {
+	rows, err := t.q.PendingHeartbeats(ctx, dbgen.PendingHeartbeatsParams{OrgID: pgUUID(t.org), N: int32(min(max(n, 0), 1<<20))}) // #nosec G115 -- bounded
+	if err != nil {
+		return nil, fmt.Errorf("store: pending heartbeats: %w", err)
+	}
+	out := make([]DispatchEvent, 0, len(rows))
+	for _, r := range rows {
+		e := DispatchEvent{ID: r.ID, Rule: uuid.UUID(r.RuleID.Bytes), HasRule: r.RuleID.Valid, Kind: r.Kind, Body: []byte(r.Body), Visible: r.Visible.Time}
+		copy(e.LabelsHash[:], r.LabelsHash)
 		out = append(out, e)
 	}
 	return out, nil

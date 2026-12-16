@@ -130,49 +130,80 @@ SELECT rule_id, route_id FROM rule_routes WHERE org_id = sqlc.arg(org_id) AND ro
 
 -- DispatchCut is the organisation's durable cut and the sources' backfill flag.
 -- name: DispatchCut :many
-SELECT cut_target, cut_b, cut_eb, cut_cursor, sources_ready FROM dispatch_state WHERE org_id = $1;
+SELECT cut_target, cut_b, cut_eb, cut_cursor, sources_ready, cut_planned FROM dispatch_state WHERE org_id = $1;
 
 -- name: StartCut :exec
-UPDATE dispatch_state SET cut_target = sqlc.arg(target), cut_b = sqlc.arg(b), cut_eb = sqlc.arg(eb), cut_cursor = NULL
+UPDATE dispatch_state SET cut_target = sqlc.arg(target), cut_b = sqlc.arg(b), cut_eb = sqlc.arg(eb), cut_cursor = NULL, cut_planned = false
 WHERE org_id = sqlc.arg(org_id);
 
 -- name: AdvanceCut :exec
 UPDATE dispatch_state SET cut_cursor = sqlc.arg(cursor) WHERE org_id = sqlc.arg(org_id);
 
+-- EndCut clears the cut and deletes its plan.
 -- name: EndCut :exec
-UPDATE dispatch_state SET cut_target = NULL, cut_b = NULL, cut_eb = NULL, cut_cursor = NULL WHERE org_id = $1;
+UPDATE dispatch_state SET cut_target = NULL, cut_b = NULL, cut_eb = NULL, cut_cursor = NULL, cut_planned = false WHERE org_id = $1;
 
--- SnapshotCutHeads takes every rule's routing head for the cut (its first chunk).
--- name: SnapshotCutHeads :exec
-INSERT INTO cut_rule_heads (org_id, rule_id, uid, title, severity, deleted_at)
-SELECT a.org_id, a.id, a.uid, a.title, coalesce(v.spec->>'severity', ''), a.deleted_at
-FROM alert_rules a JOIN alert_rule_versions v ON v.org_id = a.org_id AND v.rule_id = a.id AND v.version = a.head_version
-WHERE a.org_id = $1
-ON CONFLICT (org_id, rule_id) DO UPDATE SET uid = EXCLUDED.uid, title = EXCLUDED.title, severity = EXCLUDED.severity,
-  deleted_at = EXCLUDED.deleted_at;
+-- name: DeleteCutPlan :exec
+DELETE FROM cut_plan WHERE org_id = $1;
 
--- name: CutRuleHeads :many
-SELECT rule_id, uid, title, severity, deleted_at FROM cut_rule_heads WHERE org_id = sqlc.arg(org_id) AND rule_id = ANY(sqlc.arg(rule_ids)::uuid[]);
+-- name: SetCutPlanned :exec
+UPDATE dispatch_state SET cut_planned = true WHERE org_id = $1;
 
--- name: DropCutHeads :exec
-DELETE FROM cut_rule_heads WHERE org_id = $1;
+-- CutFrozen reports, holding the row FOR SHARE until COMMIT, whether the organisation is in a
+-- chunked cut (A1-2): a chunk holds it FOR UPDATE.
+-- name: CutFrozen :many
+SELECT (cut_target IS NOT NULL)::boolean AS frozen FROM dispatch_state WHERE org_id = $1 FOR SHARE;
+
+-- InsertCutPlan writes plan rows of the cut to target.
+-- name: InsertCutPlan :exec
+INSERT INTO cut_plan (org_id, target, alert_key, starts_at, group_hash, op, route_ids, group_key, ref, group_labels, next_flush_at,
+  incident_id, fallback, ends_at)
+SELECT sqlc.arg(org_id)::uuid, sqlc.arg(target)::bigint, u.k, u.s, u.g, u.op, string_to_array(nullif(u.ri, ''), ','), nullif(u.gk, ''),
+  nullif(u.ref, ''), nullif(u.gl, '')::jsonb, u.nf, u.inc, u.fb, u.e
+FROM ROWS FROM (unnest(sqlc.arg(alert_keys)::bytea[]), unnest(sqlc.arg(starts)::timestamptz[]), unnest(sqlc.arg(group_hashes)::bytea[]),
+  unnest(sqlc.arg(ops)::text[]), unnest(sqlc.arg(route_ids)::text[]), unnest(sqlc.arg(group_keys)::text[]), unnest(sqlc.arg(refs)::text[]),
+  unnest(sqlc.arg(group_labels)::text[]), unnest(sqlc.arg(next_flushes)::timestamptz[]), unnest(sqlc.arg(incidents)::uuid[]),
+  unnest(sqlc.arg(fallbacks)::boolean[]), unnest(sqlc.arg(ends)::timestamptz[])) AS u(k, s, g, op, ri, gk, ref, gl, nf, inc, fb, e);
+
+-- CutPlanChunk is the plan rows of the next n planned alert keys after the cursor, in key order.
+-- name: CutPlanChunk :many
+WITH bound AS (SELECT k.alert_key AS hi FROM (SELECT DISTINCT x.alert_key FROM cut_plan x
+    WHERE x.org_id = sqlc.arg(org_id) AND x.target = sqlc.arg(target) AND x.alert_key > sqlc.arg(cursor)::bytea
+    ORDER BY x.alert_key LIMIT sqlc.arg(n)::int) k ORDER BY k.alert_key DESC LIMIT 1)
+SELECT p.alert_key, p.starts_at, p.group_hash, p.op, coalesce(array_to_string(p.route_ids, ','), '')::text AS route_ids,
+  coalesce(p.group_key, '')::text AS group_key, coalesce(p.ref, '')::text AS ref, coalesce(p.group_labels::text, '')::text AS group_labels,
+  p.next_flush_at, p.incident_id, coalesce(p.fallback, false)::boolean AS fallback, p.ends_at
+FROM cut_plan p
+WHERE p.org_id = sqlc.arg(org_id) AND p.target = sqlc.arg(target) AND p.alert_key > sqlc.arg(cursor)::bytea
+  AND p.alert_key <= (SELECT hi FROM bound)
+ORDER BY p.alert_key, p.starts_at, p.group_hash;
 
 -- OrgOpenKeyCount is the number of open alert keys (a switch over more is chunked).
 -- name: OrgOpenKeyCount :one
 SELECT count(DISTINCT alert_key)::bigint AS n FROM notify_alerts WHERE org_id = $1 AND ends_at IS NULL;
 
--- OrgOpenEpisodesAfter locks the open copies of the next n open alert keys after the cursor, in
--- alert-key order: the n-th key bounds a range scan of the key index.
--- name: OrgOpenEpisodesAfter :many
-WITH bound AS (SELECT k.alert_key AS hi FROM (SELECT DISTINCT x.alert_key FROM notify_alerts x
-    WHERE x.org_id = sqlc.arg(org_id) AND x.ends_at IS NULL AND x.alert_key > sqlc.arg(cursor)::bytea
-    ORDER BY x.alert_key LIMIT sqlc.arg(n)::int) k ORDER BY k.alert_key DESC LIMIT 1)
+-- OrgOpenEpisodesBetween locks the open copies of the alert keys in (lo, hi], in alert-key order.
+-- name: OrgOpenEpisodesBetween :many
 SELECT a.group_hash, a.alert_key, a.starts_at, a.state, a.rule_id, a.labels::text AS labels, a.ends_at, a.event_id, a.origin,
   coalesce(array_to_string(a.route_ids, ','), '')::text AS route_ids, coalesce(g.receiver_ref, '@default')::text AS ref
 FROM notify_alerts a JOIN notify_groups g ON g.org_id = a.org_id AND g.group_hash = a.group_hash
-WHERE a.org_id = sqlc.arg(org_id) AND a.ends_at IS NULL AND a.alert_key > sqlc.arg(cursor)::bytea
-  AND a.alert_key <= (SELECT hi FROM bound)
+WHERE a.org_id = sqlc.arg(org_id) AND a.ends_at IS NULL AND a.alert_key > sqlc.arg(lo)::bytea AND a.alert_key <= sqlc.arg(hi)::bytea
 ORDER BY a.alert_key, a.starts_at, a.group_hash FOR UPDATE OF a;
+
+-- OrgOpenEpisodesRead is every open copy of the organisation, unlocked (a plan's snapshot read).
+-- name: OrgOpenEpisodesRead :many
+SELECT a.group_hash, a.alert_key, a.starts_at, a.state, a.rule_id, a.labels::text AS labels, a.ends_at, a.event_id, a.origin,
+  coalesce(array_to_string(a.route_ids, ','), '')::text AS route_ids, coalesce(g.receiver_ref, '@default')::text AS ref
+FROM notify_alerts a JOIN notify_groups g ON g.org_id = a.org_id AND g.group_hash = a.group_hash
+WHERE a.org_id = sqlc.arg(org_id) AND a.ends_at IS NULL
+ORDER BY a.alert_key, a.starts_at, a.group_hash;
+
+-- PendingHeartbeats are the organisation's unconsumed heartbeat ticks (A1-4: scheduled while a
+-- cut freezes the rest of its ingest).
+-- name: PendingHeartbeats :many
+SELECT id, rule_id, labels_hash, kind, body::text AS body, coalesce(visible_at, created_at)::timestamptz AS visible
+FROM alert_events WHERE org_id = sqlc.arg(org_id) AND consumed_at IS NULL AND kind = 'heartbeat' AND rule_id IS NULL
+ORDER BY id LIMIT sqlc.arg(n)::int FOR UPDATE;
 
 -- UsedByRules are the organisation's live rules the caller may read (T11-024, #530), with the
 -- head spec's labels.

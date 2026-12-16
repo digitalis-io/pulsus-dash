@@ -86,6 +86,7 @@ type cut struct {
 	// chunked is a durable cut (#635 §4.4): the organisation is frozen (no ingest, no flush) until
 	// it completes; chunks counts the chunks this term committed.
 	chunked bool
+	planned bool
 	chunks  int
 }
 
@@ -227,6 +228,7 @@ const (
 	hookInhibitLocked                        // inside a flush transaction, after the sources' rule rows were locked FOR SHARE (#635)
 	hookChunkBeforeCommit                    // inside a chunk transaction of a chunked switch, after its writes; reason: the chunk number (#635)
 	hookChunkCommitted                       // after a chunk of a chunked switch committed; reason: the chunk number (#635)
+	hookPlanStep                             // after a cut plan's snapshot read ("snapshot") or a plan batch committed ("batch") (#635 A1-3)
 )
 
 // hooks are itest hooks; nil in production. An error from at inside a transaction rolls it back.
@@ -568,8 +570,15 @@ func (d *Dispatcher) stampProgress(ctx context.Context, w writer, order []core.O
 		if at, ok := d.stampedAt[org]; ok && time.Since(at) < progressEvery {
 			continue
 		}
+		frozen := false
 		err := w.Write(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
 			if err := tx.MarkDispatcher(ctx); err != nil { // dispatch_state is guarded (#575)
+				return err
+			}
+			// An unfinished chunked cut stamps no progress (#635 A1-4): its organisation flushes
+			// nothing, so dispatch_stalled fires when the cut is stuck.
+			var err error
+			if frozen, err = tx.CutFrozen(ctx); err != nil || frozen {
 				return err
 			}
 			return tx.StampFlushProgress(ctx, token)
@@ -581,7 +590,9 @@ func (d *Dispatcher) stampProgress(ctx context.Context, w writer, order []core.O
 			d.failed("stamp", org, err)
 			continue
 		}
-		d.stampedAt[org] = time.Now()
+		if !frozen {
+			d.stampedAt[org] = time.Now()
+		}
 	}
 	return nil
 }
@@ -638,11 +649,11 @@ func (d *Dispatcher) before(org core.OrgID) time.Time {
 	return farFuture
 }
 
-// planCut reads the organisation's routed version and head in the ingest transaction, in the
+// assignCut reads the organisation's routed version and head in the ingest transaction, in the
 // organisation's own turn (§4.1 step 1): a head ahead without a cut gets one, B the leader's clock
 // and E_B the newest event id; a head no longer ahead (switched, by this term or another) ends
 // the cut. An organisation without a policy costs this one read.
-func (d *Dispatcher) planCut(ctx context.Context, tx *store.OrgTx, org core.OrgID) error {
+func (d *Dispatcher) assignCut(ctx context.Context, tx *store.OrgTx, org core.OrgID) error {
 	routed, head, err := tx.OrgPolicyState(ctx)
 	if err != nil {
 		return err
@@ -658,7 +669,7 @@ func (d *Dispatcher) planCut(ctx context.Context, tx *store.OrgTx, org core.OrgI
 	}
 	if dc.Active {
 		if c := d.cuts[org]; c == nil || !c.chunked || c.p != dc.Target || !c.b.Equal(dc.B) {
-			d.cuts[org] = &cut{b: dc.B, eb: dc.EB, p: dc.Target, chunked: true}
+			d.cuts[org] = &cut{b: dc.B, eb: dc.EB, p: dc.Target, chunked: true, planned: dc.Planned}
 		}
 		if _, ok := d.pendingSince[org]; !ok {
 			d.pendingSince[org] = time.Now()

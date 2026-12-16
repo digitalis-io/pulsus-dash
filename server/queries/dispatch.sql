@@ -273,7 +273,7 @@ DELETE FROM notify_alerts d WHERE d.org_id = $1 AND (d.group_hash, d.alert_key, 
 -- MarkDispatcher marks the transaction as this release's dispatcher: the guard trigger lets its
 -- writes to a routed organisation's state through (#575, N2).
 -- name: MarkDispatcher :exec
-SELECT set_config('pulsus.dispatcher', '3', true);
+SELECT set_config('pulsus.dispatcher', '3', true), set_config('pulsus.dispatch_writer', 'sources_v1', true);
 
 -- OrgPolicyState is the routed version and the head of the organisation's policy.
 -- name: OrgPolicyState :one

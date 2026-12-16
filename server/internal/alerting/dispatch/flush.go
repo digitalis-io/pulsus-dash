@@ -177,6 +177,11 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 	if err := tx.MarkDispatcher(ctx); err != nil {
 		return err
 	}
+	// A chunked cut freezes the organisation's flush durably (#635 A1-2): its row is read FOR SHARE
+	// (a chunk holds it FOR UPDATE), whatever this term holds in memory.
+	if frozen, err := tx.CutFrozen(ctx); err != nil || frozen {
+		return err
+	}
 	g, ok, err := tx.LockNotifyGroup(ctx, gh)
 	if err != nil || !ok || g.NextFlushAt.After(now) || (c != nil && !g.NextFlushAt.Before(c.b)) {
 		return err

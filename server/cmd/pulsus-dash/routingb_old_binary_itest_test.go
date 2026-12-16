@@ -206,7 +206,9 @@ func mustRoot(t *testing.T, tree string) string {
 // its source-bearing state: its fold of a source's event and its flush of a deleted rule's episode
 // (the end and the cleanup) are refused (P0001), logged, and change nothing; an organisation this
 // release never routed runs normally under it. After the handback, the inhibition is that of a run
-// that was always this release's: the source folded late inhibits its target.
+// that was always this release's: the source folded late inhibits its target under inhibition
+// rules saved after it (the previous release refuses a policy with inhibition rules, so its leader
+// routes only an organisation without them).
 func TestSourcesGuardOldLeaderOldBinary(t *testing.T) {
 	bin := oldBinary(t)
 	if oldSchema(t) >= routingBMigration {
@@ -222,8 +224,8 @@ func TestSourcesGuardOldLeaderOldBinary(t *testing.T) {
 				t.Fatalf("create contact point = %d %s", code, b)
 			}
 			s, tg, del := p.quietRule(t, cur.addr, "S"), p.quietRule(t, cur.addr, "T"), p.quietRule(t, cur.addr, "D")
-			p.save(t, `{"groupBy":["severity"],"groupWait":"2s","groupInterval":"10m","repeatInterval":"1h","routes":[],"inhibitRules":[`+
-				`{"name":"R1","sourceMatchers":[{"name":"severity","op":"=","value":"critical"}],"targetMatchers":[{"name":"severity","op":"=","value":"warning"}],"equal":["cluster"]}]}`)
+			const base = `{"groupBy":["severity"],"groupWait":"2s","groupInterval":"10m","repeatInterval":"1h","routes":[]`
+			p.save(t, base+`}`)
 			ready := func() bool {
 				return storetest.QueryString(t, p.db.SuperURL, "SELECT coalesce((SELECT sources_ready::text FROM dispatch_state WHERE org_id = $1), '-')", uuid.UUID(p.org)) == "true"
 			}
@@ -255,15 +257,20 @@ func TestSourcesGuardOldLeaderOldBinary(t *testing.T) {
 			p.emitAt(t, s, 1, "firing", t0, map[string]string{"severity": "critical", "cluster": "a"})
 			storetest.Exec(t, p.db.SuperURL, "UPDATE alert_rules SET deleted_at = now() WHERE id = $1", del)
 			p.exec(t, "UPDATE notify_groups SET next_flush_at = now() WHERE org_id = $1", uuid.UUID(p.org)) // D's group is due
-			waitCond(t, 60*time.Second, "the previous release's refusal", func() bool {
-				return strings.Contains(old.out.String(), "sources are tracked")
-			})
+			for deadline := time.Now().Add(60 * time.Second); !strings.Contains(old.out.String(), "sources are tracked"); time.Sleep(200 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatalf("the previous release's refusal not logged within 60 s; output:\n%s", old.out.String())
+				}
+			}
 			waitCond(t, 30*time.Second, "the other organisation's fold", func() bool {
 				return storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM alert_events WHERE org_id = $1 AND consumed_at IS NULL", other) == 0
 			})
 			time.Sleep(5 * time.Second)
-			if n := storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM alert_events WHERE org_id = $1 AND rule_id = $2 AND consumed_at IS NULL", uuid.UUID(p.org), s); n != 1 {
-				t.Errorf("the source's event was consumed by the previous release (%d pending)", n)
+			if n := storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM alert_events WHERE org_id = $1 AND rule_id = $2 AND consumed_at IS NOT NULL", uuid.UUID(p.org), s); n != 0 {
+				t.Errorf("the previous release consumed %d of the source's events", n)
+			}
+			if n := storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM alert_events WHERE org_id = $1 AND rule_id = $2 AND consumed_at IS NULL", uuid.UUID(p.org), s); n == 0 {
+				t.Error("the source's events are missing")
 			}
 			if n := storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM notify_alerts WHERE org_id = $1 AND rule_id = $2 AND ends_at IS NULL", uuid.UUID(p.org), del); n != 1 {
 				t.Errorf("the previous release ended or cleaned D's episode (%d open copies)", n)
@@ -274,9 +281,18 @@ func TestSourcesGuardOldLeaderOldBinary(t *testing.T) {
 			storetest.Exec(t, p.db.SuperURL, "UPDATE alert_rules SET deleted_at = NULL WHERE id = $1", del)
 			old.stop()
 
-			// The handback: the target fires; the source folded late inhibits it.
+			// The handback: the source is folded late; inhibition rules are saved and switched to;
+			// the target fires and its source inhibits it.
 			cur = p.startLeader(t)
 			defer cur.stop(t)
+			waitCond(t, 60*time.Second, "the source's late fold", func() bool {
+				return storetest.QueryInt(t, p.db.SuperURL, "SELECT count(*) FROM alert_events WHERE org_id = $1 AND consumed_at IS NULL", uuid.UUID(p.org)) == 0
+			})
+			p.save(t, base+`,"inhibitRules":[`+
+				`{"name":"R1","sourceMatchers":[{"name":"severity","op":"=","value":"critical"}],"targetMatchers":[{"name":"severity","op":"=","value":"warning"}],"equal":["cluster"]}]}`)
+			waitCond(t, 60*time.Second, "the switch to the inhibition rules", func() bool {
+				return storetest.QueryInt(t, p.db.SuperURL, "SELECT policy_version FROM dispatch_state WHERE org_id = $1", uuid.UUID(p.org)) == 2
+			})
 			p.emitAt(t, tg, 1, "firing", time.Now().UTC(), map[string]string{"severity": "warning", "cluster": "a"})
 			p.rc.Wait(t, 1, 60*time.Second) // the source's critical group pages
 			time.Sleep(8 * time.Second)

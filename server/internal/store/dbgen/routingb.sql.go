@@ -74,38 +74,95 @@ func (q *Queries) CloseSources(ctx context.Context, arg CloseSourcesParams) erro
 	return err
 }
 
-const cutRuleHeads = `-- name: CutRuleHeads :many
-SELECT rule_id, uid, title, severity, deleted_at FROM cut_rule_heads WHERE org_id = $1 AND rule_id = ANY($2::uuid[])
+const cutFrozen = `-- name: CutFrozen :many
+SELECT (cut_target IS NOT NULL)::boolean AS frozen FROM dispatch_state WHERE org_id = $1 FOR SHARE
 `
 
-type CutRuleHeadsParams struct {
-	OrgID   pgtype.UUID
-	RuleIds []pgtype.UUID
-}
-
-type CutRuleHeadsRow struct {
-	RuleID    pgtype.UUID
-	Uid       string
-	Title     string
-	Severity  string
-	DeletedAt pgtype.Timestamptz
-}
-
-func (q *Queries) CutRuleHeads(ctx context.Context, arg CutRuleHeadsParams) ([]CutRuleHeadsRow, error) {
-	rows, err := q.db.Query(ctx, cutRuleHeads, arg.OrgID, arg.RuleIds)
+// CutFrozen reports, holding the row FOR SHARE until COMMIT, whether the organisation is in a
+// chunked cut (A1-2): a chunk holds it FOR UPDATE.
+func (q *Queries) CutFrozen(ctx context.Context, orgID pgtype.UUID) ([]bool, error) {
+	rows, err := q.db.Query(ctx, cutFrozen, orgID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []CutRuleHeadsRow
+	var items []bool
 	for rows.Next() {
-		var i CutRuleHeadsRow
+		var frozen bool
+		if err := rows.Scan(&frozen); err != nil {
+			return nil, err
+		}
+		items = append(items, frozen)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const cutPlanChunk = `-- name: CutPlanChunk :many
+WITH bound AS (SELECT k.alert_key AS hi FROM (SELECT DISTINCT x.alert_key FROM cut_plan x
+    WHERE x.org_id = $1 AND x.target = $2 AND x.alert_key > $3::bytea
+    ORDER BY x.alert_key LIMIT $4::int) k ORDER BY k.alert_key DESC LIMIT 1)
+SELECT p.alert_key, p.starts_at, p.group_hash, p.op, coalesce(array_to_string(p.route_ids, ','), '')::text AS route_ids,
+  coalesce(p.group_key, '')::text AS group_key, coalesce(p.ref, '')::text AS ref, coalesce(p.group_labels::text, '')::text AS group_labels,
+  p.next_flush_at, p.incident_id, coalesce(p.fallback, false)::boolean AS fallback, p.ends_at
+FROM cut_plan p
+WHERE p.org_id = $1 AND p.target = $2 AND p.alert_key > $3::bytea
+  AND p.alert_key <= (SELECT hi FROM bound)
+ORDER BY p.alert_key, p.starts_at, p.group_hash
+`
+
+type CutPlanChunkParams struct {
+	OrgID  pgtype.UUID
+	Target int64
+	Cursor []byte
+	N      int32
+}
+
+type CutPlanChunkRow struct {
+	AlertKey    []byte
+	StartsAt    pgtype.Timestamptz
+	GroupHash   []byte
+	Op          string
+	RouteIds    string
+	GroupKey    string
+	Ref         string
+	GroupLabels string
+	NextFlushAt pgtype.Timestamptz
+	IncidentID  pgtype.UUID
+	Fallback    bool
+	EndsAt      pgtype.Timestamptz
+}
+
+// CutPlanChunk is the plan rows of the next n planned alert keys after the cursor, in key order.
+func (q *Queries) CutPlanChunk(ctx context.Context, arg CutPlanChunkParams) ([]CutPlanChunkRow, error) {
+	rows, err := q.db.Query(ctx, cutPlanChunk,
+		arg.OrgID,
+		arg.Target,
+		arg.Cursor,
+		arg.N,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CutPlanChunkRow
+	for rows.Next() {
+		var i CutPlanChunkRow
 		if err := rows.Scan(
-			&i.RuleID,
-			&i.Uid,
-			&i.Title,
-			&i.Severity,
-			&i.DeletedAt,
+			&i.AlertKey,
+			&i.StartsAt,
+			&i.GroupHash,
+			&i.Op,
+			&i.RouteIds,
+			&i.GroupKey,
+			&i.Ref,
+			&i.GroupLabels,
+			&i.NextFlushAt,
+			&i.IncidentID,
+			&i.Fallback,
+			&i.EndsAt,
 		); err != nil {
 			return nil, err
 		}
@@ -115,6 +172,15 @@ func (q *Queries) CutRuleHeads(ctx context.Context, arg CutRuleHeadsParams) ([]C
 		return nil, err
 	}
 	return items, nil
+}
+
+const deleteCutPlan = `-- name: DeleteCutPlan :exec
+DELETE FROM cut_plan WHERE org_id = $1
+`
+
+func (q *Queries) DeleteCutPlan(ctx context.Context, orgID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteCutPlan, orgID)
+	return err
 }
 
 const deleteZeroSources = `-- name: DeleteZeroSources :exec
@@ -142,7 +208,7 @@ func (q *Queries) DeleteZeroSources(ctx context.Context, arg DeleteZeroSourcesPa
 }
 
 const dispatchCut = `-- name: DispatchCut :many
-SELECT cut_target, cut_b, cut_eb, cut_cursor, sources_ready FROM dispatch_state WHERE org_id = $1
+SELECT cut_target, cut_b, cut_eb, cut_cursor, sources_ready, cut_planned FROM dispatch_state WHERE org_id = $1
 `
 
 type DispatchCutRow struct {
@@ -151,6 +217,7 @@ type DispatchCutRow struct {
 	CutEb        pgtype.Int8
 	CutCursor    []byte
 	SourcesReady bool
+	CutPlanned   bool
 }
 
 // DispatchCut is the organisation's durable cut and the sources' backfill flag.
@@ -169,6 +236,7 @@ func (q *Queries) DispatchCut(ctx context.Context, orgID pgtype.UUID) ([]Dispatc
 			&i.CutEb,
 			&i.CutCursor,
 			&i.SourcesReady,
+			&i.CutPlanned,
 		); err != nil {
 			return nil, err
 		}
@@ -180,21 +248,62 @@ func (q *Queries) DispatchCut(ctx context.Context, orgID pgtype.UUID) ([]Dispatc
 	return items, nil
 }
 
-const dropCutHeads = `-- name: DropCutHeads :exec
-DELETE FROM cut_rule_heads WHERE org_id = $1
+const endCut = `-- name: EndCut :exec
+UPDATE dispatch_state SET cut_target = NULL, cut_b = NULL, cut_eb = NULL, cut_cursor = NULL, cut_planned = false WHERE org_id = $1
 `
 
-func (q *Queries) DropCutHeads(ctx context.Context, orgID pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, dropCutHeads, orgID)
+// EndCut clears the cut and deletes its plan.
+func (q *Queries) EndCut(ctx context.Context, orgID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, endCut, orgID)
 	return err
 }
 
-const endCut = `-- name: EndCut :exec
-UPDATE dispatch_state SET cut_target = NULL, cut_b = NULL, cut_eb = NULL, cut_cursor = NULL WHERE org_id = $1
+const insertCutPlan = `-- name: InsertCutPlan :exec
+INSERT INTO cut_plan (org_id, target, alert_key, starts_at, group_hash, op, route_ids, group_key, ref, group_labels, next_flush_at,
+  incident_id, fallback, ends_at)
+SELECT $1::uuid, $2::bigint, u.k, u.s, u.g, u.op, string_to_array(nullif(u.ri, ''), ','), nullif(u.gk, ''),
+  nullif(u.ref, ''), nullif(u.gl, '')::jsonb, u.nf, u.inc, u.fb, u.e
+FROM ROWS FROM (unnest($3::bytea[]), unnest($4::timestamptz[]), unnest($5::bytea[]),
+  unnest($6::text[]), unnest($7::text[]), unnest($8::text[]), unnest($9::text[]),
+  unnest($10::text[]), unnest($11::timestamptz[]), unnest($12::uuid[]),
+  unnest($13::boolean[]), unnest($14::timestamptz[])) AS u(k, s, g, op, ri, gk, ref, gl, nf, inc, fb, e)
 `
 
-func (q *Queries) EndCut(ctx context.Context, orgID pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, endCut, orgID)
+type InsertCutPlanParams struct {
+	OrgID       pgtype.UUID
+	Target      int64
+	AlertKeys   [][]byte
+	Starts      []pgtype.Timestamptz
+	GroupHashes [][]byte
+	Ops         []string
+	RouteIds    []string
+	GroupKeys   []string
+	Refs        []string
+	GroupLabels []string
+	NextFlushes []pgtype.Timestamptz
+	Incidents   []pgtype.UUID
+	Fallbacks   []bool
+	Ends        []pgtype.Timestamptz
+}
+
+// InsertCutPlan writes plan rows of the cut to target.
+func (q *Queries) InsertCutPlan(ctx context.Context, arg InsertCutPlanParams) error {
+	_, err := q.db.Exec(ctx, insertCutPlan,
+		arg.OrgID,
+		arg.Target,
+		arg.AlertKeys,
+		arg.Starts,
+		arg.GroupHashes,
+		arg.Ops,
+		arg.RouteIds,
+		arg.GroupKeys,
+		arg.Refs,
+		arg.GroupLabels,
+		arg.NextFlushes,
+		arg.Incidents,
+		arg.Fallbacks,
+		arg.Ends,
+	)
 	return err
 }
 
@@ -265,25 +374,21 @@ func (q *Queries) OpenSourceVersions(ctx context.Context, arg OpenSourceVersions
 	return items, nil
 }
 
-const orgOpenEpisodesAfter = `-- name: OrgOpenEpisodesAfter :many
-WITH bound AS (SELECT k.alert_key AS hi FROM (SELECT DISTINCT x.alert_key FROM notify_alerts x
-    WHERE x.org_id = $1 AND x.ends_at IS NULL AND x.alert_key > $2::bytea
-    ORDER BY x.alert_key LIMIT $3::int) k ORDER BY k.alert_key DESC LIMIT 1)
+const orgOpenEpisodesBetween = `-- name: OrgOpenEpisodesBetween :many
 SELECT a.group_hash, a.alert_key, a.starts_at, a.state, a.rule_id, a.labels::text AS labels, a.ends_at, a.event_id, a.origin,
   coalesce(array_to_string(a.route_ids, ','), '')::text AS route_ids, coalesce(g.receiver_ref, '@default')::text AS ref
 FROM notify_alerts a JOIN notify_groups g ON g.org_id = a.org_id AND g.group_hash = a.group_hash
-WHERE a.org_id = $1 AND a.ends_at IS NULL AND a.alert_key > $2::bytea
-  AND a.alert_key <= (SELECT hi FROM bound)
+WHERE a.org_id = $1 AND a.ends_at IS NULL AND a.alert_key > $2::bytea AND a.alert_key <= $3::bytea
 ORDER BY a.alert_key, a.starts_at, a.group_hash FOR UPDATE OF a
 `
 
-type OrgOpenEpisodesAfterParams struct {
-	OrgID  pgtype.UUID
-	Cursor []byte
-	N      int32
+type OrgOpenEpisodesBetweenParams struct {
+	OrgID pgtype.UUID
+	Lo    []byte
+	Hi    []byte
 }
 
-type OrgOpenEpisodesAfterRow struct {
+type OrgOpenEpisodesBetweenRow struct {
 	GroupHash []byte
 	AlertKey  []byte
 	StartsAt  pgtype.Timestamptz
@@ -297,17 +402,71 @@ type OrgOpenEpisodesAfterRow struct {
 	Ref       string
 }
 
-// OrgOpenEpisodesAfter locks the open copies of the next n open alert keys after the cursor, in
-// alert-key order: the n-th key bounds a range scan of the key index.
-func (q *Queries) OrgOpenEpisodesAfter(ctx context.Context, arg OrgOpenEpisodesAfterParams) ([]OrgOpenEpisodesAfterRow, error) {
-	rows, err := q.db.Query(ctx, orgOpenEpisodesAfter, arg.OrgID, arg.Cursor, arg.N)
+// OrgOpenEpisodesBetween locks the open copies of the alert keys in (lo, hi], in alert-key order.
+func (q *Queries) OrgOpenEpisodesBetween(ctx context.Context, arg OrgOpenEpisodesBetweenParams) ([]OrgOpenEpisodesBetweenRow, error) {
+	rows, err := q.db.Query(ctx, orgOpenEpisodesBetween, arg.OrgID, arg.Lo, arg.Hi)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []OrgOpenEpisodesAfterRow
+	var items []OrgOpenEpisodesBetweenRow
 	for rows.Next() {
-		var i OrgOpenEpisodesAfterRow
+		var i OrgOpenEpisodesBetweenRow
+		if err := rows.Scan(
+			&i.GroupHash,
+			&i.AlertKey,
+			&i.StartsAt,
+			&i.State,
+			&i.RuleID,
+			&i.Labels,
+			&i.EndsAt,
+			&i.EventID,
+			&i.Origin,
+			&i.RouteIds,
+			&i.Ref,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const orgOpenEpisodesRead = `-- name: OrgOpenEpisodesRead :many
+SELECT a.group_hash, a.alert_key, a.starts_at, a.state, a.rule_id, a.labels::text AS labels, a.ends_at, a.event_id, a.origin,
+  coalesce(array_to_string(a.route_ids, ','), '')::text AS route_ids, coalesce(g.receiver_ref, '@default')::text AS ref
+FROM notify_alerts a JOIN notify_groups g ON g.org_id = a.org_id AND g.group_hash = a.group_hash
+WHERE a.org_id = $1 AND a.ends_at IS NULL
+ORDER BY a.alert_key, a.starts_at, a.group_hash
+`
+
+type OrgOpenEpisodesReadRow struct {
+	GroupHash []byte
+	AlertKey  []byte
+	StartsAt  pgtype.Timestamptz
+	State     string
+	RuleID    pgtype.UUID
+	Labels    string
+	EndsAt    pgtype.Timestamptz
+	EventID   int64
+	Origin    pgtype.Timestamptz
+	RouteIds  string
+	Ref       string
+}
+
+// OrgOpenEpisodesRead is every open copy of the organisation, unlocked (a plan's snapshot read).
+func (q *Queries) OrgOpenEpisodesRead(ctx context.Context, orgID pgtype.UUID) ([]OrgOpenEpisodesReadRow, error) {
+	rows, err := q.db.Query(ctx, orgOpenEpisodesRead, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OrgOpenEpisodesReadRow
+	for rows.Next() {
+		var i OrgOpenEpisodesReadRow
 		if err := rows.Scan(
 			&i.GroupHash,
 			&i.AlertKey,
@@ -341,6 +500,55 @@ func (q *Queries) OrgOpenKeyCount(ctx context.Context, orgID pgtype.UUID) (int64
 	var n int64
 	err := row.Scan(&n)
 	return n, err
+}
+
+const pendingHeartbeats = `-- name: PendingHeartbeats :many
+SELECT id, rule_id, labels_hash, kind, body::text AS body, coalesce(visible_at, created_at)::timestamptz AS visible
+FROM alert_events WHERE org_id = $1 AND consumed_at IS NULL AND kind = 'heartbeat' AND rule_id IS NULL
+ORDER BY id LIMIT $2::int FOR UPDATE
+`
+
+type PendingHeartbeatsParams struct {
+	OrgID pgtype.UUID
+	N     int32
+}
+
+type PendingHeartbeatsRow struct {
+	ID         int64
+	RuleID     pgtype.UUID
+	LabelsHash []byte
+	Kind       string
+	Body       string
+	Visible    pgtype.Timestamptz
+}
+
+// PendingHeartbeats are the organisation's unconsumed heartbeat ticks (A1-4: scheduled while a
+// cut freezes the rest of its ingest).
+func (q *Queries) PendingHeartbeats(ctx context.Context, arg PendingHeartbeatsParams) ([]PendingHeartbeatsRow, error) {
+	rows, err := q.db.Query(ctx, pendingHeartbeats, arg.OrgID, arg.N)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PendingHeartbeatsRow
+	for rows.Next() {
+		var i PendingHeartbeatsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RuleID,
+			&i.LabelsHash,
+			&i.Kind,
+			&i.Body,
+			&i.Visible,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const pruneInhibitSources = `-- name: PruneInhibitSources :execrows
@@ -515,6 +723,15 @@ func (q *Queries) RulesIneligibleAt(ctx context.Context, arg RulesIneligibleAtPa
 	return items, nil
 }
 
+const setCutPlanned = `-- name: SetCutPlanned :exec
+UPDATE dispatch_state SET cut_planned = true WHERE org_id = $1
+`
+
+func (q *Queries) SetCutPlanned(ctx context.Context, orgID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, setCutPlanned, orgID)
+	return err
+}
+
 const setInhibitedBy = `-- name: SetInhibitedBy :exec
 UPDATE notify_alerts a SET inhibited_by = nullif(u.v, '')
 FROM ROWS FROM (unnest($3::bytea[]), unnest($4::timestamptz[]), unnest($5::text[])) AS u(k, s, v)
@@ -548,21 +765,6 @@ UPDATE dispatch_state SET sources_ready = true WHERE org_id = $1
 
 func (q *Queries) SetSourcesReady(ctx context.Context, orgID pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, setSourcesReady, orgID)
-	return err
-}
-
-const snapshotCutHeads = `-- name: SnapshotCutHeads :exec
-INSERT INTO cut_rule_heads (org_id, rule_id, uid, title, severity, deleted_at)
-SELECT a.org_id, a.id, a.uid, a.title, coalesce(v.spec->>'severity', ''), a.deleted_at
-FROM alert_rules a JOIN alert_rule_versions v ON v.org_id = a.org_id AND v.rule_id = a.id AND v.version = a.head_version
-WHERE a.org_id = $1
-ON CONFLICT (org_id, rule_id) DO UPDATE SET uid = EXCLUDED.uid, title = EXCLUDED.title, severity = EXCLUDED.severity,
-  deleted_at = EXCLUDED.deleted_at
-`
-
-// SnapshotCutHeads takes every rule's routing head for the cut (its first chunk).
-func (q *Queries) SnapshotCutHeads(ctx context.Context, orgID pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, snapshotCutHeads, orgID)
 	return err
 }
 
@@ -635,7 +837,7 @@ func (q *Queries) SourcesFloor(ctx context.Context, arg SourcesFloorParams) (pgt
 }
 
 const startCut = `-- name: StartCut :exec
-UPDATE dispatch_state SET cut_target = $1, cut_b = $2, cut_eb = $3, cut_cursor = NULL
+UPDATE dispatch_state SET cut_target = $1, cut_b = $2, cut_eb = $3, cut_cursor = NULL, cut_planned = false
 WHERE org_id = $4
 `
 

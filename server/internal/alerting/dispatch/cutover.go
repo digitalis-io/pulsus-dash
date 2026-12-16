@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -27,6 +28,10 @@ type groupPlacement struct {
 	labels          []byte
 	wait            time.Duration
 	incident        bool
+	// incidentID and fallback are an incident node's resolved placement (resolve): its incident,
+	// or its rule's fallback group.
+	incidentID *uuid.UUID
+	fallback   bool
 }
 
 // placeCopies routes an episode through c (its routing labels are alertLabels of its rule's head):
@@ -70,10 +75,10 @@ func infoOf(id uuid.UUID, h store.RoutingRuleHead) ruleInfo {
 }
 
 // switchState is a switch transaction's outcome: done (switched now, or found switched),
-// switched (by this transaction), due (a deadline before B is left: the cut is dropped), chunked
-// (a chunk of a chunked cut committed, more to come) and chunk (the chunk's number, for the hooks).
+// switched (by this transaction), due (a deadline before B is left: the cut is dropped), started
+// (a chunked cut was recorded), and chunk (a chunk's number, for the hooks).
 type switchState struct {
-	done, switched, due, chunked bool
+	done, switched, due, started bool
 	chunk                        int
 }
 
@@ -81,36 +86,61 @@ type switchState struct {
 // organisation is frozen while its cut runs, so the pass finishes it when it can.
 const maxChunkPass = 10
 
+// planBatch is the most plan rows one fenced transaction writes.
+const planBatch = 5000
+
 // trySwitch runs the organisation's switch. It reports whether the cut was dropped because pre-B
 // work is left (R4-1): the caller then runs the organisation's normal pass. With events up to E_B
 // still pending the cut is kept for the next pass. Over cutChunk open keys the switch is a chunked
-// cut (#635 §4.4): its chunks run until it completes or the pass's chunk time is spent, each in its
-// own fenced transaction; a failed chunk leaves the durable cut for the next pass or term.
+// cut (#635 §4.4, A1-3): it is recorded, its plan written from one snapshot, then applied chunk by
+// chunk until it completes or the pass's chunk time is spent, each step in its own fenced
+// transaction; a failed step leaves the durable cut for the next pass or term.
 func (d *Dispatcher) trySwitch(ctx context.Context, w writer, org core.OrgID) (bool, error) {
 	c := d.cuts[org]
 	token := w.Fence().Token
 	started := time.Now()
+	failed := func(err error) (bool, error) {
+		// The durable cut stays: the next pass (or term) resumes it from its row.
+		delete(d.cuts, org)
+		d.m.cutover.WithLabelValues("failed").Inc()
+		d.failed("cutover", org, err)
+		if fatal(ctx, err) {
+			return false, err
+		}
+		return false, nil
+	}
+	if !c.chunked {
+		now := d.now()
+		var st switchState
+		err := w.Write(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
+			st = switchState{}
+			return d.switchTx(ctx, tx, org, c, now, token, &st)
+		})
+		if err != nil {
+			return false, err
+		}
+		if !st.started {
+			return d.switchOutcome(ctx, org, c, st)
+		}
+		c.chunked = true
+	}
 	for {
+		if !c.planned {
+			if err := d.planCut(ctx, w, org, c); err != nil {
+				return failed(err)
+			}
+			c.planned = true
+		}
 		now := d.now()
 		var st switchState
 		err := w.Write(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
 			st = switchState{chunk: c.chunks + 1}
-			return d.switchTx(ctx, tx, org, c, now, token, &st)
+			return d.chunkTx(ctx, tx, org, c, now, token, &st)
 		})
 		if err != nil {
-			if c.chunked {
-				// The durable cut stays: the next pass (or term) resumes it from its row.
-				delete(d.cuts, org)
-				d.m.cutover.WithLabelValues("failed").Inc()
-				d.failed("cutover", org, err)
-				if fatal(ctx, err) {
-					return false, err
-				}
-				return false, nil
-			}
-			return false, err
+			return failed(err)
 		}
-		if st.chunked || (c.chunked && st.done) {
+		if st.chunk > c.chunks {
 			c.chunks = st.chunk
 			d.m.chunks.Inc()
 			d.m.frozen.Set(now.Sub(c.b).Seconds())
@@ -119,38 +149,39 @@ func (d *Dispatcher) trySwitch(ctx context.Context, w writer, org core.OrgID) (b
 				return false, err
 			}
 		}
-		if st.chunked {
-			c.chunked = true
-			if time.Since(started) < maxChunkPass*d.o.Budget {
-				continue
-			}
+		if st.done {
+			d.m.frozen.Set(0)
+			return d.switchOutcome(ctx, org, c, st)
+		}
+		if time.Since(started) >= maxChunkPass*d.o.Budget {
 			return false, nil
 		}
-		switch {
-		case st.done:
-			delete(d.cuts, org)
-			delete(d.pendingSince, org)
-			if c.chunked {
-				d.m.frozen.Set(0)
+	}
+}
+
+// switchOutcome records a switch's outcome (done, due or waiting).
+func (d *Dispatcher) switchOutcome(ctx context.Context, org core.OrgID, c *cut, st switchState) (bool, error) {
+	switch {
+	case st.done:
+		delete(d.cuts, org)
+		delete(d.pendingSince, org)
+		if st.switched {
+			d.m.cutover.WithLabelValues("switched").Inc()
+			d.log.Info("alerting_policy_switched", "org", org.String(), "version", c.p, "chunks", c.chunks)
+			if err := d.hooks.call(ctx, hookSwitchCommitted, org.String()); err != nil {
+				return false, err
 			}
-			if st.switched {
-				d.m.cutover.WithLabelValues("switched").Inc()
-				d.log.Info("alerting_policy_switched", "org", org.String(), "version", c.p, "chunks", c.chunks)
-				if err := d.hooks.call(ctx, hookSwitchCommitted, org.String()); err != nil {
-					return false, err
-				}
-			}
-			return false, nil
-		case st.due:
-			delete(d.cuts, org)
-			d.m.deferCut.Inc()
-			d.m.cutover.WithLabelValues("deferred").Inc()
-			d.log.Warn("alerting_policy_cutover_deferred", "org", org.String(), "version", c.p)
-			return true, nil
-		default:
-			d.m.cutover.WithLabelValues("waiting").Inc()
-			return false, nil
 		}
+		return false, nil
+	case st.due:
+		delete(d.cuts, org)
+		d.m.deferCut.Inc()
+		d.m.cutover.WithLabelValues("deferred").Inc()
+		d.log.Warn("alerting_policy_cutover_deferred", "org", org.String(), "version", c.p)
+		return true, nil
+	default:
+		d.m.cutover.WithLabelValues("waiting").Inc()
+		return false, nil
 	}
 }
 
@@ -159,15 +190,14 @@ type openEpisode struct {
 	rows []store.EpisodeRow
 }
 
-// switchTx is the switch's transaction (§4.1 step 4), or one chunk of a chunked cut (#635 §4.4).
-// It locks dispatch_state; a cut not yet started locks every group (in hash order) and re-checks
-// the conditions under the locks. Over cutChunk open keys it starts the durable cut (P, B, E_B)
-// and snapshots every rule's routing head; each chunk then places the next cutChunk keys with those
-// heads. Placing is (a0) ending deleted rules' open copies at max(start, deleted_at), keeping their
-// placement (R3-3); (a) placing every open episode under P in alert-key order (Place: kept copies get
-// P's route ids, R4-2; added copies create or lower their groups' deadlines from max(origin, B) +
-// wait; dropped copies are withdrawn). The last transaction (b) clears every cutoff and (d) records
-// P with switched_at = B, ending the cut.
+// switchTx is the switch's transaction (§4.1 step 4): it locks dispatch_state and every group (in
+// hash order) and re-checks the conditions under the locks. Over cutChunk open keys it records the
+// durable cut (P, B, E_B: #635 §4.4) and stops: the plan and its chunks follow. Otherwise it plans
+// and applies the switch at once: (a0) a deleted rule's open copies end at max(start,
+// deleted_at), keeping their placement (R3-3); (a) every open episode is placed under P in
+// alert-key order (Place: kept copies get P's route ids, R4-2; added copies create or lower their
+// groups' deadlines from max(origin, B) + wait; dropped copies are withdrawn); (b) every cutoff is
+// cleared; (d) P is recorded with switched_at = B.
 func (d *Dispatcher) switchTx(ctx context.Context, tx *store.OrgTx, org core.OrgID, c *cut, now time.Time, token int64, st *switchState) error {
 	if err := tx.MarkDispatcher(ctx); err != nil {
 		return err
@@ -187,96 +217,66 @@ func (d *Dispatcher) switchTx(ctx context.Context, tx *store.OrgTx, org core.Org
 	if err != nil {
 		return err
 	}
-	if dc.Active && (dc.Target != c.p || !dc.B.Equal(c.b) || dc.EB != c.eb) {
-		return fmt.Errorf("dispatch: the stored cut (%d at %v) is not this one (%d at %v)", dc.Target, dc.B, c.p, c.b)
+	if dc.Active {
+		if dc.Target != c.p || !dc.B.Equal(c.b) || dc.EB != c.eb {
+			return fmt.Errorf("dispatch: the stored cut (%d at %v) is not this one (%d at %v)", dc.Target, dc.B, c.p, c.b)
+		}
+		st.started = true
+		return nil
 	}
-	chunked := dc.Active
+	if _, err := tx.LockOrgGroups(ctx); err != nil {
+		return err
+	}
+	if due, err := tx.OrgDueBefore(ctx, c.b); err != nil || due {
+		st.due = due
+		return err
+	}
+	if pending, err := tx.OrgPendingThrough(ctx, c.eb); err != nil || pending {
+		return err
+	}
 	comp, err := policy.Load(ctx, tx, d.cache, org, c.p)
 	if err != nil {
 		return err
 	}
-	gt := incidentGate{}
-	if !chunked {
-		if _, err := tx.LockOrgGroups(ctx); err != nil {
+	// A target with an incident node switches once the grouper settled every transition up to E_B
+	// of an alert with an open episode, consumed or not (#694 review r1 #1), waiting at most
+	// maxHold; past it, the episodes without an incident go to their rules' fallback groups.
+	gt, wait, err := d.cutGate(ctx, tx, comp, c, now, true)
+	if err != nil || wait {
+		return err
+	}
+	// A v0 organisation's first switch backfills the inhibition sources (#635 §4.1).
+	if routed == 0 && !dc.SourcesReady {
+		floor, err := tx.SourcesFloor(ctx, now)
+		if err != nil {
 			return err
 		}
-		if due, err := tx.OrgDueBefore(ctx, c.b); err != nil || due {
-			st.due = due
-			return err
-		}
-		if pending, err := tx.OrgPendingThrough(ctx, c.eb); err != nil || pending {
+		if _, err := tx.BackfillInhibitSources(ctx, floor); err != nil {
 			return err
 		}
 	}
-	// The incident placements of the copies the switch adds (#694): every event up to E_B is
-	// folded, so the stamps the grouper has written decide them. A target with an incident node
-	// switches once the grouper settled every transition up to E_B of an alert with an open episode,
-	// consumed or not (#694 review r1 #1), waiting at most maxHold; past it, the episodes without an
-	// incident go to their rules' fallback groups. A chunked cut, frozen, does not wait.
+	n, err := tx.OrgOpenKeyCount(ctx)
+	if err != nil {
+		return err
+	}
+	if n > int64(d.cutChunk) {
+		st.started = true
+		return tx.StartCut(ctx, c.p, c.b, c.eb)
+	}
+	rows, err := tx.OrgOpenEpisodes(ctx)
+	if err != nil {
+		return err
+	}
 	var pl *incidentPlacer
 	if comp.HasIncident() {
-		gs, err := tx.GrouperGate(ctx)
-		if err != nil {
-			return err
-		}
-		gt = incidentGate{g: settledPoint(gs), gapUntil: gs.GapUntil}
-		_, visible, ok, err := tx.FirstUnsettledOpen(ctx, gt.g, c.eb)
-		if err != nil {
-			return err
-		}
-		if !chunked && ok && !visible.Before(now.Add(-maxHold)) {
-			return nil // waiting for the grouper: the cut is kept for the next pass
-		}
-		gt.expired = ok
-		pl = d.newPlacer(ctx, tx, now, token, gt)
+		pl = d.newPlanPlacer(ctx, tx, now, gt)
 	}
-	if !chunked {
-		// A v0 organisation's first switch backfills the inhibition sources (#635 §4.1).
-		if routed == 0 && !dc.SourcesReady {
-			floor, err := tx.SourcesFloor(ctx, now)
-			if err != nil {
-				return err
-			}
-			if _, err := tx.BackfillInhibitSources(ctx, floor); err != nil {
-				return err
-			}
-		}
-		n, err := tx.OrgOpenKeyCount(ctx)
-		if err != nil {
-			return err
-		}
-		if n > int64(d.cutChunk) {
-			if err := tx.StartCut(ctx, c.p, c.b, c.eb); err != nil {
-				return err
-			}
-			if err := tx.SnapshotCutHeads(ctx); err != nil {
-				return err
-			}
-			chunked = true
-		}
-	}
-	var rows []store.EpisodeRow
-	if chunked {
-		rows, err = tx.OrgOpenEpisodesAfter(ctx, dc.Cursor, d.cutChunk)
-	} else {
-		rows, err = tx.OrgOpenEpisodes(ctx)
-	}
+	plan, err := d.planRows(ctx, tx, comp, c, rows, pl, enabled)
 	if err != nil {
 		return err
 	}
-	keys, err := d.placeOpen(ctx, tx, comp, c, rows, chunked, pl, enabled, now, token)
-	if err != nil {
+	if err := d.applyPlan(ctx, tx, plan, rows, now, token); err != nil {
 		return err
-	}
-	if chunked && keys == d.cutChunk {
-		if err := tx.AdvanceCut(ctx, rows[len(rows)-1].Key); err != nil {
-			return err
-		}
-		if err := d.hooks.call(ctx, hookChunkBeforeCommit, strconv.Itoa(st.chunk)); err != nil {
-			return err
-		}
-		st.chunked = true
-		return nil
 	}
 	if err := tx.ClearCutoffs(ctx); err != nil {
 		return err
@@ -284,35 +284,207 @@ func (d *Dispatcher) switchTx(ctx context.Context, tx *store.OrgTx, org core.Org
 	if err := tx.SwitchPolicy(ctx, c.p, c.b, enabled); err != nil {
 		return err
 	}
-	if chunked {
-		if err := tx.EndCut(ctx); err != nil {
+	if err := d.hooks.call(ctx, hookSwitchBeforeCommit, org.String()); err != nil {
+		return err
+	}
+	st.done, st.switched = true, true
+	return nil
+}
+
+// cutGate is the incident gate of a switch to comp (#694): the grouper's settled point; wait when
+// an open episode's transition up to E_B is not yet settled within maxHold (never for a recorded
+// cut, frozen: canWait false).
+func (d *Dispatcher) cutGate(ctx context.Context, tx *store.OrgTx, comp *policy.Compiled, c *cut, now time.Time, canWait bool) (incidentGate, bool, error) {
+	if !comp.HasIncident() {
+		return incidentGate{}, false, nil
+	}
+	gs, err := tx.GrouperGate(ctx)
+	if err != nil {
+		return incidentGate{}, false, err
+	}
+	gt := incidentGate{g: settledPoint(gs), gapUntil: gs.GapUntil}
+	_, visible, ok, err := tx.FirstUnsettledOpen(ctx, gt.g, c.eb)
+	if err != nil {
+		return incidentGate{}, false, err
+	}
+	if canWait && ok && !visible.Before(now.Add(-maxHold)) {
+		return gt, true, nil // waiting for the grouper: the cut is kept for the next pass
+	}
+	gt.expired = ok
+	return gt, false, nil
+}
+
+// planCut writes the recorded cut's plan (#635 A1-3) unless it is written: a partial plan (a
+// takeover before cut_planned) is deleted, the plan is computed from one repeatable-read snapshot
+// (placement, incident resolution, grouper gate and rule heads), then written in fenced batches,
+// the last setting cut_planned.
+func (d *Dispatcher) planCut(ctx context.Context, w writer, org core.OrgID, c *cut) error {
+	planned := false
+	check := func(ctx context.Context, tx *store.OrgTx) (store.DispatchCut, error) {
+		if err := tx.MarkDispatcher(ctx); err != nil {
+			return store.DispatchCut{}, err
+		}
+		if _, _, _, err := tx.LockDispatchState(ctx); err != nil {
+			return store.DispatchCut{}, err
+		}
+		dc, err := tx.DispatchCut(ctx)
+		if err != nil {
+			return dc, err
+		}
+		if !dc.Active || dc.Target != c.p || !dc.B.Equal(c.b) || dc.EB != c.eb {
+			return dc, fmt.Errorf("dispatch: the stored cut is not this one (%d at %v)", c.p, c.b)
+		}
+		return dc, nil
+	}
+	err := w.Write(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
+		dc, err := check(ctx, tx)
+		if err != nil {
 			return err
 		}
-		if err := d.hooks.call(ctx, hookChunkBeforeCommit, strconv.Itoa(st.chunk)); err != nil {
+		if planned = dc.Planned; planned {
+			return nil
+		}
+		return tx.DeleteCutPlan(ctx)
+	})
+	if err != nil || planned {
+		return err
+	}
+	now := d.now()
+	var plan []store.PlanRow
+	err = d.o.DB.TxWith(ctx, org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
+		enabled, _, ok, err := tx.DispatchState(ctx)
+		if err != nil {
 			return err
 		}
+		if !ok {
+			enabled = now
+		}
+		comp, err := policy.Load(ctx, tx, d.cache, org, c.p)
+		if err != nil {
+			return err
+		}
+		rows, err := tx.OrgOpenEpisodesRead(ctx)
+		if err != nil {
+			return err
+		}
+		gt, _, err := d.cutGate(ctx, tx, comp, c, now, false)
+		if err != nil {
+			return err
+		}
+		var pl *incidentPlacer
+		if comp.HasIncident() {
+			pl = d.newPlanPlacer(ctx, tx, now, gt)
+		}
+		plan, err = d.planRows(ctx, tx, comp, c, rows, pl, enabled)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if err := d.hooks.call(ctx, hookPlanStep, "snapshot"); err != nil {
+		return err
+	}
+	for i := 0; i == 0 || i < len(plan); i += planBatch {
+		batch := plan[i:min(i+planBatch, len(plan))]
+		last := i+planBatch >= len(plan)
+		err := w.Write(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
+			dc, err := check(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if dc.Planned {
+				return fmt.Errorf("dispatch: the cut to %d is already planned", c.p)
+			}
+			if err := tx.InsertCutPlan(ctx, c.p, batch); err != nil {
+				return err
+			}
+			if last {
+				return tx.SetCutPlanned(ctx)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		if err := d.hooks.call(ctx, hookPlanStep, "batch"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// chunkTx applies the plan rows of the cut's next cutChunk alert keys (#635 §4.4, A1-3), in one
+// fenced transaction holding the dispatch state FOR UPDATE: the stored cut must be this one and
+// planned. Fewer keys than cutChunk is the last chunk: (b) the cutoffs are cleared, (d) P is
+// recorded with switched_at = B and the cut ends.
+func (d *Dispatcher) chunkTx(ctx context.Context, tx *store.OrgTx, org core.OrgID, c *cut, now time.Time, token int64, st *switchState) error {
+	if err := tx.MarkDispatcher(ctx); err != nil {
+		return err
+	}
+	enabled, routed, ok, err := tx.LockDispatchState(ctx)
+	if err != nil {
+		return err
+	}
+	if ok && routed >= c.p {
+		st.done = true
+		return nil
+	}
+	dc, err := tx.DispatchCut(ctx)
+	if err != nil {
+		return err
+	}
+	if !dc.Active || !dc.Planned || dc.Target != c.p || !dc.B.Equal(c.b) || dc.EB != c.eb {
+		return fmt.Errorf("dispatch: the stored cut is not this planned one (%d at %v)", c.p, c.b)
+	}
+	plan, keys, err := tx.CutPlanChunk(ctx, c.p, dc.Cursor, d.cutChunk)
+	if err != nil {
+		return err
+	}
+	if len(plan) > 0 {
+		hi := plan[len(plan)-1].Key
+		rows, err := tx.OrgOpenEpisodesBetween(ctx, dc.Cursor, hi[:])
+		if err != nil {
+			return err
+		}
+		if err := d.applyPlan(ctx, tx, plan, rows, now, token); err != nil {
+			return err
+		}
+		if keys >= d.cutChunk {
+			if err := tx.AdvanceCut(ctx, hi); err != nil {
+				return err
+			}
+			return d.hooks.call(ctx, hookChunkBeforeCommit, strconv.Itoa(st.chunk))
+		}
+	}
+	if err := tx.ClearCutoffs(ctx); err != nil {
+		return err
+	}
+	if err := tx.SwitchPolicy(ctx, c.p, c.b, enabled); err != nil {
+		return err
+	}
+	if err := tx.EndCut(ctx); err != nil {
+		return err
+	}
+	if err := d.hooks.call(ctx, hookChunkBeforeCommit, strconv.Itoa(st.chunk)); err != nil {
+		return err
 	}
 	if err := d.hooks.call(ctx, hookSwitchBeforeCommit, org.String()); err != nil {
 		return err
 	}
 	st.done, st.switched = true, true
-	c.chunked = c.chunked || chunked
 	return nil
 }
 
-// placeOpen places the open copies rows (in alert-key order) under comp (§4.1 (a0), (a)) with the
-// rules' current heads, or a chunked cut's snapshot, and records their routes; it returns the
-// number of alert keys placed.
-func (d *Dispatcher) placeOpen(ctx context.Context, tx *store.OrgTx, comp *policy.Compiled, c *cut, rows []store.EpisodeRow, chunked bool,
-	pl *incidentPlacer, enabled, now time.Time, token int64) (int, error) {
+// planRows plans the open copies rows (in alert-key order) under comp (§4.1 (a0), (a)) with the
+// rules' heads as tx reads them: per copy, kept (with P's route ids), added (with its group, its
+// first deadline and, at an incident node, its incident or its rule fallback from pl), dropped, or
+// ended (a deleted rule's). Nothing is written.
+func (d *Dispatcher) planRows(ctx context.Context, tx *store.OrgTx, comp *policy.Compiled, c *cut, rows []store.EpisodeRow, pl *incidentPlacer,
+	enabled time.Time) ([]store.PlanRow, error) {
 	var order []openEpisode
 	ruleSet := map[uuid.UUID]bool{}
-	keys := 0
-	for i, r := range rows {
+	for _, r := range rows {
 		ruleSet[r.Rule] = true
-		if i == 0 || rows[i-1].Key != r.Key {
-			keys++
-		}
 		n := len(order)
 		if n > 0 && order[n-1].rows[0].Key == r.Key && order[n-1].rows[0].Start.Equal(r.Start) {
 			order[n-1].rows = append(order[n-1].rows, r)
@@ -320,45 +492,28 @@ func (d *Dispatcher) placeOpen(ctx context.Context, tx *store.OrgTx, comp *polic
 		}
 		order = append(order, openEpisode{rows: []store.EpisodeRow{r}})
 	}
-	ids := sortedUUIDs(ruleSet)
-	var heads map[uuid.UUID]store.RoutingRuleHead
-	var err error
-	if chunked {
-		heads, err = tx.CutRuleHeads(ctx, ids)
-	} else {
-		heads, err = tx.RuleHeads(ctx, ids)
-	}
+	heads, err := tx.RuleHeads(ctx, sortedUUIDs(ruleSet))
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	var upserts, drops, ended []store.EpisodeRow
-	var placedAt []store.RuleRoute
-	type placed struct {
-		g    groupPlacement
-		next time.Time
-	}
-	groupsAdded := map[[32]byte]placed{}
+	var plan []store.PlanRow
 	for _, oe := range order {
 		first := oe.rows[0]
 		h, found := heads[first.Rule]
 		if found && h.DeletedAt != nil { // (a0)
 			end := maxTime(first.Start, h.DeletedAt.UTC())
 			for _, r := range oe.rows {
-				r.End = &end
-				upserts = append(upserts, r)
-				ended = append(ended, r)
+				plan = append(plan, store.PlanRow{Key: r.Key, Start: r.Start, Group: r.GroupHash, Op: "end", EndsAt: &end})
 			}
 			continue
 		}
 		e, err := episodeFromRow(first)
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 		cur := make([]Copy, 0, len(oe.rows))
-		byGroup := map[[32]byte]store.EpisodeRow{}
 		for _, r := range oe.rows {
 			cur = append(cur, Copy{Group: r.GroupHash, Ref: r.Ref, RouteIDs: r.RouteIDs})
-			byGroup[r.GroupHash] = r
 		}
 		to, groups := placeCopies(comp, infoOf(first.Rule, h), e, placeholderKeyer)
 		keep, add, drop := Place(cur, to)
@@ -366,54 +521,128 @@ func (d *Dispatcher) placeOpen(ctx context.Context, tx *store.OrgTx, comp *polic
 			// The copies added at an incident node join their incident's group (kept ones stay
 			// where they are, ADR-0077 §3).
 			if add, groups, err = pl.resolve(add, groups, first.Rule, h.UID, e); err != nil {
-				return 0, err
+				return nil, err
 			}
 		}
 		for _, k := range keep {
-			for _, id := range k.RouteIDs {
-				placedAt = append(placedAt, store.RuleRoute{Rule: first.Rule, Route: id})
-			}
-			if r := byGroup[k.Group]; !slices.Equal(r.RouteIDs, k.RouteIDs) {
-				r.RouteIDs = k.RouteIDs
-				upserts = append(upserts, r)
-			}
+			plan = append(plan, store.PlanRow{Key: first.Key, Start: first.Start, Group: k.Group, Op: "keep", RouteIDs: k.RouteIDs})
 		}
 		for _, a := range add {
-			for _, id := range a.RouteIDs {
-				placedAt = append(placedAt, store.RuleRoute{Rule: first.Rule, Route: id})
-			}
-			r := first
-			r.GroupHash, r.RouteIDs = a.Group, a.RouteIDs
-			upserts = append(upserts, r)
 			g := groups[a.Group]
 			next := maxTime(maxTime(e.Origin, c.b).Add(g.wait), enabled)
-			if p, ok := groupsAdded[a.Group]; !ok || next.Before(p.next) {
-				groupsAdded[a.Group] = placed{g: g, next: next}
-			}
+			plan = append(plan, store.PlanRow{Key: first.Key, Start: first.Start, Group: a.Group, Op: "add", RouteIDs: a.RouteIDs, GroupKey: g.key,
+				Ref: g.ref, GroupLabels: g.labels, NextFlushAt: &next, Incident: g.incidentID, Fallback: g.incident && g.fallback})
 		}
 		for _, x := range drop {
-			r := byGroup[x.Group]
-			drops = append(drops, r)
+			plan = append(plan, store.PlanRow{Key: first.Key, Start: first.Start, Group: x.Group, Op: "drop"})
+		}
+	}
+	return plan, nil
+}
+
+// applyPlan applies plan rows to the open copies rows of their alert keys: the ended copies end
+// (with their sources), the kept ones take their route ids, the added ones join their groups
+// (created or lowered to their first deadline, the incident routes and rule fallbacks recorded as
+// planned), the dropped ones are withdrawn; every kept or added copy's routes are recorded.
+func (d *Dispatcher) applyPlan(ctx context.Context, tx *store.OrgTx, plan []store.PlanRow, rows []store.EpisodeRow, now time.Time, token int64) error {
+	type copyKey struct {
+		key   [24]byte
+		start int64
+		group [32]byte
+	}
+	type epKey struct {
+		key   [24]byte
+		start int64
+	}
+	byCopy := make(map[copyKey]store.EpisodeRow, len(rows))
+	byEpisode := make(map[epKey]store.EpisodeRow, len(rows))
+	for _, r := range rows {
+		byCopy[copyKey{r.Key, r.Start.UnixNano(), r.GroupHash}] = r
+		if _, ok := byEpisode[epKey{r.Key, r.Start.UnixNano()}]; !ok {
+			byEpisode[epKey{r.Key, r.Start.UnixNano()}] = r
+		}
+	}
+	var upserts, drops, ended []store.EpisodeRow
+	var placedAt []store.RuleRoute
+	groups := map[[32]byte]store.PlacedGroup{}
+	for _, p := range plan {
+		r, ok := byCopy[copyKey{p.Key, p.Start.UnixNano(), p.Group}]
+		rule := ruleOf(p.Key)
+		switch p.Op {
+		case "end":
+			if !ok {
+				continue
+			}
+			end := *p.EndsAt
+			r.End = &end
+			upserts, ended = append(upserts, r), append(ended, r)
+		case "keep":
+			if !ok {
+				continue
+			}
+			for _, id := range p.RouteIDs {
+				placedAt = append(placedAt, store.RuleRoute{Rule: rule, Route: id})
+			}
+			if !slices.Equal(r.RouteIDs, p.RouteIDs) {
+				r.RouteIDs = p.RouteIDs
+				upserts = append(upserts, r)
+			}
+		case "drop":
+			if ok {
+				drops = append(drops, r)
+			}
+		case "add":
+			base, ok := byEpisode[epKey{p.Key, p.Start.UnixNano()}]
+			if !ok {
+				continue
+			}
+			for _, id := range p.RouteIDs {
+				placedAt = append(placedAt, store.RuleRoute{Rule: rule, Route: id})
+			}
+			base.GroupHash, base.RouteIDs = p.Group, p.RouteIDs
+			upserts = append(upserts, base)
+			route := ""
+			if len(p.RouteIDs) > 0 {
+				route = p.RouteIDs[0]
+			}
+			if g, ok := groups[p.Group]; !ok || p.NextFlushAt.Before(g.NextFlushAt) {
+				groups[p.Group] = store.PlacedGroup{Hash: p.Group, RouteID: route, GroupKey: p.GroupKey, Ref: p.Ref, GroupLabels: p.GroupLabels,
+					NextFlushAt: *p.NextFlushAt, CreatedAt: now, Fencing: token}
+			}
+			var hash [8]byte
+			copy(hash[:], p.Key[16:])
+			switch {
+			case p.Incident != nil:
+				if err := tx.InsertIncidentRoute(ctx, *p.Incident, p.Ref, p.GroupKey, now, token); err != nil {
+					return err
+				}
+			case p.Fallback:
+				fb := store.RouteFallback{Rule: rule, LabelsHash: hash, Start: p.Start, GroupKey: p.GroupKey}
+				if err := tx.InsertRouteFallback(ctx, fb, p.Ref, now); err != nil {
+					return err
+				}
+				d.m.incFallback.WithLabelValues(fallbackNoIncident).Inc()
+			}
 		}
 	}
 	if err := tx.DeleteCopies(ctx, drops); err != nil {
-		return 0, err
+		return err
 	}
 	if err := tx.UpsertEpisodes(ctx, upserts); err != nil {
-		return 0, err
+		return err
 	}
 	if err := closeSources(ctx, tx, ended); err != nil {
-		return 0, err
+		return err
 	}
-	for h, p := range groupsAdded {
-		err := tx.PlaceGroup(ctx, store.PlacedGroup{Hash: h, RouteID: p.g.route, GroupKey: p.g.key, Ref: p.g.ref, GroupLabels: p.g.labels,
-			NextFlushAt: p.next, CreatedAt: now, Fencing: token})
-		if err != nil {
-			return 0, err
+	hashes := make([][32]byte, 0, len(groups))
+	for h := range groups {
+		hashes = append(hashes, h)
+	}
+	slices.SortFunc(hashes, func(a, b [32]byte) int { return bytes.Compare(a[:], b[:]) })
+	for _, h := range hashes {
+		if err := tx.PlaceGroup(ctx, groups[h]); err != nil {
+			return err
 		}
 	}
-	if err := tx.UpsertRuleRoutes(ctx, placedAt, now); err != nil {
-		return 0, err
-	}
-	return keys, nil
+	return tx.UpsertRuleRoutes(ctx, placedAt, now)
 }

@@ -72,7 +72,9 @@ type UsedByRefusal struct {
 	UsedBy UsedBy
 }
 
-func (e *UsedByRefusal) Error() string { return "policy: the contact point delete was refused: " + e.Reason }
+func (e *UsedByRefusal) Error() string {
+	return "policy: the contact point delete was refused: " + e.Reason
+}
 
 // UsedVersion is a version used-by reads: the routed version, and the head when it differs.
 type UsedVersion struct {

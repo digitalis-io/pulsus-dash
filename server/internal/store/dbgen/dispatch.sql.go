@@ -983,7 +983,7 @@ func (q *Queries) LockNotifyGroup(ctx context.Context, arg LockNotifyGroupParams
 }
 
 const markDispatcher = `-- name: MarkDispatcher :exec
-SELECT set_config('pulsus.dispatcher', '3', true)
+SELECT set_config('pulsus.dispatcher', '3', true), set_config('pulsus.dispatch_writer', 'sources_v1', true)
 `
 
 // MarkDispatcher marks the transaction as this release's dispatcher: the guard trigger lets its

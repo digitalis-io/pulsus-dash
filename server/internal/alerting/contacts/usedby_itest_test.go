@@ -42,7 +42,9 @@ func (a scopedAuthz) RuleAllowed(_ context.Context, _ *core.RequestCtx, _ core.P
 	return false, nil
 }
 
-func (scopedAuthz) TeamRulesWritable(context.Context, *core.RequestCtx, string) (bool, error) { return false, nil }
+func (scopedAuthz) TeamRulesWritable(context.Context, *core.RequestCtx, string) (bool, error) {
+	return false, nil
+}
 
 func (scopedAuthz) BoardAllowed(context.Context, *core.RequestCtx, core.Permission, string) (bool, error) {
 	return true, nil

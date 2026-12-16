@@ -29,6 +29,23 @@ const (
 // hbDefaults are a heartbeat point's delivery defaults (T16-014): 5 retries.
 const hbDefaultAttempts = 6
 
+// frozenHeartbeat schedules the heartbeat of an organisation whose ingest a chunked cut freezes
+// (#635 A1-4): its pending ticks are routed and consumed, nothing else is.
+func (d *Dispatcher) frozenHeartbeat(ctx context.Context, tx *store.OrgTx, org core.OrgID, now time.Time, token int64) error {
+	evs, err := tx.PendingHeartbeats(ctx, ingestBatch)
+	if err != nil || len(evs) == 0 {
+		return err
+	}
+	if err := d.heartbeat(ctx, tx, org, evs, token); err != nil {
+		return err
+	}
+	ids := make([]int64, 0, len(evs))
+	for _, e := range evs {
+		ids = append(ids, e.ID)
+	}
+	return tx.ConsumeEvents(ctx, ids, now)
+}
+
 // heartbeat runs the schedule step for evs, the batch the ingest is about to consume.
 func (d *Dispatcher) heartbeat(ctx context.Context, tx *store.OrgTx, org core.OrgID, evs []store.DispatchEvent, token int64) error {
 	var tick time.Time
