@@ -71,7 +71,8 @@ func (m *Metrics) observe(tick, started time.Time, missed *core.MissedRange) {
 	}
 }
 
-// heartbeatTick counts one heartbeat tick's outcome.
+// heartbeatTick counts one heartbeat tick's outcome. It never blocks (a Prometheus counter's atomic
+// add, no callback): the heartbeat writer calls it from its write goroutines (#737).
 func (m *Metrics) heartbeatTick(outcome string) {
 	if m == nil {
 		return

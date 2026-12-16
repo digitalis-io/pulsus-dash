@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -25,8 +26,20 @@ import (
 // and the rule state, and OnCommit keeps running on the pass goroutine only, as every other commit
 // does; a lock over the rule state would instead have to be taken by every pass step.
 
-// heartbeatMinParallel: the writer runs max(Workers, heartbeatMinParallel) writes at once.
-const heartbeatMinParallel = 4
+const (
+	// heartbeatMinParallel: the writer runs max(Workers, heartbeatMinParallel) writes at once.
+	heartbeatMinParallel = 4
+	// heartbeatLogBuffer: the failure logs waiting for the term's logger goroutine; past it a log
+	// is dropped (hbWriter.logDropped), never waited for (#737 code review r5 #1).
+	heartbeatLogBuffer = 64
+)
+
+// hbLog is one heartbeat write failure to log.
+type hbLog struct {
+	org  core.OrgID
+	tick time.Time
+	err  error
+}
 
 // hbOrg is one heartbeat rule's (organisation's) state in the writer, for one generation of the
 // rule: a rule that leaves the snapshot loses it, and one that comes back starts afresh.
@@ -60,6 +73,10 @@ type hbWriter struct {
 	token int64
 	limit int
 	wake  chan struct{}
+	// logs feeds the term's one logger goroutine; logDropped counts the failure logs dropped
+	// because its buffer was full (a stalled log handler).
+	logs       chan hbLog
+	logDropped atomic.Int64
 
 	// mu guards the fields below. Its critical sections are in-memory bookkeeping only: no log,
 	// metric, write or other call that may block runs under it (#737 code review r4 #1).
@@ -76,9 +93,36 @@ type hbWriter struct {
 // bounded to 2 s); nothing waits for them.
 func (e *Evaluator) newHBWriter(t *term, w writer) *hbWriter {
 	h := &hbWriter{e: e, ctx: t.ctx, w: w, token: t.fence.Token, limit: max(e.o.Workers, heartbeatMinParallel),
-		wake: make(chan struct{}, 1), orgs: map[uuid.UUID]*hbOrg{}, busy: map[uuid.UUID]bool{}}
+		wake: make(chan struct{}, 1), orgs: map[uuid.UUID]*hbOrg{}, busy: map[uuid.UUID]bool{},
+		logs: make(chan hbLog, heartbeatLogBuffer)}
 	go h.run()
+	e.hbLoggers.Add(1)
+	go h.logger()
 	return h
+}
+
+// logger logs the term's heartbeat write failures until the term ends. Only it calls the log
+// handler for them: a stalled handler holds this one goroutine per term, never a write, the
+// writer's wake-up or a retry.
+func (h *hbWriter) logger() {
+	defer h.e.hbLoggers.Add(-1)
+	for {
+		select {
+		case <-h.ctx.Done():
+			return
+		case l := <-h.logs:
+			h.e.log.Warn("alerting_heartbeat_commit_failed", "org", l.org.String(), "tick", l.tick.UnixMilli(), "error", l.err.Error())
+		}
+	}
+}
+
+// logFailure hands a failure to the logger without blocking; a full buffer drops it.
+func (h *hbWriter) logFailure(l hbLog) {
+	select {
+	case h.logs <- l:
+	default:
+		h.logDropped.Add(1)
+	}
 }
 
 // hand hands a heartbeat rule's due tick, of generation gen, to the writer without blocking: a
@@ -262,6 +306,9 @@ func (h *hbWriter) write(o *hbOrg, r *Rule, gen uint64, tick time.Time) {
 		}
 	}
 	h.mu.Unlock()
+	// The writer first, so the retry and the next writes never wait for an observer. The metric
+	// is a Prometheus counter (an atomic add, never blocking); the log goes to the logger.
+	h.signal()
 	switch {
 	case err == nil:
 		h.e.o.Metrics.heartbeatTick("committed")
@@ -269,9 +316,8 @@ func (h *hbWriter) write(o *hbOrg, r *Rule, gen uint64, tick time.Time) {
 		h.e.o.Metrics.heartbeatTick("fenced")
 	default:
 		h.e.o.Metrics.heartbeatTick("failed")
-		h.e.log.Warn("alerting_heartbeat_commit_failed", "org", r.Org.String(), "tick", tick.UnixMilli(), "error", err.Error())
+		h.logFailure(hbLog{org: r.Org, tick: tick, err: err})
 	}
-	h.signal()
 }
 
 // take returns and clears the outcomes recorded so far, without waiting for any write.
