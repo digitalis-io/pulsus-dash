@@ -455,4 +455,74 @@ describe('unit:log-stream-dedupe', () => {
       expect(rowOf(80)?.querySelector('[data-log-dupes]')?.textContent).toBe('×2');
     });
   });
+
+  /** The derived list's row at its scroll top: its ordinal. */
+  const derivedTop = (): number | undefined => {
+    const top = derivedScroller()?.scrollTop;
+    const r = derivedRows().find((x) => translateY(x) === top);
+    return r === undefined ? undefined : Number(r.dataset['ord']);
+  };
+  /** The unfiltered list's top row (the minimap's box: shown row = ordinal here). */
+  const plainTop = (): number =>
+    Number(document.querySelector<HTMLElement>('[data-log-minimap-box]')?.dataset['top']);
+
+  it('DS15 dedupe on, scroll, filter, dedupe Off, clear: the unfiltered list is back at the saved row', async () => {
+    const r = await mount({ dedupe: 'exact' }, { ...K_ROWS, n: 200 });
+    await waitFor(() => {
+      expect(derivedRows().length).toBeGreaterThan(0);
+    });
+    await scrollDerived(40 * ROW);
+    await waitFor(() => {
+      expect(derivedTop()).toBeDefined();
+    });
+    const saved = derivedTop() ?? -1;
+    expect(saved).toBeGreaterThan(40);
+    fireEvent.change(searchbox(), { target: { value: '12ms' } });
+    await waitFor(() => {
+      expect(document.querySelector('[data-log-filtered]')).not.toBeNull();
+    });
+    r.rerenderWith({ dedupe: 'off' });
+    await waitFor(() => {
+      expect(derivedRows().length).toBeGreaterThan(1);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filter' }));
+    await waitFor(() => {
+      expect(derived()).toBeNull();
+    });
+    await waitFor(() => {
+      expect(plainTop()).toBe(saved);
+    });
+  });
+
+  it('DS16 dedupe Off, scroll, filter, dedupe on, clear: the deduplicated list shows the group holding the saved row', async () => {
+    const r = await mount({}, { ...K_ROWS, n: 200 });
+    const main = document.querySelector<HTMLElement>('[data-log-scroller=""]');
+    await act(async () => {
+      if (main === null) throw new Error('no list');
+      main.scrollTop = 40 * ROW;
+      fireEvent.scroll(main);
+      await new Promise((x) => setTimeout(x, 0));
+    });
+    await waitFor(() => {
+      expect(plainTop()).toBe(40);
+    });
+    fireEvent.change(searchbox(), { target: { value: '12ms' } });
+    await waitFor(() => {
+      expect(document.querySelector('[data-log-filtered]')).not.toBeNull();
+    });
+    r.rerenderWith({ dedupe: 'exact' });
+    await waitFor(() => {
+      expect(derivedRows().length).toBeGreaterThan(0);
+    });
+    fireEvent.keyDown(searchbox(), { key: 'Escape' });
+    expect(searchbox().value).toBe('');
+    // Ordinal 40 folds into the group 38–41 (12ms lines of two cycles).
+    await waitFor(() => {
+      expect(document.querySelector('[data-log-filtered]')).toBeNull();
+    });
+    await waitFor(() => {
+      expect(derivedTop()).toBe(38);
+    });
+    expect(rowOf(38)?.querySelector('[data-log-dupes]')?.textContent).toBe('×4');
+  });
 });
