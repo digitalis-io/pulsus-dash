@@ -5,12 +5,14 @@
  * exposes `window.__logStreamBench` (this module only). The harness pages of `golden:log-stream`:
  * `?page=log-minimap` (T26 §10): 10 000 lines with banded errors, scrolled half-way; the config's
  * `page: 'log-json'` (#369): JSON, logfmt and plain lines in turn, and with `prettify` (#370) the
- * JSON lines printed; `page: 'log-dedupe'` (#372): runs of equal lines, with `dedupe` folded.
+ * JSON lines printed; `page: 'log-dedupe'` (#372): runs of equal lines, with `dedupe` folded;
+ * with `filter` and `context` (#729) it starts filtered with Context lines (`log-context`).
  */
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useLocation } from 'react-router';
 import { LOG_LEVELS } from '../data/logFrame';
 import { t } from '../i18n/t';
+import type { ContextLines } from '../logs/context';
 import type { DedupeMode } from '../logs/dedupe';
 import { MAX_ENTRIES } from '../logs/logBuffer';
 import { LogPager, PAGE_LIMIT, type EndStatus } from '../logs/logPager';
@@ -48,6 +50,10 @@ interface LogStreamBenchConfig {
   /** `log-json` (#369): JSON, logfmt and plain lines in turn (`jsonLine`) in place of the padded
    *  synth lines; `log-dedupe` (#372): runs of equal lines (`dedupeLine`); else the bench's lines. */
   readonly page?: 'log-json' | 'log-dedupe';
+  /** Filter lines text at first (#729, `golden:log-stream log-context`); default none. */
+  readonly filter?: string;
+  /** Context lines at first, with `filter` (#729); default None. */
+  readonly context?: ContextLines;
 }
 
 type Counts = Record<ResliceCause, number>;
@@ -314,6 +320,9 @@ export function LogStreamBenchPage(): JSX.Element {
           onPrettifyChange={setPrettify}
           dedupe={dedupe}
           onDedupeChange={setDedupe}
+          {...(config.filter === undefined
+            ? {}
+            : { initialFilter: { text: config.filter, context: config.context ?? 0 } })}
           onDirectionChange={setDirection}
           onRerun={() => {
             setRunId((n) => n + 1);
