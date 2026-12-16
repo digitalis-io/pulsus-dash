@@ -39,6 +39,10 @@ export interface BenchConfig {
   /** `log-json` (#369): JSON, logfmt and plain lines in turn; `log-dedupe` (#372): runs of equal
    *  and similar lines. */
   readonly page?: 'log-json' | 'log-dedupe';
+  /** Filter lines text at first (#729); default none. */
+  readonly filter?: string;
+  /** Context lines at first, with `filter` (#729); default None. */
+  readonly context?: 0 | 2 | 5 | 10;
 }
 
 export const MAX_ENTRIES = 1_000_000;

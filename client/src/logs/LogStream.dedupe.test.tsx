@@ -529,4 +529,31 @@ describe('unit:log-stream-dedupe', () => {
     });
     expect(rowOf(38)?.querySelector('[data-log-dupes]')?.textContent).toBe('×4');
   });
+
+  it('DS17 initialFilter 12ms with Context 2: the list starts filtered with its context (#729)', async () => {
+    await mount({ onDedupeChange: vi.fn(), initialFilter: { text: '12ms', context: 2 } });
+    await waitFor(() => {
+      expect(ordsOf(derivedRows())).toEqual([0, 1, 2, 3, 6, 7, 8, 9]);
+    });
+    expect(searchbox().value).toBe('12ms');
+    expect(ordsOf(derivedRows().filter((r) => r.hasAttribute('data-log-gap')))).toEqual([6]);
+    const two = (await contextItems()).find((i) => i.textContent.startsWith('2'));
+    expect(two).toHaveAttribute('aria-checked', 'true');
+    // Still the list's own state: clearing the filter returns Context to None.
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    fireEvent.change(searchbox(), { target: { value: '' } });
+    await waitFor(() => {
+      expect(derived()).toBeNull();
+    });
+    const none = (await contextItems()).find((i) => i.textContent.startsWith('None'));
+    expect(none).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('DS18 initialFilter without text keeps Context None and the unfiltered list (#729)', async () => {
+    await mount({ onDedupeChange: vi.fn(), initialFilter: { text: '', context: 5 } });
+    expect(derived()).toBeNull();
+    expect(searchbox().value).toBe('');
+    const none = (await contextItems()).find((i) => i.textContent.startsWith('None'));
+    expect(none).toHaveAttribute('aria-checked', 'true');
+  });
 });

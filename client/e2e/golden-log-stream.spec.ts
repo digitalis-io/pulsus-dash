@@ -5,7 +5,9 @@
  * T05-005), like `golden-gallery.spec.ts`. #368 adds the page `log-minimap` (errors banded, the
  * box mid-way); #370 the page `log-json` with Prettify JSON on (`log-json-pretty`: printed JSON
  * rows between logfmt and plain rows, one of them open); #372 the page `log-dedupe` (runs of equal
- * lines folded under Exact, with their ×n badges); later pages join this spec.
+ * lines folded under Exact, with their ×n badges); #729 the page `log-dedupe` filtered with
+ * Context lines (`log-context`: hits with their accent bar, muted context rows and a 29 px gap row
+ * with its hairline rule); later pages join this spec.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { waitReady } from './helpers.ts';
@@ -150,6 +152,55 @@ test.describe('golden:log-stream (log-dedupe)', () => {
         () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
       );
       await expect(derived).toHaveScreenshot(`log-dedupe-${theme}.png`, {
+        animations: 'disabled',
+      });
+    }
+  });
+});
+
+test.describe('golden:log-stream (log-context)', () => {
+  test.use({ viewport: { width: 1100, height: 560 } });
+
+  // #729 (T26-023, T26-024): Filter lines `declined` with Context 2 on the dedupe page's 26-entry
+  // cycle: the hits 4–5 and 30–31 with two rows each side, runs 2–7 and 28–33, the second after a
+  // gap of 20 rows.
+  test('golden:log-stream log-context', async ({ page }) => {
+    test.setTimeout(90_000);
+    await openBench(page, {
+      page: 'log-dedupe',
+      total: 400,
+      prefillTo: 400,
+      latencyMs: 0,
+      filter: 'declined',
+      context: 2,
+    });
+    const derived = page.locator('[data-log-derived]');
+    const rows = derived.locator('[data-log-row]');
+    const ords = (sel: string) =>
+      derived.locator(sel).evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-ord'))));
+    await expect
+      .poll(() => ords('[data-log-row]').then((o) => o.slice(0, 12)))
+      .toEqual([2, 3, 4, 5, 6, 7, 28, 29, 30, 31, 32, 33]);
+    expect((await ords('[data-log-row][data-log-hit]')).slice(0, 4)).toEqual([4, 5, 30, 31]);
+    expect((await ords('[data-log-row][data-log-gap]')).slice(0, 1)).toEqual([28]);
+    const row = (o: number) => derived.locator(`[data-log-row][data-ord="${String(o)}"]`);
+    await expect(row(28)).toContainText('20 lines skipped');
+    expect(await row(28).evaluate((e) => e.getBoundingClientRect().height)).toBe(29);
+    expect(await row(3).getAttribute('data-log-context')).toBe('');
+    await expect(rows.first()).toBeVisible();
+    await page.mouse.move(0, 0);
+    for (const theme of ['dark', 'light', 'forced'] as const) {
+      if (theme === 'forced') await page.emulateMedia({ forcedColors: 'active' });
+      else {
+        await page.emulateMedia({ forcedColors: 'none' });
+        await page.evaluate((t) => {
+          document.documentElement.dataset['theme'] = t;
+        }, theme);
+      }
+      await page.evaluate(
+        () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+      );
+      await expect(derived).toHaveScreenshot(`log-context-${theme}.png`, {
         animations: 'disabled',
       });
     }

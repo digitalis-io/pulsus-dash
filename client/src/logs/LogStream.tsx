@@ -103,6 +103,12 @@ export interface LogStreamHandle {
 /** Why a re-slice wrote `scrollTop` (B.4): `edge`, `extent` and `hard` are §4.5's triggers. */
 export type ResliceCause = 'edge' | 'extent' | 'hard' | 'wrap' | 'scrollTo';
 
+/** `LogStreamProps.initialFilter`: Filter lines text and its Context lines (T26-023). */
+export interface InitialFilter {
+  readonly text: string;
+  readonly context?: ContextLines;
+}
+
 export interface LogStreamProps {
   readonly pager: LogPager;
   /** The list's accessible name. */
@@ -125,6 +131,9 @@ export interface LogStreamProps {
   readonly dedupe?: DedupeMode;
   /** The Display menu's Dedupe section (T26-025); absent: no Dedupe section. */
   readonly onDedupeChange?: (m: DedupeMode) => void;
+  /** The Filter lines text and Context lines the list starts with (the log harness's golden page,
+   *  #729); default none. Both stay the list's own state afterwards; Context needs text. */
+  readonly initialFilter?: InitialFilter;
   /** The order control shows `pager.input.direction`. */
   readonly onDirectionChange: (d: 'backward' | 'forward') => void;
   /** Drift's "Run again": the caller makes a new pager. */
