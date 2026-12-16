@@ -67,6 +67,40 @@ async function outerScrollTop(el: Locator): Promise<number> {
   });
 }
 
+/** Sets the nearest scrolling ancestor's (or the document's) scrollTop to its range less `room`;
+ *  returns the range. */
+async function outerScrollToEnd(el: Locator, room: number): Promise<number> {
+  return el.evaluate((e, r) => {
+    let s: Element | null = document.scrollingElement;
+    for (let p = e.parentElement; p !== null; p = p.parentElement) {
+      const o = getComputedStyle(p).overflowY;
+      if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight + 1) {
+        if (!p.hasAttribute('data-log-scroller')) {
+          s = p;
+          break;
+        }
+      }
+    }
+    if (s === null) return 0;
+    const max = s.scrollHeight - s.clientHeight;
+    s.scrollTop = Math.max(0, max - r);
+    return max;
+  }, room);
+}
+
+/** Wheels `dy` with the mouse over the part of `el` inside `within` and the window. */
+async function wheelInside(page: Page, el: Locator, within: Locator, dy: number): Promise<void> {
+  const a = await el.boundingBox();
+  const b = await within.boundingBox();
+  const vh = page.viewportSize()?.height ?? 900;
+  if (a === null || b === null) throw new Error('no box');
+  const top = Math.max(a.y, b.y, 0);
+  const bottom = Math.min(a.y + a.height, b.y + b.height, vh);
+  expect(bottom - top, 'a visible part to wheel over').toBeGreaterThan(8);
+  await page.mouse.move(a.x + Math.min(400, a.width / 2), (top + bottom) / 2);
+  await page.mouse.wheel(0, dy);
+}
+
 /** Wheels `dy` with the mouse over `el` (at its left edge plus `dx`). */
 async function wheelOver(page: Page, el: Locator, dy: number, dx = 40): Promise<void> {
   const box = await el.boundingBox();
@@ -229,8 +263,10 @@ test.describe('e2e:log-fling', () => {
     await page.keyboard.press('End');
     await page.waitForTimeout(400);
     const at = await list.evaluate((e) => [e.dataset['logIndex'], e.dataset['logOffset']]);
+    // The board 100 px short of its end, so it has room to scroll down.
+    expect(await outerScrollToEnd(list, 100)).toBeGreaterThan(0);
     const board = await outerScrollTop(list);
-    await wheelOver(page, panel.locator('[data-log-row]').last(), 300);
+    await wheelInside(page, list, list, 300);
     await expect.poll(() => outerScrollTop(list)).toBeGreaterThan(board);
     expect(await list.evaluate((e) => [e.dataset['logIndex'], e.dataset['logOffset']])).toEqual(at);
 
@@ -241,13 +277,16 @@ test.describe('e2e:log-fling', () => {
     await page.keyboard.press('End');
     await atRest(page);
     await page.waitForTimeout(400);
-    const line = page.locator('[data-log-row] [data-log-line][data-log-nested]').last();
+    const p = await position(page);
+    // The line of the row at the top, scrolled to its bottom.
+    const line = page.locator(
+      `[data-log-row][data-index="${String(p?.index ?? -1)}"] [data-log-line][data-log-nested]`,
+    );
     await line.evaluate((e) => {
       e.scrollTop = e.scrollHeight;
     });
     const pageTop = await outerScrollTop(scroller);
-    const p = await position(page);
-    await wheelOver(page, line, 300, 400);
+    await wheelInside(page, line, scroller, 300);
     await expect.poll(() => outerScrollTop(scroller)).toBeGreaterThan(pageTop);
     expect(await position(page)).toEqual(p);
   });

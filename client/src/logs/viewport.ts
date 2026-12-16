@@ -37,6 +37,9 @@ export const MOMENTUM_WINDOW_MS = 100;
 
 const ZERO: ScrollPos = { index: 0, offset: 0 };
 
+/** Float residue of summed glide steps (1e−14 px) is no offset. */
+const snap = (x: number): number => (Math.abs(x - Math.round(x)) < 1e-6 ? Math.round(x) : x);
+
 const before = (a: ScrollPos, b: ScrollPos): boolean =>
   a.index < b.index || (a.index === b.index && a.offset < b.offset);
 
@@ -71,7 +74,7 @@ export function movePos(
   const u = h.uniformPx;
   if (u !== undefined && u > 0) {
     const at = p.index * u + p.offset;
-    const to = Math.min(Math.max(at + dy, 0), end.index * u + end.offset);
+    const to = snap(Math.min(Math.max(at + dy, 0), end.index * u + end.offset));
     const index = Math.min(Math.floor(to / u), h.length);
     return { pos: { index, offset: to - index * u }, moved: to - at };
   }
@@ -115,7 +118,7 @@ export function movePos(
       offset = h.heightAt(index);
     }
   }
-  return { pos: { index, offset }, moved };
+  return { pos: { index, offset: snap(offset) }, moved };
 }
 
 /** px from `a` down to `b` (b at or after a), walking the rows between. */
