@@ -48,7 +48,7 @@ func (s *bindingSet) set(bs []core.TenantBinding) {
 func manyBindings(n int) []core.TenantBinding {
 	out := make([]core.TenantBinding, n)
 	for i := range out {
-		out[i] = probeBinding(testOrg, i, "http://pulsusdb.invalid")
+		out[i] = probeBinding(testOrg, i, "http://localhost:9")
 	}
 	return out
 }
