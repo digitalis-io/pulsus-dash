@@ -62,7 +62,7 @@ func expectedFirings(org core.OrgID, rule uuid.UUID, n, series int, s0, e int64)
 			b = append(b, org[:]...)
 			b = append(b, rule[:]...)
 			b = append(b, lh[:]...)
-			b = append(b, byte(len(from)))
+			b = append(b, byte(len(from))) //nolint:gosec // state names are under 16 bytes
 			b = append(b, from...)
 			b = append(b, byte(len("firing")))
 			b = append(b, "firing"...)

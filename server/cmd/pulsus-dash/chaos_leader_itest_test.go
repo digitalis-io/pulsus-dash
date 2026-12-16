@@ -3,7 +3,6 @@
 package main
 
 import (
-	"context"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -19,7 +18,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -360,21 +358,11 @@ func (c *capped) done() {
 	}
 }
 
-func chaosConn(t *testing.T, dsn string) *pgx.Conn {
-	t.Helper()
-	conn, err := pgx.Connect(context.Background(), dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close(context.Background()) })
-	return conn
-}
-
 // outboxRow is one alert_events row.
 type outboxRow struct {
 	kind       string
 	rule       uuid.UUID
-	lh         []byte
+	lh         string // hex
 	ruleID     string
 	labels     map[string]string
 	from, to   string
@@ -386,19 +374,13 @@ type outboxRow struct {
 // checked, and no other firing at or before the rule's end tick.
 func checkChaosOutbox(t *testing.T, dsn string, expected map[[32]byte]chaosFiring, offs map[uuid.UUID]int64, endMs func(uuid.UUID) int64) {
 	t.Helper()
-	conn := chaosConn(t, dsn)
-	rows, err := conn.Query(context.Background(), "SELECT idem_key, kind, rule_id, labels_hash, body FROM alert_events")
+	rows, err := storetest.OpenSession(t, dsn).Rows(`SELECT encode(idem_key, 'hex'), kind, coalesce(rule_id::text, ''),
+		coalesce(encode(labels_hash, 'hex'), ''), body::text FROM alert_events`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	byKey := map[[32]byte][]outboxRow{}
-	for rows.Next() {
-		var key, lh, body []byte
-		var kind string
-		var rule *uuid.UUID
-		if err := rows.Scan(&key, &kind, &rule, &lh, &body); err != nil {
-			t.Fatal(err)
-		}
+	for _, r := range rows {
 		var b struct {
 			RuleID string            `json:"ruleId"`
 			Labels map[string]string `json:"labels"`
@@ -406,22 +388,22 @@ func checkChaosOutbox(t *testing.T, dsn string, expected map[[32]byte]chaosFirin
 			To     string            `json:"to"`
 			T      string            `json:"t"`
 		}
-		_ = json.Unmarshal(body, &b)
-		o := outboxRow{kind: kind, lh: lh, ruleID: b.RuleID, labels: b.Labels, from: b.From, to: b.To}
-		if rule != nil {
-			o.rule = *rule
+		_ = json.Unmarshal([]byte(r[4]), &b)
+		o := outboxRow{kind: r[1], lh: r[3], ruleID: b.RuleID, labels: b.Labels, from: b.From, to: b.To}
+		if id, err := uuid.Parse(r[2]); err == nil {
+			o.rule = id
 		}
 		if at, err := time.Parse(time.RFC3339, b.T); err == nil {
 			o.tickMs, o.tickParsed = at.UnixMilli(), true
 		}
 		var k [32]byte
-		copy(k[:], key)
+		if kb, err := hex.DecodeString(r[0]); err != nil || len(kb) != 32 {
+			t.Fatalf("idem_key %q", r[0])
+		} else {
+			copy(k[:], kb)
+		}
 		byKey[k] = append(byKey[k], o)
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	rows.Close()
 	ce := &capped{t: t, what: "(c) outbox"}
 	for key, f := range expected {
 		rs := byKey[key]
@@ -430,7 +412,7 @@ func checkChaosOutbox(t *testing.T, dsn string, expected map[[32]byte]chaosFirin
 			continue
 		}
 		o := rs[0]
-		if o.kind != "transition" || o.rule != f.Rule || hex.EncodeToString(o.lh) != hex.EncodeToString(f.LH[:]) || o.ruleID != f.Rule.String() ||
+		if o.kind != "transition" || o.rule != f.Rule || o.lh != hex.EncodeToString(f.LH[:]) || o.ruleID != f.Rule.String() ||
 			len(o.labels) != 1 || o.labels["series"] != f.Series || o.from != f.From || o.to != "firing" || !o.tickParsed || o.tickMs != f.TickMs {
 			ce.errorf("%x: row %+v, want %+v", key, o, f)
 		}
@@ -474,29 +456,23 @@ type transRow struct {
 // labels_hash, at) twice.
 func checkChaosTransitions(t *testing.T, dsn string, expected map[[32]byte]chaosFiring, offs map[uuid.UUID]int64, endMs func(uuid.UUID) int64) {
 	t.Helper()
-	conn := chaosConn(t, dsn)
-	rows, err := conn.Query(context.Background(), "SELECT rule_id, labels_hash, kind, coalesce(from_state, ''), to_state, at, labels FROM alert_transitions")
+	// at is read as a timestamptz and compared by value: its Unix milliseconds.
+	rows, err := storetest.OpenSession(t, dsn).Rows(`SELECT rule_id::text, encode(labels_hash, 'hex'), kind, coalesce(from_state, ''), to_state,
+		(extract(epoch FROM at) * 1000)::bigint::text, labels::text FROM alert_transitions`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	byKey := map[transKey][]transRow{}
-	for rows.Next() {
-		var rule uuid.UUID
-		var lh, labels []byte
-		var kind, from, to string
-		var at time.Time
-		if err := rows.Scan(&rule, &lh, &kind, &from, &to, &at, &labels); err != nil {
-			t.Fatal(err)
+	for _, row := range rows {
+		r := transRow{kind: row[2], from: row[3], to: row[4]}
+		_ = json.Unmarshal([]byte(row[6]), &r.labels)
+		atMs, err := strconv.ParseInt(row[5], 10, 64)
+		if err != nil {
+			t.Fatalf("at %q", row[5])
 		}
-		r := transRow{kind: kind, from: from, to: to}
-		_ = json.Unmarshal(labels, &r.labels)
-		k := transKey{rule: rule, lh: hex.EncodeToString(lh), atMs: at.UnixMilli()}
+		k := transKey{rule: uuid.MustParse(row[0]), lh: row[1], atMs: atMs}
 		byKey[k] = append(byKey[k], r)
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	rows.Close()
 	want := make(map[transKey]bool, len(expected))
 	ce := &capped{t: t, what: "(c) transitions"}
 	for _, f := range expected {

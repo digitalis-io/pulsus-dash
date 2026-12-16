@@ -23,7 +23,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
@@ -240,19 +239,13 @@ func (s *benchSamples) err(e error) {
 	s.mu.Unlock()
 }
 
-// sample runs f every every until ctx ends, on its own connection.
-func sample(ctx context.Context, wg *sync.WaitGroup, dsn string, every time.Duration, s *benchSamples, f func(*pgx.Conn) error) {
+// sample runs f every every until ctx ends, on its own session (opened by the caller).
+func sample(ctx context.Context, wg *sync.WaitGroup, sess *storetest.Session, every time.Duration, s *benchSamples, f func(*storetest.Session) error) {
 	wg.Go(func() {
-		conn, err := pgx.Connect(ctx, dsn)
-		if err != nil {
-			s.err(err)
-			return
-		}
-		defer func() { _ = conn.Close(context.Background()) }()
 		tk := time.NewTicker(every)
 		defer tk.Stop()
 		for {
-			if err := f(conn); err != nil && ctx.Err() == nil {
+			if err := f(sess); err != nil && ctx.Err() == nil {
 				s.err(err)
 			}
 			select {
@@ -262,6 +255,18 @@ func sample(ctx context.Context, wg *sync.WaitGroup, dsn string, every time.Dura
 			}
 		}
 	})
+}
+
+// one is the single value of a one-row, one-column text query.
+func one(sess *storetest.Session, sql string, args ...any) (string, error) {
+	rows, err := sess.Rows(sql, args...)
+	if err != nil {
+		return "", err
+	}
+	if len(rows) != 1 || len(rows[0]) != 1 {
+		return "", fmt.Errorf("%s: %d rows", sql, len(rows))
+	}
+	return rows[0][0], nil
 }
 
 // TestLeaderCapacityBench is bench:leader-capacity (#591 §4.2, §5).
@@ -290,7 +295,7 @@ func runLeaderCapacityBench(t *testing.T, c storetest.Cluster, url string) {
 	hc := &http.Client{Timeout: 10 * time.Second}
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		resp, err := hc.Get(url + "/api/v1/status/runtimeinfo")
+		resp, err := hc.Get(url + "/api/v1/status/runtimeinfo") //nolint:gosec // the bench's own fake (make bench-leader)
 		if err == nil {
 			_ = resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
@@ -411,28 +416,31 @@ func runLeaderCapacityBench(t *testing.T, c storetest.Cluster, url string) {
 	sctx, scancel := context.WithDeadline(context.Background(), local(w1))
 	var swg sync.WaitGroup
 	var lastRenewed int64
-	sample(sctx, &swg, p.db.SuperURL, 200*time.Millisecond, s, func(conn *pgx.Conn) error {
-		var renewed time.Time
-		var tok int64
-		if err := conn.QueryRow(sctx, "SELECT renewed_at, fencing FROM job_leases WHERE job_key = 'alerting/leader'").Scan(&renewed, &tok); err != nil {
-			return err
+	leaseS, statsS, outboxS := storetest.OpenSession(t, p.db.SuperURL), storetest.OpenSession(t, p.db.SuperURL), storetest.OpenSession(t, p.db.SuperURL)
+	sample(sctx, &swg, leaseS, 200*time.Millisecond, s, func(sess *storetest.Session) error {
+		rows, err := sess.Rows(`SELECT (extract(epoch FROM renewed_at) * 1000)::bigint::text, fencing::text
+			FROM job_leases WHERE job_key = 'alerting/leader'`)
+		if err != nil || len(rows) != 1 {
+			return fmt.Errorf("lease row: %v (%d rows)", err, len(rows))
 		}
+		ms, _ := strconv.ParseInt(rows[0][0], 10, 64)
+		tok, _ := strconv.ParseInt(rows[0][1], 10, 64)
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.tokens[tok] = true
-		if ms := renewed.UnixMilli(); ms != lastRenewed {
+		if ms != lastRenewed {
 			lastRenewed = ms
 			s.renewed = append(s.renewed, ms)
 		}
 		return nil
 	})
-	sample(sctx, &swg, p.db.SuperURL, time.Second, s, func(conn *pgx.Conn) error {
-		var st []byte
-		if err := conn.QueryRow(sctx, "SELECT coalesce(stats->'pulsusdb', '{}'::jsonb) FROM members WHERE instance = $1", aInst).Scan(&st); err != nil {
+	sample(sctx, &swg, statsS, time.Second, s, func(sess *storetest.Session) error {
+		st, err := one(sess, "SELECT coalesce(stats->'pulsusdb', '{}'::jsonb)::text FROM members WHERE instance = $1", aInst)
+		if err != nil {
 			return err
 		}
 		var m map[string]any
-		_ = json.Unmarshal(st, &m)
+		_ = json.Unmarshal([]byte(st), &m)
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.stats++
@@ -441,12 +449,13 @@ func runLeaderCapacityBench(t *testing.T, c storetest.Cluster, url string) {
 		}
 		return nil
 	})
-	sample(sctx, &swg, p.db.SuperURL, 5*time.Second, s, func(conn *pgx.Conn) error {
-		var age float64
-		if err := conn.QueryRow(sctx, `SELECT coalesce(extract(epoch FROM now() - min(created_at)), 0)::float8
-			FROM alert_events WHERE consumed_at IS NULL`).Scan(&age); err != nil {
+	sample(sctx, &swg, outboxS, 5*time.Second, s, func(sess *storetest.Session) error {
+		v, err := one(sess, `SELECT coalesce(extract(epoch FROM now() - min(created_at)), 0)::float8::text
+			FROM alert_events WHERE consumed_at IS NULL`)
+		if err != nil {
 			return err
 		}
+		age, _ := strconv.ParseFloat(v, 64)
 		s.mu.Lock()
 		s.outboxAge = append(s.outboxAge, age)
 		s.mu.Unlock()
