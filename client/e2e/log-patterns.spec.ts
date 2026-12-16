@@ -74,10 +74,12 @@ test.describe('e2e:log-patterns (fake)', () => {
       await expect(p.locator('[data-log-row]')).toHaveCount(3);
       expect(b).toHaveLength(0);
 
-      // Show › Patterns from the keyboard: the radio group's arrow key selects.
+      // Show › Patterns from the keyboard: the toggle group's arrow key moves its one tab stop,
+      // Space selects.
       const show = p.getByRole('radiogroup', { name: 'Show' });
       await show.getByRole('radio', { name: 'Lines' }).focus();
       await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('Space');
       await expect(show.getByRole('radio', { name: 'Patterns' })).toBeChecked();
       await expect(patternRows(p)).toHaveCount(3);
       expect(b).toEqual([{ query: '{app="checkout"}', from: FROM, to: TO, baseline: '7d' }]);

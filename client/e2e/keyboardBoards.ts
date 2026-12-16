@@ -206,6 +206,29 @@ export function boardSteps(s: Script) {
           await s.on(`button "Next error"${n}`);
           await s.on(`button "Previous error"${n}`);
         };
+        /** Show › Patterns of `n` (#376, T26-040): the toggle group (arrows move, Space selects),
+         *  then Baseline and Sort (Home, ArrowDown to the last option, Enter: the default baseline;
+         *  A–Z, then Care again), then Lines. The stub's panels have a line filter, so the body is
+         *  the interim note. */
+        const patternControls = async (title: string, n: string): Promise<void> => {
+          await s.on(`radio "Lines"${n}`, 'Space');
+          await press('ArrowRight');
+          await press('Space');
+          const pickIn = async (trigger: string, listbox: string, downs: number): Promise<void> => {
+            await s.on(trigger);
+            await expect(page.getByRole('listbox', { name: listbox })).toBeVisible();
+            await press('Home');
+            for (let k = 0; k < downs; k++) await press('ArrowDown');
+            await press('Enter');
+            await expect(page.getByRole('listbox', { name: listbox })).toBeHidden();
+          };
+          await pickIn(`button "7 days earlier Baseline"${n}`, 'Baseline', 2);
+          await pickIn(`button "Care Sort"${n}`, 'Sort', 2);
+          await pickIn(`button "A–Z Sort"${n}`, 'Sort', 0);
+          await s.on(`radio "Patterns"${n}`, 'ArrowLeft');
+          await press('Space');
+          await expect(rowsOf(title).first()).toBeVisible();
+        };
         /** The order options (one tab stop; arrows move, Space selects) and Wrap lines of `n`. */
         const streamControls = async (title: string, n = ''): Promise<void> => {
           await expect(rowsOf(title).first()).toBeVisible();
@@ -221,6 +244,7 @@ export function boardSteps(s: Script) {
           await expect(rowsOf(title).first()).toBeVisible();
           await s.on(`checkbox "Wrap lines"${n}`, 'Space');
           await press('Space');
+          await patternControls(title, n);
           await minimapControls(n);
           await s.focus(`region "Log lines: ${title}"`, { max: 160 });
         };

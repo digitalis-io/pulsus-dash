@@ -151,6 +151,32 @@ export async function exploreLoops(s: Script): Promise<void> {
     await expect.poll(() => s.search()['dir']).toBeUndefined();
     await expect(rows).toHaveCount(30);
 
+    // Show › Patterns (#376, T26-040): a toggle group (the arrow keys move its tab stop, Space
+    // selects). In Patterns, Baseline and Sort are selects: Home, ArrowDown to the last option and
+    // Enter (Baseline's last is its default; Sort's is A–Z, so Care is picked again after it); the
+    // patterns region is a tab stop whose Enter focuses its first row. Then Lines again.
+    await s.on('radio "Lines"', 'Space');
+    await press('ArrowRight');
+    await press('Space');
+    await expect.poll(() => s.search()['view']).toBe('patterns');
+    const pickIn = async (trigger: string, listbox: string, downs: number): Promise<void> => {
+      await s.on(trigger);
+      await expect(page.getByRole('listbox', { name: listbox })).toBeVisible();
+      await press('Home');
+      for (let k = 0; k < downs; k++) await press('ArrowDown');
+      await press('Enter');
+      await expect(page.getByRole('listbox', { name: listbox })).toBeHidden();
+    };
+    await pickIn('button "7 days earlier Baseline"', 'Baseline', 2);
+    await pickIn('button "Care Sort"', 'Sort', 2);
+    await pickIn('button "A–Z Sort"', 'Sort', 0);
+    await expect(page.locator('[data-pattern-row]').first()).toBeVisible();
+    await s.on('region "Log patterns"');
+    await s.on('radio "Patterns"', 'ArrowLeft');
+    await press('Space');
+    await expect.poll(() => s.search()['view']).toBeUndefined();
+    await expect(rows).toHaveCount(30);
+
     await s.on('checkbox "Wrap lines"', 'Space');
     await expect.poll(() => s.search()['wrap']).toBe('on');
     await press('Space');
