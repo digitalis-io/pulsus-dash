@@ -121,6 +121,9 @@ type Evaluator struct {
 	wedged        atomic.Bool
 	abdicateOnce  sync.Once
 
+	// The heartbeat writers' goroutines alive (#737): writes and loggers, over every term.
+	hbWrites, hbLoggers atomic.Int64
+
 	// The current term, owned by Work (one pass at a time).
 	t *term
 	// progress is the last published Progress of the current term (#694); nil: none.

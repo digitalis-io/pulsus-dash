@@ -210,3 +210,76 @@ func TestHeartbeatGenerationOutcomeDropped(t *testing.T) {
 		}
 	})
 }
+
+// TestHeartbeatRetryLogBlocked (code review r5 #1): with the failure log stalled for good, a failed
+// heartbeat write is still retried about 1 s later, and the retry commits once the writes succeed.
+func TestHeartbeatRetryLogBlocked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := newFakeDB()
+		x := core.OrgID(uuid.UUID{0xac, 15: 1})
+		db.hbOrgs = []core.OrgID{x}
+		db.hbFail = map[core.OrgID]bool{x: true}
+		h := newHarness(t, db, &evaltest.FakeSource{Fn: valueA}, eval.Options{Workers: 1})
+		block := make(chan struct{})
+		defer close(block)
+		h.log.mu.Lock()
+		h.log.blockMsg, h.log.block = "alerting_heartbeat_commit_failed", block
+		h.log.mu.Unlock()
+		h.until(5*time.Second, "the first (failing) write", func() bool { return len(writesOf(db, x)) > 0 })
+		first := writesOf(db, x)[0].at
+		db.mu.Lock()
+		delete(db.hbFail, x)
+		db.mu.Unlock()
+		time.Sleep(3 * time.Second) // no pass: only the writer's own retry can write
+		w := writesOf(db, x)
+		if len(w) < 2 {
+			t.Fatalf("%d writes 3 s after a failure with the failure log stalled, want the retry", len(w))
+		}
+		if d := w[1].at.Sub(first); d < time.Second || d > 1500*time.Millisecond {
+			t.Errorf("retry %v after the failure, want about 1 s", d)
+		}
+		if len(db.heartbeats()) == 0 {
+			t.Error("the retry did not commit")
+		}
+	})
+}
+
+// TestHeartbeatGoroutinesBounded (code review r5 #1): over repeated failures, the failure log
+// stalled for good, and three term changes, the writers' goroutines stay bounded: the writes in
+// flight within the in-flight limit, the old terms' writes gone, at most one logger per term.
+func TestHeartbeatGoroutinesBounded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		db := newFakeDB()
+		db.hbOrgs = hbOrgs(8, 0xad)
+		db.hbFail = map[core.OrgID]bool{}
+		for _, o := range db.hbOrgs {
+			db.hbFail[o] = true
+		}
+		h := newHarness(t, db, &evaltest.FakeSource{Fn: valueA}, eval.Options{Workers: 1})
+		block := make(chan struct{})
+		defer close(block)
+		h.log.mu.Lock()
+		h.log.blockMsg, h.log.block = "alerting_heartbeat_commit_failed", block
+		h.log.mu.Unlock()
+		const limit = 4 // max(Workers, 4)
+		terms := int64(1)
+		for tok := int64(2); tok <= 4; tok++ {
+			h.run(20 * time.Second)
+			synctest.Wait()
+			writes, loggers := h.ev.HeartbeatGoroutines()
+			if writes > limit || loggers > terms {
+				t.Errorf("term %d: %d write and %d logger goroutines, want at most %d and %d", tok-1, writes, loggers, limit, terms)
+			}
+			db.setFence(tok)
+			terms++
+		}
+		h.run(20 * time.Second)
+		synctest.Wait()
+		if writes, loggers := h.ev.HeartbeatGoroutines(); writes > limit || loggers > terms {
+			t.Errorf("after three term changes: %d write and %d logger goroutines, want at most %d and %d", writes, loggers, limit, terms)
+		}
+		if n := len(db.hbWrites); n < 40 {
+			t.Errorf("%d heartbeat writes over 80 s of failures, want them retried (at least 40)", n)
+		}
+	})
+}

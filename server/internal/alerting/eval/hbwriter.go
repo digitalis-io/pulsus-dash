@@ -220,6 +220,8 @@ func (h *hbWriter) start() time.Time {
 // outcome. An outcome of a rule that left the snapshot, or of another generation, is neither
 // applied nor retried.
 func (h *hbWriter) write(o *hbOrg, r *Rule, gen uint64, tick time.Time) {
+	h.e.hbWrites.Add(1)
+	defer h.e.hbWrites.Add(-1)
 	started := h.e.o.Clock()
 	txStart := time.Now()
 	err := h.w.Write(h.ctx, r.Org, func(ctx context.Context, tx evalTx) error {

@@ -65,3 +65,8 @@ var CarryID = carryID
 
 // DueTickFloor is dueTickFloor (#694).
 var DueTickFloor = dueTickFloor
+
+// HeartbeatGoroutines is the heartbeat writers' write and logger goroutines alive, over every term.
+func (e *Evaluator) HeartbeatGoroutines() (writes, loggers int64) {
+	return e.hbWrites.Load(), e.hbLoggers.Load()
+}
