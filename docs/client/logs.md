@@ -4,7 +4,7 @@ The client side of a LogQL log query's lines (issue #66 Part B): `src/logs/` hol
 log buffer, the cursor pager over `Api.queryLogs`, the virtualised list `LogStream` with its
 severity gutter, wrap and order controls, the Filter lines field (#288), the minimap of error
 density with Previous error and Next error and the Display menu (#368, T26 part L1), the line tree
-(#369), Prettify JSON (#370), dedupe (#372), context lines (#373), and the hooks a page mounts it with. Explore › Logs
+(#369), Prettify JSON (#370), dedupe (#372), context lines (#373), the patterns view (#376), and the hooks a page mounts it with. Explore › Logs
 (#66 Part C, [Explore: the Logs page](explore.md#logs-page)) mounts it in its **Log lines** card;
 the dev-only harness `/t/:tenant/dev/log-stream` drives it for the gates.
 
@@ -34,6 +34,9 @@ return pager === null ? null : (
     minimap={minimap} onMinimapChange={setMinimap} // optional: default on, no Display item
     prettify={prettify} onPrettifyChange={setPrettify} // optional: default off, no item
     dedupe={dedupe} onDedupeChange={setDedupe}  // optional: default 'off', no Dedupe section
+    mode={mode} onModeChange={setMode}          // optional: Show (Lines, Patterns), with patternsApi
+    patternBaseline={baseline} onPatternBaselineChange={setBaseline} // default '7d'
+    patternsApi={api}                           // the patterns route; absent: no Show control
     onDirectionChange={setDirection}           // a new direction is a new run (a new input)
     onRerun={rerun}                            // "Run again" after drift: make a new input
   />
@@ -70,6 +73,13 @@ return pager === null ? null : (
   Logs keeps it in the URL as `dedupe=exact|numbers|signature` (off omitted); a board Logs panel
   starts from its saved `vis.options.dedupe` (board spec v17) and keeps a viewer's change for the
   session (`PanelStream.dedupe`).
+- `mode` (default `'lines'`; `'patterns'`) and `patternBaseline` (default `'7d'`; `'prev'`, `'1d'`)
+  show the [patterns view](#patterns-view-376). The **Show** control appears only with both
+  `onModeChange` and `patternsApi` (`Pick<Api, 'queryPatterns'>`); without them the stream is
+  Lines whatever `mode` says. Explore › Logs keeps them in the URL as `view=patterns` and
+  `baseline=prev|1d` (defaults omitted); a board Logs panel starts from its saved
+  `vis.options.mode` and `vis.options.patternBaseline` (board spec v33) and keeps a viewer's change
+  for the session (`PanelStream.mode`, `PanelStream.patternBaseline`, `PanelStream.patternsApi`).
 - Context lines ([Context lines](#context-lines-373)) are the list's own state, like the filter
   text: no prop, not in the URL and not saved. Their section shows whenever the Display menu does
   (any of the handlers above).
@@ -295,6 +305,30 @@ board Logs panels and Explore › Logs alike, in the unfiltered and the filtered
 | Raw line | Filter lines, the tree and the Inspector read the raw line; the printed text is a text node (T18-013) |
 | Display menu | the **Prettify JSON** checkbox item after Minimap; a pointer or Space toggles and keeps the menu open, Enter toggles and closes it, Esc closes it |
 
+### Patterns view (#376)
+
+**Show › Patterns** groups the run's lines by template (T26-040 to T26-051): one row per
+template with its count, a 60-bin sparkline over the window and the **NEW** badge for a template
+absent from the baseline window. In #376 only the **server source** is built: a query that is one
+stream selector and nothing else (`{app="checkout"}`) asks the BFF's patterns route
+([PulsusDB client: the patterns route](../server/pulsusdb.md#the-patterns-route-t26-042)); any other query (a line filter, a parser, a
+metric) answers `kind: 'pipeline'` and the list shows the interim note "Patterns are shown for a
+stream selector only, such as {app="checkout"}." until the loaded source lands (#377).
+
+| Part | Behaviour |
+|---|---|
+| Toolbar | **Show** (Lines, Patterns) first. In Patterns, Filter lines, the order, Wrap and Display are hidden; **Baseline** (Previous window, 1 day earlier, 7 days earlier; default 7 days earlier) and **Sort** (Care, Count, A–Z; default Care) show instead, label beside trigger. A metric result has no Show control |
+| Body | `PatternLayer` (`logs/PatternLayer.tsx`) lies over the body; the lists and the minimap stay mounted, `inert` and `visibility: hidden`, so Lines shows the same top row again with no request, and while Patterns is shown the hidden list neither loads nor re-slices. A user's switch fades the shown layer in over `motion.fast` (opacity only; none under reduced motion and none on first mount) |
+| Source | `LogPager.patterns` is a `PatternCache` (`logs/patternCache.ts`): `ensure(api, baseline)` sends `queryPatterns(tenant, {query, fromMs, toMs, baseline, vars?, filters?, timeoutMs?})` from the pager's input once per baseline, so at most three calls per pager; leaving Patterns, another baseline or a remount over the same pager (full screen opening or closing) sends nothing. Each call is bounded by `withTimeout`; the pager's `dispose()` (a new run) aborts the calls in flight and later answers are ignored. `retry` drops the entry and asks again. `usePatternEntry(pager, baseline)` reads an entry with `useSyncExternalStore` |
+| Chunk | `PatternList` (`logs/PatternList.tsx`, with `logs/patterns.ts`) is a lazy chunk (in `bundle-budgets.json`'s `required.lazyModules`), loaded the first time Patterns is shown, "Loading patterns…" until then; `HttpApi.queryPatterns` decodes the body with `data/decodePatterns.ts`, its own chunk, loaded with the first answer. Nothing of the view is fetched or built until Patterns is shown |
+| Rows | 24 px exact (`size.log-row`, never measured), virtualised: the badge slot (40 px), the count (72 px, end-aligned, `en-GB` grouping, tabular figures, the hidden " lines."), the sparkline (96 × 16 px inline SVG, aria-hidden: a 1 px `accent` line through the bin centres at `y = 15 − round(14 × c / cmax)` over its area at `opacity.tag`; an all-0 row draws a `hairline` base; in forced colours `CanvasText`, no area; it never animates) and the template in `--font-mono` on one line with an ellipsis, each `<_>` in `text-muted`, as text nodes; the full template is the row's tooltip. Hover is `surface-hover` with 4 px corners; a row has no press action |
+| NEW | 11 px semibold, 16 px high, 4 px inline padding, 3 px corners on the `accent` tint, with the hidden ", absent from the baseline."; in forced colours a 1 px `CanvasText` border. The word, not the colour, is the mark (VIZ-067). An `unverified` row has no badge, and with an empty baseline no row has one |
+| Sort | Care: NEW first, then the count descending, then the template in code units (`unverified` sorts as seen); Count: the count descending, then the template; A–Z: `Intl.Collator('en-GB')`, then code units. Session state of the stream, never saved: a remount is Care (AUD-010) |
+| Summary | A 24 px line in `font.size.xs` `text-muted`: "3 patterns · 1 new · baseline 7 days earlier", then "· top 1,000 patterns" when the list hit the cap and "· 2 not checked" when `pattern_coverage.unverified` is above 0; "No lines in the baseline window; NEW is not shown" and "No patterns in this time range" stand alone. The polite announcer says "3 patterns, 1 new" once per answer |
+| States | Loading: "Loading patterns…" and an empty list with `aria-busy`; a rejection: "Could not load patterns." and **Retry**; an abort is not an error |
+| Keys | The list is a region "Log patterns", a tab stop, holding a `list`; rows are `listitem`s with `tabIndex=-1`, `aria-posinset`, `aria-setsize` and the name "NEW, absent from the baseline. 1,832 lines. ‹template›". Enter on the region focuses the first visible row; ↑ and ↓ move by one row. The row last focused is the list's active pattern, a roving tab stop: after a sort or a new answer it is the one row with tabindex 0 (the first row when its pattern is gone) and is scrolled into view, while focus stays on the select that changed it, so Tab back into the list lands on it; the region is the tab stop until a row is active, or while the active row is outside the viewport (an overscan row may be mounted off-screen, so its laid-out box is read against the scroll offset) |
+| Notice and badge | While Patterns is shown, Explore's notice (`LogsStreamCard`) and the board panel's header badge (`PanelFrame`) read `patternsCompleteness(entry)`: the answer's completeness (its `truncated` includes the 1 000 cap, its warnings "NEW not verified for n patterns") with the note "NEW compares templates with the baseline window; n not checked" when the diff ran. While the answer loads, after an error and for the `pipeline` answer there is no notice and no badge; Lines shows the pager's again |
+
 ### Tokens
 
 `design/tokens.toml` holds `level-critical`, `level-error`, `level-warn`, `level-info`,
@@ -314,7 +348,10 @@ nanosecond past a group), without JSON; the shared fixture `wire/fixtures/json/l
 is passed by both (`unit:log-synth`, `TestPagingFixture`). A test sets
 `window.__logStreamBenchConfig` (`total`, `prefillTo`, `capEntries`, `latencyMs`, `view`, `wrap`,
 `lineLength`, `wrapEstimate`, `page`, `errors`, `minimap`, `prettify`, `repeat`, `dedupe`,
-`filter`, `context`) before the page loads; `page: 'log-json'` (#369) generates JSON, logfmt and plain lines in turn
+`filter`, `context`) before the page loads; `page: 'log-patterns'` (#376) starts in Show ›
+Patterns over `src/dev/logPatternsFixture.ts` (8 patterns: 2 NEW, 1 unverified, a 180-character
+template, a late spike; "· 1 not checked"), answered by a harness `queryPatterns` for any baseline;
+`page: 'log-json'` (#369) generates JSON, logfmt and plain lines in turn
 (`src/dev/logJsonLines.ts`) in place of the padded synth lines; `page: 'log-dedupe'` (#372) runs of
 equal lines of several levels (`src/dev/logDedupeLines.ts`, a 26-entry cycle); `repeat: n` (#372)
 repeats each synth line and its level n times; `dedupe` starts with that mode; `filter` and
@@ -374,7 +411,25 @@ page sets `data-prefilled="true"` and exposes `window.__logStreamBench` (`scroll
   Filter lines `declined` and Context 2 (config `filter`, `context`), the derived list with the
   hits 4–5 and 30–31 and their accent bars, the muted context rows around them and the 29 px gap
   rows at 2 ("2 lines skipped") and 28 ("20 lines skipped") with their hairline rules
-  (`log-context-<theme>.png`; T26-023, T26-024).
+  (`log-context-<theme>.png`; T26-023, T26-024), and (#376) `log-patterns`: the patterns list of
+  the harness page `log-patterns` with its summary line, NEW badges, counts, sparklines and the
+  long template cut with an ellipsis, 1100 × 560, with animations off
+  (`log-patterns-<theme>.png`; T26-045 to T26-047, T26-049).
+- `unit:log-patterns-view` (`logs/patterns.test.ts`, `logs/patternCache.test.ts`,
+  `logs/LogStream.patterns.test.tsx`, `data/decodePatterns.test.ts`, `api/HttpApiPatterns.test.ts`,
+  the stub's patterns in `api/StubApi.test.ts`, `pages/explore/LogsStreamCard.test.tsx`, BL34–BL36
+  in `pages/board/BoardLogPanels.test.tsx` and LP24 in `pages/explore/LogsPage.test.tsx`): the sort
+  orders, the sparkline path, the summary, the decoder, the request body, one call per pager and
+  baseline, the rows, the states, the announcement, the keys, Lines keeping its top row, motion
+  only under full motion, the notice and the badge following Patterns, full screen keeping the
+  cache and the saved and URL forms.
+- `e2e:log-patterns` (`e2e/log-patterns.spec.ts`, Chromium, needs the BFF): a board Logs panel of
+  `{app="checkout"}` over 2026-11-19 12:00–13:00 against the fake (`logs-checkout-range` and the
+  `logs-patterns-*` transcripts). Show › Patterns from the keyboard sends one body with baseline
+  `7d`; the timeout template is NEW with "1,832 lines" and its sparkline sits at the base for bins
+  0–21; GET and user show no badge; Lines and back sends nothing; Baseline › Previous window sends a
+  second body and the timeout template stays NEW; a board saved with `mode: patterns` and
+  `patternBaseline: prev` opens in Patterns and asks for `prev` first.
 - `e2e:log-context` (`e2e/log-context.spec.ts`, Chromium): a board Logs panel over the fake's 40
   lines (`e2e/transcripts/logs-context-1h.json`, `{app="context"}`, hits at ordinals 3, 20, 25 and
   37). The Context items are disabled until the filter has text; Filter lines `timeout` with
@@ -416,6 +471,11 @@ page sets `data-prefilled="true"` and exposes `window.__logStreamBench` (`scroll
 - Dedupe folds consecutive rows of the held lines only: equal lines with other lines between them
   stay apart, a folded group cannot be expanded (turn dedupe off to see its rows), and at most
   100 000 shown rows are listed.
+- Patterns (#376) are the server source's only: a query with anything after its stream selector
+  shows the interim note until #377 adds the loaded source. The list is the route's (at most
+  1 000 templates, at most 10 NEW candidates proved by a count; the rest are "not checked"), keyed
+  by template alone; a row has no filter or exclude action yet and the baseline is one of three
+  fixed windows. Sort is not saved and not in the URL.
 - Context lines are the held lines around a match only: context is counted in rows, not time, and
   is not fetched from the server around a row of the same stream; a hit near an evicted page shows
   only the held rows around it. At most 100 000 shown rows are listed.
@@ -443,5 +503,8 @@ selection); [T26](../../designs/technical/T26-log-panel.md) part L1 (T26-001 to 
 the minimap item, T26-011: the minimap, Previous and Next error, the Display menu; T26-006 to
 T26-008: the line tree; T26-009 to T26-011: Prettify JSON and the saved options), part L2
 (T26-020 to T26-022, T26-024 to T26-027: the shown list, dedupe and its saved option; T26-020,
-T26-023, T26-024, T26-026: context lines), [04 Surfaces](../../designs/product/04-surfaces.md) (SRF-036, SRF-037),
+T26-023, T26-024, T26-026: context lines), part L3 (T26-040, T26-041, T26-045 to T26-051: the
+patterns view, its source and its saved options), [04 Surfaces](../../designs/product/04-surfaces.md) (SRF-034 staged, SRF-036, SRF-037),
+[01a Audiences](../../designs/product/01a-audiences-and-perspectives.md) (AUD-010),
+[02 Information architecture](../../designs/product/02-information-architecture.md) (IA-022),
 [08 Visual language](../../designs/product/08-visual-language.md) (VL-016).

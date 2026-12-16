@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { BoardSpec } from '../api/types';
 import {
   fieldMessage,
+  logDisplayUnsupported,
   saveFieldMessage,
   styleUnsupported,
   unitsUnsupported,
@@ -128,5 +129,38 @@ describe('styleUnsupported knows tooltip', () => {
         messageKey: 'board.options.tooltip.invalid',
       }),
     ).toBe(false);
+  });
+});
+
+// unit:board-spec-log-patterns (#376, T26 §5.3): a server before the log-patterns version refuses a
+// Logs panel's mode and patternBaseline as an unknown key; on a line panel the client's own check
+// keeps its text.
+describe('logDisplayUnsupported knows mode and patternBaseline', () => {
+  const logs = (kind: 'logs' | 'line'): BoardSpec => ({
+    title: 'B',
+    panels: [
+      {
+        id: 'p-1',
+        title: 'A',
+        grid: { x: 0, y: 0, w: 6, h: 8 },
+        query:
+          kind === 'logs' ? { lang: 'logql', text: '{app="a"}' } : { lang: 'promql', text: 'up' },
+        vis: { kind, options: { patternBaseline: 'prev' } },
+      },
+    ],
+    sections: [],
+  });
+  it('unknownKey at …/options/patternBaseline: logs true, line false', () => {
+    const f = {
+      pointer: '/panels/0/vis/options/patternBaseline',
+      messageKey: 'board.json.unknownKey',
+    };
+    expect(logDisplayUnsupported(logs('logs'), f)).toBe(true);
+    expect(logDisplayUnsupported(logs('line'), f)).toBe(false);
+    const mode = { pointer: '/panels/0/vis/options/mode', messageKey: 'board.json.unknownKey' };
+    expect(logDisplayUnsupported(logs('logs'), mode)).toBe(true);
+    expect(saveFieldMessage(logs('logs'), f)).toBe(
+      'This server does not support saved log display options yet',
+    );
   });
 });

@@ -17,9 +17,9 @@ tags cache in [migration 4](database.md#schema-migration-4).
 
 <a id="board-spec"></a>
 
-## Board spec v32
+## Board spec v33
 
-A board is a JSON object, called the spec. The server stores it with `schema_version` 32. Version 2
+A board is a JSON object, called the spec. The server stores it with `schema_version` 33. Version 2
 (#64 Part B) adds the optional `vis.thresholds` and `vis.legend` to version 1; version 3 (#173
 Part 1) adds the optional `vis.options` and the kinds `barchart` and `pie`; version 4 (#215) adds
 the optional `tags`; version 5 (#198 Part 1) adds the widgets: `query` becomes optional, and the
@@ -66,7 +66,8 @@ type](#bar-chart-pie-bar-gauge-and-histogram-query-type-v29)); version 30, the g
 groups](#bar-chart-groups-v30)); version 31, the field-config version (#421), adds a line's and
 stat's `vis.fields` ([field configuration](#field-configuration-v31)); version 32, the tooltip
 version (#583), adds a line's option `tooltip`, its tooltip's mode and sort ([line
-tooltip](#line-tooltip-v32)).
+tooltip](#line-tooltip-v32)); version 33, the log-patterns version (#376), adds a Logs panel's
+options `mode` and `patternBaseline` ([log patterns](#log-patterns-v33)).
 Each version is otherwise the same as the one before (see
 [Versions and the upcaster](#versions-and-the-upcaster)).
 
@@ -722,6 +723,25 @@ A `logs` panel's `vis.options` may also hold its dedupe (the client's
 { "kind": "logs", "options": { "dedupe": "numbers" } }
 ```
 
+#### Log patterns (v33)
+
+A `logs` panel's `vis.options` may also hold its view and patterns baseline (the client's
+[patterns view](../client/logs.md#patterns-view-376); T26 §5.3, T26-051): `mode`, `lines` or
+`patterns`, absent meaning `lines`; and `patternBaseline`, `prev`, `1d` or `7d`, absent meaning
+`7d`. `mode` is the key the `text`, `boardList` and `bargauge` kinds already have, with the Logs
+panel's own values (a `markdown` mode on a Logs panel is refused); any kind but `logs` refuses
+`patternBaseline` (`board.json.unknownKey`). The editor stores only a value other than the default.
+
+| Condition | Pointer | `message_key` |
+|---|---|---|
+| `mode` not `lines` or `patterns` on a Logs panel | `…/vis/options/mode` | `board.options.mode.invalid` |
+| `patternBaseline` not a string | `…/vis/options/patternBaseline` | `board.json.type` |
+| `patternBaseline` not `prev`, `1d` or `7d` | `…/vis/options/patternBaseline` | `board.options.patternBaseline.invalid` |
+
+```json
+{ "kind": "logs", "options": { "mode": "patterns", "patternBaseline": "1d" } }
+```
+
 #### State timeline (`stateTimeline`, v18)
 
 A data kind (#170, [T21](../../designs/technical/T21-time-and-distribution-panels.md) §5): one
@@ -1022,7 +1042,9 @@ bar chart, and `v30-grouped-bars.json` with four bar charts on `sum by (version,
 grouped by region, stacked by region with `categoryBy`, an instant percent and a `null` `groupBy`
 sorted by label, and `v31-fields.json` with a line of regex, name and type overrides, a stat with
 defaults and a renamed scalar, and a two-query line with query overrides, and `v32-tooltip.json`
-with a line in `single` mode, one sorted `asc` and one `hidden` in draw order), the option table `option-keys.json`, the unit ids
+with a line in `single` mode, one sorted `asc` and one `hidden` in draw order, and
+`v33-log-patterns.json` with a Logs panel in `patterns` with the `1d` baseline and one with the
+`prev` baseline), the option table `option-keys.json`, the unit ids
 `unit-ids.json`, and `invalid.json` with
 one case per problem and its exact `fields`. The server's tests and the client's tests both run
 them; a case with `client_fields` (a zone that does not exist, `w-zone-unknown`) expects those on
@@ -1046,24 +1068,27 @@ A save of a spec whose canonical form differs from the head writes version `n + 
 head (T11-006). A save of an identical spec is a no-op: no version, no audit event, the same ETag,
 and `changed: false` in the response. Versions are never updated or deleted.
 
-Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 32 is the current
-version; a version 1 to 31 spec is a subset of it and reads unchanged (the identity upcast:
-versions 1 to 32 decode unchanged; a one-query panel keeps its `query`). Every write stores version 32. The spec itself needs no SQL migration
+Every stored spec is read through the upcaster (T11 §4.0, T11-016). Version 33 is the current
+version; a version 1 to 32 spec is a subset of it and reads unchanged (the identity upcast:
+versions 1 to 33 decode unchanged; a one-query panel keeps its `query`). Every write stores version 33. The spec itself needs no SQL migration
 (`schema_version` is an existing column); migration 4 adds only the tags cache the list reads. A
 spec stored by a newer server (a rolling upgrade) answers 503 `board saved by a newer server
 version`, and is never overwritten by the older server.
 
-| Server | Reads a v1 to v31 row | Reads a v32 row | Writes |
+| Server | Reads a v1 to v32 row | Reads a v33 row | Writes |
 |---|---|---|---|
-| this release | unchanged | parsed | `schema_version` 32 |
-| the previous release (v31), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 31 |
+| this release | unchanged | parsed | `schema_version` 33 |
+| the previous release (v32), during a rolling upgrade | yes, to its own version | 503 `unavailable` (too new); nothing is written | 32 |
 
 During a rolling upgrade (T11-015), the previous release still lists a board this release saved at
-v32 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
-with a line's `vis.options.tooltip` sent to the previous release (`POST`, or `PUT` over a board it
-can read) is 400, the first field `board.json.unknownKey` at `/panels/<i>/vis/options/tooltip`, so
-nothing is written. The web client shows that refusal as "This server does not support these style
-options yet" (`styleUnsupported`), and the editor keeps the last good spec. The v31 → v30 upgrade
+v33 (`GET /boards`), but its `GET` and `PUT` of that board answer 503 and write nothing. A spec
+with a Logs panel's `vis.options.mode` or `patternBaseline` sent to the previous release (`POST`,
+or `PUT` over a board it can read) is 400, the first field `board.json.unknownKey` at
+`/panels/<i>/vis/options/mode` (or `…/patternBaseline`), so nothing is written. The web client
+shows that refusal as "This server does not support saved log display options yet"
+(`logDisplayUnsupported`), and the editor keeps the last good spec. The v32 → v31 upgrade behaved
+the same way for a line's `vis.options.tooltip`, at `/panels/<i>/vis/options/tooltip` ("This
+server does not support these style options yet", `styleUnsupported`). The v31 → v30 upgrade
 behaved the same way for a panel's `vis.fields`, at `/panels/<i>/vis/fields` ("This server does not
 support field overrides yet", `fieldsUnsupported`). The v30 → v29 upgrade behaved the same way for a grouped or stacked bar
 chart, at `/panels/<i>/vis/options/groupBy` (or `…/groupMode`; "This server does not support
@@ -1376,7 +1401,9 @@ grouped-bars version, §4.9.2; gates `unit:board-spec-grouped`, `itest:board-spe
 field-config version, §6, T28-008; gates `unit:board-spec-fields`, `itest:board-spec-old-binary`)
 in [T28](../../designs/technical/T28-field-configuration-and-import.md); board spec v32 (the tooltip
 version, T27-016, §6; gates `unit:board-spec-style`, `itest:board-spec-old-binary`) in
-[T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md); the expressions over a
+[T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md); board spec v33 (the
+log-patterns version, T26-051, §5.3; gates `unit:board-spec-log-patterns`,
+`itest:board-spec-old-binary`) in [T26](../../designs/technical/T26-log-panel.md); the expressions over a
 panel's queries (§4.14 v1, `itest:planner-expressions`) in
 [T07](../../designs/technical/T07-scene-query-planner.md);
 [ADR-0012](../../designs/adr/0012-derived-state-in-postgres.md),

@@ -60,6 +60,8 @@ import {
   type RangeRequest,
   type SaveResult,
   type Session,
+  type PatternsRequest,
+  type PatternsResult,
   type VolumeRequest,
   type VariableValues,
   type VariableValuesRequest,
@@ -259,6 +261,7 @@ type RangeBody = components['schemas']['PromRangeRequest'];
 type InstantBody = components['schemas']['PromInstantRequest'];
 type LogsBody = components['schemas']['LogqlRangeRequest'];
 type VolumeBody = components['schemas']['LogqlVolumeRequest'];
+type PatternsBody = components['schemas']['LogqlPatternsRequest'];
 type VariableValuesBody = components['schemas']['VariableValuesRequest'];
 
 /** The label filters as the bodies carry them (#193): `{name, value}`, omitted when there is none. */
@@ -946,6 +949,37 @@ export class HttpApi implements Api {
     );
     if (data === undefined) throw queryError(response.status, error, decodeLogqlPlanned);
     return decoded(decodeVolume, data);
+  }
+
+  /**
+   * POST …/query/logql/patterns (T26-041): the optional members only when given; the body decodes in
+   * its own chunk (`decodePatterns`), loaded with the first answer.
+   */
+  async queryPatterns(
+    tenant: string,
+    req: PatternsRequest,
+    signal?: AbortSignal,
+  ): Promise<PatternsResult> {
+    const body = {
+      query: req.query,
+      from: req.fromMs,
+      to: req.toMs,
+      baseline: req.baseline,
+      ...(req.templates === undefined ? {} : { templates: [...req.templates] }),
+      ...(req.timeoutMs === undefined ? {} : { timeout_ms: req.timeoutMs }),
+      ...(req.vars === undefined ? {} : { vars: { ...req.vars } }),
+      ...filtersMember(req.filters),
+    } as PatternsBody;
+    const { data, error, response } = await send(() =>
+      this.client.POST('/api/dash/v1/query/logql/patterns', {
+        params: { query: { tenant } },
+        body,
+        ...(signal === undefined ? {} : { signal }),
+      }),
+    );
+    if (data === undefined) throw queryError(response.status, error, decodeLogqlPlanned);
+    const { decodePatterns } = await import('../data/decodePatterns');
+    return decoded(decodePatterns, data);
   }
 
   async promLabels(

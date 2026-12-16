@@ -14,6 +14,7 @@ import {
   StubApi,
   type StubBoard,
 } from './StubApi';
+import { GET_TEMPLATE, patternsR } from '../test/patternsFixture';
 import { ApiError, BoardConflictError, type BoardSpec, type LogsRequest } from './types';
 
 async function kindOf(p: Promise<unknown>): Promise<string> {
@@ -994,5 +995,38 @@ describe('stub query hooks and buckets (plan #64 §3.10)', () => {
     expect(top.completeness.truncated).toBe(true);
     expect(top.completeness.warnings).toEqual(['results truncated due to limit']);
     expect(plain.completeness.truncated).toBe(false);
+  });
+});
+
+// unit:log-patterns-view (#376 §4.6, §5.1): the stub's patterns route.
+describe('stub patterns', () => {
+  const W = { fromMs: 1795089600000, toMs: 1795093200000, baseline: '7d' as const };
+
+  it('a selector: R, with its plan', async () => {
+    const r = await new StubApi().queryPatterns('demo', { ...W, query: '{app="checkout"}' });
+    expect(r).toEqual({ ...patternsR(), planned: r.kind === 'pipeline' ? null : r.planned });
+    expect(r.kind === 'patterns' && r.planned.query).toBe('{app="checkout"}');
+  });
+
+  it('a pipeline: kind pipeline', async () => {
+    const r = await new StubApi().queryPatterns('demo', { ...W, query: '{app="x"} |= "a"' });
+    expect(r.kind).toBe('pipeline');
+  });
+
+  it('templates: GET and user seen, every other new', async () => {
+    const r = await new StubApi().queryPatterns('demo', {
+      ...W,
+      query: '{app="checkout"}',
+      templates: [GET_TEMPLATE, 'z <_>'],
+    });
+    expect(r.kind === 'statuses' && r.statuses).toEqual(['seen', 'new']);
+  });
+
+  it('an unknown tenant is notFound', async () => {
+    const e = await new StubApi().queryPatterns('nope', { ...W, query: '{app="checkout"}' }).then(
+      () => null,
+      (x: unknown) => x,
+    );
+    expect(e).toBeInstanceOf(ApiError);
   });
 });

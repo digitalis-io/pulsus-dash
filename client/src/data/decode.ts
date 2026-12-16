@@ -233,7 +233,7 @@ function nonNegative(v: unknown, path: string): number {
   return n;
 }
 
-function decodeCompleteness(v: unknown, path: string): Completeness {
+export function decodeCompleteness(v: unknown, path: string): Completeness {
   const c = object(v, path);
   if (typeof c['truncated'] !== 'boolean') {
     throw new DecodeError(`${path}/truncated`, 'expected a boolean');

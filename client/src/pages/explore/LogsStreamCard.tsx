@@ -1,7 +1,8 @@
 /**
  * The Log lines card of Explore › Logs (plan #66 Part C §3.9; SRF-036 subset): the merged
- * completeness of the pages read, and `LogStream` (order, wrap, the virtualised list) at a fixed
- * height, or a loading note until the pager of the current run exists.
+ * completeness of the pages read (in Patterns, the patterns answer's, #376), and `LogStream`
+ * (order, wrap, the virtualised list, Show › Patterns) at a fixed height, or a loading note until
+ * the pager of the current run exists.
  */
 import { useMemo, type JSX } from 'react';
 import { t } from '../../i18n/t';
@@ -9,7 +10,11 @@ import type { InspectOrigin } from '../../inspector/types';
 import { useChartInspect } from '../../inspector/useChartInspect';
 import { Card } from '../../kit/Card';
 import { cx } from '../../kit/cx';
+import type { Api } from '../../api/Api';
+import type { PatternBaseline } from '../../api/types';
 import type { DedupeMode } from '../../logs/dedupe';
+import { patternsCompleteness, usePatternEntry } from '../../logs/patternCache';
+import type { LogMode } from '../../logs/patternMode';
 import { LogStream } from '../../logs/LogStream';
 import type { LogPager, LogPagerState } from '../../logs/logPager';
 import { CompletenessNotice } from './CompletenessNotice';
@@ -31,13 +36,27 @@ export interface LogsStreamCardProps {
   /** Dedupe (T26-025): `dedupe=` in the URL. */
   readonly dedupe: DedupeMode;
   readonly onDedupeChange: (m: DedupeMode) => void;
+  /** Show (T26-051): `view=patterns` in the URL. */
+  readonly mode: LogMode;
+  readonly onModeChange: (m: LogMode) => void;
+  /** The patterns baseline (T26-051): `baseline=` in the URL. */
+  readonly patternBaseline: PatternBaseline;
+  readonly onPatternBaselineChange: (b: PatternBaseline) => void;
+  /** The patterns route (T26-041). */
+  readonly patternsApi: Pick<Api, 'queryPatterns'>;
   readonly onDirectionChange: (d: 'backward' | 'forward') => void;
   readonly onRerun: () => void;
   readonly onNarrow: () => void;
 }
 
 export function LogsStreamCard(p: LogsStreamCardProps): JSX.Element {
-  const completeness = p.state?.completeness ?? null;
+  // While Patterns is shown the notice is the patterns answer's (T26-049, PRF-031; #376 §4.3).
+  const patterns = usePatternEntry(p.pager, p.patternBaseline);
+  const patternNotice = useMemo(() => patternsCompleteness(patterns), [patterns]);
+  const completeness =
+    p.mode === 'patterns' && p.state?.phase !== 'series'
+      ? patternNotice
+      : (p.state?.completeness ?? null);
   const q = p.q;
   const origin = useMemo<Omit<InspectOrigin, 'window'>>(
     () => ({
@@ -68,6 +87,11 @@ export function LogsStreamCard(p: LogsStreamCardProps): JSX.Element {
             onPrettifyChange={p.onPrettifyChange}
             dedupe={p.dedupe}
             onDedupeChange={p.onDedupeChange}
+            mode={p.mode}
+            onModeChange={p.onModeChange}
+            patternBaseline={p.patternBaseline}
+            onPatternBaselineChange={p.onPatternBaselineChange}
+            patternsApi={p.patternsApi}
             onDirectionChange={p.onDirectionChange}
             onRerun={p.onRerun}
             {...(onInspect === undefined ? {} : { onInspect })}

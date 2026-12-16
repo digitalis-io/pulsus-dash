@@ -9,7 +9,8 @@
  * `barchartModel` (plan #173 Part 3b §4.1); the key's last element is its baseline offset.
  */
 import type { RunAt } from '../vis/useComparisonLayers';
-import type { DataPanelSpec, PlannedQuery } from '../api/types';
+import type { Api } from '../api/Api';
+import type { DataPanelSpec, PatternBaseline, PlannedQuery } from '../api/types';
 import type { Completeness, VolumeResult } from '../data/decode';
 import type { FrameData, SeriesFrame } from '../data/frames';
 import type { Diagnostic } from '../editor/lang/types';
@@ -41,6 +42,7 @@ import { panelUnits, type PanelUnits } from '../vis/units';
 import { stateOptions } from '../vis/valueMappings';
 import type { DedupeMode } from '../logs/dedupe';
 import type { LogPager, LogPagerState } from '../logs/logPager';
+import type { LogMode } from '../logs/patternMode';
 import type { PanelRun } from './usePanelRun';
 import { panelLegend, type PanelLegend } from './legend';
 import { histogramOptions } from './options';
@@ -109,6 +111,14 @@ export interface PanelStream {
   /** Dedupe (T26-021, T26-025): the saved start (off by default), as the minimap. */
   readonly dedupe: DedupeMode;
   readonly setDedupe: (m: DedupeMode) => void;
+  /** Show (T26-040, T26-051): the saved start (Lines by default), as the minimap. */
+  readonly mode: LogMode;
+  readonly setMode: (m: LogMode) => void;
+  /** The patterns baseline (T26-051): the saved start (7 days earlier by default), as the minimap. */
+  readonly patternBaseline: PatternBaseline;
+  readonly setPatternBaseline: (b: PatternBaseline) => void;
+  /** The patterns route (T26-041). */
+  readonly patternsApi: Pick<Api, 'queryPatterns'>;
   readonly setDirection: (d: 'backward' | 'forward') => void;
   /** Drift's Run again. */
   readonly rerun: () => void;

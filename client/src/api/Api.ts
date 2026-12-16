@@ -38,6 +38,8 @@ import type {
   InstantRequest,
   LogMatchRequest,
   LogsRequest,
+  PatternsRequest,
+  PatternsResult,
   PromMatchRequest,
   RangeRequest,
   RefPage,
@@ -102,6 +104,12 @@ export interface Api {
   queryLogs(tenant: string, req: LogsRequest, signal?: AbortSignal): Promise<LogsResult>;
   /** Log volume by level on the BFF's grid. */
   queryVolume(tenant: string, req: VolumeRequest, signal?: AbortSignal): Promise<VolumeResult>;
+  /** The log patterns of a window and their status against a baseline (T26-041, T26-042). */
+  queryPatterns(
+    tenant: string,
+    req: PatternsRequest,
+    signal?: AbortSignal,
+  ): Promise<PatternsResult>;
   /** The data-source check of the tenant's binding (T06-025). */
   checkDataSource(tenant: string, signal?: AbortSignal): Promise<DataSourceStatus>;
   /** Label names (`GET /prom/labels`). Unknown tenant → `ApiError('notFound')`; errors as `queryRange`. */

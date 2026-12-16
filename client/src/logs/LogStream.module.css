@@ -19,11 +19,48 @@
   padding-bottom: var(--space-2);
 }
 
-/* The list body: the lists, then the minimap column at the inline end (T26-001). */
+/* The list body: the lists, then the minimap column at the inline end (T26-001); Patterns lies
+   over both (T26-040). */
 .body {
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
+}
+
+/* Under Patterns the lists keep their layout and scroll position, unseen and inert (#376). */
+.lists[inert] {
+  visibility: hidden;
+}
+
+/* Back to Lines after a switch: the lists fade in (opacity only; none under reduced motion). */
+:global(:where(:root[data-motion='full'])) .lists[data-fade] {
+  animation: filtered-in var(--motion-fast) var(--motion-easing-out);
+}
+
+/* The Patterns layer over the body (T26-040). */
+.patternLayer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.patternLoading {
+  margin: 0;
+  padding-inline: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  line-height: var(--size-log-row);
+}
+
+/* Baseline and Sort in the toolbar (T26-048, T26-051): the label beside its trigger, one control
+   high like the other toolbar controls. */
+.inlineSelect > div {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 /* The list area: the unfiltered list, and the filtered list laid over it (#288). */

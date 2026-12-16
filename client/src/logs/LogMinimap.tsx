@@ -62,6 +62,8 @@ export interface LogMinimapProps {
   readonly onErrorStep: (dir: 1 | -1, step: ErrorStep | null) => void;
   /** The column fades in (the minimap was turned on, not mounted with the list). */
   readonly fadeIn: boolean;
+  /** Patterns lies over the body (T26-040): the column stays mounted, inert and hidden. */
+  readonly inert?: boolean;
   readonly ref?: Ref<LogMinimapHandle>;
 }
 
@@ -95,7 +97,7 @@ function useForcedColours(): boolean {
 }
 
 function LogMinimapImpl(props: LogMinimapProps): JSX.Element {
-  const { source, onJump, onPress, onErrorStep, fadeIn, ref } = props;
+  const { source, onJump, onPress, onErrorStep, fadeIn, inert = false, ref } = props;
   const stripRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
@@ -303,7 +305,12 @@ function LogMinimapImpl(props: LogMinimapProps): JSX.Element {
   };
 
   return (
-    <div className={cx(styles['column'])} data-log-minimap="" data-fade={fadeIn ? '' : undefined}>
+    <div
+      className={cx(styles['column'])}
+      data-log-minimap=""
+      data-fade={fadeIn ? '' : undefined}
+      inert={inert}
+    >
       <IconButton
         icon="chevron-up"
         aria-label={t('logs.minimap.previous')}

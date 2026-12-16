@@ -291,6 +291,12 @@ export function script(page: Page, h: KeyboardHarness, elsewhere?: string) {
       ['link', 'button', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option'].includes(role)
     ) {
       await press('Enter');
+    } else if (/^radio "Patterns"(?: #\d+)?$/.test(key)) {
+      // Show › Patterns (#376) would put a log list in Patterns, whose Baseline and Sort a replayed
+      // drain cannot reach (each round enters the state afresh, in Lines): the arrow operates the
+      // option and moves focus back to Lines without selecting (a toggle group). K3's L34 and K5's
+      // L33 switch to Patterns and operate its controls.
+      await press('ArrowLeft');
     } else if (['checkbox', 'switch', 'radio'].includes(role)) await press('Space');
     else if (role === 'slider') {
       await press('End');

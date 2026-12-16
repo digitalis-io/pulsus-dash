@@ -1,5 +1,5 @@
 /**
- * Board spec v32 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
+ * Board spec v33 on the client (plan #61 Part B §3.5; v2 by plan #64 Part B §3.2, v3 by plan #173
  * Part 1 §3.2–3.4, v4 by plan #215 §3.7: tags, accepted and kept; v5 by plan #198 Part 1 §4.1:
  * widgets, query optional, text and clock; v6 by plan #216 Part 1 §4.1: the board list; v7 by plan
  * #234 Part 1 §3.3: the geomap; v8, the units version, by #290 §3.1: `vis.unit`; v9, the variables
@@ -22,7 +22,8 @@
  * instant-kinds version, by #551: `options.queryType` on a bar chart, pie, bar gauge and
  * histogram; v30, the grouped-bars version, by #434: a bar chart's `groupBy` and `groupMode`;
  * v31, the field-config version, by #421: a line's and stat's `vis.fields`; v32, the tooltip
- * version, by #583: a line's `options.tooltip`): the server's validator
+ * version, by #583: a line's `options.tooltip`; v33, the log-patterns version, by #376: a Logs
+ * panel's `mode` (lines or patterns) and `patternBaseline`): the server's validator
  * (`server/internal/spec/shape.go`, `validate.go`) ported to parsed JSON, canonical JSON and panel
  * ids. The two are held together by the shared fixtures `api/fixtures/board-spec/`.
  *
@@ -1078,6 +1079,8 @@ function checkRules(c: Collector, b: BoardSpec): void {
     enumOf('queryType', o.queryType, OPTION_VALUES.queryType);
     // A Logs panel's dedupe (board spec v17, #372).
     enumOf('dedupe', o.dedupe, OPTION_VALUES.dedupe);
+    // A Logs panel's patterns baseline (board spec v33, #376).
+    enumOf('patternBaseline', o.patternBaseline, OPTION_VALUES.patternBaseline);
     stateOptions(pointer, o);
     // A line's fill and stacking (board spec v20, the style version, #405, T27 §6): an integer
     // opacity 0–100; a gradient only with it; the stack mode and its group.
@@ -1267,7 +1270,9 @@ function checkRules(c: Collector, b: BoardSpec): void {
         ? OPTION_VALUES.boardListMode
         : kind === 'bargauge'
           ? OPTION_VALUES.bargaugeMode
-          : OPTION_VALUES.mode;
+          : kind === 'logs'
+            ? OPTION_VALUES.logMode
+            : OPTION_VALUES.mode;
     if (o.mode !== undefined) str(`${pointer}/mode`, o.mode, oneOf(modes, key('mode.invalid')));
     if (o.content !== undefined) {
       str(`${pointer}/content`, o.content, (s) =>

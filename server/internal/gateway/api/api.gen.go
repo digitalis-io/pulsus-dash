@@ -1930,13 +1930,13 @@ func (e LogqlPatternStatusesKind) Valid() bool {
 
 // Defines values for LogqlPatternsListKind.
 const (
-	Patterns LogqlPatternsListKind = "patterns"
+	LogqlPatternsListKindPatterns LogqlPatternsListKind = "patterns"
 )
 
 // Valid indicates whether the value is a known member of the LogqlPatternsListKind enum.
 func (e LogqlPatternsListKind) Valid() bool {
 	switch e {
-	case Patterns:
+	case LogqlPatternsListKindPatterns:
 		return true
 	default:
 		return false
@@ -3941,7 +3941,9 @@ const (
 	VisOptionsModeCode     VisOptionsMode = "code"
 	VisOptionsModeGradient VisOptionsMode = "gradient"
 	VisOptionsModeLcd      VisOptionsMode = "lcd"
+	VisOptionsModeLines    VisOptionsMode = "lines"
 	VisOptionsModeMarkdown VisOptionsMode = "markdown"
+	VisOptionsModePatterns VisOptionsMode = "patterns"
 	VisOptionsModeRecent   VisOptionsMode = "recent"
 	VisOptionsModeSearch   VisOptionsMode = "search"
 	VisOptionsModeStarred  VisOptionsMode = "starred"
@@ -3959,7 +3961,11 @@ func (e VisOptionsMode) Valid() bool {
 		return true
 	case VisOptionsModeLcd:
 		return true
+	case VisOptionsModeLines:
+		return true
 	case VisOptionsModeMarkdown:
+		return true
+	case VisOptionsModePatterns:
 		return true
 	case VisOptionsModeRecent:
 		return true
@@ -4028,6 +4034,27 @@ func (e VisOptionsOrientation) Valid() bool {
 	case VisOptionsOrientationHorizontal:
 		return true
 	case VisOptionsOrientationVertical:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for VisOptionsPatternBaseline.
+const (
+	VisOptionsPatternBaselineN1d  VisOptionsPatternBaseline = "1d"
+	VisOptionsPatternBaselineN7d  VisOptionsPatternBaseline = "7d"
+	VisOptionsPatternBaselinePrev VisOptionsPatternBaseline = "prev"
+)
+
+// Valid indicates whether the value is a known member of the VisOptionsPatternBaseline enum.
+func (e VisOptionsPatternBaseline) Valid() bool {
+	switch e {
+	case VisOptionsPatternBaselineN1d:
+		return true
+	case VisOptionsPatternBaselineN7d:
+		return true
+	case VisOptionsPatternBaselinePrev:
 		return true
 	default:
 		return false
@@ -8362,6 +8389,7 @@ type VisOptions struct {
 	Order             *VisOptionsOrder             `json:"order,omitempty"`
 	Orientation       *VisOptionsOrientation       `json:"orientation,omitempty"`
 	Parts             *bool                        `json:"parts,omitempty"`
+	PatternBaseline   *VisOptionsPatternBaseline   `json:"patternBaseline,omitempty"`
 	PerPage           *int                         `json:"perPage,omitempty"`
 	PointSize         *float32                     `json:"pointSize,omitempty"`
 	Prettify          *bool                        `json:"prettify,omitempty"`
@@ -8465,6 +8493,9 @@ type VisOptionsOrder string
 
 // VisOptionsOrientation defines model for VisOptions.Orientation.
 type VisOptionsOrientation string
+
+// VisOptionsPatternBaseline defines model for VisOptions.PatternBaseline.
+type VisOptionsPatternBaseline string
 
 // VisOptionsQueryType defines model for VisOptions.QueryType.
 type VisOptionsQueryType string

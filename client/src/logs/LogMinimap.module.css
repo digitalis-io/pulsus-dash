@@ -10,6 +10,11 @@
   min-height: 0;
 }
 
+/* Under Patterns (T26-040): kept, unseen and inert. */
+.column[inert] {
+  visibility: hidden;
+}
+
 :global(:where(:root[data-motion='full'])) .column[data-fade] {
   animation: minimap-in var(--motion-fast) var(--motion-easing-out);
 }

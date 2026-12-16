@@ -1549,6 +1549,30 @@ Display menu's Dedupe section). `LogDisplayField` adds the **Dedupe** select, st
 other than Off. A server before v17 refuses the key with `board.json.unknownKey`, read as the saved
 log display text above. A v16 binary cannot read a v17 head (`ErrSchemaTooNew`).
 
+### Saved patterns view (#376)
+
+Board spec v33, the log-patterns version ([the boards API](../server/boards-api.md#log-patterns-v33)),
+adds `mode` and `patternBaseline` to `OPTION_KEYS.logs`: on a Logs panel `mode` takes
+`OPTION_VALUES.logMode` (`lines`, `patterns`; absent means `lines`) in `widgetOptions`, so a text
+widget's `markdown` is `board.options.mode.invalid` there; `patternBaseline` (after `dedupe` in
+`OPTION_ORDER`, a string) takes `prev`, `1d` or `7d` (`OPTION_VALUES.patternBaseline`; absent means
+`7d`), another value `board.options.patternBaseline.invalid` ("Choose a listed baseline.").
+`logDisplay` gains `mode` (`logModeOf`: only `patterns` is Patterns) and `patternBaseline`
+(`patternBaselineOf`: `prev` and `1d` kept, else `7d`); `useLogPanelRun` keeps both as session state
+started from the saved display (a saved change resets them, as dedupe), and `PanelStream` hands
+`mode`, `setMode`, `patternBaseline`, `setPatternBaseline` and `patternsApi` (the page's `Api`) to
+`LogStream`. `LogDisplayField` adds **Show** (a segmented control) and **Baseline** (a select),
+storing only a value other than Lines and 7 days earlier. A server before v33 refuses either key
+with `board.json.unknownKey` (`LOG_OPTION_POINTER` knows `mode` and `patternBaseline`), read as the
+saved log display text above. A v32 binary cannot read a v33 head (`ErrSchemaTooNew`).
+
+While the panel shows Patterns, `PanelFrame` reads the shown baseline's entry of the pager's
+`PatternCache` (`usePatternEntry(run.stream?.pager ?? null, run.stream?.patternBaseline ?? '7d')`,
+called on every render) and the header badge is `patternsCompleteness(entry)` in place of the
+pager's: it appears when the answer arrives, with no pager event, and there is none while it loads,
+after an error or for the `pipeline` answer. Full screen mounts another `LogStream` over the same
+pager, so its patterns are not asked for again.
+
 The view (`PanelView` kind `stream`) is `LogStream` with `prefetchRows` `PANEL_PREFETCH_ROWS` (50),
 so a board of log panels loads one page each until a reader scrolls near an end. While the panel's
 full screen is open its body shows "Shown at full screen" (`streamHidden`), so one pager has one

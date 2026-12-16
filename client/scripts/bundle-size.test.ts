@@ -35,6 +35,8 @@ const LAZY = [
   ['src/charts/GeoMapFrame.tsx', 'assets/GeoMapFrame-x.js'],
   ['src/engine/canvas2d/geo/scene.ts', 'assets/scene-x.js'],
   ['src/pages/alerts/NotificationPreviewDrawer.tsx', 'assets/NotificationPreviewDrawer-x.js'],
+  // The log patterns list (#376 §2): lazy, never in the initial JS.
+  ['src/logs/PatternList.tsx', 'assets/PatternList-x.js'],
 ] as const;
 
 interface Overrides {

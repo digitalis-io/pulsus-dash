@@ -334,6 +334,13 @@ named "Log lines: `<panel>`", **newest first**:
   Both start from the panel's saved display each time the board opens. With a filter typed,
   **Display** › **Context lines** shows 2, 5 or 10 lines around each match; it is never saved and
   goes back to **None** when the filter is cleared.
+- **Show** › **Patterns** lists the panel's lines grouped by pattern, with **NEW** for a pattern
+  absent from the baseline window, its count and a small chart of when it happened, and **Baseline**
+  and **Sort** in place of the line controls ([Explore: logs](explore-logs.md#patterns)). It works
+  for a query that is only a stream selector; **Lines** shows the lines where you left them. While
+  Patterns is shown the header's **Partial data** or **Warnings** badge is the patterns' own (none
+  while they load), and the lines' again in Lines. Full screen shows the same patterns without
+  loading them again.
 - **Expanding a line.** A JSON or logfmt line has a **›** after its level: press it (or **→** on
   the focused line) to show its fields under it, with values exactly as written; it never opens the
   Inspector ([Explore: logs](explore-logs.md#the-log-lines)). Open lines are not saved.
@@ -344,12 +351,14 @@ named "Log lines: `<panel>`", **newest first**:
 - **Saved display.** In the panel editor, a **Logs** panel has **Log display**: **Order**, **Wrap
   lines**, **Show level** (the level tag before each line; cleared, the tag is not drawn and the
   level is still read out to screen readers), **Show minimap** (on unless cleared), **Prettify
-  JSON** (off unless set), **Dedupe** (Off, Exact, Numbers or Signature) and **Row labels**, label
-  names separated by commas
+  JSON** (off unless set), **Dedupe** (Off, Exact, Numbers or Signature), **Show** (Lines unless
+  set to Patterns), **Baseline** (7 days earlier unless set to Previous window or 1 day earlier) and
+  **Row labels**, label names separated by commas
   (up to 8, such as `app, pod`), shown as `name=value` after each line's time. They are saved with
   the board, and the panel starts from them each time the board opens. A server that does not know
   them yet refuses the save with "This server does not support saved log display options yet".
-- The order, wrap and **Display** items in the panel's own toolbar belong to you on this page: they
+- The order, wrap, **Display** items, **Show** and **Baseline** in the panel's own toolbar belong to
+  you on this page (**Sort** always starts at Care): they
   start from the saved display, are not saved with the board and not in its address, and go back to the saved
   display when the board opens again or someone saves a new one. **Filter lines** is never saved:
   the panel starts unfiltered each time the board opens, and full screen has its own filter.
@@ -1397,7 +1406,8 @@ but cannot be saved." Leaving the page still asks first.
 - At most 8 thresholds per panel, labels up to 200 characters; a legend shows at most 50 series.
 - Log panels: pages of 1 000 lines and 10⁶ lines held per panel (lines far from the view are let go
   and loaded again when you scroll back), as Explore › Logs; a viewer's order, wrap, minimap,
-  Prettify JSON and dedupe are not saved (the editor's Log display is). At most 8 row labels.
+  Prettify JSON, dedupe, Show, Baseline and Sort are not saved (the editor's Log display is). At most
+  8 row labels. Patterns: a stream selector only, at most 1 000 per panel.
 - At most the newest 500 event markers in a time range; marker text up to 500 characters.
 - Charts: no glide after a flick, no zoom by scrolling over an axis, no value zoom on heatmaps, no
   touch gestures, and other panels follow a zoom only when it ends.

@@ -60,7 +60,4 @@ func TestV32Tooltip(t *testing.T) {
 	if _, err := DecodeBoardUpTo(raw, 32, 31); !errors.Is(err, ErrSchemaTooNew) {
 		t.Errorf("DecodeBoardUpTo(v32, 32, 31) = %v, want ErrSchemaTooNew", err)
 	}
-	if BoardSchemaVersion != 32 {
-		t.Errorf("BoardSchemaVersion = %d, want 32", BoardSchemaVersion)
-	}
 }

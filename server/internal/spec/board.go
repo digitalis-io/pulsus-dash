@@ -43,8 +43,10 @@ import (
 // pie, bargauge and histogram (#551, T22-020); 30, the grouped-bars version, adds a bar chart's
 // options groupBy and groupMode (#434, T22 §4.9.2); 31, the field-config version, adds a line's
 // and stat's vis.fields (#421, T28 §6); 32, the tooltip version, adds a line's options.tooltip,
-// its mode and sort (#583, T27-016). Each version is a subset of the next.
-const BoardSchemaVersion int64 = 32 // adds a line's vis.options.tooltip, the tooltip version (#583)
+// its mode and sort (#583, T27-016); 33, the log-patterns version, adds a Logs panel's options
+// mode (lines or patterns) and patternBaseline (#376, T26 §5.3). Each version is a subset of the
+// next.
+const BoardSchemaVersion int64 = 33 // adds a Logs panel's mode and patternBaseline, the log-patterns version (#376)
 
 // Board is a board spec. Panels are the ungrouped panels drawn above the sections. Tags are 0 to
 // 16 unique AnnotationTags in their order; an empty list is the same as none (no key).
@@ -276,6 +278,9 @@ type Options struct {
 	Prettify *bool `json:"prettify,omitempty"`
 	// Logs (v17, the log-dedupe version, #372): off (default), exact, numbers or signature.
 	Dedupe *string `json:"dedupe,omitempty"`
+	// Logs (v33, the log-patterns version, #376): the patterns baseline, prev, 1d or 7d (default);
+	// the view is Mode (lines, the default, or patterns).
+	PatternBaseline *string `json:"patternBaseline,omitempty"`
 	// State timeline (v18, the state-timeline version, #170; T21 §5): value mappings (at most 32,
 	// first match wins), when to draw value texts (auto, always or never), the bar's share of a row
 	// (0.5 to 1) and rows per page (a whole number 1 to 100).
@@ -548,7 +553,7 @@ func DecodeBoard(raw []byte, schemaVersion int64) (Board, error) {
 }
 
 // DecodeBoardUpTo decodes a stored spec of schemaVersion when schemaMax is the newest version the
-// caller reads. Versions 1 to 31 decode unchanged (each is a subset of the next: the identity upcast); a
+// caller reads. Versions 1 to 33 decode unchanged (each is a subset of the next: the identity upcast); a
 // version above schemaMax returns ErrSchemaTooNew and a version below 1 ErrSchemaVersion. With
 // schemaMax 1 it decodes as the previous release did (plan #64 Part B §4.7).
 func DecodeBoardUpTo(raw []byte, schemaVersion, schemaMax int64) (Board, error) {

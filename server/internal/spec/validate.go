@@ -113,6 +113,10 @@ var (
 	logLevels = []string{"tag", "none"}
 	// logDedupes are a Logs panel's dedupe modes (board spec v17, #372).
 	logDedupes = []string{"off", "exact", "numbers", "signature"}
+	// logModes and patternBaselines are a Logs panel's view and patterns baseline (board spec v33,
+	// #376).
+	logModes         = []string{"lines", "patterns"}
+	patternBaselines = []string{"prev", "1d", "7d"}
 	// showValues and healthStates are a state timeline's (board spec v18, #170, T21 §5).
 	showValues   = []string{"auto", "always", "never"}
 	healthStates = []string{"ok", "watch", "degraded", "failing", "unknown"}
@@ -942,6 +946,8 @@ func (v *validator) options(pointer, kind string, o Options) {
 	enum("queryType", o.QueryType, queryTypes)
 	// A Logs panel's dedupe (board spec v17, #372).
 	enum("dedupe", o.Dedupe, logDedupes)
+	// A Logs panel's patterns baseline (board spec v33, #376).
+	enum("patternBaseline", o.PatternBaseline, patternBaselines)
 	v.stateOptions(pointer, o)
 	// A line's fill and stacking (board spec v20, the style version, #405, T27 §6): an integer
 	// opacity 0 to 100; a gradient only with it; the stack mode and its group.
@@ -1321,6 +1327,8 @@ func (v *validator) widgetOptions(pointer, kind string, o Options) {
 			modes = boardListModes
 		case "bargauge":
 			modes = bargaugeModes
+		case "logs":
+			modes = logModes
 		}
 		v.str(pointer+"/mode", *o.Mode, oneOf(modes, key("mode.invalid")))
 	}

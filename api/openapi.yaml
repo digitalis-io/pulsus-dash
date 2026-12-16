@@ -2094,7 +2094,8 @@ components:
         colourMode: { type: string, enum: [value, background, none] }
         textMode: { type: string, enum: [auto, value, valueAndName, name] }
         graphMode: { type: string, enum: [sparkline, none] }
-        mode: { type: string, enum: [markdown, code, starred, recent, search, tag, basic, gradient, lcd] }
+        # A Logs panel's lines or patterns view by v33, the log-patterns version (#376, T26 §5.3).
+        mode: { type: string, enum: [markdown, code, starred, recent, search, tag, basic, gradient, lcd, lines, patterns] }
         content: { type: string }
         language: { type: string, enum: [plaintext, json, yaml, sql, promql, logql, go, shell] }
         zones: { type: array, minItems: 1, maxItems: 12, items: { $ref: '#/components/schemas/ClockZone' } }
@@ -2138,6 +2139,9 @@ components:
         # Board spec v17, the log-dedupe version (#372, T26 §5.3): a Logs panel's dedupe (off when
         # absent). Server rules (board.options.dedupe.invalid).
         dedupe: { type: string, enum: ['off', exact, numbers, signature] }
+        # Board spec v33, the log-patterns version (#376, T26 §5.3): a Logs panel's patterns baseline
+        # (7d when absent). Server rules (board.options.patternBaseline.invalid).
+        patternBaseline: { type: string, enum: [prev, 1d, 7d] }
         # Board spec v18, the state-timeline version (#170, T21 §5): a state timeline's value
         # mappings (at most 32, first match wins), when to draw value texts in segments (auto when
         # absent), the bar's share of a row (0.5 to 1, 0.9 when absent) and rows per page (1 to 100,

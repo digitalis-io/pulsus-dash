@@ -10,7 +10,9 @@
  * the minimap column, which maps the whole shown list (every held row, or the matches of Filter
  * lines) and jumps the list on a press, a drag and Previous or Next error. With Prettify JSON
  * (T26-009) a JSON row shows its printed text and is measured as a wrapped row is, estimated from
- * the buffer's pretty-line count.
+ * the buffer's pretty-line count. With the patterns route (T26-040, #376) Show › Patterns lays
+ * `PatternLayer` over the body; the lists and the minimap stay mounted, inert and hidden, so Lines
+ * shows the same top row again without a request.
  */
 import { elementScroll, useVirtualizer, type VirtualItem } from '@tanstack/react-virtual';
 import {
@@ -27,6 +29,8 @@ import {
   type MouseEvent as ReactMouseEvent,
   type Ref,
 } from 'react';
+import type { Api } from '../api/Api';
+import type { PatternBaseline } from '../api/types';
 import { LOG_LEVELS } from '../data/logFrame';
 import { t } from '../i18n/t';
 import { useSelection } from '../inspector/host';
@@ -55,6 +59,8 @@ import {
   tailSentinel,
 } from './logRow';
 import type { LogPager } from './logPager';
+import { PatternLayer } from './PatternLayer';
+import type { LogMode, PatternSort } from './patternMode';
 import { RowBody, rowArrowKey, treeExtraPx } from './LogTree';
 import { useScrollerInput } from './useScrollerInput';
 import { useShownList } from './useShownList';
@@ -87,6 +93,7 @@ const SENTINEL_PX = size['log-sentinel'];
 const COLUMN_PX = font.size.sm * font.advance.mono;
 const COUNT = new Intl.NumberFormat('en-GB');
 const NO_ROWS = matchSequence([], 0);
+const noBaselineChange = (): void => undefined;
 /** The gutter and timestamp, before any line is mounted to measure. */
 const LINE_INSET_PX = 240;
 /** Frames the wrapped re-slice re-applies its anchor while rows measure (§4.5 step 4). */
@@ -131,6 +138,15 @@ export interface LogStreamProps {
   readonly dedupe?: DedupeMode;
   /** The Display menu's Dedupe section (T26-025); absent: no Dedupe section. */
   readonly onDedupeChange?: (m: DedupeMode) => void;
+  /** Show (T26-040): `lines` (default) or `patterns`. */
+  readonly mode?: LogMode;
+  /** The Show control; with `patternsApi`, else the stream is `lines` (T26-040). */
+  readonly onModeChange?: (m: LogMode) => void;
+  /** The patterns baseline (T26-051); default `7d`. */
+  readonly patternBaseline?: PatternBaseline;
+  readonly onPatternBaselineChange?: (b: PatternBaseline) => void;
+  /** The patterns route (T26-041); absent: no Show control. */
+  readonly patternsApi?: Pick<Api, 'queryPatterns'>;
   /** The Filter lines text and Context lines the list starts with (the log harness's golden page,
    *  #729); default none. Both stay the list's own state afterwards; Context needs text. */
   readonly initialFilter?: InitialFilter;
@@ -220,6 +236,11 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     onPrettifyChange,
     dedupe = 'off',
     onDedupeChange,
+    mode = 'lines',
+    onModeChange,
+    patternBaseline = '7d',
+    onPatternBaselineChange,
+    patternsApi,
     initialFilter,
     onDirectionChange,
     onRerun,
@@ -296,6 +317,19 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     setMinimapSeen(minimap);
     setMinimapFade(minimap);
   }
+  // Show (T26-040): Patterns needs the control and the route; else the stream is Lines.
+  const shownMode: LogMode =
+    onModeChange !== undefined && patternsApi !== undefined ? mode : 'lines';
+  /** Sort (T26-048): the session's own, never saved; a remount is Care (AUD-010). */
+  const [sort, setSort] = useState<PatternSort>('care');
+  // The shown layer fades in after a switch, not when the stream mounts with it.
+  const [modeSeen, setModeSeen] = useState(shownMode);
+  const [modeFade, setModeFade] = useState(false);
+  if (modeSeen !== shownMode) {
+    setModeSeen(shownMode);
+    setModeFade(true);
+  }
+  const patterns = shownMode === 'patterns';
   const minimapSource = useMemo(
     () => (derived ? sequenceSource(buffer, seq ?? NO_ROWS, derivedShown) : heldSource(buffer)),
     // firstOrd and endOrd: a page in or out is a new held source; `version`: a published step.
@@ -653,7 +687,8 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
   // After a render whose visible range or state changed: protect, grow, load, re-slice (§4.5).
   useEffect(() => {
     // While the derived list is shown, the hidden list neither loads nor re-slices (#288).
-    if (state.phase !== 'streams' || current.restore !== null || derived) return;
+    // Nor while Patterns lies over both (T26-052: switching rebuilds neither list).
+    if (state.phase !== 'streams' || current.restore !== null || derived || patterns) return;
     // Until the virtualiser has seen the scroller's offset (a write's scroll event is async), its
     // items describe another position than `scrollTop`: wait for the scroll event's render.
     const scroller = scrollerRef.current;
@@ -705,6 +740,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     current.restore,
     direction,
     derived,
+    patterns,
   ]);
 
   const scrollToOrd = (ord: number): void => {
@@ -980,9 +1016,26 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
           ...(onPrettifyChange === undefined ? {} : { onPrettifyChange }),
           ...(onDedupeChange === undefined ? {} : { onDedupeChange }),
         }}
+        {...(onModeChange === undefined || patternsApi === undefined
+          ? {}
+          : {
+              patterns: {
+                mode: shownMode,
+                onModeChange,
+                baseline: patternBaseline,
+                onBaselineChange: onPatternBaselineChange ?? noBaselineChange,
+                sort,
+                onSortChange: setSort,
+              },
+            })}
       />
       <div className={cx(styles['body'])}>
-        <div className={cx(styles['lists'])}>
+        <div
+          className={cx(styles['lists'])}
+          data-log-lists=""
+          inert={patterns}
+          data-fade={!patterns && modeFade ? '' : undefined}
+        >
           {/* Enter on the region focuses its first visible row (T25 §4.2). */}
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
           <div
@@ -1041,6 +1094,16 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
             onPress={onMinimapPress}
             onErrorStep={onMinimapStep}
             fadeIn={minimapFade}
+            inert={patterns}
+          />
+        )}
+        {patterns && patternsApi !== undefined && (
+          <PatternLayer
+            pager={pager}
+            api={patternsApi}
+            baseline={patternBaseline}
+            sort={sort}
+            fade={modeFade}
           />
         )}
       </div>

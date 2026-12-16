@@ -15,6 +15,8 @@ describe('unit:logs-params', () => {
       minimap: true,
       prettify: false,
       dedupe: 'off',
+      mode: 'lines',
+      patternBaseline: '7d',
     });
   });
 
@@ -90,6 +92,8 @@ describe('unit:logs-params', () => {
       minimap: true,
       prettify: false,
       dedupe: 'off',
+      mode: 'lines',
+      patternBaseline: '7d',
     });
   });
 
@@ -103,6 +107,8 @@ describe('unit:logs-params', () => {
           ['minimap', 'off'],
           ['pretty', 'on'],
           ['dedupe', 'exact'],
+          ['view', 'patterns'],
+          ['baseline', 'prev'],
         ],
         DEFAULT_LOGS,
       ),
@@ -125,6 +131,8 @@ describe('unit:logs-params', () => {
           minimap: false,
           prettify: true,
           dedupe: 'signature',
+          mode: 'lines',
+          patternBaseline: '7d',
         },
       ),
     ).toEqual([
@@ -151,5 +159,49 @@ describe('unit:logs-params', () => {
     expect(normalisedLogsSearch(`${CTX}&pretty=on&q=x`, ENV)).toBeNull();
     expect(normalisedLogsSearch(`${CTX}&dedupe=loud&q=x`, ENV)).toBe(`${CTX}&q=x`);
     expect(normalisedLogsSearch(`${CTX}&dedupe=numbers&q=x`, ENV)).toBeNull();
+  });
+
+  // unit:logs-params (#376, T26-051, IA-022): `view` and `baseline`.
+  it('reads view=patterns and baseline=1d', () => {
+    expect(
+      readLogsParams([
+        ['view', 'patterns'],
+        ['baseline', '1d'],
+      ]),
+    ).toMatchObject({ mode: 'patterns', patternBaseline: '1d' });
+  });
+
+  it('reads view and baseline: the first value; any other value is lines or 7d', () => {
+    expect(readLogsParams([['view', 'grid']]).mode).toBe('lines');
+    expect(
+      readLogsParams([
+        ['view', 'patterns'],
+        ['view', 'lines'],
+      ]).mode,
+    ).toBe('patterns');
+    expect(readLogsParams([['baseline', '7d']]).patternBaseline).toBe('7d');
+    expect(readLogsParams([['baseline', '2d']]).patternBaseline).toBe('7d');
+    expect(readLogsParams([['baseline', 'prev']]).patternBaseline).toBe('prev');
+  });
+
+  it('writes view and baseline sorted with the rest; defaults write nothing', () => {
+    expect(
+      writeLogsParams([['zz', '1']], {
+        ...DEFAULT_LOGS,
+        mode: 'patterns',
+        patternBaseline: 'prev',
+        dedupe: 'exact',
+      }),
+    ).toEqual([
+      ['baseline', 'prev'],
+      ['dedupe', 'exact'],
+      ['view', 'patterns'],
+      ['zz', '1'],
+    ]);
+    expect(writeLogsParams([], { ...DEFAULT_LOGS, mode: 'lines', patternBaseline: '7d' })).toEqual(
+      [],
+    );
+    expect(normalisedLogsSearch(`${CTX}&q=x&view=patterns`, ENV)).toBeNull();
+    expect(normalisedLogsSearch(`${CTX}&baseline=7d&q=x&view=grid`, ENV)).toBe(`${CTX}&q=x`);
   });
 });
