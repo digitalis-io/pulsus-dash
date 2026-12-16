@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/binary"
+	"strconv"
 	"testing"
 	"time"
 
@@ -22,6 +23,12 @@ const chaosIv = 30 * time.Second
 
 // chaosValue is rule n's series i at grid index k: 0 before s0, else 1 when (k+n+i) mod 4 < 2.
 func chaosValue(n, i int, k, s0 int64) float64 {
+	if k < s0 {
+		return 0
+	}
+	if (k+int64(n)+int64(i))%4 < 2 {
+		return 1
+	}
 	return 0
 }
 
@@ -36,8 +43,35 @@ type chaosFiring struct {
 
 // expectedFirings is every firing of rule (input n, series s0…s<series−1>) at grid index g in
 // [s0, e], by its outbox key.
+// The first firing of a series is from normal, every later one from resolved: Resolved is held
+// 15 min (T16-002) and a run is shorter.
 func expectedFirings(org core.OrgID, rule uuid.UUID, n, series int, s0, e int64) map[[32]byte]chaosFiring {
-	return nil
+	off := eval.OffsetOf(rule, chaosIv).Milliseconds()
+	out := map[[32]byte]chaosFiring{}
+	for i := range series {
+		name := "s" + strconv.Itoa(i)
+		lh := chaosLH(name)
+		from := "normal"
+		for g := s0; g <= e; g++ {
+			if chaosValue(n, i, g, s0) != 1 || chaosValue(n, i, g-1, s0) != 0 {
+				continue
+			}
+			tickMs := g*chaosIv.Milliseconds() + off
+			b := make([]byte, 0, 2+16+16+8+1+len(from)+1+len("firing")+8)
+			b = append(b, "t1"...)
+			b = append(b, org[:]...)
+			b = append(b, rule[:]...)
+			b = append(b, lh[:]...)
+			b = append(b, byte(len(from)))
+			b = append(b, from...)
+			b = append(b, byte(len("firing")))
+			b = append(b, "firing"...)
+			b = binary.BigEndian.AppendUint64(b, uint64(tickMs)) //nolint:gosec // a positive ms count
+			out[sha256.Sum256(b)] = chaosFiring{Rule: rule, Series: name, LH: lh, From: from, TickMs: tickMs}
+			from = "resolved"
+		}
+	}
+	return out
 }
 
 // chaosLH is BE64(keyhash.Labels({series="s<i>"})).
