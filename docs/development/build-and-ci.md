@@ -639,7 +639,7 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
     - **D13 proof (local):** with #379 reverted (slices restored) and this spec on top (the old
       harness has no `frames()` and no scrollbar thumb, so the drag's check fails and the loop
       frames are empty), the sweep's stall check fails once the flings reach a slice end: with the
-      old suite's 2 000-row slices (`E2_VIEW`), 9 stalls a fling, 36 in all. With the default
+      old suite's 2 000-row slices (`E2_VIEW`), 10 or 11 stalls a fling, 41 in all. With the default
       200 000-row slices a jump re-centres the slice at rest, so a 1 250-row fling from rest never
       reaches an end and records no stall (that needs a fling of about 120 000 rows).
   - Report: `test-results/bench-log-scroll.json` (`held`, `vsyncMs`, `control`, `fling`,
