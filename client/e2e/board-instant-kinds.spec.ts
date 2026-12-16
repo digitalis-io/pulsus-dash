@@ -122,7 +122,10 @@ test.describe('e2e:board-instant-kinds (fake)', () => {
     };
     expect(body.planned.query).toBe(planned);
     const atEnd = Object.fromEntries(
-      body.frames.map((f) => [f.labels['pod'], f.values[f.timestamps.indexOf(TO_MS)]]),
+      body.frames.map((f): [string, number | undefined] => [
+        f.labels['pod'] ?? '',
+        f.values[f.timestamps.indexOf(TO_MS)],
+      ]),
     );
     expect(atEnd).toEqual({ a: 40, b: 120, c: 7 });
   });
