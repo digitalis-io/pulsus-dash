@@ -1,0 +1,21 @@
+{
+  "name": "logs-checkout-range",
+  "provenance": {
+    "synthetic": "the e2e:log-patterns board (T26 §10, #376): three invented lines of {app=\"checkout\"} at 12:59 on 2026-11-19 in the categorised query_range shape of logs-page-backward-1, for any step, limit and direction"
+  },
+  "match": {
+    "method": "GET",
+    "paths": [
+      "/api/logs/v1/query_range"
+    ],
+    "query": "{app=\"checkout\"}"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "X-Pulsus-Query-Id": "fake-logs-checkout-range-1"
+    },
+    "body": {"status":"success","data":{"resultType":"streams","encodingFlags":["categorize-labels"],"result":[{"stream":{"app":"checkout","pod":"checkout-1"},"values":[["1795093170000000000","timeout calling payments after 1500ms",{"structuredMetadata":{"detected_level":"error"}}],["1795093155000000000","GET /api/cart 200 12ms",{"structuredMetadata":{"detected_level":"info"}}],["1795093140000000000","user=alice logged in",{"structuredMetadata":{"detected_level":"info"}}]]}],"stats":{"streams":1,"entries":3,"bytes":80}}}
+  }
+}

@@ -6,10 +6,13 @@
  * `?page=log-minimap` (T26 §10): 10 000 lines with banded errors, scrolled half-way; the config's
  * `page: 'log-json'` (#369): JSON, logfmt and plain lines in turn, and with `prettify` (#370) the
  * JSON lines printed; `page: 'log-dedupe'` (#372): runs of equal lines, with `dedupe` folded;
- * with `filter` and `context` (#729) it starts filtered with Context lines (`log-context`).
+ * with `filter` and `context` (#729) it starts filtered with Context lines (`log-context`);
+ * `page: 'log-patterns'` (#376) starts in Show › Patterns over `logPatternsFixture`.
  */
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useLocation } from 'react-router';
+import type { Api } from '../api/Api';
+import type { PatternBaseline } from '../api/types';
 import { LOG_LEVELS } from '../data/logFrame';
 import { t } from '../i18n/t';
 import type { ContextLines } from '../logs/context';
@@ -17,11 +20,13 @@ import type { DedupeMode } from '../logs/dedupe';
 import { MAX_ENTRIES } from '../logs/logBuffer';
 import { LogPager, PAGE_LIMIT, type EndStatus } from '../logs/logPager';
 import { LogStream, type LogStreamHandle, type ResliceCause } from '../logs/LogStream';
+import type { LogMode } from '../logs/patternMode';
 import { DEFAULT_VIEW, type ViewLimits } from '../logs/slice';
 import { usePageTitle } from '../shell/PageTitle';
 import { useShellRoute } from '../shell/useShellRoute';
 import { dedupeLevel, dedupeLine } from './logDedupeLines';
 import { jsonLine } from './logJsonLines';
+import { logPatternsFixture } from './logPatternsFixture';
 import { createSynthLogApi, type SynthLogApi } from './logSynth';
 import styles from './LogStreamBenchPage.module.css';
 
@@ -48,8 +53,9 @@ interface LogStreamBenchConfig {
   /** Dedupe at first (default `off`; Display › Dedupe changes it, #372). */
   readonly dedupe?: DedupeMode;
   /** `log-json` (#369): JSON, logfmt and plain lines in turn (`jsonLine`) in place of the padded
-   *  synth lines; `log-dedupe` (#372): runs of equal lines (`dedupeLine`); else the bench's lines. */
-  readonly page?: 'log-json' | 'log-dedupe';
+   *  synth lines; `log-dedupe` (#372): runs of equal lines (`dedupeLine`); `log-patterns` (#376):
+   *  the bench's lines, shown as the patterns of `logPatternsFixture`; else the bench's lines. */
+  readonly page?: 'log-json' | 'log-dedupe' | 'log-patterns';
   /** Filter lines text at first (#729, `golden:log-stream log-context`); default none. */
   readonly filter?: string;
   /** Context lines at first, with `filter` (#729); default None. */
@@ -186,6 +192,14 @@ export function LogStreamBenchPage(): JSX.Element {
   const [minimap, setMinimap] = useState(config.minimap ?? true);
   const [prettify, setPrettify] = useState(config.prettify ?? false);
   const [dedupe, setDedupe] = useState<DedupeMode>(config.dedupe ?? 'off');
+  const patternsPage = config.page === 'log-patterns';
+  const [mode, setMode] = useState<LogMode>(patternsPage ? 'patterns' : 'lines');
+  const [baseline, setBaseline] = useState<PatternBaseline>('7d');
+  // The patterns page answers every baseline with the fixture (no route in the harness).
+  const patternsApi = useMemo<Pick<Api, 'queryPatterns'> | null>(
+    () => (patternsPage ? { queryPatterns: () => Promise.resolve(logPatternsFixture()) } : null),
+    [patternsPage],
+  );
   const [direction, setDirection] = useState<'backward' | 'forward'>('backward');
   const [runId, setRunId] = useState(0);
   const [wrap, setWrap] = useState(config.wrap ?? false);
@@ -320,6 +334,15 @@ export function LogStreamBenchPage(): JSX.Element {
           onPrettifyChange={setPrettify}
           dedupe={dedupe}
           onDedupeChange={setDedupe}
+          {...(patternsApi === null
+            ? {}
+            : {
+                mode,
+                onModeChange: setMode,
+                patternBaseline: baseline,
+                onPatternBaselineChange: setBaseline,
+                patternsApi,
+              })}
           {...(config.filter === undefined
             ? {}
             : { initialFilter: { text: config.filter, context: config.context ?? 0 } })}
