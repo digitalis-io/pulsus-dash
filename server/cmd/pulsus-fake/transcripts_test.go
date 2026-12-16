@@ -59,6 +59,8 @@ func TestE2ETranscripts(t *testing.T) {
 		"inspector-logs-pivot", "inspector-logs-sel", "inspector-p99-prod", "inspector-p99", "inspector-two",
 		// The instant bar chart and histogram (#551 e2e:board-instant-kinds).
 		"instant-bars", "instant-pods",
+		// $__range on the instant route (#727 e2e:board-instant-kinds).
+		"instant-range-bars-range", "instant-range-bars",
 		"labels",
 		// The list legend at 6 rows (#295).
 		"legend-list-twelve",
