@@ -10,6 +10,7 @@ package incidents
 
 import (
 	"bytes"
+	"context"
 	"math"
 	"slices"
 	"time"
@@ -241,6 +242,15 @@ type Stamp struct {
 // order; an ignored Leave, a Cut, a Delete, an Analysis (its merges included) and a recovery's
 // Fresh Enter are not stamped. Each merge appends its Repoint to s.Repoints.
 func Fold(s *State, evs []Event, hops Hops, newID func() uuid.UUID) []Stamp {
+	return fold(s, evs, hops, newID).stamps
+}
+
+// FoldCtx is Fold that stops when ctx ends.
+func FoldCtx(ctx context.Context, s *State, evs []Event, hops Hops, newID func() uuid.UUID) ([]Stamp, error) {
+	return nil, nil
+}
+
+func fold(s *State, evs []Event, hops Hops, newID func() uuid.UUID) *folder {
 	if hops == nil {
 		hops = SameEntity
 	}
@@ -264,7 +274,7 @@ func Fold(s *State, evs []Event, hops Hops, newID func() uuid.UUID) []Stamp {
 			f.enter(e)
 		}
 	}
-	return f.stamps
+	return &f
 }
 
 // folder is one fold over a state: of indexes the incidents of each member, in state order.
@@ -274,6 +284,8 @@ type folder struct {
 	newID  func() uuid.UUID
 	of     map[Member][]*Incident
 	stamps []Stamp
+	// scored counts the join candidates scored; unitSeen the merge-set candidates examined.
+	scored, unitSeen int
 }
 
 // stamp records that e touched c (a recovery's Fresh Enter is never stamped).
@@ -485,6 +497,7 @@ func (f *folder) join(e Event) {
 		}
 		within := !e.At.Before(c.OpenedAt.Add(-onsetWindow)) && !e.At.After(c.LastOnsetAt.Add(onsetWindow))
 		origin := originHolds(c.Origin, e.At) && e.Entity != "" && slices.Contains(c.Origin.Explained, e.Entity)
+		f.scored++
 		sc := Score(origin, f.hops(e.Entity, entities(c)), within)
 		if sc < JoinScore {
 			continue
@@ -598,6 +611,7 @@ func (f *folder) analysis(e Event) {
 	}
 	var set []*Incident
 	for _, x := range f.s.Incidents {
+		f.unitSeen++
 		if x == c || (x.Status == Open && x.MergedInto == nil && x.Origin != nil && x.Origin.Unit == o.Unit && !frozen(x)) {
 			set = append(set, x)
 		}

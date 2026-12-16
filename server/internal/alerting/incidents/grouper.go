@@ -67,6 +67,9 @@ type Options struct {
 	// incidents the visit changed that are open and not merged (#706: stage 1's trigger); nil
 	// calls nothing.
 	OnCommit func(w Writer, org core.OrgID, incidents []uuid.UUID)
+	// TestFoldCost, tests only (nil in production), runs before each fold with the number of
+	// events folded; an error fails the visit.
+	TestFoldCost func(ctx context.Context, events int) error
 }
 
 // Writer is a fenced writer of one term (leader.Writer).

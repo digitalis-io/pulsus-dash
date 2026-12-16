@@ -224,8 +224,17 @@ func TestFoldLateEvent(t *testing.T) {
 // passes, and stage-1 results stamped at their first read (StampAt) and folded once settled, fold
 // to the same incidents (members, roles, origins and merges) and the same stamps as one Fold of
 // every event, the results at their stamped times, in Less order; no event is late. The hops are
-// GraphHops over e1–e2–e3.
+// GraphHops over e1–e2–e3 (a scan), and nil (the indexed candidates, #737).
 func TestFoldBatching(t *testing.T) {
+	for _, hc := range []struct {
+		name string
+		hops Hops
+	}{{"graph", propGraph}, {"indexed", nil}} {
+		t.Run(hc.name, func(t *testing.T) { foldBatching(t, hc.hops) })
+	}
+}
+
+func foldBatching(t *testing.T, hops Hops) {
 	r := rand.New(rand.NewPCG(678, 0)) //nolint:gosec // a seeded property test, not a secret
 	opened, framed, merges, clears := 0, 0, 0, 0
 	for seq := range 300 {
@@ -235,8 +244,8 @@ func TestFoldBatching(t *testing.T) {
 				clears++
 			}
 		}
-		got, gotStamps, lateSeen, early, stamped := foldBatched(r, evs, dels, res)
-		want, wantStamps := foldOnce(evs, dels, stamped)
+		got, gotStamps, lateSeen, early, stamped := foldBatched(r, evs, dels, res, hops)
+		want, wantStamps := foldOnce(evs, dels, stamped, hops)
 		opened += strings.Count(want, "#")
 		merges += strings.Count(want, " merged=ee")
 		framed += early
@@ -345,7 +354,7 @@ func genSequence(r *rand.Rand) ([]arrival, map[uuid.UUID]time.Time, []Event) {
 
 // foldOnce is the reference: every event, deletions applied, and the stamped results, one Fold in
 // Less order, numbered in state order.
-func foldOnce(arr []arrival, dels map[uuid.UUID]time.Time, res []Event) (string, string) {
+func foldOnce(arr []arrival, dels map[uuid.UUID]time.Time, res []Event, hops Hops) (string, string) {
 	evs := make([]Event, 0, len(arr)+len(res))
 	for _, a := range arr {
 		evs = append(evs, a.e)
@@ -353,7 +362,7 @@ func foldOnce(arr []arrival, dels map[uuid.UUID]time.Time, res []Event) (string,
 	evs = ApplyDeletions(evs, dels, T0.Add(1000*time.Hour), time.Time{})
 	evs = append(evs, res...)
 	s := &State{}
-	st := Fold(s, sorted(evs...), propGraph, ids())
+	st := Fold(s, sorted(evs...), hops, ids())
 	for i, c := range s.Incidents {
 		c.Number = int64(i + 1)
 	}
@@ -365,7 +374,7 @@ func foldOnce(arr []arrival, dels map[uuid.UUID]time.Time, res []Event) (string,
 // passes. A result created by a pass's time is stamped at that pass (StampAt over the committed
 // bounds) and held with the other events. It reports whether any event was late, how many were
 // due before the watermark passed them (by the frontier), and the results as stamped.
-func foldBatched(r *rand.Rand, arr []arrival, dels map[uuid.UUID]time.Time, res []Event) (string, string, bool, int, []Event) {
+func foldBatched(r *rand.Rand, arr []arrival, dels map[uuid.UUID]time.Time, res []Event, hops Hops) (string, string, bool, int, []Event) {
 	store := map[uuid.UUID]*Incident{}
 	var number int64
 	var w, f time.Time
@@ -430,7 +439,7 @@ func foldBatched(r *rand.Rand, arr []arrival, dels map[uuid.UUID]time.Time, res 
 			}
 		}
 		sort.Slice(s.Incidents, func(i, j int) bool { return s.Incidents[i].Number < s.Incidents[j].Number })
-		stamps = append(stamps, Fold(s, evs, propGraph, newID)...)
+		stamps = append(stamps, Fold(s, evs, hops, newID)...)
 		for _, c := range s.Incidents {
 			if c.Number == 0 {
 				number++

@@ -61,6 +61,11 @@ type Options struct {
 	// OnWedged is called once when abandoned query calls exceed 4 × Workers (serve:
 	// Candidate.Abdicate).
 	OnWedged func(ctx context.Context)
+	// TestBeforeCall, tests only (nil in production), runs first in a tick's query goroutine,
+	// before the term's call gate; TestBeforeSource runs after the gate let the call through,
+	// just before Source.Eval. Both get the rule and the term's token.
+	TestBeforeCall   func(rule uuid.UUID, token int64)
+	TestBeforeSource func(rule uuid.UUID, token int64)
 }
 
 // CommitInfo describes one committed rule tick: Started and Committed on the Postgres clock, TxDur
@@ -139,6 +144,13 @@ func New(o Options) *Evaluator {
 func (e *Evaluator) Work(ctx context.Context, w *leader.Writer) error {
 	return e.pass(ctx, leaderWriter{w})
 }
+
+// Step is a pass without publish (ADR-0084): it runs between the leader's other steps.
+func (e *Evaluator) Step(ctx context.Context, w *leader.Writer) error {
+	return e.step(ctx, leaderWriter{w})
+}
+
+func (e *Evaluator) step(ctx context.Context, w writer) error { return nil }
 
 // Wedged reports whether abandoned query calls exceeded the process-wide bound; it never clears.
 func (e *Evaluator) Wedged() bool { return e.wedged.Load() }

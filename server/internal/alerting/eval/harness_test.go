@@ -70,6 +70,44 @@ type fakeDB struct {
 	hbOrgsErr error
 	hbEvents  map[[32]byte]hbEvent
 	hbWrites  []hbEvent // every InsertHeartbeatEvent call, applied or not
+
+	// progress is every MarkProgress call (ADR-0084), with the fence token at the call; batchErr
+	// fails every WriteEvalBatch (the heartbeat inserts still commit).
+	progress []progressMark
+	batchErr error
+}
+
+// progressMark is one MarkProgress call.
+type progressMark struct {
+	at    time.Time
+	token int64
+}
+
+// MarkProgress records a progress mark (eval.Writer).
+func (f *fakeDB) MarkProgress() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.progress = append(f.progress, progressMark{at: time.Now(), token: f.fence.Token})
+}
+
+// marksIn returns the progress marks at or after from and before to.
+func (f *fakeDB) marksIn(from, to time.Time) []progressMark {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []progressMark
+	for _, m := range f.progress {
+		if !m.at.Before(from) && m.at.Before(to) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// nProgress is the number of progress marks so far.
+func (f *fakeDB) nProgress() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.progress)
 }
 
 // hbEvent is one heartbeat event insert: its tick, fencing and the Write it ran in (from 1).
@@ -318,6 +356,9 @@ func (x *fakeTx) WriteEvalBatch(ctx context.Context, b core.EvalBatch) ([]core.I
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.writes = append(f.writes, b)
+	if f.batchErr != nil {
+		return nil, nil, nil, f.batchErr
+	}
 	if !x.apply {
 		return nil, nil, nil, nil
 	}
@@ -546,12 +587,14 @@ type harness struct {
 	passDur []time.Duration
 }
 
-// newHarness builds an evaluator over db and src with o (DB, Source, Clock, Logger and OnCommit
-// are set here). The cache is refreshed once; no pass has run.
+// newHarness builds an evaluator over db and src with o (DB, Source unless src is nil, Clock,
+// Logger and OnCommit are set here). The cache is refreshed once; no pass has run.
 func newHarness(t *testing.T, db *fakeDB, src *evaltest.FakeSource, o eval.Options) *harness {
 	t.Helper()
 	h := &harness{t: t, db: db, src: src, log: &logRec{}}
-	o.Source = src
+	if src != nil {
+		o.Source = src
+	}
 	o.Clock = time.Now
 	o.Logger = slog.New(h.log)
 	o.OnCommit = func(c eval.CommitInfo) {

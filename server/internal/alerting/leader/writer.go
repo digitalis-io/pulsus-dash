@@ -43,3 +43,6 @@ func (w *Writer) Write(ctx context.Context, org core.OrgID, fn func(context.Cont
 	}
 	return err
 }
+
+// MarkProgress reports scheduler progress to the lease (ADR-0084).
+func (w *Writer) MarkProgress() {}

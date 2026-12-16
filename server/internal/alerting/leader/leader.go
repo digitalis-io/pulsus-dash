@@ -92,6 +92,10 @@ type Deps struct {
 	Yield YieldParams
 	// HeartbeatEvery is the members heartbeat interval; 0 is 5 s.
 	HeartbeatEvery time.Duration
+	// SchedulerProgress (ADR-0084): true (serve with an evaluator) → only Writer.MarkProgress
+	// reports progress; false (no evaluator, harnesses) → the term loop reports it after a pass
+	// that does not match ErrNoProgress.
+	SchedulerProgress bool
 }
 
 // StatusDB reads the alerting status from Postgres (store.Db).
@@ -106,8 +110,8 @@ type Candidate struct {
 	members MembersDB
 	log     *slog.Logger
 
-	peers   PeersDB
-	beat    chan struct{} // wakes the heartbeat (Abdicate)
+	peers PeersDB
+	beat  chan struct{} // wakes the heartbeat (Abdicate)
 
 	mu         sync.Mutex
 	shutting   bool

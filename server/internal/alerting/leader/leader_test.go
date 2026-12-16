@@ -2,7 +2,9 @@ package leader
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -177,18 +179,35 @@ func (d *fakeFenced) calls() []int64 {
 	return append([]int64(nil), d.tokens...)
 }
 
-// logs records log messages.
+// logs records log messages and their attributes.
 type logs struct {
-	mu   sync.Mutex
-	msgs []string
+	mu    sync.Mutex
+	msgs  []string
+	attrs []map[string]string
 }
 
 func (h *logs) Enabled(context.Context, slog.Level) bool { return true }
 func (h *logs) Handle(_ context.Context, r slog.Record) error {
+	a := map[string]string{}
+	r.Attrs(func(x slog.Attr) bool { a[x.Key] = x.Value.String(); return true })
 	h.mu.Lock()
 	h.msgs = append(h.msgs, r.Message)
+	h.attrs = append(h.attrs, a)
 	h.mu.Unlock()
 	return nil
+}
+
+// with returns the attributes of every msg record.
+func (h *logs) with(msg string) []map[string]string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []map[string]string
+	for i, m := range h.msgs {
+		if m == msg {
+			out = append(out, h.attrs[i])
+		}
+	}
+	return out
 }
 func (h *logs) WithAttrs([]slog.Attr) slog.Handler { return h }
 func (h *logs) WithGroup(string) slog.Handler      { return h }
@@ -412,6 +431,102 @@ func TestSequence(t *testing.T) {
 	if err := Sequence(step(1, ErrNotLeader), step(2, nil))(context.Background(), nil); err != ErrNotLeader || len(ran) != 1 {
 		t.Errorf("(c) err %v ran %v, want ErrNotLeader after the first", err, ran)
 	}
+	// (d) #737: no progress wins over another step's error, which is kept beside it.
+	x := errors.New("dispatch x")
+	ran = nil
+	err := Sequence(step(1, ErrNoProgress), step(2, x))(context.Background(), nil)
+	if !errors.Is(err, ErrNoProgress) || !errors.Is(err, x) || len(ran) != 2 {
+		t.Errorf("(d) err %v ran %v, want ErrNoProgress and dispatch x after both", err, ran)
+	}
+	ran = nil
+	if err := Sequence(step(1, nil), step(2, x))(context.Background(), nil); err != x || len(ran) != 2 {
+		t.Errorf("(e) err %v ran %v, want dispatch x after both", err, ran)
+	}
+}
+
+// TestSchedulerStalledOtherStepsReturn (ADR-0084, ENT-029): with SchedulerProgress, a pass whose
+// other steps return but whose evaluator never marks progress has its renewal withheld 10–15 s
+// after the acquisition, and the term ends at its local deadline (released why=liveness).
+func TestSchedulerStalledOtherStepsReturn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFake()
+		log := &logs{}
+		nop := func(context.Context, *Writer) error { return nil }
+		c, l := newCandidate(f, log, Sequence(nop, nop, nop), nil)
+		c.d.SchedulerProgress = true
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { defer close(done); c.Run(ctx) }()
+		time.Sleep(10 * time.Second)
+		synctest.Wait()
+		if n := log.count("alerting_renew_withheld"); n != 0 {
+			t.Errorf("%d alerting_renew_withheld logs in the first 10 s, want 0", n)
+		}
+		time.Sleep(5 * time.Second)
+		synctest.Wait()
+		if n := log.count("alerting_renew_withheld"); n != 1 {
+			t.Errorf("%d alerting_renew_withheld logs by 15 s, want 1", n)
+		}
+		time.Sleep(7 * time.Second)
+		synctest.Wait()
+		if cur, ok := l.Current(); ok {
+			t.Errorf("term %+v still current 22 s after the last progress, want lost", cur)
+		}
+		rel := log.with("alerting_lease_released_without_term")
+		if len(rel) != 1 || rel[0]["why"] != "liveness" {
+			t.Errorf("releases %v, want one with why=liveness", rel)
+		}
+		sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = c.Shutdown(sctx)
+		scancel()
+		cancel()
+		<-done
+	})
+}
+
+// TestNoProgressWinsOverError (ADR-0073 §2, #569): without SchedulerProgress, a pass whose
+// evaluator made no progress and whose dispatcher failed reports no progress, so the renewal is
+// withheld and the term lost; the dispatcher's error is still logged.
+func TestNoProgressWinsOverError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFake()
+		log := &logs{}
+		work := Sequence(func(context.Context, *Writer) error { return ErrNoProgress },
+			func(context.Context, *Writer) error { return errors.New("dispatch x") })
+		c, l := newCandidate(f, log, work, nil)
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { defer close(done); c.Run(ctx) }()
+		time.Sleep(10 * time.Second)
+		synctest.Wait()
+		if n := log.count("alerting_renew_withheld"); n != 0 {
+			t.Errorf("%d alerting_renew_withheld logs in the first 10 s, want 0", n)
+		}
+		time.Sleep(5 * time.Second)
+		synctest.Wait()
+		if n := log.count("alerting_renew_withheld"); n != 1 {
+			t.Errorf("%d alerting_renew_withheld logs by 15 s, want 1", n)
+		}
+		time.Sleep(7 * time.Second)
+		synctest.Wait()
+		if cur, ok := l.Current(); ok {
+			t.Errorf("term %+v still current at 22 s, want lost", cur)
+		}
+		failed := log.with("alerting_pass_failed")
+		if len(failed) == 0 || !strings.Contains(failed[0]["error"], "dispatch x") {
+			t.Errorf("alerting_pass_failed %v, want the dispatcher's error", failed)
+		}
+		for _, a := range failed {
+			if strings.Contains(a["error"], ErrNoProgress.Error()) {
+				t.Errorf("alerting_pass_failed %v carries ErrNoProgress", a)
+			}
+		}
+		sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = c.Shutdown(sctx)
+		scancel()
+		cancel()
+		<-done
+	})
 }
 
 // TestTermEndHook (#601 code review r1 #7): a term that ends between passes (the lease is lost

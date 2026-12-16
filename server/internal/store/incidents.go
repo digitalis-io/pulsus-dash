@@ -363,6 +363,12 @@ func (t *OrgTx) NextIncidentNumber(ctx context.Context) (int64, error) {
 	return n, nil
 }
 
+// TakeIncidentNumbers takes n consecutive incident numbers of the organisation and returns the
+// first.
+func (t *OrgTx) TakeIncidentNumbers(ctx context.Context, n int) (int64, error) {
+	return 0, nil
+}
+
 // RuleMeta reads the title and owner team of the rules ids.
 func (t *OrgTx) RuleMeta(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]RuleMeta, error) {
 	if len(ids) == 0 {

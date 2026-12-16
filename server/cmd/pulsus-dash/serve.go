@@ -684,7 +684,7 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 				return grp.Work(ctx, w)
 			}
 		}
-		work = leaderWork(ev.Work, grpWork, dispWork, hbWork, rc.Work)
+		work = leaderWork(ev.Work, ev.Step, grpWork, dispWork, hbWork, rc.Work)
 	}
 	deps := leader.Deps{DB: db, Lease: l, Org: install.BootstrapOrg, Work: work, Self: self, Logger: logger,
 		SyncStandby: db.SyncStandby}
@@ -948,7 +948,8 @@ func evalProgress(ev *eval.Evaluator) incidents.ProgressFunc {
 // leaderWork is the alerting leader's pass: the evaluator, the incident grouper, the dispatcher,
 // the heartbeat's provisioning and stage 1's sweep (#706), in this order, the nil ones skipped
 // (#678 §3.3).
-func leaderWork(ev, grp, disp, hb, rcaSweep leader.WorkFunc) leader.WorkFunc {
+func leaderWork(ev, evStep, grp, disp, hb, rcaSweep leader.WorkFunc) leader.WorkFunc {
+	_ = evStep
 	var fs []leader.WorkFunc
 	for _, f := range []leader.WorkFunc{ev, grp, disp, hb, rcaSweep} {
 		if f != nil {

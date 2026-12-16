@@ -43,6 +43,8 @@ type orgReader interface {
 type writer interface {
 	Fence() core.Fence
 	Write(ctx context.Context, org core.OrgID, fn func(ctx context.Context, tx evalTx) error) error
+	// MarkProgress reports scheduler progress to the term's lease (ADR-0084).
+	MarkProgress()
 }
 
 // evalTx is one fenced transaction (*store.OrgTx).
@@ -80,6 +82,8 @@ func (r dbReader) ListenRules(ctx context.Context, wake, ready chan<- struct{}) 
 type leaderWriter struct{ w *leader.Writer }
 
 func (w leaderWriter) Fence() core.Fence { return w.w.Fence() }
+
+func (w leaderWriter) MarkProgress() { w.w.MarkProgress() }
 
 func (w leaderWriter) Write(ctx context.Context, org core.OrgID, fn func(ctx context.Context, tx evalTx) error) error {
 	return w.w.Write(ctx, org, func(ctx context.Context, tx *store.OrgTx) error { return fn(ctx, tx) })
