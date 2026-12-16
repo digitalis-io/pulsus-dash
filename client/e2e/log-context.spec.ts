@@ -25,7 +25,7 @@ const range = (a: number, b: number): number[] =>
 
 test.describe('e2e:log-context (fake)', () => {
   test.skip(PREVIEW, NEEDS_BFF);
-  test.use({ baseURL: HTTP_BFF, viewport: { width: 1280, height: 1400 } });
+  test.use({ baseURL: HTTP_BFF });
 
   test('e2e:log-context', async ({ page, request }, info) => {
     test.setTimeout(90_000);
@@ -59,9 +59,12 @@ test.describe('e2e:log-context (fake)', () => {
       const rows = derived.locator('[data-log-row]');
       await expect(rows).toHaveCount(4);
 
+      // Display › Context lines › 5, from the keyboard (Enter picks it and closes the menu).
       await display.click();
-      await page.getByRole('menuitemradio', { name: /^5/ }).click();
-      await page.keyboard.press('Escape');
+      const five = page.getByRole('menuitemradio', { name: /^5/ });
+      await five.focus();
+      await page.keyboard.press('Enter');
+      await expect(five).toHaveCount(0);
       const want = [...range(0, 8), ...range(15, 30), ...range(32, 39)];
       await expect
         .poll(() => rows.evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-ord')))))
