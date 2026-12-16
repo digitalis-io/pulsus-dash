@@ -374,6 +374,7 @@ func (p *pager) fetch(start, end int64, limit int, matrix bool) (*logResponse, *
 	if pe, ok := err.(*Error); ok && pe.Status == 0 {
 		pe.Status, pe.QueryID = resp.status, resp.hdr.QueryID
 	}
+	err = resp.stamp(err)
 	c.logCall(ctx, p.rc, cl.route, t0, resp, err, "page_request", p.n)
 	if err != nil {
 		return nil, nil, err

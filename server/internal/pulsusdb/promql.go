@@ -103,7 +103,7 @@ func (c *Client) QueryRange(ctx context.Context, rc *core.RequestCtx, q RangeQue
 	g := Grid{Start: q.Start.UnixMilli(), End: q.End.UnixMilli(), Step: q.StepMs}
 	if g.Step <= 0 || g.End < g.Start {
 		resp.close()
-		err := protocolError()
+		err := resp.stamp(protocolError())
 		c.logCall(ctx, rc, cl.route, start, resp, err)
 		return nil, err
 	}
@@ -113,7 +113,7 @@ func (c *Client) QueryRange(ctx context.Context, rc *core.RequestCtx, q RangeQue
 		err = src.openRange()
 	}
 	if err != nil {
-		err = readError(ctx, err)
+		err = resp.stamp(readError(ctx, err))
 		resp.close()
 		c.logCall(ctx, rc, cl.route, start, resp, err)
 		return nil, err
@@ -140,7 +140,7 @@ func (c *Client) Query(ctx context.Context, rc *core.RequestCtx, q InstantQuery)
 		res, err = src.readInstant()
 	}
 	if err != nil {
-		err = readError(ctx, err)
+		err = resp.stamp(readError(ctx, err))
 		resp.close()
 		c.logCall(ctx, rc, cl.route, start, resp, err)
 		return nil, err
@@ -311,9 +311,12 @@ func readMetricMetadata(d *upstreamDecoder, textBytes int) (MetricMetadata, erro
 	}
 }
 
+// routeRuntimeInfo is the data-source check's route: the only one the probe slot carries.
+const routeRuntimeInfo = "runtimeinfo"
+
 // RuntimeInfo checks the binding: one attempt, the Check timeout.
 func (c *Client) RuntimeInfo(ctx context.Context, rc *core.RequestCtx) (*RuntimeInfo, error) {
-	cl := call{route: "runtimeinfo", method: http.MethodGet, path: "/api/v1/status/runtimeinfo", limit: c.o.Limits.MetaBody}
+	cl := call{route: routeRuntimeInfo, method: http.MethodGet, path: "/api/v1/status/runtimeinfo", limit: c.o.Limits.MetaBody}
 	out := &RuntimeInfo{RollupLevels: []string{}}
 	comp, err := c.meta(ctx, rc, cl, c.o.Timeouts.Check, func(d *upstreamDecoder, _ *compBuilder) error {
 		if k, err := d.Next(); err != nil || k != tokObjStart {
@@ -372,6 +375,7 @@ func (c *Client) meta(ctx context.Context, rc *core.RequestCtx, cl call, timeout
 		if pe, ok := err.(*Error); ok {
 			pe.Status, pe.QueryID = resp.status, resp.hdr.QueryID
 		}
+		err = resp.stamp(err)
 		c.logCall(ctx, rc, cl.route, start, resp, err)
 		return Completeness{}, err
 	}

@@ -63,6 +63,8 @@ gate below ends a term whose work never makes progress. Any other error is logge
 | Leader | renew timer (`renew`) | No progress from the scheduler for more than 10 s: skip, log `alerting_renew_withheld` once per term. Else renew: success moves the deadline to renew start + `ttl` − 3 s; no row steps down `lost`; an error retries in 1 s |
 | Leader | the local deadline passes | step down `lost`; release the lease by holder (best effort, 1 s; a renewal whose reply was lost may have extended it) and make no attempt for one TTL, not even on a `NOTIFY`, so a standby takes over |
 | Leader | a write failed its guard | step down `fenced` |
+| Leader | `Lease.Yield` accepted (the [PulsusDB-partition yield](#pulsusdb-partition-yield)) | step down `yielded`; hand the lease to the successor with its `NOTIFY` (`YieldLease`, best effort, 1 s; a fenced commit in flight finishes first, its guard holds the row `FOR SHARE`). A failed statement is not followed by a release by holder: the lease expires within one TTL. Make no attempt for 2·TTL, not even on a `NOTIFY` |
+| Candidate | an attempt during a handoff, by anyone but the successor | not acquired (the `job_leases_handoff_bar` trigger skipped the update); the attempt reports `handoff_until` as the expiry, so the expiry-timed try runs when the handoff lapses |
 | Any | SIGTERM (release) or process exit | no further lease statement |
 | Any | `Lease.Refuse` (the evaluator's query source is wedged) | end the term with reason `refused`, release by holder through the release path (same budget, termination of a lease statement in flight first), then no attempt for the process lifetime, not even on a `NOTIFY`; a later release is a no-op |
 
@@ -78,6 +80,7 @@ are never later than the Postgres expiry, however long the statement or its repl
 | SIGTERM to the leader | a standby leads within 2 s |
 | Single replica, crash and restart | the restarted process (a new holder) leads within `ttl` + 1 s (16 s by default) |
 | Leader paused (GC, VM freeze) beyond `ttl` | a standby takes `fencing + 1`; the resumed leader's next guard fails, it writes nothing more and steps down |
+| Leader alone lost PulsusDB, a standby reaches it | the leader yields within about 60 to 70 s of losing PulsusDB (the 60 s window, then the next probe and watcher check); the standby leads within its 500 ms attempt of the `NOTIFY` |
 
 ## Shutdown
 
@@ -132,9 +135,57 @@ heartbeat is younger than 15 s is a live member, as the
 [status route](alerting-status.md#the-status-route) lists them; after each heartbeat the process
 runs the [synchronous-standby check](alerting-status.md#the-synchronous-standby-warning) until it
 has warned. The row is removed
-on shutdown. `stats` is NULL until the process abdicates: `Candidate.Abdicate(ctx, reason)` (called
-by the evaluator when its query source is wedged) refuses the lease and writes
-`{"querySourceWedged": true}` at once. The process keeps serving the API; a restart clears it.
+on shutdown. `stats` is built on every beat (NULL when empty):
+
+```json
+{"querySourceWedged": true, "pulsusdb": {"okAtMs": 1767229200000, "failingSinceMs": 1767229140000}}
+```
+
+- `querySourceWedged`: set once the process abdicates. `Candidate.Abdicate(ctx, reason)` (called by
+  the evaluator when its query source is wedged) refuses the lease and beats at once. The process
+  keeps serving the API; a restart clears it.
+- `pulsusdb`: the [prober's](alert-query-source.md#the-prober) object while candidacy lasts (never
+  after an abdication or a session refusal: such a process cannot lead, so no leader may yield to
+  it). `okAtMs` is the latest probe answer and `failingSinceMs` the start of the health window's
+  no-response streak, both Unix ms in Postgres time; each is absent while unset.
+
+The interval is `Deps.HeartbeatEvery` (5 s in serve).
+
+## PulsusDB-partition yield
+
+A leader that alone has lost PulsusDB hands the lease to a standby that still reaches it (#593,
+ADR-0073 §8, [T16 §4.2](../../designs/technical/T16-alert-evaluator.md#42-scheduling-leader-and-ha)).
+Its own rule ticks fail meanwhile (`error`), and so would every tick until PulsusDB comes back; a
+standby with an answer evaluates them `ok`.
+
+While it leads, each term runs a watcher every 5 s (`Deps.Yield`, `YieldParams`). In order:
+
+| Step | Skipped (logged once per reason per streak) |
+|---|---|
+| The [health window](alert-query-source.md#health-window) is partitioned: no PulsusDB headers for 60 s with at least one call in it | not partitioned: nothing read; the skip streak resets |
+| This process has not yielded in the last 5 min (process lifetime) | `min_gap` |
+| `ReachablePeers` (2 s): other members with a heartbeat ≤ 15 s old, not `querySourceWedged`, and a numeric `pulsusdb.okAtMs` ≤ 30 s old by the Postgres clock, the freshest answer first (then the lowest instance) | an error: `peers_unreadable`; none: `no_peer` |
+| `Lease.Yield(fence, successor, still)` with the first peer as the successor: under the lease's mutex the term is current, the lease neither released nor refused, the successor is neither the nil id nor this process, and `still` (the health generation unchanged, so no headers arrived since step 1) | `recovered` |
+
+An accepted yield logs `alerting_yield` and the lease loop ends the term (`yielded`) and runs
+`YieldLease`: in one transaction it vacates the row (stamping `vacant_since`), sets
+`job_leases.successor` and `handoff_until` = now + TTL, and sends the `NOTIFY`. Until
+`handoff_until` only the successor can acquire. The `BEFORE UPDATE` trigger
+`job_leases_handoff_bar` (migration 38) skips any update that would change the holder or the token
+to anyone else, so the bar holds for every binary, including a previous release's during a roll
+(its acquire updates no row and reads as not acquired, without an error). Renewals, releases and
+the watchdog's vacancy stamp are not affected. A barred candidate is told `handoff_until` as the
+lease's expiry, so its expiry-timed try runs as the handoff lapses: a successor that dies or
+stalls before acquiring costs one TTL, and then every candidate competes as usual. The
+successor's acquisition clears both columns. The yielder holds off 2·TTL, so it never races that
+reopening. The lock order is the
+lease's mutex, then the health window's; the window takes no other lock. A single replica, or one
+whose standbys' own answers are stale, ends at `no_peer` and keeps its term. Headers received at
+any point before the acceptance (even of a call later cancelled, or whose body then fails) move the
+generation, so the yield is refused.
+
+`ReachablePeers` reads only `members`, which holds no organisation's data. A member of an older
+release writes no `okAtMs` and never qualifies.
 
 ## Lease connections
 
@@ -172,7 +223,9 @@ example `PULSUS_DASH_ALERTING_LEASE_TTL`.
 
 | `msg` | Level | Fields | When |
 |---|---|---|---|
-| `alerting_leadership` | info | `job`, `token`, `reason` (`acquired`, `lost`, `released`, `fenced`, `refused`), `holder` | every acquisition and step-down |
+| `alerting_leadership` | info | `job`, `token`, `reason` (`acquired`, `lost`, `released`, `fenced`, `yielded`, `refused`), `holder` | every acquisition and step-down |
+| `alerting_yield` | warn | `token`, `failing_since` (RFC 3339), `peer` | an accepted PulsusDB-partition yield |
+| `alerting_yield_skipped` | info | `token`, `reason` (`min_gap`, `peers_unreadable`, `no_peer`, `recovered`) | a partitioned leader did not yield; once per reason per streak |
 | `alerting_lease_refused` | error | `job`, `reason`, `holder` | the process gave up candidacy (`Lease.Refuse`) |
 | `alerting_renew_withheld` | warn | `job`, `token`, `since_progress` | once per term when renewal stops for lack of progress |
 | `alerting_lease_unavailable` | warn | `job`, `error` | once per change to failing (Postgres unreachable) |
@@ -181,8 +234,9 @@ example `PULSUS_DASH_ALERTING_LEASE_TTL`.
 | `alerting_release_unconfirmed` | warn | `job`, `pid`, `error` | the in-flight lease transaction's backend was not confirmed gone in 300 ms |
 | `alerting_clock_offset` | warn | `offset` | the absolute offset is above 1 s, at most once a minute |
 | `alerting_sync_standby_missing` | warn | `live_candidates`, `hint` | once per process: more than one live candidate and no synchronous standby (T19-019) |
-| `alerting_lease_released_without_term` | info | `job`, `token`, `why` (`deadline`, `liveness`, `unadoptable`), `released`, `error` | the best-effort release by holder after a term passed its local deadline, or of a live lease of its own that it would not adopt |
+| `alerting_lease_released_without_term` | info | `job`, `token`, `why` (`deadline`, `liveness`, `unadoptable`, `yielded`), `released`, `successor` (a yield), `error` | the best-effort release by holder after a term passed its local deadline, the yield's handoff (`released` false: the statement failed or found no live lease; it is not retried by holder), or the release of a live lease of its own that it would not adopt |
 | `alerting_abdicate_failed` | warn | `error` | the abdication of a wedged query source could not write its `members.stats` |
+| `alerting_heartbeat_stats_failed` | warn | `error` | the beat's `members.stats` could not be encoded; the beat writes NULL |
 | `alerting_pass_failed`, `alerting_pass_ignored_cancel`, `alerting_heartbeat_failed`, `alerting_release_failed`, `alerting_member_delete_failed` | warn | `error` | the named failure |
 
 ## Code
@@ -190,9 +244,10 @@ example `PULSUS_DASH_ALERTING_LEASE_TTL`.
 | Package | Role |
 |---|---|
 | `internal/core` (`lease.go`) | `Fence`, `LeaseRow`, `AcquireResult`, `Member`, `ErrFenced`, `ErrNeedsSession`, the job keys |
-| `internal/store` (`leases.go`, `FencedTx` in `tx.go`) | the statements, the lease connections and their session check, `FencedTx`, the heartbeat |
-| `internal/lease` | the state machine (`Lease`), the release protocol and `Refuse`, the sampler and `PGClock`, `TickAt` |
-| `internal/alerting/leader` | `Candidate` (term loop, heartbeat, shutdown order, `Abdicate`), `Writer`, `ErrNoProgress` |
+| `internal/store` (`leases.go`, `FencedTx` in `tx.go`) | the statements, the lease connections and their session check, `FencedTx`, the heartbeat, `ReachablePeers`, `YieldLease` |
+| `migrations/00038_lease_handoff.sql` | `job_leases.successor`, `handoff_until` and the trigger `job_leases_handoff_bar` |
+| `internal/lease` | the state machine (`Lease`), the release protocol and `Refuse`, `Yield` and `Refused`, the sampler and `PGClock`, `TickAt` |
+| `internal/alerting/leader` | `Candidate` (term loop, heartbeat and its stats, shutdown order, `Abdicate`, the yield watcher in `yield.go`), `Writer`, `ErrNoProgress` |
 
 ## Tests
 
@@ -208,13 +263,21 @@ the session check (`internal/store`); the config bounds. Itests (`make itest`):
 `TestShutdownTerminatesHeldCommit`, `TestShutdownRightAfterAcquireSent`,
 `TestOffsetUnaffectedByLockWait`, `TestStepDownNotResumed` (also checks that the standby holds a
 local term, not only the row). `TestLeaseRefuse` and `TestNoProgressPass` cover the refusal and
-`ErrNoProgress`. The process tests re-execute the test binary as `serve` children
+`ErrNoProgress`. The yield: `TestLeaseYield`, `TestLeaseYieldRefused`, `TestLeaseYieldStatementFails`,
+`TestLeaseBarredWaitsForHandoff` (`internal/lease`); `TestYieldLeaseHandoff`, `TestHandoffBarTrigger`
+(`internal/store`, itests);
+`TestYieldWatcher`, `TestYieldRecheck`, `TestYieldRecheckHeaders`, `TestYieldWatcherSkips`,
+`TestHeartbeatStats` (`internal/alerting/leader`); `TestReachablePeers` (`internal/store`, itest);
+and `itest:alerting-pulsusdb-yield` (`TestYieldToReachableStandby`, `TestSingleReplicaNeverYields`,
+`TestStaleProbeNeverYields`, `TestOkAtIsPostgresTime`, `TestYieldPastPartitionedStandby`,
+`TestHandoffSuccessorDies`, `TestMixedVersionHandoff` in `internal/alerting/eval`). The process tests re-execute the test binary as `serve` children
 and send them SIGSTOP, SIGCONT, SIGTERM and SIGKILL; takeover is measured by polling the committed
 lease row every 20 ms.
 
 ## Not built yet
 
-- The yield to a candidate that can reach PulsusDB when the leader cannot (ADR-0073 §8): #593.
+- Per-binding partition detection (a leader that reaches one PulsusDB cluster but not another);
+  sharding the probe set beyond 1,500 bindings per process.
 - Routing, grouping and the timers that ADR-0073 §3 also puts on the leader: #575. The
   evaluation watchdog of ADR-0073 §3 runs lease-free on every replica instead
   ([pipeline watchdog](alert-watchdog.md), ADR-0078); the `alerting/watchdog` lease row is unused.

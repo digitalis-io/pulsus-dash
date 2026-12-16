@@ -659,3 +659,101 @@ func TestHistogramSamples(t *testing.T) {
 		}
 	}
 }
+
+// TestCallFacts (#593 §4.1): Error.Sent and Error.GotHeaders record what the call's attempts did.
+func TestCallFacts(t *testing.T) {
+	facts := func(err error) (bool, bool) {
+		var e *Error
+		if !errors.As(err, &e) {
+			t.Fatalf("err %v, want *Error", err)
+		}
+		return e.Sent, e.GotHeaders
+	}
+	check := func(name string, err error, kind ErrorKind, sent, got bool) {
+		t.Helper()
+		if kindOf(err) != kind {
+			t.Errorf("%s: err %v, want %v", name, err, kind)
+			return
+		}
+		if s, g := facts(err); s != sent || g != got {
+			t.Errorf("%s: (Sent, GotHeaders) = (%v, %v), want (%v, %v)", name, s, g, sent, got)
+		}
+	}
+
+	// Every attempt a transport error.
+	f := &failing{}
+	u := newUpstream(t, f.handler)
+	c, _ := budgetClient(t, u, 20)
+	base := len(u.requests())
+	f.n.Store(3)
+	err := budgetCall(t, c, ctxWithin(t, 10*time.Second), u)
+	check("transport error ×3", err, KindUnreachable, true, false)
+	if n := len(u.requests()) - base; n != 3 {
+		t.Errorf("transport error ×3: %d attempts, want 3", n)
+	}
+	f.n.Store(0)
+
+	// No headers before a 300 ms deadline.
+	silent := newUpstream(t, func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
+	err = budgetCall(t, New(Options{}), ctxWithin(t, 300*time.Millisecond), silent)
+	check("no headers by the deadline", err, KindTimeout, true, false)
+
+	// A 503 unavailable at t = 1 s, then transport errors.
+	clk := newFakeClock()
+	var n atomic.Int32
+	mixed := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		switch k := n.Add(1); {
+		case k <= 20:
+			answer(200, okEmpty)(w, r)
+		case k == 21:
+			clk.Advance(time.Second)
+			answer(503, `{"status":"error","errorType":"unavailable","error":"x"}`)(w, r)
+		default:
+			conn, _, err := http.NewResponseController(w).Hijack()
+			if err == nil {
+				_ = conn.(*net.TCPConn).SetLinger(0)
+				_ = conn.Close()
+			}
+		}
+	})
+	s := &sleeps{}
+	c = New(Options{Now: clk.Now, Sleep: s.sleep, Jitter: func() float64 { return 0.5 }})
+	for range 20 {
+		if err := budgetCall(t, c, ctxWithin(t, 10*time.Second), mixed); err != nil {
+			t.Fatalf("warm-up: %v", err)
+		}
+	}
+	err = budgetCall(t, c, ctxWithin(t, 10*time.Second), mixed)
+	check("503 then transport errors", err, KindUnreachable, true, true)
+
+	// A status error.
+	bad := newUpstream(t, answer(400, `{"status":"error","errorType":"bad_data","error":"x"}`))
+	err = budgetCall(t, New(Options{}), ctxWithin(t, 5*time.Second), bad)
+	check("400", err, KindQueryInvalid, true, true)
+
+	// Refused before sending: the scope, and a held tenant slot.
+	rc := rcFor(testBinding(bad.URL))
+	rc.Scope = core.DataScope{}
+	_, err = New(Options{}).Series(ctxWithin(t, 5*time.Second), rc, labelsQuery())
+	check("scope denied", err, KindScopeDenied, false, false)
+
+	release := make(chan struct{})
+	held := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+		answer(200, okEmpty)(w, r)
+	})
+	one := New(Options{TenantConcurrency: 1})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = budgetCall(t, one, ctxWithin(t, 10*time.Second), held)
+	}()
+	waitUntil(t, func() bool { return len(held.requests()) == 1 })
+	err = budgetCall(t, one, ctxWithin(t, 5*time.Second), held)
+	check("slot held", err, KindBusy, false, false)
+	close(release)
+	<-done
+}

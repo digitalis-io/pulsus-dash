@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.50-rc · 2026-12-15 |
+| **Version** | 1.51-rc · 2026-12-16 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -173,7 +173,7 @@ SCN-007).
 | [IA-018](../product/02-information-architecture.md#ia-018--context-relevant-alert-count) | §4.15 `context_firing_count` (Context entity set + dependencies) | `e2e:context-alert-count` |
 | [ENT-002](../product/11-enterprise.md#ent-002--service-accounts) | §4.13 ack by service-account token audited as the SA | `itest:sa-token-ack` |
 | [ENT-017](../product/11-enterprise.md#ent-017--append-only-audit-log) | §4.13, §4.15 every ack, silence and callback action audited | `itest:audit-alert-actions` |
-| [ENT-029](../product/11-enterprise.md#ent-029--high-availability) | §4.2 one fenced leader lease ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)), takeover ≤ 20 s, T16-006, T16-037; §4.8 idempotent outbox and nflog, T16-013, T16-038, T16-040 ([ADR-0076](../adr/0076-notification-episodes-and-lineages.md)) | `chaos:leader-kill` (no missed interval, no duplicate page); `itest:alert-ha-failover`; `itest:dispatch-webhook`; `itest:lease-fencing`; `chaos:pg-failover`; `chaos:leader-paging` |
+| [ENT-029](../product/11-enterprise.md#ent-029--high-availability) | §4.2 one fenced leader lease ([ADR-0073](../adr/0073-leader-elected-alert-evaluation.md)), takeover ≤ 20 s, T16-006, T16-037; §4.8 idempotent outbox and nflog, T16-013, T16-038, T16-040 ([ADR-0076](../adr/0076-notification-episodes-and-lineages.md)) | `chaos:leader-kill` (no missed interval, no duplicate page); `itest:alert-ha-failover`; `itest:alerting-pulsusdb-yield`; `itest:dispatch-webhook`; `itest:lease-fencing`; `chaos:pg-failover`; `chaos:leader-paging` |
 | [PRF-041](../product/09-performance-contract.md#prf-041--push-handler-wall-time) | §4.10 PWA push payload pre-rendered as a binary envelope | `bench:push-handler` (with T20 (draft)) |
 | [SCN-006](../product/13-core-flow-storyboard.md#scn-006--one-incident-not-14-alerts) | §4.6 grouping before routing; §4.6.2 the origin term and merges behind their seams (#693); §4.8.1 one group per incident | `e2e:storyboard-f0` (INC-2041 with 14 alerts at 12:23:00, production-wired; #720); `e2e:one-page-per-incident`; `itest:incident-grouping`'s `TestIncidentStoryboardGrouping` (seam acceptance, #693 part 1); `itest:rca-stage1`'s `TestStage1Storyboard` (real stage-1 results on a fixture graph, #706) |
 | [SCN-007](../product/13-core-flow-storyboard.md#scn-007--the-page-answers-how-bad-where-what-changed) | §4.8 page deadline, §4.11 default template | `e2e:storyboard-f0` (page ≤ 15 s after first firing) |
@@ -291,6 +291,30 @@ same lease (§4.2.1).
 The protocol (acquire, renew, release, guard statements, parameters, local deadline,
 liveness-gated renewal, yield on a PulsusDB partition, SIGTERM handover, single replica, status
 and metrics) is ADR-0073 §2 to §11; it is not repeated here.
+
+*PulsusDB-partition yield (#593), clarifying ADR-0073 §8:* an **answer** is HTTP response headers
+of any status, counted at their receipt (a call cancelled or failing after its headers still
+answered); a sent call without headers is a no response. The process's health window is 60 s: it
+is partitioned when no answer arrived for 60 s and at least one call in the window got none. Every
+candidate probes, for the process lifetime, every binding of kind `pulsusdb` of every organisation
+with a rule: one `runtimeinfo` call per binding, each in its own slot at phase + k·15 s (the phase
+drawn once), timeout 5 s, in the binding's reserved alerting probe slot (capacity 1, `runtimeinfo`
+only; rule queries never take it, probes never take a rule slot, T16-010). The **scale bound is
+1,500 bindings per process**; above it the probes still run, with a log and the gauge
+`dash_alerting_probe_over_capacity` 1. Each heartbeat writes the latest probe answer as
+`members.stats.pulsusdb.okAtMs` in Postgres time (not while candidacy is refused). A peer is a
+member with a heartbeat ≤ 15 s old, not wedged, and an `okAtMs` ≤ 30 s old; the freshest is the
+**successor**. The leader's watcher yields only when partitioned with a peer, at most once per
+5 min; the lease accepts it only if the health generation is unchanged (no headers since the
+check), then ends the term (`yielded`) and hands the lease to the successor in one statement with
+its `NOTIFY` (`job_leases.successor`, `handoff_until` = now + TTL, T11 §4.6). Until
+`handoff_until` only the successor may acquire: the `job_leases_handoff_bar` trigger skips every
+other acquiring update, so every binary obeys it (a previous release's acquire reads as not
+acquired, without an error), and a barred candidate is told `handoff_until` as the expiry, so it
+retries when the handoff lapses. A successor that dies before acquiring costs one TTL. The yielder
+makes no acquire attempt for 2·TTL, so it never races that reopening; a failed yield statement is
+not followed by a release by holder (the lease expires within one TTL). A single replica, or a
+standby whose own answer is stale, never receives a yield.
 
 #### T16-006 — Evaluate only under the fenced leader lease
 **MUST** — A process MUST evaluate rules, dispatch notifications, group incidents and run
@@ -2779,6 +2803,7 @@ credentials.
 | 1.47-rc | 2026-12-14 | #693 part 1 ([ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), Proposed): new §4.6.2 (origins, merges, roles and topology hops as built: stage-1 results as timed Analysis events stamped at their first read, the origin term, merge sets less sticky and human-resolved incidents, the lowest number survives, combined members, path compression, roles, the write order, routing untouched, the topology seam and its metric, the reads, the roll); new T16-042 (merges keep the lowest number and never re-route); §4.6.1 the score's seams and the Analysis kind in the fold order; §4.15 `originEntity`, member `role`, `mergedInto`, merged incidents never listed; §3 AI-039 and SCN-006 add `TestIncidentStoryboardGrouping` |
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
+| 1.51-rc | 2026-12-16 | #593: §4.2 clarifies the PulsusDB-partition yield of ADR-0073 §8 as built: an answer is headers counted at receipt; the 60 s window with a call in it; the `runtimeinfo` probe per PulsusDB binding of every organisation with a rule, in its own slot at phase + k·15 s, 5 s timeout, in the binding's reserved alerting probe slot; the scale bound of 1,500 bindings per process with its log and `dash_alerting_probe_over_capacity`; `okAtMs` in Postgres time; the peer test (heartbeat ≤ 15 s, not wedged, `okAtMs` ≤ 30 s); the generation re-check at acceptance; `NOTIFY`, ≤ 1 yield per 5 min; the targeted handoff (code review r1 #1): the freshest peer is the successor, `job_leases.successor` and `handoff_until` for one TTL enforced by the `job_leases_handoff_bar` trigger for every binary, barred candidates retry at `handoff_until`, the 2·TTL hold-off, no release by holder after a failed yield statement; §3 ENT-029 adds `itest:alerting-pulsusdb-yield` |
 | 1.50-rc | 2026-12-15 | #703 part 1 ([ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md), Proposed): new §4.8.2 (owner of origin as built behind the `Owners` seam: `ownerOfOrigin` and its validation, `@owner:` keys, the bounded per-pass view, the entity fixed at the first page, the receiver pair, the supersede, the send gate at the mark and at a digest's freeze, gated rows, the lock order, residuals, the roll); §4.8.1 `owner_of_origin` points to it; T16-038 the superseded exception; §5.1 and §5.3 the wire fields; §13 T16-8 (part 2's team contact points); §3 ALR-073 adds `itest:owner-send-gate` |
 | 1.46-rc | 2026-12-14 | #695 part 1: §4.15 incidents as built (`incidents.subscribe`, the paged snapshot, resolved rows only for held incidents, the list's filters on R, deltas, `incidents.counters`, the held set, rule notices, the alert row's `incident`; visibility from R and the derivation table; the interim care score; the detail's timeline; `origin_entity` waits for #693, `firstEntity` meanwhile); §4.6.1 the human resolve, the resolve guard, no re-entry of a human resolve, a reopen clears the ack; §5.1 the list, the detail, ack, unack and resolve; §3 ALR-042 and AI-039 add `itest:incident-feed` and `itest:incident-api` |
 

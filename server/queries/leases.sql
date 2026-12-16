@@ -4,16 +4,23 @@
 -- TryAcquireLease acquires an expired lease (token + 1), or adopts this holder's own live lease
 -- unchanged (same token, same expiry): a lease this process committed but never recorded, for
 -- example when the reply to its COMMIT was lost, starts a term on the next attempt (#586). A
--- holder id is unique per process, so no other holder can ever adopt.
+-- holder id is unique per process, so no other holder can ever adopt. An acquisition clears a
+-- handoff (#593). During a handoff the job_leases_handoff_bar trigger skips the UPDATE for anyone
+-- but the successor, and such a candidate is told handoff_until as the expiry, so its expiry-timed
+-- try runs when the handoff lapses.
 -- name: TryAcquireLease :one
 WITH acq AS (UPDATE job_leases SET holder = sqlc.arg(holder), fencing = fencing + 1, acquired_at = now(),
-         renewed_at = now(), expires_at = now() + sqlc.arg(ttl_ms)::bigint * interval '1 millisecond'
+         renewed_at = now(), expires_at = now() + sqlc.arg(ttl_ms)::bigint * interval '1 millisecond',
+         successor = NULL, handoff_until = NULL
    WHERE job_leases.job_key = sqlc.arg(job_key) AND expires_at <= now() RETURNING holder, fencing, acquired_at, expires_at)
 SELECT (a.fencing IS NOT NULL OR (l.holder = sqlc.arg(holder) AND l.expires_at > now()))::bool AS acquired,
        (a.fencing IS NULL AND l.holder = sqlc.arg(holder) AND l.expires_at > now())::bool AS adopted,
        COALESCE(a.holder, l.holder)::uuid AS holder,
        COALESCE(a.fencing, l.fencing)::bigint AS fencing, COALESCE(a.acquired_at, l.acquired_at)::timestamptz AS acquired_at,
-       COALESCE(a.expires_at, l.expires_at)::timestamptz AS expires_at, now()::timestamptz AS pg_now
+       (CASE WHEN a.fencing IS NULL AND l.expires_at <= now() AND l.handoff_until > now()
+                  AND l.successor <> sqlc.arg(holder)
+             THEN l.handoff_until ELSE COALESCE(a.expires_at, l.expires_at) END)::timestamptz AS expires_at,
+       now()::timestamptz AS pg_now
   FROM job_leases l LEFT JOIN acq a ON true WHERE l.job_key = sqlc.arg(job_key);
 
 -- name: RenewLease :one
@@ -31,6 +38,14 @@ SELECT 1::int FROM job_leases WHERE job_key = @job_key AND holder = @holder AND 
 -- name: ReleaseLease :execrows
 UPDATE job_leases SET expires_at = '-infinity', vacant_since = now() WHERE job_key = @job_key AND holder = @holder AND expires_at > now();
 
+-- YieldLease hands the live lease of a fence to its successor (#593, ADR-0073 s8): vacated, with
+-- the vacancy stamped, and only the successor may acquire it until handoff_until. It runs with
+-- NotifyLease in one transaction. No row: the fence holds no live lease, nothing changed.
+-- name: YieldLease :execrows
+UPDATE job_leases SET expires_at = '-infinity', vacant_since = now(), successor = sqlc.arg(successor),
+       handoff_until = now() + sqlc.arg(ttl_ms)::bigint * interval '1 millisecond'
+ WHERE job_key = sqlc.arg(job_key) AND holder = sqlc.arg(holder) AND fencing = sqlc.arg(fencing) AND expires_at > now();
+
 -- name: NotifyLease :exec
 SELECT pg_notify('dash_alerting_lease', @job_key::text);
 
@@ -40,6 +55,22 @@ SELECT pg_notify('dash_alerting_lease', @job_key::text);
 INSERT INTO members (instance, name, roles, version, started_at, heartbeat, stats, capabilities)
 VALUES (@instance, @name, @roles, @version, @started_at, now(), sqlc.narg(stats)::jsonb, @capabilities::text[])
 ON CONFLICT (instance) DO UPDATE SET heartbeat = now(), stats = EXCLUDED.stats, capabilities = EXCLUDED.capabilities;
+
+-- ReachablePeers lists the other members a partitioned leader may yield to (#593, ADR-0073 §8): a
+-- heartbeat within live_ms, not wedged, and a numeric pulsusdb.okAtMs (Unix ms, Postgres time)
+-- within fresh_ms of now(). members holds no organisation's data (as StatusMembers). The CASE
+-- keeps the cast from a non-numeric okAtMs: AND does not short-circuit. The freshest answer comes
+-- first (the yield's successor), then the lowest instance. The parameters are
+-- sqlc.arg: after a minus, @name would read as the prefix operator @.
+-- name: ReachablePeers :many
+SELECT instance FROM members
+ WHERE instance <> sqlc.arg(self)
+   AND heartbeat > now() - sqlc.arg(live_ms)::bigint * interval '1 millisecond'
+   AND coalesce(stats->>'querySourceWedged', 'false') <> 'true'
+   AND CASE WHEN jsonb_typeof(stats #> '{pulsusdb,okAtMs}') = 'number'
+            THEN (stats #>> '{pulsusdb,okAtMs}')::numeric >= extract(epoch FROM now()) * 1000 - sqlc.arg(fresh_ms)::bigint
+            ELSE false END
+ ORDER BY (stats #>> '{pulsusdb,okAtMs}')::numeric DESC, instance;
 
 -- name: PruneMembers :exec
 DELETE FROM members WHERE heartbeat < now() - interval '1 hour';

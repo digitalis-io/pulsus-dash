@@ -333,3 +333,111 @@ func TestBacktestNeverAlertingLane(t *testing.T) {
 		t.Errorf("alerting 503 after the backtest budget ran out: %v after %d attempts; want 3", err, attempts)
 	}
 }
+
+// probeRC is rcFor with the alerting probe priority.
+func probeRC(b core.TenantBinding) *core.RequestCtx {
+	rc := rcFor(b)
+	rc.Priority = core.PriorityAlertingProbe
+	return rc
+}
+
+// TestProbeSlotReserved (#593 §3.1, T16-010): the probe priority has one reserved slot per binding
+// in the alerting lane, for runtimeinfo only; rule queries never take it and probes never take a
+// rule slot; a backtest keeps the interactive lane.
+func TestProbeSlotReserved(t *testing.T) {
+	gates := map[string]chan struct{}{"/api/v1/query": make(chan struct{}, 8), "/api/v1/status/runtimeinfo": make(chan struct{}, 8)}
+	var queries, probes atomic.Int32
+	u := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/query" {
+			queries.Add(1)
+		} else {
+			probes.Add(1)
+		}
+		select {
+		case <-gates[r.URL.Path]:
+		case <-r.Context().Done():
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/v1/query" {
+			_, _ = w.Write([]byte(vectorBody))
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":"success","data":{"rollupLevels":[]}}`))
+	})
+	c := New(Options{AlertingConcurrency: 1, TenantConcurrency: 1})
+	b := testBinding(u.URL)
+	q := InstantQuery{Query: "up", At: time.UnixMilli(1767229200000)}
+	run := func(ctx context.Context, rc *core.RequestCtx, probe bool) <-chan error {
+		ch := make(chan error, 1)
+		go func() {
+			if probe {
+				_, err := c.RuntimeInfo(ctx, rc)
+				ch <- err
+				return
+			}
+			rs, err := c.Query(ctx, rc, q)
+			if err == nil {
+				_ = rs.Close()
+			}
+			ch <- err
+		}()
+		return ch
+	}
+
+	// Any route but runtimeinfo with the probe priority: KindConfig, no request.
+	if err := <-run(ctxWithin(t, 5*time.Second), probeRC(b), false); kindOf(err) != KindConfig {
+		t.Errorf("Query with the probe priority: err %v, want KindConfig", err)
+	}
+	if n := queries.Load(); n != 0 {
+		t.Errorf("%d query requests with the probe priority, want 0", n)
+	}
+
+	// Two probes on one binding: the second waits for the first.
+	p1 := run(ctxWithin(t, 10*time.Second), probeRC(b), true)
+	waitUntil(t, func() bool { return probes.Load() == 1 })
+	p2 := run(ctxWithin(t, 10*time.Second), probeRC(b), true)
+	time.Sleep(150 * time.Millisecond)
+	if n := probes.Load(); n != 1 {
+		t.Fatalf("%d probe requests while the probe slot is held, want 1", n)
+	}
+
+	// The probe slot held: a rule query takes its own slot; with the rule slot held too, the next
+	// rule query waits (it never takes the probe slot); a probe never needs a rule slot.
+	r1 := run(ctxWithin(t, 10*time.Second), alertingRC(b), false)
+	waitUntil(t, func() bool { return queries.Load() == 1 })
+	r2 := run(ctxWithin(t, 10*time.Second), alertingRC(b), false)
+	time.Sleep(150 * time.Millisecond)
+	if n := queries.Load(); n != 1 {
+		t.Fatalf("%d rule queries while the rule slot and the probe slot are held, want 1", n)
+	}
+
+	// A backtest with the probe slot held: sent in the interactive lane, never KindConfig.
+	gates["/api/v1/query"] <- struct{}{}
+	if err := <-r1; err != nil {
+		t.Errorf("held rule query: %v", err)
+	}
+	waitUntil(t, func() bool { return queries.Load() == 2 })
+	bt := run(ctxWithin(t, 10*time.Second), backtestRC(b), false)
+	waitUntil(t, func() bool { return queries.Load() == 3 })
+	// The interactive lane's single slot is now held by the backtest: another interactive call is
+	// busy, so the backtest is in that lane.
+	if err := <-run(ctxWithin(t, 5*time.Second), rcFor(b), false); kindOf(err) != KindBusy {
+		t.Errorf("interactive call beside the backtest: err %v, want KindBusy", err)
+	}
+	gates["/api/v1/query"] <- struct{}{}
+	gates["/api/v1/query"] <- struct{}{}
+	for name, ch := range map[string]<-chan error{"second rule query": r2, "backtest": bt} {
+		if err := <-ch; err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	gates["/api/v1/status/runtimeinfo"] <- struct{}{}
+	waitUntil(t, func() bool { return probes.Load() == 2 })
+	gates["/api/v1/status/runtimeinfo"] <- struct{}{}
+	for _, ch := range []<-chan error{p1, p2} {
+		if err := <-ch; err != nil {
+			t.Errorf("probe: %v", err)
+		}
+	}
+}

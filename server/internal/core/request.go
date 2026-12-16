@@ -18,6 +18,10 @@ const (
 	// PriorityBacktest is a backtest's reads (#578): served in the interactive lane and budget,
 	// never the alerting one (T16-010).
 	PriorityBacktest Priority = 3
+	// PriorityAlertingProbe is the alerting leader's PulsusDB probe (#593, ADR-0073 §8): served in
+	// the reserved probe slot of the binding's alerting lane (capacity 1, runtimeinfo only), on the
+	// alerting transport and retry budget; it never takes a rule query's slot (T16-010).
+	PriorityAlertingProbe Priority = 4
 )
 
 // ErrScopeDenied is returned, before any statement, for an unset or uncompilable data scope

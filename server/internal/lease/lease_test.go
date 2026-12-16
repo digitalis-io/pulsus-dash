@@ -10,6 +10,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 )
 
@@ -949,6 +951,215 @@ func TestLeaseRefuse(t *testing.T) {
 		cancel()
 		if n := len(f.of("release")); n != 1 {
 			t.Errorf("%d releases, want 1 (Release after Refuse sends nothing)", n)
+		}
+		h.stop(t)
+	})
+}
+
+// after returns the times in ts at or after d.
+func after(ts []time.Duration, d time.Duration) []time.Duration {
+	var out []time.Duration
+	for _, t := range ts {
+		if t >= d {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// successorID is the standby a yield names in the lease tests.
+var successorID = uuid.MustParse("01938a3b-0000-7000-8000-0000000000b1")
+
+// TestLeaseYield (#593 issue scope 4, §11.2): an accepted yield ends the term with reason yielded,
+// hands the lease to the successor in one YieldLease statement (its NOTIFY included) and never
+// releases by holder; the yielder makes no acquire attempt for 2·TTL, not even on a NOTIFY; then it
+// competes again. A nil or own successor is refused.
+func TestLeaseYield(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFake()
+		h, reg := startWithMetrics(t, f)
+		time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
+		fe, ok := h.l.Current()
+		if !ok {
+			t.Fatal("not leading")
+		}
+		if h.l.Yield(fe, uuid.Nil, func() bool { return true }) || h.l.Yield(fe, testHolder, func() bool { return true }) {
+			t.Error("Yield to the nil or own successor accepted")
+		}
+		yieldAt := f.since()
+		if !h.l.Yield(fe, successorID, func() bool { return true }) {
+			t.Fatal("Yield of the current term refused")
+		}
+		synctest.Wait()
+		h.mu.Lock()
+		tm := h.terms[0]
+		h.mu.Unlock()
+		if tm.Ctx.Err() == nil {
+			t.Error("the term did not end")
+		}
+		if _, ok := h.l.Current(); ok {
+			t.Error("still leading after the yield")
+		}
+		if r := reasons(h); len(r) != 2 || r[1] != "yielded" {
+			t.Errorf("leadership reasons %v, want [acquired yielded]", r)
+		}
+		ys := f.all("yield")
+		if len(ys) != 1 || ys[0].token != fe.Token || ys[0].successor != successorID || ys[0].ttl != defaultParams.TTL {
+			t.Errorf("yield statements %+v, want one for token %d, successor %s, ttl %v", ys, fe.Token, successorID, defaultParams.TTL)
+		}
+		if n := len(f.of("release")); n != 0 {
+			t.Errorf("%d releases by holder, want 0", n)
+		}
+		time.Sleep(time.Second)
+		f.notify()
+		time.Sleep(2*defaultParams.TTL - time.Second - 100*time.Millisecond)
+		synctest.Wait()
+		if a := after(f.of("acquire"), yieldAt); len(a) != 0 {
+			t.Errorf("acquire attempts at %v within 2·TTL of the yield at %v, want none", a, yieldAt)
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if a := after(f.of("acquire"), yieldAt); len(a) != 1 {
+			t.Errorf("acquire attempts %v after the hold-off, want one", a)
+		}
+		if v := metricValue(t, reg, "dash_alerting_leader_changes_total", "reason", "yielded"); v != 1 {
+			t.Errorf("changes{yielded} = %v, want 1", v)
+		}
+		h.stop(t)
+	})
+}
+
+// TestLeaseYieldStatementFails (#593 §11.2): a failed YieldLease is not followed by a release by
+// holder (the row expires within one TTL, so the bar cannot be bypassed); the log says
+// released=false and the yielder still holds off 2·TTL.
+func TestLeaseYieldStatementFails(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFake()
+		f.yieldLease = func(context.Context, core.Fence, uuid.UUID) (bool, error) {
+			return false, errors.New("store: yield lease: down")
+		}
+		h := start(t, f, defaultParams, 0.5)
+		time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
+		fe, ok := h.l.Current()
+		if !ok {
+			t.Fatal("not leading")
+		}
+		yieldAt := f.since()
+		if !h.l.Yield(fe, successorID, func() bool { return true }) {
+			t.Fatal("Yield refused")
+		}
+		synctest.Wait()
+		if n := len(f.of("yield")); n != 1 {
+			t.Errorf("%d yield statements, want 1", n)
+		}
+		if n := len(f.of("release")); n != 0 {
+			t.Errorf("%d releases by holder after the failed yield, want 0", n)
+		}
+		logs := h.log.find("alerting_lease_released_without_term")
+		if len(logs) != 1 || logs[0].attrs["why"] != "yielded" || logs[0].attrs["released"] != false {
+			t.Errorf("release logs %+v, want one with why=yielded released=false", logs)
+		}
+		time.Sleep(2*defaultParams.TTL - 100*time.Millisecond)
+		synctest.Wait()
+		if a := after(f.of("acquire"), yieldAt); len(a) != 0 {
+			t.Errorf("acquire attempts at %v within 2·TTL of the failed yield, want none", a)
+		}
+		h.stop(t)
+	})
+}
+
+// TestLeaseBarredWaitsForHandoff (#593 §11.2): an attempt barred by a handoff reports the handoff's
+// end as the expiry; the candidate's next attempt is the expiry-timed try at that instant (plus
+// its jitter), not the poll.
+func TestLeaseBarredWaitsForHandoff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFake()
+		f.acquire = func(_ context.Context, n int, _ time.Time) (core.AcquireResult, error) {
+			now := time.Now()
+			if n == 1 {
+				return held(now, 2*time.Second), nil
+			}
+			return won(2, defaultParams.TTL), nil
+		}
+		h := start(t, f, Params{TTL: 15 * time.Second, Renew: 5 * time.Second, Poll: 5 * time.Second}, 0.5)
+		time.Sleep(3 * time.Second)
+		synctest.Wait()
+		acq := f.of("acquire")
+		if len(acq) < 2 || acq[1] < 2*time.Second || acq[1] > 2100*time.Millisecond {
+			t.Errorf("attempts at %v, want the second in [2 s, 2.1 s]", acq)
+		}
+		h.stop(t)
+	})
+}
+
+// TestLeaseYieldRefused (#593 §3.3): Yield is refused, changing nothing, for another term's
+// fence, when still() is false, and after Refuse or Release.
+func TestLeaseYieldRefused(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFake()
+		h := start(t, f, defaultParams, 0.5)
+		time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
+		fe, ok := h.l.Current()
+		if !ok {
+			t.Fatal("not leading")
+		}
+		older := fe
+		older.Token--
+		if h.l.Yield(older, successorID, func() bool { return true }) {
+			t.Error("Yield of an older fence accepted")
+		}
+		if h.l.Yield(fe, successorID, func() bool { return false }) {
+			t.Error("Yield with still() false accepted")
+		}
+		synctest.Wait()
+		if cur, ok := h.l.Current(); !ok || cur != fe {
+			t.Errorf("term changed by a refused yield: %+v, %v", cur, ok)
+		}
+		if n := len(f.of("release")) + len(f.of("yield")); n != 0 {
+			t.Errorf("%d releases or yield statements after refused yields, want 0", n)
+		}
+		if h.l.Refused() {
+			t.Error("Refused() before any refusal")
+		}
+		if err := h.l.Refuse(context.Background(), "test"); err != nil {
+			t.Fatal(err)
+		}
+		if !h.l.Refused() {
+			t.Error("Refused() false after Refuse")
+		}
+		if h.l.Yield(fe, successorID, func() bool { return true }) {
+			t.Error("Yield accepted after Refuse")
+		}
+		synctest.Wait()
+		if n := len(f.of("yield")); n != 0 {
+			t.Errorf("%d yield statements after Refuse, want 0", n)
+		}
+		h.stop(t)
+	})
+	synctest.Test(t, func(t *testing.T) {
+		f := newFake()
+		h := start(t, f, defaultParams, 0.5)
+		time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
+		fe, ok := h.l.Current()
+		if !ok {
+			t.Fatal("not leading")
+		}
+		if err := h.l.Release(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if h.l.Yield(fe, successorID, func() bool { return true }) {
+			t.Error("Yield accepted after Release")
+		}
+		synctest.Wait()
+		if n := len(f.of("yield")); n != 0 {
+			t.Errorf("%d yield statements after Release, want 0", n)
+		}
+		if h.l.Refused() {
+			t.Error("Refused() after a plain Release")
 		}
 		h.stop(t)
 	})

@@ -915,13 +915,20 @@ T06 §4.10). Each class has its own lane of slots per binding and its own retry 
 
 | Class | Calls | Slots per binding | Waiting for a slot | Retry budget |
 |---|---|---|---|---|
-| interactive | the routes (boards, Explore, completion, metadata, the check), the rule preview, backtests (`core.PriorityBacktest`, #578) and any priority but alerting | `pulsusdb.tenant_concurrency` (16) | 50 ms, then `KindBusy` (429 `budget_exhausted`) | `scheme://host:port` + interactive |
+| interactive | the routes (boards, Explore, completion, metadata, the check), the rule preview, backtests (`core.PriorityBacktest`, #578) and any priority but alerting and the probe | `pulsusdb.tenant_concurrency` (16) | 50 ms, then `KindBusy` (429 `budget_exhausted`) | `scheme://host:port` + interactive |
 | alerting | alert rule ticks and the [alert query source](alert-query-source.md)'s metric types (`core.PriorityAlerting`) | `pulsusdb.alerting_concurrency` (32, 1 to 1024) | until the context ends, never shed; at the deadline `KindTimeout` | `scheme://host:port` + alerting |
+| alerting probe | the [prober's](alert-query-source.md#the-prober) `RuntimeInfo` (`core.PriorityAlertingProbe`, #593) | 1, reserved, beside the alerting lane's slots | as alerting | the alerting class's |
 
 The classes also have separate HTTP transports, each with its own connection pool: board queries
 hung across every binding of a host cannot hold the connections a tick needs, nor ticks the
 boards'. Board queries that hold every interactive slot never delay a tick, and board retries never use up
 the alerting budget. Every log record carries `class`.
+
+The probe slot is part of the alerting lane: it uses the alerting transport and retry budget, but a
+probe never takes one of the 32 rule slots and a rule query never takes the probe slot, so a probe
+answers while every rule slot is held by hung ticks. Only `RuntimeInfo` may use it: any other route
+with `PriorityAlertingProbe` is refused with `KindConfig` and no request is sent.
+`TestProbeSlotReserved` holds this.
 
 A backtest's reads ([backtest route](alert-rules-api.md#backtest)) carry `core.PriorityBacktest`:
 its range reads, the metric types read of its plan, and their retries all run in the interactive
@@ -1040,6 +1047,27 @@ way the completeness gets one warning,
 `pulsus-dash: native histogram samples skipped in N series`, and `Completeness.SkippedHistograms`
 is N. `truncated` is not set. The routes answer as before; an alert rule's tick fails instead
 ([alert query source](alert-query-source.md#results)).
+
+### Call facts and the header hook
+
+Every `*pulsusdb.Error` records what the call's attempts did (#593, for the
+[health window](alert-query-source.md#health-window)):
+
+| Field | Meaning |
+|---|---|
+| `Sent` | an attempt left the process |
+| `GotHeaders` | any attempt received HTTP response headers, whatever the final error (a `503` retried into a connection failure still has it) |
+
+Both are false for a call refused before sending (scope, reserved selectors, kind, credentials, a
+tenant slot). A `2xx` whose body then stalls, is cut or is malformed fails with `Status` 200 and
+`GotHeaders` on every route (`Query`, `QueryRange`, `LogQuery`, `LogQueryRange`, the completion and
+check routes). A cancelled call returns `context.Canceled`, which carries neither.
+
+`pulsusdb.WithOnHeaders(ctx, fn)` puts a hook in the request's context: each attempt calls
+`fn(now)` synchronously when its headers arrive, before the body is read, whatever happens to the
+call afterwards, with `now` from `Options.Now` (the wall clock in serve). `OnHeaders(ctx)` returns
+the hook, or nil; fakes of the client call it. The hook must not block. `TestCallFacts`,
+`TestOnHeaders` and `TestBodyErrorCarriesHeaders` hold this.
 
 ## Errors ([T06 §5.2](../../designs/technical/T06-bff-architecture.md))
 
@@ -1192,7 +1220,7 @@ Each PulsusDB call writes one record: at `warn` on failure, at `debug` on succes
 ```text
 msg=pulsusdb route=<query_range|query|series|labels|label_values|metadata|runtimeinfo|
                     logs_query_range|logs_query|logs_volume|logs_labels|logs_label_values|logs_series>
-  tenant=<slug> class=<interactive|alerting>
+  tenant=<slug> class=<interactive|alerting|alerting_probe>
   kind=<ok|unreachable|timeout|…> status=<n> attempts=<n> duration_ms=<n>
   query_id_present=<bool> query_id_hash=<8 hex> request_id=<id> [page_request=<1..3>]
 ```

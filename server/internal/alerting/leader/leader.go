@@ -7,6 +7,7 @@ package leader
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"sync"
@@ -48,7 +49,7 @@ var ErrNotLeader = errors.New("leader: not leading")
 var ErrNoProgress = errors.New("leader: pass made no progress")
 
 // AbdicateQuerySourceWedged is the abdication reason of a wedged query source (#569): the members
-// row then carries {"querySourceWedged": true}.
+// row then carries {"querySourceWedged":true}.
 const AbdicateQuerySourceWedged = "query_source_wedged"
 
 // FencedDB runs fenced transactions (store.Db).
@@ -81,6 +82,16 @@ type Deps struct {
 	SyncStandby func(ctx context.Context) (live int64, sync bool, err error)
 	// Status reads the alerting status of an organisation (store.Db.AlertingStatus); nil is DB's.
 	Status StatusDB
+	// Partition is this process's PulsusDB health (#593); nil runs no yield watcher.
+	Partition Partition
+	// PulsusDBStats is the heartbeat's "pulsusdb" stats object (the prober's); nil writes none.
+	PulsusDBStats func() map[string]any
+	// Peers reads the reachable peers; nil is DB.
+	Peers PeersDB
+	// Yield are the yield watcher's timings (zero fields take their defaults).
+	Yield YieldParams
+	// HeartbeatEvery is the members heartbeat interval; 0 is 5 s.
+	HeartbeatEvery time.Duration
 }
 
 // StatusDB reads the alerting status from Postgres (store.Db).
@@ -95,11 +106,14 @@ type Candidate struct {
 	members MembersDB
 	log     *slog.Logger
 
-	beat chan struct{} // wakes the heartbeat (Abdicate)
+	peers   PeersDB
+	beat    chan struct{} // wakes the heartbeat (Abdicate)
 
 	mu         sync.Mutex
 	shutting   bool
-	stats      []byte // members.stats (nil: NULL)
+	wedged     bool      // abdicated for a wedged query source: members.stats records it
+	abdicated  bool      // Abdicate was called: candidacy is ending for the process lifetime
+	lastYield  time.Time // the last accepted yield (process lifetime, #593)
 	runCancel  context.CancelFunc
 	passCancel context.CancelFunc
 	passDone   chan struct{} // closed when the pass in flight returns
@@ -109,13 +123,20 @@ type Candidate struct {
 
 // New returns a candidate.
 func New(d Deps) *Candidate {
-	c := &Candidate{d: d, fenced: d.Fenced, members: d.Members, log: d.Logger, beat: make(chan struct{}, 1)}
+	c := &Candidate{d: d, fenced: d.Fenced, members: d.Members, peers: d.Peers, log: d.Logger, beat: make(chan struct{}, 1)}
 	if c.fenced == nil && d.DB != nil {
 		c.fenced = d.DB
 	}
 	if c.members == nil && d.DB != nil {
 		c.members = d.DB
 	}
+	if c.peers == nil && d.DB != nil {
+		c.peers = d.DB
+	}
+	if c.d.HeartbeatEvery <= 0 {
+		c.d.HeartbeatEvery = heartbeatEvery
+	}
+	c.d.Yield = c.d.Yield.withDefaults()
 	if c.d.Now == nil {
 		c.d.Now = time.Now
 	}
@@ -181,6 +202,15 @@ func (c *Candidate) term(t lease.Term) {
 		c.passCancel = nil
 		c.mu.Unlock()
 	}()
+	if c.d.Partition != nil && c.peers != nil {
+		// The PulsusDB-partition yield watcher (#593): one per term, ended with it.
+		var watcher sync.WaitGroup
+		watcher.Go(func() { c.watch(passCtx, t.Fence, c.d.Lease) })
+		defer func() {
+			cancel()
+			watcher.Wait()
+		}()
+	}
 	w := &Writer{fence: t.Fence, ctx: passCtx, db: c.fenced, lease: c.d.Lease, org: c.d.Org}
 	for passCtx.Err() == nil {
 		progress := true
@@ -227,13 +257,11 @@ func (c *Candidate) heartbeat(ctx context.Context) {
 	var lastWarn time.Time
 	failing := false
 	syncWarned := c.d.SyncStandby == nil
-	t := time.NewTicker(heartbeatEvery)
+	t := time.NewTicker(c.d.HeartbeatEvery)
 	defer t.Stop()
 	for {
 		self := c.d.Self
-		c.mu.Lock()
-		self.Stats = c.stats
-		c.mu.Unlock()
+		self.Stats = c.stats()
 		hctx, cancel := context.WithTimeout(ctx, heartbeatTimeout)
 		err := c.members.Heartbeat(hctx, self)
 		cancel()
@@ -261,17 +289,45 @@ func (c *Candidate) heartbeat(ctx context.Context) {
 	}
 }
 
+// stats is this beat's members.stats (nil: NULL): {"querySourceWedged":true} after an abdication
+// for a wedged source, and the prober's object under "pulsusdb" while candidacy lasts (#593: a
+// refused process cannot lead, so no peer may yield to it).
+func (c *Candidate) stats() []byte {
+	m := map[string]any{}
+	c.mu.Lock()
+	if c.wedged {
+		m["querySourceWedged"] = true
+	}
+	abdicated := c.abdicated
+	c.mu.Unlock()
+	if c.d.PulsusDBStats != nil && !abdicated && (c.d.Lease == nil || !c.d.Lease.Refused()) {
+		if s := c.d.PulsusDBStats(); len(s) > 0 {
+			m["pulsusdb"] = s
+		}
+	}
+	if len(m) == 0 {
+		return nil
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		c.log.Warn("alerting_heartbeat_stats_failed", "error", err.Error())
+		return nil
+	}
+	return b
+}
+
 // Abdicate ends this process's candidacy for its lifetime (#569): Lease.Refuse ends the term and
 // releases the lease by holder under ctx, so a standby leads within the release handover, and the
 // lease never acquires again. The members row records the reason at once (for a wedged query
 // source, stats {"querySourceWedged": true}); the process keeps serving the API, and /readyz is
 // unchanged (T16-039). A restart clears it.
 func (c *Candidate) Abdicate(ctx context.Context, reason string) error {
+	c.mu.Lock()
+	c.abdicated = true
 	if reason == AbdicateQuerySourceWedged {
-		c.mu.Lock()
-		c.stats = []byte(`{"querySourceWedged": true}`)
-		c.mu.Unlock()
+		c.wedged = true
 	}
+	c.mu.Unlock()
 	select {
 	case c.beat <- struct{}{}:
 	default:

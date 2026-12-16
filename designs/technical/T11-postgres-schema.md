@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.44-rc · 2026-12-15 |
+| **Version** | 1.45-rc · 2026-12-16 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -844,6 +844,8 @@ CREATE TABLE noise_reports (org_id uuid, team_id uuid, month date, report jsonb 
 -- Coordination (shape from the T06 lease primitive; DDL here; ADR-0073)
 CREATE TABLE job_leases (job_key text PRIMARY KEY, holder uuid NOT NULL, fencing bigint NOT NULL,
   acquired_at timestamptz NOT NULL, renewed_at timestamptz NOT NULL, expires_at timestamptz NOT NULL);
+-- later columns: vacant_since (migration 19); successor uuid, handoff_until timestamptz and the
+-- trigger job_leases_handoff_bar (migration 38, #593)
 -- seeded by the migration: 'alerting/leader' and 'alerting/watchdog' with the nil holder, fencing 0
 -- and '-infinity' times; sharded evaluation (ADR-0073 §12) adds rows 'alerting/eval/<k>', no table
 CREATE TABLE members (instance uuid PRIMARY KEY, name text NOT NULL, roles text[] NOT NULL,
@@ -912,6 +914,15 @@ insert by the invoker trigger `notification_deliveries_template_fallback`, so a 
 rows carry it too). Three nullable columns without a default: metadata only, no rewrite, no new grant
 (T11-012); a schema-14 binary ignores them and leaves them NULL. The template library
 (`notification_templates`) is #628, migration 32 below.
+
+**#593 PulsusDB-partition yield** (migration 38, ADR-0073 §8, [T16](T16-alert-evaluator.md) §4.2):
+`job_leases.successor uuid` and `handoff_until timestamptz` (a yielding leader's named successor and
+the end of its handoff; the yield statement vacates the row and sets both, an acquisition clears
+them). The trigger `job_leases_handoff_bar` (`BEFORE UPDATE`, plpgsql) skips an update that
+changes `holder` or `fencing` while `handoff_until > now()` unless it makes the successor the
+holder, so every binary's acquire obeys the handoff (a schema-37 acquire updates no row and reads
+as not acquired, without an error); renewals, releases and the vacancy stamp apply. Metadata only
+(T11-012), no Down section.
 
 **#577 pipeline watchdog** (migration 19, [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md)):
 `job_leases.vacant_since timestamptz` (when `alerting/leader` became vacant: a graceful release
@@ -2325,5 +2336,6 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.40-rc | 2026-12-14 | #694 (migration 33, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)): §4.5 `incident_grouper_state.frontier`, `incident_routes` and `incident_route_fallbacks` with their grants; §4.13.1 `incident_id` written once by the grouper, the app role's only UPDATE on `alert_transitions` (`UPDATE (incident_id)`) |
 | 1.42-rc | 2026-12-14 | #693 part 1 (migration 35, [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md)): §4.5 `incidents.merged_into` and the origin columns with their `NOT VALID` foreign key and CHECK, `incident_alerts.role`, the `incident_origin_results` table (RLS template, `SELECT, INSERT, DELETE` and `UPDATE (at)` for the app role), the resolve guard extended to merged incidents (re-pointing allowed, clearing never), the follow-up index `incidents_merged` |
 | 1.43-rc | 2026-12-15 | #706 (migration 36, [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md)): §4.5 the `incident_origin_runs` table (RLS template, `SELECT, INSERT, UPDATE, DELETE` for the app role, a composite foreign key to the incident), `incident_origin_results.onset` and the `NOT VALID` unit CHECK that admits a clear |
+| 1.45-rc | 2026-12-16 | #593 (migration 38): §4.6 `job_leases.successor` and `handoff_until`, and the trigger `job_leases_handoff_bar` that bars every acquire but the successor's during a handoff |
 | 1.44-rc | 2026-12-15 | #703 part 1 (migration 37, [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md)): §4.6 the owner groups' `effective_ref` and `routing_entity_key`, `nflog_lineages.superseded_at`, the gated rows' `lineage_id`, `gate_due_at` and `gate_expires_at`, the members' `lineage_id`, the roll-barrier trigger, the in-use check of `@owner:` groups, no outcome for a superseded job, the retention of a superseded lineage, three follow-up indexes |
 | 1.41-rc | 2026-12-14 | #695 part 1 (migration 34): §4.5 `incidents.acked_at`, `acked_by`, `unacked_at`, `resolved_by`; the resolve guard on `incidents` and `incident_alerts`; the incident feed's NOTIFY triggers; the grouper's reopen clears the ack; the follow-up index `incident_alerts_member_active` |

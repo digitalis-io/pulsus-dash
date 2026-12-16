@@ -47,8 +47,8 @@ type AcquireResult struct {
 }
 
 // Member is a live serve process (members row, T11 §4.6). Stats is the JSON of members.stats (nil
-// is NULL): {"querySourceWedged": true} after the evaluator abdicated (#569); the PulsusDB probe
-// adds its fields later.
+// is NULL), built per heartbeat: "querySourceWedged": true after the evaluator abdicated (#569),
+// and "pulsusdb": {"okAtMs", "failingSinceMs"}, the prober's object, while candidacy lasts (#593).
 type Member struct {
 	Instance             uuid.UUID
 	Name, Version        string

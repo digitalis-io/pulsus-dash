@@ -24,6 +24,9 @@ type event struct {
 	token int64
 	pid   int32
 	err   error
+	// successor and ttl: a yield's (#593)
+	successor uuid.UUID
+	ttl       time.Duration
 }
 
 // fakeStore is a scripted Store. Every hook receives the call number (1-based).
@@ -48,6 +51,7 @@ type fakeStore struct {
 	renew        func(ctx context.Context, f core.Fence, n int) (time.Time, time.Time, bool, error)
 	sample       func(ctx context.Context) (time.Time, time.Time, time.Time, error)
 	terminate    func(ctx context.Context, pid int32) (bool, error)
+	yieldLease   func(ctx context.Context, f core.Fence, successor uuid.UUID) (bool, error)
 }
 
 func newFake() *fakeStore {
@@ -97,6 +101,14 @@ func (f *fakeStore) OpenLeaseConn(context.Context) (LeaseConn, error) {
 
 func (f *fakeStore) Release(ctx context.Context, key string, holder uuid.UUID) (bool, error) {
 	f.record(event{kind: "release"})
+	return true, nil
+}
+
+func (f *fakeStore) YieldLease(ctx context.Context, fe core.Fence, successor uuid.UUID, ttl time.Duration) (bool, error) {
+	f.record(event{kind: "yield", token: fe.Token, successor: successor, ttl: ttl})
+	if f.yieldLease != nil {
+		return f.yieldLease(ctx, fe, successor)
+	}
 	return true, nil
 }
 

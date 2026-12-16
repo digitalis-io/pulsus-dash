@@ -430,3 +430,47 @@ func (d *Db) LimitsStateNow(ctx context.Context) (string, error) {
 	}
 	return s, nil
 }
+
+// YieldLease hands the live lease of f to successor (#593, ADR-0073 §8): it vacates the row, names
+// successor as the only holder that may acquire it until now() + ttl (the job_leases_handoff_bar
+// trigger enforces it for every binary) and NOTIFYs the standbys, in one transaction. false: f holds
+// no live lease, and nothing changed.
+func (d *Db) YieldLease(ctx context.Context, f core.Fence, successor uuid.UUID, ttl time.Duration) (bool, error) {
+	yielded := false
+	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+		q := dbgen.New(tx)
+		n, err := q.YieldLease(ctx, dbgen.YieldLeaseParams{Successor: pgUUID(successor), TtlMs: ttl.Milliseconds(), JobKey: f.JobKey,
+			Holder: pgUUID(f.Holder), Fencing: f.Token})
+		if err != nil {
+			return fmt.Errorf("store: yield lease: %w", err)
+		}
+		if n == 0 {
+			return nil // no live lease of f: nothing changed, nobody to wake
+		}
+		if err := q.NotifyLease(ctx, f.JobKey); err != nil {
+			return fmt.Errorf("store: notify lease: %w", err)
+		}
+		yielded = true
+		return nil
+	})
+	if err != nil {
+		return false, scrub(err, d.password)
+	}
+	return yielded, nil
+}
+
+// ReachablePeers lists the other members that may lead in this process's place (#593, ADR-0073
+// §8): a heartbeat within live, not wedged, and a PulsusDB answer within fresh by the Postgres
+// clock. It reads members only, which holds no organisation's data.
+func (d *Db) ReachablePeers(ctx context.Context, self uuid.UUID, live, fresh time.Duration) ([]uuid.UUID, error) {
+	rows, err := dbgen.New(d.pool).ReachablePeers(ctx, dbgen.ReachablePeersParams{Self: pgUUID(self), LiveMs: live.Milliseconds(),
+		FreshMs: fresh.Milliseconds()})
+	if err != nil {
+		return nil, scrub(fmt.Errorf("store: reachable peers: %w", err), d.password)
+	}
+	out := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, uuid.UUID(r.Bytes))
+	}
+	return out, nil
+}

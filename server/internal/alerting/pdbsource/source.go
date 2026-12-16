@@ -46,6 +46,9 @@ type Options struct {
 	BurnBudgetBytes int64
 	BurnMaxSeries   int
 	Registerer      prometheus.Registerer
+	// Health receives every call's outcome (#593): headers at receipt, no response at the call's
+	// end. nil records nothing.
+	Health *Health
 }
 
 // Source answers rule ticks from PulsusDB. It is safe for concurrent use.
@@ -160,8 +163,12 @@ func (s *Source) PlanWith(ctx context.Context, r *eval.Rule, rc *core.RequestCtx
 
 // Eval implements eval.QuerySource (§4.2): the plan, then the instant query at `at` and, for a
 // change condition, at at − over, concurrently; both honour ctx, so Eval returns promptly once it
-// ends (context.Canceled, or KindTimeout at the deadline).
+// ends (context.Canceled, or KindTimeout at the deadline). Every call of the tick (the queries,
+// the burn reads, the metric types) reports its headers to Options.Health at receipt (#593).
 func (s *Source) Eval(ctx context.Context, r *eval.Rule, at time.Time) (eval.Answer, error) {
+	if s.o.Health != nil {
+		ctx = pulsusdb.WithOnHeaders(ctx, s.o.Health.Reached)
+	}
 	a, err := s.eval(ctx, r, at)
 	s.record(ctx, r, err)
 	return a, err
@@ -255,6 +262,7 @@ func (s *Source) query(ctx context.Context, rc *core.RequestCtx, p Planned, at t
 	} else {
 		rs, err = s.o.PulsusDB.Query(ctx, rc, pulsusdb.InstantQuery{Query: p.Query, At: at})
 	}
+	s.o.Health.Record(Classify(err))
 	if err != nil {
 		return nil, err
 	}

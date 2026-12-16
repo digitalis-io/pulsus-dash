@@ -588,13 +588,18 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 	var stopEval context.CancelFunc
 	var rcaEndTerm func()
 	source := e.QuerySource
+	// health is this process's PulsusDB window (#593, ADR-0073 §8): the production source feeds it
+	// and the prober probes every binding; a test source gets neither.
+	var health *pdbsource.Health
 	if source == nil && work == nil {
 		// The PulsusDB source (#570) on the gateway's client: one set of lanes per process, the
 		// rule ticks in its alerting lane.
+		health = pdbsource.NewHealth(pulsusdbHealthWindow, time.Now)
 		source = pdbsource.New(pdbsource.Options{PulsusDB: pdb, Logger: logger,
 			BurnBudgetBytes: cfg.Alerting.Evaluator.BurnBufferBytes, BurnMaxSeries: cfg.Alerting.Evaluator.BurnMaxSeries,
-			Registerer: reg})
+			Registerer: reg, Health: health})
 	}
+	var prober *pdbsource.Prober
 	if source != nil {
 		em, err := eval.NewMetrics(reg)
 		if err != nil {
@@ -612,6 +617,17 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 		var evalCtx context.Context
 		evalCtx, stopEval = context.WithCancel(context.WithoutCancel(ctx))
 		go ev.Run(evalCtx)
+		if health != nil {
+			// The PulsusDB prober (#593): every candidate, for the process lifetime, probes every
+			// binding of every organisation with a rule; its latest answer is the heartbeat's okAtMs.
+			prober, err = pdbsource.NewProber(pdbsource.ProberOptions{PulsusDB: pdb, Bindings: ev.Bindings, Health: health,
+				PGNow: l.Clock().Now, Registerer: reg, Logger: logger})
+			if err != nil {
+				stopEval()
+				return nil, err
+			}
+			go prober.Run(evalCtx)
+		}
 		// The incident grouper (#678) after the evaluator, with or without delivery, on the lease's
 		// Postgres clock.
 		// The evaluator's frontier (#694): an event committed before it folds in the pass that
@@ -662,6 +678,11 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 	}
 	deps := leader.Deps{DB: db, Lease: l, Org: install.BootstrapOrg, Work: work, Self: self, Logger: logger,
 		SyncStandby: db.SyncStandby}
+	if prober != nil {
+		// The PulsusDB-partition yield (#593): the watcher reads the health window; the members row
+		// carries the prober's okAtMs.
+		deps.Partition, deps.PulsusDBStats = health, prober.Stats
+	}
 	if disp != nil || rcaEndTerm != nil {
 		// A term that ends between passes zeroes the dispatcher's gauges (code review r1 #7) and the
 		// deployment heartbeat's, and drops stage 1's queue and runs (#706).
@@ -685,6 +706,10 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 	}()
 	return &candidate{c: c, done: done, stopEval: stopEval}, nil
 }
+
+// pulsusdbHealthWindow is the PulsusDB health window (#593, T16 §4.2): no headers for 60 s with at
+// least one call in it is a partition.
+const pulsusdbHealthWindow = 60 * time.Second
 
 // selfMember describes this process for its members row: a new instance id per start (also the
 // lease holder id), the host name (unknown when it cannot be read), the roles, the version and the

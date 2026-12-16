@@ -78,6 +78,10 @@ type Reserved interface {
 type Store interface {
 	OpenLeaseConn(ctx context.Context) (LeaseConn, error)
 	Release(ctx context.Context, key string, holder uuid.UUID) (bool, error)
+	// YieldLease hands the live lease of f to successor (#593): vacated, only successor may acquire
+	// it for ttl, and the standbys are NOTIFYed, in one transaction. false: f holds no live lease,
+	// nothing changed.
+	YieldLease(ctx context.Context, f core.Fence, successor uuid.UUID, ttl time.Duration) (bool, error)
 	Terminate(ctx context.Context, pid int32) (bool, error)
 	// Listen sends on ready each time LISTEN becomes active (also after a reconnect), and on wake
 	// per NOTIFY.
@@ -136,6 +140,12 @@ type Options struct {
 	Metrics *Metrics
 }
 
+// yieldReq is an accepted Yield: the term's fence and the successor it names.
+type yieldReq struct {
+	f         core.Fence
+	successor uuid.UUID
+}
+
 // term is the current term's state.
 type term struct {
 	fence  core.Fence
@@ -167,13 +177,15 @@ type Lease struct {
 	refused       bool // the lease connections are not session-affine: no candidacy
 	cur           *term
 	fenced        *core.Fence // a Fenced request for the current term
+	yielding      *yieldReq   // an accepted Yield of the current term (#593)
 	lastProgress  time.Time
 	reserveWarned bool // alerting_lease_reserve_failed logged since the last success
 
-	// Owned by Run's goroutine: the highest token this process ran a term with, and whether the
-	// last term was lost at its local deadline (the next attempt then waits one TTL).
+	// Owned by Run's goroutine: the highest token this process ran a term with, and the hold-off
+	// after the last term, in TTLs: 1 after losing it at its local deadline, 2 after a yield (D9:
+	// with one, the yielder would race the reopen when its successor's handoff lapses); 0 none.
 	highest int64
-	heldOff bool
+	heldOff int
 }
 
 // New returns a lease for key held as holder (unique per process).
@@ -213,6 +225,34 @@ func (l *Lease) Current() (core.Fence, bool) {
 		return core.Fence{}, false
 	}
 	return l.cur.fence, true
+}
+
+// Yield asks the lease loop to end term f with reason yielded and hand the lease to successor
+// (#593, ADR-0073 §8, §11): the loop runs YieldLease (only successor may acquire for one TTL, the
+// standbys are NOTIFYed), then makes no acquire attempt, NOTIFY included, for 2·TTL. Under the
+// lease's mutex it requires f to be the current term's fence, no Release or refusal, a successor
+// other than the nil id and this holder, and still() true (the PulsusDB health re-check, which
+// takes only its own lock); otherwise it returns false and changes nothing. It is asynchronous:
+// the term ends on Run's goroutine.
+func (l *Lease) Yield(f core.Fence, successor uuid.UUID, still func() bool) bool {
+	l.mu.Lock()
+	ok := l.cur != nil && l.cur.fence == f && !l.stopping && !l.refused && successor != uuid.Nil && successor != l.holder && still()
+	if ok {
+		l.yielding = &yieldReq{f: f, successor: successor}
+	}
+	l.mu.Unlock()
+	if ok {
+		l.poke()
+	}
+	return ok
+}
+
+// Refused reports whether candidacy ended for the process lifetime (Refuse, or the session
+// refusal).
+func (l *Lease) Refused() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.refused
 }
 
 // Fenced reports that a write with f failed its guard. The term steps down with reason fenced
@@ -263,7 +303,7 @@ func (l *Lease) logLeadership(f core.Fence, r Reason) {
 func (l *Lease) stepDown(r Reason) {
 	l.mu.Lock()
 	t := l.cur
-	l.cur, l.fenced = nil, nil
+	l.cur, l.fenced, l.yielding = nil, nil, nil
 	l.o.Metrics.notLeading()
 	l.mu.Unlock()
 	if t != nil {
@@ -280,7 +320,7 @@ func (l *Lease) refuse() {
 	already := l.refused
 	l.refused = true
 	t := l.cur
-	l.cur, l.fenced = nil, nil
+	l.cur, l.fenced, l.yielding = nil, nil, nil
 	l.o.Metrics.notLeading()
 	l.mu.Unlock()
 	if t != nil {
@@ -600,9 +640,9 @@ func (l *Lease) loop(ctx context.Context) {
 				return
 			}
 			next = l.o.Now().Add(l.pollInterval())
-			if l.heldOff {
-				l.heldOff = false
-				holdUntil = l.o.Now().Add(l.p.TTL)
+			if l.heldOff > 0 {
+				holdUntil = l.o.Now().Add(time.Duration(l.heldOff) * l.p.TTL)
+				l.heldOff = 0
 				next = holdUntil
 			}
 			continue
@@ -650,7 +690,7 @@ func (l *Lease) lead(ctx context.Context, res core.AcquireResult, begin, recv ti
 	}
 	l.cur = &term{fence: f, cancel: tcancel}
 	l.o.Metrics.leading(f.Token)
-	l.fenced = nil
+	l.fenced, l.yielding = nil, nil
 	l.wakePending = false
 	l.lastProgress = recv
 	l.mu.Unlock()
@@ -683,7 +723,7 @@ func (l *Lease) lead(ctx context.Context, res core.AcquireResult, begin, recv ti
 		}
 		l.mu.Lock()
 		stopping, refused, cur := l.stopping, l.refused, l.cur
-		fenced := l.fenced
+		fenced, yielding := l.fenced, l.yielding
 		l.fenced = nil
 		last := l.lastProgress
 		l.mu.Unlock()
@@ -692,6 +732,17 @@ func (l *Lease) lead(ctx context.Context, res core.AcquireResult, begin, recv ti
 		}
 		if fenced != nil && *fenced == f {
 			l.stepDown(ReasonFenced)
+			return true
+		}
+		if yielding != nil && yielding.f == f {
+			// The PulsusDB-partition yield (#593 §11): end the term (its context first), hand the
+			// lease to the successor with the NOTIFY (the guard's FOR SHARE makes it wait for a
+			// fenced commit in flight; 1 s budget) and hold off 2·TTL. A failed statement is not
+			// followed by a release by holder, which would open the lease to every candidate: the
+			// lease expires within one TTL instead.
+			l.stepDown(ReasonYielded)
+			l.yieldOwn(ctx, f, yielding.successor)
+			l.heldOff = 2
 			return true
 		}
 		now := l.o.Now()
@@ -705,7 +756,7 @@ func (l *Lease) lead(ctx context.Context, res core.AcquireResult, begin, recv ti
 				why = "liveness"
 			}
 			l.releaseOwn(ctx, why, f.Token)
-			l.heldOff = true
+			l.heldOff = 1
 			return true
 		}
 		if now.Before(renewAt) {
@@ -777,6 +828,23 @@ func (l *Lease) releaseOwn(ctx context.Context, why string, token int64) {
 		"released", released, "error", msg)
 }
 
+// yieldOwn hands this term's lease to successor (YieldLease, with its NOTIFY), best effort within
+// releaseOwnBudget. It runs on Run's goroutine and never after Release or a refusal.
+func (l *Lease) yieldOwn(ctx context.Context, f core.Fence, successor uuid.UUID) {
+	if stopping, refused := l.state(); stopping || refused {
+		return
+	}
+	rctx, cancel := context.WithTimeout(ctx, releaseOwnBudget)
+	defer cancel()
+	yielded, err := l.s.YieldLease(rctx, f, successor, l.p.TTL)
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+	}
+	l.log.Info("alerting_lease_released_without_term", "job", l.key, "token", f.Token, "why", "yielded",
+		"released", yielded, "successor", successor.String(), "error", msg)
+}
+
 // Release is the shutdown protocol (plan #568 §4.3), on the caller's goroutine under ctx's
 // deadline. It sets stopping (Run starts no statement and no Term after it) and cancels Run's
 // statement in flight and the sampler; if the lease connection has a transaction in flight, it
@@ -810,7 +878,7 @@ func (l *Lease) release(ctx context.Context, r Reason, refuse bool) error {
 		l.loopCancel()
 	}
 	conn, res, sent, t := l.conn, l.reserved, l.sent, l.cur
-	l.reserved, l.cur, l.fenced = nil, nil, nil
+	l.reserved, l.cur, l.fenced, l.yielding = nil, nil, nil, nil
 	l.o.Metrics.notLeading()
 	l.mu.Unlock()
 	l.poke()
