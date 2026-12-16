@@ -29,6 +29,9 @@ export interface ShownSequence {
   gapBefore(i: number): number;
   /** Lines row i represents (1 before dedupe). */
   countAt(i: number): number;
+  /** Row i stands for held ordinal `ord` (its own, or one its dedupe group folds); absent: only
+   *  `ordAt(i)`. */
+  holds?(i: number, ord: number): boolean;
   /** What the rows are read from: the buffer for the held rows, else an array. A sequence of the
    *  same source and a greater length has only appended rows. */
   readonly source: object;

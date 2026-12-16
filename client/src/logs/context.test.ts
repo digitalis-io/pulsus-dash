@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { LogLevel } from '../data/logFrame';
 import { logFrame } from '../test/logFrames';
 import { CONTEXT_CHOICES, contextSequence } from './context';
-import { DedupeIndex, type ShownSequence } from './dedupe';
+import { DedupeIndex, heldSequence, matchSequence, type ShownSequence } from './dedupe';
 import { LogBuffer } from './logBuffer';
 
 /** Fixture K (T26 §10): 10 rows in display order; rows 4 and 5 `error`, the rest `info`. */
@@ -139,5 +139,30 @@ describe('unit:log-context', () => {
     expect(sp.ordAt(11)).toBe(1_995);
     expect(sp.gapBefore(11)).toBe(1_995 - 1_006);
     console.info(`unit:log-context build of 100 000 rows: ${ms.toFixed(2)} ms`);
+  });
+
+  it('C7 a dedupe group holds the ordinals it folds, also when they are not contiguous', () => {
+    const buffer = bufferK();
+    const s = contextSequence([0, 1, 8, 9], 4, { from: 0, to: 10 }, 2);
+    const x = new DedupeIndex('exact');
+    while (!x.step(buffer, s, 3));
+    const v = x.view();
+    // Groups 0×2, 2, 3, 6, 7, 8×2.
+    expect(v.holds?.(0, 1)).toBe(true);
+    expect(v.holds?.(0, 2)).toBe(false);
+    expect(v.holds?.(5, 9)).toBe(true);
+    expect(v.holds?.(4, 8)).toBe(false);
+    // Over Filter lines' matches 0, 1, 8, 9 Exact makes one group: 0, 1, 8 and 9, not 2–7.
+    const m = new DedupeIndex('exact');
+    while (!m.step(buffer, matchSequence([0, 1, 8, 9], 4), 3));
+    const mv = m.view();
+    expect(mv.length).toBe(1);
+    expect([0, 1, 8, 9].map((o) => mv.holds?.(0, o))).toEqual([true, true, true, true]);
+    expect([2, 5, 7].map((o) => mv.holds?.(0, o))).toEqual([false, false, false]);
+    // Over the held rows a group holds its run of ordinals.
+    const h = new DedupeIndex('exact');
+    while (!h.step(buffer, heldSequence(buffer), 3));
+    expect(h.view().holds?.(0, 1)).toBe(true);
+    expect(h.view().holds?.(0, 2)).toBe(false);
   });
 });

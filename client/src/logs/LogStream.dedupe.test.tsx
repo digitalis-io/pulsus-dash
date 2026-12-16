@@ -49,7 +49,19 @@ afterEach(() => {
   restore();
 });
 
-async function mount(p: Partial<LogStreamProps> = {}) {
+/** `n` rows: line i is `lineOf(i)`, level `levelOf(i)` (default fixture K repeated). */
+interface Rows {
+  readonly n: number;
+  readonly lineOf: (i: number) => string;
+  readonly levelOf?: (i: number) => LogLevel;
+}
+const K_ROWS: Rows = {
+  n: 10,
+  lineOf: (i) => K_LINES[i % 10] ?? '',
+  levelOf: (i) => K_LEVELS[i % 10] ?? 'info',
+};
+
+async function mount(p: Partial<LogStreamProps> = {}, shape: Rows = K_ROWS) {
   const api = scriptedLogsApi();
   const pager = new LogPager(api, input);
   void pager.start();
@@ -68,10 +80,10 @@ async function mount(p: Partial<LogStreamProps> = {}) {
     </TimeZoneContext.Provider>
   );
   const r = render(ui({}));
-  const rows = K_LINES.map((line, i) => ({
+  const rows = Array.from({ length: shape.n }, (_, i) => ({
     ts: 1767229100000000000n - BigInt(i) * 1_000_000n,
-    level: K_LEVELS[i] ?? 'info',
-    line,
+    level: shape.levelOf?.(i) ?? 'info',
+    line: shape.lineOf(i),
   }));
   await act(() => api.resolve(0, streamsResult(logFrame(rows), null)));
   return {
@@ -95,6 +107,19 @@ const live = (): string | null | undefined =>
 
 const searchbox = (): HTMLInputElement =>
   screen.getByRole<HTMLInputElement>('searchbox', { name: 'Filter lines' });
+const derivedScroller = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>('[data-log-scroller="derived"]');
+/** Scrolls the derived list to `px` and lets the virtualiser report its view. */
+async function scrollDerived(px: number): Promise<void> {
+  await act(async () => {
+    const el = derivedScroller();
+    if (el === null) throw new Error('no derived list');
+    el.scrollTop = px;
+    fireEvent.scroll(el);
+    await new Promise((r) => setTimeout(r, 0));
+  });
+}
+const ROW = 24;
 const translateY = (el: HTMLElement | undefined): number =>
   Number(/translateY\((-?[\d.]+)px\)/.exec(el?.style.transform ?? '')?.[1] ?? NaN);
 const rowOf = (ord: number): HTMLElement | undefined =>
@@ -375,5 +400,59 @@ describe('unit:log-stream-dedupe', () => {
       });
       fireEvent.change(searchbox(), { target: { value: '' } });
     }
+  });
+
+  it('DS13 clearing the filter with dedupe on returns to the deduplicated list at its position', async () => {
+    // 200 rows of fixture K under Exact: groups of every cycle, then the list from row 40.
+    await mount({ dedupe: 'exact', onDedupeChange: vi.fn() }, { ...K_ROWS, n: 200 });
+    for (const clear of ['button', 'escape'] as const) {
+      await waitFor(() => {
+        expect(derivedRows().length).toBeGreaterThan(0);
+      });
+      await scrollDerived(40 * ROW);
+      const top = derivedScroller()?.scrollTop;
+      expect(top).toBe(40 * ROW);
+      fireEvent.change(searchbox(), { target: { value: '12ms' } });
+      await waitFor(() => {
+        expect(document.querySelector('[data-log-filtered]')).not.toBeNull();
+      });
+      await waitFor(() => {
+        expect(derivedScroller()?.scrollTop).toBe(0);
+      });
+      if (clear === 'button') fireEvent.click(screen.getByRole('button', { name: 'Clear filter' }));
+      else fireEvent.keyDown(searchbox(), { key: 'Escape' });
+      expect(searchbox().value).toBe('');
+      await waitFor(() => {
+        expect(document.querySelector('[data-log-filtered]')).toBeNull();
+      });
+      await waitFor(() => {
+        expect(derivedScroller()?.scrollTop).toBe(top);
+      });
+      await scrollDerived(0);
+    }
+  });
+
+  it('DS14 a stage change keeps the dedupe group that holds the top row (ordinals not contiguous)', async () => {
+    // Lines by i % 4: "hit a", "other", "hit a", "hit b". Filter "hit": ordinals 0, 2, 3, 4, 6, 7, …
+    // Exact folds 4m and 4m + 2 (not contiguous in the held lines) into one group.
+    const lineOf = (i: number): string => ['hit a', 'other', 'hit a', 'hit b'][i % 4] ?? '';
+    const r = await mount({ onDedupeChange: vi.fn() }, { n: 400, lineOf });
+    fireEvent.change(searchbox(), { target: { value: 'hit' } });
+    await waitFor(() => {
+      expect(document.querySelector('[data-log-filter-count]')?.textContent).toBe('300 of 400');
+    });
+    // Ordinal 82 (= 4 × 20 + 2) is match 61: at the top.
+    await scrollDerived(61 * ROW);
+    await waitFor(() => {
+      expect(derivedRows().some((x) => x.dataset['ord'] === '82')).toBe(true);
+    });
+    r.rerenderWith({ dedupe: 'exact' });
+    // Its group starts at ordinal 80, row 40 of the groups (two per 4 ordinals).
+    await waitFor(() => {
+      expect(derivedScroller()?.scrollTop).toBe(40 * ROW);
+    });
+    await waitFor(() => {
+      expect(rowOf(80)?.querySelector('[data-log-dupes]')?.textContent).toBe('×2');
+    });
   });
 });
