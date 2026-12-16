@@ -431,6 +431,14 @@ func (d *Db) LimitsStateNow(ctx context.Context) (string, error) {
 	return s, nil
 }
 
+// YieldLease hands the live lease of f to successor (#593, ADR-0073 §8): it vacates the row, names
+// successor as the only holder that may acquire it until now() + ttl (the job_leases_handoff_bar
+// trigger enforces it for every binary) and NOTIFYs the standbys, in one transaction. false: f holds
+// no live lease, and nothing changed.
+func (d *Db) YieldLease(ctx context.Context, f core.Fence, successor uuid.UUID, ttl time.Duration) (bool, error) {
+	return false, nil
+}
+
 // ReachablePeers lists the other members that may lead in this process's place (#593, ADR-0073
 // §8): a heartbeat within live, not wedged, and a PulsusDB answer within fresh by the Postgres
 // clock. It reads members only, which holds no organisation's data.

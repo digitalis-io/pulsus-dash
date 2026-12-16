@@ -182,6 +182,8 @@ type nodeOpts struct {
 	yield *yieldOpts
 	// leaseStore wraps the lease's store (the tests count its calls).
 	leaseStore func(lease.Store) lease.Store
+	// peers wraps the candidate's PeersDB (with yield).
+	peers func(leader.PeersDB) leader.PeersDB
 }
 
 // yieldOpts are a node's PulsusDB partition yield (#593) at test timings.
@@ -277,6 +279,9 @@ func (e *ienv) start(t *testing.T, o nodeOpts) *node {
 		n.prober = p
 		deps.Partition, deps.PulsusDBStats = n.health, p.Stats
 		deps.Yield, deps.HeartbeatEvery = o.yield.params, o.yield.heartbeat
+		if o.peers != nil {
+			deps.Peers = o.peers(db)
+		}
 	}
 	n.cand = leader.New(deps)
 	ctx, cancel := context.WithCancel(context.Background())

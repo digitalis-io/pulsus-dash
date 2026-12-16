@@ -61,7 +61,7 @@ const (
 
 // yielder is the lease's Yield (lease.Lease); the watcher's tests replace it.
 type yielder interface {
-	Yield(f core.Fence, still func() bool) bool
+	Yield(f core.Fence, successor uuid.UUID, still func() bool) bool
 }
 
 // watch is the yield watcher of term f (#593 §4.4): every Yield.Every while partitioned, unless
@@ -112,7 +112,7 @@ func (c *Candidate) watch(ctx context.Context, f core.Fence, y yielder) {
 			continue
 		}
 		part := c.d.Partition
-		if !y.Yield(f, func() bool { return part.Still(gen) }) {
+		if !y.Yield(f, peers[0], func() bool { return part.Still(gen) }) {
 			skip(skipRecovered) // PulsusDB answered since gen, or the term ended
 			continue
 		}

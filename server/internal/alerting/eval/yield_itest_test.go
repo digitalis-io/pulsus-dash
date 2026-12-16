@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -41,30 +42,40 @@ func (s *switchRT) RoundTrip(r *http.Request) (*http.Response, error) {
 	return s.inner.RoundTrip(r)
 }
 
-// countingStore records the start of every TryAcquire and pool Release of a lease store.
+// countingStore records every TryAcquire (its start, end and result) and every YieldLease of a
+// lease store; before, when set, runs ahead of each TryAcquire (it may block it).
 type countingStore struct {
 	lease.Store
+	before func()
+
 	mu       sync.Mutex
-	acquires []time.Time
-	releases []time.Time
+	acquires []acquireRec
+	yields   []time.Time
 }
 
-// Release is the release of a lease held without a term (the yield's).
-func (s *countingStore) Release(ctx context.Context, key string, holder uuid.UUID) (bool, error) {
+// acquireRec is one TryAcquire: its start, end and result.
+type acquireRec struct {
+	start, end time.Time
+	acquired   bool
+	err        error
+}
+
+// YieldLease records the yield's start.
+func (s *countingStore) YieldLease(ctx context.Context, f core.Fence, successor uuid.UUID, ttl time.Duration) (bool, error) {
 	s.mu.Lock()
-	s.releases = append(s.releases, time.Now())
+	s.yields = append(s.yields, time.Now())
 	s.mu.Unlock()
-	return s.Store.Release(ctx, key, holder)
+	return s.Store.YieldLease(ctx, f, successor, ttl)
 }
 
-// firstRelease is the start of the first pool Release (zero: none).
-func (s *countingStore) firstRelease() time.Time {
+// firstYield is the start of the first YieldLease (zero: none).
+func (s *countingStore) firstYield() time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.releases) == 0 {
+	if len(s.yields) == 0 {
 		return time.Time{}
 	}
-	return s.releases[0]
+	return s.yields[0]
 }
 
 func (s *countingStore) OpenLeaseConn(ctx context.Context) (lease.LeaseConn, error) {
@@ -75,16 +86,17 @@ func (s *countingStore) OpenLeaseConn(ctx context.Context) (lease.LeaseConn, err
 	return countingConn{c, s}, nil
 }
 
-func (s *countingStore) acquiresIn(from, to time.Time) int {
+// acquiresIn are the TryAcquires started in [from, to).
+func (s *countingStore) acquiresIn(from, to time.Time) []acquireRec {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	n := 0
+	var out []acquireRec
 	for _, a := range s.acquires {
-		if !a.Before(from) && a.Before(to) {
-			n++
+		if !a.start.Before(from) && a.start.Before(to) {
+			out = append(out, a)
 		}
 	}
-	return n
+	return out
 }
 
 type countingConn struct {
@@ -93,10 +105,20 @@ type countingConn struct {
 }
 
 func (c countingConn) TryAcquire(ctx context.Context, key string, holder uuid.UUID, ttl time.Duration) (core.AcquireResult, error) {
+	if c.s.before != nil {
+		c.s.before()
+	}
+	start := time.Now()
+	res, err := c.LeaseConn.TryAcquire(ctx, key, holder, ttl)
 	c.s.mu.Lock()
-	c.s.acquires = append(c.s.acquires, time.Now())
+	c.s.acquires = append(c.s.acquires, acquireRec{start: start, end: time.Now(), acquired: res.Acquired, err: err})
 	c.s.mu.Unlock()
-	return c.LeaseConn.TryAcquire(ctx, key, holder, ttl)
+	return res, err
+}
+
+// counted is a nodeOpts.leaseStore that wraps the lease store in s.
+func counted(s *countingStore) func(lease.Store) lease.Store {
+	return func(inner lease.Store) lease.Store { s.Store = inner; return s }
 }
 
 // yieldPDB is the PulsusDB stand-in: every instant query answers one sample at its time; metadata
@@ -157,23 +179,23 @@ func (n *node) yieldedTerm() bool {
 
 // TestYieldToReachableStandby (issue AC 1, ENT-029): the leader alone loses PulsusDB; it yields,
 // the standby leads within 2 s and commits the next tick ok; the yielder makes no acquire attempt
-// for one TTL.
+// for 2·TTL.
 func TestYieldToReachableStandby(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			e, id := yieldEnv(t, c)
 			rtA, rtB := newSwitchRT(), newSwitchRT()
 			storeA := &countingStore{}
-			a := e.start(t, nodeOpts{yield: yieldTimings(rtA), leaseStore: func(s lease.Store) lease.Store { storeA.Store = s; return storeA }})
+			a := e.start(t, nodeOpts{yield: yieldTimings(rtA), leaseStore: counted(storeA)})
 			waitFor(t, 10*time.Second, "A leads", a.leading)
 			b := e.start(t, nodeOpts{yield: yieldTimings(rtB)})
 			a.waitCommit(id, newest(id, 30*time.Second, base))
 			waitFor(t, 10*time.Second, "B's fresh okAtMs", func() bool { return e.okAtFresh(b) })
 			rtA.cut.Store(true)
 			waitFor(t, 15*time.Second, "A yields", a.yieldedTerm)
-			// The yield's release starts after the term ended; the hold-off counts from its end.
-			waitFor(t, 2*time.Second, "A's release", func() bool { return !storeA.firstRelease().IsZero() })
-			yieldAt := storeA.firstRelease()
+			// The yield statement starts after the term ended; the hold-off counts from its end.
+			waitFor(t, 2*time.Second, "A's yield statement", func() bool { return !storeA.firstYield().IsZero() })
+			yieldAt := storeA.firstYield()
 			if a.leading() {
 				t.Error("A leads after its term yielded")
 			}
@@ -185,9 +207,9 @@ func TestYieldToReachableStandby(t *testing.T) {
 			if s := e.lastStatus(id); s != "ok" {
 				t.Errorf("the tick on B: status %q, want ok", s)
 			}
-			time.Sleep(time.Until(yieldAt.Add(itestParams.TTL)))
-			if n := storeA.acquiresIn(yieldAt, yieldAt.Add(itestParams.TTL)); n != 0 {
-				t.Errorf("A made %d acquire attempts within one TTL of its yield, want 0", n)
+			time.Sleep(time.Until(yieldAt.Add(2 * itestParams.TTL)))
+			if n := len(storeA.acquiresIn(yieldAt, yieldAt.Add(2*itestParams.TTL))); n != 0 {
+				t.Errorf("A made %d acquire attempts within 2·TTL of its yield, want 0", n)
 			}
 			if n := a.yields(); n != 1 {
 				t.Errorf("%d alerting_yield logs on A, want 1", n)
@@ -286,3 +308,297 @@ func TestOkAtIsPostgresTime(t *testing.T) {
 		})
 	}
 }
+
+// successor reads the lease row's named successor ("" when none).
+func (e *ienv) successor() string {
+	return e.q("SELECT coalesce(successor::text, '') FROM job_leases WHERE job_key = 'alerting/leader'")
+}
+
+// holder reads the lease row's holder.
+func (e *ienv) holder() string {
+	return e.q("SELECT holder::text FROM job_leases WHERE job_key = 'alerting/leader'")
+}
+
+// handoffUntil reads the lease row's handoff_until (zero when NULL).
+func (e *ienv) handoffUntil(t *testing.T) time.Time {
+	ms := e.n(t, "SELECT coalesce((extract(epoch FROM handoff_until) * 1000)::bigint, 0) FROM job_leases WHERE job_key = 'alerting/leader'")
+	if ms == 0 {
+		return time.Time{}
+	}
+	return time.UnixMilli(int64(ms))
+}
+
+// okAtStale reports whether n's okAtMs is more than 2 s old by the Postgres clock (or absent).
+func (e *ienv) okAtStale(n *node) bool {
+	return e.q(`SELECT coalesce((SELECT (stats #>> '{pulsusdb,okAtMs}')::numeric < extract(epoch FROM now()) * 1000 - 2000
+		FROM members WHERE instance = $1), true)::text`, n.self.Instance) == "true"
+}
+
+// TestYieldPastPartitionedStandby (code r1 #1, ENT-029): with a partitioned standby B and a
+// reachable standby C, the leader names C; B's attempts during the handoff are barred, C leads
+// within 2 s and commits the next tick ok, and B never leads within 2·TTL.
+func TestYieldPastPartitionedStandby(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e, id := yieldEnv(t, c)
+			rtA, rtB, rtC := newSwitchRT(), newSwitchRT(), newSwitchRT()
+			storeA, storeB := &countingStore{}, &countingStore{}
+			a := e.start(t, nodeOpts{yield: yieldTimings(rtA), leaseStore: counted(storeA)})
+			waitFor(t, 10*time.Second, "A leads", a.leading)
+			b := e.start(t, nodeOpts{yield: yieldTimings(rtB), leaseStore: counted(storeB)})
+			cn := e.start(t, nodeOpts{yield: yieldTimings(rtC)})
+			a.waitCommit(id, newest(id, 30*time.Second, base))
+			waitFor(t, 10*time.Second, "C's fresh okAtMs", func() bool { return e.okAtFresh(cn) })
+			rtB.cut.Store(true)
+			waitFor(t, 10*time.Second, "B's okAtMs stale", func() bool { return e.okAtStale(b) })
+			rtA.cut.Store(true)
+			waitFor(t, 15*time.Second, "A's yield statement", func() bool { return !storeA.firstYield().IsZero() })
+			yieldAt := storeA.firstYield()
+			waitFor(t, 2*time.Second, "C leads", cn.leading)
+			t.Logf("C led %v after A's yield", time.Since(yieldAt))
+			for _, r := range a.log.find("alerting_yield") {
+				if r.attrs["peer"] != cn.self.Instance.String() {
+					t.Errorf("A yielded to %v, want C %s", r.attrs["peer"], cn.self.Instance)
+				}
+			}
+			barred := storeB.acquiresIn(yieldAt, yieldAt.Add(itestParams.TTL))
+			if len(barred) == 0 {
+				t.Error("B made no acquire attempt during the handoff (its NOTIFY)")
+			}
+			for _, r := range barred {
+				if r.acquired || r.err != nil {
+					t.Errorf("B's attempt during the handoff: acquired %v, err %v; want barred", r.acquired, r.err)
+				}
+			}
+			next := base.Add(30 * time.Second)
+			e.clock.Set(next.Add(time.Second))
+			cn.waitCommit(id, newest(id, 30*time.Second, next.Add(time.Second)))
+			if s := e.lastStatus(id); s != "ok" {
+				t.Errorf("the tick on C: status %q, want ok", s)
+			}
+			for time.Since(yieldAt) < 2*itestParams.TTL {
+				if b.leading() {
+					t.Fatal("the partitioned standby B leads")
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+		})
+	}
+}
+
+// diePeers is A's PeersDB: before its first answer it crashes the node of the first peer (its
+// Run and heartbeat end, no release), so A yields to a dead successor.
+type diePeers struct {
+	inner leader.PeersDB
+	nodes func() map[uuid.UUID]*node
+	once  sync.Once
+	dead  atomic.Value // uuid.UUID
+}
+
+func (p *diePeers) ReachablePeers(ctx context.Context, self uuid.UUID, live, fresh time.Duration) ([]uuid.UUID, error) {
+	peers, err := p.inner.ReachablePeers(ctx, self, live, fresh)
+	if err == nil && len(peers) > 0 {
+		p.once.Do(func() {
+			if n := p.nodes()[peers[0]]; n != nil {
+				n.crash()
+				p.dead.Store(peers[0])
+			}
+		})
+	}
+	return peers, err
+}
+
+// TestHandoffSuccessorDies (#593 §11.2, D9): the named successor dies before it acquires: nobody
+// acquires before handoff_until; then the other standby leads within 2 s of it and commits the
+// next tick ok; the yielder makes no attempt for 2·TTL.
+func TestHandoffSuccessorDies(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e, id := yieldEnv(t, c)
+			rtA := newSwitchRT()
+			storeA := &countingStore{}
+			var mu sync.Mutex
+			nodes := map[uuid.UUID]*node{}
+			dp := &diePeers{nodes: func() map[uuid.UUID]*node { mu.Lock(); defer mu.Unlock(); return nodes }}
+			a := e.start(t, nodeOpts{yield: yieldTimings(rtA), leaseStore: counted(storeA),
+				peers: func(inner leader.PeersDB) leader.PeersDB { dp.inner = inner; return dp }})
+			waitFor(t, 10*time.Second, "A leads", a.leading)
+			b := e.start(t, nodeOpts{yield: yieldTimings(newSwitchRT())})
+			cn := e.start(t, nodeOpts{yield: yieldTimings(newSwitchRT())})
+			mu.Lock()
+			nodes[b.self.Instance], nodes[cn.self.Instance] = b, cn
+			mu.Unlock()
+			a.waitCommit(id, newest(id, 30*time.Second, base))
+			waitFor(t, 10*time.Second, "fresh standbys", func() bool { return e.okAtFresh(b) && e.okAtFresh(cn) })
+			rtA.cut.Store(true)
+			waitFor(t, 15*time.Second, "A's yield statement", func() bool { return !storeA.firstYield().IsZero() })
+			yieldAt := storeA.firstYield()
+			dead, _ := dp.dead.Load().(uuid.UUID)
+			other := b
+			if dead == b.self.Instance {
+				other = cn
+			}
+			if e.successor() != dead.String() {
+				t.Fatalf("successor %s, want the dead node %s", e.successor(), dead)
+			}
+			until := e.handoffUntil(t)
+			for time.Now().Before(until.Add(-100 * time.Millisecond)) {
+				if h := e.holder(); h != a.self.Instance.String() {
+					t.Fatalf("holder %s before handoff_until", h)
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			waitFor(t, 3*time.Second, "the other standby leads", other.leading)
+			if d := time.Since(until); d > 2*time.Second {
+				t.Errorf("the other standby led %v after handoff_until, want ≤ 2 s", d)
+			}
+			next := base.Add(30 * time.Second)
+			e.clock.Set(next.Add(time.Second))
+			other.waitCommit(id, newest(id, 30*time.Second, next.Add(time.Second)))
+			if s := e.lastStatus(id); s != "ok" {
+				t.Errorf("the tick on the other standby: status %q, want ok", s)
+			}
+			time.Sleep(time.Until(yieldAt.Add(2 * itestParams.TTL)))
+			if n := len(storeA.acquiresIn(yieldAt, yieldAt.Add(2*itestParams.TTL))); n != 0 {
+				t.Errorf("A made %d acquire attempts within 2·TTL of its yield, want 0", n)
+			}
+		})
+	}
+}
+
+// TestMixedVersionHandoff (#593 plan r7, r8 #1): a schema-37 candidate O, cut off from PulsusDB
+// and sending the previous release's acquire every 20 ms, never wins a handoff: B's first attempt
+// after the yield waits until O completed one, O's attempts in the handoff are all not acquired
+// without an error, and B leads and commits the next tick ok. Two runs: O's members heartbeat
+// stale (absent), then live (an older binary writes no okAtMs).
+func TestMixedVersionHandoff(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		for _, live := range []bool{false, true} {
+			name := c.Name + "/beat-stale"
+			if live {
+				name = c.Name + "/beat-live"
+			}
+			t.Run(name, func(t *testing.T) { mixedVersionHandoff(t, c, live) })
+		}
+	}
+}
+
+func mixedVersionHandoff(t *testing.T, c storetest.Cluster, live bool) {
+	e, id := yieldEnv(t, c)
+	ctx, cancel := context.WithCancel(itestCtx(t))
+	defer cancel()
+	pool, err := pgxpool.New(ctx, e.tdb.AppURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	holderO := uuid.New()
+	type oRec struct {
+		start, end time.Time
+		acquired   bool
+		err        error
+	}
+	var omu sync.Mutex
+	var orecs []oRec
+	oAfter := func(at time.Time) []oRec {
+		omu.Lock()
+		defer omu.Unlock()
+		var out []oRec
+		for _, r := range orecs {
+			if !r.start.Before(at) {
+				out = append(out, r)
+			}
+		}
+		return out
+	}
+	oDone := make(chan struct{})
+	go func() {
+		defer close(oDone)
+		tk := time.NewTicker(20 * time.Millisecond)
+		defer tk.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tk.C:
+			}
+			start := time.Now()
+			var acquired bool
+			err := pool.QueryRow(ctx, schema37Acquire, core.JobAlertingLeader, holderO, int64(6000)).Scan(&acquired)
+			if ctx.Err() != nil {
+				return
+			}
+			omu.Lock()
+			orecs = append(orecs, oRec{start, time.Now(), acquired, err})
+			omu.Unlock()
+			if live {
+				_, _ = pool.Exec(ctx, `INSERT INTO members (instance, name, roles, version, started_at, heartbeat)
+					VALUES ($1, 'old', '{all}', 'schema-37', now(), now())
+					ON CONFLICT (instance) DO UPDATE SET heartbeat = now()`, holderO)
+			}
+		}
+	}()
+	defer func() { cancel(); <-oDone }()
+
+	rtA := newSwitchRT()
+	storeA, storeB := &countingStore{}, &countingStore{}
+	// B's first attempt after A's yield waits until O completed one after it (≤ 5 s).
+	storeB.before = func() {
+		y := storeA.firstYield()
+		if y.IsZero() {
+			return
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		for len(oAfter(y)) == 0 && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	a := e.start(t, nodeOpts{yield: yieldTimings(rtA), leaseStore: counted(storeA)})
+	waitFor(t, 10*time.Second, "A leads", a.leading)
+	b := e.start(t, nodeOpts{yield: yieldTimings(newSwitchRT()), leaseStore: counted(storeB)})
+	a.waitCommit(id, newest(id, 30*time.Second, base))
+	waitFor(t, 10*time.Second, "B's fresh okAtMs", func() bool { return e.okAtFresh(b) })
+	rtA.cut.Store(true)
+	waitFor(t, 15*time.Second, "A's yield statement", func() bool { return !storeA.firstYield().IsZero() })
+	yieldAt := storeA.firstYield()
+	waitFor(t, 7*time.Second, "B leads", b.leading)
+	if s := e.successor(); s != "" {
+		t.Errorf("successor %q after B's acquisition, want cleared", s)
+	}
+	var bFirst time.Time
+	for _, r := range storeB.acquiresIn(yieldAt, time.Now()) {
+		if r.acquired {
+			bFirst = r.end
+			break
+		}
+	}
+	inWindow := 0
+	for _, r := range oAfter(yieldAt) {
+		if r.err != nil || r.acquired {
+			t.Errorf("O's schema-37 attempt at %v: acquired %v, err %v; want barred, no error", r.start.Sub(yieldAt), r.acquired, r.err)
+		}
+		if r.end.Before(bFirst) {
+			inWindow++
+		}
+	}
+	if inWindow == 0 {
+		t.Error("no O attempt completed in the handoff before B's acquisition")
+	}
+	next := base.Add(30 * time.Second)
+	e.clock.Set(next.Add(time.Second))
+	b.waitCommit(id, newest(id, 30*time.Second, next.Add(time.Second)))
+	if s := e.lastStatus(id); s != "ok" {
+		t.Errorf("the tick on B: status %q, want ok", s)
+	}
+	if h := e.holder(); h == holderO.String() {
+		t.Error("O leads")
+	}
+}
+
+// schema37Acquire is TryAcquireLease as schema 37 shipped it (a binary of the previous release in
+// a roll), reduced to its acquired column.
+const schema37Acquire = `WITH acq AS (UPDATE job_leases SET holder = $2, fencing = fencing + 1, acquired_at = now(),
+         renewed_at = now(), expires_at = now() + $3::bigint * interval '1 millisecond'
+   WHERE job_leases.job_key = $1 AND expires_at <= now() RETURNING holder, fencing, acquired_at, expires_at)
+SELECT (a.fencing IS NOT NULL OR (l.holder = $2 AND l.expires_at > now()))::bool AS acquired
+  FROM job_leases l LEFT JOIN acq a ON true WHERE l.job_key = $1`

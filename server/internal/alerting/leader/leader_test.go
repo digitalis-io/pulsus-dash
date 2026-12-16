@@ -76,6 +76,10 @@ func (f *fakeStore) Release(context.Context, string, uuid.UUID) (bool, error) {
 	f.rec("release")
 	return true, nil
 }
+func (f *fakeStore) YieldLease(context.Context, core.Fence, uuid.UUID, time.Duration) (bool, error) {
+	f.rec("yield")
+	return true, nil
+}
 func (f *fakeStore) Terminate(context.Context, int32) (bool, error) {
 	f.rec("terminate")
 	return true, nil

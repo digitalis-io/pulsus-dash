@@ -25,7 +25,10 @@ import (
 
 // The yield watcher's tests (#593 §4.4).
 
-var peerB = uuid.MustParse("01938a3b-0000-7000-8000-0000000000b0")
+var (
+	peerB = uuid.MustParse("01938a3b-0000-7000-8000-0000000000b0")
+	peerC = uuid.MustParse("01938a3b-0000-7000-8000-0000000000c0")
+)
 
 // attrLogs records log messages with their attributes.
 type attrLogs struct {
@@ -73,12 +76,13 @@ recs:
 // fakeYielder is the lease's Yield: it re-checks still() as the lease does under its mutex and
 // accepts while it holds; the term goes on (the watcher's own gap is what the tests observe).
 type fakeYielder struct {
-	mu       sync.Mutex
-	calls    int
-	accepted []time.Time
+	mu         sync.Mutex
+	calls      int
+	accepted   []time.Time
+	successors []uuid.UUID
 }
 
-func (y *fakeYielder) Yield(_ core.Fence, still func() bool) bool {
+func (y *fakeYielder) Yield(_ core.Fence, successor uuid.UUID, still func() bool) bool {
 	y.mu.Lock()
 	defer y.mu.Unlock()
 	y.calls++
@@ -86,6 +90,7 @@ func (y *fakeYielder) Yield(_ core.Fence, still func() bool) bool {
 		return false
 	}
 	y.accepted = append(y.accepted, time.Now())
+	y.successors = append(y.successors, successor)
 	return true
 }
 
@@ -131,13 +136,14 @@ func runWatch(t *testing.T, c *leader.Candidate, y leader.Yielder) (stop func())
 	return stop
 }
 
-// TestYieldWatcher (issue scope 4): partitioned with a reachable peer, the watcher yields at once,
-// then not again within MinGap (logging min_gap once), then again.
+// TestYieldWatcher (issue scope 4, §11): partitioned with reachable peers, the watcher yields at
+// once to the first (the freshest), then not again within MinGap (logging min_gap once), then
+// again.
 func TestYieldWatcher(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := partitioned(time.Now, time.Sleep)
 		log := &attrLogs{}
-		peers := &fakePeers{fn: func(context.Context) ([]uuid.UUID, error) { return []uuid.UUID{peerB}, nil }}
+		peers := &fakePeers{fn: func(context.Context) ([]uuid.UUID, error) { return []uuid.UUID{peerB, peerC}, nil }}
 		c := watcherCandidate(h, peers, log, leader.YieldParams{Every: 10 * time.Millisecond, MinGap: time.Second})
 		y := &fakeYielder{}
 		start := time.Now()
@@ -159,6 +165,14 @@ func TestYieldWatcher(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 		if ys := y.yields(); len(ys) != 2 || ys[1].Sub(ys[0]) < time.Second {
 			t.Errorf("yields %v, want a second one MinGap after the first", ys)
+		}
+		y.mu.Lock()
+		succ := append([]uuid.UUID(nil), y.successors...)
+		y.mu.Unlock()
+		for _, s := range succ {
+			if s != peerB {
+				t.Errorf("yield to %s, want the first peer %s", s, peerB)
+			}
 		}
 		stop()
 	})

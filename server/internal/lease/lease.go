@@ -78,6 +78,10 @@ type Reserved interface {
 type Store interface {
 	OpenLeaseConn(ctx context.Context) (LeaseConn, error)
 	Release(ctx context.Context, key string, holder uuid.UUID) (bool, error)
+	// YieldLease hands the live lease of f to successor (#593): vacated, only successor may acquire
+	// it for ttl, and the standbys are NOTIFYed, in one transaction. false: f holds no live lease,
+	// nothing changed.
+	YieldLease(ctx context.Context, f core.Fence, successor uuid.UUID, ttl time.Duration) (bool, error)
 	Terminate(ctx context.Context, pid int32) (bool, error)
 	// Listen sends on ready each time LISTEN becomes active (also after a reconnect), and on wake
 	// per NOTIFY.
@@ -222,7 +226,7 @@ func (l *Lease) Current() (core.Fence, bool) {
 // current term's fence, no Release or refusal, and still() true (the PulsusDB health re-check,
 // which takes only its own lock); otherwise it returns false and changes nothing. It is
 // asynchronous: the term ends on Run's goroutine.
-func (l *Lease) Yield(f core.Fence, still func() bool) bool {
+func (l *Lease) Yield(f core.Fence, successor uuid.UUID, still func() bool) bool {
 	l.mu.Lock()
 	ok := l.cur != nil && l.cur.fence == f && !l.stopping && !l.refused && still()
 	if ok {
