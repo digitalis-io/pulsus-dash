@@ -68,12 +68,18 @@ interface PageRecord {
   readonly next: string | null;
 }
 
-/** A held page: the frame's columns by reference and the per-row wrap measures. */
-interface HeldPage {
+/** What a reader may see of a held page (the loaded patterns' index, #377): no copy. */
+export interface HeldPageInfo {
   readonly k: number;
   readonly firstOrd: number;
   readonly count: number;
+  /** `pageFingerprint` of the frame, from the accept pass. */
+  readonly fingerprint: string;
   readonly frame: LogFrame;
+}
+
+/** A held page: the frame's columns by reference and the per-row wrap measures. */
+interface HeldPage extends HeldPageInfo {
   readonly textUnits: number;
   readonly wrapUnits: Uint32Array;
   readonly breaks: Uint32Array;
@@ -270,6 +276,16 @@ export class LogBuffer {
   get tailPage(): number {
     const last = this.held.at(-1);
     return last === undefined ? 0 : last.k + 1;
+  }
+
+  /** Held pages: `heldPage(i)` for i in [0, heldPageCount). */
+  get heldPageCount(): number {
+    return this.held.length;
+  }
+
+  /** Held page `headPage + i` itself (no allocation); null outside the held pages. */
+  heldPage(i: number): HeldPageInfo | null {
+    return this.held[i] ?? null;
   }
 
   /** Pages accepted at least once: 0 … knownPages − 1. */
@@ -559,6 +575,7 @@ function heldOf(k: number, firstOrd: number, page: PageResult, s: Scanned): Held
     k,
     firstOrd,
     count: page.frame.lines.length,
+    fingerprint: s.fingerprint,
     frame: page.frame,
     textUnits: s.textUnits,
     wrapUnits: s.wrapUnits,
