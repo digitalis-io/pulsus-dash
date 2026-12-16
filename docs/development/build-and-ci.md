@@ -574,7 +574,8 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
     3 fling: `performance.mark('bench:start')`, then CDP `Input.synthesizeScrollGesture` (`yDistance`
     −30 000, `speed` 6 000, mouse) in the middle; 4 crossing: from row 997 500 the same gesture
     across the buffer end, which loads a page (latency 50 ms), renders it and evicts one at the
-    head; the window runs to 1 s after the page lands, then `bench:end`; 5 the trace.
+    head; the window runs to 1 s after the page lands, then `bench:end`; 5 the sweep (below); 6 the
+    trace of phases 3 and 4.
   - **Trace.** Categories `devtools.timeline`, `disabled-by-default-devtools.timeline`,
     `blink.user_timing`, `cc`, `benchmark`, `input`, `input.scrolling`. `scripts/longTasks.ts` with
     `marks: {start: 'bench:start', end: 'bench:end'}` counts the tasks between the two marks (a task
@@ -601,9 +602,39 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
     ≤ 2 × `vsyncMs` (PRF-003, PRF-004), no task over 16 ms between the marks (PRF-005); otherwise
     each breach is a `warning` annotation. If the lab misses PRF-001 at 10⁶ lines, PRF-020 returns
     to M-UI2 (roadmap Table 2.1b, D6) and #69 meets it.
+  - **Sweep (#380, T26-069).** Display › Minimap off (outside the trace, so the scrollbar column
+    and its thumb show, T26-065), then its own trace between `sweep:start` and `sweep:end`: the same
+    gesture from 1 000 rows before ordinals 200 000, 400 000, 600 000 and 800 000 (the old slice
+    ends of #66), each from rest, then a 3 s drag of `[data-log-scrollbar-thumb]` from the first row
+    to 20 px past the track's end, one pointer move a frame. An in-page recorder
+    (`sweepRecorder`) samples once a frame the wheel `deltaY` since the last frame, the pointer's y,
+    the top fully visible row (`topRow()`: its ordinal and offset) and whether the first or last
+    held row is in view; it reads only `topRow`, `state` and the rows' `data-ord`, so it runs on a
+    build with slices too. `scripts/logScrollSweep.ts` (unit tests in `logScrollSweep.test.ts`) counts the
+    **stalls**: a frame k whose input (a wheel, or in the drag a pointer move inside the y range
+    where the thumb's fraction changes) asks to move the way the list could move at k − 1, while
+    the top row at k + 1 is still the one at k − 1 (input applied in its frame or the next counts as
+    a move, whichever order the frame's callbacks ran in). **Script per frame**: each loop frame's
+    `scriptMs` from `frames()` (the input, the layout and the pool update, T26-069's ≤ 4 ms on the
+    reference machine) is annotated with its median, p95 and maximum; the drag's seeks are not loop
+    frames and are not in it. `EventLatency` and input to rAF are read as above, and the long tasks
+    between the sweep's marks with `pointermove` among the inputs.
+    - **Always:** 0 stalls (`sweep stalls (T26-069)`); the always checks above are unchanged.
+    - **`LOG_BENCH_GATE=enforce`:** the sweep's frame-interval median (the flings' and the drag's
+      rAF intervals) ≤ `vsyncMs` at ≥ 60 Hz (PRF-001), `EventLatency` median ≤ `vsyncMs` and p99
+      ≤ 2 × `vsyncMs` with at least 50 samples (PRF-003, PRF-004), no task over 16 ms between
+      `sweep:start` and `sweep:end` (PRF-005). Each breach is a `warning` annotation in CI mode; the
+      gate fails on them only under `enforce`, which stays a warning until the reference lab (#136)
+      exists.
+    - **D13 proof (local):** with #379 reverted (slices restored) and this spec on top, the sweep's
+      stall check fails.
   - Report: `test-results/bench-log-scroll.json` (`held`, `vsyncMs`, `control`, `fling`,
     `crossing`, `eventLatency`, `inputToRaf`, `latencySource`, `longTasks`, `ciOver`, `worstMs`,
-    `windowMs`, `mode`).
+    `windowMs`, `mode`, and from #380 `sweep`: `stalls`, `flings` (`from`, `to`, `frames`,
+    `stalls` each), `drag` (`ms`, `ran`, `frames`, `stalls`, `reachedEnd`), `intervals` (`samples`,
+    `p50Ms`, `p90Ms`, `p95Ms`, `p99Ms`, `maxMs`), `scriptMs` (the same quantiles), `scriptMsP95`,
+    `eventLatency`, `inputToRaf`, `latencySource`, `longTasks`, `tasks`, `ciOver`, `worstMs`,
+    `windowMs`).
   - **Minimap and Prettify JSON (#370, T26-011).** A second test opens the harness on its
     `log-json` lines (JSON, logfmt and plain in turn) with `minimap` and `prettify` on, so every
     third row is printed and measured; phases 0, 1 and 3 as above (10⁶ held, calibrate at row

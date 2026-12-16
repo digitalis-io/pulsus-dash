@@ -406,7 +406,9 @@ page sets `data-prefilled="true"` and exposes `window.__logStreamBench` (`scroll
 `state()`, `topRow()`, `showControl(on)` and, from #379, `position()` (the shown list's
 `{index, offset, ord}`), `scrollBy(dy)` (at once), `markFrames()` and `frames()`: the shown list's
 `FrameSample`s since the mark, each with `jump`, the screen-y change of the previous frame's top
-row plus `moved` (0 when nothing moved but what was meant; null when that row is unmounted)).
+row plus `moved` (0 when nothing moved but what was meant; null when that row is unmounted), and
+(#380) `scriptMs`, the frame's script from its start to the sample: the input, the layout and the
+pool update).
 "At rest" in the specs is no change of a list's `data-log-index` or `data-log-offset` for 300 ms
 (`e2e/logStreamBench.ts`).
 
@@ -552,6 +554,10 @@ row plus `moved` (0 when nothing moved but what was meant; null when that row is
   presentation samples, else ≥ 50 input-to-rAF samples, and records the source; without
   presentation samples PRF-003 and PRF-004 are a warning ("no presentation samples") and fail as
   unverified under `LOG_BENCH_GATE=enforce`.
+  From #380 (T26-069) its **sweep** flings from 1 000 rows before ordinals 200 000, 400 000,
+  600 000 and 800 000 (the old slice ends) and drags the scrollbar thumb from the first row to the
+  last in 3 s, counting **stalls** (a frame during input in which the list could move but does not;
+  always 0) and reporting each loop frame's script time (T26-069's 4 ms) as `sweep.scriptMsP95`.
 
 ## Limits
 
