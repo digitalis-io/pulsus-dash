@@ -111,7 +111,8 @@ class WindowEngine implements RowHeights {
   private readonly tops = new WeakMap<Element, number>();
   private last: Layout | null = null;
   /** The ordinals measurements were last pruned to: `[lo, hi]`. */
-  private kept = { lo: 0, hi: -1 };
+  private lo = 0;
+  private hi = -1;
   private removed: number;
   private resets: number;
   private scroll: LogScroll | null = null;
@@ -298,29 +299,16 @@ class WindowEngine implements RowHeights {
   /** Drops the measurements of rows no longer in the index space (evicted, or past a shrunken
    *  list), so `measuredPx` stays bounded by the rows held. Ordinals ascend with the index. */
   private prune(): void {
-    const m = this.measuredPx;
     const s = this.spec.current;
-    const n = this.length;
-    let lo = Infinity;
-    let hi = -Infinity;
-    for (let i = 0; i < Math.min(n, 2); i += 1) {
-      const o = s.ordAt(i);
-      if (typeof o === 'number') {
-        lo = o;
-        break;
-      }
-    }
-    for (let i = n - 1; i >= Math.max(0, n - 2); i -= 1) {
-      const o = s.ordAt(i);
-      if (typeof o === 'number') {
-        hi = o;
-        break;
-      }
-    }
-    if (lo === this.kept.lo && hi === this.kept.hi) return;
-    this.kept = { lo, hi };
-    if (m.size === 0) return;
-    for (const o of m.keys()) if (o < lo || o > hi) m.delete(o);
+    const a = s.ordAt(0);
+    const b = s.ordAt(1);
+    const z = s.ordAt(this.length - 1);
+    const lo = typeof a === 'number' ? a : typeof b === 'number' ? b : 0;
+    const hi = typeof z === 'number' ? z : -1;
+    if (lo === this.lo && hi === this.hi) return;
+    this.lo = lo;
+    this.hi = hi;
+    for (const o of this.measuredPx.keys()) if (o < lo || o > hi) this.measuredPx.delete(o);
   }
 
   /** One ResizeObserver for the list's measured rows (T26-061); absent: rows keep estimates. */
