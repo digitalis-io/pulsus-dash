@@ -11,6 +11,7 @@ import { ApiError, type LabelFilter, type LogsRequest, type VarValue } from '../
 import type { Completeness, LogqlPlannedQuery, LogsResult } from '../data/decode';
 import { withTimeout } from '../data/requestTimeout';
 import { LogBuffer, type AcceptOutcome, type BufferCaps, type OrdRange } from './logBuffer';
+import { PatternCache } from './patternCache';
 
 export const PAGE_LIMIT = 1000;
 
@@ -109,6 +110,8 @@ export class LogPager {
   readonly input: LogPagerInput;
   /** Read only outside the pager: `rowAt` while rendering. */
   readonly buffer: LogBuffer;
+  /** The run's log patterns per baseline (T26-041): kept with the pager, disposed with it. */
+  readonly patterns: PatternCache;
   private readonly api: Pick<Api, 'queryLogs'>;
   private readonly limit: number;
   private readonly listeners = new Set<() => void>();
@@ -133,6 +136,7 @@ export class LogPager {
     this.input = input;
     this.limit = limit;
     this.buffer = new LogBuffer(caps);
+    this.patterns = new PatternCache(input);
     this.snapshot = this.build();
   }
 
@@ -204,6 +208,7 @@ export class LogPager {
     if (this.disposed) return;
     this.disposed = true;
     this.listeners.clear();
+    this.patterns.dispose();
     for (const end of ['head', 'tail'] as const) {
       this.flights[end]?.controller.abort();
       this.flights[end] = null;

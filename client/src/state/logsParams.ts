@@ -7,7 +7,9 @@
  * `contextSearch.ts` this is the only reader and writer of these keys (ADR-0017). Reading defaults
  * and canonicalises; writing omits default values and keeps every pair sorted by key.
  */
+import type { PatternBaseline } from '../api/types';
 import { dedupeModeOf, type DedupeMode } from '../logs/dedupe';
+import { logModeOf, patternBaselineOf, type LogMode } from '../logs/patternMode';
 import {
   contextSearchString,
   readContextSearch,
@@ -27,6 +29,10 @@ export interface LogsParams {
   readonly prettify: boolean;
   /** `dedupe=exact|numbers|signature` in the URL; absent or any other value = off (T26-025). */
   readonly dedupe: DedupeMode;
+  /** `view=patterns` in the URL; absent or any other value = lines (T26-051). */
+  readonly mode: LogMode;
+  /** `baseline=prev|1d` in the URL; absent or any other value = 7d (T26-051). */
+  readonly patternBaseline: PatternBaseline;
 }
 
 export const DEFAULT_LOGS: LogsParams = Object.freeze({
@@ -36,6 +42,8 @@ export const DEFAULT_LOGS: LogsParams = Object.freeze({
   minimap: true,
   prettify: false,
   dedupe: 'off',
+  mode: 'lines',
+  patternBaseline: '7d',
 });
 
 const LOGS_KEYS: readonly string[] = ['q', 'dir', 'wrap', 'minimap', 'pretty', 'dedupe'];
@@ -50,6 +58,8 @@ export function readLogsParams(rest: readonly SearchParamPair[]): LogsParams {
     minimap: first('minimap') !== 'off',
     prettify: first('pretty') === 'on',
     dedupe: dedupeModeOf(first('dedupe')),
+    mode: logModeOf(first('view')),
+    patternBaseline: patternBaselineOf(first('baseline')),
   };
 }
 

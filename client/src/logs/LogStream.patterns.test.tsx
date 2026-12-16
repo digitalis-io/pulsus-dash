@@ -1,0 +1,366 @@
+// unit:log-patterns-view (#376 §4, §5.1, file S): `LogStream` in jsdom with Show › Patterns: the
+// toolbar, the server source per pager and baseline, the rows, sort, states, the announcement, the
+// keys, Lines keeping its top row, and motion only under full motion (T26-040, T26-041, T26-045 to
+// T26-050, T26-052, VIZ-035, VL-016).
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createRef, useState, type Ref } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Api } from '../api/Api';
+import { ApiError, type PatternBaseline } from '../api/types';
+import { TimeZoneContext } from '../state/timeZone';
+import { installLayout } from '../test/fakeLayout';
+import { logFrame, pageRows, streamsResult } from '../test/logFrames';
+import { patternsR, scriptedPatternsApi } from '../test/patternsFixture';
+import { scriptedLogsApi } from '../test/scriptedLogsApi';
+import { LogPager, type LogPagerInput } from './logPager';
+import { LogStream, type LogStreamHandle } from './LogStream';
+import type { LogMode } from './patternMode';
+
+const input: LogPagerInput = {
+  tenant: 't1',
+  query: '{app="checkout"}',
+  vars: { env: 'prod' },
+  filters: [{ key: 'zone', value: 'a' }],
+  fromMs: 1795089600000,
+  toMs: 1795093200000,
+  widthPx: 800,
+  direction: 'backward',
+  timeoutMs: 9000,
+};
+const SENT = {
+  query: '{app="checkout"}',
+  fromMs: 1795089600000,
+  toMs: 1795093200000,
+  baseline: '7d',
+  vars: { env: 'prod' },
+  filters: [{ key: 'zone', value: 'a' }],
+  timeoutMs: 9000,
+};
+
+let restore: () => void = () => undefined;
+beforeEach(() => {
+  restore = installLayout({ width: 800, height: 400 });
+});
+afterEach(() => {
+  restore();
+  vi.useRealTimers();
+});
+
+interface HostProps {
+  readonly pager: LogPager;
+  readonly api?: Pick<Api, 'queryPatterns'> | undefined;
+  readonly mode?: LogMode;
+  readonly baseline?: PatternBaseline;
+  readonly streamRef?: Ref<LogStreamHandle>;
+}
+
+/** The caller of `LogStream`: Show and Baseline are its state, as Explore and the panel keep them. */
+function Host(p: HostProps) {
+  const [mode, setMode] = useState<LogMode>(p.mode ?? 'lines');
+  const [baseline, setBaseline] = useState<PatternBaseline>(p.baseline ?? '7d');
+  return (
+    <TimeZoneContext.Provider value="UTC">
+      <LogStream
+        pager={p.pager}
+        label="Log lines"
+        wrap={false}
+        onWrapChange={vi.fn()}
+        onDirectionChange={vi.fn()}
+        onRerun={vi.fn()}
+        mode={mode}
+        onModeChange={setMode}
+        patternBaseline={baseline}
+        onPatternBaselineChange={setBaseline}
+        {...(p.api === undefined ? {} : { patternsApi: p.api })}
+        {...(p.streamRef === undefined ? {} : { ref: p.streamRef })}
+      />
+    </TimeZoneContext.Provider>
+  );
+}
+
+/** A pager of `n` lines `p0r<i>` and a `LogStream` over it. */
+async function mount(o: Omit<HostProps, 'pager'> & { n?: number } = {}) {
+  const logs = scriptedLogsApi();
+  const pager = new LogPager(logs, input);
+  void pager.start();
+  const r = render(<Host pager={pager} {...o} />);
+  await act(() => logs.resolve(0, streamsResult(logFrame(pageRows(0, o.n ?? 3)), null)));
+  return { ...r, logs, pager, user: userEvent.setup() };
+}
+
+const show = () => screen.queryByRole('radiogroup', { name: 'Show' });
+const lists = (): HTMLElement | null => document.querySelector('[data-log-lists]');
+const patternRows = (): HTMLElement[] => [
+  ...document.querySelectorAll<HTMLElement>('[data-pattern-row]'),
+];
+const translateY = (el: HTMLElement | undefined): number =>
+  Number(/translateY\((-?[\d.]+)px\)/.exec(el?.style.transform ?? '')?.[1] ?? NaN);
+const templates = (): string[] => patternRows().map((r) => r.getAttribute('title') ?? '');
+
+async function toPatterns(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+  const g = show();
+  if (g === null) throw new Error('no Show control');
+  await user.click(within(g).getByRole('radio', { name: 'Patterns' }));
+}
+async function toLines(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+  const g = show();
+  if (g === null) throw new Error('no Show control');
+  await user.click(within(g).getByRole('radio', { name: 'Lines' }));
+}
+async function pick(user: ReturnType<typeof userEvent.setup>, select: RegExp, option: string) {
+  await user.click(screen.getByRole('button', { name: select }));
+  await user.click(await screen.findByRole('option', { name: option }));
+}
+
+describe('unit:log-patterns-view (LogStream)', () => {
+  it('Show needs api: none without patternsApi; Lines with it', async () => {
+    const a = await mount();
+    expect(show()).toBeNull();
+    a.unmount();
+    await mount({ api: scriptedPatternsApi() });
+    const g = show();
+    expect(g).not.toBeNull();
+    expect(within(g ?? document.body).getByRole('radio', { name: 'Lines' })).toBeChecked();
+  });
+
+  it('Patterns hides line controls: Baseline and Sort instead; the lines inert', async () => {
+    await mount({ api: scriptedPatternsApi(), mode: 'patterns' });
+    expect(screen.queryByRole('searchbox', { name: 'Filter lines' })).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Order' })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: 'Wrap lines' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Display' })).toBeNull();
+    expect(screen.getByRole('button', { name: /Baseline/ })).toHaveTextContent('7 days earlier');
+    expect(screen.getByRole('button', { name: /Sort/ })).toHaveTextContent('Care');
+    expect(lists()).toHaveAttribute('inert');
+  });
+
+  it('one call per pager and baseline', async () => {
+    const api = scriptedPatternsApi();
+    const a = await mount({ api });
+    await toPatterns(a.user);
+    expect(api.calls).toHaveLength(1);
+    expect(api.queryPatterns).toHaveBeenCalledWith('t1', SENT, expect.any(AbortSignal));
+    await api.calls[0]?.resolve(patternsR());
+    await toLines(a.user);
+    await toPatterns(a.user);
+    expect(api.calls).toHaveLength(1);
+    await pick(a.user, /Baseline/, 'Previous window');
+    await waitFor(() => {
+      expect(api.calls).toHaveLength(2);
+    });
+    expect(api.calls[1]?.req.baseline).toBe('prev');
+    await pick(a.user, /Baseline/, '7 days earlier');
+    expect(api.calls).toHaveLength(2);
+    // Unmount and mount again over the same pager (full screen): nothing is sent.
+    a.unmount();
+    const b = render(<Host pager={a.pager} api={api} mode="patterns" />);
+    await screen.findAllByRole('listitem');
+    expect(api.calls).toHaveLength(2);
+    // A new pager while the old one's prev call is in flight: one call for it; the old aborts.
+    const logs2 = scriptedLogsApi();
+    const pager2 = new LogPager(logs2, input);
+    void pager2.start();
+    b.rerender(<Host pager={pager2} api={api} mode="patterns" />);
+    await waitFor(() => {
+      expect(api.calls).toHaveLength(3);
+    });
+    expect(api.calls[2]?.req.baseline).toBe('7d');
+    a.pager.dispose();
+    expect(api.calls[1]?.signal?.aborted).toBe(true);
+  });
+
+  it('rows: 24 px, the NEW badge, counts, marks, the title, positions and the sparkline', async () => {
+    const api = scriptedPatternsApi();
+    await mount({ api, mode: 'patterns' });
+    await api.calls[0]?.resolve(patternsR());
+    await waitFor(() => {
+      expect(patternRows()).toHaveLength(3);
+    });
+    const rows = patternRows();
+    expect(rows.map(translateY)).toEqual([0, 24, 48]);
+    const [a, get, user] = rows;
+    expect(a?.textContent).toBe(
+      'NEW, absent from the baseline. 1,832 lines. timeout calling payments after <_>',
+    );
+    expect(a?.querySelector('[data-pattern-new]')).not.toBeNull();
+    expect(get?.querySelector('[data-pattern-new]')).toBeNull();
+    expect(user?.querySelector('[data-pattern-new]')).toBeNull();
+    expect(get?.querySelectorAll('[data-pattern-mark]')).toHaveLength(3);
+    expect(get).toHaveAttribute('title', 'GET <_> <_> <_>');
+    expect(rows.map((r) => r.getAttribute('aria-posinset'))).toEqual(['1', '2', '3']);
+    expect(rows.map((r) => r.getAttribute('aria-setsize'))).toEqual(['3', '3', '3']);
+    expect(rows.every((r) => r.getAttribute('role') === 'listitem')).toBe(true);
+    expect(a?.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('sort select: Count, A–Z; a remount is Care', async () => {
+    const api = scriptedPatternsApi();
+    const a = await mount({ api, mode: 'patterns' });
+    await api.calls[0]?.resolve(patternsR());
+    await waitFor(() => {
+      expect(patternRows()).toHaveLength(3);
+    });
+    await pick(a.user, /Sort/, 'Count');
+    expect(templates()).toEqual([
+      'timeout calling payments after <_>',
+      'GET <_> <_> <_>',
+      'user=<_> logged in',
+    ]);
+    await pick(a.user, /Sort/, 'A–Z');
+    await waitFor(() => {
+      expect(templates()).toEqual([
+        'GET <_> <_> <_>',
+        'timeout calling payments after <_>',
+        'user=<_> logged in',
+      ]);
+    });
+    a.unmount();
+    render(<Host pager={a.pager} api={api} mode="patterns" />);
+    expect(await screen.findByRole('button', { name: /Sort/ })).toHaveTextContent('Care');
+    await waitFor(() => {
+      expect(templates()[0]).toBe('timeout calling payments after <_>');
+    });
+  });
+
+  it('states: loading, error with Retry, the cap, an empty baseline, an abort', async () => {
+    const api = scriptedPatternsApi();
+    const a = await mount({ api, mode: 'patterns' });
+    expect(await screen.findByText('Loading patterns…')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole('list', { name: 'Log patterns' })).toHaveAttribute(
+        'aria-busy',
+        'true',
+      );
+    });
+    await api.calls[0]?.reject(new ApiError('timeout', 'timed out'));
+    expect(await screen.findByText('Could not load patterns.')).toBeInTheDocument();
+    await a.user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(api.calls).toHaveLength(2);
+    await api.calls[1]?.resolve(patternsR({ truncated: true }));
+    await waitFor(() => {
+      expect(patternRows()).toHaveLength(3);
+    });
+    expect(document.querySelector('[data-pattern-summary]')?.textContent).toContain(
+      '· top 1,000 patterns',
+    );
+    await pick(a.user, /Baseline/, '1 day earlier');
+    await api.calls[2]?.resolve(patternsR({ baselineEmpty: true }));
+    await waitFor(() => {
+      expect(document.querySelector('[data-pattern-summary]')?.textContent).toBe(
+        'No lines in the baseline window; NEW is not shown',
+      );
+    });
+    expect(document.querySelector('[data-pattern-new]')).toBeNull();
+    await pick(a.user, /Baseline/, 'Previous window');
+    await api.calls[3]?.reject(new DOMException('The operation was aborted.', 'AbortError'));
+    expect(screen.queryByText('Could not load patterns.')).toBeNull();
+  });
+
+  it('pipeline interim: its note, no Retry and no rows', async () => {
+    const api = scriptedPatternsApi();
+    await mount({ api, mode: 'patterns' });
+    await api.calls[0]?.resolve({ kind: 'pipeline', planned: patternsR().planned });
+    expect(
+      await screen.findByText(
+        'Patterns are shown for a stream selector only, such as {app="checkout"}.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(patternRows()).toHaveLength(0);
+  });
+
+  it('announce: "3 patterns, 1 new" in the polite region', async () => {
+    const api = scriptedPatternsApi();
+    await mount({ api, mode: 'patterns' });
+    await api.calls[0]?.resolve(patternsR());
+    await waitFor(
+      () => {
+        expect(document.querySelector('[data-log-patterns-live]')?.textContent).toBe(
+          '3 patterns, 1 new',
+        );
+      },
+      { timeout: 3000 },
+    );
+  });
+
+  it('keys: the region, Enter, ↓, ↑; a sort keeps the focused row', async () => {
+    const api = scriptedPatternsApi();
+    const a = await mount({ api, mode: 'patterns' });
+    await api.calls[0]?.resolve(patternsR());
+    await waitFor(() => {
+      expect(patternRows()).toHaveLength(3);
+    });
+    const region = screen.getByRole('region', { name: 'Log patterns' });
+    expect(region).toHaveAttribute('tabindex', '0');
+    region.focus();
+    fireEvent.keyDown(region, { key: 'Enter' });
+    expect(document.activeElement).toBe(patternRows()[0]);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(patternRows()[1]);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(patternRows()[0]);
+    const get = patternRows().find((r) => r.getAttribute('title') === 'GET <_> <_> <_>');
+    act(() => {
+      get?.focus();
+    });
+    await pick(a.user, /Sort/, 'A–Z');
+    await waitFor(() => {
+      expect(templates()[0]).toBe('GET <_> <_> <_>');
+    });
+    act(() => {
+      get?.focus();
+    });
+    expect(document.activeElement?.getAttribute('title')).toBe('GET <_> <_> <_>');
+    expect(document.activeElement).toBe(
+      patternRows().find((r) => r.getAttribute('title') === 'GET <_> <_> <_>'),
+    );
+  });
+
+  it('Lines keeps its top row: no range request, and the fade only after a switch', async () => {
+    const api = scriptedPatternsApi();
+    const ref = createRef<LogStreamHandle>();
+    const a = await mount({ api, n: 400, streamRef: ref });
+    expect(lists()).not.toHaveAttribute('data-fade');
+    act(() => {
+      ref.current?.scrollToOrd(120);
+    });
+    const scroller = (): HTMLElement => {
+      const el = document.querySelector<HTMLElement>('[data-log-scroller]');
+      if (el === null) throw new Error('no scroller');
+      return el;
+    };
+    const topOrd = (): number => {
+      const top = scroller().scrollTop;
+      const row = [...scroller().querySelectorAll<HTMLElement>('[data-log-row]')].find(
+        (r) => translateY(r) <= top && top < translateY(r) + 24,
+      );
+      return Number(row?.dataset['ord'] ?? NaN);
+    };
+    await waitFor(() => {
+      expect(topOrd()).toBe(120);
+    });
+    const calls = a.logs.calls.length;
+    await toPatterns(a.user);
+    expect(lists()).toHaveAttribute('inert');
+    await toLines(a.user);
+    expect(lists()).not.toHaveAttribute('inert');
+    expect(topOrd()).toBe(120);
+    expect(a.logs.calls).toHaveLength(calls);
+    expect(lists()).toHaveAttribute('data-fade');
+  });
+
+  it('motion only under full: every animation of both modules', () => {
+    const read = (f: string) => readFileSync(join(process.cwd(), 'src/logs', f), 'utf8');
+    for (const css of [read('LogStream.module.css'), read('PatternList.module.css')]) {
+      const rules = css.split('}').filter((r) => /animation\s*:/.test(r));
+      expect(rules.length).toBeGreaterThan(0);
+      for (const r of rules) {
+        const selector = r.slice(0, r.indexOf('{')).trim().split('\n').at(-1) ?? '';
+        expect(selector, r).toMatch(/^:global\(:where\(:root\[data-motion='full'\]\)\)/);
+      }
+    }
+  });
+});

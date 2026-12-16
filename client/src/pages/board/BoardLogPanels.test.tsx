@@ -49,6 +49,8 @@ import {
 } from '../../test/fakeIntersectionObserver';
 import { F } from '../../test/fakePromSource';
 import { installResizeObserver, resizeAll } from '../../test/fakeResizeObserver';
+import { EMPTY_COMPLETENESS } from '../../test/histogramFixtures';
+import { patternsR, scriptedPatternsApi } from '../../test/patternsFixture';
 
 vi.mock('../../editor/editor', () => import('../../test/fakeEditor'));
 vi.mock('../../editor/logqlEditor', () => import('../../test/fakeLogqlEditor'));
@@ -875,5 +877,160 @@ describe('unit:board-log-panels', () => {
     });
     await flush();
     expect(saveSpy).not.toHaveBeenCalled();
+  });
+
+  // unit:log-patterns-view (#376, T26-051): a board saved in Patterns with the previous window opens
+  // so and asks for that baseline; a viewer's Lines is this session's only; a saved change resets it.
+  it('BL34 saved Patterns and the previous window: the panel opens so; Lines kept; a saved change resets', async () => {
+    const saved = {
+      ...S,
+      vis: {
+        kind: 'logs' as const,
+        options: { mode: 'patterns' as const, patternBaseline: 'prev' as const },
+      },
+    };
+    const t = await open([saved]);
+    const patterns = vi.spyOn(t.api, 'queryPatterns');
+    const saveSpy = vi.spyOn(t.api, 'saveBoard');
+    show('S');
+    await waitFor(() => {
+      expect(t.logs).toHaveLength(1);
+    });
+    await t.logs[0]?.resolve(lines(3));
+    const p = panelOf('S');
+    await waitFor(() => {
+      expect(patterns).toHaveBeenCalledTimes(1);
+    });
+    expect(patterns.mock.calls[0]?.[1].baseline).toBe('prev');
+    const showIn = (el: HTMLElement) => within(el).getByRole('radiogroup', { name: 'Show' });
+    expect(within(showIn(p)).getByRole('radio', { name: 'Patterns' })).toBeChecked();
+    await waitFor(() => {
+      expect(p.querySelectorAll('[data-pattern-row]')).toHaveLength(3);
+    });
+    await t.user.click(within(showIn(p)).getByRole('radio', { name: 'Lines' }));
+    await streamShows('S', 'p0r0');
+    await flush();
+    expect(saveSpy).not.toHaveBeenCalled();
+    // The editor's Baseline › 1 day earlier, then Done: the panel starts from the saved display.
+    const d = await editorOn(t, 'S');
+    await t.user.click(within(d).getByRole('button', { name: /Baseline/ }));
+    await t.user.click(await screen.findByRole('option', { name: '1 day earlier' }));
+    await t.user.click(within(d).getByRole('button', { name: 'Done' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    await waitFor(() => {
+      expect(within(showIn(panelOf('S'))).getByRole('radio', { name: 'Patterns' })).toBeChecked();
+    });
+    await waitFor(() => {
+      expect(panelOf('S').querySelector('[data-pattern-summary]')?.textContent).toContain(
+        'baseline 1 day earlier',
+      );
+    });
+  });
+
+  // unit:log-patterns-view (#376 §4.3; T26-049, PRF-031): in Patterns the header badge reads the
+  // patterns answer of the shown pager and baseline, and the pager's again in Lines.
+  it('BL35 the badge follows Patterns: its answer, none while one is pending', async () => {
+    const t = await open([S]);
+    const scripted = scriptedPatternsApi();
+    vi.spyOn(t.api, 'queryPatterns').mockImplementation(scripted.queryPatterns);
+    show('S');
+    await waitFor(() => {
+      expect(t.logs).toHaveLength(1);
+    });
+    await t.logs[0]?.resolve(lines(3));
+    await streamShows('S', 'p0r0');
+    const badge = (name: string) => screen.queryByRole('button', { name: `${name}: S` });
+    const showGroup = () => within(panelOf('S')).getByRole('radiogroup', { name: 'Show' });
+    expect(badge('Partial data')).toBeNull();
+    await t.user.click(within(showGroup()).getByRole('radio', { name: 'Patterns' }));
+    await waitFor(() => {
+      expect(scripted.calls).toHaveLength(1);
+    });
+    await flush();
+    expect(badge('Partial data')).toBeNull();
+    await scripted.calls[0]?.resolve(patternsR({ truncated: true, approximation: null }));
+    await waitFor(() => {
+      expect(badge('Partial data')).not.toBeNull();
+    });
+    await t.user.click(within(showGroup()).getByRole('radio', { name: 'Lines' }));
+    await waitFor(() => {
+      expect(badge('Partial data')).toBeNull();
+    });
+    await t.user.click(within(showGroup()).getByRole('radio', { name: 'Patterns' }));
+    await waitFor(() => {
+      expect(badge('Partial data')).not.toBeNull();
+    });
+    // Baseline › Previous window: no badge until its answer.
+    await t.user.click(within(panelOf('S')).getByRole('button', { name: /Baseline/ }));
+    await t.user.click(await screen.findByRole('option', { name: 'Previous window' }));
+    await waitFor(() => {
+      expect(scripted.calls).toHaveLength(2);
+    });
+    await waitFor(() => {
+      expect(badge('Partial data')).toBeNull();
+    });
+    await scripted.calls[1]?.resolve(
+      patternsR({
+        approximation: null,
+        completeness: { ...EMPTY_COMPLETENESS, warnings: ['NEW not verified for 2 patterns'] },
+      }),
+    );
+    await waitFor(() => {
+      expect(badge('Warnings')).not.toBeNull();
+    });
+    // A new pager (the window moves): no badge until its answer.
+    windowKey(']');
+    await waitFor(() => {
+      expect(t.logs).toHaveLength(2);
+    });
+    await waitFor(() => {
+      expect(scripted.calls).toHaveLength(3);
+    });
+    expect(scripted.calls[2]?.req.baseline).toBe('prev');
+    await waitFor(() => {
+      expect(badge('Warnings')).toBeNull();
+    });
+    await t.logs[1]?.resolve(lines(3));
+    await flush();
+    expect(badge('Warnings')).toBeNull();
+    expect(badge('Partial data')).toBeNull();
+    await scripted.calls[2]?.resolve(patternsR({ truncated: true, approximation: null }));
+    await waitFor(() => {
+      expect(badge('Partial data')).not.toBeNull();
+    });
+  });
+
+  // unit:log-patterns-view (#376 §4.2, T26-041): full screen mounts another LogStream over the same
+  // pager: its patterns are the pager's, so nothing is sent again.
+  it('BL36 full screen keeps the cache: one call, rows in both', async () => {
+    const t = await open([S]);
+    const patterns = vi.spyOn(t.api, 'queryPatterns');
+    show('S');
+    await waitFor(() => {
+      expect(t.logs).toHaveLength(1);
+    });
+    await t.logs[0]?.resolve(lines(3));
+    await streamShows('S', 'p0r0');
+    const p = panelOf('S');
+    await t.user.click(
+      within(within(p).getByRole('radiogroup', { name: 'Show' })).getByRole('radio', {
+        name: 'Patterns',
+      }),
+    );
+    await waitFor(() => {
+      expect(p.querySelectorAll('[data-pattern-row]')).toHaveLength(3);
+    });
+    await t.user.click(screen.getByRole('button', { name: 'Full screen: S' }));
+    const d = await screen.findByRole('dialog', { name: 'S' });
+    await waitFor(() => {
+      expect(d.querySelectorAll('[data-pattern-row]')).toHaveLength(3);
+    });
+    await t.user.click(within(d).getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(panelOf('S').querySelectorAll('[data-pattern-row]')).toHaveLength(3);
+    });
+    expect(patterns).toHaveBeenCalledTimes(1);
   });
 });

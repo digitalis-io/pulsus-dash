@@ -314,6 +314,11 @@ describe('unit:panel-merge', () => {
       setPrettify: () => undefined,
       dedupe: 'off',
       setDedupe: () => undefined,
+      mode: 'lines',
+      setMode: () => undefined,
+      patternBaseline: '7d',
+      setPatternBaseline: () => undefined,
+      patternsApi: { queryPatterns: () => Promise.reject(new Error('no patterns')) },
       setDirection: () => undefined,
       rerun: () => undefined,
     });

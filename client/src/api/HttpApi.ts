@@ -60,6 +60,8 @@ import {
   type RangeRequest,
   type SaveResult,
   type Session,
+  type PatternsRequest,
+  type PatternsResult,
   type VolumeRequest,
   type VariableValues,
   type VariableValuesRequest,
@@ -946,6 +948,15 @@ export class HttpApi implements Api {
     );
     if (data === undefined) throw queryError(response.status, error, decodeLogqlPlanned);
     return decoded(decodeVolume, data);
+  }
+
+  /** POST …/query/logql/patterns (T26-041). */
+  queryPatterns(
+    _tenant: string,
+    _req: PatternsRequest,
+    _signal?: AbortSignal,
+  ): Promise<PatternsResult> {
+    return Promise.reject(new ApiError('badResponse', 'not built'));
   }
 
   async promLabels(

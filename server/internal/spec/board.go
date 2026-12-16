@@ -276,6 +276,9 @@ type Options struct {
 	Prettify *bool `json:"prettify,omitempty"`
 	// Logs (v17, the log-dedupe version, #372): off (default), exact, numbers or signature.
 	Dedupe *string `json:"dedupe,omitempty"`
+	// Logs (v33, the log-patterns version, #376): the patterns baseline, prev, 1d or 7d (default);
+	// the view is Mode (lines, the default, or patterns).
+	PatternBaseline *string `json:"patternBaseline,omitempty"`
 	// State timeline (v18, the state-timeline version, #170; T21 §5): value mappings (at most 32,
 	// first match wins), when to draw value texts (auto, always or never), the bar's share of a row
 	// (0.5 to 1) and rows per page (a whole number 1 to 100).

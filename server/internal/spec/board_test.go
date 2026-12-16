@@ -201,9 +201,9 @@ func TestUpcasterAcceptsV1Unchanged(t *testing.T) {
 			}
 			// Versions 24 to 26 (#408, the table-instant fix, #430), 27, the colour-by version
 			// (#484), 28, the rank version (#543), 29, the instant-kinds version (#551), 30, the
-			// grouped-bars version (#434), 31, the field-config version (#421), and 32, the tooltip
-			// version (#583): the identity again.
-			for _, v := range []int64{24, 25, 26, 27, 28, 29, 30, 31, 32} {
+			// grouped-bars version (#434), 31, the field-config version (#421), 32, the tooltip
+			// version (#583), and 33, the log-patterns version (#376): the identity again.
+			for _, v := range []int64{24, 25, 26, 27, 28, 29, 30, 31, 32, 33} {
 				bv, err := DecodeBoard(raw, v)
 				if err != nil {
 					t.Fatalf("DecodeBoard(raw, %d): %v", v, err)
@@ -212,8 +212,8 @@ func TestUpcasterAcceptsV1Unchanged(t *testing.T) {
 					t.Errorf("DecodeBoard(raw, %d) = %s, want %s", v, got, want)
 				}
 			}
-			if _, err := DecodeBoard(raw, 33); !errors.Is(err, ErrSchemaTooNew) {
-				t.Errorf("DecodeBoard(raw, 33) = %v, want ErrSchemaTooNew", err)
+			if _, err := DecodeBoard(raw, 34); !errors.Is(err, ErrSchemaTooNew) {
+				t.Errorf("DecodeBoard(raw, 34) = %v, want ErrSchemaTooNew", err)
 			}
 			if _, err := DecodeBoard(raw, 0); !errors.Is(err, ErrSchemaVersion) {
 				t.Errorf("DecodeBoard(raw, 0) = %v, want ErrSchemaVersion", err)
@@ -260,8 +260,8 @@ func TestDecodeBoardUpTo(t *testing.T) {
 	if got, want := canon(t, b), canon(t, raw); !bytes.Equal(got, want) {
 		t.Errorf("DecodeBoardUpTo(raw, 2, 2) = %s, want %s", got, want)
 	}
-	if BoardSchemaVersion != 32 {
-		t.Errorf("BoardSchemaVersion = %d, want 32", BoardSchemaVersion)
+	if BoardSchemaVersion != 33 {
+		t.Errorf("BoardSchemaVersion = %d, want 33", BoardSchemaVersion)
 	}
 }
 
@@ -1794,5 +1794,63 @@ func TestV27ColourByFixture(t *testing.T) {
 	}
 	if _, err := DecodeBoardUpTo(raw, 27, 26); !errors.Is(err, ErrSchemaTooNew) {
 		t.Errorf("DecodeBoardUpTo(v27, 27, 26) = %v, want ErrSchemaTooNew", err)
+	}
+}
+
+// v33CanonicalSHA256 is the SHA-256 of v33-log-patterns.json's canonical form; boards/spec.test.ts
+// holds the same value, so the two canonical forms are byte-equal.
+const v33CanonicalSHA256 = "5ab4dafbb108e1d77965b92dd420b0fbfd951252017e0da0c35ba0c44617ed56"
+
+// unit:board-spec-log-patterns (#376; T26 §5.3, T26-051, T11-016): board spec v33, the
+// log-patterns version. The fixture holds a Logs panel in Patterns with the 1 day baseline and one
+// with the previous window; its first panel has the newest keys, for itest:board-spec-old-binary.
+// It is valid and readable by this version only, round-trips canonically, and v32 upcasts
+// unchanged.
+func TestV33LogPatterns(t *testing.T) {
+	if BoardSchemaVersion != 33 {
+		t.Errorf("BoardSchemaVersion = %d, want 33", BoardSchemaVersion)
+	}
+	raw := fixture(t, "v33-log-patterns.json")
+	b, err := ParseNewBoard(raw)
+	if err != nil {
+		t.Fatalf("ParseNewBoard: %v", err)
+	}
+	c := canon(t, b)
+	if want := canon(t, raw); !bytes.Equal(c, want) {
+		t.Errorf("Canonical(board) = %s\nwant Canonical(raw) = %s", c, want)
+	}
+	h := ContentHash(c)
+	if got := hex.EncodeToString(h[:]); got != v33CanonicalSHA256 {
+		t.Errorf("ContentHash = %s, want %s", got, v33CanonicalSHA256)
+	}
+	str := func(p *string) string {
+		if p == nil {
+			return "-"
+		}
+		return *p
+	}
+	for i, w := range [][2]string{{"patterns", "1d"}, {"-", "prev"}} {
+		o := b.Panels[i].Vis.Options
+		if o == nil {
+			t.Fatalf("panel %d has no options", i)
+		}
+		if got := [2]string{str(o.Mode), str(o.PatternBaseline)}; got != w {
+			t.Errorf("panel %d mode, patternBaseline = %v, want %v", i, got, w)
+		}
+	}
+	v32 := fixture(t, "v32-tooltip.json")
+	up, err := DecodeBoardUpTo(v32, 32, 33)
+	if err != nil {
+		t.Fatalf("DecodeBoardUpTo(v32-tooltip, 32, 33): %v", err)
+	}
+	parsed32, err := ParseBoard(v32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := canon(t, up), canon(t, parsed32); !bytes.Equal(got, want) {
+		t.Errorf("DecodeBoardUpTo(v32-tooltip, 32, 33) = %s, want %s", got, want)
+	}
+	if _, err := DecodeBoardUpTo(raw, 33, 32); !errors.Is(err, ErrSchemaTooNew) {
+		t.Errorf("DecodeBoardUpTo(v33, 33, 32) = %v, want ErrSchemaTooNew", err)
 	}
 }

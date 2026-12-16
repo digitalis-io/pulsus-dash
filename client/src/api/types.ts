@@ -6,6 +6,7 @@
 import type { components } from './gen/schema';
 import type { TimeWindow } from '../engine/api';
 import type {
+  Completeness,
   LogqlPlannedQuery,
   PlannedQuery,
   RangeResult,
@@ -109,6 +110,61 @@ export interface VolumeRequest {
   /** The label filters (#193); omitted or [] = none. */
   filters?: readonly LabelFilter[];
 }
+
+/** A log patterns baseline (T26-042): the previous window, or the window 1 or 7 days earlier. */
+export type PatternBaseline = 'prev' | '1d' | '7d';
+/** A pattern's status against the baseline (T26-042, T26-047). */
+export type PatternStatus = 'new' | 'seen' | 'unverified';
+
+/** A log patterns request (T26 §5.5, #376). */
+export interface PatternsRequest {
+  query: string;
+  fromMs: number;
+  toMs: number;
+  baseline: PatternBaseline;
+  /** 1…200, each ≤ 512 bytes: the loaded source's statuses (#377). */
+  templates?: readonly string[];
+  timeoutMs?: number;
+  vars?: Readonly<Record<string, VarValue>>;
+  /** The label filters (#193); omitted or [] = none. */
+  filters?: readonly LabelFilter[];
+}
+
+/** What the route's baseline diff covered (`completeness.pattern_coverage`, T26-042). */
+export interface PatternCoverage {
+  listCap: number;
+  verifyCap: number;
+  candidates: number;
+  verifiedNew: number;
+  verifiedSeen: number;
+  unverified: number;
+  saturated: boolean;
+}
+
+/** One pattern of the window: its template, total, 60 bins and status (T26-042). */
+export interface PatternRow {
+  template: string;
+  total: number;
+  bins: readonly number[];
+  status: PatternStatus;
+}
+
+interface PatternDiff {
+  planned: LogqlPlannedQuery;
+  baselineEmpty: boolean;
+  truncated: boolean;
+  completeness: Completeness;
+  /** `completeness.approximation`, or null. */
+  approximation: 'pattern_diff' | null;
+  /** `completeness.pattern_coverage`, or null. */
+  coverage: PatternCoverage | null;
+}
+
+/** A patterns answer (T26 §5.5): the server source, the statuses, or the loaded source's marker. */
+export type PatternsResult =
+  | ({ kind: 'patterns'; stepMs: number; patterns: readonly PatternRow[] } & PatternDiff)
+  | ({ kind: 'statuses'; statuses: readonly PatternStatus[] } & PatternDiff)
+  | { kind: 'pipeline'; planned: LogqlPlannedQuery };
 
 export interface InstantRequest {
   query: string;

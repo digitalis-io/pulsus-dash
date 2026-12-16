@@ -1921,7 +1921,7 @@ export interface components {
             /** @enum {string} */
             graphMode?: "sparkline" | "none";
             /** @enum {string} */
-            mode?: "markdown" | "code" | "starred" | "recent" | "search" | "tag" | "basic" | "gradient" | "lcd";
+            mode?: "markdown" | "code" | "starred" | "recent" | "search" | "tag" | "basic" | "gradient" | "lcd" | "lines" | "patterns";
             content?: string;
             /** @enum {string} */
             language?: "plaintext" | "json" | "yaml" | "sql" | "promql" | "logql" | "go" | "shell";
@@ -1956,6 +1956,8 @@ export interface components {
             prettify?: boolean;
             /** @enum {string} */
             dedupe?: "off" | "exact" | "numbers" | "signature";
+            /** @enum {string} */
+            patternBaseline?: "prev" | "1d" | "7d";
             mappings?: components["schemas"]["ValueMapping"][];
             /** @enum {string} */
             showValues?: "auto" | "always" | "never";

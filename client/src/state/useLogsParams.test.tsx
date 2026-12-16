@@ -49,6 +49,8 @@ describe('unit:use-logs-params', () => {
       minimap: true,
       prettify: false,
       dedupe: 'off',
+      mode: 'lines',
+      patternBaseline: '7d',
     });
 
     await act(async () => {
@@ -75,6 +77,8 @@ describe('unit:use-logs-params', () => {
       minimap: true,
       prettify: false,
       dedupe: 'off',
+      mode: 'lines',
+      patternBaseline: '7d',
     });
 
     await act(async () => {

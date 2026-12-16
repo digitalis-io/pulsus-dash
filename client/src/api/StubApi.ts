@@ -94,6 +94,8 @@ import {
   type RangeRequest,
   type SaveResult,
   type Session,
+  type PatternsRequest,
+  type PatternsResult,
   type VolumeRequest,
   type VariableValues,
   type VariableValuesRequest,
@@ -1069,6 +1071,21 @@ export class StubApi implements Api {
         };
       });
       return { ...g, series, completeness: EMPTY_COMPLETENESS, planned };
+    }, signal);
+  }
+
+  /** The log patterns of a window (T26-041; #376 §4.6). */
+  queryPatterns(
+    tenant: string,
+    _req: PatternsRequest,
+    signal?: AbortSignal,
+  ): Promise<PatternsResult> {
+    return settle(() => {
+      this.checkTenant(tenant);
+      return {
+        kind: 'pipeline' as const,
+        planned: { query: '', expanded: '', bytes: 0, stepMs: 0 },
+      };
     }, signal);
   }
 

@@ -7,7 +7,9 @@
  * rows between logfmt and plain rows, one of them open); #372 the page `log-dedupe` (runs of equal
  * lines folded under Exact, with their ×n badges); #729 the page `log-dedupe` filtered with
  * Context lines (`log-context`: hits with their accent bar, muted context rows and a 29 px gap row
- * with its hairline rule); later pages join this spec.
+ * with its hairline rule); #376 the page `log-patterns` (Show › Patterns on the patterns fixture:
+ * NEW badges, counts, sparklines, an unverified row, a long template and the summary line); later
+ * pages join this spec.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { waitReady } from './helpers.ts';
@@ -203,6 +205,38 @@ test.describe('golden:log-stream (log-context)', () => {
         () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
       );
       await expect(derived).toHaveScreenshot(`log-context-${theme}.png`, {
+        animations: 'disabled',
+      });
+    }
+  });
+});
+
+test.describe('golden:log-stream (log-patterns)', () => {
+  test.use({ viewport: { width: 1100, height: 560 } });
+
+  // #376 (T26-045 to T26-047, T26-049): the patterns list of `logPatternsFixture`: 8 rows, 2 NEW,
+  // 1 unverified (no badge), a 180-character template cut with an ellipsis, a late spike, and the
+  // summary ending "· 1 not checked".
+  test('golden:log-stream log-patterns', async ({ page }) => {
+    test.setTimeout(90_000);
+    await openBench(page, { page: 'log-patterns', total: 400, prefillTo: 400, latencyMs: 0 });
+    const root = page.locator('[data-log-stream]');
+    await expect(root.locator('[data-pattern-row]')).toHaveCount(8);
+    await expect(root.locator('[data-pattern-new]')).toHaveCount(2);
+    await expect(root.locator('[data-pattern-summary]')).toHaveText(/· 1 not checked$/);
+    await page.mouse.move(0, 0);
+    for (const theme of ['dark', 'light', 'forced'] as const) {
+      if (theme === 'forced') await page.emulateMedia({ forcedColors: 'active' });
+      else {
+        await page.emulateMedia({ forcedColors: 'none' });
+        await page.evaluate((t) => {
+          document.documentElement.dataset['theme'] = t;
+        }, theme);
+      }
+      await page.evaluate(
+        () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+      );
+      await expect(root).toHaveScreenshot(`log-patterns-${theme}.png`, {
         animations: 'disabled',
       });
     }

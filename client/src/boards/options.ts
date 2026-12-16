@@ -166,6 +166,7 @@ export const OPTION_TYPES: Readonly<
   minimap: 'bool',
   prettify: 'bool',
   dedupe: 'string',
+  patternBaseline: 'string',
   mappings: 'array',
   showValues: 'string',
   rowHeight: 'number',

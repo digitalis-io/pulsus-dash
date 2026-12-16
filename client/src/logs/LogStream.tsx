@@ -27,6 +27,8 @@ import {
   type MouseEvent as ReactMouseEvent,
   type Ref,
 } from 'react';
+import type { Api } from '../api/Api';
+import type { PatternBaseline } from '../api/types';
 import { LOG_LEVELS } from '../data/logFrame';
 import { t } from '../i18n/t';
 import { useSelection } from '../inspector/host';
@@ -55,6 +57,7 @@ import {
   tailSentinel,
 } from './logRow';
 import type { LogPager } from './logPager';
+import type { LogMode } from './patternMode';
 import { RowBody, rowArrowKey, treeExtraPx } from './LogTree';
 import { useScrollerInput } from './useScrollerInput';
 import { useShownList } from './useShownList';
@@ -131,6 +134,15 @@ export interface LogStreamProps {
   readonly dedupe?: DedupeMode;
   /** The Display menu's Dedupe section (T26-025); absent: no Dedupe section. */
   readonly onDedupeChange?: (m: DedupeMode) => void;
+  /** Show (T26-040): `lines` (default) or `patterns`. */
+  readonly mode?: LogMode;
+  /** The Show control; with `patternsApi`, else the stream is `lines` (T26-040). */
+  readonly onModeChange?: (m: LogMode) => void;
+  /** The patterns baseline (T26-051); default `7d`. */
+  readonly patternBaseline?: PatternBaseline;
+  readonly onPatternBaselineChange?: (b: PatternBaseline) => void;
+  /** The patterns route (T26-041); absent: no Show control. */
+  readonly patternsApi?: Pick<Api, 'queryPatterns'>;
   /** The Filter lines text and Context lines the list starts with (the log harness's golden page,
    *  #729); default none. Both stay the list's own state afterwards; Context needs text. */
   readonly initialFilter?: InitialFilter;

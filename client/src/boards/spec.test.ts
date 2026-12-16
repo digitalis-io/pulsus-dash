@@ -601,7 +601,7 @@ describe('unit:board-spec (TS)', () => {
 
   it('every option key has text', () => {
     const catalogue = new Set<string>(Object.values(messages));
-    expect(OPTION_ORDER).toHaveLength(81);
+    expect(OPTION_ORDER).toHaveLength(82);
     // The widget keys (T24 §5.1): content has a byte bound, seconds and date no rule; the geomap's
     // cluster and wheelZoom (T24 §5.15) none either.
     const keyOf: Partial<Record<string, string | null>> = {
@@ -2139,5 +2139,51 @@ describe('unit:board-spec-tooltip (TS)', () => {
         messageKey: 'board.json.unknownKey',
       }),
     ).toBe('This server does not support these style options yet');
+  });
+});
+
+// unit:board-spec-log-patterns (#376; T26 §5.3, T26-051, T11-016): board spec v33, the
+// log-patterns version.
+describe('unit:board-spec-log-patterns (TS)', () => {
+  it("the v33 fixture is valid, and its canonical form is the server's", () => {
+    const x = fixture('v33-log-patterns.json') as BoardSpec;
+    expect(checkBoardSpec(x)).toEqual([]);
+    const c = canonicalJson(x);
+    expect(JSON.parse(c)).toEqual(x);
+    // The Go suite (board_test.go v33CanonicalSHA256) holds the same hash: byte-equal forms.
+    expect(createHash('sha256').update(c, 'utf8').digest('hex')).toBe(
+      '5ab4dafbb108e1d77965b92dd420b0fbfd951252017e0da0c35ba0c44617ed56',
+    );
+    expect(x.panels[0]?.vis.options).toEqual({ mode: 'patterns', patternBaseline: '1d' });
+    expect(x.panels[1]?.vis.options).toEqual({ patternBaseline: 'prev' });
+  });
+
+  it('log patterns rows match the server, and their keys have en-GB text', () => {
+    const rows = cases.filter((c) => c.name.startsWith('logpatterns-'));
+    expect(rows.map((c) => c.name)).toEqual([
+      'logpatterns-mode',
+      'logpatterns-mode-markdown',
+      'logpatterns-baseline',
+      'logpatterns-baseline-type',
+      'logpatterns-baseline-line',
+    ]);
+    for (const c of rows) {
+      expect(checkBoardSpec(c.spec), c.name).toEqual(
+        c.fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
+      );
+      for (const f of c.fields) {
+        expect(messages, f.message_key).toHaveProperty(`field.${f.message_key}`);
+      }
+    }
+    expect(fieldMessage('board.options.patternBaseline.invalid')).toBe('Choose a listed baseline.');
+  });
+
+  it('the save text: an old server refuses mode and patternBaseline', () => {
+    const spec = fixture('v33-log-patterns.json') as BoardSpec;
+    for (const pointer of ['/panels/0/vis/options/mode', '/panels/1/vis/options/patternBaseline']) {
+      expect(saveFieldMessage(spec, { pointer, messageKey: 'board.json.unknownKey' })).toBe(
+        'This server does not support saved log display options yet',
+      );
+    }
   });
 });

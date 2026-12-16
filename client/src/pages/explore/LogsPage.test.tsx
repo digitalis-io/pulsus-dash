@@ -244,6 +244,26 @@ describe('unit:logs-page', () => {
     expect(s.volume).toHaveLength(1);
   });
 
+  // unit:log-patterns-view (#376 §3.7; T26-051, IA-022): a deep link opens Patterns with its
+  // baseline; Lines removes `view` and keeps the baseline.
+  it('LP24 Explore deep link: view=patterns&baseline=1d; Lines drops view', async () => {
+    const s = await opened('{app="a"}', {
+      url: logsUrl('{app="a"}', '&view=patterns&baseline=1d'),
+    });
+    await s.logs[0]?.resolve(page(rowsOf(3), null));
+    const show = await screen.findByRole('radiogroup', { name: 'Show' });
+    expect(within(show).getByRole('radio', { name: 'Patterns' })).toBeChecked();
+    expect(screen.getByRole('button', { name: /Baseline/ })).toHaveTextContent('1 day earlier');
+    fireEvent.click(within(show).getByRole('radio', { name: 'Lines' }));
+    await waitFor(() => {
+      expect(search(s.router).get('view')).toBeNull();
+    });
+    expect(search(s.router).get('baseline')).toBe('1d');
+    expect(s.router.state.historyAction).toBe('REPLACE');
+    await flush();
+    expect(s.logs).toHaveLength(1);
+  });
+
   it('LP10 Wrap lines replaces wrap and makes no request', async () => {
     const s = await opened('{app="a"}');
     await s.logs[0]?.resolve(page(rowsOf(3), null));

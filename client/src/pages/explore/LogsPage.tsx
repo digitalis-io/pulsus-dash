@@ -33,7 +33,9 @@ import { t } from '../../i18n/t';
 import { InspectorHost } from '../../inspector/host';
 import { cx } from '../../kit/cx';
 import { EmptyState } from '../../kit/EmptyState';
+import type { PatternBaseline } from '../../api/types';
 import type { DedupeMode } from '../../logs/dedupe';
+import type { LogMode } from '../../logs/patternMode';
 import { useLogPager, useLogPagerState } from '../../logs/useLogPager';
 import { ContextSummary } from '../../shell/ContextSummary';
 import { usePageTitle } from '../../shell/PageTitle';
@@ -63,7 +65,7 @@ export function LogsPage() {
   const { params, set } = useLogsParams();
   // The board's label filters, which the server applies to every selector (#193, T25-010).
   const exploreFilters = useExploreFilters();
-  const { q, dir, wrap, minimap, prettify, dedupe } = params;
+  const { q, dir, wrap, minimap, prettify, dedupe, mode, patternBaseline } = params;
 
   const modules = useLogqlModules();
   const [resultsRef, widthPx] = useElementWidth<HTMLDivElement>();
@@ -205,6 +207,18 @@ export function LogsPage() {
     },
     [set],
   );
+  const onModeChange = useCallback(
+    (m: LogMode) => {
+      set({ mode: m }, { replace: true });
+    },
+    [set],
+  );
+  const onPatternBaselineChange = useCallback(
+    (b: PatternBaseline) => {
+      set({ patternBaseline: b }, { replace: true });
+    },
+    [set],
+  );
 
   const lang = modules.lang;
   const runError = firstPageError(state);
@@ -304,6 +318,11 @@ export function LogsPage() {
                 onPrettifyChange={onPrettifyChange}
                 dedupe={dedupe}
                 onDedupeChange={onDedupeChange}
+                mode={mode}
+                onModeChange={onModeChange}
+                patternBaseline={patternBaseline}
+                onPatternBaselineChange={onPatternBaselineChange}
+                patternsApi={api}
                 onDirectionChange={onDirectionChange}
                 onRerun={onRerun}
                 onNarrow={onNarrow}

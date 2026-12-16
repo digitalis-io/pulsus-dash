@@ -11,9 +11,9 @@
  *   panel's (the window epoch, the refresh, the preview sharing it), whose function is
  *   `fetchLogFrame`: a kind probe and, for Bars, the volume in parallel.
  *
- * The order, wrap, minimap, prettify, dedupe and drift count are this hook's state, never saved and
- * not in the URL; all but drift start from the panel's saved display (#298, #370, #372) and follow
- * it when a save changes it. The
+ * The order, wrap, minimap, prettify, dedupe, Show, the patterns baseline and drift count are this
+ * hook's state, never saved and not in the URL; all but drift start from the panel's saved display
+ * (#298, #370, #372, #376) and follow it when a save changes it. The
  * language is loaded only for the diagnostics of an error. Main thread; no timers.
  */
 import { useQuery } from '@tanstack/react-query';
@@ -110,9 +110,9 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   const sent = useMemo(() => Object.fromEntries(sentPairs), [sentPairs]);
   const varsJson = useMemo(() => JSON.stringify(sentPairs), [sentPairs]);
 
-  // The stream path (§3.3): order, wrap, minimap, prettify and drift are this panel's own, not
-  // saved (Q1). All but drift start from the saved display (#298, #370, #372); a changed saved
-  // value resets them.
+  // The stream path (§3.3): order, wrap, minimap, prettify, dedupe, Show, the baseline and drift
+  // are this panel's own, not saved (Q1). All but drift start from the saved display (#298, #370,
+  // #372, #376); a changed saved value resets them.
   const display = logDisplay(panel.vis.options);
   const savedKey = [
     display.direction,
@@ -120,6 +120,8 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
     display.minimap,
     display.prettify,
     display.dedupe,
+    display.mode,
+    display.patternBaseline,
   ].join('|');
   const [seen, setSeen] = useState(savedKey);
   const [dir, setDir] = useState<'backward' | 'forward'>(display.direction);
@@ -127,6 +129,8 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
   const [minimap, setMinimap] = useState(display.minimap);
   const [prettify, setPrettify] = useState(display.prettify);
   const [dedupe, setDedupe] = useState(display.dedupe);
+  const [mode, setMode] = useState(display.mode);
+  const [patternBaseline, setPatternBaseline] = useState(display.patternBaseline);
   if (seen !== savedKey) {
     setSeen(savedKey);
     setDir(display.direction);
@@ -134,6 +138,8 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
     setMinimap(display.minimap);
     setPrettify(display.prettify);
     setDedupe(display.dedupe);
+    setMode(display.mode);
+    setPatternBaseline(display.patternBaseline);
   }
   const { rowLabels, level } = display;
   const [driftSeq, setDriftSeq] = useState(0);
@@ -291,11 +297,30 @@ export function useLogPanelRun(a: PanelRunInput, active: boolean): PanelRun {
             setPrettify,
             dedupe,
             setDedupe,
+            mode,
+            setMode,
+            patternBaseline,
+            setPatternBaseline,
+            patternsApi: api,
             setDirection: setDir,
             rerun,
           }
         : null,
-    [streamPath, pager, state, wrap, rowLabels, level, minimap, prettify, dedupe, rerun],
+    [
+      streamPath,
+      pager,
+      state,
+      wrap,
+      rowLabels,
+      level,
+      minimap,
+      prettify,
+      dedupe,
+      mode,
+      patternBaseline,
+      api,
+      rerun,
+    ],
   );
   const ready = blocked === null && (streamPath ? next !== null : runKey !== null);
   const fetching = !streamPath && query.isFetching;

@@ -9,7 +9,10 @@ import type { InspectOrigin } from '../../inspector/types';
 import { useChartInspect } from '../../inspector/useChartInspect';
 import { Card } from '../../kit/Card';
 import { cx } from '../../kit/cx';
+import type { Api } from '../../api/Api';
+import type { PatternBaseline } from '../../api/types';
 import type { DedupeMode } from '../../logs/dedupe';
+import type { LogMode } from '../../logs/patternMode';
 import { LogStream } from '../../logs/LogStream';
 import type { LogPager, LogPagerState } from '../../logs/logPager';
 import { CompletenessNotice } from './CompletenessNotice';
@@ -31,6 +34,14 @@ export interface LogsStreamCardProps {
   /** Dedupe (T26-025): `dedupe=` in the URL. */
   readonly dedupe: DedupeMode;
   readonly onDedupeChange: (m: DedupeMode) => void;
+  /** Show (T26-051): `view=patterns` in the URL. */
+  readonly mode: LogMode;
+  readonly onModeChange: (m: LogMode) => void;
+  /** The patterns baseline (T26-051): `baseline=` in the URL. */
+  readonly patternBaseline: PatternBaseline;
+  readonly onPatternBaselineChange: (b: PatternBaseline) => void;
+  /** The patterns route (T26-041). */
+  readonly patternsApi: Pick<Api, 'queryPatterns'>;
   readonly onDirectionChange: (d: 'backward' | 'forward') => void;
   readonly onRerun: () => void;
   readonly onNarrow: () => void;
@@ -68,6 +79,11 @@ export function LogsStreamCard(p: LogsStreamCardProps): JSX.Element {
             onPrettifyChange={p.onPrettifyChange}
             dedupe={p.dedupe}
             onDedupeChange={p.onDedupeChange}
+            mode={p.mode}
+            onModeChange={p.onModeChange}
+            patternBaseline={p.patternBaseline}
+            onPatternBaselineChange={p.onPatternBaselineChange}
+            patternsApi={p.patternsApi}
             onDirectionChange={p.onDirectionChange}
             onRerun={p.onRerun}
             {...(onInspect === undefined ? {} : { onInspect })}

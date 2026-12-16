@@ -12,6 +12,8 @@ describe('unit:log-display', () => {
       minimap: true,
       prettify: false,
       dedupe: 'off',
+      mode: 'lines',
+      patternBaseline: '7d',
     });
   });
 
@@ -19,6 +21,17 @@ describe('unit:log-display', () => {
     expect(logDisplay({ dedupe: 'numbers' }).dedupe).toBe('numbers');
     expect(logDisplay({ dedupe: 'off' }).dedupe).toBe('off');
     expect(logDisplay({}).dedupe).toBe('off');
+  });
+
+  it('the saved mode and patternBaseline (the log-patterns version, #376)', () => {
+    expect(logDisplay({})).toMatchObject({ mode: 'lines', patternBaseline: '7d' });
+    expect(logDisplay({ mode: 'patterns', patternBaseline: 'prev' })).toMatchObject({
+      mode: 'patterns',
+      patternBaseline: 'prev',
+    });
+    expect(logDisplay({ patternBaseline: '1d' }).patternBaseline).toBe('1d');
+    // A text widget's mode is not a Logs panel's view.
+    expect(logDisplay({ mode: 'markdown' }).mode).toBe('lines');
   });
 
   it('the saved minimap and prettify (the log-view version, #370)', () => {
@@ -43,6 +56,8 @@ describe('unit:log-display', () => {
       minimap: true,
       prettify: false,
       dedupe: 'off',
+      mode: 'lines',
+      patternBaseline: '7d',
     });
     expect(logDisplay({ order: 'newest' }).direction).toBe('backward');
   });

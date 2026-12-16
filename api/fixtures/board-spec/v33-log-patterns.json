@@ -1,0 +1,47 @@
+{
+  "title": "Log patterns",
+  "panels": [
+    {
+      "id": "p-1",
+      "title": "Patterns",
+      "grid": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "logql",
+        "text": "{app=\"checkout\"}"
+      },
+      "vis": {
+        "kind": "logs",
+        "options": {
+          "mode": "patterns",
+          "patternBaseline": "1d"
+        }
+      }
+    },
+    {
+      "id": "p-2",
+      "title": "Previous window",
+      "grid": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 8
+      },
+      "query": {
+        "lang": "logql",
+        "text": "{app=\"checkout\"}"
+      },
+      "vis": {
+        "kind": "logs",
+        "options": {
+          "patternBaseline": "prev"
+        }
+      }
+    }
+  ],
+  "sections": []
+}
