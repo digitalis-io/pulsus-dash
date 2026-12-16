@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.4-rc · 2026-12-16 |
+| **Version** | 1.5-rc · 2026-12-16 |
 | **Milestone** | M-UI2 |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/225, plans/226, plans/227, plans/228 (not tracked) |
@@ -344,7 +344,11 @@ over `motion.fast` (opacity only; none under reduced motion).
 kept per pager and baseline, so leaving and returning sends nothing. `kind: 'patterns'` is the
 **server source**: the list is its patterns. `kind: 'pipeline'` is the **loaded source**
 (T26-044). A rejection shows "Could not load patterns." with Retry in the list body; an abort is not
-an error. A new pager or unmount aborts the call.
+an error. The answers live with the pager (`LogPager.patterns`, at most one call per baseline): an
+unmount of the stream over the same pager (full screen opening or closing) keeps them and sends
+nothing; a new pager disposes the old one, which aborts its calls and ignores later answers. Until
+the loaded source lands (#377), a `pipeline` answer shows the interim note "Patterns are shown for
+a stream selector only, such as {app="checkout"}." in the list body.
 
 #### T26-042 — The patterns route
 **MUST** — `POST /api/dash/v1/query/logql/patterns` (`query.read`) prepares the text as the range
@@ -435,7 +439,12 @@ baseline 7 days earlier", then "· top 1,000 patterns" when `truncated` and, for
 With `baselineEmpty` it says "No lines in the baseline window; NEW is
 not shown". While statuses are pending, "Checking the baseline…"; when the status call fails,
 "Could not check the baseline." with Retry, and no badges. No patterns: "No patterns in this time
-range". The polite announcer (T08-018) says "142 patterns, 3 new" once the list is complete.
+range". The polite announcer (T08-018) says "142 patterns, 3 new" once the list is complete. While
+Patterns is shown, Explore's completeness notice and the board panel's header badge (PRF-031) read
+the shown answer's completeness (its `truncated` includes the 1 000 cap, its warnings "NEW not
+verified for n patterns") with the note "NEW compares templates with the baseline window; n not
+checked" when `approximation` is set; there is none while it loads, after a failure or for the
+loaded source's `pipeline`, and Lines shows the pager's again.
 
 #### T26-050 — Keyboard and screen readers
 **MUST** — The list is a named `region` ("Log patterns") and a tab stop holding a `list`; rows are
@@ -651,10 +660,14 @@ export type PatternStatus = 'new' | 'seen' | 'unverified';
 export type PatternsResult =
   | { kind: 'patterns'; planned: LogPlanned; stepMs: number; baselineEmpty: boolean; truncated: boolean;
       patterns: readonly { template: string; total: number; bins: readonly number[] /* 60 */;
-                           status: PatternStatus }[]; completeness: Completeness }
+                           status: PatternStatus }[]; completeness: Completeness;
+      approximation: 'pattern_diff' | null; coverage: PatternCoverage | null }
   | { kind: 'statuses'; planned: LogPlanned; baselineEmpty: boolean; truncated: boolean;
-      statuses: readonly PatternStatus[] /* request order */; completeness: Completeness }
+      statuses: readonly PatternStatus[] /* request order */; completeness: Completeness;
+      approximation: 'pattern_diff' | null; coverage: PatternCoverage | null }
   | { kind: 'pipeline'; planned: LogPlanned };
+// PatternCoverage: completeness.pattern_coverage camelCased (listCap, verifyCap, candidates,
+// verifiedNew, verifiedSeen, unverified, saturated); approximation: completeness.approximation.
 // Api gains: queryPatterns(tenant: string, req: PatternsRequest, signal?: AbortSignal): Promise<PatternsResult>;
 
 export function templateOf(line: string): string;          // T26-043
@@ -671,7 +684,8 @@ export function sortPatterns<T extends { template: string; total: number; status
   rows: readonly T[], sort: PatternSort): T[];
 export const SPARK_BINS = 60, PATTERN_MAX = 10_000, STATUS_BATCH = 200, NEW_VERIFY = 10;
 // LogStreamProps: mode?: LogMode (default 'lines'); onModeChange?; patternBaseline?: PatternBaseline
-// (default '7d'); onPatternBaselineChange?
+// (default '7d'); onPatternBaselineChange?; patternsApi?: Pick<Api, 'queryPatterns'> (Show needs
+// both onModeChange and patternsApi, else the stream is Lines)
 ```
 
 The wire is snake_case (`from`, `to`, `timeout_ms`, `step_ms`, `baseline_empty`); these camelCase
@@ -918,3 +932,4 @@ scrollbar when on.
 | 1.2-rc | 2026-11-29 | #225: part L3, log patterns with sparklines, counts and the NEW badge, the patterns route and the loaded source (T26-040 to T26-052) |
 | 1.3-rc | 2026-11-29 | #228: part L4, the list's own scroll position, wheel, touch, keys and scrollbar input, no slices, `DERIVED_ROWS` 10⁶ (T26-060 to T26-069) |
 | 1.4-rc | 2026-12-16 | #375: the patterns route as built: `unverified` status, `filters`, `planned` in every body, saturation, proof-only `new` (a white-space tolerant regex count over exactly `[lo, hi)`), at most 4 counts at a time, `approximation` and `pattern_coverage` (T26-042, T26-047 to T26-049, §5.5, §9) |
+| 1.5-rc | 2026-12-16 | #376: the patterns view as built: §5.5's `patterns` and `statuses` carry `approximation` and `coverage`, `LogStreamProps` adds `patternsApi` (Show needs it); T26-041 the answers live with the pager and a `pipeline` answer shows an interim note until #377; T26-049 in Patterns the notice and the badge read the patterns answer's completeness (PRF-031) |

@@ -147,6 +147,43 @@ The **Log lines** card lists the lines, **newest first** by default.
   says "These lines changed since they were loaded." with **Run again**, which starts the lines
   from the first page (the volume is left as it is).
 
+## Patterns
+
+**Show** at the start of the card's toolbar switches between **Lines** and **Patterns**. Patterns
+groups the lines of the time range by their shape: the parts that change from line to line (numbers,
+ids, durations) become `<_>`, so `timeout calling payments after 1500ms` and `… after 900ms` are
+one pattern, `timeout calling payments after <_>`. Each row shows:
+
+- **NEW** when the pattern does not occur in the baseline window (the same length of time just
+  before, or 1 or 7 days earlier). Screen readers hear "NEW, absent from the baseline".
+- the number of lines of the pattern in the time range;
+- a small chart of when they happened across the range (60 slots, each scaled to the row's own
+  busiest slot);
+- the pattern itself, with each `<_>` in grey; hover a long one to read it whole.
+
+In Patterns the toolbar shows **Baseline** (**Previous window**, **1 day earlier**, **7 days
+earlier**; 7 days earlier unless you choose another) and **Sort** (**Care**: NEW first, then the
+busiest; **Count**: the busiest first; **A–Z**). Filter lines, the order, Wrap lines and Display
+are hidden until you go back to Lines, which shows the lines where you left them without loading
+anything again. Sort always starts at Care.
+
+A line above the list sums it up, for example "142 patterns · 3 new · baseline 7 days earlier".
+It adds "· top 1,000 patterns" when there were more patterns than the list keeps, and "· 2 not
+checked" when some candidates could not be proved absent from the baseline (they show no NEW badge).
+"No lines in the baseline window; NEW is not shown" means there was nothing to compare with. Screen
+readers hear "142 patterns, 3 new" when the list arrives. Tab to the list and press **Enter** to
+reach the first row, then **↑** and **↓** to move through the rows.
+
+While Patterns is shown, the card's notice is the patterns' own: **Partial data** when the list hit
+its 1 000-pattern cap, **Warnings** such as "NEW not verified for 2 patterns", and a note that NEW
+compares templates with the baseline window. Going back to Lines shows the lines' notice again.
+When the patterns cannot be loaded, the card says "Could not load patterns." with **Retry**.
+
+Patterns are shown for a query that is only a stream selector, such as `{app="checkout"}`. For a
+query with a line filter, a parser or anything after the selector, the card says so; patterns of
+the loaded lines for those queries come later. Choosing Patterns again, or another baseline you have
+already seen, loads nothing again until the query or the time range changes.
+
 ## Inspect and select
 
 Click a log line (or select a bar in the volume, or a point of a metric query's chart) to open the
@@ -195,7 +232,8 @@ under **Warnings**; other notes under **Notes**.
   the editor) runs both again; the requests for the old range are cancelled.
 - The address keeps the query (`q`), `dir=forward` for **Oldest first**, `wrap=on` for **Wrap
   lines**, `minimap=off` when the minimap is hidden, `pretty=on` for **Prettify JSON**,
-  `dedupe=exact`, `numbers` or `signature` for **Dedupe** and the label filters (`f`), with the time
+  `dedupe=exact`, `numbers` or `signature` for **Dedupe**, `view=patterns` for **Patterns** and
+  `baseline=prev` or `1d` for its **Baseline**, and the label filters (`f`), with the time
   range. Reloading or sharing it shows the same view. The scroll position is
   not kept.
 
@@ -207,14 +245,17 @@ under **Warnings**; other notes under **Notes**.
 | 1 000 lines per page | The next page loads as you scroll |
 | 10⁶ lines held | Lines far from the view are let go and loaded again when you scroll back |
 | The minimap maps the loaded lines | Lines not loaded yet, or let go, are not on the strip; a jump that needs lines let go loads them again |
+| 1 000 patterns, 10 NEW checks | The list keeps the first 1 000 patterns; at most 10 NEW candidates are checked against the baseline, the rest are "not checked" and show no badge |
 
-Not built yet: live tail, patterns, detected fields, links from a line or a field to its trace,
+Not built yet: live tail, patterns for queries with a pipeline, filtering or excluding a pattern, detected fields, links from a line or a field to its trace,
 copying or filtering from a field, expanding a folded row, and context lines from the server
 around a line (context shows loaded lines only, counted in lines, not time).
 
 Requirements: [SRF-033](../../designs/product/04-surfaces.md#srf-033--log-volume-histogram),
 [SRF-036](../../designs/product/04-surfaces.md#srf-036--log-stream) (the stream and its
-minimap), [SRF-037](../../designs/product/04-surfaces.md#srf-037--line-expand-and-links) (the
+minimap), [SRF-034](../../designs/product/04-surfaces.md#srf-034--patterns-as-the-default-for-large-results)
+(patterns, in part), [VIZ-035](../../designs/product/05-visualisation-catalogue.md#viz-035--log-patterns-with-new-badge),
+[AUD-010](../../designs/product/01a-audiences-and-perspectives.md#aud-010--care-is-the-default-order), [SRF-037](../../designs/product/04-surfaces.md#srf-037--line-expand-and-links) (the
 fields tree; links later), [VIZ-034](../../designs/product/05-visualisation-catalogue.md#viz-034--log-stream),
 [VIZ-067](../../designs/product/05-visualisation-catalogue.md#viz-067--colour-is-never-the-only-channel),
 [PRF-020](../../designs/product/09-performance-contract.md#prf-020--10⁶-log-lines-scrollable),
@@ -224,5 +265,6 @@ fields tree; links later), [VIZ-034](../../designs/product/05-visualisation-cata
 design rules [T09](../../designs/technical/T09-query-editors.md) (query editors),
 [T26](../../designs/technical/T26-log-panel.md) part L1 (the minimap, T26-001 to T26-005; the fields tree, T26-006 to T26-008;
 Prettify JSON and the Display menu, T26-009 to T26-011), part L2 (dedupe, T26-020 to T26-022 and
-T26-024 to T26-027; context lines, T26-023) and
+T26-024 to T26-027; context lines, T26-023), part L3 (patterns, T26-040, T26-041, T26-045 to
+T26-051) and
 [ADR-0021](../../designs/adr/0021-query-planning-is-server-side.md) (the server plans the query).
