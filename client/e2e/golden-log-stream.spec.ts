@@ -162,8 +162,8 @@ test.describe('golden:log-stream (log-context)', () => {
   test.use({ viewport: { width: 1100, height: 560 } });
 
   // #729 (T26-023, T26-024): Filter lines `declined` with Context 2 on the dedupe page's 26-entry
-  // cycle: the hits 4–5 and 30–31 with two rows each side, runs 2–7 and 28–33, the second after a
-  // gap of 20 rows.
+  // cycle: the hits 4–5 and 30–31 with two rows each side, runs 2–7 and 28–33, after gaps of 2
+  // and 20 rows.
   test('golden:log-stream log-context', async ({ page }) => {
     test.setTimeout(90_000);
     await openBench(page, {
@@ -182,8 +182,10 @@ test.describe('golden:log-stream (log-context)', () => {
       .poll(() => ords('[data-log-row]').then((o) => o.slice(0, 12)))
       .toEqual([2, 3, 4, 5, 6, 7, 28, 29, 30, 31, 32, 33]);
     expect((await ords('[data-log-row][data-log-hit]')).slice(0, 4)).toEqual([4, 5, 30, 31]);
-    expect((await ords('[data-log-row][data-log-gap]')).slice(0, 1)).toEqual([28]);
+    // A gap before the first run too (rows 0–1), then 8–27 before the second.
+    expect((await ords('[data-log-row][data-log-gap]')).slice(0, 2)).toEqual([2, 28]);
     const row = (o: number) => derived.locator(`[data-log-row][data-ord="${String(o)}"]`);
+    await expect(row(2)).toContainText('2 lines skipped');
     await expect(row(28)).toContainText('20 lines skipped');
     expect(await row(28).evaluate((e) => e.getBoundingClientRect().height)).toBe(29);
     expect(await row(3).getAttribute('data-log-context')).toBe('');
