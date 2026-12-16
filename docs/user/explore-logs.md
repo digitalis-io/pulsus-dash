@@ -181,10 +181,32 @@ its 1 000-pattern cap, **Warnings** such as "NEW not verified for 2 patterns", a
 compares templates with the baseline window. Going back to Lines shows the lines' notice again.
 When the patterns cannot be loaded, the card says "Could not load patterns." with **Retry**.
 
-Patterns are shown for a query that is only a stream selector, such as `{app="checkout"}`. For a
-query with a line filter, a parser or anything after the selector, the card says so; patterns of
-the loaded lines for those queries come later. Choosing Patterns again, or another baseline you have
+For a query that is only a stream selector, such as `{app="checkout"}`, the patterns come from
+the server and cover the whole time range. Choosing Patterns again, or another baseline you have
 already seen, loads nothing again until the query or the time range changes.
+
+### Patterns for a query with a pipeline
+
+For a query with a line filter, a parser or anything else after the selector, such as
+`{app="checkout"} |= "payments"`, the patterns are made in the browser from the **loaded lines**:
+the lines the card holds (up to 10⁶), not the whole time range. The summary says so: "12 patterns
+· 1 new · baseline 7 days earlier · from 3,400 loaded lines". Loading more lines (scrolling in
+Lines) adds them; lines the card lets go are taken out again.
+
+- The list fills in as the lines are read, without holding up the page; screen readers hear the
+  count once the list and its NEW checks are done.
+- NEW is checked against the baseline on the server, a batch of up to 200 patterns at a time (the
+  busiest first), at most one batch every 2 seconds. Until a pattern's check comes back it shows
+  no badge, and the summary ends "· Checking the baseline…". A badge that arrives while you are
+  looking at its row fades in (with reduced motion it just appears); "· 2 not checked" counts
+  patterns the check could not prove absent.
+- If a check fails, a line under the summary says "Could not check the baseline." with
+  **Retry**, and no row shows NEW for that baseline until a check succeeds. Retry sends the batch
+  again (still at most one batch every 2 seconds); until it comes back the line says "Checking the
+  baseline…" and the badges stay hidden.
+- At most 10 000 patterns are listed. Lines of any later pattern are counted in the footer, for
+  example "1,234 lines in other patterns"; when listed patterns' lines are let go, those patterns
+  are taken off the list and the others take their places.
 
 ## Inspect and select
 
@@ -248,8 +270,9 @@ under **Warnings**; other notes under **Notes**.
 | 10⁶ lines held | Lines far from the view are let go and loaded again when you scroll back |
 | The minimap maps the loaded lines | Lines not loaded yet, or let go, are not on the strip; a jump that needs lines let go loads them again |
 | 1 000 patterns, 10 NEW checks | The list keeps the first 1 000 patterns; at most 10 NEW candidates are checked against the baseline, the rest are "not checked" and show no badge |
+| Patterns of loaded lines | A query with a pipeline lists the patterns of the loaded lines only (up to 10⁶), at most 10 000 of them (the rest are "lines in other patterns"); NEW checks go 200 patterns at a time, one batch every 2 seconds |
 
-Not built yet: live tail, patterns for queries with a pipeline, filtering or excluding a pattern, detected fields, links from a line or a field to its trace,
+Not built yet: live tail, patterns of a pipeline query over the whole time range, filtering or excluding a pattern, detected fields, links from a line or a field to its trace,
 copying or filtering from a field, expanding a folded row, and context lines from the server
 around a line (context shows loaded lines only, counted in lines, not time).
 
@@ -268,5 +291,5 @@ design rules [T09](../../designs/technical/T09-query-editors.md) (query editors)
 [T26](../../designs/technical/T26-log-panel.md) part L1 (the minimap, T26-001 to T26-005; the fields tree, T26-006 to T26-008;
 Prettify JSON and the Display menu, T26-009 to T26-011), part L2 (dedupe, T26-020 to T26-022 and
 T26-024 to T26-027; context lines, T26-023), part L3 (patterns, T26-040, T26-041, T26-045 to
-T26-051) and
+T26-051; patterns of loaded lines, T26-043, T26-044, T26-052) and
 [ADR-0021](../../designs/adr/0021-query-planning-is-server-side.md) (the server plans the query).

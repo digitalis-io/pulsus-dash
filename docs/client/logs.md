@@ -4,7 +4,7 @@ The client side of a LogQL log query's lines (issue #66 Part B): `src/logs/` hol
 log buffer, the cursor pager over `Api.queryLogs`, the virtualised list `LogStream` with its
 severity gutter, wrap and order controls, the Filter lines field (#288), the minimap of error
 density with Previous error and Next error and the Display menu (#368, T26 part L1), the line tree
-(#369), Prettify JSON (#370), dedupe (#372), context lines (#373), the patterns view (#376), and the hooks a page mounts it with. Explore › Logs
+(#369), Prettify JSON (#370), dedupe (#372), context lines (#373), the patterns view (#376) and its patterns of loaded lines (#377), and the hooks a page mounts it with. Explore › Logs
 (#66 Part C, [Explore: the Logs page](explore.md#logs-page)) mounts it in its **Log lines** card;
 the dev-only harness `/t/:tenant/dev/log-stream` drives it for the gates.
 
@@ -309,11 +309,12 @@ board Logs panels and Explore › Logs alike, in the unfiltered and the filtered
 
 **Show › Patterns** groups the run's lines by template (T26-040 to T26-051): one row per
 template with its count, a 60-bin sparkline over the window and the **NEW** badge for a template
-absent from the baseline window. In #376 only the **server source** is built: a query that is one
-stream selector and nothing else (`{app="checkout"}`) asks the BFF's patterns route
-([PulsusDB client: the patterns route](../server/pulsusdb.md#the-patterns-route-t26-042)); any other query (a line filter, a parser, a
-metric) answers `kind: 'pipeline'` and the list shows the interim note "Patterns are shown for a
-stream selector only, such as {app="checkout"}." until the loaded source lands (#377).
+absent from the baseline window. A query that is one stream selector and nothing else
+(`{app="checkout"}`) is the **server source**: the BFF's patterns route
+([PulsusDB client: the patterns route](../server/pulsusdb.md#the-patterns-route-t26-042)) answers its
+patterns. Any other query (a line filter, a parser) answers `kind: 'pipeline'`, which starts the
+[loaded source](#patterns-of-loaded-lines-377): the templates of the held lines, made in the
+browser. The browser never reads the query to choose (ADR-0021): the route's answer decides.
 
 | Part | Behaviour |
 |---|---|
@@ -328,6 +329,28 @@ stream selector only, such as {app="checkout"}." until the loaded source lands (
 | States | Loading: "Loading patterns…" and an empty list with `aria-busy`; a rejection: "Could not load patterns." and **Retry**; an abort is not an error |
 | Keys | The list is a region "Log patterns", a tab stop, holding a `list`; rows are `listitem`s with `tabIndex=-1`, `aria-posinset`, `aria-setsize` and the name "NEW, absent from the baseline. 1,832 lines. ‹template›". Enter on the region focuses the first visible row; ↑ and ↓ move by one row. The row last focused is the list's active pattern, a roving tab stop: after a sort or a new answer it is the one row with tabindex 0 (the first row when its pattern is gone) and is scrolled into view, while focus stays on the select that changed it, so Tab back into the list lands on it; the region is the tab stop until a row is active, or while the active row is outside the viewport (an overscan row may be mounted off-screen, so its laid-out box is read against the scroll offset) |
 | Notice and badge | While Patterns is shown, Explore's notice (`LogsStreamCard`) and the board panel's header badge (`PanelFrame`) read `patternsCompleteness(entry)`: the answer's completeness (its `truncated` includes the 1 000 cap, its warnings "NEW not verified for n patterns") with the note "NEW compares templates with the baseline window; n not checked" when the diff ran. While the answer loads, after an error and for the `pipeline` answer there is no notice and no badge; Lines shows the pager's again |
+
+### Patterns of loaded lines (#377)
+
+A `pipeline` answer shows `PatternList`'s loaded body (T26-041, T26-043, T26-044, T26-047,
+T26-049, T26-052). Everything below is in the lazy `PatternList` chunk (`logs/templates.ts`,
+`logs/patternIndex.ts`, `logs/loadedPatterns.ts`); the main chunk only gains
+`LogBuffer.heldPage`, `PatternCache.loaded` and `patternsRequest`.
+
+| Part | Behaviour |
+|---|---|
+| Templates | `templateOf(line)` and `fragmentOf(template)` (`logs/templates.ts`) are byte for byte the server's `TemplateOf` and `FragmentOf` (`server/internal/pulsusdb/logs/templates.go`): the first 1 024 UTF-8 bytes cut at a code point, at most 64 tokens split on ASCII white space, the wrapper runs `( [ { < " '` and `) ] } > " ' , ; : .` kept, `key=value` and `key:value` keep the key, a core or value with an ASCII digit or over 64 bytes becomes `<_>`, the result cut at 512 bytes. One pass over UTF-16 code units counting UTF-8 bytes (a lone surrogate counts 3, as U+FFFD; `cutBytes`); no regex and no `TextEncoder`. Both sides read `wire/fixtures/json/log-templates.json`. `unit:log-templates` reports the mean time per 200-byte line (T26 §7: at most 2 µs on machine (b)) |
+| Ownership | `LoadedPatterns` is made once per pager, the first time Patterns shows that pager's `pipeline` answer: `useLoadedPatterns` calls `pager.patterns.loaded(make)`, which keeps it until the pager's `dispose()` (a new run) disposes it (`peekLoaded()` reads it without making it). Lines, another baseline and a remount over the same pager keep it |
+| Index | `PatternIndex` keeps, per held page k, `{fingerprint, count, codes: Uint32Array(count), scanned, otherRows}`: each row's code is `id × 64 + bin`, 4 bytes a row (`heldBytes`), so an evicted page is subtracted without its lines and a re-fetched page (same fingerprint) is added again. `LogBuffer.heldPage(i)` (with `heldPageCount`) hands over the held page object itself, no copy. `prune(buffer)` subtracts every recorded page that is no longer held at its index with its fingerprint and count; `LoadedPatterns` calls it on every pager change, so evicted pages are dropped while Lines is shown |
+| Slots and Other | At most `PATTERN_MAX` 10 000 templates; a slot's `total` is the count of its held rows. At 0 the slot is freed: its key and bins dropped, the template reported by `takeFreed()` (its statuses are then forgotten, and it is checked again if it comes back), the id pushed on a free list and reused last in, first out. A row whose template finds no slot is **Other** (`id = 10 000`), counted in `other` and the footer "1,234 lines in other patterns". After a slot is freed, the held pages with Other rows are rescanned in page order before new rows, so Other templates take the freed slots |
+| Bins | `binOf(tsNs, window)` = ⌊(ms − from) × 60 / (to − from)⌋ clamped to 0…59 over the pager's window; each slot has a live `Uint32Array(60)`, the row's sparkline (`sparkPath` takes any `ArrayLike<number>`, the `Spark` memo keys on the bins and the index version) |
+| Slices | `useLoadedPatterns` steps the index as dedupe does (T26-022): in the layout effect, then `setTimeout(0)` tasks of at most `SLICE_MS` 4 ms and `STEP_ROWS` 4 096 rows, publishing at most every `PUBLISH_MS` 100 ms (the first slice and the end at once), again on every pager change. Rescanned rows count against the slice. Scans run only while Patterns is shown; returning resumes from the records |
+| Status calls | One clock per pager (T26-044): a call is sent for the shown baseline when the scan is complete, no status call of the pager is in flight (any baseline) and the last send was at least `STATUS_GAP_MS` 2 000 ms ago (else one timer for the rest); the batch is the first `STATUS_BATCH` 200 templates without a status in Care order (no status yet, so by count). The body is the server source's (`patternsRequest(pager.input, baseline, templates)`: query, window, vars, filters, timeout) plus `templates`, bounded by `withTimeout`. A `statuses` answer of the batch's length records each template's status (one freed since the send is dropped); `baselineEmpty` makes every present and later template `seen` and ends the calls. Another baseline chosen while a call flies waits for it; the answer is kept under its own baseline |
+| Failure | Another `kind`, another length, or a rejection is that baseline's `error`: the strip `[data-pattern-status]` (`role="alert"`, 24 px, `font.size.xs`) says "Could not check the baseline." with **Retry**, no row shows NEW for that baseline, and the batch is not recorded. The baseline is `failed` (`BaselineStatuses.failed`, apart from the scheduler's phase) until an answer is accepted: Retry clears the error and sends the batch again under the 2 s rule, and while it waits for its gap or is in flight the strip says "Checking the baseline…" (`role="status"`) and the badges stay hidden; a retry that fails again brings the error back. When no held template is left without a status (the failed batch's lines were evicted), Retry settles at once with no request: every status left came from an accepted answer, so the badges show again. An abort (the pager's dispose) changes nothing |
+| Summary | "7 patterns · 1 new · baseline 7 days earlier · from 14 loaded lines", then "· n not checked" (`unverified` statuses) and "· Checking the baseline…" last while templates have no status (also while scanning). No rows once scanned: "No patterns in this time range"; an empty baseline: its own sentence. No "top 1,000 patterns": the list is not the route's. The list is `aria-busy` while it scans; the announcer says "7 patterns, 1 new" once per settle (scan done, nothing pending) |
+| Late fade | Per row, `sawPending` (a ref set in a layout effect after a render without a status for the shown baseline, cleared after the render in which the status arrives and by another baseline). A `Badge` reads it once at mount (`useState`) and keeps `data-late` for its life, so a re-sort (Care moves a NEW row to the top) never cuts the fade; a row mounted with its status known, or a badge back after Retry, never fades. `.badge[data-late]` fades in over `motion.fast` (opacity) under `data-motion='full'` only |
+| Notice and badge | None for the loaded source (T26-049): `patternsCompleteness` stays null for `pipeline` |
+| Memory | 4 bytes per held row plus at most 10 000 × (60 × 4 bytes + the template); the index holds no line text |
 
 ### Tokens
 
@@ -351,6 +374,10 @@ is passed by both (`unit:log-synth`, `TestPagingFixture`). A test sets
 `filter`, `context`) before the page loads; `page: 'log-patterns'` (#376) starts in Show ›
 Patterns over `src/dev/logPatternsFixture.ts` (8 patterns: 2 NEW, 1 unverified, a 180-character
 template, a late spike; "· 1 not checked"), answered by a harness `queryPatterns` for any baseline;
+`page: 'log-patterns-loaded'` (#377) starts in Lines over `loadedLine(i)` (`op‹word› handled request
+‹i› in ‹i mod 97›ms`, 240 templates), and its `queryPatterns` answers `pipeline` without
+`templates`, else the statuses (NEW for the words 200–239), pushing each call's `performance.now()`
+and size to `window.__patternStatusCalls`;
 `page: 'log-json'` (#369) generates JSON, logfmt and plain lines in turn
 (`src/dev/logJsonLines.ts`) in place of the padded synth lines; `page: 'log-dedupe'` (#372) runs of
 equal lines of several levels (`src/dev/logDedupeLines.ts`, a 26-entry cycle); `repeat: n` (#372)
@@ -429,7 +456,30 @@ page sets `data-prefilled="true"` and exposes `window.__logStreamBench` (`scroll
   `7d`; the timeout template is NEW with "1,832 lines" and its sparkline sits at the base for bins
   0–21; GET and user show no badge; Lines and back sends nothing; Baseline › Previous window sends a
   second body and the timeout template stays NEW; a board saved with `mode: patterns` and
-  `patternBaseline: prev` opens in Patterns and asks for `prev` first.
+  `patternBaseline: prev` opens in Patterns and asks for `prev` first. From #377, `pipeline`: a board
+  panel of `{app="checkout"} |= "payments"` (`logs-checkout-pipeline-range`, two timeout lines)
+  sends the plain body, then the body with `templates: ['timeout calling payments after <_>']`
+  (answered by `logs-patterns-baseline-7d` and `logs-patterns-count-pipeline`); that row is NEW and
+  the summary is "1 pattern · 1 new · baseline 7 days earlier · from 2 loaded lines". And
+  `loaded 10⁶` (no BFF): the harness page `log-patterns-loaded` with 10⁶ held lines; Show ›
+  Patterns from the keyboard scans with the longest frame gap under 250 ms (recorded with the scan
+  time), the summary reads "240 patterns · 40 new · baseline 7 days earlier · from 1,000,000 loaded
+  lines", the status calls are `[200, 40]` at least 2 s apart, and scrolling the region shows NEW
+  on rows 1 and 40 and none on 41 and 240.
+- `unit:log-templates` (`logs/templates.test.ts`; the Go half is `templates_test.go`): the shared
+  fixture's 21 cases and fragments, the Go caps (64 tokens; a 512-byte cut inside a code point
+  keeps 511 bytes), `cutBytes`, and the mean time per 200-byte line (reported).
+- `unit:log-pattern-index` (`logs/patternIndex.test.ts`): fixture P's seven lines in two pages:
+  totals and bins, the bin clamp, an appended page scanned once, eviction and re-fetch (by `step`
+  and by `prune`), `PATTERN_MAX` 3 and Other, slot reuse with the Other rescan and `takeFreed`, and
+  the slices.
+- `unit:log-patterns-view` also covers (#377) `LoadedPatterns` (`logs/loadedPatterns.test.ts`, fake
+  timers: the batch order, the scan settling first, one call in flight, a baseline switch, statuses
+  and an empty baseline, the three failures and Retry, new pages, a freed template asked again,
+  dispose), `loadedSummaryText` and `otherText`, and in `LogStream.patterns.test.tsx` the source
+  built when shown, the loaded rows and their first body, the late badge across a re-sort and a
+  baseline, a badge mounted with its status, the failed check and Retry, the Other footer and the
+  announcement.
 - `e2e:log-context` (`e2e/log-context.spec.ts`, Chromium): a board Logs panel over the fake's 40
   lines (`e2e/transcripts/logs-context-1h.json`, `{app="context"}`, hits at ordinals 3, 20, 25 and
   37). The Context items are disabled until the filter has text; Filter lines `timeout` with
@@ -471,11 +521,15 @@ page sets `data-prefilled="true"` and exposes `window.__logStreamBench` (`scroll
 - Dedupe folds consecutive rows of the held lines only: equal lines with other lines between them
   stay apart, a folded group cannot be expanded (turn dedupe off to see its rows), and at most
   100 000 shown rows are listed.
-- Patterns (#376) are the server source's only: a query with anything after its stream selector
-  shows the interim note until #377 adds the loaded source. The list is the route's (at most
-  1 000 templates, at most 10 NEW candidates proved by a count; the rest are "not checked"), keyed
-  by template alone; a row has no filter or exclude action yet and the baseline is one of three
-  fixed windows. Sort is not saved and not in the URL.
+- Patterns of the server source are the route's list (at most 1 000 templates, at most 10 NEW
+  candidates proved by a count; the rest are "not checked"), keyed by template alone; a row has no
+  filter or exclude action yet and the baseline is one of three fixed windows. Sort is not saved
+  and not in the URL.
+- Patterns of a query with a pipeline (#377) are the held lines' only (at most 10⁶), not the whole
+  time range, with at most 10 000 templates (the rest count in Other); a browser template that
+  differs from the server's reads as absent and is then checked or "not checked". Status calls go
+  at most one per 2 s per pager, 200 templates each, so 10 000 templates take at least 100 s to
+  check.
 - Context lines are the held lines around a match only: context is counted in rows, not time, and
   is not fetched from the server around a row of the same stream; a hit near an evicted page shows
   only the held rows around it. At most 100 000 shown rows are listed.
@@ -504,7 +558,8 @@ the minimap item, T26-011: the minimap, Previous and Next error, the Display men
 T26-008: the line tree; T26-009 to T26-011: Prettify JSON and the saved options), part L2
 (T26-020 to T26-022, T26-024 to T26-027: the shown list, dedupe and its saved option; T26-020,
 T26-023, T26-024, T26-026: context lines), part L3 (T26-040, T26-041, T26-045 to T26-051: the
-patterns view, its source and its saved options), [04 Surfaces](../../designs/product/04-surfaces.md) (SRF-034 staged, SRF-036, SRF-037),
+patterns view, its source and its saved options; T26-043, T26-044, T26-047, T26-049, T26-052: the
+patterns of loaded lines), [04 Surfaces](../../designs/product/04-surfaces.md) (SRF-034 staged, SRF-036, SRF-037),
 [01a Audiences](../../designs/product/01a-audiences-and-perspectives.md) (AUD-010),
 [02 Information architecture](../../designs/product/02-information-architecture.md) (IA-022),
 [08 Visual language](../../designs/product/08-visual-language.md) (VL-016).

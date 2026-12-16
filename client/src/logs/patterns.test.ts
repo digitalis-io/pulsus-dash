@@ -2,7 +2,14 @@
 // path (T26-046), the summary line (T26-049) and a row's text (T26-050).
 import { describe, expect, it } from 'vitest';
 import { patternsR, R_ROWS } from '../test/patternsFixture';
-import { rowText, sortPatterns, sparkPath, summaryText } from './patterns';
+import {
+  loadedSummaryText,
+  otherText,
+  rowText,
+  sortPatterns,
+  sparkPath,
+  summaryText,
+} from './patterns';
 
 describe('unit:log-patterns-view (patterns.ts)', () => {
   it('sortPatterns: Care, Count and A–Z; Care sorts unverified as seen', () => {
@@ -57,5 +64,42 @@ describe('unit:log-patterns-view (patterns.ts)', () => {
       'NEW, absent from the baseline. 1,832 lines. timeout calling payments after <_>',
     );
     expect(rowText(get)).toBe('900 lines. GET <_> <_> <_>');
+  });
+
+  it('loadedSummaryText: from n loaded lines, n not checked, Checking the baseline… last (#377)', () => {
+    const v = {
+      n: 7,
+      k: 1,
+      lines: 14,
+      unverified: 0,
+      baselineEmpty: false,
+      checking: false,
+      scanning: false,
+    };
+    const base = '7 patterns · 1 new · baseline 7 days earlier · from 14 loaded lines';
+    expect(loadedSummaryText(v, '7d')).toBe(base);
+    expect(loadedSummaryText({ ...v, checking: true }, '7d')).toBe(
+      `${base} · Checking the baseline…`,
+    );
+    expect(loadedSummaryText({ ...v, unverified: 2, checking: true }, '7d')).toBe(
+      `${base} · 2 not checked · Checking the baseline…`,
+    );
+    expect(loadedSummaryText({ ...v, n: 1, lines: 1 }, 'prev')).toBe(
+      '1 pattern · 1 new · baseline the previous window · from 1 loaded line',
+    );
+    expect(loadedSummaryText({ ...v, n: 0, k: 0, lines: 0 }, '7d')).toBe(
+      'No patterns in this time range',
+    );
+    expect(loadedSummaryText({ ...v, baselineEmpty: true }, '7d')).toBe(
+      'No lines in the baseline window; NEW is not shown',
+    );
+    expect(loadedSummaryText({ ...v, lines: 1_000_000 }, '1d')).toBe(
+      '7 patterns · 1 new · baseline 1 day earlier · from 1,000,000 loaded lines',
+    );
+  });
+
+  it('otherText: lines in other patterns (#377)', () => {
+    expect(otherText(1)).toBe('1 line in other patterns');
+    expect(otherText(1234)).toBe('1,234 lines in other patterns');
   });
 });

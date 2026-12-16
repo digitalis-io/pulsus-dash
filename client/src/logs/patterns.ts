@@ -1,9 +1,9 @@
 /**
- * The patterns view's pure parts (T26-045 to T26-050), in the lazy `PatternList` chunk: the sort
- * orders (Care, Count, A–Z), the sparkline path of a row's bins, the summary line above the list
- * and the sentence a row reads as.
+ * The patterns view's pure parts (T26-044 to T26-050), in the lazy `PatternList` chunk: the sort
+ * orders (Care, Count, A–Z), the sparkline path of a row's bins, the summary lines above the list
+ * (the server source's and the loaded source's), the Other footer and the sentence a row reads as.
  */
-import type { PatternBaseline, PatternRow, PatternStatus, PatternsResult } from '../api/types';
+import type { PatternBaseline, PatternStatus, PatternsResult } from '../api/types';
 import { t, type MessageId } from '../i18n/t';
 import type { PatternSort } from './patternMode';
 
@@ -46,9 +46,12 @@ const coord = (v: number): string => String(Math.round(v * 10) / 10);
  * The sparkline of `bins` (T26-046): the line through the bin centres at
  * `y = 15 − round(14 × c / cmax)`, and the area down to the base; null when every bin is 0.
  */
-export function sparkPath(bins: readonly number[]): { line: string; area: string } | null {
+export function sparkPath(bins: ArrayLike<number>): { line: string; area: string } | null {
   let cmax = 0;
-  for (const c of bins) if (c > cmax) cmax = c;
+  for (let i = 0; i < bins.length; i++) {
+    const c = bins[i] ?? 0;
+    if (c > cmax) cmax = c;
+  }
   if (cmax === 0) return null;
   let line = '';
   for (let i = 0; i < bins.length; i++) {
@@ -101,13 +104,63 @@ export function summaryText(
   return parts.join(' · ');
 }
 
+/** A row of either source: the loaded source's bins are live and its status may not be known yet. */
+export interface ListRow {
+  readonly template: string;
+  readonly total: number;
+  readonly bins: ArrayLike<number>;
+  readonly status?: PatternStatus;
+}
+
+/**
+ * The loaded source's summary (T26-049, #377): "7 patterns · 1 new · baseline 7 days earlier · from
+ * 14 loaded lines", then "· n not checked" (`unverified` statuses) and "· Checking the baseline…"
+ * last while statuses are pending; no rows once the scan is done, and an empty baseline, each have
+ * their own sentence. No "top 1,000 patterns": the list is not the route's.
+ */
+export function loadedSummaryText(
+  v: {
+    readonly n: number;
+    readonly k: number;
+    readonly lines: number;
+    readonly unverified: number;
+    readonly baselineEmpty: boolean;
+    readonly checking: boolean;
+    readonly scanning: boolean;
+  },
+  b: PatternBaseline,
+): string {
+  if (v.n === 0 && !v.scanning) return t('logs.patterns.summary.none');
+  if (v.baselineEmpty) return t('logs.patterns.summary.baselineEmpty');
+  const parts = [
+    v.n === 1
+      ? t('logs.patterns.summary.count.one')
+      : t('logs.patterns.summary.count', { n: COUNT.format(v.n) }),
+    t('logs.patterns.summary.new', { k: COUNT.format(v.k) }),
+    t(BASELINE_TEXT[b]),
+    v.lines === 1
+      ? t('logs.patterns.summary.loaded.one')
+      : t('logs.patterns.summary.loaded', { n: COUNT.format(v.lines) }),
+  ];
+  if (v.unverified > 0) {
+    parts.push(t('logs.patterns.summary.unchecked', { n: COUNT.format(v.unverified) }));
+  }
+  if (v.checking) parts.push(t('logs.patterns.checking'));
+  return parts.join(' · ');
+}
+
+/** The Other footer (T26-044): "1,234 lines in other patterns". */
+export function otherText(n: number): string {
+  return n === 1 ? t('logs.patterns.other.one') : t('logs.patterns.other', { n: COUNT.format(n) });
+}
+
 /** " lines." after a row's count, hidden (T26-050). */
 export function linesSuffix(total: number): string {
   return total === 1 ? t('logs.patterns.lines.one') : t('logs.patterns.lines');
 }
 
 /** What a row reads as (T26-050): "NEW, absent from the baseline. 1,832 lines. ‹template›". */
-export function rowText(p: PatternRow): string {
+export function rowText(p: ListRow): string {
   const badge =
     p.status === 'new' ? `${t('logs.patterns.new')}${t('logs.patterns.new.hidden')} ` : '';
   return `${badge}${COUNT.format(p.total)}${linesSuffix(p.total)} ${p.template}`;

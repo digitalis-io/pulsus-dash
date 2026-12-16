@@ -15,6 +15,10 @@ import { installLayout } from '../test/fakeLayout';
 import { logFrame, pageRows, streamsResult } from '../test/logFrames';
 import { patternsR, scriptedPatternsApi } from '../test/patternsFixture';
 import { scriptedLogsApi } from '../test/scriptedLogsApi';
+import type { LogFrame } from '../data/logFrame';
+import { at, linesFrame, P1, Q } from '../test/patternLines';
+import { statusesResult } from '../test/statusApi';
+import { LoadedPatterns } from './loadedPatterns';
 import { LogPager, type LogPagerInput } from './logPager';
 import { LogStream, type LogStreamHandle } from './LogStream';
 import type { LogMode } from './patternMode';
@@ -259,19 +263,6 @@ describe('unit:log-patterns-view (LogStream)', () => {
     expect(screen.queryByText('Could not load patterns.')).toBeNull();
   });
 
-  it('pipeline interim: its note, no Retry and no rows', async () => {
-    const api = scriptedPatternsApi();
-    await mount({ api, mode: 'patterns' });
-    await api.calls[0]?.resolve({ kind: 'pipeline', planned: patternsR().planned });
-    expect(
-      await screen.findByText(
-        'Patterns are shown for a stream selector only, such as {app="checkout"}.',
-      ),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
-    expect(patternRows()).toHaveLength(0);
-  });
-
   it('announce: "3 patterns, 1 new" in the polite region', async () => {
     const api = scriptedPatternsApi();
     await mount({ api, mode: 'patterns' });
@@ -443,5 +434,360 @@ describe('unit:log-patterns-view (LogStream)', () => {
         expect(selector, r).toMatch(/^:global\(:where\(:root\[data-motion='full'\]\)\)/);
       }
     }
+    // The late NEW badge fades in under full motion only (T26-047, VL-016, #377).
+    expect(read('PatternList.module.css')).toMatch(
+      /:global\(:where\(:root\[data-motion='full'\]\)\) \.badge\[data-late\] \{\s*animation:/,
+    );
+  });
+});
+
+// #377 §5.3 (file S): the loaded source of a `pipeline` answer (T26-044, T26-047 to T26-049,
+// T26-052).
+const PIPELINE = { kind: 'pipeline' as const, planned: patternsR().planned };
+/** Q's templates in Care order before any status: total, then code units. */
+const Q_CARE = [
+  '(retry <_>)',
+  '<_>',
+  'GET <_> <_> <_>',
+  'a:<_>',
+  'status=<_> path="/a"',
+  'timeout calling payments after <_>',
+  'user=alice logged in',
+];
+const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
+const job = (i: number): string =>
+  `job ${LETTERS[Math.floor(i / 26)] ?? ''}${LETTERS[i % 26] ?? ''} started`;
+/** `n` templates `job <word> started`, template i on n − i lines. */
+function jobsFrame(n: number): LogFrame {
+  const lines: string[] = [];
+  for (let i = 0; i < n; i++) for (let j = i; j < n; j++) lines.push(job(i));
+  return linesFrame(lines, at(12, 10));
+}
+/** The loaded-source tests' pagers, disposed after each test (their timers with them). */
+const pagers: LogPager[] = [];
+/** A test clock for the status calls' 2 s rule. */
+interface Clock {
+  t: number;
+}
+
+/** A pager over `frame` (one page) and `LogStream` in Lines; `seed` runs before the first render. */
+async function mountLoaded(
+  o: {
+    frame?: LogFrame;
+    seed?: (pager: LogPager) => void;
+    caps?: { entries: number };
+    cursor?: string;
+  } = {},
+) {
+  const logs = scriptedLogsApi();
+  const pager = new LogPager(logs, input, o.caps);
+  pagers.push(pager);
+  void pager.start();
+  o.seed?.(pager);
+  const api = scriptedPatternsApi();
+  const r = render(<Host pager={pager} api={api} />);
+  await act(() =>
+    logs.resolve(0, streamsResult(o.frame ?? linesFrame(Q, at(12, 0, 30)), o.cursor ?? null)),
+  );
+  return { ...r, logs, pager, api, user: userEvent.setup() };
+}
+
+/** Seeds the pager's `LoadedPatterns` on a test clock. */
+function seeded(clock: Clock, max?: number): (pager: LogPager) => void {
+  return (pager) => {
+    pager.patterns.loaded(
+      () =>
+        new LoadedPatterns(pager, { now: () => clock.t, ...(max === undefined ? {} : { max }) }),
+    );
+  };
+}
+
+/** Moves the test clock on and pumps (the gap timer's work). */
+async function tick(pager: LogPager, clock: Clock, ms: number): Promise<void> {
+  clock.t += ms;
+  await act(async () => {
+    (pager.patterns.peekLoaded() as LoadedPatterns | null)?.pump();
+    await new Promise((r) => setTimeout(r, 0));
+  });
+}
+
+const rowOf = (template: string): HTMLElement | undefined =>
+  patternRows().find((r) => r.getAttribute('title') === template);
+const summary = (): string => document.querySelector('[data-pattern-summary]')?.textContent ?? '';
+/** The templates call `i` sent. */
+const sentOf = (api: ReturnType<typeof scriptedPatternsApi>, i: number): readonly string[] =>
+  api.calls[i]?.req.templates ?? [];
+const badges = (): HTMLElement[] => [
+  ...document.querySelectorAll<HTMLElement>('[data-pattern-new]'),
+];
+
+describe('unit:log-patterns-view (LogStream, loaded source)', () => {
+  afterEach(() => {
+    for (const p of pagers.splice(0)) p.dispose();
+  });
+
+  it('built when shown: none before Patterns; kept by Lines; disposed with the pager', async () => {
+    const a = await mountLoaded();
+    expect(a.pager.patterns.peekLoaded()).toBeNull();
+    await toPatterns(a.user);
+    await a.api.calls[0]?.resolve(PIPELINE);
+    await waitFor(() => {
+      expect(patternRows()).toHaveLength(7);
+    });
+    const lp = a.pager.patterns.peekLoaded();
+    expect(lp).not.toBeNull();
+    await toLines(a.user);
+    expect(a.pager.patterns.peekLoaded()).toBe(lp);
+    const dispose = vi.spyOn(lp as LoadedPatterns, 'dispose');
+    a.pager.dispose();
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('loaded rows: 7 rows without badges while checking; the templates in Care order', async () => {
+    const a = await mountLoaded();
+    await toPatterns(a.user);
+    await a.api.calls[0]?.resolve(PIPELINE);
+    await waitFor(() => {
+      expect(patternRows()).toHaveLength(7);
+    });
+    await waitFor(() => {
+      expect(a.api.calls).toHaveLength(2);
+    });
+    expect(badges()).toHaveLength(0);
+    expect(summary()).toBe(
+      '7 patterns · 0 new · baseline 7 days earlier · from 7 loaded lines · Checking the baseline…',
+    );
+    expect(a.api.calls[1]?.req).toEqual({ ...SENT, templates: Q_CARE });
+    expect(screen.queryByText(/stream selector only/)).toBeNull();
+  });
+
+  it('late badge: fades in when it arrives while shown; a re-sort keeps it; per baseline', async () => {
+    const clock: Clock = { t: 0 };
+    const a = await mountLoaded({ seed: seeded(clock) });
+    await toPatterns(a.user);
+    await a.api.calls[0]?.resolve(PIPELINE);
+    await waitFor(() => {
+      expect(a.api.calls).toHaveLength(2);
+    });
+    const p1New = (t: readonly string[]) =>
+      statusesResult(t.map((x) => (x === P1 ? 'new' : 'seen')));
+    await a.api.calls[1]?.resolve(p1New(sentOf(a.api, 1)));
+    await waitFor(() => {
+      expect(templates()[0]).toBe(P1);
+    });
+    const badge = rowOf(P1)?.querySelector('[data-pattern-new]');
+    expect(badge).toHaveAttribute('data-late');
+    await pick(a.user, /Sort/, 'Count');
+    await waitFor(() => {
+      expect(templates()[0]).toBe('(retry <_>)');
+    });
+    expect(rowOf(P1)?.querySelector('[data-pattern-new]')).toBe(badge);
+    expect(badge).toHaveAttribute('data-late');
+    // Another baseline: its own route answer, then its own statuses, 2 s after the last send.
+    await pick(a.user, /Baseline/, '1 day earlier');
+    expect(a.api.calls[2]?.req.baseline).toBe('1d');
+    clock.t += 2000;
+    await a.api.calls[2]?.resolve(PIPELINE);
+    await waitFor(() => {
+      expect(a.api.calls).toHaveLength(4);
+    });
+    expect(a.api.calls[3]?.req.baseline).toBe('1d');
+    expect(badges()).toHaveLength(0);
+    await a.api.calls[3]?.resolve(p1New(sentOf(a.api, 3)));
+    await waitFor(() => {
+      expect(rowOf(P1)?.querySelector('[data-pattern-new]')).toHaveAttribute('data-late');
+    });
+  });
+
+  it('known badge: a row mounted with its status never fades', async () => {
+    const clock: Clock = { t: 0 };
+    const a = await mountLoaded({ frame: jobsFrame(60), seed: seeded(clock) });
+    await toPatterns(a.user);
+    await pick(a.user, /Sort/, 'Count');
+    await a.api.calls[0]?.resolve(PIPELINE);
+    await waitFor(() => {
+      expect(a.api.calls).toHaveLength(2);
+    });
+    await a.api.calls[1]?.resolve(
+      statusesResult(sentOf(a.api, 1).map((x) => (x === job(50) ? 'new' : 'seen'))),
+    );
+    await waitFor(() => {
+      expect(summary()).toContain('1 new');
+    });
+    expect(rowOf(job(50))).toBeUndefined();
+    const region = screen.getByRole('region', { name: 'Log patterns' });
+    await act(async () => {
+      region.scrollTop = 50 * 24;
+      fireEvent.scroll(region);
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await waitFor(() => {
+      expect(rowOf(job(50))?.querySelector('[data-pattern-new]')).not.toBeNull();
+    });
+    expect(rowOf(job(50))?.querySelector('[data-pattern-new]')).not.toHaveAttribute('data-late');
+    // After a remount, in Care the NEW row is first: mounted with its status, it does not fade.
+    await toLines(a.user);
+    await toPatterns(a.user);
+    await pick(a.user, /Sort/, 'Care');
+    await waitFor(() => {
+      expect(badges().length).toBeGreaterThan(0);
+    });
+    for (const b of badges()) expect(b).not.toHaveAttribute('data-late');
+  });
+
+  it('check failed: the strip and Retry; no badges until the retried batch answers', async () => {
+    const clock: Clock = { t: 0 };
+    const a = await mountLoaded({ frame: jobsFrame(250), seed: seeded(clock) });
+    await toPatterns(a.user);
+    await a.api.calls[0]?.resolve(PIPELINE);
+    await waitFor(() => {
+      expect(a.api.calls).toHaveLength(2);
+    });
+    expect(a.api.calls[1]?.req.templates).toHaveLength(200);
+    await a.api.calls[1]?.resolve(
+      statusesResult(sentOf(a.api, 1).map((x) => (x === job(0) ? 'new' : 'seen'))),
+    );
+    await waitFor(() => {
+      expect(rowOf(job(0))?.querySelector('[data-pattern-new]')).not.toBeNull();
+    });
+    await tick(a.pager, clock, 2000);
+    expect(a.api.calls).toHaveLength(3);
+    expect(a.api.calls[2]?.req.templates).toHaveLength(50);
+    await a.api.calls[2]?.reject(new ApiError('timeout', 'timed out'));
+    const strip = await screen.findByRole('alert');
+    expect(strip).toHaveAttribute('data-pattern-status');
+    expect(strip).toHaveTextContent('Could not check the baseline.');
+    expect(badges()).toHaveLength(0);
+    await a.user.click(within(strip).getByRole('button', { name: 'Retry' }));
+    // Waiting for the 2 s gap: still no badges; the strip says the check is running again.
+    expect(a.api.calls).toHaveLength(3);
+    expect(badges()).toHaveLength(0);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(document.querySelector('[data-pattern-status]')).toHaveTextContent(
+      'Checking the baseline…',
+    );
+    await tick(a.pager, clock, 2000);
+    expect(a.api.calls).toHaveLength(4);
+    expect(a.api.calls[3]?.req.templates).toEqual(a.api.calls[2]?.req.templates);
+    // The retry in flight: still no badges.
+    expect(badges()).toHaveLength(0);
+    expect(document.querySelector('[data-pattern-status]')).toHaveTextContent(
+      'Checking the baseline…',
+    );
+    await a.api.calls[3]?.resolve(statusesResult(Array.from({ length: 50 }, () => 'seen')));
+    await waitFor(() => {
+      expect(rowOf(job(0))?.querySelector('[data-pattern-new]')).not.toBeNull();
+    });
+    expect(rowOf(job(0))?.querySelector('[data-pattern-new]')).not.toHaveAttribute('data-late');
+    expect(document.querySelector('[data-pattern-status]')).toBeNull();
+  });
+
+  it('check failed, its batch evicted: Retry settles at once with no request; known badges back', async () => {
+    const clock: Clock = { t: 0 };
+    /** `job(from)` … `job(to − 1)`, each on `n` lines. */
+    const jobs = (from: number, to: number, n: number, atMs: number): LogFrame => {
+      const lines: string[] = [];
+      for (let i = from; i < to; i++) for (let j = 0; j < n; j++) lines.push(job(i));
+      return linesFrame(lines, atMs);
+    };
+    // Page 0: 50 templates of 1 line (the second batch); page 1: 200 of 2 lines (the first).
+    const a = await mountLoaded({
+      frame: jobs(200, 250, 1, at(12, 5)),
+      cursor: 'c1',
+      caps: { entries: 450 },
+      seed: seeded(clock),
+    });
+    void a.pager.loadTail();
+    await act(() =>
+      a.logs.resolve(a.logs.calls.length - 1, streamsResult(jobs(0, 200, 2, at(12, 20)), 'c2')),
+    );
+    expect(a.pager.buffer.length).toBe(450);
+    await toPatterns(a.user);
+    await a.api.calls[0]?.resolve(PIPELINE);
+    await waitFor(() => {
+      expect(a.api.calls).toHaveLength(2);
+    });
+    expect(a.api.calls[1]?.req.templates).toHaveLength(200);
+    await a.api.calls[1]?.resolve(
+      statusesResult(sentOf(a.api, 1).map((x) => (x === job(0) ? 'new' : 'seen'))),
+    );
+    await waitFor(() => {
+      expect(rowOf(job(0))?.querySelector('[data-pattern-new]')).not.toBeNull();
+    });
+    await tick(a.pager, clock, 2000);
+    expect(a.api.calls).toHaveLength(3);
+    expect(a.api.calls[2]?.req.templates).toEqual(
+      Array.from({ length: 50 }, (_, i) => job(200 + i)),
+    );
+    await a.api.calls[2]?.reject(new ApiError('timeout', 'timed out'));
+    const strip = await screen.findByRole('alert');
+    expect(badges()).toHaveLength(0);
+    // Page 2 (lines of known templates) evicts page 0: the failed batch's templates are gone.
+    a.pager.protect(null);
+    void a.pager.loadTail();
+    await act(() =>
+      a.logs.resolve(a.logs.calls.length - 1, streamsResult(jobs(1, 2, 50, at(12, 40)), null)),
+    );
+    expect(a.pager.buffer.headPage).toBe(1);
+    await waitFor(() => {
+      expect(patternRows().length).toBeGreaterThan(0);
+    });
+    // The error strip stays until Retry.
+    expect(screen.getByRole('alert')).toBe(strip);
+    expect(badges()).toHaveLength(0);
+    await a.user.click(within(strip).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => {
+      expect(document.querySelector('[data-pattern-status]')).toBeNull();
+    });
+    await tick(a.pager, clock, 2000);
+    expect(a.api.calls).toHaveLength(3);
+    const badge = rowOf(job(0))?.querySelector('[data-pattern-new]');
+    expect(badge).not.toBeNull();
+    expect(badge).not.toHaveAttribute('data-late');
+    expect(summary()).not.toContain('Checking the baseline…');
+  });
+
+  it('Other footer: lines of templates past the cap', async () => {
+    const clock: Clock = { t: 0 };
+    const a = await mountLoaded({
+      frame: linesFrame([...Q, ...Q], at(12, 0, 30)),
+      seed: seeded(clock, 3),
+    });
+    await toPatterns(a.user);
+    await a.api.calls[0]?.resolve(PIPELINE);
+    await waitFor(() => {
+      expect(document.querySelector('[data-pattern-other]')?.textContent).toBe(
+        '8 lines in other patterns',
+      );
+    });
+    expect(patternRows()).toHaveLength(3);
+  });
+
+  it('announce: "7 patterns, 1 new" once the statuses settle', async () => {
+    const a = await mountLoaded();
+    const seen: string[] = [];
+    const observer = new MutationObserver(() => {
+      const text = document.querySelector('[data-log-patterns-live]')?.textContent ?? '';
+      if (text !== '' && seen.at(-1) !== text) seen.push(text);
+    });
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+    await toPatterns(a.user);
+    await a.api.calls[0]?.resolve(PIPELINE);
+    await waitFor(() => {
+      expect(a.api.calls).toHaveLength(2);
+    });
+    await a.api.calls[1]?.resolve(
+      statusesResult(sentOf(a.api, 1).map((x) => (x === P1 ? 'new' : 'seen'))),
+    );
+    await waitFor(
+      () => {
+        expect(document.querySelector('[data-log-patterns-live]')?.textContent).toBe(
+          '7 patterns, 1 new',
+        );
+      },
+      { timeout: 3000 },
+    );
+    observer.disconnect();
+    expect(seen).toEqual(['7 patterns, 1 new']);
   });
 });

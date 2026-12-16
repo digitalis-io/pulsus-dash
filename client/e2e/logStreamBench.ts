@@ -37,8 +37,9 @@ export interface BenchConfig {
   /** Dedupe at first (default `off`; Display › Dedupe changes it, #372). */
   readonly dedupe?: 'off' | 'exact' | 'numbers' | 'signature';
   /** `log-json` (#369): JSON, logfmt and plain lines in turn; `log-dedupe` (#372): runs of equal
-   *  and similar lines; `log-patterns` (#376): Show › Patterns on the patterns fixture. */
-  readonly page?: 'log-json' | 'log-dedupe' | 'log-patterns';
+   *  and similar lines; `log-patterns` (#376): Show › Patterns on the patterns fixture;
+   *  `log-patterns-loaded` (#377): lines of 240 templates, the loaded source's statuses. */
+  readonly page?: 'log-json' | 'log-dedupe' | 'log-patterns' | 'log-patterns-loaded';
   /** Filter lines text at first (#729); default none. */
   readonly filter?: string;
   /** Context lines at first, with `filter` (#729); default None. */

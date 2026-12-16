@@ -7,7 +7,9 @@
  * `page: 'log-json'` (#369): JSON, logfmt and plain lines in turn, and with `prettify` (#370) the
  * JSON lines printed; `page: 'log-dedupe'` (#372): runs of equal lines, with `dedupe` folded;
  * with `filter` and `context` (#729) it starts filtered with Context lines (`log-context`);
- * `page: 'log-patterns'` (#376) starts in Show › Patterns over `logPatternsFixture`.
+ * `page: 'log-patterns'` (#376) starts in Show › Patterns over `logPatternsFixture`;
+ * `page: 'log-patterns-loaded'` (#377) starts in Lines over lines of 240 templates (`loadedLine`),
+ * whose route answers `pipeline`, then the loaded source's statuses (`loadedPatternsApi`).
  */
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useLocation } from 'react-router';
@@ -26,7 +28,7 @@ import { usePageTitle } from '../shell/PageTitle';
 import { useShellRoute } from '../shell/useShellRoute';
 import { dedupeLevel, dedupeLine } from './logDedupeLines';
 import { jsonLine } from './logJsonLines';
-import { logPatternsFixture } from './logPatternsFixture';
+import { loadedLine, loadedPatternsApi, logPatternsFixture } from './logPatternsFixture';
 import { createSynthLogApi, type SynthLogApi } from './logSynth';
 import styles from './LogStreamBenchPage.module.css';
 
@@ -54,8 +56,9 @@ interface LogStreamBenchConfig {
   readonly dedupe?: DedupeMode;
   /** `log-json` (#369): JSON, logfmt and plain lines in turn (`jsonLine`) in place of the padded
    *  synth lines; `log-dedupe` (#372): runs of equal lines (`dedupeLine`); `log-patterns` (#376):
-   *  the bench's lines, shown as the patterns of `logPatternsFixture`; else the bench's lines. */
-  readonly page?: 'log-json' | 'log-dedupe' | 'log-patterns';
+   *  the bench's lines, shown as the patterns of `logPatternsFixture`; `log-patterns-loaded`
+   *  (#377): lines of 240 templates, the loaded source over them; else the bench's lines. */
+  readonly page?: 'log-json' | 'log-dedupe' | 'log-patterns' | 'log-patterns-loaded';
   /** Filter lines text at first (#729, `golden:log-stream log-context`); default none. */
   readonly filter?: string;
   /** Context lines at first, with `filter` (#729); default None. */
@@ -193,12 +196,19 @@ export function LogStreamBenchPage(): JSX.Element {
   const [prettify, setPrettify] = useState(config.prettify ?? false);
   const [dedupe, setDedupe] = useState<DedupeMode>(config.dedupe ?? 'off');
   const patternsPage = config.page === 'log-patterns';
+  const loadedPage = config.page === 'log-patterns-loaded';
   const [mode, setMode] = useState<LogMode>(patternsPage ? 'patterns' : 'lines');
   const [baseline, setBaseline] = useState<PatternBaseline>('7d');
-  // The patterns page answers every baseline with the fixture (no route in the harness).
+  // The patterns page answers every baseline with the fixture (no route in the harness); the loaded
+  // page answers `pipeline`, then statuses.
   const patternsApi = useMemo<Pick<Api, 'queryPatterns'> | null>(
-    () => (patternsPage ? { queryPatterns: () => Promise.resolve(logPatternsFixture()) } : null),
-    [patternsPage],
+    () =>
+      patternsPage
+        ? { queryPatterns: () => Promise.resolve(logPatternsFixture()) }
+        : loadedPage
+          ? loadedPatternsApi()
+          : null,
+    [patternsPage, loadedPage],
   );
   const [direction, setDirection] = useState<'backward' | 'forward'>('backward');
   const [runId, setRunId] = useState(0);
@@ -233,6 +243,7 @@ export function LogStreamBenchPage(): JSX.Element {
       lineLength,
       ...(config.page === 'log-json' ? { lineOf: jsonLine } : {}),
       ...(config.page === 'log-dedupe' ? { lineOf: dedupeLine, levelOf: dedupeLevel } : {}),
+      ...(config.page === 'log-patterns-loaded' ? { lineOf: loadedLine } : {}),
       ...repeated,
       latencyMs: 0,
       ...(levelOf === undefined ? {} : { levelOf }),

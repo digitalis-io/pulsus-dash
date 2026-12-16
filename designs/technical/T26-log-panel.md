@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.5-rc · 2026-12-16 |
+| **Version** | 1.6-rc · 2026-12-16 |
 | **Milestone** | M-UI2 |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/225, plans/226, plans/227, plans/228 (not tracked) |
@@ -346,9 +346,8 @@ kept per pager and baseline, so leaving and returning sends nothing. `kind: 'pat
 (T26-044). A rejection shows "Could not load patterns." with Retry in the list body; an abort is not
 an error. The answers live with the pager (`LogPager.patterns`, at most one call per baseline): an
 unmount of the stream over the same pager (full screen opening or closing) keeps them and sends
-nothing; a new pager disposes the old one, which aborts its calls and ignores later answers. Until
-the loaded source lands (#377), a `pipeline` answer shows the interim note "Patterns are shown for
-a stream selector only, such as {app="checkout"}." in the list body.
+nothing; a new pager disposes the old one, which aborts its calls and ignores later answers. A
+`pipeline` answer starts the loaded source (T26-044) in the list body.
 
 #### T26-042 — The patterns route
 **MUST** — `POST /api/dash/v1/query/logql/patterns` (`query.read`) prepares the text as the range
@@ -402,7 +401,14 @@ template counts in **Other**, shown as the footer "1,234 lines in other patterns
 has a total and `SPARK_BINS` counts over the pager's window. The index is built only once Patterns
 is first shown for a pager, and dropped with it. When a scan settles (at most every 2 s), the first
 200 templates in care order without a status are sent as `templates`; until a template's status
-arrives it has no badge.
+arrives it has no badge. Per held page the codes are `id × 64 + bin` (4 bytes a row), the pages keyed
+by page index and fingerprint and pruned on every pager change (also while Lines is shown). A slot
+is freed when its template's held rows reach 0 (its key, statuses and fade memory dropped) and may
+then be reused; the pages with Other rows are then rescanned through the same slicer, promoting
+Other templates in page order up to the cap. Status calls: the batch is the first 200 templates
+without a status in Care order; one call in flight per pager; send times at least 2 s apart; only
+for the shown baseline and only after the scan settles; `baselineEmpty` ends the calls (every
+present and later template `seen`); an answer of another `kind` or length is a failed call.
 
 #### T26-045 — Pattern rows
 **MUST** — `PatternList` is virtualised over 24 px rows (`size.log-row`, exact, never measured):
@@ -421,7 +427,9 @@ base. In forced colours the stroke is `CanvasText` and there is no fill. It neve
 **MUST** — A `new` row shows **NEW** in its badge slot: 11 px semibold, 16 px high
 (`size.log-tag`), 4 px inline padding, 3 px corners (`radius.tag`), on the `accent` tint (the tint
 pattern), with the hidden text "absent from the baseline". A badge that arrives after the row is
-shown fades in over `motion.fast` (opacity only; none under reduced motion). In forced colours it
+shown fades in over `motion.fast` (opacity only; none under reduced motion): "shown" means the row
+was rendered without a status for the shown baseline before the status arrived; a row mounted with
+its status known never fades, and the fade is kept across a re-sort. In forced colours it
 has a `CanvasText` border. The word, not the colour, is the mark (VIZ-067). An `unverified` row
 shows no badge.
 
@@ -437,8 +445,10 @@ focused row in view.
 baseline 7 days earlier", then "· top 1,000 patterns" when `truncated` and, for the loaded source,
 "· from 3,400 loaded lines", and "· n not checked" when `pattern_coverage.unverified` n is above 0.
 With `baselineEmpty` it says "No lines in the baseline window; NEW is
-not shown". While statuses are pending, "Checking the baseline…"; when the status call fails,
-"Could not check the baseline." with Retry, and no badges. No patterns: "No patterns in this time
+not shown". While statuses are pending, "Checking the baseline…", the summary's last part; when the
+status call fails, "Could not check the baseline." with Retry, and no badges for that baseline until
+Retry succeeds. The loaded summary has no "top 1,000 patterns" (its list is not the route's), and
+its "n not checked" counts the `unverified` statuses. No patterns: "No patterns in this time
 range". The polite announcer (T08-018) says "142 patterns, 3 new" once the list is complete. While
 Patterns is shown, Explore's completeness notice and the board panel's header badge (PRF-031) read
 the shown answer's completeness (its `truncated` includes the 1 000 cap, its warnings "NEW not
@@ -674,10 +684,17 @@ export function templateOf(line: string): string;          // T26-043
 export function fragmentOf(template: string): string | null;
 export class PatternIndex {
   step(buffer: LogBuffer, window: { fromMs: number; toMs: number }, rows: number): boolean; // true when done
+  prune(buffer: LogBuffer): void;           // subtract the pages no longer held (#377)
   patterns(): readonly { id: number; template: string; total: number; bins: Uint32Array }[];
+  takeFreed(): string[];                    // templates whose slot was freed since the last call
   readonly other: number;                   // lines in templates past PATTERN_MAX
   readonly version: number;
 }
+// LogBuffer (#377): heldPageCount; heldPage(i): { k, firstOrd, count, fingerprint, frame } | null
+// (the held page itself, no copy). sparkPath(bins: ArrayLike<number>) (live Uint32Array bins).
+// LoadedPatterns (#377, the lazy chunk): one per pager, kept by PatternCache.loaded(make) and
+// disposed with it; index: PatternIndex; statuses(baseline); show(api, baseline); hide(); pump();
+// retry(baseline); dispose() aborts the call in flight. STATUS_GAP_MS = 2000.
 export type LogMode = 'lines' | 'patterns';
 export type PatternSort = 'care' | 'count' | 'az';
 export function sortPatterns<T extends { template: string; total: number; status?: PatternStatus }>(
@@ -768,6 +785,7 @@ and its upstream calls take the tenant's slots and deadline (T06-010).
 | A browser template differs from PulsusDB's | it reads as absent; verification turns the first 10 back to seen; the rest are unverified |
 | Count fails | `unverified`, no badge, warning |
 | Status call fails | no badges; "Could not check the baseline." + Retry |
+| Status answer of another kind or length | as a failed call |
 | Over `PATTERN_MAX` templates | later templates count in Other |
 | A wheel at the list's end | passes on to the page, unless the list moved in the last 300 ms |
 | Rows above the top measure taller | nothing on screen moves (T26-061) |
@@ -880,7 +898,7 @@ Part L3 implementation issues, filed with this design (labels `area:signals`):
 |---|---|---|---|
 | #375 (L3-I1) — The LogQL patterns route | §5.5 route and OpenAPI, the T07 §4.12 diff and verification, statuses, the fake's `/patterns`, `templates.go` and the shared fixture; `docs/server/pulsusdb.md` | — | T26-042, T26-043 |
 | #376 (L3-I2) — Patterns view with sparklines and the NEW badge | `queryPatterns`, `PatternList`, the Show, Baseline and Sort controls, `view=`/`baseline=`, the log-patterns board spec version, the editor fields; harness `log-patterns`; `docs/client/logs.md`, `docs/user/explore-logs.md`, `docs/user/boards.md` | #375 | T26-040, T26-041, T26-045–T26-051 |
-| #377 (L3-I3) — Patterns of loaded lines for queries with a pipeline | `templateOf`, `PatternIndex`, status calls; `docs/client/logs.md` | #376 | T26-043, T26-044, T26-052 |
+| #377 (L3-I3) — Patterns of loaded lines for queries with a pipeline (landed) | `templateOf`, `PatternIndex`, status calls, the late badge fade; harness `log-patterns-loaded`; `docs/client/logs.md`, `docs/user/explore-logs.md` | #376 | T26-043, T26-044, T26-047 (late fade), T26-049, T26-052 |
 
 Part L4 implementation issues, filed with this design (labels `area:signals`). #136's lab run reads
 the sweep; if DOM rows still miss PRF-001 there, #69 replaces the row painter and keeps §5.6.
@@ -933,3 +951,4 @@ scrollbar when on.
 | 1.3-rc | 2026-11-29 | #228: part L4, the list's own scroll position, wheel, touch, keys and scrollbar input, no slices, `DERIVED_ROWS` 10⁶ (T26-060 to T26-069) |
 | 1.4-rc | 2026-12-16 | #375: the patterns route as built: `unverified` status, `filters`, `planned` in every body, saturation, proof-only `new` (a white-space tolerant regex count over exactly `[lo, hi)`), at most 4 counts at a time, `approximation` and `pattern_coverage` (T26-042, T26-047 to T26-049, §5.5, §9) |
 | 1.5-rc | 2026-12-16 | #376: the patterns view as built: §5.5's `patterns` and `statuses` carry `approximation` and `coverage`, `LogStreamProps` adds `patternsApi` (Show needs it); T26-041 the answers live with the pager and a `pipeline` answer shows an interim note until #377; T26-049 in Patterns the notice and the badge read the patterns answer's completeness (PRF-031) |
+| 1.6-rc | 2026-12-16 | #377: the loaded source as built: T26-041 a `pipeline` answer starts it (no interim note); T26-044 per-page codes `id × 64 + bin`, pruning on every pager change, slot reuse with the Other rescan, the status-call rules; T26-047 what "shown" means for the late fade; T26-049 the loaded summary; §5.5 `PatternIndex.prune`, `LogBuffer.heldPage`, `sparkPath(ArrayLike<number>)`, `LoadedPatterns`; §9 a status answer of another kind or length. No ADR, Postgres or wire change |
