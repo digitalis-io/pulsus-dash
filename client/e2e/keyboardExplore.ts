@@ -101,10 +101,11 @@ export async function exploreLoops(s: Script): Promise<void> {
       for (let k = 0; k <= i; k++) await press('ArrowDown');
       await press('Enter');
     }
-    // Tab from the open list releases the inert page and moves on to Run (C.11.1).
+    // Tab from the open list releases the inert page and moves on to the next control (C.11.1):
+    // Create alert (#637), then Run.
     await s.focus('combobox "Metric"');
     await press('Tab');
-    await expect(page.getByRole('button', { name: 'Run' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Create alert' })).toBeFocused();
     await expect(page.getByRole('listbox')).toHaveCount(0);
     await expect(page.locator('[inert]')).toHaveCount(0);
 

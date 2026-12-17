@@ -398,7 +398,10 @@ Space for checkboxes and radios; End then Escape for sliders; End for text field
 Escape for a combobox, the metric picker), until none is left. A control is reached with Tab;
 a radio that is not its group's tab stop (a segmented control's other option, #198 Part 3a) is
 reached by Tab to its group, then the arrow keys. When
-an operation opens a dialog, menu or list box, that overlay is drained next (two levels deep). An
+an operation opens a dialog, menu or list box, that overlay is drained next (two levels deep),
+entered by the round's replay plus that operation; when a fresh entry lacks the control, the
+replay adds the operations before it in that round, since a control's name can hold a value they
+set (the rule editor's `B Condition query` once query A is removed, #735). An
 action that adds sidebar or table links (create, rename) is followed in the same page session by
 `shellAfter`, which operates each new link. Two names are normalised: the time range trigger is one control whatever range
 it shows, and the calendar grid one control whatever month. Panel copies are bounded by identity

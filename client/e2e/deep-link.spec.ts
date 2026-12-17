@@ -15,16 +15,18 @@ test.describe('e2e:deep-link', () => {
   });
 
   test('an absolute range, the ] key, and Back', async ({ page }) => {
+    // An hour before the suite's now (T, 13:03): `]` steps a whole width forward without passing
+    // now, which the step would clamp to (#319).
     const url =
-      '/t/demo/board/b-1?from=2026-11-19T12:03:00.000Z&to=2026-11-19T13:03:00.000Z&refresh=off';
+      '/t/demo/board/b-1?from=2026-11-19T11:03:00.000Z&to=2026-11-19T12:03:00.000Z&refresh=off';
     await open(page, url);
-    await expect(timeTrigger(page)).toHaveText(/19 Nov 2026, 12:03:00 – 13:03:00/);
+    await expect(timeTrigger(page)).toHaveText(/19 Nov 2026, 11:03:00 – 12:03:00/);
     const original = page.url();
     await page.locator('main').focus();
     await page.keyboard.press(']');
-    await expect(timeTrigger(page)).toHaveText(/19 Nov 2026, 13:03:00 – 14:03:00/);
-    await page.goBack();
     await expect(timeTrigger(page)).toHaveText(/19 Nov 2026, 12:03:00 – 13:03:00/);
+    await page.goBack();
+    await expect(timeTrigger(page)).toHaveText(/19 Nov 2026, 11:03:00 – 12:03:00/);
     expect(page.url()).toBe(original);
   });
 
