@@ -671,8 +671,9 @@ SELECT set_config('pulsus.org_id', '<org uuid>', true),
 COMMIT;
 ```
 
-`pulsus.caps` (#602) shows the delivery jobs of webhooks with client certificates or OAuth2
-(`needs_webhook_auth`); without it they are hidden, as from a replica of an earlier release.
+`pulsus.caps` (#602) lets the transaction lock and change the delivery jobs of webhooks with
+client certificates or OAuth2 (`needs_webhook_auth`); without it they can be read but are skipped
+by `FOR UPDATE`, `UPDATE` and `DELETE`, as for a replica of an earlier release.
 
 `job_leases` and `members` have no organisation and need none of this.
 
@@ -1090,12 +1091,17 @@ about a minute), or a stalled database between the token and the send.
 `tls`). Each send makes a full TLS handshake (no connection reuse), so expect one handshake per
 attempt to such receivers.
 
-**Rollback.** A replica of an earlier release never sees the delivery jobs of these webhooks
-(row-level security on `needs_webhook_auth` and `pulsus.caps`): during a rollback they wait for an
-upgraded worker or expire after `job_lifetime`, and new saves of such settings are refused. A
-heartbeat contact point using them is not enqueued by an earlier release's leader (its insert of a
-hidden row fails). Upgrade again, or remove the client certificates and OAuth2 from the affected
-contact points, before rolling back for longer than `job_lifetime`.
+**Rollback.** A replica of an earlier release never claims, locks, updates or fails the delivery
+jobs of these webhooks: row-level security on `needs_webhook_auth` and `pulsus.caps` skips them in
+its claim and its writes, without an error. It can still enqueue them (verified by
+`TestRollbackHeartbeatEnqueue`): an earlier release's leader keeps ingesting and consuming events,
+and its heartbeat schedule for a heartbeat contact point using OAuth2 or a client certificate is
+inserted (flagged by the insert trigger) and committed with the rest of its ingest. Such jobs, and
+every other job of these webhooks, wait for an upgraded worker or expire after `job_lifetime`
+(a heartbeat job after its own short lifetime, so the heartbeat receiver alarms if no upgraded
+worker runs). New saves of such settings are refused while an earlier release's replica is live.
+Upgrade again, or remove the client certificates and OAuth2 from the affected contact points
+before rolling back for longer than `job_lifetime`.
 
 ### Egress denied
 
@@ -1573,10 +1579,11 @@ trigger `delivery_jobs_flag_auth`, the table `capability_activation` (seeded `we
 `pending`) and the members trigger `members_noncapable_cap`, under a 5 s lock timeout; nothing is
 rewritten. Run `pulsus-dash migrate` with the new binary, then roll the replicas.
 
-- A schema-39 replica serves normally: it never declares `pulsus.caps`, so the jobs of webhooks
-  with client certificates or OAuth2 are invisible to it (it never claims, updates or fails one;
-  its own enqueues of them succeed and are hidden), and its heartbeat keeps `webhook_auth_v1`
-  from activating.
+- A schema-39 replica serves normally: it never declares `pulsus.caps`, so it never claims,
+  locks, updates or fails a job of a webhook with client certificates or OAuth2 (it may read
+  one); its own enqueues of them, a heartbeat schedule's `INSERT … RETURNING` inside its ingest
+  included, succeed and are flagged, and its heartbeat keeps `webhook_auth_v1` from activating
+  ([rollback](#webhook-client-certificates-and-oauth2)).
 - Client certificates and OAuth2 can be saved once every replica runs schema 40 and 115 s have
   passed (`contact.webhook.rollout_pending` until then;
   [webhook client certificates and OAuth2](#webhook-client-certificates-and-oauth2)).

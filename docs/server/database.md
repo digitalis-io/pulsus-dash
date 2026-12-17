@@ -1237,7 +1237,8 @@ no backfill and no rewrite, under a 5 s lock timeout and a 1 min statement timeo
 | `delivery_jobs.not_sent_attempts` | `bigint NOT NULL DEFAULT 0`: attempts closed `not_sent` |
 | `delivery_jobs.receiver_unknown` | `boolean NOT NULL DEFAULT false`: a lost receiver mark not yet resolved by a sent attempt's outcome |
 | `pulsus_has_cap(c)` | whether `pulsus.caps` (transaction-local) names `c` |
-| policy `org_isolation` on `delivery_jobs` | `USING (org_id = pulsus_org() AND (NOT needs_webhook_auth OR pulsus_has_cap('webhook_auth_v1')))`, `WITH CHECK (org_id = pulsus_org())` |
+| policy `org_isolation` on `delivery_jobs` | `USING (org_id = pulsus_org() AND (NOT needs_webhook_auth OR pulsus_has_cap('webhook_auth_v1')))`, `WITH CHECK (org_id = pulsus_org())`: applied by `SELECT … FOR UPDATE`, `UPDATE` and `DELETE` as a filter |
+| policy `org_read` on `delivery_jobs` | `FOR SELECT USING (org_id = pulsus_org())`: every session of the organisation reads every job, so an older producer's `INSERT … RETURNING` (the heartbeat schedule) succeeds |
 | `pulsus_flag_auth_job()`, trigger `delivery_jobs_flag_auth` | `BEFORE INSERT`, as the invoker: reads the contact point `FOR SHARE` and sets `needs_webhook_auth` when the job's integration has `auth.kind = 'oauth2'` or `tls.clientCert` |
 | `capability_activation` | `(cap PRIMARY KEY, state, since, last_noncapable_at)`; seeded `webhook_auth_v1` `pending`; no RLS, `pulsus_app` holds `SELECT, UPDATE` |
 | `pulsus_cap_noncapable_seen()`, trigger `members_noncapable_cap` | `AFTER INSERT OR UPDATE` on `members`: stamps `last_noncapable_at` (and turns `active` into `deactivated`) for every capability the row lacks |
@@ -1249,10 +1250,11 @@ binding (`store.Db.Tx`). New statements: `TokenRetry`, `TokenFail`, `CountNotSen
 returns the three counters, `CountLostResend` sets `receiver_unknown`, `DeliveryTestJob` returns
 the token class and reason. Each tenant statement names `org_id` (T11-002).
 
-A schema-39 binary serves schema 40: it never sets `pulsus.caps`, so the flagged jobs are
-invisible to it (its inserts succeed and are hidden), and its heartbeat keeps `webhook_auth_v1`
+A schema-39 binary serves schema 40: it never sets `pulsus.caps`, so it never claims, locks,
+updates or fails a flagged job (it may read one; its inserts, with `RETURNING` too, succeed and are
+flagged; `TestRollbackHeartbeatEnqueue`), and its heartbeat keeps `webhook_auth_v1`
 from activating. There is no Down section (T11-012); the reverse drops the triggers, the
-functions, the table and the columns and restores migration 11's policy.
+functions, the table and the columns and drops `org_read` and restores migration 11's policy.
 
 ## Row-level security
 

@@ -1223,12 +1223,14 @@ DEFAULT 0`, `token_status int`, `token_class text`, `token_reason text` (the las
 request: status, class and reason only), `not_sent_attempts bigint NOT NULL DEFAULT 0` (receiver
 marks refused before the wire, outside `max_attempts` and `lost_resends`) and `receiver_unknown
 boolean NOT NULL DEFAULT false` (sticky: set when `MarkLostUnknown` converts a receiver mark,
-cleared only by a sent attempt's recorded outcome, never by `not_sent`). The RLS predicate of
+cleared only by a sent attempt's recorded outcome when no newer attempt's outcome is unknown, never by `not_sent`). The RLS predicate of
 `delivery_jobs` becomes `org_id = pulsus_org() AND (NOT needs_webhook_auth OR
-pulsus_has_cap('webhook_auth_v1'))` with `WITH CHECK (org_id = pulsus_org())`; `pulsus_has_cap(c)`
-reads the transaction-local `pulsus.caps`, which this release's organisation binding sets and an
-older binary never does, so it never sees, claims, updates or fails such a job (its inserts succeed
-and are hidden). The invoker trigger `delivery_jobs_flag_auth` (`BEFORE INSERT`, every producer)
+pulsus_has_cap('webhook_auth_v1'))` with `WITH CHECK (org_id = pulsus_org())`, and a second
+policy `org_read` (`FOR SELECT USING (org_id = pulsus_org())`); `pulsus_has_cap(c)` reads the
+transaction-local `pulsus.caps`, which this release's organisation binding sets and an older binary
+never does. `SELECT … FOR UPDATE`, `UPDATE` and `DELETE` filter by `org_isolation`, so an older
+binary never claims, locks, updates or fails such a job; plain reads see it, so its inserts succeed
+with `RETURNING` too (an older leader's heartbeat enqueue inside its ingest transaction). The invoker trigger `delivery_jobs_flag_auth` (`BEFORE INSERT`, every producer)
 reads the contact point `FOR SHARE` and flags the job when its integration has `auth.kind =
 'oauth2'` or `tls.clientCert`; a save holds the contact point `FOR UPDATE`, reads
 `capability_activation` `FOR SHARE` and flags the integration's pending jobs (`HideAuthJobs`), so

@@ -395,7 +395,10 @@ send:
 
    A result whose claim another worker took over writes nothing (0 rows). A crash during the
    request or before that transaction leaves nothing either: the next claim requests again.
-4. On success the run goes on to the mark as usual, with the token in `DeliveryCtx.Token`.
+4. On success the run goes on to the mark as usual, with the token in `DeliveryCtx.Token`. The
+   mark transaction checks the 30 s acquire margin again immediately before the mark: a token
+   that lost it in between (a slow claim check, a lock wait) is not marked or sent; the
+   transaction rolls back and the failure is recorded as `token_expired` (retryable) as in step 3.
 
 **`not_sent`.** When the token has less than the wire margin (10 s) left as the request would be
 written, `Send` returns `notify.ErrNotSent` and nothing reaches the receiver. The marked attempt's
@@ -404,16 +407,19 @@ counted in `not_sent_attempts`, never in `max_attempts` or `lost_resends`; the j
 the normal backoff and requests a new token. A test job ends `failed`, not sent.
 
 **`receiver_unknown`.** A claim that converts a lost receiver mark sets it; only a sent attempt's
-recorded outcome clears it, never a `not_sent` close. While it is set, token failures are retried
+recorded outcome clears it, and only when no newer attempt's outcome is still unknown (a late
+result of an older attempt keeps it); a `not_sent` close never does. While it is set, token failures are retried
 without the token cap: only a delivery, a permanent error or the lifetime ends the job. The
 watchdog's lane outcome (migration 37) reads `lost_resends` only, so a lane job that had only
 `not_sent` attempts and then failed is known not delivered, while a truly lost send stays unknown.
 
-**Hidden from older binaries.** A job whose integration has OAuth2 or a client certificate is
+**Out of older binaries' reach.** A job whose integration has OAuth2 or a client certificate is
 flagged `needs_webhook_auth` (the insert trigger, or the save that switched the integration), and
-RLS shows it only to a transaction that declares `webhook_auth_v1` (`pulsus.caps`, set by this
-release's organisation binding). A binary of an earlier release never claims, updates or fails
-one: during a rollback such jobs wait for a capable worker or expire.
+RLS lets only a transaction that declares `webhook_auth_v1` (`pulsus.caps`, set by this release's
+organisation binding) lock, update or delete it; any session of the organisation may read it. A
+binary of an earlier release never claims, updates or fails one, and its own enqueues (a
+heartbeat schedule's `INSERT … RETURNING` included) succeed: during a rollback such jobs wait for
+a capable worker or expire.
 
 ## Secrets
 

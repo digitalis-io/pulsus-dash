@@ -179,7 +179,7 @@ reads the activation `FOR SHARE` (an older member's heartbeat waits for the save
 deactivates) and is refused unless it is `active`: 422 `contact.webhook.rollout_pending` at
 `/integrations/<i>/settings/auth/kind` (oauth2) or `/integrations/<i>/settings/tls/clientCert`.
 The save then marks the integration's pending jobs `needs_webhook_auth`, so an older binary never
-sees them; a job enqueued while the save runs is marked by the insert trigger, in either order
+claims them; a job enqueued while the save runs is marked by the insert trigger, in either order
 ([delivery](alert-delivery.md#credential-requests)). Ordinary settings are not gated and gain no
 member.
 

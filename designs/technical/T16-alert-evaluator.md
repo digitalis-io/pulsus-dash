@@ -1521,8 +1521,8 @@ type DeliveryError struct {
     the bearer token is sent with the deadline `min(send deadline, token expiry)`. A 401 drops the
     token from the cache; for a cached token it is `token_rejected` (retryable).
   - *Roll-out:* saves of either kind need `webhook_auth_v1` active (`contact.webhook.rollout_pending`);
-    jobs of such integrations carry `needs_webhook_auth` and are invisible to a binary of an
-    earlier release ([T11](T11-postgres-schema.md) §4.6).
+    jobs of such integrations carry `needs_webhook_auth` and are never claimed, locked or updated
+    by a binary of an earlier release ([T11](T11-postgres-schema.md) §4.6).
 - **Slack and email (#574, as built).** Two native notifiers beside the webhook, each rendering
   once into the stored body (ADR-0074); their settings helpers are shared in `notify/form`.
   - *Slack* (incoming webhook): settings `{url}` (a secret; `https`, or `http` with
