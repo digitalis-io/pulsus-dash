@@ -708,11 +708,14 @@ func AllRulesReadable(_ context.Context, _ *RequestCtx, rules []RuleAuthzRef) ([
 	return ids, nil
 }
 
-// AlertOverlays is the board overlay read (internal/alerting/overlays, T16-035): one JSON body
-// (BoardAlertOverlays) per board and window [from, to) holding every readable linked rule once.
-// Errors: ErrNotFound (an unknown or deleted board), ErrScopeDenied (an unset scope),
-// *HistoryUnavailable (503 with its reason), or a store error. A restricted scope answers a body
-// without rules.
+// AlertOverlays is the overlay read (internal/alerting/overlays, T16-035): one JSON body per board
+// (BoardAlertOverlays) or Explore query (ExploreAlertOverlays, #647) and window [from, to) holding
+// every readable covering rule once. The Explore read matches the hashes (the query hashed under
+// each ref A–D, T16-032) against every live rule head of the tenant binding slug (a rule without a
+// tenant: the organisation's first binding). Errors: ErrNotFound (an unknown or deleted board),
+// ErrScopeDenied (an unset scope), *HistoryUnavailable (503 with its reason), or a store error. A
+// restricted scope answers a body without rules.
 type AlertOverlays interface {
 	BoardOverlays(ctx context.Context, rc *RequestCtx, boardUID string, from, to time.Time) ([]byte, error)
+	ExploreOverlays(ctx context.Context, rc *RequestCtx, tenant string, hashes []string, from, to time.Time) ([]byte, error)
 }

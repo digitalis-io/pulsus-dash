@@ -5,6 +5,7 @@
  */
 import { displayedSource } from '../boards/mergeRuns';
 import type { PanelOutcome } from '../boards/panelRun';
+import { ruleRef, type ProblemsOf } from './overlays';
 
 export function problemSeriesKeys(
   outcome: PanelOutcome,
@@ -18,4 +19,12 @@ export function problemSeriesKeys(
     if (src.ref === ref && raw.has(src.raw)) keys.push(s.key);
   }
   return keys;
+}
+
+/**
+ * A board panel's `problemsOf` (T27-009 (c)): the run's displayed keys of each rule's ref. Here,
+ * not in `overlays.ts`, so Explore's model does not load the merge (#647).
+ */
+export function outcomeProblems(outcome: PanelOutcome): ProblemsOf {
+  return (rule) => problemSeriesKeys(outcome, ruleRef(rule), new Set(rule.problemKeys));
 }

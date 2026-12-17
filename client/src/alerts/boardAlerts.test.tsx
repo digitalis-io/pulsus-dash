@@ -4,7 +4,7 @@
  * answer of an old window never shown, and the first failure clearing every rule at once (fail
  * closed) even under the production query client's retry.
  */
-import { act, render, waitFor } from '@testing-library/react';
+import { act, render, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -16,7 +16,7 @@ import { createClock } from '../state/clock';
 import { ABS, T12 } from '../test/boardPanelKit';
 import { boardOverlays, overlayRule } from '../test/overlayFixtures';
 import { T } from '../test/renderApp';
-import { useBoardAlerts, type BoardAlerts } from './boardAlerts';
+import { useAlertsList, useBoardAlerts, type BoardAlerts } from './boardAlerts';
 
 const TENANT: Tenant = { slug: 'demo', name: 'Demo', scopeEpoch: 'e1' };
 const HOUR = 3_600_000;
@@ -164,5 +164,46 @@ describe('board alerts', () => {
     });
     expect(v.current().byPanel.size).toBe(0);
     v.unmount();
+  });
+});
+
+describe('useAlertsList (r1 #2)', () => {
+  it('a list opened from a lane returns there; opened later from the badge it does not', async () => {
+    const lane = document.createElement('button');
+    const badge = document.createElement('button');
+    document.body.append(lane, badge);
+    const frame = () =>
+      act(async () => {
+        await new Promise((r) => {
+          requestAnimationFrame(() => {
+            r(null);
+          });
+        });
+      });
+    const { result } = renderHook(() => useAlertsList());
+    lane.focus();
+    act(() => {
+      result.current.onOpenRule('r-1');
+    });
+    expect(result.current.opener.current).toBe(lane);
+    badge.focus();
+    act(() => {
+      result.current.onOpenChange(false);
+    });
+    await frame();
+    expect(document.activeElement).toBe(lane);
+    expect(result.current.opener.current).toBeNull();
+    // The badge opens it (no rule, no opener) and closes it: focus is not taken back to the lane.
+    badge.focus();
+    act(() => {
+      result.current.onOpenChange(true);
+    });
+    act(() => {
+      result.current.onOpenChange(false);
+    });
+    await frame();
+    expect(document.activeElement).toBe(badge);
+    lane.remove();
+    badge.remove();
   });
 });

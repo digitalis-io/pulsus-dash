@@ -21,6 +21,9 @@
  *   span's own rule span and count; ←/→ in time, ↑/↓ across lanes, Enter opens the list at the
  *   span's rule, Esc clears. A tooltip (aria-hidden) on hover and on the active option.
  *
+ * - **Notes** (Explore, #647): a span of a rule whose threshold compares another query than the one
+ *   shown ends its option name and its tooltip with the note (", threshold on query C").
+ *
  * Placement runs in layout effects through refs (CSSOM, T01-010; no React state per summary), each
  * one measured as `performance.measure('alert-layer')` (§4.4: ≤ 2 ms for 4 lanes × 200 spans).
  */
@@ -35,8 +38,13 @@ import {
   type PointerEvent,
 } from 'react';
 import type { PanelRule } from '../../alerts/boardAlerts';
-import { alertModel, type LaneSpan, type PanelAlertModel } from '../../alerts/overlays';
-import type { PanelOutcome } from '../../boards/panelRun';
+import { exploreNote } from '../../alerts/exploreAlerts';
+import {
+  alertModel,
+  type LaneSpan,
+  type PanelAlertModel,
+  type ProblemsOf,
+} from '../../alerts/overlays';
 import { ta } from '../../alerts/t';
 import { CHIP_H, StaticValueLine, type StaticChip } from '../../charts/ValueHandle';
 import { px, timeToX, valueToY } from '../../charts/valueY';
@@ -44,6 +52,7 @@ import type { AxisScale, FrameSummary, ThresholdState } from '../../engine/api';
 import { formatHourMinute, formatValue, type Unit } from '../../i18n/format';
 import { cx } from '../../kit/cx';
 import { useTimeZone } from '../../state/timeZone';
+import type { ExploreResult } from '../../vis/autovis';
 import { size, space } from '../../styles/tokens';
 import { StateEncoding } from '../../theme/stateEncoding';
 import styles from './AlertLayer.module.css';
@@ -77,27 +86,42 @@ export interface PanelChartAlerts {
   readonly onOpenRule: (uid: string | null) => void;
 }
 
-/**
- * A board line panel's alert model (`alertModel`), memoised on its rules, unit and outcome, so a
- * 304 (the same rules object) keeps the model, the spec and the layer as they are; null without
- * rules or for another kind.
- */
-export function usePanelAlertModel(
-  rules: readonly PanelRule[],
-  unit: Unit | null,
-  outcome: PanelOutcome | null,
-  line: boolean,
-): PanelAlertModel | null {
-  const fmt = useMemo(
+/** A chart unit's value format (no unit: three significant digits). */
+export function useUnitFormat(unit: Unit | null): (v: number) => string {
+  return useMemo(
     () =>
       unit === null
         ? (v: number) => formatValue(v, { kind: 'none' })
         : (v: number) => formatValue(v, unit),
     [unit],
   );
+}
+
+/**
+ * Explore's alert model (#647 §3.3): `alertModel` over the rules covering the shown query, its
+ * problem series the keys of `result`'s series among each `problem: 'exact'` rule's problem keys
+ * (one query: a displayed key is its raw key), and `exploreNote` for a rule matched on a query its
+ * threshold does not compare. Memoised as the board's, so a 304 keeps the model; null without
+ * rules or for another kind.
+ */
+export function useExploreAlertModel(
+  rules: readonly PanelRule[],
+  unit: Unit | null,
+  result: ExploreResult | null,
+  line: boolean,
+): PanelAlertModel | null {
+  const fmt = useUnitFormat(unit);
+  const problemsOf = useMemo((): ProblemsOf | null => {
+    if (result?.kind !== 'series') return null;
+    const { series } = result;
+    return (rule) => {
+      const raw = new Set(rule.problemKeys);
+      return series.filter((s) => raw.has(s.key)).map((s) => s.key);
+    };
+  }, [result]);
   return useMemo(
-    () => (line ? alertModel(rules, fmt, outcome) : null),
-    [line, rules, fmt, outcome],
+    () => (line ? alertModel(rules, fmt, problemsOf, exploreNote) : null),
+    [line, rules, fmt, problemsOf],
   );
 }
 
@@ -161,7 +185,14 @@ function spanLabel(s: LaneSpan, hm: (t: number) => string): string {
       to: hm(src.toMs),
     });
   }
-  return s.n === null ? text : text + ta('alerts.lane.firing', { n: s.n });
+  if (s.n !== null) text += ta('alerts.lane.firing', { n: s.n });
+  return text + noteText(s);
+}
+
+/** A noted span's ending: ", threshold on query C" (#647); else nothing. */
+function noteText(s: LaneSpan): string {
+  if (s.note === null) return '';
+  return ta('alerts.lane.note', { note: s.note.charAt(0).toLowerCase() + s.note.slice(1) });
 }
 
 /** The tooltip of a span: "checkout p99 · Firing · since 12:40 · 3 firing". */
@@ -176,7 +207,7 @@ function tipOf(s: LaneSpan, hm: (t: number) => string, truncated: boolean): stri
   const parts = [s.title, state, when];
   if (s.n !== null) parts.push(ta('alerts.overlay.firingCount', { n: s.n }));
   if (truncated) parts.push(ta('alerts.lane.incomplete'));
-  return parts.join(' · ');
+  return parts.join(' · ') + noteText(s);
 }
 
 /** Where a rule's chip goes (§4.3), before the overlap push. */

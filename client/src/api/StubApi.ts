@@ -41,6 +41,7 @@
  */
 import { checkBoardSpec, canonicalJson } from '../boards/spec';
 import type { StubRuleState, StubRules } from './stub/rules';
+import type { StubLinkedRule } from './stub/overlays';
 import type { BoardHead } from '../alerts/links/state';
 import { stubBacktestChunk, stubBacktestContext } from './stub/backtest';
 import type { Api } from './Api';
@@ -114,7 +115,9 @@ import type {
   DetachOutcome,
   LinkDrift,
   ResyncExpect,
+  AlertRuleOverlay,
   BoardAlertOverlays,
+  ExploreAlertOverlays,
   ContactPointPage,
   PreviewDraft,
   RuleImportReport,
@@ -1296,27 +1299,45 @@ export class StubApi implements Api {
     return settle(() => r.preview(body, stubSeries, completeness(false)), signal);
   }
 
-  async getBoardAlertOverlays(
+  getBoardAlertOverlays(
     uid: string,
     w: { readonly fromMs: number; readonly toMs: number },
     _prior?: BoardAlertOverlays,
     signal?: AbortSignal,
   ): Promise<BoardAlertOverlays> {
-    // No rule exists before the rule store is first used: the board loads no rule chunk for none.
+    return this.stubOverlays({ board: uid }, w, (store) => store.linked(uid), signal);
+  }
+
+  /** The stub Explore overlay read (#647 §3.1): the stub rules matched by hash; no history. */
+  getExploreAlertOverlays(
+    tenant: string,
+    hashes: readonly string[],
+    w: { readonly fromMs: number; readonly toMs: number },
+    _prior?: ExploreAlertOverlays,
+    signal?: AbortSignal,
+  ): Promise<ExploreAlertOverlays> {
+    return this.stubOverlays({ tenant }, w, (store) => store.explore(hashes, tenant), signal);
+  }
+
+  /**
+   * An overlay read's answer: `head`, the window and `rules`' overlays (no history, no ETag). No
+   * rule exists before the rule store is first used: a page loads no rule chunk for none.
+   */
+  private async stubOverlays<H extends object>(
+    head: H,
+    w: { readonly fromMs: number; readonly toMs: number },
+    rules: (store: StubRules) => StubLinkedRule[],
+    signal?: AbortSignal,
+  ): Promise<H & { from: number; to: number; rules: AlertRuleOverlay[]; etag: null }> {
     const store = this.rulesStore === null ? null : await this.rulesStore;
-    if (store === null) {
-      return settle(
-        () => ({ board: uid, from: w.fromMs, to: w.toMs, rules: [], etag: null }),
-        signal,
-      );
-    }
-    const { stubOverlays } = await import('./stub/overlays');
+    const { stubOverlays } =
+      store === null ? { stubOverlays: null } : await import('./stub/overlays');
     return settle(
       () => ({
-        board: uid,
+        ...head,
         from: w.fromMs,
         to: w.toMs,
-        rules: stubOverlays(store.linked(uid)),
+        rules: store === null || stubOverlays === null ? [] : stubOverlays(rules(store)),
         etag: null,
       }),
       signal,

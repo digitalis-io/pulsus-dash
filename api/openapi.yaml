@@ -946,6 +946,24 @@ paths:
         '400': { description: 'overlays.window.invalid at /from or /to: a bound absent or not ms, from ≥ to, to past now + 1 min, or over 400 days', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: Unknown or deleted board, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'hint.reason redaction_policy_failed, query_timeout or store_unavailable', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/explore/overlays:
+    get:
+      operationId: getExploreAlertOverlays
+      tags: [alerting]
+      description: 'The alert overlays of an Explore query (#647, ALR-040, T16-032, T16-035): every live rule of the tenant binding (a rule without a tenant: the organisation''s first binding by slug) one of whose refs has a query hash among hash (the Explore query hashed under each ref A–D), that the caller can read, once, in uid order, no cap. Each rule is the board read''s AlertRuleOverlay with one synthetic panel {panel: explore, refs: the matched refs ascending, link: {state: inSync}} and its proven lane history in [from, to); no query text is answered. One READ ONLY snapshot of every live rule head; matches go through the rule read filter before any count, instance or history read. A restricted data scope answers no rules. The weak ETag is computed over the body after the scope, the match, the filter and redaction made it. Hand-written handler; excluded from server generation.'
+      x-permission: alert.rule.read
+      parameters:
+        - $ref: '#/components/parameters/Tenant'
+        - { name: hash, in: query, required: true, description: 'The query hash of the Explore query under one ref (sha256: and 64 lower-case hex digits); 1 to 4 values, duplicates folded', schema: { type: array, minItems: 1, maxItems: 4, items: { type: string, pattern: '^sha256:[0-9a-f]{64}$' } }, style: form, explode: true }
+        - { name: from, in: query, required: true, schema: { $ref: '#/components/schemas/EpochMs' } }
+        - { name: to, in: query, required: true, schema: { $ref: '#/components/schemas/EpochMs' } }
+        - { name: If-None-Match, in: header, required: false, schema: { type: string } }
+      responses:
+        '200': { description: The query's overlays, headers: { ETag: { description: Weak entity tag of the response, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ExploreAlertOverlays' } } } }
+        '304': { description: Not modified (If-None-Match) }
+        '400': { description: 'tenant.invalid (tenant absent or off its pattern); overlays.window.invalid at /from or /to (a bound absent or not ms, from ≥ to, to past now + 1 min, or over 400 days); overlays.hash.invalid at /hash (no hash, over 4, or one off its pattern)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: Unknown tenant, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'hint.reason redaction_policy_failed, query_timeout or store_unavailable; or the configuration store unavailable', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/jobs/{job}/attempts:
     get:
       operationId: listJobAttempts
@@ -3137,6 +3155,16 @@ components:
       required: [board, from, to, rules]
       properties:
         board: { type: string }
+        from: { $ref: '#/components/schemas/EpochMs' }
+        to: { $ref: '#/components/schemas/EpochMs' }
+        rules: { type: array, items: { $ref: '#/components/schemas/AlertRuleOverlay' } }
+    ExploreAlertOverlays:
+      type: object
+      additionalProperties: false
+      description: 'An Explore query''s alert overlays in [from, to) (T16-035, #647): every readable rule of the tenant matching one of the hashes, once, in uid order, no cap; each rule''s panels is exactly [{panel: explore, refs: the matched refs, link: {state: inSync}}].'
+      required: [tenant, from, to, rules]
+      properties:
+        tenant: { type: string }
         from: { $ref: '#/components/schemas/EpochMs' }
         to: { $ref: '#/components/schemas/EpochMs' }
         rules: { type: array, items: { $ref: '#/components/schemas/AlertRuleOverlay' } }

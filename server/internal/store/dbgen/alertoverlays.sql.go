@@ -112,6 +112,76 @@ func (q *Queries) HistoryFloor(ctx context.Context) (pgtype.Timestamptz, error) 
 	return floor, err
 }
 
+const liveRuleQueryBatch = `-- name: LiveRuleQueryBatch :many
+SELECT r.id AS rule_id, r.uid, r.kind, r.title, r.paused,
+       coalesce(v.spec->>'ownerTeam', '')::text AS owner_team, coalesce(v.spec->>'severity', '')::text AS severity,
+       coalesce(v.spec->>'for', '0')::text AS for_dur, coalesce(v.spec->>'tenant', '')::text AS tenant,
+       coalesce(v.spec->'condition', '{}'::jsonb)::text AS condition, coalesce(v.spec->'queries', '[]'::jsonb)::text AS queries
+FROM (SELECT x.org_id, x.id, x.uid, x.kind, x.title, x.paused, x.head_version
+      FROM alert_rules x
+      WHERE x.org_id = $1 AND x.deleted_at IS NULL AND x.id > $2::uuid
+      ORDER BY x.id
+      LIMIT $3) r
+JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+ORDER BY r.id
+`
+
+type LiveRuleQueryBatchParams struct {
+	OrgID     pgtype.UUID
+	AfterRule pgtype.UUID
+	Lim       int32
+}
+
+type LiveRuleQueryBatchRow struct {
+	RuleID    pgtype.UUID
+	Uid       string
+	Kind      string
+	Title     string
+	Paused    bool
+	OwnerTeam string
+	Severity  string
+	ForDur    string
+	Tenant    string
+	Condition string
+	Queries   string
+}
+
+// LiveRuleQueryBatch is one batch of the organisation's live rules (#647, the Explore overlay
+// read), each with its head's fields, condition and queries (JSON), keyset on the rule id
+// ascending (the primary key: no new index). The batch's rules are chosen before the join, so
+// each statement reads the head specs of its own rules only.
+func (q *Queries) LiveRuleQueryBatch(ctx context.Context, arg LiveRuleQueryBatchParams) ([]LiveRuleQueryBatchRow, error) {
+	rows, err := q.db.Query(ctx, liveRuleQueryBatch, arg.OrgID, arg.AfterRule, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LiveRuleQueryBatchRow
+	for rows.Next() {
+		var i LiveRuleQueryBatchRow
+		if err := rows.Scan(
+			&i.RuleID,
+			&i.Uid,
+			&i.Kind,
+			&i.Title,
+			&i.Paused,
+			&i.OwnerTeam,
+			&i.Severity,
+			&i.ForDur,
+			&i.Tenant,
+			&i.Condition,
+			&i.Queries,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const ruleBoundaryRows = `-- name: RuleBoundaryRows :many
 SELECT u.rule_id::uuid AS rule_id, t.at, t.labels_hash, t.from_state, t.to_state, t.flags_before, t.flags_after
 FROM unnest($1::uuid[]) AS u(rule_id)

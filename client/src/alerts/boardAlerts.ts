@@ -10,8 +10,16 @@
  * rule at once (no retry), although the cache keeps the last answer.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { createContext, useContext, useMemo, useState } from 'react';
-import { useApi } from '../app/providers';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
+import { useApi, useSession } from '../app/providers';
 import type { AlertOverlayPanel, AlertRuleOverlay, BoardAlertOverlays, Tenant } from '../api/types';
 import { useTimeContext } from '../state/useTimeContext';
 import { orderRules } from './states';
@@ -37,6 +45,11 @@ export interface BoardAlerts {
   readonly titles: Map<string, string>;
   /** Says `text` in the board's live region. */
   readonly announce: (text: string) => void;
+  /**
+   * Explore's rules (#647): rows show the matched refs and the threshold's note instead of the
+   * link state, and only Open rule.
+   */
+  readonly explore?: true;
 }
 
 const NO_RULES: readonly PanelRule[] = Object.freeze([]);
@@ -63,6 +76,38 @@ function isAbort(e: unknown): boolean {
   return typeof e === 'object' && e !== null && 'name' in e && e.name === 'AbortError';
 }
 
+/**
+ * An overlay read (the board's, #526, and Explore's, #647) under `['data', 'alerts', ...key,
+ * fromMs, toMs]` of the shown window: polled, kept a minute, never retried; each read gets the
+ * key's own last answer as `prior` (a 304 resolves to it). `failed`: the last read failed, not by
+ * an abort (fail closed).
+ */
+export function useOverlayRead<T>(
+  key: readonly unknown[],
+  read: (
+    w: { readonly fromMs: number; readonly toMs: number },
+    prior: T | undefined,
+    signal: AbortSignal,
+  ) => Promise<T>,
+  enabled: boolean,
+): { readonly data: T | undefined; readonly failed: boolean } {
+  const queryClient = useQueryClient();
+  const { fromMs, toMs } = useTimeContext().window;
+  const queryKey = ['data', 'alerts', ...key, fromMs, toMs];
+  const q = useQuery({
+    queryKey,
+    queryFn: ({ signal }) => read({ fromMs, toMs }, queryClient.getQueryData<T>(queryKey), signal),
+    enabled,
+    refetchInterval: ALERTS_POLL_MS,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: false,
+    gcTime: ALERTS_GC_MS,
+    staleTime: 0,
+    retry: false,
+  });
+  return { data: q.data, failed: q.isError && !isAbort(q.error) };
+}
+
 /** Each panel's rules, in display order. */
 export function rulesByPanel(
   rules: readonly AlertRuleOverlay[],
@@ -81,29 +126,11 @@ export function rulesByPanel(
 /** The board's linked rules in the shown window; no request while `enabled` is false. */
 export function useBoardAlerts(tenant: Tenant, boardUid: string, enabled: boolean): BoardAlerts {
   const api = useApi();
-  const queryClient = useQueryClient();
-  const { window: w } = useTimeContext();
-  const { fromMs, toMs } = w;
-  const queryKey = ['data', 'alerts', tenant.slug, tenant.scopeEpoch ?? '', boardUid, fromMs, toMs];
-  const q = useQuery({
-    queryKey,
-    queryFn: ({ signal }) =>
-      api.getBoardAlertOverlays(
-        boardUid,
-        { fromMs, toMs },
-        queryClient.getQueryData<BoardAlertOverlays>(queryKey),
-        signal,
-      ),
-    enabled: enabled && boardUid !== '',
-    refetchInterval: ALERTS_POLL_MS,
-    refetchIntervalInBackground: false,
-    refetchOnWindowFocus: false,
-    gcTime: ALERTS_GC_MS,
-    staleTime: 0,
-    retry: false,
-  });
-  const failed = q.isError && !isAbort(q.error);
-  const { data } = q;
+  const { data, failed } = useOverlayRead<BoardAlertOverlays>(
+    [tenant.slug, tenant.scopeEpoch ?? '', boardUid],
+    (w, prior, signal) => api.getBoardAlertOverlays(boardUid, w, prior, signal),
+    enabled && boardUid !== '',
+  );
   // Stable across renders: the panels write their format and title in, the list reads them.
   const [formats] = useState(() => new Map<string, (v: number) => string>());
   const [titles] = useState(() => new Map<string, string>());
@@ -125,4 +152,51 @@ export function useBoardAlerts(tenant: Tenant, boardUid: string, enabled: boolea
 /** The panel's linked rules in display order; [] when none or the read failed. */
 export function usePanelAlerts(panelId: string): readonly PanelRule[] {
   return useContext(BoardAlertsContext).byPanel.get(panelId) ?? NO_RULES;
+}
+
+/** The session's tenant of the route's slug (its scope epoch keys the alert reads). */
+export function useSessionTenant(slug: string): Tenant {
+  const session = useSession();
+  return useMemo(
+    () => session.tenants.find((x) => x.slug === slug) ?? { slug, name: slug },
+    [session.tenants, slug],
+  );
+}
+
+/**
+ * An alert list's open state and the rule it opens at (#526 part B, #647): `onOpenRule` (a chart
+ * chip, a lane span, a menu) remembers the focused element (`opener`, which a list over a full
+ * screen dialog is anchored at) and opens the list at the rule; closing the list puts focus back
+ * there and forgets it.
+ */
+export function useAlertsList(): {
+  readonly isOpen: boolean;
+  readonly focusRule: string | null;
+  readonly opener: RefObject<HTMLElement | null>;
+  readonly onOpenRule: (uid: string | null) => void;
+  readonly onOpenChange: (open: boolean) => void;
+} {
+  const [isOpen, setOpen] = useState(false);
+  const [focusRule, setFocusRule] = useState<string | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const onOpenRule = useCallback((uid: string | null): void => {
+    const at = document.activeElement;
+    opener.current = at instanceof HTMLElement && at !== document.body ? at : null;
+    setFocusRule(uid);
+    setOpen(true);
+  }, []);
+  const onOpenChange = useCallback((open: boolean): void => {
+    setOpen(open);
+    if (open) return;
+    setFocusRule(null);
+    const el = opener.current;
+    // Cleared: a later opening from the badge or the menu returns focus by its own (its trigger).
+    opener.current = null;
+    if (el?.isConnected === true) {
+      requestAnimationFrame(() => {
+        el.focus({ preventScroll: true });
+      });
+    }
+  }, []);
+  return { isOpen, focusRule, opener, onOpenRule, onOpenChange };
 }

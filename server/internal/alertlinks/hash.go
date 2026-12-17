@@ -183,3 +183,24 @@ func QueryHash(qs []Query, refs []string) (string, error) {
 	sum := sha256.Sum256(c)
 	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }
+
+// RefHashes maps each ref of qs to QueryHash(qs, []string{ref}): the hash an Explore query has
+// under that ref when it equals the ref's closure (T16-032, #647). A ref whose closure is missing
+// is omitted.
+func RefHashes(qs []Query) map[string]string {
+	out := make(map[string]string, len(qs))
+	for _, q := range qs {
+		if _, done := out[q.Ref]; done {
+			continue
+		}
+		closure := qs
+		if q.Lang != "expression" {
+			// A query that is not an expression is its own closure: no closure walk (#647 §4.4).
+			closure = []Query{q}
+		}
+		if h, err := QueryHash(closure, []string{q.Ref}); err == nil {
+			out[q.Ref] = h
+		}
+	}
+	return out
+}

@@ -1442,7 +1442,13 @@ answer `503` with a `hint.reason` and log `alert history unavailable` with it; t
 read logs `board overlays unavailable` and answers `redaction_policy_failed`, `query_timeout` or
 `store_unavailable` alike. While it fails, boards hide their alert badges and lists and say
 **Alerts could not be loaded.** (they fail closed); each open board polls it every 15 s, one
-request per board, with a 5 s statement timeout:
+request per board, with a 5 s statement timeout. The Explore overlay read
+(`GET /api/dash/v1/alerting/explore/overlays`, #647) logs `explore overlays unavailable` with the
+same reasons; while it fails, Explore hides every alert band, line and badge and shows the
+**Alerts unavailable** chip. It is polled every 15 s by each Explore page showing a line chart of a
+query, and each read scans every live rule head of the organisation (about 40 ms at the 2,000-rule
+capacity, about 100 ms when all 2,000 rules match; no index or migration of its own). A
+`query_timeout` there with few matches points at a busy Postgres:
 
 | `hint.reason` | Cause | Action |
 |---|---|---|
@@ -1493,9 +1499,9 @@ Every replica serves the [live alert feed](../server/alert-feed.md), a WebSocket
 
 ## Permissions
 
-There is nothing to configure. Every alert rule, history and board overlay route checks the
-permissions of T16-036 and product 07 Table 4.4 (who may read, write, link and detach a rule) at one
-seam, but until sign-in and roles land every request is the local principal's, which holds every
+There is nothing to configure. Every alert rule, history, board overlay and Explore overlay route
+checks the permissions of T16-036 and product 07 Table 4.4 (who may read, write, link and detach a
+rule) at one seam, but until sign-in and roles land every request is the local principal's, which holds every
 permission: nothing is refused and no row is hidden ([Authorization](../server/authorization.md)).
 An authoriser failure answers `503 unavailable`, never an allow; with the local principal it cannot
 fail. The panel list's **Detach** uses `DELETE …/rules/{uid}/links/{board}/{panel}`

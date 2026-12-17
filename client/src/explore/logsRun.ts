@@ -11,6 +11,7 @@ import { formatValue } from '../i18n/format';
 import { t } from '../i18n/t';
 import type { LogPagerInput, LogPagerState } from '../logs/logPager';
 import type { StatusView } from '../pages/explore/QueryStatus';
+import type { ExploreResult } from '../vis/autovis';
 import { framePlan, type FramePlan } from '../vis/framePlan';
 import { COUNT_STYLE } from '../vis/style';
 import { panelUnits } from '../vis/units';
@@ -121,6 +122,17 @@ export function volumePlan(v: VolumeResult): { readonly spec: VisSpec; readonly 
   };
 }
 
+/** A log metric answer as Explore's range result (the alert model's problem series, #647). */
+export function metricResult(s: SeriesResult): ExploreResult {
+  return {
+    kind: 'series',
+    source: 'range',
+    series: s.series,
+    stepMs: s.stepMs,
+    completeness: s.completeness,
+  };
+}
+
 /** A log metric's units: no stored unit, no rate rewrite. */
 const NO_UNITS = panelUnits(undefined, 'line', false);
 
@@ -128,17 +140,11 @@ const NO_UNITS = panelUnits(undefined, 'line', false);
  *  null, title: t('explore.result.title'), units: none})`: a log metric ignores `vis.unit`. A count
  *  of log lines (`countLike`) draws a step with no sample as 0 (`COUNT_STYLE`, T27-002). */
 export function metricPlan(s: SeriesResult): FramePlan {
-  const plan = framePlan(
-    'line',
-    {
-      kind: 'series',
-      source: 'range',
-      series: s.series,
-      stepMs: s.stepMs,
-      completeness: s.completeness,
-    },
-    { isolatedKey: null, title: t('explore.result.title'), units: NO_UNITS },
-  );
+  const plan = framePlan('line', metricResult(s), {
+    isolatedKey: null,
+    title: t('explore.result.title'),
+    units: NO_UNITS,
+  });
   if (s.countLike !== true || plan.notice !== null || plan.spec.kind !== 'line') return plan;
   return { ...plan, spec: { ...plan.spec, style: COUNT_STYLE } };
 }

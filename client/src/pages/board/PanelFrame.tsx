@@ -36,7 +36,7 @@ import { MenuTrigger, RouterProvider, type ButtonProps } from 'react-aria-compon
 import { Link, useHref, useNavigate } from 'react-router';
 import type { DataPanelSpec, PanelSpec } from '../../api/types';
 import { BoardEventsContext } from '../../boards/boardEvents';
-import { usePanelAlerts } from '../../alerts/boardAlerts';
+import { useAlertsList, usePanelAlerts } from '../../alerts/boardAlerts';
 import { ta } from '../../alerts/t';
 import { PanelAlertsList, PanelAlertsTool } from './PanelAlerts';
 import { AlertWindowPanelContext } from '../../alerts/authoring';
@@ -85,7 +85,7 @@ import type {
   View3dState,
 } from '../../engine/api';
 import { useComparisonLayers } from '../../vis/useComparisonLayers';
-import { nextSort, sortRows, toggleIsolation, type SortState } from '../../explore/seriesRows';
+import { nextSort, problemRows, toggleIsolation, type SortState } from '../../explore/seriesRows';
 import { useDelayedFlag } from '../../explore/useDelayedFlag';
 import { useElementWidth } from '../../explore/useElementWidth';
 import { unitLabel } from '../../i18n/format';
@@ -125,7 +125,8 @@ import { coverageText } from '../../vis/reduce';
 import styles from './Board.module.css';
 import { BoardModeContext } from './boardMode';
 import { ThresholdDragLayer } from './ThresholdDragLayer';
-import { AlertLayer, usePanelAlertModel, type PanelChartAlerts } from './AlertLayer';
+import { AlertLayer, type PanelChartAlerts } from './AlertLayer';
+import { usePanelAlertModel } from './usePanelAlertModel';
 import { LegendCompact } from './LegendCompact';
 import { LegendList } from './LegendList';
 import { panelCard } from './panelCard';
@@ -509,13 +510,7 @@ const PanelChart = memo(function PanelChart({
   );
   // T27-009 (c): the problem series lead the legend's ties and show ⚠.
   const problem = alerted?.model.problemKeys;
-  const sorted = useMemo(() => {
-    const lead = new Set(problem ?? []);
-    const out = sortRows(rows, sort, lead);
-    return lead.size === 0
-      ? out
-      : out.map((r) => (lead.has(r.key) ? { ...r, name: `⚠ ${r.name}` } : r));
-  }, [rows, sort, problem]);
+  const sorted = useMemo(() => problemRows(rows, sort, problem), [rows, sort, problem]);
   // A stat's value target carries its chip's state (plan #192 §3).
   const baseInspect = inspect?.onInspect;
   const onInspect = useMemo<ChartFrameProps['onInspect']>(() => {
@@ -1309,28 +1304,13 @@ const DataPanelFrame = forwardRef<
   const inspected = useInspectedPanelId() === panel.id;
   // The linked rules (#526): the header badge and list, and the menu's "Alerts (n)".
   const alertRules = usePanelAlerts(panel.id);
-  const [alertsOpen, setAlertsOpen] = useState(false);
   // Part B: the chart's alert layer opens the list at a rule; closing it returns focus there.
-  const [focusRule, setFocusRule] = useState<string | null>(null);
-  const returnTo = useRef<HTMLElement | null>(null);
-  const onOpenRule = useCallback((uid: string | null): void => {
-    const at = document.activeElement;
-    returnTo.current = at instanceof HTMLElement ? at : null;
-    setFocusRule(uid);
-    setAlertsOpen(true);
-  }, []);
-  const onAlertsOpenChange = useCallback((open: boolean): void => {
-    setAlertsOpen(open);
-    if (open) return;
-    setFocusRule(null);
-    const el = returnTo.current;
-    returnTo.current = null;
-    if (el?.isConnected === true) {
-      requestAnimationFrame(() => {
-        el.focus({ preventScroll: true });
-      });
-    }
-  }, []);
+  const {
+    isOpen: alertsOpen,
+    focusRule,
+    onOpenRule,
+    onOpenChange: onAlertsOpenChange,
+  } = useAlertsList();
   const alertModel = usePanelAlertModel(
     alertRules,
     view.kind === 'frame' ? view.spec.unit : null,
@@ -1343,23 +1323,8 @@ const DataPanelFrame = forwardRef<
   );
   // At full screen the list opens over the dialog, anchored at its opener (the chip or the
   // timeline), which keeps focus and its active option when the list closes.
-  const [fullList, setFullList] = useState<{ readonly focusRule: string | null } | null>(null);
-  const fullAnchor = useRef<HTMLElement | null>(null);
-  const onOpenRuleFull = useCallback((uid: string | null): void => {
-    const at = document.activeElement;
-    fullAnchor.current = at instanceof HTMLElement && at !== document.body ? at : null;
-    setFullList({ focusRule: uid });
-  }, []);
-  const onFullListChange = useCallback((open: boolean): void => {
-    if (open) return;
-    setFullList(null);
-    const el = fullAnchor.current;
-    if (el?.isConnected === true) {
-      requestAnimationFrame(() => {
-        el.focus({ preventScroll: true });
-      });
-    }
-  }, []);
+  const fullList = useAlertsList();
+  const onOpenRuleFull = fullList.onOpenRule;
   const fullAlerts = useMemo(
     () =>
       alertModel === null
@@ -1607,8 +1572,7 @@ const DataPanelFrame = forwardRef<
                     <MenuItem
                       id="alerts"
                       onAction={() => {
-                        setFocusRule(null);
-                        setAlertsOpen(true);
+                        onOpenRule(null);
                       }}
                     >
                       {ta('alerts.overlay.menu', { n: alertRules.length })}
@@ -1706,14 +1670,14 @@ const DataPanelFrame = forwardRef<
         table={{ ...tableBody, inspectorSource: false }}
         alerts={fullAlerts}
         over={
-          fullList === null ? null : (
+          fullList.isOpen && (
             <PanelAlertsList
               panelId={panel.id}
               title={title}
               rules={alertRules}
               isOpen
-              onOpenChange={onFullListChange}
-              triggerRef={fullAnchor}
+              onOpenChange={fullList.onOpenChange}
+              triggerRef={fullList.opener}
               focusRule={fullList.focusRule}
             />
           )

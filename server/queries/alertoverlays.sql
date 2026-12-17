@@ -66,3 +66,20 @@ WHERE i.org_id = sqlc.arg(org_id) AND i.rule_id = ANY(sqlc.arg(rule_ids)::uuid[]
 -- HistoryFloor is the transaction's alert history floor: rows before it are hidden by RLS.
 -- name: HistoryFloor :one
 SELECT pulsus_floor('alert_history')::timestamptz AS floor;
+
+-- LiveRuleQueryBatch is one batch of the organisation's live rules (#647, the Explore overlay
+-- read), each with its head's fields, condition and queries (JSON), keyset on the rule id
+-- ascending (the primary key: no new index). The batch's rules are chosen before the join, so
+-- each statement reads the head specs of its own rules only.
+-- name: LiveRuleQueryBatch :many
+SELECT r.id AS rule_id, r.uid, r.kind, r.title, r.paused,
+       coalesce(v.spec->>'ownerTeam', '')::text AS owner_team, coalesce(v.spec->>'severity', '')::text AS severity,
+       coalesce(v.spec->>'for', '0')::text AS for_dur, coalesce(v.spec->>'tenant', '')::text AS tenant,
+       coalesce(v.spec->'condition', '{}'::jsonb)::text AS condition, coalesce(v.spec->'queries', '[]'::jsonb)::text AS queries
+FROM (SELECT x.org_id, x.id, x.uid, x.kind, x.title, x.paused, x.head_version
+      FROM alert_rules x
+      WHERE x.org_id = sqlc.arg(org_id) AND x.deleted_at IS NULL AND x.id > sqlc.arg(after_rule)::uuid
+      ORDER BY x.id
+      LIMIT sqlc.arg(lim)) r
+JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+ORDER BY r.id;

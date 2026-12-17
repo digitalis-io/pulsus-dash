@@ -44,6 +44,8 @@ func TestE2ETranscripts(t *testing.T) {
 		// answer and a stream that stalls after its first series (E4).
 		"dsf-cut", "dsf-slow", "dsf-stall",
 		"empty",
+		// The Explore alert overlays (#647 e2e:viewport-firing-bands): the ratio of an error rate.
+		"explore-alerts-ratio",
 		// The field overrides (#421 e2e:panel-field-overrides): a line in bytes and a stat with
 		// a series of no finite sample.
 		"fields-net", "fields-stat",

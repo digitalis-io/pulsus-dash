@@ -7,7 +7,9 @@
  * the rule page's links),
  * Detach (confirmed; the link route, #530: a new rule version without this panel's link, also for
  * a board editor who cannot read the rule) and History and Silence, not available yet. A failed
- * read leaves no row; an open list then says the alerts are unavailable.
+ * read leaves no row; an open list then says the alerts are unavailable. In Explore (#647,
+ * `BoardAlerts.explore`) a row shows "Matches ref B" and the threshold's note instead of the link
+ * state, and Open rule as its only action.
  */
 import { QueryClientContext } from '@tanstack/react-query';
 import { useContext, useEffect, useId, useRef, useState, type RefObject } from 'react';
@@ -29,6 +31,7 @@ import {
   type BoardAlerts,
   type PanelRule,
 } from '../../alerts/boardAlerts';
+import { exploreNote } from '../../alerts/exploreAlerts';
 import { linkStateTexts } from '../../alerts/links/text';
 import { overlayCondition, ruleChip } from '../../alerts/ruleChip';
 import { ruleStateText, severityHealth } from '../../alerts/states';
@@ -151,18 +154,33 @@ function RuleRow({
         <span className={cx(styles['severity'])}>{rule.severity}</span>
       </div>
       <div className={cx(styles['chip'])}>{chip}</div>
-      <div
-        className={cx(
-          styles['link'],
-          panel.link.state === 'drifted' ? StateEncoding.degraded.className : undefined,
-        )}
-        data-link={panel.link.state}
-      >
-        {linkStateTexts(panel.link).map((x) => (
-          <span key={x}>{x}</span>
-        ))}
-      </div>
-      {confirming ? (
+      {ctx.explore ? (
+        <div className={cx(styles['link'])}>
+          {(panel.refs.length !== 1 || panel.refs[0] !== 'A') && (
+            <span>{ta('alerts.explore.matches', { refs: panel.refs.join(', ') })}</span>
+          )}
+          <span>{exploreNote(item)}</span>
+        </div>
+      ) : (
+        <div
+          className={cx(
+            styles['link'],
+            panel.link.state === 'drifted' ? StateEncoding.degraded.className : undefined,
+          )}
+          data-link={panel.link.state}
+        >
+          {linkStateTexts(panel.link).map((x) => (
+            <span key={x}>{x}</span>
+          ))}
+        </div>
+      )}
+      {ctx.explore ? (
+        <div className={cx(styles['actions'])}>
+          <Link className={cx(styles['action'])} to={href}>
+            {ta('alerts.overlay.open')}
+          </Link>
+        </div>
+      ) : confirming ? (
         <div className={cx(styles['confirm'])}>
           <p>{ta('alerts.overlay.detachQuestion', { title: rule.title })}</p>
           {refusal !== null && (
@@ -301,6 +319,7 @@ export function PanelAlertsList({
   onOpenChange,
   triggerRef,
   focusRule = null,
+  label = ta('alerts.overlay.list', { title }),
 }: {
   readonly panelId: string;
   readonly title: string;
@@ -310,6 +329,8 @@ export function PanelAlertsList({
   readonly triggerRef: RefObject<HTMLElement | null>;
   /** The row of this rule takes focus (#526 part B). */
   readonly focusRule?: string | null;
+  /** The dialog's name: "Alerts: ‹title›" on a board. */
+  readonly label?: string;
 }) {
   const { failed } = useContext(BoardAlertsContext);
   return (
@@ -320,11 +341,7 @@ export function PanelAlertsList({
       triggerRef={triggerRef}
       wash
     >
-      <Dialog
-        aria-label={ta('alerts.overlay.list', { title })}
-        className={cx(styles['list'])}
-        data-panel-alerts=""
-      >
+      <Dialog aria-label={label} className={cx(styles['list'])} data-panel-alerts="">
         <Heading slot="title" className={cx(styles['heading'])}>
           {ta('alerts.overlay.heading')}
         </Heading>

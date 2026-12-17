@@ -24,7 +24,7 @@ import {
   useState,
 } from 'react';
 import { Link, useBlocker, useLocation, useNavigate } from 'react-router';
-import { useApi, useBoardPrefs, useSession } from '../../app/providers';
+import { useApi, useBoardPrefs } from '../../app/providers';
 import {
   BoardConflictError,
   isApiError,
@@ -38,7 +38,7 @@ import {
 } from '../../api/types';
 import { BoardFiltersContext } from '../../boards/boardFilters';
 import { BoardEventsContext, useBoardEvents } from '../../boards/boardEvents';
-import { BoardAlertsContext, useBoardAlerts } from '../../alerts/boardAlerts';
+import { BoardAlertsContext, useBoardAlerts, useSessionTenant } from '../../alerts/boardAlerts';
 import {
   AlertAuthoringContext,
   AlertWindowPanelContext,
@@ -700,11 +700,7 @@ function BoardEditor({
   // collapsed ones too, and none is made before the board's time is ready.
   const events = useBoardEvents(tenant, timeReady && livePanels.length > 0);
   // The linked rules of every panel (#526 §4.1): one read per window, polled; fails closed.
-  const session = useSession();
-  const tenantInfo = useMemo(
-    () => session.tenants.find((x) => x.slug === tenant) ?? { slug: tenant, name: tenant },
-    [session.tenants, tenant],
-  );
+  const tenantInfo = useSessionTenant(tenant);
   const boardAlerts = useBoardAlerts(tenantInfo, uid, timeReady && livePanels.length > 0);
   const alerts = useMemo(
     () => ({

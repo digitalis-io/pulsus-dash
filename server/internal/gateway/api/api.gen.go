@@ -6320,6 +6320,17 @@ type ErrorEnvelope struct {
 	Error ErrorBody `json:"error"`
 }
 
+// ExploreAlertOverlays An Explore query's alert overlays in [from, to) (T16-035, #647): every readable rule of the tenant matching one of the hashes, once, in uid order, no cap; each rule's panels is exactly [{panel: explore, refs: the matched refs, link: {state: inSync}}].
+type ExploreAlertOverlays struct {
+	// From ms since the Unix epoch
+	From   EpochMs            `json:"from"`
+	Rules  []AlertRuleOverlay `json:"rules"`
+	Tenant string             `json:"tenant"`
+
+	// To ms since the Unix epoch
+	To EpochMs `json:"to"`
+}
+
 // FieldConfig defines model for FieldConfig.
 type FieldConfig struct {
 	Defaults  *FieldDefaults   `json:"defaults,omitempty"`

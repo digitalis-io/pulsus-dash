@@ -120,3 +120,19 @@ export function nextSort(current: SortState | null, column: SortColumn): SortSta
 export function toggleIsolation(current: string | null, key: string): string | null {
   return current === key ? null : key;
 }
+
+/**
+ * `sortRows` with the problem series (`problem`, T27-009 (c)) leading their ties, each named
+ * "⚠ ‹name›" (a board panel's legend and Explore's table, #647).
+ */
+export function problemRows(
+  rows: readonly SeriesRow[],
+  s: SortState | null,
+  problem: readonly string[] | undefined,
+): SeriesRow[] {
+  const lead = new Set(problem);
+  const out = sortRows(rows, s, lead);
+  return lead.size === 0
+    ? out
+    : out.map((r) => (lead.has(r.key) ? { ...r, name: `⚠ ${r.name}` } : r));
+}
