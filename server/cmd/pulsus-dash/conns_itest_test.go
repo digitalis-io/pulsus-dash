@@ -69,9 +69,18 @@ func (p *hbEnv) reserve(t *testing.T, n int) {
 	if p.reserved != 0 || p.replicas.Load() != 0 {
 		t.Fatalf("reserve: call it once, before any replica starts")
 	}
-	// Stub (tests first): no admission and no pool cap yet.
+	g := hbGate(p.cluster)
+	began := time.Now()
+	if err := g.Acquire(context.Background(), int64(n)); err != nil {
+		t.Fatal(err)
+	}
+	if w := time.Since(began); w > time.Second {
+		t.Logf("waited %v for %d of the %s cluster's heartbeat replicas", w.Round(time.Second), n, p.cluster)
+	}
 	p.reserved = n
+	p.env = append(p.env, fmt.Sprintf("PULSUS_DASH_POSTGRES_POOL_MAX=%d", hbPoolMax))
 	p.conns = sampleConns(t, p.db.SuperURL)
+	t.Cleanup(func() { g.Release(int64(n)) })
 }
 
 // admit counts one more live replica; it fails beyond the reservation.
