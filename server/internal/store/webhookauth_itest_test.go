@@ -182,8 +182,8 @@ func TestReceiverUnknownNewestLost(t *testing.T) {
 			flag := func() string {
 				return storetest.QueryString(t, tdb.SuperURL, "SELECT receiver_unknown::text FROM delivery_jobs WHERE id = $1", job)
 			}
-			a1 := claimMark() // attempt 1, its claim lost
-			a2 := claimMark() // the reclaim converts attempt 1; attempt 2, its claim lost too
+			a1 := claimMark()                               // attempt 1, its claim lost
+			a2 := claimMark()                               // the reclaim converts attempt 1; attempt 2, its claim lost too
 			tx(func(ctx context.Context, tx *OrgTx) error { // the next reclaim converts attempt 2
 				_, err := tx.ClaimDeliveryJobs(ctx, uuid.New(), 1)
 				return err
