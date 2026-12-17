@@ -95,3 +95,56 @@ func TestPagerDutyContactPoint(t *testing.T) {
 		})
 	}
 }
+
+// TestPagerDutyRefusals (#754 code review r1 #2 and #3): a contact point with a pagerduty
+// integration refuses sendResolved false (its incidents would never resolve) with
+// contact.delivery.sendResolved.pagerduty at /delivery/sendResolved, on create and on save, and
+// refuses to be the heartbeat contact point (a firing Watchdog about once a minute keeps one
+// incident open) with contact.isHeartbeat.pagerduty at /isHeartbeat, whether the flag or the
+// integration comes second.
+func TestPagerDutyRefusals(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			key := notifytest.PagerDutyEvents().NewRoute(t, nil).Key
+			pd := map[string]any{"uid": "pd", "kind": "pagerduty", "settings": map[string]any{"routingKey": value(key)}}
+			hook := map[string]any{"uid": "hook", "kind": "webhook", "settings": map[string]any{"url": value("https://hooks.example.test/x")}}
+			refused := func(what string, r resp, pointer, key string) {
+				t.Helper()
+				if r.status != http.StatusUnprocessableEntity || !strings.Contains(string(r.raw), `"pointer":"`+pointer+`"`) ||
+					!strings.Contains(string(r.raw), key) {
+					t.Errorf("%s: %d %s, want 422 %s at %s", what, r.status, r.raw, key, pointer)
+				}
+			}
+			body := cp{UID: "quiet", Name: "Quiet", Delivery: map[string]any{"sendResolved": false}, Integrations: []map[string]any{pd}}
+			refused("create with sendResolved false", e.do(t, http.MethodPost, cpRoute, body.json(t)), "/delivery/sendResolved",
+				"contact.delivery.sendResolved.pagerduty")
+			e.create(t, cp{UID: "loud", Name: "Loud", Integrations: []map[string]any{pd}})
+			body = cp{UID: "loud", Name: "Loud", Delivery: map[string]any{"sendResolved": false}, Integrations: []map[string]any{pd}}
+			refused("save with sendResolved false", e.do(t, http.MethodPut, cpRoute+"/loud", body.json(t), "If-Match", `"1"`), "/delivery/sendResolved",
+				"contact.delivery.sendResolved.pagerduty")
+
+			raw := func(m map[string]any) string {
+				b, err := json.Marshal(m)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return string(b)
+			}
+			e.create(t, cp{UID: "pdonly", Name: "PD only", Integrations: []map[string]any{pd}})
+			refused("make a pagerduty contact point the heartbeat", e.do(t, http.MethodPut, cpRoute+"/pdonly",
+				raw(map[string]any{"uid": "pdonly", "name": "PD only", "isHeartbeat": true, "integrations": []map[string]any{pd}}), "If-Match", `"1"`),
+				"/isHeartbeat", "contact.isHeartbeat.pagerduty")
+			refused("create a pagerduty heartbeat", e.do(t, http.MethodPost, cpRoute,
+				raw(map[string]any{"uid": "beat", "name": "Beat", "isHeartbeat": true, "integrations": []map[string]any{pd}})),
+				"/isHeartbeat", "contact.isHeartbeat.pagerduty")
+			if r := e.do(t, http.MethodPost, cpRoute, raw(map[string]any{"uid": "beat", "name": "Beat", "isHeartbeat": true,
+				"integrations": []map[string]any{hook}})); r.status != http.StatusCreated {
+				t.Fatalf("create the heartbeat: %d %s", r.status, r.raw)
+			}
+			refused("add pagerduty to the heartbeat", e.do(t, http.MethodPut, cpRoute+"/beat",
+				raw(map[string]any{"uid": "beat", "name": "Beat", "integrations": []map[string]any{hook, pd}}), "If-Match", `"1"`),
+				"/isHeartbeat", "contact.isHeartbeat.pagerduty")
+		})
+	}
+}
