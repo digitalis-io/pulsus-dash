@@ -6,12 +6,12 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"golang.org/x/sync/semaphore"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
@@ -86,7 +86,7 @@ func (p *hbEnv) reserve(t *testing.T, n int) {
 // admit counts one more live replica; it fails beyond the reservation.
 func (p *hbEnv) admit(t *testing.T) {
 	t.Helper()
-	if live := p.live.Add(1); live > int32(p.reserved) {
+	if live := p.live.Add(1); live > int64(p.reserved) {
 		t.Fatalf("replica %d live with %d reserved: call reserve with the test's peak", live, p.reserved)
 	}
 }
@@ -105,64 +105,46 @@ type connPeaks struct {
 func sampleConns(t *testing.T, superURL string) *connPeaks {
 	t.Helper()
 	cp := &connPeaks{peak: map[string]int{}}
-	ctx, cancel := context.WithCancel(context.Background())
-	conn, err := pgx.Connect(ctx, superURL)
-	if err != nil {
-		cancel()
-		t.Fatalf("connection sampler: %v", err)
-	}
-	done := make(chan struct{})
+	sess := storetest.OpenSession(t, superURL)
+	stop, done := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
 		tick := time.NewTicker(connSample)
 		defer tick.Stop()
 		for {
-			cp.sample(ctx, conn)
+			cp.sample(sess)
 			select {
-			case <-ctx.Done():
+			case <-stop:
 				return
 			case <-tick.C:
 			}
 		}
 	}()
 	t.Cleanup(func() {
-		cancel()
+		close(stop)
 		<-done
-		_ = conn.Close(context.Background())
 		cp.check(t)
 	})
 	return cp
 }
 
-func (cp *connPeaks) sample(ctx context.Context, conn *pgx.Conn) {
-	rows, err := conn.Query(ctx, `SELECT application_name, count(*)::int FROM pg_stat_activity
+func (cp *connPeaks) sample(sess *storetest.Session) {
+	rows, err := sess.Rows(`SELECT application_name, count(*)::text FROM pg_stat_activity
 		WHERE datname = current_database() AND backend_type = 'client backend' AND pid <> pg_backend_pid()
 		GROUP BY 1`)
-	if err != nil {
-		cp.mu.Lock()
-		if ctx.Err() == nil && cp.err == nil {
-			cp.err = err
-		}
-		cp.mu.Unlock()
-		return
-	}
 	now := map[string]int{}
-	for rows.Next() {
-		var name string
-		var n int
-		if err = rows.Scan(&name, &n); err != nil {
+	for _, r := range rows {
+		n, cerr := strconv.Atoi(r[1])
+		if cerr != nil {
+			err = cerr
 			break
 		}
-		now[name] = n
-	}
-	rows.Close()
-	if err == nil {
-		err = rows.Err()
+		now[r[0]] = n
 	}
 	cp.mu.Lock()
 	defer cp.mu.Unlock()
 	if err != nil {
-		if ctx.Err() == nil && cp.err == nil {
+		if cp.err == nil {
 			cp.err = err
 		}
 		return

@@ -46,7 +46,7 @@ type hbEnv struct {
 	// test reserved none and is not admitted), the live replicas and the sampled peaks.
 	cluster  string
 	reserved int
-	live     atomic.Int32
+	live     atomic.Int64
 	conns    *connPeaks
 }
 
