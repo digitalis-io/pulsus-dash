@@ -71,7 +71,11 @@ export const messages = {
     'This board was saved elsewhere (version {version}). Saving will ask which version to keep.',
   'board.reloadFailed': 'Could not reload this board. Your changes are kept.',
   'board.editorLoadFailed':
-    'The editor could not be loaded. Your changes are kept. Reload the page to try again.',
+    "The editor couldn't be loaded. Your changes to this board are kept while this page is open: retry, or close this and save them.",
+  'lazy.loading': 'Loading editor…',
+  'lazy.cancel': 'Cancel',
+  'lazy.retry': 'Retry',
+  'lazy.close': 'Close',
   'board.events.truncated': 'Showing the newest 500 events in this time range.',
   'board.events.failed': 'Events could not be loaded.',
   'board.alerts.failed': 'Alerts could not be loaded.',

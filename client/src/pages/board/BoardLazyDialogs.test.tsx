@@ -105,8 +105,10 @@ describe('unit:board-lazy-dialogs pending', () => {
     act(() => {
       h.release();
     });
-    const d = await screen.findByRole('dialog', { name: 'Edit panel' });
-    expect(await within(d).findByRole('textbox', { name: 'Title' })).toBeTruthy();
+    // The shell's element goes and the editor's own dialog takes its place.
+    const title = await screen.findByRole('textbox', { name: 'Title' });
+    const d = screen.getByRole('dialog', { name: 'Edit panel' });
+    expect(d.contains(title)).toBe(true);
     expect(d).not.toHaveTextContent('Loading editor…');
   });
 
@@ -175,7 +177,7 @@ describe('unit:board-lazy-dialogs failed import', () => {
     const d = await shell('Edit panel');
     const alert = await within(d).findByRole('alert');
     expect(alert).toHaveTextContent('Your changes to this board are kept while this page is open');
-    expect(d.textContent ?? '').not.toMatch(/reload/i);
+    expect(d.textContent).not.toMatch(/reload/i);
     expect(d).not.toHaveAttribute('aria-busy', 'true');
     expect(within(d).getByRole('button', { name: 'Retry' })).toBeTruthy();
     await t.user.click(within(d).getByRole('button', { name: 'Close' }));
@@ -204,8 +206,8 @@ describe('unit:board-lazy-dialogs failed import', () => {
     const d = await shell('Edit panel');
     await within(d).findByRole('alert');
     await t.user.click(within(d).getByRole('button', { name: 'Retry' }));
-    const editor = await screen.findByRole('dialog', { name: 'Edit panel' });
-    expect(await within(editor).findByRole('textbox', { name: 'Title' })).toBeTruthy();
+    const title = await screen.findByRole('textbox', { name: 'Title' });
+    expect(screen.getByRole('dialog', { name: 'Edit panel' }).contains(title)).toBe(true);
     expect(tries).toBe(2);
   });
 
@@ -217,7 +219,7 @@ describe('unit:board-lazy-dialogs failed import', () => {
     await t.user.click(screen.getByRole('menuitem', { name: /^Add alert…/ }));
     const d = await shell('Alert editing');
     await within(d).findByRole('alert');
-    expect(d.textContent ?? '').not.toMatch(/reload/i);
+    expect(d.textContent).not.toMatch(/reload/i);
     await t.user.click(within(d).getByRole('button', { name: 'Close' }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Alert editing' })).toBeNull();

@@ -7,18 +7,10 @@
  * re-render with it (#111). The window and the dialogs are a dynamic entry (`PanelAlertDialogs-*`,
  * #752): a board loads alert editing only when it opens. The menu's items start its import as the
  * menu opens, and the board's `open` as a request is made, so it is usually in before it renders;
- * until then nothing shows, and a chunk that fails to load shows a notice.
+ * until then its modal shell shows, cancellable, and a failed import shows its notice there with
+ * Retry and Close (`LazyDialog`).
  */
-import {
-  lazy,
-  Suspense,
-  useContext,
-  useEffect,
-  useState,
-  type ComponentType,
-  type JSX,
-  type ReactNode,
-} from 'react';
+import { useContext, useEffect, type JSX, type ReactNode } from 'react';
 import type { DataPanelSpec } from '../../api/types';
 import { useAlertAuthoring } from '../../alerts/authoring';
 import { addAlertBlock } from '../../alerts/fromPanel';
@@ -28,21 +20,19 @@ import { BoardRunContext } from '../../boards/boardRunContext';
 import type { PanelRun } from '../../boards/usePanelRun';
 import { cx } from '../../kit/cx';
 import { MenuItem } from '../../kit/Menu';
-import { ChunkBoundary } from '../../widgets/text/ChunkBoundary';
 import styles from './Board.module.css';
+import { dialogLoader, LazyDialog } from './lazyDialog';
+import { panelCard } from './panelCard';
 import type { PanelAlertDialogProps } from './PanelAlertDialogs';
 
-let loaded: ComponentType<PanelAlertDialogProps> | null = null;
-const load = () =>
-  import('./PanelAlertDialogs').then((m) => {
-    loaded = m.PanelAlertDialog;
-    return { default: m.PanelAlertDialog };
-  });
-const LazyDialog = lazy(load);
+export const panelAlertDialogLoader = dialogLoader<PanelAlertDialogProps>(async () => {
+  const m = await import('./PanelAlertDialogs');
+  return m.PanelAlertDialog;
+});
 
 /** Starts the alert window's and dialogs' import (a no-op once loaded). */
 export function preloadPanelAlertDialogs(): void {
-  load().catch(() => undefined);
+  panelAlertDialogLoader.load().catch(() => undefined);
 }
 
 /** The panel menu's alert items; nothing outside a board or with alerting off. */
@@ -104,23 +94,17 @@ export function PanelAlertMount(p: PanelAlertMountProps): JSX.Element | null {
   const authoring = useAlertAuthoring();
   const request = authoring?.request ?? null;
   if (authoring === null || request === null || request.panelId !== p.panel.id) return null;
-  return <DialogSlot {...p} />;
-}
-
-/** Fixed at mount: the loaded dialog once its chunk has arrived, else the lazy one. */
-function DialogSlot(p: PanelAlertMountProps): JSX.Element {
-  const [Dialog] = useState<ComponentType<PanelAlertDialogProps>>(() => loaded ?? LazyDialog);
   return (
-    <ChunkBoundary
-      fallback={
-        <p role="alert" className={cx(styles['notice'])}>
-          {ta('alerts.panel.loadFailed')}
-        </p>
-      }
-    >
-      <Suspense fallback={null}>
-        <Dialog {...p} />
-      </Suspense>
-    </ChunkBoundary>
+    <LazyDialog
+      loader={panelAlertDialogLoader}
+      props={p}
+      title={ta('alerts.panel.dialogLoading')}
+      size="workspace"
+      origin={() => panelCard(document, p.panel.id)}
+      failed={ta('alerts.panel.loadFailed')}
+      onClose={() => {
+        authoring.close();
+      }}
+    />
   );
 }

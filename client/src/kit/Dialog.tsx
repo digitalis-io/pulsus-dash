@@ -5,7 +5,7 @@ import {
   ModalOverlay,
   type DialogProps as AriaDialogProps,
 } from 'react-aria-components';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import styles from './Dialog.module.css';
 import { cx } from './cx';
 import { Icon, type IconName } from './Icon';
@@ -54,6 +54,8 @@ export interface ModalDialogProps {
    * dialog is for, at a glance. Decorative: the dialog's name stays the title.
    */
   icon?: IconName;
+  /** The dialog's content is still loading (`aria-busy`; #752: an on-demand dialog's shell). */
+  busy?: boolean;
 }
 
 /** The surface's origin as it opens: the given element, else the last press, else the focused one. */
@@ -95,6 +97,7 @@ export function ModalDialog({
   tag,
   material = 'solid',
   icon,
+  busy = false,
 }: ModalDialogProps) {
   const [closing, setClosing] = useState(false);
   const closingRef = useRef(false);
@@ -116,6 +119,14 @@ export function ModalDialog({
     },
     [from],
   );
+  // `aria-busy` on the dialog element: React Aria's Dialog does not pass it through.
+  const busyRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = busyRef.current;
+    if (el === null) return;
+    if (busy) el.setAttribute('aria-busy', 'true');
+    else el.removeAttribute('aria-busy');
+  });
   const onExited = useCallback(() => {
     if (!closingRef.current) return;
     closingRef.current = false;
@@ -154,6 +165,7 @@ export function ModalDialog({
         )}
       >
         <AriaDialog
+          ref={busyRef}
           className={cx(
             styles['dialog'],
             size === 'wide'
