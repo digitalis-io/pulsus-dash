@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -37,13 +39,23 @@ type hbEnv struct {
 	*pipelineEnv
 	hb     *notifytest.HeartbeatReceiver
 	budget core.HeartbeatBudget
+	// replicas numbers the replicas started: replica n's pools carry application_name hb<n> and
+	// hb<n>-lease, so pg_stat_activity attributes each connection (#739).
+	replicas atomic.Int32
+	// The connection budget (conns_itest_test.go): the cluster, the replicas reserved (0: the
+	// test reserved none and is not admitted), the live replicas and the sampled peaks.
+	cluster  string
+	reserved int
+	live     atomic.Int64
+	conns    *connPeaks
 }
 
 func newHBEnv(t *testing.T, c storetest.Cluster, extra string) *hbEnv {
 	t.Helper()
 	p := newPipelineEnv(t, c, extra)
 	p.env = append(p.env, hbPollEnv)
-	return &hbEnv{pipelineEnv: p, hb: notifytest.NewHeartbeatReceiver(t, 4*time.Second), budget: core.NewHeartbeatBudget(2 * time.Second)}
+	return &hbEnv{pipelineEnv: p, hb: notifytest.NewHeartbeatReceiver(t, 4*time.Second), budget: core.NewHeartbeatBudget(2 * time.Second),
+		cluster: c.Name}
 }
 
 // replicaOpts are one in-process replica's differences: extra environment, the app (and lease)
@@ -61,10 +73,12 @@ type replicaOpts struct {
 func (p *hbEnv) start(t *testing.T, o replicaOpts) *served {
 	t.Helper()
 	env := slices.Clone(p.env)
-	if o.appURL != "" {
-		env = slices.DeleteFunc(env, func(v string) bool { return strings.HasPrefix(v, "PG_APP=") })
-		env = append(env, "PG_APP="+o.appURL)
+	appURL := o.appURL
+	if appURL == "" {
+		appURL = p.db.AppURL
 	}
+	env = slices.DeleteFunc(env, func(v string) bool { return strings.HasPrefix(v, "PG_APP=") })
+	env = append(env, "PG_APP="+withAppName(t, appURL, fmt.Sprintf("hb%d", p.replicas.Add(1))))
 	env = append(env, o.env...)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -80,7 +94,17 @@ func (p *hbEnv) start(t *testing.T, o replicaOpts) *served {
 	if o.at != nil {
 		re.NotifyHooks = func(n *notify.Options) { notify.SetHooks(n, o.at, nil) }
 	}
-	go func() { s.done <- run(ctx, re) }()
+	admitted := p.reserved > 0
+	if admitted {
+		p.admit(t)
+	}
+	go func() {
+		code := run(ctx, re)
+		if admitted {
+			p.live.Add(-1)
+		}
+		s.done <- code
+	}()
 	t.Cleanup(func() {
 		cancel()
 		_ = ln.Close()
@@ -96,6 +120,26 @@ func (p *hbEnv) start(t *testing.T, o replicaOpts) *served {
 		}
 	})
 	return s
+}
+
+// childApp returns the PG_APP entry for a serve child process of this test: the next replica
+// name hb<n>, so the connection sampler budget-checks the child like an in-process replica.
+func (p *hbEnv) childApp(t *testing.T) string {
+	t.Helper()
+	return "PG_APP=" + withAppName(t, p.db.AppURL, fmt.Sprintf("hb%d", p.replicas.Add(1)))
+}
+
+// withAppName returns the Postgres URL u with application_name set to name.
+func withAppName(t *testing.T, u, name string) string {
+	t.Helper()
+	pu, err := url.Parse(u)
+	if err != nil {
+		t.Fatalf("app URL does not parse")
+	}
+	q := pu.Query()
+	q.Set("application_name", name)
+	pu.RawQuery = q.Encode()
+	return pu.String()
 }
 
 func tail(s string, n int) string {

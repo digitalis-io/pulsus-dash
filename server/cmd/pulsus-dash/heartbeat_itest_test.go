@@ -25,6 +25,7 @@ func TestHeartbeatHealth(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			p := newHBEnv(t, c, "")
+			p.reserve(t, 1)
 			gate := &claimGate{}
 			s := p.start(t, replicaOpts{at: func(pt notify.HookPoint, _ *notify.HookInfo) bool {
 				if pt == notify.HookClaimStart {
@@ -87,6 +88,7 @@ func TestHeartbeatHealthyGaps(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			t.Parallel()
 			p := newHBEnv(t, c, "")
+			p.reserve(t, 2)
 			hbFaults(t, p.db.SuperURL)
 			a := p.start(t, replicaOpts{})
 			defer stopQuiet(a)
@@ -134,10 +136,11 @@ func TestHeartbeatOnlyOrgTakeover(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			p := newHBEnv(t, c, "server:\n  listen: 127.0.0.1:0\n")
+			p.reserve(t, 2)
 			d := &leaseDB{db: p.db, cfg: p.cfg, env: p.env, s: storetest.OpenSession(t, p.db.SuperURL)}
-			a := d.startPlain(t)
+			a := d.startPlain(t, p.childApp(t))
 			holderA, _ := waitLeader(t, p.db.SuperURL, "", 30*time.Second)
-			b := d.startPlain(t)
+			b := d.startPlain(t, p.childApp(t))
 			p.hbPoint(t, a.addr(t, "listening"))
 			first := p.hb.WaitArrival(t, time.Time{}, 90*time.Second)
 			committed := firstCommit(t, p.db.SuperURL, 0, time.Minute)
@@ -233,6 +236,7 @@ func TestDeploymentHeartbeatLifecycle(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			t.Parallel()
 			p := newHBEnv(t, c, "")
+			p.reserve(t, 4)
 			api := p.start(t, replicaOpts{stall: stallFile(t, true)})
 			defer stopQuiet(api)
 			worker := p.start(t, replicaOpts{stall: stallFile(t, true)})
@@ -327,6 +331,7 @@ func TestDeploymentHeartbeatSplitConfig(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			t.Parallel()
 			p := newHBEnv(t, c, "")
+			p.reserve(t, 4)
 			const every = 30 * time.Second
 			const phase = 150 * time.Second
 			api := p.start(t, replicaOpts{stall: stallFile(t, true)})

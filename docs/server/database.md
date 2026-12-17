@@ -3,8 +3,8 @@
 Pulsus Dash keeps its configuration and derived state in Postgres
 ([ADR-0012](../../designs/adr/0012-derived-state-in-postgres.md),
 [T11](../../designs/technical/T11-postgres-schema.md)). This page covers the roles, the
-migrations, the row-level security model, the audit partitions, how migrations run and are checked, and the integration
-tests. PostgreSQL 15 or newer is required, and no extension is needed (T11-001).
+migrations, the row-level security model, the audit partitions, the connections each replica opens, how migrations run
+and are checked, and the integration tests. PostgreSQL 15 or newer is required, and no extension is needed (T11-001).
 
 ## Roles
 
@@ -1260,6 +1260,55 @@ ids, domains and times only), `LISTEN dash_alerting_rules`,
 `Db.FencedTx(ctx, org, fence, fn)` is `Tx` behind the lease guard: the guard runs first, then the
 organisation is bound as in `Tx` ([fenced writes](alerting-leader.md#fenced-writes)). Queries are written in `server/queries/*.sql` and compiled by sqlc into
 `internal/store/dbgen`.
+
+## Connections per replica
+
+Each `serve` replica opens two pools as `pulsus_app` and no other connection:
+
+| Pool | URL | Peak connections | `application_name` |
+|---|---|---|---|
+| main | `postgres.app_url_ref` | `postgres.pool_max` (default 32, 1 to 512) | the URL's `application_name`, default `pulsus-dash` |
+| lease | `alerting.lease.dsn_ref` (default: the app URL) | 6: the lease loop's connection, the reserved release connection and four `LISTEN`s (the lease, the rule cache, the delivery jobs, the alert feed); 5 with `alerting.delivery.enabled: false` | its URL's `application_name` (default `pulsus-dash`) with `-lease`: the app URL's name unless `alerting.lease.dsn_ref` is set, then that URL's |
+
+So **a replica's peak is `postgres.pool_max` + 6 connections: 38 at the defaults.** The
+evaluator, the dispatcher, the delivery worker, the watchdog and every other component share the
+main pool; none opens its own. Each lease connection is held by one user at a time and closed
+before that user reopens it ([lease connections](alerting-leader.md#lease-connections)).
+
+The main pool opens connections on demand and keeps an idle one for up to 30 minutes. A replica's
+start-up runs its background loops at once, so an idle replica that has just started holds about
+11 main connections and its 6 lease connections (17 in all, measured on PostgreSQL 15 and 16 with
+one organisation); under load it grows up to the peak.
+
+**Sizing.** The replicas' peaks, plus `migrate` (a few connections while it runs) and any other
+client, must fit in `max_connections` minus `superuser_reserved_connections`: 97 on a default
+PostgreSQL (100 and 3). Two replicas at the defaults (76) fit; three (114) do not, so set
+`postgres.pool_max` to `(97 − other clients) ÷ replicas − 6` or lower, for example 20 for three
+replicas (78). A replica that finds no free slot gets `too many clients already` or `remaining
+connection slots are reserved` (SQLSTATE `53300`) on the statement that needed the connection.
+
+**Attribution.** Give each replica its own `application_name` in its app URL (for example
+`?application_name=pulsus-dash-0`) to tell the replicas and their pools apart. When
+`alerting.lease.dsn_ref` is set, the lease pool takes its name from that URL instead, so set the
+same `application_name` there too (`pulsus-dash-0` gives `pulsus-dash-0-lease`); without it every
+replica's lease pool is `pulsus-dash-lease`:
+
+```sql
+SELECT application_name, state, count(*) FROM pg_stat_activity
+WHERE datname = 'pulsus_dash' GROUP BY 1, 2 ORDER BY 1, 2;
+```
+
+`migrate` always connects as `pulsus-dash`.
+
+**In the integration tests** the heartbeat itests in `server/cmd/pulsus-dash` run up to four
+in-process replicas each, in parallel with each other and the rest of the package, against
+clusters at the default `max_connections` (#739). Their replicas run with `postgres.pool_max` 4
+(a budget of 10 connections each) and carry `application_name` `hb<n>`, the serve child
+processes of the leader takeover test too. A test reserves its peak
+number of replicas before starting any; at most 7 run on one cluster at once (70 connections), and
+the others wait in order. Each test samples `pg_stat_activity` every 250 ms and fails when a
+replica exceeds its budget (`TestHeartbeatReplicaConnections` checks one leading replica that
+delivers).
 
 ## Migrations
 
