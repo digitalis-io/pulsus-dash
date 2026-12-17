@@ -399,7 +399,8 @@ the browser memory, near 350 MB for 500 series over 30 days at 1 minute)
 ([client alerts](../client/alerts.md#the-shard-pool-673)).
 
 **Postgres.** Per replica, up to `postgres.pool_max` (default 32) connections on the main URL and
-five on the lease URL.
+six on the lease URL (five with delivery disabled): 38 at the defaults, so three replicas need a
+smaller `pool_max` on a default PostgreSQL ([connections per replica](../server/database.md#connections-per-replica)).
 
 **Storage.** `alert_transitions`, `notification_deliveries`, `notification_job_log` and
 `alert_notifications` are kept 13 months in monthly partitions, and `rule_eval_stats` 30 days in

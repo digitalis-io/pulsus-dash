@@ -227,7 +227,7 @@ A source that honours cancellation never reaches this bound.
 Every candidate, leading or not, keeps the compiled head versions. `Run` refreshes the cache at
 start, on `NOTIFY dash_alerting_rules` (every rule save sends it at commit), whenever its `LISTEN`
 (re)registers, and every 60 s. NOTIFYs are debounced by 100 ms. `LISTEN` runs on a lease
-connection, so the lease pool has five connections.
+connection, one of a replica's six ([connections per replica](database.md#connections-per-replica)).
 
 A refresh reads `rules_for_eval(1, 0)`. Then, per organisation, one transaction reads the bindings
 and the specs of new or changed versions only. Each new version is compiled once:
