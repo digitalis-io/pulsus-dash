@@ -203,7 +203,7 @@ Receiver time, poll 2 s (E 3.4 s, W 8.4 s, P 51.6 s):
 
 | Metric | Where | Meaning |
 |---|---|---|
-| `dash_alerting_heartbeat_ticks_total{outcome}` | leader | `committed`, `failed` (retried after 1 s) or `fenced` |
+| `dash_alerting_heartbeat_ticks_total{outcome}` | leader | `committed`, `failed` (retried after 1 s), `fenced`, `superseded` (a newer tick replaced it before its write, #737) or `stale` (older than 40 s when its write would start: not written) |
 | `dash_alerting_heartbeat_enqueued_total{outcome}` | leader | schedule steps: `enqueued`, `ahead`, `stale`, `restarted`, `no_destination` |
 | `dash_alerting_heartbeat_age_seconds` | leader | the largest time since an organisation's last committed tick (0 elsewhere) |
 | `dash_alerting_heartbeat_deployment{state}` | leader | 1 on the deployment heartbeat state it last reported |

@@ -354,13 +354,19 @@ func (t *OrgTx) LoadIncidents(ctx context.Context, since time.Time) ([]IncidentR
 	return incs, members, nil
 }
 
-// NextIncidentNumber takes the organisation's next incident number (INC-n), 1 first.
-func (t *OrgTx) NextIncidentNumber(ctx context.Context) (int64, error) {
-	n, err := t.q.NextIncidentNumber(ctx, pgUUID(t.org))
-	if err != nil {
-		return 0, fmt.Errorf("store: next incident number: %w", err)
+// TakeIncidentNumbers takes the organisation's next n consecutive incident numbers (INC-n, 1
+// first) in one statement and returns the first (#737). n must be at least 1 (else an error and
+// no statement). The sequence row stays locked until the transaction ends: a concurrent visit
+// waits, and a rollback uses none up.
+func (t *OrgTx) TakeIncidentNumbers(ctx context.Context, n int) (int64, error) {
+	if n < 1 {
+		return 0, fmt.Errorf("store: take incident numbers: n %d", n)
 	}
-	return n, nil
+	first, err := t.q.TakeIncidentNumbers(ctx, dbgen.TakeIncidentNumbersParams{OrgID: pgUUID(t.org), N: int64(n)})
+	if err != nil {
+		return 0, fmt.Errorf("store: take incident numbers: %w", err)
+	}
+	return first, nil
 }
 
 // RuleMeta reads the title and owner team of the rules ids.

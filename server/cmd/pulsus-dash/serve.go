@@ -684,10 +684,12 @@ func startCandidate(ctx context.Context, e runEnv, cfg *config.Config, db *store
 				return grp.Work(ctx, w)
 			}
 		}
-		work = leaderWork(ev.Work, grpWork, dispWork, hbWork, rc.Work)
+		work = leaderWork(ev.Work, ev.Step, grpWork, dispWork, hbWork, rc.Work)
 	}
+	// With the evaluator wired, the lease's liveness is its progress (ADR-0084): only its commits
+	// and confirmed idles mark it, never the other steps' return.
 	deps := leader.Deps{DB: db, Lease: l, Org: install.BootstrapOrg, Work: work, Self: self, Logger: logger,
-		SyncStandby: db.SyncStandby}
+		SyncStandby: db.SyncStandby, SchedulerProgress: source != nil}
 	if prober != nil {
 		// The PulsusDB-partition yield (#593): the watcher reads the health window; the members row
 		// carries the prober's okAtMs.
@@ -946,14 +948,25 @@ func evalProgress(ev *eval.Evaluator) incidents.ProgressFunc {
 }
 
 // leaderWork is the alerting leader's pass: the evaluator, the incident grouper, the dispatcher,
-// the heartbeat's provisioning and stage 1's sweep (#706), in this order, the nil ones skipped
-// (#678 §3.3).
-func leaderWork(ev, grp, disp, hb, rcaSweep leader.WorkFunc) leader.WorkFunc {
+// the heartbeat's provisioning and stage 1's sweep (#706), in this order, with the evaluator's Step
+// after each of the grouper, the dispatcher and the heartbeat (ADR-0084: the evaluator keeps
+// committing and marking progress while the other steps run), the nil ones skipped (#678 §3.3).
+func leaderWork(ev, evStep, grp, disp, hb, rcaSweep leader.WorkFunc) leader.WorkFunc {
 	var fs []leader.WorkFunc
-	for _, f := range []leader.WorkFunc{ev, grp, disp, hb, rcaSweep} {
-		if f != nil {
-			fs = append(fs, f)
+	if ev != nil {
+		fs = append(fs, ev)
+	}
+	for _, f := range []leader.WorkFunc{grp, disp, hb} {
+		if f == nil {
+			continue
 		}
+		fs = append(fs, f)
+		if evStep != nil {
+			fs = append(fs, evStep)
+		}
+	}
+	if rcaSweep != nil {
+		fs = append(fs, rcaSweep)
 	}
 	return leader.Sequence(fs...)
 }

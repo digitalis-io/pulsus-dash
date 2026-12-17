@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"slices"
 	"sync"
@@ -70,6 +71,49 @@ type fakeDB struct {
 	hbOrgsErr error
 	hbEvents  map[[32]byte]hbEvent
 	hbWrites  []hbEvent // every InsertHeartbeatEvent call, applied or not
+
+	// progress is every MarkProgress call (ADR-0084), with the fence token at the call; batchErr
+	// fails every WriteEvalBatch (the heartbeat inserts still commit).
+	progress []progressMark
+	batchErr error
+	// hbDelay makes every heartbeat insert take this long (#737 code review r1 #1).
+	hbDelay time.Duration
+	// hbDelayOrg overrides hbDelay per organisation; hbFail fails an organisation's inserts.
+	hbDelayOrg map[core.OrgID]time.Duration
+	hbFail     map[core.OrgID]bool
+}
+
+// progressMark is one MarkProgress call.
+type progressMark struct {
+	at    time.Time
+	token int64
+}
+
+// MarkProgress records a progress mark (eval.Writer).
+func (f *fakeDB) MarkProgress() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.progress = append(f.progress, progressMark{at: time.Now(), token: f.fence.Token})
+}
+
+// marksIn returns the progress marks at or after from and before to.
+func (f *fakeDB) marksIn(from, to time.Time) []progressMark {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []progressMark
+	for _, m := range f.progress {
+		if !m.at.Before(from) && m.at.Before(to) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// nProgress is the number of progress marks so far.
+func (f *fakeDB) nProgress() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.progress)
 }
 
 // hbEvent is one heartbeat event insert: its tick, fencing and the Write it ran in (from 1).
@@ -107,9 +151,21 @@ func (f *fakeDB) HeartbeatOrgIDs(context.Context) ([]core.OrgID, error) {
 func (x *fakeTx) InsertHeartbeatEvent(_ context.Context, ev core.HeartbeatEvent) (int64, bool, error) {
 	f := x.f
 	f.mu.Lock()
+	delay, fail := f.hbDelay, f.hbFail[x.org]
+	if d, ok := f.hbDelayOrg[x.org]; ok {
+		delay = d
+	}
+	f.mu.Unlock()
+	if delay > 0 {
+		time.Sleep(delay) // a slow heartbeat transaction, whatever its context (a synctest timer)
+	}
+	f.mu.Lock()
 	defer f.mu.Unlock()
 	e := hbEvent{org: x.org, tick: ev.Tick, fencing: ev.Fencing, write: x.n, at: time.Now()}
 	f.hbWrites = append(f.hbWrites, e)
+	if fail {
+		return 0, false, errors.New("heartbeat insert failed")
+	}
 	if !x.apply {
 		return 0, false, nil
 	}
@@ -318,6 +374,9 @@ func (x *fakeTx) WriteEvalBatch(ctx context.Context, b core.EvalBatch) ([]core.I
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.writes = append(f.writes, b)
+	if f.batchErr != nil {
+		return nil, nil, nil, f.batchErr
+	}
 	if !x.apply {
 		return nil, nil, nil, nil
 	}
@@ -487,6 +546,9 @@ func series(labels []keyhash.Label, v float64) eval.Series {
 type logRec struct {
 	mu   sync.Mutex
 	recs []logEntry
+	// blockMsg, when set, makes Handle block on block for that message (a stalled log handler).
+	blockMsg string
+	block    chan struct{}
 }
 
 type logEntry struct {
@@ -498,6 +560,12 @@ func (h *logRec) Enabled(context.Context, slog.Level) bool { return true }
 func (h *logRec) Handle(_ context.Context, r slog.Record) error {
 	e := logEntry{msg: r.Message, attrs: map[string]any{}}
 	r.Attrs(func(a slog.Attr) bool { e.attrs[a.Key] = a.Value.Any(); return true })
+	h.mu.Lock()
+	blockMsg, block := h.blockMsg, h.block
+	h.mu.Unlock()
+	if block != nil && r.Message == blockMsg {
+		<-block
+	}
 	h.mu.Lock()
 	h.recs = append(h.recs, e)
 	h.mu.Unlock()
@@ -546,12 +614,14 @@ type harness struct {
 	passDur []time.Duration
 }
 
-// newHarness builds an evaluator over db and src with o (DB, Source, Clock, Logger and OnCommit
-// are set here). The cache is refreshed once; no pass has run.
+// newHarness builds an evaluator over db and src with o (DB, Source unless src is nil, Clock,
+// Logger and OnCommit are set here). The cache is refreshed once; no pass has run.
 func newHarness(t *testing.T, db *fakeDB, src *evaltest.FakeSource, o eval.Options) *harness {
 	t.Helper()
 	h := &harness{t: t, db: db, src: src, log: &logRec{}}
-	o.Source = src
+	if src != nil {
+		o.Source = src
+	}
 	o.Clock = time.Now
 	o.Logger = slog.New(h.log)
 	o.OnCommit = func(c eval.CommitInfo) {
@@ -568,11 +638,22 @@ func newHarness(t *testing.T, db *fakeDB, src *evaltest.FakeSource, o eval.Optio
 	return h
 }
 
-// stop ends the term's goroutines and releases every hung call.
+// stop ends the term's goroutines and releases every hung call; it outwaits the slow heartbeat
+// writes (hbDelay ignores the context), so the bubble ends with no goroutine left.
 func (h *harness) stop() {
 	h.cancel()
+	h.ev.EndLifetime()
 	if h.src != nil {
 		h.src.Release()
+	}
+	h.db.mu.Lock()
+	d := h.db.hbDelay
+	for _, x := range h.db.hbDelayOrg {
+		d = max(d, x)
+	}
+	h.db.mu.Unlock()
+	if d > 0 {
+		time.Sleep(d + time.Second)
 	}
 }
 

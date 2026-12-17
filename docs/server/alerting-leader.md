@@ -5,14 +5,18 @@ holder is the alerting leader: it runs rule evaluation and the [dispatcher](aler
 (and later the timers), while the other processes stay hot standbys. Deliveries do not need the lease: the
 [delivery worker](alert-delivery.md) runs on every process and claims jobs per organisation. The
 leader's work pass is `leader.Sequence` of the [alert evaluator](alert-evaluator.md), which asks
-PulsusDB through the [alert query source](alert-query-source.md) (#570), and then the dispatcher
-(#601; not run with `alerting.delivery.enabled: false`). `Sequence` stops at a fenced or ended
-term and reports `ErrNoProgress` after running the rest. The lease itests replace it with a probe that
-writes fenced rows. The [alerting overview](alerting.md) lists every alerting page, and
+PulsusDB through the [alert query source](alert-query-source.md) (#570), the
+[incident grouper](incidents.md), the dispatcher (#601; not run with
+`alerting.delivery.enabled: false`), the deployment heartbeat's provisioning and stage 1's sweep,
+with the evaluator's `Step` after the grouper, the dispatcher and the heartbeat
+([liveness](#liveness-the-evaluators-progress-737)). `Sequence` stops at a fenced or ended term;
+when any step made no progress it returns `ErrNoProgress` joined with the other steps' errors,
+after running the rest. The lease itests replace it with a probe that writes fenced rows. The [alerting overview](alerting.md) lists every alerting page, and
 [Operating alerting](../operations/alerting.md) has the runbooks.
 
 Design: [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md) §1 to §3, §5, §7,
-§9 and §10; T16-006 in [T16](../../designs/technical/T16-alert-evaluator.md); T06-015 and §4.6 in
+§9 and §10; [ADR-0084](../../designs/adr/0084-leader-liveness-is-scheduler-progress.md) (liveness,
+amending ADR-0073 §2); T16-006 in [T16](../../designs/technical/T16-alert-evaluator.md); T06-015 and §4.6 in
 [T06](../../designs/technical/T06-bff-architecture.md); T11-011 and §4.6 in
 [T11](../../designs/technical/T11-postgres-schema.md); T19-008 in
 [T19](../../designs/technical/T19-deployment.md); ENT-029 (the lease and failover part) in
@@ -42,7 +46,9 @@ lease row, so a takeover `UPDATE` waits until every leader transaction in flight
 rolled back, then re-checks the expiry (T11-011). A guard that finds no row rolls back with
 `core.ErrFenced` and the term steps down with reason `fenced`. A fenced transaction is bounded to
 2 s: a 2 s context deadline, plus `statement_timeout` and `idle_in_transaction_session_timeout` of
-2 s, so a share lock never holds a renewal back for long, even when the Go side stalls.
+2 s, so a share lock never holds a renewal back for long, even when the Go side stalls. Its
+rollback, after a failure or a cancellation, runs under its own 2 s deadline (#737), so a stalled
+cleanup never holds the caller longer.
 
 The leader's work gets a `Writer` per term. It is bound to that term's fence and context, never to
 the current one: a pass that outlives its term gets `ErrNotLeader` and makes no database call, and
@@ -50,8 +56,36 @@ it can never write with a newer term's token.
 
 A pass may return `leader.ErrNoProgress` (the evaluator's state is still loading). That is not an
 error and is not logged, but the term loop does not report progress for that pass, so the liveness
-gate below ends a term whose work never makes progress. Any other error is logged as
-`alerting_pass_failed`; `ErrFenced` and `ErrNotLeader` end the term.
+gate below ends a term whose work never makes progress. The other errors joined with it, and any
+other error, are logged as `alerting_pass_failed`; `ErrFenced` and `ErrNotLeader` end the term.
+
+### Liveness: the evaluator's progress (#737)
+
+The lease renews only while the scheduler reported progress in the last 10 s. In `serve`, with the
+evaluator wired (`leader.Deps.SchedulerProgress` true), only the evaluator reports it, through
+`Writer.MarkProgress` ([ADR-0084](../../designs/adr/0084-leader-liveness-is-scheduler-progress.md)):
+
+| Marks progress | Does not |
+|---|---|
+| A fenced commit of a chunk that moved at least one ordinary rule's mark (one mark per chunk) | A heartbeat tick's commit |
+| A **confirmed idle** at the end of `Work` or `Step`: the term is loaded; no commit failed and no queued tick was superseded in it; every ordinary due tick is queued or held by this term's guard, none an interval old or older; no ordinary rule's last commit failed | The grouper, the dispatcher, the heartbeat provisioning or the sweep returning; a superseded or cancelled job; a failed commit; a failed pause read |
+
+A dirty, reloading or before-`retryAt` rule, and a due tick left undispatched over the
+[queue bound](alert-evaluator.md#the-queue-737), fail the idle. Due ticks in flight count as idle,
+so slow healthy queries keep the lease; a call that never returns lets its rule fall an interval
+behind, which then fails the idle (the wedge rule and the watchdog own that call). With no mark
+for 10 s the renewal is withheld (`alerting_renew_withheld`) and the term ends at its local
+deadline, at most 10 s + `ttl` − 3 s (22 s by default) after the last mark, released with
+`why=liveness`.
+
+The pass is `Work, grouper, Step, dispatcher, Step, heartbeat, Step, sweep` (absent steps
+skipped): the evaluator commits, dispatches and marks while the other steps run, so marks stay
+about 8 s apart at worst (the grouper's 300 ms budget plus one visit waited for at most 2.1 s, the
+dispatcher's 1.5 s plus one 2 s transaction, the heartbeat's 2 s transaction, the sweep's 2.5 s).
+A step added between two evaluator calls must keep that gap under 10 s.
+
+Without an evaluator (`SchedulerProgress` false: `runEnv.LeaderWork` in tests, and the lease
+harnesses) the term loop marks progress after every pass that does not report `ErrNoProgress`.
 
 ## States
 
@@ -60,7 +94,7 @@ gate below ends a term whose work never makes progress. Any other error is logge
 | Start | the lease connection is open | Attempt at once; when `LISTEN` becomes active, attempt once more, so a `NOTIFY` sent before it was active is not missed |
 | Candidate | poll timer (`poll` ±25 %), a `NOTIFY`, or the expiry timer | Try to acquire (500 ms). A `NOTIFY` that arrives during an attempt cancels it and starts a new one at once; once the acquire statement has run, its `COMMIT` is not cancelled (the attempt completes, then the next one starts). Acquired: a new term, deadline = attempt start + `ttl` − 3 s |
 | Candidate | attempt found the lease held, with `expires_at − now()` shorter than the next poll | Arm the expiry timer at the attempt start + `(expires_at − now())` + 0 to 100 ms. If an early try finds that instant already past, retry every 50 ms until the reported expiry + 200 ms (at most 40 times per burst), then poll; a later expiry can start a new burst |
-| Leader | renew timer (`renew`) | No progress from the scheduler for more than 10 s: skip, log `alerting_renew_withheld` once per term. Else renew: success moves the deadline to renew start + `ttl` − 3 s; no row steps down `lost`; an error retries in 1 s |
+| Leader | renew timer (`renew`) | No progress from the scheduler ([the evaluator's marks](#liveness-the-evaluators-progress-737)) for more than 10 s: skip, log `alerting_renew_withheld` once per term. Else renew: success moves the deadline to renew start + `ttl` − 3 s; no row steps down `lost`; an error retries in 1 s |
 | Leader | the local deadline passes | step down `lost`; release the lease by holder (best effort, 1 s; a renewal whose reply was lost may have extended it) and make no attempt for one TTL, not even on a `NOTIFY`, so a standby takes over |
 | Leader | a write failed its guard | step down `fenced` |
 | Leader | `Lease.Yield` accepted (the [PulsusDB-partition yield](#pulsusdb-partition-yield)) | step down `yielded`; hand the lease to the successor with its `NOTIFY` (`YieldLease`, best effort, 1 s; a fenced commit in flight finishes first, its guard holds the row `FOR SHARE`). A failed statement is not followed by a release by holder: the lease expires within one TTL. Make no attempt for 2·TTL, not even on a `NOTIFY` |
@@ -247,7 +281,8 @@ example `PULSUS_DASH_ALERTING_LEASE_TTL`.
 | `internal/store` (`leases.go`, `FencedTx` in `tx.go`) | the statements, the lease connections and their session check, `FencedTx`, the heartbeat, `ReachablePeers`, `YieldLease` |
 | `migrations/00038_lease_handoff.sql` | `job_leases.successor`, `handoff_until` and the trigger `job_leases_handoff_bar` |
 | `internal/lease` | the state machine (`Lease`), the release protocol and `Refuse`, `Yield` and `Refused`, the sampler and `PGClock`, `TickAt` |
-| `internal/alerting/leader` | `Candidate` (term loop, heartbeat and its stats, shutdown order, `Abdicate`, the yield watcher in `yield.go`), `Writer`, `ErrNoProgress` |
+| `internal/alerting/leader` | `Candidate` (term loop, heartbeat and its stats, shutdown order, `Abdicate`, the yield watcher in `yield.go`), `Writer` and `MarkProgress`, `Sequence`, `ErrNoProgress`, `Deps.SchedulerProgress` |
+| `cmd/pulsus-dash` (`serve.go`) | `leaderWork`: the pass's order with the evaluator's `Step` between the other steps; `SchedulerProgress` when the evaluator is wired |
 
 ## Tests
 
@@ -263,7 +298,10 @@ the session check (`internal/store`); the config bounds. Itests (`make itest`):
 `TestShutdownTerminatesHeldCommit`, `TestShutdownRightAfterAcquireSent`,
 `TestOffsetUnaffectedByLockWait`, `TestStepDownNotResumed` (also checks that the standby holds a
 local term, not only the row). `TestLeaseRefuse` and `TestNoProgressPass` cover the refusal and
-`ErrNoProgress`. The yield: `TestLeaseYield`, `TestLeaseYieldRefused`, `TestLeaseYieldStatementFails`,
+`ErrNoProgress`. Liveness (#737): `TestSchedulerStalledOtherStepsReturn`, `TestNoProgressWinsOverError`
+and `TestSequence` (`internal/alerting/leader`); `TestLeaderWorkOrder` and `TestLeaderWorkMarkGap`
+(`cmd/pulsus-dash`, the worst-case step durations against a real lease); the evaluator's marks in
+[alert evaluator](alert-evaluator.md#code-and-tests). The yield: `TestLeaseYield`, `TestLeaseYieldRefused`, `TestLeaseYieldStatementFails`,
 `TestLeaseBarredWaitsForHandoff` (`internal/lease`); `TestYieldLeaseHandoff`, `TestHandoffBarTrigger`
 (`internal/store`, itests);
 `TestYieldWatcher`, `TestYieldRecheck`, `TestYieldRecheckHeaders`, `TestYieldWatcherSkips`,

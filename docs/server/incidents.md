@@ -75,7 +75,10 @@ against any writer.
 
 An incident's severity is the highest of its alerts' and never lowers. Its title and owner team are
 those of the rule of the alert that opened it. Incidents are numbered per organisation from 1
-(`INC-n`) in the order they are opened, through `org_sequences`; numbers are never reused.
+(`INC-n`) in the order they are opened, through `org_sequences`; numbers are never reused. A visit
+takes its new incidents' numbers in one statement (`TakeIncidentNumbers`, #737), consecutive in
+state order; the sequence row stays locked until the visit commits, so a concurrent visit waits,
+and a rolled-back visit uses no number up.
 
 ## Order: the watermark and late events
 
@@ -83,10 +86,11 @@ Transition events can commit out of event-time order (ticks of different rules, 
 grouper folds in **event-time order** with a bounded wait:
 
 1. Per organisation it keeps a cursor (`after_id`, the last outbox id read) and a **watermark** `w`.
-2. Each visit reads up to 1 000 transition events after the cursor. An event at or before `w` is
-   **late**; the others are **held** in `incident_grouper_pending`.
+2. Each visit reads up to a batch of transition events after the cursor (1 000, or less after a
+   [timeout](#capacity-737)). An event at or before `w` is **late**; the others are **held** in
+   `incident_grouper_pending`.
 3. The watermark moves to `now − L` (L = 2 minutes, the lateness bound) when the read was not full,
-   or to `newest event time − L` when it was. It never moves back.
+   or to `newest event time − L` when it was (a whole batch). It never moves back.
 4. The held events at or before the new watermark are folded in event-time order (time, then
    Cut, Delete, Leave, Analysis, Enter, then rule, labels hash, incident, id). The others stay
    held.
@@ -387,6 +391,35 @@ organisation is started after 300 ms of a pass. An organisation whose last visit
 held nothing is visited every 5 s, not every pass, unless the evaluator just wrote it.
 The organisation list is cached for 10 s.
 
+### Capacity (#737)
+
+**Indexed candidates.** Without a topology (every organisation until #720) an Enter scores only
+the open incidents with a member on its entity or an origin explaining it: any other incident
+scores at most the time term (0.2), below the 0.45 to join, and an Enter without an `entity_id` has
+no candidate and opens its own incident. A stage-1 result's merge set reads only the incidents with
+its unit. With a graph's hops the fold scans every open incident but scores only those whose origin
+or time term holds. Either way the result is the scan's (`TestFoldIndexedEqualsScan`), and
+`FoldCtx` stops a cancelled visit within 256 candidates.
+
+**The visit goroutine.** Each visit runs in its own goroutine under a 2 s deadline (the fenced
+transaction's budget), and the pass waits for it at most 2.1 s. One that has not returned by then
+is left behind: the pass goes on to the next organisation, the organisation's batch halves,
+`dash_alerting_incident_grouper_failed_total{reason="overrun"}` counts it and
+`alerting_incident_grouper_overrun` is logged once. While it runs, passes skip that organisation
+(counted as `overrun` each time) and visit the others. It never commits late: its context ends
+before COMMIT, so it rolls back. If it did commit just in time, its outcome is applied (idle state,
+metrics, OnCommit) by the next pass under the same term; otherwise it is discarded.
+
+**The adaptive batch.** Each organisation's batch starts and is capped at 1 000 events. A visit
+that fails on its deadline or a Postgres statement timeout (SQLSTATE 57014) halves it, not below 16;
+three commits in a row double it. Other failures leave it. It bounds the outbox read and the
+origin results, and a full read is one of a whole batch. It does not bound the held events that
+become due together (step 4 above).
+
+**Loading** the open incidents, with their members, is still one read per visit, O(open
+incidents): at hundreds of thousands of open incidents even a small batch may overrun, which the
+`overrun` and `tx` counters and the bench's `grouper-backlog` show.
+
 ## The outbox prune and recovery
 
 The dispatcher's daily prune deletes consumed outbox events after 7 days
@@ -579,7 +612,7 @@ The feed: [incident subscriptions](alert-feed.md#incident-subscriptions).
 | Metric | Type | Meaning |
 |---|---|---|
 | `dash_alerting_incidents_opened_total` | counter | incidents opened (leader only) |
-| `dash_alerting_incident_grouper_failed_total{reason}` | counter | `decode`: an event body or an invalid origin result skipped; `tx`: an organisation visit rolled back (retried next pass) |
+| `dash_alerting_incident_grouper_failed_total{reason}` | counter | `decode`: an event body or an invalid origin result skipped; `tx`: an organisation visit rolled back (retried next pass); `overrun`: a visit left behind past 2.1 s, or a pass that skipped its organisation while it ran (#737) |
 | `dash_alerting_incident_topology_unavailable_total` | counter | visits whose organisation topology failed: they scored hops as `SameEntity` (#693) |
 | `dash_alerting_incident_topology_loads_total{result}` | counter | topology cache loads: `ok`, `none` (no graph), `error`, `too_large`; all four start at 0 (#707) |
 | `dash_alerting_incident_topology_edges` | gauge | distinct edges the topology cache holds, over its organisations (#707) |
@@ -588,7 +621,8 @@ The feed: [incident subscriptions](alert-feed.md#incident-subscriptions).
 | `dash_alerting_incident_origin_obsolete_total` | counter | stage-1 results discarded at fold because their origin episode was no longer live (#706) |
 | `dash_alerting_incident_grouper_lag_seconds` | gauge | age of the oldest transition event above any organisation's cursor (every replica, with the [backlog gauges](../operations/alerting.md#the-backlog)) |
 
-Logs: `alerting_incident_grouper_failed` (warn: `stage`, `org`, `error`),
+Logs: `alerting_incident_grouper_failed` (warn: `stage`, `org`, `batch` for a visit, `error`),
+`alerting_incident_grouper_overrun` (warn: `org`, `waited`, `batch`; once per visit left behind),
 `alerting_incident_grouper_decode` (warn: `org`, `event` or `origin_result`),
 `alerting_incident_topology_unavailable` (warn: `org`, `error`), `alerting_incident_topology_load_failed`
 (warn: `org`, `result` = `error`, `too_large` or `abandoned`; never the loader's error text, which
@@ -608,7 +642,9 @@ when a previous release's prune deleted events it never read.
   answer), a memo of 1 000 000 ball entries per visit, and no loader in `serve` until #720.
 - With the evaluator's frontier an incident appears in the pass that commits its first event; a
   tick in flight holds it for up to 30 s, and without a published frontier it waits for L (2 min).
-- 1 000 events per organisation visit; 300 ms per pass before no new organisation starts.
+- 1 000 events per organisation visit at most (16 at least after timeouts); 300 ms per pass before
+  no new organisation starts; a visit waited for at most 2.1 s.
+- Loading the open incidents is O(open incidents) per visit (a targeted load is a follow-up).
 - The history read returns at most 1 000 incidents (`truncated` beyond).
 - The history is unavailable while the grouper is failed, and for windows starting before its gap.
 
@@ -632,6 +668,10 @@ These follow #678 (T16 §4.6, §4.8, §4.15):
 `prop:incident-fold-batching` (`TestFoldBatching`: 300 seeded random histories, any arrival order
 within L and any batch split, the state reloaded between passes, equal to one fold); the
 `itest:incident-grouping` itests `TestGrouper*` (numbers, fencing, deletions, the reap, bad bodies, `TestGrouperN1PruneGap`, `TestGrouperN1PruneGapNoCursor`, `TestGrouperN1PruneGapEarlyTransition`),
+capacity (#737): `TestFoldIndexedEqualsScan`, `TestFoldScoresOnlyCandidates`,
+`TestFoldMergeSetIndexed`, `TestFoldCtxDeadline`, `TestFoldBatching` with nil hops too, and the
+itests `TestGrouperBatchShrinks`, `TestGrouperVisitOverrun`, `TestGrouperNumbersInFoldOrder`,
+`TestTakeIncidentNumbers` and `TestNumbersRollBackWithVisit` (`internal/store`),
 `TestIncidentSourceHistory`, `TestIncidentSourceRLS` and `TestIncidentSourceScope`; the prune's `TestPruneHonoursCursor`,
 `TestPruneHardCapAndRecovery`, `TestRecoveryLostReentry`, `TestRecoveryDropsPending`,
 `TestRecoveryLongGap`, `TestProlongedFailure` and `TestRecoverySkewedClock` (`internal/alerting/dispatch`); the real-source

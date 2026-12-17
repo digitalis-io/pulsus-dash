@@ -45,6 +45,9 @@ func LeaderWriter(w *leader.Writer) Writer { return leaderWriter{w} }
 // Pass runs one work pass with w.
 func (e *Evaluator) Pass(ctx context.Context, w Writer) error { return e.pass(ctx, w) }
 
+// StepWith runs one Step with w.
+func (e *Evaluator) StepWith(ctx context.Context, w Writer) error { return e.step(ctx, w) }
+
 // Refresh runs one cache refresh.
 func (e *Evaluator) Refresh(ctx context.Context) error { return e.refresh(ctx) }
 
@@ -62,3 +65,11 @@ var CarryID = carryID
 
 // DueTickFloor is dueTickFloor (#694).
 var DueTickFloor = dueTickFloor
+
+// HeartbeatGoroutines is the heartbeat writers' write and logger goroutines alive, over every term.
+func (e *Evaluator) HeartbeatGoroutines() (writes, loggers int64) {
+	return e.hbWrites.Load(), e.hbLoggers.Load()
+}
+
+// EndLifetime ends the evaluator's lifetime context (Run's, for an evaluator never Run).
+func (e *Evaluator) EndLifetime() { e.lifeCancel() }

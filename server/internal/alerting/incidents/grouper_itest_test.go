@@ -8,6 +8,8 @@ import (
 	"errors"
 	"log/slog"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/incidents/incidentstest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/leader"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
@@ -646,6 +649,233 @@ func TestGrouperVisitsWrittenOrgFirst(t *testing.T) {
 				if stamp(other) != beforeOther {
 					t.Errorf("the idle organisation %s was visited before the written one", other)
 				}
+			}
+		})
+	}
+}
+
+// bulkEmit inserts n firing Enters of rule r at at, series 1..n (no entity), into org's outbox.
+func (e *genv) bulkEmit(t *testing.T, org core.OrgID, r uuid.UUID, n int, at time.Time) {
+	t.Helper()
+	storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO alert_events (org_id, rule_id, labels_hash, kind, idem_key, fencing, body, visible_at)
+		SELECT $1::uuid, $2::uuid, int8send(g::bigint), 'transition', sha256(convert_to($2::uuid::text || ':' || g, 'UTF8')), 1,
+			jsonb_build_object('v', 1, 'rule', 'r', 'ruleId', $2::uuid::text, 'version', 1, 'placeholder', false,
+				'labels', jsonb_build_object('series', 's' || g), 'from', 'normal', 'to', 'firing', 'flags', '[]'::jsonb, 'data', 'ok',
+				't', $3::text, 'value', 1, 'severity', 'SEV2', 'notify', true), $4::timestamptz
+		FROM generate_series(1, $5::int) g ORDER BY g`,
+		uuid.UUID(org), r, at.UTC().Format("2006-01-02T15:04:05.000Z"), at, n)
+}
+
+// countLogs counts log records by message.
+type countLogs struct {
+	mu sync.Mutex
+	n  map[string]int
+}
+
+func (h *countLogs) Enabled(context.Context, slog.Level) bool { return true }
+func (h *countLogs) Handle(_ context.Context, r slog.Record) error {
+	h.mu.Lock()
+	h.n[r.Message]++
+	h.mu.Unlock()
+	return nil
+}
+func (h *countLogs) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h *countLogs) WithGroup(string) slog.Handler      { return h }
+func (h *countLogs) count(msg string) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.n[msg]
+}
+
+// TestGrouperBatchShrinks (#737 §3.3, review r2 #6): a visit that overruns its deadline halves
+// the organisation's batch until one commits; three commits in a row double it again (cap 1000);
+// every event is folded. The events are behind the watermark, so each visit folds what it reads.
+func TestGrouperBatchShrinks(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newGEnv(t, c)
+			a := e.rule(t, "a")
+			cost := func(ctx context.Context, events int) error {
+				timer := time.NewTimer(time.Duration(events) * 3 * time.Millisecond)
+				defer timer.Stop()
+				select {
+				case <-timer.C:
+					return nil
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+			g := e.grouperWith(t, Options{TestFoldCost: cost})
+			// An empty visit first: the watermark (now − L) passes T0, so the events fold as they are
+			// read, a batch at a time.
+			e.work(t, g)
+			e.bulkEmit(t, e.org, a, 1000, T0)
+			stamp := func() string {
+				return e.q(t, "SELECT coalesce((SELECT updated_at::text FROM incident_grouper_state WHERE org_id = $1), '')", uuid.UUID(e.org))
+			}
+			step := func() bool {
+				before := stamp()
+				e.clock.Set(e.clock.Now().Add(6 * time.Second)) // past the idle rule
+				e.work(t, g)
+				return stamp() != before
+			}
+			if step() || g.Batch(e.org) != 500 {
+				t.Fatalf("visit 1 of 1000 events at 3 ms each: committed %v, batch %d; want a failure and batch 500", stamp() != "", g.Batch(e.org))
+			}
+			if n := e.n(t, "SELECT count(*) FROM incidents"); n != 0 {
+				t.Fatalf("%d incidents after the failed visit, want 0", n)
+			}
+			committed := false
+			for range 4 {
+				b := g.Batch(e.org)
+				if step() {
+					committed = b <= 500
+					break
+				}
+			}
+			if !committed {
+				t.Fatal("no visit with batch ≤ 500 committed within 4 passes")
+			}
+			streak, doubled := 1, false
+			for range 20 {
+				b := g.Batch(e.org)
+				if !step() {
+					streak = 0
+					continue
+				}
+				streak++
+				if streak == 3 {
+					if got := g.Batch(e.org); got != min(2*b, 1000) {
+						t.Errorf("batch %d after three commits from %d, want %d", got, b, min(2*b, 1000))
+					}
+					doubled, streak = true, 0
+				}
+				if doubled && e.n(t, "SELECT count(*) FROM incidents") == 1000 {
+					break
+				}
+			}
+			if !doubled {
+				t.Error("the batch never doubled after three commits")
+			}
+			if n := e.n(t, "SELECT count(*) FROM incidents"); n != 1000 {
+				t.Errorf("%d incidents, want 1000 (every event folded)", n)
+			}
+		})
+	}
+}
+
+// TestGrouperVisitOverrun (#737 §3.3, review r3 #5): a visit that does not return within its
+// deadline + 100 ms is left behind: the pass moves on, later passes skip its organisation while it
+// runs (counted as overruns, logged once) and visit the others, the overrun visit commits
+// nothing, and the organisation is visited again at half the batch once it returned.
+func TestGrouperVisitOverrun(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newGEnv(t, c)
+			orgB, _ := core.NewOrgID()
+			storetest.Exec(t, e.tdb.SuperURL, "INSERT INTO orgs (id, slug, name) VALUES ($1, 'org-b', 'Org B')", uuid.UUID(orgB))
+			ra := e.rule(t, "a")
+			rb := incidentstest.Rule(t, e.tdb.SuperURL, orgB, "b", "SEV2")
+			var slept atomic.Bool
+			cost := func(_ context.Context, events int) error {
+				if events > 500 && slept.CompareAndSwap(false, true) {
+					time.Sleep(20 * time.Second) // ignores its context
+				}
+				return nil
+			}
+			log := &countLogs{n: map[string]int{}}
+			reg := prometheus.NewRegistry()
+			g, err := New(Options{DB: e.db, Clock: e.clock.Now, Logger: slog.New(log), Registerer: reg, TestDBNow: e.clock.Now, TestFoldCost: cost})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var marks []time.Time
+			mark := func(context.Context, *leader.Writer) error {
+				marks = append(marks, time.Now())
+				return nil
+			}
+			work := leader.Sequence(mark, func(ctx context.Context, _ *leader.Writer) error { return g.Pass(ctx, e.w) }, mark)
+			// Empty visits first: the watermarks (now − L) pass T0, so the events fold as they are read.
+			e.work(t, g)
+			e.work(t, g)
+			e.bulkEmit(t, e.org, ra, 1000, T0)
+			e.bulkEmit(t, orgB, rb, 3, T0)
+			e.clock.Set(e.clock.Now().Add(6 * time.Second)) // past the idle rule
+			incidentsOf := func(org core.OrgID) int64 {
+				return e.n(t, "SELECT count(*) FROM incidents WHERE org_id = $1", uuid.UUID(org))
+			}
+			start := time.Now()
+			var first time.Duration
+			bDuring, aCommitted := false, int64(0)
+			for i := 0; time.Since(start) < 40*time.Second; i++ {
+				ps := time.Now()
+				if err := work(itestCtx(t), nil); err != nil {
+					t.Fatalf("pass %d: %v", i, err)
+				}
+				if i == 0 {
+					first = time.Since(ps)
+				}
+				running := time.Since(start) < 19*time.Second
+				if running && incidentsOf(e.org) != 0 {
+					t.Fatalf("org A has incidents while its overrun visit runs")
+				}
+				if running && incidentsOf(orgB) == 3 {
+					bDuring = true
+				}
+				if n := incidentsOf(e.org); n > 0 && aCommitted == 0 {
+					aCommitted = n
+					if b := g.Batch(e.org); b != 500 {
+						t.Errorf("org A's first commit at batch %d, want 500", b)
+					}
+				}
+				if aCommitted > 0 {
+					break
+				}
+				time.Sleep(500 * time.Millisecond)
+			}
+			// The pass waits at most the visit budget + 100 ms for a visit; one visit may start up to
+			// the 300 ms pass budget in.
+			if first > 2100*time.Millisecond+300*time.Millisecond+200*time.Millisecond {
+				t.Errorf("the first pass took %v, want about 2.1 s", first)
+			}
+			gap := time.Duration(0)
+			for i := 1; i < len(marks); i++ {
+				gap = max(gap, marks[i].Sub(marks[i-1]))
+			}
+			if gap > 10*time.Second {
+				t.Errorf("largest gap between marks %v, want ≤ 10 s", gap)
+			}
+			if !bDuring {
+				t.Error("org B was not folded while org A's visit overran")
+			}
+			if v := metricValue(t, reg, "dash_alerting_incident_grouper_failed_total", "overrun"); v < 2 {
+				t.Errorf("overruns counted %v, want the overrun and the skipped passes", v)
+			}
+			if n := log.count("alerting_incident_grouper_overrun"); n != 1 {
+				t.Errorf("%d alerting_incident_grouper_overrun logs, want 1", n)
+			}
+			if aCommitted != 500 {
+				t.Errorf("org A's first commit opened %d incidents, want 500 (batch 500)", aCommitted)
+			}
+		})
+	}
+}
+
+// TestGrouperNumbersInFoldOrder (IA-009, #737 §3.4): a visit opening 5 incidents numbers them
+// consecutively from the organisation's next number, in fold order.
+func TestGrouperNumbersInFoldOrder(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newGEnv(t, c)
+			storetest.Exec(t, e.tdb.SuperURL, "INSERT INTO org_sequences (org_id, kind, next) VALUES ($1, 'incident', 8)", uuid.UUID(e.org))
+			a := e.rule(t, "a")
+			for i := range 5 {
+				e.emit(t, a, byte(i+1), "firing", T0.Add(time.Duration(4-i)*time.Minute), "e"+strconv.Itoa(i))
+			}
+			e.work(t, e.grouper(t, 0))
+			got := e.q(t, "SELECT string_agg(number::text, ',' ORDER BY opened_at) FROM incidents")
+			if got != "8,9,10,11,12" {
+				t.Errorf("numbers by opening %s, want 8,9,10,11,12", got)
 			}
 		})
 	}

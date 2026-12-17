@@ -3,6 +3,7 @@
 package eval_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -20,11 +21,14 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/eval"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/pdbsource"
 	rulespec "github.com/digitalis-io/pulsus-dash/server/internal/alerting/spec"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alertlinks"
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusfake"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -785,6 +789,137 @@ func TestBurnLiveMatchesBacktest(t *testing.T) {
 			}
 			if w := p.writes(); len(w) > 0 {
 				t.Errorf("non-query calls %v", w)
+			}
+		})
+	}
+}
+
+// fencedWriter writes through the store's fenced transactions under one fence, recording the
+// token of every committed write.
+type fencedWriter struct {
+	db *store.Db
+	f  core.Fence
+	mu *sync.Mutex
+	ok *[]int64
+}
+
+func (w fencedWriter) Fence() core.Fence { return w.f }
+func (w fencedWriter) MarkProgress()     {}
+func (w fencedWriter) Write(ctx context.Context, org core.OrgID, fn func(ctx context.Context, tx eval.Tx) error) error {
+	err := w.db.FencedTx(ctx, org, w.f, func(ctx context.Context, tx *store.OrgTx) error { return fn(ctx, tx) })
+	if err == nil {
+		w.mu.Lock()
+		*w.ok = append(*w.ok, w.f.Token)
+		w.mu.Unlock()
+	}
+	return err
+}
+
+// TestCancelledSourceAfterDropTermPulsusDB (review r4 #4): TestCancelledSourceAfterDropTerm with
+// the production source over a PulsusDB stand-in: the old term's call enters the source with a
+// cancelled context and sends no rule query; the rule commits under the new token only.
+func TestCancelledSourceAfterDropTermPulsusDB(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newIEnv(t, c)
+			e.createRule(t, defaultSpec())
+			p := &proxy{next: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.URL.Path == "/api/v1/metadata" {
+					_, _ = w.Write([]byte(`{"status":"success","data":{}}`))
+					return
+				}
+				_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"vector","result":[]}}`))
+			})}
+			srv := httptest.NewServer(p)
+			t.Cleanup(srv.Close)
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE tenant_bindings SET datasource_url = $1", srv.URL)
+			src := &ctxSource{next: pdbsource.New(pdbsource.Options{PulsusDB: pulsusdb.New(pulsusdb.Options{})})}
+			reached, release := make(chan struct{}), make(chan struct{})
+			var once sync.Once
+			var cmu sync.Mutex
+			var commits []time.Time
+			ev := eval.New(eval.Options{DB: e.app, Source: src, Clock: e.clock.Now, Workers: 1,
+				OnCommit: func(ci eval.CommitInfo) {
+					cmu.Lock()
+					commits = append(commits, ci.Tick)
+					cmu.Unlock()
+				},
+				TestBeforeSource: func(_ uuid.UUID, token int64) {
+					if token == 1 {
+						once.Do(func() { close(reached) })
+						<-release
+					}
+				}})
+			defer func() {
+				select {
+				case <-release:
+				default:
+					close(release)
+				}
+			}()
+			ctx, cancel := context.WithCancel(itestCtx(t))
+			defer cancel()
+			if err := ev.Refresh(ctx); err != nil {
+				t.Fatal(err)
+			}
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE job_leases SET fencing = 0 WHERE job_key = $1", core.JobAlertingLeader)
+			var mu sync.Mutex
+			var written []int64
+			lease := func() fencedWriter {
+				holder := uuid.New()
+				tok, _ := strconv.ParseInt(e.q(`UPDATE job_leases SET holder = $1, fencing = fencing + 1, acquired_at = now(), renewed_at = now(),
+					expires_at = now() + interval '1 hour' WHERE job_key = $2 RETURNING fencing::text`, holder, core.JobAlertingLeader), 10, 64)
+				return fencedWriter{db: e.app, f: core.Fence{JobKey: core.JobAlertingLeader, Holder: holder, Token: tok}, mu: &mu, ok: &written}
+			}
+			w1 := lease()
+			if w1.f.Token != 1 {
+				t.Fatalf("token %d, want 1", w1.f.Token)
+			}
+			waitFor(t, 10*time.Second, "the token-1 call before the source", func() bool {
+				_ = ev.Pass(ctx, w1)
+				select {
+				case <-reached:
+					return true
+				default:
+					return false
+				}
+			})
+			w2 := lease()
+			_ = ev.Pass(ctx, w2) // the term change: dropTerm
+			close(release)
+			waitFor(t, 5*time.Second, "the token-1 call", func() bool { return len(src.calls()) == 1 })
+			time.Sleep(200 * time.Millisecond)
+			if calls := src.calls(); len(calls) < 1 || !calls[0] {
+				t.Errorf("source calls %v, want the first with its context ended", calls)
+			}
+			// The metric types cache's fill (/api/v1/metadata) is detached from its caller by design
+			// (a shared cache, pulsusdb/prom TypesCache); the rule's query is never sent.
+			ruleQueries := func() int {
+				n := 0
+				for _, q := range p.queries() {
+					if q.path == "/api/v1/query" || q.path == "/api/logs/v1/query" {
+						n++
+					}
+				}
+				return n
+			}
+			if n := ruleQueries(); n != 0 {
+				t.Errorf("%d rule queries from the old term's call, want 0: %+v", n, p.queries())
+			}
+			waitFor(t, 10*time.Second, "the commit under token 2", func() bool {
+				_ = ev.Pass(ctx, w2)
+				cmu.Lock()
+				defer cmu.Unlock()
+				return len(commits) > 0
+			})
+			mu.Lock()
+			defer mu.Unlock()
+			if slices.Contains(written, 1) {
+				t.Errorf("writes under token 1: %v", written)
+			}
+			if n := ruleQueries(); n != 1 {
+				t.Errorf("%d rule queries, want 1 (the new term's): %+v", n, p.queries())
 			}
 		})
 	}

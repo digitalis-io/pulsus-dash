@@ -25,10 +25,30 @@ const (
 
 // commit writes the queued results. core.ErrFenced and leader.ErrNotLeader end the term and are
 // returned as they are; any other error marks the chunk's rules dirty (reloaded before they run
-// again, so an ambiguous commit is never evaluated twice) and drops their results.
+// again, so an ambiguous commit is never evaluated twice) and drops their results. A result of
+// another term's token is never written; a cancelled or superseded one is taken unwritten. Each
+// committed chunk that moved an ordinary rule's mark marks progress once (ADR-0084).
 func (e *Evaluator) commit(ctx context.Context, t *term, w writer, start time.Time) error {
 	keep := t.queue[:0]
 	for _, r := range t.queue {
+		if r.j.token != t.fence.Token {
+			continue // an ended term's: its guard entry is dropTerm's
+		}
+		if r.cancelled {
+			e.taken(t, r.j.rule.ID)
+			continue
+		}
+		if r.superseded {
+			// A newer tick replaced it while it was queued (T16-037): lastDone stays and no retry
+			// waits, so the next dispatch runs the newest tick and records this one in its missed
+			// range (notRun).
+			if rs := t.rules[r.j.rule.ID]; rs != nil {
+				rs.held = false
+			}
+			t.call.superseded = true
+			e.taken(t, r.j.rule.ID)
+			continue
+		}
 		if rs := t.rules[r.j.rule.ID]; rs == nil || rs.gen != r.j.gen {
 			e.taken(t, r.j.rule.ID) // stale generation: the rule left the snapshot meanwhile
 			continue
@@ -43,8 +63,8 @@ func (e *Evaluator) commit(ctx context.Context, t *term, w writer, start time.Ti
 		keep = append(keep, r)
 	}
 	t.queue = keep
-	// The heartbeat ticks leave the queue first: each commits in its own fenced Write (#645 §4.1).
-	if err := e.commitHeartbeats(ctx, t, w); err != nil {
+	// The heartbeat writer's outcomes (#645 §4.1, #737): its writes never hold the commit.
+	if err := e.drainHeartbeats(t); err != nil {
 		return err
 	}
 	for len(t.queue) > 0 {
@@ -132,10 +152,11 @@ func (e *Evaluator) writeChunk(ctx context.Context, t *term, w writer, chunk []*
 			e.log.Warn("alerting_commit_failed", "token", t.fence.Token, "rule_ticks", len(chunk), "error", err.Error())
 		}
 		t.commitFailing = true
+		t.call.commitFailed = true
 		now := e.o.Clock()
 		for _, r := range chunk {
 			if rs := t.rules[r.j.rule.ID]; rs != nil {
-				rs.dirty, rs.reloadAt, rs.retryAt = true, time.Time{}, now.Add(retryAfterCommit)
+				rs.dirty, rs.reloadAt, rs.retryAt, rs.commitFailed = true, time.Time{}, now.Add(retryAfterCommit), true
 			}
 			e.taken(t, r.j.rule.ID)
 		}
@@ -144,6 +165,9 @@ func (e *Evaluator) writeChunk(ctx context.Context, t *term, w writer, chunk []*
 	t.commitFailing = false
 	if wrote {
 		t.wrote[chunk[0].j.rule.Org] = true
+	}
+	if len(moved) > 0 {
+		w.MarkProgress()
 	}
 	committed := e.o.Clock()
 	for _, m := range b.Marks {
@@ -171,7 +195,7 @@ func (e *Evaluator) writeChunk(ctx context.Context, t *term, w writer, chunk []*
 		}
 		if rs := t.rules[id]; rs != nil {
 			rs.insts = r.applyDeleted(id, deleted)
-			rs.lastDone, rs.held = r.j.tick, false
+			rs.lastDone, rs.held, rs.commitFailed = r.j.tick, false, false
 		}
 		e.taken(t, id)
 		e.o.Metrics.observe(r.j.tick, r.started, r.j.missed)
@@ -179,61 +203,5 @@ func (e *Evaluator) writeChunk(ctx context.Context, t *term, w writer, chunk []*
 			e.o.OnCommit(CommitInfo{Rule: id, Tick: r.j.tick, Started: r.started, Committed: committed, TxDur: txDur})
 		}
 	}
-	return nil
-}
-
-// commitHeartbeats takes the heartbeat results out of the queue and commits each in its own fenced
-// Write: the organisation's heartbeat event (a replay inserts nothing), stamped visible as the
-// last statement (ADR-0076). core.ErrFenced and leader.ErrNotLeader end the term; any other error
-// leaves the tick due (lastDone unchanged) and retries it after 1 s; a commit moves lastDone.
-func (e *Evaluator) commitHeartbeats(ctx context.Context, t *term, w writer) error {
-	keep := t.queue[:0]
-	var hbs []*result
-	for _, r := range t.queue {
-		if r.hb {
-			hbs = append(hbs, r)
-			continue
-		}
-		keep = append(keep, r)
-	}
-	t.queue = keep
-	for i, r := range hbs {
-		id := r.j.rule.ID
-		txStart := time.Now()
-		err := w.Write(ctx, r.j.rule.Org, func(ctx context.Context, tx evalTx) error {
-			evID, ok, err := tx.InsertHeartbeatEvent(ctx, core.HeartbeatEvent{Tick: r.j.tick, Fencing: t.fence.Token})
-			if err != nil || !ok {
-				return err
-			}
-			return tx.StampEventsVisible(ctx, []int64{evID})
-		})
-		txDur := time.Since(txStart)
-		switch {
-		case err == nil:
-		case errors.Is(err, core.ErrFenced), errors.Is(err, leader.ErrNotLeader), ctx.Err() != nil:
-			e.o.Metrics.heartbeatTick("fenced")
-			for _, rest := range hbs[i:] {
-				e.taken(t, rest.j.rule.ID)
-			}
-			return err
-		default:
-			e.o.Metrics.heartbeatTick("failed")
-			e.log.Warn("alerting_heartbeat_commit_failed", "org", r.j.rule.Org.String(), "tick", r.j.tick.UnixMilli(), "error", err.Error())
-			if rs := t.rules[id]; rs != nil {
-				rs.retryAt = e.o.Clock().Add(retryAfterCommit)
-			}
-			e.taken(t, id)
-			continue
-		}
-		e.o.Metrics.heartbeatTick("committed")
-		if rs := t.rules[id]; rs != nil {
-			rs.lastDone, rs.held = r.j.tick, false
-		}
-		e.taken(t, id)
-		if e.o.OnCommit != nil {
-			e.o.OnCommit(CommitInfo{Rule: id, Tick: r.j.tick, Started: r.started, Committed: e.o.Clock(), TxDur: txDur})
-		}
-	}
-	e.o.Metrics.heartbeatAges(t, e.o.Clock())
 	return nil
 }

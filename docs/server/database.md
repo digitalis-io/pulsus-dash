@@ -920,7 +920,7 @@ T11-013), under a 5 s lock timeout.
 
 | Table | Columns and checks |
 |---|---|
-| `org_sequences` | `(org_id, kind)`: `kind` `incident` only, `next` ≥ 1, the next number to hand out (`NextIncidentNumber`: an upsert returning `next − 1`, the row locked to COMMIT) |
+| `org_sequences` | `(org_id, kind)`: `kind` `incident` only, `next` ≥ 1, the next number to hand out (`TakeIncidentNumbers`, #737: one upsert per grouper visit adding n and returning `next − n`, the first of n consecutive numbers, the row locked to COMMIT) |
 | `incidents` | `(org_id, id)`, `UNIQUE (org_id, number)`: `number` ≥ 1, `title` 1 to 200 characters, `severity` SEV1 to SEV4, `status` `open` or `resolved`, `owner_team_id`, `opened_at`, `last_onset_at`, `last_activity_at`, `resolved_at`; `resolved_at` is set exactly while resolved (CHECK) |
 | `incident_alerts` | `(org_id, incident_id, rule_id, labels_hash)`, `labels_hash` 8 bytes, `entity_key` (not empty; null: no entity), `joined_at`, `last_enter_at`, `active`, `left_at` (set exactly while inactive, CHECK), `sticky` (default false; reserved for T16-012); `(org_id, incident_id)` references `incidents` |
 | `incident_grouper_state` | `org_id` (primary key): `after_id` ≥ 0, `cursor_at` (the event time of the last event read), `watermark`, `fencing`, `created_at` (the first visit, default `now()`), `updated_at` (the last visit), `failed_at`, `gap_until` |

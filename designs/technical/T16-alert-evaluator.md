@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.54-rc · 2026-12-16 |
+| **Version** | 1.55-rc · 2026-12-16 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
-| **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md) |
+| **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md), [ADR-0084](../adr/0084-leader-liveness-is-scheduler-progress.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
 
 ## 0. Applicability under ADR-0015 and ADR-0014 (2026-11-19)
@@ -291,6 +291,29 @@ same lease (§4.2.1).
 The protocol (acquire, renew, release, guard statements, parameters, local deadline,
 liveness-gated renewal, yield on a PulsusDB partition, SIGTERM handover, single replica, status
 and metrics) is ADR-0073 §2 to §11; it is not repeated here.
+
+*Liveness and the evaluator's queue (#737, [ADR-0084](../adr/0084-leader-liveness-is-scheduler-progress.md),
+amending ADR-0073 §2):* the scheduler's progress is the evaluator's: a mark per fenced commit of a
+chunk that moved an ordinary rule's mark, and one per Work or Step that confirms idle (term
+loaded; no commit failed and nothing superseded in it; every ordinary due tick queued or held by
+this term's guard, none an interval old; no ordinary rule's last commit failed). A heartbeat
+commit, another step's return, a superseded or cancelled job, a failed commit or pause read are
+not progress. No mark for 10 s withholds the renewal; the term ends ≤ 22 s after the last mark.
+`leader.Sequence` returns `ErrNoProgress` joined with the other steps' errors when any step made
+none. The leader's pass is `Work, grouper, Step, dispatcher, Step, heartbeat, Step, sweep`: `Step`
+is a pass without the frontier's publish (drain, commit, reloads, dispatch, idle), so marks stay
+under about 8 s apart. Heartbeat ticks never count as progress and leave the commit path: Work
+and Step hand them to a per-term heartbeat writer without blocking (T16-018's capacity below). The evaluator queues up to 32 × workers ticks per term (2,048 at 64), oldest
+first; the workers run them between passes (1,280 ticks/s at 64 workers and 50 ms queries, against
+333 needed at 20k rules per minute). A job carries its term's token; a queued tick whose interval
+has passed when a worker takes it, or after its pause read, is **superseded**: dropped unqueried,
+its rule's next dispatch runs the newest tick and records the dropped one in its missed range
+(`notRun`, T16-037). The running guard is keyed by (token, rule), so an old term's call that never
+returns never keeps a rule from the successor (the abandoned count and the wedge rule stay
+process-wide). A query goroutine calls the source only through its term's **call gate**; dropping
+a term cancels its context first, closes the gate and clears the term's guard entries: a later
+old-term call gets a cancelled context, old results are discarded by the token check, and the
+guard's `FOR SHARE` lock serialises any write against the takeover.
 
 *PulsusDB-partition yield (#593), clarifying ADR-0073 §8:* an **answer** is HTTP response headers
 of any status, counted at their receipt (a call cancelled or failing after its headers still
@@ -883,6 +906,22 @@ visit with no events.
 
 **One fenced transaction** per organisation visit holds the state row `FOR UPDATE`, the fold, the
 held events, the numbers, the cursor and the watermark; a deposed leader writes nothing.
+
+**Capacity (#737).** Without a topology the fold scores only indexed candidates: the open
+incidents with a member on the Enter's entity or an origin explaining it (an Enter without an
+entity has none and opens its own incident), and the merge set reads only the incidents with the
+result's unit; a graph's hops scans every open incident but scores only those whose origin or time
+term holds. The result is the scan's (`TestFoldIndexedEqualsScan`). Each organisation visit runs in
+its own goroutine under its 2 s deadline, and the pass waits for it at most 2.1 s: one that
+overruns is left behind (`dash_alerting_incident_grouper_failed_total{reason="overrun"}`, one
+`alerting_incident_grouper_overrun` log), its organisation's batch halved, and passes skip that
+organisation until the visit returns; it never commits late (its context ends before COMMIT), and a
+late outcome is applied only when it committed under the current token. The visit batch adapts per
+organisation: it starts and is capped at 1,000, halves (not below 16) on a deadline or a statement
+timeout, and doubles after three commits in a row; it bounds the outbox read and the origin
+results, and a full read is one of a whole batch. A visit takes its new incidents' numbers in one
+statement, in state order (T11 §4.5). Loading the open incidents is still O(open incidents) per
+visit.
 
 **Prune and recovery.** The dispatcher's outbox prune keeps every consumed transition event above
 the grouper's cursor (none pruned before the first visit). One older than 14 days (the 7-day keep
@@ -1636,6 +1675,16 @@ and pause; a delivery worker MUST never start a heartbeat send at or after its t
 jobs, strict expiry). There MUST be no side channel that pings the receiver directly, so stopping
 the evaluator, the router, the workers or Postgres stops the heartbeat. Two arrivals are at most
 60 s apart; the receiver's period SHOULD be 60 s and its grace 2 minutes.
+
+*Capacity (#737, [ADR-0084](../adr/0084-leader-liveness-is-scheduler-progress.md)):* the
+evaluator hands each heartbeat tick, without blocking, to a per-term **heartbeat writer**, which
+commits on its own goroutines and never holds the evaluator's Work or Step. Each organisation has
+at most one tick waiting, its newest (an older one not yet written is superseded), and one write in
+flight, never older than one written; a waiting tick more than 40 s old when its write would start
+is dropped (stale), never written; up to max(workers, 4) writes run at once, the organisation
+written longest ago first, each in its own fenced transaction under the term's context. The
+writer's throughput does not depend on the leader's cycle, so fresh heartbeats hold while
+organisations × heartbeat transaction latency ÷ max(workers, 4) stays under 30 s.
 
 - **Interactive updates**: integrations with `update_in_place` (Slack `chat.update`, Teams card
   update, PagerDuty dedup key) edit the same message as the incident evolves (acked, origin found,
@@ -2872,6 +2921,7 @@ credentials.
 | 1.47-rc | 2026-12-14 | #693 part 1 ([ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), Proposed): new §4.6.2 (origins, merges, roles and topology hops as built: stage-1 results as timed Analysis events stamped at their first read, the origin term, merge sets less sticky and human-resolved incidents, the lowest number survives, combined members, path compression, roles, the write order, routing untouched, the topology seam and its metric, the reads, the roll); new T16-042 (merges keep the lowest number and never re-route); §4.6.1 the score's seams and the Analysis kind in the fold order; §4.15 `originEntity`, member `role`, `mergedInto`, merged incidents never listed; §3 AI-039 and SCN-006 add `TestIncidentStoryboardGrouping` |
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
+| 1.55-rc | 2026-12-16 | #737 ([ADR-0084](../adr/0084-leader-liveness-is-scheduler-progress.md), amending ADR-0073 §2): §4.2 liveness is the evaluator's progress (a mark per committed chunk of ordinary rule ticks and per confirmed idle), the interleaved `Step`, `ErrNoProgress` joined with the other errors; the evaluator's queue (32 × workers), jobs bound to their term's token, superseded ticks, the per-term guard and call gate; §4.6.1 indexed fold candidates, the visit goroutine and its overrun skip, the adaptive batch, one numbering statement per visit |
 | 1.54-rc | 2026-12-16 | #591 code review r1: §10 `bench:leader-capacity` checks probe coverage across the whole window with both boundaries (≥ 19 starts inside, no gap > 30 s, p99 jitter ≤ 1 s) and the last renewal's age at the window's end |
 | 1.53-rc | 2026-12-16 | #591: §10 the HA chaos bullet states `chaos:leader-kill` as built (3 replicas, 20 SIGKILLs, ≥ 10,000 derived firings each matched to one outbox row and one transition row, 0 missed ticks; nothing asserted at a receiver) and the receiver-side proofs separately (`itest:alert-ha-failover`'s dispatch part, `itest:delivery-claim-expiry`); `bench:leader-capacity` runs the full leader (delivery on, 1,500 bindings, the prober at its bound) on PostgreSQL 16 with `DASH_BENCH=1` and adds the lease, dispatch, prober and takeover checks; §3 ENT-029's `chaos:leader-kill` evidence reworded |
 | 1.52-rc | 2026-12-16 | #635 ([ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) amended): new §4.8.3 (inhibition rules in the policy document, versioned sources read as of W with the rule heads in effect at W, carried members, the inhibited decision row; used-by with `rule_routes` and the confirmed delete; the YAML import and export; the chunked cut planned from one snapshot, its durable freeze and the sources guard); §4.8 points to it; §5.1 the import, export, used-by and simulate rows; §10 routing parity with inhibition, the part B gates and the `bench:policy-cutover` budgets |

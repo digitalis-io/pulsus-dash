@@ -33,13 +33,13 @@ func newTickMetrics(reg prometheus.Registerer) (*Metrics, error) {
 			Buckets: []float64{.1, .25, .5, 1, 2, 5, 10, 20, 30, 60, 120}}),
 	}
 	m.hbTicks = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dash_alerting_heartbeat_ticks_total",
-		Help: "Heartbeat ticks by outcome: committed, failed (retried after 1 s) or fenced (the term ended)."}, []string{"outcome"})
+		Help: "Heartbeat ticks by outcome: committed, failed (retried after 1 s), fenced (the term ended), superseded (replaced by the organisation's newer tick before it was written) or stale (older than 40 s when its write would start: not written)."}, []string{"outcome"})
 	m.hbAge = prometheus.NewGauge(prometheus.GaugeOpts{Name: "dash_alerting_heartbeat_age_seconds",
 		Help: "On the leader, the largest time since an organisation's last committed heartbeat tick, on the Postgres clock; 0 elsewhere."})
 	for _, o := range []string{"on_time", "late", "missed"} {
 		m.ticks.WithLabelValues(o)
 	}
-	for _, o := range []string{"committed", "failed", "fenced"} {
+	for _, o := range []string{"committed", "failed", "fenced", "superseded", "stale"} {
 		m.hbTicks.WithLabelValues(o)
 	}
 	if reg == nil {
@@ -71,7 +71,8 @@ func (m *Metrics) observe(tick, started time.Time, missed *core.MissedRange) {
 	}
 }
 
-// heartbeatTick counts one heartbeat tick's outcome.
+// heartbeatTick counts one heartbeat tick's outcome. It never blocks (a Prometheus counter's atomic
+// add, no callback): the heartbeat writer calls it from its write goroutines (#737).
 func (m *Metrics) heartbeatTick(outcome string) {
 	if m == nil {
 		return

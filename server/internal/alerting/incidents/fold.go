@@ -10,6 +10,7 @@ package incidents
 
 import (
 	"bytes"
+	"context"
 	"math"
 	"slices"
 	"time"
@@ -235,20 +236,47 @@ type Stamp struct {
 }
 
 // Fold applies evs in the given order (the late ones, then the due ones) to s (§4.2). hops nil is
-// SameEntity; newID makes the id of each incident it opens. It returns the stamps (#694 §4.2):
-// every Enter with the incident it touched (an active update, a closed interval, a re-entry, a
-// join or a new incident) and every Leave that ended a member with the incident it left, in fold
-// order; an ignored Leave, a Cut, a Delete, an Analysis (its merges included) and a recovery's
-// Fresh Enter are not stamped. Each merge appends its Repoint to s.Repoints.
+// SameEntity, scored over indexed candidates (#737): a join scores only the incidents with a
+// member on the Enter's entity or an origin explaining it, the only ones that can reach JoinScore
+// without a topology; a graph's hops scans every open incident, scoring only those whose origin or
+// time term holds. Either way the result is the scan's. newID makes the id of each incident it
+// opens. It returns the stamps (#694 §4.2): every Enter with the incident it touched (an active
+// update, a closed interval, a re-entry, a join or a new incident) and every Leave that ended a
+// member with the incident it left, in fold order; an ignored Leave, a Cut, a Delete, an Analysis
+// (its merges included) and a recovery's Fresh Enter are not stamped. Each merge appends its
+// Repoint to s.Repoints.
 func Fold(s *State, evs []Event, hops Hops, newID func() uuid.UUID) []Stamp {
-	if hops == nil {
-		hops = SameEntity
-	}
-	f := folder{s: s, hops: hops, newID: newID, of: map[Member][]*Incident{}}
-	for _, c := range s.Incidents {
-		for m := range c.Members {
-			f.of[m] = append(f.of[m], c)
+	st, _ := FoldCtx(context.Background(), s, evs, hops, newID)
+	return st
+}
+
+// FoldCtx is Fold that checks ctx after every 256 candidates examined (the indexes' build, join
+// scores, graph scans, merge sets, cut and delete scans) and then returns ctx.Err(): the state is partial, and the
+// grouper's visit rolls back. It bounds nothing by itself; it lets a cancelled visit exit sooner.
+func FoldCtx(ctx context.Context, s *State, evs []Event, hops Hops, newID func() uuid.UUID) ([]Stamp, error) {
+	f := fold(ctx, s, evs, hops, newID, false)
+	return f.stamps, f.err
+}
+
+// ctxEvery is how many candidates a fold examines between two checks of its context.
+const ctxEvery = 256
+
+// fold runs a fold; scan (tests only) makes every lookup a scan of the state, the reference the
+// indexed lookups are checked against.
+func fold(ctx context.Context, s *State, evs []Event, hops Hops, newID func() uuid.UUID, scan bool) *folder {
+	f := &folder{s: s, hops: hops, newID: newID, ctx: ctx, scan: scan, of: map[Member][]*Incident{},
+		pos: make(map[*Incident]int, len(s.Incidents)), byID: make(map[uuid.UUID]*Incident, len(s.Incidents)),
+		byEntity: map[string][]*Incident{}, byExplain: map[string][]*Incident{}, byUnit: map[string][]*Incident{}}
+	for i, c := range s.Incidents {
+		if !f.step() {
+			return f
 		}
+		f.pos[c], f.byID[c.ID] = i, c
+		for m, ms := range c.Members {
+			f.of[m] = append(f.of[m], c)
+			add(f.byEntity, ms.Entity, c)
+		}
+		f.indexOrigin(c)
 	}
 	for _, e := range evs {
 		switch e.Kind {
@@ -263,17 +291,93 @@ func Fold(s *State, evs []Event, hops Hops, newID func() uuid.UUID) []Stamp {
 		case Enter:
 			f.enter(e)
 		}
+		if f.err != nil {
+			break
+		}
 	}
-	return f.stamps
+	return f
 }
 
-// folder is one fold over a state: of indexes the incidents of each member, in state order.
+// folder is one fold over a state: of indexes the incidents of each member, in state order; pos
+// is each incident's state order and byID its id; byEntity, byExplain and byUnit list the
+// incidents with a member on an entity, an origin explaining one, and an origin on a unit. The
+// lists are supersets (an entry is never removed): every lookup dedupes them, orders them by pos
+// and applies the scan's predicate.
 type folder struct {
 	s      *State
-	hops   Hops
+	hops   Hops // nil: SameEntity over the indexed candidates
+	scan   bool // tests only: no index lookups, every candidate set scanned
 	newID  func() uuid.UUID
 	of     map[Member][]*Incident
 	stamps []Stamp
+
+	ctx  context.Context
+	err  error
+	seen int
+
+	pos                         map[*Incident]int
+	byID                        map[uuid.UUID]*Incident
+	byEntity, byExplain, byUnit map[string][]*Incident
+	// scored counts the join candidates scored; unitSeen the merge-set candidates examined.
+	scored, unitSeen int
+}
+
+// step counts one candidate examined; every ctxEvery it checks the context. It reports false once
+// the fold must stop (f.err is set).
+func (f *folder) step() bool {
+	if f.err != nil {
+		return false
+	}
+	f.seen++
+	if f.seen%ctxEvery == 0 {
+		if err := f.ctx.Err(); err != nil {
+			f.err = err
+			return false
+		}
+	}
+	return true
+}
+
+// add lists c under key k ("" is not indexed), once when c is already its last entry.
+func add(idx map[string][]*Incident, k string, c *Incident) {
+	if k == "" {
+		return
+	}
+	if l := idx[k]; len(l) > 0 && l[len(l)-1] == c {
+		return
+	}
+	idx[k] = append(idx[k], c)
+}
+
+// indexOrigin lists c under its origin's unit and explained entities.
+func (f *folder) indexOrigin(c *Incident) {
+	if c.Origin == nil {
+		return
+	}
+	add(f.byUnit, c.Origin.Unit, c)
+	for _, x := range c.Origin.Explained {
+		add(f.byExplain, x, c)
+	}
+}
+
+// open appends a new incident c to the state and the indexes.
+func (f *folder) open(c *Incident) {
+	f.pos[c], f.byID[c.ID] = len(f.s.Incidents), c
+	f.s.Incidents = append(f.s.Incidents, c)
+}
+
+// lookup is the incidents of lists, each once, in state order.
+func (f *folder) lookup(lists ...[]*Incident) []*Incident {
+	n := 0
+	for _, l := range lists {
+		n += len(l)
+	}
+	out := make([]*Incident, 0, n)
+	for _, l := range lists {
+		out = append(out, l...)
+	}
+	slices.SortFunc(out, func(a, b *Incident) int { return f.pos[a] - f.pos[b] })
+	return slices.Compact(out)
 }
 
 // stamp records that e touched c (a recovery's Fresh Enter is never stamped).
@@ -335,6 +439,9 @@ func settle(c *Incident, at time.Time) {
 // cut ends every open incident at at: its active members leave (at their last Enter if later).
 func (f *folder) cut(at time.Time) {
 	for _, c := range f.s.Incidents {
+		if !f.step() {
+			return
+		}
 		if c.Status != Open {
 			continue
 		}
@@ -350,6 +457,9 @@ func (f *folder) cut(at time.Time) {
 // delete makes every active member of rule leave at its deletion time d.
 func (f *folder) delete(rule uuid.UUID, d time.Time) {
 	for _, c := range f.s.Incidents {
+		if !f.step() {
+			return
+		}
 		if c.Status != Open {
 			continue
 		}
@@ -475,17 +585,40 @@ func (f *folder) reenter(e Event) bool {
 
 // join adds m to the best open candidate scoring at least JoinScore, or opens a new incident. A
 // Fresh Enter considers only the incidents other Fresh Enters opened. The origin term holds when
-// the candidate's origin explains the Enter's entity (#693).
+// the candidate's origin explains the Enter's entity (#693). Without a topology (hops nil) the
+// candidates are the incidents with a member on the entity or an origin explaining it: any other
+// scores at most the time term, below JoinScore, and an Enter without an entity has none. A graph
+// scans every incident, and skips one whose origin and time terms both fail (at most 0.3) before
+// it reads the hops.
 func (f *folder) join(e Event) {
+	var cands []*Incident
+	switch {
+	case f.scan || f.hops != nil:
+		cands = f.s.Incidents
+	case e.Entity != "":
+		cands = f.lookup(f.byEntity[e.Entity], f.byExplain[e.Entity])
+	}
 	var best *Incident
 	bestScore := 0.0
-	for _, c := range f.s.Incidents {
+	for _, c := range cands {
+		if !f.step() {
+			return
+		}
 		if c.Status != Open || c.MergedInto != nil || c.LastActivityAt.Before(e.At.Add(-activityWindow)) || (e.Fresh && !c.fresh) {
 			continue
 		}
 		within := !e.At.Before(c.OpenedAt.Add(-onsetWindow)) && !e.At.After(c.LastOnsetAt.Add(onsetWindow))
 		origin := originHolds(c.Origin, e.At) && e.Entity != "" && slices.Contains(c.Origin.Explained, e.Entity)
-		sc := Score(origin, f.hops(e.Entity, entities(c)), within)
+		if f.hops != nil && !origin && !within {
+			continue
+		}
+		f.scored++
+		var sc float64
+		if f.hops == nil {
+			sc = Score(origin, SameEntity(e.Entity, entities(c)), within)
+		} else {
+			sc = Score(origin, f.hops(e.Entity, entities(c)), within)
+		}
 		if sc < JoinScore {
 			continue
 		}
@@ -497,12 +630,13 @@ func (f *folder) join(e Event) {
 	if best == nil {
 		best = &Incident{ID: f.newID(), Title: e.Title, Severity: e.Severity, Status: Open, OwnerTeam: e.OwnerTeam,
 			OpenedAt: e.At, LastOnsetAt: e.At, LastActivityAt: e.At, Members: map[Member]*MemberState{}, Dirty: true, fresh: e.Fresh}
-		f.s.Incidents = append(f.s.Incidents, best)
+		f.open(best)
 	}
 	if _, ok := best.Members[e.Member]; !ok {
 		f.of[e.Member] = append(f.of[e.Member], best)
 	}
 	best.Members[e.Member] = ms
+	add(f.byEntity, e.Entity, best)
 	best.OpenedAt = earlier(best.OpenedAt, e.At)
 	onset(best, e)
 	roles(best)
@@ -574,11 +708,14 @@ func (f *folder) analysis(e Event) {
 	if e.Origin == nil {
 		return
 	}
-	var c *Incident
-	for _, x := range f.s.Incidents {
-		if x.ID == e.Incident {
-			c = x
-			break
+	c := f.byID[e.Incident]
+	if f.scan {
+		c = nil
+		for _, x := range f.s.Incidents {
+			if x.ID == e.Incident {
+				c = x
+				break
+			}
 		}
 	}
 	if c == nil || c.Status != Open || c.MergedInto != nil {
@@ -592,12 +729,21 @@ func (f *folder) analysis(e Event) {
 	o := *e.Origin
 	o.At = e.At
 	c.Origin, c.Dirty = &o, true
+	f.indexOrigin(c)
 	roles(c)
 	if frozen(c) {
 		return
 	}
 	var set []*Incident
-	for _, x := range f.s.Incidents {
+	cands := f.s.Incidents
+	if !f.scan {
+		cands = f.lookup([]*Incident{c}, f.byUnit[o.Unit])
+	}
+	for _, x := range cands {
+		if !f.step() {
+			return
+		}
+		f.unitSeen++
 		if x == c || (x.Status == Open && x.MergedInto == nil && x.Origin != nil && x.Origin.Unit == o.Unit && !frozen(x)) {
 			set = append(set, x)
 		}
@@ -610,6 +756,7 @@ func (f *folder) analysis(e Event) {
 		f.merge(x, t, e.At)
 	}
 	t.Origin = &o
+	f.indexOrigin(t)
 	roles(t)
 }
 
@@ -625,6 +772,7 @@ func (f *folder) merge(s, t *Incident, at time.Time) {
 			x.Dirty = true
 			t.Members[m] = &x
 			f.of[m] = append(f.of[m], t)
+			add(f.byEntity, x.Entity, t)
 			continue
 		}
 		tm.JoinedAt = earlier(tm.JoinedAt, sm.JoinedAt)

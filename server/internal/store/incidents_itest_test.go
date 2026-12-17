@@ -4,7 +4,11 @@ package store
 
 import (
 	"context"
+	"errors"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -171,6 +175,140 @@ func TestOriginResultsRLS(t *testing.T) {
 			}
 			if code := storetest.OrgExecCode(t, db.AppURL, a, ins, uuid.UUID(a), inc); code != "" {
 				t.Errorf("org A's own result: SQLSTATE %q, want none", code)
+			}
+		})
+	}
+}
+
+// takeFence takes the alerting lease for a new holder (superuser SQL: a takeover) and returns its
+// fence.
+func takeFence(t *testing.T, superURL string) core.Fence {
+	t.Helper()
+	holder := uuid.New()
+	tok := storetest.QueryString(t, superURL, `UPDATE job_leases SET holder = $1, fencing = fencing + 1, acquired_at = now(), renewed_at = now(),
+		expires_at = now() + interval '1 hour' WHERE job_key = $2 RETURNING fencing::text`, holder, core.JobAlertingLeader)
+	n, err := strconv.ParseInt(tok, 10, 64)
+	if err != nil {
+		t.Fatalf("lease: %q", tok)
+	}
+	return core.Fence{JobKey: core.JobAlertingLeader, Holder: holder, Token: n}
+}
+
+// TestTakeIncidentNumbers (IA-009, #737 §3.4): numbers are taken n at a time, 1 first; a second
+// transaction waits for the first to commit and continues after its numbers; n < 1 is an error
+// that runs no statement.
+func TestTakeIncidentNumbers(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			org := core.OrgID(uuid.MustParse(storetest.QueryString(t, db.SuperURL, "SELECT bootstrap_org_id::text FROM install_state")))
+			d, err := Open(itestCtx(t), db.AppURL, 4)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.Close()
+			take := func(n int) (int64, error) {
+				var first int64
+				err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+					var err error
+					first, err = tx.TakeIncidentNumbers(ctx, n)
+					return err
+				})
+				return first, err
+			}
+			if first, err := take(3); err != nil || first != 1 {
+				t.Errorf("Take(3) = %d, %v; want 1", first, err)
+			}
+			if first, err := take(2); err != nil || first != 4 {
+				t.Errorf("Take(2) = %d, %v; want 4", first, err)
+			}
+			if _, err := take(0); err == nil || !strings.Contains(err.Error(), "store: take incident numbers: n 0") {
+				t.Errorf("Take(0) = %v, want the n error", err)
+			}
+			if next := storetest.QueryInt(t, db.SuperURL, "SELECT next FROM org_sequences WHERE org_id = $1 AND kind = 'incident'", uuid.UUID(org)); next != 6 {
+				t.Errorf("next %d after Take(3), Take(2), Take(0); want 6", next)
+			}
+			// Two concurrent transactions: the second waits for the first's COMMIT.
+			taken, release := make(chan int64, 1), make(chan struct{})
+			done1 := make(chan error, 1)
+			go func() {
+				done1 <- d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+					first, err := tx.TakeIncidentNumbers(ctx, 3)
+					taken <- first
+					<-release
+					return err
+				})
+			}()
+			first1 := <-taken
+			second := make(chan int64, 1)
+			go func() {
+				first, err := take(2)
+				if err != nil {
+					t.Errorf("concurrent Take(2): %v", err)
+				}
+				second <- first
+			}()
+			select {
+			case n := <-second:
+				t.Errorf("the second transaction took %d before the first committed", n)
+			case <-time.After(300 * time.Millisecond):
+			}
+			close(release)
+			if err := <-done1; err != nil {
+				t.Fatal(err)
+			}
+			if n := <-second; first1 != 6 || n != 9 {
+				t.Errorf("concurrent takes %d then %d, want 6 then 9", first1, n)
+			}
+		})
+	}
+}
+
+// TestNumbersRollBackWithVisit (IA-009, T16-006): numbers taken by a visit whose fenced
+// transaction does not commit are not used up.
+func TestNumbersRollBackWithVisit(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			org := core.OrgID(uuid.MustParse(storetest.QueryString(t, db.SuperURL, "SELECT bootstrap_org_id::text FROM install_state")))
+			d, err := Open(itestCtx(t), db.AppURL, 4)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.Close()
+			f := takeFence(t, db.SuperURL)
+			ctx, cancel := context.WithCancel(itestCtx(t))
+			err = d.FencedTx(ctx, org, f, func(ctx context.Context, tx *OrgTx) error {
+				first, err := tx.TakeIncidentNumbers(ctx, 5)
+				if err != nil {
+					return err
+				}
+				now := time.Now().UTC().Truncate(time.Microsecond)
+				rows := make([]IncidentRow, 5)
+				for i := range rows {
+					rows[i] = IncidentRow{ID: uuid.New(), Number: first + int64(i), Title: "I", Severity: "SEV2", Status: IncidentOpen,
+						OpenedAt: now, LastOnsetAt: now, LastActivityAt: now}
+				}
+				if err := tx.UpsertIncidents(ctx, rows, nil, nil); err != nil {
+					return err
+				}
+				cancel() // fenced out: the visit's context ends before COMMIT
+				return nil
+			})
+			cancel()
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("FencedTx = %v, want the cancellation", err)
+			}
+			if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM incidents"); n != 0 {
+				t.Errorf("%d incidents after the rolled-back visit, want 0", n)
+			}
+			var first int64
+			if err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+				var err error
+				first, err = tx.TakeIncidentNumbers(ctx, 1)
+				return err
+			}); err != nil || first != 1 {
+				t.Errorf("Take(1) after the rollback = %d, %v; want 1", first, err)
 			}
 		})
 	}

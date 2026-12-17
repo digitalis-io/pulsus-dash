@@ -35,6 +35,23 @@ func pgUUID(u [16]byte) pgtype.UUID { return pgtype.UUID{Bytes: u, Valid: true} 
 // so a transaction on a stalled connection ends within this bound.
 const rollbackLimit = 5 * time.Second
 
+// cleanupLimit bounds a deferred rollback (#737 code review r3 #2): a stalled rollback never holds
+// its caller longer, the fenced leader path included.
+const cleanupLimit = 2 * time.Second
+
+// cleanupCtx is the context of a deferred rollback: not cancelled with ctx (the rollback runs even
+// after it ended), under its own deadline of cleanupLimit.
+func cleanupCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), cleanupLimit)
+}
+
+// rollback rolls tx back under cleanupCtx.
+func rollback(ctx context.Context, tx pgx.Tx) {
+	rctx, cancel := cleanupCtx(ctx)
+	defer cancel()
+	_ = tx.Rollback(rctx)
+}
+
 // ErrCommitDeclined is returned by TxWith when BeforeCommit declined the commit: the transaction
 // was rolled back.
 var ErrCommitDeclined = errors.New("store: commit declined")
@@ -203,7 +220,7 @@ func sessionTx(ctx context.Context, conn *pgx.Conn) (int32, string, error) {
 	if err != nil {
 		return 0, "", err
 	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	defer rollback(ctx, tx)
 	var pid int32
 	var role string
 	if err := tx.QueryRow(ctx, "SELECT pg_backend_pid(), current_user::text").Scan(&pid, &role); err != nil {
@@ -221,7 +238,7 @@ func releaseOn(ctx context.Context, b interface {
 	if err != nil {
 		return false, fmt.Errorf("store: release begin: %w", err)
 	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	defer rollback(ctx, tx)
 	q := dbgen.New(tx)
 	n, err := q.ReleaseLease(ctx, dbgen.ReleaseLeaseParams{JobKey: key, Holder: pgUUID(holder)})
 	if err != nil {
@@ -259,7 +276,7 @@ func (d *Db) fencedTx(ctx context.Context, org core.OrgID, f core.Fence, fn func
 	committed := false
 	defer func() {
 		if !committed {
-			_ = tx.Rollback(context.WithoutCancel(ctx))
+			rollback(ctx, tx)
 		}
 	}()
 	q := dbgen.New(tx)
