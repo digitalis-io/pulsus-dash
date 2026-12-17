@@ -10,12 +10,13 @@
  * and the geomap host and scene as dynamic entries. Then (#752) no on-demand module (the log stream,
  * the query editor, the panel and widget editors, alert editing) in the static closure of
  * `index.html` or the board route, no StubApi in a production build, and one directory per npm
- * package.
+ * package; these three read the rendered view (`rendered.json`), the others the full graph.
  *
  * Usage: node scripts/check-bundle-modules.ts [--cache <dir>] <outDir>…
  * Exit: 0 no findings, 1 findings, 2 a graph or manifest is missing or unreadable (the build was not
  * made).
  */
+import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -55,15 +56,22 @@ export function checkBundleModules(cache: string, outDirs: readonly string[]): B
     const file = join(cache, name, 'modules.json');
     const graph = parseGraph(readJson(file));
     if (graph === null) throw new InputError(`${file} is not a {chunk: moduleIds} graph`);
+    // The shipped-code rules (#752) read the rendered view; a build without one (older than #752,
+    // the fixtures) falls back to the full graph, which holds more.
+    const renderedFile = join(cache, name, 'rendered.json');
+    const rendered = existsSync(renderedFile) ? parseGraph(readJson(renderedFile)) : graph;
+    if (rendered === null)
+      throw new InputError(`${renderedFile} is not a {chunk: moduleIds} graph`);
+    const renderedName = rendered === graph ? `${name}/modules.json` : `${name}/rendered.json`;
     out.push(...forbiddenModules(graph, `${name}/modules.json`));
-    out.push(...duplicatePackages(graph, `${name}/modules.json`));
+    out.push(...duplicatePackages(rendered, renderedName));
     const manifestFile = join(dir, '.vite', 'manifest.json');
     const manifest = parseManifest(readJson(manifestFile));
     if (manifest === null) throw new InputError(`${manifestFile} is not a Vite manifest`);
     out.push(...markdownInRoute(manifest, graph, `${name}/.vite/manifest.json`));
     out.push(...geoInRoute(manifest, graph, `${name}/.vite/manifest.json`));
-    out.push(...onDemandInRoute(manifest, graph, `${name}/.vite/manifest.json`));
-    out.push(...stubInProduction(manifest, graph, `${name}/modules.json`));
+    out.push(...onDemandInRoute(manifest, rendered, `${name}/.vite/manifest.json`));
+    out.push(...stubInProduction(manifest, rendered, renderedName));
   }
   return out;
 }
