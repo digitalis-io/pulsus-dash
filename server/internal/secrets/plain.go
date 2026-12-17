@@ -124,6 +124,9 @@ const (
 	// ClassSMTPReply is an SMTP reply that failed a step, or a send the SMTP client stopped
 	// locally (#574): Status is the reply code, 0 for a local stop.
 	ClassSMTPReply SendClass = "smtp_reply"
+	// ClassOAuth2Token is a failed OAuth2 token request of a webhook (#602, ADR-0085): Status is
+	// the token endpoint's HTTP status, 0 when it was not reached; Reason names why.
+	ClassOAuth2Token SendClass = "oauth2_token"
 )
 
 // ReceiverReason is a fixed token naming why a receiver refused a send (#574, T18-030): a Slack
@@ -292,6 +295,23 @@ func (r *SMTPReply) Error() string {
 		return "SMTP send stopped"
 	}
 	return "receiver answered SMTP " + strconv.Itoa(r.Code)
+}
+
+// TokenEndpoint is what a token request returns when it fails (#602): the token endpoint's HTTP
+// status (0 when it was not reached), its Retry-After, a reason and, with Code 0, the transport
+// error. It has no Unwrap: classify reads Cause's class only, and nothing of it leaves UseAll.
+type TokenEndpoint struct {
+	Code       int
+	RetryAfter time.Duration
+	Reason     ReceiverReason
+	Cause      error
+}
+
+func (e *TokenEndpoint) Error() string {
+	if e.Code == 0 {
+		return "token endpoint unreachable"
+	}
+	return "token endpoint answered HTTP " + strconv.Itoa(e.Code)
 }
 
 // ErrBodyTooLarge is what fn returns for a response body over its limit.

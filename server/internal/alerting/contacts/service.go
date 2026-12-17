@@ -57,7 +57,7 @@ var errUnchanged = errors.New("contacts: unchanged")
 
 // hooks are itest hooks; nil in production.
 type hooks struct {
-	afterLock, beforeCAS, afterCAS, workDone, afterRowRead, afterLibraryRead func()
+	afterLock, beforeCAS, afterCAS, workDone, afterRowRead, afterLibraryRead, afterGate func()
 }
 
 func call(f func()) {

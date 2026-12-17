@@ -24,12 +24,28 @@ import (
 const ContactPointListLimit = 1001
 
 // TestOutcome is a test job's state and its last send (attempt ≥ 1). Attempt is nil when no
-// send was marked; its pointer fields are nil when NULL.
+// send was marked; its pointer fields are nil when NULL. TokenClass and TokenReason are the last
+// failed token request's (#602), "" without one.
 type TestOutcome struct {
-	Status    string // pending | delivered | failed | expired
-	Done      bool
-	LastError string
-	Attempt   *TestAttempt
+	Status      string // pending | delivered | failed | expired
+	Done        bool
+	LastError   string
+	Attempt     *TestAttempt
+	TokenClass  string
+	TokenReason string
+}
+
+// HideAuthJobs marks the pending jobs of the contact point's integrations uids as needing
+// webhook_auth_v1 (#602): from then on they are invisible to a session without the capability.
+// The caller holds the contact point FOR UPDATE.
+func (t *OrgTx) HideAuthJobs(ctx context.Context, contactPoint uuid.UUID, uids []string) (int64, error) {
+	return 0, errors.New("store: not built")
+}
+
+// CapActive reports whether the capability's activation is active, reading its row FOR SHARE
+// until COMMIT: a non-capable heartbeat's deactivation waits for this transaction (#602).
+func (t *OrgTx) CapActive(ctx context.Context, capability string) (bool, error) {
+	return false, errors.New("store: not built")
 }
 
 // TestAttempt is the last attempt row of a test job.

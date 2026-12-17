@@ -24,12 +24,22 @@ type Header struct {
 	SecretValue *SecretField `json:"secretValue,omitempty"`
 }
 
-// Auth is the request's authentication.
+// Auth is the request's authentication: none, basic, bearer, or OAuth2 client credentials (#602).
 type Auth struct {
-	Kind     string       `json:"kind"` // none | basic | bearer
+	Kind     string       `json:"kind"` // none | basic | bearer | oauth2
 	Username string       `json:"username,omitempty"`
 	Password *SecretField `json:"password,omitempty"`
 	Token    *SecretField `json:"token,omitempty"`
+	// OAuth2 client credentials (#602): the token endpoint, the client, the client secret (a
+	// secret), the scopes, the audience and how the client authenticates (basic, the default, or
+	// body). Binding is written by BindSecrets, never taken from a request.
+	TokenURL     string       `json:"tokenUrl,omitempty"`
+	ClientID     string       `json:"clientId,omitempty"`
+	ClientSecret *SecretField `json:"clientSecret,omitempty"`
+	Scopes       []string     `json:"scopes,omitempty"`
+	Audience     string       `json:"audience,omitempty"`
+	ClientAuth   string       `json:"clientAuth,omitempty"`
+	Binding      string       `json:"binding,omitempty"`
 }
 
 // Signing signs the body with HMAC-SHA256.
@@ -39,8 +49,16 @@ type Signing struct {
 	TimestampHeader string      `json:"timestampHeader,omitempty"`
 }
 
-// TLS are extra trusted CAs and the server name (form.TLS).
-type TLS = form.TLS
+// TLS are extra trusted CAs, the server name and a client certificate with its key (#602, both
+// secrets). ClientCertNotAfter is written by BindSecrets from the certificate, never taken from a
+// request.
+type TLS struct {
+	CACertPEM          string       `json:"caCertPem,omitempty"`
+	ServerName         string       `json:"serverName,omitempty"`
+	ClientCert         *SecretField `json:"clientCert,omitempty"`
+	ClientKey          *SecretField `json:"clientKey,omitempty"`
+	ClientCertNotAfter string       `json:"clientCertNotAfter,omitempty"`
+}
 
 // Settings are a webhook integration's settings (T16 §4.9, ALR-055).
 type Settings struct {
@@ -51,6 +69,9 @@ type Settings struct {
 	Auth      *Auth       `json:"auth,omitempty"`
 	Signing   *Signing    `json:"signing,omitempty"`
 	TLS       *TLS        `json:"tls,omitempty"`
+	// URLScheme is the url's scheme as written, kept for an OAuth2 webhook only (#602): written by
+	// BindSecrets, never taken from a request.
+	URLScheme string `json:"urlScheme,omitempty"`
 }
 
 // The limits of §3.6.
@@ -192,7 +213,9 @@ func (n *Notifier) Validate(raw json.RawMessage) error {
 			v.Add("/signing/timestampHeader")
 		}
 	}
-	form.CheckTLS(v, "/tls", s.TLS)
+	if s.TLS != nil {
+		form.CheckTLS(v, "/tls", &form.TLS{CACertPEM: s.TLS.CACertPEM, ServerName: s.TLS.ServerName})
+	}
 	return v.Err()
 }
 

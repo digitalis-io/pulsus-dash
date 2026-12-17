@@ -89,6 +89,38 @@ type ClaimedJob struct {
 	// (gate_due_at set: an owner job, or a digest job with an owner member).
 	LineageID *uuid.UUID
 	Gated     bool
+	// The credential requests' and known-unsent marks' accounting (#602, ADR-0085): failed token
+	// requests so far, receiver attempts refused before the wire (not_sent), and whether a lost
+	// receiver mark is still unresolved (set by MarkLostUnknown, cleared by a known receiver
+	// outcome).
+	TokenAttempts   int64
+	NotSentAttempts int64
+	ReceiverUnknown bool
+}
+
+// TokenFailure is a failed token request as the job keeps it (#602): the token endpoint's status
+// (0: not reached), the class and the reason. Never the request, the answer or a secret.
+type TokenFailure struct {
+	Status        int
+	Class, Reason string
+}
+
+// TokenRetry records a failed token request on the claimed job and makes it due after wait, in
+// one statement fenced by the claim token (ADR-0085 §1); 0 rows: the claim is no longer token's.
+func (t *OrgTx) TokenRetry(ctx context.Context, id uuid.UUID, token int64, wait time.Duration, lastErr string, f TokenFailure) (int64, error) {
+	return 0, errors.New("store: not built")
+}
+
+// TokenFail records a failed token request and finishes the job with status (failed or expired),
+// fenced by the claim token; 0 rows: the claim is no longer token's.
+func (t *OrgTx) TokenFail(ctx context.Context, id uuid.UUID, token int64, status, lastErr string, f TokenFailure) (int64, error) {
+	return 0, errors.New("store: not built")
+}
+
+// MarkNotSent closes the claim's in_flight attempt row as known unsent (error_class not_sent,
+// rowStatus) and counts it in not_sent_attempts, fenced by the claim token (ADR-0085 §4).
+func (t *OrgTx) MarkNotSent(ctx context.Context, id uuid.UUID, token, attempt int64, rowStatus, msg string) (int64, error) {
+	return 0, errors.New("store: not built")
 }
 
 // DeliveryAttempt is a notification_deliveries row to insert: a send mark (MarkSendStarted) or a

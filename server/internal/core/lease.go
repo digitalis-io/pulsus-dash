@@ -63,3 +63,8 @@ type Member struct {
 // CapRateLimitsV1 is the capability of a binary that obeys notification rate limits, host limits
 // and email digest mode (#633, T16-015): they are enforced only while every live member has it.
 const CapRateLimitsV1 = "rate_limits_v1"
+
+// CapWebhookAuthV1 is the capability of a binary that sends webhooks with client certificates and
+// OAuth2 client credentials (#602, ADR-0085): such settings are saved only while every live member
+// has it, and their jobs are visible only to a session that declares it (pulsus.caps).
+const CapWebhookAuthV1 = "webhook_auth_v1"

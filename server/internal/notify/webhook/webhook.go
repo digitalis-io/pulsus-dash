@@ -18,15 +18,18 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/oauth2cc"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 )
 
 // Kind is the integration kind.
 const Kind = "webhook"
 
-// Options configure the notifier: AllowHTTP accepts http URLs (egress.allow_http).
+// Options configure the notifier: AllowHTTP accepts http URLs (egress.allow_http); Tokens is the
+// OAuth2 token cache (#602; nil: OAuth2 webhooks fail with an internal error).
 type Options struct {
 	AllowHTTP bool
+	Tokens    *oauth2cc.Cache
 }
 
 // Notifier is the webhook integration.
@@ -36,6 +39,22 @@ type Notifier struct {
 
 // New returns the notifier.
 func New(o Options) *Notifier { return &Notifier{o: o} }
+
+// WithTokens is a copy of the notifier using the token cache c (#602).
+func (n *Notifier) WithTokens(c *oauth2cc.Cache) *Notifier {
+	o := n.o
+	o.Tokens = c
+	return &Notifier{o: o}
+}
+
+// TokenKeys are the secrets the token step opens (notify.TokenSource): url and
+// auth.client_secret for an OAuth2 webhook, none otherwise.
+func (n *Notifier) TokenKeys(json.RawMessage) []string { return nil }
+
+// AcquireToken returns the OAuth2 access token of the settings (notify.TokenSource).
+func (n *Notifier) AcquireToken(context.Context, *notify.DeliveryCtx) (any, error) {
+	return nil, errors.New("webhook: not built")
+}
 
 // Kind is "webhook".
 func (n *Notifier) Kind() string { return Kind }

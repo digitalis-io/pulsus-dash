@@ -3,9 +3,16 @@ package egress
 import (
 	"bufio"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"errors"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +26,7 @@ import (
 	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 )
 
 // fakeResolver maps host names to addresses; any other name does not resolve.
@@ -441,4 +449,152 @@ func TestPeek(t *testing.T) {
 	if err != nil || resp.Peek != nil || resp.Length != 1<<20 {
 		t.Errorf("no peek: %v, %d bytes kept, length %d", err, len(resp.Peek), resp.Length)
 	}
+}
+
+// testCA is a certificate authority issuing client certificates for the tests.
+type testCA struct {
+	cert *x509.Certificate
+	key  *ecdsa.PrivateKey
+}
+
+func newTestCA(t *testing.T) *testCA {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "test-ca"}, NotBefore: time.Now().Add(-time.Hour),
+		NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &testCA{cert: cert, key: key}
+}
+
+// client issues a client certificate with the common name cn.
+func (ca *testCA) client(t *testing.T, cn string) tls.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: cn},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+		KeyUsage: x509.KeyUsageDigitalSignature}
+	der, err := x509.CreateCertificate(rand.Reader, tpl, ca.cert, &key.PublicKey, ca.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kd, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair, err := tls.X509KeyPair(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
+		pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kd}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pair
+}
+
+// TestDoClientCert (#602, T18-021): a TLS 1.2 receiver requiring a client certificate sees the
+// certificate of each request (A, then B); a request without one fails the handshake (class tls);
+// none of the three transports enters the LRU.
+func TestDoClientCert(t *testing.T) {
+	ca := newTestCA(t)
+	pool := x509.NewCertPool()
+	pool.AddCert(ca.cert)
+	var mu sync.Mutex
+	var peers []string
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
+			peers = append(peers, r.TLS.PeerCertificates[0].Subject.CommonName)
+		}
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	srv.TLS = &tls.Config{ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: pool, MaxVersion: tls.VersionTLS12}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	serverPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+	a := org(t)
+	c := New(Policy{Mode: ModeOpen, Exceptions: map[core.OrgID][]netip.Prefix{a: {netip.MustParsePrefix("127.0.0.0/8")}}}, Options{})
+	certA, certB := ca.client(t, "pulsus-a"), ca.client(t, "pulsus-b")
+	for _, cc := range []*tls.Certificate{&certA, &certB} {
+		resp, err := c.Do(ctx(t), Request{Org: a, Method: http.MethodPost, URL: srv.URL + "/hook", Timeout: 5 * time.Second,
+			TLS: &TLSOptions{RootCAsPEM: serverPEM, ClientCert: cc}})
+		if err != nil || resp.Status != http.StatusOK {
+			t.Fatalf("with a client certificate: %v, %v; want 200", resp, err)
+		}
+	}
+	_, err := c.Do(ctx(t), Request{Org: a, Method: http.MethodPost, URL: srv.URL + "/hook", Timeout: 5 * time.Second,
+		TLS: &TLSOptions{RootCAsPEM: serverPEM}})
+	if err == nil {
+		t.Fatal("a request without a client certificate succeeded")
+	}
+	var se *secrets.SendError
+	if !errors.As(secrets.UseAll(nil, func([][]byte) error { return err }), &se) || se.Class != secrets.ClassTLS {
+		t.Errorf("error %v classified %+v, want class tls", err, se)
+	}
+	mu.Lock()
+	got := strings.Join(peers, ",")
+	mu.Unlock()
+	if got != "pulsus-a,pulsus-b" {
+		t.Errorf("peers %q, want pulsus-a,pulsus-b", got)
+	}
+	// Only the request without a client certificate made a pooled transport.
+	c.mu.Lock()
+	n := c.lru.Len()
+	c.mu.Unlock()
+	if n != 1 {
+		t.Errorf("%d pooled transports, want 1 (the client-certificate requests are never pooled)", n)
+	}
+}
+
+// TestDoKeep (#602): Keep keeps the first body bytes and reports an overflow; Peek and Keep
+// together are refused.
+func TestDoKeep(t *testing.T) {
+	a := org(t)
+	srv := newCountingServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(strings.Repeat("k", 100)))
+	})
+	c := New(Policy{Mode: ModeOpen, AllowHTTP: true, Exceptions: map[core.OrgID][]netip.Prefix{a: {netip.MustParsePrefix("127.0.0.0/8")}}}, Options{})
+	resp, err := c.Do(ctx(t), Request{Org: a, Method: http.MethodPost, URL: srv.URL, Timeout: 5 * time.Second, Keep: 64})
+	if err != nil || string(resp.Body) != strings.Repeat("k", 64) || !resp.Overflow || resp.Length != 100 {
+		t.Fatalf("Keep 64: %v; body %d bytes, overflow %v, length %v; want 64 bytes, overflow and length 100", err, len(bodyOf(resp)), overflowOf(resp), lengthOf(resp))
+	}
+	resp, err = c.Do(ctx(t), Request{Org: a, Method: http.MethodPost, URL: srv.URL, Timeout: 5 * time.Second, Keep: 200})
+	if err != nil || string(resp.Body) != strings.Repeat("k", 100) || resp.Overflow {
+		t.Fatalf("Keep 200: %v; body %d bytes, overflow %v; want 100 bytes", err, len(bodyOf(resp)), overflowOf(resp))
+	}
+	before := srv.reqs.Load()
+	if _, err = c.Do(ctx(t), Request{Org: a, Method: http.MethodPost, URL: srv.URL, Timeout: 5 * time.Second, Keep: 64, Peek: 8}); err == nil {
+		t.Error("Peek with Keep was not refused")
+	}
+	if srv.reqs.Load() != before {
+		t.Error("Peek with Keep reached the server")
+	}
+}
+
+func bodyOf(r *Response) []byte {
+	if r == nil {
+		return nil
+	}
+	return r.Body
+}
+
+func overflowOf(r *Response) bool { return r != nil && r.Overflow }
+
+func lengthOf(r *Response) int64 {
+	if r == nil {
+		return -1
+	}
+	return r.Length
 }

@@ -43,10 +43,14 @@ type Policy struct {
 	Exceptions   map[core.OrgID][]netip.Prefix
 }
 
-// TLSOptions are a request's TLS settings: extra trusted CAs (PEM) and the server name.
+// TLSOptions are a request's TLS settings: extra trusted CAs (PEM), the server name and a client
+// certificate (#602). A request with ClientCert is sent on its own transport: no keep-alive,
+// HTTP/1.1, never kept in the transport LRU, so the key lives no longer than the request.
+// TLSConfig (SMTP) ignores ClientCert.
 type TLSOptions struct {
 	RootCAsPEM []byte
 	ServerName string
+	ClientCert *tls.Certificate
 }
 
 // Request is one outbound request. Org selects the organisation's exceptions and transports.
@@ -60,6 +64,9 @@ type Request struct {
 	TLS     *TLSOptions
 	// Peek (0 to MaxPeek) is how many leading body bytes the response keeps in Response.Peek.
 	Peek int
+	// Keep (0 to MaxKeep) is how many leading body bytes the response keeps in Response.Body
+	// (#602: a token answer). Peek and Keep together are refused.
+	Keep int
 }
 
 // Response is the answer: the status, the headers, the number of body bytes drained (at most
@@ -73,10 +80,17 @@ type Response struct {
 	Truncated bool
 	// Peek is the first Request.Peek body bytes (the caller clears them when done).
 	Peek []byte
+	// Body is the first Request.Keep body bytes (the caller clears them when done); Overflow is
+	// true when the body was longer.
+	Body     []byte
+	Overflow bool
 }
 
 // MaxPeek is the most body bytes a response keeps (Request.Peek).
 const MaxPeek = 64
+
+// MaxKeep is the most body bytes a response keeps in Response.Body (Request.Keep, #602).
+const MaxKeep = 64 << 10
 
 // DialRequest is one outbound TCP connection (an SMTP relay, #574): the organisation, the host
 // (a name or an IP literal) and the port.

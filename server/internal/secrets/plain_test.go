@@ -451,3 +451,50 @@ func TestSendErrorReason(t *testing.T) {
 		})
 	}
 }
+
+// TestClassifyTokenEndpoint (#602, T18-030): a failed token request is class oauth2_token with the
+// endpoint's status, a listed reason only, and fixed text; a transport error is token_<class> for
+// the five transport classes and token_unreachable otherwise.
+func TestClassifyTokenEndpoint(t *testing.T) {
+	cases := []struct {
+		name   string
+		err    error
+		status int
+		reason ReceiverReason
+		text   string
+	}{
+		{"invalid_client", &TokenEndpoint{Code: 401, Reason: "invalid_client"}, 401, "invalid_client",
+			"send failed: token endpoint answered HTTP 401 (invalid_client)"},
+		{"made up", &TokenEndpoint{Code: 400, Reason: "made_up"}, 400, "", "send failed: token endpoint answered HTTP 400"},
+		{"dns", &TokenEndpoint{Cause: &net.DNSError{Err: "no such host", Name: "SENTINEL.example.test", IsNotFound: true}}, 0, "token_dns",
+			"send failed: token endpoint unreachable (token_dns)"},
+		{"tls", &TokenEndpoint{Cause: x509.UnknownAuthorityError{}}, 0, "token_tls", "send failed: token endpoint unreachable (token_tls)"},
+		{"other", &TokenEndpoint{Cause: errors.New("x SENTINEL")}, 0, "token_unreachable",
+			"send failed: token endpoint unreachable (token_unreachable)"},
+		{"retry-after", &TokenEndpoint{Code: 429, RetryAfter: 2 * time.Second, Reason: "other"}, 429, "other",
+			"send failed: token endpoint answered HTTP 429 (other)"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := newPlain([]byte(freeV)).Use(func([]byte) error { return tc.err })
+			var se *SendError
+			if !errors.As(err, &se) {
+				t.Fatalf("%T, want *SendError", err)
+			}
+			if se.Class != ClassOAuth2Token || se.Status != tc.status || se.Reason != tc.reason || err.Error() != tc.text {
+				t.Errorf("class %q status %d reason %q Error %q, want oauth2_token %d %q %q", se.Class, se.Status, se.Reason, err.Error(),
+					tc.status, tc.reason, tc.text)
+			}
+			if te, ok := tc.err.(*TokenEndpoint); ok && se.RetryAfter != te.RetryAfter {
+				t.Errorf("RetryAfter %v, want %v", se.RetryAfter, te.RetryAfter)
+			}
+			var out bytes.Buffer
+			for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x"} {
+				_, _ = fmt.Fprintf(&out, verb+"\n", err)
+			}
+			if strings.Contains(out.String(), "SENTINEL") {
+				t.Errorf("the cause is printed: %s", out.String())
+			}
+		})
+	}
+}

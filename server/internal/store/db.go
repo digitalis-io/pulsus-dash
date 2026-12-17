@@ -437,6 +437,12 @@ func (d *Db) Activate(ctx context.Context) (bool, error) {
 	return n > 0, nil
 }
 
+// ActivateCap turns the capability's activation active once eligible (#602): Activate's rule for
+// its row. It reports whether the state changed.
+func (d *Db) ActivateCap(ctx context.Context, capability string) (bool, error) {
+	return false, errors.New("store: not built")
+}
+
 // LimitsStateNow is the activation's state (pending, active or deactivated), read without a lock:
 // the leader's gauge, refreshed every pass.
 func (d *Db) LimitsStateNow(ctx context.Context) (string, error) {
