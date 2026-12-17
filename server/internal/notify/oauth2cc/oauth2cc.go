@@ -57,6 +57,7 @@ type Token struct {
 	gen       uint64
 	expiresAt time.Time
 	cached    bool
+	now       func() time.Time // the cache's clock (time.Now for a test token)
 }
 
 const redacted = "[redacted]"
@@ -66,6 +67,16 @@ func (t Token) Authorization() string { return "Bearer " + t.v }
 
 // ExpiresAt is the token's absolute expiry on the cache's clock.
 func (t Token) ExpiresAt() time.Time { return t.expiresAt }
+
+// UsableAtMark reports whether at least the acquire margin is left on the cache's clock
+// (notify.TokenUsability: rechecked immediately before the receiver mark).
+func (t Token) UsableAtMark() bool {
+	now := time.Now
+	if t.now != nil {
+		now = t.now
+	}
+	return t.expiresAt.Sub(now()) >= AcquireMargin
+}
 
 // Cached reports whether the token came from the cache rather than a request made for this call.
 func (t Token) Cached() bool { return t.cached }
@@ -248,7 +259,7 @@ func (c *Cache) Get(ctx context.Context, eg *egress.Client, org core.OrgID, cfg 
 				c.lru.MoveToFront(el)
 				c.mu.Unlock()
 				c.hits.Inc()
-				return Token{v: e.v, key: key, gen: e.gen, expiresAt: e.expiresAt, cached: true}, nil
+				return Token{v: e.v, key: key, gen: e.gen, expiresAt: e.expiresAt, cached: true, now: c.o.Now}, nil
 			}
 		}
 		if ch, ok := c.inflight[key]; ok {
@@ -347,7 +358,7 @@ func (c *Cache) fetch(ctx context.Context, eg *egress.Client, key cacheKey, cfg 
 	}
 	c.requests.WithLabelValues("ok").Inc()
 	gen := c.put(key, v, expiresAt, refreshAt)
-	return Token{v: v, key: key, gen: gen, expiresAt: expiresAt}, nil
+	return Token{v: v, key: key, gen: gen, expiresAt: expiresAt, now: c.o.Now}, nil
 }
 
 // tlsOf is the token request's TLS settings: the webhook's CAs, no server name, no client
@@ -467,15 +478,24 @@ func lifetime(raw json.RawMessage) (time.Duration, bool) {
 			return 0, false
 		}
 	}
+	// Classified before any duration arithmetic (a large negative value would overflow into a
+	// positive lifetime): non-positive and negative-overflowing values are 0 (token_expired), and
+	// values beyond the cap, overflowing ones included, are the cap.
 	n, err := strconv.ParseInt(s, 10, 64)
 	if err != nil {
 		var ne *strconv.NumError
-		if errors.As(err, &ne) && errors.Is(ne.Err, strconv.ErrRange) && !strings.HasPrefix(s, "-") {
-			return maxLifetime, true
+		if !errors.As(err, &ne) || !errors.Is(ne.Err, strconv.ErrRange) {
+			return 0, false
 		}
-		return 0, false
+		if strings.HasPrefix(s, "-") {
+			return 0, true
+		}
+		return maxLifetime, true
 	}
-	if n > int64(maxLifetime/time.Second) {
+	switch {
+	case n <= 0:
+		return 0, true
+	case n > int64(maxLifetime/time.Second):
 		return maxLifetime, true
 	}
 	return time.Duration(n) * time.Second, true
