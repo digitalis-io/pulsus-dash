@@ -865,3 +865,16 @@ export interface BoardAlertOverlays {
   readonly rules: readonly AlertRuleOverlay[];
   readonly etag: string | null;
 }
+
+/**
+ * `GET /alerting/explore/overlays` (#647 §3.1) with the response's weak ETag (null without one):
+ * every readable rule of the tenant one of whose refs hashes as the Explore query, each with the
+ * synthetic panel `explore` naming the matched refs; a 304 answers the same object.
+ */
+export interface ExploreAlertOverlays {
+  readonly tenant: string;
+  readonly from: number;
+  readonly to: number;
+  readonly rules: readonly AlertRuleOverlay[];
+  readonly etag: string | null;
+}

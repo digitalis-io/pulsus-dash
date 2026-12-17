@@ -35,25 +35,22 @@ export function closure(qs: readonly HashQuery[], refs: readonly string[]): Hash
   return out.sort((a, b) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0));
 }
 
-const SHORT: ReadonlyMap<string, string> = new Map([
-  ['"', '\\"'],
-  ['\\', '\\\\'],
-  ['\b', '\\b'],
-  ['\f', '\\f'],
-  ['\n', '\\n'],
-  ['\r', '\\r'],
-  ['\t', '\\t'],
-]);
+const SHORT: Readonly<Record<string, string>> = {
+  '"': '\\"',
+  '\\': '\\\\',
+  '\b': '\\b',
+  '\f': '\\f',
+  '\n': '\\n',
+  '\r': '\\r',
+  '\t': '\\t',
+};
+
+/** The characters RFC 8785 escapes: `"`, `\` and U+0000–001F. */
+// eslint-disable-next-line no-control-regex -- the control characters are the ones escaped
+const ESCAPED = /["\\\u0000-\u001f]/g;
 
 function jcsString(s: string): string {
-  let out = '"';
-  for (const ch of s) {
-    const short = SHORT.get(ch);
-    if (short !== undefined) out += short;
-    else if (ch < ' ') out += `\\u00${ch.charCodeAt(0).toString(16).padStart(2, '0')}`;
-    else out += ch;
-  }
-  return out + '"';
+  return `"${s.replace(ESCAPED, (ch) => SHORT[ch] ?? `\\u00${ch.charCodeAt(0).toString(16).padStart(2, '0')}`)}"`;
 }
 
 /** The RFC 8785 JSON of `qs` in order: `[{"lang":…,"ref":…,"text":…},…]`. */

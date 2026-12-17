@@ -407,6 +407,32 @@ export class StubRules {
     }));
   }
 
+  /**
+   * As the Explore overlay read (#647 §4.3): every live rule of `tenant` (a rule without one: the
+   * first tenant by slug) one of whose refs hashes (T16-032) as one of `hashes`, each with one
+   * synthetic `explore` link naming the matched refs in order. Only hashes are compared.
+   */
+  explore(hashes: readonly string[], tenant: string): StubLinkedRule[] {
+    const first = [...this.tenants()].sort()[0];
+    return [...this.rules.values()].flatMap((r) => {
+      // A query that is not an expression is its own closure; an expression is never Explore's.
+      const refs = r.spec.queries
+        .filter((q) => q.lang !== 'expression' && hashes.includes(queryHash([q], [q.ref])))
+        .map((q) => q.ref)
+        .sort();
+      return (r.spec.tenant ?? first) !== tenant || refs.length === 0
+        ? []
+        : [
+            {
+              uid: r.uid,
+              spec: r.spec,
+              state: this.states.get(r.uid),
+              links: [{ panel: 'explore', refs, ev: { state: 'inSync' } }],
+            },
+          ];
+    });
+  }
+
   /** The rule's link to (board, panel) on its head, else the route's 404. */
   private linkOf(r: Stored, board: string, panel: string): RuleLinkOf {
     const l = (r.spec.links ?? []).find((x) => x.board === board && x.panel === panel);

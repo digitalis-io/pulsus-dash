@@ -46,6 +46,32 @@ func (t *OrgTx) BoardLinkBatch(ctx context.Context, board string, afterRule uuid
 	return out, nil
 }
 
+// RuleQueries is one live rule with its head's fields (#647, the Explore overlay read): Tenant is
+// the head spec's tenant binding slug ("" for none), Condition and Queries its condition and
+// queries as JSON.
+type RuleQueries struct {
+	Rule                        uuid.UUID
+	UID, Kind, Title, OwnerTeam string
+	Severity, For, Tenant       string
+	Paused                      bool
+	Condition, Queries          []byte
+}
+
+// LiveRuleQueryBatch reads at most limit live rules of the organisation strictly after after, in
+// id order.
+func (t *OrgTx) LiveRuleQueryBatch(ctx context.Context, after uuid.UUID, limit int) ([]RuleQueries, error) {
+	rows, err := t.q.LiveRuleQueryBatch(ctx, dbgen.LiveRuleQueryBatchParams{OrgID: pgUUID(t.org), AfterRule: pgUUID(after), Lim: limit32(limit)})
+	if err != nil {
+		return nil, fmt.Errorf("store: live rule query batch: %w", err)
+	}
+	out := make([]RuleQueries, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, RuleQueries{Rule: uuid.UUID(r.RuleID.Bytes), UID: r.Uid, Kind: r.Kind, Title: r.Title, OwnerTeam: r.OwnerTeam,
+			Severity: r.Severity, For: r.ForDur, Tenant: r.Tenant, Paused: r.Paused, Condition: []byte(r.Condition), Queries: []byte(r.Queries)})
+	}
+	return out, nil
+}
+
 // InstanceCount is one group of a rule's live instances: state, flags & 6 and how many.
 type InstanceCount struct {
 	Rule  uuid.UUID

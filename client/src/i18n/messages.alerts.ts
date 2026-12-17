@@ -70,7 +70,6 @@ export const alertsMessages = {
   'alerts.kind.absence': 'No data',
   'alerts.chip.standalone': 'Standalone',
   'alerts.chip.linked': 'Linked',
-  'alerts.chip.linkedN': 'Linked to {n} panels',
   'alerts.link.boards.one': '1 board',
   'alerts.link.boards.other': '{n} boards',
   'alerts.link.drifted': '≠ Drifted',
@@ -81,7 +80,6 @@ export const alertsMessages = {
   'alerts.link.reason.boardMissing': 'board missing',
 
   'alerts.editor.new': 'New rule',
-  'alerts.editor.crumbRules': 'Rules',
   'alerts.editor.version': 'v{n} · {who}',
   'alerts.editor.unsaved': 'Not saved yet',
   'alerts.editor.draftNew': 'Draft · not saved · checked again when you save',
@@ -139,8 +137,6 @@ export const alertsMessages = {
   'alerts.queries.addExpression': 'Add expression',
   'alerts.queries.remove': 'Remove {ref}',
   'alerts.queries.rateOff': 'Rate off',
-  'alerts.queries.rateOffHint': 'Sent as written: no rate is applied to a bare counter.',
-  'alerts.queries.langLocked': 'Remove the other queries to change the language',
 
   'alerts.details.title': 'Details',
   'alerts.details.name': 'Title',
@@ -547,6 +543,12 @@ export const alertsMessages = {
   'alerts.overlay.silence': 'Silence',
   'alerts.overlay.notYet': 'Not available yet',
   'alerts.overlay.actions': 'Actions for {title}',
+  // #647 (ALR-040): the rules covering an Explore query.
+  'alerts.explore.list': 'Alerts on this query',
+  'alerts.explore.unavailableHint': 'They return with the next refresh that succeeds.',
+  'alerts.explore.matches': 'Matches ref {refs}',
+  'alerts.explore.thresholdOn': 'Threshold on query {ref}',
+  'alerts.explore.thresholdOther': 'Threshold on another query of this rule',
   // #526 part B (ALR-092, ALR-093): the chart's alert lines and lanes.
   'alerts.lane.listbox': 'Alert timeline',
   'alerts.lane.span': '{title}, {state}, {from} to {to}',
@@ -554,6 +556,8 @@ export const alertsMessages = {
   'alerts.lane.clipped': '{title}, already {state} at {from}',
   'alerts.lane.until': ', until {to}',
   'alerts.lane.firing': ', {n} firing',
+  // #647: a rule matched on a query its threshold does not compare (ALR-040).
+  'alerts.lane.note': ', {note}',
   'alerts.lane.fold': '{n} more rules: {titles}',
   'alerts.lane.incomplete': 'History incomplete',
   'alerts.lane.since': 'since {from}',

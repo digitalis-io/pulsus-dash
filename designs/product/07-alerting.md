@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.0-rc7 · 2026-12-13 |
+| **Version** | 1.0-rc8 · 2026-12-17 |
 | **Requirement area** | `ALR` |
 | **Source draft** | plans/07-alerting.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [02](02-information-architecture.md), [03](03-interaction-model.md), [04](04-surfaces.md), [05](05-visualisation-catalogue.md), [06](06-ai-copilot.md), [09](09-performance-contract.md), [11](11-enterprise.md), [15](15-estate-navigation.md) |
@@ -1105,7 +1105,9 @@ the time window to yesterday shows yesterday's incidents in the same view.
 **MUST** · M-UI4 · SRE, Engineer
 
 Every time-series viewport covered by a rule MUST show that rule's firing intervals as a tinted band
-along the x-axis, its threshold line, and a ⚠ glyph at each onset. A board panel is covered by the
+along the x-axis, its threshold line, drawn when the viewport's query is the query the threshold
+compares (else the rule's lane and list row say which query the threshold applies to, e.g.
+"Threshold on query C"; no query text is shown), and a ⚠ glyph at each onset. A board panel is covered by the
 rules linked to it (ALR-089, ALR-101) and draws them as ALR-092 and ALR-093 specify; an Explore
 viewport is covered by the rules whose query hash equals its query's
 ([T16](../technical/T16-alert-evaluator.md) T16-032).
@@ -1846,6 +1848,7 @@ alerting test suite runs, then every test passes.
 | 1.0-rc5 | 2026-12-03 | #600: ALR-061 shows the status, content kind, response length and result instead of a body excerpt, applying the T16-028 revision of #571 (receiver text can carry a secret) |
 | 1.0-rc6 | 2026-12-13 | #684: Table 4.3 SLO burn takes its policy inline on an error-ratio ref (objective, 1–4 window pairs of long, short and factor) and fires when both windows of some pair burn the budget faster than the factor; SLO objects that generate the policy are later (T16 §4.1, T16-041) |
 | 1.0-rc7 | 2026-12-13 | #627: ALR-099 Save paused creates the rule paused in the same write, and the editor offers Pause and Resume |
+| 1.0-rc8 | 2026-12-17 | #647: ALR-040 draws the threshold line only when the viewport's query is the one the threshold compares; otherwise the lane and the list row name the threshold's query (no query text). Acceptance unchanged |
 
 ## Resolved during formalisation
 

@@ -5,13 +5,17 @@
  * order and refusals (T09-015, B.8 #12), the sort and the isolated series (D-ISO); the run itself
  * is `useExploreRun`. The language is reached only through `LANGUAGES` (ADR-0018). Auto-vis offers
  * `EXPLORE_VIS`, so row 11 can choose the bar chart, which the page plans as a `barchartModel`
- * (plan #173 Part 3b §4.4).
+ * (plan #173 Part 3b §4.4). The rules covering the shown query (#647, ALR-040) are read for the
+ * displayed result's query only while it is the URL's and drawn as a board panel's: the badge and
+ * list, the chart's alert layer and underlay, and ⚠ before each problem series' row.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import type { RankBy } from '../../boards/rank';
 import { useApi } from '../../app/providers';
+import { useSessionTenant } from '../../alerts/boardAlerts';
+import { useExploreAlerts } from '../../alerts/exploreAlerts';
 import type { PromMetadata } from '../../data/decode';
 import { promGrid, sampleWidthPx } from '../../data/step';
 import type { PromQLEditorHandle } from '../../editor/PromQLEditor';
@@ -21,7 +25,7 @@ import { overQueryLimit } from '../../explore/querySize';
 import {
   nextSort,
   seriesRows,
-  sortRows,
+  problemRows,
   toggleIsolation,
   type SortColumn,
   type SortState,
@@ -62,7 +66,9 @@ import styles from '../pages.module.css';
 import { ExploreFilters } from './ExploreFilters';
 import { QueryCard } from './QueryCard';
 import { QueryStatus, statusView } from './QueryStatus';
+import { useFlat } from './ExploreAlerts';
 import { ResultCard } from './ResultCard';
+import { useExploreAlertModel } from '../board/AlertLayer';
 
 const NO_META: PromMetadata['metrics'] = Object.freeze({});
 const NO_DIAGNOSTICS: readonly Diagnostic[] = Object.freeze([]);
@@ -254,9 +260,30 @@ export function MetricsPage() {
       thresholds: null,
     });
   }, [vis, shown, pie]);
+  // The rules covering the shown query (#647 §4.1): read only while the displayed result is the
+  // URL query's and the chart a line; typing writes the draft only.
+  const tenantInfo = useSessionTenant(tenant);
+  // Bound to the run: only the current key's settled answer (its text, window and run) in 2D.
+  const [flat, onView3d] = useFlat();
+  const line = flat && plan?.spec?.kind === 'line' && plan.data !== null;
+  const alerts = useExploreAlerts(
+    tenantInfo,
+    'promql',
+    run.current ? (shown?.text ?? null) : null,
+    q,
+    line,
+  );
+  const alertModel = useExploreAlertModel(
+    alerts.rules,
+    plan?.spec?.unit ?? null,
+    shown?.result ?? null,
+    line,
+  );
+  // T27-009 (c): the problem series lead the table's ties and show ⚠.
+  const problem = alertModel?.problemKeys;
   const rows = useMemo(
-    () => (shown === null ? [] : sortRows(seriesRows(shown.result), sort)),
-    [shown, sort],
+    () => (shown === null ? [] : problemRows(seriesRows(shown.result), sort, problem)),
+    [shown, sort, problem],
   );
   const isolatable = shown !== null && canIsolate(vis, shown.result);
   const onIsolate = useMemo(
@@ -365,6 +392,9 @@ export function MetricsPage() {
           pie={pie?.kind === 'pie' ? pie.model : null}
           notice={pie?.kind === 'bars' ? pie.notice : null}
           rows={rows}
+          alerts={alerts}
+          alertModel={alertModel}
+          onView3d={onView3d}
           sort={sort}
           onSort={onSort}
           isolatedKey={isolatedKey}

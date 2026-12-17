@@ -7,12 +7,15 @@
  * window, text, direction or tenant is a new key (the old requests abort); a Run with unchanged
  * text, drift's Run again and the shell's refresh under a fixed window are a new pager generation.
  * The language is reached only through `LANGUAGES` (ADR-0018 §5); nothing is planned here
- * (ADR-0021 §2).
+ * (ADR-0021 §2). A metric answer's chart shows the rules covering its query (#647, ALR-040) while
+ * the kept answer is the URL query's.
  */
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useApi } from '../../app/providers';
+import { useSessionTenant } from '../../alerts/boardAlerts';
+import { useExploreAlerts } from '../../alerts/exploreAlerts';
 import type { Diagnostic } from '../../editor/lang/types';
 import type { QueryEditorHandle } from '../../editor/QueryEditorHost';
 import {
@@ -47,6 +50,7 @@ import { useTimeContext } from '../../state/useTimeContext';
 import pageStyles from '../pages.module.css';
 import styles from './Explore.module.css';
 import { LogsMetricCard } from './LogsMetricCard';
+import { useFlat } from './ExploreAlerts';
 import { ExploreFilters } from './ExploreFilters';
 import { LogsQueryCard } from './LogsQueryCard';
 import { LogsStreamCard } from './LogsStreamCard';
@@ -101,6 +105,18 @@ export function LogsPage() {
   const cur = nextLast(last, tenant, state, exploreFilters.key);
   if (cur !== last) setLast(cur);
   const layout = layoutOf(state?.phase ?? null, cur?.layout ?? null);
+  // The rules covering the metric answer's query (#647 §4.1): read only while it is the current
+  // pager's settled answer (its text, window and run; not a kept one) and the chart is in 2D.
+  const tenantInfo = useSessionTenant(tenant);
+  const [flat, onView3d] = useFlat();
+  const metric = state?.phase === 'series' && state.series === cur?.series ? cur.series : null;
+  const alerts = useExploreAlerts(
+    tenantInfo,
+    'logql',
+    metric === null ? null : q,
+    q,
+    flat && metric !== null,
+  );
 
   // The draft lives in a ref: typing re-renders nothing unless one of the flags below flips.
   const draftRef = useRef(q);
@@ -295,6 +311,8 @@ export function LogsPage() {
             <LogsMetricCard
               q={q}
               series={cur?.series ?? null}
+              alerts={alerts}
+              onView3d={onView3d}
               fetching={state === null || state.phase === 'pending'}
               onNarrow={onNarrow}
             />

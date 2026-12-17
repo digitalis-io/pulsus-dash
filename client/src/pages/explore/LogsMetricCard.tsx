@@ -1,12 +1,17 @@
 /**
  * The Result card of Explore › Logs (plan #66 Part C §3.9, §4.2; Q-C4): a LogQL metric query drawn
  * as a line chart through `<ChartFrame>`. It keeps this tenant's last series while a rerun is
- * pending (with the shimmer) or failed; the status line carries the error.
+ * pending (with the shimmer) or failed; the status line carries the error. The rules covering the
+ * query (#647 §4.2) put their badge in a row above the chart and their alert layer on it.
  */
 import { useMemo, type JSX } from 'react';
+import type { ExploreAlerts } from '../../alerts/exploreAlerts';
 import { ChartFrame } from '../../charts/ChartFrame';
 import type { LogsResult } from '../../data/decode';
-import { metricPlan } from '../../explore/logsRun';
+import type { View3dState } from '../../engine/api';
+import { useExploreAlertModel } from '../board/AlertLayer';
+import { ExploreAlertsTool, useChartAlerts } from './ExploreAlerts';
+import { metricPlan, metricResult } from '../../explore/logsRun';
 import { useDelayedFlag } from '../../explore/useDelayedFlag';
 import { useFollowing } from '../../state/followWindow';
 import { t } from '../../i18n/t';
@@ -26,13 +31,21 @@ export interface LogsMetricCardProps {
   /** state null or phase `pending`. */
   readonly fetching: boolean;
   readonly onNarrow: () => void;
+  /** The rules covering the shown query (#647); absent: none. */
+  readonly alerts?: ExploreAlerts;
+  /** The chart's 2D/3D view (#647: alerts are read and drawn in 2D only). */
+  readonly onView3d?: (s: View3dState) => void;
 }
+
+const NO_ALERTS: ExploreAlerts = Object.freeze({ rules: [], failed: false, tenant: '' });
 
 export function LogsMetricCard({
   q,
   series,
   fetching,
   onNarrow,
+  alerts = NO_ALERTS,
+  onView3d,
 }: LogsMetricCardProps): JSX.Element {
   // A refresh over a shown series stays quiet: the chart follows it (no shimmer).
   const quiet = useFollowing() && series !== null;
@@ -50,15 +63,40 @@ export function LogsMetricCard({
     [q, unit],
   );
   const inspect = useChartInspect(origin);
+  // #647: the series as Explore's result (the problem series' keys), the model and its layer.
+  const result = useMemo(() => (series === null ? null : metricResult(series)), [series]);
+  const spec = plan?.spec ?? null;
+  const line = spec?.kind === 'line' && plan?.data != null;
+  const model = useExploreAlertModel(alerts.rules, unit, result, line);
+  const { list, chartSpec, overlay } = useChartAlerts(model, spec);
   return (
     <Card title={t('explore.result.card')}>
+      {/* Mounted while the list is open too, so the tool closes it when the rules go. */}
+      {(alerts.failed || alerts.rules.length > 0 || list.isOpen) && (
+        <div className={cx(styles['toolbar'])}>
+          <ExploreAlertsTool
+            alerts={alerts}
+            unit={unit}
+            isOpen={list.isOpen}
+            onOpenChange={list.onOpenChange}
+            focusRule={list.focusRule}
+          />
+        </div>
+      )}
       {series !== null && (
         <CompletenessNotice completeness={series.completeness} onNarrow={onNarrow} />
       )}
       <div className={cx(styles['chartHost'])} aria-busy={shimmer}>
         {shimmer && <div className={cx(styles['shimmer'])} aria-hidden="true" data-shimmer="" />}
-        {plan !== null && plan.spec !== null && plan.data !== null && (
-          <ChartFrame spec={plan.spec} data={plan.data} fetching={fetching} {...inspect} />
+        {plan !== null && chartSpec !== null && plan.data !== null && (
+          <ChartFrame
+            spec={chartSpec}
+            data={plan.data}
+            fetching={fetching}
+            {...(overlay === undefined ? {} : { overlay })}
+            {...(onView3d === undefined ? {} : { onView3d })}
+            {...inspect}
+          />
         )}
       </div>
     </Card>

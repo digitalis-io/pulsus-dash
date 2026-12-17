@@ -230,6 +230,30 @@ describe('AlertLayer', () => {
   });
 });
 
+describe('AlertLayer noted spans (#647)', () => {
+  it("a noted span's option name and tooltip end with the threshold's query", () => {
+    const model = alertModel(rules(), secs, null, (r) =>
+      r.rule.uid === 'r-1' ? 'Threshold on query C' : null,
+    );
+    const { container } = layer(model);
+    expect(container.querySelectorAll('[data-alert-line]')).toHaveLength(0);
+    const box = screen.getByRole('listbox', { name: 'Alert timeline' });
+    fireEvent.focus(box);
+    fireEvent.keyDown(box, { key: 'ArrowRight' });
+    const id = box.getAttribute('aria-activedescendant') ?? '';
+    expect(document.getElementById(id)?.textContent).toBe(
+      'checkout p99, Firing, since 12:40, 3 firing, threshold on query C',
+    );
+    expect(container.querySelector('[data-alert-tip]')?.textContent).toBe(
+      'checkout p99 · Firing · since 12:40 · 3 firing, threshold on query C',
+    );
+    // Another lane's span says nothing more.
+    fireEvent.keyDown(box, { key: 'ArrowDown' });
+    const other = document.getElementById(box.getAttribute('aria-activedescendant') ?? '');
+    expect(other?.textContent).not.toContain('threshold on');
+  });
+});
+
 describe('AlertLayer listbox (r1 #3, #5)', () => {
   const model = (): PanelAlertModel => {
     const m = alertModel(rules(), secs, null);

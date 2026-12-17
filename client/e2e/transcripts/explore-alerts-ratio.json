@@ -1,0 +1,11 @@
+{
+  "name": "explore-alerts-ratio",
+  "provenance": {"synthetic": "an error ratio with two bursts every 6 hours (fn ratio) on the request's grid: the query Explore shows under its alert overlays (#647, e2e:viewport-firing-bands)"},
+  "match": {"method": "POST", "paths": ["/api/v1/query_range"], "query_prefix": "checkout_error_ratio"},
+  "response": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json", "X-Pulsus-Query-Id": "fake-explore-alerts-ratio"},
+    "delay_ms": 0,
+    "generate": {"series": 1, "fn": "ratio"}
+  }
+}

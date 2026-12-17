@@ -96,57 +96,16 @@ func (s *Service) BoardOverlays(ctx context.Context, rc *core.RequestCtx, boardU
 			body = b
 			return err
 		}
-		pol, err := s.pol.PolicyFor(ctx, rc.Org, tx)
-		switch {
-		case errors.Is(err, redact.ErrPolicy):
-			return errRedaction
-		case err != nil:
+		pol, err := s.policy(ctx, rc, tx)
+		if err != nil {
 			return err
 		}
 		rules, err := s.readable(ctx, rc, tx, boardUID)
 		if err != nil {
 			return err
 		}
-		if len(rules) == 0 {
-			b, err := json.Marshal(out)
-			body = b
+		if out.Rules, err = s.build(ctx, tx, pol, rules, from, to); err != nil {
 			return err
-		}
-		ids := make([]uuid.UUID, len(rules))
-		for i, r := range rules {
-			ids[i] = r.head.Rule
-		}
-		counts := make(map[uuid.UUID]*Counts, len(rules))
-		for _, id := range ids {
-			counts[id] = &Counts{}
-		}
-		groups, err := tx.RuleInstanceCounts(ctx, ids)
-		if err != nil {
-			return err
-		}
-		for _, r := range groups {
-			if c, ok := counts[r.Rule]; ok {
-				AddCounts(c, CountRow{State: r.State, Flags: r.Flags, N: r.N})
-			}
-		}
-		floor, err := tx.HistoryFloor(ctx)
-		if err != nil {
-			return err
-		}
-		ev, err := readEvidence(ctx, tx, ids, from, to)
-		if err != nil {
-			return err
-		}
-		now := s.now().UTC()
-		for _, r := range rules {
-			id := r.head.Rule
-			in := Input{From: from, To: to, Now: now, Floor: floor, Window: rows(ev.window[id]), Boundary: rows(ev.boundary[id]),
-				Live: liveRows(ev.live[id])}
-			title, err := pol.Apply("", r.head.Title)
-			if err != nil {
-				return errRedaction
-			}
-			out.Rules = append(out.Rules, encodeRule(r, title, *counts[r.head.Rule], Build(in)))
 		}
 		b, err := json.Marshal(out)
 		body = b
@@ -156,6 +115,65 @@ func (s *Service) BoardOverlays(ctx context.Context, rc *core.RequestCtx, boardU
 		return nil, err
 	}
 	return body, nil
+}
+
+// policy is the organisation's redaction policy in the read's snapshot; a policy that fails is
+// errRedaction (fail closed).
+func (s *Service) policy(ctx context.Context, rc *core.RequestCtx, tx *store.OrgTx) (redact.Policy, error) {
+	pol, err := s.pol.PolicyFor(ctx, rc.Org, tx)
+	switch {
+	case errors.Is(err, redact.ErrPolicy):
+		return nil, errRedaction
+	case err != nil:
+		return nil, err
+	}
+	return pol, nil
+}
+
+// build is the image of readable rules, in their order: per rule its live counts and its history
+// in [from, to), its title redacted by pol, its links (#526 §4.2, shared by the Explore read #647).
+func (s *Service) build(ctx context.Context, tx *store.OrgTx, pol redact.Policy, rules []*linked, from, to time.Time) ([]ruleJSON, error) {
+	out := make([]ruleJSON, 0, len(rules))
+	if len(rules) == 0 {
+		return out, nil
+	}
+	ids := make([]uuid.UUID, len(rules))
+	for i, r := range rules {
+		ids[i] = r.head.Rule
+	}
+	counts := make(map[uuid.UUID]*Counts, len(rules))
+	for _, id := range ids {
+		counts[id] = &Counts{}
+	}
+	groups, err := tx.RuleInstanceCounts(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range groups {
+		if c, ok := counts[r.Rule]; ok {
+			AddCounts(c, CountRow{State: r.State, Flags: r.Flags, N: r.N})
+		}
+	}
+	floor, err := tx.HistoryFloor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ev, err := readEvidence(ctx, tx, ids, from, to)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now().UTC()
+	for _, r := range rules {
+		id := r.head.Rule
+		in := Input{From: from, To: to, Now: now, Floor: floor, Window: rows(ev.window[id]), Boundary: rows(ev.boundary[id]),
+			Live: liveRows(ev.live[id])}
+		title, err := pol.Apply("", r.head.Title)
+		if err != nil {
+			return nil, errRedaction
+		}
+		out = append(out, encodeRule(r, title, *counts[id], Build(in)))
+	}
+	return out, nil
 }
 
 // readable scans the board's links in batches and keeps the rules the filter lets the caller

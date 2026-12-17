@@ -15,7 +15,7 @@ import { EMPTY_COMPLETENESS } from '../test/histogramFixtures';
 import { panelRule } from '../test/overlayFixtures';
 import { fromRange } from '../vis/autovis';
 import { alertModel, foldLane, ruleRef } from './overlays';
-import { problemSeriesKeys } from './problemKeys';
+import { outcomeProblems, problemSeriesKeys } from './problemKeys';
 
 const at = (h: number, m: number, s = 0): number => Date.UTC(2026, 10, 19, h, m, s);
 const secs = (v: number): string => formatValue(v, { kind: 'time', base: 's' });
@@ -272,6 +272,53 @@ function run(o: PanelOutcome): PanelRun {
   };
 }
 
+describe('alertModel noted rules (#647)', () => {
+  const NOTE = 'Threshold on query C';
+  // r-1 is noted with problem keys and a firing span; r-5 is noted and folded.
+  const rules = Array.from({ length: 10 }, (_, i) =>
+    panelRule({
+      uid: `r-${String(i)}`,
+      title: `rule ${String(i)}`,
+      problem: i <= 1 ? 'exact' : 'unknown',
+      problemKeys: i <= 1 ? ['raw'] : [],
+      spans: i === 1 || i === 5 ? [firing(at(12, 10 * (i === 1 ? 1 : 3)), at(12, 50))] : [],
+    }),
+  );
+  const noteOf = (r: { readonly rule: AlertRuleOverlay }): string | null =>
+    r.rule.uid === 'r-1' || r.rule.uid === 'r-5' ? NOTE : null;
+  const m = alertModel(rules, secs, (rule) => [`k-${rule.uid}`], noteOf);
+
+  it('no line and not counted in moreLines; no problem keys', () => {
+    expect(m?.lines.map((l) => l.rule)).toEqual([
+      'r-0',
+      'r-2',
+      'r-3',
+      'r-4',
+      'r-6',
+      'r-7',
+      'r-8',
+      'r-9',
+    ]);
+    expect(m?.moreLines).toBe(0);
+    expect(m?.problemKeys).toEqual(['k-r-0']);
+    expect(m?.underlay.problem).toEqual(['k-r-0']);
+  });
+
+  it('lanes, marks and tint kept; the note on its spans and fold pieces', () => {
+    expect(m?.lanes.map((l) => l.id)).toEqual(['r-0', 'r-1', 'r-2', 'fold']);
+    expect(m?.lanes[1]?.spans.map((x) => x.note)).toEqual([NOTE]);
+    expect(m?.lanes[0]?.spans).toEqual([]);
+    const fold = m?.lanes[3]?.spans ?? [];
+    expect(fold.map((x) => [x.rule, x.note])).toEqual([['r-5', NOTE]]);
+    expect(m?.underlay.tint).toEqual([{ fromMs: at(12, 10), toMs: at(12, 50), state: 'degraded' }]);
+    // Without noteOf (a board panel) every span says nothing and every rule has its line.
+    const plain = alertModel(rules, secs, null);
+    expect(plain?.lanes.flatMap((l) => l.spans).every((x) => x.note === null)).toBe(true);
+    expect(plain?.lines).toHaveLength(8);
+    expect(plain?.moreLines).toBe(2);
+  });
+});
+
 describe('problem keys', () => {
   const K1 = '00000000000000a1';
   const K2 = '00000000000000b2';
@@ -297,13 +344,13 @@ describe('problem keys', () => {
       problem: 'exact',
       problemKeys: [K2],
     });
-    const m = alertModel([onB], secs, o);
+    const m = alertModel([onB], secs, outcomeProblems(o));
     // B's displayed key of K2 (the merge's key, part A's `problemSeriesKeys`).
     expect(m?.underlay.problem).toEqual(problemSeriesKeys(o, 'B', new Set([K2])));
     expect(m?.problemKeys).toEqual(m?.underlay.problem);
     expect(m?.underlay.problem).toHaveLength(1);
     const unknown = panelRule({ uid: 'u', problem: 'unknown', problemKeys: [K1] });
-    expect(alertModel([unknown], secs, o)?.underlay.problem).toEqual([]);
+    expect(alertModel([unknown], secs, outcomeProblems(o))?.underlay.problem).toEqual([]);
     const after = o.result.kind === 'series' ? o.result.series.map((s) => s.key) : [];
     expect(after).toEqual(before);
   });
