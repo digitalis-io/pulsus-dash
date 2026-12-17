@@ -3,6 +3,7 @@ package notify
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strconv"
 	"time"
 
@@ -15,6 +16,21 @@ import (
 // attempt row. A failure is recorded on the job row together with its retry or fail decision, in
 // one transaction fenced by the claim token; a result whose claim was taken over writes nothing.
 // A crash before that transaction leaves nothing to reconcile: the next claim requests again.
+
+// TokenUsability is implemented by a TokenSource's credential whose lifetime the worker rechecks
+// immediately before the receiver mark (#602: the OAuth2 access token's 30 s acquire margin).
+type TokenUsability interface{ UsableAtMark() bool }
+
+// errTokenStale rolls back a mark transaction whose credential lost its acquire margin.
+var errTokenStale = errors.New("notify: credential under its acquire margin at the mark")
+
+// staleToken is the outcome of a credential that lost its acquire margin before the mark: the
+// token step's token_expired (retryable), as if the request had answered it (ADR-0085 §4).
+func staleToken() Outcome {
+	return Classify(secrets.UseAll(nil, func([][]byte) error {
+		return &secrets.TokenEndpoint{Code: http.StatusOK, Reason: "token_expired"}
+	}), false)
+}
 
 // acquireToken runs the token step and reports whether the run goes on to the mark (r.token set).
 // Otherwise the outcome is written, the claim released, or (a crash hook) nothing done.

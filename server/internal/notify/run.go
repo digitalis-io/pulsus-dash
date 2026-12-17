@@ -337,6 +337,12 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 			return err
 		}
 		mark.SendSeq = seq
+		// The credential's acquire margin, immediately before the mark (#602, ADR-0085 §4): a
+		// delay since it was obtained must not leave less; nothing is marked, and this
+		// transaction rolls back (a send token taken above is not spent).
+		if tu, ok := r.token.(TokenUsability); ok && !tu.UsableAtMark() {
+			return errTokenStale
+		}
 		attempt, ok, err = tx.MarkSendStarted(ctx, j.ID, j.ClaimToken, mark)
 		if err == nil && ok {
 			w.at(hookInMark, r.info)
@@ -344,6 +350,11 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 		return err
 	})
 	cancelMark()
+	if errors.Is(err, errTokenStale) {
+		r.releasePlains()
+		r.tokenFailed(ctx, staleToken())
+		return
+	}
 	if err == nil && superseded {
 		r.releasePlains()
 		r.supersededJob(heldRows)
