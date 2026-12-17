@@ -693,3 +693,34 @@ func TestNotSent(t *testing.T) {
 		})
 	}
 }
+
+// TestTokenMarginAtMark (#602 code review r1 #4): a token that had the acquire margin when it was
+// obtained but not at the receiver mark (a delay in between) is never marked or sent: no attempt
+// row; the job records token_expired and the next claim requests a new token and delivers.
+func TestTokenMarginAtMark(t *testing.T) {
+	t.Parallel()
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			clk := e.oauthTokens(t)
+			rc := newTLSReceiver(t, nil, func(_ int, w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+			ep := newTokenEP(t, granted(60)) // usable for 30 s after the request: refresh at start + 30 s
+			id, _ := notifytest.Enqueue(t, e.db, e.org, e.oauthCP(t, rc, ep, 2), notifytest.Job{Notification: notifytest.Fixture(1), MaxAttempts: 3})
+			var delayed atomic.Bool
+			e.start(t, wopts{workers: 1, at: func(p notify.HookPoint, info *notify.HookInfo) bool {
+				if p == notify.HookBeforeMark && info.Job == id && delayed.CompareAndSwap(false, true) {
+					clk.Add(35 * time.Second) // 25 s of the token left at the mark: under the acquire margin
+				}
+				return true
+			}})
+			waitFor(t, claimWait, "the job to finish", e.done(t, id))
+			st, rows := e.auth(t, id), e.rows(t, id)
+			if st.status != "delivered" || st.tokenAttempts != 1 || st.tokenReason != "token_expired" || st.attempt != 1 || len(rows) != 1 ||
+				rows[0].status != "delivered" || ep.count() != 2 || rc.count() != 1 {
+				t.Errorf("job %+v rows %+v, %d token and %d receiver requests; want one token_expired failure without a mark, then delivered",
+					st, rows, ep.count(), rc.count())
+			}
+		})
+	}
+}

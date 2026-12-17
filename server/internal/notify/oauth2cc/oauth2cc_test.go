@@ -475,3 +475,36 @@ func TestCacheCapRedacted(t *testing.T) {
 		t.Error("Authorization does not carry the token")
 	}
 }
+
+// TestExpiresInBounds (#602 code review r1 #3): non-positive and overflowing expires_in values are
+// classified before any duration arithmetic: never a positive lifetime from a negative value.
+func TestExpiresInBounds(t *testing.T) {
+	org := newOrg(t)
+	eg := egressFor(org)
+	for _, tc := range []struct {
+		raw  string
+		life time.Duration // 0: token_expired
+	}{
+		{"-9223372037", 0}, {"-9223372036854775808", 0}, {"-99999999999999999999", 0}, {`"-9223372037"`, 0}, {"0", 0},
+		{"9223372037", 24 * time.Hour}, {"99999999999999999999", 24 * time.Hour}, {`"9223372037"`, 24 * time.Hour}, {"86400", 24 * time.Hour},
+	} {
+		t.Run(tc.raw, func(t *testing.T) {
+			clk := newClock()
+			c := newTestCache(t, clk.Now)
+			ts := newTokenServer(t, func(_ int, w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, `{"access_token":"tok","expires_in":`+tc.raw+`}`)
+			})
+			tok, err := c.Get(tctx(t), eg, org, Config{TokenURL: ts.URL, ClientID: "id"}, []byte("s"), false)
+			if tc.life == 0 {
+				var te *secrets.TokenEndpoint
+				if !errors.As(err, &te) || te.Reason != "token_expired" || c.Len() != 0 {
+					t.Errorf("Get: %v (len %d), want token_expired and nothing cached", err, c.Len())
+				}
+				return
+			}
+			if err != nil || !tok.ExpiresAt().Equal(clk.Now().Add(tc.life)) {
+				t.Errorf("Get: %v, expiresAt %v; want start + %v", err, tok.ExpiresAt(), tc.life)
+			}
+		})
+	}
+}
