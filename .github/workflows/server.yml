@@ -159,7 +159,8 @@ jobs:
 
   itest:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # make itest's per-package timeout is 90m (#739), plus set-up.
+    timeout-minutes: 100
     services:
       pg16:
         image: postgres:16.16-alpine3.24@sha256:1d5b02d3a9941fbd52437db4107f8c52d6297dac553ca1e5c299ebb3756b4857

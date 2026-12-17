@@ -122,6 +122,13 @@ func (p *hbEnv) start(t *testing.T, o replicaOpts) *served {
 	return s
 }
 
+// childApp returns the PG_APP entry for a serve child process of this test: the next replica
+// name hb<n>, so the connection sampler budget-checks the child like an in-process replica.
+func (p *hbEnv) childApp(t *testing.T) string {
+	t.Helper()
+	return "PG_APP=" + withAppName(t, p.db.AppURL, fmt.Sprintf("hb%d", p.replicas.Add(1)))
+}
+
 // withAppName returns the Postgres URL u with application_name set to name.
 func withAppName(t *testing.T, u, name string) string {
 	t.Helper()

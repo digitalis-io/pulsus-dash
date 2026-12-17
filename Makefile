@@ -37,8 +37,9 @@ DEV_PULSUS_FAKE_PORT ?= 59091
 export DEV_PULSUS_FAKE_PORT
 ITEST_PROJECT ?= pulsus-dash-itest
 # The per-package timeout of make itest (#711): with -race, internal/notify takes 11 to 14 minutes
-# on a loaded host, past go test's 10-minute default.
-ITEST_TIMEOUT ?= 30m
+# on a loaded host, past go test's 10-minute default. cmd/pulsus-dash takes about 68 minutes since
+# its heartbeat itests share each cluster's connection budget (#739).
+ITEST_TIMEOUT ?= 90m
 ITEST_PG16_PORT ?= 57432
 ITEST_PG15_PORT ?= 57433
 # The goal itest-local runs against its stack: itest, or itest-old-binary.

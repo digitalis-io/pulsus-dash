@@ -1268,7 +1268,7 @@ Each `serve` replica opens two pools as `pulsus_app` and no other connection:
 | Pool | URL | Peak connections | `application_name` |
 |---|---|---|---|
 | main | `postgres.app_url_ref` | `postgres.pool_max` (default 32, 1 to 512) | the URL's `application_name`, default `pulsus-dash` |
-| lease | `alerting.lease.dsn_ref` (default: the app URL) | 6: the lease loop's connection, the reserved release connection and four `LISTEN`s (the lease, the rule cache, the delivery jobs, the alert feed); 5 with `alerting.delivery.enabled: false` | the same name with `-lease` |
+| lease | `alerting.lease.dsn_ref` (default: the app URL) | 6: the lease loop's connection, the reserved release connection and four `LISTEN`s (the lease, the rule cache, the delivery jobs, the alert feed); 5 with `alerting.delivery.enabled: false` | its URL's `application_name` (default `pulsus-dash`) with `-lease`: the app URL's name unless `alerting.lease.dsn_ref` is set, then that URL's |
 
 So **a replica's peak is `postgres.pool_max` + 6 connections: 38 at the defaults.** The
 evaluator, the dispatcher, the delivery worker, the watchdog and every other component share the
@@ -1288,7 +1288,10 @@ replicas (78). A replica that finds no free slot gets `too many clients already`
 connection slots are reserved` (SQLSTATE `53300`) on the statement that needed the connection.
 
 **Attribution.** Give each replica its own `application_name` in its app URL (for example
-`?application_name=pulsus-dash-0`) to tell the replicas and their pools apart:
+`?application_name=pulsus-dash-0`) to tell the replicas and their pools apart. When
+`alerting.lease.dsn_ref` is set, the lease pool takes its name from that URL instead, so set the
+same `application_name` there too (`pulsus-dash-0` gives `pulsus-dash-0-lease`); without it every
+replica's lease pool is `pulsus-dash-lease`:
 
 ```sql
 SELECT application_name, state, count(*) FROM pg_stat_activity
@@ -1300,7 +1303,8 @@ WHERE datname = 'pulsus_dash' GROUP BY 1, 2 ORDER BY 1, 2;
 **In the integration tests** the heartbeat itests in `server/cmd/pulsus-dash` run up to four
 in-process replicas each, in parallel with each other and the rest of the package, against
 clusters at the default `max_connections` (#739). Their replicas run with `postgres.pool_max` 4
-(a budget of 10 connections each) and carry `application_name` `hb<n>`. A test reserves its peak
+(a budget of 10 connections each) and carry `application_name` `hb<n>`, the serve child
+processes of the leader takeover test too. A test reserves its peak
 number of replicas before starting any; at most 7 run on one cluster at once (70 connections), and
 the others wait in order. Each test samples `pg_stat_activity` every 250 ms and fails when a
 replica exceeds its budget (`TestHeartbeatReplicaConnections` checks one leading replica that

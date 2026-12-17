@@ -138,9 +138,9 @@ func TestHeartbeatOnlyOrgTakeover(t *testing.T) {
 			p := newHBEnv(t, c, "server:\n  listen: 127.0.0.1:0\n")
 			p.reserve(t, 2)
 			d := &leaseDB{db: p.db, cfg: p.cfg, env: p.env, s: storetest.OpenSession(t, p.db.SuperURL)}
-			a := d.startPlain(t)
+			a := d.startPlain(t, p.childApp(t))
 			holderA, _ := waitLeader(t, p.db.SuperURL, "", 30*time.Second)
-			b := d.startPlain(t)
+			b := d.startPlain(t, p.childApp(t))
 			p.hbPoint(t, a.addr(t, "listening"))
 			first := p.hb.WaitArrival(t, time.Time{}, 90*time.Second)
 			committed := firstCommit(t, p.db.SuperURL, 0, time.Minute)
