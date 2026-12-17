@@ -415,6 +415,16 @@ func (t *OrgTx) LockDeliveryJob(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
+// LockClaimedJob locks the claimed job row (FOR UPDATE) while the claim is token's and reports
+// whether it did (#602: the credential's margin is checked under the lock the mark then holds).
+func (t *OrgTx) LockClaimedJob(ctx context.Context, id uuid.UUID, token int64) (bool, error) {
+	n, err := t.q.LockClaimedJob(ctx, dbgen.LockClaimedJobParams{OrgID: pgUUID(t.org), ID: pgUUID(id), ClaimToken: token})
+	if err != nil {
+		return false, fmt.Errorf("store: lock claimed job: %w", err)
+	}
+	return n > 0, nil
+}
+
 // FinishAttempt writes an attempt's outcome on its in_flight or unknown row (a late result of a
 // paused worker updates its own row). A sent attempt's outcome clears the job's receiver_unknown
 // unless a newer attempt's outcome is still unknown (#602).

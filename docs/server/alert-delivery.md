@@ -396,9 +396,11 @@ send:
    A result whose claim another worker took over writes nothing (0 rows). A crash during the
    request or before that transaction leaves nothing either: the next claim requests again.
 4. On success the run goes on to the mark as usual, with the token in `DeliveryCtx.Token`. The
-   mark transaction checks the 30 s acquire margin again immediately before the mark: a token
-   that lost it in between (a slow claim check, a lock wait) is not marked or sent; the
-   transaction rolls back and the failure is recorded as `token_expired` (retryable) as in step 3.
+   mark transaction locks the job row (`LockClaimedJob`, fenced by the claim token, the lock the
+   mark then holds; it stays the last lock the transaction takes, as before) and checks the 30 s
+   acquire margin again under it: a token that lost it in between (a slow claim check, a lock
+   wait on the row) is not marked or sent; the transaction rolls back and the failure is recorded
+   as `token_expired` (retryable) as in step 3.
 
 **`not_sent`.** When the token has less than the wire margin (10 s) left as the request would be
 written, `Send` returns `notify.ErrNotSent` and nothing reaches the receiver. The marked attempt's

@@ -337,11 +337,19 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 			return err
 		}
 		mark.SendSeq = seq
-		// The credential's acquire margin, immediately before the mark (#602, ADR-0085 §4): a
-		// delay since it was obtained must not leave less; nothing is marked, and this
-		// transaction rolls back (a send token taken above is not spent).
-		if tu, ok := r.token.(TokenUsability); ok && !tu.UsableAtMark() {
-			return errTokenStale
+		// The credential's acquire margin, under the job-row lock the mark then holds (#602,
+		// ADR-0085 §4): the row is locked first (fenced by the claim token; BumpAttempt takes the
+		// same lock, last, as before), so no lock wait falls between the check and the mark. A
+		// token under its margin is not marked: this transaction rolls back (a send token taken
+		// above is not spent).
+		if tu, ok := r.token.(TokenUsability); ok {
+			held, err := tx.LockClaimedJob(ctx, j.ID, j.ClaimToken)
+			if err != nil {
+				return err
+			}
+			if held && !tu.UsableAtMark() {
+				return errTokenStale
+			}
 		}
 		attempt, ok, err = tx.MarkSendStarted(ctx, j.ID, j.ClaimToken, mark)
 		if err == nil && ok {

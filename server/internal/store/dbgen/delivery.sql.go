@@ -750,6 +750,28 @@ func (q *Queries) InsertDelivery(ctx context.Context, arg InsertDeliveryParams) 
 	return err
 }
 
+const lockClaimedJob = `-- name: LockClaimedJob :execrows
+SELECT 1 FROM delivery_jobs WHERE org_id = $1 AND id = $2 AND claim_token = $3 AND done_at IS NULL FOR UPDATE
+`
+
+type LockClaimedJobParams struct {
+	OrgID      pgtype.UUID
+	ID         pgtype.UUID
+	ClaimToken int64
+}
+
+// LockClaimedJob locks the claimed job row FOR UPDATE under the claim token (#602): the mark of a
+// job with a credential takes the row here, then checks the credential's margin, then marks
+// (BumpAttempt) under that lock, so no lock wait falls between the check and the mark. 0 rows:
+// the claim is no longer token's (the mark then writes nothing).
+func (q *Queries) LockClaimedJob(ctx context.Context, arg LockClaimedJobParams) (int64, error) {
+	result, err := q.db.Exec(ctx, lockClaimedJob, arg.OrgID, arg.ID, arg.ClaimToken)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const lockDeliveryJob = `-- name: LockDeliveryJob :execrows
 SELECT 1 FROM delivery_jobs WHERE org_id = $1 AND id = $2 FOR UPDATE
 `

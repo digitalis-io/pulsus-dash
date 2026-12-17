@@ -157,6 +157,13 @@ ORDER BY attempt DESC LIMIT 1;
 -- name: LockDeliveryJob :execrows
 SELECT 1 FROM delivery_jobs WHERE org_id = $1 AND id = $2 FOR UPDATE;
 
+-- LockClaimedJob locks the claimed job row FOR UPDATE under the claim token (#602): the mark of a
+-- job with a credential takes the row here, then checks the credential's margin, then marks
+-- (BumpAttempt) under that lock, so no lock wait falls between the check and the mark. 0 rows:
+-- the claim is no longer token's (the mark then writes nothing).
+-- name: LockClaimedJob :execrows
+SELECT 1 FROM delivery_jobs WHERE org_id = $1 AND id = $2 AND claim_token = $3 AND done_at IS NULL FOR UPDATE;
+
 -- name: FinishAttempt :execrows
 UPDATE notification_deliveries SET status = sqlc.arg(status), response_code = sqlc.narg(response_code),
   response_content_type = sqlc.narg(response_content_type), response_length = sqlc.narg(response_length),
