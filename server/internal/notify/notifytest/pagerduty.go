@@ -69,7 +69,7 @@ func PagerDutyEvents() *EventsStub {
 }
 
 // URL of the enqueue endpoint.
-func (s *EventsStub) EnqueueURL() string { return s.Server.URL + "/v2/enqueue" }
+func (s *EventsStub) EnqueueURL() string { return s.URL + "/v2/enqueue" }
 
 const keyAlphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 

@@ -129,7 +129,7 @@ func TestPagerDutyBodyGolden(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		want, err := os.ReadFile(p)
+		want, err := os.ReadFile(p) //nolint:gosec // the test's own golden file
 		if err != nil {
 			t.Fatal(err)
 		}
