@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.19-rc · 2026-12-14 |
+| **Version** | 1.20-rc · 2026-12-17 |
 | **Milestone** | M-UI1 (headers, CSP, sanitiser) → M-UI4 (secrets, egress guard, action framework v1, AI guardrails) → M-UI6 (sessions with authentication (D12), sandboxed WASM modules, compliance) |
 | **Related ADRs** | [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md), [ADR-0042](../adr/0042-app-worker-policy.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001 and ADR-0002), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T18-security.md (not tracked) |
@@ -553,6 +553,20 @@ disabled in containers.
   (`debug.Stack`, `runtime.Stack`) are banned by lint in secret-using paths. Every log record
   passes a scrub handler (URL credentials, bearer tokens, `key=value` credentials, chat webhook
   paths). `serve` sets `RLIMIT_CORE` to 0.
+- **OAuth2 credentials (#602, [ADR-0085](../adr/0085-credential-requests-in-webhook-delivery.md)).**
+  A failed token request is class `oauth2_token` (`secrets.TokenEndpoint`: the endpoint's status,
+  its `Retry-After`, a reason; no `Unwrap`, its cause classified only). Its reasons are from the
+  closed list too: RFC 6749 §5.2's six error codes, `token_response_invalid`, `token_expired`,
+  `token_unreachable`, `token_timeout`, `token_dns`, `token_connect_refused`,
+  `token_connection_reset` and `token_tls` for an endpoint not reached, and `token_rejected` (an
+  `http_status` reason: a receiver's 401 to a cached token). Access tokens live only in a
+  per-process cache (keyed by organisation and HMAC-SHA256 under a random per-process key of the
+  identity and client secret, at most 1,024, never the secret itself); they print `[redacted]` in
+  every form and are never stored, logged or answered; the token answer is kept in a 64 KiB buffer
+  cleared after use. A client secret is bound to its token URL and CAs (`auth.binding`, SHA-256):
+  keeping it across a change is `contact.secret.rebind_required`, and the worker and the test send
+  never use an unbound one. A client certificate and key are two secrets, parsed only inside the
+  send's `UseAll`.
 
 ### 4.9 Outbound requests (SSRF protection) and browser-side data at rest
 
@@ -583,7 +597,15 @@ targets and the audit export sink. It is a `reqwest` client with:
   IPv4-mapped addresses are unmapped first. Cluster CIDRs are denied first; the fixed list is
   allowed only where the request organisation's exception covers the address.
 - **No redirects, no proxy.** A redirect is never followed: the 3xx is the answer, and its target
-  receives nothing. There is no proxy in this release (#602).
+  receives nothing. There is no proxy in this release (a proxy with destination pinning is #602
+  part B, #750).
+- **Client certificates (#602).** A request with `TLSOptions.ClientCert` is sent on its own
+  one-shot transport (HTTP/1.1, no keep-alive, closed when the request returns), never in the
+  per-organisation transport LRU, so the key is held no longer than the request. `TLSConfig` (SMTP)
+  ignores it.
+- **Kept bodies (#602).** `Request.Keep` (≤ 64 KiB) keeps the first bytes of a response body in
+  `Response.Body` (the caller clears them) and reports `Overflow` when it was longer: a token
+  answer. `Peek` and `Keep` together are refused.
 - **Private ranges.** The private-range allowlist is per organisation (`egress.exceptions`), never
   deployment-wide.
 - **SMTP relays (#574).** `Client.Dial(ctx, {Org, Host, Port})` applies the same mode, allowlist,
@@ -871,6 +893,7 @@ See §4. The data-scope design is in T10 (draft); tenant isolation in Postgres i
 | 1.17-rc | 2026-12-04 | #574: §0 and T18-021 egress `Dial` and `TLSConfig` for SMTP relays under the same policy, `egress.allow_plain_smtp`, the `egress-dial` lint; T18-030 the `smtp_reply` class, receiver reasons from a closed list, the bounded SMTP reply reader keeping codes only |
 | 1.18-rc | 2026-12-09 | #641: permission `retention.write` (Admin) for the retention class routes, for #391 to provide |
 | 1.19-rc | 2026-12-14 | #662: §4.8 the organisation-owned VAPID key of the push integration |
+| 1.20-rc | 2026-12-17 | #602 ([ADR-0085](../adr/0085-credential-requests-in-webhook-delivery.md), Proposed): T18-021 one-shot client-certificate transports and `Request.Keep`; T18-030 the `oauth2_token` class and its reasons, in-memory access tokens (HMAC-keyed, ≤ 1,024, redacted), the client secret's binding to its token URL and CAs |
 
 **Changes versus the draft:**
 1. **Execution identity (ALR-080, SCN-021).** The draft said actions execute with the action's

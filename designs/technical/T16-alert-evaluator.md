@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.56-rc · 2026-12-17 |
+| **Version** | 1.57-rc · 2026-12-17 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md), [ADR-0084](../adr/0084-leader-liveness-is-scheduler-progress.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -122,7 +122,7 @@ SCN-007).
 | [ALR-050](../product/07-alerting.md#alr-050--segment-trends) | §4.16 incident-hours per segment | `itest:segment-trends-reference` |
 | [ALR-051](../product/07-alerting.md#alr-051--ops-metrics) | §4.16 ops-metric definitions | `itest:ops-metrics-reference` |
 | [ALR-052](../product/07-alerting.md#alr-052--incident-archive) | §4.16 archive search (T11 incidents) | `itest:incident-archive-search` |
-| [ALR-055](../product/07-alerting.md#alr-055--v1-endpoints) | §4.10 v1 tier; §4.9 as built: webhook (#572), Slack and email (#574), Pulsus PWA push (#662); T16-015 email digest mode (#633) | `contract:endpoints-v1` (recorded provider contracts); `itest:slack-delivery`, `itest:email-delivery`, `itest:email-digest`, `itest:push-delivery`, `itest:push-gone`, `itest:push-gone-races`, `itest:push-topic` |
+| [ALR-055](../product/07-alerting.md#alr-055--v1-endpoints) | §4.10 v1 tier; §4.9 as built: webhook (#572), its client certificates and OAuth2 client credentials (#602), Slack and email (#574), Pulsus PWA push (#662); T16-015 email digest mode (#633) | `contract:endpoints-v1` (recorded provider contracts); `itest:slack-delivery`, `itest:email-delivery`, `itest:email-digest`, `itest:push-delivery`, `itest:push-gone`, `itest:push-gone-races`, `itest:push-topic`, `itest:webhook-mtls`, `itest:webhook-oauth2` |
 | [ALR-057](../product/07-alerting.md#alr-057--interactive-chat-messages) | §4.13 Slack/Teams interactivity, update in place | `contract:slack-interactive`; `contract:teams-action-execute` |
 | [ALR-058](../product/07-alerting.md#alr-058--two-way-sync-with-paging-and-itsm) | §4.13 two-way sync | `contract:pagerduty-two-way` (≤ 10 s); `contract:servicenow-ticket-sync` |
 | [ALR-059](../product/07-alerting.md#alr-059--existing-contact-point-import) | §4.10 import maps types available now; T11 §4.10 report | `itest:dashboard-import-corpus` |
@@ -1492,7 +1492,37 @@ type DeliveryError struct {
   with `Idempotency-Key` as a quoted structured-field string, custom and secret headers, basic or
   bearer auth, and an optional `X-Pulsus-Signature: sha256=HMAC(secret, ts + "." + body)` with
   `X-Pulsus-Timestamp`. Redirects are never followed: a 3xx is permanent and its `Location` is
-  never read. mTLS, OAuth2 and a proxy are #602.
+  never read. A proxy with destination pinning is #602 part B (#750).
+- **Webhook client certificates and OAuth2 (#602, as built; [ADR-0085](../adr/0085-credential-requests-in-webhook-delivery.md)).**
+  - *Client certificate:* `tls.clientCert` and `tls.clientKey`, two secret slots (keys `tls.cert`
+    and `tls.key`), both or neither (`contact.secret.pair_required`). A written certificate is
+    PEM, at most 16 KiB, its leaf unexpired (`contact.tls.clientCert.expired`) with extended key
+    usage none, `clientAuth` or any; the key is one unencrypted PEM key (RSA ≥ 2048, ECDSA P-256,
+    P-384 or P-521, Ed25519) that pairs with it (`contact.tls.clientKey.mismatch`).
+    `tls.clientCertNotAfter` (read-only) is the leaf's expiry. `Send` parses the pair inside the
+    send's `UseAll` and sends on a one-shot egress transport (T18-021).
+  - *OAuth2 client credentials* (`auth.kind = "oauth2"`, RFC 6749 §4.4): `tokenUrl` (https, no
+    fragment), `clientId`, `clientSecret` (a secret, key `auth.client_secret`), `scopes` (≤ 20),
+    `audience`, `clientAuth` (`basic`, the default, or `body`). The receiver must be https whatever
+    `egress.allow_http` says (`contact.url.https_required`; a kept URL is judged by the read-only
+    `urlScheme`). The secret is bound to the token URL and the CAs (`auth.binding`, T18-030): a
+    kept secret across a change is `contact.secret.rebind_required`, and the worker and the test
+    send never use an unbound one.
+  - *Credential requests* (ADR-0085): the worker opens `url` and `auth.client_secret` as separate
+    values and calls `TokenSource.AcquireToken` in its own `UseAll` before the receiver mark. A
+    token comes from the per-process cache (`oauth2cc`, keyed by organisation and an HMAC of the
+    identity and secret, ≤ 1,024) unless the job is a test; one request per identity is in flight.
+    A token is handed out with ≥ 30 s left and refreshed at `start + L − min(60 s, L/2)`
+    (`L` = `expires_in` ≤ 24 h, else 300 s). A failure is recorded on the job (`token_attempts`,
+    `token_status`, `token_class`, `token_reason`) with its retry or fail decision in one
+    transaction fenced by the claim token; no attempt row.
+  - *The send:* with less than 10 s of the token left at the wire nothing is sent and the attempt
+    row is `not_sent` (`not_sent_attempts`, outside `max_attempts` and `lost_resends`); otherwise
+    the bearer token is sent with the deadline `min(send deadline, token expiry)`. A 401 drops the
+    token from the cache; for a cached token it is `token_rejected` (retryable).
+  - *Roll-out:* saves of either kind need `webhook_auth_v1` active (`contact.webhook.rollout_pending`);
+    jobs of such integrations carry `needs_webhook_auth` and are invisible to a binary of an
+    earlier release ([T11](T11-postgres-schema.md) §4.6).
 - **Slack and email (#574, as built).** Two native notifiers beside the webhook, each rendering
   once into the stored body (ADR-0074); their settings helpers are shared in `notify/form`.
   - *Slack* (incoming webhook): settings `{url}` (a secret; `https`, or `http` with
@@ -1590,6 +1620,16 @@ reply 500–599 and a send the client stopped itself (`starttls_unavailable`, `a
 
 *As built (#662):* a push service's 404 or 410 is permanent like any other 4xx; the worker also
 records the endpoint version gone (§4.9), so later notification jobs to it fail unsent.
+
+*As built (#602, [ADR-0085](../adr/0085-credential-requests-in-webhook-delivery.md)):* a failed
+OAuth2 token request (class `oauth2_token`) has its own budget: retried while
+`token_attempts + 1 < max_token_attempts` (= `max_attempts`), without that cap while a lost
+receiver mark is unresolved (`receiver_unknown`), never past the lifetime. The token endpoint's
+429 is rate-limited (its `Retry-After`); 408, 425, 5xx, `token_expired` and an endpoint not reached
+(but for `token_tls`) are retryable; everything else is permanent. Receiver attempts count
+`attempt − lost_resends − not_sent_attempts` against `max_attempts`; a `not_sent` attempt is
+retried after the normal backoff. A cached token the receiver answers 401 is `token_rejected`,
+retryable.
 
 #### T16-015 — Rate limits coalesce, never drop
 **MUST** — A per-integration token bucket (configured, e.g. 30/min) and a per-destination-host
@@ -2924,6 +2964,7 @@ credentials.
 | 1.47-rc | 2026-12-14 | #693 part 1 ([ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), Proposed): new §4.6.2 (origins, merges, roles and topology hops as built: stage-1 results as timed Analysis events stamped at their first read, the origin term, merge sets less sticky and human-resolved incidents, the lowest number survives, combined members, path compression, roles, the write order, routing untouched, the topology seam and its metric, the reads, the roll); new T16-042 (merges keep the lowest number and never re-route); §4.6.1 the score's seams and the Analysis kind in the fold order; §4.15 `originEntity`, member `role`, `mergedInto`, merged incidents never listed; §3 AI-039 and SCN-006 add `TestIncidentStoryboardGrouping` |
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
+| 1.57-rc | 2026-12-17 | #602 ([ADR-0085](../adr/0085-credential-requests-in-webhook-delivery.md), Proposed): §4.9 webhook client certificates and OAuth2 client credentials as built (settings, the binding, credential requests before the mark, the token cache, `not_sent`, the roll-out gate); T16-014 the token budget, the `oauth2_token` and `token_rejected` rows, receiver attempts less `not_sent_attempts`; §3 ALR-055 adds `itest:webhook-mtls` and `itest:webhook-oauth2`; the proxy is #602 part B (#750) |
 | 1.56-rc | 2026-12-17 | #744 (owner): §7 evaluation capacity is 2,000 rules and 50,000 instances per tenant-cluster (was 20k and 500k, never an owner decision); §4.2 the worker sizing note (33 ticks/s needed), §4.2.1 and ADR-0073 §12's switch criteria, §10 `bench:leader-capacity` at the new size; T16-018's heartbeat writer bound restated (independent of the rule count; 960 organisations is the boundary at 64 workers and 2 s); §12 the `ALERTS` sample volume at 50,000 instances |
 | 1.55-rc | 2026-12-16 | #737 ([ADR-0084](../adr/0084-leader-liveness-is-scheduler-progress.md), amending ADR-0073 §2): §4.2 liveness is the evaluator's progress (a mark per committed chunk of ordinary rule ticks and per confirmed idle), the interleaved `Step`, `ErrNoProgress` joined with the other errors; the evaluator's queue (32 × workers), jobs bound to their term's token, superseded ticks, the per-term guard and call gate; §4.6.1 indexed fold candidates, the visit goroutine and its overrun skip, the adaptive batch, one numbering statement per visit |
 | 1.54-rc | 2026-12-16 | #591 code review r1: §10 `bench:leader-capacity` checks probe coverage across the whole window with both boundaries (≥ 19 starts inside, no gap > 30 s, p99 jitter ≤ 1 s) and the last renewal's age at the window's end |
