@@ -215,7 +215,7 @@ func TestTokenResponses(t *testing.T) {
 	t.Run("denied", func(t *testing.T) {
 		c := newTestCache(t, nil)
 		_, err := c.Get(tctx(t), egress.New(egress.Policy{Mode: egress.ModeOpen}, egress.Options{}), org,
-			Config{TokenURL: "http://token.example.test/t", ClientID: "id"}, []byte("s"), false)
+			Config{TokenURL: "http://token.example.test/t", ClientID: "id"}, []byte("s"), false) // #nosec G101 -- a test URL
 		var de *egress.DeniedError
 		if !errors.As(err, &de) || de.Reason != "scheme" {
 			t.Errorf("Get: %v, want *egress.DeniedError{scheme}", err)

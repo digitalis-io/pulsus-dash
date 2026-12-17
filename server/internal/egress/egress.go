@@ -351,6 +351,41 @@ func (c *Client) dial(org core.OrgID) func(ctx context.Context, network, addr st
 	}
 }
 
+// rootPool is the system pool plus pemCAs (nil without extra CAs).
+func rootPool(pemCAs []byte) (*x509.CertPool, error) {
+	if len(pemCAs) == 0 {
+		return nil, nil
+	}
+	pool, err := x509.SystemCertPool()
+	if err != nil || pool == nil {
+		pool = x509.NewCertPool()
+	}
+	if !pool.AppendCertsFromPEM(pemCAs) {
+		return nil, errors.New("egress: no certificate in the CA PEM")
+	}
+	return pool, nil
+}
+
+// oneShot is the transport of one request with a client certificate (#602): HTTP/1.1, no
+// keep-alive, never in the LRU; the caller closes it.
+func (c *Client) oneShot(org core.OrgID, o *TLSOptions) (*http.Transport, error) {
+	pool, err := rootPool(o.RootCAsPEM)
+	if err != nil {
+		return nil, err
+	}
+	return &http.Transport{
+		Proxy:       nil, // never a proxy (T18-021)
+		DialContext: c.dial(org),
+		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool, ServerName: o.ServerName,
+			Certificates: []tls.Certificate{*o.ClientCert}},
+		TLSHandshakeTimeout:   tlsTimeout,
+		DisableKeepAlives:     true,
+		ForceAttemptHTTP2:     false,
+		TLSNextProto:          map[string]func(string, *tls.Conn) http.RoundTripper{}, // HTTP/1.1 only
+		ResponseHeaderTimeout: maxTimeout,
+	}, nil
+}
+
 // transport returns the transport of (org, TLS settings), creating it in the LRU.
 func (c *Client) transport(org core.OrgID, o *TLSOptions) (*http.Transport, error) {
 	k := transportKey{org: org}
@@ -419,8 +454,18 @@ func (c *Client) Do(ctx context.Context, r Request) (*Response, error) {
 	if !c.hostAllowed(u.Hostname()) {
 		return nil, c.deny(ReasonHost)
 	}
-	tr, err := c.transport(r.Org, r.TLS)
-	if err != nil {
+	if r.Keep < 0 || r.Keep > MaxKeep || (r.Keep > 0 && r.Peek > 0) {
+		return nil, errors.New("egress: Keep out of range or with Peek")
+	}
+	var tr *http.Transport
+	if r.TLS != nil && r.TLS.ClientCert != nil {
+		// A client certificate's request has its own transport, closed when it returns: the key
+		// is never kept past the request (T18-021, #602).
+		if tr, err = c.oneShot(r.Org, r.TLS); err != nil {
+			return nil, err
+		}
+		defer tr.CloseIdleConnections()
+	} else if tr, err = c.transport(r.Org, r.TLS); err != nil {
 		return nil, err
 	}
 	timeout := r.Timeout
@@ -452,9 +497,11 @@ func (c *Client) Do(ctx context.Context, r Request) (*Response, error) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	// A body that fails mid-read keeps the status and headers already received (a 2xx is
-	// delivered; a 429 keeps its Retry-After). The first Peek bytes are kept for the caller.
-	var peek []byte
+	// delivered; a 429 keeps its Retry-After). The first Peek (or Keep) bytes are kept for the
+	// caller; a kept body one byte longer than Keep is an overflow.
+	var peek, kept []byte
 	var n int64
+	overflow := false
 	if p := min(max(r.Peek, 0), MaxPeek); p > 0 {
 		buf := make([]byte, p)
 		k, perr := io.ReadFull(resp.Body, buf)
@@ -463,8 +510,20 @@ func (c *Client) Do(ctx context.Context, r Request) (*Response, error) {
 			return &Response{Status: resp.StatusCode, Header: resp.Header, Length: n, Latency: time.Since(start), Truncated: true, Peek: peek}, nil
 		}
 	}
+	if r.Keep > 0 {
+		buf := make([]byte, r.Keep+1)
+		k, kerr := io.ReadFull(resp.Body, buf)
+		n, overflow = int64(k), k > r.Keep
+		kept = buf[:min(k, r.Keep)]
+		clear(buf[len(kept):])
+		if kerr != nil && !errors.Is(kerr, io.EOF) && !errors.Is(kerr, io.ErrUnexpectedEOF) {
+			return &Response{Status: resp.StatusCode, Header: resp.Header, Length: n, Latency: time.Since(start), Truncated: true, Body: kept,
+				Overflow: overflow}, nil
+		}
+	}
 	m, err := io.Copy(io.Discard, io.LimitReader(resp.Body, MaxDrain-n))
-	return &Response{Status: resp.StatusCode, Header: resp.Header, Length: n + m, Latency: time.Since(start), Truncated: err != nil, Peek: peek}, nil
+	return &Response{Status: resp.StatusCode, Header: resp.Header, Length: n + m, Latency: time.Since(start), Truncated: err != nil, Peek: peek,
+		Body: kept, Overflow: overflow}, nil
 }
 
 // unwrap drops the *url.Error wrapper (it holds the URL) and maps a refused address to a

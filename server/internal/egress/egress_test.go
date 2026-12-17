@@ -519,7 +519,8 @@ func TestDoClientCert(t *testing.T) {
 		mu.Unlock()
 		w.WriteHeader(http.StatusOK)
 	}))
-	srv.TLS = &tls.Config{ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: pool, MaxVersion: tls.VersionTLS12}
+	// TLS 1.2: a missing client certificate fails the handshake itself (plan #602 §8 risk 5).
+	srv.TLS = &tls.Config{ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: pool, MaxVersion: tls.VersionTLS12} // #nosec G402 -- pinned for the test
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
 	serverPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})

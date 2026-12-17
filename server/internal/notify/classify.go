@@ -33,6 +33,9 @@ type Outcome struct {
 	RetryNow   bool
 	Error      string
 	Refusal    string // the delivery refusal reason (core.DeliveryRefusals), "" when not refused (#615)
+	// Reason is the kept receiver reason (secrets.SendError.Reason): a token request's, recorded
+	// on the job (#602).
+	Reason string
 }
 
 // RetryAfterBeyond is the Retry-After of a value too large to represent: beyond any lifetime.
@@ -94,7 +97,7 @@ func Classify(err error, drained bool) Outcome {
 	if !errors.As(err, &se) {
 		return Outcome{Kind: KindPermanent, Class: secrets.ClassInternal, Error: internalText}
 	}
-	o := Outcome{Kind: KindPermanent, Class: se.Class, Status: se.Status, RetryAfter: se.RetryAfter, Error: se.Error()}
+	o := Outcome{Kind: KindPermanent, Class: se.Class, Status: se.Status, RetryAfter: se.RetryAfter, Error: se.Error(), Reason: string(se.Reason)}
 	if core.ValidRefusal(se.Refusal) {
 		o.Refusal = se.Refusal
 	}
@@ -106,6 +109,20 @@ func Classify(err error, drained bool) Outcome {
 		case c == http.StatusTooManyRequests:
 			o.Kind = KindRateLimited
 		case c == http.StatusRequestTimeout, c == http.StatusTooEarly, c >= 500 && c <= 599:
+			o.Kind = KindRetryable
+		case c == http.StatusUnauthorized && se.Reason == "token_rejected":
+			// A cached access token the receiver refused (#602): dropped, and retried with a new one.
+			o.Kind = KindRetryable
+		}
+	case secrets.ClassOAuth2Token:
+		// A failed token request (#602 §4, ADR-0085): the token endpoint's 429 with its
+		// Retry-After; 408, 425, 5xx, an expired token and every endpoint not reached but for a
+		// TLS failure are transient; anything else (an invalid answer, 3xx, 4xx) is permanent.
+		switch c := se.Status; {
+		case c == http.StatusTooManyRequests:
+			o.Kind = KindRateLimited
+		case c == http.StatusRequestTimeout, c == http.StatusTooEarly, c >= 500 && c <= 599, se.Reason == "token_expired",
+			c == 0 && se.Reason != "token_tls":
 			o.Kind = KindRetryable
 		}
 	case secrets.ClassSMTPReply:
