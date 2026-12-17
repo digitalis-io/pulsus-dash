@@ -35,7 +35,9 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/oauth2cc"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/pagerduty"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/push"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/slack"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
@@ -156,6 +158,9 @@ func newEnv(t *testing.T, c storetest.Cluster, o envOpts) *env {
 		}
 		notify.Register(em)
 		notify.Register(push.New(push.Options{PublicURL: "https://dash.example.test"}))
+		// PagerDuty's endpoints are the process-wide Events v2 stub (#754).
+		ev := notifytest.PagerDutyEvents().EnqueueURL()
+		notify.Register(pagerduty.New(pagerduty.Options{AllowHTTP: true, URLs: map[string]string{"us": ev, "eu": ev}}))
 	})
 	tdb := storetest.NewDB(t, c)
 	seed := func() (core.BootstrapSeed, error) {
