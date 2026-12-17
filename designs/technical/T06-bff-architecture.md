@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.24-rc · 2026-12-15 |
+| **Version** | 1.25-rc · 2026-12-17 |
 | **Milestone** | M-UI1 (gateway, planner host, PulsusDB client, L1 cache, self-telemetry) → M-UI3 (split roles, Redis L2, workers, leases) → M-UI4 (evaluator, notifier, ai roles, HA) → M-UI6 (OIDC auth, multi-tenant quotas UI, audit export) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (supersedes ADR-0001 for the server), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T06-bff-architecture.md (not tracked) |
@@ -719,8 +719,8 @@ Backpressure works at three layers. Each sheds the least valuable work first.
 
    *v1 (#62, #570), fixed until the adaptive limiter.* Two classes exist per tenant binding, each
    its own channel of slots: Interactive, `pulsusdb.tenant_concurrency` (16), whose calls wait at
-   most 50 ms and are then refused busy; and Alerting, `pulsusdb.alerting_concurrency` (32, the L
-   sizing of 20 000 rules per minute at 50 ms with about 1.9× headroom), whose calls wait for a slot
+   most 50 ms and are then refused busy; and Alerting, `pulsusdb.alerting_concurrency` (32: at 50 ms
+   about 19× T16 §7's 2,000 rules per minute, and about 1.9× 20 000), whose calls wait for a slot
    until their deadline and are never shed. Every other priority is Interactive, Backtest included
    (#578: a backtest's range reads, its plan's metric types read and their retries use the
    interactive lane and budget, never the alerting one, T16-010). The retry budget
@@ -1065,3 +1065,4 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.22-rc | 2026-12-09 | #530: T06-023 Go form adds `x-permission-any` (alternative permissions of one operation) |
 | 1.23-rc | 2026-12-12 | #578: §4.10 v1 note: the backtest priority (`PriorityBacktest`) is served in the Interactive lane and budget, never the Alerting one (T16-010) |
 | 1.24-rc | 2026-12-15 | #721: §4.8 `dash_job_lag_seconds{job}` is a histogram (queue entry to run start, buckets with 1 s exact; one `job` per job kind, `rca1` first), not a gauge: a gauge gives no p99; §7 stage-1 kick-off runs on the alerting leader (ADR-0082), measured by the histogram's p99, `load:rca-stage1-lag`; §3 PRF-013: the gate runs on the stage-1 lag corpus until #720 moves it to the T05 §4.5 replay corpus |
+| 1.25-rc | 2026-12-17 | #744: §4.10 v1 note: the alerting lane's default of 32 restated against T16 §7's 2,000 rules per minute (about 19× at 50 ms; the default is unchanged) |

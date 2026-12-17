@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (owner, 2026-12-02). Amended by [ADR-0074](0074-delivery-claims-marks-and-stored-bodies.md) (delivery guarantee, claim length) and by [ADR-0076](0076-notification-episodes-and-lineages.md) (the notification decision's durable record, keys and takeover); §11 amended by [T16](../technical/T16-alert-evaluator.md) 1.15-rc (#580: the `refused` change reason; the status route's statistics are the requesting organisation's, T16-039); §8 clarified by [T16](../technical/T16-alert-evaluator.md) 1.51-rc (#593: the yield's parameters and its targeted handoff; §8's text unchanged); §2 liveness amended by [ADR-0084](0084-leader-liveness-is-scheduler-progress.md) (#737) |
+| **Status** | Accepted (owner, 2026-12-02). Amended by [ADR-0074](0074-delivery-claims-marks-and-stored-bodies.md) (delivery guarantee, claim length) and by [ADR-0076](0076-notification-episodes-and-lineages.md) (the notification decision's durable record, keys and takeover); §11 amended by [T16](../technical/T16-alert-evaluator.md) 1.15-rc (#580: the `refused` change reason; the status route's statistics are the requesting organisation's, T16-039); §8 clarified by [T16](../technical/T16-alert-evaluator.md) 1.51-rc (#593: the yield's parameters and its targeted handoff; §8's text unchanged); §2 liveness amended by [ADR-0084](0084-leader-liveness-is-scheduler-progress.md) (#737); Context and §12 figures updated by [T16](../technical/T16-alert-evaluator.md) 1.56-rc (#744: T16 §7's capacity is 2,000 rules and 50,000 instances, owner 2026-12-17) |
 | **Amends** | [T16](../technical/T16-alert-evaluator.md) §4.2 (sharded leases from the first release become one leader lease; T16-006 revised), §4.8 (the dispatcher runs on the leader; `dispatch_leases` removed); [T06](../technical/T06-bff-architecture.md) §4.6 (the fencing token increments on acquisition only, not on renewal); [T11](../technical/T11-postgres-schema.md) §4.6 (coordination tables, T11-011 row lock, outbox idempotency keys) |
 | **Applies** | [ADR-0008](0008-dash-alert-evaluator.md) (Dash evaluates first), [ADR-0012](0012-derived-state-in-postgres.md) (state in Postgres) |
 | **Source** | Owner direction (2026-12-02): alerting moves to build; in a clustered deployment one leader is selected to do the evaluations and the alerts |
@@ -16,9 +16,10 @@ T16 v1.4 designed for the largest tenants first: 256 virtual shards, rendezvous 
 `evaluator_members` table, one lease per shard and a second set of dispatch leases. That is three
 coordination tables, membership churn and rebalancing before the first rule fires.
 
-T16 §7 budgets 20k rules and 500k instances at a 1-minute interval, at ≤ 2 vCPU per 5k rules with
-query time excluded: one 8 vCPU process carries the largest sizing profile
-([T19](../technical/T19-deployment.md) §4.7, L: ≤ 500k instances). Postgres is already required and already holds every alert state and history row
+T16 §7 budgets 2,000 rules and 50,000 instances at a 1-minute interval (owner, #744; 20k and 500k
+before), at ≤ 2 vCPU per 5k rules with query time excluded: one 8 vCPU process carries it. Above it,
+as in [T19](../technical/T19-deployment.md) §4.7's L profile (≤ 500k instances), §12's switch
+criteria apply. Postgres is already required and already holds every alert state and history row
 ([ADR-0012](0012-derived-state-in-postgres.md)), so it can arbitrate leadership without a new
 dependency. The server today runs only `--role all`
 and has no lease code.
@@ -242,7 +243,7 @@ instance, transition and outbox writes. The leader keeps the dispatcher, grouper
 Changing n releases every shard and re-acquires it, a planned failover.
 
 **Switch when any holds:** the leader's tick lag p99 exceeds 10 s (T16 §7) for 3 days at 8 vCPU;
-a deployment exceeds T16 §7's capacity of 20k enabled rules or 500k instances; a SaaS cell needs a
+a deployment exceeds T16 §7's capacity of 2,000 enabled rules or 50,000 instances (#744); a SaaS cell needs a
 smaller blast radius than one process. `bench:leader-capacity` (T16 §10) holds the single leader
 to T16 §7 before the evaluator ships; if it fails, sharding moves into M-UI4. Until then `evaluator_members`, `rule_shard_leases` and `dispatch_leases`
 are not built.

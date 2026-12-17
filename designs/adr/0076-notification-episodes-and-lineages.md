@@ -140,8 +140,8 @@ with it false there is no dispatcher and no worker, and the outbox is left uncon
 - Episodes and lineages add rows: episodes live until their group's next deadline past their end;
   `nflog` rows and closed lineages are pruned `RepeatInterval + 24 h` after their last send.
 - A stall between the stamp and COMMIT can shorten `GroupWait` (documented, not prevented).
-- The dispatcher does one fenced transaction per deadline (about 70 groups per second at 20 000
-  groups); its capacity is benched with #591.
+- The dispatcher does one fenced transaction per deadline (about 7 groups per second at 2 000
+  groups, T16 §7's 2,000 rules; 70 at 20 000); its capacity is benched with #591.
 - With a second outbox writer (#576), event ids assigned before a slower commit could land below a
   recorded cutoff; #576 revisits the cutoff.
 
