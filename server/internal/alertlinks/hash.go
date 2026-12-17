@@ -188,5 +188,14 @@ func QueryHash(qs []Query, refs []string) (string, error) {
 // under that ref when it equals the ref's closure (T16-032, #647). A ref whose closure is missing
 // is omitted.
 func RefHashes(qs []Query) map[string]string {
-	return nil
+	out := make(map[string]string, len(qs))
+	for _, q := range qs {
+		if _, done := out[q.Ref]; done {
+			continue
+		}
+		if h, err := QueryHash(qs, []string{q.Ref}); err == nil {
+			out[q.Ref] = h
+		}
+	}
+	return out
 }

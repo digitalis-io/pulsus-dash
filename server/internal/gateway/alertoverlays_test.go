@@ -143,4 +143,12 @@ func TestOverlaysPermissionDeclared(t *testing.T) {
 	if !strings.Contains(string(gen), "getBoardAlertOverlays") {
 		t.Error("getBoardAlertOverlays is not excluded from server generation")
 	}
+	// The Explore read (#647 §3.1): alert.rule.read, every match filtered in the service.
+	op, ok = spec.Paths[exploreOverlaysRoute]["get"]
+	if !ok || op.OperationID != "getExploreAlertOverlays" || op.Permission != "alert.rule.read" {
+		t.Errorf("GET %s: %+v (declared %v), want getExploreAlertOverlays with alert.rule.read", exploreOverlaysRoute, op, ok)
+	}
+	if !strings.Contains(string(gen), "getExploreAlertOverlays") {
+		t.Error("getExploreAlertOverlays is not excluded from server generation")
+	}
 }

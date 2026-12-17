@@ -564,7 +564,7 @@ func TestExploreOverlaysAcceptance(t *testing.T) {
 			}
 			x := r.rule(uid)
 			panels, _ := json.Marshal(x["panels"])
-			if string(panels) != `[{"panel":"explore","refs":["A"],"link":{"state":"inSync"}}]` {
+			if string(panels) != `[{"link":{"state":"inSync"},"panel":"explore","refs":["A"]}]` {
 				t.Errorf("panels %s", panels)
 			}
 			want := [][3]any{{"firing", msf(at(10)), msf(at(20))}, {"firing", msf(at(35)), msf(at(45))}}
@@ -663,7 +663,7 @@ func TestExploreOverlaysConditionRef(t *testing.T) {
 			x := r.rule(uid)
 			panels, _ := json.Marshal(x["panels"])
 			cond, _ := x["condition"].(map[string]any)
-			if string(panels) != `[{"panel":"explore","refs":["A"],"link":{"state":"inSync"}}]` || cond["ref"] != "C" {
+			if string(panels) != `[{"link":{"state":"inSync"},"panel":"explore","refs":["A"]}]` || cond["ref"] != "C" {
 				t.Errorf("panels %s condition %v, want the match on A and the condition on C", panels, cond)
 			}
 			if len(spanTimes(x)) != 1 || len(markTimes(x, "onset")) != 1 {
