@@ -158,6 +158,8 @@ type Dispatcher struct {
 	hb core.HeartbeatBudget
 	// limitsState is the rate-limit activation state the last pass read (#633; "" none yet).
 	limitsState string
+	// webhookAuthState is webhook_auth_v1's activation state the last pass read (#602; "" none yet).
+	webhookAuthState string
 	// holdFrom is, per organisation whose ingest waits for the incident grouper, the visibility of
 	// the first event held (#694: dash_alerting_incident_route_hold_seconds).
 	holdFrom map[core.OrgID]time.Time

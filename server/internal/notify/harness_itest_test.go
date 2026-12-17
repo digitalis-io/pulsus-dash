@@ -690,7 +690,7 @@ var tokenCaches sync.Map
 // forOrg is the webhook notifier with org's token cache, when it has one.
 func (n observedWebhook) forOrg(org core.OrgID) *webhook.Notifier {
 	if c, ok := tokenCaches.Load(org); ok {
-		return n.Notifier.WithTokens(c.(*oauth2cc.Cache))
+		return n.WithTokens(c.(*oauth2cc.Cache))
 	}
 	return n.Notifier
 }

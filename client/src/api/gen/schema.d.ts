@@ -3719,20 +3719,47 @@ export interface components {
             value?: string;
             secretValue?: components["schemas"]["SecretInput"];
         };
+        /** @description The request's authentication. oauth2 (#602, ALR-055): OAuth2 client credentials (RFC 6749 §4.4); the access token is requested from tokenUrl and sent as a bearer token. */
         WebhookAuth: {
             /** @enum {string} */
-            kind: "none" | "basic" | "bearer";
+            kind: "none" | "basic" | "bearer" | "oauth2";
             username?: string;
             password?: components["schemas"]["SecretStatus"];
             token?: components["schemas"]["SecretStatus"];
+            /** @description oauth2: the token endpoint, https, no fragment */
+            tokenUrl?: string;
+            clientId?: string;
+            clientSecret?: components["schemas"]["SecretStatus"];
+            scopes?: string[];
+            audience?: string;
+            /**
+             * @description How the client authenticates to the token endpoint: HTTP Basic or the form body
+             * @default basic
+             * @enum {string}
+             */
+            clientAuth: "basic" | "body";
+            /** @description The token endpoint and CAs the client secret was set for (written by the server); a token URL or CA change needs the secret again (contact.secret.rebind_required) */
+            readonly binding?: string;
         };
-        /** @description password only with basic, token only with bearer (else secret.inactive). */
+        /** @description password only with basic, token only with bearer, clientSecret only with oauth2; username is unused with oauth2 (else secret.inactive). oauth2 requires tokenUrl, clientId and clientSecret, and an https url (contact.url.https_required); it is saved only while webhook_auth_v1 is active (contact.webhook.rollout_pending). */
         WebhookAuthWrite: {
             /** @enum {string} */
-            kind: "none" | "basic" | "bearer";
+            kind: "none" | "basic" | "bearer" | "oauth2";
             username?: string;
             password?: components["schemas"]["SecretInput"];
             token?: components["schemas"]["SecretInput"];
+            tokenUrl?: string;
+            clientId?: string;
+            clientSecret?: components["schemas"]["SecretInput"];
+            scopes?: string[];
+            audience?: string;
+            /**
+             * @default basic
+             * @enum {string}
+             */
+            clientAuth: "basic" | "body";
+            /** @description Written by the server; a client's value is ignored */
+            readonly binding?: string;
         };
         WebhookSigning: {
             secret: components["schemas"]["SecretStatus"];
@@ -3756,9 +3783,29 @@ export interface components {
             /** @default X-Pulsus-Timestamp */
             timestampHeader: string;
         };
+        /** @description Extra trusted CAs and the server name; for a webhook also a client certificate and its key (#602), both or neither (email never has them). */
         WebhookTLS: {
             caCertPem?: string;
             serverName?: string;
+            clientCert?: components["schemas"]["SecretStatus"];
+            clientKey?: components["schemas"]["SecretStatus"];
+            /**
+             * Format: date-time
+             * @description The client certificate's expiry
+             */
+            readonly clientCertNotAfter?: string;
+        };
+        /** @description A webhook's TLS settings as written (#602): clientCert is PEM certificates (at most 16 KiB, the leaf unexpired, extended key usage none, clientAuth or any), clientKey one unencrypted PEM key (RSA of 2048 bits or more, ECDSA P-256, P-384 or P-521, or Ed25519) of that certificate. Both or neither; a written one needs the other written too (contact.secret.pair_required). Saved only while webhook_auth_v1 is active (contact.webhook.rollout_pending). */
+        WebhookTLSWrite: {
+            caCertPem?: string;
+            serverName?: string;
+            clientCert?: components["schemas"]["SecretInput"];
+            clientKey?: components["schemas"]["SecretInput"];
+            /**
+             * Format: date-time
+             * @description Written by the server; a client's value is ignored
+             */
+            readonly clientCertNotAfter?: string;
         };
         /** @description A webhook's settings as read; every secret slot is a SecretStatus (T18-020). */
         WebhookSettings: {
@@ -3770,6 +3817,8 @@ export interface components {
             auth?: components["schemas"]["WebhookAuth"];
             signing?: components["schemas"]["WebhookSigning"] | null;
             tls?: components["schemas"]["WebhookTLS"] | null;
+            /** @description oauth2 only (#602): the url's scheme as written; it must be https */
+            readonly urlScheme?: string;
         };
         /** @description A webhook's settings as written on update (#572 §3.6); every secret slot is a SecretInput, and an omitted slot keeps its stored secret (url and signing.secret included). A secret form anywhere else is refused (secret.inactive). */
         WebhookSettingsWrite: {
@@ -3780,7 +3829,9 @@ export interface components {
             headers?: components["schemas"]["WebhookHeaderWrite"][];
             auth?: components["schemas"]["WebhookAuthWrite"];
             signing?: components["schemas"]["WebhookSigningWrite"] | null;
-            tls?: components["schemas"]["WebhookTLS"] | null;
+            tls?: components["schemas"]["WebhookTLSWrite"] | null;
+            /** @description Written by the server; a client's value is ignored */
+            readonly urlScheme?: string;
         };
         /** @description A webhook's settings as written on create; url and, with signing, signing.secret are required. */
         WebhookSettingsCreate: {
@@ -3791,7 +3842,9 @@ export interface components {
             headers?: components["schemas"]["WebhookHeaderWrite"][];
             auth?: components["schemas"]["WebhookAuthWrite"];
             signing?: components["schemas"]["WebhookSigningCreate"] | null;
-            tls?: components["schemas"]["WebhookTLS"] | null;
+            tls?: components["schemas"]["WebhookTLSWrite"] | null;
+            /** @description Written by the server; a client's value is ignored */
+            readonly urlScheme?: string;
         };
         WebhookIntegrationWrite: {
             uid?: components["schemas"]["IntegrationUid"];
@@ -4473,8 +4526,11 @@ export interface components {
             contentKind?: "json" | "text" | "html" | "xml" | "other" | "none";
             /** Format: int64 */
             responseLength?: number;
-            /** @enum {string} */
-            class?: "http_status" | "smtp_reply" | "body_too_large" | "canceled" | "timeout" | "dns" | "connect_refused" | "connection_reset" | "tls" | "internal" | "not_sent" | "unknown";
+            /**
+             * @description oauth2_token (#602): the OAuth2 token request failed; nothing was sent to the receiver
+             * @enum {string}
+             */
+            class?: "http_status" | "smtp_reply" | "oauth2_token" | "body_too_large" | "canceled" | "timeout" | "dns" | "connect_refused" | "connection_reset" | "tls" | "internal" | "not_sent" | "unknown";
             /** @enum {string} */
             reason?: "contact_point_deleted" | "integration_removed" | "integration_disabled" | "kind_unsupported" | "settings_invalid" | "secret_unusable" | "redaction_failed" | "outcome_unknown" | "expired" | "internal";
         };
@@ -4626,7 +4682,7 @@ export interface components {
             instance: string;
             name: string;
             roles: string[];
-            /** @description The features the member's binary obeys (#633): rate_limits_v1; [] for an older release */
+            /** @description The features the member's binary obeys (#633): rate_limits_v1, webhook_auth_v1 (#602); [] for an older release */
             capabilities: string[];
             version: string;
             startedAt: components["schemas"]["EpochMs"];

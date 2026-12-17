@@ -57,7 +57,7 @@ func (r *job) load(ctx context.Context) bool {
 		}
 		// A save between the snapshot and the render: nothing was stored or frozen.
 		r.releasePlains()
-		r.plain, r.keys, r.info.Plains = nil, nil, nil
+		r.plain, r.keys, r.info.Plains, r.tokPlain, r.tokKeys = nil, nil, nil, nil, nil
 		if pass == 1 {
 			r.w.logger.Info("alerting_delivery_load_raced", "org", r.org.String(), "job", r.j.ID.String(), "contact_point", r.cp.UID)
 			r.releaseClaim(ctx)

@@ -3,7 +3,6 @@
 package contacts_test
 
 import (
-	"context"
 	"crypto/rand"
 	"net/http"
 	"sync"
@@ -11,7 +10,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/contacts"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -54,41 +52,25 @@ func oauthSettings(t *testing.T, rc *receiver, tokenURL string) map[string]any {
 		"clientSecret": value("client-secret-0123")}})
 }
 
-// session is a raw pulsus_app connection bound to the organisation as a binary of this release
-// (caps) or an earlier one (no pulsus.caps), in one open transaction.
-type session struct {
-	conn *pgx.Conn
-	tx   pgx.Tx
-}
+// session is a pulsus_app transaction bound to the organisation as a binary of this release
+// (caps) or an earlier one (no pulsus.caps).
+type session struct{ b *storetest.BoundTx }
 
 func (e *env) session(t *testing.T, caps bool) *session {
 	t.Helper()
-	conn, err := pgx.Connect(itestCtx(t), e.tdb.AppURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close(context.Background()) })
-	tx, err := conn.Begin(itestCtx(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tx.Exec(itestCtx(t), "SELECT public.pulsus_bind_org($1::uuid, now())", uuid.UUID(e.org)); err != nil {
-		t.Fatal(err)
-	}
+	c := ""
 	if caps {
-		if _, err := tx.Exec(itestCtx(t), "SELECT set_config('pulsus.caps', 'webhook_auth_v1', true)"); err != nil {
-			t.Fatal(err)
-		}
+		c = core.CapWebhookAuthV1
 	}
-	return &session{conn: conn, tx: tx}
+	return &session{b: storetest.OpenBoundTx(t, e.tdb.AppURL, e.org, c)}
 }
 
 // insertJob inserts a pending job of the integration (as an older or a current producer does).
-func (s *session) insertJob(ctx context.Context, org core.OrgID, cp uuid.UUID, uid string) (uuid.UUID, error) {
+func (s *session) insertJob(org core.OrgID, cp uuid.UUID, uid string) (uuid.UUID, error) {
 	id := uuid.New()
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)
-	_, err := s.tx.Exec(ctx, `INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, kind, due_at,
+	_, err := s.b.Exec(`INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, kind, due_at,
 		max_attempts, timeout_ms, expires_at, fencing, payload) VALUES ($1, $2, $3, $4, $5, 0, 'notification', now(), 3, 5000, now() + interval '1 hour', 1, '{}')`,
 		uuid.UUID(org), id, key, cp, uid)
 	return id, err
@@ -96,18 +78,12 @@ func (s *session) insertJob(ctx context.Context, org core.OrgID, cp uuid.UUID, u
 
 // claimAll claims every due job of the organisation as an older worker's claim would, and
 // returns how many it took.
-func (s *session) claimAll(ctx context.Context, org core.OrgID) (int64, error) {
-	ct, err := s.tx.Exec(ctx, `UPDATE delivery_jobs SET claim_token = claim_token + 1, claim_expires_at = now() + interval '1 minute'
+func (s *session) claimAll(org core.OrgID) (int64, error) {
+	return s.b.Exec(`UPDATE delivery_jobs SET claim_token = claim_token + 1, claim_expires_at = now() + interval '1 minute'
 		WHERE org_id = $1 AND done_at IS NULL AND due_at <= now() AND (claim_expires_at IS NULL OR claim_expires_at <= now())`, uuid.UUID(org))
-	return ct.RowsAffected(), err
 }
 
-func (s *session) commit(t *testing.T) {
-	t.Helper()
-	if err := s.tx.Commit(itestCtx(t)); err != nil {
-		t.Fatalf("commit: %v", err)
-	}
-}
+func (s *session) commit() { s.b.Commit() }
 
 // needs is the job's needs_webhook_auth.
 func (e *env) needs(t *testing.T, job uuid.UUID) string {
@@ -126,14 +102,14 @@ func (e *env) cpID(t *testing.T, uid string) uuid.UUID {
 func (e *env) oldCannotTouch(t *testing.T, jobs ...uuid.UUID) {
 	t.Helper()
 	old := e.session(t, false)
-	defer func() { _ = old.tx.Rollback(context.Background()) }()
-	if n, err := old.claimAll(itestCtx(t), e.org); err != nil || n != 0 {
+	defer old.b.Rollback()
+	if n, err := old.claimAll(e.org); err != nil || n != 0 {
 		t.Errorf("an older worker claimed %d jobs (%v), want 0", n, err)
 	}
 	for _, j := range jobs {
-		ct, err := old.tx.Exec(itestCtx(t), "UPDATE delivery_jobs SET status = 'failed', done_at = now() WHERE id = $1", j)
-		if err != nil || ct.RowsAffected() != 0 {
-			t.Errorf("an older worker's UPDATE of %v changed %d rows (%v), want 0", j, ct.RowsAffected(), err)
+		n, err := old.b.Exec("UPDATE delivery_jobs SET status = 'failed', done_at = now() WHERE id = $1", j)
+		if err != nil || n != 0 {
+			t.Errorf("an older worker's UPDATE of %v changed %d rows (%v), want 0", j, n, err)
 		}
 	}
 }
@@ -185,11 +161,11 @@ func TestRolloutGate(t *testing.T) {
 				t.Errorf("activation %q after the older heartbeat, want deactivated", st)
 			}
 			cur := e.session(t, true)
-			saveJob, err := cur.insertJob(itestCtx(t), e.org, e.cpID(t, "oauth"), "a1")
+			saveJob, err := cur.insertJob(e.org, e.cpID(t, "oauth"), "a1")
 			if err != nil {
 				t.Fatal(err)
 			}
-			cur.commit(t)
+			cur.commit()
 			// (2) A save while the older member is live: refused.
 			r := e.do(t, http.MethodPost, cpRoute, newCP("oauth2", 10, oauthSettings(t, rc, rc.URL+"/token")).json(t))
 			if r.status != http.StatusUnprocessableEntity || !contains(fields(r), "/integrations/0/settings/auth/kind contact.webhook.rollout_pending") {
@@ -228,11 +204,11 @@ func TestRolloutGate(t *testing.T) {
 			e.oldCannotTouch(t, saveJob)
 			// (5) An older producer's insert for an OAuth2 integration succeeds and is hidden.
 			oldP := e.session(t, false)
-			j, err := oldP.insertJob(itestCtx(t), e.org, e.cpID(t, "oauth"), "a1")
+			j, err := oldP.insertJob(e.org, e.cpID(t, "oauth"), "a1")
 			if err != nil {
 				t.Fatalf("an older producer's insert: %v", err)
 			}
-			oldP.commit(t)
+			oldP.commit()
 			if e.needs(t, j) != "true" {
 				t.Errorf("the older producer's job needs_webhook_auth %s, want true", e.needs(t, j))
 			}
@@ -272,7 +248,7 @@ func TestEnqueueRacesSave(t *testing.T) {
 					inserted := make(chan error, 1)
 					go func() {
 						var err error
-						job, err = s.insertJob(context.Background(), e.org, cp, "a1")
+						job, err = s.insertJob(e.org, cp, "a1")
 						inserted <- err
 					}()
 					select {
@@ -287,14 +263,14 @@ func TestEnqueueRacesSave(t *testing.T) {
 					if err := <-inserted; err != nil {
 						t.Fatal(err)
 					}
-					s.commit(t)
+					s.commit()
 					contacts.SetHooks(e.svc, contacts.Hooks{})
 				} else {
 					// The enqueue inserted first and has not committed: the save waits for it, then
 					// HideAuthJobs flags it.
 					s := e.session(t, tc.caps)
 					var err error
-					if job, err = s.insertJob(itestCtx(t), e.org, cp, "a1"); err != nil {
+					if job, err = s.insertJob(e.org, cp, "a1"); err != nil {
 						t.Fatal(err)
 					}
 					saved := make(chan resp, 1)
@@ -304,7 +280,7 @@ func TestEnqueueRacesSave(t *testing.T) {
 						t.Fatalf("case %d: the save did not wait for the enqueue: %d %s", i, r.status, r.raw)
 					case <-time.After(300 * time.Millisecond):
 					}
-					s.commit(t)
+					s.commit()
 					if r := <-saved; r.status != http.StatusOK {
 						t.Fatalf("case %d: save %d %s", i, r.status, r.raw)
 					}

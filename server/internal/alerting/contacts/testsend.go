@@ -231,7 +231,12 @@ func (r *testRun) enqueue(ctx context.Context, tx *store.OrgTx, row store.Contac
 		// A secret no longer bound to these settings (#574: email's password and another relay,
 		// after an edit outside the API) is never tested: supply it again first.
 		if b, ok := nt.(notify.SecretBinder); ok && !b.SecretsBound(raw) {
-			return &core.FieldsError{Fields: []core.FieldIssue{{Pointer: "/integrations/" + strconv.Itoa(idx) + "/settings/auth/password",
+			// The bound secret: email's password, a webhook's OAuth2 client secret (#602).
+			slot := "/auth/password"
+			if in.Kind == "webhook" {
+				slot = "/auth/clientSecret"
+			}
+			return &core.FieldsError{Fields: []core.FieldIssue{{Pointer: "/integrations/" + strconv.Itoa(idx) + "/settings" + slot,
 				Key: "contact.secret.rebind_required"}}}
 		}
 		if sf, ok := nt.(notify.SecretFields); ok {
@@ -333,6 +338,9 @@ func testOutcome(o store.TestOutcome, integration, kind string, job uuid.UUID) c
 			out.Class = ptr("unknown")
 		}
 		answered()
+	case o.Status == "failed" && a == nil && o.TokenClass != "":
+		// A failed credential request (#602, ADR-0085): no receiver attempt; its class.
+		out.Outcome, out.Class = "failed", ptr(o.TokenClass)
 	default:
 		out.Outcome, out.Class, out.Reason = "failed", ptr("not_sent"), ptr(notify.TestReason(o.LastError))
 	}

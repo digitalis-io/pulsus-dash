@@ -278,7 +278,8 @@ func TestWebhookMTLSDelivery(t *testing.T) {
 			pool.AddCert(cert)
 			var mu sync.Mutex
 			var peers []string
-			rc := newTLSReceiver(t, &tls.Config{ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: pool, MaxVersion: tls.VersionTLS12},
+			// TLS 1.2: a missing client certificate fails the handshake itself (§8 risk 5).
+			rc := newTLSReceiver(t, &tls.Config{ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: pool, MaxVersion: tls.VersionTLS12}, // #nosec G402 -- pinned for the test
 				func(_ int, w http.ResponseWriter, r *http.Request) {
 					mu.Lock()
 					if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
@@ -450,13 +451,14 @@ func TestLostAttemptThenTokenFailures(t *testing.T) {
 			e.loseMark(t, id)
 			clk.Add(3550 * time.Second) // the cached token is due for a refresh: the next claim requests
 			var unknownSeen atomic.Bool
-			e.start(t, wopts{at: func(p notify.HookPoint, info *notify.HookInfo) bool {
+			wb := e.start(t, wopts{at: func(p notify.HookPoint, info *notify.HookInfo) bool {
 				if p == notify.HookAfterToken && info.Job == id && e.auth(t, id).receiverUnknown && e.auth(t, id).tokenAttempts >= 1 {
 					unknownSeen.Store(true)
 				}
 				return true
 			}})
 			waitFor(t, claimWait, "the job to finish", e.done(t, id))
+			wb.stop()
 			st := e.auth(t, id)
 			if st.status != "delivered" || st.tokenAttempts != 5 || st.lost != 1 || st.receiverUnknown {
 				t.Errorf("job %+v, want delivered after 5 token retries beyond the cap, lost_resends 1 and the flag cleared", st)
