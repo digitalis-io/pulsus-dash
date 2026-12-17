@@ -1122,6 +1122,9 @@ v2** integration to the service and copy its **integration key** (the routing ke
   resolve it in PagerDuty. If PagerDuty refuses the key, the test fails with HTTP 400.
 - The routing key is write-only: it shows as set with its last four characters, and is never in
   a log, a delivery record or an answer.
+- Do not use a contact point with a PagerDuty integration as the [heartbeat](#the-heartbeat-a-dead-mans-switch)
+  contact point: the heartbeat is a firing alert about once a minute, so it would keep one
+  incident open and page. Point the heartbeat at a dead-man's-switch receiver instead.
 - One-way for now: acknowledging or resolving in PagerDuty does not change the alert in Dash
   ([details](../server/pagerduty.md)).
 

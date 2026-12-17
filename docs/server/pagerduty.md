@@ -132,6 +132,8 @@ status, the content class and the length.
 ## Limits
 
 - One-way: no acknowledgement or resolve from PagerDuty reaches Dash.
+- Not a heartbeat receiver: the heartbeat (T16-018) is a firing `Watchdog` alert about once a
+  minute under one group, so a PagerDuty heartbeat contact point keeps one incident open.
 - `change` events, images and per-alert events are not sent; one event per notification.
 - The routing key format is checked locally (32 letters and digits); whether PagerDuty accepts
   it is known only from a send (use the test send).
