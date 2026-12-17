@@ -368,3 +368,68 @@ func (r *job) loaded(ctx context.Context, err error, permanent, retry string, re
 	}
 	return true
 }
+
+// fetchSecrets decrypts every secret field of the integration in tx (T16-022).
+func (r *job) fetchSecrets(ctx context.Context, tx *store.OrgTx, permanent, retry *string) error {
+	sf, ok := r.nt.(SecretFields)
+	if !ok {
+		return nil
+	}
+	refs, err := sf.SecretRefs(r.integ.Settings)
+	if err != nil {
+		*permanent = msgSettings
+		return errStop
+	}
+	if gt, ok := r.nt.(GoneTracker); ok {
+		if err := r.pushVersion(ctx, tx, gt, refs, permanent, retry); err != nil {
+			return err
+		}
+	}
+	r.keys = make([]string, 0, len(refs))
+	for k := range refs {
+		r.keys = append(r.keys, k)
+	}
+	slices.Sort(r.keys)
+	get := func(k string) (secrets.Plain, error) {
+		p, err := r.w.o.Secrets.GetForUse(ctx, tx, refs[k], secrets.Owner{Table: "contact_points", ID: r.cp.ID, Field: r.integ.UID + "." + k})
+		switch {
+		case errors.Is(err, secrets.ErrNotFound), errors.Is(err, secrets.ErrBinding), errors.Is(err, secrets.ErrDisabled),
+			errors.Is(err, secrets.ErrKEKUnavailable):
+			*permanent = msgSecret
+			return p, errStop
+		case err != nil && ctx.Err() == nil:
+			*retry = msgSecretStore
+			return p, errStop
+		}
+		return p, err
+	}
+	for _, k := range r.keys {
+		p, err := get(k)
+		if err != nil {
+			return err
+		}
+		r.plain = append(r.plain, p)
+	}
+	// The token step's secrets (#602): opened apart from the send's, each a value of its own, so
+	// the credential request's UseAll never consumes the send's.
+	if ts, ok := r.nt.(TokenSource); ok {
+		for _, k := range ts.TokenKeys(r.integ.Settings) {
+			if _, ok := refs[k]; !ok {
+				*permanent = msgSettings
+				return errStop
+			}
+			p, err := get(k)
+			if err != nil {
+				return err
+			}
+			r.tokKeys, r.tokPlain = append(r.tokKeys, k), append(r.tokPlain, p)
+		}
+	}
+	if osec, ok := r.nt.(OrgSecrets); ok {
+		if err := r.fetchOrgSecrets(ctx, tx, osec, permanent, retry); err != nil {
+			return err
+		}
+	}
+	r.info.Plains = r.plain
+	return nil
+}
