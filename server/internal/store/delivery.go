@@ -417,7 +417,7 @@ func (t *OrgTx) LockDeliveryJob(ctx context.Context, id uuid.UUID) error {
 
 // FinishAttempt writes an attempt's outcome on its in_flight or unknown row (a late result of a
 // paused worker updates its own row). A sent attempt's outcome clears the job's receiver_unknown
-// (#602).
+// unless a newer attempt's outcome is still unknown (#602).
 func (t *OrgTx) FinishAttempt(ctx context.Context, job uuid.UUID, attempt int64, o AttemptOutcome) (int64, error) {
 	p := dbgen.FinishAttemptParams{Status: o.Status, LatencyMs: pgtype.Int8{Int64: o.LatencyMs, Valid: !o.Unsent}, Error: optText(o.Error),
 		ErrorClass: optText(o.ErrorClass), Reason: optText(o.Refusal), OrgID: pgUUID(t.org), JobID: pgUUID(job), Attempt: attempt}
@@ -433,7 +433,7 @@ func (t *OrgTx) FinishAttempt(ctx context.Context, job uuid.UUID, attempt int64,
 	if n > 0 && !o.Unsent && o.Status != "unknown" {
 		// A known receiver outcome resolves a lost mark (#602, ADR-0085 §3); a not_sent or
 		// unsent close never does.
-		if err := t.q.ClearReceiverUnknown(ctx, dbgen.ClearReceiverUnknownParams{OrgID: pgUUID(t.org), ID: pgUUID(job)}); err != nil {
+		if err := t.q.ClearReceiverUnknown(ctx, dbgen.ClearReceiverUnknownParams{OrgID: pgUUID(t.org), ID: pgUUID(job), Attempt: attempt}); err != nil {
 			return 0, fmt.Errorf("store: clear receiver unknown: %w", err)
 		}
 	}

@@ -83,9 +83,13 @@ WHERE org_id = $1 AND job_id = $2 AND status = 'in_flight';
 -- name: CountLostResend :exec
 UPDATE delivery_jobs SET lost_resends = lost_resends + 1, unknown_pending = true, receiver_unknown = true WHERE org_id = $1 AND id = $2;
 
--- ClearReceiverUnknown: a known receiver outcome was recorded (#602, ADR-0085 §3).
+-- ClearReceiverUnknown: a known receiver outcome of attempt was recorded (#602, ADR-0085 §3). It
+-- resolves the job's lost marks only when no newer attempt's outcome is still unknown.
 -- name: ClearReceiverUnknown :exec
-UPDATE delivery_jobs SET receiver_unknown = false WHERE org_id = $1 AND id = $2 AND receiver_unknown;
+UPDATE delivery_jobs j SET receiver_unknown = false
+WHERE j.org_id = sqlc.arg(org_id) AND j.id = sqlc.arg(id) AND j.receiver_unknown
+  AND NOT EXISTS (SELECT 1 FROM notification_deliveries d WHERE d.org_id = j.org_id AND d.job_id = j.id
+    AND d.status = 'unknown' AND d.attempt > sqlc.arg(attempt)::bigint);
 
 -- TokenRetry records a failed credential request on the claimed job (#602, ADR-0085 §1) and makes
 -- it due again after wait, as RetryDeliveryJob does, in one statement fenced by the claim token.

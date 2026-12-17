@@ -186,17 +186,22 @@ func (q *Queries) ClaimDeliveryJobs(ctx context.Context, arg ClaimDeliveryJobsPa
 }
 
 const clearReceiverUnknown = `-- name: ClearReceiverUnknown :exec
-UPDATE delivery_jobs SET receiver_unknown = false WHERE org_id = $1 AND id = $2 AND receiver_unknown
+UPDATE delivery_jobs j SET receiver_unknown = false
+WHERE j.org_id = $1 AND j.id = $2 AND j.receiver_unknown
+  AND NOT EXISTS (SELECT 1 FROM notification_deliveries d WHERE d.org_id = j.org_id AND d.job_id = j.id
+    AND d.status = 'unknown' AND d.attempt > $3::bigint)
 `
 
 type ClearReceiverUnknownParams struct {
-	OrgID pgtype.UUID
-	ID    pgtype.UUID
+	OrgID   pgtype.UUID
+	ID      pgtype.UUID
+	Attempt int64
 }
 
-// ClearReceiverUnknown: a known receiver outcome was recorded (#602, ADR-0085 §3).
+// ClearReceiverUnknown: a known receiver outcome of attempt was recorded (#602, ADR-0085 §3). It
+// resolves the job's lost marks only when no newer attempt's outcome is still unknown.
 func (q *Queries) ClearReceiverUnknown(ctx context.Context, arg ClearReceiverUnknownParams) error {
-	_, err := q.db.Exec(ctx, clearReceiverUnknown, arg.OrgID, arg.ID)
+	_, err := q.db.Exec(ctx, clearReceiverUnknown, arg.OrgID, arg.ID, arg.Attempt)
 	return err
 }
 
