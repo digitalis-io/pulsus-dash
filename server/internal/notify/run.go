@@ -48,6 +48,9 @@ const (
 	// msgSuperseded is the last_error of owner work refused at the send gate (#703); the outcome
 	// trigger counts no health outcome for it.
 	msgSuperseded = "superseded: receiver changed"
+	// msgTokenNotSent is the not_sent attempt's error (#602, ADR-0085 §4): the access token had
+	// less than the wire margin left when the request would have been written.
+	msgTokenNotSent = "not sent: access token expiring"
 )
 
 // pauseRecheckDefault is how long a job of a paused rule is deferred before it is looked at again.
@@ -80,6 +83,11 @@ type job struct {
 	body  []byte
 	keys  []string
 	plain []secrets.Plain
+	// A TokenSource's credential request (#602, ADR-0085): the secrets the token step opens, apart
+	// from the send's, and the credential it obtained (DeliveryCtx.Token).
+	tokKeys  []string
+	tokPlain []secrets.Plain
+	token    any
 	// The rate limits (#633): the integration's destination host (with host limits set), whether
 	// it must be recorded again before the mark, and a digest's packing (its members sent).
 	host       string
@@ -228,6 +236,11 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 		r.releasePlains()
 		return
 	}
+	// A TokenSource's credential request (#602, ADR-0085), before the receiver mark: no mark and
+	// no attempt row; a failure is recorded on the job and decided in one fenced transaction.
+	if len(r.tokKeys) > 0 && !r.acquireToken(ctx) {
+		return
+	}
 	// The local deadline: one second inside the claim; a send starts only with 3·T left, so the
 	// mark, the send (T) and the finalise end before the claim does.
 	deadline := r.claimDeadline()
@@ -324,6 +337,20 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 			return err
 		}
 		mark.SendSeq = seq
+		// The credential's acquire margin, under the job-row lock the mark then holds (#602,
+		// ADR-0085 §4): the row is locked first (fenced by the claim token; BumpAttempt takes the
+		// same lock, last, as before), so no lock wait falls between the check and the mark. A
+		// token under its margin is not marked: this transaction rolls back (a send token taken
+		// above is not spent).
+		if tu, ok := r.token.(TokenUsability); ok {
+			held, err := tx.LockClaimedJob(ctx, j.ID, j.ClaimToken)
+			if err != nil {
+				return err
+			}
+			if held && !tu.UsableAtMark() {
+				return errTokenStale
+			}
+		}
 		attempt, ok, err = tx.MarkSendStarted(ctx, j.ID, j.ClaimToken, mark)
 		if err == nil && ok {
 			w.at(hookInMark, r.info)
@@ -331,6 +358,11 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 		return err
 	})
 	cancelMark()
+	if errors.Is(err, errTokenStale) {
+		r.releasePlains()
+		r.tokenFailed(ctx, staleToken())
+		return
+	}
 	if err == nil && superseded {
 		r.releasePlains()
 		r.supersededJob(heldRows)
@@ -379,7 +411,12 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 		r.expireMarked(ctx, attempt)
 		return
 	}
-	rc, o, started := r.send(ctx, attempt)
+	rc, o, started, notSent := r.send(ctx, attempt)
+	if notSent {
+		// The notifier refused before the wire (#602: the token's wire margin): known unsent.
+		r.notSent(ctx, attempt)
+		return
+	}
 	if !started {
 		// The local expiry passed at the notifier's boundary (#645 review r1): nothing was sent.
 		r.expireMarked(ctx, attempt)
@@ -563,51 +600,6 @@ func (r *job) deferRedaction(ctx context.Context) {
 	r.hookFinalised(rows)
 }
 
-// fetchSecrets decrypts every secret field of the integration in tx (T16-022).
-func (r *job) fetchSecrets(ctx context.Context, tx *store.OrgTx, permanent, retry *string) error {
-	sf, ok := r.nt.(SecretFields)
-	if !ok {
-		return nil
-	}
-	refs, err := sf.SecretRefs(r.integ.Settings)
-	if err != nil {
-		*permanent = msgSettings
-		return errStop
-	}
-	if gt, ok := r.nt.(GoneTracker); ok {
-		if err := r.pushVersion(ctx, tx, gt, refs, permanent, retry); err != nil {
-			return err
-		}
-	}
-	r.keys = make([]string, 0, len(refs))
-	for k := range refs {
-		r.keys = append(r.keys, k)
-	}
-	slices.Sort(r.keys)
-	for _, k := range r.keys {
-		p, err := r.w.o.Secrets.GetForUse(ctx, tx, refs[k], secrets.Owner{Table: "contact_points", ID: r.cp.ID, Field: r.integ.UID + "." + k})
-		switch {
-		case errors.Is(err, secrets.ErrNotFound), errors.Is(err, secrets.ErrBinding), errors.Is(err, secrets.ErrDisabled),
-			errors.Is(err, secrets.ErrKEKUnavailable):
-			*permanent = msgSecret
-			return errStop
-		case err != nil && ctx.Err() == nil:
-			*retry = msgSecretStore
-			return errStop
-		case err != nil:
-			return err
-		}
-		r.plain = append(r.plain, p)
-	}
-	if osec, ok := r.nt.(OrgSecrets); ok {
-		if err := r.fetchOrgSecrets(ctx, tx, osec, permanent, retry); err != nil {
-			return err
-		}
-	}
-	r.info.Plains = r.plain
-	return nil
-}
-
 // ctx is the job's DeliveryCtx (without secrets).
 func (r *job) ctx(attempt int64) *DeliveryCtx {
 	return &DeliveryCtx{Org: r.org, Job: r.j.ID, Integration: int(r.j.IntegrationIdx), IdemKey: r.j.IdemKey, Attempt: attempt, Test: r.j.Kind == "test", Timeout: r.T,
@@ -621,13 +613,14 @@ func (r *job) ctx(attempt int64) *DeliveryCtx {
 // false when the send did not start. The send's start and deadline are taken at that boundary,
 // after the secrets are open, so no delay before it shortens the timeout (a test job's deadline is
 // still capped at its expiry, sendDeadline).
-func (r *job) send(ctx context.Context, attempt int64) (Receipt, Outcome, bool) {
+func (r *job) send(ctx context.Context, attempt int64) (Receipt, Outcome, bool, bool) {
 	w := r.w
 	dc := r.ctx(attempt)
+	dc.Token = r.token
 	w.m.inFlight.Inc()
 	var rc Receipt
 	var start time.Time
-	notStarted := false
+	notStarted, notSent := false, false
 	err := secrets.UseAll(r.plain, func(bs [][]byte) error {
 		dc.Secrets = make(map[string][]byte, len(bs))
 		for i, k := range r.keys {
@@ -647,11 +640,18 @@ func (r *job) send(ctx context.Context, attempt int64) (Receipt, Outcome, bool) 
 		defer cancel()
 		var err error
 		rc, err = r.nt.Send(sctx, &RenderedNotification{Notification: r.n}, dc)
+		if errors.Is(err, ErrNotSent) {
+			notSent = true
+			return nil
+		}
 		return err
 	})
 	w.m.inFlight.Dec()
+	if notSent {
+		return Receipt{}, Outcome{}, false, true
+	}
 	if notStarted {
-		return Receipt{}, Outcome{}, false
+		return Receipt{}, Outcome{}, false, false
 	}
 	if rc.Latency == 0 {
 		rc.Latency = time.Since(start)
@@ -661,14 +661,16 @@ func (r *job) send(ctx context.Context, attempt int64) (Receipt, Outcome, bool) 
 	if errors.As(err, &se) && se.Stack() != "" {
 		w.logger.Error("alerting_delivery_send_panic", "org", r.org.String(), "job", r.j.ID.String(), "error", se.Error(), "frames", se.Stack())
 	}
-	return rc, Classify(err, w.drained.Load() && ctx.Err() != nil), true
+	return rc, Classify(err, w.drained.Load() && ctx.Err() != nil), true, false
 }
 
 // finalise records the attempt's outcome on its row and then decides the job (plan §4).
 func (r *job) finalise(ctx context.Context, attempt int64, rc Receipt, o Outcome) {
 	w := r.w
 	retryable := o.Kind == KindRetryable || o.Kind == KindRateLimited
-	ordinary := attempt - r.j.LostResends
+	// Receiver attempts: neither a lost mark nor a known-unsent one counts (ADR-0074 §5,
+	// ADR-0085 §3).
+	ordinary := attempt - r.j.LostResends - r.j.NotSentAttempts
 	exhausted := retryable && ordinary >= r.j.MaxAttempts
 	var wait time.Duration
 	if retryable && !o.RetryNow {
@@ -966,7 +968,9 @@ func (r *job) hookFinalised(rows int64) {
 // releasePlains zeroes secret values that will not be sent: a no-op UseAll, the only zeroing
 // operation the secret store offers. A later Use answers ErrUsed.
 func (r *job) releasePlains() {
-	if len(r.plain) > 0 {
-		_ = secrets.UseAll(r.plain, func([][]byte) error { return nil })
+	for _, ps := range [][]secrets.Plain{r.plain, r.tokPlain} {
+		if len(ps) > 0 {
+			_ = secrets.UseAll(ps, func([][]byte) error { return nil })
+		}
 	}
 }

@@ -665,3 +665,54 @@ func BoundQueryString(t testing.TB, dsn string, org [16]byte, sql string, args .
 	}
 	return s
 }
+
+// BoundTx is one open transaction on its own connection, bound to an organisation as
+// store.Db.Tx binds it, with or without this release's capabilities (pulsus.caps, #602): a
+// session of an earlier release when caps is empty. For tests outside the store package, which
+// cannot use pgx; Exec may run on another goroutine while the test waits.
+type BoundTx struct {
+	t    testing.TB
+	conn *pgx.Conn
+	tx   pgx.Tx
+}
+
+// OpenBoundTx connects to dsn, begins a transaction and binds it to org; caps, when not empty, is
+// set as pulsus.caps. The connection is closed when the test ends.
+func OpenBoundTx(t testing.TB, dsn string, org [16]byte, caps string) *BoundTx {
+	t.Helper()
+	conn, err := pgx.Connect(ctx(t), dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	tx, err := conn.Begin(ctx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx(t), "SELECT public.pulsus_bind_org($1::uuid, now() - interval '13 months')", uuidString(org)); err != nil {
+		t.Fatal(err)
+	}
+	if caps != "" {
+		if _, err := tx.Exec(ctx(t), "SELECT set_config('pulsus.caps', $1, true)", caps); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return &BoundTx{t: t, conn: conn, tx: tx}
+}
+
+// Exec runs a statement in the transaction and returns the rows it changed.
+func (b *BoundTx) Exec(sql string, args ...any) (int64, error) {
+	ct, err := b.tx.Exec(context.Background(), sql, args...)
+	return ct.RowsAffected(), err
+}
+
+// Commit commits the transaction and fails the test on an error.
+func (b *BoundTx) Commit() {
+	b.t.Helper()
+	if err := b.tx.Commit(ctx(b.t)); err != nil {
+		b.t.Fatalf("commit: %v", err)
+	}
+}
+
+// Rollback rolls the transaction back.
+func (b *BoundTx) Rollback() { _ = b.tx.Rollback(context.Background()) }

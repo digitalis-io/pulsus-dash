@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.47-rc · 2026-12-16 |
+| **Version** | 1.48-rc · 2026-12-17 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -1217,6 +1217,33 @@ binary serves schema 37 and never claims owner work; a schema-35 binary refuses 
 migrate). Metadata, one trigger and two functions replaced (T11-012); no Down section (the reverse
 drops the trigger, its function and the columns and restores the two functions).
 
+**#602 webhook client certificates and OAuth2** (migration 40, [ADR-0085](../adr/0085-credential-requests-in-webhook-delivery.md)):
+`delivery_jobs.needs_webhook_auth boolean NOT NULL DEFAULT false`, `token_attempts bigint NOT NULL
+DEFAULT 0`, `token_status int`, `token_class text`, `token_reason text` (the last failed credential
+request: status, class and reason only), `not_sent_attempts bigint NOT NULL DEFAULT 0` (receiver
+marks refused before the wire, outside `max_attempts` and `lost_resends`) and `receiver_unknown
+boolean NOT NULL DEFAULT false` (sticky: set when `MarkLostUnknown` converts a receiver mark,
+cleared only by a sent attempt's recorded outcome when no newer attempt's outcome is unknown, never by `not_sent`). The RLS predicate of
+`delivery_jobs` becomes `org_id = pulsus_org() AND (NOT needs_webhook_auth OR
+pulsus_has_cap('webhook_auth_v1'))` with `WITH CHECK (org_id = pulsus_org())`, and a second
+policy `org_read` (`FOR SELECT USING (org_id = pulsus_org())`); `pulsus_has_cap(c)` reads the
+transaction-local `pulsus.caps`, which this release's organisation binding sets and an older binary
+never does. `SELECT … FOR UPDATE`, `UPDATE` and `DELETE` filter by `org_isolation`, so an older
+binary never claims, locks, updates or fails such a job; plain reads see it, so its inserts succeed
+with `RETURNING` too (an older leader's heartbeat enqueue inside its ingest transaction). The invoker trigger `delivery_jobs_flag_auth` (`BEFORE INSERT`, every producer)
+reads the contact point `FOR SHARE` and flags the job when its integration has `auth.kind =
+'oauth2'` or `tls.clientCert`; a save holds the contact point `FOR UPDATE`, reads
+`capability_activation` `FOR SHARE` and flags the integration's pending jobs (`HideAuthJobs`), so
+an enqueue racing it is flagged in either order. `capability_activation (cap text PRIMARY KEY,
+state, since, last_noncapable_at)` is #633's `delivery_activation` per capability (deployment state,
+no `org_id`, no RLS), seeded `webhook_auth_v1` `pending` (`last_noncapable_at` the migration's time
+when members exist); the invoker trigger `members_noncapable_cap` stamps it (and turns `active` into
+`deactivated`) for each capability a heartbeat lacks; the leader's `ActivateCap` applies
+`Activate`'s rule to one row. Migration 37's `pulsus_integration_outcome` is unchanged: it reads
+`lost_resends` only. Metadata, one policy replaced, two triggers and two functions added (T11-012);
+no Down section (the reverse drops them, the table and the columns and restores migration 11's
+policy).
+
 **#524 Part A subset** (migration 8): `alert_rules`, `alert_rule_versions` and `alert_rule_links`
 as above, with `bigint` versions and ETags, `alert_rules.deleted_at` (§4.0 soft delete; versions
 are kept), `owner_team_id` null until teams (T10), and the T11-003 RLS template. The stored `spec`
@@ -1282,8 +1309,9 @@ records, at a restore (#682), the deletion it ends; the state at a past time hid
 was deleted, and refuses (`ruleGap`) a time before a restore that recorded none (the previous
 release's).
 
-- **Coordination tables are infrastructure**, not tenant data: `job_leases`, `members` and
-  `delivery_activation` (#633) carry no `org_id` and no tenant content, and are exempt from RLS. The alerting leader reads `alert_rules`
+- **Coordination tables are infrastructure**, not tenant data: `job_leases`, `members`,
+  `delivery_activation` (#633) and `capability_activation` (#602) carry no `org_id` and no tenant
+  content, and are exempt from RLS. The alerting leader reads `alert_rules`
   through a `SECURITY DEFINER` function `rules_for_eval(n int, k int)` that returns `(org_id,
   rule_id, head_version, paused)` for rules with `shard mod n = k` (n = 1, k = 0 until sharding,
   [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) §12); all further reads are per-org `Db::tx` transactions.
@@ -2386,6 +2414,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.40-rc | 2026-12-14 | #694 (migration 33, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)): §4.5 `incident_grouper_state.frontier`, `incident_routes` and `incident_route_fallbacks` with their grants; §4.13.1 `incident_id` written once by the grouper, the app role's only UPDATE on `alert_transitions` (`UPDATE (incident_id)`) |
 | 1.42-rc | 2026-12-14 | #693 part 1 (migration 35, [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md)): §4.5 `incidents.merged_into` and the origin columns with their `NOT VALID` foreign key and CHECK, `incident_alerts.role`, the `incident_origin_results` table (RLS template, `SELECT, INSERT, DELETE` and `UPDATE (at)` for the app role), the resolve guard extended to merged incidents (re-pointing allowed, clearing never), the follow-up index `incidents_merged` |
 | 1.43-rc | 2026-12-15 | #706 (migration 36, [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md)): §4.5 the `incident_origin_runs` table (RLS template, `SELECT, INSERT, UPDATE, DELETE` for the app role, a composite foreign key to the incident), `incident_origin_results.onset` and the `NOT VALID` unit CHECK that admits a clear |
+| 1.48-rc | 2026-12-17 | #602 ([ADR-0085](../adr/0085-credential-requests-in-webhook-delivery.md), Proposed): §4.6 migration 40, the jobs' credential-request columns, `not_sent_attempts` and `receiver_unknown`, the `delivery_jobs` RLS predicate on `needs_webhook_auth` and `pulsus.caps`, the `delivery_jobs_flag_auth` trigger, `capability_activation` and its heartbeat trigger; the coordination tables add `capability_activation` |
 | 1.47-rc | 2026-12-16 | #737: §4.5 numbering as built: one `org_sequences` upsert per grouper visit takes n numbers (`next = next + n RETURNING next − n`), in state order, rolled back with the visit |
 | 1.46-rc | 2026-12-16 | #635 (migration 39, [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) amended): §4.6 drops the planned `inhibition_rules` table (the rules are in the policy tree); `rule_routes` as built; `inhibit_sources`, `cut_plan`, `nflog.carried`, `alert_rule_versions.effective_at`, `notify_alerts.inhibited_by`, the cut columns of `dispatch_state`; the three stamp triggers; the guard's `'3'` and its refusal of `'2'` mid-cut; the sources guard |
 | 1.45-rc | 2026-12-16 | #593 (migration 38): §4.6 `job_leases.successor` and `handoff_until`, and the trigger `job_leases_handoff_bar` that bars every acquire but the successor's during a handoff |

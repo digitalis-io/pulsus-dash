@@ -110,7 +110,7 @@ func UseAll(ps []Plain, fn func(bs [][]byte) error) (err error) {
 // SendClass is the fixed class of a failed send (§4.7).
 type SendClass string
 
-// The classes, in classify's order.
+// The classes, in classify's order (oauth2_token after http_status).
 const (
 	ClassHTTPStatus      SendClass = "http_status"
 	ClassBodyTooLarge    SendClass = "body_too_large"
@@ -124,6 +124,9 @@ const (
 	// ClassSMTPReply is an SMTP reply that failed a step, or a send the SMTP client stopped
 	// locally (#574): Status is the reply code, 0 for a local stop.
 	ClassSMTPReply SendClass = "smtp_reply"
+	// ClassOAuth2Token is a failed OAuth2 token request of a webhook (#602, ADR-0085): Status is
+	// the token endpoint's HTTP status, 0 when it was not reached; Reason names why.
+	ClassOAuth2Token SendClass = "oauth2_token" // #nosec G101 -- a class name, not a credential
 )
 
 // ReceiverReason is a fixed token naming why a receiver refused a send (#574, T18-030): a Slack
@@ -140,7 +143,15 @@ var receiverReasons = map[ReceiverReason]bool{
 	"rollup_error": true, "other": true,
 	// SMTP, decided locally
 	"starttls_unavailable": true, "auth_unavailable": true, "size_exceeded": true, "reply_too_large": true,
+	// OAuth2 token requests (#602): RFC 6749 §5.2's error codes, the local decisions, the transport
+	// classes of an endpoint not reached, and a receiver's 401 to a cached token (http_status).
+	"invalid_request": true, "invalid_client": true, "invalid_grant": true, "unauthorized_client": true, "unsupported_grant_type": true,
+	"invalid_scope": true, "token_response_invalid": true, "token_expired": true, "token_unreachable": true, "token_timeout": true,
+	"token_dns": true, "token_connect_refused": true, "token_connection_reset": true, "token_tls": true, "token_rejected": true,
 }
+
+// tokenTransport are the classes a token endpoint not reached keeps as token_<class> (#602).
+var tokenTransport = map[SendClass]bool{ClassTimeout: true, ClassDNS: true, ClassConnectRefused: true, ClassConnectionReset: true, ClassTLS: true}
 
 // keepReason is r when it is one of receiverReasons, else "".
 func keepReason(r ReceiverReason) ReceiverReason {
@@ -184,12 +195,12 @@ func safeRefusal(r string) bool { return core.ValidRefusal(r) }
 // every fmt verb prints only Class, Status, RetryAfter, Detail and Refusal. Logs and stored rows
 // keep those and, for panics, Stack(). Refusal is set only for class internal, from a Refuser
 // whose reason is one of core.DeliveryRefusals (#615); Detail is then the refusal's fixed text.
-// Reason is a receiver reason of http_status or smtp_reply (#574), kept only when it is one of
-// receiverReasons; As also reaches a copy of an *SMTPReply.
+// Reason is a receiver reason of http_status, smtp_reply (#574) or oauth2_token (#602), kept only
+// when it is one of receiverReasons; As also reaches a copy of an *SMTPReply.
 type SendError struct {
 	Class      SendClass
-	Status     int           // http_status only
-	RetryAfter time.Duration // http_status only
+	Status     int           // http_status, smtp_reply and oauth2_token only
+	RetryAfter time.Duration // http_status and oauth2_token only
 	Detail     string        // fixed per class, never derived from fn's error text
 	Refusal    string        // internal only: the egress refusal reason (#615), one of core.DeliveryRefusals
 	Reason     ReceiverReason
@@ -294,6 +305,23 @@ func (r *SMTPReply) Error() string {
 	return "receiver answered SMTP " + strconv.Itoa(r.Code)
 }
 
+// TokenEndpoint is what a token request returns when it fails (#602): the token endpoint's HTTP
+// status (0 when it was not reached), its Retry-After, a reason and, with Code 0, the transport
+// error. It has no Unwrap: classify reads Cause's class only, and nothing of it leaves UseAll.
+type TokenEndpoint struct {
+	Code       int
+	RetryAfter time.Duration
+	Reason     ReceiverReason
+	Cause      error
+}
+
+func (e *TokenEndpoint) Error() string {
+	if e.Code == 0 {
+		return "token endpoint unreachable"
+	}
+	return "token endpoint answered HTTP " + strconv.Itoa(e.Code)
+}
+
 // ErrBodyTooLarge is what fn returns for a response body over its limit.
 var ErrBodyTooLarge = errors.New("secrets: response body too large")
 
@@ -306,6 +334,7 @@ func classify(err error) *SendError {
 		}
 	}
 	var hs *HTTPStatus
+	var te *TokenEndpoint
 	var sr *SMTPReply
 	var ne net.Error
 	var dns *net.DNSError
@@ -313,6 +342,27 @@ func classify(err error) *SendError {
 	case errors.As(err, &hs):
 		se.Class, se.Status, se.RetryAfter, se.Reason = ClassHTTPStatus, hs.Code, hs.RetryAfter, keepReason(hs.Reason)
 		se.Detail = "receiver answered HTTP " + strconv.Itoa(hs.Code)
+		if se.Reason != "" {
+			se.Detail += " (" + string(se.Reason) + ")"
+		}
+		return se
+	case errors.As(err, &te):
+		// A failed token request (#602): the endpoint's status and a listed reason, or, not
+		// reached, token_<class> of its transport error for the five transport classes.
+		se.Class, se.Status, se.RetryAfter = ClassOAuth2Token, max(te.Code, 0), te.RetryAfter
+		if te.Code > 0 {
+			se.Reason = keepReason(te.Reason)
+			se.Detail = "token endpoint answered HTTP " + strconv.Itoa(te.Code)
+		} else {
+			se.Reason = "token_unreachable"
+			if te.Cause != nil {
+				if c := classify(te.Cause).Class; tokenTransport[c] {
+					se.Reason = ReceiverReason("token_" + string(c))
+				}
+			}
+			se.RetryAfter = 0
+			se.Detail = "token endpoint unreachable"
+		}
 		if se.Reason != "" {
 			se.Detail += " (" + string(se.Reason) + ")"
 		}

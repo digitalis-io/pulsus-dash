@@ -34,6 +34,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/oauth2cc"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/push"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/slack"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
@@ -655,9 +656,14 @@ var sendObservers sync.Map
 func (n observedWebhook) Send(ctx context.Context, rn *notify.RenderedNotification, dc *notify.DeliveryCtx) (notify.Receipt, error) {
 	v, ok := sendObservers.Load(dc.Job)
 	if !ok {
-		return n.Notifier.Send(ctx, rn, dc)
+		return n.forOrg(dc.Org).Send(ctx, rn, dc)
 	}
 	o := v.(*sendObserver)
+	return n.observed(ctx, rn, dc, o)
+}
+
+// observed is Send between o's calls.
+func (n observedWebhook) observed(ctx context.Context, rn *notify.RenderedNotification, dc *notify.DeliveryCtx, o *sendObserver) (notify.Receipt, error) {
 	var state any
 	if o.before != nil {
 		state = o.before(dc)
@@ -666,7 +672,7 @@ func (n observedWebhook) Send(ctx context.Context, rn *notify.RenderedNotificati
 	// it has started, so its time is read after it ends.
 	fired := make(chan time.Time, 1)
 	stop := context.AfterFunc(ctx, func() { fired <- time.Now() })
-	rc, err := n.Notifier.Send(ctx, rn, dc)
+	rc, err := n.forOrg(dc.Org).Send(ctx, rn, dc)
 	var doneAt time.Time
 	if !stop() {
 		doneAt = <-fired
@@ -675,6 +681,23 @@ func (n observedWebhook) Send(ctx context.Context, rn *notify.RenderedNotificati
 		o.after(ctx, dc, state, err, doneAt)
 	}
 	return rc, err
+}
+
+// tokenCaches maps an organisation to its OAuth2 token cache (#602): its webhook sends and token
+// requests use it instead of the registered notifier's.
+var tokenCaches sync.Map
+
+// forOrg is the webhook notifier with org's token cache, when it has one.
+func (n observedWebhook) forOrg(org core.OrgID) *webhook.Notifier {
+	if c, ok := tokenCaches.Load(org); ok {
+		return n.WithTokens(c.(*oauth2cc.Cache))
+	}
+	return n.Notifier
+}
+
+// AcquireToken is the webhook's, with the organisation's token cache.
+func (n observedWebhook) AcquireToken(ctx context.Context, dc *notify.DeliveryCtx) (any, error) {
+	return n.forOrg(dc.Org).AcquireToken(ctx, dc)
 }
 
 // renderPads maps a job id to the size its webhook body is padded to (#709: a body over the

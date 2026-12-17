@@ -7,6 +7,26 @@
 -- name: LimitsActive :one
 SELECT (state = 'active')::bool AS active FROM delivery_activation FOR SHARE;
 
+-- CapActive reads a capability's activation FOR SHARE, held to COMMIT (#602): a heartbeat without
+-- the capability waits for every save that read it active.
+-- name: CapActive :one
+SELECT (state = 'active')::bool AS active FROM capability_activation WHERE cap = $1 FOR SHARE;
+
+-- ActivateCap is Activate for one capability's row (#602): active once no live member lacks the
+-- capability and the last member without it was seen more than ttl + lease ago.
+-- name: ActivateCap :execrows
+UPDATE capability_activation a SET state = 'active', since = public.pulsus_activation_now()
+WHERE a.cap = sqlc.arg(cap) AND a.state <> 'active'
+  AND (a.last_noncapable_at IS NULL OR a.last_noncapable_at <
+       public.pulsus_activation_now() - (sqlc.arg(ttl_ms)::bigint + sqlc.arg(lease_ms)::bigint) * interval '1 millisecond')
+  AND NOT EXISTS (SELECT 1 FROM members m
+    WHERE m.heartbeat > public.pulsus_activation_now() - sqlc.arg(ttl_ms)::bigint * interval '1 millisecond'
+      AND NOT m.capabilities @> ARRAY[sqlc.arg(cap)::text]);
+
+-- CapState is a capability's activation state, read without a lock.
+-- name: CapState :one
+SELECT state FROM capability_activation WHERE cap = $1;
+
 -- name: ActivationState :one
 SELECT a.state, a.since,
   (SELECT count(*) FROM members m WHERE m.heartbeat > now() - sqlc.arg(liveness_ms)::bigint * interval '1 millisecond'

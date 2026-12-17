@@ -30,6 +30,8 @@ const (
 	HookAfterLoadTemplates = hookAfterLoadTemplates
 	// The mark transaction of an owner job, its lineage read FOR SHARE and live (#703).
 	HookGated = hookGated
+	// After a token request's result, before its outcome is written or the mark (#602).
+	HookAfterToken = hookAfterToken
 )
 
 // FinaliseLimit is the finalise's minimum budget, the old flat one (#716).

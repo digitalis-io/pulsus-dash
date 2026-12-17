@@ -2,12 +2,15 @@
 
 The generic webhook is the first [delivery](alert-delivery.md) integration (kind `webhook`,
 `server/internal/notify/webhook`, ALR-055). It POSTs (or PUTs) a JSON body to a URL with optional
-custom headers, basic or bearer authentication, and an HMAC-SHA256 signature. Its requests go out
-through the [egress client](egress.md).
+custom headers, basic, bearer or OAuth2 client-credentials authentication, a TLS client
+certificate, and an HMAC-SHA256 signature. Its requests go out through the
+[egress client](egress.md).
 
 Design: T16 §4.9 in [T16](../../designs/technical/T16-alert-evaluator.md); ALR-055 and ALR-062 in
 [07](../../designs/product/07-alerting.md); T16-022 and T16-038;
-[ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md). The body's
+[ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md);
+[ADR-0085](../../designs/adr/0085-credential-requests-in-webhook-delivery.md) (OAuth2 token
+requests, #602); T18-021 and T18-030 in [T18](../../designs/technical/T18-security.md). The body's
 contract is [`wire/schemas/webhook-v4.schema.json`](../../wire/schemas/webhook-v4.schema.json)
 (`contract:endpoints-v1`).
 
@@ -23,18 +26,20 @@ status keeps it) and read as a `SecretStatus` (`{"set", "last4", "rotated_at"}`)
 sees a set slot as `{"value": "…"}` and checks that value too; a kept slot is `{"ref"}`.
 `SecretSlots` (`notify.SecretLayout`) names the slots from the settings' shape without reading
 them: `/url` always, `/headers/<i>/secretValue` for a header without a plain `value`,
-`/auth/password` for basic, `/auth/token` for bearer, and `/signing/secret` when `signing` is an
-object. A secret form anywhere else is refused with `secret.inactive`.
+`/auth/password` for basic, `/auth/token` for bearer, `/auth/clientSecret` for oauth2,
+`/signing/secret` when `signing` is an object, and `/tls/clientCert` and `/tls/clientKey` when
+`tls` is an object. A secret form anywhere else is refused with `secret.inactive`.
 
 `CheckShape` (`notify.ShapeChecker`), run by the API before any slot is discovered and first in
 `Validate`, checks the exact structure: a case variant (`Auth`, `URL`, `Value`) or an unknown
 member is `contact.settings.unknown` at its pointer and is not descended into; an explicit `null`
 where none is allowed (`method`, `maxAlerts`, `auth`, `headers` and every string; `signing`,
 `tls` and secret slots may be `null`) or a wrong type is `contact.<path>.invalid`; a present
-`auth` needs `kind` and a header needs `name`; `method` must be `POST` or `PUT` and `auth.kind`
-`none`, `basic` or `bearer` when present (an empty string is refused); a secret member the other
-members leave unused (`auth.password` unless `basic`, `auth.token` unless `bearer`, a header's
-`secretValue` beside a plain `value`) is `secret.inactive` even when `null`; more than 20 headers is
+`auth` needs `kind` and a header needs `name`; `method` must be `POST` or `PUT`, `auth.kind`
+`none`, `basic`, `bearer` or `oauth2` and `auth.clientAuth` `basic` or `body` when present (an
+empty string is refused); a member the other members leave unused (`auth.password` unless
+`basic`, `auth.token` unless `bearer`, `auth.clientSecret` unless `oauth2`, `auth.username` with
+`oauth2`, a header's `secretValue` beside a plain `value`) is `secret.inactive` even when `null`; more than 20 headers is
 `contact.headers.invalid`; a secret form where no secret belongs is `secret.inactive`. Omitted
 optional members are fine. Go's decoder matches names case-insensitively and turns `null` into a
 zero value, so without this a variant could shadow the checked member, or a `null` be stored.
@@ -45,9 +50,10 @@ zero value, so without this a variant could shadow the checked member, or a `nul
 | `method` | `POST` (default) or `PUT` | — |
 | `maxAlerts` | 0 to 1000; 0 sends every alert | — |
 | `headers` | at most 20 `{name, value}` or `{name, secretValue}`, exactly one of the two | `header.<lower-case name>` |
-| `auth` | `{kind: none \| basic \| bearer}`: basic has `username` (no `:`) and `password`; bearer has `token`. A `password` or `token` the kind does not use is refused (it would be neither sealed nor sent) | `auth.password`, `auth.token` |
+| `auth` | `{kind: none \| basic \| bearer \| oauth2}`: basic has `username` (no `:`) and `password`; bearer has `token`; oauth2 is [below](#oauth2-client-credentials). A secret the kind does not use is refused (it would be neither sealed nor sent) | `auth.password`, `auth.token`, `auth.client_secret` |
 | `signing` | null, or `{secret, header, timestampHeader}`: the secret at least 16 bytes; the headers default to `X-Pulsus-Signature` and `X-Pulsus-Timestamp`. The two names must differ, and neither may be (ignoring case) `Idempotency-Key`, `Authorization`, `Content-Type`, `User-Agent`, another header the custom headers may not set, or a custom header's name | `signing.secret` |
-| `tls` | null, or `{caCertPem, serverName}`: the PEM at most 64 KiB, all certificates parsing; extra trusted CAs | — |
+| `tls` | null, or `{caCertPem, serverName, clientCert, clientKey}`: the PEM at most 64 KiB, all certificates parsing; extra trusted CAs (they also verify the OAuth2 token endpoint). The [client certificate](#client-certificates) and its key are two secrets | `tls.cert`, `tls.key` |
+| `urlScheme`, `auth.binding`, `tls.clientCertNotAfter` | read-only, written by the server (`BindSecrets`); a client's value is dropped. Ordinary settings never gain them | — |
 
 **Header rules.**
 
@@ -73,7 +79,7 @@ pointer into the settings, for example `/headers/1/name`. The message key is
 | `Content-Type` | `application/json` |
 | `User-Agent` | `pulsus-dash/<version>` |
 | `Idempotency-Key` | `"<64 hex of the job key>"`, a quoted structured-field string; the same on every retry and resend |
-| custom headers, `Authorization` | as configured (`Basic base64(user:password)` or `Bearer <token>`) |
+| custom headers, `Authorization` | as configured (`Basic base64(user:password)`, `Bearer <token>`, or `Bearer <access token>` with oauth2) |
 | `X-Pulsus-Timestamp`, `X-Pulsus-Signature` | with `signing`: the Unix time in seconds, and `sha256=<hex HMAC-SHA256(secret, timestamp + "." + body)>` |
 
 The body is the job's stored bytes, sent verbatim. Redirects are never followed: a 3xx is a
@@ -92,6 +98,78 @@ mac.Write([]byte(r.Header.Get("X-Pulsus-Timestamp") + "."))
 mac.Write(body)
 ok := hmac.Equal([]byte("sha256="+hex.EncodeToString(mac.Sum(nil))), []byte(r.Header.Get("X-Pulsus-Signature")))
 ```
+
+## Client certificates
+
+`tls.clientCert` and `tls.clientKey` (#602) make the webhook present a TLS client certificate
+(mutual TLS). They are both set or both absent; writing one needs the other written in the same
+save (`contact.secret.pair_required` at the missing one). A written value is checked:
+
+| Member | Rule | Message key on failure |
+|---|---|---|
+| `clientCert` | PEM certificates (a chain, leaf first), at most 16 KiB, all parsing; the leaf unexpired; its extended key usage none, `clientAuth` or any | `contact.tls.clientCert.invalid`, `contact.tls.clientCert.expired` |
+| `clientKey` | one unencrypted PEM private key (`PRIVATE KEY`, `RSA PRIVATE KEY` or `EC PRIVATE KEY`): RSA of at least 2048 bits, ECDSA P-256, P-384 or P-521, or Ed25519 | `contact.tls.clientKey.invalid` |
+| the pair | `tls.X509KeyPair` succeeds | `contact.tls.clientKey.mismatch` |
+
+`tls.clientCertNotAfter` (read-only) is the leaf's expiry, recorded from the certificate as
+written and copied while the certificate is kept. The server does not renew certificates; an
+expired one fails the handshake (class `tls`).
+
+`Send` parses the pair inside the send's `UseAll` (a pair that no longer parses is class
+`internal`) and sends on a one-shot egress transport: HTTP/1.1, no keep-alive, never pooled, so
+the key is not held after the request (see [egress](egress.md#client-certificates)). Every send
+makes a full TLS handshake.
+
+## OAuth2 client credentials
+
+`auth.kind = "oauth2"` (#602, RFC 6749 §4.4) obtains an access token from the token endpoint with
+the client's own credentials and sends it as `Authorization: Bearer <access token>`.
+
+| Member | Rule | Message key on failure |
+|---|---|---|
+| `tokenUrl` | required; absolute `https` (whatever `egress.allow_http` says), no user info, no fragment, at most 2048 bytes | `contact.auth.tokenUrl.invalid` |
+| `clientId` | required; 1 to 256 bytes, no control characters | `contact.auth.clientId.invalid` |
+| `clientSecret` | required secret; 1 to 4096 bytes, no CR, LF or NUL | `contact.auth.clientSecret.invalid` |
+| `scopes` | at most 20 unique scope tokens (`^[\x21\x23-\x5B\x5D-\x7E]{1,256}$`), sent space-joined | `contact.auth.scopes.invalid` |
+| `audience` | at most 2048 bytes, no control characters; sent as `audience` when set | `contact.auth.audience.invalid` |
+| `clientAuth` | `basic` (default): `Authorization: Basic base64(formEncode(id) ":" formEncode(secret))`; `body`: `client_id` and `client_secret` in the form | `contact.auth.clientAuth.invalid` |
+| `url` | must be `https`: a written url by its scheme, a kept one by `urlScheme`. A webhook stored before #602 has no `urlScheme`, so switching it to oauth2 needs the url entered again | `contact.url.https_required` at `/url` |
+
+**The binding.** The client secret is bound to the token endpoint and the CAs it was written for:
+`auth.binding = "v1:" + hex(SHA-256(len(tokenUrl) ‖ tokenUrl ‖ SHA-256(tls.caCertPem)))`. A save
+that keeps the secret while changing `tokenUrl` or `caCertPem` is refused
+(`contact.secret.rebind_required` at `/auth/clientSecret`): supply the secret again. A test send
+of an unbound secret (for example after a direct row edit) answers the same, and the worker fails
+such a job (`secret not usable`) without a token request.
+
+**The token request** is a form `POST tokenUrl` (`Content-Type: application/x-www-form-urlencoded`,
+`Accept: application/json`) of `grant_type=client_credentials`, `scope` and `audience`, sent
+through the egress client with the webhook's `caCertPem` (no server name, no client certificate),
+a 10 s timeout and at most 64 KiB of the answer kept. The answer:
+
+| Answer | Result |
+|---|---|
+| 2xx JSON: `access_token` 1 to 8192 bytes of visible ASCII; `token_type` absent or `bearer` (any case); `expires_in` absent, an integer or a decimal string | a token, valid for `L` = `expires_in` (at most 24 h; 300 s when absent) from just before the request |
+| the same with `expires_in` ≤ 0, or not usable on arrival | `token_expired`; never cached, and the identity's cached token is dropped |
+| another 2xx, an answer over 64 KiB, or not JSON | `token_response_invalid` |
+| non-2xx | its status and `Retry-After`; the reason is the RFC 6749 §5.2 `error` (`invalid_request`, `invalid_client`, `invalid_grant`, `unauthorized_client`, `unsupported_grant_type`, `invalid_scope`), else `other` |
+| not reached | `token_timeout`, `token_dns`, `token_connect_refused`, `token_connection_reset`, `token_tls`, else `token_unreachable` |
+
+**The token cache** (`server/internal/notify/oauth2cc`) is in memory, per process: at most 1,024
+tokens, least recently used out, keyed by the organisation and an HMAC-SHA256 (under a random
+per-process key) of the token URL, client id, audience, client auth, sorted scopes, the CAs and
+the secret. A cached token is used while at least 30 s are left and before `start + L −
+min(60 s, L/2)` (a 3600 s token is refreshed after 3540 s). Concurrent sends of one identity make
+one request; the others wait. A test send always requests a new token (and caches it). Tokens are
+never stored, logged or answered; a token prints `[redacted]`.
+
+**The send.** The worker requests the token before the receiver mark, as a credential request
+([delivery](alert-delivery.md#credential-requests)). `Send` then re-checks that the url is
+`https` (else the egress refusal `scheme`), and refuses to send with less than 10 s of the token
+left (the attempt is `not_sent`); otherwise the request's deadline is the earlier of the send
+deadline and the token's expiry. A 401 drops the token from the cache; for a cached token it is
+`token_rejected` (retried with a new token), for a token requested for this send it is the
+receiver's own answer (permanent).
 
 ## The body
 
@@ -158,5 +236,11 @@ The golden bodies are `server/internal/notify/webhook/testdata/firing.json` and 
 - A stored URL that fails the checks at send time, or a missing secret, is class `internal`
   (`send failed: internal error during send`).
 - For transport failures, see the [classification table](alert-delivery.md#classification-and-retries).
-- mTLS client certificates, OAuth2 client credentials and a proxy are
-  [#602](https://github.com/digitalis-io/pulsus-dash/issues/602).
+- A missing client certificate or key, or a pair that no longer parses, is class `internal`.
+- A failed OAuth2 token request is class `oauth2_token` with the reasons above
+  ([classification](alert-delivery.md#classification-and-retries)); it never writes an attempt
+  row.
+- Client certificates and OAuth2 are saved only while `webhook_auth_v1` is active
+  (`contact.webhook.rollout_pending`, [contact points](contact-points.md#webhook-client-certificates-and-oauth2)).
+- A proxy with destination pinning is #602 part B
+  ([#750](https://github.com/digitalis-io/pulsus-dash/issues/750)).

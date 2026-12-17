@@ -3786,21 +3786,36 @@ components:
       type: object
       additionalProperties: false
       required: [kind]
+      description: 'The request''s authentication. oauth2 (#602, ALR-055): OAuth2 client credentials (RFC 6749 §4.4); the access token is requested from tokenUrl and sent as a bearer token.'
       properties:
-        kind: { type: string, x-go-type: string, enum: [none, basic, bearer] }
+        kind: { type: string, x-go-type: string, enum: [none, basic, bearer, oauth2] }
         username: { type: string }
         password: { $ref: '#/components/schemas/SecretStatus' }
         token: { $ref: '#/components/schemas/SecretStatus' }
+        tokenUrl: { type: string, maxLength: 2048, description: 'oauth2: the token endpoint, https, no fragment' }
+        clientId: { type: string, minLength: 1, maxLength: 256 }
+        clientSecret: { $ref: '#/components/schemas/SecretStatus' }
+        scopes: { type: array, maxItems: 20, uniqueItems: true, items: { type: string, pattern: '^[\x21\x23-\x5B\x5D-\x7E]{1,256}$' } }
+        audience: { type: string, maxLength: 2048 }
+        clientAuth: { type: string, x-go-type: string, enum: [basic, body], default: basic, description: 'How the client authenticates to the token endpoint: HTTP Basic or the form body' }
+        binding: { type: string, readOnly: true, description: 'The token endpoint and CAs the client secret was set for (written by the server); a token URL or CA change needs the secret again (contact.secret.rebind_required)' }
     WebhookAuthWrite:
       type: object
       additionalProperties: false
       required: [kind]
-      description: password only with basic, token only with bearer (else secret.inactive).
+      description: password only with basic, token only with bearer, clientSecret only with oauth2; username is unused with oauth2 (else secret.inactive). oauth2 requires tokenUrl, clientId and clientSecret, and an https url (contact.url.https_required); it is saved only while webhook_auth_v1 is active (contact.webhook.rollout_pending).
       properties:
-        kind: { type: string, x-go-type: string, enum: [none, basic, bearer] }
+        kind: { type: string, x-go-type: string, enum: [none, basic, bearer, oauth2] }
         username: { type: string }
         password: { $ref: '#/components/schemas/SecretInput' }
         token: { $ref: '#/components/schemas/SecretInput' }
+        tokenUrl: { type: string, maxLength: 2048 }
+        clientId: { type: string, minLength: 1, maxLength: 256 }
+        clientSecret: { $ref: '#/components/schemas/SecretInput' }
+        scopes: { type: array, maxItems: 20, uniqueItems: true, items: { type: string, pattern: '^[\x21\x23-\x5B\x5D-\x7E]{1,256}$' } }
+        audience: { type: string, maxLength: 2048 }
+        clientAuth: { type: string, x-go-type: string, enum: [basic, body], default: basic }
+        binding: { type: string, readOnly: true, description: Written by the server; a client's value is ignored }
     WebhookSigning:
       type: object
       additionalProperties: false
@@ -3828,9 +3843,23 @@ components:
     WebhookTLS:
       type: object
       additionalProperties: false
+      description: 'Extra trusted CAs and the server name; for a webhook also a client certificate and its key (#602), both or neither (email never has them).'
       properties:
         caCertPem: { type: string, maxLength: 65536 }
         serverName: { type: string, maxLength: 253 }
+        clientCert: { $ref: '#/components/schemas/SecretStatus' }
+        clientKey: { $ref: '#/components/schemas/SecretStatus' }
+        clientCertNotAfter: { type: string, format: date-time, readOnly: true, description: The client certificate's expiry, from the certificate as written }
+    WebhookTLSWrite:
+      type: object
+      additionalProperties: false
+      description: 'A webhook''s TLS settings as written (#602): clientCert is PEM certificates (at most 16 KiB, the leaf unexpired, extended key usage none, clientAuth or any), clientKey one unencrypted PEM key (RSA of 2048 bits or more, ECDSA P-256, P-384 or P-521, or Ed25519) of that certificate. Both or neither; a written one needs the other written too (contact.secret.pair_required). Saved only while webhook_auth_v1 is active (contact.webhook.rollout_pending).'
+      properties:
+        caCertPem: { type: string, maxLength: 65536 }
+        serverName: { type: string, maxLength: 253 }
+        clientCert: { $ref: '#/components/schemas/SecretInput' }
+        clientKey: { $ref: '#/components/schemas/SecretInput' }
+        clientCertNotAfter: { type: string, format: date-time, readOnly: true, description: Written by the server; a client's value is ignored }
     WebhookSettings:
       type: object
       additionalProperties: false
@@ -3843,6 +3872,7 @@ components:
         auth: { $ref: '#/components/schemas/WebhookAuth' }
         signing: { oneOf: [ { $ref: '#/components/schemas/WebhookSigning' }, { type: 'null' } ] }
         tls: { oneOf: [ { $ref: '#/components/schemas/WebhookTLS' }, { type: 'null' } ] }
+        urlScheme: { type: string, readOnly: true, description: 'oauth2 only (#602): the url''s scheme as written; it must be https' }
     WebhookSettingsWrite:
       type: object
       additionalProperties: false
@@ -3854,7 +3884,8 @@ components:
         headers: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/WebhookHeaderWrite' } }
         auth: { $ref: '#/components/schemas/WebhookAuthWrite' }
         signing: { oneOf: [ { $ref: '#/components/schemas/WebhookSigningWrite' }, { type: 'null' } ] }
-        tls: { oneOf: [ { $ref: '#/components/schemas/WebhookTLS' }, { type: 'null' } ] }
+        tls: { oneOf: [ { $ref: '#/components/schemas/WebhookTLSWrite' }, { type: 'null' } ] }
+        urlScheme: { type: string, readOnly: true, description: Written by the server; a client's value is ignored }
     WebhookSettingsCreate:
       type: object
       additionalProperties: false
@@ -3867,7 +3898,8 @@ components:
         headers: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/WebhookHeaderWrite' } }
         auth: { $ref: '#/components/schemas/WebhookAuthWrite' }
         signing: { oneOf: [ { $ref: '#/components/schemas/WebhookSigningCreate' }, { type: 'null' } ] }
-        tls: { oneOf: [ { $ref: '#/components/schemas/WebhookTLS' }, { type: 'null' } ] }
+        tls: { oneOf: [ { $ref: '#/components/schemas/WebhookTLSWrite' }, { type: 'null' } ] }
+        urlScheme: { type: string, readOnly: true, description: Written by the server; a client's value is ignored }
     WebhookIntegrationWrite:
       type: object
       additionalProperties: false
@@ -4555,7 +4587,7 @@ components:
         status: { type: integer, minimum: 100, maximum: 599, description: 'The HTTP status; for email, the SMTP reply code (#574)' }
         contentKind: { type: string, x-go-type: string, enum: [json, text, html, xml, other, none] }
         responseLength: { type: integer, format: int64, minimum: 0 }
-        class: { type: string, x-go-type: string, enum: [http_status, smtp_reply, body_too_large, canceled, timeout, dns, connect_refused, connection_reset, tls, internal, not_sent, unknown] }
+        class: { type: string, x-go-type: string, enum: [http_status, smtp_reply, oauth2_token, body_too_large, canceled, timeout, dns, connect_refused, connection_reset, tls, internal, not_sent, unknown], description: 'oauth2_token (#602): the OAuth2 token request failed; nothing was sent to the receiver' }
         reason: { type: string, x-go-type: string, enum: [contact_point_deleted, integration_removed, integration_disabled, kind_unsupported, settings_invalid, secret_unusable, redaction_failed, outcome_unknown, expired, internal] }
     AlertingStatus:
       type: object
@@ -4663,7 +4695,7 @@ components:
         instance: { type: string, format: uuid }
         name: { type: string }
         roles: { type: array, items: { type: string } }
-        capabilities: { type: array, items: { type: string }, description: 'The features the member''s binary obeys (#633): rate_limits_v1; [] for an older release' }
+        capabilities: { type: array, items: { type: string }, description: 'The features the member''s binary obeys (#633): rate_limits_v1, webhook_auth_v1 (#602); [] for an older release' }
         version: { type: string }
         startedAt: { $ref: '#/components/schemas/EpochMs' }
         heartbeatAt: { $ref: '#/components/schemas/EpochMs' }

@@ -543,7 +543,9 @@ The delivery engine and the dispatcher register these while delivery is enabled.
 
 | Metric | Type and labels | Meaning |
 |---|---|---|
-| `dash_alerting_delivery_attempts_total` | counter; `integration`, `outcome` (`delivered`, `retrying`, `rate_limited`, `failed`, `unknown`, `expired`, `test`) | every attempt and decision; `unknown` has an empty `integration` |
+| `dash_alerting_delivery_attempts_total` | counter; `integration`, `outcome` (`delivered`, `retrying`, `rate_limited`, `failed`, `unknown`, `expired`, `test`, `not_sent`) | every attempt and decision; `unknown` has an empty `integration`; `not_sent` is an attempt refused before the wire because the webhook's OAuth2 token was about to expire (#602) |
+| `dash_alerting_oauth2_token_requests_total` | counter; `outcome` (`ok`, `token_expired`, `refused`, `failed`) | webhook OAuth2 token requests (#602); `refused` is an egress refusal of the token URL |
+| `dash_alerting_oauth2_token_cache_hits_total` | counter | webhook sends that reused a cached access token |
 | `dash_alerting_delivery_duration_seconds` | histogram, 0.05 s to 30 s; `integration` | send latency |
 | `dash_alerting_delivery_in_flight` | gauge | sends in flight in this process |
 | `dash_alerting_delivery_claims_expired_total` | counter; `marked` (`true`, `false`) | claims taken over after they expired; `true` means a send had started (outcome unknown) |
@@ -663,10 +665,15 @@ SELECT * FROM alerting_org_ids();
 BEGIN;
 SELECT set_config('pulsus.org_id', '<org uuid>', true),
        set_config('pulsus.floor.eval_health', '-infinity', true),
-       set_config('pulsus.floor.alert_history', '-infinity', true);
+       set_config('pulsus.floor.alert_history', '-infinity', true),
+       set_config('pulsus.caps', 'webhook_auth_v1', true);
 -- … the queries …
 COMMIT;
 ```
+
+`pulsus.caps` (#602) lets the transaction lock and change the delivery jobs of webhooks with
+client certificates or OAuth2 (`needs_webhook_auth`); without it they can be read but are skipped
+by `FOR UPDATE`, `UPDATE` and `DELETE`, as for a replica of an earlier release.
 
 `job_leases` and `members` have no organisation and need none of this.
 
@@ -1039,6 +1046,62 @@ SELECT d.integration_uid, d.cause, d.state, d.members, d.due_at, d.host, j.statu
 FROM notify_digests d LEFT JOIN delivery_jobs j ON j.org_id = d.org_id AND j.id = d.job_id ORDER BY d.due_at;
 SELECT bucket, cardinality(sent_at), updated_at FROM notify_rate_buckets ORDER BY bucket;
 ```
+
+### Webhook client certificates and OAuth2
+
+Webhooks may present a TLS client certificate and obtain OAuth2 access tokens (#602,
+[webhook](../server/webhook.md#client-certificates)). Tokens are requested by each replica's
+delivery worker through the egress policy (the token URL must be reachable and allowed like a
+receiver: add an `egress.allow_hosts` entry or an exception for an internal identity provider),
+kept in memory per replica (at most 1,024) and never stored.
+
+**Activation.** Such settings are saved only while the capability `webhook_auth_v1` is active,
+on the rate limits' rule: every live replica advertises it (`capabilities` in the status) and the
+last replica without it was seen more than 115 s ago. The leader activates it at the start of a
+pass (`alerting_capability_state` with `capability` `webhook_auth_v1`). Until then, and at once
+when a replica of an earlier release heartbeats, a save answers `contact.webhook.rollout_pending`.
+
+```sh
+curl -s http://<replica>:8080/api/dash/v1/alerting/status | jq '[.members[] | {name, version, capabilities}]'
+psql "$PULSUS_APP_URL" -c "SELECT cap, state, since, last_noncapable_at FROM capability_activation"
+```
+
+**Runbook: token requests failing.** `alerting_delivery_token_failed` logs each failed token
+request with `class` `oauth2_token`, the endpoint's `code` and the `reason`; the job keeps
+`token_attempts`, `token_status`, `token_class` and `token_reason`, and there is no attempt row.
+`invalid_client` and the other RFC 6749 errors are the provider refusing the credentials (the
+contact point's owners must fix them); `token_dns`, `token_connect_refused`, `token_timeout` and
+`token_unreachable` are the network or the egress policy (check `dash_egress_denied_total` and
+`dash_alerting_oauth2_token_requests_total{outcome="refused"}`); `token_tls` is an untrusted
+certificate (add the CA to the webhook's `tls.caCertPem`). Retryable failures are retried under
+their own budget (the contact point's attempts), and without it while an earlier send's outcome is
+unknown, never past `job_lifetime`.
+
+```sql
+SELECT status, token_attempts, token_status, token_class, token_reason, not_sent_attempts, receiver_unknown, last_error
+FROM delivery_jobs WHERE token_class IS NOT NULL OR not_sent_attempts > 0 ORDER BY created_at DESC LIMIT 20;
+```
+
+**Runbook: `not_sent` attempts.** An attempt whose token had less than 10 s left when it would
+have been written is closed `not_sent` (`alerting_delivery_not_sent`) and retried with a new token;
+it never uses up an attempt. A steady rate means tokens live too short for the send path (under
+about a minute), or a stalled database between the token and the send.
+
+**Client certificates** are checked when saved; an expired one later fails the handshake (class
+`tls`). Each send makes a full TLS handshake (no connection reuse), so expect one handshake per
+attempt to such receivers.
+
+**Rollback.** A replica of an earlier release never claims, locks, updates or fails the delivery
+jobs of these webhooks: row-level security on `needs_webhook_auth` and `pulsus.caps` skips them in
+its claim and its writes, without an error. It can still enqueue them (verified by
+`TestRollbackHeartbeatEnqueue`): an earlier release's leader keeps ingesting and consuming events,
+and its heartbeat schedule for a heartbeat contact point using OAuth2 or a client certificate is
+inserted (flagged by the insert trigger) and committed with the rest of its ingest. Such jobs, and
+every other job of these webhooks, wait for an upgraded worker or expire after `job_lifetime`
+(a heartbeat job after its own short lifetime, so the heartbeat receiver alarms if no upgraded
+worker runs). New saves of such settings are refused while an earlier release's replica is live.
+Upgrade again, or remove the client certificates and OAuth2 from the affected contact points
+before rolling back for longer than `job_lifetime`.
 
 ### Egress denied
 
@@ -1512,6 +1575,25 @@ stays open:
 SELECT pid, state, xact_start, left(query, 120) AS query FROM pg_stat_activity
 WHERE datname = current_database() AND xact_start < now() - interval '10 seconds' ORDER BY xact_start;
 ```
+
+## Upgrading to schema 40
+
+Migration 40 (#602) adds constant-default and nullable columns to `delivery_jobs`
+(`needs_webhook_auth`, `token_attempts`, `token_status`, `token_class`, `token_reason`,
+`not_sent_attempts`, `receiver_unknown`), replaces its row-level security policy, adds the insert
+trigger `delivery_jobs_flag_auth`, the table `capability_activation` (seeded `webhook_auth_v1`
+`pending`) and the members trigger `members_noncapable_cap`, under a 5 s lock timeout; nothing is
+rewritten. Run `pulsus-dash migrate` with the new binary, then roll the replicas.
+
+- A schema-39 replica serves normally: it never declares `pulsus.caps`, so it never claims,
+  locks, updates or fails a job of a webhook with client certificates or OAuth2 (it may read
+  one); its own enqueues of them, a heartbeat schedule's `INSERT … RETURNING` inside its ingest
+  included, succeed and are flagged, and its heartbeat keeps `webhook_auth_v1` from activating
+  ([rollback](#webhook-client-certificates-and-oauth2)).
+- Client certificates and OAuth2 can be saved once every replica runs schema 40 and 115 s have
+  passed (`contact.webhook.rollout_pending` until then;
+  [webhook client certificates and OAuth2](#webhook-client-certificates-and-oauth2)).
+- Ordinary webhooks, Slack, email and push are unchanged.
 
 ## Upgrading to schema 39
 

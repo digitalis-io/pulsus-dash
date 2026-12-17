@@ -1,8 +1,12 @@
 package notify
 
 import (
+	"context"
+	"crypto/x509"
 	"errors"
+	"net"
 	"net/http"
+	"syscall"
 	"testing"
 	"time"
 
@@ -169,5 +173,47 @@ func TestClassifySMTP(t *testing.T) {
 		if o.Kind != tc.kind || o.Class != secrets.ClassSMTPReply || o.Status != tc.status || o.Error != tc.text || o.RetryAfter != 0 || o.Refusal != "" {
 			t.Errorf("%v: %+v, want kind %d smtp_reply %d %q", tc.err, o, tc.kind, tc.status, tc.text)
 		}
+	}
+}
+
+// TestClassifyOAuth2 (#602, T16-014): a failed token request is rate limited on 429 (the token
+// endpoint's Retry-After), retryable on 408, 425, 5xx, token_expired and every unreachable reason
+// but token_tls, and permanent otherwise; a cached token the receiver rejected is retryable.
+func TestClassifyOAuth2(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		kind Kind
+		ra   time.Duration
+	}{
+		{"429", &secrets.TokenEndpoint{Code: 429, RetryAfter: 2 * time.Second, Reason: "other"}, KindRateLimited, 2 * time.Second},
+		{"408", &secrets.TokenEndpoint{Code: 408, Reason: "other"}, KindRetryable, 0},
+		{"425", &secrets.TokenEndpoint{Code: 425, Reason: "other"}, KindRetryable, 0},
+		{"503", &secrets.TokenEndpoint{Code: 503, Reason: "other"}, KindRetryable, 0},
+		{"token_expired", &secrets.TokenEndpoint{Code: 200, Reason: "token_expired"}, KindRetryable, 0},
+		{"timeout", &secrets.TokenEndpoint{Cause: context.DeadlineExceeded}, KindRetryable, 0},
+		{"dns", &secrets.TokenEndpoint{Cause: &net.DNSError{Err: "no such host", IsNotFound: true}}, KindRetryable, 0},
+		{"refused", &secrets.TokenEndpoint{Cause: syscall.ECONNREFUSED}, KindRetryable, 0},
+		{"reset", &secrets.TokenEndpoint{Cause: syscall.ECONNRESET}, KindRetryable, 0},
+		{"unreachable", &secrets.TokenEndpoint{Cause: errors.New("x")}, KindRetryable, 0},
+		{"token_tls", &secrets.TokenEndpoint{Cause: x509.UnknownAuthorityError{}}, KindPermanent, 0},
+		{"invalid 2xx", &secrets.TokenEndpoint{Code: 200, Reason: "token_response_invalid"}, KindPermanent, 0},
+		{"3xx", &secrets.TokenEndpoint{Code: 302, Reason: "other"}, KindPermanent, 0},
+		{"401", &secrets.TokenEndpoint{Code: 401, Reason: "invalid_client"}, KindPermanent, 0},
+		{"400", &secrets.TokenEndpoint{Code: 400, Reason: "invalid_scope"}, KindPermanent, 0},
+		{"token_rejected", &secrets.HTTPStatus{Code: 401, Reason: "token_rejected"}, KindRetryable, 0},
+		{"plain 401", &secrets.HTTPStatus{Code: 401}, KindPermanent, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			o := Classify(secrets.UseAll(nil, func([][]byte) error { return tc.err }), false)
+			if o.Kind != tc.kind || o.RetryAfter != tc.ra {
+				t.Errorf("kind %v retry-after %v (class %q), want %v %v", o.Kind, o.RetryAfter, o.Class, tc.kind, tc.ra)
+			}
+			var te *secrets.TokenEndpoint
+			if errors.As(tc.err, &te) && o.Class != secrets.ClassOAuth2Token {
+				t.Errorf("class %q, want oauth2_token", o.Class)
+			}
+		})
 	}
 }

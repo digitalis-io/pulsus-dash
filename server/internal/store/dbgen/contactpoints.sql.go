@@ -191,7 +191,9 @@ func (q *Queries) DeliveryTestAttempt(ctx context.Context, arg DeliveryTestAttem
 }
 
 const deliveryTestJob = `-- name: DeliveryTestJob :one
-SELECT status, (done_at IS NOT NULL)::boolean AS done, last_error FROM delivery_jobs WHERE org_id = $1 AND id = $2
+SELECT status, (done_at IS NOT NULL)::boolean AS done, last_error, coalesce(token_class, '')::text AS token_class,
+  coalesce(token_reason, '')::text AS token_reason
+FROM delivery_jobs WHERE org_id = $1 AND id = $2
 `
 
 type DeliveryTestJobParams struct {
@@ -200,16 +202,48 @@ type DeliveryTestJobParams struct {
 }
 
 type DeliveryTestJobRow struct {
-	Status    string
-	Done      bool
-	LastError pgtype.Text
+	Status      string
+	Done        bool
+	LastError   pgtype.Text
+	TokenClass  string
+	TokenReason string
 }
 
 func (q *Queries) DeliveryTestJob(ctx context.Context, arg DeliveryTestJobParams) (DeliveryTestJobRow, error) {
 	row := q.db.QueryRow(ctx, deliveryTestJob, arg.OrgID, arg.ID)
 	var i DeliveryTestJobRow
-	err := row.Scan(&i.Status, &i.Done, &i.LastError)
+	err := row.Scan(
+		&i.Status,
+		&i.Done,
+		&i.LastError,
+		&i.TokenClass,
+		&i.TokenReason,
+	)
 	return i, err
+}
+
+const hideAuthJobs = `-- name: HideAuthJobs :execrows
+UPDATE delivery_jobs SET needs_webhook_auth = true
+WHERE org_id = $1 AND contact_point_id = $2 AND integration_uid = ANY($3::text[])
+  AND done_at IS NULL AND NOT needs_webhook_auth
+`
+
+type HideAuthJobsParams struct {
+	OrgID          pgtype.UUID
+	ContactPointID pgtype.UUID
+	Uids           []string
+}
+
+// HideAuthJobs flags the pending jobs of the contact point's integrations as needing
+// webhook_auth_v1 (#602 §4): from then on a session without the capability cannot see them. The
+// save runs it after its FOR UPDATE on the contact point, so an enqueue that committed first is
+// flagged here and one still waiting in its insert trigger reads the saved settings.
+func (q *Queries) HideAuthJobs(ctx context.Context, arg HideAuthJobsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, hideAuthJobs, arg.OrgID, arg.ContactPointID, arg.Uids)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const listContactPoints = `-- name: ListContactPoints :many

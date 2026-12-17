@@ -7,6 +7,7 @@ package notify
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sort"
 	"strings"
 	"sync"
@@ -89,6 +90,22 @@ type SecretBinder interface {
 	SecretsBound(settings json.RawMessage) bool
 }
 
+// TokenSource is implemented by a notifier whose sends need a credential obtained first (#602:
+// the webhook's OAuth2 client credentials, ADR-0085). TokenKeys are the secret keys the token step
+// opens (nil: no token step for these settings); the worker opens them as separate values from the
+// send's and calls AcquireToken inside their own UseAll, before the send mark. AcquireToken's
+// result is handed to Send as DeliveryCtx.Token. A failure is a credential request's: it has no
+// mark and no attempt row.
+type TokenSource interface {
+	TokenKeys(settings json.RawMessage) []string
+	AcquireToken(ctx context.Context, dc *DeliveryCtx) (tok any, err error)
+}
+
+// ErrNotSent is what Send returns when it refused to send (#602: the access token had less than
+// the wire margin left): nothing was written to the wire. The worker records the attempt
+// not_sent, outside max_attempts (ADR-0085 §4).
+var ErrNotSent = errors.New("notify: not sent")
+
 // ShapeChecker is implemented by a notifier whose settings have a fixed structure: CheckShape
 // reports, before any slot is discovered or walked, every member outside it (unknown or
 // case-variant names, wrong types, nulls where none is allowed, missing required members, arrays
@@ -148,10 +165,12 @@ type DeliveryCtx struct {
 	Settings    json.RawMessage
 	Body        []byte
 	Secrets     map[string][]byte
-	Egress      *egress.Client
-	PublicURL   string
-	Version     string
-	Now         func() time.Time
+	// Token is a TokenSource's credential for this send (#602), set by the worker; Send only.
+	Token     any
+	Egress    *egress.Client
+	PublicURL string
+	Version   string
+	Now       func() time.Time
 }
 
 // PushComposer is implemented by a notifier whose body carries the push output (#662): the
