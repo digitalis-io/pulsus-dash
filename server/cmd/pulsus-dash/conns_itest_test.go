@@ -150,14 +150,23 @@ func (cp *connPeaks) sample(ctx context.Context, conn *pgx.Conn) {
 	for rows.Next() {
 		var name string
 		var n int
-		if err := rows.Scan(&name, &n); err != nil {
+		if err = rows.Scan(&name, &n); err != nil {
 			break
 		}
 		now[name] = n
 	}
 	rows.Close()
+	if err == nil {
+		err = rows.Err()
+	}
 	cp.mu.Lock()
 	defer cp.mu.Unlock()
+	if err != nil {
+		if ctx.Err() == nil && cp.err == nil {
+			cp.err = err
+		}
+		return
+	}
 	total := 0
 	for name, n := range now {
 		total += n
