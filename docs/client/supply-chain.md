@@ -238,16 +238,31 @@ npm install --ignore-scripts --before=<date 7 days ago> --save-dev @types/common
 | Package | Version | Licence | Published | Note |
 |---|---|---|---|---|
 | `commonmark` | 0.31.2 | BSD-2-Clause | 2024-09-19 | the parser; its tree is walked, never rendered to a string |
-| `entities` (under `commonmark`) | 3.0.1 | BSD-2-Clause | — | entity decoding for commonmark |
 | `mdurl` | 1.0.1 | MIT | — | URL normalisation for commonmark |
 | `minimist` | 1.2.8 | MIT | — | commonmark's CLI only; never in a browser chunk |
 | `parse5` | 8.1.1 | MIT | 2026-11-07 | moved from `devDependencies` (the origins check uses it too) |
-| `entities` | 9.0.0 | BSD-2-Clause | — | entity decoding for parse5 |
+| `entities` | 9.0.0 | BSD-2-Clause | — | entity decoding for parse5, and for commonmark through the override (below) |
 | `parse5-sax-parser` | 8.0.1 | MIT | 2026-11-07 | only its `ParserFeedbackSimulator`, through an alias |
 | `@types/commonmark` (dev) | 0.27.10 | MIT | 2025-06-28 | types |
 
-None has an install script. The closure grows from 52 to 58 names; `entities` is one name in two
-versions (3.0.1 nested under `commonmark`, 9.0.0 at the top level) until `commonmark` updates.
+None has an install script. The closure grows from 52 to 58 names.
+
+**The `entities` override (#752).** `commonmark` 0.31.2 asks for `entities ~3.0.1`, whose HTML
+decode table is about 80 KB of source (17.6 KB brotli), beside the `entities` 9.0.0 that `parse5`
+ships. `client/package.json` scopes an override to commonmark:
+
+```json
+"overrides": { "commonmark": { "entities": "9.0.0" } }
+```
+
+`npm ls entities` prints `entities@9.0.0 overridden` under `commonmark` and `deduped` under
+`parse5`. `commonmark` imports only `decodeHTMLStrict`, which 9.0.0 exports with the same meaning
+(an entity must end in a semicolon); the Markdown unit tests and the XSS corpus run through it.
+The http build's `totalExceptEngine` fell by about 37 KB. `duplicate-package` in
+`check-bundle-modules.ts` fails if a second copy of any package reaches a chunk again
+([code splitting](code-splitting.md#one-copy-of-each-package)). On a `commonmark` update, drop the
+override if its `entities` range admits 9.x, else confirm the imports are still
+`decodeHTMLStrict` only.
 
 **The alias.** `SAXParser`, the package entry of `parse5-sax-parser`, extends `Transform` from
 `node:stream`, which browsers lack. `vite.config.ts` `resolve.alias` maps

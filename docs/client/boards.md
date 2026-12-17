@@ -22,6 +22,7 @@ widget never reaches anything on this page.
 | `src/boards/boardHealth.ts` | `BoardHealthContext`, `useBoardHealthStore`, `useReportHealth` (the health status line, [below](#panel-chrome-and-the-health-status-line-282-part-2a)) |
 | `src/boards/exploreLink.ts` | `exploreHref` |
 | `src/boards/useQueryLanguage.ts` | one `LANGUAGES[id]()` per language per page load; `null` loads none; `preloadQueryLanguage` starts it before any panel mounts (#649) |
+| `src/boards/boardLanguages.ts` | the languages of a board's data panels, once each, which the board's read starts (#752) |
 | `src/pages/board/PanelFrame.tsx`, `PanelNotices.tsx`, `PanelEditor.tsx` | the panel chrome (a widget's `WidgetFrame`, else `DataPanelFrame`), the completeness badge, the editor |
 | `src/pages/board/PanelQueryField.tsx`, `PanelLogqlField.tsx`, `useQueryFieldRun.ts` | the editor's Query field per language and their shared run rules |
 
@@ -216,9 +217,13 @@ the chart engine. None of them waits for another any more:
    loaders call it too, because a navigation inside the tenant (Boards → a board) does not run
    the tenant loader again. On a chart route (`/t/:tenant/board/:uid`
    or `/t/:tenant/explore/metrics`, `isChartPath`) it starts, once per page:
-   - `preloadQueryLanguage('promql')` at once: the language chunk loads beside the session and the
-     board fetch, and the panels' first render already has it (`useQueryLanguage` returns a settled
-     language on the first render);
+   - on Explore › Metrics only, `preloadQueryLanguage('promql')` at once: the language chunk loads
+     beside the session, and the page's first render already has it (`useQueryLanguage` returns a
+     settled language on the first render). A board starts its languages as its read answers
+     instead (#752): `BoardPage`'s board query calls `preloadQueryLanguage` for each language of
+     `boardLanguages(spec)` (its data panels' queries, expressions skipped) before the panels
+     mount, so a board of widgets only loads no language chunk
+     ([code splitting](code-splitting.md));
    - `startChartEngine()` (`engine/index.ts`) after the first paint (a frame callback, then a
      task): the engine module, the wasm, the render worker and the pool workers. The wasm is
      fetched at `priority: 'low'` (`wasm/integrity.ts`), so it does not hold back the board, the
