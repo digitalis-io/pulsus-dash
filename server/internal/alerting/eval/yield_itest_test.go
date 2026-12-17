@@ -528,9 +528,15 @@ func mixedVersionHandoff(t *testing.T, c storetest.Cluster, live bool) {
 		}
 		return out
 	}
-	oDone := make(chan struct{})
+	// oGo starts O's loop.
+	oGo, oDone := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(oDone)
+		select {
+		case <-ctx.Done():
+			return
+		case <-oGo:
+		}
 		tk := time.NewTicker(20 * time.Millisecond)
 		defer tk.Stop()
 		for {
@@ -579,6 +585,9 @@ func mixedVersionHandoff(t *testing.T, c storetest.Cluster, live bool) {
 			time.Sleep(5 * time.Millisecond)
 		}
 	}
+	// O's loop runs before A starts, as on a loaded host where A's start outlasts O's 20 ms tick.
+	close(oGo)
+	waitFor(t, 5*time.Second, "O's first attempt", func() bool { return len(oAfter(time.Time{})) > 0 })
 	a := e.start(t, nodeOpts{yield: yieldTimings(rtA), leaseStore: counted(storeA)})
 	waitFor(t, 10*time.Second, "A leads", a.leading)
 	b := e.start(t, nodeOpts{yield: yieldTimings(newSwitchRT()), leaseStore: counted(storeB)})
