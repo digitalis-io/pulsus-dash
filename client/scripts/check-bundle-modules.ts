@@ -7,7 +7,10 @@
  * module in the static closure of `index.html` or the board route, and the Markdown entry its own
  * dynamic chunk; a closure it cannot follow is a finding. Then the geo rule (plan #234 Part 3 §4.8):
  * nothing geo in the initial closure, only the targets and the Inspector's model in the board route,
- * and the geomap host and scene as dynamic entries.
+ * and the geomap host and scene as dynamic entries. Then (#752) no on-demand module (the log stream,
+ * the query editor, the panel and widget editors, alert editing) in the static closure of
+ * `index.html` or the board route, no StubApi in a production build, and one directory per npm
+ * package.
  *
  * Usage: node scripts/check-bundle-modules.ts [--cache <dir>] <outDir>…
  * Exit: 0 no findings, 1 findings, 2 a graph or manifest is missing or unreadable (the build was not
@@ -16,37 +19,51 @@
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  duplicatePackages,
   forbiddenModules,
   geoInRoute,
   markdownInRoute,
+  onDemandInRoute,
   parseGraph,
   parseManifest,
+  stubInProduction,
+  type DuplicatePackageFinding,
   type GeoFinding,
   type MarkdownFinding,
   type ModuleFinding,
+  type OnDemandFinding,
+  type StubFinding,
 } from './lib/bundleModules.ts';
 import { InputError, readJson, runCli } from './lib/report.ts';
 
 const CLIENT_ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const DEFAULT_CACHE = join(CLIENT_ROOT, 'node_modules', '.cache', 'dash-build');
 
-export function checkBundleModules(
-  cache: string,
-  outDirs: readonly string[],
-): (ModuleFinding | MarkdownFinding | GeoFinding)[] {
+type BundleFinding =
+  | ModuleFinding
+  | MarkdownFinding
+  | GeoFinding
+  | OnDemandFinding
+  | StubFinding
+  | DuplicatePackageFinding;
+
+export function checkBundleModules(cache: string, outDirs: readonly string[]): BundleFinding[] {
   if (outDirs.length === 0) throw new InputError('name at least one output directory');
-  const out: (ModuleFinding | MarkdownFinding | GeoFinding)[] = [];
+  const out: BundleFinding[] = [];
   for (const dir of outDirs) {
     const name = basename(dir);
     const file = join(cache, name, 'modules.json');
     const graph = parseGraph(readJson(file));
     if (graph === null) throw new InputError(`${file} is not a {chunk: moduleIds} graph`);
     out.push(...forbiddenModules(graph, `${name}/modules.json`));
+    out.push(...duplicatePackages(graph, `${name}/modules.json`));
     const manifestFile = join(dir, '.vite', 'manifest.json');
     const manifest = parseManifest(readJson(manifestFile));
     if (manifest === null) throw new InputError(`${manifestFile} is not a Vite manifest`);
     out.push(...markdownInRoute(manifest, graph, `${name}/.vite/manifest.json`));
     out.push(...geoInRoute(manifest, graph, `${name}/.vite/manifest.json`));
+    out.push(...onDemandInRoute(manifest, graph, `${name}/.vite/manifest.json`));
+    out.push(...stubInProduction(manifest, graph, `${name}/modules.json`));
   }
   return out;
 }

@@ -1,7 +1,7 @@
 /**
  * unit:bundle-modules (workers; plan #198 Part 2a §3.6, review r1): `dash-module-ids` records the
  * chunks of the separately built worker bundles too, so `check-bundle-modules.ts` sees a forbidden
- * module that only a worker holds.
+ * module that only a worker holds; a module that renders no code is in no chunk's list (#752).
  */
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -45,6 +45,12 @@ describe('unit:bundle-modules (workers)', () => {
     const [workerChunk] = workerChunks;
     // The worker file named in the graph is the one written to the output directory.
     expect(existsSync(join(scratch, 'worker-probe', workerChunk ?? ''))).toBe(true);
+    // A module that renders no code is in no chunk's list (#752).
+    expect(
+      Object.values(graph)
+        .flat()
+        .some((id) => id.endsWith('/worker-probe/unused.ts')),
+    ).toBe(false);
     const findings = forbiddenModules(graph);
     expect(findings.length).toBeGreaterThanOrEqual(1);
     expect(findings.every((f) => f.chunk === workerChunk)).toBe(true);

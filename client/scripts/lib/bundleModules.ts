@@ -361,13 +361,17 @@ export function geoInRoute(
 
 /**
  * #752: the code a board route loads only on demand: the log stream (a LogQL stream panel), the
- * query editor (`src/editor/` but the language registry and types the route imports), the panel
- * and widget editors, and alert editing (the panel's alert window and its dialogs, and the alert
- * pages' modules). None may be in the static closure of `index.html` or the board route.
+ * query editor (`src/editor/` but the language registry and types the route imports, and the
+ * languages' scanners, which data code reads too: `src/data/logCount.ts`), the panel and widget
+ * editors, and alert editing (the panel's alert window and its dialogs, and the alert pages'
+ * modules). None may be in the static closure of `index.html` or the board route.
  */
 export const ON_DEMAND_MODULES: readonly { readonly area: string; readonly re: RegExp }[] = [
   { area: 'log stream', re: /\/src\/logs\/LogStream\.tsx$/ },
-  { area: 'query editor', re: /\/src\/editor\/(?!lang\/(?:index|types)\.ts$)/ },
+  {
+    area: 'query editor',
+    re: /\/src\/editor\/(?!lang\/(?:index|types)\.ts$|lang\/[^/]+\/(?:lexer|grammar)\.ts$)/,
+  },
   { area: 'panel editor', re: /\/src\/pages\/board\/(?:PanelEditor|WidgetEditor)\.tsx$/ },
   {
     area: 'alert editing',
@@ -378,10 +382,7 @@ export const ON_DEMAND_MODULES: readonly { readonly area: string; readonly re: R
 export const ON_DEMAND_ROOTS = ['index.html', 'src/pages/board/BoardPage.tsx'] as const;
 
 export type OnDemandRule =
-  | 'on-demand-in-route'
-  | 'missing-route-root'
-  | 'bad-manifest-import'
-  | 'unmapped-chunk';
+  'on-demand-in-route' | 'missing-route-root' | 'bad-manifest-import' | 'unmapped-chunk';
 
 export interface OnDemandFinding extends Finding {
   rule: OnDemandRule;
@@ -394,11 +395,70 @@ export interface OnDemandFinding extends Finding {
  * static closure of `ON_DEMAND_ROOTS`. Each finding once, in root then walk order.
  */
 export function onDemandInRoute(
-  _manifest: Manifest,
-  _chunks: Readonly<Record<string, readonly string[]>>,
-  _file = 'manifest.json',
+  manifest: Manifest,
+  chunks: Readonly<Record<string, readonly string[]>>,
+  file = 'manifest.json',
 ): OnDemandFinding[] {
-  return [];
+  const out: OnDemandFinding[] = [];
+  const seen = new Set<string>();
+  const once = (key: string, f: OnDemandFinding): void => {
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(f);
+  };
+  for (const root of ON_DEMAND_ROOTS) {
+    if (manifest[root] === undefined) {
+      once(`root:${root}`, {
+        rule: 'missing-route-root',
+        file,
+        subject: root,
+        message: `the manifest has no ${root}: the route's closure cannot be checked`,
+      });
+      continue;
+    }
+    const visited = new Set<string>();
+    const stack: string[] = [root];
+    while (stack.length > 0) {
+      const key = stack.pop() ?? '';
+      if (visited.has(key)) continue;
+      visited.add(key);
+      const c = manifest[key];
+      if (c === undefined) {
+        once(`import:${key}`, {
+          rule: 'bad-manifest-import',
+          file,
+          subject: key,
+          message: `${key} is imported but absent from the manifest: the closure cannot be followed`,
+        });
+        continue;
+      }
+      const ids = chunks[c.file];
+      if (ids === undefined) {
+        once(`unmapped:${c.file}`, {
+          rule: 'unmapped-chunk',
+          file,
+          chunk: c.file,
+          subject: c.file,
+          message: `chunk ${c.file} (of ${key}) has no module list in modules.json`,
+        });
+      } else {
+        for (const module of ids) {
+          const hit = ON_DEMAND_MODULES.find((m) => m.re.test(module));
+          if (hit === undefined) continue;
+          once(`od:${c.file}:${module}`, {
+            rule: 'on-demand-in-route',
+            file,
+            chunk: c.file,
+            module,
+            subject: module,
+            message: `chunk ${c.file} holds ${shown(module)} (${hit.area}) in the static closure of ${root}: it loads only on demand, through a dynamic import (#752)`,
+          });
+        }
+      }
+      for (const i of [...(c.imports ?? [])].reverse()) stack.push(i);
+    }
+  }
+  return out;
 }
 
 /** The stub API's root modules (`src/api/index.ts`): only the stub build and tests use them. */
@@ -415,12 +475,30 @@ export interface StubFinding extends Finding {
  * `STUB_API_MODULES` module in any chunk; the stub build is exempt.
  */
 export function stubInProduction(
-  _manifest: Manifest,
-  _chunks: Readonly<Record<string, readonly string[]>>,
-  _file = 'modules.json',
+  manifest: Manifest,
+  chunks: Readonly<Record<string, readonly string[]>>,
+  file = 'modules.json',
 ): StubFinding[] {
-  return [];
+  if (Object.keys(manifest).some((k) => k.startsWith('src/dev/'))) return [];
+  const out: StubFinding[] = [];
+  for (const chunk of Object.keys(chunks).sort()) {
+    for (const module of chunks[chunk] ?? []) {
+      if (!STUB_API_MODULES.some((re) => re.test(module))) continue;
+      out.push({
+        rule: 'stub-in-production',
+        file,
+        chunk,
+        module,
+        subject: module,
+        message: `chunk ${chunk} holds ${shown(module)}: a production build uses the HttpApi only (#752)`,
+      });
+    }
+  }
+  return out;
 }
+
+/** A module id's last `node_modules/` directory (group 1, up to it) and its package name (group 2). */
+const PACKAGE_DIR = /^(.*\/node_modules\/)((?:@[^/]+\/)?[^/]+)\/(?!.*\/node_modules\/)/;
 
 export interface DuplicatePackageFinding extends Finding {
   rule: 'duplicate-package';
@@ -434,8 +512,34 @@ export interface DuplicatePackageFinding extends Finding {
  * naming both directories. One finding per package, in name order.
  */
 export function duplicatePackages(
-  _chunks: Readonly<Record<string, readonly string[]>>,
-  _file = 'modules.json',
+  chunks: Readonly<Record<string, readonly string[]>>,
+  file = 'modules.json',
 ): DuplicatePackageFinding[] {
-  return [];
+  const dirs = new Map<string, Set<string>>();
+  for (const ids of Object.values(chunks)) {
+    for (const id of ids) {
+      const m = PACKAGE_DIR.exec(id);
+      if (m?.[1] === undefined || m[2] === undefined) continue;
+      const name = m[2];
+      let set = dirs.get(name);
+      if (set === undefined) {
+        set = new Set();
+        dirs.set(name, set);
+      }
+      set.add(`${m[1]}${name}`);
+    }
+  }
+  const out: DuplicatePackageFinding[] = [];
+  for (const name of [...dirs.keys()].sort()) {
+    const set = [...(dirs.get(name) ?? [])].sort();
+    if (set.length < 2) continue;
+    out.push({
+      rule: 'duplicate-package',
+      file,
+      module: name,
+      subject: name,
+      message: `${name} is bundled from ${String(set.length)} directories (${set.join(', ')}): dedupe it (an npm override) so the browser loads one copy (#752)`,
+    });
+  }
+  return out;
 }

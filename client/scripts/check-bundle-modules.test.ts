@@ -184,7 +184,10 @@ describe('unit:bundle-modules (geo in the route, plan #234 Part 3 §4.8)', () =>
 });
 
 /** #752: a board build whose route reaches `extra` through a static shared chunk. */
-function boardBuild(extra: readonly string[], dev = false): {
+function boardBuild(
+  extra: readonly string[],
+  dev = false,
+): {
   manifest: Manifest;
   chunks: Record<string, string[]>;
 } {
@@ -232,6 +235,14 @@ describe('unit:bundle-modules (on demand in the board route, #752)', () => {
     expect(onDemandInRoute(b.manifest, b.chunks)).toEqual([]);
     // The fixture builds have none of them.
     expect(onDemandInRoute(manifest('clean'), graph('clean'))).toEqual([]);
+    // The language registry, its types and a language's scanner (`src/data/logCount.ts`) may be.
+    const shared = boardBuild([
+      '/repo/client/src/editor/lang/index.ts',
+      '/repo/client/src/editor/lang/types.ts',
+      '/repo/client/src/editor/lang/logql/lexer.ts',
+      '/repo/client/src/editor/lang/logql/grammar.ts',
+    ]);
+    expect(onDemandInRoute(shared.manifest, shared.chunks)).toEqual([]);
   });
 
   it.each([
@@ -248,16 +259,24 @@ describe('unit:bundle-modules (on demand in the board route, #752)', () => {
     const { manifest, chunks } = boardBuild([module]);
     const f = onDemandInRoute(manifest, chunks);
     expect(f).toHaveLength(1);
-    expect(f[0]).toMatchObject({ rule: 'on-demand-in-route', chunk: 'assets/shared-s1.js', module });
+    expect(f[0]).toMatchObject({
+      rule: 'on-demand-in-route',
+      chunk: 'assets/shared-s1.js',
+      module,
+    });
   });
 
   it('fails closed: a missing root or an unmapped chunk is a finding', () => {
     const { manifest, chunks } = boardBuild([]);
-    const { ['src/pages/board/BoardPage.tsx']: _gone, ...noRoot } = manifest;
+    const noRoot = Object.fromEntries(
+      Object.entries(manifest).filter(([k]) => k !== 'src/pages/board/BoardPage.tsx'),
+    );
     expect(onDemandInRoute(noRoot, chunks)).toEqual([
       expect.objectContaining({ rule: 'missing-route-root' }),
     ]);
-    const { ['assets/shared-s1.js']: _unmapped, ...partial } = chunks;
+    const partial = Object.fromEntries(
+      Object.entries(chunks).filter(([k]) => k !== 'assets/shared-s1.js'),
+    );
     expect(onDemandInRoute(manifest, partial)).toEqual([
       expect.objectContaining({ rule: 'unmapped-chunk', chunk: 'assets/shared-s1.js' }),
     ]);
@@ -277,7 +296,11 @@ describe('unit:bundle-modules (no stub API in a production build, #752)', () => 
     (module) => {
       const { manifest, chunks } = boardBuild([module]);
       expect(stubInProduction(manifest, chunks)).toEqual([
-        expect.objectContaining({ rule: 'stub-in-production', chunk: 'assets/shared-s1.js', module }),
+        expect.objectContaining({
+          rule: 'stub-in-production',
+          chunk: 'assets/shared-s1.js',
+          module,
+        }),
       ]);
     },
   );
