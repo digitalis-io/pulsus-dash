@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.158-rc · 2026-12-17 |
+| **Version** | 1.159-rc · 2026-12-17 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1611,6 +1611,8 @@ the import's strict reader. Fixtures: `wire/fixtures/alert-rule-spec/`,
 | `e2e:panel-add-alert`, `e2e:promote-thresholds`, `e2e:panel-alert-overlays`, `e2e:alert-drawer-backtest`, `e2e:rule-drift-resync`, `e2e:standalone-rule-editor` (#627: the backtest and its handle with no new read, Save paused and Resume, pin to a new chart, drift from the pin's answer, the overlay badge, Detach all), `e2e:alert-drawer-burn` | T16 §10 | PR |
 | `e2e:rule-notification-preview` | Chromium, http-mode BFF with its KEK (#709, ALR-013, ALR-099; `client/e2e/rule-notification-preview.spec.ts`): a Slack and email contact point and a new standalone rule (a draft over the fake's wave); the editor's Preview notification drawer for a backtested firing of the draft sent to that contact point shows the Slack title of the rendered body, the email's Subject, To and HTML table; the drawer passes axe and Escape returns the focus to its button | PR | yes |
 | `golden:panel-alert-overlays` (dark, light, greyscale, forced colours) | T16 §10, [T27](T27-time-series-style-axes-and-overlays.md) T27-013 | PR |
+| `itest:explore-overlays-read` (#647: the Explore read by query hash, `internal/alerting/overlays/overlays_itest_test.go`, PostgreSQL 15 and 16; `make itest`) | T16 §10 | PR |
+| `e2e:viewport-firing-bands` (#647, ALR-040: Explore's alert layer, `client/e2e/viewport-firing-bands.spec.ts`; Chromium, the default Playwright project) | T16 §10 | PR |
 | `unit:alert-under-parity` | #526 part B, [T27](T27-time-series-style-axes-and-overlays.md) T27-010, T27-013 (b), (c): `engine/fixtures/alert-under.json` (from `canvas2d/alertUnder.ts`): the range areas and the per-column tint raster of `dash_scene::text_layer::alert_under_rects` equal TS within ±0.5 px; the raster's adjacent severities hold their columns, 1 200 intervals on 400 px are one rect, on 3 840 px each its own | PR |
 | `perf:alert-layer` | #526 part B §4.4: a board line panel 3 840 px wide with 8 alert lines and 4 lanes × 200 hatched spans; each placement a `performance.measure('alert-layer')`, p95 ≤ 2 ms reported (report-only on shared hosts) | report |
 
@@ -1866,6 +1868,7 @@ Meta-testing:
 | 1.149-rc | 2026-12-15 | #703 part 1: §7.1 adds `itest:route-owner-of-origin` (T16 §3 named it) and `itest:owner-send-gate`; `make itest-old-binary` runs `TestOwnerMixedVersion` and `TestGateHeldDigestOldResume`; `itest:routing-simulator-parity` routes the owner key |
 | 1.145-rc | 2026-12-14 | #695 part 1: §7.1 adds `itest:incident-api` and `itest:incident-feed`; `itest:incident-grouping` gains the human resolve and the reopen's ack (`TestFoldHumanResolvedNoReentry`, `TestIncidentAckClearedOnReopen`) |
 | 1.150-rc | 2026-12-15 | #721: §7.1 adds `load:rca-stage1-lag` (PRF-013, T06 §7; blocking, local): an interim workload check on the stage-1 lag corpus (12 storyboard copies, 4× compressed) with the production runner, fail-fast pacing and fold-order-independent outcome checks; T05-002 by `RCA_LAG_REGRESS=1`; it moves to the §4.5 corpus with #720. `itest:rca-stage1` gains the storyboard's lag count, the job-lag series on `serve`'s admin listener (`TestServeGroupsWithoutDelivery`) and the unit tests `TestJobLagObserved`, `TestJobLagEndTermUnobserved`, `TestJobLagShared`, `TestNewJobLag` and `TestJobLagWithin` |
+| 1.159-rc | 2026-12-17 | #647: §7.1 adds `itest:explore-overlays-read` (`make itest`) and `e2e:viewport-firing-bands` (Chromium, the default Playwright project) |
 | 1.158-rc | 2026-12-17 | #744: §7.1 `bench:leader-capacity` at T16 §7's new size: 2,000 rules × 25 series = 50,000 instances, (a) 10,000 commits; the other criteria unchanged |
 | 1.157-rc | 2026-12-16 | #737: §7.1 `bench:leader-capacity` reports `incidents-open` and `grouper-backlog` on its report line and on a warm-up miss |
 | 1.156-rc | 2026-12-16 | #379: §7.1 `unit:log-slice` removed (no slice); `unit:log-stream` adds no list `scrollTop` write and 300 000 matches listed, anchoring and eviction; `unit:log-viewport` and `unit:log-scroll-input` as built (nested routing, row keys, the clamp); `e2e:log-stream` moves to positions; `e2e:log-stream` and `e2e:log-fling` Chromium only (owner policy; Firefox and WebKit deferred to #462); `bench:log-scroll` reads `MOUSE_WHEEL` `EventLatency` and reports input to rAF |
