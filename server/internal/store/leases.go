@@ -43,16 +43,18 @@ const (
 	commitBudget = time.Second
 	// rollbackBudget bounds the ROLLBACK after a failed lease statement.
 	rollbackBudget = time.Second
-	// leasePoolMax: the lease loop's connection, the lease LISTEN, the rules LISTEN (the
-	// evaluator's cache, #569), the alert feed's LISTEN (#640), the reserved release connection,
-	// and one spare for a reopen; hijacked connections leave the pool.
+	// leasePoolMax: a replica's lease connections are the lease loop's, the reserved release
+	// connection and four LISTENs: the lease, the rule cache (#569), the delivery jobs (the
+	// worker, with delivery enabled) and the alert feed (#640). Every one is hijacked, so it
+	// leaves the pool and MaxConns does not count it: each user holds one at a time and closes it
+	// before a reopen, which bounds them at six (docs/server/database.md#connections-per-replica).
 	leasePoolMax = 6
 )
 
 // leasePoolConfig returns cfg adjusted for lease connections.
 func leasePoolConfig(cfg *pgxpool.Config) *pgxpool.Config {
 	cfg.MaxConns = leasePoolMax
-	cfg.ConnConfig.RuntimeParams["application_name"] = "pulsus-dash-lease"
+	cfg.ConnConfig.RuntimeParams["application_name"] = appName(cfg) + leaseAppSuffix
 	cfg.ConnConfig.BuildContextWatcherHandler = func(c *pgconn.PgConn) ctxwatch.Handler {
 		return &pgconn.CancelRequestContextWatcherHandler{Conn: c, DeadlineDelay: time.Second}
 	}

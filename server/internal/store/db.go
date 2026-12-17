@@ -55,15 +55,31 @@ type InstallState struct {
 	SeededAt     time.Time
 }
 
+// defaultAppName is the main pool's application_name when the URL sets none; the lease pool's
+// adds leaseAppSuffix (docs/server/database.md#connections-per-replica).
+const (
+	defaultAppName = "pulsus-dash"
+	leaseAppSuffix = "-lease"
+)
+
+// appName returns the URL's application_name, or defaultAppName.
+func appName(cfg *pgxpool.Config) string {
+	if n := cfg.ConnConfig.RuntimeParams["application_name"]; n != "" {
+		return n
+	}
+	return defaultAppName
+}
+
 // Open creates a pool of at most maxConns connections. It does not connect: the first statement
-// (normally Ping) does.
+// (normally Ping) does. Its connections carry the URL's application_name (default pulsus-dash),
+// the lease pool's that name with -lease, so pg_stat_activity attributes each pool.
 func Open(ctx context.Context, url string, maxConns int32) (*Db, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, ErrInvalidConnString
 	}
 	cfg.MaxConns = maxConns
-	cfg.ConnConfig.RuntimeParams["application_name"] = "pulsus-dash"
+	cfg.ConnConfig.RuntimeParams["application_name"] = appName(cfg)
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, scrub(fmt.Errorf("store: open pool: %w", err), cfg.ConnConfig.Password)
