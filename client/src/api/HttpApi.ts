@@ -568,6 +568,34 @@ function ruleError(response: Response, error: unknown): Error {
   return new ApiError('unknown', message);
 }
 
+/**
+ * An overlay read's answer (#526, #647): 304 → `prior` itself; 200 → the body with its ETag; else
+ * 400 `invalid`, 403 `scopeDenied`, 404 `notFound`, 503 `unavailable`, or `unknown`.
+ */
+function overlaysAnswer<D extends object, T>(
+  r: { readonly data?: D; readonly error?: unknown; readonly response: Response },
+  prior: T | undefined,
+): T | (D & { readonly etag: string | null }) {
+  const status = r.response.status;
+  if (status === 304 && prior !== undefined) return prior;
+  if (status === 200 && r.data !== undefined) {
+    return { ...r.data, etag: r.response.headers.get('ETag') };
+  }
+  const message = messageOf(r.error, status);
+  throw status === 400
+    ? new ApiError('invalid', message, { fields: fieldsOf(r.error) })
+    : new ApiError(
+        status === 403
+          ? 'scopeDenied'
+          : status === 404
+            ? 'notFound'
+            : status === 503
+              ? 'unavailable'
+              : 'unknown',
+        message,
+      );
+}
+
 export class HttpApi implements Api {
   /** The session's tenant slugs, once `getSession` has answered. */
   private tenants: ReadonlySet<string> | null = null;
@@ -1504,23 +1532,7 @@ export class HttpApi implements Api {
         ...(signal === undefined ? {} : { signal }),
       }),
     );
-    const status = r.response.status;
-    if (status === 304 && prior !== undefined) return prior;
-    if (status === 200 && r.data !== undefined) {
-      return { ...r.data, etag: r.response.headers.get('ETag') };
-    }
-    const message = messageOf(r.error, status);
-    switch (status) {
-      case 400:
-        throw new ApiError('invalid', message, { fields: fieldsOf(r.error) });
-      case 403:
-        throw new ApiError('scopeDenied', message);
-      case 404:
-        throw new ApiError('notFound', message);
-      case 503:
-        throw new ApiError('unavailable', message);
-    }
-    throw new ApiError('unknown', message);
+    return overlaysAnswer(r, prior);
   }
 
   /**
@@ -1544,23 +1556,7 @@ export class HttpApi implements Api {
         ...(signal === undefined ? {} : { signal }),
       }),
     );
-    const status = r.response.status;
-    if (status === 304 && prior !== undefined) return prior;
-    if (status === 200 && r.data !== undefined) {
-      return { ...r.data, etag: r.response.headers.get('ETag') };
-    }
-    const message = messageOf(r.error, status);
-    switch (status) {
-      case 400:
-        throw new ApiError('invalid', message, { fields: fieldsOf(r.error) });
-      case 403:
-        throw new ApiError('scopeDenied', message);
-      case 404:
-        throw new ApiError('notFound', message);
-      case 503:
-        throw new ApiError('unavailable', message);
-    }
-    throw new ApiError('unknown', message);
+    return overlaysAnswer(r, prior);
   }
 
   /**

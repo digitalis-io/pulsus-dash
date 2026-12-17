@@ -14,6 +14,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useApi } from '../../app/providers';
+import { useSessionTenant } from '../../alerts/boardAlerts';
 import { useExploreAlerts } from '../../alerts/exploreAlerts';
 import type { Diagnostic } from '../../editor/lang/types';
 import type { QueryEditorHandle } from '../../editor/QueryEditorHost';
@@ -49,7 +50,6 @@ import { useTimeContext } from '../../state/useTimeContext';
 import pageStyles from '../pages.module.css';
 import styles from './Explore.module.css';
 import { LogsMetricCard } from './LogsMetricCard';
-import { useExploreTenant } from './ExploreAlerts';
 import { ExploreFilters } from './ExploreFilters';
 import { LogsQueryCard } from './LogsQueryCard';
 import { LogsStreamCard } from './LogsStreamCard';
@@ -105,7 +105,7 @@ export function LogsPage() {
   if (cur !== last) setLast(cur);
   const layout = layoutOf(state?.phase ?? null, cur?.layout ?? null);
   // The rules covering the kept metric answer's query (#647 §4.1): read only while it is the URL's.
-  const tenantInfo = useExploreTenant(tenant);
+  const tenantInfo = useSessionTenant(tenant);
   const metric = layout === 'series' ? (cur?.series ?? null) : null;
   const alerts = useExploreAlerts(
     tenantInfo,

@@ -17,18 +17,10 @@ import { View3dSlotContext, useView3dSlot } from '../../charts/view3dSlot';
 import { StateTimelineChart } from '../../charts/StateTimelineChart';
 import { SeriesTable } from '../../charts/SeriesTable';
 import { useHoveredValues } from '../../charts/readout';
-import type {
-  CategoryRow,
-  FrameData,
-  FrameSummary,
-  PickEvent,
-  View3dState,
-} from '../../engine/api';
+import type { CategoryRow, FrameData, PickEvent, View3dState } from '../../engine/api';
 import type { ExploreAlerts } from '../../alerts/exploreAlerts';
 import type { PanelAlertModel } from '../../alerts/overlays';
-import { LINEAR } from '../../vis/axes';
-import { AlertLayer } from '../board/AlertLayer';
-import { ExploreAlertsTool, useAlertsList } from './ExploreAlerts';
+import { ExploreAlertsTool, useChartAlerts } from './ExploreAlerts';
 import { useComparisonLayers } from '../../vis/useComparisonLayers';
 import {
   TABLE_ROWS,
@@ -179,37 +171,8 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   );
   const inspect = useChartInspect(origin);
   const { onInspect, onEmptyClick, onSelect } = inspect;
-  // #647: the alert layer opens the list at a rule; closing it returns focus there.
-  const list = useAlertsList();
-  const { onOpenRule } = list;
-  const planSpec = p.plan?.spec ?? null;
-  const alertModel = p.alertModel ?? null;
-  const chartSpec = useMemo(
-    () =>
-      planSpec?.kind === 'line' && alertModel !== null
-        ? { ...planSpec, alerts: alertModel.underlay }
-        : planSpec,
-    [planSpec, alertModel],
-  );
-  const scale =
-    planSpec?.kind === 'line'
-      ? (planSpec.axes?.find((a) => a.side === 'left')?.scale ?? LINEAR)
-      : LINEAR;
-  const overlay = useMemo(
-    () =>
-      alertModel === null
-        ? undefined
-        : (s: FrameSummary) => (
-            <AlertLayer
-              model={alertModel}
-              summary={s}
-              scale={scale}
-              panelId="explore"
-              onOpenRule={onOpenRule}
-            />
-          ),
-    [alertModel, scale, onOpenRule],
-  );
+  // #647: the alert underlay and layer; the layer opens the list at a rule.
+  const { list, chartSpec, overlay } = useChartAlerts(p.alertModel ?? null, p.plan?.spec ?? null);
   // The bar chart (§4.4): its table view, its pick context and the pick's action. Explore never
   // filters: a click inspects, a brush selects, an empty pick clears.
   const [table, setTable] = useState(false);

@@ -8,12 +8,9 @@ import { useMemo, type JSX } from 'react';
 import type { ExploreAlerts } from '../../alerts/exploreAlerts';
 import { ChartFrame } from '../../charts/ChartFrame';
 import type { LogsResult } from '../../data/decode';
-import type { FrameSummary } from '../../engine/api';
-import { LINEAR } from '../../vis/axes';
-import type { ExploreResult } from '../../vis/autovis';
-import { AlertLayer, useExploreAlertModel } from '../board/AlertLayer';
-import { ExploreAlertsTool, useAlertsList } from './ExploreAlerts';
-import { metricPlan } from '../../explore/logsRun';
+import { useExploreAlertModel } from '../board/AlertLayer';
+import { ExploreAlertsTool, useChartAlerts } from './ExploreAlerts';
+import { metricPlan, metricResult } from '../../explore/logsRun';
 import { useDelayedFlag } from '../../explore/useDelayedFlag';
 import { useFollowing } from '../../state/followWindow';
 import { t } from '../../i18n/t';
@@ -63,50 +60,16 @@ export function LogsMetricCard({
   );
   const inspect = useChartInspect(origin);
   // #647: the series as Explore's result (the problem series' keys), the model and its layer.
-  const result = useMemo<ExploreResult | null>(
-    () =>
-      series === null
-        ? null
-        : {
-            kind: 'series',
-            source: 'range',
-            series: series.series,
-            stepMs: series.stepMs,
-            completeness: series.completeness,
-          },
-    [series],
-  );
+  const result = useMemo(() => (series === null ? null : metricResult(series)), [series]);
   const spec = plan?.spec ?? null;
   const line = spec?.kind === 'line' && plan?.data != null;
   const model = useExploreAlertModel(alerts.rules, unit, result, line);
-  const list = useAlertsList();
-  const { onOpenRule } = list;
-  const underlay = model?.underlay;
-  const chartSpec = useMemo(
-    () => (spec?.kind === 'line' && underlay !== undefined ? { ...spec, alerts: underlay } : spec),
-    [spec, underlay],
-  );
-  const scale =
-    spec?.kind === 'line' ? (spec.axes?.find((a) => a.side === 'left')?.scale ?? LINEAR) : LINEAR;
-  const overlay = useMemo(
-    () =>
-      model === null
-        ? undefined
-        : (s: FrameSummary) => (
-            <AlertLayer
-              model={model}
-              summary={s}
-              scale={scale}
-              panelId="explore"
-              onOpenRule={onOpenRule}
-            />
-          ),
-    [model, scale, onOpenRule],
-  );
+  const { list, chartSpec, overlay } = useChartAlerts(model, spec);
   return (
     <Card title={t('explore.result.card')}>
-      {(alerts.failed || alerts.rules.length > 0) && (
-        <div className={cx(styles['alertsRow'])}>
+      {/* Mounted while the list is open too, so the tool closes it when the rules go. */}
+      {(alerts.failed || alerts.rules.length > 0 || list.isOpen) && (
+        <div className={cx(styles['toolbar'])}>
           <ExploreAlertsTool
             alerts={alerts}
             unit={unit}

@@ -41,12 +41,10 @@ import type { PanelRule } from '../../alerts/boardAlerts';
 import { exploreNote } from '../../alerts/exploreAlerts';
 import {
   alertModel,
-  outcomeProblems,
   type LaneSpan,
   type PanelAlertModel,
   type ProblemsOf,
 } from '../../alerts/overlays';
-import type { PanelOutcome } from '../../boards/panelRun';
 import { ta } from '../../alerts/t';
 import { CHIP_H, StaticValueLine, type StaticChip } from '../../charts/ValueHandle';
 import { px, timeToX, valueToY } from '../../charts/valueY';
@@ -88,27 +86,8 @@ export interface PanelChartAlerts {
   readonly onOpenRule: (uid: string | null) => void;
 }
 
-/**
- * A board line panel's alert model (`alertModel`), memoised on its rules, unit and outcome, so a
- * 304 (the same rules object) keeps the model, the spec and the layer as they are; null without
- * rules or for another kind.
- */
-export function usePanelAlertModel(
-  rules: readonly PanelRule[],
-  unit: Unit | null,
-  outcome: PanelOutcome | null,
-  line: boolean,
-): PanelAlertModel | null {
-  const fmt = useUnitFormat(unit);
-  return useMemo(
-    () =>
-      line ? alertModel(rules, fmt, outcome === null ? null : outcomeProblems(outcome)) : null,
-    [line, rules, fmt, outcome],
-  );
-}
-
 /** A chart unit's value format (no unit: three significant digits). */
-function useUnitFormat(unit: Unit | null): (v: number) => string {
+export function useUnitFormat(unit: Unit | null): (v: number) => string {
   return useMemo(
     () =>
       unit === null

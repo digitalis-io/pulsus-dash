@@ -549,10 +549,7 @@ export const alertsMessages = {
   'alerts.overlay.actions': 'Actions for {title}',
   // #647 (ALR-040): the rules covering an Explore query.
   'alerts.explore.list': 'Alerts on this query',
-  'alerts.explore.heading': 'Alerts on this query',
-  'alerts.explore.unavailable': 'Alerts unavailable',
-  'alerts.explore.unavailableHint':
-    'The alert rules of this query could not be read. They return with the next refresh that succeeds.',
+  'alerts.explore.unavailableHint': 'They return with the next refresh that succeeds.',
   'alerts.explore.matches': 'Matches ref {refs}',
   'alerts.explore.thresholdOn': 'Threshold on query {ref}',
   'alerts.explore.thresholdOther': 'Threshold on another query of this rule',

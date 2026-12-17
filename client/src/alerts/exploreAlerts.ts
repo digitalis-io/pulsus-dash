@@ -11,16 +11,13 @@
  * read sends the key's own last answer, whose ETag goes as `If-None-Match`, and a 304 resolves to
  * that same object. The first failure that is not an abort hides every rule (no retry).
  */
-import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { useApi } from '../app/providers';
-import type { AlertRuleOverlay, ExploreAlertOverlays, Tenant } from '../api/types';
-import { useTimeContext } from '../state/useTimeContext';
-import { ALERTS_POLL_MS, type PanelRule } from './boardAlerts';
+import type { ExploreAlertOverlays, Tenant } from '../api/types';
+import { rulesByPanel, useOverlayRead, type PanelRule } from './boardAlerts';
 import { jcs } from './links/hash';
 import { sha256Hex } from './links/sha256';
 import { ruleRef } from './overlays';
-import { orderRules } from './states';
 import { ta } from './t';
 
 /** The refs Explore's query is hashed under. */
@@ -28,9 +25,6 @@ export const EXPLORE_REFS = ['A', 'B', 'C', 'D'] as const;
 
 /** The synthetic panel of an Explore overlay rule. */
 export const EXPLORE_PANEL = 'explore';
-
-/** An entry of a window or query no longer shown is dropped after this long. */
-const ALERTS_GC_MS = 60_000;
 
 const NO_RULES: readonly PanelRule[] = Object.freeze([]);
 
@@ -59,20 +53,6 @@ export interface ExploreAlerts {
   readonly tenant: string;
 }
 
-function isAbort(e: unknown): boolean {
-  return typeof e === 'object' && e !== null && 'name' in e && e.name === 'AbortError';
-}
-
-/** Each rule with its Explore link, in display order. */
-function rulesOf(rules: readonly AlertRuleOverlay[]): readonly PanelRule[] {
-  const out: PanelRule[] = [];
-  for (const rule of rules) {
-    const panel = rule.panels.find((p) => p.panel === EXPLORE_PANEL) ?? rule.panels[0];
-    if (panel !== undefined) out.push({ rule, panel });
-  }
-  return orderRules(out);
-}
-
 /**
  * The rules covering `shown` (the query of the displayed result, null when none) while it is
  * `current` (the URL's `q`) and the chart is a 2D line (`line`); else none, with no request.
@@ -85,44 +65,21 @@ export function useExploreAlerts(
   line: boolean,
 ): ExploreAlerts {
   const api = useApi();
-  const queryClient = useQueryClient();
-  const { window: w } = useTimeContext();
-  const { fromMs, toMs } = w;
   const bound = shown !== null && shown === current && line;
   const hashes = useMemo(() => (shown === null ? null : exploreHashes(lang, shown)), [lang, shown]);
   const slug = tenant.slug;
-  const queryKey = [
-    'data',
-    'alerts',
-    'explore',
-    slug,
-    tenant.scopeEpoch ?? '',
-    lang,
-    hashes?.[0] ?? '',
-    fromMs,
-    toMs,
-  ];
-  const q = useQuery({
-    queryKey,
-    queryFn: ({ signal }) =>
-      api.getExploreAlertOverlays(
-        slug,
-        hashes ?? [],
-        { fromMs, toMs },
-        queryClient.getQueryData<ExploreAlertOverlays>(queryKey),
-        signal,
-      ),
-    enabled: bound && hashes !== null,
-    refetchInterval: ALERTS_POLL_MS,
-    refetchIntervalInBackground: false,
-    refetchOnWindowFocus: false,
-    gcTime: ALERTS_GC_MS,
-    staleTime: 0,
-    retry: false,
-  });
-  const failed = bound && q.isError && !isAbort(q.error);
-  const { data } = q;
-  const rules = useMemo(() => (data === undefined ? NO_RULES : rulesOf(data.rules)), [data]);
+  const read = useOverlayRead<ExploreAlertOverlays>(
+    [EXPLORE_PANEL, slug, tenant.scopeEpoch ?? '', lang, hashes?.[0] ?? ''],
+    (w, prior, signal) => api.getExploreAlertOverlays(slug, hashes ?? [], w, prior, signal),
+    bound && hashes !== null,
+  );
+  const failed = bound && read.failed;
+  const { data } = read;
+  const rules = useMemo(
+    () =>
+      data === undefined ? NO_RULES : (rulesByPanel(data.rules).get(EXPLORE_PANEL) ?? NO_RULES),
+    [data],
+  );
   return useMemo(
     (): ExploreAlerts => ({ rules: !bound || failed ? NO_RULES : rules, failed, tenant: slug }),
     [bound, failed, rules, slug],

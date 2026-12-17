@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import type { RankBy } from '../../boards/rank';
 import { useApi } from '../../app/providers';
+import { useSessionTenant } from '../../alerts/boardAlerts';
 import { useExploreAlerts } from '../../alerts/exploreAlerts';
 import type { PromMetadata } from '../../data/decode';
 import { promGrid, sampleWidthPx } from '../../data/step';
@@ -24,7 +25,7 @@ import { overQueryLimit } from '../../explore/querySize';
 import {
   nextSort,
   seriesRows,
-  sortRows,
+  problemRows,
   toggleIsolation,
   type SortColumn,
   type SortState,
@@ -65,7 +66,6 @@ import styles from '../pages.module.css';
 import { ExploreFilters } from './ExploreFilters';
 import { QueryCard } from './QueryCard';
 import { QueryStatus, statusView } from './QueryStatus';
-import { useExploreTenant } from './ExploreAlerts';
 import { ResultCard } from './ResultCard';
 import { useExploreAlertModel } from '../board/AlertLayer';
 
@@ -261,7 +261,7 @@ export function MetricsPage() {
   }, [vis, shown, pie]);
   // The rules covering the shown query (#647 §4.1): read only while the displayed result is the
   // URL query's and the chart a line; typing writes the draft only.
-  const tenantInfo = useExploreTenant(tenant);
+  const tenantInfo = useSessionTenant(tenant);
   const line = plan?.spec?.kind === 'line' && plan.data !== null;
   const alerts = useExploreAlerts(tenantInfo, 'promql', shown?.text ?? null, q, line);
   const alertModel = useExploreAlertModel(
@@ -272,14 +272,10 @@ export function MetricsPage() {
   );
   // T27-009 (c): the problem series lead the table's ties and show ⚠.
   const problem = alertModel?.problemKeys;
-  const rows = useMemo(() => {
-    if (shown === null) return [];
-    const lead = new Set(problem ?? []);
-    const out = sortRows(seriesRows(shown.result), sort, lead);
-    return lead.size === 0
-      ? out
-      : out.map((r) => (lead.has(r.key) ? { ...r, name: `⚠ ${r.name}` } : r));
-  }, [shown, sort, problem]);
+  const rows = useMemo(
+    () => (shown === null ? [] : problemRows(seriesRows(shown.result), sort, problem)),
+    [shown, sort, problem],
+  );
   const isolatable = shown !== null && canIsolate(vis, shown.result);
   const onIsolate = useMemo(
     () =>

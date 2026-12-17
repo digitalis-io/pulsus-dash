@@ -17,10 +17,8 @@
  *   lane, marks and tint stay, and its spans (a fold's pieces too) carry the note.
  */
 import type { AlertOverlaySpan, AlertRuleOverlay } from '../api/types';
-import type { PanelOutcome } from '../boards/panelRun';
 import type { AlertPaint, ThresholdState } from '../engine/api';
 import type { PanelRule } from './boardAlerts';
-import { problemSeriesKeys } from './problemKeys';
 import { overlayCondition, ruleChip } from './ruleChip';
 import { orderRules, severityHealth } from './states';
 
@@ -312,11 +310,6 @@ function areasOf(lines: readonly AlertLineModel[]): AlertPaint['areas'] {
 
 /** The displayed series keys of a `problem: 'exact'` rule's problem series. */
 export type ProblemsOf = (rule: AlertRuleOverlay) => readonly string[];
-
-/** A board panel's problem series (T27-009 (c)): the run's displayed keys of the rule's ref. */
-export function outcomeProblems(outcome: PanelOutcome): ProblemsOf {
-  return (rule) => problemSeriesKeys(outcome, ruleRef(rule), new Set(rule.problemKeys));
-}
 
 /** The panel's alert model; null without rules. */
 export function alertModel(

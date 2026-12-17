@@ -14,8 +14,8 @@ import { formatValue } from '../i18n/format';
 import { EMPTY_COMPLETENESS } from '../test/histogramFixtures';
 import { panelRule } from '../test/overlayFixtures';
 import { fromRange } from '../vis/autovis';
-import { alertModel, foldLane, outcomeProblems, ruleRef } from './overlays';
-import { problemSeriesKeys } from './problemKeys';
+import { alertModel, foldLane, ruleRef } from './overlays';
+import { outcomeProblems, problemSeriesKeys } from './problemKeys';
 
 const at = (h: number, m: number, s = 0): number => Date.UTC(2026, 10, 19, h, m, s);
 const secs = (v: number): string => formatValue(v, { kind: 'time', base: 's' });
