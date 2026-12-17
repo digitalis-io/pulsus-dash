@@ -10,7 +10,7 @@
  *   fresh context on its own one-panel board, against the committed per-browser load baseline.
  * - `e2e:widget-text-xss` (c): the canaries c1–c12, each proving one class of miss.
  * - `e2e:widget-a11y` (Text): axe, the T24-017 tab order and the editor's preview.
- * - `e2e:lazy-load text board` (#752): a Text-only board requests no log stream, query editor,
+ * - `e2e:lazy-load text board` (#752): a Text-only board requests no log stream, query editor UI,
  *   panel or widget editor, or alert editing chunk; the widget editor's arrives when it opens.
  */
 import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test';
@@ -68,12 +68,13 @@ const PANEL: TextPanelInput = { id: 'p-1', title: 'Text', content: '', grid: [0,
  */
 const TWIN_CONTENT = 'x [x](/b) `x`';
 /**
- * #752: the chunks a Text-only board never needs: the log stream, the query editor (every chunk
- * holding an editor module is `editor-*`, `vite.config.ts`), the panel and widget editors and the
- * panel's alert editing.
+ * #752: the chunks a Text-only board never needs: the log stream, the query editor's UI (the
+ * `editor-ui-*` entries of `editor.ts` and `logqlEditor.ts`, `vite.config.ts`; a board never seen
+ * may start the PromQL language's `editor-*` chunks at route start, #649), the panel and widget
+ * editors and the panel's alert editing.
  */
 const ON_DEMAND_CHUNK =
-  /\/assets\/(?:editor|LogStream|PanelEditor|WidgetEditor|PanelAlertDialogs)-[^/]+\.js$/;
+  /\/assets\/(?:editor-ui|LogStream|PanelEditor|WidgetEditor|PanelAlertDialogs)-[^/]+\.js$/;
 
 const unique = (what: string, project: string): string =>
   `E2E ${what} ${project} ${crypto.randomUUID()}`;
@@ -343,7 +344,7 @@ test.describe('Text widget', () => {
       await page.getByRole('menuitem', { name: t('panel.editPanel') }).click();
       await expect(page.getByRole('dialog', { name: t('widget.text.editTitle') })).toBeVisible();
       expect(scripts.some((p) => p.includes('/assets/WidgetEditor-'))).toBe(true);
-      expect(scripts.filter((p) => /\/assets\/(?:editor|LogStream|PanelAlert)/.test(p))).toEqual(
+      expect(scripts.filter((p) => /\/assets\/(?:editor-ui|LogStream|PanelAlert)/.test(p))).toEqual(
         [],
       );
     } finally {

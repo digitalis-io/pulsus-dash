@@ -385,3 +385,38 @@ test.describe('e2e:board-promql (fake)', () => {
     }
   });
 });
+
+test.describe('e2e:lazy-load promql board', () => {
+  test.skip(PREVIEW, NEEDS_BFF);
+  test.use({ baseURL: HTTP_BFF });
+
+  // #752 review r1: a board never seen starts the PromQL language at route start (#649), so its
+  // chunk is requested before the board's own read, not after the board answers.
+  test('a cold PromQL board requests its language before the board', async ({
+    page,
+    request,
+  }, info) => {
+    const events: string[] = [];
+    page.on('request', (r) => {
+      const path = new URL(r.url()).pathname;
+      if (/^\/assets\/editor-(?!ui-)[^/]+\.js$/.test(path)) events.push('language');
+      if (r.method() === 'GET' && /^\/api\/dash\/v1\/boards\/[^/]+$/.test(path))
+        events.push('board');
+    });
+    let uid: string | null = null;
+    try {
+      uid = await createBoard(request, `LL ${info.project.name} ${crypto.randomUUID()}`, [
+        { id: 'p-1', title: 'Rate', text: 'up', grid: [0, 0, 6, 8], vis: { kind: 'line' } },
+      ]);
+      await page.goto(`/t/demo/board/${uid}`);
+      await expect(page.getByRole('heading', { level: 3, name: 'Rate' })).toBeVisible();
+      const firstLanguage = events.indexOf('language');
+      const firstBoard = events.indexOf('board');
+      expect(firstLanguage, events.join(' ')).toBeGreaterThanOrEqual(0);
+      expect(firstBoard, events.join(' ')).toBeGreaterThanOrEqual(0);
+      expect(firstLanguage, events.join(' ')).toBeLessThan(firstBoard);
+    } finally {
+      await deleteBoard(request, uid);
+    }
+  });
+});

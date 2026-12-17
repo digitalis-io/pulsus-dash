@@ -1,7 +1,9 @@
 /**
  * unit:bundle-modules (workers; plan #198 Part 2a §3.6, review r1): `dash-module-ids` records the
  * chunks of the separately built worker bundles too, so `check-bundle-modules.ts` sees a forbidden
- * module that only a worker holds; a module that renders no code is in no chunk's list (#752).
+ * module that only a worker holds. A module that renders no code is in the full graph
+ * (`modules.json`, for the import and forbidden-module rules) but not in the rendered view
+ * (`rendered.json`, for the shipped-code rules of #752), as an empty browser-external stand-in.
  */
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,6 +15,7 @@ import { moduleGraphPlugins, type ModuleGraph } from './moduleGraph.ts';
 
 const clientRoot = fileURLToPath(new URL('..', import.meta.url));
 const probe = fileURLToPath(new URL('../scripts/__fixtures__/worker-probe/', import.meta.url));
+const external = fileURLToPath(new URL('../scripts/__fixtures__/external-probe/', import.meta.url));
 const scratch = join(clientRoot, 'node_modules', '.cache', 'dash-test', 'module-graph');
 
 describe('unit:bundle-modules (workers)', () => {
@@ -45,15 +48,47 @@ describe('unit:bundle-modules (workers)', () => {
     const [workerChunk] = workerChunks;
     // The worker file named in the graph is the one written to the output directory.
     expect(existsSync(join(scratch, 'worker-probe', workerChunk ?? ''))).toBe(true);
-    // A module that renders no code is in no chunk's list (#752).
+    // A module that renders no code is in no chunk of the rendered view (#752).
+    const rendered = JSON.parse(
+      readFileSync(join(scratch, 'cache', 'worker-probe', 'rendered.json'), 'utf8'),
+    ) as ModuleGraph;
     expect(
-      Object.values(graph)
+      Object.values(rendered)
         .flat()
         .some((id) => id.endsWith('/worker-probe/unused.ts')),
     ).toBe(false);
     const findings = forbiddenModules(graph);
     expect(findings.length).toBeGreaterThanOrEqual(1);
     expect(findings.every((f) => f.chunk === workerChunk)).toBe(true);
+    rmSync(scratch, { recursive: true, force: true });
+  }, 120_000);
+
+  it('an empty browser-external stand-in: in the full graph and found, not in the rendered view', async () => {
+    rmSync(scratch, { recursive: true, force: true });
+    const graphs = moduleGraphPlugins(join(scratch, 'cache'));
+    await build({
+      configFile: false,
+      root: clientRoot,
+      logLevel: 'silent',
+      plugins: [graphs.main],
+      build: {
+        outDir: join(scratch, 'external-probe'),
+        emptyOutDir: true,
+        minify: false,
+        modulePreload: { polyfill: false },
+        rolldownOptions: { input: `${external}entry.ts` },
+      },
+    });
+    const read = (name: string) =>
+      JSON.parse(
+        readFileSync(join(scratch, 'cache', 'external-probe', name), 'utf8'),
+      ) as ModuleGraph;
+    const graph = read('modules.json');
+    const rendered = read('rendered.json');
+    const isExternal = (id: string) => id.includes('__vite-browser-external');
+    expect(Object.values(graph).flat().some(isExternal)).toBe(true);
+    expect(forbiddenModules(graph).length).toBeGreaterThanOrEqual(1);
+    expect(Object.values(rendered).flat().some(isExternal)).toBe(false);
     rmSync(scratch, { recursive: true, force: true });
   }, 120_000);
 });
