@@ -341,9 +341,10 @@ export function script(page: Page, h: KeyboardHarness, elsewhere?: string) {
    * URL as they were, the next pending control is operated from there (the state is the same), so
    * not every control costs a replay. The drain ends only when a fresh entry finds nothing pending.
    * When an operation opens an overlay on the same route (a dialog, menu or list box), that overlay
-   * is drained next, entered by the same replay plus that operation (two levels deep at most). The
-   * replay holds the round's earlier operations too: a control's name can hold a value they set
-   * (the rule editor's `B Condition query` once query A is removed, #735).
+   * is drained next, entered by the same replay plus that operation (two levels deep at most). When
+   * a fresh entry lacks that control, the replay holds the round's earlier operations too: a
+   * control's name can hold a value they set (the rule editor's `B Condition query` once query A is
+   * removed, #735).
    */
   async function drain(
     name: string,
@@ -378,9 +379,12 @@ export function script(page: Page, h: KeyboardHarness, elsewhere?: string) {
               `${name} › ${key}`,
               async () => {
                 await enter();
-                for (const d of replay) {
-                  await operate(name, d.key);
-                  if (d.escape) await press('Escape');
+                // Only when a fresh entry lacks the control: the replay costs a key run per step.
+                if ((await resolve((await scopes()).scope, key).count()) === 0) {
+                  for (const d of replay) {
+                    await operate(name, d.key);
+                    if (d.escape) await press('Escape');
+                  }
                 }
                 await operate(name, key);
               },
