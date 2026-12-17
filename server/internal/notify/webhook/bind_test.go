@@ -178,7 +178,7 @@ func TestValidateClientCert(t *testing.T) {
 		{"RSA 1024", tlsSettings(pemMember("clientCert", weak) + "," + pemMember("clientKey", weakKey)), "/tls/clientKey", "contact.tls.clientKey.invalid"},
 		{"two keys", tlsSettings(pemMember("clientCert", cert) + "," + pemMember("clientKey", key+key)), "/tls/clientKey", "contact.tls.clientKey.invalid"},
 		{"not a certificate", tlsSettings(pemMember("clientCert", testPEMBad) + "," + pemMember("clientKey", key)), "/tls/clientCert", "contact.tls.clientCert.invalid"},
-		{"over 16 KiB", tlsSettings(pemMember("clientCert", strings.Repeat(cert, 30)) + "," + pemMember("clientKey", key)), "/tls/clientCert", "contact.tls.clientCert.invalid"},
+		{"over 16 KiB", tlsSettings(pemMember("clientCert", strings.Repeat(cert, 1+maxClientPEM/len(cert))) + "," + pemMember("clientKey", key)), "/tls/clientCert", "contact.tls.clientCert.invalid"},
 		{"half pair", tlsSettings(pemMember("clientCert", cert)), "/tls/clientKey", "contact.secret.pair_required"},
 		{"half pair, key kept", tlsSettings(pemMember("clientCert", cert) + `,"clientKey":{"ref":"01890000-0000-7000-8000-0000000000a3"}`), "/tls/clientKey", "contact.secret.pair_required"},
 		{"key only", tlsSettings(pemMember("clientKey", key)), "/tls/clientCert", "contact.secret.pair_required"},
@@ -266,7 +266,7 @@ func TestBindSecretsOAuth2(t *testing.T) {
 	}
 	// A row write that moved the token URL: no longer bound.
 	raw, _ = json.Marshal(map[string]any{"url": map[string]any{"ref": "01890000-0000-7000-8000-0000000000a1"}, "urlScheme": "https",
-		"auth": map[string]any{"kind": "oauth2", "tokenUrl": "https://evil.example.test/token", "clientId": "dash",
+		"auth": map[string]any{"kind": "oauth2", "tokenUrl": "https://evil.example.test/token", "clientId": "dash", // #nosec G101 -- test settings
 			"clientSecret": map[string]any{"ref": "01890000-0000-7000-8000-0000000000a2"}, "binding": want}})
 	if n.SecretsBound(raw) {
 		t.Error("SecretsBound true after the token URL moved")

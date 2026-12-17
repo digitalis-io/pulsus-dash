@@ -2,11 +2,19 @@ package webhook
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/rsa"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -74,18 +82,26 @@ type Settings struct {
 	URLScheme string `json:"urlScheme,omitempty"`
 }
 
-// The limits of §3.6.
+// The limits of §3.6, and of OAuth2 and the client certificate (#602 §3).
 const (
-	maxHeaders   = 20
-	maxHeaderVal = 4096
-	maxAlertsCap = 1000
-	minSigning   = 16
+	maxScopes       = 20
+	maxClientID     = 256
+	maxClientSecret = 4096
+	maxAudience     = 2048
+	maxClientPEM    = 16 << 10
+	maxHeaders      = 20
+	maxHeaderVal    = 4096
+	maxAlertsCap    = 1000
+	minSigning      = 16
 	// DefaultSignatureHeader and DefaultTimestampHeader carry the signature.
 	DefaultSignatureHeader = "X-Pulsus-Signature"
 	DefaultTimestampHeader = "X-Pulsus-Timestamp"
 )
 
 var headerName = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
+
+// scopeToken is one OAuth2 scope (RFC 6749 §3.3: NQCHAR without space).
+var scopeToken = regexp.MustCompile(`^[\x21\x23-\x5B\x5D-\x7E]{1,256}$`)
 
 // forbidden are the header names a custom header may not set (lower case); Proxy-* and the
 // signing headers are checked apart.
@@ -167,6 +183,8 @@ func (n *Notifier) Validate(raw json.RawMessage) error {
 	}
 	if a := s.Auth; a != nil {
 		switch a.Kind {
+		case "oauth2":
+			checkOAuth2(v, s)
 		case "", "none":
 		case "basic":
 			if a.Username == "" || strings.ContainsAny(a.Username, ":\r\n") {
@@ -215,8 +233,186 @@ func (n *Notifier) Validate(raw json.RawMessage) error {
 	}
 	if s.TLS != nil {
 		form.CheckTLS(v, "/tls", &form.TLS{CACertPEM: s.TLS.CACertPEM, ServerName: s.TLS.ServerName})
+		checkClientCert(v, s.TLS)
 	}
 	return v.Err()
+}
+
+// noControl reports whether s has no control character.
+func noControl(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r == 0x7f })
+}
+
+// checkOAuth2 checks an OAuth2 webhook's members (#602 §3): the token URL is https without a
+// fragment, the client id, secret, scopes and audience are bounded, and the receiver is https
+// whatever allow_http says (a written url by its scheme, a kept one by urlScheme).
+func checkOAuth2(v *form.Validator, s *Settings) {
+	a := s.Auth
+	if !form.CheckURL(a.TokenURL, false) || strings.Contains(a.TokenURL, "#") {
+		v.Add("/auth/tokenUrl")
+	}
+	if a.ClientID == "" || len(a.ClientID) > maxClientID || !noControl(a.ClientID) {
+		v.Add("/auth/clientId")
+	}
+	v.Secret("/auth/clientSecret", a.ClientSecret, true, func(x string) bool {
+		return x != "" && len(x) <= maxClientSecret && headerValueOK(x)
+	})
+	seen := map[string]bool{}
+	for _, sc := range a.Scopes {
+		if !scopeToken.MatchString(sc) || seen[sc] {
+			v.Add("/auth/scopes")
+			break
+		}
+		seen[sc] = true
+	}
+	if len(a.Scopes) > maxScopes {
+		v.Add("/auth/scopes")
+	}
+	if len(a.Audience) > maxAudience || !noControl(a.Audience) {
+		v.Add("/auth/audience")
+	}
+	if a.ClientAuth != "" && a.ClientAuth != "basic" && a.ClientAuth != "body" {
+		v.Add("/auth/clientAuth")
+	}
+	https := false
+	switch {
+	case s.URL.Value != nil:
+		u, err := url.Parse(*s.URL.Value)
+		https = err == nil && u.Scheme == "https"
+	case s.URL.Ref != nil:
+		https = s.URLScheme == "https"
+	}
+	if !https && (s.URL.Value != nil || s.URL.Ref != nil) {
+		v.Fields = append(v.Fields, notify.FieldError{Pointer: "/url", MessageKey: "contact.url.https_required"})
+	}
+}
+
+// written is a secret slot's written value ("", false when kept, cleared or absent).
+func written(f *SecretField) (string, bool) {
+	if f == nil || f.Value == nil {
+		return "", false
+	}
+	return *f.Value, true
+}
+
+// checkClientCert checks the client certificate and key (#602 §3): both or neither; written
+// values are PEM certificates of at most 16 KiB whose leaf is unexpired and for client
+// authentication, and one unencrypted key of an accepted type that pairs with them.
+func checkClientCert(v *form.Validator, t *TLS) {
+	certSet, keySet := t.ClientCert != nil, t.ClientKey != nil
+	cert, certW := written(t.ClientCert)
+	key, keyW := written(t.ClientKey)
+	switch {
+	case certSet != keySet, certW != keyW:
+		missing := "/tls/clientKey"
+		if !certSet || (keyW && !certW) {
+			missing = "/tls/clientCert"
+		}
+		v.Fields = append(v.Fields, notify.FieldError{Pointer: missing, MessageKey: "contact.secret.pair_required"})
+		return
+	case !certW:
+		return
+	}
+	certOK := true
+	switch leaf, err := parseChain(cert); {
+	case err != nil:
+		v.Add("/tls/clientCert")
+		certOK = false
+	case !time.Now().Before(leaf.NotAfter):
+		v.Fields = append(v.Fields, notify.FieldError{Pointer: "/tls/clientCert", MessageKey: "contact.tls.clientCert.expired"})
+		certOK = false
+	case !clientEKU(leaf):
+		v.Add("/tls/clientCert")
+		certOK = false
+	}
+	if !keyOK(key) {
+		v.Add("/tls/clientKey")
+		return
+	}
+	if _, err := tls.X509KeyPair([]byte(cert), []byte(key)); certOK && err != nil {
+		v.Fields = append(v.Fields, notify.FieldError{Pointer: "/tls/clientKey", MessageKey: "contact.tls.clientKey.mismatch"})
+	}
+}
+
+// parseChain parses at most 16 KiB of PEM certificates and returns the first (the leaf).
+func parseChain(s string) (*x509.Certificate, error) {
+	if len(s) > maxClientPEM {
+		return nil, errors.New("webhook: client certificate over 16 KiB")
+	}
+	var leaf *x509.Certificate
+	rest := []byte(s)
+	for {
+		var b *pem.Block
+		b, rest = pem.Decode(rest)
+		if b == nil {
+			break
+		}
+		if b.Type != "CERTIFICATE" {
+			return nil, errors.New("webhook: not a certificate")
+		}
+		c, err := x509.ParseCertificate(b.Bytes)
+		if err != nil {
+			return nil, err
+		}
+		if leaf == nil {
+			leaf = c
+		}
+	}
+	if leaf == nil || len(bytes.TrimSpace(rest)) > 0 {
+		return nil, errors.New("webhook: no certificate")
+	}
+	return leaf, nil
+}
+
+// clientEKU reports whether the leaf may authenticate a client: no extended key usage, client
+// authentication, or any.
+func clientEKU(c *x509.Certificate) bool {
+	if len(c.ExtKeyUsage) == 0 && len(c.UnknownExtKeyUsage) == 0 {
+		return true
+	}
+	for _, u := range c.ExtKeyUsage {
+		if u == x509.ExtKeyUsageClientAuth || u == x509.ExtKeyUsageAny {
+			return true
+		}
+	}
+	return false
+}
+
+// keyOK reports whether s is one unencrypted PEM private key: RSA of at least 2048 bits, ECDSA
+// on P-256, P-384 or P-521, or Ed25519.
+func keyOK(s string) bool {
+	if len(s) > maxClientPEM {
+		return false
+	}
+	b, rest := pem.Decode([]byte(s))
+	if b == nil || len(bytes.TrimSpace(rest)) > 0 || b.Headers["Proc-Type"] != "" || strings.Contains(b.Type, "ENCRYPTED") {
+		return false
+	}
+	var k any
+	var err error
+	switch b.Type {
+	case "PRIVATE KEY":
+		k, err = x509.ParsePKCS8PrivateKey(b.Bytes)
+	case "RSA PRIVATE KEY":
+		k, err = x509.ParsePKCS1PrivateKey(b.Bytes)
+	case "EC PRIVATE KEY":
+		k, err = x509.ParseECPrivateKey(b.Bytes)
+	default:
+		return false
+	}
+	if err != nil {
+		return false
+	}
+	switch k := k.(type) {
+	case *rsa.PrivateKey:
+		return k.N.BitLen() >= 2048
+	case *ecdsa.PrivateKey:
+		n := k.Curve.Params().Name
+		return n == "P-256" || n == "P-384" || n == "P-521"
+	case ed25519.PrivateKey:
+		return true
+	}
+	return false
 }
 
 var errNotStored = errors.New("webhook: a secret setting is not a stored reference")
@@ -226,8 +422,10 @@ var errNotObject = errors.New("webhook: the settings are not a JSON object")
 
 // SecretSlots lists the secret slots the shape of raw implies (#600, notify.SecretLayout): url
 // always; /headers/<i>/secretValue (header.<lower name>) for each header object without a plain
-// value; /auth/password for basic and /auth/token for bearer auth; /signing/secret when signing is
-// an object. A slot's content is never read.
+// value; /auth/password for basic, /auth/token for bearer and /auth/clientSecret
+// (auth.client_secret) for oauth2 auth; /signing/secret when signing is an object; /tls/clientCert
+// (tls.cert) and /tls/clientKey (tls.key) when tls is an object (#602). A slot's content is never
+// read.
 func (n *Notifier) SecretSlots(raw json.RawMessage) ([]notify.SecretSlot, error) {
 	var s map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &s); err != nil || s == nil {
@@ -258,17 +456,23 @@ func (n *Notifier) SecretSlots(raw json.RawMessage) ([]notify.SecretSlot, error)
 			out = append(out, notify.SecretSlot{Pointer: "/auth/password", Key: "auth.password"})
 		case "bearer":
 			out = append(out, notify.SecretSlot{Pointer: "/auth/token", Key: "auth.token"})
+		case "oauth2":
+			out = append(out, notify.SecretSlot{Pointer: "/auth/clientSecret", Key: "auth.client_secret"})
 		}
 	}
 	var signing map[string]json.RawMessage
 	if json.Unmarshal(s["signing"], &signing) == nil && signing != nil {
 		out = append(out, notify.SecretSlot{Pointer: "/signing/secret", Key: "signing.secret"})
 	}
+	var tlsM map[string]json.RawMessage
+	if json.Unmarshal(s["tls"], &tlsM) == nil && tlsM != nil {
+		out = append(out, notify.SecretSlot{Pointer: "/tls/clientCert", Key: "tls.cert"}, notify.SecretSlot{Pointer: "/tls/clientKey", Key: "tls.key"})
+	}
 	return out, nil
 }
 
 // SecretRefs maps each secret key to its stored ref: url, header.<lower name>, auth.password,
-// auth.token and signing.secret.
+// auth.token, auth.client_secret, signing.secret, tls.cert and tls.key.
 func (n *Notifier) SecretRefs(raw json.RawMessage) (map[string]uuid.UUID, error) {
 	s, err := parse(raw)
 	if err != nil {
@@ -302,10 +506,22 @@ func (n *Notifier) SecretRefs(raw json.RawMessage) (map[string]uuid.UUID, error)
 			if err := put("auth.token", a.Token); err != nil {
 				return nil, err
 			}
+		case "oauth2":
+			if err := put("auth.client_secret", a.ClientSecret); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if s.Signing != nil {
 		if err := put("signing.secret", &s.Signing.Secret); err != nil {
+			return nil, err
+		}
+	}
+	if t := s.TLS; t != nil && (t.ClientCert != nil || t.ClientKey != nil) {
+		if err := put("tls.cert", t.ClientCert); err != nil {
+			return nil, err
+		}
+		if err := put("tls.key", t.ClientKey); err != nil {
 			return nil, err
 		}
 	}
