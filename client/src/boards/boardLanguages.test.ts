@@ -14,7 +14,12 @@ const text = (id: string): PanelSpec => ({
 const spec = (panels: PanelSpec[], sections: PanelSpec[][] = []): BoardSpec => ({
   title: 'Board',
   panels,
-  sections: sections.map((ps, i) => ({ id: `s-${String(i)}`, title: 'S', collapsed: false, panels: ps })),
+  sections: sections.map((ps, i) => ({
+    id: `s-${String(i)}`,
+    title: 'S',
+    collapsed: false,
+    panels: ps,
+  })),
 });
 
 describe('unit:board-languages', () => {
@@ -36,8 +41,8 @@ describe('unit:board-languages', () => {
         { ref: 'B', lang: 'expression', text: '$A * 2' },
       ],
     } as unknown as PanelSpec;
-    expect(boardLanguages(spec([text('p-1'), panel('p-2', 'Rate', 'up')], [[logs, multi]]))).toEqual(
-      ['promql', 'logql'],
-    );
+    expect(
+      boardLanguages(spec([text('p-1'), panel('p-2', 'Rate', 'up')], [[logs, multi]])),
+    ).toEqual(['promql', 'logql']);
   });
 });

@@ -1,44 +1,60 @@
 /**
  * A board panel's alert entries (#527 §4.1): the panel menu's Add alert… and, with display
  * thresholds, Promote thresholds to alerts…, each refused with its reason as a muted second line
- * while `addAlertBlock` says so; and the alert window or the promote dialog, mounted by the panel
- * whose id the board's request names. Both read the board's authoring context, which changes with
- * the board's state: they are their own components, so the panel frame itself does not re-render
- * with it (#111).
+ * while `addAlertBlock` says so; and the mount of the alert window or the promote dialog, by the
+ * panel whose id the board's request names. Both read the board's authoring context, which changes
+ * with the board's state: they are their own components, so the panel frame itself does not
+ * re-render with it (#111). The window and the dialogs are a dynamic entry (`PanelAlertDialogs-*`,
+ * #752): a board loads alert editing only when it opens. The menu's items start its import as the
+ * menu opens, and the board's `open` as a request is made, so it is usually in before it renders;
+ * until then nothing shows, and a chunk that fails to load shows a notice.
  */
-import { useContext, useState, type JSX, type ReactNode } from 'react';
-import type { DataPanelSpec } from '../../api/types';
-import { useAlertAuthoring, type AuthoringRequest } from '../../alerts/authoring';
-import { BoardAlertsContext } from '../../alerts/boardAlerts';
 import {
-  addAlertBlock,
-  defaultConditionRef,
-  suggestThreshold,
-  visibleValues,
-  type PanelSource,
-} from '../../alerts/fromPanel';
-import { seedFromInspect, type AlertSeed } from '../../alerts/seed';
+  lazy,
+  Suspense,
+  useContext,
+  useEffect,
+  useState,
+  type ComponentType,
+  type JSX,
+  type ReactNode,
+} from 'react';
+import type { DataPanelSpec } from '../../api/types';
+import { useAlertAuthoring } from '../../alerts/authoring';
+import { addAlertBlock } from '../../alerts/fromPanel';
 import { ta } from '../../alerts/t';
 import { CAPABILITIES } from '../../app/capabilities';
-import { BoardFiltersContext } from '../../boards/boardFilters';
 import { BoardRunContext } from '../../boards/boardRunContext';
-import { displayedSource } from '../../boards/mergeRuns';
-import { panelView } from '../../boards/panelRun';
 import type { PanelRun } from '../../boards/usePanelRun';
 import { cx } from '../../kit/cx';
 import { MenuItem } from '../../kit/Menu';
-import type { VisKind } from '../../engine/api';
-import { useTimeContext } from '../../state/useTimeContext';
+import { ChunkBoundary } from '../../widgets/text/ChunkBoundary';
 import styles from './Board.module.css';
-import { LinkDriftDialog } from './LinkDriftDialog';
-import { PanelAlertEditor } from './PanelAlertEditor';
-import { PromoteThresholdsDialog } from './PromoteThresholdsDialog';
+import type { PanelAlertDialogProps } from './PanelAlertDialogs';
+
+let loaded: ComponentType<PanelAlertDialogProps> | null = null;
+const load = () =>
+  import('./PanelAlertDialogs').then((m) => {
+    loaded = m.PanelAlertDialog;
+    return { default: m.PanelAlertDialog };
+  });
+const LazyDialog = lazy(load);
+
+/** Starts the alert window's and dialogs' import (a no-op once loaded). */
+export function preloadPanelAlertDialogs(): void {
+  load().catch(() => undefined);
+}
 
 /** The panel menu's alert items; nothing outside a board or with alerting off. */
 export function PanelAlertMenuItems({ panel }: { readonly panel: DataPanelSpec }): ReactNode {
   const authoring = useAlertAuthoring();
   const { vars } = useContext(BoardRunContext);
-  if (authoring === null || !CAPABILITIES.alerting) return null;
+  const on = authoring !== null && CAPABILITIES.alerting;
+  // Rendered while the panel menu is open: the alert window's chunk starts with it (#752).
+  useEffect(() => {
+    if (on) preloadPanelAlertDialogs();
+  }, [on]);
+  if (!on) return null;
   const block = addAlertBlock(panel, authoring.savedPanel(panel.id), vars);
   const reason =
     block === null ? null : (
@@ -83,116 +99,28 @@ export interface PanelAlertMountProps {
   readonly body: () => ReactNode;
 }
 
-/**
- * The panel's alert window, promote dialog or link dialog (#674: Compare and Re-sync of a row),
- * while the board's request names this panel.
- */
+/** The panel's alert window, promote dialog or link dialog, while the board's request names it. */
 export function PanelAlertMount(p: PanelAlertMountProps): JSX.Element | null {
   const authoring = useAlertAuthoring();
-  const { announce } = useContext(BoardAlertsContext);
   const request = authoring?.request ?? null;
   if (authoring === null || request === null || request.panelId !== p.panel.id) return null;
-  if (request.kind === 'link') {
-    const title = p.panel.title === '' ? p.panel.id : p.panel.title;
-    return (
-      <LinkDriftDialog
-        key={`link:${request.uid}:${request.view}`}
-        uid={request.uid}
-        board={authoring.board.uid}
-        panel={p.panel.id}
-        where={ta('alerts.boards.where', { board: authoring.board.title, panel: title })}
-        view={request.view}
-        resyncBlocked={null}
-        onResynced={(_rule, message) => {
-          announce(message);
-        }}
-        onClose={() => {
-          authoring.close();
-        }}
-      />
-    );
-  }
-  return (
-    <Mounted
-      key={`${request.kind}:${request.kind === 'edit' ? request.uid : ''}`}
-      {...p}
-      request={request}
-      board={authoring.board}
-      saved={authoring.savedPanel(p.panel.id)}
-      onClose={() => {
-        authoring.close();
-      }}
-    />
-  );
+  return <DialogSlot {...p} />;
 }
 
-function Mounted(
-  p: PanelAlertMountProps & {
-    readonly request: Exclude<AuthoringRequest, { kind: 'link' }>;
-    readonly board: PanelSource['board'];
-    readonly saved: DataPanelSpec | null;
-    readonly onClose: () => void;
-  },
-): JSX.Element {
-  const { vars } = useContext(BoardRunContext);
-  const filters = useContext(BoardFiltersContext)?.filters;
-  const { window: w } = useTimeContext();
-  // What the window opened with: the panel, its run and its seed do not move under the draft.
-  const [src] = useState<PanelSource>(() => ({
-    board: p.board,
-    panel: p.saved ?? p.panel,
-    stepMs: p.run.stepMs,
-    vars,
-    filters: (filters ?? []).map((f) => ({ label: f.key, value: f.value })),
-  }));
-  const [seed] = useState<AlertSeed>(() => {
-    const outcome = p.run.outcome;
-    const r = p.request;
-    if (r.kind === 'create' && r.inspect !== undefined) {
-      return seedFromInspect(
-        r.inspect,
-        (ref, key) => visibleValues(outcome, ref, key),
-        (key) => (outcome === null ? 'A' : displayedSource(outcome, key).ref),
-      );
-    }
-    const ref = defaultConditionRef(src.panel);
-    // A dragged display threshold (#673 §4.5): its value and comparison, as dragged.
-    if (r.kind === 'create' && r.threshold !== undefined) {
-      return {
-        window: { fromMs: w.fromMs, toMs: w.toMs },
-        threshold: r.threshold.value,
-        op: r.threshold.op,
-      };
-    }
-    return {
-      window: { fromMs: w.fromMs, toMs: w.toMs },
-      threshold: suggestThreshold(visibleValues(outcome, ref), 'above'),
-    };
-  });
-  // An `auto` panel's resolved kind, as the board draws it: the backtest's (#673 §4.2a).
-  const [resolved] = useState<VisKind | null>(() => {
-    const v = panelView(p.run, src.panel.vis, src.panel.title);
-    return v.kind === 'frame' ? v.vis : null;
-  });
-  if (p.request.kind === 'promote') {
-    return (
-      <PromoteThresholdsDialog
-        src={src}
-        tenant={p.tenant}
-        resolved={resolved}
-        onClose={p.onClose}
-      />
-    );
-  }
+/** Fixed at mount: the loaded dialog once its chunk has arrived, else the lazy one. */
+function DialogSlot(p: PanelAlertMountProps): JSX.Element {
+  const [Dialog] = useState<ComponentType<PanelAlertDialogProps>>(() => loaded ?? LazyDialog);
   return (
-    <PanelAlertEditor
-      request={p.request}
-      src={src}
-      seed={seed}
-      tenant={p.tenant}
-      body={p.body()}
-      resolved={resolved}
-      onClose={p.onClose}
-    />
+    <ChunkBoundary
+      fallback={
+        <p role="alert" className={cx(styles['notice'])}>
+          {ta('alerts.panel.loadFailed')}
+        </p>
+      }
+    >
+      <Suspense fallback={null}>
+        <Dialog {...p} />
+      </Suspense>
+    </ChunkBoundary>
   );
 }
