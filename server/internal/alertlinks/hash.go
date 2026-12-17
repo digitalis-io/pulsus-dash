@@ -193,7 +193,12 @@ func RefHashes(qs []Query) map[string]string {
 		if _, done := out[q.Ref]; done {
 			continue
 		}
-		if h, err := QueryHash(qs, []string{q.Ref}); err == nil {
+		closure := qs
+		if q.Lang != "expression" {
+			// A query that is not an expression is its own closure: no closure walk (#647 §4.4).
+			closure = []Query{q}
+		}
+		if h, err := QueryHash(closure, []string{q.Ref}); err == nil {
 			out[q.Ref] = h
 		}
 	}
