@@ -70,6 +70,12 @@ export const messages = {
   'board.remote':
     'This board was saved elsewhere (version {version}). Saving will ask which version to keep.',
   'board.reloadFailed': 'Could not reload this board. Your changes are kept.',
+  'board.editorLoadFailed':
+    "The editor couldn't be loaded. Your changes to this board are kept while this page is open: retry, or close this and save them.",
+  'lazy.loading': 'Loading editor…',
+  'lazy.cancel': 'Cancel',
+  'lazy.retry': 'Retry',
+  'lazy.close': 'Close',
   'board.events.truncated': 'Showing the newest 500 events in this time range.',
   'board.events.failed': 'Events could not be loaded.',
   'board.alerts.failed': 'Alerts could not be loaded.',
@@ -347,6 +353,7 @@ export const messages = {
     'Line, Heatmap and Stat draw metric queries. Choose Auto, Logs or Bars for log lines.',
   'panel.logs.label': 'Log lines: {title}',
   'panel.logs.fullScreen': 'Shown at full screen',
+  'panel.logs.loadFailed': "Log lines couldn't be shown. Reload the page to try again.",
   'panel.unit': 'in {unit}',
   'panel.loading': 'Loading',
   'panel.empty': 'Add a query',

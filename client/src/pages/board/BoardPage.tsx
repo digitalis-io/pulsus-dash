@@ -49,6 +49,7 @@ import { addAlertBlock } from '../../alerts/fromPanel';
 import { ta } from '../../alerts/t';
 import { boardKeyAction } from '../../boards/boardKeys';
 import { BoardHealthContext, useBoardHealthStore } from '../../boards/boardHealth';
+import { boardLanguages } from '../../boards/boardLanguages';
 import { BoardRunProvider } from '../../boards/boardRun';
 import { boardTimeInit, isTimeReady, type TimeTarget } from '../../boards/boardTime';
 import {
@@ -93,6 +94,7 @@ import { contextSearchString } from '../../state/contextSearch';
 import { FollowGate, FollowGateContext } from '../../state/followGate';
 import { useBoardParams } from '../../state/useBoardParams';
 import { useVariableLists } from '../../boards/useVariableLists';
+import { preloadQueryLanguage } from '../../boards/useQueryLanguage';
 import { useClock, useTimeContext } from '../../state/useTimeContext';
 import pages from '../pages.module.css';
 import styles from './Board.module.css';
@@ -102,9 +104,10 @@ import { BoardGuard } from './BoardGuard';
 import { BoardModeContext } from './boardMode';
 import { BoardSection } from './BoardSection';
 import { BoardToolbar } from './BoardToolbar';
-import { focusAfterEditor, PanelEditor } from './PanelEditor';
+import { focusAfterEditor } from './editorFocus';
+import { PanelEditorSlot, preloadBoardEditors, WidgetEditorSlot } from './lazyEditors';
+import { preloadPanelAlertDialogs } from './PanelAlertAuthoring';
 import { PanelFrame, type PanelFrameProps } from './PanelFrame';
-import { WidgetEditor } from './WidgetEditor';
 
 // The grid chunk (react-grid-layout, ADR-0014 §8): one grid serves View and Edit mode, so the
 // panels stay mounted across the modes (#111). It is a lazy chunk of its own, requested as the
@@ -165,7 +168,13 @@ export function BoardPage() {
   const { search } = useTimeContext();
   const board = useQuery({
     queryKey: ['board', tenant, uid],
-    queryFn: ({ signal }) => api.getBoard(tenant, uid, signal),
+    // The languages the board's panels use start as its read answers (#752), before the panels
+    // mount; a board of widgets only starts none.
+    queryFn: ({ signal }) =>
+      api.getBoard(tenant, uid, signal).then((b) => {
+        for (const lang of boardLanguages(b.spec)) preloadQueryLanguage(lang);
+        return b;
+      }),
     retry: (count, e) => !isApiError(e, 'notFound') && count < 1,
   });
   const notFound = board.isError && isApiError(board.error, 'notFound');
@@ -267,6 +276,11 @@ function BoardEditor({
     soloRef.current = solo;
     editRef.current = edit;
   });
+  // Edit mode (Edit board, a link into Edit mode, Duplicate or Remove from a panel's menu): the
+  // editors' chunks start now, so the first editor opens without waiting for them (#752).
+  useEffect(() => {
+    if (edit) preloadBoardEditors().catch(() => undefined);
+  }, [edit]);
   const chromeMode = solo ? 'view' : s.mode;
   // The board's defined variables (spec v9, plan #289): read with the `$` escape from the URL.
   const defs = useMemo(() => s.draft.variables ?? NO_VARIABLES, [s.draft.variables]);
@@ -603,6 +617,8 @@ function BoardEditor({
   // The editor opens in a transition: React renders the dialog in slices that yield to the
   // browser instead of in one long task after the click (#111, PRF-005).
   const onEdit = useCallback((id: string) => {
+    // The editor's chunk starts with the click, beside the transition's render (#752).
+    preloadBoardEditors().catch(() => undefined);
     if (!editRef.current) setSolo(true);
     startTransition(() => {
       dispatch({ type: 'enterEdit' });
@@ -752,6 +768,11 @@ function BoardEditor({
   const closeAuthoring = useCallback(() => {
     setAuthorRequest(null);
   }, []);
+  // A request (the menu, the Inspector, an alert's Compare) starts the dialogs' chunk (#752).
+  const openAuthoring = useCallback((r: AuthoringRequest) => {
+    preloadPanelAlertDialogs();
+    setAuthorRequest(r);
+  }, []);
   const stateRef = useRef(s);
   useLayoutEffect(() => {
     stateRef.current = s;
@@ -761,12 +782,12 @@ function BoardEditor({
   const authoring = useMemo<AlertAuthoring>(
     () => ({
       request: authorRequest,
-      open: setAuthorRequest,
+      open: openAuthoring,
       close: closeAuthoring,
       board: { uid, title: headTitle, version: headVersion },
       savedPanel: (id) => savedPanel(stateRef.current, id),
     }),
-    [authorRequest, closeAuthoring, uid, headTitle, headVersion],
+    [authorRequest, openAuthoring, closeAuthoring, uid, headTitle, headVersion],
   );
   // The Inspector's Create alert on a board panel (#527 §4.1): refused with its reason, or the
   // panel's alert window seeded from the inspect. Stable: it reads the board as it is when pressed.
@@ -966,7 +987,7 @@ function BoardEditor({
           </Suspense>
         </div>
         {dialogPanel !== null && selected !== undefined && (
-          <PanelEditor
+          <PanelEditorSlot
             key={dialogPanel.id}
             panel={dialogPanel}
             tenant={tenant}
@@ -991,7 +1012,7 @@ function BoardEditor({
           />
         )}
         {dialogWidget !== null && widgetDef !== undefined && selected !== undefined && (
-          <WidgetEditor
+          <WidgetEditorSlot
             key={dialogWidget.id}
             panel={dialogWidget}
             def={widgetDef}

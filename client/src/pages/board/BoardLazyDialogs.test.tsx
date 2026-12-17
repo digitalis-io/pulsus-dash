@@ -1,0 +1,228 @@
+/**
+ * unit:board-lazy-dialogs (#752 review r1): the panel editor, the widget editor and the panel's
+ * alert dialogs load on demand. While a chunk loads, the dialog's modal shell shows at once, with
+ * focus inside it, "Loading editor…" and a Cancel that, like Escape, closes it; a chunk that
+ * arrives after a cancel opens nothing. A failed import shows its notice in the same shell, with
+ * Retry and Close, never "reload"; Close returns to the board with its draft, which still saves.
+ */
+import { act, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PanelSpec } from '../../api/types';
+import { resetQueryLanguages } from '../../boards/useQueryLanguage';
+import { flush, openBoard, openMenu, ready } from '../../test/boardPanelKit';
+import { panel } from '../../test/boardTestKit';
+import {
+  installIntersectionObserver,
+  uninstallIntersectionObserver,
+} from '../../test/fakeIntersectionObserver';
+import { installResizeObserver } from '../../test/fakeResizeObserver';
+import { panelEditorLoader, widgetEditorLoader } from './lazyEditors';
+import { panelAlertDialogLoader } from './PanelAlertAuthoring';
+
+vi.mock('../../editor/editor', () => import('../../test/fakeEditor'));
+vi.setConfig({ testTimeout: 60_000 });
+
+beforeEach(() => {
+  installResizeObserver();
+  installIntersectionObserver();
+  resetQueryLanguages();
+  panelEditorLoader.reset();
+  widgetEditorLoader.reset();
+  panelAlertDialogLoader.reset();
+});
+
+afterEach(() => {
+  uninstallIntersectionObserver();
+  panelEditorLoader.reset();
+  widgetEditorLoader.reset();
+  panelAlertDialogLoader.reset();
+});
+
+/** An import held until `release` (the real module) or `fail`. */
+function held<T>(real: () => Promise<T>) {
+  let release: () => void = () => undefined;
+  let fail: () => void = () => undefined;
+  const promise = new Promise<T>((resolve, reject) => {
+    release = () => {
+      void real().then(resolve);
+    };
+    fail = () => {
+      reject(new Error('chunk failed to load'));
+    };
+  });
+  return { importer: () => promise, release, fail };
+}
+
+const TEXT: PanelSpec = {
+  id: 'p-2',
+  title: 'Notes',
+  grid: { x: 6, y: 0, w: 6, h: 8 },
+  vis: { kind: 'text', options: { mode: 'markdown', content: 'x' } },
+} as unknown as PanelSpec;
+
+const shell = (name: string) => screen.findByRole('dialog', { name });
+
+async function expectPending(name: string): Promise<HTMLElement> {
+  const d = await shell(name);
+  expect(d).toHaveTextContent('Loading editor…');
+  expect(d).toHaveAttribute('aria-busy', 'true');
+  expect(within(d).getByRole('button', { name: 'Cancel' })).toBeTruthy();
+  await waitFor(() => {
+    expect(d.contains(document.activeElement)).toBe(true);
+  });
+  return d;
+}
+
+describe('unit:board-lazy-dialogs pending', () => {
+  it('panel editor: the shell at once; Escape closes it; a late chunk opens nothing', async () => {
+    const h = held(async () => (await import('./PanelEditor')).PanelEditor);
+    panelEditorLoader.reset(h.importer);
+    const t = openBoard([panel('p-1', 'Latency', 'up', 'line')]);
+    await ready('Latency');
+    await openMenu(t, 'Latency');
+    await t.user.click(screen.getByRole('menuitem', { name: 'Edit panel' }));
+    await expectPending('Edit panel');
+    await t.user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Edit panel' })).toBeNull();
+    });
+    act(() => {
+      h.release();
+    });
+    await flush();
+    expect(screen.queryByRole('dialog', { name: 'Edit panel' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
+  });
+
+  it('panel editor: the chunk arrives and the editor takes the shell’s place', async () => {
+    const h = held(async () => (await import('./PanelEditor')).PanelEditor);
+    panelEditorLoader.reset(h.importer);
+    const t = openBoard([panel('p-1', 'Latency', 'up', 'line')]);
+    await ready('Latency');
+    await openMenu(t, 'Latency');
+    await t.user.click(screen.getByRole('menuitem', { name: 'Edit panel' }));
+    await expectPending('Edit panel');
+    act(() => {
+      h.release();
+    });
+    // The shell's element goes and the editor's own dialog takes its place.
+    const title = await screen.findByRole('textbox', { name: 'Title' });
+    const d = screen.getByRole('dialog', { name: 'Edit panel' });
+    expect(d.contains(title)).toBe(true);
+    expect(d).not.toHaveTextContent('Loading editor…');
+  });
+
+  it('widget editor: Cancel closes the shell; a late chunk opens nothing', async () => {
+    const h = held(async () => (await import('./WidgetEditor')).WidgetEditor);
+    widgetEditorLoader.reset(h.importer);
+    const t = openBoard([panel('p-1', 'Latency', 'up', 'line'), TEXT]);
+    await ready('Latency', 'Notes');
+    await openMenu(t, 'Notes');
+    await t.user.click(screen.getByRole('menuitem', { name: 'Edit panel' }));
+    const d = await expectPending('Edit text panel');
+    await t.user.click(within(d).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Edit text panel' })).toBeNull();
+    });
+    act(() => {
+      h.release();
+    });
+    await flush();
+    expect(screen.queryByRole('dialog', { name: 'Edit text panel' })).toBeNull();
+  });
+
+  it('alert dialog: the shell at once; Cancel before arrival; a late chunk opens nothing', async () => {
+    const h = held(async () => (await import('./PanelAlertDialogs')).PanelAlertDialog);
+    panelAlertDialogLoader.reset(h.importer);
+    const t = openBoard([panel('p-1', 'Latency', 'up', 'line')]);
+    await ready('Latency');
+    await openMenu(t, 'Latency');
+    await t.user.click(screen.getByRole('menuitem', { name: /^Add alert…/ }));
+    const d = await expectPending('Alert editing');
+    await t.user.click(within(d).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Alert editing' })).toBeNull();
+    });
+    act(() => {
+      h.release();
+    });
+    await flush();
+    expect(screen.queryByRole('dialog', { name: /^New alert/ })).toBeNull();
+  });
+
+  it('alert dialog: the chunk arrives and the alert window opens', async () => {
+    const h = held(async () => (await import('./PanelAlertDialogs')).PanelAlertDialog);
+    panelAlertDialogLoader.reset(h.importer);
+    const t = openBoard([panel('p-1', 'Latency', 'up', 'line')]);
+    await ready('Latency');
+    await openMenu(t, 'Latency');
+    await t.user.click(screen.getByRole('menuitem', { name: /^Add alert…/ }));
+    await expectPending('Alert editing');
+    act(() => {
+      h.release();
+    });
+    expect(await screen.findByRole('dialog', { name: 'New alert · Latency' })).toBeTruthy();
+  });
+});
+
+describe('unit:board-lazy-dialogs failed import', () => {
+  it('a dirty board: the notice in the shell, Close, and the board still saves', async () => {
+    const t = openBoard([panel('p-1', 'Latency', 'up', 'line')]);
+    await ready('Latency');
+    await t.user.click(await screen.findByRole('button', { name: 'Edit board' }));
+    await t.user.click(await screen.findByRole('button', { name: 'Add section' }));
+    panelEditorLoader.reset(() => Promise.reject(new Error('chunk failed to load')));
+    await openMenu(t, 'Latency');
+    await t.user.click(screen.getByRole('menuitem', { name: 'Edit panel' }));
+    const d = await shell('Edit panel');
+    const alert = await within(d).findByRole('alert');
+    expect(alert).toHaveTextContent('Your changes to this board are kept while this page is open');
+    expect(d.textContent).not.toMatch(/reload/i);
+    expect(d).not.toHaveAttribute('aria-busy', 'true');
+    expect(within(d).getByRole('button', { name: 'Retry' })).toBeTruthy();
+    await t.user.click(within(d).getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Edit panel' })).toBeNull();
+    });
+    await t.user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(screen.getByRole('status', { name: 'Save status' })).toHaveTextContent('Saved');
+    });
+    const saved = await t.api.getBoard('demo', 'b-1');
+    expect(saved.spec.sections).toHaveLength(1);
+  });
+
+  it('Retry imports again and opens the editor', async () => {
+    let tries = 0;
+    panelEditorLoader.reset(async () => {
+      tries += 1;
+      if (tries === 1) throw new Error('chunk failed to load');
+      return (await import('./PanelEditor')).PanelEditor;
+    });
+    const t = openBoard([panel('p-1', 'Latency', 'up', 'line')]);
+    await ready('Latency');
+    await openMenu(t, 'Latency');
+    await t.user.click(screen.getByRole('menuitem', { name: 'Edit panel' }));
+    const d = await shell('Edit panel');
+    await within(d).findByRole('alert');
+    await t.user.click(within(d).getByRole('button', { name: 'Retry' }));
+    const title = await screen.findByRole('textbox', { name: 'Title' });
+    expect(screen.getByRole('dialog', { name: 'Edit panel' }).contains(title)).toBe(true);
+    expect(tries).toBe(2);
+  });
+
+  it('alert dialog: the notice with Retry and Close, never reload', async () => {
+    panelAlertDialogLoader.reset(() => Promise.reject(new Error('chunk failed to load')));
+    const t = openBoard([panel('p-1', 'Latency', 'up', 'line')]);
+    await ready('Latency');
+    await openMenu(t, 'Latency');
+    await t.user.click(screen.getByRole('menuitem', { name: /^Add alert…/ }));
+    const d = await shell('Alert editing');
+    await within(d).findByRole('alert');
+    expect(d.textContent).not.toMatch(/reload/i);
+    await t.user.click(within(d).getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Alert editing' })).toBeNull();
+    });
+  });
+});

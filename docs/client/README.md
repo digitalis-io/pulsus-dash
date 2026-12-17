@@ -504,7 +504,9 @@ PromQL queries, data-source check and `/prom/*` reads of #62) and one
   T09-009) and its `hint`.
 
 `fields` is `[]` and `detail` is `{}` when there is nothing to carry.
-`createApi()` returns `HttpApi` when `VITE_API_MODE` is `http`, else `StubApi`.
+`createApi()` returns `HttpApi` when `VITE_API_MODE` is `http`, else `StubApi`. It tests the build-time
+constant itself, as the `ApiContext` default does, so the http build holds no `StubApi`
+([code splitting](code-splitting.md#the-production-build-holds-no-stub-api), #752).
 
 | Method | Result |
 |---|---|

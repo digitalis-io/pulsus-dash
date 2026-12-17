@@ -1,0 +1,147 @@
+# Code splitting: what loads when
+
+The client is one entry chunk, the route chunks and a set of dynamic entries that load only when a
+view needs them. This page says which code loads at which point, how the on-demand loads keep the
+page steady, which build checks hold the split in place and how to measure it. The budgets
+themselves are in [Build, test and CI: bundle budgets](../development/build-and-ci.md#bundle-budgets).
+
+Designs: [PRF-009](../../designs/product/09-performance-contract.md#prf-009--core-bundle-size-and-lazy-loading)
+(workbenches, editors and the engine lazy-loaded),
+[PRF-033](../../designs/product/09-performance-contract.md#prf-033--bundle-size-and-dom-room-gates)
+(the bundle-size gate), [ADR-0014 §8](../../designs/adr/0014-typescript-react-web-client.md)
+(bundle budgets) and [ADR-0024](../../designs/adr/0024-markdown-runtime-dependencies.md) (the
+Markdown packages).
+
+## The layers
+
+| Layer | What | When it loads |
+|---|---|---|
+| Initial | `index.html`'s static closure, one chunk (`INITIAL_GROUP`, #263): React, the router, the shell, the API client, the message catalogue | the first request |
+| Route | each page (`app/routeModules.ts`): `BoardsPage`, `BoardPage`, `MetricsPage`, `LogsPage`, `RulesPage`, `RuleEditorPage`, `AdminPage` | on navigation, or on hover and focus of a link to it (`preloadRoute`) |
+| Board grid | `BoardGrid` (react-grid-layout) | as the board route's module arrives (#652) |
+| Panel kinds | the Text widget's Markdown (`TextMarkdown`), the geomap host (`GeoMapFrame`) and scene, the 3D workspace | as a panel of that kind mounts |
+| Query languages | `editor-*` chunks: the PromQL and LogQL languages (`LANGUAGES`, `useQueryLanguage`) | PromQL at route start on Explore › Metrics and on a board, beside the board's read (#649), unless a cached copy of that board (the page's board query cache) shows no PromQL panel (#752). The board's read then starts any other language its data panels use (`boardLanguages`) |
+| Query editor UI | `editor-ui-*` chunks: the CodeMirror editors (`src/editor/editor.ts`, `logqlEditor.ts`), named apart from the languages by `vite.config.ts` (still `editor-*` for the editor closure) | as a query field renders (Explore, the panel editor) |
+| On demand (#752) | the panel editor (`PanelEditor-*`), the widget editor (`WidgetEditor-*`), the log stream (`LogStream-*`) and a panel's alert window and dialogs (`PanelAlertDialogs-*`) | when the user starts that work; see below |
+| Engine | `dash-engine-*` | after the first paint of a chart route (`chartWarmup.ts`) |
+
+A board with only Text panels therefore loads the board route, the grid, the Markdown chunk and
+the shared chunks they import, and no query editor UI, panel or widget editor, log stream or
+alert-editing chunk. Opened cold (never seen on the page), it may load the PromQL language's
+`editor-*` chunks, which the route starts before it knows the board; opened again from the page's
+cache, it loads none.
+`e2e:lazy-load text board` (`e2e/widgets.spec.ts`) checks that in a browser, and the board-load
+baseline (`e2e/fixtures/board-load-baseline.chromium.json`) lists every request of such a board.
+
+## On-demand loads (#752)
+
+Each on-demand view follows one pattern, so it neither leaves a blank frame nor moves the layout:
+
+- **A preload on intent.** The import starts before the view renders, at the first sign the user
+  is going there, and again (a no-op once loaded) when it renders:
+
+  | View | Module | Started by |
+  |---|---|---|
+  | Panel and widget editors | `pages/board/lazyEditors.tsx` (`preloadBoardEditors`) | Edit mode (Edit board, a link into Edit mode, Duplicate or Remove from a panel menu); a panel's Edit, or the Inspector's Edit query, with the click |
+  | Log stream | `logs/LazyLogStream.tsx` (`preloadLogStream`) | a LogQL stream panel's mount, beside its first query |
+  | Alert window and dialogs | `pages/board/PanelAlertAuthoring.tsx` (`preloadPanelAlertDialogs`) | the panel menu opening (its alert items render); any authoring request (the menu, the Inspector's Create alert, an alert's Compare or Re-sync) |
+
+- **The dialog's shell while loading** (`pages/board/lazyDialog.tsx`, `LazyDialog`). The editors
+  and the alert dialogs are modal dialogs over the board. Until a chunk arrives, the dialog's
+  modal shell shows at once: its title (`Edit panel`, the widget's edit title, or `Alert editing`),
+  `aria-busy`, the focus inside it (React Aria's modal contains it), "Loading editor…" and Cancel.
+  Cancel, Escape or a click outside close it and end the request (the editor's `onClose`, the
+  authoring `close`); the slot unmounts, so a chunk that arrives after a cancel opens nothing.
+  When the chunk arrives, the real dialog takes the shell's place.
+- **A failed import in the same shell.** The shell shows the notice (`board.editorLoadFailed`,
+  `alerts.panel.loadFailed`): the board's changes are kept while the page is open. It offers Retry
+  (a `DialogLoader` forgets a failed import, so Retry imports again) and Close, which returns to
+  the board with its draft, still in Edit mode and still saveable. It never asks for a reload,
+  which would lose an unsaved draft.
+- **The log stream** (`LazyLogStream`) fixes its component at mount (the loaded one once its chunk
+  has arrived, else a `lazy` one), so a late chunk never remounts a scrolled stream. Until it
+  arrives it shows the stream's own pending line (`logs.loading`) in the panel's message style
+  inside the stream body, which the grid has already sized; a failed chunk shows
+  `panel.logs.loadFailed` there (`ChunkBoundary`).
+- **Loaded once per page.** A `DialogLoader` keeps the loaded component, so a later open renders
+  the dialog directly, with no shell. The board test kit loads them before each test file
+  (`boardTestKit.tsx`); `BoardLazyDialogs.test.tsx` holds and fails the imports
+  (`DialogLoader.reset`) to cover the shell, the cancel, Retry and Close.
+
+Explore › Logs imports `LogStream` statically: its first view is the stream. The rule editor page
+imports the alert-editing modules statically: they are that route's first view.
+
+To add an on-demand dialog, give it a module of its own that the route imports only with
+`import()` through a `dialogLoader`, start the import on intent, and render it through
+`LazyDialog`; add its source path to `ON_DEMAND_MODULES` in
+`client/scripts/lib/bundleModules.ts` and, when it is a dynamic entry, to `required.lazyModules` in
+`client/bundle-budgets.json`.
+
+## The production build holds no stub API
+
+`createApi()` (`api/index.ts`) and the `ApiContext` default (`app/providers.tsx`) test the
+build-time constant `import.meta.env.VITE_API_MODE === 'http'` directly, so the http build folds
+the test and tree-shakes the `StubApi`, its seed (`api/stubData.ts`) and the stub planners. The
+stub build and the unit tests keep a `StubApi` as the context default; the http build's default is
+`null`, and `useApi()` throws outside a provider (`main.tsx` always provides one).
+
+## One copy of each package
+
+`commonmark` 0.31 depends on `entities` 3, whose HTML decode table is about 80 KB of source;
+`parse5` 8 ships `entities` 9. `client/package.json` overrides commonmark's copy to `entities`
+9.0.0 (an npm `overrides` entry), so the Markdown and iframe-scanner chunks share one decoder.
+`commonmark` reads only `decodeHTMLStrict`, which both versions export with the same meaning
+(entities terminated by a semicolon).
+
+## Build checks
+
+`npm run origins` runs `scripts/check-bundle-modules.ts` on `dist` and `dist-http` (`ci:dep-audit`).
+It reads each build's module graph, written by `config/moduleGraph.ts` under
+`node_modules/.cache/dash-build/<outDir>/`, and its Vite manifest. The graph has two views:
+`modules.json` lists every module of each chunk as the bundler records it, for the import and
+forbidden-module rules (an empty `__vite-browser-external` stand-in included; fixture
+`scripts/__fixtures__/module-graph/empty-external.json`); `rendered.json` lists only the modules
+that render code, so a module the bundler tree-shook away is in no chunk, for the three rules
+below (a build without it falls back to `modules.json`). The rules this page relies on:
+
+| Rule | Fails when |
+|---|---|
+| `on-demand-in-route` | a module of `ON_DEMAND_MODULES` (the log stream `src/logs/LogStream.tsx`; the query editor, `src/editor/` but `lang/index.ts`, `lang/types.ts` and the languages' `lexer.ts` and `grammar.ts`, which data code reads; `PanelEditor.tsx`, `WidgetEditor.tsx`; `PanelAlertEditor.tsx`, `LinkDriftDialog.tsx`, `PromoteThresholdsDialog.tsx` and `src/pages/alerts/`) is in the static closure of `index.html` or `src/pages/board/BoardPage.tsx`. A missing root, an unknown import or a chunk without a module list is a finding too (`missing-route-root`, `bad-manifest-import`, `unmapped-chunk`) |
+| `stub-in-production` | a production build (no `src/dev/` key in its manifest) holds `src/api/StubApi.ts` or `src/api/stubData.ts` |
+| `duplicate-package` | an npm package is bundled from two install directories (a nested `node_modules/<pkg>`) |
+
+`bundle-size.ts` also fails `missing-artefact` when a `required.lazyModules` entry (now including
+`PanelEditor.tsx`, `WidgetEditor.tsx` and `PanelAlertDialogs.tsx`) is not a dynamic entry, and
+`lazy-in-initial` when one is in the initial JS.
+
+## Measuring
+
+`npm run size -- dist-http` after `VITE_API_MODE=http npx vite build --outDir dist-http` prints
+one row per file class; `total` is the production `totalExceptEngine`. To see which modules a chunk
+holds, build with `--sourcemap` into a scratch output directory and attribute each chunk's bytes to
+its sources through the maps; the module graph above lists the modules per chunk without sizes.
+
+The numbers of #752 (brotli, http build, same tree):
+
+| | Before | After |
+|---|---|---|
+| `totalExceptEngine` | 1 199 964 | 1 148 482 |
+| initial JS | 235 171 | 230 262 |
+| `TextMarkdown-*` | 51 215 | 13 073 |
+
+The drop comes from the single `entities` copy (about 37 KB) and the absent stub API (about
+24 KB, 6.6 KB of it initial JS); the on-demand split costs about 10 KB of the total, as each new
+chunk is compressed on its own, and buys a lighter first load for every board that does not edit,
+stream logs or author alerts.
+
+## Limits
+
+- The board route still imports the widget editor bodies (`TextEditorBody`, `ClockEditorBody`,
+  `BoardListEditorBody`) through the widget registry, the data panel's runtime (`PanelFrame`'s
+  data frame, the panel runs and the log pager they drive) and the board's alert overlay
+  (`AlertLayer`) and alert list, which every chart panel may draw: a Text-only board loads them
+  too.
+- A board never seen on the page loads the PromQL language at route start, whatever its panels,
+  so its first query does not wait for the language after the board answers (#649).
+- The chart engine's adapter (`engine-*`) is in the board route's static closure, and the
+  warm-up starts the engine on every board route, a Text-only board included.

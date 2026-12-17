@@ -47,3 +47,25 @@ describe('unit:initial-chunk-group', () => {
     expect(hit('/r/client/src/logs/LogStream.tsx')).toBe(false);
   });
 });
+
+describe('unit:editor-ui-chunk (#752 review r1)', () => {
+  type Name = (c: { facadeModuleId: string | null; moduleIds: string[] }) => string;
+  const name = (): Name => {
+    const output = clientConfig(absentEngine).build?.rolldownOptions?.output;
+    const o = Array.isArray(output) ? output[0] : output;
+    return o?.chunkFileNames as unknown as Name;
+  };
+
+  it('the query editor UI entries are editor-ui-*, the languages and shared editor chunks editor-*', () => {
+    const n = name();
+    for (const ui of ['/r/client/src/editor/editor.ts', '/r/client/src/editor/logqlEditor.ts']) {
+      expect(n({ facadeModuleId: ui, moduleIds: [ui] })).toBe('assets/editor-ui-[hash].js');
+    }
+    const promql = '/r/client/src/editor/lang/promql/promql.ts';
+    expect(n({ facadeModuleId: promql, moduleIds: [promql] })).toBe('assets/editor-[hash].js');
+    const shared = '/r/client/node_modules/@codemirror/view/dist/index.js';
+    expect(n({ facadeModuleId: null, moduleIds: [shared] })).toBe('assets/editor-[hash].js');
+    const page = '/r/client/src/pages/board/PanelEditor.tsx';
+    expect(n({ facadeModuleId: page, moduleIds: [page] })).toBe('assets/[name]-[hash].js');
+  });
+});
