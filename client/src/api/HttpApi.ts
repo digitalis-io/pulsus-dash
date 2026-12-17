@@ -80,6 +80,7 @@ import type {
   LinkDrift,
   ResyncExpect,
   BoardAlertOverlays,
+  ExploreAlertOverlays,
   ContactPointPage,
   PreviewDraft,
   RuleImportReport,
@@ -1520,6 +1521,19 @@ export class HttpApi implements Api {
         throw new ApiError('unavailable', message);
     }
     throw new ApiError('unknown', message);
+  }
+
+  /**
+   * `GET …/alerting/explore/overlays` (#647 §3.1): not yet.
+   */
+  getExploreAlertOverlays(
+    tenant: string,
+    _hashes: readonly string[],
+    w: { readonly fromMs: number; readonly toMs: number },
+    _prior?: ExploreAlertOverlays,
+    _signal?: AbortSignal,
+  ): Promise<ExploreAlertOverlays> {
+    return Promise.resolve({ tenant, from: w.fromMs, to: w.toMs, rules: [], etag: null });
   }
 
   /**

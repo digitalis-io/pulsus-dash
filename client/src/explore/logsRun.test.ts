@@ -87,9 +87,9 @@ describe('unit:logs-run', () => {
   it('nextLast keeps the last answer of this tenant', () => {
     const s = series();
     const streams = nextLast(null, 't', STREAMS);
-    expect(streams).toEqual({ tenant: 't', layout: 'streams', series: null });
+    expect(streams).toEqual({ tenant: 't', layout: 'streams', series: null, q: '' });
     const last = nextLast(streams, 't', state({ phase: 'series', series: s }));
-    expect(last).toEqual({ tenant: 't', layout: 'series', series: s });
+    expect(last).toEqual({ tenant: 't', layout: 'series', series: s, q: '' });
     expect(last?.series).toBe(s);
     expect(nextLast(last, 't', PENDING)).toBe(last);
     expect(nextLast(last, 't', failed(new Error('x')))).toBe(last);
@@ -99,7 +99,12 @@ describe('unit:logs-run', () => {
     expect(nextLast(last, 'u', PENDING)).toBeNull();
     expect(nextLast(last, 'u', failed(new Error('x')))).toBeNull();
     expect(nextLast(last, 'u', null)).toBeNull();
-    expect(nextLast(last, 'u', STREAMS)).toEqual({ tenant: 'u', layout: 'streams', series: null });
+    expect(nextLast(last, 'u', STREAMS)).toEqual({
+      tenant: 'u',
+      layout: 'streams',
+      series: null,
+      q: '',
+    });
     // #193: another filter set keeps the layout, never the series.
     const other = nextLast(last, 't', PENDING, '[["env","prod"]]');
     expect(other).toEqual({
@@ -107,8 +112,30 @@ describe('unit:logs-run', () => {
       filters: '[["env","prod"]]',
       layout: 'series',
       series: null,
+      q: '',
     });
     expect(nextLast(other, 't', PENDING, '[["env","prod"]]')).toBe(other);
+  });
+
+  it('nextLast records the query of the answer it takes; a kept one keeps its own (#647)', () => {
+    const s = series();
+    const q1 = nextLast(null, 't', state({ phase: 'series', series: s }), '[]', 'q1');
+    expect(q1?.q).toBe('q1');
+    // A run of q2 pending, failed or not started: the kept answer is still q1's.
+    expect(nextLast(q1, 't', PENDING, '[]', 'q2')).toBe(q1);
+    expect(nextLast(q1, 't', failed(new Error('x')), '[]', 'q2')?.q).toBe('q1');
+    expect(nextLast(q1, 't', null, '[]', 'q2')?.q).toBe('q1');
+    // The same answer is kept as it is.
+    expect(nextLast(q1, 't', state({ phase: 'series', series: s }), '[]', 'q2')).toBe(q1);
+    const s2 = series(2);
+    const q2 = nextLast(q1, 't', state({ phase: 'series', series: s2 }), '[]', 'q2');
+    expect(q2).toEqual({ tenant: 't', layout: 'series', series: s2, q: 'q2' });
+    expect(nextLast(q2, 't', STREAMS, '[]', 'q3')).toEqual({
+      tenant: 't',
+      layout: 'streams',
+      series: null,
+      q: 'q3',
+    });
   });
 
   it('layoutOf: §4.2', () => {

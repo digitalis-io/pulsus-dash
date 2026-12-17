@@ -115,6 +115,7 @@ import type {
   LinkDrift,
   ResyncExpect,
   BoardAlertOverlays,
+  ExploreAlertOverlays,
   ContactPointPage,
   PreviewDraft,
   RuleImportReport,
@@ -1321,6 +1322,17 @@ export class StubApi implements Api {
       }),
       signal,
     );
+  }
+
+  /** The stub Explore overlay read (#647): not yet. */
+  getExploreAlertOverlays(
+    tenant: string,
+    _hashes: readonly string[],
+    w: { readonly fromMs: number; readonly toMs: number },
+    _prior?: ExploreAlertOverlays,
+    _signal?: AbortSignal,
+  ): Promise<ExploreAlertOverlays> {
+    return Promise.resolve({ tenant, from: w.fromMs, to: w.toMs, rules: [], etag: null });
   }
 
   /** The stub backtest (#578): three synthetic series on the epoch grid (the stub knows no offsets). */

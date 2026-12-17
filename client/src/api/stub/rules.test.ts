@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { exploreHashes } from '../../alerts/exploreAlerts';
 import type { AlertRuleSpec } from '../../alerts/spec';
+import { stubOverlays } from './overlays';
 import { StubRules } from './rules';
 
 const BASE: AlertRuleSpec = {
@@ -90,5 +92,31 @@ describe('stub rule list (#529)', () => {
       { value: 'b-1', label: 'Checkout', detail: 'Root · b-1' },
     ]);
     expect(rules.options('team', 'B', null).items.map((o) => o.value)).toEqual(['b']);
+  });
+});
+
+describe('stub Explore overlays (#647)', () => {
+  it('a rule whose ref hashes as the query, by hash only, with no query text; else none', () => {
+    const { rules } = store();
+    const text = 'sum(rate(sentinel_total[5m]))';
+    const onB = rules.create({
+      ...BASE,
+      title: 'on B',
+      queries: [
+        { ref: 'A', lang: 'promql', text: 'up' },
+        { ref: 'B', lang: 'promql', text },
+      ],
+      condition: { type: 'threshold', ref: 'B', op: 'above', value: 1 },
+    }).uid;
+    const got = stubOverlays(rules.explore(exploreHashes('promql', text)));
+    expect(got.map((r) => r.uid)).toEqual([onB]);
+    expect(got[0]?.panels).toEqual([{ panel: 'explore', refs: ['B'], link: { state: 'inSync' } }]);
+    expect(JSON.stringify(got)).not.toContain('sentinel');
+    // `up` is every rule's A (and the linked s1's too): each once, on A.
+    const up = stubOverlays(rules.explore(exploreHashes('promql', 'up')));
+    expect(up.map((r) => r.title).sort()).toEqual(['on B', 's1', 's2', 's3']);
+    expect(up.every((r) => r.panels.length === 1 && r.panels[0]?.refs[0] === 'A')).toBe(true);
+    expect(rules.explore(exploreHashes('promql', `${text} `))).toEqual([]);
+    expect(rules.explore(exploreHashes('logql', text))).toEqual([]);
   });
 });

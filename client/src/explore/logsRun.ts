@@ -67,6 +67,8 @@ export interface LastLogsResult {
   readonly layout: LogsLayout;
   /** The series of the last `series` answer; null after a `streams` answer. */
   readonly series: SeriesResult | null;
+  /** The query of the kept answer (#647). */
+  readonly q: string;
 }
 
 /**
@@ -80,10 +82,13 @@ export function nextLast(
   tenant: string,
   s: LogPagerState | null,
   filters = '[]',
+  _q = '',
 ): LastLogsResult | null {
   const same = prev?.tenant === tenant && (prev.filters ?? '[]') === filters;
   const of = (layout: LogsLayout, series: SeriesResult | null): LastLogsResult =>
-    filters === '[]' ? { tenant, layout, series } : { tenant, filters, layout, series };
+    filters === '[]'
+      ? { tenant, layout, series, q: '' }
+      : { tenant, filters, layout, series, q: '' };
   if (s?.phase === 'streams') {
     return same && prev.layout === 'streams' && prev.series === null ? prev : of('streams', null);
   }

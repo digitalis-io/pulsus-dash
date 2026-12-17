@@ -110,3 +110,42 @@ func TestClosureMissingRef(t *testing.T) {
 		t.Fatalf("Closure(A) = %v, %v", got, err)
 	}
 }
+
+// unit:rule-query-hash (Go, #647): each ref's own hash, as Explore hashes its query under that ref;
+// the fixture's Explore cases; a ref whose closure is missing is omitted.
+func TestRefHashes(t *testing.T) {
+	fx := loadHash(t)
+	seen := 0
+	for _, c := range fx.Cases {
+		if c.Name != "explore-ref-b" && c.Name != "explore-logql" {
+			continue
+		}
+		seen++
+		got := RefHashes(c.Queries)
+		if len(c.Refs) != 1 || got[c.Refs[0]] != c.Hash || len(got) != 1 {
+			t.Errorf("%s: RefHashes = %v, want {%v: %s}", c.Name, got, c.Refs, c.Hash)
+		}
+	}
+	if seen != 2 {
+		t.Fatalf("%d Explore cases in hash.json, want 2", seen)
+	}
+	qs := []Query{{"A", "promql", "up"}, {"B", "promql", "rate(x[5m])"}, {"C", "expression", "A / B"}}
+	got := RefHashes(qs)
+	want := map[string]string{}
+	for _, r := range []string{"A", "B", "C"} {
+		h, err := QueryHash(qs, []string{r})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want[r] = h
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("RefHashes = %v, want %v", got, want)
+	}
+	missing := []Query{{"A", "promql", "up"}, {"C", "expression", "A / D"}}
+	got = RefHashes(missing)
+	a, _ := QueryHash(missing, []string{"A"})
+	if !reflect.DeepEqual(got, map[string]string{"A": a}) {
+		t.Errorf("RefHashes with C naming a missing D = %v, want only A", got)
+	}
+}

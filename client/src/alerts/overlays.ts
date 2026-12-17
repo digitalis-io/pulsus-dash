@@ -52,6 +52,8 @@ export interface LaneSpan {
   };
   /** The firing count in effect (§4.2); null when unknown. */
   readonly n: number | null;
+  /** Which query the rule's threshold compares when it is not the shown one (#647); else null. */
+  readonly note: string | null;
 }
 
 /** A lane: one rule's, or the fold of the rules past the third. */
@@ -167,6 +169,7 @@ function ownSpans(r: PanelRule): LaneSpan[] {
     health,
     src: { fromMs: s.from, toMs: s.to, clipped: s.clipped },
     n: countOf(rule.steps, s.to),
+    note: null,
   }));
 }
 
@@ -291,11 +294,20 @@ function areasOf(lines: readonly AlertLineModel[]): AlertPaint['areas'] {
   });
 }
 
+/** The displayed series keys of a `problem: 'exact'` rule's problem series. */
+export type ProblemsOf = (rule: AlertRuleOverlay) => readonly string[];
+
+/** A board panel's problem series (T27-009 (c)): the run's displayed keys of the rule's ref. */
+export function outcomeProblems(outcome: PanelOutcome): ProblemsOf {
+  return (rule) => problemSeriesKeys(outcome, ruleRef(rule), new Set(rule.problemKeys));
+}
+
 /** The panel's alert model; null without rules. */
 export function alertModel(
   rules: readonly PanelRule[],
   fmt: (v: number) => string,
-  outcome: PanelOutcome | null,
+  problemsOf: ProblemsOf | null,
+  _noteOf?: (r: PanelRule) => string | null,
 ): PanelAlertModel | null {
   if (rules.length === 0) return null;
   const ordered = orderRules(rules);
@@ -312,11 +324,11 @@ export function alertModel(
       ? ordered.map(ruleLane)
       : [...ordered.slice(0, OWN_LANES).map(ruleLane), foldLane(ordered.slice(OWN_LANES))];
   const problem: string[] = [];
-  if (outcome !== null) {
+  if (problemsOf !== null) {
     const seen = new Set<string>();
     for (const { rule } of ordered) {
       if (rule.problem !== 'exact') continue;
-      for (const k of problemSeriesKeys(outcome, ruleRef(rule), new Set(rule.problemKeys))) {
+      for (const k of problemsOf(rule)) {
         if (seen.has(k)) continue;
         seen.add(k);
         problem.push(k);

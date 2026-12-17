@@ -311,6 +311,36 @@
    ],
    "canonical": "[{\"lang\":\"logql\",\"ref\":\"D\",\"text\":\"{a=\\\"b\\\"}\"}]",
    "hash": "sha256:61d8b7861213022169bde48a0ed99330de5b040136f6ec10c745d2b9a7b5b913"
+  },
+  {
+   "name": "explore-ref-b",
+   "queries": [
+    {
+     "ref": "B",
+     "lang": "promql",
+     "text": "up"
+    }
+   ],
+   "refs": [
+    "B"
+   ],
+   "canonical": "[{\"lang\":\"promql\",\"ref\":\"B\",\"text\":\"up\"}]",
+   "hash": "sha256:207d22147cd55a2f4b31dfa0b5143bf679d7179ac897a0d48976c87341972327"
+  },
+  {
+   "name": "explore-logql",
+   "queries": [
+    {
+     "ref": "A",
+     "lang": "logql",
+     "text": "count_over_time({app=\"x\"}[1m])"
+    }
+   ],
+   "refs": [
+    "A"
+   ],
+   "canonical": "[{\"lang\":\"logql\",\"ref\":\"A\",\"text\":\"count_over_time({app=\\\"x\\\"}[1m])\"}]",
+   "hash": "sha256:e40526669ca8b8c10801ac20aeee7fd7e9235db97effd0ac55d070c88ccdffc2"
   }
  ],
  "equal": [

@@ -35,7 +35,12 @@ import {
   type PointerEvent,
 } from 'react';
 import type { PanelRule } from '../../alerts/boardAlerts';
-import { alertModel, type LaneSpan, type PanelAlertModel } from '../../alerts/overlays';
+import {
+  alertModel,
+  outcomeProblems,
+  type LaneSpan,
+  type PanelAlertModel,
+} from '../../alerts/overlays';
 import type { PanelOutcome } from '../../boards/panelRun';
 import { ta } from '../../alerts/t';
 import { CHIP_H, StaticValueLine, type StaticChip } from '../../charts/ValueHandle';
@@ -44,6 +49,7 @@ import type { AxisScale, FrameSummary, ThresholdState } from '../../engine/api';
 import { formatHourMinute, formatValue, type Unit } from '../../i18n/format';
 import { cx } from '../../kit/cx';
 import { useTimeZone } from '../../state/timeZone';
+import type { ExploreResult } from '../../vis/autovis';
 import { size, space } from '../../styles/tokens';
 import { StateEncoding } from '../../theme/stateEncoding';
 import styles from './AlertLayer.module.css';
@@ -96,9 +102,20 @@ export function usePanelAlertModel(
     [unit],
   );
   return useMemo(
-    () => (line ? alertModel(rules, fmt, outcome) : null),
+    () =>
+      line ? alertModel(rules, fmt, outcome === null ? null : outcomeProblems(outcome)) : null,
     [line, rules, fmt, outcome],
   );
+}
+
+/** Explore's alert model (#647): not yet. */
+export function useExploreAlertModel(
+  _rules: readonly PanelRule[],
+  _unit: Unit | null,
+  _result: ExploreResult | null,
+  _line: boolean,
+): PanelAlertModel | null {
+  return null;
 }
 
 /** How a span is painted. */

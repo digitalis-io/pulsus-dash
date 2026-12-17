@@ -149,3 +149,15 @@ func (a *overlayRoutes) overlays(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(body) // #nosec G705 -- JSON the service encoded, served as application/json
 	_, _ = w.Write([]byte("\n"))
 }
+
+// exploreQuery is a valid Explore overlay request (#647 §3.1).
+type exploreQuery struct {
+	tenant   string
+	hashes   []string
+	from, to time.Time
+}
+
+// parseExploreQuery checks, in order, the tenant, the window and the hashes.
+func parseExploreQuery(q url.Values, now time.Time) (exploreQuery, *reqError) {
+	return exploreQuery{}, nil
+}

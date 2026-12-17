@@ -1,0 +1,219 @@
+/**
+ * Explore › Metrics alert coverage (#647 §4.1, §5; ALR-040): the overlays of the rules covering
+ * the shown query, read once per shown (query, window) and never per keystroke; hidden at once
+ * while another query's run is pending or after it failed; a match on a query the threshold does
+ * not compare draws no line but its lane and note; a failed read says "Alerts unavailable".
+ * The editor chunk fails, so the text area is the field (the fallback editor).
+ */
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { StubApi } from '../../api/StubApi';
+import { ApiError, type AlertRuleOverlay, type ExploreAlertOverlays } from '../../api/types';
+import { exploreHashes } from '../../alerts/exploreAlerts';
+import type { FrameSummary } from '../../engine/api';
+import {
+  bodyRows,
+  HOLD,
+  HOUR,
+  lastSpec,
+  openExplore,
+  ready,
+  runButton,
+  S1,
+  S2,
+  setDraft,
+  spyRange,
+  url,
+  W0,
+  type Engine,
+} from '../../test/exploreTestKit';
+import { installResizeObserver } from '../../test/fakeResizeObserver';
+import { fkey } from '../../test/histogramFixtures';
+import { overlayRule } from '../../test/overlayFixtures';
+
+vi.mock('../../editor/editor', () => Promise.reject(new Error('stub: chunk failed')));
+
+beforeEach(() => {
+  installResizeObserver();
+});
+
+const T = 'sum(rate(http_requests_total{job="checkout",code=~"5.."}[5m]))';
+const T2 = 'sum(rate(http_requests_total{job="cart"}[5m]))';
+
+const SUMMARY: FrameSummary = {
+  kind: 'line',
+  geo: null,
+  seriesTotal: 1,
+  seriesShown: 1,
+  fromMs: W0,
+  toMs: W0 + HOUR,
+  min: 0,
+  max: 3,
+  last: 1,
+  plot: { x: 40, y: 10, width: 400, height: 200 },
+  valueAxis: { min: 0, max: 3, manual: false },
+  thresholdLabels: [],
+  eventLabels: [],
+};
+
+const firingRule = (over: Partial<AlertRuleOverlay> = {}): AlertRuleOverlay =>
+  overlayRule({
+    uid: 'r-1',
+    title: 'checkout error rate',
+    state: 'firing',
+    condition: { type: 'threshold', ref: 'A', op: 'above', value: 0.05 },
+    panels: [{ panel: 'explore', refs: ['A'], link: { state: 'inSync' } }],
+    problemKeys: [fkey(1)],
+    spans: [{ from: W0 + 10 * 60_000, to: W0 + 20 * 60_000, clipped: false, state: 'firing' }],
+    marks: [
+      { at: W0 + 10 * 60_000, kind: 'onset' },
+      { at: W0 + 20 * 60_000, kind: 'resolved' },
+    ],
+    ...over,
+  });
+
+/** The overlay read: `rule` for T's hashes, else no rule; or the error. */
+function overlays(api: StubApi, o: { rule?: AlertRuleOverlay; fail?: boolean } = {}) {
+  return vi
+    .spyOn(api, 'getExploreAlertOverlays')
+    .mockImplementation((tenant, hashes, w): Promise<ExploreAlertOverlays> => {
+      if (o.fail === true) return Promise.reject(new ApiError('unavailable', 'store_unavailable'));
+      const hit = hashes[0] === exploreHashes('promql', T)[0];
+      return Promise.resolve({
+        tenant,
+        from: w.fromMs,
+        to: w.toMs,
+        rules: hit ? [o.rule ?? firingRule()] : [],
+        etag: null,
+      });
+    });
+}
+
+/** The chart's frame reports its plot: the layer is placed from it. */
+function summarise(engine: Engine): void {
+  act(() => {
+    engine.frames.at(-1)?.emit('a11y', SUMMARY);
+  });
+}
+
+const badge = () => screen.queryByRole('button', { name: /^Alerts: / });
+const layer = () => document.querySelector('[data-alert-layer]');
+const problemRows = () => bodyRows().filter((r) => r.textContent.includes('⚠'));
+
+describe('Explore › Metrics alerts', () => {
+  it('no request per keystroke; one per shown query; hidden at once while another runs', async () => {
+    const api = new StubApi();
+    const calls = spyRange(api, [S1, HOLD]);
+    const spy = overlays(api);
+    const { engine } = openExplore(url(), { api });
+    await ready();
+    // (a) 12 keystrokes: the draft only.
+    for (let i = 1; i <= 12; i++) setDraft(T.slice(0, i));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(spy).not.toHaveBeenCalled();
+    // (b) Run T: one read with T's hashes; the badge, the layer and the ⚠ row.
+    setDraft(T);
+    fireEvent.click(runButton());
+    await waitFor(() => {
+      expect(calls).toHaveLength(1);
+    });
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledTimes(1);
+    });
+    expect(spy.mock.calls[0]?.[0]).toBe('demo');
+    expect(spy.mock.calls[0]?.[1]).toEqual(exploreHashes('promql', T));
+    await waitFor(() => {
+      expect(badge()).toHaveTextContent('● Firing');
+    });
+    summarise(engine);
+    expect(layer()).not.toBeNull();
+    expect(document.querySelectorAll('[data-alert-line]')).toHaveLength(1);
+    expect(lastSpec(engine)?.kind === 'line' && lastSpec(engine)).toMatchObject({
+      alerts: { laneRows: 1 },
+    });
+    expect(problemRows()).toHaveLength(1);
+    // (c) Run T2, held: everything goes at once, no read.
+    setDraft(T2);
+    fireEvent.click(runButton());
+    await waitFor(() => {
+      expect(calls).toHaveLength(2);
+    });
+    expect(badge()).toBeNull();
+    expect(layer()).toBeNull();
+    expect(problemRows()).toHaveLength(0);
+    expect(spy).toHaveBeenCalledTimes(1);
+    // Released: one read of T2's hashes, no rule, nothing drawn.
+    act(() => {
+      calls[1]?.release(S2);
+    });
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledTimes(2);
+    });
+    expect(spy.mock.calls[1]?.[1]).toEqual(exploreHashes('promql', T2));
+    summarise(engine);
+    expect(badge()).toBeNull();
+    expect(layer()).toBeNull();
+  });
+
+  it('a failed run keeps the old chart bare, with no read', async () => {
+    const api = new StubApi();
+    const calls = spyRange(api, [S1, new ApiError('unavailable', 'down')]);
+    const spy = overlays(api);
+    const { engine } = openExplore(url(T), { api });
+    await ready();
+    await waitFor(() => {
+      expect(badge()).not.toBeNull();
+    });
+    summarise(engine);
+    expect(layer()).not.toBeNull();
+    setDraft(T2);
+    fireEvent.click(runButton());
+    await waitFor(() => {
+      expect(calls).toHaveLength(2);
+    });
+    await waitFor(() => {
+      expect(badge()).toBeNull();
+    });
+    expect(layer()).toBeNull();
+    expect(problemRows()).toHaveLength(0);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('a match on A with the threshold on C: no line; the lane and its note', async () => {
+    const api = new StubApi();
+    spyRange(api, [S1]);
+    overlays(api, {
+      rule: firingRule({
+        condition: { type: 'threshold', ref: 'C', op: 'above', value: 0.05 },
+        queryRefs: ['A', 'B', 'C'],
+      }),
+    });
+    const { engine } = openExplore(url(T), { api });
+    await ready();
+    await waitFor(() => {
+      expect(badge()).not.toBeNull();
+    });
+    summarise(engine);
+    expect(layer()).not.toBeNull();
+    expect(document.querySelectorAll('[data-alert-line]')).toHaveLength(0);
+    expect(document.querySelectorAll('[data-alert-lane]')).toHaveLength(1);
+    const options = [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent);
+    expect(options.some((o) => o.endsWith(', threshold on query C'))).toBe(true);
+    expect(problemRows()).toHaveLength(0);
+  });
+
+  it('a failed read: "Alerts unavailable" and nothing drawn', async () => {
+    const api = new StubApi();
+    spyRange(api, [S1]);
+    overlays(api, { fail: true });
+    const { engine } = openExplore(url(T), { api });
+    await ready();
+    const chip = await screen.findByRole('status', { name: /Alerts unavailable/ });
+    expect(within(chip).getByText('Alerts unavailable')).toBeInTheDocument();
+    summarise(engine);
+    expect(badge()).toBeNull();
+    expect(layer()).toBeNull();
+  });
+});

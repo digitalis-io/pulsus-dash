@@ -23,6 +23,7 @@ import type {
   BacktestContext,
   BacktestContextRequest,
   BoardAlertOverlays,
+  ExploreAlertOverlays,
   ContactPointPage,
   PreviewDraft,
   RuleImportReport,
@@ -314,4 +315,17 @@ export interface Api {
     prior?: BoardAlertOverlays,
     signal?: AbortSignal,
   ): Promise<BoardAlertOverlays>;
+  /**
+   * The alert overlays of an Explore query (#647 §3.1, T16-035): `hashes` (the query hashed under
+   * each ref A–D, `exploreHashes`) go as repeated `hash`; `prior`, the last answer of the same key,
+   * sends its ETag as `If-None-Match`, and a 304 resolves to `prior` itself. 400 `invalid`, 404
+   * `notFound` (an unknown tenant), 503 `unavailable`; an abort is re-thrown.
+   */
+  getExploreAlertOverlays(
+    tenant: string,
+    hashes: readonly string[],
+    w: { readonly fromMs: number; readonly toMs: number },
+    prior?: ExploreAlertOverlays,
+    signal?: AbortSignal,
+  ): Promise<ExploreAlertOverlays>;
 }

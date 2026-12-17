@@ -407,6 +407,11 @@ export class StubRules {
     }));
   }
 
+  /** Every live rule one of whose refs hashes as one of `hashes` (#647): not yet. */
+  explore(_hashes: readonly string[]): StubLinkedRule[] {
+    return [];
+  }
+
   /** The rule's link to (board, panel) on its head, else the route's 404. */
   private linkOf(r: Stored, board: string, panel: string): RuleLinkOf {
     const l = (r.spec.links ?? []).find((x) => x.board === board && x.panel === panel);
