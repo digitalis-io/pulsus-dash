@@ -52,6 +52,11 @@ const (
 // errHeartbeatFallback is a body making the heartbeat point the fallback too (#645 §3.5).
 var errHeartbeatFallback = &core.FieldsError{Fields: []core.FieldIssue{{Pointer: "/isHeartbeat", Key: "contact.isHeartbeat.fallback"}}}
 
+// errHeartbeatPagerDuty refuses a heartbeat contact point with a pagerduty integration (#754): the
+// heartbeat is a firing Watchdog about once a minute under one group, so it would keep one
+// PagerDuty incident open and page, never acting as a dead-man's switch.
+var errHeartbeatPagerDuty = &core.FieldsError{Fields: []core.FieldIssue{{Pointer: "/isHeartbeat", Key: "contact.isHeartbeat.pagerduty"}}}
+
 // errUnchanged rolls back a save that changes nothing.
 var errUnchanged = errors.New("contacts: unchanged")
 
@@ -283,14 +288,22 @@ func (s *Service) GetContactPoint(ctx context.Context, rc *core.RequestCtx, uid 
 // then each set slot gets its ref and the refs are checked. It returns the canonical
 // integrations.
 func (s *Service) apply(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, owner secrets.OwnerRow, p *prepared) ([]byte, error) {
-	refs, err := s.sec.ApplyAll(ctx, tx, rc.Actor, owner, p.Inputs)
+	integs, _, err := s.applyRetaining(ctx, tx, rc, owner, p, nil)
+	return integs, err
+}
+
+// applyRetaining is apply that first copies the retains' values (#754), returning the copies.
+func (s *Service) applyRetaining(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, owner secrets.OwnerRow, p *prepared,
+	retain []secrets.Retain) ([]byte, []secrets.Retained, error) {
+	refs, kept, err := s.sec.ApplyAllRetaining(ctx, tx, rc.Actor, owner, p.Inputs, retain)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := seal(p, refs); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return canonicalIntegrations(p.Integrations)
+	integs, err := canonicalIntegrations(p.Integrations)
+	return integs, kept, err
 }
 
 func deliveryJSON(d core.ContactPointDelivery) ([]byte, error) { return spec.Canonical(d) }
@@ -332,6 +345,9 @@ func (s *Service) CreateContactPoint(ctx context.Context, rc *core.RequestCtx, b
 		heartbeat := p.IsHeartbeat != nil && *p.IsHeartbeat
 		if fallback && heartbeat {
 			return errHeartbeatFallback
+		}
+		if heartbeat && hasPagerDuty(p.Integrations) {
+			return errHeartbeatPagerDuty
 		}
 		if fallback {
 			if err := fallbackFree(ctx, tx, id); err != nil {
@@ -450,8 +466,15 @@ func (s *Service) SaveContactPoint(ctx context.Context, rc *core.RequestCtx, uid
 		}
 		p.clearFields(fields)
 		dests := destinationsOf(p)
-		integs, err := s.apply(ctx, tx, rc, secrets.OwnerRow{Table: ownerTable, ID: row.ID}, p)
+		plan, err := planIncidents(ctx, tx, row.ID, stored, p.Integrations, p.Inputs)
 		if err != nil {
+			return err
+		}
+		integs, kept, err := s.applyRetaining(ctx, tx, rc, secrets.OwnerRow{Table: ownerTable, ID: row.ID}, p, plan.retain)
+		if err != nil {
+			return err
+		}
+		if err := plan.finish(ctx, tx, row.ID, kept); err != nil {
 			return err
 		}
 		delivery, err := deliveryJSON(p.Delivery)
@@ -477,6 +500,9 @@ func (s *Service) SaveContactPoint(ctx context.Context, rc *core.RequestCtx, uid
 		if fallback && heartbeat {
 			return errHeartbeatFallback
 		}
+		if heartbeat && hasPagerDuty(p.Integrations) {
+			return errHeartbeatPagerDuty
+		}
 		if fallback && !row.IsFallback {
 			if err := fallbackFree(ctx, tx, row.ID); err != nil {
 				return err
@@ -500,6 +526,11 @@ func (s *Service) SaveContactPoint(ctx context.Context, rc *core.RequestCtx, uid
 		if err := tx.UpdateContactPoint(ctx, store.ContactPointRow{ID: row.ID, Name: p.Name, Integrations: integs, Delivery: delivery,
 			IsDefault: p.IsDefault, IsFallback: fallback, IsHeartbeat: heartbeat, Templates: tpl}); err != nil {
 			return err
+		}
+		if plan.moved {
+			if err := tx.BumpReceiverRevision(ctx, row.ID, p.IsDefault || row.IsDefault); err != nil {
+				return err
+			}
 		}
 		if err := hideAuthJobs(ctx, tx, row.ID, authUIDs); err != nil {
 			return err
@@ -585,7 +616,19 @@ func (s *Service) DeleteContactPoint(ctx context.Context, rc *core.RequestCtx, u
 		if err := s.confirmDelete(ctx, tx, rc.Org, row, set, confirm); err != nil {
 			return err
 		}
-		if _, err := s.sec.DeleteOwner(ctx, tx, rc.Actor, secrets.OwnerRow{Table: ownerTable, ID: row.ID}); err != nil {
+		stored, err := decodeStored(row.Integrations)
+		if err != nil {
+			return err
+		}
+		plan, err := planIncidents(ctx, tx, row.ID, stored, nil, nil)
+		if err != nil {
+			return err
+		}
+		_, kept, err := s.sec.DeleteOwnerRetaining(ctx, tx, rc.Actor, secrets.OwnerRow{Table: ownerTable, ID: row.ID}, plan.retain)
+		if err != nil {
+			return err
+		}
+		if err := plan.finish(ctx, tx, row.ID, kept); err != nil {
 			return err
 		}
 		if err := tx.SoftDeleteContactPoint(ctx, row.ID); err != nil {

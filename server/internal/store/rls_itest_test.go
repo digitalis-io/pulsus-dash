@@ -126,6 +126,10 @@ var fixtures = map[string]rlsFixture{
 	// The push subscription state (#662).
 	"push_subscription_state": {"org_id", `INSERT INTO push_subscription_state (org_id, contact_point_id, integration_uid, endpoint_ref, endpoint_rotated_at,
 		send_seq, job_id, attempt, state, status) SELECT $1, $2, $3, $2, now(), 1, $2, 1, 'ok', 201`},
+	// The PagerDuty incidents owed a resolve (#754).
+	"pagerduty_incidents": {"org_id", `INSERT INTO pagerduty_incidents (org_id, id, contact_point_id, integration_uid, group_key, group_hash, dedup_key,
+		secret_id, secret_table, secret_owner, secret_field, secret_rotated_at, region, state) SELECT $1, $2, $2, $3, 'g', sha256('g'::bytea),
+		repeat('a', 64), $2, 'contact_points', $2, 'f', now(), 'us', 'open'`},
 	// The template library (#628).
 	"notification_templates": {"org_id", "INSERT INTO notification_templates (org_id, name, id, body, version) VALUES ($1, $3, $2, 'x', 1)"},
 	// Incident routing (#694).
@@ -158,7 +162,7 @@ var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "boar
 	"heartbeat_state", "deployment_heartbeat", "notification_policies", "notify_rate_buckets", "notify_integration_hosts", "notify_digests", "notify_digest_members",
 	"alert_ack_seq", "alert_ack_log",
 	"retention_policies", "retention_progress",
-	"org_sequences", "incidents", "incident_alerts", "incident_grouper_state", "incident_grouper_pending", "push_subscription_state",
+	"org_sequences", "incidents", "incident_alerts", "incident_grouper_state", "incident_grouper_pending", "push_subscription_state", "pagerduty_incidents",
 	"notification_templates",
 	"incident_routes", "incident_route_fallbacks", "incident_origin_results", "incident_origin_runs"}
 

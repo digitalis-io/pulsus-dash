@@ -145,13 +145,13 @@ func TestPagerDutyRerouteResolvesOld(t *testing.T) {
 			d, _ := e.dispatcher(t, tt)
 			w := e.leader(t)
 			t0 := e.clock.Now()
-			e.route(t, d, w, e.org, `{"receiver":"pd-a"}`)
+			e.route(t, d, w, e.org, `{"receiver":"pd-a","groupWait":"1s","groupInterval":"1s"}`)
 			e.emitL(t, e.org, r, 1, "firing", t0, map[string]string{"team": "a"})
 			e.passTimes(t, d, w, t0, 0, 10*time.Second)
 			e.waitEvents(t, a, 1, "A's trigger")
 
 			e.clock.Set(t0.Add(time.Minute))
-			e.route(t, d, w, e.org, `{"receiver":"pd-b"}`)
+			e.route(t, d, w, e.org, `{"receiver":"pd-b","groupWait":"1s","groupInterval":"1s"}`)
 			e.passTimes(t, d, w, t0, time.Minute+10*time.Second, time.Minute+20*time.Second)
 			e.waitEvents(t, a, 2, "A's resolve")
 			e.waitEvents(t, b, 1, "B's trigger")
@@ -181,7 +181,8 @@ func TestPagerDutyRerouteResolvesOld(t *testing.T) {
 
 // TestPagerDutyKeyChangeResolvesOld (#754 code review r1 #1): a trigger under routing key K1, then
 // the integration is saved with key K2 while the alert still fires: K1's incident is resolved (the
-// old key stays usable for it), and K2 never gets a resolve for an incident it did not open.
+// old key stays usable for it), the group triggers at K2 at once, and K2 never gets a resolve for
+// an incident it did not open.
 func TestPagerDutyKeyChangeResolvesOld(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -200,16 +201,17 @@ func TestPagerDutyKeyChangeResolvesOld(t *testing.T) {
 			e.settle(t)
 
 			e.pdSave(t, svc, "pd", 1, true, pdIntegration(k2.Key, false))
-			e.passTimes(t, d, w, t0, time.Minute, time.Minute+ms2(200), time.Minute+2*time.Second)
+			e.passTimes(t, d, w, t0, ms2(1200), ms2(2200), ms2(3200))
 			e.waitEvents(t, k1, 2, "K1's resolve")
 			e.settle(t)
 			if inc := k1.Incidents(); len(inc) != 1 || !inc[0].Resolved {
 				t.Errorf("K1 incidents %+v (%s), want one, resolved", inc, actions(k1.Events()))
 			}
+			e.waitEvents(t, k2, 1, "K2's trigger (the incident moved)")
 			noStale(t, "K2 while firing", k2.Events())
 
-			e.emit(t, e.org, r, 1, "resolved", t0.Add(2*time.Minute), time.Time{})
-			e.passTimes(t, d, w, t0, 2*time.Minute+ms2(200), 2*time.Minute+2*time.Second)
+			e.emit(t, e.org, r, 1, "resolved", t0.Add(4*time.Second), time.Time{})
+			e.passTimes(t, d, w, t0, ms2(4200), ms2(5200), ms2(6200))
 			e.settle(t)
 			noStale(t, "K2", k2.Events())
 			for _, inc := range k2.Incidents() {
@@ -219,6 +221,9 @@ func TestPagerDutyKeyChangeResolvesOld(t *testing.T) {
 			}
 			if got := actions(k1.Events()); got != "trigger,resolve" {
 				t.Errorf("K1 events %s, want trigger,resolve", got)
+			}
+			if got := actions(k2.Events()); got != "trigger,resolve" {
+				t.Errorf("K2 events %s, want trigger,resolve", got)
 			}
 		})
 	}
@@ -243,7 +248,7 @@ func TestPagerDutyIntegrationRemovedResolves(t *testing.T) {
 			d, _ := e.dispatcher(t, tt)
 			w := e.leader(t)
 			t0 := e.clock.Now()
-			e.route(t, d, w, e.org, `{"receiver":"pd-x","routes":[{"name":"y","matchers":[{"name":"team","op":"=","value":"y"}],"receiver":"pd-y"}]}`)
+			e.route(t, d, w, e.org, `{"receiver":"pd-x","groupWait":"1s","groupInterval":"1s","routes":[{"name":"y","matchers":[{"name":"team","op":"=","value":"y"}],"receiver":"pd-y"}]}`)
 			e.emitL(t, e.org, rx, 1, "firing", t0, map[string]string{"team": "x"})
 			e.emitL(t, e.org, ry, 1, "firing", t0, map[string]string{"team": "y"})
 			e.passTimes(t, d, w, t0, 0, 10*time.Second)
@@ -265,8 +270,60 @@ func TestPagerDutyIntegrationRemovedResolves(t *testing.T) {
 					t.Errorf("%s: events %s, want trigger,resolve", name, got)
 				}
 			}
-			if n := e.n(t, "SELECT count(*) FROM secrets WHERE org_id = $1 AND owner_table = 'orgs' AND field LIKE 'pagerduty.%'", uuid.UUID(e.org)); n != 0 {
+			if n := e.n(t, "SELECT count(*) FROM secrets WHERE org_id = $1 AND owner_table = 'orgs' AND field LIKE 'retained.%'", uuid.UUID(e.org)); n != 0 {
 				t.Errorf("%d retained routing keys left after the resolves, want 0", n)
+			}
+		})
+	}
+}
+
+// TestPagerDutySameDestinationKeepsIncident (#754): a contact-point save retires the group's lineage
+// while its receiver and destination stay the same; the next lineage's trigger adopts the incident
+// within the grace, so the owed resolve is superseded unsent: no resolve, no second incident.
+func TestPagerDutySameDestinationKeepsIncident(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			svc := e.pdContacts()
+			a := notifytest.PagerDutyEvents().NewRoute(t, nil)
+			e.pdCreate(t, svc, "pd-a", false, pdIntegration(a.Key, false))
+			r := e.ruleT(t, e.org, "a", "A")
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.route(t, d, w, e.org, `{"receiver":"pd-a","groupWait":"1s","groupInterval":"1s"}`)
+			e.emitL(t, e.org, r, 1, "firing", t0, map[string]string{"team": "a"})
+			e.passTimes(t, d, w, t0, 0, 10*time.Second)
+			e.waitEvents(t, a, 1, "the first trigger")
+
+			// A save that adds an integration and keeps the routing key is a new receiver revision:
+			// the lineage is retired, the PagerDuty destination is the same.
+			body, _ := json.Marshal(map[string]any{"uid": "pd-a", "name": "pd-a", "delivery": map[string]any{"retries": 2, "timeoutSeconds": 5,
+				"sendResolved": true}, "integrations": []map[string]any{{"uid": "pd", "kind": "pagerduty", "settings": map[string]any{}},
+				{"uid": "hook", "kind": "webhook", "settings": map[string]any{"url": map[string]string{"value": e.rc.URL + "/a"}}}}})
+			if _, err := svc.SaveContactPoint(itestCtx(t), rcOf(e.org), "pd-a", 1, body); err != nil {
+				t.Fatalf("save: %v", err)
+			}
+			e.passTimes(t, d, w, t0, time.Minute, time.Minute+10*time.Second, time.Minute+20*time.Second)
+			if n := e.n(t, `SELECT count(*) FROM delivery_jobs WHERE org_id = $1 AND payload ? 'bound'`, uuid.UUID(e.org)); n != 1 {
+				t.Fatalf("%d bound resolves queued at the retirement, want 1", n)
+			}
+			end := time.Now().Add(20 * time.Second)
+			for len(a.Events()) < 2 || e.n(t, `SELECT count(*) FROM pagerduty_incidents WHERE org_id = $1 AND state = 'open'`, uuid.UUID(e.org)) != 1 {
+				if time.Now().After(end) {
+					t.Fatalf("the next lineage's trigger was not delivered and adopted (%s)", actions(a.Events()))
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			e.settle(t)
+			if got := actions(a.Events()); got != "trigger,trigger" {
+				t.Errorf("events %s, want trigger,trigger (the incident kept)", got)
+			}
+			if inc := a.Incidents(); len(inc) != 1 || inc[0].Resolved {
+				t.Errorf("incidents %+v, want one, open", inc)
+			}
+			if got := e.q(`SELECT status || ':' || coalesce(last_error, '') FROM delivery_jobs WHERE org_id = $1 AND payload ? 'bound'`, uuid.UUID(e.org)); got != "expired:superseded: receiver changed" {
+				t.Errorf("the owed resolve ended %q, want superseded", got)
 			}
 		})
 	}

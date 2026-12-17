@@ -116,6 +116,9 @@ type job struct {
 	origDigest    *model.Digest
 	origRules     *[]uuid.UUID
 	memberLineage map[string]uuid.UUID
+	// An IncidentTracker's bookkeeping (#754): the destination, the row it closes, whether the job
+	// is a bound resolve.
+	inc *incidentState
 }
 
 // errStop ends a load whose outcome is already decided (written or not).
@@ -268,7 +271,7 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 	ph := sha256.Sum256(wire)
 	mark.PayloadHash = ph[:]
 	var attempt int64
-	var ok, held, waiting, superseded bool
+	var ok, held, waiting, superseded, incHeld bool
 	var heldRows int64
 	// A strict job's mark runs under its expiry (#600 review r2, #645): the pool acquire, the lock
 	// wait and the statement all end by then (its context and lock_timeout), and the statement
@@ -316,6 +319,24 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 				heldRows, err = tx.HoldDeliveryJob(ctx, j.ID, j.ClaimToken, r.pauseWait(), msgRulePaused)
 				return err
 			}
+		}
+		// An IncidentTracker's incident (#754): recorded with its destination, adopted, waited
+		// for, or nothing to close; before the send log, so a held trigger spends no token.
+		act, err := r.incidentMark(ctx, tx)
+		if err != nil {
+			return err
+		}
+		switch act {
+		case incidentSupersede:
+			superseded = true
+			if heldRows, err = tx.SupersedeJob(ctx, j.ID, j.ClaimToken); err != nil || heldRows == 0 {
+				return err
+			}
+			return tx.InsertDeliveryDecision(ctx, r.supersededDecision(r.base))
+		case incidentHold:
+			incHeld = true
+			heldRows, err = tx.HoldDeliveryJob(ctx, j.ID, j.ClaimToken, incidentWait, msgIncidentResolving)
+			return err
 		}
 		// The send log (#633 §4.4): every attempt of a limited job takes a token of its
 		// integration's and its host's logs, or is held until the next one.
@@ -371,6 +392,11 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 	if err == nil && held {
 		r.releasePlains()
 		r.holdPaused(ctx, heldRows)
+		return
+	}
+	if err == nil && incHeld {
+		r.releasePlains()
+		r.holdIncident(ctx, heldRows)
 		return
 	}
 	if err == nil && waiting {
@@ -722,10 +748,12 @@ func (r *job) finalise(ctx context.Context, attempt int64, rc Receipt, o Outcome
 			if err := r.recordPush(ctx, tx, attempt, rc, o); err != nil {
 				return err
 			}
+			retrying := false
 			switch {
 			case o.Kind == KindOK:
 				rows, err = tx.FinishDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, "delivered", "")
 			case retryable && !exhausted && !beyond:
+				retrying = true
 				rows, err = tx.RetryDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, wait, o.Error)
 			case retryable && !exhausted:
 				rows, err = tx.FinishDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, "expired", msgBeyondLifetime)
@@ -736,7 +764,11 @@ func (r *job) finalise(ctx context.Context, attempt int64, rc Receipt, o Outcome
 			default:
 				rows, err = tx.FinishDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, "failed", o.Error)
 			}
-			return err
+			if err != nil || rows == 0 {
+				return err
+			}
+			// An IncidentTracker's row (#754), in the transaction that decides the job.
+			return r.incidentFinalise(ctx, tx, o, retrying)
 		})
 	})
 	if err != nil {
@@ -925,6 +957,17 @@ func (r *job) pauseRecheck() time.Duration {
 // it (rows 1): no attempt was marked or counted, and it is due again after min(recheck, the time
 // to its expires_at), or at once when the rule is resumed. With rows 0 it was at or past its
 // expires_at on the database clock (or another worker holds it): it ends expired, unsent (fenced).
+// holdIncident finishes the run of a trigger held while a resolve to its destination sends.
+func (r *job) holdIncident(ctx context.Context, rows int64) {
+	if rows == 0 {
+		r.expire(ctx, msgNotSent)
+		return
+	}
+	r.w.logger.Info("alerting_delivery_held", "org", r.org.String(), "job", r.j.ID.String(), "contact_point", r.cp.UID,
+		"retry_in", incidentWait.String(), "reason", msgIncidentResolving)
+	r.hookFinalised(rows)
+}
+
 func (r *job) holdPaused(ctx context.Context, rows int64) {
 	if rows == 0 {
 		r.expire(ctx, msgNotSent)

@@ -354,3 +354,37 @@ func TestPagerDutyDigestComposition(t *testing.T) {
 		t.Error("a digest composition rendered")
 	}
 }
+
+// TestPagerDutyIncidentTracker (#754 code review r1 #1): the worker reads a stored event's dedup
+// key and action, the settings' destination, and builds a bound resolve's settings and body.
+func TestPagerDutyIncidentTracker(t *testing.T) {
+	n := New(Options{})
+	trigger := render(t, rn("firing", groupA, alert("firing", "SEV2", start)), renderCtx("")).Body
+	if d, open, ok := n.IncidentEvent(trigger); !ok || !open || d != groupA {
+		t.Errorf("trigger: %q %v %v", d, open, ok)
+	}
+	resolve, err := n.ResolveBody(groupB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, open, ok := n.IncidentEvent(resolve); !ok || open || d != groupB {
+		t.Errorf("resolve: %q %v %v", d, open, ok)
+	}
+	valid(t, schema(t), resolve)
+	for _, b := range []string{`{}`, `{"event_action":"acknowledge","dedup_key":"x"}`, `not json`} {
+		if _, _, ok := n.IncidentEvent([]byte(b)); ok {
+			t.Errorf("%s: read as an incident event", b)
+		}
+	}
+	ref := uuid.MustParse("01890000-0000-7000-8000-0000000000aa")
+	bs := n.BoundSettings(ref, "eu")
+	if err := n.Validate(bs); err != nil {
+		t.Errorf("bound settings %s: %v", bs, err)
+	}
+	if k, r, ok := n.IncidentDest(bs); !ok || k != RoutingKeySecret || r != "eu" {
+		t.Errorf("dest %q %q %v", k, r, ok)
+	}
+	if _, r, _ := n.IncidentDest(json.RawMessage(`{"routingKey":` + refA + `}`)); r != "us" {
+		t.Errorf("default region %q", r)
+	}
+}
