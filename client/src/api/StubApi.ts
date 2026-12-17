@@ -1324,15 +1324,30 @@ export class StubApi implements Api {
     );
   }
 
-  /** The stub Explore overlay read (#647): not yet. */
-  getExploreAlertOverlays(
+  /** The stub Explore overlay read (#647 §3.1): the stub rules matched by hash; no history. */
+  async getExploreAlertOverlays(
     tenant: string,
-    _hashes: readonly string[],
+    hashes: readonly string[],
     w: { readonly fromMs: number; readonly toMs: number },
     _prior?: ExploreAlertOverlays,
-    _signal?: AbortSignal,
+    signal?: AbortSignal,
   ): Promise<ExploreAlertOverlays> {
-    return Promise.resolve({ tenant, from: w.fromMs, to: w.toMs, rules: [], etag: null });
+    // No rule exists before the rule store is first used: Explore loads no rule chunk for none.
+    const store = this.rulesStore === null ? null : await this.rulesStore;
+    if (store === null) {
+      return settle(() => ({ tenant, from: w.fromMs, to: w.toMs, rules: [], etag: null }), signal);
+    }
+    const { stubOverlays } = await import('./stub/overlays');
+    return settle(
+      () => ({
+        tenant,
+        from: w.fromMs,
+        to: w.toMs,
+        rules: stubOverlays(store.explore(hashes, tenant)),
+        etag: null,
+      }),
+      signal,
+    );
   }
 
   /** The stub backtest (#578): three synthetic series on the epoch grid (the stub knows no offsets). */

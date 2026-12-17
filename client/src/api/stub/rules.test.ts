@@ -108,15 +108,16 @@ describe('stub Explore overlays (#647)', () => {
       ],
       condition: { type: 'threshold', ref: 'B', op: 'above', value: 1 },
     }).uid;
-    const got = stubOverlays(rules.explore(exploreHashes('promql', text)));
+    const got = stubOverlays(rules.explore(exploreHashes('promql', text), 'demo'));
     expect(got.map((r) => r.uid)).toEqual([onB]);
     expect(got[0]?.panels).toEqual([{ panel: 'explore', refs: ['B'], link: { state: 'inSync' } }]);
     expect(JSON.stringify(got)).not.toContain('sentinel');
     // `up` is every rule's A (and the linked s1's too): each once, on A.
-    const up = stubOverlays(rules.explore(exploreHashes('promql', 'up')));
+    const up = stubOverlays(rules.explore(exploreHashes('promql', 'up'), 'demo'));
     expect(up.map((r) => r.title).sort()).toEqual(['on B', 's1', 's2', 's3']);
     expect(up.every((r) => r.panels.length === 1 && r.panels[0]?.refs[0] === 'A')).toBe(true);
-    expect(rules.explore(exploreHashes('promql', `${text} `))).toEqual([]);
-    expect(rules.explore(exploreHashes('logql', text))).toEqual([]);
+    expect(rules.explore(exploreHashes('promql', `${text} `), 'demo')).toEqual([]);
+    expect(rules.explore(exploreHashes('logql', text), 'demo')).toEqual([]);
+    expect(rules.explore(exploreHashes('promql', text), 'other')).toEqual([]);
   });
 });

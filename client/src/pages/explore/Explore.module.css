@@ -328,3 +328,27 @@
   border-radius: var(--radius-xs);
   color: var(--text-muted);
 }
+
+/* The Result's alert row above a log metric chart (#647 §4.2): 28 px, the tool at its end. */
+.alertsRow {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-control);
+}
+
+/* The alert read failed (#647 §4.2): a quiet 20 px chip, not an error banner (fail closed). */
+.alertsUnavailable {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: var(--size-list-chip);
+  padding: 0 var(--space-1);
+  border: var(--border-hairline) solid var(--border-control);
+  border-radius: var(--radius-xs);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}

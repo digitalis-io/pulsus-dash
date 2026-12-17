@@ -919,6 +919,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/alerting/explore/overlays": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The alert overlays of an Explore query (#647, ALR-040, T16-032, T16-035): every live rule of the tenant binding (a rule without a tenant: the organisation's first binding by slug) one of whose refs has a query hash among hash (the Explore query hashed under each ref A–D), that the caller can read, once, in uid order, no cap. Each rule is the board read's AlertRuleOverlay with one synthetic panel {panel: explore, refs: the matched refs ascending, link: {state: inSync}} and its proven lane history in [from, to); no query text is answered. One READ ONLY snapshot of every live rule head; matches go through the rule read filter before any count, instance or history read. A restricted data scope answers no rules. The weak ETag is computed over the body after the scope, the match, the filter and redaction made it. Hand-written handler; excluded from server generation. */
+        get: operations["getExploreAlertOverlays"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/alerting/jobs/{job}/attempts": {
         parameters: {
             query?: never;
@@ -3035,6 +3052,13 @@ export interface components {
         /** @description One board's alert overlays in [from, to) (T16-035, #526): every readable linked rule once, in uid order, no cap. */
         BoardAlertOverlays: {
             board: string;
+            from: components["schemas"]["EpochMs"];
+            to: components["schemas"]["EpochMs"];
+            rules: components["schemas"]["AlertRuleOverlay"][];
+        };
+        /** @description An Explore query's alert overlays in [from, to) (T16-035, #647): every readable rule of the tenant matching one of the hashes, once, in uid order, no cap; each rule's panels is exactly [{panel: explore, refs: the matched refs, link: {state: inSync}}]. */
+        ExploreAlertOverlays: {
+            tenant: string;
             from: components["schemas"]["EpochMs"];
             to: components["schemas"]["EpochMs"];
             rules: components["schemas"]["AlertRuleOverlay"][];
@@ -8542,6 +8566,70 @@ export interface operations {
                 };
             };
             /** @description hint.reason redaction_policy_failed, query_timeout or store_unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getExploreAlertOverlays: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+                /** @description The query hash of the Explore query under one ref (sha256: and 64 lower-case hex digits); 1 to 4 values, duplicates folded */
+                hash: string[];
+                from: components["schemas"]["EpochMs"];
+                to: components["schemas"]["EpochMs"];
+            };
+            header?: {
+                "If-None-Match"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The query's overlays */
+            200: {
+                headers: {
+                    /** @description Weak entity tag of the response */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExploreAlertOverlays"];
+                };
+            };
+            /** @description Not modified (If-None-Match) */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description tenant.invalid (tenant absent or off its pattern); overlays.window.invalid at /from or /to (a bound absent or not ms, from ≥ to, to past now + 1 min, or over 400 days); overlays.hash.invalid at /hash (no hash, over 4, or one off its pattern) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unknown tenant */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason redaction_policy_failed, query_timeout or store_unavailable; or the configuration store unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

@@ -547,6 +547,15 @@ export const alertsMessages = {
   'alerts.overlay.silence': 'Silence',
   'alerts.overlay.notYet': 'Not available yet',
   'alerts.overlay.actions': 'Actions for {title}',
+  // #647 (ALR-040): the rules covering an Explore query.
+  'alerts.explore.list': 'Alerts on this query',
+  'alerts.explore.heading': 'Alerts on this query',
+  'alerts.explore.unavailable': 'Alerts unavailable',
+  'alerts.explore.unavailableHint':
+    'The alert rules of this query could not be read. They return with the next refresh that succeeds.',
+  'alerts.explore.matches': 'Matches ref {refs}',
+  'alerts.explore.thresholdOn': 'Threshold on query {ref}',
+  'alerts.explore.thresholdOther': 'Threshold on another query of this rule',
   // #526 part B (ALR-092, ALR-093): the chart's alert lines and lanes.
   'alerts.lane.listbox': 'Alert timeline',
   'alerts.lane.span': '{title}, {state}, {from} to {to}',
@@ -554,6 +563,8 @@ export const alertsMessages = {
   'alerts.lane.clipped': '{title}, already {state} at {from}',
   'alerts.lane.until': ', until {to}',
   'alerts.lane.firing': ', {n} firing',
+  // #647: a rule matched on a query its threshold does not compare (ALR-040).
+  'alerts.lane.note': ', {note}',
   'alerts.lane.fold': '{n} more rules: {titles}',
   'alerts.lane.incomplete': 'History incomplete',
   'alerts.lane.since': 'since {from}',

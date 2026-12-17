@@ -3,7 +3,9 @@
  * chip and the sent query, the completeness notice, the chart host (always mounted, so its width is
  * known before the first Run) with the shimmer, and the series table. An empty query shows only
  * the empty state. With `vis=barchart` the host holds a `CategoryChart` with its meter and table
- * view (Shift+T); a click inspects and never filters (plan #173 Part 3b §4.4).
+ * view (Shift+T); a click inspects and never filters (plan #173 Part 3b §4.4). The rules covering
+ * the shown query (#647 §4.2) put their badge in the toolbar after Rank by, and their alert layer
+ * (panel `explore`) and underlay on a line chart, as a board panel's.
  */
 import { useCallback, useMemo, useState, type JSX, type RefCallback } from 'react';
 import { ToggleButton } from 'react-aria-components';
@@ -15,7 +17,18 @@ import { View3dSlotContext, useView3dSlot } from '../../charts/view3dSlot';
 import { StateTimelineChart } from '../../charts/StateTimelineChart';
 import { SeriesTable } from '../../charts/SeriesTable';
 import { useHoveredValues } from '../../charts/readout';
-import type { CategoryRow, FrameData, PickEvent, View3dState } from '../../engine/api';
+import type {
+  CategoryRow,
+  FrameData,
+  FrameSummary,
+  PickEvent,
+  View3dState,
+} from '../../engine/api';
+import type { ExploreAlerts } from '../../alerts/exploreAlerts';
+import type { PanelAlertModel } from '../../alerts/overlays';
+import { LINEAR } from '../../vis/axes';
+import { AlertLayer } from '../board/AlertLayer';
+import { ExploreAlertsTool, useAlertsList } from './ExploreAlerts';
 import { useComparisonLayers } from '../../vis/useComparisonLayers';
 import {
   TABLE_ROWS,
@@ -71,6 +84,10 @@ export interface ResultCardProps {
   /** The guard's notice when a pie is drawn as bars (T22-009); else null. */
   readonly notice?: string | null;
   readonly rows: readonly SeriesRow[];
+  /** The rules covering the shown query (#647); absent: none. */
+  readonly alerts?: ExploreAlerts;
+  /** Their chart model on a line chart; null without rules or for another kind. */
+  readonly alertModel?: PanelAlertModel | null;
   readonly sort: SortState | null;
   readonly onSort: (column: SortColumn) => void;
   readonly isolatedKey: string | null;
@@ -162,6 +179,37 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   );
   const inspect = useChartInspect(origin);
   const { onInspect, onEmptyClick, onSelect } = inspect;
+  // #647: the alert layer opens the list at a rule; closing it returns focus there.
+  const list = useAlertsList();
+  const { onOpenRule } = list;
+  const planSpec = p.plan?.spec ?? null;
+  const alertModel = p.alertModel ?? null;
+  const chartSpec = useMemo(
+    () =>
+      planSpec?.kind === 'line' && alertModel !== null
+        ? { ...planSpec, alerts: alertModel.underlay }
+        : planSpec,
+    [planSpec, alertModel],
+  );
+  const scale =
+    planSpec?.kind === 'line'
+      ? (planSpec.axes?.find((a) => a.side === 'left')?.scale ?? LINEAR)
+      : LINEAR;
+  const overlay = useMemo(
+    () =>
+      alertModel === null
+        ? undefined
+        : (s: FrameSummary) => (
+            <AlertLayer
+              model={alertModel}
+              summary={s}
+              scale={scale}
+              panelId="explore"
+              onOpenRule={onOpenRule}
+            />
+          ),
+    [alertModel, scale, onOpenRule],
+  );
   // The bar chart (§4.4): its table view, its pick context and the pick's action. Explore never
   // filters: a click inspects, a brush selects, an empty pick clears.
   const [table, setTable] = useState(false);
@@ -239,6 +287,15 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
               }}
             />
             {rankEntries.length > 0 && <PanelRankNote entries={rankEntries} />}
+            {p.alerts !== undefined && (
+              <ExploreAlertsTool
+                alerts={p.alerts}
+                unit={chartUnit}
+                isOpen={list.isOpen}
+                onOpenChange={list.onOpenChange}
+                focusRule={list.focusRule}
+              />
+            )}
             <span className={cx(styles['spacer'])} />
             {sent !== null && (
               <span className={cx(styles['sent'])} title={t('explore.sent', { query: sent })}>
@@ -296,8 +353,9 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
         ) : p.plan === null ? null : p.plan.data !== null ? (
           <View3dSlotContext.Provider value={view3dSlot}>
             <ChartFrame
-              spec={p.plan.spec}
+              spec={chartSpec ?? p.plan.spec}
               data={compared ?? p.plan.data}
+              {...(overlay === undefined ? {} : { overlay })}
               onView3d={setV3}
               fetching={p.run.fetching}
               onHover={onHover}

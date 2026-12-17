@@ -72,33 +72,37 @@ export interface LastLogsResult {
 }
 
 /**
- * phase `streams` → `{tenant, 'streams', null}`; phase `series` → `{tenant, 'series', state.series}`;
- * null state, `pending`, `failed` → `prev` when `prev.tenant === tenant` and its filters are
- * `filters`; the same tenant under other filters keeps the layout without the series; else null.
- * Returns `prev` itself when the result would be equal (same tenant, filters, layout and series).
+ * phase `streams` → `{tenant, 'streams', null, q}`; phase `series` → `{tenant, 'series',
+ * state.series, q}`; null state, `pending`, `failed` → `prev` when `prev.tenant === tenant` and its
+ * filters are `filters`; the same tenant under other filters keeps the layout without the series;
+ * else null. A taken answer records `q`, the URL query it ran for; a kept one keeps its own (#647:
+ * Explore reads alert overlays only while the kept answer is the URL query's). Returns `prev`
+ * itself when the result would be equal (same tenant, filters, layout, series and query).
  */
 export function nextLast(
   prev: LastLogsResult | null,
   tenant: string,
   s: LogPagerState | null,
   filters = '[]',
-  _q = '',
+  q = '',
 ): LastLogsResult | null {
   const same = prev?.tenant === tenant && (prev.filters ?? '[]') === filters;
-  const of = (layout: LogsLayout, series: SeriesResult | null): LastLogsResult =>
+  const of = (layout: LogsLayout, series: SeriesResult | null, query: string): LastLogsResult =>
     filters === '[]'
-      ? { tenant, layout, series, q: '' }
-      : { tenant, filters, layout, series, q: '' };
+      ? { tenant, layout, series, q: query }
+      : { tenant, filters, layout, series, q: query };
   if (s?.phase === 'streams') {
-    return same && prev.layout === 'streams' && prev.series === null ? prev : of('streams', null);
+    return same && prev.layout === 'streams' && prev.series === null && prev.q === q
+      ? prev
+      : of('streams', null, q);
   }
   if (s?.phase === 'series' && s.series !== null) {
     return same && prev.layout === 'series' && prev.series === s.series
       ? prev
-      : of('series', s.series);
+      : of('series', s.series, q);
   }
   if (same) return prev;
-  return prev?.tenant === tenant ? of(prev.layout, null) : null;
+  return prev?.tenant === tenant ? of(prev.layout, null, prev.q) : null;
 }
 
 /** `streams` / `series` phases decide; `pending`, `failed` and no pager keep `last` (default `streams`). */

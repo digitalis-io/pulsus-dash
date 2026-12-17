@@ -12,6 +12,9 @@
  * - **Underlay** (the renderer's, `AlertPaint`): every rule's firing spans unioned into the tint (the
  *   worst severity's health at each instant, equal neighbours joined, no cap), the drawn range
  *   lines' areas, the lane count and the problem series (`problem: 'exact'` rules only).
+ * - **Notes** (Explore, #647): a rule `noteOf` gives a note (its threshold compares another query
+ *   than the one shown) draws no line, is not counted in `moreLines` and has no problem series; its
+ *   lane, marks and tint stay, and its spans (a fold's pieces too) carry the note.
  */
 import type { AlertOverlaySpan, AlertRuleOverlay } from '../api/types';
 import type { PanelOutcome } from '../boards/panelRun';
@@ -155,8 +158,11 @@ function countOf(
   return best?.n ?? null;
 }
 
-/** A rule's own spans as lane spans. */
-function ownSpans(r: PanelRule): LaneSpan[] {
+/** Which query a rule's threshold compares when not the shown one; null: the shown one. */
+export type NoteOf = (r: PanelRule) => string | null;
+
+/** A rule's own spans as lane spans, each with the rule's note. */
+function ownSpans(r: PanelRule, note: string | null): LaneSpan[] {
   const { rule } = r;
   const health = severityHealth(rule.severity);
   return rule.spans.map((s) => ({
@@ -169,7 +175,7 @@ function ownSpans(r: PanelRule): LaneSpan[] {
     health,
     src: { fromMs: s.from, toMs: s.to, clipped: s.clipped },
     n: countOf(rule.steps, s.to),
-    note: null,
+    note,
   }));
 }
 
@@ -179,8 +185,14 @@ const marksOf = (rules: readonly PanelRule[]): AlertLaneModel['marks'] =>
     .sort((a, b) => a.atMs - b.atMs);
 
 /** A rule's own lane. */
-function ruleLane(r: PanelRule): AlertLaneModel {
-  return { id: r.rule.uid, folded: 0, foldTitles: [], spans: ownSpans(r), marks: marksOf([r]) };
+function ruleLane(r: PanelRule, noteOf: NoteOf | null): AlertLaneModel {
+  return {
+    id: r.rule.uid,
+    folded: 0,
+    foldTitles: [],
+    spans: ownSpans(r, noteOf?.(r) ?? null),
+    marks: marksOf([r]),
+  };
 }
 
 interface Piece<T> {
@@ -229,12 +241,16 @@ function sweep<T>(
 /**
  * The fold of `rules` (lane 4, ALR-093): at each instant the worst state (firing, error, nodata,
  * pending, silenced, maintenance, unknown), ties to the worse severity, then the rule order; each
- * piece keeps its rule's title, health and own span (`src`); the marks are every folded rule's.
+ * piece keeps its rule's title, health, own span (`src`) and note; the marks are every folded
+ * rule's.
  */
-export function foldLane(rules: readonly PanelRule[]): AlertLaneModel {
+export function foldLane(
+  rules: readonly PanelRule[],
+  noteOf: NoteOf | null = null,
+): AlertLaneModel {
   const ordered = orderRules(rules);
   const cands = ordered.flatMap((r, order) =>
-    ownSpans(r).map((span) => ({
+    ownSpans(r, noteOf?.(r) ?? null).map((span) => ({
       span,
       order,
       sev: sevRank(r.rule.severity),
@@ -307,13 +323,17 @@ export function alertModel(
   rules: readonly PanelRule[],
   fmt: (v: number) => string,
   problemsOf: ProblemsOf | null,
-  _noteOf?: (r: PanelRule) => string | null,
+  noteOf: NoteOf | null = null,
 ): PanelAlertModel | null {
   if (rules.length === 0) return null;
   const ordered = orderRules(rules);
+  const noted = new Set(
+    noteOf === null ? [] : ordered.filter((r) => noteOf(r) !== null).map((r) => r.rule.uid),
+  );
   const lines: AlertLineModel[] = [];
   let moreLines = 0;
   for (const r of ordered) {
+    if (noted.has(r.rule.uid)) continue;
     const l = lineOf(r, fmt);
     if (l === null) continue;
     if (lines.length < MAX_LINES) lines.push(l);
@@ -321,13 +341,16 @@ export function alertModel(
   }
   const lanes =
     ordered.length <= OWN_LANES
-      ? ordered.map(ruleLane)
-      : [...ordered.slice(0, OWN_LANES).map(ruleLane), foldLane(ordered.slice(OWN_LANES))];
+      ? ordered.map((r) => ruleLane(r, noteOf))
+      : [
+          ...ordered.slice(0, OWN_LANES).map((r) => ruleLane(r, noteOf)),
+          foldLane(ordered.slice(OWN_LANES), noteOf),
+        ];
   const problem: string[] = [];
   if (problemsOf !== null) {
     const seen = new Set<string>();
     for (const { rule } of ordered) {
-      if (rule.problem !== 'exact') continue;
+      if (rule.problem !== 'exact' || noted.has(rule.uid)) continue;
       for (const k of problemsOf(rule)) {
         if (seen.has(k)) continue;
         seen.add(k);

@@ -3,7 +3,8 @@
  * under each ref A–D, one request per (tenant, epoch, lang, hash, window) key, the 15 s poll with
  * the key's own answer and a 304 that commits nothing, no request unless the shown line chart is
  * the URL's query, the first failure clearing every rule under the production retry, and the note
- * of a match on a query the threshold does not compare.
+ * of a match on a query the threshold does not compare. The 0.2 ms hash budget is
+ * `exploreAlerts.perf.test.ts` (run after the other files).
  */
 import { act, render, waitFor } from '@testing-library/react';
 import type { QueryClient } from '@tanstack/react-query';
@@ -117,20 +118,11 @@ describe('exploreHashes', () => {
     expect(exploreHashes('logql', Q)[0]).toBe(
       queryHash([{ ref: 'A', lang: 'logql', text: Q }], ['A']),
     );
-  });
-
-  it('a 4 KB query in at most 0.2 ms (median of 21)', () => {
-    const text = `sum(rate(x{a="${'y'.repeat(4096 - 20)}"}[5m]))`;
-    for (let i = 0; i < 5; i++) exploreHashes('promql', text);
-    const times: number[] = [];
-    for (let i = 0; i < 21; i++) {
-      const t0 = performance.now();
-      exploreHashes('promql', text);
-      times.push(performance.now() - t0);
-    }
-    times.sort((a, b) => a - b);
-    expect(exploreHashes('promql', text)).toHaveLength(4);
-    expect(times[10]).toBeLessThanOrEqual(0.2);
+    // Escapes and non-ASCII text: the bytes after the ref shift, the hashes still agree.
+    const odd = 'sum(x{a="é\\"\n😀"})';
+    expect(exploreHashes('promql', odd)).toEqual(
+      EXPLORE_REFS.map((ref) => queryHash([{ ref, lang: 'promql', text: odd }], [ref])),
+    );
   });
 });
 

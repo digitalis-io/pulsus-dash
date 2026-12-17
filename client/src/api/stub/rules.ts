@@ -407,9 +407,35 @@ export class StubRules {
     }));
   }
 
-  /** Every live rule one of whose refs hashes as one of `hashes` (#647): not yet. */
-  explore(_hashes: readonly string[]): StubLinkedRule[] {
-    return [];
+  /**
+   * As the Explore overlay read (#647 §4.3): every live rule of `tenant` (a rule without one: the
+   * first tenant by slug) one of whose refs hashes (T16-032) as one of `hashes`, each with one
+   * synthetic `explore` link naming the matched refs in order. Only hashes are compared.
+   */
+  explore(hashes: readonly string[], tenant: string): StubLinkedRule[] {
+    const want = new Set(hashes);
+    const first = [...this.tenants()].sort()[0];
+    const out: StubLinkedRule[] = [];
+    for (const r of this.rules.values()) {
+      if ((r.spec.tenant ?? first) !== tenant) continue;
+      const refs: string[] = [];
+      for (const q of r.spec.queries) {
+        try {
+          if (want.has(queryHash(r.spec.queries, [q.ref])) && !refs.includes(q.ref))
+            refs.push(q.ref);
+        } catch {
+          // A ref whose closure is missing has no hash.
+        }
+      }
+      if (refs.length === 0) continue;
+      out.push({
+        uid: r.uid,
+        spec: r.spec,
+        state: this.states.get(r.uid),
+        links: [{ panel: 'explore', refs: refs.sort(), ev: { state: 'inSync' } }],
+      });
+    }
+    return out;
   }
 
   /** The rule's link to (board, panel) on its head, else the route's 404. */
