@@ -195,7 +195,7 @@ func TestMigrateSchemaAdvancedWhileWaiting(t *testing.T) {
 			bDone := make(chan error, 1)
 			go func() {
 				_, err := store.Migrate(itestCtx(t), db.OwnerURL, store.MigrateOptions{
-					FS: storetest.AheadFS(t, 42), Seed: staticSeed,
+					FS: storetest.AheadFS(t, 43), Seed: staticSeed,
 					AfterLock: func() { close(locked); <-release },
 				})
 				bDone <- err
