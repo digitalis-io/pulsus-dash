@@ -736,8 +736,18 @@ test.describe('panel editor dialog', () => {
 
   test('E14 panels: Loading until drawn, never blank', async ({ page }) => {
     test.setTimeout(60_000);
+    // Each record is one rendering step (the resize-observer step, what the frame paints): per
+    // frame, Loading, ink, and the canvas's CSS and backing sizes, sampled together.
     await page.addInitScript(() => {
-      type Rec = { id: string; pending: number; inked: boolean }[];
+      type Rec = {
+        id: string;
+        pending: number;
+        inked: boolean;
+        w: number;
+        h: number;
+        bw: number;
+        bh: number;
+      }[];
       const records: Rec[] = [];
       Object.assign(window, { __records: records });
       const inkedOf = (c: HTMLCanvasElement | null): boolean => {
@@ -751,11 +761,18 @@ test.describe('panel editor dialog', () => {
         const ro = new ResizeObserver(() => {
           ro.disconnect();
           records.push(
-            [...document.querySelectorAll<HTMLElement>('[data-chart-frame]')].map((f) => ({
-              id: f.dataset['frameId'] ?? '',
-              pending: f.querySelectorAll('[data-chart-pending]').length,
-              inked: inkedOf(f.querySelector('canvas')),
-            })),
+            [...document.querySelectorAll<HTMLElement>('[data-chart-frame]')].map((f) => {
+              const c = f.querySelector('canvas');
+              return {
+                id: f.dataset['frameId'] ?? '',
+                pending: f.querySelectorAll('[data-chart-pending]').length,
+                inked: inkedOf(c),
+                w: c?.clientWidth ?? 0,
+                h: c?.clientHeight ?? 0,
+                bw: c?.width ?? 0,
+                bh: c?.height ?? 0,
+              };
+            }),
           );
         });
         ro.observe(document.documentElement);
@@ -778,34 +795,58 @@ test.describe('panel editor dialog', () => {
           }),
       );
     };
-    type Rec = { id: string; pending: number; inked: boolean }[];
+    type Size = { w: number; h: number };
+    type Rec = ({ id: string; pending: number; inked: boolean; bw: number; bh: number } & Size)[];
     const records = (): Promise<Rec[]> =>
       page.evaluate(() => (window as unknown as { __records: Rec[] }).__records);
-    const ids = (): Promise<string[]> =>
-      page
-        .locator('[data-chart-frame]')
-        .evaluateAll((fs) => fs.map((f) => (f as HTMLElement).dataset['frameId'] ?? ''));
-    /**
-     * Each of `want` is redrawn at its new size after `from`: its canvas holds the frame's size,
-     * and its last record is drawn and inked, after Loading if it showed Loading. A frame whose
-     * data is at hand redraws in the resize's own observer step (Canvas 2D draws synchronously),
-     * so it may never show Loading; the records below prove it is never blank either way.
-     */
-    const redrawn = async (from: number, want: readonly string[]): Promise<void> => {
-      const after = (await records()).slice(from);
-      const sized = await page.locator('[data-chart-frame] canvas').evaluateAll((cs) =>
-        cs.map((c) => {
-          const e = c as HTMLCanvasElement;
-          const id = e.closest<HTMLElement>('[data-chart-frame]')?.dataset['frameId'] ?? '';
-          const dpr = globalThis.devicePixelRatio;
-          return { id, ok: Math.abs(e.width - e.clientWidth * dpr) <= dpr };
-        }),
+    /** Each frame's canvas CSS size now, by frame id. */
+    const sizes = async (): Promise<Map<string, Size>> =>
+      new Map(
+        await page.locator('[data-chart-frame]').evaluateAll((fs) =>
+          fs.map((f): [string, Size] => {
+            const c = f.querySelector('canvas');
+            return [
+              (f as HTMLElement).dataset['frameId'] ?? '',
+              { w: c?.clientWidth ?? 0, h: c?.clientHeight ?? 0 },
+            ];
+          }),
+        ),
       );
+    const dpr = await page.evaluate(() => globalThis.devicePixelRatio);
+    /**
+     * Each of `want` changed width with the viewport (`dir`: narrower or wider than `before`) and,
+     * after `from`, its last record is drawn and inked at that new size: CSS width and height as
+     * the frame's now, and a backing store of that size, all in the one record. A frame whose data
+     * is at hand redraws in the resize's own observer step (Canvas 2D draws synchronously), so it
+     * may never show Loading; the records below prove it is never blank either way.
+     */
+    const redrawn = async (
+      from: number,
+      before: ReadonlyMap<string, Size>,
+      want: readonly string[],
+      dir: 'narrower' | 'wider',
+    ): Promise<void> => {
+      const now = await sizes();
+      const after = (await records()).slice(from);
       for (const id of want) {
-        expect(sized.find((x) => x.id === id)?.ok, `${id} canvas at its new size`).toBe(true);
-        const seq = after.flatMap((r) => r.filter((x) => x.id === id));
-        const last = seq.at(-1);
-        expect(last?.pending === 0 && last.inked, `${id} drawn after the resize`).toBe(true);
+        const was = before.get(id);
+        const size = now.get(id);
+        if (was === undefined || size === undefined) throw new Error(`${id}: no size`);
+        expect(dir === 'wider' ? size.w > was.w : size.w < was.w, `${id} ${dir}`).toBe(true);
+        const last = after.flatMap((r) => r.filter((x) => x.id === id)).at(-1);
+        expect(last, `${id} recorded after the resize`).toBeDefined();
+        if (last === undefined) return;
+        expect(
+          {
+            pending: last.pending,
+            inked: last.inked,
+            w: last.w,
+            h: last.h,
+            bw: Math.abs(last.bw - last.w * dpr) <= dpr,
+            bh: Math.abs(last.bh - last.h * dpr) <= dpr,
+          },
+          `${id} drawn at its new size`,
+        ).toEqual({ pending: 0, inked: true, w: size.w, h: size.h, bw: true, bh: true });
       }
     };
 
@@ -813,14 +854,15 @@ test.describe('panel editor dialog', () => {
     await page.locator('html[data-shell-ready="true"]').waitFor();
     // On screen: Request rate and Error ratio (Request latency is below the fold, T07-012).
     await settle(2);
-    const board = await ids();
+    let before = await sizes();
+    const board = [...before.keys()];
     let from = (await records()).length;
     await page.setViewportSize({ width: 1200, height: 900 });
     // The grid takes its new width from a ResizeObserver (#111), so the frames may start Loading a
     // frame after the resize: retry until each has drawn at its new size.
     await expect(async () => {
       await settle(2);
-      await redrawn(from, board);
+      await redrawn(from, before, board, 'narrower');
     }).toPass({ timeout: 10_000 });
 
     await page.getByRole('button', { name: 'Full screen: Request rate' }).click();
@@ -828,11 +870,12 @@ test.describe('panel editor dialog', () => {
     await expect(full.locator('[data-chart-frame][data-frame-ready="true"]')).toHaveCount(1);
     await settle(3);
     const fullId = (await full.locator('[data-chart-frame]').getAttribute('data-frame-id')) ?? '';
+    before = await sizes();
     from = (await records()).length;
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect(async () => {
       await settle(3);
-      await redrawn(from, [...board, fullId]);
+      await redrawn(from, before, [...board, fullId], 'wider');
     }).toPass({ timeout: 10_000 });
 
     for (const [i, r] of (await records()).entries()) {
