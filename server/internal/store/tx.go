@@ -143,8 +143,8 @@ func (d *Db) tx(ctx context.Context, org core.OrgID, o TxOptions, fn func(ctx co
 // health).
 //
 // It also declares this binary's capabilities transaction-locally (pulsus.caps, #602): the rows
-// that need webhook_auth_v1 are visible only to a transaction that declares it, so a binary of an
-// earlier release never sees them.
+// that need webhook_auth_v1 can be locked or changed only by a transaction that declares it, so
+// a binary of an earlier release never claims, locks or changes them.
 func bindOrg(ctx context.Context, tx pgx.Tx, org core.OrgID) error {
 	floor := time.Now().UTC().AddDate(0, -core.AuditRetentionMonths, 0)
 	if _, err := tx.Exec(ctx, "SELECT public.pulsus_bind_org($1::uuid, $2::timestamptz), set_config('pulsus.caps', $3, true)",

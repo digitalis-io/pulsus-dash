@@ -5,8 +5,9 @@
 -- without it, and a per-capability activation (#633's mechanism for any capability). Metadata only
 -- (T11-012): constant-default and nullable columns, a new function, a new trigger, the policy
 -- replaced, one new table with one row. A schema-39 binary serves this schema: it never declares
--- pulsus.caps, so RLS hides every needs_webhook_auth job from it (it never claims, updates or
--- fails one; its inserts still succeed and are flagged), and its heartbeat stamps
+-- pulsus.caps, so RLS keeps every needs_webhook_auth job from its claims, locks and writes (it
+-- never claims, updates or fails one; it may read one; its inserts succeed and are flagged), and
+-- its heartbeat stamps
 -- capability_activation, so no OAuth2 or client-certificate settings are saved while it is live.
 -- Migration 37's pulsus_integration_outcome is unchanged: it reads lost_resends only, which counts
 -- lost sends and never known-unsent ones. There is no Down section (T11-012); the reverse drops
@@ -38,12 +39,18 @@ $$;
 -- +goose StatementEnd
 GRANT EXECUTE ON FUNCTION public.pulsus_has_cap(text) TO pulsus_app;
 
--- Jobs that need the capability are invisible to sessions without it; an older producer's insert
--- passes WITH CHECK and is then hidden.
+-- Jobs that need the capability cannot be claimed, locked, updated or deleted by a session
+-- without it: org_isolation (every command) adds the capability test, and SELECT ... FOR UPDATE,
+-- UPDATE and DELETE apply it as a filter, so an older worker's claim, lock and writes skip such
+-- rows without an error. org_read lets every session of the organisation read them (plain
+-- SELECT, and the RETURNING of an older producer's insert, which must not fail: an older leader's
+-- heartbeat enqueue runs inside its ingest transaction). WITH CHECK is the organisation only, so
+-- an older producer's insert succeeds.
 DROP POLICY org_isolation ON delivery_jobs;
 CREATE POLICY org_isolation ON delivery_jobs
   USING (org_id = pulsus_org() AND (NOT needs_webhook_auth OR pulsus_has_cap('webhook_auth_v1')))
   WITH CHECK (org_id = pulsus_org());
+CREATE POLICY org_read ON delivery_jobs FOR SELECT USING (org_id = pulsus_org());
 
 -- +goose StatementBegin
 -- Every producer's insert, older ones too: the contact point is read FOR SHARE, so an insert and

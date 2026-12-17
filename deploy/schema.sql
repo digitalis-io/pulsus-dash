@@ -7754,6 +7754,13 @@ CREATE POLICY org_isolation ON public.tenant_bindings USING ((org_id = public.pu
 
 
 --
+-- Name: delivery_jobs org_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY org_read ON public.delivery_jobs FOR SELECT USING ((org_id = public.pulsus_org()));
+
+
+--
 -- Name: org_sequences; Type: ROW SECURITY; Schema: public; Owner: -
 --
 

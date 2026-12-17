@@ -13,7 +13,7 @@ import (
 // The webhook_auth_v1 roll-out (#602 §4, ADR-0085): settings with a client certificate or OAuth2
 // are saved only while every live member has the capability (its activation read FOR SHARE until
 // COMMIT, so a non-capable heartbeat waits for the save, then deactivates), and the save marks the
-// integration's pending jobs, so an older worker never sees them. The save holds the contact point
+// integration's pending jobs, so an older worker never claims them. The save holds the contact point
 // FOR UPDATE first; the delivery job insert trigger reads it FOR SHARE.
 
 // authIssue is a gated integration's pointer: auth.kind for OAuth2, tls.clientCert for a client
