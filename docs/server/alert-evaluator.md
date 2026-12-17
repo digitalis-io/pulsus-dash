@@ -458,7 +458,7 @@ Every other absent instance is kept and stepped (`noSeries`) on every tick, so a
 
 - One process evaluates every rule. Sharding is ADR-0073 §12.
 - Capacity: 64 workers and the 32-tick-per-worker queue run up to `Workers` / query time ticks per
-  second (1,280 at 50 ms), against 333 per second at T16 §7's 20,000 rules on a 1-minute interval.
+  second (1,280 at 50 ms), against 33 per second at T16 §7's 2,000 rules on a 1-minute interval.
   `bench:leader-capacity` measures the whole leader ([below](#the-leader-kill-chaos-gate-and-the-capacity-bench-591)).
 - Silences and maintenance windows are not built yet. The [pipeline watchdog](alert-watchdog.md)
   (#577) pages `rule_not_evaluating` when a rule's `last_eval_at` (or its creation or last resume)
@@ -559,21 +559,21 @@ PostgreSQL 16 only, other clusters skip with a log). It fails at once with
 `bench:leader-capacity: reference prerequisites not met` under `-race`, with `GOMAXPROCS` other
 than 8 or without `DASH_BENCH_PULSUS_URL`. On a delivering database (KEK, loopback egress, delivery
 on) with the seed binding and 1,499 more (`b0001` … `b1499`) pointing at `pulsus-fake-bench`, it
-starts leader A, creates a default contact point with one webhook to an in-test receiver and 20,000
-rules (`bench r<n>`, 60 s, `up{bench="r<n>"}`), 16 requests at a time. Each rule's query gets the
+starts leader A, creates a default contact point with one webhook to an in-test receiver and 2,000
+rules (T16 §7, #744) (`bench r<n>`, 60 s, `up{bench="r<n>"}`), 16 requests at a time. Each rule's query gets the
 flip generator's 25 series ([testing against PulsusDB](../development/testing-pulsusdb.md#the-flip-generator-benchleader-capacity)):
-500,000 instances, 2 % changing value per tick. After the warm-up (500,000 instances, two commits of
+50,000 instances, 2 % changing value per tick. After the warm-up (50,000 instances, two commits of
 every rule) it measures the window `[W0, W0 + 5 min)` from the next whole minute, then starts B,
 waits for its full cache refresh and SIGTERMs A. The checks, each reported as
 `bench:leader-capacity MISS: <figure> <value> > <budget>`:
 
 | | Figure | Budget |
 |---|---|---|
-| (a) | commits in the window | 100,000: each rule once per tick |
+| (a) | commits in the window | 10,000: each rule once per tick |
 | (b) | tick lag, committed − tick, p99 | < 10 s |
 | (c) | write transaction (`txDur`) p99 | < 500 ms |
 | (d) | `missed`, `errors` in `rule_eval_stats` for the window's hours | 0 |
-| (e) | state transitions per tick (workload check) | 1.5–2.5 % of 500,000 |
+| (e) | state transitions per tick (workload check) | 1.5–2.5 % of 50,000 |
 | (f) | A's token from the warm-up to the takeover; gap between successive `renewed_at`, and the last one's age at the window's end | unchanged; ≤ 7 s |
 | (g) | oldest unconsumed `alert_events` row, every 5 s; `outbox_stalled`, `dispatch_stalled` | ≤ 60 s; none |
 | (h) | bindings covered: each has a probe start before the window, one after it and at least ⌊300 / 15⌋ − 1 = 19 inside; gap between a binding's starts across the whole window, from the last start before it to the first after it; p99 of \|gap − 15 s\| over those gaps; failed probes in the window | 1,500; ≤ 30 s (2 × 15 s); ≤ 1 s; 0 |

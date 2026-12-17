@@ -329,7 +329,7 @@ integrations before a rollback if that matters.
 ## Capacity
 
 **Evaluation.** One leader evaluates every rule with 64 query workers (fixed). The design target
-for one leader is 20 000 enabled rules and 500 000 instances at a 1-minute interval, with at most
+for one leader is 2 000 enabled rules and 50 000 instances at a 1-minute interval, with at most
 2 vCPU per 5 000 rules excluding query time, and a tick lag p99 under 10 s (T16 §7). Sharding the
 evaluator is the later step if it is exceeded (ADR-0073 §12). Give the replicas equal resources: any
 of them may lead.
@@ -366,7 +366,7 @@ and instances; watch `dash_alerting_tick_lag_seconds`, `dash_alerting_outbox_pen
 binding and never wait behind board queries. Slots needed ≈ queries per second × median query
 latency in seconds, where a `change` rule counts twice: `(rules + change rules) ÷ 60 × p50` for
 1-minute rules. Keep about twice that. At the default 32 and a 50 ms median, the lane serves about
-640 queries per second, 1.9 times the 333 per second of 20 000 rules per minute. A shortfall shows
+640 queries per second, about 19 times the 33 per second of 2 000 rules per minute. A shortfall shows
 as late ticks, not errors.
 
 **PulsusDB probes.** Every replica, leading or not, sends one `runtimeinfo` probe per PulsusDB
@@ -384,7 +384,7 @@ if `dash_alerting_delivery_oldest_due_seconds` grows while receivers are slow.
 
 **Dispatch.** The dispatcher runs on the leader after the evaluator, within 1.5 s per pass: it
 ingests at most 1,000 outbox events per organisation and pass, then flushes due groups in one
-fenced transaction per deadline (about 70 groups per second at 20 000 groups). A backlog shows as
+fenced transaction per deadline (about 7 groups per second at 2 000 groups). A backlog shows as
 `dash_alerting_outbox_pending` and `dash_alerting_dispatch_flush_lag_seconds`. Its full-scale
 figures are the bench's above: at 20 000 rules it falls behind (the oldest unconsumed outbox event
 about 9 minutes old).

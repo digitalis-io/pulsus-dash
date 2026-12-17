@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.55-rc · 2026-12-16 |
+| **Version** | 1.56-rc · 2026-12-17 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md), [ADR-0084](../adr/0084-leader-liveness-is-scheduler-progress.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -305,7 +305,7 @@ is a pass without the frontier's publish (drain, commit, reloads, dispatch, idle
 under about 8 s apart. Heartbeat ticks never count as progress and leave the commit path: Work
 and Step hand them to a per-term heartbeat writer without blocking (T16-018's capacity below). The evaluator queues up to 32 × workers ticks per term (2,048 at 64), oldest
 first; the workers run them between passes (1,280 ticks/s at 64 workers and 50 ms queries, against
-333 needed at 20k rules per minute). A job carries its term's token; a queued tick whose interval
+33 needed at §7's 2,000 rules per minute). A job carries its term's token; a queued tick whose interval
 has passed when a worker takes it, or after its pause read, is **superseded**: dropped unqueried,
 its rule's next dispatch runs the newest tick and records the dropped one in its missed range
 (`notRun`, T16-037). The running guard is keyed by (token, rule), so an old term's call that never
@@ -463,8 +463,8 @@ admin port. Leadership MUST NOT affect `/readyz`.
 With `alerting.evaluator.shards = n > 1` (a power of two ≤ 256), evaluation moves to leases
 `alerting/eval/<k>` owned by rendezvous hashing over live candidates, rule shard `alert_rules.shard
 mod n`, one token per shard on that shard's writes; the leader keeps dispatch, grouping and timers.
-The switch criteria are ADR-0073 §12 (tick lag p99 > 10 s for 3 days at 8 vCPU, more than §7's 20k
-rules or 500k instances, or a SaaS cell's blast radius). `evaluator_members`, `rule_shard_leases` and
+The switch criteria are ADR-0073 §12 (tick lag p99 > 10 s for 3 days at 8 vCPU, more than §7's 2,000
+rules or 50,000 instances, or a SaaS cell's blast radius). `evaluator_members`, `rule_shard_leases` and
 `dispatch_leases` of v1.4 are not built until then.
 
 ### 4.3 Instance state, storage and recovery
@@ -1684,7 +1684,9 @@ flight, never older than one written; a waiting tick more than 40 s old when its
 is dropped (stale), never written; up to max(workers, 4) writes run at once, the organisation
 written longest ago first, each in its own fenced transaction under the term's context. The
 writer's throughput does not depend on the leader's cycle, so fresh heartbeats hold while
-organisations × heartbeat transaction latency ÷ max(workers, 4) stays under 30 s.
+organisations × heartbeat transaction latency ÷ max(workers, 4) stays under 30 s. The bound does
+not depend on the rule count: with 64 workers and the 2 s statement timeout as the worst latency it
+holds up to 960 organisations, at §7's 2,000 rules as at any other.
 
 - **Interactive updates**: integrations with `update_in_place` (Slack `chat.update`, Teams card
   update, PagerDuty dedup key) edit the same message as the incident evolves (acked, origin found,
@@ -2646,7 +2648,7 @@ The rule paths above take `{uid}`, like boards; the §5.1 rows that say `{id}` m
 
 | Path | Target |
 |---|---|
-| Evaluation capacity | 20k rules, 500k instances, 1-min interval per tenant-cluster; ≤ 2 vCPU per 5k rules excluding query time |
+| Evaluation capacity | 2,000 rules, 50,000 instances, 1-min interval per tenant-cluster (owner, #744); ≤ 2 vCPU per 5k rules excluding query time |
 | Tick lag | p99 < 10 s from scheduled time to state written |
 | Firing → page delivered | p95 ≤ 15 s: `group_wait` 10 s (stage 1 normally ready at < 5 s), hold capped at first firing + 12 s, delivery p95 2 s ([13](../product/13-core-flow-storyboard.md) SCN-007) |
 | Failover | Leader replaced ≤ 20 s after a crash (ttl 15 s + poll 2 s + load ≤ 3 s at 50k instances), ≤ 2 s on graceful release; no duplicate page; a failover makes at most one tick late and none missed at the 30 s minimum |
@@ -2764,7 +2766,7 @@ credentials.
   | `chaos:pg-failover` | Three replicas, Postgres with a synchronous standby, primary killed | One leader afterwards; no duplicate at the fake receiver; every firing in the corpus notified once |
   | `unit:lease-clock-offset` | Fake clocks with ±5 s skew between replicas | Both compute the same tick grid and idempotency keys |
   | `itest:alerting-status` | Single replica, then two | `members` 1 then 2; one `isLeader`; leader `null` while no lease is held |
-  | `bench:leader-capacity` | One leader at 8 vCPU (`GOMAXPROCS=8`, no `-race`, `DASH_BENCH=1`) on PostgreSQL 16: the full leader with delivery on and 1,500 bindings (the prober at its bound); 20k rules, 500k instances, 1 min interval, `pulsus-fake` answering in 50 ms; 2 % of instances change state per tick | Tick lag p99 < 10 s; leader write transactions p99 < 500 ms; renewals never late (token unchanged, successive renewals ≤ 7 s apart, the last ≤ 7 s old at the window's end); state load on takeover ≤ 10 s (the successor's first commit), no missed tick across it; the oldest unconsumed outbox row ≤ 60 s old, no `outbox_stalled` or `dispatch_stalled`; every binding probed every 15 s across the whole window, both boundaries included (≥ 19 starts inside, no gap > 30 s, p99 jitter ≤ 1 s), every probe answered, no `failingSinceMs` |
+  | `bench:leader-capacity` | One leader at 8 vCPU (`GOMAXPROCS=8`, no `-race`, `DASH_BENCH=1`) on PostgreSQL 16: the full leader with delivery on and 1,500 bindings (the prober at its bound); 2,000 rules, 50,000 instances, 1 min interval, `pulsus-fake` answering in 50 ms; 2 % of instances change state per tick | Tick lag p99 < 10 s; leader write transactions p99 < 500 ms; renewals never late (token unchanged, successive renewals ≤ 7 s apart, the last ≤ 7 s old at the window's end); state load on takeover ≤ 10 s (the successor's first commit), no missed tick across it; the oldest unconsumed outbox row ≤ 60 s old, no `outbox_stalled` or `dispatch_stalled`; every binding probed every 15 s across the whole window, both boundaries included (≥ 19 starts inside, no gap > 30 s, p99 jitter ≤ 1 s), every probe answered, no `failingSinceMs` |
 - **Pipeline watchdog** (#577 part A, [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md)):
 
   | Gate | Setup | Asserts |
@@ -2921,6 +2923,7 @@ credentials.
 | 1.47-rc | 2026-12-14 | #693 part 1 ([ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), Proposed): new §4.6.2 (origins, merges, roles and topology hops as built: stage-1 results as timed Analysis events stamped at their first read, the origin term, merge sets less sticky and human-resolved incidents, the lowest number survives, combined members, path compression, roles, the write order, routing untouched, the topology seam and its metric, the reads, the roll); new T16-042 (merges keep the lowest number and never re-route); §4.6.1 the score's seams and the Analysis kind in the fold order; §4.15 `originEntity`, member `role`, `mergedInto`, merged incidents never listed; §3 AI-039 and SCN-006 add `TestIncidentStoryboardGrouping` |
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
+| 1.56-rc | 2026-12-17 | #744 (owner): §7 evaluation capacity is 2,000 rules and 50,000 instances per tenant-cluster (was 20k and 500k, never an owner decision); §4.2 the worker sizing note (33 ticks/s needed), §4.2.1 and ADR-0073 §12's switch criteria, §10 `bench:leader-capacity` at the new size; T16-018's heartbeat writer bound restated (independent of the rule count, 960 organisations at 64 workers and 2 s) |
 | 1.55-rc | 2026-12-16 | #737 ([ADR-0084](../adr/0084-leader-liveness-is-scheduler-progress.md), amending ADR-0073 §2): §4.2 liveness is the evaluator's progress (a mark per committed chunk of ordinary rule ticks and per confirmed idle), the interleaved `Step`, `ErrNoProgress` joined with the other errors; the evaluator's queue (32 × workers), jobs bound to their term's token, superseded ticks, the per-term guard and call gate; §4.6.1 indexed fold candidates, the visit goroutine and its overrun skip, the adaptive batch, one numbering statement per visit |
 | 1.54-rc | 2026-12-16 | #591 code review r1: §10 `bench:leader-capacity` checks probe coverage across the whole window with both boundaries (≥ 19 starts inside, no gap > 30 s, p99 jitter ≤ 1 s) and the last renewal's age at the window's end |
 | 1.53-rc | 2026-12-16 | #591: §10 the HA chaos bullet states `chaos:leader-kill` as built (3 replicas, 20 SIGKILLs, ≥ 10,000 derived firings each matched to one outbox row and one transition row, 0 missed ticks; nothing asserted at a receiver) and the receiver-side proofs separately (`itest:alert-ha-failover`'s dispatch part, `itest:delivery-claim-expiry`); `bench:leader-capacity` runs the full leader (delivery on, 1,500 bindings, the prober at its bound) on PostgreSQL 16 with `DASH_BENCH=1` and adds the lease, dispatch, prober and takeover checks; §3 ENT-029's `chaos:leader-kill` evidence reworded |

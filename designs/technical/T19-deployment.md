@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.16-rc · 2026-12-09 |
+| **Version** | 1.17-rc · 2026-12-17 |
 | **Milestone** | M-UI1 (binary + image + basic chart) → M-UI4 (worker roles, HA evaluator, self-observability, derived-state sizing) → M-UI6 (air-gapped, SaaS cells) |
 | **Related ADRs** | [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) |
 | **Source draft** | plans/tech/T19-deployment.md (not tracked) |
@@ -344,7 +344,7 @@ tests** (`bench:pg-derived-state`, `bench:sizing-profiles`) before GA.
 |---|---|---|---|---|---|
 | **S** (team) | ≤ 50 (10) | ≤ 2k | ≤ 5k | `allInOne` ×1 (×2 for HA), 2 vCPU / 4 GiB | 2 vCPU / 8 GiB |
 | **M** (department) | ≤ 500 (80) | ≤ 10k | ≤ 50k | api ×3 (2 vCPU / 4 GiB), evaluator ×2, notifier ×2, ai ×2 (2 vCPU / 4 GiB), worker ×2 (2 vCPU / 4 GiB) | 4–8 vCPU / 32 GiB, 1 sync standby |
-| **L** (enterprise) | ≤ 5k (600) | ≤ 50k | ≤ 500k | api ×8–20 (4 vCPU / 8 GiB), evaluator ×2 (8 vCPU / 16 GiB: one leader + standby, within ADR-0073 §12's 500k-instance limit), notifier ×4, ai ×4, worker ×3 (4 vCPU / 8 GiB), Redis | 16 vCPU / 128 GiB, NVMe, 2 standbys |
+| **L** (enterprise) | ≤ 5k (600) | ≤ 50k | ≤ 500k | api ×8–20 (4 vCPU / 8 GiB), evaluator ×2 (8 vCPU / 16 GiB: one leader + standby; above T16 §7's 2,000 rules or 50,000 instances, ADR-0073 §12's switch criteria apply), notifier ×4, ai ×4, worker ×3 (4 vCPU / 8 GiB), Redis | 16 vCPU / 128 GiB, NVMe, 2 standbys |
 
 #### T19-016 — Postgres sizing includes derived state
 **MUST** — The sizing guide and `pulsus-dash config check` MUST size Postgres for derived state at
@@ -768,3 +768,4 @@ all other Dash-derived state) is in Postgres, plus optional object storage for l
 | 1.14-rc | 2026-12-08 | #645, [ADR-0079](../adr/0079-heartbeat-synthetic-tick-outside-the-groups.md): §4.4 `heartbeat.receiverSecret` (keys `url`, `token`) is mounted on the evaluator pods as `alerting.heartbeat` references; §4.6 the deployment Watchdog is provisioned only by the fenced leader as `dash-deployment-heartbeat`, reported in `deployment_heartbeat`, never deleted automatically; §4.10 the alert pack's install path (built in #659) |
 | 1.15-rc | 2026-12-08 | #633: T19-007 as built: capability-gated features, `alerting.delivery.host_limits` (empty by default, the same on every replica) and the rate-limit rollback procedure |
 | 1.16-rc | 2026-12-09 | #641: §4.10 the retention gauges (`dash_retention_held_leaves`, `dash_retention_busy_leaves`, `dash_retention_pending_age_seconds`) and the `retention_drop_held` record |
+| 1.17-rc | 2026-12-17 | #744: §4.7 the L profile's evaluator note cites T16 §7's capacity of 2,000 rules and 50,000 instances (was ADR-0073 §12's 500k-instance limit) |

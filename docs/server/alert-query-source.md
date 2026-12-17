@@ -207,8 +207,9 @@ other than alerting is served as interactive.
 **Sizing.** The slots needed are roughly the queries per second times the median query latency.
 Count each change rule twice, because it sends two queries: `(rules + change rules per minute) ÷ 60
 × p50 in seconds`. Keep about twice that. At the default of 32, a 50 ms median serves 640 queries
-per second. That is about 1.9 times the 333 per second of 20 000 rules per minute. A shortfall
-shows as late ticks, not as errors ([evaluator](alert-evaluator.md#ticks)).
+per second. That is about 19 times the 33 per second of T16 §7's 2,000 rules per minute (and
+about 1.9 times 20 000). A shortfall shows as late ticks, not as errors
+([evaluator](alert-evaluator.md#ticks)).
 
 ## Health window
 
