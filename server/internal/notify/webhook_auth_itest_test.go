@@ -428,10 +428,12 @@ func TestTokenFailures(t *testing.T) {
 // when the mark is in_flight with the claim expired.
 func (e *env) loseMark(t *testing.T, id uuid.UUID) {
 	t.Helper()
-	var a *running
-	a = e.start(t, wopts{workers: 1, at: killAt(notify.HookAfterMark, 1, func() { a.kill() })})
+	var a atomic.Pointer[running]
+	ready := make(chan struct{})
+	a.Store(e.start(t, wopts{workers: 1, at: killAt(notify.HookAfterMark, 1, func() { <-ready; a.Load().kill() })}))
+	close(ready)
 	waitFor(t, claimWait, "the first mark", func() bool { return len(e.rows(t, id)) == 1 })
-	a.stop()
+	a.Load().stop()
 	e.expireClaim(t, id)
 }
 
@@ -575,10 +577,13 @@ func TestTokenCrashBoundaries(t *testing.T) {
 				epB := newTokenEP(t, refused(503, "down"), granted(3600))
 				b, _ := notifytest.Enqueue(t, e.db, e.org, e.oauthCP(t, rc, epB, 1), notifytest.Job{Notification: notifytest.Fixture(1), Kind: kind,
 					MaxAttempts: 1, Lifetime: 5 * time.Minute})
-				var wb *running
-				wb = e.start(t, wopts{workers: 1, at: killAt(notify.HookAfterToken, 1, func() { wb.kill() })})
+				// The worker is published before its claims can reach the hook (no data race).
+				var wb atomic.Pointer[running]
+				ready := make(chan struct{})
+				wb.Store(e.start(t, wopts{workers: 1, at: killAt(notify.HookAfterToken, 1, func() { <-ready; wb.Load().kill() })}))
+				close(ready)
 				waitFor(t, claimWait, "the token result", func() bool { return epB.count() == 1 })
-				wb.stop()
+				wb.Load().stop()
 				if st := e.auth(t, b); st.tokenAttempts != 0 || len(e.rows(t, b)) != 0 || st.status != "pending" {
 					t.Errorf("%s (b) after the crash: %+v, want pending with nothing written", kind, st)
 				}
