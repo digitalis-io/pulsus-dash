@@ -86,7 +86,8 @@ FROM c WHERE j.org_id = $2 AND j.id = c.id
 RETURNING j.id, j.idem_key, j.contact_point_id, j.integration_uid, j.integration_idx, j.integration_kind, j.kind, j.due_at, j.attempt,
   j.max_attempts, j.lost_resends, j.timeout_ms, j.expires_at, j.body, j.body_hash, j.claim_token, j.fencing,
   j.payload::text AS payload, j.created_at, j.unknown_pending, c.lost::boolean AS lost, j.send_at,
-  clock_timestamp()::timestamptz AS db_now, j.lineage_id, (j.gate_due_at IS NOT NULL)::boolean AS gated
+  clock_timestamp()::timestamptz AS db_now, j.lineage_id, (j.gate_due_at IS NOT NULL)::boolean AS gated,
+  j.token_attempts, j.not_sent_attempts, j.receiver_unknown
 `
 
 type ClaimDeliveryJobsParams struct {
@@ -121,6 +122,9 @@ type ClaimDeliveryJobsRow struct {
 	DbNow           pgtype.Timestamptz
 	LineageID       pgtype.UUID
 	Gated           bool
+	TokenAttempts   int64
+	NotSentAttempts int64
+	ReceiverUnknown bool
 }
 
 // ClaimDeliveryJobs claims due jobs whose claim is absent or expired: claim_token + 1 and a claim
@@ -167,6 +171,9 @@ func (q *Queries) ClaimDeliveryJobs(ctx context.Context, arg ClaimDeliveryJobsPa
 			&i.DbNow,
 			&i.LineageID,
 			&i.Gated,
+			&i.TokenAttempts,
+			&i.NotSentAttempts,
+			&i.ReceiverUnknown,
 		); err != nil {
 			return nil, err
 		}
@@ -176,6 +183,21 @@ func (q *Queries) ClaimDeliveryJobs(ctx context.Context, arg ClaimDeliveryJobsPa
 		return nil, err
 	}
 	return items, nil
+}
+
+const clearReceiverUnknown = `-- name: ClearReceiverUnknown :exec
+UPDATE delivery_jobs SET receiver_unknown = false WHERE org_id = $1 AND id = $2 AND receiver_unknown
+`
+
+type ClearReceiverUnknownParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+// ClearReceiverUnknown: a known receiver outcome was recorded (#602, ADR-0085 §3).
+func (q *Queries) ClearReceiverUnknown(ctx context.Context, arg ClearReceiverUnknownParams) error {
+	_, err := q.db.Exec(ctx, clearReceiverUnknown, arg.OrgID, arg.ID)
+	return err
 }
 
 const contactPointByID = `-- name: ContactPointByID :one
@@ -257,7 +279,7 @@ func (q *Queries) ContactPointLatest(ctx context.Context, arg ContactPointLatest
 }
 
 const countLostResend = `-- name: CountLostResend :exec
-UPDATE delivery_jobs SET lost_resends = lost_resends + 1, unknown_pending = true WHERE org_id = $1 AND id = $2
+UPDATE delivery_jobs SET lost_resends = lost_resends + 1, unknown_pending = true, receiver_unknown = true WHERE org_id = $1 AND id = $2
 `
 
 type CountLostResendParams struct {
@@ -265,9 +287,32 @@ type CountLostResendParams struct {
 	ID    pgtype.UUID
 }
 
+// CountLostResend counts a lost receiver mark: a lost resend, a decision pending, and a receiver
+// outcome unknown until a known one resolves it (receiver_unknown, #602 ADR-0085 §3).
 func (q *Queries) CountLostResend(ctx context.Context, arg CountLostResendParams) error {
 	_, err := q.db.Exec(ctx, countLostResend, arg.OrgID, arg.ID)
 	return err
+}
+
+const countNotSent = `-- name: CountNotSent :execrows
+UPDATE delivery_jobs SET not_sent_attempts = not_sent_attempts + 1
+WHERE org_id = $1 AND id = $2 AND claim_token = $3 AND done_at IS NULL
+`
+
+type CountNotSentParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+	Token int64
+}
+
+// CountNotSent counts a receiver mark refused before the wire (#602, ADR-0085 §4): outside
+// max_attempts and lost_resends; receiver_unknown is left as it is. Fenced by the claim token.
+func (q *Queries) CountNotSent(ctx context.Context, arg CountNotSentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, countNotSent, arg.OrgID, arg.ID, arg.Token)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deliveryJobForPreview = `-- name: DeliveryJobForPreview :one
@@ -928,6 +973,86 @@ type SupersedeJobParams struct {
 // last_error, which the outcome trigger does not count for health; fenced by the claim token.
 func (q *Queries) SupersedeJob(ctx context.Context, arg SupersedeJobParams) (int64, error) {
 	result, err := q.db.Exec(ctx, supersedeJob, arg.OrgID, arg.ID, arg.Token)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const tokenFail = `-- name: TokenFail :execrows
+UPDATE delivery_jobs SET status = $1, done_at = now(), last_error = $2, claim_expires_at = NULL,
+  unknown_pending = false, token_attempts = token_attempts + 1, token_status = $3,
+  token_class = $4, token_reason = $5
+WHERE org_id = $6 AND id = $7 AND claim_token = $8 AND done_at IS NULL
+`
+
+type TokenFailParams struct {
+	Status      string
+	LastError   pgtype.Text
+	TokenStatus pgtype.Int4
+	TokenClass  pgtype.Text
+	TokenReason pgtype.Text
+	OrgID       pgtype.UUID
+	ID          pgtype.UUID
+	Token       int64
+}
+
+// TokenFail records a failed credential request and finishes the job (failed, or expired past its
+// lifetime), fenced by the claim token (#602, ADR-0085 §1).
+func (q *Queries) TokenFail(ctx context.Context, arg TokenFailParams) (int64, error) {
+	result, err := q.db.Exec(ctx, tokenFail,
+		arg.Status,
+		arg.LastError,
+		arg.TokenStatus,
+		arg.TokenClass,
+		arg.TokenReason,
+		arg.OrgID,
+		arg.ID,
+		arg.Token,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const tokenRetry = `-- name: TokenRetry :execrows
+UPDATE delivery_jobs SET
+  due_at = CASE WHEN send_at IS NULL AND digest_due_at IS NULL AND gate_due_at IS NULL
+    THEN now() + make_interval(secs => $1::bigint / 1000.0) ELSE due_at END,
+  gate_due_at = CASE WHEN gate_due_at IS NULL THEN NULL ELSE now() + make_interval(secs => $1::bigint / 1000.0) END,
+  send_at = CASE WHEN send_at IS NULL THEN NULL ELSE now() + make_interval(secs => $1::bigint / 1000.0) END,
+  digest_due_at = CASE WHEN digest_due_at IS NULL THEN NULL ELSE now() + make_interval(secs => $1::bigint / 1000.0) END,
+  last_error = $2, claim_expires_at = NULL, unknown_pending = false,
+  token_attempts = token_attempts + 1, token_status = $3, token_class = $4,
+  token_reason = $5
+WHERE org_id = $6 AND id = $7 AND claim_token = $8 AND done_at IS NULL
+`
+
+type TokenRetryParams struct {
+	WaitMs      int64
+	LastError   pgtype.Text
+	TokenStatus pgtype.Int4
+	TokenClass  pgtype.Text
+	TokenReason pgtype.Text
+	OrgID       pgtype.UUID
+	ID          pgtype.UUID
+	Token       int64
+}
+
+// TokenRetry records a failed credential request on the claimed job (#602, ADR-0085 §1) and makes
+// it due again after wait, as RetryDeliveryJob does, in one statement fenced by the claim token.
+func (q *Queries) TokenRetry(ctx context.Context, arg TokenRetryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, tokenRetry,
+		arg.WaitMs,
+		arg.LastError,
+		arg.TokenStatus,
+		arg.TokenClass,
+		arg.TokenReason,
+		arg.OrgID,
+		arg.ID,
+		arg.Token,
+	)
 	if err != nil {
 		return 0, err
 	}

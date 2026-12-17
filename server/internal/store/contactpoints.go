@@ -39,13 +39,25 @@ type TestOutcome struct {
 // webhook_auth_v1 (#602): from then on they are invisible to a session without the capability.
 // The caller holds the contact point FOR UPDATE.
 func (t *OrgTx) HideAuthJobs(ctx context.Context, contactPoint uuid.UUID, uids []string) (int64, error) {
-	return 0, errors.New("store: not built")
+	n, err := t.q.HideAuthJobs(ctx, dbgen.HideAuthJobsParams{OrgID: pgUUID(t.org), ContactPointID: pgUUID(contactPoint), Uids: uids})
+	if err != nil {
+		return 0, fmt.Errorf("store: hide auth jobs: %w", err)
+	}
+	return n, nil
 }
 
 // CapActive reports whether the capability's activation is active, reading its row FOR SHARE
-// until COMMIT: a non-capable heartbeat's deactivation waits for this transaction (#602).
+// until COMMIT: a non-capable heartbeat's deactivation waits for this transaction (#602). A
+// capability without a row is not active.
 func (t *OrgTx) CapActive(ctx context.Context, capability string) (bool, error) {
-	return false, errors.New("store: not built")
+	ok, err := t.q.CapActive(ctx, capability)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("store: capability active: %w", err)
+	}
+	return ok, nil
 }
 
 // TestAttempt is the last attempt row of a test job.
@@ -229,7 +241,7 @@ func (t *OrgTx) DeliveryTestOutcome(ctx context.Context, job uuid.UUID) (TestOut
 	if err != nil {
 		return TestOutcome{}, fmt.Errorf("store: test job: %w", err)
 	}
-	out := TestOutcome{Status: j.Status, Done: j.Done, LastError: text(j.LastError)}
+	out := TestOutcome{Status: j.Status, Done: j.Done, LastError: text(j.LastError), TokenClass: j.TokenClass, TokenReason: j.TokenReason}
 	a, err := t.q.DeliveryTestAttempt(ctx, dbgen.DeliveryTestAttemptParams{OrgID: pgUUID(t.org), JobID: pgUUID(job)})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):

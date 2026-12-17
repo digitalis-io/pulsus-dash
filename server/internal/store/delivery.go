@@ -108,19 +108,47 @@ type TokenFailure struct {
 // TokenRetry records a failed token request on the claimed job and makes it due after wait, in
 // one statement fenced by the claim token (ADR-0085 §1); 0 rows: the claim is no longer token's.
 func (t *OrgTx) TokenRetry(ctx context.Context, id uuid.UUID, token int64, wait time.Duration, lastErr string, f TokenFailure) (int64, error) {
-	return 0, errors.New("store: not built")
+	n, err := t.q.TokenRetry(ctx, dbgen.TokenRetryParams{WaitMs: max(wait, 0).Milliseconds(), LastError: optText(lastErr),
+		TokenStatus: tokenStatus(f.Status), TokenClass: optText(f.Class), TokenReason: optText(f.Reason), OrgID: pgUUID(t.org), ID: pgUUID(id),
+		Token: token})
+	if err != nil {
+		return 0, fmt.Errorf("store: token retry: %w", err)
+	}
+	return n, nil
 }
 
 // TokenFail records a failed token request and finishes the job with status (failed or expired),
 // fenced by the claim token; 0 rows: the claim is no longer token's.
 func (t *OrgTx) TokenFail(ctx context.Context, id uuid.UUID, token int64, status, lastErr string, f TokenFailure) (int64, error) {
-	return 0, errors.New("store: not built")
+	n, err := t.q.TokenFail(ctx, dbgen.TokenFailParams{Status: status, LastError: optText(lastErr), TokenStatus: tokenStatus(f.Status),
+		TokenClass: optText(f.Class), TokenReason: optText(f.Reason), OrgID: pgUUID(t.org), ID: pgUUID(id), Token: token})
+	if err != nil {
+		return 0, fmt.Errorf("store: token fail: %w", err)
+	}
+	return n, nil
+}
+
+// tokenStatus is the token endpoint's status as stored: NULL when it was not reached.
+func tokenStatus(code int) pgtype.Int4 {
+	return pgtype.Int4{Int32: int32(min(max(code, 0), 999)), Valid: code > 0} // #nosec G115 -- bounded above
 }
 
 // MarkNotSent closes the claim's in_flight attempt row as known unsent (error_class not_sent,
-// rowStatus) and counts it in not_sent_attempts, fenced by the claim token (ADR-0085 §4).
+// rowStatus, no latency) and counts it in not_sent_attempts, fenced by the claim token
+// (ADR-0085 §4); receiver_unknown is left as it is. 0 rows: the claim is no longer token's, and
+// nothing was written.
 func (t *OrgTx) MarkNotSent(ctx context.Context, id uuid.UUID, token, attempt int64, rowStatus, msg string) (int64, error) {
-	return 0, errors.New("store: not built")
+	n, err := t.q.CountNotSent(ctx, dbgen.CountNotSentParams{OrgID: pgUUID(t.org), ID: pgUUID(id), Token: token})
+	if err != nil {
+		return 0, fmt.Errorf("store: count not sent: %w", err)
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	if _, err := t.FinishAttempt(ctx, id, attempt, AttemptOutcome{Unsent: true, Status: rowStatus, Error: msg, ErrorClass: "not_sent"}); err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 // DeliveryAttempt is a notification_deliveries row to insert: a send mark (MarkSendStarted) or a
@@ -247,7 +275,8 @@ func (t *OrgTx) ClaimDeliveryJobs(ctx context.Context, worker uuid.UUID, n int) 
 			IntegrationIdx: r.IntegrationIdx, IntegrationKind: r.IntegrationKind, Kind: r.Kind, DueAt: r.DueAt.Time, Attempt: r.Attempt, MaxAttempts: r.MaxAttempts,
 			LostResends: r.LostResends, TimeoutMs: r.TimeoutMs, ExpiresAt: r.ExpiresAt.Time, Body: r.Body, BodyHash: r.BodyHash,
 			ClaimToken: r.ClaimToken, Fencing: r.Fencing, Payload: []byte(r.Payload), CreatedAt: r.CreatedAt.Time, Lost: r.Lost,
-			Marked: r.UnknownPending, DBNow: r.DbNow.Time, Local: local, LineageID: uuidPtr(r.LineageID), Gated: r.Gated}
+			Marked: r.UnknownPending, DBNow: r.DbNow.Time, Local: local, LineageID: uuidPtr(r.LineageID), Gated: r.Gated,
+			TokenAttempts: r.TokenAttempts, NotSentAttempts: r.NotSentAttempts, ReceiverUnknown: r.ReceiverUnknown}
 		if r.SendAt.Valid {
 			at := r.SendAt.Time
 			j.SendAt = &at
@@ -259,7 +288,7 @@ func (t *OrgTx) ClaimDeliveryJobs(ctx context.Context, worker uuid.UUID, n int) 
 			}
 			if j.Converted {
 				j.LostResends++
-				j.Marked = true
+				j.Marked, j.ReceiverUnknown = true, true
 			}
 		}
 		out = append(out, j)
@@ -268,8 +297,8 @@ func (t *OrgTx) ClaimDeliveryJobs(ctx context.Context, worker uuid.UUID, n int) 
 }
 
 // MarkLostUnknown turns the job's in_flight attempt row into unknown (class lost) and, when there
-// was one, counts a lost resend and sets unknown_pending until a finaliser decides the job. It
-// reports whether a row was converted.
+// was one, counts a lost resend, sets unknown_pending until a finaliser decides the job and sets
+// receiver_unknown until a known receiver outcome (#602). It reports whether a row was converted.
 func (t *OrgTx) MarkLostUnknown(ctx context.Context, job uuid.UUID) (bool, error) {
 	n, err := t.q.MarkLostUnknown(ctx, dbgen.MarkLostUnknownParams{OrgID: pgUUID(t.org), JobID: pgUUID(job)})
 	if err != nil {
@@ -387,7 +416,8 @@ func (t *OrgTx) LockDeliveryJob(ctx context.Context, id uuid.UUID) error {
 }
 
 // FinishAttempt writes an attempt's outcome on its in_flight or unknown row (a late result of a
-// paused worker updates its own row).
+// paused worker updates its own row). A sent attempt's outcome clears the job's receiver_unknown
+// (#602).
 func (t *OrgTx) FinishAttempt(ctx context.Context, job uuid.UUID, attempt int64, o AttemptOutcome) (int64, error) {
 	p := dbgen.FinishAttemptParams{Status: o.Status, LatencyMs: pgtype.Int8{Int64: o.LatencyMs, Valid: !o.Unsent}, Error: optText(o.Error),
 		ErrorClass: optText(o.ErrorClass), Reason: optText(o.Refusal), OrgID: pgUUID(t.org), JobID: pgUUID(job), Attempt: attempt}
@@ -399,6 +429,13 @@ func (t *OrgTx) FinishAttempt(ctx context.Context, job uuid.UUID, attempt int64,
 	n, err := t.q.FinishAttempt(ctx, p)
 	if err != nil {
 		return 0, fmt.Errorf("store: finish attempt: %w", err)
+	}
+	if n > 0 && !o.Unsent && o.Status != "unknown" {
+		// A known receiver outcome resolves a lost mark (#602, ADR-0085 §3); a not_sent or
+		// unsent close never does.
+		if err := t.q.ClearReceiverUnknown(ctx, dbgen.ClearReceiverUnknownParams{OrgID: pgUUID(t.org), ID: pgUUID(job)}); err != nil {
+			return 0, fmt.Errorf("store: clear receiver unknown: %w", err)
+		}
 	}
 	return n, nil
 }

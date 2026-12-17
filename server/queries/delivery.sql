@@ -71,14 +71,49 @@ FROM c WHERE j.org_id = sqlc.arg(org_id) AND j.id = c.id
 RETURNING j.id, j.idem_key, j.contact_point_id, j.integration_uid, j.integration_idx, j.integration_kind, j.kind, j.due_at, j.attempt,
   j.max_attempts, j.lost_resends, j.timeout_ms, j.expires_at, j.body, j.body_hash, j.claim_token, j.fencing,
   j.payload::text AS payload, j.created_at, j.unknown_pending, c.lost::boolean AS lost, j.send_at,
-  clock_timestamp()::timestamptz AS db_now, j.lineage_id, (j.gate_due_at IS NOT NULL)::boolean AS gated;
+  clock_timestamp()::timestamptz AS db_now, j.lineage_id, (j.gate_due_at IS NOT NULL)::boolean AS gated,
+  j.token_attempts, j.not_sent_attempts, j.receiver_unknown;
 
 -- name: MarkLostUnknown :execrows
 UPDATE notification_deliveries SET status = 'unknown', error_class = 'lost', error = 'claim expired; outcome unknown'
 WHERE org_id = $1 AND job_id = $2 AND status = 'in_flight';
 
+-- CountLostResend counts a lost receiver mark: a lost resend, a decision pending, and a receiver
+-- outcome unknown until a known one resolves it (receiver_unknown, #602 ADR-0085 §3).
 -- name: CountLostResend :exec
-UPDATE delivery_jobs SET lost_resends = lost_resends + 1, unknown_pending = true WHERE org_id = $1 AND id = $2;
+UPDATE delivery_jobs SET lost_resends = lost_resends + 1, unknown_pending = true, receiver_unknown = true WHERE org_id = $1 AND id = $2;
+
+-- ClearReceiverUnknown: a known receiver outcome was recorded (#602, ADR-0085 §3).
+-- name: ClearReceiverUnknown :exec
+UPDATE delivery_jobs SET receiver_unknown = false WHERE org_id = $1 AND id = $2 AND receiver_unknown;
+
+-- TokenRetry records a failed credential request on the claimed job (#602, ADR-0085 §1) and makes
+-- it due again after wait, as RetryDeliveryJob does, in one statement fenced by the claim token.
+-- name: TokenRetry :execrows
+UPDATE delivery_jobs SET
+  due_at = CASE WHEN send_at IS NULL AND digest_due_at IS NULL AND gate_due_at IS NULL
+    THEN now() + make_interval(secs => sqlc.arg(wait_ms)::bigint / 1000.0) ELSE due_at END,
+  gate_due_at = CASE WHEN gate_due_at IS NULL THEN NULL ELSE now() + make_interval(secs => sqlc.arg(wait_ms)::bigint / 1000.0) END,
+  send_at = CASE WHEN send_at IS NULL THEN NULL ELSE now() + make_interval(secs => sqlc.arg(wait_ms)::bigint / 1000.0) END,
+  digest_due_at = CASE WHEN digest_due_at IS NULL THEN NULL ELSE now() + make_interval(secs => sqlc.arg(wait_ms)::bigint / 1000.0) END,
+  last_error = sqlc.narg(last_error), claim_expires_at = NULL, unknown_pending = false,
+  token_attempts = token_attempts + 1, token_status = sqlc.narg(token_status), token_class = sqlc.narg(token_class),
+  token_reason = sqlc.narg(token_reason)
+WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL;
+
+-- TokenFail records a failed credential request and finishes the job (failed, or expired past its
+-- lifetime), fenced by the claim token (#602, ADR-0085 §1).
+-- name: TokenFail :execrows
+UPDATE delivery_jobs SET status = sqlc.arg(status), done_at = now(), last_error = sqlc.narg(last_error), claim_expires_at = NULL,
+  unknown_pending = false, token_attempts = token_attempts + 1, token_status = sqlc.narg(token_status),
+  token_class = sqlc.narg(token_class), token_reason = sqlc.narg(token_reason)
+WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL;
+
+-- CountNotSent counts a receiver mark refused before the wire (#602, ADR-0085 §4): outside
+-- max_attempts and lost_resends; receiver_unknown is left as it is. Fenced by the claim token.
+-- name: CountNotSent :execrows
+UPDATE delivery_jobs SET not_sent_attempts = not_sent_attempts + 1
+WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL;
 
 -- SetDeliveryJobBody stores the body; a payload, when given, replaces the stored one (a digest's
 -- freeze persists its filtered members for the retries, #703).
