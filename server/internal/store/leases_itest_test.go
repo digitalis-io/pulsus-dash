@@ -332,6 +332,45 @@ const schema37Acquire = `WITH acq AS (UPDATE job_leases SET holder = $2, fencing
 SELECT (a.fencing IS NOT NULL OR (l.holder = $2 AND l.expires_at > now()))::bool AS acquired
   FROM job_leases l LEFT JOIN acq a ON true WHERE l.job_key = $1`
 
+// TestSchema37AcquiresFreeLease (#743): outside a handoff the bar does not apply to an older binary.
+// A schema-37 acquire on the seeded free leader lease (expiry '-infinity') takes it with token 1:
+// during a roll a previous release may lead (ADR-0079).
+func TestSchema37AcquiresFreeLease(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			ctx := itestCtx(t)
+			pc, err := pgx.Connect(ctx, db.AppURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = pc.Close(context.Background()) }()
+			const key = "alerting/leader"
+			holderO := uuid.New()
+			var acquired bool
+			n := 0
+			rows, err := pc.Query(ctx, schema37Acquire, key, holderO, int64(6000))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for rows.Next() {
+				n++
+				if err := rows.Scan(&acquired); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if rows.Close(); rows.Err() != nil || n != 1 || !acquired {
+				t.Fatalf("schema-37 acquire of the free lease: %d rows, acquired %v, err %v; want one row, acquired", n, acquired, rows.Err())
+			}
+			got := storetest.QueryRows(t, db.SuperURL, `SELECT holder::text, fencing::text, (expires_at > now())::text
+				FROM job_leases WHERE job_key = $1`, key)
+			if len(got) != 1 || got[0][0] != holderO.String() || got[0][1] != "1" || got[0][2] != "true" {
+				t.Errorf("lease row %v, want holder %s, token 1, live", got, holderO)
+			}
+		})
+	}
+}
+
 // TestHandoffBarTrigger (#593 plan r8 #1): the job_leases_handoff_bar trigger skips every acquiring
 // UPDATE by anyone but the successor during a handoff, whatever binary sends it: (a) a candidate's
 // acquire, a schema-37 acquire, a raw acquiring UPDATE and the yielder's own acquire are not
