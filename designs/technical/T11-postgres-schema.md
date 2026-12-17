@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.48-rc · 2026-12-17 |
+| **Version** | 1.49-rc · 2026-12-17 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -1158,6 +1158,36 @@ whose owner is `(contact_points, id, "<integration uid>.<key>")` (§4.7), never 
 table or the WAL. A delete is soft (`deleted_at`, `is_default` cleared; `pulsus_app` has no
 `DELETE` on the table) and the uid stays reserved by `UNIQUE (org_id, uid)`. A test send's job
 (`kind` `test`) carries an absolute `expires_at` passed in by the API.
+
+**#754 PagerDuty incidents** (migration 41): the incidents a PagerDuty trigger opened and that
+are still owed a resolve, per alert group and destination ([T16](T16-alert-evaluator.md) §4.9,
+resolve handoff). One new, empty table under the T11-003 RLS template; no backfill, no rewrite
+(T11-013).
+
+```sql
+CREATE TABLE pagerduty_incidents (org_id uuid NOT NULL REFERENCES orgs (id), id uuid NOT NULL,
+  contact_point_id uuid NOT NULL, integration_uid text NOT NULL,
+  group_key text NOT NULL, group_hash bytea NOT NULL,              -- sha256(group_key)
+  dedup_key text NOT NULL,                                         -- the group id sent
+  secret_id uuid NOT NULL, secret_table text NOT NULL, secret_owner uuid NOT NULL,
+  secret_field text NOT NULL, secret_rotated_at timestamptz NOT NULL,  -- the routing key's version
+  region text NOT NULL CHECK (region IN ('us', 'eu')),
+  state text NOT NULL CHECK (state IN ('open', 'orphaned', 'resolving')),
+  resolve_job uuid, retained boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
+  CHECK ((state = 'open') = (resolve_job IS NULL)), PRIMARY KEY (org_id, id));
+CREATE UNIQUE INDEX pagerduty_incidents_dest ON pagerduty_incidents (org_id, contact_point_id,
+  integration_uid, group_hash, secret_id, secret_rotated_at, region);
+CREATE INDEX pagerduty_incidents_group ON pagerduty_incidents (org_id, contact_point_id, group_hash);
+```
+
+The worker writes a row (or adopts an orphaned one) in a trigger's mark transaction, locks it
+`FOR UPDATE` there, and deletes it in the finalise of a delivered resolve or of its bound resolve's
+end. The dispatcher orphans a group's open rows in the reset that retires its lineage, and the
+contact-point save or delete orphans an integration's open rows and repoints the rows of a replaced
+or cleared routing key at their retained copies, in the transaction that holds the contact point
+`FOR UPDATE`. A bound resolve is a `delivery_jobs` row inserted with its `body` and `body_hash`.
+`pulsus_app` holds `SELECT, INSERT, UPDATE, DELETE`. A schema-40 binary never reads the table.
 
 **#662 push subscription state** (migration 31): the push integration's last outcome per
 integration and endpoint version ([T16](T16-alert-evaluator.md) §4.9). One new, empty table under
@@ -2414,6 +2444,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.40-rc | 2026-12-14 | #694 (migration 33, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)): §4.5 `incident_grouper_state.frontier`, `incident_routes` and `incident_route_fallbacks` with their grants; §4.13.1 `incident_id` written once by the grouper, the app role's only UPDATE on `alert_transitions` (`UPDATE (incident_id)`) |
 | 1.42-rc | 2026-12-14 | #693 part 1 (migration 35, [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md)): §4.5 `incidents.merged_into` and the origin columns with their `NOT VALID` foreign key and CHECK, `incident_alerts.role`, the `incident_origin_results` table (RLS template, `SELECT, INSERT, DELETE` and `UPDATE (at)` for the app role), the resolve guard extended to merged incidents (re-pointing allowed, clearing never), the follow-up index `incidents_merged` |
 | 1.43-rc | 2026-12-15 | #706 (migration 36, [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md)): §4.5 the `incident_origin_runs` table (RLS template, `SELECT, INSERT, UPDATE, DELETE` for the app role, a composite foreign key to the incident), `incident_origin_results.onset` and the `NOT VALID` unit CHECK that admits a clear |
+| 1.49-rc | 2026-12-17 | #754 (migration 41): §4.6 `pagerduty_incidents`, its writers and locks, bound resolve jobs |
 | 1.48-rc | 2026-12-17 | #602 ([ADR-0085](../adr/0085-credential-requests-in-webhook-delivery.md), Proposed): §4.6 migration 40, the jobs' credential-request columns, `not_sent_attempts` and `receiver_unknown`, the `delivery_jobs` RLS predicate on `needs_webhook_auth` and `pulsus.caps`, the `delivery_jobs_flag_auth` trigger, `capability_activation` and its heartbeat trigger; the coordination tables add `capability_activation` |
 | 1.47-rc | 2026-12-16 | #737: §4.5 numbering as built: one `org_sequences` upsert per grouper visit takes n numbers (`next = next + n RETURNING next − n`), in state order, rolled back with the visit |
 | 1.46-rc | 2026-12-16 | #635 (migration 39, [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) amended): §4.6 drops the planned `inhibition_rules` table (the rules are in the policy tree); `rule_routes` as built; `inhibit_sources`, `cut_plan`, `nflog.carried`, `alert_rule_versions.effective_at`, `notify_alerts.inhibited_by`, the cut columns of `dispatch_state`; the three stamp triggers; the guard's `'3'` and its refusal of `'2'` mid-cut; the sources guard |

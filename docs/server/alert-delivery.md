@@ -128,6 +128,9 @@ redaction outcomes write a decision row, attempt 0):
 | `GetForUse`: `ErrNotFound`, `ErrBinding`, `ErrDisabled`, `ErrKEKUnavailable` | `secret not usable` | permanent |
 | `GetForUse`: any other error | `secret store unavailable` | retried |
 | A push integration's endpoint version is recorded gone (a 404 or 410 before, #662); never for a test job | `push subscription gone` | permanent; nothing sent, no attempt row |
+| A bound PagerDuty resolve whose incident row no longer owes it (resolved or adopted), or a resolve whose destination holds no incident of the group (#754) | `superseded: receiver changed` | expired, no health outcome; nothing sent |
+| A bound PagerDuty resolve whose recorded routing key no longer exists at its version (#754) | `incident destination no longer available` | permanent; nothing sent |
+| A PagerDuty trigger whose destination's resolve is sending (#754) | `waiting for the previous incident's resolve` | held 2 s, then tried again |
 
 **Paused rules (#616).** A notification whose rule is paused is never sent: a first attempt
 queued before the pause, a retry falling due during it (after a 429, say) and a resend of an

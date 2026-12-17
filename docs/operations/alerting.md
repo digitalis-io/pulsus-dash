@@ -344,10 +344,23 @@ invalid event or routing key) and other 4xx fail at once. A routing key that fai
 shows in the contact point's health and raises `integration_failing`. The routing key is in no
 log, job, attempt row or answer.
 
-**Rolling upgrade.** No schema change. A replica of an earlier release does not know the kind: a
-PagerDuty job it claims fails `integration kind not supported`, and it shows the integration as
-unsupported. Create PagerDuty integrations once every replica runs this release, and remove them
-before rolling back if that matters.
+**Resolves owed.** Every open incident is recorded with the routing key and region it was sent
+to (`pagerduty_incidents`); when its alerts are re-routed or the integration is re-keyed, removed
+or disabled, a resolve bound to that destination is queued (reason `receiver_changed`). A replaced
+routing key is kept as an organisation-owned `retained.pagerduty.*` secret until that resolve ends,
+so keep the KEK as for every secret. To see what is owed:
+
+```sql
+SELECT c.uid, i.integration_uid, i.state, i.region, i.retained, i.resolve_job, i.updated_at
+FROM pagerduty_incidents i LEFT JOIN contact_points c ON c.org_id = i.org_id AND c.id = i.contact_point_id
+WHERE i.state <> 'open';
+```
+
+**Rolling upgrade (schema 41).** Migration 41 adds `pagerduty_incidents`, a new empty table; a
+schema-40 replica serves it. A replica of an earlier release does not know the kind: a PagerDuty
+job it claims (a bound resolve too) fails `integration kind not supported`, and it neither records
+nor resolves incidents. **Create PagerDuty integrations only after every replica runs this
+release, and remove them before a rollback.**
 
 ## Capacity
 

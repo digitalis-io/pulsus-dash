@@ -139,6 +139,8 @@ its OpenAPI response schema.
 | `/integrations/<i>/settings/url` | webhook oauth2 (#602): `https`, whatever `egress.allow_http` says | `contact.url.https_required` |
 | `/integrations/<i>/settings/auth/kind`, `…/tls/clientCert` | webhook with oauth2 or a client certificate, while `webhook_auth_v1` is not active ([below](#webhook-client-certificates-and-oauth2)) | `contact.webhook.rollout_pending` |
 | `/integrations/<i>/settings` | an object | `contact.settings.invalid` |
+| `/delivery/sendResolved` | not `false` on a contact point with a pagerduty integration (#754: its incidents close only on a resolve) | `contact.delivery.sendResolved.pagerduty` |
+| `/isHeartbeat` | the heartbeat contact point (the flag set, or kept on a save) has no pagerduty integration (#754) | `contact.isHeartbeat.pagerduty` |
 | a slot | a valid `SecretInput` | `secret.invalid_form`, `secret.empty`, `secret.too_long`, `secret.not_utf8`, `secret.value.nul` |
 | a secret form outside the slots | refused | `secret.inactive` |
 | any setting | the notifier's validation of the resolved settings | its key, for example `contact.url.invalid` ([webhook](webhook.md#settings), [Slack](slack.md#settings), [email](email.md#settings), [push](push.md#settings), [PagerDuty](pagerduty.md#settings) settings; push also needs `server.public_url`: `contact.push.public_url_required` at the settings) |
@@ -234,7 +236,10 @@ A create or save runs in one transaction of the organisation, in the secret stor
    live point holds it, backed by `contact_points_heartbeat`. A point that would be both the
    heartbeat point and the fallback is a field error at `/isHeartbeat`
    (`contact.isHeartbeat.fallback`; the CHECK `contact_points_heartbeat_not_fallback`'s 23514 maps
-   the same). A PUT without `isHeartbeat` keeps the stored flag; `false` clears it. A create, save,
+   the same), and so is a heartbeat point with a pagerduty integration (`contact.isHeartbeat.pagerduty`).
+   A save or delete that removes, disables or re-keys a pagerduty integration orphans its open
+   incidents and retains a replaced routing key, in the same transaction
+   ([PagerDuty resolve handoff](pagerduty.md#resolve-handoff)). A PUT without `isHeartbeat` keeps the stored flag; `false` clears it. A create, save,
    delete or restore that changes a flagged point notifies `dash_alerting_rules`, so the evaluators
    discover the organisation's heartbeat within one tick. A save with an equal row and no set or
    clear of a stored secret is rolled back and answers `changed: false`.
