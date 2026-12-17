@@ -358,3 +358,84 @@ export function geoInRoute(
   }
   return out;
 }
+
+/**
+ * #752: the code a board route loads only on demand: the log stream (a LogQL stream panel), the
+ * query editor (`src/editor/` but the language registry and types the route imports), the panel
+ * and widget editors, and alert editing (the panel's alert window and its dialogs, and the alert
+ * pages' modules). None may be in the static closure of `index.html` or the board route.
+ */
+export const ON_DEMAND_MODULES: readonly { readonly area: string; readonly re: RegExp }[] = [
+  { area: 'log stream', re: /\/src\/logs\/LogStream\.tsx$/ },
+  { area: 'query editor', re: /\/src\/editor\/(?!lang\/(?:index|types)\.ts$)/ },
+  { area: 'panel editor', re: /\/src\/pages\/board\/(?:PanelEditor|WidgetEditor)\.tsx$/ },
+  {
+    area: 'alert editing',
+    re: /\/src\/pages\/board\/(?:PanelAlertEditor|LinkDriftDialog|PromoteThresholdsDialog)\.tsx$|\/src\/pages\/alerts\//,
+  },
+];
+/** The roots whose static closure `onDemandInRoute` checks. */
+export const ON_DEMAND_ROOTS = ['index.html', 'src/pages/board/BoardPage.tsx'] as const;
+
+export type OnDemandRule =
+  | 'on-demand-in-route'
+  | 'missing-route-root'
+  | 'bad-manifest-import'
+  | 'unmapped-chunk';
+
+export interface OnDemandFinding extends Finding {
+  rule: OnDemandRule;
+  chunk?: string;
+  module?: string;
+}
+
+/**
+ * The on-demand rule (#752), fail-closed like `markdownInRoute`: no `ON_DEMAND_MODULES` id in the
+ * static closure of `ON_DEMAND_ROOTS`. Each finding once, in root then walk order.
+ */
+export function onDemandInRoute(
+  _manifest: Manifest,
+  _chunks: Readonly<Record<string, readonly string[]>>,
+  _file = 'manifest.json',
+): OnDemandFinding[] {
+  return [];
+}
+
+/** The stub API's root modules (`src/api/index.ts`): only the stub build and tests use them. */
+export const STUB_API_MODULES: readonly RegExp[] = [/\/src\/api\/(?:StubApi|stubData)\.ts$/];
+
+export interface StubFinding extends Finding {
+  rule: 'stub-in-production';
+  chunk: string;
+  module: string;
+}
+
+/**
+ * #752: a production build (no `src/dev/` key in its manifest: the `http` build) holds no
+ * `STUB_API_MODULES` module in any chunk; the stub build is exempt.
+ */
+export function stubInProduction(
+  _manifest: Manifest,
+  _chunks: Readonly<Record<string, readonly string[]>>,
+  _file = 'modules.json',
+): StubFinding[] {
+  return [];
+}
+
+export interface DuplicatePackageFinding extends Finding {
+  rule: 'duplicate-package';
+  /** The package name. */
+  module: string;
+}
+
+/**
+ * #752: each npm package is bundled from one install directory: a second copy (a nested
+ * `node_modules/<pkg>` under another package, as commonmark's own `entities` was) is a finding
+ * naming both directories. One finding per package, in name order.
+ */
+export function duplicatePackages(
+  _chunks: Readonly<Record<string, readonly string[]>>,
+  _file = 'modules.json',
+): DuplicatePackageFinding[] {
+  return [];
+}

@@ -9,10 +9,14 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  duplicatePackages,
   forbiddenModules,
   geoInRoute,
   markdownInRoute,
+  onDemandInRoute,
   parseManifest,
+  stubInProduction,
+  type Manifest,
 } from './lib/bundleModules.ts';
 
 const clientRoot = fileURLToPath(new URL('..', import.meta.url));
@@ -176,5 +180,133 @@ describe('unit:bundle-modules (geo in the route, plan #234 Part 3 §4.8)', () =>
     expect(geoInRoute(manifest('unmapped-chunk'), graph('unmapped-chunk'))).toEqual(
       expect.arrayContaining([expect.objectContaining({ rule: 'unmapped-chunk' })]),
     );
+  });
+});
+
+/** #752: a board build whose route reaches `extra` through a static shared chunk. */
+function boardBuild(extra: readonly string[], dev = false): {
+  manifest: Manifest;
+  chunks: Record<string, string[]>;
+} {
+  const manifest: Manifest = {
+    'index.html': {
+      file: 'assets/index-a1.js',
+      isEntry: true,
+      dynamicImports: ['src/pages/board/BoardPage.tsx', 'src/pages/board/PanelEditor.tsx'],
+    },
+    'src/pages/board/BoardPage.tsx': {
+      file: 'assets/BoardPage-b1.js',
+      isDynamicEntry: true,
+      imports: ['index.html', '_shared-s1.js'],
+      dynamicImports: ['src/pages/board/PanelEditor.tsx'],
+    },
+    '_shared-s1.js': { file: 'assets/shared-s1.js', imports: ['index.html'] },
+    'src/pages/board/PanelEditor.tsx': {
+      file: 'assets/PanelEditor-e1.js',
+      isDynamicEntry: true,
+      imports: ['index.html', '_shared-s1.js'],
+    },
+    ...(dev ? { 'src/dev/GalleryPage.tsx': { file: 'assets/GalleryPage-d1.js' } } : {}),
+  };
+  const chunks: Record<string, string[]> = {
+    'assets/index-a1.js': ['/repo/client/index.html', '/repo/client/src/main.tsx'],
+    'assets/BoardPage-b1.js': [
+      '/repo/client/src/pages/board/BoardPage.tsx',
+      '/repo/client/src/editor/lang/index.ts',
+    ],
+    'assets/shared-s1.js': ['/repo/client/src/boards/spec.ts', ...extra],
+    'assets/PanelEditor-e1.js': [
+      '/repo/client/src/pages/board/PanelEditor.tsx',
+      '/repo/client/src/editor/editor.ts',
+      '/repo/client/src/logs/LogStream.tsx',
+      '/repo/client/src/pages/alerts/SeriesMatcher.tsx',
+    ],
+    'assets/GalleryPage-d1.js': ['/repo/client/src/dev/GalleryPage.tsx'],
+  };
+  return { manifest, chunks };
+}
+
+describe('unit:bundle-modules (on demand in the board route, #752)', () => {
+  it('editors, the log stream and alert editing behind dynamic imports → no finding', () => {
+    const b = boardBuild([]);
+    expect(onDemandInRoute(b.manifest, b.chunks)).toEqual([]);
+    // The fixture builds have none of them.
+    expect(onDemandInRoute(manifest('clean'), graph('clean'))).toEqual([]);
+  });
+
+  it.each([
+    ['the log stream', '/repo/client/src/logs/LogStream.tsx'],
+    ['the query editor', '/repo/client/src/editor/editor.ts'],
+    ['a query language', '/repo/client/src/editor/lang/promql/promql.ts'],
+    ['the panel editor', '/repo/client/src/pages/board/PanelEditor.tsx'],
+    ['the widget editor', '/repo/client/src/pages/board/WidgetEditor.tsx'],
+    ['the alert window', '/repo/client/src/pages/board/PanelAlertEditor.tsx'],
+    ['a link dialog', '/repo/client/src/pages/board/LinkDriftDialog.tsx'],
+    ['the promote dialog', '/repo/client/src/pages/board/PromoteThresholdsDialog.tsx'],
+    ['an alert page module', '/repo/client/src/pages/alerts/SeriesMatcher.tsx'],
+  ])('%s in a static chunk of the board route → one on-demand-in-route', (_what, module) => {
+    const { manifest, chunks } = boardBuild([module]);
+    const f = onDemandInRoute(manifest, chunks);
+    expect(f).toHaveLength(1);
+    expect(f[0]).toMatchObject({ rule: 'on-demand-in-route', chunk: 'assets/shared-s1.js', module });
+  });
+
+  it('fails closed: a missing root or an unmapped chunk is a finding', () => {
+    const { manifest, chunks } = boardBuild([]);
+    const { ['src/pages/board/BoardPage.tsx']: _gone, ...noRoot } = manifest;
+    expect(onDemandInRoute(noRoot, chunks)).toEqual([
+      expect.objectContaining({ rule: 'missing-route-root' }),
+    ]);
+    const { ['assets/shared-s1.js']: _unmapped, ...partial } = chunks;
+    expect(onDemandInRoute(manifest, partial)).toEqual([
+      expect.objectContaining({ rule: 'unmapped-chunk', chunk: 'assets/shared-s1.js' }),
+    ]);
+  });
+});
+
+describe('unit:bundle-modules (no stub API in a production build, #752)', () => {
+  it('a production build without the StubApi → none; the stub build may hold it', () => {
+    const clean = boardBuild([]);
+    expect(stubInProduction(clean.manifest, clean.chunks)).toEqual([]);
+    const dev = boardBuild(['/repo/client/src/api/StubApi.ts'], true);
+    expect(stubInProduction(dev.manifest, dev.chunks)).toEqual([]);
+  });
+
+  it.each(['/repo/client/src/api/StubApi.ts', '/repo/client/src/api/stubData.ts'])(
+    'a production build holding %s → one stub-in-production',
+    (module) => {
+      const { manifest, chunks } = boardBuild([module]);
+      expect(stubInProduction(manifest, chunks)).toEqual([
+        expect.objectContaining({ rule: 'stub-in-production', chunk: 'assets/shared-s1.js', module }),
+      ]);
+    },
+  );
+});
+
+describe('unit:bundle-modules (one copy of each package, #752)', () => {
+  it('each package from one directory → none', () => {
+    expect(duplicatePackages(graph('clean'))).toEqual([]);
+    expect(
+      duplicatePackages({
+        'assets/a.js': ['/repo/client/node_modules/entities/dist/decode.js'],
+        'assets/b.js': ['/repo/client/node_modules/entities/dist/index.js'],
+      }),
+    ).toEqual([]);
+  });
+
+  it('a nested second copy → one duplicate-package naming both directories', () => {
+    const f = duplicatePackages({
+      'assets/TextMarkdown-m1.js': [
+        '/repo/client/node_modules/commonmark/lib/index.js',
+        '/repo/client/node_modules/commonmark/node_modules/entities/lib/decode.js',
+        '/repo/client/node_modules/commonmark/node_modules/entities/lib/index.js',
+      ],
+      'assets/findIframes-f1.js': ['/repo/client/node_modules/entities/dist/decode.js'],
+      'assets/index-a1.js': ['/repo/client/node_modules/@scope/pkg/index.js'],
+    });
+    expect(f).toHaveLength(1);
+    expect(f[0]).toMatchObject({ rule: 'duplicate-package', module: 'entities' });
+    expect(f[0]?.message).toContain('/repo/client/node_modules/entities');
+    expect(f[0]?.message).toContain('/repo/client/node_modules/commonmark/node_modules/entities');
   });
 });

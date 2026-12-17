@@ -1,4 +1,8 @@
-/** unit:chart-warmup (#649): a chart route starts the PromQL language and the engine early, once. */
+/**
+ * unit:chart-warmup (#649): a chart route starts the engine early, once; Explore › Metrics the PromQL
+ * language too. A board starts no language here (#752): its panels' languages start with the board's
+ * read (`boardLanguages`), so a board without queries loads no editor chunk.
+ */
 import { describe, expect, it, vi } from 'vitest';
 import { createChartWarmup, isChartPath } from './chartWarmup';
 
@@ -31,15 +35,38 @@ describe('unit:chart-warmup', () => {
     expect(isChartPath(path)).toBe(want);
   });
 
-  it('a board: the language at once, the engine after the first paint, each once', () => {
+  it('a board: the engine after the first paint, once, and no language (#752)', () => {
     const { d, paint, warm } = harness();
     warm('/t/demo/board/b-1');
+    expect(d.engine).not.toHaveBeenCalled();
+    paint();
+    expect(d.engine).toHaveBeenCalledTimes(1);
+    expect(d.language).not.toHaveBeenCalled();
+    // A later navigation (another board, a variable pick revalidating) starts nothing again.
+    warm('/t/demo/board/b-2');
+    paint();
+    expect(d.engine).toHaveBeenCalledTimes(1);
+    expect(d.language).not.toHaveBeenCalled();
+  });
+
+  it('Explore › Metrics: the language at once, the engine after the first paint, each once', () => {
+    const { d, paint, warm } = harness();
+    warm('/t/demo/explore/metrics');
     expect(d.language).toHaveBeenCalledTimes(1);
     expect(d.engine).not.toHaveBeenCalled();
     paint();
     expect(d.engine).toHaveBeenCalledTimes(1);
-    // A later navigation (another board, a variable pick revalidating) starts nothing again.
-    warm('/t/demo/board/b-2');
+    warm('/t/demo/explore/metrics');
+    warm('/t/demo/board/b-1');
+    paint();
+    expect(d.language).toHaveBeenCalledTimes(1);
+    expect(d.engine).toHaveBeenCalledTimes(1);
+  });
+
+  it('a board, then Explore › Metrics: the language starts with Explore, the engine once', () => {
+    const { d, paint, warm } = harness();
+    warm('/t/demo/board/b-1');
+    paint();
     warm('/t/demo/explore/metrics');
     paint();
     expect(d.language).toHaveBeenCalledTimes(1);

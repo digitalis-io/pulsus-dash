@@ -10,6 +10,8 @@
  *   fresh context on its own one-panel board, against the committed per-browser load baseline.
  * - `e2e:widget-text-xss` (c): the canaries c1–c12, each proving one class of miss.
  * - `e2e:widget-a11y` (Text): axe, the T24-017 tab order and the editor's preview.
+ * - `e2e:lazy-load text board` (#752): a Text-only board requests no log stream, query editor,
+ *   panel or widget editor, or alert editing chunk; the widget editor's arrives when it opens.
  */
 import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test';
 import { parseFragment, type DefaultTreeAdapterTypes } from 'parse5';
@@ -65,6 +67,13 @@ const PANEL: TextPanelInput = { id: 'p-1', title: 'Text', content: '', grid: [0,
  * chrome no longer loads it).
  */
 const TWIN_CONTENT = 'x [x](/b) `x`';
+/**
+ * #752: the chunks a Text-only board never needs: the log stream, the query editor (every chunk
+ * holding an editor module is `editor-*`, `vite.config.ts`), the panel and widget editors and the
+ * panel's alert editing.
+ */
+const ON_DEMAND_CHUNK =
+  /\/assets\/(?:editor|LogStream|PanelEditor|WidgetEditor|PanelAlertDialogs)-[^/]+\.js$/;
 
 const unique = (what: string, project: string): string =>
   `E2E ${what} ${project} ${crypto.randomUUID()}`;
@@ -307,6 +316,36 @@ test.describe('Text widget', () => {
       await page.reload();
       await expect(page.locator('[data-text-content]')).toHaveCount(2);
       await expect(page.getByRole('heading', { level: 4, name: 'Added' })).toBeVisible();
+    } finally {
+      await deleteBoard(request, uid);
+    }
+  });
+
+  test('e2e:lazy-load text board', async ({ page, request }, info) => {
+    const scripts: string[] = [];
+    page.on('request', (r) => {
+      const path = new URL(r.url()).pathname;
+      if (r.resourceType() === 'script') scripts.push(path);
+    });
+    const uid = await createTextBoard(request, unique('lazy', info.project.name), [
+      { ...PANEL, content: '# Notes' },
+    ]);
+    try {
+      await page.goto(boardUrl(uid, [['env', 'prod']]));
+      await expect(page.getByRole('heading', { level: 4, name: 'Notes' })).toBeVisible();
+      // The engine's warm-up runs after the first paint: wait until the page is quiet.
+      await page.waitForLoadState('networkidle');
+      expect(scripts.some((p) => p.includes('/assets/TextMarkdown-'))).toBe(true);
+      expect(scripts.filter((p) => ON_DEMAND_CHUNK.test(p))).toEqual([]);
+
+      // The widget editor loads as it opens.
+      await page.locator('[data-panel="p-1"] [data-panel-menu]').click();
+      await page.getByRole('menuitem', { name: t('panel.editPanel') }).click();
+      await expect(page.getByRole('dialog', { name: t('widget.text.editTitle') })).toBeVisible();
+      expect(scripts.some((p) => p.includes('/assets/WidgetEditor-'))).toBe(true);
+      expect(scripts.filter((p) => /\/assets\/(?:editor|LogStream|PanelAlert)/.test(p))).toEqual(
+        [],
+      );
     } finally {
       await deleteBoard(request, uid);
     }
