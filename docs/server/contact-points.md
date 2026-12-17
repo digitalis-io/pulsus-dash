@@ -1,7 +1,7 @@
 # Contact points API
 
 A contact point is a named list of integrations (the [generic webhook](webhook.md),
-[Slack](slack.md) and [email](email.md), #574, and [push](push.md), #662) and its delivery settings. This page covers the store and its REST routes under
+[Slack](slack.md) and [email](email.md), #574, [push](push.md), #662, and [PagerDuty](pagerduty.md), #754) and its delivery settings. This page covers the store and its REST routes under
 `/api/dash/v1/alerting/contact-points` (#600): how secrets are written and read, the body rules,
 optimistic concurrency, deletion, audit, and the test send of one integration through the
 [delivery engine](alert-delivery.md). The [user guide](../user/alerting.md#contact-points-and-notifications)
@@ -131,7 +131,7 @@ its OpenAPI response schema.
 | `/templates/title`, `/templates/text` | absent, `null` or 1 to 16 384 bytes; then the template check below | `contact.templates.<member>.invalid` |
 | `/integrations` | required, at most 20 | `contact.integrations.invalid` |
 | `/integrations/<i>/uid` | `^[a-z0-9][a-z0-9-]{0,19}$`, unique; absent: 8 random `[0-9a-z]` | `contact.integrations.uid.invalid` |
-| `/integrations/<i>/kind` | a registered kind (`webhook`, `slack`, `email`, `push`) | `contact.integrations.kind.invalid` |
+| `/integrations/<i>/kind` | a registered kind (`webhook`, `slack`, `email`, `push`, `pagerduty`) | `contact.integrations.kind.invalid` |
 | `/integrations/<i>/kind` | the stored kind of the uid, when the uid is stored ([kinds](#kinds)) | `contact.integrations.kind.immutable` |
 | `/integrations/<i>/settings/auth/password` | email: a kept password needs the relay identity it was set for ([email](email.md#settings)) | `contact.secret.rebind_required` |
 | `/integrations/<i>/settings/auth/clientSecret` | webhook oauth2 (#602): a kept client secret needs the token URL and CAs it was set for ([webhook](webhook.md#oauth2-client-credentials)) | `contact.secret.rebind_required` |
@@ -141,7 +141,7 @@ its OpenAPI response schema.
 | `/integrations/<i>/settings` | an object | `contact.settings.invalid` |
 | a slot | a valid `SecretInput` | `secret.invalid_form`, `secret.empty`, `secret.too_long`, `secret.not_utf8`, `secret.value.nul` |
 | a secret form outside the slots | refused | `secret.inactive` |
-| any setting | the notifier's validation of the resolved settings | its key, for example `contact.url.invalid` ([webhook](webhook.md#settings), [Slack](slack.md#settings), [email](email.md#settings), [push](push.md#settings) settings; push also needs `server.public_url`: `contact.push.public_url_required` at the settings) |
+| any setting | the notifier's validation of the resolved settings | its key, for example `contact.url.invalid` ([webhook](webhook.md#settings), [Slack](slack.md#settings), [email](email.md#settings), [push](push.md#settings), [PagerDuty](pagerduty.md#settings) settings; push also needs `server.public_url`: `contact.push.public_url_required` at the settings) |
 | `/version`, `/etag`, `/createdAt`, `/updatedAt`, `/health`, `/limitsState` | integer, string, RFC 3339, object, string; ignored (a read view is a valid write body) | `contact.<name>.invalid` |
 
 Validation runs before anything is sealed: a refused body writes no row, secret, data key or audit
@@ -151,7 +151,7 @@ event.
 
 In OpenAPI, `IntegrationWrite`, `IntegrationCreate` and `Integration` are a `oneOf` over the kinds,
 discriminated by `kind` (#574): `WebhookIntegration*`, `SlackIntegration*`,
-`EmailIntegration*` and `PushIntegration*` (#662), each closed with its own settings schema, and on read `UnsupportedIntegration`
+`EmailIntegration*`, `PushIntegration*` (#662) and `PagerDutyIntegration*` (#754), each closed with its own settings schema, and on read `UnsupportedIntegration`
 (`unsupported: true`, no settings) for a stored kind this server cannot show. A URL-only webhook
 and a Slack integration have alike settings; the `kind` constant keeps every body on exactly one
 branch.

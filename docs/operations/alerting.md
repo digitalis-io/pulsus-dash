@@ -326,6 +326,29 @@ FROM push_subscription_state s JOIN contact_points c ON c.org_id = s.org_id AND 
 `integration kind not supported` and shows the integration as unsupported. Remove push
 integrations before a rollback if that matters.
 
+### PagerDuty
+
+The PagerDuty integration ([PagerDuty](../server/pagerduty.md), #754) posts Events API v2 events
+to PagerDuty's fixed endpoint for the integration's region. It needs:
+
+- **Egress to PagerDuty.** Each region has one fixed `https` host, PagerDuty's published Events
+  API v2 host for that region. With `egress.mode: allowlist`, add the ones you use to
+  `egress.allow_hosts`; the integration's host is recorded as its destination host, and a refused
+  send logs `alerting_delivery_refused` with reason `host`. With `egress.mode: deny` or no route to the internet, use a webhook to an
+  internal receiver instead.
+- **A KEK.** The routing key is a secret: without a usable KEK it cannot be sealed or opened, and
+  the integration's jobs fail `secret not usable`.
+
+PagerDuty's answers follow the usual rows: 429 is `rate_limited` and 5xx `retrying`; 400 (an
+invalid event or routing key) and other 4xx fail at once. A routing key that fails repeatedly
+shows in the contact point's health and raises `integration_failing`. The routing key is in no
+log, job, attempt row or answer.
+
+**Rolling upgrade.** No schema change. A replica of an earlier release does not know the kind: a
+PagerDuty job it claims fails `integration kind not supported`, and it shows the integration as
+unsupported. Create PagerDuty integrations once every replica runs this release, and remove them
+before rolling back if that matters.
+
 ## Capacity
 
 **Evaluation.** One leader evaluates every rule with 64 query workers (fixed). The design target

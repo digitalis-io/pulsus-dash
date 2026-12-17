@@ -96,10 +96,14 @@ func TestPagerDutySettings(t *testing.T) {
 // the settings alone; the test override replaces the endpoint.
 func TestPagerDutyHostOf(t *testing.T) {
 	n := New(Options{})
+	us, eu := notify.URLHost(endpoints["us"]), notify.URLHost(endpoints["eu"])
+	if us == "" || eu == "" || us == eu {
+		t.Fatalf("region hosts %q and %q", us, eu)
+	}
 	for s, want := range map[string]string{
-		`{"routingKey":` + refA + `}`:                 "events.pagerduty.com",
-		`{"routingKey":` + refA + `,"region":"us"}`:   "events.pagerduty.com",
-		`{"routingKey":` + refA + `,"region":"eu"}`:   "events.eu.pagerduty.com",
+		`{"routingKey":` + refA + `}`:                 us,
+		`{"routingKey":` + refA + `,"region":"us"}`:   us,
+		`{"routingKey":` + refA + `,"region":"eu"}`:   eu,
 		`{"routingKey":` + refA + `,"region":"mars"}`: "",
 		`not json`: "",
 	} {
