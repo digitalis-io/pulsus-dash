@@ -487,10 +487,11 @@ func TestHandoffSuccessorDies(t *testing.T) {
 }
 
 // TestMixedVersionHandoff (#593 plan r7, r8 #1): a schema-37 candidate O, cut off from PulsusDB
-// and sending the previous release's acquire every 20 ms, never wins a handoff: B's first attempt
-// after the yield waits until O completed one, O's attempts in the handoff are all not acquired
-// without an error, and B leads and commits the next tick ok. Two runs: O's members heartbeat
-// stale (absent), then live (an older binary writes no okAtMs).
+// and sending the previous release's acquire every 20 ms once A leads, never wins a handoff: B's
+// first attempt after the yield waits until O completed one, O's attempts (against A's live lease,
+// then in the handoff) are all not acquired without an error, and B leads and commits the next
+// tick ok. Two runs: O's members heartbeat stale (absent), then live (an older binary writes no
+// okAtMs).
 func TestMixedVersionHandoff(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		for _, live := range []bool{false, true} {
@@ -585,11 +586,13 @@ func mixedVersionHandoff(t *testing.T, c storetest.Cluster, live bool) {
 			time.Sleep(5 * time.Millisecond)
 		}
 	}
-	// O's loop runs before A starts, as on a loaded host where A's start outlasts O's 20 ms tick.
-	close(oGo)
-	waitFor(t, 5*time.Second, "O's first attempt", func() bool { return len(oAfter(time.Time{})) > 0 })
+	// O starts once A leads (#743): an older binary may lead a free lease (a roll's first holder
+	// is any binary), and a 20 ms poll that took it before A's start also takes it at its expiry,
+	// so the run would test that race, not the handoff. Its first attempt meets A's live lease.
 	a := e.start(t, nodeOpts{yield: yieldTimings(rtA), leaseStore: counted(storeA)})
 	waitFor(t, 10*time.Second, "A leads", a.leading)
+	close(oGo)
+	waitFor(t, 5*time.Second, "O's first attempt", func() bool { return len(oAfter(time.Time{})) > 0 })
 	b := e.start(t, nodeOpts{yield: yieldTimings(newSwitchRT()), leaseStore: counted(storeB)})
 	a.waitCommit(id, newest(id, 30*time.Second, base))
 	waitFor(t, 10*time.Second, "B's fresh okAtMs", func() bool { return e.okAtFresh(b) })
@@ -608,11 +611,11 @@ func mixedVersionHandoff(t *testing.T, c storetest.Cluster, live bool) {
 		}
 	}
 	inWindow := 0
-	for _, r := range oAfter(yieldAt) {
+	for _, r := range oAfter(time.Time{}) {
 		if r.err != nil || r.acquired {
 			t.Errorf("O's schema-37 attempt at %v: acquired %v, err %v; want barred, no error", r.start.Sub(yieldAt), r.acquired, r.err)
 		}
-		if r.end.Before(bFirst) {
+		if !r.start.Before(yieldAt) && r.end.Before(bFirst) {
 			inWindow++
 		}
 	}
