@@ -889,7 +889,7 @@ server, wire or database change.
 | `QueryStatus.tsx` | `statusView` and its rendering: `refused` and `error` as `role="alert"` (Narrow for `tooBroad` and `timeout`), `limit`, `waiting` and `ok` as `role="status"`, else nothing |
 | `MetricPicker.tsx` | React Aria `ComboBox` (`Metric`), opens on focus; while its list is open the rest of the page is `inert` as well as `aria-hidden` (`src/kit/inertOutside.ts`), released on close, on Tab and before a pick moves focus to the editor; names are `['prom', tenant, 'pickerNames']` (60 s stale), asked only after the first open; options from `metricOptions` (at most 100, type and help); Enter with no option highlighted picks the first match |
 | `ResultCard.tsx` | Toolbar (`SegmentedControl` *Visualisation*, the **Rate applied** chip, **Sent query** when the server rewrote it (`planned.query`), the alert tool after Rank by), `CompletenessNotice`, the chart host (always mounted, so its width is known before the first Run; the 2 px shimmer after 300 ms, `aria-busy`), `<ChartFrame>` with the alert underlay and layer or the notice text, `SeriesTable` |
-| `ExploreAlerts.tsx` | The alert tool (badge, list "Alerts on this query", the **Alerts unavailable** chip), `useAlertsList`, `useExploreTenant` (#647; [alerts in Explore](alerts.md#alerts-in-explore-647)) |
+| `ExploreAlerts.tsx` | The alert tool (badge, list "Alerts on this query", the **Alerts unavailable** chip) and `useChartAlerts` (#647; [alerts in Explore](alerts.md#alerts-in-explore-647)) |
 | `CompletenessNotice.tsx` | `Partial data` badge with its warnings and Narrow when truncated; `Warnings` badge without truncation; `Notes` for infos; five items each, then `and n more` |
 | `SeriesTable.tsx` | Sortable table (Series, Last, Max) in a focusable scrolling region; row buttons isolate (`aria-pressed`) when the vis can isolate; others dimmed; first 500 rows |
 | `src/kit/inertOutside.ts` | `inertOutside(keep)`: `inert` on everything outside `keep` (and React Aria's live announcer), new nodes included; an idempotent release removes only its own. React Aria's ComboBox hides the page with `aria-hidden` only, which leaves its controls focusable (axe `aria-hidden-focus`) |
@@ -931,11 +931,12 @@ server, wire or database change.
 
 `MetricsPage` reads the rules covering the shown query with `useExploreAlerts(tenant, 'promql',
 run.shown.text, q, line)` (`line`: the plan is a line with data), builds their chart model with
-`useExploreAlertModel` and passes both to `ResultCard`; the table's rows sort with the model's
-problem keys as `lead` and those names get `⚠`. Because `shown.text` is the query of the displayed
+`useExploreAlertModel` and passes both to `ResultCard`; the table's rows are `problemRows` (the
+model's problem keys lead their ties, named `⚠ ‹name›`, as on a board panel's legend). Because `shown.text` is the query of the displayed
 result and `q` the URL's, nothing is read per keystroke (the draft is a ref), and a run of another
 text hides every rule while pending or after a failure (D-RUN keeps the old chart, bare). `LogsPage`
-does the same with `'logql'` and the kept metric answer's `cur.q`. The key, the poll, the model and
+does the same with `'logql'` and the kept metric answer's `cur.q` (its series as a result through
+`metricResult`). The key, the poll, the model and
 the tool are in [alerts in Explore](alerts.md#alerts-in-explore-647).
 
 ### Run order and refusals
