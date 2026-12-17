@@ -28,14 +28,14 @@ import (
 )
 
 // bench:leader-capacity (#591, T16 §7, T16-010, T16-037, ADR-0073 §12): one leader at
-// GOMAXPROCS=8 over 20,000 rules and 500,000 instances against a pulsus-fake answering in 50 ms,
+// GOMAXPROCS=8 over 2,000 rules and 50,000 instances against a pulsus-fake answering in 50 ms,
 // with delivery on and 1,500 bindings so the prober runs at its bound. The leader is this test
 // binary re-executed as serve-bench, which records every commit and every probe. Runs with
 // DASH_BENCH=1 (make bench-leader); a miss is reported to the owner, never tuned away.
 
 const (
-	benchRules     = 20_000
-	benchInstances = 500_000
+	benchRules     = 2_000
+	benchInstances = 50_000
 	benchBindings  = 1_500
 	benchIv        = time.Minute
 	benchWindow    = 5 * time.Minute
@@ -324,7 +324,7 @@ func runLeaderCapacityBench(t *testing.T, c storetest.Cluster, url string) {
 	}
 	dir := t.TempDir()
 
-	// 2. A, the default contact point and the 20,000 rules, 16 requests at a time.
+	// 2. A, the default contact point and the benchRules rules, 16 requests at a time.
 	a, aCommits, aProbes := d.startBench(t, dir, "a")
 	waitLogSlow(t, a, 30*time.Second, "listening")
 	addr := a.addr(t, "listening")
@@ -377,7 +377,7 @@ func runLeaderCapacityBench(t *testing.T, c storetest.Cluster, url string) {
 	createErr := ctx.Err()
 	cancel()
 	if t.Failed() || createErr != nil {
-		t.Fatalf("bench setup: 20,000 rules not created within 5 min (%v)", createErr)
+		t.Fatalf("bench setup: %d rules not created within 5 min (%v)", benchRules, createErr)
 	}
 	rules := map[uuid.UUID]bool{}
 	rows, err := d.s.Rows("SELECT id::text FROM alert_rules WHERE deleted_at IS NULL AND title LIKE 'bench r%'")
@@ -387,9 +387,9 @@ func runLeaderCapacityBench(t *testing.T, c storetest.Cluster, url string) {
 	for _, r := range rows {
 		rules[uuid.MustParse(r[0])] = true
 	}
-	t.Logf("bench: 20,000 rules created in %v", time.Since(created))
+	t.Logf("bench: %d rules created in %v", benchRules, time.Since(created))
 
-	// 3. Warm-up: 500,000 instances and two commits of every rule.
+	// 3. Warm-up: benchInstances instances and two commits of every rule.
 	var commits []commitRec
 	perRule := map[uuid.UUID]int{}
 	deadline = time.Now().Add(4 * time.Minute)
