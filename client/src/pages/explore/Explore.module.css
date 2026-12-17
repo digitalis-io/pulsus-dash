@@ -331,15 +331,8 @@
 
 /* The alert read failed (#647 §4.2): a quiet 20 px chip, not an error banner (fail closed). */
 .alertsUnavailable {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
   height: var(--size-list-chip);
-  padding: 0 var(--space-1);
-  border: var(--border-hairline) solid var(--border-control);
-  border-radius: var(--radius-xs);
-  background: var(--surface-2);
+  border-color: var(--border-control);
   color: var(--text-muted);
   font-size: var(--font-size-xs);
-  white-space: nowrap;
 }

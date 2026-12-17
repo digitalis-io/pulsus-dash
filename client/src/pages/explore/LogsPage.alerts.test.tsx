@@ -144,4 +144,68 @@ describe('Explore › Logs alerts', () => {
     expect(s.spy).toHaveBeenCalledTimes(1);
     expect(badge()).toBeNull();
   });
+
+  it('a rerun of the same text and a new window hide them until their own answer (r1 #1)', async () => {
+    const s = await opened(Q);
+    await s.logs[0]?.resolve(seriesAnswer());
+    await waitFor(() => {
+      expect(badge()).not.toBeNull();
+    });
+    // Run, the text unchanged: a new pager generation, pending.
+    fireEvent.click(runButton());
+    await waitFor(() => {
+      expect(s.logs).toHaveLength(2);
+    });
+    expect(badge()).toBeNull();
+    summarise(s.engine);
+    expect(layer()).toBeNull();
+    // It fails: the old chart stays bare.
+    await s.logs[1]?.reject(new ApiError('unavailable', 'down'));
+    expect(badge()).toBeNull();
+    // Again, and it answers: shown.
+    fireEvent.click(runButton());
+    await waitFor(() => {
+      expect(s.logs).toHaveLength(3);
+    });
+    await s.logs[2]?.resolve(seriesAnswer([3, 4]));
+    await waitFor(() => {
+      expect(badge()).not.toBeNull();
+    });
+    expect(s.spy.mock.calls.every((c) => c[2].fromMs === W0)).toBe(true);
+    // A new window: nothing until its answer, then one read of that window.
+    const n = s.spy.mock.calls.length;
+    await act(async () => {
+      await s.router.navigate(
+        logsUrl(
+          Q,
+          '',
+          'demo',
+          `from=${new Date(W0 - HOUR).toISOString()}&to=${new Date(W0).toISOString()}&refresh=off`,
+        ),
+      );
+    });
+    await waitFor(() => {
+      expect(s.logs).toHaveLength(4);
+    });
+    expect(badge()).toBeNull();
+    expect(s.spy.mock.calls.length).toBe(n);
+    await s.logs[3]?.resolve(seriesAnswer());
+    await waitFor(() => {
+      expect(badge()).not.toBeNull();
+    });
+    expect(s.spy.mock.calls.at(-1)?.[2]).toEqual({ fromMs: W0 - HOUR, toMs: W0 });
+  });
+
+  it('the 3D view reads and shows none (r1 #3)', async () => {
+    const s = await opened(Q);
+    await s.logs[0]?.resolve(seriesAnswer());
+    await waitFor(() => {
+      expect(badge()).not.toBeNull();
+    });
+    act(() => {
+      s.engine.frames.at(-1)?.emit('view3d', { available: true, view: '3d', p: 0.5 });
+    });
+    expect(badge()).toBeNull();
+    expect(layer()).toBeNull();
+  });
 });

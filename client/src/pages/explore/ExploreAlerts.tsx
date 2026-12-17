@@ -8,7 +8,7 @@
  * (`useAlertsList`, `useChartAlerts`), whose row takes focus; closing the list returns focus to its
  * opener.
  */
-import { useEffect, useMemo, useRef, type JSX, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
 import {
   BoardAlertsContext,
   NO_BOARD_ALERTS,
@@ -17,7 +17,7 @@ import {
 } from '../../alerts/boardAlerts';
 import { EXPLORE_PANEL, type ExploreAlerts } from '../../alerts/exploreAlerts';
 import type { PanelAlertModel } from '../../alerts/overlays';
-import type { FrameSummary, VisSpec } from '../../engine/api';
+import type { FrameSummary, View3dState, VisSpec } from '../../engine/api';
 import { LINEAR } from '../../vis/axes';
 import { AlertLayer } from '../board/AlertLayer';
 import { ta } from '../../alerts/t';
@@ -27,6 +27,20 @@ import { PanelAlertBadge } from '../board/PanelAlertBadge';
 import { PanelAlertsList } from '../board/PanelAlerts';
 import listStyles from '../board/PanelAlerts.module.css';
 import styles from './Explore.module.css';
+
+/**
+ * Whether the chart shows its 2D view, and its `onView3d` (T16-035: alerts are a 2D line chart's;
+ * the 3D view and its morph read and show none, #647).
+ */
+export function useFlat(): readonly [boolean, (s: View3dState) => void] {
+  const [flat, setFlat] = useState(true);
+  return [
+    flat,
+    (s) => {
+      setFlat(s.view === '2d' && s.p === 0);
+    },
+  ] as const;
+}
 
 /**
  * A chart's alerts (#647): its spec with the model's underlay (a line only), the model's
@@ -99,7 +113,7 @@ export function ExploreAlertsTool(p: {
   if (failed) {
     return (
       <span
-        className={cx(styles['alertsUnavailable'])}
+        className={cx(styles['badge'], styles['alertsUnavailable'])}
         role="status"
         aria-label={ta('alerts.overlay.unavailable')}
         title={ta('alerts.explore.unavailableHint')}

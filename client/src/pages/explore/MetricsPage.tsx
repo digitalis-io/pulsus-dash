@@ -66,6 +66,7 @@ import styles from '../pages.module.css';
 import { ExploreFilters } from './ExploreFilters';
 import { QueryCard } from './QueryCard';
 import { QueryStatus, statusView } from './QueryStatus';
+import { useFlat } from './ExploreAlerts';
 import { ResultCard } from './ResultCard';
 import { useExploreAlertModel } from '../board/AlertLayer';
 
@@ -262,8 +263,16 @@ export function MetricsPage() {
   // The rules covering the shown query (#647 §4.1): read only while the displayed result is the
   // URL query's and the chart a line; typing writes the draft only.
   const tenantInfo = useSessionTenant(tenant);
-  const line = plan?.spec?.kind === 'line' && plan.data !== null;
-  const alerts = useExploreAlerts(tenantInfo, 'promql', shown?.text ?? null, q, line);
+  // Bound to the run: only the current key's settled answer (its text, window and run) in 2D.
+  const [flat, onView3d] = useFlat();
+  const line = flat && plan?.spec?.kind === 'line' && plan.data !== null;
+  const alerts = useExploreAlerts(
+    tenantInfo,
+    'promql',
+    run.current ? (shown?.text ?? null) : null,
+    q,
+    line,
+  );
   const alertModel = useExploreAlertModel(
     alerts.rules,
     plan?.spec?.unit ?? null,
@@ -385,6 +394,7 @@ export function MetricsPage() {
           rows={rows}
           alerts={alerts}
           alertModel={alertModel}
+          onView3d={onView3d}
           sort={sort}
           onSort={onSort}
           isolatedKey={isolatedKey}

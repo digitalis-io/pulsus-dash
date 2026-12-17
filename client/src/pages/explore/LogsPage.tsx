@@ -50,6 +50,7 @@ import { useTimeContext } from '../../state/useTimeContext';
 import pageStyles from '../pages.module.css';
 import styles from './Explore.module.css';
 import { LogsMetricCard } from './LogsMetricCard';
+import { useFlat } from './ExploreAlerts';
 import { ExploreFilters } from './ExploreFilters';
 import { LogsQueryCard } from './LogsQueryCard';
 import { LogsStreamCard } from './LogsStreamCard';
@@ -101,18 +102,20 @@ export function LogsPage() {
   // The last first-page answer of this tenant (§4.2), kept while rendering: a tenant switch never
   // shows the old tenant's layout or series, even for one frame.
   const [last, setLast] = useState<LastLogsResult | null>(null);
-  const cur = nextLast(last, tenant, state, exploreFilters.key, q);
+  const cur = nextLast(last, tenant, state, exploreFilters.key);
   if (cur !== last) setLast(cur);
   const layout = layoutOf(state?.phase ?? null, cur?.layout ?? null);
-  // The rules covering the kept metric answer's query (#647 §4.1): read only while it is the URL's.
+  // The rules covering the metric answer's query (#647 §4.1): read only while it is the current
+  // pager's settled answer (its text, window and run; not a kept one) and the chart is in 2D.
   const tenantInfo = useSessionTenant(tenant);
-  const metric = layout === 'series' ? (cur?.series ?? null) : null;
+  const [flat, onView3d] = useFlat();
+  const metric = state?.phase === 'series' && state.series === cur?.series ? cur.series : null;
   const alerts = useExploreAlerts(
     tenantInfo,
     'logql',
-    metric === null ? null : (cur?.q ?? null),
+    metric === null ? null : q,
     q,
-    metric !== null,
+    flat && metric !== null,
   );
 
   // The draft lives in a ref: typing re-renders nothing unless one of the flags below flips.
@@ -309,6 +312,7 @@ export function LogsPage() {
               q={q}
               series={cur?.series ?? null}
               alerts={alerts}
+              onView3d={onView3d}
               fetching={state === null || state.phase === 'pending'}
               onNarrow={onNarrow}
             />

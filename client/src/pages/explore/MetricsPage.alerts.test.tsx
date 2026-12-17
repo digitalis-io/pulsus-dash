@@ -181,6 +181,101 @@ describe('Explore › Metrics alerts', () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
+  it('a rerun of the same text hides them while pending and after it fails (r1 #1)', async () => {
+    const api = new StubApi();
+    const calls = spyRange(api, [S1, HOLD, new ApiError('unavailable', 'down')]);
+    const spy = overlays(api);
+    const { engine } = openExplore(url(T), { api });
+    await ready();
+    await waitFor(() => {
+      expect(badge()).not.toBeNull();
+    });
+    // Run, the text unchanged: a rerun of the same key, held.
+    fireEvent.click(runButton());
+    await waitFor(() => {
+      expect(calls).toHaveLength(2);
+    });
+    expect(badge()).toBeNull();
+    summarise(engine);
+    expect(layer()).toBeNull();
+    expect(problemRows()).toHaveLength(0);
+    act(() => {
+      calls[1]?.release(S1);
+    });
+    await waitFor(() => {
+      expect(badge()).not.toBeNull();
+    });
+    // Run again: it fails, the old chart stays, the overlays do not.
+    fireEvent.click(runButton());
+    await waitFor(() => {
+      expect(calls).toHaveLength(3);
+    });
+    await waitFor(() => {
+      expect(screen.getByText(/unavailable: down/)).toBeInTheDocument();
+    });
+    expect(badge()).toBeNull();
+    summarise(engine);
+    expect(layer()).toBeNull();
+    expect(spy.mock.calls.every((c) => c[2].fromMs === W0)).toBe(true);
+  });
+
+  it('a new window: no read nor drawing until its own result is shown (r1 #1)', async () => {
+    const api = new StubApi();
+    const calls = spyRange(api, [S1, HOLD]);
+    const spy = overlays(api);
+    const { engine, router } = openExplore(url(T), { api });
+    await ready();
+    await waitFor(() => {
+      expect(badge()).not.toBeNull();
+    });
+    const n = spy.mock.calls.length;
+    const prev = `from=${new Date(W0 - HOUR).toISOString()}&to=${new Date(W0).toISOString()}&refresh=off`;
+    await act(async () => {
+      await router.navigate(url(T, '', 'demo', prev));
+    });
+    await waitFor(() => {
+      expect(calls).toHaveLength(2);
+    });
+    expect(badge()).toBeNull();
+    summarise(engine);
+    expect(layer()).toBeNull();
+    expect(spy.mock.calls.length).toBe(n);
+    act(() => {
+      calls[1]?.release(S1);
+    });
+    await waitFor(() => {
+      expect(badge()).not.toBeNull();
+    });
+    expect(spy.mock.calls.at(-1)?.[2]).toEqual({ fromMs: W0 - HOUR, toMs: W0 });
+  });
+
+  it('the 3D view reads and shows none; back in 2D they return (r1 #3)', async () => {
+    const api = new StubApi();
+    spyRange(api, [S1]);
+    const spy = overlays(api);
+    const { engine } = openExplore(url(T), { api });
+    await ready();
+    await waitFor(() => {
+      expect(badge()).not.toBeNull();
+    });
+    const n = spy.mock.calls.length;
+    act(() => {
+      engine.frames.at(-1)?.emit('view3d', { available: true, view: '3d', p: 1 });
+    });
+    expect(badge()).toBeNull();
+    expect(layer()).toBeNull();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(spy.mock.calls.length).toBe(n);
+    act(() => {
+      engine.frames.at(-1)?.emit('view3d', { available: true, view: '2d', p: 0 });
+    });
+    await waitFor(() => {
+      expect(badge()).not.toBeNull();
+    });
+  });
+
   it('a match on A with the threshold on C: no line; the lane and its note', async () => {
     const api = new StubApi();
     spyRange(api, [S1]);

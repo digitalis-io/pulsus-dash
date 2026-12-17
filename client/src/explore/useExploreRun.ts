@@ -57,6 +57,11 @@ export interface ExploreRun {
   /** The current key's error; null when none, or an `AbortError`. */
   readonly error: unknown;
   readonly fetching: boolean;
+  /**
+   * `shown` is the current key's own answer (its query, window and run), settled: no fetch in
+   * flight, no error, not a kept or placeholder outcome (#647: the alert overlays bind to it).
+   */
+  readonly current: boolean;
   /** Aborts the key's request in flight, its first fetch included, then fetches again. */
   rerun(): void;
   /** #69 Part 1 §4.5: the range query at another window (the 3D comparison layers). */
@@ -387,6 +392,12 @@ export function useExploreRun(a: RunInput): ExploreRun {
     if (leased && enabled && !isFetching) void refetch();
   }, [leased, enabled, isFetching, refetch]);
   const error = query.isError && !isAbort(query.error) ? query.error : null;
+  const current =
+    shown !== null &&
+    shown === data &&
+    !query.isPlaceholderData &&
+    !query.isFetching &&
+    !query.isError;
 
   // #69 Part 1 §4.5: the same range request at a shifted window, through the page's scheduler.
   const runShifted = useCallback<RunAt>(
@@ -423,9 +434,10 @@ export function useExploreRun(a: RunInput): ExploreRun {
       shown,
       error,
       fetching: query.isFetching,
+      current,
       rerun,
       ...(runAt === undefined ? {} : { runAt, runScope }),
     }),
-    [kind, refusal, shown, error, query.isFetching, rerun, runAt, runScope],
+    [kind, refusal, shown, error, query.isFetching, current, rerun, runAt, runScope],
   );
 }

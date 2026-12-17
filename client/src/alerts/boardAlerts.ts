@@ -167,7 +167,7 @@ export function useSessionTenant(slug: string): Tenant {
  * An alert list's open state and the rule it opens at (#526 part B, #647): `onOpenRule` (a chart
  * chip, a lane span, a menu) remembers the focused element (`opener`, which a list over a full
  * screen dialog is anchored at) and opens the list at the rule; closing the list puts focus back
- * there.
+ * there and forgets it.
  */
 export function useAlertsList(): {
   readonly isOpen: boolean;
@@ -190,6 +190,8 @@ export function useAlertsList(): {
     if (open) return;
     setFocusRule(null);
     const el = opener.current;
+    // Cleared: a later opening from the badge or the menu returns focus by its own (its trigger).
+    opener.current = null;
     if (el?.isConnected === true) {
       requestAnimationFrame(() => {
         el.focus({ preventScroll: true });

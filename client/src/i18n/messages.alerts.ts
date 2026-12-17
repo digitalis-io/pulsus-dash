@@ -70,7 +70,6 @@ export const alertsMessages = {
   'alerts.kind.absence': 'No data',
   'alerts.chip.standalone': 'Standalone',
   'alerts.chip.linked': 'Linked',
-  'alerts.chip.linkedN': 'Linked to {n} panels',
   'alerts.link.boards.one': '1 board',
   'alerts.link.boards.other': '{n} boards',
   'alerts.link.drifted': '≠ Drifted',
@@ -81,7 +80,6 @@ export const alertsMessages = {
   'alerts.link.reason.boardMissing': 'board missing',
 
   'alerts.editor.new': 'New rule',
-  'alerts.editor.crumbRules': 'Rules',
   'alerts.editor.version': 'v{n} · {who}',
   'alerts.editor.unsaved': 'Not saved yet',
   'alerts.editor.draftNew': 'Draft · not saved · checked again when you save',
@@ -139,8 +137,6 @@ export const alertsMessages = {
   'alerts.queries.addExpression': 'Add expression',
   'alerts.queries.remove': 'Remove {ref}',
   'alerts.queries.rateOff': 'Rate off',
-  'alerts.queries.rateOffHint': 'Sent as written: no rate is applied to a bare counter.',
-  'alerts.queries.langLocked': 'Remove the other queries to change the language',
 
   'alerts.details.title': 'Details',
   'alerts.details.name': 'Title',

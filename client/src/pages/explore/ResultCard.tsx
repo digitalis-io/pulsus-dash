@@ -80,6 +80,8 @@ export interface ResultCardProps {
   readonly alerts?: ExploreAlerts;
   /** Their chart model on a line chart; null without rules or for another kind. */
   readonly alertModel?: PanelAlertModel | null;
+  /** The chart's 2D/3D view (#647: alerts are read and drawn in 2D only). */
+  readonly onView3d?: (s: View3dState) => void;
   readonly sort: SortState | null;
   readonly onSort: (column: SortColumn) => void;
   readonly isolatedKey: string | null;
@@ -141,7 +143,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   const shimmer = useDelayedFlag(p.run.fetching && !quiet, SHIMMER_DELAY_MS);
   const empty = p.q === '';
   const rateCandidate = shown?.planned.rateCandidate === true;
-  const { onRank } = p;
+  const { onRank, onView3d } = p;
   // The stable top-k note (#543): the set kept, or why the query ran per step.
   const plannedRank = shown?.planned.rank;
   const rankEntries: readonly RankEntry[] =
@@ -319,7 +321,10 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
               spec={chartSpec ?? p.plan.spec}
               data={compared ?? p.plan.data}
               {...(overlay === undefined ? {} : { overlay })}
-              onView3d={setV3}
+              onView3d={(s) => {
+                setV3(s);
+                onView3d?.(s);
+              }}
               fetching={p.run.fetching}
               onHover={onHover}
               emphasis={rowKey}

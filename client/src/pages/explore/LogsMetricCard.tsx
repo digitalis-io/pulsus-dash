@@ -8,6 +8,7 @@ import { useMemo, type JSX } from 'react';
 import type { ExploreAlerts } from '../../alerts/exploreAlerts';
 import { ChartFrame } from '../../charts/ChartFrame';
 import type { LogsResult } from '../../data/decode';
+import type { View3dState } from '../../engine/api';
 import { useExploreAlertModel } from '../board/AlertLayer';
 import { ExploreAlertsTool, useChartAlerts } from './ExploreAlerts';
 import { metricPlan, metricResult } from '../../explore/logsRun';
@@ -32,6 +33,8 @@ export interface LogsMetricCardProps {
   readonly onNarrow: () => void;
   /** The rules covering the shown query (#647); absent: none. */
   readonly alerts?: ExploreAlerts;
+  /** The chart's 2D/3D view (#647: alerts are read and drawn in 2D only). */
+  readonly onView3d?: (s: View3dState) => void;
 }
 
 const NO_ALERTS: ExploreAlerts = Object.freeze({ rules: [], failed: false, tenant: '' });
@@ -42,6 +45,7 @@ export function LogsMetricCard({
   fetching,
   onNarrow,
   alerts = NO_ALERTS,
+  onView3d,
 }: LogsMetricCardProps): JSX.Element {
   // A refresh over a shown series stays quiet: the chart follows it (no shimmer).
   const quiet = useFollowing() && series !== null;
@@ -90,6 +94,7 @@ export function LogsMetricCard({
             data={plan.data}
             fetching={fetching}
             {...(overlay === undefined ? {} : { overlay })}
+            {...(onView3d === undefined ? {} : { onView3d })}
             {...inspect}
           />
         )}
