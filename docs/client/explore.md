@@ -930,13 +930,14 @@ server, wire or database change.
 ### Alerts on the shown query (#647)
 
 `MetricsPage` reads the rules covering the shown query with `useExploreAlerts(tenant, 'promql',
-run.shown.text, q, line)` (`line`: the plan is a line with data), builds their chart model with
+run.current ? run.shown.text : null, q, line)` (`line`: the plan is a line with data, in 2D),
+builds their chart model with
 `useExploreAlertModel` and passes both to `ResultCard`; the table's rows are `problemRows` (the
 model's problem keys lead their ties, named `⚠ ‹name›`, as on a board panel's legend). Because `shown.text` is the query of the displayed
 result and `q` the URL's, nothing is read per keystroke (the draft is a ref), and a run of another
-text hides every rule while pending or after a failure (D-RUN keeps the old chart, bare). `LogsPage`
-does the same with `'logql'` and the kept metric answer's `cur.q` (its series as a result through
-`metricResult`). The key, the poll, the model and
+text, a rerun of the same text or a new window hides every rule while pending or after a failure
+(D-RUN keeps the old chart, bare). `LogsPage` does the same with `'logql'` while the pager's
+`series` answer is the shown one (its series as a result through `metricResult`). The key, the poll, the model and
 the tool are in [alerts in Explore](alerts.md#alerts-in-explore-647).
 
 ### Run order and refusals
@@ -1161,11 +1162,9 @@ new generation with an equal input is a new pager (the old one disposed, its req
 ### Layout, errors and completeness
 
 `LogsPage` keeps `last: LastLogsResult | null`, the last first-page answer of this tenant. Each
-render computes `cur = nextLast(last, tenant, state, filters, q)` and stores it during render when
-it changed; the render uses `cur`, so a tenant switch shows nothing of the old tenant, not even for
-one frame. A taken answer records `q`, the URL query it ran for, in `cur.q`; a kept one (pending,
-failed, no pager) keeps its own, so `cur.q ≠ q` while another query's run is pending or failed
-(the alert overlays use it, #647).
+render computes `cur = nextLast(last, tenant, state, filters)` and stores it during render when it
+changed; the render uses `cur`, so a tenant switch shows nothing of the old tenant, not even for
+one frame.
 `layoutOf(state.phase, cur.layout)`: a `streams` or `series` phase decides; `pending`, `failed` and
 no pager keep the last layout (default `streams`). So a first metric query of a session shows the
 Volume and Log lines cards until its answer; later reruns stay on **Result** with the previous

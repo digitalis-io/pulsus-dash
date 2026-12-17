@@ -1514,10 +1514,10 @@ lanes with their ⚠/✓ marks, and ⚠ before each problem series in the table.
   severity, condition chip in the chart's unit, **Matches ref B** when your query is the rule's B
   rather than its A, the note above, and **Open rule**. A chart chip or a lane span opens the list at
   its rule; **Esc** closes it and returns to where you were.
-- **Only for the query on screen.** Typing in the editor reads nothing. While a run of another query
-  is pending, or after it failed and the old chart is still shown, every alert band, line, lane and
-  badge is hidden at once; they come back for the new query when its result arrives. A bars, stat,
-  heatmap or 3D view draws none.
+- **Only for the result on screen.** Typing in the editor reads nothing. While a run is pending
+  (another query, the same query again, or a new time range), or after it failed and the old chart
+  is still shown, every alert band, line, lane and badge is hidden at once; they come back when the
+  new result arrives. A bars, stat or heatmap chart, and the 3D view, read and show none.
 - **Refresh.** The rules are read once per query and window and again every 15 seconds. If a read
   fails, everything is removed and the toolbar shows **Alerts unavailable** (its tooltip says they
   return with the next read that succeeds).

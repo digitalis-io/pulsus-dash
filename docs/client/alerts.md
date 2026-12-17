@@ -804,7 +804,7 @@ toolbar, and on a line chart the board panel's alert layer and underlay. How to 
 | `src/pages/explore/ExploreAlerts.tsx` | `ExploreAlertsTool` (badge, list, unavailable chip), `useChartAlerts` (the spec's underlay, the layer as `overlay`, the list state) |
 | `src/pages/explore/ResultCard.tsx`, `LogsMetricCard.tsx` | the tool, the spec's `alerts`, the `overlay` with `AlertLayer` (panel id `explore`) |
 | `src/pages/explore/MetricsPage.tsx`, `LogsPage.tsx` | the shown query, the read, the table's lead and ⚠ (Metrics) |
-| `src/explore/logsRun.ts` | `LastLogsResult.q`: the URL query of the kept answer |
+| `src/explore/useExploreRun.ts` | `ExploreRun.current`: the shown outcome is the current key's own settled answer |
 | `src/api/HttpApi.ts`, `StubApi.ts`, `stub/rules.ts` | `getExploreAlertOverlays(tenant, hashes, window, prior?, signal?)`; the stub's `StubRules.explore(hashes, tenant)` matches its rules by hash and answers them through `stubOverlays` |
 
 **The hashes.** `exploreHashes` is `queryHash([{ref, lang, text}], [ref])` (the link hash of
@@ -814,11 +814,15 @@ forms differ in one ASCII byte: the text is escaped and encoded once and only th
 (≤ 0.2 ms for a 4 KB query, about 0.1 ms measured). The server compares hashes only; no query text
 travels.
 
-**The read.** `useExploreAlerts` is enabled only while `shown` (the query of the displayed result:
-`run.shown.text` on Metrics, `last.q` of a kept metric answer on Logs) equals `current` (the URL's
-`q`) and the chart is a 2D line. Typing writes the draft only, so no keystroke reads; a run of
-another text that is pending or failed leaves `shown ≠ current`, which hides every rule at once
-with no request. The key is `['data', 'alerts', 'explore', tenant, scopeEpoch, lang, hashes[0],
+**The read.** `useExploreAlerts` is enabled only while `shown` (the query of the displayed result)
+equals `current` (the URL's `q`) and the chart is a line in its 2D view (`useFlat`, from the
+chart's `onView3d`: the 3D view and its morph read and show nothing). The pages pass `shown` only
+for the run's own settled answer: on Metrics while `run.current` (the shown outcome is the current
+key's data, not a kept or placeholder one, with no fetch in flight and no error), on Logs while the
+pager's state is a `series` answer and the kept series is that answer. So a rerun of the same text,
+a new window or another text hides every rule at once while pending and after a failure, with no
+request, and no rule is read or drawn for a window the chart does not show. Typing writes the
+draft only, so no keystroke reads. The key is `['data', 'alerts', 'explore', tenant, scopeEpoch, lang, hashes[0],
 fromMs, toMs]` (the other hashes follow from the first); as the board's, it polls every 15 s while
 visible, sends the key's own last answer as `prior` (a `304` is that same object, so the model, the
 spec and the layer are kept), drops entries after 60 s and does not retry: the first failure that
@@ -840,7 +844,7 @@ failed read renders the `role="status"` chip **Alerts unavailable** (its `title`
 and an open list closes when the rules go. `useChartAlerts` gives the card the spec with the
 underlay, the `AlertLayer` overlay and `useAlertsList`'s state: the layer's `onOpenRule` remembers
 the focused element and opens the list at the rule, whose row takes focus a frame later; closing
-returns focus there. On Logs the tool sits in a row above the chart, shown with rules, after a
+returns focus there and forgets it, so a later opening from the badge returns to the badge. On Logs the tool sits in a row above the chart, shown with rules, after a
 failure, or while its list is open.
 
 ## Authoring on the chart (#527 part A)
