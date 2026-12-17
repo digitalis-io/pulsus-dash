@@ -15,7 +15,7 @@ here); [ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies
 
 ## The rules
 
-`Client.Do(ctx, Request{Org, Method, URL, Header, Body, Timeout, TLS})` checks, in order:
+`Client.Do(ctx, Request{Org, Method, URL, Header, Body, Timeout, TLS, Peek, Keep})` checks, in order:
 
 | Check | Refusal (`*egress.DeniedError`) |
 |---|---|
@@ -67,10 +67,18 @@ request whose `Request.Org` is that organisation. `config check` (and start-up) 
 (the SHA-256 of the CA PEM and the server name), at most 64, least recently used dropped. A
 connection opened under organisation A's exception is never reused for organisation B.
 
+## Client certificates
+
+A request whose `TLSOptions.ClientCert` is set (#602: a [webhook's](webhook.md#client-certificates)
+mutual TLS) is sent on its own one-shot transport: HTTP/1.1 only, keep-alives off, the same dialer,
+address rule, CAs and server name, and the certificate offered in the handshake. It never enters
+the transport LRU and is closed when `Do` returns, so the private key is held no longer than the
+request. Each such request makes a full TLS handshake. `TLSConfig` (SMTP) ignores `ClientCert`.
+
 ## No proxy, no redirects
 
 - `Transport.Proxy` is nil: `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` are ignored. A proxy with
-  destination pinning is [#602](https://github.com/digitalis-io/pulsus-dash/issues/602).
+  destination pinning is #602 part B ([#750](https://github.com/digitalis-io/pulsus-dash/issues/750)).
 - Redirects are returned as the answer, never followed, and the `Location` header is never read.
 
 ## Limits
@@ -80,7 +88,7 @@ connection opened under organisation A's exception is never reused for organisat
 | Connect | 5 s |
 | TLS handshake | 5 s (TLS 1.2 or later; extra CAs from `TLSOptions.RootCAsPEM`, added to the system pool) |
 | Request | `min(Request.Timeout, 30 s)`, including the response body |
-| Response body | drained and counted up to 10 MiB (`Response.Length`), never kept; a read that fails after the status and headers arrived sets `Truncated` and still returns them. `Request.Peek` (0 to 64) keeps that many leading bytes in `Response.Peek` for the caller to match and clear (Slack's error token) |
+| Response body | drained and counted up to 10 MiB (`Response.Length`), never kept; a read that fails after the status and headers arrived sets `Truncated` and still returns them. `Request.Peek` (0 to 64) keeps that many leading bytes in `Response.Peek` for the caller to match and clear (Slack's error token). `Request.Keep` (0 to 64 KiB, #602) keeps that many leading bytes in `Response.Body` (the caller clears them) and sets `Overflow` when the body was longer: an OAuth2 token answer. `Peek` and `Keep` together, or `Keep` out of range, are refused before any dial |
 | Replay | none: the request's body is not rewindable by the transport (`GetBody` is nil), so a failure on a reused connection is returned, never resent; one `Do` is at most one send |
 
 ## Errors

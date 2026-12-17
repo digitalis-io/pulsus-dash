@@ -108,6 +108,7 @@ stamped with the organisation's [retention class](retention.md) (migration 25).
 | `job_leases` | 7, 19 | the `alerting/leader` lease with `vacant_since` (19), and the seeded, unused `alerting/watchdog` | the lease statements; the watchdog stamps a vacancy | none: no organisation data |
 | `members` | 7, 22 | one row per live `serve` process; `capabilities` (22): `rate_limits_v1` | the heartbeat | none |
 | `delivery_activation` | 22 | the one row of the deployment's rate-limit activation: `pending`, `active` or `deactivated`, since when, the last non-capable heartbeat | the leader activates; a non-capable heartbeat's trigger deactivates (#633) | none: no organisation data |
+| `capability_activation` | 40 | one row per capability (`webhook_auth_v1`): its activation, as `delivery_activation` | the leader activates; a heartbeat without the capability deactivates (#602) | none: no organisation data |
 | `alert_rules` | 8, 13 | the rule head: uid, title, kind, head version, ETag, `paused`, `shard`, `last_eval_at`, `last_eval_status`, `notify_revision` (13) | rules API; the evaluator writes `last_eval_*`; a trigger bumps `notify_revision` | template |
 | `rule_pause_spans` | 14 | one row per pause of a rule: `paused_at`, `resumed_at`, `settled_at` | the pause and resume routes; the evaluator settles; the dispatcher's retention prunes | template |
 | `alert_rule_versions` | 8 | every version's canonical spec and hash (immutable) | rules API | template |
@@ -127,7 +128,7 @@ stamped with the organisation's [retention class](retention.md) (migration 25).
 | `data_keys` | 10 | per-organisation data keys wrapped by the KEK | secret store | template |
 | `secrets` | 10, 11 | sealed values owned by a contact point or an organisation | secret store | template |
 | `contact_points` | 11, 15 | name, integrations (`webhook`, `slack`, `email`, `push`; a uid keeps its kind), delivery settings, `templates` (15), `is_fallback` (one live per organisation, #577) | contact points API (#600) | template |
-| `delivery_jobs` | 11, 15, 16, 22 | one job per notification and integration: key, body, claim, status, `template_fallback` (15), `integration_kind` (16); a digest job's `digest_due_at` and `digest_lifetime` (22) | dispatcher enqueues; workers claim and finish | template |
+| `delivery_jobs` | 11, 15, 16, 22, 40 | one job per notification and integration: key, body, claim, status, `template_fallback` (15), `integration_kind` (16); a digest job's `digest_due_at` and `digest_lifetime` (22); `needs_webhook_auth`, the failed token requests, `not_sent_attempts`, `receiver_unknown` (40, #602) | dispatcher enqueues; workers claim and finish | template, plus `needs_webhook_auth` rows only with `pulsus.caps` (40) |
 | `notify_rate_buckets` | 22 | each limit's admission (`a:…`) and send (`s:…`) token logs | dispatcher (fenced); workers under their claim; pruned after 24 h unwritten | template |
 | `notify_integration_hosts` | 22 | each integration's destination host at a contact point version | contact points API; workers repair | template |
 | `notify_digests`, `notify_digest_members` | 22 | open and sending digests of an integration and their members (full payloads, delivery keys) | dispatcher (fenced); workers freeze and split | template |
@@ -184,6 +185,6 @@ and with their exact rules in the [server configuration table](README.md#configu
 | The incident origin term, merges, roles and topology hops; routing by incident (one page per incident); the incident list, detail, feed rows, human merge and split, and `INV-n` (follow-ups of [#678](https://github.com/digitalis-io/pulsus-dash/issues/678); [incident grouping](incidents.md#not-built-yet)) | epic [#12](https://github.com/digitalis-io/pulsus-dash/issues/12) |
 | Link states, drift and re-sync | [#579](https://github.com/digitalis-io/pulsus-dash/issues/579) |
 | Leader yield on a PulsusDB partition | [#593](https://github.com/digitalis-io/pulsus-dash/issues/593) |
-| Webhook mTLS and OAuth2 | [#602](https://github.com/digitalis-io/pulsus-dash/issues/602) |
+| A webhook proxy with destination pinning | [#750](https://github.com/digitalis-io/pulsus-dash/issues/750) (#602 part B) |
 | KEK rotation and recovery tooling | [#603](https://github.com/digitalis-io/pulsus-dash/issues/603) |
 | Alerting screens | [#526](https://github.com/digitalis-io/pulsus-dash/issues/526) to [#530](https://github.com/digitalis-io/pulsus-dash/issues/530) |

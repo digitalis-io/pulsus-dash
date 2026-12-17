@@ -1222,6 +1222,38 @@ then on the sources guard refuses its folds and episode writes there. There
 is no Down section (T11-012); the reverse drops the tables, the columns, the three triggers and
 their functions and restores migration 17's `pulsus_dispatch_guard`.
 
+## Schema (migration 40)
+
+`server/migrations/00040_webhook_auth.sql` (#602, T11 §4.6,
+[ADR-0085](../../designs/adr/0085-credential-requests-in-webhook-delivery.md),
+[credential requests](alert-delivery.md#credential-requests)) is constant-default and nullable
+columns, a policy replaced, two triggers, two functions and one new table with one row (T11-012):
+no backfill and no rewrite, under a 5 s lock timeout and a 1 min statement timeout.
+
+| Change | Detail |
+|---|---|
+| `delivery_jobs.needs_webhook_auth` | `boolean NOT NULL DEFAULT false`: the job's integration has OAuth2 or a client certificate |
+| `delivery_jobs.token_attempts`, `token_status`, `token_class`, `token_reason` | the failed credential requests' count and the last one's status (`int`, NULL when not reached), class and reason |
+| `delivery_jobs.not_sent_attempts` | `bigint NOT NULL DEFAULT 0`: attempts closed `not_sent` |
+| `delivery_jobs.receiver_unknown` | `boolean NOT NULL DEFAULT false`: a lost receiver mark not yet resolved by a sent attempt's outcome |
+| `pulsus_has_cap(c)` | whether `pulsus.caps` (transaction-local) names `c` |
+| policy `org_isolation` on `delivery_jobs` | `USING (org_id = pulsus_org() AND (NOT needs_webhook_auth OR pulsus_has_cap('webhook_auth_v1')))`, `WITH CHECK (org_id = pulsus_org())` |
+| `pulsus_flag_auth_job()`, trigger `delivery_jobs_flag_auth` | `BEFORE INSERT`, as the invoker: reads the contact point `FOR SHARE` and sets `needs_webhook_auth` when the job's integration has `auth.kind = 'oauth2'` or `tls.clientCert` |
+| `capability_activation` | `(cap PRIMARY KEY, state, since, last_noncapable_at)`; seeded `webhook_auth_v1` `pending`; no RLS, `pulsus_app` holds `SELECT, UPDATE` |
+| `pulsus_cap_noncapable_seen()`, trigger `members_noncapable_cap` | `AFTER INSERT OR UPDATE` on `members`: stamps `last_noncapable_at` (and turns `active` into `deactivated`) for every capability the row lacks |
+
+Every organisation transaction of this release sets `pulsus.caps` to `webhook_auth_v1` with its
+binding (`store.Db.Tx`). New statements: `TokenRetry`, `TokenFail`, `CountNotSent`,
+`ClearReceiverUnknown` (`queries/delivery.sql`), `HideAuthJobs` (`queries/contactpoints.sql`),
+`CapActive`, `ActivateCap`, `CapState` (`queries/digest.sql`). Changed: `ClaimDeliveryJobs`
+returns the three counters, `CountLostResend` sets `receiver_unknown`, `DeliveryTestJob` returns
+the token class and reason. Each tenant statement names `org_id` (T11-002).
+
+A schema-39 binary serves schema 40: it never sets `pulsus.caps`, so the flagged jobs are
+invisible to it (its inserts succeed and are hidden), and its heartbeat keeps `webhook_auth_v1`
+from activating. There is no Down section (T11-012); the reverse drops the triggers, the
+functions, the table and the columns and restores migration 11's policy.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):
