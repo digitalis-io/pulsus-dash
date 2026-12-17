@@ -247,7 +247,7 @@ npm install --ignore-scripts --before=<date 7 days ago> --save-dev @types/common
 
 None has an install script. The closure grows from 52 to 58 names.
 
-**The `entities` override (#752).** `commonmark` 0.31.2 asks for `entities ~3.0.1`, whose HTML
+**The `entities` override (#752; [ADR-0024](../../designs/adr/0024-markdown-runtime-dependencies.md) decision 4).** `commonmark` 0.31.2 asks for `entities ~3.0.1`, whose HTML
 decode table is about 80 KB of source (17.6 KB brotli), beside the `entities` 9.0.0 that `parse5`
 ships. `client/package.json` scopes an override to commonmark:
 

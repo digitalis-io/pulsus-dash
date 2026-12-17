@@ -217,12 +217,13 @@ the chart engine. None of them waits for another any more:
    loaders call it too, because a navigation inside the tenant (Boards → a board) does not run
    the tenant loader again. On a chart route (`/t/:tenant/board/:uid`
    or `/t/:tenant/explore/metrics`, `isChartPath`) it starts, once per page:
-   - on Explore › Metrics only, `preloadQueryLanguage('promql')` at once: the language chunk loads
-     beside the session, and the page's first render already has it (`useQueryLanguage` returns a
-     settled language on the first render). A board starts its languages as its read answers
-     instead (#752): `BoardPage`'s board query calls `preloadQueryLanguage` for each language of
-     `boardLanguages(spec)` (its data panels' queries, expressions skipped) before the panels
-     mount, so a board of widgets only loads no language chunk
+   - `preloadQueryLanguage('promql')` at once: the language chunk loads beside the session and the
+     board fetch, and the panels' first render already has it (`useQueryLanguage` returns a
+     settled language on the first render). A board is skipped only when a cached copy of it (the
+     page's board query cache, `cachedBoardLanguages`; boards are not persisted beyond it) shows
+     no PromQL panel (#752); a board never seen always starts it. `BoardPage`'s board query then
+     calls `preloadQueryLanguage` for each other language of `boardLanguages(spec)` (its data
+     panels' queries, expressions skipped) before the panels mount
      ([code splitting](code-splitting.md));
    - `startChartEngine()` (`engine/index.ts`) after the first paint (a frame callback, then a
      task): the engine module, the wasm, the render worker and the pool workers. The wasm is

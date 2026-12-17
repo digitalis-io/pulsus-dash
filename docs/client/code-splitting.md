@@ -20,12 +20,16 @@ Markdown packages).
 | Route | each page (`app/routeModules.ts`): `BoardsPage`, `BoardPage`, `MetricsPage`, `LogsPage`, `RulesPage`, `RuleEditorPage`, `AdminPage` | on navigation, or on hover and focus of a link to it (`preloadRoute`) |
 | Board grid | `BoardGrid` (react-grid-layout) | as the board route's module arrives (#652) |
 | Panel kinds | the Text widget's Markdown (`TextMarkdown`), the geomap host (`GeoMapFrame`) and scene, the 3D workspace | as a panel of that kind mounts |
-| Query languages | `editor-*` chunks: the PromQL and LogQL languages (`LANGUAGES`, `useQueryLanguage`) | Explore › Metrics: at route start. A board: as its read answers, only the languages its data panels use (`boardLanguages`, #752) |
+| Query languages | `editor-*` chunks: the PromQL and LogQL languages (`LANGUAGES`, `useQueryLanguage`) | PromQL at route start on Explore › Metrics and on a board, beside the board's read (#649), unless a cached copy of that board (the page's board query cache) shows no PromQL panel (#752). The board's read then starts any other language its data panels use (`boardLanguages`) |
+| Query editor UI | `editor-ui-*` chunks: the CodeMirror editors (`src/editor/editor.ts`, `logqlEditor.ts`), named apart from the languages by `vite.config.ts` (still `editor-*` for the editor closure) | as a query field renders (Explore, the panel editor) |
 | On demand (#752) | the panel editor (`PanelEditor-*`), the widget editor (`WidgetEditor-*`), the log stream (`LogStream-*`) and a panel's alert window and dialogs (`PanelAlertDialogs-*`) | when the user starts that work; see below |
 | Engine | `dash-engine-*` | after the first paint of a chart route (`chartWarmup.ts`) |
 
 A board with only Text panels therefore loads the board route, the grid, the Markdown chunk and
-the shared chunks they import, and no query language, editor, log stream or alert-editing chunk.
+the shared chunks they import, and no query editor UI, panel or widget editor, log stream or
+alert-editing chunk. Opened cold (never seen on the page), it may load the PromQL language's
+`editor-*` chunks, which the route starts before it knows the board; opened again from the page's
+cache, it loads none.
 `e2e:lazy-load text board` (`e2e/widgets.spec.ts`) checks that in a browser, and the board-load
 baseline (`e2e/fixtures/board-load-baseline.chromium.json`) lists every request of such a board.
 
@@ -42,25 +46,34 @@ Each on-demand view follows one pattern, so it neither leaves a blank frame nor 
   | Log stream | `logs/LazyLogStream.tsx` (`preloadLogStream`) | a LogQL stream panel's mount, beside its first query |
   | Alert window and dialogs | `pages/board/PanelAlertAuthoring.tsx` (`preloadPanelAlertDialogs`) | the panel menu opening (its alert items render); any authoring request (the menu, the Inspector's Create alert, an alert's Compare or Re-sync) |
 
-- **A component fixed at mount.** Each slot (`PanelEditorSlot`, `WidgetEditorSlot`,
-  `LazyLogStream`, the alert dialog slot) picks the loaded component when its chunk has arrived,
-  else a `lazy` one, once, as the grid does (#649). A chunk that arrives later never swaps the
-  component type, so an open editor or a scrolled stream never remounts.
-- **The same box while loading.** The editors and the alert dialogs are modal dialogs over the
-  board: until the chunk arrives nothing shows and the board does not move. The log stream shows
-  its own pending line (`logs.loading`) in the panel's message style inside the stream body, which
-  the grid has already sized.
-- **A notice on failure.** A chunk that fails to load shows a notice in place of the view
-  (`ChunkBoundary`): `board.editorLoadFailed` (the draft is kept), `panel.logs.loadFailed` and
-  `alerts.panel.loadFailed`. There is no retry: React keeps the rejected `lazy` component, so a
-  reload is the way back, as the messages say.
+- **The dialog's shell while loading** (`pages/board/lazyDialog.tsx`, `LazyDialog`). The editors
+  and the alert dialogs are modal dialogs over the board. Until a chunk arrives, the dialog's
+  modal shell shows at once: its title (`Edit panel`, the widget's edit title, or `Alert editing`),
+  `aria-busy`, the focus inside it (React Aria's modal contains it), "Loading editor…" and Cancel.
+  Cancel, Escape or a click outside close it and end the request (the editor's `onClose`, the
+  authoring `close`); the slot unmounts, so a chunk that arrives after a cancel opens nothing.
+  When the chunk arrives, the real dialog takes the shell's place.
+- **A failed import in the same shell.** The shell shows the notice (`board.editorLoadFailed`,
+  `alerts.panel.loadFailed`): the board's changes are kept while the page is open. It offers Retry
+  (a `DialogLoader` forgets a failed import, so Retry imports again) and Close, which returns to
+  the board with its draft, still in Edit mode and still saveable. It never asks for a reload,
+  which would lose an unsaved draft.
+- **The log stream** (`LazyLogStream`) fixes its component at mount (the loaded one once its chunk
+  has arrived, else a `lazy` one), so a late chunk never remounts a scrolled stream. Until it
+  arrives it shows the stream's own pending line (`logs.loading`) in the panel's message style
+  inside the stream body, which the grid has already sized; a failed chunk shows
+  `panel.logs.loadFailed` there (`ChunkBoundary`).
+- **Loaded once per page.** A `DialogLoader` keeps the loaded component, so a later open renders
+  the dialog directly, with no shell. The board test kit loads them before each test file
+  (`boardTestKit.tsx`); `BoardLazyDialogs.test.tsx` holds and fails the imports
+  (`DialogLoader.reset`) to cover the shell, the cancel, Retry and Close.
 
 Explore › Logs imports `LogStream` statically: its first view is the stream. The rule editor page
 imports the alert-editing modules statically: they are that route's first view.
 
-To add an on-demand view, give it a module of its own that the route imports only with
-`import()`, start the import on intent, render it through a slot fixed at mount with a fallback in
-the same box and a `ChunkBoundary`, and add its source path to `ON_DEMAND_MODULES` in
+To add an on-demand dialog, give it a module of its own that the route imports only with
+`import()` through a `dialogLoader`, start the import on intent, and render it through
+`LazyDialog`; add its source path to `ON_DEMAND_MODULES` in
 `client/scripts/lib/bundleModules.ts` and, when it is a dynamic entry, to `required.lazyModules` in
 `client/bundle-budgets.json`.
 
@@ -83,9 +96,13 @@ stub build and the unit tests keep a `StubApi` as the context default; the http 
 ## Build checks
 
 `npm run origins` runs `scripts/check-bundle-modules.ts` on `dist` and `dist-http` (`ci:dep-audit`).
-It reads each build's module graph (`node_modules/.cache/dash-build/<outDir>/modules.json`, written
-by `config/moduleGraph.ts`; a chunk lists only the modules it renders code for, so a module the
-bundler tree-shook away is in no chunk) and its Vite manifest. The rules this page relies on:
+It reads each build's module graph, written by `config/moduleGraph.ts` under
+`node_modules/.cache/dash-build/<outDir>/`, and its Vite manifest. The graph has two views:
+`modules.json` lists every module of each chunk as the bundler records it, for the import and
+forbidden-module rules (an empty `__vite-browser-external` stand-in included; fixture
+`scripts/__fixtures__/module-graph/empty-external.json`); `rendered.json` lists only the modules
+that render code, so a module the bundler tree-shook away is in no chunk, for the three rules
+below (a build without it falls back to `modules.json`). The rules this page relies on:
 
 | Rule | Fails when |
 |---|---|
@@ -108,8 +125,8 @@ The numbers of #752 (brotli, http build, same tree):
 
 | | Before | After |
 |---|---|---|
-| `totalExceptEngine` | 1 199 964 | 1 148 162 |
-| initial JS | 235 171 | 228 390 |
+| `totalExceptEngine` | 1 199 964 | 1 148 482 |
+| initial JS | 235 171 | 230 262 |
 | `TextMarkdown-*` | 51 215 | 13 073 |
 
 The drop comes from the single `entities` copy (about 37 KB) and the absent stub API (about
@@ -124,5 +141,7 @@ stream logs or author alerts.
   data frame, the panel runs and the log pager they drive) and the board's alert overlay
   (`AlertLayer`) and alert list, which every chart panel may draw: a Text-only board loads them
   too.
+- A board never seen on the page loads the PromQL language at route start, whatever its panels,
+  so its first query does not wait for the language after the board answers (#649).
 - The chart engine's adapter (`engine-*`) is in the board route's static closure, and the
   warm-up starts the engine on every board route, a Text-only board included.
