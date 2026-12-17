@@ -59,7 +59,8 @@ export interface ExploreRun {
   readonly fetching: boolean;
   /**
    * `shown` is the current key's own answer (its query, window and run), settled: no fetch in
-   * flight, no error, not a kept or placeholder outcome (#647: the alert overlays bind to it).
+   * flight, no error, not a kept or placeholder outcome, and the range store's view not behind
+   * (#647: the alert overlays bind to it).
    */
   readonly current: boolean;
   /** Aborts the key's request in flight, its first fetch included, then fetches again. */
@@ -392,12 +393,8 @@ export function useExploreRun(a: RunInput): ExploreRun {
     if (leased && enabled && !isFetching) void refetch();
   }, [leased, enabled, isFetching, refetch]);
   const error = query.isError && !isAbort(query.error) ? query.error : null;
-  const current =
-    shown !== null &&
-    shown === data &&
-    !query.isPlaceholderData &&
-    !query.isFetching &&
-    !query.isError;
+  // Not while the store's view is behind (a same-key rerun or refresh before its refetch began).
+  const current = held && shown === data && !fetchingNow && !behind && !query.isError;
 
   // #69 Part 1 §4.5: the same range request at a shifted window, through the page's scheduler.
   const runShifted = useCallback<RunAt>(

@@ -329,3 +329,66 @@ describe('useExploreRun vis switch', () => {
     expect(ranked).not.toEqual(raw);
   });
 });
+
+describe('ExploreRun.current (#647 r2)', () => {
+  it('false in the first render after a same-key epoch change, before the refetch starts', async () => {
+    const B = 3_840_000;
+    const H = 3_600_000;
+    const T0 = 460_000 * B;
+    const stub = new StubApi();
+    const api = scriptedRange();
+    api.auto = () => ({ series: [fn({ a: '1' }, () => 1)], scope: { epoch: 'stub', seq: 1 } });
+    vi.spyOn(stub, 'queryRange').mockImplementation((t, r, s) => api.queryRange(t, r, s));
+    const clock = { t: T0 + 30 * 86_400_000 };
+    const store = createRangeStore({ api: stub, scheduler: createScheduler(), now: () => clock.t });
+    store.observeScope('demo', { epoch: 'stub', seq: 1 }, clock.t);
+    let setEpoch: (f: (n: number) => number) => void = () => undefined;
+    // Every render's epoch, `current` and `fetching`, in order.
+    const renders: { epoch: number; current: boolean; fetching: boolean }[] = [];
+    function Run() {
+      const [epoch, set] = useState(0);
+      setEpoch = set;
+      const run = useExploreRun({
+        tenant: 'demo',
+        q: 'up',
+        inputs: { lang: null, degraded: true, stepMs: 15_000, rate: true },
+        widthPx: 1200,
+        window: { fromMs: T0, toMs: T0 + H },
+        anchorMs: clock.t,
+        epoch,
+      });
+      renders.push({ epoch, current: run.current, fetching: run.fetching });
+      return null;
+    }
+    render(
+      <Providers
+        deps={{
+          api: stub,
+          queryClient: new QueryClient(),
+          clock: createClock(() => clock.t),
+          timeZone: 'UTC',
+        }}
+        rangeStore={store}
+      >
+        <Run />
+      </Providers>,
+    );
+    await waitFor(() => {
+      expect(renders.at(-1)?.current).toBe(true);
+    });
+    await drain(8);
+    // A fixed-window refresh (or a same-key rerun): the epoch moves, the run key does not.
+    act(() => {
+      setEpoch((n) => n + 1);
+    });
+    const first = renders.find((r) => r.epoch === 1);
+    expect(first).toBeDefined();
+    // The store's view is behind: the old answer is not this run's, whether or not a fetch began.
+    expect(first?.fetching).toBe(false);
+    expect(first?.current).toBe(false);
+    expect(renders.filter((r) => r.epoch === 1 && r.current && r.fetching)).toEqual([]);
+    await waitFor(() => {
+      expect(renders.at(-1)?.current).toBe(true);
+    });
+  });
+});

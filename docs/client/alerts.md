@@ -818,7 +818,8 @@ travels.
 equals `current` (the URL's `q`) and the chart is a line in its 2D view (`useFlat`, from the
 chart's `onView3d`: the 3D view and its morph read and show nothing). The pages pass `shown` only
 for the run's own settled answer: on Metrics while `run.current` (the shown outcome is the current
-key's data, not a kept or placeholder one, with no fetch in flight and no error), on Logs while the
+key's data, not a kept or placeholder one, with no fetch in flight, no error, and the range store's
+view not behind: a same-key rerun or refresh reads nothing before its refetch begins), on Logs while the
 pager's state is a `series` answer and the kept series is that answer. So a rerun of the same text,
 a new window or another text hides every rule at once while pending and after a failure, with no
 request, and no rule is read or drawn for a window the chart does not show. Typing writes the
