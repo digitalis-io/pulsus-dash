@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.20-rc · 2026-12-17 |
+| **Version** | 1.21-rc · 2026-12-17 |
 | **Milestone** | M-UI1 (headers, CSP, sanitiser) → M-UI4 (secrets, egress guard, action framework v1, AI guardrails) → M-UI6 (sessions with authentication (D12), sandboxed WASM modules, compliance) |
 | **Related ADRs** | [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md), [ADR-0042](../adr/0042-app-worker-policy.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001 and ADR-0002), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T18-security.md (not tracked) |
@@ -507,6 +507,13 @@ decrypt.
   keys are ordinary integration secrets; the message is encrypted per attempt, so the stored body
   holds no secret.
 
+- **Retained copies (#754).** A save that replaces or clears a PagerDuty routing key while an
+  incident still owes a resolve to it copies the value first (`ApplyAllRetaining` /
+  `DeleteOwnerRetaining`, under the same owner lock, in the same audit batch: `secret.set`) into an
+  organisation-owned slot `{orgs, <org>, retained.<…>}`, sealed with that owner's AAD. Only the
+  incident row references it; the worker opens it only for that row's bound resolve and deletes it
+  with the row (`DeleteRetained`, `secret.delete`, which refuses any slot outside `retained.`).
+
 - **KEK providers:** AWS KMS, GCP Cloud KMS, Azure Key Vault, HashiCorp Vault Transit, or a **local
   KEK file** (air-gapped, mounted from a Kubernetes Secret, 0400). Unwrapped DEKs are cached in
   memory for ≤ 1 h in `secrecy::SecretBox`, zeroised on drop (`zeroize`).
@@ -893,6 +900,7 @@ See §4. The data-scope design is in T10 (draft); tenant isolation in Postgres i
 | 1.17-rc | 2026-12-04 | #574: §0 and T18-021 egress `Dial` and `TLSConfig` for SMTP relays under the same policy, `egress.allow_plain_smtp`, the `egress-dial` lint; T18-030 the `smtp_reply` class, receiver reasons from a closed list, the bounded SMTP reply reader keeping codes only |
 | 1.18-rc | 2026-12-09 | #641: permission `retention.write` (Admin) for the retention class routes, for #391 to provide |
 | 1.19-rc | 2026-12-14 | #662: §4.8 the organisation-owned VAPID key of the push integration |
+| 1.21-rc | 2026-12-17 | #754: §4.8 retained copies of a replaced or cleared PagerDuty routing key, owned by the incident that still owes a resolve |
 | 1.20-rc | 2026-12-17 | #602 ([ADR-0085](../adr/0085-credential-requests-in-webhook-delivery.md), Proposed): T18-021 one-shot client-certificate transports and `Request.Keep`; T18-030 the `oauth2_token` class and its reasons, in-memory access tokens (HMAC-keyed, ≤ 1,024, redacted), the client secret's binding to its token URL and CAs |
 
 **Changes versus the draft:**

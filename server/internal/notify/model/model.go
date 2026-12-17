@@ -84,6 +84,14 @@ type Notification struct {
 	Digest *Digest `json:"digest,omitempty"`
 	// Incident is set on an incident group's notification (#694): its incident's number only.
 	Incident *IncidentRef `json:"incident,omitempty"`
+	// Bound is set on a resolve owed to a recorded PagerDuty destination (#754): the job's stored
+	// body is the resolve, sent to that destination whatever the integration's settings are now.
+	Bound *BoundResolve `json:"bound,omitempty"`
+}
+
+// BoundResolve names the pagerduty_incidents row a bound resolve job closes (#754).
+type BoundResolve struct {
+	Incident uuid.UUID `json:"incident"`
 }
 
 // IncidentRef names a notification's incident (#694 §3.5): "INC-42". Nothing else of the incident

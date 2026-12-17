@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -456,12 +457,23 @@ func (f *flusher) row(l *store.Lineage, receiver uuid.UUID, reason string, firin
 // ctx is the transaction's context (the flusher lives inside one Write).
 func (f *flusher) ctx() context.Context { return f.c }
 
-// reset writes a reset row (firing [], no jobs) on l and closes it at W.
+// reset writes a reset row (firing [], no jobs) on l and closes it at W. The incidents the group
+// opened at the receiver and still holds open are owed a resolve at the destination each trigger
+// went to (#754): queued after the incident grace, so a trigger of the next lineage to the same
+// destination adopts its incident instead.
 func (f *flusher) reset(l store.Lineage, receiver uuid.UUID) error {
 	if _, _, err := f.row(&l, receiver, "reset", nil, nil, nil, 0); err != nil {
 		return err
 	}
-	return f.tx.CloseLineage(f.ctx(), l.ID, f.w)
+	if err := f.tx.CloseLineage(f.ctx(), l.ID, f.w); err != nil {
+		return err
+	}
+	gh := sha256.Sum256([]byte(f.g.GroupKey))
+	open, err := f.tx.OpenPagerDutyIncidentsOfGroup(f.ctx(), receiver, gh[:])
+	if err != nil || len(open) == 0 {
+		return err
+	}
+	return notify.OrphanIncidents(f.ctx(), f.tx, open, f.d.o.IncidentGrace, f.fence.Token)
 }
 
 // send writes the decision's row and enqueues one job per enabled integration when it notifies
@@ -532,7 +544,9 @@ func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, n 
 	}
 	batch := make([]store.NewDeliveryJob, 0, jobs)
 	for _, idx := range rt.integ {
-		if active {
+		// An IncidentTracker's notification is never coalesced into a digest (#754): one event
+		// carries one group's dedup key.
+		if active && !incidentKind(rt.kinds[idx]) {
 			job, err := f.admit(rt, idx, key, n, payload)
 			if err != nil {
 				return nil, err
@@ -620,4 +634,14 @@ func (f *flusher) cleanup(eps []Episode, open *store.Lineage, latest []Member, e
 	}
 	f.out.again = dueAgain(ng.NextFlushAt, f.now, f.cut)
 	return f.tx.EnsureNotifyGroup(f.ctx(), ng)
+}
+
+// incidentKind reports whether kind's notifier tracks incidents (notify.IncidentTracker).
+func incidentKind(kind string) bool {
+	nt, ok := notify.Lookup(kind)
+	if !ok {
+		return false
+	}
+	_, ok = nt.(notify.IncidentTracker)
+	return ok
 }

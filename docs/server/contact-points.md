@@ -1,7 +1,7 @@
 # Contact points API
 
 A contact point is a named list of integrations (the [generic webhook](webhook.md),
-[Slack](slack.md) and [email](email.md), #574, and [push](push.md), #662) and its delivery settings. This page covers the store and its REST routes under
+[Slack](slack.md) and [email](email.md), #574, [push](push.md), #662, and [PagerDuty](pagerduty.md), #754) and its delivery settings. This page covers the store and its REST routes under
 `/api/dash/v1/alerting/contact-points` (#600): how secrets are written and read, the body rules,
 optimistic concurrency, deletion, audit, and the test send of one integration through the
 [delivery engine](alert-delivery.md). The [user guide](../user/alerting.md#contact-points-and-notifications)
@@ -131,7 +131,7 @@ its OpenAPI response schema.
 | `/templates/title`, `/templates/text` | absent, `null` or 1 to 16 384 bytes; then the template check below | `contact.templates.<member>.invalid` |
 | `/integrations` | required, at most 20 | `contact.integrations.invalid` |
 | `/integrations/<i>/uid` | `^[a-z0-9][a-z0-9-]{0,19}$`, unique; absent: 8 random `[0-9a-z]` | `contact.integrations.uid.invalid` |
-| `/integrations/<i>/kind` | a registered kind (`webhook`, `slack`, `email`, `push`) | `contact.integrations.kind.invalid` |
+| `/integrations/<i>/kind` | a registered kind (`webhook`, `slack`, `email`, `push`, `pagerduty`) | `contact.integrations.kind.invalid` |
 | `/integrations/<i>/kind` | the stored kind of the uid, when the uid is stored ([kinds](#kinds)) | `contact.integrations.kind.immutable` |
 | `/integrations/<i>/settings/auth/password` | email: a kept password needs the relay identity it was set for ([email](email.md#settings)) | `contact.secret.rebind_required` |
 | `/integrations/<i>/settings/auth/clientSecret` | webhook oauth2 (#602): a kept client secret needs the token URL and CAs it was set for ([webhook](webhook.md#oauth2-client-credentials)) | `contact.secret.rebind_required` |
@@ -139,9 +139,11 @@ its OpenAPI response schema.
 | `/integrations/<i>/settings/url` | webhook oauth2 (#602): `https`, whatever `egress.allow_http` says | `contact.url.https_required` |
 | `/integrations/<i>/settings/auth/kind`, `…/tls/clientCert` | webhook with oauth2 or a client certificate, while `webhook_auth_v1` is not active ([below](#webhook-client-certificates-and-oauth2)) | `contact.webhook.rollout_pending` |
 | `/integrations/<i>/settings` | an object | `contact.settings.invalid` |
+| `/delivery/sendResolved` | not `false` on a contact point with a pagerduty integration (#754: its incidents close only on a resolve) | `contact.delivery.sendResolved.pagerduty` |
+| `/isHeartbeat` | the heartbeat contact point (the flag set, or kept on a save) has no pagerduty integration (#754) | `contact.isHeartbeat.pagerduty` |
 | a slot | a valid `SecretInput` | `secret.invalid_form`, `secret.empty`, `secret.too_long`, `secret.not_utf8`, `secret.value.nul` |
 | a secret form outside the slots | refused | `secret.inactive` |
-| any setting | the notifier's validation of the resolved settings | its key, for example `contact.url.invalid` ([webhook](webhook.md#settings), [Slack](slack.md#settings), [email](email.md#settings), [push](push.md#settings) settings; push also needs `server.public_url`: `contact.push.public_url_required` at the settings) |
+| any setting | the notifier's validation of the resolved settings | its key, for example `contact.url.invalid` ([webhook](webhook.md#settings), [Slack](slack.md#settings), [email](email.md#settings), [push](push.md#settings), [PagerDuty](pagerduty.md#settings) settings; push also needs `server.public_url`: `contact.push.public_url_required` at the settings) |
 | `/version`, `/etag`, `/createdAt`, `/updatedAt`, `/health`, `/limitsState` | integer, string, RFC 3339, object, string; ignored (a read view is a valid write body) | `contact.<name>.invalid` |
 
 Validation runs before anything is sealed: a refused body writes no row, secret, data key or audit
@@ -151,7 +153,7 @@ event.
 
 In OpenAPI, `IntegrationWrite`, `IntegrationCreate` and `Integration` are a `oneOf` over the kinds,
 discriminated by `kind` (#574): `WebhookIntegration*`, `SlackIntegration*`,
-`EmailIntegration*` and `PushIntegration*` (#662), each closed with its own settings schema, and on read `UnsupportedIntegration`
+`EmailIntegration*`, `PushIntegration*` (#662) and `PagerDutyIntegration*` (#754), each closed with its own settings schema, and on read `UnsupportedIntegration`
 (`unsupported: true`, no settings) for a stored kind this server cannot show. A URL-only webhook
 and a Slack integration have alike settings; the `kind` constant keeps every body on exactly one
 branch.
@@ -234,7 +236,10 @@ A create or save runs in one transaction of the organisation, in the secret stor
    live point holds it, backed by `contact_points_heartbeat`. A point that would be both the
    heartbeat point and the fallback is a field error at `/isHeartbeat`
    (`contact.isHeartbeat.fallback`; the CHECK `contact_points_heartbeat_not_fallback`'s 23514 maps
-   the same). A PUT without `isHeartbeat` keeps the stored flag; `false` clears it. A create, save,
+   the same), and so is a heartbeat point with a pagerduty integration (`contact.isHeartbeat.pagerduty`).
+   A save or delete that removes, disables or re-keys a pagerduty integration orphans its open
+   incidents and retains a replaced routing key, in the same transaction
+   ([PagerDuty resolve handoff](pagerduty.md#resolve-handoff)). A PUT without `isHeartbeat` keeps the stored flag; `false` clears it. A create, save,
    delete or restore that changes a flagged point notifies `dash_alerting_rules`, so the evaluators
    discover the organisation's heartbeat within one tick. A save with an equal row and no set or
    clear of a stored secret is rolled back and answers `changed: false`.

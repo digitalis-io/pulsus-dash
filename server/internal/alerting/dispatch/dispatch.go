@@ -55,6 +55,8 @@ const (
 	grouperHardCap = keepEvents + 7*24*time.Hour
 	// defaultJobLifetime is a delivery job's lifetime when Options.JobLifetime is 0.
 	defaultJobLifetime = 24 * time.Hour
+	// defaultIncidentGrace is Options.IncidentGrace's default.
+	defaultIncidentGrace = 5 * time.Minute
 	// cutChunkKeys is the most open alert keys one switch transaction places (#635 §4.4).
 	cutChunkKeys = 2000
 	// progressEvery is how often an organisation's completed flush passes are stamped (#577: the
@@ -113,6 +115,10 @@ type Options struct {
 	// Owners is the ownership seam of owner-of-origin routing (#703); nil: no owner is known and an
 	// owner-of-origin group pages its route's receiver.
 	Owners Owners
+	// IncidentGrace is how long a resolve owed to a retired lineage's incident waits (#754): a
+	// trigger of the next lineage to the same destination within it keeps the incident (default
+	// 5 min).
+	IncidentGrace time.Duration
 	// TestDBNow, tests only (nil in production), replaces Postgres now() as the incident grouper's
 	// failure time in the retention run (#678 §4.4): the SQL takes it as an explicit parameter.
 	TestDBNow func() time.Time
@@ -260,6 +266,9 @@ func New(o Options) (*Dispatcher, error) {
 	}
 	if o.Budget <= 0 {
 		o.Budget = defaultBudget
+	}
+	if o.IncidentGrace <= 0 {
+		o.IncidentGrace = defaultIncidentGrace
 	}
 	if o.JobLifetime <= 0 {
 		o.JobLifetime = defaultJobLifetime

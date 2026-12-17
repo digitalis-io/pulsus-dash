@@ -33,6 +33,11 @@ func (r *job) load(ctx context.Context) bool {
 	if !r.ensureOrgSecrets(ctx) {
 		return false
 	}
+	// A resolve bound to a recorded destination (#754): sent as stored, whatever the
+	// integration's settings are now.
+	if r.n.Bound != nil {
+		return r.loadBound(ctx)
+	}
 	if r.j.Body != nil {
 		return r.loadStored(ctx)
 	}
@@ -384,6 +389,9 @@ func (r *job) fetchSecrets(ctx context.Context, tx *store.OrgTx, permanent, retr
 		if err := r.pushVersion(ctx, tx, gt, refs, permanent, retry); err != nil {
 			return err
 		}
+	}
+	if err := r.trackDest(ctx, tx, refs); err != nil {
+		return err
 	}
 	r.keys = make([]string, 0, len(refs))
 	for k := range refs {

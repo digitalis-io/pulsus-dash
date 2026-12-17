@@ -725,8 +725,8 @@ action is refused today.
 ## Contact points and notifications
 
 A contact point has a name, one or more integrations (all of them receive every notification):
-a [generic webhook](#the-generic-webhook), [Slack](#slack), [email](#email) or
-[push](#push), and delivery settings. Contact points are managed through the
+a [generic webhook](#the-generic-webhook), [Slack](#slack), [email](#email),
+[push](#push) or [PagerDuty](#pagerduty), and delivery settings. Contact points are managed through the
 [contact points API](../server/contact-points.md) (the editor screen is coming); one of them can be
 the organisation's default, and one its **fallback** ([when alerting itself fails](#when-alerting-itself-fails)).
 
@@ -1089,6 +1089,49 @@ endpoint and keys it returns are stored as secrets:
 - The server needs `server.public_url` set (the link and the push key's contact). Without it the
   integration is refused with `contact.push.public_url_required` ([operating
   push](../operations/alerting.md#push-notifications); [details](../server/push.md)).
+
+### PagerDuty
+
+The PagerDuty integration pages through a PagerDuty service. In PagerDuty, add an **Events API
+v2** integration to the service and copy its **integration key** (the routing key):
+
+```json
+{"uid": "oncall", "kind": "pagerduty", "settings": {
+  "routingKey": {"value": "R0123456789abcdefABCDEF012345678"},
+  "region": "us", "severity": "auto",
+  "customDetails": [{"key": "team", "value": "sre"}]}}
+```
+
+- **One incident per alert group.** Every notification of one alert group carries the same
+  deduplication key, so the first one opens an incident, repeats update it, and the group's
+  resolved notification resolves it. If the group fires again later, PagerDuty opens a new
+  incident. **Send resolved** stays on: a contact point with a PagerDuty integration cannot turn
+  it off. PagerDuty does the grouping, routing, escalation and on-call schedules.
+- **Incidents never stay open behind your back.** If you re-route the alerts, change the routing
+  key, or remove or disable the integration while an incident is open, the incident is resolved
+  at the service that got it (with the old key), and a still-firing alert opens a new incident
+  where it goes now. A move that keeps the same service keeps the incident. If a resolve cannot be
+  sent, it shows as failed in the delivery history.
+- **What it shows.** The title as the incident summary, the source (the alerts' `instance`,
+  `host`, `service` or `job`, else the contact point's name), the severity, the notification text,
+  the alert counts and the common labels as custom details, your custom details, and links to the
+  rule and its chart for up to five alerts.
+- **`severity`.** `auto` (the default) maps the alerts' `severity` label: SEV1 → critical, SEV2 →
+  error, SEV3 → warning, SEV4 → info (PagerDuty's own words work too); without one it is error,
+  and a test send is info. Or set `critical`, `error`, `warning` or `info` for every event.
+- **`region`.** `us` (the default) or `eu`, where the PagerDuty account lives.
+- **`customDetails`.** Up to 20 fixed `key` and `value` pairs added to every incident, for example
+  a team or a runbook link. The keys `text`, `firing`, `resolved`, `labels`, `reason` and
+  `incident` are taken.
+- **Test send.** It opens (or updates) one `[TEST]` incident at info severity on the service;
+  resolve it in PagerDuty. If PagerDuty refuses the key, the test fails with HTTP 400.
+- The routing key is write-only: it shows as set with its last four characters, and is never in
+  a log, a delivery record or an answer.
+- A contact point with a PagerDuty integration cannot be the [heartbeat](#the-heartbeat-a-dead-mans-switch)
+  contact point: the heartbeat is a firing alert about once a minute, so it would keep one
+  incident open and page. Point the heartbeat at a dead-man's-switch receiver instead.
+- One-way for now: acknowledging or resolving in PagerDuty does not change the alert in Dash
+  ([details](../server/pagerduty.md)).
 
 **Kinds.** An integration keeps its kind: to change a Slack integration to email, remove it and add
 a new one.
@@ -1814,6 +1857,8 @@ here.
 | Push notifications to phones and browsers (Web Push delivery, through the API) | available ([push](#push)) |
 | The app's push subscription screen and service worker, ack from a push | coming, epic [#16](https://github.com/digitalis-io/pulsus-dash/issues/16) |
 | Slack (incoming webhook) and email (SMTP relay) integrations | available ([Slack](#slack), [email](#email)) |
+| PagerDuty (Events API v2, one-way: trigger and resolve per alert group) | available ([PagerDuty](#pagerduty)) |
+| Two-way PagerDuty sync (acknowledge and resolve from PagerDuty) | coming (ALR-058) |
 | Per-receiver rate limits, host limits and the email digest | available ([rate limits and digests](#rate-limits-and-digests)) |
 | The Slack app (threads, buttons) | designed (ALR-057), not yet scheduled |
 | Webhook mTLS client certificates and OAuth2 client credentials | available ([client certificates](#client-certificates-mutual-tls), [OAuth2](#oauth2-client-credentials)) |
