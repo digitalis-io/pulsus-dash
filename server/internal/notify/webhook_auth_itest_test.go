@@ -724,3 +724,50 @@ func TestTokenMarginAtMark(t *testing.T) {
 		})
 	}
 }
+
+// TestTokenMarginAfterRowLock (#602 code review r2 #1): the margin is checked under the job-row
+// lock the mark takes. Another transaction holds the job row while the token falls under 30 s;
+// once it is released, nothing is marked or sent, and the job records token_expired (retryable),
+// then delivers on a new token.
+func TestTokenMarginAfterRowLock(t *testing.T) {
+	t.Parallel()
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			clk := e.oauthTokens(t)
+			rc := newTLSReceiver(t, nil, func(_ int, w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+			ep := newTokenEP(t, granted(60)) // 60 s: usable from the request for 30 s
+			id, _ := notifytest.Enqueue(t, e.db, e.org, e.oauthCP(t, rc, ep, 2), notifytest.Job{Notification: notifytest.Fixture(1), MaxAttempts: 3})
+			var held atomic.Bool
+			released := make(chan struct{})
+			var sendsBeforeRelease atomic.Int64
+			e.start(t, wopts{workers: 1, at: func(p notify.HookPoint, info *notify.HookInfo) bool {
+				if p != notify.HookBeforeMark || info.Job != id || !held.CompareAndSwap(false, true) {
+					return true
+				}
+				// Another transaction holds the job row; the mark transaction waits for it.
+				commit := storetest.InTx(t, e.tdb.SuperURL, "SELECT 1 FROM delivery_jobs WHERE id = $1 FOR UPDATE", id)
+				go func() {
+					defer close(released)
+					waitFor(t, claimWait, "the mark to wait for the row lock", func() bool {
+						return storetest.QueryInt(t, e.tdb.SuperURL, `SELECT count(*) FROM pg_stat_activity
+							WHERE datname = current_database() AND wait_event_type = 'Lock'`) > 0
+					})
+					clk.Add(35 * time.Second) // 25 s left once the lock is granted
+					sendsBeforeRelease.Store(int64(rc.count()))
+					commit()
+				}()
+				return true
+			}})
+			waitFor(t, claimWait, "the job to finish", e.done(t, id))
+			<-released
+			st, rows := e.auth(t, id), e.rows(t, id)
+			if sendsBeforeRelease.Load() != 0 || st.status != "delivered" || st.tokenAttempts != 1 || st.tokenReason != "token_expired" ||
+				st.attempt != 1 || len(rows) != 1 || rows[0].status != "delivered" || ep.count() != 2 || rc.count() != 1 {
+				t.Errorf("job %+v rows %+v, %d token and %d receiver requests; want token_expired without a mark under the lock, then delivered",
+					st, rows, ep.count(), rc.count())
+			}
+		})
+	}
+}
