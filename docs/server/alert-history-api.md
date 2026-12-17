@@ -8,7 +8,8 @@ hand-written `GET`s in
 `internal/gateway/alertack.go`, all over `internal/alerting/history`; the rule list's state fields
 are in [Alert rules API](alert-rules-api.md). The live feed is [its own page](alert-feed.md). The state
 at a past time (`state-at`, #666) is [below](#state-at-a-past-time), as are the
-[board overlay read](#board-overlay-read) (#526) and the [incident routes](#incidents) (#695).
+[board overlay read](#board-overlay-read) (#526), the [Explore overlay read](#explore-overlay-read) (#647)
+and the [incident routes](#incidents) (#695).
 
 Design: [T16](../../designs/technical/T16-alert-evaluator.md) §4.7, §4.15, §4.16 and §5.1,
 [T11](../../designs/technical/T11-postgres-schema.md) §4.13.6, §4.13.7 and §5.3,
@@ -312,6 +313,55 @@ caps, the window cut and the boundary overflow sets `truncated`.
 filter and the redaction made it; `304` only when that fresh tag matches `If-None-Match`. A change
 of scope, of the readable rules or of the policy therefore changes the tag.
 
+## Explore overlay read
+
+`GET /api/dash/v1/alerting/explore/overlays?tenant=<slug>&hash=<h>[&hash=<h>…]&from=<ms>&to=<ms>`
+(#647, ALR-040, T16-032, T16-035) answers the rules that cover an Explore query: every live rule of
+the tenant one of whose refs has the same query hash as the query Explore shows. Explore sends no
+query text: it hashes its one query under each ref A–D (the link query hash of
+[the rules API](alert-rules-api.md), `[{ref, lang, text}]` of refs `[ref]`) and sends the four
+hashes. The
+route is hand-written in `internal/gateway/alertoverlays.go` over
+`internal/alerting/overlays/explore.go` (`core.AlertOverlays.ExploreOverlays`); its statement is
+`LiveRuleQueryBatch` in `server/queries/alertoverlays.sql`. Explore polls it every 15 s, as the
+board polls its read.
+
+**Checks, in order.** `tenant` (`400 tenant.invalid`, as the data routes); the window, as the board
+read (`400 overlays.window.invalid` at `/from` or `/to`); `hash`: one to four values, each
+`sha256:` and 64 lower-case hex digits, duplicates folded (else `400 overlays.hash.invalid` at
+`/hash`); the tenant's binding (`404` for an unknown tenant, `503` when the configuration store is
+unavailable).
+
+**Matching.** In one `READ ONLY REPEATABLE READ` snapshot with a 5 s statement timeout, the read
+scans every live rule head by id, 500 a batch, to the end, hashes each of the rule's refs
+(`alertlinks.RefHashes`; a ref whose closure is missing has none, and a rule whose queries do not
+decode is skipped) and keeps the refs whose hash is one of `hash`. A match counts only for the
+rule's tenant binding: its `tenant`, or for a rule without one the organisation's first binding by
+slug (the binding the evaluator queries). The hash decides: a query matches only a rule query of the
+same language and byte-equal text, so variables (`$service` against its value), rate rewrites and
+label filters are not compared. An expression ref (`A / B`) never matches an Explore query.
+
+**Permissions.** The route declares `alert.rule.read` (`x-permission`). The matches pass the rule
+read filter in chunks of 500 before any read of their counts, instances or history; a rule it drops
+is absent everywhere. A restricted data scope answers `200 {rules: []}`.
+
+**Body** (`ExploreAlertOverlays`, every property required): `{tenant, from, to, rules}`, every
+readable match in uid order, with no cap. Each rule is the board read's `AlertRuleOverlay` above
+(the same caps, evidence and title redaction) whose `panels` is exactly
+`[{panel: "explore", refs: <the matched refs, ascending>, link: {state: "inSync"}}]`. No query text
+is in the body: the condition's ref is already in `condition.ref` and `queryRefs`, so a client can
+tell when the threshold compares another query than the one shown.
+
+**Errors and ETag.** `503` as the board read (`redaction_policy_failed`, `query_timeout`,
+`store_unavailable`; logged `explore overlays unavailable` with the reason). The weak ETag is
+computed over the body after the scope, the match, the filter and the redaction made it; `304`
+only when that fresh tag matches `If-None-Match`.
+
+**Cost.** A read hashes every live rule's refs: at the 2,000-rule capacity (T16 §7) of four queries
+each, `TestExploreOverlaysBudget` measures a median of about 40 ms for 3 matches of 300 spans and
+about 100 ms when all 2,000 match (budgets 50 ms and 150 ms). No index or migration is needed: the
+scan is keyed on the rules' primary key.
+
 ## Ids and cursors
 
 Both are opaque under the organisation's instance key K (never rotated here; #603).
@@ -485,7 +535,11 @@ answers are unchanged by them (`itest:state-at-old-binary`).
 `TestEvidenceCut`, `TestEpisodes`, `TestLaneSpans`, `TestCap`, `TestRuleState` (unit,
 `internal/alerting/overlays`), `TestParseOverlayQuery`, `TestOverlaysPermissionDeclared`
 (`internal/gateway`), `itest:board-overlays-read` (`TestBoardOverlaysRead`, ≤ 50 ms for 20 rules
-of 300 spans), `TestBoardOverlaysLinks` and `TestBoardOverlaysFailClosed`; `itest:retention-drop` (`TestRetentionDrop`),
+of 300 spans), `TestBoardOverlaysLinks` and `TestBoardOverlaysFailClosed`; the Explore read's
+`TestMatchRule` (`internal/alerting/overlays`), `TestRefHashes` (`unit:rule-query-hash`,
+`internal/alertlinks`), `TestParseExploreQuery` (`internal/gateway`) and
+`itest:explore-overlays-read` (`TestExploreOverlaysAcceptance`, `…NoMatch`, `…EveryMatch`,
+`…ConditionRef`, `…Filter`, `…FailClosed`, `…Budget`); `itest:retention-drop` (`TestRetentionDrop`),
 `TestFollowUpIndexes` (`internal/store`); `itest:history-old-binary` (`TestHistoryOldBinary`,
 `make itest-old-binary`). The ack: `TestEffectiveAck`, `TestFlagsFromDB` (`internal/alertcore`),
 `TestAckRouteParse`, `TestAckPermissionDeclared` (`internal/gateway`), `TestAckUnack`,

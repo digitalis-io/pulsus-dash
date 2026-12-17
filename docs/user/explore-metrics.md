@@ -111,6 +111,15 @@ Under the chart, one row per series shows its name, its last value and its large
   that series.
 - At most 500 rows are listed ("Showing the first 500 of … series").
 
+## Alerts on the query
+
+When alert rules cover the query you ran (one of their queries is exactly this one, on this
+tenant), the Result toolbar shows their badge after **Rank by**, for example **● Firing**, and a
+line chart draws them as a board panel does: the firing tint, the alert line and its chip, the lanes
+under the plot with ⚠ at each onset, and ⚠ before each problem series in the table. Press the
+badge for the list of rules. Nothing is read while you type, and everything is hidden while another
+query's run is pending or after it failed. See [alerts in Explore](alerting.md#alerts-in-explore).
+
 ## Inspect and select
 
 Click a point, a bar segment or a heatmap cell in the chart (or, on a stat, **Inspect Query

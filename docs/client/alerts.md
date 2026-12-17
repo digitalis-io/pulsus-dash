@@ -746,7 +746,7 @@ T27-009 (c) and T27-010 in [T27](../../designs/technical/T27-time-series-style-a
 
 | Path | What it holds |
 |---|---|
-| `src/alerts/overlays.ts` | `alertModel(rules, fmt, outcome)`, `foldLane`, `ruleRef`, `PanelAlertModel` |
+| `src/alerts/overlays.ts` | `alertModel(rules, fmt, problemsOf, noteOf?)`, `outcomeProblems(outcome)` (a board panel's `problemsOf`), `foldLane`, `ruleRef`, `PanelAlertModel`, `LaneSpan.note` |
 | `src/pages/board/AlertLayer.tsx` | `AlertLayer`, `usePanelAlertModel`, `PanelChartAlerts` |
 | `src/pages/board/PanelFrame.tsx` | the model per panel, the spec's `alerts`, the overlay, the legend's lead and ⚠, the list opened at a rule |
 | `src/pages/board/PanelAlerts.tsx` | `PanelAlertsTool`'s `focusRule`: the row of that rule takes focus as the list opens |
@@ -763,7 +763,8 @@ T27-009 (c) and T27-010 in [T27](../../designs/technical/T27-time-series-style-a
 | Tint | The union of every rule's `firing` spans (folded ones too): at each instant the worst severity's health; equal neighbours join; no cap (the renderers merge per pixel) |
 | Areas | Per drawn range line: inside `{lo: low, hi: high}`; outside `{lo: null, hi: low}` and `{lo: high, hi: null}` |
 | `laneRows` | The lane count (0–4) |
-| Problem keys | For each `problem: 'exact'` rule, `problemSeriesKeys(outcome, ruleRef(rule), problemKeys)`, unioned in rule order; `ruleRef` is the condition's ref, else the rule's single query ref, else none |
+| Problem keys | For each `problem: 'exact'` rule, `problemsOf(rule)`, unioned in rule order; on a board `outcomeProblems(outcome)`: `problemSeriesKeys(outcome, ruleRef(rule), problemKeys)`; `ruleRef` is the condition's ref, else the rule's single query ref, else none |
+| Notes | With `noteOf` (Explore, #647), a rule it gives a note draws no line, is not counted in `moreLines` and adds no problem key; its lane, marks and tint stay, and its `LaneSpan`s (a fold's pieces too) carry `note`. The layer ends such a span's option name and tooltip with ", threshold on query C". Without `noteOf` every `note` is null |
 | `truncated` | Any rule hit a cap of the read |
 
 **Where it is drawn.** `DataPanelFrame` computes the model with `usePanelAlertModel(rules, unit,
@@ -784,6 +785,60 @@ null)`. On the board the panel remembers the focused element and opens the heade
 anchored at the chip or timeline that opened it, and full screen stays open. `AlertRuleRows`
 focuses that rule's row (`tabIndex=-1`) a frame after the dialog's own first focus. Closing the
 list puts focus back on the opener; the timeline keeps its active option.
+
+## Alerts in Explore (#647)
+
+Explore shows the rules covering the query on screen (ALR-040): the badge and list in the Result
+toolbar, and on a line chart the board panel's alert layer and underlay. How to use it is in
+[Alerting](../user/alerting.md#alerts-in-explore); the route is the
+[Explore overlay read](../server/alert-history-api.md#explore-overlay-read). Designs: ALR-040 in
+[07 Alerting](../../designs/product/07-alerting.md); T16-032 and T16-035 in
+[T16](../../designs/technical/T16-alert-evaluator.md); T27-013 and T27-009 (c) in
+[T27](../../designs/technical/T27-time-series-style-axes-and-overlays.md).
+
+| Path | What it holds |
+|---|---|
+| `src/alerts/exploreAlerts.ts` | `EXPLORE_REFS`, `exploreHashes(lang, text)`, `useExploreAlerts(tenant, lang, shown, current, line)`, `exploreNote(rule)` |
+| `src/pages/board/AlertLayer.tsx` | `useExploreAlertModel(rules, unit, result, line)` |
+| `src/pages/explore/ExploreAlerts.tsx` | `ExploreAlertsTool` (badge, list, unavailable chip), `useAlertsList`, `useExploreTenant` |
+| `src/pages/explore/ResultCard.tsx`, `LogsMetricCard.tsx` | the tool, the spec's `alerts`, the `overlay` with `AlertLayer` (panel id `explore`) |
+| `src/pages/explore/MetricsPage.tsx`, `LogsPage.tsx` | the shown query, the read, the table's lead and ⚠ (Metrics) |
+| `src/explore/logsRun.ts` | `LastLogsResult.q`: the URL query of the kept answer |
+| `src/api/HttpApi.ts`, `StubApi.ts`, `stub/rules.ts` | `getExploreAlertOverlays(tenant, hashes, window, prior?, signal?)`; the stub's `StubRules.explore(hashes, tenant)` matches its rules by hash and answers them through `stubOverlays` |
+
+**The hashes.** `exploreHashes` is `queryHash([{ref, lang, text}], [ref])` (the link hash of
+T16-032, [above](#linked-rules-on-board-panels-526-part-a)) for each ref A–D, since a rule may hold
+the query as any ref. A query that is not an expression is its own closure, so the four canonical
+forms differ in one ASCII byte: the text is escaped and encoded once and only the ref byte changes
+(≤ 0.2 ms for a 4 KB query, about 0.1 ms measured). The server compares hashes only; no query text
+travels.
+
+**The read.** `useExploreAlerts` is enabled only while `shown` (the query of the displayed result:
+`run.shown.text` on Metrics, `last.q` of a kept metric answer on Logs) equals `current` (the URL's
+`q`) and the chart is a 2D line. Typing writes the draft only, so no keystroke reads; a run of
+another text that is pending or failed leaves `shown ≠ current`, which hides every rule at once
+with no request. The key is `['data', 'alerts', 'explore', tenant, scopeEpoch, lang, hashes[0],
+fromMs, toMs]` (the other hashes follow from the first); as the board's, it polls every 15 s while
+visible, sends the key's own last answer as `prior` (a `304` is that same object, so the model, the
+spec and the layer are kept), drops entries after 60 s and does not retry: the first failure that
+is not an abort sets `failed` and the rules go (fail closed).
+
+**The model.** `useExploreAlertModel` is `alertModel(rules, unit format, problemsOf,
+exploreNote)`. `problemsOf` is the keys of the result's series among the rule's `problemKeys`
+(one query: a displayed key is its raw key). `exploreNote` is null when `ruleRef(rule)` is one of
+the matched refs (`panel.refs`); else "Threshold on query C", or "Threshold on another query of this
+rule" when the rule names none: such a rule draws no line, since its threshold is not on this
+query's scale.
+
+**The tool.** `ExploreAlertsTool` renders `PanelAlertBadge`, and when open a `Popover` with a
+`Dialog` "Alerts on this query" holding the rows (the board list's classes): state, title,
+severity, chip in the chart's unit, "Matches ref B" when the matched refs are not exactly `[A]`, the
+note, and **Open rule** (`/t/{tenant}/alerts/rules/{uid}`). Explore holds no link, so there is no
+Edit, Detach or Re-sync. A failed read renders the `role="status"` chip **Alerts unavailable**
+(its `title` the hint) instead. `useAlertsList` keeps the list's state: `AlertLayer`'s `onOpenRule`
+remembers the focused element and opens the list at the rule, whose row takes focus a frame later;
+closing returns focus there. On Logs the tool sits in a row above the chart, shown only with rules
+or after a failure.
 
 ## Authoring on the chart (#527 part A)
 

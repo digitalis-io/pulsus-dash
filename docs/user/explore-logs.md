@@ -241,6 +241,11 @@ last chart, with a thin bar along its top while it waits more than 300 ms; when 
 chart stays and the status line shows the error. The status line says how many series came back
 and the step.
 
+A metric chart shows the alert rules that cover its query (a rule whose LogQL query is exactly this
+one, on this tenant): their badge in a row above the chart, and the firing tint, alert lines and
+lanes on it, as on [Explore › Metrics](explore-metrics.md#alerts-on-the-query). See
+[alerts in Explore](alerting.md#alerts-in-explore).
+
 ## Partial data
 
 When PulsusDB returns only part of a result, the card concerned shows the **Partial data** badge

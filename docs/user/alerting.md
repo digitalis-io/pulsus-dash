@@ -1491,6 +1491,37 @@ the board is in **Edit** mode; full screen shows the same as the panel.
   returns to the same span), **Esc** clears. A screen reader reads each span, for example "checkout
   p99, Firing, since 12:40, 3 firing".
 
+## Alerts in Explore
+
+Explore draws the alert rules that cover the query it shows (#647, ALR-040), as a line panel draws
+its linked rules ([on the chart](#on-the-chart)): the firing tint, the alert lines and chips, the
+lanes with their ⚠/✓ marks, and ⚠ before each problem series in the table.
+
+- **Which rules.** A rule covers the query when one of its queries (any of A to D) is the same
+  query: the same language and exactly the same text, byte for byte. The rule must query the tenant
+  you are in; a rule without a tenant queries the organisation's first tenant. Every covered rule
+  you may read is shown, however many; rules you may not read never are. Nothing compares
+  variables (`{service="$service"}` does not cover `{service="checkout"}`, so **Open in Explore**
+  from a board panel with variables shows no rule), the rate chip, or label filters, and an
+  expression such as `A / B` is never Explore's query.
+- **The line or the note.** The alert line is drawn only when the rule's threshold compares the
+  query you see. When it compares another of the rule's queries (an error ratio `C = A / B` whose A
+  you are looking at), the rule keeps its lane, tint and marks but draws no line, and its lane and
+  list row say **Threshold on query C** (or **Threshold on another query of this rule**). No query
+  text of the rule is shown.
+- **The badge and the list.** The badge sits in the Result toolbar after **Rank by** (on Explore ›
+  Logs, in a row above a metric chart). Pressing it lists the covering rules: state, title,
+  severity, condition chip in the chart's unit, **Matches ref B** when your query is the rule's B
+  rather than its A, the note above, and **Open rule**. A chart chip or a lane span opens the list at
+  its rule; **Esc** closes it and returns to where you were.
+- **Only for the query on screen.** Typing in the editor reads nothing. While a run of another query
+  is pending, or after it failed and the old chart is still shown, every alert band, line, lane and
+  badge is hidden at once; they come back for the new query when its result arrives. A bars, stat,
+  heatmap or 3D view draws none.
+- **Refresh.** The rules are read once per query and window and again every 15 seconds. If a read
+  fails, everything is removed and the toolbar shows **Alerts unavailable** (its tooltip says they
+  return with the next read that succeeds).
+
 ### Making an alert on a panel
 
 - **Add alert…** in the panel menu opens the panel's alert window: the panel's chart on the left
