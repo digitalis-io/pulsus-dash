@@ -1149,7 +1149,7 @@ the next delivery.
 | start-up exits 2 with `config: kek.provider: is required when alerting.delivery.enabled is true …` | no `kek` block while delivery is enabled (#617) | configure the KEK on every replica ([KEK runbook](secrets-kek.md)), or set `alerting.delivery.enabled: false` where no notification is wanted |
 | start-up exits 2 with `config: kek.key_ref: …` | the file is missing, unreadable or not 32 base64 bytes | fix the mount |
 | `secret not usable` warnings with `ErrKEKUnavailable`, on one replica only | that replica has a different primary or lacks an extra key | compare the `kek primary=` lines; give every replica the same keys |
-| `secret not usable` on every replica after a key change | the key that wrapped the data keys is gone | restore it as an extra key; if it is truly lost, follow [losing the KEK](secrets-kek.md#losing-the-kek): secrets must be re-entered |
+| `secret not usable` on every replica after a key change | the key that wrapped the data keys is gone | restore it as an extra key; if it is truly lost, no notification is sent until you finish [losing the KEK](secrets-kek.md#losing-the-kek), which also replaces the server-made keys |
 
 ### Redaction failures
 
@@ -1452,7 +1452,7 @@ capacity, about 100 ms when all 2,000 rules match; no index or migration of its 
 
 | `hint.reason` | Cause | Action |
 |---|---|---|
-| `secret_store_unconfigured` | no KEK, or the organisation's instance key (`orgs/<org>/alerting.instance-key`) cannot be opened | configure the KEK as for delivery ([KEK runbook](secrets-kek.md)); a lost KEK loses the key too, and new ids and cursors start after it is provisioned again |
+| `secret_store_unconfigured` | no KEK, or the organisation's instance key (`orgs/<org>/alerting.instance-key`) cannot be opened | configure the KEK as for delivery ([KEK runbook](secrets-kek.md)); a lost KEK loses the key too: `secrets recover --replace-server-keys` ([losing the KEK](secrets-kek.md#losing-the-kek)) lets the server make a new one, and new ids and cursors start then |
 | `redaction_policy_failed` | the organisation's redaction policy is unusable | as for [redaction failures](#redaction-failures): `PUT` a valid policy |
 | `query_timeout` | a statement ran past 5 s | check that the follow-up indexes are built and valid (below); look for a very large window or a busy Postgres |
 | `store_unavailable` | Postgres trouble | fix Postgres; the reads are retried by the client |

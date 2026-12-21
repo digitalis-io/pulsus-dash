@@ -530,13 +530,18 @@ echoed `SecretStatus` changes nothing; writes append `secret.set`, `secret.repla
     the old one as an extra, so none can wrap with the old one; (3) `secrets rewrap` re-wraps every
     DEK, retired ones included, one organisation-bound transaction each, and ends with a census of 0
     under other KEKs; (4) `secrets check --retired-kek` counts 0 twice, a grace period of at least the
-    longest transaction apart; (5) the old KEK is removed. Every secret MUST stay readable by the
+    longest transaction apart, each on the live primary that both roles' connections are proven to share,
+    and with no application transaction left from before the first count; (5) the old KEK is removed. Every secret MUST stay readable by the
     replicas of both neighbouring phases. A DEK that cannot be opened MUST be left unchanged and
     reported. Enumeration runs as `pulsus_maint` ([T11](T11-postgres-schema.md) §4.7) and every write
     as `pulsus_app` under RLS, audited (`secret.kek_rewrap`).
-  - A write MUST NOT seal under a cached DEK whose KEK the process does not have, and MUST NOT retire
-    it. After a KEK loss, `secrets recover --lost-kek` retires those active DEKs explicitly
-    (`secret.dek_retire`) and deletes nothing.
+  - A write MUST open the active DEK's stored wrapping, never seal under a cached DEK whose wrapping no
+    longer opens, and MUST NOT retire it. `secrets recover` retires such DEKs explicitly: those of a lost
+    KEK (`--lost-kek`) or one damaged DEK (`--data-key`), audited as `secret.dek_retire`.
+  - The keys the server makes for each organisation (group key, history instance key, VAPID key) cannot
+    be re-entered, and without the group key no notification is sent. `secrets recover` lists the ones
+    that no longer open and deletes them only with `--replace-server-keys`, so that they are made again
+    on first use. It MUST NOT delete a secret that was entered, or one that a configured KEK opens.
   - The service's own secrets (session pepper, token pepper, CSRF key, image proxy HMAC key) rotate with a two-key overlap window.
 
 #### T18-030 — Secrets never reach logs
@@ -904,7 +909,7 @@ See §4. The data-scope design is in T10 (draft); tenant isolation in Postgres i
 | 1.18-rc | 2026-12-09 | #641: permission `retention.write` (Admin) for the retention class routes, for #391 to provide |
 | 1.19-rc | 2026-12-14 | #662: §4.8 the organisation-owned VAPID key of the push integration |
 | 1.20-rc | 2026-12-17 | #602 ([ADR-0085](../adr/0085-credential-requests-in-webhook-delivery.md), Proposed): T18-021 one-shot client-certificate transports and `Request.Keep`; T18-030 the `oauth2_token` class and its reasons, in-memory access tokens (HMAC-keyed, ≤ 1,024, redacted), the client secret's binding to its token URL and CAs |
-| 1.21-rc | 2026-12-21 | #603: T18-019 a write uses an active DEK only if the process has its KEK; T18-020 the KEK rotation as built (five gated phases, `secrets rewrap`, `check` and `recover`) |
+| 1.21-rc | 2026-12-21 | #603: T18-020 the KEK rotation as built (five gated phases, `secrets rewrap`, `check` and `recover`), a write opens the active DEK's stored wrapping, and the server-made keys after a KEK loss |
 
 **Changes versus the draft:**
 1. **Execution identity (ALR-080, SCN-021).** The draft said actions execute with the action's

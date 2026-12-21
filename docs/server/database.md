@@ -1272,7 +1272,8 @@ Both are `STABLE SECURITY INVOKER` with a pinned `search_path`, revoked from `PU
 `pulsus_maint`. A caller that row-level security applies to (`pulsus_app`, `pulsus_owner`, or a
 `pulsus_maint` created without `BYPASSRLS`) gets `42501` instead of an empty answer, which would read
 as "no data key uses this KEK" (`TestKeyScanMaintOnly`). The re-wrap itself is `RewrapDataKey`
-(`queries/secrets.sql`), run as `pulsus_app` in organisation-bound transactions. There is no Down
+(`queries/secrets.sql`), run as `pulsus_app` in organisation-bound transactions. `InRecovery`,
+`AdvisoryXactLockHeld` and `OpenTransactions` read only server state, no tenant row. There is no Down
 section; the reverse drops the functions and revokes the grant.
 
 ## Row-level security

@@ -42,14 +42,19 @@ valid.
 
 | Function | What it does |
 |---|---|
-| `Rewrap(ctx, app, maint, ring, actor)` | wraps every DEK, retired ones included, with the primary. Enumerates on the `pulsus_maint` pool (`secrets_data_keys`), writes on the `pulsus_app` pool in one transaction per organisation: lock the rows (`FOR NO KEY UPDATE`, so secret writes go on), unwrap, wrap, prove that the new wrapping opens to the same DEK, compare-and-set on `kek_ref`, then one `secret.kek_rewrap` audit event per former KEK. A DEK it cannot open is counted (`Unreadable`: its KEK is not configured; `Damaged`: it does not open) and left as it is. Ends with a census: `Remaining` |
+| `Rewrap(ctx, app, maint, ring, actor)` | wraps every DEK, retired ones included, with the primary. Enumerates on the `pulsus_maint` pool (`secrets_data_keys`), writes on the `pulsus_app` pool in one transaction per organisation: lock the rows (`FOR NO KEY UPDATE`, so secret writes go on), unwrap, wrap, prove that the new wrapping opens to the same DEK, compare-and-set on `kek_ref`, then one `secret.kek_rewrap` audit event per former KEK. A DEK it cannot open is reported (`Unreadable`: its KEK is not configured; `Damaged`: it does not open) and left as it is. An organisation that fails is reported (`Failed`) and the others go on. Ends with a census: `Remaining` |
 | `Census(ctx, maint)` | DEKs per KEK id |
-| `CheckRetired(ctx, maint, kek, grace)` | two counts of one KEK's DEKs, `grace` apart |
-| `Recover(ctx, app, maint, ring, lost, actor)` | retires the active DEKs a lost KEK wraps, with a `secret.dek_retire` audit event each; refuses a configured KEK (`ErrKEKConfigured`) |
+| `CheckRetired(ctx, app, maint, ring, kek, grace)` | two counts of the DEKs that need one KEK, `grace` apart. Before each it proves that both pools reach one live primary (`store.Db.CheckLive`, and `CheckSameDatabase`: a random advisory lock held through one pool and seen through the other). It stops at an application transaction older than `grace`, or one that began before the first count and is still open at the second (`store.Db.OpenTransactions`). DEKs that `ring` proves damaged are not counted. Only `Safe()` clears the KEK |
+| `Recover(ctx, app, maint, ring, opts, actor)` (`recover.go`) | retires the active DEKs that a lost KEK wraps, or one damaged DEK named by its id, with a `secret.dek_retire` audit event each. Refuses a configured KEK (`ErrKEKConfigured`), a DEK that opens (`ErrDataKeyOpens`) and ids nothing matches (`ErrNoDataKey`). Reports the server-made keys sealed under those DEKs; with `ReplaceServerKeys` it deletes them in the same transaction (`secret.delete`) |
 
-A write uses the active DEK only when this process has the KEK that wraps it now, even if the DEK is
-cached; otherwise it returns `ErrKEKUnavailable`. It never retires that DEK itself. Reads may use
-the cache.
+**Server-made keys.** `GroupKeyField`, `InstanceKeyField` and `VAPIDKeyField` name the organisation
+secrets that the server makes and nobody can enter again; `Recover` replaces only these. A new
+organisation secret of this kind must be added to `serverKeyFields`.
+
+A write always opens the active DEK's stored wrapping, never the cached DEK. It fails with
+`ErrKEKUnavailable` when this process does not have the KEK and with `ErrBinding` when the wrapping is
+damaged: a value sealed under the cached DEK would be unreadable once the cache expired. It never
+retires that DEK itself. Reads use the cache.
 
 ## Wire contract
 
@@ -302,7 +307,9 @@ path-escaped and base64 forms of a value against logs, rows and responses. The i
 writes, field subsets and keep-versus-clear races against a fake owner table.
 `itest:secret-kek-rotation` is the KEK rotation: `rewrap_itest_test.go` (replicas of neighbouring
 phases reading and writing together, a write with the old KEK beside a re-wrap, an interrupted run,
-a damaged DEK, a lost KEK), `TestKeyScanMaintOnly` in `internal/store`, and the three commands in
+a damaged DEK, a lost KEK and its server-made keys, a stuck organisation, another database or a standby),
+`TestDeliveryAfterKEKLoss` in `internal/notify` (a notification arrives after the documented
+procedure), `TestKeyScanMaintOnly` in `internal/store`, and the three commands in
 `cmd/pulsus-dash/secretscmd_itest_test.go`.
 
 ## Designs

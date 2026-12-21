@@ -55,7 +55,9 @@ Each organisation has one VAPID key pair, an organisation-owned secret: owner `o
 organisation's id, field `alerting.push.vapid`, holding the hex of a 32-byte P-256 scalar. It is
 created on first use, either by the first push job (before its render) or by the key route. The
 creation is `CreateIfAbsent` (insert `ON CONFLICT DO NOTHING`), so replicas racing on first use
-keep one key, and only the winner writes the `secret.create` audit. The key is not rotated in v1.
+keep one key, and only the winner writes the `secret.create` audit. The key is not rotated in v1; only
+[`secrets recover --replace-server-keys`](../operations/secrets-kek.md#losing-the-kek) replaces it, after a KEK
+loss, and browsers must then subscribe again.
 
 ```
 GET /api/dash/v1/alerting/push/vapid-key
