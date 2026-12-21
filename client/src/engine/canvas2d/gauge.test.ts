@@ -114,7 +114,7 @@ describe('unit:gauge-canvas gauge (T22-032)', () => {
     expect(s.kind).toBe('gauge');
     expect(s.seriesShown).toBe(1);
     const stroke = arcStroke({ x: 0, y: 0, width: 300, height: 200 });
-    expect(stroke).toBe(6);
+    expect(stroke).toBe(14);
     const st = strokes(h);
     // The track: the text colour at 9 %, on the panel and on a card alike.
     const track = withAlpha(colours.text, 0.09);
@@ -122,19 +122,20 @@ describe('unit:gauge-canvas gauge (T22-032)', () => {
     expect(st.some((o) => o.strokeStyle === colours.state.watch && o.lineWidth === stroke)).toBe(
       true,
     );
-    // The bands on the track itself: each non-OK band's stretch in its state colour at 35 %.
+    // The bands on the track itself: each non-OK band's stretch in its state colour at 50 %.
     const bands = st.filter((o) => o.lineWidth === stroke).map((o) => o.strokeStyle);
-    expect(bands).toContain(withAlpha(colours.state.watch, 0.35));
-    expect(bands).toContain(withAlpha(colours.state.failing, 0.35));
+    expect(bands).toContain(withAlpha(colours.state.watch, 0.5));
+    expect(bands).toContain(withAlpha(colours.state.failing, 0.5));
     expect(h.layer().calls('clip').length).toBeGreaterThanOrEqual(2);
-    // The value-axis ramp along the arc (T22-001): the ground at 25 % at min, clear at the value.
+    // The value-axis ramp along the arc (T22-001): the ground at 45 % at min, clear, then a lit tip.
     const ramp = h.layer().calls('createConicGradient');
     expect(ramp).toHaveLength(1);
     const stops = h
       .layer()
       .calls('addColorStop')
       .map((o) => o.args[1]);
-    expect(stops).toContain(withAlpha(colours.background, 0.25));
+    expect(stops).toContain(withAlpha(colours.background, 1 - 0.55));
+    expect(stops).toContain(withAlpha(lighten(colours.state.watch, 0.35), 0.6));
     expect(stops).toContain(withAlpha(colours.background, 0));
     // The figures, then the unit at half their size in text-muted; min and max at the ends.
     const t = texts(h);
@@ -156,10 +157,13 @@ describe('unit:gauge-canvas gauge (T22-032)', () => {
     expect(h.layer().calls('createRadialGradient').length).toBeGreaterThanOrEqual(1);
   });
 
-  it('an OK value has no halo; a failing one the strongest (VL-004); ticks on a large arc', () => {
+  it('an OK value glows calmly in its own colour; a failing one the strongest (VL-004); ticks on a large arc', () => {
     const ok = harness(Canvas2DEngine);
     show(ok, gauge(), stats([tile(1, 40, 'ok')]), 600, 400);
-    expect(strokes(ok).some((o) => o.shadowBlur > 0)).toBe(false);
+    const calm = strokes(ok).filter((o) => o.shadowBlur > 0);
+    expect(calm).toHaveLength(1);
+    // Below a watch's 35 %, so a problem always outshines it.
+    expect(calm[0]?.shadowColor).toBe(withAlpha(colours.state.ok, 0.35 * 0.7));
     const h = harness(Canvas2DEngine);
     show(h, gauge(), stats([tile(1, 95, 'failing')]), 600, 400);
     const halo = strokes(h).filter((o) => o.shadowBlur > 0);
@@ -185,7 +189,7 @@ describe('unit:gauge-canvas gauge (T22-032)', () => {
   it('bands: false draws no ring; no thresholds draws the value in its series colour', () => {
     const h = harness(Canvas2DEngine);
     show(h, gauge({ bands: false }), stats([tile(1, 87, 'watch')]));
-    expect(strokes(h).some((o) => o.strokeStyle === withAlpha(colours.state.failing, 0.35))).toBe(
+    expect(strokes(h).some((o) => o.strokeStyle === withAlpha(colours.state.failing, 0.5))).toBe(
       false,
     );
     const plain = harness(Canvas2DEngine);

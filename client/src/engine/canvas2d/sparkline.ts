@@ -116,17 +116,19 @@ export function drawSparkline(
   ctx.fill();
   ctx.lineJoin = 'round';
   if (rich) {
-    // A faint wide pass under the line lifts it off the area.
-    ctx.strokeStyle = withAlpha(colour, 0.22);
-    ctx.lineWidth = size['chart-line'] * 4;
-    path();
-    ctx.stroke();
+    // A faint wide pass lifts the line off the area; a dense line would only blur in it.
+    if (pts.length * 4 <= r.width) {
+      ctx.strokeStyle = withAlpha(colour, 0.22);
+      ctx.lineWidth = size['chart-line'] * 4;
+      path();
+      ctx.stroke();
+    }
     const run = ctx.createLinearGradient(r.x, 0, r.x + r.width, 0);
     run.addColorStop(0, withAlpha(colour, 0.6));
     run.addColorStop(0.6, colour);
     run.addColorStop(1, lighten(colour, 0.3));
     ctx.strokeStyle = run;
-    ctx.lineWidth = size['chart-line'] * 1.4;
+    ctx.lineWidth = size['chart-line'] * (pts.length <= r.width ? 1.4 : 1);
   } else {
     ctx.strokeStyle = colour;
     ctx.lineWidth = size['chart-line'];

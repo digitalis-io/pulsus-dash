@@ -39,7 +39,7 @@ export interface ArcGeometry {
 
 /**
  * The arc's stroke (T22-032): 7 % of the tile's smaller side (about an eighth of the arc's
- * radius), 4 to 10 px, whole px.
+ * radius), 6 to 22 px, whole px.
  */
 export function arcStroke(r: PlotRect): number {
   return Math.min(MAX_STROKE, Math.max(MIN_STROKE, Math.round(0.07 * Math.min(r.width, r.height))));

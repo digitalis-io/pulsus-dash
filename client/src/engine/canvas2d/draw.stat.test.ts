@@ -65,6 +65,7 @@ describe('unit:stat-layout', () => {
   const vs = ts.map((_, i) => (i % 5) + 1);
   const s = seriesFrame(KEY, ts, vs);
   const w = { fromMs: 0, toMs: 29 * MIN };
+  // A labelled series keeps its own colour.
   const hex = colour.dark[`series-${String(seriesColourIndex(s) + 1)}` as keyof typeof colour.dark];
 
   it('draws the value top left and a shaded full-bleed sparkline under the head', () => {
@@ -261,7 +262,7 @@ describe('unit:stat-grid-draw', () => {
     expect(texts(h)).toEqual(expect.arrayContaining(['■', '◐']));
   });
 
-  it('background mode fills a non-OK tile with its state colour at 20 % alpha', () => {
+  it('background mode washes each tile in its state colour; a problem burns stronger than an OK', () => {
     const h = show(stats(three), w, 300, 200, { ...SPEC, colourMode: 'background' });
     const fills = h
       .layer()

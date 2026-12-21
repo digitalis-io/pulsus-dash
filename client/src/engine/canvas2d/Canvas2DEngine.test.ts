@@ -302,10 +302,11 @@ describe('engine', () => {
     const ops = h.layer().ops.filter((o) => ['moveTo', 'lineTo', 'stroke'].includes(o.op));
     // #282 Part 2a: full width under the 72 px head; the area's path, then the line's.
     expect(ops.map((o) => [o.op, ...o.args])).toEqual(SPARK_OPS);
-    const stroke = h.layer().calls('stroke')[0];
-    expect(stroke?.strokeStyle).toBe(
-      colour.dark[`series-${String(seriesColourIndex(s) + 1)}` as keyof typeof colour.dark],
-    );
+    // The glow in the series colour, then the line, brightening towards now; a dot on the newest point.
+    const [glow, stroke] = h.layer().calls('stroke');
+    expect(glow?.strokeStyle).toBe(withAlpha(statColour(s), 0.22));
+    expect(stroke?.strokeStyle).toBe('gradient-or-pattern');
+    expect(h.layer().calls('arc')).toHaveLength(2);
     const value = h.layer().calls('fillText')[0];
     expect(value?.args).toEqual(['2', 12, 28]);
   });
@@ -318,7 +319,7 @@ describe('engine', () => {
     const s = seriesFrame(K(3), ts, [1, NaN, 3, NaN, 2]);
     const spec: VisSpec = { kind: 'stat', title: 'T', unit: { kind: 'none' } };
     show(h, spec, seriesData(s), { fromMs: W0, toMs: W0 + 60 * MIN }, [300, 160, 1]);
-    const ops = h.layer().ops.filter((o) => ['moveTo', 'lineTo', 'stroke', 'arc'].includes(o.op));
+    const ops = h.layer().ops.filter((o) => ['moveTo', 'lineTo', 'stroke'].includes(o.op));
     // #282 Part 2a: full width under the 72 px head; the area's path, then the line's.
     expect(ops.map((o) => [o.op, ...o.args])).toEqual(SPARK_OPS);
     expect(h.layer().calls('fillText')[0]?.args).toEqual(['2', 12, 28]);
@@ -338,9 +339,7 @@ describe('engine', () => {
     ]);
     const fill = layer.ops.filter((o) => o.op === 'fill');
     expect(fill).toHaveLength(1);
-    expect(fill[0]?.fillStyle).toBe(
-      colour.dark[`series-${String(seriesColourIndex(s) + 1)}` as keyof typeof colour.dark],
-    );
+    expect(fill[0]?.fillStyle).toBe(statColour(s));
     expect(layer.calls('fillText')[0]?.args).toEqual(['3', 12, 28]);
   });
 
@@ -367,6 +366,8 @@ describe('engine', () => {
       ...path,
       ['lineTo', 450, 160],
       ['lineTo', -150, 160],
+      ...path,
+      ['stroke'],
       ...path,
       ['stroke'],
     ]);
@@ -428,7 +429,7 @@ describe('engine', () => {
       { fromMs: W0, toMs: W0 + 60 * MIN },
       [300, 160, 1],
     );
-    expect(spark.layer().calls('stroke')).toHaveLength(1);
+    expect(spark.layer().calls('stroke')).toHaveLength(2);
     expect(spark.layer().calls('fillText')[0]?.args).toEqual(['2', 12, 28]);
   });
 
@@ -447,7 +448,7 @@ describe('engine', () => {
     expect(h.queued()).toBe(1);
     h.flush();
     expect(h.layer().calls('fillText')[0]?.args).toEqual(['2', 12, 28]);
-    expect(h.layer().calls('stroke')).toHaveLength(1);
+    expect(h.layer().calls('stroke')).toHaveLength(2);
     expect(h.visible().calls('drawImage')).toHaveLength(1);
     expect(h.drawn.length).toBe(drawn + 1);
     // The layer canvas's own restore repaints too.
@@ -457,7 +458,7 @@ describe('engine', () => {
     expect(h.queued()).toBe(1);
     h.flush();
     expect(h.layer().calls('fillText')[0]?.args).toEqual(['2', 12, 28]);
-    expect(h.layer().calls('stroke')).toHaveLength(1);
+    expect(h.layer().calls('stroke')).toHaveLength(2);
     expect(h.visible().calls('drawImage')).toHaveLength(1);
     expect(h.drawn.length).toBe(drawn + 2);
   });

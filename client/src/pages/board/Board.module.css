@@ -1135,8 +1135,10 @@
   container-type: size;
 }
 
+/* A size container: the stat's subline follows the value, which grows with the tile. */
 .statStack {
   position: relative;
+  container-type: size;
   grid-template-rows: minmax(0, 1fr);
 }
 
@@ -1384,11 +1386,14 @@ li[data-hovered] > .legendItem {
     background-color var(--motion-range-follow) var(--motion-easing-out);
 }
 
-/* The stat's subline (#282 Part 2a §4.4): under the 40 px value line drawn by the engine, 8 px
-   from the top of the body; the threshold text today, the reserved row of a later delta. */
+/* The stat's subline (#282 Part 2a §4.4): under the value line drawn by the engine, 8 px from the
+   top of the body; the value is 36 % of the tile's height, 32 to 80 px (`statValuePx`); the threshold text today, the reserved row of a later delta. */
 .statThreshold {
   position: absolute;
-  top: calc(var(--space-2) + var(--font-size-display) * var(--line-height-tight));
+  top: calc(
+    var(--space-2) + clamp(var(--font-size-display), 36cqh, var(--font-size-display) * 2.5) *
+      var(--line-height-tight)
+  );
   inset-inline: var(--space-3);
   margin: 0;
   overflow: hidden;

@@ -26,11 +26,12 @@ import type { PlotRect, StatSpec, ValueRange } from '../api';
 import { lighten } from './barFill';
 import type { Ctx2D } from './ctx';
 import type { LayerInput, LayerModel } from './draw';
-import { BAR_FONT, layoutPlot, SPARK_MIN_H, STAT_FONT, STAT_HEAD } from './layout';
+import { BAR_FONT, layoutPlot, SPARK_MIN_H, statHead, statValuePx } from './layout';
 import { seriesColourIndex, withAlpha } from './palette';
 import { drawFocusRing, matchedKeys } from './selection';
 import { drawSparkline, finiteInWindow } from './sparkline';
 import { statGrid, statTextMode } from './statLayout';
+import { splitValue } from './gauge';
 import { frameSummary } from './summary';
 import { fillTabular, tabularWidth } from './tabular';
 import { fitText } from './text';
@@ -51,7 +52,41 @@ const MIN_SPARK_PX = size['chart-sparkline'] / 2;
 const LINE_H = Math.ceil(font.size.sm * font.lineHeight.tight);
 
 const valueFont = (px: number): string =>
-  `${String(font.weight.semibold)} ${String(px)}px ${font.family.ui}`;
+  `${String(font.weight.bold)} ${String(px)}px ${font.family.ui}`;
+
+/** The unit's size against the figures'. */
+const UNIT_SHARE = 0.55;
+const unitFont = (px: number): string =>
+  `${String(font.weight.medium)} ${String(px * UNIT_SHARE)}px ${font.family.ui}`;
+
+/**
+ * The figures' fill: the text colour at their caps, taking on the tile's own colour towards their
+ * feet. A problem's figures keep their state's flat colour, and plain ones the text colour.
+ */
+function figuresFill(
+  i: LayerInput,
+  text: string,
+  own: string,
+  y: number,
+  px: number,
+): string | CanvasGradient {
+  if (i.plain === true || own === '' || text !== i.colours.text) return text;
+  const g = i.ctx.createLinearGradient(0, y - px * 0.36, 0, y + px * 0.4);
+  g.addColorStop(0, text);
+  g.addColorStop(0.3, text);
+  g.addColorStop(1, mix(text, own, 0.5));
+  return g;
+}
+
+/** `a` mixed towards `b` by `k`, both `#RRGGBB`. */
+function mix(a: string, b: string, k: number): string {
+  const at = (h: string, n: number): number => parseInt(h.slice(n, n + 2), 16);
+  const ch = (n: number): string =>
+    Math.round(at(a, n) + (at(b, n) - at(a, n)) * k)
+      .toString(16)
+      .padStart(2, '0');
+  return `${a.slice(0, 1)}${ch(1)}${ch(3)}${ch(5)}`.toUpperCase();
+}
 
 const isNonOk = (s: StatTile['state']): boolean =>
   s === 'watch' || s === 'degraded' || s === 'failing';
@@ -118,9 +153,9 @@ function wash(ctx: Ctx2D, r: PlotRect, colour: string, strength: number): void {
   ctx.fillRect(r.x, r.y, r.width, r.height);
   const x = r.x + r.width;
   const y = r.y + r.height;
-  const reach = Math.max(r.width, r.height) * 0.8;
+  const reach = Math.max(r.width, r.height) * 0.65;
   const glow = ctx.createRadialGradient(x, y, 0, x, y, reach);
-  glow.addColorStop(0, withAlpha(lighten(colour, 0.2), strength * 0.55));
+  glow.addColorStop(0, withAlpha(lighten(colour, 0.2), strength * 0.4));
   glow.addColorStop(1, withAlpha(colour, 0));
   ctx.fillStyle = glow;
   ctx.fillRect(r.x, r.y, r.width, r.height);
@@ -142,17 +177,22 @@ function washOf(
 }
 
 /**
+ * The series colours a total may take: blue, green, magenta, teal and violet. The amber, coral and
+ * olive ones would read as a warning over a large area of a healthy tile (T22-023).
+ */
+const CALM_SERIES = [0, 2, 3, 4, 6] as const;
+
+/**
  * A series' own colour. A total has no labels, so its key says nothing and every total would share
  * one colour: it takes a colour of its panel's title instead, the same on every load.
  */
 function ownColour(i: LayerInput, spec: StatSpec, spark: SeriesFrame | null): string {
   if (spark === null) return '';
-  const n = i.colours.series.length;
-  if (Object.keys(spark.labels).length > 0 || spec.title === '' || n === 0)
+  if (Object.keys(spark.labels).length > 0 || spec.title === '')
     return i.colours.series[seriesColourIndex(spark)] ?? '';
   let h = 0;
   for (const c of spec.title) h = (Math.imul(h, 31) + (c.codePointAt(0) ?? 0)) >>> 0;
-  return i.colours.series[h % n] ?? '';
+  return i.colours.series[CALM_SERIES[h % CALM_SERIES.length] ?? 0] ?? '';
 }
 
 /** The value's text colour and the sparkline's colour of `x` under the spec's colour mode. */
@@ -207,30 +247,52 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
   // A refresh counts the number on screen to the new one (`statMotion.ts`).
   const drawn = i.stat?.value ?? x.value;
   const c = coloursOf(i, spec, x, spark);
-  // The value top left, its line's middle 28 px down (8 + 40 / 2); the DOM subline sits under it;
+  // The value top left, 8 px down, 36 % of the tile's height; the DOM subline sits under it;
   // the sparkline spans the tile under the head. Tabular figures: a counting number keeps its width.
-  ctx.font = STAT_FONT;
+  const main = mode === 'name' ? x.name : statValueText(spec, x.key, drawn);
+  const split = mode === 'name' ? { figures: main, unit: '' } : splitValue(main);
+  const glyph = isNonOk(x.state) && x.state !== null ? StateColours[x.state].glyph : null;
+  // As tall as the tile allows, and never wider: a long value steps down to fit.
+  let px = statValuePx(i.cssH);
+  const across = (at: number): number => {
+    ctx.font = valueFont(at);
+    const w =
+      tabularWidth(ctx, split.figures) + (glyph === null ? 0 : ctx.measureText(`${glyph} `).width);
+    if (split.unit === '') return w;
+    ctx.font = unitFont(at);
+    return w + ctx.measureText(` ${split.unit}`).width;
+  };
+  const fit = i.cssW - 2 * space['3'];
+  const wide = across(px);
+  if (mode !== 'name' && wide > fit && wide > 0)
+    px = Math.max(font.size.md, Math.floor((px * fit) / wide));
+  ctx.font = valueFont(px);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   const valueY = Math.min(
-    space['2'] + Math.ceil(font.size.display * font.lineHeight.tight) / 2,
+    space['2'] + (statValuePx(i.cssH) * font.lineHeight.tight) / 2,
     i.cssH / 2,
   );
   let at = space['3'];
-  if (isNonOk(x.state) && x.state !== null) {
-    const glyph = StateColours[x.state].glyph;
+  if (glyph !== null && x.state !== null) {
     ctx.fillStyle = i.colours.stateText[x.state];
     ctx.fillText(glyph, at, valueY);
     at += ctx.measureText(glyph).width + space['1'];
   }
-  ctx.fillStyle = c.text;
-  const main = mode === 'name' ? x.name : statValueText(spec, x.key, drawn);
+  ctx.fillStyle = figuresFill(i, c.text, c.line, valueY, px);
   if (mode === 'name')
     ctx.fillText(fitText(ctx, main, i.cssW - at - space['3']) ?? main, at, valueY);
-  else fillTabular(ctx, main, at, valueY);
+  else fillTabular(ctx, split.figures, at, valueY);
   // Right of the value: the name (value and name) over the delta, in `text-muted`.
-  const end =
-    at + (mode === 'name' ? ctx.measureText(main).width : tabularWidth(ctx, main)) + space['3'];
+  let end = at + (mode === 'name' ? ctx.measureText(main).width : tabularWidth(ctx, split.figures));
+  if (split.unit !== '') {
+    // The unit is quieter and smaller, on the figures' baseline.
+    ctx.font = unitFont(px);
+    ctx.fillStyle = withAlpha(c.text, 0.72);
+    ctx.fillText(` ${split.unit}`, end, valueY + px * 0.36 * (1 - UNIT_SHARE));
+    end += ctx.measureText(` ${split.unit}`).width;
+  }
+  end += space['3'];
   const room = i.cssW - end - space['3'];
   const d = x.baseline === null ? null : statDelta(x.value, x.baseline, baselineOf(data)).text;
   const name = mode === 'valueAndName' && x.name !== '' ? x.name : null;
@@ -244,7 +306,7 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
         ctx,
         i.window,
         spark,
-        { x: 0, y: STAT_HEAD, width: i.cssW, height: i.cssH - STAT_HEAD },
+        { x: 0, y: statHead(i.cssH), width: i.cssW, height: i.cssH - statHead(i.cssH) },
         c.line,
         i.stat?.spark ?? spec.tileRange?.[x.key] ?? spec.valueRange ?? null,
         i.plain !== true,
@@ -320,7 +382,7 @@ function drawTile(
       : 0;
   const main = mode === 'name' ? x.name : statValueText(spec, x.key, x.value);
   const glyph = isNonOk(x.state) && x.state !== null ? StateColours[x.state].glyph : null;
-  let px = Math.min(font.size.display, Math.floor((free - sparkH) / font.lineHeight.tight));
+  let px = Math.min(statValuePx(r.height), Math.floor((free - sparkH) / font.lineHeight.tight));
   ctx.font = valueFont(font.size.display);
   const at32 = ctx.measureText(glyph === null ? main : `${glyph} ${main}`).width;
   if (at32 > 0) px = Math.min(px, Math.floor((font.size.display * room) / at32));
@@ -347,7 +409,7 @@ function drawTile(
       ctx.fillText(glyph, at, vy);
       at += ctx.measureText(`${glyph} `).width;
     }
-    ctx.fillStyle = c.text;
+    ctx.fillStyle = figuresFill(i, c.text, c.line, vy, px);
     const fitted = mode === 'name' ? (fitText(ctx, main, r.x + r.width - PAD - at) ?? main) : main;
     if (mode === 'name') ctx.fillText(fitted, at, vy);
     else fillTabular(ctx, fitted, at, vy);

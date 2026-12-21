@@ -18,6 +18,20 @@ export const STAT_FONT = `${String(font.weight.semibold)} ${String(font.size.dis
 export const STAT_HEAD =
   space['2'] + Math.ceil(font.size.display * font.lineHeight.tight) + space['5'] + space['1'];
 
+/** A stat's value: this share of the tile's height, between the display size and `STAT_MAX_PX`. */
+const STAT_SHARE = 0.36;
+const STAT_MAX_PX = 2.5 * font.size.display;
+
+/** The value's font size in a stat tile `h` CSS px high; the board's subline follows it in `cqh`. */
+export function statValuePx(h: number): number {
+  return Math.min(STAT_MAX_PX, Math.max(font.size.display, STAT_SHARE * h));
+}
+
+/** The height over the sparkline in a tile `h` CSS px high: `STAT_HEAD`, grown with the value. */
+export function statHead(h: number): number {
+  return STAT_HEAD + Math.round((statValuePx(h) - font.size.display) * font.lineHeight.tight);
+}
+
 /** The smallest stat frame that draws a sparkline under its value (ADR-0022): 104 CSS px. */
 export const SPARK_MIN_H = size['chart-sparkline'] + 2 * font.size.display + space['2'];
 
