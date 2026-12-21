@@ -5,8 +5,8 @@
  *
  * **One tile** (series, scalar, or one `stats` tile): the value top left, the DOM subline under it,
  * a full-bleed sparkline under the head. A tile with no state, name or baseline draws exactly what
- * the series did before (`stat-sparkline`). Its name (`valueAndName`) and its delta sit right of the
- * value in `text-muted`; `name` draws the name in the value's place.
+ * the series did before (`stat-sparkline`). Its delta sits right of the value and its name
+ * (`valueAndName`) at the tile's foot, in `text-muted`; `name` draws the name in the value's place.
  *
  * **A grid** (`statGrid`): each tile on a `surface-2` card of `radius-xs`, its name (always shown
  * in a grid, T22-004), its value fitted to the tile, the delta (T22-012) and, with room, its
@@ -184,20 +184,21 @@ const CALM_SERIES = [0, 2, 3, 4, 6] as const;
 
 /**
  * A series' own colour. A total has no labels, so its key says nothing and every total would share
- * one colour: it takes a colour of its panel's title instead, the same on every load.
+ * one colour: it takes a colour of its panel's title instead, the same on every load. So does a
+ * tile on its own, which has nothing beside it to be told apart from.
  */
-function ownColour(i: LayerInput, spec: StatSpec, spark: SeriesFrame | null): string {
-  if (spark === null) return '';
-  if (Object.keys(spark.labels).length > 0 || spec.title === '')
-    return i.colours.series[seriesColourIndex(spark)] ?? '';
+function ownColour(i: LayerInput, spec: StatSpec, x: StatTile, single: boolean): string {
+  if (!Number.isFinite(x.value)) return '';
+  if (spec.title === '' || (!single && Object.keys(x.labels).length > 0))
+    return i.colours.series[seriesColourIndex(x)] ?? '';
   let h = 0;
   for (const c of spec.title) h = (Math.imul(h, 31) + (c.codePointAt(0) ?? 0)) >>> 0;
   return i.colours.series[CALM_SERIES[h % CALM_SERIES.length] ?? 0] ?? '';
 }
 
 /** The value's text colour and the sparkline's colour of `x` under the spec's colour mode. */
-function coloursOf(i: LayerInput, spec: StatSpec, x: StatTile, spark: SeriesFrame | null) {
-  const series = ownColour(i, spec, spark);
+function coloursOf(i: LayerInput, spec: StatSpec, x: StatTile, single: boolean) {
+  const series = ownColour(i, spec, x, single);
   if ((spec.colourMode ?? 'value') !== 'value' || x.state === null || i.plain === true) {
     // On a state's ground the trend is drawn in that state's lighter text colour, not a second hue.
     const onState = spec.colourMode === 'background' && i.plain !== true ? x.state : null;
@@ -239,14 +240,14 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
     i.cssH >= SPARK_MIN_H &&
     finiteInWindow(spark, i.window) >= 1;
   const mode = statTextMode(spec.textMode, 1);
-  const ground = washOf(i, spec, x, ownColour(i, spec, spark));
+  const ground = washOf(i, spec, x, ownColour(i, spec, x, true));
   if (ground !== null) {
     const all = { x: 0, y: 0, width: i.cssW, height: i.cssH };
     wash(ctx, all, ground.colour, ground.strength);
   }
   // A refresh counts the number on screen to the new one (`statMotion.ts`).
   const drawn = i.stat?.value ?? x.value;
-  const c = coloursOf(i, spec, x, spark);
+  const c = coloursOf(i, spec, x, true);
   // The value top left, 8 px down, 36 % of the tile's height; the DOM subline sits under it;
   // the sparkline spans the tile under the head. Tabular figures: a counting number keeps its width.
   const main = mode === 'name' ? x.name : statValueText(spec, x.key, drawn);
@@ -254,10 +255,13 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
   const glyph = isNonOk(x.state) && x.state !== null ? StateColours[x.state].glyph : null;
   // As tall as the tile allows, and never wider: a long value steps down to fit.
   let px = statValuePx(i.cssH);
+  // A counting number keeps each digit in its own cell; at rest the figures space naturally.
+  const counting = drawn !== x.value;
+  const figuresW = (s: string): number =>
+    counting ? tabularWidth(ctx, s) : ctx.measureText(s).width;
   const across = (at: number): number => {
     ctx.font = valueFont(at);
-    const w =
-      tabularWidth(ctx, split.figures) + (glyph === null ? 0 : ctx.measureText(`${glyph} `).width);
+    const w = figuresW(split.figures) + (glyph === null ? 0 : ctx.measureText(`${glyph} `).width);
     if (split.unit === '') return w;
     ctx.font = unitFont(at);
     return w + ctx.measureText(` ${split.unit}`).width;
@@ -282,23 +286,37 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
   ctx.fillStyle = figuresFill(i, c.text, c.line, valueY, px);
   if (mode === 'name')
     ctx.fillText(fitText(ctx, main, i.cssW - at - space['3']) ?? main, at, valueY);
-  else fillTabular(ctx, split.figures, at, valueY);
-  // Right of the value: the name (value and name) over the delta, in `text-muted`.
-  let end = at + (mode === 'name' ? ctx.measureText(main).width : tabularWidth(ctx, split.figures));
+  else if (counting) fillTabular(ctx, split.figures, at, valueY);
+  else ctx.fillText(split.figures, at, valueY);
+  let end = at + (mode === 'name' ? ctx.measureText(main).width : figuresW(split.figures));
   if (split.unit !== '') {
     // The unit is quieter and smaller, on the figures' baseline.
     ctx.font = unitFont(px);
     ctx.fillStyle = withAlpha(c.text, 0.72);
-    ctx.fillText(` ${split.unit}`, end, valueY + px * 0.36 * (1 - UNIT_SHARE));
+    ctx.fillText(` ${split.unit}`, end, valueY + px * 0.32 * (1 - UNIT_SHARE));
     end += ctx.measureText(` ${split.unit}`).width;
   }
   end += space['3'];
   const room = i.cssW - end - space['3'];
   const d = x.baseline === null ? null : statDelta(x.value, x.baseline, baselineOf(data)).text;
   const name = mode === 'valueAndName' && x.name !== '' ? x.name : null;
-  if (room > 0 && (name !== null || d !== null)) {
-    const both = name !== null && d !== null;
-    if (name !== null) fillSmall(ctx, i, name, end, both ? valueY - LINE_H / 2 : valueY, room);
+  // The name on a line of its own, so it is read whole: at the tile's foot, or over a sparkline at
+  // the right of the subline's row. A tile too short for that keeps it beside the value.
+  const footY = i.cssH - space['3'] - LINE_H / 2;
+  const rowY = statHead(i.cssH) - space['1'] - space['5'] / 2;
+  const below = !sparkOn && footY - LINE_H / 2 >= statHead(i.cssH);
+  const line = i.cssW - 2 * space['3'];
+  if (name !== null && below) fillSmall(ctx, i, name, space['3'], footY, line);
+  else if (name !== null && sparkOn) {
+    ctx.font = BAR_FONT;
+    const most = line * 0.62;
+    const w = Math.min(most, ctx.measureText(name).width);
+    fillSmall(ctx, i, name, i.cssW - space['3'] - w, rowY, most);
+  }
+  const beside = name !== null && !below && !sparkOn ? name : null;
+  if (room > 0 && (beside !== null || d !== null)) {
+    const both = beside !== null && d !== null;
+    if (beside !== null) fillSmall(ctx, i, beside, end, both ? valueY - LINE_H / 2 : valueY, room);
     if (d !== null) fillSmall(ctx, i, d, end, both ? valueY + LINE_H / 2 : valueY, room);
   }
   const range = sparkOn
@@ -360,7 +378,7 @@ function drawTile(
   ctx.save();
   roundRect(ctx, r, radius.xs);
   ctx.clip();
-  const ground = washOf(i, spec, x, ownColour(i, spec, sparkSeries(x)));
+  const ground = washOf(i, spec, x, ownColour(i, spec, x, false));
   if (ground !== null) wash(ctx, r, ground.colour, ground.strength);
   const mode = statTextMode(spec.textMode, n);
   const room = r.width - 2 * PAD;
@@ -397,7 +415,7 @@ function drawTile(
       ctx.font = valueFont(px);
     }
   }
-  const c = coloursOf(i, spec, x, spark);
+  const c = coloursOf(i, spec, x, false);
   if (free >= MIN_VALUE_PX) {
     ctx.font = valueFont(px);
     ctx.textAlign = 'left';
