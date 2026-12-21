@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.20-rc · 2026-12-17 |
+| **Version** | 1.21-rc · 2026-12-21 |
 | **Milestone** | M-UI1 (headers, CSP, sanitiser) → M-UI4 (secrets, egress guard, action framework v1, AI guardrails) → M-UI6 (sessions with authentication (D12), sandboxed WASM modules, compliance) |
 | **Related ADRs** | [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md), [ADR-0042](../adr/0042-app-worker-policy.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001 and ADR-0002), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T18-security.md (not tracked) |
@@ -496,8 +496,7 @@ decrypt.
   wraps new DEKs; `kek.extra_key_refs` (at most 4) only unwrap, so a replica never wraps with a key
   being retired. Unwrapped DEKs are cached ≤ 1 h, 4096 entries, LRU, zeroed on eviction. A DEK
   older than 90 days is retired by the next write. Without a KEK the store is disabled: a set
-  answers 503 `secret_store_unconfigured`. KMS providers, external references and KEK re-wrap
-  come later (#603).
+  answers 503 `secret_store_unconfigured`. KMS providers and external references come later.
 - **Organisation-owned VAPID key (#662).** The push integration's VAPID key pair is a secret owned
   by the organisation's row (`{orgs, <org>, alerting.push.vapid}`): the hex of a P-256 scalar,
   sealed under the organisation's DEK with the AAD of that owner, so no other organisation's
@@ -526,7 +525,18 @@ echoed `SecretStatus` changes nothing; writes append `secret.set`, `secret.repla
 
 - **Rotation:**
   - DEK rotation re-encrypts lazily on write, with a background re-wrap job.
-  - KEK rotation re-wraps DEKs only.
+  - KEK rotation re-wraps DEKs only. *(#603, as built.)* It has five phases, each gated on the one
+    before: (1) every replica has the new KEK as an extra; (2) every replica has it as the primary and
+    the old one as an extra, so none can wrap with the old one; (3) `secrets rewrap` re-wraps every
+    DEK, retired ones included, one organisation-bound transaction each, and ends with a census of 0
+    under other KEKs; (4) `secrets check --retired-kek` counts 0 twice, a grace period of at least the
+    longest transaction apart; (5) the old KEK is removed. Every secret MUST stay readable by the
+    replicas of both neighbouring phases. A DEK that cannot be opened MUST be left unchanged and
+    reported. Enumeration runs as `pulsus_maint` ([T11](T11-postgres-schema.md) §4.7) and every write
+    as `pulsus_app` under RLS, audited (`secret.kek_rewrap`).
+  - A write MUST NOT seal under a cached DEK whose KEK the process does not have, and MUST NOT retire
+    it. After a KEK loss, `secrets recover --lost-kek` retires those active DEKs explicitly
+    (`secret.dek_retire`) and deletes nothing.
   - The service's own secrets (session pepper, token pepper, CSRF key, image proxy HMAC key) rotate with a two-key overlap window.
 
 #### T18-030 — Secrets never reach logs
@@ -894,6 +904,7 @@ See §4. The data-scope design is in T10 (draft); tenant isolation in Postgres i
 | 1.18-rc | 2026-12-09 | #641: permission `retention.write` (Admin) for the retention class routes, for #391 to provide |
 | 1.19-rc | 2026-12-14 | #662: §4.8 the organisation-owned VAPID key of the push integration |
 | 1.20-rc | 2026-12-17 | #602 ([ADR-0085](../adr/0085-credential-requests-in-webhook-delivery.md), Proposed): T18-021 one-shot client-certificate transports and `Request.Keep`; T18-030 the `oauth2_token` class and its reasons, in-memory access tokens (HMAC-keyed, ≤ 1,024, redacted), the client secret's binding to its token URL and CAs |
+| 1.21-rc | 2026-12-21 | #603: T18-019 a write uses an active DEK only if the process has its KEK; T18-020 the KEK rotation as built (five gated phases, `secrets rewrap`, `check` and `recover`) |
 
 **Changes versus the draft:**
 1. **Execution identity (ALR-080, SCN-021).** The draft said actions execute with the action's
