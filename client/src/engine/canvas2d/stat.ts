@@ -10,9 +10,9 @@
  *
  * **A grid** (`statGrid`): each tile on a `surface-2` card of `radius-xs`, its name (always shown
  * in a grid, T22-004), its value fitted to the tile, the delta (T22-012) and, with room, its
- * sparkline (always in its series colour). Colour (`colourMode`): `value` a non-OK value in its
+ * sparkline (in its series colour, a total's in a colour of its panel's title). Colour (`colourMode`): `value` a non-OK value in its
  * state's text colour (an OK value stays in the text colour, so problems stand out, T22-023),
- * `background` the card in the state colour at 20 % alpha, `none` neither. Every non-OK
+ * `background` a wash of the state colour rising from the foot, `none` neither. Every non-OK
  * tile draws its glyph before the value (VIZ-067, T22-023), and colours come only from
  * `StateColours` (T02-004). A selection dims the tiles it does not hold (T25-006) and rings the
  * ones it does.
@@ -23,6 +23,7 @@ import { formatField, formatOf } from '../../vis/fieldFormat';
 import { StateColours } from '../../theme/stateColours';
 import { statDelta } from '../../vis/statDelta';
 import type { PlotRect, StatSpec, ValueRange } from '../api';
+import { lighten } from './barFill';
 import type { Ctx2D } from './ctx';
 import type { LayerInput, LayerModel } from './draw';
 import { BAR_FONT, layoutPlot, SPARK_MIN_H, STAT_FONT, STAT_HEAD } from './layout';
@@ -34,8 +35,12 @@ import { frameSummary } from './summary';
 import { fillTabular, tabularWidth } from './tabular';
 import { fitText } from './text';
 
-/** A tile's card fill under `background` (T22 §4.2): the state colour at 20 % alpha. */
-export const BACKGROUND_ALPHA = 0.2;
+/**
+ * A tile's wash at its foot, by what it says (T22 §4.2): under `background` a problem burns
+ * stronger than an OK, so problems still stand out (T22-023); a plain tile glows faintly in its own
+ * colour. The wash is clear at the head, where the text is.
+ */
+export const WASH = { problem: 0.62, ok: 0.4, plain: 0.16 } as const;
 /** The tile's inner padding. */
 const PAD = space['2'];
 /** The smallest value font in a grid tile. */
@@ -103,11 +108,63 @@ function roundRect(ctx: Ctx2D, r: PlotRect, rad: number): void {
   ctx.closePath();
 }
 
+/** A tile's lit ground: `colour` rising from clear at the head to `strength` at the foot. */
+function wash(ctx: Ctx2D, r: PlotRect, colour: string, strength: number): void {
+  const g = ctx.createLinearGradient(r.x, r.y, r.x + r.width * 0.25, r.y + r.height);
+  g.addColorStop(0, withAlpha(colour, strength * 0.12));
+  g.addColorStop(0.45, withAlpha(colour, strength * 0.42));
+  g.addColorStop(1, withAlpha(colour, strength));
+  ctx.fillStyle = g;
+  ctx.fillRect(r.x, r.y, r.width, r.height);
+  const x = r.x + r.width;
+  const y = r.y + r.height;
+  const reach = Math.max(r.width, r.height) * 0.8;
+  const glow = ctx.createRadialGradient(x, y, 0, x, y, reach);
+  glow.addColorStop(0, withAlpha(lighten(colour, 0.2), strength * 0.55));
+  glow.addColorStop(1, withAlpha(colour, 0));
+  ctx.fillStyle = glow;
+  ctx.fillRect(r.x, r.y, r.width, r.height);
+}
+
+/** The wash of `x`: its state's under `background`, else its own colour's; null when plain. */
+function washOf(
+  i: LayerInput,
+  spec: StatSpec,
+  x: StatTile,
+  own: string,
+): { colour: string; strength: number } | null {
+  if (i.plain === true) return null;
+  if ((spec.colourMode ?? 'value') === 'background' && x.state !== null) {
+    const strength = isNonOk(x.state) ? WASH.problem : WASH.ok;
+    return { colour: i.colours.state[x.state], strength };
+  }
+  return own === '' ? null : { colour: own, strength: WASH.plain };
+}
+
+/**
+ * A series' own colour. A total has no labels, so its key says nothing and every total would share
+ * one colour: it takes a colour of its panel's title instead, the same on every load.
+ */
+function ownColour(i: LayerInput, spec: StatSpec, spark: SeriesFrame | null): string {
+  if (spark === null) return '';
+  const n = i.colours.series.length;
+  if (Object.keys(spark.labels).length > 0 || spec.title === '' || n === 0)
+    return i.colours.series[seriesColourIndex(spark)] ?? '';
+  let h = 0;
+  for (const c of spec.title) h = (Math.imul(h, 31) + (c.codePointAt(0) ?? 0)) >>> 0;
+  return i.colours.series[h % n] ?? '';
+}
+
 /** The value's text colour and the sparkline's colour of `x` under the spec's colour mode. */
 function coloursOf(i: LayerInput, spec: StatSpec, x: StatTile, spark: SeriesFrame | null) {
-  const series = spark === null ? '' : (i.colours.series[seriesColourIndex(spark)] ?? '');
+  const series = ownColour(i, spec, spark);
   if ((spec.colourMode ?? 'value') !== 'value' || x.state === null || i.plain === true) {
-    return { text: i.colours.text, line: series };
+    // On a state's ground the trend is drawn in that state's lighter text colour, not a second hue.
+    const onState = spec.colourMode === 'background' && i.plain !== true ? x.state : null;
+    return {
+      text: i.colours.text,
+      line: onState === null ? series : lighten(i.colours.stateText[onState], 0.15),
+    };
   }
   // Problems stand out (T22-023): only watch, degraded and failing values are coloured; the
   // sparkline keeps its series colour (ADR-0022), so a state colour marks only the value.
@@ -142,9 +199,10 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
     i.cssH >= SPARK_MIN_H &&
     finiteInWindow(spark, i.window) >= 1;
   const mode = statTextMode(spec.textMode, 1);
-  if ((spec.colourMode ?? 'value') === 'background' && x.state !== null && i.plain !== true) {
-    ctx.fillStyle = withAlpha(i.colours.state[x.state], BACKGROUND_ALPHA);
-    ctx.fillRect(0, 0, i.cssW, i.cssH);
+  const ground = washOf(i, spec, x, ownColour(i, spec, spark));
+  if (ground !== null) {
+    const all = { x: 0, y: 0, width: i.cssW, height: i.cssH };
+    wash(ctx, all, ground.colour, ground.strength);
   }
   // A refresh counts the number on screen to the new one (`statMotion.ts`).
   const drawn = i.stat?.value ?? x.value;
@@ -189,6 +247,7 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
         { x: 0, y: STAT_HEAD, width: i.cssW, height: i.cssH - STAT_HEAD },
         c.line,
         i.stat?.spark ?? spec.tileRange?.[x.key] ?? spec.valueRange ?? null,
+        i.plain !== true,
       )
     : null;
   // T25-006: the tile's own key selected → a 2 px focus ring inside the tile.
@@ -233,16 +292,14 @@ function drawTile(
   if (r.width < 2 * PAD || r.height < 2 * PAD) return;
   ctx.save();
   if (dim) ctx.globalAlpha = i.colours.dimmed;
-  const bg =
-    (spec.colourMode ?? 'value') === 'background' && x.state !== null && i.plain !== true
-      ? withAlpha(i.colours.state[x.state], BACKGROUND_ALPHA)
-      : i.colours.chip;
   roundRect(ctx, r, radius.xs);
-  ctx.fillStyle = bg;
+  ctx.fillStyle = i.colours.chip;
   ctx.fill();
   ctx.save();
   roundRect(ctx, r, radius.xs);
   ctx.clip();
+  const ground = washOf(i, spec, x, ownColour(i, spec, sparkSeries(x)));
+  if (ground !== null) wash(ctx, r, ground.colour, ground.strength);
   const mode = statTextMode(spec.textMode, n);
   const room = r.width - 2 * PAD;
   let y = r.y + PAD;
@@ -308,6 +365,7 @@ function drawTile(
       { x: r.x, y: r.y + r.height - sparkH, width: r.width, height: sparkH },
       c.line,
       spec.tileRange?.[x.key] ?? spec.valueRange ?? null,
+      i.plain !== true,
     );
   }
   ctx.restore();

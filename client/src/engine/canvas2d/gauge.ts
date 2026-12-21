@@ -5,8 +5,8 @@
  *
  * **Gauge.** A 240° arc open at the bottom with round ends: the track in a neutral (the text
  * colour at 9 %), the value arc from min to the value in its state colour (the series colour
- * without thresholds) with the bars' value-axis ramp and light across it, and when non-OK a halo
- * and a faint wash inside the arc in its state colour, stronger with severity (VL-004); with
+ * without thresholds), a lit tube that brightens to its tip, with a halo and a faint wash inside the
+ * arc in the same colour: calm when OK, stronger with severity (VL-004); with
  * `bands` a continuous 4 px ring outside (each threshold band in its state colour at 35 %, the
  * value's band at 100 %, OK bands neutral); on a large arc, ticks inside the track. The value's
  * figures sit at the bowl's optical centre with the unit at half their size and the glyph when
@@ -65,10 +65,12 @@ const VALUE_MAX_PX = font.size.display * 2;
 const GLYPH_SHARE = 0.62;
 /** The track: the text colour at 9 %, so it reads on the panel and on a card alike. */
 const TRACK_ALPHA = 0.09;
-/** A non-OK band on the track: its state colour at 35 % (T22-032). */
-const BAND_ALPHA = 0.35;
+/** A non-OK band on the track: its state colour at 50 % (T22-032). */
+const BAND_ALPHA = 0.5;
 /** The value arc's alpha at min (the bars' base, T22-001). */
-const BASE_ALPHA = 0.75;
+const BASE_ALPHA = 0.55;
+/** The glow of a value that is OK or has no state, a share of a watch's halo: light, not alarm. */
+const CALM_HALO = 0.7;
 /** Arcs thinner than this get no sheen across. */
 const SHEEN_MIN_ACROSS = 8;
 /**
@@ -279,9 +281,8 @@ function card(i: LayerInput, r: PlotRect): void {
 /**
  * The value arc (T22-032, T22-001): its colour from min to the value with round ends; then, unless
  * plain, its value-axis ramp (the tile's ground over the arc, `1 − BASE_ALPHA` at min to clear at
- * the value, so the colour runs from 70 % to full) and the sheen across the ring (the bars'
- * light: lit outer rim, shaded inner edge). A non-OK value carries a halo in its state colour,
- * stronger with the state's severity (VL-004: it encodes health with the glyph).
+ * the value, then a lit tip) and the tube's light across the ring. Every value glows in its
+ * colour; a non-OK one stronger, with its state's severity (VL-004: it encodes health with the glyph).
  */
 function valueArc(
   i: LayerInput,
@@ -294,32 +295,56 @@ function valueArc(
   const { ctx } = i;
   const plain = i.plain === true;
   ctx.save();
-  if (nonOk(state) && !plain) {
-    ctx.shadowColor = withAlpha(i.colours.state[state], haloAlpha(i, state));
+  if (!plain) {
+    ctx.shadowColor = withAlpha(
+      nonOk(state) ? i.colours.state[state] : colour,
+      nonOk(state) ? haloAlpha(i, state) : haloAlpha(i, 'watch') * CALM_HALO,
+    );
     ctx.shadowBlur = Math.min(HALO_MAX, Math.max(HALO_MIN, 1.5 * g.stroke));
   }
   strokeArc(ctx, g, g.radius, GAUGE_START, at, colour, g.stroke);
   ctx.restore();
   if (plain) return;
-  const turn = 2 * Math.PI;
-  const k = (at - GAUGE_START) / turn;
+  const k = (at - GAUGE_START) / (2 * Math.PI);
   if (k > 0.01) {
     const ramp = ctx.createConicGradient(GAUGE_START, g.cx, g.cy);
+    const tip = lighten(colour, 0.35);
     ramp.addColorStop(0, withAlpha(ground, 1 - BASE_ALPHA));
-    ramp.addColorStop(Math.min(1, k), withAlpha(ground, 0));
+    ramp.addColorStop(Math.min(1, k * 0.6), withAlpha(ground, 0));
+    ramp.addColorStop(Math.min(1, k * 0.61), withAlpha(tip, 0));
+    ramp.addColorStop(Math.min(1, k), withAlpha(tip, 0.6));
+    ramp.addColorStop(Math.min(1, k + 0.05), withAlpha(tip, 0.6));
     ramp.addColorStop(1, withAlpha(ground, 1 - BASE_ALPHA));
     strokeArc(ctx, g, g.radius, GAUGE_START, at, ramp, g.stroke);
   }
   if (g.stroke >= SHEEN_MIN_ACROSS) {
+    // The arc is a tube (T22-001, as a donut's ring): its crown lit, both edges turning away.
     const r0 = g.radius - g.stroke / 2;
     const r1 = g.radius + g.stroke / 2;
-    const sheen = ctx.createRadialGradient(g.cx, g.cy, r0, g.cx, g.cy, r1);
-    sheen.addColorStop(0, withAlpha(darken(colour, 0.45), 0.14));
-    sheen.addColorStop(0.45, withAlpha(colour, 0));
-    sheen.addColorStop(0.8, withAlpha(lighten(colour, 0.55), 0.14));
-    sheen.addColorStop(1, withAlpha(lighten(colour, 0.55), 0.3));
-    strokeArc(ctx, g, g.radius, GAUGE_START, at, sheen, g.stroke);
+    const deep = darken(colour, 0.7);
+    const crown = lighten(colour, 0.6);
+    const tube = ctx.createRadialGradient(g.cx, g.cy, r0, g.cx, g.cy, r1);
+    tube.addColorStop(0, withAlpha(deep, 0.55));
+    tube.addColorStop(0.28, withAlpha(deep, 0.08));
+    tube.addColorStop(0.58, withAlpha(crown, 0.34));
+    tube.addColorStop(0.8, withAlpha(deep, 0.04));
+    tube.addColorStop(1, withAlpha(deep, 0.5));
+    strokeArc(ctx, g, g.radius, GAUGE_START, at, tube, g.stroke);
   }
+}
+
+/** The empty track as a groove: shaded along its outer edge, lit along its inner one. */
+function groove(i: LayerInput, g: ArcGeometry, end: number): void {
+  if (g.stroke < SHEEN_MIN_ACROSS) return;
+  const r0 = g.radius - g.stroke / 2;
+  const r1 = g.radius + g.stroke / 2;
+  const s = i.ctx.createRadialGradient(g.cx, g.cy, r0, g.cx, g.cy, r1);
+  const black = darken(i.colours.background, 1);
+  s.addColorStop(0, withAlpha(i.colours.text, 0.1));
+  s.addColorStop(0.3, withAlpha(black, 0));
+  s.addColorStop(0.7, withAlpha(black, 0.08));
+  s.addColorStop(1, withAlpha(black, 0.38));
+  strokeArc(i.ctx, g, g.radius, GAUGE_START, end, s, g.stroke);
 }
 
 /**
@@ -393,15 +418,17 @@ function haloAlpha(i: LayerInput, state: NonOk): number {
 }
 
 /**
- * The wash inside a non-OK arc (VL-004, with the halo): its state colour from a fifth of the
+ * The wash inside the arc (VL-004, with the halo): its colour from a fifth of the
  * halo's alpha at the centre to clear at the track, so the whole dial takes the state's light.
  */
-function wash(i: LayerInput, g: ArcGeometry, state: NonOk): void {
+function wash(i: LayerInput, g: ArcGeometry, x: StatTile, own: string): void {
   const { ctx } = i;
   const ri = g.radius - g.stroke / 2;
   const w = ctx.createRadialGradient(g.cx, g.cy, 0, g.cx, g.cy, ri);
-  w.addColorStop(0, withAlpha(i.colours.state[state], haloAlpha(i, state) * WASH_SHARE));
-  w.addColorStop(1, withAlpha(i.colours.state[state], 0));
+  const colour = nonOk(x.state) ? i.colours.state[x.state] : own;
+  const alpha = nonOk(x.state) ? haloAlpha(i, x.state) : haloAlpha(i, 'watch') * CALM_HALO;
+  w.addColorStop(0, withAlpha(colour, alpha * WASH_SHARE));
+  w.addColorStop(1, withAlpha(colour, 0));
   ctx.beginPath();
   ctx.arc(g.cx, g.cy, ri, 0, 2 * Math.PI);
   ctx.fillStyle = w;
@@ -486,10 +513,11 @@ function gaugeTile(i: LayerInput, spec: GaugeSpec, x: StatTile, r: PlotRect, gri
     g.stroke,
   );
   if (ring) trackBands(i, spec, g);
+  if (i.plain !== true) groove(i, g, end);
   ticks(i, spec, g);
   const at = valueAngle(g, spec.scale, x.value);
   if (Number.isFinite(x.value) && at > GAUGE_START) {
-    if (nonOk(x.state) && i.plain !== true) wash(i, g, x.state);
+    if (i.plain !== true) wash(i, g, x, markColour(i, x));
     valueArc(i, g, at, markColour(i, x), ground, x.state);
   }
   if (d !== null && x.baseline !== null && Number.isFinite(x.baseline))

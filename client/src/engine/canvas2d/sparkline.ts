@@ -14,8 +14,12 @@
 import type { SeriesFrame } from '../../data/frames';
 import { opacity, size } from '../../styles/tokens';
 import type { PlotRect, TimeWindow, ValueRange } from '../api';
+import { lighten } from './barFill';
 import type { Ctx2D } from './ctx';
 import { withAlpha } from './palette';
+
+/** A rich sparkline's area at its top. */
+const RICH_AREA = 0.42;
 
 /** The finite values of `s` at times inside the window. */
 export function finiteInWindow(s: SeriesFrame, w: TimeWindow): number {
@@ -41,7 +45,8 @@ export function sparkRange(s: SeriesFrame, w: TimeWindow): ValueRange | null {
 
 /**
  * Draws the sparkline of `s` in `r` through window `w` and returns the value range it used (`range`
- * when given), or null when it drew nothing.
+ * when given), or null when it drew nothing. `rich` (a stat's, T22 §4.2): a heavier line that
+ * brightens towards now, over a deeper area, with a lit dot on the newest point in the window.
  */
 export function drawSparkline(
   ctx: Ctx2D,
@@ -50,6 +55,7 @@ export function drawSparkline(
   r: PlotRect,
   colour: string,
   range: ValueRange | null = null,
+  rich = false,
 ): ValueRange | null {
   const pts: [number, number][] = [];
   /** The nearest finite sample before the window and after it. */
@@ -99,7 +105,8 @@ export function drawSparkline(
   ctx.clip();
   const floor = r.y + r.height;
   const fade = ctx.createLinearGradient(0, r.y, 0, floor);
-  fade.addColorStop(0, withAlpha(colour, opacity.area));
+  fade.addColorStop(0, withAlpha(colour, rich ? RICH_AREA : opacity.area));
+  if (rich) fade.addColorStop(0.55, withAlpha(colour, RICH_AREA * 0.4));
   fade.addColorStop(1, withAlpha(colour, 0));
   path();
   ctx.lineTo(x(last[0]), floor);
@@ -107,11 +114,42 @@ export function drawSparkline(
   ctx.closePath();
   ctx.fillStyle = fade;
   ctx.fill();
-  ctx.strokeStyle = colour;
-  ctx.lineWidth = size['chart-line'];
   ctx.lineJoin = 'round';
+  if (rich) {
+    // A faint wide pass under the line lifts it off the area.
+    ctx.strokeStyle = withAlpha(colour, 0.22);
+    ctx.lineWidth = size['chart-line'] * 4;
+    path();
+    ctx.stroke();
+    const run = ctx.createLinearGradient(r.x, 0, r.x + r.width, 0);
+    run.addColorStop(0, withAlpha(colour, 0.6));
+    run.addColorStop(0.6, colour);
+    run.addColorStop(1, lighten(colour, 0.3));
+    ctx.strokeStyle = run;
+    ctx.lineWidth = size['chart-line'] * 1.4;
+  } else {
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = size['chart-line'];
+  }
   path();
   ctx.stroke();
+  const now = pts[pts.length - 1];
+  if (rich && now !== undefined) {
+    const dot = size['chart-line'] * 1.8;
+    const cx = Math.min(x(now[0]), r.x + r.width - dot * 2.2);
+    const cy = y(now[1]);
+    const halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, dot * 4);
+    halo.addColorStop(0, withAlpha(colour, 0.55));
+    halo.addColorStop(1, withAlpha(colour, 0));
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(cx, cy, dot * 4, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.fillStyle = lighten(colour, 0.45);
+    ctx.beginPath();
+    ctx.arc(cx, cy, dot, 0, 2 * Math.PI);
+    ctx.fill();
+  }
   ctx.restore();
   return own;
 }
