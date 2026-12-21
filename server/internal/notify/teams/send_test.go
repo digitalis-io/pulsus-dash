@@ -45,8 +45,8 @@ func TestTeamsSend(t *testing.T) {
 	org, _ := core.NewOrgID()
 	eg := egress.New(egress.Policy{Mode: egress.ModeOpen, AllowHTTP: true,
 		Exceptions: map[core.OrgID][]netip.Prefix{org: {netip.MustParsePrefix("127.0.0.0/8")}}}, egress.Options{})
-	const secret = "SENTINEL-sig-9b7Q"
-	u := srv.URL + "/workflows/1/invoke?api-version=1&sig=" + secret
+	const marker = "SENTINEL-sig-9b7Q"
+	u := srv.URL + "/workflows/1/invoke?api-version=1&sig=" + marker
 	var key [32]byte
 	key[0] = 7
 	dc := &notify.DeliveryCtx{Org: org, IdemKey: key, Attempt: 1, Timeout: 5 * time.Second,
@@ -58,7 +58,7 @@ func TestTeamsSend(t *testing.T) {
 		t.Fatalf("Send: %+v, %v; want 202", rc, err)
 	}
 	mu.Lock()
-	if got.Method != http.MethodPost || got.URL.Query().Get("sig") != secret || string(gotBody) != string(dc.Body) {
+	if got.Method != http.MethodPost || got.URL.Query().Get("sig") != marker || string(gotBody) != string(dc.Body) {
 		t.Errorf("request %s, body %s", got.Method, gotBody)
 	}
 	if got.Header.Get("Content-Type") != "application/json" || got.Header.Get("User-Agent") != "pulsus-dash/1.2.3" ||
