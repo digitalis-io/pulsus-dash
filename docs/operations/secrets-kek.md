@@ -4,9 +4,9 @@ Contact point secrets are encrypted at rest with per-organisation data keys (DEK
 are stored in Postgres wrapped by one key-encryption key (KEK) that never enters the database
 ([secret store](../server/secrets.md), [T18-019](../../designs/technical/T18-security.md#48-secrets-handling),
 [T19-010](../../designs/technical/T19-deployment.md)). This page covers creating, mounting,
-configuring and backing up the KEK. This release supports a local key file only (`provider:
-file`); KMS providers and the KEK rotation tooling come later
-([#603](https://github.com/digitalis-io/pulsus-dash/issues/603)).
+configuring, backing up and [rotating](#rotating-the-kek) the KEK, and what to do when it is
+[lost](#losing-the-kek). This release supports a local key file only (`provider: file`); KMS
+providers come later.
 
 **A KEK is required while alerting delivery is enabled** (`alerting.delivery.enabled`, the
 default; #617, T16-040). Every notification needs the secret store: the webhook URL is always a
@@ -57,9 +57,12 @@ kek:
 **Primary and extra keys.** `key_ref` is the primary: it wraps every new DEK and unwraps. The
 extra keys only unwrap DEKs that an earlier primary wrapped. A replica never wraps with an extra
 key, so switching the primary on one replica cannot leave DEKs wrapped by a key that other
-replicas are about to drop. Re-wrapping the existing DEKs under a new primary, and the procedure
-for retiring an old KEK safely, are [#603](https://github.com/digitalis-io/pulsus-dash/issues/603);
-until then, keep every key that ever was a primary in `extra_key_refs`.
+replicas are about to drop. Keep every key that ever was a primary in `extra_key_refs` until
+[a rotation](#rotating-the-kek) has proved that nothing uses it.
+
+`postgres.maint_url_ref` (`PULSUS_DASH_POSTGRES_MAINT_URL_REF`) is a secret reference to the
+connection URL of the `pulsus_maint` role. Only `secrets rewrap`, `secrets check` and `secrets
+recover` read it: do not give it to `serve`.
 
 Every key must decode to exactly 32 bytes (`config: kek.key_ref: must be 32 bytes,
 base64-encoded`), and no two references may hold the same key
@@ -94,30 +97,118 @@ wrapped DEKs, and the KEK alone holds nothing. Someone with both can read every 
 with only one can read none. Keep the KEK in your secret manager or an offline vault with its own
 access control and audit.
 
+## Rotating the KEK
+
+A rotation replaces the KEK A with a new KEK B. It re-wraps the data keys only: no secret is
+re-encrypted, nobody re-enters anything, and `serve` keeps running. Every secret stays readable on
+every replica in every phase, as long as **no phase starts before the previous one is complete**.
+
+### Before you start
+
+- [Generate](#generating-the-key) B, [back it up](#backing-up-the-kek), and mount it on every
+  replica beside A.
+- Know both ids. `serve` logs them (`kek primary=file#… extra=[file#…]`), and `secrets check` lists
+  the ids in use.
+- Prepare one place to run the commands (a one-off pod or a host) that has both key files, a URL for
+  `pulsus_app` (`postgres.app_url_ref`) and a URL for `pulsus_maint` (`postgres.maint_url_ref`) of
+  the same database. `pulsus_maint` needs a password or another login method, and must have
+  `BYPASSRLS` as `roles.sql` gives it: without it the commands refuse to run, because row-level
+  security would hide the data keys from the count.
+
+```yaml
+postgres:
+  app_url_ref: env:PG_APP_URL       # pulsus_app
+  maint_url_ref: env:PG_MAINT_URL   # pulsus_maint
+kek:                                # the configuration of phase 2
+  provider: file
+  key_ref: file:/var/run/secrets/kek/key-b
+  extra_key_refs: ["file:/var/run/secrets/kek/key-a"]
+```
+
+### The five phases
+
+| Phase | Do | Complete when | Back out |
+|---|---|---|---|
+| 1. Distribute B | On every replica: `key_ref: A`, `extra_key_refs: [B]`; roll | **every** running replica logged `kek primary=<A> extra=[<B>]`, and every replica with the old configuration has exited | remove B from `extra_key_refs`; nothing uses it yet |
+| 2. Switch the primary | On every replica: `key_ref: B`, `extra_key_refs: [A]`; roll | every running replica logged `kek primary=<B> extra=[<A>]`, and every replica of phase 1 has exited: from then on no process can wrap with A | roll back to the configuration of phase 1. New data keys may already be wrapped by B, so keep B as an extra |
+| 3. Re-wrap | `pulsus-dash secrets rewrap --config rotate.yaml` | it exits 0 with `rewrapped N data keys; 0 remain` | nothing needs undoing: replicas of phases 1 and 2 read both keys. To return to A, see below |
+| 4. Prove A is unused | `pulsus-dash secrets check --config rotate.yaml --retired-kek <A>` | it exits 0 with `<A> may be removed from kek.extra_key_refs` | as phase 3 |
+| 5. Remove A | On every replica: `key_ref: B`, no extras; roll | every running replica logged `kek primary=<B> extra=[]` | add A to `extra_key_refs` again |
+
+Phase 4 counts twice, `--grace` apart (default `5m`, from `1s` to `1h`). A data key that a replica of
+phase 1 made in a transaction that was still open at the first count shows up in the second. Set
+`--grace` to at least the longest transaction the application may have. If either count is not 0,
+run phase 3 again, then phase 4.
+
+**Going back to A** after phase 3 is a rotation in the other direction: with both keys on every
+replica, make A the primary and B the extra (phase 2 with the names exchanged), and run phases 3
+to 5 for B.
+
+**Interrupted runs.** `secrets rewrap` commits one organisation at a time. If it stops (Ctrl-C, a
+lost connection), the data keys it finished are wrapped by B, the others by A, and both are readable
+on every replica of phases 1 and 2. Run it again: it does the rest. Two runs at once are harmless.
+A run waits up to a minute for an organisation whose secrets are being written.
+
+**After phase 5 keep A in the vault.** Database backups taken before phase 3 hold data keys wrapped
+by A: restoring one needs A as an extra key, followed by phases 3 and 4 again. Destroy A when the
+last such backup has expired.
+
+If A leaked, a rotation stops its use from now on, but a copy of the database taken earlier still
+opens with it. Replace the secrets themselves at their receivers too.
+
+### The commands
+
+All take `--config PATH`, write results to stdout and problems to stderr, and exit 2 on a
+configuration error, which includes `config: postgres.maint_url_ref must connect as pulsus_maint`.
+They refuse a database whose schema `serve` would refuse.
+
+| Command | Exit 0 | Exit 1 |
+|---|---|---|
+| `secrets rewrap` | `rewrapped N data keys; 0 remain`: every data key, retired ones included, is wrapped by `kek.key_ref` | data keys remain; one line for each KEK id on stderr (below), or a runtime error |
+| `secrets check` | the data keys per KEK id, one `<id> <count>` line each | a runtime error |
+| `secrets check --retired-kek <id> [--grace 5m]` | also `<id> may be removed from kek.extra_key_refs`: both counts were 0 | `N data keys still wrapped by <id> (check 1/2)`, or `(check 2/2)` |
+| `secrets recover --lost-kek <id>` | `retired N data keys` ([losing the KEK](#losing-the-kek)) | a runtime error |
+
+`secrets check --retired-kek` refuses the primary's id (exit 2), and warns when the id is not among
+the configured extras: a mistyped id also counts 0.
+
+| `secrets rewrap` says | Meaning | Action |
+|---|---|---|
+| `N data keys are wrapped by <id>, which is not configured` | the run does not have that KEK; the data keys were left as they are | add the KEK to `extra_key_refs` and run it again. If the KEK is lost, this line stays for good: judge the rotation by phase 4 |
+| `N data keys wrapped by <id> do not open under it; they were left as they are` | the stored data keys are damaged; their secrets were already unreadable | restore the rows from a backup, or re-enter the secrets. Phase 4 keeps counting them |
+| `N data keys are still wrapped by <id>; run the command again` | a replica made them during the run | check that phase 2 is complete, then run it again |
+
+Every changed organisation gets a `secret.kek_rewrap` audit event with the two KEK ids and the
+number of data keys.
+
 ## Losing the KEK
 
 Without the KEK, the stored secrets cannot be decrypted by anyone; this is by design (T19 §4.12).
-Configure a new key as `key_ref` on every replica. What then works depends on what a request
-needs.
+First make sure that it is lost. A replica that is still running with it holds it in memory and works
+until it restarts, and a backup of the key added to `extra_key_refs` brings everything back.
 
-**New writes** (setting or replacing a secret) need the organisation's active data key:
+If it is lost:
 
-| Situation | A write |
-|---|---|
-| A running process still has the active data key cached (at most an hour after it last unwrapped it) | succeeds, sealed under that data key, whose wrapped copy only the lost KEK opens; it is unreadable once the cache expires, like the old secrets |
-| The active data key is older than 90 days | succeeds: the write retires it without unwrapping it and makes a new data key under the new KEK; later writes in that organisation use the new key |
-| Otherwise (the active data key is younger and not cached) | fails with `ErrKEKUnavailable` (`the secret cannot be read; re-enter it`), and nothing is stored |
+1. Configure a new key as `key_ref` on every replica and roll. Wait until every replica logged the
+   new primary: a replica that still has the lost key would go on making data keys with it.
+2. Setting or replacing a secret now fails in every organisation whose active data key the lost KEK
+   wraps (`ErrKEKUnavailable`, `the secret cannot be read; re-enter it`) and stores nothing. The one
+   exception is an active data key older than 90 days, which the write replaces.
+3. Find the lost KEK's id with `pulsus-dash secrets check --config rotate.yaml`, then run
+   `pulsus-dash secrets recover --config rotate.yaml --lost-kek <id>`. For each organisation, in a
+   transaction bound to it, it retires the active data key that the lost KEK wraps and writes a
+   `secret.dek_retire` audit event. It refuses an id that is still configured. It can be run again.
+4. Re-enter every contact point secret. The next write in each organisation makes a new data key
+   under the new KEK.
 
-**Old secrets**, sealed under data keys wrapped by the lost KEK, stay unreadable: a send that needs
-one fails with the same error. They cannot be recovered; they must be re-entered, and a re-entry
-succeeds only under the conditions of the table above.
+`recover` deletes nothing. The old secrets stay unreadable, and open again if the KEK is found and
+configured as an extra. A write never retires an unusable data key by itself: a replica with an
+incomplete `extra_key_refs` would retire healthy ones.
 
-**Recovery is not yet supported by a tool.** It will be a tenant-scoped
-`pulsus-dash secrets recover` command
-([#603](https://github.com/digitalis-io/pulsus-dash/issues/603)) that retires each organisation's
-active data keys inside organisation-bound transactions that respect row-level security, so that
-the next write makes a new data key under the new KEK. Once it has run, re-enter every contact
-point secret. Secrets that are never re-entered stay unreadable.
+**Not covered:** the keys that the server makes for each organisation (the webhook group key, the
+alert history's instance key and the push VAPID key, [secret store](../server/secrets.md)) are
+sealed in the same store. They are not contact point fields, so nobody can re-enter them, and
+`recover` does not replace them: what depends on them keeps failing in the affected organisations.
 
 ## Designs
 

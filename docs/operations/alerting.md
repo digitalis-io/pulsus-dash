@@ -242,8 +242,8 @@ are ignored.
 | `kek.extra_key_refs` | `[]` | at most 4 references | older keys that only unwrap |
 
 Every replica must have the same primary. Start-up logs `kek primary=file#<16 hex>`: compare it
-across replicas. Generating, mounting and backing up the key are in the
-[KEK runbook](secrets-kek.md).
+across replicas. Generating, mounting, backing up and [rotating](secrets-kek.md#rotating-the-kek)
+the key are in the [KEK runbook](secrets-kek.md).
 
 A minimal production block:
 

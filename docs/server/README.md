@@ -63,10 +63,15 @@ the file as the `third-party-notices` artifact.
 | `serve` | `--config PATH`, `--role LIST` (overrides `server.roles`), `--api-only` (development only: no client) | clean shutdown after SIGINT or SIGTERM | no embedded client, asset integrity failure, Postgres unreachable, role bypasses RLS, schema outside the window, database not seeded, listen failure, shutdown timeout | configuration error, unknown or unavailable role |
 | `migrate` | `--config PATH`, `--dry-run` | applied, or nothing to apply | Postgres, lock or schema-ahead failure | configuration error, including invalid seed settings on an unseeded database |
 | `config check` | `--config PATH`, `--for serve\|migrate` (default `serve`) | prints `config ok (for <command>)` | — | any configuration error |
+| `secrets rewrap` | `--config PATH` | every data key is wrapped by `kek.key_ref`: `rewrapped N data keys; 0 remain` | data keys remain, or a runtime failure | configuration error, no KEK, a DSN of the wrong role |
+| `secrets check` | `--config PATH`, `--retired-kek ID`, `--grace DURATION` (default `5m`, 1 s to 1 h) | prints the data keys per KEK id; with `--retired-kek`, two counts of it, `--grace` apart, were 0 | a count above 0, or a runtime failure | configuration error, the id is malformed or the primary's, a DSN of the wrong role |
+| `secrets recover` | `--config PATH`, `--lost-kek ID` | `retired N data keys` | a runtime failure | configuration error, the id is malformed or still configured, a DSN of the wrong role |
 | `version` | `--json` | prints the version | — | bad flag |
 
+The `secrets` commands belong to the [KEK runbook](../operations/secrets-kek.md#rotating-the-kek).
+
 Errors go to stderr, prefixed `pulsus-dash: `. With no command or an unknown one, the binary
-prints `usage: pulsus-dash <serve|migrate|config check|version> [flags]` and exits 2.
+prints `usage: pulsus-dash <serve|migrate|config check|secrets rewrap|secrets check|secrets recover|version> [flags]` and exits 2.
 
 **`version`** prints `pulsus-dash 0.1.0-dev (commit <sha>, go1.27.4, schema 2)`. With `--json` it
 prints `{"version":…,"commit":…,"go":…,"schema":2}`, where `schema` is the latest migration
@@ -151,7 +156,7 @@ embedded in the binary.
 | Database more than one version ahead | `database schema version 4 is ahead of this binary (latest 2); refusing to migrate outside the N+1 window` (exit 1) |
 
 **`config check`** runs the same loading and validation as the command named by `--for`. It also
-resolves every set Postgres reference (and `alerting.lease.dsn_ref` when set) and checks the roles
+resolves every set Postgres reference except `postgres.maint_url_ref` (and `alerting.lease.dsn_ref` when set) and checks the roles
 and decodes the [KEK](../operations/secrets-kek.md) for `serve`, refusing a missing KEK while
 `alerting.delivery.enabled` is true as `serve` does. It never connects to
 anything. With `--for migrate` it also checks the seed settings and prints problems as
@@ -173,6 +178,7 @@ its default.
 | `server.public_url` | `""` | optional: an absolute `http` or `https` URL with a host and no credentials, query or fragment; a trailing `/` is removed; then at most 40 characters (the base of push links, #630). Errors: `must be an absolute http or https URL`, `must not contain credentials, a query or a fragment`, `too long for push links (at most 40 characters); use a shorter URL that reaches this server` | the [self-check](#public-url-self-check), notification links and [push links](alert-links.md) |
 | `postgres.app_url_ref` | — | secret reference | `serve` |
 | `postgres.owner_url_ref` | — | secret reference | `migrate` |
+| `postgres.maint_url_ref` | — | secret reference to a `pulsus_maint` URL; read only by the [`secrets` commands](../operations/secrets-kek.md#rotating-the-kek), never by `serve` | `secrets rewrap`, `secrets check`, `secrets recover` |
 | `postgres.pool_max` | `32` | 1 to 512 | — |
 | `datasource.url` | — | seed only: `http`/`https`, a host, no credentials, no query or fragment | `migrate` on an empty database |
 | `datasource.slug` | `default` | seed only: `^[a-z0-9-]{1,40}$` | — |

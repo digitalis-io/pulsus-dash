@@ -33,8 +33,23 @@ Secrets under a retired DEK stay readable and move to the active DEK when they a
 (T18-020 "lazily on write"). Concurrent creators serialise on the unique index `data_keys_active`:
 the loser's insert does nothing and it uses the winner's key. Only the primary KEK
 (`kek.key_ref`) ever wraps a new DEK; `kek.extra_key_refs` only unwrap, so a replica that has
-already switched its primary never wraps with the old key. Re-wrapping existing DEKs under a new
-KEK is [#603](https://github.com/digitalis-io/pulsus-dash/issues/603).
+already switched its primary never wraps with the old key.
+
+**KEK rotation** (`internal/secrets/rewrap.go`; the operator's side is
+[the runbook](../operations/secrets-kek.md#rotating-the-kek)). A re-wrap replaces `wrapped_dek` and
+`kek_ref` of a `data_keys` row together and never the DEK, so secrets, AADs and cached DEKs stay
+valid.
+
+| Function | What it does |
+|---|---|
+| `Rewrap(ctx, app, maint, ring, actor)` | wraps every DEK, retired ones included, with the primary. Enumerates on the `pulsus_maint` pool (`secrets_data_keys`), writes on the `pulsus_app` pool in one transaction per organisation: lock the rows (`FOR NO KEY UPDATE`, so secret writes go on), unwrap, wrap, prove that the new wrapping opens to the same DEK, compare-and-set on `kek_ref`, then one `secret.kek_rewrap` audit event per former KEK. A DEK it cannot open is counted (`Unreadable`: its KEK is not configured; `Damaged`: it does not open) and left as it is. Ends with a census: `Remaining` |
+| `Census(ctx, maint)` | DEKs per KEK id |
+| `CheckRetired(ctx, maint, kek, grace)` | two counts of one KEK's DEKs, `grace` apart |
+| `Recover(ctx, app, maint, ring, lost, actor)` | retires the active DEKs a lost KEK wraps, with a `secret.dek_retire` audit event each; refuses a configured KEK (`ErrKEKConfigured`) |
+
+A write uses the active DEK only when this process has the KEK that wraps it now, even if the DEK is
+cached; otherwise it returns `ErrKEKUnavailable`. It never retires that DEK itself. Reads may use
+the cache.
 
 ## Wire contract
 
@@ -234,8 +249,8 @@ URL-safe base64), then applies the [log scrub rules](#log-scrubbing). It is defe
 Unwrapped DEKs are cached per `(org, dek_id)` for at most 1 hour from the unwrap, 4096 entries,
 least recently used first out, under one mutex. Expired and evicted keys are overwritten with
 zeros (best effort: the Go runtime may have copied them). There is no plaintext cache. After a KEK
-is removed from the configuration, its cached DEKs keep serving until they expire (T18 §9, at most
-1 hour). The store is shared by all goroutines; `ctx` cancels the SQL in flight.
+is removed from the configuration, its cached DEKs keep serving reads until they expire (T18 §9, at
+most 1 hour). The store is shared by all goroutines; `ctx` cancels the SQL in flight.
 
 ## Disabled store
 
@@ -272,7 +287,7 @@ holding keys.
 | DEK cache | 4096 entries, 1 hour |
 | Extra KEKs | at most 4 |
 
-Out of scope here: KEK rotation tooling, KMS, Vault Transit and external secret-manager references
+Out of scope here: KMS, Vault Transit and external secret-manager references
 (`kind` other than `inline`), the background re-encryption of secrets under retired DEKs, and
 metrics for unwrap failures (they are logged).
 
@@ -285,6 +300,10 @@ path-escaped and base64 forms of a value against logs, rows and responses. The i
 (`make itest`) include `itest:secret-write-only` (`TestSecretWriteOnly`) and
 `itest:secret-aad-binding` (`TestSecretAADBinding`), the lock order, and the concurrent first
 writes, field subsets and keep-versus-clear races against a fake owner table.
+`itest:secret-kek-rotation` is the KEK rotation: `rewrap_itest_test.go` (replicas of neighbouring
+phases reading and writing together, a write with the old KEK beside a re-wrap, an interrupted run,
+a damaged DEK, a lost KEK), `TestKeyScanMaintOnly` in `internal/store`, and the three commands in
+`cmd/pulsus-dash/secretscmd_itest_test.go`.
 
 ## Designs
 
