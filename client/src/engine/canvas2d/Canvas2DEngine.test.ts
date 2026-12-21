@@ -416,7 +416,7 @@ describe('engine', () => {
     const s = seriesFrame(K(3), [0, 1_000, 2_000], [1, 3, 2]);
     show(short, spec, seriesData(s), { fromMs: 0, toMs: 2_000 }, [300, 100, 1]);
     expect(short.layer().calls('stroke')).toHaveLength(0);
-    expect(short.layer().calls('fillText')[0]?.args).toEqual(['2', 12, 30.5]);
+    expect(short.layer().calls('fillText')[0]?.args).toEqual(['2', 146.5, 30.5]);
   });
 
   it('stat graphMode none (#297): the value alone, centred, no sparkline', () => {
