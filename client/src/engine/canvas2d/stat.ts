@@ -3,10 +3,10 @@
  * tiles from `stats` data, on the interim engine until #69 gives the GPU engine its marks (M8 text,
  * M1 sparkline, M3 tile fill, M9 glyphs).
  *
- * **One tile** (series, scalar, or one `stats` tile): the value top left, the DOM subline under it,
+ * **One tile** (series, scalar, or one `stats` tile): the value centred, the DOM subline under it,
  * a full-bleed sparkline under the head. A tile with no state, name or baseline draws exactly what
- * the series did before (`stat-sparkline`). Its delta sits right of the value and its name
- * (`valueAndName`) at the tile's foot, in `text-muted`; `name` draws the name in the value's place.
+ * the series did before (`stat-sparkline`). Its delta and its name
+ * (`valueAndName`) are centred at the tile's foot, in `text-muted`; `name` draws the name in the value's place.
  *
  * **A grid** (`statGrid`): each tile on a `surface-2` card of `radius-xs`, its name (always shown
  * in a grid, T22-004), its value fitted to the tile, the delta (T22-012) and, with room, its
@@ -26,11 +26,11 @@ import type { PlotRect, StatSpec, ValueRange } from '../api';
 import { lighten } from './barFill';
 import type { Ctx2D } from './ctx';
 import type { LayerInput, LayerModel } from './draw';
-import { BAR_FONT, layoutPlot, SPARK_MIN_H, statHead, statValuePx } from './layout';
+import { BAR_FONT, layoutPlot, SPARK_MIN_H, statHead, statValuePx, statValueY } from './layout';
 import { seriesColourIndex, withAlpha } from './palette';
 import { drawFocusRing, matchedKeys } from './selection';
 import { drawSparkline, finiteInWindow } from './sparkline';
-import { statGrid, statTextMode } from './statLayout';
+import { statGrid, statHasTrend, statTextMode } from './statLayout';
 import { splitValue } from './gauge';
 import { frameSummary } from './summary';
 import { fillTabular, tabularWidth } from './tabular';
@@ -229,6 +229,19 @@ function fillSmall(ctx: Ctx2D, i: LayerInput, text: string, x: number, y: number
   if (fitted !== null) ctx.fillText(fitted, x, y);
 }
 
+/** `fillSmall`, centred in `room` from `x`. */
+function centreSmall(
+  ctx: Ctx2D,
+  i: LayerInput,
+  text: string,
+  x: number,
+  y: number,
+  room: number,
+): void {
+  ctx.font = BAR_FONT;
+  fillSmall(ctx, i, text, x + Math.max(0, (room - ctx.measureText(text).width) / 2), y, room);
+}
+
 /** A tile's value in its field format (#421, ADR-0071): `—` or its no-value text when missing. */
 function statValueText(spec: StatSpec, key: string, v: number): string {
   return formatField(v, formatOf(spec.fieldFormat, key, spec.unit));
@@ -254,8 +267,8 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
   // A refresh counts the number on screen to the new one (`statMotion.ts`).
   const drawn = i.stat?.value ?? x.value;
   const c = coloursOf(i, spec, x, true);
-  // The value top left, 8 px down, 36 % of the tile's height; the DOM subline sits under it;
-  // the sparkline spans the tile under the head. Tabular figures: a counting number keeps its width.
+  // The value centred, 36 % of the tile's height, over its trend or in the middle of the tile without
+  // one; the DOM subline sits under it; the sparkline spans the tile under the head. Tabular figures: a counting number keeps its width.
   const main = mode === 'name' ? x.name : statValueText(spec, x.key, drawn);
   const split = mode === 'name' ? { figures: main, unit: '' } : splitValue(main);
   const glyph = isNonOk(x.state) && x.state !== null ? StateColours[x.state].glyph : null;
@@ -279,11 +292,26 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
   ctx.font = valueFont(px);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  const valueY = Math.min(
-    space['2'] + (statValuePx(i.cssH) * font.lineHeight.tight) / 2,
-    i.cssH / 2,
-  );
-  let at = space['3'];
+  const valueY = statValueY(i.cssH, statHasTrend(spec.graphMode, data));
+  const d = x.baseline === null ? null : statDelta(x.value, x.baseline, baselineOf(data)).text;
+  const name = mode === 'valueAndName' && x.name !== '' ? x.name : null;
+  // The delta and the name on a line of their own at the tile's foot; a tile too short for that
+  // keeps them beside the value.
+  const small = [d, name].filter((s) => s !== null).join(' · ');
+  const footY = i.cssH - space['1'] - LINE_H / 2;
+  const foot = footY - LINE_H / 2 >= valueY + (px * font.lineHeight.tight) / 2 + space['5'];
+  // Everything is centred across the tile: the value alone, or with its text beside it.
+  const shownW =
+    mode === 'name'
+      ? Math.min(ctx.measureText(main).width + (glyph === null ? 0 : px), fit)
+      : Math.min(across(px), fit);
+  ctx.font = BAR_FONT;
+  const besideW =
+    foot || small === ''
+      ? 0
+      : Math.max(0, Math.min(ctx.measureText(small).width, fit - shownW - space['3']));
+  ctx.font = valueFont(px);
+  let at = (i.cssW - shownW - (besideW > 0 ? besideW + space['3'] : 0)) / 2;
   if (glyph !== null && x.state !== null) {
     ctx.fillStyle = i.colours.stateText[x.state];
     ctx.fillText(glyph, at, valueY);
@@ -302,29 +330,11 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
     ctx.fillText(` ${split.unit}`, end, valueY + px * 0.32 * (1 - UNIT_SHARE));
     end += ctx.measureText(` ${split.unit}`).width;
   }
-  end += space['3'];
-  const room = i.cssW - end - space['3'];
-  const d = x.baseline === null ? null : statDelta(x.value, x.baseline, baselineOf(data)).text;
-  const name = mode === 'valueAndName' && x.name !== '' ? x.name : null;
-  // The name on a line of its own, so it is read whole: at the tile's foot, or over a sparkline at
-  // the right of the subline's row. A tile too short for that keeps it beside the value.
-  const footY = i.cssH - space['3'] - LINE_H / 2;
-  const rowY = statHead(i.cssH) - space['1'] - space['5'] / 2;
-  const below = !sparkOn && footY - LINE_H / 2 >= statHead(i.cssH);
-  const line = i.cssW - 2 * space['3'];
-  if (name !== null && below) fillSmall(ctx, i, name, space['3'], footY, line);
-  else if (name !== null && sparkOn) {
+  if (small !== '' && foot) {
     ctx.font = BAR_FONT;
-    const most = line * 0.62;
-    const w = Math.min(most, ctx.measureText(name).width);
-    fillSmall(ctx, i, name, i.cssW - space['3'] - w, rowY, most);
-  }
-  const beside = name !== null && !below && !sparkOn ? name : null;
-  if (room > 0 && (beside !== null || d !== null)) {
-    const both = beside !== null && d !== null;
-    if (beside !== null) fillSmall(ctx, i, beside, end, both ? valueY - LINE_H / 2 : valueY, room);
-    if (d !== null) fillSmall(ctx, i, d, end, both ? valueY + LINE_H / 2 : valueY, room);
-  }
+    const w = Math.min(fit, ctx.measureText(small).width);
+    fillSmall(ctx, i, small, (i.cssW - w) / 2, footY, fit);
+  } else if (besideW > 0) fillSmall(ctx, i, small, end + space['3'], valueY, besideW);
   const range = sparkOn
     ? drawSparkline(
         ctx,
@@ -391,7 +401,7 @@ function drawTile(
   const room = r.width - 2 * PAD;
   let y = r.y + PAD;
   if (mode !== 'name') {
-    fillSmall(ctx, i, label, r.x + PAD, y + LINE_H / 2, room);
+    centreSmall(ctx, i, label, r.x + PAD, y + LINE_H / 2, room);
     y += LINE_H;
   }
   const spark = sparkSeries(x);
@@ -428,7 +438,8 @@ function drawTile(
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     const vy = y + (px * font.lineHeight.tight) / 2;
-    let at = r.x + PAD;
+    const whole = ctx.measureText(glyph === null ? main : `${glyph} ${main}`).width;
+    let at = r.x + PAD + Math.max(0, (room - whole) / 2);
     if (glyph !== null && x.state !== null) {
       ctx.fillStyle = i.colours.stateText[x.state];
       ctx.fillText(glyph, at, vy);
@@ -440,7 +451,7 @@ function drawTile(
     else ctx.fillText(fitted, at, vy);
     y += px * font.lineHeight.tight;
     if (d !== null) {
-      fillSmall(ctx, i, d, r.x + PAD, y + LINE_H / 2, room);
+      centreSmall(ctx, i, d, r.x + PAD, y + LINE_H / 2, room);
       y += LINE_H;
     }
   }

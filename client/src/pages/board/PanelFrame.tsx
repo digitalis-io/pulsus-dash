@@ -88,6 +88,7 @@ import { useComparisonLayers } from '../../vis/useComparisonLayers';
 import { nextSort, problemRows, toggleIsolation, type SortState } from '../../explore/seriesRows';
 import { useDelayedFlag } from '../../explore/useDelayedFlag';
 import { useElementWidth } from '../../explore/useElementWidth';
+import { statHasTrend } from '../../engine/canvas2d/statLayout';
 import { unitLabel } from '../../i18n/format';
 import { t } from '../../i18n/t';
 import { useInspectedPanelId } from '../../inspector/host';
@@ -352,6 +353,9 @@ function StatStack({
       ref={stackRef}
       className={cx(styles['statStack'])}
       data-stat-stack=""
+      data-trend={
+        view.spec.kind === 'stat' && statHasTrend(view.spec.graphMode, view.data) ? '' : undefined
+      }
       data-footer={footer ? '' : undefined}
       data-issues={counts !== null && worstIssue(counts) !== null ? '' : undefined}
     >

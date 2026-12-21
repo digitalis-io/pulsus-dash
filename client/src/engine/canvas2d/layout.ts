@@ -27,6 +27,15 @@ export function statValuePx(h: number): number {
   return Math.min(STAT_MAX_PX, Math.max(font.size.display, STAT_SHARE * h));
 }
 
+/** Without a trend, the middle of a stat's value as a share of the tile: room under it for its text. */
+const STAT_MIDDLE = 0.44;
+
+/** The middle of the value's line in a tile `h` CSS px high (the board's subline follows it). */
+export function statValueY(h: number, trend: boolean): number {
+  const top = Math.min(space['2'] + (statValuePx(h) * font.lineHeight.tight) / 2, h / 2);
+  return trend ? top : Math.max(top, STAT_MIDDLE * h);
+}
+
 /** The height over the sparkline in a tile `h` CSS px high: `STAT_HEAD`, grown with the value. */
 export function statHead(h: number): number {
   return STAT_HEAD + Math.round((statValuePx(h) - font.size.display) * font.lineHeight.tight);

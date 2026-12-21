@@ -1390,10 +1390,13 @@ li[data-hovered] > .legendItem {
    top of the body; the value is 36 % of the tile's height, 32 to 80 px (`statValuePx`); the threshold text today, the reserved row of a later delta. */
 .statThreshold {
   position: absolute;
-  top: calc(
-    var(--space-2) + clamp(var(--font-size-display), 36cqh, var(--font-size-display) * 2.5) *
+  --value-line: calc(
+    clamp(var(--font-size-display), 36cqh, var(--font-size-display) * 2.5) *
       var(--line-height-tight)
   );
+
+  /* Without a trend the value's middle is at 44 % of the tile (`statValueY`). */
+  top: max(var(--space-2) + var(--value-line), 44cqh + var(--value-line) / 2);
   inset-inline: var(--space-3);
   margin: 0;
   overflow: hidden;
@@ -1401,11 +1404,16 @@ li[data-hovered] > .legendItem {
   font-size: var(--font-size-sm);
   font-variant-numeric: tabular-nums;
   line-height: var(--space-5);
+  text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
   pointer-events: none;
   /* A crossed step's colour crossfades with the refresh (the follow's token). */
   transition: color var(--motion-range-follow) var(--motion-easing-out);
+}
+
+.statStack[data-trend] .statThreshold {
+  top: calc(var(--space-2) + var(--value-line));
 }
 
 .statThreshold[data-crossed] {

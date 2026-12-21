@@ -1,5 +1,5 @@
 /**
- * The stat tile's layout (#282 Part 2a §4.4, ADR-0022 §4): the value top left, a reserved subline,
+ * The stat tile's layout (#282 Part 2a §4.4, ADR-0022 §4): the value centred, a reserved subline,
  * and a full-bleed sparkline under the head with a shaded area that spans the first to the last
  * finite point in the window and follows the line across absent points.
  */
@@ -69,10 +69,10 @@ describe('unit:stat-layout', () => {
   // A total has no labels: its colour comes from its panel's title, `T`.
   const hex = colour.dark['series-7'];
 
-  it('draws the value top left and a shaded full-bleed sparkline under the head', () => {
+  it('draws the value centred and a shaded full-bleed sparkline under the head', () => {
     const h = show(seriesData(s), w, 300, 160);
     const value = h.layer().calls('fillText')[0];
-    expect(value?.args.slice(1)).toEqual([12, 44]);
+    expect(value?.args.slice(1)).toEqual([146.5, 44]);
     expect(value?.textAlign).toBe('left');
     // The area under the line: from the head (104 px on a 160 px tile) to the foot, in three stops.
     expect(
