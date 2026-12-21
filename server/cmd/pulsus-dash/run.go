@@ -19,6 +19,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/lease"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
 // Exit codes.
@@ -73,7 +74,10 @@ type runEnv struct {
 	// each prober call (next is PulsusDB.RuntimeInfo). Tests only (#591's bench); nil in
 	// production.
 	EvalOnCommit func(eval.CommitInfo)
-	ProbeCall    func(next func(context.Context, *core.RequestCtx) error) func(context.Context, *core.RequestCtx) error
+	// SecretsPool receives each pool a secrets command opens, by its configuration key (#603). Tests
+	// only; nil in production.
+	SecretsPool func(key string, db *store.Db)
+	ProbeCall   func(next func(context.Context, *core.RequestCtx) error) func(context.Context, *core.RequestCtx) error
 }
 
 // signalContext is cancelled by SIGINT or SIGTERM. The process exits when run returns, so the

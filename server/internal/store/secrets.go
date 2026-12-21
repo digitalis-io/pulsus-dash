@@ -45,6 +45,12 @@ type DataKeyRow struct {
 // keys (SQLSTATE 42501): it is not pulsus_maint, or it does not bypass row-level security.
 var ErrNotMaint = errors.New("store: the role may not enumerate data keys")
 
+// ErrInRecovery and ErrOtherDatabase refuse a connection a census cannot trust.
+var (
+	ErrInRecovery    = errors.New("store: the connection reaches a standby")
+	ErrOtherDatabase = errors.New("store: the connections reach different databases")
+)
+
 const sqlstateInsufficientPrivilege = "42501"
 
 // OrgDataKey names one data key and the KEK that wraps it.

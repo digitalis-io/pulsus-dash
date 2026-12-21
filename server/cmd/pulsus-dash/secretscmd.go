@@ -192,10 +192,6 @@ func cmdSecretsRewrap(ctx context.Context, e runEnv, args []string) int {
 			fail(e, exitRuntime, fmt.Sprintf("%d data keys are wrapped by %s, which is not configured", u, id))
 			n -= u
 		}
-		if d := rep.Damaged[id]; d > 0 {
-			fail(e, exitRuntime, fmt.Sprintf("%d data keys wrapped by %s do not open under it; they were left as they are", d, id))
-			n -= d
-		}
 		if n > 0 {
 			fail(e, exitRuntime, fmt.Sprintf("%d data keys are still wrapped by %s; run the command again", n, id))
 		}
@@ -246,7 +242,8 @@ func cmdSecretsCheck(ctx context.Context, e runEnv, args []string) int {
 	if *retired == "" {
 		return exitOK
 	}
-	first, second, err := secrets.CheckRetired(ctx, s.maint, *retired, *grace)
+	cr, err := secrets.CheckRetired(ctx, s.app, s.maint, s.ring, *retired, *grace)
+	first, second := cr.First, cr.Second
 	switch {
 	case err != nil:
 		return failErr(e, err)
@@ -276,7 +273,8 @@ func cmdSecretsRecover(ctx context.Context, e runEnv, args []string) int {
 		return failErr(e, err)
 	}
 	defer s.close()
-	n, err := secrets.Recover(ctx, s.app, s.maint, s.ring, *lost, systemActor)
+	rep, err := secrets.Recover(ctx, s.app, s.maint, s.ring, secrets.RecoverOptions{LostKEK: *lost}, systemActor)
+	n := rep.Retired
 	if errors.Is(err, secrets.ErrKEKConfigured) {
 		return fail(e, exitUsage, *lost+" is configured, so its data keys can be opened; use secrets rewrap")
 	}

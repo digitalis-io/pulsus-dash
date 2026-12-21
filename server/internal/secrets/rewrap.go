@@ -33,12 +33,64 @@ const (
 // (both are left as they are), and Remaining is the final census of every key not wrapped by the
 // primary. The rotation may go on only when Remaining is empty.
 type RewrapReport struct {
-	Rewrapped                      int
-	Unreadable, Damaged, Remaining map[string]int
+	Rewrapped             int
+	Unreadable, Remaining map[string]int
+	Damaged               []store.OrgDataKey
+	Failed                []OrgFailure
 }
 
+// OrgFailure is an organisation a run could not finish, and why.
+type OrgFailure struct {
+	Org core.OrgID
+	Err error
+}
+
+// The server-made keys an organisation owns.
+const (
+	GroupKeyField    = "notify.group-key"
+	InstanceKeyField = "alerting.instance-key"
+	VAPIDKeyField    = "alerting.push.vapid"
+)
+
+// ErrDataKeyOpens and ErrNoDataKey refuse Recover.
+var (
+	ErrDataKeyOpens = errors.New("secrets: the data key opens")
+	ErrNoDataKey    = errors.New("secrets: no such data key")
+)
+
+// RecoverOptions choose the data keys to retire.
+type RecoverOptions struct {
+	LostKEK           string
+	DataKey           uuid.UUID
+	ReplaceServerKeys bool
+}
+
+// ServerKey is a server-made key that no longer opens.
+type ServerKey struct {
+	Org   core.OrgID
+	Field string
+}
+
+// RecoverReport is the outcome of Recover.
+type RecoverReport struct {
+	Retired    int
+	ServerKeys []ServerKey
+	Replaced   bool
+	Failed     []OrgFailure
+}
+
+// RetiredReport is the outcome of CheckRetired.
+type RetiredReport struct {
+	First, Second, Damaged, OpenTx int
+	OldestTx                       time.Time
+}
+
+// Safe is a stub.
+func (r RetiredReport) Safe() bool { return r.First+r.Second+r.OpenTx == 0 }
+
 type rewrapOptions struct {
-	page     int32  // keys per scan; 0 = rewrapPage
+	page     int32 // keys per scan; 0 = rewrapPage
+	budget   time.Duration
 	afterOrg func() // tests only: called after each organisation's commit
 }
 
@@ -53,7 +105,7 @@ func Rewrap(ctx context.Context, app, maint *store.Db, ring *Keyring, actor core
 }
 
 func rewrap(ctx context.Context, app, maint *store.Db, ring *Keyring, actor core.Actor, o rewrapOptions) (RewrapReport, error) {
-	rep := RewrapReport{Unreadable: map[string]int{}, Damaged: map[string]int{}}
+	rep := RewrapReport{Unreadable: map[string]int{}}
 	if ring == nil {
 		return rep, ErrDisabled
 	}
@@ -71,7 +123,6 @@ func rewrap(ctx context.Context, app, maint *store.Db, ring *Keyring, actor core
 				rep.Rewrapped += n
 			}
 			add(rep.Unreadable, res.unreadable)
-			add(rep.Damaged, res.damaged)
 			if o.afterOrg != nil {
 				o.afterOrg()
 			}
@@ -227,25 +278,21 @@ func Census(ctx context.Context, maint *store.Db) (map[string]int, error) {
 	return maint.KEKCensus(ctx)
 }
 
-// CheckRetired counts the data keys wrapped by the KEK kekRef twice, grace apart, on a pulsus_maint
-// pool. The KEK may be removed from the configuration only when both counts are 0: a data key made
-// with it in a transaction still open at the first count is visible at the second, provided grace is
-// at least the longest transaction and no replica has kekRef as its primary any more. When the first
-// count is not 0 it returns at once, with second 0.
-func CheckRetired(ctx context.Context, maint *store.Db, kekRef string, grace time.Duration) (first, second int, err error) {
-	return checkRetired(ctx, maint, kekRef, grace, sleep)
+// CheckRetired is not yet safe against another database.
+func CheckRetired(ctx context.Context, app, maint *store.Db, ring *Keyring, kekRef string, grace time.Duration) (RetiredReport, error) {
+	return checkRetired(ctx, app, maint, ring, kekRef, grace, sleep)
 }
 
-func checkRetired(ctx context.Context, maint *store.Db, kekRef string, grace time.Duration, wait func(context.Context, time.Duration) error) (first, second int, err error) {
+func checkRetired(ctx context.Context, _, maint *store.Db, _ *Keyring, kekRef string, grace time.Duration, wait func(context.Context, time.Duration) error) (RetiredReport, error) {
 	c, err := maint.KEKCensus(ctx)
 	if err != nil || c[kekRef] > 0 {
-		return c[kekRef], 0, err
+		return RetiredReport{First: c[kekRef]}, err
 	}
 	if err := wait(ctx, grace); err != nil {
-		return 0, 0, err
+		return RetiredReport{}, err
 	}
 	c, err = maint.KEKCensus(ctx)
-	return 0, c[kekRef], err
+	return RetiredReport{Second: c[kekRef]}, err
 }
 
 func sleep(ctx context.Context, d time.Duration) error {
@@ -265,7 +312,16 @@ func sleep(ctx context.Context, d time.Duration) error {
 // and configured as an extra key. A KEK that ring has is refused with ErrKEKConfigured. Each
 // organisation commits on its own, with a secret.dek_retire audit event. It returns the number of
 // keys retired; a rerun retires none. Pools as in Rewrap.
-func Recover(ctx context.Context, app, maint *store.Db, ring *Keyring, lost string, actor core.Actor) (int, error) {
+func Recover(ctx context.Context, app, maint *store.Db, ring *Keyring, o RecoverOptions, actor core.Actor) (RecoverReport, error) {
+	return recoverKeys(ctx, app, maint, ring, o, actor, rewrapOptions{})
+}
+
+func recoverKeys(ctx context.Context, app, maint *store.Db, ring *Keyring, o RecoverOptions, actor core.Actor, _ rewrapOptions) (RecoverReport, error) {
+	n, err := retireLost(ctx, app, maint, ring, o.LostKEK, actor)
+	return RecoverReport{Retired: n}, err
+}
+
+func retireLost(ctx context.Context, app, maint *store.Db, ring *Keyring, lost string, actor core.Actor) (int, error) {
 	if ring == nil {
 		return 0, ErrDisabled
 	}

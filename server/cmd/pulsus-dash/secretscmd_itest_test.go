@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
@@ -83,6 +84,25 @@ func (r *kekRig) write(t *testing.T, ring *secrets.Keyring) {
 	}
 }
 
+// serverKey makes the group key of a new organisation, wrapped by ring's primary.
+func (r *kekRig) serverKey(t *testing.T, ring *secrets.Keyring) core.OrgID {
+	t.Helper()
+	db, err := store.Open(itestCtx(t), r.db.AppURL, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	org, _ := core.NewOrgID()
+	storetest.Exec(t, r.db.SuperURL, "INSERT INTO orgs (id, slug, name) VALUES ($1, $2, $2)", uuid.UUID(org), "o-"+org.String()[24:])
+	if err := db.Tx(itestCtx(t), org, func(ctx context.Context, tx *store.OrgTx) error {
+		_, err := notify.GroupID(ctx, secrets.New(db, ring, nil), tx, "a-group")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return org
+}
+
 func (r *kekRig) secrets(t *testing.T, sub, cfg string, flags ...string) result {
 	t.Helper()
 	return runCLI(t, itestCtx(t), r.env, append([]string{"secrets", sub, "--config", cfg}, flags...)...)
@@ -112,11 +132,13 @@ func TestSecretsRewrapCmd(t *testing.T) {
 			cfg := r.config(t, b, a)
 			wrong := *r
 			otherDB, _, _ := migratedDB(t, c, "")
+			copied := storetest.CopyDB(t, c, r.db)
 			for name, tc := range map[string]struct{ env, want string }{
 				"app role as maint":   {"PG_MAINT=" + r.db.AppURL, "config: postgres.maint_url_ref must connect as pulsus_maint"},
 				"owner role as maint": {"PG_MAINT=" + r.db.OwnerURL, "config: postgres.maint_url_ref must connect as pulsus_maint"},
 				"maint role as app":   {"PG_APP=" + r.db.MaintURL, "config: postgres.app_url_ref must connect as pulsus_app"},
 				"another database":    {"PG_MAINT=" + otherDB.MaintURL, "must name the same database"},
+				"a copy":              {"PG_MAINT=" + copied.MaintURL, "must name the same database"},
 				"no maint":            {"PG_MAINT=not a url", "config: postgres.maint_url_ref: invalid connection string"},
 			} {
 				wrong.env = nil
@@ -171,11 +193,31 @@ func TestSecretsCheckCmd(t *testing.T) {
 			}
 			res := r.secrets(t, "check", cfg, "--retired-kek", a.id, "--grace", "1s")
 			wantResult(t, "after the rewrap", res, 0, a.id+" may be removed from kek.extra_key_refs\n", "")
-			if strings.Contains(res.stderr, "is not in kek.extra_key_refs") {
-				t.Errorf("a configured extra was called unknown: %q", res.stderr)
+			for _, cc := range []string{cfg, r.config(t, testKEK{})} {
+				wantResult(t, "an unknown id", r.secrets(t, "check", cc, "--retired-kek", "file#0123456789abcdef", "--grace", "1s"), 2, "",
+					"no data key is wrapped by file#0123456789abcdef and it is not in kek.extra_key_refs")
 			}
-			wantResult(t, "an unknown id", r.secrets(t, "check", cfg, "--retired-kek", "file#0123456789abcdef", "--grace", "1s"), 0, "",
-				"file#0123456789abcdef is not in kek.extra_key_refs")
+			end := storetest.InTx(t, r.db.AppURL, "SELECT 1")
+			wantResult(t, "an open transaction", r.secrets(t, "check", cfg, "--retired-kek", a.id, "--grace", "3s"), 1, "",
+				"1 application transactions opened before the first count are still open")
+			wantResult(t, "one older than the grace period", r.secrets(t, "check", cfg, "--retired-kek", a.id, "--grace", "1s"), 1, "",
+				"1 application transactions are older than the grace period")
+			end()
+			// The live database has a key under A again; the counts of any other one say nothing.
+			r.write(t, ra)
+			otherDB, _, _ := migratedDB(t, c, "")
+			for what, dsn := range map[string]string{"another database": otherDB.MaintURL, "a copy": storetest.CopyDB(t, c, r.db).MaintURL} {
+				w := *r
+				w.env = append(append([]string{}, r.env[:len(r.env)-1]...), "PG_MAINT="+dsn)
+				res := w.secrets(t, "check", cfg, "--retired-kek", a.id, "--grace", "1s")
+				wantResult(t, what, res, 2, "", "must name the same database")
+				if strings.Contains(res.stdout, "may be removed") {
+					t.Errorf("%s: stdout %q clears the KEK", what, res.stdout)
+				}
+			}
+			noApp := writeConfig(t, "postgres:\n  maint_url_ref: env:PG_MAINT\n")
+			wantResult(t, "the census needs no app URL", r.secrets(t, "check", noApp), 0, a.id+" 1\n", "")
+			wantResult(t, "no app URL", r.secrets(t, "check", noApp, "--retired-kek", a.id), 2, "", "config: postgres.app_url_ref is required for secrets check --retired-kek")
 			bad := *r
 			bad.env = append(append([]string{}, r.env[:len(r.env)-1]...), "PG_MAINT="+r.db.AppURL)
 			wantResult(t, "the app role", bad.secrets(t, "check", cfg), 2, "", "config: postgres.maint_url_ref must connect as pulsus_maint")
@@ -194,8 +236,56 @@ func TestSecretsRecoverCmd(t *testing.T) {
 			r.write(t, ra)
 			wantResult(t, "no id", r.secrets(t, "recover", r.config(t, b)), 2, "", "--lost-kek must be")
 			wantResult(t, "still configured", r.secrets(t, "recover", r.config(t, b, a), "--lost-kek", a.id), 2, "", a.id+" is configured")
-			wantResult(t, "recover", r.secrets(t, "recover", r.config(t, b), "--lost-kek", a.id), 0, "retired 2 data keys\n", "")
+			wantResult(t, "an unknown id", r.secrets(t, "recover", r.config(t, b), "--lost-kek", "file#0123456789abcdef"), 2, "",
+				"no data key is wrapped by file#0123456789abcdef")
+			org := r.serverKey(t, ra)
+			res := r.secrets(t, "recover", r.config(t, b), "--lost-kek", a.id)
+			wantResult(t, "recover", res, 0, "retired 3 data keys\n", "organisation "+org.String()+": notify.group-key")
+			wantResult(t, "recover", res, 0, "", "every notification of the organisation fails until")
+			wantResult(t, "replace", r.secrets(t, "recover", r.config(t, b), "--lost-kek", a.id, "--replace-server-keys"), 0,
+				"retired 0 data keys\ndeleted 1 server-made keys; the server makes new ones on first use\n", "")
 			wantResult(t, "rerun", r.secrets(t, "recover", r.config(t, b), "--lost-kek", a.id), 0, "retired 0 data keys\n", "")
+
+			// A damaged data key is named by its id.
+			r.write(t, ra)
+			id := storetest.QueryString(t, r.db.SuperURL, "UPDATE data_keys SET wrapped_dek = decode(repeat('11', 60), 'hex') WHERE retired_at IS NULL RETURNING id::text")
+			cfg := r.config(t, b, a)
+			wantResult(t, "rewrap", r.secrets(t, "rewrap", cfg), 1, "", "data key "+id+" of organisation ")
+			for _, flags := range [][]string{{"--data-key", id, "--lost-kek", a.id}, {"--data-key", "x"}} {
+				wantResult(t, "bad flags", r.secrets(t, "recover", cfg, flags...), 2, "", "")
+			}
+			wantResult(t, "an unknown data key", r.secrets(t, "recover", cfg, "--data-key", uuid.NewString()), 2, "", "no data key has the id")
+			wantResult(t, "the damaged key", r.secrets(t, "recover", cfg, "--data-key", id), 0, "retired 1 data keys\n", "")
+			res = r.secrets(t, "check", cfg, "--retired-kek", a.id, "--grace", "1s")
+			wantResult(t, "phase 4 after the rewrap", res, 0, a.id+" may be removed from kek.extra_key_refs\n", "1 damaged data keys")
+		})
+	}
+}
+
+// TestSecretsRefuseStandby (#603): a standby may lack committed data keys, so no command works on
+// one, whichever of the two connections reaches it.
+func TestSecretsRefuseStandby(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			r := newKEKRig(t, c)
+			a, ra := r.kek(t, "a")
+			b, _ := r.kek(t, "b")
+			r.write(t, ra)
+			cfg := r.config(t, b, a)
+			for _, key := range []string{"postgres.maint_url_ref", "postgres.app_url_ref"} {
+				for _, args := range [][]string{{"rewrap"}, {"check", "--retired-kek", a.id, "--grace", "1s"}, {"recover", "--lost-kek", a.id}} {
+					var out, errb lockedBuffer
+					code := run(itestCtx(t), runEnv{Args: append([]string{"secrets", args[0], "--config", cfg}, args[1:]...), Environ: r.env, Stdout: &out, Stderr: &errb,
+						SecretsPool: func(k string, db *store.Db) { db.SetInRecoveryForTest(k == key) }})
+					wantResult(t, args[0]+" with "+key+" on a standby", result{code, out.String(), errb.String()}, 2, "", "config: "+key+" names a standby")
+					if out.String() != "" {
+						t.Errorf("%s: stdout %q, want none", args[0], out.String())
+					}
+				}
+			}
+			if n := storetest.QueryInt(t, r.db.SuperURL, "SELECT count(*) FROM data_keys WHERE kek_ref = $1 AND retired_at IS NULL", a.id); n != 1 {
+				t.Errorf("%d untouched keys, want 1", n)
+			}
 		})
 	}
 }

@@ -47,6 +47,9 @@ type Db struct {
 	// bindDefaults binds transactions with the default classes' settings instead of
 	// pulsus_bind_org: set only by tests on an older schema (BindDefaultsForTest, itest builds).
 	bindDefaults bool
+
+	// recovery replaces pg_is_in_recovery() (SetInRecoveryForTest, itest builds); nil in production.
+	recovery func() bool
 }
 
 // InstallState is the record of the first-run seed (table install_state, non-tenant).

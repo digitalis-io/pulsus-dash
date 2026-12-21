@@ -294,6 +294,7 @@ func TestRequire(t *testing.T) {
 	if err := mustLoad(t, "postgres:\n  maint_url_ref: env:M\n").Require("secrets check"); err != nil {
 		t.Errorf("secrets check: %v", err)
 	}
+	wantErr(t, mustLoad(t, "postgres:\n  maint_url_ref: env:M\n").Require("secrets check --retired-kek"), "config: postgres.app_url_ref is required for secrets check --retired-kek")
 	if err := mustLoad(t, "postgres:\n  app_url_ref: env:A\n").Require("serve"); err != nil {
 		t.Errorf("serve does not need maint_url_ref: %v", err)
 	}
