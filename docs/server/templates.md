@@ -372,7 +372,7 @@ to each integration, use the [notification preview](alert-preview.md) (#709); it
 override that fell back by its member, code, position and fixed message only, never its source.
 
 `POST /api/dash/v1/alerting/templates/preview` (`previewTemplates`, permission
-`alert.contact.write`) renders the sample notification for `kind` (`email`, `slack` or `webhook`)
+`alert.contact.write`) renders the sample notification for `kind` (`email`, `slack`, `teams` or `webhook`)
 with the given `templates`, under the organisation's saved policy, as the worker would (not a test
 send). Each template runs once: the errors are those of the execution whose output is returned,
 and a policy failure answers 503 with no preview. The SMS is always plain text: for Slack, the

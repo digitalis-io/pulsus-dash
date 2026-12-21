@@ -46,7 +46,7 @@ zero value, so without this a variant could shadow the checked member, or a `nul
 
 | Setting | Rule | Secret key |
 |---|---|---|
-| `url` | always a secret (ALR-062): absolute, `https` (or `http` with `egress.allow_http`), no user info, at most 2048 bytes | `url` |
+| `url` | always a secret (ALR-062): absolute, `https` (or `http` with `egress.allow_http`), no user info, at most 2048 bytes, no whitespace (#755; a URL stored before that rule is still sent) | `url` |
 | `method` | `POST` (default) or `PUT` | — |
 | `maxAlerts` | 0 to 1000; 0 sends every alert | — |
 | `headers` | at most 20 `{name, value}` or `{name, secretValue}`, exactly one of the two | `header.<lower-case name>` |
@@ -127,7 +127,7 @@ the client's own credentials and sends it as `Authorization: Bearer <access toke
 
 | Member | Rule | Message key on failure |
 |---|---|---|
-| `tokenUrl` | required; absolute `https` (whatever `egress.allow_http` says), no user info, no fragment, at most 2048 bytes | `contact.auth.tokenUrl.invalid` |
+| `tokenUrl` | required; absolute `https` (whatever `egress.allow_http` says), no user info, no fragment, at most 2048 bytes, no whitespace | `contact.auth.tokenUrl.invalid` |
 | `clientId` | required; 1 to 256 bytes, no control characters | `contact.auth.clientId.invalid` |
 | `clientSecret` | required secret; 1 to 4096 bytes, no CR, LF or NUL | `contact.auth.clientSecret.invalid` |
 | `scopes` | at most 20 unique scope tokens (`^[\x21\x23-\x5B\x5D-\x7E]{1,256}$`), sent space-joined | `contact.auth.scopes.invalid` |

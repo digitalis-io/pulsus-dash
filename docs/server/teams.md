@@ -26,7 +26,7 @@ Design: T16 §4.9, §4.10 and T16-014, T16-019, T16-022 in
 
 | Setting | Rule | Secret key |
 |---|---|---|
-| `url` | always a secret: absolute, `https`, no user info, at most 2048 bytes, any host | `url` |
+| `url` | always a secret: absolute, `https`, no user info, at most 2048 bytes, no whitespace, any host | `url` |
 
 There is no other setting: the flow decides the channel or chat and the name the card is posted
 under. A bad or missing URL is `contact.url.invalid` at `/url`; unknown members and case variants
@@ -58,14 +58,20 @@ width. From top to bottom:
   | an alert fires; the most severe is SEV1, SEV2, `critical`, `error`, or has another or no severity | `attention` |
   | …is SEV3 or `warning` | `warning` |
   | …is SEV4 or `info` | `accent` |
+  | …is `none` (the heartbeat) | `emphasis` |
+  | the status is firing but no alert in it fires (a pipeline alert that resolved and fired again: its earlier end is sent first) | `attention` |
   | none fires, one is in state Error | `warning` |
-  | all are NoData | `emphasis` |
+  | every firing alert is NoData | `emphasis` |
+
+  In a [digest](alert-delivery.md#the-send-log-and-digests) that carries an alert more than once, the
+  colour, state and counts take it once, as last sent: one that fired and then resolved is resolved.
+  The severity is read after redaction, so a protected `severity` shows `attention`.
 
 - **Text.** The rendered text, a block per line; a blank line starts a paragraph. The default is
   `pulsus.teams`: the plain default without its links, which are buttons here.
 - **Labels.** The group labels, then the other common labels, each sorted, as `key: value`. At most
   ten, then `+ N more labels`. A key is cut at 64 characters and a value at 256. The internal labels
-  `alertstate`, `pulsus_state` and `pulsus_rule_uid` are neither shown nor counted.
+  `alertstate`, `pulsus_state`, `pulsus_rule_uid`, `pulsus_system` and `pulsus_meta` are neither shown nor counted.
 - **Buttons.** `Rule: <name>` and `Chart: <name>` (the Alert Lens link of the rule's first alert in
   the notification) for at most three rules, since Teams shows at most six buttons. They need
   `server.public_url`. A URL that is not absolute `http(s)`, is over 2048 bytes, or that the
@@ -73,8 +79,8 @@ width. From top to bottom:
 
 All text is in `TextRun` elements, which show Markdown, HTML and mentions as they are written: a
 label value cannot add a link or notify anyone. The title and text are the template engine's
-outputs, already redacted; labels, names, URLs and the incident number pass the policy here
-(T16-019).
+outputs, already redacted; labels, names, URLs and the incident number pass the policy here, a label's
+value under its own key also in a button, so a protected `alertname` is masked there too (T16-019).
 
 The golden cards are `server/internal/notify/teams/testdata/firing.json` and `resolved.json`.
 
@@ -85,8 +91,8 @@ the envelope the flow adds. Labels (4000 bytes) and buttons (6000 bytes) have th
 text takes the rest.
 
 When the text does not fit, the notification is rendered again over the longest prefix of its alerts
-whose text fits, and the card says `+ N more alerts not shown`. The state line still counts every
-alert. The alerts left out count as truncated in the alert history (`Kept`, #576). The search is the
+whose text fits, and the card says `+ N more alerts not shown`. The title and the state line
+still speak for every alert. The alerts left out count as truncated in the alert history (`Kept`, #576). The search is the
 [Slack integration's](slack.md#the-body), except that the first alert is always carried: if it does
 not fit alone, its text is cut and ends in `…`. A [digest](alert-delivery.md#the-send-log-and-digests)
 that would be cut is sent with fewer members instead.
@@ -118,8 +124,10 @@ HTTP 401`.
 Dash is not told if that fails (the channel was deleted, or the flow's owner lost access). Look at
 the flow's run history in Workflows.
 
-**A duplicate card is possible** when an attempt's outcome is unknown (a timeout after the request
-left): the retry posts a second card, since Workflows has no deduplication key.
+**A duplicate card is possible** when the flow took a card but the attempt did not end in a 2xx: a
+timeout or a reset connection after the request left, a 408 or 5xx answered after the flow accepted
+it, or a server that stopped before recording the answer. The retry posts a second card, since
+Workflows has no deduplication key.
 
 **Troubleshooting.**
 
@@ -142,7 +150,8 @@ left): the retry posts a second card, since Workflows has no deduplication key.
 ## Tests
 
 `TestTeamsCardGolden`, `TestTeamsCardColour`, `TestTeamsLabelsTruncated`, `TestTeamsButtons`,
-`TestTeamsSizeLimit`, `TestTeamsRerenderErrors`, `TestTeamsFieldsClosed`, `TestTeamsSettings`,
-`TestTeamsSend` (`server/internal/notify/teams`); `TestTeamsDefaultText` (the default text);
+`TestTeamsSizeLimit`, `TestTeamsRerenderErrors`, `TestTeamsProtectedLabels`, `TestTeamsFieldsClosed`, `TestTeamsSettings`,
+`TestTeamsSend` (`server/internal/notify/teams`); `TestTeamsDefaultText` (the default text); `TestPackTeamsDigestState` (digests);
+`TestRefireTeams` (the pipeline watchdog's refire, on PostgreSQL 15 and 16);
 `TestTeamsDelivery` (`itest:teams-delivery`) and `TestTeamsContactPoint`
 (`itest:teams-contact-point`), on PostgreSQL 15 and 16.

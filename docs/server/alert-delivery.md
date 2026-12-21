@@ -219,8 +219,8 @@ takes a token: first sends, retries and resends of unknown outcomes.
 
 **The destination host.** With `alerting.delivery.host_limits` set, the load reads the
 integration's `notify_integration_hosts` row at the contact point's version. Without one, the
-secrets' snapshot derives it (`notify.HostOf`): email from its relay `host`; a webhook or Slack
-integration through a second `GetForUse` of its `url` secret and one `UseAll` around `HostOf`
+secrets' snapshot derives it (`notify.HostOf`): email from its relay `host`; a webhook, Slack or
+Teams integration through a second `GetForUse` of its `url` secret and one `UseAll` around `HostOf`
 (the URL's host, lowercase, no port). The row is written in the mark transaction, at the version
 the run read (`alerting_host_repaired`). A host that cannot be read fails the job (`invalid
 integration settings`); an unusable secret fails it `secret not usable`, as any send would, so

@@ -1047,7 +1047,7 @@ curl -s http://<replica>:8080/api/dash/v1/alerting/status | jq '.rateLimits, [.m
 ```
 
 **Host limits.** A host is the destination's host name, lowercase and without the port (a
-webhook's or Slack URL's host, an email relay's `host`). Each save of a contact point records its
+webhook's, Slack or Teams URL's host, an email relay's `host`). Each save of a contact point records its
 integrations' hosts (`notify_integration_hosts`, at the contact point's version); a notification
 whose integration has no current row while `host_limits` is set is coalesced (`host_unknown`,
 `alerting_host_unknown` logs the contact point and integration) and its digest job, sent at once,

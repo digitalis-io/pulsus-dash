@@ -1600,12 +1600,13 @@ type DeliveryError struct {
       (`wire/schemas/teams-card-v1.schema.json`): a header with the title, the state in words, the
       counts of every alert and the incident's number, in the colour of the state (resolved `good`,
       Error `warning`, NoData `emphasis`) or, when firing, of the most severe firing alert
-      (`attention`, `warning` for SEV3, `accent` for SEV4); the rendered text, a block per line; the
+      (`attention`, `warning` for SEV3, `accent` for SEV4, `emphasis` for `none`); the state and counts
+      of a digest take each alert once, as last sent; the rendered text, a block per line; the
       group labels then the other common labels, at most ten and a count of the rest; and
       `Action.OpenUrl` buttons to the rule and its Alert Lens chart for at most three rules. Tenant
       text is only in `TextRun`s, which interpret no Markdown, HTML or mention. The default text is
       `pulsus.teams`, the plain default without its links. Labels, names, URLs and the incident pass
-      the policy (T16-019); a URL the policy would change has no button.
+      the policy (T16-019), a label's value under its key wherever it is shown; a URL the policy would change has no button.
     - *Size:* the body is at most 24,000 bytes (Teams refuses a message over 28 KB). A text that does
       not fit is rendered again over the longest prefix of the alerts whose text does, and the card
       counts the rest; the first alert is always carried, its text cut with `…` when it does not fit
@@ -1854,7 +1855,7 @@ Adaptive Card, email HTML and text, and SMS truncated to 160 characters with a `
   `contact.templates.<member>.invalid` or `.budget`). At send, an override that fails falls back to
   the default and records its code in `delivery_jobs.template_fallback` and every row of the job.
 - **Preview.** `POST /api/dash/v1/alerting/templates/preview` renders a fixed sample (one firing,
-  one NoData, one resolved alert) for `email`, `slack` or `webhook` under the organisation's
+  one NoData, one resolved alert) for `email`, `slack`, `teams` or `webhook` under the organisation's
   policy, with the SMS cut at 160 characters and each override's error (code, line, column, at
   most 80 bytes of template source, never data). The template library is #628 part 1, below; the
   rule and past-firing preview (§5.1) is #628 part 2.
