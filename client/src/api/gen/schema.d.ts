@@ -3907,7 +3907,7 @@ export interface components {
         SlackSettingsWrite: {
             url?: components["schemas"]["SecretInput"];
         };
-        /** @description A Slack integration's settings on create: the incoming-webhook URL (absolute https, or http with egress.allow_http; no user info; at most 2048 bytes). */
+        /** @description A Slack integration's settings on create: the incoming-webhook URL (absolute https, or http with egress.allow_http; no user info; no whitespace; at most 2048 bytes). */
         SlackSettingsCreate: {
             url: components["schemas"]["SecretInput"];
         };
@@ -3948,7 +3948,7 @@ export interface components {
         TeamsSettingsWrite: {
             url?: components["schemas"]["SecretInput"];
         };
-        /** @description A Microsoft Teams integration's settings on create: the URL of a Teams Workflows webhook (absolute https, also with egress.allow_http; no user info; at most 2048 bytes; contact.url.invalid). */
+        /** @description A Microsoft Teams integration's settings on create: the URL of a Teams Workflows webhook (absolute https, also with egress.allow_http; no user info; no whitespace; at most 2048 bytes; contact.url.invalid). */
         TeamsSettingsCreate: {
             url: components["schemas"]["SecretInput"];
         };
@@ -4011,7 +4011,7 @@ export interface components {
             endpoint?: components["schemas"]["SecretInput"];
             keys: components["schemas"]["PushKeysWrite"];
         };
-        /** @description A browser PushSubscription on create: the endpoint (absolute https, or http with egress.allow_http; no user info; at most 2048 bytes) and the keys. */
+        /** @description A browser PushSubscription on create: the endpoint (absolute https, or http with egress.allow_http; no user info; no whitespace; at most 2048 bytes) and the keys. */
         PushSubscriptionCreate: {
             endpoint: components["schemas"]["SecretInput"];
             keys: components["schemas"]["PushKeysCreate"];

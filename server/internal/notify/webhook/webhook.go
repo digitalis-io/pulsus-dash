@@ -20,6 +20,7 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/form"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/oauth2cc"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 )
@@ -83,7 +84,7 @@ func (n *Notifier) AcquireToken(ctx context.Context, dc *notify.DeliveryCtx) (an
 		return nil, errBadSecret
 	}
 	u, ok := dc.Secrets["url"]
-	if !ok || !n.checkURL(string(u)) {
+	if !ok || !form.CheckStoredURL(string(u), n.o.AllowHTTP) {
 		return nil, errBadURL
 	}
 	if !strings.HasPrefix(strings.ToLower(string(u)), "https://") {
@@ -135,7 +136,7 @@ func (n *Notifier) Send(ctx context.Context, _ *notify.RenderedNotification, dc 
 		return notify.Receipt{}, err
 	}
 	u, ok := dc.Secrets["url"]
-	if !ok || !n.checkURL(string(u)) {
+	if !ok || !form.CheckStoredURL(string(u), n.o.AllowHTTP) {
 		return notify.Receipt{}, errBadURL
 	}
 	h := http.Header{}

@@ -3943,7 +3943,7 @@ components:
       type: object
       additionalProperties: false
       required: [url]
-      description: 'A Slack integration''s settings on create: the incoming-webhook URL (absolute https, or http with egress.allow_http; no user info; at most 2048 bytes).'
+      description: 'A Slack integration''s settings on create: the incoming-webhook URL (absolute https, or http with egress.allow_http; no user info; no whitespace; at most 2048 bytes).'
       properties:
         url: { $ref: '#/components/schemas/SecretInput' }
     SlackIntegrationWrite:
@@ -3989,7 +3989,7 @@ components:
       type: object
       additionalProperties: false
       required: [url]
-      description: 'A Microsoft Teams integration''s settings on create: the URL of a Teams Workflows webhook (absolute https, also with egress.allow_http; no user info; at most 2048 bytes; contact.url.invalid).'
+      description: 'A Microsoft Teams integration''s settings on create: the URL of a Teams Workflows webhook (absolute https, also with egress.allow_http; no user info; no whitespace; at most 2048 bytes; contact.url.invalid).'
       properties:
         url: { $ref: '#/components/schemas/SecretInput' }
     TeamsIntegrationWrite:
@@ -4068,7 +4068,7 @@ components:
       type: object
       additionalProperties: false
       required: [endpoint, keys]
-      description: 'A browser PushSubscription on create: the endpoint (absolute https, or http with egress.allow_http; no user info; at most 2048 bytes) and the keys.'
+      description: 'A browser PushSubscription on create: the endpoint (absolute https, or http with egress.allow_http; no user info; no whitespace; at most 2048 bytes) and the keys.'
       properties:
         endpoint: { $ref: '#/components/schemas/SecretInput' }
         keys: { $ref: '#/components/schemas/PushKeysCreate' }

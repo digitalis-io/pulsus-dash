@@ -129,8 +129,11 @@ func sizeOf(v any) (int, error) {
 // card is one notification's card under construction: the parts that do not depend on how many
 // alerts the text carries.
 type card struct {
-	rn     *notify.RenderedNotification
-	value  func(string) string // the policy over one value
+	rn *notify.RenderedNotification
+	// alerts are the notification's alerts, each once: a digest carries an alert once per member
+	// that names it, and its last entry says how it stands.
+	alerts []notify.Alert
+	value  func(key, v string) string // the policy over one value of a label key ("" none)
 	style  string
 	state  string
 	labels []wireBlock
@@ -142,11 +145,12 @@ type card struct {
 //
 // The body never exceeds MaxBody. When the text does not fit, the notification is rendered again
 // over the longest prefix of its alerts whose text does (Kept), and the card counts the rest; the
-// first alert is always carried, its text cut with "…" (Cut) when it does not fit alone.
+// first alert is always carried, its text cut with "…" (Cut) when it does not fit alone. The title
+// stays the one over every alert, as the state line's counts do.
 //
 // Redaction (T16-019): the title and the text are the template engine's finished outputs; labels,
-// names, URLs and the incident number pass the policy here; the rest are fixed values of this
-// server. Any policy error fails with redact.ErrPolicy.
+// names, URLs and the incident number pass the policy here, a label's value under its own key; the
+// rest are fixed values of this server. Any policy error fails with redact.ErrPolicy.
 func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCtx, policy redact.Policy) (notify.RenderResult, error) {
 	if _, err := parse(dc.Settings); err != nil {
 		return notify.RenderResult{}, err
@@ -156,17 +160,17 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 		ctx = context.Background()
 	}
 	var perr error
-	c := &card{rn: rn, style: styleOf(rn), value: func(v string) string {
+	c := &card{rn: rn, alerts: alertsOf(rn), value: func(key, v string) string {
 		if perr != nil {
 			return ""
 		}
-		out, err := policy.Apply("", v)
+		out, err := policy.Apply(key, v)
 		if err != nil {
 			perr = redact.ErrPolicy
 		}
 		return out
 	}}
-	c.state = c.stateLine()
+	c.style, c.state = c.styleOf(), c.stateLine()
 	var err error
 	if c.labels, err = labelLines(rn, policy); err != nil {
 		return notify.RenderResult{}, err
@@ -191,11 +195,14 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 		return res, nil
 	}
 	try := func(k int) (notify.RenderResult, error) {
-		title, text, fallback, err := rn.Rerender(rn.Alerts[:k])
+		_, text, fallback, err := rn.Rerender(rn.Alerts[:k])
 		if err != nil {
 			return notify.RenderResult{}, err
 		}
-		body, cut, err := build(k, title, text)
+		if fallback == "" {
+			fallback = rn.Fallback // the title's render
+		}
+		body, cut, err := build(k, rn.Title, text)
 		return notify.RenderResult{Body: body, Fallback: fallback, Kept: k, Cut: cut}, err
 	}
 	return longestPrefix(total, try)
@@ -240,7 +247,11 @@ func (c *card) build(kept int, title, text string) (body []byte, cut bool, err e
 	header := wireHeader{Type: "Container", Style: c.style, Bleed: true, Items: []wireBlock{
 		block("", wireRun{Type: "TextRun", Text: templates.Truncate(title, maxTitle), Size: "medium", Weight: "bolder"}),
 		block(tight, wireRun{Type: "TextRun", Text: c.state, Subtle: true})}}
-	buttons, err := c.buttons(c.rn.Alerts[:kept])
+	named := c.alerts
+	if kept < len(c.rn.Alerts) {
+		named = c.rn.Alerts[:kept]
+	}
+	buttons, err := c.buttons(named)
 	if err != nil {
 		return nil, false, err
 	}
@@ -332,6 +343,22 @@ func more(n int, thing string) string {
 // firing reports whether the alert still fires.
 func firing(a *notify.Alert) bool { return a.Status != "resolved" }
 
+// alertsOf are the notification's alerts; a digest's with only the last entry of each episode
+// (notify.DedupeAlerts, as the alert history records them). An alert without a key (a payload of an
+// earlier release) goes by its rule and fingerprint.
+func alertsOf(rn *notify.RenderedNotification) []notify.Alert {
+	if rn.Digest == nil {
+		return rn.Alerts
+	}
+	as := slices.Clone(rn.Alerts)
+	for i := range as {
+		if as[i].Key == "" {
+			as[i].Key = as[i].RuleID.String() + as[i].Fingerprint
+		}
+	}
+	return notify.DedupeAlerts(as)
+}
+
 // The states of a notification, by its worst firing alert.
 type state int
 
@@ -345,16 +372,19 @@ const (
 var stateNames = [...]string{stateResolved: "Resolved", stateNoData: "No data", stateError: "Error", stateFiring: "Firing"}
 
 // stateOf is the state of a notification: resolved, else its worst firing alert's pulsus_state
-// (firing, or none, over error over nodata).
-func stateOf(rn *notify.RenderedNotification) state {
-	if rn.Status == "resolved" {
+// (firing, or none, over error over nodata). A digest whose alerts have all resolved is resolved,
+// whatever its members said; any other notification of status firing without a firing alert is firing
+// (the pipeline watchdog sends an earlier episode's resolution so when the finding fires again).
+func (c *card) stateOf() state {
+	if c.rn.Status == "resolved" {
 		return stateResolved
 	}
-	worst := stateNoData
-	for i := range rn.Alerts {
-		if a := &rn.Alerts[i]; firing(a) {
+	worst := stateResolved
+	for i := range c.alerts {
+		if a := &c.alerts[i]; firing(a) {
 			switch a.Labels["pulsus_state"] {
 			case "nodata":
+				worst = max(worst, stateNoData)
 			case "error":
 				worst = max(worst, stateError)
 			default:
@@ -362,16 +392,24 @@ func stateOf(rn *notify.RenderedNotification) state {
 			}
 		}
 	}
+	if worst == stateResolved && (c.rn.Digest == nil || len(c.alerts) == 0) {
+		return stateFiring
+	}
 	return worst
 }
 
-// severityStyle is the header style of the less severe labels; any other (or none) is attention.
-var severityStyle = map[string]string{"sev3": "warning", "warning": "warning", "sev4": "accent", "info": "accent"}
+// The header styles of a firing alert, by its severity: severityRank indexes styles. No severity,
+// or an unknown one, is attention; "none" (the heartbeat's) is neutral.
+var (
+	styles       = [...]string{"emphasis", "accent", "warning", "attention"}
+	severityRank = map[string]int{"none": 0, "sev4": 1, "info": 1, "sev3": 2, "warning": 2}
+)
 
 // styleOf is the header's style: resolved good, error warning, NoData emphasis; firing by the most
-// severe label of the alerts in that state: attention, warning or accent.
-func styleOf(rn *notify.RenderedNotification) string {
-	switch stateOf(rn) {
+// severe label of the alerts in that state (attention when none is listed). The label is read as the
+// policy leaves it, so a protected severity shows no hint.
+func (c *card) styleOf() string {
+	switch c.stateOf() {
 	case stateResolved:
 		return "good"
 	case stateError:
@@ -379,28 +417,36 @@ func styleOf(rn *notify.RenderedNotification) string {
 	case stateNoData:
 		return "emphasis"
 	}
-	style := "accent"
-	for i := range rn.Alerts {
-		a := &rn.Alerts[i]
+	top := len(styles) - 1
+	worst := -1
+	seen := map[string]bool{}
+	for i := range c.alerts {
+		a := &c.alerts[i]
 		if st := a.Labels["pulsus_state"]; !firing(a) || st == "nodata" || st == "error" {
 			continue
 		}
-		switch severityStyle[strings.ToLower(a.Labels["severity"])] {
-		case "accent":
-		case "warning":
-			style = "warning"
-		default:
-			return "attention"
+		sev := a.Labels["severity"]
+		if seen[sev] {
+			continue
 		}
+		seen[sev] = true
+		rank, ok := severityRank[strings.ToLower(c.value("severity", sev))]
+		if !ok {
+			rank = top
+		}
+		worst = max(worst, rank)
 	}
-	return style
+	if worst < 0 {
+		worst = top
+	}
+	return styles[worst]
 }
 
 // stateLine says the state in words, with the counts of every alert and the incident's number.
 func (c *card) stateLine() string {
 	fires := 0
-	for i := range c.rn.Alerts {
-		if firing(&c.rn.Alerts[i]) {
+	for i := range c.alerts {
+		if firing(&c.alerts[i]) {
 			fires++
 		}
 	}
@@ -408,21 +454,22 @@ func (c *card) stateLine() string {
 	if fires > 0 {
 		counts = append(counts, fmt.Sprintf("%d firing", fires))
 	}
-	if r := len(c.rn.Alerts) - fires; r > 0 {
+	if r := len(c.alerts) - fires; r > 0 {
 		counts = append(counts, fmt.Sprintf("%d resolved", r))
 	}
-	parts := []string{stateNames[stateOf(c.rn)]}
+	parts := []string{stateNames[c.stateOf()]}
 	if len(counts) > 0 {
 		parts = append(parts, strings.Join(counts, ", "))
 	}
 	if c.rn.Incident != nil && c.rn.Incident.ID != "" {
-		parts = append(parts, templates.Truncate(c.value(c.rn.Incident.ID), maxIncident))
+		parts = append(parts, templates.Truncate(c.value("", c.rn.Incident.ID), maxIncident))
 	}
 	return strings.Join(parts, " · ")
 }
 
-// internalLabels are the labels this server sets for itself (T16 §4.9): never shown or counted.
-var internalLabels = []string{"alertstate", "pulsus_state", "pulsus_rule_uid"}
+// internalLabels are the labels this server sets for itself (T16 §4.9; the last two on
+// pipeline-health and heartbeat notifications): never shown or counted.
+var internalLabels = []string{"alertstate", "pulsus_state", "pulsus_rule_uid", "pulsus_system", "pulsus_meta"}
 
 // labelLines are the notification's labels, a line each: the group labels, then the other common
 // labels, each sorted; at most ten, within maxLabelBytes, then the number left out.
@@ -442,12 +489,14 @@ func labelLines(rn *notify.RenderedNotification, policy redact.Policy) ([]wireBl
 	if err != nil {
 		return nil, err
 	}
-	common, err := redacted(rn.CommonLabels)
+	// The group's keys leave by their own names: two keys may mask alike.
+	others := maps.Clone(rn.CommonLabels)
+	for k := range rn.GroupLabels {
+		delete(others, k)
+	}
+	common, err := redacted(others)
 	if err != nil {
 		return nil, err
-	}
-	for k := range group {
-		delete(common, k)
 	}
 	var out []wireBlock
 	left, budget, spacing := 0, maxLabelBytes, apart
@@ -484,7 +533,7 @@ func (c *card) buttons(alerts []notify.Alert) ([]wireAction, error) {
 	seen := map[string]bool{}
 	rules, budget := 0, maxButtonBytes
 	add := func(title, u string) error {
-		if !form.CheckURL(u, true) || c.value(u) != u {
+		if !form.CheckURL(u, true) || c.value("", u) != u {
 			return nil
 		}
 		a := wireAction{Type: "Action.OpenUrl", Title: templates.Truncate(title, maxButton), URL: u}
@@ -502,11 +551,10 @@ func (c *card) buttons(alerts []notify.Alert) ([]wireAction, error) {
 		}
 		seen[a.GeneratorURL] = true
 		before := len(out)
-		name := a.Labels["alertname"]
-		if name == "" {
-			name = "alert"
+		name := "alert"
+		if v := a.Labels["alertname"]; v != "" {
+			name = c.value("alertname", v)
 		}
-		name = c.value(name)
 		if err := add("Rule: "+name, a.GeneratorURL); err != nil {
 			return nil, err
 		}

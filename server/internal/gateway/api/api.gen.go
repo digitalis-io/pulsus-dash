@@ -7571,7 +7571,7 @@ type PushSettings struct {
 
 // PushSettingsCreate A push integration's settings on create. Requires server.public_url (contact.push.public_url_required).
 type PushSettingsCreate struct {
-	// Subscription A browser PushSubscription on create: the endpoint (absolute https, or http with egress.allow_http; no user info; at most 2048 bytes) and the keys.
+	// Subscription A browser PushSubscription on create: the endpoint (absolute https, or http with egress.allow_http; no user info; no whitespace; at most 2048 bytes) and the keys.
 	Subscription PushSubscriptionCreate `json:"subscription"`
 	TtlSeconds   *int                   `json:"ttlSeconds,omitempty"`
 	Urgency      *string                `json:"urgency,omitempty"`
@@ -7598,7 +7598,7 @@ type PushSubscription struct {
 	Keys PushKeys `json:"keys"`
 }
 
-// PushSubscriptionCreate A browser PushSubscription on create: the endpoint (absolute https, or http with egress.allow_http; no user info; at most 2048 bytes) and the keys.
+// PushSubscriptionCreate A browser PushSubscription on create: the endpoint (absolute https, or http with egress.allow_http; no user info; no whitespace; at most 2048 bytes) and the keys.
 type PushSubscriptionCreate struct {
 	// Endpoint Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
 	Endpoint *SecretInput `json:"endpoint"`
@@ -8099,7 +8099,7 @@ type SlackIntegrationCreate struct {
 	Disabled *bool                      `json:"disabled,omitempty"`
 	Kind     SlackIntegrationCreateKind `json:"kind"`
 
-	// Settings A Slack integration's settings on create: the incoming-webhook URL (absolute https, or http with egress.allow_http; no user info; at most 2048 bytes).
+	// Settings A Slack integration's settings on create: the incoming-webhook URL (absolute https, or http with egress.allow_http; no user info; no whitespace; at most 2048 bytes).
 	Settings SlackSettingsCreate `json:"settings"`
 	Uid      *IntegrationUid     `json:"uid,omitempty"`
 }
@@ -8126,7 +8126,7 @@ type SlackSettings struct {
 	Url *SecretStatus `json:"url,omitempty"`
 }
 
-// SlackSettingsCreate A Slack integration's settings on create: the incoming-webhook URL (absolute https, or http with egress.allow_http; no user info; at most 2048 bytes).
+// SlackSettingsCreate A Slack integration's settings on create: the incoming-webhook URL (absolute https, or http with egress.allow_http; no user info; no whitespace; at most 2048 bytes).
 type SlackSettingsCreate struct {
 	// Url Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
 	Url *SecretInput `json:"url"`
@@ -8220,7 +8220,7 @@ type TeamsIntegrationCreate struct {
 	Disabled *bool                      `json:"disabled,omitempty"`
 	Kind     TeamsIntegrationCreateKind `json:"kind"`
 
-	// Settings A Microsoft Teams integration's settings on create: the URL of a Teams Workflows webhook (absolute https, also with egress.allow_http; no user info; at most 2048 bytes; contact.url.invalid).
+	// Settings A Microsoft Teams integration's settings on create: the URL of a Teams Workflows webhook (absolute https, also with egress.allow_http; no user info; no whitespace; at most 2048 bytes; contact.url.invalid).
 	Settings TeamsSettingsCreate `json:"settings"`
 	Uid      *IntegrationUid     `json:"uid,omitempty"`
 }
@@ -8247,7 +8247,7 @@ type TeamsSettings struct {
 	Url *SecretStatus `json:"url,omitempty"`
 }
 
-// TeamsSettingsCreate A Microsoft Teams integration's settings on create: the URL of a Teams Workflows webhook (absolute https, also with egress.allow_http; no user info; at most 2048 bytes; contact.url.invalid).
+// TeamsSettingsCreate A Microsoft Teams integration's settings on create: the URL of a Teams Workflows webhook (absolute https, also with egress.allow_http; no user info; no whitespace; at most 2048 bytes; contact.url.invalid).
 type TeamsSettingsCreate struct {
 	// Url Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
 	Url *SecretInput `json:"url"`
