@@ -133,9 +133,9 @@ function litFill(ctx: Ctx2D, l: PieLayout, colour: string): CanvasGradient {
     l.cx - LIGHT.x * l.r,
     l.cy - LIGHT.y * l.r,
   );
-  g.addColorStop(0, lighten(colour, 0.24));
+  g.addColorStop(0, lighten(colour, 0.1));
   g.addColorStop(0.45, colour);
-  g.addColorStop(1, darken(colour, 0.22));
+  g.addColorStop(1, darken(colour, 0.26));
   return g;
 }
 
@@ -151,7 +151,7 @@ function dome(ctx: Ctx2D, l: PieLayout, colour: string): void {
     g.addColorStop(0, withAlpha(deep, 0.62));
     g.addColorStop(0.22, withAlpha(deep, 0.14));
     g.addColorStop(0.36, withAlpha(crown, 0.1));
-    g.addColorStop(0.56, withAlpha(crown, 0.3));
+    g.addColorStop(0.56, withAlpha(crown, 0.2));
     g.addColorStop(0.74, withAlpha(crown, 0.06));
     g.addColorStop(0.86, withAlpha(deep, 0.12));
     g.addColorStop(1, withAlpha(deep, 0.6));
@@ -174,8 +174,8 @@ function gloss(ctx: Ctx2D, l: PieLayout, ground: string): void {
   const x = l.cx + LIGHT.x * at;
   const y = l.cy + LIGHT.y * at;
   const g = ctx.createRadialGradient(x, y, 0, x, y, l.r * 0.75);
-  g.addColorStop(0, withAlpha(white, 0.3));
-  g.addColorStop(0.35, withAlpha(white, 0.1));
+  g.addColorStop(0, withAlpha(white, 0.24));
+  g.addColorStop(0.3, withAlpha(white, 0.06));
   g.addColorStop(1, withAlpha(white, 0));
   ctx.fillStyle = g;
   ringPath(ctx, l);
