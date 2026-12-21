@@ -34,7 +34,7 @@ import { statGrid, statTextMode } from './statLayout';
 import { splitValue } from './gauge';
 import { frameSummary } from './summary';
 import { fillTabular, tabularWidth } from './tabular';
-import { fitText } from './text';
+import { distinctLabels, fitText } from './text';
 
 /**
  * A tile's wash at its foot, by what it says (T22 §4.2): under `background` a problem burns
@@ -189,8 +189,13 @@ const CALM_SERIES = [0, 2, 3, 4, 6] as const;
  */
 function ownColour(i: LayerInput, spec: StatSpec, x: StatTile, single: boolean): string {
   if (!Number.isFinite(x.value)) return '';
-  if (spec.title === '' || (!single && Object.keys(x.labels).length > 0))
-    return i.colours.series[seriesColourIndex(x)] ?? '';
+  if (!single && Object.keys(x.labels).length > 0) {
+    const at = seriesColourIndex(x);
+    // Beside a sparkline the tile is its series; with none, a warm hue would only read as a warning.
+    const calm = x.spark === null ? (CALM_SERIES[at % CALM_SERIES.length] ?? 0) : at;
+    return i.colours.series[calm] ?? '';
+  }
+  if (spec.title === '') return i.colours.series[seriesColourIndex(x)] ?? '';
   let h = 0;
   for (const c of spec.title) h = (Math.imul(h, 31) + (c.codePointAt(0) ?? 0)) >>> 0;
   return i.colours.series[CALM_SERIES[h % CALM_SERIES.length] ?? 0] ?? '';
@@ -367,6 +372,7 @@ function drawTile(
   dim: boolean,
   ring: boolean,
   data: FrameData,
+  label: string,
 ): void {
   const { ctx } = i;
   if (r.width < 2 * PAD || r.height < 2 * PAD) return;
@@ -384,7 +390,7 @@ function drawTile(
   const room = r.width - 2 * PAD;
   let y = r.y + PAD;
   if (mode !== 'name') {
-    fillSmall(ctx, i, x.name, r.x + PAD, y + LINE_H / 2, room);
+    fillSmall(ctx, i, label, r.x + PAD, y + LINE_H / 2, room);
     y += LINE_H;
   }
   const spark = sparkSeries(x);
@@ -430,7 +436,7 @@ function drawTile(
     ctx.fillStyle = figuresFill(i, c.text, c.line, vy, px);
     const fitted = mode === 'name' ? (fitText(ctx, main, r.x + r.width - PAD - at) ?? main) : main;
     if (mode === 'name') ctx.fillText(fitted, at, vy);
-    else fillTabular(ctx, fitted, at, vy);
+    else ctx.fillText(fitted, at, vy);
     y += px * font.lineHeight.tight;
     if (d !== null) {
       fillSmall(ctx, i, d, r.x + PAD, y + LINE_H / 2, room);
@@ -465,11 +471,28 @@ export function drawStat(i: LayerInput): LayerModel {
     i.selection,
     tiles.map((x) => x.key),
   );
+  // Names too long for their tile are cut where they still differ (`…-00`, not three `dev-pulsus…`).
+  i.ctx.font = BAR_FONT;
+  const labels = distinctLabels(
+    (s) => i.ctx.measureText(s).width,
+    tiles.map((x) => x.name),
+    Math.min(...rects.map((r) => r.width)) - 2 * PAD,
+  );
   tiles.forEach((x, k) => {
     const r = rects[k];
     if (r === undefined) return;
     const hit = matched?.has(x.key) === true;
-    drawTile(i, spec, x, r, tiles.length, matched !== null && !hit, hit, i.data);
+    drawTile(
+      i,
+      spec,
+      x,
+      r,
+      tiles.length,
+      matched !== null && !hit,
+      hit,
+      i.data,
+      labels?.[k] ?? x.name,
+    );
   });
   const finite = tiles.map((x) => x.value).filter((v) => Number.isFinite(v));
   const cov = i.data.kind === 'stats' ? i.data.coverage : null;
