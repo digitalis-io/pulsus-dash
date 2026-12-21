@@ -218,10 +218,11 @@ function coloursOf(i: LayerInput, spec: StatSpec, x: StatTile, single: boolean) 
   return { text, line: series };
 }
 
-/** Text in the UI sans at `font.size.sm`, `text-muted`, fitted to `room` (null: nothing fits). */
+/** Text in the UI sans at `font.size.sm`, quieter than the value, fitted to `room` (null: nothing fits). */
 function fillSmall(ctx: Ctx2D, i: LayerInput, text: string, x: number, y: number, room: number) {
   ctx.font = BAR_FONT;
-  ctx.fillStyle = i.colours.axisText;
+  // On a tile's colour wash the muted grey would sink; the text colour, a little quieter, reads.
+  ctx.fillStyle = i.plain === true ? i.colours.axisText : withAlpha(i.colours.text, 0.82);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   const fitted = ctx.measureText(text).width <= room ? text : fitText(ctx, text, room);
