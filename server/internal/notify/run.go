@@ -680,10 +680,11 @@ func (r *job) send(ctx context.Context, attempt int64) (Receipt, Outcome, bool, 
 			notStarted = true
 			return nil
 		}
-		// A send starts only when it ends inside the claim (#754): a worker that stalled after its
-		// mark leaves the job to its claim's expiry (an unknown outcome, resent), so a reclaim never
-		// overlaps a request of this claim.
-		if !r.strict() && time.Now().Add(r.T).After(r.claimDeadline()) {
+		// An ordered job's send starts only when it ends inside the claim (#754): a worker that
+		// stalled after its mark leaves the job to its claim's expiry (an unknown outcome, resent
+		// or superseded), so a reclaim never overlaps a request of this claim. Other kinds keep
+		// ADR-0074's stale send (one row per HTTP attempt).
+		if r.j.OrderKey != nil && !r.strict() && time.Now().Add(r.T).After(r.claimDeadline()) {
 			notStarted, r.late = true, true
 			return nil
 		}
