@@ -28,7 +28,9 @@ type EventsStub struct {
 // Event is one event an EventsRoute received: the raw body as sent, its decoded members and the
 // time it arrived.
 type Event struct {
-	At     time.Time
+	At time.Time
+	// Done is when the stub answered (after any delay).
+	Done   time.Time
 	Header http.Header
 	Raw    []byte
 	Action string
@@ -51,7 +53,16 @@ type EventsRoute struct {
 	events    []Event
 	incidents []*Incident
 	answer    func(i int) (int, string)
+	delay     func(i int) time.Duration
 	calls     int
+}
+
+// SetDelay makes call i (0-based) wait delay(i) before it is answered: the request stays in
+// flight at the sender.
+func (r *EventsRoute) SetDelay(delay func(i int) time.Duration) {
+	r.mu.Lock()
+	r.delay = delay
+	r.mu.Unlock()
 }
 
 var (
@@ -123,6 +134,16 @@ func (s *EventsStub) serve(w http.ResponseWriter, req *http.Request) {
 	if r.answer != nil {
 		code, ra = r.answer(i)
 	}
+	var wait time.Duration
+	if r.delay != nil {
+		wait = r.delay(i)
+	}
+	if wait > 0 {
+		r.mu.Unlock()
+		time.Sleep(wait)
+		r.mu.Lock()
+	}
+	r.events[i].Done = time.Now()
 	if code != 0 && code != http.StatusAccepted {
 		r.mu.Unlock()
 		if ra != "" {
