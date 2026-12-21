@@ -353,7 +353,8 @@ export const messages = {
     'Line, Heatmap and Stat draw metric queries. Choose Auto, Logs or Bars for log lines.',
   'panel.logs.label': 'Log lines: {title}',
   'panel.logs.fullScreen': 'Shown at full screen',
-  'panel.logs.loadFailed': "Log lines couldn't be shown. Reload the page to try again.",
+  'panel.logs.loadFailed':
+    "Log lines couldn't be shown. Your changes to this board are kept while this page is open.",
   'panel.unit': 'in {unit}',
   'panel.loading': 'Loading',
   'panel.empty': 'Add a query',

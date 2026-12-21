@@ -3,56 +3,31 @@
  * dialogs are dynamic entries. Until a dialog's chunk arrives, its modal shell shows at once, with
  * the dialog's title, the focus inside it, "Loading editor…" and Cancel (Escape and a click outside
  * cancel too). A cancel ends the request as it is asked, before the shell's exit animation plays,
- * so a chunk that arrives during the exit or later opens nothing; the slot then unmounts. A failed import shows its notice in the same shell, with Retry
- * (imports again) and Close; the board's draft is in the page, so the notice says the changes are
- * kept while the page is open, and Close returns to the board, where they still save.
+ * so a chunk that arrives during the exit or later opens nothing; the slot then unmounts. The
+ * arrived dialog renders in a transition (#111, PRF-005), as `BoardPage` opens an editor, and a
+ * close asked while that render is pending still wins. A failed import shows its notice in the
+ * same shell, with Retry and Close; the board's draft is in the page, so the notice says the
+ * changes are kept while the page is open, and Close returns to the board, where they still save.
  *
- * A `DialogLoader` holds one import per page: the loaded component once it arrives (so a later
- * open renders it directly, with no shell), or nothing after a failure (so Retry imports again).
+ * A `DialogLoader` is the shared chunk loader (`app/chunkLoader.ts`): one import per page, the
+ * loaded component kept (a later open renders it directly, with no shell), a failure forgotten so
+ * Retry imports again, first requesting the stylesheets whose requests failed.
  */
-import { useEffect, useRef, useState, type ComponentType, type JSX } from 'react';
+import { startTransition, useEffect, useRef, useState, type ComponentType, type JSX } from 'react';
+import { chunkLoader, type ChunkLoader } from '../../app/chunkLoader';
 import { t } from '../../i18n/t';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { ModalDialog, type ModalDialogProps } from '../../kit/Dialog';
 import styles from './LazyDialog.module.css';
 
-export interface DialogLoader<P extends object> {
-  /** The component, once its chunk has arrived. */
-  loaded(): ComponentType<P> | null;
-  /** Starts the import (one at a time); a failure is forgotten, so the next call imports again. */
-  load(): Promise<ComponentType<P>>;
-  /** Tests only: forgets the import, and imports with `importer` from now on (omitted: the module's). */
-  reset(importer?: () => Promise<ComponentType<P>>): void;
-}
+/** The loader of an on-demand dialog: the shared chunk loader of its component (`chunkLoader`). */
+export type DialogLoader<P extends object> = ChunkLoader<ComponentType<P>>;
 
 export function dialogLoader<P extends object>(
   importer: () => Promise<ComponentType<P>>,
 ): DialogLoader<P> {
-  let current = importer;
-  let pending: Promise<ComponentType<P>> | null = null;
-  let done: ComponentType<P> | null = null;
-  return {
-    loaded: () => done,
-    load() {
-      pending ??= current().then(
-        (c) => {
-          done = c;
-          return c;
-        },
-        (e: unknown) => {
-          pending = null;
-          throw e;
-        },
-      );
-      return pending;
-    },
-    reset(next) {
-      current = next ?? importer;
-      pending = null;
-      done = null;
-    },
-  };
+  return chunkLoader(importer);
 }
 
 type Phase<P extends object> =
@@ -83,14 +58,20 @@ export function LazyDialog<P extends object>(p: LazyDialogProps<P>): JSX.Element
   });
   const loading = phase.kind === 'loading';
   // Set the moment a close is asked (Cancel, Escape, a click outside, Close), before the shell's
-  // exit plays: an import that resolves during the exit renders nothing (#752 review r2).
+  // exit plays: an import that resolves during the exit renders nothing (#752 review r2). `closing`
+  // also holds back an arrived dialog whose transition is still pending (review r3).
   const cancelled = useRef(false);
+  const [closing, setClosing] = useState(false);
   useEffect(() => {
     if (!loading) return undefined;
     let live = true;
     loader.load().then(
       (Component) => {
-        if (live && !cancelled.current) setPhase({ kind: 'ready', Component });
+        if (live && !cancelled.current) {
+          startTransition(() => {
+            setPhase({ kind: 'ready', Component });
+          });
+        }
       },
       () => {
         if (live && !cancelled.current) setPhase({ kind: 'failed' });
@@ -100,19 +81,22 @@ export function LazyDialog<P extends object>(p: LazyDialogProps<P>): JSX.Element
       live = false;
     };
   }, [loader, loading]);
-  if (phase.kind === 'ready') {
+  if (phase.kind === 'ready' && !closing) {
     const { Component } = phase;
     return <Component {...p.props} />;
   }
+  // Loading, or arrived while a close plays out: the shell's pending view.
+  const waiting = phase.kind !== 'failed';
   return (
     <ModalDialog
       title={p.title}
       isOpen
-      busy={loading}
+      busy={waiting}
       {...(p.size === undefined ? {} : { size: p.size })}
       {...(p.origin === undefined ? {} : { origin: p.origin })}
       onCloseRequest={() => {
         cancelled.current = true;
+        setClosing(true);
         return true;
       }}
       onOpenChange={(open) => {
@@ -120,7 +104,7 @@ export function LazyDialog<P extends object>(p: LazyDialogProps<P>): JSX.Element
       }}
     >
       <div className={cx(styles['body'])} data-lazy-dialog={phase.kind}>
-        {loading ? (
+        {waiting ? (
           <p className={cx(styles['message'])}>{t('lazy.loading')}</p>
         ) : (
           <p role="alert" className={cx(styles['notice'])}>
@@ -128,7 +112,7 @@ export function LazyDialog<P extends object>(p: LazyDialogProps<P>): JSX.Element
           </p>
         )}
         <div className={cx(styles['footer'])}>
-          {!loading && (
+          {!waiting && (
             <Button
               variant="primary"
               onPress={() => {
@@ -138,7 +122,7 @@ export function LazyDialog<P extends object>(p: LazyDialogProps<P>): JSX.Element
               {t('lazy.retry')}
             </Button>
           )}
-          <Button slot="close">{t(loading ? 'lazy.cancel' : 'lazy.close')}</Button>
+          <Button slot="close">{t(waiting ? 'lazy.cancel' : 'lazy.close')}</Button>
         </div>
       </div>
     </ModalDialog>
