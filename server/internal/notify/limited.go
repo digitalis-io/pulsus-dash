@@ -25,7 +25,7 @@ import (
 // limited reports whether the job's attempts take send tokens: notification jobs only, never a
 // test send, a pipeline meta notification or a heartbeat send (#645: its schedule is its own).
 func (r *job) limited() bool {
-	return r.j.Kind == "notification" && r.n.GroupKey != MetaGroupKey && r.n.GroupKey != model.HeartbeatGroupKey && r.n.Bound == nil
+	return r.j.Kind == "notification" && r.n.GroupKey != MetaGroupKey && r.n.GroupKey != model.HeartbeatGroupKey
 }
 
 // rateLimit is the contact point's integration limit (nil: none).

@@ -1105,13 +1105,8 @@ v2** integration to the service and copy its **integration key** (the routing ke
 - **One incident per alert group.** Every notification of one alert group carries the same
   deduplication key, so the first one opens an incident, repeats update it, and the group's
   resolved notification resolves it. If the group fires again later, PagerDuty opens a new
-  incident. **Send resolved** stays on: a contact point with a PagerDuty integration cannot turn
-  it off. PagerDuty does the grouping, routing, escalation and on-call schedules.
-- **Incidents never stay open behind your back.** If you re-route the alerts, change the routing
-  key, or remove or disable the integration while an incident is open, the incident is resolved
-  at the service that got it (with the old key), and a still-firing alert opens a new incident
-  where it goes now. A move that keeps the same service keeps the incident. If a resolve cannot be
-  sent, it shows as failed in the delivery history.
+  incident. Keep **send resolved** on (the default), or incidents stay open until someone resolves
+  them in PagerDuty. PagerDuty does the grouping, routing, escalation and on-call schedules.
 - **What it shows.** The title as the incident summary, the source (the alerts' `instance`,
   `host`, `service` or `job`, else the contact point's name), the severity, the notification text,
   the alert counts and the common labels as custom details, your custom details, and links to the
@@ -1127,7 +1122,7 @@ v2** integration to the service and copy its **integration key** (the routing ke
   resolve it in PagerDuty. If PagerDuty refuses the key, the test fails with HTTP 400.
 - The routing key is write-only: it shows as set with its last four characters, and is never in
   a log, a delivery record or an answer.
-- A contact point with a PagerDuty integration cannot be the [heartbeat](#the-heartbeat-a-dead-mans-switch)
+- Do not use a contact point with a PagerDuty integration as the [heartbeat](#the-heartbeat-a-dead-mans-switch)
   contact point: the heartbeat is a firing alert about once a minute, so it would keep one
   incident open and page. Point the heartbeat at a dead-man's-switch receiver instead.
 - One-way for now: acknowledging or resolving in PagerDuty does not change the alert in Dash

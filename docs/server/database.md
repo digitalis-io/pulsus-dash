@@ -1222,26 +1222,6 @@ then on the sources guard refuses its folds and episode writes there. There
 is no Down section (T11-012); the reverse drops the tables, the columns, the three triggers and
 their functions and restores migration 17's `pulsus_dispatch_guard`.
 
-## Schema (migration 41)
-
-`server/migrations/00041_pagerduty_incidents.sql` (#754, T11 §4.6,
-[PagerDuty resolve handoff](pagerduty.md#resolve-handoff)) adds one new, empty table: no backfill
-and no rewrite (T11-012 to T11-014), under a 5 s lock timeout and a 1 min statement timeout.
-
-| Object | Columns and checks |
-|---|---|
-| `pagerduty_incidents` | `(org_id, id)`: the contact point and integration uid that triggered, `group_key` and `group_hash` (its SHA-256), `dedup_key` (64 hex), the destination (`secret_id`, `secret_table` `contact_points` or `orgs`, `secret_owner`, `secret_field`, `secret_rotated_at`, `region` `us` or `eu`), `state` `open`, `orphaned` or `resolving` (with `resolve_job` exactly when not `open`), `retained` (the secret is the row's own copy); unique per group and destination (`pagerduty_incidents_dest`), indexed by contact point and group |
-
-The table carries the RLS template; `pulsus_app` holds `SELECT, INSERT, UPDATE, DELETE`. The
-statements are in `server/queries/pagerduty.sql`: the worker's `PagerDutyIncidentAtDest`
-(`FOR UPDATE`), `InsertPagerDutyIncident`, `AdoptPagerDutyIncident`, `ClaimPagerDutyResolve` and
-`DeletePagerDutyIncident`; the dispatcher's and the contact-point service's
-`OpenPagerDutyIncidentsOf{Group,Integrations}` (`FOR UPDATE`), `OrphanPagerDutyIncident`,
-`EnqueueBoundResolve` (a `delivery_jobs` row with its body), `PagerDutyIncidentsOfSecret`,
-`RetainPagerDutySecret`, and `BumpReceiverRevision` / `BumpRouteRevision` (a re-key retires the
-contact point's lineages). A schema-40 binary serves schema 41: it never reads the table. There is
-no Down section (T11-012); the reverse drops the table.
-
 ## Schema (migration 40)
 
 `server/migrations/00040_webhook_auth.sql` (#602, T11 §4.6,

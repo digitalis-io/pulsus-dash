@@ -72,11 +72,6 @@ keep one value, and only the winner appends `secret.create`. The row keeps no `l
 (`ErrLockOrder`). The slots created this way are the history routes' instance key
 (`alerting.instance-key`, through `EnsureOrgKey`) and the push integration's VAPID key
 (`alerting.push.vapid`: the hex of a P-256 scalar, [push](push.md#the-vapid-key), #662).
-A PagerDuty routing key that a save replaces or clears while an incident still owes a resolve to it
-is copied first (`ApplyAllRetaining` or `DeleteOwnerRetaining`, under the same owner lock and in the
-same audit batch) into an organisation-owned slot `retained.pagerduty.<incident row id>`; only that
-row uses it, and `DeleteRetained` deletes it with the row (it refuses any slot outside
-`retained.`; [PagerDuty](pagerduty.md#resolve-handoff), #754).
 
 Invalid input is an `*InputError` whose `Error()` is `secrets: invalid input (<key>)` and never
 carries the value:

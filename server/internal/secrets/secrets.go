@@ -17,7 +17,6 @@ import (
 	"log/slog"
 	"regexp"
 	"slices"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -187,152 +186,35 @@ type pending struct {
 // order: the owner key, the slot keys in ascending field order, then the audit lock (last, once).
 // On error the caller rolls back.
 func (s *Store) ApplyAll(ctx context.Context, tx *store.OrgTx, actor core.Actor, o OwnerRow, inputs map[string]Input) (map[string]uuid.UUID, error) {
-	refs, _, err := s.ApplyAllRetaining(ctx, tx, actor, o, inputs, nil)
-	return refs, err
-}
-
-// Retain is a stored value to keep when its slot is replaced or cleared (#754): the value of the
-// owner's field Field, while it is still the version (Ref, RotatedAt), is copied into the new
-// organisation-owned slot To before the inputs apply.
-type Retain struct {
-	Field     string
-	Ref       uuid.UUID
-	RotatedAt time.Time
-	To        Owner
-}
-
-// Retained is a retained copy: its ref and rotated_at; a zero Ref when the field no longer held
-// that version (nothing was copied).
-type Retained struct {
-	Ref       uuid.UUID
-	RotatedAt time.Time
-}
-
-// RetainedPrefix starts the field of every retained copy (owner table orgs): only such a row is
-// ever deleted by DeleteRetained.
-const RetainedPrefix = "retained."
-
-// ApplyAllRetaining is ApplyAll that first copies each retain's value (same locks and
-// precondition; the copies' secret.set events join the batch). It returns the refs and, parallel
-// to retain, the copies.
-func (s *Store) ApplyAllRetaining(ctx context.Context, tx *store.OrgTx, actor core.Actor, o OwnerRow, inputs map[string]Input,
-	retain []Retain) (map[string]uuid.UUID, []Retained, error) {
 	if err := checkTable(o.Table, o.ID); err != nil {
-		return nil, nil, err
-	}
-	if err := s.checkRetain(o, retain); err != nil {
-		return nil, nil, err
-	}
-	if len(retain) > 0 && s.ring == nil {
-		return nil, nil, ErrDisabled
+		return nil, err
 	}
 	set := false
 	for f, in := range inputs {
 		if err := checkOwner(Owner{Table: o.Table, ID: o.ID, Field: f}); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if in.op > OpClear || (in.op == OpSet && (len(in.value) == 0 || len(in.value) > maxValue)) {
-			return nil, nil, &InputError{Key: "secret.invalid_form"}
+			return nil, &InputError{Key: "secret.invalid_form"}
 		}
 		set = set || in.op == OpSet
 	}
 	if set && s.ring == nil {
-		return nil, nil, ErrDisabled
+		return nil, ErrDisabled
 	}
 	if tx.AuditLocked() {
-		return nil, nil, ErrLockOrder
+		return nil, ErrLockOrder
 	}
 	key := ownerKey(tx.OrgID(), o)
 	s.hook("owner", key)
 	if err := tx.LockSecretSlot(ctx, key); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	return s.applyLocked(ctx, tx, actor, o, inputs, retain)
+	return s.applyLocked(ctx, tx, actor, o, inputs)
 }
 
-// checkRetain checks the retains' targets: organisation-owned slots of the transaction's
-// organisation under RetainedPrefix.
-func (s *Store) checkRetain(o OwnerRow, retain []Retain) error {
-	for _, r := range retain {
-		if err := checkOwner(Owner{Table: o.Table, ID: o.ID, Field: r.Field}); err != nil {
-			return err
-		}
-		if err := checkOwner(r.To); err != nil {
-			return err
-		}
-		if r.To.Table != "orgs" || !strings.HasPrefix(r.To.Field, RetainedPrefix) {
-			return fmt.Errorf("secrets: a retained copy must be an organisation slot under %q", RetainedPrefix)
-		}
-	}
-	return nil
-}
-
-// retainLocked copies each retain's value into its target (under the owner key): the source is
-// opened as GetForUse does and sealed into the new slot; the copy's secret.set is returned for
-// the batch.
-func (s *Store) retainLocked(ctx context.Context, tx *store.OrgTx, o OwnerRow, retain []Retain) ([]Retained, []pending, error) {
-	out := make([]Retained, len(retain))
-	var events []pending
-	for i, r := range retain {
-		if r.To.ID != uuid.UUID(tx.OrgID()) {
-			return nil, nil, errors.New("secrets: a retained copy belongs to the transaction's organisation")
-		}
-		from := Owner{Table: o.Table, ID: o.ID, Field: r.Field}
-		row, found, err := tx.SecretByOwner(ctx, o.Table, o.ID, r.Field)
-		if err != nil {
-			return nil, nil, err
-		}
-		if !found || row.ID != r.Ref || !row.RotatedAt.Equal(r.RotatedAt) {
-			continue
-		}
-		p, err := s.GetForUse(ctx, tx, row.ID, from)
-		if err != nil {
-			return nil, nil, err
-		}
-		var ref, dekID uuid.UUID
-		var rotated time.Time
-		err = p.Use(func(v []byte) error {
-			var err error
-			ref, _, dekID, err = s.seal(ctx, tx, r.To, v, false)
-			return err
-		})
-		if err != nil {
-			return nil, nil, err
-		}
-		cp, found, err := tx.SecretByID(ctx, ref)
-		if err != nil {
-			return nil, nil, err
-		}
-		if !found {
-			return nil, nil, ErrNotFound
-		}
-		rotated = cp.RotatedAt
-		out[i] = Retained{Ref: ref, RotatedAt: rotated}
-		events = append(events, pending{"secret.set", ref, diffOf(r.To, "inline", dekID)})
-	}
-	return out, events, nil
-}
-
-// DeleteRetained deletes one retained copy (an organisation slot under RetainedPrefix) and audits
-// secret.delete. It is not ApplyAll: the caller holds no owner key and may have audited already.
-func (s *Store) DeleteRetained(ctx context.Context, tx *store.OrgTx, actor core.Actor, ref uuid.UUID) error {
-	row, found, err := tx.SecretByID(ctx, ref)
-	if err != nil || !found {
-		return err
-	}
-	if row.OwnerTable != "orgs" || row.OwnerID != uuid.UUID(tx.OrgID()) || !strings.HasPrefix(row.Field, RetainedPrefix) {
-		return fmt.Errorf("secrets: %s is not a retained copy", ref)
-	}
-	ok, err := tx.DeleteSecret(ctx, ref)
-	if err != nil || !ok {
-		return err
-	}
-	return s.audit(ctx, tx, actor, pending{"secret.delete", ref, diffOf(Owner{Table: row.OwnerTable, ID: row.OwnerID, Field: row.Field}, row.Kind, row.DekID)})
-}
-
-// applyLocked runs steps 3-5 of §4.1 under the owner key, after the retains' copies.
-func (s *Store) applyLocked(ctx context.Context, tx *store.OrgTx, actor core.Actor, o OwnerRow, inputs map[string]Input,
-	retain []Retain) (map[string]uuid.UUID, []Retained, error) {
+// applyLocked runs steps 3-5 of §4.1 under the owner key.
+func (s *Store) applyLocked(ctx context.Context, tx *store.OrgTx, actor core.Actor, o OwnerRow, inputs map[string]Input) (map[string]uuid.UUID, error) {
 	org := tx.OrgID()
 	fields := make([]string, 0, len(inputs))
 	for f := range inputs {
@@ -343,20 +225,17 @@ func (s *Store) applyLocked(ctx context.Context, tx *store.OrgTx, actor core.Act
 		key := slotKey(org, Owner{Table: o.Table, ID: o.ID, Field: f})
 		s.hook("slot", key)
 		if err := tx.LockSecretSlot(ctx, key); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
-	kept, events, err := s.retainLocked(ctx, tx, o, retain)
-	if err != nil {
-		return nil, nil, err
-	}
 	refs := map[string]uuid.UUID{}
+	var events []pending
 	for _, f := range fields {
 		in := inputs[f]
 		slot := Owner{Table: o.Table, ID: o.ID, Field: f}
 		row, found, err := tx.SecretByOwner(ctx, o.Table, o.ID, f)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		switch in.op {
 		case OpKeep:
@@ -368,14 +247,14 @@ func (s *Store) applyLocked(ctx context.Context, tx *store.OrgTx, actor core.Act
 				continue
 			}
 			if _, err := tx.DeleteSecret(ctx, row.ID); err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 			events = append(events, pending{"secret.delete", row.ID, diffOf(slot, row.Kind, row.DekID)})
 		case OpSet:
 			ref, inserted, dekID, err := s.seal(ctx, tx, slot, in.value, !in.noLast4)
 			clear(in.value)
 			if err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 			refs[f] = ref
 			action := "secret.replace"
@@ -390,10 +269,10 @@ func (s *Store) applyLocked(ctx context.Context, tx *store.OrgTx, actor core.Act
 	}
 	for _, ev := range events {
 		if err := s.audit(ctx, tx, actor, ev); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
-	return refs, kept, nil
+	return refs, nil
 }
 
 func diffOf(o Owner, kind string, dekID uuid.UUID) auditDiff {
@@ -604,43 +483,29 @@ func (s *Store) Statuses(ctx context.Context, tx *store.OrgTx, table string, own
 // DeleteOwner clears every stored field of an owner row, as ApplyAll with Clear on each, under the
 // same precondition and lock order. It returns the number of secrets deleted.
 func (s *Store) DeleteOwner(ctx context.Context, tx *store.OrgTx, actor core.Actor, o OwnerRow) (int, error) {
-	n, _, err := s.DeleteOwnerRetaining(ctx, tx, actor, o, nil)
-	return n, err
-}
-
-// DeleteOwnerRetaining is DeleteOwner that first copies each retain's value (#754), as
-// ApplyAllRetaining does.
-func (s *Store) DeleteOwnerRetaining(ctx context.Context, tx *store.OrgTx, actor core.Actor, o OwnerRow, retain []Retain) (int, []Retained, error) {
 	if err := checkTable(o.Table, o.ID); err != nil {
-		return 0, nil, err
-	}
-	if err := s.checkRetain(o, retain); err != nil {
-		return 0, nil, err
-	}
-	if len(retain) > 0 && s.ring == nil {
-		return 0, nil, ErrDisabled
+		return 0, err
 	}
 	if tx.AuditLocked() {
-		return 0, nil, ErrLockOrder
+		return 0, ErrLockOrder
 	}
 	key := ownerKey(tx.OrgID(), o)
 	s.hook("owner", key)
 	if err := tx.LockSecretSlot(ctx, key); err != nil {
-		return 0, nil, err
+		return 0, err
 	}
 	rows, err := tx.SecretsByOwner(ctx, o.Table, o.ID)
 	if err != nil {
-		return 0, nil, err
+		return 0, err
 	}
 	inputs := make(map[string]Input, len(rows))
 	for _, r := range rows {
 		inputs[r.Field] = Input{op: OpClear}
 	}
-	_, kept, err := s.applyLocked(ctx, tx, actor, o, inputs, retain)
-	if err != nil {
-		return 0, nil, err
+	if _, err := s.applyLocked(ctx, tx, actor, o, inputs); err != nil {
+		return 0, err
 	}
-	return len(rows), kept, nil
+	return len(rows), nil
 }
 
 // GetForUse is the only decrypting path (T16-022). o is the owner the caller read from its own

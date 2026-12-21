@@ -55,9 +55,6 @@ func (n *Notifier) Kind() string { return Kind }
 // and resolves made in PagerDuty do not come back.
 func (n *Notifier) Caps() notify.Caps { return notify.Caps{Resolve: true} }
 
-// RoutingKeySecret is the routing key's secret key (the slot's field after the integration uid).
-const RoutingKeySecret = "routing_key"
-
 // The settings' values and limits.
 const (
 	defaultRegion   = "us"
@@ -66,7 +63,7 @@ const (
 	maxDetailKey    = 64
 	maxDetailValue  = 1024
 	routingKeyLen   = 32
-	keyRoutingKey   = RoutingKeySecret
+	keyRoutingKey   = "routing_key"
 	pointRoutingKey = "/routingKey"
 )
 
@@ -285,52 +282,4 @@ func (n *Notifier) HostOf(settings json.RawMessage, _ map[string][]byte) string 
 		return ""
 	}
 	return notify.URLHost(u)
-}
-
-// IncidentEvent reads a stored event (notify.IncidentTracker): its dedup key, and whether it is a
-// trigger (open) or a resolve.
-func (n *Notifier) IncidentEvent(body []byte) (string, bool, bool) {
-	var e struct {
-		EventAction string `json:"event_action"`
-		DedupKey    string `json:"dedup_key"`
-	}
-	if json.Unmarshal(body, &e) != nil || e.DedupKey == "" {
-		return "", false, false
-	}
-	switch e.EventAction {
-	case "trigger":
-		return e.DedupKey, true, true
-	case "resolve":
-		return e.DedupKey, false, true
-	}
-	return "", false, false
-}
-
-// IncidentDest is the destination of the settings (notify.IncidentTracker): the routing key's
-// secret key and the region.
-func (n *Notifier) IncidentDest(settings json.RawMessage) (string, string, bool) {
-	s, err := parse(settings)
-	if err != nil {
-		return "", "", false
-	}
-	r := s.Region
-	if r == "" {
-		r = defaultRegion
-	}
-	return keyRoutingKey, r, true
-}
-
-// BoundSettings are the settings of a resolve bound to a recorded destination
-// (notify.IncidentTracker): the routing key's ref and the region.
-func (n *Notifier) BoundSettings(ref uuid.UUID, region string) json.RawMessage {
-	b, err := json.Marshal(map[string]any{"routingKey": map[string]string{"ref": ref.String()}, "region": region})
-	if err != nil {
-		return nil
-	}
-	return b
-}
-
-// ResolveBody is the stored resolve event of dedup (notify.IncidentTracker).
-func (n *Notifier) ResolveBody(dedup string) ([]byte, error) {
-	return encode(wireResolve{EventAction: "resolve", DedupKey: dedup})
 }

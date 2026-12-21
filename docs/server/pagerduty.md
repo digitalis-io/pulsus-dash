@@ -82,45 +82,13 @@ group, so:
 - the group's resolved notification **resolves** it;
 - if the group fires again after it resolved, PagerDuty opens a new incident.
 
-A contact point with a PagerDuty integration always sends resolved notifications: the API refuses
-`sendResolved: false` on it (`contact.delivery.sendResolved.pagerduty` at
-`/delivery/sendResolved`). A test send uses the group key `test:<contact point uid>`, so repeated
+This needs **send resolved** on (the default): without it the incident stays open until someone
+resolves it in PagerDuty. A test send uses the group key `test:<contact point uid>`, so repeated
 tests of one contact point update one incident.
 
 **Digests.** A rate limit coalesces held notifications into a digest (T16-015). A PagerDuty event
-has one dedup key, so a PagerDuty notification is never coalesced: the dispatcher queues it as its
-own job, and a held send waits for its token instead (the render also refuses a composed digest).
-
-## Resolve handoff
-
-An incident this server opened is always resolved at the service that received its trigger, even
-when the alert group moves. The worker records every trigger, in the transaction that marks it, in
-`pagerduty_incidents` ([database](database.md#schema-migration-41)) with its **destination**: the
-routing-key secret's version (ref, owner, `rotated_at`) and the region. Then:
-
-| Event | What happens |
-|---|---|
-| The group's resolved notification is delivered to that destination | the row is deleted |
-| A resolve's destination has no row of the group (the key changed, or nothing was triggered there) | the resolve is superseded, unsent: a service never gets a resolve for an incident it does not hold |
-| The group's lineage is retired: re-routed, its receiver's integrations changed, or the group emptied | the row is orphaned with a **bound resolve** due after 5 minutes (the dispatcher's `IncidentGrace`) |
-| A save removes or disables the integration, gives it another routing key, or deletes the contact point | the row is orphaned with a bound resolve due at once |
-| A trigger to the same destination arrives while the row is orphaned | the row is adopted back: the incident stays open and the owed resolve is superseded |
-| A trigger to the same destination arrives while its bound resolve is sending | the trigger waits (2 s at a time, `waiting for the previous incident's resolve`), then opens a new incident |
-
-A bound resolve is a delivery job whose stored body is the resolve event and whose payload names
-the row (`bound`, reason `receiver_changed`). It is sent whatever the integration's settings are
-now, with the routing key the row recorded: the contact point may be deleted and the integration
-removed or disabled. If that key no longer exists at the recorded version, the job fails
-`incident destination no longer available`, visible in the delivery history; it never drops
-silently.
-
-**Routing keys stay usable.** When a save replaces or clears a routing key that rows still send
-with, the secret store first copies the value into an organisation-owned secret
-(`retained.pagerduty.<row id>`, [secrets](secrets.md)) that the row then owns, in the same
-transaction and audit batch (`secret.set`). The copy is deleted with the row (`secret.delete`),
-when its resolve is delivered or fails. A save that gives a kept, enabled integration another key
-also retires the contact point's lineages, so the next notification of a still-firing group
-triggers at the new service at once.
+has one dedup key, so a digest is never composed into one event: each member is sent as its own
+event under its own group's id, exactly as its single send would be.
 
 ## Severity
 
@@ -157,8 +125,7 @@ status, the content class and the length.
 |---|---|
 | Test send fails `http_status` 400 | The routing key is not an Events API v2 key of an enabled integration on the service. Copy the integration key again and save it. |
 | Test send fails `http_status` 429 | PagerDuty throttles the routing key. A test send is one attempt; notifications retry. If it persists, set a rate limit on the contact point. |
-| An incident was not resolved | Look in the delivery history for a `receiver_changed` job that failed: `incident destination no longer available` means the routing key was gone at the recorded version (a replica of an earlier release changed it); a `http_status` failure is PagerDuty's answer. Resolve the incident in PagerDuty. |
-| A trigger shows `waiting for the previous incident's resolve` | A bound resolve to the same service is sending; the trigger follows it. |
+| Incidents never resolve | The contact point has `sendResolved` off, or the route sends to another contact point on resolve. |
 | A send is refused `host` or `scheme` | The egress policy does not allow PagerDuty's host ([operating PagerDuty](../operations/alerting.md#pagerduty)). |
 | A job fails `integration kind not supported` | A replica of an earlier release claimed it during a roll ([operating PagerDuty](../operations/alerting.md#pagerduty)). |
 
@@ -166,10 +133,7 @@ status, the content class and the length.
 
 - One-way: no acknowledgement or resolve from PagerDuty reaches Dash.
 - Not a heartbeat receiver: the heartbeat (T16-018) is a firing `Watchdog` alert about once a
-  minute under one group, so the API refuses a heartbeat contact point with a PagerDuty
-  integration (`contact.isHeartbeat.pagerduty` at `/isHeartbeat`, on create and on save).
-- A group that moves to the same service within the 5-minute grace keeps its incident; one whose
-  next trigger comes later sees the incident resolved and a new one opened.
+  minute under one group, so a PagerDuty heartbeat contact point keeps one incident open.
 - `change` events, images and per-alert events are not sent; one event per notification.
 - The routing key format is checked locally (32 letters and digits); whether PagerDuty accepts
   it is known only from a send (use the test send).

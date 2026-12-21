@@ -101,22 +101,6 @@ type TokenSource interface {
 	AcquireToken(ctx context.Context, dc *DeliveryCtx) (tok any, err error)
 }
 
-// IncidentTracker is implemented by a notifier whose receiver keeps an incident open until it
-// receives a resolve for it (#754: PagerDuty). The worker records each trigger's destination and
-// owes it a resolve when the alert group's receiver, the integration or its key changes.
-type IncidentTracker interface {
-	// IncidentEvent reads a stored body: its dedup key and whether it opens (or updates) an
-	// incident; ok is false for a body that is neither.
-	IncidentEvent(body []byte) (dedup string, open, ok bool)
-	// IncidentDest is the settings' destination: the secret key of the routing key and the
-	// region.
-	IncidentDest(settings json.RawMessage) (key, region string, ok bool)
-	// BoundSettings are settings that send with the secret ref in region.
-	BoundSettings(ref uuid.UUID, region string) json.RawMessage
-	// ResolveBody is the stored resolve event of dedup.
-	ResolveBody(dedup string) ([]byte, error)
-}
-
 // ErrNotSent is what Send returns when it refused to send (#602: the access token had less than
 // the wire margin left): nothing was written to the wire. The worker records the attempt
 // not_sent, outside max_attempts (ADR-0085 §4).

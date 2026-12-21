@@ -288,22 +288,14 @@ func (s *Service) GetContactPoint(ctx context.Context, rc *core.RequestCtx, uid 
 // then each set slot gets its ref and the refs are checked. It returns the canonical
 // integrations.
 func (s *Service) apply(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, owner secrets.OwnerRow, p *prepared) ([]byte, error) {
-	integs, _, err := s.applyRetaining(ctx, tx, rc, owner, p, nil)
-	return integs, err
-}
-
-// applyRetaining is apply that first copies the retains' values (#754), returning the copies.
-func (s *Service) applyRetaining(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, owner secrets.OwnerRow, p *prepared,
-	retain []secrets.Retain) ([]byte, []secrets.Retained, error) {
-	refs, kept, err := s.sec.ApplyAllRetaining(ctx, tx, rc.Actor, owner, p.Inputs, retain)
+	refs, err := s.sec.ApplyAll(ctx, tx, rc.Actor, owner, p.Inputs)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if err := seal(p, refs); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	integs, err := canonicalIntegrations(p.Integrations)
-	return integs, kept, err
+	return canonicalIntegrations(p.Integrations)
 }
 
 func deliveryJSON(d core.ContactPointDelivery) ([]byte, error) { return spec.Canonical(d) }
@@ -466,15 +458,8 @@ func (s *Service) SaveContactPoint(ctx context.Context, rc *core.RequestCtx, uid
 		}
 		p.clearFields(fields)
 		dests := destinationsOf(p)
-		plan, err := planIncidents(ctx, tx, row.ID, stored, p.Integrations, p.Inputs)
+		integs, err := s.apply(ctx, tx, rc, secrets.OwnerRow{Table: ownerTable, ID: row.ID}, p)
 		if err != nil {
-			return err
-		}
-		integs, kept, err := s.applyRetaining(ctx, tx, rc, secrets.OwnerRow{Table: ownerTable, ID: row.ID}, p, plan.retain)
-		if err != nil {
-			return err
-		}
-		if err := plan.finish(ctx, tx, row.ID, kept); err != nil {
 			return err
 		}
 		delivery, err := deliveryJSON(p.Delivery)
@@ -526,11 +511,6 @@ func (s *Service) SaveContactPoint(ctx context.Context, rc *core.RequestCtx, uid
 		if err := tx.UpdateContactPoint(ctx, store.ContactPointRow{ID: row.ID, Name: p.Name, Integrations: integs, Delivery: delivery,
 			IsDefault: p.IsDefault, IsFallback: fallback, IsHeartbeat: heartbeat, Templates: tpl}); err != nil {
 			return err
-		}
-		if plan.moved {
-			if err := tx.BumpReceiverRevision(ctx, row.ID, p.IsDefault || row.IsDefault); err != nil {
-				return err
-			}
 		}
 		if err := hideAuthJobs(ctx, tx, row.ID, authUIDs); err != nil {
 			return err
@@ -616,19 +596,7 @@ func (s *Service) DeleteContactPoint(ctx context.Context, rc *core.RequestCtx, u
 		if err := s.confirmDelete(ctx, tx, rc.Org, row, set, confirm); err != nil {
 			return err
 		}
-		stored, err := decodeStored(row.Integrations)
-		if err != nil {
-			return err
-		}
-		plan, err := planIncidents(ctx, tx, row.ID, stored, nil, nil)
-		if err != nil {
-			return err
-		}
-		_, kept, err := s.sec.DeleteOwnerRetaining(ctx, tx, rc.Actor, secrets.OwnerRow{Table: ownerTable, ID: row.ID}, plan.retain)
-		if err != nil {
-			return err
-		}
-		if err := plan.finish(ctx, tx, row.ID, kept); err != nil {
+		if _, err := s.sec.DeleteOwner(ctx, tx, rc.Actor, secrets.OwnerRow{Table: ownerTable, ID: row.ID}); err != nil {
 			return err
 		}
 		if err := tx.SoftDeleteContactPoint(ctx, row.ID); err != nil {
