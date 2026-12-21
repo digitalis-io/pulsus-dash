@@ -36,6 +36,25 @@ func (q *Queries) ActiveDataKey(ctx context.Context, orgID pgtype.UUID) (ActiveD
 	return i, err
 }
 
+const advisoryXactLockHeld = `-- name: AdvisoryXactLockHeld :one
+SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_locks l WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 1
+  AND l.database = (SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname = pg_catalog.current_database())
+  AND l.classid::bigint = $1::bigint AND l.objid::bigint = $2::bigint)::boolean AS held
+`
+
+type AdvisoryXactLockHeldParams struct {
+	Hi int64
+	Lo int64
+}
+
+// Whether some transaction of this database holds the advisory lock (hi, lo).
+func (q *Queries) AdvisoryXactLockHeld(ctx context.Context, arg AdvisoryXactLockHeldParams) (bool, error) {
+	row := q.db.QueryRow(ctx, advisoryXactLockHeld, arg.Hi, arg.Lo)
+	var held bool
+	err := row.Scan(&held)
+	return held, err
+}
+
 const dataKey = `-- name: DataKey :one
 SELECT id, wrapped_dek, kek_ref, created_at, retired_at FROM data_keys WHERE org_id = $1 AND id = $2
 `
@@ -113,6 +132,18 @@ func (q *Queries) DeleteSecret(ctx context.Context, arg DeleteSecretParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const inRecovery = `-- name: InRecovery :one
+SELECT pg_catalog.pg_is_in_recovery()::boolean AS in_recovery
+`
+
+// Whether the connection reaches a standby, which may lack committed data keys.
+func (q *Queries) InRecovery(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, inRecovery)
+	var in_recovery bool
+	err := row.Scan(&in_recovery)
+	return in_recovery, err
 }
 
 const insertDataKey = `-- name: InsertDataKey :execrows
@@ -231,6 +262,26 @@ SELECT pg_advisory_xact_lock($1::bigint)
 func (q *Queries) LockSecretSlot(ctx context.Context, key int64) error {
 	_, err := q.db.Exec(ctx, lockSecretSlot, key)
 	return err
+}
+
+const openTransactions = `-- name: OpenTransactions :one
+SELECT count(*)::bigint AS n, min(a.xact_start)::timestamptz AS oldest FROM pg_catalog.pg_stat_activity a
+WHERE a.datname = pg_catalog.current_database() AND a.usename = current_user
+  AND a.pid <> pg_catalog.pg_backend_pid() AND a.xact_start <= $1::timestamptz
+`
+
+type OpenTransactionsRow struct {
+	N      int64
+	Oldest pgtype.Timestamptz
+}
+
+// The other open transactions of the caller's role in this database that began at or before the time
+// given. A role sees xact_start of its own sessions.
+func (q *Queries) OpenTransactions(ctx context.Context, until pgtype.Timestamptz) (OpenTransactionsRow, error) {
+	row := q.db.QueryRow(ctx, openTransactions, until)
+	var i OpenTransactionsRow
+	err := row.Scan(&i.N, &i.Oldest)
+	return i, err
 }
 
 const retireDataKey = `-- name: RetireDataKey :exec
@@ -384,7 +435,7 @@ type SecretByOwnerRow struct {
 
 // The secret store (#571, T11 §4.7, T18-019). Every query names org_id = $1 explicitly (T11-002)
 // in addition to the row-level security policies. No query crosses organisations, except the two
-// functions at the end, which only pulsus_maint may execute (#603).
+// functions near the end, which only pulsus_maint may execute (#603).
 func (q *Queries) SecretByOwner(ctx context.Context, arg SecretByOwnerParams) (SecretByOwnerRow, error) {
 	row := q.db.QueryRow(ctx, secretByOwner,
 		arg.OrgID,

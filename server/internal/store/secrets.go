@@ -45,7 +45,8 @@ type DataKeyRow struct {
 // keys (SQLSTATE 42501): it is not pulsus_maint, or it does not bypass row-level security.
 var ErrNotMaint = errors.New("store: the role may not enumerate data keys")
 
-// ErrInRecovery and ErrOtherDatabase refuse a connection a census cannot trust.
+// ErrInRecovery (CheckLive) and ErrOtherDatabase (CheckSameDatabase) refuse a connection whose data
+// keys cannot be trusted to be all there are (#603).
 var (
 	ErrInRecovery    = errors.New("store: the connection reaches a standby")
 	ErrOtherDatabase = errors.New("store: the connections reach different databases")

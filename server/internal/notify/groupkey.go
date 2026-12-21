@@ -20,10 +20,10 @@ import (
 // The organisation's group key (#572): 32 random bytes, stored hex-encoded in the secret store as
 // an organisation-owned secret (owner "orgs", the organisation's id, field "notify.group-key"),
 // sealed under the organisation's DEK. It keys the HMAC that integrations send instead of the
-// internal group key. It is created on first use and not rotated here (#603).
+// internal group key. It is created on first use; only secrets recover --replace-server-keys replaces it, after a KEK loss (#603).
 const (
 	groupKeyTable = "orgs"
-	groupKeyField = "notify.group-key"
+	groupKeyField = secrets.GroupKeyField
 )
 
 // groupLockKey is the transaction-scoped advisory lock that serialises the key's first use in an

@@ -216,6 +216,8 @@ const (
 	CommandSecretsRewrap  Command = "secrets rewrap"
 	CommandSecretsCheck   Command = "secrets check"
 	CommandSecretsRecover Command = "secrets recover"
+	// CommandSecretsRetired is secrets check with --retired-kek: it also needs the app URL.
+	CommandSecretsRetired Command = "secrets check --retired-kek"
 )
 
 // Error is a configuration error: "config: <Key>: <Msg>", or "config: <Msg>" without a key, with

@@ -8,7 +8,10 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/config"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -26,6 +29,7 @@ const (
 	graceMax     = time.Hour
 
 	msgNotMaint = "config: postgres.maint_url_ref must connect as pulsus_maint"
+	msgOtherDB  = "config: postgres.app_url_ref and postgres.maint_url_ref must name the same database"
 )
 
 var kekIDPattern = regexp.MustCompile(`^file#[0-9a-f]{16}$`)
@@ -49,12 +53,14 @@ func failErr(e runEnv, err error) int {
 		return fail(e, x.code, x.msg)
 	case errors.Is(err, store.ErrNotMaint):
 		return fail(e, exitUsage, msgNotMaint)
+	case errors.Is(err, store.ErrOtherDatabase):
+		return fail(e, exitUsage, msgOtherDB)
 	default:
 		return fail(e, exitRuntime, err.Error())
 	}
 }
 
-// secretsEnv is what a secrets command works with. app is nil for secrets check, and ring is nil
+// secretsEnv is what a secrets command works with. app is nil for a plain secrets check, and ring is nil
 // when no KEK is configured.
 type secretsEnv struct {
 	app, maint *store.Db
@@ -84,6 +90,7 @@ func openSecrets(ctx context.Context, e runEnv, cmd config.Command, path string)
 	if err != nil {
 		return nil, usageErr(err.Error())
 	}
+	disableCoreDumps(logger) // T18-030: this process holds KEKs and unwraps data keys
 	s := &secretsEnv{}
 	if cfg.KEK.Provider != "" {
 		ring, code, msg := loadKeyring(cfg, logger)
@@ -98,11 +105,11 @@ func openSecrets(ctx context.Context, e runEnv, cmd config.Command, path string)
 			s.close()
 		}
 	}()
-	if s.maint, err = openRef(ctx, cfg, src, logger, "postgres.maint_url_ref", cfg.Postgres.MaintURLRef); err != nil {
+	if s.maint, err = openRef(ctx, e, cfg, src, logger, "postgres.maint_url_ref", cfg.Postgres.MaintURLRef); err != nil {
 		return nil, err
 	}
 	if cmd != config.CommandSecretsCheck {
-		if s.app, err = openRef(ctx, cfg, src, logger, "postgres.app_url_ref", cfg.Postgres.AppURLRef); err != nil {
+		if s.app, err = openRef(ctx, e, cfg, src, logger, "postgres.app_url_ref", cfg.Postgres.AppURLRef); err != nil {
 			return nil, err
 		}
 		if _, bypass, err := s.app.RoleBypassesRLS(ctx); err != nil {
@@ -111,25 +118,17 @@ func openSecrets(ctx context.Context, e runEnv, cmd config.Command, path string)
 			return nil, usageErr("config: postgres.app_url_ref must connect as pulsus_app")
 		}
 		// Two databases would let the census of one vouch for the keys of the other.
-		a, err := s.app.InstallState(ctx)
-		if err != nil {
+		if err := s.maint.CheckSameDatabase(ctx, s.app); err != nil {
 			return nil, err
-		}
-		m, err := s.maint.InstallState(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if a != m {
-			return nil, usageErr("config: postgres.app_url_ref and postgres.maint_url_ref must name the same database")
 		}
 	}
 	ok = true
 	return s, nil
 }
 
-// openRef opens the pool that the reference at key names and checks that it answers and that its
-// schema is in serve's window.
-func openRef(ctx context.Context, cfg *config.Config, src config.Sources, logger *slog.Logger, key string, ref config.SecretRef) (*store.Db, error) {
+// openRef opens the pool that the reference at key names and checks that it answers, that it is not a
+// standby (which may lack committed data keys) and that its schema is in serve's window.
+func openRef(ctx context.Context, e runEnv, cfg *config.Config, src config.Sources, logger *slog.Logger, key string, ref config.SecretRef) (*store.Db, error) {
 	url, err := cfg.ResolveRef(key, ref, src)
 	if err != nil {
 		return nil, usageErr(err.Error())
@@ -151,6 +150,16 @@ func openRef(ctx context.Context, cfg *config.Config, src config.Sources, logger
 		db.Close()
 		return nil, fmt.Errorf("postgres unreachable (%s): %w", key, err)
 	}
+	if e.SecretsPool != nil {
+		e.SecretsPool(key, db)
+	}
+	if err := db.CheckLive(ctx); err != nil {
+		db.Close()
+		if errors.Is(err, store.ErrInRecovery) {
+			return nil, usageErr("config: " + key + " names a standby; connect to the primary")
+		}
+		return nil, err
+	}
 	v, err := db.SchemaVersion(ctx)
 	if err == nil {
 		err = store.CheckServeSchema(v, store.SchemaLatest())
@@ -163,6 +172,14 @@ func openRef(ctx context.Context, cfg *config.Config, src config.Sources, logger
 }
 
 var systemActor = core.Actor{Kind: core.ActorSystem}
+
+// failures prints the organisations a run could not finish and reports whether there were any.
+func failures(e runEnv, fs []secrets.OrgFailure) bool {
+	for _, f := range fs {
+		fail(e, exitRuntime, fmt.Sprintf("organisation %s failed, the others went on; run the command again: %v", f.Org, f.Err))
+	}
+	return len(fs) > 0
+}
 
 // cmdSecretsRewrap wraps every data key with kek.key_ref (phase 3 of a rotation). It exits 0 only
 // when its final census finds no data key under another KEK.
@@ -184,6 +201,12 @@ func cmdSecretsRewrap(ctx context.Context, e runEnv, args []string) int {
 		}
 		return failErr(e, err)
 	}
+	failed := failures(e, rep.Failed)
+	damaged := map[string]int{}
+	for _, k := range rep.Damaged {
+		damaged[k.KekRef]++
+		fail(e, exitRuntime, fmt.Sprintf("data key %s of organisation %s does not open under %s; it was left as it is (secrets recover --data-key)", k.ID, k.Org, k.KekRef))
+	}
 	remain := 0
 	for _, id := range slices.Sorted(maps.Keys(rep.Remaining)) {
 		n := rep.Remaining[id]
@@ -192,12 +215,13 @@ func cmdSecretsRewrap(ctx context.Context, e runEnv, args []string) int {
 			fail(e, exitRuntime, fmt.Sprintf("%d data keys are wrapped by %s, which is not configured", u, id))
 			n -= u
 		}
+		n -= damaged[id]
 		if n > 0 {
 			fail(e, exitRuntime, fmt.Sprintf("%d data keys are still wrapped by %s; run the command again", n, id))
 		}
 	}
 	_, _ = fmt.Fprintf(e.Stdout, "rewrapped %d data keys; %d remain\n", rep.Rewrapped, remain)
-	if remain > 0 {
+	if remain > 0 || failed {
 		return exitRuntime
 	}
 	return exitOK
@@ -219,18 +243,17 @@ func cmdSecretsCheck(ctx context.Context, e runEnv, args []string) int {
 	if *grace < graceMin || *grace > graceMax {
 		return fail(e, exitUsage, "--grace must be from 1s to 1h")
 	}
-	s, err := openSecrets(ctx, e, config.CommandSecretsCheck, *path)
+	cmd := config.CommandSecretsCheck
+	if *retired != "" {
+		cmd = config.CommandSecretsRetired
+	}
+	s, err := openSecrets(ctx, e, cmd, *path)
 	if err != nil {
 		return failErr(e, err)
 	}
 	defer s.close()
-	if *retired != "" && s.ring != nil {
-		if *retired == s.ring.CurrentID() {
-			return fail(e, exitUsage, *retired+" is the primary KEK (kek.key_ref)")
-		}
-		if !slices.Contains(s.ring.ExtraIDs(), *retired) {
-			fail(e, exitOK, "warning: "+*retired+" is not in kek.extra_key_refs; check the id")
-		}
+	if s.ring != nil && *retired == s.ring.CurrentID() {
+		return fail(e, exitUsage, *retired+" is the primary KEK (kek.key_ref)")
 	}
 	census, err := secrets.Census(ctx, s.maint)
 	if err != nil {
@@ -242,30 +265,58 @@ func cmdSecretsCheck(ctx context.Context, e runEnv, args []string) int {
 	if *retired == "" {
 		return exitOK
 	}
-	cr, err := secrets.CheckRetired(ctx, s.app, s.maint, s.ring, *retired, *grace)
-	first, second := cr.First, cr.Second
-	switch {
-	case err != nil:
+	// A mistyped id counts 0 too.
+	if census[*retired] == 0 && (s.ring == nil || !slices.Contains(s.ring.ExtraIDs(), *retired)) {
+		return fail(e, exitUsage, "no data key is wrapped by "+*retired+" and it is not in kek.extra_key_refs; check the id")
+	}
+	rep, err := secrets.CheckRetired(ctx, s.app, s.maint, s.ring, *retired, *grace)
+	if err != nil {
 		return failErr(e, err)
-	case first > 0:
-		return fail(e, exitRuntime, fmt.Sprintf("%d data keys still wrapped by %s (check 1/2)", first, *retired))
-	case second > 0:
-		return fail(e, exitRuntime, fmt.Sprintf("%d data keys still wrapped by %s (check 2/2)", second, *retired))
+	}
+	if rep.Damaged > 0 {
+		fail(e, exitOK, fmt.Sprintf("%d damaged data keys do not open under %s and are not counted; secrets rewrap names them", rep.Damaged, *retired))
+	}
+	switch {
+	case rep.OpenTx > 0 && !rep.Waited:
+		return fail(e, exitRuntime, fmt.Sprintf("%d application transactions are older than the grace period, the oldest since %s; wait for them or end them, then run the command again",
+			rep.OpenTx, rep.OldestTx.UTC().Format(time.RFC3339)))
+	case rep.OpenTx > 0:
+		return fail(e, exitRuntime, fmt.Sprintf("%d application transactions opened before the first count are still open, the oldest since %s; wait for them or end them, then run the command again",
+			rep.OpenTx, rep.OldestTx.UTC().Format(time.RFC3339)))
+	case rep.First > 0:
+		return fail(e, exitRuntime, fmt.Sprintf("%d data keys still wrapped by %s (check 1/2)", rep.First, *retired))
+	case rep.Second > 0:
+		return fail(e, exitRuntime, fmt.Sprintf("%d data keys still wrapped by %s (check 2/2)", rep.Second, *retired))
+	case !rep.Safe():
+		return fail(e, exitRuntime, "the check did not finish; run the command again")
 	}
 	_, _ = fmt.Fprintf(e.Stdout, "%s may be removed from kek.extra_key_refs\n", *retired)
 	return exitOK
 }
 
-// cmdSecretsRecover retires the active data keys that a lost KEK wraps, so that secrets can be
-// written again.
+// cmdSecretsRecover retires the active data keys that no longer open, those of a lost KEK or one
+// damaged key, so that secrets can be written again; with --replace-server-keys it also has the
+// server make its own keys again.
 func cmdSecretsRecover(ctx context.Context, e runEnv, args []string) int {
 	fs := newFlags(e, "secrets recover")
 	path := fs.String("config", "", "configuration file")
 	lost := fs.String("lost-kek", "", "id of the lost KEK, as serve logged it (file#...)")
+	dataKey := fs.String("data-key", "", "id of one damaged data key, as secrets rewrap reports it")
+	replace := fs.Bool("replace-server-keys", false, "delete the server-made keys that no longer open; only when the KEK is certainly gone")
 	if !parseFlags(e, fs, args) {
 		return exitUsage
 	}
-	if !kekIDPattern.MatchString(*lost) {
+	o := secrets.RecoverOptions{LostKEK: *lost, ReplaceServerKeys: *replace}
+	switch {
+	case *lost != "" && *dataKey != "":
+		return fail(e, exitUsage, "--lost-kek and --data-key exclude each other")
+	case *dataKey != "":
+		id, err := uuid.Parse(*dataKey)
+		if err != nil || id == uuid.Nil {
+			return fail(e, exitUsage, "--data-key must be a data key's id")
+		}
+		o.DataKey = id
+	case !kekIDPattern.MatchString(*lost):
 		return fail(e, exitUsage, "--lost-kek must be file# and 16 hex digits")
 	}
 	s, err := openSecrets(ctx, e, config.CommandSecretsRecover, *path)
@@ -273,17 +324,46 @@ func cmdSecretsRecover(ctx context.Context, e runEnv, args []string) int {
 		return failErr(e, err)
 	}
 	defer s.close()
-	rep, err := secrets.Recover(ctx, s.app, s.maint, s.ring, secrets.RecoverOptions{LostKEK: *lost}, systemActor)
-	n := rep.Retired
-	if errors.Is(err, secrets.ErrKEKConfigured) {
-		return fail(e, exitUsage, *lost+" is configured, so its data keys can be opened; use secrets rewrap")
+	rep, err := secrets.Recover(ctx, s.app, s.maint, s.ring, o, systemActor)
+	switch {
+	case errors.Is(err, secrets.ErrKEKConfigured):
+		return fail(e, exitUsage, *lost+" is configured, so its data keys can be opened; use secrets rewrap, or --data-key for a damaged one")
+	case errors.Is(err, secrets.ErrNoDataKey) && *dataKey != "":
+		return fail(e, exitUsage, "no data key has the id "+*dataKey)
+	case errors.Is(err, secrets.ErrNoDataKey):
+		return fail(e, exitUsage, "no data key is wrapped by "+*lost+"; secrets check lists the ids in use")
+	case errors.Is(err, secrets.ErrDataKeyOpens):
+		return fail(e, exitUsage, "data key "+*dataKey+" opens; there is nothing to recover")
+	case errors.Is(err, secrets.ErrKEKUnavailable):
+		return fail(e, exitUsage, "data key "+*dataKey+" is wrapped by a KEK that is not configured; add it to kek.extra_key_refs, or use --lost-kek")
+	}
+	failed := failures(e, rep.Failed)
+	_, _ = fmt.Fprintf(e.Stdout, "retired %d data keys\n", rep.Retired)
+	if rep.Replaced {
+		_, _ = fmt.Fprintf(e.Stdout, "deleted %d server-made keys; the server makes new ones on first use\n", len(rep.ServerKeys))
+	} else {
+		printServerKeys(e, rep.ServerKeys)
 	}
 	if err != nil {
-		if n > 0 {
-			fail(e, exitRuntime, fmt.Sprintf("stopped after retiring %d data keys; run the command again to do the rest", n))
-		}
 		return failErr(e, err)
 	}
-	_, _ = fmt.Fprintf(e.Stdout, "retired %d data keys\n", n)
+	if failed {
+		return exitRuntime
+	}
 	return exitOK
+}
+
+// printServerKeys lists, per organisation, the server-made keys that no longer open.
+func printServerKeys(e runEnv, keys []secrets.ServerKey) {
+	for i := 0; i < len(keys); {
+		org, fields := keys[i].Org, []string{}
+		for ; i < len(keys) && keys[i].Org == org; i++ {
+			fields = append(fields, keys[i].Field)
+		}
+		msg := "server-made keys that no longer open, organisation " + org.String() + ": " + strings.Join(fields, ", ")
+		if slices.Contains(fields, secrets.GroupKeyField) {
+			msg += "; every notification of the organisation fails until they are replaced"
+		}
+		fail(e, exitOK, msg+" (--replace-server-keys, only when the KEK is certainly gone)")
+	}
 }

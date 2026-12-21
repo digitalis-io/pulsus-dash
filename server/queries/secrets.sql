@@ -1,6 +1,6 @@
 -- The secret store (#571, T11 §4.7, T18-019). Every query names org_id = $1 explicitly (T11-002)
 -- in addition to the row-level security policies. No query crosses organisations, except the two
--- functions at the end, which only pulsus_maint may execute (#603).
+-- functions near the end, which only pulsus_maint may execute (#603).
 
 -- name: SecretByOwner :one
 SELECT id, kind, owner_table, owner_id, field, ciphertext, nonce, dek_id, aad, last4, rotated_at
@@ -66,3 +66,20 @@ FROM public.secrets_data_keys(sqlc.narg(after_org)::uuid, sqlc.narg(after_id)::u
 
 -- name: KEKCensus :many
 SELECT c.kek_ref::text AS kek_ref, c.n::bigint AS n FROM public.secrets_kek_census() c;
+
+-- name: InRecovery :one
+-- Whether the connection reaches a standby, which may lack committed data keys.
+SELECT pg_catalog.pg_is_in_recovery()::boolean AS in_recovery;
+
+-- name: AdvisoryXactLockHeld :one
+-- Whether some transaction of this database holds the advisory lock (hi, lo).
+SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_locks l WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 1
+  AND l.database = (SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname = pg_catalog.current_database())
+  AND l.classid::bigint = sqlc.arg(hi)::bigint AND l.objid::bigint = sqlc.arg(lo)::bigint)::boolean AS held;
+
+-- name: OpenTransactions :one
+-- The other open transactions of the caller's role in this database that began at or before the time
+-- given. A role sees xact_start of its own sessions.
+SELECT count(*)::bigint AS n, min(a.xact_start)::timestamptz AS oldest FROM pg_catalog.pg_stat_activity a
+WHERE a.datname = pg_catalog.current_database() AND a.usename = current_user
+  AND a.pid <> pg_catalog.pg_backend_pid() AND a.xact_start <= sqlc.arg(until)::timestamptz;

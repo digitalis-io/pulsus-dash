@@ -19,7 +19,7 @@ import (
 // VAPIDField is the owner field of the organisation's VAPID key (#662, T18 §4.8): an
 // organisation-owned secret (owner {orgs, <org>, alerting.push.vapid}) holding the hex of its
 // 32-byte P-256 scalar, created on first use and not rotated in v1.
-const VAPIDField = "alerting.push.vapid"
+const VAPIDField = secrets.VAPIDKeyField
 
 // hexScalar is a new VAPID key's value: the hex of a fresh 32-byte scalar.
 func hexScalar() ([]byte, error) {

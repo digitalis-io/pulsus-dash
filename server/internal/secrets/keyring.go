@@ -80,8 +80,8 @@ func (k *Keyring) has(id string) bool {
 	return ok
 }
 
-// wrapNew wraps a DEK (a new one, or one being re-wrapped, #603) for org with the primary KEK only, and returns nonce ‖ GCM(dek) (60
-// bytes) and the primary's id.
+// wrapNew wraps a DEK (a new one, or one being re-wrapped, #603) for org with the primary KEK only,
+// and returns nonce ‖ GCM(dek) (60 bytes) and the primary's id.
 func (k *Keyring) wrapNew(org, dekID uuid.UUID, dek []byte) ([]byte, string, error) {
 	nonce := make([]byte, nonceLen, wrappedLen)
 	if _, err := rand.Read(nonce); err != nil {

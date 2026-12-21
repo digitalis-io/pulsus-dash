@@ -6,6 +6,8 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"strings"
@@ -558,4 +560,60 @@ func (d *Db) KEKCensus(ctx context.Context) (map[string]int, error) {
 		out[r.KekRef] = int(r.N)
 	}
 	return out, nil
+}
+
+// CheckLive returns ErrInRecovery when the pool reaches a standby: it may lag behind the primary, so
+// a count of data keys there proves nothing (#603).
+func (d *Db) CheckLive(ctx context.Context) error {
+	if d.recovery != nil {
+		if d.recovery() {
+			return ErrInRecovery
+		}
+		return nil
+	}
+	standby, err := dbgen.New(d.pool).InRecovery(ctx)
+	if err != nil {
+		return scrub(fmt.Errorf("store: recovery state: %w", err), d.password)
+	}
+	if standby {
+		return ErrInRecovery
+	}
+	return nil
+}
+
+// CheckSameDatabase returns ErrOtherDatabase unless d and o reach one running database: a
+// transaction on d holds a random advisory lock, which o must see. Stored identity would not do, as a
+// restored copy has it too. The lock is transaction-scoped, so a transaction-mode pooler is fine.
+func (d *Db) CheckSameDatabase(ctx context.Context, o *Db) error {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return fmt.Errorf("store: lock key: %w", err)
+	}
+	key := binary.BigEndian.Uint64(b[:])
+	held := false
+	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+		if err := dbgen.New(tx).LockSecretSlot(ctx, int64(key)); err != nil { // #nosec G115 -- any bit pattern is a key
+			return err
+		}
+		var err error
+		held, err = dbgen.New(o.pool).AdvisoryXactLockHeld(ctx, dbgen.AdvisoryXactLockHeldParams{Hi: int64(key >> 32), Lo: int64(key & 0xffffffff)})
+		return scrub(err, o.password)
+	})
+	if err != nil {
+		return scrub(fmt.Errorf("store: database identity: %w", err), d.password)
+	}
+	if !held {
+		return ErrOtherDatabase
+	}
+	return nil
+}
+
+// OpenTransactions counts the other open transactions of the pool's role in its database that began
+// at or before until (Postgres's clock), with the start of the oldest (zero when there is none).
+func (d *Db) OpenTransactions(ctx context.Context, until time.Time) (int, time.Time, error) {
+	r, err := dbgen.New(d.pool).OpenTransactions(ctx, pgtype.Timestamptz{Time: until, Valid: true})
+	if err != nil {
+		return 0, time.Time{}, scrub(fmt.Errorf("store: open transactions: %w", err), d.password)
+	}
+	return int(r.N), pgTime(r.Oldest), nil
 }

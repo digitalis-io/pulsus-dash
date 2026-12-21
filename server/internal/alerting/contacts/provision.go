@@ -304,8 +304,10 @@ func (s *Service) hbSame(ctx context.Context, tx *store.OrgTx, row store.Contact
 		}
 		p, err := s.sec.GetForUse(ctx, tx, ref, secrets.Owner{Table: ownerTable, ID: row.ID, Field: core.DeploymentHeartbeatIntegration + "." + k})
 		switch {
-		case errors.Is(err, secrets.ErrNotFound), errors.Is(err, secrets.ErrBinding):
-			return false, nil // replaced whole
+		case errors.Is(err, secrets.ErrNotFound), errors.Is(err, secrets.ErrBinding), errors.Is(err, secrets.ErrKEKUnavailable):
+			// Replaced whole: the values come from the configuration. While the lost KEK's data key is
+			// still active, the write itself fails with ErrKEKUnavailable (#603).
+			return false, nil
 		case err != nil:
 			return false, err
 		}

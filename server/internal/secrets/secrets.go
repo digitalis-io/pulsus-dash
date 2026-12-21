@@ -316,9 +316,9 @@ func (s *Store) seal(ctx context.Context, tx *store.OrgTx, slot Owner, value []b
 // activeDEK returns the organisation's active DEK (a copy the caller zeroes), making and wrapping
 // a new one with the primary KEK when there is none or it is older than 90 days (§4.2). The
 // partial unique index data_keys_active serialises concurrent creators: a loser's insert does
-// nothing and it uses the winner's key. An active DEK wrapped by a KEK this process does not have is
-// ErrKEKUnavailable, cached or not; it is never retired here, because a replica with an incomplete
-// kek.extra_key_refs would then retire healthy keys (secrets recover does it, #603).
+// nothing and it uses the winner's key. An active DEK that does not open (sealDEK) is never retired
+// here, because a replica with an incomplete kek.extra_key_refs would then retire healthy keys
+// (secrets recover does it, #603).
 func (s *Store) activeDEK(ctx context.Context, tx *store.OrgTx) (uuid.UUID, []byte, error) {
 	org := uuid.UUID(tx.OrgID())
 	row, found, err := tx.ActiveDataKey(ctx)
@@ -326,12 +326,7 @@ func (s *Store) activeDEK(ctx context.Context, tx *store.OrgTx) (uuid.UUID, []by
 		return uuid.Nil, nil, err
 	}
 	if found && s.now().Sub(row.CreatedAt) <= dekMaxAge {
-		// A cached DEK outlives its KEK: sealing under one whose KEK this process does not have would
-		// store a value that is unreadable once the cache expires (#603).
-		if !s.ring.has(row.KekRef) {
-			return uuid.Nil, nil, ErrKEKUnavailable
-		}
-		dek, err := s.dek(ctx, tx, row)
+		dek, err := s.sealDEK(tx, row)
 		return row.ID, dek, err
 	}
 	dek := make([]byte, keyLen)
@@ -372,8 +367,22 @@ func (s *Store) activeDEK(ctx context.Context, tx *store.OrgTx) (uuid.UUID, []by
 		return id, dek, nil
 	}
 	clear(dek) // a concurrent writer's key won
-	dek, err = s.dek(ctx, tx, row)
+	dek, err = s.sealDEK(tx, row)
 	return row.ID, dek, err
+}
+
+// sealDEK returns a copy of row's DEK for a write. It always opens the stored wrapping, never the
+// cache: a cached DEK outlives its KEK and any damage to its row, and a value sealed under it would be
+// unreadable once the cache expires (#603). ErrKEKUnavailable: this process does not have the KEK;
+// ErrBinding: the wrapping is damaged.
+func (s *Store) sealDEK(tx *store.OrgTx, row store.DataKeyRow) ([]byte, error) {
+	org := uuid.UUID(tx.OrgID())
+	d, err := s.ring.unwrap(row.KekRef, org, row.ID, row.Wrapped)
+	if err != nil {
+		return nil, err
+	}
+	s.deks.put(org, row.ID, append([]byte(nil), d...))
+	return d, nil
 }
 
 // dek returns a copy of row's unwrapped DEK, from the cache or by unwrapping it.
