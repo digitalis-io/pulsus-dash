@@ -50,14 +50,26 @@ Each on-demand view follows one pattern, so it neither leaves a blank frame nor 
   and the alert dialogs are modal dialogs over the board. Until a chunk arrives, the dialog's
   modal shell shows at once: its title (`Edit panel`, the widget's edit title, or `Alert editing`),
   `aria-busy`, the focus inside it (React Aria's modal contains it), "Loading editor…" and Cancel.
-  Cancel, Escape or a click outside close it and end the request (the editor's `onClose`, the
-  authoring `close`); the slot unmounts, so a chunk that arrives after a cancel opens nothing.
-  When the chunk arrives, the real dialog takes the shell's place.
+  Cancel, Escape or a click outside end the request the moment the close is asked, before the
+  shell's exit animation plays; a chunk that arrives during the exit or later opens nothing
+  (`LazyDialogRace.test.tsx`). Once the exit has played, the editor's `onClose` or the authoring
+  `close` runs and the slot unmounts; focus returns to the panel's menu button. When the chunk
+  arrives first, the real dialog takes the shell's place and the focus moves into it
+  (`BoardLazyDialogs.test.tsx`, for the panel editor, the widget editor, Add alert… and Promote
+  thresholds to alerts…).
 - **A failed import in the same shell.** The shell shows the notice (`board.editorLoadFailed`,
   `alerts.panel.loadFailed`): the board's changes are kept while the page is open. It offers Retry
   (a `DialogLoader` forgets a failed import, so Retry imports again) and Close, which returns to
   the board with its draft, still in Edit mode and still saveable. It never asks for a reload,
   which would lose an unsaved draft.
+- **Retry and the browser's module map.** Retry calls the same `import()` URL. The HTML standard
+  lets an engine keep a failed module fetch for its URL, so recovery depends on the engine.
+  `e2e:lazy-load retry` (`e2e/board-promql.spec.ts`, production build) aborts the request for
+  the editor's chunk, and in a second case for a chunk it imports statically
+  (`PanelQueryField-*`), checks the notice, restores the network and presses Retry: the pinned
+  Chromium fetches again and the editor opens in both cases. Firefox and WebKit are not yet
+  proven (#462). Where an engine keeps the failure, Retry fails again and the notice stays; Close
+  still returns to the board with the draft, which saves, after which a reload is safe.
 - **The log stream** (`LazyLogStream`) fixes its component at mount (the loaded one once its chunk
   has arrived, else a `lazy` one), so a late chunk never remounts a scrolled stream. Until it
   arrives it shows the stream's own pending line (`logs.loading`) in the panel's message style
