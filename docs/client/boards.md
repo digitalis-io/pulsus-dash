@@ -22,7 +22,7 @@ widget never reaches anything on this page.
 | `src/boards/boardHealth.ts` | `BoardHealthContext`, `useBoardHealthStore`, `useReportHealth` (the health status line, [below](#panel-chrome-and-the-health-status-line-282-part-2a)) |
 | `src/boards/exploreLink.ts` | `exploreHref` |
 | `src/boards/useQueryLanguage.ts` | one `LANGUAGES[id]()` per language per page load; `null` loads none; `preloadQueryLanguage` starts it before any panel mounts (#649) |
-| `src/boards/boardLanguages.ts` | the languages of a board's data panels, once each, which the board's read starts (#752) |
+| `src/boards/boardLanguages.ts` | the languages of a board's data panels, once each: the route warm-up skips PromQL for a cached board without it (#752) |
 | `src/pages/board/PanelFrame.tsx`, `PanelNotices.tsx`, `PanelEditor.tsx` | the panel chrome (a widget's `WidgetFrame`, else `DataPanelFrame`), the completeness badge, the editor |
 | `src/pages/board/PanelQueryField.tsx`, `PanelLogqlField.tsx`, `useQueryFieldRun.ts` | the editor's Query field per language and their shared run rules |
 
@@ -221,10 +221,8 @@ the chart engine. None of them waits for another any more:
      board fetch, and the panels' first render already has it (`useQueryLanguage` returns a
      settled language on the first render). A board is skipped only when a cached copy of it (the
      page's board query cache, `cachedBoardLanguages`; boards are not persisted beyond it) shows
-     no PromQL panel (#752); a board never seen always starts it. `BoardPage`'s board query then
-     calls `preloadQueryLanguage` for each other language of `boardLanguages(spec)` (its data
-     panels' queries, expressions skipped) before the panels mount
-     ([code splitting](code-splitting.md));
+     no PromQL panel (#752); a board never seen always starts it. Another language (LogQL) starts
+     as its first panel mounts (`useQueryLanguage`) ([code splitting](code-splitting.md));
    - `startChartEngine()` (`engine/index.ts`) after the first paint (a frame callback, then a
      task): the engine module, the wasm, the render worker and the pool workers. The wasm is
      fetched at `priority: 'low'` (`wasm/integrity.ts`), so it does not hold back the board, the

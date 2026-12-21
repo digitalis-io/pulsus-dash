@@ -789,6 +789,9 @@ mounts no panel and renders none, and opening, editing in and closing the panel 
 the edited panel (its `selected`, `panel` and `runText` props change). Opening the editor from the
 Panel menu and the toolbar's Edit board dispatch inside `startTransition`, so React renders the
 dialog and the Edit chrome in slices that yield to the browser; what is committed is the same.
+Since #752 the editor is an on-demand chunk: on a cold open the transition renders its loading
+shell, and the editor itself, when its chunk arrives, is rendered in a second transition
+(`LazyDialog`), so it too renders in slices ([code splitting](code-splitting.md)).
 Shift+E, Add panel and a board link's Edit state stay synchronous. A refused pointer drop resets the
 grid (a new `react-grid-layout` instance), which mounts its panels again.
 

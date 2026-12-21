@@ -20,7 +20,7 @@ Markdown packages).
 | Route | each page (`app/routeModules.ts`): `BoardsPage`, `BoardPage`, `MetricsPage`, `LogsPage`, `RulesPage`, `RuleEditorPage`, `AdminPage` | on navigation, or on hover and focus of a link to it (`preloadRoute`) |
 | Board grid | `BoardGrid` (react-grid-layout) | as the board route's module arrives (#652) |
 | Panel kinds | the Text widget's Markdown (`TextMarkdown`), the geomap host (`GeoMapFrame`) and scene, the 3D workspace | as a panel of that kind mounts |
-| Query languages | `editor-*` chunks: the PromQL and LogQL languages (`LANGUAGES`, `useQueryLanguage`) | PromQL at route start on Explore › Metrics and on a board, beside the board's read (#649), unless a cached copy of that board (the page's board query cache) shows no PromQL panel (#752). The board's read then starts any other language its data panels use (`boardLanguages`) |
+| Query languages | `editor-*` chunks: the PromQL and LogQL languages (`LANGUAGES`, `useQueryLanguage`) | PromQL at route start on Explore › Metrics and on a board, beside the board's read (#649), unless a cached copy of that board (the page's board query cache) shows no PromQL panel (#752). Another language (LogQL) starts as its first panel mounts |
 | Query editor UI | `editor-ui-*` chunks: the CodeMirror editors (`src/editor/editor.ts`, `logqlEditor.ts`), named apart from the languages by `vite.config.ts` (still `editor-*` for the editor closure) | as a query field renders (Explore, the panel editor) |
 | On demand (#752) | the panel editor (`PanelEditor-*`), the widget editor (`WidgetEditor-*`), the log stream (`LogStream-*`) and a panel's alert window and dialogs (`PanelAlertDialogs-*`) | when the user starts that work; see below |
 | Engine | `dash-engine-*` | after the first paint of a chart route (`chartWarmup.ts`) |
@@ -62,19 +62,35 @@ Each on-demand view follows one pattern, so it neither leaves a blank frame nor 
   (a `DialogLoader` forgets a failed import, so Retry imports again) and Close, which returns to
   the board with its draft, still in Edit mode and still saveable. It never asks for a reload,
   which would lose an unsaved draft.
-- **Retry and the browser's module map.** Retry calls the same `import()` URL. The HTML standard
-  lets an engine keep a failed module fetch for its URL, so recovery depends on the engine.
-  `e2e:lazy-load retry` (`e2e/board-promql.spec.ts`, production build) aborts the request for
-  the editor's chunk, and in a second case for a chunk it imports statically
-  (`PanelQueryField-*`), checks the notice, restores the network and presses Retry: the pinned
-  Chromium fetches again and the editor opens in both cases. Firefox and WebKit are not yet
-  proven (#462). Where an engine keeps the failure, Retry fails again and the notice stays; Close
-  still returns to the board with the draft, which saves, after which a reload is safe.
-- **The log stream** (`LazyLogStream`) fixes its component at mount (the loaded one once its chunk
-  has arrived, else a `lazy` one), so a late chunk never remounts a scrolled stream. Until it
-  arrives it shows the stream's own pending line (`logs.loading`) in the panel's message style
-  inside the stream body, which the grid has already sized; a failed chunk shows
-  `panel.logs.loadFailed` there (`ChunkBoundary`).
+- **Retry, the browser's module map and the stylesheets.** Every on-demand chunk (the editors,
+  the alert dialogs, the log stream) loads through one loader, `chunkLoader`
+  (`app/chunkLoader.ts`). Retry calls the same `import()` URL; the HTML standard lets an engine
+  keep a failed module fetch for its URL, so recovery of the script depends on the engine. The
+  chunk's stylesheets do not recover by themselves anywhere: Vite's preload helper records a
+  stylesheet as requested even when the request failed, and its dead `<link>` stays in the head,
+  so the next `import()` resolves without it. A retry (a load after a failure) therefore first
+  requests again every `/assets/` stylesheet whose request failed (its link reported `error`, or
+  has no sheet), through a new `<link>` with the old one's attributes in its place (one link per
+  stylesheet), and waits for them; one that fails again fails the load, so the shell or panel
+  keeps its notice rather than opening unstyled. `e2e:lazy-load retry`
+  (`e2e/board-promql.spec.ts`, production build) aborts the editor's chunk, a chunk it imports
+  statically (`PanelQueryField-*`), the script and stylesheet of `PanelEditor-*`, and the scripts
+  and stylesheets of the alert window (`PanelAlertDialogs-*`, `SeriesMatcher-*`, `condition-*`);
+  it checks the notice, restores the network and presses Retry. The dialog opens, each
+  stylesheet has one link with its rules, and a rule of each dialog's own stylesheet is applied
+  (an element's computed value). That is proven on the pinned Chromium only; Firefox and WebKit
+  follow in #462. Where an engine keeps a failed script, Retry fails again and the notice stays;
+  Close still returns to the board with the draft, which saves, after which a reload is safe.
+- **The log stream** (`LazyLogStream`) renders the module's own component once its chunk has
+  arrived, so a late chunk never remounts a scrolled stream. Until it arrives it shows the
+  stream's own pending line (`logs.loading`) in the panel's message style inside the stream body,
+  which the grid has already sized; a failed chunk shows `panel.logs.loadFailed` there (the
+  board's changes are kept while the page is open) with Retry, through the same loader.
+- **Focus after an alert dialog closes.** The dialog's own restore target can be gone: the menu
+  item or the alert list's button that opened it, or the loading shell that held the focus as the
+  chunk arrived. When the authoring request closes (`BoardPage`), focus that is lost goes back to
+  the panel's menu button (`refocusIfLost`, `editorFocus.ts`), for Add alert…, Promote thresholds
+  to alerts… and the alert list's Compare and Re-sync, loaded or through the shell.
 - **Loaded once per page.** A `DialogLoader` keeps the loaded component, so a later open renders
   the dialog directly, with no shell. The board test kit loads them before each test file
   (`boardTestKit.tsx`); `BoardLazyDialogs.test.tsx` holds and fails the imports
