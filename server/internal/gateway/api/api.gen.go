@@ -2252,6 +2252,7 @@ func (e PreviewIntegrationStatus) Valid() bool {
 // Defines values for PreviewPayload0Kind.
 const (
 	PreviewPayload0KindSlack   PreviewPayload0Kind = "slack"
+	PreviewPayload0KindTeams   PreviewPayload0Kind = "teams"
 	PreviewPayload0KindWebhook PreviewPayload0Kind = "webhook"
 )
 
@@ -2259,6 +2260,8 @@ const (
 func (e PreviewPayload0Kind) Valid() bool {
 	switch e {
 	case PreviewPayload0KindSlack:
+		return true
+	case PreviewPayload0KindTeams:
 		return true
 	case PreviewPayload0KindWebhook:
 		return true
@@ -3260,6 +3263,51 @@ func (e TableSortKeyDir) Valid() bool {
 	case TableSortKeyDirAsc:
 		return true
 	case TableSortKeyDirDesc:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TeamsIntegrationKind.
+const (
+	TeamsIntegrationKindTeams TeamsIntegrationKind = "teams"
+)
+
+// Valid indicates whether the value is a known member of the TeamsIntegrationKind enum.
+func (e TeamsIntegrationKind) Valid() bool {
+	switch e {
+	case TeamsIntegrationKindTeams:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TeamsIntegrationCreateKind.
+const (
+	TeamsIntegrationCreateKindTeams TeamsIntegrationCreateKind = "teams"
+)
+
+// Valid indicates whether the value is a known member of the TeamsIntegrationCreateKind enum.
+func (e TeamsIntegrationCreateKind) Valid() bool {
+	switch e {
+	case TeamsIntegrationCreateKindTeams:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TeamsIntegrationWriteKind.
+const (
+	TeamsIntegrationWriteKindTeams TeamsIntegrationWriteKind = "teams"
+)
+
+// Valid indicates whether the value is a known member of the TeamsIntegrationWriteKind enum.
+func (e TeamsIntegrationWriteKind) Valid() bool {
+	switch e {
+	case TeamsIntegrationWriteKindTeams:
 		return true
 	default:
 		return false
@@ -6170,7 +6218,7 @@ type DatasourceStatusState string
 
 // EmailAuth defines model for EmailAuth.
 type EmailAuth struct {
-	// Password The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	// Password The only read form of a secret (T18-020); last4 only for values of 16 or more characters, and never for a value that ends in a credential (a Microsoft Teams URL).
 	Password *SecretStatus `json:"password,omitempty"`
 
 	// Relay The relay identity the password is bound to, "v2:<hex>": v2 and the hex SHA-256 of the host, port, security, TLS verification name and CAs; written by the server; a sent value is ignored. Keeping the password while any of those changes is contact.secret.rebind_required (#574).
@@ -7488,10 +7536,10 @@ type PushIntegrationWriteKind string
 
 // PushKeys A push subscription's keys as read: both secrets.
 type PushKeys struct {
-	// Auth The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	// Auth The only read form of a secret (T18-020); last4 only for values of 16 or more characters, and never for a value that ends in a credential (a Microsoft Teams URL).
 	Auth *SecretStatus `json:"auth,omitempty"`
 
-	// P256dh The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	// P256dh The only read form of a secret (T18-020); last4 only for values of 16 or more characters, and never for a value that ends in a credential (a Microsoft Teams URL).
 	P256dh *SecretStatus `json:"p256dh,omitempty"`
 }
 
@@ -7543,7 +7591,7 @@ type PushSettingsWrite struct {
 
 // PushSubscription A browser PushSubscription as read: the endpoint and the keys, all secrets.
 type PushSubscription struct {
-	// Endpoint The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	// Endpoint The only read form of a secret (T18-020); last4 only for values of 16 or more characters, and never for a value that ends in a credential (a Microsoft Teams URL).
 	Endpoint *SecretStatus `json:"endpoint,omitempty"`
 
 	// Keys A push subscription's keys as read: both secrets.
@@ -7999,7 +8047,7 @@ type SecretKeep struct {
 // SecretKeepKeep defines model for SecretKeep.Keep.
 type SecretKeepKeep bool
 
-// SecretStatus The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+// SecretStatus The only read form of a secret (T18-020); last4 only for values of 16 or more characters, and never for a value that ends in a credential (a Microsoft Teams URL).
 type SecretStatus struct {
 	Last4     *string    `json:"last4,omitempty"`
 	RotatedAt *time.Time `json:"rotated_at,omitempty"`
@@ -8074,7 +8122,7 @@ type SlackIntegrationWriteKind string
 
 // SlackSettings A Slack integration's settings as read (#574): the incoming-webhook URL, a secret.
 type SlackSettings struct {
-	// Url The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	// Url The only read form of a secret (T18-020); last4 only for values of 16 or more characters, and never for a value that ends in a credential (a Microsoft Teams URL).
 	Url *SecretStatus `json:"url,omitempty"`
 }
 
@@ -8153,6 +8201,63 @@ type TableSortKey struct {
 
 // TableSortKeyDir defines model for TableSortKey.Dir.
 type TableSortKeyDir string
+
+// TeamsIntegration defines model for TeamsIntegration.
+type TeamsIntegration struct {
+	Disabled bool                 `json:"disabled"`
+	Kind     TeamsIntegrationKind `json:"kind"`
+
+	// Settings A Microsoft Teams integration's settings as read (#755): the Workflows webhook URL, a secret read without last4 (the URL ends in its signature).
+	Settings TeamsSettings  `json:"settings"`
+	Uid      IntegrationUid `json:"uid"`
+}
+
+// TeamsIntegrationKind defines model for TeamsIntegration.Kind.
+type TeamsIntegrationKind string
+
+// TeamsIntegrationCreate defines model for TeamsIntegrationCreate.
+type TeamsIntegrationCreate struct {
+	Disabled *bool                      `json:"disabled,omitempty"`
+	Kind     TeamsIntegrationCreateKind `json:"kind"`
+
+	// Settings A Microsoft Teams integration's settings on create: the URL of a Teams Workflows webhook (absolute https, also with egress.allow_http; no user info; at most 2048 bytes; contact.url.invalid).
+	Settings TeamsSettingsCreate `json:"settings"`
+	Uid      *IntegrationUid     `json:"uid,omitempty"`
+}
+
+// TeamsIntegrationCreateKind defines model for TeamsIntegrationCreate.Kind.
+type TeamsIntegrationCreateKind string
+
+// TeamsIntegrationWrite defines model for TeamsIntegrationWrite.
+type TeamsIntegrationWrite struct {
+	Disabled *bool                     `json:"disabled,omitempty"`
+	Kind     TeamsIntegrationWriteKind `json:"kind"`
+
+	// Settings A Microsoft Teams integration's settings on update; an omitted url keeps the stored one.
+	Settings TeamsSettingsWrite `json:"settings"`
+	Uid      *IntegrationUid    `json:"uid,omitempty"`
+}
+
+// TeamsIntegrationWriteKind defines model for TeamsIntegrationWrite.Kind.
+type TeamsIntegrationWriteKind string
+
+// TeamsSettings A Microsoft Teams integration's settings as read (#755): the Workflows webhook URL, a secret read without last4 (the URL ends in its signature).
+type TeamsSettings struct {
+	// Url The only read form of a secret (T18-020); last4 only for values of 16 or more characters, and never for a value that ends in a credential (a Microsoft Teams URL).
+	Url *SecretStatus `json:"url,omitempty"`
+}
+
+// TeamsSettingsCreate A Microsoft Teams integration's settings on create: the URL of a Teams Workflows webhook (absolute https, also with egress.allow_http; no user info; at most 2048 bytes; contact.url.invalid).
+type TeamsSettingsCreate struct {
+	// Url Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	Url *SecretInput `json:"url"`
+}
+
+// TeamsSettingsWrite A Microsoft Teams integration's settings on update; an omitted url keeps the stored one.
+type TeamsSettingsWrite struct {
+	// Url Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	Url *SecretInput `json:"url,omitempty"`
+}
 
 // TemplateErrorCode defines model for TemplateErrorCode.
 type TemplateErrorCode = string
@@ -8564,15 +8669,15 @@ type WebhookAuth struct {
 	ClientAuth *string `json:"clientAuth,omitempty"`
 	ClientId   *string `json:"clientId,omitempty"`
 
-	// ClientSecret The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	// ClientSecret The only read form of a secret (T18-020); last4 only for values of 16 or more characters, and never for a value that ends in a credential (a Microsoft Teams URL).
 	ClientSecret *SecretStatus `json:"clientSecret,omitempty"`
 	Kind         string        `json:"kind"`
 
-	// Password The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	// Password The only read form of a secret (T18-020); last4 only for values of 16 or more characters, and never for a value that ends in a credential (a Microsoft Teams URL).
 	Password *SecretStatus `json:"password,omitempty"`
 	Scopes   *[]string     `json:"scopes,omitempty"`
 
-	// Token The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	// Token The only read form of a secret (T18-020); last4 only for values of 16 or more characters, and never for a value that ends in a credential (a Microsoft Teams URL).
 	Token *SecretStatus `json:"token,omitempty"`
 
 	// TokenUrl oauth2: the token endpoint, https, no fragment
@@ -8607,7 +8712,7 @@ type WebhookAuthWrite struct {
 type WebhookHeader struct {
 	Name string `json:"name"`
 
-	// SecretValue The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	// SecretValue The only read form of a secret (T18-020); last4 only for values of 16 or more characters, and never for a value that ends in a credential (a Microsoft Teams URL).
 	SecretValue *SecretStatus `json:"secretValue,omitempty"`
 	Value       *string       `json:"value,omitempty"`
 }
@@ -8670,7 +8775,7 @@ type WebhookSettings struct {
 	Signing   *WebhookSigning  `json:"signing,omitempty"`
 	Tls       *WebhookTLS      `json:"tls,omitempty"`
 
-	// Url The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	// Url The only read form of a secret (T18-020); last4 only for values of 16 or more characters, and never for a value that ends in a credential (a Microsoft Teams URL).
 	Url *SecretStatus `json:"url,omitempty"`
 
 	// UrlScheme oauth2 only (#602): the url's scheme as written; it must be https
@@ -8715,7 +8820,7 @@ type WebhookSettingsWrite struct {
 type WebhookSigning struct {
 	Header *string `json:"header,omitempty"`
 
-	// Secret The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	// Secret The only read form of a secret (T18-020); last4 only for values of 16 or more characters, and never for a value that ends in a credential (a Microsoft Teams URL).
 	Secret          SecretStatus `json:"secret"`
 	TimestampHeader *string      `json:"timestampHeader,omitempty"`
 }
@@ -8742,13 +8847,13 @@ type WebhookSigningWrite struct {
 type WebhookTLS struct {
 	CaCertPem *string `json:"caCertPem,omitempty"`
 
-	// ClientCert The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	// ClientCert The only read form of a secret (T18-020); last4 only for values of 16 or more characters, and never for a value that ends in a credential (a Microsoft Teams URL).
 	ClientCert *SecretStatus `json:"clientCert,omitempty"`
 
 	// ClientCertNotAfter The client certificate's expiry
 	ClientCertNotAfter *time.Time `json:"clientCertNotAfter,omitempty"`
 
-	// ClientKey The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	// ClientKey The only read form of a secret (T18-020); last4 only for values of 16 or more characters, and never for a value that ends in a credential (a Microsoft Teams URL).
 	ClientKey  *SecretStatus `json:"clientKey,omitempty"`
 	ServerName *string       `json:"serverName,omitempty"`
 }
@@ -9450,6 +9555,32 @@ func (t *Integration) MergeSlackIntegration(v SlackIntegration) error {
 	return err
 }
 
+// AsTeamsIntegration returns the union data inside the Integration as a TeamsIntegration
+func (t Integration) AsTeamsIntegration() (TeamsIntegration, error) {
+	var body TeamsIntegration
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTeamsIntegration overwrites any union data inside the Integration as the provided TeamsIntegration
+func (t *Integration) FromTeamsIntegration(v TeamsIntegration) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeTeamsIntegration performs a merge with any union data inside the Integration, using the provided TeamsIntegration
+func (t *Integration) MergeTeamsIntegration(v TeamsIntegration) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 // AsEmailIntegration returns the union data inside the Integration as a EmailIntegration
 func (t Integration) AsEmailIntegration() (EmailIntegration, error) {
 	var body EmailIntegration
@@ -9606,6 +9737,40 @@ func (t *IntegrationCreate) MergeSlackIntegrationCreate(v SlackIntegrationCreate
 	return err
 }
 
+// AsTeamsIntegrationCreate returns the union data inside the IntegrationCreate as a TeamsIntegrationCreate
+func (t IntegrationCreate) AsTeamsIntegrationCreate() (TeamsIntegrationCreate, error) {
+	var body TeamsIntegrationCreate
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTeamsIntegrationCreate overwrites any union data inside the IntegrationCreate as the provided TeamsIntegrationCreate
+func (t *IntegrationCreate) FromTeamsIntegrationCreate(v TeamsIntegrationCreate) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"teams"}`))
+	t.union = b
+	return err
+}
+
+// MergeTeamsIntegrationCreate performs a merge with any union data inside the IntegrationCreate, using the provided TeamsIntegrationCreate
+func (t *IntegrationCreate) MergeTeamsIntegrationCreate(v TeamsIntegrationCreate) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"teams"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 // AsEmailIntegrationCreate returns the union data inside the IntegrationCreate as a EmailIntegrationCreate
 func (t IntegrationCreate) AsEmailIntegrationCreate() (EmailIntegrationCreate, error) {
 	var body EmailIntegrationCreate
@@ -9694,6 +9859,8 @@ func (t IntegrationCreate) ValueByDiscriminator() (interface{}, error) {
 		return t.AsPushIntegrationCreate()
 	case "slack":
 		return t.AsSlackIntegrationCreate()
+	case "teams":
+		return t.AsTeamsIntegrationCreate()
 	case "webhook":
 		return t.AsWebhookIntegrationCreate()
 	default:
@@ -9770,6 +9937,40 @@ func (t *IntegrationWrite) MergeSlackIntegrationWrite(v SlackIntegrationWrite) e
 		return err
 	}
 	b, err = runtime.JSONMerge(b, []byte(`{"kind":"slack"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsTeamsIntegrationWrite returns the union data inside the IntegrationWrite as a TeamsIntegrationWrite
+func (t IntegrationWrite) AsTeamsIntegrationWrite() (TeamsIntegrationWrite, error) {
+	var body TeamsIntegrationWrite
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTeamsIntegrationWrite overwrites any union data inside the IntegrationWrite as the provided TeamsIntegrationWrite
+func (t *IntegrationWrite) FromTeamsIntegrationWrite(v TeamsIntegrationWrite) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"teams"}`))
+	t.union = b
+	return err
+}
+
+// MergeTeamsIntegrationWrite performs a merge with any union data inside the IntegrationWrite, using the provided TeamsIntegrationWrite
+func (t *IntegrationWrite) MergeTeamsIntegrationWrite(v TeamsIntegrationWrite) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"teams"}`))
 	if err != nil {
 		return err
 	}
@@ -9867,6 +10068,8 @@ func (t IntegrationWrite) ValueByDiscriminator() (interface{}, error) {
 		return t.AsPushIntegrationWrite()
 	case "slack":
 		return t.AsSlackIntegrationWrite()
+	case "teams":
+		return t.AsTeamsIntegrationWrite()
 	case "webhook":
 		return t.AsWebhookIntegrationWrite()
 	default:
