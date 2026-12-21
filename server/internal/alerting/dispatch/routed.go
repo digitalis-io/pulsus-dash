@@ -350,7 +350,7 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 			return err
 		}
 		if ok && (!snap.Found || snap.Receiver != *g.Receiver || rec == nil || *rec != cur) {
-			if err := f.reset(old, *g.Receiver); err != nil {
+			if err := f.reset(old, *g.Receiver, resetRetired); err != nil {
 				return err
 			}
 			if owner {

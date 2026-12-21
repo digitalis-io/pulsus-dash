@@ -47,6 +47,9 @@ type NewDeliveryJob struct {
 	// LineageID is an owner-of-origin group's lineage (#703): the job is gated (the database keeps
 	// it from an older worker's claim) and refused at the send gate once the lineage is superseded.
 	LineageID *uuid.UUID
+	// OrderKey is the job's order lane (#754), nil for an unordered job: its order_seq is taken at
+	// the insert, under the caller's group lock.
+	OrderKey []byte
 }
 
 // ClaimedJob is a job this worker claimed. Lost is true when the job's previous claim expired.
@@ -96,6 +99,9 @@ type ClaimedJob struct {
 	TokenAttempts   int64
 	NotSentAttempts int64
 	ReceiverUnknown bool
+	// OrderKey and OrderSeq are the job's order lane and place (#754); nil for an unordered job.
+	OrderKey []byte
+	OrderSeq *int64
 }
 
 // TokenFailure is a failed token request as the job keeps it (#602): the token endpoint's status
@@ -244,6 +250,7 @@ func (t *OrgTx) EnqueueDeliveryJobs(ctx context.Context, jobs []NewDeliveryJob) 
 		p.Payloads = append(p.Payloads, string(j.Payload))
 		p.Digests = append(p.Digests, j.DigestDue)
 		p.Lineages = append(p.Lineages, optUUID(j.LineageID))
+		p.OrderKeys = append(p.OrderKeys, j.OrderKey)
 	}
 	n, err := t.q.EnqueueDeliveryJobs(ctx, p)
 	if err != nil {
@@ -276,7 +283,11 @@ func (t *OrgTx) ClaimDeliveryJobs(ctx context.Context, worker uuid.UUID, n int) 
 			LostResends: r.LostResends, TimeoutMs: r.TimeoutMs, ExpiresAt: r.ExpiresAt.Time, Body: r.Body, BodyHash: r.BodyHash,
 			ClaimToken: r.ClaimToken, Fencing: r.Fencing, Payload: []byte(r.Payload), CreatedAt: r.CreatedAt.Time, Lost: r.Lost,
 			Marked: r.UnknownPending, DBNow: r.DbNow.Time, Local: local, LineageID: uuidPtr(r.LineageID), Gated: r.Gated,
-			TokenAttempts: r.TokenAttempts, NotSentAttempts: r.NotSentAttempts, ReceiverUnknown: r.ReceiverUnknown}
+			TokenAttempts: r.TokenAttempts, NotSentAttempts: r.NotSentAttempts, ReceiverUnknown: r.ReceiverUnknown, OrderKey: r.OrderKey}
+		if r.OrderSeq.Valid {
+			s := r.OrderSeq.Int64
+			j.OrderSeq = &s
+		}
 		if r.SendAt.Valid {
 			at := r.SendAt.Time
 			j.SendAt = &at
@@ -656,4 +667,44 @@ func (t *OrgTx) RecoverDeliveryDeferral(ctx context.Context, job uuid.UUID, errT
 		return fmt.Errorf("store: recover delivery deferral: %w", err)
 	}
 	return nil
+}
+
+// LockOrderLane serialises the marks of one order lane until COMMIT (#754).
+func (t *OrgTx) LockOrderLane(ctx context.Context, key []byte) error {
+	if err := t.q.LockOrderLane(ctx, dbgen.LockOrderLaneParams{OrgID: pgUUID(t.org), OrderKey: key}); err != nil {
+		return fmt.Errorf("store: lock order lane: %w", err)
+	}
+	return nil
+}
+
+// OrderLane is a job's view of its order lane: whether a newer job exists, and until when an
+// earlier one is in flight (nil: none), on the database clock (Now).
+type OrderLane struct {
+	Newer         bool
+	InFlightUntil *time.Time
+	Now           time.Time
+}
+
+// OrderLaneState reads the job's lane at its place seq (#754).
+func (t *OrgTx) OrderLaneState(ctx context.Context, key []byte, seq int64) (OrderLane, error) {
+	r, err := t.q.OrderLaneState(ctx, dbgen.OrderLaneStateParams{OrgID: pgUUID(t.org), OrderKey: key, OrderSeq: pgtype.Int8{Int64: seq, Valid: true}})
+	if err != nil {
+		return OrderLane{}, fmt.Errorf("store: order lane: %w", err)
+	}
+	out := OrderLane{Newer: r.Newer, Now: r.DbNow.Time}
+	if r.InFlightUntil.Valid {
+		at := r.InFlightUntil.Time
+		out.InFlightUntil = &at
+	}
+	return out, nil
+}
+
+// SupersedeByNewer ends a claimed job a newer notification of its lane supersedes (#754): expired,
+// never sent; fenced by the claim token.
+func (t *OrgTx) SupersedeByNewer(ctx context.Context, id uuid.UUID, token int64) (int64, error) {
+	n, err := t.q.SupersedeByNewer(ctx, dbgen.SupersedeByNewerParams{OrgID: pgUUID(t.org), ID: pgUUID(id), Token: token})
+	if err != nil {
+		return 0, fmt.Errorf("store: supersede by newer: %w", err)
+	}
+	return n, nil
 }

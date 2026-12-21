@@ -12,12 +12,13 @@ SELECT x::uuid AS id FROM public.alerting_org_ids() AS x;
 -- gated-row trigger then keeps it from an older worker's claim (due by gate_due_at).
 -- name: EnqueueDeliveryJobs :execrows
 INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, integration_kind, kind, due_at,
-  max_attempts, timeout_ms, expires_at, fencing, payload, digest_due_at, digest_lifetime, lineage_id)
+  max_attempts, timeout_ms, expires_at, fencing, payload, digest_due_at, digest_lifetime, lineage_id, order_key, order_seq)
 SELECT sqlc.arg(org_id)::uuid, u.id, u.idem_key, u.cp, u.iuid, u.iidx, u.ikind, u.kind,
   CASE WHEN u.digest THEN 'infinity'::timestamptz ELSE now() END, u.max_attempts, u.timeout_ms,
   CASE WHEN u.digest THEN 'infinity'::timestamptz ELSE COALESCE(u.expires_at, now() + make_interval(secs => u.lifetime_ms / 1000.0)) END,
   u.fencing, u.payload::jsonb, CASE WHEN u.digest THEN now() END,
-  CASE WHEN u.digest THEN make_interval(secs => u.lifetime_ms / 1000.0) END, u.lineage
+  CASE WHEN u.digest THEN make_interval(secs => u.lifetime_ms / 1000.0) END, u.lineage,
+  u.order_key, CASE WHEN u.order_key IS NOT NULL THEN nextval('delivery_order_seq') END
 FROM ROWS FROM (
     unnest(sqlc.arg(ids)::uuid[]),
     unnest(sqlc.arg(idem_keys)::bytea[]),
@@ -33,8 +34,9 @@ FROM ROWS FROM (
     unnest(sqlc.arg(fencings)::bigint[]),
     unnest(sqlc.arg(payloads)::text[]),
     unnest(sqlc.arg(digests)::boolean[]),
-    unnest(sqlc.arg(lineages)::uuid[]))
-  AS u(id, idem_key, cp, iuid, iidx, ikind, kind, max_attempts, timeout_ms, lifetime_ms, expires_at, fencing, payload, digest, lineage)
+    unnest(sqlc.arg(lineages)::uuid[]),
+    unnest(sqlc.arg(order_keys)::bytea[]))
+  AS u(id, idem_key, cp, iuid, iidx, ikind, kind, max_attempts, timeout_ms, lifetime_ms, expires_at, fencing, payload, digest, lineage, order_key)
 ON CONFLICT (org_id, idem_key) DO NOTHING;
 
 -- name: NotifyDeliveryJobs :exec
@@ -72,7 +74,7 @@ RETURNING j.id, j.idem_key, j.contact_point_id, j.integration_uid, j.integration
   j.max_attempts, j.lost_resends, j.timeout_ms, j.expires_at, j.body, j.body_hash, j.claim_token, j.fencing,
   j.payload::text AS payload, j.created_at, j.unknown_pending, c.lost::boolean AS lost, j.send_at,
   clock_timestamp()::timestamptz AS db_now, j.lineage_id, (j.gate_due_at IS NOT NULL)::boolean AS gated,
-  j.token_attempts, j.not_sent_attempts, j.receiver_unknown;
+  j.token_attempts, j.not_sent_attempts, j.receiver_unknown, j.order_key, j.order_seq;
 
 -- name: MarkLostUnknown :execrows
 UPDATE notification_deliveries SET status = 'unknown', error_class = 'lost', error = 'claim expired; outcome unknown'
@@ -289,3 +291,25 @@ WHERE org_id = sqlc.arg(org_id) AND job_id = sqlc.arg(job_id) AND attempt = 0 AN
 SELECT id, idem_key, contact_point_id, integration_uid, integration_idx, integration_kind, kind, payload::text AS payload,
   octet_length(body)::bigint AS body_size, body_hash, template_fallback, (body IS NOT NULL)::boolean AS has_body
 FROM delivery_jobs WHERE org_id = $1 AND id = $2;
+
+-- The send order of ordered integrations (#754). LockOrderLane serialises the marks of one order
+-- lane (the organisation and the lane's key) until COMMIT.
+-- name: LockOrderLane :exec
+SELECT pg_advisory_xact_lock(hashtextextended('pulsus.order:' || sqlc.arg(org_id)::uuid::text || ':' || encode(sqlc.arg(order_key)::bytea, 'hex'), 0));
+
+-- OrderLaneState is what a job's mark needs of its lane: whether a newer job exists (in any
+-- status), and the latest claim expiry of an earlier job still in flight (claimed, claim live).
+-- name: OrderLaneState :one
+SELECT EXISTS (SELECT 1 FROM delivery_jobs n WHERE n.org_id = sqlc.arg(org_id) AND n.order_key = sqlc.arg(order_key)
+    AND n.order_seq > sqlc.arg(order_seq))::boolean AS newer,
+  (SELECT max(p.claim_expires_at) FROM delivery_jobs p WHERE p.org_id = sqlc.arg(org_id) AND p.order_key = sqlc.arg(order_key)
+    AND p.order_seq < sqlc.arg(order_seq) AND p.done_at IS NULL AND p.claim_expires_at > now())::timestamptz AS in_flight_until,
+  now()::timestamptz AS db_now;
+
+-- SupersedeByNewer ends a claimed job a newer notification of its order lane supersedes (#754):
+-- expired, never sent, with its own last_error, which the outcome trigger does not count for
+-- health; fenced by the claim token.
+-- name: SupersedeByNewer :execrows
+UPDATE delivery_jobs SET status = 'expired', done_at = now(), claim_expires_at = NULL, unknown_pending = false,
+  last_error = 'superseded: newer notification'
+WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL;

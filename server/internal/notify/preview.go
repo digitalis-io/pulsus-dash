@@ -226,6 +226,16 @@ func (p *Previewer) renderOne(ctx context.Context, tx *store.OrgTx, pol redact.P
 		}
 		return id, nil
 	}
+	if ik, ok := r.nt.(IncidentKeyed); ok {
+		id, found, err := GroupIDIfPresent(ctx, p.w.o.Secrets, tx, incidentInternal(ik.IncidentKeyPrefix(), j.N.GroupKey, in.UID, j.N.Thread))
+		switch {
+		case err != nil:
+			return PreviewOutput{}, err
+		case !found:
+			id = placeholderGroupID
+		}
+		r.incidentKey = id
+	}
 	o.Alerts = len(j.N.Alerts)
 	if j.N.Digest != nil {
 		o.Alerts = 0

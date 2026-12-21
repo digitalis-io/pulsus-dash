@@ -67,7 +67,7 @@ func alert(status, sev string, at time.Time) notify.Alert {
 func rn(status, group string, alerts ...notify.Alert) *notify.RenderedNotification {
 	common := map[string]string{"alertname": "HighLatency", "instance": "api-1:9100"}
 	return &notify.RenderedNotification{Notification: notify.Notification{V: 1, GroupKey: "{}:{alertname=\"HighLatency\"}", Status: status,
-		Reason: "first", CommonLabels: common, Alerts: alerts}, Title: "[FIRING:1] HighLatency", Body: "p99 over 300 ms on api-1", GroupID: group}
+		Reason: "first", CommonLabels: common, Alerts: alerts}, Title: "[FIRING:1] HighLatency", Body: "p99 over 300 ms on api-1", GroupID: strings.Repeat("ee", 32), IncidentKey: group}
 }
 
 func renderCtx(settings string) *notify.DeliveryCtx {
@@ -165,7 +165,7 @@ func TestPagerDutyDedupKey(t *testing.T) {
 	}
 	if _, err := New(Options{}).Render(&notify.RenderedNotification{Notification: notify.Notification{Status: "firing"}}, renderCtx(""),
 		redact.Default()); err == nil {
-		t.Error("a notification without its group id rendered")
+		t.Error("a notification without its incident key rendered")
 	}
 }
 

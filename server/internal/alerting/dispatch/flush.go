@@ -298,7 +298,7 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 		retire := ok && (!snap.Found || snap.Receiver != *g.Receiver || g.RouteRevision == nil || *g.RouteRevision != snap.Revision ||
 			g.NotifyRevision == nil || *g.NotifyRevision != rule.NotifyRevision || !notifyOn)
 		if retire {
-			if err := f.reset(old, *g.Receiver); err != nil {
+			if err := f.reset(old, *g.Receiver, resetRetired); err != nil {
 				return err
 			}
 		}
@@ -456,12 +456,110 @@ func (f *flusher) row(l *store.Lineage, receiver uuid.UUID, reason string, firin
 // ctx is the transaction's context (the flusher lives inside one Write).
 func (f *flusher) ctx() context.Context { return f.c }
 
-// reset writes a reset row (firing [], no jobs) on l and closes it at W.
-func (f *flusher) reset(l store.Lineage, receiver uuid.UUID) error {
-	if _, _, err := f.row(&l, receiver, "reset", nil, nil, nil, 0); err != nil {
+// The reasons of a retirement resolve (#754): the lineage was retired by a change of its
+// receiver, route or rule (retired), or its group emptied because its alerts moved to other groups
+// or ended without a resolved notification (emptied).
+const (
+	resetRetired = "retired"
+	resetEmptied = "emptied"
+)
+
+// reset writes a reset row on l and closes it at W. When the lineage's last row still had firing
+// or carried members, each enabled ordered integration (notify.Ordered: pagerduty) of the
+// receiver's current row gets a resolve of the lineage's incident (#754): the group key and
+// labels, no alerts, the lineage's thread (so its dedup key), reason why, in the lineage's order
+// lane. The reset row counts those jobs; every other kind gets nothing, as before.
+func (f *flusher) reset(l store.Lineage, receiver uuid.UUID, why string) error {
+	rt, owed, err := f.owedResolves(l, receiver)
+	if err != nil {
 		return err
 	}
-	return f.tx.CloseLineage(f.ctx(), l.ID, f.w)
+	_, key, err := f.row(&l, receiver, "reset", nil, nil, nil, len(owed))
+	if err != nil {
+		return err
+	}
+	if err := f.tx.CloseLineage(f.ctx(), l.ID, f.w); err != nil {
+		return err
+	}
+	if len(owed) == 0 {
+		return nil
+	}
+	rid := f.routeID
+	if rid == "" {
+		rid = routeID
+	}
+	labels := map[string]string{}
+	if len(f.g.GroupLabels) > 0 {
+		if err := json.Unmarshal(f.g.GroupLabels, &labels); err != nil {
+			return fmt.Errorf("dispatch: group labels: %w", err)
+		}
+	}
+	none := []uuid.UUID{}
+	n := notify.Notification{V: 1, GroupKey: f.g.GroupKey, Status: "resolved", RouteID: rid, Reason: why, RoutePath: []string{rid},
+		GroupLabels: labels, CommonLabels: map[string]string{}, CommonAnnotations: map[string]string{}, Alerts: []notify.Alert{},
+		PauseCheckRules: &none}
+	payload, err := f.payload(&l, n)
+	if err != nil {
+		return err
+	}
+	first := NflogKey(f.org, l.ID, 1)
+	thread := hex.EncodeToString(first[:])
+	batch := make([]store.NewDeliveryJob, 0, len(owed))
+	for _, idx := range owed {
+		id, err := core.NewID()
+		if err != nil {
+			return fmt.Errorf("dispatch: job id: %w", err)
+		}
+		ix := int16(min(idx, 1<<15-1)) // #nosec G115 -- bounded above
+		batch = append(batch, store.NewDeliveryJob{ID: id, IdemKey: notify.JobKey(key[:], idx), ContactPointID: receiver, IntegrationUID: rt.uids[idx],
+			IntegrationIdx: ix, IntegrationKind: rt.kinds[idx], Kind: "notification", MaxAttempts: rt.maxAttempts, TimeoutMs: rt.timeoutMs,
+			Lifetime: f.d.o.JobLifetime, Fencing: f.fence.Token, Payload: payload, OrderKey: notify.OrderKey(receiver, rt.uids[idx], thread)})
+	}
+	inserted, err := f.tx.EnqueueDeliveryJobs(f.ctx(), batch)
+	if err != nil {
+		return err
+	}
+	f.out.jobs += int(inserted)
+	return nil
+}
+
+// owedResolves reads whether lineage l still holds an incident (its last row's firing or carried
+// members) and, if so, the enabled ordered integrations of the receiver's current, live row: the
+// route and their indexes. A deleted receiver owes nothing (a deliberate edit, documented).
+func (f *flusher) owedResolves(l store.Lineage, receiver uuid.UUID) (route, []int, error) {
+	row, found, err := f.tx.LastNflog(f.ctx(), l.ID)
+	if err != nil || !found {
+		return route{}, nil, err
+	}
+	firing, err := parseSent(row.Firing)
+	if err != nil {
+		return route{}, nil, err
+	}
+	carried, err := parseSent(carriedOf(row))
+	if err != nil {
+		return route{}, nil, err
+	}
+	if len(firing) == 0 && len(carried) == 0 {
+		return route{}, nil, nil
+	}
+	cp, err := f.tx.ContactPointByID(f.ctx(), receiver)
+	if errors.Is(err, core.ErrNotFound) {
+		return route{}, nil, nil
+	}
+	if err != nil {
+		return route{}, nil, err
+	}
+	rt, err := decodeRoute(store.RouteSnapshot{Found: true, Receiver: receiver, Name: cp.Name, Delivery: cp.Delivery, Integrations: cp.Integrations})
+	if err != nil {
+		return route{}, nil, err
+	}
+	var owed []int
+	for _, idx := range rt.integ {
+		if notify.IsOrdered(rt.kinds[idx]) {
+			owed = append(owed, idx)
+		}
+	}
+	return rt, owed, nil
 }
 
 // send writes the decision's row and enqueues one job per enabled integration when it notifies
@@ -531,8 +629,13 @@ func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, n 
 		f.lin = &id
 	}
 	batch := make([]store.NewDeliveryJob, 0, jobs)
+	first := NflogKey(f.org, l.ID, 1)
+	thread := hex.EncodeToString(first[:])
 	for _, idx := range rt.integ {
-		if active {
+		// An ordered integration's notification (#754) is never coalesced into a digest (one event
+		// carries one incident's state) and carries its order lane.
+		ordered := notify.IsOrdered(rt.kinds[idx])
+		if active && !ordered {
 			job, err := f.admit(rt, idx, key, n, payload)
 			if err != nil {
 				return nil, err
@@ -549,6 +652,9 @@ func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, n 
 		batch = append(batch, store.NewDeliveryJob{ID: id, IdemKey: notify.JobKey(key[:], idx), ContactPointID: rt.snap.Receiver,
 			IntegrationUID: rt.uids[idx], IntegrationIdx: ix, IntegrationKind: rt.kinds[idx], Kind: "notification", MaxAttempts: rt.maxAttempts,
 			TimeoutMs: rt.timeoutMs, Lifetime: f.d.o.JobLifetime, Fencing: f.fence.Token, Payload: payload, LineageID: f.lin})
+		if ordered {
+			batch[len(batch)-1].OrderKey = notify.OrderKey(rt.snap.Receiver, rt.uids[idx], thread)
+		}
 	}
 	inserted, err := f.tx.EnqueueDeliveryJobs(f.ctx(), batch)
 	if err != nil {
@@ -594,7 +700,7 @@ func (f *flusher) cleanup(eps []Episode, open *store.Lineage, latest []Member, e
 		return f.tx.UpdateNotifyGroup(f.ctx(), *f.g)
 	}
 	if open != nil {
-		if err := f.reset(*open, *f.g.Receiver); err != nil {
+		if err := f.reset(*open, *f.g.Receiver, resetEmptied); err != nil {
 			return err
 		}
 	}

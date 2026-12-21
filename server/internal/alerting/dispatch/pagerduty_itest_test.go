@@ -336,40 +336,37 @@ func TestPagerDutyRerouteAwayAndBack(t *testing.T) {
 				}
 			}
 			if got := e.q(`SELECT coalesce(string_agg(payload->>'reason', ',' ORDER BY created_at, id), '') FROM delivery_jobs WHERE org_id = $1
-				AND payload->>'status' = 'resolved'`, uuid.UUID(e.org)); got != "rerouted,rerouted,all_resolved" {
-				t.Errorf("resolve reasons %s, want rerouted,rerouted,all_resolved", got)
+				AND payload->>'status' = 'resolved'`, uuid.UUID(e.org)); got != "emptied,emptied,all_resolved" {
+				t.Errorf("resolve reasons %s, want emptied,emptied,all_resolved (a re-route moves the alerts to another group)", got)
 			}
 		})
 	}
 }
 
-// TestPagerDutyEmptiedGroupResolves (#754): a routed group whose rule stops notifying empties
-// while its incident is open: the incident is resolved (reason emptied).
-func TestPagerDutyEmptiedGroupResolves(t *testing.T) {
+// TestPagerDutyRuleStopsNotifying (#754): a rule that stops notifying while its incident is open
+// retires its group's lineage: the incident is resolved (reason retired).
+func TestPagerDutyRuleStopsNotifying(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newEnv(t, c)
-			a := notifytest.PagerDutyEvents().NewRoute(t, nil)
-			svc := e.pdContacts()
-			e.pdCreate(t, svc, "pd-a", false, nil, pdInteg("pd", a.Key))
-			r := e.ruleT(t, e.org, "a", "A")
+			pd := notifytest.PagerDutyEvents().NewRoute(t, nil)
+			e.pdDefault(t, pd.Key, 10)
+			r := e.rule(t, e.org, "r", nil)
 			d, _ := e.dispatcher(t, tt)
 			w := e.leader(t)
 			t0 := e.clock.Now()
-			e.route(t, d, w, e.org, `{"receiver":"pd-a","groupWait":"1s","groupInterval":"1s"}`)
-			e.emitL(t, e.org, r, 1, "firing", t0, map[string]string{"team": "a"})
-			e.passTimes(t, d, w, t0, 0, 10*time.Second)
-			waitEvents(t, a, 1, "the trigger")
+			e.fireLegacy(t, d, w, r, t0)
+			waitEvents(t, pd, 1, "the trigger")
 			e.oldRuleVersion(t, e.org, r, map[string]any{"notify": false})
-			e.passTimes(t, d, w, t0, 20*time.Second, 30*time.Second)
-			waitEvents(t, a, 2, "the resolve of the emptied group")
+			e.passTimes(t, d, w, t0, ms2(1200), ms2(2200))
+			waitEvents(t, pd, 2, "the resolve of the retired lineage")
 			e.settle(t)
-			if inc := a.Incidents(); len(inc) != 1 || !inc[0].Resolved {
+			if inc := pd.Incidents(); len(inc) != 1 || !inc[0].Resolved {
 				t.Errorf("incidents %+v, want one, resolved", inc)
 			}
 			if got := e.q(`SELECT coalesce(string_agg(payload->>'reason', ','), '') FROM delivery_jobs WHERE org_id = $1
-				AND payload->>'status' = 'resolved'`, uuid.UUID(e.org)); got != "emptied" {
-				t.Errorf("resolve reasons %s, want emptied", got)
+				AND payload->>'status' = 'resolved'`, uuid.UUID(e.org)); got != "retired" {
+				t.Errorf("resolve reasons %s, want retired", got)
 			}
 		})
 	}

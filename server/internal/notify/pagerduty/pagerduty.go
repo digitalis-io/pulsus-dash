@@ -51,6 +51,14 @@ func New(o Options) *Notifier { return &Notifier{o: o} }
 // Kind is "pagerduty".
 func (n *Notifier) Kind() string { return Kind }
 
+// Ordered: a PagerDuty incident keeps the latest event's state, so a newer notification of the
+// lane supersedes an older unsent one (notify.Ordered, #754).
+func (n *Notifier) Ordered() {}
+
+// IncidentKeyPrefix makes the dedup key one incident per integration and lineage
+// (notify.IncidentKeyed, #754).
+func (n *Notifier) IncidentKeyPrefix() string { return Kind }
+
 // Caps: PagerDuty resolves its incident on a resolved notification. One-way: acknowledgements
 // and resolves made in PagerDuty do not come back.
 func (n *Notifier) Caps() notify.Caps { return notify.Caps{Resolve: true} }

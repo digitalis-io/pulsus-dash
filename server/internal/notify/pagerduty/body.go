@@ -63,8 +63,9 @@ type wireResolve struct {
 }
 
 var (
-	// errNoGroupID is a notification rendered without its group id (the worker always sets it).
-	errNoGroupID = errors.New("pagerduty: the notification has no group id")
+	// errNoIncidentKey is a notification rendered without its incident key (the worker always
+	// sets it, notify.IncidentKeyed).
+	errNoIncidentKey = errors.New("pagerduty: the notification has no incident key")
 	// errDigest is a digest's composed render: one event has one dedup key, so the composition does
 	// not fit and the digest's members are sent one per event under their own group's id (notify's
 	// packDigest), as their single sends would be.
@@ -74,9 +75,10 @@ var (
 )
 
 // Render builds the event once per job. A resolved notification is a resolve carrying only the
-// dedup key; any other is a trigger. dedup_key is rn.GroupID, the lowercase hex HMAC-SHA256 of
-// the internal group key under the organisation's group key: the same for every notification of
-// one alert group, never its label names or values.
+// dedup key; any other is a trigger. dedup_key is rn.IncidentKey (notify.IncidentKeyed): the
+// lowercase hex HMAC-SHA256, under the organisation's group key, of the kind, the group key, the
+// integration uid and the lineage's thread. It is the same for every notification of one lineage
+// to one integration, and never carries the group's label names or values.
 //
 // Redaction (T16-019): summary and custom_details.text are the template engine's finished outputs
 // (already redacted); every tenant value (the source, the common labels' keys and values, the
@@ -94,11 +96,11 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 	if rn.Digest != nil {
 		return notify.RenderResult{}, errDigest
 	}
-	if rn.GroupID == "" {
-		return notify.RenderResult{}, errNoGroupID
+	if rn.IncidentKey == "" {
+		return notify.RenderResult{}, errNoIncidentKey
 	}
 	if rn.Status == "resolved" {
-		b, err := encode(wireResolve{EventAction: "resolve", DedupKey: rn.GroupID})
+		b, err := encode(wireResolve{EventAction: "resolve", DedupKey: rn.IncidentKey})
 		if err != nil {
 			return notify.RenderResult{}, err
 		}
@@ -153,7 +155,7 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 	if strings.TrimSpace(title) == "" {
 		title = fallbackTitle
 	}
-	ev := wireTrigger{EventAction: "trigger", DedupKey: rn.GroupID, Client: client, ClientURL: value(dc.PublicURL),
+	ev := wireTrigger{EventAction: "trigger", DedupKey: rn.IncidentKey, Client: client, ClientURL: value(dc.PublicURL),
 		Payload: wirePayload{Summary: truncate(title, maxSummary), Source: truncate(sourceOf(rn, dc, value), maxSource),
 			Severity: severityOf(s.Severity, dc.Test, rn.Alerts), Timestamp: timestampOf(rn.Alerts), CustomDetails: details},
 		Links: linksOf(rn.Alerts, value)}
