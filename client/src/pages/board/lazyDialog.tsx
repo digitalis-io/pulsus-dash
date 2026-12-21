@@ -2,15 +2,15 @@
  * An on-demand dialog (#752 review r1): the panel editor, the widget editor and the panel's alert
  * dialogs are dynamic entries. Until a dialog's chunk arrives, its modal shell shows at once, with
  * the dialog's title, the focus inside it, "Loading editor…" and Cancel (Escape and a click outside
- * cancel too). A cancel closes the shell, and the slot that held it unmounts, so a chunk that
- * arrives later opens nothing. A failed import shows its notice in the same shell, with Retry
+ * cancel too). A cancel ends the request as it is asked, before the shell's exit animation plays,
+ * so a chunk that arrives during the exit or later opens nothing; the slot then unmounts. A failed import shows its notice in the same shell, with Retry
  * (imports again) and Close; the board's draft is in the page, so the notice says the changes are
  * kept while the page is open, and Close returns to the board, where they still save.
  *
  * A `DialogLoader` holds one import per page: the loaded component once it arrives (so a later
  * open renders it directly, with no shell), or nothing after a failure (so Retry imports again).
  */
-import { useEffect, useState, type ComponentType, type JSX } from 'react';
+import { useEffect, useRef, useState, type ComponentType, type JSX } from 'react';
 import { t } from '../../i18n/t';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
@@ -82,15 +82,18 @@ export function LazyDialog<P extends object>(p: LazyDialogProps<P>): JSX.Element
     return c === null ? { kind: 'loading' } : { kind: 'ready', Component: c };
   });
   const loading = phase.kind === 'loading';
+  // Set the moment a close is asked (Cancel, Escape, a click outside, Close), before the shell's
+  // exit plays: an import that resolves during the exit renders nothing (#752 review r2).
+  const cancelled = useRef(false);
   useEffect(() => {
     if (!loading) return undefined;
     let live = true;
     loader.load().then(
       (Component) => {
-        if (live) setPhase({ kind: 'ready', Component });
+        if (live && !cancelled.current) setPhase({ kind: 'ready', Component });
       },
       () => {
-        if (live) setPhase({ kind: 'failed' });
+        if (live && !cancelled.current) setPhase({ kind: 'failed' });
       },
     );
     return () => {
@@ -108,6 +111,10 @@ export function LazyDialog<P extends object>(p: LazyDialogProps<P>): JSX.Element
       busy={loading}
       {...(p.size === undefined ? {} : { size: p.size })}
       {...(p.origin === undefined ? {} : { origin: p.origin })}
+      onCloseRequest={() => {
+        cancelled.current = true;
+        return true;
+      }}
       onOpenChange={(open) => {
         if (!open) p.onClose();
       }}
