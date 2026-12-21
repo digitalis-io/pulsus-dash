@@ -33,7 +33,7 @@ describe('unit:canvas2d-viewport (#296)', () => {
     h.inView(true);
     expect(h.queued()).toBe(1);
     h.flush();
-    expect(h.layer().calls('fillText')[0]?.args).toEqual(['2', 12, 28]);
+    expect(h.layer().calls('fillText')[0]?.args).toEqual(['2', 12, 44]);
     expect(h.layer().calls('stroke')).toHaveLength(2);
     expect(h.visible().calls('drawImage')).toHaveLength(1);
     expect(h.drawn.length).toBe(drawn + 1);

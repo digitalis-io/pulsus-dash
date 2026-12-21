@@ -11,7 +11,8 @@ import { colour } from '../../styles/tokens';
 import { harness, seriesData, seriesFrame, type Harness } from '../../test/engineHarness';
 import type { RecordedOp } from '../../test/recordingContext';
 import { Canvas2DEngine } from './Canvas2DEngine';
-import { seriesColourIndex, withAlpha } from './palette';
+import { withAlpha } from './palette';
+import { WASH } from './stat';
 
 const KEY = '0000000000000003';
 const SPEC: VisSpec = { kind: 'stat', title: 'T', unit: { kind: 'none' } };
@@ -65,29 +66,27 @@ describe('unit:stat-layout', () => {
   const vs = ts.map((_, i) => (i % 5) + 1);
   const s = seriesFrame(KEY, ts, vs);
   const w = { fromMs: 0, toMs: 29 * MIN };
-  // A labelled series keeps its own colour.
-  const hex = colour.dark[`series-${String(seriesColourIndex(s) + 1)}` as keyof typeof colour.dark];
+  // A total has no labels: its colour comes from its panel's title, `T`.
+  const hex = colour.dark['series-7'];
 
   it('draws the value top left and a shaded full-bleed sparkline under the head', () => {
     const h = show(seriesData(s), w, 300, 160);
     const value = h.layer().calls('fillText')[0];
-    expect(value?.args.slice(1)).toEqual([12, 28]);
+    expect(value?.args.slice(1)).toEqual([12, 44]);
     expect(value?.textAlign).toBe('left');
+    // The area under the line: from the head (104 px on a 160 px tile) to the foot, in three stops.
     expect(
       h
         .layer()
         .calls('createLinearGradient')
         .map((o) => o.args),
-    ).toEqual([[0, 72, 0, 160]]);
-    expect(
-      h
-        .layer()
-        .calls('addColorStop')
-        .map((o) => o.args),
-    ).toEqual([
-      [0, `${hex}47`],
-      [1, `${hex}00`],
-    ]);
+    ).toContainEqual([0, 104, 0, 160]);
+    const stops = h
+      .layer()
+      .calls('addColorStop')
+      .map((o) => o.args);
+    expect(stops).toContainEqual([0, withAlpha(hex, 0.42)]);
+    expect(stops).toContainEqual([1, withAlpha(hex, 0)]);
     const area = areaOf(h);
     expect(area.pts.slice(-2)).toEqual([
       [300, 160],
@@ -102,11 +101,12 @@ describe('unit:stat-layout', () => {
   it('draws no sparkline below 104 px, and one point as a dot without an area', () => {
     const short = show(seriesData(s), w, 300, 103);
     expect(short.layer().calls('stroke')).toHaveLength(0);
-    expect(short.layer().calls('createLinearGradient')).toHaveLength(0);
     const one = seriesFrame(KEY, [0, 15 * MIN, 29 * MIN], [NaN, 3, NaN]);
     const dot = show(seriesData(one), w, 300, 160);
     expect(dot.layer().calls('arc')).toHaveLength(1);
-    expect(dot.layer().calls('createLinearGradient')).toHaveLength(0);
+    // No line, so no stroke and no area.
+    expect(dot.layer().calls('stroke')).toHaveLength(0);
+    expect(dot.layer().calls('lineTo')).toHaveLength(0);
   });
 
   it('withAlpha appends the alpha byte', () => {
@@ -264,12 +264,14 @@ describe('unit:stat-grid-draw', () => {
 
   it('background mode washes each tile in its state colour; a problem burns stronger than an OK', () => {
     const h = show(stats(three), w, 300, 200, { ...SPEC, colourMode: 'background' });
-    const fills = h
+    const stops = h
       .layer()
-      .ops.filter((o) => o.op === 'fill' || o.op === 'fillRect')
-      .map((o) => o.fillStyle);
-    expect(fills).toContain(withAlpha(colour.dark.failing, 0.2));
-    expect(fills).toContain(withAlpha(colour.dark.watch, 0.2));
+      .calls('addColorStop')
+      .map((o) => o.args[1]);
+    expect(stops).toContain(withAlpha(colour.dark.failing, WASH.problem));
+    expect(stops).toContain(withAlpha(colour.dark.watch, WASH.problem));
+    expect(stops).toContain(withAlpha(colour.dark.ok, WASH.ok));
+    expect(WASH.problem).toBeGreaterThan(WASH.ok);
   });
 
   it('the summary counts every tile; tiles sit in ⌈√n⌉ columns', () => {

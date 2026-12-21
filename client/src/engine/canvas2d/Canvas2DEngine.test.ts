@@ -26,18 +26,18 @@ const STATE = ['ok', 'watch', 'degraded', 'failing', 'unknown'] as const;
  * y 72..160; max at 73.5, min at 138; the area closes down to y 160 at both ends, then the line.
  */
 const SPARK_OPS = [
-  ['moveTo', 0, 138],
-  ['lineTo', 150, 73.5],
-  ['lineTo', 300, 105.75],
+  ['moveTo', 0, 146],
+  ['lineTo', 150, 105.5],
+  ['lineTo', 300, 125.75],
   ['lineTo', 300, 160],
   ['lineTo', 0, 160],
-  ['moveTo', 0, 138],
-  ['lineTo', 150, 73.5],
-  ['lineTo', 300, 105.75],
+  ['moveTo', 0, 146],
+  ['lineTo', 150, 105.5],
+  ['lineTo', 300, 125.75],
   ['stroke'],
-  ['moveTo', 0, 138],
-  ['lineTo', 150, 73.5],
-  ['lineTo', 300, 105.75],
+  ['moveTo', 0, 146],
+  ['lineTo', 150, 105.5],
+  ['lineTo', 300, 125.75],
   ['stroke'],
 ];
 
@@ -310,7 +310,7 @@ describe('engine', () => {
     const spec: VisSpec = { kind: 'stat', title: 'T', unit: { kind: 'none' } };
     show(h, spec, seriesData(s), { fromMs: W0, toMs: W0 + 60 * MIN }, [300, 160, 1]);
     const ops = h.layer().ops.filter((o) => ['moveTo', 'lineTo', 'stroke'].includes(o.op));
-    // #282 Part 2a: full width under the 72 px head; the area's path, then the line's.
+    // #282 Part 2a: full width under the 104 px head; the area's path, then the line's.
     expect(ops.map((o) => [o.op, ...o.args])).toEqual(SPARK_OPS);
     // The glow in the series colour, then the line, brightening towards now; a dot on the newest point.
     const [glow, stroke] = h.layer().calls('stroke');
@@ -318,7 +318,7 @@ describe('engine', () => {
     expect(stroke?.strokeStyle).toBe('gradient-or-pattern');
     expect(h.layer().calls('arc')).toHaveLength(2);
     const value = h.layer().calls('fillText')[0];
-    expect(value?.args).toEqual(['2', 12, 28]);
+    expect(value?.args).toEqual(['2', 12, 44]);
   });
 
   it('stat sparkline joins its finite points across absent ones', () => {
@@ -330,9 +330,9 @@ describe('engine', () => {
     const spec: VisSpec = { kind: 'stat', title: 'T', unit: { kind: 'none' } };
     show(h, spec, seriesData(s), { fromMs: W0, toMs: W0 + 60 * MIN }, [300, 160, 1]);
     const ops = h.layer().ops.filter((o) => ['moveTo', 'lineTo', 'stroke'].includes(o.op));
-    // #282 Part 2a: full width under the 72 px head; the area's path, then the line's.
+    // #282 Part 2a: full width under the 104 px head; the area's path, then the line's.
     expect(ops.map((o) => [o.op, ...o.args])).toEqual(SPARK_OPS);
-    expect(h.layer().calls('fillText')[0]?.args).toEqual(['2', 12, 28]);
+    expect(h.layer().calls('fillText')[0]?.args).toEqual(['2', 12, 44]);
   });
 
   it('stat sparkline of one finite point is a dot', () => {
@@ -345,12 +345,12 @@ describe('engine', () => {
     const layer = h.layer();
     expect(layer.calls('lineTo')).toHaveLength(0);
     expect(layer.calls('arc').map((o) => o.args)).toEqual([
-      [150, 105.75, size['chart-line'], 0, 2 * Math.PI],
+      [150, 125.75, size['chart-line'], 0, 2 * Math.PI],
     ]);
     const fill = layer.ops.filter((o) => o.op === 'fill');
     expect(fill).toHaveLength(1);
     expect(fill[0]?.fillStyle).toBe(statColour(s));
-    expect(layer.calls('fillText')[0]?.args).toEqual(['3', 12, 28]);
+    expect(layer.calls('fillText')[0]?.args).toEqual(['3', 12, 44]);
   });
 
   it('stat sparkline scales to the finite points inside the window', () => {
@@ -362,14 +362,14 @@ describe('engine', () => {
     const spec: VisSpec = { kind: 'stat', title: 'T', unit: { kind: 'none' } };
     show(h, spec, seriesData(s), { fromMs: W0, toMs: W0 + 60 * MIN }, [300, 160, 1]);
     const ops = h.layer().ops.filter((o) => ['moveTo', 'lineTo', 'stroke'].includes(o.op));
-    // #282 Part 2a: full width under the 72 px head, scaled to the points inside the window; the
+    // #282 Part 2a: full width under the 104 px head, scaled to the points inside the window; the
     // line runs on to the samples past its ends (clipped to the tile: the refresh follow's glide).
     const line: (readonly [number, number])[] = [
-      [-150, -3054.75],
-      [0, 138],
-      [150, 73.5],
-      [300, 105.75],
-      [450, 1782.75],
+      [-150, -1858.75],
+      [0, 146],
+      [150, 105.5],
+      [300, 125.75],
+      [450, 1178.75],
     ];
     const path = line.map(([x, y], k) => [k === 0 ? 'moveTo' : 'lineTo', x, y]);
     expect(ops.map((o) => [o.op, ...o.args])).toEqual([
@@ -397,7 +397,7 @@ describe('engine', () => {
         .layer()
         .calls('arc')
         .map((o) => o.args),
-    ).toEqual([[150, 105.75, size['chart-line'], 0, 2 * Math.PI]]);
+    ).toEqual([[150, 125.75, size['chart-line'], 0, 2 * Math.PI]]);
   });
 
   it('stat without sparkline: scalar; short frame', () => {
@@ -411,12 +411,12 @@ describe('engine', () => {
       [300, 160, 1],
     );
     expect(scalar.layer().calls('stroke')).toHaveLength(0);
-    expect(scalar.layer().calls('fillText')[0]?.args).toEqual(['7', 12, 28]);
+    expect(scalar.layer().calls('fillText')[0]?.args).toEqual(['7', 12, 44]);
     const short = harness(Canvas2DEngine);
     const s = seriesFrame(K(3), [0, 1_000, 2_000], [1, 3, 2]);
     show(short, spec, seriesData(s), { fromMs: 0, toMs: 2_000 }, [300, 100, 1]);
     expect(short.layer().calls('stroke')).toHaveLength(0);
-    expect(short.layer().calls('fillText')[0]?.args).toEqual(['2', 12, 28]);
+    expect(short.layer().calls('fillText')[0]?.args).toEqual(['2', 12, 30.5]);
   });
 
   it('stat graphMode none (#297): the value alone top left, no sparkline', () => {
@@ -429,7 +429,7 @@ describe('engine', () => {
     const layer = h.layer();
     expect(layer.calls('stroke')).toHaveLength(0);
     expect(layer.calls('arc')).toHaveLength(0);
-    expect(layer.calls('fillText')[0]?.args).toEqual(['2', 12, 28]);
+    expect(layer.calls('fillText')[0]?.args).toEqual(['2', 12, 44]);
     // `sparkline`, as absent, draws it.
     const spark = harness(Canvas2DEngine);
     show(
@@ -440,7 +440,7 @@ describe('engine', () => {
       [300, 160, 1],
     );
     expect(spark.layer().calls('stroke')).toHaveLength(2);
-    expect(spark.layer().calls('fillText')[0]?.args).toEqual(['2', 12, 28]);
+    expect(spark.layer().calls('fillText')[0]?.args).toEqual(['2', 12, 44]);
   });
 
   it('a restored 2D context is repainted (#296): the value and the sparkline again', () => {
@@ -457,7 +457,7 @@ describe('engine', () => {
     h.canvas.dispatchEvent(new Event('contextrestored'));
     expect(h.queued()).toBe(1);
     h.flush();
-    expect(h.layer().calls('fillText')[0]?.args).toEqual(['2', 12, 28]);
+    expect(h.layer().calls('fillText')[0]?.args).toEqual(['2', 12, 44]);
     expect(h.layer().calls('stroke')).toHaveLength(2);
     expect(h.visible().calls('drawImage')).toHaveLength(1);
     expect(h.drawn.length).toBe(drawn + 1);
@@ -467,7 +467,7 @@ describe('engine', () => {
     h.layerCanvas().dispatchEvent(new Event('contextrestored'));
     expect(h.queued()).toBe(1);
     h.flush();
-    expect(h.layer().calls('fillText')[0]?.args).toEqual(['2', 12, 28]);
+    expect(h.layer().calls('fillText')[0]?.args).toEqual(['2', 12, 44]);
     expect(h.layer().calls('stroke')).toHaveLength(2);
     expect(h.visible().calls('drawImage')).toHaveLength(1);
     expect(h.drawn.length).toBe(drawn + 2);
