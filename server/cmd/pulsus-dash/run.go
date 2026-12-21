@@ -28,7 +28,7 @@ const (
 	exitUsage   = 2
 )
 
-const usage = "usage: pulsus-dash <serve|migrate|config check|version> [flags]"
+const usage = "usage: pulsus-dash <serve|migrate|config check|secrets rewrap|secrets check|secrets recover|version> [flags]"
 
 // runEnv is everything a command reads from or writes to the process, so tests can run the CLI
 // in-process.
@@ -96,6 +96,17 @@ func run(ctx context.Context, e runEnv) int {
 	case "config":
 		if len(e.Args) >= 2 && e.Args[1] == "check" {
 			return cmdConfigCheck(e, e.Args[2:])
+		}
+	case "secrets":
+		if len(e.Args) >= 2 {
+			switch e.Args[1] {
+			case "rewrap":
+				return cmdSecretsRewrap(ctx, e, e.Args[2:])
+			case "check":
+				return cmdSecretsCheck(ctx, e, e.Args[2:])
+			case "recover":
+				return cmdSecretsRecover(ctx, e, e.Args[2:])
+			}
 		}
 	case "version":
 		return cmdVersion(e, e.Args[1:])

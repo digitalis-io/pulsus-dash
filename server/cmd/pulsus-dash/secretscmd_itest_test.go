@@ -111,10 +111,12 @@ func TestSecretsRewrapCmd(t *testing.T) {
 
 			cfg := r.config(t, b, a)
 			wrong := *r
+			otherDB, _, _ := migratedDB(t, c, "")
 			for name, tc := range map[string]struct{ env, want string }{
 				"app role as maint":   {"PG_MAINT=" + r.db.AppURL, "config: postgres.maint_url_ref must connect as pulsus_maint"},
 				"owner role as maint": {"PG_MAINT=" + r.db.OwnerURL, "config: postgres.maint_url_ref must connect as pulsus_maint"},
 				"maint role as app":   {"PG_APP=" + r.db.MaintURL, "config: postgres.app_url_ref must connect as pulsus_app"},
+				"another database":    {"PG_MAINT=" + otherDB.MaintURL, "must name the same database"},
 				"no maint":            {"PG_MAINT=not a url", "config: postgres.maint_url_ref: invalid connection string"},
 			} {
 				wrong.env = nil
