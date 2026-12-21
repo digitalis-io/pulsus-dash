@@ -243,7 +243,9 @@ type RetiredReport struct {
 }
 
 // Safe reports whether the KEK may be removed from the configuration.
-func (r RetiredReport) Safe() bool { return r.complete && r.First == 0 && r.Second == 0 && r.OpenTx == 0 }
+func (r RetiredReport) Safe() bool {
+	return r.complete && r.First == 0 && r.Second == 0 && r.OpenTx == 0
+}
 
 // CheckRetired counts the data keys that need the KEK kekRef twice, grace apart. Before each count it
 // proves that app and maint reach one live primary database (store.ErrInRecovery,
