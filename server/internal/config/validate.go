@@ -81,7 +81,8 @@ func (c *Config) validate() error {
 	for _, r := range []struct {
 		key string
 		ref SecretRef
-	}{{"postgres.app_url_ref", c.Postgres.AppURLRef}, {"postgres.owner_url_ref", c.Postgres.OwnerURLRef}} {
+	}{{"postgres.app_url_ref", c.Postgres.AppURLRef}, {"postgres.owner_url_ref", c.Postgres.OwnerURLRef},
+		{"postgres.maint_url_ref", c.Postgres.MaintURLRef}} {
 		if r.ref == "" {
 			continue
 		}
@@ -211,6 +212,20 @@ func (c *Config) Require(cmd Command) error {
 	case CommandMigrate:
 		if c.Postgres.OwnerURLRef == "" {
 			return &Error{Msg: "postgres.owner_url_ref is required for migrate"}
+		}
+	case CommandSecretsRewrap, CommandSecretsRecover:
+		if c.Postgres.MaintURLRef == "" {
+			return &Error{Msg: "postgres.maint_url_ref is required for " + string(cmd)}
+		}
+		if c.Postgres.AppURLRef == "" {
+			return &Error{Msg: "postgres.app_url_ref is required for " + string(cmd)}
+		}
+		if c.KEK.Provider == "" {
+			return &Error{Key: "kek.key_ref", Msg: "is required for " + string(cmd)}
+		}
+	case CommandSecretsCheck:
+		if c.Postgres.MaintURLRef == "" {
+			return &Error{Msg: "postgres.maint_url_ref is required for " + string(cmd)}
 		}
 	default:
 		return &Error{Msg: fmt.Sprintf("unknown command %q (want serve or migrate)", string(cmd))}

@@ -1,5 +1,6 @@
 -- The secret store (#571, T11 §4.7, T18-019). Every query names org_id = $1 explicitly (T11-002)
--- in addition to the row-level security policies. No query crosses organisations.
+-- in addition to the row-level security policies. No query crosses organisations, except the two
+-- functions at the end, which only pulsus_maint may execute (#603).
 
 -- name: SecretByOwner :one
 SELECT id, kind, owner_table, owner_id, field, ciphertext, nonce, dek_id, aad, last4, rotated_at
@@ -35,7 +36,9 @@ SELECT id, wrapped_dek, kek_ref, created_at, retired_at FROM data_keys WHERE org
 SELECT id, wrapped_dek, kek_ref, created_at, retired_at FROM data_keys WHERE org_id = $1 AND id = $2;
 
 -- name: DataKeyForUpdate :one
-SELECT id, wrapped_dek, kek_ref, created_at, retired_at FROM data_keys WHERE org_id = $1 AND id = $2 FOR UPDATE;
+-- For a re-wrap (#603). NO KEY: a concurrent secret write, whose foreign key takes FOR KEY SHARE on
+-- this row, is not blocked.
+SELECT id, wrapped_dek, kek_ref, created_at, retired_at FROM data_keys WHERE org_id = $1 AND id = $2 FOR NO KEY UPDATE;
 
 -- name: InsertDataKey :execrows
 INSERT INTO data_keys (org_id, id, wrapped_dek, kek_ref, created_at) VALUES ($1, $2, $3, $4, $5)
@@ -44,6 +47,11 @@ ON CONFLICT (org_id) WHERE retired_at IS NULL DO NOTHING;
 -- name: RetireDataKey :exec
 UPDATE data_keys SET retired_at = now() WHERE org_id = $1 AND id = $2 AND retired_at IS NULL;
 
+-- name: RewrapDataKey :execrows
+-- A compare-and-set on the KEK: the wrapped key and the id of the KEK that wraps it change together.
+UPDATE data_keys SET wrapped_dek = sqlc.arg(wrapped_dek), kek_ref = sqlc.arg(to_kek)
+WHERE org_id = $1 AND id = $2 AND kek_ref = sqlc.arg(from_kek);
+
 -- name: InsertSecretIfAbsent :many
 -- An organisation's system key (#576): inserted only when its slot is empty, so concurrent first
 -- uses keep one value; no row returned means another writer's value is kept.
@@ -51,3 +59,10 @@ INSERT INTO secrets (org_id, id, kind, owner_table, owner_id, field, ciphertext,
 VALUES ($1, $2, 'inline', $3, $4, $5, $6, $7, $8, $9, $10)
 ON CONFLICT (org_id, owner_table, owner_id, field) DO NOTHING
 RETURNING id;
+
+-- name: ScanDataKeys :many
+SELECT k.org_id::uuid AS org_id, k.id::uuid AS id, k.kek_ref::text AS kek_ref
+FROM public.secrets_data_keys(sqlc.narg(after_org)::uuid, sqlc.narg(after_id)::uuid, sqlc.arg(lim)::int) k;
+
+-- name: KEKCensus :many
+SELECT c.kek_ref::text AS kek_ref, c.n::bigint AS n FROM public.secrets_kek_census() c;

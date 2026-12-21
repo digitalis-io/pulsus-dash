@@ -74,7 +74,13 @@ func (k *Keyring) CurrentID() string { return k.current.id }
 // ExtraIDs are the unwrap-only KEKs' ids, in configuration order.
 func (k *Keyring) ExtraIDs() []string { return append([]string(nil), k.extra...) }
 
-// wrapNew wraps a new DEK for org with the primary KEK only, and returns nonce ‖ GCM(dek) (60
+// has reports whether id names a configured KEK, the primary or an extra.
+func (k *Keyring) has(id string) bool {
+	_, ok := k.all[id]
+	return ok
+}
+
+// wrapNew wraps a DEK (a new one, or one being re-wrapped, #603) for org with the primary KEK only, and returns nonce ‖ GCM(dek) (60
 // bytes) and the primary's id.
 func (k *Keyring) wrapNew(org, dekID uuid.UUID, dek []byte) ([]byte, string, error) {
 	nonce := make([]byte, nonceLen, wrappedLen)

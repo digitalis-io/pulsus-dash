@@ -514,3 +514,45 @@ func (d *Db) ReachablePeers(ctx context.Context, self uuid.UUID, live, fresh tim
 	}
 	return out, nil
 }
+
+// The maintenance role's reads for the KEK rotation (#603, T11 §4.1): the only statements that
+// enumerate data keys across organisations. They return ids and KEK ids, never a wrapped key.
+
+func (d *Db) maintErr(op string, err error) error {
+	if SQLState(err) == sqlstateInsufficientPrivilege {
+		return ErrNotMaint
+	}
+	return scrub(fmt.Errorf("store: %s: %w", op, err), d.password)
+}
+
+// ScanDataKeys returns at most limit (1 to 1000) data keys after the key after, ordered by
+// organisation and id; the zero OrgDataKey starts at the beginning. d connects as pulsus_maint.
+func (d *Db) ScanDataKeys(ctx context.Context, after OrgDataKey, limit int32) ([]OrgDataKey, error) {
+	p := dbgen.ScanDataKeysParams{Lim: limit}
+	if !after.Org.IsZero() {
+		p.AfterOrg, p.AfterID = pgUUID(after.Org), pgUUID(after.ID)
+	}
+	rows, err := dbgen.New(d.pool).ScanDataKeys(ctx, p)
+	if err != nil {
+		return nil, d.maintErr("scan data keys", err)
+	}
+	out := make([]OrgDataKey, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, OrgDataKey{Org: core.OrgID(r.OrgID.Bytes), ID: uuid.UUID(r.ID.Bytes), KekRef: r.KekRef})
+	}
+	return out, nil
+}
+
+// KEKCensus counts the data keys of every organisation, retired ones included, by the id of the
+// KEK that wraps them. d connects as pulsus_maint.
+func (d *Db) KEKCensus(ctx context.Context) (map[string]int, error) {
+	rows, err := dbgen.New(d.pool).KEKCensus(ctx)
+	if err != nil {
+		return nil, d.maintErr("kek census", err)
+	}
+	out := make(map[string]int, len(rows))
+	for _, r := range rows {
+		out[r.KekRef] = int(r.N)
+	}
+	return out, nil
+}

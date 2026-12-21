@@ -10,12 +10,13 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/dbgen"
 )
 
 // The secret store's statements (#571, T11 §4.7, T18-019): every one runs in the caller's
-// organisation-bound transaction, and none crosses organisations (re-wrap and the census are
-// #603). internal/secrets is their only caller. Lookups return (row, found, err).
+// organisation-bound transaction, and none crosses organisations (the maintenance role's key scan
+// and census are in db.go). internal/secrets is their only caller. Lookups return (row, found, err).
 
 // SecretRow is one row of secrets. DekID is uuid.Nil for a non-inline secret.
 type SecretRow struct {
@@ -38,6 +39,19 @@ type DataKeyRow struct {
 	KekRef    string
 	CreatedAt time.Time
 	RetiredAt *time.Time
+}
+
+// ErrNotMaint is returned by ScanDataKeys and KEKCensus when the pool's role may not enumerate data
+// keys (SQLSTATE 42501): it is not pulsus_maint, or it does not bypass row-level security.
+var ErrNotMaint = errors.New("store: the role may not enumerate data keys")
+
+const sqlstateInsufficientPrivilege = "42501"
+
+// OrgDataKey names one data key and the KEK that wraps it.
+type OrgDataKey struct {
+	Org    core.OrgID
+	ID     uuid.UUID
+	KekRef string
 }
 
 func secretRow(r dbgen.SecretByIDRow) SecretRow {
@@ -169,7 +183,8 @@ func (t *OrgTx) ActiveDataKey(ctx context.Context) (DataKeyRow, bool, error) {
 	return dataKeyRow(dbgen.DataKeyRow(r)), true, nil
 }
 
-// DataKey reads one data key, locking its row when forUpdate.
+// DataKey reads one data key, locking its row when forUpdate (FOR NO KEY UPDATE: a secret write
+// that references the key goes on).
 func (t *OrgTx) DataKey(ctx context.Context, id uuid.UUID, forUpdate bool) (DataKeyRow, bool, error) {
 	var r dbgen.DataKeyRow
 	var err error
@@ -204,4 +219,14 @@ func (t *OrgTx) RetireDataKey(ctx context.Context, id uuid.UUID) error {
 		return fmt.Errorf("store: retire data key: %w", err)
 	}
 	return nil
+}
+
+// RewrapDataKey replaces the wrapping of one data key, wrapped by the KEK from, with wrapped, made
+// with the KEK to. It returns false, writing nothing, when the key is no longer wrapped by from.
+func (t *OrgTx) RewrapDataKey(ctx context.Context, id uuid.UUID, from, to string, wrapped []byte) (bool, error) {
+	n, err := t.q.RewrapDataKey(ctx, dbgen.RewrapDataKeyParams{OrgID: pgUUID(t.org), ID: pgUUID(id), WrappedDek: wrapped, ToKek: to, FromKek: from})
+	if err != nil {
+		return false, fmt.Errorf("store: rewrap data key: %w", err)
+	}
+	return n > 0, nil
 }

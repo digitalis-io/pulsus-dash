@@ -67,7 +67,7 @@ func (q *Queries) DataKey(ctx context.Context, arg DataKeyParams) (DataKeyRow, e
 }
 
 const dataKeyForUpdate = `-- name: DataKeyForUpdate :one
-SELECT id, wrapped_dek, kek_ref, created_at, retired_at FROM data_keys WHERE org_id = $1 AND id = $2 FOR UPDATE
+SELECT id, wrapped_dek, kek_ref, created_at, retired_at FROM data_keys WHERE org_id = $1 AND id = $2 FOR NO KEY UPDATE
 `
 
 type DataKeyForUpdateParams struct {
@@ -83,6 +83,8 @@ type DataKeyForUpdateRow struct {
 	RetiredAt  pgtype.Timestamptz
 }
 
+// For a re-wrap (#603). NO KEY: a concurrent secret write, whose foreign key takes FOR KEY SHARE on
+// this row, is not blocked.
 func (q *Queries) DataKeyForUpdate(ctx context.Context, arg DataKeyForUpdateParams) (DataKeyForUpdateRow, error) {
 	row := q.db.QueryRow(ctx, dataKeyForUpdate, arg.OrgID, arg.ID)
 	var i DataKeyForUpdateRow
@@ -193,6 +195,35 @@ func (q *Queries) InsertSecretIfAbsent(ctx context.Context, arg InsertSecretIfAb
 	return items, nil
 }
 
+const kEKCensus = `-- name: KEKCensus :many
+SELECT c.kek_ref::text AS kek_ref, c.n::bigint AS n FROM public.secrets_kek_census() c
+`
+
+type KEKCensusRow struct {
+	KekRef string
+	N      int64
+}
+
+func (q *Queries) KEKCensus(ctx context.Context) ([]KEKCensusRow, error) {
+	rows, err := q.db.Query(ctx, kEKCensus)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []KEKCensusRow
+	for rows.Next() {
+		var i KEKCensusRow
+		if err := rows.Scan(&i.KekRef, &i.N); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockSecretSlot = `-- name: LockSecretSlot :exec
 SELECT pg_advisory_xact_lock($1::bigint)
 `
@@ -214,6 +245,71 @@ type RetireDataKeyParams struct {
 func (q *Queries) RetireDataKey(ctx context.Context, arg RetireDataKeyParams) error {
 	_, err := q.db.Exec(ctx, retireDataKey, arg.OrgID, arg.ID)
 	return err
+}
+
+const rewrapDataKey = `-- name: RewrapDataKey :execrows
+UPDATE data_keys SET wrapped_dek = $3, kek_ref = $4
+WHERE org_id = $1 AND id = $2 AND kek_ref = $5
+`
+
+type RewrapDataKeyParams struct {
+	OrgID      pgtype.UUID
+	ID         pgtype.UUID
+	WrappedDek []byte
+	ToKek      string
+	FromKek    string
+}
+
+// A compare-and-set on the KEK: the wrapped key and the id of the KEK that wraps it change together.
+func (q *Queries) RewrapDataKey(ctx context.Context, arg RewrapDataKeyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, rewrapDataKey,
+		arg.OrgID,
+		arg.ID,
+		arg.WrappedDek,
+		arg.ToKek,
+		arg.FromKek,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const scanDataKeys = `-- name: ScanDataKeys :many
+SELECT k.org_id::uuid AS org_id, k.id::uuid AS id, k.kek_ref::text AS kek_ref
+FROM public.secrets_data_keys($1::uuid, $2::uuid, $3::int) k
+`
+
+type ScanDataKeysParams struct {
+	AfterOrg pgtype.UUID
+	AfterID  pgtype.UUID
+	Lim      int32
+}
+
+type ScanDataKeysRow struct {
+	OrgID  pgtype.UUID
+	ID     pgtype.UUID
+	KekRef string
+}
+
+func (q *Queries) ScanDataKeys(ctx context.Context, arg ScanDataKeysParams) ([]ScanDataKeysRow, error) {
+	rows, err := q.db.Query(ctx, scanDataKeys, arg.AfterOrg, arg.AfterID, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ScanDataKeysRow
+	for rows.Next() {
+		var i ScanDataKeysRow
+		if err := rows.Scan(&i.OrgID, &i.ID, &i.KekRef); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const secretByID = `-- name: SecretByID :one
@@ -287,7 +383,8 @@ type SecretByOwnerRow struct {
 }
 
 // The secret store (#571, T11 §4.7, T18-019). Every query names org_id = $1 explicitly (T11-002)
-// in addition to the row-level security policies. No query crosses organisations.
+// in addition to the row-level security policies. No query crosses organisations, except the two
+// functions at the end, which only pulsus_maint may execute (#603).
 func (q *Queries) SecretByOwner(ctx context.Context, arg SecretByOwnerParams) (SecretByOwnerRow, error) {
 	row := q.db.QueryRow(ctx, secretByOwner,
 		arg.OrgID,
