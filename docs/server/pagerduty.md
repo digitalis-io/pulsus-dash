@@ -60,8 +60,12 @@ Each job renders one event into the stored body, **without** `routing_key`:
 Redaction (T16-019): the summary and the text are the template engine's finished, redacted
 outputs. Every other tenant value (the source, the labels' keys and values, the reason, the
 custom details' keys and values, `client_url` and the links) passes the organisation's policy; a
-policy failure fails the job as for every kind. The fixed values (`event_action`, `dedup_key`,
-`severity`, `timestamp`, the counts, the incident number and `client`) do not.
+policy failure fails the job as for every kind. A label value passes it **under its own label
+key**, so `protectedKeys` and key rules cover it: the source's `instance`, `host`, `service` or
+`job`, and the `alertname` in the link names (`Rule: `, `Chart: ` are added after). The severity
+is read from the `severity` label as the policy shows it, so a protected severity gives `error`.
+The fixed values (`event_action`, `dedup_key`, `severity`, `timestamp`, the counts, the incident
+number and `client`) do not pass it.
 
 **Size.** An event over 500,000 bytes cuts `custom_details.text` at a character boundary and
 ends it with `…`. One that does not fit even with an empty text fails `notification could not be

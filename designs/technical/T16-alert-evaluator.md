@@ -1608,7 +1608,9 @@ type DeliveryError struct {
       earliest firing start), `custom_details` (`text`, the `firing` and `resolved` counts, the
       common `labels`, `reason`, `incident` when set, and the custom details), `client`,
       `client_url` (`server.public_url`) and `links` (the rule and its Alert Lens chart for at most
-      five alerts). Tenant values pass the policy (T16-019); an event over 500,000 bytes cuts its
+      five alerts). Tenant values pass the policy (T16-019), a label value under its own key (the
+      source's label, the links' `alertname`, the `severity` read for `auto`); an event over
+      500,000 bytes cuts its
       text with `…`.
     - *Dedup key (code review r2):* one incident per integration and lineage. The key is the
       lowercase hex HMAC-SHA256, under the organisation's group key, of `pagerduty`, the group

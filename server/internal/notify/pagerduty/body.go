@@ -107,16 +107,19 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 		return notify.RenderResult{Body: b, Fallback: rn.Fallback, Kept: len(rn.Alerts)}, nil
 	}
 	var perr error
-	value := func(v string) string {
+	// keyed is a tenant value through the policy under its label key (a protected key or a key
+	// rule covers it); value one with no key.
+	keyed := func(k, v string) string {
 		if perr != nil {
 			return ""
 		}
-		out, err := policy.Apply("", v)
+		out, err := policy.Apply(k, v)
 		if err != nil {
 			perr = redact.ErrPolicy
 		}
 		return out
 	}
+	value := func(v string) string { return keyed("", v) }
 	labels, err := redact.Map(policy, rn.CommonLabels)
 	if err != nil {
 		return notify.RenderResult{}, redact.ErrPolicy
@@ -156,9 +159,9 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 		title = fallbackTitle
 	}
 	ev := wireTrigger{EventAction: "trigger", DedupKey: rn.IncidentKey, Client: client, ClientURL: value(dc.PublicURL),
-		Payload: wirePayload{Summary: truncate(title, maxSummary), Source: truncate(sourceOf(rn, dc, value), maxSource),
-			Severity: severityOf(s.Severity, dc.Test, rn.Alerts), Timestamp: timestampOf(rn.Alerts), CustomDetails: details},
-		Links: linksOf(rn.Alerts, value)}
+		Payload: wirePayload{Summary: truncate(title, maxSummary), Source: truncate(sourceOf(rn, dc, keyed), maxSource),
+			Severity: severityOf(s.Severity, dc.Test, rn.Alerts, keyed), Timestamp: timestampOf(rn.Alerts), CustomDetails: details},
+		Links: linksOf(rn.Alerts, keyed)}
 	if perr != nil {
 		return notify.RenderResult{}, perr
 	}
@@ -219,15 +222,16 @@ func truncate(s string, n int) string {
 }
 
 // sourceOf is the event's source: the first non-blank common label of instance, host, service and
-// job, else the contact point's name, else "pulsus-dash"; through the policy.
-func sourceOf(rn *notify.RenderedNotification, dc *notify.DeliveryCtx, value func(string) string) string {
+// job, else the contact point's name, else "pulsus-dash"; a label value through the policy under
+// its key, the name with none.
+func sourceOf(rn *notify.RenderedNotification, dc *notify.DeliveryCtx, keyed func(k, v string) string) string {
 	for _, k := range sourceLabels {
 		if v := rn.CommonLabels[k]; strings.TrimSpace(v) != "" {
-			return value(v)
+			return keyed(k, v)
 		}
 	}
 	if strings.TrimSpace(dc.Receiver) != "" {
-		return value(dc.Receiver)
+		return keyed("", dc.Receiver)
 	}
 	return defaultSource
 }
@@ -240,7 +244,7 @@ var severityName = [...]string{1: "critical", 2: "error", 3: "warning", 4: "info
 // severityOf is the event's severity: a fixed setting as it is; auto (or unset) is info for a test
 // send, else the most severe severity label (SEV1–SEV4 or critical, error, warning, info, any
 // case) of the firing alerts (of all of them only when none is firing), else error.
-func severityOf(setting string, test bool, alerts []notify.Alert) string {
+func severityOf(setting string, test bool, alerts []notify.Alert, keyed func(k, v string) string) string {
 	if setting != "" && setting != severityAuto {
 		return setting
 	}
@@ -259,7 +263,8 @@ func severityOf(setting string, test bool, alerts []notify.Alert) string {
 		if anyFiring && a.Status != "firing" {
 			continue
 		}
-		if r := severityRank[strings.ToLower(a.Labels["severity"])]; r > 0 && (best == 0 || r < best) {
+		// The label as the policy shows it: a protected severity maps to nothing (error).
+		if r := severityRank[strings.ToLower(keyed("severity", a.Labels["severity"]))]; r > 0 && (best == 0 || r < best) {
 			best = r
 		}
 	}
@@ -295,8 +300,9 @@ func timestampOf(alerts []notify.Alert) string {
 }
 
 // linksOf are the links of the first five alerts with a generator URL: each one's rule (once per
-// URL) and its chart (the Alert Lens link), named after its alertname; through the policy.
-func linksOf(alerts []notify.Alert, value func(string) string) []wireLink {
+// URL) and its chart (the Alert Lens link), named after its alertname: the URLs through the policy,
+// the alertname under its key before the fixed prefix.
+func linksOf(alerts []notify.Alert, keyed func(k, v string) string) []wireLink {
 	var out []wireLink
 	seen := map[string]bool{}
 	n := 0
@@ -308,19 +314,19 @@ func linksOf(alerts []notify.Alert, value func(string) string) []wireLink {
 			continue
 		}
 		n++
-		name := a.Labels["alertname"]
-		if name == "" {
-			name = "alert"
+		name := "alert"
+		if v := a.Labels["alertname"]; v != "" {
+			name = keyed("alertname", v)
 		}
 		if !seen[a.GeneratorURL] {
 			seen[a.GeneratorURL] = true
-			out = append(out, wireLink{Href: value(a.GeneratorURL), Text: value("Rule: " + name)})
+			out = append(out, wireLink{Href: keyed("", a.GeneratorURL), Text: "Rule: " + name})
 		}
 		ta := templates.Alert{GeneratorURL: a.GeneratorURL, Fingerprint: a.Fingerprint, StartsAt: a.StartsAt}
 		if a.EndsAt != nil {
 			ta.EndsAt = *a.EndsAt
 		}
-		out = append(out, wireLink{Href: value(templates.LensLink(&ta)), Text: value("Chart: " + name)})
+		out = append(out, wireLink{Href: keyed("", templates.LensLink(&ta)), Text: "Chart: " + name})
 	}
 	return out
 }

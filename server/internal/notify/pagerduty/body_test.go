@@ -298,6 +298,11 @@ func TestPagerDutyFieldsClosed(t *testing.T) {
 				if s != "finished title" && s != "finished text" {
 					t.Errorf("%s = %q, want the engine's output unchanged", path, s)
 				}
+			case policed[path] && path == "links[].text":
+				// A fixed prefix, then the alertname through the policy under its key.
+				if !(strings.HasPrefix(s, "Rule: R(") || strings.HasPrefix(s, "Chart: R(")) {
+					t.Errorf("link name %q, want the fixed prefix and the policy's output", s)
+				}
 			case policed[path]:
 				if !strings.HasPrefix(s, "R(") {
 					t.Errorf("tenant value %s did not pass the policy: %q", path, s)
@@ -352,5 +357,37 @@ func TestPagerDutyDigestComposition(t *testing.T) {
 	n.Digest = &model.Digest{Cause: "rate_limit"}
 	if _, err := New(Options{}).Render(n, renderCtx(""), redact.Default()); err == nil {
 		t.Error("a digest composition rendered")
+	}
+}
+
+// TestPagerDutyRedactsByLabelKey (#754, from the #755 review): label values are redacted under
+// their own key, so a policy that protects alertname and instance covers the link names and the
+// source; the severity is read from the label as the policy shows it. The original values are in
+// neither the stored body nor the event as sent.
+func TestPagerDutyRedactsByLabelKey(t *testing.T) {
+	doc := redact.DefaultDoc()
+	doc.ProtectedKeys = []string{"alertname", "instance", "severity"}
+	p, err := redact.Compile(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := rn("firing", groupA, alert("firing", "SEV1", start))
+	n.Title, n.Body = "finished title", "finished text"
+	res, err := New(Options{}).Render(n, renderCtx(""), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent := wire(res.Body, []byte(testKey))
+	for _, plain := range []string{"HighLatency", "api-1:9100"} {
+		if bytes.Contains(res.Body, []byte(plain)) || bytes.Contains(sent, []byte(plain)) {
+			t.Errorf("%q is in the event: %s", plain, res.Body)
+		}
+	}
+	e := decode(t, res.Body)
+	if e.Payload.Severity != "error" {
+		t.Errorf("severity %q from a protected label, want error (none readable)", e.Payload.Severity)
+	}
+	if len(e.Links) == 0 || !strings.HasPrefix(e.Links[0].Text, "Rule: ") {
+		t.Errorf("links %+v, want the fixed prefix kept", e.Links)
 	}
 }
