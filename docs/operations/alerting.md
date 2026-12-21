@@ -3,7 +3,7 @@
 This page is for operators who run PulsusIX alerting: how the parts fit together, how failover
 behaves, what to configure, how to size it, what to watch and what to do when something breaks. It
 covers alerting as built through the dispatcher and the default route (#601), the delivery
-engine (#572) with the webhook, Slack and email integrations (#574), the status route, admin
+engine (#572) with the webhook, Slack and email integrations (#574) and Microsoft Teams (#755), the status route, admin
 metrics listener and synchronous-standby warning (#580), the alert state and history API
 (#576 part A), and notification rate limits and digests (#633). The user's view is
 [Alerting](../user/alerting.md); the developer's is the
@@ -222,7 +222,7 @@ Related keys outside `alerting.*`:
 |---|---|---|---|
 | `egress.mode` | `open` | `open`, `allowlist`, `deny` | `open`: any public address; `allowlist`: only `allow_hosts`; `deny`: nothing is sent |
 | `egress.allow_hosts` | `[]` | host names, or `*.domain` (subdomains of `domain`) | the hosts mode `allowlist` permits |
-| `egress.allow_http` | `false` | `true`, `false` | also accept `http://` receivers (webhook and Slack URLs, push endpoints) |
+| `egress.allow_http` | `false` | `true`, `false` | also accept `http://` receivers (webhook and Slack URLs, push endpoints; never a Microsoft Teams URL, which is always `https`) |
 | `egress.allow_plain_smtp` | `false` | `true`, `false`; env `PULSUS_DASH_EGRESS_ALLOW_PLAIN_SMTP` | also accept email integrations with `security: none`: SMTP without TLS, so mail and its envelope cross the network in clear and no `auth` is allowed. Leave it off unless the relay is on a trusted local network |
 | `egress.exceptions` | `[]` | `[{org, cidr}]`; env `PULSUS_DASH_EGRESS_EXCEPTIONS=<org>=<cidr>,…` | opens one private range to one organisation (for example a relay on that customer's network). The range must lie inside `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `fc00::/7` or `127.0.0.0/8` and must not overlap a cluster CIDR |
 
@@ -325,6 +325,28 @@ FROM push_subscription_state s JOIN contact_points c ON c.org_id = s.org_id AND 
 **Rolling back.** The previous release (schema 30) does not know the push kind: it fails push jobs
 `integration kind not supported` and shows the integration as unsupported. Remove push
 integrations before a rollback if that matters.
+
+### Microsoft Teams
+
+The Microsoft Teams integration ([Teams](../server/teams.md), #755) posts cards to the webhook URL of
+a Workflows flow. It needs:
+
+- **Egress to the flow's host.** The URL's host is chosen by Microsoft and depends on the region and
+  the environment. With `egress.mode: allowlist`, add the host of the URLs your users create, or a
+  `*.domain` that covers them, to `egress.allow_hosts`; a refused send logs
+  `alerting_delivery_refused` with reason `host`. With `egress.mode: deny` it cannot work. The URL is
+  always `https`, whatever `egress.allow_http` says.
+- **A KEK.** The URL is a secret and a credential: anyone who has it can post to the channel. It is in
+  no log, job, attempt row or answer, and it is shown without its last four characters. If it leaks,
+  create a new webhook in Workflows, replace the URL, and delete the old flow.
+
+**`delivered` means the flow accepted the card.** Dash cannot see a flow that fails afterwards (its
+channel was deleted, or its owner left the organisation). Make sure the flow has a co-owner, and check
+its run history when cards are missing. For a page that must arrive, use a paging integration too.
+
+**Rolling upgrade.** There is no migration. A replica of an earlier release does not know the kind: a
+Teams job it claims fails `integration kind not supported`. Add Teams integrations only after every
+replica runs this release, and remove them before a rollback.
 
 ## Capacity
 
@@ -873,6 +895,7 @@ part of that fixed text.
 | `body_too_large` | the answer exceeded 10 MiB | no |
 | `internal` | an egress refusal (the row's `reason` names it: [egress denied](#egress-denied)), a URL that fails the checks at send time, or a fault | no |
 | Slack `(channel_not_found)`, `(channel_is_archived)`, `(no_service)`, `(invalid_token)` | the incoming webhook was removed, its channel archived, or it was revoked: create a new one and replace the URL ([Slack](../server/slack.md#answers-and-errors)) | no |
+| Teams 401, 403, 404 | the Workflows URL is incomplete, its flow wants signed-in callers, or the flow was deleted: copy the URL again or create a new one, and replace it ([Teams](../server/teams.md#answers-and-errors)) | no |
 | push 404, 410 | the browser unsubscribed or the app was removed: the endpoint is recorded gone ([push notifications](#push-notifications)) | no |
 | `push subscription gone` (no attempt row) | an earlier 404 or 410 for the same endpoint: nothing was sent; the user must subscribe again | no |
 | push 413 | the push service refused the payload size (it is at most 4096 bytes): a misbehaving service | no |

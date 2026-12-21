@@ -43,6 +43,7 @@ Design: [07](../../designs/product/07-alerting.md),
 | 8a | [Slack](slack.md) | the incoming-webhook integration: the URL, the body and its sections, error tokens | `internal/notify/slack` |
 | 8b | [Email](email.md) | the email integration: settings and mailboxes, the stored frame and message, threading, the bounded SMTP client | `internal/notify/email` |
 | 8c | [Push](push.md) | the Web Push integration: the subscription, the organisation's VAPID key and its route, the `PDP1` envelope, encryption per attempt, the job's topic, gone subscriptions | `internal/notify/push`, `internal/notify/webpush` |
+| 8e | [Microsoft Teams](teams.md) | the Workflows webhook integration: the URL as a credential, the Adaptive Card and its size limit, answers | `internal/notify/teams` |
 | 9 | [Egress](egress.md) | the outbound client of deliveries (HTTP `Do`, TCP `Dial`) and its address rules | `internal/egress` |
 | 10 | [Redaction policy](redaction.md) | the built-in floor, the organisation's document, `Apply`, the version-checked loader, the policy routes and their audit | `internal/redact`, `internal/gateway` |
 | 10a | [Alert state and history API](alert-history-api.md) | the instance, history, notification and attempt routes; the state at a past time (`state-at`, its refusals); opaque ids and cursors under the organisation's instance key; display redaction; the ETag; membership at freeze and the outcome trigger; the board overlay read (proven lanes, steps and marks); the Explore overlay read by query hash (#647, ALR-040; `itest:explore-overlays-read`, `unit:rule-query-hash`) | `internal/alerting/history`, `internal/alerting/overlays`, `internal/gateway`, `internal/store`, `internal/notify` |
@@ -127,7 +128,7 @@ stamped with the organisation's [retention class](retention.md) (migration 25).
 | `rule_eval_stats` | 9 | per rule and hour: evals, errors, late, missed, durations, missed ranges; daily partitions per retention class, 30 days | evaluator (fenced) | template + `eval_health` floor |
 | `data_keys` | 10 | per-organisation data keys wrapped by the KEK | secret store | template |
 | `secrets` | 10, 11 | sealed values owned by a contact point or an organisation | secret store | template |
-| `contact_points` | 11, 15 | name, integrations (`webhook`, `slack`, `email`, `push`; a uid keeps its kind), delivery settings, `templates` (15), `is_fallback` (one live per organisation, #577) | contact points API (#600) | template |
+| `contact_points` | 11, 15 | name, integrations (`webhook`, `slack`, `email`, `push`, `teams`; a uid keeps its kind), delivery settings, `templates` (15), `is_fallback` (one live per organisation, #577) | contact points API (#600) | template |
 | `delivery_jobs` | 11, 15, 16, 22, 40 | one job per notification and integration: key, body, claim, status, `template_fallback` (15), `integration_kind` (16); a digest job's `digest_due_at` and `digest_lifetime` (22); `needs_webhook_auth`, the failed token requests, `not_sent_attempts`, `receiver_unknown` (40, #602) | dispatcher enqueues; workers claim and finish | template, plus `needs_webhook_auth` rows only with `pulsus.caps` (40) |
 | `notify_rate_buckets` | 22 | each limit's admission (`a:…`) and send (`s:…`) token logs | dispatcher (fenced); workers under their claim; pruned after 24 h unwritten | template |
 | `notify_integration_hosts` | 22 | each integration's destination host at a contact point version | contact points API; workers repair | template |
@@ -178,7 +179,7 @@ and with their exact rules in the [server configuration table](README.md#configu
 |---|---|
 | Template library and the rule preview | [#628](https://github.com/digitalis-io/pulsus-dash/issues/628) |
 | Push notifications: the service worker, the subscription UI, `push_detail`, ack tokens and the card (Web Push delivery is built: [push](push.md)) | epic [#16](https://github.com/digitalis-io/pulsus-dash/issues/16) |
-| The Slack app (buttons, threads) | ALR-057 |
+| The Slack app (buttons, threads) and the Teams app (buttons) | ALR-057 |
 | Routing, grouping and per-route timings | [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
 | Acks, the live feed, MTTA and replay (`state-at`) | [#640](https://github.com/digitalis-io/pulsus-dash/issues/640) (#576 part B) |
 | The alert pack (self-alerts on leader and clock problems) | [#659](https://github.com/digitalis-io/pulsus-dash/issues/659) |

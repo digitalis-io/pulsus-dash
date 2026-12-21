@@ -135,6 +135,7 @@ The defaults are embedded (`internal/notify/templates/defaults/`):
 | `webhook` | `pulsus.title` | `pulsus.text` (the body's `message`) | — |
 | `slack` | `pulsus.title` | `slack.text`, escaped for chat markup, with bold names and `<url\|Open in Alert Lens>` | — |
 | `email` | `pulsus.title` | `pulsus.text` | `email.html`: the RCA card and the alerts as tables |
+| `teams` | `pulsus.title` | `pulsus.teams`: `pulsus.text` without the link lines (the card has buttons) | — |
 | SMS (preview only) | — | `pulsus.text`, cut at 160 characters | — |
 
 The title is `● Firing (N): <alertname> · <severity>` or `✓ Resolved: …`. The text starts with the
@@ -144,6 +145,7 @@ with its glyph (`●` firing, `⊘` NoData, `✖` Error, `✓` resolved), summar
 and end, and its Alert Lens link, then `… and N more`. The Slack and email defaults are used by
 the [Slack](slack.md) and [email](email.md) integrations (#574): Slack escapes the title and cuts
 the text into sections; email writes the title as the Subject and the HTML as the document's body.
+The [Teams](teams.md) default (#755) is shown as a card, a block per line.
 
 ## The push
 

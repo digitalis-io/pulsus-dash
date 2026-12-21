@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.58-rc · 2026-12-17 |
+| **Version** | 1.61-rc · 2026-12-21 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md), [ADR-0084](../adr/0084-leader-liveness-is-scheduler-progress.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -122,7 +122,7 @@ SCN-007).
 | [ALR-050](../product/07-alerting.md#alr-050--segment-trends) | §4.16 incident-hours per segment | `itest:segment-trends-reference` |
 | [ALR-051](../product/07-alerting.md#alr-051--ops-metrics) | §4.16 ops-metric definitions | `itest:ops-metrics-reference` |
 | [ALR-052](../product/07-alerting.md#alr-052--incident-archive) | §4.16 archive search (T11 incidents) | `itest:incident-archive-search` |
-| [ALR-055](../product/07-alerting.md#alr-055--v1-endpoints) | §4.10 v1 tier; §4.9 as built: webhook (#572), its client certificates and OAuth2 client credentials (#602), Slack and email (#574), Pulsus PWA push (#662); T16-015 email digest mode (#633) | `contract:endpoints-v1` (recorded provider contracts); `itest:slack-delivery`, `itest:email-delivery`, `itest:email-digest`, `itest:push-delivery`, `itest:push-gone`, `itest:push-gone-races`, `itest:push-topic`, `itest:webhook-mtls`, `itest:webhook-oauth2` |
+| [ALR-055](../product/07-alerting.md#alr-055--v1-endpoints) | §4.10 v1 tier; §4.9 as built: webhook (#572), its client certificates and OAuth2 client credentials (#602), Slack and email (#574), Pulsus PWA push (#662), Microsoft Teams one-way (#755); T16-015 email digest mode (#633) | `contract:endpoints-v1` (recorded provider contracts); `itest:teams-delivery`, `itest:teams-contact-point`, `itest:slack-delivery`, `itest:email-delivery`, `itest:email-digest`, `itest:push-delivery`, `itest:push-gone`, `itest:push-gone-races`, `itest:push-topic`, `itest:webhook-mtls`, `itest:webhook-oauth2` |
 | [ALR-057](../product/07-alerting.md#alr-057--interactive-chat-messages) | §4.13 Slack/Teams interactivity, update in place | `contract:slack-interactive`; `contract:teams-action-execute` |
 | [ALR-058](../product/07-alerting.md#alr-058--two-way-sync-with-paging-and-itsm) | §4.13 two-way sync | `contract:pagerduty-two-way` (≤ 10 s); `contract:servicenow-ticket-sync` |
 | [ALR-059](../product/07-alerting.md#alr-059--existing-contact-point-import) | §4.10 import maps types available now; T11 §4.10 report | `itest:dashboard-import-corpus` |
@@ -1591,6 +1591,31 @@ type DeliveryError struct {
       equality; the store has no version counter and no clock orders them). Within a version, the
       larger send sequence wins (`push_send_seq`, taken in the mark transaction immediately before
       the mark, kept on the attempt row as `send_seq`).
+  - *Microsoft Teams (#755, as built).* Kind `teams`, one-way, through the webhook of a Teams
+    Workflows flow.
+    - *Settings:* `{url}`, a secret: absolute, always `https` (also with `egress.allow_http`), no user
+      info, at most 2048 bytes, any host. The URL's query carries the signature that authorises a post,
+      so its slot is sealed without `last4` (`SecretSlot.NoLast4`, [T18](T18-security.md) T18-020).
+    - *Body:* rendered once per job (ADR-0074) into a message with one Adaptive Card 1.2
+      (`wire/schemas/teams-card-v1.schema.json`): a header with the title, the state in words, the
+      counts of every alert and the incident's number, in the colour of the state (resolved `good`,
+      Error `warning`, NoData `emphasis`) or, when firing, of the most severe firing alert
+      (`attention`, `warning` for SEV3, `accent` for SEV4); the rendered text, a block per line; the
+      group labels then the other common labels, at most ten and a count of the rest; and
+      `Action.OpenUrl` buttons to the rule and its Alert Lens chart for at most three rules. Tenant
+      text is only in `TextRun`s, which interpret no Markdown, HTML or mention. The default text is
+      `pulsus.teams`, the plain default without its links. Labels, names, URLs and the incident pass
+      the policy (T16-019); a URL the policy would change has no button.
+    - *Size:* the body is at most 24,000 bytes (Teams refuses a message over 28 KB). A text that does
+      not fit is rendered again over the longest prefix of the alerts whose text does, and the card
+      counts the rest; the first alert is always carried, its text cut with `…` when it does not fit
+      alone. A digest that would be cut takes fewer members (T16-015).
+    - *Send:* answers follow T16-014's HTTP rows and no receiver reason is kept. A 202 means that the
+      flow accepted the card; a flow that fails afterwards is not reported to Dash. Each notification,
+      a resolved one too, is a new card.
+    - *Roll:* no migration. A binary of an earlier release fails a job of this kind
+      `integration kind not supported`: create Teams integrations only after every replica runs this
+      release, and remove them before a rollback.
   - *Kind binding.* `delivery_jobs.integration_kind` records the kind at enqueue; a job whose uid
     now has another kind fails `integration kind changed` before render or send, and the API refuses
     a stored uid under another kind (`contact.integrations.kind.immutable`).
@@ -1602,7 +1627,8 @@ type DeliveryError struct {
 - **Residual duplicates.** Delivery is at least once. A receiver can see a duplicate only when an
   attempt's outcome is unknown (worker lost, or claim expired, after the request left) and the
   endpoint ignores the key: generic webhook (receivers may dedup on `Idempotency-Key`), email
-  (`Message-ID`; most mail stores do not dedup), Slack incoming webhook (no key field), push (the
+  (`Message-ID`; most mail stores do not dedup), Slack incoming webhook and Teams
+  Workflows webhook (no key field), push (the
   job's `Topic` replaces only a copy not yet delivered). The Slack app
   integration puts the key in the message metadata and, on a retry after an unknown outcome, reads
   the channel's last 20 messages for it and updates instead of posting.
@@ -1620,6 +1646,9 @@ reply 500–599 and a send the client stopped itself (`starttls_unavailable`, `a
 
 *As built (#662):* a push service's 404 or 410 is permanent like any other 4xx; the worker also
 records the endpoint version gone (§4.9), so later notification jobs to it fail unsent.
+
+*As built (#755):* the answers of a Teams Workflows webhook follow the HTTP rows: 202 delivered, 429
+rate-limited, 408, 425 and 5xx retryable, every other 4xx permanent.
 
 *As built (#602, [ADR-0085](../adr/0085-credential-requests-in-webhook-delivery.md)):* a failed
 OAuth2 token request (class `oauth2_token`) has its own budget: retried while
@@ -1761,7 +1790,7 @@ predicate, dedup field) run by the generic webhook engine, shipped as data and v
 
 | Product tier | Build | Endpoints |
 |---|---|---|
-| **v1** (M-UI4) | Native | Slack app (buttons), Microsoft Teams (app; workflows webhook one-way), Google Chat, PagerDuty Events v2, Atlassian JSM Operations / Opsgenie, incident.io, ServiceNow (incident + event management, CI linking), Jira / JSM (create, transition), email (SMTP with TLS/auth, Amazon SES, SendGrid; HTML + text; digest mode), Pulsus PWA web push, generic Webhook (templated body, HMAC signing, mTLS, custom headers, OAuth2 client credentials), Alertmanager-compatible webhook, forwarding to an external Alertmanager (`POST /api/v2/alerts`), Kafka (pure-Go client) |
+| **v1** (M-UI4) | Native | Slack app (buttons), Microsoft Teams (app; workflows webhook one-way, as built #755), Google Chat, PagerDuty Events v2, Atlassian JSM Operations / Opsgenie, incident.io, ServiceNow (incident + event management, CI linking), Jira / JSM (create, transition), email (SMTP with TLS/auth, Amazon SES, SendGrid; HTML + text; digest mode), Pulsus PWA web push, generic Webhook (templated body, HMAC signing, mTLS, custom headers, OAuth2 client credentials), Alertmanager-compatible webhook, forwarding to an external Alertmanager (`POST /api/v2/alerts`), Kafka (pure-Go client) |
 | **v1** (M-UI4) | Recipe | **Webhook-based chat**: presets of the generic webhook for chats that accept an incoming-webhook JSON body. The recipe engine itself ships at M-UI4 |
 | **v2** (M-UI5) | Recipe | Mattermost, Cisco Webex, Discord, Telegram, Rocket.Chat, Zulip; DingTalk, WeCom, Feishu/Lark, LINE, Threema; Splunk On-Call, Rootly, FireHydrant, xMatters, Squadcast, Zenduty, Better Stack, other external on-call / incident tools; BMC Helix, Freshservice, Zendesk; Vonage SMS, Amazon SNS SMS; Pushover, ntfy; Sensu Go; status pages (Atlassian Statuspage, Better Stack, instatus — **draft only**); outbound webhook to an external AI agent carrying the RCA card |
 | **v2** (M-UI5) | Native | Twilio SMS and voice with TTS and DTMF ack; MQTT; AWS SNS / EventBridge, GCP Pub/Sub, Azure Event Grid / Service Bus; Pulsus public status page (draft only); MCP push to an external agent; automation endpoints (GitHub Actions `repository_dispatch`, GitLab pipeline trigger, Rundeck / PagerDuty Process Automation, Ansible AWX/AAP, Argo Workflows, StackStorm), each executed through the action framework ([T18](T18-security.md) §4.7), with the result posted to the incident timeline |
@@ -2988,6 +3017,7 @@ credentials.
 | 1.47-rc | 2026-12-14 | #693 part 1 ([ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), Proposed): new §4.6.2 (origins, merges, roles and topology hops as built: stage-1 results as timed Analysis events stamped at their first read, the origin term, merge sets less sticky and human-resolved incidents, the lowest number survives, combined members, path compression, roles, the write order, routing untouched, the topology seam and its metric, the reads, the roll); new T16-042 (merges keep the lowest number and never re-route); §4.6.1 the score's seams and the Analysis kind in the fold order; §4.15 `originEntity`, member `role`, `mergedInto`, merged incidents never listed; §3 AI-039 and SCN-006 add `TestIncidentStoryboardGrouping` |
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
+| 1.61-rc | 2026-12-21 | #755: §4.9 Microsoft Teams as built (one-way through a Workflows webhook: the URL as a credential, the Adaptive Card, its size limit, answers, the roll); T16-014 its HTTP rows; §4.10 notes it; §3 ALR-055 adds `itest:teams-delivery` and `itest:teams-contact-point` |
 | 1.58-rc | 2026-12-17 | #602 ([ADR-0085](../adr/0085-credential-requests-in-webhook-delivery.md), Proposed): §4.9 webhook client certificates and OAuth2 client credentials as built (settings, the binding, credential requests before the mark, the token cache, `not_sent`, the roll-out gate); T16-014 the token budget, the `oauth2_token` and `token_rejected` rows, receiver attempts less `not_sent_attempts`; §3 ALR-055 adds `itest:webhook-mtls` and `itest:webhook-oauth2`; the proxy is #602 part B (#750) |
 | 1.57-rc | 2026-12-17 | #647: T16-032 Explore hashes its query under each ref A–D and is covered on the request's tenant binding (a tenantless rule: the first binding); T16-035 the Explore read `GET …/alerting/explore/overlays` (every readable match, no cap, the synthetic `explore` panel, no query text; a match on a ref the condition does not compare draws no line); §4.17 diagram, §8 route row; Satisfies ALR-040 gains `itest:explore-overlays-read` and `unit:rule-query-hash` |
 | 1.56-rc | 2026-12-17 | #744 (owner): §7 evaluation capacity is 2,000 rules and 50,000 instances per tenant-cluster (was 20k and 500k, never an owner decision); §4.2 the worker sizing note (33 ticks/s needed), §4.2.1 and ADR-0073 §12's switch criteria, §10 `bench:leader-capacity` at the new size; T16-018's heartbeat writer bound restated (independent of the rule count; 960 organisations is the boundary at 64 workers and 2 s); §12 the `ALERTS` sample volume at 50,000 instances |
