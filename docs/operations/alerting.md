@@ -344,10 +344,19 @@ invalid event or routing key) and other 4xx fail at once. A routing key that fai
 shows in the contact point's health and raises `integration_failing`. The routing key is in no
 log, job, attempt row or answer.
 
-**Rolling upgrade.** No schema change. A replica of an earlier release does not know the kind: a
-PagerDuty job it claims fails `integration kind not supported`, and it shows the integration as
-unsupported. Create PagerDuty integrations once every replica runs this release, and remove them
-before rolling back if that matters.
+**Incidents left open by edits.** Changing a PagerDuty integration's routing key or region, or
+disabling, removing or deleting it, while an incident is open leaves that incident open in
+PagerDuty (by design): resolve it there. Re-routing, a rule that stops notifying, and other
+automatic changes resolve the incident themselves (delivery history reason `retired` or
+`emptied`). Jobs ending `superseded: newer notification` are normal: a newer event of the same
+incident replaced them.
+
+**Upgrading to schema 41.** Migration 41 adds `delivery_jobs.order_key` and `order_seq`, the
+`delivery_order_seq` sequence and an index on the new columns. It is metadata only plus an index
+over no rows, and the outcome function is replaced; a schema-40 replica serves it. A replica of an
+earlier release does not know the kind: a PagerDuty job it claims fails `integration kind not
+supported`, and it neither writes nor honours the send order. **Create PagerDuty integrations only
+after every replica runs this release, and remove them before a rollback.**
 
 ## Capacity
 

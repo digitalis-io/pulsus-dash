@@ -128,6 +128,8 @@ redaction outcomes write a decision row, attempt 0):
 | `GetForUse`: `ErrNotFound`, `ErrBinding`, `ErrDisabled`, `ErrKEKUnavailable` | `secret not usable` | permanent |
 | `GetForUse`: any other error | `secret store unavailable` | retried |
 | A push integration's endpoint version is recorded gone (a 404 or 410 before, #662); never for a test job | `push subscription gone` | permanent; nothing sent, no attempt row |
+| An ordered job (pagerduty) whose order lane has a newer job (#754) | `superseded: newer notification` | expired, no attempt, no health outcome; never sent |
+| An ordered job whose lane has an earlier job in flight (#754) | `waiting for an earlier notification of the group` | held (≤ 5 s or until that claim expires), then looked at again |
 
 **Paused rules (#616).** A notification whose rule is paused is never sent: a first attempt
 queued before the pause, a retry falling due during it (after a 429, say) and a resend of an

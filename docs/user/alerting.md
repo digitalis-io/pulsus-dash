@@ -1102,11 +1102,18 @@ v2** integration to the service and copy its **integration key** (the routing ke
   "customDetails": [{"key": "team", "value": "sre"}]}}
 ```
 
-- **One incident per alert group.** Every notification of one alert group carries the same
-  deduplication key, so the first one opens an incident, repeats update it, and the group's
-  resolved notification resolves it. If the group fires again later, PagerDuty opens a new
-  incident. Keep **send resolved** on (the default), or incidents stay open until someone resolves
-  them in PagerDuty. PagerDuty does the grouping, routing, escalation and on-call schedules.
+- **One incident per alert group and integration.** Every notification of one alert group to one
+  integration carries the same deduplication key, so the first one opens an incident, repeats
+  update it, and the group's resolved notification resolves it. If the group fires again later,
+  PagerDuty opens a new incident. **Send resolved** stays on: a contact point with a PagerDuty
+  integration cannot turn it off. PagerDuty does the grouping, routing, escalation and on-call
+  schedules.
+- **Alerts that move.** If the alerts are re-routed elsewhere, or a rule stops notifying, the open
+  incident is resolved and the alert opens a new one where it goes now. Editing the contact point's
+  list of integrations (adding one, say) does the same, so a still-firing alert pages again.
+- **Changing the integration itself.** If you change its routing key or region, or disable,
+  remove or delete it while an incident is open, **that incident stays open in PagerDuty: resolve
+  it there.** A still-firing alert reaches the new key at its next repeat.
 - **What it shows.** The title as the incident summary, the source (the alerts' `instance`,
   `host`, `service` or `job`, else the contact point's name), the severity, the notification text,
   the alert counts and the common labels as custom details, your custom details, and links to the
@@ -1122,7 +1129,7 @@ v2** integration to the service and copy its **integration key** (the routing ke
   resolve it in PagerDuty. If PagerDuty refuses the key, the test fails with HTTP 400.
 - The routing key is write-only: it shows as set with its last four characters, and is never in
   a log, a delivery record or an answer.
-- Do not use a contact point with a PagerDuty integration as the [heartbeat](#the-heartbeat-a-dead-mans-switch)
+- A contact point with a PagerDuty integration cannot be the [heartbeat](#the-heartbeat-a-dead-mans-switch)
   contact point: the heartbeat is a firing alert about once a minute, so it would keep one
   incident open and page. Point the heartbeat at a dead-man's-switch receiver instead.
 - One-way for now: acknowledging or resolving in PagerDuty does not change the alert in Dash

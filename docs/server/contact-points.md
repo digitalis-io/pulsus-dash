@@ -139,6 +139,8 @@ its OpenAPI response schema.
 | `/integrations/<i>/settings/url` | webhook oauth2 (#602): `https`, whatever `egress.allow_http` says | `contact.url.https_required` |
 | `/integrations/<i>/settings/auth/kind`, `…/tls/clientCert` | webhook with oauth2 or a client certificate, while `webhook_auth_v1` is not active ([below](#webhook-client-certificates-and-oauth2)) | `contact.webhook.rollout_pending` |
 | `/integrations/<i>/settings` | an object | `contact.settings.invalid` |
+| `/delivery/sendResolved` | not `false` on a contact point with a pagerduty integration (#754: its incidents close only on a resolve) | `contact.delivery.sendResolved.pagerduty` |
+| `/isHeartbeat` | the heartbeat contact point (the flag set, or kept on a save) has no pagerduty integration (#754) | `contact.isHeartbeat.pagerduty` |
 | a slot | a valid `SecretInput` | `secret.invalid_form`, `secret.empty`, `secret.too_long`, `secret.not_utf8`, `secret.value.nul` |
 | a secret form outside the slots | refused | `secret.inactive` |
 | any setting | the notifier's validation of the resolved settings | its key, for example `contact.url.invalid` ([webhook](webhook.md#settings), [Slack](slack.md#settings), [email](email.md#settings), [push](push.md#settings), [PagerDuty](pagerduty.md#settings) settings; push also needs `server.public_url`: `contact.push.public_url_required` at the settings) |
