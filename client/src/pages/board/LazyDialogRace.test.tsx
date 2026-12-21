@@ -17,6 +17,20 @@ import { panelAlertDialogLoader } from './PanelAlertAuthoring';
 import type { DialogLoader } from './lazyDialog';
 import { dialogLoader, LazyDialog } from './lazyDialog';
 
+/** The transitions `LazyDialog` starts (#752 review r3: the ready dialog renders in one). */
+const transitions = vi.hoisted(() => ({ count: 0 }));
+
+vi.mock('react', async (original) => {
+  const real = await original<typeof import('react')>();
+  return {
+    ...real,
+    startTransition: (run: () => void) => {
+      transitions.count += 1;
+      real.startTransition(run);
+    },
+  };
+});
+
 /** The exits that have started; `end()` plays them out (the animation's end). */
 const exits: (() => void)[] = [];
 
@@ -79,6 +93,7 @@ function held() {
 
 beforeEach(() => {
   exits.length = 0;
+  transitions.count = 0;
 });
 
 afterEach(() => {
@@ -139,5 +154,36 @@ describe('unit:lazy-dialog-race', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(PanelEditorSlot).toBeTypeOf('function');
     expect(WidgetEditorSlot).toBeTypeOf('function');
+  });
+
+  it('the arrived dialog renders in a transition (#111, PRF-005), as BoardPage opens it', async () => {
+    const h = held();
+    const loader = dialogLoader<object>(h.importer as never);
+    render(<LazyDialog loader={loader} props={{}} title="Shell" failed="f" onClose={vi.fn()} />);
+    expect(transitions.count).toBe(0);
+    act(() => {
+      h.release();
+    });
+    await flush();
+    expect(screen.getByText('the loaded dialog')).toBeTruthy();
+    expect(transitions.count).toBe(1);
+  });
+
+  it('a close asked while the arrived dialog’s render is pending still wins', async () => {
+    const h = held();
+    const loader = dialogLoader<object>(h.importer as never);
+    const onClose = vi.fn();
+    render(<LazyDialog loader={loader} props={{}} title="Shell" failed="f" onClose={onClose} />);
+    await act(async () => {
+      h.release();
+      // The import has resolved and its transition is queued; the close comes before it commits.
+      await Promise.resolve();
+      await Promise.resolve();
+      screen.getByRole('button', { name: 'Ask to close' }).click();
+    });
+    await flush();
+    expect(screen.queryByText('the loaded dialog')).toBeNull();
+    end();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
