@@ -63,7 +63,10 @@ export function reloadFailedStylesheets(doc: Document = document): Promise<void>
   const dead = [...doc.head.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].filter(
     (l) => {
       const href = l.getAttribute('href') ?? '';
-      const path = new URL(href, 'http://x').pathname;
+      // The build's own stylesheets: a root-relative or a same-origin `/assets/` URL.
+      const path = href.startsWith(`${location.origin}/`)
+        ? href.slice(location.origin.length)
+        : href;
       return path.startsWith('/assets/') && (l.sheet === null || failedSheets.has(l.href));
     },
   );
