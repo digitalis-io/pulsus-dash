@@ -57,7 +57,7 @@ var errUnchanged = errors.New("contacts: unchanged")
 
 // hooks are itest hooks; nil in production.
 type hooks struct {
-	afterLock, beforeCAS, afterCAS, workDone, afterRowRead, afterLibraryRead func()
+	afterLock, beforeCAS, afterCAS, workDone, afterRowRead, afterLibraryRead, afterGate func()
 }
 
 func call(f func()) {
@@ -321,6 +321,9 @@ func (s *Service) CreateContactPoint(ctx context.Context, rc *core.RequestCtx, b
 		if err := s.checkTemplates(ctx, tx, p); err != nil {
 			return err
 		}
+		if _, err := s.gateWebhookAuth(ctx, tx, p); err != nil {
+			return err
+		}
 		id, err := core.NewID()
 		if err != nil {
 			return fmt.Errorf("contacts: new id: %w", err)
@@ -418,6 +421,11 @@ func (s *Service) SaveContactPoint(ctx context.Context, rc *core.RequestCtx, uid
 		if err := s.checkTemplates(ctx, tx, p); err != nil {
 			return err
 		}
+		// The roll-out gate (#602): under the contact point's FOR UPDATE, taken above.
+		authUIDs, err := s.gateWebhookAuth(ctx, tx, p)
+		if err != nil {
+			return err
+		}
 		tpl, err := templatesJSON(p.Templates)
 		if err != nil {
 			return err
@@ -491,6 +499,9 @@ func (s *Service) SaveContactPoint(ctx context.Context, rc *core.RequestCtx, uid
 		}
 		if err := tx.UpdateContactPoint(ctx, store.ContactPointRow{ID: row.ID, Name: p.Name, Integrations: integs, Delivery: delivery,
 			IsDefault: p.IsDefault, IsFallback: fallback, IsHeartbeat: heartbeat, Templates: tpl}); err != nil {
+			return err
+		}
+		if err := hideAuthJobs(ctx, tx, row.ID, authUIDs); err != nil {
 			return err
 		}
 		if heartbeat != row.IsHeartbeat {

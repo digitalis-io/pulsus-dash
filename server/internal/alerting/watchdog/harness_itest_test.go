@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,6 +26,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/oauth2cc"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webhook"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
@@ -62,6 +64,15 @@ func (b *syncBuffer) String() string {
 
 var registerOnce sync.Once
 
+// wdClock is the token cache's clock (#602): the wall clock moved forward by what the tests add.
+var wdClock skewClock
+
+type skewClock struct{ off atomic.Int64 }
+
+func (c *skewClock) Now() time.Time { return time.Now().Add(time.Duration(c.off.Load())) }
+
+func (c *skewClock) Add(d time.Duration) { c.off.Add(int64(d)) }
+
 // henv is one migrated database with its bootstrap organisation, the secret store, an optional
 // running delivery worker and the superuser session.
 type henv struct {
@@ -86,7 +97,13 @@ type running struct {
 
 func newEnv(t *testing.T, c storetest.Cluster) *henv {
 	t.Helper()
-	registerOnce.Do(func() { notify.Register(webhook.New(webhook.Options{AllowHTTP: true})) })
+	registerOnce.Do(func() {
+		tokens, err := oauth2cc.NewCache(oauth2cc.CacheOptions{Now: wdClock.Now})
+		if err != nil {
+			panic(err)
+		}
+		notify.Register(webhook.New(webhook.Options{AllowHTTP: true, Tokens: tokens}))
+	})
 	tdb := storetest.NewDB(t, c)
 	seed := func() (core.BootstrapSeed, error) {
 		return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation",

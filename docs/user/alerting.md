@@ -935,14 +935,81 @@ The webhook integration POSTs (or PUTs) JSON to a URL you choose
 
 - the URL (always stored as a secret), the method, `maxAlerts` (0 sends every alert);
 - up to 20 custom headers, each either plain or secret;
-- basic or bearer authentication;
+- basic, bearer or OAuth2 client-credentials authentication;
 - an optional HMAC-SHA256 signature (`X-Pulsus-Signature: sha256=<hex>` over
   `<X-Pulsus-Timestamp>.<body>`, a secret of at least 16 bytes);
-- extra trusted CA certificates and a TLS server name.
+- extra trusted CA certificates and a TLS server name;
+- a TLS client certificate and its key (mutual TLS).
 
 The URL must be `https`, unless the operator allows plain `http`. Requests to private, loopback,
 link-local and cluster addresses are refused unless the operator opened a range to your
 organisation ([egress](../server/egress.md)), and redirects are never followed.
+
+#### Client certificates (mutual TLS)
+
+If the receiver requires a client certificate, put it in `tls.clientCert` (PEM, the certificate
+first and any intermediates after it, at most 16 KiB) and its private key in `tls.clientKey` (one
+PEM key, not encrypted: RSA of 2048 bits or more, ECDSA P-256, P-384 or P-521, or Ed25519). Both
+are secrets: a read shows only that they are set, and `tls.clientCertNotAfter` shows when the
+certificate expires. Set or replace them together; keep both or remove both
+([details](../server/webhook.md#client-certificates)).
+
+```json
+"tls": {"caCertPem": "-----BEGIN CERTIFICATE-----…",
+        "clientCert": {"value": "-----BEGIN CERTIFICATE-----…"},
+        "clientKey": {"value": "-----BEGIN PRIVATE KEY-----…"}}
+```
+
+Renew the certificate before `clientCertNotAfter`: an expired one is refused by the receiver and
+the notification fails with class `tls`.
+
+#### OAuth2 client credentials
+
+If the receiver wants an OAuth2 access token, use `auth.kind` `oauth2`. Pulsus Dash gets a token
+from your identity provider's token endpoint with the client's own credentials (the
+client-credentials grant), keeps it in memory until shortly before it expires, and sends it as
+`Authorization: Bearer …` ([details](../server/webhook.md#oauth2-client-credentials)).
+
+```json
+"auth": {"kind": "oauth2", "tokenUrl": "https://idp.example.test/oauth2/token",
+         "clientId": "pulsus-alerts", "clientSecret": {"value": "…"},
+         "scopes": ["alerts.write"], "audience": "https://hooks.example.test"}
+```
+
+- `tokenUrl` and the webhook URL must both be `https`. `clientAuth` is `basic` (the default: the
+  client id and secret in an `Authorization: Basic` header) or `body` (in the form), whichever your
+  provider expects.
+- The client secret is tied to the token URL and the CA certificates: if you change either, enter
+  the secret again in the same save (else `contact.secret.rebind_required`). This keeps a saved
+  secret from being sent to a new endpoint.
+- If a webhook saved before this feature switches to `oauth2`, enter its URL again
+  (`contact.url.https_required` otherwise).
+- A test send always gets a new token, so it shows whether the credentials work now.
+
+**When a token cannot be had**, nothing is sent to the receiver and the notification has no
+attempt row; the contact point's health counts it when it finally fails. The failure's class is
+`oauth2_token`, and its reason says why:
+
+| Reason | What it means | What to do |
+|---|---|---|
+| `invalid_client` | the provider refused the client id or secret | check them; enter the secret again |
+| `invalid_scope`, `unauthorized_client`, `invalid_grant`, `invalid_request`, `unsupported_grant_type` | the provider refused the request | check the scopes, the audience and the client's grants at the provider |
+| `other` | another non-success answer (a 5xx is retried) | check the provider's status |
+| `token_response_invalid` | the answer was not a usable bearer token | check `tokenUrl` points at the token endpoint |
+| `token_expired` | the token's lifetime was under 30 s | lengthen the token lifetime at the provider |
+| `token_dns`, `token_connect_refused`, `token_connection_reset`, `token_timeout`, `token_unreachable` | the endpoint was not reached (retried) | check the host, the network and egress exceptions |
+| `token_tls` | the endpoint's certificate was not trusted | add its CA to `tls.caCertPem` |
+
+Retryable token failures are retried with backoff, up to the contact point's attempts (`retries`
++ 1) of their own; a 429's `Retry-After` is honoured. If the receiver answers 401 to a token that
+was reused from memory, the token is dropped and the notification retried with a new one. If a
+token runs out between the moment a send starts and the moment it would be written, the send is
+recorded as `not_sent` (nothing reached the receiver) and retried with a new token; it never uses
+up an attempt.
+
+**During an upgrade** client certificates and OAuth2 can be saved only once every server runs a
+release that supports them; until then a save answers `contact.webhook.rollout_pending`. Ask your
+operator if it persists.
 
 ### Slack
 
@@ -1328,7 +1395,8 @@ something this version cannot read) or cannot be applied, the notification ends 
 notification waits and is retried (`redaction policy unavailable`), still sending nothing until it
 can be redacted. Both show in the contact point's health.
 
-Secrets in contact points (the webhook URL, secret headers, passwords, tokens, the signing secret)
+Secrets in contact points (the webhook URL, secret headers, passwords, tokens, the signing secret,
+OAuth2 client secrets, client certificates and keys)
 are write-only: a read returns only whether one is set and, for values of 16 characters or more,
 the last four characters ([secret store](../server/secrets.md#wire-contract)). To change one, send
 `{"value": "…"}`; to remove it, send `null`; leave it out or send back what you read to keep it.
@@ -1641,8 +1709,8 @@ A test send of an integration sends a real notification marked as a test (`alert
 `notificationReason` `test`, and a title and text that start with `[TEST] `: Slack's message and
 the email's subject start with it too) through the same path as every notification, and answers within the
 contact point's timeout with only the receiver's HTTP status (for email, the SMTP code), the kind of content it answered,
-the answer's length, the latency and the result class (for example `timeout` or `tls`), never the
-answer's text. If the receiver has not answered by the timeout, the answer is `pending` with the
+the answer's length, the latency and the result class (for example `timeout`, `tls`, or
+`oauth2_token` when the webhook's OAuth2 token request failed), never the answer's text. If the receiver has not answered by the timeout, the answer is `pending` with the
 job id, and the test is never sent later than that. One test per integration runs at a time. The
 route is `POST …/contact-points/{uid}/integrations/{integration}/test`
 ([contact points API](../server/contact-points.md#test-send)); the button is part of the
@@ -1748,7 +1816,8 @@ here.
 | Slack (incoming webhook) and email (SMTP relay) integrations | available ([Slack](#slack), [email](#email)) |
 | Per-receiver rate limits, host limits and the email digest | available ([rate limits and digests](#rate-limits-and-digests)) |
 | The Slack app (threads, buttons) | designed (ALR-057), not yet scheduled |
-| Webhook mTLS client certificates and OAuth2 client credentials | coming, [#602](https://github.com/digitalis-io/pulsus-dash/issues/602) |
+| Webhook mTLS client certificates and OAuth2 client credentials | available ([client certificates](#client-certificates-mutual-tls), [OAuth2](#oauth2-client-credentials)) |
+| A webhook proxy with destination pinning | coming, [#750](https://github.com/digitalis-io/pulsus-dash/issues/750) |
 | Inhibition, a contact point's used-by and confirmed delete, YAML import and export of the policy (API) | available ([inhibition](#inhibition-one-root-cause-one-page), [importing a route block](#importing-a-route-block), [what uses a contact point](#what-uses-a-contact-point)) |
 | The policy editor screen, the used-by screen | coming, [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
 | Alert state and history API: current alerts, history with its summary, what was sent per alert, attempts; the rule list's state and last evaluation | available ([alert state and history](#alert-state-and-history)) |

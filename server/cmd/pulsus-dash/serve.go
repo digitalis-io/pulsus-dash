@@ -42,6 +42,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/linkstate"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/oauth2cc"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/push"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/slack"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
@@ -492,8 +493,8 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	return exitOK
 }
 
-// registerIntegrations registers the integrations under the configured egress policy: webhook,
-// slack and email (#574), and push (#662), whose VAPID subject and link base is server.public_url. It runs on every start, delivery enabled or not: the contact-point API
+// registerIntegrations registers the integrations under the configured egress policy: webhook
+// (with its OAuth2 token cache, #602), slack and email (#574), and push (#662), whose VAPID subject and link base is server.public_url. It runs on every start, delivery enabled or not: the contact-point API
 // validates, reads and writes settings through the registry (#601 code review r2 #1). The email
 // thread counter is registered on reg.
 func registerIntegrations(cfg *config.Config, reg prometheus.Registerer, logger *slog.Logger) error {
@@ -501,7 +502,12 @@ func registerIntegrations(cfg *config.Config, reg prometheus.Registerer, logger 
 	if err != nil {
 		return err
 	}
-	notify.Register(webhook.New(webhook.Options{AllowHTTP: policy.AllowHTTP}))
+	// The webhook's OAuth2 access tokens (#602): kept in this process only, its counters on reg.
+	tokens, err := oauth2cc.NewCache(oauth2cc.CacheOptions{Reg: reg, Version: core.Version})
+	if err != nil {
+		return fmt.Errorf("oauth2 token cache: %w", err)
+	}
+	notify.Register(webhook.New(webhook.Options{AllowHTTP: policy.AllowHTTP, Tokens: tokens}))
 	notify.Register(slack.New(slack.Options{AllowHTTP: policy.AllowHTTP}))
 	em, err := email.New(email.Options{AllowPlainSMTP: cfg.Egress.AllowPlainSMTP, Logger: logger, Registerer: reg})
 	if err != nil {
@@ -725,7 +731,8 @@ const pulsusdbHealthWindow = 60 * time.Second
 
 // selfMember describes this process for its members row: a new instance id per start (also the
 // lease holder id), the host name (unknown when it cannot be read), the roles, the version and the
-// capabilities (#633: this binary obeys rate limits, host limits and email digest mode).
+// capabilities (#633: this binary obeys rate limits, host limits and email digest mode; #602: it
+// sends webhooks with client certificates and OAuth2).
 func selfMember(roles []string) (core.Member, error) {
 	id, err := core.NewID()
 	if err != nil {
@@ -736,7 +743,7 @@ func selfMember(roles []string) (core.Member, error) {
 		name = "unknown"
 	}
 	return core.Member{Instance: id, Name: truncate(name, 253), Version: truncate(core.Version, 64),
-		Roles: roles, StartedAt: time.Now(), Capabilities: []string{core.CapRateLimitsV1}}, nil
+		Roles: roles, StartedAt: time.Now(), Capabilities: []string{core.CapRateLimitsV1, core.CapWebhookAuthV1}}, nil
 }
 
 // truncate shortens s to at most n runes.

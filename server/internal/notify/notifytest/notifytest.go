@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webhook"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
@@ -46,6 +48,12 @@ type Hook struct {
 	Bearer        string
 	Signing       string
 	Disabled      bool
+	// CACertPEM is tls.caCertPem; ClientCert and ClientKey (PEM) are the client certificate and its
+	// key (#602).
+	CACertPEM             string
+	ClientCert, ClientKey string
+	// OAuth2 makes auth.kind oauth2 (#602), bound to its token URL and CACertPEM.
+	OAuth2 *OAuth2
 	// Email is an email integration's settings (kind "email") without the password; SMTPPassword,
 	// when set, is stored in the secret store and referenced as auth.password (#574).
 	Email        map[string]any
@@ -54,6 +62,12 @@ type Hook struct {
 	// the endpoint, the three secrets endpoint, p256dh and auth (base64url as a browser gives them).
 	P256DH string
 	Auth   string
+}
+
+// OAuth2 are a webhook's OAuth2 client credentials (#602).
+type OAuth2 struct {
+	TokenURL, ClientID, Secret, Audience, ClientAuth string
+	Scopes                                           []string
 }
 
 // ContactPoint is a test contact point with one integration (uid "hook"). Default makes it the
@@ -147,6 +161,13 @@ func writeContactPoint(t testing.TB, db *store.Db, s *secrets.Store, org core.Or
 	if h.Signing != "" {
 		inputs["hook.signing.secret"] = secretInput(t, h.Signing)
 	}
+	if h.OAuth2 != nil {
+		inputs["hook.auth.client_secret"] = secretInput(t, h.OAuth2.Secret)
+	}
+	if h.ClientCert != "" {
+		inputs["hook.tls.cert"] = secretInput(t, h.ClientCert)
+		inputs["hook.tls.key"] = secretInput(t, h.ClientKey)
+	}
 	err := db.Tx(ctx(t), org, func(c context.Context, tx *store.OrgTx) error {
 		refs, err := s.ApplyAll(c, tx, core.LocalActor(), secrets.OwnerRow{Table: "contact_points", ID: id}, inputs)
 		if err != nil {
@@ -178,6 +199,36 @@ func writeContactPoint(t testing.TB, db *store.Db, s *secrets.Store, org core.Or
 		}
 		if h.Signing != "" {
 			settings["signing"] = map[string]any{"secret": ref("signing.secret")}
+		}
+		if o := h.OAuth2; o != nil {
+			auth := map[string]any{"kind": "oauth2", "tokenUrl": o.TokenURL, "clientId": o.ClientID, "clientSecret": ref("auth.client_secret"),
+				"binding": webhook.Binding(o.TokenURL, h.CACertPEM)}
+			if len(o.Scopes) > 0 {
+				auth["scopes"] = o.Scopes
+			}
+			if o.Audience != "" {
+				auth["audience"] = o.Audience
+			}
+			if o.ClientAuth != "" {
+				auth["clientAuth"] = o.ClientAuth
+			}
+			settings["auth"] = auth
+			if u, err := url.Parse(h.URL); err == nil {
+				settings["urlScheme"] = u.Scheme
+			}
+		}
+		if h.CACertPEM != "" || h.ClientCert != "" {
+			tlsM := map[string]any{}
+			if h.CACertPEM != "" {
+				tlsM["caCertPem"] = h.CACertPEM
+			}
+			if h.ClientCert != "" {
+				tlsM["clientCert"], tlsM["clientKey"] = ref("tls.cert"), ref("tls.key")
+				if na, err := webhook.ClientCertNotAfter(h.ClientCert); err == nil {
+					tlsM["clientCertNotAfter"] = na
+				}
+			}
+			settings["tls"] = tlsM
 		}
 		if h.Kind == "email" {
 			settings = map[string]any{}

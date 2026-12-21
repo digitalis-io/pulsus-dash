@@ -17,7 +17,8 @@ Designs: [07](../../designs/product/07-alerting.md) ALR-061 and ALR-062,
 [T18](../../designs/technical/T18-security.md) T18-020 and T18-030,
 [T11](../../designs/technical/T11-postgres-schema.md) §4.6 and T11-003 to T11-005,
 [ADR-0073](../../designs/adr/0073-leader-elected-alert-evaluation.md),
-[ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md).
+[ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies.md),
+[ADR-0085](../../designs/adr/0085-credential-requests-in-webhook-delivery.md) (#602).
 
 ## Routes and permissions
 
@@ -133,6 +134,10 @@ its OpenAPI response schema.
 | `/integrations/<i>/kind` | a registered kind (`webhook`, `slack`, `email`, `push`) | `contact.integrations.kind.invalid` |
 | `/integrations/<i>/kind` | the stored kind of the uid, when the uid is stored ([kinds](#kinds)) | `contact.integrations.kind.immutable` |
 | `/integrations/<i>/settings/auth/password` | email: a kept password needs the relay identity it was set for ([email](email.md#settings)) | `contact.secret.rebind_required` |
+| `/integrations/<i>/settings/auth/clientSecret` | webhook oauth2 (#602): a kept client secret needs the token URL and CAs it was set for ([webhook](webhook.md#oauth2-client-credentials)) | `contact.secret.rebind_required` |
+| `/integrations/<i>/settings/tls/clientCert`, `…/tls/clientKey` | webhook (#602): both or neither; one written needs the other written ([webhook](webhook.md#client-certificates)) | `contact.secret.pair_required` |
+| `/integrations/<i>/settings/url` | webhook oauth2 (#602): `https`, whatever `egress.allow_http` says | `contact.url.https_required` |
+| `/integrations/<i>/settings/auth/kind`, `…/tls/clientCert` | webhook with oauth2 or a client certificate, while `webhook_auth_v1` is not active ([below](#webhook-client-certificates-and-oauth2)) | `contact.webhook.rollout_pending` |
 | `/integrations/<i>/settings` | an object | `contact.settings.invalid` |
 | a slot | a valid `SecretInput` | `secret.invalid_form`, `secret.empty`, `secret.too_long`, `secret.not_utf8`, `secret.value.nul` |
 | a secret form outside the slots | refused | `secret.inactive` |
@@ -161,6 +166,25 @@ before anything is rendered or sent ([delivery](alert-delivery.md#one-job)), and
 answers reason `integration_removed`. A kind changed in place on the live default also bumps the
 route revision, so the dispatcher retires the lineage
 ([migration 16](database.md#schema-migration-16)).
+
+### Webhook client certificates and OAuth2
+
+A webhook with a client certificate or OAuth2 client credentials (#602) needs every replica to
+run a release that sends them. The capability `webhook_auth_v1` has its own activation
+(`capability_activation`, like the rate limits' `delivery_activation`): `pending` until every live
+member advertises it and the last member without it was seen more than the liveness TTL plus the
+longest claim ago (the leader then turns it `active`), and `deactivated` at once by a heartbeat of
+a member without it. A create or save of such settings, holding the contact point `FOR UPDATE`,
+reads the activation `FOR SHARE` (an older member's heartbeat waits for the save, then
+deactivates) and is refused unless it is `active`: 422 `contact.webhook.rollout_pending` at
+`/integrations/<i>/settings/auth/kind` (oauth2) or `/integrations/<i>/settings/tls/clientCert`.
+The save then marks the integration's pending jobs `needs_webhook_auth`, so an older binary never
+claims them; a job enqueued while the save runs is marked by the insert trigger, in either order
+([delivery](alert-delivery.md#credential-requests)). Ordinary settings are not gated and gain no
+member.
+
+The read-only members `urlScheme`, `auth.binding` and `tls.clientCertNotAfter` are written by the
+save from the written values (copied when kept); a client's values are dropped.
 
 ## Templates
 
@@ -306,7 +330,9 @@ firing alert `alertname=TEST`, `contact_point=<uid>`, summary "TEST notification
 "test"`, Slack and email as their usual message with `[TEST] ` before the title (Slack's `text`,
 the email's Subject) and the text. An email integration whose stored password is no longer bound to
 its relay (settings edited outside the API) is not tested: 422 `contact.secret.rebind_required`
-at `/integrations/<i>/settings/auth/password`.
+at `/integrations/<i>/settings/auth/password`; a webhook whose OAuth2 client secret is no longer
+bound to its token URL and CAs answers the same at `/integrations/<i>/settings/auth/clientSecret`
+(#602). An OAuth2 webhook's test always requests a new access token.
 
 With `alerting.delivery.enabled: false` it answers `409 delivery_disabled` at once and enqueues
 nothing (#617). Otherwise the call answers by its deadline `D = start + the contact point's
@@ -341,12 +367,13 @@ The result has enums and numbers only, never receiver text:
 | `delivered` | `{outcome: success, status, contentKind, responseLength, latencyMs}` (email: `status` 250, `contentKind` `none`) |
 | `failed` with a send | `{outcome: failed, class, latencyMs}` and `status`, `contentKind`, `responseLength` when the receiver answered |
 | `failed`, outcome lost | `{outcome: failed, class: unknown, reason: outcome_unknown}` |
+| `failed` by its OAuth2 token request (#602), no send | `{outcome: failed, class: oauth2_token}` (the recorded `token_class`) |
 | `failed` before a send, or `expired` | `{outcome: failed, class: not_sent, reason}` |
 | not done by `D` | `{outcome: pending, job}` |
 
-Every result has `integration`, `kind` and `job`. `class` is one of the ten send classes
-(`http_status`, `smtp_reply`, `body_too_large`, `canceled`, `timeout`, `dns`, `connect_refused`,
-`connection_reset`, `tls`, `internal`), `not_sent` or `unknown`. For email, `status` is the SMTP
+Every result has `integration`, `kind` and `job`. `class` is one of the eleven send classes
+(`http_status`, `smtp_reply`, `oauth2_token`, `body_too_large`, `canceled`, `timeout`, `dns`,
+`connect_refused`, `connection_reset`, `tls`, `internal`), `not_sent` or `unknown`. For email, `status` is the SMTP
 reply code (a 550 is `{outcome: failed, status: 550, class: smtp_reply}`); a send the SMTP client
 stopped itself (`starttls_unavailable`, …) has class `smtp_reply` and no `status`. `reason` is one of
 `contact_point_deleted`, `integration_removed`, `integration_disabled`, `kind_unsupported`,
@@ -394,7 +421,7 @@ is sent. A save that changes nothing writes nothing.
 
 The editor screen (ALR-060), the "used by" screen (ALR-063; the API is built, #635), import (ALR-059), testing unsaved settings,
 `managed_by` beyond the deployment heartbeat's point, name uniqueness, the Slack app (ALR-057), a
-default rate limit for new contact points, webhook mTLS and OAuth2 (#602),
+default rate limit for new contact points, a webhook proxy with destination pinning (#750),
 the rule and past-firing preview (#628 part 2), and permission enforcement (#393).
 
 ## Tests

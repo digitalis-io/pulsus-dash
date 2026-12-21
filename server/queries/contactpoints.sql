@@ -86,7 +86,18 @@ SELECT EXISTS (SELECT 1 FROM delivery_jobs j
       WHERE d.org_id = j.org_id AND d.job_id = j.id AND d.status = 'in_flight')))::boolean AS pending;
 
 -- name: DeliveryTestJob :one
-SELECT status, (done_at IS NOT NULL)::boolean AS done, last_error FROM delivery_jobs WHERE org_id = $1 AND id = $2;
+SELECT status, (done_at IS NOT NULL)::boolean AS done, last_error, coalesce(token_class, '')::text AS token_class,
+  coalesce(token_reason, '')::text AS token_reason
+FROM delivery_jobs WHERE org_id = $1 AND id = $2;
+
+-- HideAuthJobs flags the pending jobs of the contact point's integrations as needing
+-- webhook_auth_v1 (#602 §4): from then on a session without the capability cannot see them. The
+-- save runs it after its FOR UPDATE on the contact point, so an enqueue that committed first is
+-- flagged here and one still waiting in its insert trigger reads the saved settings.
+-- name: HideAuthJobs :execrows
+UPDATE delivery_jobs SET needs_webhook_auth = true
+WHERE org_id = sqlc.arg(org_id) AND contact_point_id = sqlc.arg(contact_point_id) AND integration_uid = ANY(sqlc.arg(uids)::text[])
+  AND done_at IS NULL AND NOT needs_webhook_auth;
 
 -- DeliveryTestAttempt is the job's last send (attempt ≥ 1); decision rows (attempt 0) are not sends.
 -- name: DeliveryTestAttempt :one

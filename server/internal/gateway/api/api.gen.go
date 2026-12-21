@@ -5487,7 +5487,7 @@ type AlertingLeader struct {
 
 // AlertingMember defines model for AlertingMember.
 type AlertingMember struct {
-	// Capabilities The features the member's binary obeys (#633): rate_limits_v1; [] for an older release
+	// Capabilities The features the member's binary obeys (#633): rate_limits_v1, webhook_auth_v1 (#602); [] for an older release
 	Capabilities []string `json:"capabilities"`
 
 	// HeartbeatAt ms since the Unix epoch
@@ -6063,6 +6063,7 @@ type ContactPointTemplates struct {
 
 // ContactPointTestResult The answer of a test send (T16-028); enums and numbers only, never receiver text. latencyMs when a send started; status, contentKind and responseLength when the receiver answered; class when failed; reason when not sent or the outcome is unknown.
 type ContactPointTestResult struct {
+	// Class oauth2_token (#602): the OAuth2 token request failed; nothing was sent to the receiver
 	Class          *string            `json:"class,omitempty"`
 	ContentKind    *string            `json:"contentKind,omitempty"`
 	Integration    IntegrationUid     `json:"integration"`
@@ -8552,27 +8553,53 @@ type VisOptionsTextMode string
 // VisOptionsTransform defines model for VisOptions.Transform.
 type VisOptionsTransform string
 
-// WebhookAuth defines model for WebhookAuth.
+// WebhookAuth The request's authentication. oauth2 (#602, ALR-055): OAuth2 client credentials (RFC 6749 §4.4); the access token is requested from tokenUrl and sent as a bearer token.
 type WebhookAuth struct {
-	Kind string `json:"kind"`
+	Audience *string `json:"audience,omitempty"`
+
+	// Binding The token endpoint and CAs the client secret was set for (written by the server); a token URL or CA change needs the secret again (contact.secret.rebind_required)
+	Binding *string `json:"binding,omitempty"`
+
+	// ClientAuth How the client authenticates to the token endpoint: HTTP Basic or the form body
+	ClientAuth *string `json:"clientAuth,omitempty"`
+	ClientId   *string `json:"clientId,omitempty"`
+
+	// ClientSecret The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	ClientSecret *SecretStatus `json:"clientSecret,omitempty"`
+	Kind         string        `json:"kind"`
 
 	// Password The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
 	Password *SecretStatus `json:"password,omitempty"`
+	Scopes   *[]string     `json:"scopes,omitempty"`
 
 	// Token The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
-	Token    *SecretStatus `json:"token,omitempty"`
-	Username *string       `json:"username,omitempty"`
+	Token *SecretStatus `json:"token,omitempty"`
+
+	// TokenUrl oauth2: the token endpoint, https, no fragment
+	TokenUrl *string `json:"tokenUrl,omitempty"`
+	Username *string `json:"username,omitempty"`
 }
 
-// WebhookAuthWrite password only with basic, token only with bearer (else secret.inactive).
+// WebhookAuthWrite password only with basic, token only with bearer, clientSecret only with oauth2; username is unused with oauth2 (else secret.inactive). oauth2 requires tokenUrl, clientId and clientSecret, and an https url (contact.url.https_required); it is saved only while webhook_auth_v1 is active (contact.webhook.rollout_pending).
 type WebhookAuthWrite struct {
-	Kind string `json:"kind"`
+	Audience *string `json:"audience,omitempty"`
+
+	// Binding Written by the server; a client's value is ignored
+	Binding    *string `json:"binding,omitempty"`
+	ClientAuth *string `json:"clientAuth,omitempty"`
+	ClientId   *string `json:"clientId,omitempty"`
+
+	// ClientSecret Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	ClientSecret *SecretInput `json:"clientSecret,omitempty"`
+	Kind         string       `json:"kind"`
 
 	// Password Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
 	Password *SecretInput `json:"password,omitempty"`
+	Scopes   *[]string    `json:"scopes,omitempty"`
 
 	// Token Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
 	Token    *SecretInput `json:"token,omitempty"`
+	TokenUrl *string      `json:"tokenUrl,omitempty"`
 	Username *string      `json:"username,omitempty"`
 }
 
@@ -8635,6 +8662,7 @@ type WebhookIntegrationWriteKind string
 
 // WebhookSettings A webhook's settings as read; every secret slot is a SecretStatus (T18-020).
 type WebhookSettings struct {
+	// Auth The request's authentication. oauth2 (#602, ALR-055): OAuth2 client credentials (RFC 6749 §4.4); the access token is requested from tokenUrl and sent as a bearer token.
 	Auth      *WebhookAuth     `json:"auth,omitempty"`
 	Headers   *[]WebhookHeader `json:"headers,omitempty"`
 	MaxAlerts *int             `json:"maxAlerts,omitempty"`
@@ -8644,34 +8672,43 @@ type WebhookSettings struct {
 
 	// Url The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
 	Url *SecretStatus `json:"url,omitempty"`
+
+	// UrlScheme oauth2 only (#602): the url's scheme as written; it must be https
+	UrlScheme *string `json:"urlScheme,omitempty"`
 }
 
 // WebhookSettingsCreate A webhook's settings as written on create; url and, with signing, signing.secret are required.
 type WebhookSettingsCreate struct {
-	// Auth password only with basic, token only with bearer (else secret.inactive).
+	// Auth password only with basic, token only with bearer, clientSecret only with oauth2; username is unused with oauth2 (else secret.inactive). oauth2 requires tokenUrl, clientId and clientSecret, and an https url (contact.url.https_required); it is saved only while webhook_auth_v1 is active (contact.webhook.rollout_pending).
 	Auth      *WebhookAuthWrite     `json:"auth,omitempty"`
 	Headers   *[]WebhookHeaderWrite `json:"headers,omitempty"`
 	MaxAlerts *int                  `json:"maxAlerts,omitempty"`
 	Method    *string               `json:"method,omitempty"`
 	Signing   *WebhookSigningCreate `json:"signing,omitempty"`
-	Tls       *WebhookTLS           `json:"tls,omitempty"`
+	Tls       *WebhookTLSWrite      `json:"tls,omitempty"`
 
 	// Url Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
 	Url *SecretInput `json:"url"`
+
+	// UrlScheme Written by the server; a client's value is ignored
+	UrlScheme *string `json:"urlScheme,omitempty"`
 }
 
 // WebhookSettingsWrite A webhook's settings as written on update (#572 §3.6); every secret slot is a SecretInput, and an omitted slot keeps its stored secret (url and signing.secret included). A secret form anywhere else is refused (secret.inactive).
 type WebhookSettingsWrite struct {
-	// Auth password only with basic, token only with bearer (else secret.inactive).
+	// Auth password only with basic, token only with bearer, clientSecret only with oauth2; username is unused with oauth2 (else secret.inactive). oauth2 requires tokenUrl, clientId and clientSecret, and an https url (contact.url.https_required); it is saved only while webhook_auth_v1 is active (contact.webhook.rollout_pending).
 	Auth      *WebhookAuthWrite     `json:"auth,omitempty"`
 	Headers   *[]WebhookHeaderWrite `json:"headers,omitempty"`
 	MaxAlerts *int                  `json:"maxAlerts,omitempty"`
 	Method    *string               `json:"method,omitempty"`
 	Signing   *WebhookSigningWrite  `json:"signing,omitempty"`
-	Tls       *WebhookTLS           `json:"tls,omitempty"`
+	Tls       *WebhookTLSWrite      `json:"tls,omitempty"`
 
 	// Url Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
 	Url *SecretInput `json:"url,omitempty"`
+
+	// UrlScheme Written by the server; a client's value is ignored
+	UrlScheme *string `json:"urlScheme,omitempty"`
 }
 
 // WebhookSigning defines model for WebhookSigning.
@@ -8701,10 +8738,34 @@ type WebhookSigningWrite struct {
 	TimestampHeader *string      `json:"timestampHeader,omitempty"`
 }
 
-// WebhookTLS defines model for WebhookTLS.
+// WebhookTLS Extra trusted CAs and the server name; for a webhook also a client certificate and its key (#602), both or neither (email never has them).
 type WebhookTLS struct {
-	CaCertPem  *string `json:"caCertPem,omitempty"`
-	ServerName *string `json:"serverName,omitempty"`
+	CaCertPem *string `json:"caCertPem,omitempty"`
+
+	// ClientCert The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	ClientCert *SecretStatus `json:"clientCert,omitempty"`
+
+	// ClientCertNotAfter The client certificate's expiry
+	ClientCertNotAfter *time.Time `json:"clientCertNotAfter,omitempty"`
+
+	// ClientKey The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+	ClientKey  *SecretStatus `json:"clientKey,omitempty"`
+	ServerName *string       `json:"serverName,omitempty"`
+}
+
+// WebhookTLSWrite A webhook's TLS settings as written (#602): clientCert is PEM certificates (at most 16 KiB, the leaf unexpired, extended key usage none, clientAuth or any), clientKey one unencrypted PEM key (RSA of 2048 bits or more, ECDSA P-256, P-384 or P-521, or Ed25519) of that certificate. Both or neither; a written one needs the other written too (contact.secret.pair_required). Saved only while webhook_auth_v1 is active (contact.webhook.rollout_pending).
+type WebhookTLSWrite struct {
+	CaCertPem *string `json:"caCertPem,omitempty"`
+
+	// ClientCert Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	ClientCert *SecretInput `json:"clientCert,omitempty"`
+
+	// ClientCertNotAfter Written by the server; a client's value is ignored
+	ClientCertNotAfter *time.Time `json:"clientCertNotAfter,omitempty"`
+
+	// ClientKey Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	ClientKey  *SecretInput `json:"clientKey,omitempty"`
+	ServerName *string      `json:"serverName,omitempty"`
 }
 
 // From defines model for From.

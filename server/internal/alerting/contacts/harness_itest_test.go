@@ -35,6 +35,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/oauth2cc"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/push"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/slack"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
@@ -79,6 +80,9 @@ func (b *syncBuffer) Bytes() []byte {
 }
 
 var registerOnce sync.Once
+
+// contactsTokens is the registered webhook's OAuth2 token cache (#602).
+var contactsTokens *oauth2cc.Cache
 
 // envOpts: noKEK runs the service on a secret store without a KEK; pool bounds the service's
 // pool (0 = 8); proxy routes the service's pool through a controllable TCP proxy.
@@ -139,7 +143,11 @@ func newKeyring(t *testing.T) *secrets.Keyring {
 func newEnv(t *testing.T, c storetest.Cluster, o envOpts) *env {
 	t.Helper()
 	registerOnce.Do(func() {
-		notify.Register(webhook.New(webhook.Options{}))
+		var err error
+		if contactsTokens, err = oauth2cc.NewCache(oauth2cc.CacheOptions{}); err != nil {
+			panic(err)
+		}
+		notify.Register(webhook.New(webhook.Options{Tokens: contactsTokens}))
 		// Slack takes http URLs here (a plain httptest receiver; its worker's egress allows http).
 		notify.Register(slack.New(slack.Options{AllowHTTP: true}))
 		em, err := email.New(email.Options{})

@@ -437,6 +437,30 @@ func (d *Db) Activate(ctx context.Context) (bool, error) {
 	return n > 0, nil
 }
 
+// ActivateCap turns the capability's activation active once eligible (#602): Activate's rule for
+// its row. It reports whether the state changed.
+func (d *Db) ActivateCap(ctx context.Context, capability string) (bool, error) {
+	n, err := dbgen.New(d.pool).ActivateCap(ctx, dbgen.ActivateCapParams{Cap: capability, TtlMs: core.MemberLiveness.Milliseconds(),
+		LeaseMs: ClaimLeaseMax.Milliseconds()})
+	if err != nil {
+		return false, scrub(fmt.Errorf("store: activate %s: %w", capability, err), d.password)
+	}
+	return n > 0, nil
+}
+
+// CapState is the capability's activation state (pending, active or deactivated), read without
+// a lock; "" when it has no row.
+func (d *Db) CapState(ctx context.Context, capability string) (string, error) {
+	s, err := dbgen.New(d.pool).CapState(ctx, capability)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", scrub(fmt.Errorf("store: %s state: %w", capability, err), d.password)
+	}
+	return s, nil
+}
+
 // LimitsStateNow is the activation's state (pending, active or deactivated), read without a lock:
 // the leader's gauge, refreshed every pass.
 func (d *Db) LimitsStateNow(ctx context.Context) (string, error) {

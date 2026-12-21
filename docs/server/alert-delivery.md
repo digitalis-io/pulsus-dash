@@ -18,7 +18,9 @@ T16-022 and T16-038 in
 [T16](../../designs/technical/T16-alert-evaluator.md); T11 §4.6 and §4.13.2 in
 [T11](../../designs/technical/T11-postgres-schema.md) (migration 14 grants `UPDATE (reason)`); T18-021 and T18-024 in
 [T18](../../designs/technical/T18-security.md); ALR-055, ALR-060 and ALR-068 in
-[07](../../designs/product/07-alerting.md).
+[07](../../designs/product/07-alerting.md);
+[ADR-0085](../../designs/adr/0085-credential-requests-in-webhook-delivery.md) (credential
+requests, #602, Proposed).
 
 ## The guarantee
 
@@ -301,11 +303,16 @@ The contact point's `delivery` is `{"retries": 5, "timeoutSeconds": 10, "sendRes
 | class `smtp_reply`, code 400 to 499 (#574) | retryable, no `Retry-After` | `retrying`, or `failed` when exhausted |
 | class `smtp_reply`, code 500 to 599 or a local stop (code 0) | permanent | `failed`; a local stop keeps no `response_code` |
 | class `tls`, `body_too_large`, `internal` (panics, egress refusals, all else) | permanent | `failed` |
+| 401 `token_rejected` (#602: a cached OAuth2 token the receiver refused) | retryable, with a new token | `retrying`, or `failed` when exhausted |
+| class `oauth2_token` (#602, a failed token request): 429 | rate limited, honours the token endpoint's `Retry-After` | no row ([credential requests](#credential-requests)) |
+| class `oauth2_token`: 408, 425, 5xx, `token_expired`, an endpoint not reached (`token_timeout`, `token_dns`, `token_connect_refused`, `token_connection_reset`, `token_unreachable`) | retryable | no row |
+| class `oauth2_token`: `token_tls`, `token_response_invalid`, 3xx, other 4xx (`invalid_client`, `invalid_scope`, …) | permanent | no row |
 
 A test job's final row is `test`.
 
-- **Ordinary attempts.** An outcome is retried while `attempt − lost_resends < max_attempts`.
-  Unknown outcomes never count.
+- **Ordinary attempts.** An outcome is retried while
+  `attempt − lost_resends − not_sent_attempts < max_attempts`. Unknown outcomes and `not_sent`
+  attempts (#602) never count.
 - **Backoff.** After ordinary attempt `k` the wait is
   `max(Retry-After, U[0, min(300 s, 1 s · 2^(k−1))])` (full jitter).
 - **`Retry-After`.** Integer seconds, or an HTTP-date minus the response's `Date` header (the local
@@ -361,6 +368,60 @@ other value is dropped inside `UseAll`. No reply text is ever kept.
 (`json`, `text`, `html`, `xml`, `other`, `none`: `secrets.ContentKindOf`, never the header's
 text), the length drained (at most 10 MiB) and the latency. It also keeps the class and the fixed
 error text. No byte of the response body or of any response header is kept.
+
+## Credential requests
+
+A webhook with OAuth2 client credentials (#602, [webhook](webhook.md#oauth2-client-credentials))
+needs an access token before each send. The token request is a credential request
+([ADR-0085](../../designs/adr/0085-credential-requests-in-webhook-delivery.md)), not a delivery
+send:
+
+1. The load opens the notifier's `TokenKeys` (`url`, `auth.client_secret`) as separate values,
+   apart from the send's.
+2. After the load and before the claim's deadline check and the receiver mark, one `UseAll` over
+   those values calls `TokenSource.AcquireToken`: the binding is checked, the url must be `https`
+   (else the egress refusal `scheme`, the job `failed`), and the token comes from the cache, or a
+   new request (always for a test job). A strict job's request ends by its expiry.
+3. A failure writes no mark and no attempt row. It is classified, and one transaction fenced by
+   the claim token records `token_attempts + 1`, `token_status`, `token_class`, `token_reason`
+   and the decision:
+
+   | Failure | Decision |
+   |---|---|
+   | permanent, or a test job | `failed` (`TokenFail`), `last_error` the fixed text |
+   | retryable or rate limited, and `token_attempts + 1 < max_attempts` or `receiver_unknown` | due again after `max(Retry-After, backoff(token_attempts + 1))` (`TokenRetry`); `expired` (`retry-after beyond delivery lifetime`) when that is past `expires_at` |
+   | retryable, the token budget spent, `receiver_unknown` false | `failed`, class `oauth2_token` |
+   | the drain or the run's end | the claim is released; nothing is recorded |
+
+   A result whose claim another worker took over writes nothing (0 rows). A crash during the
+   request or before that transaction leaves nothing either: the next claim requests again.
+4. On success the run goes on to the mark as usual, with the token in `DeliveryCtx.Token`. The
+   mark transaction locks the job row (`LockClaimedJob`, fenced by the claim token, the lock the
+   mark then holds; it stays the last lock the transaction takes, as before) and checks the 30 s
+   acquire margin again under it: a token that lost it in between (a slow claim check, a lock
+   wait on the row) is not marked or sent; the transaction rolls back and the failure is recorded
+   as `token_expired` (retryable) as in step 3.
+
+**`not_sent`.** When the token has less than the wire margin (10 s) left as the request would be
+written, `Send` returns `notify.ErrNotSent` and nothing reaches the receiver. The marked attempt's
+row is closed with `error_class` `not_sent` (status `retrying`; no latency, no response) and
+counted in `not_sent_attempts`, never in `max_attempts` or `lost_resends`; the job is retried after
+the normal backoff and requests a new token. A test job ends `failed`, not sent.
+
+**`receiver_unknown`.** A claim that converts a lost receiver mark sets it; only a sent attempt's
+recorded outcome clears it, and only when no newer attempt's outcome is still unknown (a late
+result of an older attempt keeps it); a `not_sent` close never does. While it is set, token failures are retried
+without the token cap: only a delivery, a permanent error or the lifetime ends the job. The
+watchdog's lane outcome (migration 37) reads `lost_resends` only, so a lane job that had only
+`not_sent` attempts and then failed is known not delivered, while a truly lost send stays unknown.
+
+**Out of older binaries' reach.** A job whose integration has OAuth2 or a client certificate is
+flagged `needs_webhook_auth` (the insert trigger, or the save that switched the integration), and
+RLS lets only a transaction that declares `webhook_auth_v1` (`pulsus.caps`, set by this release's
+organisation binding) lock, update or delete it; any session of the organisation may read it. A
+binary of an earlier release never claims, updates or fails one, and its own enqueues (a
+heartbeat schedule's `INSERT … RETURNING` included) succeed: during a rollback such jobs wait for
+a capable worker or expire.
 
 ## Secrets
 
@@ -488,6 +549,11 @@ also with delivery disabled.
 | `dash_alerting_email_thread_invalid_total` | counter; an email whose payload `thread` was malformed, sent without `In-Reply-To` ([email](email.md#threading)) |
 | `dash_alerting_send_held_total` | counter; `kind`: attempts held for the send log's next token (#633) |
 | `dash_alerting_delivery_superseded_total` | counter; `kind` = `job`, `digest_member`: owner-of-origin work refused at the send gate (#703) |
+| `dash_alerting_oauth2_token_requests_total` | counter; `outcome` = `ok`, `token_expired`, `refused` (an egress refusal), `failed`: webhook OAuth2 token requests (#602) |
+| `dash_alerting_oauth2_token_cache_hits_total` | counter; access tokens served from the per-process cache (#602) |
+
+`dash_alerting_delivery_attempts_total{outcome="not_sent"}` counts the attempts closed `not_sent`
+(#602); a job ended by a token failure counts as `failed` or `expired`.
 
 ## Logs
 
@@ -501,6 +567,9 @@ also with delivery disabled.
 | `alerting_delivery_claim_expired` | warn | `org`, `job`, `marked` |
 | `alerting_delivery_finalise_slow` | warn | `org`, `job`, `attempt`, `took`; a finalise took more than 5 s and decided the job within its claim (#716) |
 | `alerting_delivery_expired` | warn | `org`, `job`, `reason` |
+| `alerting_delivery_token_failed` | warn | `org`, `contact_point` (uid), `job`, `kind`, `token_attempt`, `code`, `class`, `reason`, `decision` (`retry`, `failed`, `expired`), `error`; a failed OAuth2 token request (#602) |
+| `alerting_delivery_not_sent` | warn | `org`, `contact_point` (uid), `job`, `kind`, `attempt`, `not_sent`, `error`; a marked attempt refused before the wire (#602) |
+| `alerting_delivery_token_panic` | error | `org`, `job`, `error`, `frames` |
 | `alerting_delivery_send_panic`, `alerting_delivery_panic` | error | `org`, `job`, `error`, `frames` |
 | `alerting_delivery_finalise_failed`, `…_mark_failed`, `…_load_failed`, `…_claim_failed` | error, warn | `org`, `job`, `error` (Postgres) |
 | `alerting_delivery_listen_failed` | warn | `error`; the worker still polls every `alerting.delivery.poll` |
@@ -508,8 +577,9 @@ also with delivery disabled.
 | `alerting_delivery_prune_failed` | error | `error`; the maintenance run's prune of finished jobs failed (a success logs `delivery jobs pruned` with `deleted`) |
 | `alerting_email_thread_invalid` | warn | `org`, `job`; an email job's `thread` was malformed ([email](email.md#threading)) |
 
-URLs, relay hosts, mailboxes, header values, request and response bodies, SMTP reply texts, secrets
-and goroutine dumps are never logged.
+URLs, relay hosts, mailboxes, header values, request and response bodies, SMTP reply texts, secrets,
+OAuth2 client secrets, access tokens, token answers, client keys and goroutine dumps are never
+logged.
 
 ## Configuration
 
@@ -529,6 +599,7 @@ and goroutine dumps are never logged.
 | `server/internal/notify/notification.go`, `keys.go`, `model/` | the job payload, `Renderer`, `AlertSelector`, `JobKey` |
 | `server/internal/notify/templates/`, `server/internal/gotmpl/` | the [templates](templates.md) |
 | `server/internal/notify/worker.go`, `run.go` | the claim loop, the drain, one job's run |
+| `server/internal/notify/token.go`, `oauth2cc/` | credential requests (the token step, `TokenFail`/`TokenRetry`, `not_sent`) and the OAuth2 token cache (#602) |
 | `server/internal/notify/classify.go`, `backoff.go`, `ctype.go` | classification, `Retry-After`, backoff, content type class |
 | `server/internal/notify/metrics.go` | the metrics |
 | `server/internal/notify/webhook/`, `slack/`, `email/`, `push/` | the [webhook](webhook.md), [Slack](slack.md), [email](email.md) and [push](push.md) integrations |

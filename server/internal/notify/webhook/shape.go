@@ -19,14 +19,23 @@ var (
 			Fields:   map[string]*form.Shape{"name": str, "value": str, "secretValue": secret},
 			Inactive: inactiveHeader}},
 		"auth": {Kind: form.KObject, Required: []string{"kind"},
-			Fields:   map[string]*form.Shape{"kind": {Kind: form.KString, Enum: []string{"none", "basic", "bearer"}}, "username": str, "password": secret, "token": secret},
+			Fields: map[string]*form.Shape{"kind": {Kind: form.KString, Enum: []string{"none", "basic", "bearer", "oauth2"}}, "username": str,
+				"password": secret, "token": secret,
+				// OAuth2 client credentials (#602); binding is written by BindSecrets.
+				"tokenUrl": str, "clientId": str, "clientSecret": secret, "scopes": {Kind: form.KArray, Max: maxScopes, Elem: str},
+				"audience": str, "clientAuth": {Kind: form.KString, Enum: []string{"basic", "body"}}, "binding": str},
 			Inactive: inactiveAuth},
 		"signing": {Kind: form.KObject, Nullable: true, Fields: map[string]*form.Shape{"secret": secret, "header": str, "timestampHeader": str}},
-		"tls":     {Kind: form.KObject, Nullable: true, Fields: map[string]*form.Shape{"caCertPem": str, "serverName": str}},
+		// The client certificate and key (#602); clientCertNotAfter is written by BindSecrets.
+		"tls": {Kind: form.KObject, Nullable: true, Fields: map[string]*form.Shape{"caCertPem": str, "serverName": str, "clientCert": secret,
+			"clientKey": secret, "clientCertNotAfter": str}},
+		// The url's scheme of an OAuth2 webhook (#602), written by BindSecrets.
+		"urlScheme": str,
 	}}
 )
 
-// inactiveAuth: password is used by basic only, token by bearer only.
+// inactiveAuth: password is used by basic only, token by bearer only, clientSecret by oauth2 only;
+// with oauth2, username is unused too.
 func inactiveAuth(m map[string]any) []string {
 	kind, _ := m["kind"].(string)
 	var out []string
@@ -35,6 +44,12 @@ func inactiveAuth(m map[string]any) []string {
 	}
 	if _, ok := m["token"]; ok && kind != "bearer" {
 		out = append(out, "token")
+	}
+	if _, ok := m["clientSecret"]; ok && kind != "oauth2" {
+		out = append(out, "clientSecret")
+	}
+	if _, ok := m["username"]; ok && kind == "oauth2" {
+		out = append(out, "username")
 	}
 	return out
 }

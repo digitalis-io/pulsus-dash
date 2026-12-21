@@ -37,6 +37,7 @@ var testReasons = map[string]string{
 	msgSecret:           "secret_unusable",
 	msgTestUnknown:      "outcome_unknown",
 	msgNotSent:          "expired",
+	msgTokenNotSent:     "expired",
 	msgBeyondLifetime:   "expired",
 }
 

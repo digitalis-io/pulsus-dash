@@ -66,6 +66,7 @@ const (
 	hookLoadTemplates                       // inside the render's load transaction, before the contact point and library read (#628)
 	hookAfterLoadTemplates                  // inside the render's load transaction, after that read, before the render (#628)
 	hookGated                               // inside the mark transaction of an owner job, after its lineage was read FOR SHARE and found live (#703)
+	hookAfterToken                          // after a token request's result, before its outcome is written or the mark (#602)
 )
 
 // LibraryResolver is an optional method of Options.Templates (#628, *templates.Engine): the

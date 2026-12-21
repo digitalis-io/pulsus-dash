@@ -35,6 +35,32 @@ func (q *Queries) Activate(ctx context.Context, arg ActivateParams) (int64, erro
 	return result.RowsAffected(), nil
 }
 
+const activateCap = `-- name: ActivateCap :execrows
+UPDATE capability_activation a SET state = 'active', since = public.pulsus_activation_now()
+WHERE a.cap = $1 AND a.state <> 'active'
+  AND (a.last_noncapable_at IS NULL OR a.last_noncapable_at <
+       public.pulsus_activation_now() - ($2::bigint + $3::bigint) * interval '1 millisecond')
+  AND NOT EXISTS (SELECT 1 FROM members m
+    WHERE m.heartbeat > public.pulsus_activation_now() - $2::bigint * interval '1 millisecond'
+      AND NOT m.capabilities @> ARRAY[$1::text])
+`
+
+type ActivateCapParams struct {
+	Cap     string
+	TtlMs   int64
+	LeaseMs int64
+}
+
+// ActivateCap is Activate for one capability's row (#602): active once no live member lacks the
+// capability and the last member without it was seen more than ttl + lease ago.
+func (q *Queries) ActivateCap(ctx context.Context, arg ActivateCapParams) (int64, error) {
+	result, err := q.db.Exec(ctx, activateCap, arg.Cap, arg.TtlMs, arg.LeaseMs)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const activationNow = `-- name: ActivationNow :one
 SELECT state FROM delivery_activation
 `
@@ -122,6 +148,31 @@ type BumpDigestMembersParams struct {
 func (q *Queries) BumpDigestMembers(ctx context.Context, arg BumpDigestMembersParams) error {
 	_, err := q.db.Exec(ctx, bumpDigestMembers, arg.Members, arg.OrgID, arg.ID)
 	return err
+}
+
+const capActive = `-- name: CapActive :one
+SELECT (state = 'active')::bool AS active FROM capability_activation WHERE cap = $1 FOR SHARE
+`
+
+// CapActive reads a capability's activation FOR SHARE, held to COMMIT (#602): a heartbeat without
+// the capability waits for every save that read it active.
+func (q *Queries) CapActive(ctx context.Context, cap string) (bool, error) {
+	row := q.db.QueryRow(ctx, capActive, cap)
+	var active bool
+	err := row.Scan(&active)
+	return active, err
+}
+
+const capState = `-- name: CapState :one
+SELECT state FROM capability_activation WHERE cap = $1
+`
+
+// CapState is a capability's activation state, read without a lock.
+func (q *Queries) CapState(ctx context.Context, cap string) (string, error) {
+	row := q.db.QueryRow(ctx, capState, cap)
+	var state string
+	err := row.Scan(&state)
+	return state, err
 }
 
 const clockNow = `-- name: ClockNow :one
