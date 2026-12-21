@@ -440,6 +440,11 @@ async function closeReal(
   await waitFor(() => {
     expect(screen.queryByRole('dialog', { name: o.dialog })).toBeNull();
   });
+  // The dialog's restore and the board's run after the close, a frame later: wait for focus to
+  // land somewhere, else report it lost.
+  await waitFor(() => {
+    expect(focused()).not.toBe('body');
+  }).catch(() => undefined);
   await flush();
   return focused();
 }

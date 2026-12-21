@@ -14,3 +14,18 @@ export function focusAfterEditor(root: ParentNode, panelId: string): void {
     root.querySelector<HTMLElement>('[data-board-add]');
   target?.focus();
 }
+
+/**
+ * After a board dialog closes (#752 review r3): once the dialog's own focus restore has run, focus
+ * that is lost (on the body, or on an element no longer in the page) goes where `focusAfterEditor`
+ * sends it. Focus the dialog restored somewhere is left alone.
+ */
+export function refocusIfLost(root: Document, panelId: string): void {
+  const check = (): void => {
+    const el = root.activeElement;
+    if (el === null || el === root.body || !el.isConnected) focusAfterEditor(root, panelId);
+  };
+  requestAnimationFrame(() => {
+    setTimeout(check, 0);
+  });
+}

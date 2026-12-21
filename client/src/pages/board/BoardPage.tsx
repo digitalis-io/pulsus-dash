@@ -49,7 +49,6 @@ import { addAlertBlock } from '../../alerts/fromPanel';
 import { ta } from '../../alerts/t';
 import { boardKeyAction } from '../../boards/boardKeys';
 import { BoardHealthContext, useBoardHealthStore } from '../../boards/boardHealth';
-import { boardLanguages } from '../../boards/boardLanguages';
 import { BoardRunProvider } from '../../boards/boardRun';
 import { boardTimeInit, isTimeReady, type TimeTarget } from '../../boards/boardTime';
 import {
@@ -94,7 +93,6 @@ import { contextSearchString } from '../../state/contextSearch';
 import { FollowGate, FollowGateContext } from '../../state/followGate';
 import { useBoardParams } from '../../state/useBoardParams';
 import { useVariableLists } from '../../boards/useVariableLists';
-import { preloadQueryLanguage } from '../../boards/useQueryLanguage';
 import { useClock, useTimeContext } from '../../state/useTimeContext';
 import pages from '../pages.module.css';
 import styles from './Board.module.css';
@@ -104,7 +102,7 @@ import { BoardGuard } from './BoardGuard';
 import { BoardModeContext } from './boardMode';
 import { BoardSection } from './BoardSection';
 import { BoardToolbar } from './BoardToolbar';
-import { focusAfterEditor } from './editorFocus';
+import { focusAfterEditor, refocusIfLost } from './editorFocus';
 import { PanelEditorSlot, preloadBoardEditors, WidgetEditorSlot } from './lazyEditors';
 import { preloadPanelAlertDialogs } from './PanelAlertAuthoring';
 import { PanelFrame, type PanelFrameProps } from './PanelFrame';
@@ -168,13 +166,7 @@ export function BoardPage() {
   const { search } = useTimeContext();
   const board = useQuery({
     queryKey: ['board', tenant, uid],
-    // The languages the board's panels use start as its read answers (#752), before the panels
-    // mount; a board of widgets only starts none.
-    queryFn: ({ signal }) =>
-      api.getBoard(tenant, uid, signal).then((b) => {
-        for (const lang of boardLanguages(b.spec)) preloadQueryLanguage(lang);
-        return b;
-      }),
+    queryFn: ({ signal }) => api.getBoard(tenant, uid, signal),
     retry: (count, e) => !isApiError(e, 'notFound') && count < 1,
   });
   const notFound = board.isError && isApiError(board.error, 'notFound');
@@ -765,8 +757,18 @@ function BoardEditor({
   // board. `savedPanel` reads the board's state when it is asked (an entry opens, a menu shows), so
   // the value changes only with the request and the head: no panel renders for a draft edit (#111).
   const [authorRequest, setAuthorRequest] = useState<AuthoringRequest | null>(null);
+  // The open request's panel, for the focus after its dialog closes.
+  const authorPanel = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    authorPanel.current = authorRequest?.panelId ?? null;
+  });
+  // The dialog's own restore target can be gone (the menu item, the alert list's button, or the
+  // loading shell that held the focus as the chunk arrived, #752 review r3): focus that is lost
+  // goes back to the panel's menu button.
   const closeAuthoring = useCallback(() => {
+    const id = authorPanel.current;
     setAuthorRequest(null);
+    if (id !== null) refocusIfLost(document, id);
   }, []);
   // A request (the menu, the Inspector, an alert's Compare) starts the dialogs' chunk (#752).
   const openAuthoring = useCallback((r: AuthoringRequest) => {
