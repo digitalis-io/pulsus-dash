@@ -464,6 +464,38 @@ test.describe('e2e:lazy-load retry', () => {
     });
   }
 
+  // #752 review r4: opening an editor loads both editors' chunks, so the second try after a failure is
+  // two retries at once. Each must settle: the panel editor opens, whoever asked for its stylesheet.
+  test('after a failure and Close, opening the editor again loads it', async ({
+    page,
+    request,
+  }, info) => {
+    const chunks = /\/assets\/(?:PanelEditor|WidgetEditor)-[^/]+\.(?:js|css)$/;
+    await page.route(chunks, (r) => r.abort('failed'));
+    let uid: string | null = null;
+    try {
+      uid = await createBoard(request, `LO ${info.project.name} ${crypto.randomUUID()}`, [
+        { id: 'p-1', title: 'Rate', text: 'up', grid: [0, 0, 6, 8], vis: { kind: 'line' } },
+      ]);
+      await page.goto(`/t/demo/board/${uid}`);
+      await expect(page.getByRole('heading', { level: 3, name: 'Rate' })).toBeVisible();
+      const open = async (): Promise<void> => {
+        await page.getByRole('button', { name: 'Panel menu: Rate' }).click();
+        await page.getByRole('menuitem', { name: 'Edit panel' }).click();
+      };
+      await open();
+      const dialog = page.getByRole('dialog', { name: 'Edit panel' });
+      await expect(dialog.getByRole('alert')).toContainText("The editor couldn't be loaded");
+      await dialog.getByRole('button', { name: 'Close', exact: true }).last().click();
+      await expect(dialog).toBeHidden();
+      await page.unroute(chunks);
+      await open();
+      await expect(dialog.getByRole('textbox', { name: 'Title' })).toBeVisible();
+    } finally {
+      await deleteBoard(request, uid);
+    }
+  });
+
   // #752 review r3: the chunk's stylesheets failed too. Vite's preload helper never requests a failed
   // stylesheet twice, so Retry must request them again: the dialog opens styled, with one link per
   // stylesheet.

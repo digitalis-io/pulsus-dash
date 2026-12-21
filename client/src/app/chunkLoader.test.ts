@@ -5,65 +5,108 @@
  * never requests a failed one twice), replacing its dead `<link>` so each stylesheet has one, and
  * waits for them. A stylesheet that fails again fails the load.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { chunkLoader, reloadFailedStylesheets } from './chunkLoader';
 
-/** A stylesheet link whose `sheet` is set when loaded, null when its request failed. */
-function link(doc: Document, href: string, loaded: boolean): HTMLLinkElement {
-  const l = doc.createElement('link');
+/** A stylesheet link in the page; `state` is what the browser reported for it so far. */
+function link(href: string, state: 'loaded' | 'failed' | 'loading'): HTMLLinkElement {
+  const l = document.createElement('link');
   l.rel = 'stylesheet';
   l.crossOrigin = '';
   l.href = href;
-  Object.defineProperty(l, 'sheet', { value: loaded ? {} : null, configurable: true });
-  doc.head.append(l);
+  // As in a browser: a failed link and one still loading both have a null `sheet`.
+  Object.defineProperty(l, 'sheet', { value: state === 'loaded' ? {} : null, configurable: true });
+  document.head.append(l);
+  if (state !== 'loading') l.dispatchEvent(new Event(state === 'loaded' ? 'load' : 'error'));
   return l;
 }
 
-const styles = (doc: Document) =>
-  [...doc.head.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].map((l) =>
-    l.getAttribute('href'),
+const at = (href: string): HTMLLinkElement[] => [
+  ...document.head.querySelectorAll<HTMLLinkElement>(`link[href="${href}"]`),
+];
+const report = (href: string, e: 'load' | 'error'): void => {
+  at(href)[0]?.dispatchEvent(new Event(e));
+};
+
+/** Whether `p` has settled, and how. */
+async function stateOf(p: Promise<unknown>): Promise<'pending' | 'resolved' | 'rejected'> {
+  let s: 'pending' | 'resolved' | 'rejected' = 'pending';
+  p.then(
+    () => (s = 'resolved'),
+    () => (s = 'rejected'),
   );
+  for (let k = 0; k < 10; k++) await Promise.resolve();
+  return s;
+}
 
 describe('unit:chunk-loader reloadFailedStylesheets', () => {
+  afterEach(() => {
+    // Every stylesheet reported as loaded, so no failure is left for the next test.
+    for (const l of document.head.querySelectorAll('link')) {
+      l.dispatchEvent(new Event('load'));
+      l.remove();
+    }
+  });
+
   it('requests each failed stylesheet again in place of its dead link, and waits for it', async () => {
-    const doc = document.implementation.createHTMLDocument('t');
-    const good = link(doc, '/assets/index-a.css', true);
-    const dead = link(doc, '/assets/PanelEditor-b.css', false);
-    let settled = false;
-    const p = reloadFailedStylesheets(doc).then(() => {
-      settled = true;
-    });
-    expect(styles(doc)).toEqual(['/assets/index-a.css', '/assets/PanelEditor-b.css']);
-    expect(doc.head.contains(good)).toBe(true);
-    expect(doc.head.contains(dead)).toBe(false);
-    const fresh = doc.head.querySelector<HTMLLinkElement>('link[href="/assets/PanelEditor-b.css"]');
-    expect(fresh).not.toBeNull();
-    expect(fresh?.getAttribute('crossorigin')).toBe('');
-    await Promise.resolve();
-    expect(settled).toBe(false);
-    fresh?.dispatchEvent(new Event('load'));
+    const good = link('/assets/index-a.css', 'loaded');
+    const dead = link('/assets/PanelEditor-b.css', 'failed');
+    const p = reloadFailedStylesheets();
+    expect(good.isConnected).toBe(true);
+    expect(dead.isConnected).toBe(false);
+    expect(at('/assets/PanelEditor-b.css')).toHaveLength(1);
+    expect(at('/assets/PanelEditor-b.css')[0]?.getAttribute('crossorigin')).toBe('');
+    expect(await stateOf(p)).toBe('pending');
+    report('/assets/PanelEditor-b.css', 'load');
     await p;
-    expect(settled).toBe(true);
   });
 
   it('a stylesheet that fails again rejects, and stays to be requested by the next retry', async () => {
-    const doc = document.implementation.createHTMLDocument('t');
-    link(doc, '/assets/PanelAlertDialogs-c.css', false);
-    const p = reloadFailedStylesheets(doc);
-    const fresh = doc.head.querySelector<HTMLLinkElement>(
-      'link[href="/assets/PanelAlertDialogs-c.css"]',
-    );
-    Object.defineProperty(fresh, 'sheet', { value: null, configurable: true });
-    fresh?.dispatchEvent(new Event('error'));
-    await expect(p).rejects.toThrow('/assets/PanelAlertDialogs-c.css');
-    expect(styles(doc)).toEqual(['/assets/PanelAlertDialogs-c.css']);
+    const href = '/assets/PanelAlertDialogs-c.css';
+    link(href, 'failed');
+    const p = reloadFailedStylesheets();
+    report(href, 'error');
+    await expect(p).rejects.toThrow(href);
+    const again = reloadFailedStylesheets();
+    expect(at(href)).toHaveLength(1);
+    report(href, 'load');
+    await again;
   });
 
   it('nothing failed: resolves at once and touches no link', async () => {
-    const doc = document.implementation.createHTMLDocument('t');
-    const good = link(doc, '/assets/index-a.css', true);
-    await reloadFailedStylesheets(doc);
-    expect(doc.head.contains(good)).toBe(true);
+    const good = link('/assets/index-a.css', 'loaded');
+    await reloadFailedStylesheets();
+    expect(good.isConnected).toBe(true);
+  });
+
+  it('two retries at once share one request, and both settle', async () => {
+    const href = '/assets/PanelEditor-d.css';
+    link(href, 'failed');
+    const panel = reloadFailedStylesheets();
+    const fresh = at(href)[0];
+    const widget = reloadFailedStylesheets();
+    // The second must not replace the link the first waits for: it would never report.
+    expect(fresh?.isConnected).toBe(true);
+    expect(at(href)).toHaveLength(1);
+    report(href, 'load');
+    await Promise.all([panel, widget]);
+    // The same when it fails again: neither is left waiting, and the next retry asks anew.
+    fresh?.dispatchEvent(new Event('error'));
+    const a = reloadFailedStylesheets();
+    const b = reloadFailedStylesheets();
+    report(href, 'error');
+    expect(await stateOf(a)).toBe('rejected');
+    expect(await stateOf(b)).toBe('rejected');
+  });
+
+  it("leaves another chunk's stylesheet alone while it is still loading", async () => {
+    link('/assets/PanelEditor-e.css', 'failed');
+    const other = link('/assets/SeriesMatcher-f.css', 'loading');
+    const p = reloadFailedStylesheets();
+    expect(other.isConnected).toBe(true);
+    report('/assets/PanelEditor-e.css', 'load');
+    // Nor does it wait for that one: its own import does.
+    await p;
   });
 });
 

@@ -6,7 +6,7 @@
  * - the PromQL language at once: a query plans nothing until it knows the query's shape, and the
  *   language is a lazy chunk (`useQueryLanguage`). A board whose cached copy (the page's board
  *   query cache) shows no PromQL panel skips it (#752); a board never seen starts it, beside its
- *   own read. The board's read then starts any other language its panels use (`boardLanguages`);
+ *   own read. Any other language starts as the first panel that uses it mounts;
  * - the chart engine after the first paint (`startChartEngine`): its module, wasm (at low
  *   priority), render worker and pool workers, so the first chart binds to an engine that is up.
  *
