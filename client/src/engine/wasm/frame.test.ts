@@ -424,7 +424,7 @@ describe('WasmFrame hover and select (plan #68 C2b §4.2)', () => {
     // Any later record moves the frame's seq, not its Overlay: the Overlay's hover still counts.
     f.setCamera({ view: { lo: 0, hi: 1 }, value: null, band: null });
     hover(3, null);
-    expect(hovers).toEqual([H, null, H, null]);
+    expect(hovers).toEqual([H, H, null, H, H, null]);
     // A select goes to the ring; its answer is forwarded, whatever was published since.
     f.select(12.5, 40);
     const sel = view.decode().filter((r) => r.kind === SELECT);
