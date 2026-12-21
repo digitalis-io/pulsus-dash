@@ -1,9 +1,9 @@
 /**
  * The hover readout's placement: the card never covers the plot, and sits as close to the cursor as
  * it can. It hugs the plot on one of four sides: above or below (over the panel's header band or
- * axis, horizontally on the cursor), or right or left (vertically on the cursor). The nearest side
- * that fits on screen wins; the side it is already on is kept until another is clearly nearer, so
- * the card does not jump as the cursor crosses the middle. Every position is clamped to the
+ * axis, horizontally on the cursor), the nearer that fits on screen; only when neither does, right or
+ * left (vertically on the cursor). The side it opened on is kept for the whole hover, so it moves with
+ * the cursor along one line and never sweeps across the plot. Every position is clamped to the
  * viewport. The card is a manual popover in the top layer, so no panel or grid clips it.
  */
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -41,17 +41,17 @@ export interface ReadoutInput {
   readonly viewport: { readonly width: number; readonly height: number };
   /** The space between the card and the plot, and the card and the viewport edge. */
   readonly gap: number;
-  /** The side the card is on now, kept unless another side is nearer by more than `SWITCH_PX`. */
+  /** The side the card is on now, kept for as long as it fits. */
   readonly side?: ReadoutSide;
 }
-
-/** How much nearer another side must be before the card moves off its current side. */
-export const SWITCH_PX = 32;
 
 /** `v` clamped to [lo, hi]; `lo` wins when the range is empty. */
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(v, hi));
 }
+
+/** Added to a place beside the plot, so it is taken only when neither above nor below fits. */
+const BESIDE = 1e6;
 
 export function placeReadout(p: ReadoutInput): ReadoutPlacement {
   const { plot, card, viewport, gap } = p;
@@ -73,13 +73,17 @@ export function placeReadout(p: ReadoutInput): ReadoutPlacement {
     const dy = Math.max(c.y - p.cursorY, 0, p.cursorY - (c.y + card.height));
     return Math.hypot(dx, dy);
   };
+  const place = (c: ReadoutPlacement): ReadoutPlacement => ({ x: c.x, y: c.y, side: c.side });
+  const kept = candidates.find((c) => c.fits && c.side === p.side);
+  if (kept !== undefined) return place(kept);
   let best: ReadoutPlacement | null = null;
   let bestD = Infinity;
   for (const c of candidates) {
     if (!c.fits) continue;
-    const d = distance(c) - (c.side === p.side ? SWITCH_PX : 0);
+    const beside = c.side === 'left' || c.side === 'right';
+    const d = distance(c) + (beside ? BESIDE : 0);
     if (d < bestD) {
-      best = { x: c.x, y: c.y, side: c.side };
+      best = place(c);
       bestD = d;
     }
   }
