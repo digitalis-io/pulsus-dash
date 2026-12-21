@@ -2,6 +2,7 @@ package teams
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -194,6 +195,9 @@ func TestTeamsCardColour(t *testing.T) {
 		{"worst wins", "firing", "attention", "Firing · 2 firing", []notify.Alert{alert("firing", "firing", "SEV4"), alert("firing", "firing", "SEV2")}},
 		{"a resolved alert does not count", "firing", "accent", "Firing · 1 firing, 1 resolved",
 			[]notify.Alert{alert("resolved", "firing", "SEV1"), alert("firing", "firing", "SEV4")}},
+		{"severity none is neutral", "firing", "emphasis", "Firing · 1 firing", []notify.Alert{alert("firing", "firing", "none")}},
+		{"any severity over none", "firing", "accent", "Firing · 2 firing", []notify.Alert{alert("firing", "firing", "none"), alert("firing", "firing", "SEV4")}},
+		{"firing without a firing alert", "firing", "attention", "Firing · 1 resolved", []notify.Alert{alert("resolved", "nodata", "SEV4")}},
 		{"error", "firing", "warning", "Error · 2 firing", []notify.Alert{alert("firing", "nodata", "SEV1"), alert("firing", "error", "SEV1")}},
 		{"nodata", "firing", "emphasis", "No data · 1 firing", []notify.Alert{alert("firing", "nodata", "SEV1")}},
 	}
@@ -220,7 +224,7 @@ func TestTeamsLabelsTruncated(t *testing.T) {
 	sch := schema(t)
 	n := rn("firing", "t", "x", alert("firing", "firing", ""))
 	n.GroupLabels = map[string]string{"zone": "z1"}
-	n.CommonLabels = map[string]string{"zone": "z1", "pulsus_state": "firing", "alertstate": "firing", "pulsus_rule_uid": "u",
+	n.CommonLabels = map[string]string{"zone": "z1", "pulsus_state": "firing", "alertstate": "firing", "pulsus_rule_uid": "u", "pulsus_system": "meta", "pulsus_meta": "no_leader",
 		"a00": strings.Repeat("v", 300), strings.Repeat("k", 100): "long key"}
 	for i := 1; i < 20; i++ {
 		n.CommonLabels[fmt.Sprintf("a%02d", i)] = strconv.Itoa(i)
@@ -306,7 +310,8 @@ func numbered(n, size int) *notify.RenderedNotification {
 }
 
 // TestTeamsSizeLimit (#755 acceptance): a card never exceeds 24 000 bytes. A text that does not fit
-// is rendered again over the longest prefix of the alerts that does, and the rest are counted; the
+// is rendered again over the longest prefix of the alerts that does, under the full title, and the
+// rest are counted; the
 // first alert is always carried, its text cut with "…" when it does not fit alone.
 func TestTeamsSizeLimit(t *testing.T) {
 	sch := schema(t)
@@ -317,9 +322,9 @@ func TestTeamsSizeLimit(t *testing.T) {
 	if res.Kept < 10 || res.Kept >= 24 || res.Cut {
 		t.Fatalf("kept %d cut %v, want a prefix that fits, uncut", res.Kept, res.Cut)
 	}
-	if v.header[0] != fmt.Sprintf("Firing (%d)", res.Kept) || !strings.HasPrefix(v.header[1], "Firing · 100 firing") ||
+	if v.header[0] != "Firing (100)" || !strings.HasPrefix(v.header[1], "Firing · 100 firing") ||
 		!has(v.lines, fmt.Sprintf("+ %d more alerts not shown", 100-res.Kept)) {
-		t.Errorf("header %q, kept %d: want the kept count, all 100 in the state line, and the rest counted", v.header, res.Kept)
+		t.Errorf("header %q, kept %d: want all 100 in the title and the state line, and the rest counted", v.header, res.Kept)
 	}
 	if !strings.HasPrefix(v.lines[res.Kept-1], fmt.Sprintf("alert %d ", res.Kept-1)) || strings.HasPrefix(v.lines[res.Kept], "alert ") {
 		t.Errorf("the text does not hold exactly the %d kept alerts", res.Kept)
@@ -368,6 +373,43 @@ func TestTeamsRerenderErrors(t *testing.T) {
 	}
 	if _, err := New(Options{}).Render(rn("firing", "t", "x", alert("firing", "", "")), renderCtx(), failPolicy{}); !errors.Is(err, redact.ErrPolicy) {
 		t.Errorf("policy error: %v, want redact.ErrPolicy", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	dc := renderCtx()
+	dc.Ctx = ctx
+	if _, err := New(Options{}).Render(rn("firing", "t", "x", alert("firing", "", "")), dc, redact.Default()); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled context: %v", err)
+	}
+}
+
+// TestTeamsProtectedLabels (T16-019, #755 code review r1 #1): a value whose label key the
+// organisation protects is nowhere in the body: not in the labels, not in a button, and a protected
+// severity gives no hint through the colour.
+func TestTeamsProtectedLabels(t *testing.T) {
+	d := redact.DefaultDoc()
+	d.ProtectedKeys = []string{"alertname", "severity"}
+	p, err := redact.Compile(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := alert("firing", "firing", "SEV4")
+	a.Labels["alertname"] = "AcmeCorpOutage"
+	n := rn("firing", "t", "x", a)
+	n.GroupLabels = map[string]string{"alertname": "AcmeCorpOutage"}
+	n.CommonLabels = map[string]string{"alertname": "AcmeCorpOutage", "severity": "SEV4"}
+	res, err := New(Options{}).Render(n, renderCtx(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid(t, schema(t), res.Body)
+	for _, s := range []string{"AcmeCorp", "SEV4"} {
+		if bytes.Contains(res.Body, []byte(s)) {
+			t.Errorf("the body contains the protected %q: %s", s, res.Body)
+		}
+	}
+	if v := read(t, res.Body); len(v.buttons) != 2 || v.style != "attention" {
+		t.Errorf("buttons %q, style %q; want both buttons under masked names and the style of an unknown severity", v.buttons, v.style)
 	}
 }
 

@@ -34,7 +34,7 @@ func TestTeamsSettings(t *testing.T) {
 	}
 	long := "https://flows.example.test/" + strings.Repeat("x", 2049-len("https://flows.example.test/"))
 	for _, s := range []string{`{}`, `{"url":{"value":"http://flows.example.test/SENTINEL"}}`, `{"url":{"value":"ftp://flows.example.test/SENTINEL"}}`,
-		`{"url":{"value":"/SENTINEL"}}`, `{"url":{"value":"https://u:SENTINEL@flows.example.test/x"}}`, `{"url":{"value":"` + long + `"}}`} {
+		`{"url":{"value":"/SENTINEL"}}`, `{"url":{"value":"https://flows.example.test/x?sig=SENTINEL "}}`, `{"url":{"value":"https://u:SENTINEL@flows.example.test/x"}}`, `{"url":{"value":"` + long + `"}}`} {
 		f := fields(t, n, s)
 		if len(f) != 1 || f[0] != (notify.FieldError{Pointer: "/url", MessageKey: "contact.url.invalid"}) {
 			t.Errorf("%.80s: %+v, want /url contact.url.invalid", s, f)
