@@ -13,6 +13,7 @@ import { fkey } from '../../test/categoryFixtures';
 import { harness, type Harness } from '../../test/engineHarness';
 import { capMarks, categoryCoverage } from '../../vis/reduce';
 import { EMPTY_COVERAGE } from '../../data/frames';
+import { lighten } from './barFill';
 import { Canvas2DEngine } from './Canvas2DEngine';
 import { splitValue } from './gauge';
 import { arcStroke } from './gaugeTiles';

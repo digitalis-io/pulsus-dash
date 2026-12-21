@@ -45,12 +45,13 @@ import {
 } from '../../vis/transforms/stateRuns';
 import { summaryFacts } from '../../vis/transforms/summaryFacts';
 import { matchMapping } from '../../vis/valueMappings';
+import { darken, lighten } from './barFill';
 import type { Ctx2D } from './ctx';
 import type { LayerInput, LayerModel } from './draw';
 import { drawAxes } from './draw';
 import { drawEventLabels, drawEventLines, eventBandOf, layoutEventLabels } from './eventMark';
 import { BAR_FONT, BOTTOM } from './layout';
-import type { ThemeColours } from './palette';
+import { withAlpha, type ThemeColours } from './palette';
 import type { PatternTiles } from './patternTiles';
 import { GLYPH_PAD, GLYPH_PX, glyphPlan, glyphState, runFits } from './stateGlyphs';
 import { drawSelectionBand, matchedKeys } from './selection';
@@ -68,8 +69,17 @@ const LABEL_MAX = 168;
 const LABEL_SHARE = 0.3;
 /** The label column is dropped below this frame width. */
 const LABEL_MIN_FRAME = 200;
-/** Healthy runs are drawn at this alpha, so alerts stand out (not under forced colours). */
-const QUIET = 0.62;
+/**
+ * Healthy runs are drawn at this alpha and without a glow, so alerts stand out (not under forced
+ * colours).
+ */
+const QUIET = 0.86;
+/** A run's corners, and the narrowest run that has them (CSS px). */
+const RUN_RADIUS = 4;
+const ROUND_MIN = 10;
+/** The glow of a run that is a problem, in its own colour. */
+const GLOW_ALPHA = 0.55;
+const GLOW_BLUR = 10;
 /** Ticks: 1 device px wide, this tall (T21-003). */
 const TICK_H = 4;
 const GLYPH_FONT = (px: number): string =>
@@ -175,6 +185,39 @@ function inkOn(fill: string, a: string, b: string): string {
   return ratio(a) >= ratio(b) ? a : b;
 }
 
+/**
+ * A run's body: a lit bar, its colour lifted along the top, deep along the bottom, with one bright
+ * line under the top edge. A problem's glows (VL-004: deviation glows, health does not).
+ */
+function litRun(
+  i: LayerInput,
+  colour: string,
+  problem: boolean,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+): void {
+  const { ctx } = i;
+  const r = w >= ROUND_MIN ? RUN_RADIUS : 0;
+  const g = ctx.createLinearGradient(0, y, 0, y + h);
+  g.addColorStop(0, lighten(colour, 0.22));
+  g.addColorStop(0.42, colour);
+  g.addColorStop(1, darken(colour, 0.42));
+  ctx.save();
+  if (problem) {
+    ctx.shadowColor = withAlpha(colour, GLOW_ALPHA);
+    ctx.shadowBlur = GLOW_BLUR;
+  }
+  ctx.fillStyle = g;
+  roundRect(ctx, x, y, w, h, r);
+  ctx.fill();
+  ctx.restore();
+  if (w <= 2 * r + 1) return;
+  ctx.fillStyle = withAlpha(lighten(colour, 0.65), 0.55);
+  ctx.fillRect(x + r, y + 1, w - 2 * r, 1);
+}
+
 interface RowDraw {
   readonly i: LayerInput;
   readonly spec: StateTimelineSpec;
@@ -193,8 +236,14 @@ function drawRun(d: RowDraw, row: StateRowModel, r: Run, last: boolean): void {
   if (!(w > 0)) return;
   const quiet = !i.plain && r.state === 'ok';
   ctx.globalAlpha = quiet ? QUIET : r.noData ? 0.45 : 1;
-  ctx.fillStyle = fillOf(c, r.colour);
-  ctx.fillRect(x0, row.barY, w, row.barH);
+  const fill = fillOf(c, r.colour);
+  if (i.plain === true || r.noData || !/^#[0-9a-f]{6}/i.test(fill)) {
+    ctx.fillStyle = fill;
+    ctx.fillRect(x0, row.barY, w, row.barH);
+  } else {
+    const problem = r.state === 'watch' || r.state === 'degraded' || r.state === 'failing';
+    litRun(i, fill, problem, x0, row.barY, w, row.barH);
+  }
   ctx.globalAlpha = 1;
   const tile =
     r.pattern === 'solid' ? null : d.tiles?.get(ctx, r.pattern, c.patternInk, i.dpr ?? 1);

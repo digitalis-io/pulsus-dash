@@ -24,6 +24,7 @@ import type { State } from '../../data/frames';
 import { stateOf, type Thresholds } from '../../vis/thresholds';
 import type { BargaugeSpec, CategoryRow, Coverage, FrameSummary, PlotRect } from '../api';
 import type { BarHit, BarPick, BarScroll } from './barchart';
+import { darken, lighten } from './barFill';
 import type { Ctx2D } from './ctx';
 import type { LayerInput, LayerModel } from './draw';
 import {
@@ -250,6 +251,17 @@ function drawFill(
   }
   roundRect(ctx, box.x, box.y, box.w, box.h, TRACK_RADIUS);
   ctx.fill();
+  if (i.plain !== true) {
+    // Lit across its thickness, as every bar: bright along one side, deep along the other.
+    const lit = horizontal
+      ? ctx.createLinearGradient(0, box.y, 0, box.y + box.h)
+      : ctx.createLinearGradient(box.x, 0, box.x + box.w, 0);
+    lit.addColorStop(0, withAlpha(lighten(solid, 0.6), 0.42));
+    lit.addColorStop(0.45, withAlpha(solid, 0));
+    lit.addColorStop(1, withAlpha(darken(solid, 0.75), 0.5));
+    ctx.fillStyle = lit;
+    ctx.fill();
+  }
   return box;
 }
 

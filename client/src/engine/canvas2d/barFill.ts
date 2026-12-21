@@ -18,9 +18,9 @@ const HIGHLIGHT_MIX = 0.35;
 const HIGHLIGHT_ALPHA = 0.6;
 /** The sheen across the bar: its lit side mixes toward white, its far edge toward black. */
 const SHEEN_LIGHT_MIX = 0.55;
-const SHEEN_LIGHT_ALPHA = 0.16;
+const SHEEN_LIGHT_ALPHA = 0.34;
 const SHEEN_SHADE_MIX = 0.45;
-const SHEEN_SHADE_ALPHA = 0.2;
+const SHEEN_SHADE_ALPHA = 0.42;
 /** Bars narrower than this (CSS px across) get no sheen: it would only muddy the colour. */
 export const SHEEN_MIN_ACROSS = 6;
 
