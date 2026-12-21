@@ -226,3 +226,133 @@ describe('unit:board-lazy-dialogs failed import', () => {
     });
   });
 });
+
+/**
+ * #752 review r2: each on-demand dialog and an opener of it. The shell's focus goes into the real
+ * dialog when the chunk arrives, and after Cancel it returns to the opener: the panel's menu button
+ * (the panel menu's item has closed with the menu), as the editors' own close does.
+ */
+interface Opener {
+  readonly what: string;
+  readonly loader:
+    typeof panelEditorLoader | typeof widgetEditorLoader | typeof panelAlertDialogLoader;
+  readonly real: () => Promise<unknown>;
+  readonly panels: readonly PanelSpec[];
+  readonly titles: readonly string[];
+  readonly open: (t: ReturnType<typeof openBoard>) => Promise<void>;
+  readonly shell: string;
+  readonly dialog: string;
+  /** Where focus goes after Cancel. */
+  readonly returnTo: string;
+}
+
+const THRESHOLDS: PanelSpec = {
+  ...panel('p-3', 'CPU', 'avg(cpu)', 'line'),
+  vis: {
+    kind: 'line',
+    thresholds: { direction: 'above', steps: [{ value: 95, state: 'failing', label: '' }] },
+  },
+};
+
+const menuItem =
+  (title: string, item: string | RegExp) =>
+  async (t: ReturnType<typeof openBoard>): Promise<void> => {
+    await openMenu(t, title);
+    await t.user.click(screen.getByRole('menuitem', { name: item }));
+  };
+
+const OPENERS: readonly Opener[] = [
+  {
+    what: 'panel editor (panel menu)',
+    loader: panelEditorLoader,
+    real: async () => (await import('./PanelEditor')).PanelEditor,
+    panels: [panel('p-1', 'Latency', 'up', 'line')],
+    titles: ['Latency'],
+    open: menuItem('Latency', 'Edit panel'),
+    shell: 'Edit panel',
+    dialog: 'Edit panel',
+    returnTo: 'Panel menu: Latency',
+  },
+  {
+    what: 'widget editor (panel menu)',
+    loader: widgetEditorLoader,
+    real: async () => (await import('./WidgetEditor')).WidgetEditor,
+    panels: [panel('p-1', 'Latency', 'up', 'line'), TEXT],
+    titles: ['Latency', 'Notes'],
+    open: menuItem('Notes', 'Edit panel'),
+    shell: 'Edit text panel',
+    dialog: 'Edit text panel',
+    returnTo: 'Panel menu: Notes',
+  },
+  {
+    what: 'alert window (Add alert…)',
+    loader: panelAlertDialogLoader,
+    real: async () => (await import('./PanelAlertDialogs')).PanelAlertDialog,
+    panels: [panel('p-1', 'Latency', 'up', 'line')],
+    titles: ['Latency'],
+    open: menuItem('Latency', /^Add alert…/),
+    shell: 'Alert editing',
+    dialog: 'New alert · Latency',
+    returnTo: 'Panel menu: Latency',
+  },
+  {
+    what: 'promote dialog (Promote thresholds to alerts…)',
+    loader: panelAlertDialogLoader,
+    real: async () => (await import('./PanelAlertDialogs')).PanelAlertDialog,
+    panels: [panel('p-1', 'Latency', 'up', 'line'), THRESHOLDS],
+    titles: ['Latency', 'CPU'],
+    open: menuItem('CPU', /^Promote thresholds to alerts…/),
+    shell: 'Alert editing',
+    dialog: 'Promote thresholds to alerts',
+    returnTo: 'Panel menu: CPU',
+  },
+];
+
+/** The focused element as a comparable label: its accessible name, else its tag. */
+function focused(): string {
+  const el = document.activeElement;
+  if (el === null || el === document.body) return 'body';
+  return el.getAttribute('aria-label') ?? el.textContent;
+}
+
+describe('unit:board-lazy-dialogs focus (#752 review r2)', () => {
+  for (const o of OPENERS) {
+    it(`${o.what}: focus goes into the real dialog as its chunk arrives`, async () => {
+      const h = held(o.real);
+      o.loader.reset(h.importer as never);
+      const t = openBoard(o.panels);
+      await ready(...o.titles);
+      await o.open(t);
+      await expectPending(o.shell);
+      act(() => {
+        h.release();
+      });
+      await waitFor(() => {
+        const d = screen.getByRole('dialog', { name: o.dialog });
+        expect(d).not.toHaveAttribute('aria-busy', 'true');
+        expect(d.contains(document.activeElement)).toBe(true);
+      });
+      await flush();
+      const d = screen.getByRole('dialog', { name: o.dialog });
+      expect(d.contains(document.activeElement)).toBe(true);
+    });
+
+    it(`${o.what}: after Cancel, focus returns to the opener`, async () => {
+      const h = held(o.real);
+      o.loader.reset(h.importer as never);
+      const t = openBoard(o.panels);
+      await ready(...o.titles);
+      await o.open(t);
+      const s = await expectPending(o.shell);
+      await t.user.click(within(s).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog', { name: o.shell })).toBeNull();
+      });
+      await waitFor(() => {
+        expect(focused()).toBe(o.returnTo);
+      });
+      await flush();
+      expect(focused()).toBe(o.returnTo);
+    });
+  }
+});

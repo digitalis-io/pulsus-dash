@@ -420,3 +420,47 @@ test.describe('e2e:lazy-load promql board', () => {
     }
   });
 });
+
+test.describe('e2e:lazy-load retry', () => {
+  test.skip(PREVIEW, NEEDS_BFF);
+  test.use({ baseURL: HTTP_BFF });
+
+  // #752 review r2: a chunk import that failed (the editor's chunk itself, or a chunk it imports
+  // statically) recovers with Retry once the network is back, on the production build. The HTML
+  // spec lets an engine keep a failed module for its URL: this is the proof for Chromium; Firefox
+  // and WebKit follow in #462.
+  const CASES = [
+    ['the editor chunk', /\/assets\/PanelEditor-[^/]+\.js$/],
+    ['a static dependency of it', /\/assets\/PanelQueryField-[^/]+\.js$/],
+  ] as const;
+  for (const [what, chunk] of CASES) {
+    test(`Retry recovers a failed import of ${what}`, async ({ page, request }, info) => {
+      let aborted = 0;
+      await page.route(chunk, async (r) => {
+        aborted += 1;
+        await r.abort('failed');
+      });
+      let uid: string | null = null;
+      try {
+        uid = await createBoard(request, `LR ${info.project.name} ${crypto.randomUUID()}`, [
+          { id: 'p-1', title: 'Rate', text: 'up', grid: [0, 0, 6, 8], vis: { kind: 'line' } },
+        ]);
+        await page.goto(`/t/demo/board/${uid}`);
+        await expect(page.getByRole('heading', { level: 3, name: 'Rate' })).toBeVisible();
+        expect(aborted, 'the board loads neither chunk').toBe(0);
+        await page.getByRole('button', { name: 'Panel menu: Rate' }).click();
+        await page.getByRole('menuitem', { name: 'Edit panel' }).click();
+        const dialog = page.getByRole('dialog', { name: 'Edit panel' });
+        await expect(dialog.getByRole('alert')).toContainText("The editor couldn't be loaded");
+        expect(aborted).toBeGreaterThan(0);
+        await page.unroute(chunk);
+        await dialog.getByRole('button', { name: 'Retry' }).click();
+        await expect(
+          page.getByRole('dialog', { name: 'Edit panel' }).getByRole('textbox', { name: 'Title' }),
+        ).toBeVisible();
+      } finally {
+        await deleteBoard(request, uid);
+      }
+    });
+  }
+});
