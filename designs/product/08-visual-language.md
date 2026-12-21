@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.11-rc · 2026-12-03 |
+| **Version** | 1.12-rc · 2026-12-21 |
 | **Requirement area** | `VL` |
 | **Source draft** | plans/08-visual-language.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [05](05-visualisation-catalogue.md), [09](09-performance-contract.md), [T02](../technical/T02-vis-engine.md), [T08](../technical/T08-dom-component-kit.md) |
@@ -62,7 +62,7 @@ character: one light, fog, hairline grid, no decoration ([05](05-visualisation-c
 | `ok-text` / `watch-text` | `#2FB59A` / `#D9C84A` (state text) | `degraded-text` / `failing-text` | `#E8923A` / `#EA4F83` (state text) |
 | `unknown-text` | `#828998` (state text) | | |
 | `chart-grid` | `#FFFFFF0F` (a line chart's value guides) | `chart-axis` | `#FFFFFF24` (the plot's bottom baseline) |
-| `series-1`…`series-8` | `#7AA2D6` `#C9A36B` `#8FBF8F` `#B48FC9` `#6FB8B8` `#C98F8F` `#A8A8D9` `#BFB07A` | | |
+| `series-1`…`series-8` | `#00B0FF` `#E9AB00` `#35BE67` `#ED8EE8` `#00CAC9` `#FF8364` `#B695FE` `#ACAB3D` | | |
 
 #### VL-001 — Dark-first themes, both designed
 **MUST** · M-UI1 · NOC, SRE, Platform, Engineer, Business, Support, IC, Admin
@@ -78,7 +78,7 @@ no light value is the arithmetic inverse of its dark value.
 #### VL-002 — Neutral series palette with stable identity colours
 **MUST** · M-UI1 · Platform, Engineer, SRE
 
-Ordinary series MUST use the eight-hue desaturated `series-1`…`series-8` palette, validated for
+Ordinary series MUST use the eight-hue vivid `series-1`…`series-8` palette, validated for
 colour-vision-deficiency (CVD) distinguishability and equal perceived lightness. A series' colour
 MUST be chosen by a stable hash of its identity, except that a series carrying a log-level label
 (`level`, then `detected_level`) whose value is in Table 8-1a takes that row's colour, so the levels
@@ -618,3 +618,4 @@ alike; the light theme renders the 3D world with its own `ground`, `fog` and `en
 | 1.9-rc | 2026-11-28 | #284, resolution 13: §3.1 adds the state text tokens; VL-009 state text at 4.5:1 on `surface-1` and `surface-2` through `<state>-text` |
 | 1.10-rc | 2026-11-30 | VL-016: the Motion preference (Follow system, Full, Reduced) decides reduced motion over `prefers-reduced-motion`; acceptance adds the refresh glide under Full and Reduced |
 | 1.11-rc | 2026-12-03 | VL-004: a non-OK gauge's value arc carries a halo (and a faint wash inside the arc) in its state colour, stronger with severity, a health encoding with its glyph (T22-032) |
+| 1.12-rc | 2026-12-21 | VL-002, owner request 2026-12-21: the series palette is vivid instead of desaturated, in both themes; the hues keep their order and the log-level mapping, stay within ±3 L* and are better separated than before; the `level-*` tokens follow |
