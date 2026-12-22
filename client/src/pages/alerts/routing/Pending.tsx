@@ -6,7 +6,6 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState, type JSX } from '
 import {
   isApiError,
   PolicyConflictError,
-  type ContactPointSummary,
   type NotificationPolicy,
   type PolicyRoute,
   type PolicyTree,
@@ -14,10 +13,10 @@ import {
 } from '../../../api/types';
 import type { ContactError } from '../../../alerts/contacts/errors';
 import { tc } from '../../../alerts/contacts/t';
-import { landed, nodeAt, sameTree, type Change } from '../../../alerts/routing/change';
+import { nodeAt, type Change } from '../../../alerts/routing/change';
 import { mapErrors } from '../../../alerts/routing/errors';
-import { aboveOf } from '../../../alerts/routing/form';
-import { numberOf, routeText } from '../../../alerts/routing/text';
+import { aboveOf, effectiveIn } from '../../../alerts/routing/form';
+import { numberOf, routeText, type Known } from '../../../alerts/routing/text';
 import { tr } from '../../../alerts/routing/t';
 import { useAnswer } from '../../../alerts/routing/useAnswer';
 import { useApi } from '../../../app/providers';
@@ -39,8 +38,12 @@ export function Pending(p: {
   /** The policy with the change, and the changed route's place in it. */
   readonly tree: PolicyTree;
   readonly at: readonly number[];
-  readonly points: readonly ContactPointSummary[];
+  readonly known: Known;
   readonly labels: RoutingDestinations['labels'];
+  /** A save without an answer: the page looks for it in a newer version. */
+  readonly onLost: (sent: Change) => void;
+  /** A save is on its way: the page leaves a newer version alone until it is answered. */
+  readonly onFlying: (on: boolean) => void;
   readonly onChange: (c: Change) => void;
   readonly renew: (from?: NotificationPolicy) => Promise<void>;
   /** The policy stored, whether that changed it, and what the preview said of it. */
@@ -60,9 +63,8 @@ export function Pending(p: {
   /** The fields the user has left: a preview's refusal shows on them. */
   const [left, setLeft] = useState<readonly string[]>([]);
   const [message, setMessage] = useState('');
-  /** `asked`: Save waits for the preview. */
-  const [saving, setSaving] = useState<'asked' | 'sent' | null>(null);
-  const lost = useRef(false);
+  /** A version: Save was pressed on it and waits for the preview. `sent`: the save is on its way. */
+  const [saving, setSaving] = useState<number | 'sent' | null>(null);
 
   const preview = useAnswer(
     JSON.stringify(tree),
@@ -83,23 +85,20 @@ export function Pending(p: {
   const send = async (): Promise<void> => {
     setSaving('sent');
     setMessage('');
-    const settle = async (now: NotificationPolicy): Promise<void> => {
-      const mine = lost.current && landed(policy.policy, now.policy, c);
-      if (mine || sameTree(now.policy, tree)) p.onSaved(now, true, null);
-      else await p.renew(now);
-    };
+    p.onFlying(true);
     try {
       const r = await api.savePolicy(policy.etag, tree);
-      // After a failed check the last answer is about an earlier form.
-      p.onSaved(r.policy, r.changed, error === null ? data : null);
+      p.onFlying(false);
+      p.onSaved(r.policy, r.changed, data);
       return;
     } catch (e) {
-      if (e instanceof PolicyConflictError) await settle(e.current);
+      p.onFlying(false);
+      if (e instanceof PolicyConflictError) await p.renew(e.current);
       else if (isApiError(e, 'network')) {
-        lost.current = true;
+        p.onLost(c);
         const now = await api.getPolicy().catch(() => null);
         if (now === null || now.version === policy.version) setMessage(tr('lost'));
-        else await settle(now);
+        else await p.renew(now);
       } else if (isApiError(e, 'invalid') && e.fields.length > 0) {
         setRefused(mapErrors(e.fields, at));
       } else setMessage(tc('contacts.editor.failed', { message: (e as Error).message }));
@@ -108,7 +107,9 @@ export function Pending(p: {
   };
   const sendNow = useEffectEvent(send);
   // The preview is there: refused, it corrects the form; failed, the button says what it now does.
-  const asked = saving === 'asked' && !preview.busy;
+  // On another version, which the user has not seen, Save is for them to press again.
+  if (typeof saving === 'number' && saving !== policy.version) setSaving(null);
+  const asked = saving === policy.version && !preview.busy;
   if (asked && error !== null) {
     setSaving(null);
     if (invalid) setRefused(early);
@@ -118,7 +119,9 @@ export function Pending(p: {
     if (ready) void Promise.resolve().then(() => sendNow());
   }, [ready]);
 
-  const here = data?.routes.find((r) => r.at.join() === at.join());
+  // Only from an answer about the form as it is.
+  const here = preview.busy ? undefined : data?.routes.find((r) => r.at.join() === at.join());
+  const above = aboveOf(tree, at);
   return (
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape, and leaving a field, from the controls inside
     <div
@@ -155,8 +158,8 @@ export function Pending(p: {
           <RouteForm
             form={form}
             root={root}
-            above={aboveOf(tree, at)}
-            points={p.points}
+            above={above}
+            known={p.known}
             labels={p.labels}
             errors={[...refused, ...early.filter((e) => left.includes(e.field ?? ''))]}
             onChange={(f, field) => {
@@ -167,7 +170,13 @@ export function Pending(p: {
               p.onChange({ ...c, form: { ...form, ...f } });
             }}
           />
-          {here !== undefined && <Nobody why={here.nobody} name={here.contactPoint?.name} />}
+          {here !== undefined && (
+            <Nobody
+              why={here.nobody}
+              name={here.contactPoint?.name}
+              owner={effectiveIn(above, nodeAt(tree, at) ?? {}).ownerOfOrigin}
+            />
+          )}
         </div>
       )}
       {c.kind === 'delete' && (
@@ -188,7 +197,7 @@ export function Pending(p: {
           isDisabled={saving !== null}
           onPress={() => {
             if (failed) void send();
-            else setSaving('asked');
+            else setSaving(policy.version);
           }}
         >
           {tr(failed ? 'save.anyway' : `save.${c.kind}`)}

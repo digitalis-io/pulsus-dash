@@ -9,6 +9,7 @@ import { Link } from 'react-router';
 import type { Destination, RoutingDestinationsRequest } from '../../api/types';
 import { ta } from '../../alerts/t';
 import { useApi } from '../../app/providers';
+import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { useShellRoute } from '../../shell/useShellRoute';
 import { contextSearchString } from '../../state/contextSearch';
@@ -20,7 +21,14 @@ export type DestinationRule = NonNullable<RoutingDestinationsRequest['rule']>;
 
 const warn = StateEncoding.degraded;
 
-export function RuleDestination({ rule }: { readonly rule: DestinationRule }): JSX.Element {
+export function RuleDestination({
+  rule,
+  newTab,
+}: {
+  readonly rule: DestinationRule;
+  /** Its links open a new tab: what is being edited here stays. */
+  readonly newTab: boolean;
+}): JSX.Element {
   const api = useApi();
   const { tenant } = useShellRoute();
   const { search } = useTimeContext();
@@ -54,16 +62,26 @@ export function RuleDestination({ rule }: { readonly rule: DestinationRule }): J
   );
   const found = answer.data?.rules[0];
   if (answer.isError || (answer.data !== undefined && found === undefined)) {
-    return line('warn', 'failed', ta('alerts.notify.failed'));
+    return line(
+      'warn',
+      'failed',
+      <>
+        {ta('alerts.notify.failed')}{' '}
+        <Button variant="ghost" onPress={() => void answer.refetch()}>
+          {ta('alerts.pending.retry')}
+        </Button>
+      </>,
+    );
   }
   if (found === undefined) return line('muted', 'loading', ta('alerts.notify.loading'));
 
   const link = (path: string, text: string, params: [string, string][] = []): JSX.Element => (
     <Link
       className={cx(styles['notifyLink'])}
+      {...(newTab ? { target: '_blank' } : {})}
       to={{ pathname: `/t/${tenant}/alerts/${path}`, search: contextSearchString(search, params) }}
     >
-      {text}
+      {newTab ? `${text} ↗` : text}
     </Link>
   );
   /** The route that leads there, focused on the Routing page with this rule in Try it. */
@@ -81,7 +99,8 @@ export function RuleDestination({ rule }: { readonly rule: DestinationRule }): J
       ],
     );
   // One line per contact point: the first route to it, or the one all alerts take.
-  const place = (d: Destination): string => d.contactPoint?.uid ?? `${d.nobody ?? ''} `;
+  const place = (d: Destination): string =>
+    `${d.contactPoint?.uid ?? `${d.nobody ?? ''} `}${d.ownerOfOrigin ? ' owner' : ''}`;
   const sorted = [...found.now].sort((a, b) => Number(b.certain) - Number(a.certain));
   const ways = sorted.filter((d, i) => sorted.findIndex((x) => place(x) === place(d)) === i);
   /** Someone gets every alert: a dead end beside it loses none. */
@@ -89,7 +108,11 @@ export function RuleDestination({ rule }: { readonly rule: DestinationRule }): J
   const set = found.depends.filter((l) => l !== 'pulsus_rule_uid');
   const { version, routedVersion } = answer.data ?? { version: 0, routedVersion: 0 };
   return (
-    <div className={cx(styles['notifyLines'])} aria-live="polite" aria-busy={answer.isFetching}>
+    <div
+      className={cx(styles['notifyLines'])}
+      aria-live="polite"
+      aria-busy={answer.isFetching || now !== asked}
+    >
       {found.depends.length > 0 &&
         line(
           'muted',
@@ -121,7 +144,12 @@ export function RuleDestination({ rule }: { readonly rule: DestinationRule }): J
             {ta(`alerts.notify.${what}`, { why: ta(`alerts.notify.${why}`, { name }) })}{' '}
             {why === 'missing'
               ? link('routing', fix, [['route', d.at.length === 0 ? '' : d.routeId]])
-              : link(why === 'no_default' ? 'contact-points' : `contact-points/${place(d)}`, fix)}
+              : link(
+                  why === 'no_default'
+                    ? 'contact-points'
+                    : `contact-points/${d.contactPoint?.uid ?? ''}`,
+                  fix,
+                )}
           </>,
         );
       })}

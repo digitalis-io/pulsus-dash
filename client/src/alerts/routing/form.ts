@@ -74,7 +74,8 @@ export function membersOf(f: RouteForm, root: boolean): Record<string, unknown> 
       ? {}
       : { name: f.name === '' ? undefined : f.name, matchers: f.matchers, continue: f.continue }),
     receiver: f.receiver ?? undefined,
-    groupBy: f.group === 'labels' ? labels : GROUP_BY[f.group],
+    // Without a label the server refuses it: an empty list would mean one message per contact point.
+    groupBy: f.group === 'labels' ? (labels.length === 0 ? [''] : labels) : GROUP_BY[f.group],
     ...Object.fromEntries(TIMINGS.map((k) => [k, orAbsent(f[k])])),
   };
 }

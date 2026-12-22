@@ -7,9 +7,17 @@ import { useCallback, useEffect, useRef, useState, type JSX, type ReactNode } fr
 import { Link } from 'react-router';
 import type { NotificationPolicy, RoutingDestinations } from '../../../api/types';
 import { tc } from '../../../alerts/contacts/t';
-import { applyChange, changeOn, nodeAt, type Change } from '../../../alerts/routing/change';
+import {
+  applyChange,
+  changeOn,
+  landed,
+  nodeAt,
+  sameTree,
+  since,
+  type Change,
+} from '../../../alerts/routing/change';
 import { aboveOf, effectiveIn, formOf, newForm } from '../../../alerts/routing/form';
-import { matchersText, onePer, pointOf, whoOf } from '../../../alerts/routing/text';
+import { matchersText, onePer, pointOf, whoOf, type Known } from '../../../alerts/routing/text';
 import { tr } from '../../../alerts/routing/t';
 import { useApi } from '../../../app/providers';
 import { t } from '../../../i18n/t';
@@ -52,8 +60,7 @@ export function RoutingPage(): JSX.Element {
   const { search, rest } = useTimeContext();
   const param = (k: string): string | undefined => rest.find(([x]) => x === k)?.[1];
   const list = useContactPoints();
-  const points = list.data?.items ?? [];
-  const point = (uid: string | null) => pointOf(points, uid);
+  const { refetch } = list;
   const root = useRef<HTMLDivElement>(null);
 
   const [shown, setShown] = useState<Shown | null>(null);
@@ -74,6 +81,10 @@ export function RoutingPage(): JSX.Element {
   useEffect(() => {
     now.current = { shown, change };
   });
+  /** The saves of the open change whose answers were lost: any may be in a later version. */
+  const lost = useRef<readonly Change[]>([]);
+  /** A save is on its way: a newer version may be its own. */
+  const flying = useRef(false);
   const turn = useRef(0);
   /**
    * Shows the policy stored, `from` or read, together with the answer about it: another version's
@@ -101,13 +112,35 @@ export function RoutingPage(): JSX.Element {
         }
         if (!live()) return;
         ok = dest !== null;
-        const c = now.current.change;
-        if (c !== null && shownFor(policy) === null) {
-          const r = applyChange(policy.policy, c);
-          if (r.ok) setNotice(tr('rebased', { name: whoOf(policy), n: policy.version }));
-          else setConflict({ ...r, current: policy });
+        const { shown: was, change: c } = now.current;
+        const newer = shownFor(policy) === null;
+        // It may be the save on its way: that answer shows it.
+        const later = newer && flying.current;
+        ok ||= later;
+        if (!later) setShown({ policy, dest });
+        // Whoever saved it may have changed the contact points for it.
+        if (newer && was !== null) void refetch();
+        if (c !== null && was !== null && newer && !later) {
+          const { policy: stored, version: n } = policy;
+          const mine = applyChange(was.policy.policy, c);
+          const sent = lost.current.find((x) => landed(was.policy.policy, stored, x));
+          const rest = sent && since(was.policy.policy, stored, sent, c);
+          lost.current = [];
+          if (rest) {
+            setChange(rest);
+            setNotice(tr('resumed', { n }));
+          } else if (sent !== undefined || (mine.ok && sameTree(mine.tree, stored))) {
+            setChange(null);
+            setNotice(sent ? tc('contacts.editor.saved', { n }) : tr('unchanged'));
+            if (mine.ok && document.activeElement?.closest('[data-panel]')) {
+              setFocus({ route: nodeAt(stored, mine.at)?.id ?? '' });
+            }
+          } else {
+            const r = applyChange(stored, c);
+            if (r.ok) setNotice(tr('rebased', { name: whoOf(policy), n }));
+            else setConflict({ ...r, current: policy });
+          }
         }
-        setShown({ policy, dest });
       } catch {
         // The policy could not be read: what is shown stays, and says so.
       }
@@ -116,7 +149,7 @@ export function RoutingPage(): JSX.Element {
       setUpdating(false);
       setReads((n) => n + 1);
     },
-    [api],
+    [api, refetch],
   );
   useEffect(() => {
     void Promise.resolve().then(() => renew());
@@ -190,6 +223,8 @@ export function RoutingPage(): JSX.Element {
   const key = change && (change.kind === 'add' ? NEW : (change.route ?? ''));
 
   const start = (c: Change | null, route: string | null): void => {
+    lost.current = [];
+    setConflict(null);
     setNotice('');
     setChange(c);
     setFocus({ route });
@@ -217,6 +252,12 @@ export function RoutingPage(): JSX.Element {
   };
 
   const dest = shown?.dest ?? null;
+  const known: Known = {
+    items: list.data?.items ?? [],
+    complete: list.data?.truncated === false,
+    routes: dest?.routes ?? [],
+  };
+  const point = (uid: string | null) => pointOf(known, uid);
   const effective = effectiveIn(aboveOf(tree, []), tree);
   const to = point(effective.receiver);
   const routes = tree.routes ?? [];
@@ -227,8 +268,14 @@ export function RoutingPage(): JSX.Element {
       policy={policy}
       tree={draft.tree}
       at={draft.at}
-      points={points}
+      known={known}
       labels={dest?.labels ?? []}
+      onLost={(sent) => {
+        lost.current = [...lost.current, sent];
+      }}
+      onFlying={(on) => {
+        flying.current = on;
+      }}
       onChange={setChange}
       renew={renew}
       onSaved={(p, changed, preview) => {
@@ -275,6 +322,13 @@ export function RoutingPage(): JSX.Element {
       </div>
       {notice !== '' && <Notice>{notice}</Notice>}
       {late && <Notice>{tr('late', { old: policy.routedVersion, n: version })}</Notice>}
+      {list.isError && (
+        <Notice>
+          {tc('contacts.list.failed')}
+          <Button onPress={() => void list.refetch()}>{tc('contacts.list.retry')}</Button>
+        </Notice>
+      )}
+      {list.data?.truncated === true && <Notice>{tr('cut')}</Notice>}
       {failed && (
         <Notice>
           {tr('unchecked')} {retry}
@@ -369,7 +423,7 @@ export function RoutingPage(): JSX.Element {
         <TryIt
           policy={policy}
           draft={draft && draft.tree}
-          points={points}
+          point={point}
           labels={dest?.labels ?? []}
           rule={param('rule')}
           renew={renew}
@@ -382,12 +436,8 @@ export function RoutingPage(): JSX.Element {
           change={change}
           conflict={conflict}
           point={point}
-          onDrop={() => {
-            setConflict(null);
-            cancel();
-          }}
+          onDrop={cancel}
           onKeep={() => {
-            setConflict(null);
             start(changeOn(stored, change), null);
           }}
         />

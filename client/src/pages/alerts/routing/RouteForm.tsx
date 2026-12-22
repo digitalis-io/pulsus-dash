@@ -1,6 +1,6 @@
 /** The fields of a route, or of the alerts that match none (#764 §4.1). */
 import type { JSX } from 'react';
-import type { ContactPointSummary, RoutingDestinations } from '../../../api/types';
+import type { RoutingDestinations } from '../../../api/types';
 import type { ContactError } from '../../../alerts/contacts/errors';
 import {
   GROUPS,
@@ -8,7 +8,7 @@ import {
   type Effective,
   type RouteForm as Form,
 } from '../../../alerts/routing/form';
-import { perText, pointOf } from '../../../alerts/routing/text';
+import { perText, pointOf, type Known } from '../../../alerts/routing/text';
 import { tr } from '../../../alerts/routing/t';
 import { Checkbox } from '../../../kit/Checkbox';
 import { cx } from '../../../kit/cx';
@@ -24,12 +24,12 @@ export function RouteForm(p: {
   readonly form: Form;
   readonly root: boolean;
   readonly above: Effective;
-  readonly points: readonly ContactPointSummary[];
+  readonly known: Known;
   readonly labels: RoutingDestinations['labels'];
   readonly errors: readonly ContactError[];
   readonly onChange: (f: Partial<Form>, field: string) => void;
 }): JSX.Element {
-  const { form: f, root, above, points } = p;
+  const { form: f, root, above, known } = p;
   const errorAt = (field: string): string | null =>
     p.errors.find((e) => e.field === field)?.text ?? null;
   const text = (
@@ -50,9 +50,15 @@ export function RouteForm(p: {
       />
     </div>
   );
-  const now = pointOf(points, root ? null : above.receiver);
-  const same = !root ? 'same' : now.uid === null ? 'noDefault' : 'default';
-  const uids = points.map((x) => x.uid);
+  const now = pointOf(known, root ? null : above.receiver);
+  const same = !root
+    ? 'same'
+    : now.why === 'no_default'
+      ? 'noDefault'
+      : now.uid === null
+        ? 'unknownDefault'
+        : 'default';
+  const uids = known.items.map((x) => x.uid);
   if (f.receiver !== null && !uids.includes(f.receiver)) uids.push(f.receiver);
   return (
     <>
@@ -75,7 +81,7 @@ export function RouteForm(p: {
             options={[
               { id: SAME, label: tr(`form.${same}`, { name: now.name }) },
               ...uids.map((id) => {
-                const { name, why } = pointOf(points, id);
+                const { name, why } = pointOf(known, id);
                 const label = why === undefined ? name : tr('form.cannotSend', { name });
                 return { id, label };
               }),
@@ -86,13 +92,15 @@ export function RouteForm(p: {
             error={errorAt('receiver')}
           />
         </div>
-        <div data-field="|groupBy">
+        <div {...(f.group === 'labels' ? {} : { 'data-field': '|groupBy' })}>
           <Select
             label={tr('per')}
             value={f.group}
             options={GROUPS.map((g) => ({
               id: g,
-              label: tr(`per.${g}`, { name: perText(above.groupBy) }),
+              label: tr(root && g === 'same' ? 'per.unset' : `per.${g}`, {
+                name: perText(above.groupBy),
+              }),
             }))}
             onChange={(group) => {
               p.onChange({ group }, 'groupBy');
@@ -101,7 +109,9 @@ export function RouteForm(p: {
           />
         </div>
         {f.group === 'labels' && text('labels', 'groupBy', 'service, cluster')}
-        {TIMINGS.map((k) => text(k, k, tr('form.above', { value: above[k] })))}
+        {TIMINGS.map((k) =>
+          text(k, k, tr(root ? 'form.unset' : 'form.above', { value: above[k] })),
+        )}
         {!root && text('name')}
       </div>
       {!root && (

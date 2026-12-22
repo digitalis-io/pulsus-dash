@@ -1,17 +1,23 @@
 /** Try it (#764 §4.6): one alert's way through the routes, as the server's matcher takes it. */
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type JSX } from 'react';
-import type {
-  ContactPointSummary,
-  NotificationPolicy,
-  PolicyTree,
-  RoutingDestinations,
-  RoutingSimulation,
+import {
+  isApiError,
+  type NotificationPolicy,
+  type PolicyTree,
+  type RoutingDestinations,
+  type RoutingSimulation,
 } from '../../../api/types';
 import { tc } from '../../../alerts/contacts/t';
 import { nodeAt } from '../../../alerts/routing/change';
 import type { Matcher } from '../../../alerts/routing/form';
-import { matchersText, numberOf, onePer, pointOf, routeText } from '../../../alerts/routing/text';
+import {
+  matchersText,
+  numberOf,
+  onePer,
+  routeText,
+  type Point,
+} from '../../../alerts/routing/text';
 import { tr } from '../../../alerts/routing/t';
 import { useAnswer } from '../../../alerts/routing/useAnswer';
 import { useApi } from '../../../app/providers';
@@ -23,6 +29,8 @@ import { EMPTY, LabelRows } from './LabelRows';
 import { NEW, RouteCard, type ListProps } from './RouteRow';
 import styles from './Routing.module.css';
 
+type Match = RoutingSimulation['matches'][number];
+
 const STATE = 'pulsus_state';
 /** The most labels asked about, `alertstate` with them. */
 const MAX = 64;
@@ -31,7 +39,7 @@ export function TryIt(p: {
   readonly policy: NotificationPolicy;
   /** The policy with the pending change; null: none. */
   readonly draft: PolicyTree | null;
-  readonly points: readonly ContactPointSummary[];
+  readonly point: (receiver: string | null) => Point;
   readonly labels: RoutingDestinations['labels'];
   /** The rule a link names. */
   readonly rule: string | undefined;
@@ -45,6 +53,8 @@ export function TryIt(p: {
   /** The labels the chosen rule does not fix. */
   const [open, setOpen] = useState<readonly string[]>([]);
   const [failed, setFailed] = useState(false);
+  /** The chosen rule has its notifications off. */
+  const [quiet, setQuiet] = useState(false);
   const rules = useQuery({
     queryKey: ['routingRules', q],
     queryFn: ({ signal }) => api.listAlertRules(q === '' ? {} : { q }, signal),
@@ -56,15 +66,18 @@ export function TryIt(p: {
   const choose = async (uid: string): Promise<void> => {
     last.current = uid;
     setFailed(false);
+    // Nothing of the rule before stands under this one's name.
+    setQuiet(false);
+    setOpen([]);
+    setRows([EMPTY]);
     try {
-      const { title, severity, labels = {} } = (await api.getAlertRule(uid)).spec;
-      const answer = await api.routingDestinations({
-        ...(draft === null ? {} : { policy: draft }),
-        rule: { uid, title, severity, labels },
-      });
+      const { title, severity, labels = {}, notify } = (await api.getAlertRule(uid)).spec;
+      // Under the version stored: the form may be unfinished, and Try it answers with it below.
+      const answer = await api.routingDestinations({ rule: { uid, title, severity, labels } });
       const found = answer.rules[0];
       if (last.current !== uid || found === undefined) return;
       setQ(title);
+      setQuiet(notify === false);
       setOpen(found.depends);
       setRows(
         [
@@ -73,7 +86,7 @@ export function TryIt(p: {
         ].map(([name, value]) => ({ name, op: '=', value })),
       );
     } catch {
-      setFailed(true);
+      if (last.current === uid) setFailed(true);
     }
   };
   const follow = useEffectEvent(choose);
@@ -112,7 +125,8 @@ export function TryIt(p: {
       new Map(
         data.trace.map((s) => [
           s.depth === 0 ? '' : (nodeAt(data.tree, s.at)?.id ?? NEW),
-          s.matched,
+          // Every alert comes by what matches no route; it is lit when the alert stays there.
+          s.depth === 0 ? data.matches.some((m) => m.at.length === 0) : s.matched,
         ]),
       ),
     [data],
@@ -138,7 +152,17 @@ export function TryIt(p: {
       value: value ?? tr('try.nothing'),
     });
   };
-  const wrong = failed || answer.error !== null;
+  const unfinished = draft !== null && isApiError(answer.error, 'invalid');
+  const wrong = failed || (answer.error !== null && !unfinished);
+  const without = rows.filter((r) => r.value === '' && open.includes(r.name)).map((r) => r.name);
+  /** Where a match sends, by what the answer itself knows of the contact point. */
+  const target = ({ ref, uid, name, missing }: Match['receiver']): Point => {
+    const to = p.point(ref === '@default' ? null : ref);
+    if (missing) return { ...to, why: ref === '@default' ? 'no_default' : 'missing' };
+    return to.why === 'no_default' || to.why === 'missing'
+      ? { uid, name: name ?? ref, kind: '' }
+      : to;
+  };
   const note =
     data?.draft === true
       ? 'try.draft'
@@ -153,9 +177,20 @@ export function TryIt(p: {
         label={tr('try.rule')}
         value={q}
         items={(rules.data?.items ?? []).map((r) => ({ id: r.uid, text: r.title }))}
-        onChange={setQ}
+        onChange={(text) => {
+          setQ(text);
+          setQuiet(false);
+        }}
         onPick={(uid) => void choose(uid)}
       />
+      {rules.isError && (
+        <p className={cx(base['line'], base['hint'])}>
+          {tr('try.rules')}
+          <Button className={cx(base['quiet'])} onPress={() => void rules.refetch()}>
+            {tc('contacts.list.retry')}
+          </Button>
+        </p>
+      )}
       <LabelRows
         rows={rows}
         labels={p.labels}
@@ -178,14 +213,22 @@ export function TryIt(p: {
           </p>
         )}
         {none && !wrong && <p className={cx(base['hint'])}>{tr('try.empty')}</p>}
+        {unfinished && <p className={cx(base['hint'])}>{tr('try.fix')}</p>}
+        {answer.busy && data !== null && <p className={cx(base['hint'])}>{tr('updating')}</p>}
         {data !== null && (
           <>
+            {quiet && <strong>{tr('try.quiet')}</strong>}
             <h3 className={cx(base['sideTitle'])}>{tr('try.goes')}</h3>
+            {without.length > 0 && (
+              <p className={cx(base['hint'])}>
+                {tr('try.without', { labels: without.join(', ') })}
+              </p>
+            )}
             {data.matches.map((m) => (
               <RouteCard
                 key={m.at.join()}
                 id="-"
-                to={pointOf(p.points, m.receiver.ref === '@default' ? null : m.receiver.ref)}
+                to={target(m.receiver)}
                 owner={m.ownerOfOrigin}
                 how={[
                   ...(m.at.length === 0 ? [tr('try.root')] : []),

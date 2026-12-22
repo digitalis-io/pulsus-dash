@@ -1465,7 +1465,8 @@ fallback) until part 2 (#723) maps teams to contact points.
 - **A rule moves** when every placement is certain in both trees and the targets (contact point,
   `ownerOfOrigin`) differ. **It may move** when a placement is uncertain and the trees reduced for the
   rule differ: without routes a known label rules out, matchers that surely hold, and siblings after a
-  sure match without `continue`. This may name a rule that stays, never misses one that moves.
+  sure match without `continue`. This may name a rule that stays, and misses one that moves
+  only where a series' own `severity` differs from the rule's.
 - **`nobody`** says why a route or a destination notifies nobody: `no_default`, `missing`,
   `no_integration`. Paused rules count, notify off does not (T16-029); only rules the caller reads
   (T16-036).

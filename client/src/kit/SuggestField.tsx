@@ -2,9 +2,18 @@
  * A text field with suggestions (#764): what is typed is the value, whether or not it is in the
  * list.
  */
-import { useLayoutEffect, useRef, useState, type JSX } from 'react';
+import {
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type JSX,
+} from 'react';
 import {
   ComboBox,
+  ComboBoxStateContext,
   FieldError,
   Input,
   Label,
@@ -22,6 +31,25 @@ export interface Suggestion {
   readonly text: string;
 }
 
+/** Closes the list after a pick (`picks` counts them): no value is kept here, so nothing else does. */
+function CloseOnPick({ picks }: { readonly picks: number }): null {
+  const state = useContext(ComboBoxStateContext);
+  const close = useEffectEvent(() => {
+    state?.close();
+  });
+  useEffect(() => {
+    if (picks === 0) return undefined;
+    // After the chosen text has reached the field, which opens the list as typing does.
+    const id = window.setTimeout(() => {
+      close();
+    }, 0);
+    return () => {
+      window.clearTimeout(id);
+    };
+  }, [picks]);
+  return null;
+}
+
 export function SuggestField(p: {
   readonly label: string;
   readonly value: string;
@@ -35,6 +63,7 @@ export function SuggestField(p: {
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const [picks, setPicks] = useState(0);
   useLayoutEffect(() => {
     if (!open) return undefined;
     // React Aria hides the page behind an open list with `aria-hidden`, focusable fields and all,
@@ -63,6 +92,8 @@ export function SuggestField(p: {
       onChange={(k: Key | null) => {
         const item = items.find((i) => i.id === k);
         if (item === undefined) return;
+        // An open list would offer the next option to Tab in place of the chosen one.
+        setPicks(picks + 1);
         p.onChange(item.text);
         p.onPick?.(item.id);
       }}
@@ -72,6 +103,7 @@ export function SuggestField(p: {
       className={cx(styles['field'])}
       ref={box}
     >
+      <CloseOnPick picks={picks} />
       <Label className={cx(styles['label'])}>{p.label}</Label>
       <Input
         className={cx(styles['input'], p.mono === true && styles['mono'])}

@@ -243,7 +243,8 @@ listed once per contact point, with its first route.
   is not `certain`.
 - **Moved**: every placement is certain in both trees and the contact points differ. **May move**: one
   is uncertain and the two trees, reduced to what the rule's alerts can reach, differ. That may name a
-  rule that stays, and never misses one that moves (`TestRuleMovesNeverMissed`).
+  rule that stays, and never misses one that moves (`TestRuleMovesNeverMissed`), except where a
+  series' own `severity`, which wins at dispatch, differs from the rule's.
 - **`nobody`** is `no_default`, `missing` or `no_integration` (none enabled). For the owner of the
   origin it is about the fallback.
 - **Counted** are the live rules the caller reads (`scope: "readable"` when not all, T16-036); paused

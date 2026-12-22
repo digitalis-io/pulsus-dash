@@ -355,6 +355,7 @@ export function NotificationsCard(p: {
       </Checkbox>
       {notify ? (
         <RuleDestination
+          newTab={p.newTab === true}
           rule={{
             ...(p.uid === undefined ? {} : { uid: p.uid }),
             title,

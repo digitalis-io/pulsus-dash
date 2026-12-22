@@ -1329,10 +1329,17 @@ otherwise `ConflictDialog` asks, or says that the route is gone. Route ids come 
 siblings with equal matchers get theirs by order, so `base` holds those twins too.
 
 **A save without an answer.** The policy is read again. `landed` finds the change in it even under a
-later version, so it is not sent twice.
+later version, so it is not sent twice; what was typed since goes on as an edit of the saved route.
+While a save is on its way a newer version is left alone, as it may be the save's own. A **Save**
+pressed on one version is not sent on another: the user sees that one first.
+
+**Unknown is not empty.** `pointOf` says "deleted" or "no default contact point" only from the whole
+list (`Known.complete`); while it loads, failed or is cut, the answer's own contact points are used, or
+none is claimed. After a failure Try it and the preview draw no earlier answer.
 
 **The rule editor's card** (`RuleDestination.tsx`, in the panel's alert editor too) asks for the
-unsaved title, severity and labels 400 ms after they change.
+unsaved title, severity and labels 400 ms after they change. In the drawer its links open a new tab, as
+the unsaved alert is there.
 
 ## Keyboard and accessibility
 

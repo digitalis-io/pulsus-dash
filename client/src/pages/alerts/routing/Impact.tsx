@@ -69,6 +69,12 @@ export function Impact(p: Answer<RoutingDestinations>): JSX.Element {
   const nobody = d?.rules.slice(0, d.nobody) ?? [];
   const rest = d?.rules.slice(d.nobody) ?? [];
   const lost = nobody.filter(sure).length;
+  // The list is cut at 200: past it, which of them surely move is not known.
+  const cut = d !== null && d.nobody > nobody.length;
+  /** Surely nobody: not where the owner of the origin may be. */
+  const never =
+    !(cut && d.mayMove > 0) &&
+    nobody.every((r) => sure(r) && r.next?.some((x) => x.ownerOfOrigin) !== true);
   return (
     <div className={cx(styles['impact'])} role="status" data-impact="" aria-busy={busy}>
       <h3 className={cx(base['sideTitle'])}>
@@ -87,11 +93,16 @@ export function Impact(p: Answer<RoutingDestinations>): JSX.Element {
       )}
       {note === null && d !== null && (
         <>
-          {group(nobody.every(sure) ? 'nobody' : 'mayNobody', d.nobody, nobody)}
-          {group('moved', d.moved - lost, rest.filter(sure))}
+          {group(never ? 'nobody' : 'mayNobody', d.nobody, nobody)}
+          {cut && d.moved + d.mayMove > d.nobody && (
+            <h4 className={cx(base['sideTitle'])}>
+              {tr('impact.cut', { rules: rulesText(d.moved + d.mayMove - d.nobody) })}
+            </h4>
+          )}
+          {group('moved', cut ? 0 : d.moved - lost, rest.filter(sure))}
           {group(
             'may',
-            d.mayMove - (d.nobody - lost),
+            cut ? 0 : d.mayMove - (d.nobody - lost),
             rest.filter((r) => !sure(r)),
           )}
         </>

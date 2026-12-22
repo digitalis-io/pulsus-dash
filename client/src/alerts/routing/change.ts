@@ -124,26 +124,42 @@ export function applyChange(t: PolicyTree, c: Change): Applied {
   return { ok: true, tree, at: [...at.slice(0, -1), c.to] };
 }
 
-/** How many of a route's children have the form's members. */
-function count(tree: PolicyTree, parent: RouteId, form: RouteForm): number {
+/** A route's children that have the form's members. */
+function alike(tree: PolicyTree, parent: RouteId, form: RouteForm): readonly PolicyRoute[] {
   const at = placeOf(tree, parent);
   const mine = membersOf(form, false);
   return at === null
-    ? 0
+    ? []
     : (nodeAt(tree, at)?.routes ?? []).filter((r) =>
         sameTree(Object.fromEntries(Object.keys(mine).map((k) => [k, Reflect.get(r, k)])), mine),
-      ).length;
+      );
+}
+
+/** The route a new or an edited one is inside, by id. */
+function parentOf(before: PolicyTree, c: Change): RouteId {
+  if (c.kind === 'add') return c.parent;
+  return nodeAt(before, (targetOf(before, c) ?? []).slice(0, -1))?.id ?? null;
+}
+
+/**
+ * After `sent` landed in `now`: `c`, as typed since, as an edit of the route it made. Null: nothing
+ * was typed since, or nothing of it is a form.
+ */
+export function since(before: PolicyTree, now: PolicyTree, sent: Change, c: Change): Change | null {
+  if (!('form' in sent) || !('form' in c) || sameTree(sent.form, c.form)) return null;
+  const root = sent.kind === 'edit' && sent.route === null;
+  const route = root ? null : (alike(now, parentOf(before, sent), sent.form).at(-1)?.id ?? null);
+  return changeOn(now, { kind: 'edit', route, form: c.form });
 }
 
 /** Whether a save whose answer was lost is in `now`, by what it changed in `before`. */
 export function landed(before: PolicyTree, now: PolicyTree, c: Change): boolean {
   const at = targetOf(before, c) ?? [];
   if (c.kind === 'delete') return placeOf(now, c.route) === null;
-  const parent = nodeAt(before, at.slice(0, -1));
-  const parentId = c.kind === 'add' ? c.parent : (parent?.id ?? null);
+  const parent = parentOf(before, c);
   if (c.kind === 'move') {
     const done = applyChange(before, c);
-    const there = placeOf(now, parentId);
+    const there = placeOf(now, parent);
     return (
       done.ok &&
       there !== null &&
@@ -157,5 +173,5 @@ export function landed(before: PolicyTree, now: PolicyTree, c: Change): boolean 
       mine,
     );
   }
-  return count(now, parentId, c.form) > count(before, parentId, c.form);
+  return alike(now, parent, c.form).length > alike(before, parent, c.form).length;
 }

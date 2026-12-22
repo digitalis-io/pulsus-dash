@@ -563,6 +563,7 @@ function AlertWindow(
           <NotificationsCard
             draft={draft}
             uid={head?.uid}
+            newTab
             onNotify={(notify) => {
               update({ notify });
             }}

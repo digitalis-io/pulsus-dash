@@ -2,6 +2,7 @@
 import type { FieldError } from '../../api/types';
 import type { ContactError } from '../contacts/errors';
 import { routingMessages } from '../../i18n/messages.routing';
+import { numberOf } from './text';
 import { tr, type RoutingMessageId } from './t';
 
 /** A message key's text; one without a text is shown as it is. */
@@ -21,13 +22,18 @@ export function mapErrors(fields: readonly FieldError[], at: readonly number[]):
       /^(matchers\/\d+\/\w+|name|receiver|group\w+|repeatInterval)/.exec(
         inside.replace(/^matchers\/\d+$/, '$&/value'),
       ) ?? [];
+    const mine = key.endsWith('needs_incident') && path.startsWith(own) ? 'groupBy' : field;
+    // On another route: which one.
+    const [route = ''] = /^(\/routes\/\d+)*/.exec(path) ?? [];
+    const place = route.match(/\d+/g)?.map(Number) ?? [];
+    const elsewhere = mine === null && path !== '' && route !== own;
     return {
       uid: null,
-      field: key.endsWith('needs_incident') ? 'groupBy' : field,
+      field: mine,
       rest: '',
       key,
       text: errorText(key),
-      where: '',
+      where: !elsewhere ? '' : place.length === 0 ? tr('root') : tr('at', { n: numberOf(place) }),
     };
   });
 }

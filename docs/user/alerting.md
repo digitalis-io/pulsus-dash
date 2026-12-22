@@ -864,8 +864,8 @@ raised them. You set it under **Alerts › Routing** (#764), or through the
 **Alerts › Routing** reads from top to bottom: **Alerts that match no route below
 go to** comes first, as the routes take their settings from it; under it are the routes, tried in order from 1, with the routes inside a route
 indented. Each one says which alerts it takes, the contact point, how alerts are put into messages,
-and how many of your rules send alerts there. "12 rules, 3 maybe" means that the alerts of 12 rules
-all go there, and those of 3 more depending on a label that the rule's query sets.
+and how many of your rules send alerts there. "12 rules, maybe 3 more" means that the alerts of 12
+rules all go there, and those of 3 more depending on a label that the rule's query sets.
 
 Two things have one name each:
 
@@ -887,7 +887,8 @@ To send a team's alerts somewhere else:
 - **One change at a time.** While a form is open the other routes wait. **Cancel** or Escape drops
   the change.
 - **One message per** sets the grouping: incident (a new route's), rule, the labels you name, contact
-  point, or alert. The three times beside it may stay empty: they are then the same as above.
+  point, or alert. The three times beside it may stay empty: they are then
+  the same as above, or the default where nothing is above.
 - **Also try the routes after this one** lets later routes take the alert too.
 - **Order** matters: move a route with **Move up** and **Move down** in its menu.
 - **Reaches nobody** marks a route whose contact point cannot send, even if no rule uses it yet.
@@ -898,10 +899,16 @@ To send a team's alerts somewhere else:
 - Routes to the owner of the origin and [inhibition](#inhibition-one-root-cause-one-page) are shown,
   not edited, and kept as they are.
 
+**A severity from the query wins.** The page takes a rule's own severity as the severity of all its
+alerts. If the query returns a `severity` label itself, each alert keeps that one. Example: a SEV3
+rule whose query returns `severity="SEV1"` for one service is counted at the route for SEV3, and is
+not listed when you change the route for SEV1, although that service's alerts go there. To see where
+they go, set `severity` to `SEV1` in **Try it**; to rule it out, set `severity` as a label of the rule.
+
 **Try it**, beside the list, follows one alert. Choose a rule, or type labels: it shows which routes
 match, which label ruled the others out, where the alert goes, and whether another alert mutes it.
-An empty label marked "set by the query" is one the rule does not fix: type a value to see where
-such an alert goes. With a change open, it answers with that change.
+An empty label marked "set by the query" is one the rule does not fix: the answer is then for an
+alert without it, and says so. Type a value to see where such an alert goes. With a change open, it answers with that change.
 
 The **Notifications** card of the [rule editor](#the-editor) says the same for the rule you edit,
 with a link to the route, and warns when its alerts reach nobody.

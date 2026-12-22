@@ -2,7 +2,7 @@
  * An answer about one version of the policy (#764 §4.2): asked a moment after its question settles,
  * an earlier request aborted. An answer for another version is never given out: the policy is read
  * again (`renew`) and the question asked once more; a second such answer is a failure to retry. The
- * last answer that fitted stays, with `busy`, while the next one is on its way.
+ * last answer that fitted stays, with `busy`, while the next one is on its way; a failure drops it.
  */
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
@@ -40,7 +40,7 @@ export function useAnswer<T extends { readonly version: number }>(
     const stop = new AbortController();
     const live = (): boolean => !stop.signal.aborted;
     const once = async (): Promise<void> => {
-      let next: { data?: T; error: unknown };
+      let next: { data: T | null; error: unknown };
       try {
         const data = await askNow(stop.signal);
         if (!live()) return;
@@ -49,12 +49,12 @@ export function useAnswer<T extends { readonly version: number }>(
           if (live()) setTurn((n) => n + 1);
           return;
         }
-        next = data.version === version ? { data, error: null } : { error: 'version' };
+        next = data.version === version ? { data, error: null } : { data: null, error: 'version' };
         a.misses = 0;
       } catch (error) {
-        next = { error };
+        next = { data: null, error };
       }
-      if (live()) setGot((g) => ({ ...g, ...next, id }));
+      if (live()) setGot({ ...next, id });
     };
     const timer = window.setTimeout(() => void once(), 300);
     return () => {

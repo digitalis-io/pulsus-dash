@@ -4,6 +4,7 @@ import type {
   Destination,
   NotificationPolicy,
   PolicyRoute,
+  RoutingDestinations,
 } from '../../api/types';
 import { groupOf, type Matcher } from './form';
 import { tr } from './t';
@@ -21,7 +22,8 @@ export const routeText = (r: PolicyRoute | undefined): string =>
 
 export function perText(groupBy: readonly string[]): string {
   const g = groupOf(groupBy);
-  return g === 'labels' ? groupBy.join(', ') : tr(`per.${g}`);
+  if (g !== 'labels') return tr(`per.${g}`);
+  return groupBy.map((l) => (l === 'alertname' ? tr('per.alertname') : l)).join(', ');
 }
 export const onePer = (groupBy: readonly string[]): string => `${tr('per')} ${perText(groupBy)}`;
 
@@ -37,12 +39,28 @@ export interface Point {
   readonly why?: NonNullable<Destination['nobody']>;
 }
 
-/** The contact point a receiver names (null: the default one), as the list has it. */
-export function pointOf(points: readonly ContactPointSummary[], receiver: string | null): Point {
-  const p = points.find((x) => (receiver === null ? x.isDefault : x.uid === receiver));
+/** What is known of the contact points: the list, and those the answer about the routes names. */
+export interface Known {
+  readonly items: readonly ContactPointSummary[];
+  /** The list is all of them: one that is not in it is gone. False while it loads, failed or cut. */
+  readonly complete: boolean;
+  readonly routes: RoutingDestinations['routes'];
+}
+
+/** The contact point a receiver names (null: the default one), without claims that are not known. */
+export function pointOf(known: Known, receiver: string | null): Point {
+  const p = known.items.find((x) => (receiver === null ? x.isDefault : x.uid === receiver));
   if (p !== undefined) {
     const on = p.integrations.find((i) => !i.disabled);
     return { ...p, kind: on?.kind ?? '', ...(on === undefined ? { why: 'no_integration' } : {}) };
+  }
+  const named = known.routes.find((r) => receiver !== null && r.contactPoint?.uid === receiver);
+  if (named?.contactPoint != null) {
+    const { nobody } = named;
+    return { ...named.contactPoint, kind: '', ...(nobody === undefined ? {} : { why: nobody }) };
+  }
+  if (!known.complete) {
+    return { uid: receiver, name: receiver ?? tr('root.default'), kind: '' };
   }
   return receiver === null
     ? { uid: null, name: tr('noDefault'), kind: '', why: 'no_default' }

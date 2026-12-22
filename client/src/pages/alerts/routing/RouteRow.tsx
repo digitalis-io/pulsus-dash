@@ -42,13 +42,12 @@ export interface ListProps {
 /** A route that is not saved yet has no id. */
 export const NEW = 'new';
 
-/** "12 rules, 3 maybe" */
+/** "12 rules, maybe 3 more" */
 export function countText(d: RoutingDestinations['routes'][number] | undefined): string {
   if (d === undefined) return '';
-  const maybe = d.possible > 0 ? [tr('maybe', { n: d.possible })] : [];
-  return [...(d.certain > 0 || d.possible === 0 ? [rulesText(d.certain)] : []), ...maybe].join(
-    ', ',
-  );
+  if (d.possible === 0) return rulesText(d.certain);
+  if (d.certain === 0) return tr('maybeOnly', { rules: rulesText(d.possible) });
+  return `${rulesText(d.certain)}, ${tr('maybe', { n: d.possible })}`;
 }
 
 export function Nobody(p: {
