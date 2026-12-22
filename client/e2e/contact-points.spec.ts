@@ -17,7 +17,7 @@ import {
 const ROOM = '/t/demo/alerts/contact-points';
 const card = (page: Page, kind: RegExp) => page.getByRole('group', { name: kind });
 
-/** A P-256 point and an auth secret as a browser gives them (made for this test). */
+/** A P-256 point and an auth secret in the form a browser gives them: public example values. */
 const P256DH =
   'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM';
 const AUTH = 'tBHItJI5svbpez7KI4CCXg';
