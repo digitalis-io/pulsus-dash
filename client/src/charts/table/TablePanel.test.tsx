@@ -232,7 +232,7 @@ describe('unit:table-keys (grid)', () => {
     );
   });
 
-  it('a stretched column resizes from its width on screen by a drag', async () => {
+  it('a stretched column resizes from its width on screen by a drag', () => {
     const spy = vi.fn();
     render(<Harness {...base(model())} onStateSpy={spy} />);
     const grid = screen.getByRole('grid', { name: 'Hosts' });
