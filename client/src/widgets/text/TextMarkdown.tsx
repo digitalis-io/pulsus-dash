@@ -13,7 +13,7 @@
  * `markdown:render:<bucket>` measure (`le4k`, `le16k` or `le64k` by the content's UTF-8 bytes), for
  * `bench:text-widget-render`. The condition is static, so http builds drop the measure.
  */
-import { useEffect, useId, type ReactElement } from 'react';
+import { useEffect, useId, useLayoutEffect, type ReactElement } from 'react';
 import { t } from '../../i18n/t';
 import { cx } from '../../kit/cx';
 import {
@@ -30,6 +30,8 @@ import styles from './Text.module.css';
 interface Props {
   readonly options: TextOptions;
   readonly vars: ReadonlyMap<string, string>;
+  /** The referenced variables whose value lists are loading (`textLoading`). */
+  readonly loading: string;
 }
 
 const KIB = 1024;
@@ -58,15 +60,44 @@ function render(o: TextOptions, vars: ReadonlyMap<string, string>): MarkdownResu
   return r;
 }
 
+const unresolved = (r: MarkdownResult): number =>
+  r.removals.filter((x) => x.kind === 'unresolved').length;
+
+/**
+ * Whether the render lacks a value that is loading (#788): with any value for those variables fewer
+ * references stay unresolved. One only in code, which is never interpolated (T24-008), changes nothing.
+ */
+function waits(md: MarkdownResult, { options, vars, loading }: Props): boolean {
+  if (loading === '' || unresolved(md) === 0) return false;
+  const filled = new Map([...vars, ...loading.split(' ').map((n) => [n, 'x'] as const)]);
+  return unresolved(render(options, filled)) < unresolved(md);
+}
+
 export function TextContent({
   panelId,
   options,
   vars,
-}: Props & { readonly panelId: string }): ReactElement {
+  loading,
+  report,
+}: Props & {
+  readonly panelId: string;
+  readonly report: (state: 'loading' | 'content') => void;
+}): ReactElement {
   const md = options.mode === 'markdown' ? render(options, vars) : null;
+  const waiting = md !== null && waits(md, { options, vars, loading });
+  useLayoutEffect(() => {
+    report(waiting ? 'loading' : 'content');
+  }, [waiting, report]);
   useEffect(() => {
-    if (md !== null) logRemovals(panelId, md.removals);
-  }, [panelId, md]);
+    if (md !== null && !waiting) logRemovals(panelId, md.removals);
+  }, [panelId, md, waiting]);
+  if (waiting) {
+    return (
+      <p className={cx(styles['message'])} aria-busy="true">
+        {t('panel.loading')}
+      </p>
+    );
+  }
   return (
     <div data-text-content="">
       {md === null ? renderCode(options.content, options.language) : md.node}
@@ -74,11 +105,12 @@ export function TextContent({
   );
 }
 
-export function TextRemovals({ options, vars }: Props): ReactElement | null {
+export function TextRemovals({ options, vars, loading }: Props): ReactElement | null {
   const id = useId();
   if (options.mode !== 'markdown') return null;
-  const { removals } = render(options, vars);
-  if (removals.length === 0) return null;
+  const md = render(options, vars);
+  const { removals } = md;
+  if (removals.length === 0 || waits(md, { options, vars, loading })) return null;
   return (
     <div className={cx(styles['removals'])} data-text-removals="">
       <p id={id} className={cx(styles['removalsTitle'])}>
