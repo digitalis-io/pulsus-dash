@@ -121,7 +121,7 @@ stub build and the unit tests keep a `StubApi` as the context default; the http 
 `commonmark` reads only `decodeHTMLStrict`, which both versions export with the same meaning
 (entities terminated by a semicolon).
 
-## Room in the total (#777)
+## Room in the total (#777, #810)
 
 The production total counts every emitted file, so moving code between chunks frees nothing. What
 did free room, and stays in force:
@@ -139,13 +139,18 @@ did free room, and stays in force:
   linter is off (these stand-ins throw if they are ever reached), and the twelve calendars that the
   `en-GB` locale never uses (the stand-in always gives the Gregorian; an app locale with another
   calendar needs the swap removed). `react-resizable` gets the ES module build of `react-draggable`
-  that `react-grid-layout` already bundles.
+  that `react-grid-layout` already bundles. Also out (#810): `commonmark`'s HTML and XML renderers
+  (the app walks the tree itself) and `react-resizable`'s `ResizableBox`, which throw if reached, and
+  its prop types, which React 19 never reads.
 
   **Upgrading one of these packages needs the end-to-end run.** If a new version starts to call a
   stand-in, nothing fails before the page runs in a build: the dev server and the unit tests load the
   package whole, and the build succeeds. (A file that moved, or a name the stand-in does not export,
   does fail earlier, in `unit:slim-packages`, `unused-package-code` or the build.)
-- **The gazetteer by column** ([the assets](geomap.md#the-assets)).
+- **The gazetteer by column, the basemap by line** ([the assets](geomap.md#the-assets)).
+- **UI faces from weight 400 up** (#810), without glyph names: every glyph and feature stays
+  ([how they are made](supply-chain.md#fonts-and-icons-provenance)). `unit:bundle-room` fails if a
+  package's own file comes back.
 - **Gallery strings with the galleries.** The development pages' strings are in
   `src/dev/messages.ts`, read through `src/dev/t.ts`.
 
@@ -160,6 +165,19 @@ Measured one after the other (brotli, http build, `totalExceptEngine`):
 | Small icon files | 1 143 988 | 1 341 |
 | Gallery strings | 1 142 470 | 1 518 |
 | All | 1 142 470 | 41 793 |
+
+And for #810, on the tree of its time:
+
+| Change | Total after | Saved |
+|---|---|---|
+| Before | 1 169 344 | |
+| UI faces from weight 400 up | 1 147 613 | 21 731 |
+| The basemap by line | 1 140 761 | 6 852 |
+| Renderers and resize box left out | 1 139 107 | 1 654 |
+| All | 1 139 107 | 30 237 |
+
+A total moves by up to about 300 bytes with the hashes in the file names alone, which the entry chunk
+lists: its code is byte for byte the same before and after #810.
 
 ## Build checks
 

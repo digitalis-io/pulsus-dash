@@ -393,9 +393,20 @@ They are copied in, not npm dependencies:
 
 | Asset | Source | Licence | Record |
 |---|---|---|---|
-| `src/assets/fonts/inter-latin-wght-normal.woff2` | `@fontsource-variable/inter` 5.3.0 | OFL-1.1 (`OFL-Inter.txt`) | `src/assets/fonts/SOURCES.md` (full SHA-256) |
+| `src/assets/fonts/inter-latin-wght-normal.woff2` | `@fontsource-variable/inter` 5.3.0 | OFL-1.1 (`OFL-Inter.txt`) | `src/assets/fonts/SOURCES.md` (full SHA-256); without the weights below 400 and the glyph names (below) |
 | `src/assets/fonts/jetbrains-mono-latin-wght-normal.woff2` | `@fontsource-variable/jetbrains-mono` 5.3.0 | OFL-1.1 (`OFL-JetBrainsMono.txt`) | same |
 | `src/icons/*.svg` (66 line icons) | `lucide-static` 1.72.0 | ISC (`LICENSE-lucide.txt`) | the `@license` comment in each file; each is stored on one line without its `class` (#777) |
+
+**The two UI faces are cut down** (#810) by `tools/fonts/slim.py SRC_DIR` (fonttools 4.69.1 and brotli
+1.2.1, in a Python environment of its own; neither is a dependency of the client or of its build).
+SRC_DIR holds the packages' files, whose SHA-256 the tool checks. It drops the weights below 400,
+which no style asks for, and the glyphs' names. Every glyph, character, OpenType feature and kerning
+pair stays, and so do the font-wide metrics, from which a browser sizes a text field without a CSS
+width. The tool refuses to write a file in which one of those metrics differs from the package's, or
+any glyph's outline or advance at any weight from 400 up (in steps of 50). `--check` compares the committed files with
+a rebuild. After a new font version, run it, update `SOURCES.md` and regenerate the engine's
+[atlases](engine-text.md#fonts-and-atlases). A style lighter than 400 needs `MIN` in the tool and the
+`font-weight` ranges in `styles/fonts.css` lowered; until then the browser draws it at 400.
 
 Fonts are self-hosted and hashed by the build (VL-010); icons are drawn as CSS masks, so no SVG
 markup is injected at run time.

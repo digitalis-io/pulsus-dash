@@ -431,6 +431,10 @@ Each integration gets the messages of one alert group in order (#772,
   are idle. Look at the contact point's health before you raise `alerting.delivery.workers`.
 - **`superseded: newer notification`** is normal for every kind: a newer message of the group was delivered while
   this one had to wait. `dash_alerting_delivery_superseded_total{kind="newer"}` counts them.
+- **`alerting_delivery_sent_again`** (info; `job`, `new_job`): a receiver refused a message for its content or size
+  (HTTP 400, 413 or 422; SMTP 552 or 554) that also told the news of an older, waiting one. The older one and
+  the message's own part are sent one by one (#790). `job` stays `failed`. If it is frequent, the receiver's size limit
+  is low for these groups: set `maxAlerts`, or group by more labels.
 - **`notification could not be prepared`** on a pending job is not: its body or its send mark could not be stored
   in several tries. It is tried every 30 s, and newer messages pass it. The cause is in
   `alerting_delivery_load_failed` or `alerting_delivery_mark_failed`.
@@ -438,7 +442,7 @@ Each integration gets the messages of one alert group in order (#772,
   leader queues messages without an order, as before. An old worker drops a message that has an order as soon as a
   newer one of its group is queued. If an old worker also prepares the newer one, the ends that only the dropped
   message had are lost; if the newer one then fails, the whole message is. The same holds after a rollback until the
-  queue is empty. Keep the roll short, and avoid it during an outage of a receiver.
+  queue is empty. An old worker also does not send a refused message again (#790), as before. Keep the roll short, and avoid it during an outage of a receiver.
 
 ## Capacity
 

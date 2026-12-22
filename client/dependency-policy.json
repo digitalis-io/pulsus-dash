@@ -232,10 +232,6 @@
     {
       "url": "//w3o//dtd",
       "reason": "parse5 namespace/DOCTYPE string (Markdown chunk)"
-    },
-    {
-      "url": "http://commonmark.org/xml/1.0",
-      "reason": "commonmark XML renderer namespace string (Markdown chunk)"
     }
   ],
   "installScripts": []
