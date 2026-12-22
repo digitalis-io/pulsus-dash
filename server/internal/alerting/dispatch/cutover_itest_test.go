@@ -310,7 +310,7 @@ func runKillScenario(t *testing.T, c storetest.Cluster, kill bool) killRun {
 	e.cp(t, e.org, "cp-d", true)
 	rules := []uuid.UUID{e.ruleT(t, e.org, "a", "A"), e.ruleT(t, e.org, "b", "B")}
 	newLeader := func() (*Dispatcher, *twriter) {
-		d, err := New(Options{DB: e.db, Clock: e.clock.Now, PublicURL: "https://dash.example.test", Timing: tt, Budget: 60 * time.Second,
+		d, err := New(Options{DB: e.db, Clock: e.clock.Now, PublicURL: "https://dash.example.test", Timing: tt, Budget: passBudget,
 			Logger: e.logger})
 		if err != nil {
 			t.Fatal(err)

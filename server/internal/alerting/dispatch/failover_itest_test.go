@@ -924,6 +924,7 @@ func TestSlowIngestStillFlushes(t *testing.T) {
 			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
 			e.passAt(t, d, w, t0)
 			e.burst(t, e.org, uuid.New(), 1500)
+			d.o.Budget = defaultBudget
 			d.hooks.at = func(ctx context.Context, p hookPoint, _ string) error {
 				if p == hookIngestBeforeCommit {
 					time.Sleep(1600 * time.Millisecond) // a slow batch, past the 1.5 s pass budget
@@ -1020,6 +1021,7 @@ func TestIngestShrinksToFit(t *testing.T) {
 				e.emit(t, e.org, y, byte(i+1), "normal", t0, time.Time{})
 			}
 			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
+			d.o.Budget = defaultBudget
 			d.hooks.at = func(ctx context.Context, p hookPoint, n string) error {
 				if p == hookIngestBeforeCommit {
 					k, _ := strconv.Atoi(n)
@@ -1060,6 +1062,7 @@ func TestStalledGroupDoesNotStarve(t *testing.T) {
 			e.emit(t, e.org, rb, 1, "firing", t0.Add(ms2(100)), time.Time{})
 			e.passAt(t, d, w, t0)
 			deadline := e.q("SELECT next_flush_at::text FROM notify_groups WHERE rule_id = $1", ra)
+			d.o.Budget = defaultBudget
 			d.hooks.at = func(ctx context.Context, p hookPoint, gk string) error {
 				if p == hookFlushBeforeSnapshot && gk == GroupKey(ra) {
 					return stall(ctx, 2200*time.Millisecond) // past the fenced transaction's 2 s budget
@@ -1105,6 +1108,7 @@ func TestStalledGroupsTakeTurns(t *testing.T) {
 			e.passAt(t, d, w, t0)
 			deadline := e.q("SELECT next_flush_at::text FROM notify_groups WHERE rule_id = $1", ra)
 			var bTries atomic.Int64
+			d.o.Budget = defaultBudget
 			d.hooks.at = func(ctx context.Context, p hookPoint, gk string) error {
 				if p != hookFlushBeforeSnapshot {
 					return nil
@@ -1155,6 +1159,7 @@ func TestIngestSingletons(t *testing.T) {
 				e.emit(t, e.org, y, byte(i+1), "normal", t0, time.Time{})
 			}
 			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
+			d.o.Budget = defaultBudget
 			d.hooks.at = func(ctx context.Context, p hookPoint, n string) error {
 				if k, _ := strconv.Atoi(n); p == hookIngestBeforeCommit && k > 1 {
 					time.Sleep(600 * time.Millisecond) // more than one event misses the 500 ms share
@@ -1219,6 +1224,7 @@ func TestRecoveredGroupUnderLoad(t *testing.T) {
 			}
 			e.passAt(t, d, w, t0)
 			var bTries atomic.Int64
+			d.o.Budget = defaultBudget
 			d.hooks.at = func(ctx context.Context, p hookPoint, gk string) error {
 				if p != hookFlushBeforeSnapshot {
 					return nil
@@ -1263,6 +1269,42 @@ func TestRecoveredGroupUnderLoad(t *testing.T) {
 	}
 }
 
+// TestPassStopsAtBudget (#784): a pass starts no flush once its budget is spent, and the next passes
+// go on with the groups it left.
+func TestPassStopsAtBudget(t *testing.T) {
+	const groups = 5
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			for i := range groups {
+				e.emit(t, e.org, e.rule(t, e.org, "r"+strconv.Itoa(i), nil), 1, "firing", t0, time.Time{})
+			}
+			e.passAt(t, d, w, t0)
+			d.o.Budget = 600 * time.Millisecond // the flush gets at least 400 ms, and at most 600 ms
+			d.hooks.at = func(ctx context.Context, p hookPoint, _ string) error {
+				if p == hookFlushBeforeSnapshot {
+					return stall(ctx, 300*time.Millisecond) // a third flush starts at 600 ms or later
+				}
+				return nil
+			}
+			e.passAt(t, d, w, t0.Add(ms2(200)))
+			if n := len(e.jobs(t, e.org)); n > 2 {
+				t.Errorf("one pass flushed %d groups, want at most 2 within its budget", n)
+			}
+			for pass := 0; pass < 20 && len(e.jobs(t, e.org)) < groups; pass++ {
+				e.passAt(t, d, w, t0.Add(ms2(200)))
+			}
+			if n := len(e.jobs(t, e.org)); n != groups {
+				t.Errorf("%d groups flushed in the end, want %d", n, groups)
+			}
+		})
+	}
+}
+
 // stall holds a transaction for d as a stalled statement would: it returns early with the
 // context's error when the transaction's deadline passes first.
 func stall(ctx context.Context, d time.Duration) error {
@@ -1291,6 +1333,7 @@ func TestLoneSlowRecoveredGroup(t *testing.T) {
 			e.emit(t, e.org, r, 1, "firing", t0, time.Time{})
 			e.passAt(t, d, w, t0)
 			var tries atomic.Int64
+			d.o.Budget = defaultBudget
 			d.hooks.at = func(ctx context.Context, p hookPoint, gk string) error {
 				if p != hookFlushBeforeSnapshot || gk != GroupKey(r) {
 					return nil
@@ -1336,6 +1379,7 @@ func TestSlowRecoveredGroupUnderLoad(t *testing.T) {
 			}
 			e.passAt(t, d, w, t0)
 			var bTries atomic.Int64
+			d.o.Budget = defaultBudget
 			d.hooks.at = func(ctx context.Context, p hookPoint, gk string) error {
 				if p != hookFlushBeforeSnapshot {
 					return nil
@@ -1386,6 +1430,7 @@ func TestLeadingTurnIsOneDeadline(t *testing.T) {
 			e.emit(t, e.org, rs, 1, "firing", t0, time.Time{})
 			e.passAt(t, d, w, t0)
 			var sTries, hTries atomic.Int64
+			d.o.Budget = defaultBudget
 			d.hooks.at = func(ctx context.Context, p hookPoint, gk string) error {
 				if p != hookFlushBeforeSnapshot {
 					return nil

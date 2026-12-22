@@ -769,7 +769,7 @@ func TestLineageMsgDomain(t *testing.T) {
 			r := e.rule(t, e.org, "r", nil)
 			d1, _ := e.dispatcher(t, tt)
 			d2, err := New(Options{DB: e.db, Clock: e.clock.Now, PublicURL: "https://moved.example.test:8443/", JobLifetime: 24 * time.Hour, Timing: tt,
-				Logger: e.logger, Registerer: prometheus.NewRegistry()})
+				Logger: e.logger, Registerer: prometheus.NewRegistry(), Budget: passBudget})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -925,7 +925,7 @@ func TestRoutedLineageMsgDomain(t *testing.T) {
 			e.emitL(t, e.org, r, 1, "resolved", t0.Add(20*time.Second), map[string]string{})
 			// A takeover by a replica with another server.public_url.
 			d2, err := New(Options{DB: e.db, Clock: e.clock.Now, PublicURL: "https://moved.example.test:8443/", JobLifetime: 24 * time.Hour, Timing: tt,
-				Logger: e.logger, Registerer: prometheus.NewRegistry()})
+				Logger: e.logger, Registerer: prometheus.NewRegistry(), Budget: passBudget})
 			if err != nil {
 				t.Fatal(err)
 			}

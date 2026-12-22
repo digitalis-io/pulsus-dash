@@ -33,7 +33,8 @@ var (
 	errLogLevel   = "must be one of debug, info, warn, error"
 	errLogFormat  = "must be one of json, text"
 	errPublicURL  = "must be an absolute http or https URL"
-	errPublicRaw  = "must not contain credentials, a query or a fragment"
+	errPublicRaw  = "must not contain credentials, a query or a fragment: links are made by adding a path to it"
+	errPublicPath = "must not contain a path: the app is served only at the root of its address, so the links in messages would not open"
 	errTenantCon  = "must be between 1 and 1024"
 	errHTTP2Total = "must be between 6 and 64"
 	errHTTP2Low   = "must be at least 1 and less than client.http2_in_flight"
@@ -167,6 +168,10 @@ func checkPublicURL(s string) string {
 	}
 	if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(s, "#") {
 		return errPublicRaw
+	}
+	// A trailing "/" alone is trimmed; the app has no base path (#797).
+	if u.Path != "" && u.Path != "/" || u.RawPath != "" {
+		return errPublicPath
 	}
 	return ""
 }

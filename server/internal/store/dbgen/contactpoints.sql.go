@@ -135,6 +135,23 @@ func (q *Queries) ContactPointRoleHolder(ctx context.Context, arg ContactPointRo
 	return i, err
 }
 
+const contactPointUIDTaken = `-- name: ContactPointUIDTaken :one
+SELECT EXISTS (SELECT 1 FROM contact_points WHERE org_id = $1 AND uid = $2)::boolean AS taken
+`
+
+type ContactPointUIDTakenParams struct {
+	OrgID pgtype.UUID
+	Uid   string
+}
+
+// ContactPointUIDTaken reports whether the uid has a row, live or deleted (#801).
+func (q *Queries) ContactPointUIDTaken(ctx context.Context, arg ContactPointUIDTakenParams) (bool, error) {
+	row := q.db.QueryRow(ctx, contactPointUIDTaken, arg.OrgID, arg.Uid)
+	var taken bool
+	err := row.Scan(&taken)
+	return taken, err
+}
+
 const createContactPoint = `-- name: CreateContactPoint :execrows
 INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, is_default, is_fallback, is_heartbeat, version, managed_by,
   created_at, updated_at, templates)

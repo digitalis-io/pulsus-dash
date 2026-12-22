@@ -1391,6 +1391,13 @@ the others wait in order. Each test samples `pg_stat_activity` every 250 ms and 
 replica exceeds its budget (`TestHeartbeatReplicaConnections` checks one leading replica that
 delivers).
 
+**Just-in-time compilation.** PostgreSQL's `jit` stays at the server's setting; only the claim of delivery
+jobs turns it off, for its own transaction (#772). The other statements that run on every tick stay far
+below the cost at which PostgreSQL compiles (`jit_above_cost`, 100 000): with 2 000 rules, 50 000
+instances, 300 000 transitions and 200 000 jobs the highest estimate in the evaluator, the grouper, the
+dispatcher and the watchdog was 16 900 with table statistics and 4 200 without (#780). The nearest is a
+page of the alert feed's snapshot, read when a client connects: 83 000 at 100 000 live instances.
+
 ## Migrations
 
 - **Files.** `server/migrations/NNNNN_name.sql` holds goose SQL migrations, embedded in the binary,
@@ -1441,6 +1448,23 @@ The `itest` tests (build tag `itest`) run against real PostgreSQL 15 and 16. Set
 
 ```bash
 DASH_ITEST_PG_URLS='pg16=postgres://postgres@localhost:55432/postgres?sslmode=disable,pg15=postgres://postgres@localhost:55433/postgres?sslmode=disable' make itest
+```
+
+**Rootless containers: about 200 ms per message of some sizes (#780).** The published port of a rootless
+Podman container goes through a user-mode proxy (`pasta`), which may hold back every message of some
+sizes, for example 8 to 32 KB, for about 208 ms in each direction. Smaller and larger messages take under
+1 ms, and so do those of any size inside the container. An incident grouper visit with 60 events sends
+such a message: it took about 220 ms, although no statement took more than 4 ms in the server and none was
+compiled just in time. The server's code is not the cause, but a deployment that reaches PostgreSQL
+through such a port has the same delay ([deploying](../operations/deploy.md#postgresql-in-a-rootless-container)).
+If itests are slow in steps of about 200 ms, compare a statement such as `SELECT repeat('x', 16000)`
+through the port and inside the container. PostgreSQL on the host's network avoids the proxy; keep it on
+the loopback address:
+
+```bash
+podman run -d --name itest-pg16 --network host -e POSTGRES_HOST_AUTH_METHOD=trust \
+  docker.io/library/postgres:16.16-alpine3.24 -c listen_addresses=127.0.0.1 -c port=27953 \
+  -c max_locks_per_transaction=512 -c max_connections=400 -c max_prepared_transactions=10
 ```
 
 For each test, the harness (`internal/store/storetest`) runs `postgres-roles.sql` and creates a

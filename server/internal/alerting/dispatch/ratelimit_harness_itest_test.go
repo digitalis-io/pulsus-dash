@@ -96,7 +96,7 @@ func (e *henv) limitDispatcher(t *testing.T, hosts map[string]RateLimit, lifetim
 		lifetime = 24 * time.Hour
 	}
 	d, err := New(Options{DB: e.db, Clock: e.clock.Now, PublicURL: "https://dash.example.test", JobLifetime: lifetime, Timing: tt,
-		HostLimits: hosts, Logger: e.logger, Registerer: reg})
+		HostLimits: hosts, Logger: e.logger, Registerer: reg, Budget: passBudget})
 	if err != nil {
 		t.Fatal(err)
 	}
