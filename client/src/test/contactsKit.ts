@@ -102,3 +102,28 @@ export function point(over: Partial<ContactPoint> & Record<string, unknown> = {}
     ...over,
   };
 }
+
+type Health = NonNullable<ContactPoint['health']>;
+type WeekRow = NonNullable<Health['week']>['integrations'][number];
+
+/** A contact point's health (#765): the last hour's numbers, and its last 7 days. */
+export const health = (
+  hour: { readonly delivered: number; readonly failed: number; readonly unsent?: number },
+  week?: Partial<NonNullable<Health['week']>>,
+): Health => ({
+  windowSeconds: 3600,
+  state: hour.failed > 0 ? 'failing' : hour.delivered > 0 ? 'healthy' : 'unknown',
+  successRatio: null,
+  lastDeliveredAt: null,
+  lastFailedAt: null,
+  unsent: 0,
+  ...hour,
+  ...(week === undefined ? {} : { week: { sent: 0, failed: 0, integrations: [], ...week } }),
+});
+
+export const weekRow = (uid: string, lastFailed = false): WeekRow => ({
+  uid,
+  sent: 0,
+  failed: 0,
+  lastFailed,
+});

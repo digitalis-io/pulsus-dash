@@ -228,6 +228,9 @@ func TestHourCountsTrigger(t *testing.T) {
 				{"a digest", []ending{{status: "delivered", attempt: 1, payload: `{"v":1,"digest":{"members":[{},{},{}]}}`}}, "1 0", "0 false"},
 				{"a test", []ending{{status: "failed", attempt: 1, job: "test"}, {status: "delivered", attempt: 1, job: "test"}}, "0 0", "none"},
 				{"replaced", []ending{{status: "expired", last: tNewer}, {status: "expired", last: tMoved, attempt: 1}}, "0 0", "none"},
+				// The kinds whose latest message wins (#754, #756): only the newer message counts.
+				{"replaced, pagerduty", []ending{{kind: "pagerduty", status: "expired", last: tNewer}, {kind: "pagerduty", status: "delivered", attempt: 1}}, "1 0", "0 false"},
+				{"replaced, incidentio", []ending{{kind: "incidentio", status: "expired", last: tNewer}, {kind: "incidentio", status: "delivered", attempt: 1}}, "1 0", "0 false"},
 				{"replaced after a failed try", []ending{{status: "expired", last: tNewer, attempt: 1, lane: 1, rows: []tryRow{try429(1, "rate_limited")}}}, "0 1", "1 true"},
 				{"a delivery clears the mark", []ending{failed, {status: "delivered", attempt: 1}}, "1 1", "0 false"},
 			} {
