@@ -5,7 +5,6 @@
  * keeps the labels apart.
  */
 import {
-  CalendarDate,
   fromAbsolute,
   toCalendarDateTime,
   toZoned,
@@ -72,67 +71,112 @@ type MayFit = (secondOfDay: number, ms: number) => boolean;
 /** The most a wall clock moves against the instants in a window (a zone's clock changes). */
 const ZONE_SHIFT_MS = 3 * 3_600_000;
 
-/** Candidate instants and labels for one step, up to the first instant past `toMs`. */
-function candidates(
-  s: Step,
-  a: Args,
-  mayFit?: MayFit,
-): { ms: number; label: string; major: boolean }[] {
+interface Candidate {
+  readonly ms: number;
+  readonly label: string;
+  readonly major: boolean;
+}
+
+/**
+ * One draw's view of the wall clock (#785): each local midnight is converted once, whichever steps
+ * meet it, and gives the other instants of its day, unless the clocks change on that day.
+ */
+interface WallClock {
+  /** The window's start, in seconds after its local midnight. */
+  readonly startS: number;
+  /** The start's local date as a day number. */
+  readonly startDay: number;
+  /** The instant `seconds` of wall clock after the start's midnight, and whether it is a midnight. */
+  at(seconds: number): Instant;
+  /** The day label of an instant. */
+  dayLabel(ms: number): string;
+}
+
+interface Instant {
+  readonly ms: number;
+  readonly midnight: boolean;
+}
+
+function wallClock(a: Args): WallClock {
   const tz = a.timeZone;
-  const out: { ms: number; label: string; major: boolean }[] = [];
+  const start = toCalendarDateTime(fromAbsolute(a.fromMs, tz));
+  const first: CalendarDateTime = start.set({ hour: 0, minute: 0, second: 0, millisecond: 0 });
+  // A time that a clock change skips is another time, so whether it is midnight is read back.
+  const convert = (seconds: number): Instant => {
+    const ms = toZoned(first.add({ seconds }), tz, 'compatible').toDate().getTime();
+    return { ms, midnight: isMidnight(ms, tz) };
+  };
+  const midnights = new Map<number, Instant>();
+  const midnightOf = (day: number): Instant => {
+    let m = midnights.get(day);
+    if (m === undefined) midnights.set(day, (m = convert(day * 86_400)));
+    return m;
+  };
+  const days = new Map<number, string>();
+  return {
+    startS: start.hour * 3600 + start.minute * 60 + start.second,
+    startDay: Date.UTC(start.year, start.month - 1, start.day) / DAY_MS,
+    at: (seconds) => {
+      const day = Math.floor(seconds / 86_400);
+      const m = midnightOf(day);
+      const since = seconds - day * 86_400;
+      if (since === 0) return m;
+      return m.midnight && midnightOf(day + 1).ms - m.ms === DAY_MS
+        ? { ms: m.ms + since * 1000, midnight: false }
+        : convert(seconds);
+    },
+    dayLabel: (ms) => {
+      let label = days.get(ms);
+      if (label === undefined) days.set(ms, (label = formatDayMonth(ms, tz)));
+      return label;
+    },
+  };
+}
+
+/** Candidate instants and labels for one step, up to the first instant past `toMs`. */
+function candidates(s: Step, a: Args, clock: WallClock, mayFit?: MayFit): Candidate[] {
+  const tz = a.timeZone;
+  const out: Candidate[] = [];
   const limit = 10_000;
   if (s.kind === 'sub') {
-    const start = toCalendarDateTime(fromAbsolute(a.fromMs, tz));
-    const sinceMidnight = start.hour * 3600 + start.minute * 60 + start.second;
-    const first = Math.floor(sinceMidnight / s.n) * s.n;
-    let wall: CalendarDateTime = start
-      .set({ hour: 0, minute: 0, second: 0, millisecond: 0 })
-      .add({ seconds: first });
-    let skipped = 0;
+    const first = Math.floor(clock.startS / s.n) * s.n;
     for (let i = 0; i < limit; i++) {
+      const seconds = first + i * s.n;
       if (mayFit !== undefined) {
-        const about = a.fromMs + (first + i * s.n - sinceMidnight) * 1000;
+        const about = a.fromMs + (seconds - clock.startS) * 1000;
         if (about > a.toMs + ZONE_SHIFT_MS) break;
-        if (!mayFit((first + i * s.n) % 86_400, about)) {
-          skipped += s.n;
-          continue;
-        }
-        if (skipped > 0) wall = wall.add({ seconds: skipped });
-        skipped = 0;
+        if (!mayFit(seconds % 86_400, about)) continue;
       }
-      const ms = toZoned(wall, tz, 'compatible').toDate().getTime();
+      const { ms, midnight } = clock.at(seconds);
       if (ms > a.toMs) break;
-      const midnight = s.n >= 60 && isMidnight(ms, tz);
+      const major = s.n >= 60 && midnight;
       const label =
-        s.n < 60
-          ? formatTime(ms, tz)
-          : midnight
-            ? formatDayMonth(ms, tz)
-            : formatHourMinute(ms, tz);
-      out.push({ ms, label, major: midnight });
-      wall = wall.add({ seconds: s.n });
+        s.n < 60 ? formatTime(ms, tz) : major ? clock.dayLabel(ms) : formatHourMinute(ms, tz);
+      out.push({ ms, label, major });
     }
     return out;
   }
-  const first = toCalendarDateTime(fromAbsolute(a.fromMs, tz));
-  let day = new CalendarDate(first.year, first.month, first.day);
-  const epochDay = (d: CalendarDate): number => Date.UTC(d.year, d.month - 1, d.day) / DAY_MS;
-  while (((epochDay(day) % s.n) + s.n) % s.n !== 0) day = day.add({ days: 1 });
+  let day = 0;
+  while ((clock.startDay + day) % s.n !== 0) day += 1;
   for (let i = 0; i < limit; i++) {
-    const ms = toZoned(day, tz, 'compatible').toDate().getTime();
+    const { ms } = clock.at((day + i * s.n) * 86_400);
     if (ms > a.toMs) break;
-    out.push({ ms, label: formatDayMonth(ms, tz), major: true });
-    day = day.add({ days: s.n });
+    out.push({ ms, label: clock.dayLabel(ms), major: true });
   }
   return out;
 }
 
 /** The step's labelled ticks that fit inside the plot, apart from each other. */
-export function ticksFor(s: Step, a: Args, mayFit?: MayFit): TimeTick[] {
+export function ticksFor(
+  s: Step,
+  a: Args,
+  mayFit?: MayFit,
+  clock: WallClock = wallClock(a),
+): TimeTick[] {
   const range = a.toMs - a.fromMs;
   const kept: TimeTick[] = [];
   let lastMs = -Infinity;
-  for (const c of candidates(s, a, mayFit)) {
+  for (const c of candidates(s, a, clock, mayFit)) {
     if (c.ms <= lastMs) continue;
     lastMs = c.ms;
     const x = ((c.ms - a.fromMs) / range) * a.widthPx;
@@ -174,14 +218,20 @@ function narrowestLabels(a: Args): { minutes: number; seconds: number; day: numb
 }
 
 /** `MayFit` for step `s`: the label's own width, and the room it has at about that instant. */
-function mayFitIn(s: Step, a: Args, seconds: number, widths: Map<number, number>): MayFit {
+function mayFitIn(
+  s: Step,
+  a: Args,
+  { minutes, seconds, day }: ReturnType<typeof narrowestLabels>,
+  widths: Map<number, number>,
+): MayFit {
   const pxPerMs = a.widthPx / (a.toMs - a.fromMs);
   const slack = ZONE_SHIFT_MS * pxPerMs + 1;
   return (secondOfDay, ms) => {
     let w = seconds;
-    if (s.n >= 60) {
-      // Midnight carries the day: its own label decides.
-      if (secondOfDay === 0) return true;
+    if (s.n >= 60 && secondOfDay === 0) {
+      // Midnight carries the day, or a time when a clock change skips it.
+      w = Math.min(minutes, day);
+    } else if (s.n >= 60) {
       const known = widths.get(secondOfDay);
       w =
         known ??
@@ -208,6 +258,7 @@ export function timeTicks(a: Args): TimeTick[] {
   const first = firstStep(a);
   let narrowest: ReturnType<typeof narrowestLabels> | null = null;
   const widths = new Map<number, number>();
+  const clock = wallClock(a);
   for (let i = first; i >= 0; i--) {
     const s = STEPS[i];
     if (s === undefined) continue;
@@ -218,10 +269,10 @@ export function timeTicks(a: Args): TimeTick[] {
       if (Math.min(minutes, day) > a.widthPx) return [];
       if (s.kind === 'sub') {
         if (s.n < 60 && seconds > a.widthPx) return [];
-        mayFit = mayFitIn(s, a, seconds, widths);
+        mayFit = mayFitIn(s, a, narrowest, widths);
       }
     }
-    const ticks = ticksFor(s, a, mayFit);
+    const ticks = ticksFor(s, a, mayFit, clock);
     if (ticks.length > 0) return ticks;
   }
   return [];
