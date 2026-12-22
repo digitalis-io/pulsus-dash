@@ -80,6 +80,10 @@ type Notification struct {
 	// rules of the members that were eligible (not held) at the dispatch decision. Absent (a job
 	// queued before routing, or by an earlier release): every rule of the alerts is checked.
 	PauseCheckRules *[]uuid.UUID `json:"pauseCheckRules,omitempty"`
+	// Carried are the alerts of the group that still fire and were in an earlier message, but are left
+	// out of Alerts because an inhibition rule mutes them (#635), set by the dispatcher (#772): a message
+	// that passes the earlier one lists them again if it was not delivered. Never emitted by an integration.
+	Carried []AlertRef `json:"carried,omitempty"`
 	// Digest is set on a digest job (#633): its members; Alerts is then empty.
 	Digest *Digest `json:"digest,omitempty"`
 	// Incident is set on an incident group's notification (#694): its incident's number only.
@@ -90,6 +94,13 @@ type Notification struct {
 // is carried: its title, other members and entities may be outside the receiver's scope.
 type IncidentRef struct {
 	ID string `json:"id"`
+}
+
+// AlertRef names an alert in one state from one start: its Key, its pulsus_state label, its StartsAt.
+type AlertRef struct {
+	Key      string    `json:"key"`
+	State    string    `json:"state"`
+	StartsAt time.Time `json:"startsAt"`
 }
 
 // Alert is one alert of a notification. Fingerprint is 16 hex of the instance's labels_hash.

@@ -308,3 +308,93 @@ func TestGroupOrderNewMarks(t *testing.T) {
 		}
 	}
 }
+
+// TestGroupOrderFiringTaken (#772 code review r1 #1): A's page waits an hour at the receiver when B's passes
+// it, so A's is skipped. Whatever became of A meanwhile, B's says it and says it truly: A still fires but is
+// inhibited (listed, though the dispatcher leaves it out, and new to the receiver); its rule is paused too
+// (listed as held, never new); it ended, was silenced, or its rule was deleted (its end). Without resolved
+// alerts an ended A is left out, an inhibited one is not. After the inhibition nothing more is due.
+func TestGroupOrderFiringTaken(t *testing.T) {
+	const tree = `{"groupBy":["team"],"groupWait":"1s","groupInterval":"1m","repeatInterval":"1h","routes":[` +
+		`{"name":"crit","matchers":[{"name":"severity","op":"=","value":"critical"}],"receiver":"cp-s"}],"inhibitRules":[` + inhR1 + `]}`
+	crit := map[string]string{"team": "s", "severity": "critical", "cluster": "a"}
+	la, lb := map[string]string{"team": "x", "severity": "warning", "cluster": "a"}, map[string]string{"team": "x", "severity": "warning", "cluster": "z"}
+	for _, tc := range []struct {
+		name                       string
+		inhibit, pause, noResolved bool
+		end                        string // resolved, silenced or deleted; "" A goes on
+		want                       string
+	}{
+		{name: "inhibited", inhibit: true, want: "B+ A+"},
+		{name: "inhibited-paused", inhibit: true, pause: true, want: "B+ A"},
+		{name: "ended", end: "resolved", want: "B+ -A"},
+		{name: "silenced", end: "silenced", want: "B+ -A"},
+		{name: "deleted", end: "deleted", want: "B+ -A"},
+		{name: "ended-no-resolved", end: "resolved", noResolved: true, want: "B+"},
+		{name: "inhibited-no-resolved", inhibit: true, noResolved: true, want: "B+ A+"},
+	} {
+		for _, c := range storetest.Clusters(t) {
+			t.Run(tc.name+"/"+c.Name, func(t *testing.T) {
+				e := newEnv(t, c)
+				h := newOrderHook(t, reply{code: http.StatusServiceUnavailable, retryAfter: 3600})
+				e.cp(t, e.org, "cp-s", false)
+				e.cp(t, e.org, "cp-a", true, func(c *notifytest.ContactPoint) { c.Hook.URL, c.NoSendResolved = h.URL, tc.noResolved })
+				a, b, s := e.ruleT(t, e.org, "a", "A"), e.ruleT(t, e.org, "b", "B"), e.ruleT(t, e.org, "s", "S")
+				names := map[string]string{fp(a, 1): "A", fp(b, 1): "B"}
+				d, _ := e.dispatcher(t, tt)
+				w := e.leader(t)
+				t0 := e.clock.Now()
+				e.route(t, d, w, e.org, tree)
+				at := func(s int) time.Time { return t0.Add(time.Duration(s) * time.Second) }
+				e.emitL(t, e.org, a, 1, "firing", t0, la)
+				e.passTimes(t, d, w, t0, 0, time.Second)
+				h.wait(t, 1, 15*time.Second, "A's page")
+				waitCond(t, "A's page is parked", func() bool {
+					return e.n(t, "SELECT count(*) FROM delivery_jobs WHERE org_id = $1 AND due_at > now() + interval '1 minute'", uuid.UUID(e.org)) == 1
+				})
+				if tc.inhibit {
+					e.emitL(t, e.org, s, 1, "firing", at(5), crit)
+				}
+				if tc.pause {
+					e.pauseAt(t, a, at(7))
+					e.emitL(t, e.org, a, 1, "paused", at(7), la)
+				}
+				switch tc.end {
+				case "resolved":
+					e.emitL(t, e.org, a, 1, "resolved", at(8), la)
+				case "silenced":
+					e.emit(t, e.org, a, 1, "firing", at(8), time.Time{}, "silenced")
+				case "deleted":
+					e.super.String("UPDATE alert_rules SET deleted_at = $2 WHERE id = $1 RETURNING 1", a, at(8))
+				}
+				e.emitL(t, e.org, b, 1, "firing", at(10), lb)
+				e.passAt(t, d, w, at(61))
+				ps := h.wait(t, 2, 20*time.Second, "B's page")
+				if got := webhookSays(t, ps[1].body, names); got != tc.want {
+					t.Fatalf("B's page says %q, want %q (+ is new)", got, tc.want)
+				}
+				e.dueNow()
+				e.settle(t)
+				if tc.inhibit && !tc.pause {
+					// The inhibition ends: A was told, so there is nothing to add; its end is told as usual.
+					e.emitL(t, e.org, s, 1, "resolved", at(70), crit)
+					e.passAt(t, d, w, at(121))
+					e.settle(t)
+					if n := len(h.all()); n != 2 {
+						t.Errorf("%d requests after the inhibition, want 2", n)
+					}
+					e.emitL(t, e.org, a, 1, "resolved", at(130), la)
+					e.passAt(t, d, w, at(181))
+					e.settle(t)
+					if ps := h.all(); !tc.noResolved && (len(ps) != 3 || webhookSays(t, ps[2].body, names) != "B -A") {
+						t.Errorf("%d requests after A ended, want a third with its end", len(ps))
+					}
+				}
+				if got := e.q(`SELECT status || ':' || coalesce(last_error, '') FROM delivery_jobs WHERE org_id = $1 AND payload->>'reason' = 'first'
+					AND contact_point_id = (SELECT id FROM contact_points WHERE org_id = $1 AND uid = 'cp-a')`, uuid.UUID(e.org)); got != "expired:"+pdMsgSuperseded {
+					t.Errorf("A's own page ended %q, want skipped", got)
+				}
+			})
+		}
+	}
+}

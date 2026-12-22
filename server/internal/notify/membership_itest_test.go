@@ -267,7 +267,10 @@ func TestOutcomeDurable(t *testing.T) {
 				t.Errorf("(b) log %+v, want delivered after 2 attempts", l)
 			}
 			// (c) frozen and retried once, then no worker until 9 days past expires_at.
-			rcv := newReceiver(t, status(503))
+			rcv := newReceiver(t, func(_ int, w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Retry-After", "600") // or the six attempts are over before the worker stops
+				w.WriteHeader(http.StatusServiceUnavailable)
+			})
 			cpc := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{Retries: 5, Hook: notifytest.Hook{URL: rcv.URL + "/hook"}})
 			jc, _ := notifytest.Enqueue(t, e.db, e.org, cpc, notifytest.Job{Notification: keyedFixture(1), Lifetime: time.Hour})
 			cw := e.start(t, wopts{workers: 1, poll: time.Second})

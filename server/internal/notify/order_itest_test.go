@@ -56,13 +56,14 @@ func (c *cast) rule(name string) uuid.UUID {
 	return uuid.MustParse(fmt.Sprintf("00000000-0000-4000-8000-%012x", n))
 }
 
-// msg is a message of the alerts specs name: "B" fires, "-A" ended, "A/nodata" is A in that state. Every
-// alert is SEV3 but A, which is SEV1.
+// msg is a message of the alerts specs name: "B" fires, "-A" ended, "A/nodata" is A in that state, and "~A"
+// still fires but is inhibited, so the message only refers to it. Every alert is SEV3 but A, which is SEV1.
 func (c *cast) msg(specs ...string) notify.Notification {
 	n := notify.Notification{V: 1, GroupKey: "r1|@default|{}", Status: "resolved", RouteID: "default", Reason: "first", RoutePath: []string{"default"},
 		GroupLabels: map[string]string{}, CommonLabels: map[string]string{"pulsus_rule_uid": "r"}, CommonAnnotations: map[string]string{},
 		PauseCheckRules: &[]uuid.UUID{}}
 	for _, s := range specs {
+		s, carried := strings.CutPrefix(s, "~")
 		name, ended := strings.CutPrefix(s, "-")
 		name, state, _ := strings.Cut(name, "/")
 		if state == "" {
@@ -80,6 +81,10 @@ func (c *cast) msg(specs ...string) notify.Notification {
 		a := notify.Alert{Status: "firing", RuleID: rule, StartsAt: start, Annotations: map[string]string{"summary": sev}, Fingerprint: fp,
 			Labels: map[string]string{"alertname": name, "severity": sev, "pulsus_state": state, "pulsus_rule_uid": "r"},
 			Key:    hex.EncodeToString(rule[:]) + fp}
+		if carried {
+			n.Carried = append(n.Carried, notify.AlertRef{Key: a.Key, State: state, StartsAt: start})
+			continue
+		}
 		if ended {
 			end := start.Add(30 * time.Second)
 			a.Status, a.EndsAt = "resolved", &end
@@ -395,14 +400,14 @@ func (e *env) previewOf(t *testing.T, cp, id uuid.UUID, n notify.Notification) [
 	return out.Outputs[0].Res.Body
 }
 
-// lastTry records the job as failed after its only attempt, answered with class and code (0: no answer).
-func (e *env) lastTry(t *testing.T, id uuid.UUID, attempt, maxAttempts int, class string, code int) {
+// lastTry records the job as failed after its last attempt, answered with class and code (0: no answer).
+func (e *env) lastTry(t *testing.T, id uuid.UUID, attempt, maxAttempts int, class string, code int, text string) {
 	t.Helper()
 	storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO notification_deliveries (org_id, rclass, at, id, group_key, route_id, route_path, contact_point_id,
-		attempt, status, error_class, response_code, job_id, fencing)
-		SELECT org_id, 13, now(), gen_random_uuid(), '\x00', 'default', '{}', contact_point_id, $2, 'failed', $3, nullif($4::bigint, 0), id, 1
-		FROM delivery_jobs WHERE id = $1`, id, attempt, class, code)
-	e.set(t, id, "status = 'failed', done_at = now(), attempt = $2, max_attempts = $3, last_error = 'send failed'", attempt, maxAttempts)
+		attempt, status, error_class, response_code, error, job_id, fencing)
+		SELECT org_id, 13, now(), gen_random_uuid(), '\x00', 'default', '{}', contact_point_id, $2, 'failed', $3, nullif($4::bigint, 0), $5, id, 1
+		FROM delivery_jobs WHERE id = $1`, id, attempt, class, code, text)
+	e.set(t, id, "status = 'failed', done_at = now(), attempt = $2, max_attempts = $3, last_error = $4", attempt, maxAttempts, text)
 }
 
 // TestTakeEnds (#772 §4.3): which ends a message takes over when it is frozen, case by case. Nothing is sent:
@@ -441,7 +446,7 @@ func TestTakeEnds(t *testing.T) {
 			e.set(t, l.add(t, l.msg("-A")), setParked)
 			m2 := l.add(t, l.msg("B", "-A"))
 			e.set(t, m2, frozen)
-			e.lastTry(t, m2, attempt, maxAttempts, class, code)
+			e.lastTry(t, m2, attempt, maxAttempts, class, code, "send failed")
 			return l.add(t, l.msg("B"))
 		}
 	}
@@ -469,6 +474,43 @@ func TestTakeEnds(t *testing.T) {
 		{"12-skipped", after([]before{{a, "status = 'expired', done_at = now(), last_error = '" + orderSuperseded + "'"}}, "B"), "B -A"},
 		{"13-expired", after([]before{{a, ""}, {b, "status = 'expired', done_at = now(), last_error = 'not sent within delivery lifetime'"}}, "C"), "C"},
 	}
+	// token is a parked "A ended", then a message whose credential request failed for good with lastErr, before
+	// any attempt; 401 is a last answer of the receiver that refused the token.
+	token := func(lastErr string) func(*testing.T, *env, laneQ) uuid.UUID {
+		return func(t *testing.T, e *env, l laneQ) uuid.UUID {
+			e.set(t, l.add(t, l.msg("-A")), setParked)
+			m2 := l.add(t, l.msg("B", "-A"))
+			e.set(t, m2, frozen+", status = 'failed', done_at = now(), token_attempts = 6, last_error = $2", lastErr)
+			return l.add(t, l.msg("B"))
+		}
+	}
+	const usedUp = "status = 'failed', done_at = now(), last_error = 'send failed: token endpoint unreachable'"
+	const refused = frozen + ", status = 'failed', done_at = now(), attempt = 1, last_error = 'send failed: receiver answered HTTP 413'"
+	firing := []string{"A"}
+	cases = append(cases, []tcase{
+		{"15-token-endpoint-down", token("send failed: token endpoint unreachable (token_timeout)"), "B -A"},
+		{"15-token-endpoint-refuses", token("send failed: token endpoint answered HTTP 400 (invalid_client)"), "B -A"},
+		{"15-token-rejected", func(t *testing.T, e *env, l laneQ) uuid.UUID {
+			e.set(t, l.add(t, l.msg("-A")), setParked)
+			m2 := l.add(t, l.msg("B", "-A"))
+			e.lastTry(t, m2, 6, 6, "http_status", 401, "send failed: receiver answered HTTP 401 (token_rejected)")
+			return l.add(t, l.msg("B"))
+		}, "B -A"},
+		// An alert that still fires but is inhibited: no later message lists it.
+		{"16-still-fires", after([]before{{firing, ""}}, "B", "~A"), "B A"},
+		{"16-frozen", after([]before{{firing, ""}, {[]string{"B", "A"}, frozen}}, "C", "~A"), "C A"},
+		{"16-in-a-resolved-message", after([]before{{firing, ""}}, "-B", "~A"), "-B A"},
+		{"16-delivered-before", after([]before{{firing, delivered}}, "B", "~A"), "B"},
+		{"16-refused", after([]before{{firing, ""}, {[]string{"B", "A"}, refused}}, "C", "~A"), "C"},
+		{"16-past-a-failed-one", after([]before{{firing, ""}, {[]string{"B", "A"}, usedUp}}, "C", "~A"), "C A"},
+		{"16-not-its-end", after([]before{{a, ""}, {firing, ""}}, "B", "~A"), "B A"},
+		{"16-send-resolved-off", func(t *testing.T, e *env, l laneQ) uuid.UUID {
+			l.cp = notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{NoSendResolved: true, Hook: notifytest.Hook{URL: "http://127.0.0.1:9"}})
+			return after([]before{{[]string{"A", "-C"}, ""}}, "B", "~A")(t, e, l)
+		}, "B A"},
+		// A message read past was about A too, so an older end of A is no longer true.
+		{"17-fired-again-in-a-failed-one", after([]before{{a, ""}, {firing, usedUp}}, "B"), "B"},
+	}...)
 	// The last attempt of a message that used up its attempts may still be a refusal: only one that the
 	// worker would have retried is read past, as notify.Classify says.
 	for _, x := range []struct {
@@ -508,6 +550,10 @@ func TestTakeEnds(t *testing.T) {
 		for i, tc := range cases {
 			waitFor(t, 30*time.Second, tc.name+" to be frozen", func() bool { return len(e.job(t, last[i]).body) > 0 })
 			b := readHook(t, []byte(storetest.QueryString(t, e.tdb.SuperURL, "SELECT payload::text FROM delivery_jobs WHERE id = $1", last[i])))
+			fires := slices.ContainsFunc(strings.Fields(tc.want), func(s string) bool { return s[0] != '-' })
+			if (b.Status == "firing") != fires {
+				t.Errorf("%s: status %s", tc.name, b.Status)
+			}
 			if got := b.says(); got != tc.want {
 				t.Errorf("%s: the message says %q, want %q", tc.name, got, tc.want)
 			}
