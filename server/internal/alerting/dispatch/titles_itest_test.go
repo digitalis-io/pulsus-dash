@@ -5,6 +5,7 @@ package dispatch
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -87,6 +88,66 @@ func TestTitleOfRenamedRule(t *testing.T) {
 			}
 			if want := []string{"● Firing (1): Disk full", "✓ Resolved: Disk full"}; !slices.Equal(got, want) {
 				t.Errorf("titles %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// TestTitleWithPausedRule (#776): A fires, is sent and is paused; then B fires in the same group. The
+// second message, which B caused, is named after B and its push opens B, though A started first and is
+// still listed as firing. Once A is resumed and both resolve, A leads again (documented).
+func TestTitleWithPausedRule(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			e.cp(t, e.org, "cp-a", true)
+			a, b := e.ruleT(t, e.org, "a", "Disk full"), e.ruleT(t, e.org, "b", "API errors")
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.route(t, d, w, e.org, `{"groupBy":["team"],"routes":[]}`)
+			x := map[string]string{"team": "x"}
+			e.emitL(t, e.org, a, 1, "firing", t0, x)
+			e.passTimes(t, d, w, t0, 0, 10*time.Second)
+			f := t0.Add(10 * time.Second)
+			e.pauseAt(t, a, f.Add(time.Minute))
+			e.emitL(t, e.org, a, 1, "paused", f.Add(time.Minute), x)
+			e.emitL(t, e.org, b, 1, "firing", f.Add(2*time.Minute), x)
+			e.passAt(t, d, w, f.Add(5*time.Minute))
+			e.resumeAt(t, a, f.Add(6*time.Minute))
+			e.emitL(t, e.org, a, 1, "firing", f.Add(6*time.Minute), x)
+			e.settleAt(t, a, f.Add(6*time.Minute))
+			e.emitL(t, e.org, a, 1, "resolved", f.Add(7*time.Minute), x)
+			e.emitL(t, e.org, b, 1, "resolved", f.Add(7*time.Minute), x)
+			e.passAt(t, d, w, f.Add(10*time.Minute))
+
+			const base = "https://dash.example.test"
+			var titles, links []string
+			held := 0
+			for _, j := range e.jobs(t, e.org) {
+				for _, al := range j.Payload.Alerts {
+					if al.HeldRuleID != nil {
+						held++
+					}
+				}
+				out, err := templates.New().Render(context.Background(), model.RenderInput{Kind: "push", N: &j.Payload, Receiver: "cp-a", PushBase: base,
+					At: e.clock.Now()}, redact.Default())
+				if err != nil {
+					t.Fatal(err)
+				}
+				titles = append(titles, j.Payload.Reason+" "+out.Title)
+				link := out.Push[strings.LastIndex(out.Push, " "+base)+1+len(base):]
+				links = append(links, link[:len("/a/x/")])
+			}
+			if held != 1 {
+				t.Fatalf("%d held alerts in the payloads, want 1 (%q)", held, titles)
+			}
+			if want := []string{"first ● Firing (1): Disk full", "new_alerts ● Firing (2): API errors + 1 more",
+				"all_resolved ✓ Resolved: Disk full + 1 more"}; !slices.Equal(titles, want) {
+				t.Errorf("titles\n got %q\nwant %q", titles, want)
+			}
+			if want := []string{"/a/a/", "/a/b/", "/a/a/"}; !slices.Equal(links, want) {
+				t.Errorf("push links %q, want %q", links, want)
 			}
 		})
 	}

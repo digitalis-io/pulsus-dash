@@ -550,7 +550,7 @@ func (r *job) renderSelected(ctx context.Context, policy redact.Policy, groupID 
 	if s, ok := r.nt.(AlertSelector); ok {
 		sel.Alerts, trunc = s.SelectAlerts(&n, dc)
 	}
-	sel.Alerts = leadFirst(r.nt, sel.Alerts)
+	sel.Alerts = leadFirst(r.nt, n.GroupKey, sel.Alerts)
 	tpl, ok := r.overrides()
 	if !ok {
 		return RenderResult{}, nil, renderFailed

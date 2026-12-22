@@ -10,6 +10,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/model"
@@ -143,7 +145,7 @@ func bodyOf(t *testing.T, k titleKind, n *notify.Notification, p redact.Policy, 
 	if s, ok := k.nt.(notify.AlertSelector); ok {
 		sel.Alerts, _ = s.SelectAlerts(n, dc)
 	}
-	sel.Alerts = notify.LeadFirst(k.nt, sel.Alerts)
+	sel.Alerts = notify.LeadFirst(k.nt, n.GroupKey, sel.Alerts)
 	in := model.RenderInput{Kind: k.kind, N: &sel, Receiver: "cp", ExternalURL: titleBase, Test: test}
 	if k.kind == "push" {
 		in.PushBase, in.At = titleBase, titleAt.Add(time.Hour)
@@ -450,6 +452,94 @@ func TestLeadAlertFirst(t *testing.T) {
 			redact.Default())
 		if err != nil || !strings.HasPrefix(out.Push, "● Firing (3): A + 1 more · SEV3 "+titleBase+"/a/r/0000000000000002/") {
 			t.Errorf("push %q, %v; want A's first fingerprint", out.Push, err)
+		}
+	}
+}
+
+// firstShown is the name of the first alert k's message shows: PagerDuty's first link and Teams' first
+// button as well as the text's first line.
+func firstShown(t *testing.T, k titleKind, out model.RenderOutput, body []byte) string {
+	t.Helper()
+	line, _, _ := strings.Cut(strings.ReplaceAll(out.Text, "*", ""), "\n")
+	name := strings.TrimPrefix(strings.TrimPrefix(line, "● Firing "), "✓ Resolved ")
+	path := map[string][]any{"pagerduty": {"links", 0, "text"}, "teams": {"attachments", 0, "content", "actions", 0, "title"}}[k.kind]
+	if path != nil {
+		if got := jsonAt(path...)(t, body); got != "Rule: "+name {
+			t.Errorf("%s: the first link is %q, the text's first alert %q", k.kind, got, name)
+		}
+	}
+	return name
+}
+
+// TestHeldAlertDoesNotLead (#776): a paused rule's alert, carried as firing, neither names the message
+// nor comes first nor is what a push opens while another alert fires, though it started first; it does
+// when nothing else fires.
+func TestHeldAlertDoesNotLead(t *testing.T) {
+	held := func(names ...string) *notify.Notification {
+		n := titled("firing", map[string]string{}, names...)
+		for i := range n.Alerts {
+			uid := fmt.Sprintf("r%d", i+1)
+			n.Alerts[i].Labels["pulsus_rule_uid"], n.Alerts[i].GeneratorURL = uid, titleBase+"/alerting/rules/"+uid
+		}
+		rule := uuid.New()
+		n.Alerts[0].HeldRuleID, n.Alerts[0].RuleID = &rule, uuid.UUID{}
+		return n
+	}
+	for _, k := range titleKinds(t) {
+		for _, c := range []struct {
+			name               string
+			n                  *notify.Notification
+			title, first, link string
+		}{
+			{"another rule fires", held("Paused", "Newer", "New"), "● Firing (3): Newer + 2 more · SEV3", "Newer", "/a/r2/"},
+			{"only the held one fires", held("Paused", "-Gone"), "● Firing (1): Paused · SEV3", "Paused", "/a/r1/"},
+			{"the other has no name", held("Paused", ""), "● Firing (2) · SEV3", "alert", "/a/r2/"},
+		} {
+			out, body := bodyOf(t, k, c.n, redact.Default(), false)
+			if out.Title != c.title {
+				t.Errorf("%s, %s: title %q, want %q", k.kind, c.name, out.Title, c.title)
+			}
+			if k.kind == "push" && !strings.Contains(out.Push, titleBase+c.link) {
+				t.Errorf("%s: push %q, want a link to %s", c.name, out.Push, c.link)
+			}
+			if k.kind == "webhook" {
+				continue // its own order
+			}
+			if got := firstShown(t, k, out, body); got != c.first {
+				t.Errorf("%s, %s: %q is first, want %q", k.kind, c.name, got, c.first)
+			}
+		}
+	}
+}
+
+// TestMetaKeepsOrder (#776): a pipeline watchdog notification lists its findings as the watchdog
+// ordered them (the undelivered first), so more findings than a list shows never hide a new one behind
+// an older, delivered one.
+func TestMetaKeepsOrder(t *testing.T) {
+	for _, k := range titleKinds(t) {
+		n := late(11)
+		n.GroupKey, n.GroupLabels = notify.MetaGroupKey, map[string]string{"alertname": "PipelineHealth"}
+		for i := range n.Alerts {
+			n.Alerts[i].Annotations["summary"] = fmt.Sprintf("finding %d.", i+1)
+			n.Alerts[i].Labels["alertname"] = "PipelineHealth"
+		}
+		out, _ := bodyOf(t, k, n, redact.Default(), false)
+		if out.Title != "● Firing (11): PipelineHealth · SEV3" {
+			t.Errorf("%s: title %q", k.kind, out.Title)
+		}
+		if k.kind == "webhook" {
+			continue // covered by its SelectAlerts tests
+		}
+		at := -1
+		for i := 1; i <= 10; i++ {
+			j := strings.Index(out.Text, fmt.Sprintf("finding %d.", i))
+			if j <= at {
+				t.Errorf("%s: finding %d is missing or out of order: %q", k.kind, i, out.Text)
+			}
+			at = j
+		}
+		if strings.Contains(out.Text, "finding 11.") || !strings.Contains(out.Text, "… and 1 more") {
+			t.Errorf("%s: the delivered finding is listed, or the rest not counted", k.kind)
 		}
 	}
 }

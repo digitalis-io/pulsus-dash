@@ -6,7 +6,7 @@ import "github.com/digitalis-io/pulsus-dash/server/internal/notify/model"
 // title names, then the others as they were, so a list that shows only its first alerts always shows
 // it. A notifier that selects its alerts (AlertSelector: the webhook) keeps its own order, which its
 // receivers may rely on. alerts is not changed.
-func leadFirst(nt Notifier, alerts []Alert) []Alert {
+func leadFirst(nt Notifier, _ string, alerts []Alert) []Alert {
 	if _, ok := nt.(AlertSelector); ok {
 		return alerts
 	}

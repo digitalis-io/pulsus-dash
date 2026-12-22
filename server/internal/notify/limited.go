@@ -211,7 +211,7 @@ func (r *job) renderDigest(ctx context.Context, policy redact.Policy, groupID st
 		if m.Digest != nil {
 			return RenderResult{}, nil, renderFailed // never nested
 		}
-		m.Alerts = leadFirst(r.nt, m.Alerts)
+		m.Alerts = leadFirst(r.nt, m.GroupKey, m.Alerts)
 		in := model.RenderInput{Kind: r.integ.Kind, N: &m, Receiver: r.cp.Name, ExternalURL: r.w.o.PublicURL, Overrides: tpl, Library: r.lib,
 			Diag: r.diag}
 		var out model.RenderOutput
