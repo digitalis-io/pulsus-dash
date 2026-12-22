@@ -266,6 +266,10 @@ func TestGateRetryBeforePass(t *testing.T) {
 			if n := o.supersededRows(t, j); n != 1 {
 				t.Errorf("%d superseded decision rows, want 1", n)
 			}
+			// Its time is the job's end: an event's page finds it by that (#792).
+			if got := o.q("SELECT (d.at = j.done_at)::text FROM notification_deliveries d JOIN delivery_jobs j ON j.id = d.job_id WHERE j.id = $1 AND d.reason = 'superseded'", j); got != "true" {
+				t.Errorf("the decision at the job's end: %s, want true", got)
+			}
 			o.noHealth(t, j)
 			if v := superseded(reg, "job"); v != 1 {
 				t.Errorf("superseded{job} = %v, want 1", v)

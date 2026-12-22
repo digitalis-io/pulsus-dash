@@ -146,11 +146,12 @@ func classify(ctx context.Context, err error) error {
 	var se *secretError
 	var sr *core.StateAtRange
 	var si *core.StateAtIncomplete
+	var oor *core.EventOutOfRetention
 	switch {
 	case err == nil:
 		return nil
 	case errors.Is(err, core.ErrNotFound), errors.Is(err, core.ErrScopeDenied), errors.Is(err, core.ErrCursorInvalid),
-		errors.Is(err, core.ErrAckNotActive), errors.Is(err, core.ErrStateAtTooBroad), errors.As(err, &sr), errors.As(err, &si),
+		errors.Is(err, core.ErrAckNotActive), errors.Is(err, core.ErrAckMoved), errors.As(err, &oor), errors.Is(err, core.ErrStateAtTooBroad), errors.As(err, &sr), errors.As(err, &si),
 		errors.Is(err, core.ErrIncidentNotOpen), errors.Is(err, core.ErrIncidentPartialRead), errors.Is(err, core.ErrIncidentMerged):
 		return err
 	case errors.As(err, &hu):
@@ -711,13 +712,7 @@ func (rd *reader) streamTransitions(ctx context.Context, f store.TransitionFilte
 			if err != nil {
 				return budget{}, lastScanned, false, err
 			}
-			it := core.AlertTransition{At: r.At, Kind: r.Kind, From: r.From, To: r.To, FlagsBefore: flagNames(r.FlagsBefore),
-				FlagsAfter: flagNames(r.FlagsAfter), Instance: instanceID(rd.k, rule, r.LabelsHash), RuleVersion: r.RuleVersion,
-				Severity: r.Severity, DataStatus: r.DataStatus, Value: r.Value, Threshold: r.Threshold, EntityID: r.EntityID, Labels: labels}
-			if r.ActorKind != nil && r.ActorID != nil {
-				it.Actor = &core.TransitionActor{Kind: *r.ActorKind, ID: *r.ActorID}
-			}
-			b, err := encodeTransition(it)
+			b, err := encodeTransition(rd.transition(rule, r, labels))
 			if err != nil {
 				return budget{}, lastScanned, false, err
 			}
@@ -739,6 +734,17 @@ func (rd *reader) streamTransitions(ctx context.Context, f store.TransitionFilte
 	}
 }
 
+// transition is the API's image of a row of rule with its redacted labels.
+func (rd *reader) transition(rule uuid.UUID, r store.TransitionRecord, labels map[string]string) core.AlertTransition {
+	it := core.AlertTransition{At: r.At, Kind: r.Kind, From: r.From, To: r.To, FlagsBefore: flagNames(r.FlagsBefore),
+		FlagsAfter: flagNames(r.FlagsAfter), Instance: instanceID(rd.k, rule, r.LabelsHash), RuleVersion: r.RuleVersion,
+		Severity: r.Severity, DataStatus: r.DataStatus, Value: r.Value, Threshold: r.Threshold, EntityID: r.EntityID, Labels: labels}
+	if r.ActorKind != nil && r.ActorID != nil {
+		it.Actor = &core.TransitionActor{Kind: *r.ActorKind, ID: *r.ActorID}
+	}
+	return it
+}
+
 // notification builds the API's notification of rule's member row.
 func (rd *reader) notification(rule uuid.UUID, n store.NotificationRecord) (core.AlertNotification, error) {
 	name, err := redactText(rd.pol, n.CPName)
@@ -750,11 +756,14 @@ func (rd *reader) notification(rule uuid.UUID, n store.NotificationRecord) (core
 	return core.AlertNotification{Job: n.Job, At: n.At, Instance: instanceID(rd.k, rule, lh), SentAs: n.SentAs,
 		AlertState: n.AlertState, Reason: n.Reason, ContactPoint: core.ContactPointRef{UID: n.CPUID, Name: name, Deleted: n.CPDeleted},
 		IntegrationUID: n.IntegrationUID, IntegrationKind: n.IntegrationKind, RouteID: n.RouteID, Outcome: n.Outcome,
-		Attempts: n.Attempts, FinishedAt: n.FinishedAt, Truncated: n.Truncated}, nil
+		Attempts: n.Attempts, FinishedAt: n.FinishedAt, Truncated: n.Truncated, StartsAt: n.StartsAt}, nil
 }
 
 // Notifications implements core.AlertHistory: a page of a rule's alert notifications newest first.
 func (s *Service) Notifications(ctx context.Context, rc *core.RequestCtx, q core.HistoryQuery) (core.NotificationPage, error) {
+	if q.Event != nil {
+		return s.eventNotifications(ctx, rc, q)
+	}
 	filter := filterHash("notifications", q.RuleUID, q.Instance)
 	limit := max(q.Limit, 1)
 	var out core.NotificationPage
@@ -777,8 +786,7 @@ func (s *Service) Notifications(ctx context.Context, rc *core.RequestCtx, q core
 			if len(cur.pos) != 40 {
 				return core.ErrCursorInvalid
 			}
-			f.Before = store.NotificationPos{At: fromMicro(cur.pos[:8]), Job: uuid.UUID(cur.pos[8:24]), LabelsHash: cur.pos[24:32],
-				StartsAt: fromMicro(cur.pos[32:40])}
+			f.Before = notificationPos(cur.pos)
 		}
 		rows, err := rd.tx.Notifications(ctx, f)
 		if err != nil {
@@ -811,15 +819,22 @@ func (s *Service) Notifications(ctx context.Context, rc *core.RequestCtx, q core
 		out.Items = page.items
 		var c cursor
 		if more {
-			last := rows[len(rows)-1]
-			pos := append(micro(last.At), last.Job[:]...)
-			pos = append(append(pos, last.LabelsHash...), micro(last.StartsAt)...)
-			c = cursor{route: routeNotifications, filter: filter, from: from, to: to, pos: pos}
+			c = cursor{route: routeNotifications, filter: filter, from: from, to: to, pos: notificationPlace(rows[len(rows)-1].NotificationPos)}
 		}
 		out.Page, err = next(rd.k, more, c)
 		return err
 	})
 	return out, err
+}
+
+// notificationPlace is a message's place in a cursor, notificationPos what it says.
+func notificationPlace(p store.NotificationPos) []byte {
+	pos := append(micro(p.At), p.Job[:]...)
+	return append(append(pos, p.LabelsHash...), micro(p.StartsAt)...)
+}
+
+func notificationPos(b []byte) store.NotificationPos {
+	return store.NotificationPos{At: fromMicro(b[:8]), Job: uuid.UUID(b[8:24]), LabelsHash: b[24:32], StartsAt: fromMicro(b[32:40])}
 }
 
 // Attempts implements core.AlertHistory: a page of a frozen notification job's sends, oldest

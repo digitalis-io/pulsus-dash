@@ -280,6 +280,12 @@ type (
 		Paused  bool   `json:"paused"`
 		Deleted bool   `json:"deleted"`
 	}
+	toldBeforeJSON struct {
+		At       int64  `json:"at"`
+		StartsAt int64  `json:"startsAt"`
+		Cause    string `json:"cause"`
+		Event    int64  `json:"event"`
+	}
 	historySummaryJSON struct {
 		Fired          int64   `json:"fired"`
 		Flaps          int64   `json:"flaps"`
@@ -319,7 +325,11 @@ type field struct {
 // 404, 503 with the HistoryUnavailable reason (logged), nothing for a cancelled request.
 func (a *historyRoutes) fail(ctx context.Context, w http.ResponseWriter, op string, err error) {
 	var hu *core.HistoryUnavailable
+	var oor *core.EventOutOfRetention
 	switch {
+	case errors.As(err, &oor):
+		WriteErrorBody(w, http.StatusNotFound, api.ErrorBody{Code: api.NotFound, Message: msgHistoryNotFound,
+			Hint: hint("reason", "history.event.outOfRetention", "oldest", oor.Oldest.UnixMilli())})
 	case errors.Is(err, core.ErrCursorInvalid):
 		writeReqError(w, fieldError("/cursor", "history.cursor.invalid", msgInvalidRequest))
 	case errors.Is(err, core.ErrScopeDenied):
@@ -513,6 +523,17 @@ func (a *historyRoutes) notifications(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q.RuleUID = uid
+	if q.Event, ok = timeParam(r.URL.Query(), "event"); !ok {
+		writeReqError(w, queryFail("event"))
+		return
+	}
+	if q.Event != nil {
+		if q.Instance == "" {
+			writeReqError(w, queryFail("instance"))
+			return
+		}
+		q.ReadCheck = authz.ReadFilter(a.d.Authz)
+	}
 	ctx := r.Context()
 	page, err := a.d.AlertHistory.Notifications(ctx, ruleRC(ctx), q)
 	if err == nil {
@@ -522,7 +543,11 @@ func (a *historyRoutes) notifications(w http.ResponseWriter, r *http.Request) {
 		a.fail(ctx, w, "notifications", err)
 		return
 	}
-	a.writePage(ctx, w, r, page.Items, page.Page, field{"rule", toRuleRefJSON(page.Rule)})
+	fields := []field{{"rule", toRuleRefJSON(page.Rule)}}
+	if b := page.ToldBefore; b != nil {
+		fields = append(fields, field{"toldBefore", toldBeforeJSON{At: b.At.UnixMilli(), StartsAt: b.StartsAt.UnixMilli(), Cause: b.Cause, Event: b.Event.UnixMilli()}})
+	}
+	a.writePage(ctx, w, r, page.Items, page.Page, fields...)
 }
 
 func (a *historyRoutes) attempts(w http.ResponseWriter, r *http.Request) {

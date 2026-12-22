@@ -46,12 +46,15 @@ var jsonInteger = regexp.MustCompile(`^-?(0|[1-9][0-9]*)$`)
 type previewRoutes struct {
 	q   *dataRoutes
 	src *pdbsource.Source
+	h   *historyRoutes
 }
 
 func (p *previewRoutes) mount(r interface {
 	Post(pattern string, h http.HandlerFunc)
+	Get(pattern string, h http.HandlerFunc)
 }) {
 	r.Post(rulePreviewRoute, p.serve)
+	r.Get(eventRoute+"/series", p.eventSeries)
 }
 
 // rulePreviewRequest is a decoded body of step 1.
@@ -257,9 +260,14 @@ func (p *previewRoutes) serve(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusInternalServerError, api.Internal, "internal error")
 		return
 	}
+	p.run(w, r, rule, body.from, body.to)
+}
+
+// run is steps 3 to 8 of §3.6 for a rule over [from, to): a draft's, or the stored one of an event (#792).
+func (p *previewRoutes) run(w http.ResponseWriter, r *http.Request, rule rulespec.Rule, from, to int64) {
 	lang := dataLang(rule)
 	// Step 3: the window and the step, before any read.
-	if e := windowStep(rule, lang, body.from, body.to); e != nil {
+	if e := windowStep(rule, lang, from, to); e != nil {
 		writeReqError(w, e)
 		return
 	}
@@ -284,7 +292,7 @@ func (p *previewRoutes) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Step 6: the exact grid of the planned step.
-	grid, err := pulsusdb.ExactGrid(body.from, body.to, planned.StepMs)
+	grid, err := pulsusdb.ExactGrid(from, to, planned.StepMs)
 	if err != nil {
 		writeReqError(w, fieldError("/from", "range.too_long", "the window needs more than 11000 steps"))
 		return
@@ -294,13 +302,13 @@ func (p *previewRoutes) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Step 7: the planned text byte for byte on that grid.
-	head := streamHead{planned: p.plannedJSON(planned), window: windowJSON(body.from, body.to)}
+	head := streamHead{planned: p.plannedJSON(planned), window: windowJSON(from, to)}
 	pointer := queryPointer(rule, planned.Ref)
 	p.q.d.Logger.DebugContext(ctx, "rule_preview", "tenant", binding.Slug, "lang", planned.Lang, "step_ms", planned.StepMs,
 		"points", (grid.End-grid.Start)/grid.Step+1, "request_id", rcFrom(r.Context()).RequestID)
 	if planned.Lang == "logql" {
 		res, err := p.q.d.PulsusDB.LogQueryRange(ctx, rc, pulsusdb.LogRangeQuery{Query: planned.Query, Grid: grid,
-			Window: pulsusdb.LogWindow{LoNs: body.from * 1_000_000, HiNs: body.to * 1_000_000}, Limit: 1, Direction: pulsusdb.Backward})
+			Window: pulsusdb.LogWindow{LoNs: from * 1_000_000, HiNs: to * 1_000_000}, Limit: 1, Direction: pulsusdb.Backward})
 		if err != nil {
 			writeReqError(w, p.runFailure(ctx, err, pointer))
 			return
@@ -423,4 +431,40 @@ func windowJSON(from, to int64) []byte {
 	b = append(b, `,"to":`...)
 	b = append(b, strconv.FormatInt(to, 10)...)
 	return append(b, '}')
+}
+
+// eventSeries is GET …/events/{rule}/{instance}/{at}/series (#792 §3.4): the series of the rule's version
+// that the event began under. The stored spec is decoded as the evaluator decodes it, not checked as a
+// save would: a rule of an older release still has its chart.
+func (p *previewRoutes) eventSeries(w http.ResponseWriter, r *http.Request) {
+	from, ok := timeParam(r.URL.Query(), "from")
+	if !ok || from == nil {
+		writeReqError(w, queryFail("from"))
+		return
+	}
+	to, ok := timeParam(r.URL.Query(), "to")
+	if !ok || to == nil {
+		writeReqError(w, queryFail("to"))
+		return
+	}
+	if !p.h.available(w) {
+		return
+	}
+	ctx := r.Context()
+	q, ok := p.h.eventLookup(r)
+	if !ok {
+		p.h.fail(ctx, w, "event series", core.ErrNotFound)
+		return
+	}
+	v, err := p.h.d.AlertHistory.EventRule(ctx, ruleRC(ctx), q)
+	if err != nil {
+		p.h.fail(ctx, w, "event series", err)
+		return
+	}
+	rule, err := rulespec.Decode(v.Spec, v.SchemaVersion)
+	if err != nil {
+		p.h.encodeFailed(ctx, w, err)
+		return
+	}
+	p.run(w, r, rule, from.UnixMilli(), to.UnixMilli())
 }

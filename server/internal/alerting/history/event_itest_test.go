@@ -187,7 +187,7 @@ func TestEventPastRetention(t *testing.T) {
 				if r := get(t, e.h, eventPath(uid, inst, at(-3*day))); r.reason() != "history.event.outOfRetention" {
 					t.Errorf("live %v: between: %d %s", live, r.status, r.raw)
 				}
-				listed := get(t, e.h, eventsQ(at(-10*day), time.Time{}, "rule", uid)).items()
+				listed := get(t, e.h, eventsQ(base.Add(-399*day), time.Time{}, "rule", uid)).items()
 				if len(listed) != 1 {
 					t.Fatalf("live %v: %d events listed, want 1", live, len(listed))
 				}

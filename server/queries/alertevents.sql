@@ -190,3 +190,153 @@ GROUP BY m.island ORDER BY 1 DESC LIMIT sqlc.arg(lim);
 -- EventCoverage is the start of the organisation's recorded evaluation hours (no row: none).
 -- name: EventCoverage :many
 SELECT c.since FROM alert_replay_coverage c WHERE c.org_id = sqlc.arg(org_id);
+
+-- EventRuleByUID is EventRules of one rule, for the page of one event.
+-- name: EventRuleByUID :many
+SELECT r.id, r.uid, r.title, r.paused, r.deleted_at, r.last_eval_at, r.head_version, c.created_at,
+       coalesce(v.spec->>'ownerTeam', '')::text AS owner_team, coalesce(v.spec->>'interval', '')::text AS interval,
+       coalesce(v.spec->>'severity', '')::text AS severity,
+       (SELECT max(s.resumed_at) FROM rule_pause_spans s WHERE s.org_id = r.org_id AND s.rule_id = r.id)::timestamptz AS resumed_at
+FROM alert_rules r
+JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+CROSS JOIN LATERAL (SELECT f.created_at FROM alert_rule_versions f
+                    WHERE f.org_id = r.org_id AND f.rule_id = r.id ORDER BY f.version LIMIT 1) c
+WHERE r.org_id = sqlc.arg(org_id) AND r.uid = sqlc.arg(uid)::text;
+
+-- EventAt is what the stored rows say of an instance at the time at_: the last state row at or before
+-- it (start_at, …); without one, the state row after it (next_at, whose from_state is the state then)
+-- and the instance's own row with its newest carry (since), which still know a run whose start is past
+-- retention.
+-- name: EventAt :one
+SELECT s.at AS start_at, coalesce(s.id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS start_id, coalesce(s.to_state, '')::text AS start_state,
+       n.at AS next_at, coalesce(n.from_state, '')::text AS next_from, i.state_since AS since, coalesce(i.state, '')::text AS state,
+       coalesce(s.severity, n.severity, y.severity, '')::text AS severity, s.value, s.threshold,
+       coalesce(s.rule_version, n.rule_version, y.rule_version, 0)::bigint AS rule_version,
+       coalesce(s.labels, n.labels, y.labels, i.labels, '{}'::jsonb)::text AS labels
+FROM (SELECT 1) AS one
+LEFT JOIN LATERAL (
+  SELECT t.at, t.id, t.to_state, t.severity, t.value, t.threshold, t.rule_version, t.labels FROM alert_transitions t
+  WHERE t.org_id = sqlc.arg(org_id) AND t.rule_id = sqlc.arg(rule_id) AND t.labels_hash = sqlc.arg(labels_hash) AND t.kind = 'state'
+    AND t.at <= sqlc.arg(at_)::timestamptz
+  ORDER BY t.at DESC, t.id DESC LIMIT 1) s ON true
+LEFT JOIN LATERAL (
+  SELECT t.at, t.from_state, t.severity, t.rule_version, t.labels FROM alert_transitions t
+  WHERE s.at IS NULL AND t.org_id = sqlc.arg(org_id) AND t.rule_id = sqlc.arg(rule_id) AND t.labels_hash = sqlc.arg(labels_hash) AND t.kind = 'state'
+    AND t.at > sqlc.arg(at_)::timestamptz
+  ORDER BY t.at, t.id LIMIT 1) n ON true
+LEFT JOIN alert_instances i ON s.at IS NULL AND n.at IS NULL AND i.org_id = sqlc.arg(org_id) AND i.rule_id = sqlc.arg(rule_id)
+  AND i.labels_hash = sqlc.arg(labels_hash)
+LEFT JOIN LATERAL (
+  SELECT c.severity, c.rule_version, c.labels FROM alert_transition_carries c
+  WHERE i.state_since IS NOT NULL AND c.org_id = i.org_id AND c.rule_id = i.rule_id AND c.labels_hash = i.labels_hash AND c.state_since = i.state_since
+  ORDER BY c.at DESC LIMIT 1) y ON true;
+
+-- EventBeside is the instance's rows around a run that began at start_at (or, when that is past
+-- retention, that is under way at it): the state row before it, the last active one before it, its oldest
+-- visible state row, the next active one, and the next in the run's own state.
+-- name: EventBeside :one
+SELECT (SELECT t.at FROM alert_transitions t WHERE t.org_id = sqlc.arg(org_id) AND t.rule_id = sqlc.arg(rule_id) AND t.labels_hash = sqlc.arg(labels_hash)
+          AND t.kind = 'state' AND t.at < sqlc.arg(start_at)::timestamptz ORDER BY t.at DESC, t.id DESC LIMIT 1)::timestamptz AS before_at,
+       coalesce((SELECT t.to_state FROM alert_transitions t WHERE t.org_id = sqlc.arg(org_id) AND t.rule_id = sqlc.arg(rule_id) AND t.labels_hash = sqlc.arg(labels_hash)
+          AND t.kind = 'state' AND t.at < sqlc.arg(start_at)::timestamptz ORDER BY t.at DESC, t.id DESC LIMIT 1), '')::text AS before_state,
+       (SELECT t.at FROM alert_transitions t WHERE t.org_id = sqlc.arg(org_id) AND t.rule_id = sqlc.arg(rule_id) AND t.labels_hash = sqlc.arg(labels_hash)
+          AND t.kind = 'state' AND t.to_state IN ('firing','nodata','error') AND t.at < sqlc.arg(start_at)::timestamptz ORDER BY t.at DESC, t.id DESC LIMIT 1)::timestamptz AS previous_at,
+       (SELECT t.at FROM alert_transitions t WHERE t.org_id = sqlc.arg(org_id) AND t.rule_id = sqlc.arg(rule_id) AND t.labels_hash = sqlc.arg(labels_hash)
+          AND t.kind = 'state' AND t.at <= sqlc.arg(start_at)::timestamptz ORDER BY t.at, t.id LIMIT 1)::timestamptz AS oldest_at,
+       (SELECT t.at FROM alert_transitions t WHERE t.org_id = sqlc.arg(org_id) AND t.rule_id = sqlc.arg(rule_id) AND t.labels_hash = sqlc.arg(labels_hash)
+          AND t.kind = 'state' AND t.to_state IN ('firing','nodata','error') AND t.at > sqlc.arg(start_at)::timestamptz ORDER BY t.at, t.id LIMIT 1)::timestamptz AS next_at,
+       (SELECT t.at FROM alert_transitions t WHERE t.org_id = sqlc.arg(org_id) AND t.rule_id = sqlc.arg(rule_id) AND t.labels_hash = sqlc.arg(labels_hash)
+          AND t.kind = 'state' AND t.to_state = sqlc.arg(state)::text AND t.at > sqlc.arg(start_at)::timestamptz ORDER BY t.at, t.id LIMIT 1)::timestamptz AS next_same_at;
+
+-- EventLog is the rows of a run, newest first: the evaluator's from log_from (its start, or the pending
+-- row before it) up to its end, the state row that ended it with them; and the acks written in it, by the
+-- start that they name (since_from to since_to), whatever their own time.
+-- name: EventLog :many
+SELECT t.at, t.id, t.labels_hash, t.kind, t.from_state, t.to_state, t.flags_before, t.flags_after, t.rule_version, t.severity,
+       t.data_status, t.value, t.threshold, t.entity_id, t.actor_kind, t.actor_id, t.labels::text AS labels
+FROM alert_transitions t
+WHERE t.org_id = sqlc.arg(org_id) AND t.rule_id = sqlc.arg(rule_id) AND t.labels_hash = sqlc.arg(labels_hash)
+  AND t.at >= least(sqlc.arg(log_from)::timestamptz, sqlc.arg(since_from)::timestamptz - interval '1 hour')
+  AND CASE WHEN t.actor_kind IS NULL
+      THEN t.at >= sqlc.arg(log_from)::timestamptz AND (sqlc.narg(end_at)::timestamptz IS NULL OR t.at < sqlc.narg(end_at)::timestamptz
+        OR (t.at = sqlc.narg(end_at)::timestamptz AND t.kind = 'state'))
+      ELSE t.from_since >= sqlc.arg(since_from)::timestamptz AND t.from_since <= sqlc.arg(since_to)::timestamptz END
+ORDER BY t.at DESC, t.id DESC
+LIMIT sqlc.arg(lim);
+
+-- EventPanels is the panels of live boards that a rule's head is linked to and that are still there,
+-- with their titles.
+-- name: EventPanels :many
+SELECT l.board_uid, b.title AS board_title, l.panel_id, coalesce(p.panel->>'title', '')::text AS panel_title
+FROM alert_rule_links l
+JOIN boards b ON b.org_id = l.org_id AND b.uid = l.board_uid AND b.deleted_at IS NULL
+JOIN board_versions v ON v.org_id = b.org_id AND v.board_id = b.id AND v.version = b.head_version
+CROSS JOIN LATERAL (SELECT coalesce(
+    jsonb_path_query_first(v.spec, '$.panels[*] ? (@.id == $id)', jsonb_build_object('id', l.panel_id)),
+    jsonb_path_query_first(v.spec, '$.sections[*].panels[*] ? (@.id == $id)', jsonb_build_object('id', l.panel_id))) AS panel) p
+WHERE l.org_id = sqlc.arg(org_id) AND l.rule_id = sqlc.arg(rule_id) AND p.panel IS NOT NULL
+ORDER BY b.title, l.board_uid, l.panel_id;
+
+-- EventNotifications is InstanceNotifications of one run (T16-043): the messages with the run's alert
+-- state that name a start inside it; and those that name an earlier start and were sent from its start
+-- until the next run in that state began (the alert went on from an earlier run). One of the latter sent
+-- as resolved counts only when this run had ended by then, and not when it closes an earlier run: the
+-- run at the start it names ended by itself, and it was not sent as firing again since the run after
+-- that one began. With damping one message can close several runs, which the rows don't tell apart.
+-- name: EventNotifications :many
+SELECT n.at, n.job_id, n.labels_hash, n.starts_at, n.sent_as, n.alert_state, j.reason, j.route_id, j.integration_uid,
+       j.integration_kind, j.outcome, j.attempts, j.finished_at, j.truncated, coalesce(c.uid, '')::text AS cp_uid,
+       coalesce(c.name, '')::text AS cp_name, (c.id IS NULL OR c.deleted_at IS NOT NULL)::boolean AS cp_deleted
+FROM (SELECT x.org_id, x.rclass, x.at, x.job_id, x.labels_hash, x.starts_at, x.sent_as, x.alert_state FROM alert_notifications x
+      WHERE x.org_id = sqlc.arg(org_id) AND x.rule_id = sqlc.arg(rule_id) AND x.labels_hash = sqlc.arg(labels_hash)
+        AND x.alert_state = sqlc.arg(state)::text AND x.at >= sqlc.arg(start_at)::timestamptz - interval '1 hour'
+        AND (x.at, x.job_id, x.labels_hash, x.starts_at)
+            < (sqlc.arg(before_at)::timestamptz, sqlc.arg(before_job)::uuid, sqlc.arg(before_hash)::bytea, sqlc.arg(before_starts)::timestamptz)
+        AND CASE WHEN x.starts_at >= sqlc.arg(start_at)::timestamptz
+            THEN sqlc.narg(end_at)::timestamptz IS NULL OR x.starts_at < sqlc.narg(end_at)::timestamptz
+            ELSE x.at >= sqlc.arg(start_at)::timestamptz AND (sqlc.narg(next_at)::timestamptz IS NULL OR x.at < sqlc.narg(next_at)::timestamptz)
+              AND (x.sent_as = 'firing' OR (sqlc.narg(end_at)::timestamptz IS NOT NULL AND x.at >= sqlc.narg(end_at)::timestamptz
+                AND (sqlc.arg(damping)::boolean
+                  OR coalesce((SELECT e.to_state NOT IN ('resolved','normal') FROM alert_transitions e
+                       WHERE e.org_id = x.org_id AND e.rule_id = x.rule_id AND e.labels_hash = x.labels_hash AND e.kind = 'state' AND e.at > x.starts_at
+                       ORDER BY e.at, e.id LIMIT 1), true)
+                  OR EXISTS (SELECT 1 FROM alert_notifications f WHERE f.org_id = x.org_id AND f.rule_id = x.rule_id AND f.labels_hash = x.labels_hash
+                       AND f.alert_state = x.alert_state AND f.sent_as = 'firing' AND f.starts_at = x.starts_at
+                       AND f.at >= (SELECT r.at FROM alert_transitions r
+                         WHERE r.org_id = x.org_id AND r.rule_id = x.rule_id AND r.labels_hash = x.labels_hash AND r.kind = 'state' AND r.to_state = x.alert_state
+                           AND r.at > x.starts_at ORDER BY r.at, r.id LIMIT 1)))))
+            END
+      ORDER BY x.at DESC, x.job_id DESC, x.labels_hash DESC, x.starts_at DESC LIMIT sqlc.arg(lim)) n
+CROSS JOIN LATERAL (SELECT l.reason, l.route_id, l.integration_uid, l.integration_kind, l.outcome, l.attempts, l.finished_at, l.truncated,
+    l.contact_point_id FROM notification_job_log l
+  WHERE l.org_id = n.org_id AND l.at = n.at AND l.job_id = n.job_id LIMIT 1) j
+LEFT JOIN contact_points c ON c.org_id = n.org_id AND c.id = j.contact_point_id
+ORDER BY n.at DESC, n.job_id DESC, n.labels_hash DESC, n.starts_at DESC;
+
+-- JobDecisions is the texts of the decisions that ended the given expired jobs, by job: the decision row
+-- of the transaction that finished it. A digest writes one for a member that it drops too, but earlier.
+-- name: JobDecisions :many
+SELECT DISTINCT ON (d.job_id) d.job_id, coalesce(d.error, '')::text AS error
+FROM ROWS FROM (unnest(sqlc.arg(job_ids)::uuid[]), unnest(sqlc.arg(finished_ats)::timestamptz[])) AS u(job_id, finished_at)
+JOIN notification_deliveries d ON d.job_id = u.job_id AND d.at = u.finished_at
+WHERE d.org_id = sqlc.arg(org_id) AND d.attempt = 0 AND d.status = 'expired' AND d.reason = 'superseded'
+ORDER BY d.job_id, d.id;
+
+-- StatesBefore is an instance's state rows before a time, newest first.
+-- name: StatesBefore :many
+SELECT t.at, t.to_state FROM alert_transitions t
+WHERE t.org_id = sqlc.arg(org_id) AND t.rule_id = sqlc.arg(rule_id) AND t.labels_hash = sqlc.arg(labels_hash) AND t.kind = 'state'
+  AND t.at < sqlc.arg(before_at)::timestamptz
+ORDER BY t.at DESC, t.id DESC LIMIT sqlc.arg(lim);
+
+-- LastTold is the last delivered message that carried an instance in a state as firing, sent in [from_at,
+-- to_at) and naming a start in the same range.
+-- name: LastTold :many
+SELECT x.starts_at, x.at, coalesce(j.finished_at, x.at)::timestamptz AS delivered_at
+FROM alert_notifications x
+CROSS JOIN LATERAL (SELECT l.finished_at FROM notification_job_log l
+  WHERE l.org_id = x.org_id AND l.at = x.at AND l.job_id = x.job_id AND l.outcome = 'delivered' LIMIT 1) j
+WHERE x.org_id = sqlc.arg(org_id) AND x.rule_id = sqlc.arg(rule_id) AND x.labels_hash = sqlc.arg(labels_hash) AND x.alert_state = sqlc.arg(state)::text
+  AND x.sent_as = 'firing' AND x.at >= sqlc.arg(from_at)::timestamptz AND x.at < sqlc.arg(to_at)::timestamptz
+  AND x.starts_at >= sqlc.arg(from_at)::timestamptz AND x.starts_at < sqlc.arg(to_at)::timestamptz
+ORDER BY x.at DESC, x.job_id DESC LIMIT 1;

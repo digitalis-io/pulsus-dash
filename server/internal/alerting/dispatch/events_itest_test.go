@@ -119,12 +119,22 @@ func TestEventNotifications(t *testing.T) {
 					})
 					return at.UnixMilli()
 				}
+				moved := []uuid.UUID{}
 				delivered := func(as string, start int64) {
 					t.Helper()
 					waitFor(t, 30*time.Second, fmt.Sprintf("the %s message of %d delivered", as, start), func() bool {
 						return e.n(t, `SELECT count(*) FROM alert_notifications a JOIN notification_job_log l USING (org_id, job_id) WHERE a.rule_id = $1
 							AND a.sent_as = $2 AND a.starts_at = $3 AND l.outcome = 'delivered'`, r, as, time.UnixMilli(start)) > 0
 					})
+					// The ticks run ahead of the database's clock here, by which messages are recorded, and never do
+					// otherwise: the new ones are moved to just after the tick that they answer.
+					for _, table := range []string{"notification_job_log", "alert_notifications"} {
+						storetest.Exec(t, e.tdb.SuperURL, "UPDATE "+table+" SET at = $1::timestamptz + (at - date_trunc('second', at)) WHERE NOT job_id = ANY($2)",
+							ev.Now().Add(time.Second), moved)
+					}
+					if err := json.Unmarshal([]byte(e.q("SELECT coalesce(json_agg(job_id), '[]')::text FROM notification_job_log")), &moved); err != nil {
+						t.Fatal(err)
+					}
 				}
 				check := func(what string, runs []eventRun, want ...eventRun) {
 					t.Helper()
@@ -174,11 +184,15 @@ func TestEventNotifications(t *testing.T) {
 					}
 					return
 				}
-				for range 3 {
-					tick(true)
+				for i := range 3 {
+					f := tick(true)
+					delivered("firing", f)
 					tick(false)
+					if i == 2 { // flapping from here: a change is told only once it holds, a tick later
+						tick(false)
+					}
+					delivered("resolved", f)
 				}
-				// Flapping from here: the change is told only once it holds, a tick later.
 				start := tick(true)
 				late := tick(true)
 				delivered("firing", late)
