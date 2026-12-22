@@ -170,6 +170,7 @@ export const routingMessages = {
 
   // Refusals (§4.5).
   at: 'Route {n}',
+  atMute: 'Muting rule {n}',
   line: 'Line {n}',
   'error.duration.invalid': 'Use 30s, 5m or 4h.',
   'error.duration.range':

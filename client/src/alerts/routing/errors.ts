@@ -27,6 +27,9 @@ export function mapErrors(fields: readonly FieldError[], at: readonly number[]):
     const [route = ''] = /^(\/routes\/\d+)*/.exec(path) ?? [];
     const place = route.match(/\d+/g)?.map(Number) ?? [];
     const elsewhere = mine === null && path !== '' && route !== own;
+    // A muting rule, or all of them, which only the line tells.
+    const mute = /^\/inhibitRules(?:\/(\d+))?/.exec(path);
+    const rule = mute?.[1];
     return {
       uid: null,
       field: mine,
@@ -35,7 +38,13 @@ export function mapErrors(fields: readonly FieldError[], at: readonly number[]):
       text: errorText(key),
       where: [
         ...(line === undefined ? [] : [tr('line', { n: line })]),
-        ...(elsewhere ? [place.length === 0 ? tr('root') : tr('at', { n: numberOf(place) })] : []),
+        ...(mute !== null
+          ? rule === undefined
+            ? []
+            : [tr('atMute', { n: Number(rule) + 1 })]
+          : elsewhere
+            ? [place.length === 0 ? tr('root') : tr('at', { n: numberOf(place) })]
+            : []),
       ].join(', '),
     };
   });

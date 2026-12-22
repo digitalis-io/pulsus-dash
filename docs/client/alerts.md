@@ -1302,13 +1302,16 @@ otherwise the base stays, so the next save is a conflict.
 stored policy and the holder's used-by.
 
 `DeleteContactPoint.tsx` tells a route of the stored version (point it elsewhere) from one that alerts
-only still follow, and from open notifications, by the used-by lists or the refusal's `hint.refs`.
+only still follow, and from open notifications, by the used-by lists or the refusal's `hint.refs`. For the
+default contact point the used-by count also holds notifications sent by its role, which hold nothing
+back, so it is not given as a cause; the refusal's own count is.
 
 ### Lost answers and tests
 
 The client names a new contact point (12 random characters), so a create whose answer is lost is
 looked for by that uid: found, it is the created one; not found, the next save uses the same uid, and
-`uid_taken` then means the first one landed. A test's uid reaches the new page in navigation state,
+`uid_taken` then means the first one landed. Found at version 1 it holds what this page sent; at any later
+version someone else has changed it, so it goes to the conflict dialog. A test's uid reaches the new page in navigation state,
 which is cleared before the test is sent, so a reload or Back never sends it again. A test's answer
 says when the form was changed meanwhile (`edited`) or when the point's version moved.
 

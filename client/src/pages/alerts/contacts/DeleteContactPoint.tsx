@@ -31,7 +31,7 @@ interface Refs {
 /**
  * What must end before it can be deleted, given the version saved last (`head`; undefined: it could
  * not be read): `current`, a route of that version; alerts that still follow an earlier one; open
- * notifications. Groups that are not known are undefined too.
+ * notifications (`groups`; undefined: how many of them name it is not known).
  */
 function waitsFor(
   versions: readonly number[],
@@ -46,6 +46,7 @@ function waitsFor(
       : head === undefined
         ? [tc('contacts.delete.unknown')]
         : [old < head ? tc('contacts.delete.oldVersion', { old, n: head }) : current]),
+    ...(groups === undefined && versions.length > 0 ? [tc('contacts.delete.maybeGroups')] : []),
     ...(groups === 1 ? [tc('contacts.delete.group')] : []),
     ...(groups !== undefined && groups > 1 ? [tc('contacts.delete.groups', { n: groups })] : []),
   ];
@@ -156,6 +157,9 @@ export function DeleteContactPoint(p: {
     }
   };
 
+  // For the default contact point the count holds those sent by its role too, which hold nothing back.
+  const byRole = p.point.isDefault || usedBy?.routes.some((r) => r.viaDefault) === true;
+  const groups = byRole && usedBy?.groups !== 0 ? undefined : usedBy?.groups;
   // Only a route that names it holds it back, not one that goes by the default.
   const naming = usedBy?.routes.filter((r) => r.explicit).flatMap((r) => r.versions.map(Number));
   let body: JSX.Element;
@@ -200,7 +204,7 @@ export function DeleteContactPoint(p: {
         )}
         {refused && (
           <p role="alert" className={cx(styles['dialogText'], styles['strong'])}>
-            {blocked ?? waitsFor(naming ?? [], usedBy.groups, head, tc('contacts.delete.blocked'))}
+            {blocked ?? waitsFor(naming ?? [], groups, head, tc('contacts.delete.blocked'))}
           </p>
         )}
         {used && !refused && (

@@ -503,8 +503,9 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
 
   /**
    * A create under the client's own uid (§4.4): when its answer is lost the contact point is read
-   * by that uid. One that an earlier, lost create made holds that create's content, so the draft
-   * is kept over it and saved again by the user.
+   * by that uid. At version 1 it holds what this page sent: one that an earlier, lost create made is
+   * kept under the draft, which the user saves again. At any later version someone else has changed
+   * it: a conflict, for the user to decide.
    */
   const create = async (d: ContactDraft, test?: string): Promise<void> => {
     let landed: ContactPoint;
@@ -522,6 +523,10 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
         setMessage(
           tc(isApiError(e2, 'notFound') ? 'contacts.editor.notCreated' : 'contacts.editor.lost'),
         );
+        return;
+      }
+      if (landed.version > 1) {
+        setConflict(landed);
         return;
       }
       if (taken || lostCreate.current) {
@@ -910,6 +915,14 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
           onLoad={() => {
             accept(conflict, null);
             setConflict(null);
+            // One that was being created has an address of its own now.
+            if (base === null) {
+              guard.allow();
+              void navigate(
+                { ...to(conflict.uid), search: location.search },
+                { replace: true, state: null },
+              );
+            }
           }}
           onSaveMine={() => {
             const mine = rebase(draft, conflict);
