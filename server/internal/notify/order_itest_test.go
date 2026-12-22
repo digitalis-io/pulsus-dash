@@ -40,6 +40,7 @@ const (
 // cast gives each alert name one rule and one start, so that messages of a cast name the same alerts.
 type cast struct {
 	ids   map[string]int
+	rules map[string]uuid.UUID // the rules that exist, by alert name
 	start time.Time
 }
 
@@ -52,6 +53,9 @@ func (c *cast) rule(name string) uuid.UUID {
 	if !ok {
 		n = len(c.ids) + 1
 		c.ids[name] = n
+	}
+	if id, ok := c.rules[name]; ok {
+		return id
 	}
 	return uuid.MustParse(fmt.Sprintf("00000000-0000-4000-8000-%012x", n))
 }
@@ -499,7 +503,7 @@ func TestTakeEnds(t *testing.T) {
 		// An alert that still fires but is inhibited: no later message lists it.
 		{"16-still-fires", after([]before{{firing, ""}}, "B", "~A"), "B A"},
 		{"16-frozen", after([]before{{firing, ""}, {[]string{"B", "A"}, frozen}}, "C", "~A"), "C A"},
-		{"16-in-a-resolved-message", after([]before{{firing, ""}}, "-B", "~A"), "-B A"},
+		{"16-in-a-resolved-message", after([]before{{firing, ""}}, "-B", "~A"), "A -B"},
 		{"16-delivered-before", after([]before{{firing, delivered}}, "B", "~A"), "B"},
 		{"16-refused", after([]before{{firing, ""}, {[]string{"B", "A"}, refused}}, "C", "~A"), "C"},
 		{"16-past-a-failed-one", after([]before{{firing, ""}, {[]string{"B", "A"}, usedUp}}, "C", "~A"), "C A"},
@@ -560,6 +564,61 @@ func TestTakeEnds(t *testing.T) {
 		}
 		if n := hooks.count(notify.HookLoadTemplates); n != 2 {
 			t.Errorf("10-loaded-twice: %d loads", n)
+		}
+	})
+}
+
+// TestOrderTakenHeldShown (#772 code review r2 #2): a message of one firing alert and twelve ended ones takes
+// over an inhibited alert whose rule is paused. Slack and Teams list the first ones of a long message: the held
+// alert, whose own page is skipped, is among them.
+func TestOrderTakenHeldShown(t *testing.T) {
+	orderClusters(t, func(t *testing.T, e *env) {
+		e.start(t, wopts{})
+		for kind, path := range map[string]string{"slack": "/services/T000/B000/x", "teams": "/workflows/x"} {
+			rc := newReceiver(t, busyFirst(1))
+			l := e.laneQ(notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{Hook: notifytest.Hook{Kind: kind, URL: rc.URL + path}}), "g")
+			l.rules = map[string]uuid.UUID{"Held rule": e.seedRule(t)}
+			of := func(j *notifytest.Job) { j.IntegrationKind = kind }
+			m1 := l.add(t, l.msg("Held rule"), of)
+			e.parked(t, m1)
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_rules SET paused = true WHERE id = $1", l.rules["Held rule"])
+			specs := []string{"Page", "~Held rule"}
+			for i := range 12 {
+				specs = append(specs, fmt.Sprint("-Ended ", i+1))
+			}
+			m2 := l.add(t, l.msg(specs...), of)
+			waitFor(t, 30*time.Second, kind+": the message that passes", e.done(t, m2))
+			body := string(rc.all()[1].body)
+			if strings.Contains(body, "Ended 12") {
+				t.Fatalf("%s: the message is not long enough to be cut: %s", kind, body)
+			}
+			if !strings.Contains(body, "Held rule") {
+				t.Errorf("%s: the message does not show the held alert: %s", kind, body)
+			}
+		}
+	})
+}
+
+// TestOrderCarriedToldOnce (#772 code review r2 #4): an inhibited alert was delivered long ago, and that message
+// is pruned; a later message about it still waits. The one that passes does not tell the alert again.
+func TestOrderCarriedToldOnce(t *testing.T) {
+	orderClusters(t, func(t *testing.T, e *env) {
+		rc := newReceiver(t, func(i int, w http.ResponseWriter, _ *http.Request) {
+			if i == 1 {
+				busy(w)
+			}
+		})
+		l := e.laneQ(e.hookPoint(t, rc.URL), "g")
+		e.start(t, wopts{})
+		m0 := l.add(t, l.msg("A"))
+		waitFor(t, 30*time.Second, "A's page", e.done(t, m0))
+		m1 := l.add(t, l.msg("A"))
+		e.parked(t, m1)
+		storetest.Exec(t, e.tdb.SuperURL, "DELETE FROM delivery_jobs WHERE id = $1", m0)
+		m2 := l.add(t, l.msg("B", "~A"))
+		waitFor(t, 30*time.Second, "B's page", e.done(t, m2))
+		if got := rc.said(t); got != "A | A | B" {
+			t.Errorf("the receiver got %q, want A not told again", got)
 		}
 	})
 }
