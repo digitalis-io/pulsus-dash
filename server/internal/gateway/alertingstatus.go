@@ -208,7 +208,7 @@ func toStatusJSON(st core.AlertingStatus) alertingStatusJSON {
 	for _, c := range st.ContactPoints {
 		state, ratio, delivered, failed, lastDelivered, lastFailed := core.DeliveryHealth(c.Outcomes)
 		out.ContactPoints = append(out.ContactPoints, alertingContactPointJSON{UID: c.UID, Name: c.Name, IsDefault: c.IsDefault,
-			Health: string(state), SuccessRatio: ratio, Pending: c.Pending, Delivered1h: delivered, Failed1h: failed, Unsent1h: core.Unsent(c.Outcomes),
+			Health: string(state), SuccessRatio: ratio, Pending: c.Pending, Delivered1h: delivered, Failed1h: failed, Unsent1h: c.Outcomes.Unsent,
 			LastDeliveredAt: epochOrNil(lastDelivered), LastFailedAt: epochOrNil(lastFailed)})
 	}
 	out.Pipeline = pipelineJSON(st.Pipeline)

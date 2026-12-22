@@ -310,7 +310,7 @@ func TestContactPointHealthJSON(t *testing.T) {
 	status := int64(429)
 	fail := &core.DeliveryFailure{At: at, Integration: "a1", Kind: "slack", Class: "http_status", Status: &status}
 	since := at.Add(-48 * time.Hour)
-	cp.Health.Outcomes.Sends["expired"] = core.OutcomeCount{N: 2, Last: at}
+	cp.Health.Outcomes.Unsent = 2
 	cp.Health.Week = core.DeliveryWeek{Since: &since, Sent: 212, Failed: 1, LastFailure: fail, Integrations: []core.IntegrationWeek{
 		{UID: "a1", Sent: 212, Failed: 1, LastFailed: true, LastFailure: fail}, {UID: "b2"}}}
 	const failJSON = `{"at":1796301000000,"class":"http_status","integration":"a1","kind":"slack","status":429}`

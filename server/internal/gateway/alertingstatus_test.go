@@ -44,7 +44,7 @@ func liveStatus() core.AlertingStatus {
 			{UID: "ops", Name: "Ops", IsDefault: true, Pending: 1, Outcomes: core.DeliveryOutcomes{Sends: map[string]core.OutcomeCount{
 				"delivered": {N: 3, Last: statusTick}, "retrying": {N: 1, Last: statusTick.Add(-time.Minute)},
 				"expired": {N: 1, Last: statusTick.Add(-2 * time.Minute)}},
-				Tests: map[string]core.OutcomeCount{"expired": {N: 4, Last: statusTick}}}},
+				Tests: map[string]core.OutcomeCount{"expired": {N: 4, Last: statusTick}}, Unsent: 1}},
 		},
 		Self:        memberB,
 		ClockOffset: 1500 * time.Microsecond,

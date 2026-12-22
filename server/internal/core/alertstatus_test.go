@@ -47,14 +47,3 @@ func TestDeliveryHealth(t *testing.T) {
 		t.Errorf("counts %d %d, last %v %v; want 2, 3, %v, %v", d, f, ld, lf, at(3), at(4))
 	}
 }
-
-// TestUnsent (#765): of the failures, only the messages that expired without a try are unsent.
-func TestUnsent(t *testing.T) {
-	if n := Unsent(DeliveryOutcomes{Sends: map[string]OutcomeCount{"expired": {N: 2}, "failed": {N: 3}, "retrying": {N: 1}},
-		Tests: map[string]OutcomeCount{"expired": {N: 5}}}); n != 2 {
-		t.Errorf("Unsent = %d, want 2", n)
-	}
-	if n := Unsent(DeliveryOutcomes{}); n != 0 {
-		t.Errorf("Unsent without rows = %d, want 0", n)
-	}
-}

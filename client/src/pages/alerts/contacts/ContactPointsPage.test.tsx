@@ -184,6 +184,24 @@ describe('contact point list (#763 §4.9)', () => {
   });
 });
 
+describe('when each was updated (#765 review r1 #1, #9)', () => {
+  it('is by the time of the answer, short, with the full time in the tooltip', async () => {
+    // The time bar's anchor is 19 Nov 2026 13:03; the list is read now.
+    const old = '2026-11-19T12:30:05Z';
+    const fresh = new Date(Date.now() - 5 * 60_000).toISOString();
+    await open([
+      point({ uid: 'a', name: 'Alpha', updatedAt: old }),
+      point({ uid: 'b', name: 'Beta', updatedAt: fresh }),
+    ]);
+    const [alpha, beta] = (await rows()).map(
+      (r) => within(r).getAllByRole('cell')[4] as HTMLElement,
+    );
+    expect(alpha?.textContent).toMatch(/^19 Nov (\d{4} )?12:30$/);
+    expect(within(alpha as HTMLElement).getByTitle('19 Nov 2026, 12:30:05')).toBeTruthy();
+    expect(beta?.textContent).toBe('5 min ago');
+  });
+});
+
 describe('health in the list (#765 §4.3)', () => {
   const both = [integration('s1', 'slack'), integration('e1', 'email')];
   const all = [...both, integration('w1', 'webhook')];

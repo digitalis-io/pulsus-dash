@@ -1314,9 +1314,9 @@ describe('the health card (#765 §4.3, ALR-060, ALR-068)', () => {
       integrations: [weekRow('slack0', true), weekRow('email1')],
     };
     const got = await lines(health({ delivered: 12, failed: 0 }, week), ['slack', 'email']);
-    expect(got[0]).toMatch(/Last message failed$/);
-    expect(got.at(-1)).toBe('Last message failed: Slack');
-    expect(got).toContain('This address no longer exists (404).');
+    expect(got[0]).toMatch(/Last message failed: Slack$/);
+    expect(got.at(-1)).toBe('This address no longer exists (404).');
+    expect(got.join('\n').match(/Last message failed/g)).toHaveLength(1);
   });
 
   it('says a message was never sent, and forgets the mark on a delivery', async () => {
@@ -1346,6 +1346,56 @@ describe('the health card (#765 §4.3, ALR-060, ALR-068)', () => {
       expect.stringMatching(/Nothing sent in the last hour$/),
       'Last 7 d: 212 sent · 0 failed',
     ]);
+  });
+
+  it('names every kind whose last message failed, unless all did', async () => {
+    const row = (marked: boolean): Parameters<typeof health>[1] => ({
+      integrations: [weekRow('slack0', true), weekRow('email1', true), weekRow('webhook2', marked)],
+    });
+    const hour = { delivered: 3, failed: 2 };
+    const some = await lines(health(hour, row(false)), ['slack', 'email', 'webhook']);
+    expect(some[0]).toMatch(/Last message failed: Slack, Email$/);
+    cleanup();
+    const all = await lines(health(hour, row(true)), ['slack', 'email', 'webhook']);
+    expect(all[0]).toMatch(/Last message failed$/);
+  });
+
+  it('dates a failure by the time of the answer, not of the time bar (review r1 #1)', async () => {
+    // The time bar's anchor is 19 Nov 2026 13:03; the answer is read now.
+    const early = Date.UTC(2026, 10, 19, 8, 2);
+    const week = (at: number, since?: number) => ({
+      failed: 1,
+      lastFailure: failure({ at }),
+      integrations: [weekRow('slack0')],
+      ...(since === undefined ? {} : { since }),
+    });
+    const hour = { delivered: 1, failed: 0 };
+    const old = await lines(health(hour, week(early, early)));
+    expect(old[2]).toMatch(
+      /^Since 19 Nov (\d{4} )?08:02: .*\(Slack 429 at 19 Nov (\d{4} )?08:02\)$/,
+    );
+    cleanup();
+    const fresh = await lines(health(hour, week(Date.now())));
+    expect(fresh[2]).toMatch(/\(Slack 429 at \d\d:\d\d\)$/);
+  });
+
+  it('drops the mark once the failing integration is disabled and saved (review r1 #2)', async () => {
+    const week = { failed: 1, integrations: [weekRow('slack0', true), weekRow('email1')] };
+    const s = await open('payments', [
+      point({
+        integrations: [integration('slack0', 'slack'), integration('email1', 'email')],
+        health: health({ delivered: 3, failed: 0 }, week),
+      }),
+    ]);
+    const region = await screen.findByRole('region', { name: 'Health' });
+    expect(region.textContent).toContain('Last message failed: Slack');
+    const c = await card(/^Slack/);
+    await s.user.click(within(c).getByRole('button', { name: /^Slack/ }));
+    await s.user.click(within(c).getByRole('checkbox', { name: 'Enabled' }));
+    await s.user.click(save());
+    await screen.findByText('v8');
+    expect(region.textContent).not.toContain('Last message failed');
+    expect(region.textContent).toContain('Healthy');
   });
 
   it("shows the last hour alone from an earlier release's replica", async () => {

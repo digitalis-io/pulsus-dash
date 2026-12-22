@@ -320,6 +320,9 @@ func TestLastFailureCause(t *testing.T) {
 					status: "unknown", class: "lost", error: "claim expired; outcome unknown"}}}, "webhook|not_sent|-|secret not usable"},
 				{"a 500, then disabled", ending{kind: "slack", status: "failed", last: "integration disabled", attempt: 1, rows: []tryRow{{attempt: 1, status: "retrying",
 					class: "http_status", error: "send failed: HTTP 500", code: 500}}}, "slack|not_sent|-|integration disabled"},
+				{"a 500, a token expired before the wire, then replaced", ending{status: "expired", last: tNewer, attempt: 2, notSent: 1, rows: []tryRow{
+					{attempt: 1, status: "retrying", class: "http_status", error: "send failed: HTTP 500", code: 500},
+					{attempt: 2, status: "retrying", class: "not_sent", error: "not sent: access token expiring"}}}, "webhook|http_status|500|-"},
 				{"delivered", ending{status: "delivered", attempt: 1}, "-|-"},
 			} {
 				cp := seedContactPoint(t, d, org, "cause-"+strconv.Itoa(i))

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -42,7 +44,7 @@ func (e *env) lastHour(t *testing.T, uid string) string {
 	}
 	hour := func(o core.DeliveryOutcomes) string {
 		state, _, delivered, failed, _, _ := core.DeliveryHealth(o)
-		return fmt.Sprintf("%s delivered %d failed %d unsent %d", state, delivered, failed, core.Unsent(o))
+		return fmt.Sprintf("%s delivered %d failed %d unsent %d", state, delivered, failed, o.Unsent)
 	}
 	got := hour(cp.Health.Outcomes)
 	for _, c := range st.ContactPoints {
@@ -163,7 +165,7 @@ func TestLastHourUnsent(t *testing.T) {
 				return nil, errors.New("read")
 			})})
 			waitFor(t, 60*time.Second, "a deferral", func() bool { return len(e.rows(t, blocked)) == 1 && !e.job(t, blocked).claimed })
-			check("blocked", `failing delivered 0 failed 1 unsent 0 reason "" marked [] week 0/0 -`)
+			check("blocked", `failing delivered 0 failed 1 unsent 1 reason "" marked [] week 0/0 -`)
 			storetest.Exec(t, e.tdb.SuperURL, "UPDATE delivery_jobs SET expires_at = now() WHERE id = $1", blocked)
 			waitFor(t, 60*time.Second, "the blocked message to expire", e.done(t, blocked))
 			check("blocked", `failing delivered 0 failed 1 unsent 1 reason "" marked [hook] week 0/1 not_sent/redaction_unavailable`)
@@ -186,6 +188,49 @@ func TestPruneJobsHourCounts(t *testing.T) {
 			}
 			if n := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM notification_hour_counts"); n != 2 {
 				t.Errorf("%d hour rows left, want each organisation's newest", n)
+			}
+		})
+	}
+}
+
+// TestLastHourNeverContacted (#765 review r1 #5): an attempt that never contacted the receiver is not
+// a try. A message counts once as unsent while none did, whatever its rows, and not at all once one
+// did; a test send stays apart.
+func TestLastHourNeverContacted(t *testing.T) {
+	type try struct {
+		attempt       int
+		status, class string
+	}
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			for i, x := range []struct {
+				name string
+				kind string
+				rows []try
+				want string
+			}{
+				{"its redaction policy failed", "", []try{{0, "failed", "redaction"}}, "failing delivered 0 failed 1 unsent 1"},
+				{"its policy cannot be read", "", []try{{0, "retrying", "redaction_unavailable"}}, "failing delivered 0 failed 1 unsent 1"},
+				{"the token expired twice before the wire", "", []try{{1, "retrying", "not_sent"}, {2, "retrying", "not_sent"}}, "failing delivered 0 failed 1 unsent 1"},
+				{"then it expired", "", []try{{1, "retrying", "not_sent"}, {0, "expired", ""}}, "failing delivered 0 failed 1 unsent 1"},
+				{"a 500, then the token expired", "", []try{{1, "retrying", "http_status"}, {2, "retrying", "not_sent"}}, "failing delivered 0 failed 1 unsent 0"},
+				{"the policy was read again, then delivered", "", []try{{0, "retrying", "redaction_unavailable"}, {1, "delivered", ""}}, "healthy delivered 1 failed 0 unsent 0"},
+				{"a lost send may have arrived", "", []try{{1, "unknown", "lost"}}, "failing delivered 0 failed 1 unsent 0"},
+				{"a test never sent", "test", []try{{0, "expired", ""}}, "unknown delivered 0 failed 0 unsent 0"},
+			} {
+				uid := "nc-" + strconv.Itoa(i)
+				cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{UID: uid, Name: uid, Hook: notifytest.Hook{URL: "https://hook.example.test/x"}})
+				id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notifytest.Fixture(1), Kind: x.kind})
+				for n, r := range x.rows {
+					storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO notification_deliveries (org_id, rclass, at, id, group_key, route_id, route_path, contact_point_id,
+						attempt, status, error_class, job_id, fencing)
+						VALUES ($1, 13, now() - make_interval(secs => $2), gen_random_uuid(), '\x00', 'default', '{}', $3, $4, $5, nullif($6, ''), $7, 1)`,
+						uuid.UUID(e.org), 60-n, cp, r.attempt, r.status, r.class, id)
+				}
+				if got := e.lastHour(t, uid); !strings.HasPrefix(got, x.want+" ") {
+					t.Errorf("%s: %s, want %s", x.name, got, x.want)
+				}
 			}
 		})
 	}

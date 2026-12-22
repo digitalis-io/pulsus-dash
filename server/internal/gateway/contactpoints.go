@@ -268,7 +268,7 @@ func toCPJSON(c core.ContactPoint) cpJSON {
 		state, ratio, delivered, failed, lastDelivered, lastFailed := core.DeliveryHealth(h.Outcomes)
 		out.Health = &cpHealthJSON{WindowSeconds: int64(core.DeliveryHealthWindow / time.Second), State: string(state),
 			SuccessRatio: ratio, Delivered: delivered, Failed: failed, LastDeliveredAt: epochOrNil(lastDelivered),
-			LastFailedAt: epochOrNil(lastFailed), Reason: string(h.Reason.Shown()), Unsent: core.Unsent(h.Outcomes), Week: toWeekJSON(h.Week)}
+			LastFailedAt: epochOrNil(lastFailed), Reason: string(h.Reason.Shown()), Unsent: h.Outcomes.Unsent, Week: toWeekJSON(h.Week)}
 		if h.ReasonAt != nil {
 			out.Health.ReasonAt = epochOrNil(*h.ReasonAt)
 		}

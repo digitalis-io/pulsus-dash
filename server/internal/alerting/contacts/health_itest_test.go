@@ -284,6 +284,16 @@ func TestContactPointLastFailed(t *testing.T) {
 				t.Errorf("(e) 6 d 23 h 30 min ago: %d failed, failure %v, marks %q and %q; want them to agree", w.Failed, w.LastFailure, g, l)
 			}
 
+			// (f) The uid of a failed Slack integration given to an email one is not its failure (review
+			// r1 #3).
+			make2("f")
+			e.finish(t, e.org, "f", bad)
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE contact_points SET integrations = jsonb_set(jsonb_set(integrations, '{0,uid}', '\"m0\"'), '{1,uid}', '\"s1\"') WHERE uid = 'f'")
+			want("(f) another kind under the uid", "f", "")
+			if w := weekOf(t, e.do(t, http.MethodGet, cpRoute+"/f", "")); w.LastFailure == nil || len(w.Integrations) != 2 || w.Integrations[1].LastFailure != nil {
+				t.Errorf("(f) week %+v, want the failure in the total only", w)
+			}
+
 			// The same uid in another organisation reads its own.
 			other := core.OrgID(uuid.New())
 			storetest.Exec(t, e.tdb.SuperURL, "INSERT INTO orgs (id, slug, name) VALUES ($1, 'other', 'Other')", uuid.UUID(other))
