@@ -221,3 +221,28 @@ func TestClassifyOAuth2(t *testing.T) {
 		})
 	}
 }
+
+// TestBodyRefused (#790): only an answer about the message's content or size is a reason to send it again
+// without what it took over. The same status from a token endpoint is not about the message.
+func TestBodyRefused(t *testing.T) {
+	smtp := func(code int, reason secrets.ReceiverReason) error {
+		return &secrets.SendError{Class: secrets.ClassSMTPReply, Status: code, Reason: reason}
+	}
+	for _, tc := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"400", httpErr(400, 0), true}, {"413", httpErr(413, 0), true}, {"422", httpErr(422, 0), true},
+		{"smtp 552", smtp(552, ""), true}, {"smtp 554", smtp(554, ""), true}, {"smtp size_exceeded", smtp(0, "size_exceeded"), true},
+		{"delivered", nil, false}, {"302", httpErr(302, 0), false}, {"401", httpErr(401, 0), false}, {"403", httpErr(403, 0), false},
+		{"404", httpErr(404, 0), false}, {"410", httpErr(410, 0), false}, {"429", httpErr(429, 0), false}, {"503", httpErr(503, 0), false},
+		{"smtp 550", smtp(550, ""), false}, {"smtp 452", smtp(452, ""), false}, {"smtp other stop", smtp(0, "starttls_unavailable"), false},
+		{"token endpoint 400", &secrets.SendError{Class: secrets.ClassOAuth2Token, Status: 400}, false},
+		{"tls", classErr(secrets.ClassTLS), false}, {"timeout", classErr(secrets.ClassTimeout), false},
+	} {
+		if got := bodyRefused(Classify(tc.err, false)); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
