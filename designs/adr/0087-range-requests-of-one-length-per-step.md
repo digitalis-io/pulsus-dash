@@ -61,7 +61,7 @@ buckets fixed per step, and a pad of points after them that are dropped.
 - **Limits: 30 s.** A 30 s step has three buckets a request, so that it gets 60 s blocks: a 24 h chart
   wider than 960 px takes 4 or 5 refined requests, where it took 1. The coarse pass still comes first.
 - **Limits: the ladder's cap.** A zoom-out to a level of more than 3 requests loads it as any new view, first
-  from what is held. That is 3× of 24 h at half the board's width, and 3× of 6 h at its full width.
+  from what is held. That is 3× of 24 h at half the board's width, and 3× and 9× of 6 h at its full width.
 - **Limits: coarser than the step.** At 15 s, 30 s, 10 min, 1 h and 12 h the documented level is coarser than
   the step, as before.
 - **Limits: an early switch.** Where an installation switches just below a length above, the level is coarser

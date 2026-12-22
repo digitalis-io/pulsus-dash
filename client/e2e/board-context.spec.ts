@@ -475,10 +475,11 @@ test.describe('e2e:board-context (fake)', () => {
     const t0 = Date.now();
     const from = day(info, 10);
     const q = 'context_wave{p="11"}';
-    // 6 h: at Explore's full width a 1 h window's ladder levels both fall on its own 15 s step.
-    const W = 6 * HOUR;
-    // Its 9× ladder level spans 54 h about the window's centre.
-    const NEAR_6H = 30 * HOUR;
+    // 4 h: at Explore's full width a 1 h window's ladder levels both fall on its own 15 s step, and
+    // those of 6 h take more than three requests each, so they aren't prefetched (#811).
+    const W = 4 * HOUR;
+    // Its 9× ladder level spans 36 h about the window's centre, at 60 s.
+    const NEAR_4H = 30 * HOUR;
     const mine = (rs: readonly FakeRequest[]) =>
       ofText(rs, 'p="11"').filter((r) => r.transcript === 'context-wave');
     await logContext(page);
@@ -490,11 +491,11 @@ test.describe('e2e:board-context (fake)', () => {
     const open = await waitFor(page, isOpen, 10_000);
     expect(open - heldAt).toBeLessThanOrEqual(3_000);
     expect((await ctxLog(page)).find((e) => e.t === open)?.ladder).toBe('off');
-    const fg = mine(await records(request, t0, from, NEAR_6H)).filter(
+    const fg = mine(await records(request, t0, from, NEAR_4H)).filter(
       (r) => r.receivedAtMs < open - SLACK_MS,
     );
     expect(fg.length).toBeGreaterThan(0);
-    // The coarse pass and two requests of four buckets (#811).
+    // At most a coarse pass and two requests of four buckets (#811).
     expect(fg.length, show(fg)).toBeLessThanOrEqual(3);
     for (const r of fg) expect(isFor(r, from, from + W)).toBe(true);
     const step = fineStep(fg);
@@ -502,7 +503,7 @@ test.describe('e2e:board-context (fake)', () => {
     await expect
       .poll(
         async () =>
-          mine(await records(request, t0, from, NEAR_6H)).some(
+          mine(await records(request, t0, from, NEAR_4H)).some(
             (r) =>
               r.receivedAtMs >= open - SLACK_MS && r.step === step && !isFor(r, from, from + W),
           ),
@@ -518,7 +519,7 @@ test.describe('e2e:board-context (fake)', () => {
     await expect
       .poll(
         async () =>
-          mine(await records(request, t0, from, NEAR_6H)).some(
+          mine(await records(request, t0, from, NEAR_4H)).some(
             (r) => r.receivedAtMs >= pressed && !steps.has(r.step),
           ),
         { timeout: 3_000 },
