@@ -196,7 +196,8 @@ sorted by key:
   while the alert fires.
 - Alerts are ordered firing first, then by `startsAt`, then by fingerprint (`SelectAlerts`, before
   the templates render, so the message describes exactly the alerts sent).
-- `maxAlerts` keeps the first N. A body over 4 MiB drops alerts from the end, renders `title` and
+- `maxAlerts` keeps the first N; when it leaves any out, alerts of paused rules go after the others
+  that fire, so a new alert is never dropped for one of them. A body over 4 MiB drops alerts from the end, renders `title` and
   `message` again over the alerts kept, and re-encodes, for up to seven rounds; the eighth takes
   the longest prefix that fits with the worst-case title (6 000 bytes escaped) and message
   (1 572 864 bytes escaped) and renders once more. All drops are counted in `truncatedAlerts`.

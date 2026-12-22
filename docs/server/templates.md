@@ -266,7 +266,8 @@ flowchart LR
 ```
 
 1. **Selection.** An integration that implements `AlertSelector` orders the alerts and applies its
-   own cap first (the webhook: firing first, then start, then fingerprint, and `maxAlerts`). The
+   own cap first (the webhook: firing first, then start, then fingerprint, and `maxAlerts`,
+   which drops the alerts of paused rules before others that fire). The
    templates render only the alerts that will be sent, so a dropped alert's values never reach a
    message.
 2. **Data.** Label and annotation keys and values (`redact.Map`), the receiver, the external URL,

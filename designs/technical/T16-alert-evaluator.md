@@ -1988,7 +1988,7 @@ Adaptive Card, email HTML and text, and SMS truncated to 160 characters with a `
   (`model.LeadAlert`) is the alert that started first, ties by name, then by fingerprint; a held
   member (its rule is paused) leads only when nothing else fires. The push link opens the lead, and
   every list shows it first but the webhook's payload and a pipeline notification's, which keep
-  their order. A
+  their order; a webhook's `maxAlerts` cuts held members before others that fire. A
   notification with a firing alert names only the rules that fire. The all-resolved payload carries
   the members its last row listed as firing, with their starts, so it has the same name; nothing is
   stored for it. The exceptions are a rule renamed while it fires, in a group that is not by
