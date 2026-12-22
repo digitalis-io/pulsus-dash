@@ -256,6 +256,16 @@ func (c *Client) deny(reason string) error {
 	return &DeniedError{Reason: reason}
 }
 
+// RefuseScheme is the refusal of a URL the caller found to be http where only https is accepted: a
+// notifier that checks its stored URL before Do, or one that is https whatever AllowHTTP says
+// (#767). It is what Do answers for such a URL, counted alike: mode deny comes first.
+func (c *Client) RefuseScheme() error {
+	if c.p.Mode == ModeDeny {
+		return c.deny(ReasonMode)
+	}
+	return c.deny(ReasonScheme)
+}
+
 // check is the address rule: cluster CIDRs are denied; the fixed list is allowed only where the
 // organisation's exceptions cover the address; anything else is allowed. It returns "" for an
 // allowed address, else the reason.

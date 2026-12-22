@@ -199,7 +199,10 @@ func (n *Notifier) Send(ctx context.Context, _ *notify.RenderedNotification, dc 
 		return notify.Receipt{}, errBadSubscription
 	}
 	endpoint, ok := dc.Secrets[keyEndpoint]
-	if !ok || !form.CheckStoredURL(string(endpoint), n.o.AllowHTTP) || n.o.PublicURL == "" {
+	if !ok || !form.CheckStoredURL(string(endpoint), n.o.AllowHTTP) {
+		return notify.Receipt{}, form.StoredURLError(dc.Egress, string(endpoint), errBadSubscription)
+	}
+	if n.o.PublicURL == "" {
 		return notify.Receipt{}, errBadSubscription
 	}
 	ua, okKey := decodeKey(string(dc.Secrets[keyP256DH]))

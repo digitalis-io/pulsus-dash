@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../api/types';
+import { tc } from './t';
 import { refusedText, resultText, type TestResult } from './testResult';
 
 const r = (over: Readonly<Record<string, unknown>>): TestResult => ({
@@ -75,9 +76,12 @@ describe('test results (#763 §4.6)', () => {
     const reasons = members('reason');
     expect(classes.length).toBeGreaterThan(10);
     expect(reasons.length).toBeGreaterThan(8);
+    const egress = (x: string): boolean => x.startsWith('egress_');
     const all = [
       ...classes.map((c) => [c, text({ class: c })] as const),
-      ...reasons.map((x) => [x, text({ class: 'not_sent', reason: x })] as const),
+      ...reasons.map(
+        (x) => [x, text({ class: egress(x) ? 'internal' : 'not_sent', reason: x })] as const,
+      ),
     ];
     for (const [name, words] of all) {
       expect(words, name).toMatch(/^[A-Z].*\.$/);
@@ -87,9 +91,46 @@ describe('test results (#763 §4.6)', () => {
     const unknown = text({ class: 'unknown' });
     const others = classes.filter((c) => !['unknown', 'http_status', 'not_sent'].includes(c));
     for (const c of others) expect(text({ class: c }), c).not.toBe(unknown);
-    for (const x of reasons.filter((y) => y !== 'outcome_unknown' && y !== 'internal')) {
+    for (const x of reasons.filter(
+      (y) => y !== 'outcome_unknown' && y !== 'internal' && !egress(y),
+    )) {
       expect(text({ class: 'not_sent', reason: x }), x).toContain('Nothing was sent');
     }
+  });
+
+  it.each([
+    ['egress_address', /blocks this address.*may be able to.*egress\.exceptions/],
+    ['egress_host', /only allows listed hosts.*egress\.allow_hosts/],
+    ['egress_mode', /turned sending off.*egress\.mode/],
+  ])('says what the egress policy blocked and who can allow it: %s (#767)', (reason, words) => {
+    expect(text({ class: 'internal', reason })).toMatch(words);
+    expect(text({ class: 'internal', reason })).toMatch(/operator/);
+  });
+
+  it('asks for https, whatever the operator may allow (#767)', () => {
+    expect(text({ class: 'internal', reason: 'egress_scheme' })).toBe('Use an https URL.');
+  });
+
+  it('says that a webhook’s refused address may be its token URL’s (#767)', () => {
+    const of = (kind: string, reason: string): string => text({ kind, class: 'internal', reason });
+    for (const reason of ['egress_address', 'egress_host']) {
+      expect(of('webhook', reason)).toBe(
+        `${of('slack', reason)} With OAuth2 it can be the token URL.`,
+      );
+    }
+    expect(of('webhook', 'egress_scheme')).toBe(of('slack', 'egress_scheme'));
+  });
+
+  it('health says the same of every blocked address (#767)', () => {
+    expect(tc('contacts.refusal.denied_cidr')).toBe('the server’s network rules block its address');
+    expect(tc('contacts.refusal.cluster_cidr')).toBe(tc('contacts.refusal.denied_cidr'));
+  });
+
+  it('keeps the text of an internal failure for a reason it does not know (#767)', () => {
+    const today = text({ class: 'internal' });
+    expect(today).toContain('could not be sent');
+    expect(text({ class: 'internal', reason: 'egress_other' })).toBe(today);
+    expect(text({ class: 'internal', reason: 'constructor' })).toBe(today);
   });
 
   it('explains a test that was refused', () => {

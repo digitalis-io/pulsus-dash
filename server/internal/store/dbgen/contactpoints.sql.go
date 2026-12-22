@@ -156,7 +156,7 @@ func (q *Queries) CreateContactPoint(ctx context.Context, arg CreateContactPoint
 }
 
 const deliveryTestAttempt = `-- name: DeliveryTestAttempt :one
-SELECT status, response_code, response_content_type, response_length, latency_ms, error_class
+SELECT status, response_code, response_content_type, response_length, latency_ms, error_class, coalesce(reason, '')::text AS reason
 FROM notification_deliveries WHERE org_id = $1 AND job_id = $2 AND attempt >= 1
 ORDER BY attempt DESC LIMIT 1
 `
@@ -173,6 +173,7 @@ type DeliveryTestAttemptRow struct {
 	ResponseLength      pgtype.Int8
 	LatencyMs           pgtype.Int8
 	ErrorClass          pgtype.Text
+	Reason              string
 }
 
 // DeliveryTestAttempt is the job's last send (attempt ≥ 1); decision rows (attempt 0) are not sends.
@@ -186,6 +187,7 @@ func (q *Queries) DeliveryTestAttempt(ctx context.Context, arg DeliveryTestAttem
 		&i.ResponseLength,
 		&i.LatencyMs,
 		&i.ErrorClass,
+		&i.Reason,
 	)
 	return i, err
 }

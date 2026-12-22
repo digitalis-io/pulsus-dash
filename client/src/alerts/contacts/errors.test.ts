@@ -113,9 +113,9 @@ describe('errors map (#763 §4.5)', () => {
   });
 });
 
-/** Keys a form of this app cannot cause, or that are not messages. */
+/** Keys a form of this app cannot cause, or that are not messages (audit actions). */
 const EXEMPT =
-  /^contact\.(body\.|settings\.|(uid|version|etag|health|limitsState|managedBy)\.invalid|integrations\.(uid|disabled)\.invalid|templates\.$)|^secret\.(create|delete|replace|set|inactive|invalid_form)$/;
+  /^contact\.(body\.|settings\.|(uid|version|etag|health|limitsState|managedBy)\.invalid|integrations\.(uid|disabled)\.invalid|templates\.$)|^secret\.(create|delete|replace|set|inactive|invalid_form|dek_retire|kek_relabel|kek_rewrap)$/;
 
 function goFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {

@@ -1299,8 +1299,7 @@ reached your receiver, why
 |---|---|---|
 | `scheme` | the URL is `http` and only `https` is allowed | use an `https` URL |
 | `host` | only listed hosts may receive notifications, and this one is not listed | ask the operator to allow the host |
-| `denied_cidr` | the host name resolves to a private, loopback or link-local address | use a public address, or ask the operator to open that private range to your organisation |
-| `cluster_cidr` | the host name resolves to an address inside the server's own cluster | receivers inside the cluster can never be reached; use another address |
+| `denied_cidr` | the host is at an address the rules block, usually a private one | use a public address, or ask the operator to open that private range to your organisation. Some ranges, such as the server's own cluster, can never be opened |
 | `redirect` | the receiver answered with a redirect, which is never followed | use the final URL |
 | `mode` | the operator has turned all outbound notifications off | ask the operator |
 
@@ -1847,7 +1846,8 @@ A test send of an integration sends a real notification marked as a test (`alert
 the email's subject and the Teams card's title start with it too) through the same path as every notification, and answers within the
 contact point's timeout with only the receiver's HTTP status (for email, the SMTP code), the kind of content it answered,
 the answer's length, the latency and the result class (for example `timeout`, `tls`, or
-`oauth2_token` when the webhook's OAuth2 token request failed), never the answer's text. If the receiver has not answered by the timeout, the answer is `pending` with the
+`oauth2_token` when the webhook's OAuth2 token request failed), never the answer's text. A test the server's network rules refused says which rule
+([below](#when-a-test-is-refused)). If the receiver has not answered by the timeout, the answer is `pending` with the
 job id, and the test is never sent later than that. One test per integration runs at a time. The
 route is `POST …/contact-points/{uid}/integrations/{integration}/test`
 ([contact points API](../server/contact-points.md#test-send)).
@@ -1864,11 +1864,29 @@ its length under it:
 | PagerDuty did not accept the event (400) | copy the integration key again and replace it |
 | Limiting requests (429) | wait a minute |
 | No answer within the timeout | it may still have arrived: look before you try again |
-| Could not be sent | the operator's [egress rules](../operations/alerting.md#egress-denied) may block the address |
+| This server blocks this address, only allows listed hosts, needs https, or sending is off | the operator's network rules refused it: [when a test is refused](#when-a-test-is-refused) |
+| Could not be sent | the server had a fault, or runs an earlier release that does not name the [egress rule](../operations/alerting.md#egress-denied) |
 
 "This tested the saved settings" means you changed the form while the test ran. "Someone saved" a
 newer version means the test may have used theirs: **Reload** shows their version, and asks first if
 you have unsaved changes.
+
+### When a test is refused
+
+The operator decides which addresses notifications may go to. When those rules refuse a test, nothing
+is sent, the result class is `internal`, and `reason` names the rule. The host is that of the
+integration's URL or mail server; for a webhook with OAuth2 it can also be that of the token URL:
+
+| `reason` | What was blocked | What to do |
+|---|---|---|
+| `egress_address` | the host is at an address the rules block: usually a private one, such as `10.x` or `192.168.x` | use a public address, or ask the operator to allow it with `egress.exceptions` ([how](../operations/alerting.md#allowing-a-blocked-address)) |
+| `egress_host` | only listed hosts may be used, and this one is not listed | ask the operator to add it to `egress.allow_hosts` |
+| `egress_scheme` | the URL is `http` and must be `https`, also when it was accepted before | use an `https` URL |
+| `egress_mode` | the operator has turned all outbound notifications off | ask the operator |
+
+The answer never repeats your URL, and never says which address the host has or which range blocked
+it. A real notification refused by the same rules
+shows in the contact point's [health](#when-a-contact-point-is-refused).
 
 ## When alerting itself fails
 

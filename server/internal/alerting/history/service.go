@@ -847,7 +847,7 @@ func (s *Service) Attempts(ctx context.Context, rc *core.RequestCtx, job uuid.UU
 		rows = rows[:min(len(rows), limit)]
 		var page budget
 		for i, r := range rows {
-			reason, err := redactText(rd.pol, r.Reason)
+			reason, err := redactText(rd.pol, string(core.DeliveryRefusal(r.Reason).Shown()))
 			if err != nil {
 				return err
 			}

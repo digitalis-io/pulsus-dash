@@ -5793,7 +5793,7 @@ type Attempt struct {
 	ErrorClass *string `json:"errorClass,omitempty"`
 	LatencyMs  *int64  `json:"latencyMs,omitempty"`
 
-	// Reason Redacted for display
+	// Reason Redacted for display; a blocked address is denied_cidr, whichever address rule refused it (#767)
 	Reason       *string `json:"reason,omitempty"`
 	ResponseCode *int64  `json:"responseCode,omitempty"`
 	Status       string  `json:"status"`
@@ -6114,8 +6114,10 @@ type ContactPointHealth struct {
 	LastDeliveredAt *int64 `json:"lastDeliveredAt"`
 
 	// LastFailedAt ms since the epoch; null is none
-	LastFailedAt *int64  `json:"lastFailedAt"`
-	Reason       *string `json:"reason,omitempty"`
+	LastFailedAt *int64 `json:"lastFailedAt"`
+
+	// Reason denied_cidr: the policy blocks the address (every address rule gives this one value, #767)
+	Reason *string `json:"reason,omitempty"`
 
 	// ReasonAt ms since the epoch
 	ReasonAt      *int64   `json:"reasonAt,omitempty"`
@@ -6169,18 +6171,20 @@ type ContactPointTemplates struct {
 	Title *string `json:"title,omitempty"`
 }
 
-// ContactPointTestResult The answer of a test send (T16-028); enums and numbers only, never receiver text. latencyMs when a send started; status, contentKind and responseLength when the receiver answered; class when failed; reason when not sent or the outcome is unknown.
+// ContactPointTestResult The answer of a test send (T16-028); enums and numbers only, never receiver text or any part of the destination. latencyMs when a send started; status, contentKind and responseLength when the receiver answered; class when failed; reason when not sent, the outcome is unknown, or the egress policy refused the destination (class internal, reason egress_*,
 type ContactPointTestResult struct {
 	// Class oauth2_token (#602): the OAuth2 token request failed; nothing was sent to the receiver
-	Class          *string            `json:"class,omitempty"`
-	ContentKind    *string            `json:"contentKind,omitempty"`
-	Integration    IntegrationUid     `json:"integration"`
-	Job            openapi_types.UUID `json:"job"`
-	Kind           string             `json:"kind"`
-	LatencyMs      *int64             `json:"latencyMs,omitempty"`
-	Outcome        string             `json:"outcome"`
-	Reason         *string            `json:"reason,omitempty"`
-	ResponseLength *int64             `json:"responseLength,omitempty"`
+	Class       *string            `json:"class,omitempty"`
+	ContentKind *string            `json:"contentKind,omitempty"`
+	Integration IntegrationUid     `json:"integration"`
+	Job         openapi_types.UUID `json:"job"`
+	Kind        string             `json:"kind"`
+	LatencyMs   *int64             `json:"latencyMs,omitempty"`
+	Outcome     string             `json:"outcome"`
+
+	// Reason egress_mode: outbound notifications are off; egress_scheme: the URL is not https; egress_host: the host is not on the allowlist; egress_address: the policy blocks its address (every address rule gives this one value)
+	Reason         *string `json:"reason,omitempty"`
+	ResponseLength *int64  `json:"responseLength,omitempty"`
 
 	// Status The HTTP status; for email, the SMTP reply code (#574)
 	Status *int `json:"status,omitempty"`

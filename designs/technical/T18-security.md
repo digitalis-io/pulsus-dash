@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.23-rc · 2026-12-22 |
+| **Version** | 1.24-rc · 2026-12-22 |
 | **Milestone** | M-UI1 (headers, CSP, sanitiser) → M-UI4 (secrets, egress guard, action framework v1, AI guardrails) → M-UI6 (sessions with authentication (D12), sandboxed WASM modules, compliance) |
 | **Related ADRs** | [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md), [ADR-0042](../adr/0042-app-worker-policy.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001 and ADR-0002), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T18-security.md (not tracked) |
@@ -635,6 +635,12 @@ targets and the audit export sink. It is a `reqwest` client with:
   `egress.allow_plain_smtp`. Lint (`egress-dial`) refuses `net.Dial*`, `tls.Dial*`, `net/smtp`'s
   dialers and the `net.Dialer` and `tls.Dialer` methods outside `internal/egress` and the datasource
   client.
+- **What a refusal tells the tenant (#767).** A test send, the contact point's health and the
+  attempts history name the rule, never the destination (a stored URL is write-only). The two address
+  rules (the fixed list, the cluster CIDRs) MUST read the same in every API answer, so that a tenant
+  cannot tell the cluster's ranges from the rest of the fixed list (a refused address outside that
+  public list can only be the cluster's, which the refusal itself has always shown); no answer, log or row holds a resolved address. The attempt row,
+  the log and the metric keep the exact rule for the operator (#615).
 
 **Audit export** (ENT-019): the SIEM sink (syslog over TLS, or OTLP logs) is reached through
 `dash-egress`. An OTLP sink MAY be a PulsusDB tenant chosen by the operator; it is the only product
@@ -914,6 +920,7 @@ See §4. The data-scope design is in T10 (draft); tenant isolation in Postgres i
 | 1.18-rc | 2026-12-09 | #641: permission `retention.write` (Admin) for the retention class routes, for #391 to provide |
 | 1.19-rc | 2026-12-14 | #662: §4.8 the organisation-owned VAPID key of the push integration |
 | 1.22-rc | 2026-12-21 | #755: T18-020 a secret whose value ends in a credential (the Teams Workflows URL) is sealed without `last4` |
+| 1.24-rc | 2026-12-22 | #767: T18-021 what a refusal tells the tenant (one value for both address rules in every API answer, never the destination or a resolved address) |
 | 1.23-rc | 2026-12-22 | #603: T18-020 the KEK rotation as built (five gated phases, `secrets rewrap`, `check` and `recover`), a write opens the active DEK's stored wrapping, and the server-made keys after a KEK loss |
 | 1.20-rc | 2026-12-17 | #602 ([ADR-0085](../adr/0085-credential-requests-in-webhook-delivery.md), Proposed): T18-021 one-shot client-certificate transports and `Request.Keep`; T18-030 the `oauth2_token` class and its reasons, in-memory access tokens (HMAC-keyed, ≤ 1,024, redacted), the client secret's binding to its token URL and CAs |
 

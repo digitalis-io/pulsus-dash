@@ -143,6 +143,12 @@ func TestContactPointRoutes(t *testing.T) {
 		if got := strings.Join(keysOf(r.body), ","); r.status != http.StatusOK || got != "contentKind,integration,job,kind,latencyMs,outcome,responseLength,status" {
 			t.Errorf("test: %d keys %s", r.status, got)
 		}
+		f.test = core.ContactPointTest{Outcome: "failed", Integration: "a1", Kind: "webhook", Job: f.test.Job, Class: sptr("internal"),
+			Reason: sptr("egress_address")}
+		r = doRule(t, h, http.MethodPost, cpPath+"/pager/integrations/a1/test", "", nil)
+		if got := strings.Join(keysOf(r.body), ","); r.body["reason"] != "egress_address" || got != "class,integration,job,kind,outcome,reason" {
+			t.Errorf("refused test: %d %s, want the reason and no host", r.status, r.raw)
+		}
 	})
 
 	t.Run("nil service 503", func(t *testing.T) {
@@ -273,6 +279,12 @@ func TestContactPointHealthJSON(t *testing.T) {
 		h["delivered"] != float64(3) || h["failed"] != float64(1) || h["lastFailedAt"] != float64(at.UnixMilli()) ||
 		h["reason"] != "denied_cidr" || h["reasonAt"] != float64(at.UnixMilli()) {
 		t.Fatalf("GET: %d %s, want failing 0.75 with reason denied_cidr", r.status, r.raw)
+	}
+	// A cluster address reads as any other blocked one (#767).
+	cp.Health.Reason = core.RefusalClusterCIDR
+	cluster := doRule(t, contactServer(&fakeContacts{cp: cp}), http.MethodGet, cpPath+"/pager", "", nil)
+	if string(cluster.raw) != string(r.raw) {
+		t.Errorf("a cluster refusal reads %s, another blocked address %s; want the same", cluster.raw, r.raw)
 	}
 	cp.Health = &core.ContactPointHealth{}
 	f.cp = cp
