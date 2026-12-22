@@ -19,6 +19,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/lease"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
 // Exit codes.
@@ -28,7 +29,7 @@ const (
 	exitUsage   = 2
 )
 
-const usage = "usage: pulsus-dash <serve|migrate|config check|version> [flags]"
+const usage = "usage: pulsus-dash <serve|migrate|config check|secrets rewrap|secrets check|secrets recover|version> [flags]"
 
 // runEnv is everything a command reads from or writes to the process, so tests can run the CLI
 // in-process.
@@ -73,7 +74,10 @@ type runEnv struct {
 	// each prober call (next is PulsusDB.RuntimeInfo). Tests only (#591's bench); nil in
 	// production.
 	EvalOnCommit func(eval.CommitInfo)
-	ProbeCall    func(next func(context.Context, *core.RequestCtx) error) func(context.Context, *core.RequestCtx) error
+	// SecretsPool receives each pool a secrets command opens, by its configuration key (#603). Tests
+	// only; nil in production.
+	SecretsPool func(key string, db *store.Db)
+	ProbeCall   func(next func(context.Context, *core.RequestCtx) error) func(context.Context, *core.RequestCtx) error
 }
 
 // signalContext is cancelled by SIGINT or SIGTERM. The process exits when run returns, so the
@@ -96,6 +100,17 @@ func run(ctx context.Context, e runEnv) int {
 	case "config":
 		if len(e.Args) >= 2 && e.Args[1] == "check" {
 			return cmdConfigCheck(e, e.Args[2:])
+		}
+	case "secrets":
+		if len(e.Args) >= 2 {
+			switch e.Args[1] {
+			case "rewrap":
+				return cmdSecretsRewrap(ctx, e, e.Args[2:])
+			case "check":
+				return cmdSecretsCheck(ctx, e, e.Args[2:])
+			case "recover":
+				return cmdSecretsRecover(ctx, e, e.Args[2:])
+			}
 		}
 	case "version":
 		return cmdVersion(e, e.Args[1:])

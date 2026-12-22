@@ -735,10 +735,10 @@ paths:
     get:
       operationId: getPushVapidKey
       tags: [alerting]
-      description: 'The organisation''s VAPID public key (#662, RFC 8292): the applicationServerKey a browser subscribes with before a push integration is saved. The key pair is organisation-owned (secret owner {orgs, <org>, alerting.push.vapid}), created on first use by any replica (one key, one secret.create audit) and not rotated in v1. Privately cacheable for an hour. Hand-written handler; excluded from server generation.'
+      description: 'The organisation''s VAPID public key (#662, RFC 8292): the applicationServerKey a browser subscribes with before a push integration is saved. The key pair is organisation-owned (secret owner {orgs, <org>, alerting.push.vapid}), created on first use by any replica (one key, one secret.create audit) and replaced only after the loss of the key-encryption key. The browser revalidates it on every use. Hand-written handler; excluded from server generation.'
       x-permission: alert.contact.read
       responses:
-        '200': { description: The public key, headers: { Cache-Control: { description: 'private, max-age=3600', schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/PushVapidKey' } } } }
+        '200': { description: The public key, headers: { Cache-Control: { description: 'private, no-cache', schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/PushVapidKey' } } } }
         '503': { description: 'hint.reason secret_store_unconfigured (no KEK), or the store is unavailable', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/instances:
     get:

@@ -197,6 +197,15 @@ jobs:
           want=$(sed -n 's/^toolchain //p' server/go.mod)
           got=$(go env GOVERSION)
           [ "$got" = "$want" ] || { echo "::error::Go is $got, server/go.mod pins $want"; exit 1; }
+      # A service container takes no server flags; TestCheckRetiredTransactions (#603) prepares one.
+      - name: allow prepared transactions
+        run: |
+          for c in ${{ job.services.pg16.id }} ${{ job.services.pg15.id }}; do
+            docker exec "$c" psql -U postgres -v ON_ERROR_STOP=1 -c 'ALTER SYSTEM SET max_prepared_transactions = 10'
+            docker restart "$c"
+            for _ in $(seq 30); do docker exec "$c" pg_isready -q -h localhost -U postgres && break; sleep 1; done
+            docker exec "$c" pg_isready -h localhost -U postgres
+          done
       - name: itest
         run: make itest
         env:
