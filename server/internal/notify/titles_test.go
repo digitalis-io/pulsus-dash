@@ -543,3 +543,55 @@ func TestMetaKeepsOrder(t *testing.T) {
 		}
 	}
 }
+
+// TestWebhookCutKeepsNewAlerts (#776): when maxAlerts cuts the list, a paused rule's alert goes after
+// the others that fire, so it never takes the place of a new one; uncut, the webhook's order is by
+// status, start and fingerprint, held or not.
+func TestWebhookCutKeepsNewAlerts(t *testing.T) {
+	n := titled("firing", map[string]string{}, "-Gone", "Paused", "Newer", "New")
+	rule := uuid.New()
+	n.Alerts[1].HeldRuleID, n.Alerts[1].RuleID = &rule, uuid.UUID{}
+	slices.Reverse(n.Alerts)
+	for _, c := range []struct {
+		limit        int
+		names, title string
+	}{
+		{0, "Paused,Newer,New,Gone", "● Firing (3): Newer + 2 more · SEV3"},
+		{4, "Paused,Newer,New,Gone", "● Firing (3): Newer + 2 more · SEV3"},
+		{3, "Newer,New,Paused", "● Firing (3): Newer + 2 more · SEV3"},
+		{2, "Newer,New", "● Firing (2): Newer + 1 more · SEV3"},
+		{1, "Newer", "● Firing (1): Newer · SEV3"},
+	} {
+		k := titleKind{kind: "webhook", settings: fmt.Sprintf(`{"url":%s,"maxAlerts":%d}`, ref(1), c.limit), nt: webhook.New(webhook.Options{})}
+		out, body := bodyOf(t, k, n, redact.Default(), false)
+		var b struct {
+			Alerts          []struct{ Labels map[string]string }
+			TruncatedAlerts int
+		}
+		if err := json.Unmarshal(body, &b); err != nil {
+			t.Fatal(err)
+		}
+		names := make([]string, 0, len(b.Alerts))
+		for _, a := range b.Alerts {
+			names = append(names, a.Labels["alertname"])
+		}
+		if got := strings.Join(names, ","); got != c.names || out.Title != c.title || b.TruncatedAlerts != 4-len(names) {
+			t.Errorf("maxAlerts %d: %s (%d left out) under %q, want %s under %q", c.limit, got, b.TruncatedAlerts, out.Title, c.names, c.title)
+		}
+	}
+}
+
+// TestOverrideDefinesPulsusName (#776): the defaults add no template name, so a stored override that
+// defines one of its own called pulsus.name still renders and still passes the check at its next save.
+func TestOverrideDefinesPulsusName(t *testing.T) {
+	src := `{{ define "pulsus.name" }}<{{ .Labels.alertname }}>{{ end }}{{ range .Alerts }}{{ template "pulsus.name" . }}{{ end }}`
+	o := model.TemplateOverrides{Text: &src}
+	e := templates.New()
+	out, err := e.Render(context.Background(), model.RenderInput{Kind: "webhook", N: titled("firing", nil, "A", "B"), Receiver: "cp", Overrides: o}, redact.Default())
+	if err != nil || out.Fallback != "" || out.Text != "<A><B>" {
+		t.Errorf("text %q (fallback %q), %v; want the override's", out.Text, out.Fallback, err)
+	}
+	if issues := e.Validate([]string{"webhook", "slack", "email", "teams"}, o, nil); len(issues) != 0 {
+		t.Errorf("the save check refuses it: %+v", issues)
+	}
+}
