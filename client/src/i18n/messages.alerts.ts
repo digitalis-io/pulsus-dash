@@ -565,6 +565,9 @@ export const alertsMessages = {
   'alerts.line.more': '+{n} more',
   // #527 §3.6: authoring on the chart.
   'alerts.panel.add': 'Add alert…',
+  'alerts.panel.loadFailed':
+    "Alert editing couldn't be loaded. Your changes to this board are kept while this page is open: retry, or close this.",
+  'alerts.panel.dialogLoading': 'Alert editing',
   'alerts.panel.promote': 'Promote thresholds to alerts…',
   'alerts.panel.block.unsaved': 'Save the board first: an alert links to a saved panel',
   'alerts.panel.block.logs': 'A log list has no values to alert on: use a LogQL metric query',

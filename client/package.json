@@ -89,6 +89,9 @@
   "overrides": {
     "@prometheus-io/codemirror-promql": {
       "lru-cache": "11.2.2"
+    },
+    "commonmark": {
+      "entities": "9.0.0"
     }
   }
 }

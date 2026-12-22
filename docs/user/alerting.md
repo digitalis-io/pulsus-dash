@@ -462,8 +462,8 @@ redaction policy as they are now. The preview sends nothing and changes nothing.
 
 Each card shows the integration's kind, its uid, its status, and a fallback when an override failed
 and its default was used. **Preview** draws it as it would arrive: Slack's message, the email's
-Subject, From, To and HTML (drawn safely: no script, image or style sheet runs), the webhook's JSON,
-or the push text with its length out of 178. **Raw** shows the exact bytes.
+Subject, From, To and HTML (drawn safely: no script, image or style sheet runs), the webhook's or the
+Teams card's JSON, or the push text with its length out of 178. **Raw** shows the exact bytes.
 
 A template that failed is listed as, for example, "text · exec · 1:12 · template execution failed"
 (the template, the error code, the line and column, and the message). Other notes on a card:
@@ -725,8 +725,8 @@ action is refused today.
 ## Contact points and notifications
 
 A contact point has a name, one or more integrations (all of them receive every notification):
-a [generic webhook](#the-generic-webhook), [Slack](#slack), [email](#email) or
-[push](#push), and delivery settings. Contact points are managed through the
+a [generic webhook](#the-generic-webhook), [Slack](#slack), [email](#email),
+[push](#push), [Microsoft Teams](#microsoft-teams) or [PagerDuty](#pagerduty), and delivery settings. Contact points are managed through the
 [contact points API](../server/contact-points.md) (the editor screen is coming); one of them can be
 the organisation's default, and one its **fallback** ([when alerting itself fails](#when-alerting-itself-fails)).
 
@@ -1090,6 +1090,83 @@ endpoint and keys it returns are stored as secrets:
   integration is refused with `contact.push.public_url_required` ([operating
   push](../operations/alerting.md#push-notifications); [details](../server/push.md)).
 
+### Microsoft Teams
+
+The Microsoft Teams integration posts a card to a channel or chat through a Teams **Workflows**
+webhook. In Teams, open **Workflows**, choose the template that posts to a channel (or chat) when a
+webhook request is received, pick the channel, and copy the URL it gives you. That URL is the only
+setting:
+
+```json
+{"uid": "team", "kind": "teams", "settings": {"url": {"value": "https://flows.example.test/workflows/0123/triggers/manual/paths/invoke?api-version=1&sig=x"}}}
+```
+
+- **Treat the URL as a password.** Anyone who has it can post to the channel. It is write-only: once
+  saved it shows only as set, without its last characters. It must start with `https`.
+- **The card** has a header in the colour of the state: red for SEV1, SEV2 or no severity, amber for
+  SEV3 or an evaluation error, blue for SEV4, grey for NoData, green for resolved. The state and the
+  number of alerts are written under the title. Then come the text (from the
+  [templates](#notification-templates)), the labels, and buttons that open the rule and its chart.
+- **Resolved** posts a new green card; the first card is not changed.
+- **Long notifications.** At most ten labels are shown, then `+ N more labels`. If the alerts do not
+  all fit, the card says `+ N more alerts not shown`: open the rule for the rest.
+- **Delivered means accepted.** The delivery history shows `delivered` when the workflow took the
+  card. If no card appears, look at the workflow's run history in Teams. A workflow belongs to the
+  person who made it: add a co-owner, or it stops when they leave.
+- If Teams answers 401, 403 or 404, copy the URL again (it is long and easy to cut off) or create a
+  new workflow, and replace it.
+- One-way: the card has no acknowledge or silence button ([details](../server/teams.md)). The older
+  "Incoming Webhook" connector URLs are not supported.
+
+### PagerDuty
+
+The PagerDuty integration pages through a PagerDuty service. In PagerDuty, add an **Events API
+v2** integration to the service and copy its **integration key** (the routing key):
+
+```json
+{"uid": "oncall", "kind": "pagerduty", "settings": {
+  "routingKey": {"value": "R0123456789abcdefABCDEF012345678"},
+  "region": "us", "severity": "auto",
+  "customDetails": [{"key": "team", "value": "sre"}]}}
+```
+
+- **One incident per alert group and integration.** Every notification of one alert group to one
+  integration carries the same deduplication key, so the first one opens an incident, repeats
+  update it, and the group's resolved notification resolves it. If the group fires again later,
+  PagerDuty opens a new incident. **Send resolved** stays on: a contact point with a PagerDuty
+  integration cannot turn it off. PagerDuty does the grouping, routing, escalation and on-call
+  schedules.
+- **Alerts that move.** If the alerts are re-routed elsewhere, the open incident is resolved and
+  the alert opens a new one where it goes now. Editing the contact point's list of integrations
+  (adding one, say) does the same, so a still-firing alert pages again. A rule that stops notifying
+  resolves its incident at once on the default route without a policy; with a notification policy
+  the incident stays open until the alert ends.
+- **Inhibited alerts.** While an alert of the incident is inhibited (still firing), the others
+  resolving do not close the incident; it closes when the last one ends.
+- **Changing the integration itself.** If you change its routing key or region, or disable,
+  remove or delete it while an incident is open, **that incident stays open in PagerDuty: resolve
+  it there.** A still-firing alert reaches the new key at its next repeat.
+- **What it shows.** The title as the incident summary, the source (the alerts' `instance`,
+  `host`, `service` or `job`, else the contact point's name), the severity, the notification text,
+  the alert counts and the common labels as custom details, your custom details, and links to the
+  rule and its chart for up to five alerts.
+- **`severity`.** `auto` (the default) maps the alerts' `severity` label: SEV1 → critical, SEV2 →
+  error, SEV3 → warning, SEV4 → info (PagerDuty's own words work too); without one it is error,
+  and a test send is info. Or set `critical`, `error`, `warning` or `info` for every event.
+- **`region`.** `us` (the default) or `eu`, where the PagerDuty account lives.
+- **`customDetails`.** Up to 20 fixed `key` and `value` pairs added to every incident, for example
+  a team or a runbook link. The keys `text`, `firing`, `resolved`, `labels`, `reason` and
+  `incident` are taken.
+- **Test send.** It opens (or updates) one `[TEST]` incident at info severity on the service;
+  resolve it in PagerDuty. If PagerDuty refuses the key, the test fails with HTTP 400.
+- The routing key is write-only: it shows as set with its last four characters, and is never in
+  a log, a delivery record or an answer.
+- A contact point with a PagerDuty integration cannot be the [heartbeat](#the-heartbeat-a-dead-mans-switch)
+  contact point: the heartbeat is a firing alert about once a minute, so it would keep one
+  incident open and page. Point the heartbeat at a dead-man's-switch receiver instead.
+- One-way for now: acknowledging or resolving in PagerDuty does not change the alert in Dash
+  ([details](../server/pagerduty.md)).
+
 **Kinds.** An integration keeps its kind: to change a Slack integration to email, remove it and add
 a new one.
 
@@ -1398,7 +1475,8 @@ can be redacted. Both show in the contact point's health.
 Secrets in contact points (the webhook URL, secret headers, passwords, tokens, the signing secret,
 OAuth2 client secrets, client certificates and keys)
 are write-only: a read returns only whether one is set and, for values of 16 characters or more,
-the last four characters ([secret store](../server/secrets.md#wire-contract)). To change one, send
+the last four characters (never for a [Teams](#microsoft-teams) URL, which ends in its signature;
+[secret store](../server/secrets.md#wire-contract)). To change one, send
 `{"value": "…"}`; to remove it, send `null`; leave it out or send back what you read to keep it.
 Saving a contact point exactly as you read it changes nothing. A secret where the settings do not
 use one (for example a token with basic authentication) is refused rather than stored.
@@ -1707,7 +1785,7 @@ copy of the data is kept per worker without them, using about twice the memory).
 
 A test send of an integration sends a real notification marked as a test (`alertname` `TEST`,
 `notificationReason` `test`, and a title and text that start with `[TEST] `: Slack's message and
-the email's subject start with it too) through the same path as every notification, and answers within the
+the email's subject and the Teams card's title start with it too) through the same path as every notification, and answers within the
 contact point's timeout with only the receiver's HTTP status (for email, the SMTP code), the kind of content it answered,
 the answer's length, the latency and the result class (for example `timeout`, `tls`, or
 `oauth2_token` when the webhook's OAuth2 token request failed), never the answer's text. If the receiver has not answered by the timeout, the answer is `pending` with the
@@ -1814,8 +1892,11 @@ here.
 | Push notifications to phones and browsers (Web Push delivery, through the API) | available ([push](#push)) |
 | The app's push subscription screen and service worker, ack from a push | coming, epic [#16](https://github.com/digitalis-io/pulsus-dash/issues/16) |
 | Slack (incoming webhook) and email (SMTP relay) integrations | available ([Slack](#slack), [email](#email)) |
+| Microsoft Teams (one-way, through a Workflows webhook) | available ([Microsoft Teams](#microsoft-teams)) |
+| PagerDuty (Events API v2, one-way: trigger and resolve per alert group) | available ([PagerDuty](#pagerduty)) |
+| Two-way PagerDuty sync (acknowledge and resolve from PagerDuty) | coming (ALR-058) |
 | Per-receiver rate limits, host limits and the email digest | available ([rate limits and digests](#rate-limits-and-digests)) |
-| The Slack app (threads, buttons) | designed (ALR-057), not yet scheduled |
+| The Slack app (threads, buttons) and the Teams app (buttons) | designed (ALR-057), not yet scheduled |
 | Webhook mTLS client certificates and OAuth2 client credentials | available ([client certificates](#client-certificates-mutual-tls), [OAuth2](#oauth2-client-credentials)) |
 | A webhook proxy with destination pinning | coming, [#750](https://github.com/digitalis-io/pulsus-dash/issues/750) |
 | Inhibition, a contact point's used-by and confirmed delete, YAML import and export of the policy (API) | available ([inhibition](#inhibition-one-root-cause-one-page), [importing a route block](#importing-a-route-block), [what uses a contact point](#what-uses-a-contact-point)) |

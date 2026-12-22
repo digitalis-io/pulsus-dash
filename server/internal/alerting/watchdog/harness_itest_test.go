@@ -27,6 +27,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/oauth2cc"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/teams"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webhook"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
@@ -103,6 +104,7 @@ func newEnv(t *testing.T, c storetest.Cluster) *henv {
 			panic(err)
 		}
 		notify.Register(webhook.New(webhook.Options{AllowHTTP: true, Tokens: tokens}))
+		notify.Register(teams.New(teams.Options{AllowHTTP: true}))
 	})
 	tdb := storetest.NewDB(t, c)
 	seed := func() (core.BootstrapSeed, error) {

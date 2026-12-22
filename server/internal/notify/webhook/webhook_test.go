@@ -22,6 +22,29 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 )
 
+// TestWebhookStoredURLWithSpace (#755 code review r1 #4): a save refuses a URL with whitespace, but
+// one stored before that rule with a space in its path, which goes out as %20, is still sent.
+func TestWebhookStoredURLWithSpace(t *testing.T) {
+	paths := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { paths <- r.RequestURI }))
+	defer srv.Close()
+	org, _ := core.NewOrgID()
+	eg := egress.New(egress.Policy{Mode: egress.ModeOpen, AllowHTTP: true,
+		Exceptions: map[core.OrgID][]netip.Prefix{org: {netip.MustParsePrefix("127.0.0.0/8")}}}, egress.Options{})
+	n := New(Options{AllowHTTP: true})
+	if err := n.Validate(json.RawMessage(`{"url":{"value":"` + srv.URL + `/my hook"}}`)); err == nil {
+		t.Error("a save accepts a URL with a space")
+	}
+	dc := &notify.DeliveryCtx{Org: org, Attempt: 1, Timeout: 5 * time.Second, Body: []byte(`{}`), Egress: eg,
+		Settings: json.RawMessage(`{"url":{"ref":"01890000-0000-7000-8000-0000000000a1"}}`), Secrets: map[string][]byte{"url": []byte(srv.URL + "/my hook")}}
+	if _, err := n.Send(context.Background(), &notify.RenderedNotification{}, dc); err != nil {
+		t.Fatalf("a stored URL with a space in its path: %v", err)
+	}
+	if p := <-paths; p != "/my%20hook" {
+		t.Errorf("posted to %q", p)
+	}
+}
+
 // TestWebhookRequest: the request carries the quoted key, a signature over ts.body, the custom
 // header and basic auth, and the stored body verbatim (ALR-055, T16-038).
 func TestWebhookRequest(t *testing.T) {

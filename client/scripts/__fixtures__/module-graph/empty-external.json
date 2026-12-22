@@ -1,0 +1,16 @@
+{
+  "assets/index-a1.js": {
+    "type": "chunk",
+    "moduleIds": [
+      "\u0000__vite-browser-external:node:stream",
+      "/repo/client/src/api/StubApi.ts",
+      "/repo/client/src/main.tsx"
+    ],
+    "modules": {
+      "\u0000__vite-browser-external:node:stream": { "renderedLength": 0 },
+      "/repo/client/src/api/StubApi.ts": { "renderedLength": 0 },
+      "/repo/client/src/main.tsx": { "renderedLength": 120 }
+    }
+  },
+  "assets/index-a1.css": { "type": "asset" }
+}

@@ -30,6 +30,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/pagerduty"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webhook"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
@@ -186,6 +187,9 @@ func newEnv(t *testing.T, c storetest.Cluster, opts ...func(*envOptions)) *henv 
 			panic(err)
 		}
 		notify.Register(em)
+		// PagerDuty's endpoints are the process-wide Events v2 stub (#754).
+		ev := notifytest.PagerDutyEvents().EnqueueURL()
+		notify.Register(pagerduty.New(pagerduty.Options{AllowHTTP: true, URLs: map[string]string{"us": ev, "eu": ev}}))
 	})
 	tdb := storetest.NewDB(t, c)
 	seed := func() (core.BootstrapSeed, error) {

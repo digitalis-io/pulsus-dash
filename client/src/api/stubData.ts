@@ -2,9 +2,19 @@ import type { PromMetricMetadata } from '../data/decode';
 import type { StubSeed } from './StubApi';
 import type { DataPanelSpec, DataVisKind, QueryLang } from './types';
 
-/** The stub's scope epoch and sequence (#304 §A.2): one scope, never narrowed. */
-export const STUB_SCOPE = Object.freeze({ epoch: 'stub', seq: 1 });
+const STUB_EPOCH = 'stub';
+const STUB_SEQ = 1;
+/**
+ * The stub's scope epoch and sequence (#304 §A.2): one scope, never narrowed. The seed reads the
+ * constants, not this object, and `panel` is pure (#752): the http build, which never makes a
+ * StubApi, keeps none of this file.
+ */
+export const STUB_SCOPE: Readonly<{ epoch: string; seq: number }> = {
+  epoch: STUB_EPOCH,
+  seq: STUB_SEQ,
+};
 
+/* #__NO_SIDE_EFFECTS__ */
 function panel(
   id: string,
   title: string,
@@ -34,15 +44,15 @@ export const defaultSeed: StubSeed = {
         slug: 'demo',
         name: 'Demo',
         dataSource: { state: 'notChecked' },
-        scopeEpoch: STUB_SCOPE.epoch,
-        scopeSeq: STUB_SCOPE.seq,
+        scopeEpoch: STUB_EPOCH,
+        scopeSeq: STUB_SEQ,
       },
       {
         slug: 'sandbox',
         name: 'Sandbox',
         dataSource: { state: 'notChecked' },
-        scopeEpoch: STUB_SCOPE.epoch,
-        scopeSeq: STUB_SCOPE.seq,
+        scopeEpoch: STUB_EPOCH,
+        scopeSeq: STUB_SEQ,
       },
     ],
     defaultTenant: 'demo',

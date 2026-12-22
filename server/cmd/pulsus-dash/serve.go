@@ -43,8 +43,10 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/oauth2cc"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/pagerduty"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/push"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/slack"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/teams"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webhook"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
@@ -494,7 +496,8 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 }
 
 // registerIntegrations registers the integrations under the configured egress policy: webhook
-// (with its OAuth2 token cache, #602), slack and email (#574), and push (#662), whose VAPID subject and link base is server.public_url. It runs on every start, delivery enabled or not: the contact-point API
+// (with its OAuth2 token cache, #602), slack and email (#574), push (#662), whose VAPID subject and link base is server.public_url, and
+// pagerduty (#754), whose endpoints are PagerDuty's fixed Events API v2 hosts. It runs on every start, delivery enabled or not: the contact-point API
 // validates, reads and writes settings through the registry (#601 code review r2 #1). The email
 // thread counter is registered on reg.
 func registerIntegrations(cfg *config.Config, reg prometheus.Registerer, logger *slog.Logger) error {
@@ -509,12 +512,15 @@ func registerIntegrations(cfg *config.Config, reg prometheus.Registerer, logger 
 	}
 	notify.Register(webhook.New(webhook.Options{AllowHTTP: policy.AllowHTTP, Tokens: tokens}))
 	notify.Register(slack.New(slack.Options{AllowHTTP: policy.AllowHTTP}))
+	// Teams (#755) takes https URLs only, whatever the egress policy: its URL is a credential.
+	notify.Register(teams.New(teams.Options{}))
 	em, err := email.New(email.Options{AllowPlainSMTP: cfg.Egress.AllowPlainSMTP, Logger: logger, Registerer: reg})
 	if err != nil {
 		return fmt.Errorf("email integration: %w", err)
 	}
 	notify.Register(em)
 	notify.Register(push.New(push.Options{AllowHTTP: policy.AllowHTTP, PublicURL: cfg.Server.PublicURL}))
+	notify.Register(pagerduty.New(pagerduty.Options{}))
 	return nil
 }
 

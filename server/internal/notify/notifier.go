@@ -6,6 +6,7 @@ package notify
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"sort"
@@ -69,8 +70,13 @@ type SecretFields interface {
 }
 
 // SecretSlot is one secret setting: its RFC 6901 pointer in the settings and its stable key (the
-// DeliveryCtx.Secrets key; the secret's owner field is "<integration uid>.<Key>").
-type SecretSlot struct{ Pointer, Key string }
+// DeliveryCtx.Secrets key; the secret's owner field is "<integration uid>.<Key>"). NoLast4: a
+// written value is sealed without its last4, because its end is itself a credential (#755: a Teams
+// Workflows URL ends in its signature).
+type SecretSlot struct {
+	Pointer, Key string
+	NoLast4      bool
+}
 
 // SecretLayout is required of every SecretFields notifier (#600): the secret slots the shape of
 // raw implies, whether or not a slot holds anything. It never reads a slot's content.
@@ -99,6 +105,53 @@ type SecretBinder interface {
 type TokenSource interface {
 	TokenKeys(settings json.RawMessage) []string
 	AcquireToken(ctx context.Context, dc *DeliveryCtx) (tok any, err error)
+}
+
+// Ordered is implemented by a notifier whose receiver keeps the state of the latest event of an
+// alert group (#754: PagerDuty incidents). Its jobs carry an order lane (OrderKey): at the mark a
+// job a newer one of its lane supersedes is never sent, and one waits while an earlier one is in
+// flight. Its notifications are never coalesced into digests.
+type Ordered interface{ Ordered() }
+
+// IsOrdered reports whether kind's notifier is Ordered.
+func IsOrdered(kind string) bool {
+	nt, ok := Lookup(kind)
+	if !ok {
+		return false
+	}
+	_, ok = nt.(Ordered)
+	return ok
+}
+
+// OrderKey is the order lane of a job (#754): SHA-256 of the contact point, the integration uid
+// and the lineage's thread; nil without a thread (a test or heartbeat job). Only the dispatcher's
+// jobs of an Ordered kind get one: a meta job has a thread but no order key, and a lane holds one
+// outstanding job at a time.
+func OrderKey(cp uuid.UUID, uid, thread string) []byte {
+	if thread == "" {
+		return nil
+	}
+	h := sha256.New()
+	h.Write([]byte("pulsus-dash order lane v1\x00"))
+	h.Write(cp[:])
+	h.Write([]byte(uid))
+	h.Write([]byte{0})
+	h.Write([]byte(thread))
+	return h.Sum(nil)
+}
+
+// IncidentKeyed is implemented by a notifier whose receiver deduplicates by a key the sender
+// chooses (#754: PagerDuty's dedup_key). The worker sets RenderedNotification.IncidentKey to the
+// lowercase hex HMAC-SHA256, under the organisation's group key, of IncidentKeyPrefix, the group
+// key, the integration uid and the lineage's thread: one incident per integration and lineage,
+// stable across repeats, restarts and failover.
+type IncidentKeyed interface {
+	IncidentKeyPrefix() string
+}
+
+// incidentInternal is the string an incident key is the HMAC of.
+func incidentInternal(prefix, groupKey, uid, thread string) string {
+	return prefix + "\x00" + groupKey + "\x00" + uid + "\x00" + thread
 }
 
 // ErrNotSent is what Send returns when it refused to send (#602: the access token had less than

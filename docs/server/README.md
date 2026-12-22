@@ -12,7 +12,7 @@ The [alert evaluator core](alert-core.md) is the pure state machine that the
 [alert evaluator loop](alert-evaluator.md) runs on the [alerting leader](alerting-leader.md). The
 [alert query source](alert-query-source.md) answers each rule tick from PulsusDB. Every process
 runs the [alert delivery](alert-delivery.md) worker, which sends notifications through the
-[generic webhook](webhook.md), [Slack](slack.md), [email](email.md) and [push](push.md) integrations and the
+[generic webhook](webhook.md), [Slack](slack.md), [email](email.md), [push](push.md) and [Microsoft Teams](teams.md) integrations and the
 [egress client](egress.md). How long each organisation keeps its alert history is its
 [retention class](retention.md). The
 [alerting overview](alerting.md) lists these pages in reading order with the data model.

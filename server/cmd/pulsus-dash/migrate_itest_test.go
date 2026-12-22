@@ -65,7 +65,7 @@ func TestMigrateFromEmpty(t *testing.T) {
 			if r.code != 0 {
 				t.Fatalf("exit %d stderr %q", r.code, r.stderr)
 			}
-			wantLines(t, "migrate", r.stdout, "applied 00001_tenancy.sql", "applied 00002_boards.sql", "applied 00003_annotations.sql", "applied 00004_board_tags.sql", "applied 00005_annotation_entity.sql", "applied 00006_scope_seq.sql", "applied 00007_alerting_lease.sql", "applied 00008_alert_rules.sql", "applied 00009_alert_eval.sql", "applied 00010_secrets.sql", "applied 00011_alert_delivery.sql", "applied 00012_redaction_policies.sql", "applied 00013_notify_dispatch.sql", "applied 00014_delivery_refusal.sql", "applied 00015_notify_templates.sql", "applied 00016_notify_kinds.sql", "applied 00017_notification_policies.sql", "applied 00018_alert_history.sql", "applied 00019_pipeline_health.sql", "applied 00020_rule_idempotency.sql", "applied 00021_heartbeat.sql", "applied 00022_notify_digests.sql", "applied 00023_alert_feed.sql", "applied 00024_rule_author_name.sql", "applied 00025_retention_classes.sql", "applied 00026_rule_idempotency_batch.sql", "applied 00027_rule_link_checked_head.sql", "applied 00028_rule_eval_epoch.sql", "applied 00029_incidents.sql", "applied 00030_alert_replay.sql", "applied 00031_push_state.sql", "applied 00032_notification_templates.sql", "applied 00033_incident_routing.sql", "applied 00034_incident_api.sql", "applied 00035_incident_origins.sql", "applied 00036_incident_origin_runs.sql", "applied 00037_owner_routing.sql", "applied 00038_lease_handoff.sql", "applied 00039_routing_part_b.sql", "applied 00040_webhook_auth.sql", "applied 00042_secret_kek_rotation.sql", "schema at version 42",
+			wantLines(t, "migrate", r.stdout, "applied 00001_tenancy.sql", "applied 00002_boards.sql", "applied 00003_annotations.sql", "applied 00004_board_tags.sql", "applied 00005_annotation_entity.sql", "applied 00006_scope_seq.sql", "applied 00007_alerting_lease.sql", "applied 00008_alert_rules.sql", "applied 00009_alert_eval.sql", "applied 00010_secrets.sql", "applied 00011_alert_delivery.sql", "applied 00012_redaction_policies.sql", "applied 00013_notify_dispatch.sql", "applied 00014_delivery_refusal.sql", "applied 00015_notify_templates.sql", "applied 00016_notify_kinds.sql", "applied 00017_notification_policies.sql", "applied 00018_alert_history.sql", "applied 00019_pipeline_health.sql", "applied 00020_rule_idempotency.sql", "applied 00021_heartbeat.sql", "applied 00022_notify_digests.sql", "applied 00023_alert_feed.sql", "applied 00024_rule_author_name.sql", "applied 00025_retention_classes.sql", "applied 00026_rule_idempotency_batch.sql", "applied 00027_rule_link_checked_head.sql", "applied 00028_rule_eval_epoch.sql", "applied 00029_incidents.sql", "applied 00030_alert_replay.sql", "applied 00031_push_state.sql", "applied 00032_notification_templates.sql", "applied 00033_incident_routing.sql", "applied 00034_incident_api.sql", "applied 00035_incident_origins.sql", "applied 00036_incident_origin_runs.sql", "applied 00037_owner_routing.sql", "applied 00038_lease_handoff.sql", "applied 00039_routing_part_b.sql", "applied 00040_webhook_auth.sql", "applied 00041_delivery_order.sql", "applied 00042_secret_kek_rotation.sql", "schema at version 42",
 				`seeded organisation "default" with tenant binding "default"`)
 			if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM orgs WHERE slug = 'default'"); n != 1 {
 				t.Errorf("%d default orgs, want 1", n)
@@ -393,7 +393,7 @@ func TestOwnerRoutingStagedUpgrade(t *testing.T) {
 			if r.code != 0 {
 				t.Fatalf("exit %d stderr %q", r.code, r.stderr)
 			}
-			wantLines(t, "migrate", r.stdout, "applied 00037_owner_routing.sql", "applied 00038_lease_handoff.sql", "applied 00039_routing_part_b.sql", "applied 00040_webhook_auth.sql", "applied 00042_secret_kek_rotation.sql", "schema at version 42")
+			wantLines(t, "migrate", r.stdout, "applied 00037_owner_routing.sql", "applied 00038_lease_handoff.sql", "applied 00039_routing_part_b.sql", "applied 00040_webhook_auth.sql", "applied 00041_delivery_order.sql", "applied 00042_secret_kek_rotation.sql", "schema at version 42")
 			for _, idx := range []string{"delivery_jobs_gate_due", "delivery_jobs_lineage", "notify_digest_members_lineage"} {
 				if got := storetest.QueryString(t, db.SuperURL, "SELECT coalesce((SELECT indisvalid::text FROM pg_index WHERE indexrelid = to_regclass($1)), 'absent')",
 					"public."+idx); got != "true" {
@@ -416,7 +416,7 @@ func TestOwnerRoutingStagedUpgrade(t *testing.T) {
 			if r.code != 0 {
 				t.Fatalf("from 35: exit %d stderr %q", r.code, r.stderr)
 			}
-			wantLines(t, "migrate from 35", r.stdout, "applied 00036_incident_origin_runs.sql", "applied 00037_owner_routing.sql", "applied 00038_lease_handoff.sql", "applied 00039_routing_part_b.sql", "applied 00040_webhook_auth.sql", "applied 00042_secret_kek_rotation.sql", "schema at version 42")
+			wantLines(t, "migrate from 35", r.stdout, "applied 00036_incident_origin_runs.sql", "applied 00037_owner_routing.sql", "applied 00038_lease_handoff.sql", "applied 00039_routing_part_b.sql", "applied 00040_webhook_auth.sql", "applied 00041_delivery_order.sql", "applied 00042_secret_kek_rotation.sql", "schema at version 42")
 		})
 	}
 }

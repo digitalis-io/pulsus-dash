@@ -35,7 +35,7 @@ are secrets: they are sealed in the [secret store](secrets.md) and read back onl
 | Pointer | Rule | Secret key | Error key |
 |---|---|---|---|
 | (settings) | `server.public_url` must be set: it is the VAPID subject and the link's base | | `contact.push.public_url_required` at `""` |
-| `/subscription/endpoint` | required; absolute `https` (or `http` with `egress.allow_http`), no user info, at most 2048 bytes | `endpoint` | `contact.subscription.endpoint.invalid` |
+| `/subscription/endpoint` | required; absolute `https` (or `http` with `egress.allow_http`), no user info, at most 2048 bytes, no whitespace | `endpoint` | `contact.subscription.endpoint.invalid` |
 | `/subscription/keys/p256dh` | required; unpadded base64url of a 65-byte uncompressed point on P-256 | `p256dh` | `contact.subscription.keys.p256dh.invalid` |
 | `/subscription/keys/auth` | required; unpadded base64url of 16 bytes | `auth` | `contact.subscription.keys.auth.invalid` |
 | `/ttlSeconds` | optional integer, 0 to 2 419 200 (28 days); default 14 400 (4 h) | | `contact.ttlSeconds.invalid` |

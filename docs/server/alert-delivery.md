@@ -6,7 +6,8 @@ the `delivery_jobs` table. Each job is one notification for one integration of o
 The [dispatcher](alert-dispatcher.md) (#601) enqueues jobs inside its fenced transaction, one per
 enabled integration of the default contact point, keyed `notify.JobKey(nflog key, integration
 index)`; the contact-point API (#600) writes contact points and their secrets. The integrations
-are the [generic webhook](webhook.md), [Slack](slack.md) and [email](email.md) (#574). Every
+are the [generic webhook](webhook.md), [Slack](slack.md) and [email](email.md) (#574),
+[push](push.md) (#662) and [Microsoft Teams](teams.md) (#755). Every
 connection leaves through the [egress client](egress.md). With `alerting.delivery.enabled: false` no worker runs (#617).
 Operating the engine is covered in [Operating alerting](../operations/alerting.md).
 
@@ -98,7 +99,7 @@ unsent. Retries and holds of a gated row move `gate_due_at`.
 | Claimed after `expires_at` | An `expired` decision row (`not sent within delivery lifetime`); the job ends `expired` |
 | Load | Read the contact point and the integration (by uid), check it still has the kind the job was enqueued for (`delivery_jobs.integration_kind`, #574), look up the kind, and `Validate` the settings. If the job has no body yet, compute the group id under the organisation's group key (created on first use), load the organisation's redaction policy, select the alerts (`AlertSelector`), render the title and text ([templates](templates.md#rendering-a-notification); for a `PushComposer`, the [push](push.md) too, at the worker's clock), `Render` the body, and store it with its SHA-256 and its template fallback code (fenced, only while `body IS NULL`). Then, in one REPEATABLE READ snapshot, read the contact point and the integration again and `GetForUse` each secret field, so the settings a send uses and its secrets are from one version (#574). A notifier's organisation secrets (`OrgSecrets`: the push kind's VAPID key) are ensured, each in its own transaction, before the first render, and opened beside the integration's. For a `GoneTracker` (push, #662) the same snapshot reads the endpoint version, and a notification job whose version is recorded gone ends here ([push](push.md#gone-subscriptions)) |
 | Local deadline | The claim time plus `3T + 10 s − 1 s`. If less than `3T` is left, the secrets are released and the claim is released (no row, no attempt) |
-| Send mark | One fenced transaction: first the pause flag of each rule the notification's alerts come from — or, when the payload has `pauseCheckRules` (a routed decision, #575), of those rules only: the rules of the eligible alerts the payload carries, not a held member kept firing nor a resolved member left out by `sendResolved: false` — (a paused rule's job is held, below), then, for a `GoneTracker`, the send sequence (`push_send_seq`, kept as the row's `send_seq`), then `attempt = attempt + 1` and an `in_flight` row with that attempt number and the payload hash: the SHA-256 of the bytes the receiver gets (`notify.WirePayload`: email's message without its envelope frame; `body_hash` stays the stored bytes'). If the token no longer matches, nothing is sent |
+| Send mark | One fenced transaction: first the pause flag of each rule the notification's alerts come from — or, when the payload has `pauseCheckRules` (a routed decision, #575), of those rules only: the rules of the eligible alerts the payload carries, not a held member kept firing nor a resolved member left out by `sendResolved: false` — (a paused rule's job is held, below), then, for a `GoneTracker`, the send sequence (`push_send_seq`, kept as the row's `send_seq`), then `attempt = attempt + 1` and an `in_flight` row with that attempt number and the payload hash: the SHA-256 of the bytes the receiver gets (`notify.WirePayload`: email's message without its envelope frame; `body_hash` stays the stored bytes'; for [PagerDuty](pagerduty.md#the-request) the stored event, since the routing key added at send is never hashed). If the token no longer matches, nothing is sent |
 | Send | One `secrets.UseAll` over the integration's secrets wraps the whole request, with a deadline of `T` |
 | Finalise | One transaction past cancellation, with a deadline at the claim's local deadline minus 1 s (`finaliseMargin`), and never sooner than 5 s after it starts (`finaliseLimit`; #716): lock the job row, write the attempt row's outcome (and for a `GoneTracker` a 2xx or gone answer into `push_subscription_state`, fenced or not), then the job's next state. The job row comes first, as in the claim, so a late finalise and a reclaim never deadlock; a transaction Postgres aborts for a deadlock or serialisation failure is retried (at most 3 runs) with the same result |
 
@@ -128,6 +129,8 @@ redaction outcomes write a decision row, attempt 0):
 | `GetForUse`: `ErrNotFound`, `ErrBinding`, `ErrDisabled`, `ErrKEKUnavailable` | `secret not usable` | permanent |
 | `GetForUse`: any other error | `secret store unavailable` | retried |
 | A push integration's endpoint version is recorded gone (a 404 or 410 before, #662); never for a test job | `push subscription gone` | permanent; nothing sent, no attempt row |
+| An ordered job (pagerduty) whose order lane has a newer job (#754) | `superseded: newer notification` | expired, no attempt, no health outcome; never sent |
+| An ordered job whose lane has an earlier job in flight (#754) | `waiting for an earlier notification of the group` | held (≤ 5 s or until that claim expires), then looked at again |
 
 **Paused rules (#616).** A notification whose rule is paused is never sent: a first attempt
 queued before the pause, a retry falling due during it (after a 429, say) and a resend of an
@@ -151,7 +154,7 @@ never held.
 **Membership at freeze (#576).** The transaction that stores a notification job's body also
 writes its `notification_job_log` row and one `alert_notifications` row per alert the body
 carries: the prefix of the selected alerts the integration kept (`RenderResult.Kept`: the
-webhook's after its `maxAlerts` and the 4 MiB limit, Slack's after its ten-section limit, every
+webhook's after its `maxAlerts` and the 4 MiB limit, Slack's after its ten-section limit, Teams' after its size limit, every
 selected alert for email); the alerts it dropped are counted in the log's `truncated`. An
 alert is recorded by the payload's `key` (the hex of its episode key, rule id ‖ `labels_hash`, set
 by the dispatcher and never emitted by an integration) and its `pulsus_state` label. A payload
@@ -218,8 +221,8 @@ takes a token: first sends, retries and resends of unknown outcomes.
 
 **The destination host.** With `alerting.delivery.host_limits` set, the load reads the
 integration's `notify_integration_hosts` row at the contact point's version. Without one, the
-secrets' snapshot derives it (`notify.HostOf`): email from its relay `host`; a webhook or Slack
-integration through a second `GetForUse` of its `url` secret and one `UseAll` around `HostOf`
+secrets' snapshot derives it (`notify.HostOf`): email from its relay `host`; a webhook, Slack or
+Teams integration through a second `GetForUse` of its `url` secret and one `UseAll` around `HostOf`
 (the URL's host, lowercase, no port). The row is written in the mark transaction, at the version
 the run read (`alerting_host_repaired`). A host that cannot be read fails the job (`invalid
 integration settings`); an unusable secret fails it `secret not usable`, as any send would, so
@@ -602,7 +605,7 @@ logged.
 | `server/internal/notify/token.go`, `oauth2cc/` | credential requests (the token step, `TokenFail`/`TokenRetry`, `not_sent`) and the OAuth2 token cache (#602) |
 | `server/internal/notify/classify.go`, `backoff.go`, `ctype.go` | classification, `Retry-After`, backoff, content type class |
 | `server/internal/notify/metrics.go` | the metrics |
-| `server/internal/notify/webhook/`, `slack/`, `email/`, `push/` | the [webhook](webhook.md), [Slack](slack.md), [email](email.md) and [push](push.md) integrations |
+| `server/internal/notify/webhook/`, `slack/`, `email/`, `push/`, `teams/`, `pagerduty/` | the [webhook](webhook.md), [Slack](slack.md), [email](email.md), [push](push.md), [Teams](teams.md) and [PagerDuty](pagerduty.md) integrations |
 | `server/internal/notify/webpush/` | the Web Push encryption and VAPID signing ([push](push.md#sending)) |
 | `server/internal/notify/pushstate.go`, `orgkey.go` | the push steps of a run (organisation secrets, the gone check, the send sequence, the outcome); `EnsureOrgSecret` |
 | `server/internal/notify/form/` | the settings helpers they share (secret fields, the validator, URL and PEM checks, the shape checker) |
@@ -637,6 +640,7 @@ real secret store with a KEK file, `httptest` receivers and captured logs.
   `TestEmailTitleInjection`, `TestKindEditBetweenAttempts` and `TestKindBackfillUIDReuse` cover
   TLS failures, resends with one `Message-ID`, SMTP refusals, header injection and the kind
   binding.
+- `itest:teams-delivery` is `TestTeamsDelivery` (#755).
 - `itest:push-delivery`, `itest:push-gone`, `itest:push-gone-races` and `itest:push-topic`
   (`push_itest_test.go`, #662): [push](push.md#tests). A digest's first member sent alone is
   rendered under its own group's id (`TestPushDigestTags`).

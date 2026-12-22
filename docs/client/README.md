@@ -504,7 +504,9 @@ PromQL queries, data-source check and `/prom/*` reads of #62) and one
   T09-009) and its `hint`.
 
 `fields` is `[]` and `detail` is `{}` when there is nothing to carry.
-`createApi()` returns `HttpApi` when `VITE_API_MODE` is `http`, else `StubApi`.
+`createApi()` returns `HttpApi` when `VITE_API_MODE` is `http`, else `StubApi`. It tests the build-time
+constant itself, as the `ApiContext` default does, so the http build holds no `StubApi`
+([code splitting](code-splitting.md#the-production-build-holds-no-stub-api), #752).
 
 | Method | Result |
 |---|---|
@@ -787,6 +789,9 @@ mounts no panel and renders none, and opening, editing in and closing the panel 
 the edited panel (its `selected`, `panel` and `runText` props change). Opening the editor from the
 Panel menu and the toolbar's Edit board dispatch inside `startTransition`, so React renders the
 dialog and the Edit chrome in slices that yield to the browser; what is committed is the same.
+Since #752 the editor is an on-demand chunk: on a cold open the transition renders its loading
+shell, and the editor itself, when its chunk arrives, is rendered in a second transition
+(`LazyDialog`), so it too renders in slices ([code splitting](code-splitting.md)).
 Shift+E, Add panel and a board link's Edit state stay synchronous. A refused pointer drop resets the
 grid (a new `react-grid-layout` instance), which mounts its panels again.
 

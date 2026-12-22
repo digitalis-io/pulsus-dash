@@ -743,7 +743,13 @@ BEGIN
   ELSIF NEW.status = 'failed' OR (NEW.status = 'expired' AND NEW.attempt >= 1) THEN
     result := 'failed';
   END IF;
-  IF NEW.status = 'expired' AND NEW.last_error = 'superseded: receiver changed' THEN
+  -- A job superseded by a newer one of its lane counts no outcome unless it had a known failed
+  -- attempt (sent, not lost, not refused before the wire) and no newer job of its lane was
+  -- delivered: an old failure never counts after a newer success.
+  IF NEW.status = 'expired' AND (NEW.last_error = 'superseded: receiver changed' OR (NEW.last_error = 'superseded: newer notification'
+       AND (NEW.attempt - NEW.lost_resends - NEW.not_sent_attempts <= 0
+         OR EXISTS (SELECT 1 FROM public.delivery_jobs n WHERE n.org_id = NEW.org_id AND n.order_key = NEW.order_key
+           AND n.order_seq > NEW.order_seq AND n.status = 'delivered')))) THEN
     result := NULL;
   END IF;
   IF result IS NOT NULL THEN
@@ -2772,6 +2778,8 @@ CREATE TABLE public.delivery_jobs (
     token_reason text,
     not_sent_attempts bigint DEFAULT 0 NOT NULL,
     receiver_unknown boolean DEFAULT false NOT NULL,
+    order_key bytea,
+    order_seq bigint,
     CONSTRAINT delivery_jobs_body_check CHECK ((octet_length(body) <= 4194304)),
     CONSTRAINT delivery_jobs_check CHECK (((status = 'pending'::text) = (done_at IS NULL))),
     CONSTRAINT delivery_jobs_idem_key_check CHECK ((octet_length(idem_key) = 32)),
@@ -2783,6 +2791,18 @@ CREATE TABLE public.delivery_jobs (
 );
 
 ALTER TABLE ONLY public.delivery_jobs FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: delivery_order_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.delivery_order_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
 
 
 --
@@ -5428,6 +5448,13 @@ CREATE INDEX delivery_jobs_gate_due ON public.delivery_jobs USING btree (org_id,
 --
 
 CREATE INDEX delivery_jobs_lineage ON public.delivery_jobs USING btree (org_id, lineage_id) WHERE ((lineage_id IS NOT NULL) AND (done_at IS NULL));
+
+
+--
+-- Name: delivery_jobs_order; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX delivery_jobs_order ON public.delivery_jobs USING btree (org_id, order_key, order_seq) WHERE (order_key IS NOT NULL);
 
 
 --
@@ -8123,6 +8150,7 @@ GRANT SELECT(id) ON TABLE public.data_keys TO pulsus_maint;
 GRANT SELECT(kek_ref) ON TABLE public.data_keys TO pulsus_maint;
 GRANT SELECT,UPDATE ON TABLE public.delivery_activation TO pulsus_app;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.delivery_jobs TO pulsus_app;
+GRANT USAGE ON SEQUENCE public.delivery_order_seq TO pulsus_app;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.deployment_heartbeat TO pulsus_app;
 GRANT SELECT,INSERT,UPDATE ON TABLE public.dispatch_state TO pulsus_app;
 GRANT SELECT,INSERT,UPDATE ON TABLE public.folders TO pulsus_app;

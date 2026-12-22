@@ -102,7 +102,7 @@ func TestSlackSettings(t *testing.T) {
 	strict, lax := New(Options{}), New(Options{AllowHTTP: true})
 	long := "https://hooks.example.test/" + strings.Repeat("x", 2049-len("https://hooks.example.test/"))
 	for _, s := range []string{`{}`, `{"url":{"value":"ftp://hooks.example.test/x"}}`, `{"url":{"value":"http://hooks.example.test/x"}}`,
-		`{"url":{"value":"https://u:p@hooks.example.test/x"}}`, `{"url":{"value":"` + long + `"}}`} {
+		`{"url":{"value":"https://u:p@hooks.example.test/x"}}`, `{"url":{"value":"https://hooks.example.test/x "}}`, `{"url":{"value":"` + long + `"}}`} {
 		f := fields(t, strict, s)
 		if len(f) != 1 || f[0] != (notify.FieldError{Pointer: "/url", MessageKey: "contact.url.invalid"}) {
 			t.Errorf("%.80s: %+v, want /url contact.url.invalid", s, f)

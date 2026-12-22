@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.21-rc · 2026-12-21 |
+| **Version** | 1.23-rc · 2026-12-22 |
 | **Milestone** | M-UI1 (headers, CSP, sanitiser) → M-UI4 (secrets, egress guard, action framework v1, AI guardrails) → M-UI6 (sessions with authentication (D12), sandboxed WASM modules, compliance) |
 | **Related ADRs** | [ADR-0026](../adr/0026-engine-csp-and-worker-policy.md), [ADR-0042](../adr/0042-app-worker-policy.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001 and ADR-0002), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T18-security.md (not tracked) |
@@ -518,7 +518,8 @@ decrypt.
 **MUST** — Secrets MUST be write-only in UI and API for every role. Reads return `{set: true,
 last4?, rotated_at}` (shown masked, e.g. "••••3f"). "Reveal" does not exist, replacing a secret
 requires a new value, and "test" uses the secret server-side ([07](../product/07-alerting.md)
-ALR-061). *(#571.)* `last4` is given only for values of 16 characters or more. A write is
+ALR-061). *(#571.)* `last4` is given only for values of 16 characters or more *(and, #755, never for a Teams
+Workflows URL, which ends in its signature)*. A write is
 `SecretInput`: a value sets or replaces (same ref), `null` clears, and absent, `{keep: true}` or an
 echoed `SecretStatus` changes nothing; writes append `secret.set`, `secret.replace` or
 `secret.delete` audit events without `last4` or the value.
@@ -912,8 +913,9 @@ See §4. The data-scope design is in T10 (draft); tenant isolation in Postgres i
 | 1.17-rc | 2026-12-04 | #574: §0 and T18-021 egress `Dial` and `TLSConfig` for SMTP relays under the same policy, `egress.allow_plain_smtp`, the `egress-dial` lint; T18-030 the `smtp_reply` class, receiver reasons from a closed list, the bounded SMTP reply reader keeping codes only |
 | 1.18-rc | 2026-12-09 | #641: permission `retention.write` (Admin) for the retention class routes, for #391 to provide |
 | 1.19-rc | 2026-12-14 | #662: §4.8 the organisation-owned VAPID key of the push integration |
+| 1.22-rc | 2026-12-21 | #755: T18-020 a secret whose value ends in a credential (the Teams Workflows URL) is sealed without `last4` |
+| 1.23-rc | 2026-12-22 | #603: T18-020 the KEK rotation as built (five gated phases, `secrets rewrap`, `check` and `recover`), a write opens the active DEK's stored wrapping, and the server-made keys after a KEK loss |
 | 1.20-rc | 2026-12-17 | #602 ([ADR-0085](../adr/0085-credential-requests-in-webhook-delivery.md), Proposed): T18-021 one-shot client-certificate transports and `Request.Keep`; T18-030 the `oauth2_token` class and its reasons, in-memory access tokens (HMAC-keyed, ≤ 1,024, redacted), the client secret's binding to its token URL and CAs |
-| 1.21-rc | 2026-12-21 | #603: T18-020 the KEK rotation as built (five gated phases, `secrets rewrap`, `check` and `recover`), a write opens the active DEK's stored wrapping, and the server-made keys after a KEK loss |
 
 **Changes versus the draft:**
 1. **Execution identity (ALR-080, SCN-021).** The draft said actions execute with the action's
