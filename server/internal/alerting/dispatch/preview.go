@@ -42,7 +42,7 @@ func PreviewNotification(a PreviewAlert, m *policy.SimMatch, publicURL string) n
 	dec := Decision{Send: true, Reason: "first", Status: "firing"}
 	var n notify.Notification
 	if m == nil {
-		n = buildNotification(info, dec, Window{Active: []Episode{e}}, false, publicURL)
+		n = buildNotification(info, dec, Window{Active: []Episode{e}}, nil, false, publicURL)
 	} else {
 		h := payloadHead{routeID: m.RouteID, routePath: m.RoutePath, groupLabels: maps.Clone(m.GroupLabels)}
 		if m.GroupKey != nil {

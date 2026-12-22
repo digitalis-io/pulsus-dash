@@ -37,7 +37,7 @@ func TestPreviewMatchesDispatcher(t *testing.T) {
 			t.Errorf("%s:\n got %s\nwant %s", name, g, w)
 		}
 	}
-	legacy := buildNotification(r, dec, Window{Active: []Episode{e}}, false, "https://dash.example.test")
+	legacy := buildNotification(r, dec, Window{Active: []Episode{e}}, nil, false, "https://dash.example.test")
 	got := PreviewNotification(a, nil, "https://dash.example.test")
 	same("legacy alerts", got.Alerts, legacy.Alerts)
 	same("legacy group", []any{got.GroupKey, got.RouteID, got.RoutePath, got.GroupLabels, got.Status, got.Reason},

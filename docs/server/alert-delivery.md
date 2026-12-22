@@ -203,6 +203,66 @@ render's transaction sees, so a policy saved before the render applies on every 
 Stored bodies are never re-rendered: a job whose body was stored before a policy change is sent
 as rendered (ADR-0074).
 
+### New alerts
+
+A message says which of its alerts are new to its receiver (#783): the title names a new one first
+([the name in the title](templates.md#the-name-in-the-title)), the lists mark them, and the webhook sets
+[`new`](webhook.md#the-body). **An alert is new for an integration until a delivered message to that
+integration has carried it as firing in its current run.**
+
+- **Delivered** is the job log's outcome `delivered`. An alert whose message failed, expired or was
+  superseded is new in the next message, whatever that message is sent for. While a message is still being
+  retried, or its outcome is unknown, the next one says new as well: twice is safer than never.
+- **Carried** is what the membership above records: an alert that a message only counts (`… and N more`) was
+  carried; one that `maxAlerts` or a size limit cut was not.
+- **A run** is unbroken firing. A resolve ends it, also within one group interval; a silence or a
+  maintenance window does too. A change between firing, NoData and Error does not: the payload's
+  [`runStart`](alert-dispatcher.md#the-payload) says when the run began.
+- The answer is **per integration**, by its uid, not per group: an alert that a policy change moved to
+  another group is still known; an integration that was added has been told nothing; editing one changes
+  nothing.
+- Never marked: an alert of a paused rule that is still listed as firing, a test send, a heartbeat, a
+  pipeline notification, and a notification with an alert that has no `key`.
+- Each member of a digest is marked against what was delivered before the digest, so an alert can be new
+  in two members of one digest. A change of state that one member announces holds for the later ones: their
+  alert is still in the run of the first.
+
+**The lookup.** The worker reads the history (`ToldAlerts`) just before it renders and freezes a body, for
+all the message's alerts in one statement. It has its own transaction, before the freeze's, and so holds
+none of the organisation's locks; it gets 1 s in all, the wait for a connection included (900 ms for the
+statement). When it fails or runs out of time the message goes out unmarked, as if nothing were new:
+`alerting_new_lookup_failed` is logged and `dash_alerting_new_lookup_failed_total` counts it. It decides
+wording only. Whether a message is sent, retried or resolved never depends on it. A retry sends the
+stored body and looks nothing up. The limit is per load: a contact point saved while the message loads
+makes the worker load it a second time, with a second lookup.
+
+A resolved message, in which nothing can be new, does the same lookup and drops the answer (its failure is
+logged and counted too). Without it, it would overtake its group's firing message whenever both are waiting.
+
+**Order.** The messages of one group have no guaranteed order for a webhook, Slack, Teams, email or push:
+only PagerDuty's jobs have an [order lane](pagerduty.md). When a firing message and the resolved one after
+it are both waiting, workers claim them together and either can arrive first; so can the resolved one while
+the firing one waits for a retry. The lookup does not change those odds.
+
+**The stored marks.** The transaction that stores the body also stores the payload with the marks, when they
+differ from those it came with, so a [preview](alert-preview.md) of the job shows the message that was sent.
+
+**Limits.**
+
+- An alert that changed its state, for example from firing to NoData, is new again in the messages after the
+  one about the change until that one is delivered: the dispatcher forgets the earlier episode once the
+  message is queued. So it is while that message has failed, is held or is being retried, but not within one
+  digest. It is new as well when the change moves the alert to another group (a policy that matches
+  `pulsus_state`).
+- An alert that has been muted or paused for longer than the organisation keeps its alert history (3 months
+  or more) is new again.
+- The statement walks each alert's messages, newest first, until it finds a delivered one, so its cost grows
+  with the messages that were not. An integration that has failed for a long time, or that was just added
+  beside others, in a group of very many alerts can run out of time. The message then has the plain title,
+  though a new alert may be there.
+- While an older server still runs during an upgrade, a message it sends has no marks, and in a message its
+  dispatcher made a change of state counts as new.
+
 ## The send log and digests
 
 The worker is the send side of the notification rate limits (#633, T16-015); the admission side
@@ -554,6 +614,7 @@ also with delivery disabled.
 | `dash_alerting_email_thread_invalid_total` | counter; an email whose payload `thread` was malformed, sent without `In-Reply-To` ([email](email.md#threading)) |
 | `dash_alerting_send_held_total` | counter; `kind`: attempts held for the send log's next token (#633) |
 | `dash_alerting_delivery_superseded_total` | counter; `kind` = `job`, `digest_member`: owner-of-origin work refused at the send gate (#703) |
+| `dash_alerting_new_lookup_failed_total` | counter; lookups of a message's [new alerts](#new-alerts) that failed or took over 1 s: each message was sent without the marks (#783) |
 | `dash_alerting_oauth2_token_requests_total` | counter; `outcome` = `ok`, `token_expired`, `refused` (an egress refusal), `failed`: webhook OAuth2 token requests (#602) |
 | `dash_alerting_oauth2_token_cache_hits_total` | counter; access tokens served from the per-process cache (#602) |
 
@@ -569,6 +630,7 @@ also with delivery disabled.
 | `alerting_delivery_held` | info | `org`, `job`, `contact_point`, `retry_in`, `gated`; the job's rule is paused |
 | `alerting_delivery_superseded` | info | `org`, `job`, `contact_point` (id), `reason`; an owner job refused at the send gate (#703) |
 | `alerting_digest_members_superseded` | info | `org`, `job`, `dropped`; a digest's freeze dropped superseded members (#703) |
+| `alerting_new_lookup_failed` | warn | `org`, `job`, `error` (Postgres, or the deadline); the message goes out without its [new alerts](#new-alerts) marked (#783) |
 | `alerting_delivery_claim_expired` | warn | `org`, `job`, `marked` |
 | `alerting_delivery_finalise_slow` | warn | `org`, `job`, `attempt`, `took`; a finalise took more than 5 s and decided the job within its claim (#716) |
 | `alerting_delivery_expired` | warn | `org`, `job`, `reason` |
@@ -604,6 +666,7 @@ logged.
 | `server/internal/notify/notification.go`, `keys.go`, `model/` | the job payload, `Renderer`, `AlertSelector`, `JobKey` |
 | `server/internal/notify/templates/`, `server/internal/gotmpl/` | the [templates](templates.md) |
 | `server/internal/notify/worker.go`, `run.go` | the claim loop, the drain, one job's run |
+| `server/internal/notify/newalerts.go` | `markNew`: which alerts of a message are [new](#new-alerts), before its body is frozen |
 | `server/internal/notify/token.go`, `oauth2cc/` | credential requests (the token step, `TokenFail`/`TokenRetry`, `not_sent`) and the OAuth2 token cache (#602) |
 | `server/internal/notify/classify.go`, `backoff.go`, `ctype.go` | classification, `Retry-After`, backoff, content type class |
 | `server/internal/notify/metrics.go` | the metrics |
@@ -635,6 +698,11 @@ real secret store with a KEK file, `httptest` receivers and captured logs.
   and one woken by the resume; `TestHeldJobExpiryOnDatabaseClock` a claim whose connection is delayed longer than half the
   lifetime; `TestResumeWakesIdleWorker` an idle worker (10 s poll) woken by a resume, also for a held job
   already due.
+- [New alerts](#new-alerts) (#783): `TestResolvedLooksUpToo`, `TestNewInDigestAfterStateChange`, `TestNewLookupFailure` (the history locked: sent within the lookup's second,
+  unmarked), `TestNewLookupBlocksNoOther` (a held lookup delays its own message only),
+  `TestNewMarksAfterRerun` (a contact point saved during the load) and, in `internal/store`,
+  `TestToldAlerts` and `TestToldAlertsPlan` (2,000 alerts over 30 days of history: read by index); through the
+  dispatcher `internal/alerting/dispatch/newalert_itest_test.go`; against the preview `TestPreviewSentNew`.
 - Others cover stale sends, fenced marks, crashes before and after the mark, expiry, frozen
   bodies, redirects, every send error class, echoed secrets, panics, redaction and the drain.
 - `itest:slack-delivery` is `TestSlackDelivery`; `itest:email-delivery` is `TestEmailDelivery`

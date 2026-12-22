@@ -344,7 +344,7 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 						return fmt.Errorf("dispatch: rule annotations: %w", err)
 					}
 				}
-				l, err := f.send(open, rt, dec, win, info)
+				l, err := f.send(open, rt, dec, win, eps, info)
 				if err != nil {
 					return err
 				}
@@ -565,7 +565,7 @@ func (f *flusher) owedResolves(l store.Lineage, receiver uuid.UUID) (route, []in
 
 // send writes the decision's row and enqueues one job per enabled integration when it notifies
 // (firing, or resolved with sendResolved).
-func (f *flusher) send(open *store.Lineage, rt route, dec Decision, win Window, info ruleInfo) (*store.Lineage, error) {
+func (f *flusher) send(open *store.Lineage, rt route, dec Decision, win Window, eps []Episode, info ruleInfo) (*store.Lineage, error) {
 	jobs := 0
 	if len(rt.integ) > 0 && (dec.Status == "firing" || rt.sendResolved) {
 		jobs = len(rt.integ)
@@ -577,7 +577,7 @@ func (f *flusher) send(open *store.Lineage, rt route, dec Decision, win Window, 
 	if jobs == 0 {
 		return l, nil
 	}
-	n := buildNotification(info, dec, win, rt.sendResolved, f.d.o.PublicURL)
+	n := buildNotification(info, dec, win, eps, rt.sendResolved, f.d.o.PublicURL)
 	payload, err := f.payload(l, n)
 	if err != nil {
 		return nil, err

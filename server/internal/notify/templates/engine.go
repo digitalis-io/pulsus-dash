@@ -150,22 +150,33 @@ func buildData(n *model.Notification, receiver, externalURL string, test bool, p
 	}
 	for _, a := range n.Alerts {
 		x := Alert{Status: a.Status, Labels: kv(a.Labels), Annotations: kv(a.Annotations), StartsAt: a.StartsAt.UTC(),
-			GeneratorURL: str(a.GeneratorURL), Fingerprint: a.Fingerprint}
+			GeneratorURL: str(a.GeneratorURL), Fingerprint: a.Fingerprint, New: a.New}
 		if a.EndsAt != nil {
 			x.EndsAt = a.EndsAt.UTC()
 		}
-		switch a.Status {
-		case "firing":
-			d.FiringCount++
-		case "resolved":
-			d.ResolvedCount++
-		}
 		d.Alerts = append(d.Alerts, x)
 	}
+	d.count()
 	if err != nil {
 		return nil, redact.ErrPolicy
 	}
 	return d, nil
+}
+
+// count sets the counts of d's alerts.
+func (d *Data) count() {
+	d.FiringCount, d.ResolvedCount, d.NewCount = 0, 0, 0
+	for i := range d.Alerts {
+		switch a := &d.Alerts[i]; a.Status {
+		case "firing":
+			d.FiringCount++
+			if a.New {
+				d.NewCount++
+			}
+		case "resolved":
+			d.ResolvedCount++
+		}
+	}
 }
 
 // slot is one output's render: the override's source (nil: none), the default template, its
@@ -270,15 +281,7 @@ func (s *session) Render(ctx context.Context, k int) (model.RenderOutput, error)
 	k = min(max(k, 0), len(s.d.Alerts))
 	d := *s.d
 	d.Alerts = s.d.Alerts[:k:k]
-	d.FiringCount, d.ResolvedCount = 0, 0
-	for _, a := range d.Alerts {
-		switch a.Status {
-		case "firing":
-			d.FiringCount++
-		case "resolved":
-			d.ResolvedCount++
-		}
-	}
+	d.count()
 	rctx, cancel := context.WithTimeout(ctx, renderDeadline)
 	defer cancel()
 	return s.e.renderData(rctx, s.in, &d, s.p)

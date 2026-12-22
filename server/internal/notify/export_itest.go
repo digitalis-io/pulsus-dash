@@ -32,6 +32,8 @@ const (
 	HookGated = hookGated
 	// After a token request's result, before its outcome is written or the mark (#602).
 	HookAfterToken = hookAfterToken
+	// The transaction of the new alerts' lookup, before its statement (#783).
+	HookNewLookup = hookNewLookup
 )
 
 // FinaliseLimit is the finalise's minimum budget, the old flat one (#716).

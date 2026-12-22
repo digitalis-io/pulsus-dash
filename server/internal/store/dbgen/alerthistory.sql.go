@@ -1408,3 +1408,58 @@ func (q *Queries) StateAtOpening(ctx context.Context, arg StateAtOpeningParams) 
 	}
 	return items, nil
 }
+
+const toldAlerts = `-- name: ToldAlerts :many
+SELECT u.ord::bigint AS ord
+FROM ROWS FROM (unnest($1::uuid[]), unnest($2::bytea[]),
+    unnest($3::timestamptz[])) WITH ORDINALITY AS u(rule_id, labels_hash, run_start, ord)
+CROSS JOIN LATERAL (SELECT 1 FROM alert_notifications x
+  CROSS JOIN LATERAL (SELECT 1 FROM notification_job_log l
+    WHERE l.org_id = x.org_id AND l.at = x.at AND l.job_id = x.job_id AND l.outcome = 'delivered'
+      AND l.contact_point_id = $4 AND l.integration_uid = $5
+    LIMIT 1) j
+  WHERE x.org_id = $6 AND x.rule_id = u.rule_id AND x.labels_hash = u.labels_hash
+    AND x.at >= u.run_start - interval '1 hour' AND x.starts_at >= u.run_start AND x.sent_as = 'firing'
+  ORDER BY x.at DESC LIMIT 1) t
+`
+
+type ToldAlertsParams struct {
+	RuleIds        []pgtype.UUID
+	LabelsHashes   [][]byte
+	RunStarts      []pgtype.Timestamptz
+	ContactPointID pgtype.UUID
+	IntegrationUid string
+	OrgID          pgtype.UUID
+}
+
+// ToldAlerts is, by position (from 1) in the arrays, the alerts that a delivered body of the integration
+// carried as firing since their run began (#783 §3). x.at is the database's time and run_start the
+// evaluator's: the hour allows for their skew and still prunes the partitions. As in
+// InstanceNotifications, LATERAL … LIMIT 1 makes the planner walk alert_notifications_instance newest
+// first, per alert, and probe the log per row, never join the whole job log.
+func (q *Queries) ToldAlerts(ctx context.Context, arg ToldAlertsParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, toldAlerts,
+		arg.RuleIds,
+		arg.LabelsHashes,
+		arg.RunStarts,
+		arg.ContactPointID,
+		arg.IntegrationUid,
+		arg.OrgID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var ord int64
+		if err := rows.Scan(&ord); err != nil {
+			return nil, err
+		}
+		items = append(items, ord)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

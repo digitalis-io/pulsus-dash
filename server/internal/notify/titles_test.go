@@ -380,8 +380,16 @@ func TestDigestMembersNamed(t *testing.T) {
 	}
 }
 
-// late is n firing alerts of as many rules in payload order, the last of them the first to start.
+// late is numbered with the last alert the first to start.
 func late(n int) *notify.Notification {
+	m := numbered(n)
+	m.Alerts[n-1].StartsAt = titleAt.Add(-time.Minute)
+	return m
+}
+
+// numbered is n firing alerts of as many rules (Rule A, Rule B, …; r1, r2, …) in the order they
+// started.
+func numbered(n int) *notify.Notification {
 	names := make([]string, 0, n)
 	for i := range n {
 		names = append(names, fmt.Sprintf("Rule %c", 'A'+i))
@@ -391,7 +399,6 @@ func late(n int) *notify.Notification {
 		uid := fmt.Sprintf("r%d", i+1)
 		m.Alerts[i].Labels["pulsus_rule_uid"], m.Alerts[i].GeneratorURL = uid, titleBase+"/alerting/rules/"+uid
 	}
-	m.Alerts[n-1].StartsAt = titleAt.Add(-time.Minute)
 	return m
 }
 
@@ -592,5 +599,176 @@ func TestOverrideDefinesPulsusName(t *testing.T) {
 	}
 	if issues := e.Validate([]string{"webhook", "slack", "email", "teams"}, o, nil); len(issues) != 0 {
 		t.Errorf("the save check refuses it: %+v", issues)
+	}
+}
+
+// newAt marks the alerts of n at the indexes is as new (#783).
+func newAt(n *notify.Notification, is ...int) *notify.Notification {
+	for _, i := range is {
+		n.Alerts[i].New = true
+	}
+	return n
+}
+
+// mixed is a known alert of Disk full and a later, new one of API errors.
+func mixed() *notify.Notification {
+	return newAt(titled("firing", map[string]string{}, "Disk full", "API errors"), 1)
+}
+
+// TestTitleNewAlert (#783): when a rule joins a group that already fires, every kind's title names it,
+// PagerDuty's summary too, and says that it is new.
+func TestTitleNewAlert(t *testing.T) {
+	for _, k := range titleKinds(t) {
+		_, body := bodyOf(t, k, mixed(), redact.Default(), false)
+		if got, want := k.title(t, body), "● Firing (2): API errors (new) + 1 more · SEV3"; got != want {
+			t.Errorf("%s: title %q, want %q", k.kind, got, want)
+		}
+	}
+}
+
+// TestNewAlertFirst (#783): of twelve alerts the last two are new: the push opens the first of them;
+// Slack, Teams, email and PagerDuty list both before the others, marked, though a list shows ten; the
+// webhook keeps its order and marks both.
+func TestNewAlertFirst(t *testing.T) {
+	want := []string{"Rule K", "Rule L", "Rule A", "Rule B", "Rule C", "Rule D", "Rule E", "Rule F", "Rule G", "Rule H"}
+	for _, k := range titleKinds(t) {
+		out, body := bodyOf(t, k, newAt(numbered(12), 10, 11), redact.Default(), false)
+		if want := "● Firing (12): Rule K (new) + 11 more · SEV3"; out.Title != want {
+			t.Errorf("%s: title %q, want %q", k.kind, out.Title, want)
+		}
+		if k.kind == "webhook" {
+			var b struct {
+				Alerts []struct {
+					Labels map[string]string
+					New    bool
+				}
+			}
+			if err := json.Unmarshal(body, &b); err != nil {
+				t.Fatal(err)
+			}
+			for i, a := range b.Alerts {
+				if name := fmt.Sprintf("Rule %c", 'A'+i); a.Labels["alertname"] != name || a.New != (i >= 10) {
+					t.Errorf("webhook alert %d is %q, new %v; want %q, %v", i, a.Labels["alertname"], a.New, name, i >= 10)
+				}
+			}
+			if n := strings.Count(string(body), `"new":`); n != 2 {
+				t.Errorf("%d members new in the webhook's body, want 2", n)
+			}
+			continue
+		}
+		var got []string
+		marks := 0
+		for _, l := range strings.Split(strings.ReplaceAll(out.Text, "*", ""), "\n") {
+			line, isNew := strings.CutPrefix(l, "New · ")
+			name, ok := strings.CutPrefix(line, "● Firing ")
+			if !ok {
+				continue
+			}
+			got = append(got, name)
+			if isNew {
+				marks++
+				if len(got) > 2 {
+					t.Errorf("%s: line %d is marked: %q", k.kind, len(got), l)
+				}
+			}
+		}
+		if !slices.Equal(got, want) || marks != 2 {
+			t.Errorf("%s: lists %q with %d marks, want %q with 2", k.kind, got, marks, want)
+		}
+		links := []string{"Rule: Rule K", "Chart: Rule K", "Rule: Rule L", "Chart: Rule L", "Rule: Rule A", "Chart: Rule A"}
+		switch k.kind {
+		case "push":
+			if !strings.Contains(out.Push, titleBase+"/a/r11/") {
+				t.Errorf("push %q does not open the new alert", out.Push)
+			}
+		case "slack":
+			if n := strings.Count(out.Text, "*New* · ● Firing *Rule "); n != 2 {
+				t.Errorf("slack: %d bold marks, want 2: %s", n, out.Text)
+			}
+		case "email":
+			if n := strings.Count(out.HTML, `">New · ● Firing</td>`); n != 2 || strings.Index(out.HTML, "Rule K") > strings.Index(out.HTML, "Rule A") {
+				t.Errorf("email: %d marks in the table, want 2, the new ones first: %s", n, out.HTML)
+			}
+		case "pagerduty":
+			for i, want := range links {
+				if got := jsonAt("links", i, "text")(t, body); got != want {
+					t.Errorf("pagerduty link %d %q, want %q", i, got, want)
+				}
+			}
+		case "teams":
+			for i, want := range links[:4] {
+				if got := jsonAt("attachments", 0, "content", "actions", i, "title")(t, body); got != want {
+					t.Errorf("teams button %d %q, want %q", i, got, want)
+				}
+			}
+		}
+	}
+}
+
+// TestNewTitleCases (#783, §4.2): when the title says (new), whom it names, which lines have the mark
+// and which alert a push opens.
+func TestNewTitleCases(t *testing.T) {
+	long := strings.Repeat("é", 600)
+	held := mixed()
+	rule := uuid.New()
+	held.Alerts[0].HeldRuleID, held.Alerts[0].RuleID = &rule, uuid.UUID{}
+	for _, c := range []struct {
+		name  string
+		n     *notify.Notification
+		title string
+		marks int
+		opens string // the fingerprint of the alert the push opens
+	}{
+		{"all new", newAt(titled("firing", map[string]string{}, "Disk full", "API errors"), 0, 1), "● Firing (2): Disk full + 1 more · SEV3", 0, "1"},
+		{"none new", titled("firing", map[string]string{}, "Disk full", "API errors"), "● Firing (2): Disk full + 1 more · SEV3", 0, "1"},
+		{"a new instance of a known rule", newAt(titled("firing", map[string]string{}, "Disk full", "Disk full"), 1), "● Firing (2): Disk full · SEV3", 1, "2"},
+		{"a group by alertname", newAt(titled("firing", map[string]string{"alertname": "Disk full"}, "Disk full", "Disk full"), 1),
+			"● Firing (2): Disk full · SEV3", 1, "2"},
+		{"a renamed rule in a group by alertname", newAt(titled("firing", map[string]string{"alertname": "Disk full"}, "Disk full", "Volume full"), 1),
+			"● Firing (2): Disk full · SEV3", 1, "2"},
+		{"two new of three", newAt(titled("firing", map[string]string{}, "Disk full", "API errors", "Pod restarts"), 1, 2),
+			"● Firing (3): API errors (new) + 2 more · SEV3", 2, "2"},
+		{"a held one and a new one", held, "● Firing (2): API errors (new) + 1 more · SEV3", 1, "2"},
+		{"a new one beside a resolved one", newAt(titled("firing", map[string]string{}, "-Disk full", "API errors"), 1),
+			"● Firing (1): API errors · SEV3", 0, "2"},
+		{"a new one without a name", newAt(titled("firing", map[string]string{}, "Disk full", ""), 1), "● Firing (2): Disk full · SEV3", 1, "1"},
+		{"a long name", newAt(titled("firing", map[string]string{}, "Disk full", long), 1),
+			"● Firing (2): " + strings.Repeat("é", 199) + "… (new) + 1 more · SEV3", 1, "2"},
+	} {
+		for _, k := range titleKinds(t) {
+			out, _ := bodyOf(t, k, c.n, redact.Default(), false)
+			if out.Title != c.title || utf8.RuneCountInString(out.Title) > 250 {
+				t.Errorf("%s, %s: title %q, want %q", c.name, k.kind, out.Title, c.title)
+			}
+			if got := strings.Count(strings.ReplaceAll(out.Text, "*", ""), "New · "); got != c.marks {
+				t.Errorf("%s, %s: %d lines are marked, want %d: %s", c.name, k.kind, got, c.marks, out.Text)
+			}
+			if k.kind == "push" && !strings.Contains(out.Push, fmt.Sprintf("/a/r/%016s/", c.opens)) {
+				t.Errorf("%s: push %q, want a link to alert %s", c.name, out.Push, c.opens)
+			}
+		}
+	}
+}
+
+// TestNewNameRedacted (#783, T16-019): the name is masked first, then marked.
+func TestNewNameRedacted(t *testing.T) {
+	doc := redact.DefaultDoc()
+	doc.ProtectedKeys = []string{"alertname"}
+	p, err := redact.Compile(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	masked, err := p.Apply("alertname", "Payouts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range titleKinds(t) {
+		_, body := bodyOf(t, k, newAt(titled("firing", map[string]string{}, "Payroll", "Payouts"), 1), p, false)
+		if got, want := k.title(t, body), "● Firing (2): "+masked+" (new) + 1 more · SEV3"; got != want {
+			t.Errorf("%s: title %q, want %q", k.kind, got, want)
+		}
+		if strings.Contains(string(body), "Payouts") {
+			t.Errorf("%s: a protected name is in the body: %s", k.kind, body)
+		}
 	}
 }
