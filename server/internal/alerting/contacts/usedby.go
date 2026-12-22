@@ -54,25 +54,57 @@ func (s *Service) UsedBy(ctx context.Context, rc *core.RequestCtx, uid string) (
 	return ub, nil
 }
 
-// usedBy computes the answer in tx: the routed version and the head (version 0 the built-in tree),
-// the live rules the caller reads, their rule_routes at the routed version's nodes, whether a
-// policy version or a group names the contact point, and the groups placed under it.
-func (s *Service) usedBy(ctx context.Context, tx *store.OrgTx, org core.OrgID, cp store.ContactPointRow, set core.RuleSet) (policy.UsedBy, error) {
+// usedVersions are the policy versions used-by reads: the routed one, then the head when it
+// differs (version 0 is the built-in tree).
+func (s *Service) usedVersions(ctx context.Context, tx *store.OrgTx, org core.OrgID) ([]policy.UsedVersion, error) {
 	routed, head, err := tx.OrgPolicyState(ctx)
 	if err != nil {
-		return policy.UsedBy{}, err
+		return nil, err
 	}
-	in := policy.UsedByInput{ContactPoint: cp.UID, IsDefault: cp.IsDefault, ScopeAll: set.All, Observed: map[uuid.UUID][]string{}}
+	var out []policy.UsedVersion
 	for _, v := range []int64{routed, head} {
-		if len(in.Versions) > 0 && in.Versions[0].Version == v {
+		if len(out) > 0 && out[0].Version == v {
 			continue
 		}
 		c, err := policy.Load(ctx, tx, s.policies, org, v)
 		if err != nil {
-			return policy.UsedBy{}, err
+			return nil, err
 		}
-		in.Versions = append(in.Versions, policy.UsedVersion{Version: v, Comp: c})
+		out = append(out, policy.UsedVersion{Version: v, Comp: c})
 	}
+	return out, nil
+}
+
+// routeCounts is the number of routes used-by lists for each of the points (#763 §3.1).
+func (s *Service) routeCounts(ctx context.Context, rc *core.RequestCtx, points []core.ContactPointSummary) (map[string]int, error) {
+	if len(points) == 0 {
+		return map[string]int{}, nil
+	}
+	var versions []policy.UsedVersion
+	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		var err error
+		versions, err = s.usedVersions(ctx, tx, rc.Org)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	refs := make([]policy.PointRef, 0, len(points))
+	for _, p := range points {
+		refs = append(refs, policy.PointRef{UID: p.UID, IsDefault: p.IsDefault})
+	}
+	return policy.RouteCounts(versions, refs), nil
+}
+
+// usedBy computes the answer in tx: the routed version and the head (version 0 the built-in tree),
+// the live rules the caller reads, their rule_routes at the routed version's nodes, whether a
+// policy version or a group names the contact point, and the groups placed under it.
+func (s *Service) usedBy(ctx context.Context, tx *store.OrgTx, org core.OrgID, cp store.ContactPointRow, set core.RuleSet) (policy.UsedBy, error) {
+	versions, err := s.usedVersions(ctx, tx, org)
+	if err != nil {
+		return policy.UsedBy{}, err
+	}
+	in := policy.UsedByInput{ContactPoint: cp.UID, IsDefault: cp.IsDefault, Versions: versions, ScopeAll: set.All, Observed: map[uuid.UUID][]string{}}
 	rules, err := tx.UsedByRules(ctx, set)
 	if err != nil {
 		return policy.UsedBy{}, err

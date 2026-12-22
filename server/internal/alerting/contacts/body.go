@@ -316,9 +316,9 @@ func prepare(raw []byte, pathUID string, stored []integ) (*prepared, error) {
 			if _, ok := v.(map[string]any); !ok {
 				is.add(ptr, "contact.health.invalid")
 			}
-		case "limitsState": // read-only (#633), ignored
+		case "limitsState", "managedBy": // read-only (#633, #763), ignored
 			if _, ok := v.(string); !ok {
-				is.add(ptr, "contact.limitsState.invalid")
+				is.add(ptr, "contact."+k+".invalid")
 			}
 		case "createdAt", "updatedAt":
 			s, _ := v.(string)

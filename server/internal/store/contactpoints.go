@@ -106,6 +106,7 @@ type ContactPointSummaryRow struct {
 	IsHeartbeat  bool
 	Version      int64
 	UpdatedAt    time.Time
+	ManagedBy    string // "" when NULL (#763)
 	Integrations []IntegrationSummary
 }
 
@@ -126,7 +127,7 @@ func (t *OrgTx) ListContactPoints(ctx context.Context) ([]ContactPointSummaryRow
 	out := make([]ContactPointSummaryRow, 0, len(rows))
 	for _, r := range rows {
 		row := ContactPointSummaryRow{UID: r.Uid, Name: r.Name, IsDefault: r.IsDefault, IsFallback: r.IsFallback, IsHeartbeat: r.IsHeartbeat, Version: r.Version,
-			UpdatedAt: r.UpdatedAt.Time}
+			UpdatedAt: r.UpdatedAt.Time, ManagedBy: text(r.ManagedBy)}
 		if err := json.Unmarshal([]byte(r.Integrations), &row.Integrations); err != nil {
 			return nil, fmt.Errorf("store: list contact points: integrations of %s: %w", r.Uid, err)
 		}
