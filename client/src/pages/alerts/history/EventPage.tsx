@@ -9,6 +9,7 @@ import { isApiError, type AlertEventDetail, type AlertEventRef } from '../../../
 import { eventPath, eventWindow, readEventPath } from '../../../alerts/history/address';
 import {
   conditionText,
+  cutBy,
   healthOf,
   lasted,
   recovered,
@@ -108,6 +109,7 @@ function Head(p: {
   const fromList = (state as { list?: unknown } | null)?.list === true;
   const running = e.end === undefined;
   const word = stateWord(e);
+  const cut = cutBy(e);
   // What runs is known to have run until the last evaluation, not until now, once those have stopped.
   const until = e.end ?? (e.stale ? (e.lastEvalAt ?? now) : now);
   const long = lasted(until - e.start);
@@ -141,6 +143,7 @@ function Head(p: {
             ? th('event.since', { time: start })
             : th(spanOf, { from: start, to: moment(e.end) })}
         </span>
+        {cut !== null && <span className={cx(styles['cause'])}>{cut}</span>}
         <span className={cx(styles['severity'])}>{e.severity}</span>
         {e.rule.deleted && <span className={cx(styles['chip'])}>{th('history.deleted')}</span>}
         {e.silenced && <span className={cx(styles['chip'])}>{th('history.silenced')}</span>}

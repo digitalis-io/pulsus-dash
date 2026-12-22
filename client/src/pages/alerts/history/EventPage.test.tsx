@@ -203,6 +203,19 @@ describe('the head', () => {
     expect(within(await head()).getByText('Checkout p99 latency')).toBeTruthy();
   });
 
+  it('names what cut an error short, and says when a deletion ended it', async () => {
+    await open([one(19, { state: 'error', end: ago(10), endedBy: 'ruleDeleted' })]);
+    const h = await head();
+    expect(h.querySelector('[data-state]')?.textContent).toBe('✖Error');
+    expect(h.textContent).toContain('Rule deleted');
+    // A deletion writes no row of its own.
+    const items = within(await region('What happened')).getAllByRole('listitem');
+    expect(items[0]?.textContent).toBe('12:53:00Rule deleted');
+    cleanup();
+    await open([one(19, { state: 'nodata', end: ago(10), endedBy: 'normal' })]);
+    expect((await head()).textContent).not.toMatch(/Resolved|Rule/);
+  });
+
   it('leads to the event that followed, only when it did at once', async () => {
     const over = { end: ago(10), endedBy: 'error' as const };
     await open([one(19, over)], (e) => {

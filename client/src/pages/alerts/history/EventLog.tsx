@@ -38,6 +38,13 @@ export function EventLog(p: {
   return (
     <Card title={th('event.log')}>
       <ol className={cx(styles['log'])}>
+        {e.end !== undefined && e.endedBy === 'ruleDeleted' && (
+          // A deletion writes no row of the run.
+          <li className={cx(styles['step'])}>
+            <time dateTime={new Date(e.end).toISOString()}>{formatTime(e.end, timeZone)}</time>
+            <span className={cx(styles['stepText'])}>{th('history.end.ruleDeleted')}</span>
+          </li>
+        )}
         {e.log.map((r, i) => {
           const text = logText(e, r);
           if (text === null) return null;

@@ -8,7 +8,7 @@ import { Link } from 'react-router';
 import type { AlertEvent } from '../../../api/types';
 import { eventPath, refOf } from '../../../alerts/history/address';
 import { keyOf, type Row } from '../../../alerts/history/eventList';
-import { healthOf, lasted, recovered } from '../../../alerts/history/eventText';
+import { cutBy, healthOf, lasted, recovered } from '../../../alerts/history/eventText';
 import { th } from '../../../alerts/history/t';
 import { STATE_GLYPH } from '../../../alerts/stateMarks';
 import { preloadRoute } from '../../../app/routeModules';
@@ -65,13 +65,12 @@ function StateCell({
       </span>
     );
   }
-  // No data and errors have no recovery of their own to claim; a pause or a deletion is named.
-  const cut = e.endedBy === 'paused' || e.endedBy === 'ruleDeleted';
+  const cut = cutBy(e);
   return (
     <span className={cx(styles['state'], styles['over'])} data-state={`${e.state}-over`}>
       <span aria-hidden="true">{glyph}</span>
       <span>{th('history.to', { what: name, time })}</span>
-      {cut && <span className={cx(styles['cause'])}>{cause}</span>}
+      {cut !== null && <span className={cx(styles['cause'])}>{cut}</span>}
     </span>
   );
 }

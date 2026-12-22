@@ -84,9 +84,9 @@ async function seriousViolations(
   return out;
 }
 
-async function smallTargets(page: Page): Promise<string[]> {
+async function smallTargets(page: Page, except: string | null = null): Promise<string[]> {
   await settled(page);
-  return page.evaluate(() => {
+  return page.evaluate((except) => {
     const sel =
       'a, button, input, [role^=menuitem], [role=checkbox], [role=option], [role=gridcell] button, [role=gridcell] [role=button]';
     const out: string[] = [];
@@ -99,7 +99,7 @@ async function smallTargets(page: Page): Promise<string[]> {
       return false;
     };
     for (const el of document.querySelectorAll<HTMLElement>(sel)) {
-      if (visuallyHidden(el)) continue;
+      if (visuallyHidden(el) || (except !== null && el.closest(except) !== null)) continue;
       const r = el.getBoundingClientRect();
       const s = getComputedStyle(el);
       const visible =
@@ -115,7 +115,7 @@ async function smallTargets(page: Page): Promise<string[]> {
       }
     }
     return out;
-  });
+  }, except);
 }
 
 test.describe('e2e:a11y-rooms axe', () => {
@@ -243,7 +243,10 @@ test.describe('e2e:a11y-rooms axe', () => {
           await page.locator('[data-event]').nth(n).getByRole('link').click();
           await expect(page.getByRole('region', { name: 'Notifications' })).toBeVisible();
           await expect(page.locator('[data-alert-layer]')).toBeVisible();
-          await clean();
+          // The boards' alert layer on the chart has an 18 px chip and a 4 px lane list. What they lead to
+          // and say is below at full size (WCAG 2.5.8, equivalent): the rule's link, and what happened.
+          expect(await seriousViolations(page, '', { skip: ['target-size'] })).toEqual([]);
+          expect(await smallTargets(page, '[data-alert-layer]')).toEqual([]);
         }
       }
     });

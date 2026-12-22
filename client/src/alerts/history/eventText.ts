@@ -42,6 +42,12 @@ export function stateWord(e: AlertEvent): { readonly glyph: string | null; reado
   return { glyph: recovered(e) ? '✓' : null, text: th(`history.end.${e.endedBy}`) };
 }
 
+/** What cut no data or an error short: they have no recovery to claim, but a pause or a deletion is named. */
+export const cutBy = (e: AlertEvent): string | null =>
+  e.state !== 'firing' && (e.endedBy === 'paused' || e.endedBy === 'ruleDeleted')
+    ? th(`history.end.${e.endedBy}`)
+    : null;
+
 /** `Alerts when > 75 for 5m`. */
 export function conditionText(e: AlertEventDetail, fmt: (v: number) => string): string | null {
   if (e.condition === undefined) return null;

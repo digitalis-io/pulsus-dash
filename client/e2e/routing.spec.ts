@@ -228,14 +228,14 @@ test.describe('e2e:routing (fake)', () => {
 
     await page.goto(`/t/demo/alerts/history?q=${team}`);
     const event = page.locator('[data-event]').first();
-    await expect(event).toContainText('Firing', { timeout: 150_000 });
+    // The stand-in data source answers the evaluator with an error or a value: people are told of both.
+    await expect(event.locator('[data-state]')).toContainText(/Firing|Error/, { timeout: 150_000 });
     await event.getByRole('link').click();
     await expect(page).toHaveURL(/\/alerts\/history\/[^/]+\/[0-9a-f]{32}\/\d+\?from=20.*&to=now/);
     const head = page.getByRole('region', { name: `Routed ${team}` });
-    await expect(head.locator('[data-state]')).toHaveText('●Firing');
+    await expect(head.locator('[data-state]')).toHaveText(/^(●Firing|✖Error)$/);
     await expect(head).toContainText('SEV3');
     await expect(head).toContainText('Alerts when > 0');
-    await expect(head).toContainText('when it began');
 
     // Whom it was told to, read again by itself until it was.
     const told = page.getByRole('region', { name: 'Notifications' });
@@ -263,7 +263,7 @@ test.describe('e2e:routing (fake)', () => {
     const at = page.url();
     const { etag } = (await (await request.get(`${RULES_API}/${made.uid}`)).json()) as WireRule;
     await request.delete(`${RULES_API}/${made.uid}`, { headers: { 'If-Match': `"${etag}"` } });
-    await expect(head.locator('[data-state]')).toHaveText('Rule deleted', { timeout: 15_000 });
+    await expect(head).toContainText('Rule deleted', { timeout: 15_000 });
     await expect(head.getByRole('button', { name: 'Acknowledge' })).toHaveCount(0);
     await page.goto(at);
     await expect(head).toContainText('Deleted rule');

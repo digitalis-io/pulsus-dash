@@ -139,6 +139,10 @@
   color: var(--text-muted);
 }
 
+.cause {
+  font-weight: var(--font-weight-medium);
+}
+
 .chip {
   padding: 0 var(--space-2);
   border-radius: var(--radius-tag);
