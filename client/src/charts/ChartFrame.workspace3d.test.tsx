@@ -297,6 +297,39 @@ describe('unit:workspace-3d', () => {
     expect(dialog.closest('[data-material="glass"]')).not.toBeNull();
   });
 
+  it('with motion, the scene starts only once the modal has landed; without, at once', async () => {
+    let land: () => void = () => undefined;
+    const finished = new Promise<void>((r) => {
+      land = r;
+    });
+    // jsdom has no Web Animations: one that runs until `land`.
+    const proto = HTMLElement.prototype as { getAnimations?: () => { finished: Promise<void> }[] };
+    proto.getAnimations = () => [{ finished }];
+    document.documentElement.dataset['motion'] = 'full';
+    try {
+      const engine = fakeEngine();
+      mount(engine, new StubApi());
+      const panel = engine.frames[0];
+      if (panel === undefined) throw new Error('no frame');
+      ready(panel);
+      await userEvent.click(screen.getByRole('button', { name: '3D view' }));
+      const dialog = await screen.findByRole('dialog');
+      await new Promise((r) => setTimeout(r, 100));
+      expect(engine.frames).toHaveLength(1);
+      expect(dialog.querySelector('[data-landed]')).toBeNull();
+      await act(async () => {
+        land();
+        await finished;
+      });
+      await waitFor(() => {
+        expect(engine.frames).toHaveLength(2);
+      });
+    } finally {
+      delete proto.getAnimations;
+      delete document.documentElement.dataset['motion'];
+    }
+  });
+
   it('the screen-reader summary names the lanes in 3D only', async () => {
     const engine = fakeEngine();
     mount(engine, new StubApi());
@@ -308,7 +341,8 @@ describe('unit:workspace-3d', () => {
     const ws = engine.frames[1];
     if (ws === undefined) throw new Error('no workspace frame');
     ready(ws);
-    const canvas = (): string => dialog.querySelector('canvas')?.getAttribute('aria-label') ?? '';
+    const canvas = (): string =>
+      dialog.querySelector('canvas:not([aria-hidden])')?.getAttribute('aria-label') ?? '';
     expect(canvas()).not.toContain('Lanes:');
     act(() => {
       ws.emit('view3d', { available: true, view: '3d', p: 1, style: 'waterfall' });
@@ -347,9 +381,9 @@ describe('unit:workspace-3d', () => {
     });
     // The summary reads the same names.
     await waitFor(() => {
-      expect(dialog.querySelector('canvas')?.getAttribute('aria-label')).toContain(
-        'Lanes: select, insert.',
-      );
+      expect(
+        dialog.querySelector('canvas:not([aria-hidden])')?.getAttribute('aria-label'),
+      ).toContain('Lanes: select, insert.');
     });
   });
 
