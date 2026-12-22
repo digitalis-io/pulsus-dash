@@ -104,7 +104,8 @@ type Alert struct {
 	RuleID       uuid.UUID         `json:"ruleId"`
 	// HeldRuleID is set, and RuleID left empty, on a member carried as firing only because its rule
 	// is paused (a routed decision's H, #575): a worker of an earlier release pause-checks RuleID
-	// and so does not hold the job back on it. No renderer reads either field.
+	// and so does not hold the job back on it. No renderer shows either field; LeadAlert ranks a held
+	// member after the others.
 	HeldRuleID *uuid.UUID `json:"heldRuleId,omitempty"`
 	// Key is the hex of the episode's 24-byte alert key (rule id ‖ labels_hash), set by the
 	// dispatcher (#576 §4.3): the job payload only, never emitted by an integration. The worker

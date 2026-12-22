@@ -49,13 +49,13 @@ Each job renders one event into the stored body, **without** `routing_key`:
 |---|---|
 | `event_action` | `trigger` |
 | `dedup_key` | one key per integration and lineage ([dedup key](#dedup-key)) |
-| `payload.summary` | the [notification title](templates.md), at most 1024 characters (blank: `Alert notification`) |
+| `payload.summary` | the [notification title](templates.md), at most 1024 characters (blank: `Alert notification`). By default it names the rules that fire ([the name](templates.md#the-name-in-the-title)): between the triggers of one incident the name changes only when the leading rule stops firing, restarts in another state or is renamed, or another rule joins or leaves |
 | `payload.source` | the first non-blank common label of `instance`, `host`, `service`, `job`; else the contact point's name; at most 255 characters |
 | `payload.severity` | [severity](#severity) |
 | `payload.timestamp` | the earliest `startsAt` of the firing alerts (of all alerts when none fires), RFC 3339 UTC |
 | `payload.custom_details` | `text` (the notification text), `firing` and `resolved` (alert counts), `labels` (the group's common labels), `reason` (the notification reason), `incident` (`INC-n`, on an incident group's notification), and each configured custom detail |
 | `client`, `client_url` | `Pulsus Dash` and `server.public_url` (omitted when unset) |
-| `links` | for the first five alerts with a rule link: the rule (`Rule: <alertname>`, once per rule) and its Alert Lens chart (`Chart: <alertname>`) |
+| `links` | for the first five alerts with a rule link, the one the default title names first: the rule (`Rule: <alertname>`, once per rule) and its Alert Lens chart (`Chart: <alertname>`) |
 
 Redaction (T16-019): the summary and the text are the template engine's finished, redacted
 outputs. Every other tenant value (the source, the labels' keys and values, the reason, the

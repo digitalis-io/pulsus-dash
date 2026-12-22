@@ -123,8 +123,8 @@ func cutMiddle(s string, n int) string {
 
 // pushLinkFor is the push's link: base + pushlink.RulesPage for the two rule-less origins (a
 // contact-point test send, test, whose payload is TestNotification; a meta notification, whose
-// group key is model.MetaGroupKey), else base + the compact link of the first firing alert of the
-// first k (else the first of them), from its pulsus_rule_uid label, fingerprint, start, end and
+// group key is model.MetaGroupKey), else base + the compact link of the lead alert of the first
+// k (model.LeadAlert, #776: the one the title names), from its pulsus_rule_uid label, fingerprint, start, end and
 // at. No alert, a failed pattern, a zero at or a window past the codec's range is
 // model.ErrPushLink: there is no other fallback.
 func pushLinkFor(base string, n *model.Notification, k int, at time.Time, test bool) (string, error) {
@@ -138,13 +138,7 @@ func pushLinkFor(base string, n *model.Notification, k int, at time.Time, test b
 	if len(alerts) == 0 {
 		return "", model.ErrPushLink
 	}
-	a := alerts[0]
-	for _, x := range alerts {
-		if x.Status == "firing" {
-			a = x
-			break
-		}
-	}
+	a := alerts[model.LeadAlert(alerts)]
 	l, ok := pushlink.ForAlert(a.Labels["pulsus_rule_uid"], a.Fingerprint, a.StartsAt, a.EndsAt, at)
 	if !ok {
 		return "", model.ErrPushLink
