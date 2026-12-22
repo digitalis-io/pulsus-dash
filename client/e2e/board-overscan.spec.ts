@@ -290,7 +290,8 @@ test.describe('e2e:board-overscan (fake)', () => {
         await page.evaluate(() => (window as unknown as { __hatched?: number }).__hatched ?? -1),
       ).toBe(0);
       const tick = (await records(request, 'overscan-slow', t0)).slice(before);
-      const floorS = Date.now() / 1000 - 300 - 256 * 15 - 120;
+      // The volatile bucket and the three before it: a request at 15 s is four buckets (#811).
+      const floorS = Date.now() / 1000 - 300 - 4 * 256 * 15 - 120;
       for (const r of tick) expect(Number(r.start)).toBeGreaterThanOrEqual(floorS);
     } finally {
       await deleteBoard(request, uid);
@@ -334,7 +335,8 @@ test.describe('e2e:board-overscan (fake)', () => {
       await page.waitForTimeout(500);
       expect(await hatched(page)).toBe(0);
       const tick = (await records(request, 'overscan-slow', t0)).slice(before);
-      const floorS = Date.now() / 1000 - 300 - 256 * 15 - 120;
+      // The volatile bucket and the three before it: a request at 15 s is four buckets (#811).
+      const floorS = Date.now() / 1000 - 300 - 4 * 256 * 15 - 120;
       for (const r of tick) expect(Number(r.start)).toBeGreaterThanOrEqual(floorS);
     } finally {
       await deleteBoard(request, uid);

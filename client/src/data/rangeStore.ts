@@ -198,6 +198,12 @@ export interface StoreDeps {
    * armed (today's behaviour). 'gated' (the page's store): the context gate (#562).
    */
   readonly context?: 'eager' | 'gated';
+  /** The request lengths (tests only); default: the table and at most 3 requests a level (#811). */
+  readonly lengths?: {
+    readonly buckets: (stepMs: number) => number;
+    readonly pad: (stepMs: number) => number;
+    readonly ladder: number;
+  };
 }
 
 /** The filters member of a key: none without filters, so an unfiltered key is unchanged (#193). */

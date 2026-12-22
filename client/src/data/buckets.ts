@@ -19,6 +19,20 @@ export interface Run {
   readonly k1: number;
 }
 
+// Stubs for the tests of #811; the implementation follows.
+/** Step in ms → buckets of one request: every request of a step has one length (ADR-0087). */
+export const RUN_BUCKETS: ReadonlyMap<number, number> = new Map();
+/** Points asked for past the last bucket and dropped. */
+export const padOf = (stepMs: number): number => stepMs * 0;
+/** A bucket that ends this long before its anchor is settled. */
+export const settleMs = (stepMs: number, pad: number): number => stepMs * pad * 0;
+/** A request's buckets; `need`: the oldest bucket it is asked for. */
+export interface Window extends Run {
+  readonly need: number;
+}
+export const windowsOf = (ks: readonly number[], n: number): Window[] =>
+  ks.slice(0, 0).map((k) => ({ k0: k, k1: k + n, need: k }));
+
 /** Bucket indices (any order, repeats allowed) as contiguous runs of at most 42, ascending. */
 export function runsOf(ks: readonly number[]): Run[] {
   const sorted = [...new Set(ks)].sort((a, b) => a - b);

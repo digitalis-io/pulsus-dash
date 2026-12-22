@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { ApiError, isApiError } from '../api/types';
 import { planRangeView } from '../boards/rangeView';
 import {
+  ONE_BUCKET,
+  bucketsPerRequest,
   drain,
   fn,
   gridResult,
@@ -24,6 +26,7 @@ import {
   stitch,
   type RangeStore,
   type RangeView,
+  type StoreDeps,
 } from './rangeStore';
 
 const H = 3_600_000;
@@ -63,10 +66,16 @@ function view(o: ViewOpts): RangeView {
   return v;
 }
 
-function setup(nowStart = 1_000_000) {
+/** `lengths`: one bucket per request, unless a test needs its run in one. */
+function setup(lengths: StoreDeps['lengths'] = ONE_BUCKET, nowStart = 1_000_000) {
   const api = scriptedRange();
   const clock = { t: nowStart };
-  const store = createRangeStore({ api, scheduler: createScheduler(), now: () => clock.t });
+  const store = createRangeStore({
+    api,
+    scheduler: createScheduler(),
+    now: () => clock.t,
+    lengths,
+  });
   store.observeScope('demo', { epoch: 'A', seq: 1 }, clock.t);
   return { api, clock, store };
 }
@@ -95,7 +104,8 @@ describe('rangeStore assembly (#304 §4.4)', () => {
     expect(c?.req.toMs).toBe(bucketLastMs(10, STEP));
     const r = c?.respond({ series: [fn({ a: '1' }, () => 1)], scope: A1 });
     const a = await p;
-    expect(a.held.series).toBe(r?.series);
+    // A copy: the segment holds only what the answer replaced (#811).
+    expect(a.held.series).toEqual(r?.series);
     expect(a.fit).toEqual({ fromMs: v.grid.startMs, toMs: v.grid.endMs });
     expect(a.visible.startMs).toBe(v.grid.startMs);
     expect(a.visible.endMs).toBe(v.grid.endMs);
@@ -205,7 +215,11 @@ describe('rangeStore freshness (#304 §4.3)', () => {
     const v1 = live(0);
     expect(v1.visible).toEqual({ k0: 19, k1: 21 });
     await store.load('o', v1);
-    expect(api.calls).toHaveLength(1);
+    // One request per bucket, newest first.
+    expect(api.calls.map((c) => c.req.fromMs)).toEqual([
+      bucketStartMs(20, STEP),
+      bucketStartMs(19, STEP),
+    ]);
     expect(store.staleSpans(v1)).toBe('[]');
 
     // A relative refresh 5 s later: only the volatile bucket 20 refetches.
@@ -217,10 +231,10 @@ describe('rangeStore freshness (#304 §4.3)', () => {
     api.auto = null;
     const p2 = store.load('o', v2);
     await drain();
-    expect(api.calls).toHaveLength(2);
-    expect(api.calls[1]?.req.fromMs).toBe(bucketStartMs(20, STEP));
-    expect(api.calls[1]?.req.toMs).toBe(bucketLastMs(20, STEP));
-    api.calls[1]?.respond({ series: [fn({ a: '1' }, () => 2)], scope: A1 });
+    expect(api.calls).toHaveLength(3);
+    expect(api.calls[2]?.req.fromMs).toBe(bucketStartMs(20, STEP));
+    expect(api.calls[2]?.req.toMs).toBe(bucketLastMs(20, STEP));
+    api.calls[2]?.respond({ series: [fn({ a: '1' }, () => 2)], scope: A1 });
     await p2;
     expect(store.staleSpans(v2)).toBe('[]');
 
@@ -236,8 +250,8 @@ describe('rangeStore freshness (#304 §4.3)', () => {
     });
     await drain();
     expect(done).toBe(false);
-    expect(api.calls).toHaveLength(3);
-    api.calls[2]?.respond({ series: [fn({ a: '1' }, () => 3)], scope: A1 });
+    expect(api.calls).toHaveLength(5);
+    for (const c of api.open()) c.respond({ series: [fn({ a: '1' }, () => 3)], scope: A1 });
     await p3;
     expect(store.staleSpans(v3)).toBe('[]');
 
@@ -250,7 +264,7 @@ describe('rangeStore freshness (#304 §4.3)', () => {
     });
     expect(store.staleSpans(v4)).toBe('[]');
     await store.load('o', v4);
-    expect(api.calls).toHaveLength(3);
+    expect(api.calls).toHaveLength(5);
   });
 
   // #561: N rapid Refresh nows on an absolute line view, as the panel run drives the store: the
@@ -325,7 +339,7 @@ describe('rangeStore freshness (#304 §4.3)', () => {
   });
 
   it('reverse-order refresh', async () => {
-    const { api, store } = setup();
+    const { api, store } = setup(bucketsPerRequest(2));
     const v1 = live(0);
     const v2 = view({ fromMs: A0 - H + B, toMs: A0 + B, anchorMs: A0 + B });
     expect(v2.visible).toEqual({ k0: 20, k1: 22 });
@@ -401,10 +415,10 @@ describe('rangeStore scope (#304 §4.5, ADR-0038)', () => {
     const p = store.load('o', pan);
     await drain();
     const visible = api.open().filter((c) => c.req.priority === 'high');
-    expect(visible).toHaveLength(1);
-    expect(visible[0]?.req.fromMs).toBe(bucketStartMs(pan.visible.k0, STEP));
+    expect(visible).toHaveLength(2);
     expect(visible[0]?.req.toMs).toBe(bucketLastMs(pan.visible.k1 - 1, STEP));
-    visible[0]?.respond({ series: both, scope: A1 });
+    expect(visible[1]?.req.fromMs).toBe(bucketStartMs(pan.visible.k0, STEP));
+    for (const c of visible) c.respond({ series: both, scope: A1 });
     const a = await p;
     expect(store.leaseValid('demo')).toBe(true);
     // The renewed lease serves the held flanks again.
@@ -463,7 +477,7 @@ describe('rangeStore scope (#304 §4.5, ADR-0038)', () => {
 
 describe('rangeStore memory (#304 §4.2, §4.7)', () => {
   it('oversized view bypasses', async () => {
-    const { api, store } = setup();
+    const { api, store } = setup(bucketsPerRequest(5));
     const v = view({ fromMs: 10 * B, toMs: 10 * B + 1_200 * STEP });
     expect(v.visible.k1 - v.visible.k0).toBe(5);
     const many: FnSeries[] = Array.from({ length: 2_000 }, (_, i) => fn({ i: String(i) }, () => i));
@@ -478,7 +492,7 @@ describe('rangeStore memory (#304 §4.2, §4.7)', () => {
   });
 
   it('many retained panels', async () => {
-    const { api, store } = setup();
+    const { api, store } = setup(bucketsPerRequest(5));
     // 300 series × 1 280 points ≈ 3 MiB a view; one shared array keeps the test small.
     const labels = Array.from({ length: 300 }, (_, i) => ({ i: String(i) }));
     const series: FnSeries[] = labels.map((l) => fn(l, () => 1));
@@ -526,7 +540,17 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
     };
   }
 
-  function setupB(context: 'eager' | 'gated' = 'eager', limits?: Limits) {
+  /** `SIX`'s coarse pass (2 buckets of 60 s) and its fine pass (6 of 15 s) in one request each. */
+  const SIX_RUNS = {
+    ...ONE_BUCKET,
+    buckets: (stepMs: number) => (stepMs === STEP ? 6 : stepMs === 60_000 ? 2 : 1),
+  };
+
+  function setupB(
+    context: 'eager' | 'gated' = 'eager',
+    limits?: Limits,
+    lengths: StoreDeps['lengths'] = ONE_BUCKET,
+  ) {
     const api = scriptedRange();
     const t = timers();
     const store: RangeStore = createRangeStore({
@@ -536,6 +560,7 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
       timers: t,
       context,
       random: () => 0,
+      lengths,
     });
     store.observeScope('demo', A1, 1_000_000);
     return { api, t, store };
@@ -561,7 +586,7 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
   });
 
   it('coarse then fine after 120 ms', async () => {
-    const { api, t, store } = setupB();
+    const { api, t, store } = setupB('eager', undefined, SIX_RUNS);
     const v = view(SIX);
     store.retain('o', v);
     void store.load('o', v).catch(() => undefined);
@@ -583,7 +608,7 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
   });
 
   it('a failed coarse pass fails the load at once', async () => {
-    const { api, store } = setupB();
+    const { api, store } = setupB('eager', undefined, SIX_RUNS);
     const v = view(SIX);
     store.retain('o', v);
     const p = store.load('o', v);
@@ -680,7 +705,7 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
     });
 
     it('a refused coarse pass is not sent again, and the fine answer is what counts', async () => {
-      const { api, t, store } = setupB();
+      const { api, t, store } = setupB('eager', undefined, SIX_RUNS);
       const v = view(SIX);
       store.retain('o', v);
       const p = store.load('o', v);
@@ -700,7 +725,7 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
     });
 
     it("a wide panel's coarse pass that is a narrower panel's own run is asked for again", async () => {
-      const { api, t, store } = setupB();
+      const { api, t, store } = setupB('eager', undefined, SIX_RUNS);
       const wide = view(SIX);
       const narrow = view({ ...SIX, widthPx: 150, line: false });
       expect(narrow.id.stepMs).toBe(60_000);
@@ -788,7 +813,7 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
   });
 
   it('debounce cancels', async () => {
-    const { api, t, store } = setupB();
+    const { api, t, store } = setupB('eager', undefined, SIX_RUNS);
     const v = view(SIX);
     store.retain('o', v);
     void store.load('o', v).catch(() => undefined);
@@ -889,10 +914,10 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
     await store.load('o', v);
     await drain(8);
     const ladder = api.calls.filter((c) => c.req.stepMs === 30_000);
-    expect(ladder).toHaveLength(1);
-    expect(ladder[0]?.req.priority).toBe('low');
+    expect(ladder).toHaveLength(2);
+    for (const c of ladder) expect(c.req.priority).toBe('low');
     store.retain('o', view({ fromMs: 600 * B, toMs: 600 * B + H, line: true }));
-    expect(ladder[0]?.signal?.aborted).toBe(true);
+    for (const c of ladder) expect(c.signal?.aborted).toBe(true);
   });
   // The context gate (#562): flanks wait for a quiet page, the ladder for an arming gesture.
   type Calls = ScriptedRange['calls'];
@@ -905,7 +930,7 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
   };
   /** R1's start: a cold line view loaded while a panel query is fetching. */
   async function busyLoad() {
-    const b = setupB('gated');
+    const b = setupB('gated', undefined, SIX_RUNS);
     answerAll(b.api);
     b.store.setForeground(true);
     const v = view(SIX);
@@ -1091,7 +1116,7 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
   /** Another panel stays on screen (a release of the last owner is a page change). */
   const OTHER = { fromMs: 900 * B, toMs: 900 * B + H };
   async function fineInFlight(limits?: Limits) {
-    const b = setupB('eager', limits);
+    const b = setupB('eager', limits, SIX_RUNS);
     const v = view(SIX);
     b.store.retain('other', view(OTHER));
     b.store.retain('o', v);
@@ -1145,7 +1170,7 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
   });
 
   it('a released load stops: its aborted pass is not sent again while the panel is away', async () => {
-    const b = setupB();
+    const b = setupB('eager', undefined, SIX_RUNS);
     const v = view(SIX);
     b.store.retain('o', v);
     let outcome: unknown = null;
@@ -1216,7 +1241,7 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
     void store.load('x', w).catch(() => undefined);
     await drain();
     expect(fineCall.signal?.aborted).toBe(true);
-    expect(api.calls.slice(n).map((c) => c.req.fromMs)).toEqual([bucketStartMs(300, STEP)]);
+    expect(api.calls.slice(n).map((c) => c.req.toMs)).toEqual([bucketLastMs(300, STEP)]);
   });
 
   it('a view change still cancels an answering visible pass (PRF-030)', async () => {

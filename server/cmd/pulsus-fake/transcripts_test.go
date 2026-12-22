@@ -86,6 +86,8 @@ func TestE2ETranscripts(t *testing.T) {
 		"logs-slow-volume",
 		"logs-slow", "logs-too-broad", "logs-truncated-volume", "logs-truncated",
 		"metadata", "metric-names",
+		// Requests of one length per step (#811): the level by the request's length.
+		"one-level",
 		// The range store's set (#304 §A.4): generated waves.
 		"overscan-slow", "overscan-spike", "overscan-wave",
 		"parse-error-nopos", "parse-error-position",
