@@ -1414,7 +1414,7 @@ components:
       type: object
       additionalProperties: false
       required: [set]
-      description: The only read form of a secret (T18-020); last4 only for values of 16 or more characters.
+      description: The only read form of a secret (T18-020); last4 only for values of 16 or more characters, and never for a value that ends in a credential (a Microsoft Teams URL).
       properties: { set: { type: boolean }, last4: { type: string, minLength: 1, maxLength: 4 }, rotated_at: { type: string, format: date-time } }
     SecretInput:
       description: Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
@@ -3943,7 +3943,7 @@ components:
       type: object
       additionalProperties: false
       required: [url]
-      description: 'A Slack integration''s settings on create: the incoming-webhook URL (absolute https, or http with egress.allow_http; no user info; at most 2048 bytes).'
+      description: 'A Slack integration''s settings on create: the incoming-webhook URL (absolute https, or http with egress.allow_http; no user info; no whitespace; at most 2048 bytes).'
       properties:
         url: { $ref: '#/components/schemas/SecretInput' }
     SlackIntegrationWrite:
@@ -3973,6 +3973,52 @@ components:
         kind: { type: string, const: slack }
         disabled: { type: boolean }
         settings: { $ref: '#/components/schemas/SlackSettings' }
+    TeamsSettings:
+      type: object
+      additionalProperties: false
+      description: 'A Microsoft Teams integration''s settings as read (#755): the Workflows webhook URL, a secret read without last4 (the URL ends in its signature).'
+      properties:
+        url: { $ref: '#/components/schemas/SecretStatus' }
+    TeamsSettingsWrite:
+      type: object
+      additionalProperties: false
+      description: 'A Microsoft Teams integration''s settings on update; an omitted url keeps the stored one.'
+      properties:
+        url: { $ref: '#/components/schemas/SecretInput' }
+    TeamsSettingsCreate:
+      type: object
+      additionalProperties: false
+      required: [url]
+      description: 'A Microsoft Teams integration''s settings on create: the URL of a Teams Workflows webhook (absolute https, also with egress.allow_http; no user info; no whitespace; at most 2048 bytes; contact.url.invalid).'
+      properties:
+        url: { $ref: '#/components/schemas/SecretInput' }
+    TeamsIntegrationWrite:
+      type: object
+      additionalProperties: false
+      required: [kind, settings]
+      properties:
+        uid: { $ref: '#/components/schemas/IntegrationUid' }
+        kind: { type: string, const: teams }
+        disabled: { type: boolean, default: false }
+        settings: { $ref: '#/components/schemas/TeamsSettingsWrite' }
+    TeamsIntegrationCreate:
+      type: object
+      additionalProperties: false
+      required: [kind, settings]
+      properties:
+        uid: { $ref: '#/components/schemas/IntegrationUid' }
+        kind: { type: string, const: teams }
+        disabled: { type: boolean, default: false }
+        settings: { $ref: '#/components/schemas/TeamsSettingsCreate' }
+    TeamsIntegration:
+      type: object
+      additionalProperties: false
+      required: [uid, kind, disabled, settings]
+      properties:
+        uid: { $ref: '#/components/schemas/IntegrationUid' }
+        kind: { type: string, const: teams }
+        disabled: { type: boolean }
+        settings: { $ref: '#/components/schemas/TeamsSettings' }
     PushVapidKey:
       type: object
       additionalProperties: false
@@ -4022,7 +4068,7 @@ components:
       type: object
       additionalProperties: false
       required: [endpoint, keys]
-      description: 'A browser PushSubscription on create: the endpoint (absolute https, or http with egress.allow_http; no user info; at most 2048 bytes) and the keys.'
+      description: 'A browser PushSubscription on create: the endpoint (absolute https, or http with egress.allow_http; no user info; no whitespace; at most 2048 bytes) and the keys.'
       properties:
         endpoint: { $ref: '#/components/schemas/SecretInput' }
         keys: { $ref: '#/components/schemas/PushKeysCreate' }
@@ -4195,6 +4241,7 @@ components:
       oneOf:
         - { $ref: '#/components/schemas/WebhookIntegrationWrite' }
         - { $ref: '#/components/schemas/SlackIntegrationWrite' }
+        - { $ref: '#/components/schemas/TeamsIntegrationWrite' }
         - { $ref: '#/components/schemas/EmailIntegrationWrite' }
         - { $ref: '#/components/schemas/PushIntegrationWrite' }
       discriminator:
@@ -4202,6 +4249,7 @@ components:
         mapping:
           webhook: '#/components/schemas/WebhookIntegrationWrite'
           slack: '#/components/schemas/SlackIntegrationWrite'
+          teams: '#/components/schemas/TeamsIntegrationWrite'
           email: '#/components/schemas/EmailIntegrationWrite'
           push: '#/components/schemas/PushIntegrationWrite'
     IntegrationCreate:
@@ -4209,6 +4257,7 @@ components:
       oneOf:
         - { $ref: '#/components/schemas/WebhookIntegrationCreate' }
         - { $ref: '#/components/schemas/SlackIntegrationCreate' }
+        - { $ref: '#/components/schemas/TeamsIntegrationCreate' }
         - { $ref: '#/components/schemas/EmailIntegrationCreate' }
         - { $ref: '#/components/schemas/PushIntegrationCreate' }
       discriminator:
@@ -4216,6 +4265,7 @@ components:
         mapping:
           webhook: '#/components/schemas/WebhookIntegrationCreate'
           slack: '#/components/schemas/SlackIntegrationCreate'
+          teams: '#/components/schemas/TeamsIntegrationCreate'
           email: '#/components/schemas/EmailIntegrationCreate'
           push: '#/components/schemas/PushIntegrationCreate'
     Integration:
@@ -4223,6 +4273,7 @@ components:
       oneOf:
         - { $ref: '#/components/schemas/WebhookIntegration' }
         - { $ref: '#/components/schemas/SlackIntegration' }
+        - { $ref: '#/components/schemas/TeamsIntegration' }
         - { $ref: '#/components/schemas/EmailIntegration' }
         - { $ref: '#/components/schemas/PushIntegration' }
         - { $ref: '#/components/schemas/UnsupportedIntegration' }
@@ -4291,7 +4342,7 @@ components:
       additionalProperties: false
       required: [kind]
       properties:
-        kind: { type: string, x-go-type: string, enum: [email, slack, webhook], description: The integration kind whose outputs and escaping are previewed }
+        kind: { type: string, x-go-type: string, enum: [email, slack, teams, webhook], description: The integration kind whose outputs and escaping are previewed }
         templates: { oneOf: [ { $ref: '#/components/schemas/ContactPointTemplates' }, { type: 'null' } ] }
         library: { oneOf: [ { $ref: '#/components/schemas/NotificationTemplateCreate' }, { type: 'null' } ], description: 'A draft library entry for this preview only (#628): it replaces the stored entry of its name, or adds one' }
     TemplatePreviewError:
@@ -4424,7 +4475,7 @@ components:
         - type: object
           additionalProperties: false
           required: [kind, raw]
-          properties: { kind: { type: string, enum: [webhook, slack] }, raw: { type: string, description: The exact body } }
+          properties: { kind: { type: string, enum: [webhook, slack, teams] }, raw: { type: string, description: The exact body } }
         - type: object
           additionalProperties: false
           required: [kind, raw, view]

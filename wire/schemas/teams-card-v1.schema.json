@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "teams-card-v1.schema.json",
+  "title": "Microsoft Teams Workflows webhook notification body",
+  "description": "The body the Microsoft Teams integration posts to a Workflows webhook URL (kind teams, T16 §4.9, ALR-055, #755): rendered once per delivery job and sent byte-identical on every retry (ADR-0074). One Adaptive Card 1.2: a header in the state and severity colour, the rendered text one block per line, at most ten labels, at most six link buttons. All text is in TextRuns, which do not interpret Markdown. The whole body is at most 24000 bytes. Fields appear in this order.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "attachments"],
+  "properties": {
+    "type": { "const": "message" },
+    "attachments": { "type": "array", "minItems": 1, "maxItems": 1, "items": { "$ref": "#/$defs/attachment" } }
+  },
+  "$defs": {
+    "attachment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["contentType", "contentUrl", "content"],
+      "properties": {
+        "contentType": { "const": "application/vnd.microsoft.card.adaptive" },
+        "contentUrl": { "type": "null" },
+        "content": { "$ref": "#/$defs/card" }
+      }
+    },
+    "card": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "version", "msteams", "body"],
+      "properties": {
+        "type": { "const": "AdaptiveCard" },
+        "version": { "const": "1.2" },
+        "msteams": { "type": "object", "additionalProperties": false, "required": ["width"], "properties": { "width": { "const": "Full" } } },
+        "body": {
+          "type": "array",
+          "minItems": 1,
+          "prefixItems": [{ "$ref": "#/$defs/header" }],
+          "items": { "$ref": "#/$defs/block" }
+        },
+        "actions": { "type": "array", "minItems": 1, "maxItems": 6, "items": { "$ref": "#/$defs/action" } }
+      }
+    },
+    "header": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "style", "bleed", "items"],
+      "properties": {
+        "type": { "const": "Container" },
+        "style": { "description": "Resolved good; firing by severity attention, warning or accent; error warning; NoData emphasis", "enum": ["good", "attention", "warning", "accent", "emphasis"] },
+        "bleed": { "const": true },
+        "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "$ref": "#/$defs/block" } }
+      }
+    },
+    "block": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "inlines"],
+      "properties": {
+        "type": { "const": "RichTextBlock" },
+        "spacing": { "enum": ["none", "medium"] },
+        "inlines": { "type": "array", "minItems": 1, "maxItems": 2, "items": { "$ref": "#/$defs/run" } }
+      }
+    },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "text"],
+      "properties": {
+        "type": { "const": "TextRun" },
+        "text": { "type": "string", "minLength": 1 },
+        "size": { "const": "medium" },
+        "weight": { "const": "bolder" },
+        "isSubtle": { "const": true }
+      }
+    },
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "title", "url"],
+      "properties": {
+        "type": { "const": "Action.OpenUrl" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "url": { "type": "string", "pattern": "^https?://", "maxLength": 2048 }
+      }
+    }
+  }
+}

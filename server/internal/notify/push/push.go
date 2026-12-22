@@ -20,6 +20,7 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/form"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/model"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webpush"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
@@ -198,7 +199,7 @@ func (n *Notifier) Send(ctx context.Context, _ *notify.RenderedNotification, dc 
 		return notify.Receipt{}, errBadSubscription
 	}
 	endpoint, ok := dc.Secrets[keyEndpoint]
-	if !ok || !n.checkEndpoint(string(endpoint)) || n.o.PublicURL == "" {
+	if !ok || !form.CheckStoredURL(string(endpoint), n.o.AllowHTTP) || n.o.PublicURL == "" {
 		return notify.Receipt{}, errBadSubscription
 	}
 	ua, okKey := decodeKey(string(dc.Secrets[keyP256DH]))

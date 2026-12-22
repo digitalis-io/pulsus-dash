@@ -31,7 +31,7 @@ const maxValue = 16384
 type Input struct {
 	op    Op
 	value []byte
-	// noLast4: the sealed row keeps no last4 (a system-owned key, SystemValue).
+	// noLast4: the sealed row keeps no last4 (SystemValue, WithoutLast4).
 	noLast4 bool
 }
 
@@ -40,6 +40,13 @@ type Input struct {
 // keeps no last4, so no part of the key is stored in clear. User secrets keep their last4.
 func SystemValue(v []byte) Input {
 	return Input{op: OpSet, value: v, noLast4: true}
+}
+
+// WithoutLast4 is in, sealed without last4: for a user secret whose last characters are themselves a
+// credential (#755: a URL that ends in its signature).
+func (in Input) WithoutLast4() Input {
+	in.noLast4 = true
+	return in
 }
 
 // Op is the decoded operation.

@@ -16,6 +16,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/model"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/slack"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/teams"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webhook"
 )
 
@@ -113,6 +114,55 @@ func TestPackSlackCut(t *testing.T) {
 	}
 	if b.Text != "Big" || len(b.Attachments) != 1 || len(b.Attachments[0].Blocks) > 10 {
 		t.Errorf("single send text %q, %d sections, want Big and at most 10", b.Text, len(b.Attachments[0].Blocks))
+	}
+}
+
+// TestPackTeamsDigestState (#755 code review r1 #2): a digest that carries one alert's firing, its
+// repeat and its resolution shows the alert once, as last sent: the card reads resolved. With
+// another alert still firing it reads one firing and one resolved; alerts without a key (a payload
+// of an earlier release) are told apart by their fingerprints.
+func TestPackTeamsDigestState(t *testing.T) {
+	state := func(ms []notify.MemberRender) string {
+		t.Helper()
+		p, body, _, _, err := notify.PackDigest(teams.New(teams.Options{}), hookSettings, digestOf(ms), ms)
+		if err != nil || p != len(ms) {
+			t.Fatalf("p %d, %v; want all %d members", p, err, len(ms))
+		}
+		var b struct {
+			Attachments []struct {
+				Content struct {
+					Body []struct {
+						Style string
+						Items []struct{ Inlines []struct{ Text string } }
+					}
+				}
+			}
+		}
+		if err := json.Unmarshal(body, &b); err != nil {
+			t.Fatal(err)
+		}
+		h := b.Attachments[0].Content.Body[0]
+		return h.Style + ": " + h.Items[1].Inlines[0].Text
+	}
+	of := func(i int, key, status string) notify.MemberRender {
+		m := member(i, "T", "text")
+		m.N.Alerts[0].Key, m.N.Alerts[0].Status, m.N.Status = key, status, status
+		if status == "resolved" {
+			end := digestFrom.Add(time.Minute)
+			m.N.Alerts[0].EndsAt = &end
+		}
+		return m
+	}
+	if got := state([]notify.MemberRender{of(1, "k1", "firing"), of(1, "k1", "firing"), of(1, "k1", "resolved")}); got != "good: Resolved · 1 resolved" {
+		t.Errorf("firing, repeat, resolved: %q", got)
+	}
+	if got := state([]notify.MemberRender{of(1, "k1", "firing"), of(2, "k2", "firing"), of(1, "k1", "resolved")}); got != "attention: Firing · 1 firing, 1 resolved" {
+		t.Errorf("one resolved, another firing: %q", got)
+	}
+	a, b := of(1, "", "firing"), of(2, "", "firing")
+	a.N.Alerts[0].RuleID, b.N.Alerts[0].RuleID = uuid.Nil, uuid.Nil
+	if got := state([]notify.MemberRender{a, b}); got != "attention: Firing · 2 firing" {
+		t.Errorf("without keys: %q", got)
 	}
 }
 

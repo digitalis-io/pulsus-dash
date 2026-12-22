@@ -6,7 +6,8 @@ the `delivery_jobs` table. Each job is one notification for one integration of o
 The [dispatcher](alert-dispatcher.md) (#601) enqueues jobs inside its fenced transaction, one per
 enabled integration of the default contact point, keyed `notify.JobKey(nflog key, integration
 index)`; the contact-point API (#600) writes contact points and their secrets. The integrations
-are the [generic webhook](webhook.md), [Slack](slack.md) and [email](email.md) (#574). Every
+are the [generic webhook](webhook.md), [Slack](slack.md) and [email](email.md) (#574),
+[push](push.md) (#662) and [Microsoft Teams](teams.md) (#755). Every
 connection leaves through the [egress client](egress.md). With `alerting.delivery.enabled: false` no worker runs (#617).
 Operating the engine is covered in [Operating alerting](../operations/alerting.md).
 
@@ -151,7 +152,7 @@ never held.
 **Membership at freeze (#576).** The transaction that stores a notification job's body also
 writes its `notification_job_log` row and one `alert_notifications` row per alert the body
 carries: the prefix of the selected alerts the integration kept (`RenderResult.Kept`: the
-webhook's after its `maxAlerts` and the 4 MiB limit, Slack's after its ten-section limit, every
+webhook's after its `maxAlerts` and the 4 MiB limit, Slack's after its ten-section limit, Teams' after its size limit, every
 selected alert for email); the alerts it dropped are counted in the log's `truncated`. An
 alert is recorded by the payload's `key` (the hex of its episode key, rule id ‖ `labels_hash`, set
 by the dispatcher and never emitted by an integration) and its `pulsus_state` label. A payload
@@ -218,8 +219,8 @@ takes a token: first sends, retries and resends of unknown outcomes.
 
 **The destination host.** With `alerting.delivery.host_limits` set, the load reads the
 integration's `notify_integration_hosts` row at the contact point's version. Without one, the
-secrets' snapshot derives it (`notify.HostOf`): email from its relay `host`; a webhook or Slack
-integration through a second `GetForUse` of its `url` secret and one `UseAll` around `HostOf`
+secrets' snapshot derives it (`notify.HostOf`): email from its relay `host`; a webhook, Slack or
+Teams integration through a second `GetForUse` of its `url` secret and one `UseAll` around `HostOf`
 (the URL's host, lowercase, no port). The row is written in the mark transaction, at the version
 the run read (`alerting_host_repaired`). A host that cannot be read fails the job (`invalid
 integration settings`); an unusable secret fails it `secret not usable`, as any send would, so
@@ -602,7 +603,7 @@ logged.
 | `server/internal/notify/token.go`, `oauth2cc/` | credential requests (the token step, `TokenFail`/`TokenRetry`, `not_sent`) and the OAuth2 token cache (#602) |
 | `server/internal/notify/classify.go`, `backoff.go`, `ctype.go` | classification, `Retry-After`, backoff, content type class |
 | `server/internal/notify/metrics.go` | the metrics |
-| `server/internal/notify/webhook/`, `slack/`, `email/`, `push/` | the [webhook](webhook.md), [Slack](slack.md), [email](email.md) and [push](push.md) integrations |
+| `server/internal/notify/webhook/`, `slack/`, `email/`, `push/`, `teams/` | the [webhook](webhook.md), [Slack](slack.md), [email](email.md), [push](push.md) and [Teams](teams.md) integrations |
 | `server/internal/notify/webpush/` | the Web Push encryption and VAPID signing ([push](push.md#sending)) |
 | `server/internal/notify/pushstate.go`, `orgkey.go` | the push steps of a run (organisation secrets, the gone check, the send sequence, the outcome); `EnsureOrgSecret` |
 | `server/internal/notify/form/` | the settings helpers they share (secret fields, the validator, URL and PEM checks, the shape checker) |
@@ -637,6 +638,7 @@ real secret store with a KEK file, `httptest` receivers and captured logs.
   `TestEmailTitleInjection`, `TestKindEditBetweenAttempts` and `TestKindBackfillUIDReuse` cover
   TLS failures, resends with one `Message-ID`, SMTP refusals, header injection and the kind
   binding.
+- `itest:teams-delivery` is `TestTeamsDelivery` (#755).
 - `itest:push-delivery`, `itest:push-gone`, `itest:push-gone-races` and `itest:push-topic`
   (`push_itest_test.go`, #662): [push](push.md#tests). A digest's first member sent alone is
   rendered under its own group's id (`TestPushDigestTags`).
