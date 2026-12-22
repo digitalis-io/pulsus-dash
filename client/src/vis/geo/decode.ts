@@ -262,14 +262,17 @@ function whole<T>(decode: () => T): T | null {
 function join(j: unknown, lines: readonly Int32Array[]): Int32Array {
   const out: number[] = [];
   const parts = list(j).map((part): [Int32Array, number, number] => {
-    const [ref, from, to] = (Array.isArray(part) ? part : [part]) as unknown[];
-    const n = int(ref);
-    const line = lines[n < 0 ? ~n : n] ?? fail();
+    if (Array.isArray(part)) {
+      if (part.length !== 3) fail();
+      const [k, from, to] = (part as unknown[]).map(int) as [number, number, number];
+      const line = lines[k] ?? fail();
+      if ([from, to].some((i) => i < 0 || i >= line.length / 2)) fail();
+      return [line, from, to];
+    }
+    const k = int(part);
+    const line = lines[k < 0 ? ~k : k] ?? fail();
     const last = line.length / 2 - 1;
-    const ends: [number, number] =
-      from !== undefined ? [int(from), int(to)] : n < 0 ? [last, 0] : [0, last];
-    if (ends.some((i) => i < 0 || i > last)) fail();
-    return [line, ...ends];
+    return k < 0 ? [line, last, 0] : [line, 0, last];
   });
   parts.forEach(([line, from, to], i) => {
     const [next, start] = parts[(i + 1) % parts.length] ?? fail();

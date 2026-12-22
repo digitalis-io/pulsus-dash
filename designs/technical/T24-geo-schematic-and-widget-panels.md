@@ -2798,7 +2798,8 @@ to the same object as RT. So does it with Alpha's outer as `[[0,0,2],[0,2,3],[4,
 with `seam` `[[1000,0,0,1000]]`. Each of these → null: B1 Alpha's outer `[0,5]` (no such line);
 B2 `[0,-5]` (the parts do not meet); B3 `[[0,0,4],4]`, B4 `[[0,-1,3],4]` (no such point); B5
 `[0.5,4]`; B6 `[]`; B7 a2 `AA` (1 for 2 countries); B8 a fifth column; B9 `[-5,-1]` (clockwise); B10
-`seam` `[[0,0,1]]` (odd length); B11 no `seam`; B12 `v` 3.
+`seam` `[[0,0,1]]` (odd length); B11 no `seam`; B12 `v` 3; B13 `[[0,0,3,9],4]`,
+B14 `[[0],4]` (a part has exactly three items); B15 `[[-1,0,3],4]` (a part's line is not reversed).
 
 **Malformed gazetteers** (each → null), from the valid G0, by column (§5.12):
 `{"v":2,"q":100,"country":["JP","JPN","Japan",[13800],[3600]],"region":["US-CA|US-NV",
@@ -3319,4 +3320,4 @@ None.
 | 1.48-rc | 2026-12-16 | #376: §5.0's log-patterns version is coded as v33 (a Logs panel's `mode`, `lines` or `patterns`, and `patternBaseline`, after the tooltip version v32 of #583); the pending versions are the next free from v34 |
 | 1.49-rc | 2026-12-22 | #777: §5.12 `gazetteer.json` version 2, stored by column (the same rows, about 16 % smaller compressed), and T24-087's checks of it; §10.3's G0 to G8 by column, and G9 to G14 |
 | 1.50-rc | 2026-12-22 | Owner decision 2026-12-22 (VL-004): T24-001 and T24-090 a geomap's markers are lit in their own colour with a soft ring, a problem's the strongest |
-| 1.51-rc | 2026-12-22 | #810: §5.12 `basemap.json` version 2, each ring stored as the coast, border and seam lines it runs along (the same decoded map, about 22 % smaller compressed), and T24-087's checks of it; §10.3 adds its packing and B1 to B12 |
+| 1.51-rc | 2026-12-22 | #810: §5.12 `basemap.json` version 2, each ring stored as the coast, border and seam lines it runs along (the same decoded map, about 22 % smaller compressed), and T24-087's checks of it; §10.3 adds its packing and B1 to B15 |

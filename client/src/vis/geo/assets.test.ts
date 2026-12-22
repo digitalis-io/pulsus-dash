@@ -121,6 +121,9 @@ describe('unit:geo-decode (T24-087)', () => {
     ['B10 (a bad seam)', mutate(RT2, ['seam'], [[0, 0, 1]])],
     ['B11 (no seam)', Object.fromEntries(Object.entries(RT2).filter(([k]) => k !== 'seam'))],
     ['B12 (version 3)', mutate(RT2, ['v'], 3)],
+    ['B13 (a part of four)', mutate(RT2, [...shape, 0, 0, 0], [[0, 0, 3, 9], 4])],
+    ['B14 (a part of one)', mutate(RT2, [...shape, 0, 0, 0], [[0], 4])],
+    ['B15 (a reversed line in a part)', mutate(RT2, [...shape, 0, 0, 0], [[-1, 0, 3], 4])],
   ])('%s → null', (_n, j) => {
     expect(() => decodeBasemap(j)).not.toThrow();
     expect(decodeBasemap(j)).toBeNull();
@@ -180,7 +183,10 @@ describe('unit:geo-assets (VIZ-045, VIZ-046)', () => {
   const basemapPath = `${ROOT}client/src/vis/geo/data/basemap.json`;
   const gazetteerPath = `${ROOT}client/src/vis/geo/data/gazetteer.json`;
   it('the bundled assets decode, match the manifest and cover the inventory', () => {
-    const b = decodeBasemap(readJson(basemapPath));
+    const bundled = readJson(basemapPath);
+    // By line (#810): the decoder also reads rows, which are 7 KB larger.
+    expect(bundled).toMatchObject({ v: 2 });
+    const b = decodeBasemap(bundled);
     const g = decodeGazetteer(readJson(gazetteerPath));
     expect(b).not.toBeNull();
     expect(g).not.toBeNull();
