@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { FULL, saved } from '../../test/contactsKit';
 import { invalidKey, splitList, type Form, type FormValue, type HeaderRow } from './form';
-import { KINDS, kindOf, type KindDef } from './kinds';
+import { fieldRules, KINDS, kindOf, type KindDef } from './kinds';
 import { tc } from './t';
 
 const kind = (k: string): KindDef => {
@@ -49,6 +49,16 @@ const FILLED: Readonly<Record<string, { form: Form; body: unknown }>> = {
       region: 'eu',
       severity: 'warning',
       customDetails: [{ key: 'team', value: 'sre' }],
+    },
+  },
+  incidentio: {
+    form: {
+      '/url': ' https://api.incident.io/v2/alert_events/http/01J8Z3 ',
+      '/token': secret('tok_1+/='),
+    },
+    body: {
+      url: 'https://api.incident.io/v2/alert_events/http/01J8Z3',
+      token: { value: 'tok_1+/=' },
     },
   },
   email: {
@@ -239,6 +249,40 @@ describe('kind registry (#763 §3.4)', () => {
     ]);
   });
 
+  it('checks an incident.io source URL and token', () => {
+    const d = kind('incidentio');
+    const url = 'https://api.incident.io/v2/alert_events/http/01J8Z3K4M5';
+    const errors = (u: string, token: string): string[] =>
+      d.check({ '/url': u, '/token': secret(token) }).map((e) => `${e.pointer} ${e.key}`);
+    expect(errors(url, 't')).toEqual([]);
+    for (const bad of [
+      `${url}?token=x`,
+      `${url}/`,
+      url.replace('https', 'http'),
+      url.replace('api.', 'eu.'),
+      url.replace('/http/', '/alertmanager/'),
+      'https://api.incident.io/v2/alert_events/http/',
+      '01J8Z3K4M5',
+    ]) {
+      expect(errors(bad, 't'), bad).toEqual(['/url contact.url.invalid']);
+    }
+    for (const bad of ['Bearer t', 'é', 't'.repeat(513)]) {
+      expect(errors(url, bad), bad).toEqual(['/token contact.token.invalid']);
+    }
+    const rule = (key: string): string => tc(fieldRules(d).get(key) ?? 'contacts.error.other');
+    expect(rule('contact.url.invalid')).toBe(
+      'Paste the URL of an HTTP source, without ?token=: https://api.incident.io/v2/alert_events/http/…',
+    );
+    expect(rule('contact.token.invalid')).toBe('Paste only the token, without Bearer or spaces.');
+    // The token is asked for again with another source, and the old source keeps its alert.
+    expect(d.fields.find((f) => f.pointer === '/url')).toMatchObject({ binds: '/token' });
+  });
+
+  it('gives every kind an icon and a colour of its own', () => {
+    expect(new Set(KINDS.map((k) => k.icon)).size).toBe(KINDS.length);
+    expect(new Set(KINDS.map((k) => k.hue)).size).toBe(KINDS.length);
+  });
+
   it('gives a limit counted in bytes as bytes', () => {
     expect(tc('contacts.rule.detailKey')).toContain('64 bytes');
     expect(tc('contacts.rule.clientId')).toContain('256 bytes');
@@ -259,6 +303,7 @@ describe('kind registry (#763 §3.4)', () => {
     expect(of('slack')).toBe('Incoming webhook · ends 3f9a');
     expect(of('teams')).toBe('Workflows webhook');
     expect(of('pagerduty')).toBe('EU region · severity critical');
+    expect(of('incidentio')).toBe('HTTP alert source · ends 3f9a');
     expect(of('email')).toBe('"Lee, Sam" <sam@example.test> +1');
     expect(of('webhook')).toBe('PUT · OAuth2 · signed · client certificate');
     expect(of('push')).toBe('Browser subscription');

@@ -66,6 +66,9 @@ type Hook struct {
 	// secret store; PagerDuty are its other settings (region, severity, customDetails).
 	RoutingKey string
 	PagerDuty  map[string]any
+	// Token is an incidentio integration's token (kind "incidentio", #756), stored in the secret store;
+	// URL is its source's URL, a plain setting.
+	Token string
 }
 
 // OAuth2 are a webhook's OAuth2 client credentials (#602).
@@ -145,6 +148,8 @@ func writeContactPoint(t testing.TB, db *store.Db, s *secrets.Store, org core.Or
 	case "email":
 	case "pagerduty":
 		inputs["hook.routing_key"] = secretInput(t, h.RoutingKey)
+	case "incidentio":
+		inputs["hook.token"] = secretInput(t, h.Token)
 	case "push":
 		inputs["hook.endpoint"] = secretInput(t, h.URL)
 		inputs["hook.p256dh"] = secretInput(t, h.P256DH)
@@ -259,6 +264,9 @@ func writeContactPoint(t testing.TB, db *store.Db, s *secrets.Store, org core.Or
 			for k, v := range h.PagerDuty {
 				settings[k] = v
 			}
+		}
+		if h.Kind == "incidentio" {
+			settings = map[string]any{"url": h.URL, "token": ref("token")}
 		}
 		integ, _ := json.Marshal([]map[string]any{{"uid": "hook", "kind": h.Kind, "disabled": h.Disabled, "settings": settings}})
 		delivery, _ := json.Marshal(map[string]any{"retries": cp.Retries, "timeoutSeconds": cp.TimeoutSeconds, "sendResolved": !cp.NoSendResolved})

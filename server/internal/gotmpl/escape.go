@@ -11,6 +11,8 @@ const (
 	ModeHTML
 	// ModeMrkdwn escapes & < > as entities, for chat markup.
 	ModeMrkdwn
+	// ModeMarkdown is not built yet: values are written as they are.
+	ModeMarkdown
 )
 
 // output is the result under construction: every write charges ⌈len/1024⌉ steps and the output

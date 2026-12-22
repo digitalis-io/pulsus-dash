@@ -14,6 +14,7 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/incidentio"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/model"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/pagerduty"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/push"
@@ -108,6 +109,7 @@ func titleKinds(t *testing.T) []titleKind {
 		{"teams", `{"url":` + ref(1) + `}`, teams.New(teams.Options{}),
 			jsonAt("attachments", 0, "content", "body", 0, "items", 0, "inlines", 0, "text")},
 		{"pagerduty", `{"routingKey":` + ref(1) + `}`, pagerduty.New(pagerduty.Options{}), jsonAt("payload", "summary")},
+		{"incidentio", `{"url":"https://api.incident.io/v2/alert_events/http/01J8Z3K4M5","token":` + ref(1) + `}`, incidentio.New(incidentio.Options{}), jsonAt("title")},
 		{"email", `{"host":"smtp.example.test","from":"alerts@example.test","to":["ops@example.test"]}`, mail,
 			func(t *testing.T, body []byte) string {
 				t.Helper()
@@ -428,6 +430,11 @@ func TestLeadAlertFirst(t *testing.T) {
 				if got := jsonAt("links", i, "text")(t, body); got != want {
 					t.Errorf("pagerduty link %d %q, want %q", i, got, want)
 				}
+			}
+		case "incidentio":
+			// Every rule here has one URL: the chart's fingerprint tells the alerts apart.
+			if got := jsonAt("source_url")(t, body); !strings.Contains(got, "?fp=0000000000000012&") {
+				t.Errorf("incidentio opens %q, not the alert the title names", got)
 			}
 		case "teams":
 			for i, want := range []string{"Rule: Rule L", "Chart: Rule L", "Rule: Rule A", "Chart: Rule A"} {

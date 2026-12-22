@@ -56,7 +56,7 @@ describe('errors map (#763 §4.5)', () => {
       'contact.secret.rebind_required',
       'e1',
       '/auth/password',
-      'Enter it again: the saved one was set for a different server or token URL.',
+      'Enter it again: the saved one was set for a different server, token URL or source.',
     ],
     [
       '/integrations/3/settings',
@@ -84,6 +84,29 @@ describe('errors map (#763 §4.5)', () => {
     expect(mapErrors([{ pointer, messageKey }], ORDER)).toEqual([
       expect.objectContaining({ uid, field, text, key: messageKey }),
     ]);
+  });
+
+  it('names the paging kinds of the contact point (#756)', () => {
+    const text = (messageKey: string, ...kinds: string[]): string | undefined =>
+      mapErrors(
+        [{ pointer: '/isHeartbeat', messageKey }],
+        kinds.map((kind, i) => ({ uid: `i${String(i)}`, kind })),
+      )[0]?.text;
+    const only = (name: string) => `A heartbeat can’t go to ${name}: it would stay open and page.`;
+    expect(text('contact.isHeartbeat.pagerduty', 'slack', 'pagerduty')).toBe(only('PagerDuty'));
+    expect(text('contact.isHeartbeat.incidentio', 'incidentio')).toBe(only('incident.io'));
+    expect(text('contact.isHeartbeat.incidentio')).toBe(only('incident.io'));
+    expect(text('contact.isHeartbeat.pagerduty', 'incidentio', 'pagerduty')).toBe(
+      only('PagerDuty and incident.io'),
+    );
+    expect(text('contact.delivery.sendResolved.incidentio', 'incidentio')).toBe(
+      'Always on for incident.io: what it opened closes only when the alert resolves.',
+    );
+    for (const kind of KINDS.filter((k) => k.incidents === true)) {
+      expect(hasErrorText(`contact.isHeartbeat.${kind.kind}`)).toBe(true);
+      expect(hasErrorText(`contact.delivery.sendResolved.${kind.kind}`)).toBe(true);
+    }
+    expect(hasErrorText('contact.isHeartbeat.slack')).toBe(false);
   });
 
   it('names the contact point that holds a role', () => {
@@ -115,7 +138,7 @@ describe('errors map (#763 §4.5)', () => {
 
 /** Keys a form of this app cannot cause, or that are not messages (audit actions). */
 const EXEMPT =
-  /^contact\.(body\.|settings\.|(uid|version|etag|health|limitsState|managedBy)\.invalid|integrations\.(uid|disabled)\.invalid|templates\.$)|^secret\.(create|delete|replace|set|inactive|invalid_form|dek_retire|kek_relabel|kek_rewrap)$/;
+  /^contact\.(body\.|settings\.|(uid|version|etag|health|limitsState|managedBy)\.invalid|integrations\.(uid|disabled)\.invalid|templates\.$|isHeartbeat\.$|delivery\.sendResolved\.$)|^secret\.(create|delete|replace|set|inactive|invalid_form|dek_retire|kek_relabel|kek_rewrap)$/;
 
 function goFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {

@@ -799,41 +799,69 @@ describe('review r1 (#763)', () => {
   });
 });
 
-describe('PagerDuty (#763, #754)', () => {
-  const described = (el: HTMLElement): string =>
-    (el.getAttribute('aria-describedby') ?? '')
-      .split(' ')
-      .map((id) => document.getElementById(id)?.textContent ?? '')
-      .join(' ');
-  const box = (name: RegExp) => screen.getByRole<HTMLInputElement>('checkbox', { name });
-  const addPagerDuty = async (user: User) => {
-    await user.click(screen.getByRole('button', { name: 'Add integration' }));
-    await user.click(await screen.findByRole('menuitem', { name: /^PagerDuty/ }));
-  };
+const SOURCE = 'https://api.incident.io/v2/alert_events/http/01J8Z3K4M5';
+
+/** The kinds that page: what the editor says and refuses is the same, with their name. */
+const PAGING = [
+  {
+    kind: 'pagerduty',
+    name: 'PagerDuty',
+    title: /^PagerDuty/,
+    fill: async (user: User, c: HTMLElement) => {
+      await user.type(within(c).getByLabelText('Integration key'), 'R'.repeat(32));
+    },
+  },
+  {
+    kind: 'incidentio',
+    name: 'incident.io',
+    title: /^incident\.io/,
+    fill: async (user: User, c: HTMLElement) => {
+      await user.type(within(c).getByLabelText('Alert source URL'), SOURCE);
+      await user.type(within(c).getByLabelText('Token'), 'tok_1');
+    },
+  },
+];
+
+const described = (el: HTMLElement): string =>
+  (el.getAttribute('aria-describedby') ?? '')
+    .split(' ')
+    .map((id) => document.getElementById(id)?.textContent ?? '')
+    .join(' ');
+const box = (name: RegExp) => screen.getByRole<HTMLInputElement>('checkbox', { name });
+const addKind = async (user: User, name: RegExp) => {
+  await user.click(screen.getByRole('button', { name: 'Add integration' }));
+  await user.click(await screen.findByRole('menuitem', { name }));
+};
+
+describe.each(PAGING)('$name (#763, #754, #756)', ({ kind, name, title, fill }) => {
+  const saved1 = () => point({ integrations: [integration('p1', kind)] });
+  const left = `If something is still open in ${name}, resolve it there: it stays open.`;
+  const noBeat = `A heartbeat can’t go to ${name}: it would stay open and page.`;
 
   it('locks send resolved on and the heartbeat off, and says why', async () => {
     const delivery = { retries: 5, timeoutSeconds: 10, sendResolved: false };
     const s = await open('payments', [point({ delivery })]);
     expect(box(/alert resolves/).checked).toBe(false);
     expect(box(/^Heartbeat/).disabled).toBe(false);
-    await addPagerDuty(s.user);
+    await addKind(s.user, title);
     expect(box(/alert resolves/).checked).toBe(true);
     expect(box(/alert resolves/).disabled).toBe(true);
-    expect(described(box(/alert resolves/))).toMatch(/PagerDuty needs this/);
+    expect(described(box(/alert resolves/))).toBe(
+      `Always on for ${name}: what it opened closes only when the alert resolves.`,
+    );
     expect(box(/^Heartbeat/).disabled).toBe(true);
-    expect(described(box(/^Heartbeat/))).toMatch(/can’t go to PagerDuty/);
+    expect(described(box(/^Heartbeat/))).toBe(noBeat);
     // Gone again: the user's own choice is back.
-    await s.user.click(screen.getByRole('button', { name: 'Remove PagerDuty' }));
+    await s.user.click(screen.getByRole('button', { name: `Remove ${name}` }));
     expect(box(/alert resolves/).checked).toBe(false);
     expect(box(/alert resolves/).disabled).toBe(false);
   });
 
   it('lets a heartbeat point drop the role, not save with both', async () => {
     const s = await open('payments', [point({ isHeartbeat: true })]);
-    await addPagerDuty(s.user);
-    const key = within(await card(/^PagerDuty/)).getByLabelText('Integration key');
-    await s.user.type(key, 'R'.repeat(32));
-    expect(described(box(/^Heartbeat/))).toMatch(/can’t go to PagerDuty/);
+    await addKind(s.user, title);
+    await fill(s.user, await card(title));
+    expect(described(box(/^Heartbeat/))).toBe(noBeat);
     await s.user.click(save());
     expect(await screen.findByRole('alert', { name: '1 thing to correct' })).toBeTruthy();
     expect(s.save).not.toHaveBeenCalled();
@@ -844,10 +872,106 @@ describe('PagerDuty (#763, #754)', () => {
     });
   });
 
-  it('says what happens to an open incident when the key or the region changes', async () => {
+  it('drops the heartbeat error with the integration', async () => {
+    const s = await open('payments', [point({ isHeartbeat: true })]);
+    await addKind(s.user, title);
+    await fill(s.user, await card(title));
+    await s.user.click(save());
+    expect(await screen.findByRole('alert', { name: '1 thing to correct' })).toBeTruthy();
+    await s.user.click(screen.getByRole('button', { name: `Remove ${name}` }));
+    expect(screen.queryByRole('alert', { name: /to correct/ })).toBeNull();
+    expect(screen.queryByText(noBeat)).toBeNull();
+  });
+
+  it('says on its open card that a group is one alert, before it is saved too', async () => {
+    const grouped = 'One alert per alert group: another problem that joins it may not page again.';
+    const s = await open('payments', [point()]);
+    expect(screen.queryByText(grouped)).toBeNull();
+    await addKind(s.user, title);
+    const c = await card(title);
+    expect(within(c).getByText(grouped)).toBeTruthy();
+    await s.user.click(within(c).getByRole('button', { name: title, expanded: true }));
+    expect(within(c).queryByText(grouped)).toBeNull();
+    cleanup();
+    await open('payments', [saved1()]);
+    expect(within(await card(title)).getByText(grouped)).toBeTruthy();
+  });
+
+  it('says before a test that it is real', async () => {
+    await open('payments', [
+      point({ integrations: [integration('p1', kind), integration('s1', 'slack')] }),
+    ]);
+    const test = async (c: RegExp) =>
+      within(await card(c)).getByRole('button', { name: 'Send test' });
+    expect(described(await test(title))).toContain(
+      `A test is real and can page whoever is on call. It is marked TEST: resolve it in ${name} after.`,
+    );
+    expect(described(await test(/^Slack/))).not.toMatch(/TEST/);
+  });
+
+  it('says that what is open stays when the integration is disabled', async () => {
+    const s = await open('payments', [saved1()]);
+    const c = await card(title);
+    expect(within(c).queryByText(left)).toBeNull();
+    await s.user.click(within(c).getByRole('checkbox', { name: 'Enabled' }));
+    expect(within(c).getByText(left)).toBeTruthy();
+    await s.user.click(within(c).getByRole('checkbox', { name: 'Enabled' }));
+    expect(within(c).queryByText(left)).toBeNull();
+  });
+
+  it('says so when a saved one is removed, not a new one', async () => {
+    const s = await open('payments', [
+      point({ integrations: [integration('p1', kind), integration('s1', 'slack')] }),
+    ]);
+    await s.user.click(screen.getByRole('button', { name: 'Remove Slack' }));
+    expect(screen.queryByText(left)).toBeNull();
+    await s.user.click(screen.getByRole('button', { name: `Remove ${name}` }));
+    expect(screen.getByText(left)).toBeTruthy();
+    cleanup();
+    const n = await open('payments', [point()]);
+    await addKind(n.user, title);
+    await n.user.click(screen.getByRole('button', { name: `Remove ${name}` }));
+    expect(screen.queryByText(left)).toBeNull();
+  });
+
+  it('says what the limit does to it', async () => {
+    const s = await open('payments', [point()]);
+    await s.user.click(box(/^Limit how often/));
+    const plain = 'Above the limit, alerts wait and come as one digest. None is lost.';
+    expect(screen.getByText(plain)).toBeTruthy();
+    await addKind(s.user, title);
+    expect(screen.queryByText(plain)).toBeNull();
+    expect(
+      screen.getByText(
+        `Above the limit, alerts wait. ${name} then gets the latest message of each group; any other integration gets one digest.`,
+      ),
+    ).toBeTruthy();
+  });
+});
+
+describe('several paging kinds, and what is theirs alone (#756)', () => {
+  const moved = (name: string) =>
+    `If something is still open in ${name}, resolve it there. Alerts still firing reach the new place at their next repeat.`;
+
+  it('names both, in the order of the kinds', async () => {
+    const s = await open('payments', [
+      point({ integrations: [integration('i1', 'incidentio'), integration('p1', 'pagerduty')] }),
+    ]);
+    const both = 'PagerDuty and incident.io';
+    expect(described(box(/alert resolves/))).toContain(`Always on for ${both}:`);
+    expect(described(box(/^Heartbeat/))).toContain(`can’t go to ${both}:`);
+    await s.user.click(screen.getByRole('button', { name: 'Remove PagerDuty' }));
+    expect(
+      screen.getByText(/^If something is still open in PagerDuty, .*stays open\.$/),
+    ).toBeTruthy();
+    await s.user.click(screen.getByRole('button', { name: 'Remove incident.io' }));
+    expect(screen.getByText(new RegExp(`still open in ${both},`))).toBeTruthy();
+  });
+
+  it('says what happens in PagerDuty when the key or the region changes', async () => {
     const s = await open('payments', [point({ integrations: [integration('p1', 'pagerduty')] })]);
     const c = await card(/^PagerDuty/);
-    const note = () => within(c).queryAllByText(/stays where it was opened/).length;
+    const note = () => within(c).queryAllByText(moved('PagerDuty')).length;
     expect(note()).toBe(0);
     await s.user.click(within(c).getByRole('button', { name: 'Replace Integration key' }));
     expect(note()).toBe(1);
@@ -858,53 +982,31 @@ describe('PagerDuty (#763, #754)', () => {
     expect(note()).toBe(1);
   });
 
-  const left = /stays open there/;
-
-  it('says before a test that it opens an incident', async () => {
-    await open('payments', [
-      point({ integrations: [integration('p1', 'pagerduty'), integration('s1', 'slack')] }),
-    ]);
-    const test = async (name: RegExp) =>
-      within(await card(name)).getByRole('button', { name: 'Send test' });
-    expect(described(await test(/^PagerDuty/))).toMatch(/opens an incident marked TEST/);
-    expect(described(await test(/^Slack/))).not.toMatch(/incident/);
-  });
-
-  it('says that an open incident stays when the integration is disabled', async () => {
-    const s = await open('payments', [point({ integrations: [integration('p1', 'pagerduty')] })]);
-    const c = await card(/^PagerDuty/);
-    expect(within(c).queryByText(left)).toBeNull();
-    await s.user.click(within(c).getByRole('checkbox', { name: 'Enabled' }));
-    expect(within(c).getByText(left)).toBeTruthy();
-    await s.user.click(within(c).getByRole('checkbox', { name: 'Enabled' }));
-    expect(within(c).queryByText(left)).toBeNull();
-  });
-
-  it('says so when a saved one is removed, not a new one', async () => {
-    const s = await open('payments', [
-      point({ integrations: [integration('p1', 'pagerduty'), integration('s1', 'slack')] }),
-    ]);
-    await s.user.click(screen.getByRole('button', { name: 'Remove Slack' }));
-    expect(screen.queryByText(left)).toBeNull();
-    await s.user.click(screen.getByRole('button', { name: 'Remove PagerDuty' }));
-    expect(screen.getByText(left)).toBeTruthy();
-    cleanup();
-    const n = await open('payments', [point()]);
-    await addPagerDuty(n.user);
-    await n.user.click(screen.getByRole('button', { name: 'Remove PagerDuty' }));
-    expect(screen.queryByText(left)).toBeNull();
-  });
-
-  it('drops the heartbeat error with the integration', async () => {
-    const s = await open('payments', [point({ isHeartbeat: true })]);
-    await addPagerDuty(s.user);
-    const key = within(await card(/^PagerDuty/)).getByLabelText('Integration key');
-    await s.user.type(key, 'R'.repeat(32));
+  it('says both what a changed source leaves behind and that its token is asked for', async () => {
+    const s = await open('payments', [point({ integrations: [integration('i1', 'incidentio')] })]);
+    const c = await card(/^incident\.io/);
+    const url = within(c).getByLabelText<HTMLInputElement>('Alert source URL');
+    expect(url.value).toMatch(/^https:\/\/api\.incident\.io/);
+    expect(described(url)).not.toMatch(/still open/);
+    await s.user.type(url, '9');
+    expect(described(url)).toContain(moved('incident.io'));
+    expect(described(url)).toContain('Changing this may ask for the token again');
+    s.save.mockRejectedValueOnce(
+      new ApiError('invalid', 'm', {
+        fields: [
+          {
+            pointer: '/integrations/0/settings/token',
+            messageKey: 'contact.secret.rebind_required',
+          },
+        ],
+      }),
+    );
     await s.user.click(save());
-    expect(await screen.findByRole('alert', { name: '1 thing to correct' })).toBeTruthy();
-    await s.user.click(screen.getByRole('button', { name: 'Remove PagerDuty' }));
-    expect(screen.queryByRole('alert', { name: /to correct/ })).toBeNull();
-    expect(screen.queryByText(/can’t go to PagerDuty/)).toBeNull();
+    expect(
+      await within(c).findByText(
+        'Enter it again: the saved one was set for a different server, token URL or source.',
+      ),
+    ).toBeTruthy();
   });
 
   it('edits custom details without a secret box', async () => {
