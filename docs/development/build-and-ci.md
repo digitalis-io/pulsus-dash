@@ -225,8 +225,9 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
     shorter limit of its own: on a busy host the first use of a module loaded on demand takes
     seconds, and a passing test never waits longer than it needs.
   - What appears a frame later, or in another order, is waited for: the panel editor's Unit field
-    (`findByRole`), and the focus that returns to a popover after its focused button went, before
-    Escape is pressed.
+    (`findByRole`), the focus that enters a menu or popover, before Escape is pressed (`focusIn`),
+    and the focus that returns to the page after one closed, before the next one opens
+    (`focusBack`; both in `src/test/focusIn.ts`).
   - The range store prefetches 1 s after the last query (`priority: 'low'`): a test that counts
     requests leaves those out.
   - A test that reads an editor state's syntax tree makes the state with `parsedState`

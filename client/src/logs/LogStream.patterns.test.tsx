@@ -303,7 +303,10 @@ describe('unit:log-patterns-view (LogStream)', () => {
       expect(templates()[0]).toBe('GET <_> <_> <_>');
     });
     const sortButton = screen.getByRole('button', { name: /Sort/ });
-    expect(document.activeElement).toBe(sortButton);
+    // The closing list gives the focus back a frame later.
+    await waitFor(() => {
+      expect(document.activeElement).toBe(sortButton);
+    });
     expect(getRow()).toHaveAttribute('tabindex', '0');
     expect(patternRows().filter((r) => r.getAttribute('tabindex') === '0')).toHaveLength(1);
     expect(region).toHaveAttribute('tabindex', '-1');

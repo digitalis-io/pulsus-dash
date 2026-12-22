@@ -22,7 +22,7 @@ import {
   uninstallIntersectionObserver,
 } from '../../test/fakeIntersectionObserver';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
-import { focusIn } from '../../test/focusIn';
+import { focusBack, focusIn } from '../../test/focusIn';
 import { boardOverlays, overlayRule } from '../../test/overlayFixtures';
 import { BoardAlertsContext, NO_BOARD_ALERTS, type PanelRule } from '../../alerts/boardAlerts';
 import { AlertRuleRows, PanelAlertsTool } from './PanelAlerts';
@@ -91,6 +91,7 @@ async function escapeList(t: Board): Promise<void> {
   await waitFor(() => {
     expect(screen.queryByRole('dialog', { name: 'Alerts: Latency' })).toBeNull();
   });
+  await focusBack();
 }
 
 describe('panel alerts', () => {

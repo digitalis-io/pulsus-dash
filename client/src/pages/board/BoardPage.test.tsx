@@ -100,6 +100,10 @@ async function addPanel(user: ReturnType<typeof open>['user'], name = 'Add panel
   await waitFor(() => {
     expect(screen.queryByRole('dialog', { name: 'Edit panel' })).toBeNull();
   });
+  // The focus goes to the added panel's menu button, a frame later (`focusIn.ts`).
+  await waitFor(() => {
+    expect(screen.getByRole('button', { name: 'Panel menu: Untitled panel' })).toHaveFocus();
+  });
 }
 
 const B1 = ['Request rate', 'Error ratio', 'Errors', 'Request latency'];
