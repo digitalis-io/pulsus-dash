@@ -68,6 +68,7 @@ export const historyMessages = {
   'history.silenced': 'Silenced',
   'history.wholeRule': 'The whole rule',
   'history.more.labels': '{n} more',
+  'history.more.show.one': 'Show 1 more label',
   'history.more.show': 'Show {n} more labels',
   'history.more.fewer': 'Fewer',
   'history.more.hide': 'Fewer labels',

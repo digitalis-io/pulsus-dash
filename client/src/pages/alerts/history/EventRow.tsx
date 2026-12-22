@@ -232,7 +232,13 @@ export function EventRow(p: EventRowProps): JSX.Element {
                 variant="ghost"
                 excludeFromTabOrder
                 className={cx(styles['more'])}
-                aria-label={all ? th('history.more.hide') : th('history.more.show', { n: rest })}
+                aria-label={
+                  all
+                    ? th('history.more.hide')
+                    : rest === 1
+                      ? th('history.more.show.one')
+                      : th('history.more.show', { n: rest })
+                }
                 data-more=""
                 onPress={() => {
                   setAll(!all);

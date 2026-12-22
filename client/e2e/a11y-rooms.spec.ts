@@ -214,7 +214,7 @@ test.describe('e2e:a11y-rooms axe', () => {
       await open(page, url);
       await expect(page.locator('[data-event]')).toHaveCount(10);
       await clean();
-      await page.getByRole('button', { name: 'Label' }).click();
+      await page.getByRole('button', { name: 'Label', exact: true }).click();
       await expect(page.getByRole('combobox', { name: 'Label name' })).toBeVisible();
       await clean();
       await page.keyboard.press('Escape');
