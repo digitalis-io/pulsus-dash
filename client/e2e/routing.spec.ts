@@ -253,7 +253,7 @@ test.describe('e2e:routing (fake)', () => {
     const other = await context.newPage();
     await other.goto(`/t/demo/alerts/contact-points/${uid}`);
     await other.getByRole('textbox', { name: 'Name' }).fill(`Night ${team}`);
-    await other.getByRole('button', { name: 'Save' }).click();
+    await other.getByRole('button', { name: 'Save', exact: true }).click();
     await expect.poll(async () => (await getPoint(request, uid)).name).toBe(`Night ${team}`);
     await expect(row(page, team)).toContainText(`→Oncall ${team}`);
     await other.close();
