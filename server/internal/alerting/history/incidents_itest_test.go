@@ -47,7 +47,7 @@ func newIEnv(t *testing.T, c storetest.Cluster) *ienv {
 	e.clock.Set(time.Now().UTC())
 	ie := &ienv{henv: e, t0: t0, gclock: incidentstest.NewClock(t0), last: t0}
 	ie.w = &incidentstest.Writer{DB: e.db, F: incidentstest.Lease(t, e.tdb.SuperURL)}
-	g, err := incidents.New(incidents.Options{DB: e.db, Clock: ie.gclock.Now, Logger: e.logger})
+	g, err := incidents.New(incidents.Options{DB: e.db, Clock: ie.gclock.Now, Logger: e.logger, Budget: incidentstest.PassBudget})
 	if err != nil {
 		t.Fatal(err)
 	}

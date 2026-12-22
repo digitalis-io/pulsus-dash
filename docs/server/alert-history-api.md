@@ -38,6 +38,7 @@ use the same scope. Times are ms since the Unix epoch.
 | `GET …/alerting/jobs/{job}/attempts` | `limit` 1–100 (50), `cursor` | `AttemptPage`: `{items, nextCursor?}` |
 | `POST …/alerting/rules/{uid}/instances/{instance}/ack` | — (no body) | `AlertInstance` with `lastNotification?` ([Acknowledging](#acknowledging)) |
 | `POST …/alerting/rules/{uid}/instances/{instance}/unack` | — (no body) | `AlertInstance` with `lastNotification?` |
+| `GET …/alerting/events` | `from` (required), `to` and the filters ([Alert events](#alert-events)) | `AlertEventPage`: `{items, nextCursor?, …}` ([Alert events](#alert-events)) |
 | `GET …/alerting/state-at` | `t` (required), `rule` (uid, repeatable, ≤ 50) | `AlertStateAt`: `{t, rows}` ([State at a past time](#state-at-a-past-time)) |
 
 The schemas are in `api/openapi.yaml`. An instance is `{rule, instance, isPlaceholder, state, since,
@@ -75,6 +76,58 @@ from `paused` (`normal`, `pending`, `firing`, `nodata` or `error`).
 
 The ack routes also answer `400 alerts.ack.body.invalid` for a body and `405` for another method;
 they need `alert.ack` (the local principal holds it, D12) and a full-tenant scope.
+
+## Alert events
+
+`GET /api/dash/v1/alerting/events` (#792, ALR-105, T16-043) lists what alerted in a range. An
+**event** is one run of one instance in `firing`, `nodata` or `error`, read from the transitions as
+stored: it begins with the state row that enters the state and ends with the instance's next state
+row or a deletion of its rule, whichever is first. Firing, then Error, then Firing again is three
+events. Deleted rules are listed too.
+
+| Query | |
+|---|---|
+| `from` (required), `to` | ms, at most 400 days. Without `to` the range ends now and stays open |
+| `state` | Comma list: `firing` (still firing), `resolved` (fired and ended by itself: `endedBy` `resolved` or `normal`), `interrupted` (fired, ended by anything else), `nodata`, `error` (running or over). All five together are every event, each once |
+| `severity` | Comma list of `SEV1` to `SEV4`: the severity at the start |
+| `rule` (≤ 50), `labels` (≤ 20) | as the instance list; `labels` also finds the rule's own labels, which the events don't repeat |
+| `q` | ≤ 100 characters, in the redacted title or a redacted label value, without case |
+| `fp` | with exactly one `rule`: the instance whose labels hash, or whose fingerprint in messages, this is |
+| `limit` 1–200 (50), `cursor` | |
+
+**Order.** The events that began in the range, newest start first; then those that began before it
+and still ran when it started, at most 2,000 of them (more: `beforeCapped`).
+
+An event is `{rule: {uid, title, deleted}, instance, at, start, startsBefore, state, end?, endedBy?,
+severity, value?, threshold?, ruleVersion, silenced, isPlaceholder, labels, ackedAt?, ackedBy?}`.
+`at` is its address, a time inside it: its start, except when `startsBefore` says that it is over and
+began before the kept history; `start` is then only the latest it can have begun. Severity, value,
+threshold and version are those of the start; `silenced` is now, or at the end. The ack is the one
+written in this run (its `from_since` is the run's start), also when it was committed after the run's
+nominal end.
+
+**What isn't known** is said, on the first page:
+
+| Member | Means |
+|---|---|
+| `firingNow` | the alerts that fire now, whatever the filters |
+| `historyFrom` | the kept history begins here, later than `from` (rounded up to the hour) |
+| `gaps`, `gapsKnownFrom` | the newest 20 runs of whole hours in which alerting did not run, and the time before which that isn't known. The hour under way is never a gap, and an outage inside an hour isn't seen |
+| `staleSince` | the newest evaluation, only when every rule that should run (readable, live, not paused) is overdue: over 3 min and over three of its intervals. Absent for a range that ended before it |
+| `overdue` | how many rules that should run, of those `rule` names or of all, are overdue by the same limits, counted from the newest resume when that is later, and were last evaluated before the end of the range: alerts of theirs may be missing. Absent for none |
+| `noRules` | no such rule: gaps aren't known |
+
+"No alerts" is proven only by a first page with no item, no cursor, no gap, `noRules` or
+`beforeCapped`, and none of `historyFrom`, `gapsKnownFrom`, `staleSince` and `overdue`.
+
+**Budget.** `state=firing` alone reads the live alerts. Every other filter is checked on the rows as
+they are read, after redaction, and a page looks at 5,000 of them or for 1 s at most. A page that
+ends there has fewer items than `limit`, often none, with `searchedTo` (every event that began after
+it was looked at) and `nextCursor`: go on, it is not the end. A rule or a shorter range is fast.
+
+**Which rules.** The read filter is asked about every rule before anything else is read. When the
+caller may not read them all, or names some, each rule is read by itself and the rows are merged, so
+a rule that cannot be read changes nothing in the answer.
 
 ## Incidents
 
@@ -467,6 +520,18 @@ history floor less 3 days). See [Database](database.md#schema-migration-30).
 | `JobLogAt`, `JobAttempts` | the job's log row; its sends (`attempt > 0`, the decision rows left out) from the log's `at`, keyset `(at, id)` |
 | `FreezeJobLog`, `FreezeMembers` | the freeze (members in chunks of 1 000) |
 
+The alert events' are in `server/queries/alertevents.sql`:
+
+| Statement | Shape |
+|---|---|
+| `EventRules`, `EventDeletions` | every rule with what its head says; the past deletions of restored rules |
+| `EventStarts` | a batch of the starts of every rule, keyset `(at, id)` newest first (`alert_transitions_open`) |
+| `RuleEventStarts` | the same of each given rule, from its own position (`alert_transitions_rule`) |
+| `EventsRunningAt` | the runs that contain a time: one per instance, by the first row after it and by the instances' own rows |
+| `EventEnds`, `EventAcks`, `EventInstances`, `EventRuleLabels` | of the events shown: the next state row, the last ack of the run, the instance's own row, the label names their rule versions set |
+| `EventsLive`, `EventsFiringNow` | the alerts that fire now, newest first, and their number |
+| `EvalGaps`, `EventCoverage` | the hours without a recorded evaluation, and the first recorded one |
+
 The state at a past time uses these statements:
 
 | Statement | Shape |
@@ -491,6 +556,9 @@ The ack's statements are in `server/queries/alertack.sql`: `LockInstanceForAck`,
   most 10 × `limit` rows, a batch at a time, and reads annotations only for the rows it returns
   and the one-item lookahead, within the 5 s statement timeout (`TestHistoryLoadBounds`); the first page's summary over 30 days of 200 000 transitions
   stays within 1.5 s, with 4 000 acked episodes in it (`TestHistorySummaryLoad`).
+- The first page of the alert events, with 1.25 million alerts of 2,000 rules over 400 days: about
+  30 ms, a filter without a match (5,000 rows looked at) 50 to 250 ms, and under 1 s for a reader of
+  1,999 of the rules (`TestEventsBench`).
 - The acks of one organisation serialise on its seq row (milliseconds each, at a human rate).
 - Rows with very large labels (32 names of 8 KiB each, as a rule's labels allow) page by bytes:
   about 15 items a 4 MiB page, with a page and its continuation each allocating about 60 MiB on
@@ -520,6 +588,13 @@ The previous release never reads the carries, the coverage tables or the new col
 answers are unchanged by them (`itest:state-at-old-binary`).
 
 ## Tests
+
+The alert events: `itest:alert-events` (`TestEventsMatchReference`, `TestEventsRunningAtFrom`,
+`TestEventsEndCauses`, `TestEventsAckEpisode`, `TestEventsStale`, `TestEventsGaps`,
+`TestEventsPermission`, `TestEventsRedacted`, `TestEventsScanBudget`, `TestEventsPlaceholder`),
+`bench:alert-events` (`ALERT_EVENTS_BENCH=enforce`, `TestEventsBench`), `TestEventsQuery` and
+`TestEventsPage` (`internal/gateway`), `TestTransitionsOpenIndex` (`internal/store`),
+`e2e:alert-history`.
 
 `TestParseQueries`, `TestCursorOpaque`, `TestInstanceIDs`, `TestRuleListWireTypes`,
 `TestHistoryPermissionDeclared`, `TestRenderKept` (unit); `TestDefaultWindowPaging`,
