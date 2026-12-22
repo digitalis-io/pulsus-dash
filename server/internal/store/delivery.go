@@ -443,6 +443,15 @@ func (t *OrgTx) InFlightAttempt(ctx context.Context, job uuid.UUID, token int64)
 	return n, true, nil
 }
 
+// ShareContactPoint takes the contact point's row FOR SHARE until COMMIT (#790): before a job's row, when the
+// transaction then inserts a job of it, so that it never waits for a save that waits for the job.
+func (t *OrgTx) ShareContactPoint(ctx context.Context, id uuid.UUID) error {
+	if _, err := t.q.ShareContactPoint(ctx, dbgen.ShareContactPointParams{OrgID: pgUUID(t.org), ID: pgUUID(id)}); err != nil {
+		return fmt.Errorf("store: share contact point: %w", err)
+	}
+	return nil
+}
+
 // LockDeliveryJob locks the job row (FOR UPDATE): a finalise takes it before the attempt row, the
 // order of the claim, which locks the job and then converts its attempt row.
 func (t *OrgTx) LockDeliveryJob(ctx context.Context, id uuid.UUID) error {
@@ -726,7 +735,8 @@ func (t *OrgTx) OrderLaneState(ctx context.Context, key []byte, seq int64) (Orde
 }
 
 // LanePrevious is a job of an order lane as a newer one's freeze reads it (#772): its place, whether its
-// alerts may be taken over (Carries), whether its body is stored (Frozen), its payload's alerts, and the
+// alerts may be taken over (Carries), whether its body is stored, so that it took over what was before it (Frozen;
+// never a refused message's own part, #790), its payload's alerts, and the
 // alerts that fire in the failed jobs read past, a JSON array of [key, state] (both empty unless it Carries).
 type LanePrevious struct {
 	Seq             int64
@@ -754,6 +764,53 @@ func (t *OrgTx) SupersedeByNewer(ctx context.Context, id uuid.UUID, token int64)
 	n, err := t.q.SupersedeByNewer(ctx, dbgen.SupersedeByNewerParams{OrgID: pgUUID(t.org), ID: pgUUID(id), Token: token})
 	if err != nil {
 		return 0, fmt.Errorf("store: supersede by newer: %w", err)
+	}
+	return n, nil
+}
+
+// LaneJob is a job to enqueue at a given place of its order lane (#790).
+type LaneJob struct {
+	NewDeliveryJob       // OrderKey set; never a digest or a parked heartbeat job
+	Seq            int64 // its order_seq
+	// CreatedAt is its created_at, by which the history sorts.
+	CreatedAt time.Time
+}
+
+// EnqueueInLane inserts jobs, due now, each at its place Seq of its lane, ON CONFLICT (org_id, idem_key) DO
+// NOTHING, and notifies dash_delivery_jobs; it returns the number inserted.
+func (t *OrgTx) EnqueueInLane(ctx context.Context, jobs []LaneJob) (int64, error) {
+	var n int64
+	for _, j := range jobs {
+		if j.IntegrationKind == "" || j.OrderKey == nil || j.CreatedAt.IsZero() || j.DigestDue || !j.SendAt.IsZero() {
+			return 0, errors.New("store: not a job of an order lane")
+		}
+		k, err := t.q.EnqueueInLane(ctx, dbgen.EnqueueInLaneParams{OrgID: pgUUID(t.org), ID: pgUUID(j.ID), IdemKey: j.IdemKey[:],
+			ContactPointID: pgUUID(j.ContactPointID), IntegrationUid: j.IntegrationUID, IntegrationIdx: j.IntegrationIdx, IntegrationKind: j.IntegrationKind,
+			Kind: j.Kind, MaxAttempts: j.MaxAttempts, TimeoutMs: j.TimeoutMs, ExpiresAt: pgtype.Timestamptz{Time: j.ExpiresAt, Valid: !j.ExpiresAt.IsZero()},
+			LifetimeMs: j.Lifetime.Milliseconds(), Fencing: j.Fencing, Payload: string(j.Payload), LineageID: optUUID(j.LineageID), OrderKey: j.OrderKey,
+			OrderSeq: j.Seq, CreatedAt: ts(j.CreatedAt)})
+		if err != nil {
+			return 0, fmt.Errorf("store: enqueue in lane: %w", err)
+		}
+		n += k
+	}
+	if n > 0 {
+		if err := t.q.NotifyDeliveryJobs(ctx); err != nil {
+			return 0, fmt.Errorf("store: notify delivery jobs: %w", err)
+		}
+	}
+	return n, nil
+}
+
+// WakeEarlierInLane makes due now the jobs before the place seq in the lane key that wait for a later time (#790),
+// except those whose last_error is one of except; it returns their number.
+func (t *OrgTx) WakeEarlierInLane(ctx context.Context, key []byte, seq int64, except []string) (int64, error) {
+	if except == nil {
+		except = []string{} // NULL would match no job
+	}
+	n, err := t.q.WakeEarlierInLane(ctx, dbgen.WakeEarlierInLaneParams{OrgID: pgUUID(t.org), OrderKey: key, OrderSeq: seq, But: except})
+	if err != nil {
+		return 0, fmt.Errorf("store: wake earlier in lane: %w", err)
 	}
 	return n, nil
 }

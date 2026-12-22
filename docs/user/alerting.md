@@ -861,8 +861,11 @@ retried, and a firing message is never sent once its resolved one was delivered.
   paused or the receiver asked for a long pause, does not hold back the next ones. The next one then also lists the
   alerts that ended in the message it passed, with their true end times. So a message can list an alert that ended
   earlier, also one that ended before a pause. It also lists an alert from the message it passed that still fires
-  but is inhibited by now, because nobody was told of it yet. In a rare case this is lost: when the receiver
-  refuses the message that took it over. That message then shows as `failed`.
+  but is inhibited by now, because nobody was told of it yet.
+- **If the receiver refuses such a message for its content**, for example because it is too long, it is sent again
+  without what it took over, and the older message is sent on its own. The history shows the refused one as
+  `failed`. If the older one is still held then, what only it told is lost: alerts that ended, and an inhibited
+  alert that still fires, until the next repeat.
 - **A rule that you pause before its first message arrived** gets no message of its own if another message of the
   group passes. That one lists its alert among the others, not in the title and not as new, and the alert can be cut
   by the webhook's `maxAlerts`. After the resume the alert comes again with the next message or repeat of the group.
@@ -1452,7 +1455,8 @@ time›".
 **What counts.** A message to three integrations counts three. Test sends are not counted. Neither is
 a message of a paused rule that ran out of time while it was held: nothing was wrong with the contact
 point. A message that a newer one replaced (PagerDuty, incident.io) does not count either, unless a try of
-it had failed and no newer one arrived: then it is 1 failed.
+it had failed and no newer one arrived: then it is 1 failed. A message that was refused for its content and
+then sent again without what it took over is 1 failed, and the new message counts as its own.
 
 **What clears "Last message failed".** The next message that arrives, or 7 days. A passed test does
 not: it shows that the test arrived, not that an alert did. "Last" is the last to finish: an older

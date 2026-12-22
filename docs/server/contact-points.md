@@ -136,6 +136,7 @@ same as `lastFailed` on each contact point: the uids of its marked integrations.
 | waiting, retrying or held | nothing yet |
 | a digest | 1; the messages it holds are not counted |
 | replaced by a newer message of its group, or by a change of its receiver | nothing; 1 failed if a try had failed and no newer one was delivered |
+| refused for its content, then sent again without what it [took over](alert-delivery.md#order) (#790) | 1 failed, and the new message counts as its own |
 | a test send | nothing |
 
 An hour counts while it began within the last 7 days, so the numbers cover 6 d 23 h to 7 d.

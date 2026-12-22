@@ -1239,7 +1239,7 @@ timeout.
 | Object | Columns and checks |
 |---|---|
 | `delivery_jobs.order_key` | `bytea`, nullable: SHA-256 of the contact point, the integration uid and the lineage's thread for an ordered kind (pagerduty, incidentio); of the contact point, the integration uid and the group key for every other kind's notification job (#772); NULL for a digest, a test, a heartbeat, a pipeline notification and an older writer's job |
-| `delivery_jobs.order_seq` | `bigint`, nullable: `nextval('delivery_order_seq')` at the insert, under the dispatcher's group lock |
+| `delivery_jobs.order_seq` | `bigint`, nullable: `nextval('delivery_order_seq')` at the insert, under the dispatcher's group lock. Not unique in a lane: a refused message's own part has the refused job's (#790) |
 | `delivery_order_seq` | a `bigint` sequence; no tenant data, never reset; `USAGE` for `pulsus_app` |
 | `delivery_jobs_order` | `(org_id, order_key, order_seq) WHERE order_key IS NOT NULL` |
 | `pulsus_integration_outcome()` | migration 37's, and no outcome for `superseded: newer notification` either unless the job had a known failed attempt (`attempt − lost_resends − not_sent_attempts > 0`) and no newer job of its lane is `delivered`, which counts as failed |
@@ -1249,8 +1249,10 @@ The statements are in `server/queries/delivery.sql`: `EnqueueDeliveryJobs` (with
 lane is due within 20 s, #772; `DisableJIT` runs before it), `LockOrderLane` (`pg_advisory_xact_lock` on the
 organisation and the lane), `OrderLaneState` (whether a newer job of the lane exists and whether one was
 delivered, the latest claim expiry of an earlier and of a newer in-flight one), `PreviousInLane` (the job before
-a place, whose alerts a newer one's freeze may take over, #772) and `SupersedeByNewer`. #772 needed no
-migration: [order](alert-delivery.md#order). A schema-40 binary serves schema 41: it never writes
+a place, whose alerts a newer one's freeze may take over, #772; never a refused job that has an own part, #790), `SupersedeByNewer`,
+`EnqueueInLane` (a job at a given place and `created_at`, #790), `ShareContactPoint` (the contact point `FOR SHARE`
+before a job's row, in a transaction that then inserts a job: the order of a contact point's save, #790) and `WakeEarlierInLane` (the jobs before a place that wait for a
+retry are due now, #790). #772 and #790 needed no migration: [order](alert-delivery.md#order). A schema-40 binary serves schema 41: it never writes
 the columns. There is no Down section (T11-012); the reverse drops the index, the columns and the
 sequence and restores migration 37's function.
 

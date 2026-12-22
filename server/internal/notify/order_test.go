@@ -2,9 +2,11 @@ package notify
 
 import (
 	"bytes"
+	"encoding/json"
 	"maps"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -89,5 +91,56 @@ func TestJobOrderKey(t *testing.T) {
 	if !bytes.Equal(pd, OrderKey(cp, "u1", "t1")) || !bytes.Equal(pd, JobOrderKey("pagerduty", cp, "u1", "g2", "t1")) ||
 		bytes.Equal(pd, JobOrderKey("pagerduty", cp, "u1", "g1", "t2")) || bytes.Equal(pd, JobOrderKey("pagerduty", cp, "u2", "g1", "t1")) {
 		t.Errorf("pagerduty: lane %x is not its lineage's", pd)
+	}
+}
+
+// TestOwnPart (#790): a message without what it took over is the message the dispatcher made: its alerts, its
+// status, and the labels and annotations they all share.
+func TestOwnPart(t *testing.T) {
+	start := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
+	alert := func(name, status, severity string) Alert {
+		return Alert{Status: status, Key: name, StartsAt: start, Labels: map[string]string{"alertname": name, "pulsus_state": "firing", "severity": severity, "team": "a"},
+			Annotations: map[string]string{"summary": severity, "runbook": "r"}}
+	}
+	// With the takeover, only what all of them share is common.
+	common, commonAnn := map[string]string{"pulsus_state": "firing", "team": "a"}, map[string]string{"runbook": "r"}
+	b, c := alert("B", "firing", "low"), alert("C", "firing", "low")
+	endB, endC := alert("B", "resolved", "low"), alert("C", "resolved", "low")
+	endA, a := alert("A", "resolved", "high"), alert("A", "firing", "high")
+	// The same alert in another state is another alert: B's own end stays when B/nodata was taken over.
+	bNoData := alert("B", "resolved", "high")
+	bNoData.Labels["pulsus_state"] = "nodata"
+	restarted := alert("B", "resolved", "high")
+	restarted.StartsAt = start.Add(-time.Hour)
+	ref := func(x Alert) AlertRef {
+		return AlertRef{Key: x.Key, State: x.Labels["pulsus_state"], StartsAt: x.StartsAt}
+	}
+	shared := map[string]string{"pulsus_state": "firing", "severity": "low", "team": "a"}
+	for _, tc := range []struct {
+		name   string
+		alerts []Alert
+		took   []AlertRef
+		status string
+		own    []Alert
+		labels map[string]string
+	}{
+		{"an end", []Alert{b, c, endA}, []AlertRef{ref(endA)}, "firing", []Alert{b, c}, shared},
+		{"a firing alert, ended ones left", []Alert{a, endB, endC}, []AlertRef{ref(a)}, "resolved", []Alert{endB, endC}, shared},
+		{"one alert left", []Alert{b, endA}, []AlertRef{ref(endA)}, "firing", []Alert{b}, map[string]string{"alertname": "B", "pulsus_state": "firing", "severity": "low", "team": "a"}},
+		{"another state and another start", []Alert{endB, endC, bNoData, restarted}, []AlertRef{ref(bNoData), ref(restarted)}, "resolved", []Alert{endB, endC}, shared},
+	} {
+		n := Notification{V: 1, GroupKey: "g", Status: "firing", Reason: "new_alerts", CommonLabels: maps.Clone(common), CommonAnnotations: maps.Clone(commonAnn),
+			Alerts: tc.alerts, Carried: []AlertRef{{Key: "X"}}, Took: tc.took}
+		before, _ := json.Marshal(n)
+		want := n
+		want.Status, want.Alerts, want.CommonLabels, want.Took, want.Alone = tc.status, tc.own, tc.labels, nil, true
+		want.CommonAnnotations = map[string]string{"summary": "low", "runbook": "r"}
+		got, _ := json.Marshal(ownPart(n))
+		if w, _ := json.Marshal(want); !bytes.Equal(got, w) {
+			t.Errorf("%s:\n got %s\nwant %s", tc.name, got, w)
+		}
+		if after, _ := json.Marshal(n); !bytes.Equal(before, after) {
+			t.Errorf("%s: the message itself changed", tc.name)
+		}
 	}
 }
