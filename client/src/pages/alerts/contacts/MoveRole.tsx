@@ -21,6 +21,7 @@ import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { ModalDialog } from '../../../kit/Dialog';
 import styles from './Contacts.module.css';
+import { PROVISIONED } from './SideCards';
 
 const NAME = {
   isDefault: 'default',
@@ -56,14 +57,24 @@ export function MoveRole(p: {
     ...fresh,
     queryKey: ['moveDefault', holder],
     queryFn: async ({ signal }) => {
-      const [{ policy, version }, { routes }] = await Promise.all([
+      const [{ policy, version, routedVersion }, { routes }] = await Promise.all([
         api.getPolicy(signal),
         api.contactPointUsedBy(holder, signal),
       ]);
       const names = routes
         .filter((r) => r.viaDefault && r.path.length > 1 && r.versions.includes(String(version)))
         .map((r) => (r.name === '' ? tc('contacts.usedBy.unnamed') : r.name));
-      return { root: policy.receiver, routes: names.join(', ') };
+      // What alerts follow now may be an older version.
+      const still =
+        routedVersion < version &&
+        routes.some((r) => r.viaDefault && r.versions.includes(String(routedVersion)));
+      return {
+        root: policy.receiver,
+        routes: names.join(', '),
+        after: still
+          ? tc('contacts.move.still', { old: routedVersion, n: version })
+          : tc('contacts.move.noAlerts'),
+      };
     },
     enabled: isDefault,
   });
@@ -85,16 +96,26 @@ export function MoveRole(p: {
         setMessage(tc('contacts.move.lost'));
       } else if (hint?.['reason'] === 'holder_changed') {
         const now = hint['holder'] as Holder | null;
-        setFrom(now);
+        // The deployment's own keeps its role: moving it could only be refused.
+        const held = now && (await api.getContactPoint(now.uid).catch(() => null));
+        const managed = held?.managedBy?.startsWith(PROVISIONED) === true;
+        setFrom(managed ? null : now);
         setMessage(
           now === null
             ? tc('contacts.move.nobody')
-            : tc('contacts.move.changed', { name: now.name }),
+            : tc(managed ? 'contacts.move.managed' : 'contacts.move.changed', { name: now.name }),
         );
       } else {
         const [refusal] = isApiError(e) ? mapErrors(e.fields, []) : [];
         setMessage(
-          refusal?.text ?? tc('contacts.editor.failed', { message: (e as Error).message }),
+          refusal?.text ??
+            (hint?.['reason'] === 'contact_point_managed'
+              ? tc('contacts.delete.managed')
+              : isApiError(e, 'forbidden')
+                ? tc('contacts.editor.forbidden')
+                : isApiError(e, 'notFound')
+                  ? tc('contacts.editor.notFound')
+                  : tc('contacts.editor.failed', { message: (e as Error).message })),
         );
       }
     }
@@ -138,9 +159,9 @@ export function MoveRole(p: {
               }`,
             )
           : line(
-              tc('contacts.move.chosen', {
+              `${tc('contacts.move.chosen', {
                 name: p.items.find((x) => x.uid === data.root)?.name ?? data.root,
-              }),
+              })} ${data.after}`,
               <Link to={p.routing} className={cx(styles['link'])}>
                 {tc('contacts.move.routing')}
               </Link>,

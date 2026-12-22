@@ -243,6 +243,19 @@ export function rebase(d: ContactDraft, current: ContactPoint): ContactDraft {
   };
 }
 
+/**
+ * Whether `now` is `was` with the role moved here and nothing else: a higher version alone may be
+ * someone else's save.
+ */
+export function onlyMoved(was: ContactPoint, now: ContactPoint, role: Role): boolean {
+  const own = (p: ContactPoint): unknown => {
+    const out: Record<string, unknown> = { ...p, [role]: true };
+    for (const k of READ_ONLY) Reflect.deleteProperty(out, k);
+    return out;
+  };
+  return sameValue(own(was), own(now));
+}
+
 export function sameDraft(a: ContactDraft, b: ContactDraft): boolean {
   return sameValue({ ...a, base: null }, { ...b, base: null });
 }

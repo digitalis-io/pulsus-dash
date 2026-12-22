@@ -1445,7 +1445,9 @@ fallback) until part 2 (#723) maps teams to contact points.
   plain YAML document; receivers by uid or unique name, the root's default stored as `@default`;
   timings as written, an omitted root `group_by` is `[]`, omitted root timings stay unset; a commit
   is a save without the new-route default, audited `notification_policy.import`. The export writes
-  the head or the routed version back; re-importing it changes nothing.
+  the head or the routed version back; re-importing it changes nothing but two roots: one without
+  `groupBy` (one group per `alertname`) is written without the key and read as `[]`, and one that
+  names today's default contact point by its uid is read as `@default`.
 - **The chunked cut**: over 2 000 open keys, a durable cut planned from one repeatable-read
   snapshot into `cut_plan` (placement, incident routes and rule fallbacks, first deadlines), then
   applied in fenced chunks of 2 000 keys; the organisation frozen meanwhile (flush refused by the

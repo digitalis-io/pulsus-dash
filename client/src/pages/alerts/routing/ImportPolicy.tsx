@@ -7,7 +7,8 @@ import type { JSX } from 'react';
 import { FileTrigger } from 'react-aria-components';
 import { isApiError, type PolicyTree } from '../../../api/types';
 import { tc } from '../../../alerts/contacts/t';
-import { idsOf, type Change, type PolicyFile } from '../../../alerts/routing/change';
+import { idsOf, sameTree, type Change, type PolicyFile } from '../../../alerts/routing/change';
+import type { ContactError } from '../../../alerts/contacts/errors';
 import { mapErrors } from '../../../alerts/routing/errors';
 import type { Point } from '../../../alerts/routing/text';
 import { tr } from '../../../alerts/routing/t';
@@ -23,8 +24,9 @@ const MAX_BYTES = 1024 * 1024;
 
 export function ImportButton(p: {
   readonly isDisabled: boolean;
-  /** Null: larger than the server takes. */
-  readonly onFile: (name: string, yaml: string | null) => void;
+  readonly onFile: (name: string, yaml: string) => void;
+  /** Why a file cannot be taken. */
+  readonly onRefused: (why: string) => void;
 }): JSX.Element {
   return (
     <FileTrigger
@@ -32,11 +34,15 @@ export function ImportButton(p: {
       onSelect={(files) => {
         const file = files?.[0];
         if (file === undefined) return;
-        if (file.size > MAX_BYTES) p.onFile(file.name, null);
+        const { name } = file;
+        if (file.size > MAX_BYTES) p.onRefused(tr('import.big', { name }));
         else {
           const r = new FileReader();
           r.onload = () => {
-            p.onFile(file.name, r.result as string);
+            p.onFile(name, r.result as string);
+          };
+          r.onerror = () => {
+            p.onRefused(tr('import.unread', { name }));
           };
           r.readAsText(file);
         }
@@ -44,6 +50,19 @@ export function ImportButton(p: {
     >
       <Button isDisabled={p.isDisabled}>{tr('import')}</Button>
     </FileTrigger>
+  );
+}
+
+/** The place of no route: each error of a file says where it is. */
+export const NOWHERE: readonly number[] = [-1];
+
+export function Refusals({ errors }: { readonly errors: readonly ContactError[] }): JSX.Element {
+  return (
+    <ul className={cx(styles['list'], StateEncoding.failing.className)}>
+      {errors.map((e, i) => (
+        <li key={i}>{`${e.where}: ${e.text}`}</li>
+      ))}
+    </ul>
   );
 }
 
@@ -73,15 +92,7 @@ export function ImportFile(p: {
           </Button>
         )}
       </p>
-      {refused && (
-        <ul className={cx(styles['list'], StateEncoding.failing.className)}>
-          {mapErrors(error.fields, []).map((e, i) => (
-            <li key={i}>
-              {e.where}: {e.text}
-            </li>
-          ))}
-        </ul>
-      )}
+      {refused && <Refusals errors={mapErrors(error.fields, NOWHERE)} />}
       <div className={cx(base['dialogActions'])}>
         <Button onPress={p.onClose}>{tc('contacts.delete.close')}</Button>
       </div>
@@ -102,17 +113,27 @@ export function ImportChanges(p: {
     removed: d.removed.length,
     changed: d.changed.length,
   });
-  const root = ({ receiver }: PolicyTree): string => {
-    const how = tr(receiver === undefined ? 'root.default' : 'root.chosen');
-    const { name, uid } = p.point(receiver ?? null);
-    return receiver === undefined && uid === null ? name : `${name}, ${how}`;
-  };
-  const [was, now] = [root(p.stored), root(tree)];
-  const [before, after] = [idsOf(p.stored), idsOf(tree)];
+  const { stored } = p;
+  const ids = [stored, tree].map((r) => p.point(r.receiver ?? null));
+  // Names are not unique: two contact points of one name go by their uids too.
+  const twins = ids[0]?.name === ids[1]?.name && ids[0]?.uid !== ids[1]?.uid;
+  const [was, now] = [stored, tree].map(({ receiver }, i) => {
+    const { name = '', uid = null } = ids[i] ?? {};
+    const who = twins && uid !== null ? `${name} (${uid})` : name;
+    if (receiver === undefined && uid === null) return who;
+    return `${who}, ${tr(receiver === undefined ? 'root.default' : 'root.chosen')}`;
+  });
+  const how = (r: PolicyTree) => ({
+    ...r,
+    routes: [],
+    inhibitRules: [],
+    receiver: '',
+    ownerOfOrigin: false,
+  });
+  const [before, after] = [idsOf(stored), idsOf(tree)];
   const kept = (ids: string[], of: string[]): string => ids.filter((x) => of.includes(x)).join();
-  // The changed one that is no route is the root, which has a line of its own.
+  // The root, which is no route here, has a line of its own.
   const changed = diff.routes.changed.filter((id) => after.includes(id));
-  const other = changed.length < diff.routes.changed.length;
   return (
     <div className={cx(base['field'])}>
       <p className={cx(base['dialogText'])}>{tr('import.replaces', { name: file.name })}</p>
@@ -123,9 +144,12 @@ export function ImportChanges(p: {
           <li>{tr('import.mutes', count(diff.inhibitRules))}</li>
         )}
         <li>
-          {was !== now
-            ? tr('import.root', { was, now })
-            : tr(other ? 'import.rootOther' : 'import.rootStays', { now })}
+          {stored.receiver === tree.receiver
+            ? tr('import.rootStays', { now: now ?? '' })
+            : tr('import.root', { was: was ?? '', now: now ?? '' })}{' '}
+          {!sameTree(how(stored), how(tree)) && tr('import.rootOther')}{' '}
+          {(stored.ownerOfOrigin === true) !== (tree.ownerOfOrigin === true) &&
+            tr('import.rootOwner')}
         </li>
         {ignored.length > 0 && <li>{tr('import.ignored', { keys: ignored.join(', ') })}</li>}
       </ul>

@@ -160,7 +160,9 @@ The converted tree is validated as a save is; every refused field comes back in 
 The **export** (`GET …/notification-policy/export[?version=routed|head]`) writes the head (or the
 routed version) back as `route:` and `inhibit_rules:`: the root's receiver is the default contact
 point's uid when it has none, only the fields set are written, durations as stored. Importing an
-export changes nothing (`changed: false`).
+export changes nothing (`changed: false`), except for two roots: one without `groupBy`, which groups by
+`alertname`, is written without `group_by` and read as `[]`; and one that names today's default contact
+point by its uid is read as "the default".
 
 The Routing page (#764) uses the dry run only: it shows the tree the dry run answers, then saves that
 tree with `PUT …/notification-policy?newRoutes=asWritten`, which is audited as

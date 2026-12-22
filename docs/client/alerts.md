@@ -1295,8 +1295,9 @@ test**. A test refused with field errors leaves the focus with someone who is ty
 
 `MoveRole.tsx` (#764) names the holder it takes the role from and sends it as `from`; `holder_changed`
 puts the new one in its place and waits for another press. A lost answer is looked up in the contact
-point. The answer becomes the draft's base when its version is the base's + 1, with typed changes kept
-and the role on in the draft; over any other version the base stays, so the next save is a conflict.
+point. The answer becomes the draft's base when it is the base with that role and nothing else changed
+(`onlyMoved`; a version one higher proves nothing), with typed changes kept and the role on in the draft;
+otherwise the base stays, so the next save is a conflict.
 `rebase` takes `current`'s roles, but for those the user changed. The dialog's text comes from the
 stored policy and the holder's used-by.
 

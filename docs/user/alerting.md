@@ -986,7 +986,8 @@ saved (send the policy's `ETag` as `If-Match`).
   yet (a 422 names the line). Other top-level sections (`global`, `receivers`) are listed as
   ignored.
 - `GET …/notification-policy/export` writes the policy back as YAML; importing it again changes
-  nothing.
+  nothing, unless the root names today's default contact point (it then follows the default) or has no
+  grouping of its own (it then sends one notification per contact point).
 
 #### What uses a contact point
 

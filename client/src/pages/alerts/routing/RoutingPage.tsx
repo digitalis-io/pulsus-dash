@@ -398,9 +398,9 @@ export function RoutingPage(): JSX.Element {
             // A change started while the file was read stays.
             if (now.current.change !== null) return;
             start(null, null);
-            if (yaml === null) setNotice(tr('import.big', { name }));
-            else setFile({ name, yaml, n: (files.current += 1) });
+            setFile({ name, yaml, n: (files.current += 1) });
           }}
+          onRefused={setNotice}
         />
         <Button isDisabled={blocked} onPress={() => void exportYaml()}>
           {tr('export')}

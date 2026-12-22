@@ -91,6 +91,8 @@ export const routingMessages = {
   export: 'Export',
   'import.reading': 'Checking {name}…',
   'import.refused': '{name} cannot be imported. Nothing was changed.',
+  'import.unread': '{name} could not be read.',
+  'import.stale': 'This can’t be saved any more. Correct {name} and import it again.',
   'import.big': '{name} is larger than 1 MB.',
   'import.replaces': 'Replaces the whole routing with {name}.',
   'import.routes': 'Routes: {added} added, {removed} removed, {changed} changed',
@@ -98,8 +100,8 @@ export const routingMessages = {
   'import.mutes': 'Muting between alerts: {added} added, {removed} removed, {changed} changed',
   'import.root': 'Alerts that match no route will go to {now}. Now: {was}.',
   'import.rootStays': 'Alerts that match no route still go to {now}.',
-  'import.rootOther':
-    'Alerts that match no route still go to {now}, but grouped or timed otherwise.',
+  'import.rootOther': 'How they are grouped or timed changes.',
+  'import.rootOwner': 'Whether the owner of the origin gets them changes.',
   'import.ignored': 'Left out: {keys}',
   'import.again':
     '{name} saved v{n} meanwhile. This is what the import changes now, not saved yet.',

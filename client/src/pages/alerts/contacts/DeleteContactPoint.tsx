@@ -29,18 +29,32 @@ interface Refs {
 }
 
 /**
- * What must end before it can be deleted, given the version saved last (`head`): alerts that still
- * follow an earlier one, or open notifications. Null: a current route, or it is not known.
+ * What must end before it can be deleted, given the version saved last (`head`; undefined: it could
+ * not be read): `current`, a route of that version; alerts that still follow an earlier one; open
+ * notifications. Groups that are not known are undefined too.
  */
-function waitsFor({ versions, groups }: Refs, head: number | undefined): string | null {
+function waitsFor(
+  versions: readonly number[],
+  groups: number | undefined,
+  head: number | undefined,
+  current: string,
+): string {
   const old = Math.max(...versions);
-  if (versions.length > 0 && (head === undefined || old >= head)) return null;
   const lines = [
-    ...(versions.length > 0 ? [tc('contacts.delete.oldVersion', { old, n: head ?? 0 })] : []),
+    ...(versions.length === 0
+      ? []
+      : head === undefined
+        ? [tc('contacts.delete.unknown')]
+        : [old < head ? tc('contacts.delete.oldVersion', { old, n: head }) : current]),
     ...(groups === 1 ? [tc('contacts.delete.group')] : []),
-    ...(groups > 1 ? [tc('contacts.delete.groups', { n: groups })] : []),
+    ...(groups !== undefined && groups > 1 ? [tc('contacts.delete.groups', { n: groups })] : []),
   ];
-  return lines.length > 0 ? lines.join(' ') : null;
+  if (lines.length > 0) return lines.join(' ');
+  return tc(
+    head === undefined || groups === undefined
+      ? 'contacts.delete.unknown'
+      : 'contacts.delete.earlier',
+  );
 }
 
 /** Why it cannot be deleted from this dialog; null: the user may try again. */
@@ -53,7 +67,8 @@ function blockedBy(e: unknown, head: number | undefined): string | null {
   const reason = isApiError(e) ? e.detail.hint?.['reason'] : undefined;
   if (reason === 'contact_point_in_use') {
     const refs = isApiError(e) ? (e.detail.hint?.['refs'] as Refs | undefined) : undefined;
-    return (refs && waitsFor(refs, head)) ?? tc('contacts.delete.inUse');
+    const text = tc('contacts.delete.inUse');
+    return refs === undefined ? text : waitsFor(refs.versions, refs.groups, head, text);
   }
   if (reason === 'contact_point_managed') return tc('contacts.delete.managed');
   return null;
@@ -141,16 +156,8 @@ export function DeleteContactPoint(p: {
     }
   };
 
-  const waits =
-    usedBy === undefined
-      ? null
-      : waitsFor(
-          {
-            versions: usedBy.routes.flatMap((r) => r.versions.map(Number)),
-            groups: usedBy.groups ?? 0,
-          },
-          head,
-        );
+  // Only a route that names it holds it back, not one that goes by the default.
+  const naming = usedBy?.routes.filter((r) => r.explicit).flatMap((r) => r.versions.map(Number));
   let body: JSX.Element;
   if (unreadable) {
     body = (
@@ -158,7 +165,7 @@ export function DeleteContactPoint(p: {
         {tc('contacts.delete.readFailed')}
       </p>
     );
-  } else if (usedBy === undefined) {
+  } else if (usedBy === undefined || (refused && blocked === null && policy.isPending)) {
     body = (
       <p className={cx(styles['dialogText'])} aria-busy="true">
         {tc('contacts.delete.loading')}
@@ -193,7 +200,7 @@ export function DeleteContactPoint(p: {
         )}
         {refused && (
           <p role="alert" className={cx(styles['dialogText'], styles['strong'])}>
-            {blocked ?? waits ?? tc(used ? 'contacts.delete.blocked' : 'contacts.delete.earlier')}
+            {blocked ?? waitsFor(naming ?? [], usedBy.groups, head, tc('contacts.delete.blocked'))}
           </p>
         )}
         {used && !refused && (

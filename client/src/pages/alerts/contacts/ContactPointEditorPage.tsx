@@ -21,6 +21,7 @@ import {
   MAX_INTEGRATIONS,
   newDraft,
   newIntegration,
+  onlyMoved,
   opensIncidents,
   rebase,
   ROLES,
@@ -400,17 +401,19 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
 
   /**
    * A role moved here is stored at once: the answer is the base now, and what was typed stays
-   * unsaved, with the role on, or the next save would clear it. When another version came between,
-   * the base stays, so that the next save shows what changed.
+   * unsaved, with the role on, or the next save would clear it. When someone else changed more than
+   * that, the base stays, so that the next save shows what changed.
    */
   const moved = (role: Role, cp: ContactPoint, from: string): void => {
     const on = (d: ContactDraft): ContactDraft => ({ ...d, roles: { ...d.roles, [role]: true } });
-    const next = cp.version === (base?.version ?? 0) + 1;
+    const next = base !== null && onlyMoved(base, cp, role);
     setDraft((d) => on(next ? rebase(d, cp) : d));
     setClean((d) => (next ? draftOf(cp) : on(d)));
     setErrors((e) => withoutField(e, null, `/${role}`));
     setMessage(null);
     setMoving(null);
+    // The button that asked is gone.
+    setFocus({ field: `|/${role}` });
     void queryClient.invalidateQueries({ queryKey: CONTACT_POINTS_KEY });
     void queryClient.invalidateQueries({ queryKey: ['contactPointUsedBy', cp.uid] });
     announcer.announce(tc('contacts.move.done', { role: tc(`contacts.role.${role}`), from }));
