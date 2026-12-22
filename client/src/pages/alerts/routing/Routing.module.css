@@ -71,9 +71,8 @@
 /* Try it lights the way an alert takes. */
 .row[data-lit='true'],
 .pending {
-  box-shadow:
-    inset 0 0 0 var(--border-hairline) var(--accent),
-    var(--elevation-2);
+  outline: var(--border-hairline) solid var(--accent);
+  box-shadow: var(--elevation-2);
 }
 
 .row[data-lit='false'] {
