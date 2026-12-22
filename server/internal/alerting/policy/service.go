@@ -244,7 +244,7 @@ func (s *Service) Save(ctx context.Context, rc *core.RequestCtx, ifMatch int64, 
 // SaveAsWritten is Save without the @incident fill (#764): the tree is stored as sent, an unset
 // groupBy too.
 func (s *Service) SaveAsWritten(ctx context.Context, rc *core.RequestCtx, ifMatch int64, raw []byte) (SaveResult, error) {
-	return s.Save(ctx, rc, ifMatch, raw)
+	return s.save(ctx, rc, ifMatch, raw, false)
 }
 
 func (s *Service) save(ctx context.Context, rc *core.RequestCtx, ifMatch int64, raw []byte, fill bool) (SaveResult, error) {

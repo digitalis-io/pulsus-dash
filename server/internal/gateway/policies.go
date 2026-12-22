@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -266,6 +267,14 @@ func (a *policyRoutes) put(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	save := a.d.Policies.Save
+	switch q := r.URL.Query(); {
+	case !q.Has("newRoutes"):
+	case q.Get("newRoutes") == "asWritten":
+		save = a.d.Policies.SaveAsWritten
+	default:
+		WriteError(w, http.StatusBadRequest, api.Invalid, "newRoutes must be asWritten")
+		return
+	}
 	raw, ok := policyBody(w, r)
 	if !ok {
 		return
@@ -410,10 +419,107 @@ func (a *policyRoutes) simulate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// escapeMember is a member name as a JSON pointer segment.
+func escapeMember(k string) string { return strings.NewReplacer("~", "~0", "/", "~1").Replace(k) }
+
+// strictMembers reads a JSON object whose members are all in names.
+func strictMembers(raw json.RawMessage, at string, names ...string) (map[string]json.RawMessage, *reqError) {
+	var ms map[string]json.RawMessage
+	if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) || json.Unmarshal(raw, &ms) != nil {
+		return nil, fieldError(at, policy.CodeSchema, msgInvalidRequest)
+	}
+	for k := range ms {
+		if len(names) > 0 && !slices.Contains(names, k) {
+			return nil, fieldError(at+"/"+escapeMember(k), policy.CodeSchema, msgInvalidRequest)
+		}
+	}
+	return ms, nil
+}
+
+// destinationsRequest decodes a destinations question strictly: an optional draft tree (checked by
+// the service) and an optional rule.
+func destinationsRequest(body []byte) (policy.DestRequest, *reqError) {
+	var out policy.DestRequest
+	ms, e := strictMembers(body, "", "policy", "rule")
+	if e != nil {
+		return out, e
+	}
+	if raw, ok := ms["policy"]; ok {
+		if _, e := strictMembers(raw, "/policy"); e != nil {
+			return out, e
+		}
+		out.Draft = raw
+	}
+	raw, ok := ms["rule"]
+	if !ok {
+		return out, nil
+	}
+	if ms, e = strictMembers(raw, "/rule", "uid", "title", "severity", "labels"); e != nil {
+		return out, e
+	}
+	str := func(raw json.RawMessage, at string) (string, *reqError) {
+		var s string
+		if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte(`"`)) || json.Unmarshal(raw, &s) != nil {
+			return "", fieldError(at, policy.CodeSchema, msgInvalidRequest)
+		}
+		return s, nil
+	}
+	rule := policy.RuleIn{Labels: map[string]string{}}
+	for _, f := range []struct {
+		name     string
+		to       *string
+		required bool
+	}{{"uid", &rule.UID, false}, {"title", &rule.Title, true}, {"severity", &rule.Severity, true}} {
+		if raw, ok := ms[f.name]; ok || f.required {
+			if *f.to, e = str(raw, "/rule/"+f.name); e != nil {
+				return out, e
+			}
+		}
+	}
+	labels, e := strictMembers(ms["labels"], "/rule/labels")
+	if e != nil {
+		return out, e
+	}
+	if len(labels) > maxSimulateLabel {
+		return out, fieldError("/rule/labels", policy.CodeSchema, msgInvalidRequest)
+	}
+	for k, raw := range labels {
+		if rule.Labels[k], e = str(raw, "/rule/labels/"+escapeMember(k)); e != nil {
+			return out, e
+		}
+	}
+	out.Rule = &rule
+	return out, nil
+}
+
 // destinations answers POST …/routing/destinations (#764): where the rules the caller reads send
 // their alerts, and which of them a draft moves.
-func (a *policyRoutes) destinations(w http.ResponseWriter, _ *http.Request) {
-	a.available(w)
+func (a *policyRoutes) destinations(w http.ResponseWriter, r *http.Request) {
+	if !a.available(w) {
+		return
+	}
+	body, ok := policyBody(w, r)
+	if !ok {
+		return
+	}
+	req, e := destinationsRequest(body)
+	if e != nil {
+		writeReqError(w, e)
+		return
+	}
+	set, err := readable(r.Context(), a.d)
+	if err != nil {
+		a.fail(r.Context(), w, "destinations", "/policy", err)
+		return
+	}
+	req.Readable = set
+	res, err := a.d.Policies.Destinations(r.Context(), ruleRC(r.Context()), req)
+	if err != nil {
+		a.fail(r.Context(), w, "destinations", "/policy", err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, res)
 }
 
 // importYAML answers POST …/notification-policy/import?dryRun=true|false (#635 §3.3): a YAML route
