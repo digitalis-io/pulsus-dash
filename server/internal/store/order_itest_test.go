@@ -5,11 +5,15 @@ package store
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store/dbgen"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -93,6 +97,195 @@ func TestOrderSeqFollowsLockOrder(t *testing.T) {
 			})
 			if err != nil || ln.Newer || ln.InFlightUntil == nil {
 				t.Errorf("lane at the early job: %+v, %v; want no newer job and the late one in flight", ln, err)
+			}
+		})
+	}
+}
+
+// testOrder is the claims' order in these tests: "latest" jobs never wait, the others at most 20 s.
+var testOrder = ClaimOrder{LatestKinds: []string{"latest"}, PassAfter: 20 * time.Second}
+
+// laneEnv is an organisation of its own with a contact point, for one case of TestClaimInOrder.
+type laneEnv struct {
+	t   *testing.T
+	db  *storetest.TestDB
+	d   *Db
+	org core.OrgID
+	cp  uuid.UUID
+}
+
+// add enqueues one job of kind in the lane key and returns its id.
+func (l laneEnv) add(name, kind string, key []byte) uuid.UUID {
+	l.t.Helper()
+	j := newJob(l.cp, name)
+	j.IntegrationKind, j.OrderKey = kind, key
+	err := l.d.Tx(itestCtx(l.t), l.org, func(ctx context.Context, tx *OrgTx) error {
+		_, err := tx.EnqueueDeliveryJobs(ctx, []NewDeliveryJob{j})
+		return err
+	})
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	return j.ID
+}
+
+func (l laneEnv) set(id uuid.UUID, set string) {
+	l.t.Helper()
+	storetest.Exec(l.t, l.db.SuperURL, "UPDATE delivery_jobs SET "+set+" WHERE id = $1", id)
+}
+
+// claim claims up to 32 jobs and fails unless they are want.
+func (l laneEnv) claim(step string, want ...uuid.UUID) {
+	l.t.Helper()
+	var got []ClaimedJob
+	err := l.d.Tx(itestCtx(l.t), l.org, func(ctx context.Context, tx *OrgTx) error {
+		var err error
+		got, err = tx.ClaimDeliveryJobs(ctx, uuid.New(), 32, testOrder)
+		return err
+	})
+	if err != nil {
+		l.t.Fatalf("%s: %v", step, err)
+	}
+	ids := make([]uuid.UUID, 0, len(got))
+	for _, j := range got {
+		ids = append(ids, j.ID)
+	}
+	if len(ids) != len(want) || slices.ContainsFunc(want, func(id uuid.UUID) bool { return !slices.Contains(ids, id) }) {
+		l.t.Errorf("%s: claimed %v, want %v", step, ids, want)
+	}
+}
+
+// TestClaimInOrder (#772 §4.1): the next job of a lane is claimed only once every earlier one is
+// finished, or is not due within 20 s. No worker runs, so each case is exact.
+func TestClaimInOrder(t *testing.T) {
+	const kind = "webhook"
+	key, other := sha256.Sum256([]byte("lane")), sha256.Sum256([]byte("another lane"))
+	k := key[:]
+	for _, tc := range []struct {
+		name string
+		run  func(l laneEnv)
+	}{
+		{"a-both-due", func(l laneEnv) {
+			m1, m2 := l.add("1", kind, k), l.add("2", kind, k)
+			l.claim("both due", m1)
+			l.claim("the first claimed")
+			l.set(m1, "status = 'delivered', done_at = now(), claim_expires_at = NULL")
+			l.claim("the first finished", m2)
+		}},
+		{"b-claimed", func(l laneEnv) {
+			m1 := l.add("1", kind, k)
+			l.claim("alone", m1)
+			l.add("2", kind, k)
+			l.claim("the first claimed")
+		}},
+		{"c-retry-in-5s", func(l laneEnv) {
+			m1 := l.add("1", kind, k)
+			l.add("2", kind, k)
+			l.set(m1, "due_at = now() + interval '5 seconds'")
+			l.claim("the first due in 5 s")
+		}},
+		{"d-retry-in-60s", func(l laneEnv) {
+			m1, m2 := l.add("1", kind, k), l.add("2", kind, k)
+			l.set(m1, "due_at = now() + interval '60 seconds'")
+			l.claim("the first due in 60 s", m2)
+		}},
+		{"e-claim-expired", func(l laneEnv) {
+			m1 := l.add("1", kind, k)
+			l.claim("alone", m1)
+			l.add("2", kind, k)
+			l.set(m1, "claim_expires_at = now() - interval '1 second'")
+			l.claim("the first one's worker died", m1)
+		}},
+		{"f-gated", func(l laneEnv) {
+			m1, m2 := l.add("1", kind, k), l.add("2", kind, k)
+			l.set(m2, "due_at = 'infinity', gate_due_at = now()")
+			l.set(m1, "due_at = 'infinity', gate_due_at = now() + interval '5 seconds'")
+			l.claim("the first gated, due in 5 s")
+			l.set(m1, "gate_due_at = now() + interval '60 seconds'")
+			l.claim("the first gated, due in 60 s", m2)
+		}},
+		{"g-other-lane", func(l laneEnv) {
+			m1 := l.add("1", kind, other[:])
+			l.claim("alone", m1)
+			l.claim("another lane, and none", l.add("2", kind, k), l.add("3", kind, nil))
+		}},
+		{"h-other-organisation", func(l laneEnv) {
+			l2 := l
+			l2.org = newOrg(l.t, l.db, "org-h2")
+			l2.cp = seedContactPoint(l.t, l.d, l2.org, "cp")
+			l.add("1", kind, k)
+			l2.claim("another organisation's lane", l2.add("2", kind, k))
+		}},
+		{"i-latest", func(l laneEnv) {
+			l.claim("a latest-wins kind", l.add("1", "latest", k), l.add("2", "latest", k))
+		}},
+	} {
+		for _, c := range storetest.Clusters(t) {
+			t.Run(tc.name+"/"+c.Name, func(t *testing.T) {
+				db := migrated(t, c)
+				d := openApp(t, db)
+				org := newOrg(t, db, "org-l")
+				tc.run(laneEnv{t: t, db: db, d: d, org: org, cp: seedContactPoint(t, d, org, "cp")})
+			})
+		}
+	}
+}
+
+// TestClaimOrderedBacklog (#772 §4.5): 500 lanes, each with 200 finished jobs, one that is due in 10 s
+// and one that waits for it. A claim takes none, reads the lanes by their index and stays under 500 ms.
+func TestClaimOrderedBacklog(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			d := openApp(t, db)
+			org := newOrg(t, db, "org-b")
+			cp := seedContactPoint(t, d, org, "cp")
+			storetest.Exec(t, db.SuperURL, `INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx,
+				integration_kind, kind, due_at, attempt, max_attempts, timeout_ms, expires_at, status, done_at, fencing, payload, order_key, order_seq)
+				SELECT $1, gen_random_uuid(), sha256(convert_to(l || '/' || n, 'UTF8')), $2, 'hook', 0, 'webhook', 'notification', now(),
+				CASE WHEN n <= 200 THEN 1 ELSE 0 END, 6, 10000, now() + interval '1 day', CASE WHEN n <= 200 THEN 'delivered' ELSE 'pending' END,
+				CASE WHEN n <= 200 THEN now() END, 1, jsonb_build_object('v', 1, 'pad', repeat('x', 1000)), sha256(convert_to('lane' || l, 'UTF8')),
+				n * 1000 + l FROM generate_series(1, 500) l, generate_series(1, 202) n`, uuid.UUID(org), cp)
+			storetest.Exec(t, db.SuperURL, "ANALYZE delivery_jobs")
+			rec := &planRecorder{}
+			_, _ = (&OrgTx{q: dbgen.New(rec), org: org}).ClaimDeliveryJobs(itestCtx(t), uuid.New(), 32, testOrder)
+			var plan string
+			var took []time.Duration
+			for range 5 {
+				storetest.Exec(t, db.SuperURL, "UPDATE delivery_jobs SET due_at = now() + interval '10 seconds' WHERE org_id = $1 AND order_seq / 1000 = 201", uuid.UUID(org))
+				err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+					if plan == "" {
+						if err := tx.tx.QueryRow(ctx, "EXPLAIN (FORMAT JSON) "+rec.sql, rec.args...).Scan(&plan); err != nil {
+							return err
+						}
+					}
+					t0 := time.Now()
+					got, err := tx.ClaimDeliveryJobs(ctx, uuid.New(), 32, testOrder)
+					took = append(took, time.Since(t0))
+					if len(got) != 0 {
+						t.Errorf("claimed %d jobs, want none: each waits for its lane's retry", len(got))
+					}
+					return err
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Logf("claims of nothing over 500 waiting jobs: %v", took)
+			slices.Sort(took)
+			if took[2] > 500*time.Millisecond {
+				t.Errorf("median claim %v, want at most 500 ms", took[2])
+			}
+			var doc []struct {
+				Plan planNode `json:"Plan"`
+			}
+			if err := json.Unmarshal([]byte(plan), &doc); err != nil || len(doc) != 1 {
+				t.Fatalf("plan %s: %v", plan, err)
+			}
+			byLane := false
+			doc[0].Plan.walk(func(n planNode) { byLane = byLane || n.Index == "delivery_jobs_order" })
+			if !byLane {
+				t.Errorf("the claim does not read delivery_jobs_order: %s", plan)
 			}
 		})
 	}

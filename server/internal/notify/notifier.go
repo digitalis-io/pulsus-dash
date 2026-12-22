@@ -140,6 +140,12 @@ func OrderKey(cp uuid.UUID, uid, thread string) []byte {
 	return h.Sum(nil)
 }
 
+// JobOrderKey is the order lane of a dispatcher's job (#772).
+func JobOrderKey(kind string, cp uuid.UUID, uid, groupKey, thread string) []byte { return nil }
+
+// latestKinds are the registered kinds that are Ordered (#772).
+func latestKinds() []string { return nil }
+
 // IncidentKeyed is implemented by a notifier whose receiver deduplicates by a key the sender
 // chooses (#754: PagerDuty's dedup_key). The worker sets RenderedNotification.IncidentKey to the
 // lowercase hex HMAC-SHA256, under the organisation's group key, of IncidentKeyPrefix, the group

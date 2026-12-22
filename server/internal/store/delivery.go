@@ -264,10 +264,18 @@ func (t *OrgTx) EnqueueDeliveryJobs(ctx context.Context, jobs []NewDeliveryJob) 
 	return n, nil
 }
 
+// ClaimOrder is how a claim keeps the order of a lane (#772): LatestKinds never wait at the claim
+// (#754); another kind's job waits for the earlier unfinished jobs of its lane, except those not due
+// within PassAfter.
+type ClaimOrder struct {
+	LatestKinds []string
+	PassAfter   time.Duration
+}
+
 // ClaimDeliveryJobs claims at most n due jobs for worker (FOR UPDATE SKIP LOCKED; claim_token + 1;
 // a claim of 3·timeout + 10 s), then runs MarkLostUnknown for each job whose previous claim
 // expired and records whether that claim had written a send mark (Marked).
-func (t *OrgTx) ClaimDeliveryJobs(ctx context.Context, worker uuid.UUID, n int) ([]ClaimedJob, error) {
+func (t *OrgTx) ClaimDeliveryJobs(ctx context.Context, worker uuid.UUID, n int, _ ClaimOrder) ([]ClaimedJob, error) {
 	// The local anchor is taken after the connection and BEGIN, just before the claim statement is
 	// sent; db_now is clock_timestamp() while the statement runs, so db_now ≥ local in real time
 	// and every delay after local only shortens local + (expires_at − db_now) (#645 §4.3).

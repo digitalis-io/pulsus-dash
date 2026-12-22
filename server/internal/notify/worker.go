@@ -286,7 +286,7 @@ func (w *Worker) pass(ctx, runCtx context.Context) bool {
 		cctx, cancel := context.WithTimeout(ctx, claimLimit)
 		err := w.o.DB.Tx(cctx, org, func(ctx context.Context, tx *store.OrgTx) error {
 			var err error
-			jobs, err = tx.ClaimDeliveryJobs(ctx, w.id, min(free, maxClaim))
+			jobs, err = tx.ClaimDeliveryJobs(ctx, w.id, min(free, maxClaim), store.ClaimOrder{})
 			return err
 		})
 		cancel()
