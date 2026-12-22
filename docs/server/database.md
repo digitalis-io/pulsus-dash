@@ -712,7 +712,13 @@ is dropping the trigger, its function and the two tables.
 concurrently and built again), and `alert_transitions_rule (org_id, rule_id, at, id)`, created `ON
 ONLY` `alert_transitions` and `alert_transitions_r13`, built concurrently on each leaf without an
 attached index (`<leaf>_rule_idx`, an unattached one replaced) and attached. `migrate` fails unless
-both end valid; a leaf created later inherits the index (`TestFollowUpIndexes`).
+both end valid; a leaf created later inherits the index (`TestFollowUpIndexes`). The same step builds
+`alert_transitions_open (org_id, at, id) WHERE kind = 'state' AND to_state IN
+('firing','nodata','error')` (#792: the starts of the [alert events](alert-history-api.md#alert-events)),
+`ON ONLY` the parent and every class parent there is, then concurrently on each leaf
+(`<leaf>_open_idx`); a leaf or a retention class created later inherits it
+(`TestTransitionsOpenIndex`). It takes about 71 MB beside 1.8 GB of rows. No migration belongs to it:
+until it is built, the event list is correct and slow.
 
 ## Schema (migration 19)
 

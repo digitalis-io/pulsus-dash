@@ -167,6 +167,15 @@ export const PREFETCH_MAX_AGE_MS = 120_000;
 export const CONTEXT_QUIET_MS = 1_000;
 /** The ladder arms itself after the gate has stayed open this long (#562). */
 export const LADDER_IDLE_MS = 5_000;
+/**
+ * The least waits before a refused run of what is on screen (`busy`: the tenant's queries are at
+ * their limit) is asked for again; the server's `Retry-After` counts when it is longer, up to
+ * `BUSY_MAX_MS`, and up to a fifth is added so that panels don't come back together. The run keeps
+ * its slot while it waits, so a busy server gets fewer requests at a time; after the last one the
+ * refusal is the load's error. A coarse pass isn't sent again: the fine one is.
+ */
+export const BUSY_WAITS_MS: readonly number[] = [500, 1_000, 2_000];
+export const BUSY_MAX_MS = 5_000;
 /** A visible run is fetched at most this many times per load (responses discarded by scope). */
 const LOAD_ATTEMPTS = 4;
 
@@ -175,6 +184,8 @@ export interface StoreDeps {
   readonly scheduler?: Scheduler;
   /** Wall-clock ms (the lease); default `Date.now`. */
   readonly now?: () => number;
+  /** 0 ≤ r < 1, for the spread of the busy waits; default `Math.random`. */
+  readonly random?: () => number;
   /** False: the store holds nothing and every run is ineligible (a kill switch); default true. */
   readonly enabled?: boolean;
   /** The coarse pass's debounce timer; default `setTimeout`. */
@@ -330,6 +341,7 @@ const runPoints = (r: Run): number => (r.k1 - r.k0) * BUCKET_STEPS;
 export function createRangeStore(d: StoreDeps): RangeStore {
   const scheduler = d.scheduler ?? createScheduler();
   const now = d.now ?? Date.now;
+  const random = d.random ?? Math.random;
   const timers = d.timers ?? {
     set: (f: () => void, ms: number): unknown => setTimeout(f, ms),
     clear: (h: unknown): void => {
@@ -726,6 +738,56 @@ export function createRangeStore(d: StoreDeps): RangeStore {
   // `advance` and `submit` call each other through stored responses.
   let advance: (v: RangeView) => void = () => undefined;
 
+  /**
+   * A run at a view's own step that a retained view shows, whatever it was first sent for: a wide
+   * panel's coarse pass can be a narrower panel's own run (and never its own view's step).
+   */
+  const onScreen = (j: JobState): boolean => {
+    for (const v of owners.values()) {
+      if (v.idKey === j.ident.idKey && j.run.k0 < v.visible.k1 && j.run.k1 > v.visible.k0) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  /** `send`, again after each of `BUSY_WAITS_MS` while it is refused and `j` is on screen. */
+  const whenFree = async (
+    j: JobState,
+    signal: AbortSignal,
+    send: () => Promise<RangeResult>,
+  ): Promise<RangeResult> => {
+    for (const least of BUSY_WAITS_MS) {
+      let asked = 0;
+      try {
+        return await send();
+      } catch (e) {
+        if (signal.aborted || !isApiError(e, 'busy')) throw e;
+        // The refusal's headers are not the start of an answer (#562).
+        j.answering = false;
+        if (e.scope !== null) observeScope(j.ident.id.tenant, e.scope, now());
+        if (j.cancelled || !onScreen(j)) throw e;
+        asked = Number(e.detail.hint?.['retryAfter'] ?? 0) * 1_000;
+      }
+      const ms = Math.max(least, Math.min(BUSY_MAX_MS, Number.isFinite(asked) ? asked : 0));
+      await new Promise<void>((resolve, reject) => {
+        const onAbort = (): void => {
+          timers.clear(h);
+          reject(abortError());
+        };
+        const h = timers.set(
+          () => {
+            signal.removeEventListener('abort', onAbort);
+            resolve();
+          },
+          ms * (1 + 0.2 * random()),
+        );
+        signal.addEventListener('abort', onAbort, { once: true });
+      });
+    }
+    return send();
+  };
+
   const submit = (
     i: Ident,
     r: Run,
@@ -780,25 +842,27 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         try {
           // Bounded: a stalled job settles as a `timeout` error, so it never covers its
           // buckets for good.
-          res = await withTimeout(signal, (s) =>
-            d.api.queryRange(
-              id.tenant,
-              {
-                query: id.text,
-                fromMs: bucketStartMs(r.k0, id.stepMs),
-                toMs: bucketLastMs(r.k1 - 1, id.stepMs),
-                widthPx: Math.min(10_000, Math.max(1, Math.round(v.widthPx))),
-                vars: Object.fromEntries(JSON.parse(id.vars) as [string, string][]),
-                ...filtersMember(id),
-                rate: id.rate,
-                stepMs: id.stepMs,
-                ...(id.rangeMs === null ? {} : { rangeMs: id.rangeMs }),
-                priority,
-                onHeaders: () => {
-                  if (!signal.aborted) j.answering = true;
+          res = await whenFree(j, signal, () =>
+            withTimeout(signal, (s) =>
+              d.api.queryRange(
+                id.tenant,
+                {
+                  query: id.text,
+                  fromMs: bucketStartMs(r.k0, id.stepMs),
+                  toMs: bucketLastMs(r.k1 - 1, id.stepMs),
+                  widthPx: Math.min(10_000, Math.max(1, Math.round(v.widthPx))),
+                  vars: Object.fromEntries(JSON.parse(id.vars) as [string, string][]),
+                  ...filtersMember(id),
+                  rate: id.rate,
+                  stepMs: id.stepMs,
+                  ...(id.rangeMs === null ? {} : { rangeMs: id.rangeMs }),
+                  priority,
+                  onHeaders: () => {
+                    if (!signal.aborted) j.answering = true;
+                  },
                 },
-              },
-              s,
+                s,
+              ),
             ),
           );
         } catch (e) {
@@ -1048,7 +1112,15 @@ export function createRangeStore(d: StoreDeps): RangeStore {
     const vk = viewKey(v);
     const c = fills.get(vk);
     if (c?.sig === sig) return c.a;
-    const f = fillRange({ stepMs: v.id.stepMs, k0: v.visible.k0, k1: v.visible.k1, own, others });
+    const f = fillRange({
+      stepMs: v.id.stepMs,
+      k0: v.visible.k0,
+      k1: v.visible.k1,
+      own,
+      others,
+      fromMs: v.grid.startMs,
+      toMs: v.grid.endMs,
+    });
     if (own.size === 0 && f.sources.every((s) => s === null)) return null;
     const ts = f.result.series[0]?.timestamps ?? new Float64Array(0);
     let lo = 0;
@@ -1166,7 +1238,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
     // Past the lease, the visible run is fetched before any cached paint (§4.5).
     let forced = !leaseValid(tenant);
     let coarseDone = false;
-    // The coarse pass is interactive (Part B §4.1): its error is the panel's, as the fine one's.
+    // The coarse pass is interactive (Part B §4.1): its error before the fine pass is the panel's.
     const coarseJobs: JobState[] = [];
     for (let attempt = 0; attempt < LOAD_ATTEMPTS; attempt++) {
       if (signal?.aborted === true) throw abortError();
@@ -1219,9 +1291,10 @@ export function createRangeStore(d: StoreDeps): RangeStore {
             }
           }
           // A failed coarse pass fails the load at once (its error is the panel's), as today's
-          // single request does; the pending fine pass goes with it.
+          // single request does; the pending fine pass goes with it. A refused one doesn't: the
+          // fine pass is sent, and sent again while it is refused.
           const failed = Promise.all(coarseJobs.map((j) => j.done)).then((os) => {
-            const e = os.find((o) => o.kind === 'error');
+            const e = os.find((o) => o.kind === 'error' && !isApiError(o.error, 'busy'));
             if (e?.kind === 'error') throw e.error;
             return new Promise<void>(() => undefined);
           });
@@ -1236,9 +1309,10 @@ export function createRangeStore(d: StoreDeps): RangeStore {
       }
       for (const r of runsOf(need)) waiting.push(submit(i, r, v, cls, 'visible'));
       const outcomes = await waitAll(waiting, signal);
-      for (const o of [...outcomes, ...coarseJobs.map((j) => j.outcome)]) {
-        if (o?.kind === 'error') throw o.error;
-        if (o?.kind === 'bypass' && outcomes.includes(o)) throw new StoreBypass();
+      // The coarse pass was only a placeholder: with the fine answers here its error says nothing.
+      for (const o of outcomes) {
+        if (o.kind === 'error') throw o.error;
+        if (o.kind === 'bypass') throw new StoreBypass();
       }
       if (outcomes.some((o) => o.kind === 'aborted')) {
         const mine = owners.get(owner);

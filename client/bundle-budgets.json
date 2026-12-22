@@ -22,6 +22,7 @@
       "src/pages/board/PanelEditor.tsx",
       "src/pages/board/WidgetEditor.tsx",
       "src/pages/board/PanelAlertDialogs.tsx",
+      "src/pages/alerts/history/HistoryPage.tsx",
       "src/pages/alerts/contacts/ContactPointsPage.tsx",
       "src/pages/alerts/contacts/ContactPointEditorPage.tsx",
       "src/pages/alerts/routing/RoutingPage.tsx"

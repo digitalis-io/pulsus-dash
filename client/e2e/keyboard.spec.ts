@@ -204,6 +204,7 @@ async function shellLoops(s: Script): Promise<void> {
       'link "Boards"',
       'link "Metrics"',
       'link "Logs"',
+      'link "History"',
       'link "Rules"',
       'link "Routing"',
       'link "Contact points"',
@@ -249,6 +250,7 @@ async function shellLoops(s: Script): Promise<void> {
     for (const [name, path] of [
       ['Metrics', '/t/demo/explore/metrics'],
       ['Logs', '/t/demo/explore/logs'],
+      ['History', '/t/demo/alerts/history'],
       ['Rules', '/t/demo/alerts/rules'],
       ['Routing', '/t/demo/alerts/routing'],
       ['Contact points', '/t/demo/alerts/contact-points'],
@@ -776,6 +778,26 @@ async function shellLoops(s: Script): Promise<void> {
     await s.on('button "Delete route"');
     await expect(route(1, 'team is one')).toBeFocused();
     await s.drain('routing', () => s.goto('/t/demo/alerts/routing'));
+  });
+
+  // #792: the list is one stop; the arrows move in it, Enter opens; then every control.
+  await test.step('L20e Alerts: history', async () => {
+    const url = '/t/demo/alerts/history?from=now-6h&to=now&refresh=off';
+    const row = (n: number) => page.locator('[data-event]').nth(n);
+    await s.goto(url);
+    await expect(row(0)).toBeVisible();
+    await press('/');
+    await expect(page.getByRole('searchbox', { name: 'Search alerts' })).toBeFocused();
+    while (!(await row(0).evaluate((e) => e === document.activeElement))) await press('Tab');
+    await press('ArrowDown');
+    await expect(row(1)).toBeFocused();
+    await press('End');
+    await expect(row(9)).toBeFocused();
+    await press('Home');
+    await expect(row(0)).toBeFocused();
+    await press('Enter');
+    await expect.poll(() => s.path()).toBe('/t/demo/alerts/rules/error-rate');
+    await s.drain('alert history', () => s.goto(url));
   });
 
   await test.step('L22 Chart frames: the crosshair slider of every chart', async () => {

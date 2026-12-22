@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.13-rc · 2026-12-22 |
+| **Version** | 1.14-rc · 2026-12-22 |
 | **Requirement area** | `IA` |
 | **Source draft** | plans/02-information-architecture.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [04](04-surfaces.md), [06](06-ai-copilot.md), [07](07-alerting.md), [11](11-enterprise.md), [13](13-core-flow-storyboard.md), [15](15-estate-navigation.md), [T11](../technical/T11-postgres-schema.md) |
@@ -367,7 +367,8 @@ is a menu of the user's bindings that switches tenant and keeps the time Context
 static text. Below it, the sidebar lists the rooms and workbenches that exist at the milestone and
 that the user's role may open, in groups: Boards; Explore with Metrics and Logs (Traces and Profiles
 when they exist); Starred, the user's starred boards; Recent, the last five boards the user opened,
-newest first; and Alerts and Investigations when they exist. Starred and Recent are stored per user
+newest first; and Alerts, with History first, then Rules, Routing and Contact points, and
+Investigations when they exist. Starred and Recent are stored per user
 by the server, so they are the same after reload, in every browser and under every tenant. Recent
 follows navigation order within one app instance (stamps are monotonic per app); across browsers or
 app instances the order is best effort and subject to clock skew; ties on an equal timestamp are
@@ -414,6 +415,7 @@ Every view is deep-linkable and reproducible. The URL encodes Context + scene + 
 | `/t/{tenant}/incident/{incidentId}` | The Alert Lens (RCA card) for the incident |
 | `/t/{tenant}/alerts/{view}?…` | The Alerts room, `view` = `map` \| `topology` \| `city` \| `infra` \| `segments` \| `list` \| `timeline` |
 | `/t/{tenant}/alerts/rules?link=…&board=…&q=…`, `/t/{tenant}/alerts/rules/new`, `/t/{tenant}/alerts/rules/{ruleUid}` | The rule list with its link filter, a new standalone rule, and one rule ([07](07-alerting.md) ALR-099, ALR-102) |
+| `/t/{tenant}/alerts/history?state=…&severity=…&rule={ruleUid}&label={name=value}&q=…` | The alert history with its filters ([07](07-alerting.md) ALR-105); `label` repeats, `name!=value` excludes |
 | `/t/{tenant}/alerts/routing?rule={ruleUid}&route={routeId}` | The notification policy's routes, with a rule in Try it and a route focused ([07](07-alerting.md) ALR-071, ALR-072); a route's id holds no label |
 | `/t/{tenant}/alerts/contact-points?q=…`, `/t/{tenant}/alerts/contact-points/new`, `/t/{tenant}/alerts/contact-points/{uid}` | The contact point list with its search, a new contact point, and one contact point ([07](07-alerting.md) ALR-060); no setting or secret is ever in the URL |
 | `/t/{tenant}/board/{boardUid}?…&alert={ruleUid}` | A board with the linked rule's editor drawer open on its panel ([07](07-alerting.md) ALR-095) |
@@ -607,3 +609,4 @@ tenant table, with the acceptance unchanged.
 | 1.11-rc | 2026-12-01 | Refresh churn: IA-020 note (an auto-refresh tick never cancels a panel's request in flight: that panel refreshes at the next tick; a 60 s client timeout bounds a stall; Refresh now fetches everything) |
 | 1.12-rc | 2026-12-22 | #763: §4 adds the contact point list, new-contact-point and contact point URLs |
 | 1.13-rc | 2026-12-22 | #764: §4 adds the Routing URL |
+| 1.14-rc | 2026-12-22 | #792: §4 adds the alert history URL; IA-021 names the entries under Alerts, History first (owner) |
