@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/contacts"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -50,24 +49,18 @@ func TestContactCreateTwice(t *testing.T) {
 				})
 				t.Run(role.name+", the first still running", func(t *testing.T) {
 					e := newEnv(t, c, envOpts{})
-					ctx := itestCtx(t)
-					conn, err := pgx.Connect(ctx, e.tdb.SuperURL)
-					if err != nil {
-						t.Fatal(err)
-					}
-					defer func() { _ = conn.Close(ctx) }()
 					// Both creates have started before either is stored: they wait for the flag lock,
 					// or, for the default role, which takes none, for the audit table.
-					hold, err := conn.Begin(ctx)
-					if err != nil {
-						t.Fatal(err)
+					hold := storetest.OpenSession(t, e.tdb.SuperURL)
+					run := func(sql string, args ...any) {
+						t.Helper()
+						if _, err := hold.Rows(sql, args...); err != nil {
+							t.Fatalf("%s: %v", sql, err)
+						}
 					}
-					if _, err := hold.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('pulsus.cpflags:' || $1::uuid::text, 0))", uuid.UUID(e.org)); err != nil {
-						t.Fatal(err)
-					}
-					if _, err := hold.Exec(ctx, "LOCK TABLE audit_events IN EXCLUSIVE MODE"); err != nil {
-						t.Fatal(err)
-					}
+					run("BEGIN")
+					run("SELECT pg_advisory_xact_lock(hashtextextended('pulsus.cpflags:' || $1::uuid::text, 0))::text", uuid.UUID(e.org))
+					run("LOCK TABLE audit_events IN EXCLUSIVE MODE")
 					answers := make(chan resp, 2)
 					for range 2 {
 						go func() { answers <- e.do(t, http.MethodPost, cpRoute, fallbackBody("mine", role.extra)) }()
@@ -75,9 +68,7 @@ func TestContactCreateTwice(t *testing.T) {
 					waitFor(t, 20*time.Second, "both creates wait", func() bool {
 						return e.count(t, "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") == 2
 					})
-					if err := hold.Rollback(ctx); err != nil {
-						t.Fatal(err)
-					}
+					run("ROLLBACK")
 					a, b := <-answers, <-answers
 					if a.status != http.StatusCreated {
 						a, b = b, a
