@@ -72,13 +72,14 @@ async function headers(table: Locator): Promise<string[]> {
 /** The panel's chart summary label (the canvas's accessible name). */
 const chartLabel = (p: Locator): Locator => p.locator('[data-chart-frame] canvas[role="img"]');
 
-/** CSS px bands of a stat canvas: the sparkline's (ADR-0022) and the value's above it. */
+/** Parts of a stat canvas: the tile's left edge, where only the sparkline runs, and the value's. */
 type Band = 'spark' | 'value';
 
 /**
- * Ink in a band of the panel's visible canvas: pixels whose largest RGB channel difference from
- * the pixel at (2, 2) is over 48. `spark`: CSS x ∈ [0, w], y ∈ [72, h]; `value`: x ∈ [12, w − 12],
- * y ∈ [8, 64] (#282 Part 2a).
+ * Ink in a band of the panel's visible canvas: pixels that differ from the one 4 CSS px above by
+ * over 40 in some RGB channel, so a line or a glyph counts and the tile's smooth wash does not.
+ * `spark`: the left 15 % of the width, under the 72 px head (the value is centred, so it never
+ * reaches there); `value`: the middle half, in the upper 70 % of the tile.
  */
 async function bandInk(page: Page, title: string, band: Band): Promise<number> {
   const canvas = panel(page, title).locator('[data-chart-frame] canvas').first();
@@ -86,25 +87,20 @@ async function bandInk(page: Page, title: string, band: Band): Promise<number> {
     const ctx = c.getContext('2d');
     if (ctx === null) return -1;
     const dpr = c.width / c.clientWidth;
-    const w = c.clientWidth;
-    const h = c.clientHeight;
-    const bg = ctx.getImageData(2 * dpr, 2 * dpr, 1, 1).data;
-    // #282 Part 2a §4.4: the sparkline spans the tile under the 72 px head; the value sits top
-    // left in the head (its 40 px line from y 8).
-    const x0 = Math.round((b === 'spark' ? 0 : 12) * dpr);
+    const [w, h] = [c.clientWidth, c.clientHeight];
+    const x0 = Math.round((b === 'spark' ? 0 : 0.25 * w) * dpr);
     const y0 = Math.round((b === 'spark' ? 72 : 8) * dpr);
-    const bw = Math.round((b === 'spark' ? w : w - 24) * dpr);
-    const bh = Math.round((b === 'spark' ? h - 72 : 56) * dpr);
+    const bw = Math.round((b === 'spark' ? 0.15 : 0.5) * w * dpr);
+    const bh = Math.round((b === 'spark' ? h - 72 : 0.7 * h - 8) * dpr);
     if (bw <= 0 || bh <= 0) return 0;
     const d = ctx.getImageData(x0, y0, bw, bh).data;
+    const up = Math.round(4 * dpr) * bw * 4;
     let n = 0;
-    for (let i = 0; i < d.length; i += 4) {
+    for (let i = up; i < d.length; i += 4) {
       const diff = Math.max(
-        Math.abs((d[i] ?? 0) - (bg[0] ?? 0)),
-        Math.abs((d[i + 1] ?? 0) - (bg[1] ?? 0)),
-        Math.abs((d[i + 2] ?? 0) - (bg[2] ?? 0)),
+        ...[0, 1, 2].map((k) => Math.abs((d[i + k] ?? 0) - (d[i + k - up] ?? 0))),
       );
-      if (diff > 48) n += 1;
+      if (diff > 40) n += 1;
     }
     return n;
   }, band);
