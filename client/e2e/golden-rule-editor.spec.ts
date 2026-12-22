@@ -71,10 +71,33 @@ test.describe('golden:rule-editor (fake)', () => {
     const created = await request.post(`${RULES_API}?paused=true`, { data: { spec: SPEC } });
     expect(created.status()).toBe(201);
     uid = ((await created.json()) as { uid: string }).uid;
-    // The Notifications card names the default contact point: a fixed list, whatever other specs
-    // have made (#763).
-    await page.route('**/api/dash/v1/alerting/contact-points', (r) =>
-      r.fulfill({ json: { items: [], truncated: false } }),
+    // The Notifications card says where the rule goes (#764): a fixed answer, whatever other specs
+    // have made.
+    await page.route('**/api/dash/v1/alerting/routing/destinations', (r) =>
+      r.fulfill({
+        json: {
+          ...{ version: 1, routedVersion: 1, draft: false, scope: 'all', routes: [], labels: [] },
+          ...{ moved: 0, mayMove: 0, nobody: 0 },
+          rules: [
+            {
+              uid,
+              title: SPEC.title,
+              labels: SPEC.labels,
+              depends: [],
+              now: [
+                {
+                  at: [0],
+                  routeId: 'r1',
+                  routeName: '',
+                  ownerOfOrigin: false,
+                  certain: true,
+                  contactPoint: { uid: 'oncall', name: 'payments-oncall' },
+                },
+              ],
+            },
+          ],
+        },
+      }),
     );
     // The backtest's window ends when the editor opens: the same instant on every run.
     await page.clock.setFixedTime(new Date(TO));

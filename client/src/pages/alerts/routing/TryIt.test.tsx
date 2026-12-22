@@ -1,0 +1,242 @@
+/** Try it (#764 §4.6, ALR-072): an alert's way through the routes. */
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AlertRuleSpec } from '../../../alerts/spec';
+import type { RoutingSimulation } from '../../../api/types';
+import { installResizeObserver } from '../../../test/fakeResizeObserver';
+import { openRouting, ROUTING, to, TREE, type RoutingKit } from '../../../test/routingKit';
+
+beforeEach(() => {
+  installResizeObserver();
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const pane = () => screen.findByRole('region', { name: 'Try it' });
+const step = (
+  at: number[],
+  over: Partial<RoutingSimulation['trace'][number]> = {},
+): RoutingSimulation['trace'][number] => ({
+  routeId: at.join(),
+  at,
+  depth: at.length,
+  evaluated: true,
+  matched: false,
+  continue: false,
+  ...over,
+});
+const match = (
+  at: number[],
+  ref: string,
+  over: Partial<RoutingSimulation['matches'][number]> = {},
+): RoutingSimulation['matches'][number] => ({
+  routeId: at.join(),
+  at,
+  routePath: [],
+  name: '',
+  receiver: { ref, uid: ref, name: ref, missing: false },
+  groupBy: ['@incident'],
+  groupLabels: {},
+  groupKey: null,
+  timings: { groupWaitMs: 10_000, groupIntervalMs: 300_000, repeatIntervalMs: 14_400_000 },
+  ownerOfOrigin: false,
+  ...over,
+});
+
+/** team=payments severity=SEV2 over TREE. */
+const PAYMENTS: Partial<RoutingSimulation> = {
+  matches: [match([0], 'payments')],
+  trace: [
+    step([], { matched: true }),
+    step([0], { matched: true }),
+    step([0, 0], { failed: { matcher: 'severity="SEV1"', value: 'SEV2' } }),
+    step([1], { evaluated: false }),
+    step([2], { evaluated: false }),
+  ],
+};
+
+async function label(s: RoutingKit, n: number, name: string, value: string): Promise<void> {
+  const p = within(await pane());
+  await s.user.type(p.getByLabelText(`Label ${String(n)}`), name);
+  await s.user.type(p.getByLabelText(`Value ${String(n)}`), value);
+}
+
+describe('try it (#764 §4.6)', () => {
+  it('asks nothing without a label', async () => {
+    const s = await openRouting();
+    const ask = vi.spyOn(s.api, 'simulateRouting');
+    expect((await pane()).textContent).toContain('Choose a rule, or type a label.');
+    await s.user.type(within(await pane()).getByLabelText('Label 1'), 'team');
+    await new Promise((r) => setTimeout(r, 400));
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it('shows each step, where it goes, and lights the way', async () => {
+    const s = await openRouting();
+    s.routing.trace = () => PAYMENTS;
+    const ask = vi.spyOn(s.api, 'simulateRouting');
+    await label(s, 1, 'team', 'payments');
+    const p = await pane();
+    await waitFor(() => {
+      expect(p.textContent).toContain('Goes to→payments-oncall');
+    });
+    expect(ask.mock.calls.at(-1)?.[0]).toEqual({
+      labels: { team: 'payments', alertstate: 'firing' },
+      version: 'head',
+    });
+    expect(p.textContent).toContain('One message per incident · first after 10 s');
+    const steps = within(p)
+      .getAllByRole('listitem')
+      .map((x) => x.textContent);
+    expect(steps).toEqual([
+      '1 team is paymentsmatched',
+      '1.1 severity is SEV1needs severity is SEV1, has SEV2',
+      '2 Searchnot tried: 1 took it',
+      '3 team is infranot tried: 1 took it',
+    ]);
+    await waitFor(() => {
+      const rows = [...document.querySelectorAll('ol [data-route]')];
+      const lit = rows.map((x) => x.getAttribute('data-lit'));
+      expect(lit).toEqual(['true', 'false', 'false', 'false']);
+    });
+  });
+
+  it('says when nobody is reached, and what mutes it', async () => {
+    const s = await openRouting();
+    s.routing.trace = () => ({
+      matches: [match([0, 0], 'pager'), match([], '@default')],
+      inhibition: {
+        scope: 'readable',
+        inhibitedBy: { id: 'i', name: 'quiet nights', source: {} },
+        rules: [],
+      },
+    });
+    await label(s, 1, 'team', 'payments');
+    const p = await pane();
+    await waitFor(() => {
+      expect(p.textContent).toContain('Reaches nobody: Pager has no enabled integration');
+    });
+    expect(p.textContent).toContain('Ops webhook');
+    expect(p.textContent).toContain('Muted now by quiet nights');
+    expect(p.textContent).toContain('Checked only against alerts you can read.');
+  });
+
+  /** A rule whose query sets `region` and whose state decides too. */
+  async function withRule(url?: string) {
+    let uid = '';
+    const s = await openRouting(TREE, url ?? ROUTING, (r, api) => {
+      vi.spyOn(api, 'getAlertRule').mockImplementation((id) => {
+        uid = id;
+        const spec = { title: 'Checkout errors', severity: 'SEV2', labels: { team: 'payments' } };
+        return Promise.resolve({ uid: id, spec: spec as unknown as AlertRuleSpec } as Awaited<
+          ReturnType<typeof api.getAlertRule>
+        >);
+      });
+      r.answer = (req) =>
+        req.rule === undefined
+          ? {}
+          : {
+              rules: [
+                {
+                  uid: 'r1',
+                  title: 'Checkout errors',
+                  labels: { alertname: 'Checkout errors', alertstate: 'firing', team: 'payments' },
+                  depends: ['pulsus_state', 'region'],
+                  now: [to('payments')],
+                },
+              ],
+            };
+      r.trace = () => PAYMENTS;
+    });
+    return { ...s, asked: () => uid };
+  }
+
+  it('fills in a rule from a link, with an empty label for what its query sets', async () => {
+    const s = await withRule(`${ROUTING}?rule=r1`);
+    const ask = vi.spyOn(s.api, 'simulateRouting');
+    const p = within(await pane());
+    await waitFor(() => {
+      expect(p.getByLabelText<HTMLInputElement>('Label 4').value).toBe('region');
+    });
+    expect(s.asked()).toBe('r1');
+    expect(p.getByLabelText<HTMLInputElement>('Rule').value).toBe('Checkout errors');
+    expect(p.getByLabelText<HTMLInputElement>('Value 4').placeholder).toBe('set by the query');
+    expect(p.getByLabelText<HTMLInputElement>('Label 3').value).toBe('pulsus_state');
+    expect(p.getByLabelText<HTMLInputElement>('Value 3').value).toBe('firing');
+    await waitFor(() => {
+      expect(ask).toHaveBeenCalled();
+    });
+    // An empty label is not sent: it is missing, as on an alert without it.
+    expect(ask.mock.calls[0]?.[0].labels).toEqual({
+      alertname: 'Checkout errors',
+      team: 'payments',
+      pulsus_state: 'firing',
+      alertstate: 'firing',
+    });
+  });
+
+  it('chooses a rule from the list', async () => {
+    const s = await withRule();
+    const p = within(await pane());
+    vi.spyOn(s.api, 'listAlertRules').mockResolvedValue({
+      items: [{ uid: 'r9', title: 'Checkout errors' }],
+      nextCursor: null,
+      facets: { linked: 0, standalone: 1 },
+    } as unknown as Awaited<ReturnType<typeof s.api.listAlertRules>>);
+    await s.user.type(p.getByLabelText('Rule'), 'check');
+    await s.user.click(await screen.findByRole('option', { name: 'Checkout errors' }));
+    await waitFor(() => {
+      expect(p.getByLabelText<HTMLInputElement>('Label 2').value).toBe('team');
+    });
+    expect(s.asked()).toBe('r9');
+  });
+
+  it('answers with the pending change, and for a version not in use yet says so', async () => {
+    const s = await openRouting(TREE, ROUTING, (r) => {
+      r.lag = 7;
+      r.trace = () => PAYMENTS;
+    });
+    await label(s, 1, 'team', 'payments');
+    const p = await pane();
+    await waitFor(() => {
+      expect(p.textContent).toContain('Answers for v8, not in use yet.');
+    });
+    const ask = vi.spyOn(s.api, 'simulateRouting');
+    await s.user.click(screen.getByRole('button', { name: 'Add route' }));
+    await waitFor(() => {
+      expect(p.textContent).toContain('Answers with your change.');
+    });
+    expect(ask.mock.calls.at(-1)?.[0].version).toBeUndefined();
+    expect(ask.mock.calls.at(-1)?.[0].policy?.routes).toHaveLength(4);
+  });
+
+  it('sends 64 labels at most', async () => {
+    const labels = Object.fromEntries(Array.from({ length: 70 }, (_, i) => [`l${String(i)}`, 'x']));
+    const s = await withRule();
+    s.routing.answer = () => ({
+      rules: [{ uid: 'r1', title: 'Many', labels, depends: [], now: [to('ops')] }],
+    });
+    const ask = vi.spyOn(s.api, 'simulateRouting');
+    vi.spyOn(s.api, 'listAlertRules').mockResolvedValue({
+      items: [{ uid: 'r1', title: 'Many' }],
+    } as unknown as Awaited<ReturnType<typeof s.api.listAlertRules>>);
+    await s.user.type(within(await pane()).getByLabelText('Rule'), 'man');
+    await s.user.click(await screen.findByRole('option', { name: 'Many' }));
+    await waitFor(() => {
+      expect(ask).toHaveBeenCalled();
+    });
+    expect(Object.keys(ask.mock.calls[0]?.[0].labels ?? {})).toHaveLength(64);
+  });
+
+  it('says so when it could not check, and asks again', async () => {
+    const s = await openRouting();
+    vi.spyOn(s.api, 'simulateRouting').mockRejectedValueOnce(new Error('down'));
+    await label(s, 1, 'team', 'a');
+    const p = within(await pane());
+    expect(await p.findByText('Could not check')).toBeTruthy();
+    await s.user.click(p.getByRole('button', { name: 'Retry' }));
+    expect(await p.findByText('Goes to')).toBeTruthy();
+  });
+});

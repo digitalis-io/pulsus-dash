@@ -4,7 +4,12 @@ import { describe, expect, it } from 'vitest';
 import { point } from '../test/contactsKit';
 import type { paths } from './gen/schema';
 import { HttpApi } from './HttpApi';
-import { ContactConflictError, ContactUsedByError, type ContactPointBody } from './types';
+import {
+  ContactConflictError,
+  ContactUsedByError,
+  PolicyConflictError,
+  type ContactPointBody,
+} from './types';
 
 const BODY = {
   name: 'P',
@@ -107,5 +112,46 @@ describe('contact errors (#763 §3.2)', () => {
     expect(new URL(test.requests[0]?.url ?? '').pathname).toMatch(
       /contact-points\/p\/integrations\/s1\/test$/,
     );
+  });
+});
+
+describe('routing over HTTP (#764 §3)', () => {
+  const policy = {
+    policy: { routes: [] },
+    version: 9,
+    etag: '9',
+    routedVersion: 8,
+    builtIn: false,
+  };
+
+  it('saves as written, over the version shown', async () => {
+    const s = api(200, { policy, changed: true });
+    const tree = { routes: [{ matchers: [] }] };
+    expect((await s.api.savePolicy('8', tree)).policy.version).toBe(9);
+    const [req] = s.requests;
+    expect(req?.method).toBe('PUT');
+    expect(req?.url).toContain('/alerting/notification-policy?newRoutes=asWritten');
+    expect(req?.headers.get('If-Match')).toBe('"8"');
+    expect(await req?.json()).toEqual(tree);
+  });
+
+  it('a stale save has the policy as it is now', async () => {
+    const e = await rejection(
+      api(409, { ...err('conflict'), current: policy }).api.savePolicy('8', {}),
+    );
+    expect(e).toBeInstanceOf(PolicyConflictError);
+    expect(e['current']).toEqual(policy);
+  });
+
+  it('a refused draft has its fields', async () => {
+    const fields = [
+      { pointer: '/policy/routes/0/receiver', message_key: 'policy.receiver.unknown' },
+    ];
+    const s = api(400, err('invalid', { fields }));
+    const e = await rejection(s.api.routingDestinations({ policy: {} }));
+    expect(e).toMatchObject({
+      kind: 'invalid',
+      fields: [{ pointer: '/policy/routes/0/receiver', messageKey: 'policy.receiver.unknown' }],
+    });
   });
 });

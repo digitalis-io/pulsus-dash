@@ -561,7 +561,8 @@ function AlertWindow(
           )}
           <DetailsCard draft={draft} onChange={update} errorOf={errorOf} />
           <NotificationsCard
-            notify={draft.notify}
+            draft={draft}
+            uid={head?.uid}
             onNotify={(notify) => {
               update({ notify });
             }}

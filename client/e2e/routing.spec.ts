@@ -1,0 +1,280 @@
+/**
+ * `e2e:routing` (#764 §5.3; ALR-071, ALR-072, ALR-074): the Routing page against the http-mode BFF,
+ * with delivery on. A route made in the app says which rule moves, and that rule's next real alert
+ * goes where it leads; the rule editor says so; a concurrent save is never overwritten; nothing the
+ * user did not touch changes. This file alone writes the notification policy: each case uses its own
+ * random `team`, asserts nothing about the root and puts the policy back. Chromium only.
+ */
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { deleteRules, RULES_API, type WireRule } from './alertAuthoring.ts';
+import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
+import {
+  CP_API,
+  createPoint,
+  getPoint,
+  hookPath,
+  hookUrl,
+  POLICY_API,
+  posts,
+  randomId,
+  removePoint,
+} from './contactPointApi.ts';
+
+const ROOM = '/t/demo/alerts/routing';
+
+type Json = Record<string, unknown>;
+interface Policy {
+  policy: Json & { routes?: Json[] };
+  version: number;
+  routedVersion: number;
+  etag: string;
+}
+
+const readPolicy = async (request: APIRequestContext): Promise<Policy> =>
+  (await (await request.get(POLICY_API)).json()) as Policy;
+
+/** Changes the stored policy as another session would. */
+async function edit(
+  request: APIRequestContext,
+  change: (p: Policy['policy']) => Policy['policy'],
+): Promise<void> {
+  const { policy, etag } = await readPolicy(request);
+  const r = await request.put(`${POLICY_API}?newRoutes=asWritten`, {
+    headers: { 'If-Match': `"${etag}"` },
+    data: change(policy),
+  });
+  expect(r.status(), await r.text()).toBe(200);
+}
+
+const byTeam = (team: string, over: Json = {}): Json => ({
+  matchers: [{ name: 'team', op: '=', value: team }],
+  groupBy: ['pulsus_rule_uid'],
+  ...over,
+});
+const appended = (route: Json) => (p: Policy['policy']) => ({
+  ...p,
+  routes: [...(p.routes ?? []), route],
+});
+
+const hook = (id: string, status = 200): Json => ({
+  uid: 's1',
+  kind: 'slack',
+  settings: { url: { value: hookUrl(status, id) } },
+});
+const row = (page: Page, team: string) =>
+  page.locator('[data-route]').filter({ hasText: `team is ${team}` });
+const panel = (page: Page) => page.locator('[data-panel]');
+
+test.describe('e2e:routing (fake)', () => {
+  test.skip(PREVIEW, NEEDS_BFF);
+  test.use({ baseURL: HTTP_BFF, viewport: { width: 1440, height: 1000 } });
+  test.describe.configure({ mode: 'serial' });
+
+  let before: Policy['policy'];
+  let rules: string[] = [];
+  let points: string[] = [];
+  test.beforeEach(async ({ request }) => {
+    before = (await readPolicy(request)).policy;
+  });
+  test.afterEach(async ({ request }) => {
+    test.setTimeout(120_000);
+    await deleteRules(request, rules);
+    await edit(request, () => before);
+    // A point goes once no version since the routed one names it; an open group may keep it.
+    for (const uid of points) {
+      await expect
+        .poll(
+          async () => {
+            await removePoint(request, uid);
+            return (await request.get(`${CP_API}/${uid}`)).status();
+          },
+          { timeout: 60_000, intervals: [1000] },
+        )
+        .toBe(404)
+        .catch(() => undefined);
+    }
+    rules = [];
+    points = [];
+  });
+
+  const point = async (request: APIRequestContext, name: string, id: string): Promise<string> => {
+    const { uid } = await createPoint(request, { name, integrations: [hook(id)] });
+    points.push(uid);
+    return uid;
+  };
+  const rule = async (request: APIRequestContext, team: string): Promise<WireRule> => {
+    const r = await request.post(`${RULES_API}?paused=true`, {
+      data: {
+        spec: {
+          title: `Routed ${team}`,
+          ownerTeam: 'e2e',
+          kind: 'threshold',
+          queries: [{ ref: 'A', lang: 'promql', text: 'burn_requests_rate' }],
+          condition: { type: 'threshold', ref: 'A', op: 'above', value: 0 },
+          interval: '30s',
+          for: '0s',
+          severity: 'SEV3',
+          noData: 'alert',
+          labels: { team },
+        },
+      },
+    });
+    expect(r.status(), await r.text()).toBe(201);
+    const made = (await r.json()) as WireRule;
+    rules.push(made.uid);
+    return made;
+  };
+
+  test('a real alert follows a route made here, and the rule editor says so', async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(300_000);
+    const team = `t${randomId()}`;
+    const uid = await point(request, `Oncall ${team}`, team);
+    const made = await rule(request, team);
+
+    await page.goto(ROOM);
+    await page.getByRole('button', { name: 'Add route' }).click();
+    const form = panel(page);
+    await form.getByRole('combobox', { name: 'Label 1' }).fill('team');
+    await form.getByRole('combobox', { name: 'Value 1' }).fill(team);
+    await form.getByRole('textbox', { name: 'First message after' }).fill('1s');
+    await form.getByRole('button', { name: /Send to/ }).click();
+    await page.getByRole('option', { name: `Oncall ${team}`, exact: true }).click();
+    await form.getByRole('button', { name: /One message per/ }).click();
+    await page.getByRole('option', { name: 'rule', exact: true }).click();
+    // Before saving: the rule is listed, moving there.
+    const impact = form.locator('[data-impact]');
+    await expect(impact.getByText('1 rule will move')).toBeVisible({ timeout: 15_000 });
+    await expect(impact.getByText(`Routed ${team}`)).toBeVisible();
+    await expect(impact.getByText(`→ Oncall ${team}`)).toBeVisible();
+    await form.getByRole('button', { name: 'Save route' }).click();
+    await expect(page.getByText(/^Saved as v\d+$/)).toBeVisible();
+    await expect(row(page, team)).toContainText('1 rule');
+    await expect(page.locator('[data-in-use="true"]')).toHaveText('In use', { timeout: 60_000 });
+
+    const resumed = await request.post(`${RULES_API}/${made.uid}/resume`, {
+      headers: { 'If-Match': `"${made.etag}"` },
+    });
+    expect(resumed.status(), await resumed.text()).toBe(200);
+    await expect
+      .poll(async () => (await posts(request, hookPath(200, team))).filter((x) => !x.test).length, {
+        timeout: 150_000,
+        intervals: [2000],
+      })
+      .toBeGreaterThan(0);
+    await expect
+      .poll(
+        async () => {
+          const r = await request.get(`${RULES_API}/${made.uid}/notifications`);
+          const { items } = (await r.json()) as { items: { contactPoint: { uid: string } }[] };
+          return [...new Set(items.map((x) => x.contactPoint.uid))];
+        },
+        { timeout: 30_000 },
+      )
+      .toEqual([uid]);
+
+    // The rule editor names it, by the route, which its link shows with the rule in Try it.
+    await page.goto(`/t/demo/alerts/rules/${made.uid}`);
+    const card = page.locator('[data-rule-card]').filter({ hasText: 'Send notifications' });
+    await expect(card.getByText(`→ Oncall ${team}`)).toBeVisible({ timeout: 15_000 });
+    await card.getByRole('link', { name: /^by route \d+$/ }).click();
+    await expect(row(page, team).getByRole('button').first()).toBeFocused();
+    const tryIt = page.locator('[data-try]');
+    await expect(tryIt.getByRole('combobox', { name: 'Rule' })).toHaveValue(`Routed ${team}`);
+    await expect(tryIt.getByText(`Oncall ${team}`)).toBeVisible();
+    await expect(row(page, team)).toHaveAttribute('data-lit', 'true');
+
+    // Nothing left to send with: the editor and the route say so.
+    const p = await getPoint(request, uid);
+    const off = await request.put(`${CP_API}/${uid}`, {
+      headers: { 'If-Match': `"${p.etag}"` },
+      data: {
+        name: p.name,
+        isDefault: false,
+        integrations: p.integrations.map((i) => ({
+          uid: i.uid,
+          kind: i.kind,
+          disabled: true,
+          settings: { url: { keep: true } },
+        })),
+      },
+    });
+    expect(off.status(), await off.text()).toBe(200);
+    await page.goto(`/t/demo/alerts/rules/${made.uid}`);
+    await expect(
+      card.getByText(`These alerts reach nobody: Oncall ${team} has no enabled integration`),
+    ).toBeVisible({ timeout: 15_000 });
+    await page.goto(ROOM);
+    await expect(row(page, team).locator('[data-nobody="no_integration"]')).toBeVisible();
+  });
+
+  test('a concurrent change is reported, never overwritten', async ({ page, request }) => {
+    const [mine, theirs] = [`t${randomId()}`, `t${randomId()}`];
+    await page.goto(ROOM);
+    await page.getByRole('button', { name: 'Add route' }).click();
+    const form = panel(page);
+    await form.getByRole('combobox', { name: 'Label 1' }).fill('team');
+    await form.getByRole('combobox', { name: 'Value 1' }).fill(mine);
+    await expect(form.locator('[data-impact]')).toContainText('No existing rule changes.');
+    await edit(request, appended(byTeam(theirs)));
+    await form.getByRole('button', { name: 'Save route' }).click();
+    await expect(page.getByText(/Your change is now on top of it, not saved yet/)).toBeVisible();
+    const teams = async (): Promise<string[]> =>
+      ((await readPolicy(request)).policy.routes ?? []).flatMap((r) =>
+        (r['matchers'] as { value: string }[]).map((m) => m.value),
+      );
+    expect(await teams()).toContain(theirs);
+    expect(await teams()).not.toContain(mine);
+    await form.getByRole('button', { name: 'Save route' }).click();
+    await expect(page.getByText(/^Saved as v\d+$/)).toBeVisible();
+    expect(await teams()).toEqual(expect.arrayContaining([mine, theirs]));
+  });
+
+  test('nothing the user did not touch changes', async ({ page, request }) => {
+    const team = `t${randomId()}`;
+    await edit(request, (p) => ({
+      ...appended(
+        byTeam(team, {
+          name: `Old ${team}`,
+          groupBy: ['@incident'],
+          ownerOfOrigin: true,
+          continue: true,
+          repeatInterval: '1d',
+          routes: [byTeam('x', { groupBy: [], routes: [byTeam('y', { groupWait: '1m' })] })],
+        }),
+      )(p),
+      inhibitRules: [
+        {
+          name: `quiet ${team}`,
+          sourceMatchers: [{ name: 'severity', op: '=', value: 'SEV1' }],
+          targetMatchers: [{ name: 'severity', op: '=~', value: 'SEV[34]' }],
+          equal: ['team'],
+        },
+      ],
+    }));
+    const was = JSON.stringify((await readPolicy(request)).policy);
+    await page.goto(ROOM);
+    await expect(page.getByText(`quiet ${team}`)).toBeVisible();
+    const routes = page.locator('[data-route]').filter({ hasText: `Old ${team}` });
+    await routes.getByRole('button').first().click();
+    await panel(page).getByRole('textbox', { name: 'Name (optional)' }).fill(`New ${team}`);
+    await panel(page).getByRole('button', { name: 'Save route' }).click();
+    await expect(page.getByText(/^Saved as v\d+$/)).toBeVisible();
+    const now = JSON.stringify((await readPolicy(request)).policy);
+    expect(now).toBe(was.replace(`Old ${team}`, `New ${team}`));
+  });
+
+  test('a contact point a policy names cannot be deleted', async ({ page, request }) => {
+    const id = randomId();
+    const uid = await point(request, `Named ${id}`, id);
+    await edit(request, appended(byTeam(`t${id}`, { name: `e2e-${id}`, receiver: uid })));
+    await page.goto(`/t/demo/alerts/contact-points/${uid}`);
+    await page.getByRole('button', { name: 'Delete' }).click();
+    const dialog = page.getByRole('dialog', { name: `Delete Named ${id}?` });
+    await expect(dialog.getByText(`e2e-${id}`)).toBeVisible();
+    await expect(dialog.getByText(/Point these routes elsewhere first/)).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Delete contact point' })).toHaveCount(0);
+  });
+});

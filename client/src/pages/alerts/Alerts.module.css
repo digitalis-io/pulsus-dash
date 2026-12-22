@@ -641,6 +641,21 @@
   font-weight: var(--font-weight-medium);
 }
 
+.notifyLines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.notifyLines[aria-busy='true'] {
+  opacity: 0.7;
+}
+
+.notifyLink {
+  color: var(--accent);
+  font-weight: var(--font-weight-medium);
+}
+
 /* Boards */
 
 .noneWord {

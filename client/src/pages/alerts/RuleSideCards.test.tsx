@@ -10,13 +10,22 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { queryHash } from '../../alerts/links/hash';
 import type { AlertRuleSpec } from '../../alerts/spec';
 import { StubApi } from '../../api/StubApi';
-import { ApiError, type AlertRule, type BoardSpec, type ContactPointPage } from '../../api/types';
+import { emptyDraft, type RuleDraft } from '../../alerts/draft';
+import {
+  ApiError,
+  type AlertRule,
+  type BoardSpec,
+  type Destination,
+  type RoutingDestinations,
+  type RoutingDestinationsRequest,
+} from '../../api/types';
 import { ApiContext } from '../../app/providers';
 import { createClock } from '../../state/clock';
 import { TimeZoneContext } from '../../state/timeZone';
 import { ClockContext } from '../../state/useTimeContext';
 import { panel } from '../../test/boardTestKit';
 import { T } from '../../test/renderApp';
+import { to } from '../../test/routingKit';
 import { LinkDriftDialog } from '../board/LinkDriftDialog';
 import { BoardsCard, NotificationsCard, RuleYamlCard } from './RuleSideCards';
 
@@ -25,54 +34,142 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function show(answer: Promise<ContactPointPage>, notify = true) {
+/** The card of a rule, answering with `answer`, over the current route `/t/demo/alerts/rules/r1`. */
+function show(
+  answer: (req: RoutingDestinationsRequest) => Partial<RoutingDestinations> | Promise<never>,
+  over: Partial<RuleDraft> = {},
+  uid: string | null = 'r1',
+) {
   const api = new StubApi();
-  vi.spyOn(api, 'listContactPoints').mockReturnValue(answer);
+  const ask = vi.spyOn(api, 'routingDestinations').mockImplementation(async (req) => ({
+    version: 9,
+    routedVersion: 9,
+    draft: false,
+    scope: 'all',
+    routes: [],
+    labels: [],
+    moved: 0,
+    mayMove: 0,
+    nobody: 0,
+    rules: [],
+    ...(await answer(req)),
+  }));
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const draft = {
+    ...emptyDraft('demo', 'demo', ''),
+    title: 'Checkout errors',
+    severity: 'SEV1' as const,
+    ...over,
+  };
+  const card = (d: RuleDraft) => (
+    <NotificationsCard draft={d} uid={uid ?? undefined} onNotify={() => undefined} />
+  );
+  const router = createMemoryRouter(
+    [{ path: '/t/:tenant/alerts/rules/:uid', element: card(draft) }],
+    {
+      initialEntries: ['/t/demo/alerts/rules/r1'],
+    },
+  );
   render(
     <ApiContext.Provider value={api}>
       <QueryClientProvider client={qc}>
-        <NotificationsCard notify={notify} onNotify={() => undefined} />
+        <RouterProvider router={router} />
       </QueryClientProvider>
     </ApiContext.Provider>,
   );
+  return ask;
 }
 
-const cp = (name: string, isDefault: boolean) => ({
-  uid: name.toLowerCase().replace(/ /g, '-'),
-  name,
-  isDefault,
-  isFallback: false,
-  isHeartbeat: false,
-  version: 1,
-  updatedAt: '2026-12-02T10:00:00Z',
-  integrations: [],
-});
+const goes =
+  (now: Destination[], depends: string[] = []) =>
+  () => ({
+    rules: [{ uid: 'r1', title: 'Checkout errors', labels: {}, depends, now }],
+  });
+const lines = async (): Promise<string[]> => {
+  await waitFor(() => {
+    expect(document.querySelector('[data-tone="muted"]')?.textContent ?? '').not.toContain('…');
+  });
+  return [...document.querySelectorAll('[data-tone]')].map(
+    (x) => `${x.getAttribute('data-tone') ?? ''}: ${x.textContent}`,
+  );
+};
+const search = (link: HTMLElement) =>
+  new URL(link.getAttribute('href') ?? '', 'http://localhost').searchParams;
 
-describe('Notifications card (#528 §4.2, ALR-099)', () => {
-  it('names the default contact point', async () => {
-    show(
-      Promise.resolve({ items: [cp('Pager', false), cp('Ops webhook', true)], truncated: false }),
+describe('Notifications card: where a rule goes (#764 §4.6, ALR-071, acceptance 2)', () => {
+  it('names the contact point and the route that leads there', async () => {
+    const ask = show(
+      goes([to('payments', { at: [0], routeId: 'rt', routeName: 'team payments' })]),
+      {
+        labels: [{ name: 'team', value: 'payments', fixed: false }],
+      },
     );
-    expect(await screen.findByText('→ Ops webhook (default contact point)')).toBeTruthy();
+    expect(await lines()).toEqual(['ok: → payments-oncall by route team payments']);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(ask.mock.calls[0]?.[0]).toEqual({
+      rule: {
+        uid: 'r1',
+        title: 'Checkout errors',
+        severity: 'SEV1',
+        labels: { team: 'payments' },
+      },
+    });
+    const link = screen.getByRole('link', { name: 'by route team payments' });
+    expect(link.getAttribute('href')).toContain('/t/demo/alerts/routing?');
+    expect([search(link).get('route'), search(link).get('rule')]).toEqual(['rt', 'r1']);
   });
 
-  it('says when there is none, when it cannot tell and when it failed', async () => {
-    show(Promise.resolve({ items: [cp('Pager', false)], truncated: false }));
-    expect(
-      await screen.findByText('No default contact point: these alerts will not notify'),
-    ).toBeTruthy();
+  it('numbers a route without a name, and says when none takes it', async () => {
+    show(goes([to('search', { at: [1, 0] }), to('ops')]));
+    expect(await lines()).toEqual([
+      'ok: → search-chat by route 2.1',
+      'ok: → Ops webhook as everything else',
+    ]);
+  });
+
+  it('says what it depends on, then each place', async () => {
+    show(
+      goes([to('payments', { at: [0], certain: false }), to('ops', { certain: false })], ['team']),
+    );
+    expect(await lines()).toEqual([
+      'muted: Depends on team, which the query sets',
+      'ok: → payments-oncall by route 1',
+      'ok: → Ops webhook as everything else',
+    ]);
     cleanup();
-    show(Promise.resolve({ items: [cp('Pager', false)], truncated: true }));
-    expect(
-      await screen.findByText('The default contact point could not be determined'),
-    ).toBeTruthy();
+    show(goes([to('ops', { certain: false })], ['pulsus_rule_uid']), {}, null);
+    expect((await lines())[0]).toBe('muted: Depends on this rule’s uid, known once saved');
+    expect(search(screen.getByRole('link')).get('rule')).toBeNull();
+  });
+
+  it('warns when nobody is reached, or may not be', async () => {
+    show(goes([to(null, { nobody: 'no_default' })]));
+    expect(await lines()).toEqual([
+      'warn: These alerts reach nobody: there is no default contact point as everything else',
+    ]);
     cleanup();
-    show(Promise.reject(new ApiError('unavailable', 'down')));
-    expect(await screen.findByText('Contact points could not be read')).toBeTruthy();
+    show(goes([to('pager', { at: [0], nobody: 'no_integration', certain: false })], ['team']));
+    expect((await lines())[1]).toBe(
+      'warn: These alerts may reach nobody: Pager has no enabled integration Open Pager',
+    );
+    expect(screen.getByRole('link').getAttribute('href')).toContain('/alerts/contact-points/pager');
     cleanup();
-    show(Promise.resolve({ items: [cp('Ops webhook', true)], truncated: false }), false);
+    show(goes([to('pager', { nobody: 'no_integration', ownerOfOrigin: true })]));
+    expect((await lines())[0]).toContain('may reach nobody');
+  });
+
+  it('says when the routing is not in use yet', async () => {
+    show(() => ({ ...goes([to('ops')])(), routedVersion: 8 }));
+    expect((await lines()).at(-1)).toBe('muted: Routing v9 is taking effect');
+  });
+
+  it('asks nothing with notifications off, and says when it could not check', async () => {
+    const ask = show(goes([to('ops')]), { notify: false });
     expect(await screen.findByText('Notifications off')).toBeTruthy();
+    expect(ask).not.toHaveBeenCalled();
+    cleanup();
+    show(() => Promise.reject(new ApiError('unavailable', 'down')));
+    expect(await screen.findByText('Could not check where these alerts go')).toBeTruthy();
   });
 });
 

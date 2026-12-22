@@ -23,7 +23,8 @@
       "src/pages/board/WidgetEditor.tsx",
       "src/pages/board/PanelAlertDialogs.tsx",
       "src/pages/alerts/contacts/ContactPointsPage.tsx",
-      "src/pages/alerts/contacts/ContactPointEditorPage.tsx"
+      "src/pages/alerts/contacts/ContactPointEditorPage.tsx",
+      "src/pages/alerts/routing/RoutingPage.tsx"
     ],
     "fonts": ["inter-latin-wght-normal", "jetbrains-mono-latin-wght-normal"],
     "initialCss": true,

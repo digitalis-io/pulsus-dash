@@ -813,7 +813,8 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
             />
             <RowsCard draft={draft} onChange={update} errorOf={errorOf} />
             <NotificationsCard
-              notify={draft.notify}
+              draft={draft}
+              uid={head?.uid}
               onNotify={(notify) => {
                 update({ notify });
               }}
