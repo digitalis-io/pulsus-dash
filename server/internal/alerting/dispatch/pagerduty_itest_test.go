@@ -448,12 +448,29 @@ func TestPagerDutyMixedWithEmail(t *testing.T) {
 			e.resolveLegacy(t, d, w, r, t0.Add(5*time.Second))
 			waitEvents(t, pd, 4, "the new incident's resolve")
 			e.settle(t)
+			// The old lineage's resolve and the new lineage's trigger concern different incidents (two
+			// order lanes): either may arrive first. Per incident, the trigger comes before its resolve.
 			evs := pd.Events()
-			if got := actions(evs); got != "trigger,resolve,trigger,resolve" {
-				t.Fatalf("pagerduty events %s", got)
+			byKey := map[string][]string{}
+			var keys []string
+			for _, ev := range evs {
+				if _, ok := byKey[ev.Dedup]; !ok {
+					keys = append(keys, ev.Dedup)
+				}
+				byKey[ev.Dedup] = append(byKey[ev.Dedup], ev.Action)
 			}
-			if evs[0].Dedup != evs[1].Dedup || evs[2].Dedup != evs[3].Dedup || evs[0].Dedup == evs[2].Dedup {
-				t.Errorf("dedup keys: want the old incident resolved and a new one opened and resolved")
+			if len(evs) != 4 || len(keys) != 2 {
+				t.Fatalf("pagerduty events %s over %d keys, want 4 over 2", actions(evs), len(keys))
+			}
+			for _, k := range keys {
+				if got := strings.Join(byKey[k], ","); got != "trigger,resolve" {
+					t.Errorf("incident %s: %s, want trigger,resolve", k[:8], got)
+				}
+			}
+			for _, inc := range pd.Incidents() {
+				if !inc.Resolved {
+					t.Errorf("incident %+v open", inc)
+				}
 			}
 			if n := len(srv.Data()); n != 3 {
 				t.Errorf("%d mails, want 3 (first, first on the new lineage, resolved)", n)
