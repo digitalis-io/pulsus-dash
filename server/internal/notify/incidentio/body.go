@@ -50,7 +50,8 @@ var (
 //
 // Redaction (T16-019): title and description are the template engine's finished outputs; the common
 // labels, the severity and source_url pass the policy, a label under its own key; the fixed values
-// (status, the key, the counts, the incident's number) do not. Any policy error fails with
+// (status, the key, the counts, the incident's number) do not. A source_url that the policy changed is
+// left out. Any policy error fails with
 // redact.ErrPolicy.
 //
 // An event over MaxEvent cuts the description at a rune boundary with "…" (Cut); one that does not
@@ -80,8 +81,12 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 	if labels == nil {
 		labels = map[string]string{}
 	}
-	ev := wireEvent{Title: form.Truncate(rn.Title, maxTitle), Status: "firing", DeduplicationKey: rn.IncidentKey, SourceURL: keyed("", chartOf(rn.Alerts)),
+	ev := wireEvent{Title: form.Truncate(rn.Title, maxTitle), Status: "firing", DeduplicationKey: rn.IncidentKey,
 		Metadata: wireMetadata{Severity: form.WorstSeverity(dc.Test, rn.Alerts, keyed), Labels: labels}}
+	// A link that the policy changed opens nothing: it is left out.
+	if link := chartOf(rn.Alerts); keyed("", link) == link {
+		ev.SourceURL = link
+	}
 	if perr != nil {
 		return notify.RenderResult{}, perr
 	}

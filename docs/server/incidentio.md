@@ -60,7 +60,7 @@ Each job renders one event into the stored body. The token is not in it.
 | `status` | `resolved` for a resolved notification, else `firing` |
 | `deduplication_key` | one per integration and lineage: PagerDuty's [dedup key](pagerduty.md#dedup-key) with the prefix `incidentio` |
 | `description` | the notification text: up to ten alerts, each with its summary, start and chart link. Omitted when empty |
-| `source_url` | the [Alert Lens link](alert-links.md) of the first alert that has a rule: the rule at the alert's time range. Omitted when no alert has one |
+| `source_url` | the [Alert Lens link](alert-links.md) of the first alert that has a rule: the rule at the alert's time range. Omitted when no alert has one, or when the redaction policy changed the link: it would open nothing |
 | `metadata.severity` | `critical`, `error`, `warning` or `info`, by the rules of PagerDuty's [`auto`](pagerduty.md#severity); a test send is `info` |
 | `metadata.firing`, `metadata.resolved` | the counts of the alerts in the notification |
 | `metadata.incident` | `INC-n`, on an incident group's notification only |
@@ -155,4 +155,6 @@ open until somebody resolves it in incident.io. Repeated tests of one integratio
   - its size limits;
   - whether its Markdown honours a backslash escape. If not, a `\` shows before a character such as `[` or `*` that a
     label or a summary holds;
+  - whether its Markdown keeps single line breaks. The default text puts each alert, its start and its link on lines of
+    their own; if single breaks become spaces, they run together into one paragraph;
   - whether there are API hosts other than `api.incident.io`.

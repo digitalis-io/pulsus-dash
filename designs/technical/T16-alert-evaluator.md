@@ -1756,7 +1756,7 @@ type DeliveryError struct {
       a changed URL cannot take the token elsewhere. A kept token with another `url` is
       `contact.secret.rebind_required` at `/token`; the stored URL is compared, no binding is recorded.
     - *Event:* `title` (at most 250 runes), `status`, `deduplication_key` (the incident key with the prefix `incidentio`),
-      `description`, `source_url` (the first alert's Alert Lens link) and `metadata` (`severity` by PagerDuty's
+      `description`, `source_url` (the first alert's Alert Lens link, left out when the policy changed it) and `metadata` (`severity` by PagerDuty's
       `auto` rules, the counts, the incident's number, the common labels), closed by
       `wire/schemas/incidentio-alert-event-v2.schema.json`. A resolve has the same shape, since the service requires
       `title` and `status` on it. At most 64,000 bytes: `description` is cut first.
@@ -1768,7 +1768,7 @@ type DeliveryError struct {
     - *Accepted:* a more severe alert that joins an open group is not promised a page of its own; the form and
       the guide say so.
     - *Not verified against the service:* what a later event changes on an open alert, a resolve for an unknown key,
-      its `Retry-After`, its size limits, and whether its Markdown honours a backslash escape.
+      its `Retry-After`, its size limits, and whether its Markdown honours a backslash escape and keeps single line breaks.
     - *Roll:* no migration. An earlier release fails the kind's jobs `integration kind not supported`: create
       the integrations after every replica runs this release, and remove them before a rollback.
   - *Kind binding.* `delivery_jobs.integration_kind` records the kind at enqueue; a job whose uid
@@ -2083,8 +2083,8 @@ Adaptive Card, email HTML and text, and SMS truncated to 160 characters with a `
   tables. The push default (T16-027's 178 characters) is #630 part A, below.
 - **Markdown (#756).** incident.io renders the text as Markdown: its mode puts `\` before the bytes of a value that
   could start or close a link, an image, a tag, code or emphasis, or undo such an escape (`[`, `]`, `` ` ``, `*`; `<` before
-  a letter, `/`, `!`, `?` or at the end; `_` unless inside a word; `\` before punctuation or at the end), and makes a line
-  break a space. Nothing else is escaped, so that an ordinary alert reads the same where a receiver shows the
+  a letter, `/`, `!`, `?` or at the end; `_` unless inside a word; `\` before punctuation or at the end; `#` or `~~~` at the
+  start), and makes a line break a space. In a bare URL `_` and `*` stay, so that it opens. Nothing else is escaped, so that an ordinary alert reads the same where a receiver shows the
   source; bare URLs stay.
 
 *As built (#776):*

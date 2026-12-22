@@ -4701,7 +4701,7 @@ components:
         - type: object
           additionalProperties: false
           required: [kind, raw]
-          properties: { kind: { type: string, enum: [webhook, slack, teams, pagerduty, incidentio] }, raw: { type: string, description: 'The exact body (pagerduty: the stored event, without its routing key)' } }
+          properties: { kind: { type: string, enum: [webhook, slack, teams, pagerduty, incidentio] }, raw: { type: string, description: 'The exact body (pagerduty: the stored event, without its routing key; incidentio: the stored event, without its token, which is a header)' } }
         - type: object
           additionalProperties: false
           required: [kind, raw, view]

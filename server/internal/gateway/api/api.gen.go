@@ -7660,7 +7660,7 @@ type PreviewPayload struct {
 type PreviewPayload0 struct {
 	Kind PreviewPayload0Kind `json:"kind"`
 
-	// Raw The exact body (pagerduty: the stored event, without its routing key)
+	// Raw The exact body (pagerduty: the stored event, without its routing key; incidentio: the stored event, without its token, which is a header)
 	Raw string `json:"raw"`
 }
 

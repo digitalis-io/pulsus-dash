@@ -1250,7 +1250,8 @@ card rises to the pointer and its colour strengthens. Forced colours drop the wa
 
 1. Add a `define({…})` to `kinds.ts` and to `KINDS`: `kind`, `label`, `what` (the Add menu's line),
    `help` (where the values come from, as text: the build refuses outside URLs), an `icon`, a `hue`
-   (1 to 7, a colour in `KindIcon.module.css`, each kind its own; it says which kind, never a state), the `fields` and a one-line `summary`.
+   (1 to 7, a colour in `KindIcon.module.css`, each kind its own: six series colours and the token `kind-indigo`; `uiTokens.test.ts` checks
+   that they differ and carry the icon at 4.5:1; it says which kind, never a state), the `fields` and a one-line `summary`.
 2. Each field has the JSON `pointer` of its setting, a `type`, a `label` and a `rule`: what the
    field accepts, shown for the server's `contact.<pointer>.invalid`. `when` makes a field depend on
    the form (a field that no longer applies is removed from the settings), `binds` names the secret

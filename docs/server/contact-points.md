@@ -157,7 +157,7 @@ event.
 
 In OpenAPI, `IntegrationWrite`, `IntegrationCreate` and `Integration` are a `oneOf` over the kinds,
 discriminated by `kind` (#574): `WebhookIntegration*`, `SlackIntegration*`,
-`EmailIntegration*`, `PushIntegration*` (#662), `TeamsIntegration*` (#755) `PagerDutyIntegration*` (#754) and `IncidentioIntegration*` (#756), each closed with its own settings schema, and on read `UnsupportedIntegration`
+`EmailIntegration*`, `PushIntegration*` (#662), `TeamsIntegration*` (#755), `PagerDutyIntegration*` (#754) and `IncidentioIntegration*` (#756), each closed with its own settings schema, and on read `UnsupportedIntegration`
 (`unsupported: true`, no settings) for a stored kind this server cannot show. A URL-only webhook
 and a Slack or Teams integration have alike settings; the `kind` constant keeps every body on exactly one
 branch.

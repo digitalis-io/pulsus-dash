@@ -107,14 +107,19 @@ where a receiver shows the source. The template's own markup is kept, in an over
 | In a value | Escaped when |
 |---|---|
 | `[` `]` | always: no link and no image |
-| `` ` `` `*` | always |
+| `` ` `` | always |
+| `*` | always, but in a bare URL |
 | `<` | a letter, `/`, `!` or `?` follows, or it ends the value (the next value could complete a tag). `p99 < 300 ms` stays |
-| `_` | not between two ASCII letters or digits. `node_cpu_seconds_total` stays |
+| `_` | not between two ASCII letters or digits, and not in a bare URL. `node_cpu_seconds_total` stays |
 | `\` | ASCII punctuation follows, or it ends the value. `C:\data` stays |
-| a line break or a tab | becomes a space: a value cannot start a block |
+| `#` or `~~~` | it starts the value, after any white space: a heading, or a code fence that would take in the text after it |
+| a line break or a tab | becomes a space, so a value stays on its line |
 
-Bare URLs stay as they are and show where they go; a path such as `/_search` gets one `\`. The redaction policy runs
-before the escape. `TestMarkdownMode` has the cases.
+A bare URL (`http://` or `https://`, up to white space, `<`, `>` or a quote) keeps its `_` and `*`, because a `\` would
+become part of the address where bare URLs turn into links. The other rows hold inside it, so it cannot hide where a
+link goes; a URL with a `[` in it gets a `\` and may not open. A value that the template puts first on a line can still start
+a list, a quote or a rule: that ends with its line and changes only the look. The redaction policy runs before the
+escape. `TestMarkdownMode`, `TestMarkdownURL` and `TestMarkdownValueStart` have the cases.
 
 ## Budgets (T16-020)
 
