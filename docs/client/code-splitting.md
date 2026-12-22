@@ -168,7 +168,7 @@ strings) in a third that Rollup names after one of its modules (`HealthTag-*`). 
 editor when a link to it is hovered or focused. The kinds' icons are masks in
 `pages/alerts/shared/KindIcon.module.css`, not in the kit's `Icon`, so they are not in the initial
 stylesheet. Both pages are in `required.lazyModules`. Against the tree before it (same build), the
-feature with its six kinds adds about 35.0 KB to `totalExceptEngine` (1 149 068 to 1 184 269), 1.4 KB of it
+feature with its six kinds adds about 35.2 KB to `totalExceptEngine` (1 149 068 to 1 184 269), 1.4 KB of it
 initial JS (the routes, the API methods and the sidebar).
 
 ## Limits
