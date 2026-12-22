@@ -183,6 +183,25 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
               path: 'alerts/rules/:uid',
               lazy: () => routeModules.alertRule().then((m) => ({ Component: m.RuleEditorPage })),
             },
+            // Alerts › Contact points and their editor (#763 §4.1). `new` is a create.
+            {
+              id: 'contactPoints',
+              path: 'alerts/contact-points',
+              lazy: () =>
+                routeModules.contactPoints().then((m) => ({ Component: m.ContactPointsPage })),
+            },
+            {
+              id: 'contactPointNew',
+              path: 'alerts/contact-points/new',
+              lazy: () =>
+                routeModules.contactPoint().then((m) => ({ Component: m.ContactPointEditorPage })),
+            },
+            {
+              id: 'contactPoint',
+              path: 'alerts/contact-points/:uid',
+              lazy: () =>
+                routeModules.contactPoint().then((m) => ({ Component: m.ContactPointEditorPage })),
+            },
             {
               id: 'admin',
               path: 'admin',

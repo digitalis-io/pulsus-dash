@@ -78,6 +78,8 @@ export interface FieldDef {
   readonly test?: RegExp;
   /** A typed value loses the spaces around it (a URL or a key; never a password). */
   readonly trim?: true;
+  /** Takes the form's whole width; long types always do. */
+  readonly wide?: true;
 }
 
 /** A client check's failure: the server's pointer (within the settings) and message key. */
@@ -92,7 +94,8 @@ function isObject(v: unknown): v is Readonly<Record<string, unknown>> {
 
 /** The server's key of an invalid setting: `contact.<pointer without indices>.invalid`. */
 export function invalidKey(pointer: string): string {
-  return '';
+  const parts = pointer.split('/').filter((p) => p !== '' && !/^\d+$/.test(p));
+  return parts.length === 0 ? 'contact.settings.invalid' : `contact.${parts.join('.')}.invalid`;
 }
 
 export function getAt(root: Json, pointer: string): unknown {
@@ -134,7 +137,8 @@ export function setAt(root: Mutable, pointer: string, value: unknown): void {
 
 /** Splits at commas and line ends outside quotes and angle brackets ("Lee, Sam" <sam@…>). */
 export function splitList(text: string): string[] {
-  return [];
+  const parts = text.match(/(?:"(?:\\.|[^"\\])*"?|[^",;\n])+/g) ?? [];
+  return parts.map((p) => p.trim()).filter((p) => p !== '');
 }
 
 export function sameValue(a: unknown, b: unknown): boolean {
@@ -187,7 +191,32 @@ function writeHeader(h: HeaderRow): Json {
 }
 
 export function readForm(fields: readonly FieldDef[], settings: Json): Form {
-  return {};
+  const out: Record<string, FormValue> = {};
+  for (const f of fields) {
+    const v = getAt(settings, f.pointer);
+    switch (f.type) {
+      case 'switch':
+        out[f.pointer] = isObject(v);
+        break;
+      case 'secret':
+        out[f.pointer] = secretOf(v);
+        break;
+      case 'certificate':
+        out[f.pointer] = secretOf(v);
+        out[f.pair ?? ''] = secretOf(getAt(settings, f.pair ?? ''));
+        break;
+      case 'headers':
+        out[f.pointer] = readHeaders(v);
+        break;
+      default:
+        out[f.pointer] = Array.isArray(v)
+          ? v.join(', ')
+          : typeof v === 'string' || typeof v === 'number'
+            ? String(v)
+            : (f.default ?? '');
+    }
+  }
+  return out;
 }
 
 export function isActive(f: FieldDef, form: Form): boolean {
@@ -211,7 +240,40 @@ export function secretAt(form: Form, pointer: string): SecretDraft {
 
 /** The settings with the form's changes: a clone of `base`, owned pointers only (§3.3). */
 export function writeForm(fields: readonly FieldDef[], form: Form, base: Json): Json {
-  return {};
+  const out = structuredClone(base) as Mutable;
+  const was = readForm(fields, base);
+  for (const f of fields) {
+    const v = form[f.pointer] ?? '';
+    if (!isActive(f, form)) {
+      if (isActive(f, was)) {
+        setAt(out, f.pointer, undefined);
+        if (f.pair !== undefined) setAt(out, f.pair, undefined);
+      }
+      continue;
+    }
+    const same = sameValue(v, was[f.pointer]);
+    switch (f.type) {
+      case 'switch':
+        if (!same) setAt(out, f.pointer, v === true ? {} : f.off);
+        break;
+      case 'secret':
+      case 'certificate':
+        for (const p of f.pair === undefined ? [f.pointer] : [f.pointer, f.pair]) {
+          setAt(out, p, wireSecret(secretAt(form, p)));
+        }
+        break;
+      case 'headers': {
+        const rows = v as readonly HeaderRow[];
+        if (!same || rows.length > 0) {
+          setAt(out, f.pointer, rows.length === 0 ? undefined : rows.map(writeHeader));
+        }
+        break;
+      }
+      default:
+        if (!same || !isActive(f, was)) setAt(out, f.pointer, encode(f, v));
+    }
+  }
+  return out;
 }
 
 const HEADER_NAME = /^[A-Za-z0-9-]{1,64}$/;
@@ -246,12 +308,62 @@ function checkHeaders(pointer: string, rows: readonly HeaderRow[]): FieldIssue[]
 
 /** What the server would refuse and the client can see: required values, ranges, URLs, names. */
 export function checkForm(fields: readonly FieldDef[], form: Form): FieldIssue[] {
-  return [];
+  return fields.flatMap((f): FieldIssue[] => {
+    if (!isActive(f, form)) return [];
+    const v = form[f.pointer];
+    const bad: FieldIssue[] = [{ pointer: f.pointer, key: invalidKey(f.pointer) }];
+    switch (f.type) {
+      case 'switch':
+        return [];
+      case 'headers':
+        return checkHeaders(f.pointer, v as readonly HeaderRow[]);
+      case 'certificate': {
+        const [cert, key] = [secretAt(form, f.pointer), secretAt(form, f.pair ?? '')];
+        // Written together or not at all; an empty Replacing pair is still to be typed.
+        const lacks = (s: SecretDraft, other: SecretDraft): boolean =>
+          (s.op === 'set' && s.value === '') || (s.op !== 'set' && other.op === 'set');
+        return [
+          ...(lacks(cert, key)
+            ? [{ pointer: f.pointer, key: 'contact.secret.pair_required' }]
+            : []),
+          ...(lacks(key, cert)
+            ? [{ pointer: f.pair ?? '', key: 'contact.secret.pair_required' }]
+            : []),
+        ];
+      }
+      case 'secret': {
+        const s = secretAt(form, f.pointer);
+        if (s.op === 'keep') return [];
+        if (s.op !== 'set' || s.value === '')
+          return f.required === true || s.op === 'set' ? bad : [];
+        if (f.url !== undefined && !validUrl(s.value, f.url)) return bad;
+        return f.test === undefined || f.test.test(s.value) ? [] : bad;
+      }
+      default: {
+        const text = typeof v === 'string' ? v.trim() : '';
+        if (text === '') return f.required === true ? bad : [];
+        if (f.type === 'number') {
+          const n = /^\d{1,9}$/.test(text) ? Number(text) : -1;
+          return n >= (f.min ?? 0) && n <= (f.max ?? Infinity) ? [] : bad;
+        }
+        if (f.type === 'addresses') {
+          return splitList(text).every((a) => /^[^\s@].*@[^\s@]+$/.test(a)) ? [] : bad;
+        }
+        if (f.url !== undefined && !validUrl(text, f.url)) return bad;
+        return f.test === undefined || f.test.test(text) ? [] : bad;
+      }
+    }
+  });
 }
 
 /** The saved secret headers by lower-case name: the server stores a header's secret under it. */
 export function savedHeaders(base: Json | null): ReadonlyMap<string, SecretStatus> {
-  return new Map();
+  const out = new Map<string, SecretStatus>();
+  for (const h of readHeaders(base?.['headers'])) {
+    const st = savedStatus(h.slot);
+    if (h.secret && st !== null) out.set(h.name.toLowerCase(), st);
+  }
+  return out;
 }
 
 /** A renamed header: its saved secret stays with the old name, and comes back with it (§4.3). */
@@ -260,7 +372,14 @@ export function renameHeader(
   name: string,
   saved: ReadonlyMap<string, SecretStatus>,
 ): HeaderRow {
-  return h;
+  const status = saved.get(name.toLowerCase()) ?? null;
+  const slot: SecretDraft =
+    h.slot.op === 'set' && h.slot.value !== ''
+      ? { op: 'set', value: h.slot.value, status }
+      : status === null
+        ? NO_SECRET
+        : { op: 'keep', status };
+  return { ...h, name, slot };
 }
 
 /**
@@ -268,5 +387,26 @@ export function renameHeader(
  * becomes an empty field that blocks the save; the server would drop it without a word.
  */
 export function rebaseSecrets(fields: readonly FieldDef[], form: Form, current: Json | null): Form {
-  return form;
+  const now = readForm(fields, current ?? {});
+  const headers = savedHeaders(current);
+  const move = (s: SecretDraft, status: SecretStatus | null): SecretDraft => {
+    if (s.op === 'none' || (s.op === 'set' && s.status === null)) return s;
+    if (s.op === 'set') return { ...s, status: status ?? { set: false } };
+    if (status !== null) return { op: s.op, status };
+    return s.op === 'keep' ? { op: 'set', value: '', status: { set: false } } : NO_SECRET;
+  };
+  const out: Record<string, FormValue> = { ...form };
+  for (const f of fields) {
+    if (f.type === 'secret' || f.type === 'certificate') {
+      for (const p of f.pair === undefined ? [f.pointer] : [f.pointer, f.pair]) {
+        out[p] = move(secretAt(form, p), savedStatus(secretAt(now, p)));
+      }
+    } else if (f.type === 'headers') {
+      out[f.pointer] = (form[f.pointer] as readonly HeaderRow[]).map((h) => ({
+        ...h,
+        slot: move(h.slot, headers.get(h.name.toLowerCase()) ?? null),
+      }));
+    }
+  }
+  return out;
 }

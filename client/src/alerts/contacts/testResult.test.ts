@@ -6,8 +6,13 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../api/types';
 import { refusedText, resultText, type TestResult } from './testResult';
 
-const r = (over: Readonly<Record<string, unknown>>): TestResult =>
-  ({ outcome: 'failed', integration: 's1', kind: 'slack', job: 'j', ...over }) as TestResult;
+const r = (over: Readonly<Record<string, unknown>>): TestResult => ({
+  outcome: 'failed',
+  integration: 's1',
+  kind: 'slack',
+  job: 'j',
+  ...over,
+});
 const text = (over: Readonly<Record<string, unknown>>): string => resultText(r(over), 10).text;
 
 /** The enum of a member of `ContactPointTestResult` in the API document. */

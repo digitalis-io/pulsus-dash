@@ -78,7 +78,7 @@ export function isUnsupported(i: IntegrationDraft): boolean {
 }
 
 export function settingsOf(i: IntegrationDraft): Json {
-  return i.base !== null && 'settings' in i.base ? (i.base.settings as Json) : {};
+  return i.base !== null && 'settings' in i.base ? i.base.settings : {};
 }
 
 function integrationOf(i: Integration): IntegrationDraft {
@@ -152,12 +152,46 @@ function writeDelivery(d: ContactDraft): Json {
 
 /** The body of a save. Never cached or logged: it holds the typed secrets. */
 export function toBody(d: ContactDraft): ContactPointBody {
-  return { name: d.name, integrations: [] } as unknown as ContactPointBody;
+  const out: Record<string, unknown> = {
+    ...d.base,
+    uid: d.uid,
+    name: d.name.trim(),
+    ...d.roles,
+    delivery: writeDelivery(d),
+    integrations: d.integrations.map(writeIntegration),
+  };
+  for (const k of READ_ONLY) Reflect.deleteProperty(out, k);
+  return out as unknown as ContactPointBody;
 }
 
 /** What the client can check: pointers from the body root, as the server's are. */
 export function checkDraft(d: ContactDraft): { pointer: string; messageKey: string }[] {
-  return [];
+  const out: { pointer: string; messageKey: string }[] = [];
+  const add = (pointer: string, messageKey: string): void => {
+    out.push({ pointer, messageKey });
+  };
+  const n = Array.from(d.name.trim()).length;
+  if (n < 1 || n > 100) add('/name', 'contact.name.invalid');
+  if (d.integrations.length > MAX_INTEGRATIONS) {
+    add('/integrations', 'contact.integrations.invalid');
+  }
+  const range = (member: string, text: string, min: number, max: number): void => {
+    if (/^\d{1,6}$/.test(text.trim()) && Number(text) >= min && Number(text) <= max) return;
+    add(`/delivery/${member}`, `contact.delivery.${member.replace('/', '.')}.invalid`);
+  };
+  range('retries', d.delivery.retries, 0, 10);
+  range('timeoutSeconds', d.delivery.timeoutSeconds, 1, 30);
+  if (d.delivery.rateLimit) {
+    range('rateLimit/count', d.delivery.count, 1, 1000);
+    range('rateLimit/intervalSeconds', d.delivery.intervalSeconds, 1, 3600);
+  }
+  d.integrations.forEach((i, at) => {
+    const base = `/integrations/${String(at)}`;
+    if (isUnsupported(i)) add(base, 'contact.integrations.unsupported');
+    if (i.form === null) return;
+    for (const e of kindOf(i.kind)?.check(i.form) ?? []) add(`${base}/settings${e.pointer}`, e.key);
+  });
+  return out;
 }
 
 /**
@@ -165,7 +199,22 @@ export function checkDraft(d: ContactDraft): { pointer: string; messageKey: stri
  * draft; everything else (templates, unknown members, settings without a field) from `current`.
  */
 export function rebase(d: ContactDraft, current: ContactPoint): ContactDraft {
-  return d;
+  return {
+    ...d,
+    base: current,
+    integrations: d.integrations.map((i) => {
+      const theirs = current.integrations.find((c) => c.uid === i.uid && c.kind === i.kind);
+      const next: IntegrationDraft = {
+        ...i,
+        saved: theirs !== undefined,
+        base: theirs ?? (i.form === null ? i.base : null),
+      };
+      const k = kindOf(i.kind);
+      if (i.form === null || k === undefined) return next;
+      const now = theirs === undefined ? null : settingsOf(next);
+      return { ...next, form: rebaseSecrets(k.fields, i.form, now) };
+    }),
+  };
 }
 
 export function sameDraft(a: ContactDraft, b: ContactDraft): boolean {
@@ -180,7 +229,9 @@ function nameOf(i: Integration): string {
 
 /** The integrations of `current` that saving `d` would remove. */
 export function removedBy(d: ContactDraft, current: ContactPoint): string[] {
-  return [];
+  return current.integrations
+    .filter((c) => !d.integrations.some((i) => i.uid === c.uid))
+    .map(nameOf);
 }
 
 /** The settings without what a save of the same settings changes: statuses and server members. */
@@ -190,7 +241,7 @@ function secretTimes(settings: Json): { readonly plain: unknown; readonly times:
     if (Array.isArray(v)) return v.map((x, i) => walk(x, `${path}/${String(i)}`));
     if (typeof v !== 'object' || v === null) return v;
     if ('set' in v && typeof v.set === 'boolean') {
-      times.push(`${path} ${String(getAt(v as Json, '/rotated_at'))}`);
+      times.push(`${path} ${String(getAt(v, '/rotated_at'))}`);
       return v.set;
     }
     return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, `${path}/${k}`)]));
@@ -200,5 +251,31 @@ function secretTimes(settings: Json): { readonly plain: unknown; readonly times:
 
 /** What someone else changed since `was` was read, one line each (the conflict dialog). */
 export function changesOf(was: ContactPoint, now: ContactPoint): string[] {
-  return [];
+  const out: string[] = [];
+  if (was.name !== now.name) out.push(tc('contacts.conflict.name', { name: now.name }));
+  for (const r of ROLES) {
+    if (was[r] === now[r]) continue;
+    const on = tc(now[r] ? 'contacts.conflict.on' : 'contacts.conflict.off');
+    out.push(tc('contacts.conflict.role', { role: tc(`contacts.role.${r}`), on }));
+  }
+  if (!sameValue(was.delivery, now.delivery)) out.push(tc('contacts.conflict.delivery'));
+  if (!sameValue(was.templates, now.templates)) out.push(tc('contacts.conflict.templates'));
+  for (const i of now.integrations) {
+    const old = was.integrations.find((x) => x.uid === i.uid);
+    const name = nameOf(i);
+    if (old === undefined) {
+      out.push(tc('contacts.conflict.added', { name }));
+      continue;
+    }
+    const a = secretTimes(old);
+    const b = secretTimes(i);
+    if (!sameValue(a.plain, b.plain)) out.push(tc('contacts.conflict.changed', { name }));
+    if (a.times !== b.times) out.push(tc('contacts.conflict.secret', { name }));
+  }
+  for (const i of was.integrations) {
+    if (!now.integrations.some((x) => x.uid === i.uid)) {
+      out.push(tc('contacts.conflict.removed', { name: nameOf(i) }));
+    }
+  }
+  return out;
 }

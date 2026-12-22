@@ -5,21 +5,64 @@
  */
 import type { Client } from 'openapi-fetch';
 import type { components, paths } from '../gen/schema';
+import { messageOf } from '../queryError';
 import {
   ApiError,
+  ContactConflictError,
+  ContactUsedByError,
+  type ApiErrorKind,
   type ContactPoint,
   type ContactPointBody,
   type ContactPointSaveResult,
   type ContactPointTestResult,
   type ContactPointUsedBy,
+  type ContactUsedByReason,
 } from '../types';
 
 type S = components['schemas'];
+type Refusal = Partial<S['ErrorEnvelope'] & S['ContactPointConflict']> &
+  Partial<Pick<S['ContactPointUsedByRefusal'], 'usedBy'>>;
+
+const KIND: Readonly<Record<number, ApiErrorKind>> = {
+  400: 'invalid',
+  403: 'forbidden',
+  404: 'notFound',
+  409: 'conflict',
+  413: 'invalid',
+  422: 'invalid',
+  500: 'internal',
+  503: 'unavailable',
+};
+
+function contactError(status: number, body: unknown): ApiError {
+  const b = (body ?? {}) as Refusal;
+  const message = messageOf(body, status);
+  if (b.usedBy !== undefined) {
+    return new ContactUsedByError(b.error?.code as unknown as ContactUsedByReason, b.usedBy);
+  }
+  if (status === 409 && b.current !== undefined) return new ContactConflictError(b.current);
+  const hint = b.error?.hint;
+  return new ApiError(KIND[status] ?? 'unknown', message, {
+    fields: (b.error?.fields ?? []).map((f) => ({
+      pointer: f.pointer,
+      messageKey: f.message_key,
+    })),
+    ...(hint === undefined ? {} : { detail: { hint } }),
+  });
+}
+
 async function call<T>(
   request: () => Promise<{ data?: T; error?: unknown; response: Response }>,
 ): Promise<T> {
-  await request().catch(() => undefined);
-  throw new ApiError('notImplemented', 'contact points');
+  let r;
+  try {
+    r = await request();
+  } catch (e) {
+    if (typeof e === 'object' && e !== null && 'name' in e && e.name === 'AbortError') throw e;
+    throw new ApiError('network', 'the BFF could not be reached');
+  }
+  if (r.response.ok && (r.data !== undefined || r.response.status === 204)) return r.data as T;
+  throw contactError(r.response.status, r.error);
 }
 
 const POINT = '/api/dash/v1/alerting/contact-points/{uid}';

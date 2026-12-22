@@ -61,6 +61,13 @@ const RULES: NavItem = {
   module: 'alertRules',
   ids: ['alertRules', 'alertRuleNew', 'alertRule'],
 };
+const CONTACT_POINTS: NavItem = {
+  label: 'nav.contactPoints',
+  icon: 'send',
+  path: 'alerts/contact-points',
+  module: 'contactPoints',
+  ids: ['contactPoints', 'contactPointNew', 'contactPoint'],
+};
 const ADMIN: NavItem = {
   label: 'nav.admin',
   icon: 'settings',
@@ -230,6 +237,7 @@ export function Sidebar({ state, onToggle }: SidebarProps) {
           {showLabel && <h2 className={cx(styles['heading'])}>{t('nav.alerts')}</h2>}
           <ul className={cx(styles['list'])}>
             <NavLink item={RULES} collapsed={collapsed} showLabel={showLabel} />
+            <NavLink item={CONTACT_POINTS} collapsed={collapsed} showLabel={showLabel} />
           </ul>
           {showLabel && <SidebarBoards />}
         </div>

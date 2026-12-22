@@ -232,3 +232,15 @@
 .listTree {
   mask-image: url('../icons/list-tree.svg');
 }
+
+.send {
+  mask-image: url('../icons/send.svg');
+}
+
+.eye {
+  mask-image: url('../icons/eye.svg');
+}
+
+.trash2 {
+  mask-image: url('../icons/trash-2.svg');
+}

@@ -95,7 +95,28 @@ function detailsOf(r: TestResult): string | null {
 }
 
 export function resultText(r: TestResult, timeoutSeconds: number): TestText {
-  return { tone: 'unknown', text: '', details: null };
+  const details = detailsOf(r);
+  switch (r.outcome) {
+    case 'success': {
+      const own = PER_KIND[r.kind]?.[r.status ?? 0];
+      const v = { kind: kindLabel(r.kind), status: r.status ?? '', ms: r.latencyMs ?? 0 };
+      const text =
+        own ?? (r.status === undefined ? 'contacts.test.sentPlain' : 'contacts.test.sent');
+      return { tone: 'ok', text: tc(text, v), details };
+    }
+    case 'pending':
+      return {
+        tone: 'unknown',
+        text: tc('contacts.test.pending', { s: timeoutSeconds }),
+        details,
+      };
+    default:
+      return {
+        tone: r.class === 'unknown' || r.reason === 'outcome_unknown' ? 'unknown' : 'failed',
+        text: failedText(r),
+        details,
+      };
+  }
 }
 
 const REFUSED: Readonly<Record<string, ContactsMessageId>> = {
@@ -108,5 +129,17 @@ const REFUSED: Readonly<Record<string, ContactsMessageId>> = {
 
 /** A test request that got no test result. */
 export function refusedText(e: unknown): TestText {
-  return { tone: 'unknown', text: '', details: null };
+  const reason = isApiError(e) ? e.detail.hint?.['reason'] : undefined;
+  const known = typeof reason === 'string' ? REFUSED[reason] : undefined;
+  const failed = (text: string): TestText => ({ tone: 'failed', text, details: null });
+  if (known !== undefined) return failed(tc(known));
+  if (isApiError(e, 'network')) {
+    return { tone: 'unknown', text: tc('contacts.test.lost'), details: null };
+  }
+  if (isApiError(e, 'invalid')) return failed(tc('contacts.test.invalid'));
+  if (isApiError(e, 'internal')) return failed(tc('contacts.test.notSent.secret_unusable'));
+  if (isApiError(e, 'notFound')) return failed(tc('contacts.test.notSent.integration_removed'));
+  return failed(
+    tc('contacts.test.failed', { message: e instanceof Error ? e.message : String(e) }),
+  );
 }

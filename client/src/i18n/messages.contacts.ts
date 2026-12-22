@@ -297,14 +297,11 @@ export const contactsMessages = {
   'contacts.usedBy.title': 'Used by',
   'contacts.usedBy.none': 'No route sends alerts here.',
   'contacts.usedBy.failed': 'What uses it could not be read.',
-  'contacts.usedBy.routes': 'Routes',
-  'contacts.usedBy.rules': 'Rules',
   'contacts.usedBy.root': 'Default route',
   'contacts.usedBy.unnamed': 'Unnamed route',
   'contacts.usedBy.possible': 'maybe',
   'contacts.usedBy.showAll': 'Show all {n}',
   'contacts.usedBy.partial': 'Only rules you can read are listed.',
-  'contacts.usedBy.counts': '{routes} · {rules}',
 
   // Errors (§4.5).
   'contacts.errors.one': '1 thing to correct',

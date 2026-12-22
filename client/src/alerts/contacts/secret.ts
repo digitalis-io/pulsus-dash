@@ -20,14 +20,25 @@ export const NO_SECRET: SecretDraft = { op: 'none' };
 
 /** A slot as read: its status when a secret is saved, else nothing. */
 export function secretOf(slot: unknown): SecretDraft {
-  return NO_SECRET;
+  if (typeof slot !== 'object' || slot === null) return NO_SECRET;
+  const status = slot as SecretStatus;
+  return status.set ? { op: 'keep', status } : NO_SECRET;
 }
 
 /** The slot as written: `undefined` is an omitted member, `null` clears. */
 export function wireSecret(
   s: SecretDraft,
 ): { readonly keep: true } | { readonly value: string } | null | undefined {
-  return undefined;
+  switch (s.op) {
+    case 'none':
+      return undefined;
+    case 'set':
+      return { value: s.value };
+    case 'keep':
+      return { keep: true };
+    case 'clear':
+      return null;
+  }
 }
 
 /** Whether a value will be stored after the save. */
@@ -42,10 +53,11 @@ export function savedStatus(s: SecretDraft): SecretStatus | null {
 
 /** `s` after the user typed `value`: an emptied new field holds nothing. */
 export function typed(s: SecretDraft, value: string): SecretDraft {
-  return s;
+  const status = s.op === 'none' ? null : s.status;
+  return value === '' && status === null ? NO_SECRET : { op: 'set', value, status };
 }
 
 /** An empty field that must be typed before the save (Replace, or a saved one that is gone). */
 export function needed(status: SecretStatus | null): SecretDraft {
-  return NO_SECRET;
+  return { op: 'set', value: '', status: status ?? { set: false } };
 }

@@ -82,7 +82,7 @@ test.describe('e2e:contact-points (fake)', () => {
     await field(/^Web push/, 'Public key (p256dh)', P256DH);
     await field(/^Web push/, 'Auth secret', AUTH);
 
-    await page.getByRole('button', { name: /^Save/ }).first().click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`${ROOM}/[0-9a-z]{12}`));
     made = new URL(page.url()).pathname.split('/').at(-1) ?? null;
     await page.reload();
@@ -136,7 +136,7 @@ test.describe('e2e:contact-points (fake)', () => {
     await email.getByRole('textbox', { name: 'To' }).fill('b@example.test, b@example.test');
     await hook.getByRole('button', { name: 'Add header' }).click();
     await hook.getByLabel('Header 1 name').fill('Host');
-    await page.getByRole('button', { name: /^Save/ }).first().click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
     const summary = page.getByRole('alert', { name: '2 things to correct' });
     await expect(summary).toBeFocused();
     await expect(email.getByRole('textbox', { name: 'To' })).toHaveAttribute(
@@ -155,7 +155,7 @@ test.describe('e2e:contact-points (fake)', () => {
       data: { ...head, name: `Theirs ${id}`, templates: { title: 'theirs' } },
     });
     expect(put.status(), await put.text()).toBe(200);
-    await page.getByRole('button', { name: /^Save/ }).first().click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: /Someone else saved/ });
     await expect(dialog.getByText(`Name: now “Theirs ${id}”`)).toBeVisible();
     await dialog.getByRole('button', { name: 'Save mine as v3' }).click();

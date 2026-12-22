@@ -74,7 +74,11 @@ function textOf(key: string, rule: ContactsMessageId | undefined): string {
 
 /** Whether `key` has a text of its own, on any kind's form or on the contact point. */
 export function hasErrorText(key: string): boolean {
-  return false;
+  return (
+    Object.hasOwn(SPECIAL, key) ||
+    KINDS.some((k) => fieldRules(k).has(key)) ||
+    Object.keys(POINT_FIELDS).some((p) => invalidKey(p) === key)
+  );
 }
 
 const covers = (field: string, pointer: string): boolean =>
@@ -137,7 +141,7 @@ export function mapErrors(
   fields: readonly FieldError[],
   order: readonly { readonly uid: string; readonly kind: string }[],
 ): ContactError[] {
-  return [];
+  return fields.map((e) => mapOne(e, order));
 }
 
 const TAKEN: Readonly<Record<string, Role>> = {
@@ -151,7 +155,17 @@ export function roleError(
   reason: unknown,
   holder: (r: Role) => string | null,
 ): ContactError | null {
-  return null;
+  const role = typeof reason === 'string' ? TAKEN[reason] : undefined;
+  if (role === undefined) return null;
+  const name = holder(role);
+  return {
+    uid: null,
+    field: `/${role}`,
+    rest: '',
+    key: String(reason),
+    text: name === null ? tc('contacts.roles.takenUnknown') : tc('contacts.roles.taken', { name }),
+    where: tc(`contacts.role.${role}`),
+  };
 }
 
 /** The errors left after an edit of a field. */
@@ -160,5 +174,8 @@ export function withoutField(
   uid: string | null,
   field: string,
 ): readonly ContactError[] {
-  return errors;
+  const left = errors.filter(
+    (e) => e.uid !== uid || e.field === null || !(covers(field, e.field) || covers(e.field, field)),
+  );
+  return left.length === errors.length ? errors : left;
 }

@@ -1,0 +1,107 @@
+/* The integration kinds' marks (#763 §3.4): neutral line icons on a tile in the kind's hue. The
+   hue says which kind it is, never a state (VL-003). The masks are here, not in the kit's icons, so
+   they load with these pages. */
+.hue {
+  --kind-hue: var(--section-hue-1);
+}
+
+.hue[data-hue='2'] {
+  --kind-hue: var(--section-hue-2);
+}
+
+.hue[data-hue='3'] {
+  --kind-hue: var(--section-hue-3);
+}
+
+.hue[data-hue='4'] {
+  --kind-hue: var(--section-hue-4);
+}
+
+.hue[data-hue='5'] {
+  --kind-hue: var(--section-hue-5);
+}
+
+.hue[data-hue='6'] {
+  --kind-hue: var(--section-hue-6);
+}
+
+.hue[data-hue='0'],
+.off {
+  --kind-hue: var(--text-muted);
+}
+
+.tile {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--space-6) + var(--space-1));
+  height: calc(var(--space-6) + var(--space-1));
+  border-radius: var(--radius);
+  color: var(--kind-hue);
+}
+
+/* The hue as a tint with a soft top light, so the tile reads as a small lit key. */
+.tile::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--kind-hue);
+  box-shadow: inset 0 var(--border-hairline) 0 var(--card-highlight);
+  content: '';
+  opacity: var(--opacity-tag);
+}
+
+.small {
+  width: var(--space-6);
+  height: var(--space-6);
+  border-radius: var(--radius-xs);
+}
+
+.icon {
+  display: inline-block;
+  width: var(--size-icon);
+  height: var(--size-icon);
+  background-color: currentcolor;
+  mask-repeat: no-repeat;
+  mask-position: center;
+  mask-size: contain;
+}
+
+.hash {
+  mask-image: url('../../../icons/hash.svg');
+}
+
+.mail {
+  mask-image: url('../../../icons/mail.svg');
+}
+
+.webhook {
+  mask-image: url('../../../icons/webhook.svg');
+}
+
+.smartphone {
+  mask-image: url('../../../icons/smartphone.svg');
+}
+
+.users {
+  mask-image: url('../../../icons/users.svg');
+}
+
+@media (forced-colors: active) {
+  .tile {
+    border: var(--border-hairline) solid CanvasText;
+  }
+
+  .tile::before {
+    display: none;
+  }
+
+  .icon {
+    forced-color-adjust: none;
+    background-color: CanvasText;
+  }
+}

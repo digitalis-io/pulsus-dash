@@ -152,7 +152,7 @@ test.describe('e2e:a11y-rooms axe', () => {
       }
       expect(await seriousViolations(page)).toEqual([]);
       expect(await smallTargets(page)).toEqual([]);
-      await page.getByRole('button', { name: /^Save/ }).first().click();
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
       await expect(page.getByRole('alert')).toBeFocused();
       expect(await seriousViolations(page)).toEqual([]);
     });

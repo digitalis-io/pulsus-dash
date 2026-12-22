@@ -47,7 +47,7 @@ async function open(path: string, points: readonly ContactPoint[], used: Used = 
 type User = Awaited<ReturnType<typeof open>>['user'];
 
 const card = (name: RegExp | string) => screen.findByRole('group', { name });
-const save = () => screen.getByRole('button', { name: /^Save/ });
+const save = () => screen.getByRole('button', { name: 'Save' });
 
 async function addSlack(user: User, url = URL_A): Promise<HTMLElement> {
   // With no integration yet the kinds are buttons.
@@ -114,7 +114,7 @@ describe('secrets (#763 §4.3, ALR-062)', () => {
           .getAll()
           .map((m) => m.state),
       ),
-      JSON.stringify({ ...localStorage, ...sessionStorage }),
+      JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage)]),
       JSON.stringify([history.state, s.router.state.location]),
       JSON.stringify(logs.map((l) => l.mock.calls.map((a) => a.map(String)))),
     ];
@@ -241,13 +241,11 @@ describe('lost create (#763 §4.4)', () => {
     const s = await open('new', [point({ isDefault: true })]);
     await s.user.type(screen.getByRole('textbox', { name: 'Name' }), 'Mine');
     await addSlack(s.user);
-    const real = s.create.getMockImplementation();
     s.create.mockImplementationOnce(async (body) => {
       s.contacts.create(body);
       await Promise.resolve();
       throw new ApiError('network', 'm');
     });
-    expect(real).toBeUndefined();
     await s.user.click(save());
     const uid = (s.create.mock.calls[0]?.[0] as { uid: string }).uid;
     expect(uid).toMatch(/^[0-9a-z]{12}$/);
@@ -260,15 +258,15 @@ describe('lost create (#763 §4.4)', () => {
     const s = await open('new', [point({ isDefault: true })]);
     await s.user.type(screen.getByRole('textbox', { name: 'Name' }), 'Mine');
     await addSlack(s.user);
-    let late: Parameters<StubApi['createContactPoint']>[0] | null = null;
+    const late: Parameters<StubApi['createContactPoint']>[0][] = [];
     s.create.mockImplementationOnce((body) => {
-      late = body;
+      late.push(body);
       return Promise.reject(new ApiError('network', 'm'));
     });
     await s.user.click(save());
     expect(await screen.findByText('Not saved. Try again.')).toBeTruthy();
     // The first request lands after all.
-    if (late !== null) s.contacts.create(late);
+    for (const body of late) s.contacts.create(body);
     await s.user.type(screen.getByRole('textbox', { name: 'Name' }), ' 2');
     await s.user.click(save());
     expect(await screen.findByText(/Your first save went through/)).toBeTruthy();
@@ -292,7 +290,8 @@ describe('save and send test (#763 §4.6, ALR-061)', () => {
     expect(await screen.findByText(/^Sent\. Slack answered 200/)).toBeTruthy();
     expect(s.test).toHaveBeenCalledTimes(1);
     // What a reload would render: the same location with its state.
-    const { pathname, search, state } = s.router.state.location;
+    const { pathname, search } = s.router.state.location;
+    const state: unknown = s.router.state.location.state;
     expect(JSON.stringify(state)).not.toContain('test');
     cleanup();
     renderApp(`${pathname}${search}`, { api: s.api });
