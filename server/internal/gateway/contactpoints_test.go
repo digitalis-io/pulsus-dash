@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 )
@@ -26,6 +28,8 @@ type fakeContacts struct {
 	test    core.ContactPointTest
 	ifMatch int64
 	body    []byte
+	// lastFailed is the list row's (#765).
+	lastFailed []string
 }
 
 func (f *fakeContacts) record(call string) {
@@ -37,7 +41,7 @@ func (f *fakeContacts) record(call string) {
 func (f *fakeContacts) ListContactPoints(context.Context, *core.RequestCtx) ([]core.ContactPointSummary, bool, error) {
 	f.record("list")
 	return []core.ContactPointSummary{{UID: f.cp.UID, Name: f.cp.Name, Version: f.cp.Version, UpdatedAt: f.cp.UpdatedAt,
-		Integrations: []core.ContactPointIntegrationSummary{{UID: "a1", Kind: "webhook"}}}}, true, f.err
+		Integrations: []core.ContactPointIntegrationSummary{{UID: "a1", Kind: "webhook"}}, LastFailed: f.lastFailed}}, true, f.err
 }
 
 func (f *fakeContacts) GetContactPoint(_ context.Context, _ *core.RequestCtx, uid string) (core.ContactPoint, error) {
@@ -265,7 +269,8 @@ func TestContactPointRoutes(t *testing.T) {
 
 // TestContactPointHealthJSON (#615): GET carries the health over the last hour as the alerting
 // status derives it (core.DeliveryHealth over the sends; test sends left out), with the refusal
-// reason of the newest finished notification row; a write's answer carries none.
+// reason of the newest finished notification row, and the last 7 days (#765); a write's answer
+// carries none.
 func TestContactPointHealthJSON(t *testing.T) {
 	cp := testContactPoint()
 	at := time.Date(2026, 12, 3, 12, 30, 0, 0, time.UTC)
@@ -286,6 +291,43 @@ func TestContactPointHealthJSON(t *testing.T) {
 	if string(cluster.raw) != string(r.raw) {
 		t.Errorf("a cluster refusal reads %s, another blocked address %s; want the same", cluster.raw, r.raw)
 	}
+	// The last 7 days (#765): the counts, the newest failure and each current integration's own.
+	// Without Since the counts cover all 7 days.
+	schema := componentSchema(t, "ContactPoint")
+	weekOf := func(name string) string {
+		r := doRule(t, contactServer(&fakeContacts{cp: cp}), http.MethodGet, cpPath+"/pager", "", nil)
+		v, err := jsonschema.UnmarshalJSON(bytes.NewReader(r.raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := schema.Validate(v); err != nil {
+			t.Errorf("%s: the answer does not fit the schema: %v", name, err)
+		}
+		h, _ := r.body["health"].(map[string]any)
+		b, _ := json.Marshal(h["week"])
+		return string(b)
+	}
+	status := int64(429)
+	fail := &core.DeliveryFailure{At: at, Integration: "a1", Kind: "slack", Class: "http_status", Status: &status}
+	since := at.Add(-48 * time.Hour)
+	cp.Health.Outcomes.Sends["expired"] = core.OutcomeCount{N: 2, Last: at}
+	cp.Health.Week = core.DeliveryWeek{Since: &since, Sent: 212, Failed: 1, LastFailure: fail, Integrations: []core.IntegrationWeek{
+		{UID: "a1", Sent: 212, Failed: 1, LastFailed: true, LastFailure: fail}, {UID: "b2"}}}
+	const failJSON = `{"at":1796301000000,"class":"http_status","integration":"a1","kind":"slack","status":429}`
+	want := `{"failed":1,"integrations":[{"failed":1,"lastFailed":true,"lastFailure":` + failJSON + `,"sent":212,"uid":"a1"},` +
+		`{"failed":0,"lastFailed":false,"sent":0,"uid":"b2"}],"lastFailure":` + failJSON + `,"sent":212,"since":1796128200000}`
+	if got := weekOf("with since"); got != want {
+		t.Errorf("week\n%s\nwant\n%s", got, want)
+	}
+	if h, _ := doRule(t, contactServer(&fakeContacts{cp: cp}), http.MethodGet, cpPath+"/pager", "", nil).body["health"].(map[string]any); h["unsent"] != float64(2) {
+		t.Errorf("unsent %v, want 2", h["unsent"])
+	}
+	cp.Health.Week = core.DeliveryWeek{Sent: 3, Failed: 1, LastFailure: &core.DeliveryFailure{At: at, Integration: "gone", Kind: "email", Class: "not_sent",
+		Reason: "secrets_unavailable"}}
+	want = `{"failed":1,"integrations":[],"lastFailure":{"at":1796301000000,"class":"not_sent","integration":"gone","kind":"email","reason":"secrets_unavailable"},"sent":3}`
+	if got := weekOf("without since"); got != want {
+		t.Errorf("week\n%s\nwant\n%s", got, want)
+	}
 	cp.Health = &core.ContactPointHealth{}
 	f.cp = cp
 	r = doRule(t, contactServer(f), http.MethodGet, cpPath+"/pager", "", nil)
@@ -299,5 +341,26 @@ func TestContactPointHealthJSON(t *testing.T) {
 		t.Fatalf("PUT: %d", r.status)
 	} else if c, _ := r.body["contactPoint"].(map[string]any); c["health"] != nil {
 		t.Fatalf("PUT answer carries health: %s", r.raw)
+	}
+}
+
+// TestContactPointListLastFailed (#765): a list row carries the uids of its integrations whose last
+// message failed, [] for none.
+func TestContactPointListLastFailed(t *testing.T) {
+	for _, uids := range [][]string{nil, {"a1"}} {
+		r := doRule(t, contactServer(&fakeContacts{cp: testContactPoint(), lastFailed: uids}), http.MethodGet, cpPath, "", nil)
+		v, err := jsonschema.UnmarshalJSON(bytes.NewReader(r.raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := componentSchema(t, "ContactPointList").Validate(v); err != nil {
+			t.Errorf("the list does not fit its schema: %v", err)
+		}
+		items, _ := r.body["items"].([]any)
+		row, _ := items[0].(map[string]any)
+		got, _ := json.Marshal(row["lastFailed"])
+		if want := map[bool]string{true: `["a1"]`, false: "[]"}[len(uids) > 0]; string(got) != want {
+			t.Errorf("lastFailed %s, want %s", got, want)
+		}
 	}
 }

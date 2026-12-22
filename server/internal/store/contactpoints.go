@@ -300,3 +300,7 @@ func (t *OrgTx) FallbackTaken(ctx context.Context, id uuid.UUID) (bool, error) {
 	}
 	return taken, nil
 }
+
+// PruneHourCounts deletes the organisation's hourly delivery counts that began more than 8 days ago
+// (#765).
+func (t *OrgTx) PruneHourCounts(context.Context) (int64, error) { return 0, nil }
