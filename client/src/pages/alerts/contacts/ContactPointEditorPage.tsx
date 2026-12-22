@@ -62,6 +62,7 @@ import { TextField } from '../../../kit/TextField';
 import { usePageTitle } from '../../../shell/PageTitle';
 import { useShellRoute } from '../../../shell/useShellRoute';
 import { contextSearchString } from '../../../state/contextSearch';
+import { useArrival } from '../../../state/useArrival';
 import { useIsLeaving } from '../../../state/useLeaving';
 import { useTimeContext } from '../../../state/useTimeContext';
 import { isApplePlatform } from '../../../theme/platform';
@@ -573,23 +574,24 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
     };
   }, []);
 
-  // What a create handed over: cleared from the history entry before the test is sent, so neither a
-  // reload nor Back sends it again (§4.6).
+  // What a create handed over, cleared from the history entry before the test is sent (§4.6). The
+  // test goes out once, in the visit that asked for it (#774): it waits while the user is on their
+  // way out and goes if they stay after all; Back, a reload or a newer stored version drops it.
   const arrived = useRef(arrivalOf(location.state));
   const { announce } = announcer;
-  useEffect(() => {
+  useArrival((fresh) => {
     const { saved: version, run } = arrived.current;
     arrived.current = {};
     if (version === undefined) return;
-    announce(tc('contacts.editor.saved', { n: version }));
+    if (fresh) announce(tc('contacts.editor.saved', { n: version }));
+    const send = fresh && draftRef.current.base?.version === version ? run : undefined;
     void Promise.resolve(
       navigate(
         { pathname: location.pathname, search: location.search },
         { replace: true, state: null },
       ),
-    ).then(() => (run === undefined ? undefined : runRef.current(draftRef.current, run)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on arrival
-  }, []);
+    ).then(() => (send === undefined ? undefined : runRef.current(draftRef.current, send)));
+  });
 
   const to = useCallback(
     (uid: string) => ({

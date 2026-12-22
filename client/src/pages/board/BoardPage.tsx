@@ -92,6 +92,7 @@ import type { ParamError } from '../../state/boardParams';
 import { contextSearchString } from '../../state/contextSearch';
 import { FollowGate, FollowGateContext } from '../../state/followGate';
 import { useBoardParams } from '../../state/useBoardParams';
+import { useIsLeaving } from '../../state/useLeaving';
 import { useVariableLists } from '../../boards/useVariableLists';
 import { useClock, useTimeContext } from '../../state/useTimeContext';
 import pages from '../pages.module.css';
@@ -318,6 +319,7 @@ function BoardEditor({
   // opens on the saved time (or the default), a board link applies the saved time once, and the
   // entry then forgets the link, so a deep link or a reload keeps the URL's time. One navigation.
   // Panels plan nothing until the URL holds that time (`timeReady`, latched while rendering).
+  // Someone who left while the board loaded keeps going (#774): the navigation would take them back.
   const [timeTarget, setTimeTarget] = useState<TimeTarget | undefined>(undefined);
   const [timeReady, setTimeReady] = useState(false);
   if (!timeReady && isTimeReady(timeTarget, new URLSearchParams(location.search), time.search)) {
@@ -325,8 +327,9 @@ function BoardEditor({
   }
   const opened = useRef(false);
   const { timeZone } = time;
+  const isLeaving = useIsLeaving();
   useEffect(() => {
-    if (opened.current) return;
+    if (opened.current || isLeaving(location.pathname)) return;
     opened.current = true;
     const st: unknown = location.state;
     const linkState = isLinkState(st);
@@ -348,7 +351,7 @@ function BoardEditor({
     }
     setTimeTarget(init ?? 'url');
     if (linkState && st.edit === true) dispatch({ type: 'enterEdit' });
-  }, [location, navigate, latest, clock, timeZone]);
+  }, [location, navigate, latest, clock, timeZone, isLeaving]);
 
   // Leaving for another page asks first; time and refresh changes (same path) never do.
   const blocker = useBlocker(

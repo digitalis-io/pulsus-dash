@@ -44,6 +44,7 @@ import { framePlan } from '../../vis/framePlan';
 import { statPlan } from '../../vis/stat';
 import { GAP } from '../../boards/layout';
 import { panelUnits } from '../../vis/units';
+import { focusIn } from '../../test/focusIn';
 
 // The panel editor's Query field loads the editor chunk: a textarea stands in (plan #64 A.5).
 vi.mock('../../editor/editor', () => import('../../test/fakeEditor'));
@@ -98,6 +99,10 @@ async function addPanel(user: ReturnType<typeof open>['user'], name = 'Add panel
   await user.click(within(d).getByRole('button', { name: 'Done' }));
   await waitFor(() => {
     expect(screen.queryByRole('dialog', { name: 'Edit panel' })).toBeNull();
+  });
+  // The focus goes to the added panel's menu button, a frame later (`focusIn.ts`).
+  await waitFor(() => {
+    expect(screen.getByRole('button', { name: 'Panel menu: Untitled panel' })).toHaveFocus();
   });
 }
 
@@ -438,18 +443,11 @@ describe('edit mode', () => {
     expect(liveRegion()).toHaveTextContent('Pods: column 7, row 9, 6 × 10');
   });
 
-  it('board is full', async () => {
+  // Two tests (#774): one that opened both boards took 10 s on a busy host, half its limit.
+  it('board is full: no space', async () => {
     const tall = Array.from({ length: 100 }, (_, i) => grid(i + 1, [0, i * 100, 12, 100]));
-    const many = Array.from({ length: 200 }, (_, i) =>
-      grid(i + 1, [i % 12, Math.floor(i / 12), 1, 1]),
-    );
     const api = new StubApi(
-      seedWith({
-        boards: [
-          stubBoard('b-8', { title: 'Full', panels: tall, sections: [] }),
-          stubBoard('b-9', { title: 'Many', panels: many, sections: [] }),
-        ],
-      }),
+      seedWith({ boards: [stubBoard('b-8', { title: 'Full', panels: tall, sections: [] })] }),
     );
     const full = open('/t/demo/board/b-8', { api });
     await editMode(full.user);
@@ -458,8 +456,15 @@ describe('edit mode', () => {
     expect(liveRegion()).toHaveTextContent(noSpace);
     expect(statusLine()).toHaveTextContent(noSpace);
     expect(panelTitles()).toHaveLength(100);
-    full.view.unmount();
+  });
 
+  it('board is full: 200 panels', async () => {
+    const many = Array.from({ length: 200 }, (_, i) =>
+      grid(i + 1, [i % 12, Math.floor(i / 12), 1, 1]),
+    );
+    const api = new StubApi(
+      seedWith({ boards: [stubBoard('b-9', { title: 'Many', panels: many, sections: [] })] }),
+    );
     const many200 = open('/t/demo/board/b-9', { api });
     await editMode(many200.user);
     await many200.user.click(screen.getByRole('button', { name: 'Add panel' }));
@@ -855,7 +860,7 @@ describe('saving', () => {
       api.next.resolve(undefined);
       await api.next.promise;
     });
-    expect(await screen.findByText(text, {}, { timeout: 4000 })).toBeVisible();
+    expect(await screen.findByText(text)).toBeVisible();
     expect(panelTitles()).toHaveLength(5);
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
     const nav = screen.getByRole('navigation', { name: 'Main' });
@@ -963,6 +968,7 @@ describe('panel tools', () => {
     await waitFor(() => {
       expect(d.querySelector('canvas')).not.toBeNull();
     });
+    await focusIn(() => d);
     await user.keyboard('{Escape}');
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Request rate' })).toBeNull();
@@ -1307,7 +1313,8 @@ describe('panel editor dialog', () => {
   it('added panel: focus returns to its menu', async () => {
     const t = await setup();
     await t.user.click(screen.getByRole('button', { name: 'Add panel' }));
-    await screen.findByRole('dialog', { name: 'Edit panel' });
+    const added = await screen.findByRole('dialog', { name: 'Edit panel' });
+    await focusIn(() => added);
     await t.user.keyboard('{Escape}');
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Panel menu: Untitled panel' })).toHaveFocus();

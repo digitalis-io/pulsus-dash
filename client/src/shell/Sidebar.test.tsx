@@ -6,6 +6,7 @@ import { ApiError } from '../api/types';
 import { failingApi } from '../test/failingApi';
 import { seedWith } from '../test/seeds';
 import { renderApp } from '../test/renderApp';
+import { LATE } from '../test/late';
 
 async function groups() {
   const nav = await screen.findByRole('navigation', { name: 'Main' });
@@ -77,13 +78,11 @@ describe('starred and recent groups', () => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
     });
-    await waitFor(
-      () => {
-        expect(linksAfter(starred)).toEqual(['Checkout latency', 'Service overview']);
-        expect(linksAfter(recent)).toEqual([EDGE]);
-      },
-      { timeout: 1_000 },
-    );
+    // Someone back from another tab looks at the list now.
+    await waitFor(() => {
+      expect(linksAfter(starred)).toEqual(['Checkout latency', 'Service overview']);
+      expect(linksAfter(recent)).toEqual([EDGE]);
+    }, LATE);
     act(() => {
       focusManager.setFocused(undefined);
     });

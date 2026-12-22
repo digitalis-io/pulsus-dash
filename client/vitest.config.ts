@@ -53,6 +53,9 @@ export default defineConfig({
           environment: 'jsdom',
           include: ['src/**/*.perf.test.ts', 'src/vis/fields.bench.test.ts'],
           setupFiles: ['src/test/setup.ts'],
+          // All of `steadyMs`'s rounds, over budget on a busy host: the test then reports the
+          // figure, not a timeout.
+          testTimeout: 60_000,
           sequence: { groupOrder: 1 },
         },
       },

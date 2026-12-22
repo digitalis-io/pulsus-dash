@@ -12,6 +12,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { queryHash } from '../src/alerts/links/hash.ts';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
+import { animationsDone } from './helpers.ts';
 
 const OVERLAYS = '**/api/dash/v1/alerting/explore/overlays?*';
 const RANGE = '**/api/dash/v1/query/promql/range*';
@@ -118,6 +119,9 @@ async function plotBox(page: Page) {
 }
 
 async function axeClean(page: Page): Promise<void> {
+  // The controls' colours change over a transition (a theme change, the current page's link):
+  // measured during it, their contrast is wrong.
+  await animationsDone(page);
   const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
   const bad = r.violations
     .filter((v) => v.impact === 'serious' || v.impact === 'critical')

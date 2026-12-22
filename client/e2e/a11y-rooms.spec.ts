@@ -343,7 +343,10 @@ async function boardStates(page: Page, check: (state: string) => Promise<void>):
   await page.addInitScript(() => {
     if (sessionStorage.getItem('a11y-failQuery') === null) {
       sessionStorage.setItem('a11y-failQuery', '1');
-      localStorage.setItem('pulsus-dash.stub.failQuery', '1');
+      localStorage.setItem(
+        'pulsus-dash.stub.failQuery',
+        JSON.stringify({ query: 'sum(rate(http_requests_total[5m]))', times: 1 }),
+      );
     }
   });
   await open(page, '/t/demo/board/b-1');

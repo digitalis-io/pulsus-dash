@@ -157,12 +157,9 @@ describe('unit:colour-by-3d (workspace)', () => {
     act(() => {
       ws.emit('view3d', { available: true, view: '3d', p: 1, style: 'waterfall' });
     });
-    await waitFor(
-      () => {
-        const bar = document.querySelector('[data-workspace-3d] [data-colour-bar]');
-        expect(bar?.getAttribute('data-colour-bar')).toBe('thresholds');
-      },
-      { timeout: 4000 },
-    );
-  }, 15_000);
+    await waitFor(() => {
+      const bar = document.querySelector('[data-workspace-3d] [data-colour-bar]');
+      expect(bar?.getAttribute('data-colour-bar')).toBe('thresholds');
+    });
+  });
 });

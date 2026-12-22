@@ -51,20 +51,8 @@ afterEach(() => {
   setTableViewEnv(null);
 });
 
+// The 2 000-row sort's time budget is in `view.perf.test.ts` (the `perf` project).
 describe('unit:table-view-perf', () => {
-  it('a 2 000-row sort on the main thread takes at most 16 ms', () => {
-    const m = tableModel(manyHosts(2000), null, DEFAULT_TABLE_OPTIONS, CTX);
-    expect(tableView(m, SORT).shown).toBe(2000);
-    const times: number[] = [];
-    for (let i = 0; i < 7; i++) {
-      const t0 = performance.now();
-      tableView(m, SORT);
-      times.push(performance.now() - t0);
-    }
-    times.sort((a, b) => a - b);
-    expect(times[3]).toBeLessThanOrEqual(16);
-  });
-
   it(`up to ${String(MAIN_THREAD_ROWS)} rows stay on the main thread`, async () => {
     let created = 0;
     setTableViewEnv({

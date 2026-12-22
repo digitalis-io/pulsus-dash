@@ -4,6 +4,7 @@
  */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
+import { animationsDone } from './helpers.ts';
 
 export const RULES_API = '/api/dash/v1/alerting/rules';
 
@@ -84,6 +85,8 @@ export async function axeBothThemes(page: Page): Promise<void> {
     await page.evaluate((t) => {
       document.documentElement.dataset['theme'] = t;
     }, theme);
+    // The controls' colours change over a transition: measured during it, their contrast is wrong.
+    await animationsDone(page);
     const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
     const bad = r.violations
       .filter((v) => v.impact === 'serious' || v.impact === 'critical')

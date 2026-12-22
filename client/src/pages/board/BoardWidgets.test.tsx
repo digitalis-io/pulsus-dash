@@ -46,6 +46,7 @@ import { installIntersectionObserver } from '../../test/fakeIntersectionObserver
 import { F } from '../../test/fakePromSource';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
 import { seedWith } from '../../test/seeds';
+import { focusBack } from '../../test/focusIn';
 
 vi.mock('../../editor/editor', () => import('../../test/fakeEditor'));
 
@@ -220,6 +221,7 @@ async function done(t: Board, d: HTMLElement): Promise<void> {
   await waitFor(() => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+  await focusBack();
 }
 
 /** The toolbar's Save: behind an open editor too (the board is `aria-hidden` then). */
@@ -531,6 +533,7 @@ describe('unit:board-list-editor-invalid', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
+    await focusBack();
 
     // Esc with an invalid Rows: the dialog closes, the draft keeps 5, Save goes ahead.
     d = await editList(t, 'Find');

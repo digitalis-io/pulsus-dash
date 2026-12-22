@@ -1,7 +1,7 @@
 import { fromAbsolute, toCalendarDateTime } from '@internationalized/date';
 import { describe, expect, it } from 'vitest';
 import { mulberry32 } from '../../test/random';
-import { timeTicks, type TimeTick } from './timeTicks';
+import { firstStep, STEPS, ticksFor, timeTicks, type Args, type TimeTick } from './timeTicks';
 
 const ZONES = ['Europe/London', 'UTC', 'America/New_York', 'Asia/Kolkata', 'Australia/Lord_Howe'];
 const measure = (s: string): number => 7 * s.length;
@@ -127,5 +127,94 @@ describe('unit:ticks-prop DST examples', () => {
       '06:00',
       '06:30',
     ]);
+  });
+});
+
+// #774: no label fits a plot this narrow, and the search must not try every smaller step's
+// thousands of instants on each frame. Work is counted, not timed: `measure` runs once per instant.
+describe('a plot narrower than every label', () => {
+  it.each([
+    ['one hour', 3_600_000],
+    ['24 hours', 86_400_000],
+    ['one year', YEAR_TO - YEAR_FROM],
+  ])('%s: gives up after a few hundred instants', (_, range) => {
+    let measured = 0;
+    const ticks = timeTicks({
+      fromMs: YEAR_FROM,
+      toMs: YEAR_FROM + range,
+      widthPx: 24,
+      timeZone: 'Europe/London',
+      measure: (t) => {
+        measured += 1;
+        return measure(t);
+      },
+      minGapPx: GAP,
+    });
+    expect(ticks).toEqual([]);
+    expect(measured).toBeLessThan(500);
+  });
+});
+
+// #774 review r1: the early end takes no label from a plot that had one. The search without it is the
+// old code: every smaller step, in turn.
+describe('a plot about as wide as its labels', () => {
+  /** Text widths in the shape of a proportional font: `1` and `:` narrow, letters wide. */
+  const proportional = (s: string): number =>
+    Array.from(s).reduce(
+      (w, c) => w + (c === '1' ? 5 : /[: ]/.test(c) ? 3 : /[a-z]/i.test(c) ? 8 : 7),
+      0,
+    );
+  /** Every smaller step in turn, to the end. */
+  const fullSearch = (a: Args): TimeTick[] => {
+    for (const s of STEPS.slice(0, firstStep(a) + 1).reverse()) {
+      const ticks = ticksFor(s, a);
+      if (ticks.length > 0) return ticks;
+    }
+    return [];
+  };
+  const MIN = 60_000;
+  const HOUR = 60 * MIN;
+  const DAY = 24 * HOUR;
+  const RANGES = [5 * MIN, HOUR, 6 * HOUR, DAY, 7 * DAY, 30 * DAY, 180 * DAY, 365 * DAY];
+  const args = (range: number, widthPx: number, timeZone: string, width: typeof measure): Args => ({
+    fromMs: Date.UTC(2026, 2, 28, 11, 33),
+    toMs: Date.UTC(2026, 2, 28, 11, 33) + range,
+    widthPx,
+    timeZone,
+    measure: width,
+    minGapPx: GAP,
+  });
+
+  it.each([
+    ['fixed', measure, 35],
+    ['proportional', proportional, 23],
+  ])('keeps every label the full search finds (%s widths)', (_, width, narrowest) => {
+    let labelled = 0;
+    // UTC converts without the zone's rules, which makes the full search quick enough to compare.
+    for (const range of RANGES)
+      for (let w = narrowest - 1; w <= narrowest + 17; w += 2) {
+        const a = args(range, w, 'UTC', width);
+        const full = fullSearch(a);
+        if (full.length > 0) labelled += 1;
+        expect(timeTicks(a), `${String(range / HOUR)} h at ${String(w)} px`).toEqual(full);
+      }
+    expect(labelled).toBeGreaterThan(20);
+    // Across a clock change.
+    for (const w of [narrowest, narrowest + 4]) {
+      const a = args(DAY, w, 'Europe/London', width);
+      expect(timeTicks(a)).toEqual(fullSearch(a));
+    }
+  });
+
+  it('measures each minute of the day at most once a step, not every instant', () => {
+    let measured = 0;
+    timeTicks({
+      ...args(365 * DAY, 24, 'Europe/London', proportional),
+      measure: (t) => {
+        measured += 1;
+        return proportional(t);
+      },
+    });
+    expect(measured).toBeLessThan(8_000);
   });
 });
