@@ -4,7 +4,7 @@
  * (`wire/fixtures/alert-message-links/links.json`, written and checked by Go `TestAlertMessageLinks`)
  * opens a page of the app: the rule's, at the time range of the link, or the rule list.
  */
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -147,6 +147,38 @@ describe('the tenant of a link', () => {
     await heading(title);
     expect(read).toHaveBeenCalledTimes(1);
   });
+
+  it('a read that fails is not repeated by the page, but by a later visit', async () => {
+    const api = await apiWith(new ApiError('network', 'down'));
+    const read = vi.spyOn(api, 'getAlertRule');
+    const { router } = follow(LINK, api);
+    await screen.findByText('The rule could not be read');
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(() => router.navigate(RULES));
+    await heading('Rules');
+    const later = Date.now() + 60_000;
+    vi.spyOn(Date, 'now').mockReturnValue(later);
+    await act(() => router.navigate(`${RULES}/${uid}`));
+    await waitFor(() => {
+      expect(read).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('says that it opens the link while the rule is read', async () => {
+    const api = await apiWith({});
+    const rule = await api.getAlertRule(uid);
+    let answer: (r: AlertRule) => void = () => undefined;
+    vi.spyOn(api, 'getAlertRule').mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    follow(LINK, api);
+    expect((await screen.findByRole('status')).textContent).toBe('Opening the link…');
+    answer(rule);
+    await heading(title);
+    expect(screen.queryByText('Opening the link…')).toBeNull();
+  });
 });
 
 describe('a rule that cannot be opened explains itself', () => {
@@ -187,8 +219,19 @@ describe('a rule that cannot be opened explains itself', () => {
     );
   });
 
-  it.each(['/a/nothing', `/a/${uid}/00000000000000a1/x`])('%s is no page', async (link) => {
-    follow(link, await apiWith({}));
+  // As the server's `pushlink.Parse`, which answers each of these 404.
+  it.each([
+    ['no window', '/a/nothing'],
+    ['half a window', `/a/${uid}/00000000000000a1/x`],
+    ['cut short: it ends before it starts', `/a/${uid}/00000000000000a1/hu9j0.hu9`],
+    ['a leading zero', `/a/${uid}/00000000000000a1/0hu9j.hu9q3`],
+    ['a bad fingerprint', `/a/${uid}/XYZ/hu9j0.hu9q3`],
+    ['a bad uid', '/a/Bad_UID/00000000000000a1/hu9j0.hu9q3'],
+  ])('a damaged push link is no page: %s', async (_, link) => {
+    const api = await apiWith({});
+    const read = vi.spyOn(api, 'getAlertRule');
+    follow(link, api);
     await heading('Page not found');
+    expect(read).not.toHaveBeenCalled();
   });
 });
