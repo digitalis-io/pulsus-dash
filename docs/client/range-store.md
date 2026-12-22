@@ -10,7 +10,7 @@ and [ADR-0039](../../designs/adr/0039-data-crossfade-on-the-seam.md); the user's
 
 | Module | Role |
 |---|---|
-| `src/data/buckets.ts` | bucket math: `bucketOf`, `bucketStartMs`, `bucketLastMs`, `runsOf` |
+| `src/data/buckets.ts` | bucket math: `bucketOf`, `bucketStartMs`, `bucketLastMs`; the requests' lengths: `RUN_BUCKETS`, `padOf`, `windowsOf`, `settleMs` |
 | `src/data/rangeStore.ts` | the store: identities, segments, writes, freshness, assembly, scope and lease, jobs, the ladder and coarse first |
 | `src/data/rangeStitch.ts` | stitching segment parts, slicing the visible grid, the completeness merge |
 | `src/data/rangeFill.ts` | the rank 0 fill from other steps (Part B) |
@@ -23,11 +23,44 @@ and [ADR-0039](../../designs/adr/0039-data-crossfade-on-the-seam.md); the user's
 ## Buckets and identities
 
 Bucket `k` at step `s` covers the grid points `k·256·s … (k·256 + 255)·s`. A PromQL range value at
-a grid time depends only on that time and the step, so buckets fetched apart stitch into exactly
-what one request returns. A **run** of at most 42 buckets (10 752 points) is one request: `from` is
-its first point, `to` its last, and `step_ms` the step, a PromQL ladder entry (`PROM_LADDER_MS`);
-the BFF checks it is on the ladder (else 400 `/step_ms`) and plans as before (`promGridAt` mirrors
-the server's `PromGridStep`, checked against `wire/fixtures/json/promql-step-at.json`).
+a grid time depends on that time, the step and the **length of the request** (below), so buckets
+fetched apart by requests of one length stitch into one chart. A **run** is the buckets of one
+request: `from` is its first point, `to` the last point of its pad, and `step_ms` the step, a PromQL
+ladder entry (`PROM_LADDER_MS`); the BFF checks it is on the ladder (else 400 `/step_ms`) and plans
+as before (`promGridAt` mirrors the server's `PromGridStep`, checked against
+`wire/fixtures/json/promql-step-at.json`).
+
+### One length per step (#811)
+
+PulsusDB answers a longer request from a coarser rollup level: with its documented defaults raw
+samples below 1 h, 60 s blocks from 1 h, 12 min blocks from 24 h, 2 h blocks from 7 d and 1 d blocks
+from 90 d. An installation can move these points, the function and its window matter too, and the
+answer doesn't name its level. If a first load asked for 26 h and a refresh for 4 h, the newest part
+of the chart would be finer than the rest, with a visible edge.
+
+So **every request of a step has one length**, whatever it is for: a first load, a refresh, a pan, a
+flank, the coarse pass or the ladder ([ADR-0087](../../designs/adr/0087-range-requests-of-one-length-per-step.md)).
+It covers `RUN_BUCKETS` buckets (n) and a **pad** (`padOf`) of points after them, which are dropped:
+the end of a request cuts the level's last block off, so its last points differ from another
+request's. The pad covers a block of the next coarser documented level. The length is
+`(256 n − 1 + pad) × step`. The level is what the documented defaults give; another installation may
+give another one, but the same one to every part.
+
+| Step | 15 s | 30 s | 60 s | 2 m | 5 m | 10 m | 12 m | 15 m | 30 m | 1 h | 2 h | 3 h | 6 h | 12 h | 1 d |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| n | 4 | 3 | 5 | 2 | 1 | 3 | 3 | 2 | 1 | 4 | 4 | 2 | 1 | 1 | 4 |
+| Pad, points | 48 | 24 | 12 | 6 | 4 | 12 | 10 | 8 | 4 | 24 | 12 | 8 | 4 | 4 | 4 |
+| Level | 60 s | 60 s | 60 s | 60 s | 60 s | 12 m | 12 m | 12 m | 12 m | 2 h | 2 h | 2 h | 2 h | 1 d | 1 d |
+
+`windowsOf(buckets, n)` turns the buckets that are missing into requests, newest first: each ends at
+the newest bucket not covered yet and reaches n buckets back (or starts at bucket 0). A request can
+therefore bring buckets nobody asked for; `need` is the oldest one that was. Limits:
+
+- At 15 s, 30 s, 10 min, 1 h and 12 h the level is coarser than the step.
+- Where an installation switches just below a length in the table, the level is coarser there. Parts
+  match up to a level of `pad` steps; past it the last points of a join may differ.
+- A panel that sends one request per window may change its level as a whole when its window crosses a
+  switch point.
 
 An **identity** is `{tenant, scope, text, vars, rate, rangeMs, stepMs}`: the scope epoch (below),
 the raw text, the variables the text references, the rate chip, the window the range macros see
@@ -96,12 +129,15 @@ grid's last point.
 ## Writes, ordering and freshness
 
 Each job takes a generation number when it starts. A response is stored per bucket only if its
-generation, refresh epoch and anchor are all at least the held bucket's; an aborted job's response
-is never stored, nor is a response under another scope.
+generation, refresh epoch and anchor are all at least the held bucket's **and the held bucket isn't
+fresh** for the job: a request is longer than what it was sent for, and what is on screen must not
+change for the rest of it. An aborted job's response is never stored, nor is a response under another
+scope. What is stored is a copy (`stitch`) that spans the replaced buckets, so a refresh keeps only
+its tail, not the four buckets before it. When every bucket is kept, nothing is stored.
 
 | Bucket `k` of segment `s` | Fresh for view `v` when |
 |---|---|
-| settled: it ends before `s.anchorMs − 5 min` | `s.epoch === v.epoch` |
+| settled: it ends before `s.anchorMs − settleMs(step, pad)`, the longer of 5 min and the pad (12 min at 15 s, 30 s and 60 s; 20 min at 5 min): the level's last blocks are complete by then | `s.epoch === v.epoch` |
 | volatile | `s.epoch === v.epoch` and `s.anchorMs === v.anchorMs` |
 
 So pans and zooms reuse everything; a relative-window refresh (the anchor moves) refetches only the
@@ -153,7 +189,7 @@ their volume.
 | reserved slot | while startable non-interactive work waits and none runs, interactive holds at most N − 1; held context is not startable, so it reserves no slot |
 | preemption | an interactive job finding exactly N running, with ≥ 2 non-interactive of which ≥ 1 context, aborts the newest **context** job and requeues it at the head of its class. `refine`, the visible fine pass, is never preempted: at the cap a new interactive job waits for one response (refine holds at most L slots, so N − L stay free). Above N (after the caps dropped) it waits for running work to fall to N |
 | fetch priority | interactive `high`, refine `auto`, the rest `low` |
-| cancellation | `retain` cancels every job with no wanted bucket in the same call (HTTP/2 RST); a newer job for the same run cancels the older; no linger. On a `release`, a visible pass already answering is kept ([below](#the-context-gate-562)) |
+| cancellation | `retain` cancels every job with no wanted bucket in the same call (HTTP/2 RST); a newer job for the same run cancels the older, unless a load still waits for the older one (`coveringJob`): a tick during a slow cold load sends one request beside it and the cold one goes on; no linger. On a `release`, a visible pass already answering is kept ([below](#the-context-gate-562)) |
 
 ### Limits by protocol
 
@@ -190,10 +226,10 @@ N/L depend on how the browser reaches the API (#554):
 
 | Producer | When |
 |---|---|
-| the **zoom-out ladder** | once [armed](#the-context-gate-562), after a line view's flanks are fresh (`prefetchFresh`): 3× and 9× the window about its centre, each at its own `promGrid` step (two points per CSS px), `background`; a level at the view's step or the previous level's is skipped; a relative refresh keeps its volatile head up to `PREFETCH_MAX_AGE_MS` |
-| **coarse first** (PRF-027) | a cold line view (nothing held at its step, no fill covering it): a run at `coarseStep` (`promGrid` at a quarter of the sample width: half a point per CSS px) `interactive`, then the fine run `refine` once the view has been unchanged for 120 ms (T07-011); skipped when the coarse step equals the fine one. A failed coarse pass fails the load at once (its error is the panel's), except a refused one (429): the fine pass is sent all the same. Once the fine answer is held, the coarse pass's error counts for nothing |
+| the **zoom-out ladder** | once [armed](#the-context-gate-562), after a line view's flanks are fresh (`prefetchFresh`): 3× and 9× the window about its centre, each at its own `promGrid` step (two points per CSS px), `background`; a level at the view's step or the previous level's is skipped, and so is one that takes more than `LADDER_MAX_REQUESTS` (3) requests: a zoom-out then loads it as any cold view (24 h at 632 px: the 3× level at 2 min takes 5, so only the 10 min one is prefetched); a relative refresh keeps its volatile head up to `PREFETCH_MAX_AGE_MS` |
+| **coarse first** (PRF-027) | a cold line view (nothing held at its step, no fill covering it): a run at `coarseStep` (`promGrid` at a quarter of the sample width: half a point per CSS px) `interactive`, then the fine run `refine` once the view has been unchanged for 120 ms (T07-011); skipped when the coarse step equals the fine one, and when it would take **two or more requests and at least as many as the fine one** (24 h at 632 px: 2 and 2). The newest fine window then goes in its place, `interactive`; the others follow as `refine` after the same 120 ms, so every panel of a board still has a picture first (most of its window; the rest is a gap until its request lands). A failed coarse pass (or first window) fails the load at once (its error is the panel's), except a refused one (429): the fine pass is sent all the same. Once the fine answer is held, the coarse pass's error counts for nothing |
 | the **fill** | `peekFilled`: missing visible buckets drawn from the family's other steps at their own sample times (never resampled), the step nearest the view's by ratio (a tie to the finer); a span nothing covers is a gap. While less than half of the window on screen is held at the view's step, one other step that covers all of the window draws it alone (a fine block beside a coarse rest reads as a change in the data), unless its last value is older than the held blocks' |
-| the **busy retry** (`whenFree`) | a run at the view's own step that is on screen and refused (429 `busy`) is sent again up to three times, after at least 0.5, 1 and 2 s (`BUSY_WAITS_MS`), or after `Retry-After` when that is longer, at most 5 s, plus up to a fifth. It keeps its scheduler slot while it waits, and a release, a view change or a scope change ends the wait. Coarse passes, flanks and the ladder aren't sent again |
+| the **busy retry** (`whenFree`) | a run at the view's own step, one of whose needed buckets (`need` to its newest) is on screen, that is refused (429 `busy`) is sent again up to three times, after at least 0.5, 1 and 2 s (`BUSY_WAITS_MS`), or after `Retry-After` when that is longer, at most 5 s, plus up to a fifth. It keeps its scheduler slot while it waits, and a release, a view change or a scope change ends the wait. Coarse passes, flanks and the ladder aren't sent again, except a flank that a view has come to wait for (its `need` then reaches down to that view's bucket) |
 
 A fill is **rank 0** and is the panel's placeholder; the view's own step is **rank 1**. Ranks never
 regress: rank 1 is assembled from view-step buckets only. When the rank 1 answer replaces a rank 0
@@ -204,8 +240,8 @@ Worked numbers at 600 CSS px (1 200 points):
 | Window | View step | Coarse step | 3× level | 9× level |
 |---|---|---|---|---|
 | 1 h | 15 s | none (12 s → 15 s) | skipped (15 s) | 30 s |
-| 6 h | 15 s | 60 s | 60 s | 120 s |
-| 24 h | 60 s | 300 s | 300 s | 600 s |
+| 6 h | 15 s | 60 s | 60 s | 120 s, not prefetched (4 requests or more) |
+| 24 h | 60 s | 300 s, skipped (it saves no request) | 300 s, not prefetched | 600 s |
 
 And at 400 CSS px (a quarter-width panel): 6 h is 30 s, coarse 120 s, 3× 60 s, 9× 300 s.
 
@@ -213,16 +249,16 @@ The coarse pass is only a placeholder: once every visible bucket is held at the 
 panel shows rank 1, and a coarse answer that lands later (after a range change, behind the range
 morph) is stored but never replaces it (`usePanelRun.test.tsx`, "the coarse placeholder gives way").
 
-Zooming out 3× about the centre lands on the 3× level's step and buckets: full resolution, no
-request.
+Zooming out 3× about the centre lands on the 3× level's step and buckets: full resolution, and no
+request where that level was prefetched.
 
 ## The context gate (#562)
 
 The flanks and the zoom-out ladder are **context**: work that serves a later gesture, not what is
 on screen. On a cold board they used to compete with the panels still loading, and auto-refresh
 ticks resubmitted (and cancelled) them. The page's store is **gated** (`createRangeStore({
-context: 'gated' })` in `useRangeStore`), so a cold line panel sends at most two requests (coarse
-and fine) until the page is quiet.
+context: 'gated' })` in `useRangeStore`), so a cold line panel sends only its coarse and fine
+requests (2 or 3 in all at 6 h, 24 h and 7 d) until the page is quiet.
 
 | Rule | Behaviour |
 |---|---|
@@ -252,10 +288,12 @@ Limits and fallbacks:
 | segments, pinned included | `STORE_BYTES` 128 MiB; LRU over the unpinned (a segment is pinned while a retained view wants one of its buckets) |
 | stitched spans of retained views | `ASSEMBLY_BYTES` 64 MiB; flank buckets trimmed outermost first |
 | one held span | `HELD_CELLS` 2²¹ series × points (at two points per CSS px a 1 000 px line view holds about 6 000 points with its flanks: about 350 series before it bypasses) |
-| responses in flight | at most N ([limits](#limits-by-protocol)); once an identity's series count is known, flank and ladder runs past `HELD_CELLS` are not requested |
+| responses in flight | at most N ([limits](#limits-by-protocol)); once an identity's series count is known, flank and ladder runs whose needed buckets are past `HELD_CELLS` are not requested |
 
-A segment counts `8 × points × (series + 1) + points × series / 8` bytes. A **visible** run over
-`HELD_CELLS`, one that still does not fit after evicting every unpinned segment, or a response not
+A segment counts `8 × points × (series + 1) + points × series / 8` bytes. The bounds are checked for
+the copy that is stored: first with every bucket the answer brings, then only from `need` on. A
+**visible** run over `HELD_CELLS`, a view whose visible buckets alone are (known once an answer is in:
+checked before it sends more and when its requests are in), a run that still does not fit after evicting every unpinned segment, or a response not
 on the grid that was asked for, marks the identity **bypassed**: the panel takes today's single
 request (its 500-series cap and notices, `data-store="bypass"`). A flank or ladder run over a bound
 is dropped and that identity's flanks stop until its view changes. `createRangeStore({ enabled:
@@ -264,18 +302,21 @@ single-request path use it.
 
 ## Gates
 
-`unit:range-store` (`src/data/*.test.ts`, `src/boards/rangeView.test.ts`,
+`unit:range-store` (`src/data/*.test.ts`, with the level cases in
+`rangeStore.oneLevel.test.ts`; `src/boards/rangeView.test.ts`,
 `src/boards/usePanelRun.test.tsx`, the Explore case), `e2e:board-overscan` (O1–O6), the Go halves
 (`TestPromGridStep`, `TestRangeStepMs`, `TestRangeScopeHeaders`, `TestScopeEpoch`,
 `itest:scope-seq`), `e2e:board-context` (C1–C6, the context gate, with the fake transcripts
-`context-wave`, `context-slow` and `context-crawl`) and the report-only `bench:range-stitch`
+`context-wave`, `context-slow` and `context-crawl`), `e2e:board-one-level` (the fake's `level` series
+is the level a request of its length would get) and the report-only `bench:range-stitch`
 (`BENCH=1 npx vitest run src/data/rangeStore.bench.test.ts`).
 
 ## Design references
 
 - [ADR-0038](../../designs/adr/0038-page-range-store-and-scope-lease.md),
   [ADR-0039](../../designs/adr/0039-data-crossfade-on-the-seam.md),
-  [ADR-0075](../../designs/adr/0075-board-context-waits-for-the-foreground.md) (the context gate)
+  [ADR-0075](../../designs/adr/0075-board-context-waits-for-the-foreground.md) (the context gate),
+  [ADR-0087](../../designs/adr/0087-range-requests-of-one-length-per-step.md) (one length per step)
 - [T04](../../designs/technical/T04-wire-format-and-data-plane.md) §6.1 (the memory tier), §4.4,
   §5.2, §5.4 v1 notes; T04-017, T04-018
 - [T07](../../designs/technical/T07-scene-query-planner.md) T07-011, T07-012 v1, §4.6 v1 note

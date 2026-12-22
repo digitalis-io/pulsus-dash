@@ -1,0 +1,71 @@
+# ADR-0087: Range requests of one length per step
+
+| | |
+|---|---|
+| **Status** | Proposed |
+| **Amends** | [ADR-0038](0038-page-range-store-and-scope-lease.md) §1 (a value also depends on the length of its request; one request is a fixed number of buckets and a pad, not up to 42), §2 (a bucket that is still fresh is kept when an answer brings it again), §4 (a bucket is settled after the longer of 5 min and the pad) |
+| **Applies** | [ADR-0039](0039-data-crossfade-on-the-seam.md) (ranks), [ADR-0075](0075-board-context-waits-for-the-foreground.md) (the context gate) |
+| **Source** | #811; its plan reviews r1 and r2 (the pad, the first picture of a cold board, requests that a view waits for) |
+| **See** | [T04](../technical/T04-wire-format-and-data-plane.md) §6.1, [T07](../technical/T07-scene-query-planner.md) §4.3, §4.6; [09](../product/09-performance-contract.md) PRF-026, PRF-027, PRF-028; `e2e:board-one-level`, `unit:range-store` ([T05](../technical/T05-testing-and-performance.md) §7.1) |
+
+## Context
+
+PulsusDB picks the rollup level of a range query from its length, not from its step. ADR-0038 fetches a
+chart in parts and took it that a value depends only on its time and the step. A first load of 24 h asked for
+26 h and got 12 min blocks; the auto-refresh asked for the newest 4 h and got 60 s blocks. The newest part of
+every such chart was finer than the rest, with an edge between them, and one hour's values changed by up to
+63 % when a refresh replaced them.
+
+The client can't predict the level: the switch points are settings of the installation, they also move with
+the function and its rate window, and the answer doesn't name the level. Two requests of one length do give
+the same values at every step tried, except for their last points: the end of a request cuts the last block off.
+
+## Decision
+
+**Every range request of a step has one length, whatever it is for.** The length is a number of 256-step
+buckets fixed per step, and a pad of points after them that are dropped.
+
+1. **The length** is `(256 n − 1 + pad) × step`. n is chosen per step so that a view takes few requests and
+   the documented defaults give a level that fits the step: 4 at 15 s, 3 at 30 s, 5 at 60 s, 2 at 2 min, 1 at
+   5 min, 3 at 10 and 12 min, 2 at 15 min, 1 at 30 min, 4 at 1 h and 2 h, 2 at 3 h, 1 at 6 h and 12 h, 4 at 1 d.
+2. **The pad** covers one block of the next coarser documented level, and is at least 4 points. So the end
+   cuts no block of a point that is kept, also where an installation switches earlier.
+3. **Which buckets.** Missing buckets are covered newest first; each request ends at the newest bucket not
+   covered yet and reaches n buckets back. It may bring buckets that nobody asked for.
+4. **Writes.** A bucket that is still fresh keeps its data when an answer brings it again, so what is on
+   screen doesn't change for a flank. The store keeps a copy of the replaced buckets only: a refresh doesn't
+   hold on to the rest of its answer.
+5. **Settled.** A bucket is settled when it ended longer ago than 5 min and than the pad: only then are its
+   last blocks complete.
+6. **The coarse pass** of a cold view is left out when it would take two or more requests and at least as
+   many as the refined one. The newest refined request then goes at the coarse pass's priority and the others
+   at the refined pass's, so every panel of a board has a picture before the others are completed.
+7. **The ladder** leaves out a level that takes more than 3 requests.
+8. **A slow load goes on.** A refresh asks for the same run as a cold load in flight. It doesn't cancel that
+   request while a view waits for its older buckets.
+
+## Consequences
+
+- The level of a chart changes only with its step. This holds for boards and Explore, on any installation,
+  without reading its settings.
+- A cold 24 h or 7 d line panel takes 2 requests, as before, and 6 h takes 3 instead of 2. A refresh stays at
+  1, but asks for 1 292 points at a 60 s step instead of 256.
+- **Limits: 5 min.** One bucket a request: a cold 7 d chart wider than 672 px takes 9 refined requests, where it
+  took 1. Three buckets would take 3, but give 12 min blocks at a 5 min step, also for 2 to 5 days.
+- **Limits: coarser than the step.** At 15 s, 30 s, 10 min, 1 h and 12 h the documented level is coarser than
+  the step, as before.
+- **Limits: an early switch.** Where an installation switches just below a length above, the level is coarser
+  there. Parts match up to a level of `pad` steps; past it the last points of a join may differ.
+- **Limits: single requests.** A panel that sends one request per window may change its level as a whole when
+  its window crosses a switch point.
+- **Limits: the backtest.** The rule editor's backtest joins chunks of its own and still shows two levels (#814).
+
+## Alternatives considered
+
+| Alternative | Rejected because |
+|---|---|
+| One bucket per request | About 4 times the requests: 30 panels of 24 h take 15 s to complete instead of 3 |
+| A refresh as long as the first load | Flanks, pans and zooms still get another level |
+| The BFF splits a request into equal parts | Up to 54 upstream queries for a view, against 16 slots per tenant: refusals |
+| Mark the parts by their level and fetch again | The answer doesn't name its level |
+| Lengths from the installation's settings | The settings aren't readable over the API, and the function moves the switch points |

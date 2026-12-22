@@ -134,8 +134,10 @@ test.describe('e2e:board-overscan (fake)', () => {
           .slice(before.length)
           .filter((r) => r.step === '15');
         for (const r of after) {
-          // Only the next flank (or the ladder's), wholly outside the new window.
-          expect(meets(r, w, w + HOUR), `${r.start}..${r.end} meets the window`).toBe(false);
+          // Only the next flank: what a request is sent for ends at its last kept point, 48 before
+          // its end (a request at 15 s is four buckets and 48 points, #811), outside the window.
+          const last = span(r)[1] - 48 * 15_000;
+          expect(last < w || last > w + HOUR, `${r.start}..${r.end} is for the window`).toBe(true);
         }
         // Background replenishment waits for the next commit.
         await expect
