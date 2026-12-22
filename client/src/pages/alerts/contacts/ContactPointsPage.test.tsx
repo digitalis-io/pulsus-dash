@@ -62,6 +62,26 @@ describe('contact point list (#763 §4.9)', () => {
     });
   });
 
+  it('keeps the list when it cannot be read again (#764 review r3 #2)', async () => {
+    const s = await open(THREE);
+    expect(await rows()).toHaveLength(3);
+    const list = vi.spyOn(s.api, 'listContactPoints');
+    list.mockRejectedValue(new ApiError('unavailable', 'down'));
+    comeBack();
+    // Once more by itself, a second later.
+    const said = await screen.findByText('The contact points could not be loaded.', undefined, {
+      timeout: 5000,
+    });
+    expect(await rows()).toHaveLength(3);
+    list.mockRestore();
+    await s.user.click(
+      within(said.closest('[role="status"]') as HTMLElement).getByRole('button', { name: 'Retry' }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByText('The contact points could not be loaded.')).toBeNull();
+    });
+  });
+
   it('shows each one with its kinds, marks, routes and health', async () => {
     await open(THREE);
     const [alpha, , gamma] = await rows();

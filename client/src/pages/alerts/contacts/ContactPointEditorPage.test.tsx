@@ -11,6 +11,7 @@ import {
 import { integration, point, saved } from '../../../test/contactsKit';
 import { installResizeObserver } from '../../../test/fakeResizeObserver';
 import { locationOf, renderApp } from '../../../test/renderApp';
+import { comeBack } from '../../../test/routingKit';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -851,6 +852,72 @@ describe('first use (#763 §4.2, acceptance 1)', () => {
     vi.spyOn(api, 'listContactPoints').mockResolvedValue({ items: [], truncated: true });
     renderApp(`${BASE}/new`, { api });
     expect(await isDefault()).toBe(false);
+  });
+
+  /** Coming back, with the list read again. */
+  async function back(s: Awaited<ReturnType<typeof open>>): Promise<void> {
+    const list = vi.spyOn(s.api, 'listContactPoints');
+    comeBack();
+    await waitFor(() => {
+      expect(list).toHaveBeenCalled();
+    });
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+  }
+
+  it('stays the default when its lost create is in the list on return (#764 review r3 #1)', async () => {
+    const s = await open('new', []);
+    await s.user.type(screen.getByRole('textbox', { name: 'Name' }), 'Mine');
+    await addSlack(s.user);
+    expect(await isDefault()).toBe(true);
+    s.create.mockImplementationOnce((body) => {
+      s.contacts.create(body);
+      return Promise.reject(new ApiError('network', 'm'));
+    });
+    s.get.mockRejectedValueOnce(new ApiError('network', 'm'));
+    await s.user.click(save());
+    await waitFor(() => {
+      expect(s.get).toHaveBeenCalled();
+    });
+    await back(s);
+    expect(await isDefault()).toBe(true);
+    await s.user.click(save());
+    expect(await screen.findByText(/Your first save went through/)).toBeTruthy();
+    expect(await isDefault()).toBe(true);
+    await s.user.type(screen.getByRole('textbox', { name: 'Name' }), ' 2');
+    await s.user.click(save());
+    await waitFor(() => {
+      expect(s.contacts.list().items).toMatchObject([{ name: 'Mine 2', isDefault: true }]);
+    });
+  });
+
+  it('does not follow the list once the form is there (#764 review r3 #1)', async () => {
+    const s = await open('new', []);
+    await waitFor(async () => {
+      expect(await isDefault()).toBe(true);
+    });
+    s.contacts.reset([point({ isDefault: true })]);
+    await back(s);
+    expect(await isDefault()).toBe(true);
+    cleanup();
+    const t = await open('new', [point({ isDefault: true })]);
+    await waitFor(() => {
+      expect(document.body.textContent).toContain('already has this role');
+    });
+    t.contacts.reset([]);
+    await back(t);
+    expect(await isDefault()).toBe(false);
+  });
+
+  it('reads again what uses it (#764 review r3)', async () => {
+    const s = await open('payments', [point()]);
+    expect(await screen.findByText(/^No alerts are sent here yet/)).toBeTruthy();
+    s.contacts.reset([point()], {
+      payments: { routes: [{ id: 'r', name: 'Pay', path: [], via: 'receiver' }] as never },
+    });
+    comeBack();
+    await waitFor(() => {
+      expect(screen.queryByText(/^No alerts are sent here yet/)).toBeNull();
+    });
   });
 
   it('says when nothing is sent to a saved point', async () => {

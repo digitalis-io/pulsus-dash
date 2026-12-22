@@ -684,6 +684,73 @@ describe('back from another tab (#764 review r2 #1, #5)', () => {
   });
 });
 
+describe('back, and what could not be read again (#764 review r3 #3, #6, #7)', () => {
+  const counts = (certain: number) => () => ({
+    routes: [{ at: [], routeId: 'root', contactPoint: null, certain, possible: 0 }],
+  });
+
+  it('keeps the counts and the preview of the same version, with Retry', async () => {
+    const s = await openRouting(TREE, ROUTING, (r) => {
+      r.answer = (req) => (req.policy === undefined ? counts(5)() : {});
+    });
+    expect(await screen.findByText('5 rules')).toBeTruthy();
+    await add(s);
+    await settled();
+    const down = vi.spyOn(s.api, 'routingDestinations');
+    down.mockRejectedValue(new ApiError('unavailable', 'down'));
+    comeBack();
+    expect(await screen.findByText('Could not check which rules go where.')).toBeTruthy();
+    expect(screen.getByText('5 rules')).toBeTruthy();
+    await waitFor(() => {
+      expect(impact()).toContain('Could not check');
+    });
+    expect(impact()).toContain('No existing rule');
+    down.mockRestore();
+    s.routing.answer = counts(6);
+    await s.user.click(screen.getAllByRole('button', { name: 'Retry' })[0] as HTMLElement);
+    expect(await screen.findByText('6 rules')).toBeTruthy();
+    expect(screen.queryByText('Could not check which rules go where.')).toBeNull();
+  });
+
+  it('a poll that overtakes it does not put the old counts back', async () => {
+    const s = await openRouting(TREE, ROUTING, (r) => {
+      r.lag = 7;
+      r.answer = counts(5);
+    });
+    expect(await screen.findByText('5 rules')).toBeTruthy();
+    const ask = s.api.routingDestinations.bind(s.api);
+    vi.spyOn(s.api, 'routingDestinations').mockImplementation(async (...a) => {
+      await new Promise((r) => setTimeout(r, 2500));
+      return ask(...a);
+    });
+    s.routing.answer = counts(6);
+    comeBack();
+    expect(await screen.findByText('6 rules', undefined, { timeout: 9000 })).toBeTruthy();
+  });
+
+  it('leaves the focus with someone who went on during a slow save', async () => {
+    const s = await openRouting();
+    const save = s.api.savePolicy.bind(s.api);
+    let fail: () => void = () => undefined;
+    const held = new Promise<void>((r) => (fail = r));
+    vi.spyOn(s.api, 'savePolicy').mockImplementationOnce(async (...a) => {
+      await save(...a);
+      await held;
+      throw new ApiError('network', 'lost');
+    });
+    await add(s, 'mine');
+    await settled();
+    await s.user.click(button('Save route'));
+    const rule = within(screen.getByRole('region', { name: 'Try it' })).getByLabelText('Rule');
+    await s.user.click(rule);
+    act(() => {
+      fail();
+    });
+    expect(await screen.findByText('Saved as v9')).toBeTruthy();
+    expect(document.activeElement).toBe(rule);
+  });
+});
+
 describe('another version (#764 review r1 #1)', () => {
   it('is shown with the contact points as they are now', async () => {
     const s = await openRouting(TREE, ROUTING, undefined, POINTS.slice(1));

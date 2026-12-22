@@ -119,6 +119,22 @@ describe('Notifications card: where a rule goes (#764 §4.6, ALR-071, acceptance
     expect((await lines()).join()).not.toContain('nobody');
   });
 
+  it('keeps its answer when it cannot ask again (review r3)', async () => {
+    let down = false;
+    const ask = show(() => (down ? Promise.reject(new Error('down')) : goes([to('ops')])()));
+    expect((await lines()).join()).toContain('→ Ops webhook');
+    down = true;
+    comeBack();
+    expect(await screen.findByText(/Could not check where these alerts go/)).toBeTruthy();
+    expect((await lines()).join()).toContain('→ Ops webhook');
+    down = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => {
+      expect(screen.queryByText(/Could not check where/)).toBeNull();
+    });
+    expect(ask).toHaveBeenCalledTimes(3);
+  });
+
   it('names the contact point and the route that leads there', async () => {
     const ask = show(
       goes([to('payments', { at: [0], routeId: 'rt', routeName: 'team payments' })]),

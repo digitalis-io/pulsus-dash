@@ -234,6 +234,46 @@ test.describe('e2e:routing (fake)', () => {
     expect(await teams()).toEqual(expect.arrayContaining([mine, theirs]));
   });
 
+  test('a contact point changed in another tab is read again on return; what was typed stays', async ({
+    page,
+    context,
+    request,
+  }) => {
+    const team = `t${randomId()}`;
+    const uid = await point(request, `Oncall ${team}`, team);
+    await edit(request, appended(byTeam(team, { receiver: uid })));
+    await page.goto(ROOM);
+    await expect(row(page, team)).toContainText(`→Oncall ${team}`);
+    await page.getByRole('button', { name: 'Add route' }).click();
+    const form = panel(page);
+    await form.getByRole('combobox', { name: 'Label 1' }).fill('team');
+    const value = form.getByRole('combobox', { name: 'Value 1' });
+    await value.pressSequentially('hal');
+
+    const other = await context.newPage();
+    await other.goto(`/t/demo/alerts/contact-points/${uid}`);
+    await other.getByRole('textbox', { name: 'Name' }).fill(`Night ${team}`);
+    await other.getByRole('button', { name: 'Save' }).click();
+    await expect.poll(async () => (await getPoint(request, uid)).name).toBe(`Night ${team}`);
+    await expect(row(page, team)).toContainText(`→Oncall ${team}`);
+    await other.close();
+
+    await page.bringToFront();
+    // A headless browser never hides a page, so it is told what a real one says on return.
+    await page.evaluate(() => {
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+    });
+    await expect(row(page, team)).toContainText(`→Night ${team}`);
+    await expect(value).toBeFocused();
+    await page.keyboard.type('f');
+    await expect(value).toHaveValue('half');
+    // Neither saved nor put aside.
+    await expect(form.getByRole('button', { name: 'Save route' })).toBeEnabled();
+    expect(((await readPolicy(request)).policy.routes ?? []).length).toBe(
+      (before.routes ?? []).length + 1,
+    );
+  });
+
   test('nothing the user did not touch changes', async ({ page, request }) => {
     const team = `t${randomId()}`;
     await edit(request, (p) => ({

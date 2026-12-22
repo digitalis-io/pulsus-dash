@@ -4,7 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AlertRuleSpec } from '../../../alerts/spec';
 import type { RoutingSimulation } from '../../../api/types';
 import { installResizeObserver } from '../../../test/fakeResizeObserver';
-import { openRouting, ROUTING, to, TREE, type RoutingKit } from '../../../test/routingKit';
+import {
+  comeBack,
+  openRouting,
+  ROUTING,
+  to,
+  TREE,
+  type RoutingKit,
+} from '../../../test/routingKit';
 
 beforeEach(() => {
   installResizeObserver();
@@ -413,11 +420,11 @@ describe('try it (#764 §4.6)', () => {
     });
     await s.user.click(screen.getByRole('button', { name: 'Add route' }));
     const p = within(await pane());
-    expect(await p.findByText(/labels do not include your open change/)).toBeTruthy();
+    expect(await p.findByText(/open change may need more labels/)).toBeTruthy();
     expect(await names()).toEqual(['alertname', 'team']);
     await s.user.type(form().getByLabelText('Label 1'), 'region');
     await waitFor(() => {
-      expect(p.queryByText(/labels do not include your open change/)).toBeNull();
+      expect(p.queryByText(/open change may need more labels/)).toBeNull();
     });
     expect(await names()).toEqual(['alertname', 'team', 'region']);
   });
@@ -443,5 +450,125 @@ describe('try it (#764 §4.6)', () => {
     expect(await p.findByText('Could not check')).toBeTruthy();
     await s.user.type(p.getByLabelText('Rule'), 'q');
     expect(p.queryByText('Could not check')).toBeNull();
+  });
+
+  describe('back from another tab (review r3 #4, #5)', () => {
+    /** A rule whose labels and query's labels change elsewhere. */
+    async function changing() {
+      const now = {
+        title: 'Checkout errors',
+        notify: true,
+        labels: { team: 'payments' } as Record<string, string>,
+        depends: ['region'],
+        down: false,
+      };
+      const s = await openRouting(TREE, `${ROUTING}?rule=r1`, (r, api) => {
+        vi.spyOn(api, 'getAlertRule').mockImplementation((uid) => {
+          const { title, labels, notify } = now;
+          return now.down
+            ? Promise.reject(new Error('down'))
+            : Promise.resolve({
+                uid,
+                spec: { title, severity: 'SEV2', labels, notify },
+              } as unknown as Awaited<ReturnType<typeof api.getAlertRule>>);
+        });
+        r.answer = (req) =>
+          req.rule === undefined
+            ? {}
+            : {
+                rules: [
+                  {
+                    uid: 'r1',
+                    title: req.rule.title,
+                    labels: { ...req.rule.labels, alertstate: 'firing' },
+                    depends: now.depends,
+                    now: [to('payments')],
+                  },
+                ],
+              };
+        r.trace = () => PAYMENTS;
+      });
+      await waitFor(async () => {
+        expect(await names()).toEqual(['team', 'region']);
+      });
+      return { ...s, now };
+    }
+    /** Coming back, with the rule's labels asked for again. */
+    async function back(s: RoutingKit): Promise<void> {
+      const ask = vi.spyOn(s.api, 'routingDestinations');
+      comeBack();
+      await waitFor(() => {
+        expect(ask.mock.calls.some(([r]) => r.rule !== undefined)).toBe(true);
+      });
+      await waitFor(async () => {
+        expect((await pane()).querySelector('[aria-busy="true"]')).toBeNull();
+      });
+    }
+
+    it('leaves the rows, and the cursor, where they are', async () => {
+      const s = await changing();
+      const p = within(await pane());
+      await s.user.click(p.getByRole('button', { name: 'Add label' }));
+      await label(s, 3, 'zone', 'a');
+      await s.user.click(p.getByLabelText('Value 2'));
+      await back(s);
+      await s.user.keyboard('eu');
+      expect(await names()).toEqual(['team', 'region', 'zone']);
+      expect(p.getByLabelText<HTMLInputElement>('Value 2').value).toBe('eu');
+      expect(p.getByLabelText<HTMLInputElement>('Value 3').value).toBe('a');
+      // A row above that is no longer needed goes; the cursor stays in its field.
+      s.now.labels = {};
+      await s.user.click(p.getByLabelText('Value 3'));
+      await back(s);
+      await waitFor(async () => {
+        expect(await names()).toEqual(['region', 'zone']);
+      });
+      await s.user.keyboard('b');
+      expect(p.getByLabelText<HTMLInputElement>('Value 2').value).toBe('ab');
+    });
+
+    it('a removed row stays removed, and a new one is added', async () => {
+      const s = await changing();
+      const p = within(await pane());
+      await s.user.click(p.getByRole('button', { name: 'Remove label 2' }));
+      await back(s);
+      expect(await names()).toEqual(['team']);
+      s.now.depends = ['region', 'zone'];
+      await back(s);
+      expect(await names()).toEqual(['team', 'zone']);
+    });
+
+    it('reads the rule again: what the user typed stays', async () => {
+      const s = await changing();
+      const p = within(await pane());
+      await s.user.type(p.getByLabelText('Value 2'), 'eu');
+      s.now.labels = { team: 'db' };
+      s.now.title = 'Checkout failures';
+      s.now.notify = false;
+      await back(s);
+      expect(await names()).toEqual(['team', 'region']);
+      expect(p.getByLabelText<HTMLInputElement>('Value 1').value).toBe('db');
+      expect(p.getByLabelText<HTMLInputElement>('Value 2').value).toBe('eu');
+      expect(p.getByLabelText<HTMLInputElement>('Rule').value).toBe('Checkout failures');
+      expect(await p.findByText(/This rule does not send notifications/)).toBeTruthy();
+    });
+
+    it('keeps the answer when the rule, or the way, cannot be read again', async () => {
+      const s = await changing();
+      const p = within(await pane());
+      expect(await p.findByText('Goes to')).toBeTruthy();
+      s.now.down = true;
+      vi.spyOn(s.api, 'simulateRouting').mockRejectedValueOnce(new Error('down'));
+      comeBack();
+      expect(await p.findByText('Could not check')).toBeTruthy();
+      expect(p.getByText('Goes to')).toBeTruthy();
+      expect(await names()).toEqual(['team', 'region']);
+      s.now.down = false;
+      await s.user.click(p.getByRole('button', { name: 'Retry' }));
+      await waitFor(() => {
+        expect(p.queryByText('Could not check')).toBeNull();
+      });
+      expect(p.getByText('Goes to')).toBeTruthy();
+    });
   });
 });
