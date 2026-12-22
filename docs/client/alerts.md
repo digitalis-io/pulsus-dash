@@ -1425,7 +1425,9 @@ changes nothing.
 | In an answer | Effect |
 |---|---|
 | A known event | told anew where it is; no row ever moves |
+| An event below the part that was loaded | not news: **Show more** brings it |
 | A new event | put in by its start; held behind **n new alerts · Show** while the page is scrolled, a row has the focus or something is open over it |
+| Anything, while the list has no row | the list starts afresh with it, and a search under way is given up |
 | 50 new ones that don't reach the rows | **50+ new alerts · Show** starts afresh with them |
 | A shown event missing where the answer covers its place (`reaches`: its last item, `searchedTo`, or everything without a cursor) | kept, muted: **No longer matches these filters**, and without a length, as that isn't known |
 | A shown event below that place | unchanged |
@@ -1434,13 +1436,19 @@ changes nothing.
 **Show them**, else *As of 13:03*, and on its right the new alerts that wait. So nothing it says
 covers a row or moves one.
 
+A row whose event is no longer told as running says **Was firing**, as it isn't known to be so now. A
+range that ends later than now (today, picked in the calendar) is sent without its end and is live
+until then.
+
 **Unknowns.** `✓ Resolved` is only for `endedBy` `resolved` and `normal`. *No alerts* needs `unknowns()`
-to be empty; else the reasons are listed. A failed first read is an error with Retry; a failed refresh
+to be empty; else the reasons are listed, and a range under 24 h offers **Last 24 hours**. Beside rows, overdue rules and no running rule are said above the list, and what isn't known of the time before at
+its end. A failed first read is an error with Retry; a failed refresh
 keeps the rows, says since when, and the firing count then says *when last checked*. What runs has
 lasted until the last evaluation, not until now, once alerting has stopped.
 
 **Searching.** A page without a match is followed by up to five more by itself; **Keep searching** (and
-**Show more**) goes on until a match, the end or **Stop**, and shows how far it is.
+**Show more**) goes on until a match, the end or **Stop**, and shows how far it is. When the pressed
+button goes, the focus moves to the one in its place or the list; after **Show**, to the first row.
 
 **Back.** The view, the scroll and the row in use are kept in memory per history entry (20 of them, 30
 min), and read again at once.
@@ -1452,7 +1460,8 @@ Under 720 px the filters are in one popover and a row is three lines, by the sty
 
 ## Keyboard and accessibility
 
-The history's list is a `grid` with one tab stop: ↑ ↓ Home End move between its rows, Enter opens.
+The history's list is a `grid` with one tab stop: ↑ ↓ Home End move between its rows, Enter opens,
+Space shows the labels behind **2 more**.
 
 Mod+S saves (inert while saving); Mod+Enter and Shift+Enter run the focused query; the condition
 type's arrows skip Anomaly, which is disabled and described by why; `/` focuses the

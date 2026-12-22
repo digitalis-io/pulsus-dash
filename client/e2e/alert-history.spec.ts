@@ -8,7 +8,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { deleteRules, RULES_API, type WireRule } from './alertAuthoring.ts';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { randomId } from './contactPointApi.ts';
-import { open } from './helpers.ts';
+import { open, openPicker } from './helpers.ts';
 
 const HISTORY = '/t/demo/alerts/history';
 const EVENTS = '/api/dash/v1/alerting/events';
@@ -88,6 +88,16 @@ test.describe('e2e:alert-history (fake)', () => {
       .toBe('paused');
     await expect(row).toContainText('Rule paused', { timeout: 10_000 });
     await expect(row).not.toContainText('Resolved');
+
+    // Today, picked in the calendar, ends at the next midnight: the range is open until then.
+    const picker = await openPicker(page);
+    const today = picker.getByRole('button', { name: /^Today/ });
+    await today.click();
+    await today.click();
+    await picker.getByRole('button', { name: 'Apply' }).click();
+    await expect(page).toHaveURL(/to=20\d\d-/);
+    await expect(row).toContainText('Rule paused', { timeout: 10_000 });
+    await expect(page.getByRole('alert')).toHaveCount(0);
 
     await page.reload();
     await expect(rows(page).first()).toContainText(`History ${team}`);

@@ -1689,7 +1689,7 @@ Error, so an outage lists one Error row per alert, and a firing one after it.
 | **Before 17 Nov 2026**, **over 3 d** | it began before the history that is kept |
 | **Acknowledged** | when somebody acknowledged this very alert; a dash when nobody did |
 
-The labels that tell a rule's alerts apart come first. **When** shows where the alert lies in the
+The labels that tell a rule's alerts apart come first; **2 more** shows the rest. **When** shows where the alert lies in the
 range. A click on a row, or Enter, opens its rule at the time of the alert.
 
 - **Filters**: the state, the severity it had when it began, a rule, labels (is, is not) and a text in
@@ -1698,12 +1698,14 @@ range. A click on a row, or Enter, opens its rule at the time of the alert.
   searching** goes on to the next match. A rule or a shorter range is faster.
 - **It follows by itself** while the range ends now, within 5 s. While you have scrolled down or use
   the list, new alerts wait behind **3 new alerts · Show**; no row moves under your eyes. An alert
-  that no longer matches the filters stays, greyed out, until you leave.
+  that no longer matches the filters stays, greyed out, until you leave; **Was firing** says what it
+  was when last seen.
 - **What it doesn't know, it says.** *Alerting did not run 02:00–05:00* stands where those hours are:
   alerts may be missing there (an outage within an hour isn't seen). **Alerting has not run since …**
-  means that all you see is as of then. *No alerts from … to …* is said only when nothing is
+  means that all you see is as of then. *1 rule is overdue for a check, so its alerts may be
+  missing* means that the others run and this one doesn't. *No alerts from … to …* is said only when nothing is
   unknown.
-- **Keyboard**: ↑ ↓ Home End move from row to row, Enter opens one, and Back brings you to the row you
+- **Keyboard**: ↑ ↓ Home End move from row to row, Enter opens one, Space shows all its labels, and Back brings you to the row you
   left.
 
 ### Through the API

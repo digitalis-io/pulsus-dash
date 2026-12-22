@@ -1619,7 +1619,8 @@ WHERE c.relname IN ('alert_instances_active', 'alert_transitions_rule', 'alert_t
 
 **The History page** (`GET /api/dash/v1/alerting/events`, #792) is read every 5 s by each open tab
 whose range ends now, mostly answered `304`. It says **Alerting has not run since …** when every
-rule that should run is overdue: look at the alerting status first, as nothing new can appear there. During a rolling upgrade a replica of the previous
+rule that should run is overdue: look at the alerting status first, as nothing new can appear there. **1 rule is overdue for a check** means
+that the others run: look at that rule's own page and the evaluator's log. During a rolling upgrade a replica of the previous
 release answers `404` to it, and the page shows **Retry**.
 
 **Masking is display-only.** The history routes mask labels, annotations, titles, contact point

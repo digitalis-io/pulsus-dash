@@ -114,10 +114,11 @@ nominal end.
 | `historyFrom` | the kept history begins here, later than `from` (rounded up to the hour) |
 | `gaps`, `gapsKnownFrom` | the newest 20 runs of whole hours in which alerting did not run, and the time before which that isn't known. The hour under way is never a gap, and an outage inside an hour isn't seen |
 | `staleSince` | the newest evaluation, only when every rule that should run (readable, live, not paused) is overdue: over 3 min and over three of its intervals. Absent for a range that ended before it |
+| `overdue` | how many rules that should run, of those `rule` names or of all, are overdue by the same limits, counted from the newest resume when that is later, and were last evaluated before the end of the range: alerts of theirs may be missing. Absent for none |
 | `noRules` | no such rule: gaps aren't known |
 
 "No alerts" is proven only by a first page with no item, no cursor, no gap, `noRules` or
-`beforeCapped`, and none of `historyFrom`, `gapsKnownFrom` and `staleSince`.
+`beforeCapped`, and none of `historyFrom`, `gapsKnownFrom`, `staleSince` and `overdue`.
 
 **Budget.** `state=firing` alone reads the live alerts. Every other filter is checked on the rows as
 they are read, after redaction, and a page looks at 5,000 of them or for 1 s at most. A page that
