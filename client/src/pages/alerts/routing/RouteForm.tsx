@@ -1,4 +1,4 @@
-/** The fields of a route, or of everything else (#764 §4.1). */
+/** The fields of a route, or of the alerts that match none (#764 §4.1). */
 import type { JSX } from 'react';
 import type { ContactPointSummary, RoutingDestinations } from '../../../api/types';
 import type { ContactError } from '../../../alerts/contacts/errors';

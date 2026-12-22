@@ -187,7 +187,11 @@ export function TryIt(p: {
                 id="-"
                 to={pointOf(p.points, m.receiver.ref === '@default' ? null : m.receiver.ref)}
                 owner={m.ownerOfOrigin}
-                how={[onePer(m.groupBy), tr('try.wait', { s: m.timings.groupWaitMs / 1000 })]}
+                how={[
+                  ...(m.at.length === 0 ? [tr('try.root')] : []),
+                  onePer(m.groupBy),
+                  tr('try.wait', { s: m.timings.groupWaitMs / 1000 }),
+                ]}
               />
             ))}
             {data.inhibition.inhibitedBy !== null && (

@@ -71,7 +71,7 @@ export function RuleDestination({ rule }: { readonly rule: DestinationRule }): J
     link(
       'routing',
       d.at.length === 0
-        ? ta('alerts.notify.else')
+        ? ta(d.certain ? 'alerts.notify.else' : 'alerts.notify.maybeElse')
         : ta('alerts.notify.route', {
             route: d.routeName === '' ? d.at.map((i) => i + 1).join('.') : d.routeName,
           }),
@@ -80,10 +80,12 @@ export function RuleDestination({ rule }: { readonly rule: DestinationRule }): J
         ...(rule.uid === undefined ? [] : [['rule', rule.uid] as [string, string]]),
       ],
     );
-  // One line per contact point: the first route to it.
-  const ways = found.now.filter(
-    (d, i) => found.now.findIndex((x) => x.contactPoint?.uid === d.contactPoint?.uid) === i,
-  );
+  // One line per contact point: the first route to it, or the one all alerts take.
+  const place = (d: Destination): string => d.contactPoint?.uid ?? `${d.nobody ?? ''} `;
+  const sorted = [...found.now].sort((a, b) => Number(b.certain) - Number(a.certain));
+  const ways = sorted.filter((d, i) => sorted.findIndex((x) => place(x) === place(d)) === i);
+  /** Someone gets every alert: a dead end beside it loses none. */
+  const served = found.now.some((d) => d.certain && d.nobody === undefined);
   const set = found.depends.filter((l) => l !== 'pulsus_rule_uid');
   const { version, routedVersion } = answer.data ?? { version: 0, routedVersion: 0 };
   return (
@@ -108,16 +110,18 @@ export function RuleDestination({ rule }: { readonly rule: DestinationRule }): J
             </>,
           );
         }
-        const why = ta(`alerts.notify.${d.nobody}`, { name });
+        const { nobody: why } = d;
         const sure = d.certain && !d.ownerOfOrigin;
+        const what = served ? 'someNobody' : sure ? 'nobody' : 'mayNobody';
+        const fix = ta(`alerts.notify.fix.${why}`, { name });
         return line(
           'warn',
           d.routeId,
           <>
-            {ta(sure ? 'alerts.notify.nobody' : 'alerts.notify.mayNobody', { why })}{' '}
-            {d.contactPoint === null
-              ? by(d)
-              : link(`contact-points/${d.contactPoint.uid}`, ta('alerts.notify.open', { name }))}
+            {ta(`alerts.notify.${what}`, { why: ta(`alerts.notify.${why}`, { name }) })}{' '}
+            {why === 'missing'
+              ? link('routing', fix, [['route', d.at.length === 0 ? '' : d.routeId]])
+              : link(why === 'no_default' ? 'contact-points' : `contact-points/${place(d)}`, fix)}
           </>,
         );
       })}

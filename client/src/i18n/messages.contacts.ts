@@ -314,7 +314,7 @@ export const contactsMessages = {
   'contacts.rule.templates':
     'The saved message templates are no longer valid. Correct them through the API.',
   'contacts.roles.title': 'Roles',
-  'contacts.roles.isDefault': 'Alerts go here unless a route says otherwise.',
+  'contacts.roles.isDefault': 'Used where Routing says “the default contact point”.',
   'contacts.roles.isFallback': 'Gets a warning when alerting itself is in trouble.',
   'contacts.roles.isHeartbeat': 'Gets a message every minute while alerting works.',
   'contacts.roles.taken': '{name} already has this role.',
@@ -332,7 +332,7 @@ export const contactsMessages = {
   'contacts.usedBy.title': 'Used by',
   'contacts.usedBy.none': 'No route sends alerts here.',
   'contacts.usedBy.failed': 'What uses it could not be read.',
-  'contacts.usedBy.root': 'Default route',
+  'contacts.usedBy.root': 'Alerts that match no route',
   'contacts.usedBy.unnamed': 'Unnamed route',
   'contacts.usedBy.possible': 'maybe',
   'contacts.usedBy.showAll': 'Show all {n}',

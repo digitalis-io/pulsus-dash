@@ -861,8 +861,8 @@ raised them. You set it under **Alerts › Routing** (#764), or through the
 
 #### Where an alert goes
 
-**Alerts › Routing** reads from top to bottom: **Everything else goes to** is where alerts go that no
-route takes; under it are the routes, tried in order from 1, with the routes inside a route
+**Alerts › Routing** reads from top to bottom: **Alerts that match no route below
+go to** comes first, as the routes take their settings from it; under it are the routes, tried in order from 1, with the routes inside a route
 indented. Each one says which alerts it takes, the contact point, how alerts are put into messages,
 and how many of your rules send alerts there. "12 rules, 3 maybe" means that the alerts of 12 rules
 all go there, and those of 3 more depending on a label that the rule's query sets.
@@ -872,7 +872,7 @@ Two things have one name each:
 | Name | What it is |
 |---|---|
 | **The default contact point** | the contact point with the [Default role](#setting-up-a-contact-point) |
-| **Everything else goes to** | where alerts go that no route takes. "The default contact point" follows the role when it moves; a contact point **chosen here** stays |
+| **Alerts that match no route below go to** | where all other alerts go. "The default contact point" follows the role when it moves; a contact point **chosen here** stays |
 
 To send a team's alerts somewhere else:
 

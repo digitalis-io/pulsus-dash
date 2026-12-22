@@ -239,3 +239,13 @@ func TestTraceAt(t *testing.T) {
 		t.Errorf("matches %+v, want [0] and [1 1 0]", tr.Matches)
 	}
 }
+
+// TestTraceAbsentLabel (#764 review): a matcher on a label the alert does not have fails with a null
+// value: no severity, or any other label, is assumed.
+func TestTraceAbsentLabel(t *testing.T) {
+	c := compileRaw(t, `{"routes":[{"matchers":[{"name":"severity","op":"=","value":"SEV1"}]}]}`, 1)
+	f := c.Route(map[string]string{"team": "a"}).Steps[1].Failed
+	if f == nil || f.Value != nil {
+		t.Errorf("failed %+v, want the matcher with no value", f)
+	}
+}

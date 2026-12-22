@@ -15,7 +15,7 @@ export const routingMessages = {
   routes: 'Routes, tried in this order',
 
   // The root and the routes (§4.1, §4.2).
-  root: 'Everything else goes to',
+  root: 'Alerts that match no route below go to',
   'root.default': 'the default contact point',
   'root.chosen': 'chosen here',
   every: 'every alert',
@@ -125,6 +125,7 @@ export const routingMessages = {
   'try.notTried': 'not tried: {n} took it',
   'try.goes': 'Goes to',
   'try.wait': 'first after {s} s',
+  'try.root': 'matches no route',
   'try.muted': 'Muted now by {name}',
   'try.readable': 'Checked only against alerts you can read.',
 

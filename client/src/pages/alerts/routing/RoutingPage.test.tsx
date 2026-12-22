@@ -103,7 +103,7 @@ describe('shown parts (#764 §4.1, §4.2)', () => {
     );
     expect((await card('2')).textContent).toMatch(/Search.*1 rule.*search-chat.*then continues/);
     expect(root().textContent).toMatch(
-      /Everything else goes to9 rules.*Ops webhookthe default contact point · One message per alertname/,
+      /Alerts that match no route below go to9 rules.*Ops webhookthe default contact point · One message per alertname/,
     );
     expect(screen.getByText(/While a is b fires, every alert is muted/).textContent).toContain(
       'quiet',
@@ -567,10 +567,10 @@ describe('reorder, delete, cancel (#764 §4.3, acceptance 4)', () => {
     expect(s.routing.get().policy.routes).toHaveLength(2);
   });
 
-  it('edits everything else, by its two choices', async () => {
+  it('edits where alerts go that match no route, by its two choices', async () => {
     const s = await openRouting({ ...TREE, receiver: 'payments' });
     await rowOf('1');
-    await s.user.click(button('Edit: Everything else goes to'));
+    await s.user.click(button('Edit: Alerts that match no route below go to'));
     expect(within(panel()).queryByLabelText('Label 1')).toBeNull();
     await choose(s, 'Send to', 'The default contact point (now Ops webhook)');
     await settled();

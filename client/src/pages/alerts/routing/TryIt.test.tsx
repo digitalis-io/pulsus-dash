@@ -103,6 +103,23 @@ describe('try it (#764 §4.6)', () => {
     });
   });
 
+  it('says that a label the alert does not have is missing: none is assumed', async () => {
+    const s = await openRouting();
+    s.routing.trace = () => ({
+      matches: [match([], '@default')],
+      trace: [
+        step([], { matched: true }),
+        step([0, 0], { failed: { matcher: 'severity="SEV1"', value: null } }),
+      ],
+    });
+    await label(s, 1, 'team', 'payments');
+    const p = await pane();
+    await waitFor(() => {
+      expect(p.textContent).toContain('needs severity is SEV1, has none');
+    });
+    expect(p.textContent).toContain('matches no route');
+  });
+
   it('says when nobody is reached, and what mutes it', async () => {
     const s = await openRouting();
     s.routing.trace = () => ({

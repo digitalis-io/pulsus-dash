@@ -123,7 +123,7 @@ describe('Notifications card: where a rule goes (#764 §4.6, ALR-071, acceptance
     show(goes([to('search', { at: [1, 0] }), to('ops')]));
     expect(await lines()).toEqual([
       'ok: → search-chat by route 2.1',
-      'ok: → Ops webhook as everything else',
+      'ok: → Ops webhook as they match no route',
     ]);
   });
 
@@ -134,7 +134,7 @@ describe('Notifications card: where a rule goes (#764 §4.6, ALR-071, acceptance
     expect(await lines()).toEqual([
       'muted: Depends on team, which the query sets',
       'ok: → payments-oncall by route 1',
-      'ok: → Ops webhook as everything else',
+      'ok: → Ops webhook if they match no route',
     ]);
     cleanup();
     show(goes([to('ops', { certain: false })], ['pulsus_rule_uid']), {}, null);
@@ -142,20 +142,43 @@ describe('Notifications card: where a rule goes (#764 §4.6, ALR-071, acceptance
     expect(search(screen.getByRole('link')).get('rule')).toBeNull();
   });
 
-  it('warns when nobody is reached, or may not be', async () => {
-    show(goes([to(null, { nobody: 'no_default' })]));
-    expect(await lines()).toEqual([
-      'warn: ◉ These alerts reach nobody: there is no default contact point as everything else',
-    ]);
-    cleanup();
-    show(goes([to('pager', { at: [0], nobody: 'no_integration', certain: false })], ['team']));
-    expect((await lines())[1]).toBe(
-      'warn: ◉ These alerts may reach nobody: Pager has no enabled integration Open Pager',
-    );
-    expect(screen.getByRole('link').getAttribute('href')).toContain('/alerts/contact-points/pager');
-    cleanup();
-    show(goes([to('pager', { nobody: 'no_integration', ownerOfOrigin: true })]));
-    expect((await lines())[0]).toContain('may reach nobody');
+  it('warns when nobody is reached, with why and what to do about it', async () => {
+    const pager = { at: [0], routeId: 'rt', nobody: 'no_integration' as const };
+    const off = 'Pager has no enabled integration. Open Pager';
+    const open = '/alerts/contact-points/pager?';
+    const cases: [Destination[], string, string][] = [
+      [
+        [to(null, { nobody: 'no_default' })],
+        'These alerts reach nobody: there is no default contact point. Add one',
+        '/alerts/contact-points?',
+      ],
+      [
+        [to(null, { at: [0], routeId: 'rt', nobody: 'missing' })],
+        'These alerts reach nobody: their contact point was deleted. Choose another',
+        'route=rt',
+      ],
+      [[to('pager', pager)], `These alerts reach nobody: ${off}`, open],
+      [
+        [to('pager', { ...pager, certain: false }), to('ops', { certain: false })],
+        `These alerts may reach nobody: ${off}`,
+        open,
+      ],
+      // The owner of the origin may be there; the contact point is only the fallback.
+      [
+        [to('pager', { ...pager, ownerOfOrigin: true })],
+        `These alerts may reach nobody: ${off}`,
+        open,
+      ],
+      // Every alert reaches someone too, through “continue”.
+      [[to('pager', pager), to('ops')], `One of their routes reaches nobody: ${off}`, open],
+    ];
+    for (const [now, text, href] of cases) {
+      show(goes(now));
+      expect(await lines()).toContain(`warn: ◉ ${text}`);
+      const fix = screen.getByRole('link', { name: /^(Add one|Choose another|Open Pager)$/ });
+      expect(fix.getAttribute('href')).toContain(href);
+      cleanup();
+    }
   });
 
   it('says when the routing is not in use yet', async () => {

@@ -204,7 +204,7 @@ test.describe('e2e:routing (fake)', () => {
     expect(off.status(), await off.text()).toBe(200);
     await page.goto(`/t/demo/alerts/rules/${made.uid}`);
     await expect(
-      card.getByText(`These alerts reach nobody: Oncall ${team} has no enabled integration`),
+      card.getByText(`These alerts reach nobody: Oncall ${team} has no enabled integration.`),
     ).toBeVisible({ timeout: 15_000 });
     await page.goto(ROOM);
     await expect(row(page, team).locator('[data-nobody="no_integration"]')).toBeVisible();

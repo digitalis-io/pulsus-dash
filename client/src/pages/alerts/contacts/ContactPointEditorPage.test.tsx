@@ -836,7 +836,7 @@ describe('first use (#763 §4.2, acceptance 1)', () => {
     await waitFor(async () => {
       expect(await isDefault()).toBe(true);
     });
-    expect(screen.getByText('Alerts go here unless a route says otherwise.')).toBeTruthy();
+    expect(screen.getByText('Used where Routing says “the default contact point”.')).toBeTruthy();
     await s.user.click(screen.getByRole('link', { name: 'Boards' }));
     await waitFor(() => {
       expect(locationOf(s.router)).toContain('/boards');

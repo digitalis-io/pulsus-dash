@@ -9,7 +9,7 @@
 import type { PolicyRoute, PolicyTree } from '../../api/types';
 import { membersOf, type RouteForm } from './form';
 
-/** `null` is the root: everything else. */
+/** `null` is the root: the alerts that match no route. */
 export type RouteId = string | null;
 export type Change = { readonly base: unknown } & (
   | { readonly kind: 'add'; readonly parent: RouteId; readonly form: RouteForm }
