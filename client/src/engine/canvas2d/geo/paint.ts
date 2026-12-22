@@ -36,6 +36,8 @@ const LIT_FROM_R = 3;
 /** The ring around a marker: its width (CSS px) and its share of the colour. */
 const HALO = 3;
 const HALO_ALPHA = 0.24;
+/** The same for a marker filled with a problem's state colour: always the strongest (VL-004). */
+const PROBLEM_HALO_ALPHA = 0.45;
 /** The selection ring sits just outside the mark; the focus ring at r + 3. */
 const SELECT_GAP = 1;
 const FOCUS_GAP = 3;
@@ -134,7 +136,8 @@ function paintMarker(ctx: Ctx2D, m: LaidMark, x: number, y: number, s: MarkPaint
   if (lit) {
     // A soft ring of its own colour, so a marker stands off the land at any size.
     symbolPath(ctx, spec.symbol, x, y, m.r + HALO);
-    ctx.fillStyle = withAlpha(fill, HALO_ALPHA);
+    const problem = byState && (state === 'watch' || state === 'degraded' || state === 'failing');
+    ctx.fillStyle = withAlpha(fill, problem ? PROBLEM_HALO_ALPHA : HALO_ALPHA);
     ctx.fill();
   }
   symbolPath(ctx, spec.symbol, x, y, m.r);

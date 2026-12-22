@@ -27,7 +27,7 @@ const THRESHOLDS = [
 ] as const;
 
 /** The marker of `key` alone at (100, 100), radius from the frame. */
-function paintOne(f: GeoFrame, spec: GeoMapSpec, key: string): RecordedOp[] {
+function paintOne(f: GeoFrame, spec: GeoMapSpec, key: string, plain = false): RecordedOp[] {
   const i = f.rows.findIndex((r) => r.key === key);
   const row = f.rows[i];
   if (row === undefined) throw new Error(key);
@@ -52,6 +52,7 @@ function paintOne(f: GeoFrame, spec: GeoMapSpec, key: string): RecordedOp[] {
     pattern: () => ({}) as CanvasPattern,
     selected: null,
     focusId: null,
+    plain,
   });
   return ctx.ops;
 }
@@ -77,6 +78,24 @@ describe('unit:geo-state-glyph', () => {
     expect(g?.fillStyle).toBe(TEXT);
     expect(g?.args[1]).toBeCloseTo(100, 6);
     expect(g?.args[2]).toBeCloseTo(100, 6);
+  });
+
+  it('a marker is lit in its own colour, a problem’s ring the strongest; flat under forced colours', () => {
+    const f = frameOf(S(), { th: TH, opts: { groupBy: 'env', colour: 'state' } });
+    const spec = geoSpec({ colour: 'state', labels: 'none', thresholds: THRESHOLDS });
+    const healthy = f.rows.find((r) => r.state === 'ok')?.key ?? '';
+    const ring = (key: string, c: string): number => {
+      const o = paintOne(f, spec, key).find((x) => x.op === 'fill');
+      expect(o?.fillStyle.slice(0, 7)).toBe(c);
+      return parseInt(o?.fillStyle.slice(7) ?? '', 16) / 255;
+    };
+    const calm = ring(healthy, StateEncoding.ok.colour.dark);
+    expect(calm).toBeCloseTo(0.24, 2);
+    expect(ring('s2', FAILING)).toBeGreaterThan(1.5 * calm);
+    expect(paintOne(f, spec, 's2').some((o) => o.op === 'fill' && o.stops !== null)).toBe(true);
+    const flat = paintOne(f, spec, 's2', true);
+    expect(flat.find((o) => o.op === 'fill')?.fillStyle).toBe(FAILING);
+    expect(flat.some((o) => o.op === 'fill' && (o.stops?.length ?? 0) > 0)).toBe(false);
   });
 
   it('a marker below r 8: the glyph at its upper right, on a surface-2 chip', () => {

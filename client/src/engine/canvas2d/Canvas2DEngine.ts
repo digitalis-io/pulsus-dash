@@ -870,6 +870,7 @@ class Canvas2DFrame implements ChartFrame {
       createCanvas: r.createCanvas,
       contextOf: r.contextOf,
       patterns: r.patterns,
+      plain: () => r.media('(forced-colors: active)'),
     });
     this.geo = scene;
     scene.setSpec(spec);
