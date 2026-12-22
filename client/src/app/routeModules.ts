@@ -7,6 +7,7 @@ export const routeModules = {
   admin: () => import('../pages/admin/AdminPage'),
   alertRules: () => import('../pages/alerts/RulesPage'),
   alertRule: () => import('../pages/alerts/RuleEditorPage'),
+  alertHistory: () => import('../pages/alerts/history/HistoryPage'),
   contactPoints: () => import('../pages/alerts/contacts/ContactPointsPage'),
   contactPoint: () => import('../pages/alerts/contacts/ContactPointEditorPage'),
   routing: () => import('../pages/alerts/routing/RoutingPage'),

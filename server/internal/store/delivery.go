@@ -274,6 +274,14 @@ type ClaimOrder struct {
 	PassAfter   time.Duration
 }
 
+// DisableJIT turns just-in-time compilation off for the rest of the transaction.
+func (t *OrgTx) DisableJIT(ctx context.Context) error {
+	if err := t.q.DisableJIT(ctx); err != nil {
+		return fmt.Errorf("store: disable jit: %w", err)
+	}
+	return nil
+}
+
 // ClaimDeliveryJobs claims at most n due jobs for worker (FOR UPDATE SKIP LOCKED; claim_token + 1;
 // a claim of 3·timeout + 10 s) in the order o of their lanes, then runs MarkLostUnknown for each job whose previous claim
 // expired and records whether that claim had written a send mark (Marked).

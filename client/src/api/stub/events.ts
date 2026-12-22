@@ -1,0 +1,200 @@
+/**
+ * The stub's alert events (#792), in memory: listed, filtered and paged as the server does, without
+ * its scan budget unless `budget` sets one. `head` is what the first page says beside its events.
+ */
+import { ApiError, type AlertEvent, type AlertEventPage, type AlertEventQuery } from '../types';
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+
+/** An event that began `start`, with what a test changes. */
+export function alertEvent(start: number, over: Partial<AlertEvent> = {}): AlertEvent {
+  return {
+    rule: { uid: 'checkout-p99', title: 'Checkout p99 latency', deleted: false },
+    instance: 'a'.repeat(32),
+    at: over.startsBefore === true && over.end !== undefined ? over.end - 1 : start,
+    start,
+    startsBefore: false,
+    state: 'firing',
+    severity: 'SEV2',
+    value: '1.82',
+    threshold: '1.5',
+    ruleVersion: 1,
+    silenced: false,
+    isPlaceholder: false,
+    labels: {},
+    ...over,
+  };
+}
+
+const rule = (uid: string, title: string, deleted = false) => ({ uid, title, deleted });
+const id = (n: number): string => n.toString(16).padStart(32, '0');
+
+/** The events of a fresh stub: a morning with an outage in it. */
+function seeded(now: number): AlertEvent[] {
+  const ago = (min: number): number => now - min * MIN;
+  const checkout = rule('checkout-p99', 'Checkout p99 latency');
+  const errors = rule('error-rate', 'Error rate over budget');
+  const disk = rule('disk-full', 'Disk will be full in 4 hours');
+  const queue = rule('queue-depth', 'Queue depth');
+  const node = rule('node-up', 'Node is up', true);
+  const pods = ['checkout-7d9f-x2k', 'checkout-7d9f-q8w', 'checkout-7d9f-m4z'];
+  const at = (region: string, pod = 0) => ({
+    service: 'checkout',
+    region,
+    pod: pods[pod] ?? '',
+    cluster: `${region}-1`,
+  });
+  return [
+    alertEvent(ago(4), { rule: errors, instance: id(1), severity: 'SEV1', labels: at('eu-west') }),
+    alertEvent(ago(19), {
+      rule: checkout,
+      instance: id(2),
+      severity: 'SEV1',
+      labels: at('eu-west'),
+    }),
+    alertEvent(ago(23), {
+      rule: checkout,
+      instance: id(3),
+      labels: at('eu-west', 1),
+      ackedAt: ago(20),
+    }),
+    alertEvent(ago(31), {
+      rule: queue,
+      instance: id(4),
+      state: 'nodata',
+      severity: 'SEV3',
+      labels: { service: 'orders', queue: 'invoices' },
+    }),
+    alertEvent(ago(38), {
+      rule: disk,
+      instance: id(5),
+      severity: 'SEV3',
+      end: ago(29),
+      endedBy: 'resolved',
+      ackedAt: ago(35),
+      labels: { host: 'db-04', device: '/dev/nvme0n1' },
+    }),
+    alertEvent(ago(41), {
+      rule: queue,
+      instance: id(6),
+      end: ago(30),
+      endedBy: 'error',
+      labels: { service: 'orders', queue: 'invoices' },
+    }),
+    alertEvent(ago(44), {
+      rule: checkout,
+      instance: id(7),
+      severity: 'SEV4',
+      end: ago(40),
+      endedBy: 'paused',
+      silenced: true,
+      labels: at('us-east', 2),
+    }),
+    alertEvent(ago(52), {
+      rule: node,
+      instance: id(8),
+      state: 'nodata',
+      end: ago(38),
+      endedBy: 'ruleDeleted',
+      labels: { host: 'web-11' },
+    }),
+    alertEvent(ago(55), {
+      rule: errors,
+      instance: id(9),
+      state: 'error',
+      severity: 'SEV1',
+      end: ago(51),
+      endedBy: 'firing',
+      isPlaceholder: true,
+    }),
+    alertEvent(now - 30 * HOUR, {
+      rule: disk,
+      instance: id(10),
+      severity: 'SEV4',
+      labels: { host: 'db-07', device: '/dev/sdb1' },
+    }),
+  ];
+}
+
+type Head = Omit<Partial<AlertEventPage>, 'items' | 'nextCursor' | 'etag'>;
+
+export class StubEvents {
+  events: AlertEvent[];
+  head: Head = {};
+  /** How many events one request looks at; past them it answers what it has, with a cursor. */
+  budget = Infinity;
+  /** Every question asked, oldest first. */
+  readonly asked: AlertEventQuery[] = [];
+  /** Thrown instead of an answer while set. */
+  failure: ApiError | null = null;
+
+  constructor(private readonly now: () => number) {
+    this.events = seeded(now());
+  }
+
+  reset(events: AlertEvent[], head: Head = {}): void {
+    this.events = events;
+    this.head = head;
+  }
+
+  list(q: AlertEventQuery, prior?: AlertEventPage): AlertEventPage {
+    this.asked.push(q);
+    if (this.failure !== null) throw this.failure;
+    const to = q.to ?? this.now();
+    const all = this.events
+      .filter((e) => e.start < to && (e.end === undefined || e.end > q.from || e.start >= q.from))
+      .sort((a, b) => Number(a.startsBefore) - Number(b.startsBefore) || b.start - a.start);
+    const skip = q.cursor === undefined ? 0 : Number(q.cursor.split('|')[1]);
+    const first =
+      q.cursor === undefined ? 0 : all.findIndex((e) => idOf(e) === q.cursor?.split('|')[0]);
+    const begin = first < 0 ? skip : first + (q.cursor === undefined ? 0 : 1);
+    const items: AlertEvent[] = [];
+    let i = begin;
+    while (i < all.length && items.length < (q.limit ?? 50) && i - begin < this.budget) {
+      const e = all[i] as AlertEvent;
+      if (matches(e, q)) items.push(e);
+      i += 1;
+    }
+    const last = all[i - 1];
+    const more = i < all.length && last !== undefined;
+    const page: Omit<AlertEventPage, 'etag'> = {
+      items: structuredClone(items),
+      ...(more ? { nextCursor: `${idOf(last)}|${String(i)}` } : {}),
+      ...(more && items.length < (q.limit ?? 50) ? { searchedTo: last.start } : {}),
+      ...(q.cursor === undefined
+        ? {
+            firingNow: this.events.filter((e) => e.state === 'firing' && e.end === undefined)
+              .length,
+            gaps: [],
+            ...this.head,
+          }
+        : {}),
+    };
+    const etag = JSON.stringify(page);
+    return prior?.etag === etag ? prior : { ...page, etag };
+  }
+}
+
+const idOf = (e: AlertEvent): string => `${e.rule.uid}/${e.instance}/${String(e.at)}`;
+
+function stateOf(e: AlertEvent): string {
+  if (e.state !== 'firing') return e.state;
+  if (e.end === undefined) return 'firing';
+  return e.endedBy === 'resolved' || e.endedBy === 'normal' ? 'resolved' : 'interrupted';
+}
+
+function matches(e: AlertEvent, q: AlertEventQuery): boolean {
+  const text = q.q?.toLowerCase() ?? '';
+  return (
+    (q.state === undefined || q.state.some((s) => s === stateOf(e))) &&
+    (q.severity === undefined || q.severity.includes(e.severity)) &&
+    (q.rule === undefined || q.rule.includes(e.rule.uid)) &&
+    (q.labels ?? []).every((m) => {
+      const [, name = '', op, value] = /^([^=]*?)(!?=)(.*)$/s.exec(m) ?? [];
+      return (e.labels[name] === value) === (op === '=');
+    }) &&
+    (text === '' ||
+      [e.rule.title, ...Object.values(e.labels)].some((v) => v.toLowerCase().includes(text)))
+  );
+}

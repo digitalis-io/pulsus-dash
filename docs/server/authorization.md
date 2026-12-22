@@ -81,6 +81,7 @@ permissions, any one of which allows the operation.
 | `getAlertInstance`, `getAlertRuleHistory`, `listAlertNotifications` | `alert.rule.read` | read on the rule (deleted too) as the page's snapshot saw it | 404 |
 | `listAlertInstances` | `alert.rule.read` | `ReadableRules`, then the SQL predicate, then each scanned rule re-checked against the page's snapshot | The rule's instances absent |
 | `getBoardAlertOverlays` | `board.read` | `board.read` on the board, then the service keeps the rules readable as its snapshot sees them | 404 for the board; an unreadable rule absent |
+| `listAlertEvents` | `alert.rule.read` | every rule of the organisation, deleted too, asked as the page's snapshot saw it, before any other read | The rule's events absent; no other field of the answer changes |
 | `openAlertLink` | `alert.rule.read` | read on the rule as the read's snapshot saw it | 404 |
 
 **Added or changed links.** A save checks `board.read` only on the links it adds or changes: a

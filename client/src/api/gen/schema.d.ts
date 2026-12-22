@@ -732,6 +732,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/alerting/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The alert events that overlap [from, to) of the rules the caller can read, deleted rules too (#792, ALR-105, T16-043): one event is one run of one instance in firing, nodata or error. Those that began in the range come first, newest start first, then those that began before it (at most 2 000, then beforeCapped). A request looks at no more than 5 000 rows or 1 s: a page that ends there has fewer items than limit (also none), searchedTo and nextCursor, and is not the end. Severity, labels, q, fp and every state but firing alone are checked under that budget. The members of the first page say what the stored data cannot show. Labels and titles are redacted for display (T16-019), and the filters act on the redacted values. A weak ETag over the whole response; If-None-Match answers 304. Hand-written handler; excluded from server generation. */
+        get: operations["listAlertEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/alerting/rules/{uid}/instances/{instance}": {
         parameters: {
             query?: never;
@@ -2764,6 +2781,74 @@ export interface components {
             title: string;
             paused: boolean;
             deleted: boolean;
+        };
+        /** @description One run of one alert instance in firing, nodata or error (#792, T16-043). at is its address: a time inside the run, its start when that is known. startsBefore: it is over and began before the kept history; start is then only the latest it can have begun. */
+        AlertEvent: {
+            rule: {
+                uid: string;
+                title: string;
+                deleted: boolean;
+            };
+            instance: string;
+            at: components["schemas"]["EpochMs"];
+            start: components["schemas"]["EpochMs"];
+            startsBefore: boolean;
+            /** @enum {string} */
+            state: "firing" | "nodata" | "error";
+            /** @description Absent while it runs */
+            end?: components["schemas"]["EpochMs"];
+            /**
+             * @description The state that followed, or the deletion of the rule; only resolved and normal are recoveries
+             * @enum {string}
+             */
+            endedBy?: "resolved" | "normal" | "pending" | "firing" | "nodata" | "error" | "paused" | "ruleDeleted";
+            /** @description At the start */
+            severity: string;
+            /** @description The sample at the start (shortest decimal) */
+            value?: string;
+            threshold?: string;
+            /** Format: int64 */
+            ruleVersion: number;
+            /** @description Now, or at the end */
+            silenced: boolean;
+            /** @description The rule-level event of an error or no-series answer */
+            isPlaceholder: boolean;
+            /** @description Redacted, without the rule's own */
+            labels: {
+                [key: string]: string;
+            };
+            ackedAt?: components["schemas"]["EpochMs"];
+            /** Format: uuid */
+            ackedBy?: string;
+        };
+        /** @description A page of alert events. firingNow, historyFrom, gaps, gapsKnownFrom, staleSince, overdue and noRules are on the first page only. "No alerts" is proven only by a first page without items, cursor, gaps, historyFrom, gapsKnownFrom, staleSince, overdue, noRules and beforeCapped. */
+        AlertEventPage: {
+            items: components["schemas"]["AlertEvent"][];
+            nextCursor?: string;
+            /** @description The page ended on its budget: every event that began after this time was looked at */
+            searchedTo?: components["schemas"]["EpochMs"];
+            /** @description More events began before the range than are listed */
+            beforeCapped?: boolean;
+            /**
+             * Format: int64
+             * @description The alerts firing now
+             */
+            firingNow?: number;
+            /** @description Where the kept history begins, when later than from */
+            historyFrom?: components["schemas"]["EpochMs"];
+            /** @description The newest runs of whole hours in which alerting did not run */
+            gaps?: {
+                from: components["schemas"]["EpochMs"];
+                to: components["schemas"]["EpochMs"];
+            }[];
+            /** @description Gaps before this time are not known, when later than from */
+            gapsKnownFrom?: components["schemas"]["EpochMs"];
+            /** @description The newest evaluation, only when every rule that should run is overdue */
+            staleSince?: components["schemas"]["EpochMs"];
+            /** @description The rules, of those the filter names or of all, that should run but were last evaluated too long ago and before the end of the range: alerts of theirs may be missing */
+            overdue?: number;
+            /** @description No rule that the caller can read runs, so gaps are not known */
+            noRules?: boolean;
         };
         /** @description One alert instance (#576 part A). instance is an opaque id (32 hex) under the organisation's instance key. Labels and annotations are redacted for display: masking hides values on screen, not what can be inferred. */
         AlertInstance: {
@@ -8327,6 +8412,84 @@ export interface operations {
                 content?: never;
             };
             /** @description Invalid rule, state, labels, limit (alerts.query.<param>.invalid) or cursor (history.cursor.invalid) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A restricted data scope (scope_denied, hint.reason scope.restricted) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description hint.reason redaction_policy_failed, secret_store_unconfigured, query_timeout or store_unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listAlertEvents: {
+        parameters: {
+            query: {
+                from: components["schemas"]["EpochMs"];
+                /** @description Absent: now, and the range stays open */
+                to?: components["schemas"]["EpochMs"];
+                /** @description Comma-separated: firing (still firing), resolved (fired and ended by itself), interrupted (fired, ended by anything else), nodata, error (running or over). Default all of them, which is every event */
+                state?: string;
+                /** @description Comma-separated SEV1 to SEV4: the severity at the start */
+                severity?: string;
+                /** @description A rule uid; repeatable up to 50 */
+                rule?: string[];
+                /** @description name=value or name!=value on the redacted labels, the rule's own too; repeatable up to 20 */
+                labels?: string[];
+                /** @description Text in the redacted title or a redacted label value, without case */
+                q?: string;
+                /** @description With exactly one rule: the instance whose labels hash or message fingerprint this is */
+                fp?: string;
+                limit?: number;
+                cursor?: string;
+            };
+            header?: {
+                "If-None-Match"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of events */
+            200: {
+                headers: {
+                    /** @description Weak entity tag of the response */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertEventPage"];
+                };
+            };
+            /** @description Not modified (If-None-Match) */
+            304: {
+                headers: {
+                    /** @description Weak entity tag */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description An invalid parameter (alerts.query.<param>.invalid), window (history.window.invalid, history.window.tooLong: over 400 days) or cursor (history.cursor.invalid) */
             400: {
                 headers: {
                     [name: string]: unknown;

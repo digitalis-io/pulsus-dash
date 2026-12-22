@@ -67,6 +67,8 @@ import {
   type VariableValuesRequest,
 } from './types';
 import type {
+  AlertEventPage,
+  AlertEventQuery,
   AlertNotificationPage,
   AlertNotificationPreview,
   AlertNotificationPreviewRequest,
@@ -108,6 +110,7 @@ import type {
 import type { AlertRuleSpec } from '../alerts/spec';
 import { errorFromRow, rangeFromDecoded } from '../data/dsfRange';
 import { HttpContacts } from './http/contacts';
+import { listEvents } from './http/events';
 import { HttpRouting } from './http/routing';
 import { messageOf, queryError } from './queryError';
 import {
@@ -324,9 +327,14 @@ function scopeOf(r: Response): ScopeStamp | null {
   return epoch === null || epoch === '' || !Number.isSafeInteger(seq) ? null : { epoch, seq };
 }
 
-/** `queryError` with the response's scope (a `scope_denied` drops the tenant's store, §4.5). */
+/**
+ * `queryError` with the response's scope (a `scope_denied` drops the tenant's store, §4.5), and a
+ * 429's `Retry-After` in `detail.hint.retryAfter`, as the rule routes have it.
+ */
 function rangeError(r: Response, error: unknown): ApiError {
   const e = queryError(r.status, error);
+  const after = r.status === 429 ? r.headers.get('Retry-After') : null;
+  if (after !== null) e.detail.hint = { ...e.detail.hint, retryAfter: after };
   const sc = scopeOf(r);
   if (sc !== null) e.scope = sc;
   return e;
@@ -1582,6 +1590,14 @@ export class HttpApi implements Api {
 
   simulateRouting(req: RoutingSimulateRequest, signal?: AbortSignal): Promise<RoutingSimulation> {
     return this.routing.simulate(req, signal);
+  }
+
+  listAlertEvents(
+    q: AlertEventQuery,
+    prior?: AlertEventPage,
+    signal?: AbortSignal,
+  ): Promise<AlertEventPage> {
+    return listEvents(this.client, q, prior, signal);
   }
 
   /** `POST …/alerting/rules/preview` (#528 §3.6): errors as the rule routes'; 200 decoded. */

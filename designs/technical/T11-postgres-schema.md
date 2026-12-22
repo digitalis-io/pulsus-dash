@@ -1499,7 +1499,10 @@ created `ON ONLY` the parent and the class parent, built concurrently on each le
 invalid or unattached one) and attached; the step fails unless every index ends valid, and a leaf
 created later inherits it. Queries are correct without these indexes, only slower. #575's and #576's steps run in one list on one connection; #576's indexes are
 `alert_instances_active (org_id, rule_id, labels_hash) WHERE state <> 'normal'` and
-`alert_transitions_rule (org_id, rule_id, at, id)`.
+`alert_transitions_rule (org_id, rule_id, at, id)`. #792's is `alert_transitions_open (org_id, at, id)
+WHERE kind = 'state' AND to_state IN ('firing','nodata','error')`, the starts of the alert events
+(T16-043), under every retention class: the class parents that exist are indexed `ON ONLY` and
+attached, and a class created later inherits it.
 
 #### T11-014 — Backfills are jobs
 **MUST** — Data backfills MUST be idempotent, batched jobs (`backfills` table with a cursor), not
@@ -2458,6 +2461,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.52-rc | 2026-12-22 | #765 (migration 43): §4.6 `notification_hour_counts`, `pipeline_integration_health.last_failed*`, `contact_points.counts_since`, the outcome trigger's delivery record |
 | 1.51-rc | 2026-12-22 | #772 ([ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md), Proposed): §4.6 `order_key` for every dispatcher job, the claim's order, `OrderLaneState`, `PreviousInLane` and `DisableJIT`; no migration |
 | 1.49-rc | 2026-12-22 | #754 (migration 41): §4.6 `delivery_jobs.order_key`, `order_seq`, `delivery_order_seq`, the order index and the outcome function |
+| 1.52-rc | 2026-12-22 | #792 part 1: T11-013 the follow-up index `alert_transitions_open` under every class of `alert_transitions` |
 | 1.50-rc | 2026-12-22 | #603 (migration 42): §4.1 `pulsus_maint` runs the KEK rotation commands; §4.7 `secrets_data_keys` and `secrets_kek_census`, executable by `pulsus_maint` only |
 | 1.48-rc | 2026-12-17 | #602 ([ADR-0085](../adr/0085-credential-requests-in-webhook-delivery.md), Proposed): §4.6 migration 40, the jobs' credential-request columns, `not_sent_attempts` and `receiver_unknown`, the `delivery_jobs` RLS predicate on `needs_webhook_auth` and `pulsus.caps`, the `delivery_jobs_flag_auth` trigger, `capability_activation` and its heartbeat trigger; the coordination tables add `capability_activation` |
 | 1.47-rc | 2026-12-16 | #737: §4.5 numbering as built: one `org_sequences` upsert per grouper visit takes n numbers (`next = next + n RETURNING next − n`), in state order, rolled back with the visit |

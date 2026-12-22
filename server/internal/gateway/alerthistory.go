@@ -54,11 +54,12 @@ var (
 // historyLimits are a route's default and maximum page size.
 type historyLimits struct{ def, max int }
 
-// historyRoutes serves the five state and history routes.
+// historyRoutes serves the state and history routes.
 type historyRoutes struct{ d Deps }
 
 func (a *historyRoutes) mount(r chi.Router) {
 	r.Get(instancesRoute, a.instances)
+	r.Get(eventsRoute, a.events)
 	r.Get(rulesRoute+"/{uid}/instances/{instance}", a.instance)
 	r.Get(rulesRoute+"/{uid}/history", a.history)
 	r.Get(rulesRoute+"/{uid}/notifications", a.notifications)

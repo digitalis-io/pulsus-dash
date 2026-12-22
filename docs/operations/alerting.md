@@ -1656,17 +1656,24 @@ capacity, about 100 ms when all 2,000 rules match; no index or migration of its 
 | `query_timeout` | a statement ran past 5 s | check that the follow-up indexes are built and valid (below); look for a very large window or a busy Postgres |
 | `store_unavailable` | Postgres trouble | fix Postgres; the reads are retried by the client |
 
-**Follow-up indexes.** `pulsus-dash migrate` builds two indexes after the migrations, concurrently
-(no writer is blocked): `alert_instances_active` (the default instance list) and
-`alert_transitions_rule` (a rule's history, built on each monthly leaf and attached). A run that
+**Follow-up indexes.** `pulsus-dash migrate` builds three indexes after the migrations, concurrently
+(writers wait only for the short lock on the parent table): `alert_instances_active` (the default
+instance list), `alert_transitions_rule` (a rule's history) and `alert_transitions_open` (the alert
+history page, #792), the last two built on each monthly leaf and attached. A run that
 was interrupted leaves an `INVALID` index; the next `migrate` drops and builds it again, and
 `migrate` fails until every one is valid. Until they are built the routes are correct, only
 slower. To check:
 
 ```sql
 SELECT c.relname, i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
-WHERE c.relname IN ('alert_instances_active', 'alert_transitions_rule', 'alert_transitions_r13_rule');
+WHERE c.relname IN ('alert_instances_active', 'alert_transitions_rule', 'alert_transitions_r13_rule', 'alert_transitions_open');
 ```
+
+**The History page** (`GET /api/dash/v1/alerting/events`, #792) is read every 5 s by each open tab
+whose range ends now, mostly answered `304`. It says **Alerting has not run since …** when every
+rule that should run is overdue: look at the alerting status first, as nothing new can appear there. **1 rule is overdue for a check** means
+that the others run: look at that rule's own page and the evaluator's log. During a rolling upgrade a replica of the previous
+release answers `404` to it, and the page shows **Retry**.
 
 **Masking is display-only.** The history routes mask labels, annotations, titles, contact point
 names and attempt reasons with the organisation's redaction policy before showing them. A user who

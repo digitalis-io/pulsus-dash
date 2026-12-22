@@ -41,6 +41,63 @@ func (e AlertBacktestContextRequestSeverity) Valid() bool {
 	}
 }
 
+// Defines values for AlertEventEndedBy.
+const (
+	AlertEventEndedByError       AlertEventEndedBy = "error"
+	AlertEventEndedByFiring      AlertEventEndedBy = "firing"
+	AlertEventEndedByNodata      AlertEventEndedBy = "nodata"
+	AlertEventEndedByNormal      AlertEventEndedBy = "normal"
+	AlertEventEndedByPaused      AlertEventEndedBy = "paused"
+	AlertEventEndedByPending     AlertEventEndedBy = "pending"
+	AlertEventEndedByResolved    AlertEventEndedBy = "resolved"
+	AlertEventEndedByRuleDeleted AlertEventEndedBy = "ruleDeleted"
+)
+
+// Valid indicates whether the value is a known member of the AlertEventEndedBy enum.
+func (e AlertEventEndedBy) Valid() bool {
+	switch e {
+	case AlertEventEndedByError:
+		return true
+	case AlertEventEndedByFiring:
+		return true
+	case AlertEventEndedByNodata:
+		return true
+	case AlertEventEndedByNormal:
+		return true
+	case AlertEventEndedByPaused:
+		return true
+	case AlertEventEndedByPending:
+		return true
+	case AlertEventEndedByResolved:
+		return true
+	case AlertEventEndedByRuleDeleted:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertEventState.
+const (
+	AlertEventStateError  AlertEventState = "error"
+	AlertEventStateFiring AlertEventState = "firing"
+	AlertEventStateNodata AlertEventState = "nodata"
+)
+
+// Valid indicates whether the value is a known member of the AlertEventState enum.
+func (e AlertEventState) Valid() bool {
+	switch e {
+	case AlertEventStateError:
+		return true
+	case AlertEventStateFiring:
+		return true
+	case AlertEventStateNodata:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AlertFeedClient0Type.
 const (
 	AlertsSubscribe AlertFeedClient0Type = "alerts.subscribe"
@@ -4643,6 +4700,94 @@ type AlertBacktestRequest struct {
 	// RuleUid A saved rule; the chunk reads on its evaluator's grid
 	RuleUid *string `json:"ruleUid,omitempty"`
 	To      int64   `json:"to"`
+}
+
+// AlertEvent One run of one alert instance in firing, nodata or error (#792, T16-043). at is its address: a time inside the run, its start when that is known. startsBefore: it is over and began before the kept history; start is then only the latest it can have begun.
+type AlertEvent struct {
+	// AckedAt ms since the Unix epoch
+	AckedAt *EpochMs            `json:"ackedAt,omitempty"`
+	AckedBy *openapi_types.UUID `json:"ackedBy,omitempty"`
+
+	// At ms since the Unix epoch
+	At EpochMs `json:"at"`
+
+	// End Absent while it runs
+	End *EpochMs `json:"end,omitempty"`
+
+	// EndedBy The state that followed, or the deletion of the rule; only resolved and normal are recoveries
+	EndedBy  *AlertEventEndedBy `json:"endedBy,omitempty"`
+	Instance string             `json:"instance"`
+
+	// IsPlaceholder The rule-level event of an error or no-series answer
+	IsPlaceholder bool `json:"isPlaceholder"`
+
+	// Labels Redacted, without the rule's own
+	Labels map[string]string `json:"labels"`
+	Rule   struct {
+		Deleted bool   `json:"deleted"`
+		Title   string `json:"title"`
+		Uid     string `json:"uid"`
+	} `json:"rule"`
+	RuleVersion int64 `json:"ruleVersion"`
+
+	// Severity At the start
+	Severity string `json:"severity"`
+
+	// Silenced Now, or at the end
+	Silenced bool `json:"silenced"`
+
+	// Start ms since the Unix epoch
+	Start        EpochMs         `json:"start"`
+	StartsBefore bool            `json:"startsBefore"`
+	State        AlertEventState `json:"state"`
+	Threshold    *string         `json:"threshold,omitempty"`
+
+	// Value The sample at the start (shortest decimal)
+	Value *string `json:"value,omitempty"`
+}
+
+// AlertEventEndedBy The state that followed, or the deletion of the rule; only resolved and normal are recoveries
+type AlertEventEndedBy string
+
+// AlertEventState defines model for AlertEvent.State.
+type AlertEventState string
+
+// AlertEventPage A page of alert events. firingNow, historyFrom, gaps, gapsKnownFrom, staleSince, overdue and noRules are on the first page only. "No alerts" is proven only by a first page without items, cursor, gaps, historyFrom, gapsKnownFrom, staleSince, overdue, noRules and beforeCapped.
+type AlertEventPage struct {
+	// BeforeCapped More events began before the range than are listed
+	BeforeCapped *bool `json:"beforeCapped,omitempty"`
+
+	// FiringNow The alerts firing now
+	FiringNow *int64 `json:"firingNow,omitempty"`
+
+	// Gaps The newest runs of whole hours in which alerting did not run
+	Gaps *[]struct {
+		// From ms since the Unix epoch
+		From EpochMs `json:"from"`
+
+		// To ms since the Unix epoch
+		To EpochMs `json:"to"`
+	} `json:"gaps,omitempty"`
+
+	// GapsKnownFrom Gaps before this time are not known, when later than from
+	GapsKnownFrom *EpochMs `json:"gapsKnownFrom,omitempty"`
+
+	// HistoryFrom Where the kept history begins, when later than from
+	HistoryFrom *EpochMs     `json:"historyFrom,omitempty"`
+	Items       []AlertEvent `json:"items"`
+	NextCursor  *string      `json:"nextCursor,omitempty"`
+
+	// NoRules No rule that the caller can read runs, so gaps are not known
+	NoRules *bool `json:"noRules,omitempty"`
+
+	// Overdue The rules, of those the filter names or of all, that should run but were last evaluated too long ago and before the end of the range: alerts of theirs may be missing
+	Overdue *int `json:"overdue,omitempty"`
+
+	// SearchedTo The page ended on its budget: every event that began after this time was looked at
+	SearchedTo *EpochMs `json:"searchedTo,omitempty"`
+
+	// StaleSince The newest evaluation, only when every rule that should run is overdue
+	StaleSince *EpochMs `json:"staleSince,omitempty"`
 }
 
 // AlertFeedClient A client message of the alert feed (#640): subscribe to alerts or (#695) to incidents (id unique on the socket, at most 16; ruleUids at most 50, absent or empty for every readable live rule; resumeSeq the last alerts.ack seq applied, on a reconnect), unsubscribe, or ping.

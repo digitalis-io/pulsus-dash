@@ -31,6 +31,8 @@ const (
 	routeTransitions   route = 2
 	routeNotifications route = 3
 	routeAttempts      route = 4
+	// 5 is routeIncidents (incidents.go).
+	routeEvents route = 6
 )
 
 const (

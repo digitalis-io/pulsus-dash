@@ -1753,8 +1753,46 @@ use one (for example a token with basic authentication) is refused rather than s
 
 ## Alert state and history
 
-The state and history of alerts are read through the API (#576 part A); the history views in the
-app come later. Every read needs `alert.rule.read`
+### The History page
+
+**Alerts › History** lists what alerted in the time range of the header, newest first. It needs
+`alert.rule.read`, and shows the alerts of the rules you can read, deleted rules too.
+
+One row is one alert from when it began to fire, had **no data** or got an **error**, until that
+ended. If a firing alert loses its data source and fires again afterwards, that is three rows: an
+acknowledgement belongs to one of them. A failing data source moves every alert of its rules to
+Error, so an outage lists one Error row per alert, and a firing one after it.
+
+| A row says | Which means |
+|---|---|
+| **● Firing**, **⊘ No data**, **✖ Error**, lit | it is so now; the colour is the severity's, strongest at SEV1 |
+| **✓ Resolved 12:11** | it ended by itself. Nothing else is called resolved |
+| **Became No data**, **Became Error**, **Rule paused**, **Rule deleted**, **Back to pending** | what ended it. You find these under **Interrupted** |
+| **Before 17 Nov 2026**, **over 3 d** | it began before the history that is kept |
+| **Acknowledged** | when somebody acknowledged this very alert; a dash when nobody did |
+
+The labels that tell a rule's alerts apart come first; **2 more** shows the rest. **When** shows where the alert lies in the
+range. A click on a row, or Enter, opens its rule at the time of the alert.
+
+- **Filters**: the state, the severity it had when it began, a rule, labels (is, is not) and a text in
+  titles and label values (`/` goes to the search). They are in the address, so a link or a reload
+  keeps them. A search without a match goes back in steps and says how far it looked: **Keep
+  searching** goes on to the next match. A rule or a shorter range is faster.
+- **It follows by itself** while the range ends now, within 5 s. While you have scrolled down or use
+  the list, new alerts wait behind **3 new alerts · Show**; no row moves under your eyes. An alert
+  that no longer matches the filters stays, greyed out, until you leave; **Was firing** says what it
+  was when last seen.
+- **What it doesn't know, it says.** *Alerting did not run 02:00–05:00* stands where those hours are:
+  alerts may be missing there (an outage within an hour isn't seen). **Alerting has not run since …**
+  means that all you see is as of then. *1 rule is overdue for a check, so its alerts may be
+  missing* means that the others run and this one doesn't. *No alerts from … to …* is said only when nothing is
+  unknown.
+- **Keyboard**: ↑ ↓ Home End move from row to row, Enter opens one, Space shows all its labels, and Back brings you to the row you
+  left.
+
+### Through the API
+
+Every read needs `alert.rule.read`
 ([alert state and history API](../server/alert-history-api.md)).
 
 - **Current alerts.** `GET /api/dash/v1/alerting/instances` lists the alerts of the organisation's
@@ -2211,10 +2249,11 @@ here.
 | A webhook proxy with destination pinning | coming, [#750](https://github.com/digitalis-io/pulsus-dash/issues/750) |
 | Inhibition, a contact point's used-by and confirmed delete, YAML import and export of the policy (API) | available ([inhibition](#inhibition-one-root-cause-one-page), [importing a route block](#importing-a-route-block), [what uses a contact point](#what-uses-a-contact-point)) |
 | The policy editor screen, the used-by screen | coming, [#575](https://github.com/digitalis-io/pulsus-dash/issues/575) |
+| The alert history in the app: what alerted, with filters, live | available ([the History page](#the-history-page)); a page per alert, links from charts and a share link are coming, [#792](https://github.com/digitalis-io/pulsus-dash/issues/792) |
 | Alert state and history API: current alerts, history with its summary, what was sent per alert, attempts; the rule list's state and last evaluation | available ([alert state and history](#alert-state-and-history)) |
 | Acknowledgement per episode, the live alert feed (API) and MTTA | available ([acknowledging an alert](#acknowledging-an-alert)) |
 | Historical replay: the state of every alert at a past time (API) | available ([the state at a past time](#the-state-at-a-past-time)); the replay view in the app is coming |
-| History views in the app (rule history, per-instance grid, transition explorer) | coming, [#13](https://github.com/digitalis-io/pulsus-dash/issues/13) |
+| More history views in the app (rule history, per-instance grid, transition explorer) | coming, [#13](https://github.com/digitalis-io/pulsus-dash/issues/13) |
 | Evaluation watchdog and pipeline meta-alerts to the fallback contact point | available ([when alerting itself fails](#when-alerting-itself-fails)) |
 | Heartbeat (dead-man's switch), per organisation and for the deployment | available ([the heartbeat](#the-heartbeat-a-dead-mans-switch)) |
 | The alert pack (self-alerts on leader and clock problems) | coming, [#659](https://github.com/digitalis-io/pulsus-dash/issues/659) |

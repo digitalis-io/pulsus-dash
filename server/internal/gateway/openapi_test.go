@@ -104,9 +104,9 @@ func TestRulePermissionDeclared(t *testing.T) {
 		"listAlertInstances": "alert.rule.read", "getBoardAlertOverlays": "board.read", "openAlertLink": "alert.rule.read",
 		"pinAlertRuleLink": "alert.rule.write", "getAlertRuleLinkDrift": "alert.rule.read", "resyncAlertRuleLink": "alert.rule.write",
 		"runAlertBacktest": "alert.rule.write", "getAlertBacktestContext": "alert.rule.write",
-		"exportAlertRules": "alert.rule.read", "importAlertRules": "alert.rule.write",
+		"exportAlertRules": "alert.rule.read", "importAlertRules": "alert.rule.write", "listAlertEvents": "alert.rule.read",
 	}
-	underRules := map[string]bool{"listAlertInstances": false, "getBoardAlertOverlays": false, "openAlertLink": false,
+	underRules := map[string]bool{"listAlertInstances": false, "listAlertEvents": false, "getBoardAlertOverlays": false, "openAlertLink": false,
 		"runAlertBacktest": false, "getAlertBacktestContext": false}
 	found := map[string]bool{}
 	for path, ops := range spec.Paths {
@@ -144,7 +144,7 @@ func TestRulePermissionDeclared(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"detachAlertRuleLink", "pinAlertRuleLink", "getAlertRuleLinkDrift", "resyncAlertRuleLink",
-		"runAlertBacktest", "getAlertBacktestContext", "exportAlertRules", "importAlertRules"} {
+		"runAlertBacktest", "getAlertBacktestContext", "exportAlertRules", "importAlertRules", "listAlertEvents"} {
 		if !regexp.MustCompile(`exclude-operation-ids: \[[^\]]*\b` + id + `\b`).Match(cfg) {
 			t.Errorf("%s is not excluded from the generated server", id)
 		}
