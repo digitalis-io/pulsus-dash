@@ -250,7 +250,10 @@ type incGrouper struct {
 func (e *henv) incGrouper(t *testing.T, w *twriter) *incGrouper {
 	t.Helper()
 	ig := &incGrouper{}
+	// group runs one pass and expects it to visit every organisation, so the pass has no real time
+	// limit: at the default 300 ms slow visits leave the last ones to the next pass.
 	g, err := incidents.New(incidents.Options{DB: e.db, Clock: e.clock.Now, Logger: e.logger, Registerer: prometheus.NewRegistry(), TestDBNow: e.clock.Now,
+		Budget: time.Minute,
 		Progress: func(_ core.OrgID, tok int64) (time.Time, bool, bool) {
 			if ig.frontier.IsZero() || tok != w.fence.Token {
 				return time.Time{}, false, false
