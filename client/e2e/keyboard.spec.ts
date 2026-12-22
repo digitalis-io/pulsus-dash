@@ -800,14 +800,12 @@ async function shellLoops(s: Script): Promise<void> {
     const event = s.path();
     await expect(page.getByRole('button', { name: 'Acknowledge' })).toBeVisible();
     await s.on('button "Back to the list"');
-    await press('Enter');
     await expect(row(0)).toBeFocused();
     await s.drain('alert history', () => s.goto(url));
     // Its page, part 2: the ack keeps the focus while its button changes.
     const range = '?from=now-1h&to=now&refresh=off';
     await s.goto(event + range);
     await s.on('button "Acknowledge"');
-    await press('Enter');
     await expect(page.getByRole('button', { name: 'Undo' })).toBeFocused();
     await s.drain('alert event', () => s.goto(event + range));
   });
