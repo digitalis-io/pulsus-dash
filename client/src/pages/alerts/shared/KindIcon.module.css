@@ -25,6 +25,10 @@
   --kind-hue: var(--series-3);
 }
 
+.hue[data-hue='7'] {
+  --kind-hue: var(--series-6);
+}
+
 .hue[data-hue='0'],
 .off {
   --kind-hue: var(--text-muted);
@@ -134,6 +138,10 @@
 
 .users {
   mask-image: url('../../../icons/users.svg');
+}
+
+.flame {
+  mask-image: url('../../../icons/flame.svg');
 }
 
 @media (forced-colors: active) {

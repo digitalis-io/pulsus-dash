@@ -18,6 +18,7 @@ export interface TestText {
 /** The texts a kind has before the general ones, by status. */
 const PER_KIND: Readonly<Record<string, Readonly<Record<number, ContactsMessageId>>>> = {
   pagerduty: { 202: 'contacts.test.pagerdutyOpened', 400: 'contacts.test.pagerdutyKey' },
+  incidentio: { 202: 'contacts.test.incidentioAccepted', 402: 'contacts.test.incidentioCredits' },
   teams: { 202: 'contacts.test.teamsAccepted' },
 };
 

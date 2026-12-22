@@ -20,7 +20,7 @@ import {
 import { savedStatus } from './secret';
 import { tc, type ContactsMessageId } from './t';
 
-export type KindIconName = 'hash' | 'mail' | 'webhook' | 'smartphone' | 'siren' | 'users';
+export type KindIconName = 'hash' | 'mail' | 'webhook' | 'smartphone' | 'siren' | 'users' | 'flame';
 
 export interface KindDef {
   readonly kind: string;
@@ -31,9 +31,9 @@ export interface KindDef {
   readonly help: ContactsMessageId;
   readonly icon: KindIconName;
   /** `--section-hue-N`: which kind it is, never a state (VL-003). */
-  readonly hue: 1 | 2 | 3 | 4 | 5 | 6;
+  readonly hue: 1 | 2 | 3 | 4 | 5 | 6 | 7;
   readonly fields: readonly FieldDef[];
-  /** Opens an incident that only a resolve closes: send resolved stays on, and no heartbeat. */
+  /** Opens an incident or an alert that only a resolve closes: send resolved stays on, no heartbeat. */
   readonly incidents?: true;
   readonly create: () => Form;
   readonly read: (settings: Json) => Form;
@@ -143,7 +143,7 @@ const pagerduty = define({
       test: /^[A-Za-z0-9]{32}$/,
       trim: true,
       wide: true,
-      moved: 'contacts.pagerduty.moved',
+      moved: 'contacts.incidents.moved',
     },
     {
       pointer: '/region',
@@ -155,7 +155,7 @@ const pagerduty = define({
         { id: 'us', label: { text: 'US' } },
         { id: 'eu', label: { text: 'EU' } },
       ],
-      moved: 'contacts.pagerduty.moved',
+      moved: 'contacts.incidents.moved',
     },
     {
       pointer: '/severity',
@@ -185,6 +185,40 @@ const pagerduty = define({
       region: text(f, '/region').toUpperCase(),
       severity: text(f, '/severity'),
     }),
+});
+
+const incidentio = define({
+  kind: 'incidentio',
+  label: 'contacts.kind.incidentio',
+  what: 'contacts.kind.incidentio.what',
+  help: 'contacts.kind.incidentio.help',
+  icon: 'flame',
+  hue: 7,
+  incidents: true,
+  fields: [
+    {
+      pointer: '/url',
+      type: 'text',
+      label: 'contacts.field.url.source',
+      rule: 'contacts.rule.sourceUrl',
+      required: true,
+      url: 'https',
+      test: /^https:\/\/api\.incident\.io\/v2\/alert_events\/http\/[A-Za-z0-9_-]{1,64}$/,
+      binds: '/token',
+      moved: 'contacts.incidents.moved',
+    },
+    {
+      pointer: '/token',
+      type: 'secret',
+      label: 'contacts.field.token',
+      rule: 'contacts.rule.sourceToken',
+      required: true,
+      test: /^[!-~]{1,512}$/,
+      trim: true,
+      wide: true,
+    },
+  ],
+  summary: (f) => line(tc('contacts.summary.incidentio'), ...ends(f, '/token')),
 });
 
 const encrypted = not('/security', 'none');
@@ -613,7 +647,15 @@ const push = define({
 });
 
 /** Every kind with a form, in the order the Add menu lists them. */
-export const KINDS: readonly KindDef[] = [slack, teams, pagerduty, email, webhook, push];
+export const KINDS: readonly KindDef[] = [
+  slack,
+  teams,
+  pagerduty,
+  incidentio,
+  email,
+  webhook,
+  push,
+];
 
 export function kindOf(kind: string): KindDef | undefined {
   return KINDS.find((k) => k.kind === kind);
@@ -623,6 +665,16 @@ export function kindOf(kind: string): KindDef | undefined {
 export function kindLabel(kind: string): string {
   const k = kindOf(kind);
   return k === undefined ? kind : tc(k.label);
+}
+
+/**
+ * The names of the kinds of `integrations` that open incidents or alerts (`incidents`), as one
+ * phrase: "PagerDuty and incident.io"; empty when there is none.
+ */
+export function incidentNames(integrations: readonly { readonly kind: string }[]): string {
+  return KINDS.filter((k) => k.incidents === true && integrations.some((i) => i.kind === k.kind))
+    .map((k) => tc(k.label))
+    .reduce((a, b) => (a === '' ? b : tc('contacts.incidents.and', { a, b })), '');
 }
 
 /** The rule text of every field's `.invalid` key, a header's members and a pair's key included. */
