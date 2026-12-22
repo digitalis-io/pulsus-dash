@@ -34,6 +34,22 @@ const FILLED: Readonly<Record<string, { form: Form; body: unknown }>> = {
     form: { '/url': secret('https://flow.example.test/x?sig=1') },
     body: { url: { value: 'https://flow.example.test/x?sig=1' } },
   },
+  pagerduty: {
+    form: {
+      '/routingKey': secret('R'.repeat(32)),
+      '/region': 'eu',
+      '/severity': 'warning',
+      '/customDetails': [
+        { id: 'a', base: null, name: 'team', secret: false, value: 'sre', slot: { op: 'none' } },
+      ],
+    },
+    body: {
+      routingKey: { value: 'R'.repeat(32) },
+      region: 'eu',
+      severity: 'warning',
+      customDetails: [{ key: 'team', value: 'sre' }],
+    },
+  },
   email: {
     form: {
       '/to': 'a@example.test, b@example.test',
@@ -190,6 +206,38 @@ describe('kind registry (#763 §3.4)', () => {
     expect(errors({ secret: false, value: 'v' })).toEqual([]);
   });
 
+  it('checks a PagerDuty key and its custom details', () => {
+    const p = kind('pagerduty');
+    const row = (name: string, value = ''): HeaderRow => ({
+      id: name,
+      base: null,
+      name,
+      secret: false,
+      value,
+      slot: { op: 'none' },
+    });
+    const errors = (form: Form): string[] =>
+      p
+        .check({ ...p.create(), '/routingKey': secret('R'.repeat(32)), ...form })
+        .map((e) => `${e.pointer} ${e.key}`);
+    expect(errors({ '/routingKey': secret('R'.repeat(31)) })).toEqual([
+      '/routingKey contact.routingKey.invalid',
+    ]);
+    const details = [
+      row('team'),
+      row('team'),
+      row(''),
+      row('labels'),
+      row('Team', 'é'.repeat(513)),
+    ];
+    expect(errors({ '/customDetails': details })).toEqual([
+      '/customDetails/1/key contact.customDetails.key.invalid',
+      '/customDetails/2/key contact.customDetails.key.invalid',
+      '/customDetails/3/key contact.customDetails.key.invalid',
+      '/customDetails/4/value contact.customDetails.value.invalid',
+    ]);
+  });
+
   it('splits addresses outside quotes', () => {
     expect(splitList('"Lee, Sam" <s@x.test>, b@x.test;\nc@x.test,')).toEqual([
       '"Lee, Sam" <s@x.test>',
@@ -202,6 +250,7 @@ describe('kind registry (#763 §3.4)', () => {
     const of = (k: string): string => kind(k).summary(kind(k).read(FULL[k] ?? {}));
     expect(of('slack')).toBe('Incoming webhook · ends 3f9a');
     expect(of('teams')).toBe('Workflows webhook');
+    expect(of('pagerduty')).toBe('EU region · severity critical');
     expect(of('email')).toBe('"Lee, Sam" <sam@example.test> +1');
     expect(of('webhook')).toBe('PUT · OAuth2 · signed · client certificate');
     expect(of('push')).toBe('Browser subscription');

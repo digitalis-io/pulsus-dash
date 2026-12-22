@@ -106,6 +106,26 @@ describe('choices, headers (#763 §4.3)', () => {
   });
 });
 
+describe('PagerDuty (#763, #754)', () => {
+  const quiet = { retries: 5, timeoutSeconds: 10, sendResolved: false };
+
+  it('sends resolved while the point has it, and as chosen once it is gone', () => {
+    const d = draftOf(point({ delivery: quiet, integrations: [integration('s1', 'slack')] }));
+    const pd = draftOf(point({ integrations: [integration('p1', 'pagerduty')] })).integrations;
+    expect(json(toBody(d))['delivery']).toEqual(quiet);
+    const both = { ...d, integrations: [...d.integrations, ...pd] };
+    expect(json(toBody(both))['delivery']).toEqual({ ...quiet, sendResolved: true });
+    expect(json(toBody({ ...both, integrations: d.integrations }))['delivery']).toEqual(quiet);
+  });
+
+  it('is refused on the heartbeat point', () => {
+    const d = draftOf(point({ isHeartbeat: true, integrations: [integration('p1', 'pagerduty')] }));
+    expect(checkDraft(d)).toEqual([
+      { pointer: '/isHeartbeat', messageKey: 'contact.isHeartbeat.pagerduty' },
+    ]);
+  });
+});
+
 describe('rebase (#763 §4.4)', () => {
   const was = point({
     integrations: [integration('w1', 'webhook', { url: saved('beef'), method: 'POST' })],

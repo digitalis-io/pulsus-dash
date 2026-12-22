@@ -59,6 +59,9 @@ describe('test results (#763 §4.6)', () => {
   it('has the texts of a kind first', () => {
     const teams = r({ kind: 'teams', outcome: 'success', status: 202, latencyMs: 90 });
     expect(resultText(teams, 10).text).toContain('see the flow’s run history');
+    expect(text({ kind: 'pagerduty', class: 'http_status', status: 400 })).toContain(
+      'Check the integration key',
+    );
     const smtp = { kind: 'email', class: 'smtp_reply' };
     expect(text({ ...smtp, status: 535 })).toContain('refused the sign-in');
     expect(text({ ...smtp, status: 550 })).toBe('The mail server refused it (550).');

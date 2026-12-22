@@ -15,6 +15,15 @@ export const saved = (last4?: string, at = '2026-12-01T10:00:00Z'): Status => ({
 export const FULL: Readonly<Record<string, Record<string, unknown>>> = {
   slack: { url: saved('3f9a') },
   teams: { url: saved() },
+  pagerduty: {
+    routingKey: saved('5678'),
+    region: 'eu',
+    severity: 'critical',
+    customDetails: [
+      { key: 'team', value: 'sre' },
+      { key: 'note', value: '' },
+    ],
+  },
   email: {
     host: 'smtp.example.test',
     port: 465,

@@ -181,6 +181,16 @@ describe('delete (#763 §4.7)', () => {
     });
   });
 
+  it('a second delete that finds nothing means it is deleted (review r2 #1)', async () => {
+    const s = await open({});
+    s.del.mockRejectedValueOnce(new ApiError('notFound', 'm'));
+    const d = await s.press();
+    await s.user.click(await confirm(d));
+    await waitFor(() => {
+      expect(locationOf(s.router)).toMatch(/\/alerts\/contact-points(\?|$)/);
+    });
+  });
+
   it('stays open while the delete runs (review r1 #13)', async () => {
     const s = await open({});
     let fail: (e: Error) => void = () => undefined;

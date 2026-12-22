@@ -616,6 +616,168 @@ describe('review r1 (#763)', () => {
   });
 });
 
+describe('PagerDuty (#763, #754)', () => {
+  const described = (el: HTMLElement): string =>
+    (el.getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent ?? '')
+      .join(' ');
+  const box = (name: RegExp) => screen.getByRole<HTMLInputElement>('checkbox', { name });
+  const addPagerDuty = async (user: User) => {
+    await user.click(screen.getByRole('button', { name: 'Add integration' }));
+    await user.click(await screen.findByRole('menuitem', { name: /^PagerDuty/ }));
+  };
+
+  it('locks send resolved on and the heartbeat off, and says why', async () => {
+    const delivery = { retries: 5, timeoutSeconds: 10, sendResolved: false };
+    const s = await open('payments', [point({ delivery })]);
+    expect(box(/alert resolves/).checked).toBe(false);
+    expect(box(/^Heartbeat/).disabled).toBe(false);
+    await addPagerDuty(s.user);
+    expect(box(/alert resolves/).checked).toBe(true);
+    expect(box(/alert resolves/).disabled).toBe(true);
+    expect(described(box(/alert resolves/))).toMatch(/PagerDuty needs this/);
+    expect(box(/^Heartbeat/).disabled).toBe(true);
+    expect(described(box(/^Heartbeat/))).toMatch(/can’t go to PagerDuty/);
+    // Gone again: the user's own choice is back.
+    await s.user.click(screen.getByRole('button', { name: 'Remove PagerDuty' }));
+    expect(box(/alert resolves/).checked).toBe(false);
+    expect(box(/alert resolves/).disabled).toBe(false);
+  });
+
+  it('lets a heartbeat point drop the role, not save with both', async () => {
+    const s = await open('payments', [point({ isHeartbeat: true })]);
+    await addPagerDuty(s.user);
+    const key = within(await card(/^PagerDuty/)).getByLabelText('Integration key');
+    await s.user.type(key, 'R'.repeat(32));
+    expect(described(box(/^Heartbeat/))).toMatch(/can’t go to PagerDuty/);
+    await s.user.click(save());
+    expect(await screen.findByRole('alert', { name: '1 thing to correct' })).toBeTruthy();
+    expect(s.save).not.toHaveBeenCalled();
+    await s.user.click(box(/^Heartbeat/));
+    await s.user.click(save());
+    await waitFor(() => {
+      expect(s.save).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('says what happens to an open incident when the key or the region changes', async () => {
+    const s = await open('payments', [point({ integrations: [integration('p1', 'pagerduty')] })]);
+    const c = await card(/^PagerDuty/);
+    const note = () => within(c).queryAllByText(/resolve it in PagerDuty/).length;
+    expect(note()).toBe(0);
+    await s.user.click(within(c).getByRole('button', { name: 'Replace Integration key' }));
+    expect(note()).toBe(1);
+    await s.user.click(within(c).getByRole('button', { name: /^Keep saved value/ }));
+    expect(note()).toBe(0);
+    await s.user.click(within(c).getByRole('button', { name: /Region$/ }));
+    await s.user.click(await screen.findByRole('option', { name: 'US' }));
+    expect(note()).toBe(1);
+  });
+
+  it('edits custom details without a secret box', async () => {
+    const s = await open('payments', [point({ integrations: [integration('p1', 'pagerduty')] })]);
+    const c = await card(/^PagerDuty/);
+    await s.user.click(within(c).getByRole('button', { name: 'Advanced' }));
+    expect(within(c).queryByRole('checkbox', { name: 'Secret' })).toBeNull();
+    await s.user.click(within(c).getByRole('button', { name: 'Add detail' }));
+    await s.user.type(within(c).getByLabelText('Detail 3 name'), 'labels');
+    await s.user.click(save());
+    await screen.findByRole('alert', { name: '1 thing to correct' });
+    expect(within(c).getByLabelText('Detail 3 name').getAttribute('aria-invalid')).toBe('true');
+    await s.user.clear(within(c).getByLabelText('Detail 3 name'));
+    await s.user.type(within(c).getByLabelText('Detail 3 name'), 'runbook');
+    await s.user.click(save());
+    await waitFor(() => {
+      expect(s.save).toHaveBeenCalledTimes(1);
+    });
+    expect(settingsOf(s.save.mock.calls[0], 2)).toMatchObject({
+      routingKey: { keep: true },
+      customDetails: [
+        { key: 'team', value: 'sre' },
+        { key: 'note', value: '' },
+        { key: 'runbook', value: '' },
+      ],
+    });
+  });
+});
+
+describe('review r2 (#763)', () => {
+  const nameBox = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' });
+
+  it('2: a refused test leaves the focus with someone who is typing', async () => {
+    const s = await open('payments', [point()]);
+    let refuse: (e: Error) => void = () => undefined;
+    s.test.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          refuse = reject;
+        }),
+    );
+    const c = await card(/^Slack/);
+    await s.user.click(within(c).getByRole('button', { name: 'Send test' }));
+    await s.user.type(nameBox(), 'a');
+    const fields = [
+      { pointer: '/integrations/0/settings/url', messageKey: 'contact.secret.rebind_required' },
+    ];
+    act(() => {
+      refuse(new ApiError('invalid', 'm', { fields }));
+    });
+    expect(await screen.findByRole('alert', { name: '1 thing to correct' })).toBeTruthy();
+    expect(document.activeElement).toBe(nameBox());
+    await s.user.keyboard('b');
+    expect(nameBox().value).toBe('Paymentsab');
+  });
+
+  it.each([
+    ['Save mine as v10', '!', 'v10'],
+    ['Load theirs', '!', 'v9'],
+    ['', '', 'v9'],
+  ])('3: the focus after Reload is on the test button: %s', async (button, edit, version) => {
+    const s = await open('payments', [point()]);
+    s.get.mockResolvedValueOnce(point({ version: 9, etag: '9' }));
+    const c = await card(/^Slack/);
+    await s.user.click(within(c).getByRole('button', { name: 'Send test' }));
+    await within(c).findByText(/Someone saved v9/);
+    s.contacts.reset([point({ version: 9, etag: '9' })]);
+    if (edit !== '') await s.user.type(nameBox(), edit);
+    await s.user.click(within(c).getByRole('button', { name: 'Reload' }));
+    if (button !== '') await s.user.click(await screen.findByRole('button', { name: button }));
+    await screen.findByText(version);
+    await waitFor(() => {
+      expect(document.activeElement).toBe(within(c).getByRole('button', { name: 'Send test' }));
+    });
+  });
+
+  it('4: a save that lands after the page was left is not what opens next', async () => {
+    const s = await open('payments', [point()]);
+    let answer: () => void = () => undefined;
+    s.save.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = () => {
+            resolve({ contactPoint: point({ version: 8, etag: '8' }), changed: true });
+          };
+        }),
+    );
+    await s.user.type(nameBox(), '!');
+    await s.user.click(save());
+    await s.user.click(screen.getAllByRole('link', { name: 'Contact points' })[0] as HTMLElement);
+    await s.user.click(await screen.findByRole('button', { name: 'Discard changes' }));
+    await screen.findByRole('table', { name: 'Contact points' });
+    await act(async () => {
+      answer();
+      await Promise.resolve();
+    });
+    s.contacts.reset([point({ version: 9, etag: '9', name: 'Newest' })]);
+    act(() => {
+      void s.router.navigate(`${BASE}/payments`);
+    });
+    expect(await screen.findByText('v9')).toBeTruthy();
+    expect(nameBox().value).toBe('Newest');
+  });
+});
+
 describe('first use (#763 §4.2, acceptance 1)', () => {
   const isDefault = async (): Promise<boolean> =>
     (await screen.findByRole<HTMLInputElement>('checkbox', { name: /^Default/ })).checked;

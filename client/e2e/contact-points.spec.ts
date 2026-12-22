@@ -53,6 +53,8 @@ test.describe('e2e:contact-points (fake)', () => {
 
     await add('Microsoft Teams');
     await field(/^Microsoft Teams/, 'Webhook URL', 'https://flow.example.test/run?sig=secret');
+    await add('PagerDuty');
+    await field(/^PagerDuty/, 'Integration key', 'R0123456789abcdefABCDEF012345678');
     await add('Email');
     await field(/^Email/, 'To', 'oncall@example.test, lead@example.test');
     await field(/^Email/, 'From', 'alerts@example.test');
@@ -89,19 +91,34 @@ test.describe('e2e:contact-points (fake)', () => {
     for (const [kind, summary] of [
       [/^Slack/, /Incoming webhook · ends/],
       [/^Microsoft Teams/, /Workflows webhook/],
+      [/^PagerDuty/, /US region · severity auto/],
       [/^Email/, /oncall@example\.test \+1/],
       [/^Webhook/, /POST · Bearer/],
       [/^Web push/, /Browser subscription/],
     ] as const) {
       await expect(card(page, kind)).toContainText(summary);
     }
-    // Every secret is saved: 9 of them, and none is readable.
-    for (const kind of [/^Slack/, /^Microsoft Teams/, /^Email/, /^Webhook/, /^Web push/]) {
+    // Every secret is saved: 10 of them, and none is readable.
+    for (const kind of [
+      /^Slack/,
+      /^Microsoft Teams/,
+      /^PagerDuty/,
+      /^Email/,
+      /^Webhook/,
+      /^Web push/,
+    ]) {
       await card(page, kind).getByRole('button', { name: kind, expanded: false }).click();
     }
-    await expect(page.getByText(/^Saved(, ends .{4})?$/)).toHaveCount(9);
+    await expect(page.getByText(/^Saved(, ends .{4})?$/)).toHaveCount(10);
     const stored = JSON.stringify(await getPoint(request, made ?? ''));
-    for (const s of ['sig=secret', 'mail-password', 'token-0123', 'header-secret', AUTH]) {
+    for (const s of [
+      'sig=secret',
+      'mail-password',
+      'token-0123',
+      'header-secret',
+      'R0123456789',
+      AUTH,
+    ]) {
       expect(stored).not.toContain(s);
     }
     await page.goto(ROOM);
