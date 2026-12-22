@@ -129,3 +129,28 @@ describe('unit:ticks-prop DST examples', () => {
     ]);
   });
 });
+
+// #774: no label fits a plot this narrow, and the search must not try every smaller step's
+// thousands of instants on each frame. Work is counted, not timed: `measure` runs once per instant.
+describe('a plot narrower than every label', () => {
+  it.each([
+    ['one hour', 3_600_000],
+    ['24 hours', 86_400_000],
+    ['one year', YEAR_TO - YEAR_FROM],
+  ])('%s: gives up after a few hundred instants', (_, range) => {
+    let measured = 0;
+    const ticks = timeTicks({
+      fromMs: YEAR_FROM,
+      toMs: YEAR_FROM + range,
+      widthPx: 24,
+      timeZone: 'Europe/London',
+      measure: (t) => {
+        measured += 1;
+        return measure(t);
+      },
+      minGapPx: GAP,
+    });
+    expect(ticks).toEqual([]);
+    expect(measured).toBeLessThan(500);
+  });
+});
