@@ -147,8 +147,9 @@ type ContactPointSaveResult struct {
 	Changed      bool
 }
 
-// ContactPointTest is the answer of a test send (T16-028): enums and numbers only. Outcome is
-// success, failed or pending; the optional fields are nil when absent.
+// ContactPointTest is the answer of a test send (T16-028): enums and numbers, and for an egress
+// refusal the saved host. Outcome is success, failed or pending; the optional fields are nil when
+// absent.
 type ContactPointTest struct {
 	Outcome        string
 	Integration    string

@@ -173,6 +173,7 @@ type (
 		ResponseLength *int64  `json:"responseLength,omitempty"`
 		Class          *string `json:"class,omitempty"`
 		Reason         *string `json:"reason,omitempty"`
+		Host           *string `json:"host,omitempty"`
 	}
 )
 
@@ -426,5 +427,5 @@ func (a *contactRoutes) test(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, cpTestJSON{Outcome: res.Outcome, Integration: res.Integration, Kind: res.Kind, Job: res.Job.String(),
 		LatencyMs: res.LatencyMs, Status: res.Status, ContentKind: res.ContentKind, ResponseLength: res.ResponseLength, Class: res.Class,
-		Reason: res.Reason})
+		Reason: res.Reason, Host: res.Host})
 }

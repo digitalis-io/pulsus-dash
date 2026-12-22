@@ -251,7 +251,7 @@ func (t *OrgTx) DeliveryTestOutcome(ctx context.Context, job uuid.UUID) (TestOut
 		return TestOutcome{}, fmt.Errorf("store: test attempt: %w", err)
 	}
 	out.Attempt = &TestAttempt{Status: a.Status, ResponseCode: optInt(a.ResponseCode), ContentType: optString(a.ResponseContentType),
-		ResponseLength: optInt(a.ResponseLength), LatencyMs: optInt(a.LatencyMs), ErrorClass: optString(a.ErrorClass)}
+		ResponseLength: optInt(a.ResponseLength), LatencyMs: optInt(a.LatencyMs), ErrorClass: optString(a.ErrorClass), Refusal: a.Reason}
 	return out, nil
 }
 
