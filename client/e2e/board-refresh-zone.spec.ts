@@ -42,7 +42,7 @@ test.describe('e2e:board-refresh-zone (fake)', () => {
     await expect.poll(() => search(page).get('refresh')).toBe('1m');
     expect(search(page).get('tz')).toBe('UTC');
     await expect(page.getByRole('button', { name: 'Auto-refresh interval: 1m' })).toBeVisible();
-    await expect(page.getByText(/^Showing 1 Jan 2026, 00:00:00 – 01:00:00 \(UTC\)$/)).toBeVisible();
+    await expect(page.getByText(/^Showing 1 Jan 2026, 00:00:00 – 01:00:00 \(UTC\) 1h$/)).toBeVisible();
     await expect(page.locator('[data-frame-ready="true"]')).toHaveCount(1);
     await expect.poll(() => runs).toBeGreaterThan(0);
     const before = runs;
