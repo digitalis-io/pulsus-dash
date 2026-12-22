@@ -300,7 +300,7 @@ func TestPagerDutyFieldsClosed(t *testing.T) {
 				}
 			case policed[path] && path == "links[].text":
 				// A fixed prefix, then the alertname through the policy under its key.
-				if !(strings.HasPrefix(s, "Rule: R(") || strings.HasPrefix(s, "Chart: R(")) {
+				if !strings.HasPrefix(s, "Rule: R(") && !strings.HasPrefix(s, "Chart: R(") {
 					t.Errorf("link name %q, want the fixed prefix and the policy's output", s)
 				}
 			case policed[path]:
