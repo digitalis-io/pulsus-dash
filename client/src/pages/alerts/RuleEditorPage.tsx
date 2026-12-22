@@ -37,7 +37,7 @@ import {
   useRulePreviewRun,
 } from '../../alerts/preview';
 import { useRuleBacktest } from '../../alerts/useRuleBacktest';
-import { alertRuleQuery } from '../../alerts/ruleQuery';
+import { alertRuleQuery, rereadOnMount } from '../../alerts/ruleQuery';
 import { ruleMeta } from '../../alerts/notificationPreview';
 import {
   isApiError,
@@ -95,7 +95,11 @@ export function RuleEditorPage(): JSX.Element {
   const api = useApi();
   const { uid } = useShellRoute();
   const isNew = uid === undefined;
-  const rule = useQuery({ ...alertRuleQuery(api, uid ?? ''), enabled: !isNew });
+  const rule = useQuery({
+    ...alertRuleQuery(api, uid ?? ''),
+    enabled: !isNew,
+    retryOnMount: rereadOnMount,
+  });
   const untitled = rule.isError ? ta('alerts.editor.ruleTitle') : t('app.loading');
   usePageTitle(isNew ? ta('alerts.editor.new') : (rule.data?.title ?? untitled));
   if (!isNew && rule.isPending) {

@@ -1,6 +1,8 @@
 # Links in alert messages
 
-Every link in an alert message opens a page of the app. This page lists the links, says how each one
+Every link in an alert message opens a page of the app, provided that `server.public_url` is the address
+that the app is served from, **without a path** (`https://dash.example.test`, not
+`https://example.test/dash`): the app has no base path, so a link that starts with one opens no page. This page lists the links, says how each one
 finds its page and its tenant, and then covers the push's compact link in detail.
 
 ## The links and the pages they open
@@ -22,8 +24,10 @@ each and replaces it with the page, in place, so Back does not return to it
 to an alert opens.
 
 **The time range.** The links write `from` and `to` in epoch milliseconds and the app's addresses in
-ISO, so the redirect converts them. A link never opens the last hour in place of its own range. A
-firing alert's full link ends at `now`, as [`lensLink`](templates.md) writes it; a push's end is fixed.
+ISO, so the redirect converts them. A push link that was damaged
+or cut short is refused as the server refuses it ("Page not found"), so it never opens another range; a
+damaged full link, whose times cannot be read or end before they start, opens the rule at the app's default
+range. A firing alert's full link ends at `now`, as [`lensLink`](templates.md) writes it; a push's end is fixed.
 
 **The tenant.** The links name none: a rule belongs to the organisation, and each of its tenants
 shows it. The app opens, in this order:
@@ -37,7 +41,8 @@ Both come from the server, so the first visit from a phone works as any other.
 **A rule that cannot be opened.** The page says "This alert rule can’t be opened. It was deleted, or you
 don’t have access to it.", and links the rule list. The text is the same in both cases and for a
 restricted data scope, and shows nothing of the rule (T16-036). When the read failed for another
-reason, the page says that the rule could not be read, and has a Retry.
+reason, the page says that the rule could not be read, and has a Retry. The page uses the redirect's read,
+failed or not, so the reader waits for it once, and sees "Opening the link…" meanwhile.
 
 ## Push links: the compact link
 
@@ -210,7 +215,7 @@ the same authoriser ([Authorization](authorization.md)):
 
 | Test | What |
 |---|---|
-| `TestAlertMessageLinks` | the links of every kind's rendered messages (firing, resolved, test, watchdog) are `wire/fixtures/alert-message-links/links.json`; `-update-links` rewrites it |
+| `TestAlertMessageLinks` | the links of every kind's rendered messages (firing, resolved, test, watchdog, a stored override, a digest) are `wire/fixtures/alert-message-links/links.json`; `-update-links` rewrites it |
 | `client/src/app/alertLinks.test.tsx` | every link of that file opens its page at its time range; the tenant; a deleted, denied or failed rule |
 | `TestAlertLinkOpensMessages` | the pushes of that file redirect to the full link of the same alert |
 | `e2e:alert-links` | in a browser: a push, a full link, a test push, and a deleted rule |

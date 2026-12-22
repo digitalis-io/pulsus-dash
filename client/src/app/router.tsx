@@ -16,7 +16,10 @@ import {
 } from 'react-router';
 import { alertRuleQuery } from '../alerts/ruleQuery';
 import type { Api } from '../api/Api';
+import { t } from '../i18n/t';
+import { cx } from '../kit/cx';
 import { NotFoundPage, ShellNotFoundPage } from '../pages/NotFoundPage';
+import pages from '../pages/pages.module.css';
 import { AppShell } from '../shell/AppShell';
 import type { Clock } from '../state/clock';
 import { contextSearchString, DEFAULT_CONTEXT, normalisedSearch } from '../state/contextSearch';
@@ -62,6 +65,17 @@ function BootFallback() {
   return <div aria-busy="true" />;
 }
 
+/** Shown while a message's link finds its page (#795): somebody was paged, so it says so. */
+function OpeningLink() {
+  return (
+    <main className={cx(pages['standalone'])} aria-busy="true">
+      <p role="status" className={cx(pages['muted'])}>
+        {t('alertLink.opening')}
+      </p>
+    </main>
+  );
+}
+
 export function createRoutes(deps: RouterDeps): RouteObject[] {
   const { api, queryClient, clock, timeZone } = deps;
   const env = () => ({ nowMs: clock.anchor(), timeZone });
@@ -99,12 +113,14 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
           path: 'alerting/rules/:uid',
           loader: ({ request, params }: LoaderFunctionArgs) =>
             openAlert(fullLink(params['uid'] ?? '', new URL(request.url).searchParams)),
+          HydrateFallback: OpeningLink,
         },
         {
           id: 'alertPushLink',
           path: 'a/:uid/:fp/:window',
           loader: ({ params }: LoaderFunctionArgs) =>
-            openAlert(compactLink(params['uid'] ?? '', params['window'] ?? '')),
+            openAlert(compactLink(params['uid'] ?? '', params['fp'] ?? '', params['window'] ?? '')),
+          HydrateFallback: OpeningLink,
         },
         {
           id: 'alertListLink',
@@ -112,6 +128,7 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
           loader: async () => {
             throw replace(alertLinkList(await session(), env()));
           },
+          HydrateFallback: OpeningLink,
         },
         {
           id: 'signedOut',

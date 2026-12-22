@@ -29,12 +29,20 @@ export function fullLink(uid: string, search: URLSearchParams): AlertLink {
   return { uid, from: instant(search.get('from')), to: instant(search.get('to')) };
 }
 
-/** The link of `/a/<uid>/<fp>/<window>`: whole minutes since the epoch in base 36. */
-export function compactLink(uid: string, window: string): AlertLink | null {
-  const m = /^([0-9a-z]{1,6})\.([0-9a-z]{1,6})$/.exec(window);
+/**
+ * The link of `/a/<uid>/<fp>/<window>`: whole minutes since the epoch in base 36. Null for one that is
+ * damaged, by the checks of the server's `pushlink.Parse` (a number has no leading zero, the window
+ * does not end before it starts), so a link cut short never opens another time range.
+ */
+export function compactLink(uid: string, fp: string, window: string): AlertLink | null {
+  if (!/^[a-z0-9-]{1,40}$/.test(uid) || !/^[0-9a-f]{16}$/.test(fp)) return null;
+  const m = /^(0|[1-9a-z][0-9a-z]{0,5})\.(0|[1-9a-z][0-9a-z]{0,5})$/.exec(window);
   if (m === null) return null;
-  const at = (i: number) => new Date(parseInt(m[i] ?? '', 36) * 60_000).toISOString();
-  return { uid, from: at(1), to: at(2) };
+  const from = parseInt(m[1] ?? '', 36);
+  const to = parseInt(m[2] ?? '', 36);
+  if (from > to) return null;
+  const iso = (minutes: number) => new Date(minutes * 60_000).toISOString();
+  return { uid, from: iso(from), to: iso(to) };
 }
 
 /**

@@ -211,7 +211,7 @@ Related keys outside `alerting.*`:
 | Key | Default | Rule | Meaning |
 |---|---|---|---|
 | `pulsusdb.alerting_concurrency` | `32` | 1 to 1024 | rule queries in flight per tenant binding, in a lane separate from board queries ([sizing](#capacity)) |
-| `server.public_url` | `""` | an absolute `http` or `https` URL of at most 40 characters (after its trailing `/` is trimmed) | `externalURL` in notifications, each alert's `generatorURL` (`<public_url>/alerting/rules/<uid>`), and the base of push links ([below](#serverpublic_url-and-push-links)) |
+| `server.public_url` | `""` | an absolute `http` or `https` URL without a path, of at most 40 characters (after its trailing `/` is trimmed) | `externalURL` in notifications, each alert's `generatorURL` (`<public_url>/alerting/rules/<uid>`), and the base of push links ([below](#serverpublic_url-and-push-links)) |
 | `server.shutdown_grace` | `15s` | 1 s to 30 s | how long sends in flight may finish on SIGTERM; a send cut short is retried at once with the same key |
 | `server.roles` | `[all]` | only `all` in this release | every replica is a candidate and runs delivery workers |
 | `server.admin_listen` | `127.0.0.1:9090` | `host:port`, or `""` to disable | the admin listener: `GET` and `HEAD /metrics` only, never the public listener ([scraping](#scraping)) |
@@ -278,9 +278,13 @@ config: server.public_url: too long for push links (at most 40 characters); use 
 ```
 
 The message never repeats the URL. To fix it, use a shorter name that reaches the same server, for
-example a host alias such as `https://dash.example.test` instead of a long internal host name, or
-drop a path prefix; the scheme counts (`https://` is 8 of the 40). An empty `public_url` stays
+example a host alias such as `https://dash.example.test` instead of a long internal host name; the scheme counts (`https://` is 8 of the 40). An empty `public_url` stays
 valid, but push integrations cannot be saved without it ([push notifications](#push-notifications)).
+
+**No path.** The URL must be the address that the app is served from, without a path:
+`https://dash.example.test`, not `https://example.test/dash`. The app has no base path, so with one every
+link in every message opens "Page not found", also behind a proxy that strips the prefix. The start-up
+check does not refuse a path yet.
 
 **Route `/a/` to the server.** The link's path `/a/…` must reach `pulsus-dash serve` through your
 proxy or ingress, like `/api/` and the client's paths. The server answers it with a relative
