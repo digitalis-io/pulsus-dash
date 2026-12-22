@@ -106,13 +106,22 @@ taken while the dispatcher holds the group's lock, so it follows the order of th
 When a job is about to be sent, under the lane's lock:
 
 - **A newer job of its lane exists:** this one is **superseded** and never sent. Delivery
-  history shows it `expired`, `superseded: newer notification`, and it counts nothing against
-  the integration's health. For example, a trigger that is retrying after a 503, or waiting for a
-  rate-limit token, when the resolve is queued: the resolve goes, the trigger never does.
+  history shows it `expired`, `superseded: newer notification`. It counts nothing against the
+  integration's health unless it had already failed an attempt; that failure counts, and every
+  attempt before the supersede shows in the contact point's health either way. For example, a
+  trigger that is retrying after a 503, or waiting for a rate-limit token, when the resolve is
+  queued: the resolve goes, the trigger never does. A newer job wins even if a paused rule then
+  holds it: a member that only the older job carried waits for the resume or the repeat.
 - **An earlier job of its lane is in flight:** this one waits (`waiting for an earlier
   notification of the group`) up to 5 s, or until the earlier claim expires, and looks again. A
   resolve never overtakes its trigger on the wire.
 - **Otherwise** it is sent.
+
+**Inhibited members keep the incident open.** When some alerts of a group resolve while the
+others are inhibited (still firing, but muted by an inhibition rule), PagerDuty gets nothing: the
+incident stays open until no alert of the group fires or is inhibited, and then one resolve closes
+it. An alert that is silenced or in a maintenance window counts as ended, as for every
+integration.
 
 A send starts only if it can end inside its claim. A worker that stalls after marking a send leaves
 it to the claim's expiry, and the job is resent as an unknown outcome; another worker never sends
@@ -125,12 +134,16 @@ carries its true state.
 
 ## When an alert group moves (retirement resolves)
 
-The dispatcher **retires** a group's lineage when its receiver, route or rule changes (re-route,
-an integration added, removed or disabled, a rule that stops notifying), or when the group empties
-(its alerts moved to another group). If the lineage still held an open incident, each enabled
+The dispatcher **retires** a group's lineage when its receiver or route changes (re-route, an
+integration added, removed or disabled; on the default route without a policy, also a rule that
+stops notifying), or when the group empties (its alerts moved to another group). If the lineage still held an open incident, each enabled
 PagerDuty integration of that contact point gets a resolve of it. It has the old lineage's key
 and its lane, and reason `retired` or `emptied` in delivery history. A still-firing alert then
 opens a new incident wherever it goes now.
+
+In an organisation with a notification policy, a rule that stops notifying retires no lineage:
+nothing more is sent, and its open incident stays open until the alert itself ends, which resolves
+it (reason `emptied`).
 
 A resolve for an incident PagerDuty never opened (the trigger was refused or superseded) is
 answered 202 and shows as delivered: it is not a failure.
@@ -142,7 +155,9 @@ answered 202 and shows as delivered: it is not a failure.
   open incident stays open.
 - **Disabling, removing or deleting the integration** retires the lineage without a resolve to
   that integration; its open incident stays open.
-- In both cases, **resolve the incident in PagerDuty**. A still-firing group reaches the new key
+- **Another contact point becomes the fallback.** A pipeline-health (meta) incident opened through
+  the old fallback's PagerDuty integration stays open.
+- In these cases, **resolve the incident in PagerDuty**. A still-firing group reaches the new key
   at its next repeat.
 - Any change to a contact point's list of integrations (adding one, for example) retires its
   lineages. A still-firing alert's PagerDuty incident is then resolved and a new one opened (a

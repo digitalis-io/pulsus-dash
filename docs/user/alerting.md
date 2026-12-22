@@ -1136,9 +1136,13 @@ v2** integration to the service and copy its **integration key** (the routing ke
   PagerDuty opens a new incident. **Send resolved** stays on: a contact point with a PagerDuty
   integration cannot turn it off. PagerDuty does the grouping, routing, escalation and on-call
   schedules.
-- **Alerts that move.** If the alerts are re-routed elsewhere, or a rule stops notifying, the open
-  incident is resolved and the alert opens a new one where it goes now. Editing the contact point's
-  list of integrations (adding one, say) does the same, so a still-firing alert pages again.
+- **Alerts that move.** If the alerts are re-routed elsewhere, the open incident is resolved and
+  the alert opens a new one where it goes now. Editing the contact point's list of integrations
+  (adding one, say) does the same, so a still-firing alert pages again. A rule that stops notifying
+  resolves its incident at once on the default route without a policy; with a notification policy
+  the incident stays open until the alert ends.
+- **Inhibited alerts.** While an alert of the incident is inhibited (still firing), the others
+  resolving do not close the incident; it closes when the last one ends.
 - **Changing the integration itself.** If you change its routing key or region, or disable,
   remove or delete it while an incident is open, **that incident stays open in PagerDuty: resolve
   it there.** A still-firing alert reaches the new key at its next repeat.

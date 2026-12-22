@@ -2,7 +2,8 @@
 // ALR-055, #754): one-way paging. Each job renders one event (wire/schemas/pagerduty-events-v2
 // .schema.json) once into the stored body, without the routing key; the key, a secret, is added as
 // the event's first member at send time, inside the send's secret use. The event's dedup_key is
-// the alert group's id, so a group's repeats update one incident and its resolve closes it.
+// one per integration and lineage (notify.IncidentKeyed), so a group's repeats update one incident
+// and its resolve closes it.
 package pagerduty
 
 import (

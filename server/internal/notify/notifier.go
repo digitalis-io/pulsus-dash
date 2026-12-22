@@ -124,7 +124,9 @@ func IsOrdered(kind string) bool {
 }
 
 // OrderKey is the order lane of a job (#754): SHA-256 of the contact point, the integration uid
-// and the lineage's thread; nil without a thread (a test, meta or heartbeat job is unordered).
+// and the lineage's thread; nil without a thread (a test or heartbeat job). Only the dispatcher's
+// jobs of an Ordered kind get one: a meta job has a thread but no order key, and a lane holds one
+// outstanding job at a time.
 func OrderKey(cp uuid.UUID, uid, thread string) []byte {
 	if thread == "" {
 		return nil

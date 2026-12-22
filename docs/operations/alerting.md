@@ -346,10 +346,12 @@ log, job, attempt row or answer.
 
 **Incidents left open by edits.** Changing a PagerDuty integration's routing key or region, or
 disabling, removing or deleting it, while an incident is open leaves that incident open in
-PagerDuty (by design): resolve it there. Re-routing, a rule that stops notifying, and other
-automatic changes resolve the incident themselves (delivery history reason `retired` or
-`emptied`). Jobs ending `superseded: newer notification` are normal: a newer event of the same
-incident replaced them.
+PagerDuty (by design): resolve it there, and so does a pipeline-health incident opened through a
+fallback contact point that is no longer the fallback. Re-routing and other automatic changes
+resolve the incident themselves (delivery history reason `retired` or `emptied`); a rule that
+stops notifying does so at once only on the default route without a policy, otherwise when the
+alert ends. Jobs ending `superseded: newer notification` are normal: a newer event of the same
+incident replaced them (one that had already failed an attempt counts that failure in health).
 
 **Upgrading to schema 41.** Migration 41 adds `delivery_jobs.order_key` and `order_seq`, the
 `delivery_order_seq` sequence and an index on the new columns. It is metadata only plus an index

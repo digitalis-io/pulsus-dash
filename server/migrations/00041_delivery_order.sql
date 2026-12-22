@@ -6,7 +6,7 @@
 -- advisory lock, a job is superseded when a newer job of its lane exists, and held while an earlier
 -- one is in flight. Two nullable columns without a default and one new sequence (T11-014), and an
 -- index built on the new all-NULL column. The outcome function is replaced so a superseded job
--- counts no health outcome. A schema-40 binary serves this schema: it never writes the columns
+-- counts no health outcome unless it had a known failed attempt. A schema-40 binary serves this schema: it never writes the columns
 -- (its jobs are unordered) and fails pagerduty jobs as an unsupported kind. There is no Down
 -- section (T11-012); the reverse drops the index, the columns and the sequence and restores
 -- migration 37's function.
@@ -27,7 +27,8 @@ CREATE INDEX delivery_jobs_order ON delivery_jobs (org_id, order_key, order_seq)
 
 -- +goose StatementBegin
 -- Migration 37's outcome, with no outcome either for a job a newer notification of its order lane
--- superseded (#754): it was never sent, and the newer one carries the outcome.
+-- superseded before any known failed attempt (#754): the newer one carries the outcome. One that
+-- failed an attempt first counts that failure.
 CREATE OR REPLACE FUNCTION public.pulsus_integration_outcome() RETURNS trigger
   LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
 DECLARE
@@ -40,7 +41,10 @@ BEGIN
   ELSIF NEW.status = 'failed' OR (NEW.status = 'expired' AND NEW.attempt >= 1) THEN
     result := 'failed';
   END IF;
-  IF NEW.status = 'expired' AND NEW.last_error IN ('superseded: receiver changed', 'superseded: newer notification') THEN
+  -- A job superseded by a newer one of its lane counts no outcome unless it had a known failed
+  -- attempt (sent, not lost, not refused before the wire): that failure still counts.
+  IF NEW.status = 'expired' AND (NEW.last_error = 'superseded: receiver changed' OR (NEW.last_error = 'superseded: newer notification'
+       AND NEW.attempt - NEW.lost_resends - NEW.not_sent_attempts <= 0)) THEN
     result := NULL;
   END IF;
   IF result IS NOT NULL THEN

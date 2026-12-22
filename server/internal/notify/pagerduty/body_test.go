@@ -139,9 +139,9 @@ func TestPagerDutyBodyGolden(t *testing.T) {
 	}
 }
 
-// TestPagerDutyDedupKey (#754 acceptance): firing, a repeat and the resolve of one alert group
-// carry the same dedup key, the group's id; another group has another; the internal group key and
-// its label values are nowhere in the body.
+// TestPagerDutyDedupKey (#754 acceptance): firing, a repeat and the resolve of one lineage carry
+// the same dedup key, the worker's incident key (RenderedNotification.IncidentKey); another has
+// another; the internal group key and its label values are nowhere in the body.
 func TestPagerDutyDedupKey(t *testing.T) {
 	fire := render(t, rn("firing", groupA, alert("firing", "SEV2", start)), renderCtx(""))
 	more := render(t, rn("firing", groupA, alert("firing", "SEV2", start), alert("firing", "SEV1", start)), renderCtx(""))

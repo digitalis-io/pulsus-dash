@@ -43,7 +43,7 @@ Design: [07](../../designs/product/07-alerting.md),
 | 8a | [Slack](slack.md) | the incoming-webhook integration: the URL, the body and its sections, error tokens | `internal/notify/slack` |
 | 8b | [Email](email.md) | the email integration: settings and mailboxes, the stored frame and message, threading, the bounded SMTP client | `internal/notify/email` |
 | 8c | [Push](push.md) | the Web Push integration: the subscription, the organisation's VAPID key and its route, the `PDP1` envelope, encryption per attempt, the job's topic, gone subscriptions | `internal/notify/push`, `internal/notify/webpush` |
-| 8d | [PagerDuty](pagerduty.md) | the Events API v2 integration: the routing key, the event stored without it, the group id as dedup key, severity, answers | `internal/notify/pagerduty` |
+| 8d | [PagerDuty](pagerduty.md) | the Events API v2 integration: the routing key, the event stored without it, the dedup key per integration and lineage, the send order (latest wins), retirement resolves, severity, answers | `internal/notify/pagerduty` |
 | 8e | [Microsoft Teams](teams.md) | the Workflows webhook integration: the URL as a credential, the Adaptive Card and its size limit, answers | `internal/notify/teams` |
 | 9 | [Egress](egress.md) | the outbound client of deliveries (HTTP `Do`, TCP `Dial`) and its address rules | `internal/egress` |
 | 10 | [Redaction policy](redaction.md) | the built-in floor, the organisation's document, `Apply`, the version-checked loader, the policy routes and their audit | `internal/redact`, `internal/gateway` |

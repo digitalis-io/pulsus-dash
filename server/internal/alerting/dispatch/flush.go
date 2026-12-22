@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -600,6 +601,13 @@ func (f *flusher) payload(l *store.Lineage, n notify.Notification) ([]byte, erro
 // sendRouted writes a routed decision's row (firing with H, the resolved members, the carried ones)
 // and enqueues the payload n on every enabled integration when it notifies.
 func (f *flusher) sendRouted(open *store.Lineage, rt route, dec Decision, firing, resolved, carried []Episode, n notify.Notification) (*store.Lineage, error) {
+	// A resolved decision with carried members (an inhibited member still fires, #754 code review
+	// r3 #1) is not a resolve of the group's incident: an ordered integration gets nothing, so its
+	// incident stays open until no member fires or is carried. The other kinds get the row's
+	// resolved members as before.
+	if dec.Status == "resolved" && len(carried) > 0 {
+		rt.integ = slices.DeleteFunc(slices.Clone(rt.integ), func(idx int) bool { return notify.IsOrdered(rt.kinds[idx]) })
+	}
 	jobs := 0
 	if len(rt.integ) > 0 && (dec.Status == "firing" || rt.sendResolved) {
 		jobs = len(rt.integ)

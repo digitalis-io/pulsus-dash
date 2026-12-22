@@ -743,7 +743,10 @@ BEGIN
   ELSIF NEW.status = 'failed' OR (NEW.status = 'expired' AND NEW.attempt >= 1) THEN
     result := 'failed';
   END IF;
-  IF NEW.status = 'expired' AND NEW.last_error IN ('superseded: receiver changed', 'superseded: newer notification') THEN
+  -- A job superseded by a newer one of its lane counts no outcome unless it had a known failed
+  -- attempt (sent, not lost, not refused before the wire): that failure still counts.
+  IF NEW.status = 'expired' AND (NEW.last_error = 'superseded: receiver changed' OR (NEW.last_error = 'superseded: newer notification'
+       AND NEW.attempt - NEW.lost_resends - NEW.not_sent_attempts <= 0)) THEN
     result := NULL;
   END IF;
   IF result IS NOT NULL THEN

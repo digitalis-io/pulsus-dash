@@ -172,6 +172,12 @@ func TestPagerDutyRetryingTriggerSuperseded(t *testing.T) {
 			if got := e.jobOutcomes(t); got != "firing:expired:"+pdMsgSuperseded+" | resolved:delivered:" {
 				t.Errorf("jobs %s, want the trigger superseded and the resolve delivered", got)
 			}
+			// The superseded trigger had a known failed attempt (503): it counts as a failure.
+			if got := e.q(`SELECT coalesce(string_agg(o.outcome, ',' ORDER BY o.at), '') FROM pipeline_integration_outcomes o
+				JOIN delivery_jobs j ON j.org_id = o.org_id AND j.id = o.job_id WHERE o.org_id = $1 AND j.payload->>'status' = 'firing'`,
+				uuid.UUID(e.org)); got != "failed" {
+				t.Errorf("the superseded trigger's outcome %q, want failed (it failed an attempt)", got)
+			}
 		})
 	}
 }
@@ -248,6 +254,11 @@ func TestPagerDutyLostWorker(t *testing.T) {
 			}
 			if got := e.jobOutcomes(t); !strings.HasPrefix(got, "firing:expired:"+pdMsgSuperseded) {
 				t.Errorf("jobs %s, want the trigger superseded", got)
+			}
+			// Its only attempt was lost (an unknown outcome): no health outcome.
+			if n := e.n(t, `SELECT count(*) FROM pipeline_integration_outcomes o JOIN delivery_jobs j ON j.org_id = o.org_id AND j.id = o.job_id
+				WHERE o.org_id = $1 AND j.payload->>'status' = 'firing'`, uuid.UUID(e.org)); n != 0 {
+				t.Errorf("the lost, superseded trigger has %d outcomes, want 0", n)
 			}
 		})
 	}

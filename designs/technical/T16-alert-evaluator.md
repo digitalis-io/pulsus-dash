@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.61-rc · 2026-12-21 |
+| **Version** | 1.62-rc · 2026-12-22 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md), [ADR-0084](../adr/0084-leader-liveness-is-scheduler-progress.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -1653,12 +1653,24 @@ type DeliveryError struct {
         start.
       - At the mark, under the lane's advisory lock and before the pause and the send log: a job a
         newer job of its lane supersedes ends `expired`, `superseded: newer notification`, never
-        sent and with no health outcome (migration 41 replaces `pulsus_integration_outcome`). Every
+        sent and with no health outcome unless it already failed an attempt (migration 41 replaces
+        `pulsus_integration_outcome`). Every
         event carries the current state.
       - A job whose earlier lane job is in flight (claim live) is held through `HoldDeliveryJob`
         (its `due_at` or `gate_due_at`) for at most 5 s, or until that claim expires, and looks
         again. A retrying or held predecessor blocks nothing.
-      - Jobs without a thread (test, meta, heartbeat) and jobs of an older writer are unordered.
+      - Only the dispatcher's jobs of an ordered kind get an order key: tests and heartbeats (no
+        thread), the watchdog's meta jobs (a thread, no key) and an older writer's jobs are
+        unordered.
+      - A held job does not stop its supersede: an unsent older job is superseded by a newer one
+        even when a paused rule then holds the newer one (the decided rule; residual: a member of
+        the older job alone waits for the resume or the repeat).
+      - A superseded job counts no health outcome unless it had a known failed attempt, which counts
+        as a failure; the attempts made before still show in the contact point's health.
+    - *Inhibition:* a resolved decision that still has carried (inhibited, still firing) members
+      sends nothing to an ordered integration, so the incident stays open until no member fires or
+      is carried; other kinds get the resolved members as before. Silenced or maintenance members
+      end their episode as they do for every kind.
     - *Claim bound:* an ordered job's send starts only when it ends inside its claim (now + T ≤
       the claim's local deadline; other kinds keep ADR-0074's stale send). Otherwise the job is left to its claim's expiry and resent as
       an unknown outcome, so a reclaim never overlaps a request of the claim. **Residual
@@ -1668,13 +1680,16 @@ type DeliveryError struct {
       still had firing or carried members, each enabled ordered integration of the receiver's
       current live row gets a resolve. The resolve has the group key and labels, no alerts, the old
       thread (so the old incident's key) and its lane. Its reason is `retired` (a receiver, route
-      or rule change) or `emptied` (the group emptied, for example because its alerts moved to
-      another group). The reset row counts these jobs; other kinds get nothing, as before. A
+      or legacy rule change) or `emptied` (the group emptied, for example because its alerts moved
+      to another group). In a routed organisation a rule that stops notifying retires no lineage:
+      nothing is sent, and the incident stays open until the alert ends (`emptied`). The reset row counts these jobs; other kinds get nothing, as before. A
       resolve for a key PagerDuty never opened is answered 202 and is delivered.
     - *Admin edits:*
       - A routing-key or region change does not retire the lineage (the revision triggers watch
         `uid` and `disabled` only). Its next notification goes to the new key; the old service's
         incident stays open.
+      - Making another contact point the fallback retires the watchdog's lane at the old one
+        without a resolve: a pipeline-health incident opened through it stays open.
       - Disabling, removing or deleting the integration retires the lineage without a resolve to
         it.
       - Both are documented: resolve such an incident in PagerDuty.
@@ -1727,7 +1742,8 @@ reply 500–599 and a send the client stopped itself (`starttls_unavailable`, `a
 
 *As built (#754):* PagerDuty's answers follow the HTTP rows: 202 delivered, 429 rate-limited,
 5xx retryable, 400 (an invalid event or routing key) and every other 4xx permanent. A pagerduty job a
-newer job of its order lane supersedes ends `expired` without an attempt or a health outcome; one
+newer job of its order lane supersedes ends `expired` without a new attempt, and with no health
+outcome unless it had a known failed attempt; one
 held behind an in-flight job keeps its attempts and lifetime (§4.9).
 
 *As built (#662):* a push service's 404 or 410 is permanent like any other 4xx; the worker also
@@ -3103,6 +3119,7 @@ credentials.
 | 1.47-rc | 2026-12-14 | #693 part 1 ([ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), Proposed): new §4.6.2 (origins, merges, roles and topology hops as built: stage-1 results as timed Analysis events stamped at their first read, the origin term, merge sets less sticky and human-resolved incidents, the lowest number survives, combined members, path compression, roles, the write order, routing untouched, the topology seam and its metric, the reads, the roll); new T16-042 (merges keep the lowest number and never re-route); §4.6.1 the score's seams and the Analysis kind in the fold order; §4.15 `originEntity`, member `role`, `mergedInto`, merged incidents never listed; §3 AI-039 and SCN-006 add `TestIncidentStoryboardGrouping` |
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
+| 1.62-rc | 2026-12-22 | #754 code review r3: §4.9 an ordered integration gets no resolve while an inhibited member is carried; a routed rule that stops notifying retires no lineage; a superseded job with a known failed attempt counts that failure; the pause and meta notes; the fallback edit in admin edits |
 | 1.61-rc | 2026-12-21 | #755: §4.9 Microsoft Teams as built (one-way through a Workflows webhook: the URL as a credential, the Adaptive Card, its size limit, answers, the roll); T16-014 its HTTP rows; §4.10 notes it; §3 ALR-055 adds `itest:teams-delivery` and `itest:teams-contact-point` |
 | 1.60-rc | 2026-12-22 | #754 code and plan reviews r2: §4.9 PagerDuty's dedup key per integration and lineage, latest-wins order lanes (`order_key`, `order_seq` under the group's lock, supersede by a newer job, hold behind an in-flight one), the claim bound on ordered sends and the accepted residual, the retirement resolve (`retired`, `emptied`), admin edits, the refusals and the roll at migration 41; §3 ALR-055 adds `itest:pagerduty-resolve-handoff` and `itest:delivery-order` |
 | 1.59-rc | 2026-12-17 | #754: §4.9 PagerDuty Events API v2 as built (one-way: settings, the event stored without the routing key, the group id as dedup key, severity mapping, digests one member per event, failure classes, the roll); T16-014 its HTTP rows; §4.10 drops Opsgenie (end of sale) from the v1 tier and the two-way list, JSM Operations stays; §3 ALR-055 adds `itest:pagerduty-delivery` and `itest:pagerduty-contact-point` |
