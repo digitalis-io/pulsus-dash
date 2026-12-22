@@ -32,8 +32,9 @@ type reply struct {
 // orderHook is an HTTP receiver whose i-th answer is replies[i], and 200 after them.
 type orderHook struct {
 	*httptest.Server
-	mu    sync.Mutex
-	posts []orderPost
+	refuse func(body string) bool // when set, a body that is answered 413, whatever its number
+	mu     sync.Mutex
+	posts  []orderPost
 }
 
 type orderPost struct {
@@ -43,7 +44,13 @@ type orderPost struct {
 
 func newOrderHook(t *testing.T, replies ...reply) *orderHook {
 	t.Helper()
-	h := &orderHook{}
+	return newRefusingHook(t, nil, replies...)
+}
+
+// newRefusingHook is newOrderHook that answers 413 to each body that refuse picks.
+func newRefusingHook(t *testing.T, refuse func(body string) bool, replies ...reply) *orderHook {
+	t.Helper()
+	h := &orderHook{refuse: refuse}
 	h.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		h.mu.Lock()
@@ -53,6 +60,9 @@ func newOrderHook(t *testing.T, replies ...reply) *orderHook {
 		var a reply
 		if i < len(replies) {
 			a = replies[i]
+		}
+		if h.refuse != nil && h.refuse(string(raw)) {
+			a = reply{code: http.StatusRequestEntityTooLarge}
 		}
 		time.Sleep(a.delay)
 		if a.retryAfter > 0 {
@@ -401,5 +411,52 @@ func TestGroupOrderFiringTaken(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestGroupOrderRefusedPage (#790): A's resolved message waits an hour at the receiver when B's page passes it
+// and takes over A's end. The receiver refuses the two in one body, though it takes each alone. The group repeats
+// every 4 h: B's page does not wait for that. It arrives after A's message, and B is new in it.
+func TestGroupOrderRefusedPage(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			a, b := e.ruleT(t, e.org, "a", "A"), e.ruleT(t, e.org, "b", "B")
+			names := map[string]string{fp(a, 1): "A", fp(b, 1): "B"}
+			both := func(body string) bool { return strings.Contains(body, fp(a, 1)) && strings.Contains(body, fp(b, 1)) }
+			h := newRefusingHook(t, both, reply{}, reply{code: http.StatusServiceUnavailable, retryAfter: 3600})
+			e.cp(t, e.org, "cp-a", true, func(c *notifytest.ContactPoint) { c.Hook.URL = h.URL })
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0, team := e.clock.Now(), map[string]string{"team": "a"}
+			at := func(s int) time.Time { return t0.Add(time.Duration(s) * time.Second) }
+			e.route(t, d, w, e.org, strings.Replace(orderTree, `"repeatInterval":"1h"`, `"repeatInterval":"4h"`, 1))
+			e.emitL(t, e.org, a, 1, "firing", t0, team)
+			e.passTimes(t, d, w, t0, 0, time.Second)
+			h.wait(t, 1, 15*time.Second, "A's page")
+			e.settle(t)
+			e.emitL(t, e.org, a, 1, "resolved", at(10), team)
+			e.passAt(t, d, w, at(61))
+			h.wait(t, 2, 15*time.Second, "A's end")
+			waitCond(t, "A's end is parked", func() bool {
+				return e.n(t, "SELECT count(*) FROM delivery_jobs WHERE org_id = $1 AND due_at > now() + interval '1 minute'", uuid.UUID(e.org)) == 1
+			})
+			e.emitL(t, e.org, b, 1, "firing", at(70), team)
+			for s := 71; s <= 122; s += 17 {
+				e.passAt(t, d, w, at(s))
+			}
+			ps := h.wait(t, 5, 30*time.Second, "B's page alone")
+			e.settle(t)
+			says := make([]string, 0, len(ps))
+			for _, p := range h.all() {
+				says = append(says, webhookSays(t, p.body, names))
+			}
+			if got := strings.Join(says, " | "); got != "A+ | -A | B+ -A | -A | B+" {
+				t.Errorf("the receiver got %q, want A's end and B's page, each alone, after the refused one", got)
+			}
+			if got := e.q("SELECT string_agg(status, ' ' ORDER BY order_seq, created_at) FROM delivery_jobs WHERE org_id = $1", uuid.UUID(e.org)); got != "delivered delivered failed delivered" {
+				t.Errorf("jobs %s", got)
+			}
+		})
 	}
 }

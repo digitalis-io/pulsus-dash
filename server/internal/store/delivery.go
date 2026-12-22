@@ -744,3 +744,17 @@ func (t *OrgTx) SupersedeByNewer(ctx context.Context, id uuid.UUID, token int64)
 	}
 	return n, nil
 }
+
+// LaneJob is a job to enqueue at a place of its order lane (#790).
+type LaneJob struct {
+	NewDeliveryJob       // OrderKey set
+	Seq            int64 // its order_seq
+}
+
+// EnqueueInLane is a stub.
+func (t *OrgTx) EnqueueInLane(context.Context, []LaneJob) (int64, error) { return 0, nil }
+
+// WakeEarlierInLane is a stub.
+func (t *OrgTx) WakeEarlierInLane(context.Context, []byte, int64, []string) (int64, error) {
+	return 0, nil
+}

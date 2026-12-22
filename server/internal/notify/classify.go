@@ -158,3 +158,6 @@ func RowStatus(o Outcome, exhausted, test bool) string {
 		return "failed"
 	}
 }
+
+// bodyRefused is a stub.
+func bodyRefused(Outcome) bool { return false }

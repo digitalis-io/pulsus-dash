@@ -142,3 +142,6 @@ func (r *job) sendsResolved() bool {
 	}
 	return json.Unmarshal(r.cp.Delivery, &d) == nil && (d.SendResolved == nil || *d.SendResolved)
 }
+
+// ownPart is a stub.
+func ownPart(n Notification) Notification { return n }

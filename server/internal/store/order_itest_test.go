@@ -298,3 +298,115 @@ func TestClaimOrderedBacklog(t *testing.T) {
 		})
 	}
 }
+
+// TestEnqueueInLane (#790): a job enqueued at a place of its lane keeps that place, once whatever the number of
+// inserts, gated when its group routes to owners, and only its organisation sees it. WakeEarlierInLane makes
+// the earlier jobs of the lane due that wait for a retry, and no others.
+func TestEnqueueInLane(t *testing.T) {
+	const paused = "rule paused"
+	key := sha256.Sum256([]byte("lane"))
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			d := openApp(t, db)
+			org := newOrg(t, db, "org-e")
+			l := laneEnv{t: t, db: db, d: d, org: org, cp: seedContactPoint(t, d, org, "cp")}
+			names := []string{"parked", "gated", "paused", "claimed", "due", "refused", "later"}
+			ids := map[string]uuid.UUID{}
+			for _, n := range names {
+				ids[n] = l.add(n, "webhook", key[:])
+			}
+			seq := int64(storetest.QueryInt(t, db.SuperURL, "SELECT order_seq FROM delivery_jobs WHERE id = $1", ids["refused"]))
+			l.set(ids["refused"], "status = 'failed', done_at = now()")
+
+			lineage := uuid.New()
+			own, owner := newJob(l.cp, "own"), newJob(l.cp, "own of an owner's group")
+			for _, j := range []*NewDeliveryJob{&own, &owner} {
+				j.OrderKey, j.Lifetime, j.ExpiresAt = key[:], 0, time.Now().Add(3*time.Hour).Truncate(time.Microsecond)
+			}
+			owner.LineageID = &lineage
+			for i, want := range []int64{2, 0} {
+				err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+					n, err := tx.EnqueueInLane(ctx, []LaneJob{{own, seq}, {owner, seq}})
+					if n != want {
+						t.Errorf("insert %d: %d jobs, want %d", i+1, n, want)
+					}
+					return err
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			state := `SELECT (order_seq = $2)::text || ' ' || (order_key = $3)::text || ' ' || attempt || ' ' || status || ' ' || (expires_at = $4)::text
+				|| ' ' || (due_at <= now())::text || ' ' || coalesce((gate_due_at <= now())::text, 'none') FROM delivery_jobs WHERE id = $1`
+			for id, want := range map[uuid.UUID]string{own.ID: "true true 0 pending true true none", owner.ID: "true true 0 pending true false true"} {
+				if rs := storetest.QueryRows(t, db.SuperURL, state, id, seq, key[:], own.ExpiresAt); len(rs) != 1 || rs[0][0] != want {
+					t.Errorf("job %s is %v, want %s", id, rs, want)
+				}
+			}
+
+			const later = "now() + interval '1 hour'"
+			l.set(ids["parked"], "due_at = "+later+", last_error = 'send failed'")
+			l.set(ids["gated"], "due_at = 'infinity', gate_due_at = "+later)
+			l.set(ids["paused"], "due_at = "+later+", last_error = '"+paused+"'")
+			l.set(ids["claimed"], "due_at = "+later+", claim_expires_at = "+later)
+			l.set(ids["later"], "due_at = "+later)
+			l2 := l
+			l2.org = newOrg(t, db, "org-e2")
+			l2.cp = seedContactPoint(t, d, l2.org, "cp")
+			foreign := l2.add("parked", "webhook", key[:])
+			l2.set(foreign, "order_seq = 1, due_at = "+later)
+			err := d.Tx(itestCtx(t), l2.org, func(ctx context.Context, tx *OrgTx) error {
+				if _, ok, err := tx.PreviousInLane(ctx, key[:], seq+1, "stuck"); err != nil || !ok {
+					t.Errorf("the other organisation's own job: %v, %v", ok, err)
+				}
+				var n int
+				err := tx.tx.QueryRow(ctx, "SELECT count(*) FROM delivery_jobs WHERE id = $1", own.ID).Scan(&n)
+				if n != 0 {
+					t.Error("another organisation sees the job")
+				}
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+				n, err := tx.WakeEarlierInLane(ctx, key[:], seq, []string{paused})
+				if n != 2 {
+					t.Errorf("%d jobs woken, want the parked and the gated one", n)
+				}
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := storetest.QueryRows(t, db.SuperURL, "SELECT id::text FROM delivery_jobs WHERE done_at IS NULL AND least(due_at, gate_due_at) > now()")
+			waits := map[string]bool{}
+			for _, r := range got {
+				waits[r[0]] = true
+			}
+			for _, id := range []uuid.UUID{ids["paused"], ids["claimed"], ids["later"], foreign} {
+				if !waits[id.String()] {
+					t.Errorf("job %s was woken", id)
+				}
+			}
+			if len(got) != 4 {
+				t.Errorf("%d jobs still wait, want 4", len(got))
+			}
+			if s := storetest.QueryString(t, db.SuperURL, "SELECT due_at::text FROM delivery_jobs WHERE id = $1", ids["gated"]); s != "infinity" {
+				t.Errorf("the gated job is due %s, which a worker of an earlier release would claim", s)
+			}
+			// The refused job and its own part share a place: the newer one is read.
+			err = d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+				p, ok, err := tx.PreviousInLane(ctx, key[:], seq+1, "stuck")
+				if !ok || !p.Carries || p.Seq != seq {
+					t.Errorf("the job before the later one: %+v, %v; want the own part, not the refused one", p, ok)
+				}
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

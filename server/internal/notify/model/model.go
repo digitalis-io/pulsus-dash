@@ -84,6 +84,11 @@ type Notification struct {
 	// out of Alerts because an inhibition rule mutes them (#635), set by the dispatcher (#772): a message
 	// that passes the earlier one lists them again if it was not delivered. Never emitted by an integration.
 	Carried []AlertRef `json:"carried,omitempty"`
+	// Took are the alerts of Alerts that the worker took over from messages this one passed (#790), set when it
+	// freezes the body. Alone is set on a refused message's own part, sent again without them: it takes over
+	// nothing. Neither is ever emitted by an integration.
+	Took  []AlertRef `json:"took,omitempty"`
+	Alone bool       `json:"alone,omitempty"`
 	// Digest is set on a digest job (#633): its members; Alerts is then empty.
 	Digest *Digest `json:"digest,omitempty"`
 	// Incident is set on an incident group's notification (#694): its incident's number only.

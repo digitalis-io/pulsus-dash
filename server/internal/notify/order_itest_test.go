@@ -625,7 +625,8 @@ func TestOrderCarriedToldOnce(t *testing.T) {
 
 // TestOrderRefusedEnd (#772 §4.3): the receiver refuses (413) every body that names A. The refusal stops one
 // message, not the later pages of the group: (i) A's own message; (ii) one that took over A's end from a
-// parked message; (iii) the same when that was its only attempt.
+// parked message; (iii) the same when that was its only attempt. In (ii) and (iii) the parked message is due at
+// once and refused as well, and B arrives before the next page (#790).
 func TestOrderRefusedEnd(t *testing.T) {
 	orderClusters(t, func(t *testing.T, e *env) {
 		refuse := func(first int) func(int, http.ResponseWriter, *http.Request) {
@@ -665,12 +666,12 @@ func TestOrderRefusedEnd(t *testing.T) {
 			if s := e.job(t, m3).status; s != "delivered" {
 				t.Errorf("%s the next page is %s, want delivered", name, s)
 			}
-			e.set(t, m1, setDue)
-			waitFor(t, 30*time.Second, "A's message ends", e.done(t, m1))
-			if got := rc.said(t); got != "-A | B -A | B C" {
+			if got := rc.said(t); got != "-A | B -A | -A | B | B C" {
 				t.Errorf("%s the receiver got %q", name, got)
 			}
-			e.wantSkipped(t, m1)
+			if s := e.job(t, m1).status; s != "failed" {
+				t.Errorf("%s A's message is %s, want failed", name, s)
+			}
 		}
 	})
 }
