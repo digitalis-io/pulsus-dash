@@ -3,6 +3,7 @@
  * transcripts of `e2e/transcripts/` with `--control`, which lists every request from arrival.
  */
 import { expect, type APIRequestContext, type TestInfo } from '@playwright/test';
+import { BUCKET_STEPS, padOf } from '../src/data/buckets.ts';
 
 export const FAKE = 'http://localhost:4190';
 
@@ -31,6 +32,17 @@ export async function fakeRequests(
   const all = (await resp.json()) as FakeRequest[];
   const want = Object.entries(f) as [keyof FakeRequest, FakeRequest[keyof FakeRequest]][];
   return all.filter((r) => want.every(([k, v]) => r[k] === v));
+}
+
+/**
+ * Whether a range store's request is **for** `[fromMs, toMs]`: whether its newest bucket meets it.
+ * Every request of a step has one length (#811): it reaches back over buckets that nobody asked for
+ * and ends with a pad, so a flank's request can overlap the window it lies beside.
+ */
+export function isFor(r: FakeRequest, fromMs: number, toMs: number): boolean {
+  const stepMs = Number(r.step) * 1000;
+  const lastMs = Number(r.end) * 1000 - padOf(stepMs) * stepMs;
+  return lastMs - (BUCKET_STEPS - 1) * stepMs <= toMs && lastMs >= fromMs;
 }
 
 /**

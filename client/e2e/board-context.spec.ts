@@ -12,7 +12,7 @@
 import { expect, test, type APIRequestContext, type Page, type TestInfo } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { createBoard, deleteBoard, type PanelInput } from './boardApi.ts';
-import { fakeRequests, type FakeRequest } from './fake.ts';
+import { fakeRequests, isFor, type FakeRequest } from './fake.ts';
 
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
@@ -105,9 +105,6 @@ async function records(
 
 const ofText = (rs: readonly FakeRequest[], text: string): FakeRequest[] =>
   rs.filter((r) => r.query.includes(text));
-
-const meets = (r: FakeRequest, from: number, to: number): boolean =>
-  Number(r.start) * 1000 <= to && Number(r.end) * 1000 >= from;
 
 /** A record list for failure messages. */
 const show = (rs: readonly FakeRequest[]): string =>
@@ -237,14 +234,14 @@ test.describe('e2e:board-context (fake)', () => {
         const mine = ofText(fg, `p="${String(i)}"`).filter((r) => r.transcript === 'context-wave');
         expect(mine.length, `${text} before open`).toBeGreaterThan(0);
         expect(mine.length, `${text} before open: ${show(mine)}`).toBeLessThanOrEqual(2);
-        for (const r of mine) expect(meets(r, from, from + HOUR), `${text} ${r.start}`).toBe(true);
+        for (const r of mine) expect(isFor(r, from, from + HOUR), `${text} ${r.start}`).toBe(true);
         const step = fineStep(mine);
         const steps = new Set(mine.map((r) => r.step));
         const later = ofText(ctx, `p="${String(i)}"`).filter(
           (r) => r.transcript === 'context-wave',
         );
         expect(
-          later.some((r) => r.step === step && !meets(r, from, from + HOUR)),
+          later.some((r) => r.step === step && !isFor(r, from, from + HOUR)),
           `${text}: a flank after open`,
         ).toBe(true);
         for (const r of later) expect(steps.has(r.step), `${text}: no ladder step`).toBe(true);
@@ -359,7 +356,7 @@ test.describe('e2e:board-context (fake)', () => {
         .poll(
           async () =>
             wave((await records(request, t0, from)).slice(before)).some(
-              (r) => r.step === step && meets(r, w, w + HOUR),
+              (r) => r.step === step && isFor(r, w, w + HOUR),
             ),
           { timeout: 5_000 },
         )
@@ -376,7 +373,7 @@ test.describe('e2e:board-context (fake)', () => {
             const rs = wave(
               (await records(request, t0, from)).filter((r) => r.receivedAtMs >= open),
             );
-            const flanks = rs.filter((r) => r.step === step && !meets(r, w, w + HOUR));
+            const flanks = rs.filter((r) => r.step === step && !isFor(r, w, w + HOUR));
             return flanks.length > 0 && flanks.every((r) => r.state === 'completed');
           },
           { timeout: 10_000 },
@@ -389,7 +386,7 @@ test.describe('e2e:board-context (fake)', () => {
       await page.waitForTimeout(1_000);
       const after = wave((await records(request, t0, from)).slice(mark));
       for (const r of after) {
-        expect(r.step === step && meets(r, w, w + HOUR), `${r.start}..${r.end}`).toBe(false);
+        expect(r.step === step && isFor(r, w, w + HOUR), `${r.start}..${r.end}`).toBe(false);
       }
     } finally {
       await deleteBoard(request, uid);
@@ -420,7 +417,7 @@ test.describe('e2e:board-context (fake)', () => {
       ).toBeNull();
       expect((await ctxLog(page)).at(-1)?.ctx).toBe('held');
       for (const r of wave(await records(request, t0, from))) {
-        expect(meets(r, from, from + HOUR), `${r.start}..${r.end} off the window`).toBe(true);
+        expect(isFor(r, from, from + HOUR), `${r.start}..${r.end} off the window`).toBe(true);
       }
       // A pan while held loads the new window and stays there.
       const w = from + HOUR;
@@ -430,7 +427,7 @@ test.describe('e2e:board-context (fake)', () => {
         .poll(
           async () =>
             wave((await records(request, t0, from)).slice(before)).some((r) =>
-              meets(r, w, w + HOUR),
+              isFor(r, w, w + HOUR),
             ),
           { timeout: 5_000 },
         )
@@ -463,7 +460,7 @@ test.describe('e2e:board-context (fake)', () => {
         .poll(
           async () =>
             wave((await records(request, t0, from)).filter((r) => r.receivedAtMs >= open)).some(
-              (r) => !meets(r, w, w + HOUR),
+              (r) => !isFor(r, w, w + HOUR),
             ),
           { timeout: 10_000 },
         )
@@ -497,8 +494,9 @@ test.describe('e2e:board-context (fake)', () => {
       (r) => r.receivedAtMs < open - SLACK_MS,
     );
     expect(fg.length).toBeGreaterThan(0);
-    expect(fg.length, show(fg)).toBeLessThanOrEqual(2);
-    for (const r of fg) expect(meets(r, from, from + W)).toBe(true);
+    // The coarse pass and two requests of four buckets (#811).
+    expect(fg.length, show(fg)).toBeLessThanOrEqual(3);
+    for (const r of fg) expect(isFor(r, from, from + W)).toBe(true);
     const step = fineStep(fg);
     const steps = new Set(fg.map((r) => r.step));
     await expect
@@ -506,7 +504,7 @@ test.describe('e2e:board-context (fake)', () => {
         async () =>
           mine(await records(request, t0, from, NEAR_6H)).some(
             (r) =>
-              r.receivedAtMs >= open - SLACK_MS && r.step === step && !meets(r, from, from + W),
+              r.receivedAtMs >= open - SLACK_MS && r.step === step && !isFor(r, from, from + W),
           ),
         { timeout: 5_000 },
       )
