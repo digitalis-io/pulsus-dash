@@ -844,6 +844,26 @@ describe('what the preview says (#764 review r1 #8, #13, #16, #17, #18)', () => 
     );
   });
 
+  it('a field’s error does not move the button that is being pressed', async () => {
+    const s = await openRouting();
+    await rowOf('1');
+    await s.user.click(button('Add route'));
+    await settled();
+    // The label is empty: leaving it shows its error, which would push the row's button away.
+    const remove = within(panel()).getByRole('button', { name: 'Remove label 1' });
+    await s.user.pointer({ keys: '[MouseLeft>]', target: remove });
+    expect(document.activeElement).not.toBe(within(panel()).getByLabelText('Label 1'));
+    expect(within(panel()).queryByText('Letters, digits and _ only.')).toBeNull();
+    await s.user.pointer({ keys: '[/MouseLeft]', target: remove });
+    expect(await within(panel()).findByText('This route takes every alert.')).toBeTruthy();
+    // Without a press it shows at once.
+    await s.user.click(within(panel()).getByRole('button', { name: 'Add label' }));
+    await settled();
+    await s.user.click(within(panel()).getByLabelText('Label 1'));
+    await s.user.tab();
+    expect(await within(panel()).findByText('Letters, digits and _ only.')).toBeTruthy();
+  });
+
   it('a chosen suggestion closes the list, and Tab keeps it', async () => {
     const s = await openRouting();
     s.routing.answer = () => ({
