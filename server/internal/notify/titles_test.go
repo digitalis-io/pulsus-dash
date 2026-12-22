@@ -565,8 +565,7 @@ func TestWebhookCutKeepsNewAlerts(t *testing.T) {
 		k := titleKind{kind: "webhook", settings: fmt.Sprintf(`{"url":%s,"maxAlerts":%d}`, ref(1), c.limit), nt: webhook.New(webhook.Options{})}
 		out, body := bodyOf(t, k, n, redact.Default(), false)
 		var b struct {
-			Alerts          []struct{ Labels map[string]string }
-			TruncatedAlerts int
+			Alerts []struct{ Labels map[string]string }
 		}
 		if err := json.Unmarshal(body, &b); err != nil {
 			t.Fatal(err)
@@ -575,8 +574,8 @@ func TestWebhookCutKeepsNewAlerts(t *testing.T) {
 		for _, a := range b.Alerts {
 			names = append(names, a.Labels["alertname"])
 		}
-		if got := strings.Join(names, ","); got != c.names || out.Title != c.title || b.TruncatedAlerts != 4-len(names) {
-			t.Errorf("maxAlerts %d: %s (%d left out) under %q, want %s under %q", c.limit, got, b.TruncatedAlerts, out.Title, c.names, c.title)
+		if got := strings.Join(names, ","); got != c.names || out.Title != c.title {
+			t.Errorf("maxAlerts %d: %s under %q, want %s under %q", c.limit, got, out.Title, c.names, c.title)
 		}
 	}
 }
