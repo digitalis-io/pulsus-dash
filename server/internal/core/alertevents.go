@@ -76,7 +76,8 @@ type EventGap struct{ From, To time.Time }
 // EventHead is what only the first page carries. HistoryFrom is where the kept history begins and
 // GapsKnownFrom where the recorded evaluation hours do, each only when later than the range's start.
 // StaleSince is the newest evaluation, only when every rule that should run is overdue. NoRules says
-// that there is no such rule.
+// that there is no such rule. Overdue is the number of rules that should run, of those asked for, that
+// were last evaluated before the range's end and too long ago: alerts of theirs may be missing.
 type EventHead struct {
 	FiringNow     int64
 	HistoryFrom   *time.Time
@@ -84,6 +85,7 @@ type EventHead struct {
 	GapsKnownFrom *time.Time
 	StaleSince    *time.Time
 	NoRules       bool
+	Overdue       int
 }
 
 // EventPage is a page of events: those that began in the range, newest first, then those that began

@@ -2821,7 +2821,7 @@ export interface components {
             /** Format: uuid */
             ackedBy?: string;
         };
-        /** @description A page of alert events. firingNow, historyFrom, gaps, gapsKnownFrom, staleSince and noRules are on the first page only. "No alerts" is proven only by a first page without items, cursor, gaps, historyFrom, gapsKnownFrom, staleSince, noRules and beforeCapped. */
+        /** @description A page of alert events. firingNow, historyFrom, gaps, gapsKnownFrom, staleSince, overdue and noRules are on the first page only. "No alerts" is proven only by a first page without items, cursor, gaps, historyFrom, gapsKnownFrom, staleSince, overdue, noRules and beforeCapped. */
         AlertEventPage: {
             items: components["schemas"]["AlertEvent"][];
             nextCursor?: string;
@@ -2845,6 +2845,8 @@ export interface components {
             gapsKnownFrom?: components["schemas"]["EpochMs"];
             /** @description The newest evaluation, only when every rule that should run is overdue */
             staleSince?: components["schemas"]["EpochMs"];
+            /** @description The rules, of those the filter names or of all, that should run but were last evaluated too long ago and before the end of the range: alerts of theirs may be missing */
+            overdue?: number;
             /** @description No rule that the caller can read runs, so gaps are not known */
             noRules?: boolean;
         };

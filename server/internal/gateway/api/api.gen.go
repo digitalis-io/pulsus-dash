@@ -4704,7 +4704,7 @@ type AlertEventEndedBy string
 // AlertEventState defines model for AlertEvent.State.
 type AlertEventState string
 
-// AlertEventPage A page of alert events. firingNow, historyFrom, gaps, gapsKnownFrom, staleSince and noRules are on the first page only. "No alerts" is proven only by a first page without items, cursor, gaps, historyFrom, gapsKnownFrom, staleSince, noRules and beforeCapped.
+// AlertEventPage A page of alert events. firingNow, historyFrom, gaps, gapsKnownFrom, staleSince, overdue and noRules are on the first page only. "No alerts" is proven only by a first page without items, cursor, gaps, historyFrom, gapsKnownFrom, staleSince, overdue, noRules and beforeCapped.
 type AlertEventPage struct {
 	// BeforeCapped More events began before the range than are listed
 	BeforeCapped *bool `json:"beforeCapped,omitempty"`
@@ -4731,6 +4731,9 @@ type AlertEventPage struct {
 
 	// NoRules No rule that the caller can read runs, so gaps are not known
 	NoRules *bool `json:"noRules,omitempty"`
+
+	// Overdue The rules, of those the filter names or of all, that should run but were last evaluated too long ago and before the end of the range: alerts of theirs may be missing
+	Overdue *int `json:"overdue,omitempty"`
 
 	// SearchedTo The page ended on its budget: every event that began after this time was looked at
 	SearchedTo *EpochMs `json:"searchedTo,omitempty"`

@@ -2918,7 +2918,7 @@ components:
     AlertEventPage:
       type: object
       additionalProperties: false
-      description: 'A page of alert events. firingNow, historyFrom, gaps, gapsKnownFrom, staleSince and noRules are on the first page only. "No alerts" is proven only by a first page without items, cursor, gaps, historyFrom, gapsKnownFrom, staleSince, noRules and beforeCapped.'
+      description: 'A page of alert events. firingNow, historyFrom, gaps, gapsKnownFrom, staleSince, overdue and noRules are on the first page only. "No alerts" is proven only by a first page without items, cursor, gaps, historyFrom, gapsKnownFrom, staleSince, overdue, noRules and beforeCapped.'
       required: [items]
       properties:
         items: { type: array, items: { $ref: '#/components/schemas/AlertEvent' } }
@@ -2934,6 +2934,7 @@ components:
           items: { type: object, additionalProperties: false, required: [from, to], properties: { from: { $ref: '#/components/schemas/EpochMs' }, to: { $ref: '#/components/schemas/EpochMs' } } }
         gapsKnownFrom: { $ref: '#/components/schemas/EpochMs', description: 'Gaps before this time are not known, when later than from' }
         staleSince: { $ref: '#/components/schemas/EpochMs', description: 'The newest evaluation, only when every rule that should run is overdue' }
+        overdue: { type: integer, minimum: 1, description: 'The rules, of those the filter names or of all, that should run but were last evaluated too long ago and before the end of the range: alerts of theirs may be missing' }
         noRules: { type: boolean, description: 'No rule that the caller can read runs, so gaps are not known' }
     AlertInstance:
       type: object

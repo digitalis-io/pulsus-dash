@@ -114,9 +114,9 @@ func TestEventsPage(t *testing.T) {
 	}
 	svc.page = core.EventPage{Items: []json.RawMessage{json.RawMessage(`{"a":1}`)}, Page: core.Page{NextCursor: "c", CursorTag: "t"}, SearchedTo: at(-time.Second),
 		BeforeCapped: true, Head: &core.EventHead{HistoryFrom: at(-2 * time.Second), Gaps: []core.EventGap{{From: *at(-9 * time.Second), To: *at(-8 * time.Second)}},
-			GapsKnownFrom: at(-3 * time.Second), StaleSince: at(-4 * time.Second), NoRules: true}}
+			GapsKnownFrom: at(-3 * time.Second), StaleSince: at(-4 * time.Second), NoRules: true, Overdue: 2}}
 	if got, want := do(), `{"items":[{"a":1}],"searchedTo":1797940799000,"beforeCapped":true,"firingNow":0,"historyFrom":1797940798000,`+
-		`"gaps":[{"from":1797940791000,"to":1797940792000}],"gapsKnownFrom":1797940797000,"staleSince":1797940796000,"noRules":true,"nextCursor":"c"}`; got != want {
+		`"gaps":[{"from":1797940791000,"to":1797940792000}],"gapsKnownFrom":1797940797000,"staleSince":1797940796000,"overdue":2,"noRules":true,"nextCursor":"c"}`; got != want {
 		t.Errorf("%s, want %s", got, want)
 	}
 	svc.page = core.EventPage{Page: core.Page{CursorTag: "end"}}

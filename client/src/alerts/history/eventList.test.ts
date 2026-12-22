@@ -153,11 +153,15 @@ describe('an event missing from an answer (review 2 finding 2)', () => {
 
   it('keeps matches of later pages through an empty first page', () => {
     const none = first([], { nextCursor: 'c', searchedTo: 50 * 60_000 });
-    const found = takeMore(none, {
-      id: 'q',
-      seq: 2,
-      page: page([ev(30)], { nextCursor: 'e', searchedTo: 10 * 60_000 }),
-    });
+    const found = takeMore(
+      none,
+      {
+        id: 'q',
+        seq: 2,
+        page: page([ev(30)], { nextCursor: 'e', searchedTo: 10 * 60_000 }),
+      },
+      'c',
+    );
     expect([minutes(found), found.cursor, found.searchedTo]).toEqual([[30], 'e', 10 * 60_000]);
     const polled = takeFirst(
       found,
@@ -182,22 +186,32 @@ describe('an event missing from an answer (review 2 finding 2)', () => {
 describe('later pages', () => {
   it('go below, without an event twice', () => {
     const l = first(down(9, 7), { nextCursor: 'c' });
-    const more = takeMore(l, {
-      id: 'q',
-      seq: 2,
-      page: page([ev(7), ev(6), ev(5)], { beforeCapped: true }),
-    });
+    const more = takeMore(
+      l,
+      {
+        id: 'q',
+        seq: 2,
+        page: page([ev(7), ev(6), ev(5)], { beforeCapped: true }),
+      },
+      'c',
+    );
     expect(minutes(more)).toEqual([9, 8, 7, 6, 5]);
     expect([more.cursor, more.beforeCapped]).toEqual([undefined, true]);
-    expect(takeMore(l, { id: 'other', seq: 2, page: page([ev(1)]) })).toBe(l);
+    expect(takeMore(l, { id: 'other', seq: 2, page: page([ev(1)]) }, 'c')).toBe(l);
+    // Nor a page that goes on from somewhere else: what lies between would be missing.
+    expect(takeMore(l, { id: 'q', seq: 2, page: page([ev(1)]) }, 'elsewhere')).toBe(l);
   });
 
   it('read again tell their own stretch, and never undo newer news', () => {
-    const l = takeMore(first(down(9, 7), { nextCursor: 'c' }), {
-      id: 'q',
-      seq: 2,
-      page: page(down(6, 3)),
-    });
+    const l = takeMore(
+      first(down(9, 7), { nextCursor: 'c' }),
+      {
+        id: 'q',
+        seq: 2,
+        page: page(down(6, 3)),
+      },
+      'c',
+    );
     const resolved = ev(9, { end: 10 * 60_000, endedBy: 'resolved' });
     const polled = takeFirst(
       l,
@@ -218,6 +232,63 @@ describe('later pages', () => {
     expect(gone(again)).toEqual([5]);
     expect(again.rows.find((r) => r.event.start === 4 * 60_000)?.event.endedBy).toBe('paused');
     expect(again.rows[0]?.event.endedBy).toBe('resolved');
+  });
+});
+
+describe('what was only never loaded is not news (code review r1 finding 1)', () => {
+  const l = first(down(120, 71), { nextCursor: 'c' });
+
+  it('an event below the last row is left to Show more', () => {
+    // One of the 50 ended, and the 51st moved up.
+    const next = takeFirst(
+      l,
+      { id: 'q', seq: 2, page: page([...down(120, 91), ...down(89, 70)], { nextCursor: 'd' }) },
+      false,
+    );
+    expect([held(next), gone(next), next.rows.length]).toEqual([[], [90], 50]);
+  });
+
+  it('nor from the pages read again further down', () => {
+    const next = takeAgain(l, { id: 'q', seq: 3, page: page(down(70, 1)) }, 71 * 60_000);
+    expect([held(next), next.rows.length, next.cursor]).toEqual([[], 50, 'c']);
+  });
+
+  it('nor below what was searched', () => {
+    const some = first([ev(100)], { nextCursor: 'c', searchedTo: 80 * 60_000 });
+    const next = takeFirst(
+      some,
+      { id: 'q', seq: 2, page: page([ev(110), ev(100), ev(90), ev(75)], { nextCursor: 'd' }) },
+      false,
+    );
+    expect(held(next)).toEqual([110, 90]);
+  });
+});
+
+describe('no hole in the list (code review r1 finding 2)', () => {
+  it('a storm after a search without a match starts afresh', () => {
+    const none = first([], { nextCursor: 'c', searchedTo: 50 * 60_000 });
+    const deep = takeMore(
+      none,
+      { id: 'q', seq: 2, page: page([], { nextCursor: 'deep', searchedTo: 10 * 60_000 }) },
+      'c',
+    );
+    const storm = page(down(200, 151), { nextCursor: 'near' });
+    const next = takeFirst(deep, { id: 'q', seq: 3, page: storm }, true);
+    expect([next.rows.length, next.cursor]).toEqual([50, 'near']);
+    // The search that was going on belongs to the list before.
+    const late = { id: 'q', seq: 4, page: page([ev(1)], { nextCursor: 'deeper' }) };
+    expect(takeMore(next, late, 'deep')).toBe(next);
+  });
+
+  it('a first page without a match that ends above the rows says so', () => {
+    const l = first([ev(40), ev(30)]);
+    const next = takeFirst(
+      l,
+      { id: 'q', seq: 2, page: page([], { nextCursor: 'c', searchedTo: 60 * 60_000 }) },
+      true,
+    );
+    expect(minutes(next)).toEqual([40, 30]);
+    expect(next.fresh?.page.items).toEqual([]);
   });
 });
 

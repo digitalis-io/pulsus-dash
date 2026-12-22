@@ -19,6 +19,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway"
 	"github.com/digitalis-io/pulsus-dash/server/internal/keyhash"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -477,6 +478,95 @@ func TestEventsPlaceholder(t *testing.T) {
 			items := get(t, e.h, eventsQ(base.Add(-time.Hour), time.Time{})).items()
 			if len(items) != 2 || items[0]["isPlaceholder"] != true || items[1]["isPlaceholder"] != false {
 				t.Errorf("%v, want the no-data event alone to be the placeholder", items)
+			}
+		})
+	}
+}
+
+// TestEventsOverdue (#792 code review r1 finding 4): a rule that should run and isn't checked, beside
+// healthy ones, is counted: of the rules asked for, not paused or deleted, last checked before the end
+// of the range. A resume counts as a check until the rule's next tick is due.
+func TestEventsOverdue(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newHEnv(t, c)
+			e.clock.Set(base)
+			_, healthy := e.createRule(t, spec("healthy"))
+			stuck, stuckUID := e.createRule(t, spec("stuck"))
+			slow := spec("each ten minutes")
+			slow.Interval = "10m"
+			slowID, _ := e.createRule(t, slow)
+			e.evalHours(t, base.Add(-10*24*time.Hour))
+			last := func(id uuid.UUID, at time.Time) {
+				storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_rules SET last_eval_at = $2 WHERE id = $1", id, at)
+			}
+			want := func(what string, n int64, to time.Time, more ...string) {
+				t.Helper()
+				r := get(t, e.h, eventsQ(base.Add(-6*24*time.Hour), to, more...))
+				if r.status != http.StatusOK || eventMs(r.body, "overdue") != n || r.body["staleSince"] != nil {
+					t.Errorf("%s: %d %s, want overdue %d (-1: absent) and no staleSince", what, r.status, r.raw, n)
+				}
+			}
+			last(slowID, base.Add(-25*time.Minute))
+			want("all healthy", -1, time.Time{})
+			last(stuck, base.Add(-2*24*time.Hour))
+			want("one stuck", 1, time.Time{})
+			want("asked for", 1, time.Time{}, "rule", stuckUID)
+			want("another asked for", -1, time.Time{}, "rule", healthy)
+			want("a range that ended before its last check", -1, base.Add(-3*24*time.Hour))
+			last(slowID, base.Add(-31*time.Minute))
+			want("two", 2, time.Time{})
+			last(slowID, base)
+			storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO rule_pause_spans (org_id, rule_id, span_id, paused_at, resumed_at)
+				SELECT org_id, id, gen_random_uuid(), $2, $3 FROM alert_rules WHERE id = $1`, stuck, base.Add(-47*time.Hour), base.Add(-time.Minute))
+			want("just resumed", -1, time.Time{})
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE rule_pause_spans SET resumed_at = $1", base.Add(-4*time.Minute))
+			want("resumed and still not checked", 1, time.Time{})
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_rules SET paused = true WHERE id = $1", stuck)
+			want("paused", -1, time.Time{})
+		})
+	}
+}
+
+// TestEventsCapCountsCandidates (code review r1 finding 8): the cap is on what was looked at. One
+// candidate that turns out not to run as the range starts doesn't hide that more were left out.
+func TestEventsCapCountsCandidates(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newHEnv(t, c)
+			e.clock.Set(base)
+			id, _ := e.createRule(t, spec("cap"))
+			from := base.Add(-2 * time.Hour)
+			// It begins as the range starts, so it is in the range, not before it.
+			hs := []*histBuilder{newHist(id, lh(1), map[string]string{"job": "at from"}, from.Add(-time.Hour)).
+				to(from, core.StateFiring).to(from.Add(time.Minute), core.StateResolved)}
+			for i := range uint64(2001) {
+				hs = append(hs, newHist(id, lh(10+i), map[string]string{"job": "before"}, from.Add(-2*time.Hour)).
+					to(from.Add(-time.Hour-time.Duration(i)*time.Second), core.StateFiring)) //nolint:gosec // small
+			}
+			e.write(t, hs...)
+			items, _, last := eventPages(t, e.h, eventsQ(from, time.Time{}, "limit", "200"))
+			if last.body["beforeCapped"] != true || len(items) < 2000 || len(items) > 2001 {
+				t.Errorf("%d events, beforeCapped %v, want about 2,000 of 2,002 and the cap said", len(items), last.body["beforeCapped"])
+			}
+		})
+	}
+}
+
+// TestHistoryReadsWithoutJIT (code review r1 finding 11): the reads never pay for compiling a
+// statement whose estimate has grown with the history.
+func TestHistoryReadsWithoutJIT(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newHEnv(t, c)
+			storetest.Exec(t, e.tdb.SuperURL, `DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET jit = on', current_database()); END $$`)
+			db, err := store.Open(itestCtx(t), e.tdb.AppURL, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(db.Close)
+			if off, err := history.JITOff(itestCtx(t), e.newService(db, e.newSecrets(t, db)), e.rc()); err != nil || !off {
+				t.Errorf("jit off %v, %v, want it off in a history read", off, err)
 			}
 		})
 	}

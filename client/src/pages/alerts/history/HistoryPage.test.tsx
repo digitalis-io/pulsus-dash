@@ -204,6 +204,8 @@ describe('an empty list', () => {
     await only({ gapsKnownFrom: ago(100) }, /Before 11:23 it isn’t known whether alerting ran/);
     await only({ gaps: [{ from: ago(123), to: ago(63) }] }, /Alerting did not run 11:00–12:00/);
     await only({ staleSince: ago(14) }, /Alerting has not run since 12:49\.$/);
+    await only({ overdue: 1 }, /^1 rule is overdue for a check, so its alerts may be missing/);
+    await only({ overdue: 3 }, /^3 rules are overdue for a check, so their alerts may be missing/);
     await only({ noRules: true }, /No alert rules are running, so gaps aren’t known/);
     await only({ beforeCapped: true }, /More alerts began before this range/);
   });
@@ -218,6 +220,55 @@ describe('an empty list', () => {
     await s.user.click(within(main()).getByRole('button', { name: 'Retry' }));
     expect(await order()).toEqual(['pod-1']);
     expect(screen.queryByText('The alert history could not be loaded.')).toBeNull();
+  });
+});
+
+describe('what isn’t known beside the rows (code review r1 findings 3 and 4)', () => {
+  it.each([
+    [{ historyFrom: ago(100) }, 'History is kept from 11:23.'],
+    [{ gapsKnownFrom: ago(100) }, 'Before 11:23 it isn’t known whether alerting ran.'],
+    [{ noRules: true }, 'No alert rules are running, so gaps aren’t known.'],
+    [{ overdue: 1 }, '1 rule is overdue for a check, so its alerts may be missing.'],
+  ])('%o', async (head, says) => {
+    await open([ev(1, 5)], head);
+    expect(await order()).toEqual(['pod-1']);
+    expect(main().textContent).toContain(says);
+  });
+
+  it('the end of the history is said at the end of the list only', async () => {
+    const many = Array.from({ length: 60 }, (_, i) => ev(i + 1, i + 1));
+    const s = await open(many, { historyFrom: ago(100) });
+    await grid();
+    expect(main().textContent).not.toContain('History is kept from');
+    await s.user.click(screen.getByRole('button', { name: 'Show more' }));
+    await waitFor(() => {
+      expect(main().textContent).toContain('History is kept from 11:23.');
+    });
+  });
+});
+
+describe('the range', () => {
+  it('today from the calendar ends now, live (code review r1 finding 5)', async () => {
+    const s = await open(
+      [ev(1, 5)],
+      {},
+      'from=2026-11-19T00:00:00.000Z&to=2026-11-20T00:00:00.000Z&refresh=off',
+    );
+    expect(await order()).toEqual(['pod-1']);
+    expect(s.stub.asked[0]).not.toHaveProperty('to');
+  });
+
+  it('Last 24 hours is offered for an empty shorter range', async () => {
+    const s = await open([ev(1, 60 * 20, { end: ago(60 * 19), endedBy: 'resolved' })]);
+    await s.user.click(await screen.findByRole('button', { name: 'Last 24 hours' }));
+    expect(await order()).toEqual(['pod-1']);
+    expect(locationOf(s.router)).toContain('from=now-24h&to=now');
+    s.stub.reset([]);
+    comeBack();
+    cleanup();
+    await open([], {}, 'from=now-24h&to=now&refresh=off');
+    await screen.findByText(/^No alerts from/);
+    expect(screen.queryByRole('button', { name: 'Last 24 hours' })).toBeNull();
   });
 });
 
@@ -376,7 +427,7 @@ describe('filters', () => {
     const option = screen.getByRole('radio', { name: 'Interrupted' });
     const hint = document.getElementById(option.getAttribute('aria-describedby') ?? '');
     expect(hint?.textContent).toBe(
-      'Ended without resolving: no data, an error, a pause or a deleted rule',
+      'Ended without resolving: no data, an error, back to pending, a pause or a deleted rule',
     );
   });
 
@@ -455,6 +506,7 @@ describe('live', () => {
     expect(await screen.findByText('No longer matches these filters')).toBeTruthy();
     expect(await order()).toEqual(['pod-1', 'pod-2']);
     expect((await row(1)).textContent).toContain('No longer matches');
+    expect((await row(1)).querySelector('[data-state]')?.textContent).toBe('Was firing');
     // How long it went on isn't known.
     expect((await row(1)).textContent).not.toContain('5 min');
     expect((await row(2)).textContent).toContain('13:02');
@@ -499,6 +551,36 @@ describe('live', () => {
     });
   });
 
+  it('forward to rows told by a later request still takes new answers (code review r1 finding 6)', async () => {
+    const s = await open([ev(1, 5), ev(2, 6)]);
+    await grid();
+    await s.user.click(screen.getByRole('radio', { name: 'Firing' }));
+    await waitFor(() => {
+      expect(s.stub.asked.at(-1)?.state).toEqual(['firing']);
+    });
+    for (let i = 0; i < 8; i += 1) {
+      comeBack();
+      await new Promise((go) => setTimeout(go, 5));
+    }
+    await s.router.navigate('/t/demo/alerts/rules');
+    await waitFor(() => {
+      expect(screen.queryByRole('grid', { name: 'Alert history' })).toBeNull();
+    });
+    await s.router.navigate(-2);
+    await grid();
+    s.stub.events = [ev(1, 5, { end: ago(1), endedBy: 'resolved' }), ev(2, 6)];
+    await s.router.navigate(1);
+    await waitFor(() => {
+      expect(screen.getByRole('radio', { name: 'Firing' }).getAttribute('aria-checked')).toBe(
+        'true',
+      );
+    });
+    comeBack();
+    await waitFor(async () => {
+      expect((await row(1)).textContent).toContain('No longer matches');
+    });
+  });
+
   it('says that alerting stopped, and what fired then', async () => {
     await open([ev(1, 30)], { staleSince: ago(14) });
     await grid();
@@ -509,7 +591,58 @@ describe('live', () => {
   });
 });
 
+describe('the labels behind +n (code review r1 finding 9)', () => {
+  const labels = { a: '1', b: '2', c: '3', d: '4', e: '5' };
+
+  it('are shown by a press, which opens nothing, and by Space', async () => {
+    const s = await open([alertEvent(ago(5), { instance: id(1), labels })]);
+    const [r] = await rows();
+    expect(r?.querySelector('[data-labels]')?.textContent).not.toContain('d=4');
+    // A screen reader is told them all.
+    expect(r?.textContent).toContain('d=4');
+    await s.user.click(screen.getByRole('button', { name: 'Show 2 more labels' }));
+    expect(r?.querySelector('[data-labels]')?.textContent).toContain('d=4e=5');
+    expect(locationOf(s.router)).toContain('/alerts/history');
+    r?.focus();
+    await s.user.keyboard(' ');
+    expect(r?.querySelector('[data-labels]')?.textContent).not.toContain('d=4');
+  });
+
+  it('a click beside the title still opens the rule', async () => {
+    const s = await open([ev(1, 5)]);
+    await s.user.click((await row(1)).querySelector('[data-labels]') as HTMLElement);
+    await waitFor(() => {
+      expect(locationOf(s.router)).toContain('/alerts/rules/checkout-p99');
+    });
+  });
+});
+
 describe('the keyboard', () => {
+  it('keeps its place when the pressed button goes (code review r1 finding 10)', async () => {
+    const many = Array.from({ length: 60 }, (_, i) => ev(i + 1, i + 1));
+    const s = await open(many, {}, `${RANGE}&q=pod-60`, (e) => {
+      e.budget = 5;
+    });
+    (await screen.findByRole('button', { name: 'Keep searching' })).focus();
+    await s.user.keyboard('{Enter}');
+    expect(await order()).toEqual(['pod-60']);
+    await waitFor(() => {
+      expect(document.activeElement).not.toBe(document.body);
+    });
+    expect(main().contains(document.activeElement)).toBe(true);
+    cleanup();
+
+    const t = await open([ev(1, 5)]);
+    (await row(1)).focus();
+    t.stub.events = [ev(2, 1), ...t.stub.events];
+    comeBack();
+    (await screen.findByRole('button', { name: 'Show' })).focus();
+    await t.user.keyboard('{Enter}');
+    await waitFor(async () => {
+      expect(document.activeElement).toBe(await row(2));
+    });
+  });
+
   it('has one stop in the list; arrows, Home and End move, Enter opens', async () => {
     const s = await open([ev(1, 5), ev(2, 6), ev(3, 7)]);
     const stops = (await rows()).filter((r) => r.tabIndex === 0);

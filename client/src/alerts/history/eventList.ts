@@ -135,7 +135,7 @@ export function takeFirst(l: EventList, a: Answer, follow: boolean): EventList {
 }
 
 /** Takes the page after the last one. */
-export function takeMore(l: EventList, a: Answer): EventList {
+export function takeMore(l: EventList, a: Answer, _from: string): EventList {
   if (a.id !== l.id) return l;
   const known = new Map(a.page.items.map((e) => [keyOf(e), e]));
   const rows = l.rows.map((r) => {

@@ -195,9 +195,10 @@ export function useEventList(p: {
         let cursor: string | undefined = from;
         for (let i = 0; i < pages && cursor !== undefined; i += 1) {
           const n = (seq.current += 1);
-          const page: AlertEventPage = await read({ limit: PAGE, cursor }, stop.signal);
+          const at = cursor;
+          const page: AlertEventPage = await read({ limit: PAGE, cursor: at }, stop.signal);
           if (stop.signal.aborted) break;
-          change((v) => ({ ...v, list: takeMore(v.list, { id, seq: n, page }) }));
+          change((v) => ({ ...v, list: takeMore(v.list, { id, seq: n, page }, at) }));
           if (page.items.length > 0) break;
           cursor = page.nextCursor;
         }

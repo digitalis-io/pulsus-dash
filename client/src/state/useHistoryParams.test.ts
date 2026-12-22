@@ -32,8 +32,11 @@ describe('the history keys (#792 §3.5)', () => {
       ['label', 'env'],
       ['label', '=prod'],
       ['label', '!=x'],
+      ['label', `env=${'é'.repeat(511)}`],
     ] as const;
     expect(readHistoryParams(pairs)).toEqual(NO_HISTORY_FILTER);
+    // The server takes 1,024 bytes.
+    expect(readHistoryParams([['label', `env=${'é'.repeat(510)}`]]).labels).toHaveLength(1);
     expect(readHistoryParams([['q', 'a'.repeat(140)]]).q).toHaveLength(100);
   });
 });

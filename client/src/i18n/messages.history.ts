@@ -11,7 +11,7 @@ export const historyMessages = {
   'history.state.nodata': 'No data',
   'history.state.error': 'Error',
   'history.interrupted.hint':
-    'Ended without resolving: no data, an error, a pause or a deleted rule',
+    'Ended without resolving: no data, an error, back to pending, a pause or a deleted rule',
   'history.severity': 'Severity',
   'history.severity.all': 'All severities',
   'history.rule': 'Rule',
@@ -41,6 +41,9 @@ export const historyMessages = {
   'history.new': '{n} new alerts',
   'history.new.many': '{n}+ new alerts',
   'history.new.show': 'Show',
+  'history.new.unread': 'Newer alerts may match',
+  'history.overdue.one': '1 rule is overdue for a check, so its alerts may be missing.',
+  'history.overdue': '{n} rules are overdue for a check, so their alerts may be missing.',
   // Columns.
   'history.col.started': 'Started',
   'history.col.state': 'State',
@@ -65,6 +68,11 @@ export const historyMessages = {
   'history.silenced': 'Silenced',
   'history.wholeRule': 'The whole rule',
   'history.more.labels': '+{n}',
+  'history.more.show': 'Show {n} more labels',
+  'history.more.hide': 'Fewer labels',
+  'history.was.firing': 'Was firing',
+  'history.was.nodata': 'Had no data',
+  'history.was.error': 'Had an error',
   'history.gone': 'No longer matches these filters',
   'history.unacked': 'Not acknowledged',
   'history.gap': 'Alerting did not run {range}. Alerts may be missing.',
@@ -78,6 +86,7 @@ export const historyMessages = {
   'history.capped':
     'More alerts began before this range than can be listed. A shorter range shows them.',
   // Nothing to list.
+  'history.lastDay': 'Last 24 hours',
   'history.none': 'No alerts from {from} to {to}',
   'history.none.filtered': 'No alerts match these filters from {from} to {to}',
   'history.unproven': 'No alerts found, but not everything is known',
