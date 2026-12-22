@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.72-rc · 2026-12-22 |
+| **Version** | 1.73-rc · 2026-12-22 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md), [ADR-0084](../adr/0084-leader-liveness-is-scheduler-progress.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -168,6 +168,7 @@ SCN-007).
 | [ALR-102](../product/07-alerting.md#alr-102--rule-list-search-and-link-filters) | §5.3 list with `link` facets, the team, folder, kind and severity filters and the filter options route (#529); [T11](T11-postgres-schema.md) §4.6 `alert_rule_links`; the list's state, counts, last evaluation and `state` filter (#576 part A) | `itest:rule-list-filters`; `bench:inp-rooms` (Rules room) |
 | [ALR-103](../product/07-alerting.md#alr-103--rules-as-code-one-format-for-both) | §5.3 export and import; [T11](T11-postgres-schema.md) §4.9, T11-019 | `unit:rule-yaml-canonical`; `itest:rule-yaml-roundtrip` |
 | [ALR-104](../product/07-alerting.md#alr-104--permissions-to-create-edit-and-link-rules) | §8 T16-036, T16-023 | `itest:rule-link-rbac` |
+| [ALR-105](../product/07-alerting.md#alr-105--the-alert-history) | §4.7 T16-043 alert events, §5.1 `GET /alerting/events` (#792 part 1) | `itest:alert-events`; `bench:alert-events`; `e2e:alert-history` |
 | [AI-001](../product/06-ai-copilot.md#ai-001--rca-triggers) | §4.6 one `incident.created` per incident triggers auto-RCA (co-satisfies with [T15](T15-ai-rca-engine.md) §4.2); §4.6.2 the writer: the grouper's OnCommit and the sweep run [T15](T15-ai-rca-engine.md) stage 1 per new incident and on new evidence (#706) | `e2e:one-rca-per-incident`; `itest:rca-stage1` (#706) |
 | [AI-039](../product/06-ai-copilot.md#ai-039--incident-grouping) | §4.6 incident grouping; §4.6.1 the store and fold as built (#678); §4.6.2 origins, merges, roles and the topology seam as built (#693 part 1); §4.15 the incident rows as built (#695 part 1) | `e2e:one-page-per-incident`; `itest:incident-grouping`, `prop:incident-fold-batching` (#678); `itest:incident-feed`, `itest:incident-api` (#695); `itest:incident-grouping`'s `TestIncidentStoryboardGrouping` (the storyboard through the seams, #693) |
 | [IA-018](../product/02-information-architecture.md#ia-018--context-relevant-alert-count) | §4.15 `context_firing_count` (Context entity set + dependencies) | `e2e:context-alert-count` |
@@ -1152,6 +1153,29 @@ transition (no look-back extension), so `ALERTS` matches the transition table st
 virtual selectors (and `pulsus_anomaly_score`) for external tools such as third-party dashboards, authenticated by
 API token and scoped like any query. A query that references a non-virtual metric is answered
 `422` with "query PulsusDB directly".
+
+#### T16-043 — Alert events
+**MUST** — An **alert event** is one run of one instance in Firing, NoData or Error, read from
+`alert_transitions` as stored: from the state row that enters the state to the instance's next state
+row or a deletion of its rule, whichever is first. Firing → Error → Firing is three events, as an
+acknowledgement belongs to one of them (T16-026). No table of events is kept.
+
+- **Permission first.** The read filter (T16-036) is asked about every rule before any other read,
+  and only readable rules are read or counted, so a rule that cannot be read changes no field of an
+  answer, `searchedTo` included.
+- **Identity.** An event is addressed by its rule, its opaque instance id and a time inside the run
+  (`at`): its start when that is known, else the last millisecond before its end.
+- **The end** names what followed. Only `resolved` and `normal` are recoveries (`resolved` in the
+  filter); any other end of a firing event is `interrupted`.
+- **Severity, value, threshold and version** are those of the start. **The ack** is the last human
+  row whose `from_since` is the run's start, whatever its own time: a tick commits after its nominal
+  time, so an ack can be written on a run after the run's end.
+- **What is unknown is said:** the start of the kept history, whole hours without an evaluation
+  (`alert_replay_hours`) and the start of their record, a scan that ended on its budget
+  (`searchedTo`), and alerting that has stopped (`staleSince`: every readable, live, unpaused rule
+  was last evaluated longer ago than the larger of 3 min and three of its intervals). One rule that
+  is stuck beside healthy ones is counted (`overdue`: such rules among those asked for, last
+  evaluated before the end of the range; a resume counts as an evaluation here).
 
 ### 4.8 Routing engine and dispatcher
 
@@ -2807,6 +2831,7 @@ the re-synced spec (each query in its own language) over 7 days on the rule's gr
 | `POST /api/dash/v1/alerting/routing/simulate` | Route simulator; each match and step carries `at`, its place in the tree (#764); each match carries `ownerOfOrigin` (#703: `receiver` is then the fallback, §4.8.2); `sources?` and the answer's `inhibition` (#635, §4.8.3) |
 | `POST /api/dash/v1/alerting/notification-policy/import?dryRun`, `GET …/notification-policy/export?version` | YAML route-block import (dry run `alert.policy.read`, commit `alert.policy.write` with `If-Match`; 400 `policy.import.yaml` with the line, 413, 415, 422 fields with lines) and export (#635, §4.8.3) |
 | `GET /api/dash/v1/alerting/instances?rule&state&labels&limit&cursor` | The current instances of live rules (#576 part A): state, flags, data status, value, redacted labels; opaque instance ids and encrypted cursors under the organisation's instance key; label filters on the redacted labels; weak ETag |
+| `GET /api/dash/v1/alerting/events?from&to&state&severity&rule&labels&q&fp&limit&cursor` | The alert events that overlap the range, of the rules the caller can read, deleted ones too (#792, T16-043): `state` `firing`, `resolved`, `interrupted`, `nodata`, `error`; `limit` 1–200 (50); at most 5 000 rows or 1 s a page, then `searchedTo` with a cursor; the first page's `firingNow`, `historyFrom`, `gaps`, `gapsKnownFrom`, `staleSince`, `overdue`, `noRules`; weak ETag |
 | `GET /api/dash/v1/alerting/rules/{uid}/instances/{instance}` | One instance with its last notification (#576 part A) |
 | `POST /api/dash/v1/alerting/rules/{uid}/instances/{instance}/{ack,unack}` | Ack or unack one instance in its current episode (#640; `alert.ack`, no body): 200 the instance as a read shows it (already so: nothing written); 409 `alerts.ack.notActive` outside Firing, NoData and Error; 403 a restricted scope; 404; 503 (a lock wait over 1 s is `query_timeout`) |
 | `GET /api/dash/v1/alerting/feed` (WebSocket) | The live alert-set feed, v1 JSON (§4.15; #640): `alerts.subscribe {id, filter: {ruleUids?}, resumeSeq?}`, snapshots, deltas and `alerts.ack` frames; same-origin, 1 000 sockets per replica, 16 subscriptions per socket |
@@ -3311,7 +3336,8 @@ credentials.
 | 1.47-rc | 2026-12-14 | #693 part 1 ([ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), Proposed): new §4.6.2 (origins, merges, roles and topology hops as built: stage-1 results as timed Analysis events stamped at their first read, the origin term, merge sets less sticky and human-resolved incidents, the lowest number survives, combined members, path compression, roles, the write order, routing untouched, the topology seam and its metric, the reads, the roll); new T16-042 (merges keep the lowest number and never re-route); §4.6.1 the score's seams and the Analysis kind in the fold order; §4.15 `originEntity`, member `role`, `mergedInto`, merged incidents never listed; §3 AI-039 and SCN-006 add `TestIncidentStoryboardGrouping` |
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
-| 1.72-rc | 2026-12-22 | #790 ([ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md) §7, Proposed): §4.9 a refused message that took alerts over is sent again without them, after the older message; T16-014 that refusal can cut the older one's `Retry-After` short |
+| 1.73-rc | 2026-12-22 | #790 ([ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md) §7, Proposed): §4.9 a refused message that took alerts over is sent again without them, after the older message; T16-014 that refusal can cut the older one's `Retry-After` short |
+| 1.72-rc | 2026-12-22 | #792 part 1: new T16-043 (an alert event, the event list and what it says is unknown, overdue rules too); §5.1 `GET /alerting/events` |
 | 1.71-rc | 2026-12-22 | #756: §4.9 incident.io as built (one-way: the fixed host, the token bound to its source, the event, the refusals by kind, what is not verified, the roll); T16-014 a 409 with the reason `conflict` is retried; §4.11 the Markdown mode; §4.10 and §3 ALR-055 |
 | 1.70-rc | 2026-12-22 | #772 ([ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md), Proposed): §4.9 the messages of a group in order for every kind but PagerDuty (the lane by group key, the claim, the ends taken over at the freeze, the mark, stuck jobs, the limits, the roll); T16-014 what a retry holds back; T16-015 digests excepted; T16-038 the claim's order; §4.11 a resolved message looks nothing up |
 | 1.69-rc | 2026-12-22 | #795 part 1: §4.11 every link of a message opens a page of the app (the old addresses stay and the client replaces them, the tenant, the time range); §5.1 a browser's refused `GET /a/{uid}/{fp}/{win}` gets the client document |

@@ -54,6 +54,13 @@ const LOGS: NavItem = {
   module: 'logs',
   ids: ['logs'],
 };
+const HISTORY: NavItem = {
+  label: 'nav.alertHistory',
+  icon: 'history',
+  path: 'alerts/history',
+  module: 'alertHistory',
+  ids: ['alertHistory'],
+};
 const RULES: NavItem = {
   label: 'nav.rules',
   icon: 'bell',
@@ -243,6 +250,7 @@ export function Sidebar({ state, onToggle }: SidebarProps) {
           </ul>
           {showLabel && <h2 className={cx(styles['heading'])}>{t('nav.alerts')}</h2>}
           <ul className={cx(styles['list'])}>
+            <NavLink item={HISTORY} collapsed={collapsed} showLabel={showLabel} />
             <NavLink item={RULES} collapsed={collapsed} showLabel={showLabel} />
             <NavLink item={ROUTING} collapsed={collapsed} showLabel={showLabel} />
             <NavLink item={CONTACT_POINTS} collapsed={collapsed} showLabel={showLabel} />

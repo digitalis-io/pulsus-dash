@@ -62,6 +62,7 @@ export type IconName =
   | 'briefcase'
   | 'list-tree'
   | 'send'
+  | 'history'
   | 'eye'
   | 'trash-2';
 
@@ -123,6 +124,7 @@ const CLASS: Readonly<Record<IconName, string | undefined>> = {
   briefcase: styles['briefcase'],
   'list-tree': styles['listTree'],
   send: styles['send'],
+  history: styles['history'],
   eye: styles['eye'],
   'trash-2': styles['trash2'],
 };

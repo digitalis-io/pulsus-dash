@@ -207,6 +207,36 @@ test.describe('e2e:a11y-rooms axe', () => {
     });
   }
 
+  // Alert history (#792 §5): the list, its filters, nothing found, and the narrow page.
+  for (const theme of ['dark', 'light'] as const) {
+    test(`${theme} alert history: list, filters, empty, narrow`, async ({ page }) => {
+      await page.addInitScript((t) => {
+        localStorage.setItem('pulsus-dash.theme', t);
+      }, theme);
+      const clean = async (): Promise<void> => {
+        expect(await seriousViolations(page)).toEqual([]);
+        expect(await smallTargets(page)).toEqual([]);
+      };
+      const url = '/t/demo/alerts/history?from=now-6h&to=now&refresh=off';
+      await open(page, url);
+      await expect(page.locator('[data-event]')).toHaveCount(10);
+      await clean();
+      await page.getByRole('button', { name: 'Label', exact: true }).click();
+      await expect(page.getByRole('combobox', { name: 'Label name' })).toBeVisible();
+      await clean();
+      await page.keyboard.press('Escape');
+      await open(page, `${url}&q=nothing&label=env%3Dprod`);
+      await expect(page.getByText(/^No alerts match these filters/)).toBeVisible();
+      await clean();
+      await page.setViewportSize({ width: 600, height: 900 });
+      await open(page, url);
+      await expect(page.locator('[data-event]')).toHaveCount(10);
+      await clean();
+      await page.getByRole('button', { name: 'Filters' }).click();
+      await clean();
+    });
+  }
+
   test('dark, picker and user menu open', async ({ page }) => {
     await open(page, '/t/demo/boards');
     await openPicker(page);

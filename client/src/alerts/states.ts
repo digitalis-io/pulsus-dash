@@ -6,7 +6,10 @@
  */
 import type { OverlayRuleState } from '../api/types';
 import type { PanelRule } from './boardAlerts';
+import { severityHealth, STATE_GLYPH } from './stateMarks';
 import { ta } from './t';
+
+export { severityHealth };
 
 /** The badge's colour: a health state, or muted. */
 export type BadgeHealth = 'failing' | 'degraded' | 'watch' | 'unknown' | 'muted';
@@ -37,28 +40,12 @@ export const RULE_STATE_ORDER: readonly OverlayRuleState[] = [
   'normal',
 ];
 
-const GLYPH: Readonly<Record<OverlayRuleState, string>> = {
-  firing: '●',
-  error: '✖',
-  nodata: '⊘',
-  pending: '◔',
-  silenced: '● 🔇',
-  maintenance: '🛠',
-  paused: '⏸',
-  normal: '○',
-};
-
 /** A state's glyph and name (product 07 Table 3.2). */
 export function ruleStateText(s: OverlayRuleState): {
   readonly glyph: string;
   readonly name: string;
 } {
-  return { glyph: GLYPH[s], name: ta(`alerts.overlay.state.${s}`) };
-}
-
-/** SEV1 failing, SEV2 and SEV3 degraded, SEV4 watch (Table 3.3). */
-export function severityHealth(sev: string): 'failing' | 'degraded' | 'watch' {
-  return sev === 'SEV1' ? 'failing' : sev === 'SEV4' ? 'watch' : 'degraded';
+  return { glyph: STATE_GLYPH[s], name: ta(`alerts.overlay.state.${s}`) };
 }
 
 const sevRank = (sev: string): number => {

@@ -166,7 +166,7 @@ func classify(ctx context.Context, err error) error {
 }
 
 // read runs fn in the request's snapshot (§4.1): the scope check, the key's provisioning, then
-// one READ ONLY transaction with a 5 s statement timeout that reads the policy and the key and
+// one READ ONLY transaction with a 5 s statement timeout and no JIT that reads the policy and the key and
 // runs fn inside the key's Use. K and every key derived from it are zeroed before Use returns;
 // nothing of it is cached.
 func (s *Service) read(ctx context.Context, rc *core.RequestCtx, fn func(ctx context.Context, rd *reader) error) error {
@@ -174,6 +174,11 @@ func (s *Service) read(ctx context.Context, rc *core.RequestCtx, fn func(ctx con
 		return err
 	}
 	return s.inTx(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
+		// The estimates of these statements grow with the history; past PostgreSQL's limits each read
+		// would compile them first, which costs more than they take (#792, as #772's claim).
+		if err := tx.DisableJIT(ctx); err != nil {
+			return err
+		}
 		return tx.SetStatementTimeout(ctx, statementTimeout)
 	}, fn)
 }
