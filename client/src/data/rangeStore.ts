@@ -738,11 +738,14 @@ export function createRangeStore(d: StoreDeps): RangeStore {
   // `advance` and `submit` call each other through stored responses.
   let advance: (v: RangeView) => void = () => undefined;
 
-  /** A run at a view's own step that a retained view shows, whatever it was first sent for. */
+  /**
+   * A run at a view's own step that a retained view shows, whatever it was first sent for: a wide
+   * panel's coarse pass can be a narrower panel's own run (and never its own view's step).
+   */
   const onScreen = (j: JobState): boolean => {
     for (const v of owners.values()) {
       if (v.idKey === j.ident.idKey && j.run.k0 < v.visible.k1 && j.run.k1 > v.visible.k0) {
-        return j.purpose !== 'coarse';
+        return true;
       }
     }
     return false;

@@ -699,6 +699,28 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
       expect((await p).rank).toBe(1);
     });
 
+    it("a wide panel's coarse pass that is a narrower panel's own run is asked for again", async () => {
+      const { api, t, store } = setupB();
+      const wide = view(SIX);
+      const narrow = view({ ...SIX, widthPx: 150, line: false });
+      expect(narrow.id.stepMs).toBe(60_000);
+      store.retain('wide', wide);
+      store.retain('narrow', narrow);
+      void store.load('wide', wide).catch(() => undefined);
+      await drain();
+      const p = store.load('narrow', narrow);
+      await drain();
+      const coarse = () => api.calls.filter((c) => c.req.stepMs === 60_000);
+      expect(coarse()).toHaveLength(1);
+      coarse()[0]?.reject(busy());
+      await drain();
+      t.advance(500);
+      await drain();
+      expect(coarse()).toHaveLength(2);
+      coarse()[1]?.respond({ series: [fn({ a: '1' }, () => 1)], scope: A1 });
+      expect((await p).rank).toBe(1);
+    });
+
     it('a flank that a pan brought on screen is asked for again', async () => {
       const { api, t, store } = setupB();
       const v = view({ ...W1, line: true });
