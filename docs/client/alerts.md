@@ -1430,6 +1430,10 @@ changes nothing.
 | A shown event missing where the answer covers its place (`reaches`: its last item, `searchedTo`, or everything without a cursor) | kept, muted: **No longer matches these filters**, and without a length, as that isn't known |
 | A shown event below that place | unchanged |
 
+**The line above the list** is always there and stays in sight while the page scrolls: what fires now with
+**Show them**, else *As of 13:03*, and on its right the new alerts that wait. So nothing it says
+covers a row or moves one.
+
 **Unknowns.** `✓ Resolved` is only for `endedBy` `resolved` and `normal`. *No alerts* needs `unknowns()`
 to be empty; else the reasons are listed. A failed first read is an error with Retry; a failed refresh
 keeps the rows, says since when, and the firing count then says *when last checked*. What runs has
