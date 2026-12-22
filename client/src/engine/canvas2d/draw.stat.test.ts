@@ -268,10 +268,44 @@ describe('unit:stat-grid-draw', () => {
       .layer()
       .calls('addColorStop')
       .map((o) => o.args[1]);
-    expect(stops).toContain(withAlpha(colour.dark.failing, WASH.problem));
-    expect(stops).toContain(withAlpha(colour.dark.watch, WASH.problem));
-    expect(stops).toContain(withAlpha(colour.dark.ok, WASH.ok));
-    expect(WASH.problem).toBeGreaterThan(WASH.ok);
+    for (const st of ['ok', 'watch', 'failing'] as const)
+      expect(stops).toContain(withAlpha(colour.dark[st], WASH.dark[st]));
+    for (const w of [WASH.dark, WASH.light]) {
+      expect(w.watch).toBeGreaterThan(w.ok);
+      expect(w.degraded).toBeGreaterThanOrEqual(w.watch);
+      expect(w.failing).toBeGreaterThanOrEqual(w.degraded);
+    }
+  });
+
+  it('background mode: every text and glyph is in the text colour, 4.5:1 on the wash (VL-009)', () => {
+    const h = show(stats(three), w, 300, 200, { ...SPEC, colourMode: 'background' });
+    // The figures run from the text colour to a tint of the state's (a gradient); all else is flat.
+    const inks = h
+      .layer()
+      .calls('fillText')
+      .map((o) => o.fillStyle)
+      .filter((c) => c.startsWith('#'));
+    expect(inks.length).toBeGreaterThan(3);
+    expect(new Set(inks.map((c) => c.replace(/FF$/, '')))).toEqual(new Set([colour.dark.text]));
+    const lum = (c: readonly number[]): number => {
+      const [r, g, b] = c.map((v) => {
+        const x = v / 255;
+        return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0);
+    };
+    const rgb = (c: string): number[] => [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16));
+    for (const theme of ['dark', 'light'] as const)
+      for (const st of ['ok', 'watch', 'degraded', 'failing', 'unknown'] as const)
+        for (const base of ['surface-1', 'surface-2'] as const) {
+          const k = WASH[theme][st];
+          const s = rgb(colour[theme][st]);
+          // The strongest of the wash: the tile's foot.
+          const ground = rgb(colour[theme][base]).map((v, n) => v * (1 - k) + (s[n] ?? 0) * k);
+          const [a, b] = [lum(ground), lum(rgb(colour[theme].text))];
+          const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+          expect(ratio, `${theme} ${st} on ${base}`).toBeGreaterThan(4.5);
+        }
   });
 
   it('the summary counts every tile; tiles sit in ⌈√n⌉ columns', () => {

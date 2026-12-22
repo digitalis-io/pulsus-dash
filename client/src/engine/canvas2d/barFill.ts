@@ -107,6 +107,9 @@ export function barPath(ctx: Ctx2D, b: BarRect, end: ValueEnd, r: number): void 
   ctx.closePath();
 }
 
+/** Whether an `#RRGGBB` ground is light: shade reads as ink on it, not as depth. */
+export const isLight = (ground: string): boolean => parseInt(ground.slice(3, 5), 16) > 127;
+
 /**
  * A track's shade: a shallow groove, dark along its upper (or left) edge and lit along the other,
  * the inverse of the bar that lies in it.
@@ -124,7 +127,7 @@ export function grooveFill(
     ? ctx.createLinearGradient(0, y, 0, y + h)
     : ctx.createLinearGradient(x, 0, x + w, 0);
   // Ink on a light ground reads far stronger than shade on a dark one.
-  const light = parseInt(c.background.slice(3, 5), 16) > 127;
+  const light = isLight(c.background);
   g.addColorStop(0, withAlpha(darken(c.background, 1), light ? 0.12 : 0.42));
   g.addColorStop(0.45, withAlpha(darken(c.background, 1), 0));
   g.addColorStop(1, withAlpha(c.text, light ? 0.02 : 0.07));

@@ -407,6 +407,9 @@ function StatStack({
           )}
           data-stat-threshold=""
           data-crossed={s.hit === null ? undefined : ''}
+          data-on-state={
+            view.spec.kind === 'stat' && view.spec.colourMode === 'background' ? '' : undefined
+          }
         >
           <span aria-hidden="true">{StateEncoding[s.step.state].glyph}</span>{' '}
           {displayText(th, s.step, view.spec.unit)}

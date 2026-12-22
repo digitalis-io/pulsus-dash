@@ -1420,6 +1420,11 @@ li[data-hovered] > .legendItem {
   color: var(--state-text);
 }
 
+/* Over the state's own colour (`background`) its text colour would sink. */
+.statThreshold[data-on-state] {
+  color: var(--text);
+}
+
 /* The panel editor's Thresholds (#64 Part B §3.10): one row per step. */
 .thresholds {
   grid-column: 1 / -1;

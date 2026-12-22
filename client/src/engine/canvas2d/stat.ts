@@ -23,7 +23,7 @@ import { formatField, formatOf } from '../../vis/fieldFormat';
 import { StateColours } from '../../theme/stateColours';
 import { statDelta } from '../../vis/statDelta';
 import type { PlotRect, StatSpec, ValueRange } from '../api';
-import { lighten } from './barFill';
+import { isLight, lighten } from './barFill';
 import type { Ctx2D } from './ctx';
 import type { LayerInput, LayerModel } from './draw';
 import { BAR_FONT, layoutPlot, SPARK_MIN_H, statHead, statValuePx, statValueY } from './layout';
@@ -39,9 +39,14 @@ import { distinctLabels, fitText } from './text';
 /**
  * A tile's wash at its foot, by what it says (T22 §4.2): under `background` a problem burns
  * stronger than an OK, so problems still stand out (T22-023); a plain tile glows faintly in its own
- * colour. The wash is clear at the head, where the text is.
+ * colour. The wash is clear at the head, where the text is. On a dark ground the light hues are held
+ * back, so the text on them keeps 4.5:1 (VL-009).
  */
-export const WASH = { problem: 0.62, ok: 0.4, plain: 0.16 } as const;
+export const WASH = {
+  dark: { ok: 0.32, watch: 0.36, degraded: 0.46, failing: 0.62, unknown: 0.32 },
+  light: { ok: 0.4, watch: 0.62, degraded: 0.62, failing: 0.62, unknown: 0.4 },
+  plain: 0.16,
+} as const;
 /** The tile's inner padding. */
 const PAD = space['2'];
 /** The smallest value font in a grid tile. */
@@ -170,11 +175,23 @@ function washOf(
 ): { colour: string; strength: number } | null {
   if (i.plain === true) return null;
   if ((spec.colourMode ?? 'value') === 'background' && x.state !== null) {
-    const strength = isNonOk(x.state) ? WASH.problem : WASH.ok;
+    const strength = WASH[isLight(i.colours.background) ? 'light' : 'dark'][x.state];
     return { colour: i.colours.state[x.state], strength };
   }
   return own === '' ? null : { colour: own, strength: WASH.plain };
 }
+
+/** Whether `x` stands on its state's colour, so its text and glyph take the plain text colour. */
+const onStateGround = (i: LayerInput, spec: StatSpec, x: StatTile): boolean =>
+  spec.colourMode === 'background' && x.state !== null && i.plain !== true;
+
+/** The glyph's colour: its state's, or the text's on that state's ground, where it would sink. */
+const glyphColour = (
+  i: LayerInput,
+  spec: StatSpec,
+  x: StatTile,
+  s: NonNullable<StatTile['state']>,
+): string => (onStateGround(i, spec, x) ? i.colours.text : i.colours.stateText[s]);
 
 /**
  * The series colours a total may take: blue, green, magenta, teal and violet. The amber, coral and
@@ -219,10 +236,20 @@ function coloursOf(i: LayerInput, spec: StatSpec, x: StatTile, single: boolean) 
 }
 
 /** Text in the UI sans at `font.size.sm`, quieter than the value, fitted to `room` (null: nothing fits). */
-function fillSmall(ctx: Ctx2D, i: LayerInput, text: string, x: number, y: number, room: number) {
+function fillSmall(
+  ctx: Ctx2D,
+  i: LayerInput,
+  text: string,
+  x: number,
+  y: number,
+  room: number,
+  full: boolean,
+): void {
   ctx.font = BAR_FONT;
-  // On a tile's colour wash the muted grey would sink; the text colour, a little quieter, reads.
-  ctx.fillStyle = i.plain === true ? i.colours.axisText : withAlpha(i.colours.text, 0.82);
+  // On a tile's colour wash the muted grey would sink; the text colour, a little quieter, reads; on a
+  // state's ground (`full`) at its full strength.
+  ctx.fillStyle =
+    i.plain === true ? i.colours.axisText : withAlpha(i.colours.text, full ? 1 : 0.82);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   const fitted = ctx.measureText(text).width <= room ? text : fitText(ctx, text, room);
@@ -237,9 +264,11 @@ function centreSmall(
   x: number,
   y: number,
   room: number,
+  full: boolean,
 ): void {
   ctx.font = BAR_FONT;
-  fillSmall(ctx, i, text, x + Math.max(0, (room - ctx.measureText(text).width) / 2), y, room);
+  const at = x + Math.max(0, (room - ctx.measureText(text).width) / 2);
+  fillSmall(ctx, i, text, at, y, room, full);
 }
 
 /** A tile's value in its field format (#421, ADR-0071): `—` or its no-value text when missing. */
@@ -260,6 +289,7 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
     finiteInWindow(spark, i.window) >= 1;
   const mode = statTextMode(spec.textMode, 1);
   const ground = washOf(i, spec, x, ownColour(i, spec, x, true));
+  const full = onStateGround(i, spec, x);
   if (ground !== null) {
     const all = { x: 0, y: 0, width: i.cssW, height: i.cssH };
     wash(ctx, all, ground.colour, ground.strength);
@@ -313,7 +343,7 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
   ctx.font = valueFont(px);
   let at = (i.cssW - shownW - (besideW > 0 ? besideW + space['3'] : 0)) / 2;
   if (glyph !== null && x.state !== null) {
-    ctx.fillStyle = i.colours.stateText[x.state];
+    ctx.fillStyle = glyphColour(i, spec, x, x.state);
     ctx.fillText(glyph, at, valueY);
     at += ctx.measureText(glyph).width + space['1'];
   }
@@ -326,15 +356,15 @@ function drawOne(i: LayerInput, spec: StatSpec, x: StatTile, data: FrameData): L
   if (split.unit !== '') {
     // The unit is quieter and smaller, on the figures' baseline.
     ctx.font = unitFont(px);
-    ctx.fillStyle = withAlpha(c.text, 0.72);
+    ctx.fillStyle = withAlpha(c.text, full ? 1 : 0.72);
     ctx.fillText(` ${split.unit}`, end, valueY + px * 0.32 * (1 - UNIT_SHARE));
     end += ctx.measureText(` ${split.unit}`).width;
   }
   if (small !== '' && foot) {
     ctx.font = BAR_FONT;
     const w = Math.min(fit, ctx.measureText(small).width);
-    fillSmall(ctx, i, small, (i.cssW - w) / 2, footY, fit);
-  } else if (besideW > 0) fillSmall(ctx, i, small, end + space['3'], valueY, besideW);
+    fillSmall(ctx, i, small, (i.cssW - w) / 2, footY, fit, full);
+  } else if (besideW > 0) fillSmall(ctx, i, small, end + space['3'], valueY, besideW, full);
   const range = sparkOn
     ? drawSparkline(
         ctx,
@@ -396,12 +426,13 @@ function drawTile(
   roundRect(ctx, r, radius.xs);
   ctx.clip();
   const ground = washOf(i, spec, x, ownColour(i, spec, x, false));
+  const full = onStateGround(i, spec, x);
   if (ground !== null) wash(ctx, r, ground.colour, ground.strength);
   const mode = statTextMode(spec.textMode, n);
   const room = r.width - 2 * PAD;
   let y = r.y + PAD;
   if (mode !== 'name') {
-    centreSmall(ctx, i, label, r.x + PAD, y + LINE_H / 2, room);
+    centreSmall(ctx, i, label, r.x + PAD, y + LINE_H / 2, room, full);
     y += LINE_H;
   }
   const spark = sparkSeries(x);
@@ -443,7 +474,7 @@ function drawTile(
     const whole = ctx.measureText(glyph === null ? main : `${glyph} ${main}`).width;
     let at = r.x + PAD + Math.max(0, (room - whole) / 2);
     if (glyph !== null && x.state !== null) {
-      ctx.fillStyle = i.colours.stateText[x.state];
+      ctx.fillStyle = glyphColour(i, spec, x, x.state);
       ctx.fillText(glyph, at, vy);
       at += ctx.measureText(`${glyph} `).width;
     }
@@ -453,7 +484,7 @@ function drawTile(
     else ctx.fillText(fitted, at, vy);
     y += px * font.lineHeight.tight;
     if (d !== null) {
-      centreSmall(ctx, i, d, r.x + PAD, y + LINE_H / 2, room);
+      centreSmall(ctx, i, d, r.x + PAD, y + LINE_H / 2, room, full);
       y += LINE_H;
     }
   }
