@@ -2,6 +2,7 @@
  * The time range control in the header (IA-020 as amended, #282 Part 2a): a group of the inline
  * quick ranges (15m, 1h, 6h, 24h and 7d, from 1280 px wide) and the trigger. The trigger shows the
  * range description and, for relative ranges on wide viewports (≥ 1520 px), the absolute window,
+ * a range that isn't a quick range also shows its length, "1h 17m 35s",
  * and opens `TimeRangeDialog`, loaded lazily and prefetched on hover and focus.
  */
 import { lazy, Suspense, useState } from 'react';
@@ -13,6 +14,7 @@ import {
   quickRangeOf,
   type QuickRange,
 } from '../i18n/format';
+import { formatSpan } from '../i18n/span';
 import { t, type MessageId } from '../i18n/t';
 import { Dialog } from '../kit/Dialog';
 import { Icon } from '../kit/Icon';
@@ -50,6 +52,7 @@ export function TimeRangePicker() {
   const [open, setOpen] = useState(false);
   const { search, window, timeZone, anchorMs, dispatch } = time;
   const relative = !(isAbsolute(search.from) && isAbsolute(search.to));
+  const quick = quickRangeOf(search);
   const options: SegmentedOption<Preset>[] = PRESETS.map((q) => ({
     id: q,
     label: t(SHORT[q]),
@@ -62,7 +65,7 @@ export function TimeRangePicker() {
           label={t('time.presets')}
           tone="toolbar"
           options={options}
-          value={presetOf(quickRangeOf(search))}
+          value={presetOf(quick)}
           onChange={(q) => {
             dispatch({ type: 'setRange', from: `now-${q}`, to: 'now' });
           }}
@@ -72,6 +75,9 @@ export function TimeRangePicker() {
         <Button className={cx(styles['trigger'])} onHoverStart={prefetch} onFocus={prefetch}>
           <Icon name="clock" />
           <span className={cx(styles['range'])}>{describeRange(search, anchorMs, timeZone)}</span>
+          {quick === null && (
+            <span className={cx(styles['length'])}>{formatSpan(window.fromMs, window.toMs)}</span>
+          )}
           {relative && (
             <span className={cx(styles['absolute'])}>
               {formatRangeShort(window.fromMs, window.toMs, timeZone)}

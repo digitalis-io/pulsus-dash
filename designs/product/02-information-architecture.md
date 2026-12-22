@@ -335,7 +335,9 @@ control MUST offer refresh now, an auto-refresh interval (off by default) and LI
 ([03](03-interaction-model.md) INT-028). Brushing any time chart (INT-025) and the window keys (INT-032)
 MUST change the same Context window, and the picker MUST show the result. From 1280 px wide the
 picker MUST also show the 15 min, 1 h, 6 h, 24 h and 7 d presets inline before its trigger (#282
-Part 2a), the current one selected and none for any other range; the dialog is unchanged. In Space
+Part 2a), the current one selected and none for any other range; the dialog is unchanged. For a range
+that isn't a quick range, the trigger MUST also show the range's length in days, hours, minutes and
+seconds ("1h 17m 35s"); a board's "Showing …" line MUST always show it. In Space
 scenes the Time Ribbon (IA-028) controls the same window. The picker's dialog MUST let the viewer
 choose the time zone for the session: the browser's, UTC, or the board's (#294; the URL key `tz`). A
 board MAY save an auto-refresh interval and a time zone, which it opens with (from a link without a

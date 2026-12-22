@@ -1157,6 +1157,12 @@ export const messages = {
   'time.linkTooLong': 'This link is too long to share. Remove filters or shorten values.',
   'time.toNotAfterFrom': 'To must be later than From',
   'time.rangeRaw': '{from} to {to}',
+  // The length of the range shown, "1d 2h 5m 10s" (`i18n/span`).
+  'time.span.d': '{n}d',
+  'time.span.h': '{n}h',
+  'time.span.m': '{n}m',
+  'time.span.s': '{n}s',
+  'time.span.ms': '{n}ms',
 
   'timeExpr.empty': 'Enter a time, such as now-1h or 2026-11-19T12:00Z',
   'timeExpr.syntax': 'Use now, now/d, now-<number><unit> or a date such as 2026-11-19T12:00Z',
