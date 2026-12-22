@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -31,10 +32,16 @@ type OrgFailure struct {
 	Err error
 }
 
-// RewrapReport is the outcome of Rewrap. Unreadable counts the data keys, per KEK id, wrapped by a KEK
-// that is not configured; Damaged names those that do not open under their configured KEK (both are
-// left as they are). Remaining is the final census, per KEK id, of every key not wrapped by the
-// primary: the rotation may go on only when it is empty.
+// MislabelledKey is a data key whose label (KekRef, the row's kek_ref) is not the KEK that opens it.
+type MislabelledKey struct {
+	store.OrgDataKey
+	OpenedBy string
+}
+
+// RewrapReport is the outcome of Rewrap. No configured KEK opens the data keys in Unreadable, counted
+// by their label, a KEK that is not configured, nor those in Damaged, whose label is configured; both
+// are left as they are. Relabelled ones had a wrong label, now corrected. Remaining is the final
+// census, by label, of every key not under the primary: the rotation may go on only when it is empty.
 type RewrapReport struct {
 	Rewrapped             int
 	Unreadable, Remaining map[string]int
@@ -50,8 +57,9 @@ type rewrapOptions struct {
 }
 
 // Rewrap wraps every data key of every organisation, retired ones included, with ring's primary
-// KEK. app is a pulsus_app pool and maint a pulsus_maint pool of the same database. Each
-// organisation commits on its own, with one secret.kek_rewrap audit event per former KEK, so an
+// KEK, whatever KEK its label names, and corrects a wrong label. app is a pulsus_app pool and maint a
+// pulsus_maint pool of the same database. Each organisation commits on its own, with one
+// secret.kek_rewrap audit event per former KEK and one secret.kek_relabel per wrong label, so an
 // interrupted run keeps what it did and another run does the rest; concurrent runs are harmless.
 // A key it cannot open is reported and never changed, and an organisation that fails is reported
 // without stopping the others. On error (the scan, the census or a cancelled ctx) the report holds
@@ -66,7 +74,7 @@ func rewrap(ctx context.Context, app, maint *store.Db, ring *Keyring, actor core
 		return rep, ErrDisabled
 	}
 	var err error
-	rep.Failed, err = eachOrg(ctx, maint, o.page, func(k store.OrgDataKey) bool { return k.KekRef != ring.CurrentID() },
+	rep.Failed, err = eachOrg(ctx, maint, o.page, func(store.OrgDataKey) bool { return true },
 		func(org core.OrgID, ids []uuid.UUID) error {
 			var res orgRewrap
 			if err := orgTx(ctx, app, o.budget, org, func(ctx context.Context, tx *store.OrgTx) error {
@@ -80,6 +88,7 @@ func rewrap(ctx context.Context, app, maint *store.Db, ring *Keyring, actor core
 			}
 			add(rep.Unreadable, res.unreadable)
 			rep.Damaged = append(rep.Damaged, res.damaged...)
+			rep.Relabelled = append(rep.Relabelled, res.relabelled...)
 			if o.afterOrg != nil {
 				o.afterOrg()
 			}
@@ -88,7 +97,14 @@ func rewrap(ctx context.Context, app, maint *store.Db, ring *Keyring, actor core
 	if err != nil {
 		return rep, err
 	}
-	if rep.Remaining, err = maint.KEKCensus(ctx); err != nil {
+	if err := maint.LiveTx(ctx, func(ctx context.Context, l *store.LiveTx) error {
+		if err := l.Same(ctx, app); err != nil {
+			return err
+		}
+		var err error
+		rep.Remaining, err = l.KEKCensus(ctx)
+		return err
+	}); err != nil {
 		return rep, err
 	}
 	delete(rep.Remaining, ring.CurrentID())
@@ -101,10 +117,15 @@ func add(to, from map[string]int) {
 	}
 }
 
+// scanner enumerates data keys: a pulsus_maint pool, or a LiveTx on one.
+type scanner interface {
+	ScanDataKeys(ctx context.Context, after store.OrgDataKey, limit int32) ([]store.OrgDataKey, error)
+}
+
 // eachOrg scans the data keys in organisation order and calls fn once per organisation with the
 // ids of its keys that match pick, whatever the page boundaries. An error of fn is collected and the
 // scan goes on; a failed scan or a cancelled ctx ends it.
-func eachOrg(ctx context.Context, maint *store.Db, page int32, pick func(store.OrgDataKey) bool, fn func(core.OrgID, []uuid.UUID) error) ([]OrgFailure, error) {
+func eachOrg(ctx context.Context, maint scanner, page int32, pick func(store.OrgDataKey) bool, fn func(core.OrgID, []uuid.UUID) error) ([]OrgFailure, error) {
 	if page == 0 {
 		page = rewrapPage
 	}
@@ -158,45 +179,24 @@ func orgTx(ctx context.Context, app *store.Db, budget time.Duration, org core.Or
 type orgRewrap struct {
 	from, unreadable map[string]int
 	damaged          []store.OrgDataKey
+	relabelled       []MislabelledKey
 }
 
 // run re-wraps the keys ids, then appends the audit events: the row locks come before the audit
 // lock, as in every secret write.
 func (r *orgRewrap) run(ctx context.Context, tx *store.OrgTx, ring *Keyring, actor core.Actor, ids []uuid.UUID) error {
 	for _, id := range ids {
-		row, found, err := tx.DataKey(ctx, id, true)
-		if err != nil {
+		if err := r.key(ctx, tx, ring, id); err != nil {
 			return err
 		}
-		if !found || row.KekRef == ring.CurrentID() {
-			continue // re-wrapped by a concurrent run since the scan
-		}
-		wrapped, err := ring.rewrap(row.KekRef, uuid.UUID(tx.OrgID()), id, row.Wrapped)
-		switch {
-		case errors.Is(err, ErrKEKUnavailable):
-			r.unreadable[row.KekRef]++
-			continue
-		case errors.Is(err, ErrBinding):
-			r.damaged = append(r.damaged, store.OrgDataKey{Org: tx.OrgID(), ID: id, KekRef: row.KekRef})
-			continue
-		case err != nil:
-			return err
-		}
-		ok, err := tx.RewrapDataKey(ctx, id, row.KekRef, ring.CurrentID(), wrapped)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return errors.New("secrets: a locked data key changed its KEK")
-		}
-		r.from[row.KekRef]++
 	}
-	froms := make([]string, 0, len(r.from))
-	for from := range r.from {
-		froms = append(froms, from)
+	for _, k := range r.relabelled {
+		if err := auditKey(ctx, tx, actor, "secret.kek_relabel", "data_key", k.ID.String(),
+			map[string]any{"dek_id": k.ID.String(), "label": k.KekRef, "opened_by": k.OpenedBy, "to": ring.CurrentID()}); err != nil {
+			return err
+		}
 	}
-	slices.Sort(froms)
-	for _, from := range froms {
+	for _, from := range slices.Sorted(maps.Keys(r.from)) {
 		if err := auditKey(ctx, tx, actor, "secret.kek_rewrap", "data_key", ring.CurrentID(),
 			map[string]any{"from": from, "to": ring.CurrentID(), "data_keys": r.from[from]}); err != nil {
 			return err
@@ -205,14 +205,59 @@ func (r *orgRewrap) run(ctx context.Context, tx *store.OrgTx, ring *Keyring, act
 	return nil
 }
 
-// rewrap opens a data key wrapped by the KEK from and wraps it with the primary, and proves that the
-// new wrapping opens to the same key before the caller stores it. The errors are unwrap's.
-func (k *Keyring) rewrap(from string, org, dekID uuid.UUID, wrapped []byte) ([]byte, error) {
-	dek, err := k.unwrap(from, org, dekID, wrapped)
-	if err != nil {
-		return nil, err
+// key brings one data key under the primary, in wrapping and label. A key already there is only read,
+// never locked.
+func (r *orgRewrap) key(ctx context.Context, tx *store.OrgTx, ring *Keyring, id uuid.UUID) error {
+	org, primary := uuid.UUID(tx.OrgID()), ring.CurrentID()
+	for _, lock := range []bool{false, true} {
+		row, found, err := tx.DataKey(ctx, id, lock)
+		if err != nil || !found {
+			return err
+		}
+		dek, opened, err := ring.openAny(org, id, row.Wrapped)
+		if err != nil && !errors.Is(err, ErrBinding) {
+			return err
+		}
+		k := store.OrgDataKey{Org: tx.OrgID(), ID: id, KekRef: row.KekRef}
+		switch {
+		case err != nil && ring.has(row.KekRef):
+			r.damaged = append(r.damaged, k)
+			return nil
+		case err != nil:
+			r.unreadable[row.KekRef]++
+			return nil
+		case opened == primary && row.KekRef == primary:
+			clear(dek)
+			return nil
+		case !lock:
+			clear(dek)
+			continue // there is something to do: read it again under the lock
+		}
+		defer clear(dek)
+		wrapped := row.Wrapped
+		if opened != primary {
+			if wrapped, err = ring.rewrap(org, id, dek); err != nil {
+				return err
+			}
+			r.from[opened]++
+		}
+		ok, err := tx.RewrapDataKey(ctx, id, row.KekRef, primary, wrapped)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errors.New("secrets: a locked data key changed its KEK")
+		}
+		if row.KekRef != opened {
+			r.relabelled = append(r.relabelled, MislabelledKey{OrgDataKey: k, OpenedBy: opened})
+		}
 	}
-	defer clear(dek)
+	return nil
+}
+
+// rewrap wraps dek with the primary, and proves that the new wrapping opens to the same key before the
+// caller stores it.
+func (k *Keyring) rewrap(org, dekID uuid.UUID, dek []byte) ([]byte, error) {
 	out, _, err := k.wrapNew(org, dekID, dek)
 	if err != nil {
 		return nil, err
@@ -225,19 +270,19 @@ func (k *Keyring) rewrap(from string, org, dekID uuid.UUID, wrapped []byte) ([]b
 	return out, nil
 }
 
-// Census counts the data keys of every organisation per KEK id, on a pulsus_maint pool.
+// Census counts the data keys of every organisation by label (kek_ref), on a pulsus_maint pool.
 func Census(ctx context.Context, maint *store.Db) (map[string]int, error) {
 	return maint.KEKCensus(ctx)
 }
 
-// RetiredReport is the outcome of CheckRetired. First and Second are the two counts of data keys that
-// need the KEK; Damaged ones are not among them, as the KEK does not open them either. OpenTx counts
-// application transactions that could still commit such a key, and OldestTx is the start of the oldest.
+// RetiredReport is the outcome of CheckRetired. First and Second are the two counts of the data keys
+// that the KEK opens, whatever their labels. Damaged and Mislabelled are labelled with the KEK and do
+// not need it: nothing configured opens the first, another KEK the second. OpenTx counts transactions
+// that could still commit a key made with the KEK; OldestTx and OldestRole are the oldest one's.
 type RetiredReport struct {
-	First, Second, Damaged, OpenTx int
-	OldestTx                       time.Time
-	OldestRole                     string
-	Mislabelled                    int
+	First, Second, Damaged, Mislabelled, OpenTx int
+	OldestTx                                    time.Time
+	OldestRole                                  string
 	// Waited is set once the grace period has passed: OpenTx before it counts the transactions older
 	// than the grace period, after it those that began before the first count.
 	Waited bool
@@ -250,105 +295,119 @@ func (r RetiredReport) Safe() bool {
 	return r.complete && r.First == 0 && r.Second == 0 && r.OpenTx == 0
 }
 
-// CheckRetired counts the data keys that need the KEK kekRef twice, grace apart. Before each count it
-// proves that app and maint reach one live primary database (store.ErrInRecovery,
-// store.ErrOtherDatabase), since a zero from any other says nothing. It stops with OpenTx set when an
-// application transaction is older than grace at the start, or when one that was open at the first
-// count still is at the second: a data key it made is in neither count. That is sound once no replica
-// has kekRef as its primary. ring may be nil or lack the KEK; then damaged keys count as needing it.
-// When the first count is not 0 it returns at once.
+// CheckRetired opens every data key twice, grace apart, and counts those that the KEK kekRef opens.
+// ring must have that KEK (ErrKEKUnavailable), as nothing else can tell which keys need it. Each count
+// runs on connections proven, in the transactions that read, to reach one live primary
+// (store.ErrInRecovery, store.ErrOtherDatabase): a zero from any other says nothing. It stops with
+// OpenTx set when a transaction of any role is older than grace at the start, or when one that was
+// open at the first count still is at the second: a data key it made is in neither count. That is
+// sound once no replica has kekRef as its primary. When the first count is not 0 it returns at once.
 func CheckRetired(ctx context.Context, app, maint *store.Db, ring *Keyring, kekRef string, grace time.Duration) (RetiredReport, error) {
 	return checkRetired(ctx, app, maint, ring, kekRef, grace, sleep)
 }
 
 func checkRetired(ctx context.Context, app, maint *store.Db, ring *Keyring, kekRef string, grace time.Duration, wait func(context.Context, time.Duration) error) (RetiredReport, error) {
 	var rep RetiredReport
-	if err := checkPools(ctx, app, maint); err != nil {
-		return rep, err
+	switch {
+	case ring == nil:
+		return rep, ErrDisabled
+	case !ring.has(kekRef):
+		return rep, ErrKEKUnavailable
 	}
-	_, _, now, err := app.ClockSample(ctx)
-	if err != nil {
-		return rep, err
+	// open records the transactions that began at or before until; count the keys that need the KEK.
+	open := func(ctx context.Context, l *store.LiveTx, until time.Time) error {
+		o, err := l.OpenTransactions(ctx, until)
+		rep.OpenTx, rep.OldestTx, rep.OldestRole = o.N, o.Oldest, o.Role
+		return err
 	}
-	if rep.OpenTx, rep.OldestTx, err = app.OpenTransactions(ctx, now.Add(-grace)); err != nil || rep.OpenTx > 0 {
-		return rep, err
+	count := func(ctx context.Context, l *store.LiveTx, n *int) (err error) {
+		*n, rep.Damaged, rep.Mislabelled, err = countNeeding(ctx, l, app, ring, kekRef)
+		return err
 	}
-	if rep.First, rep.Damaged, err = countNeeding(ctx, app, maint, ring, kekRef); err != nil || rep.First > 0 {
-		return rep, err
-	}
-	// Every transaction that began before this moment must have ended before the second count.
-	if _, _, now, err = app.ClockSample(ctx); err != nil {
+	var first time.Time
+	err := maint.LiveTx(ctx, func(ctx context.Context, l *store.LiveTx) error {
+		if err := l.Same(ctx, app); err != nil {
+			return err
+		}
+		now, err := l.Clock(ctx)
+		if err != nil {
+			return err
+		}
+		if err := open(ctx, l, now.Add(-grace)); err != nil || rep.OpenTx > 0 {
+			return err
+		}
+		if err := count(ctx, l, &rep.First); err != nil {
+			return err
+		}
+		// Every transaction that began before this moment must have ended before the second count.
+		first, err = l.Clock(ctx)
+		return err
+	})
+	if err != nil || rep.OpenTx > 0 || rep.First > 0 {
 		return rep, err
 	}
 	if err := wait(ctx, grace); err != nil {
 		return rep, err
 	}
 	rep.Waited = true
-	if err := checkPools(ctx, app, maint); err != nil {
-		return rep, err
-	}
-	if rep.OpenTx, rep.OldestTx, err = app.OpenTransactions(ctx, now); err != nil || rep.OpenTx > 0 {
-		return rep, err
-	}
-	if rep.Second, rep.Damaged, err = countNeeding(ctx, app, maint, ring, kekRef); err != nil {
+	err = maint.LiveTx(ctx, func(ctx context.Context, l *store.LiveTx) error {
+		if err := l.Same(ctx, app); err != nil {
+			return err
+		}
+		if err := open(ctx, l, first); err != nil || rep.OpenTx > 0 {
+			return err
+		}
+		return count(ctx, l, &rep.Second)
+	})
+	if err != nil || rep.OpenTx > 0 {
 		return rep, err
 	}
 	rep.complete = true
 	return rep, nil
 }
 
-// checkPools refuses a standby and two pools of different databases.
-func checkPools(ctx context.Context, app, maint *store.Db) error {
-	for _, d := range []*store.Db{maint, app} {
-		if err := d.CheckLive(ctx); err != nil {
-			return err
-		}
-	}
-	return maint.CheckSameDatabase(ctx, app)
-}
-
-// countNeeding counts the data keys wrapped by kekRef, apart those that ring proves damaged: it has
-// the KEK, and the KEK does not open them.
-func countNeeding(ctx context.Context, app, maint *store.Db, ring *Keyring, kekRef string) (needing, damaged int, err error) {
-	census, err := maint.KEKCensus(ctx)
-	if err != nil {
-		return 0, 0, err
-	}
-	if census[kekRef] == 0 || ring == nil || !ring.has(kekRef) {
-		return census[kekRef], 0, nil
-	}
-	failed, err := eachOrg(ctx, maint, 0, func(k store.OrgDataKey) bool { return k.KekRef == kekRef },
+// countNeeding opens every data key and counts those that the KEK kekRef opens, whatever their label.
+// Of the keys labelled kekRef it counts apart those that nothing opens (damaged) and those that another
+// KEK opens (mislabelled). Each organisation's keys are read in a transaction proven to reach l's
+// database.
+func countNeeding(ctx context.Context, l *store.LiveTx, app *store.Db, ring *Keyring, kekRef string) (needing, damaged, mislabelled int, err error) {
+	failed, err := eachOrg(ctx, l, 0, func(store.OrgDataKey) bool { return true },
 		func(org core.OrgID, ids []uuid.UUID) error {
 			return orgTx(ctx, app, 0, org, func(ctx context.Context, tx *store.OrgTx) error {
+				if err := l.SameTx(ctx, tx); err != nil {
+					return err
+				}
 				for _, id := range ids {
 					row, found, err := tx.DataKey(ctx, id, false)
 					if err != nil {
 						return err
 					}
-					if found && row.KekRef != kekRef {
-						continue // re-wrapped since the scan
-					}
-					needing++
 					if !found {
-						continue
+						return fmt.Errorf("secrets: data key %s is not visible to the application role", id)
 					}
-					dek, err := ring.unwrap(row.KekRef, uuid.UUID(org), id, row.Wrapped)
+					dek, opened, err := ring.openAny(uuid.UUID(org), id, row.Wrapped)
 					clear(dek)
-					if errors.Is(err, ErrBinding) {
-						needing--
+					switch {
+					case err != nil && !errors.Is(err, ErrBinding):
+						return err
+					case opened == kekRef:
+						needing++
+					case row.KekRef == kekRef && err != nil:
 						damaged++
+					case row.KekRef == kekRef:
+						mislabelled++
 					}
 				}
 				return nil
 			})
 		})
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
 	if len(failed) > 0 {
-		return 0, 0, fmt.Errorf("secrets: organisation %s: %w", failed[0].Org, failed[0].Err)
+		return 0, 0, 0, fmt.Errorf("secrets: organisation %s: %w", failed[0].Org, failed[0].Err)
 	}
-	return needing, damaged, nil
+	return needing, damaged, mislabelled, nil
 }
 
 func sleep(ctx context.Context, d time.Duration) error {

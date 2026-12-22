@@ -182,7 +182,7 @@ func TestSecretsCheckCmd(t *testing.T) {
 				wantResult(t, "census", res, 0, fmt.Sprintf("%s 1\n", b.id), "")
 			}
 			wantResult(t, "A in use", r.secrets(t, "check", cfg, "--retired-kek", a.id, "--grace", "1s"), 1, "",
-				"2 data keys still wrapped by "+a.id+" (check 1/2)")
+				"2 data keys are still wrapped by "+a.id+" (check 1/2)")
 			wantResult(t, "the primary", r.secrets(t, "check", cfg, "--retired-kek", b.id, "--grace", "1s"), 2, "", "is the primary KEK (kek.key_ref)")
 			for _, g := range []string{"0s", "999ms", "61m"} {
 				wantResult(t, "grace "+g, r.secrets(t, "check", cfg, "--retired-kek", a.id, "--grace", g), 2, "", "--grace must be from 1s to 1h")

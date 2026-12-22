@@ -533,11 +533,15 @@ func (d *Db) maintErr(op string, err error) error {
 // ScanDataKeys returns at most limit (1 to 1000) data keys after the key after, ordered by
 // organisation and id; the zero OrgDataKey starts at the beginning. d connects as pulsus_maint.
 func (d *Db) ScanDataKeys(ctx context.Context, after OrgDataKey, limit int32) ([]OrgDataKey, error) {
+	return d.scanDataKeys(ctx, dbgen.New(d.pool), after, limit)
+}
+
+func (d *Db) scanDataKeys(ctx context.Context, q *dbgen.Queries, after OrgDataKey, limit int32) ([]OrgDataKey, error) {
 	p := dbgen.ScanDataKeysParams{Lim: limit}
 	if !after.Org.IsZero() {
 		p.AfterOrg, p.AfterID = pgUUID(after.Org), pgUUID(after.ID)
 	}
-	rows, err := dbgen.New(d.pool).ScanDataKeys(ctx, p)
+	rows, err := q.ScanDataKeys(ctx, p)
 	if err != nil {
 		return nil, d.maintErr("scan data keys", err)
 	}
@@ -548,10 +552,14 @@ func (d *Db) ScanDataKeys(ctx context.Context, after OrgDataKey, limit int32) ([
 	return out, nil
 }
 
-// KEKCensus counts the data keys of every organisation, retired ones included, by the id of the
-// KEK that wraps them. d connects as pulsus_maint.
+// KEKCensus counts the data keys of every organisation, retired ones included, by the KEK id in
+// their label (kek_ref). d connects as pulsus_maint.
 func (d *Db) KEKCensus(ctx context.Context) (map[string]int, error) {
-	rows, err := dbgen.New(d.pool).KEKCensus(ctx)
+	return d.kekCensus(ctx, dbgen.New(d.pool))
+}
+
+func (d *Db) kekCensus(ctx context.Context, q *dbgen.Queries) (map[string]int, error) {
+	rows, err := q.KEKCensus(ctx)
 	if err != nil {
 		return nil, d.maintErr("kek census", err)
 	}
@@ -565,15 +573,17 @@ func (d *Db) KEKCensus(ctx context.Context) (map[string]int, error) {
 // CheckLive returns ErrInRecovery when the pool reaches a standby: it may lag behind the primary, so
 // a count of data keys there proves nothing (#603).
 func (d *Db) CheckLive(ctx context.Context) error {
-	if d.recovery != nil {
-		if d.recovery() {
-			return ErrInRecovery
-		}
-		return nil
-	}
-	standby, err := dbgen.New(d.pool).InRecovery(ctx)
-	if err != nil {
-		return scrub(fmt.Errorf("store: recovery state: %w", err), d.password)
+	return scrub(checkLive(ctx, dbgen.New(d.pool), d.recovery), d.password)
+}
+
+// checkLive is CheckLive on the connection of q; hook replaces the answer (tests only).
+func checkLive(ctx context.Context, q *dbgen.Queries, hook func() bool) error {
+	var standby bool
+	var err error
+	if hook != nil {
+		standby = hook()
+	} else if standby, err = q.InRecovery(ctx); err != nil {
+		return fmt.Errorf("store: recovery state: %w", err)
 	}
 	if standby {
 		return ErrInRecovery
@@ -581,26 +591,53 @@ func (d *Db) CheckLive(ctx context.Context) error {
 	return nil
 }
 
-// CheckSameDatabase returns ErrOtherDatabase unless d and o reach one running database: a
-// transaction on d holds a random advisory lock, which o must see. Stored identity would not do, as a
-// restored copy has it too. The lock is transaction-scoped, so a transaction-mode pooler is fine.
-func (d *Db) CheckSameDatabase(ctx context.Context, o *Db) error {
+// LiveTx is one transaction on the live primary. It holds a random advisory lock that only the same
+// running database shows, so that other connections can be proven to reach it (Same, SameTx). Stored
+// identity would not do, as a restored copy has it too. Everything it reads comes from the connection
+// that was proven, also behind a pooler that spreads statements over servers.
+type LiveTx struct {
+	d      *Db
+	q      *dbgen.Queries
+	hi, lo int64
+}
+
+// LiveTx runs fn in a READ COMMITTED transaction (each statement sees the latest commits), or returns
+// ErrInRecovery when its connection reaches a standby.
+func (d *Db) LiveTx(ctx context.Context, fn func(context.Context, *LiveTx) error) error {
 	var b [8]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return fmt.Errorf("store: lock key: %w", err)
 	}
 	key := binary.BigEndian.Uint64(b[:])
-	held := false
-	err := pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
-		if err := dbgen.New(tx).LockSecretSlot(ctx, int64(key)); err != nil { // #nosec G115 -- any bit pattern is a key
+	err := pgx.BeginTxFunc(ctx, d.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		l := &LiveTx{d: d, q: dbgen.New(tx), hi: int64(key >> 32), lo: int64(key & 0xffffffff)}
+		if err := checkLive(ctx, l.q, d.recovery); err != nil {
 			return err
 		}
-		var err error
-		held, err = dbgen.New(o.pool).AdvisoryXactLockHeld(ctx, dbgen.AdvisoryXactLockHeldParams{Hi: int64(key >> 32), Lo: int64(key & 0xffffffff)})
-		return scrub(err, o.password)
+		if err := l.q.LockSecretSlot(ctx, int64(key)); err != nil { // #nosec G115 -- any bit pattern is a key
+			return fmt.Errorf("store: database identity: %w", err)
+		}
+		return fn(ctx, l)
 	})
+	return scrub(err, d.password)
+}
+
+// Same proves that o reaches this database, live: ErrInRecovery or ErrOtherDatabase otherwise.
+func (l *LiveTx) Same(ctx context.Context, o *Db) error {
+	err := pgx.BeginFunc(ctx, o.pool, func(tx pgx.Tx) error { return l.same(ctx, dbgen.New(tx), o.recovery) })
+	return scrub(err, o.password)
+}
+
+// SameTx is Same for the connection of an open organisation transaction.
+func (l *LiveTx) SameTx(ctx context.Context, t *OrgTx) error { return l.same(ctx, t.q, t.recovery) }
+
+func (l *LiveTx) same(ctx context.Context, q *dbgen.Queries, hook func() bool) error {
+	if err := checkLive(ctx, q, hook); err != nil {
+		return err
+	}
+	held, err := q.AdvisoryXactLockHeld(ctx, dbgen.AdvisoryXactLockHeldParams{Hi: l.hi, Lo: l.lo})
 	if err != nil {
-		return scrub(fmt.Errorf("store: database identity: %w", err), d.password)
+		return fmt.Errorf("store: database identity: %w", err)
 	}
 	if !held {
 		return ErrOtherDatabase
@@ -608,26 +645,45 @@ func (d *Db) CheckSameDatabase(ctx context.Context, o *Db) error {
 	return nil
 }
 
-// OpenTransactions counts the other open transactions of the pool's role in its database that began
-// at or before until (Postgres's clock), with the start of the oldest (zero when there is none).
-func (d *Db) OpenTransactions(ctx context.Context, until time.Time) (int, time.Time, error) {
-	r, err := dbgen.New(d.pool).OpenTransactions(ctx, pgtype.Timestamptz{Time: until, Valid: true})
+// ScanDataKeys is Db.ScanDataKeys on this connection.
+func (l *LiveTx) ScanDataKeys(ctx context.Context, after OrgDataKey, limit int32) ([]OrgDataKey, error) {
+	return l.d.scanDataKeys(ctx, l.q, after, limit)
+}
+
+// KEKCensus is Db.KEKCensus on this connection.
+func (l *LiveTx) KEKCensus(ctx context.Context) (map[string]int, error) {
+	return l.d.kekCensus(ctx, l.q)
+}
+
+// Clock is Postgres's clock.
+func (l *LiveTx) Clock(ctx context.Context) (time.Time, error) {
+	v, err := l.q.ClockSample(ctx)
 	if err != nil {
-		return 0, time.Time{}, scrub(fmt.Errorf("store: open transactions: %w", err), d.password)
+		return time.Time{}, fmt.Errorf("store: clock: %w", err)
 	}
-	return int(r.N), pgTime(r.Oldest), nil
+	return pgTime(v), nil
 }
 
-// LiveTx is a stub.
-type LiveTx struct{ d *Db }
-
-// LiveTx is a stub.
-func (d *Db) LiveTx(ctx context.Context, fn func(context.Context, *LiveTx) error) error {
-	return fn(ctx, &LiveTx{d})
+// OpenTxs are open transactions: how many, and the start and the role of the oldest.
+type OpenTxs struct {
+	N      int
+	Oldest time.Time
+	Role   string
 }
 
-// OpenTransactions is a stub.
-func (l *LiveTx) OpenTransactions(ctx context.Context, until time.Time) (int, error) {
-	n, _, err := l.d.OpenTransactions(ctx, until)
-	return n, err
+// OpenTransactions counts the other sessions' open transactions in the database, of every role, that
+// began at or before until (Postgres's clock). It returns ErrHiddenTransactions when the role lacks
+// pg_read_all_stats, and ErrUntrackedSessions when a session has track_activities off: a transaction
+// could then be open unseen.
+func (l *LiveTx) OpenTransactions(ctx context.Context, until time.Time) (OpenTxs, error) {
+	r, err := l.q.OpenTransactions(ctx, pgtype.Timestamptz{Time: until, Valid: true})
+	switch {
+	case err != nil:
+		return OpenTxs{}, fmt.Errorf("store: open transactions: %w", err)
+	case !r.SeesAll:
+		return OpenTxs{}, ErrHiddenTransactions
+	case r.Untracked > 0:
+		return OpenTxs{}, ErrUntrackedSessions
+	}
+	return OpenTxs{N: int(r.N), Oldest: pgTime(r.Oldest), Role: r.OldestRole}, nil
 }

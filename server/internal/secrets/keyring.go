@@ -107,6 +107,22 @@ func (k *Keyring) unwrap(kekRef string, org, dekID uuid.UUID, wrapped []byte) ([
 	return open(e.key, wrapped[:nonceLen], wrapped[nonceLen:], wrapAAD(org, dekID))
 }
 
+// openAny opens a wrapped DEK with whichever configured KEK does, the primary first, and names that
+// KEK. What opens a wrapping decides, never the row's kek_ref: a partial restore can leave a wrong
+// label, and a key that opens must not be taken for a dead one (#603). ErrBinding: none opens it.
+func (k *Keyring) openAny(org, dekID uuid.UUID, wrapped []byte) ([]byte, string, error) {
+	for _, id := range append([]string{k.current.id}, k.extra...) {
+		dek, err := k.unwrap(id, org, dekID, wrapped)
+		if err == nil {
+			return dek, id, nil
+		}
+		if !errors.Is(err, ErrBinding) {
+			return nil, "", err
+		}
+	}
+	return nil, "", ErrBinding
+}
+
 // String names the keys by id only: a Keyring never prints key bytes.
 func (k *Keyring) String() string {
 	return fmt.Sprintf("secrets.Keyring{primary:%s extra:%v}", k.current.id, k.extra)

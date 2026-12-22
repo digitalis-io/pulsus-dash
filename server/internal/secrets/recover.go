@@ -30,7 +30,7 @@ var serverKeyFields = []string{InstanceKeyField, VAPIDKeyField, GroupKeyField}
 
 // The refusals of Recover; nothing was changed.
 var (
-	// ErrKEKConfigured: the named KEK is configured, so its healthy data keys open.
+	// ErrKEKConfigured: the named KEK is configured, so the data keys it wraps open.
 	ErrKEKConfigured = errors.New("secrets: the KEK is configured")
 	// ErrDataKeyOpens: the named data key opens, so there is nothing to recover.
 	ErrDataKeyOpens = errors.New("secrets: the data key opens")
@@ -39,7 +39,8 @@ var (
 )
 
 // RecoverOptions name the data keys that no longer open: either every one wrapped by LostKEK, a KEK
-// that is not configured, or the one DataKey, damaged under a configured KEK.
+// that is not configured, or the one DataKey, damaged. Either way a data key that any configured KEK
+// opens is refused, whatever its label.
 type RecoverOptions struct {
 	LostKEK string
 	DataKey uuid.UUID
@@ -48,19 +49,13 @@ type RecoverOptions struct {
 	ReplaceServerKeys bool
 }
 
-// DataKeyOpensError is ErrDataKeyOpens with the KEK that opens it.
+// DataKeyOpensError is ErrDataKeyOpens and names the KEK that opens the data key.
 type DataKeyOpensError struct{ KEK string }
 
 func (e *DataKeyOpensError) Error() string { return ErrDataKeyOpens.Error() + " with " + e.KEK }
 
 // Is matches ErrDataKeyOpens.
 func (e *DataKeyOpensError) Is(target error) bool { return target == ErrDataKeyOpens }
-
-// MislabelledKey is a data key whose kek_ref (KekRef) is not the KEK that opens it.
-type MislabelledKey struct {
-	store.OrgDataKey
-	OpenedBy string
-}
 
 // ServerKey is a server-made key that no longer opens.
 type ServerKey struct {
@@ -73,8 +68,10 @@ type RecoverReport struct {
 	Retired    int
 	ServerKeys []ServerKey
 	Replaced   bool
-	Opens      []MislabelledKey
-	Failed     []OrgFailure
+	// Opens are the data keys labelled with the lost KEK that a configured KEK opens: nothing was done
+	// about them, and Rewrap corrects their labels.
+	Opens  []MislabelledKey
+	Failed []OrgFailure
 }
 
 // Recover lets organisations write secrets again whose active data key no longer opens: it retires
@@ -117,6 +114,7 @@ func recoverKeys(ctx context.Context, app, maint *store.Db, ring *Keyring, o Rec
 			return err
 		}
 		rep.Retired += res.retired
+		rep.Opens = append(rep.Opens, res.opens...)
 		for _, k := range res.keys {
 			rep.ServerKeys = append(rep.ServerKeys, ServerKey{Org: org, Field: k.Field})
 		}
@@ -138,6 +136,7 @@ func recoverKeys(ctx context.Context, app, maint *store.Db, ring *Keyring, o Rec
 type orgRecover struct {
 	retired int
 	keys    []store.SecretRow
+	opens   []MislabelledKey
 }
 
 // run takes its locks in the order of every secret write: the owner key and the slot keys of the
@@ -166,17 +165,21 @@ func (r *orgRecover) run(ctx context.Context, tx *store.OrgTx, ring *Keyring, o 
 		if !found {
 			continue
 		}
-		if o.DataKey != uuid.Nil {
-			dek, err := ring.unwrap(row.KekRef, uuid.UUID(org), id, row.Wrapped)
-			clear(dek)
-			switch {
-			case err == nil:
-				return ErrDataKeyOpens
-			case !errors.Is(err, ErrBinding):
-				return err // ErrKEKUnavailable: it may be healthy
-			}
-		} else if row.KekRef != o.LostKEK {
+		if o.DataKey == uuid.Nil && row.KekRef != o.LostKEK {
 			continue // re-wrapped since the scan
+		}
+		dek, opened, err := ring.openAny(uuid.UUID(org), id, row.Wrapped)
+		clear(dek)
+		switch {
+		case err == nil && o.DataKey != uuid.Nil:
+			return &DataKeyOpensError{KEK: opened}
+		case err == nil:
+			r.opens = append(r.opens, MislabelledKey{OrgDataKey: store.OrgDataKey{Org: org, ID: id, KekRef: row.KekRef}, OpenedBy: opened})
+			continue
+		case !errors.Is(err, ErrBinding):
+			return err
+		case o.DataKey != uuid.Nil && !ring.has(row.KekRef):
+			return ErrKEKUnavailable // it may be healthy
 		}
 		dead[id] = true
 		if row.RetiredAt == nil {

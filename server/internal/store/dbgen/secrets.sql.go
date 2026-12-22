@@ -265,22 +265,37 @@ func (q *Queries) LockSecretSlot(ctx context.Context, key int64) error {
 }
 
 const openTransactions = `-- name: OpenTransactions :one
-SELECT count(*)::bigint AS n, min(a.xact_start)::timestamptz AS oldest FROM pg_catalog.pg_stat_activity a
-WHERE a.datname = pg_catalog.current_database() AND a.usename = current_user
-  AND a.pid <> pg_catalog.pg_backend_pid() AND a.xact_start <= $1::timestamptz
+SELECT count(*) FILTER (WHERE a.xact_start <= $1::timestamptz AND a.pid <> pg_catalog.pg_backend_pid())::bigint AS n,
+  (min(a.xact_start) FILTER (WHERE a.xact_start <= $1::timestamptz AND a.pid <> pg_catalog.pg_backend_pid()))::timestamptz AS oldest,
+  coalesce((array_agg(a.usename::text ORDER BY a.xact_start)
+    FILTER (WHERE a.xact_start <= $1::timestamptz AND a.pid <> pg_catalog.pg_backend_pid()))[1], '')::text AS oldest_role,
+  count(*) FILTER (WHERE a.state = 'disabled')::bigint AS untracked,
+  pg_catalog.pg_has_role(current_user, 'pg_read_all_stats', 'USAGE')::boolean AS sees_all
+FROM pg_catalog.pg_stat_activity a
+WHERE a.datname = pg_catalog.current_database() AND (a.backend_type = 'client backend' OR a.backend_type IS NULL)
 `
 
 type OpenTransactionsRow struct {
-	N      int64
-	Oldest pgtype.Timestamptz
+	N          int64
+	Oldest     pgtype.Timestamptz
+	OldestRole string
+	Untracked  int64
+	SeesAll    bool
 }
 
-// The other open transactions of the caller's role in this database that began at or before the time
-// given. A role sees xact_start of its own sessions.
+// The other sessions' open transactions in this database, of every role, that began at or before the
+// time given, and what would hide one: sees_all is false when the caller may not see other roles'
+// transactions, and untracked counts the sessions with track_activities off.
 func (q *Queries) OpenTransactions(ctx context.Context, until pgtype.Timestamptz) (OpenTransactionsRow, error) {
 	row := q.db.QueryRow(ctx, openTransactions, until)
 	var i OpenTransactionsRow
-	err := row.Scan(&i.N, &i.Oldest)
+	err := row.Scan(
+		&i.N,
+		&i.Oldest,
+		&i.OldestRole,
+		&i.Untracked,
+		&i.SeesAll,
+	)
 	return i, err
 }
 

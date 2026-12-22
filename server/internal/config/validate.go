@@ -220,7 +220,7 @@ func (c *Config) Require(cmd Command) error {
 		if c.Postgres.AppURLRef == "" {
 			return &Error{Msg: "postgres.app_url_ref is required for " + string(cmd)}
 		}
-		if c.KEK.Provider == "" && cmd != CommandSecretsRetired {
+		if c.KEK.Provider == "" {
 			return &Error{Key: "kek.key_ref", Msg: "is required for " + string(cmd)}
 		}
 	case CommandSecretsCheck:
