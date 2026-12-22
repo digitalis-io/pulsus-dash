@@ -57,7 +57,7 @@ func (e *henv) told(t *testing.T, rules map[uuid.UUID]string) []string {
 		digest := rows[i][1] == "true"
 		for ; i < len(rows) && rows[i][0] == job; i++ {
 			lh, _ := strconv.Atoi(rows[i][4])
-			name := string(rune('A' + lh - 1))
+			name := "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[lh-1 : lh]
 			if rows[i][3] == "resolved" {
 				name = "-" + name
 			}
