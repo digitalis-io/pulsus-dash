@@ -52,10 +52,11 @@ threshold lines) in [T27](../../designs/technical/T27-time-series-style-axes-and
 | `alerts/rules?q&link&board&team&folder&kind&severity&state` | `alertRules` | `RulesPage` |
 | `alerts/rules/new` | `alertRuleNew` | `RuleEditorPage` (new) |
 | `alerts/rules/:uid` | `alertRule` | `RuleEditorPage` (edit) |
+| `alerts/routing?rule&route` | `routing` | `RoutingPage` ([below](#routing-764)) |
 | `alerts/contact-points?q` | `contactPoints` | `ContactPointsPage` ([below](#contact-points-763)) |
 | `alerts/contact-points/new`, `alerts/contact-points/:uid` | `contactPointNew`, `contactPoint` | `ContactPointEditorPage` |
 
-The sidebar's **Alerts** group holds **Rules** (`bell`) and **Contact points** (`send`); the breadcrumb is `Alerts` on the room and
+The sidebar's **Alerts** group holds **Rules** (`bell`), **Routing** (`git-branch`) and **Contact points** (`send`); the breadcrumb is `Alerts` on the room and
 `Alerts / Rules` on the editor. No query text is ever in these URLs (T09). Explore's **Create
 alert** navigates to `alerts/rules/new` with the time Context only (its filter params dropped) and
 `state: {prefill: {lang, query, rate, filters}}`, where `filters` are Explore's active label filters
@@ -1296,6 +1297,43 @@ looked for by that uid: found, it is the created one; not found, the next save u
 which is cleared before the test is sent, so a reload or Back never sends it again. A test's answer
 says when the form was changed meanwhile (`edited`) or when the point's version moved.
 
+## Routing (#764)
+
+`pages/alerts/routing/` over the pure modules of `alerts/routing/`; the strings are
+`i18n/messages.routing.ts` (`tr`), loaded with the page. The client has no matcher: every "where does
+it go" is the server's ([destinations](../server/alert-routing.md#destinations), `simulate`).
+
+| File | What it holds |
+|---|---|
+| `change.ts` | one `Change` (add, edit, move, delete) with its `base`; `applyChange`, `landed`, `sameTree` |
+| `form.ts` | `RouteForm`, `formOf`, `membersOf`, the settings above a route |
+| `errors.ts`, `text.ts` | refusals on fields; routes, contact points and destinations in words |
+| `useAnswer.ts` | an answer about one version, below |
+| `RoutingPage.tsx` | the policy shown, reading, taking effect, conflicts, focus |
+| `Pending.tsx`, `RouteForm.tsx`, `Impact.tsx` | the change being made, its preview and its save |
+| `RouteRow.tsx`, `LabelRows.tsx`, `TryIt.tsx`, `ConflictDialog.tsx` | the list, label rows, Try it, a conflict |
+
+**One change.** The page holds one change, never a draft of the tree. `applyChange` clones the policy
+and writes only the form's members; inhibition, `ownerOfOrigin`, nested routes and members this
+client does not know pass through. The save sends `newRoutes=asWritten`.
+
+**One version on screen.** An answer has the `version` it is about. The policy and its counts are
+read and shown as a pair. `useAnswer` (the preview, Try it) drops an answer for another version, has
+the page read the policy again and asks once more; a second such answer is "Could not check" with
+**Retry**. The last answer that fitted stays meanwhile, marked "Updating…".
+
+**Conflicts.** On a 409, or when a newer version is read, the change is applied to it. `base` is what
+the change was made on: an edited route's own members, a deleted route with all inside it, the parent
+of a new one, all siblings of a moved one. If it is the same, the change goes on top, unsaved;
+otherwise `ConflictDialog` asks, or says that the route is gone. Route ids come from the matchers, and
+siblings with equal matchers get theirs by order, so `base` holds those twins too.
+
+**A save without an answer.** The policy is read again. `landed` finds the change in it even under a
+later version, so it is not sent twice.
+
+**The rule editor's card** (`RuleDestination.tsx`, in the panel's alert editor too) asks for the
+unsaved title, severity and labels 400 ms after they change.
+
 ## Keyboard and accessibility
 
 Mod+S saves (inert while saving); Mod+Enter and Shift+Enter run the focused query; the condition
@@ -1315,6 +1353,10 @@ summary floats on `--surface-float` with `--elevation-state`; the footer is stic
 `--surface-float` with `--elevation-2`. Tokens only, in both themes.
 
 ## Tests
+
+Routing (#764): `alerts/routing/*.test.ts`, `RoutingPage.test.tsx`, `TryIt.test.tsx`,
+`RuleSideCards.test.tsx`, `HttpApiContacts.test.ts`; `e2e:routing`, `e2e:a11y-rooms`,
+`e2e:keyboard-only-rooms`.
 
 Unit (`npm test`): `src/alerts/{draft,condition,fieldErrors}.test.ts`, `preview.test.tsx`; the
 backtest (#578): `src/alerts/core/{corpus,parity,rule,simulate,figures}.test.ts`, the burn windows

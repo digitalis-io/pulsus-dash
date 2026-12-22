@@ -112,7 +112,7 @@ test.describe('e2e:routing (fake)', () => {
           queries: [{ ref: 'A', lang: 'promql', text: 'burn_requests_rate' }],
           condition: { type: 'threshold', ref: 'A', op: 'above', value: 0 },
           interval: '30s',
-          for: '0s',
+          for: '0',
           severity: 'SEV3',
           noData: 'alert',
           labels: { team },
@@ -242,7 +242,13 @@ test.describe('e2e:routing (fake)', () => {
           ownerOfOrigin: true,
           continue: true,
           repeatInterval: '1d',
-          routes: [byTeam('x', { groupBy: [], routes: [byTeam('y', { groupWait: '1m' })] })],
+          routes: [
+            byTeam('x', {
+              groupBy: [],
+              ownerOfOrigin: false,
+              routes: [byTeam('y', { groupWait: '1m' })],
+            }),
+          ],
         }),
       )(p),
       inhibitRules: [
