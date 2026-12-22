@@ -127,6 +127,21 @@ describe('unit:ui-token-contrast', () => {
       }
     });
 
+    // The tooltip is dark in both themes: its hovered row and key hint are lit by its own sheen.
+    it(`${theme}: a chart tooltip's text on the card and on its hovered row`, () => {
+      const css = readFileSync('src/charts/ChartFrame.module.css', 'utf8');
+      for (const rule of [/\.row\[data-hovered\] \{[^}]*\}/, /\.copyHint > kbd \{[^}]*\}/]) {
+        expect(rule.exec(css)?.[0]).toContain('background: var(--tooltip-sheen)');
+      }
+      for (const base of ['canvas', 'surface-1', 'surface-2', '#000000']) {
+        const card = [base, 'tooltip-glass', 'tooltip-sheen'];
+        for (const fg of ['tooltip-text', 'tooltip-text-muted'])
+          pair(theme, [...card, fg], card, 4.5);
+        const row = [...card, 'tooltip-sheen'];
+        pair(theme, [...row, 'tooltip-text'], row, 4.5);
+      }
+    });
+
     it(`${theme}: the accent-filled menu row, sidebar row and segmented thumb stand out`, () => {
       for (const base of ['canvas', 'surface-1']) {
         pair(theme, ['accent-fill'], [base, 'material-menu'], 3);

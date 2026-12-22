@@ -53,6 +53,13 @@ save; focus moves to **Add panel** after a removal. While a save is in flight bo
 Charts have a keyboard crosshair: focus the chart (**Crosshair: `<panel>`**) and use the arrow keys
 to read values ([Charts](../client/charts.md#accessibility-t01-007)).
 
+**Copy the values you point at.** While a chart's tooltip shows, press **C**. A window opens with
+its values as plain text, already selected: Ctrl+C (⌘C) or **Copy** takes them. Each series has its
+value in full and as the chart shows it, and every series is there, also those the tooltip has no
+room for. **CSV** gives the same with the time in UTC. The values are those of the moment you
+pressed the key. It works on every chart with a tooltip, in Explore too, and from the keyboard
+crosshair.
+
 ### Inspect and select
 
 **Click** a point on a line, a bar segment, a heatmap cell or a log line, or **Inspect `<panel>`**

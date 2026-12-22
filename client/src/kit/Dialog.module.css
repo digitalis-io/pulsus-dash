@@ -85,7 +85,8 @@
     transform: translate(var(--zoom-x, 0), var(--zoom-y, 0)) scale(var(--zoom-scale, 0.04));
   }
 
-  40% {
+  /* Solid early: by 40 % of the time the easing has it near full size, so the growth went unseen. */
+  12% {
     opacity: 1;
   }
 
