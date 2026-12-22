@@ -11,13 +11,14 @@ import { decodeGazetteer } from '../decode';
 import type { GeomapOptions } from '../frame';
 import type { Gazetteer } from '../types';
 import gazTJson from './gaz-t.json';
+import { packGazetteer } from './packGazetteer';
 
 /** The instant fixtures' one sample time. */
 export const T0 = 1_764_000_000_000;
 
 /** Gazetteer T (T24 §10.3), decoded. */
 export function gazT(): Gazetteer {
-  const g = decodeGazetteer(structuredClone(gazTJson));
+  const g = decodeGazetteer(packGazetteer(gazTJson));
   if (g === null) throw new Error('gaz-t.json does not decode');
   return g;
 }
