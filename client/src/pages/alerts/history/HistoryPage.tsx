@@ -1,0 +1,456 @@
+/**
+ * Alerts › History (#792 §4.1; ALR-105): what alerted in the range, newest first. It never says what
+ * the stored data doesn't prove: Resolved only for a recovery, No alerts only when nothing is
+ * unknown, and a failed read is never an empty list. The list reads by itself; while it is
+ * scrolled or in use, new alerts wait behind "3 new alerts · Show".
+ */
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type JSX,
+  type KeyboardEvent,
+} from 'react';
+import { useLocation } from 'react-router';
+import { isApiError, type AlertEventPage, type EventState } from '../../../api/types';
+import { keyOf, type EventList, type Row } from '../../../alerts/history/eventList';
+import { th } from '../../../alerts/history/t';
+import {
+  useEventList,
+  type Asked,
+  type Place,
+  type View,
+} from '../../../alerts/history/useEventList';
+import { formatDate, formatMoment } from '../../../i18n/format';
+import { Button } from '../../../kit/Button';
+import { cx } from '../../../kit/cx';
+import { usePageTitle } from '../../../shell/PageTitle';
+import { useShellRoute } from '../../../shell/useShellRoute';
+import { resolveTimeString } from '../../../state/timeExpr';
+import {
+  NO_HISTORY_FILTER,
+  useHistoryParams,
+  type HistoryParams,
+} from '../../../state/useHistoryParams';
+import { useTimeContext } from '../../../state/useTimeContext';
+import { StateEncoding } from '../../../theme/stateEncoding';
+import pages from '../../pages.module.css';
+import { EventRow } from './EventRow';
+import { Filters } from './Filters';
+import styles from './History.module.css';
+
+/** What is open over the page: new events wait while it is. */
+const OPEN = '[role="dialog"], [role="listbox"], [role="menu"]';
+/** Nearer to the top than this, the list is at its top. */
+const TOP_PX = 8;
+
+const rowsIn = (grid: HTMLElement | null): HTMLElement[] => [
+  ...(grid?.querySelectorAll<HTMLElement>('[data-event]') ?? []),
+];
+
+function filterOf(p: HistoryParams): Asked['filter'] {
+  return {
+    ...(p.state === 'all' ? {} : { state: [p.state] satisfies EventState[] }),
+    ...(p.severity === 'all' ? {} : { severity: [p.severity] }),
+    ...(p.rule === '' ? {} : { rule: [p.rule] }),
+    ...(p.labels.length === 0 ? {} : { labels: p.labels }),
+    ...(p.q === '' ? {} : { q: p.q }),
+  };
+}
+
+/** The labels of each rule's events by name, those whose values differ first. */
+function namesByRule(l: EventList): ReadonlyMap<string, readonly string[]> {
+  const values = new Map<string, Map<string, Set<string>>>();
+  for (const { event: e } of l.rows) {
+    const names = values.get(e.rule.uid) ?? new Map<string, Set<string>>();
+    values.set(e.rule.uid, names);
+    for (const [n, v] of Object.entries(e.labels)) {
+      names.set(n, (names.get(n) ?? new Set()).add(v));
+    }
+  }
+  return new Map(
+    [...values].map(([uid, names]) => [
+      uid,
+      [...names]
+        .sort(([a, x], [b, y]) => Number(y.size > 1) - Number(x.size > 1) || (a < b ? -1 : 1))
+        .map(([n]) => n),
+    ]),
+  );
+}
+
+type Moment = (ms: number) => string;
+
+function rangeText(from: number, to: number, now: number, tz: string): string {
+  const [a, b] = [formatMoment(from, now, tz), formatMoment(to, now, tz)];
+  // The day once, when both are on it.
+  const day = formatDate(from, tz) === formatDate(to, tz);
+  return `${a}–${day ? b.slice(-5) : b}`;
+}
+
+type Line =
+  | { readonly kind: 'row'; readonly row: Row }
+  | { readonly kind: 'gap'; readonly gap: Gap }
+  | { readonly kind: 'began' };
+type Gap = NonNullable<AlertEventPage['gaps']>[number];
+
+/**
+ * The rows with the hours without alerting among them, and where the range begins. A gap stands above
+ * the first event that began before its end; below the last event only as far as the list was read,
+ * as what is not loaded may lie above it.
+ */
+function linesOf(l: EventList, from: number): Line[] {
+  const out: Line[] = [];
+  const gaps = [...(l.head?.gaps ?? [])];
+  const gapsAbove = (ms: number): void => {
+    while (gaps[0] !== undefined && gaps[0].to > ms) {
+      out.push({ kind: 'gap', gap: gaps[0] });
+      gaps.shift();
+    }
+  };
+  let began = false;
+  for (const row of l.rows) {
+    const { startsBefore, start } = row.event;
+    if (!startsBefore) gapsAbove(start);
+    if (!began && (startsBefore || start < from)) {
+      began = true;
+      out.push({ kind: 'began' });
+    }
+    out.push({ kind: 'row', row });
+  }
+  gapsAbove(l.cursor === undefined ? -Infinity : (l.searchedTo ?? Infinity));
+  return out;
+}
+
+function List(p: {
+  readonly view: View;
+  readonly busy: boolean;
+  readonly now: number;
+  readonly to: number;
+  readonly timeZone: string;
+  readonly current: string | null;
+  readonly onCurrent: (key: string) => void;
+}): JSX.Element {
+  const { list, asked } = p.view;
+  const { search } = useTimeContext();
+  const { tenant } = useShellRoute();
+  const grid = useRef<HTMLDivElement>(null);
+  const names = namesByRule(list);
+  const keys = list.rows.map((r) => keyOf(r.event));
+  const stop = p.current !== null && keys.includes(p.current) ? p.current : keys[0];
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const rows = rowsIn(grid.current);
+    const at = rows.findIndex((r) => r === document.activeElement);
+    if (at < 0) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      rows[at]?.querySelector('a')?.click();
+      return;
+    }
+    const next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: rows.length - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    rows[Math.min(Math.max(next, 0), rows.length - 1)]?.focus();
+  };
+
+  return (
+    <div
+      ref={grid}
+      role="grid"
+      tabIndex={-1}
+      aria-label={th('history.list')}
+      aria-busy={p.busy}
+      className={cx(styles['list'])}
+      onKeyDown={onKeyDown}
+    >
+      <div role="row" className={cx(styles['head'])}>
+        {(['started', 'state', 'lasted', 'rule', 'when', 'ack'] as const).map((c) => (
+          <span key={c} role="columnheader">
+            {th(`history.col.${c}`)}
+          </span>
+        ))}
+      </div>
+      {linesOf(list, asked.from).map((l) => {
+        if (l.kind === 'row') {
+          const key = keyOf(l.row.event);
+          return (
+            <EventRow
+              key={key}
+              row={l.row}
+              tenant={tenant}
+              search={search}
+              from={asked.from}
+              to={p.to}
+              now={p.now}
+              ranUntil={Math.min(p.now, list.head?.staleSince ?? Infinity)}
+              timeZone={p.timeZone}
+              names={names.get(l.row.event.rule.uid) ?? []}
+              current={key === stop}
+              onFocus={p.onCurrent}
+            />
+          );
+        }
+        const gap = l.kind === 'gap' ? l.gap : null;
+        return (
+          <div
+            key={gap === null ? 'began' : `gap ${String(gap.from)}`}
+            role="row"
+            className={cx(
+              styles['line'],
+              gap !== null && styles['gap'],
+              gap !== null && StateEncoding.unknown.className,
+            )}
+          >
+            <span role="gridcell" aria-colspan={6}>
+              {gap === null ? (
+                th(list.head?.historyFrom === undefined ? 'history.began' : 'history.beganKept')
+              ) : (
+                <>
+                  <span aria-hidden="true">⊘ </span>
+                  {th('history.gap', { range: rangeText(gap.from, gap.to, p.now, p.timeZone) })}
+                </>
+              )}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Why a list without a row doesn't prove that there was no alert; empty when it does. */
+function unknowns(l: EventList, now: number, tz: string, moment: Moment): string[] {
+  const h = l.head;
+  if (h === null) return [];
+  const out: string[] = [];
+  if (h.staleSince !== undefined) {
+    out.push(th('history.unproven.stale', { time: moment(h.staleSince) }));
+  }
+  if (h.noRules === true) out.push(th('history.unproven.noRules'));
+  for (const g of h.gaps ?? []) {
+    out.push(th('history.unproven.gap', { range: rangeText(g.from, g.to, now, tz) }));
+  }
+  if (h.gapsKnownFrom !== undefined) {
+    out.push(th('history.unproven.gaps', { time: moment(h.gapsKnownFrom) }));
+  }
+  if (h.historyFrom !== undefined) {
+    out.push(th('history.unproven.kept', { time: moment(h.historyFrom) }));
+  }
+  if (l.beforeCapped) out.push(th('history.capped'));
+  return out;
+}
+
+const tooLong = (e: unknown): boolean =>
+  isApiError(e, 'invalid') && e.fields.some((f) => f.messageKey === 'history.window.tooLong');
+
+export function HistoryPage(): JSX.Element {
+  usePageTitle(th('history.title'));
+  const { search, timeZone, manualEpoch } = useTimeContext();
+  const { params, set } = useHistoryParams();
+  const location = useLocation();
+  const page = useRef<HTMLDivElement>(null);
+  const filter = filterOf(params);
+  const key = JSON.stringify([search.from, search.to, timeZone, filter]);
+  const grid = (): HTMLElement | null =>
+    page.current?.querySelector<HTMLElement>('[role="grid"]') ?? null;
+  const focused = (): boolean =>
+    document.activeElement !== grid() && grid()?.contains(document.activeElement) === true;
+  /** The row in use, of the rows that `of` brought back. */
+  const [used, setUsed] = useState<{ readonly of: Place | null; readonly row: string } | null>(
+    null,
+  );
+  const s = useEventList({
+    entry: location.key,
+    refreshed: manualEpoch,
+    key,
+    ask: (now) => ({
+      key,
+      from: resolveTimeString(search.from, now, timeZone),
+      ...(search.to === 'now' ? {} : { to: resolveTimeString(search.to, now, timeZone) }),
+      filter,
+    }),
+    inUse: () => window.scrollY > TOP_PX || focused() || document.querySelector(OPEN) !== null,
+    leave: () => ({ scroll: window.scrollY, row: current, focused: focused() }),
+  });
+
+  // Back: the rows are here again, and the user where they were in them.
+  const { back } = s;
+  const current = used !== null && used.of === back ? used.row : (back?.row ?? null);
+  useLayoutEffect(() => {
+    if (back === null) return;
+    const row = rowsIn(page.current).find((r) => r.dataset['event'] === back.row);
+    if (back.focused) row?.focus({ preventScroll: true });
+    window.scrollTo(0, back.scroll);
+  }, [back]);
+
+  // The rows of the filters before stay, dimmed, until these have an answer.
+  const waiting = s.view.at === null && s.view.failed === null;
+  const view = waiting && s.before !== null ? s.before : s.view;
+  const { list } = view;
+  const now = view.at ?? 0;
+  const moment = useCallback<Moment>((ms) => formatMoment(ms, now, timeZone), [now, timeZone]);
+  const to = view.asked.to ?? now;
+  const head = list.head;
+  /** When the state of the alerts was last known, if that isn't now. */
+  const checked = head?.staleSince ?? (view.failed === null ? null : view.at);
+  const anyFilter = Object.keys(filter).length > 0;
+
+  const onShow = (): void => {
+    s.show();
+    window.scrollTo(0, 0);
+  };
+  const n = list.fresh === null ? list.held.length : list.fresh.page.items.length;
+  const news =
+    n === 0
+      ? null
+      : list.fresh !== null
+        ? th('history.new.many', { n })
+        : n === 1
+          ? th('history.new.one')
+          : th('history.new', { n });
+
+  const searched = list.searchedTo === undefined ? null : moment(list.searchedTo);
+  const reasons = unknowns(list, now, timeZone, moment);
+  let body: JSX.Element;
+  if (view.at === null && view.failed !== null) {
+    body = (
+      <div className={cx(styles['empty'])} role="alert">
+        <p className={cx(styles['emptyTitle'])}>
+          {th(tooLong(view.failed) ? 'history.failed.tooLong' : 'history.failed')}
+        </p>
+        <Button onPress={s.retry}>{th('history.retry')}</Button>
+      </div>
+    );
+  } else if (view.at === null) {
+    body = (
+      <p className={cx(pages['muted'])} aria-busy="true">
+        {th('history.loading')}
+      </p>
+    );
+  } else if (list.rows.length > 0) {
+    body = (
+      <List
+        view={view}
+        busy={waiting}
+        now={now}
+        to={to}
+        timeZone={timeZone}
+        current={current}
+        onCurrent={(row) => {
+          setUsed({ of: back, row });
+        }}
+      />
+    );
+  } else if (list.cursor !== undefined) {
+    body = view.searching ? (
+      <></>
+    ) : (
+      <div className={cx(styles['empty'])}>
+        <p className={cx(styles['emptyTitle'])}>
+          {th('history.noMatch', { time: searched ?? moment(view.asked.from) })}
+        </p>
+        <p className={cx(styles['hint'])}>{th('history.noMatch.hint')}</p>
+        <Button onPress={s.search}>{th('history.keep')}</Button>
+      </div>
+    );
+  } else {
+    const range = { from: moment(view.asked.from), to: moment(to) };
+    body = (
+      <div className={cx(styles['empty'])}>
+        <p className={cx(styles['emptyTitle'])}>
+          {reasons.length > 0
+            ? th('history.unproven')
+            : th(anyFilter ? 'history.none.filtered' : 'history.none', range)}
+        </p>
+        {reasons.length > 0 && (
+          <ul className={cx(styles['reasons'])}>
+            {reasons.map((r) => (
+              <li key={r}>{r}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div ref={page} className={cx(pages['page'], styles['page'])}>
+      <Filters params={params} set={set} events={list.rows.map((r) => r.event)} />
+      {head?.staleSince !== undefined && (
+        <p
+          role="status"
+          className={cx(styles['notice'], styles['stale'], StateEncoding.unknown.className)}
+        >
+          <span aria-hidden="true">⊘</span>
+          {th('history.stale', { time: moment(head.staleSince) })}
+        </p>
+      )}
+      {view.at !== null && view.failed !== null && (
+        <div role="status" className={cx(styles['notice'])}>
+          {th('history.old', { time: moment(view.at) })}
+          <Button variant="ghost" onPress={s.retry}>
+            {th('history.retry')}
+          </Button>
+        </div>
+      )}
+      {(head?.firingNow ?? 0) > 0 && (
+        <div className={cx(styles['firing'], StateEncoding.failing.className)}>
+          <span className={cx(styles['firingText'])}>
+            <span aria-hidden="true">●</span>
+            {checked === null
+              ? th('history.firing', { n: head?.firingNow ?? 0 })
+              : th('history.firing.stale', { n: head?.firingNow ?? 0, time: moment(checked) })}
+          </span>
+          {!(params.state === 'firing' && search.to === 'now') && (
+            <Button
+              variant="ghost"
+              onPress={() => {
+                set({ ...NO_HISTORY_FILTER, state: 'firing' }, { replace: false, live: true });
+              }}
+            >
+              {th('history.firing.show')}
+            </Button>
+          )}
+        </div>
+      )}
+      <div role="status" className={cx(styles['newsSlot'])}>
+        {news !== null && (
+          <div className={cx(styles['news'])}>
+            {news}
+            <Button variant="primary" onPress={onShow}>
+              {th('history.new.show')}
+            </Button>
+          </div>
+        )}
+      </div>
+      <div className={cx(waiting && s.before !== null && styles['waiting'])}>{body}</div>
+      {view.at !== null && (
+        <div className={cx(styles['foot'])} aria-live="polite">
+          {view.searching ? (
+            <>
+              <span>{th('history.searching', { time: searched ?? moment(to) })}</span>
+              <Button onPress={s.stop}>{th('history.stop')}</Button>
+            </>
+          ) : view.searchFailed !== null ? (
+            <>
+              <span>{th('history.failed')}</span>
+              <Button onPress={s.search}>{th('history.retry')}</Button>
+            </>
+          ) : (
+            list.rows.length > 0 && (
+              <>
+                {list.cursor !== undefined && (
+                  <Button onPress={s.search}>{th('history.more')}</Button>
+                )}
+                {searched !== null && <span>{th('history.searched', { time: searched })}</span>}
+                {list.beforeCapped && <span>{th('history.capped')}</span>}
+              </>
+            )
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

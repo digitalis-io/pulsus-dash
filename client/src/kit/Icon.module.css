@@ -233,6 +233,10 @@
   mask-image: url('../icons/list-tree.svg');
 }
 
+.history {
+  mask-image: url('../icons/history.svg');
+}
+
 .send {
   mask-image: url('../icons/send.svg');
 }

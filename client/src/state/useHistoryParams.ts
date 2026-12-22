@@ -11,6 +11,8 @@ import { useTimeContext } from './useTimeContext';
 
 export const EVENT_STATES = ['firing', 'resolved', 'interrupted', 'nodata', 'error'] as const;
 export const EVENT_SEVERITIES = ['SEV1', 'SEV2', 'SEV3', 'SEV4'] as const;
+const KEYS: readonly string[] = ['label', 'q', 'rule', 'severity', 'state'];
+const MAX_LABELS = 20;
 
 export interface HistoryParams {
   readonly state: 'all' | EventState;
@@ -29,15 +31,32 @@ export const NO_HISTORY_FILTER: HistoryParams = {
   q: '',
 };
 
-export function readHistoryParams(_rest: readonly SearchParamPair[]): HistoryParams {
-  return { ...NO_HISTORY_FILTER, q: 'not read' };
+export function readHistoryParams(rest: readonly SearchParamPair[]): HistoryParams {
+  const get = (k: string): string => rest.find(([key]) => key === k)?.[1] ?? '';
+  return {
+    state: EVENT_STATES.find((x) => x === get('state')) ?? 'all',
+    severity: EVENT_SEVERITIES.find((x) => x === get('severity')) ?? 'all',
+    rule: /^[a-z0-9-]{1,40}$/.test(get('rule')) ? get('rule') : '',
+    labels: [
+      ...new Set(
+        rest.filter(([k, v]) => k === 'label' && /^[^=!][^=]*=/.test(v)).map(([, v]) => v),
+      ),
+    ].slice(0, MAX_LABELS),
+    q: Array.from(get('q').trim()).slice(0, 100).join(''),
+  };
 }
 
 export function writeHistoryParams(
   rest: readonly SearchParamPair[],
-  _p: HistoryParams,
+  p: HistoryParams,
 ): SearchParamPair[] {
-  return [...rest];
+  const out: SearchParamPair[] = rest.filter(([k]) => !KEYS.includes(k));
+  for (const l of p.labels) out.push(['label', l]);
+  if (p.q !== '') out.push(['q', p.q]);
+  if (p.rule !== '') out.push(['rule', p.rule]);
+  if (p.severity !== 'all') out.push(['severity', p.severity]);
+  if (p.state !== 'all') out.push(['state', p.state]);
+  return out.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 }
 
 export function useHistoryParams(): {

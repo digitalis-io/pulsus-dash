@@ -105,6 +105,16 @@ describe('the first page', () => {
   });
 });
 
+it('a list that was empty takes a full page with its cursor', () => {
+  const none = first([]);
+  const next = takeFirst(
+    none,
+    { id: 'q', seq: 2, page: page(down(60, 11), { nextCursor: 'c' }) },
+    false,
+  );
+  expect([next.rows.length, next.cursor, next.held.length]).toEqual([50, 'c', 0]);
+});
+
 describe('an event missing from an answer (review 2 finding 2)', () => {
   const fifty = down(60, 11);
   const l = first(fifty, { nextCursor: 'c' });

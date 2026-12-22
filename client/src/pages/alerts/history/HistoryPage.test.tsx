@@ -43,13 +43,14 @@ const grid = () => screen.findByRole('grid', { name: 'Alert history' });
 const rows = async (): Promise<HTMLElement[]> => [
   ...(await grid()).querySelectorAll<HTMLElement>('[data-event]'),
 ];
+const podOf = (r: HTMLElement): string =>
+  /^pod=(.*)$/m.exec(r.querySelector('[data-labels]')?.getAttribute('title') ?? '')?.[1] ?? '';
 const row = async (n: number): Promise<HTMLElement> => {
-  const r = (await rows()).find((x) => x.textContent.includes(`pod-${String(n)}`));
+  const r = (await rows()).find((x) => podOf(x) === `pod-${String(n)}`);
   if (r === undefined) throw new Error(`no row of pod-${String(n)}`);
   return r;
 };
-const order = async (): Promise<string[]> =>
-  (await rows()).map((r) => /pod-\d+/.exec(r.textContent)?.[0] ?? '');
+const order = async (): Promise<string[]> => (await rows()).map(podOf);
 const main = (): HTMLElement => screen.getByRole('main');
 
 describe('the page', () => {
@@ -126,7 +127,7 @@ describe('the page', () => {
     expect(b?.textContent).toMatch(/09:43.*2 h 5 min/);
     expect(within(b as HTMLElement).getByText('Not acknowledged')).toBeTruthy();
     // An unknown start is a bound, never a time.
-    expect(c?.textContent).toMatch(/Before 10 Oct.*over/);
+    expect(c?.textContent).toMatch(/Before 10 Oct 2026.*over/);
   });
 
   it('leads to the rule at the range of the event, and nowhere for a deleted one', async () => {
@@ -308,16 +309,23 @@ describe('filters', () => {
   });
 
   it('a rule is picked by its title', async () => {
-    const s = await open([ev(1, 5)]);
-    await grid();
-    const [first] = (await s.api.listAlertRules({})).items;
-    await s.user.click(screen.getByRole('button', { name: 'Rule' }));
-    await s.user.type(await screen.findByRole('combobox', { name: 'Rule' }), first?.title ?? '');
-    await s.user.click(await screen.findByRole('option', { name: first?.title ?? '' }));
-    await waitFor(() => {
-      expect(locationOf(s.router)).toContain(`rule=${String(first?.uid)}`);
+    const s = await open([ev(1, 5)], {}, RANGE, (_e, api) => {
+      vi.spyOn(api, 'listAlertRules').mockResolvedValue({
+        items: [
+          { uid: 'disk', title: 'Disk full' },
+          { uid: 'checkout-p99', title: 'Checkout p99 latency' },
+        ],
+      } as unknown as Awaited<ReturnType<typeof api.listAlertRules>>);
     });
-    expect(await screen.findByText(`Rule: ${String(first?.title)}`)).toBeTruthy();
+    await grid();
+    await s.user.click(screen.getByRole('button', { name: 'Rule' }));
+    await s.user.type(await screen.findByRole('combobox', { name: 'Rule' }), 'check');
+    await s.user.click(await screen.findByRole('option', { name: 'Checkout p99 latency' }));
+    await waitFor(() => {
+      expect(locationOf(s.router)).toContain('rule=checkout-p99');
+    });
+    expect(await screen.findByText('Rule: Checkout p99 latency')).toBeTruthy();
+    expect(s.stub.asked.at(-1)).toMatchObject({ rule: ['checkout-p99'] });
   });
 
   it('search is focused by /, and goes to the address a moment after typing', async () => {
@@ -419,6 +427,8 @@ describe('live', () => {
     expect(await screen.findByText('No longer matches these filters')).toBeTruthy();
     expect(await order()).toEqual(['pod-1', 'pod-2']);
     expect((await row(1)).textContent).toContain('No longer matches');
+    // How long it went on isn't known.
+    expect((await row(1)).textContent).not.toContain('5 min');
     expect((await row(2)).textContent).toContain('13:02');
   });
 
@@ -429,6 +439,7 @@ describe('live', () => {
     comeBack();
     expect(await screen.findByText('Not updated since 13:03')).toBeTruthy();
     expect(await order()).toEqual(['pod-1']);
+    expect(main().textContent).toContain('1 firing when last checked, 13:03');
     s.stub.failure = null;
     await s.user.click(within(main()).getByRole('button', { name: 'Retry' }));
     await waitFor(() => {
@@ -465,6 +476,8 @@ describe('live', () => {
     await grid();
     expect(main().textContent).toContain('Alerting has not run since 12:49');
     expect(main().textContent).toContain('1 firing when last checked, 12:49');
+    // It began 30 min ago, and is known to have run for 16.
+    expect((await row(1)).textContent).toContain('16 min');
   });
 });
 
