@@ -499,6 +499,18 @@ func TestOpenAPIIntegrationOneOf(t *testing.T) {
 	if !ok(tr, `{"outcome":"failed","integration":"m","kind":"email","job":"01890000-0000-7000-8000-000000000001","status":550,"class":"smtp_reply"}`) {
 		t.Error("ContactPointTestResult does not take class smtp_reply")
 	}
+	if ok(tr, `{"outcome":"failed","integration":"m","kind":"webhook","job":"01890000-0000-7000-8000-000000000001","class":"internal","host":"hook.example.test"}`) {
+		t.Error("ContactPointTestResult takes a host: a stored URL is write-only (ALR-062)")
+	}
+	// The egress refusals (#767): one reason for every blocked address, never which address rule.
+	for reason, want := range map[string]bool{"egress_mode": true, "egress_scheme": true, "egress_host": true, "egress_address": true,
+		"denied_cidr": false, "cluster_cidr": false} {
+		body := `{"outcome":"failed","integration":"m","kind":"webhook","job":"01890000-0000-7000-8000-000000000001","class":"internal","reason":"` +
+			reason + `"}`
+		if ok(tr, body) != want {
+			t.Errorf("ContactPointTestResult takes reason %s: %v, want %v", reason, !want, want)
+		}
+	}
 }
 
 // TestHistoryPermissionDeclared (T06-023 declaration, #576 §3.2, #630 §3.3): the five state and

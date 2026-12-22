@@ -101,6 +101,6 @@ WHERE org_id = sqlc.arg(org_id) AND contact_point_id = sqlc.arg(contact_point_id
 
 -- DeliveryTestAttempt is the job's last send (attempt ≥ 1); decision rows (attempt 0) are not sends.
 -- name: DeliveryTestAttempt :one
-SELECT status, response_code, response_content_type, response_length, latency_ms, error_class
+SELECT status, response_code, response_content_type, response_length, latency_ms, error_class, coalesce(reason, '')::text AS reason
 FROM notification_deliveries WHERE org_id = $1 AND job_id = $2 AND attempt >= 1
 ORDER BY attempt DESC LIMIT 1;

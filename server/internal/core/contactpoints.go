@@ -93,6 +93,16 @@ func ValidRefusal(s string) bool {
 	return false
 }
 
+// Shown is the reason an API answer gives (#767): both address rules read denied_cidr, so a tenant
+// cannot tell the cluster's ranges from any other blocked address. The rows and the operator's logs
+// keep the exact rule.
+func (r DeliveryRefusal) Shown() DeliveryRefusal {
+	if r == RefusalClusterCIDR {
+		return RefusalDeniedCIDR
+	}
+	return r
+}
+
 // ContactPointHealth is a contact point's delivery health over DeliveryHealthWindow (T16-016):
 // its rows from the shared outcome query (DeliveryHealth reads Outcomes.Sends, as the alerting
 // status does, so both surfaces agree) and, when the newest finished notification row was

@@ -352,7 +352,9 @@ The URL, its host and the address it resolved to are never logged or stored.
 `DeliveryOutcomes` query (which `core.DeliveryHealth` reads, as the alerting status does) and,
 when its newest finished notification row since `since` (test sends left out) carries a refusal
 reason, that reason and the row's time. A later delivered (or otherwise failed) row
-clears it. The [contact-point API](contact-points.md#health) serves it over the last hour.
+clears it. The [contact-point API](contact-points.md#health) serves it over the last hour. In API
+answers (health and the attempts history) `cluster_cidr` reads `denied_cidr` (#767): only the rows,
+the logs and the metric tell a tenant's blocked address from a cluster one.
 
 **Status codes.** A receiver code outside 100–599 is not kept: the webhook fails the send
 (class `internal`, not retried) and the row has no

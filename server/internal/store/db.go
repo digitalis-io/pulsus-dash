@@ -6,8 +6,11 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -47,6 +50,9 @@ type Db struct {
 	// bindDefaults binds transactions with the default classes' settings instead of
 	// pulsus_bind_org: set only by tests on an older schema (BindDefaultsForTest, itest builds).
 	bindDefaults bool
+
+	// recovery replaces pg_is_in_recovery() (SetInRecoveryForTest, itest builds); nil in production.
+	recovery func() bool
 }
 
 // InstallState is the record of the first-run seed (table install_state, non-tenant).
@@ -511,6 +517,198 @@ func (d *Db) ReachablePeers(ctx context.Context, self uuid.UUID, live, fresh tim
 	out := make([]uuid.UUID, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, uuid.UUID(r.Bytes))
+	}
+	return out, nil
+}
+
+// The maintenance role's reads for the KEK rotation (#603, T11 §4.1): the only statements that
+// enumerate data keys across organisations. They return ids and KEK ids, never a wrapped key.
+
+func (d *Db) maintErr(op string, err error) error {
+	if SQLState(err) == sqlstateInsufficientPrivilege {
+		return ErrNotMaint
+	}
+	return scrub(fmt.Errorf("store: %s: %w", op, err), d.password)
+}
+
+// ScanDataKeys returns at most limit (1 to 1000) data keys after the key after, ordered by
+// organisation and id; the zero OrgDataKey starts at the beginning. d connects as pulsus_maint.
+func (d *Db) ScanDataKeys(ctx context.Context, after OrgDataKey, limit int32) ([]OrgDataKey, error) {
+	return d.scanDataKeys(ctx, dbgen.New(d.pool), after, limit)
+}
+
+func (d *Db) scanDataKeys(ctx context.Context, q *dbgen.Queries, after OrgDataKey, limit int32) ([]OrgDataKey, error) {
+	p := dbgen.ScanDataKeysParams{Lim: limit}
+	if !after.Org.IsZero() {
+		p.AfterOrg, p.AfterID = pgUUID(after.Org), pgUUID(after.ID)
+	}
+	rows, err := q.ScanDataKeys(ctx, p)
+	if err != nil {
+		return nil, d.maintErr("scan data keys", err)
+	}
+	out := make([]OrgDataKey, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, OrgDataKey{Org: core.OrgID(r.OrgID.Bytes), ID: uuid.UUID(r.ID.Bytes), KekRef: r.KekRef})
+	}
+	return out, nil
+}
+
+// KEKCensus counts the data keys of every organisation, retired ones included, by the KEK id in
+// their label (kek_ref). d connects as pulsus_maint.
+func (d *Db) KEKCensus(ctx context.Context) (map[string]int, error) {
+	return d.kekCensus(ctx, dbgen.New(d.pool))
+}
+
+func (d *Db) kekCensus(ctx context.Context, q *dbgen.Queries) (map[string]int, error) {
+	rows, err := q.KEKCensus(ctx)
+	if err != nil {
+		return nil, d.maintErr("kek census", err)
+	}
+	out := make(map[string]int, len(rows))
+	for _, r := range rows {
+		out[r.KekRef] = int(r.N)
+	}
+	return out, nil
+}
+
+// CheckLive returns ErrInRecovery when the pool reaches a standby: it may lag behind the primary, so
+// a count of data keys there proves nothing (#603).
+func (d *Db) CheckLive(ctx context.Context) error {
+	return scrub(checkLive(ctx, dbgen.New(d.pool), d.recovery), d.password)
+}
+
+// checkLive is CheckLive on the connection of q; hook replaces the answer (tests only).
+func checkLive(ctx context.Context, q *dbgen.Queries, hook func() bool) error {
+	var standby bool
+	var err error
+	if hook != nil {
+		standby = hook()
+	} else if standby, err = q.InRecovery(ctx); err != nil {
+		return fmt.Errorf("store: recovery state: %w", err)
+	}
+	if standby {
+		return ErrInRecovery
+	}
+	return nil
+}
+
+// LiveTx is one transaction on the live primary. It holds a random advisory lock that only the same
+// running database shows, so that other connections can be proven to reach it (Same, SameTx). Stored
+// identity would not do, as a restored copy has it too. Everything it reads comes from the connection
+// that was proven, also behind a pooler that spreads statements over servers.
+type LiveTx struct {
+	d      *Db
+	q      *dbgen.Queries
+	hi, lo int64
+}
+
+// LiveTx runs fn in a READ COMMITTED transaction (each statement sees the latest commits), or returns
+// ErrInRecovery when its connection reaches a standby.
+func (d *Db) LiveTx(ctx context.Context, fn func(context.Context, *LiveTx) error) error {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return fmt.Errorf("store: lock key: %w", err)
+	}
+	key := binary.BigEndian.Uint64(b[:])
+	err := pgx.BeginTxFunc(ctx, d.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		l := &LiveTx{d: d, q: dbgen.New(tx), hi: int64(key >> 32), lo: int64(key & 0xffffffff)}
+		if err := checkLive(ctx, l.q, d.recovery); err != nil {
+			return err
+		}
+		if err := l.q.LockSecretSlot(ctx, int64(key)); err != nil { // #nosec G115 -- any bit pattern is a key
+			return fmt.Errorf("store: database identity: %w", err)
+		}
+		return fn(ctx, l)
+	})
+	return scrub(err, d.password)
+}
+
+// Same proves that o reaches this database, live: ErrInRecovery or ErrOtherDatabase otherwise.
+func (l *LiveTx) Same(ctx context.Context, o *Db) error {
+	err := pgx.BeginFunc(ctx, o.pool, func(tx pgx.Tx) error { return l.same(ctx, dbgen.New(tx), o.recovery) })
+	return scrub(err, o.password)
+}
+
+// SameTx is Same for the connection of an open organisation transaction.
+func (l *LiveTx) SameTx(ctx context.Context, t *OrgTx) error { return l.same(ctx, t.q, t.recovery) }
+
+func (l *LiveTx) same(ctx context.Context, q *dbgen.Queries, hook func() bool) error {
+	if err := checkLive(ctx, q, hook); err != nil {
+		return err
+	}
+	held, err := q.AdvisoryXactLockHeld(ctx, dbgen.AdvisoryXactLockHeldParams{Hi: l.hi, Lo: l.lo})
+	if err != nil {
+		return fmt.Errorf("store: database identity: %w", err)
+	}
+	if !held {
+		return ErrOtherDatabase
+	}
+	return nil
+}
+
+// ScanDataKeys is Db.ScanDataKeys on this connection.
+func (l *LiveTx) ScanDataKeys(ctx context.Context, after OrgDataKey, limit int32) ([]OrgDataKey, error) {
+	return l.d.scanDataKeys(ctx, l.q, after, limit)
+}
+
+// KEKCensus is Db.KEKCensus on this connection.
+func (l *LiveTx) KEKCensus(ctx context.Context) (map[string]int, error) {
+	return l.d.kekCensus(ctx, l.q)
+}
+
+// OpenTx is a transaction that has not ended: of the session PID, or prepared under the name Prepared.
+type OpenTx struct {
+	PID      int32
+	Role     string
+	Prepared string
+	vxid     string
+}
+
+// OpenTransactions returns the transactions open now in the other sessions of the database, of every
+// role. It needs no privilege and does not depend on track_activities. A transaction that was open
+// during an earlier statement of l has either ended by now, so its rows are visible to any later
+// statement, or is in the answer: it holds its virtual transaction id all the while, and Postgres
+// releases that only after making the commit visible.
+func (l *LiveTx) OpenTransactions(ctx context.Context) ([]OpenTx, error) {
+	if err := l.q.ClearStatsSnapshot(ctx); err != nil {
+		return nil, fmt.Errorf("store: open transactions: %w", err)
+	}
+	rows, err := l.q.OpenTransactions(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("store: open transactions: %w", err)
+	}
+	out := make([]OpenTx, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, OpenTx{PID: r.Pid, Role: r.Role, vxid: r.Vxid})
+	}
+	return out, nil
+}
+
+// StillOpen returns those of open that have not ended, and every prepared transaction of the database:
+// one of open may have become one. The order matters: a transaction being prepared appears among the
+// prepared ones before it releases its virtual transaction id. When the answer is empty, a later
+// statement of l sees the rows of every one of open that committed.
+func (l *LiveTx) StillOpen(ctx context.Context, open []OpenTx) ([]OpenTx, error) {
+	ids := make([]string, 0, len(open))
+	for _, o := range open {
+		ids = append(ids, o.vxid)
+	}
+	held, err := l.q.HeldVirtualXIDs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("store: open transactions: %w", err)
+	}
+	var out []OpenTx
+	for _, o := range open {
+		if slices.Contains(held, o.vxid) {
+			out = append(out, o)
+		}
+	}
+	prepared, err := l.q.PreparedTransactions(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("store: prepared transactions: %w", err)
+	}
+	for _, p := range prepared {
+		out = append(out, OpenTx{Role: p.Role, Prepared: p.Gid})
 	}
 	return out, nil
 }

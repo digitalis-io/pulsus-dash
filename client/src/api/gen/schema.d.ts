@@ -688,7 +688,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The organisation's VAPID public key (#662, RFC 8292): the applicationServerKey a browser subscribes with before a push integration is saved. The key pair is organisation-owned (secret owner {orgs, <org>, alerting.push.vapid}), created on first use by any replica (one key, one secret.create audit) and not rotated in v1. Privately cacheable for an hour. Hand-written handler; excluded from server generation. */
+        /** @description The organisation's VAPID public key (#662, RFC 8292): the applicationServerKey a browser subscribes with before a push integration is saved. The key pair is organisation-owned (secret owner {orgs, <org>, alerting.push.vapid}), created on first use by any replica (one key, one secret.create audit) and replaced only after the loss of the key-encryption key. The browser revalidates it on every use. Hand-written handler; excluded from server generation. */
         get: operations["getPushVapidKey"];
         put?: never;
         post?: never;
@@ -3214,7 +3214,7 @@ export interface components {
             /** Format: int64 */
             latencyMs?: number;
             errorClass?: string;
-            /** @description Redacted for display */
+            /** @description Redacted for display; a blocked address is denied_cidr, whichever address rule refused it (#767) */
             reason?: string;
         };
         AttemptPage: {
@@ -4729,8 +4729,11 @@ export interface components {
              * @description ms since the epoch; null is none
              */
             lastFailedAt: number | null;
-            /** @enum {string} */
-            reason?: "mode" | "scheme" | "host" | "denied_cidr" | "cluster_cidr" | "redirect";
+            /**
+             * @description denied_cidr: the policy blocks the address (every address rule gives this one value, #767)
+             * @enum {string}
+             */
+            reason?: "mode" | "scheme" | "host" | "denied_cidr" | "redirect";
             /**
              * Format: int64
              * @description ms since the epoch
@@ -4771,7 +4774,7 @@ export interface components {
             error: components["schemas"]["ErrorBody"];
             current: components["schemas"]["ContactPoint"];
         };
-        /** @description The answer of a test send (T16-028); enums and numbers only, never receiver text. latencyMs when a send started; status, contentKind and responseLength when the receiver answered; class when failed; reason when not sent or the outcome is unknown. */
+        /** @description The answer of a test send (T16-028); enums and numbers only, never receiver text or any part of the destination. latencyMs when a send started; status, contentKind and responseLength when the receiver answered; class when failed; reason when not sent, the outcome is unknown, or the egress policy refused the destination (class internal, reason egress_*, */
         ContactPointTestResult: {
             /** @enum {string} */
             outcome: "success" | "failed" | "pending";
@@ -4792,8 +4795,11 @@ export interface components {
              * @enum {string}
              */
             class?: "http_status" | "smtp_reply" | "oauth2_token" | "body_too_large" | "canceled" | "timeout" | "dns" | "connect_refused" | "connection_reset" | "tls" | "internal" | "not_sent" | "unknown";
-            /** @enum {string} */
-            reason?: "contact_point_deleted" | "integration_removed" | "integration_disabled" | "kind_unsupported" | "settings_invalid" | "secret_unusable" | "redaction_failed" | "outcome_unknown" | "expired" | "internal";
+            /**
+             * @description egress_mode: outbound notifications are off; egress_scheme: the URL is not https; egress_host: the host is not on the allowlist; egress_address: the policy blocks its address (every address rule gives this one value)
+             * @enum {string}
+             */
+            reason?: "contact_point_deleted" | "integration_removed" | "integration_disabled" | "kind_unsupported" | "settings_invalid" | "secret_unusable" | "redaction_failed" | "outcome_unknown" | "expired" | "internal" | "egress_mode" | "egress_scheme" | "egress_host" | "egress_address";
         };
         /** @description GET /api/dash/v1/alerting/status (T16-039). Times are ms since the epoch and ages ms on the Postgres clock. */
         AlertingStatus: {
@@ -8054,7 +8060,7 @@ export interface operations {
             /** @description The public key */
             200: {
                 headers: {
-                    /** @description private, max-age=3600 */
+                    /** @description private, no-cache */
                     "Cache-Control"?: string;
                     [name: string]: unknown;
                 };

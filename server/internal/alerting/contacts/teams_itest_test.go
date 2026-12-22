@@ -7,13 +7,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"strings"
 	"sync"
 	"testing"
 
-	"github.com/digitalis-io/pulsus-dash/server/internal/core"
-	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/teams"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets/secretstest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
@@ -27,9 +26,9 @@ func TestTeamsContactPoint(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newEnv(t, c, envOpts{})
-			eg := egress.New(egress.Policy{Mode: egress.ModeOpen, AllowHTTP: true, Exceptions: map[core.OrgID][]netip.Prefix{e.org: {netip.MustParsePrefix("127.0.0.0/8")}}},
-				egress.Options{})
-			e.workerWith(t, e.db, 4, nil, eg)
+			e.workerWith(t, e.db, 4, nil, e.loopbackPolicy(true), nil)
+			// The stub is plain http, which Teams never takes from serve.
+			notify.Register(teams.New(teams.Options{AllowHTTP: true}))
 			var mu sync.Mutex
 			var bodies [][]byte
 			flow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -33,8 +33,37 @@ Secrets under a retired DEK stay readable and move to the active DEK when they a
 (T18-020 "lazily on write"). Concurrent creators serialise on the unique index `data_keys_active`:
 the loser's insert does nothing and it uses the winner's key. Only the primary KEK
 (`kek.key_ref`) ever wraps a new DEK; `kek.extra_key_refs` only unwrap, so a replica that has
-already switched its primary never wraps with the old key. Re-wrapping existing DEKs under a new
-KEK is [#603](https://github.com/digitalis-io/pulsus-dash/issues/603).
+already switched its primary never wraps with the old key.
+
+**KEK rotation** (`internal/secrets/rewrap.go`; the operator's side is
+[the runbook](../operations/secrets-kek.md#rotating-the-kek)). A re-wrap replaces `wrapped_dek` and
+`kek_ref` of a `data_keys` row together and never the DEK, so secrets, AADs and cached DEKs stay
+valid.
+
+| Function | What it does |
+|---|---|
+| `Rewrap(ctx, app, maint, ring, actor)` | wraps every DEK, retired ones included, with the primary. Enumerates on the `pulsus_maint` pool (`secrets_data_keys`), writes on the `pulsus_app` pool in one transaction per organisation: lock the rows (`FOR NO KEY UPDATE`, so secret writes go on), unwrap, wrap, prove that the new wrapping opens to the same DEK, compare-and-set on `kek_ref`, then one `secret.kek_rewrap` audit event per former KEK. A key that the primary already opens is not wrapped again; a wrong `kek_ref` is corrected (`Relabelled`, one `secret.kek_relabel` event each). A DEK that no configured KEK opens is reported (`Unreadable`: the KEK it names is not configured; `Damaged`: it is) and left as it is. An organisation that fails is reported (`Failed`) and the others go on. Ends with a census: `Remaining` |
+| `Census(ctx, maint)` | DEKs per KEK id |
+| `CheckRetired(ctx, app, maint, ring, kek, grace)` | opens every DEK twice, `grace` apart, and counts those that the KEK opens, whatever their label; `ring` must have the KEK. Each count runs in a `store.LiveTx` on `maint`: a transaction on the live primary holding a random advisory lock, which every `app` transaction that reads DEKs must see. After the first count it records the transactions open in the database, of every role (`LiveTx.OpenTransactions`: the `virtualxid` locks of `pg_locks`, which need no privilege); the second runs only when all of them have ended and none is prepared (`LiveTx.StillOpen`). Only `Safe()` clears the KEK |
+| `Recover(ctx, app, maint, ring, opts, actor)` (`recover.go`) | retires the active DEKs that a lost KEK wraps, or one damaged DEK named by its id, with a `secret.dek_retire` audit event each. Refuses a configured KEK (`ErrKEKConfigured`), a DEK that any configured KEK opens (`DataKeyOpensError`, which names the KEK; with a lost KEK such DEKs are skipped and reported in `Opens`) and ids nothing matches (`ErrNoDataKey`). Reports the server-made keys sealed under those DEKs; with `ReplaceServerKeys` it deletes them in the same transaction (`secret.delete`) |
+
+**Server-made keys.** `GroupKeyField`, `InstanceKeyField` and `VAPIDKeyField` name the organisation
+secrets that the server makes and nobody can enter again; `Recover` replaces only these. A new
+organisation secret of this kind must be added to `serverKeyFields`.
+
+**What opens a wrapping decides, never its label.** `kek_ref` names the KEK that should open a DEK, and
+reads and writes use that one. After a partial restore it can be wrong, so these functions all ask
+`Keyring.openAny`, which tries every configured KEK, before they call a DEK damaged, lost or unneeded.
+
+**Caches of server-made keys.** Nothing may assume that such a key never changes. The group key and the
+key a delivery signs with are read from their rows each time. `push.PublicKey` caches the derived
+public key by the secret's ref, read on every call. The history routes cache only the instance key's
+ref and drop it when the row is gone; that one request answers 503.
+
+A write always opens the active DEK's stored wrapping, never the cached DEK. It fails with
+`ErrKEKUnavailable` when this process does not have the KEK and with `ErrBinding` when the wrapping is
+damaged: a value sealed under the cached DEK would be unreadable once the cache expired. It never
+retires that DEK itself. Reads use the cache.
 
 ## Wire contract
 
@@ -236,8 +265,8 @@ URL-safe base64), then applies the [log scrub rules](#log-scrubbing). It is defe
 Unwrapped DEKs are cached per `(org, dek_id)` for at most 1 hour from the unwrap, 4096 entries,
 least recently used first out, under one mutex. Expired and evicted keys are overwritten with
 zeros (best effort: the Go runtime may have copied them). There is no plaintext cache. After a KEK
-is removed from the configuration, its cached DEKs keep serving until they expire (T18 §9, at most
-1 hour). The store is shared by all goroutines; `ctx` cancels the SQL in flight.
+is removed from the configuration, its cached DEKs keep serving reads until they expire (T18 §9, at
+most 1 hour). The store is shared by all goroutines; `ctx` cancels the SQL in flight.
 
 ## Disabled store
 
@@ -274,7 +303,7 @@ holding keys.
 | DEK cache | 4096 entries, 1 hour |
 | Extra KEKs | at most 4 |
 
-Out of scope here: KEK rotation tooling, KMS, Vault Transit and external secret-manager references
+Out of scope here: KMS, Vault Transit and external secret-manager references
 (`kind` other than `inline`), the background re-encryption of secrets under retired DEKs, and
 metrics for unwrap failures (they are logged).
 
@@ -287,6 +316,13 @@ path-escaped and base64 forms of a value against logs, rows and responses. The i
 (`make itest`) include `itest:secret-write-only` (`TestSecretWriteOnly`) and
 `itest:secret-aad-binding` (`TestSecretAADBinding`), the lock order, and the concurrent first
 writes, field subsets and keep-versus-clear races against a fake owner table.
+`itest:secret-kek-rotation` is the KEK rotation: `rewrap_itest_test.go` (replicas of neighbouring
+phases reading and writing together, a write with the old KEK beside a re-wrap, an interrupted run,
+a damaged DEK, a lost KEK and its server-made keys, a wrong label, a stuck organisation, another
+database, a standby or an unseen transaction),
+`TestDeliveryAfterKEKLoss` in `internal/notify` (a notification arrives after the documented
+procedure), `TestKeyScanMaintOnly` in `internal/store`, and the three commands in
+`cmd/pulsus-dash/secretscmd_itest_test.go`.
 
 ## Designs
 

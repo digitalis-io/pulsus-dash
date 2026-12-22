@@ -55,18 +55,22 @@ Each organisation has one VAPID key pair, an organisation-owned secret: owner `o
 organisation's id, field `alerting.push.vapid`, holding the hex of a 32-byte P-256 scalar. It is
 created on first use, either by the first push job (before its render) or by the key route. The
 creation is `CreateIfAbsent` (insert `ON CONFLICT DO NOTHING`), so replicas racing on first use
-keep one key, and only the winner writes the `secret.create` audit. The key is not rotated in v1.
+keep one key, and only the winner writes the `secret.create` audit. The key is not rotated in v1; only
+[`secrets recover --replace-server-keys`](../operations/secrets-kek.md#losing-the-kek) replaces it, after a KEK
+loss, and browsers must then subscribe again.
 
 ```
 GET /api/dash/v1/alerting/push/vapid-key
-200 {"publicKey": "BP4z9KsN…3jl7A8"}        Cache-Control: private, max-age=3600
+200 {"publicKey": "BP4z9KsN…3jl7A8"}        Cache-Control: private, no-cache
 ```
 
 `publicKey` is the 65-byte public key as 87 base64url characters: the `applicationServerKey` a
 browser subscribes with. The route is organisation-scoped (`alert.contact.read`) and takes at most
 5 s. Without a KEK it answers 503 with `hint.reason` `secret_store_unconfigured` (serve passes no
 key function then, so the answer is a plain 503 `unavailable`). Any other failure is 503
-`unavailable`. `push.PublicKey` caches each organisation's public key for the process's life.
+`unavailable`. `push.PublicKey` reads the key's row on every call and caches only
+the public key derived from it, by the secret's ref: a replaced key is served at once, and it is the one
+deliveries sign with. `no-cache` makes the browser ask each time.
 
 ## The envelope
 

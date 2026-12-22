@@ -230,9 +230,9 @@ The fixed deny list (loopback, private, CGNAT, link-local including the cloud me
 multicast, unique-local and the rest) applies in every mode ([the rules](../server/egress.md#the-rules)),
 to HTTP receivers and SMTP relays alike. **A private relay** (the usual corporate mail server on
 `10.x` or `192.168.x`) needs an `egress.exceptions` entry for the organisation that uses it; without
-one its email jobs fail at once with reason `denied_cidr`. The organisation's id is printed by every
-`pulsus-dash migrate` (`organisation id <uuid>`; not by `--dry-run`), so running it again on an
-up-to-date database shows it. Proxy variables (`HTTPS_PROXY` and so on)
+one its email jobs fail at once with reason `denied_cidr` ([how to allow it](#allowing-a-blocked-address)).
+The organisation's id is printed by every `pulsus-dash migrate` (`organisation id <uuid>`; not by
+`--dry-run`), so running it again on an up-to-date database shows it. Proxy variables (`HTTPS_PROXY` and so on)
 are ignored.
 
 ### `kek.*`
@@ -244,8 +244,8 @@ are ignored.
 | `kek.extra_key_refs` | `[]` | at most 4 references | older keys that only unwrap |
 
 Every replica must have the same primary. Start-up logs `kek primary=file#<16 hex>`: compare it
-across replicas. Generating, mounting and backing up the key are in the
-[KEK runbook](secrets-kek.md).
+across replicas. Generating, mounting, backing up and [rotating](secrets-kek.md#rotating-the-kek)
+the key are in the [KEK runbook](secrets-kek.md).
 
 A minimal production block:
 
@@ -1208,17 +1208,56 @@ GROUP BY 1, 2, 3 ORDER BY 5 DESC;
 | Reason | Cause | Fix |
 |---|---|---|
 | `mode` | `egress.mode: deny` | change the mode |
-| `scheme` | an `http://` URL without `egress.allow_http` | use `https`, or allow `http` |
+| `scheme` | an `http://` URL without `egress.allow_http`, for example one saved before the key was turned off | use `https`, or set `egress.allow_http: true`. That key does not help a webhook with OAuth2 or a Microsoft Teams URL: they are always `https` |
 | `host` | mode `allowlist` and the host is not in `egress.allow_hosts` | add it |
 | `denied_cidr` | the host resolves to an address in the fixed deny list (private, loopback, link-local, CGNAT, multicast, unique-local) and no exception of that organisation covers it | for a legitimate private receiver, add an `egress.exceptions` entry for that organisation; link-local (the metadata service) and multicast can never be opened. If the host should be public, check its DNS answer from the server's network |
 | `cluster_cidr` | the host resolves to an address in `alerting.delivery.egress.cluster_cidrs` | the receiver is inside the cluster and can never be reached: put it outside, or behind a public address |
 | `redirect` | the receiver answered 3xx; redirects are never followed | point the URL at the final address |
 
-A refusal is permanent: the job ends `failed` at its first attempt, with no retry. In the app a
-refused test reads "It could not be sent. The operator's egress rules may block this address":
-the reason itself is only here. After the fix, **Send test** on the contact point's page
+A refusal is permanent: the job ends `failed` at its first attempt, with no retry. After the fix, **Send test** on the contact point's page
 (`POST …/integrations/{integration}/test`) confirms it; the health reason clears with
 the next delivery.
+
+**What your users see.** A refused test send answers class `internal` with a `reason` (#767):
+`egress_mode`, `egress_scheme`, `egress_host`, or `egress_address` for both `denied_cidr` and
+`cluster_cidr`. The health reason and the attempts history read `denied_cidr` for both. No answer
+names the destination, an address, a range or which of the two address rules refused it, so a
+tenant cannot tell your cluster's ranges from the other blocked private ranges: only the log line, the
+rows and the metric do. Cluster ranges outside the fixed deny list (public addresses, or
+`198.18.0.0/15`) are different: a refusal there can only mean the cluster, whatever the reason says.
+In the app a refused test says what was blocked and, where an operator can help, names the setting.
+
+A webhook refused at its **OAuth2 token URL** has no attempt row and no health reason; the job keeps
+it in `token_reason`, and `alerting_delivery_token_failed` logs it with class `internal`.
+
+#### Allowing a blocked address
+
+A user reports that a test to `https://hooks.example.test/alerts` is blocked (`egress_address`), and
+the receiver is a legitimate one on your private network:
+
+1. Find the organisation and the rule: the worker's `alerting_delivery_refused` line has `org`,
+   `contact_point` and `reason` (`alerting_delivery_token_failed` for a token URL). With
+   `cluster_cidr` stop here: a cluster address can never be allowed.
+2. Resolve the host from the server's network (`getent hosts hooks.example.test`), say to
+   `10.20.4.17`.
+3. Add the smallest range that covers it, for that organisation only, on **every** replica:
+
+   ```yaml
+   egress:
+     exceptions:
+       - org: 0190a5c0-0000-7000-8000-000000000001
+         cidr: 10.20.4.17/32
+   ```
+
+   or `PULSUS_DASH_EGRESS_EXCEPTIONS=0190a5c0-0000-7000-8000-000000000001=10.20.4.17/32`. If the
+   address can change, use the receiver's subnet: a host that moves out of the range is refused again.
+4. Run `pulsus-dash config check`, then restart the replicas (the keys are read at start-up).
+5. Ask the user to send the test again.
+
+An exception opens the range to every contact point of that organisation, on any port, so anyone who
+may edit its contact points can send requests there. Keep it narrow. Link-local addresses (the cloud
+metadata service) and cluster ranges cannot be excepted. For `egress_host`, add the host to
+`egress.allow_hosts` instead; an allowed host on a private address needs both.
 
 ### KEK missing or lost
 
@@ -1227,7 +1266,7 @@ the next delivery.
 | start-up exits 2 with `config: kek.provider: is required when alerting.delivery.enabled is true …` | no `kek` block while delivery is enabled (#617) | configure the KEK on every replica ([KEK runbook](secrets-kek.md)), or set `alerting.delivery.enabled: false` where no notification is wanted |
 | start-up exits 2 with `config: kek.key_ref: …` | the file is missing, unreadable or not 32 base64 bytes | fix the mount |
 | `secret not usable` warnings with `ErrKEKUnavailable`, on one replica only | that replica has a different primary or lacks an extra key | compare the `kek primary=` lines; give every replica the same keys |
-| `secret not usable` on every replica after a key change | the key that wrapped the data keys is gone | restore it as an extra key; if it is truly lost, follow [losing the KEK](secrets-kek.md#losing-the-kek): secrets must be re-entered |
+| `secret not usable` on every replica after a key change | the key that wrapped the data keys is gone | restore it as an extra key; if it is truly lost, no notification is sent until you finish [losing the KEK](secrets-kek.md#losing-the-kek), which also replaces the server-made keys |
 
 ### Redaction failures
 
@@ -1530,7 +1569,7 @@ capacity, about 100 ms when all 2,000 rules match; no index or migration of its 
 
 | `hint.reason` | Cause | Action |
 |---|---|---|
-| `secret_store_unconfigured` | no KEK, or the organisation's instance key (`orgs/<org>/alerting.instance-key`) cannot be opened | configure the KEK as for delivery ([KEK runbook](secrets-kek.md)); a lost KEK loses the key too, and new ids and cursors start after it is provisioned again |
+| `secret_store_unconfigured` | no KEK, or the organisation's instance key (`orgs/<org>/alerting.instance-key`) cannot be opened | configure the KEK as for delivery ([KEK runbook](secrets-kek.md)); a lost KEK loses the key too: `secrets recover --replace-server-keys` ([losing the KEK](secrets-kek.md#losing-the-kek)) lets the server make a new one, and new ids and cursors start then |
 | `redaction_policy_failed` | the organisation's redaction policy is unusable | as for [redaction failures](#redaction-failures): `PUT` a valid policy |
 | `query_timeout` | a statement ran past 5 s | check that the follow-up indexes are built and valid (below); look for a very large window or a busy Postgres |
 | `store_unavailable` | Postgres trouble | fix Postgres; the reads are retried by the client |

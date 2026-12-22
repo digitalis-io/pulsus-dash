@@ -735,10 +735,10 @@ paths:
     get:
       operationId: getPushVapidKey
       tags: [alerting]
-      description: 'The organisation''s VAPID public key (#662, RFC 8292): the applicationServerKey a browser subscribes with before a push integration is saved. The key pair is organisation-owned (secret owner {orgs, <org>, alerting.push.vapid}), created on first use by any replica (one key, one secret.create audit) and not rotated in v1. Privately cacheable for an hour. Hand-written handler; excluded from server generation.'
+      description: 'The organisation''s VAPID public key (#662, RFC 8292): the applicationServerKey a browser subscribes with before a push integration is saved. The key pair is organisation-owned (secret owner {orgs, <org>, alerting.push.vapid}), created on first use by any replica (one key, one secret.create audit) and replaced only after the loss of the key-encryption key. The browser revalidates it on every use. Hand-written handler; excluded from server generation.'
       x-permission: alert.contact.read
       responses:
-        '200': { description: The public key, headers: { Cache-Control: { description: 'private, max-age=3600', schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/PushVapidKey' } } } }
+        '200': { description: The public key, headers: { Cache-Control: { description: 'private, no-cache', schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/PushVapidKey' } } } }
         '503': { description: 'hint.reason secret_store_unconfigured (no KEK), or the store is unavailable', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/instances:
     get:
@@ -3302,7 +3302,7 @@ components:
         responseCode: { type: integer, format: int64 }
         latencyMs: { type: integer, format: int64 }
         errorClass: { type: string }
-        reason: { type: string, description: Redacted for display }
+        reason: { type: string, description: 'Redacted for display; a blocked address is denied_cidr, whichever address rule refused it (#767)' }
     AttemptPage:
       type: object
       additionalProperties: false
@@ -4752,7 +4752,7 @@ components:
         failed: { type: integer, format: int64, minimum: 0, description: 'failed, expired, retrying, rate_limited and unknown rows' }
         lastDeliveredAt: { type: [integer, 'null'], format: int64, minimum: 0, maximum: 253402300799999, description: ms since the epoch; null is none }
         lastFailedAt: { type: [integer, 'null'], format: int64, minimum: 0, maximum: 253402300799999, description: ms since the epoch; null is none }
-        reason: { type: string, x-go-type: string, enum: [mode, scheme, host, denied_cidr, cluster_cidr, redirect] }
+        reason: { type: string, x-go-type: string, enum: [mode, scheme, host, denied_cidr, redirect], description: 'denied_cidr: the policy blocks the address (every address rule gives this one value, #767)' }
         reasonAt: { type: integer, format: int64, minimum: 0, maximum: 253402300799999, description: ms since the epoch }
     IntegrationSummary:
       type: object
@@ -4787,7 +4787,7 @@ components:
       type: object
       additionalProperties: false
       required: [outcome, integration, kind, job]
-      description: The answer of a test send (T16-028); enums and numbers only, never receiver text. latencyMs when a send started; status, contentKind and responseLength when the receiver answered; class when failed; reason when not sent or the outcome is unknown.
+      description: The answer of a test send (T16-028); enums and numbers only, never receiver text or any part of the destination. latencyMs when a send started; status, contentKind and responseLength when the receiver answered; class when failed; reason when not sent, the outcome is unknown, or the egress policy refused the destination (class internal, reason egress_*, #767).
       properties:
         outcome: { type: string, x-go-type: string, enum: [success, failed, pending] }
         integration: { $ref: '#/components/schemas/IntegrationUid' }
@@ -4798,7 +4798,7 @@ components:
         contentKind: { type: string, x-go-type: string, enum: [json, text, html, xml, other, none] }
         responseLength: { type: integer, format: int64, minimum: 0 }
         class: { type: string, x-go-type: string, enum: [http_status, smtp_reply, oauth2_token, body_too_large, canceled, timeout, dns, connect_refused, connection_reset, tls, internal, not_sent, unknown], description: 'oauth2_token (#602): the OAuth2 token request failed; nothing was sent to the receiver' }
-        reason: { type: string, x-go-type: string, enum: [contact_point_deleted, integration_removed, integration_disabled, kind_unsupported, settings_invalid, secret_unusable, redaction_failed, outcome_unknown, expired, internal] }
+        reason: { type: string, x-go-type: string, enum: [contact_point_deleted, integration_removed, integration_disabled, kind_unsupported, settings_invalid, secret_unusable, redaction_failed, outcome_unknown, expired, internal, egress_mode, egress_scheme, egress_host, egress_address], description: 'egress_mode: outbound notifications are off; egress_scheme: the URL is not https; egress_host: the host is not on the allowlist; egress_address: the policy blocks its address (every address rule gives this one value)' }
     AlertingStatus:
       type: object
       additionalProperties: false

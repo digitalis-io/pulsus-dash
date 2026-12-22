@@ -16,7 +16,7 @@ per cluster, before the first `migrate`. It is idempotent and sets no passwords:
 |---|---|---|
 | `pulsus_owner` | `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS` | `migrate`; owns the database and every table |
 | `pulsus_app` | same | `serve`; DML on the tenant tables as [granted below](#grants), `SELECT` on `install_state` and `goose_db_version`, `EXECUTE` on the audit partition functions |
-| `pulsus_maint` | same, but `BYPASSRLS` | future maintenance jobs; `SELECT` on `install_state` and `goose_db_version` only, for now |
+| `pulsus_maint` | same, but `BYPASSRLS` | the [KEK rotation commands](../operations/secrets-kek.md#rotating-the-kek) and future maintenance jobs; `SELECT` on `install_state` and `goose_db_version`, `SELECT (org_id, id, kek_ref)` on `data_keys`, `EXECUTE` on `secrets_data_keys` and `secrets_kek_census` |
 
 Create the database owned by the owner role, so that it may create objects in `public`:
 
@@ -99,7 +99,7 @@ The boards API that uses these tables is described in [the boards API page](boar
 | `audit_events_r13` and every leaf partition | none: partitions are reached only through `audit_events`, where RLS applies (T11-026) |
 | `pulsus_audit_partitions_maintain`, `pulsus_audit_partition_horizon`, `pulsus_audit_leaf_state` | `EXECUTE` (revoked from `PUBLIC`) |
 
-`pulsus_maint` has no privilege on the new tables yet. `pulsus_owner` owns everything.
+`pulsus_maint` has no privilege on these tables. `pulsus_owner` owns everything.
 
 ### Audit partitions
 
@@ -1279,6 +1279,27 @@ flagged; `TestRollbackHeartbeatEnqueue`), and its heartbeat keeps `webhook_auth_
 from activating. There is no Down section (T11-012); the reverse drops the triggers, the
 functions, the table and the columns and drops `org_read` and restores migration 11's policy.
 
+## Schema (migration 42)
+
+`server/migrations/00042_secret_kek_rotation.sql` (#603, T11 §4.7) is one column grant and two
+functions: metadata only (T11-012). They let the maintenance role, and no other, enumerate the data
+keys of every organisation.
+
+| Object | Detail |
+|---|---|
+| `GRANT SELECT (org_id, id, kek_ref) ON data_keys TO pulsus_maint` | without `wrapped_dek`; `pulsus_maint` cannot read `secrets` |
+| `secrets_data_keys(after_org uuid, after_id uuid, lim int)` | `(org_id, id, kek_ref)` after the cursor in `(org_id, id)` order; NULL cursors start at the beginning; `lim` outside 1 to 1000 is SQLSTATE `22023` |
+| `secrets_kek_census()` | `(kek_ref, n)`: the data keys, retired ones included, per KEK id |
+
+Both are `STABLE SECURITY INVOKER` with a pinned `search_path`, revoked from `PUBLIC` and granted to
+`pulsus_maint`. A caller that row-level security applies to (`pulsus_app`, `pulsus_owner`, or a
+`pulsus_maint` created without `BYPASSRLS`) gets `42501` instead of an empty answer, which would read
+as "no data key uses this KEK" (`TestKeyScanMaintOnly`). The re-wrap itself is `RewrapDataKey`
+(`queries/secrets.sql`), run as `pulsus_app` in organisation-bound transactions. `InRecovery`,
+`AdvisoryXactLockHeld`, `OpenTransactions`, `HeldVirtualXIDs` and `PreparedTransactions` read only
+server state that every role may see, no tenant row. There is no Down
+section; the reverse drops the functions and revokes the grant.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):
@@ -1482,7 +1503,7 @@ T11-001, T11-002, T11-003, T11-006, T11-008, T11-010, T11-012, T11-013, T11-015,
 T11-017, T11-021, T11-023, T11-026, T11-011 and §4.6 (the coordination tables) in [T11](../../designs/technical/T11-postgres-schema.md);
 §4.6 (the alert rule store, migration 8) and T11-024 in the same document; §4.6, §4.13.1, T11-008,
 T11-009 and T11-010 for the evaluator's tables and partitions (migration 9); §4.7, T11-004 and
-T11-017 for the secret store's tables (migration 10), with T18-019 in
+T11-017 for the secret store's tables (migration 10) and its maintenance functions (migration 42), with T18-019 in
 [T18](../../designs/technical/T18-security.md);
 T24-029, T24-030 to T24-032, T24-038 and §6 (the board tags cache and the annotation entity) in
 [T24](../../designs/technical/T24-geo-schematic-and-widget-panels.md); T19-006

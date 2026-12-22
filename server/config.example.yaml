@@ -17,6 +17,8 @@ postgres:
   # Secret references (T19-010): env:NAME or file:/absolute/path. No default.
   app_url_ref: env:PG_APP_URL       # serve: connects as pulsus_app
   owner_url_ref: env:PG_OWNER_URL   # migrate: connects as pulsus_owner
+  # maint_url_ref: env:PG_MAINT_URL # pulsus_maint; read only by the secrets rewrap, check and
+                                    # recover commands (docs/operations/secrets-kek.md), never by serve
   pool_max: 32                      # 1 to 512
 
 # Seed of the first organisation's PulsusDB binding. Read only by migrate on an empty database;
@@ -95,7 +97,7 @@ egress:
 # kek:
 #   provider: file              # "" (disabled) or file
 #   key_ref: file:/var/run/secrets/kek/key   # 32 random bytes, base64; wraps new data keys
-#   extra_key_refs: []          # at most 4; unwrap only (KEK rotation, #603)
+#   extra_key_refs: []          # at most 4; unwrap only (KEK rotation, docs/operations/secrets-kek.md)
 
 bootstrap:
   org_slug: default

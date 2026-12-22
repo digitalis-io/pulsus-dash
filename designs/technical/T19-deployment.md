@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.17-rc · 2026-12-17 |
+| **Version** | 1.18-rc · 2026-12-21 |
 | **Milestone** | M-UI1 (binary + image + basic chart) → M-UI4 (worker roles, HA evaluator, self-observability, derived-state sizing) → M-UI6 (air-gapped, SaaS cells) |
 | **Related ADRs** | [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) |
 | **Source draft** | plans/tech/T19-deployment.md (not tracked) |
@@ -439,9 +439,9 @@ secret MUST NOT be stored or logged.
 
 ```toml
 [server]   public_url = "https://dash.example.com"   listen = "0.0.0.0:8080"   roles = ["all"]
-[postgres] url_file = "/var/run/secrets/pg/url"   pool = 20
+[postgres] url_file = "/var/run/secrets/pg/url"   pool = 20   # maint_url_ref (pulsus_maint): only the `pulsus-dash secrets` commands (#603)
 [assets]   mode = "embedded"   # | "cdn"; base_url = "…"
-[kek]      provider = "file"   key_ref = "file:/var/run/secrets/kek/key"   extra_key_refs = []   # #571: unwrap-only extras, at most 4
+[kek]      provider = "file"   key_ref = "file:/var/run/secrets/kek/key"   extra_key_refs = []   # #571: unwrap-only extras, at most 4; rotation: docs/operations/secrets-kek.md (#603)
 [egress]   mode = "allowlist"  proxy = ""   allow_private = ["10.20.0.0/16"]
 [ai]       enabled = true      # provider configured per org in Admin
 [selftelemetry] otlp_endpoint = "https://pulsusdb.example:3100"  tenant = "pulsus-dash-self"  sample_traces = 0.05
@@ -578,7 +578,7 @@ allowlist.
 | What | How | Restore notes |
 |---|---|---|
 | Postgres | PITR (WAL + base backups) per [T11](T11-postgres-schema.md) §4.12; RPO ≤ 5 min, RTO ≤ 30 min (≤ 60 min at L with storage snapshots) | Holds **all** alert state and history and all derived state; the evaluator reconciles alert state from `alert_transitions` on start |
-| KEK | Lives in KMS/Vault (their own backup). File-KEK installs must back up the key **separately** from the database. | Without the KEK, secrets are unrecoverable by design. Contact points must be re-entered. |
+| KEK | Lives in KMS/Vault (their own backup). File-KEK installs must back up the key **separately** from the database. | Without the KEK, secrets are unrecoverable by design. Contact points must be re-entered (`pulsus-dash secrets recover`, #603). After a KEK rotation, keep the old KEK as long as a backup made before it exists. |
 | Object store (if used) | Bucket versioning + lifecycle; cross-region replication for SaaS | References in Postgres; missing objects degrade to "snapshot unavailable" |
 | Config-as-code | Git sync `push` mode or nightly `pulsus-dash export` per org | Org-level restore or migration |
 | PulsusDB | Out of scope (PulsusDB/ClickHouse backup) | Holds only Dash self-telemetry and, if configured, an audit copy; nothing Dash needs to restore |
@@ -769,3 +769,4 @@ all other Dash-derived state) is in Postgres, plus optional object storage for l
 | 1.15-rc | 2026-12-08 | #633: T19-007 as built: capability-gated features, `alerting.delivery.host_limits` (empty by default, the same on every replica) and the rate-limit rollback procedure |
 | 1.16-rc | 2026-12-09 | #641: §4.10 the retention gauges (`dash_retention_held_leaves`, `dash_retention_busy_leaves`, `dash_retention_pending_age_seconds`) and the `retention_drop_held` record |
 | 1.17-rc | 2026-12-17 | #744: §4.7 the L profile's evaluator note cites T16 §7's capacity of 2,000 rules and 50,000 instances (was ADR-0073 §12's 500k-instance limit) |
+| 1.18-rc | 2026-12-21 | #603: §4.9 `postgres.maint_url_ref` for the `secrets` commands; §4.12 a KEK rotation and the backups made before it |

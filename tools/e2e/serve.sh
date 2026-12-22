@@ -49,15 +49,17 @@ export PULSUS_DASH_KEK_KEY_REF="file:$(pwd)/$kek"
 migrated=$("$bin" migrate)
 printf '%s\n' "$migrated"
 if [ "$mode" = http ] || [ "$mode" = stub ]; then
-  # Alerts and contact point tests are really sent (#763, #764), and only to the fake's hooks on this host: the
-  # allowlist refuses every other receiver, and the exception opens the IPv4 loopback to the
+  # Alerts and contact point tests are really sent (#763, #764), and only to the fake's hooks on this
+  # host: the allowlist refuses every other receiver, and the exception opens the IPv4 loopback to the
   # organisation migrate names. Both servers of one database have it: either may lead, and only a
-  # leader with delivery on dispatches and takes a saved policy into use.
+  # leader with delivery on dispatches and takes a saved policy into use. 10.77.66.55 is listed and
+  # not excepted, so the address rule refuses it before any dial: the blocked address of
+  # e2e:contact-point-send (#767).
   org=$(sed -n 's/^organisation id //p' <<<"$migrated")
   export PULSUS_DASH_ALERTING_DELIVERY_ENABLED=true
   export PULSUS_DASH_SERVER_PUBLIC_URL=http://localhost:$port
   export PULSUS_DASH_EGRESS_MODE=allowlist
-  export PULSUS_DASH_EGRESS_ALLOW_HOSTS=127.0.0.1
+  export PULSUS_DASH_EGRESS_ALLOW_HOSTS=127.0.0.1,10.77.66.55
   export PULSUS_DASH_EGRESS_ALLOW_HTTP=true
   export PULSUS_DASH_EGRESS_EXCEPTIONS=$org=127.0.0.0/8
 fi

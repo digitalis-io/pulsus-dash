@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 )
 
@@ -95,6 +96,16 @@ func CheckStoredURL(s string, allowHTTP bool) bool {
 		return false
 	}
 	return u.Scheme == "https" || (u.Scheme == "http" && allowHTTP)
+}
+
+// StoredURLError is the error of a stored URL that failed a notifier's check at send time (#767):
+// the egress policy's scheme refusal when only its http scheme is wrong (it was saved while
+// egress.allow_http was on), else bad, the notifier's own fixed error.
+func StoredURLError(eg *egress.Client, s string, bad error) error {
+	if CheckStoredURL(s, true) && !CheckStoredURL(s, false) {
+		return eg.RefuseScheme()
+	}
+	return bad
 }
 
 // ValidPEM reports whether s is at most 64 KiB of PEM certificates that all parse.

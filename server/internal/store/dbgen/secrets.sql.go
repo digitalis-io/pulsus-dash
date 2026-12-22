@@ -36,6 +36,35 @@ func (q *Queries) ActiveDataKey(ctx context.Context, orgID pgtype.UUID) (ActiveD
 	return i, err
 }
 
+const advisoryXactLockHeld = `-- name: AdvisoryXactLockHeld :one
+SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_locks l WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 1
+  AND l.database = (SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname = pg_catalog.current_database())
+  AND l.classid::bigint = $1::bigint AND l.objid::bigint = $2::bigint)::boolean AS held
+`
+
+type AdvisoryXactLockHeldParams struct {
+	Hi int64
+	Lo int64
+}
+
+// Whether some transaction of this database holds the advisory lock (hi, lo).
+func (q *Queries) AdvisoryXactLockHeld(ctx context.Context, arg AdvisoryXactLockHeldParams) (bool, error) {
+	row := q.db.QueryRow(ctx, advisoryXactLockHeld, arg.Hi, arg.Lo)
+	var held bool
+	err := row.Scan(&held)
+	return held, err
+}
+
+const clearStatsSnapshot = `-- name: ClearStatsSnapshot :exec
+SELECT pg_catalog.pg_stat_clear_snapshot()
+`
+
+// Within a transaction pg_stat_activity repeats its first answer; this makes the next one current.
+func (q *Queries) ClearStatsSnapshot(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, clearStatsSnapshot)
+	return err
+}
+
 const dataKey = `-- name: DataKey :one
 SELECT id, wrapped_dek, kek_ref, created_at, retired_at FROM data_keys WHERE org_id = $1 AND id = $2
 `
@@ -67,7 +96,7 @@ func (q *Queries) DataKey(ctx context.Context, arg DataKeyParams) (DataKeyRow, e
 }
 
 const dataKeyForUpdate = `-- name: DataKeyForUpdate :one
-SELECT id, wrapped_dek, kek_ref, created_at, retired_at FROM data_keys WHERE org_id = $1 AND id = $2 FOR UPDATE
+SELECT id, wrapped_dek, kek_ref, created_at, retired_at FROM data_keys WHERE org_id = $1 AND id = $2 FOR NO KEY UPDATE
 `
 
 type DataKeyForUpdateParams struct {
@@ -83,6 +112,8 @@ type DataKeyForUpdateRow struct {
 	RetiredAt  pgtype.Timestamptz
 }
 
+// For a re-wrap (#603). NO KEY: a concurrent secret write, whose foreign key takes FOR KEY SHARE on
+// this row, is not blocked.
 func (q *Queries) DataKeyForUpdate(ctx context.Context, arg DataKeyForUpdateParams) (DataKeyForUpdateRow, error) {
 	row := q.db.QueryRow(ctx, dataKeyForUpdate, arg.OrgID, arg.ID)
 	var i DataKeyForUpdateRow
@@ -111,6 +142,44 @@ func (q *Queries) DeleteSecret(ctx context.Context, arg DeleteSecretParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const heldVirtualXIDs = `-- name: HeldVirtualXIDs :many
+SELECT DISTINCT l.virtualxid::text AS vxid FROM pg_catalog.pg_locks l
+WHERE l.locktype = 'virtualxid' AND l.mode = 'ExclusiveLock' AND l.granted AND l.virtualxid = ANY ($1::text[])
+`
+
+// Those of the given virtual transaction ids whose transactions have not ended.
+func (q *Queries) HeldVirtualXIDs(ctx context.Context, vxids []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, heldVirtualXIDs, vxids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var vxid string
+		if err := rows.Scan(&vxid); err != nil {
+			return nil, err
+		}
+		items = append(items, vxid)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const inRecovery = `-- name: InRecovery :one
+SELECT pg_catalog.pg_is_in_recovery()::boolean AS in_recovery
+`
+
+// Whether the connection reaches a standby, which may lack committed data keys.
+func (q *Queries) InRecovery(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, inRecovery)
+	var in_recovery bool
+	err := row.Scan(&in_recovery)
+	return in_recovery, err
 }
 
 const insertDataKey = `-- name: InsertDataKey :execrows
@@ -193,6 +262,35 @@ func (q *Queries) InsertSecretIfAbsent(ctx context.Context, arg InsertSecretIfAb
 	return items, nil
 }
 
+const kEKCensus = `-- name: KEKCensus :many
+SELECT c.kek_ref::text AS kek_ref, c.n::bigint AS n FROM public.secrets_kek_census() c
+`
+
+type KEKCensusRow struct {
+	KekRef string
+	N      int64
+}
+
+func (q *Queries) KEKCensus(ctx context.Context) ([]KEKCensusRow, error) {
+	rows, err := q.db.Query(ctx, kEKCensus)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []KEKCensusRow
+	for rows.Next() {
+		var i KEKCensusRow
+		if err := rows.Scan(&i.KekRef, &i.N); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockSecretSlot = `-- name: LockSecretSlot :exec
 SELECT pg_advisory_xact_lock($1::bigint)
 `
@@ -200,6 +298,76 @@ SELECT pg_advisory_xact_lock($1::bigint)
 func (q *Queries) LockSecretSlot(ctx context.Context, key int64) error {
 	_, err := q.db.Exec(ctx, lockSecretSlot, key)
 	return err
+}
+
+const openTransactions = `-- name: OpenTransactions :many
+SELECT l.virtualxid::text AS vxid, l.pid::int AS pid, coalesce(a.usename::text, a.usesysid::text)::text AS role
+FROM pg_catalog.pg_locks l JOIN pg_catalog.pg_stat_activity a ON a.pid = l.pid
+WHERE l.locktype = 'virtualxid' AND l.mode = 'ExclusiveLock' AND l.granted
+  AND a.datname = pg_catalog.current_database() AND a.usesysid IS NOT NULL AND l.pid <> pg_catalog.pg_backend_pid()
+ORDER BY l.pid
+`
+
+type OpenTransactionsRow struct {
+	Vxid string
+	Pid  int32
+	Role string
+}
+
+// The transactions open now in the other sessions of this database, of every role: each holds an
+// exclusive lock on its own virtual transaction id from its start to its end. Any role may read
+// pg_locks, and pid, datname and usename of pg_stat_activity. A session without a user (autovacuum)
+// writes no data key.
+func (q *Queries) OpenTransactions(ctx context.Context) ([]OpenTransactionsRow, error) {
+	rows, err := q.db.Query(ctx, openTransactions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OpenTransactionsRow
+	for rows.Next() {
+		var i OpenTransactionsRow
+		if err := rows.Scan(&i.Vxid, &i.Pid, &i.Role); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const preparedTransactions = `-- name: PreparedTransactions :many
+SELECT p.gid::text AS gid, p.owner::text AS role FROM pg_catalog.pg_prepared_xacts p
+WHERE p.database = pg_catalog.current_database() ORDER BY p.prepared
+`
+
+type PreparedTransactionsRow struct {
+	Gid  string
+	Role string
+}
+
+// The prepared transactions of this database. Preparing releases the virtual transaction id, but the
+// transaction's rows are not committed.
+func (q *Queries) PreparedTransactions(ctx context.Context) ([]PreparedTransactionsRow, error) {
+	rows, err := q.db.Query(ctx, preparedTransactions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PreparedTransactionsRow
+	for rows.Next() {
+		var i PreparedTransactionsRow
+		if err := rows.Scan(&i.Gid, &i.Role); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const retireDataKey = `-- name: RetireDataKey :exec
@@ -214,6 +382,71 @@ type RetireDataKeyParams struct {
 func (q *Queries) RetireDataKey(ctx context.Context, arg RetireDataKeyParams) error {
 	_, err := q.db.Exec(ctx, retireDataKey, arg.OrgID, arg.ID)
 	return err
+}
+
+const rewrapDataKey = `-- name: RewrapDataKey :execrows
+UPDATE data_keys SET wrapped_dek = $3, kek_ref = $4
+WHERE org_id = $1 AND id = $2 AND kek_ref = $5
+`
+
+type RewrapDataKeyParams struct {
+	OrgID      pgtype.UUID
+	ID         pgtype.UUID
+	WrappedDek []byte
+	ToKek      string
+	FromKek    string
+}
+
+// A compare-and-set on the KEK: the wrapped key and the id of the KEK that wraps it change together.
+func (q *Queries) RewrapDataKey(ctx context.Context, arg RewrapDataKeyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, rewrapDataKey,
+		arg.OrgID,
+		arg.ID,
+		arg.WrappedDek,
+		arg.ToKek,
+		arg.FromKek,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const scanDataKeys = `-- name: ScanDataKeys :many
+SELECT k.org_id::uuid AS org_id, k.id::uuid AS id, k.kek_ref::text AS kek_ref
+FROM public.secrets_data_keys($1::uuid, $2::uuid, $3::int) k
+`
+
+type ScanDataKeysParams struct {
+	AfterOrg pgtype.UUID
+	AfterID  pgtype.UUID
+	Lim      int32
+}
+
+type ScanDataKeysRow struct {
+	OrgID  pgtype.UUID
+	ID     pgtype.UUID
+	KekRef string
+}
+
+func (q *Queries) ScanDataKeys(ctx context.Context, arg ScanDataKeysParams) ([]ScanDataKeysRow, error) {
+	rows, err := q.db.Query(ctx, scanDataKeys, arg.AfterOrg, arg.AfterID, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ScanDataKeysRow
+	for rows.Next() {
+		var i ScanDataKeysRow
+		if err := rows.Scan(&i.OrgID, &i.ID, &i.KekRef); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const secretByID = `-- name: SecretByID :one
@@ -287,7 +520,8 @@ type SecretByOwnerRow struct {
 }
 
 // The secret store (#571, T11 §4.7, T18-019). Every query names org_id = $1 explicitly (T11-002)
-// in addition to the row-level security policies. No query crosses organisations.
+// in addition to the row-level security policies. No query crosses organisations, except the two
+// functions near the end, which only pulsus_maint may execute (#603).
 func (q *Queries) SecretByOwner(ctx context.Context, arg SecretByOwnerParams) (SecretByOwnerRow, error) {
 	row := q.db.QueryRow(ctx, secretByOwner,
 		arg.OrgID,
