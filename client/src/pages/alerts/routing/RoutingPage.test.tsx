@@ -200,6 +200,21 @@ describe('preview (#764 §4.3, acceptance 1)', () => {
     expect(put).toHaveBeenCalledTimes(1);
   });
 
+  it('a save without checking shows no counts of an earlier answer', async () => {
+    const s = await openRouting();
+    const routes = [{ at: [], routeId: 'root', contactPoint: null, certain: 77, possible: 0 }];
+    s.routing.answer = (req) => (req.policy === undefined ? {} : { routes });
+    await add(s, 'a');
+    await settled();
+    // The form changes, and from here on nothing can be checked.
+    vi.spyOn(s.api, 'routingDestinations').mockRejectedValue(new ApiError('unavailable', 'down'));
+    await s.user.type(within(panel()).getByLabelText('Value 1'), 'b');
+    await s.user.click(await screen.findByRole('button', { name: 'Save without checking' }));
+    expect(await screen.findByText('Saved as v9')).toBeTruthy();
+    expect(await screen.findByText('Could not check')).toBeTruthy();
+    expect(root().textContent).not.toContain('77');
+  });
+
   it('shows a refusal once its field is left, and on Save', async () => {
     const s = await openRouting();
     await rowOf('1');

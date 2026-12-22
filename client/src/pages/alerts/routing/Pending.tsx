@@ -90,7 +90,8 @@ export function Pending(p: {
     };
     try {
       const r = await api.savePolicy(policy.etag, tree);
-      p.onSaved(r.policy, r.changed, data);
+      // After a failed check the last answer is about an earlier form.
+      p.onSaved(r.policy, r.changed, error === null ? data : null);
       return;
     } catch (e) {
       if (e instanceof PolicyConflictError) await settle(e.current);
