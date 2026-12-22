@@ -1985,12 +1985,15 @@ Adaptive Card, email HTML and text, and SMS truncated to 160 characters with a `
 - **The name in the default title** is `.AlertName`, worked out once per notification over the
   alerts selected for sending: the group's `alertname` when it has one; else the `alertname` the
   alerts share, or that of the lead alert and ` + N more`, N counting the other names. The lead
-  (`model.LeadAlert`) is the alert that started first, ties by name, then by fingerprint; the push
-  link opens it, and every list but the webhook's payload shows it first. A
+  (`model.LeadAlert`) is the alert that started first, ties by name, then by fingerprint; a held
+  member (its rule is paused) leads only when nothing else fires. The push link opens the lead, and
+  every list shows it first but the webhook's payload and a pipeline notification's, which keep
+  their order. A
   notification with a firing alert names only the rules that fire. The all-resolved payload carries
   the members its last row listed as firing, with their starts, so it has the same name; nothing is
-  stored for it. The exception is a rule renamed while it fires, in a group that is not by
-  `alertname`: its resolved message has the new name. The name passes the policy under the key `alertname` before it is cut to 200
+  stored for it. The exceptions are a rule renamed while it fires, in a group that is not by
+  `alertname` (its resolved message has the new name), and a rule paused at the last firing message
+  and resumed before the end (it may lead again). The name passes the policy under the key `alertname` before it is cut to 200
   characters, as `.Incident.Title` now does. Without any name (one of only spaces is none) the title leaves its place out.
   Overrides are not changed, and `.GroupLabels.alertname` keeps its meaning.
 

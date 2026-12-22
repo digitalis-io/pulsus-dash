@@ -169,15 +169,18 @@ worked out once per notification, over the alerts selected for sending
 - **A group by `alertname`** is always named by the group's label, so it keeps its name when the rule
   is renamed while it fires.
 - **The lead** is one alert: of the firing ones (of all when none fires) the one that started first,
-  ties by name, then by fingerprint; one without a name leads only when none has one. The order of
+  ties by name, then by fingerprint. An alert of a paused rule, which stays listed as firing while its
+  rule is paused, leads only when nothing else fires, and one without a name only after those with one. The order of
   the alerts in the payload does not matter. The [push link](alert-links.md) opens this alert, and
   the Slack, Teams, email and PagerDuty lists show it first, before the others in the payload's
   order, so `index .Alerts 0` in an override is the lead there. The webhook keeps its own order
-  (by start, then fingerprint).
+  (by start, then fingerprint), and a pipeline notification the watchdog's (undelivered findings
+  first).
 - **Firing and resolved agree.** The dispatcher's resolved message carries the members its last
   message listed as firing, with the same starts, so both have the same name, also when others
-  resolved in between. There are three exceptions. An alert that was inhibited meanwhile and
-  ends with the rest is named again. One whose rule was disabled meanwhile is not. And a rule
+  resolved in between. There are four exceptions. An alert that was inhibited meanwhile and
+  ends with the rest is named again. One whose rule was disabled meanwhile is not. One whose rule was
+  paused at the last firing message and is resumed before the end may lead again. And a rule
   renamed while it fires is resolved under its new name, unless the group is by `alertname`: alerts
   carry the rule's title as it is when the message is made.
 - **Alerts not sent.** A rule whose alerts the webhook's `maxAlerts` left out is neither named nor
