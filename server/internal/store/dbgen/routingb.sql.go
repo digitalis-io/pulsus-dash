@@ -980,7 +980,8 @@ func (q *Queries) UsedByGroups(ctx context.Context, arg UsedByGroupsParams) (int
 }
 
 const usedByRules = `-- name: UsedByRules :many
-SELECT r.id, r.uid, r.title, coalesce(v.spec->'labels', '{}'::jsonb)::text AS labels
+SELECT r.id, r.uid, r.title, coalesce(v.spec->'labels', '{}'::jsonb)::text AS labels, coalesce(v.spec->>'severity', '')::text AS severity,
+  coalesce((v.spec->>'notify')::boolean, true)::boolean AS notify
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 WHERE r.org_id = $1 AND r.deleted_at IS NULL
   AND ($2::boolean OR EXISTS (
@@ -997,14 +998,16 @@ type UsedByRulesParams struct {
 }
 
 type UsedByRulesRow struct {
-	ID     pgtype.UUID
-	Uid    string
-	Title  string
-	Labels string
+	ID       pgtype.UUID
+	Uid      string
+	Title    string
+	Labels   string
+	Severity string
+	Notify   bool
 }
 
 // UsedByRules are the organisation's live rules the caller may read (T11-024, #530), with the
-// head spec's labels.
+// head spec's labels, severity and notify (absent: true).
 func (q *Queries) UsedByRules(ctx context.Context, arg UsedByRulesParams) ([]UsedByRulesRow, error) {
 	rows, err := q.db.Query(ctx, usedByRules,
 		arg.OrgID,
@@ -1024,6 +1027,8 @@ func (q *Queries) UsedByRules(ctx context.Context, arg UsedByRulesParams) ([]Use
 			&i.Uid,
 			&i.Title,
 			&i.Labels,
+			&i.Severity,
+			&i.Notify,
 		); err != nil {
 			return nil, err
 		}

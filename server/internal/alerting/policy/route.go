@@ -9,9 +9,10 @@ type Failed struct {
 	Value   *string `json:"value"`
 }
 
-// Step is one node of a routing trace.
+// Step is one node of a routing trace; At is its place in the tree (Node.At).
 type Step struct {
 	RouteID   string  `json:"routeId"`
+	At        []int   `json:"at"`
 	Depth     int     `json:"depth"`
 	Evaluated bool    `json:"evaluated"`
 	Matched   bool    `json:"matched"`
@@ -44,7 +45,7 @@ type Trace struct {
 // siblings try; a matched node descends, and with no matching child it is itself the match. The
 // dispatcher and the simulator both call it.
 func (c *Compiled) Route(labels map[string]string) Trace {
-	tr := Trace{Steps: []Step{{RouteID: c.root.node.ID, Evaluated: true, Matched: true}}}
+	tr := Trace{Steps: []Step{{RouteID: c.root.node.ID, At: c.root.node.At, Evaluated: true, Matched: true}}}
 	c.walk(c.root, labels, 0, &tr)
 	return tr
 }
@@ -52,7 +53,7 @@ func (c *Compiled) Route(labels map[string]string) Trace {
 func (c *Compiled) walk(n *cnode, labels map[string]string, depth int, tr *Trace) {
 	matched, stopped := false, false
 	for _, ch := range n.children {
-		st := Step{RouteID: ch.node.ID, Depth: depth + 1, Continue: ch.cont}
+		st := Step{RouteID: ch.node.ID, At: ch.node.At, Depth: depth + 1, Continue: ch.cont}
 		if stopped {
 			tr.Steps = append(tr.Steps, st)
 			continue

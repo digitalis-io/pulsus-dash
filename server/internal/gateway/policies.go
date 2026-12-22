@@ -29,7 +29,11 @@ import (
 type NotificationPolicies interface {
 	Get(ctx context.Context, rc *core.RequestCtx) (policy.View, error)
 	Save(ctx context.Context, rc *core.RequestCtx, ifMatch int64, raw []byte) (policy.SaveResult, error)
+	// SaveAsWritten is Save without the editor's @incident default (#764).
+	SaveAsWritten(ctx context.Context, rc *core.RequestCtx, ifMatch int64, raw []byte) (policy.SaveResult, error)
 	Simulate(ctx context.Context, rc *core.RequestCtx, req policy.SimRequest) (policy.SimResult, error)
+	// Destinations answers where the rules' alerts go, and which a draft moves (#764).
+	Destinations(ctx context.Context, rc *core.RequestCtx, req policy.DestRequest) (policy.DestResult, error)
 	// RouteSets routes a backtest's label sets through the routed version (#578).
 	RouteSets(ctx context.Context, rc *core.RequestCtx, sets []map[string]string) (policy.RouteSetsResult, error)
 	// Import converts a YAML route block and saves it unless a dry run (#635 §3.3); Export writes
@@ -41,6 +45,7 @@ type NotificationPolicies interface {
 const (
 	policyRoute       = "/api/dash/v1/alerting/notification-policy"
 	simulateRoute     = "/api/dash/v1/alerting/routing/simulate"
+	destinationsRoute = "/api/dash/v1/alerting/routing/destinations"
 	policyImportRoute = "/api/dash/v1/alerting/notification-policy/import"
 	policyExportRoute = "/api/dash/v1/alerting/notification-policy/export"
 	// maxSimSources bounds a simulation's given inhibition sources (#635 §3.3).
@@ -58,6 +63,7 @@ func (a *policyRoutes) mount(r chi.Router) {
 	r.Get(policyRoute, a.get)
 	r.Put(policyRoute, a.put)
 	r.Post(simulateRoute, a.simulate)
+	r.Post(destinationsRoute, a.destinations)
 	r.Post(policyImportRoute, a.importYAML)
 	r.Get(policyExportRoute, a.export)
 }
@@ -108,6 +114,7 @@ type (
 	}
 	simMatchJSON struct {
 		RouteID     string            `json:"routeId"`
+		At          []int             `json:"at"`
 		RoutePath   []string          `json:"routePath"`
 		Name        string            `json:"name"`
 		Receiver    simReceiverJSON   `json:"receiver"`
@@ -258,11 +265,12 @@ func (a *policyRoutes) put(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, api.Invalid, msgIfMatchBad)
 		return
 	}
+	save := a.d.Policies.Save
 	raw, ok := policyBody(w, r)
 	if !ok {
 		return
 	}
-	res, err := a.d.Policies.Save(r.Context(), ruleRC(r.Context()), ifMatch, raw)
+	res, err := save(r.Context(), ruleRC(r.Context()), ifMatch, raw)
 	if err != nil {
 		a.fail(r.Context(), w, "save", "", err)
 		return
@@ -392,7 +400,7 @@ func (a *policyRoutes) simulate(w http.ResponseWriter, r *http.Request) {
 		out.Inhibition.InhibitedBy = &simInhibitedByJSON{ID: by.ID, Name: by.Name, Source: by.Source}
 	}
 	for _, m := range res.Matches {
-		out.Matches = append(out.Matches, simMatchJSON{RouteID: m.RouteID, RoutePath: m.RoutePath, Name: m.Name,
+		out.Matches = append(out.Matches, simMatchJSON{RouteID: m.RouteID, At: m.At, RoutePath: m.RoutePath, Name: m.Name,
 			Receiver: simReceiverJSON{Ref: m.Receiver.Ref, UID: m.Receiver.UID, Name: m.Receiver.Name, Missing: m.Receiver.Missing},
 			GroupBy:  m.GroupBy, GroupLabels: m.GroupLabels, GroupKey: m.GroupKey, OwnerOfOrigin: m.OwnerOfOrigin,
 			Timings: simTimingsJSON{GroupWaitMs: m.Timing.GroupWait.Milliseconds(), GroupIntervalMs: m.Timing.GroupInterval.Milliseconds(),
@@ -400,6 +408,12 @@ func (a *policyRoutes) simulate(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, out)
+}
+
+// destinations answers POST …/routing/destinations (#764): where the rules the caller reads send
+// their alerts, and which of them a draft moves.
+func (a *policyRoutes) destinations(w http.ResponseWriter, _ *http.Request) {
+	a.available(w)
 }
 
 // importYAML answers POST …/notification-policy/import?dryRun=true|false (#635 §3.3): a YAML route

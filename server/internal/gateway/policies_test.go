@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -15,6 +16,23 @@ import (
 type fakePolicies struct {
 	version int64
 	saves   int
+	written int
+	dest    *policy.DestRequest
+}
+
+func (f *fakePolicies) SaveAsWritten(ctx context.Context, rc *core.RequestCtx, ifMatch int64, raw []byte) (policy.SaveResult, error) {
+	f.written++
+	return f.Save(ctx, rc, ifMatch, raw)
+}
+
+func (f *fakePolicies) Destinations(_ context.Context, _ *core.RequestCtx, req policy.DestRequest) (policy.DestResult, error) {
+	f.dest = &req
+	if req.Draft != nil {
+		if _, fe := policy.ParseTree(req.Draft); fe != nil {
+			return policy.DestResult{}, &policy.ValidationError{Fields: fe}
+		}
+	}
+	return policy.DestResult{Version: f.version, Scope: "all", Routes: []policy.RouteDest{}, Labels: []policy.LabelValues{}, Rules: []policy.RuleDest{}}, nil
 }
 
 func (f *fakePolicies) RouteSets(context.Context, *core.RequestCtx, []map[string]string) (policy.RouteSetsResult, error) {
@@ -215,5 +233,62 @@ func TestPolicyOwnerOfOriginWire(t *testing.T) {
 	}
 	if v, ok := m1["ownerOfOrigin"]; !ok || v != false {
 		t.Errorf("plain match %v, want ownerOfOrigin false present", m1)
+	}
+}
+
+// TestDestinationsGateway (#764 §3.1): a question is decoded strictly, with the pointer of what is
+// wrong; a refused draft's fields are under /policy; one rule reaches the service as sent.
+func TestDestinationsGateway(t *testing.T) {
+	const path = "/api/dash/v1/alerting/routing/destinations"
+	f := &fakePolicies{version: 3}
+	h := New(Deps{Policies: f, Org: core.OrgID{1}})
+	many := make([]string, 65)
+	for i := range many {
+		many[i] = `"l` + strconv.Itoa(i) + `":"x"`
+	}
+	for body, ptr := range map[string]string{
+		`[]`:                  "",
+		`{"Policy":{}}`:       "/Policy",
+		`{"policy":null}`:     "/policy",
+		`{"rule":null}`:       "/rule",
+		`{"rule":{"a/b":""}}`: "/rule/a~1b",
+		`{"rule":{"severity":"SEV1","labels":{}}}`:                                        "/rule/title",
+		`{"rule":{"title":"T","severity":null,"labels":{}}}`:                              "/rule/severity",
+		`{"rule":{"title":"T","severity":"SEV1"}}`:                                        "/rule/labels",
+		`{"rule":{"uid":1,"title":"T","severity":"","labels":{}}}`:                        "/rule/uid",
+		`{"rule":{"title":"T","severity":"","labels":{"team":null}}}`:                     "/rule/labels/team",
+		`{"rule":{"title":"T","severity":"","labels":{` + strings.Join(many, ",") + `}}}`: "/rule/labels",
+		`{"policy":{"routes":[{"nope":1}]}}`:                                              "/policy/routes/0/nope",
+	} {
+		r := doRule(t, h, "POST", path, body, nil)
+		if _, _, fields := errorOf(r); r.status != 400 || !slices.Equal(fields, []string{ptr + " policy.schema.invalid"}) {
+			t.Errorf("%.80s = %d %v, want 400 at %q", body, r.status, fields, ptr)
+		}
+	}
+	if r := doRule(t, h, "POST", path, `{"policy":{"receiver":"`+strings.Repeat("a", policy.MaxBodyBytes)+`"}}`, nil); r.status != 413 {
+		t.Errorf("1 MiB and more = %d, want 413", r.status)
+	}
+	r := doRule(t, h, "POST", path, `{"rule":{"title":"","severity":"SEV1","labels":{"team":"a"}}}`, nil)
+	if r.status != 200 || r.header.Get("Cache-Control") != "no-store" || r.body["version"] != float64(3) {
+		t.Errorf("one rule = %d %s (Cache-Control %q)", r.status, r.raw, r.header.Get("Cache-Control"))
+	}
+	if d := f.dest; d == nil || d.Rule == nil || d.Rule.Severity != "SEV1" || d.Rule.Labels["team"] != "a" || d.Draft != nil || !d.Readable.All {
+		t.Errorf("the service was asked %+v", d)
+	}
+}
+
+// TestSaveAsWrittenGateway (#764 §3.2): newRoutes=asWritten stores as written, absent keeps the
+// default, another value is 400.
+func TestSaveAsWrittenGateway(t *testing.T) {
+	f := &fakePolicies{}
+	h := New(Deps{Policies: f, Org: core.OrgID{1}})
+	for i, c := range []struct {
+		query           string
+		status, written int
+	}{{"", 200, 0}, {"?newRoutes=asWritten", 200, 1}, {"?newRoutes=x", 400, 1}, {"?newRoutes=", 400, 1}} {
+		r := doRule(t, h, "PUT", policyPath+c.query, `{"routes":[]}`, map[string]string{"If-Match": `"` + strconv.FormatInt(f.version, 10) + `"`})
+		if r.status != c.status || f.written != c.written {
+			t.Errorf("%d: %q = %d, %d as written, want %d, %d", i, c.query, r.status, f.written, c.status, c.written)
+		}
 	}
 }

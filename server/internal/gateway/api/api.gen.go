@@ -1370,6 +1370,27 @@ func (e DatasourceStatusState) Valid() bool {
 	}
 }
 
+// Defines values for DestinationNobody.
+const (
+	Missing       DestinationNobody = "missing"
+	NoDefault     DestinationNobody = "no_default"
+	NoIntegration DestinationNobody = "no_integration"
+)
+
+// Valid indicates whether the value is a known member of the DestinationNobody enum.
+func (e DestinationNobody) Valid() bool {
+	switch e {
+	case Missing:
+		return true
+	case NoDefault:
+		return true
+	case NoIntegration:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for EmailIntegrationKind.
 const (
 	EmailIntegrationKindEmail EmailIntegrationKind = "email"
@@ -2699,6 +2720,24 @@ func (e RetentionPolicyUnit) Valid() bool {
 	case Day:
 		return true
 	case Month:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RoutingDestinationsScope.
+const (
+	RoutingDestinationsScopeAll      RoutingDestinationsScope = "all"
+	RoutingDestinationsScopeReadable RoutingDestinationsScope = "readable"
+)
+
+// Valid indicates whether the value is a known member of the RoutingDestinationsScope enum.
+func (e RoutingDestinationsScope) Valid() bool {
+	switch e {
+	case RoutingDestinationsScopeAll:
+		return true
+	case RoutingDestinationsScopeReadable:
 		return true
 	default:
 		return false
@@ -6279,6 +6318,33 @@ type DatasourceStatus struct {
 // DatasourceStatusState defines model for DatasourceStatus.State.
 type DatasourceStatusState string
 
+// Destination defines model for Destination.
+type Destination struct {
+	// At A route's place in the tree: the child indexes from the root ([] is the root)
+	At PolicyRouteAt `json:"at"`
+
+	// Certain Every alert of the rule goes here, whatever its other labels are
+	Certain      bool              `json:"certain"`
+	ContactPoint *DestinationPoint `json:"contactPoint"`
+
+	// Nobody Why nobody is notified: there is no default contact point, the contact point is gone, or none of its integrations is enabled
+	Nobody *DestinationNobody `json:"nobody,omitempty"`
+
+	// OwnerOfOrigin The owner of the origin is notified; contactPoint is then the fallback
+	OwnerOfOrigin bool   `json:"ownerOfOrigin"`
+	RouteId       string `json:"routeId"`
+	RouteName     string `json:"routeName"`
+}
+
+// DestinationNobody Why nobody is notified: there is no default contact point, the contact point is gone, or none of its integrations is enabled
+type DestinationNobody string
+
+// DestinationPoint defines model for DestinationPoint.
+type DestinationPoint struct {
+	Name string `json:"name"`
+	Uid  string `json:"uid"`
+}
+
 // EmailAuth defines model for EmailAuth.
 type EmailAuth struct {
 	// Password The only read form of a secret (T18-020); last4 only for values of 16 or more characters, and never for a value that ends in a credential (a Microsoft Teams URL).
@@ -7311,7 +7377,7 @@ type PlannedRankReason string
 // PolicyDuration <int><unit> terms in this order, kept as written; at most 365 days
 type PolicyDuration = string
 
-// PolicyGroupBy Label names, or exactly ["..."] (every routing label), or exactly ["@incident"] (one group per incident and receiver, #694: the group key is the incident's, decided at dispatch; the simulator shows r1|<ref>|@incident); [] is one group per receiver. A save stores a route new to the head (by id) whose groupBy is unset with ["@incident"]; the root and the routes already in the head are kept as written
+// PolicyGroupBy Label names, or exactly ["..."] (every routing label), or exactly ["@incident"] (one group per incident and receiver, #694: the group key is the incident's, decided at dispatch; the simulator shows r1|<ref>|@incident); [] is one group per receiver. A save stores a route new to the head (by id) whose groupBy is unset with ["@incident"], unless newRoutes is asWritten; the root and the routes already in the head are kept as written
 type PolicyGroupBy = []string
 
 // PolicyIDDiff defines model for PolicyIDDiff.
@@ -7362,7 +7428,7 @@ type PolicyMatcherOp string
 type PolicyRoute struct {
 	Continue *bool `json:"continue,omitempty"`
 
-	// GroupBy Label names, or exactly ["..."] (every routing label), or exactly ["@incident"] (one group per incident and receiver, #694: the group key is the incident's, decided at dispatch; the simulator shows r1|<ref>|@incident); [] is one group per receiver. A save stores a route new to the head (by id) whose groupBy is unset with ["@incident"]; the root and the routes already in the head are kept as written
+	// GroupBy Label names, or exactly ["..."] (every routing label), or exactly ["@incident"] (one group per incident and receiver, #694: the group key is the incident's, decided at dispatch; the simulator shows r1|<ref>|@incident); [] is one group per receiver. A save stores a route new to the head (by id) whose groupBy is unset with ["@incident"], unless newRoutes is asWritten; the root and the routes already in the head are kept as written
 	GroupBy *PolicyGroupBy `json:"groupBy,omitempty"`
 
 	// GroupInterval <int><unit> terms in this order, kept as written; at most 365 days
@@ -7387,9 +7453,12 @@ type PolicyRoute struct {
 	Routes         *[]PolicyRoute  `json:"routes,omitempty"`
 }
 
+// PolicyRouteAt A route's place in the tree: the child indexes from the root ([] is the root)
+type PolicyRouteAt = []int
+
 // PolicyTree The root matches every alert; unset root settings take the defaults (groupBy [alertname], 10s, 5m, 4h); receiver absent is the default contact point. At most 500 routes, 12 levels deep.
 type PolicyTree struct {
-	// GroupBy Label names, or exactly ["..."] (every routing label), or exactly ["@incident"] (one group per incident and receiver, #694: the group key is the incident's, decided at dispatch; the simulator shows r1|<ref>|@incident); [] is one group per receiver. A save stores a route new to the head (by id) whose groupBy is unset with ["@incident"]; the root and the routes already in the head are kept as written
+	// GroupBy Label names, or exactly ["..."] (every routing label), or exactly ["@incident"] (one group per incident and receiver, #694: the group key is the incident's, decided at dispatch; the simulator shows r1|<ref>|@incident); [] is one group per receiver. A save stores a route new to the head (by id) whose groupBy is unset with ["@incident"], unless newRoutes is asWritten; the root and the routes already in the head are kept as written
 	GroupBy *PolicyGroupBy `json:"groupBy,omitempty"`
 
 	// GroupInterval <int><unit> terms in this order, kept as written; at most 365 days
@@ -7956,6 +8025,76 @@ type RetentionSaveResult struct {
 	Policy  RetentionPolicy `json:"policy"`
 }
 
+// RouteDestination defines model for RouteDestination.
+type RouteDestination struct {
+	// At A route's place in the tree: the child indexes from the root ([] is the root)
+	At PolicyRouteAt `json:"at"`
+
+	// Certain Rules whose alerts all come here
+	Certain      int               `json:"certain"`
+	ContactPoint *DestinationPoint `json:"contactPoint"`
+
+	// Nobody Why nobody is notified: there is no default contact point, the contact point is gone, or none of its integrations is enabled
+	Nobody *DestinationNobody `json:"nobody,omitempty"`
+
+	// Possible Rules whose alerts may come here
+	Possible int    `json:"possible"`
+	RouteId  string `json:"routeId"`
+}
+
+// RoutingDestinations defines model for RoutingDestinations.
+type RoutingDestinations struct {
+	// Draft The request had a policy
+	Draft bool `json:"draft"`
+
+	// Labels The counted rules' labels, severity and alertname first, as suggestions
+	Labels []struct {
+		Name   string   `json:"name"`
+		Values []string `json:"values"`
+	} `json:"labels"`
+
+	// MayMove Rules whose alerts may go elsewhere under policy
+	MayMove int `json:"mayMove"`
+
+	// Moved Rules whose alerts all go elsewhere under policy; 0 without one
+	Moved int `json:"moved"`
+
+	// Nobody Changed rules whose alerts reach nobody or may reach nobody under policy
+	Nobody int `json:"nobody"`
+
+	// RoutedVersion The version alerts follow now
+	RoutedVersion int64 `json:"routedVersion"`
+
+	// Routes The root and every route, depth first, of the draft, else of the head
+	Routes []RouteDestination `json:"routes"`
+
+	// Rules With rule, that rule. Else the changed rules: those reaching nobody first, then the moved, then those that may move
+	Rules []RuleDestination `json:"rules"`
+
+	// Scope readable: only rules the caller reads are counted (T16-036)
+	Scope RoutingDestinationsScope `json:"scope"`
+
+	// Version The head
+	Version int64 `json:"version"`
+}
+
+// RoutingDestinationsScope readable: only rules the caller reads are counted (T16-036)
+type RoutingDestinationsScope string
+
+// RoutingDestinationsRequest defines model for RoutingDestinationsRequest.
+type RoutingDestinationsRequest struct {
+	// Policy The root matches every alert; unset root settings take the defaults (groupBy [alertname], 10s, 5m, 4h); receiver absent is the default contact point. At most 500 routes, 12 levels deep.
+	Policy *PolicyTree `json:"policy,omitempty"`
+
+	// Rule A rule, saved or not; an empty title or severity, or no uid, is an unknown label
+	Rule *struct {
+		Labels   map[string]string `json:"labels"`
+		Severity string            `json:"severity"`
+		Title    string            `json:"title"`
+		Uid      *string           `json:"uid,omitempty"`
+	} `json:"rule,omitempty"`
+}
+
 // RoutingSimulateRequest defines model for RoutingSimulateRequest.
 type RoutingSimulateRequest struct {
 	Labels map[string]string `json:"labels"`
@@ -7994,6 +8133,8 @@ type RoutingSimulation struct {
 		Scope RoutingSimulationInhibitionScope `json:"scope"`
 	} `json:"inhibition"`
 	Matches []struct {
+		// At A route's place in the tree: the child indexes from the root ([] is the root)
+		At          PolicyRouteAt     `json:"at"`
 		GroupBy     []string          `json:"groupBy"`
 		GroupKey    *string           `json:"groupKey"`
 		GroupLabels map[string]string `json:"groupLabels"`
@@ -8016,9 +8157,11 @@ type RoutingSimulation struct {
 		} `json:"timings"`
 	} `json:"matches"`
 	Trace []struct {
-		Continue  bool `json:"continue"`
-		Depth     int  `json:"depth"`
-		Evaluated bool `json:"evaluated"`
+		// At A route's place in the tree: the child indexes from the root ([] is the root)
+		At        PolicyRouteAt `json:"at"`
+		Continue  bool          `json:"continue"`
+		Depth     int           `json:"depth"`
+		Evaluated bool          `json:"evaluated"`
 		Failed    *struct {
 			Matcher string  `json:"matcher"`
 			Value   *string `json:"value"`
@@ -8072,6 +8215,23 @@ type RuleConditionRef string
 
 // RuleConditionType defines model for RuleCondition.Type.
 type RuleConditionType string
+
+// RuleDestination defines model for RuleDestination.
+type RuleDestination struct {
+	// Depends The unknown labels that decide it, under either policy
+	Depends []string `json:"depends"`
+
+	// Labels The known labels
+	Labels map[string]string `json:"labels"`
+
+	// Next Under policy; as now
+	Next *[]Destination `json:"next,omitempty"`
+
+	// Now Under the head. In a list of changed rules, one item per contact point: its first route
+	Now   []Destination `json:"now"`
+	Title string        `json:"title"`
+	Uid   *string       `json:"uid"`
+}
 
 // RuleFanOut defines model for RuleFanOut.
 type RuleFanOut struct {

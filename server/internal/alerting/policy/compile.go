@@ -13,11 +13,13 @@ import (
 	"github.com/google/uuid"
 )
 
-// Node is a compiled node: its id, the ids from the root to it, its name, its effective receiver
-// reference, groupBy (All for "...") and timings.
+// Node is a compiled node: its id, the ids from the root to it, its place in the tree (the child
+// indexes from the root, [] for the root), its name, its effective receiver reference, groupBy (All
+// for "...") and timings.
 type Node struct {
 	ID      string
 	Path    []string
+	At      []int
 	Name    string
 	Ref     string
 	GroupBy []string

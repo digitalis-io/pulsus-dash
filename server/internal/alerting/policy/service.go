@@ -238,6 +238,16 @@ func liveSet(ctx context.Context, tx *store.OrgTx) (map[string]store.LiveContact
 // insert is a conflict), audited as notification_policy.create or .update, and the versions below
 // min(head − 99, routed) are pruned. The dispatcher's state is never written.
 func (s *Service) Save(ctx context.Context, rc *core.RequestCtx, ifMatch int64, raw []byte) (SaveResult, error) {
+	return s.save(ctx, rc, ifMatch, raw, s.o.IncidentDefault)
+}
+
+// SaveAsWritten is Save without the @incident fill (#764): the tree is stored as sent, an unset
+// groupBy too.
+func (s *Service) SaveAsWritten(ctx context.Context, rc *core.RequestCtx, ifMatch int64, raw []byte) (SaveResult, error) {
+	return s.Save(ctx, rc, ifMatch, raw)
+}
+
+func (s *Service) save(ctx context.Context, rc *core.RequestCtx, ifMatch int64, raw []byte, fill bool) (SaveResult, error) {
 	var res SaveResult
 	err := s.o.DB.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		if err := tx.LockRouting(ctx); err != nil {
@@ -254,7 +264,7 @@ func (s *Service) Save(ctx context.Context, rc *core.RequestCtx, ifMatch int64, 
 			return &ValidationError{Fields: fe}
 		}
 		var err error
-		res, _, err = s.saveTree(ctx, tx, rc, ifMatch, t, s.o.IncidentDefault, "")
+		res, _, err = s.saveTree(ctx, tx, rc, ifMatch, t, fill, "")
 		return err
 	})
 	var ce *ConflictError
@@ -496,6 +506,7 @@ type SimReceiver struct {
 // SimMatch is one match of a simulation.
 type SimMatch struct {
 	RouteID     string
+	At          []int
 	RoutePath   []string
 	Name        string
 	Receiver    SimReceiver
@@ -578,7 +589,7 @@ func (s *Service) simulate(ctx context.Context, tx *store.OrgTx, org core.OrgID,
 	for _, m := range tr.Matches {
 		// The receiver is the node's configured one: an owner-of-origin match's fallback (#703); the
 		// group key is by the placement reference.
-		sm := SimMatch{RouteID: m.Node.ID, RoutePath: m.Node.Path, Name: m.Node.Name, GroupBy: m.Node.GroupBy, GroupLabels: m.GroupLabels,
+		sm := SimMatch{RouteID: m.Node.ID, At: m.Node.At, RoutePath: m.Node.Path, Name: m.Node.Name, GroupBy: m.Node.GroupBy, GroupLabels: m.GroupLabels,
 			Timing: m.Node.Timing, Receiver: receiverOf(m.Node.Ref, live), OwnerOfOrigin: m.Node.Owner}
 		key := m.GroupKey
 		if m.Incident {

@@ -1126,6 +1126,7 @@ paths:
       x-permission: alert.policy.write
       parameters:
         - { name: If-Match, in: header, required: false, schema: { type: string, pattern: '^"(0|[1-9][0-9]{0,18})"$' } }
+        - { name: newRoutes, in: query, required: false, schema: { type: string, enum: [asWritten] }, description: 'asWritten (#764) stores the tree as sent. Absent, a route new to the head whose groupBy is unset is stored with ["@incident"]; another value is 400' }
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PolicyTree' } } } }
       responses:
         '200': { description: Saved, or unchanged, headers: { ETag: { description: Strong entity tag of the head version, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/NotificationPolicySaveResult' } } } }
@@ -1175,6 +1176,18 @@ paths:
       responses:
         '200': { description: The matches and the trace, headers: { Cache-Control: { description: no-store, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/RoutingSimulation' } } } }
         '400': { description: 'Not a RoutingSimulateRequest (policy.schema.invalid at "", /labels or /version; policy.simulate.sources at /sources), or a refused draft (fields under /policy)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '413': { description: 'Body over 1 MiB (fields: policy.limits.size)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/routing/destinations:
+    post:
+      operationId: routingDestinations
+      tags: [alerting]
+      description: 'Where the rules'' alerts go (#764), with the dispatcher''s own matchers over the labels each rule fixes: its spec''s labels, severity, alertname, pulsus_rule_uid and alertstate; any other label is unknown, and a destination that depends on one is not certain. Without policy, under the head; with a draft policy (validated as a save is), also which rules move or may move. With rule, that one rule only, which need not be saved: routes and labels are then empty. Counts only rules the caller reads (scope, T16-036); paused rules count, rules with notify off do not. Nothing is stored or audited; the response is not cached. Hand-written handler; excluded from server generation.'
+      x-permission: alert.policy.read
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RoutingDestinationsRequest' } } } }
+      responses:
+        '200': { description: The destinations, headers: { Cache-Control: { description: no-store, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/RoutingDestinations' } } } }
+        '400': { description: 'Not a RoutingDestinationsRequest (policy.schema.invalid at its pointer), or a refused draft (fields under /policy)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '413': { description: 'Body over 1 MiB (fields: policy.limits.size)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/query/promql/range:
@@ -3500,7 +3513,7 @@ components:
         op: { type: string, enum: ['=', '!=', '=~', '!~'] }
         value: { type: string, maxLength: 1024, description: 'A regex (=~, !~) is RE2, anchored, at most 512 bytes and 2 000 instructions' }
     PolicyDuration: { type: string, pattern: '^([0-9]+y)?([0-9]+w)?([0-9]+d)?([0-9]+h)?([0-9]+m)?([0-9]+s)?([0-9]+ms)?$', description: '<int><unit> terms in this order, kept as written; at most 365 days' }
-    PolicyGroupBy: { type: array, maxItems: 32, items: { type: string }, description: 'Label names, or exactly ["..."] (every routing label), or exactly ["@incident"] (one group per incident and receiver, #694: the group key is the incident''s, decided at dispatch; the simulator shows r1|<ref>|@incident); [] is one group per receiver. A save stores a route new to the head (by id) whose groupBy is unset with ["@incident"]; the root and the routes already in the head are kept as written' }
+    PolicyGroupBy: { type: array, maxItems: 32, items: { type: string }, description: 'Label names, or exactly ["..."] (every routing label), or exactly ["@incident"] (one group per incident and receiver, #694: the group key is the incident''s, decided at dispatch; the simulator shows r1|<ref>|@incident); [] is one group per receiver. A save stores a route new to the head (by id) whose groupBy is unset with ["@incident"], unless newRoutes is asWritten; the root and the routes already in the head are kept as written' }
     PolicyRoute:
       type: object
       additionalProperties: false
@@ -3633,6 +3646,76 @@ components:
         builtIn: { type: boolean }
     NotificationPolicySaveResult: { type: object, additionalProperties: false, required: [policy, changed], properties: { policy: { $ref: '#/components/schemas/NotificationPolicy' }, changed: { type: boolean } } }
     NotificationPolicyConflict: { type: object, additionalProperties: false, required: [error, current], properties: { error: { $ref: '#/components/schemas/ErrorBody' }, current: { $ref: '#/components/schemas/NotificationPolicy' } } }
+    PolicyRouteAt: { type: array, items: { type: integer, minimum: 0 }, description: 'A route''s place in the tree: the child indexes from the root ([] is the root)' }
+    RoutingDestinationsRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        policy: { $ref: '#/components/schemas/PolicyTree' }
+        rule:
+          type: object
+          additionalProperties: false
+          required: [title, severity, labels]
+          description: 'A rule, saved or not; an empty title or severity, or no uid, is an unknown label'
+          properties:
+            uid: { type: string }
+            title: { type: string }
+            severity: { type: string }
+            labels: { type: object, maxProperties: 64, additionalProperties: { type: string } }
+    RoutingDestinations:
+      type: object
+      additionalProperties: false
+      required: [version, routedVersion, draft, scope, routes, labels, moved, mayMove, nobody, rules]
+      properties:
+        version: { type: integer, format: int64, minimum: 0, description: The head }
+        routedVersion: { type: integer, format: int64, minimum: 0, description: The version alerts follow now }
+        draft: { type: boolean, description: The request had a policy }
+        scope: { type: string, enum: [all, readable], description: 'readable: only rules the caller reads are counted (T16-036)' }
+        routes: { type: array, items: { $ref: '#/components/schemas/RouteDestination' }, description: 'The root and every route, depth first, of the draft, else of the head' }
+        labels: { type: array, maxItems: 50, items: { type: object, additionalProperties: false, required: [name, values], properties: { name: { type: string }, values: { type: array, maxItems: 50, items: { type: string } } } }, description: 'The counted rules'' labels, severity and alertname first, as suggestions' }
+        moved: { type: integer, description: 'Rules whose alerts all go elsewhere under policy; 0 without one' }
+        mayMove: { type: integer, description: Rules whose alerts may go elsewhere under policy }
+        nobody: { type: integer, description: Changed rules whose alerts reach nobody or may reach nobody under policy }
+        rules: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/RuleDestination' }, description: 'With rule, that rule. Else the changed rules: those reaching nobody first, then the moved, then those that may move' }
+    RouteDestination:
+      type: object
+      additionalProperties: false
+      required: [at, routeId, contactPoint, certain, possible]
+      properties:
+        at: { $ref: '#/components/schemas/PolicyRouteAt' }
+        routeId: { type: string }
+        contactPoint: { $ref: '#/components/schemas/DestinationPoint' }
+        nobody: { $ref: '#/components/schemas/DestinationNobody' }
+        certain: { type: integer, description: Rules whose alerts all come here }
+        possible: { type: integer, description: Rules whose alerts may come here }
+    RuleDestination:
+      type: object
+      additionalProperties: false
+      required: [uid, title, labels, depends, now]
+      properties:
+        uid: { type: [string, 'null'] }
+        title: { type: string }
+        labels: { type: object, additionalProperties: { type: string }, description: The known labels }
+        depends: { type: array, items: { type: string }, description: 'The unknown labels that decide it, under either policy' }
+        now: { type: array, items: { $ref: '#/components/schemas/Destination' }, description: 'Under the head. In a list of changed rules, one item per contact point: its first route' }
+        next: { type: array, items: { $ref: '#/components/schemas/Destination' }, description: Under policy; as now }
+    Destination:
+      type: object
+      additionalProperties: false
+      required: [at, routeId, routeName, ownerOfOrigin, certain, contactPoint]
+      properties:
+        at: { $ref: '#/components/schemas/PolicyRouteAt' }
+        routeId: { type: string }
+        routeName: { type: string }
+        ownerOfOrigin: { type: boolean, description: The owner of the origin is notified; contactPoint is then the fallback }
+        certain: { type: boolean, description: 'Every alert of the rule goes here, whatever its other labels are' }
+        contactPoint: { $ref: '#/components/schemas/DestinationPoint' }
+        nobody: { $ref: '#/components/schemas/DestinationNobody' }
+    DestinationPoint:
+      oneOf:
+        - { type: 'null' }
+        - { type: object, additionalProperties: false, required: [uid, name], properties: { uid: { type: string }, name: { type: string } } }
+    DestinationNobody: { type: string, enum: [no_default, missing, no_integration], description: 'Why nobody is notified: there is no default contact point, the contact point is gone, or none of its integrations is enabled' }
     RoutingSimulateRequest:
       type: object
       additionalProperties: false
@@ -3654,9 +3737,10 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [routeId, routePath, name, receiver, groupBy, groupLabels, groupKey, timings, ownerOfOrigin]
+            required: [routeId, at, routePath, name, receiver, groupBy, groupLabels, groupKey, timings, ownerOfOrigin]
             properties:
               routeId: { type: string }
+              at: { $ref: '#/components/schemas/PolicyRouteAt' }
               routePath: { type: array, items: { type: string } }
               name: { type: string }
               receiver:
@@ -3678,9 +3762,10 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [routeId, depth, evaluated, matched, continue]
+            required: [routeId, at, depth, evaluated, matched, continue]
             properties:
               routeId: { type: string }
+              at: { $ref: '#/components/schemas/PolicyRouteAt' }
               depth: { type: integer }
               evaluated: { type: boolean }
               matched: { type: boolean }

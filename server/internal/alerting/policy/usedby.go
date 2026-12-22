@@ -131,26 +131,33 @@ func (n *cnode) match3(known map[string]string, isKnown func(string) bool) tri {
 	return out
 }
 
-// placements3 is, per node id, whether a rule's alert is placed there (the walk of Route with
-// three-valued matches): placed at a node it reaches when no child matched.
+// placements3 is, per node id a rule's alert can reach, whether it is placed there.
 func (c *Compiled) placements3(known map[string]string, isKnown func(string) bool) map[string]tri {
 	out := map[string]tri{}
+	c.walk3(known, isKnown, func(n *Node, p tri) { out[n.ID] = p })
+	return out
+}
+
+// walk3 is the walk of Route with three-valued matches: it visits every node a rule's alert can
+// reach with whether the alert is placed there, which it is when no child matched.
+func (c *Compiled) walk3(known map[string]string, isKnown func(string) bool, visit func(*Node, tri)) {
 	var walk func(n *cnode, reach tri)
 	walk = func(n *cnode, reach tri) {
 		matched, stopped := triNo, triNo
 		for _, ch := range n.children {
 			m := ch.match3(known, isKnown)
 			eff := min(m, triNot(stopped))
-			walk(ch, min(reach, eff))
+			if r := min(reach, eff); r != triNo {
+				walk(ch, r)
+			}
 			matched = max(matched, eff)
 			if !ch.cont {
 				stopped = max(stopped, m)
 			}
 		}
-		out[n.node.ID] = min(reach, triNot(matched))
+		visit(n.node, min(reach, triNot(matched)))
 	}
 	walk(c.root, triYes)
-	return out
 }
 
 // usesRef reports whether a node's placement reference is the contact point's: its uid (an owner
