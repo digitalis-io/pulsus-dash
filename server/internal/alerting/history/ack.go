@@ -84,7 +84,7 @@ func finite(v *float64) *float64 {
 
 // SetAck implements core.AlertHistory: the ack write (#640 §4.1). An ack that is already effective,
 // or an unack of an instance that is not acked, writes nothing and answers the instance.
-func (s *Service) SetAck(ctx context.Context, rc *core.RequestCtx, ruleUID, instance string, ack bool) (core.AlertInstance, error) {
+func (s *Service) SetAck(ctx context.Context, rc *core.RequestCtx, ruleUID, instance string, ack bool, since *time.Time) (core.AlertInstance, error) {
 	if err := fullScope(rc); err != nil {
 		return core.AlertInstance{}, err
 	}

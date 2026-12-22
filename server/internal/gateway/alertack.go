@@ -47,7 +47,7 @@ func (a *ackRoutes) set(w http.ResponseWriter, r *http.Request, ack bool) {
 		return
 	}
 	ctx := r.Context()
-	inst, err := a.h.d.AlertHistory.SetAck(ctx, ruleRC(ctx), uid, id, ack)
+	inst, err := a.h.d.AlertHistory.SetAck(ctx, ruleRC(ctx), uid, id, ack, nil)
 	if err != nil {
 		if errors.Is(err, core.ErrAckNotActive) {
 			WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: "the instance is not firing, nodata or error",

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"time"
 )
@@ -97,4 +98,41 @@ type EventPage struct {
 	SearchedTo   *time.Time
 	BeforeCapped bool
 	Head         *EventHead
+}
+
+// EventLookup addresses one event: its rule, its instance's opaque id and a time inside the run, in ms. A
+// malformed id names nothing. ReadCheck decides about the rule before anything else is read (nil: not
+// readable), AckCheck whether the caller may acknowledge it, BoardCheck which linked boards are named.
+type EventLookup struct {
+	RuleUID, Instance string
+	At                time.Time
+	ReadCheck         RuleReadFilter
+	AckCheck          func(ctx context.Context, rc *RequestCtx, r RuleAuthzRef) (bool, error)
+	BoardCheck        func(ctx context.Context, rc *RequestCtx, uid string) (bool, error)
+}
+
+// EventOutOfRetention is an event address before the kept history, which begins at Oldest (404
+// history.event.outOfRetention): the same whether there ever was such an event, rule or instance.
+type EventOutOfRetention struct{ Oldest time.Time }
+
+func (*EventOutOfRetention) Error() string { return "history: the time is before the kept history" }
+
+// Why an expired notification was never sent: a newer one replaced it, or its receiver changed.
+const (
+	SkippedNewer    = "newer"
+	SkippedReceiver = "receiverChanged"
+)
+
+// Why people were told of a running alert before this event began, and not again.
+const (
+	ToldPause   = "pause"
+	ToldDamping = "damping"
+)
+
+// ToldBefore is the last delivered message about an earlier run that this event goes on from: when it
+// was delivered, the start it gave, why nobody was told again, and that run's address.
+type ToldBefore struct {
+	At, StartsAt time.Time
+	Cause        string
+	Event        time.Time
 }

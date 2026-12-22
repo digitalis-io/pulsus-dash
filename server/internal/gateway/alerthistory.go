@@ -60,6 +60,7 @@ type historyRoutes struct{ d Deps }
 func (a *historyRoutes) mount(r chi.Router) {
 	r.Get(instancesRoute, a.instances)
 	r.Get(eventsRoute, a.events)
+	r.Get(eventRoute, a.event)
 	r.Get(rulesRoute+"/{uid}/instances/{instance}", a.instance)
 	r.Get(rulesRoute+"/{uid}/history", a.history)
 	r.Get(rulesRoute+"/{uid}/notifications", a.notifications)

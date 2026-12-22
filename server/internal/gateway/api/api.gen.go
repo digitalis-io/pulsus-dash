@@ -98,6 +98,63 @@ func (e AlertEventState) Valid() bool {
 	}
 }
 
+// Defines values for AlertEventDetailEndedBy.
+const (
+	AlertEventDetailEndedByError       AlertEventDetailEndedBy = "error"
+	AlertEventDetailEndedByFiring      AlertEventDetailEndedBy = "firing"
+	AlertEventDetailEndedByNodata      AlertEventDetailEndedBy = "nodata"
+	AlertEventDetailEndedByNormal      AlertEventDetailEndedBy = "normal"
+	AlertEventDetailEndedByPaused      AlertEventDetailEndedBy = "paused"
+	AlertEventDetailEndedByPending     AlertEventDetailEndedBy = "pending"
+	AlertEventDetailEndedByResolved    AlertEventDetailEndedBy = "resolved"
+	AlertEventDetailEndedByRuleDeleted AlertEventDetailEndedBy = "ruleDeleted"
+)
+
+// Valid indicates whether the value is a known member of the AlertEventDetailEndedBy enum.
+func (e AlertEventDetailEndedBy) Valid() bool {
+	switch e {
+	case AlertEventDetailEndedByError:
+		return true
+	case AlertEventDetailEndedByFiring:
+		return true
+	case AlertEventDetailEndedByNodata:
+		return true
+	case AlertEventDetailEndedByNormal:
+		return true
+	case AlertEventDetailEndedByPaused:
+		return true
+	case AlertEventDetailEndedByPending:
+		return true
+	case AlertEventDetailEndedByResolved:
+		return true
+	case AlertEventDetailEndedByRuleDeleted:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertEventDetailState.
+const (
+	AlertEventDetailStateError  AlertEventDetailState = "error"
+	AlertEventDetailStateFiring AlertEventDetailState = "firing"
+	AlertEventDetailStateNodata AlertEventDetailState = "nodata"
+)
+
+// Valid indicates whether the value is a known member of the AlertEventDetailState enum.
+func (e AlertEventDetailState) Valid() bool {
+	switch e {
+	case AlertEventDetailStateError:
+		return true
+	case AlertEventDetailStateFiring:
+		return true
+	case AlertEventDetailStateNodata:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AlertFeedClient0Type.
 const (
 	AlertsSubscribe AlertFeedClient0Type = "alerts.subscribe"
@@ -413,6 +470,42 @@ func (e AlertNotificationSentAs) Valid() bool {
 	case AlertNotificationSentAsFiring:
 		return true
 	case AlertNotificationSentAsResolved:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertNotificationSkipped.
+const (
+	Newer           AlertNotificationSkipped = "newer"
+	ReceiverChanged AlertNotificationSkipped = "receiverChanged"
+)
+
+// Valid indicates whether the value is a known member of the AlertNotificationSkipped enum.
+func (e AlertNotificationSkipped) Valid() bool {
+	switch e {
+	case Newer:
+		return true
+	case ReceiverChanged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AlertNotificationPageToldBeforeCause.
+const (
+	Damping AlertNotificationPageToldBeforeCause = "damping"
+	Pause   AlertNotificationPageToldBeforeCause = "pause"
+)
+
+// Valid indicates whether the value is a known member of the AlertNotificationPageToldBeforeCause enum.
+func (e AlertNotificationPageToldBeforeCause) Valid() bool {
+	switch e {
+	case Damping:
+		return true
+	case Pause:
 		return true
 	default:
 		return false
@@ -4752,6 +4845,107 @@ type AlertEventEndedBy string
 // AlertEventState defines model for AlertEvent.State.
 type AlertEventState string
 
+// AlertEventDetail An alert event with what its page shows (#792, T16-043). headVersion is absent for a deleted rule. log is the rows of the run, newest first: a pending row before its start, its state and flag rows, its acks, and the row that ended it.
+type AlertEventDetail struct {
+	// AckedAt ms since the Unix epoch
+	AckedAt *EpochMs            `json:"ackedAt,omitempty"`
+	AckedBy *openapi_types.UUID `json:"ackedBy,omitempty"`
+
+	// At ms since the Unix epoch
+	At EpochMs `json:"at"`
+
+	// CanAck The caller may acknowledge this rule's alerts (alert.ack)
+	CanAck bool `json:"canAck"`
+
+	// Condition The condition of the version that the event began under, as stored
+	Condition   *map[string]interface{} `json:"condition,omitempty"`
+	Description *string                 `json:"description,omitempty"`
+
+	// End Absent while it runs
+	End *EpochMs `json:"end,omitempty"`
+
+	// EndedBy The state that followed, or the deletion of the rule; only resolved and normal are recoveries
+	EndedBy     *AlertEventDetailEndedBy `json:"endedBy,omitempty"`
+	For         *string                  `json:"for,omitempty"`
+	HeadVersion *int64                   `json:"headVersion,omitempty"`
+	Instance    string                   `json:"instance"`
+
+	// IsPlaceholder The rule-level event of an error or no-series answer
+	IsPlaceholder bool `json:"isPlaceholder"`
+
+	// Labels Redacted, without the rule's own
+	Labels map[string]string `json:"labels"`
+
+	// LastEvalAt The rule's newest evaluation
+	LastEvalAt *EpochMs          `json:"lastEvalAt,omitempty"`
+	Log        []AlertTransition `json:"log"`
+
+	// LogTruncated More than 500 rows: the oldest are left out
+	LogTruncated bool `json:"logTruncated"`
+	Next         *struct {
+		// At ms since the Unix epoch
+		At EpochMs `json:"at"`
+	} `json:"next,omitempty"`
+
+	// Panels The panels the rule is linked to, on boards the caller can read
+	Panels []struct {
+		Board struct {
+			Title string `json:"title"`
+			Uid   string `json:"uid"`
+		} `json:"board"`
+		Panel struct {
+			Id    string `json:"id"`
+			Title string `json:"title"`
+		} `json:"panel"`
+	} `json:"panels"`
+
+	// Previous The instance's event before this one
+	Previous *struct {
+		// At ms since the Unix epoch
+		At EpochMs `json:"at"`
+	} `json:"previous,omitempty"`
+	Rule struct {
+		Deleted bool   `json:"deleted"`
+		Title   string `json:"title"`
+		Uid     string `json:"uid"`
+	} `json:"rule"`
+	RuleVersion int64 `json:"ruleVersion"`
+
+	// RunbookRedacted The redaction changed runbookUrl: it is no link any more
+	RunbookRedacted *bool   `json:"runbookRedacted,omitempty"`
+	RunbookUrl      *string `json:"runbookUrl,omitempty"`
+
+	// SeriesKey The instance's series in the answer of its series route
+	SeriesKey string `json:"seriesKey"`
+
+	// Severity At the start
+	Severity string `json:"severity"`
+
+	// Silenced Now, or at the end
+	Silenced bool `json:"silenced"`
+
+	// Stale The rule should run and is overdue for an evaluation: what is said here is as of lastEvalAt
+	Stale bool `json:"stale"`
+
+	// Start ms since the Unix epoch
+	Start        EpochMs               `json:"start"`
+	StartsBefore bool                  `json:"startsBefore"`
+	State        AlertEventDetailState `json:"state"`
+
+	// Summary The annotations summary, description and runbook_url of the rule as it is now, redacted
+	Summary   *string `json:"summary,omitempty"`
+	Threshold *string `json:"threshold,omitempty"`
+
+	// Value The sample at the start (shortest decimal)
+	Value *string `json:"value,omitempty"`
+}
+
+// AlertEventDetailEndedBy The state that followed, or the deletion of the rule; only resolved and normal are recoveries
+type AlertEventDetailEndedBy string
+
+// AlertEventDetailState defines model for AlertEventDetail.State.
+type AlertEventDetailState string
+
 // AlertEventPage A page of alert events. firingNow, historyFrom, gaps, gapsKnownFrom, staleSince, overdue and noRules are on the first page only. "No alerts" is proven only by a first page without items, cursor, gaps, historyFrom, gapsKnownFrom, staleSince, overdue, noRules and beforeCapped.
 type AlertEventPage struct {
 	// BeforeCapped More events began before the range than are listed
@@ -5103,6 +5297,12 @@ type AlertNotification struct {
 	RouteId string                  `json:"routeId"`
 	SentAs  AlertNotificationSentAs `json:"sentAs"`
 
+	// Skipped Why an expired message was never sent: a newer one replaced it, or its receiver changed
+	Skipped *AlertNotificationSkipped `json:"skipped,omitempty"`
+
+	// StartsAt The start of the alert as the message gives it; with a pause or damping it can lie in an earlier run
+	StartsAt *EpochMs `json:"startsAt,omitempty"`
+
 	// Truncated The job's alerts its body dropped (maxAlerts or the size limit)
 	Truncated int64 `json:"truncated"`
 }
@@ -5116,12 +5316,33 @@ type AlertNotificationOutcome string
 // AlertNotificationSentAs defines model for AlertNotification.SentAs.
 type AlertNotificationSentAs string
 
+// AlertNotificationSkipped Why an expired message was never sent: a newer one replaced it, or its receiver changed
+type AlertNotificationSkipped string
+
 // AlertNotificationPage defines model for AlertNotificationPage.
 type AlertNotificationPage struct {
 	Items      []AlertNotification `json:"items"`
 	NextCursor *string             `json:"nextCursor,omitempty"`
 	Rule       AlertRuleRef        `json:"rule"`
+
+	// ToldBefore With event, on the first page, when no message carries this event as firing: the last delivered one of the earlier run that it goes on from
+	ToldBefore *struct {
+		// At When it was delivered
+		At EpochMs `json:"at"`
+
+		// Cause Why nobody was told again: the rule was paused in between, or its messages are damped
+		Cause AlertNotificationPageToldBeforeCause `json:"cause"`
+
+		// Event The address (at) of that run, of the same instance
+		Event EpochMs `json:"event"`
+
+		// StartsAt ms since the Unix epoch
+		StartsAt EpochMs `json:"startsAt"`
+	} `json:"toldBefore,omitempty"`
 }
+
+// AlertNotificationPageToldBeforeCause Why nobody was told again: the rule was paused in between, or its messages are damped
+type AlertNotificationPageToldBeforeCause string
 
 // AlertNotificationPreview defines model for AlertNotificationPreview.
 type AlertNotificationPreview struct {

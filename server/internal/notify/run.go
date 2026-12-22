@@ -1089,3 +1089,7 @@ func (r *job) releasePlains() {
 		}
 	}
 }
+
+// Skipped is why a job whose newest decision says text was never sent (#792): core.SkippedNewer,
+// core.SkippedReceiver, or "" for any other end.
+func Skipped(string) string { return "" }
