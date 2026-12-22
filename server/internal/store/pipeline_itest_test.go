@@ -182,6 +182,7 @@ const (
 	tNewer     = "superseded: newer notification"
 	tMoved     = "superseded: receiver changed"
 	tHTTP429   = "send failed: HTTP 429"
+	tTokenBad  = "send failed: token endpoint answered HTTP 401 (invalid_client)"
 	tTokenDown = "send failed: token endpoint unreachable (token_timeout)" // #nosec G101 -- an error text
 )
 
@@ -296,7 +297,7 @@ func TestLastFailureCause(t *testing.T) {
 				e    ending
 				want string
 			}{
-				{"a failed token request", ending{status: "failed", last: "send failed: token endpoint answered HTTP 401 (invalid_client)", tokens: 1,
+				{"a failed token request", ending{status: "failed", last: tTokenBad, tokens: 1, // #nosec G101 -- a class and a reason
 					tokenClass: "oauth2_token", tokenReason: "invalid_client"}, "webhook|oauth2_token|-|invalid_client"},
 				{"a token request after an attempt", ending{status: "expired", last: tBeyond, attempt: 1, tokens: 1, tokenClass: "internal", tokenReason: "cluster_cidr",
 					rows: []tryRow{try429(1, "rate_limited")}}, "webhook|internal|-|cluster_cidr"},

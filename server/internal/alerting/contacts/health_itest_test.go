@@ -304,7 +304,7 @@ func TestContactPointLastFailed(t *testing.T) {
 // resolves to, the rule that refused it nor the receiver's body reaches GET, the list or the two
 // tables behind them.
 func TestContactPointWeekLeaksNothing(t *testing.T) {
-	const secret = "path-SENTINEL-0765"
+	const path = "path-SENTINEL-0765"
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newEnv(t, c, envOpts{})
@@ -323,7 +323,7 @@ func TestContactPointWeekLeaksNothing(t *testing.T) {
 			point := func(uid, url string) {
 				e.create(t, cp{UID: uid, Name: uid, Integrations: []map[string]any{hook("hook", map[string]any{"url": value(url)})}})
 			}
-			point("cluster", "https://cluster.example.test/"+secret)
+			point("cluster", "https://cluster.example.test/"+path)
 			w := e.refusing(t, egress.Policy{Mode: egress.ModeOpen})
 			send("cluster")
 			w.stop()
@@ -331,7 +331,7 @@ func TestContactPointWeekLeaksNothing(t *testing.T) {
 			if f := weekOf(t, cluster).LastFailure; f == nil || f.Class != "internal" || f.Reason != "egress_address" {
 				t.Errorf("a cluster address: %+v, want internal, egress_address", f)
 			}
-			point("answers", rc.URL+"/"+secret)
+			point("answers", rc.URL+"/"+path)
 			w = e.worker(t)
 			send("answers")
 			w.stop()
@@ -346,7 +346,7 @@ func TestContactPointWeekLeaksNothing(t *testing.T) {
 					hay = append(hay, []byte(r[0]))
 				}
 			}
-			for _, hidden := range []string{secret, "SECRET-BODY", hiddenCluster, "cluster.example.test"} {
+			for _, hidden := range []string{path, "SECRET-BODY", hiddenCluster, "cluster.example.test"} {
 				secretstest.AssertAbsent(t, []byte(hidden), hay...)
 			}
 			for _, h := range hay[:3] {
