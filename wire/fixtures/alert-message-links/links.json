@@ -177,6 +177,39 @@
       ]
     },
     {
+      "kind": "incidentio",
+      "message": "firing",
+      "links": [
+        "/alerting/rules/checkout-errors?fp=80521fc697467b6a&from=1797930000000&to=now"
+      ]
+    },
+    {
+      "kind": "incidentio",
+      "message": "resolved",
+      "links": [
+        "/alerting/rules/checkout-errors?fp=80521fc697467b6a&from=1797930000000&to=1797936300000"
+      ]
+    },
+    {
+      "kind": "incidentio",
+      "message": "test",
+      "links": []
+    },
+    {
+      "kind": "incidentio",
+      "message": "watchdog",
+      "links": []
+    },
+    {
+      "kind": "incidentio",
+      "message": "override",
+      "links": [
+        "/alerting/rules/checkout-errors?from=1797933600000&to=now",
+        "/alerts/rules",
+        "/alerting/rules/checkout-errors?fp=80521fc697467b6a&from=1797930000000&to=now"
+      ]
+    },
+    {
       "kind": "email",
       "message": "firing",
       "links": [

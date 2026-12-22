@@ -373,6 +373,31 @@ earlier release does not know the kind: a PagerDuty job it claims fails `integra
 supported`, and it neither writes nor honours the send order. **Create PagerDuty integrations only
 after every replica runs this release, and remove them before a rollback.**
 
+### incident.io
+
+The incident.io integration ([incident.io](../server/incidentio.md), #756) posts events to one fixed host. It
+needs:
+
+- **Egress to `api.incident.io`** (`https`). With `egress.mode: allowlist`, add it to `egress.allow_hosts`; a refused send
+  logs `alerting_delivery_refused` with reason `host`.
+- **A KEK**, for the token: without one the integration's jobs fail `secret not usable`.
+
+**Answers.** 429 is `rate_limited`; 5xx and 409 are `retrying` (a 409 is incident.io's "concurrent update", in
+the error text as `(conflict)`); every other 4xx fails at once: 401 for a wrong token, 404 for a deleted source, 402 when
+the account has no credits left. A 202 says that the event was accepted, not that somebody was paged.
+
+**Rate.** incident.io takes 120 requests a minute for each source, with a burst of 60, and drops what is over it. If
+many groups can fire at once, set the contact point's rate limit to **50 notifications per 30 seconds**. If several contact points use
+one source, divide the 50 among them. Each group's latest notification then waits its turn; there are no digests. In
+a storm that outlasts the retries, a page ends `failed` and comes again with the group's repeat.
+
+**Alerts left open.** Changing the URL, or disabling, removing or deleting the integration, leaves its open alerts in
+incident.io: resolve them there. The same holds for a pipeline-health alert opened through a contact point that is no longer the
+fallback. `superseded: newer notification` is normal, as for [PagerDuty](#pagerduty).
+
+**Rolling out.** There is no migration. A replica of an earlier release fails such a job with `integration kind not supported`.
+**Add incident.io integrations only after every replica runs this release, and remove them before a rollback.**
+
 ### Microsoft Teams
 
 The Microsoft Teams integration ([Teams](../server/teams.md), #755) posts cards to the webhook URL of
@@ -977,6 +1002,8 @@ part of that fixed text.
 | `internal` | an egress refusal (the row's `reason` names it: [egress denied](#egress-denied)), a URL that fails the checks at send time, or a fault | no |
 | Slack `(channel_not_found)`, `(channel_is_archived)`, `(no_service)`, `(invalid_token)` | the incoming webhook was removed, its channel archived, or it was revoked: create a new one and replace the URL ([Slack](../server/slack.md#answers-and-errors)) | no |
 | Teams 401, 403, 404 | the Workflows URL is incomplete, its flow wants signed-in callers, or the flow was deleted: copy the URL again or create a new one, and replace it ([Teams](../server/teams.md#answers-and-errors)) | no |
+| incident.io 409 `(conflict)` | a concurrent update of the same alert there | yes |
+| incident.io 401, 402, 404 | the token is wrong, the account has no credits left, or the source was deleted ([incident.io](../server/incidentio.md#the-request)) | no |
 | push 404, 410 | the browser unsubscribed or the app was removed: the endpoint is recorded gone ([push notifications](#push-notifications)) | no |
 | `push subscription gone` (no attempt row) | an earlier 404 or 410 for the same endpoint: nothing was sent; the user must subscribe again | no |
 | push 413 | the push service refused the payload size (it is at most 4096 bytes): a misbehaving service | no |

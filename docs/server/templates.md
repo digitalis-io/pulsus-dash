@@ -98,6 +98,29 @@ integration has carried as firing since it began ([when](alert-delivery.md#new-a
 otherwise and when that is not known (a preview of the templates, a test send). A label `pulsus_state` carries the evaluator's state
 (`firing`, `nodata`, `error`, …).
 
+### The Markdown mode
+
+incident.io renders the text as Markdown (#756). In that mode (`gotmpl.ModeMarkdown`) the value of each action gets a `\`
+before what could start markup or hide where a link goes, and nothing else, so an ordinary alert reads the same even
+where a receiver shows the source. The template's own markup is kept, in an override too.
+
+| In a value | Escaped when |
+|---|---|
+| `[` `]` | always: no link and no image |
+| `` ` `` | always |
+| `*` | always, but in a bare URL |
+| `<` | a letter, `/`, `!` or `?` follows, or it ends the value (the next value could complete a tag). `p99 < 300 ms` stays |
+| `_` | not between two ASCII letters or digits, and not in a bare URL. `node_cpu_seconds_total` stays |
+| `\` | ASCII punctuation follows, or it ends the value. `C:\data` stays |
+| `#` or `~~~` | it starts the value, after any white space: a heading, or a code fence that would take in the text after it |
+| a line break or a tab | becomes a space, so a value stays on its line |
+
+A bare URL (`http://` or `https://`, up to white space, `<`, `>` or a quote) keeps its `_` and `*`, because a `\` would
+become part of the address where bare URLs turn into links. The other rows hold inside it, so it cannot hide where a
+link goes; a URL with a `[` in it gets a `\` and may not open. A value that the template puts first on a line can still start
+a list, a quote or a rule: that ends with its line and changes only the look. The redaction policy runs before the
+escape. `TestMarkdownMode`, `TestMarkdownURL` and `TestMarkdownValueStart` have the cases.
+
 ## Budgets (T16-020)
 
 Every execution has one budget, and each failure is its own code:
@@ -140,6 +163,7 @@ The defaults are embedded (`internal/notify/templates/defaults/`):
 | `slack` | `pulsus.title` | `slack.text`, escaped for chat markup, with bold names and `<url\|Open in Alert Lens>` | — |
 | `email` | `pulsus.title` | `pulsus.text` | `email.html`: the RCA card and the alerts as tables |
 | `teams` | `pulsus.title` | `pulsus.teams`: `pulsus.text` without the link lines (the card has buttons) | — |
+| `incidentio` | `pulsus.title` | `pulsus.text`, in the [Markdown mode](#the-markdown-mode) | — |
 | SMS (preview only) | — | `pulsus.text`, cut at 160 characters | — |
 
 The title is `● Firing (N): <.AlertName> · <severity>` or `✓ Resolved: …`
@@ -177,7 +201,7 @@ worked out once per notification, over the alerts selected for sending
   receiver knows (#783), then the one that started first, ties by name, then by fingerprint. An alert of a paused rule, which stays listed as firing while its
   rule is paused, leads only when nothing else fires, and one without a name only after those with one. The order of
   the alerts in the payload does not matter. The [push link](alert-links.md) opens this alert, and
-  the Slack, Teams, email and PagerDuty lists show it first, then the other new alerts, then the rest,
+  the Slack, Teams, email, PagerDuty and incident.io lists show it first, then the other new alerts, then the rest,
   each in the payload's order, so `index .Alerts 0` in an override is the lead there. The webhook keeps its own order
   (by start, then fingerprint), and a pipeline notification the watchdog's (undelivered findings
   first).

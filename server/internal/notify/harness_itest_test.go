@@ -33,6 +33,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/incidentio"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/oauth2cc"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/pagerduty"
@@ -120,6 +121,8 @@ func registerAll() {
 	// PagerDuty's endpoints are the process-wide Events v2 stub (#754).
 	ev := notifytest.PagerDutyEvents().EnqueueURL()
 	notify.Register(pagerduty.New(pagerduty.Options{AllowHTTP: true, URLs: map[string]string{"us": ev, "eu": ev}}))
+	// incident.io's host is the process-wide stand-in (#756).
+	notify.Register(incidentio.New(incidentio.Options{AllowHTTP: true, Base: notifytest.IncidentSources().URL}))
 }
 
 // newEnvAt is newEnv with the migrations of fsys (nil: this binary's).

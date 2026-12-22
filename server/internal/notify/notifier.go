@@ -109,7 +109,7 @@ type TokenSource interface {
 }
 
 // Ordered is implemented by a notifier whose receiver keeps the state of the latest event of an
-// alert group (#754: PagerDuty incidents): latest wins. At the mark a job a newer one of its lane
+// alert group (PagerDuty's incidents, #754; incident.io's alerts, #756): latest wins. At the mark a job a newer one of its lane
 // (OrderKey) supersedes is never sent, and one waits while an earlier one is in flight. Its
 // notifications are never coalesced into digests. Every other kind sends each message of its lane in
 // turn (#772, ADR-0086).
@@ -156,7 +156,7 @@ func latestKinds() []string {
 }
 
 // IncidentKeyed is implemented by a notifier whose receiver deduplicates by a key the sender
-// chooses (#754: PagerDuty's dedup_key). The worker sets RenderedNotification.IncidentKey to the
+// chooses (PagerDuty's dedup_key, #754; incident.io's deduplication_key, #756). The worker sets RenderedNotification.IncidentKey to the
 // lowercase hex HMAC-SHA256, under the organisation's group key, of IncidentKeyPrefix, the group
 // key, the integration uid and the lineage's thread: one incident per integration and lineage,
 // stable across repeats, restarts and failover.

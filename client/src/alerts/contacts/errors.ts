@@ -5,7 +5,7 @@
  */
 import type { FieldError } from '../../api/types';
 import { invalidKey, type FieldDef } from './form';
-import { fieldRules, kindLabel, KINDS, kindOf } from './kinds';
+import { fieldRules, incidentNames, kindLabel, kindOf, KINDS } from './kinds';
 import type { Role } from './draft';
 import { tc, type ContactsMessageId } from './t';
 
@@ -52,8 +52,6 @@ const SPECIAL: Readonly<Record<string, ContactsMessageId>> = {
   'secret.value.nul': 'contacts.error.secretText',
   'contact.webhook.rollout_pending': 'contacts.error.rollout',
   'contact.push.public_url_required': 'contacts.error.publicUrl',
-  'contact.isHeartbeat.pagerduty': 'contacts.pagerduty.heartbeat',
-  'contact.delivery.sendResolved.pagerduty': 'contacts.pagerduty.resolved',
   'contact.isHeartbeat.fallback': 'contacts.roles.both',
   'contact.integrations.unsupported': 'contacts.card.unsupported',
   'contact.integrations.kind.immutable': 'contacts.error.kindChanged',
@@ -65,6 +63,26 @@ const SPECIAL: Readonly<Record<string, ContactsMessageId>> = {
   'contact.templates.text.budget': 'contacts.error.budget',
   'contact.tls.invalid': 'contacts.rule.tls',
 };
+
+/** What a kind that opens incidents refuses: `<prefix><kind>`; the text names those kinds. */
+const INCIDENTS: readonly (readonly [string, ContactsMessageId])[] = [
+  ['contact.isHeartbeat.', 'contacts.incidents.heartbeat'],
+  ['contact.delivery.sendResolved.', 'contacts.incidents.resolved'],
+];
+
+function incidentText(key: string, integrations: readonly { kind: string }[]): string | null {
+  for (const [prefix, id] of INCIDENTS) {
+    if (!key.startsWith(prefix)) continue;
+    const kind = key.slice(prefix.length);
+    const name = incidentNames([{ kind }, ...integrations]);
+    if (kindOf(kind)?.incidents === true) return tc(id, { name });
+  }
+  return null;
+}
+
+/** Whether `key` refuses the heartbeat role because of an integration, not of the point's other role. */
+export const barsHeartbeat = (key: string): boolean =>
+  key.startsWith('contact.isHeartbeat.') && incidentText(key, []) !== null;
 
 /** The keys whose text needs its value (`contacts.error.other`). */
 function textOf(key: string, rule: ContactsMessageId | undefined): string {
@@ -79,6 +97,7 @@ function textOf(key: string, rule: ContactsMessageId | undefined): string {
 export function hasErrorText(key: string): boolean {
   return (
     Object.hasOwn(SPECIAL, key) ||
+    incidentText(key, []) !== null ||
     KINDS.some((k) => fieldRules(k).has(key)) ||
     Object.keys(POINT_FIELDS).some((p) => invalidKey(p) === key)
   );
@@ -134,7 +153,7 @@ function mapOne(e: FieldError, order: readonly { uid: string; kind: string }[]):
     field,
     rest: field === null ? pointer : pointer.slice(field.length),
     key,
-    text: textOf(key, def?.[1]),
+    text: incidentText(key, order) ?? textOf(key, def?.[1]),
     where: def === undefined ? '' : tc(def[0]),
   };
 }

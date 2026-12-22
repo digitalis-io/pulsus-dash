@@ -33,7 +33,8 @@ inhibited. The older one is skipped once the newer is delivered.** Digests are t
 2. **The claim** leaves out a job while an earlier unfinished job of its lane is due within 20 s. A claimed
    job keeps its due time, so it blocks too. No lock is needed: whoever sees a later job sees the earlier
    one, and *finished* never reverts. 20 s is longer than any backoff of the default retries (16 s).
-   PagerDuty's jobs never wait here.
+   PagerDuty's jobs never wait here. #756 adds incident.io to *latest wins*: its events carry the group's
+   whole state too, and a resolve must not wait for the retries of a stale page.
 3. **The freeze takes over what only the older messages tell.** A message is rendered once, when it is first claimed. In that transaction
    it walks back over the messages before it that wait or were skipped, and adds each alert that they list
    only as ended and that no later message lists. It also adds an alert that they list as firing, that still

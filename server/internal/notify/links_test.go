@@ -148,8 +148,8 @@ func TestAlertMessageLinks(t *testing.T) {
 			_, body := bodyOf(t, k, &firing, redact.Default(), false, model.TemplateOverrides{Text: &text})
 			rows = append(rows, linkRow{Kind: k.kind, Message: "override", Links: linksOf(t, k.kind, body)})
 		}
-		// PagerDuty and push send a digest's members one by one: the rows above.
-		if k.kind != "pagerduty" && k.kind != "push" {
+		// PagerDuty, incident.io and push send a digest's members one by one: the rows above.
+		if k.kind != "pagerduty" && k.kind != "incidentio" && k.kind != "push" {
 			rows = append(rows, linkRow{Kind: k.kind, Message: "digest", Links: linksOf(t, k.kind, digestBody(t, k, firing, resolved))})
 		}
 	}

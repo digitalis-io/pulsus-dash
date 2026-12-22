@@ -1,5 +1,7 @@
 package gotmpl
 
+import "strings"
+
 // Mode is how an action's value is escaped after the hook.
 type Mode uint8
 
@@ -11,6 +13,9 @@ const (
 	ModeHTML
 	// ModeMrkdwn escapes & < > as entities, for chat markup.
 	ModeMrkdwn
+	// ModeMarkdown puts a backslash before what could start markup or hide a link's target
+	// (markdownEscape), for receivers that render Markdown.
+	ModeMarkdown
 )
 
 // output is the result under construction: every write charges ⌈len/1024⌉ steps and the output
@@ -100,6 +105,9 @@ func escapeTo(w sink, m Mode, s string) error {
 		_, err := w.WriteString(s)
 		return err
 	}
+	if m == ModeMarkdown {
+		return markdownEscapeTo(w, s)
+	}
 	start := 0
 	for i := 0; i < len(s); i++ {
 		e := entity(m, s[i])
@@ -115,6 +123,110 @@ func escapeTo(w sink, m Mode, s string) error {
 			return err
 		}
 		start = i + 1
+	}
+	if start < len(s) {
+		_, err := w.WriteString(s[start:])
+		return err
+	}
+	return nil
+}
+
+// asciiAlnum reports whether b is an ASCII letter or digit.
+func asciiAlnum(b byte) bool {
+	return b >= '0' && b <= '9' || b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z'
+}
+
+// asciiPunct reports whether b is ASCII punctuation: what a backslash escapes in Markdown.
+func asciiPunct(b byte) bool { return b > ' ' && b < 0x7F && !asciiAlnum(b) }
+
+// markdownEscape is what replaces byte i of the value s in Markdown, or "" when it stays (#756). It
+// changes only what could start or close a link, an image, a tag, code or emphasis, or undo such an
+// escape: everything else reads the same whether the receiver honours a backslash escape or not. It
+// looks at the value's own bytes only; at the end of the value, where another value may follow, < and
+// \ are escaped. url is whether i is in a bare URL (urlEnd): there _ and * stay, since a backslash
+// would become part of the address. The others hold there too, so no URL can hide where a link goes.
+func markdownEscape(s string, i int, url bool) string {
+	last := i == len(s)-1
+	switch s[i] {
+	case '\n', '\r', '\t':
+		return " " // inside a line of the template, a value cannot start a new one
+	case '[':
+		return `\[`
+	case ']':
+		return `\]`
+	case '*':
+		if !url {
+			return `\*`
+		}
+	case '`':
+		return "\\`"
+	case '<':
+		if last || s[i+1] == '/' || s[i+1] == '!' || s[i+1] == '?' || asciiAlnum(s[i+1]) && s[i+1] > '9' {
+			return `\<`
+		}
+	case '_':
+		if !url && (last || i == 0 || !asciiAlnum(s[i-1]) || !asciiAlnum(s[i+1])) {
+			return `\_`
+		}
+	case '\\':
+		if last || asciiPunct(s[i+1]) {
+			return `\\`
+		}
+	}
+	return ""
+}
+
+// urlEnd is the end of the bare URL that starts at s[i] (http:// or https://, any case): the next
+// white space, <, > or quote; i when none starts there.
+func urlEnd(s string, i int) int {
+	n := len("https://")
+	if len(s)-i < n || !strings.EqualFold(s[i:i+n], "https://") {
+		if n--; len(s)-i < n || !strings.EqualFold(s[i:i+n], "http://") {
+			return i
+		}
+	}
+	if end := strings.IndexAny(s[i:], " \t\n\r<>\"'"); end >= 0 {
+		return i + end
+	}
+	return len(s)
+}
+
+// blockStart is the index of the first byte of s after white space when it could start a heading (#)
+// or a code fence (~~~, or fewer that another value may complete), else -1: the template may put the
+// value first on a line. A fence would hide its own words and take in the text after it. What else can
+// start a block (a list, a quote, a rule) stays: it ends with its line and changes only the look.
+func blockStart(s string) int {
+	rest := strings.TrimLeft(s, " \t\n\r")
+	tildes := len(rest) - len(strings.TrimLeft(rest, "~"))
+	if strings.HasPrefix(rest, "#") || tildes >= 3 || tildes > 0 && tildes == len(rest) {
+		return len(s) - len(rest)
+	}
+	return -1
+}
+
+// markdownEscapeTo streams s with markdownEscape's replacements and a \ at its blockStart.
+func markdownEscapeTo(w sink, s string) error {
+	start, url, block := 0, 0, blockStart(s)
+	for i := 0; i < len(s); i++ {
+		if i >= url && (s[i] == 'h' || s[i] == 'H') {
+			url = urlEnd(s, i)
+		}
+		e, next := markdownEscape(s, i, i < url), i+1
+		if i == block {
+			e, next = `\`, i // the byte itself stays
+		}
+		if e == "" {
+			continue
+		}
+		if start < i {
+			if _, err := w.WriteString(s[start:i]); err != nil {
+				return err
+			}
+		}
+		if _, err := w.WriteString(e); err != nil {
+			return err
+		}
+		start = next
 	}
 	if start < len(s) {
 		_, err := w.WriteString(s[start:])

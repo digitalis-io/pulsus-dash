@@ -106,12 +106,12 @@ describe('choices, headers (#763 §4.3)', () => {
   });
 });
 
-describe('PagerDuty (#763, #754)', () => {
+describe.each(['pagerduty', 'incidentio'])('%s (#763, #754, #756)', (kind) => {
   const quiet = { retries: 5, timeoutSeconds: 10, sendResolved: false };
 
   it('sends resolved while the point has it, and as chosen once it is gone', () => {
     const d = draftOf(point({ delivery: quiet, integrations: [integration('s1', 'slack')] }));
-    const pd = draftOf(point({ integrations: [integration('p1', 'pagerduty')] })).integrations;
+    const pd = draftOf(point({ integrations: [integration('p1', kind)] })).integrations;
     expect(json(toBody(d))['delivery']).toEqual(quiet);
     const both = { ...d, integrations: [...d.integrations, ...pd] };
     expect(json(toBody(both))['delivery']).toEqual({ ...quiet, sendResolved: true });
@@ -119,9 +119,9 @@ describe('PagerDuty (#763, #754)', () => {
   });
 
   it('is refused on the heartbeat point', () => {
-    const d = draftOf(point({ isHeartbeat: true, integrations: [integration('p1', 'pagerduty')] }));
+    const d = draftOf(point({ isHeartbeat: true, integrations: [integration('p1', kind)] }));
     expect(checkDraft(d)).toEqual([
-      { pointer: '/isHeartbeat', messageKey: 'contact.isHeartbeat.pagerduty' },
+      { pointer: '/isHeartbeat', messageKey: `contact.isHeartbeat.${kind}` },
     ]);
   });
 });

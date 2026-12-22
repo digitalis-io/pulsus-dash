@@ -56,6 +56,8 @@ var kinds = map[string]kindSpec{
 	// Named under the reserved prefix pulsus.: a library stored before #755 may hold any other name.
 	"teams": {text: "pulsus.teams", mode: gotmpl.ModeText},
 	"email": {text: "pulsus.text", mode: gotmpl.ModeText, html: "email.html"},
+	// incident.io renders the text as Markdown (#756).
+	"incidentio": {text: "pulsus.text", mode: gotmpl.ModeMarkdown},
 }
 
 // PreviewKinds are the kinds the preview renders.

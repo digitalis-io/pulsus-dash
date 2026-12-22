@@ -1,14 +1,12 @@
 package pagerduty
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/form"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
 )
@@ -27,7 +25,6 @@ const (
 	client        = "Pulsus Dash"
 	fallbackTitle = "Alert notification"
 	defaultSource = "pulsus-dash"
-	cutMark       = "…"
 )
 
 // sourceLabels are the common labels the source is taken from, in order.
@@ -70,8 +67,6 @@ var (
 	// not fit and the digest's members are sent one per event under their own group's id (notify's
 	// packDigest), as their single sends would be.
 	errDigest = errors.New("pagerduty: a digest is sent one member per event")
-	// errTooLarge is an event that does not fit even with an empty text.
-	errTooLarge = errors.New("pagerduty: the event does not fit")
 )
 
 // Render builds the event once per job. A resolved notification is a resolve carrying only the
@@ -100,7 +95,7 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 		return notify.RenderResult{}, errNoIncidentKey
 	}
 	if rn.Status == "resolved" {
-		b, err := encode(wireResolve{EventAction: "resolve", DedupKey: rn.IncidentKey})
+		b, err := form.EncodeJSON(wireResolve{EventAction: "resolve", DedupKey: rn.IncidentKey})
 		if err != nil {
 			return notify.RenderResult{}, err
 		}
@@ -159,66 +154,20 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 		title = fallbackTitle
 	}
 	ev := wireTrigger{EventAction: "trigger", DedupKey: rn.IncidentKey, Client: client, ClientURL: value(dc.PublicURL),
-		Payload: wirePayload{Summary: truncate(title, maxSummary), Source: truncate(sourceOf(rn, dc, keyed), maxSource),
+		Payload: wirePayload{Summary: form.Truncate(title, maxSummary), Source: form.Truncate(sourceOf(rn, dc, keyed), maxSource),
 			Severity: severityOf(s.Severity, dc.Test, rn.Alerts, keyed), Timestamp: timestampOf(rn.Alerts), CustomDetails: details},
 		Links: linksOf(rn.Alerts, keyed)}
 	if perr != nil {
 		return notify.RenderResult{}, perr
 	}
-	res := notify.RenderResult{Fallback: rn.Fallback, Kept: len(rn.Alerts)}
-	details["text"] = rn.Body
-	b, err := encode(ev)
+	b, cut, err := form.CutToFit(rn.Body, MaxEvent, func(text string) ([]byte, error) {
+		details["text"] = text
+		return form.EncodeJSON(ev)
+	})
 	if err != nil {
 		return notify.RenderResult{}, err
 	}
-	if len(b) <= MaxEvent {
-		res.Body = b
-		return res, nil
-	}
-	// Too large: the longest rune prefix of the text (plus …) that fits, by binary search over
-	// rune counts. Each try encodes once; at most about 20 tries for a 256 KiB text.
-	runes := []rune(rn.Body)
-	try := func(k int) ([]byte, error) {
-		details["text"] = string(runes[:k]) + cutMark
-		return encode(ev)
-	}
-	best := []byte(nil)
-	for lo, hi := 0, len(runes)-1; lo <= hi; {
-		k := (lo + hi) / 2
-		b, err := try(k)
-		if err != nil {
-			return notify.RenderResult{}, err
-		}
-		if len(b) <= MaxEvent {
-			best, lo = b, k+1
-		} else {
-			hi = k - 1
-		}
-	}
-	if best == nil {
-		return notify.RenderResult{}, errTooLarge
-	}
-	res.Body, res.Cut = best, true
-	return res, nil
-}
-
-// encode marshals without HTML escaping and without the encoder's trailing newline.
-func encode(v any) ([]byte, error) {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
-		return nil, err
-	}
-	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
-}
-
-// truncate cuts s to at most n runes; a cut keeps n − 1 runes and "…".
-func truncate(s string, n int) string {
-	if utf8.RuneCountInString(s) <= n {
-		return s
-	}
-	return string([]rune(s)[:n-1]) + cutMark
+	return notify.RenderResult{Body: b, Fallback: rn.Fallback, Kept: len(rn.Alerts), Cut: cut}, nil
 }
 
 // sourceOf is the event's source: the first non-blank common label of instance, host, service and
@@ -236,42 +185,12 @@ func sourceOf(rn *notify.RenderedNotification, dc *notify.DeliveryCtx, keyed fun
 	return defaultSource
 }
 
-// The severities by rank, most severe first.
-var severityRank = map[string]int{"sev1": 1, "critical": 1, "sev2": 2, "error": 2, "sev3": 3, "warning": 3, "sev4": 4, "info": 4}
-
-var severityName = [...]string{1: "critical", 2: "error", 3: "warning", 4: "info"}
-
-// severityOf is the event's severity: a fixed setting as it is; auto (or unset) is info for a test
-// send, else the most severe severity label (SEV1–SEV4 or critical, error, warning, info, any
-// case) of the firing alerts (of all of them only when none is firing), else error.
+// severityOf is the event's severity: a fixed setting as it is; auto (or unset) is form.WorstSeverity.
 func severityOf(setting string, test bool, alerts []notify.Alert, keyed func(k, v string) string) string {
 	if setting != "" && setting != severityAuto {
 		return setting
 	}
-	if test {
-		return "info"
-	}
-	anyFiring := false
-	for _, a := range alerts {
-		if a.Status == "firing" {
-			anyFiring = true
-			break
-		}
-	}
-	best := 0
-	for _, a := range alerts {
-		if anyFiring && a.Status != "firing" {
-			continue
-		}
-		// The label as the policy shows it: a protected severity maps to nothing (error).
-		if r := severityRank[strings.ToLower(keyed("severity", a.Labels["severity"]))]; r > 0 && (best == 0 || r < best) {
-			best = r
-		}
-	}
-	if best == 0 {
-		return "error"
-	}
-	return severityName[best]
+	return form.WorstSeverity(test, alerts, keyed)
 }
 
 // timestampOf is the earliest start of the firing alerts (of all of them when none is firing), RFC

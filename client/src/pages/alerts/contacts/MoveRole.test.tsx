@@ -201,11 +201,13 @@ describe('move role (#764 §4.8)', () => {
     expect(button('Default')).toBeTruthy();
     expect(button('Heartbeat')).toBeNull();
     cleanup();
-    // PagerDuty would take every heartbeat for an incident.
-    await open({ integrations: [integration('p', 'pagerduty')] });
-    expect(button('Default')).toBeTruthy();
-    expect(button('Heartbeat')).toBeNull();
-    cleanup();
+    // A paging kind would take every heartbeat for an incident.
+    for (const kind of ['pagerduty', 'incidentio']) {
+      await open({ integrations: [integration('p', kind)] });
+      expect(button('Default')).toBeTruthy();
+      expect(button('Heartbeat')).toBeNull();
+      cleanup();
+    }
     await open({}, TREE, [OPS], 'new');
     expect(button('Default')).toBeNull();
   });
