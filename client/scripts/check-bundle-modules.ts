@@ -10,13 +10,15 @@
  * and the geomap host and scene as dynamic entries. Then (#752) no on-demand module (the log stream,
  * the query editor, the panel and widget editors, alert editing) in the static closure of
  * `index.html` or the board route, no StubApi in a production build, and one directory per npm
- * package; these three read the rendered view (`rendered.json`), the others the full graph.
+ * package; these three read the rendered view (`rendered.json`), the others the full graph. Last
+ * (#777, `scripts/lib/bundleRoom.ts`): no package code the app cannot reach, no `src/dev/` module in
+ * a production build and no long CSS module class name.
  *
  * Usage: node scripts/check-bundle-modules.ts [--cache <dir>] <outDir>…
  * Exit: 0 no findings, 1 findings, 2 a graph or manifest is missing or unreadable (the build was not
  * made).
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -35,6 +37,12 @@ import {
   type OnDemandFinding,
   type StubFinding,
 } from './lib/bundleModules.ts';
+import {
+  devInProduction,
+  styleFindings,
+  unusedPackageCode,
+  type RoomFinding,
+} from './lib/bundleRoom.ts';
 import { InputError, readJson, runCli } from './lib/report.ts';
 
 const CLIENT_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -46,7 +54,8 @@ type BundleFinding =
   | GeoFinding
   | OnDemandFinding
   | StubFinding
-  | DuplicatePackageFinding;
+  | DuplicatePackageFinding
+  | RoomFinding;
 
 export function checkBundleModules(cache: string, outDirs: readonly string[]): BundleFinding[] {
   if (outDirs.length === 0) throw new InputError('name at least one output directory');
@@ -72,6 +81,10 @@ export function checkBundleModules(cache: string, outDirs: readonly string[]): B
     out.push(...geoInRoute(manifest, graph, `${name}/.vite/manifest.json`));
     out.push(...onDemandInRoute(manifest, rendered, `${name}/.vite/manifest.json`));
     out.push(...stubInProduction(manifest, rendered, renderedName));
+    out.push(...unusedPackageCode(rendered, renderedName));
+    out.push(...devInProduction(manifest, rendered, renderedName));
+    const files = readdirSync(dir, { recursive: true, encoding: 'utf8' });
+    out.push(...styleFindings(files, (f) => readFileSync(join(dir, f), 'utf8')));
   }
   return out;
 }

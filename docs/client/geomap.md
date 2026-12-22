@@ -230,8 +230,8 @@ København, Queretaro and Querétaro) are not listed.
 `decodeBasemap` and `decodeGazetteer` validate the whole asset and return null on the first
 violation; they never throw and never return part of an asset:
 
-- exactly the §5.12 top-level keys; integer `v` (basemap 1, gazetteer 2) and `q` 100; every field's type and pattern
-  (a2 `[A-Z]{2}` or `-99` and a3 `[A-Z]{3}` or `-99` in the basemap; region codes
+- exactly the §5.12 top-level keys; integer `v` (basemap 1, gazetteer 2) and `q` 100; every
+  field's type and pattern (a2 `[A-Z]{2}` or `-99` and a3 `[A-Z]{3}` or `-99` in the basemap; region codes
   `[A-Z]{2}-[A-Z0-9]{1,3}`, IATA `[A-Z]{3}`, providers `[a-z][a-z0-9]{1,15}`, ids `[a-z0-9-]{1,40}`);
   names 1–100 code points; the exact number of gazetteer columns, all of one length;
 - integers only, |x| ≤ 18000, |y| ≤ 8505 (basemap) or 9000 (gazetteer);
