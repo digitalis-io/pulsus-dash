@@ -45,6 +45,7 @@ import { F } from '../../test/fakePromSource';
 import { installResizeObserver, resizeAll } from '../../test/fakeResizeObserver';
 import { R_A, R_B, R_H1 } from '../../test/rangeFixtures';
 import { T } from '../../test/renderApp';
+import { LATE } from '../../test/late';
 
 vi.mock('../../editor/editor', () => import('../../test/fakeEditor'));
 
@@ -405,9 +406,10 @@ describe('time changes and refresh', () => {
     expect(within(panelOf('Requests')).queryByText('Loading')).toBeNull();
     expect(t.engine.frames).toHaveLength(frames);
     expect(f.disposed).toBe(0);
+    // Due after 300 ms; seconds later it no longer tells anyone that the chart is loading.
     await waitFor(() => {
       expect(panelOf('Requests').querySelector('[data-shimmer]')).not.toBeNull();
-    });
+    }, LATE);
     await h.held[0]?.resolve();
     expect(f.disposed).toBe(0);
   });

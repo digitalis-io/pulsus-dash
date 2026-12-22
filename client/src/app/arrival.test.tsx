@@ -133,3 +133,114 @@ describe('a page that opens after the user has left it (#774)', () => {
     });
   });
 });
+
+const LATER = '?from=now-6h&to=now&refresh=off';
+const POINT = '/t/demo/alerts/contact-points/payments';
+const INTEGRATION = point().integrations[0]?.uid ?? '';
+
+/** Opens `path` with `state`, as the page that a create goes to, with the page's read held. */
+async function arrive(c: Case, state: unknown) {
+  const api = new StubApi();
+  const read = gate();
+  const chunk = gate();
+  await c.hold(api, read.wait);
+  const test = vi.spyOn(api, 'testIntegration');
+  const admin = routeModules.admin;
+  vi.spyOn(routeModules, 'admin').mockImplementation(() => chunk.wait.then(admin));
+  const { router } = renderApp(`/t/demo/alerts/rules${TIME}`, {
+    api,
+    wrapper: engineWrapper(fakeEngine()),
+  });
+  await screen.findByRole('navigation', { name: 'Main' });
+  const go = (to: string, o?: { state: unknown }): void => {
+    act(() => {
+      void router.navigate(to, o);
+    });
+  };
+  go(c.path + TIME, { state });
+  await waitFor(() => {
+    expect(router.state.location.pathname).toBe(c.path);
+  });
+  return { router, go, test, read, chunk };
+}
+
+const said = (text: RegExp): number =>
+  [...document.querySelectorAll('[aria-live], [role="status"]')].filter((e) =>
+    text.test(e.textContent),
+  ).length;
+
+const SAVED = /^(Rule saved as version |Saved as v)\d+$/;
+const [CONTACT, RULE_EDITOR] = CASES as [Case, Case];
+
+/** Long enough for an effect, its request and an announcement (`ANNOUNCE_MS`), had there been any. */
+const settle = () =>
+  act(async () => {
+    await new Promise((r) => setTimeout(r, 700));
+  });
+
+describe('a hand-over that waited for the user to stay (#774 review r1)', () => {
+  it('sends the test and says Saved once a time change has cancelled the leave', async () => {
+    const t = await arrive(CONTACT, { saved: 7, run: INTEGRATION });
+    t.go(`/t/demo/admin${TIME}`);
+    t.read.open();
+    await CONTACT.shown();
+    await settle();
+    expect(t.test).not.toHaveBeenCalled();
+    expect(said(SAVED)).toBe(0);
+    t.go(POINT + LATER);
+    await waitFor(() => {
+      expect(t.test).toHaveBeenCalledTimes(1);
+    });
+    expect(said(SAVED)).toBe(1);
+    expect(t.router.state.location.search).toBe(LATER);
+    t.go(POINT + TIME);
+    await settle();
+    expect(t.test).toHaveBeenCalledTimes(1);
+  });
+
+  it('says that the rule is saved, too', async () => {
+    const t = await arrive(RULE_EDITOR, { saved: 1 });
+    t.go(`/t/demo/admin${TIME}`);
+    t.read.open();
+    await RULE_EDITOR.shown();
+    await settle();
+    expect(said(SAVED)).toBe(0);
+    t.go(RULE_EDITOR.path + LATER);
+    await waitFor(() => {
+      expect(said(SAVED)).toBe(1);
+    });
+  });
+
+  it.each([
+    ['the contact point editor', 'at once', CONTACT, { saved: 7, run: INTEGRATION }],
+    ['the contact point editor', 'later', CONTACT, { saved: 7, run: INTEGRATION }],
+    ['the rule editor', 'at once', RULE_EDITOR, { saved: 1 }],
+    ['the rule editor', 'later', RULE_EDITOR, { saved: 1 }],
+  ])('Back to %s, %s, sends and says nothing', async (_, when, c, state) => {
+    const t = await arrive(c, state);
+    t.go(`/t/demo/admin${TIME}`);
+    t.read.open();
+    await c.shown();
+    t.chunk.open();
+    await waitFor(() => {
+      expect(t.router.state.location.pathname).toBe('/t/demo/admin');
+    });
+    if (when === 'later') await screen.findByRole('heading', { level: 1, name: /Admin/ });
+    act(() => {
+      void t.router.navigate(-1);
+    });
+    await c.shown();
+    await settle();
+    expect(t.router.state.location.pathname).toBe(c.path);
+    expect(t.test).not.toHaveBeenCalled();
+    expect(said(SAVED)).toBe(0);
+  });
+
+  it('sends no test for a version that is no longer the stored one', async () => {
+    const t = await arrive(CONTACT, { saved: 6, run: INTEGRATION });
+    t.read.open();
+    await CONTACT.shown();
+    await settle();
+    expect(t.test).not.toHaveBeenCalled();
+  });
+});
