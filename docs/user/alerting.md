@@ -1364,6 +1364,9 @@ plain-text body (with an HTML body from its own default). By default the title r
 `✓ Resolved: …`). When one notification covers several rules, it names the one that started first
 and counts the others: `● Firing (3): Checkout error rate + 2 more · critical`. This does not depend
 on how the route groups alerts, and the resolved message has the same name as the last firing one.
+(One exception: if you rename a rule while it fires, the resolved message uses the new name, unless
+the route groups by `alertname`.) A push opens the alert its title names, and chat, email and
+PagerDuty messages list that alert first.
 The text starts with the RCA card when there is one (the causal sentence, impact, `⊕` probable origin and the change), then up to ten alerts with their state glyph
 (`●` firing, `⊘` NoData, `✖` Error, `✓` resolved), summary, start and end times and a link into the
 Alert Lens for the alert's window, then `… and N more`.

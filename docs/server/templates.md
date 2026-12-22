@@ -166,22 +166,30 @@ worked out once per notification, over the alerts selected for sending
   the other names (not alerts). Blank names are not counted.
 - **A firing notification names the rules that fire.** A rule listed only as resolved is in the text,
   not in the title. A resolved notification, which has no firing alert, names all of its rules.
-- **The lead** is the rule of the alert that started first, ties by name. The order of the alerts in
-  the payload does not matter.
+- **A group by `alertname`** is always named by the group's label, so it keeps its name when the rule
+  is renamed while it fires.
+- **The lead** is one alert: of the firing ones (of all when none fires) the one that started first,
+  ties by name, then by fingerprint; one without a name leads only when none has one. The order of
+  the alerts in the payload does not matter. The [push link](alert-links.md) opens this alert, and
+  the Slack, Teams, email and PagerDuty lists show it first, before the others in the payload's
+  order, so `index .Alerts 0` in an override is the lead there. The webhook keeps its own order
+  (by start, then fingerprint).
 - **Firing and resolved agree.** The dispatcher's resolved message carries the members its last
   message listed as firing, with the same starts, so both have the same name, also when others
-  resolved in between. The name differs only when the members do: an alert that was inhibited
-  meanwhile and ends with the rest is named again, one whose rule was disabled meanwhile is not.
+  resolved in between. There are three exceptions. An alert that was inhibited meanwhile and
+  ends with the rest is named again. One whose rule was disabled meanwhile is not. And a rule
+  renamed while it fires is resolved under its new name, unless the group is by `alertname`: alerts
+  carry the rule's title as it is when the message is made.
 - **Alerts not sent.** A rule whose alerts the webhook's `maxAlerts` left out is neither named nor
   counted. A body rendered again over fewer alerts (a size limit) keeps the name; only the firing
   count changes.
 - **Redaction.** The name passes the policy under the label key `alertname`, as the label itself
   does, before it is cut and before the count is added. Names that mask alike still count as
   different ones. `.Incident.Title` passes it under the same key.
-- **Length.** The name is cut to 160 characters with `…`, so the count, the severity and `[TEST] `
+- **Length.** The name is cut to 200 characters with `…` (as long as a rule's title may be), so the count, the severity and `[TEST] `
   still fit in the title's 250.
-- **No name.** Without any `alertname` the name is the group's; without that the title leaves the
-  name and its colon out, and an alert's line in the text says `alert`.
+- **No name.** A name of only spaces counts as none. Without any name among the alerts it is taken
+  from, the title leaves the name and its colon out; an alert's line, button or link says `alert`.
 
 An override may use `.AlertName` too. While an older server still runs during an upgrade, a
 notification it renders falls back to that server's default for the part (`template_fallback`
