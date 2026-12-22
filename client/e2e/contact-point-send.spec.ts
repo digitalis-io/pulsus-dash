@@ -107,7 +107,7 @@ test.describe('e2e:contact-point-send (fake)', () => {
 
   test('a blocked address says so and who can allow it', async ({ page, request }) => {
     const id = randomId();
-    // serve.sh excepts the loopback only: any other private address is refused, never dialled.
+    // serve.sh lists this host but excepts the loopback only: refused by its address, never dialled.
     const url = `http://10.77.66.55:8443/hook/${id}`;
     made = (
       await createPoint(request, {
