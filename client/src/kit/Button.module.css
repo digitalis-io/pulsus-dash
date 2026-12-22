@@ -35,6 +35,11 @@
   outline-offset: var(--size-focus-offset);
 }
 
+.button[data-pending] {
+  cursor: default;
+  color: var(--text-muted);
+}
+
 .button[data-disabled] {
   box-shadow: none;
   cursor: default;
@@ -55,6 +60,13 @@
 
 .primary[data-hovered] {
   background: linear-gradient(180deg, var(--accent-sheen), transparent 70%), var(--accent-fill);
+}
+
+.primary[data-disabled] {
+  border-color: var(--border-control);
+  background: var(--control);
+  box-shadow: none;
+  color: var(--text-muted);
 }
 
 .primary[data-pressed] {

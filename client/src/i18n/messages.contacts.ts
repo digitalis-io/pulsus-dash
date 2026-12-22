@@ -65,6 +65,8 @@ export const contactsMessages = {
   'contacts.editor.reachNobody': 'Alerts sent here reach nobody: no integration is enabled.',
   'contacts.editor.receivesNothing':
     'No alerts are sent here yet: make it the default or route to it.',
+  'contacts.editor.defaultUnused':
+    'No alerts are sent here yet: the notification policy sends them to other contact points.',
   'contacts.editor.managedBanner':
     'This contact point is managed by the deployment ({by}), so it can only be read and tested here.',
   'contacts.editor.templates':
@@ -308,6 +310,9 @@ export const contactsMessages = {
   'contacts.errors.at': '{where}: {text}',
   'contacts.error.other': 'Not valid ({key})',
   'contacts.error.httpsRequired': 'With OAuth2 the URL must start with https.',
+  'contacts.error.httpsAgain': 'Enter the URL again: OAuth2 needs one that starts with https.',
+  'contacts.error.headerErased':
+    'Enter a value: leaving it empty would erase the saved secret. To keep that, tick Secret.',
   'contacts.error.rebind':
     'Enter it again: the saved one was set for a different server or token URL.',
   'contacts.error.pair': 'The certificate and its key go together: paste both.',
@@ -417,7 +422,13 @@ export const contactsMessages = {
 
   // Delete (§4.7).
   'contacts.delete.title': 'Delete {name}?',
-  'contacts.delete.plain': 'Nothing sends alerts here. This can’t be undone.',
+  'contacts.delete.plain': 'No route sends alerts here. This can’t be undone.',
+  'contacts.delete.isFallback':
+    'It gets the warnings when alerting itself is in trouble. Nobody does until another contact point has that role.',
+  'contacts.delete.isHeartbeat':
+    'It gets the message each minute while alerting works. That stops, so its receiver will raise the alarm.',
+  'contacts.delete.lost': 'The answer was lost: it may have been deleted. Try again to be sure.',
+  'contacts.delete.still': 'It is still there. Try again.',
   'contacts.delete.used': 'Alerts are sent here now:',
   'contacts.delete.blocked': 'Point these routes elsewhere first, then delete it.',
   'contacts.delete.earlier':

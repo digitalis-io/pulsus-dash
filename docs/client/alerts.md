@@ -1272,6 +1272,15 @@ becomes an empty field that blocks the save, because the server would drop it wi
   in Chromium 158, headed: no prompt to save or generate one on a create, a replace or a webhook's
   basic sign-in, while a plain sign-in form in the same browser did prompt.
 
+### While a save runs
+
+The parts of the form are inert while a save runs; the test answers (`role="status"`) are not inside
+them, because an inert one is not announced. A test starts once the save is accepted, with the form
+free again. A save that stays on the page puts a lost focus back: on the element that had it, or on the
+first control of the same `data-field`, since a typed secret's input is replaced by its saved state.
+**Reload** goes through the conflict dialog when there are unsaved changes, and its answer is ignored
+once a save has started.
+
 ### Lost answers and tests
 
 The client names a new contact point (12 random characters), so a create whose answer is lost is

@@ -302,6 +302,10 @@ function checkHeaders(pointer: string, rows: readonly HeaderRow[]): FieldIssue[]
     return [
       ...(bad ? [at('name')] : []),
       ...(h.secret && !holdsSecret(h.slot) ? [at('secretValue')] : []),
+      // The server takes an empty value and clears the saved secret (#763 review r1).
+      ...(!h.secret && h.value === '' && secretOf(h.base?.['secretValue']).op === 'keep'
+        ? [{ ...at('value'), key: 'contact.headers.value.erases' }]
+        : []),
     ];
   });
 }

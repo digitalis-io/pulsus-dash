@@ -44,7 +44,7 @@ import {
 import { KINDS, kindOf, type KindDef } from '../../../alerts/contacts/kinds';
 import { needed, savedStatus } from '../../../alerts/contacts/secret';
 import { refusedText, resultText, type TestText } from '../../../alerts/contacts/testResult';
-import { tc } from '../../../alerts/contacts/t';
+import { tc, type ContactsMessageId } from '../../../alerts/contacts/t';
 import { useApi } from '../../../app/providers';
 import { t } from '../../../i18n/t';
 import { usePoliteAnnouncer } from '../../../kit/announce';
@@ -89,6 +89,19 @@ const PROVISIONED = 'provisioning:';
 /** The one provisioned contact point the operator may delete here (T19 §4.6). */
 const HEARTBEAT_OWNER = 'provisioning:heartbeat';
 
+const HTTPS = 'contact.url.https_required';
+/** The refusals of a kept secret that only typing it again settles. */
+const AGAIN: ReadonlySet<string> = new Set(['contact.secret.rebind_required', HTTPS]);
+
+/** Focuses the first control of a field (`uid|pointer`), or its text. */
+function focusField(root: HTMLElement | null, field: string): void {
+  const at = root?.querySelector<HTMLElement>(`[data-field="${field}"]`);
+  const control = at?.querySelector<HTMLElement>(
+    'input:not([type="hidden"]):not(:disabled), textarea, button:not(:disabled)',
+  );
+  (control ?? at)?.focus();
+}
+
 const reasonOf = (e: unknown): unknown => (isApiError(e) ? e.detail.hint?.['reason'] : undefined);
 
 export function ContactPointEditorPage(): JSX.Element {
@@ -106,6 +119,17 @@ export function ContactPointEditorPage(): JSX.Element {
   });
   usePageTitle(
     uid === undefined ? tc('contacts.editor.new') : (point.data?.name ?? t('app.loading')),
+  );
+  // The entry a create fills outlives `gcTime: 0`: it goes when the page does. A tick later, so an
+  // effect replayed in development keeps it.
+  const queryClient = useQueryClient();
+  useEffect(
+    () => () => {
+      setTimeout(() => {
+        queryClient.removeQueries({ queryKey: ['contactPoint', uid], type: 'inactive' });
+      }, 0);
+    },
+    [queryClient, uid],
   );
   if (uid !== undefined && point.isPending) {
     return (
@@ -182,9 +206,17 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
     };
   }, []);
   const draftRef = useRef(draft);
+  const cleanRef = useRef(clean);
   useEffect(() => {
     draftRef.current = draft;
+    cleanRef.current = clean;
   });
+  /** The saves started: a reload that answers after one is out of date. */
+  const sends = useRef(0);
+  /** Where the focus was when a save took the form. */
+  const held = useRef<{ readonly el: HTMLElement; readonly field: string | undefined } | null>(
+    null,
+  );
   /** Raised by a save or a reload: a test's late answer is no longer about what is shown. */
   const generation = useRef(0);
   /** A create whose answer was lost and that was not found: it may still land. */
@@ -240,15 +272,27 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
       summary.current?.focus();
       return;
     }
-    const at = root.current?.querySelector<HTMLElement>(`[data-field="${focus.field}"]`);
-    const control = at?.querySelector<HTMLElement>(
-      'input:not([type="hidden"]):not(:disabled), textarea, button:not(:disabled)',
-    );
-    (control ?? at)?.focus();
+    focusField(root.current, focus.field);
   }, [focus]);
 
+  // A save makes the form inert, and may replace the field it was called from: once the form is
+  // free, a lost focus goes back to where it was, or to what took its place.
+  const waiting = busy || conflict !== null;
+  useEffect(() => {
+    if (waiting || held.current === null) return;
+    const { el, field } = held.current;
+    held.current = null;
+    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    if (el.isConnected && !el.matches(':disabled')) el.focus();
+    else if (field !== undefined) focusField(root.current, field);
+  }, [waiting]);
+
   const go = (e: ContactError): void => {
-    if (e.uid !== null) setOpen((o) => new Set(o).add(e.uid ?? ''));
+    const { uid } = e;
+    if (uid !== null) {
+      setOpen((o) => new Set(o).add(uid));
+      setAdvanced((a) => new Set(a).add(uid));
+    }
     // The list of integrations has no control of its own but Add; a header error is on its row.
     const at = e.field === '/integrations' ? 'add' : (e.field ?? '');
     setFocus({ field: `${e.uid ?? ''}|${at}${at === '/headers' ? e.rest : ''}` });
@@ -256,12 +300,21 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
 
   /** Shows what must be corrected: opens the cards and moves the focus to the summary. */
   const refuse = (next: readonly ContactError[]): void => {
-    setErrors(next);
+    // A kept secret that must be typed again becomes an empty field; for a kept URL that OAuth2
+    // needs as https, the server only knows that it has not seen the scheme.
+    const kept = (e: ContactError): boolean => {
+      const form = draftRef.current.integrations.find((i) => i.uid === e.uid)?.form ?? {};
+      return e.field !== null && secretAt(form, e.field).op === 'keep';
+    };
+    const again = next.filter((e) => AGAIN.has(e.key) && kept(e));
+    setErrors(
+      next.map((e) =>
+        e.key === HTTPS && again.includes(e) ? { ...e, text: tc('contacts.error.httpsAgain') } : e,
+      ),
+    );
     const cards = next.flatMap((e) => (e.uid === null ? [] : [e.uid]));
     setOpen((o) => new Set([...o, ...cards]));
     setAdvanced((a) => new Set([...a, ...cards]));
-    // A secret the server wants again is an empty field now.
-    const again = next.filter((e) => e.key === 'contact.secret.rebind_required');
     if (again.length > 0) {
       setDraft((d) => ({
         ...d,
@@ -359,7 +412,12 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
     }
   };
 
-  const saved = async (cp: ContactPoint, changed: boolean, test?: string): Promise<void> => {
+  /** Accepts a save's answer; returns the test to run once the form is free, if any. */
+  const saved = (
+    cp: ContactPoint,
+    changed: boolean,
+    test?: string,
+  ): (() => Promise<void>) | undefined => {
     const from = location.pathname;
     const to = `/t/${tenant}/alerts/contact-points/${cp.uid}`;
     const next = accept(cp, draftRef.current.base);
@@ -367,13 +425,13 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
       announcer.announce(
         changed ? tc('contacts.editor.saved', { n: cp.version }) : tc('contacts.editor.noChanges'),
       );
-      if (test !== undefined) await runTest(next, test);
-      return;
+      return test === undefined ? undefined : () => runTest(next, test);
     }
-    if (!alive.current || isLeaving(from)) return;
+    if (!alive.current || isLeaving(from)) return undefined;
     guard.allow();
     const state: Arrival = { saved: cp.version, ...(test === undefined ? {} : { run: test }) };
     void navigate({ pathname: to, search: location.search }, { replace: true, state });
+    return undefined;
   };
 
   const failed = (e: unknown, d: ContactDraft): void => {
@@ -411,7 +469,7 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
   const create = async (d: ContactDraft, test?: string): Promise<void> => {
     let landed: ContactPoint;
     try {
-      await saved(await api.createContactPoint(toBody(d)), true, test);
+      saved(await api.createContactPoint(toBody(d)), true, test);
       return;
     } catch (e) {
       const taken = reasonOf(e) === 'uid_taken';
@@ -432,7 +490,7 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
         return;
       }
     }
-    await saved(landed, true, test);
+    saved(landed, true, test);
   };
 
   const send = async (d: ContactDraft, test?: string): Promise<void> => {
@@ -443,26 +501,39 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
       return;
     }
     setErrors([]);
+    sends.current += 1;
+    const el = document.activeElement;
+    if (el instanceof HTMLElement && root.current?.contains(el) === true) {
+      held.current = { el, field: el.closest<HTMLElement>('[data-field]')?.dataset['field'] };
+    }
     setBusy(true);
+    let run: (() => Promise<void>) | undefined;
     try {
       if (d.base === null) await create(d, test);
       else {
         const r = await api.saveContactPoint(d.uid, d.base.etag, toBody(d));
-        await saved(r.contactPoint, r.changed, test);
+        run = saved(r.contactPoint, r.changed, test);
       }
     } catch (e) {
       failed(e, d);
     } finally {
       setBusy(false);
     }
+    // The form is free while the test runs (§4.6).
+    void run?.();
   };
   const save = (test?: string): void => {
     if (!busy && !readOnly) void send(draft, test);
   };
 
   const reload = async (): Promise<void> => {
+    const mine = sends.current;
     try {
-      accept(await api.getContactPoint(draft.uid), null);
+      const now = await api.getContactPoint(draft.uid);
+      if (!alive.current || busy || sends.current !== mine) return;
+      // Unsaved changes are the user's to keep or drop.
+      if (sameDraft(draftRef.current, cleanRef.current)) accept(now, null);
+      else setConflict(now);
     } catch {
       setMessage(tc('contacts.editor.loadFailed'));
     }
@@ -521,9 +592,18 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
   }, [list.data, draft.uid]);
 
   const used = usedBy.data;
-  const unused = base !== null && used?.routes.length === 0 && !ROLES.some((r) => draft.roles[r]);
+  /** A saved contact point no route sends to: what to do about it, unless another role feeds it. */
+  const unused: ContactsMessageId | null =
+    used?.routes.length !== 0
+      ? null
+      : base?.isDefault === true && draft.roles.isDefault
+        ? 'contacts.editor.defaultUnused'
+        : ROLES.some((r) => draft.roles[r])
+          ? null
+          : 'contacts.editor.receivesNothing';
   const reachesNobody =
-    draft.integrations.length > 0 && draft.integrations.every((i) => i.disabled);
+    draft.integrations.every((i) => i.disabled) &&
+    (base !== null || draft.name !== '' || draft.integrations.length > 0);
   const full = draft.integrations.length >= MAX_INTEGRATIONS;
   const beforeForm = (uid: string) =>
     before === null
@@ -558,7 +638,7 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
             label={tc('contacts.editor.name')}
             placeholder={tc('contacts.editor.namePlaceholder')}
             autoComplete="off"
-            isReadOnly={readOnly}
+            isReadOnly={readOnly || busy}
             value={draft.name}
             onChange={(name) => {
               change((d) => ({ ...d, name }), null, '/name');
@@ -583,7 +663,7 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
         )}
         {!readOnly && (
           <Button
-            variant={busy ? 'secondary' : 'primary'}
+            variant="primary"
             isDisabled={busy}
             aria-keyshortcuts={apple ? 'Meta+S' : 'Control+S'}
             onPress={() => {
@@ -607,13 +687,13 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
         </p>
       )}
       {live.length > 0 && <FormErrorSummary ref={summary} errors={live} onGo={go} />}
-      {unused && (
+      {unused !== null && (
         <p className={cx(styles['notice'])} data-unused="">
           <Icon name="info" />
-          {tc('contacts.editor.receivesNothing')}
+          {tc(unused)}
         </p>
       )}
-      <div className={cx(styles['grid'])} inert={busy} aria-busy={busy}>
+      <div className={cx(styles['grid'])} aria-busy={busy}>
         <div className={cx(styles['main'])}>
           <div className={cx(styles['mainHead'])}>
             <h2 className={cx(styles['sideTitle'])}>{tc('contacts.editor.integrations')}</h2>
@@ -670,7 +750,11 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
             />
           ))}
           {!readOnly && draft.integrations.length === 0 && (
-            <section className={cx(styles['choose'])} aria-label={tc('contacts.editor.choose')}>
+            <section
+              className={cx(styles['choose'])}
+              aria-label={tc('contacts.editor.choose')}
+              inert={busy}
+            >
               <h3 className={cx(styles['chooseTitle'])}>{tc('contacts.editor.choose')}</h3>
               <div className={cx(styles['choices'])} data-field="|add">
                 {KINDS.map((k) => (
@@ -692,7 +776,7 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
             </section>
           )}
           {!readOnly && draft.integrations.length > 0 && (
-            <div className={cx(styles['line'])} data-field="|add">
+            <div className={cx(styles['line'])} data-field="|add" inert={busy}>
               <MenuTrigger>
                 <Button isDisabled={full}>
                   <Icon name="plus" />
@@ -722,7 +806,7 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
             <p className={cx(styles['hint'])}>{tc('contacts.editor.templates')}</p>
           )}
         </div>
-        <aside className={cx(styles['side'])}>
+        <aside className={cx(styles['side'])} inert={busy}>
           <DeliveryCard
             delivery={draft.delivery}
             errors={live}

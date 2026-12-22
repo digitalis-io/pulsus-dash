@@ -725,7 +725,7 @@
   width: 100%;
 }
 
-.role {
+.check {
   display: flex;
   flex-direction: column;
 }

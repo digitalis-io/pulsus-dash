@@ -42,6 +42,7 @@ const POINT_FIELDS: Readonly<Record<string, readonly [ContactsMessageId, Contact
 const SPECIAL: Readonly<Record<string, ContactsMessageId>> = {
   'contact.url.https_required': 'contacts.error.httpsRequired',
   'contact.secret.rebind_required': 'contacts.error.rebind',
+  'contact.headers.value.erases': 'contacts.error.headerErased',
   'contact.secret.pair_required': 'contacts.error.pair',
   'contact.tls.clientCert.expired': 'contacts.error.certExpired',
   'contact.tls.clientKey.mismatch': 'contacts.error.keyMismatch',

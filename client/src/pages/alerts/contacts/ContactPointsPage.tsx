@@ -23,6 +23,7 @@ import { usePageTitle } from '../../../shell/PageTitle';
 import { useShellRoute } from '../../../shell/useShellRoute';
 import { useContactSearch } from '../../../state/contactListParams';
 import { contextSearchString } from '../../../state/contextSearch';
+import { stillOn, useRouterInstance } from '../../../state/useLeaving';
 import { useTimeContext } from '../../../state/useTimeContext';
 import pages from '../../pages.module.css';
 import { HealthTag } from '../shared/HealthTag';
@@ -63,6 +64,7 @@ export function ContactPointsPage(): JSX.Element {
   const [q, setQ] = useContactSearch();
   const [text, setText] = useState(q);
   const [shown, setShown] = useState(PAGE);
+  const router = useRouterInstance();
   const box = useRef<HTMLInputElement>(null);
   const list = useContactPoints();
   const status = useQuery({
@@ -83,14 +85,17 @@ export function ContactPointsPage(): JSX.Element {
   useEffect(() => {
     const next = text.trim();
     if (next === written.current) return undefined;
+    const entry = router?.state.location.key ?? null;
     const id = window.setTimeout(() => {
+      // A click may have left the list, or be on its way to: its page is not taken back.
+      if (!stillOn(router, entry)) return;
       written.current = next;
       setQ(next);
     }, 250);
     return () => {
       window.clearTimeout(id);
     };
-  }, [text, setQ]);
+  }, [text, setQ, router]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || inTextField(e.target)) return;

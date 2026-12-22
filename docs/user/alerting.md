@@ -763,7 +763,9 @@ says "Saved", when it was set, and its last 4 characters if it is long enough an
 credential. Leave it alone to keep it, or choose **Replace** and type the new value; **Keep saved
 value** goes back. Some are only used where they were set: change the mail server or the OAuth2
 token URL and you are asked for the password or client secret again. A webhook header's secret
-belongs to the header's name, so renaming the header needs it again.
+belongs to the header's name, so renaming the header needs it again, and one you untick **Secret**
+on needs a plain value before it can be saved. The first time a saved webhook uses OAuth2 you are asked
+for its URL again.
 
 **When someone else saved first**, the page lists what they changed. **Load theirs** drops your
 changes; **Save mine** keeps yours, and says which of their integrations that removes. If an answer
@@ -1807,7 +1809,8 @@ its length under it:
 | Could not be sent | the operator's [egress rules](../operations/alerting.md#egress-denied) may block the address |
 
 "This tested the saved settings" means you changed the form while the test ran. "Someone saved" a
-newer version means the test may have used theirs.
+newer version means the test may have used theirs: **Reload** shows their version, and asks first if
+you have unsaved changes.
 
 ## When alerting itself fails
 

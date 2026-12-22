@@ -12,11 +12,11 @@ import type { ContactError } from '../../../alerts/contacts/errors';
 import { tc } from '../../../alerts/contacts/t';
 import { t } from '../../../i18n/t';
 import { Button } from '../../../kit/Button';
-import { Checkbox } from '../../../kit/Checkbox';
 import { cx } from '../../../kit/cx';
 import { TextField } from '../../../kit/TextField';
 import { HealthTag } from '../shared/HealthTag';
 import { UsedByList } from '../shared/UsedByList';
+import { CheckField } from './CheckField';
 import styles from './Contacts.module.css';
 
 function SideCard(p: { readonly title: string; readonly children: ReactNode }): JSX.Element {
@@ -66,16 +66,16 @@ export function DeliveryCard(p: {
     const error = errorAt(p.errors, field);
     return (
       <div data-field={`|${field}`}>
-        <Checkbox
+        <CheckField
           isSelected={p.delivery[member]}
           isDisabled={p.readOnly}
           onChange={(on) => {
             p.onChange({ [member]: on }, field);
           }}
+          error={error}
         >
           {label}
-        </Checkbox>
-        {error !== null && <p className={cx(styles['fieldError'])}>{error}</p>}
+        </CheckField>
       </div>
     );
   };
@@ -115,7 +115,6 @@ export function RolesCard(p: {
   readonly to: (uid: string) => To;
   readonly onChange: (role: Role, on: boolean) => void;
 }): JSX.Element {
-  const id = useId();
   return (
     <SideCard title={tc('contacts.roles.title')}>
       {ROLES.map((r) => {
@@ -124,33 +123,30 @@ export function RolesCard(p: {
         const error = errorAt(p.errors, `/${r}`);
         const taken = tc('contacts.roles.taken', { name: '\n' }).split('\n');
         return (
-          <div key={r} className={cx(styles['role'])} data-field={`|/${r}`}>
-            <Checkbox
+          <div key={r} data-field={`|/${r}`}>
+            <CheckField
               isSelected={on}
               isDisabled={p.readOnly || (holder !== undefined && !on)}
-              aria-describedby={`${id}-${r}`}
               onChange={(v) => {
                 p.onChange(r, v);
               }}
+              error={error}
+              hint={
+                holder === undefined || error !== null ? (
+                  tc(`contacts.roles.${r}`)
+                ) : (
+                  <>
+                    {taken[0]}
+                    <Link to={p.to(holder.uid)} className={cx(styles['link'])}>
+                      {holder.name}
+                    </Link>
+                    {taken[1]}
+                  </>
+                )
+              }
             >
               {tc(`contacts.role.${r}`)}
-            </Checkbox>
-            <p id={`${id}-${r}`} className={cx(styles['hint'], styles['indent'])}>
-              {holder === undefined || error !== null ? (
-                tc(`contacts.roles.${r}`)
-              ) : (
-                <>
-                  {taken[0]}
-                  <Link to={p.to(holder.uid)} className={cx(styles['link'])}>
-                    {holder.name}
-                  </Link>
-                  {taken[1]}
-                </>
-              )}
-            </p>
-            {error !== null && (
-              <p className={cx(styles['fieldError'], styles['indent'])}>{error}</p>
-            )}
+            </CheckField>
           </div>
         );
       })}

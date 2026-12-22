@@ -140,7 +140,8 @@ export function IntegrationCard(p: IntegrationCardProps): JSX.Element {
       data-hue={i.disabled ? 0 : hueOf(i.kind)}
       data-integration={i.uid}
     >
-      <div className={cx(styles['cardHead'])}>
+      {/* A save holds the form still, never the answer below: an inert one is not announced. */}
+      <div className={cx(styles['cardHead'])} inert={p.busy}>
         <KindIcon kind={i.kind} off={i.disabled} />
         <h3 className={cx(styles['cardTitle'])}>
           <Button
@@ -159,7 +160,8 @@ export function IntegrationCard(p: IntegrationCardProps): JSX.Element {
         {i.disabled && <span className={cx(styles['chip'])}>{tc('contacts.card.disabled')}</span>}
         {!unsupported && (
           <Button
-            isDisabled={i.disabled || running || p.busy}
+            isDisabled={i.disabled || p.busy}
+            isPending={running}
             aria-describedby={i.disabled ? `${id}-off` : id}
             onPress={p.onTest}
           >
@@ -191,7 +193,7 @@ export function IntegrationCard(p: IntegrationCardProps): JSX.Element {
         </p>
       )}
       {p.open && (
-        <div className={cx(styles['cardBody'])}>
+        <div className={cx(styles['cardBody'])} inert={p.busy}>
           {k !== undefined && filling && (
             <p className={cx(styles['help'])}>
               <Icon name="info" />

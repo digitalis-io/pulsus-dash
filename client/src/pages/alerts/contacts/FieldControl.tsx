@@ -27,6 +27,7 @@ import { IconButton } from '../../../kit/IconButton';
 import { Select } from '../../../kit/Select';
 import { TextArea } from '../../../kit/TextArea';
 import { TextField } from '../../../kit/TextField';
+import { CheckField } from './CheckField';
 import styles from './Contacts.module.css';
 import { SavedText, SecretField } from './SecretField';
 
@@ -160,6 +161,7 @@ function Headers(p: FieldProps): JSX.Element {
 /** The client certificate and its key: two PEM secrets kept, replaced and removed as one. */
 function Certificate(p: FieldProps): JSX.Element {
   const { pointer, pair = '' } = p.def;
+  const id = useId();
   const label = tc(p.def.label);
   const cert = secretAt(p.form, pointer);
   const key = secretAt(p.form, pair);
@@ -173,10 +175,12 @@ function Certificate(p: FieldProps): JSX.Element {
   };
   if (cert.op === 'keep' || cert.op === 'clear') {
     const gone = cert.op === 'clear';
+    const error = errorOf(p.errors, pointer) ?? errorOf(p.errors, pair);
+    const described = error === null ? {} : { 'aria-describedby': id };
     return (
-      <div className={cx(styles['secret'])}>
+      <div className={cx(styles['secret'])} data-field={`${p.uid}|${pointer}`}>
         <span className={cx(styles['fieldLabel'])}>{label}</span>
-        <div className={cx(styles['saved'])}>
+        <div className={cx(styles['saved'])} data-field={`${p.uid}|${pair}`}>
           {gone ? (
             <span>{tc('contacts.secret.removed')}</span>
           ) : (
@@ -191,6 +195,7 @@ function Certificate(p: FieldProps): JSX.Element {
               variant="ghost"
               className={cx(styles['quiet'])}
               aria-label={tc('contacts.secret.undoLabel', { label })}
+              {...described}
               onPress={() => {
                 both(keep);
               }}
@@ -204,6 +209,7 @@ function Certificate(p: FieldProps): JSX.Element {
                 variant="ghost"
                 className={cx(styles['quiet'])}
                 aria-label={tc('contacts.secret.replaceLabel', { label })}
+                {...described}
                 onPress={() => {
                   both((s) => needed(savedStatus(s)));
                 }}
@@ -223,6 +229,11 @@ function Certificate(p: FieldProps): JSX.Element {
             </>
           )}
         </div>
+        {error !== null && (
+          <p id={id} className={cx(styles['fieldError'])}>
+            {error}
+          </p>
+        )}
       </div>
     );
   }
@@ -293,12 +304,14 @@ function Plain(p: FieldProps & { readonly describedBy: string | undefined }): JS
   switch (def.type) {
     case 'switch':
       return (
-        <>
-          <Checkbox isSelected={value === true} isDisabled={p.readOnly} onChange={set}>
-            {label}
-          </Checkbox>
-          {error !== null && <p className={cx(styles['fieldError'])}>{error}</p>}
-        </>
+        <CheckField
+          isSelected={value === true}
+          isDisabled={p.readOnly}
+          onChange={set}
+          error={error}
+        >
+          {label}
+        </CheckField>
       );
     case 'select':
       return (

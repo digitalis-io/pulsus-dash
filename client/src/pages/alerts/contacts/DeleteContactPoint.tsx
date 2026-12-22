@@ -62,6 +62,21 @@ export function DeleteContactPoint(p: {
   const unreadable = changed === null && read.isError;
   const refused = blocked !== null || (usedBy !== undefined && !usedBy.deletable);
 
+  /** The delete's answer was lost: whether it landed is read from the contact point itself. */
+  const lookAgain = async (): Promise<void> => {
+    try {
+      await api.getContactPoint(uid);
+      setFailed(tc('contacts.delete.still'));
+    } catch (e) {
+      if (isApiError(e, 'notFound')) {
+        p.onDeleted();
+        return;
+      }
+      setFailed(tc('contacts.delete.lost'));
+    }
+    setBusy(false);
+  };
+
   const remove = async (u: ContactPointUsedBy): Promise<void> => {
     setBusy(true);
     setFailed(null);
@@ -69,6 +84,10 @@ export function DeleteContactPoint(p: {
       await api.deleteContactPoint(uid, etag, used ? u.digest : undefined);
       p.onDeleted();
     } catch (e) {
+      if (isApiError(e, 'network')) {
+        await lookAgain();
+        return;
+      }
       const why = blockedBy(e);
       if (e instanceof ContactUsedByError) {
         setChanged(e.usedBy);
@@ -110,6 +129,13 @@ export function DeleteContactPoint(p: {
           </p>
         )}
         {used && <UsedByList usedBy={usedBy} limit={100} tenant={p.tenant} search={p.search} />}
+        {(['isFallback', 'isHeartbeat'] as const)
+          .filter((r) => p.point[r])
+          .map((r) => (
+            <p key={r} className={cx(styles['dialogText'])}>
+              {tc(`contacts.delete.${r}`)}
+            </p>
+          ))}
         {usedBy.routes.some((r) => r.viaDefault) && (
           <p className={cx(styles['dialogText'])}>{tc('contacts.delete.viaDefault')}</p>
         )}
@@ -136,13 +162,14 @@ export function DeleteContactPoint(p: {
       title={tc('contacts.delete.title', { name })}
       icon="trash-2"
       isOpen
+      onCloseRequest={() => !busy}
       onOpenChange={(open) => {
         if (!open) p.onClose();
       }}
     >
       {body}
       <div className={cx(styles['dialogActions'])}>
-        <Button onPress={p.onClose}>
+        <Button isDisabled={busy} onPress={p.onClose}>
           {tc(refused ? 'contacts.delete.close' : 'contacts.delete.cancel')}
         </Button>
         {unreadable && (
@@ -152,8 +179,7 @@ export function DeleteContactPoint(p: {
         )}
         {usedBy !== undefined && !unreadable && !refused && (
           <Button
-            // The kit's disabled primary has no legible label: it turns primary when it can act.
-            variant={busy || (used && !understood) ? 'secondary' : 'primary'}
+            variant="primary"
             isDisabled={busy || (used && !understood)}
             onPress={() => void remove(usedBy)}
           >

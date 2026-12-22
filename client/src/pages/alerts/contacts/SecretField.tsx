@@ -3,7 +3,7 @@
  * characters when the server gives them, and can be kept, replaced or (when optional) removed. A
  * typed one is a password input whose text can be shown while it is typed.
  */
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useId, useRef, useState, type JSX } from 'react';
 import { needed, NO_SECRET, savedStatus, typed } from '../../../alerts/contacts/secret';
 import type { SecretDraft, SecretStatus } from '../../../alerts/contacts/secret';
 import { tc } from '../../../alerts/contacts/t';
@@ -53,6 +53,7 @@ export function SecretField(p: {
   readonly trim?: boolean;
 }): JSX.Element {
   const { label, value } = p;
+  const id = useId();
   const [shown, setShown] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const replace = useRef<HTMLButtonElement>(null);
@@ -78,6 +79,7 @@ export function SecretField(p: {
               variant="ghost"
               className={cx(styles['quiet'])}
               aria-label={tc('contacts.secret.replaceLabel', { label })}
+              {...(p.error === null ? {} : { 'aria-describedby': id })}
               onPress={() => {
                 moved.current = true;
                 setShown(false);
@@ -88,6 +90,11 @@ export function SecretField(p: {
             </Button>
           )}
         </div>
+        {p.error !== null && (
+          <p id={id} className={cx(styles['fieldError'])}>
+            {p.error}
+          </p>
+        )}
       </div>
     );
   }
