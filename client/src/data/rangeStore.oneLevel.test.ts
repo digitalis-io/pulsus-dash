@@ -124,6 +124,7 @@ function setup(limits?: Limits) {
   const show = async (v: RangeView, owner = 'o') => {
     store.retain(owner, v);
     const p = store.load(owner, v);
+    p.catch(() => undefined);
     await drain();
     t.advance(COARSE_DEBOUNCE_MS);
     const a = await p;
