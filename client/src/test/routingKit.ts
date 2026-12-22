@@ -1,4 +1,5 @@
 /** A policy, contact points and answers for the tests of #764. */
+import { act } from '@testing-library/react';
 import type { StubRouting } from '../api/stub/routing';
 import { StubApi } from '../api/StubApi';
 import type {
@@ -77,6 +78,13 @@ export function answerOf(rules: RuleDestination[]): Partial<RoutingDestinations>
     nobody: rules.filter((r) => r.next?.some((d) => d.nobody !== undefined)).length,
   };
 }
+
+/** The user comes back to this browser tab from another one. */
+export const comeBack = (): void => {
+  act(() => {
+    window.dispatchEvent(new Event('visibilitychange'));
+  });
+};
 
 export interface RoutingKit extends ReturnType<typeof renderApp> {
   readonly api: StubApi;

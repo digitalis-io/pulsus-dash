@@ -361,4 +361,87 @@ describe('try it (#764 §4.6)', () => {
     expect(p.textContent).not.toContain('Goes to');
     expect(within(p).getByLabelText<HTMLInputElement>('Label 1').value).toBe('');
   });
+
+  /** Only the open change routes on `region`, which the rule's query sets. */
+  async function regional() {
+    const s = await withRule(`${ROUTING}?rule=r1`);
+    s.routing.answer = (req) =>
+      req.rule === undefined
+        ? {}
+        : {
+            rules: [
+              {
+                uid: 'r1',
+                title: 'Checkout errors',
+                labels: { alertname: 'Checkout errors', team: 'payments' },
+                depends: req.policy === undefined ? [] : ['region'],
+                now: [to('payments')],
+              },
+            ],
+          };
+    return s;
+  }
+  const names = async () =>
+    within(await pane())
+      .getAllByLabelText<HTMLInputElement>(/^Label /)
+      .map((x) => x.value);
+  const form = () => within(document.querySelector('[data-panel]') as HTMLElement);
+
+  it('asks for the labels the open change routes on too (review r2 #2)', async () => {
+    const s = await regional();
+    await waitFor(async () => {
+      expect(await names()).toEqual(['alertname', 'team']);
+    });
+    await s.user.click(screen.getByRole('button', { name: 'Add route' }));
+    await s.user.type(form().getByLabelText('Label 1'), 'region');
+    await s.user.type(form().getByLabelText('Value 1'), 'eu');
+    await waitFor(async () => {
+      expect(await names()).toEqual(['alertname', 'team', 'region']);
+    });
+    expect(await within(await pane()).findByText(/for an alert without region/)).toBeTruthy();
+    // The change is dropped, and its label with it.
+    await s.user.click(form().getByRole('button', { name: 'Cancel' }));
+    await waitFor(async () => {
+      expect(await names()).toEqual(['alertname', 'team']);
+    });
+  });
+
+  it('says that an unfinished change is not in them, until it is (review r2 #2)', async () => {
+    const s = await regional();
+    await waitFor(async () => {
+      expect(await names()).toEqual(['alertname', 'team']);
+    });
+    await s.user.click(screen.getByRole('button', { name: 'Add route' }));
+    const p = within(await pane());
+    expect(await p.findByText(/labels do not include your open change/)).toBeTruthy();
+    expect(await names()).toEqual(['alertname', 'team']);
+    await s.user.type(form().getByLabelText('Label 1'), 'region');
+    await waitFor(() => {
+      expect(p.queryByText(/labels do not include your open change/)).toBeNull();
+    });
+    expect(await names()).toEqual(['alertname', 'team', 'region']);
+  });
+
+  it('labels typed after a rule could not be read are answered as such (review r2 #7)', async () => {
+    const s = await openRouting(TREE, `${ROUTING}?rule=r1`, (_, api) => {
+      vi.spyOn(api, 'getAlertRule').mockRejectedValue(new Error('down'));
+    });
+    s.routing.trace = () => PAYMENTS;
+    const p = within(await pane());
+    expect(await p.findByText('Could not check')).toBeTruthy();
+    await label(s, 1, 'team', 'payments');
+    expect(await p.findByText('Goes to')).toBeTruthy();
+    expect(p.queryByText('Could not check')).toBeNull();
+    expect(p.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('another rule’s name does not stand under the failure of the last one', async () => {
+    const s = await openRouting(TREE, `${ROUTING}?rule=r1`, (_, api) => {
+      vi.spyOn(api, 'getAlertRule').mockRejectedValue(new Error('down'));
+    });
+    const p = within(await pane());
+    expect(await p.findByText('Could not check')).toBeTruthy();
+    await s.user.type(p.getByLabelText('Rule'), 'q');
+    expect(p.queryByText('Could not check')).toBeNull();
+  });
 });

@@ -20,12 +20,13 @@ import {
   type RoutingDestinationsRequest,
 } from '../../api/types';
 import { ApiContext } from '../../app/providers';
+import { createQueryClient } from '../../app/queryClient';
 import { createClock } from '../../state/clock';
 import { TimeZoneContext } from '../../state/timeZone';
 import { ClockContext } from '../../state/useTimeContext';
 import { panel } from '../../test/boardTestKit';
 import { T } from '../../test/renderApp';
-import { to } from '../../test/routingKit';
+import { comeBack, to } from '../../test/routingKit';
 import { LinkDriftDialog } from '../board/LinkDriftDialog';
 import { BoardsCard, NotificationsCard, RuleYamlCard } from './RuleSideCards';
 
@@ -55,7 +56,7 @@ function show(
     rules: [],
     ...(await answer(req)),
   }));
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const qc = createQueryClient();
   const draft = {
     ...emptyDraft('demo', 'demo', ''),
     title: 'Checkout errors',
@@ -103,6 +104,21 @@ const search = (link: HTMLElement) =>
   new URL(link.getAttribute('href') ?? '', 'http://localhost').searchParams;
 
 describe('Notifications card: where a rule goes (#764 §4.6, ALR-071, acceptance 2)', () => {
+  it('asks again when the user comes back from fixing it in another tab (review r2 #1)', async () => {
+    let now = to(null, { nobody: 'no_default' });
+    const ask = show(() => goes([now])(), {}, 'r1', true);
+    expect((await lines()).join()).toContain('there is no default contact point');
+    now = to('ops');
+    comeBack();
+    await waitFor(() => {
+      expect(ask).toHaveBeenCalledTimes(2);
+    });
+    await waitFor(async () => {
+      expect((await lines()).join()).toContain('→ Ops webhook');
+    });
+    expect((await lines()).join()).not.toContain('nobody');
+  });
+
   it('names the contact point and the route that leads there', async () => {
     const ask = show(
       goes([to('payments', { at: [0], routeId: 'rt', routeName: 'team payments' })]),

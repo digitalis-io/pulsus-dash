@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PolicyRoute, PolicyTree } from '../../api/types';
 import { withIds } from '../../api/stub/routing';
-import { applyChange, changeOn, landed, nodeAt, sameTree, type Change } from './change';
+import { applyChange, changeOn, landed, nodeAt, sameTree, since, type Change } from './change';
 import { formOf, newForm, type RouteForm } from './form';
 
 const m = (name: string, value: string) => ({ name, op: '=' as const, value });
@@ -202,5 +202,44 @@ describe('landed (#764 §4.3)', () => {
       expect(landed(t, t, c)).toBe(false);
       expect(landed(t, withIds(tree(t, c)), c)).toBe(true);
     }
+  });
+});
+
+describe('since (#764 review r2 #3)', () => {
+  const t = withIds({ routes: [team('a'), team('b')] });
+  /** Route 1 becomes equal to route 2, and a name is typed after that. */
+  const form = formAt(t, { matchers: [m('team', 'b')] }, 0);
+  const sent = changeOn(t, { kind: 'edit', route: idAt(t, 0), form });
+  const typed: Change = { ...sent, form: { ...form, name: 'later' } };
+  const now = withIds(tree(t, sent));
+
+  it('goes on with the route that was edited, not with its equal', () => {
+    expect(since(t, now, sent, typed)).toMatchObject({ kind: 'edit', route: idAt(now, 0) });
+    // A change elsewhere in that version does not matter.
+    const root = theirs(now, (_, x) => Object.assign(x, { repeatInterval: '2h' }));
+    expect(since(t, root, sent, typed)).toMatchObject({ route: idAt(root, 0) });
+  });
+
+  it('an added route is the last of its equals', () => {
+    const add = changeOn(t, { kind: 'add', parent: null, form });
+    const after = withIds(tree(t, add));
+    const more: Change = { ...add, form: { ...form, name: 'later' } };
+    expect(since(t, after, add, more)).toMatchObject({ kind: 'edit', route: idAt(after, 2) });
+  });
+
+  it('does not guess between equals that someone else moved', () => {
+    const shifted = theirs(now, (r) => r.unshift(team('c')));
+    expect(landed(t, shifted, sent)).toBe(true);
+    expect(since(t, shifted, sent, typed)).toBeNull();
+    expect(since(t, shifted, sent, sent)).toBeUndefined();
+    // One that has no equal is found wherever it is.
+    const other = changeOn(t, {
+      kind: 'edit',
+      route: idAt(t, 0),
+      form: { ...form, matchers: [m('team', 'z')] },
+    });
+    const alone = theirs(tree(t, other), (r) => r.unshift(team('c')));
+    const more: Change = { ...other, form: { ...other.form, name: 'later' } };
+    expect(since(t, alone, other, more)).toMatchObject({ route: idAt(alone, 1) });
   });
 });

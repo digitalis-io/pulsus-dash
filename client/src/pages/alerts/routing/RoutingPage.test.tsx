@@ -5,6 +5,7 @@ import { ApiError, type PolicyTree } from '../../../api/types';
 import { installResizeObserver } from '../../../test/fakeResizeObserver';
 import {
   answerOf,
+  comeBack,
   matcher,
   moved,
   openRouting,
@@ -630,6 +631,59 @@ describe('unknown is not empty (#764 review r1 #1)', () => {
   });
 });
 
+describe('back from another tab (#764 review r2 #1, #5)', () => {
+  it('reads the contact points, the policy and what is counted again', async () => {
+    let rules = 5;
+    const s = await openRouting(
+      TREE,
+      ROUTING,
+      (r) => {
+        r.answer = () => ({
+          routes: [{ at: [], routeId: 'root', contactPoint: null, certain: rules, possible: 0 }],
+        });
+      },
+      POINTS.slice(1),
+    );
+    expect(await screen.findByText('5 rules')).toBeTruthy();
+    expect(root().textContent).toContain('there is no default contact point');
+    (await s.api.contacts()).reset(POINTS);
+    rules = 6;
+    comeBack();
+    expect(await screen.findByText('6 rules')).toBeTruthy();
+    await waitFor(() => {
+      expect(root().textContent).toContain('Ops webhook');
+    });
+    s.routing.reset({ ...TREE, repeatInterval: '2h' }, 9);
+    comeBack();
+    expect(await screen.findByText('v9')).toBeTruthy();
+  });
+
+  it('checks an open change again', async () => {
+    const s = await openRouting();
+    await add(s);
+    await settled();
+    expect(impact()).toContain('No existing rule');
+    s.routing.answer = (req) =>
+      req.policy === undefined ? {} : answerOf([moved('Fresh', [to('ops')], [to('payments')])]);
+    comeBack();
+    await waitFor(() => {
+      expect(impact()).toContain('1 rule will moveFresh');
+    });
+    expect(within(panel()).getByLabelText<HTMLInputElement>('Value 1').value).toBe('new');
+  });
+
+  it('a list that could not be read again is not the whole one', async () => {
+    const s = await openRouting(null, ROUTING, undefined, []);
+    await screen.findByRole('link', { name: 'Add contact point' });
+    expect(root().textContent).toContain('there is no default contact point');
+    vi.spyOn(s.api, 'listContactPoints').mockRejectedValue(new ApiError('unavailable', 'down'));
+    comeBack();
+    expect(await screen.findByText('The contact points could not be loaded.')).toBeTruthy();
+    expect(root().textContent).not.toContain('there is no default');
+    expect(screen.queryByRole('link', { name: 'Add contact point' })).toBeNull();
+  });
+});
+
 describe('another version (#764 review r1 #1)', () => {
   it('is shown with the contact points as they are now', async () => {
     const s = await openRouting(TREE, ROUTING, undefined, POINTS.slice(1));
@@ -701,6 +755,73 @@ describe('nothing is saved that the user did not see (#764 review r1 #2, #3, #5,
     const { routes = [] } = s.routing.get().policy;
     expect(routes).toHaveLength(4);
     expect(routes[3]).toMatchObject({ name: 'later', matchers: [matcher('team', 'mine')] });
+  });
+
+  it('keeps the focus in the field while the earlier save is found (review r2 #4)', async () => {
+    const s = await openRouting();
+    await add(s, 'mine');
+    await lose(s);
+    const name = () => within(panel()).getByLabelText<HTMLInputElement>('Name (optional)');
+    await s.user.type(name(), 'pay');
+    expect(await screen.findByText(/earlier save is in v9/)).toBeTruthy();
+    expect(document.activeElement).toBe(name());
+    await s.user.keyboard('ments');
+    expect(name().value).toBe('payments');
+  });
+
+  it('focuses the route when the lost save is found at once (review r2 #8)', async () => {
+    const s = await openRouting();
+    const save = s.api.savePolicy.bind(s.api);
+    vi.spyOn(s.api, 'savePolicy').mockImplementationOnce(async (...a) => {
+      await save(...a);
+      // A browser takes the focus off the button, which is disabled by now.
+      (document.activeElement as HTMLElement).blur();
+      throw new ApiError('network', 'lost');
+    });
+    await add(s, 'mine');
+    await settled();
+    await s.user.click(button('Save route'));
+    expect(await screen.findByText('Saved as v9')).toBeTruthy();
+    const row = await rowOf('4');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(row);
+    });
+  });
+
+  /** Route 1 is given the labels of route 2, its save is lost, and a name is typed. */
+  async function twin(meanwhile: (s: RoutingKit) => void) {
+    const s = await openRouting({
+      groupBy: ['alertname'],
+      routes: [route('a', { receiver: 'ops' }), route('b', { receiver: 'ops' })],
+    });
+    await s.user.click(await rowOf('1'));
+    const value = within(panel()).getByLabelText('Value 1');
+    await s.user.clear(value);
+    await s.user.type(value, 'b');
+    await lose(s);
+    meanwhile(s);
+    await s.user.type(within(panel()).getByLabelText('Name (optional)'), 'later');
+    return s;
+  }
+
+  it('what was typed after it stays on its own route beside an equal one (review r2 #3)', async () => {
+    const s = await twin(() => undefined);
+    expect(await screen.findByText(/earlier save is in v9/)).toBeTruthy();
+    await settled();
+    await s.user.click(button('Save route'));
+    expect(await screen.findByText('Saved as v10')).toBeTruthy();
+    expect(s.routing.get().policy.routes?.map((r) => r.name ?? '')).toEqual(['later', '']);
+  });
+
+  it('shows the saved policy when it cannot tell which route that was (review r2 #3)', async () => {
+    const s = await twin(({ routing }) => {
+      const { policy } = routing.get();
+      routing.reset({ ...policy, routes: [route('c'), ...(policy.routes ?? [])] }, 10);
+    });
+    expect(await screen.findByText(/save is in v10, beside a route like it/)).toBeTruthy();
+    expect(panel()).toBeNull();
+    expect(await rowOf('3')).toBeTruthy();
+    expect(s.routing.get().version).toBe(10);
   });
 
   it('a Save pressed before another version arrives needs a new Save', async () => {
@@ -862,6 +983,19 @@ describe('what the preview says (#764 review r1 #8, #13, #16, #17, #18)', () => 
     await s.user.click(within(panel()).getByLabelText('Label 1'));
     await s.user.tab();
     expect(await within(panel()).findByText('Letters, digits and _ only.')).toBeTruthy();
+  });
+
+  it('a field that is gone leaves no error on a new one (review r2 #6)', async () => {
+    const s = await openRouting();
+    await rowOf('1');
+    await s.user.click(button('Add route'));
+    await settled();
+    await s.user.click(within(panel()).getByRole('button', { name: 'Remove label 1' }));
+    await new Promise((r) => setTimeout(r, 50));
+    await s.user.click(within(panel()).getByRole('button', { name: 'Add label' }));
+    await settled();
+    expect(impact()).toContain('Complete the fields');
+    expect(within(panel()).queryByText('Letters, digits and _ only.')).toBeNull();
   });
 
   it('a chosen suggestion closes the list, and Tab keeps it', async () => {

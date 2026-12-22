@@ -7,6 +7,7 @@ import { ApiError, type ContactPoint, type ContactPointSummary } from '../../../
 import { integration, point } from '../../../test/contactsKit';
 import { installResizeObserver } from '../../../test/fakeResizeObserver';
 import { locationOf, renderApp } from '../../../test/renderApp';
+import { comeBack } from '../../../test/routingKit';
 
 beforeEach(() => {
   installResizeObserver();
@@ -48,6 +49,16 @@ describe('contact point list (#763 §4.9)', () => {
     await s.user.click(add.at(-1) as HTMLElement);
     await waitFor(() => {
       expect(locationOf(s.router)).toContain(`${LIST}/new`);
+    });
+  });
+
+  it('shows one added in another tab on coming back (#764 review r2 #1)', async () => {
+    const s = await open(THREE.slice(0, 2));
+    expect(await rows()).toHaveLength(2);
+    (await s.api.contacts()).reset(THREE);
+    comeBack();
+    await waitFor(async () => {
+      expect(await rows()).toHaveLength(3);
     });
   });
 
