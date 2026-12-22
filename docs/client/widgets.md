@@ -449,8 +449,8 @@ list (`TextRemovals`) is loaded through the same entry.
 
 | Export | Does |
 |---|---|
-| `TextContent({panelId, options, vars})` | Markdown: `renderMarkdown(content, {vars, entity: null}, {policy: 'board', appOrigin: location.origin})`, then `logRemovals(panelId, removals)` in an effect. Code: `renderCode(content, language)` |
-| `TextRemovals({options, vars})` | The same call (a memo hit), as the `removalMessage` lines under "Not shown in the panel"; `null` in code mode or without removals |
+| `TextContent({panelId, options, vars, loading, report})` | Markdown: `renderMarkdown(content, {vars, entity: null}, {policy: 'board', appOrigin: location.origin})`, then `logRemovals(panelId, removals)` in an effect. Code: `renderCode(content, language)` |
+| `TextRemovals({options, vars, loading})` | The same call (a memo hit), as the `removalMessage` lines under "Not shown in the panel"; `null` in code mode or without removals |
 
 `ci:dep-audit` fails the build if any Markdown module reaches the board route's static closure
 ([the module rules](supply-chain.md#markdown)). `ci:bundle-size` requires the entry as a dynamic
@@ -468,8 +468,9 @@ unrelated variable neither changes the renderer's memo key nor renders `TextCont
 `memo`ised). An unset reference renders as written and records an `unresolved` removal.
 
 While the value list of a referenced variable is loading, the Text shows "Loading"
-(`textWaits`, `data-text-state="loading"`), as a data panel does, never the variable's name (#788);
-the lazy entry loads meanwhile. A variable that failed or has no value does not hold the Text back:
+(`textLoading`, `data-text-state="loading"`), as a data panel does, never the variable's name (#788).
+`TextContent` decides it from the render, so a variable that is only in code, which is never
+interpolated, does not hold the Text back. A variable that failed or has no value does not hold the Text back:
 its reference renders as written.
 
 M0: the options and the variables reach `TextContent` through `useDeferredValue`. An input in the

@@ -19,7 +19,7 @@ import { TextArea } from '../../kit/TextArea';
 import type { WidgetEditorBodyProps } from '../registry';
 import { textOptions, type TextOptions } from '../spec';
 import { ChunkBoundary } from './ChunkBoundary';
-import { loadTextMarkdown, TextBody, textVars, textWaits } from './TextBody';
+import { loadTextMarkdown, TextBody, textLoading, textVars } from './TextBody';
 import styles from './Text.module.css';
 import { textVis } from './textVis';
 
@@ -47,7 +47,7 @@ export function TextEditorBody({
   const vars = textVars(displayVars, o);
   const deferredOptions = useDeferredValue(o);
   const deferredVars = useDeferredValue(vars);
-  const waits = useDeferredValue(textWaits(states, o));
+  const loading = useDeferredValue(textLoading(states, o));
   const errorAt = (suffix: string): string | null => {
     const f =
       live.find((x) => x.pointer === suffix) ??
@@ -61,7 +61,7 @@ export function TextEditorBody({
     title: title === '' ? t('widget.kind.text') : title,
   });
   // The removals of what the preview shows: only once it renders content.
-  const rendered = live.length === 0 && o.content.trim() !== '' && !waits;
+  const rendered = live.length === 0 && o.content.trim() !== '';
   return (
     <>
       <div className={cx(styles['preview'])}>
@@ -108,7 +108,7 @@ export function TextEditorBody({
           <div className={cx(styles['wide'])}>
             <ChunkBoundary fallback={null}>
               <Suspense fallback={null}>
-                <TextRemovals options={deferredOptions} vars={deferredVars} />
+                <TextRemovals options={deferredOptions} vars={deferredVars} loading={loading} />
               </Suspense>
             </ChunkBoundary>
           </div>

@@ -227,7 +227,7 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
   );
   /** Raised by a save or a reload: a test's late answer is no longer about what is shown. */
   const generation = useRef(0);
-  /** A create whose answer was lost and that was not found: it may still land. */
+  /** An earlier create that may have landed: its answer was lost or a 5xx. */
   const lostCreate = useRef(false);
 
   const { base } = draft;
@@ -516,7 +516,12 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
       return;
     } catch (e) {
       const taken = reasonOf(e) === 'uid_taken';
-      if (!taken && !isApiError(e, 'network')) throw e;
+      if (!taken && !isApiError(e, 'network')) {
+        // A 5xx (`unknown`: a proxy's) may have stored it all the same.
+        if ((['internal', 'unavailable', 'unknown'] as const).some((k) => isApiError(e, k)))
+          lostCreate.current = true;
+        throw e;
+      }
       try {
         landed = await api.getContactPoint(d.uid);
       } catch (e2) {

@@ -99,15 +99,18 @@ export function textVars(
   return vars;
 }
 
-/** Whether a variable `o.content` references has no value yet because its list is loading (#788). */
-export function textWaits(states: BoardRun['states'], o: TextOptions): boolean {
-  return (
-    o.mode === 'markdown' &&
-    referencedVariables(o.content).some((n) => states.get(n)?.kind === 'loading')
-  );
+/**
+ * The variables `o.content` references whose value lists are loading, space-separated (a stable
+ * prop); '' in code mode. The renderer's chunk tells whether the text waits for them (#788).
+ */
+export function textLoading(states: BoardRun['states'], o: TextOptions): string {
+  if (o.mode !== 'markdown') return '';
+  return referencedVariables(o.content)
+    .filter((n) => states.get(n)?.kind === 'loading')
+    .join(' ');
 }
 
-/** Reports which side of the lazy entry committed: its fallback, its error or its content. */
+/** Reports that the lazy entry's fallback or error committed; `TextContent` reports its own. */
 function Phase({
   phase,
   report,
@@ -137,18 +140,12 @@ export const TextBody = memo(function TextBody({
   const deferredOptions = useDeferredValue(options);
   const deferredVars = useDeferredValue(vars);
   // Deferred with the values, or the wait would end one render before they arrive.
-  const waits = useDeferredValue(textWaits(states, options));
+  const loading = useDeferredValue(textLoading(states, options));
   const [chunk, setChunk] = useState<ChunkState>('loading');
 
   const first = errors[0];
   const state: TextState =
-    first !== undefined
-      ? 'invalid'
-      : options.content.trim() === ''
-        ? 'empty'
-        : waits
-          ? 'loading'
-          : chunk;
+    first !== undefined ? 'invalid' : options.content.trim() === '' ? 'empty' : chunk;
 
   const region = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -174,17 +171,6 @@ export const TextBody = memo(function TextBody({
     measure();
   }, [measure, state, deferredOptions, deferredVars]);
 
-  // The chunk loads during the wait, as it does without one; a failure shows when it is drawn.
-  const preload = waits && state === 'loading';
-  useEffect(() => {
-    if (preload) loadTextMarkdown().catch(() => undefined);
-  }, [preload]);
-
-  const loading = (
-    <p className={cx(styles['message'])} aria-busy="true">
-      {t('panel.loading')}
-    </p>
-  );
   let body: ReactNode;
   if (first !== undefined) {
     const reason = fieldMessage(first.messageKey);
@@ -198,8 +184,6 @@ export const TextBody = memo(function TextBody({
       );
   } else if (state === 'empty') {
     body = <EmptyState title={t(editing ? 'widget.text.write' : 'widget.text.empty')} />;
-  } else if (waits) {
-    body = loading;
   } else {
     body = (
       <ChunkBoundary
@@ -212,13 +196,19 @@ export const TextBody = memo(function TextBody({
         <Suspense
           fallback={
             <Phase phase="loading" report={setChunk}>
-              {loading}
+              <p className={cx(styles['message'])} aria-busy="true">
+                {t('panel.loading')}
+              </p>
             </Phase>
           }
         >
-          <Phase phase="content" report={setChunk}>
-            <TextContent panelId={panel.id} options={deferredOptions} vars={deferredVars} />
-          </Phase>
+          <TextContent
+            panelId={panel.id}
+            options={deferredOptions}
+            vars={deferredVars}
+            loading={loading}
+            report={setChunk}
+          />
         </Suspense>
       </ChunkBoundary>
     );
