@@ -84,6 +84,21 @@ function pick(others: readonly StepSource[], viewStep: number, fromMs: number, t
   return best;
 }
 
+/** The time of the last value at or before `toMs` in `buckets` (-∞: none). */
+function lastValue(buckets: ReadonlyMap<number, RangeResult>, toMs: number): number {
+  let last = -Infinity;
+  for (const r of new Set(buckets.values())) {
+    for (const s of r.series) {
+      for (let i = window(r, r.startMs, toMs)[1] - 1; i >= 0; i--) {
+        const t = r.startMs + i * r.stepMs;
+        if (t <= last) break;
+        if (!Number.isNaN(s.values[i] ?? NaN)) last = t;
+      }
+    }
+  }
+  return last;
+}
+
 /** The one step that draws the whole window (§ above), or null: at least half is held, or none covers. */
 function pickWhole(i: FillInput, fromMs: number, toMs: number): StepSource | null {
   let held = 0;
@@ -92,7 +107,11 @@ function pickWhole(i: FillInput, fromMs: number, toMs: number): StepSource | nul
     held += Math.max(0, Math.min(toMs, bucketStartMs(k + 1, i.stepMs)) - a);
   }
   if (i.own.size === 0 || held * 2 >= toMs - fromMs) return null;
-  return pick(i.others, i.stepMs, fromMs, toMs);
+  const src = pick(i.others, i.stepMs, fromMs, toMs);
+  // One fetched before the newest data came would hide it until the load ends.
+  if (src !== null && lastValue(src.buckets, toMs) + src.stepMs < lastValue(i.own, toMs))
+    return null;
+  return src;
 }
 
 export function fillRange(i: FillInput): Filled {
@@ -115,8 +134,12 @@ export function fillRange(i: FillInput): Filled {
   const whole = pickWhole(i, winFrom, winTo);
   let k = i.k0;
   if (whole !== null) {
-    // One sample past either edge, so the line reaches it.
-    take(whole, winFrom - whole.stepMs, winTo + whole.stepMs);
+    // Past the window too, where it is held: the line reaches the edges, and a drag has data.
+    take(
+      whole,
+      Math.min(winFrom - whole.stepMs, bucketStartMs(i.k0, vs)),
+      Math.max(winTo + whole.stepMs, bucketLastMs(i.k1 - 1, vs)),
+    );
     sources.push(whole.stepMs);
     k = i.k1;
   }

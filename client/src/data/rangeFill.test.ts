@@ -142,10 +142,24 @@ describe('rangeFill (#304 Part B §4.2)', () => {
     });
 
     it('counts the part of a held block that is on screen, not its future', () => {
-      // The last block has only just begun: a tenth of it is on screen, the other three are held.
+      // Two of four blocks are held, but the newest has only just begun: about a third.
       const now = bucketStartMs(13, V) + 25 * V;
-      const f = fillRange({ ...input([10, 11, 12], [source(120_000, from, to)]), toMs: now });
-      expect(steps(f.result)).toContain(60_000);
+      const f = fillRange({ ...input([12, 13], [source(120_000, from, to)]), toMs: now });
+      expect(steps(f.result)).toEqual([120_000]);
+    });
+
+    it('does not hide newer data behind a step fetched before it came', () => {
+      const old = source(120_000, from, to);
+      for (const r of old.buckets.values()) {
+        const at = (bucketStartMs(13, V) - r.startMs) / r.stepMs;
+        for (const s of r.series) s.values.fill(NaN, Math.max(0, Math.min(at, s.values.length)));
+      }
+      expect(steps(fillRange(input([13], [old])).result)).toContain(60_000);
+    });
+
+    it('has the data past the window that the blocks have, for a drag', () => {
+      const f = fillRange({ ...input([13], [source(120_000, from, to)]), toMs: to - 100 * V });
+      expect(f.result.series[0]?.timestamps.at(-1)).toBeGreaterThan(to - 2 * V);
     });
   });
 });
