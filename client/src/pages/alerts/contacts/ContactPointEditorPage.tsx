@@ -232,15 +232,17 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
   const dirty = !readOnly && !sameDraft(draft, clean);
   const guard = useUnsavedGuard(dirty, tc('contacts.leave.body'));
 
-  // First use (§4.2): without a default contact point nothing is delivered, so the first is one.
-  const [rolesTouched, setRolesTouched] = useState(false);
+  // First use (§4.2): without a default contact point nothing is delivered, so the first is one. That
+  // is decided once, by the first list read here: a later one, read again on a return to the tab, may
+  // hold this very contact point, and changes nothing in the form.
+  const [rolesSet, setRolesSet] = useState(false);
   const preset =
     base === null &&
     list.data !== undefined &&
     !list.data.truncated &&
-    !list.data.items.some((p) => p.isDefault);
+    !list.data.items.some((p) => p.isDefault && p.uid !== draft.uid);
   const [presetNow, setPresetNow] = useState(false);
-  if (preset !== presetNow && base === null && !rolesTouched) {
+  if (preset !== presetNow && base === null && !rolesSet) {
     setPresetNow(preset);
     const withDefault = (d: ContactDraft): ContactDraft => ({
       ...d,
@@ -249,11 +251,13 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
     setDraft(withDefault);
     setClean(withDefault);
   }
+  if (!rolesSet && list.isSuccess && list.isFetchedAfterMount) setRolesSet(true);
 
   const usedBy = useQuery({
     queryKey: ['contactPointUsedBy', base?.uid],
     queryFn: ({ signal }) => api.contactPointUsedBy(base?.uid ?? '', signal),
     enabled: base !== null,
+    refetchOnWindowFocus: 'always',
     retry: false,
   });
 
@@ -847,7 +851,7 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
             readOnly={readOnly}
             to={to}
             onChange={(role, on) => {
-              setRolesTouched(true);
+              setRolesSet(true);
               change((x) => ({ ...x, roles: { ...x.roles, [role]: on } }), null, `/${role}`);
             }}
           />

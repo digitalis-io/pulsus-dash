@@ -712,6 +712,24 @@ describe('back, and what could not be read again (#764 review r3 #3, #6, #7)', (
     expect(screen.queryByText('Could not check which rules go where.')).toBeNull();
   });
 
+  it('a conflict that is gone by then closes', async () => {
+    const s = await openRouting();
+    await s.user.click(await rowOf('1'));
+    await choose(s, 'Send to', 'search-chat');
+    await settled();
+    const [first, ...others] = TREE.routes ?? [];
+    s.routing.reset({ ...TREE, routes: [{ ...first, receiver: 'ops' }, ...others] }, 9, 'Ada');
+    comeBack();
+    expect(await screen.findByRole('dialog', { name: 'Ada saved v9 meanwhile' })).toBeTruthy();
+    s.routing.reset(TREE, 10, 'Ada');
+    comeBack();
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(screen.getByText(/Ada saved v10 meanwhile\. Your change is now on top/)).toBeTruthy();
+    expect(within(panel()).getByRole('button', { name: /search-chat/ })).toBeTruthy();
+  });
+
   it('a poll that overtakes it does not put the old counts back', async () => {
     const s = await openRouting(TREE, ROUTING, (r) => {
       r.lag = 7;

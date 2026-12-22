@@ -63,8 +63,9 @@ export function RuleDestination({
     </p>
   );
   const found = answer.data?.rules[0];
-  if (answer.isError || (answer.data !== undefined && found === undefined)) {
-    return line(
+  const failed =
+    (answer.isError || (answer.data !== undefined && found === undefined)) &&
+    line(
       'warn',
       'failed',
       <>
@@ -74,8 +75,8 @@ export function RuleDestination({
         </Button>
       </>,
     );
-  }
-  if (found === undefined) return line('muted', 'loading', ta('alerts.notify.loading'));
+  // An answer to this very question stays when it could not be asked again.
+  if (found === undefined) return failed || line('muted', 'loading', ta('alerts.notify.loading'));
 
   const link = (path: string, text: string, params: [string, string][] = []): JSX.Element => (
     <Link
@@ -157,6 +158,7 @@ export function RuleDestination({
       })}
       {version !== routedVersion &&
         line('muted', 'taking', ta('alerts.notify.taking', { n: version }))}
+      {failed}
     </div>
   );
 }

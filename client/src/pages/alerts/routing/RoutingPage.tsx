@@ -88,13 +88,15 @@ export function RoutingPage(): JSX.Element {
   /** A save is on its way: a newer version may be its own. */
   const flying = useRef(false);
   const turn = useRef(0);
+  /** The user came back: the counts on screen may be old, whoever reads them next. */
+  const stale = useRef(false);
   /**
    * Shows the policy stored, `from` or read, together with the answer about it: another version's
-   * is asked for once more, and with `again` this one's too. A pending change goes onto a newer
-   * policy, or asks.
+   * is asked for once more, and this one's too once it is `stale`. A pending change goes onto a
+   * newer policy, or asks.
    */
   const renew = useCallback(
-    async (from?: NotificationPolicy, again = false): Promise<void> => {
+    async (from?: NotificationPolicy): Promise<void> => {
       const mine = (turn.current += 1);
       const live = (): boolean => turn.current === mine;
       /** What is shown, if it is of this version. */
@@ -105,7 +107,7 @@ export function RoutingPage(): JSX.Element {
       let ok = false;
       try {
         let policy = from ?? (await api.getPolicy());
-        let dest = again ? null : (shownFor(policy)?.dest ?? null);
+        let dest = stale.current ? null : (shownFor(policy)?.dest ?? null);
         for (let misses = 0; dest === null && misses < 2 && live(); misses += 1) {
           setUpdating(true);
           if (misses > 0) policy = await api.getPolicy();
@@ -115,6 +117,9 @@ export function RoutingPage(): JSX.Element {
         }
         if (!live()) return;
         ok = dest !== null;
+        if (ok) stale.current = false;
+        // Not read again, the last answer for this version stays, and the page says so.
+        dest ??= shownFor(policy)?.dest ?? null;
         const { shown: was, change: c } = now.current;
         const newer = shownFor(policy) === null;
         // It may be the save on its way: that answer shows it.
@@ -144,14 +149,14 @@ export function RoutingPage(): JSX.Element {
             // The form goes: its focus, or that of its disabled Save, moves to the route.
             const el = document.activeElement;
             const elsewhere = el !== null && el !== document.body && !el.closest('[data-panel]');
-            if (mine.ok && (from !== undefined || !elsewhere)) {
+            if (mine.ok && !elsewhere) {
               const made = sent && madeIn(was.policy.policy, stored, sent);
               setFocus({ route: made ?? nodeAt(stored, mine.at)?.id ?? '' });
             }
           } else {
             const r = applyChange(stored, c);
+            setConflict(r.ok ? null : { ...r, current: policy });
             if (r.ok) setNotice(tr('rebased', { name: whoOf(policy), n }));
-            else setConflict({ ...r, current: policy });
           }
         }
       } catch {
@@ -175,7 +180,9 @@ export function RoutingPage(): JSX.Element {
   useEffect(
     () =>
       focusManager.subscribe((on) => {
-        if (on) void renew(undefined, true);
+        if (!on) return;
+        stale.current = true;
+        void renew();
       }),
     [renew],
   );

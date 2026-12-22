@@ -20,15 +20,13 @@ const sure = (r: RuleDestination): boolean => r.depends.length === 0;
 
 export function Impact(p: Answer<RoutingDestinations>): JSX.Element {
   const { data: d, busy, error } = p;
-  const note = isApiError(error, 'invalid')
-    ? 'impact.fix'
-    : error !== null
-      ? 'unchecked'
-      : d === null
+  const unchecked = error !== null && !isApiError(error, 'invalid');
+  const note =
+    d !== null
+      ? d.moved + d.mayMove === 0 && 'impact.none'
+      : error === null
         ? 'impact.asking'
-        : d.moved + d.mayMove === 0
-          ? 'impact.none'
-          : null;
+        : !unchecked && 'impact.fix';
   const group = (
     title: 'nobody' | 'mayNobody' | 'moved' | 'may',
     n: number,
@@ -81,17 +79,16 @@ export function Impact(p: Answer<RoutingDestinations>): JSX.Element {
         {tr('impact')}{' '}
         {busy && d !== null && <span className={cx(base['hint'])}>{tr('updating')}</span>}
       </h3>
-      {note !== null && (
+      {unchecked && (
         <p className={cx(base['line'], base['hint'])}>
-          {tr(note)}
-          {note === 'unchecked' && (
-            <Button className={cx(base['quiet'])} onPress={p.retry}>
-              {tc('contacts.list.retry')}
-            </Button>
-          )}
+          {tr('unchecked')}
+          <Button className={cx(base['quiet'])} onPress={p.retry}>
+            {tc('contacts.list.retry')}
+          </Button>
         </p>
       )}
-      {note === null && d !== null && (
+      {note !== false && <p className={cx(base['line'], base['hint'])}>{tr(note)}</p>}
+      {note === false && d !== null && (
         <>
           {group(never ? 'nobody' : 'mayNobody', d.nobody, nobody)}
           {cut && d.moved + d.mayMove > d.nobody && (

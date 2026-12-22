@@ -1338,15 +1338,23 @@ pressed on one version is not sent on another: the user sees that one first.
 
 **Unknown is not empty.** `pointOf` says "deleted" or "no default contact point" only from the whole
 list (`Known.complete`); while it loads, is cut, or its last refresh failed, the answer's own contact
-points are used, or none is claimed. After a failure Try it and the preview draw no earlier answer.
+points are used, or none is claimed. After a failure Try it and the preview draw no answer to an earlier
+question; one to the same question stays, beside "Could not check" and **Retry**.
 
-**Another tab.** When the user comes back to the browser tab, the page reads the policy, its counts and
-the contact points again, and `useAnswer` asks its question again; the contact point list and the rule
-editor's card do the same (`refetchOnWindowFocus: 'always'`; the app's default is off).
+**Another tab.** When the user comes back to the browser tab, what the server said is asked for again:
+the policy with its counts, the contact points, the preview, and in Try it the rules, the chosen rule and
+the answer; also the contact point list with its health, what uses a contact point (in its editor) and
+the rule editor's card (`refetchOnWindowFocus: 'always'`; the app's default is off). What the user typed,
+chose, opened or focused stays. What cannot be read again stays on screen, with a notice and **Retry**.
+A contact point's form never follows the list: whether a new one starts as the default is decided once,
+by the first list read. Its stored version and health are not read again; a save over a newer version is
+a conflict.
 
-**A rule in Try it.** Its labels, and those it depends on, are asked for with the open change, and again
-as the change goes on: a label that only the change routes on gets its row. While the server refuses the
-change as unfinished they are asked for without it, and Try it says so.
+**A rule in Try it.** The rule, its labels and those it depends on are asked for with the open change, and
+again as the change goes on: a label that only the change routes on gets its row. While the server refuses
+the change as unfinished they are asked for without it, and Try it says so. A new answer is merged into the
+rows in place: what the user typed, added or removed stays, an untouched label follows the rule, one no
+longer needed goes, and only one that is new since the last answer is added, at the end.
 
 **The rule editor's card** (`RuleDestination.tsx`, in the panel's alert editor too) asks for the
 unsaved title, severity and labels 400 ms after they change. In the drawer its links open a new tab, as

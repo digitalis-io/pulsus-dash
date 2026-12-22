@@ -127,7 +127,7 @@ export const routingMessages = {
   'try.rule': 'Rule',
   'try.empty': 'Choose a rule, or type a label.',
   'try.fix': 'Complete the form to see where this alert goes.',
-  'try.apart': 'These labels do not include your open change: it is not complete.',
+  'try.apart': 'Your open change may need more labels: complete it to see them.',
   'try.rules': 'The rules could not be loaded.',
   'try.quiet': 'This rule does not send notifications. If it did:',
   'try.without': 'This is for an alert without {labels}. Type a value to see others.',

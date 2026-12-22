@@ -12,12 +12,15 @@ import { SuggestField } from '../../../kit/SuggestField';
 import base from '../contacts/Contacts.module.css';
 import styles from './Routing.module.css';
 
+/** A label, with a key of its own where rows come and go around the one being typed in. */
+export type Row = Matcher & { readonly key?: string };
+
 export const EMPTY: Matcher = { name: '', op: '=', value: '' };
 
 const suggest = (values: readonly string[] = []) => values.map((v) => ({ id: v, text: v }));
 
 export function LabelRows(p: {
-  readonly rows: readonly Matcher[];
+  readonly rows: readonly Row[];
   /** With an operator: a matcher. */
   readonly ops?: boolean;
   /** Names with their values, as suggestions. */
@@ -25,7 +28,7 @@ export function LabelRows(p: {
   readonly errorAt?: (field: string) => string | null;
   readonly hint?: (name: string) => string;
   /** The field changed: `matchers/<i>/<member>`, or `matchers`. */
-  readonly onChange: (rows: readonly Matcher[], field: string) => void;
+  readonly onChange: (rows: readonly Row[], field: string) => void;
 }): JSX.Element {
   const { rows, labels } = p;
   const field = (i: number, k: 'name' | 'value'): JSX.Element => {
@@ -54,7 +57,7 @@ export function LabelRows(p: {
   return (
     <div className={cx(base['field'])} data-field="|matchers">
       {rows.map((m, i) => (
-        <div key={i} className={cx(styles['label'])}>
+        <div key={m.key ?? i} className={cx(styles['label'])}>
           {field(i, 'name')}
           {p.ops === true && (
             <Select

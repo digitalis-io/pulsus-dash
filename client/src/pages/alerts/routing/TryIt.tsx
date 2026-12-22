@@ -6,12 +6,10 @@ import {
   type NotificationPolicy,
   type PolicyTree,
   type RoutingDestinations,
-  type RoutingDestinationsRequest,
   type RoutingSimulation,
 } from '../../../api/types';
 import { tc } from '../../../alerts/contacts/t';
 import { nodeAt } from '../../../alerts/routing/change';
-import type { Matcher } from '../../../alerts/routing/form';
 import {
   matchersText,
   numberOf,
@@ -26,7 +24,7 @@ import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { SuggestField } from '../../../kit/SuggestField';
 import base from '../contacts/Contacts.module.css';
-import { EMPTY, LabelRows } from './LabelRows';
+import { EMPTY, LabelRows, type Row } from './LabelRows';
 import { NEW, RouteCard, type ListProps } from './RouteRow';
 import styles from './Routing.module.css';
 
@@ -35,6 +33,17 @@ type Match = RoutingSimulation['matches'][number];
 const STATE = 'pulsus_state';
 /** The most labels asked about, `alertstate` with them. */
 const MAX = 64;
+
+const BLANK: readonly Row[] = [{ ...EMPTY, key: '' }];
+
+/** The labels a rule fixes, then those it depends on: empty, for the user to fill in. */
+const labelsOf = (d: RoutingDestinations | null): ReadonlyMap<string, string> => {
+  const { labels = {}, depends = [] } = d?.rules[0] ?? {};
+  return new Map([
+    ...Object.entries(labels).filter(([k]) => k !== 'alertstate'),
+    ...depends.map((k) => [k, k === STATE ? 'firing' : ''] as const),
+  ]);
+};
 
 export function TryIt(p: {
   readonly policy: NotificationPolicy;
@@ -50,87 +59,76 @@ export function TryIt(p: {
   const api = useApi();
   const { policy, draft, rule, onLit } = p;
   const [q, setQ] = useState('');
-  const [rows, setRows] = useState<readonly Matcher[]>([EMPTY]);
-  /** The labels the chosen rule does not fix. */
-  const [open, setOpen] = useState<readonly string[]>([]);
-  const [failed, setFailed] = useState(false);
-  /** The chosen rule, and the answer whose labels are in the rows. */
-  const [chosen, setChosen] = useState<NonNullable<RoutingDestinationsRequest['rule']> | null>(
-    null,
-  );
-  const [filled, setFilled] = useState<{ of: unknown; by: unknown }>({ of: null, by: null });
-  /** The chosen rule has its notifications off. */
-  const [quiet, setQuiet] = useState(false);
+  const [rows, setRows] = useState<readonly Row[]>(BLANK);
+  const keys = useRef(0);
+  /** The rule chosen, and which choice it was. */
+  const [chosen, setChosen] = useState<{ readonly uid: string; readonly n: number } | null>(null);
   const rules = useQuery({
     queryKey: ['routingRules', q],
     queryFn: ({ signal }) => api.listAlertRules(q === '' ? {} : { q }, signal),
     placeholderData: (old) => old,
+    refetchOnWindowFocus: 'always',
   });
 
-  const last = useRef('');
-  const choose = async (uid: string): Promise<void> => {
-    last.current = uid;
-    setFailed(false);
-    // Nothing of the rule before stands under this one's name.
-    setQuiet(false);
-    setOpen([]);
-    setRows([EMPTY]);
-    setChosen(null);
-    try {
-      const { title, severity, labels = {}, notify } = (await api.getAlertRule(uid)).spec;
-      if (last.current !== uid) return;
-      setQ(title);
-      setQuiet(notify === false);
-      setChosen({ uid, title, severity, labels });
-    } catch {
-      if (last.current === uid) setFailed(true);
-    }
-  };
-  const follow = useEffectEvent(choose);
-  useEffect(() => {
-    if (rule !== undefined) void Promise.resolve().then(() => follow(rule));
-  }, [rule]);
-
-  /** What the chosen rule fixes and depends on: with the open change, or `apart` while refused. */
+  /**
+   * The chosen rule as it is now, with what it fixes and what it depends on: with the open change, or
+   * `apart` from it while the server refuses it.
+   */
   const needs = useAnswer(
     chosen && JSON.stringify([chosen, draft]),
     policy.version,
     async (signal) => {
-      const of = chosen === null ? {} : { rule: chosen };
+      const uid = chosen?.uid ?? '';
+      const { title, severity, labels = {}, notify } = (await api.getAlertRule(uid, signal)).spec;
+      const of = { rule: { uid, title, severity, labels } };
+      const more = { title, quiet: notify === false };
       if (draft !== null) {
         try {
           const r = await api.routingDestinations({ ...of, policy: draft }, signal);
-          return { ...r, apart: false };
+          return { ...r, ...more, apart: false };
         } catch (e) {
           if (!isApiError(e, 'invalid')) throw e;
         }
       }
-      return { ...(await api.routingDestinations(of, signal)), apart: draft !== null };
+      const r = await api.routingDestinations(of, signal);
+      return { ...r, ...more, apart: draft !== null };
     },
     p.renew,
   );
-  const found = needs.busy ? undefined : needs.data?.rules[0];
-  if (found !== undefined && found !== filled.by) {
-    setFilled({ of: chosen, by: found });
-    // First the labels the rule fixes; then, as the change goes on, only what it depends on.
-    const kept =
-      filled.of === chosen
-        ? rows.filter((r) => r.value !== '' || !open.includes(r.name))
-        : Object.entries(found.labels)
-            .filter(([k]) => k !== 'alertstate')
-            .map(([name, value]) => ({ name, op: '=' as const, value }));
-    setOpen(found.depends);
+  /** The answer whose labels are in the rows. */
+  const [filled, setFilled] = useState<typeof needs.data>(null);
+  const open = filled?.rules[0]?.depends ?? [];
+  if (!needs.busy && needs.data !== null && needs.data !== filled) {
+    const [was, now] = [labelsOf(filled), labelsOf(needs.data)];
+    setFilled(needs.data);
+    if (filled === null || q === filled.title) setQ(needs.data.title);
+    // What the user typed, added or removed stays so. A label as the last answer had it follows the
+    // rule, in its place; one that is no longer needed goes, and one that is new comes last.
     setRows([
-      ...kept,
-      ...found.depends
-        .filter((k) => !kept.some((r) => r.name === k))
-        .map((name) => ({ name, op: '=' as const, value: name === STATE ? 'firing' : '' })),
+      ...rows.flatMap((r) => {
+        if (filled === null && r.name === '' && r.value === '') return [];
+        if (was.get(r.name) !== r.value) return [r];
+        const value = now.get(r.name);
+        return value === undefined ? [] : [{ ...r, value }];
+      }),
+      ...[...now]
+        .filter(([name]) => !was.has(name) && !rows.some((r) => r.name === name))
+        .map(([name, value]) => ({ name, op: '=' as const, value, key: name })),
     ]);
   }
+  const choose = (uid: string): void => {
+    // Nothing of the rule before stands under this one's name.
+    setFilled(null);
+    setRows(BLANK);
+    setChosen({ uid, n: (chosen?.n ?? 0) + 1 });
+  };
+  const follow = useEffectEvent(choose);
+  useEffect(() => {
+    if (rule !== undefined) void Promise.resolve(rule).then(follow);
+  }, [rule]);
   /** What the user types takes the place of a rule that could not be read. */
   const typed = (): void => {
-    setFailed(false);
-    if (needs.error !== null) setChosen(null);
+    if (needs.error !== null && filled === null) setChosen(null);
   };
 
   const labels = Object.fromEntries(
@@ -157,7 +155,7 @@ export function TryIt(p: {
     p.renew,
   );
   // Without the labels the rule depends on, an answer would read as the whole one.
-  const data = needs.error === null ? answer.data : null;
+  const data = needs.error === null || needs.data !== null ? answer.data : null;
   const tree = data?.tree ?? {};
   const lit = useMemo(
     () =>
@@ -193,7 +191,7 @@ export function TryIt(p: {
     });
   };
   const unfinished = draft !== null && isApiError(answer.error, 'invalid');
-  const wrong = failed || needs.error !== null || (answer.error !== null && !unfinished);
+  const wrong = needs.error !== null || (answer.error !== null && !unfinished);
   const without = rows.filter((r) => r.value === '' && open.includes(r.name)).map((r) => r.name);
   /** Where a match sends, by what the answer itself knows of the contact point. */
   const target = ({ ref, uid, name, missing }: Match['receiver']): Point => {
@@ -220,9 +218,8 @@ export function TryIt(p: {
         onChange={(text) => {
           setQ(text);
           typed();
-          setQuiet(false);
         }}
-        onPick={(uid) => void choose(uid)}
+        onPick={choose}
       />
       {rules.isError && (
         <p className={cx(base['line'], base['hint'])}>
@@ -237,7 +234,11 @@ export function TryIt(p: {
         labels={p.labels}
         hint={(name) => (open.includes(name) ? tr(name === STATE ? 'try.state' : 'try.query') : '')}
         onChange={(r) => {
-          setRows(r);
+          setRows(
+            r.map((x) =>
+              x.key === undefined ? { ...x, key: `#${String((keys.current += 1))}` } : x,
+            ),
+          );
           typed();
         }}
       />
@@ -248,8 +249,8 @@ export function TryIt(p: {
             <Button
               className={cx(base['quiet'])}
               onPress={() => {
-                if (failed) void choose(last.current);
-                else (needs.error === null ? answer : needs).retry();
+                if (needs.error !== null) needs.retry();
+                if (answer.error !== null) answer.retry();
               }}
             >
               {tc('contacts.list.retry')}
@@ -264,7 +265,7 @@ export function TryIt(p: {
         )}
         {data !== null && (
           <>
-            {quiet && <strong>{tr('try.quiet')}</strong>}
+            {filled?.quiet === true && q === filled.title && <strong>{tr('try.quiet')}</strong>}
             <h3 className={cx(base['sideTitle'])}>{tr('try.goes')}</h3>
             {without.length > 0 && (
               <p className={cx(base['hint'])}>

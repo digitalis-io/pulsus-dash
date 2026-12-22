@@ -2,11 +2,13 @@
  * An answer about one version of the policy (#764 §4.2): asked a moment after its question settles,
  * an earlier request aborted. An answer for another version is never given out: the policy is read
  * again (`renew`) and the question asked once more; a second such answer is a failure to retry. The
- * last answer that fitted stays, with `busy`, while the next one is on its way; a failure drops it.
+ * last answer that fitted stays, with `busy`, while the next one is on its way; a failure drops it,
+ * unless it answered this very question.
  * It is asked again when the user comes back to the page: rules and contact points change elsewhere.
  */
 import { focusManager } from '@tanstack/react-query';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { isApiError } from '../../api/types';
 
 export interface Answer<T> {
   readonly data: T | null;
@@ -23,8 +25,9 @@ export function useAnswer<T extends { readonly version: number }>(
   ask: (signal: AbortSignal) => Promise<T>,
   renew: () => Promise<void>,
 ): Answer<T> {
-  const [got, setGot] = useState<{ id: string; data: T | null; error: unknown }>({
+  const [got, setGot] = useState<{ id: string; of: string; data: T | null; error: unknown }>({
     id: '',
+    of: '',
     data: null,
     error: null,
   });
@@ -56,7 +59,12 @@ export function useAnswer<T extends { readonly version: number }>(
       } catch (error) {
         next = { data: null, error };
       }
-      if (live()) setGot({ ...next, id });
+      if (!live()) return;
+      const of = JSON.stringify([version, key]);
+      const { data, error } = next;
+      // Asked again and not answered, what was said before still stands; refused, it does not.
+      const stays = data === null && !isApiError(error, 'invalid');
+      setGot((g) => ({ id, of, error, data: stays && g.of === of ? g.data : data }));
     };
     const timer = window.setTimeout(() => void once(), 300);
     return () => {
