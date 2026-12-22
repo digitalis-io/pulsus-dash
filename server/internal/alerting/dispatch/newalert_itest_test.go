@@ -352,21 +352,21 @@ func TestNewAfterRegroup(t *testing.T) {
 			a, b, z := n.ruleT(t, n.org, "a", "Disk full"), n.ruleT(t, n.org, "b", "API errors"), n.ruleT(t, n.org, "c", "Pod restarts")
 			x, y := map[string]string{"team": "x", "dc": "1"}, map[string]string{"team": "y", "dc": "1"}
 			n.emitL(t, n.org, z, 1, "firing", n.t0, y)
-			n.emitL(t, n.org, a, 1, "firing", n.t0, x)
-			n.emitL(t, n.org, b, 1, "firing", n.t0, x)
-			n.passAt(t, n.d, n.w, n.t0)
-			got := n.at(t, 0)
+			n.emitL(t, n.org, a, 1, "firing", n.t0.Add(time.Second), x)
+			n.emitL(t, n.org, b, 1, "firing", n.t0.Add(2*time.Second), x)
+			n.passAt(t, n.d, n.w, n.t0.Add(2*time.Second))
+			got := n.at(t, 2*time.Second)
 			slices.SortFunc(got, func(a, b hookPost) int { return strings.Compare(a.title, b.title) })
 			if len(got) != 2 {
 				t.Fatalf("first: %+v, want a message of each group", got)
 			}
 			expect(t, "C's group", got[:1], "● Firing (1): Pod restarts", "Pod restarts")
-			expect(t, "A and B", got[1:], "● Firing (2): API errors + 1 more", "API errors", "Disk full")
+			expect(t, "A and B", got[1:], steady, "Disk full", "API errors")
 			n.clock.Set(n.f.Add(10 * time.Second))
 			n.route(t, n.d, n.w, n.org, after)
 			n.settle(t)
 			n.hook.take()
-			expect(t, "one group", n.at(t, time.Minute), "● Firing (3): API errors + 2 more")
+			expect(t, "one group", n.at(t, time.Minute), "● Firing (3): Pod restarts + 2 more")
 		})
 	}
 }

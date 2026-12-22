@@ -257,7 +257,7 @@ func TestRenderFieldsClosed(t *testing.T) {
 		"externalURL": true, "notificationReason": true, "alerts[].labels": true, "alerts[].annotations": true, "alerts[].generatorURL": true}
 	rendered := map[string]bool{"title": true, "message": true}
 	exempt := map[string]bool{"version": true, "status": true, "alerts[].status": true, "truncatedAlerts": true, "alerts[].startsAt": true,
-		"alerts[].endsAt": true, "alerts[].fingerprint": true, "idempotencyKey": true, "groupKey": true, "alerts": true}
+		"alerts[].endsAt": true, "alerts[].fingerprint": true, "alerts[].new": true, "idempotencyKey": true, "groupKey": true, "alerts": true}
 	for k := range applied {
 		if exempt[k] || rendered[k] {
 			t.Errorf("%s is on two lists", k)
@@ -286,15 +286,19 @@ func TestRenderFieldsClosed(t *testing.T) {
 	}
 	n := fixture("firing", "first", alert("firing", "a", "2026-12-03T12:00:00Z", nil, "00000000000000a1"))
 	n.Title, n.Body = "finished title", "finished message"
-	// The payload's alert key (#576) is the worker's, never the body's.
+	// The payload's alert key (#576) and run start (#783) are the worker's, never the body's.
 	const key = "0a0b0c0d0e0f101112131415161718190000000000000000"
-	n.Alerts[0].Key = key
+	run := n.Alerts[0].StartsAt.Add(-time.Hour)
+	n.Alerts[0].Key, n.Alerts[0].RunStart = key, &run
 	body, err := render(n, renderCtx(0), wrapPolicy{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(body), key) || strings.Contains(string(body), `"key"`) {
 		t.Errorf("the body carries the payload's alert key: %s", body)
+	}
+	if strings.Contains(string(body), `"runStart"`) {
+		t.Errorf("the body carries the payload's run start: %s", body)
 	}
 	var b map[string]any
 	if err := json.Unmarshal(body, &b); err != nil {

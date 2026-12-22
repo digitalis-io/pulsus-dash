@@ -48,7 +48,7 @@ func TestToldAlertsPlan(t *testing.T) {
 				for k := 1; k <= 2; k++ {
 					lo := time.Date(now.Year(), now.Month()-time.Month(k), 1, 0, 0, 0, 0, time.UTC)
 					leaf := "public." + p + "_" + lo.Format("2006_01")
-					storetest.Exec(t, db.SuperURL, "CREATE TABLE "+leaf+" PARTITION OF public."+p+" FOR VALUES FROM ('"+lo.Format(time.RFC3339)+
+					storetest.Exec(t, db.SuperURL, "CREATE TABLE IF NOT EXISTS "+leaf+" PARTITION OF public."+p+" FOR VALUES FROM ('"+lo.Format(time.RFC3339)+
 						"') TO ('"+lo.AddDate(0, 1, 0).Format(time.RFC3339)+"')")
 					storetest.Exec(t, db.SuperURL, "ALTER TABLE "+leaf+" ENABLE ROW LEVEL SECURITY")
 					storetest.Exec(t, db.SuperURL, "ALTER TABLE "+leaf+" OWNER TO pulsus_owner")
@@ -69,6 +69,11 @@ func TestToldAlertsPlan(t *testing.T) {
 			storetest.Exec(t, db.SuperURL, seed, uuid.UUID(org), cp, "hook2", toldRules, 42, "failed", start)
 			storetest.Exec(t, db.SuperURL, "ANALYZE notification_job_log")
 			storetest.Exec(t, db.SuperURL, "ANALYZE alert_notifications")
+			filled := map[string]bool{} // the leaves with rows
+			for _, r := range storetest.QueryRows(t, db.SuperURL, `SELECT DISTINCT tableoid::regclass::text FROM notification_job_log
+				UNION SELECT DISTINCT tableoid::regclass::text FROM alert_notifications`) {
+				filled[r[0]] = true
+			}
 			d := openApp(t, db)
 			for _, x := range []struct {
 				uid  string
@@ -101,7 +106,7 @@ func TestToldAlertsPlan(t *testing.T) {
 					t.Fatalf("%s: %v", x.uid, err)
 				}
 				t.Logf("%s: %d alerts looked up in %v", x.uid, toldRules, took)
-				checkToldPlan(t, x.uid, plan)
+				checkToldPlan(t, x.uid, plan, filled)
 			}
 		})
 	}
@@ -109,8 +114,9 @@ func TestToldAlertsPlan(t *testing.T) {
 
 var toldTables = regexp.MustCompile(`^(notification_job_log|alert_notifications)_`)
 
-// checkToldPlan fails unless every scan of the two history tables' leaves is by index.
-func checkToldPlan(t *testing.T, name, plan string) {
+// checkToldPlan fails unless every scan of the two history tables' filled leaves is by index (the planner
+// may name a sequential scan for an empty leaf, which costs nothing).
+func checkToldPlan(t *testing.T, name, plan string, filled map[string]bool) {
 	t.Helper()
 	var doc []struct {
 		Plan planNode `json:"Plan"`
@@ -120,7 +126,7 @@ func checkToldPlan(t *testing.T, name, plan string) {
 	}
 	seen := map[string]int{}
 	doc[0].Plan.walk(func(n planNode) {
-		if !toldTables.MatchString(n.Relation) {
+		if !toldTables.MatchString(n.Relation) || !filled[n.Relation] {
 			return
 		}
 		table := toldTables.FindStringSubmatch(n.Relation)[1]

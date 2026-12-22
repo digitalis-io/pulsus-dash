@@ -26,9 +26,9 @@ func Titled(alerts []Alert) func(*Alert) bool {
 
 // LeadAlert is the index of the alert a notification is named after (#776): of the Titled ones, one
 // whose rule is not paused before a held one (HeldRuleID: carried as firing, never what the message
-// is sent for), then one with a name before one without, then the one that started first, ties by
-// name, then by fingerprint; −1 without alerts. The title, the push's link and the first place in a message's list all take
-// it from here.
+// is sent for), then one with a name before one without, then a new one (New, #783) before one the
+// receiver knows, then the one that started first, ties by name, then by fingerprint; −1 without
+// alerts. The title, the push's link and the first place in a message's list all take it from here.
 func LeadAlert(alerts []Alert) int {
 	titled, lead := Titled(alerts), -1
 	for i := range alerts {
@@ -47,6 +47,8 @@ func leads(a, b *Alert) bool {
 		return a.HeldRuleID == nil
 	case (an == "") != (bn == ""):
 		return an != ""
+	case a.New != b.New:
+		return a.New
 	case !a.StartsAt.Equal(b.StartsAt):
 		return a.StartsAt.Before(b.StartsAt)
 	case an != bn:

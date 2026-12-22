@@ -26,7 +26,8 @@ type ruleInfo struct {
 // buildNotification is the delivery payload (notify.Notification v1) of a decision: the active
 // episodes as firing alerts, then, with sendResolved, the resolved ones. Each alert carries its
 // episode's 24-byte key (rule id ‖ labels_hash) as hex: the worker records the alerts a frozen
-// body carries by it (#576); no integration emits it.
+// body carries by it (#576); no integration emits it. eps are the group's episodes, from which a
+// firing alert takes the start of its run (#783).
 func buildNotification(r ruleInfo, d Decision, win Window, eps []Episode, sendResolved bool, publicURL string) notify.Notification {
 	return buildPayload(payloadHead{groupKey: GroupKey(r.ID), routeID: routeID, routePath: []string{routeID},
 		groupLabels: map[string]string{"alertname": r.Title}, eps: eps}, d, win.Active, win.Resolved, sendResolved, publicURL,
@@ -51,8 +52,23 @@ type payloadHead struct {
 	eps               []Episode // every episode of the group, for the start of an alert's run (#783)
 }
 
-// runStart is the start of e's run (#783).
-func runStart(_ []Episode, e Episode) time.Time { return e.Start }
+// runStart is the start of e's run (#783): while an episode of eps with e's key ends exactly where the
+// run starts (a change between firing, NoData and Error leaves no gap, a resolve leaves at least one
+// evaluation), the run starts at that episode's start.
+func runStart(eps []Episode, e Episode) time.Time {
+	start := e.Start
+	for found := true; found; {
+		found = false
+		for i := range eps {
+			// An empty episode (it ends where it starts) goes no further back.
+			if p := &eps[i]; p.End != nil && p.End.Equal(start) && p.Start.Before(start) && p.Key == e.Key {
+				start, found = p.Start, true
+				break
+			}
+		}
+	}
+	return start
+}
 
 // buildPayload is the delivery payload of a decision: firing as firing alerts, then, with
 // sendResolved, resolved; each alert from its rule (infoOf) with its fingerprint (fp).
@@ -70,6 +86,12 @@ func buildPayload(h payloadHead, d Decision, firing, resolved []Episode, sendRes
 			GeneratorURL: gen, Fingerprint: fp(e), RuleID: r.ID, Key: hex.EncodeToString(e.Key[:])}
 		if a.Annotations == nil {
 			a.Annotations = map[string]string{}
+		}
+		if status == "firing" {
+			if start := runStart(h.eps, e); start.Before(e.Start) {
+				start = start.UTC()
+				a.RunStart = &start
+			}
 		}
 		if status == "resolved" && e.End != nil {
 			end := e.End.UTC()

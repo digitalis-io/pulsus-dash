@@ -20,11 +20,15 @@ const maxAlertName = 200
 // names them all: the resolved message of a group carries the members its last message listed as
 // firing, with the same starts, so both have the same name. "" without any alert name.
 //
+// When the lead is new to the receiver and another titled alert is not (#783), " (new)" follows its
+// name, unless a known alert that fires has the same name: the name alone then says nothing new. A
+// group by alertname never says it.
+//
 // The name passes the policy under its label's key before it is cut (T16-019).
 func alertName(n *model.Notification, p redact.Policy) (string, error) {
-	name, more := n.GroupLabels[model.AlertNameLabel], 0
+	name, more, isNew := n.GroupLabels[model.AlertNameLabel], 0, false
 	if strings.TrimSpace(name) == "" {
-		name, more = leadName(n.Alerts)
+		name, more, isNew = leadName(n.Alerts)
 	}
 	if name == "" {
 		return "", nil
@@ -34,24 +38,36 @@ func alertName(n *model.Notification, p redact.Policy) (string, error) {
 		return "", redact.ErrPolicy
 	}
 	name = Truncate(name, maxAlertName)
+	if isNew {
+		name += " (new)"
+	}
 	if more > 0 {
 		name += " + " + strconv.Itoa(more) + " more"
 	}
 	return name, nil
 }
 
-// leadName is the lead alert's name and how many other names the titled alerts have; blank names
-// are left out.
-func leadName(alerts []model.Alert) (string, int) {
-	lead := model.LeadAlert(alerts)
-	if lead < 0 {
-		return "", 0
+// leadName is the lead alert's name, how many other names the titled alerts have (blank names are left
+// out), and whether the title says that the lead is new.
+func leadName(alerts []model.Alert) (name string, more int, isNew bool) {
+	i := model.LeadAlert(alerts)
+	if i < 0 {
+		return "", 0, false
 	}
-	titled, names := model.Titled(alerts), map[string]struct{}{}
+	lead, titled, names, known := &alerts[i], model.Titled(alerts), map[string]struct{}{}, false
+	name, isNew = lead.RuleName(), lead.New
 	for i := range alerts {
-		if name := alerts[i].RuleName(); name != "" && titled(&alerts[i]) {
-			names[name] = struct{}{}
+		if !titled(&alerts[i]) {
+			continue
+		}
+		n := alerts[i].RuleName()
+		if n != "" {
+			names[n] = struct{}{}
+		}
+		if !alerts[i].New {
+			known = true
+			isNew = isNew && n != name
 		}
 	}
-	return alerts[lead].RuleName(), max(len(names)-1, 0)
+	return name, max(len(names)-1, 0), isNew && known
 }
