@@ -1250,17 +1250,21 @@ card rises to the pointer and its colour strengthens. Forced colours drop the wa
 
 1. Add a `define({…})` to `kinds.ts` and to `KINDS`: `kind`, `label`, `what` (the Add menu's line),
    `help` (where the values come from, as text: the build refuses outside URLs), an `icon`, a `hue`
-   (1 to 6, a series colour in `KindIcon.module.css`; it says which kind, never a state), the `fields` and a one-line `summary`.
+   (1 to 7, a colour in `KindIcon.module.css`, each kind its own; it says which kind, never a state), the `fields` and a one-line `summary`.
 2. Each field has the JSON `pointer` of its setting, a `type`, a `label` and a `rule`: what the
    field accepts, shown for the server's `contact.<pointer>.invalid`. `when` makes a field depend on
    the form (a field that no longer applies is removed from the settings), `binds` names the secret
    that must be typed again when the field changes, `advanced` puts it under Advanced,
-   and `moved` is shown when a saved value is changed (PagerDuty: an open incident stays behind). The
+   and `moved` is shown when a saved value is changed (PagerDuty, incident.io: what is open stays behind);
+   a field that has both `binds` and `moved` shows both. The
    types `headers` and `details` are named rows. `incidents` on the kind says that only a resolve
    closes what it opens: the draft then always sends resolved notifications and refuses the heartbeat
-   role (`sendsResolved`, `opensIncidents`), and the controls say why; the card says that a test opens
-   an incident, and disabling, removing or deleting a saved one that an open incident stays
-   (`leavesIncidents`).
+   role (`sendsResolved`, `opensIncidents`), and the controls say why. The open card says that a group is
+   one alert there, so another problem that joins it may not page again; that a test is real; and, when a
+   saved one is disabled, removed or deleted, that what is open stays. These texts are
+   `contacts.incidents.*`, and `{name}` in them is the kind's label, or both labels
+   (`incidentNames`). The server's keys `contact.isHeartbeat.<kind>` and `contact.delivery.sendResolved.<kind>`
+   need no entry of their own in `errors.ts`.
 3. Add the strings, and a new icon as an ISC line icon in `src/icons/` with its mask in
    `KindIcon.module.css`.
 4. Add the kind's full read view to `src/test/contactsKit.ts` and its documented body to

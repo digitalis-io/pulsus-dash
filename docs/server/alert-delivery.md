@@ -131,10 +131,10 @@ redaction outcomes write a decision row, attempt 0):
 | `GetForUse`: `ErrNotFound`, `ErrBinding`, `ErrDisabled`, `ErrKEKUnavailable` | `secret not usable` | permanent |
 | `GetForUse`: any other error | `secret store unavailable` | retried |
 | A push integration's endpoint version is recorded gone (a 404 or 410 before, #662); never for a test job | `push subscription gone` | permanent; nothing sent, no attempt row |
-| A job overtaken by a newer one of its [lane](#order): for PagerDuty as soon as a newer one exists (#754), for every other kind once a newer one was delivered (#772) | `superseded: newer notification` | expired, no attempt, no health outcome unless it failed an attempt before and no newer one was delivered; never sent |
+| A job overtaken by a newer one of its [lane](#order): for PagerDuty and incident.io as soon as a newer one exists (#754, #756), for every other kind once a newer one was delivered (#772) | `superseded: newer notification` | expired, no attempt, no health outcome unless it failed an attempt before and no newer one was delivered; never sent |
 | A job whose lane has an earlier job in flight | `waiting for an earlier notification of the group` | held (≤ 5 s or until that claim expires), then looked at again |
-| A job, but PagerDuty's, that a newer one passed and that is due while the newer one is in flight (#772) | `waiting for a newer notification of the group in flight` | held in the same way |
-| A job of a lane, but PagerDuty's, that is over 1 min old and could not be loaded or marked in more than three claims (#772) | `notification could not be prepared` | parked: tried again every 30 s ([stuck messages](#order)) |
+| A job, but PagerDuty's and incident.io's, that a newer one passed and that is due while the newer one is in flight (#772) | `waiting for a newer notification of the group in flight` | held in the same way |
+| A job of a lane, but PagerDuty's and incident.io's, that is over 1 min old and could not be loaded or marked in more than three claims (#772) | `notification could not be prepared` | parked: tried again every 30 s ([stuck messages](#order)) |
 
 **Paused rules (#616).** A notification whose rule is paused is never sent: a first attempt
 queued before the pause, a retry falling due during it (after a 429, say) and a resend of an
@@ -279,12 +279,12 @@ order (#789).
 |---|---|---|
 | webhook, Slack, Teams | a request starts after the previous one was answered | a request we timed out may be processed late |
 | email, push | handed to the relay or the push service in order | the order in the inbox or on the device |
-| PagerDuty | [the latest notification wins](pagerduty.md#order-the-latest-notification-wins) (#754) | |
+| PagerDuty, incident.io | [the latest notification wins](pagerduty.md#order-the-latest-notification-wins) (#754, #756) | a request we timed out can reopen what a later one resolved |
 
 There is no order between groups or between integrations, nor for test sends, heartbeats and pipeline
 notifications.
 
-**The lane.** A job's `order_key` names its contact point, integration and group (for PagerDuty the lineage), and
+**The lane.** A job's `order_key` names its contact point, integration and group (for PagerDuty and incident.io the lineage), and
 `order_seq` its place, taken while the dispatcher holds the group's lock. The claim leaves a job out while an
 earlier one of its lane is unfinished, unless that one is not due within 20 s. A waiting job takes no worker slot.
 
@@ -526,7 +526,8 @@ failing reply otherwise) and the content type class is `none`.
 **Receiver reasons (T18-030, #574).** Besides its numbers, a send may keep one *receiver reason*,
 a fixed token, only when it is on the secret store's closed list: Slack's error tokens
 (`channel_not_found`, `invalid_token`, …, else `other`) and the SMTP client's local stops
-(`starttls_unavailable`, `auth_unavailable`, `size_exceeded`, `reply_too_large`). It is part of
+(`starttls_unavailable`, `auth_unavailable`, `size_exceeded`, `reply_too_large`), and `conflict`, incident.io's 409 (#756), which
+makes that answer retryable; a 409 without it is permanent. It is part of
 the fixed error text (`send failed: receiver answered HTTP 404 (channel_not_found)`,
 `send failed: SMTP send stopped (size_exceeded)`, `send failed: receiver answered SMTP 550`); any
 other value is dropped inside `UseAll`. No reply text is ever kept.
@@ -772,7 +773,7 @@ logged.
 | `server/internal/notify/token.go`, `oauth2cc/` | credential requests (the token step, `TokenFail`/`TokenRetry`, `not_sent`) and the OAuth2 token cache (#602) |
 | `server/internal/notify/classify.go`, `backoff.go`, `ctype.go` | classification, `Retry-After`, backoff, content type class |
 | `server/internal/notify/metrics.go` | the metrics |
-| `server/internal/notify/webhook/`, `slack/`, `email/`, `push/`, `teams/`, `pagerduty/` | the [webhook](webhook.md), [Slack](slack.md), [email](email.md), [push](push.md), [Teams](teams.md) and [PagerDuty](pagerduty.md) integrations |
+| `server/internal/notify/webhook/`, `slack/`, `email/`, `push/`, `teams/`, `pagerduty/`, `incidentio/` | the [webhook](webhook.md), [Slack](slack.md), [email](email.md), [push](push.md), [Teams](teams.md), [PagerDuty](pagerduty.md) and [incident.io](incidentio.md) integrations |
 | `server/internal/notify/webpush/` | the Web Push encryption and VAPID signing ([push](push.md#sending)) |
 | `server/internal/notify/pushstate.go`, `orgkey.go` | the push steps of a run (organisation secrets, the gone check, the send sequence, the outcome); `EnsureOrgSecret` |
 | `server/internal/notify/form/` | the settings helpers they share (secret fields, the validator, URL and PEM checks, the shape checker) |

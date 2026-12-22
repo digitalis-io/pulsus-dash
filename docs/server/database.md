@@ -1232,7 +1232,7 @@ timeout.
 
 | Object | Columns and checks |
 |---|---|
-| `delivery_jobs.order_key` | `bytea`, nullable: SHA-256 of the contact point, the integration uid and the lineage's thread for an ordered kind (pagerduty); of the contact point, the integration uid and the group key for every other kind's notification job (#772); NULL for a digest, a test, a heartbeat, a pipeline notification and an older writer's job |
+| `delivery_jobs.order_key` | `bytea`, nullable: SHA-256 of the contact point, the integration uid and the lineage's thread for an ordered kind (pagerduty, incidentio); of the contact point, the integration uid and the group key for every other kind's notification job (#772); NULL for a digest, a test, a heartbeat, a pipeline notification and an older writer's job |
 | `delivery_jobs.order_seq` | `bigint`, nullable: `nextval('delivery_order_seq')` at the insert, under the dispatcher's group lock |
 | `delivery_order_seq` | a `bigint` sequence; no tenant data, never reset; `USAGE` for `pulsus_app` |
 | `delivery_jobs_order` | `(org_id, order_key, order_seq) WHERE order_key IS NOT NULL` |
