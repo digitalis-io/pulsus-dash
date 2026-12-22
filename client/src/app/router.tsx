@@ -14,6 +14,7 @@ import {
   type LoaderFunctionArgs,
   type RouteObject,
 } from 'react-router';
+import { alertRuleQuery } from '../alerts/ruleQuery';
 import type { Api } from '../api/Api';
 import { NotFoundPage, ShellNotFoundPage } from '../pages/NotFoundPage';
 import { AppShell } from '../shell/AppShell';
@@ -21,6 +22,7 @@ import type { Clock } from '../state/clock';
 import { contextSearchString, DEFAULT_CONTEXT, normalisedSearch } from '../state/contextSearch';
 import { normalisedExploreSearch } from '../state/exploreParams';
 import { normalisedLogsSearch } from '../state/logsParams';
+import { alertLinkList, alertLinkPage, compactLink, fullLink, type AlertLink } from './alertLinks';
 import { RouteErrorPage } from './RouteErrorPage';
 import { routeModules } from './routeModules';
 import type { RangeStore } from '../data/rangeStore';
@@ -66,6 +68,15 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
   // Cached for the page's lifetime; `removeQueries` (Retry) and `clear()` (Sign out) drop it.
   const session = () => queryClient.query({ ...sessionQuery(api), staleTime: 'static' });
 
+  /** Replaces a message's link with its page. The rule is read for its tenant; its page reuses it. */
+  const openAlert = async (link: AlertLink | null): Promise<never> => {
+    if (link === null) throw data(null, { status: 404 });
+    // A rule that cannot be read has its page too: it says why.
+    const read = queryClient.query(alertRuleQuery(api, link.uid)).catch(() => null);
+    const [s, rule] = await Promise.all([session(), read]);
+    throw replace(alertLinkPage(s, link, rule, env()));
+  };
+
   return [
     {
       id: 'root',
@@ -79,6 +90,27 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
           loader: async () => {
             const s = await session();
             throw replace(`/t/${s.defaultTenant}/boards${contextSearchString(DEFAULT_CONTEXT)}`);
+          },
+        },
+        // The addresses in alert messages (#795, `alertLinks.ts`), sent ones included: each is replaced
+        // with the page it opens, in the rule's tenant.
+        {
+          id: 'alertLink',
+          path: 'alerting/rules/:uid',
+          loader: ({ request, params }: LoaderFunctionArgs) =>
+            openAlert(fullLink(params['uid'] ?? '', new URL(request.url).searchParams)),
+        },
+        {
+          id: 'alertPushLink',
+          path: 'a/:uid/:fp/:window',
+          loader: ({ params }: LoaderFunctionArgs) =>
+            openAlert(compactLink(params['uid'] ?? '', params['window'] ?? '')),
+        },
+        {
+          id: 'alertListLink',
+          path: 'alerts/rules',
+          loader: async () => {
+            throw replace(alertLinkList(await session(), env()));
           },
         },
         {

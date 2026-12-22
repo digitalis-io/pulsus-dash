@@ -187,8 +187,8 @@ describe('a rule that cannot be opened explains itself', () => {
     );
   });
 
-  it('a mistyped push link is the page that does not exist', async () => {
-    follow('/a/nothing', await apiWith({}));
+  it.each(['/a/nothing', `/a/${uid}/00000000000000a1/x`])('%s is no page', async (link) => {
+    follow(link, await apiWith({}));
     await heading('Page not found');
   });
 });

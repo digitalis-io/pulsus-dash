@@ -284,9 +284,10 @@ valid, but push integrations cannot be saved without it ([push notifications](#p
 
 **Route `/a/` to the server.** The link's path `/a/…` must reach `pulsus-dash serve` through your
 proxy or ingress, like `/api/` and the client's paths. The server answers it with a relative
-`302` to the Alert Lens (`Cache-Control: no-store`, `Referrer-Policy: no-referrer`), or a JSON
-404, 403 or 503; it reads only the rule, in the caller's organisation, so the link keeps working
-after the notification state is cleaned up.
+`302` to the Alert Lens (`Cache-Control: no-store`, `Referrer-Policy: no-referrer`), or a 404, 403
+or 503 (the app's document for a browser, which explains it; JSON for any other client); it reads only the rule, in the caller's organisation, so the link keeps working
+after the notification state is cleaned up. The other links in messages, `/alerting/rules/…` and
+`/alerts/rules`, are pages of the app, so they need the client's paths routed to the server too.
 
 **Upgrading.** A deployment whose `server.public_url` is longer than 40 characters fails to start
 after this upgrade with the error above. Check it before you roll: `pulsus-dash config check --for

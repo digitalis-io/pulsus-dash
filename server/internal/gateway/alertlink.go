@@ -13,11 +13,53 @@ import (
 // relative 302 to the rule's Alert Lens with the link's fixed window. Hand-written, described in
 // api/openapi.yaml (openAlertLink, alert.rule.read) and excluded from the generated server. It
 // reads only the rule (readRule): never an episode, notification state or delivery row, so a
-// link outlives the notification state's cleanup. Neither route falls through to the client
-// document, and only a 302 carries a Location.
+// link outlives the notification state's cleanup. Only a 302 carries a Location. A refusal is the
+// JSON envelope, or for a browser the client document with the refusal's status (#795): the app then
+// says why the rule cannot be opened. The document is the same whatever was refused.
 
 // alertLinkRoute is the link's route; any other path under /a/ is linkNotFound.
 const alertLinkRoute = "/a/{uid}/{fp}/{win}"
+
+// linkRefusals gives a browser's refused GET or HEAD the client document in place of the envelope;
+// without the client's assets the envelope stays.
+func (a *ruleRoutes) linkRefusals(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Add("Vary", "Accept")
+		if doc, ok := (assets{set: a.d.Assets}).document(r); ok {
+			w = &refusalWriter{ResponseWriter: w, doc: doc.Identity.Bytes}
+		}
+		next(w, r)
+	}
+}
+
+// refusalWriter sends doc in place of the body of an answer of 400 or more.
+type refusalWriter struct {
+	http.ResponseWriter
+	doc     []byte
+	refused bool
+}
+
+func (w *refusalWriter) WriteHeader(status int) {
+	if w.refused {
+		return
+	}
+	if status < http.StatusBadRequest {
+		w.ResponseWriter.WriteHeader(status)
+		return
+	}
+	w.refused = true
+	setDocumentHeaders(w.Header())
+	w.Header().Set("Cache-Control", "no-store")
+	w.ResponseWriter.WriteHeader(status)
+	_, _ = w.ResponseWriter.Write(w.doc) // #nosec G705 -- the verified index.html, never request data
+}
+
+func (w *refusalWriter) Write(b []byte) (int, error) {
+	if w.refused {
+		return len(b), nil // the envelope that doc replaces
+	}
+	return w.ResponseWriter.Write(b)
+}
 
 // openLink is §4.1: the path's check (no I/O), the service, the rule read in the caller's
 // organisation through the read filter, then the redirect.

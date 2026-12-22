@@ -37,6 +37,7 @@ import {
   useRulePreviewRun,
 } from '../../alerts/preview';
 import { useRuleBacktest } from '../../alerts/useRuleBacktest';
+import { alertRuleQuery } from '../../alerts/ruleQuery';
 import { ruleMeta } from '../../alerts/notificationPreview';
 import {
   isApiError,
@@ -53,7 +54,6 @@ import { ta } from '../../alerts/t';
 import { usePoliteAnnouncer } from '../../kit/announce';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
-import { EmptyState } from '../../kit/EmptyState';
 import { usePageTitle } from '../../shell/PageTitle';
 import { useShellRoute } from '../../shell/useShellRoute';
 import { useTimeContext } from '../../state/useTimeContext';
@@ -78,6 +78,7 @@ import {
   RowsCard,
   RuleYamlCard,
 } from './RuleSideCards';
+import { RuleUnavailable } from './RuleUnavailable';
 import { SeriesMatcher } from './SeriesMatcher';
 import { RuleEditorFooter, RuleEditorHead } from './RuleEditorHead';
 import {
@@ -94,14 +95,9 @@ export function RuleEditorPage(): JSX.Element {
   const api = useApi();
   const { uid } = useShellRoute();
   const isNew = uid === undefined;
-  const rule = useQuery({
-    queryKey: ['alertRule', uid],
-    queryFn: ({ signal }) => api.getAlertRule(uid ?? '', signal),
-    enabled: !isNew,
-    retry: false,
-    staleTime: Infinity,
-  });
-  usePageTitle(isNew ? ta('alerts.editor.new') : (rule.data?.title ?? t('app.loading')));
+  const rule = useQuery({ ...alertRuleQuery(api, uid ?? ''), enabled: !isNew });
+  const untitled = rule.isError ? ta('alerts.editor.ruleTitle') : t('app.loading');
+  usePageTitle(isNew ? ta('alerts.editor.new') : (rule.data?.title ?? untitled));
   if (!isNew && rule.isPending) {
     return (
       <p className={cx(pages['muted'])} aria-busy="true">
@@ -112,12 +108,7 @@ export function RuleEditorPage(): JSX.Element {
   // Only a failed first load is the page's error: a later read that fails (after a refusal, #672)
   // keeps the editor and its draft, and says so inline.
   if (!isNew && rule.isError && rule.data === undefined) {
-    const missing = isApiError(rule.error, 'notFound');
-    return (
-      <EmptyState title={ta(missing ? 'alerts.editor.notFound' : 'alerts.editor.loadFailed')}>
-        <p className={cx(pages['muted'])}>{missing ? ta('alerts.editor.notFoundBody') : ''}</p>
-      </EmptyState>
-    );
+    return <RuleUnavailable error={rule.error} retry={() => void rule.refetch()} />;
   }
   return <RuleEditor key={uid ?? 'new'} initial={rule.data ?? null} />;
 }
@@ -139,11 +130,8 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
   // The rule as last read (#672): a refused write invalidates it, and a rule managed since it was
   // opened is read again with its managedBy.
   const live = useQuery({
-    queryKey: ['alertRule', head?.uid],
-    queryFn: ({ signal }) => api.getAlertRule(head?.uid ?? '', signal),
+    ...alertRuleQuery(api, head?.uid ?? ''),
     enabled: head !== null,
-    retry: false,
-    staleTime: Infinity,
   });
   const [managedRefused, setManagedRefused] = useState(false);
   // A refusal as managed locks at once (review r1 #1): the 409 names no source, so until the rule
