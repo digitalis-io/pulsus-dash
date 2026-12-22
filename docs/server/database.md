@@ -1450,16 +1450,16 @@ The `itest` tests (build tag `itest`) run against real PostgreSQL 15 and 16. Set
 DASH_ITEST_PG_URLS='pg16=postgres://postgres@localhost:55432/postgres?sslmode=disable,pg15=postgres://postgres@localhost:55433/postgres?sslmode=disable' make itest
 ```
 
-**Rootless containers: 200 ms per larger message (#780).** The published port of a rootless Podman
-container goes through a user-mode proxy (`pasta`), and one that runs may hold back every message of
-some sizes for about 208 ms, in one or both directions: 8 to 32 KB for one container, 64 KB for another, while
-smaller and larger ones take under 1 ms. It does not go away while the container runs and differs between
-containers, so a test is slow on one server and not on the next. An incident grouper visit with 60
-events took 218 ms instead of 11 ms this way, although its statements took a few milliseconds in the
-server, and it did so with `jit` on and off. The product is not affected: the server is as fast as ever from
-inside the container. If itests are slow in steps of about 200 ms, compare a statement such as
-`SELECT repeat('x', 16000)` through the port and inside the container. PostgreSQL on the host's network
-avoids the proxy; keep it on the loopback address:
+**Rootless containers: about 200 ms per message of some sizes (#780).** The published port of a rootless
+Podman container goes through a user-mode proxy (`pasta`), which may hold back every message of some
+sizes, for example 8 to 32 KB, for about 208 ms in each direction. Smaller and larger messages take under
+1 ms, and so do those of any size inside the container. An incident grouper visit with 60 events sends
+such a message: it took about 220 ms, although no statement took more than 4 ms in the server and none was
+compiled just in time. The server's code is not the cause, but a deployment that reaches PostgreSQL
+through such a port has the same delay ([deploying](../operations/deploy.md#postgresql-in-a-rootless-container)).
+If itests are slow in steps of about 200 ms, compare a statement such as `SELECT repeat('x', 16000)`
+through the port and inside the container. PostgreSQL on the host's network avoids the proxy; keep it on
+the loopback address:
 
 ```bash
 podman run -d --name itest-pg16 --network host -e POSTGRES_HOST_AUTH_METHOD=trust \

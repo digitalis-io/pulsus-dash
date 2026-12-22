@@ -148,7 +148,7 @@ characters (after its trailing `/` is trimmed), because it is the base of a push
 `server.public_url: too long for push links (at most 40 characters); use a shorter URL that reaches
 this server`, whether or not delivery is enabled, and the message never contains the URL. The app is served only at
 the root of its address, so a `server.public_url` with a path (other than a trailing `/`), a query or
-a fragment MUST fail start-up and `config check` as well, with a message that says why (#797).
+a fragment MUST fail start-up, `migrate`, `config check` and the `secrets` commands as well, with a message that says why (#797).
 
 **Build** *(revised 2026-11-19, [ADR-0015](../adr/0015-go-bff.md))*:
 - `CGO_ENABLED=0 GOOS=linux GOARCH=amd64|arm64 go build -trimpath -buildvcs=true`, statically linked,
@@ -772,4 +772,4 @@ all other Dash-derived state) is in Postgres, plus optional object storage for l
 | 1.16-rc | 2026-12-09 | #641: §4.10 the retention gauges (`dash_retention_held_leaves`, `dash_retention_busy_leaves`, `dash_retention_pending_age_seconds`) and the `retention_drop_held` record |
 | 1.17-rc | 2026-12-17 | #744: §4.7 the L profile's evaluator note cites T16 §7's capacity of 2,000 rules and 50,000 instances (was ADR-0073 §12's 500k-instance limit) |
 | 1.18-rc | 2026-12-21 | #603: §4.9 `postgres.maint_url_ref` for the `secrets` commands; §4.12 a KEK rotation and the backups made before it |
-| 1.19-rc | 2026-12-22 | #797: T19-002 `server.public_url` has no path, query or fragment; one that has fails start-up |
+| 1.19-rc | 2026-12-22 | #797: T19-002 `server.public_url` has no path, query or fragment; one that has fails `serve`, `migrate`, `config check` and the `secrets` commands |

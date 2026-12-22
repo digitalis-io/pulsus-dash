@@ -284,7 +284,7 @@ valid, but push integrations cannot be saved without it ([push notifications](#p
 **No path.** The URL must be the address that the app is served from, without a path:
 `https://dash.example.test`, not `https://example.test/dash`. The app has no base path, so with one every
 link in every message opens "Page not found", also behind a proxy that strips the prefix. `serve`,
-`migrate` and `config check` refuse one (#797); a trailing `/` alone is trimmed:
+`migrate`, `config check` and the `secrets` commands refuse one (#797); a trailing `/` alone is trimmed:
 
 ```text
 config: server.public_url: must not contain a path: the app is served only at the root of its address, so the links in messages would not open

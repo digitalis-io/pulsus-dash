@@ -50,6 +50,16 @@ podman run --rm --env-file pulsus.env pulsus-dash:1.0.0 migrate                 
 podman run --rm -v ./pulsus.yaml:/etc/pulsus.yaml:ro pulsus-dash:1.0.0 serve --config /etc/pulsus.yaml
 ```
 
+### PostgreSQL in a rootless container
+
+If `serve` reaches PostgreSQL through the published port (`-p`) of a rootless Podman container, that port's
+user-mode proxy may add about 200 ms to every message of some sizes, for example 8 to 32 KB (#780).
+Alerting then does less in each pass, and notifications can go out later. To check, time
+`SELECT repeat('x', 16000)` through the port and inside the container: both should take about a
+millisecond or less. To avoid the proxy, run PostgreSQL on the host's network (`--network host`) and have it listen on
+the loopback address only (`listen_addresses=127.0.0.1`), with `serve` on the same host. Only the
+connection to PostgreSQL was measured, not the app's own published port.
+
 ## Database roles
 
 `roles.sql` (the same statements as `server/deploy/postgres-roles.sql`) creates three roles and the
@@ -232,8 +242,8 @@ same host).
   of at least 120 s and do not buffer `/api/dash/v1/query/*`.
 - **Compression.** The client's files are served pre-compressed (`br` and `gzip`) with strong
   ETags; the proxy need not compress them again.
-- **Path.** Serve the app at the root of its host name. A path prefix is not supported, so `serve`
-  and `config check` refuse a `server.public_url` with a path, a query or a fragment
+- **Path.** Serve the app at the root of its host name. A path prefix is not supported, so `serve`,
+  `migrate`, `config check` and the `secrets` commands refuse a `server.public_url` with a path, a query or a fragment
   (`https://example.test/dash`); a trailing `/` alone is fine.
 - There is no sign-in yet: restrict who can reach the URL at the proxy or the network.
 
@@ -251,6 +261,10 @@ their own errors. Alert when `checks.audit_partitions` is not `ok`
 ([audit partitions](../server/database.md#audit-partitions)).
 
 ## Upgrading
+
+**Before you start,** run `pulsus-dash config check` with the new binary. A `server.public_url` with a path is
+refused since #797, and `migrate` and `serve` then stop before they connect to anything: remove the path
+([why](#tls-and-the-reverse-proxy)).
 
 Each binary accepts a schema at its own latest version or one newer (the N+1 window, T11-015,
 T19-007), and migrations only ever add (expand-only). So:
