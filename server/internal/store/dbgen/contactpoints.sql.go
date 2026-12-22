@@ -111,6 +111,30 @@ func (q *Queries) ContactPointByUIDAnyForUpdate(ctx context.Context, arg Contact
 	return i, err
 }
 
+const contactPointRoleHolder = `-- name: ContactPointRoleHolder :one
+SELECT uid, name FROM contact_points WHERE org_id = $1 AND deleted_at IS NULL
+  AND CASE $2::text WHEN 'default' THEN is_default WHEN 'fallback' THEN is_fallback WHEN 'heartbeat' THEN is_heartbeat ELSE false END
+`
+
+type ContactPointRoleHolderParams struct {
+	OrgID pgtype.UUID
+	Role  string
+}
+
+type ContactPointRoleHolderRow struct {
+	Uid  string
+	Name string
+}
+
+// ContactPointRoleHolder is the live contact point that holds a role (#764): default, fallback or
+// heartbeat.
+func (q *Queries) ContactPointRoleHolder(ctx context.Context, arg ContactPointRoleHolderParams) (ContactPointRoleHolderRow, error) {
+	row := q.db.QueryRow(ctx, contactPointRoleHolder, arg.OrgID, arg.Role)
+	var i ContactPointRoleHolderRow
+	err := row.Scan(&i.Uid, &i.Name)
+	return i, err
+}
+
 const createContactPoint = `-- name: CreateContactPoint :execrows
 INSERT INTO contact_points (org_id, id, uid, name, integrations, delivery, is_default, is_fallback, is_heartbeat, version, managed_by,
   created_at, updated_at, templates)

@@ -205,7 +205,26 @@ const (
 	// ConflictInUse: a notification policy version in [routed, head] or a group's receiver
 	// reference names the contact point (#575); Refs lists them.
 	ConflictInUse = "contact_point_in_use"
+	// ConflictHolderChanged: a role is held by another contact point than the one its move names
+	// (#764); Holder is that one, nil when none holds it.
+	ConflictHolderChanged = "holder_changed"
 )
+
+// ContactPointRole is a role of one contact point per organisation, as the API names it (#764).
+type ContactPointRole string
+
+// The roles.
+const (
+	RoleDefault   ContactPointRole = "default"
+	RoleFallback  ContactPointRole = "fallback"
+	RoleHeartbeat ContactPointRole = "heartbeat"
+)
+
+// ContactPointName is a contact point by uid and name.
+type ContactPointName struct {
+	UID  string `json:"uid"`
+	Name string `json:"name"`
+}
 
 // ContactPointRefs are what names a contact point being deleted (#575): the policy versions and
 // the number of notification groups.
@@ -220,6 +239,7 @@ type ContactPointConflictError struct {
 	Current *ContactPoint
 	Reason  string
 	Refs    *ContactPointRefs // set for ConflictInUse
+	Holder  *ContactPointName // set for ConflictHolderChanged; nil: no holder
 }
 
 func (e *ContactPointConflictError) Error() string { return "contact point conflict: " + e.Reason }

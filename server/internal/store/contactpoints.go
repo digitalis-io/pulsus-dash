@@ -264,6 +264,19 @@ func optBytes(s string) []byte {
 	return []byte(s)
 }
 
+// ContactPointRoleHolder is the live contact point that holds role, nil when none does (#764). Two
+// writers of one role serialise on LockContactPointFlags, which the caller holds.
+func (t *OrgTx) ContactPointRoleHolder(ctx context.Context, role core.ContactPointRole) (*core.ContactPointName, error) {
+	r, err := t.q.ContactPointRoleHolder(ctx, dbgen.ContactPointRoleHolderParams{OrgID: pgUUID(t.org), Role: string(role)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("store: contact point role holder: %w", err)
+	}
+	return &core.ContactPointName{UID: r.Uid, Name: r.Name}, nil
+}
+
 // FallbackTaken takes the organisation's contact-point flag lock (a transaction-scoped advisory
 // lock, #577) and reports whether a live contact point other than id is the fallback. Two writers
 // that would both set the flag serialise on the lock; the second sees the first's row.

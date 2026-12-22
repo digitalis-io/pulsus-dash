@@ -47,6 +47,12 @@ WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND deleted_at IS NULL;
 -- name: LockContactPointFlags :exec
 SELECT pg_advisory_xact_lock(hashtextextended('pulsus.cpflags:' || sqlc.arg(org_id)::uuid::text, 0));
 
+-- ContactPointRoleHolder is the live contact point that holds a role (#764): default, fallback or
+-- heartbeat.
+-- name: ContactPointRoleHolder :one
+SELECT uid, name FROM contact_points WHERE org_id = sqlc.arg(org_id) AND deleted_at IS NULL
+  AND CASE sqlc.arg(role)::text WHEN 'default' THEN is_default WHEN 'fallback' THEN is_fallback WHEN 'heartbeat' THEN is_heartbeat ELSE false END;
+
 -- OtherFallback reports whether another live contact point than id is the fallback.
 -- name: OtherFallback :one
 SELECT EXISTS (SELECT 1 FROM contact_points WHERE org_id = sqlc.arg(org_id) AND is_fallback AND deleted_at IS NULL
