@@ -62,6 +62,7 @@ export function Pending(p: {
   const [refused, setRefused] = useState<readonly ContactError[]>([]);
   /** The fields the user has left: a preview's refusal shows on them. */
   const [left, setLeft] = useState<readonly string[]>([]);
+  const pressing = useRef(false);
   const [message, setMessage] = useState('');
   /** A version: Save was pressed on it and waits for the preview. `sent`: the save is on its way. */
   const [saving, setSaving] = useState<number | 'sent' | null>(null);
@@ -135,7 +136,23 @@ export function Pending(p: {
       data-panel={c.kind}
       onBlur={(e) => {
         const at = e.target.closest<HTMLElement>('[data-field]')?.dataset['field'];
-        if (at !== undefined) setLeft((l) => [...l, at.slice(1)]);
+        if (at === undefined) return;
+        const leave = (): void => {
+          setLeft((l) => [...l, at.slice(1)]);
+        };
+        // An error takes room: shown during a press, it would move the button from under it.
+        if (!pressing.current) leave();
+        else {
+          window.addEventListener('pointerup', () => window.setTimeout(leave, 0), { once: true });
+        }
+      }}
+      onPointerDownCapture={() => {
+        pressing.current = true;
+        const up = (): void => {
+          pressing.current = false;
+        };
+        window.addEventListener('pointerup', up, { once: true });
+        window.addEventListener('pointercancel', up, { once: true });
       }}
       onKeyDown={(e) => {
         // An open list takes the first Escape.

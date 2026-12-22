@@ -92,7 +92,11 @@
 .label {
   display: flex;
   gap: var(--space-2);
-  align-items: flex-end;
+  align-items: flex-start;
+}
+
+.label > button {
+  margin-top: var(--label-line);
 }
 
 .label > div {
