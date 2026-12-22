@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.50-rc · 2026-12-22 |
+| **Version** | 1.51-rc · 2026-12-22 |
 | **Milestone** | M-UI1 (sanitiser, links) → M-UI3 (geomap 2D core) → M-UI5 (widgets) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0024](../adr/0024-markdown-runtime-dependencies.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0027](../adr/0027-geomap-frame-seam.md) |
 | **Source draft** | plans/153, plans/181, plans/184 (not tracked) |
@@ -727,8 +727,10 @@ UTF-16 code units: country `‹a2› ‹name›`; region and IATA `‹code› �
 origin, once per page (`cache: 'force-cache'`); they are listed in the signed asset manifest
 ([ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md)). An asset that fails any check below is
 null; there is no partial asset:
-- exactly the §5.12 top-level keys; integer `v` (basemap 1, gazetteer 2) and `q` 100; every field's type and pattern (§5.12);
-  the exact number of columns per gazetteer table, each as long as the others;
+- exactly the §5.12 top-level keys; integer `v` (2; a basemap by row has 1) and `q` 100; every field's type and pattern (§5.12);
+  the exact number of columns per table, each as long as the others;
+- each part of a version 2 ring names a line and points it has, and starts where the part before
+  ends (the first after the last);
 - integers only, with |x| ≤ 18000 and |y| ≤ 8505 (basemap) or 9000 (gazetteer);
 - even delta-array lengths; every ring ≥ 3 distinct points, with no consecutive repeat (the closing
   edge included); outer area > 0, hole area < 0; non-empty polygon lists;
@@ -1859,7 +1861,7 @@ names are content-hashed by the build: `urls.ts` is the `geo-assets` input of th
 (`vite.config.ts`), so both files are emitted and listed in the signed manifest before a route
 imports the geo modules; its entry chunk stays out of the initial JS.
 
-### 5.12 Asset formats (part E; `basemap.json` version 1, `gazetteer.json` version 2)
+### 5.12 Asset formats (part E; `basemap.json` and `gazetteer.json`, version 2)
 
 Coordinates are integers x = round(lon · 100) and y = round(lat · 100), rounded half away from zero,
 always in the order (x, y). A **delta array** is `[x0, y0, dx1, dy1, …]`: the first pair absolute,
@@ -1867,7 +1869,7 @@ the rest differences, restarting for each ring and each polyline. Both files are
 keys in the order listed (`v`, `q`, then the data members), with a trailing LF.
 
 ```text
-basemap.json
+basemap.json, its rows
 { "v": 1, "q": 100,
   "countries": [[a2, a3, nameEn, [polygon, …]], …]  a2 [A-Z]{2}|-99, a3 [A-Z]{3}|-99, name 1–100 chars; sorted (a3, nameEn)
   polygon = [outer, hole, …]   ring = delta array, implicitly closed, ≥ 3 distinct points, no repeated consecutive point
@@ -1884,6 +1886,18 @@ gazetteer.json, its rows (they may repeat a code: ambiguous at lookup, T24-084)
 ```
 
 Every name and place is 1–100 characters.
+
+**The basemap is stored by line** (version 2, #810): `{ "v": 2, "q": 100, "country": [a2, a3, nameEn,
+shapes], "coast", "border", "seam" }`. The first three columns are text columns (below), and `shapes`
+has each country's `[polygon, …]`. `coast` and `border` are the rows'. A stroke is a run of ring edges
+(T24-086), so a ring is not spelled out but is the list of the parts it runs along, joined end to
+end, each part's last point being the next one's first. Lines are numbered through `coast`, then
+`border`, then `seam`, the polylines of the edges that are never stroked. A part is `k`, the whole
+line; `~k` (−k − 1), the whole line reversed; or `[k, from, to]`, its points from one index to
+another, backwards if `to` is the smaller. The ring starts at its smallest (x, y). The build fails
+unless every ring joins back to its row exactly, and the file is about 22 % smaller compressed. The
+decoder also reads the rows (version 1), which the fixtures of §10.3 are; both forms pass the same
+checks.
 
 **The gazetteer is stored by column** (version 2, #777): each table is the list of its columns in the
 order above, not of its rows. A text column is one string, its values joined by `|`; `x` and `y` are
@@ -2778,6 +2792,14 @@ triangle `[2000.5,0,1000,0,-500,500]` (a float); M10 Beta's outer `[1000,0,500,0
 `aa`; M14 border 0 `[1000,0]` (1 point); M15 coast 0 `[-18000,-8505,36000,0]` (an edge of 36000 on
 y = −8505); and the ×100 assets of CORNER, CROSS, TOUCH, COLLINEAR and NESTED.
 
+**The basemap by line** (§5.12): RT packs to `country` `["AA|BB","AAA|BBB","Alpha|Beta",
+[[[[0,4],[1]],[[2]]],[[[3,-5]]]]]` with its own `coast` and `border` and an empty `seam`, which decodes
+to the same object as RT. So does it with Alpha's outer as `[[0,0,2],[0,2,3],[4,0,1]]`, or as `[0,5]`
+with `seam` `[[1000,0,0,1000]]`. Each of these → null: B1 Alpha's outer `[0,5]` (no such line);
+B2 `[0,-5]` (the parts do not meet); B3 `[[0,0,4],4]`, B4 `[[0,-1,3],4]` (no such point); B5
+`[0.5,4]`; B6 `[]`; B7 a2 `AA` (1 for 2 countries); B8 a fifth column; B9 `[-5,-1]` (clockwise); B10
+`seam` `[[0,0,1]]` (odd length); B11 no `seam`; B12 `v` 3.
+
 **Malformed gazetteers** (each → null), from the valid G0, by column (§5.12):
 `{"v":2,"q":100,"country":["JP","JPN","Japan",[13800],[3600]],"region":["US-CA|US-NV",
 "California|Nevada",[-12000,300],[3700,200]],"iata":["SIN","Singapore",[10399],[135]],
@@ -3297,3 +3319,4 @@ None.
 | 1.48-rc | 2026-12-16 | #376: §5.0's log-patterns version is coded as v33 (a Logs panel's `mode`, `lines` or `patterns`, and `patternBaseline`, after the tooltip version v32 of #583); the pending versions are the next free from v34 |
 | 1.49-rc | 2026-12-22 | #777: §5.12 `gazetteer.json` version 2, stored by column (the same rows, about 16 % smaller compressed), and T24-087's checks of it; §10.3's G0 to G8 by column, and G9 to G14 |
 | 1.50-rc | 2026-12-22 | Owner decision 2026-12-22 (VL-004): T24-001 and T24-090 a geomap's markers are lit in their own colour with a soft ring, a problem's the strongest |
+| 1.51-rc | 2026-12-22 | #810: §5.12 `basemap.json` version 2, each ring stored as the coast, border and seam lines it runs along (the same decoded map, about 22 % smaller compressed), and T24-087's checks of it; §10.3 adds its packing and B1 to B12 |

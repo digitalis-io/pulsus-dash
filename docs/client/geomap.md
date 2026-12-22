@@ -138,6 +138,14 @@ Against a gazetteer holding the rows named (auto mode unless given):
 
 ## The assets
 
+The basemap is stored as lines (version 2, #810): a coast or border polyline is a run of ring edges,
+so the file holds the polylines once and each ring as the list of the parts it runs along. A part is
+a line's number (coasts, then borders, then `seam`, the runs that are never stroked), `~number` for
+the line reversed, or `[number, from, to]` for the points between two of its indexes. The ring starts
+at its smallest (x, y). Country codes and names are columns, as in the gazetteer. The build checks
+that every ring joins back exactly. The decoder also reads the build's own rows (version 1, every
+ring spelled out), which the test fixtures use; both forms pass the same checks.
+
 The gazetteer is stored by column (version 2, #777): each table is the list of its columns, a text
 column one string joined by `|`, a number column the differences from the row before. The decoder
 turns it back into rows and then checks each one. Tests write a gazetteer by row and pack it with
@@ -147,16 +155,16 @@ Both files are compact UTF-8 JSON with the keys in the listed order (`v`, `q`, t
 members) and a trailing LF (T24 §5.12). Coordinates are integers x = round(lon · 100) and
 y = round(lat · 100), rounded half away from zero; the basemap's latitudes are clamped to ±85.0511.
 
-- **`basemap.json`** (Natural Earth 110m Admin 0, 177 features): `countries` (a2, a3, English name,
-  polygons; each polygon an outer ring counter-clockwise and its holes clockwise, as delta arrays),
-  `coast` and `border` polylines. An edge shared by two features is drawn once as border; the
+- **`basemap.json`** (Natural Earth 110m Admin 0, 177 features): `country` (a2, a3, English name,
+  polygons; each polygon an outer ring counter-clockwise and its holes clockwise, by the lines they run along),
+  `coast`, `border` and `seam` polylines as delta arrays. An edge shared by two features is drawn once as border; the
   ±85.0511 closures and the ±180° seams are never stroked.
 - **`gazetteer.json`**: `country` (238 rows), `region` (4 408 rows, ISO 3166-2), `iata` (3 245
   rows: large and medium airports with scheduled service) and `cloud` (134 rows: aws 34, gcp 43,
   azure 57). A code may repeat (60 region codes have two or more Natural Earth rows): such a
   lookup is `sharedCode`, not a guess.
 
-Sizes: 138 106 and 203 497 bytes raw; 31 441 and 77 297 bytes brotli, inside the `geoBasemap`
+Sizes: 68 825 and 203 497 bytes raw; 24 423 and 77 297 bytes brotli, inside the `geoBasemap`
 (40 000) and `geoGazetteer` (104 000) budgets of `ci:bundle-size`
 ([bundle budgets](../development/build-and-ci.md#bundle-budgets)).
 
@@ -230,10 +238,11 @@ København, Queretaro and Querétaro) are not listed.
 `decodeBasemap` and `decodeGazetteer` validate the whole asset and return null on the first
 violation; they never throw and never return part of an asset:
 
-- exactly the §5.12 top-level keys; integer `v` (basemap 1, gazetteer 2) and `q` 100; every
+- exactly the §5.12 top-level keys; integer `v` (2; 1 for a basemap by row) and `q` 100; every
   field's type and pattern (a2 `[A-Z]{2}` or `-99` and a3 `[A-Z]{3}` or `-99` in the basemap; region codes
   `[A-Z]{2}-[A-Z0-9]{1,3}`, IATA `[A-Z]{3}`, providers `[a-z][a-z0-9]{1,15}`, ids `[a-z0-9-]{1,40}`);
-  names 1–100 code points; the exact number of gazetteer columns, all of one length;
+  names 1–100 code points; the exact number of columns, all of one length;
+- each part of a version 2 ring names a line and points it has, and starts where the part before ends;
 - integers only, |x| ≤ 18000, |y| ≤ 8505 (basemap) or 9000 (gazetteer);
 - even delta arrays; each ring ≥ 3 distinct points with no repeated consecutive point (the closing
   edge included); outer area > 0, hole area < 0; no empty polygon list;
