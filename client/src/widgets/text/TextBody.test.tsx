@@ -72,11 +72,15 @@ async function fresh(mode: 'ok' | 'pending' | 'reject' = 'ok') {
     import('../../security/sanitise/markdown'),
     import('../../boards/spec'),
   ]);
-  const ctx = (vars: ReadonlyMap<string, string>, children: ReactNode) => (
+  const ctx = (
+    vars: ReadonlyMap<string, string>,
+    children: ReactNode,
+    states: ReadonlyMap<string, { readonly kind: string }> = new Map(),
+  ) => (
     <run.BoardRunContext.Provider
       value={{
         vars,
-        states: new Map(),
+        states,
         displayVars: vars,
         labels: new Map(),
         widths: {
@@ -96,7 +100,11 @@ async function fresh(mode: 'ok' | 'pending' | 'reject' = 'ok') {
   /** The panel on a board: its frame's heading names the region. */
   const board = (
     panel: WidgetPanelSpec,
-    o: { vars?: ReadonlyMap<string, string>; editing?: boolean } = {},
+    o: {
+      vars?: ReadonlyMap<string, string>;
+      editing?: boolean;
+      states?: ReadonlyMap<string, { readonly kind: string }>;
+    } = {},
   ) =>
     ctx(
       o.vars ?? VARS,
@@ -109,9 +117,14 @@ async function fresh(mode: 'ok' | 'pending' | 'reject' = 'ok') {
           context="board"
         />
       </section>,
+      o.states,
     );
   /** The panel in the editor: its preview. */
-  const preview = (panel: WidgetPanelSpec, vars: ReadonlyMap<string, string> = VARS) =>
+  const preview = (
+    panel: WidgetPanelSpec,
+    vars: ReadonlyMap<string, string> = VARS,
+    states?: ReadonlyMap<string, { readonly kind: string }>,
+  ) =>
     ctx(
       vars,
       <editor.TextEditorBody
@@ -123,6 +136,7 @@ async function fresh(mode: 'ok' | 'pending' | 'reject' = 'ok') {
         original={panel.vis}
         onVis={() => undefined}
       />,
+      states,
     );
   return { body, md, spec, board, preview, ctx };
 }
@@ -191,6 +205,56 @@ describe('unit:text-widget', () => {
       'noreferrer',
     ]);
     expect(within(r).getByText('Env prod')).toBeInTheDocument();
+  });
+
+  it('a variable whose list is loading: Loading, never its name (#788)', async () => {
+    const k = await fresh();
+    const loading = new Map([['env', { kind: 'loading' }]]);
+    const none = new Map<string, string>();
+    const seen: string[] = [];
+    const watch = new MutationObserver(() => {
+      seen.push(document.body.textContent);
+    });
+    const v = render(k.board(text('Env $env'), { vars: none, states: loading }));
+    watch.observe(document.body, { subtree: true, childList: true, characterData: true });
+    const flush = () => act(() => new Promise<void>((r) => setTimeout(r, 100)));
+    await flush();
+    seen.push(document.body.textContent);
+    const r = region('Runbook');
+    expect(r).toHaveAttribute('data-text-state', 'loading');
+    expect(within(r).getByText(messages['panel.loading'])).toBeInTheDocument();
+    v.rerender(k.board(text('Env $env'), { states: new Map([['env', { kind: 'ready' }]]) }));
+    await settle();
+    await flush();
+    watch.disconnect();
+    expect(within(r).getByText('Env prod')).toBeInTheDocument();
+    expect(r).toHaveAttribute('data-text-state', 'content');
+    expect(seen.filter((s) => s.includes('$env'))).toEqual([]);
+    // One without a value stays as written (T24-008); other variables and code never wait.
+    v.rerender(
+      k.board(text('Env $env'), { vars: none, states: new Map([['env', { kind: 'failed' }]]) }),
+    );
+    await settle();
+    expect(within(r).getByText('Env $env')).toBeInTheDocument();
+    const other = new Map([['zone', { kind: 'loading' }]]);
+    v.rerender(k.board(text('Env $env'), { states: other }));
+    await settle();
+    expect(within(r).getByText('Env prod')).toBeInTheDocument();
+    v.rerender(k.board(code('up{env="$env"}'), { vars: none, states: loading }));
+    await settle();
+    expect(r.querySelector('code')?.textContent).toBe('up{env="$env"}');
+  });
+
+  it('the editor, while the list loads: no "not shown" line about the variable (#788)', async () => {
+    const k = await fresh();
+    const none = new Map<string, string>();
+    const p = text('Env $env');
+    const v = render(k.preview(p, none, new Map([['env', { kind: 'loading' }]])));
+    await act(() => new Promise<void>((r) => setTimeout(r, 100)));
+    expect(document.querySelector('[data-text-removals]')).toBeNull();
+    v.rerender(k.preview(p, none, new Map([['env', { kind: 'unset' }]])));
+    await settle();
+    expect(document.querySelector('[data-text-removals]')).not.toBeNull();
   });
 
   it('code: the source verbatim, never interpolated', async () => {

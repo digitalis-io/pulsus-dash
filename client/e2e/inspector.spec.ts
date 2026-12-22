@@ -682,8 +682,8 @@ test.describe('e2e:inspector (fake)', () => {
               present: boolean;
               opacity: string;
               transform: string;
-              animation: string;
-              duration: string;
+              /** The CSS animations that run on the sheet, by their duration (ms). */
+              animations: number[];
               layers: number;
               layerDuration: string;
             }
@@ -711,8 +711,10 @@ test.describe('e2e:inspector (fake)', () => {
                             present: a !== null,
                             opacity: st?.opacity ?? '',
                             transform: st?.transform ?? '',
-                            animation: st?.animationName ?? '',
-                            duration: st?.animationDuration ?? '',
+                            // Not by name: a build shortens the names of CSS modules (#788).
+                            animations: (a?.getAnimations() ?? [])
+                              .filter((x) => x instanceof CSSAnimation && x.playState === 'running')
+                              .map((x) => Number(x.effect?.getComputedTiming().duration)),
                             layers: document.querySelectorAll('[data-inspector-content]').length,
                             layerDuration:
                               layer === null ? '' : getComputedStyle(layer).transitionDuration,
@@ -751,13 +753,12 @@ test.describe('e2e:inspector (fake)', () => {
             if (reducedMotion === 'reduce') {
               expect(open.opacity).toBe('1');
               expect(open.transform).toBe('none');
-              expect(open.animation).toBe('none');
+              expect(open.animations).toEqual([]);
               expect(change.layers).toBe(1);
               expect(closed.present).toBe(false);
             } else {
               // #282: the sheet zooms open from the clicked point over `motion.zoom-open`.
-              expect(open.animation).toContain('sheet-in');
-              expect(open.duration).toBe('0.4s');
+              expect(open.animations).toEqual([400]);
               expect(change.layers).toBe(2);
               expect(change.layerDuration).toBe('0.15s');
               expect(closed.present).toBe(true);
