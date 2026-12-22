@@ -107,6 +107,30 @@ export function barPath(ctx: Ctx2D, b: BarRect, end: ValueEnd, r: number): void 
   ctx.closePath();
 }
 
+/**
+ * A track's shade: a shallow groove, dark along its upper (or left) edge and lit along the other,
+ * the inverse of the bar that lies in it.
+ */
+export function grooveFill(
+  ctx: Ctx2D,
+  c: { readonly background: string; readonly text: string },
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  horizontal: boolean,
+): CanvasGradient {
+  const g = horizontal
+    ? ctx.createLinearGradient(0, y, 0, y + h)
+    : ctx.createLinearGradient(x, 0, x + w, 0);
+  // Ink on a light ground reads far stronger than shade on a dark one.
+  const light = parseInt(c.background.slice(3, 5), 16) > 127;
+  g.addColorStop(0, withAlpha(darken(c.background, 1), light ? 0.12 : 0.42));
+  g.addColorStop(0.45, withAlpha(darken(c.background, 1), 0));
+  g.addColorStop(1, withAlpha(c.text, light ? 0.02 : 0.07));
+  return g;
+}
+
 /** Fills one bar: gradient, value-end radius and (unless off) highlight; one flat fill when `plain`. */
 export function fillBar(
   ctx: Ctx2D,

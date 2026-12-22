@@ -74,9 +74,15 @@ describe('unit:geo-radius-project', () => {
   });
 });
 
-/** The radii of the circles a draw painted (markers and cluster discs; no rings without a selection). */
-const arcRadii = (k: ReturnType<typeof sceneKit>): number[] =>
-  k.ctx.calls('arc').map((o) => Number((o.args[2] as number).toFixed(3)));
+/**
+ * The radii of the circles a draw painted (markers and cluster discs; no rings without a
+ * selection). A marker's halo is the circle 3 px wider just before it: left out here.
+ */
+const arcRadii = (k: ReturnType<typeof sceneKit>): number[] => {
+  const all = k.ctx.calls('arc').map((o) => Number((o.args[2] as number).toFixed(3)));
+  const halo = (i: number): boolean => Math.abs((all[i] ?? 0) - (all[i + 1] ?? 0) - 3) < 0.002;
+  return all.filter((_, i) => !halo(i));
+};
 
 describe('unit:geo-marks-options', () => {
   it('a size change resizes every marker at once; a cluster change re-clusters and emits geoMarks', () => {

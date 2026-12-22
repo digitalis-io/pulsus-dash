@@ -24,7 +24,7 @@ import type { State } from '../../data/frames';
 import { stateOf, type Thresholds } from '../../vis/thresholds';
 import type { BargaugeSpec, CategoryRow, Coverage, FrameSummary, PlotRect } from '../api';
 import type { BarHit, BarPick, BarScroll } from './barchart';
-import { darken, lighten } from './barFill';
+import { darken, grooveFill, lighten } from './barFill';
 import type { Ctx2D } from './ctx';
 import type { LayerInput, LayerModel } from './draw';
 import {
@@ -47,7 +47,7 @@ import { frameSummary } from './summary';
 
 const NO_REF = new Float64Array(0);
 /** The track's and the fill's corner radius: small (the dense look). */
-const TRACK_RADIUS = Math.min(2, radius.tag);
+const TRACK_RADIUS = radius.tag;
 /** Half the width of the gradient's ramp between two steps' colours, as a share of the track. */
 const RAMP = 0.04;
 /** The fill's start alpha of a gradient without thresholds (T22-030: 70 % to full). */
@@ -265,7 +265,7 @@ function drawFill(
   return box;
 }
 
-/** The step ticks across one row's track: 1 px in the step's state colour (T22-029). */
+/** The step ticks across one row's track: 2 px in the step's state colour (T22-029). */
 function drawTicks(i: LayerInput, spec: BargaugeSpec, g: Track, horizontal: boolean): void {
   const { ctx } = i;
   const { min, max } = spec.scale;
@@ -273,8 +273,8 @@ function drawTicks(i: LayerInput, spec: BargaugeSpec, g: Track, horizontal: bool
     if (!Number.isFinite(l.value) || l.value <= min || l.value >= max) continue;
     const f = (l.value - min) / (max - min);
     ctx.fillStyle = i.plain === true ? FORCED_OUTLINE : i.colours.state[l.state];
-    if (horizontal) ctx.fillRect(Math.round(g.x + f * g.w), g.y - 2, 1, g.h + 4);
-    else ctx.fillRect(g.x - 2, Math.round(g.y + g.h - f * g.h), g.w + 4, 1);
+    if (horizontal) ctx.fillRect(Math.round(g.x + f * g.w), g.y - 2, 2, g.h + 4);
+    else ctx.fillRect(g.x - 2, Math.round(g.y + g.h - f * g.h), g.w + 4, 2);
   }
 }
 
@@ -404,6 +404,10 @@ export function drawBargauge(
       ctx.fillStyle = colours.chip;
       roundRect(ctx, g.x, g.y, g.w, g.h, TRACK_RADIUS);
       ctx.fill();
+      if (!plain) {
+        ctx.fillStyle = grooveFill(ctx, colours, g.x, g.y, g.w, g.h, horizontal);
+        ctx.fill();
+      }
     }
     const v = Number.isFinite(r.value) ? Math.min(max, Math.max(min, r.value)) : min;
     const box = drawFill(i, spec, th, r, g, horizontal, ((v - min) / (max - min)) * grow);

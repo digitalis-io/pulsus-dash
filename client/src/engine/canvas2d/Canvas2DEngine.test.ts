@@ -206,7 +206,8 @@ describe('engine', () => {
       .calls('fillRect')
       .filter((o) => (ramp as readonly string[]).includes(o.fillStyle));
     expect(cells.map((o) => o.fillStyle).sort()).toEqual(
-      [ramp[4], ramp[8], ramp[8], ramp[0]].sort(),
+      // The ramp is logarithmic over three decades: a half is step 8, a tenth step 6.
+      [ramp[8], ramp[8], ramp[8], ramp[6]].sort(),
     );
     const plot = plotOf(h);
     const s = bucketScale(new Float64Array([5, 10, Infinity]), plot, 14);
@@ -839,7 +840,7 @@ describe('heatmap missing cells (plan #63 §4.3.1)', () => {
       .calls('fillRect')
       .filter((o) => ramp.includes(o.fillStyle))
       .map((o) => o.fillStyle);
-    expect(fills.sort()).toEqual([ramp[4], ramp[8]].sort());
+    expect(fills.sort()).toEqual([ramp[8], ramp[8]].sort());
     const plot = plotOf(h);
     const band = bucketScale(new Float64Array([1, Infinity]), plot, 14).infBand ?? { y0: 0, y1: 0 };
     pointer(h.canvas, 'pointermove', plot.x + plot.width * 0.25, (band.y0 + band.y1) / 2);

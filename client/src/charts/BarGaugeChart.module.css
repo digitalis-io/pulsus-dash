@@ -46,6 +46,11 @@
   overflow: hidden;
 }
 
+/* Nothing to say: the chart takes the line. */
+.under:empty {
+  display: none;
+}
+
 .note {
   overflow: hidden;
   text-overflow: ellipsis;

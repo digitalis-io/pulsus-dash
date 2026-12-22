@@ -118,10 +118,18 @@ export function themeColours(t: ThemeName): ThemeColours {
   };
 }
 
-/** The ramp step of a heatmap count: none for 0, else min(8, floor(9 · count / max)). */
+/** The decades of counts a heatmap's ramp spans below its largest. */
+const RAMP_DECADES = 3;
+
+/**
+ * The ramp step of a heatmap count: none for 0, else 0 to 8 on a log scale over the `RAMP_DECADES`
+ * below the largest count (smaller ones take step 0). One bucket often holds most of the counts, as
+ * latencies do; on a linear scale every other bucket would share the lowest step.
+ */
 export function rampIndex(count: number, maxCount: number): number | null {
   if (!(count > 0) || !(maxCount > 0)) return null;
-  return Math.min(8, Math.floor((9 * count) / maxCount));
+  const share = 1 + Math.log10(count / maxCount) / RAMP_DECADES;
+  return Math.min(8, Math.max(0, Math.floor(9 * share)));
 }
 
 /** '#RRGGBB' + alpha → '#RRGGBBAA' (alpha clamped to 0..1, rounded to a byte, uppercase). */

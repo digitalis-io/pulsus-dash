@@ -433,6 +433,8 @@ function drawTile(
     }
   }
   const c = coloursOf(i, spec, x, false);
+  // Without a trend the value (or the name) sits in the middle of what is left.
+  if (sparkH === 0) y += Math.max(0, (free - px * font.lineHeight.tight) / 2);
   if (free >= MIN_VALUE_PX) {
     ctx.font = valueFont(px);
     ctx.textAlign = 'left';

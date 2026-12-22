@@ -30,7 +30,7 @@ import { t } from '../../i18n/t';
 import { StateEncoding } from '../../theme/stateEncoding';
 import { statDelta } from '../../vis/statDelta';
 import type { BulletSpec, FrameSummary, GaugeSpec, PlotRect } from '../api';
-import { darken, fillBar, lighten } from './barFill';
+import { darken, fillBar, grooveFill, lighten } from './barFill';
 import type { Ctx2D } from './ctx';
 import type { LayerInput, LayerModel } from './draw';
 import {
@@ -784,6 +784,19 @@ function bulletTile(
     if (horizontal) ctx.fillRect(a, bar.y, z - a, bar.height);
     else ctx.fillRect(bar.x, z, bar.width, a - z);
   });
+  // The bar is a groove, as a dial's ring; each non-OK range has its edge in the full colour.
+  if (i.plain !== true) {
+    ctx.fillStyle = grooveFill(ctx, i.colours, bar.x, bar.y, bar.width, bar.height, horizontal);
+    ctx.fillRect(bar.x, bar.y, bar.width, bar.height);
+  }
+  for (const b of ranges) {
+    if (b.state === 'ok') continue;
+    const a = pos(b.from);
+    const z = pos(b.to);
+    ctx.fillStyle = i.colours.state[b.state];
+    if (horizontal) ctx.fillRect(a, bar.y + bar.height - EDGE_MIN, z - a, EDGE_MIN);
+    else ctx.fillRect(bar.x, z, EDGE_MIN, a - z);
+  }
   // The measure: a third thick, centred, through the shared bar fill.
   if (Number.isFinite(x.value)) {
     const base = pos(Math.max(spec.scale.min, Math.min(0, spec.scale.max)));

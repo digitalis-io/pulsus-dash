@@ -36,6 +36,11 @@
   overflow: hidden;
 }
 
+/* Nothing to say: the chart takes the line. */
+.under:empty {
+  display: none;
+}
+
 .meter {
   display: flex;
   flex: 0 1 auto;

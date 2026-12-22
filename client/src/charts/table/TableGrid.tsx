@@ -71,6 +71,9 @@ const FIT_MAX = 480;
 const DEFAULT_TEXT = 160;
 const DEFAULT_NUMBER = 128;
 const px = (n: number): string => `${String(n)}px`;
+/** A column's grid track: a width the user set is kept; the others share the room left over. */
+const track = (s: Shown): string =>
+  s.col.width === null ? `minmax(${px(s.width)}, ${String(s.width)}fr)` : px(s.width);
 
 export interface TableGridHandle {
   /** Focuses (and scrolls to) the row at `index` of the view's order, in its first column. */
@@ -205,6 +208,10 @@ const BodyRow = memo(function BodyRow({
     </div>
   );
 });
+
+/** Whether the column's values, and so its header, sit at the end: its alignment, else a number. */
+const isEnd = (s: Shown): boolean =>
+  s.col.align === 'right' || (s.col.align === 'auto' && s.field.type === 'number');
 
 interface GridBodyHandle {
   scrollToIndex(i: number): void;
@@ -386,7 +393,7 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
   }, []);
 
   // Widths, frozen offsets and row positions through CSSOM.
-  const template = shown.map((s) => px(s.width)).join(' ');
+  const template = shown.map(track).join(' ');
   const totalWidth = shown.reduce((a, s) => a + s.width, 0);
   useLayoutEffect(() => {
     const grid = gridRef.current;
@@ -528,7 +535,14 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
-    resizing.current = { field: s.col.field, start: s.width, x: e.clientX, col };
+    // From the width on screen: a column that had taken spare room does not jump.
+    const start = headerRefs.current.get(col)?.getBoundingClientRect().width ?? 0;
+    resizing.current = {
+      field: s.col.field,
+      start: start > 0 ? start : s.width,
+      x: e.clientX,
+      col,
+    };
   };
   const dragWidth = (e: PointerEvent<HTMLDivElement>): number | null => {
     const r = resizing.current;
@@ -539,8 +553,10 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
     const r = resizing.current;
     const grid = gridRef.current;
     if (w === null || r === null || grid === null) return;
-    const widths = shown.map((s, i) => (i === r.col ? Math.min(800, Math.max(48, w)) : s.width));
-    grid.style.setProperty('--table-template', widths.map(px).join(' '));
+    const tracks = shown.map((s, i) =>
+      i === r.col ? px(Math.min(800, Math.max(48, w))) : track(s),
+    );
+    grid.style.setProperty('--table-template', tracks.join(' '));
   };
   const onSepUp = (e: PointerEvent<HTMLDivElement>): void => {
     const w = dragWidth(e);
@@ -634,6 +650,7 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
                 className={cx(
                   styles['cell'],
                   styles['headCell'],
+                  isEnd(s) ? styles['headEnd'] : undefined,
                   frozenClass(col),
                   dropAt?.col === col
                     ? dropAt.after
@@ -784,7 +801,9 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
                     fit(s, col);
                   }}
                   onKeyDown={(e) => {
-                    const w = separatorKey(e, s.width);
+                    // From the width on screen, as a drag.
+                    const shownW = headerRefs.current.get(col)?.getBoundingClientRect().width ?? 0;
+                    const w = separatorKey(e, shownW > 0 ? Math.round(shownW) : s.width);
                     if (w === null) return;
                     e.preventDefault();
                     e.stopPropagation();

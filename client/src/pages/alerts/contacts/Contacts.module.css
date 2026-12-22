@@ -718,16 +718,14 @@
 
 .choice[data-hovered] {
   background: var(--material-card), var(--surface-2);
-  box-shadow:
-    var(--elevation-2),
-    0 0 0 var(--border-hairline) var(--kind-hue);
+  border-color: var(--kind-hue);
+  box-shadow: var(--elevation-2);
   transform: translateY(calc(var(--border-hairline) * -2));
 }
 
 .choice[data-pressed] {
-  box-shadow:
-    var(--elevation-card),
-    0 0 0 var(--border-hairline) var(--kind-hue);
+  border-color: var(--kind-hue);
+  box-shadow: var(--elevation-card);
   transform: none;
 }
 

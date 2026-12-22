@@ -287,7 +287,8 @@ test.describe('panels-categorical (fake)', () => {
     await page.goto(boardUrl(uid));
     for (const t of ['Complete', 'Warned', 'Truncated']) await drawn(panel(page, t));
     const meter = (t: string): Locator => panel(page, t).locator('[data-coverage-meter]');
-    await expect(meter('Complete')).toHaveText('100 %');
+    // A complete result has no meter: it only speaks when something is missing.
+    await expect(meter('Complete')).toHaveCount(0);
     await expect(meter('Warned')).toContainText('limited (1 warning)');
     await meter('Warned').getByRole('button').click();
     await expect(page.getByRole('dialog').getByText('series limit reached')).toBeVisible();

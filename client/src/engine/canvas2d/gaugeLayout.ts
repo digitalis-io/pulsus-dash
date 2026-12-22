@@ -21,8 +21,10 @@ import { distinctLabels, type Measure } from './text';
 
 /** The least row pitch (T22-029): 24 px, 20 px in compact density. */
 export const GAUGE_ROW = Object.freeze({ comfortable: 24, compact: 20 } as const);
-/** The largest row pitch: a few rows stay dense instead of filling the cell. */
-export const GAUGE_ROW_MAX = 32;
+/** The largest row pitch: rows share the cell's height up to here, then stay together. */
+export const GAUGE_ROW_MAX = 44;
+/** The thickest horizontal track (CSS px). */
+const GAUGE_THICK_MAX = 20;
 /** The least and largest column pitch (vertical). */
 export const GAUGE_COL_MIN = 24;
 export const GAUGE_COL_MAX = 64;
@@ -135,7 +137,7 @@ function horizontalLayout(
     horizontal: true,
     n,
     pitch,
-    thick: Math.max(4, Math.round(pitch * 0.5)),
+    thick: Math.min(GAUGE_THICK_MAX, Math.max(4, Math.round(pitch * 0.54))),
     viewport,
     content,
     maxScroll,
