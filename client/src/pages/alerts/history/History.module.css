@@ -173,8 +173,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.firing button,
-.notice button {
+.firing > button,
+.notice > button {
   color: var(--accent);
 }
 
