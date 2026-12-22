@@ -243,6 +243,9 @@ A create or save runs in one transaction of the organisation, in the secret stor
    delete or restore that changes a flagged point notifies `dash_alerting_rules`, so the evaluators
    discover the organisation's heartbeat within one tick. A save with an equal row and no set or
    clear of a stored secret is rolled back and answers `changed: false`.
+   A create that is refused for a role answers `uid_taken` instead when its uid is taken as well
+   (#801): the holder is then most likely the same create, sent before, whose answer was lost. The uid
+   is read in a transaction of its own after the refused one, so a create takes no other locks for it.
 7. Append `contact_point.create` or `contact_point.update`, whose diff is the RFC 6902 patch of the
    audit images (each slot `{"set": true}`, never `last4` or `rotated_at`, T11-004; `isFallback`
    and `isHeartbeat` appear only while set, so a legacy save that keeps a flag audits no change of

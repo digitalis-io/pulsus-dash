@@ -77,7 +77,7 @@ func (e *henv) ownerDispatcher(t *testing.T, owners Owners) (*Dispatcher, *prome
 	t.Helper()
 	reg := prometheus.NewRegistry()
 	d, err := New(Options{DB: e.db, Clock: e.clock.Now, PublicURL: "https://dash.example.test", JobLifetime: 24 * time.Hour, Timing: tt,
-		Logger: e.logger, Registerer: reg, Owners: owners})
+		Logger: e.logger, Registerer: reg, Owners: owners, Budget: passBudget})
 	if err != nil {
 		t.Fatal(err)
 	}

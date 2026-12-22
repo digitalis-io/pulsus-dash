@@ -32,7 +32,7 @@ func (e *genv) incident(t *testing.T, n int) uuid.UUID {
 func (e *genv) grouperTopo(t *testing.T, topo TopologyFunc, progress ProgressFunc) *Grouper {
 	t.Helper()
 	g, err := New(Options{DB: e.db, Clock: e.clock.Now, Logger: slog.New(slog.DiscardHandler), Registerer: e.reg, TestDBNow: e.clock.Now,
-		Topology: topo, Progress: progress})
+		Topology: topo, Progress: progress, Budget: incidentstest.PassBudget})
 	if err != nil {
 		t.Fatal(err)
 	}

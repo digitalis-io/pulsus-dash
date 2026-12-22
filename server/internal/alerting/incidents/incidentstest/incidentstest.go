@@ -20,6 +20,10 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
+// PassBudget is the real time a grouper pass gets in a test that expects it to visit every
+// organisation: at the default 300 ms slow visits leave the last ones to the next pass (#784).
+const PassBudget = 3 * time.Minute
+
 // Writer is a fenced writer for one fence (incidents.Writer).
 type Writer struct {
 	DB *store.Db

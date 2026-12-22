@@ -10,7 +10,8 @@ server:
                                 # "" disables it. Never expose it through the ingress.
   shutdown_grace: 15s           # 1s to 30s
   public_url: ""                # optional: the URL users open; serve checks once that the
-                                # document headers arrive intact (T19-002). At most 40
+                                # document headers arrive intact (T19-002). No path, query or
+                                # fragment: the app is served only at the root. At most 40
                                 # characters: it is the base of a push's compact link (#630)
 
 postgres:
