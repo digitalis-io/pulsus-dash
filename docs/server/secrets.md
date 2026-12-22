@@ -57,7 +57,9 @@ Four components in `api/openapi.yaml`, referenced by the contact point routes:
 
 A client can therefore send back what it read and change nothing. `last4` is the last four
 characters of a value of 16 characters or more, and absent for shorter values (a short value's
-last four would reveal most of it).
+last four would reveal most of it) and for a slot whose value ends in a credential
+(`notify.SecretSlot.NoLast4`, sealed through `Input.WithoutLast4`: the [Teams](teams.md#settings)
+Workflows URL, which ends in its signature, #755).
 
 **System values.** `secrets.SystemValue(v)` is a set made by the server itself, never decoded from
 JSON, for system-owned secrets such as an organisation's delivery

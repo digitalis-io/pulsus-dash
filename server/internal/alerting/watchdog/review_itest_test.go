@@ -107,6 +107,42 @@ func TestRefireOwed(t *testing.T) {
 	}
 }
 
+// TestRefireTeams (#755 code review r1 #3): the refire of TestRefireOwed through a Microsoft Teams
+// fallback: the middle notification has status firing and carries only the earlier episode's
+// resolution, and its card reads firing, never "No data".
+func TestRefireTeams(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			rc := newRecv(t)
+			id := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{Name: "fb", Retries: 10, TimeoutSeconds: 5,
+				Hook: notifytest.Hook{Kind: "teams", URL: rc.URL + "/fb"}})
+			e.setFallback(t, id, true)
+			rule := e.lagRule(t, "lag")
+			e.startWorker(t)
+			w := e.watchdog(t)
+			e.pass(t, w)
+			e.settledMeta(t)
+			e.pass(t, w)
+			e.freshen(t, rule)
+			e.pass(t, w)
+			e.stale(t, rule)
+			e.pass(t, w)
+			e.cycle(t, w, 3)
+			ok := rc.ok()
+			want := []string{`"text":"Firing · 1 firing"`, `"text":"Firing · 1 resolved"`, `"text":"Firing · 1 firing"`}
+			if len(ok) != len(want) {
+				t.Fatalf("%d cards, want %d", len(ok), len(want))
+			}
+			for i, s := range want {
+				if raw := string(ok[i].raw); !strings.Contains(raw, s) || strings.Contains(raw, `"style":"emphasis"`) || strings.Contains(raw, "No data") {
+					t.Errorf("card %d: %s, want %s and a colour", i, raw, s)
+				}
+			}
+		})
+	}
+}
+
 // waitInFlight waits until job has an in_flight attempt row.
 func (e *henv) waitInFlight(t *testing.T, job uuid.UUID) {
 	t.Helper()

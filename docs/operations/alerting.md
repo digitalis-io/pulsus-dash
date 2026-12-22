@@ -3,7 +3,7 @@
 This page is for operators who run PulsusIX alerting: how the parts fit together, how failover
 behaves, what to configure, how to size it, what to watch and what to do when something breaks. It
 covers alerting as built through the dispatcher and the default route (#601), the delivery
-engine (#572) with the webhook, Slack and email integrations (#574), the status route, admin
+engine (#572) with the webhook, Slack and email integrations (#574) and Microsoft Teams (#755), the status route, admin
 metrics listener and synchronous-standby warning (#580), the alert state and history API
 (#576 part A), and notification rate limits and digests (#633). The user's view is
 [Alerting](../user/alerting.md); the developer's is the
@@ -222,7 +222,7 @@ Related keys outside `alerting.*`:
 |---|---|---|---|
 | `egress.mode` | `open` | `open`, `allowlist`, `deny` | `open`: any public address; `allowlist`: only `allow_hosts`; `deny`: nothing is sent |
 | `egress.allow_hosts` | `[]` | host names, or `*.domain` (subdomains of `domain`) | the hosts mode `allowlist` permits |
-| `egress.allow_http` | `false` | `true`, `false` | also accept `http://` receivers (webhook and Slack URLs, push endpoints) |
+| `egress.allow_http` | `false` | `true`, `false` | also accept `http://` receivers (webhook and Slack URLs, push endpoints; never a Microsoft Teams URL, which is always `https`) |
 | `egress.allow_plain_smtp` | `false` | `true`, `false`; env `PULSUS_DASH_EGRESS_ALLOW_PLAIN_SMTP` | also accept email integrations with `security: none`: SMTP without TLS, so mail and its envelope cross the network in clear and no `auth` is allowed. Leave it off unless the relay is on a trusted local network |
 | `egress.exceptions` | `[]` | `[{org, cidr}]`; env `PULSUS_DASH_EGRESS_EXCEPTIONS=<org>=<cidr>,…` | opens one private range to one organisation (for example a relay on that customer's network). The range must lie inside `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `fc00::/7` or `127.0.0.0/8` and must not overlap a cluster CIDR |
 
@@ -357,6 +357,28 @@ over no rows, and the outcome function is replaced; a schema-40 replica serves i
 earlier release does not know the kind: a PagerDuty job it claims fails `integration kind not
 supported`, and it neither writes nor honours the send order. **Create PagerDuty integrations only
 after every replica runs this release, and remove them before a rollback.**
+
+### Microsoft Teams
+
+The Microsoft Teams integration ([Teams](../server/teams.md), #755) posts cards to the webhook URL of
+a Workflows flow. It needs:
+
+- **Egress to the flow's host.** The URL's host is chosen by Microsoft and depends on the region and
+  the environment. With `egress.mode: allowlist`, add the host of the URLs your users create, or a
+  `*.domain` that covers them, to `egress.allow_hosts`; a refused send logs
+  `alerting_delivery_refused` with reason `host`. With `egress.mode: deny` it cannot work. The URL is
+  always `https`, whatever `egress.allow_http` says.
+- **A KEK.** The URL is a secret and a credential: anyone who has it can post to the channel. It is in
+  no log, job, attempt row or answer, and it is shown without its last four characters. If it leaks,
+  create a new webhook in Workflows, replace the URL, and delete the old flow.
+
+**`delivered` means the flow accepted the card.** Dash cannot see a flow that fails afterwards (its
+channel was deleted, or its owner left the organisation). Make sure the flow has a co-owner, and check
+its run history when cards are missing. For a page that must arrive, use a paging integration too.
+
+**Rolling upgrade.** There is no migration. A replica of an earlier release does not know the kind: a
+Teams job it claims fails `integration kind not supported`. Add Teams integrations only after every
+replica runs this release, and remove them before a rollback.
 
 ## Capacity
 
@@ -905,6 +927,7 @@ part of that fixed text.
 | `body_too_large` | the answer exceeded 10 MiB | no |
 | `internal` | an egress refusal (the row's `reason` names it: [egress denied](#egress-denied)), a URL that fails the checks at send time, or a fault | no |
 | Slack `(channel_not_found)`, `(channel_is_archived)`, `(no_service)`, `(invalid_token)` | the incoming webhook was removed, its channel archived, or it was revoked: create a new one and replace the URL ([Slack](../server/slack.md#answers-and-errors)) | no |
+| Teams 401, 403, 404 | the Workflows URL is incomplete, its flow wants signed-in callers, or the flow was deleted: copy the URL again or create a new one, and replace it ([Teams](../server/teams.md#answers-and-errors)) | no |
 | push 404, 410 | the browser unsubscribed or the app was removed: the endpoint is recorded gone ([push notifications](#push-notifications)) | no |
 | `push subscription gone` (no attempt row) | an earlier 404 or 410 for the same endpoint: nothing was sent; the user must subscribe again | no |
 | push 413 | the push service refused the payload size (it is at most 4096 bytes): a misbehaving service | no |
@@ -991,7 +1014,7 @@ from Postgres by any replica:
 |---|---|---|
 | `provisioned` | — | the point matches the leader's references |
 | `unconfigured` | — | the leader has no references; a point already there keeps beating (`contactPoint` set). Logged once per term: `alerting_deployment_heartbeat_unconfigured` |
-| `pending` | `egress` | the webhook refused the URL or token (an `http://` URL without `egress.allow_http`, an unusable token): fix the secret |
+| `pending` | `egress` | the webhook refused the URL or token (an `http://` URL without `egress.allow_http`, whitespace in the URL, an unusable token): fix the secret ([whitespace](#upgrading-whitespace-in-receiver-urls)) |
 | `pending` | `kek` | the secret store could not seal or read (no KEK, a lost key): [KEK runbook](secrets-kek.md) |
 | `pending` | `db` | a Postgres error; retried after 5 s, doubling to 60 s |
 | `conflict` | `uid_taken` | another contact point holds the uid `dash-deployment-heartbeat` (a deleted one keeps it reserved): it is never touched. Use that point as the bootstrap organisation's heartbeat instead (`isHeartbeat`), or have the database administrator free the uid |
@@ -1055,8 +1078,8 @@ rollback below.
 curl -s http://<replica>:8080/api/dash/v1/alerting/status | jq '.rateLimits, [.members[] | {name, version, capabilities}]'
 ```
 
-**Host limits.** A host is the destination's host name, lowercase and without the port (a
-webhook's or Slack URL's host, an email relay's `host`). Each save of a contact point records its
+**Host limits.** A host is the destination's host name, lowercase and without the port (of
+a webhook, Slack or Teams URL, or an email relay's `host`). Each save of a contact point records its
 integrations' hosts (`notify_integration_hosts`, at the contact point's version); a notification
 whose integration has no current row while `host_limits` is set is coalesced (`host_unknown`,
 `alerting_host_unknown` logs the contact point and integration) and its digest job, sent at once,
@@ -1607,6 +1630,31 @@ stays open:
 SELECT pid, state, xact_start, left(query, 120) AS query FROM pg_stat_activity
 WHERE datname = current_database() AND xact_start < now() - interval '10 seconds' ORDER BY xact_start;
 ```
+
+## Upgrading: whitespace in receiver URLs
+
+Since #755 a receiver URL with whitespace in it is refused when a contact point is saved. A webhook,
+Slack or push URL stored before that is still sent as it was. Two existing setups need a check, best
+before the upgrade:
+
+- **A webhook's OAuth2 token URL.** It is checked again for every job. If the stored `tokenUrl`
+  contains whitespace, the webhook's jobs fail at once with `invalid integration settings`: nothing
+  is sent and nothing is retried. This lists such webhooks (as the organisation, RLS):
+
+  ```sql
+  SELECT c.uid, i ->> 'uid' AS integration FROM contact_points c, jsonb_array_elements(c.integrations) i
+  WHERE c.deleted_at IS NULL AND i #>> '{settings,auth,tokenUrl}' ~ '[[:space:]]';
+  ```
+
+  To fix one, save the contact point with the corrected `tokenUrl` (a space that belongs in the path
+  is written `%20`) and send the client secret again: a changed token URL needs it
+  (`contact.secret.rebind_required`). Then send a test. Failed notifications are not sent again.
+- **The deployment heartbeat's URL.** If the value behind `alerting.heartbeat.receiver_url_ref`
+  contains whitespace, the leader no longer provisions the heartbeat:
+  `pipeline.deploymentHeartbeat` reports `pending` with reason `egress`. A contact point it created
+  earlier keeps beating with the values stored then, but a new URL or token is not applied. On a new
+  deployment there is no heartbeat at all. To fix it, correct the secret on every evaluator replica
+  and roll them; the state returns to `provisioned` on the leader's first pass.
 
 ## Upgrading to schema 40
 

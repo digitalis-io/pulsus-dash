@@ -1390,7 +1390,7 @@ export interface components {
             /** @constant */
             keep: true;
         };
-        /** @description The only read form of a secret (T18-020); last4 only for values of 16 or more characters. */
+        /** @description The only read form of a secret (T18-020); last4 only for values of 16 or more characters, and never for a value that ends in a credential (a Microsoft Teams URL). */
         SecretStatus: {
             set: boolean;
             last4?: string;
@@ -3907,7 +3907,7 @@ export interface components {
         SlackSettingsWrite: {
             url?: components["schemas"]["SecretInput"];
         };
-        /** @description A Slack integration's settings on create: the incoming-webhook URL (absolute https, or http with egress.allow_http; no user info; at most 2048 bytes). */
+        /** @description A Slack integration's settings on create: the incoming-webhook URL (absolute https, or http with egress.allow_http; no user info; no whitespace; at most 2048 bytes). */
         SlackSettingsCreate: {
             url: components["schemas"]["SecretInput"];
         };
@@ -3940,6 +3940,47 @@ export interface components {
             disabled: boolean;
             settings: components["schemas"]["SlackSettings"];
         };
+        /** @description A Microsoft Teams integration's settings as read (#755): the Workflows webhook URL, a secret read without last4 (the URL ends in its signature). */
+        TeamsSettings: {
+            url?: components["schemas"]["SecretStatus"];
+        };
+        /** @description A Microsoft Teams integration's settings on update; an omitted url keeps the stored one. */
+        TeamsSettingsWrite: {
+            url?: components["schemas"]["SecretInput"];
+        };
+        /** @description A Microsoft Teams integration's settings on create: the URL of a Teams Workflows webhook (absolute https, also with egress.allow_http; no user info; no whitespace; at most 2048 bytes; contact.url.invalid). */
+        TeamsSettingsCreate: {
+            url: components["schemas"]["SecretInput"];
+        };
+        TeamsIntegrationWrite: {
+            uid?: components["schemas"]["IntegrationUid"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "teams";
+            /** @default false */
+            disabled: boolean;
+            settings: components["schemas"]["TeamsSettingsWrite"];
+        };
+        TeamsIntegrationCreate: {
+            uid?: components["schemas"]["IntegrationUid"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "teams";
+            /** @default false */
+            disabled: boolean;
+            settings: components["schemas"]["TeamsSettingsCreate"];
+        };
+        TeamsIntegration: {
+            uid: components["schemas"]["IntegrationUid"];
+            /** @constant */
+            kind: "teams";
+            disabled: boolean;
+            settings: components["schemas"]["TeamsSettings"];
+        };
         /** @description The organisation's VAPID public key (#662). */
         PushVapidKey: {
             /** @description The 65-byte uncompressed P-256 point, base64url without padding */
@@ -3970,7 +4011,7 @@ export interface components {
             endpoint?: components["schemas"]["SecretInput"];
             keys: components["schemas"]["PushKeysWrite"];
         };
-        /** @description A browser PushSubscription on create: the endpoint (absolute https, or http with egress.allow_http; no user info; at most 2048 bytes) and the keys. */
+        /** @description A browser PushSubscription on create: the endpoint (absolute https, or http with egress.allow_http; no user info; no whitespace; at most 2048 bytes) and the keys. */
         PushSubscriptionCreate: {
             endpoint: components["schemas"]["SecretInput"];
             keys: components["schemas"]["PushKeysCreate"];
@@ -4220,11 +4261,11 @@ export interface components {
             unsupported: true;
         };
         /** @description One integration as written on update, by kind (#574). A stored uid keeps its kind: another kind under it is contact.integrations.kind.immutable (remove it and add one under a new uid). */
-        IntegrationWrite: components["schemas"]["WebhookIntegrationWrite"] | components["schemas"]["SlackIntegrationWrite"] | components["schemas"]["EmailIntegrationWrite"] | components["schemas"]["PushIntegrationWrite"] | components["schemas"]["PagerDutyIntegrationWrite"];
+        IntegrationWrite: components["schemas"]["WebhookIntegrationWrite"] | components["schemas"]["SlackIntegrationWrite"] | components["schemas"]["TeamsIntegrationWrite"] | components["schemas"]["EmailIntegrationWrite"] | components["schemas"]["PushIntegrationWrite"] | components["schemas"]["PagerDutyIntegrationWrite"];
         /** @description One integration as created, by kind (#574), with its required secrets. */
-        IntegrationCreate: components["schemas"]["WebhookIntegrationCreate"] | components["schemas"]["SlackIntegrationCreate"] | components["schemas"]["EmailIntegrationCreate"] | components["schemas"]["PushIntegrationCreate"] | components["schemas"]["PagerDutyIntegrationCreate"];
+        IntegrationCreate: components["schemas"]["WebhookIntegrationCreate"] | components["schemas"]["SlackIntegrationCreate"] | components["schemas"]["TeamsIntegrationCreate"] | components["schemas"]["EmailIntegrationCreate"] | components["schemas"]["PushIntegrationCreate"] | components["schemas"]["PagerDutyIntegrationCreate"];
         /** @description One integration as read, by kind (#574); an integration whose kind this server cannot show is UnsupportedIntegration. */
-        Integration: components["schemas"]["WebhookIntegration"] | components["schemas"]["SlackIntegration"] | components["schemas"]["EmailIntegration"] | components["schemas"]["PushIntegration"] | components["schemas"]["PagerDutyIntegration"] | components["schemas"]["UnsupportedIntegration"];
+        Integration: components["schemas"]["WebhookIntegration"] | components["schemas"]["SlackIntegration"] | components["schemas"]["TeamsIntegration"] | components["schemas"]["EmailIntegration"] | components["schemas"]["PushIntegration"] | components["schemas"]["PagerDutyIntegration"] | components["schemas"]["UnsupportedIntegration"];
         /** @description A contact point's template overrides (#573, ALR-064): Go template syntax over the notification data model (T16 §4.11). An absent or null member renders the default. Checked at save: a template that does not parse, uses a forbidden function or form, or fails on the sample notification is contact.templates.<member>.invalid; one over its budget contact.templates.<member>.budget. */
         ContactPointTemplates: {
             /** @description The title template (null = the default); finished to at most 250 characters */
@@ -4296,7 +4337,7 @@ export interface components {
              * @description The integration kind whose outputs and escaping are previewed
              * @enum {string}
              */
-            kind: "email" | "slack" | "webhook";
+            kind: "email" | "slack" | "teams" | "webhook";
             templates?: components["schemas"]["ContactPointTemplates"] | null;
             /** @description A draft library entry for this preview only (#628): it replaces the stored entry of its name, or adds one */
             library?: components["schemas"]["NotificationTemplateCreate"] | null;
@@ -4418,7 +4459,7 @@ export interface components {
         };
         PreviewPayload: {
             /** @enum {string} */
-            kind: "webhook" | "slack" | "pagerduty";
+            kind: "webhook" | "slack" | "teams" | "pagerduty";
             /** @description The exact body (pagerduty: the stored event, without its routing key) */
             raw: string;
         } | {

@@ -70,8 +70,13 @@ type SecretFields interface {
 }
 
 // SecretSlot is one secret setting: its RFC 6901 pointer in the settings and its stable key (the
-// DeliveryCtx.Secrets key; the secret's owner field is "<integration uid>.<Key>").
-type SecretSlot struct{ Pointer, Key string }
+// DeliveryCtx.Secrets key; the secret's owner field is "<integration uid>.<Key>"). NoLast4: a
+// written value is sealed without its last4, because its end is itself a credential (#755: a Teams
+// Workflows URL ends in its signature).
+type SecretSlot struct {
+	Pointer, Key string
+	NoLast4      bool
+}
 
 // SecretLayout is required of every SecretFields notifier (#600): the secret slots the shape of
 // raw implies, whether or not a slot holds anything. It never reads a slot's content.

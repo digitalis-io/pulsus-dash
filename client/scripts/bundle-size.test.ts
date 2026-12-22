@@ -37,6 +37,10 @@ const LAZY = [
   ['src/pages/alerts/NotificationPreviewDrawer.tsx', 'assets/NotificationPreviewDrawer-x.js'],
   // The log patterns list (#376 §2): lazy, never in the initial JS.
   ['src/logs/PatternList.tsx', 'assets/PatternList-x.js'],
+  // The board's on-demand views (#752): the editors and the panel's alert editing.
+  ['src/pages/board/PanelEditor.tsx', 'assets/PanelEditor-x.js'],
+  ['src/pages/board/WidgetEditor.tsx', 'assets/WidgetEditor-x.js'],
+  ['src/pages/board/PanelAlertDialogs.tsx', 'assets/PanelAlertDialogs-x.js'],
 ] as const;
 
 interface Overrides {

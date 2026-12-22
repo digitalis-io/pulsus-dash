@@ -674,6 +674,9 @@ func (p *prepared) resolve(i int, stored []integ, is *issues) {
 		}
 		switch input.Op() {
 		case secrets.OpSet:
+			if sl.NoLast4 {
+				input = input.WithoutLast4()
+			}
 			p.Inputs[field] = input
 			p.sets = append(p.sets, setSlot{idx: i, pointer: sl.Pointer, field: field})
 		case secrets.OpClear:

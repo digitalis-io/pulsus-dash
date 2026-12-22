@@ -335,7 +335,7 @@ func TestOpenAPIContactPointSchemas(t *testing.T) {
 	}
 	for _, name := range []string{"ContactPoint", "ContactPointWrite", "ContactPointList", "ContactPointSaveResult", "ContactPointConflict",
 		"WebhookIntegrationWrite", "SlackIntegrationWrite", "EmailIntegrationWrite", "UnsupportedIntegration", "WebhookSettings", "WebhookSettingsWrite",
-		"SlackSettings", "SlackSettingsWrite", "EmailSettings", "EmailSettingsWrite", "ContactPointDelivery"} {
+		"SlackSettings", "SlackSettingsWrite", "TeamsIntegrationWrite", "TeamsSettings", "TeamsSettingsWrite", "EmailSettings", "EmailSettingsWrite", "ContactPointDelivery"} {
 		if s[name] == nil {
 			t.Errorf("component %s is missing", name)
 			continue
@@ -468,6 +468,14 @@ func TestOpenAPIIntegrationOneOf(t *testing.T) {
 			`{"kind":"slack","settings":{"url":` + in + `,"method":"POST"}}`, ""},
 		{"Integration", []string{"WebhookIntegration", "SlackIntegration", "EmailIntegration", "UnsupportedIntegration"},
 			`{"uid":"a","kind":"slack","disabled":false,"settings":{"url":` + set + `,"headers":[]}}`, ""},
+		{"IntegrationCreate", []string{"WebhookIntegrationCreate", "SlackIntegrationCreate", "TeamsIntegrationCreate"},
+			`{"kind":"teams","settings":{"url":` + in + `}}`, "TeamsIntegrationCreate"},
+		{"IntegrationCreate", []string{"WebhookIntegrationCreate", "SlackIntegrationCreate", "TeamsIntegrationCreate"},
+			`{"kind":"teams","settings":{}}`, ""},
+		{"IntegrationWrite", []string{"WebhookIntegrationWrite", "SlackIntegrationWrite", "TeamsIntegrationWrite"},
+			`{"uid":"a","kind":"teams","settings":{"url":` + set + `}}`, "TeamsIntegrationWrite"},
+		{"Integration", []string{"WebhookIntegration", "SlackIntegration", "TeamsIntegration", "UnsupportedIntegration"},
+			`{"uid":"a","kind":"teams","disabled":false,"settings":{"url":` + set + `}}`, "TeamsIntegration"},
 	}
 	for _, tc := range cases {
 		matched := []string{}
