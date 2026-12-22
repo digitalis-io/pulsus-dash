@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.0-rc9 · 2026-12-17 |
+| **Version** | 1.0-rc10 · 2026-12-22 |
 | **Requirement area** | `ALR` |
 | **Source draft** | plans/07-alerting.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [02](02-information-architecture.md), [03](03-interaction-model.md), [04](04-surfaces.md), [05](05-visualisation-catalogue.md), [06](06-ai-copilot.md), [09](09-performance-contract.md), [11](11-enterprise.md), [15](15-estate-navigation.md) |
@@ -1690,6 +1690,28 @@ partitions older than 13 months are dropped and the oldest queryable transition 
 a PulsusDB ingest audit over a test run shows no writes from Dash other than self-telemetry and a
 configured audit export.
 
+#### ALR-105 — The alert history
+**MUST** · M-UI4 · NOC, SRE, Engineer, Support, IC
+
+**Alerts › History**, the first entry under Alerts in the sidebar, MUST list the alert events of the Context's time range that the user may read,
+newest first: one event is one alert in Firing, NoData or Error from when it entered that state
+until it left it. Each event says when it began, how long it lasted, its severity then, its rule
+(deleted ones too), what tells it apart, and who acknowledged it. The list filters by state,
+severity, rule, label and text, follows new events while the range ends now, and never moves a row
+that is being read. Each event MUST lead to what else is known of it, be linked from the charts
+that show it and back, and have a link to share that holds no title, label or value.
+
+The history MUST NOT say what the stored data does not prove: an alert is **Resolved** only when it
+ended by itself, any other end names its cause; "No alerts" is said only when nothing is unknown
+(hours without alerting, history past retention, alerting that has stopped); and a failed read is
+never shown as an empty list.
+
+*Acceptance:* given an alert whose data source then fails, when History is opened, then the event
+says "Became Error", is found under **Interrupted** and not under **Resolved**, and an acknowledgement
+of the firing alert is not shown on the error; given an hour in which alerting did not run, then
+the list says so in its place, and an empty list does not say "No alerts"; and a rule the user
+cannot read changes nothing in the answer.
+
 #### ALR-085 — History queryable as telemetry
 **MUST** · M-UI4 · SRE, Platform, Engineer
 
@@ -1836,6 +1858,7 @@ alerting test suite runs, then every test passes.
 | [ALR-102](#alr-102--rule-list-search-and-link-filters) | Rule list, search and link filters | MUST | M-UI4 |
 | [ALR-103](#alr-103--rules-as-code-one-format-for-both) | Rules as code: one format for both | MUST | M-UI4 |
 | [ALR-104](#alr-104--permissions-to-create-edit-and-link-rules) | Permissions to create, edit and link rules | MUST | M-UI4 |
+| [ALR-105](#alr-105--the-alert-history) | The alert history | MUST | M-UI4 |
 
 ## 12. Change log
 
@@ -1849,6 +1872,7 @@ alerting test suite runs, then every test passes.
 | 1.0-rc6 | 2026-12-13 | #684: Table 4.3 SLO burn takes its policy inline on an error-ratio ref (objective, 1–4 window pairs of long, short and factor) and fires when both windows of some pair burn the budget faster than the factor; SLO objects that generate the policy are later (T16 §4.1, T16-041) |
 | 1.0-rc7 | 2026-12-13 | #627: ALR-099 Save paused creates the rule paused in the same write, and the editor offers Pause and Resume |
 | 1.0-rc9 | 2026-12-17 | #754 (owner, 2026-12-17): Table 7.1 and ALR-055 drop Opsgenie (end of sale); JSM Operations stays. Acceptance unchanged |
+| 1.0-rc10 | 2026-12-22 | #792, #793, #794 (owner): ALR-105, the alert history: what alerted, linked with the charts, with a link to share. As built: the list (#792 part 1) |
 | 1.0-rc8 | 2026-12-17 | #647: ALR-040 draws the threshold line only when the viewport's query is the one the threshold compares; otherwise the lane and the list row name the threshold's query (no query text). Acceptance unchanged |
 
 ## Resolved during formalisation

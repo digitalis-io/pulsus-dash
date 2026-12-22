@@ -44,6 +44,7 @@ export const REQUIRED_STATES: readonly string[] = [
   '/t/:tenant/admin',
   '/t/:tenant/alerts/rules',
   '/t/:tenant/alerts/rules/new',
+  '/t/:tenant/alerts/history',
   '/t/:tenant/alerts/routing',
   '/t/:tenant/alerts/contact-points',
   '/t/:tenant/alerts/contact-points/new',

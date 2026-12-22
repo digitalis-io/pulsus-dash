@@ -240,6 +240,8 @@ type AlertHistory interface {
 	// history shows them. Errors: *StateAtRange, *StateAtIncomplete, ErrStateAtTooBroad,
 	// ErrScopeDenied, *HistoryUnavailable or a store error.
 	StateAt(ctx context.Context, rc *RequestCtx, q StateAtQuery) (StateAtResult, error)
+	// Events is a page of the alert events of the rules the caller may read (#792, T16-043).
+	Events(ctx context.Context, rc *RequestCtx, q EventQuery) (EventPage, error)
 }
 
 // The state-at bounds (#666 §3.1): a carry is due CarryAfter after the episode start or the last

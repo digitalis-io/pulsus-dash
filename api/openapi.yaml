@@ -775,6 +775,30 @@ paths:
         '400': { description: 'Invalid rule, state, labels, limit (alerts.query.<param>.invalid) or cursor (history.cursor.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '403': { description: 'A restricted data scope (scope_denied, hint.reason scope.restricted)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'hint.reason redaction_policy_failed, secret_store_unconfigured, query_timeout or store_unavailable', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/events:
+    get:
+      operationId: listAlertEvents
+      tags: [alerting]
+      description: 'The alert events that overlap [from, to) of the rules the caller can read, deleted rules too (#792, ALR-105, T16-043): one event is one run of one instance in firing, nodata or error. Those that began in the range come first, newest start first, then those that began before it (at most 2 000, then beforeCapped). A request looks at no more than 5 000 rows or 1 s: a page that ends there has fewer items than limit (also none), searchedTo and nextCursor, and is not the end. Severity, labels, q, fp and every state but firing alone are checked under that budget. The members of the first page say what the stored data cannot show. Labels and titles are redacted for display (T16-019), and the filters act on the redacted values. A weak ETag over the whole response; If-None-Match answers 304. Hand-written handler; excluded from server generation.'
+      x-permission: alert.rule.read
+      parameters:
+        - { name: from, in: query, required: true, schema: { $ref: '#/components/schemas/EpochMs' } }
+        - { name: to, in: query, required: false, description: 'Absent: now, and the range stays open', schema: { $ref: '#/components/schemas/EpochMs' } }
+        - { name: state, in: query, required: false, description: 'Comma-separated: firing (still firing), resolved (fired and ended by itself), interrupted (fired, ended by anything else), nodata, error (running or over). Default all of them, which is every event', schema: { type: string } }
+        - { name: severity, in: query, required: false, description: 'Comma-separated SEV1 to SEV4: the severity at the start', schema: { type: string } }
+        - { name: rule, in: query, required: false, description: A rule uid; repeatable up to 50, schema: { type: array, maxItems: 50, items: { type: string, pattern: '^[a-z0-9-]{1,40}$' } }, style: form, explode: true }
+        - { name: labels, in: query, required: false, description: 'name=value or name!=value on the redacted labels, the rule''s own too; repeatable up to 20', schema: { type: array, maxItems: 20, items: { type: string } }, style: form, explode: true }
+        - { name: q, in: query, required: false, description: 'Text in the redacted title or a redacted label value, without case', schema: { type: string, maxLength: 100 } }
+        - { name: fp, in: query, required: false, description: 'With exactly one rule: the instance whose labels hash or message fingerprint this is', schema: { type: string, pattern: '^[0-9a-f]{16}$' } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, required: false, schema: { type: string } }
+        - { name: If-None-Match, in: header, required: false, schema: { type: string } }
+      responses:
+        '200': { description: A page of events, headers: { ETag: { description: Weak entity tag of the response, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/AlertEventPage' } } } }
+        '304': { description: Not modified (If-None-Match), headers: { ETag: { description: Weak entity tag, schema: { type: string } } } }
+        '400': { description: 'An invalid parameter (alerts.query.<param>.invalid), window (history.window.invalid, history.window.tooLong: over 400 days) or cursor (history.cursor.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'A restricted data scope (scope_denied, hint.reason scope.restricted)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'hint.reason redaction_policy_failed, secret_store_unconfigured, query_timeout or store_unavailable', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/rules/{uid}/instances/{instance}:
     get:
       operationId: getAlertInstance
@@ -2864,6 +2888,54 @@ components:
         title: { type: string, description: Redacted for display }
         paused: { type: boolean }
         deleted: { type: boolean }
+    AlertEvent:
+      type: object
+      additionalProperties: false
+      description: 'One run of one alert instance in firing, nodata or error (#792, T16-043). at is its address: a time inside the run, its start when that is known. startsBefore: it is over and began before the kept history; start is then only the latest it can have begun.'
+      required: [rule, instance, at, start, startsBefore, state, severity, ruleVersion, silenced, isPlaceholder, labels]
+      properties:
+        rule:
+          type: object
+          additionalProperties: false
+          required: [uid, title, deleted]
+          properties: { uid: { type: string }, title: { type: string }, deleted: { type: boolean } }
+        instance: { type: string, pattern: '^[0-9a-f]{32}$' }
+        at: { $ref: '#/components/schemas/EpochMs' }
+        start: { $ref: '#/components/schemas/EpochMs' }
+        startsBefore: { type: boolean }
+        state: { type: string, enum: [firing, nodata, error] }
+        end: { $ref: '#/components/schemas/EpochMs', description: Absent while it runs }
+        endedBy: { type: string, enum: [resolved, normal, pending, firing, nodata, error, paused, ruleDeleted], description: 'The state that followed, or the deletion of the rule; only resolved and normal are recoveries' }
+        severity: { type: string, description: At the start }
+        value: { type: string, description: 'The sample at the start (shortest decimal)' }
+        threshold: { type: string }
+        ruleVersion: { type: integer, format: int64 }
+        silenced: { type: boolean, description: 'Now, or at the end' }
+        isPlaceholder: { type: boolean, description: 'The rule-level event of an error or no-series answer' }
+        labels: { type: object, additionalProperties: { type: string }, description: 'Redacted, without the rule''s own' }
+        ackedAt: { $ref: '#/components/schemas/EpochMs' }
+        ackedBy: { type: string, format: uuid }
+    AlertEventPage:
+      type: object
+      additionalProperties: false
+      description: 'A page of alert events. firingNow, historyFrom, gaps, gapsKnownFrom, staleSince, overdue and noRules are on the first page only. "No alerts" is proven only by a first page without items, cursor, gaps, historyFrom, gapsKnownFrom, staleSince, overdue, noRules and beforeCapped.'
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/AlertEvent' } }
+        nextCursor: { type: string }
+        searchedTo: { $ref: '#/components/schemas/EpochMs', description: 'The page ended on its budget: every event that began after this time was looked at' }
+        beforeCapped: { type: boolean, description: 'More events began before the range than are listed' }
+        firingNow: { type: integer, format: int64, description: The alerts firing now, whatever the filters }
+        historyFrom: { $ref: '#/components/schemas/EpochMs', description: 'Where the kept history begins, when later than from' }
+        gaps:
+          type: array
+          maxItems: 20
+          description: 'The newest runs of whole hours in which alerting did not run'
+          items: { type: object, additionalProperties: false, required: [from, to], properties: { from: { $ref: '#/components/schemas/EpochMs' }, to: { $ref: '#/components/schemas/EpochMs' } } }
+        gapsKnownFrom: { $ref: '#/components/schemas/EpochMs', description: 'Gaps before this time are not known, when later than from' }
+        staleSince: { $ref: '#/components/schemas/EpochMs', description: 'The newest evaluation, only when every rule that should run is overdue' }
+        overdue: { type: integer, minimum: 1, description: 'The rules, of those the filter names or of all, that should run but were last evaluated too long ago and before the end of the range: alerts of theirs may be missing' }
+        noRules: { type: boolean, description: 'No rule that the caller can read runs, so gaps are not known' }
     AlertInstance:
       type: object
       additionalProperties: false

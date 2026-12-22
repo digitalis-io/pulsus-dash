@@ -67,6 +67,8 @@ import {
   type VariableValuesRequest,
 } from './types';
 import type {
+  AlertEventPage,
+  AlertEventQuery,
   AlertNotificationPage,
   AlertNotificationPreview,
   AlertNotificationPreviewRequest,
@@ -108,6 +110,7 @@ import type {
 import type { AlertRuleSpec } from '../alerts/spec';
 import { errorFromRow, rangeFromDecoded } from '../data/dsfRange';
 import { HttpContacts } from './http/contacts';
+import { listEvents } from './http/events';
 import { HttpRouting } from './http/routing';
 import { messageOf, queryError } from './queryError';
 import {
@@ -1582,6 +1585,14 @@ export class HttpApi implements Api {
 
   simulateRouting(req: RoutingSimulateRequest, signal?: AbortSignal): Promise<RoutingSimulation> {
     return this.routing.simulate(req, signal);
+  }
+
+  listAlertEvents(
+    q: AlertEventQuery,
+    prior?: AlertEventPage,
+    signal?: AbortSignal,
+  ): Promise<AlertEventPage> {
+    return listEvents(this.client, q, prior, signal);
   }
 
   /** `POST …/alerting/rules/preview` (#528 §3.6): errors as the rule routes'; 200 decoded. */

@@ -43,6 +43,7 @@
  */
 import { checkBoardSpec, canonicalJson } from '../boards/spec';
 import type { StubContacts } from './stub/contacts';
+import type { StubEvents } from './stub/events';
 import type { StubRouting } from './stub/routing';
 import type { StubRuleState, StubRules } from './stub/rules';
 import type { StubLinkedRule } from './stub/overlays';
@@ -120,6 +121,8 @@ import type {
   LinkDrift,
   ResyncExpect,
   AlertRuleOverlay,
+  AlertEventPage,
+  AlertEventQuery,
   BoardAlertOverlays,
   ExploreAlertOverlays,
   AlertingStatus,
@@ -510,6 +513,7 @@ export class StubApi implements Api {
   private rulesStore: Promise<StubRules> | null = null;
   private contactsStore: Promise<StubContacts> | null = null;
   private routingStore: Promise<StubRouting> | null = null;
+  private eventsStore: Promise<StubEvents> | null = null;
   /** Deleted boards and their last version: a link to one is unlinked `boardDeleted` (#674). */
   private readonly deletedBoards = new Map<string, number>();
 
@@ -1373,6 +1377,21 @@ export class StubApi implements Api {
   ): Promise<RoutingSimulation> {
     const r = await this.routing();
     return settle(() => r.simulate(req), signal);
+  }
+
+  /** The stub's alert events; tests replace them (`reset`) and what the first page says. */
+  events(): Promise<StubEvents> {
+    this.eventsStore ??= import('./stub/events').then((m) => new m.StubEvents(this.now));
+    return this.eventsStore;
+  }
+
+  async listAlertEvents(
+    q: AlertEventQuery,
+    prior?: AlertEventPage,
+    signal?: AbortSignal,
+  ): Promise<AlertEventPage> {
+    const e = await this.events();
+    return settle(() => e.list(q, prior), signal);
   }
 
   async listContactPoints(signal?: AbortSignal): Promise<ContactPointPage> {

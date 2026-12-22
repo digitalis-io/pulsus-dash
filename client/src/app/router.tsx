@@ -232,6 +232,12 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
               path: 'alerts/rules/:uid',
               lazy: () => routeModules.alertRule().then((m) => ({ Component: m.RuleEditorPage })),
             },
+            // Alerts › History (#792): its filters are `state`, `severity`, `rule`, `label` and `q`.
+            {
+              id: 'alertHistory',
+              path: 'alerts/history',
+              lazy: () => routeModules.alertHistory().then((m) => ({ Component: m.HistoryPage })),
+            },
             // Alerts › Contact points and their editor (#763 §4.1). `new` is a create.
             {
               id: 'contactPoints',
