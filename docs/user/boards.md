@@ -30,8 +30,8 @@ and its main button is disabled while the request runs.
 
 A board opens in **View** mode. Under the page header:
 
-- on the left, the time window the panels show ("Showing …"), the same as the time range picker,
-  then the [filter bar](#the-filter-bar);
+- on the left, the time window the panels show ("Showing …") and its length in days, hours, minutes
+  and seconds ("1h 17m 35s"), the same as the time range picker, then the [filter bar](#the-filter-bar);
 - on the right, **Updated `n` s ago** (since the panels were last refreshed; after an hour, "Updated
   at `HH:mm`"), **Share** and **Edit board**.
 
@@ -52,6 +52,13 @@ save; focus moves to **Add panel** after a removal. While a save is in flight bo
 
 Charts have a keyboard crosshair: focus the chart (**Crosshair: `<panel>`**) and use the arrow keys
 to read values ([Charts](../client/charts.md#accessibility-t01-007)).
+
+**Copy the values you point at.** While a chart's tooltip shows, press **C**. A window opens with
+its values as plain text, already selected: Ctrl+C (⌘C) or **Copy** takes them. Each series has its
+value in full and as the chart shows it, and every series is there, also those the tooltip has no
+room for. **CSV** gives the same with the time in UTC. The values are those of the moment you
+pressed the key. It works on every chart with a tooltip, in Explore too, and from the keyboard
+crosshair.
 
 ### Inspect and select
 

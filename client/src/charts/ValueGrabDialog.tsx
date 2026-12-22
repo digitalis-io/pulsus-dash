@@ -1,0 +1,110 @@
+/**
+ * `C` while a chart's tooltip shows: its values in a window of their own, as plain text that is
+ * already selected, so Ctrl+C or Copy takes them (owner request 2026-12-22). They are the values at
+ * the moment of the press: the chart behind may refresh. Mounted once, by the shell.
+ */
+import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
+import { t } from '../i18n/t';
+import { Button } from '../kit/Button';
+import { cx } from '../kit/cx';
+import { ModalDialog } from '../kit/Dialog';
+import { inTextField } from '../kit/inTextField';
+import { SegmentedControl } from '../kit/SegmentedControl';
+import { currentGrab, grabText, type Grab, type GrabFormat } from './valueGrab';
+import styles from './ValueGrabDialog.module.css';
+
+export function ValueGrabDialog(): JSX.Element | null {
+  const [grab, setGrab] = useState<Grab | null>(null);
+  const [format, setFormat] = useState<GrabFormat>('text');
+  const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const area = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key.toLowerCase() !== 'c' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      // The whole path: an editor in a shadow root shows only its host as the target.
+      if (e.defaultPrevented || e.repeat || e.composedPath().some(inTextField)) return;
+      const g = currentGrab();
+      if (g === null) return;
+      e.preventDefault();
+      setStatus('idle');
+      setGrab(g);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
+
+  // The text is selected as it appears, and again when its format changes.
+  const ref = useCallback((el: HTMLTextAreaElement | null) => {
+    area.current = el;
+    el?.focus();
+    el?.select();
+  }, []);
+  if (grab === null) return null;
+  const text = grabText(grab, format);
+  const copy = (): void => {
+    Promise.resolve()
+      .then(() => navigator.clipboard.writeText(text))
+      .then(
+        () => {
+          setStatus('copied');
+        },
+        () => {
+          area.current?.focus();
+          area.current?.select();
+          setStatus('failed');
+        },
+      );
+  };
+  return (
+    <ModalDialog
+      title={t('chart.grab.title')}
+      icon="copy"
+      size="editor"
+      isOpen
+      onOpenChange={(open) => {
+        if (!open) setGrab(null);
+      }}
+    >
+      <div className={cx(styles['body'])}>
+        {grab.rows.length > 0 && (
+          <SegmentedControl
+            label={t('chart.grab.format')}
+            options={[
+              { id: 'text', label: t('chart.grab.text') },
+              { id: 'csv', label: t('chart.grab.csv') },
+            ]}
+            value={format}
+            onChange={(f) => {
+              setFormat(f);
+              setStatus('idle');
+            }}
+          />
+        )}
+        <textarea
+          key={format}
+          ref={ref}
+          className={cx(styles['text'])}
+          aria-label={t('chart.grab.values')}
+          value={text}
+          readOnly
+          spellCheck={false}
+          wrap="off"
+          data-value-grab=""
+        />
+        <div className={cx(styles['actions'])}>
+          <p role="status" className={cx(styles['status'])}>
+            {status === 'copied' && t('chart.grab.copied')}
+            {status === 'failed' && t('chart.grab.failed')}
+          </p>
+          <Button slot="close">{t('chart.grab.close')}</Button>
+          <Button variant="primary" onPress={copy}>
+            {t('chart.grab.copy')}
+          </Button>
+        </div>
+      </div>
+    </ModalDialog>
+  );
+}

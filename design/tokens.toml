@@ -99,7 +99,7 @@ tooltip = "#3F4856"
 tooltip-glass = "#3F4856E0"
 tooltip-sheen = "#E9EBEF1A"
 tooltip-text = "#E9EBEF"
-tooltip-text-muted = "#9AA1AC"
+tooltip-text-muted = "#CBD0D8"
 series-1 = "#00B0FF"
 series-2 = "#E9AB00"
 series-3 = "#35BE67"
@@ -185,6 +185,11 @@ section-hue-3 = "#A98BEB"
 section-hue-4 = "#4DB6CF"
 section-hue-5 = "#CF89C4"
 section-hue-6 = "#8DBD86"
+# The contact point kinds' own colour (#756): the kinds use series colours, but the two series left,
+# coral and olive, read as the failing and the watch states. A vivid indigo between Slack's violet and
+# email's blue, at least 0.09 from every other kind and 0.15 from every state in OKLab, and at least
+# 4.5:1 with `text-on-tint`.
+kind-indigo = "#737CFF"
 
 [color.light]
 canvas = "#F2F3F6"
@@ -340,6 +345,7 @@ section-hue-3 = "#7A55C9"
 section-hue-4 = "#1A7A90"
 section-hue-5 = "#A0478F"
 section-hue-6 = "#457A3F"
+kind-indigo = "#3D3BD8"
 
 # Spacing scale (px).
 [space]

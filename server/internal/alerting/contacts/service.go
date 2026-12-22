@@ -52,10 +52,16 @@ const (
 // errHeartbeatFallback is a body making the heartbeat point the fallback too (#645 §3.5).
 var errHeartbeatFallback = &core.FieldsError{Fields: []core.FieldIssue{{Pointer: "/isHeartbeat", Key: "contact.isHeartbeat.fallback"}}}
 
-// errHeartbeatPagerDuty refuses a heartbeat contact point with a pagerduty integration (#754): the
-// heartbeat is a firing Watchdog about once a minute under one group, so it would keep one
-// PagerDuty incident open and page, never acting as a dead-man's switch.
-var errHeartbeatPagerDuty = &core.FieldsError{Fields: []core.FieldIssue{{Pointer: "/isHeartbeat", Key: "contact.isHeartbeat.pagerduty"}}}
+// heartbeatRefused refuses a heartbeat contact point with an ordered integration (#754, #756;
+// incidentKind): the heartbeat is a firing Watchdog about once a minute under one group, so it would
+// keep one incident open and page, never acting as a dead-man's switch. nil when integs has none.
+func heartbeatRefused(integs []integ) error {
+	kind := incidentKind(integs)
+	if kind == "" {
+		return nil
+	}
+	return &core.FieldsError{Fields: []core.FieldIssue{{Pointer: "/isHeartbeat", Key: "contact.isHeartbeat." + kind}}}
+}
 
 // errUnchanged rolls back a save that changes nothing.
 var errUnchanged = errors.New("contacts: unchanged")
@@ -352,8 +358,10 @@ func (s *Service) CreateContactPoint(ctx context.Context, rc *core.RequestCtx, b
 		if fallback && heartbeat {
 			return errHeartbeatFallback
 		}
-		if heartbeat && hasPagerDuty(p.Integrations) {
-			return errHeartbeatPagerDuty
+		if heartbeat {
+			if err := heartbeatRefused(p.Integrations); err != nil {
+				return err
+			}
 		}
 		if fallback {
 			if err := fallbackFree(ctx, tx, id); err != nil {
@@ -528,8 +536,10 @@ func (s *Service) SaveContactPoint(ctx context.Context, rc *core.RequestCtx, uid
 		if fallback && heartbeat {
 			return errHeartbeatFallback
 		}
-		if heartbeat && hasPagerDuty(p.Integrations) {
-			return errHeartbeatPagerDuty
+		if heartbeat {
+			if err := heartbeatRefused(p.Integrations); err != nil {
+				return err
+			}
 		}
 		if fallback && !row.IsFallback {
 			if err := fallbackFree(ctx, tx, row.ID); err != nil {

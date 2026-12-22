@@ -14,6 +14,8 @@ import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
 import { StateEncoding } from '../theme/stateEncoding';
 import styles from './ChartFrame.module.css';
+import { CopyHint } from './CopyHint';
+import { useValueGrab } from './valueGrab';
 
 export function MarkTooltip({
   mark,
@@ -34,6 +36,25 @@ export function MarkTooltip({
   ref?: Ref<HTMLDivElement>;
 }): JSX.Element {
   const shown = mark !== null && row !== undefined;
+  useValueGrab(
+    !shown
+      ? null
+      : () => ({
+          title: '',
+          tMs: null,
+          timeZone: '',
+          rows: [
+            {
+              name: row.name,
+              value: row.value,
+              shown: Number.isFinite(row.value)
+                ? (valueText ?? formatValue(row.value, unit))
+                : t('chart.bar.noData'),
+            },
+          ],
+          lines: lines ?? [],
+        }),
+  );
   return (
     <div
       ref={ref}
@@ -71,6 +92,7 @@ export function MarkTooltip({
               {l}
             </div>
           ))}
+          <CopyHint />
         </>
       )}
     </div>

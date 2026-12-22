@@ -119,6 +119,7 @@ export function IntegrationCard(p: IntegrationCardProps): JSX.Element {
           beforeForm={p.before}
           errors={p.errors}
           readOnly={p.readOnly}
+          name={label}
           labelOf={(pointer) => {
             const def = k?.fields.find((x) => x.pointer === pointer);
             return def === undefined ? '' : tc(def.label);
@@ -131,7 +132,7 @@ export function IntegrationCard(p: IntegrationCardProps): JSX.Element {
   const filling =
     i.base === null ||
     Object.values(i.form ?? {}).some((v) => typeof v === 'object' && 'op' in v && v.op === 'set');
-  // A test opens an incident for real: said before it is sent, and by the answer after.
+  // A test is real: said before it is sent, and by the answer after.
   const warns = k?.incidents === true && !i.disabled && p.run === undefined;
   const running = p.run !== undefined && p.run.text === null;
   return (
@@ -186,7 +187,7 @@ export function IntegrationCard(p: IntegrationCardProps): JSX.Element {
       )}
       {warns && (
         <p id={`${id}-test`} className={cx(styles['hint'])}>
-          {tc('contacts.pagerduty.test')}
+          {tc('contacts.incidents.test', { name: label })}
         </p>
       )}
       <TestAnswer run={p.run} edited={p.edited} onReload={p.onReload} />
@@ -209,6 +210,9 @@ export function IntegrationCard(p: IntegrationCardProps): JSX.Element {
             </p>
           )}
           <div className={cx(styles['fields'])}>{field(false)}</div>
+          {k?.incidents === true && (
+            <p className={cx(styles['hint'])}>{tc('contacts.incidents.grouped')}</p>
+          )}
           {more.length > 0 && (
             <>
               <Button
@@ -236,7 +240,7 @@ export function IntegrationCard(p: IntegrationCardProps): JSX.Element {
           )}
           {k?.incidents === true && i.disabled && i.base !== null && !i.base.disabled && (
             <p className={cx(styles['hint'])} role="status">
-              {tc('contacts.pagerduty.left')}
+              {tc('contacts.incidents.left', { name: label })}
             </p>
           )}
         </div>

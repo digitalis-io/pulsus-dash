@@ -143,7 +143,14 @@ test.describe('e2e:a11y-rooms axe', () => {
       expect(await smallTargets(page)).toEqual([]);
       await open(page, '/t/demo/alerts/contact-points/new');
       await page.getByRole('button', { name: /^Slack/ }).click();
-      for (const kind of ['Microsoft Teams', 'PagerDuty', 'Email', 'Webhook', 'Web push']) {
+      for (const kind of [
+        'Microsoft Teams',
+        'PagerDuty',
+        'incident\\.io',
+        'Email',
+        'Webhook',
+        'Web push',
+      ]) {
         await page.getByRole('button', { name: 'Add integration' }).click();
         await page.getByRole('menuitem', { name: new RegExp(`^${kind}`) }).click();
       }

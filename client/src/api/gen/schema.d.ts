@@ -4366,6 +4366,51 @@ export interface components {
             disabled: boolean;
             settings: components["schemas"]["PagerDutySettings"];
         };
+        /** @description An incident.io integration's settings as read (#756): the HTTP alert source's URL (plain) and its token (a secret). */
+        IncidentioSettings: {
+            url: string;
+            token: components["schemas"]["SecretStatus"];
+        };
+        /** @description An incident.io integration's settings on update; an omitted token keeps the stored one while url stays the same (contact.secret.rebind_required at /token with another url: a token belongs to one source). */
+        IncidentioSettingsWrite: {
+            /** @description The URL of an incident.io HTTP alert source: https://api.incident.io/v2/alert_events/http/<source ID>, without a query (contact.url.invalid) */
+            url?: string;
+            token?: components["schemas"]["SecretInput"];
+        };
+        /** @description An incident.io integration's settings on create: the source's URL and its token (1 to 512 visible ASCII characters, without Bearer; contact.token.invalid). */
+        IncidentioSettingsCreate: {
+            url: string;
+            token: components["schemas"]["SecretInput"];
+        };
+        IncidentioIntegrationWrite: {
+            uid?: components["schemas"]["IntegrationUid"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "incidentio";
+            /** @default false */
+            disabled: boolean;
+            settings: components["schemas"]["IncidentioSettingsWrite"];
+        };
+        IncidentioIntegrationCreate: {
+            uid?: components["schemas"]["IntegrationUid"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "incidentio";
+            /** @default false */
+            disabled: boolean;
+            settings: components["schemas"]["IncidentioSettingsCreate"];
+        };
+        IncidentioIntegration: {
+            uid: components["schemas"]["IntegrationUid"];
+            /** @constant */
+            kind: "incidentio";
+            disabled: boolean;
+            settings: components["schemas"]["IncidentioSettings"];
+        };
         EmailAuth: {
             username: string;
             password?: components["schemas"]["SecretStatus"];
@@ -4474,11 +4519,11 @@ export interface components {
             unsupported: true;
         };
         /** @description One integration as written on update, by kind (#574). A stored uid keeps its kind: another kind under it is contact.integrations.kind.immutable (remove it and add one under a new uid). */
-        IntegrationWrite: components["schemas"]["WebhookIntegrationWrite"] | components["schemas"]["SlackIntegrationWrite"] | components["schemas"]["TeamsIntegrationWrite"] | components["schemas"]["EmailIntegrationWrite"] | components["schemas"]["PushIntegrationWrite"] | components["schemas"]["PagerDutyIntegrationWrite"];
+        IntegrationWrite: components["schemas"]["WebhookIntegrationWrite"] | components["schemas"]["SlackIntegrationWrite"] | components["schemas"]["TeamsIntegrationWrite"] | components["schemas"]["EmailIntegrationWrite"] | components["schemas"]["PushIntegrationWrite"] | components["schemas"]["PagerDutyIntegrationWrite"] | components["schemas"]["IncidentioIntegrationWrite"];
         /** @description One integration as created, by kind (#574), with its required secrets. */
-        IntegrationCreate: components["schemas"]["WebhookIntegrationCreate"] | components["schemas"]["SlackIntegrationCreate"] | components["schemas"]["TeamsIntegrationCreate"] | components["schemas"]["EmailIntegrationCreate"] | components["schemas"]["PushIntegrationCreate"] | components["schemas"]["PagerDutyIntegrationCreate"];
+        IntegrationCreate: components["schemas"]["WebhookIntegrationCreate"] | components["schemas"]["SlackIntegrationCreate"] | components["schemas"]["TeamsIntegrationCreate"] | components["schemas"]["EmailIntegrationCreate"] | components["schemas"]["PushIntegrationCreate"] | components["schemas"]["PagerDutyIntegrationCreate"] | components["schemas"]["IncidentioIntegrationCreate"];
         /** @description One integration as read, by kind (#574); an integration whose kind this server cannot show is UnsupportedIntegration. */
-        Integration: components["schemas"]["WebhookIntegration"] | components["schemas"]["SlackIntegration"] | components["schemas"]["TeamsIntegration"] | components["schemas"]["EmailIntegration"] | components["schemas"]["PushIntegration"] | components["schemas"]["PagerDutyIntegration"] | components["schemas"]["UnsupportedIntegration"];
+        Integration: components["schemas"]["WebhookIntegration"] | components["schemas"]["SlackIntegration"] | components["schemas"]["TeamsIntegration"] | components["schemas"]["EmailIntegration"] | components["schemas"]["PushIntegration"] | components["schemas"]["PagerDutyIntegration"] | components["schemas"]["IncidentioIntegration"] | components["schemas"]["UnsupportedIntegration"];
         /** @description A contact point's template overrides (#573, ALR-064): Go template syntax over the notification data model (T16 §4.11). An absent or null member renders the default. Checked at save: a template that does not parse, uses a forbidden function or form, or fails on the sample notification is contact.templates.<member>.invalid; one over its budget contact.templates.<member>.budget. */
         ContactPointTemplates: {
             /** @description The title template (null = the default); finished to at most 250 characters */
@@ -4672,8 +4717,8 @@ export interface components {
         };
         PreviewPayload: {
             /** @enum {string} */
-            kind: "webhook" | "slack" | "teams" | "pagerduty";
-            /** @description The exact body (pagerduty: the stored event, without its routing key) */
+            kind: "webhook" | "slack" | "teams" | "pagerduty" | "incidentio";
+            /** @description The exact body (pagerduty: the stored event, without its routing key; incidentio: the stored event, without its token, which is a header) */
             raw: string;
         } | {
             /** @enum {string} */
@@ -8113,7 +8158,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description A save's refusal of the role (contact.isHeartbeat.fallback or contact.isHeartbeat.pagerduty at /isHeartbeat) */
+            /** @description A save's refusal of the role (contact.isHeartbeat.fallback, or contact.isHeartbeat.<kind> of a pagerduty or an incidentio integration, at /isHeartbeat) */
             422: {
                 headers: {
                     [name: string]: unknown;

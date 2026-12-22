@@ -6,7 +6,7 @@
  * order, `single` only the hovered line's row (else the row nearest the pointer, `singleRow`),
  * `hidden` no card.
  */
-import type { Ref } from 'react';
+import { useId, type Ref } from 'react';
 import type {
   FieldFormats,
   HoverEvent,
@@ -32,8 +32,12 @@ import {
 import { StateLines } from './StateTooltip';
 import { StateEncoding } from '../theme/stateEncoding';
 import { swatchPaint, type ColourScale } from './colourScale';
+import { CopyHint } from './CopyHint';
+import { useValueGrab } from './valueGrab';
 
 export interface ChartTooltipProps {
+  /** The chart's title, for its values as text (`C`). */
+  readonly title?: string;
   readonly hover: HoverEvent | null;
   readonly selected: number;
   readonly plot: PlotRect | null;
@@ -72,6 +76,7 @@ export function stackedTotal(rows: readonly { readonly value: number }[]): numbe
 }
 
 export function ChartTooltip({
+  title = '',
   hover,
   selected,
   plot,
@@ -108,6 +113,47 @@ export function ChartTooltip({
       : null;
   const rows = one === null ? ordered : [one];
   const n = rows.length;
+  const id = useId();
+  useValueGrab(
+    shown === null
+      ? null
+      : () => ({
+          title,
+          tMs: shown.tMs,
+          timeZone,
+          // Every row, not only the 20 the card has room for.
+          rows: [
+            ...rows.map((r) => ({
+              name: r.name,
+              value: r.value,
+              shown: rowValueText(r.value, unit, formats?.[r.key]),
+            })),
+            ...(stacked && one === null && n > 0
+              ? [
+                  {
+                    name: t('chart.tooltip.stackedTotal'),
+                    value: stackedTotal(rows),
+                    shown: formatValue(stackedTotal(rows), unit),
+                  },
+                ]
+              : []),
+          ],
+          // A state timeline's card has lines and no rows: its text as it stands.
+          lines:
+            'item' in shown
+              ? // The time is above already, the key's hint is not a value.
+                Array.from(
+                  document
+                    .getElementById(id)
+                    ?.querySelectorAll(':scope > :not([data-time], [data-copy-hint])') ?? [],
+                  (el) =>
+                    Array.from(el.children.length === 0 ? [el] : el.children, (c) => c.textContent)
+                      .filter((x) => x !== '')
+                      .join('  '),
+                )
+              : [],
+        }),
+  );
   let start: number;
   let end: number;
   if (one !== null) [start, end] = [0, 1];
@@ -119,6 +165,7 @@ export function ChartTooltip({
   return (
     <div
       ref={ref}
+      id={id}
       className={cx(styles['tooltip'], styles['readout'])}
       data-chart-tooltip=""
       popover="manual"
@@ -243,6 +290,7 @@ export function ChartTooltip({
           )}
         </>
       )}
+      {card && <CopyHint />}
     </div>
   );
 }
