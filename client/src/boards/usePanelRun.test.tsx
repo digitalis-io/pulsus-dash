@@ -655,9 +655,10 @@ describe('ranks in the panel run (#304 Part B §4.3)', () => {
     await drain();
     const fine = m.api.calls
       .slice(n)
-      .filter((x) => x.req.stepMs === 15_000 && x.req.priority === 'high');
+      .filter((x) => x.req.stepMs === 15_000 && x.req.priority !== 'low');
     expect(fine.length).toBeGreaterThan(0);
-    for (const x of fine) x.respond({ series: ONE, scope: STUB });
+    // The others start as these are answered.
+    m.api.auto = answer(ONE);
     await waitFor(() => {
       expect(m.recs.get('p')?.run?.rank).toBe(1);
     });

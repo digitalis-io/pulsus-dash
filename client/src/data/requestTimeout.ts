@@ -8,6 +8,13 @@
  */
 import { ApiError } from '../api/types';
 
+/** The client's own limit, not the server's: the connection stalled, whatever the query costs. */
+export class StalledRequest extends ApiError {
+  constructor(ms: number) {
+    super('timeout', `the request did not settle in ${String(ms)} ms`);
+  }
+}
+
 /** Mutable for the tests. */
 export const requestTimeout = { ms: 60_000 };
 
@@ -39,7 +46,7 @@ export function withTimeout<T>(
   const timedOut = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {
       noteTimeout();
-      reject(new ApiError('timeout', `the request did not settle in ${String(ms)} ms`));
+      reject(new StalledRequest(ms));
       ctrl.abort();
     }, ms);
   });

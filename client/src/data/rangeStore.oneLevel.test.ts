@@ -443,12 +443,7 @@ describe('a request too heavy for its length (#811)', () => {
   const hourly = (o: Partial<ViewOpts> = {}) => live(H, A0, { line: false, ...o });
 
   it('falls back to a single request of the window, for a while and at short windows only', async () => {
-    for (const refusal of [
-      tooBroad(),
-      new ApiError('timeout', 'timed out at PulsusDB'),
-      // A stream that times out after its header.
-      new ApiError('unavailable', 'timed out', { detail: { hint: { action: 'narrow' } } }),
-    ]) {
+    for (const refusal of [tooBroad(), new ApiError('timeout', 'timed out at PulsusDB')]) {
       const { api, clock, store } = setup();
       const v = hourly();
       expect(v.id.stepMs).toBe(STEP);

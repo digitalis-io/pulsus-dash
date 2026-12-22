@@ -27,7 +27,7 @@ export interface Run {
 export const RUN_BUCKETS: ReadonlyMap<number, number> = new Map([
   [15e3, 4],
   [30e3, 3],
-  [60e3, 5],
+  [60e3, 4],
   [120e3, 2],
   [300e3, 1],
   [600e3, 3],
