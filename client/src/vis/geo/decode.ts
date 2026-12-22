@@ -109,8 +109,7 @@ function checkEdges(r: Int32Array, closed: boolean): void {
   }
 }
 
-function ring(j: unknown): Int32Array {
-  const r = points(j, YMAX_BASEMAP);
+function ring(r: Int32Array): Int32Array {
   if (r.length < 6) fail();
   checkEdges(r, true);
   // ≥ 3 distinct points: the first two differ (no repeat), so one point must differ from both.
@@ -206,8 +205,11 @@ function holesOk(outer: Int32Array, holes: readonly Int32Array[]): boolean {
   return true;
 }
 
-function polygon(j: unknown): readonly Int32Array[] {
-  const rings = list(j).map(ring);
+/** Reads one ring of a file version as absolute points, not yet checked. */
+type ReadRing = (j: unknown) => Int32Array;
+
+function polygon(j: unknown, read: ReadRing): readonly Int32Array[] {
+  const rings = list(j).map((r) => ring(read(r)));
   const [outer, ...holes] = rings;
   if (outer === undefined || area2(outer) <= 0) fail();
   if (holes.some((h) => area2(h) >= 0)) fail();
@@ -222,10 +224,9 @@ function polyline(j: unknown): Int32Array {
   return r;
 }
 
-function country(j: unknown): BasemapCountry {
-  const c = list(j);
+function country(c: readonly unknown[], read: ReadRing): BasemapCountry {
   if (c.length !== 4) fail();
-  const polygons = list(c[3]).map(polygon);
+  const polygons = list(c[3]).map((p) => polygon(p, read));
   if (polygons.length === 0) fail();
   return Object.freeze({
     a2: str(c[0], A2_OR_99),
@@ -233,6 +234,12 @@ function country(j: unknown): BasemapCountry {
     name: name(c[2]),
     polygons: Object.freeze(polygons),
   });
+}
+
+/** A text column (#777): one string, its values joined by `|`. */
+function column(c: unknown): readonly string[] {
+  if (typeof c !== 'string') fail();
+  return c === '' ? [] : c.split('|');
 }
 
 /**
@@ -248,14 +255,72 @@ function whole<T>(decode: () => T): T | null {
   }
 }
 
-/** `basemap.json` (T24 §5.12) → `Basemap`, or null on any T24-087 violation. */
+/**
+ * A version 2 ring (#810): the parts of `lines` it runs along, joined end to end, from its smallest
+ * (x, y). A part is a whole line `k` (`~k`: reversed) or `[k, from, to]`, two of its points.
+ */
+function join(j: unknown, lines: readonly Int32Array[]): Int32Array {
+  const out: number[] = [];
+  const parts = list(j).map((part): [Int32Array, number, number] => {
+    if (Array.isArray(part)) {
+      if (part.length !== 3) fail();
+      const [k, from, to] = (part as unknown[]).map(int) as [number, number, number];
+      const line = lines[k] ?? fail();
+      if ([from, to].some((i) => i < 0 || i >= line.length / 2)) fail();
+      return [line, from, to];
+    }
+    const k = int(part);
+    const line = lines[k < 0 ? ~k : k] ?? fail();
+    const last = line.length / 2 - 1;
+    return k < 0 ? [line, last, 0] : [line, 0, last];
+  });
+  parts.forEach(([line, from, to], i) => {
+    const [next, start] = parts[(i + 1) % parts.length] ?? fail();
+    if (X(line, 2 * to) !== X(next, 2 * start) || Y(line, 2 * to) !== Y(next, 2 * start)) fail();
+    // Each part's last point is the next one's first.
+    for (let p = from; p !== to; p += Math.sign(to - from)) {
+      out.push(X(line, 2 * p), Y(line, 2 * p));
+    }
+  });
+  let k = 0;
+  for (let i = 2; i < out.length; i += 2) {
+    const dx = (out[i] ?? 0) - (out[k] ?? 0);
+    if (dx < 0 || (dx === 0 && (out[i + 1] ?? 0) < (out[k + 1] ?? 0))) k = i;
+  }
+  return Int32Array.from([...out.slice(k), ...out.slice(0, k)]);
+}
+
+/**
+ * `basemap.json` (T24 §5.12) → `Basemap`, or null on any T24-087 violation. The bundled file is
+ * version 2, whose rings are joined from its lines; a version 1 object (the build's own rows, which
+ * the fixtures hold) spells every ring out. Both then pass the same checks.
+ */
 export function decodeBasemap(j: unknown): Basemap | null {
   return whole(() => {
-    const o = exactKeys(j, 1, ['v', 'q', 'countries', 'coast', 'border']);
+    const rows = typeof j === 'object' && j !== null && (j as { v?: unknown }).v === 1;
+    const o = rows
+      ? exactKeys(j, 1, ['v', 'q', 'countries', 'coast', 'border'])
+      : exactKeys(j, 2, ['v', 'q', 'country', 'coast', 'border', 'seam']);
+    const coast = list(o['coast']).map(polyline);
+    const border = list(o['border']).map(polyline);
+    let countries: readonly (readonly unknown[])[];
+    let read: ReadRing;
+    if (rows) {
+      countries = list(o['countries']).map(list);
+      read = (r) => points(r, YMAX_BASEMAP);
+    } else {
+      const lines = [...coast, ...border, ...list(o['seam']).map((l) => points(l, YMAX_BASEMAP))];
+      const columns = list(o['country']);
+      const shapes = list(columns[3]);
+      const texts = columns.slice(0, 3).map(column);
+      if (columns.length !== 4 || texts.some((t) => t.length !== shapes.length)) fail();
+      countries = shapes.map((s, i) => [...texts.map((t) => t[i]), s]);
+      read = (r) => join(r, lines);
+    }
     return Object.freeze({
-      countries: Object.freeze(list(o['countries']).map(country)),
-      coast: Object.freeze(list(o['coast']).map(polyline)),
-      border: Object.freeze(list(o['border']).map(polyline)),
+      countries: Object.freeze(countries.map((c) => country(c, read))),
+      coast: Object.freeze(coast),
+      border: Object.freeze(border),
     });
   });
 }
@@ -283,10 +348,7 @@ function rows<R>(j: unknown, width: number, row: (r: readonly unknown[]) => R): 
   if (columns.length !== width) fail();
   const x = numbers(columns[width - 2]);
   const y = numbers(columns[width - 1]);
-  const texts = columns.slice(0, -2).map((c) => {
-    if (typeof c !== 'string') fail();
-    return c === '' ? [] : c.split('|');
-  });
+  const texts = columns.slice(0, -2).map(column);
   if (y.length !== x.length || texts.some((t) => t.length !== x.length)) fail();
   return Object.freeze(x.map((v, i) => Object.freeze(row([...texts.map((t) => t[i]), v, y[i]]))));
 }

@@ -25,6 +25,14 @@ export const UNUSED_PACKAGE_CODE: readonly { readonly what: string; readonly re:
     what: "react-draggable's CommonJS copy",
     re: /\/node_modules\/react-draggable\/build\/cjs\/(?:cjs|Draggable)\.js$/,
   },
+  {
+    what: "react-resizable's ResizableBox or prop types",
+    re: /\/node_modules\/react-resizable\/build\/(?:ResizableBox|propTypes)\.js$/,
+  },
+  {
+    what: "commonmark's renderers",
+    re: /\/node_modules\/commonmark\/lib\/render\/(?:html|xml)\.js$/,
+  },
 ];
 
 type Graph = Readonly<Record<string, readonly string[]>>;
