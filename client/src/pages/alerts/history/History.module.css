@@ -336,22 +336,9 @@
   opacity: var(--opacity-area);
 }
 
-.row[data-gone] .running {
-  box-shadow: none;
-}
-
-.row[data-gone] .running::before {
-  background: var(--surface-2);
-  opacity: 1;
-}
-
 .running > span:first-child,
 .over > span:first-child {
   color: var(--state-text);
-}
-
-.row[data-gone] .running > span:first-child {
-  color: inherit;
 }
 
 .resolved {
@@ -385,6 +372,31 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+}
+
+.started,
+.ack,
+.labelLine {
+  position: relative;
+  z-index: 1;
+}
+
+.labelLine {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  align-self: flex-start;
+  max-width: 100%;
+}
+
+/* A 24 px target in a line of less: it reaches over the line's edges. */
+.more {
+  flex: none;
+  min-height: var(--size-target-min);
+  margin-block: calc(var(--space-1) * -1);
+  padding: 0 var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
 }
 
 .titleLine,
@@ -462,8 +474,12 @@
   color: var(--text-muted);
 }
 
-.rest {
-  flex: none;
+.labels[data-all] {
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  padding-block: var(--space-1);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* Where it lies in the range: a groove, with the part that it took. */

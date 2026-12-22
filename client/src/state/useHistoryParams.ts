@@ -13,6 +13,11 @@ export const EVENT_STATES = ['firing', 'resolved', 'interrupted', 'nodata', 'err
 export const EVENT_SEVERITIES = ['SEV1', 'SEV2', 'SEV3', 'SEV4'] as const;
 const KEYS: readonly string[] = ['label', 'q', 'rule', 'severity', 'state'];
 const MAX_LABELS = 20;
+const MAX_LABEL_BYTES = 1024;
+
+/** `name=value` or `name!=value`, as long as the server takes. */
+export const isLabelFilter = (l: string): boolean =>
+  /^[^=!][^=]*=/.test(l) && new TextEncoder().encode(l).length <= MAX_LABEL_BYTES;
 
 export interface HistoryParams {
   readonly state: 'all' | EventState;
@@ -38,9 +43,7 @@ export function readHistoryParams(rest: readonly SearchParamPair[]): HistoryPara
     severity: EVENT_SEVERITIES.find((x) => x === get('severity')) ?? 'all',
     rule: /^[a-z0-9-]{1,40}$/.test(get('rule')) ? get('rule') : '',
     labels: [
-      ...new Set(
-        rest.filter(([k, v]) => k === 'label' && /^[^=!][^=]*=/.test(v)).map(([, v]) => v),
-      ),
+      ...new Set(rest.filter(([k, v]) => k === 'label' && isLabelFilter(v)).map(([, v]) => v)),
     ].slice(0, MAX_LABELS),
     q: Array.from(get('q').trim()).slice(0, 100).join(''),
   };

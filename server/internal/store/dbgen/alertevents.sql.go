@@ -336,7 +336,8 @@ const eventRules = `-- name: EventRules :many
 
 SELECT r.id, r.uid, r.title, r.paused, r.deleted_at, r.last_eval_at, r.head_version, c.created_at,
        coalesce(v.spec->>'ownerTeam', '')::text AS owner_team, coalesce(v.spec->>'interval', '')::text AS interval,
-       coalesce(v.spec->>'severity', '')::text AS severity
+       coalesce(v.spec->>'severity', '')::text AS severity,
+       (SELECT max(s.resumed_at) FROM rule_pause_spans s WHERE s.org_id = r.org_id AND s.rule_id = r.id)::timestamptz AS resumed_at
 FROM alert_rules r
 JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 CROSS JOIN LATERAL (SELECT f.created_at FROM alert_rule_versions f
@@ -357,6 +358,7 @@ type EventRulesRow struct {
 	OwnerTeam   string
 	Interval    string
 	Severity    string
+	ResumedAt   pgtype.Timestamptz
 }
 
 // The alert events (#792 §3.2, T16-043, T11 §4.13.6): one event is one run of one instance in
@@ -367,8 +369,8 @@ type EventRulesRow struct {
 // Evaluator rows chain: from_since is the time of the instance's evaluator row before, whatever its
 // kind, so the first one after a time names the state at that time. A human row's from_since is the
 // start of the run it was written in.
-// EventRules is every rule of the organisation, deleted too, with its creation and what its head
-// says: the read check is asked about all of them before anything else is read.
+// EventRules is every rule of the organisation, deleted too, with its creation, its newest resume and
+// what its head says: the read check is asked about all of them before anything else is read.
 func (q *Queries) EventRules(ctx context.Context, orgID pgtype.UUID) ([]EventRulesRow, error) {
 	rows, err := q.db.Query(ctx, eventRules, orgID)
 	if err != nil {
@@ -390,6 +392,7 @@ func (q *Queries) EventRules(ctx context.Context, orgID pgtype.UUID) ([]EventRul
 			&i.OwnerTeam,
 			&i.Interval,
 			&i.Severity,
+			&i.ResumedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -588,13 +591,13 @@ const eventsRunningAt = `-- name: EventsRunningAt :many
 WITH c AS (
   SELECT t.rule_id, t.labels_hash, NULL::timestamptz AS since
   FROM alert_transitions t
-  WHERE t.org_id = $1 AND t.from_state IN ('firing','nodata','error') AND t.from_since <= $2::timestamptz
-    AND t.at > $2::timestamptz AND ($3::boolean OR t.rule_id = ANY($4::uuid[]))
+  WHERE t.org_id = $2 AND t.from_state IN ('firing','nodata','error') AND t.from_since <= $1::timestamptz
+    AND t.at > $1::timestamptz AND ($3::boolean OR t.rule_id = ANY($4::uuid[]))
   UNION ALL
   SELECT i.rule_id, i.labels_hash, i.state_since
   FROM alert_instances i JOIN alert_rules r ON r.org_id = i.org_id AND r.id = i.rule_id
-  WHERE i.org_id = $1 AND i.state IN ('firing','nodata','error') AND i.state_since < $2::timestamptz
-    AND (r.deleted_at IS NULL OR r.deleted_at > $2::timestamptz)
+  WHERE i.org_id = $2 AND i.state IN ('firing','nodata','error') AND i.state_since < $1::timestamptz
+    AND (r.deleted_at IS NULL OR r.deleted_at > $1::timestamptz)
     AND ($3::boolean OR i.rule_id = ANY($4::uuid[]))
 ), k AS (
   SELECT c.rule_id, c.labels_hash, max(c.since)::timestamptz AS since FROM c
@@ -604,30 +607,31 @@ SELECT k.rule_id, k.labels_hash, k.since,
        s.at AS start_at, coalesce(s.to_state, n.state, i.state, '')::text AS state,
        coalesce(s.severity, y.severity, n.severity, '')::text AS severity, s.value, s.threshold,
        coalesce(s.rule_version, y.rule_version, n.rule_version, 0)::bigint AS rule_version,
-       coalesce(s.labels, y.labels, n.labels, i.labels, '{}'::jsonb)::text AS labels
+       coalesce(s.labels, y.labels, n.labels, i.labels, '{}'::jsonb)::text AS labels,
+       (s.at IS NULL OR (s.to_state IN ('firing','nodata','error') AND s.at < $1::timestamptz))::boolean AS runs
 FROM k
-LEFT JOIN alert_instances i ON i.org_id = $1 AND i.rule_id = k.rule_id AND i.labels_hash = k.labels_hash AND k.since IS NOT NULL
+LEFT JOIN alert_instances i ON i.org_id = $2 AND i.rule_id = k.rule_id AND i.labels_hash = k.labels_hash AND k.since IS NOT NULL
 LEFT JOIN LATERAL (
   SELECT t.at, t.to_state, t.severity, t.value, t.threshold, t.rule_version, t.labels FROM alert_transitions t
-  WHERE t.org_id = $1 AND t.rule_id = k.rule_id AND t.labels_hash = k.labels_hash AND t.kind = 'state'
-    AND t.at <= $2::timestamptz
+  WHERE t.org_id = $2 AND t.rule_id = k.rule_id AND t.labels_hash = k.labels_hash AND t.kind = 'state'
+    AND t.at <= $1::timestamptz
   ORDER BY t.at DESC, t.id DESC LIMIT 1) s ON true
 LEFT JOIN LATERAL (
   SELECT x.severity, x.rule_version, x.labels FROM alert_transition_carries x
-  WHERE s.at IS NULL AND k.since IS NOT NULL AND x.org_id = $1 AND x.rule_id = k.rule_id AND x.labels_hash = k.labels_hash
+  WHERE s.at IS NULL AND k.since IS NOT NULL AND x.org_id = $2 AND x.rule_id = k.rule_id AND x.labels_hash = k.labels_hash
     AND x.state_since = k.since
   ORDER BY x.at DESC LIMIT 1) y ON true
 LEFT JOIN LATERAL (
   SELECT t.from_state AS state, t.severity, t.rule_version, t.labels FROM alert_transitions t
-  WHERE s.at IS NULL AND t.org_id = $1 AND t.rule_id = k.rule_id AND t.labels_hash = k.labels_hash
-    AND t.at > $2::timestamptz
+  WHERE s.at IS NULL AND t.org_id = $2 AND t.rule_id = k.rule_id AND t.labels_hash = k.labels_hash
+    AND t.at > $1::timestamptz
   ORDER BY t.at, t.id LIMIT 1) n ON true
-WHERE s.at IS NULL OR (s.to_state IN ('firing','nodata','error') AND s.at < $2::timestamptz)
+ORDER BY k.rule_id, k.labels_hash
 `
 
 type EventsRunningAtParams struct {
-	OrgID   pgtype.UUID
 	At      pgtype.Timestamptz
+	OrgID   pgtype.UUID
 	ReadAll bool
 	RuleIds []pgtype.UUID
 	Lim     int32
@@ -644,18 +648,20 @@ type EventsRunningAtRow struct {
 	Threshold   pgtype.Float8
 	RuleVersion int64
 	Labels      string
+	Runs        bool
 }
 
-// EventsRunningAt is the runs that contain the time at_, one per instance, at most lim: the instances
-// whose first evaluator row after it comes from an active state, and those whose own row is still in
-// a run that began before it (also of a rule deleted since, whose run has no row that ends it). Each
-// with the row that began it (start_*, the last state row at or before at_), or, when that is past
-// retention, with the state's true start (since, from the instance's row), and with the oldest row
-// or carry that still tells of the run (seen_*).
+// EventsRunningAt is the instances that may be in a run that contains the time at_, at most lim, in key
+// order: those whose first evaluator row after it comes from an active state, and those whose own row
+// is still in a run that began before it (also of a rule deleted since, whose run has no row that ends
+// it). Each has the row that began the run (start_at, the last state row at or before at_) and what it
+// says; when that is past retention, the state's true start (since, from the instance's row) and what
+// its newest carry, or else the first row after at_, still tells. runs is false for a candidate whose
+// run did not begin before at_ after all: it is returned, so that the caller's cap counts it.
 func (q *Queries) EventsRunningAt(ctx context.Context, arg EventsRunningAtParams) ([]EventsRunningAtRow, error) {
 	rows, err := q.db.Query(ctx, eventsRunningAt,
-		arg.OrgID,
 		arg.At,
+		arg.OrgID,
 		arg.ReadAll,
 		arg.RuleIds,
 		arg.Lim,
@@ -678,6 +684,7 @@ func (q *Queries) EventsRunningAt(ctx context.Context, arg EventsRunningAtParams
 			&i.Threshold,
 			&i.RuleVersion,
 			&i.Labels,
+			&i.Runs,
 		); err != nil {
 			return nil, err
 		}

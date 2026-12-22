@@ -11,7 +11,9 @@ import {
   useState,
   type JSX,
   type KeyboardEvent,
+  type MouseEvent,
 } from 'react';
+import type { PressEvent } from 'react-aria-components';
 import { useLocation } from 'react-router';
 import { isApiError, type AlertEventPage, type EventState } from '../../../api/types';
 import { keyOf, type EventList, type Row } from '../../../alerts/history/eventList';
@@ -42,6 +44,7 @@ import styles from './History.module.css';
 
 /** What is open over the page: new events wait while it is. */
 const OPEN = '[role="dialog"], [role="listbox"], [role="menu"]';
+const DAY_MS = 24 * 3_600_000;
 /** Nearer to the top than this, the list is at its top. */
 const TOP_PX = 8;
 
@@ -143,16 +146,36 @@ function List(p: {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     const rows = rowsIn(grid.current);
     const at = rows.findIndex((r) => r === document.activeElement);
-    if (at < 0) return;
-    if (e.key === 'Enter') {
+    // The list itself has the focus after a button in or beside it went.
+    if (at < 0 && document.activeElement !== grid.current) return;
+    if (at >= 0 && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
-      rows[at]?.querySelector('a')?.click();
+      rows[at]?.querySelector<HTMLElement>(e.key === 'Enter' ? 'a' : '[data-more]')?.click();
       return;
     }
     const next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: rows.length - 1 }[e.key];
     if (next === undefined) return;
     e.preventDefault();
     rows[Math.min(Math.max(next, 0), rows.length - 1)]?.focus();
+  };
+
+  // The cells whose hover text must show lie above the link that covers their row: a click on them
+  // is the link's.
+  const onClick = (e: MouseEvent<HTMLDivElement>): void => {
+    const at = e.target as Element;
+    if (at.closest('a, button') !== null) return;
+    const { ctrlKey, metaKey, shiftKey } = e;
+    at.closest('[data-event]')
+      ?.querySelector('a')
+      ?.dispatchEvent(
+        new window.MouseEvent('click', {
+          bubbles: true,
+          cancelable: true,
+          ctrlKey,
+          metaKey,
+          shiftKey,
+        }),
+      );
   };
 
   return (
@@ -163,6 +186,7 @@ function List(p: {
       aria-label={th('history.list')}
       aria-busy={p.busy}
       className={cx(styles['list'])}
+      onClick={onClick}
       onKeyDown={onKeyDown}
     >
       <div role="row" className={cx(styles['head'])}>
@@ -220,6 +244,26 @@ function List(p: {
   );
 }
 
+/** The rules that should be checked and aren't; nothing when that is said of all of them. */
+function overdue(l: EventList): string | null {
+  const n = l.head?.overdue ?? 0;
+  if (n === 0 || l.head?.staleSince !== undefined) return null;
+  return n === 1 ? th('history.overdue.one') : th('history.overdue', { n });
+}
+
+/** What isn't known of the time before the rows, for the end of the list. */
+function before(l: EventList, moment: Moment): string[] {
+  const h = l.head;
+  return [
+    ...(h?.gapsKnownFrom === undefined
+      ? []
+      : [th('history.unproven.gaps', { time: moment(h.gapsKnownFrom) })]),
+    ...(h?.historyFrom === undefined
+      ? []
+      : [th('history.unproven.kept', { time: moment(h.historyFrom) })]),
+  ];
+}
+
 /** Why a list without a row doesn't prove that there was no alert; empty when it does. */
 function unknowns(l: EventList, now: number, tz: string, moment: Moment): string[] {
   const h = l.head;
@@ -228,16 +272,13 @@ function unknowns(l: EventList, now: number, tz: string, moment: Moment): string
   if (h.staleSince !== undefined) {
     out.push(th('history.unproven.stale', { time: moment(h.staleSince) }));
   }
+  const late = overdue(l);
+  if (late !== null) out.push(late);
   if (h.noRules === true) out.push(th('history.unproven.noRules'));
   for (const g of h.gaps ?? []) {
     out.push(th('history.unproven.gap', { range: rangeText(g.from, g.to, now, tz) }));
   }
-  if (h.gapsKnownFrom !== undefined) {
-    out.push(th('history.unproven.gaps', { time: moment(h.gapsKnownFrom) }));
-  }
-  if (h.historyFrom !== undefined) {
-    out.push(th('history.unproven.kept', { time: moment(h.historyFrom) }));
-  }
+  out.push(...before(l, moment));
   if (l.beforeCapped) out.push(th('history.capped'));
   return out;
 }
@@ -247,7 +288,7 @@ const tooLong = (e: unknown): boolean =>
 
 export function HistoryPage(): JSX.Element {
   usePageTitle(th('history.title'));
-  const { search, timeZone, manualEpoch } = useTimeContext();
+  const { search, timeZone, manualEpoch, dispatch } = useTimeContext();
   const { params, set } = useHistoryParams();
   const location = useLocation();
   const page = useRef<HTMLDivElement>(null);
@@ -291,14 +332,47 @@ export function HistoryPage(): JSX.Element {
   const { list } = view;
   const now = view.at ?? 0;
   const moment = useCallback<Moment>((ms) => formatMoment(ms, now, timeZone), [now, timeZone]);
-  const to = view.asked.to ?? now;
+  // The end of today, picked in the calendar, is still to come.
+  const to = Math.min(view.asked.to ?? now, now);
   const head = list.head;
   /** When the state of the alerts was last known, if that isn't now. */
   const checked = head?.staleSince ?? (view.failed === null ? null : view.at);
   const firing = head?.firingNow ?? 0;
   const anyFilter = Object.keys(filter).length > 0;
 
-  const onShow = (): void => {
+  // The focus stays where the user is: when a pressed button goes, the one in its place gets it, or
+  // the list; after Show, the first row. A row that a pointer didn't pick would count as in use.
+  const pressed = useRef<Element | null>(null);
+  const shown = useRef<'row' | 'list' | null>(null);
+  useLayoutEffect(() => {
+    const to = page.current;
+    if (to === null) return;
+    if (shown.current !== null) {
+      const row = rowsIn(to)[0];
+      if (row === undefined) return;
+      (shown.current === 'row' ? row : grid())?.focus({ preventScroll: true });
+      shown.current = null;
+      return;
+    }
+    const lost = document.activeElement === null || document.activeElement === document.body;
+    if (!lost || pressed.current === null || pressed.current.isConnected) return;
+    const next =
+      to.querySelector<HTMLElement>('[data-search] button') ??
+      grid() ??
+      to.querySelector<HTMLElement>('button');
+    next?.focus({ preventScroll: true });
+    pressed.current = next;
+  });
+  const onSearch = (e: PressEvent): void => {
+    pressed.current = e.target;
+    s.search();
+  };
+  const onStop = (e: PressEvent): void => {
+    pressed.current = e.target;
+    s.stop();
+  };
+  const onShow = (e: PressEvent): void => {
+    shown.current = e.pointerType === 'keyboard' || e.pointerType === 'virtual' ? 'row' : 'list';
     s.show();
     window.scrollTo(0, 0);
   };
@@ -314,6 +388,10 @@ export function HistoryPage(): JSX.Element {
 
   const searched = list.searchedTo === undefined ? null : moment(list.searchedTo);
   const reasons = unknowns(list, now, timeZone, moment);
+  const missing =
+    head?.noRules === true ? th('history.unproven.noRules') : head === null ? null : overdue(list);
+  // An empty list gives its reasons itself.
+  const saidBelow = view.at === null || (list.rows.length === 0 && list.cursor === undefined);
   let body: JSX.Element;
   if (view.at === null && view.failed !== null) {
     body = (
@@ -348,12 +426,12 @@ export function HistoryPage(): JSX.Element {
     body = view.searching ? (
       <></>
     ) : (
-      <div className={cx(styles['empty'])}>
+      <div className={cx(styles['empty'])} data-search="">
         <p className={cx(styles['emptyTitle'])}>
           {th('history.noMatch', { time: searched ?? moment(view.asked.from) })}
         </p>
         <p className={cx(styles['hint'])}>{th('history.noMatch.hint')}</p>
-        <Button onPress={s.search}>{th('history.keep')}</Button>
+        <Button onPress={onSearch}>{th('history.keep')}</Button>
       </div>
     );
   } else {
@@ -372,6 +450,15 @@ export function HistoryPage(): JSX.Element {
             ))}
           </ul>
         )}
+        {to - view.asked.from < DAY_MS && (
+          <Button
+            onPress={() => {
+              dispatch({ type: 'setRange', from: 'now-24h', to: 'now' });
+            }}
+          >
+            {th('history.lastDay')}
+          </Button>
+        )}
       </div>
     );
   }
@@ -386,6 +473,15 @@ export function HistoryPage(): JSX.Element {
         >
           <span aria-hidden="true">⊘</span>
           {th('history.stale', { time: moment(head.staleSince) })}
+        </p>
+      )}
+      {!saidBelow && missing !== null && (
+        <p
+          role="status"
+          className={cx(styles['notice'], styles['stale'], StateEncoding.unknown.className)}
+        >
+          <span aria-hidden="true">⊘</span>
+          {missing}
         </p>
       )}
       {view.at !== null && view.failed !== null && (
@@ -441,25 +537,27 @@ export function HistoryPage(): JSX.Element {
       )}
       <div className={cx(waiting && s.before !== null && styles['waiting'])}>{body}</div>
       {view.at !== null && (
-        <div className={cx(styles['foot'])} aria-live="polite">
+        <div className={cx(styles['foot'])} aria-live="polite" data-search="">
           {view.searching ? (
             <>
               <span>{th('history.searching', { time: searched ?? moment(to) })}</span>
-              <Button onPress={s.stop}>{th('history.stop')}</Button>
+              <Button onPress={onStop}>{th('history.stop')}</Button>
             </>
           ) : view.searchFailed !== null ? (
             <>
               <span>{th('history.failed')}</span>
-              <Button onPress={s.search}>{th('history.retry')}</Button>
+              <Button onPress={onSearch}>{th('history.retry')}</Button>
             </>
           ) : (
             list.rows.length > 0 && (
               <>
                 {list.cursor !== undefined && (
-                  <Button onPress={s.search}>{th('history.more')}</Button>
+                  <Button onPress={onSearch}>{th('history.more')}</Button>
                 )}
                 {searched !== null && <span>{th('history.searched', { time: searched })}</span>}
                 {list.beforeCapped && <span>{th('history.capped')}</span>}
+                {list.cursor === undefined &&
+                  before(list, moment).map((text) => <span key={text}>{text}</span>)}
               </>
             )
           )}

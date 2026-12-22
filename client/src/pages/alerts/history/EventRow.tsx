@@ -3,7 +3,7 @@
  * lasted, its rule and labels, where it lies in the range, and its ack. Only an alert that ended by
  * itself says Resolved. Its title leads to its rule at its time, until events have a page of their own.
  */
-import { useLayoutEffect, useRef, type JSX } from 'react';
+import { useLayoutEffect, useRef, useState, type JSX } from 'react';
 import { Link } from 'react-router';
 import type { AlertEvent } from '../../../api/types';
 import { eventWindow, ruleOf } from '../../../alerts/history/address';
@@ -12,6 +12,7 @@ import { th } from '../../../alerts/history/t';
 import { severityHealth, STATE_GLYPH } from '../../../alerts/stateMarks';
 import { preloadRoute } from '../../../app/routeModules';
 import { formatDate, formatMoment, formatTime } from '../../../i18n/format';
+import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { contextSearchString, type ContextSearch } from '../../../state/contextSearch';
 import { StateEncoding, type State } from '../../../theme/stateEncoding';
@@ -37,13 +38,23 @@ const healthOf = (e: AlertEvent): State =>
 
 function StateCell({
   e,
+  gone,
   moment,
 }: {
   readonly e: AlertEvent;
+  /** It ran when it was last told, and isn't known to run now. */
+  readonly gone: boolean;
   readonly moment: (ms: number) => string;
 }): JSX.Element {
   const glyph = STATE_GLYPH[e.state];
   const name = th(`history.state.${e.state}`);
+  if (e.end === undefined && gone) {
+    return (
+      <span className={cx(styles['state'], styles['ended'])} data-state="was">
+        {th(`history.was.${e.state}`)}
+      </span>
+    );
+  }
   if (e.end === undefined) {
     return (
       <span className={cx(styles['state'], styles['running'])} data-state={e.state}>
@@ -142,6 +153,8 @@ export function EventRow(p: EventRowProps): JSX.Element {
   const names = p.names.filter((n) => Object.hasOwn(e.labels, n));
   const text = (n: string): string => `${n}=${e.labels[n] ?? ''}`;
   const running = e.end === undefined;
+  const [all, setAll] = useState(false);
+  const rest = names.length - LABELS;
   return (
     <div
       role="row"
@@ -161,7 +174,7 @@ export function EventRow(p: EventRowProps): JSX.Element {
           : moment(e.start)}
       </div>
       <div role="gridcell" className={cx(styles['stateCell'])}>
-        <StateCell e={e} moment={moment} />
+        <StateCell e={e} gone={gone} moment={moment} />
         {gone && <span className={cx(styles['note'])}>{th('history.gone')}</span>}
       </div>
       <div role="gridcell" className={cx(styles['lasted'])}>
@@ -193,18 +206,41 @@ export function EventRow(p: EventRowProps): JSX.Element {
           {e.rule.deleted && <span className={cx(styles['chip'])}>{th('history.deleted')}</span>}
           {e.silenced && <span className={cx(styles['chip'])}>{th('history.silenced')}</span>}
         </span>
-        <span className={cx(styles['labels'])} title={names.map(text).join('\n')} data-labels="">
-          {e.isPlaceholder && <span>{th('history.wholeRule')}</span>}
-          {names.slice(0, LABELS).map((n) => (
-            <span key={n} className={cx(styles['label'])}>
-              <span className={cx(styles['labelName'])}>{n}=</span>
-              {e.labels[n]}
-            </span>
-          ))}
-          {names.length > LABELS && (
-            <span className={cx(styles['rest'])}>
-              {th('history.more.labels', { n: names.length - LABELS })}
-            </span>
+        <span className={cx(styles['labelLine'])}>
+          <span
+            className={cx(styles['labels'])}
+            title={names.map(text).join('\n')}
+            data-labels=""
+            data-all={all ? '' : undefined}
+          >
+            {e.isPlaceholder && <span>{th('history.wholeRule')}</span>}
+            {(all ? names : names.slice(0, LABELS)).map((n) => (
+              <span key={n} className={cx(styles['label'])}>
+                <span className={cx(styles['labelName'])}>{n}=</span>
+                {e.labels[n]}
+              </span>
+            ))}
+          </span>
+          {rest > 0 && (
+            <>
+              {!all && (
+                <span className={cx(styles['srOnly'])}>
+                  {names.slice(LABELS).map(text).join(', ')}
+                </span>
+              )}
+              <Button
+                variant="ghost"
+                excludeFromTabOrder
+                className={cx(styles['more'])}
+                aria-label={all ? th('history.more.hide') : th('history.more.show', { n: rest })}
+                data-more=""
+                onPress={() => {
+                  setAll(!all);
+                }}
+              >
+                {all ? th('history.more.fewer') : th('history.more.labels', { n: rest })}
+              </Button>
+            </>
           )}
         </span>
       </div>

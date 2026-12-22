@@ -13,6 +13,7 @@ import { useApi } from '../../app/providers';
 import { useClock } from '../../state/useTimeContext';
 import {
   emptyList,
+  keyOf,
   PAGE,
   place,
   reaches,
@@ -34,12 +35,15 @@ const LARGE_PAGES = 10;
 const KEEP_MS = 30 * 60_000;
 const KEEP_ENTRIES = 20;
 
+/** The number of the last request. It never goes back, so rows kept from before are never newer. */
+let requests = 0;
+
 /** The filters and the range asked for. `from` stays as it was resolved until they change. */
 export interface Asked {
   /** What the question was made from: the same key is the same question. */
   readonly key: string;
   readonly from: number;
-  /** Absent: the range ends now. */
+  /** Absent: the range ends now; as it does until this time is past. */
   readonly to?: number;
   readonly filter: Pick<AlertEventQuery, 'state' | 'severity' | 'rule' | 'labels' | 'q'>;
 }
@@ -151,7 +155,6 @@ export function useEventList(p: {
   const { id } = view.list;
   const { asked } = view;
   const [turn, setTurn] = useState(0);
-  const seq = useRef(view.list.seq);
   const latest = useRef(view);
   useEffect(() => {
     latest.current = view;
@@ -173,17 +176,27 @@ export function useEventList(p: {
       api.listAlertEvents(
         {
           from: asked.from,
-          ...(asked.to === undefined ? {} : { to: asked.to }),
+          // The server refuses an end that is still to come. A cursor carries the end of its own.
+          ...(asked.to === undefined || asked.to >= clock.now() || more.cursor !== undefined
+            ? {}
+            : { to: asked.to }),
           ...asked.filter,
           ...more,
         },
         prior,
         signal,
       ),
-    [api, asked],
+    [api, asked, clock],
   );
 
   const searching = useRef<AbortController | null>(null);
+  /** Gives up the search: the list that it was for is not the one shown any more. */
+  const halt = useCallback((): void => {
+    if (searching.current === null) return;
+    searching.current.abort();
+    searching.current = null;
+    change((v) => ({ ...v, searching: false }));
+  }, [change]);
   const search = useCallback(
     async (from: string | undefined, pages: number): Promise<void> => {
       if (from === undefined || searching.current !== null) return;
@@ -194,7 +207,7 @@ export function useEventList(p: {
       try {
         let cursor: string | undefined = from;
         for (let i = 0; i < pages && cursor !== undefined; i += 1) {
-          const n = (seq.current += 1);
+          const n = (requests += 1);
           const at = cursor;
           const page: AlertEventPage = await read({ limit: PAGE, cursor: at }, stop.signal);
           if (stop.signal.aborted) break;
@@ -205,37 +218,37 @@ export function useEventList(p: {
       } catch (e) {
         if (!stop.signal.aborted) error = e;
       }
-      if (searching.current === stop) searching.current = null;
+      if (searching.current !== stop) return;
+      searching.current = null;
       change((v) => ({ ...v, searching: false, searchFailed: error }));
     },
     [change, id, read],
   );
 
   useEffect(() => {
-    const live = asked.to === undefined;
     let stop = new AbortController();
     let timer: number | undefined;
     let prior: AlertEventPage | undefined;
     let reads = 0;
     let over = false;
 
-    /** Reads again what still runs below the first page. */
+    /** Reads again what still runs below the first page, down to the last such row. */
     const deeper = async (first: AlertEventPage, signal: AbortSignal): Promise<void> => {
-      let to = reaches(first);
-      let cursor = first.nextCursor;
-      const lowest = Math.min(
-        ...latest.current.list.rows
-          .filter((r) => r.event.end === undefined && !r.gone)
-          .map((r) => place(r.event)),
-      );
-      for (let i = 0; i < LARGE_PAGES && cursor !== undefined && lowest <= to; i += 1) {
-        const n = (seq.current += 1);
-        const page: AlertEventPage = await read({ limit: LARGE, cursor }, signal);
+      let page = first;
+      let left = latest.current.list.rows
+        .filter((r) => r.event.end === undefined && !r.gone)
+        .map((r) => r.event);
+      for (let i = 0; i < LARGE_PAGES; i += 1) {
+        const to = reaches(page);
+        const told = new Set(page.items.map(keyOf));
+        left = left.filter((e) => place(e) <= to && !told.has(keyOf(e)));
+        const cursor = page.nextCursor;
+        if (left.length === 0 || cursor === undefined) return;
+        const n = (requests += 1);
+        page = await read({ limit: LARGE, cursor }, signal);
         if (signal.aborted) return;
-        const after = to;
-        change((v) => ({ ...v, list: takeAgain(v.list, { id, seq: n, page }, after) }));
-        to = reaches(page);
-        cursor = page.nextCursor;
+        const again = page;
+        change((v) => ({ ...v, list: takeAgain(v.list, { id, seq: n, page: again }, to) }));
       }
     };
     const poll = async (): Promise<void> => {
@@ -243,19 +256,24 @@ export function useEventList(p: {
       stop.abort();
       stop = new AbortController();
       const { signal } = stop;
-      const n = (seq.current += 1);
+      const n = (requests += 1);
+      // Once more after the end has passed: that read tells the range whole.
+      const live = asked.to === undefined || asked.to >= clock.now();
       try {
         const page = await read({ limit: PAGE }, signal, prior);
         if (signal.aborted) return;
         prior = page;
         const follow = !inUse();
-        change((v) => ({
-          ...v,
-          list: takeFirst(v.list, { id, seq: n, page }, follow),
-          at: clock.now(),
-          failed: null,
-        }));
-        if (reads === 0 && latest.current.list.seq === 0 && page.items.length === 0) {
+        const shown = latest.current.list;
+        if (shown.rows.length === 0 && (page.items.length > 0 || page.nextCursor === undefined)) {
+          halt();
+        }
+        change((v) => {
+          const list = takeFirst(v.list, { id, seq: n, page }, follow);
+          // An answer that was dropped tells nothing about the time.
+          return list === v.list ? v : { ...v, list, at: clock.now(), failed: null };
+        });
+        if (reads === 0 && shown.seq === 0 && page.items.length === 0) {
           void search(page.nextCursor, FOLLOW);
         }
         if (reads > 0 && reads % DEEP === 0) await deeper(page, signal);
@@ -281,7 +299,7 @@ export function useEventList(p: {
       searching.current?.abort();
       searching.current = null;
     };
-  }, [id, asked, turn, clock, change, read, search]);
+  }, [id, asked, turn, clock, change, halt, read, search]);
 
   // What is shown is kept for this history entry when the page, or the entry, is left: in a layout
   // effect, while the rows are still in the document.
@@ -302,14 +320,16 @@ export function useEventList(p: {
     before: view.at === null ? state.before : null,
     back: state.back,
     show: useCallback(() => {
-      // A list that starts afresh is not the one that is being searched: a page found for that one
-      // would leave a hole in this one.
-      if (latest.current.list.fresh !== null) searching.current?.abort();
+      const { fresh } = latest.current.list;
+      // A page found for the list before would leave a hole in the one that starts afresh.
+      if (fresh !== null) halt();
       change((v) => ({ ...v, list: showHeld(v.list) }));
-    }, [change]),
+      if (fresh?.page.items.length === 0) void search(fresh.page.nextCursor, FOLLOW);
+    }, [change, halt, search]),
     retry: useCallback(() => {
+      halt();
       setTurn((n) => n + 1);
-    }, []),
+    }, [halt]),
     search: () => void search(view.list.cursor, Infinity),
     stop: useCallback(() => {
       searching.current?.abort();

@@ -228,6 +228,7 @@ func (l *eventLister) head(ctx context.Context, sub store.RuleSubset, readable [
 		h.HistoryFrom = &at
 	}
 	running, overdue := 0, 0
+	asked := func(id uuid.UUID) bool { return l.sub.All || slices.Contains(l.sub.IDs, id) }
 	var newest time.Time
 	for _, id := range readable {
 		r := l.rules[id]
@@ -242,8 +243,16 @@ func (l *eventLister) head(ctx context.Context, sub store.RuleSubset, readable [
 		if last.After(newest) {
 			newest = last
 		}
-		if now.Sub(last) > max(staleAfter, 3*time.Duration(rulespec.DurationSeconds(r.Interval))*time.Second) {
+		// A resumed rule is due from its resume on.
+		since := last
+		if r.ResumedAt != nil && r.ResumedAt.After(since) {
+			since = *r.ResumedAt
+		}
+		if now.Sub(since) > max(staleAfter, 3*time.Duration(rulespec.DurationSeconds(r.Interval))*time.Second) {
 			overdue++
+			if last.Before(l.to) && asked(id) {
+				h.Overdue++
+			}
 		}
 	}
 	if running == 0 {
@@ -486,13 +495,12 @@ func (l *eventLister) liveBatches(place []byte) func(context.Context, int) ([]ev
 // before lists the runs that contain the range's start (l.from), newest start first, those whose
 // start is past retention last. The part is read whole for every page of it.
 func (l *eventLister) before(ctx context.Context, out *core.EventPage) (bool, error) {
-	rows, err := l.rd.tx.EventsRunningAt(ctx, l.sub, l.from, eventsBefore+1)
+	rows, capped, err := l.rd.tx.EventsRunningAt(ctx, l.sub, l.from, eventsBefore)
 	if err != nil {
 		return false, err
 	}
-	capped := len(rows) > eventsBefore
 	var runs []eventRun
-	for _, r := range rows[:min(len(rows), eventsBefore)] {
+	for _, r := range rows {
 		run := eventRun{EventRow: r}
 		switch {
 		case !r.At.IsZero():

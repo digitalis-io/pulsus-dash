@@ -24,6 +24,7 @@ type EventRule struct {
 	DeletedAt   *time.Time
 	LastEvalAt  *time.Time
 	CreatedAt   time.Time
+	ResumedAt   *time.Time
 	HeadVersion int64
 	Interval    string
 	Severity    string
@@ -107,7 +108,7 @@ func (t *OrgTx) EventRules(ctx context.Context) ([]EventRule, error) {
 	for i, r := range rows {
 		id := uuid.UUID(r.ID.Bytes)
 		out[i] = EventRule{ID: id, UID: r.Uid, Title: r.Title, Paused: r.Paused, DeletedAt: tsPtr(r.DeletedAt), LastEvalAt: tsPtr(r.LastEvalAt),
-			CreatedAt: r.CreatedAt.Time.UTC(), HeadVersion: r.HeadVersion, Interval: r.Interval, Severity: r.Severity,
+			CreatedAt: r.CreatedAt.Time.UTC(), ResumedAt: tsPtr(r.ResumedAt), HeadVersion: r.HeadVersion, Interval: r.Interval, Severity: r.Severity,
 			Authz: core.RuleAuthzRef{ID: id, UID: r.Uid, OwnerTeam: r.OwnerTeam, Deleted: r.DeletedAt.Valid}}
 	}
 	return out, nil
@@ -165,23 +166,27 @@ func (t *OrgTx) RuleEventStarts(ctx context.Context, rules []uuid.UUID, before [
 	return out, nil
 }
 
-// EventsRunningAt reads the runs of the rules that contain at, one per instance, at most lim, in no
-// useful order.
-func (t *OrgTx) EventsRunningAt(ctx context.Context, rules RuleSubset, at time.Time, lim int) ([]EventRow, error) {
+// EventsRunningAt reads the runs of the rules that contain at, one per instance, of at most lim
+// candidates in key order; more reports that there are further candidates.
+func (t *OrgTx) EventsRunningAt(ctx context.Context, rules RuleSubset, at time.Time, lim int) (runs []EventRow, more bool, err error) {
 	rows, err := t.q.EventsRunningAt(ctx, dbgen.EventsRunningAtParams{OrgID: pgUUID(t.org), At: stamp(at), ReadAll: rules.All, RuleIds: pgUUIDs(rules.IDs),
-		Lim: limit32(lim)})
+		Lim: limit32(lim + 1)})
 	if err != nil {
-		return nil, fmt.Errorf("store: events running at: %w", err)
+		return nil, false, fmt.Errorf("store: events running at: %w", err)
 	}
-	out := make([]EventRow, len(rows))
-	for i, r := range rows {
-		out[i] = EventRow{Key: core.InstanceKey{Rule: uuid.UUID(r.RuleID.Bytes), LabelsHash: hash8(r.LabelsHash)}, Since: tsPtr(r.Since),
+	out := make([]EventRow, 0, len(rows))
+	for _, r := range rows[:min(len(rows), lim)] {
+		if !r.Runs {
+			continue
+		}
+		run := EventRow{Key: core.InstanceKey{Rule: uuid.UUID(r.RuleID.Bytes), LabelsHash: hash8(r.LabelsHash)}, Since: tsPtr(r.Since),
 			State: r.State, Severity: r.Severity, Value: f8Ptr(r.Value), Threshold: f8Ptr(r.Threshold), RuleVersion: r.RuleVersion, Labels: []byte(r.Labels)}
 		if r.StartAt.Valid {
-			out[i].At = r.StartAt.Time.UTC()
+			run.At = r.StartAt.Time.UTC()
 		}
+		out = append(out, run)
 	}
-	return out, nil
+	return out, len(rows) > lim, nil
 }
 
 // EventEnds reads the first state row of each key after its time; a key without one is absent. The

@@ -121,6 +121,9 @@ func eventFields(p core.EventPage) []field {
 	out = append(out, field{"gaps", gaps})
 	at("gapsKnownFrom", h.GapsKnownFrom)
 	at("staleSince", h.StaleSince)
+	if h.Overdue > 0 {
+		out = append(out, field{"overdue", h.Overdue})
+	}
 	if h.NoRules {
 		out = append(out, field{"noRules", true})
 	}

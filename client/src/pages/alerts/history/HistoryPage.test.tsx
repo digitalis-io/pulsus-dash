@@ -122,7 +122,7 @@ describe('the page', () => {
     const [a, b, c] = await rows();
     expect(a?.textContent).toMatch(/12:44.*19 min.*Checkout p99 latency.*SEV1/);
     expect(a?.textContent).toContain('pod=pod-1');
-    expect(a?.textContent).toMatch(/\+2/);
+    expect(a?.textContent).toContain('2 more');
     expect(a?.textContent).toContain('12:51');
     expect(a?.textContent).toContain('Silenced');
     expect(b?.textContent).toMatch(/09:43.*2 h 5 min/);
@@ -554,7 +554,7 @@ describe('live', () => {
   it('forward to rows told by a later request still takes new answers (code review r1 finding 6)', async () => {
     const s = await open([ev(1, 5), ev(2, 6)]);
     await grid();
-    await s.user.click(screen.getByRole('radio', { name: 'Firing' }));
+    await s.router.navigate(`${HISTORY}?${RANGE}&state=firing`);
     await waitFor(() => {
       expect(s.stub.asked.at(-1)?.state).toEqual(['firing']);
     });
@@ -562,7 +562,7 @@ describe('live', () => {
       comeBack();
       await new Promise((go) => setTimeout(go, 5));
     }
-    await s.router.navigate('/t/demo/alerts/rules');
+    await s.router.navigate(`/t/demo/alerts/rules?${RANGE}`);
     await waitFor(() => {
       expect(screen.queryByRole('grid', { name: 'Alert history' })).toBeNull();
     });

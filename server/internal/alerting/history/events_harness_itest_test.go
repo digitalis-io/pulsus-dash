@@ -168,7 +168,7 @@ func (e *henv) evalHours(t *testing.T, since time.Time, gaps ...time.Time) {
 		FROM install_state`, since)
 	storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO alert_replay_hours (org_id, hour) SELECT bootstrap_org_id, h FROM install_state,
 		generate_series(date_trunc('hour', $1::timestamptz, 'UTC'), $2::timestamptz, interval '1 hour') AS h WHERE h <> ALL($3::timestamptz[])`,
-		since, e.clock.Now(), gaps)
+		since, e.clock.Now(), append([]time.Time{}, gaps...))
 	storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_rules SET last_eval_at = $1", e.clock.Now())
 }
 

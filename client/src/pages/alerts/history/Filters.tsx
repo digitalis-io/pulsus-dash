@@ -22,6 +22,7 @@ import { stillOn, useRouterInstance } from '../../../state/useLeaving';
 import {
   EVENT_SEVERITIES,
   EVENT_STATES,
+  isLabelFilter,
   NO_HISTORY_FILTER,
   type HistoryParams,
   type useHistoryParams,
@@ -64,7 +65,7 @@ function LabelForm({
   const [value, setValue] = useState('');
   const known = (xs: readonly string[]) =>
     [...new Set(xs)].sort().map((text) => ({ id: text, text }));
-  const ready = /^[^=!\s]+$/.test(name.trim());
+  const ready = /^[^=!\s]+$/.test(name.trim()) && isLabelFilter(name.trim() + op + value);
   return (
     <form
       className={cx(styles['form'])}

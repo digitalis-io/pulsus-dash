@@ -35,6 +35,8 @@ export interface EventList {
   readonly cursor?: string | undefined;
   readonly searchedTo?: number | undefined;
   readonly beforeCapped: boolean;
+  /** The place down to which the list was read; what lies below it is for Show more. */
+  readonly end: number;
 }
 
 export interface Answer {
@@ -46,7 +48,16 @@ export interface Answer {
 export const keyOf = (e: AlertEvent): string => `${e.rule.uid}/${e.instance}/${String(e.at)}`;
 
 export function emptyList(id: string): EventList {
-  return { id, seq: 0, rows: [], held: [], fresh: null, head: null, beforeCapped: false };
+  return {
+    id,
+    seq: 0,
+    rows: [],
+    held: [],
+    fresh: null,
+    head: null,
+    beforeCapped: false,
+    end: Infinity,
+  };
 }
 
 /** An event's place: its start, those whose start isn't known last. */
@@ -91,7 +102,9 @@ function told(
   const held = new Map(
     l.held.filter((e) => items.has(keyOf(e)) || !covered(e)).map((e) => [keyOf(e), e]),
   );
-  for (const [k, e] of items) if (!shown.has(k)) held.set(k, e);
+  // Below the part that was read, an event is not new: it was only never loaded.
+  const news = (e: AlertEvent): boolean => l.cursor === undefined || place(e) > l.end;
+  for (const [k, e] of items) if (!shown.has(k) && news(e)) held.set(k, e);
   return { rows, held: [...held.values()].sort((a, b) => place(b) - place(a)) };
 }
 
@@ -110,6 +123,7 @@ const tail = (p: AlertEventPage) => ({
   cursor: p.nextCursor,
   searchedTo: p.searchedTo,
   beforeCapped: p.beforeCapped === true,
+  end: reaches(p),
 });
 
 /** Takes a first page. `follow`: the list is at its top and nothing in it is in use. */
@@ -118,15 +132,18 @@ export function takeFirst(l: EventList, a: Answer, follow: boolean): EventList {
   const { page, seq } = a;
   // Nothing is shown and nothing was found further down: the answer is the list.
   if (l.seq === 0) return begin(l.id, page, seq);
-  // The same for a list that was empty to its end, when more came than the page holds.
-  const whole = l.rows.length === 0 && l.cursor === undefined && page.nextCursor !== undefined;
-  if (whole) return begin(l.id, page, seq);
+  // Nor does a list without a row have anything to keep, but how far it was searched: that stands
+  // only while this page doesn't find anything either. Kept beside what it finds, it would leave out
+  // the part between, without a word.
+  const searched =
+    page.items.length === 0 && page.nextCursor !== undefined && l.cursor !== undefined;
+  if (l.rows.length === 0 && !searched) return begin(l.id, page, seq);
   const { rows, held } = told(l, a, Infinity);
   const next = { ...l, seq, head: page, rows, held, fresh: null };
   const top = rows[0];
-  if (page.items.length > 0 && page.nextCursor !== undefined && top !== undefined) {
+  if (page.nextCursor !== undefined && top !== undefined) {
     const known = page.items.some((e) => rows.some((r) => keyOf(r.event) === keyOf(e)));
-    // More new events than a page holds: between them and the rows some are not known.
+    // The page ends above the rows, as it is full or looked at all it may: what lies between isn't known.
     if (!known && reaches(page) >= place(top.event)) {
       return { ...next, held: [], fresh: { page, seq } };
     }
@@ -134,9 +151,9 @@ export function takeFirst(l: EventList, a: Answer, follow: boolean): EventList {
   return follow ? showHeld(next) : next;
 }
 
-/** Takes the page after the last one. */
-export function takeMore(l: EventList, a: Answer, _from: string): EventList {
-  if (a.id !== l.id) return l;
+/** Takes the page that goes on at the cursor `from`; not one that goes on from somewhere else. */
+export function takeMore(l: EventList, a: Answer, from: string): EventList {
+  if (a.id !== l.id || l.cursor !== from) return l;
   const known = new Map(a.page.items.map((e) => [keyOf(e), e]));
   const rows = l.rows.map((r) => {
     const event = known.get(keyOf(r.event));
