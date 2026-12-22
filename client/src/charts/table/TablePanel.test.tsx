@@ -232,15 +232,12 @@ describe('unit:table-keys (grid)', () => {
     );
   });
 
-  it('a stretched column resizes from its width on screen, by drag and by key', async () => {
+  it('a stretched column resizes from its width on screen by a drag', async () => {
     const spy = vi.fn();
     render(<Harness {...base(model())} onStateSpy={spy} />);
     const grid = screen.getByRole('grid', { name: 'Hosts' });
     const head = within(grid).getAllByRole('columnheader')[0] as HTMLElement;
-    let onScreen = 300;
-    vi.spyOn(head, 'getBoundingClientRect').mockImplementation(
-      () => new DOMRect(0, 0, onScreen, 28),
-    );
+    vi.spyOn(head, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, 300, 28));
     const sep = screen.getByRole('separator', { name: 'Resize host' });
     sep.setPointerCapture = vi.fn();
     const width = (w: number): unknown =>
@@ -255,10 +252,28 @@ describe('unit:table-keys (grid)', () => {
     expect(grid.style.getPropertyValue('--table-template')).toMatch(/^310px minmax\(/);
     fireEvent.pointerUp(sep, { clientX: 320, pointerId: 1 });
     expect(spy).toHaveBeenLastCalledWith(width(320));
-    onScreen = 400;
-    sep.focus();
+  });
+
+  it('a focused separator says the width on screen, and its keys start from it', async () => {
+    const spy = vi.fn();
+    render(<Harness {...base(model())} onStateSpy={spy} />);
+    const grid = screen.getByRole('grid', { name: 'Hosts' });
+    const head = within(grid).getAllByRole('columnheader')[0] as HTMLElement;
+    vi.spyOn(head, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 28));
+    const sep = screen.getByRole('separator', { name: 'Resize host' });
+    act(() => {
+      sep.focus();
+    });
+    expect(sep).toHaveAttribute('aria-valuenow', '400');
     await userEvent.keyboard('{ArrowLeft}');
-    expect(spy).toHaveBeenLastCalledWith(width(392));
+    expect(spy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        columns: expect.arrayContaining([
+          expect.objectContaining({ field: 'host', width: 392 }),
+        ]) as unknown,
+      }),
+    );
+    expect(sep).toHaveAttribute('aria-valuenow', '392');
   });
 
   it('Alt+Shift+→ on a header moves its column right', async () => {

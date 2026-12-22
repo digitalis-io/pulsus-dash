@@ -16,7 +16,6 @@
  *
  * Positions and widths are set through CSSOM (no inline styles: CSP style-src, T01-010).
  */
-import { TABLE_LIMITS } from '../../boards/options';
 import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual';
 import {
   forwardRef,
@@ -34,6 +33,7 @@ import {
   type PointerEvent,
 } from 'react';
 import { MenuTrigger } from 'react-aria-components';
+import { TABLE_LIMITS } from '../../boards/options';
 import type { TimeWindow } from '../../engine/api';
 import type { Selection } from '../../inspector/types';
 import { t } from '../../i18n/t';
@@ -531,6 +531,13 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
     clickRef.current(e, at);
   }, []);
 
+  /** The column whose separator has the focus, and its width on screen: what its keys start from. */
+  const [splitter, setSplitter] = useState<{ col: number; width: number } | null>(null);
+  const widthOnScreen = (s: Shown, col: number): number => {
+    const w = headerRefs.current.get(col)?.getBoundingClientRect().width ?? 0;
+    return w > 0 ? Math.round(w) : s.width;
+  };
+
   // Resize: pointer drag on the separator writes the width through CSSOM, then commits it.
   const resizing = useRef<{ field: string; start: number; x: number; col: number } | null>(null);
   const onSepDown = (e: PointerEvent<HTMLDivElement>, s: Shown, col: number): void => {
@@ -538,10 +545,9 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     // From the width on screen: a column that had taken spare room does not jump.
-    const start = headerRefs.current.get(col)?.getBoundingClientRect().width ?? 0;
     resizing.current = {
       field: s.col.field,
-      start: start > 0 ? start : s.width,
+      start: widthOnScreen(s, col),
       x: e.clientX,
       col,
     };
@@ -800,11 +806,16 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
                   role="separator"
                   aria-orientation="vertical"
                   aria-label={t('table.resize', { header })}
-                  aria-valuenow={s.width}
+                  aria-valuenow={
+                    s.col.width === null && splitter?.col === col ? splitter.width : s.width
+                  }
                   aria-valuemin={48}
                   aria-valuemax={800}
                   tabIndex={tabbable(-1, col)}
                   className={cx(styles['separator'])}
+                  onFocus={() => {
+                    setSplitter({ col, width: widthOnScreen(s, col) });
+                  }}
                   onPointerDown={(e) => {
                     onSepDown(e, s, col);
                   }}
@@ -815,8 +826,7 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
                   }}
                   onKeyDown={(e) => {
                     // From the width on screen, as a drag.
-                    const shownW = headerRefs.current.get(col)?.getBoundingClientRect().width ?? 0;
-                    const w = separatorKey(e, shownW > 0 ? Math.round(shownW) : s.width);
+                    const w = separatorKey(e, widthOnScreen(s, col));
                     if (w === null) return;
                     e.preventDefault();
                     e.stopPropagation();
