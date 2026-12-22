@@ -401,8 +401,9 @@ They are copied in, not npm dependencies:
 1.2.1, in a Python environment of its own; neither is a dependency of the client or of its build).
 SRC_DIR holds the packages' files, whose SHA-256 the tool checks. It drops the weights below 400,
 which no style asks for, and the glyphs' names. Every glyph, character, OpenType feature and kerning
-pair stays, and the tool refuses to write a file in which any glyph's outline or advance differs from
-the package's at any weight from 400 up (in steps of 50). `--check` compares the committed files with
+pair stays, and so do the font-wide metrics, from which a browser sizes a text field without a CSS
+width. The tool refuses to write a file in which one of those metrics differs from the package's, or
+any glyph's outline or advance at any weight from 400 up (in steps of 50). `--check` compares the committed files with
 a rebuild. After a new font version, run it, update `SOURCES.md` and regenerate the engine's
 [atlases](engine-text.md#fonts-and-atlases). A style lighter than 400 needs `MIN` in the tool and the
 `font-weight` ranges in `styles/fonts.css` lowered; until then the browser draws it at 400.

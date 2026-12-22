@@ -7,7 +7,7 @@ below. They are not npm dependencies of the client: the files are committed and 
 | File | Package | Version | Licence | SHA-256 |
 |---|---|---|---|---|
 | `inter-latin-wght-normal.woff2` | `@fontsource-variable/inter` | 5.3.0 | OFL-1.1 (`OFL-Inter.txt`) | `754e711db6bf31d637d1b7bb6a35a0f598b90e5c236a843fa4d24bc4e17bff24` |
-| `jetbrains-mono-latin-wght-normal.woff2` | `@fontsource-variable/jetbrains-mono` | 5.3.0 | OFL-1.1 (`OFL-JetBrainsMono.txt`) | `79a3289fe23cf9e29b699a2f7ad1874d39dc636c99db88fd06b99fbcb59c4614` |
+| `jetbrains-mono-latin-wght-normal.woff2` | `@fontsource-variable/jetbrains-mono` | 5.3.0 | OFL-1.1 (`OFL-JetBrainsMono.txt`) | `bee4e2fc1ff8cc22d15c6093907a697b7e25f211a68fe660eb746733edfa9cc7` |
 
 Verify with `sha256sum src/assets/fonts/*.woff2`.
 

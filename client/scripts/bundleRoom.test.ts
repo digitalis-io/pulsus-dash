@@ -34,7 +34,7 @@ describe('unit:bundle-room', () => {
         f,
       ).toContain(sha);
     }
-    // 66 664 when written; the packages' files are 88 660.
+    // 66 612 when written; the packages' files are 88 660.
     expect(bytes).toBeLessThan(68_000);
   });
 

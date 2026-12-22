@@ -10,8 +10,9 @@ of the client or of its build: the result is committed.
 
 Left out: the weights below 400 (the app's lightest, `font.weight` in design/tokens.toml; the
 maximum stays, because `bolder` inside bold text asks for 900) and the glyphs' names. Every glyph
-with its number, character, OpenType feature, kerning pair and ligature stays. The outlines and
-advances of every glyph from 400 up are compared with the source's, exactly, before anything is
+with its number, character, OpenType feature, kerning pair and ligature stays, and so do the
+font-wide metrics, which size a text field that has no CSS width. The outlines and advances of every
+glyph from 400 up and those metrics are compared with the source's, exactly, before anything is
 written.
 
 Exit: 0 written or identical; 1 --check found a differing file; 2 usage or an error.
@@ -40,12 +41,27 @@ FACES = {
 }
 
 
+# Tables of font-wide metrics -> their fields that belong to the file, not the design.
+METRICS = {"head": {"checkSumAdjustment"}, "hhea": set(), "OS/2": set(), "post": {"formatType"}}
+
+
 class FontError(Exception):
     pass
 
 
 def open_font(data: bytes) -> TTFont:
-    return TTFont(io.BytesIO(data), recalcTimestamp=False)
+    # recalcBBoxes would take the font's box and widest advance from the glyphs that are left.
+    return TTFont(io.BytesIO(data), recalcBBoxes=False, recalcTimestamp=False)
+
+
+def metrics(font: TTFont) -> dict:
+    out = {}
+    for table, own in METRICS.items():
+        for field, value in vars(font[table]).items():
+            if field in own or field in ("tableTag", "extraNames", "mapping", "glyphOrder"):
+                continue
+            out[table, field] = vars(value) if hasattr(value, "__dict__") else value
+    return out
 
 
 def slim(data: bytes) -> bytes:
@@ -55,8 +71,10 @@ def slim(data: bytes) -> bytes:
         g: [v for v in vs if v.axes["wght"][1] > 0] for g, vs in font["gvar"].variations.items()
     }
     top = font["fvar"].axes[0].maxValue
+    average = font["OS/2"].xAvgCharWidth
     font = instantiateVariableFont(font, {"wght": (MIN, MIN, top)})
     font["gvar"].variations = kept
+    font["OS/2"].xAvgCharWidth = average
     font["post"].formatType = 3.0
     font.flavor = "woff2"
     out = io.BytesIO()
@@ -77,6 +95,10 @@ def drawn(font: TTFont, weight: float) -> list:
 def verify(file: str, source: bytes, result: bytes) -> None:
     a, b = open_font(source), open_font(result)
     b.setGlyphOrder(a.getGlyphOrder())  # numbers, not names: `b` has none
+    ma, mb = metrics(a), metrics(b)
+    differ = [f"{t}.{f}" for t, f in ma.keys() | mb.keys() if ma.get((t, f)) != mb.get((t, f))]
+    if differ:
+        raise FontError(f"{file}: the font-wide metrics differ: {', '.join(sorted(differ))}")
     if a.getBestCmap() != b.getBestCmap():
         raise FontError(f"{file}: the characters differ")
     for t in ("GSUB", "GPOS"):
