@@ -903,7 +903,9 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
               change((x) => ({ ...x, roles: { ...x.roles, [role]: on } }), null, `/${role}`);
             }}
           />
-          {initial?.health !== undefined && <HealthCard health={initial.health} />}
+          {initial?.health !== undefined && (
+            <HealthCard health={initial.health} integrations={initial.integrations} />
+          )}
           {base !== null && (
             <UsedByCard
               usedBy={used}

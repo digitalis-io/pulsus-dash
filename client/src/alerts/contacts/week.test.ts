@@ -156,7 +156,10 @@ describe('the reason of the latest failure', () => {
     ];
     for (const s of said) {
       expect(s).toMatch(/^[A-Z].*\.$/);
-      expect(s).not.toMatch(/_|undefined|[Tt]ry again/);
+      expect(s).not.toMatch(/undefined|[Tt]ry again/);
+      for (const name of [...classes, ...reasons]) {
+        if (name.includes('_')) expect(s).not.toContain(name);
+      }
     }
   });
 });

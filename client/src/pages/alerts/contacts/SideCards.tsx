@@ -11,10 +11,18 @@ import {
 import type { ContactError } from '../../../alerts/contacts/errors';
 import { incidentNames } from '../../../alerts/contacts/kinds';
 import { tc } from '../../../alerts/contacts/t';
+import {
+  failureText,
+  healthMark,
+  hourText,
+  markedKinds,
+  weekText,
+} from '../../../alerts/contacts/week';
 import { t } from '../../../i18n/t';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { TextField } from '../../../kit/TextField';
+import { useTimeContext } from '../../../state/useTimeContext';
 import { HealthTag } from '../shared/HealthTag';
 import { UsedByList } from '../shared/UsedByList';
 import { CheckField } from './CheckField';
@@ -190,27 +198,44 @@ export function RolesCard(p: {
   );
 }
 
-const REFUSALS = ['mode', 'scheme', 'host', 'denied_cidr', 'cluster_cidr', 'redirect'] as const;
-
 export function HealthCard({
   health,
+  integrations,
 }: {
   readonly health: NonNullable<ContactPoint['health']>;
+  readonly integrations: ContactPoint['integrations'];
 }): JSX.Element {
-  const reason = REFUSALS.find((r) => r === health.reason);
+  const { timeZone, anchorMs } = useTimeContext();
+  // Absent from a replica of an earlier release: then the last hour stands alone.
+  const week = health.week;
+  const marked = markedKinds(
+    integrations,
+    (week?.integrations ?? []).filter((i) => i.lastFailed).map((i) => i.uid),
+  );
+  const mark = healthMark(health, marked.length > 0);
   return (
     <SideCard title={tc('contacts.health.title')}>
-      <p className={cx(styles['line'])}>
-        <HealthTag health={health.state} />
-        {health.state !== 'unknown' && (
-          <span className={cx(styles['hint'])}>
-            {tc('contacts.health.counts', { ok: health.delivered, failed: health.failed })}
-          </span>
-        )}
+      <p className={cx(styles['line'])} data-line="">
+        <HealthTag mark={mark} />
       </p>
-      {reason !== undefined && (
-        <p className={cx(styles['hint'])}>
-          {tc('contacts.health.refused', { reason: tc(`contacts.refusal.${reason}`) })}
+      {mark !== 'unknown' && (
+        <p className={cx(styles['record'])} data-line="">
+          {hourText(health)}
+        </p>
+      )}
+      {week !== undefined && (
+        <p className={cx(styles['record'])} data-line="">
+          {weekText(week, anchorMs, timeZone)}
+        </p>
+      )}
+      {week?.lastFailure !== undefined && week.failed > 0 && (
+        <p className={cx(styles['hint'])} data-line="">
+          {failureText(week.lastFailure)}
+        </p>
+      )}
+      {marked.length > 0 && (
+        <p className={cx(styles['record'])} data-line="">
+          {tc('contacts.health.lastFailedKinds', { kinds: marked.join(', ') })}
         </p>
       )}
     </SideCard>

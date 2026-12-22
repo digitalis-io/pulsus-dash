@@ -62,6 +62,16 @@ export function formatTime(ms: number, tz: string): string {
   return formatter('time', tz).format(ms);
 }
 
+/** `12:41` on the day of `nowMs`, else with the day, and with the year when that is another. */
+export function formatMoment(ms: number, nowMs: number, tz: string): string {
+  const time = formatter('hourMinute', tz).format(ms);
+  const day = formatDate(ms, tz);
+  const today = formatDate(nowMs, tz);
+  if (day === today) return time;
+  const sameYear = day.slice(-4) === today.slice(-4);
+  return `${sameYear ? formatter('dayMonth', tz).format(ms) : day} ${time}`;
+}
+
 export function formatRange(fromMs: number, toMs: number, tz: string): string {
   const fromDate = formatDate(fromMs, tz);
   const toDate = formatDate(toMs, tz);

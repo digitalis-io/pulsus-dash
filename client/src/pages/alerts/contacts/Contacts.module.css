@@ -489,6 +489,13 @@
   font-size: var(--font-size-sm);
 }
 
+/* What was sent and what was not, in the text's own colour. */
+.record {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
 .hint {
   margin: 0;
   color: var(--text-muted);
