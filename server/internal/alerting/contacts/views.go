@@ -128,6 +128,9 @@ func readView(row store.ContactPointRow, statuses map[string]secrets.Status) (co
 	out := core.ContactPoint{UID: row.UID, Name: row.Name, IsDefault: row.IsDefault, IsFallback: row.IsFallback, IsHeartbeat: row.IsHeartbeat,
 		Version: row.Version, CreatedAt: row.CreatedAt.UTC(),
 		UpdatedAt: row.UpdatedAt.UTC(), Delivery: d, Templates: tpl, Integrations: make([]core.ContactPointIntegration, 0, len(view))}
+	if row.ManagedBy != nil {
+		out.ManagedBy = *row.ManagedBy
+	}
 	for _, v := range view {
 		var settings json.RawMessage
 		if !v.Unsupported {

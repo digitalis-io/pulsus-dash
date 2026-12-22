@@ -293,3 +293,37 @@ func sortedNodeIDs(c *Compiled) []string {
 	walk(c.root)
 	return out
 }
+
+// PointRef is a contact point as the list counts its routes (#763).
+type PointRef struct {
+	UID       string
+	IsDefault bool
+}
+
+// RouteCounts is len(UsedByOf(…).Routes) per point uid: the distinct routes of the versions whose
+// placement reference is the point, in one pass over the trees (#763 §3.1).
+func RouteCounts(versions []UsedVersion, points []PointRef) map[string]int {
+	routes := map[string]map[string]bool{} // by reference: the route ids that place alerts under it
+	for _, v := range versions {
+		for _, id := range v.Comp.NodeIDs() {
+			n, _ := v.Comp.Node(id)
+			if routes[n.Ref] == nil {
+				routes[n.Ref] = map[string]bool{}
+			}
+			routes[n.Ref][id] = true
+		}
+	}
+	out := make(map[string]int, len(points))
+	for _, p := range points {
+		used := len(routes[p.UID])
+		if p.IsDefault {
+			for id := range routes[DefaultRef] {
+				if !routes[p.UID][id] {
+					used++
+				}
+			}
+		}
+		out[p.UID] = used
+	}
+	return out
+}

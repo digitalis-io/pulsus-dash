@@ -878,3 +878,36 @@ export interface ExploreAlertOverlays {
   readonly rules: readonly AlertRuleOverlay[];
   readonly etag: string | null;
 }
+
+/** Contact points (#763 §3.2). `ContactPointBody` holds typed secrets: never cached or logged. */
+export type ContactPoint = S['ContactPoint'];
+export type ContactPointBody = S['ContactPointWrite'];
+export type ContactPointSaveResult = S['ContactPointSaveResult'];
+export type ContactPointUsedBy = S['ContactPointUsedBy'];
+export type ContactPointTestResult = S['ContactPointTestResult'];
+export type AlertingStatus = S['AlertingStatus'];
+export type ContactUsedByReason = S['ContactPointUsedByRefusal']['error']['code'];
+
+/** A save or delete against a stale ETag; `current` is the contact point as it is now. */
+export class ContactConflictError extends ApiError {
+  readonly current: ContactPoint;
+
+  constructor(current: ContactPoint) {
+    super('conflict', 'contact point changed since it was read');
+    this.name = 'ContactConflictError';
+    this.current = current;
+  }
+}
+
+/** A delete refused for what uses the contact point (403, 409 or 428), with the current answer. */
+export class ContactUsedByError extends ApiError {
+  readonly reason: ContactUsedByReason;
+  readonly usedBy: ContactPointUsedBy;
+
+  constructor(reason: ContactUsedByReason, usedBy: ContactPointUsedBy) {
+    super(reason === 'org_wide_required' ? 'forbidden' : 'conflict', reason);
+    this.name = 'ContactUsedByError';
+    this.reason = reason;
+    this.usedBy = usedBy;
+  }
+}

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -209,6 +210,14 @@ func migrate(ctx context.Context, cfg *pgx.ConnConfig, ownerURL string, o Migrat
 			return res, err
 		}
 		res.Seeded, res.Org = wrote, org
+	}
+	if !res.Seeded {
+		// The organisation an earlier run seeded: migrate prints its id every time (#763).
+		var id uuid.UUID
+		if err := lockConn.QueryRowContext(ctx, "SELECT bootstrap_org_id::text FROM install_state").Scan(&id); err != nil {
+			return res, fmt.Errorf("store: install state: %w", err)
+		}
+		res.Org = core.OrgID(id)
 	}
 	return res, nil
 }

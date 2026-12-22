@@ -248,7 +248,7 @@ func (q *Queries) HideAuthJobs(ctx context.Context, arg HideAuthJobsParams) (int
 
 const listContactPoints = `-- name: ListContactPoints :many
 
-SELECT c.uid, c.name, c.is_default, c.is_fallback, c.is_heartbeat, c.version, c.updated_at,
+SELECT c.uid, c.name, c.is_default, c.is_fallback, c.is_heartbeat, c.version, c.updated_at, c.managed_by,
   COALESCE((SELECT jsonb_agg(jsonb_build_object('uid', e->'uid', 'kind', e->'kind', 'disabled', e->'disabled') ORDER BY x.n)
     FROM jsonb_array_elements(c.integrations) WITH ORDINALITY AS x(e, n)), '[]'::jsonb)::text AS integrations
 FROM contact_points c WHERE c.org_id = $1 AND c.deleted_at IS NULL
@@ -263,6 +263,7 @@ type ListContactPointsRow struct {
 	IsHeartbeat  bool
 	Version      int64
 	UpdatedAt    pgtype.Timestamptz
+	ManagedBy    pgtype.Text
 	Integrations string
 }
 
@@ -288,6 +289,7 @@ func (q *Queries) ListContactPoints(ctx context.Context, orgID pgtype.UUID) ([]L
 			&i.IsHeartbeat,
 			&i.Version,
 			&i.UpdatedAt,
+			&i.ManagedBy,
 			&i.Integrations,
 		); err != nil {
 			return nil, err

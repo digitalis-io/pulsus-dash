@@ -6045,7 +6045,10 @@ type ContactPoint struct {
 
 	// LimitsState The deployment's rate-limit activation (#633): rateLimit and email digest mode are enforced only while active; pending_upgrade until every replica runs a release that obeys them
 	LimitsState *string `json:"limitsState,omitempty"`
-	Name        string  `json:"name"`
+
+	// ManagedBy What manages the contact point (#763), such as provisioning:heartbeat; absent when it is edited here
+	ManagedBy *string `json:"managedBy,omitempty"`
+	Name      string  `json:"name"`
 
 	// Templates A contact point's template overrides (#573, ALR-064): Go template syntax over the notification data model (T16 §4.11). An absent or null member renders the default. Checked at save: a template that does not parse, uses a forbidden function or form, or fails on the sample notification is contact.templates.<member>.invalid; one over its budget contact.templates.<member>.budget.
 	Templates ContactPointTemplates `json:"templates"`
@@ -6079,7 +6082,10 @@ type ContactPointCreate struct {
 
 	// LimitsState The read view's rate-limit activation (#633); ignored
 	LimitsState *string `json:"limitsState,omitempty"`
-	Name        string  `json:"name"`
+
+	// ManagedBy The read view's managedBy (#763); ignored
+	ManagedBy *string `json:"managedBy,omitempty"`
+	Name      string  `json:"name"`
 
 	// Templates The template overrides; absent, null or {} = the defaults
 	Templates *ContactPointTemplates `json:"templates,omitempty"`
@@ -6142,10 +6148,16 @@ type ContactPointSummary struct {
 	IsDefault    bool                 `json:"isDefault"`
 	IsFallback   bool                 `json:"isFallback"`
 	IsHeartbeat  bool                 `json:"isHeartbeat"`
-	Name         string               `json:"name"`
-	Uid          string               `json:"uid"`
-	UpdatedAt    time.Time            `json:"updatedAt"`
-	Version      int64                `json:"version"`
+
+	// ManagedBy What manages the contact point (#763), such as provisioning:heartbeat; absent when it is edited here
+	ManagedBy *string `json:"managedBy,omitempty"`
+	Name      string  `json:"name"`
+
+	// RouteCount The number of routes its used-by answer lists (#763, ALR-063); absent while the notification policy cannot be read
+	RouteCount *int      `json:"routeCount,omitempty"`
+	Uid        string    `json:"uid"`
+	UpdatedAt  time.Time `json:"updatedAt"`
+	Version    int64     `json:"version"`
 }
 
 // ContactPointTemplates A contact point's template overrides (#573, ALR-064): Go template syntax over the notification data model (T16 §4.11). An absent or null member renders the default. Checked at save: a template that does not parse, uses a forbidden function or form, or fails on the sample notification is contact.templates.<member>.invalid; one over its budget contact.templates.<member>.budget.
@@ -6227,7 +6239,7 @@ type ContactPointUsedByRefusal struct {
 // ContactPointUsedByRefusalErrorCode defines model for ContactPointUsedByRefusal.Error.Code.
 type ContactPointUsedByRefusalErrorCode string
 
-// ContactPointWrite A contact point as written. uid on create (absent = generated); on PUT absent or the path's. version, etag, createdAt, updatedAt and health are type-checked and ignored, so a GET body is a valid PUT body.
+// ContactPointWrite A contact point as written. uid on create (absent = generated); on PUT absent or the path's. version, etag, createdAt, updatedAt, health, limitsState and managedBy are type-checked and ignored, so a GET body is a valid PUT body.
 type ContactPointWrite struct {
 	CreatedAt *time.Time            `json:"createdAt,omitempty"`
 	Delivery  *ContactPointDelivery `json:"delivery,omitempty"`
@@ -6246,7 +6258,10 @@ type ContactPointWrite struct {
 
 	// LimitsState The read view's rate-limit activation (#633); ignored
 	LimitsState *string `json:"limitsState,omitempty"`
-	Name        string  `json:"name"`
+
+	// ManagedBy The read view's managedBy (#763); ignored
+	ManagedBy *string `json:"managedBy,omitempty"`
+	Name      string  `json:"name"`
 
 	// Templates The template overrides; absent, null or {} = the defaults
 	Templates *ContactPointTemplates `json:"templates,omitempty"`

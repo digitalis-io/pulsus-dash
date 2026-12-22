@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.11-rc · 2026-12-01 |
+| **Version** | 1.12-rc · 2026-12-22 |
 | **Requirement area** | `IA` |
 | **Source draft** | plans/02-information-architecture.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [04](04-surfaces.md), [06](06-ai-copilot.md), [07](07-alerting.md), [11](11-enterprise.md), [13](13-core-flow-storyboard.md), [15](15-estate-navigation.md), [T11](../technical/T11-postgres-schema.md) |
@@ -412,6 +412,7 @@ Every view is deep-linkable and reproducible. The URL encodes Context + scene + 
 | `/t/{tenant}/incident/{incidentId}` | The Alert Lens (RCA card) for the incident |
 | `/t/{tenant}/alerts/{view}?…` | The Alerts room, `view` = `map` \| `topology` \| `city` \| `infra` \| `segments` \| `list` \| `timeline` |
 | `/t/{tenant}/alerts/rules?link=…&board=…&q=…`, `/t/{tenant}/alerts/rules/new`, `/t/{tenant}/alerts/rules/{ruleUid}` | The rule list with its link filter, a new standalone rule, and one rule ([07](07-alerting.md) ALR-099, ALR-102) |
+| `/t/{tenant}/alerts/contact-points?q=…`, `/t/{tenant}/alerts/contact-points/new`, `/t/{tenant}/alerts/contact-points/{uid}` | The contact point list with its search, a new contact point, and one contact point ([07](07-alerting.md) ALR-060); no setting or secret is ever in the URL |
 | `/t/{tenant}/board/{boardUid}?…&alert={ruleUid}` | A board with the linked rule's editor drawer open on its panel ([07](07-alerting.md) ALR-095) |
 
 `persp` is present only when the sender pinned a Perspective ([01a](01a-audiences-and-perspectives.md)
@@ -601,3 +602,4 @@ tenant table, with the acceptance unchanged.
 | 1.9-rc | 2026-11-29 | #294: IA-020 the session time zone in the picker's dialog (browser, UTC or the board's; `tz`) and a board's saved refresh and zone, applied on open, never saved by a viewer's change |
 | 1.10-rc | 2026-11-30 | Alerts on charts and standalone rules ([07](07-alerting.md) §4): §4 adds the rule list, new-rule and rule URLs, and the board's `alert` parameter that opens a linked rule's editor drawer |
 | 1.11-rc | 2026-12-01 | Refresh churn: IA-020 note (an auto-refresh tick never cancels a panel's request in flight: that panel refreshes at the next tick; a 60 s client timeout bounds a stall; Refresh now fetches everything) |
+| 1.12-rc | 2026-12-22 | #763: §4 adds the contact point list, new-contact-point and contact point URLs |

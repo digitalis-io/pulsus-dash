@@ -1,12 +1,14 @@
 // Command pulsus-fake serves the PulsusDB transcripts of internal/pulsusfake for the dev stack
 // (plan #62 §4.7): pulsus-fake [--listen ADDR] [--transcripts DIR] [--generate=true|false]
 // [--control] [--flip-series N --flip-period P --flip-interval D] [--generate-delay D]
-// [--max-records N]. --control serves GET /__fake/requests and POST /__fake/reset for the e2e rig
-// and keeps the newest 1 000 records (plan #63 §3.6). The flip flags and the delay are
+// [--max-records N]. --control serves GET /__fake/requests, POST /__fake/reset and the receivers
+// POST /__fake/hook/{status}/{id} (#763) for the e2e rig and keeps the newest 1 000 records (plan
+// #63 §3.6). The flip flags and the delay are
 // bench:leader-capacity's workload (#591).
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +19,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -140,6 +144,7 @@ type requestSummary struct {
 	Time         string `json:"time"`
 	State        string `json:"state"` // "inflight", "completed" or "cancelled"
 	ReceivedAtMs int64  `json:"receivedAtMs"`
+	Test         bool   `json:"test,omitempty"` // a hook's body holds [TEST] (#763)
 }
 
 func summarise(r pulsusfake.Recorded) requestSummary {
@@ -156,6 +161,45 @@ func summarise(r pulsusfake.Recorded) requestSummary {
 		Step: r.Form.Get("step"), Time: r.Form.Get("time"),
 		State: state, ReceivedAtMs: r.ReceivedAt.UnixMilli(),
 	}
+}
+
+// hooks are the receivers a --control fake plays (#763 §5.3): POST /__fake/hook/{status}/{id}
+// answers that status and is listed, whether its body held [TEST] but never the body.
+type hooks struct {
+	mu   sync.Mutex
+	recs []requestSummary // the newest controlRecords
+}
+
+func (h *hooks) list() []requestSummary {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.recs)
+}
+
+func (h *hooks) reset() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.recs = nil
+}
+
+// serve answers a hook's request; false when the path or the method is not a hook's.
+func (h *hooks) serve(w http.ResponseWriter, r *http.Request) bool {
+	rest, ok := strings.CutPrefix(r.URL.Path, "/__fake/hook/")
+	code, id, _ := strings.Cut(rest, "/")
+	status, err := strconv.Atoi(code)
+	if !ok || r.Method != http.MethodPost || err != nil || status < 200 || status > 599 || id == "" {
+		return false
+	}
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	h.mu.Lock()
+	h.recs = append(h.recs, requestSummary{Method: r.Method, Path: r.URL.Path, State: "completed", ReceivedAtMs: time.Now().UnixMilli(),
+		Test: bytes.Contains(body, []byte("[TEST]"))})
+	h.recs = h.recs[max(0, len(h.recs)-controlRecords):]
+	h.mu.Unlock()
+	w.Header().Set("Content-Type", "text/plain")
+	w.WriteHeader(status)
+	_, _ = io.WriteString(w, "ok")
+	return true
 }
 
 const unknownControlRoute = `{"error":"pulsus-fake: unknown control route"}`
@@ -181,8 +225,10 @@ func newHandler(f *pulsusfake.Fake, control bool, log io.Writer) http.Handler {
 			f.Reset() // the dev fake keeps no history: memory stays bounded
 		})
 	}
+	hk := &hooks{}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case hk.serve(w, r):
 		case r.URL.Path == "/__fake/requests":
 			if r.Method != http.MethodGet {
 				w.Header().Set("Allow", http.MethodGet)
@@ -194,6 +240,7 @@ func newHandler(f *pulsusfake.Fake, control bool, log io.Writer) http.Handler {
 			for _, rec := range recs {
 				out = append(out, summarise(rec))
 			}
+			out = append(out, hk.list()...)
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(out)
 		case r.URL.Path == "/__fake/reset":
@@ -203,6 +250,7 @@ func newHandler(f *pulsusfake.Fake, control bool, log io.Writer) http.Handler {
 				return
 			}
 			f.Reset()
+			hk.reset()
 			w.WriteHeader(http.StatusNoContent)
 		case strings.HasPrefix(r.URL.Path, "/__fake/"):
 			w.Header().Set("Content-Type", "application/json")
