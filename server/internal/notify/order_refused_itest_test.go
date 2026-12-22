@@ -3,6 +3,7 @@
 package notify_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -316,10 +318,63 @@ func TestOrderRefusedCases(t *testing.T) {
 		case <-time.After(30 * time.Second):
 			t.Fatal("the message that passes was not sent")
 		}
-		m3 := l.add(t, l.msg("C"))
+		m3 := l.add(t, l.msg("-B"))
 		release()
 		waitFor(t, 30*time.Second, "the newest message", e.done(t, m3))
-		rc.wantSaid(t, "-A | B -A | -A | B | C")
+		rc.wantSaid(t, "-A | B -A | -A | B | -B")
+		// The history has them in the order they were sent, though the own part was made last.
+		if got := storetest.QueryString(t, e.tdb.SuperURL, `SELECT string_agg(l.outcome || ' ' || n.sent_as, ', ' ORDER BY n.at, n.job_id) FROM alert_notifications n
+			JOIN notification_job_log l ON l.org_id = n.org_id AND l.job_id = n.job_id WHERE n.org_id = $1 AND n.rule_id = $2`, uuid.UUID(e.org), l.rule("B")); got != "failed firing, delivered firing, delivered resolved" {
+			t.Errorf("B's history is %q, want its end last", got)
+		}
+	})
+
+	// A save of the contact point holds its row and then takes its waiting jobs, while the worker records the
+	// refusal: neither is aborted for a deadlock.
+	run("i-contact-point-save", func(t *testing.T, e *env) {
+		sending, locked := make(chan struct{}), make(chan struct{})
+		var free sync.Once
+		release := func() { free.Do(func() { close(locked) }) }
+		rc := answering(t, func(i int, says string) int {
+			if i == 1 {
+				close(sending)
+				<-locked
+			}
+			return firstBusy(i, says)
+		})
+		t.Cleanup(release)
+		l := e.laneQ(e.hookPoint(t, rc.URL), "g")
+		e.start(t, wopts{})
+		m1 := l.add(t, l.msg("-A"))
+		e.parked(t, m1)
+		l.add(t, l.msg("B"))
+		select {
+		case <-sending:
+		case <-time.After(30 * time.Second):
+			t.Fatal("the message that passes was not sent")
+		}
+		uid := storetest.QueryString(t, e.tdb.SuperURL, "SELECT uid FROM contact_points WHERE id = $1", l.cp)
+		err := e.db.Tx(itestCtx(t), e.org, func(ctx context.Context, tx *store.OrgTx) error {
+			if _, err := tx.LockContactPoint(ctx, uid); err != nil {
+				return err
+			}
+			release()
+			waitFor(t, 30*time.Second, "the worker waits for the contact point", func() bool {
+				return storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") > 0
+			})
+			// Past the worker's one deadlock check (1 s after it began to wait): the save would be the one aborted.
+			time.Sleep(1500 * time.Millisecond)
+			_, err := tx.HideAuthJobs(ctx, l.cp, []string{"hook"})
+			return err
+		})
+		if err != nil {
+			t.Errorf("the save: %v", err)
+		}
+		l.ownPart(t, 30*time.Second)
+		rc.wantSaid(t, "-A | B -A | -A | B")
+		if log := string(e.logs.Bytes()); strings.Contains(log, "alerting_delivery_finalise_failed") {
+			t.Error("the worker could not record the refusal")
+		}
 	})
 
 	// The worker dies while it records the refusal: nothing was written, so the same body is refused again, and
@@ -401,6 +456,32 @@ func TestOrderRefusedWalk(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestOrderRefusedWalkPastOwnPart (#790 code review r1 #1): the own part passes A's message, which waits again, and
+// uses up its attempts at the busy receiver. The next message reads past it and past the refused job, so it
+// tells A's end.
+func TestOrderRefusedWalkPastOwnPart(t *testing.T) {
+	orderClusters(t, func(t *testing.T, e *env) {
+		rc := answering(t, func(i int, _ string) int {
+			return []int{http.StatusServiceUnavailable, http.StatusRequestEntityTooLarge, http.StatusServiceUnavailable, http.StatusServiceUnavailable, http.StatusOK}[min(i, 4)]
+		})
+		l := e.laneQ(e.hookPoint(t, rc.URL), "g")
+		e.start(t, wopts{})
+		m1 := l.add(t, l.msg("-A"))
+		e.parked(t, m1)
+		l.add(t, l.msg("B"), func(j *notifytest.Job) { j.MaxAttempts = 1 })
+		own := l.ownPart(t, 30*time.Second)
+		e.wantStatus(t, "the own part", own, "failed")
+		e.parked(t, m1)
+		m3 := l.add(t, l.msg("C"))
+		waitFor(t, 30*time.Second, "the third message", e.done(t, m3))
+		e.wantStatus(t, "the third message", m3, "delivered")
+		e.set(t, m1, setDue)
+		waitFor(t, 30*time.Second, "A's message ends", e.done(t, m1))
+		e.wantSkipped(t, m1)
+		rc.wantSaid(t, "-A | B -A | -A | B | C -A")
+	})
 }
 
 // TestOrderRefusedNothingTaken (#790, acceptance 2): a refused message that took nothing over fails as before.
