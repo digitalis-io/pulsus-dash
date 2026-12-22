@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.174-rc · 2026-12-22 |
+| **Version** | 1.175-rc · 2026-12-22 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1896,9 +1896,9 @@ Meta-testing:
 | 1.149-rc | 2026-12-15 | #703 part 1: §7.1 adds `itest:route-owner-of-origin` (T16 §3 named it) and `itest:owner-send-gate`; `make itest-old-binary` runs `TestOwnerMixedVersion` and `TestGateHeldDigestOldResume`; `itest:routing-simulator-parity` routes the owner key |
 | 1.145-rc | 2026-12-14 | #695 part 1: §7.1 adds `itest:incident-api` and `itest:incident-feed`; `itest:incident-grouping` gains the human resolve and the reopen's ack (`TestFoldHumanResolvedNoReentry`, `TestIncidentAckClearedOnReopen`) |
 | 1.150-rc | 2026-12-15 | #721: §7.1 adds `load:rca-stage1-lag` (PRF-013, T06 §7; blocking, local): an interim workload check on the stage-1 lag corpus (12 storyboard copies, 4× compressed) with the production runner, fail-fast pacing and fold-order-independent outcome checks; T05-002 by `RCA_LAG_REGRESS=1`; it moves to the §4.5 corpus with #720. `itest:rca-stage1` gains the storyboard's lag count, the job-lag series on `serve`'s admin listener (`TestServeGroupsWithoutDelivery`) and the unit tests `TestJobLagObserved`, `TestJobLagEndTermUnobserved`, `TestJobLagShared`, `TestNewJobLag` and `TestJobLagWithin` |
+| 1.175-rc | 2026-12-22 | #811: §7.1 adds `e2e:board-one-level`; `unit:range-store` the level cases; `e2e:board-overscan` O1 and O5 for requests of one length |
 | 1.174-rc | 2026-12-22 | #810: §7.1 `unit:geo-decode` reads the basemap by line, with B1–B15 |
 | 1.173-rc | 2026-12-22 | #792 part 1: §7.1 adds `itest:alert-events`, `bench:alert-events` and `e2e:alert-history`; `e2e:a11y-rooms` and `e2e:keyboard-only-rooms` cover the History page |
-| 1.174-rc | 2026-12-22 | #811: §7.1 adds `e2e:board-one-level`; `unit:range-store` the level cases; `e2e:board-overscan` O1 and O5 for requests of one length |
 | 1.172-rc | 2026-12-22 | #756: §7.1 adds the incident.io part of `contract:endpoints-v1`, `itest:incidentio-delivery`, `itest:incidentio-lifecycle` and `itest:incidentio-contact-point` |
 | 1.171-rc | 2026-12-22 | #772: §7.1 `itest:delivery-order` covers the order of a group's messages for every kind |
 | 1.170-rc | 2026-12-22 | #795 part 1: §7.1 adds `e2e:alert-links` |
