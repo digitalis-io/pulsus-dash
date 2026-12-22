@@ -39,6 +39,7 @@ type RewrapReport struct {
 	Rewrapped             int
 	Unreadable, Remaining map[string]int
 	Damaged               []store.OrgDataKey
+	Relabelled            []MislabelledKey
 	Failed                []OrgFailure
 }
 
@@ -235,6 +236,8 @@ func Census(ctx context.Context, maint *store.Db) (map[string]int, error) {
 type RetiredReport struct {
 	First, Second, Damaged, OpenTx int
 	OldestTx                       time.Time
+	OldestRole                     string
+	Mislabelled                    int
 	// Waited is set once the grace period has passed: OpenTx before it counts the transactions older
 	// than the grace period, after it those that began before the first count.
 	Waited bool

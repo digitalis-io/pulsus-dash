@@ -50,6 +50,10 @@ var ErrNotMaint = errors.New("store: the role may not enumerate data keys")
 var (
 	ErrInRecovery    = errors.New("store: the connection reaches a standby")
 	ErrOtherDatabase = errors.New("store: the connections reach different databases")
+	// ErrHiddenTransactions: the role may not see the other roles' transactions.
+	ErrHiddenTransactions = errors.New("store: the role cannot see other roles' transactions")
+	// ErrUntrackedSessions: track_activities is off, so open transactions cannot be seen.
+	ErrUntrackedSessions = errors.New("store: track_activities is off")
 )
 
 const sqlstateInsufficientPrivilege = "42501"

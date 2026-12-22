@@ -121,3 +121,6 @@ const StateAtWindowSQL = stateAtWindowSQL
 
 // SetInRecoveryForTest makes the pool look connected to a standby (itests only, #603).
 func (d *Db) SetInRecoveryForTest(v bool) { d.recovery = func() bool { return v } }
+
+// SetInRecoveryFuncForTest is SetInRecoveryForTest with an answer per question.
+func (d *Db) SetInRecoveryFuncForTest(f func() bool) { d.recovery = f }

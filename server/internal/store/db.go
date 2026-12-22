@@ -617,3 +617,17 @@ func (d *Db) OpenTransactions(ctx context.Context, until time.Time) (int, time.T
 	}
 	return int(r.N), pgTime(r.Oldest), nil
 }
+
+// LiveTx is a stub.
+type LiveTx struct{ d *Db }
+
+// LiveTx is a stub.
+func (d *Db) LiveTx(ctx context.Context, fn func(context.Context, *LiveTx) error) error {
+	return fn(ctx, &LiveTx{d})
+}
+
+// OpenTransactions is a stub.
+func (l *LiveTx) OpenTransactions(ctx context.Context, until time.Time) (int, error) {
+	n, _, err := l.d.OpenTransactions(ctx, until)
+	return n, err
+}

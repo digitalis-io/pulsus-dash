@@ -16,7 +16,7 @@ import (
 )
 
 // TestPushVapidKeyRoute (#662 §3.6): the organisation's 65-byte key as 87 base64url characters,
-// privately cacheable for an hour; a disabled secret store is 503 secret_store_unconfigured; any
+// revalidated by the browser on every use (#603); a disabled secret store is 503 secret_store_unconfigured; any
 // other error, no dependency and no organisation are 503.
 func TestPushVapidKeyRoute(t *testing.T) {
 	org := core.OrgID{1}
@@ -36,7 +36,7 @@ func TestPushVapidKeyRoute(t *testing.T) {
 	if w.Code != http.StatusOK || pk != base64.RawURLEncoding.EncodeToString(key) || len(pk) != 87 || asked != org || len(body) != 1 {
 		t.Errorf("200: %d %v (org %v)", w.Code, body, asked)
 	}
-	if cc := w.Header().Get("Cache-Control"); cc != "private, max-age=3600" {
+	if cc := w.Header().Get("Cache-Control"); cc != "private, no-cache" {
 		t.Errorf("Cache-Control %q", cc)
 	}
 	reason := func(body map[string]any) string {

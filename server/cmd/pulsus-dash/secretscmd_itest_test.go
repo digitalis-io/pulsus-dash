@@ -193,15 +193,14 @@ func TestSecretsCheckCmd(t *testing.T) {
 			}
 			res := r.secrets(t, "check", cfg, "--retired-kek", a.id, "--grace", "1s")
 			wantResult(t, "after the rewrap", res, 0, a.id+" may be removed from kek.extra_key_refs\n", "")
-			for _, cc := range []string{cfg, r.config(t, testKEK{})} {
-				wantResult(t, "an unknown id", r.secrets(t, "check", cc, "--retired-kek", "file#0123456789abcdef", "--grace", "1s"), 2, "",
-					"no data key is wrapped by file#0123456789abcdef and it is not in kek.extra_key_refs")
-			}
+			wantResult(t, "an unknown id", r.secrets(t, "check", cfg, "--retired-kek", "file#0123456789abcdef", "--grace", "1s"), 2, "",
+				"file#0123456789abcdef is not in kek.extra_key_refs")
+			wantResult(t, "no KEK", r.secrets(t, "check", r.config(t, testKEK{}), "--retired-kek", a.id), 2, "", "config: kek.key_ref: is required for secrets check --retired-kek")
 			end := storetest.InTx(t, r.db.AppURL, "SELECT 1")
 			wantResult(t, "an open transaction", r.secrets(t, "check", cfg, "--retired-kek", a.id, "--grace", "3s"), 1, "",
-				"1 application transactions opened before the first count are still open")
+				"1 open transactions began before the first count, the oldest (pulsus_app)")
 			wantResult(t, "one older than the grace period", r.secrets(t, "check", cfg, "--retired-kek", a.id, "--grace", "1s"), 1, "",
-				"1 application transactions are older than the grace period")
+				"1 open transactions are older than the grace period, the oldest (pulsus_app)")
 			end()
 			// The live database has a key under A again; the counts of any other one say nothing.
 			r.write(t, ra)
@@ -286,6 +285,43 @@ func TestSecretsRefuseStandby(t *testing.T) {
 			if n := storetest.QueryInt(t, r.db.SuperURL, "SELECT count(*) FROM data_keys WHERE kek_ref = $1 AND retired_at IS NULL", a.id); n != 1 {
 				t.Errorf("%d untouched keys, want 1", n)
 			}
+		})
+	}
+}
+
+// TestSecretsWrongLabelCmd (#603): a data key whose kek_ref names the wrong KEK.
+func TestSecretsWrongLabelCmd(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			r := newKEKRig(t, c)
+			a, _ := r.kek(t, "a")
+			b, rb := r.kek(t, "b")
+			lost, _ := r.kek(t, "lost")
+			r.write(t, rb)
+			id := storetest.QueryString(t, r.db.SuperURL, "UPDATE data_keys SET kek_ref = $1 RETURNING id::text", lost.id)
+			cfg := r.config(t, b, a)
+			wantResult(t, "recover --lost-kek", r.secrets(t, "recover", cfg, "--lost-kek", lost.id, "--replace-server-keys"), 1, "retired 0 data keys\n",
+				"data key "+id+" of organisation ")
+			wantResult(t, "recover --lost-kek", r.secrets(t, "recover", cfg, "--lost-kek", lost.id), 1, "", "is labelled "+lost.id+" but "+b.id+" opens it")
+			wantResult(t, "recover --data-key", r.secrets(t, "recover", cfg, "--data-key", id), 2, "", "data key "+id+" opens with "+b.id)
+			wantResult(t, "rewrap", r.secrets(t, "rewrap", cfg), 0, "was labelled "+lost.id+" but "+b.id+" opens it; the label is corrected\n", "")
+			wantResult(t, "rerun", r.secrets(t, "rewrap", cfg), 0, "rewrapped 0 data keys; 0 remain\n", "")
+			storetest.Exec(t, r.db.SuperURL, "UPDATE data_keys SET wrapped_dek = decode(repeat('11', 60), 'hex')")
+			wantResult(t, "damaged under the primary's label", r.secrets(t, "rewrap", cfg), 1, "", "data key "+id+" of organisation ")
+		})
+	}
+}
+
+// TestSecretsCheckBlindCmd (#603): the check says what to do when it cannot see the transactions.
+func TestSecretsCheckBlindCmd(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			r := newKEKRig(t, c)
+			a, _ := r.kek(t, "a")
+			b, _ := r.kek(t, "b")
+			storetest.Exec(t, r.db.SuperURL, "ALTER DATABASE "+r.db.Name+" SET track_activities = off")
+			res := r.secrets(t, "check", r.config(t, b, a), "--retired-kek", a.id, "--grace", "1s")
+			wantResult(t, "track_activities off", res, 2, "", "track_activities is off")
 		})
 	}
 }

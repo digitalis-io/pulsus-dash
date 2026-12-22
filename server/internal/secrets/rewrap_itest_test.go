@@ -377,8 +377,8 @@ func TestRewrapDamagedKey(t *testing.T) {
 			if err != nil || !cr.Safe() || cr.Damaged != 1 {
 				t.Errorf("CheckRetired = %+v, %v, want safe with 1 damaged", cr, err)
 			}
-			if cr, err = CheckRetired(ictx(t), h.pool, m, ringOf(t, b), ra.CurrentID(), time.Second); err != nil || cr.Safe() || cr.First != 1 {
-				t.Errorf("CheckRetired without A = %+v, %v: it cannot prove the damage, want 1 counted", cr, err)
+			if cr, err = CheckRetired(ictx(t), h.pool, m, ringOf(t, b), ra.CurrentID(), time.Second); !errors.Is(err, ErrKEKUnavailable) || cr.Safe() {
+				t.Errorf("CheckRetired without A = %+v, %v: only A tells which keys need it, want ErrKEKUnavailable", cr, err)
 			}
 			sb := New(h.pool, rBA, nil)
 			if _, err := h.tryWrite(t, sb, all[1].org, "hook.url", "before-the-recovery-1"); !errors.Is(err, ErrBinding) {
@@ -655,6 +655,177 @@ func TestCheckRetiredDatabase(t *testing.T) {
 			}
 			if _, err := CheckRetired(ictx(t), h.pool, m, ring, id, time.Second); !errors.Is(err, store.ErrInRecovery) {
 				t.Errorf("a standby at the first count: %v, want ErrInRecovery", err)
+			}
+		})
+	}
+}
+
+// relabel gives the data keys of org the label kekRef, leaving the wrapping as it is, as a partial
+// restore of the row would.
+func (h *harness) relabel(t *testing.T, org core.OrgID, kekRef string) uuid.UUID {
+	t.Helper()
+	return uuid.MustParse(storetest.QueryString(t, h.db.SuperURL, "UPDATE data_keys SET kek_ref = $2 WHERE org_id = $1 RETURNING id::text", uuid.UUID(org), kekRef))
+}
+
+// TestWrongLabel: what opens a data key decides, never its kek_ref. recover refuses a key that a
+// configured KEK opens and names that KEK, check counts what A opens, and rewrap repairs the label.
+func TestWrongLabel(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			h := newHarness(t, c)
+			m := h.maint(t)
+			a, b, x := testKey(t), testKey(t), testKey(t)
+			ra, rb, rBA := ringOf(t, a), ringOf(t, b), ringOf(t, b, a)
+			idA, idB, idX := ra.CurrentID(), rb.CurrentID(), ringOf(t, x).CurrentID()
+			sa, sb := New(h.pool, ra, nil), New(h.pool, rb, nil)
+			orgA, orgB, orgC, orgD := h.newOrg(t), h.newOrg(t), h.newOrg(t), h.newOrg(t)
+			all := []stored{
+				h.systemKey(t, sb, orgA, GroupKeyField, "group-key-wrapped-by-b"),
+				h.systemKey(t, sb, orgB, GroupKeyField, "group-key-wrapped-by-b"),
+				h.systemKey(t, sa, orgC, GroupKeyField, "group-key-wrapped-by-a"),
+				h.systemKey(t, sa, orgD, GroupKeyField, "group-key-wrapped-by-a"),
+			}
+			keyA := h.relabel(t, orgA, idA) // (a) B opens it, labelled A
+			keyB := h.relabel(t, orgB, idX) // (b) B opens it, labelled with a KEK that is not configured
+			keyC := h.relabel(t, orgC, idB) // (c) A opens it, labelled B
+			keyD := h.relabel(t, orgD, idX) // A opens it, labelled with a KEK that is not configured
+			before := h.dump(t, "data_keys") + h.dump(t, "secrets")
+
+			var opens *DataKeyOpensError
+			for _, k := range []struct {
+				id  uuid.UUID
+				kek string
+			}{{keyA, idB}, {keyB, idB}, {keyC, idA}, {keyD, idA}} {
+				rep, err := Recover(ictx(t), h.pool, m, rBA, RecoverOptions{DataKey: k.id, ReplaceServerKeys: true}, system)
+				if !errors.Is(err, ErrDataKeyOpens) || !errors.As(err, &opens) || opens.KEK != k.kek || rep.Retired+len(rep.ServerKeys) != 0 {
+					t.Errorf("recover --data-key of a key %s opens: %+v, %v, want a refusal naming it", k.kek, rep, err)
+				}
+			}
+			rep, err := Recover(ictx(t), h.pool, m, rBA, RecoverOptions{LostKEK: idX, ReplaceServerKeys: true}, system)
+			got := map[uuid.UUID]string{}
+			for _, k := range rep.Opens {
+				got[k.ID] = k.OpenedBy
+			}
+			if err != nil || rep.Retired+len(rep.ServerKeys) != 0 || !maps.Equal(got, map[uuid.UUID]string{keyB: idB, keyD: idA}) {
+				t.Errorf("recover --lost-kek: %+v, %v, want both keys refused with their KEKs", rep, err)
+			}
+			if h.dump(t, "data_keys")+h.dump(t, "secrets") != before {
+				t.Fatal("a refused recover changed something")
+			}
+			// A opens C and D, whatever their labels; A does not open the key labelled A.
+			cr, err := CheckRetired(ictx(t), h.pool, m, rBA, idA, time.Second)
+			if err != nil || cr.Safe() || cr.First != 2 || cr.Mislabelled != 1 || cr.Damaged != 0 {
+				t.Errorf("CheckRetired = %+v, %v, want 2 needing A and 1 mislabelled", cr, err)
+			}
+
+			wrapped := func(id uuid.UUID) string {
+				return storetest.QueryString(t, h.db.SuperURL, "SELECT encode(wrapped_dek, 'hex') FROM data_keys WHERE id = $1", id)
+			}
+			wA, wB := wrapped(keyA), wrapped(keyB)
+			rw, err := Rewrap(ictx(t), h.pool, m, rBA, system)
+			labels := map[uuid.UUID]string{}
+			for _, k := range rw.Relabelled {
+				labels[k.ID] = k.KekRef + " " + k.OpenedBy
+			}
+			if err != nil || rw.Rewrapped != 2 || len(rw.Remaining)+len(rw.Damaged)+len(rw.Unreadable) != 0 ||
+				!maps.Equal(labels, map[uuid.UUID]string{keyA: idA + " " + idB, keyB: idX + " " + idB, keyC: idB + " " + idA, keyD: idX + " " + idA}) {
+				t.Errorf("Rewrap = %+v, %v, want 2 rewrapped and 4 labels repaired", rw, err)
+			}
+			if wrapped(keyA) != wA || wrapped(keyB) != wB {
+				t.Error("a key the primary opens was wrapped again, want only its label corrected")
+			}
+			wantCounts(t, "labels", h.keks(t), map[string]int{idB: 4})
+			h.readable(t, "ring {B}", New(h.pool, rb, nil), all)
+			if n := storetest.QueryInt(t, h.db.SuperURL, `SELECT count(*) FROM audit_events WHERE action = 'secret.kek_relabel' AND resource_kind = 'data_key'
+				AND diff->>'label' IS NOT NULL AND diff->>'opened_by' IS NOT NULL`); n != 4 {
+				t.Errorf("%d secret.kek_relabel events, want 4", n)
+			}
+			if cr, err = CheckRetired(ictx(t), h.pool, m, rBA, idA, time.Second); err != nil || !cr.Safe() {
+				t.Errorf("CheckRetired after the repair = %+v, %v, want safe", cr, err)
+			}
+			if rw, err = Rewrap(ictx(t), h.pool, m, rBA, system); err != nil || rw.Rewrapped+len(rw.Relabelled) != 0 {
+				t.Errorf("rerun = %+v, %v, want nothing to do", rw, err)
+			}
+			// Damaged under the primary's label: reported, not touched.
+			storetest.Exec(t, h.db.SuperURL, "UPDATE data_keys SET wrapped_dek = decode(repeat('11', 60), 'hex') WHERE id = $1", keyA)
+			if rw, err = Rewrap(ictx(t), h.pool, m, rBA, system); err != nil || len(rw.Damaged) != 1 || rw.Damaged[0].ID != keyA {
+				t.Errorf("Rewrap = %+v, %v, want the damaged key under the primary's label", rw, err)
+			}
+		})
+	}
+}
+
+// TestCheckRetiredTransactions: a transaction of any role counts, and sessions whose transactions
+// cannot be seen refuse the check.
+func TestCheckRetiredTransactions(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			h := newHarness(t, c)
+			m := h.maint(t)
+			a, b := testKey(t), testKey(t)
+			ring, id := ringOf(t, b, a), ringOf(t, a).CurrentID()
+			for role, dsn := range map[string]string{"pulsus_owner": h.db.OwnerURL, "pulsus_app": h.db.AppURL, "postgres": h.db.SuperURL} {
+				end := storetest.InTx(t, dsn, "SELECT 1")
+				cr, err := CheckRetired(ictx(t), h.pool, m, ring, id, time.Second)
+				if err != nil || cr.Safe() || cr.OpenTx != 1 || cr.OldestRole != role {
+					t.Errorf("a transaction of %s: %+v, %v, want it counted", role, cr, err)
+				}
+				end()
+			}
+			// maint without pg_read_all_stats sees no other role's transactions.
+			if _, err := CheckRetired(ictx(t), h.pool, h.pool, ring, id, time.Second); err == nil {
+				t.Error("the app role as maint was accepted")
+			}
+			blind, err := store.Open(ictx(t), h.db.AppURL, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer blind.Close()
+			if err := blind.LiveTx(ictx(t), func(ctx context.Context, tx *store.LiveTx) error {
+				_, err := tx.OpenTransactions(ctx, time.Now())
+				return err
+			}); !errors.Is(err, store.ErrHiddenTransactions) {
+				t.Errorf("a role without pg_read_all_stats: %v, want ErrHiddenTransactions", err)
+			}
+			storetest.Exec(t, h.db.SuperURL, "ALTER DATABASE "+h.db.Name+" SET track_activities = off")
+			end := storetest.InTx(t, h.db.AppURL, "SELECT 1")
+			defer end()
+			if cr, err := CheckRetired(ictx(t), h.pool, m, ring, id, time.Second); !errors.Is(err, store.ErrUntrackedSessions) || cr.Safe() {
+				t.Errorf("track_activities off: %+v, %v, want ErrUntrackedSessions", cr, err)
+			}
+		})
+	}
+}
+
+// TestCheckRetiredOneConnection: the live-primary proof runs in every transaction the counts come
+// from, so a pooler that answers a later one from a standby is refused.
+func TestCheckRetiredOneConnection(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			h := newHarness(t, c)
+			m := h.maint(t)
+			a, b := testKey(t), testKey(t)
+			h.write(t, New(h.pool, ringOf(t, b), nil), h.org, "hook.url", "one-connection-value-1")
+			ring, id := ringOf(t, b, a), ringOf(t, a).CurrentID()
+			for name, pool := range map[string]*store.Db{"app": h.pool, "maint": m} {
+				asked := 0
+				pool.SetInRecoveryFuncForTest(func() bool { asked++; return false })
+				if cr, err := CheckRetired(ictx(t), h.pool, m, ring, id, time.Second); err != nil || !cr.Safe() {
+					t.Fatalf("%s: %+v, %v, want safe", name, cr, err)
+				}
+				total := asked
+				// Twice a count on app: before it, and in the transaction that reads the one organisation's keys.
+				if want := map[string]int{"app": 4, "maint": 2}[name]; total < want {
+					t.Fatalf("%s: the state was asked %d times, want at least %d", name, total, want)
+				}
+				for k := 1; k <= total; k++ { // the k-th transaction reaches a standby
+					asked = 0
+					pool.SetInRecoveryFuncForTest(func() bool { asked++; return asked == k })
+					if cr, err := CheckRetired(ictx(t), h.pool, m, ring, id, time.Second); !errors.Is(err, store.ErrInRecovery) || cr.Safe() {
+						t.Errorf("%s: transaction %d of %d on a standby: %+v, %v, want ErrInRecovery", name, k, total, cr, err)
+					}
+				}
+				pool.SetInRecoveryForTest(false)
 			}
 		})
 	}

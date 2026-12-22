@@ -48,6 +48,20 @@ type RecoverOptions struct {
 	ReplaceServerKeys bool
 }
 
+// DataKeyOpensError is ErrDataKeyOpens with the KEK that opens it.
+type DataKeyOpensError struct{ KEK string }
+
+func (e *DataKeyOpensError) Error() string { return ErrDataKeyOpens.Error() + " with " + e.KEK }
+
+// Is matches ErrDataKeyOpens.
+func (e *DataKeyOpensError) Is(target error) bool { return target == ErrDataKeyOpens }
+
+// MislabelledKey is a data key whose kek_ref (KekRef) is not the KEK that opens it.
+type MislabelledKey struct {
+	store.OrgDataKey
+	OpenedBy string
+}
+
 // ServerKey is a server-made key that no longer opens.
 type ServerKey struct {
 	Org   core.OrgID
@@ -59,6 +73,7 @@ type RecoverReport struct {
 	Retired    int
 	ServerKeys []ServerKey
 	Replaced   bool
+	Opens      []MislabelledKey
 	Failed     []OrgFailure
 }
 
