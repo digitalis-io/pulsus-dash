@@ -1804,7 +1804,8 @@ type DeliveryError struct {
       (`took` in the stored payload), is queued as a new job with a new key at the same `order_seq`
       (`EnqueueInLane`). The earlier jobs of the lane that wait for a retry are due now (`WakeEarlierInLane`), but
       not one whose rule is paused, that waits for a token or that is stuck. An own part (`alone`) takes over
-      nothing and is never sent again; the walk goes on past it, and past the refused job at its place. Log:
+      nothing and is never sent again. The walk never reads a refused job that has an own part, and goes on past an
+      own part that waits or used up its attempts. Log:
       `alerting_delivery_sent_again`.
     - *Stuck:* a job older than 1 min with more than three claims that made no send is parked for 30 s at
       each failed load or lost mark (`notification could not be prepared`), so its lane passes it.

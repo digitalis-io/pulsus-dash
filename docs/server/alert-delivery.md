@@ -347,13 +347,15 @@ transaction:
 
 So the older message goes first, then the own part, then any newer message: the refused job blocks the lane until
 its own part is there. This can cut an older message's `Retry-After` short, once for each refusal: the receiver
-has just given a later request a final answer. If it asks for time again, it gets it. A message adds at most one
+has just given a later request a final answer. If it asks for time again, it gets it, unless that was the older
+message's last attempt. A message adds at most one
 request. Another refusal (401, 403, 404 and so on) is not about the content and changes nothing.
 
 The own part looks its [new alerts](#new-alerts) up again. The history and the health see two messages, and the
-failure counts once. The log is `alerting_delivery_sent_again`. A walk that finds the own part still waiting goes
-on to the messages before it, past the refused job: the message that takes over from both has an own part too, so
-that costs at most one more refusal.
+failure counts once. In the history the own part comes right after the refused message, before any newer one. The
+log is `alerting_delivery_sent_again`. A walk never reads a refused job that has an own part, which stands for it.
+While the own part waits, or when it used up its attempts, the walk goes on to the messages before both: the
+message that takes over from them has an own part too, so that costs at most one more refusal.
 
 **Stuck messages.** A message whose body or send mark cannot be stored would block its group. Once it is over a
 minute old and more than three of its claims made no send, it is parked for 30 s at a time

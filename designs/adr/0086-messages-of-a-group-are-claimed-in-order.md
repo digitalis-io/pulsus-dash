@@ -57,6 +57,7 @@ inhibited. The older one is skipped once the newer is delivered.** Digests are t
    wait for the receiver are due now; one whose rule is paused, that waits for a send token or that is stuck is
    not. So the older message goes, then the own part, then any newer one, which the refused job held back until
    that commit. An own part takes nothing over, so it is never sent again: a message adds at most one request.
+   Its `created_at` is just after the refused job's, so the history keeps the lane's order.
    The freeze stores what it took over (`took`) with the payload, so any worker knows it at the refusal.
 
 No migration and no setting.
@@ -71,15 +72,18 @@ it, but an alert that fired in it has no older end any more:
 in an outage the ends of a waiting message move on. The last attempt decides which it was: a message can use
 up its attempts with a refusal, and does so at once on a contact point without retries.
 
-There is one exception. The own part of a refused message (point 7) shares its place, and while it waits the walk
-goes on from it to the messages before that place, so past the refused job. The own part took nothing over, so
-what those messages tell is still untold. It is bounded: the message that takes over from both has an own part
+There is one exception. The own part of a refused message (point 7) shares its place and stands for it: the walk
+never reads the refused job. While the own part waits, and when it is read past because it used up its attempts or
+its credential request failed, the walk goes on to the messages before that place. The own part took nothing
+over, so what those messages tell is still untold. An own part that is itself refused, expired, stuck or
+delivered stops the walk, as any message. It is bounded: the message that takes over from both has an own part
 too, so a refusal costs one more request and not a page.
 
 ### Why a refusal may cut a `Retry-After` short
 
 The receiver asked for time at an earlier request, and has since given a later one a final answer, so it is
-there. Each refusal cuts the wait once. If the receiver asks for time again, the older message waits again.
+there. Each refusal cuts the wait once. If the receiver asks for time again, the older message waits again,
+unless that was its last attempt: it then ends `failed`.
 
 ## Consequences
 

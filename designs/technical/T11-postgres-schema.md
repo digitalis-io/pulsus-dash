@@ -1188,7 +1188,8 @@ the latest claim expiry of a newer one in flight. `PreviousInLane` reads the job
 freeze takes over; it reads past the jobs whose credential request failed and those whose attempts were used up
 and whose last attempt (`notification_deliveries`) was not a refusal, and names the alerts that fired in them.
 *#790, no migration:* `order_seq` is not unique in a lane: `EnqueueInLane` queues a refused message's own part at the
-refused job's place, and `PreviousInLane` reads the later made of the two. `WakeEarlierInLane` makes the waiting
+refused job's place, with a `created_at` 1 µs after it, and `PreviousInLane` never reads a refused job that has one.
+The insert's trigger reads the contact point, so that transaction takes it (`ShareContactPoint`) before the job row. `WakeEarlierInLane` makes the waiting
 jobs before a place due.
 
 **#662 push subscription state** (migration 31): the push integration's last outcome per

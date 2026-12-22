@@ -1243,8 +1243,9 @@ The statements are in `server/queries/delivery.sql`: `EnqueueDeliveryJobs` (with
 lane is due within 20 s, #772; `DisableJIT` runs before it), `LockOrderLane` (`pg_advisory_xact_lock` on the
 organisation and the lane), `OrderLaneState` (whether a newer job of the lane exists and whether one was
 delivered, the latest claim expiry of an earlier and of a newer in-flight one), `PreviousInLane` (the job before
-a place, whose alerts a newer one's freeze may take over, #772; of two at one place the later made), `SupersedeByNewer`,
-`EnqueueInLane` (a job at a given place, #790) and `WakeEarlierInLane` (the jobs before a place that wait for a
+a place, whose alerts a newer one's freeze may take over, #772; never a refused job that has an own part, #790), `SupersedeByNewer`,
+`EnqueueInLane` (a job at a given place and `created_at`, #790), `ShareContactPoint` (the contact point `FOR SHARE`
+before a job's row, in a transaction that then inserts a job: the order of a contact point's save, #790) and `WakeEarlierInLane` (the jobs before a place that wait for a
 retry are due now, #790). #772 and #790 needed no migration: [order](alert-delivery.md#order). A schema-40 binary serves schema 41: it never writes
 the columns. There is no Down section (T11-012); the reverse drops the index, the columns and the
 sequence and restores migration 37's function.
