@@ -467,6 +467,11 @@ in name order (`panelVars`). Equal entries give the same map (a 64-entry memo), 
 unrelated variable neither changes the renderer's memo key nor renders `TextContent` (it is
 `memo`ised). An unset reference renders as written and records an `unresolved` removal.
 
+While the value list of a referenced variable is loading, the Text shows "Loading"
+(`textWaits`, `data-text-state="loading"`), as a data panel does, never the variable's name (#788);
+the lazy entry loads meanwhile. A variable that failed or has no value does not hold the Text back:
+its reference renders as written.
+
 M0: the options and the variables reach `TextContent` through `useDeferredValue`. An input in the
 editor commits first and the Markdown renders in a transition, while the previous output stays.
 The render's cost is measured by `bench:text-widget-render`, with the M1 and M2 rungs

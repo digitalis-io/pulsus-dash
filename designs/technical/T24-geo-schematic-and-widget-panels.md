@@ -332,7 +332,8 @@ lists one i18n line per removal (`removalMessage`); `logRemovals` does one
 #### T24-008 — Interpolation on the tree
 **MUST** — `$name`/`${name}` (`VARIABLE_REF`) and `{{entity}}` are replaced after parsing, in `text`
 nodes and destinations only (destinations: `encodeURIComponent`, then T24-005). Code and `__` macros
-stay literal. Unresolved references stay literal and log `unresolved`. `{{entity}}` is
+stay literal. Unresolved references stay literal and log `unresolved`; while a referenced variable's
+value list is loading, the Text shows its loading state instead. `{{entity}}` is
 `useContextEntity()` (`null` for now). A Markdown-mode Text's references join the board's variables
 after the data panels' (in panel order, without duplicates), so the filter bar offers them; code
 mode and the other widgets add none. The renderer gets only the set variables the content

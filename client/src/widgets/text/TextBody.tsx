@@ -6,7 +6,8 @@
  *    Markdown chunk is not loaded. The board says why; the editor's preview says "Preview
  *    unavailable" in a status that describes the region.
  * 2. `empty`: blank content ("Write Markdown" while editing); no chunk load.
- * 3. `loading` / 4. `error` / 5. `content`: the lazy `TextMarkdown` entry. The options and the
+ * 3. `loading` / 4. `error` / 5. `content`: the lazy `TextMarkdown` entry; `loading` too while the
+ *    value list of a variable the content references is loading (#788). The options and the
  *    panel's set variables reach it through `useDeferredValue` (M0), so an input commits first and
  *    the Markdown renders in a transition while the previous output stays.
  *
@@ -31,10 +32,10 @@ import {
   type ReactNode,
 } from 'react';
 import type { WidgetPanelSpec } from '../../api/types';
-import { BoardRunContext } from '../../boards/boardRunContext';
+import { BoardRunContext, type BoardRun } from '../../boards/boardRunContext';
 import { fieldMessage } from '../../boards/fieldMessages';
 import { widgetVisErrors } from '../../boards/spec';
-import { panelVars } from '../../boards/variableRefs';
+import { panelVars, referencedVariables } from '../../boards/variableRefs';
 import { t } from '../../i18n/t';
 import { cx } from '../../kit/cx';
 import { EmptyState } from '../../kit/EmptyState';
@@ -98,6 +99,14 @@ export function textVars(
   return vars;
 }
 
+/** Whether a variable `o.content` references has no value yet because its list is loading (#788). */
+export function textWaits(states: BoardRun['states'], o: TextOptions): boolean {
+  return (
+    o.mode === 'markdown' &&
+    referencedVariables(o.content).some((n) => states.get(n)?.kind === 'loading')
+  );
+}
+
 /** Reports which side of the lazy entry committed: its fallback, its error or its content. */
 function Phase({
   phase,
@@ -123,15 +132,23 @@ export const TextBody = memo(function TextBody({
   const statusId = useId();
   const options = useMemo(() => textOptions(panel.vis.options), [panel.vis.options]);
   const errors = useMemo(() => widgetVisErrors(panel), [panel]);
-  const { displayVars: all } = useContext(BoardRunContext);
+  const { displayVars: all, states } = useContext(BoardRunContext);
   const vars = textVars(all, options);
   const deferredOptions = useDeferredValue(options);
   const deferredVars = useDeferredValue(vars);
+  // Deferred with the values, or the wait would end one render before they arrive.
+  const waits = useDeferredValue(textWaits(states, options));
   const [chunk, setChunk] = useState<ChunkState>('loading');
 
   const first = errors[0];
   const state: TextState =
-    first !== undefined ? 'invalid' : options.content.trim() === '' ? 'empty' : chunk;
+    first !== undefined
+      ? 'invalid'
+      : options.content.trim() === ''
+        ? 'empty'
+        : waits
+          ? 'loading'
+          : chunk;
 
   const region = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -157,6 +174,17 @@ export const TextBody = memo(function TextBody({
     measure();
   }, [measure, state, deferredOptions, deferredVars]);
 
+  // The chunk loads during the wait, as it does without one; a failure shows when it is drawn.
+  const preload = waits && state === 'loading';
+  useEffect(() => {
+    if (preload) loadTextMarkdown().catch(() => undefined);
+  }, [preload]);
+
+  const loading = (
+    <p className={cx(styles['message'])} aria-busy="true">
+      {t('panel.loading')}
+    </p>
+  );
   let body: ReactNode;
   if (first !== undefined) {
     const reason = fieldMessage(first.messageKey);
@@ -170,6 +198,8 @@ export const TextBody = memo(function TextBody({
       );
   } else if (state === 'empty') {
     body = <EmptyState title={t(editing ? 'widget.text.write' : 'widget.text.empty')} />;
+  } else if (waits) {
+    body = loading;
   } else {
     body = (
       <ChunkBoundary
@@ -182,9 +212,7 @@ export const TextBody = memo(function TextBody({
         <Suspense
           fallback={
             <Phase phase="loading" report={setChunk}>
-              <p className={cx(styles['message'])} aria-busy="true">
-                {t('panel.loading')}
-              </p>
+              {loading}
             </Phase>
           }
         >

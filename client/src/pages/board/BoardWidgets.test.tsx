@@ -122,7 +122,7 @@ describe('a Text with a query variable (#788)', () => {
       sections: [],
     });
     let answer: (() => void) | undefined;
-    vi.spyOn(StubApi.prototype, 'variableValues').mockImplementation(
+    const slow = vi.spyOn(StubApi.prototype, 'variableValues').mockImplementation(
       () =>
         new Promise((resolve) => {
           answer = () => {
@@ -145,6 +145,7 @@ describe('a Text with a query variable (#788)', () => {
     expect(note.textContent).toBe(messages['panel.loading']);
     answer?.();
     expect(await within(note).findByText('Running in prod')).toBeInTheDocument();
+    slow.mockRestore();
   });
 });
 
