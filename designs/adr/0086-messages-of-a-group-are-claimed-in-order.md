@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Status** | Proposed |
-| **Amends** | [ADR-0074](0074-delivery-claims-marks-and-stored-bodies.md) §1 (a message that a newer delivered one overtook is not sent), §2 (the claim), §3 (a job with a lane is sent only inside its claim) and §4 (a freeze takes over the ends of waiting messages); [T16](../technical/T16-alert-evaluator.md) §4.9, T16-014, T16-015, T16-038; [T11](../technical/T11-postgres-schema.md) §4.6 |
+| **Amends** | [ADR-0074](0074-delivery-claims-marks-and-stored-bodies.md) §1 (a message that a newer delivered one overtook is not sent), §2 (the claim), §3 (a job with a lane is sent only inside its claim), §4 (a freeze takes over the ends of waiting messages) and §5 (a refusal can cut an older message's `Retry-After` short, #790); [T16](../technical/T16-alert-evaluator.md) §4.9, T16-014, T16-015, T16-038; [T11](../technical/T11-postgres-schema.md) §4.6 |
 | **Applies** | [ADR-0012](0012-derived-state-in-postgres.md) (delivery state in Postgres) |
-| **Source** | #772; its plan reviews r1 to r3 (lost alert ends, one refused end that stops every later page, the cost of the claim) |
+| **Source** | #772; its plan reviews r1 to r3 (lost alert ends, one refused end that stops every later page, the cost of the claim); #790 (point 7) |
 | **See** | [07](../product/07-alerting.md) ALR-055, ALR-060, ALR-068; [T05](../technical/T05-testing-and-performance.md) §7.1 `itest:delivery-order` |
 
 ## Context
@@ -50,6 +50,14 @@ inhibited. The older one is skipped once the newer is delivered.** Digests are t
    (its body or its mark cannot be stored) is parked for 30 s at a time, and newer messages pass it.
 6. **Sends stay inside the claim** for every job with a lane, as #754 did for PagerDuty, so a request never
    overlaps the resend of a lost one.
+7. **A refused message is sent again without what it took over** (#790). When the receiver refuses a message for its
+   content (HTTP 400, 413, 422; SMTP 552, 554, or the client's own size stop) and the message had taken alerts
+   over, the pass is undone in the transaction that ends it `failed`. Its *own part*, the alerts it was decided
+   with, is queued as a new job, under a new key, at the **same place in the lane**. The earlier messages that
+   wait for the receiver are due now; one whose rule is paused, that waits for a send token or that is stuck is
+   not. So the older message goes, then the own part, then any newer one, which the refused job held back until
+   that commit. An own part takes nothing over, so it is never sent again: a message adds at most one request.
+   The freeze stores what it took over (`took`) with the payload, so any worker knows it at the refusal.
 
 No migration and no setting.
 
@@ -63,6 +71,16 @@ it, but an alert that fired in it has no older end any more:
 in an outage the ends of a waiting message move on. The last attempt decides which it was: a message can use
 up its attempts with a refusal, and does so at once on a contact point without retries.
 
+There is one exception. The own part of a refused message (point 7) shares its place, and while it waits the walk
+goes on from it to the messages before that place, so past the refused job. The own part took nothing over, so
+what those messages tell is still untold. It is bounded: the message that takes over from both has an own part
+too, so a refusal costs one more request and not a page.
+
+### Why a refusal may cut a `Retry-After` short
+
+The receiver asked for time at an earlier request, and has since given a later one a final answer, so it is
+there. Each refusal cuts the wait once. If the receiver asks for time again, the older message waits again.
+
 ## Consequences
 
 - A resolved message waits while its firing message is retried: with the default retries at most 160 s (a
@@ -73,9 +91,10 @@ up its attempts with a refusal, and does so at once on a contact point without r
   and nothing to claim: 2,000 waiting jobs in 2,000 lanes 0.02 s, 60,000 in 200 lanes 0.2 s. The claim turns
   just-in-time compilation off for its transaction, which cost 0.9 s a claim at that size.
 - **Limits: ends that are lost.** The ends of a message that itself fails are lost, as before. Not as
-  before: when a message that took over the ends of a waiting one is refused or expires, or when the waiting
+  before: when a message that took over the ends of a waiting one expires, or when the waiting
   one is stuck or behind a stuck one, and a newer message is then delivered, the waiting one is skipped and
-  its ends are lost. Before, it was delivered late. An end that `maxAlerts` or a size limit cuts from the
+  its ends are lost. After a refusal (point 7) that is so only when the waiting one is still held, by a paused rule
+  or because the receiver put it off again, when the own part is delivered. Before, it was delivered late. An end that `maxAlerts` or a size limit cuts from the
   message that took it over is counted as truncated and not told again.
 - **Limits: an alert that ended without being told.** When the contact point sends no resolved alerts and an alert
   ends while its page waits, the message that passes does not mention it, and its page is skipped.
@@ -85,15 +104,16 @@ up its attempts with a refusal, and does so at once on a contact point without r
   took the alert over does not hold that message: it is about other rules' alerts too.
 - **Limits: `keep_done`.** The skip needs the newer message's row. With `alerting.delivery.keep_done` shorter than
   `job_lifetime`, a message that a `Retry-After` parks for longer than that can be sent after its resolved one.
-- **Limits: a page that is lost.** A page that takes over alerts is refused with them when the receiver refuses
-  such an alert, or when the two bodies, each accepted alone, are too large together. The next message goes
-  without them, but if nothing changes in the group that is the repeat, by default 4 h later. It needs
-  an older message that still waits. The page is `failed` in the history and counts in the contact
-  point's health. Sending it again without the ends is #790.
+- **Limits: a page that is lost.** The waiting message can also hold the only page of an alert that still fires but is
+  inhibited now. When the message that took it over is refused, and the waiting one is still held when the own part is
+  delivered, that page is lost until the repeat, by default 4 h later. The refused message's own alerts are not:
+  they are in its own part.
 - **Rolling upgrade.** A dispatcher of the release before gives these jobs no lane and names no inhibited alerts:
   they are unordered, as before. A worker of it treats every lane as latest-wins: it skips a message as soon as a newer one exists,
   and the ends only that message had are lost if such a worker also freezes the newer one; the whole message
   is lost if the newer one then fails. The same holds after a rollback until the queue is empty.
+  An older worker queues no own part (point 7), and may take alerts over again when it prepares one: refused and
+  failed, as before.
 - What *in order* means ends at the receiver's door: a request that timed out may still be processed later,
   and a relay or a push service may reorder what it accepted.
 
@@ -107,4 +127,7 @@ up its attempts with a refusal, and does so at once on a contact point without r
 | Cut the overtaken message down to its ends and send that | A second body under one `Idempotency-Key`, which a receiver may drop |
 | Never let a message be passed | A paused rule would hold the lane for up to 24 h |
 | The lineage as the lane | A group that ends and fires again has a new lineage, so an old *resolved* could follow the new *firing* |
+| Send the refused job again with a second body (#790) | A receiver may drop a second body under one `Idempotency-Key` ([ADR-0074](0074-delivery-claims-marks-and-stored-bodies.md)) |
+| Send the own part and leave the older message waiting (#790) | The own part's delivery would skip it, and what only it told would be lost |
+| Send the refused alerts as a third message (#790) | It could arrive after the alert fired again |
 | Read past every failed message | One refused end would be copied into every later page (above) |

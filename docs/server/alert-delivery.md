@@ -334,6 +334,27 @@ up its attempts is read past, unless the last of them was such a refusal, and so
 [credential request](#credential-requests) failed. An alert that fired in a message that was read past has no older
 end any more.
 
+**A refused message is sent again without what it took over (#790).** A receiver can refuse a message (HTTP 400, 413
+or 422; SMTP 552 or 554; the mail client's own `size_exceeded`) only because of the alerts it took over, or
+because of the size of the two together. The message then ends `failed`, as any refused one, and in the same
+transaction:
+
+1. its **own part** is queued: a new job, with a key of its own, at the same place in the lane, with the same expiry
+   and limits and all its attempts. It has the message's own alerts, their status, and the labels and annotations that
+   they share. It never takes anything over, so it is not sent a third time;
+2. the older messages that wait for a retry are due now, unless their rule is paused, they wait for a send token
+   or they are stuck.
+
+So the older message goes first, then the own part, then any newer message: the refused job blocks the lane until
+its own part is there. This can cut an older message's `Retry-After` short, once for each refusal: the receiver
+has just given a later request a final answer. If it asks for time again, it gets it. A message adds at most one
+request. Another refusal (401, 403, 404 and so on) is not about the content and changes nothing.
+
+The own part looks its [new alerts](#new-alerts) up again. The history and the health see two messages, and the
+failure counts once. The log is `alerting_delivery_sent_again`. A walk that finds the own part still waiting goes
+on to the messages before it, past the refused job: the message that takes over from both has an own part too, so
+that costs at most one more refusal.
+
 **Stuck messages.** A message whose body or send mark cannot be stored would block its group. Once it is over a
 minute old and more than three of its claims made no send, it is parked for 30 s at a time
 (`notification could not be prepared`), and newer messages pass it, and take over nothing from it. A hold counts as a claim, so
@@ -342,8 +363,9 @@ one failed load can park an old, held message for 30 s.
 **Limits.**
 
 - **Lost ends.** The ends of a message that itself fails are lost. So are the ends of a *waiting* message when the
-  one that took them over is refused or expires, or when the waiting one is stuck or behind a stuck one, and a
-  newer message is then delivered: the waiting one is skipped. A receiver that keeps state then shows those alerts
+  one that took them over expires, or when the waiting one is stuck or behind a stuck one, and a
+  newer message is then delivered: the waiting one is skipped. After a refusal they are lost only if the waiting
+  one is still held when the own part is delivered: its rule is paused, or the receiver put it off again. A receiver that keeps state then shows those alerts
   open until it times them out or someone closes them. An end that `maxAlerts` or a size limit cuts from the
   message that took it over is counted as truncated and not told again.
 - **An alert that ended untold.** When the contact point sends no resolved alerts and an alert ends while its page
@@ -356,11 +378,10 @@ one failed load can park an old, held message for 30 s.
 - **`keep_done` shorter than `job_lifetime`.** A message is skipped because a newer one's row says `delivered`. Keep
   [`alerting.delivery.keep_done`](#configuration) at least as long as `job_lifetime` (both are 24 h by default), or
   a message that a longer `Retry-After` parks can be sent after its resolved one.
-- **A lost page.** A page that takes over alerts is refused with them when the receiver refuses such an alert, or when
-  the two bodies, each accepted alone, are too large together. The next message goes without them, but if
-  nothing in the group changes that is the repeat, by default 4 h later. It needs an older message that
-  still waits. The page shows as `failed` in the history and counts in the contact point's health. Sending it again
-  without the ends is #790.
+- **A lost page.** The waiting message can hold the only page of an alert that still fires but is inhibited now. In
+  the same case, a refusal and the waiting one still held when the own part is delivered, that page is
+  lost until the repeat, by default 4 h later. The refused message shows as `failed` in the history and counts in
+  the contact point's health. The refused message's own alerts are not lost: they are in the own part.
 - **A rolling upgrade or a rollback.** Jobs that an earlier release queued have no lane and stay unordered. A worker
   of an earlier release skips a message as soon as a newer one of its group is queued
   ([operations](../operations/alerting.md#the-order-of-a-groups-messages)).
@@ -732,6 +753,7 @@ also with delivery disabled.
 | `alerting_delivery_refused` | warn | `org`, `contact_point` (uid), `integration` (uid), `job`, `attempt`, `reason` (a refusal reason, [above](#refusals)) |
 | `alerting_delivery_held` | info | `org`, `job`, `contact_point`, `retry_in`, `gated`; the job's rule is paused |
 | `alerting_delivery_superseded` | info | `org`, `job`, `contact_point` (id), `reason`; an owner job refused at the send gate (#703) |
+| `alerting_delivery_sent_again` | info | `org`, `job`, `new_job`; a refused message is sent again without the alerts it took over ([order](#order), #790) |
 | `alerting_digest_members_superseded` | info | `org`, `job`, `dropped`; a digest's freeze dropped superseded members (#703) |
 | `alerting_new_lookup_failed` | warn | `org`, `job`, `error` (Postgres, or the deadline); the message goes out without its [new alerts](#new-alerts) marked (#783) |
 | `alerting_delivery_claim_expired` | warn | `org`, `job`, `marked` |

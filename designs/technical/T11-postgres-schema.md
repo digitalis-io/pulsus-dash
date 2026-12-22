@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.51-rc · 2026-12-22 |
+| **Version** | 1.52-rc · 2026-12-22 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -1187,6 +1187,9 @@ just-in-time compilation off (`DisableJIT`). `OrderLaneState` also reads whether
 the latest claim expiry of a newer one in flight. `PreviousInLane` reads the job before a place, for the alerts a
 freeze takes over; it reads past the jobs whose credential request failed and those whose attempts were used up
 and whose last attempt (`notification_deliveries`) was not a refusal, and names the alerts that fired in them.
+*#790, no migration:* `order_seq` is not unique in a lane: `EnqueueInLane` queues a refused message's own part at the
+refused job's place, and `PreviousInLane` reads the later made of the two. `WakeEarlierInLane` makes the waiting
+jobs before a place due.
 
 **#662 push subscription state** (migration 31): the push integration's last outcome per
 integration and endpoint version ([T16](T16-alert-evaluator.md) §4.9). One new, empty table under
@@ -2448,6 +2451,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.40-rc | 2026-12-14 | #694 (migration 33, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)): §4.5 `incident_grouper_state.frontier`, `incident_routes` and `incident_route_fallbacks` with their grants; §4.13.1 `incident_id` written once by the grouper, the app role's only UPDATE on `alert_transitions` (`UPDATE (incident_id)`) |
 | 1.42-rc | 2026-12-14 | #693 part 1 (migration 35, [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md)): §4.5 `incidents.merged_into` and the origin columns with their `NOT VALID` foreign key and CHECK, `incident_alerts.role`, the `incident_origin_results` table (RLS template, `SELECT, INSERT, DELETE` and `UPDATE (at)` for the app role), the resolve guard extended to merged incidents (re-pointing allowed, clearing never), the follow-up index `incidents_merged` |
 | 1.43-rc | 2026-12-15 | #706 (migration 36, [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md)): §4.5 the `incident_origin_runs` table (RLS template, `SELECT, INSERT, UPDATE, DELETE` for the app role, a composite foreign key to the incident), `incident_origin_results.onset` and the `NOT VALID` unit CHECK that admits a clear |
+| 1.52-rc | 2026-12-22 | #790: §4.6 `EnqueueInLane`, `WakeEarlierInLane`; two jobs can share an `order_seq`; no migration |
 | 1.51-rc | 2026-12-22 | #772 ([ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md), Proposed): §4.6 `order_key` for every dispatcher job, the claim's order, `OrderLaneState`, `PreviousInLane` and `DisableJIT`; no migration |
 | 1.49-rc | 2026-12-22 | #754 (migration 41): §4.6 `delivery_jobs.order_key`, `order_seq`, `delivery_order_seq`, the order index and the outcome function |
 | 1.50-rc | 2026-12-22 | #603 (migration 42): §4.1 `pulsus_maint` runs the KEK rotation commands; §4.7 `secrets_data_keys` and `secrets_kek_census`, executable by `pulsus_maint` only |
