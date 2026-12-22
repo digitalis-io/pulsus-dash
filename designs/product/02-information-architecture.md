@@ -365,7 +365,8 @@ is a menu of the user's bindings that switches tenant and keeps the time Context
 static text. Below it, the sidebar lists the rooms and workbenches that exist at the milestone and
 that the user's role may open, in groups: Boards; Explore with Metrics and Logs (Traces and Profiles
 when they exist); Starred, the user's starred boards; Recent, the last five boards the user opened,
-newest first; and Alerts and Investigations when they exist. Starred and Recent are stored per user
+newest first; and Alerts, with History first, then Rules, Routing and Contact points, and
+Investigations when they exist. Starred and Recent are stored per user
 by the server, so they are the same after reload, in every browser and under every tenant. Recent
 follows navigation order within one app instance (stamps are monotonic per app); across browsers or
 app instances the order is best effort and subject to clock skew; ties on an equal timestamp are
@@ -606,4 +607,4 @@ tenant table, with the acceptance unchanged.
 | 1.11-rc | 2026-12-01 | Refresh churn: IA-020 note (an auto-refresh tick never cancels a panel's request in flight: that panel refreshes at the next tick; a 60 s client timeout bounds a stall; Refresh now fetches everything) |
 | 1.12-rc | 2026-12-22 | #763: §4 adds the contact point list, new-contact-point and contact point URLs |
 | 1.13-rc | 2026-12-22 | #764: §4 adds the Routing URL |
-| 1.14-rc | 2026-12-22 | #792: §4 adds the alert history URL |
+| 1.14-rc | 2026-12-22 | #792: §4 adds the alert history URL; IA-021 names the entries under Alerts, History first (owner) |

@@ -295,6 +295,7 @@ export function HistoryPage(): JSX.Element {
   const head = list.head;
   /** When the state of the alerts was last known, if that isn't now. */
   const checked = head?.staleSince ?? (view.failed === null ? null : view.at);
+  const firing = head?.firingNow ?? 0;
   const anyFilter = Object.keys(filter).length > 0;
 
   const onShow = (): void => {
@@ -395,36 +396,49 @@ export function HistoryPage(): JSX.Element {
           </Button>
         </div>
       )}
-      {(head?.firingNow ?? 0) > 0 && (
-        <div className={cx(styles['firing'], StateEncoding.failing.className)}>
-          <span className={cx(styles['firingText'])}>
-            <span aria-hidden="true">●</span>
-            {checked === null
-              ? th('history.firing', { n: head?.firingNow ?? 0 })
-              : th('history.firing.stale', { n: head?.firingNow ?? 0, time: moment(checked) })}
-          </span>
-          {!(params.state === 'firing' && search.to === 'now') && (
-            <Button
-              variant="ghost"
-              onPress={() => {
-                set({ ...NO_HISTORY_FILTER, state: 'firing' }, { replace: false, live: true });
-              }}
-            >
-              {th('history.firing.show')}
-            </Button>
+      {view.at !== null && (
+        // Always here, so that no row moves when something is said in it; it stays in sight.
+        <div
+          className={cx(
+            styles['status'],
+            firing > 0 && styles['firing'],
+            StateEncoding.failing.className,
           )}
+        >
+          {firing > 0 ? (
+            <>
+              <span className={cx(styles['firingText'])}>
+                <span aria-hidden="true">●</span>
+                {checked === null
+                  ? th('history.firing', { n: firing })
+                  : th('history.firing.stale', { n: firing, time: moment(checked) })}
+              </span>
+              {!(params.state === 'firing' && search.to === 'now') && (
+                <Button
+                  variant="ghost"
+                  onPress={() => {
+                    set({ ...NO_HISTORY_FILTER, state: 'firing' }, { replace: false, live: true });
+                  }}
+                >
+                  {th('history.firing.show')}
+                </Button>
+              )}
+            </>
+          ) : (
+            <span className={cx(styles['hint'])}>{th('history.asOf', { time: moment(now) })}</span>
+          )}
+          <div role="status" className={cx(styles['news'])}>
+            {news !== null && (
+              <>
+                {news}
+                <Button variant="primary" onPress={onShow}>
+                  {th('history.new.show')}
+                </Button>
+              </>
+            )}
+          </div>
         </div>
       )}
-      <div role="status" className={cx(styles['newsSlot'])}>
-        {news !== null && (
-          <div className={cx(styles['news'])}>
-            {news}
-            <Button variant="primary" onPress={onShow}>
-              {th('history.new.show')}
-            </Button>
-          </div>
-        )}
-      </div>
       <div className={cx(waiting && s.before !== null && styles['waiting'])}>{body}</div>
       {view.at !== null && (
         <div className={cx(styles['foot'])} aria-live="polite">

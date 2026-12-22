@@ -33,6 +33,7 @@ export const historyMessages = {
   'history.firing': '{n} firing now',
   'history.firing.stale': '{n} firing when last checked, {time}',
   'history.firing.show': 'Show them',
+  'history.asOf': 'As of {time}',
   'history.stale': 'Alerting has not run since {time}. What is shown here may have changed.',
   'history.old': 'Not updated since {time}',
   'history.retry': 'Retry',

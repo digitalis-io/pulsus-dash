@@ -54,17 +54,18 @@ const order = async (): Promise<string[]> => (await rows()).map(podOf);
 const main = (): HTMLElement => screen.getByRole('main');
 
 describe('the page', () => {
-  it('is under Alerts in the menu, after Rules', async () => {
+  it('is the first under Alerts in the menu', async () => {
     const s = await open([ev(1, 5)]);
     await grid();
     const nav = screen.getByRole('navigation', { name: 'Main' });
     const links = within(nav)
       .getAllByRole('link')
       .map((a) => a.textContent);
-    expect(links.slice(links.indexOf('Rules'), links.indexOf('Routing') + 1)).toEqual([
-      'Rules',
+    expect(links.slice(links.indexOf('Logs') + 1, links.indexOf('Contact points') + 1)).toEqual([
       'History',
+      'Rules',
       'Routing',
+      'Contact points',
     ]);
     const link = within(nav).getByRole('link', { name: 'History' });
     expect(link.getAttribute('aria-current')).toBe('page');

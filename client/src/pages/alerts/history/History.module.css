@@ -130,8 +130,7 @@
 /* ---- Above the list ---- */
 
 .notice,
-.firing,
-.news {
+.status {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -148,10 +147,13 @@
   color: var(--state-text);
 }
 
-/* The one line that glows: something is firing. */
-.firing {
-  position: relative;
+/* What is firing, and what is new: one line that stays in sight above the rows. */
+.status {
+  position: sticky;
+  top: var(--size-header);
+  z-index: 2;
   isolation: isolate;
+  min-height: var(--space-10);
   overflow: hidden;
 }
 
@@ -180,24 +182,13 @@
   color: var(--state-text);
 }
 
-.newsSlot {
-  position: sticky;
-  top: calc(var(--size-header) + var(--space-6));
-  z-index: 1;
-  display: flex;
-  justify-content: center;
-  /* It lies over the list: no row moves under the reader when it comes. */
-  height: 0;
-  margin-bottom: calc(var(--space-2) * -1);
-}
-
 .news {
-  flex: none;
-  height: var(--space-10);
-  background: var(--surface-2);
-  transform: translateY(-50%);
-  box-shadow: var(--elevation-2);
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  margin-inline-start: auto;
   font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
 }
 
 /* ---- The list ---- */
@@ -234,6 +225,8 @@
   position: relative;
   isolation: isolate;
   min-height: calc(var(--space-10) + var(--space-1));
+  /* The keyboard never leaves a row under the header or the line above the list. */
+  scroll-margin-top: calc(var(--size-header) + var(--space-12));
   font-size: var(--font-size-md);
   font-variant-numeric: tabular-nums;
 }
@@ -624,8 +617,7 @@
   .list,
   .empty,
   .notice,
-  .firing,
-  .news,
+  .status,
   .running,
   .ended {
     border: var(--border-hairline) solid CanvasText;

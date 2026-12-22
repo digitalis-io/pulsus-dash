@@ -57,7 +57,7 @@ threshold lines) in [T27](../../designs/technical/T27-time-series-style-axes-and
 | `alerts/contact-points?q` | `contactPoints` | `ContactPointsPage` ([below](#contact-points-763)) |
 | `alerts/contact-points/new`, `alerts/contact-points/:uid` | `contactPointNew`, `contactPoint` | `ContactPointEditorPage` |
 
-The sidebar's **Alerts** group holds **Rules** (`bell`), **History** (`history`), **Routing** (`git-branch`) and **Contact points** (`send`); the breadcrumb is `Alerts` on the room and
+The sidebar's **Alerts** group holds **History** (`history`), **Rules** (`bell`), **Routing** (`git-branch`) and **Contact points** (`send`); the breadcrumb is `Alerts` on the room and
 `Alerts / Rules` on the editor. No query text is ever in these URLs (T09). Explore's **Create
 alert** navigates to `alerts/rules/new` with the time Context only (its filter params dropped) and
 `state: {prefill: {lang, query, rate, filters}}`, where `filters` are Explore's active label filters

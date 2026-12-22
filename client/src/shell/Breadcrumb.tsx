@@ -1,6 +1,6 @@
 /**
  * Ancestors of the page title (IA-016): `Boards` on a board page, `Explore` on Explore pages,
- * `Alerts` on Rules, History, Routing and Contact points, and `Alerts / Rules` or `Alerts / Contact points` on their
+ * `Alerts` on History, Rules, Routing and Contact points, and `Alerts / Rules` or `Alerts / Contact points` on their
  * editors (#528, #763).
  */
 import { Link } from 'react-router';

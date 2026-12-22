@@ -1693,7 +1693,7 @@ configured audit export.
 #### ALR-105 — The alert history
 **MUST** · M-UI4 · NOC, SRE, Engineer, Support, IC
 
-**Alerts › History** MUST list the alert events of the Context's time range that the user may read,
+**Alerts › History**, the first entry under Alerts in the sidebar, MUST list the alert events of the Context's time range that the user may read,
 newest first: one event is one alert in Firing, NoData or Error from when it entered that state
 until it left it. Each event says when it began, how long it lasted, its severity then, its rule
 (deleted ones too), what tells it apart, and who acknowledged it. The list filters by state,
