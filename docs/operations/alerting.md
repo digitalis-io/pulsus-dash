@@ -230,7 +230,7 @@ The fixed deny list (loopback, private, CGNAT, link-local including the cloud me
 multicast, unique-local and the rest) applies in every mode ([the rules](../server/egress.md#the-rules)),
 to HTTP receivers and SMTP relays alike. **A private relay** (the usual corporate mail server on
 `10.x` or `192.168.x`) needs an `egress.exceptions` entry for the organisation that uses it; without
-one its email jobs fail at once with reason `denied_cidr`. Proxy variables (`HTTPS_PROXY` and so on)
+one its email jobs fail at once with reason `denied_cidr` ([how to allow it](#allowing-a-blocked-address)). Proxy variables (`HTTPS_PROXY` and so on)
 are ignored.
 
 ### `kek.*`
@@ -1200,6 +1200,44 @@ GROUP BY 1, 2, 3 ORDER BY 5 DESC;
 A refusal is permanent: the job ends `failed` at its first attempt, with no retry. After the fix,
 a test send (`POST …/integrations/{integration}/test`) confirms it; the health reason clears with
 the next delivery.
+
+**What your users see.** A refused test send answers class `internal` with a `reason` (#767):
+`egress_mode`, `egress_scheme`, `egress_host`, or `egress_address` for both `denied_cidr` and
+`cluster_cidr`, and the `host` they saved. It never names an address, a range or which of the two
+address rules refused it, so nobody can map your network with test sends: only the log line, the
+rows, the metric and the health reason tell the two apart.
+
+A webhook refused at its **OAuth2 token URL** has no attempt row and no health reason; the job keeps
+it in `token_reason`, and `alerting_delivery_token_failed` logs it with class `internal`.
+
+#### Allowing a blocked address
+
+A user reports that a test to `https://hooks.example.test/alerts` is blocked (`egress_address`), and
+the receiver is a legitimate one on your private network:
+
+1. Find the organisation and the rule: the worker's `alerting_delivery_refused` line has `org`,
+   `contact_point` and `reason` (`alerting_delivery_token_failed` for a token URL). With
+   `cluster_cidr` stop here: a cluster address can never be allowed.
+2. Resolve the host from the server's network (`getent hosts hooks.example.test`), say to
+   `10.20.4.17`.
+3. Add the smallest range that covers it, for that organisation only, on **every** replica:
+
+   ```yaml
+   egress:
+     exceptions:
+       - org: 0190a5c0-0000-7000-8000-000000000001
+         cidr: 10.20.4.17/32
+   ```
+
+   or `PULSUS_DASH_EGRESS_EXCEPTIONS=0190a5c0-0000-7000-8000-000000000001=10.20.4.17/32`. If the
+   address can change, use the receiver's subnet: a host that moves out of the range is refused again.
+4. Run `pulsus-dash config check`, then restart the replicas (the keys are read at start-up).
+5. Ask the user to send the test again.
+
+An exception opens the range to every contact point of that organisation, on any port, so anyone who
+may edit its contact points can send requests there. Keep it narrow. Link-local addresses (the cloud
+metadata service) and cluster ranges cannot be excepted. For `egress_host`, add the host to
+`egress.allow_hosts` instead; an allowed host on a private address needs both.
 
 ### KEK missing or lost
 

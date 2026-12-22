@@ -1247,7 +1247,7 @@ reached your receiver, why
 
 A refused notification is not retried. After fixing the URL, a [test send](#test-sends) confirms
 it; the reason clears with the next delivery. The reason never shows the URL or the address, which
-are secret.
+are secret. (A test's answer does name the host: [when a test is refused](#when-a-test-is-refused).)
 
 ### What a webhook receives
 
@@ -1788,11 +1788,29 @@ A test send of an integration sends a real notification marked as a test (`alert
 the email's subject and the Teams card's title start with it too) through the same path as every notification, and answers within the
 contact point's timeout with only the receiver's HTTP status (for email, the SMTP code), the kind of content it answered,
 the answer's length, the latency and the result class (for example `timeout`, `tls`, or
-`oauth2_token` when the webhook's OAuth2 token request failed), never the answer's text. If the receiver has not answered by the timeout, the answer is `pending` with the
+`oauth2_token` when the webhook's OAuth2 token request failed), never the answer's text. A test the server's network rules refused says which rule and which host
+([below](#when-a-test-is-refused)). If the receiver has not answered by the timeout, the answer is `pending` with the
 job id, and the test is never sent later than that. One test per integration runs at a time. The
 route is `POST …/contact-points/{uid}/integrations/{integration}/test`
 ([contact points API](../server/contact-points.md#test-send)); the button is part of the
 contact point editor.
+
+### When a test is refused
+
+The operator decides which addresses notifications may go to. When those rules refuse a test, nothing
+is sent, the result class is `internal`, `reason` names the rule, and `host` is the host you saved
+(for a webhook with OAuth2, the host of the token URL if that is what was refused):
+
+| `reason` | What was blocked | What to do |
+|---|---|---|
+| `egress_address` | the host is at an address the rules block: usually a private one, such as `10.x` or `192.168.x` | use a public address, or ask the operator to allow it with `egress.exceptions` ([how](../operations/alerting.md#allowing-a-blocked-address)) |
+| `egress_host` | only listed hosts may be used, and this one is not listed | ask the operator to add it to `egress.allow_hosts` |
+| `egress_scheme` | the URL is `http` and only `https` is allowed | use an `https` URL |
+| `egress_mode` | the operator has turned all outbound notifications off | ask the operator |
+
+The answer never says which address the host has, or which range blocked it. There is no `host` when
+someone saved the contact point while the test ran. A real notification refused by the same rules
+shows in the contact point's [health](#when-a-contact-point-is-refused).
 
 ## When alerting itself fails
 

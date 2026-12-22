@@ -104,7 +104,34 @@ request. Each such request makes a full TLS handshake. `TLSConfig` (SMTP) ignore
 - The worker records the reason in the attempt row's `reason`, logs it as
   `alerting_delivery_refused`, and the contact point's health shows it
   ([alert delivery](alert-delivery.md#refusals)).
+- A test send's answer gives the reason as `egress_mode`, `egress_scheme`, `egress_host` or
+  `egress_address` with the saved host (#767, [below](#what-a-tenant-learns)).
 - Denials are counted in `dash_egress_denied_total{reason}` with the same reasons.
+
+## What a tenant learns
+
+A contact point's owner chooses the destination, so the reason must not become a way to map the
+internal network (#767):
+
+- **One value for a blocked address.** A test send is a probe on demand: `denied_cidr` and
+  `cluster_cidr` are both `egress_address`, so testing literal addresses does not find the cluster's
+  ranges. The delivery's health and attempt rows keep the two tokens they had since #615.
+- **No address.** No answer, log or row holds the address a name resolved to, the range or the
+  exceptions. `egress_address` reads the same for an address typed literally, a name, a name without a
+  usable answer and a cluster address. It tells no more than class `internal` did: a name that does
+  not exist is `dns`, and an allowed address answers with its own class.
+- **Before DNS.** `mode`, `scheme` and `host` are decided from the URL and the policy; nothing is
+  resolved.
+- **The host is the saved one**: the integration's recorded host, or the token URL's host when the
+  OAuth2 token request was refused (for `scheme`, the receiver's: a token URL is always `https`).
+  Never the port, path or query. It is left out when the contact point changed since the test was
+  enqueued, or no host is recorded. It is in the test's answer only, never in a log.
+- **Names that change.** Each attempt is judged on its own DNS answer, and the reason is that
+  attempt's only.
+- **Redirects** are not followed, so a redirect's target is never checked or named. The proxy of #750
+  must give the same four values.
+
+A refusal is permanent, for a send and for a token request: one attempt, never retried.
 
 ## Configuration
 

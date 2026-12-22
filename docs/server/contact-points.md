@@ -363,12 +363,13 @@ is cut at `expires_at`. So a test sends at most once, never
 after the API answered. A test is pending while its job is unexpired or one of its sends is still
 in flight; only then is a second test of the integration refused.
 
-The result has enums and numbers only, never receiver text:
+The result has enums and numbers, and the saved host of a refused destination, never receiver text:
 
 | Job | Result |
 |---|---|
 | `delivered` | `{outcome: success, status, contentKind, responseLength, latencyMs}` (email: `status` 250, `contentKind` `none`) |
 | `failed` with a send | `{outcome: failed, class, latencyMs}` and `status`, `contentKind`, `responseLength` when the receiver answered |
+| `failed`, refused by the egress policy (#767), the send or its OAuth2 token request | `{outcome: failed, class: internal, reason: egress_…, host}` |
 | `failed`, outcome lost | `{outcome: failed, class: unknown, reason: outcome_unknown}` |
 | `failed` by its OAuth2 token request (#602), no send | `{outcome: failed, class: oauth2_token}` (the recorded `token_class`) |
 | `failed` before a send, or `expired` | `{outcome: failed, class: not_sent, reason}` |
@@ -380,7 +381,11 @@ Every result has `integration`, `kind` and `job`. `class` is one of the eleven s
 reply code (a 550 is `{outcome: failed, status: 550, class: smtp_reply}`); a send the SMTP client
 stopped itself (`starttls_unavailable`, …) has class `smtp_reply` and no `status`. `reason` is one of
 `contact_point_deleted`, `integration_removed`, `integration_disabled`, `kind_unsupported`,
-`settings_invalid`, `secret_unusable`, `redaction_failed`, `outcome_unknown`, `expired`, `internal`.
+`settings_invalid`, `secret_unusable`, `redaction_failed`, `outcome_unknown`, `expired`, `internal`, `egress_mode`, `egress_scheme`,
+`egress_host`, `egress_address`. The last four come with class `internal`: a client that does not know
+them still reads an internal failure. `egress_address` covers both address rules, and `host`
+is the host as it was saved, absent when the contact point changed since the test began or none is
+recorded ([what a tenant learns](egress.md#what-a-tenant-learns)).
 `contentKind` is `json`, `text`, `html`, `xml`, `other` or `none`. A receiver code outside
 100–599 is a failed send with class `internal` and no `status`. A mark that fails before the
 deadline (the worker's database connection lost, or its commit's answer lost) answers
