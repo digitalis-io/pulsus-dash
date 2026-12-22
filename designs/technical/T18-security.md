@@ -619,7 +619,8 @@ targets and the audit export sink. It is a `reqwest` client with:
 - **What a refusal tells the tenant (#767).** A test send, the contact point's health and the
   attempts history name the rule, never the destination (a stored URL is write-only). The two address
   rules (the fixed list, the cluster CIDRs) MUST read the same in every API answer, so that a tenant
-  cannot find the cluster's ranges; no answer, log or row holds a resolved address. The attempt row,
+  cannot tell the cluster's ranges from the rest of the fixed list (a refused address outside that
+  public list can only be the cluster's, which the refusal itself has always shown); no answer, log or row holds a resolved address. The attempt row,
   the log and the metric keep the exact rule for the operator (#615).
 
 **Audit export** (ENT-019): the SIEM sink (syslog over TLS, or OTLP logs) is reached through

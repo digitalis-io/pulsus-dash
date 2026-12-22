@@ -27,7 +27,10 @@ here); [ADR-0074](../../designs/adr/0074-delivery-claims-marks-and-stored-bodies
 `Client.Dial(ctx, DialRequest{Org, Host, Port})` (#574) applies the same mode, allowlist (on the
 host as written), resolver, address rule and 5 s connect timeout to a TCP connection, with the
 same `DeniedError` reasons and no dial when refused; the scheme check does not apply. The caller
-owns the connection and its deadlines. `Client.TLSConfig(host, *TLSOptions)` is the TLS
+owns the connection and its deadlines. `Client.RefuseScheme()` (#767) is the same refusal, counted
+alike, for a notifier that finds its stored URL to be `http` before `Do`: a webhook, Slack or push URL
+saved while `egress.allow_http` was on, or one that is `https` whatever that key says (Teams, a
+webhook with OAuth2). `Client.TLSConfig(host, *TLSOptions)` is the TLS
 configuration `Do` uses (TLS 1.2 or later, the system pool plus the extra CAs, the server name or
 else the host), for a caller that runs its own handshake (STARTTLS).
 
@@ -115,8 +118,11 @@ internal network (#767):
 
 - **One value for a blocked address.** `denied_cidr` and `cluster_cidr` are both `egress_address` in a
   test's answer, and both `denied_cidr` in the contact point's health and the attempts history
-  (`core.DeliveryRefusal.Shown`, applied when the answer is built), so testing literal addresses does
-  not find the cluster's ranges. The rows, the logs and the metric keep the exact rule.
+  (`core.DeliveryRefusal.Shown`, applied when the answer is built), so a tenant
+  cannot tell which addresses inside the fixed deny list are the cluster's. The rows, the logs and the
+  metric keep the exact rule. **The limit:** the fixed deny list is public, so a refused address
+  outside it can only be in `cluster_cidrs`. A cluster on public or other unlisted ranges (such as
+  `198.18.0.0/15`) can be told by the refusal itself, as before #767 by class `internal`.
 - **No address.** No answer, log or row holds the address a name resolved to, the range or the
   exceptions. `egress_address` reads the same for an address typed literally, a name, a name without a
   usable answer and a cluster address. It tells no more than class `internal` did: a name that does

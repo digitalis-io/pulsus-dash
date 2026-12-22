@@ -80,7 +80,12 @@ function failedText(r: TestResult): string {
     return tc(NOT_SENT[r.reason ?? ''] ?? 'contacts.test.notSent.internal');
   }
   const refused = r.class === 'internal' ? EGRESS.get(r.reason ?? '') : undefined;
-  if (refused !== undefined) return tc(refused);
+  if (refused !== undefined) {
+    const own = r.reason === 'egress_address' || r.reason === 'egress_host';
+    return r.kind === 'webhook' && own
+      ? tc('contacts.test.egressToken', { text: tc(refused) })
+      : tc(refused);
+  }
   return tc(CLASS[r.class ?? ''] ?? 'contacts.test.unknown');
 }
 

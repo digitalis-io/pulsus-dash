@@ -326,8 +326,8 @@ export const contactsMessages = {
   'contacts.refusal.mode': 'sending is turned off by the operator',
   'contacts.refusal.scheme': 'the address must use https',
   'contacts.refusal.host': 'the host is not on the operator’s list',
-  'contacts.refusal.denied_cidr': 'the address is on a private network',
-  'contacts.refusal.cluster_cidr': 'the address is inside the cluster',
+  'contacts.refusal.denied_cidr': 'the server’s network rules block its address',
+  'contacts.refusal.cluster_cidr': 'the server’s network rules block its address',
   'contacts.refusal.redirect': 'the receiver redirected, which is not followed',
   'contacts.usedBy.title': 'Used by',
   'contacts.usedBy.none': 'No route sends alerts here.',
@@ -398,10 +398,11 @@ export const contactsMessages = {
   'contacts.test.internal':
     'It could not be sent. The operator’s egress rules may block this address.',
   'contacts.test.egressAddress':
-    'This server blocks this address. An operator can allow it with egress.exceptions.',
+    'This server blocks this address. An operator may be able to allow it with egress.exceptions.',
   'contacts.test.egressHost':
     'This server only allows listed hosts. An operator can add it to egress.allow_hosts.',
-  'contacts.test.egressScheme': 'Use an https URL, or ask an operator to set egress.allow_http.',
+  'contacts.test.egressScheme': 'Use an https URL.',
+  'contacts.test.egressToken': '{text} With OAuth2 it can be the token URL.',
   'contacts.test.egressMode': 'An operator has turned sending off (egress.mode).',
   'contacts.test.tooLarge': 'The answer was too large to read. The message may have arrived.',
   'contacts.test.canceled': 'It was stopped before an answer came.',

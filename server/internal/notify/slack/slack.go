@@ -124,7 +124,7 @@ var (
 func (n *Notifier) Send(ctx context.Context, _ *notify.RenderedNotification, dc *notify.DeliveryCtx) (notify.Receipt, error) {
 	u, ok := dc.Secrets["url"]
 	if !ok || !form.CheckStoredURL(string(u), n.o.AllowHTTP) {
-		return notify.Receipt{}, errBadURL
+		return notify.Receipt{}, form.StoredURLError(dc.Egress, string(u), errBadURL)
 	}
 	h := http.Header{}
 	h.Set("Content-Type", "application/json")

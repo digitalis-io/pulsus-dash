@@ -1881,7 +1881,7 @@ integration's URL or mail server; for a webhook with OAuth2 it can also be that 
 |---|---|---|
 | `egress_address` | the host is at an address the rules block: usually a private one, such as `10.x` or `192.168.x` | use a public address, or ask the operator to allow it with `egress.exceptions` ([how](../operations/alerting.md#allowing-a-blocked-address)) |
 | `egress_host` | only listed hosts may be used, and this one is not listed | ask the operator to add it to `egress.allow_hosts` |
-| `egress_scheme` | the URL is `http` and only `https` is allowed | use an `https` URL |
+| `egress_scheme` | the URL is `http` and must be `https`, also when it was accepted before | use an `https` URL |
 | `egress_mode` | the operator has turned all outbound notifications off | ask the operator |
 
 The answer never repeats your URL, and never says which address the host has or which range blocked

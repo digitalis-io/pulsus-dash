@@ -1195,7 +1195,7 @@ GROUP BY 1, 2, 3 ORDER BY 5 DESC;
 | Reason | Cause | Fix |
 |---|---|---|
 | `mode` | `egress.mode: deny` | change the mode |
-| `scheme` | an `http://` URL without `egress.allow_http` | use `https`, or allow `http` |
+| `scheme` | an `http://` URL without `egress.allow_http`, for example one saved before the key was turned off | use `https`, or set `egress.allow_http: true`. That key does not help a webhook with OAuth2 or a Microsoft Teams URL: they are always `https` |
 | `host` | mode `allowlist` and the host is not in `egress.allow_hosts` | add it |
 | `denied_cidr` | the host resolves to an address in the fixed deny list (private, loopback, link-local, CGNAT, multicast, unique-local) and no exception of that organisation covers it | for a legitimate private receiver, add an `egress.exceptions` entry for that organisation; link-local (the metadata service) and multicast can never be opened. If the host should be public, check its DNS answer from the server's network |
 | `cluster_cidr` | the host resolves to an address in `alerting.delivery.egress.cluster_cidrs` | the receiver is inside the cluster and can never be reached: put it outside, or behind a public address |
@@ -1208,9 +1208,11 @@ the next delivery.
 **What your users see.** A refused test send answers class `internal` with a `reason` (#767):
 `egress_mode`, `egress_scheme`, `egress_host`, or `egress_address` for both `denied_cidr` and
 `cluster_cidr`. The health reason and the attempts history read `denied_cidr` for both. No answer
-names the destination, an address, a range or which of the two address rules refused it, so nobody
-can map your network with test sends: only the log line, the rows and the metric tell the two apart. In the app
-a refused test says what was blocked and names the setting that allows it.
+names the destination, an address, a range or which of the two address rules refused it, so a
+tenant cannot tell your cluster's ranges from the other blocked private ranges: only the log line, the
+rows and the metric do. Cluster ranges outside the fixed deny list (public addresses, or
+`198.18.0.0/15`) are different: a refusal there can only mean the cluster, whatever the reason says.
+In the app a refused test says what was blocked and, where an operator can help, names the setting.
 
 A webhook refused at its **OAuth2 token URL** has no attempt row and no health reason; the job keeps
 it in `token_reason`, and `alerting_delivery_token_failed` logs it with class `internal`.

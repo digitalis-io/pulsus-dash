@@ -137,6 +137,12 @@ func TestOAuth2NeedsHTTPS(t *testing.T) {
 	if _, err := g.n.Send(context.Background(), &notify.RenderedNotification{}, dc); !errors.As(err, &de) || de.Reason != egress.ReasonScheme {
 		t.Errorf("Send with an http url: %v, want DeniedError{scheme}", err)
 	}
+	// The same with the notifier serve builds while allow_http is off (#767).
+	g.n = New(Options{Tokens: g.cache})
+	de = nil
+	if _, err := g.n.AcquireToken(context.Background(), g.dc(stored, false)); !errors.As(err, &de) || de.Reason != egress.ReasonScheme {
+		t.Errorf("AcquireToken with an http url, allow_http off: %v, want DeniedError{scheme}", err)
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.tokens.Load() != 0 || len(g.auths) != 0 {
