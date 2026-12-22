@@ -287,6 +287,8 @@ interface Ident {
   bypassed: boolean;
   /** `REFUSED_MS` after a refusal at the fixed length (#811); 0: none. */
   refusedUntil: number;
+  /** Any request was refused for its cost: no flank, ladder or coarse pass before this time. */
+  heavyUntil: number;
   /** The series count of the last stored response (bounds later runs, §A.9). */
   series: number | null;
   /** Flanks and the ladder stop after an admission refusal, until the identity's view changes. */
@@ -463,6 +465,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         buckets: new Map(),
         bypassed: false,
         refusedUntil: 0,
+        heavyUntil: 0,
         series: null,
         flanksStopped: false,
       };
@@ -971,6 +974,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
           jobs.delete(key);
           if (isApiError(e) && e.scope !== null) observeScope(id.tenant, e.scope, now());
           if (isApiError(e, 'scopeDenied')) store.dropTenant(id.tenant);
+          if (refusedForCost(e)) i.heavyUntil = now() + REFUSED_MS;
           j.settle({ kind: 'error', error: e });
           emit(i.idKey);
           return;
@@ -1024,6 +1028,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         flanksDone = false;
         if (prefetchCovering(i, k, v) === null) need.push(k);
       }
+      if (now() < i.heavyUntil) continue;
       for (const r of requestsFor(need, v.id.stepMs)) {
         const asked = { k0: r.need, k1: r.k1 };
         if (i.series !== null && i.series * runPoints(asked) > HELD_CELLS) continue;
@@ -1034,7 +1039,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
     for (const l of shortLadder(v)) {
       if (i.series !== null && i.series * runPoints(l.run) > HELD_CELLS) continue;
       const li = identOf(atStep(v, l.stepMs, l.factor * v.windowMs));
-      if (li.bypassed || li.flanksStopped) continue;
+      if (li.bypassed || li.flanksStopped || now() < li.heavyUntil) continue;
       const need = bucketsOf(l.run).filter((k) => {
         const s = li.buckets.get(k);
         return !(s !== undefined && prefetchFresh(k, s, v)) && prefetchCovering(li, k, v) === null;
@@ -1346,6 +1351,9 @@ export function createRangeStore(d: StoreDeps): RangeStore {
       await Promise.race([debounced(owner, v, signal), ...failed]);
     } catch (e) {
       if (fines.get(owner)?.vk === viewKey(v)) clearFine(owner);
+      // Released because another view's request was refused: this one falls back too.
+      const i = idents.get(v.idKey);
+      if (signal?.aborted !== true && i !== undefined && isBypassed(i, v)) throw new StoreBypass();
       throw e;
     }
   };
@@ -1451,7 +1459,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
             if (others.length > 0) await behind(owner, v, signal, [first]);
             if (first.outcome?.kind === 'bypass' || overLimit(i, v)) bypass(i);
           } else {
-            if (!ci.bypassed) {
+            if (!ci.bypassed && now() >= ci.heavyUntil) {
               for (const r of coarse) coarseJobs.push(submit(ci, r, v, 'interactive', 'coarse'));
             }
             await behind(owner, v, signal, coarseJobs);
@@ -1481,6 +1489,8 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         emit(i.idKey);
         throw new StoreBypass('range store: refused at the fixed length');
       }
+      // Another view's request was refused, and this one's was cancelled with its release.
+      if (isBypassed(i, v)) throw new StoreBypass();
       // The coarse pass was only a placeholder: with the fine answers here its error says nothing.
       for (const o of outcomes) {
         if (o.kind === 'error') throw o.error;

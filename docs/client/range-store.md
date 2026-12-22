@@ -72,7 +72,8 @@ level too. For `REFUSED_MS` (5 min) windows shorter than the store's request tak
 once (`bypassed(view)`), so a tick doesn't send the heavy query again; a window as long as the request
 uses the store, and so does another step. When the window is as long as the request, the refusal is the
 panel's error. A client timeout (`StalledRequest`: the connection stalled) is always the error. A
-coarse pass refused at such a length is left out and the fine pass goes on.
+coarse pass refused at such a length is left out and the fine pass goes on. After any refusal for its
+cost, an identity gets no flanks, ladder or coarse pass for the same 5 min.
 
 An **identity** is `{tenant, scope, text, vars, rate, rangeMs, stepMs}`: the scope epoch (below),
 the raw text, the variables the text references, the rate chip, the window the range macros see

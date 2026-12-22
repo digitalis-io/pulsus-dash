@@ -572,7 +572,8 @@ function usePromPanelRun(a: PanelRunInput, active: boolean): PanelRun {
 
   const storeState: PanelRun['store'] = sr.view === null ? 'off' : sr.backed ? 'held' : 'bypass';
   const rank = outcome?.rank ?? null;
-  const stale = sr.backed ? sr.stale : NO_STALE;
+  // The store's spans say nothing of a single request's answer (after a refusal, #811).
+  const stale = sr.backed && fromStore(outcome) ? sr.stale : NO_STALE;
   return useMemo(
     () => ({
       text,
