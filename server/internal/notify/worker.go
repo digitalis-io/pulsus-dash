@@ -274,6 +274,7 @@ func (w *Worker) pass(ctx, runCtx context.Context) bool {
 		return false
 	}
 	claimed := false
+	order := store.ClaimOrder{LatestKinds: latestKinds(), PassAfter: orderPassAfter}
 	for _, i := range rand.Perm(len(orgs)) { // #nosec G404 -- a claim order, not a secret
 		free := cap(w.slots) - len(w.slots)
 		if free == 0 {
@@ -286,7 +287,7 @@ func (w *Worker) pass(ctx, runCtx context.Context) bool {
 		cctx, cancel := context.WithTimeout(ctx, claimLimit)
 		err := w.o.DB.Tx(cctx, org, func(ctx context.Context, tx *store.OrgTx) error {
 			var err error
-			jobs, err = tx.ClaimDeliveryJobs(ctx, w.id, min(free, maxClaim))
+			jobs, err = tx.ClaimDeliveryJobs(ctx, w.id, min(free, maxClaim), order)
 			return err
 		})
 		cancel()

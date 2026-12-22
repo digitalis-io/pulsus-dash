@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.70-rc · 2026-12-22 |
+| **Version** | 1.71-rc · 2026-12-22 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md), [ADR-0084](../adr/0084-leader-liveness-is-scheduler-progress.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -1309,6 +1309,11 @@ claim and `claim_expires_at = now() + 3 · timeout + 10 s`
 - **The exception (#703).** An owner-of-origin job, or digest member, whose lineage an owner change
   superseded MUST be finalised `expired` at the send gate, not sent or resent, with no health
   outcome (§4.8.2).
+- **Order (#772, [ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md)).** A claim MUST leave
+  out a job while an earlier unfinished job of its order lane is due within 20 s, but for an ordered
+  (latest-wins) kind. A job that a newer delivered one of its lane overtook MUST be finalised `expired` at
+  its mark, not sent, with no health outcome, and the newer one's freeze MUST have taken over what only it told
+  within the limits of §4.9.
 
 #### T16-040 — Delivery needs a KEK
 **MUST** — With `alerting.delivery.enabled` true (the default), `serve` and `config check --for
@@ -1714,9 +1719,8 @@ type DeliveryError struct {
       - A job whose earlier lane job is in flight (claim live) is held through `HoldDeliveryJob`
         (its `due_at` or `gate_due_at`) for at most 5 s, or until that claim expires, and looks
         again. A retrying or held predecessor blocks nothing.
-      - Only the dispatcher's jobs of an ordered kind get an order key: tests and heartbeats (no
-        thread), the watchdog's meta jobs (a thread, no key) and an older writer's jobs are
-        unordered.
+      - Only the dispatcher's jobs get an order key (every kind's since #772, below): tests and
+        heartbeats, the watchdog's meta jobs and an older writer's jobs are unordered.
       - A held job does not stop its supersede: an unsent older job is superseded by a newer one
         even when a paused rule then holds the newer one (the decided rule; residual: a member of
         the older job alone waits for the resume or the repeat).
@@ -1726,8 +1730,8 @@ type DeliveryError struct {
       sends nothing to an ordered integration, so the incident stays open until no member fires or
       is carried; other kinds get the resolved members as before. Silenced or maintenance members
       end their episode as they do for every kind.
-    - *Claim bound:* an ordered job's send starts only when it ends inside its claim (now + T ≤
-      the claim's local deadline; other kinds keep ADR-0074's stale send). Otherwise the job is left to its claim's expiry and resent as
+    - *Claim bound:* the send of a job with a lane starts only when it ends inside its claim (now + T ≤
+      the claim's local deadline; a job without one keeps ADR-0074's stale send). Otherwise the job is left to its claim's expiry and resent as
       an unknown outcome, so a reclaim never overlaps a request of the claim. **Residual
       (accepted):** delivery is at least once; a request delayed on the network beyond the send
       timeout can still reach PagerDuty after a later resolve and re-open the incident.
@@ -1769,6 +1773,38 @@ type DeliveryError struct {
   - *Kind binding.* `delivery_jobs.integration_kind` records the kind at enqueue; a job whose uid
     now has another kind fails `integration kind changed` before render or send, and the API refuses
     a stored uid under another kind (`contact.integrations.kind.immutable`).
+  - *Order of a group's messages (#772, as built, [ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md)).*
+    Webhook, Slack, Teams, email and push get the messages of one alert group in the order they were
+    decided, each after the one before it has finished. Digests are the exception (#789), and PagerDuty
+    keeps its latest-wins order, above.
+    - *Lane:* `order_key` is SHA-256 of the contact point, the integration uid and the **group key**
+      (`notify.JobOrderKey`), so it goes on when the group ends and fires again. Tests, heartbeats and
+      the watchdog's meta jobs have none.
+    - *Claim:* a job waits while an earlier unfinished job of its lane is due within 20 s: waiting for a
+      slot, being sent, lost with its worker, or retrying. One that is due later (a paused rule, a long
+      `Retry-After`, a token) is passed.
+    - *Freeze:* the message that passes takes over the alert ends of the unfinished and the skipped
+      messages before it (`takeOver`), when the contact point sends resolved alerts: an alert that such a
+      message lists only as ended and no later one lists, by its key and `pulsus_state`. The walk stops at
+      a frozen message, a delivered one, and one that was refused, expired or stuck; it reads past one that
+      failed because its attempts were used up, unless the last of them was a refusal, or because its
+      credential request failed. It also takes over an alert that such a message lists as firing and that the
+      dispatcher names in the payload's `carried`: told before, still firing, left out because it is inhibited
+      (§4.8). That one keeps its mark (new), is listed as held when its rule is paused by then, comes
+      before the ended alerts, and is left out when the history says a delivered message told it. The common labels
+      and annotations keep only what the added alerts share, and the payload is stored with the body, so
+      the history and the preview show the ends.
+    - *Mark:* under the lane's lock a job ends `expired`, `superseded: newer notification`, with no health
+      outcome, once a newer one was delivered; it is held for at most 5 s while an earlier one is in
+      flight (`waiting for an earlier notification of the group`), or a newer one that passed it (`waiting
+      for a newer notification of the group in flight`). A newer one that failed skips nothing.
+    - *Stuck:* a job older than 1 min with more than three claims that made no send is parked for 30 s at
+      each failed load or lost mark (`notification could not be prepared`), so its lane passes it.
+    - *Limits:* ends are lost with a message that took them over and was refused or expired, and with a
+      stuck one; a page can be refused with what it took over (#790); a rule paused before its first page
+      arrived gets none of its own when another message passes. ADR-0086 has them in full.
+    - *Roll:* no migration. An older dispatcher's jobs have no lane; an older worker treats every lane as
+      latest-wins and can lose ends until every replica runs this release.
 - **Labels on the wire (#601).** Each alert carries its episode's labels plus `alertname` (the
   rule title), `pulsus_rule_uid`, `alertstate=firing` and `pulsus_state` (`firing`, `nodata`,
   `error`), which override as on `ALERTS` (§4.7), and `severity` unless the series has one; the
@@ -1800,6 +1836,11 @@ reply 500–599 and a send the client stopped itself (`starttls_unavailable`, `a
 newer job of its order lane supersedes ends `expired` without a new attempt, and with no health
 outcome unless it had a known failed attempt and no newer job of its lane was delivered; one
 held behind an in-flight job keeps its attempts and lifetime (§4.9).
+
+*As built (#772, [ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md)):* the retries of a
+message hold back the later messages of its group to that integration while the next attempt is due within
+20 s, which covers every backoff of the default retries (at most 16 s); a longer wait lets them pass, and
+the message is skipped once a newer one was delivered (§4.9).
 
 *As built (#662):* a push service's 404 or 410 is permanent like any other 4xx; the worker also
 records the endpoint version gone (§4.9), so later notification jobs to it fail unsent.
@@ -1835,7 +1876,9 @@ coalesced notification gets a `coalesced` decision row.
   is read in the worker's mark transaction for every attempt (first sends, retries, unknown
   resends): an attempt without a token is held until the next one, unmarked.
 - **No overtaking.** A digest stays pending, and later notifications of its integration (or of its
-  host) join it rather than overtake it, until its job's body is frozen.
+  host) join it rather than overtake it, until its job's body is frozen. A digest has no order lane
+  (#772, §4.9): while one of the two retries, a digest and a single message of a group can arrive in
+  either order (#789).
 - **Lossless splits.** The worker sends the largest prefix of members that fit untrimmed (the
   integration's alert selection, the text and HTML limits, the notifier's own encoding, at most 8
   renders); the rest stay pending as a sealed remainder with their original keys (`digest_split`
@@ -2070,9 +2113,8 @@ Adaptive Card, email HTML and text, and SMS truncated to 160 characters with a `
 - **The lookup** is one statement in a transaction of its own, before the freeze's and so before the
   organisation's group-key lock, within 1 s a pass of the load (a contact point saved meanwhile makes a
   second pass). A failure leaves the message unmarked (`alerting_new_lookup_failed`,
-  `dash_alerting_new_lookup_failed_total`), never unsent. An all-resolved message does it too and drops
-  the answer, so that it gets no head start on its group's firing message; the jobs stay unordered but
-  for an ordered integration's.
+  `dash_alerting_new_lookup_failed_total`), never unsent. An all-resolved message does none. A message is
+  frozen after the one before it was delivered (#772, §4.9), so what that one told is known.
 - **In a digest** a run start that one member carries holds for the same episode in the others.
 - **The marks are stored** in the job's payload in the transaction that stores the body, so the
   notification preview renders the message that was sent.
@@ -3247,7 +3289,8 @@ credentials.
 | 1.47-rc | 2026-12-14 | #693 part 1 ([ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), Proposed): new §4.6.2 (origins, merges, roles and topology hops as built: stage-1 results as timed Analysis events stamped at their first read, the origin term, merge sets less sticky and human-resolved incidents, the lowest number survives, combined members, path compression, roles, the write order, routing untouched, the topology seam and its metric, the reads, the roll); new T16-042 (merges keep the lowest number and never re-route); §4.6.1 the score's seams and the Analysis kind in the fold order; §4.15 `originEntity`, member `role`, `mergedInto`, merged incidents never listed; §3 AI-039 and SCN-006 add `TestIncidentStoryboardGrouping` |
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
-| 1.70-rc | 2026-12-22 | #792 part 1: new T16-043 (an alert event, the event list and what it says is unknown); §5.1 `GET /alerting/events` |
+| 1.71-rc | 2026-12-22 | #792 part 1: new T16-043 (an alert event, the event list and what it says is unknown); §5.1 `GET /alerting/events` |
+| 1.70-rc | 2026-12-22 | #772 ([ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md), Proposed): §4.9 the messages of a group in order for every kind but PagerDuty (the lane by group key, the claim, the ends taken over at the freeze, the mark, stuck jobs, the limits, the roll); T16-014 what a retry holds back; T16-015 digests excepted; T16-038 the claim's order; §4.11 a resolved message looks nothing up |
 | 1.69-rc | 2026-12-22 | #795 part 1: §4.11 every link of a message opens a page of the app (the old addresses stay and the client replaces them, the tenant, the time range); §5.1 a browser's refused `GET /a/{uid}/{fp}/{win}` gets the client document |
 | 1.68-rc | 2026-12-22 | #764 part B: §5.1 moving a role between contact points; §4.8.4 YAML import and export on the Routing page |
 | 1.67-rc | 2026-12-22 | #783: §4.11 a new alert leads the default title (` (new)`), the push link and the lists: new for an integration until a delivered message carried it in its current run, read from the history before the freeze, the marks stored in the job's payload, `runStart` from the dispatcher, `.New`, `.NewCount` and the webhook's `new`; §4.7 the worker reads the membership for wording only |

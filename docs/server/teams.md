@@ -107,6 +107,10 @@ that would be cut is sent with fewer members instead.
 
 The stored body is POSTed once per attempt; redirects are never followed.
 
+**Order.** The cards of one alert group are posted to the flow in order: a request starts only after the one before
+it was answered. The flow may still post them in another order. A card can also list an alert that ended earlier,
+when it passed a message that had to wait: [order](alert-delivery.md#order).
+
 ## Answers and errors
 
 | Answer | Outcome |

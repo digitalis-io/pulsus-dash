@@ -63,7 +63,7 @@ alerting:
                                 # false enqueues and sends nothing (the outbox is left unconsumed)
     workers: 16                 # sends in flight per process: 1 to 256
     poll: 1s                    # claim poll: 200ms to 10s, +/-20 % jitter, plus a wake-up on new jobs
-    keep_done: 24h              # finished jobs are deleted after this: 1h to 168h (attempt rows stay 13 months)
+    keep_done: 24h              # finished jobs are deleted after this: 1h to 168h, at least job_lifetime (attempt rows stay 13 months)
     job_lifetime: 24h           # a notification not sent within this ends expired: 1h to 168h
     egress:
       cluster_cidrs: []         # the cluster's own ranges (pods, services, nodes): always denied,

@@ -197,7 +197,7 @@ its default.
 | `alerting.delivery.enabled` | `true` | `true` runs the delivery worker and the [dispatcher](alert-dispatcher.md) and needs a KEK: `serve` and `config check --for serve` exit 2 without `kek.provider` (`config: kek.provider: is required when alerting.delivery.enabled is true (configure a KEK, or set alerting.delivery.enabled: false)`, #617); `false` enqueues and sends nothing, leaves the outbox unconsumed and answers a test send `409 delivery_disabled` | — |
 | `alerting.delivery.workers` | `16` | 1 to 256 (`must be between 1 and 256`): sends in flight per process ([alert delivery](alert-delivery.md#configuration)) | — |
 | `alerting.delivery.poll` | `1s` | 200 ms to 10 s (`must be between 200ms and 10s`) | — |
-| `alerting.delivery.keep_done` | `24h` | 1 h to 168 h (`must be between 1h and 168h`): finished jobs are deleted after this | — |
+| `alerting.delivery.keep_done` | `24h` | 1 h to 168 h (`must be between 1h and 168h`): finished jobs are deleted after this. Keep it at least as long as `job_lifetime` ([order](alert-delivery.md#order)) | — |
 | `alerting.delivery.job_lifetime` | `24h` | 1 h to 168 h: a notification not sent within this ends `expired` | — |
 | `alerting.delivery.egress.cluster_cidrs` | `[]` | CIDRs, always denied to deliveries ([egress](egress.md)) | — |
 | `alerting.delivery.host_limits` | `{}` | at most 256 hosts: a lowercase host name (no port, no trailing dot) or a canonical IP address → `{count: 1–1000, interval: 1s–1h}`; every replica the same ([rate limits](../operations/alerting.md#rate-limits-and-digests)); as an environment variable `host=count/interval`, comma-separated | — |

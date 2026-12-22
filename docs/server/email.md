@@ -189,6 +189,10 @@ malformed one gives no `In-Reply-To`, a warning `alerting_email_thread_invalid` 
   record-header error and an alert (a protocol version the relay refuses, also when it arrives over
   TCP as a remote error) are the permanent class `tls`.
 
+**Order.** The mails of one alert group are handed to the relay in order: a session starts only after the one
+before it ended. The relay and the mailbox decide the order in the inbox. A mail can also list an alert that ended
+earlier, when it passed a message that had to wait: [order](alert-delivery.md#order).
+
 ## Outcomes
 
 | Outcome | Class | Row |

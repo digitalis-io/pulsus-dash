@@ -72,7 +72,7 @@ func TestDeliveryClaimTenancy(t *testing.T) {
 			var claimed []ClaimedJob
 			err := d.Tx(itestCtx(t), a, func(ctx context.Context, tx *OrgTx) error {
 				var err error
-				claimed, err = tx.ClaimDeliveryJobs(ctx, worker, 32)
+				claimed, err = tx.ClaimDeliveryJobs(ctx, worker, 32, ClaimOrder{})
 				return err
 			})
 			if err != nil || len(claimed) != 5 {
@@ -126,7 +126,7 @@ func TestDeliveryClaimTenancy(t *testing.T) {
 			}
 			var seen int
 			err = d.Tx(itestCtx(t), b, func(ctx context.Context, tx *OrgTx) error {
-				jobs, err := tx.ClaimDeliveryJobs(ctx, worker, 32)
+				jobs, err := tx.ClaimDeliveryJobs(ctx, worker, 32, ClaimOrder{})
 				for _, j := range jobs {
 					if mine[j.ID] {
 						seen++
