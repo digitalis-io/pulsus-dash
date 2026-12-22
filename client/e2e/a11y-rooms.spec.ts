@@ -131,6 +131,33 @@ test.describe('e2e:a11y-rooms axe', () => {
     }
   }
 
+  // Contact points (#763 §5.3): the list, a new one with every kind's form, and one with errors.
+  for (const theme of ['dark', 'light'] as const) {
+    test(`${theme} contact points: list, editor, errors`, async ({ page }) => {
+      await page.addInitScript((t) => {
+        localStorage.setItem('pulsus-dash.theme', t);
+      }, theme);
+      await open(page, '/t/demo/alerts/contact-points');
+      await expect(page.getByRole('link', { name: 'Ops webhook' })).toBeVisible();
+      expect(await seriousViolations(page)).toEqual([]);
+      expect(await smallTargets(page)).toEqual([]);
+      await open(page, '/t/demo/alerts/contact-points/new');
+      await page.getByRole('button', { name: /^Slack/ }).click();
+      for (const kind of ['Microsoft Teams', 'Email', 'Webhook', 'Web push']) {
+        await page.getByRole('button', { name: 'Add integration' }).click();
+        await page.getByRole('menuitem', { name: new RegExp(`^${kind}`) }).click();
+      }
+      for (const more of await page.getByRole('button', { name: 'Advanced' }).all()) {
+        await more.click();
+      }
+      expect(await seriousViolations(page)).toEqual([]);
+      expect(await smallTargets(page)).toEqual([]);
+      await page.getByRole('button', { name: /^Save/ }).first().click();
+      await expect(page.getByRole('alert')).toBeFocused();
+      expect(await seriousViolations(page)).toEqual([]);
+    });
+  }
+
   test('dark, picker and user menu open', async ({ page }) => {
     await open(page, '/t/demo/boards');
     await openPicker(page);

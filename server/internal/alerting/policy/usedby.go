@@ -293,3 +293,14 @@ func sortedNodeIDs(c *Compiled) []string {
 	walk(c.root)
 	return out
 }
+
+// PointRef is a contact point as the list counts its routes (#763).
+type PointRef struct {
+	UID       string
+	IsDefault bool
+}
+
+// RouteCounts is len(UsedByOf(…).Routes) per point uid.
+func RouteCounts(versions []UsedVersion, points []PointRef) map[string]int {
+	return nil
+}

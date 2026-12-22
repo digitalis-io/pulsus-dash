@@ -4527,7 +4527,7 @@ components:
       type: object
       additionalProperties: false
       required: [name, integrations]
-      description: A contact point as written. uid on create (absent = generated); on PUT absent or the path's. version, etag, createdAt, updatedAt and health are type-checked and ignored, so a GET body is a valid PUT body.
+      description: A contact point as written. uid on create (absent = generated); on PUT absent or the path's. version, etag, createdAt, updatedAt, health, limitsState and managedBy are type-checked and ignored, so a GET body is a valid PUT body.
       properties:
         uid: { type: string, pattern: '^[a-z0-9-]{1,40}$' }
         name: { type: string, minLength: 1, maxLength: 100 }
@@ -4543,6 +4543,7 @@ components:
         updatedAt: { type: string, format: date-time, readOnly: true }
         health: { type: object, readOnly: true, description: The read health; ignored }
         limitsState: { type: string, readOnly: true, description: The read view's rate-limit activation (#633); ignored }
+        managedBy: { type: string, readOnly: true, description: The read view's managedBy (#763); ignored }
     ContactPointCreate:
       type: object
       additionalProperties: false
@@ -4563,6 +4564,7 @@ components:
         updatedAt: { type: string, format: date-time, readOnly: true }
         health: { type: object, readOnly: true, description: The read health; ignored }
         limitsState: { type: string, readOnly: true, description: The read view's rate-limit activation (#633); ignored }
+        managedBy: { type: string, readOnly: true, description: The read view's managedBy (#763); ignored }
     ContactPoint:
       type: object
       additionalProperties: false
@@ -4582,6 +4584,7 @@ components:
         integrations: { type: array, items: { $ref: '#/components/schemas/Integration' } }
         health: { $ref: '#/components/schemas/ContactPointHealth' }
         limitsState: { type: string, x-go-type: string, enum: [pending_upgrade, active, deactivated], readOnly: true, description: 'The deployment''s rate-limit activation (#633): rateLimit and email digest mode are enforced only while active; pending_upgrade until every replica runs a release that obeys them' }
+        managedBy: { type: string, readOnly: true, description: 'What manages the contact point (#763), such as provisioning:heartbeat; absent when it is edited here' }
     ContactPointHealth:
       type: object
       additionalProperties: false
@@ -4615,6 +4618,8 @@ components:
         version: { type: integer, format: int64 }
         updatedAt: { type: string, format: date-time }
         integrations: { type: array, items: { $ref: '#/components/schemas/IntegrationSummary' } }
+        managedBy: { type: string, description: 'What manages the contact point (#763), such as provisioning:heartbeat; absent when it is edited here' }
+        routeCount: { type: integer, minimum: 0, description: 'The number of routes its used-by answer lists (#763, ALR-063); absent while the notification policy cannot be read' }
     ContactPointList:
       type: object
       additionalProperties: false

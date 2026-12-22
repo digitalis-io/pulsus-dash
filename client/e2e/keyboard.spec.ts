@@ -248,6 +248,7 @@ async function shellLoops(s: Script): Promise<void> {
       ['Metrics', '/t/demo/explore/metrics'],
       ['Logs', '/t/demo/explore/logs'],
       ['Rules', '/t/demo/alerts/rules'],
+      ['Contact points', '/t/demo/alerts/contact-points'],
       ['Admin', '/t/demo/admin'],
       ['Boards', '/t/demo/boards'],
     ] as const) {
@@ -683,6 +684,8 @@ async function shellLoops(s: Script): Promise<void> {
       '/t/demo/admin',
       '/t/demo/alerts/rules',
       '/t/demo/alerts/rules/new',
+      '/t/demo/alerts/contact-points',
+      '/t/demo/alerts/contact-points/new',
       '/t/demo/dev/gallery',
     ]) {
       await chrome(s, url);
@@ -694,6 +697,40 @@ async function shellLoops(s: Script): Promise<void> {
   await test.step('L20b Alerts: the Rules room and the rule editor', async () => {
     await s.drain('rules', () => s.goto('/t/demo/alerts/rules'));
     await s.drain('new rule', () => s.goto('/t/demo/alerts/rules/new'));
+  });
+
+  // #763: create, replace a secret and delete without a pointer, with the focus of §4.2 and §4.5;
+  // then every control of the list, the new editor and a saved contact point.
+  await test.step('L20c Alerts: contact points', async () => {
+    const card = page.getByRole('group', { name: /^Slack/ });
+    await s.goto('/t/demo/alerts/contact-points');
+    await s.on('link "Add contact point"');
+    await expect.poll(() => s.path()).toBe('/t/demo/alerts/contact-points/new');
+    await s.ready();
+    await s.focus('textbox "Name"');
+    await h.type('Keyboard');
+    await s.on(/^button "Slack/);
+    // The new card's first field has the focus.
+    await expect(card.getByLabel('Webhook URL', { exact: true })).toBeFocused();
+    await press('Control+s');
+    await expect(page.getByRole('alert')).toBeFocused();
+    await s.on(/^button "Slack, Webhook URL/);
+    await expect(card.getByLabel('Webhook URL', { exact: true })).toBeFocused();
+    await h.type('https://hooks.example.test/one');
+    await press('Control+s');
+    await expect(page.getByText('v1', { exact: true })).toBeVisible();
+    await s.on('button "Replace Webhook URL"');
+    await expect(card.getByLabel('Webhook URL', { exact: true })).toBeFocused();
+    await h.type('https://hooks.example.test/two');
+    await press('Control+s');
+    await expect(page.getByText('v2', { exact: true })).toBeVisible();
+    await s.on('button "Delete"');
+    await expect(page.getByRole('dialog', { name: 'Delete Keyboard?' })).toBeVisible();
+    await s.on('button "Delete contact point"');
+    await expect.poll(() => s.path()).toBe('/t/demo/alerts/contact-points');
+    await s.drain('contact points', () => s.goto('/t/demo/alerts/contact-points'));
+    await s.drain('new contact point', () => s.goto('/t/demo/alerts/contact-points/new'));
+    await s.drain('contact point', () => s.goto('/t/demo/alerts/contact-points/ops-webhook'));
   });
 
   await test.step('L22 Chart frames: the crosshair slider of every chart', async () => {

@@ -1,0 +1,112 @@
+/**
+ * A test send's answer in plain words (#763 §4.6, ALR-061): what happened and what to do, with the
+ * status, the content kind and the length on a Details line. Never an enum's name.
+ */
+import type { components } from '../../api/gen/schema';
+import { isApiError } from '../../api/types';
+import { kindLabel } from './kinds';
+import { tc, type ContactsMessageId } from './t';
+
+export type TestResult = components['schemas']['ContactPointTestResult'];
+
+export interface TestText {
+  readonly tone: 'ok' | 'failed' | 'unknown';
+  readonly text: string;
+  readonly details: string | null;
+}
+
+/** The texts a kind has before the general ones, by status. */
+const PER_KIND: Readonly<Record<string, Readonly<Record<number, ContactsMessageId>>>> = {
+  teams: { 202: 'contacts.test.teamsAccepted' },
+};
+
+function httpText(kind: string, status: number): string {
+  const v = { kind: kindLabel(kind), status };
+  const own = PER_KIND[kind]?.[status];
+  if (own !== undefined) return tc(own, v);
+  if (status === 401 || status === 403) return tc('contacts.test.credential', v);
+  if (status === 404 || status === 410) return tc('contacts.test.gone', v);
+  if (status === 429) return tc('contacts.test.busy', v);
+  if (status >= 300 && status < 400) return tc('contacts.test.redirect', v);
+  if (status >= 500) return tc('contacts.test.broken', v);
+  return tc('contacts.test.refused', v);
+}
+
+function smtpText(status: number | undefined): string {
+  if (status === undefined) return tc('contacts.test.smtpPlain');
+  return status === 535 ? tc('contacts.test.smtpSignIn') : tc('contacts.test.smtp', { status });
+}
+
+/** The classes whose text needs no value. */
+const CLASS: Readonly<Record<string, ContactsMessageId>> = {
+  oauth2_token: 'contacts.test.token',
+  body_too_large: 'contacts.test.tooLarge',
+  canceled: 'contacts.test.canceled',
+  timeout: 'contacts.test.timeout',
+  dns: 'contacts.test.dns',
+  connect_refused: 'contacts.test.connect',
+  connection_reset: 'contacts.test.reset',
+  tls: 'contacts.test.tls',
+  internal: 'contacts.test.internal',
+  unknown: 'contacts.test.unknown',
+};
+
+const NOT_SENT: Readonly<Record<string, ContactsMessageId>> = {
+  contact_point_deleted: 'contacts.test.notSent.contact_point_deleted',
+  integration_removed: 'contacts.test.notSent.integration_removed',
+  integration_disabled: 'contacts.test.notSent.integration_disabled',
+  kind_unsupported: 'contacts.test.notSent.kind_unsupported',
+  settings_invalid: 'contacts.test.notSent.settings_invalid',
+  secret_unusable: 'contacts.test.notSent.secret_unusable',
+  redaction_failed: 'contacts.test.notSent.redaction_failed',
+  outcome_unknown: 'contacts.test.unknown',
+  expired: 'contacts.test.notSent.expired',
+  internal: 'contacts.test.notSent.internal',
+};
+
+function failedText(r: TestResult): string {
+  if (r.class === 'http_status' && r.status !== undefined) return httpText(r.kind, r.status);
+  if (r.class === 'smtp_reply') return smtpText(r.status);
+  if (r.class === 'not_sent') {
+    return tc(NOT_SENT[r.reason ?? ''] ?? 'contacts.test.notSent.internal');
+  }
+  return tc(CLASS[r.class ?? ''] ?? 'contacts.test.unknown');
+}
+
+const CONTENT: Readonly<Record<string, ContactsMessageId>> = {
+  json: 'contacts.test.contentKind.json',
+  text: 'contacts.test.contentKind.text',
+  html: 'contacts.test.contentKind.html',
+  xml: 'contacts.test.contentKind.xml',
+  other: 'contacts.test.contentKind.other',
+  none: 'contacts.test.contentKind.none',
+};
+
+function detailsOf(r: TestResult): string | null {
+  const content = r.contentKind === undefined ? undefined : CONTENT[r.contentKind];
+  const parts = [
+    ...(r.status === undefined ? [] : [tc('contacts.test.detailStatus', { status: r.status })]),
+    ...(content === undefined ? [] : [tc('contacts.test.detailKind', { kind: tc(content) })]),
+    ...(r.responseLength === undefined
+      ? []
+      : [tc('contacts.test.detailLength', { n: r.responseLength })]),
+  ];
+  return parts.length === 0 ? null : parts.join(', ');
+}
+
+export function resultText(r: TestResult, timeoutSeconds: number): TestText {
+  return { tone: 'unknown', text: '', details: null };
+}
+
+const REFUSED: Readonly<Record<string, ContactsMessageId>> = {
+  test_running: 'contacts.test.running',
+  integration_disabled: 'contacts.test.enableIt',
+  delivery_disabled: 'contacts.test.deliveryOff',
+  test_timeout: 'contacts.test.notStarted',
+  secret_store_unconfigured: 'contacts.error.noKek',
+};
+
+/** A test request that got no test result. */
+export function refusedText(e: unknown): TestText {
+  return { tone: 'unknown', text: '', details: null };
+}

@@ -1,0 +1,158 @@
+/** Deleting a contact point (#763 §4.7, ALR-063, acceptance 3): never without seeing what uses it. */
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { StubApi } from '../../../api/StubApi';
+import {
+  ApiError,
+  ContactConflictError,
+  ContactUsedByError,
+  type ContactPointUsedBy,
+} from '../../../api/types';
+import { point } from '../../../test/contactsKit';
+import { installResizeObserver } from '../../../test/fakeResizeObserver';
+import { locationOf, renderApp } from '../../../test/renderApp';
+
+beforeEach(() => {
+  installResizeObserver();
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const DIGEST = `sha256:${'a'.repeat(64)}`;
+const route = (name: string, viaDefault = false) => ({
+  routeId: name,
+  name,
+  path: ['root', name],
+  versions: ['1'],
+  explicit: !viaDefault,
+  viaDefault,
+});
+const rules = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({
+    uid: `r-${String(i)}`,
+    title: `Rule ${String(i)}`,
+    basis: 'observed' as const,
+    routeIds: ['pay'],
+  }));
+
+async function open(used: Partial<ContactPointUsedBy>) {
+  const api = new StubApi();
+  (await api.contacts()).reset([point()], { payments: used });
+  const del = vi.spyOn(api, 'deleteContactPoint');
+  const usedBy = vi.spyOn(api, 'contactPointUsedBy');
+  const app = renderApp('/t/demo/alerts/contact-points/payments', { api });
+  const press = async (): Promise<HTMLElement> => {
+    await app.user.click(await screen.findByRole('button', { name: 'Delete' }));
+    return screen.findByRole('dialog', { name: 'Delete Payments?' });
+  };
+  return { ...app, api, del, usedBy, press };
+}
+
+const confirm = (d: HTMLElement) =>
+  within(d).findByRole<HTMLButtonElement>('button', { name: 'Delete contact point' });
+
+describe('delete (#763 §4.7)', () => {
+  it('confirms plainly when nothing uses it', async () => {
+    const s = await open({});
+    const d = await s.press();
+    await s.user.click(await confirm(d));
+    await waitFor(() => {
+      expect(locationOf(s.router)).toMatch(/\/alerts\/contact-points(\?|$)/);
+    });
+    expect(s.del.mock.calls).toEqual([['payments', '7', undefined]]);
+  });
+
+  it('lists routes and rules and needs the box, then sends the digest it showed', async () => {
+    const s = await open({
+      routes: [route('pay', true)],
+      rules: rules(120),
+      rulesTotal: 120,
+      digest: DIGEST,
+      scope: 'readable',
+    });
+    const d = await s.press();
+    expect(await within(d).findByText('pay')).toBeTruthy();
+    expect(within(d).getAllByRole('link', { name: /^Rule \d+$/ })).toHaveLength(100);
+    await s.user.click(within(d).getByRole('button', { name: 'Show all 120' }));
+    expect(within(d).getAllByRole('link', { name: /^Rule \d+$/ })).toHaveLength(120);
+    expect(within(d).getByText(/until another default is set/)).toBeTruthy();
+    expect(within(d).getByText('Only rules you can read are listed.')).toBeTruthy();
+    expect((await confirm(d)).disabled).toBe(true);
+    await s.user.click(within(d).getByRole('checkbox', { name: /^I understand/ }));
+    await s.user.click(await confirm(d));
+    await waitFor(() => {
+      expect(s.del.mock.calls).toEqual([['payments', '7', DIGEST]]);
+    });
+  });
+
+  it('offers no delete while a policy names it', async () => {
+    const s = await open({ routes: [route('pay')], deletable: false });
+    const d = await s.press();
+    expect(await within(d).findByText(/Point these routes elsewhere first/)).toBeTruthy();
+    expect(within(d).queryByRole('button', { name: 'Delete contact point' })).toBeNull();
+    expect(within(d).queryByRole('checkbox')).toBeNull();
+  });
+
+  it('shows the new lists when they changed, with the box cleared', async () => {
+    const s = await open({ routes: [route('pay')], digest: DIGEST });
+    const now = {
+      ...(await s.api.contactPointUsedBy('payments')),
+      routes: [route('pay'), route('ops')],
+      digest: `sha256:${'b'.repeat(64)}`,
+    };
+    s.del.mockRejectedValueOnce(new ContactUsedByError('used_by_changed', now));
+    const d = await s.press();
+    await s.user.click(await within(d).findByRole('checkbox', { name: /^I understand/ }));
+    await s.user.click(await confirm(d));
+    expect(await within(d).findByText(/changed while you were looking/)).toBeTruthy();
+    expect(within(d).getByText('ops')).toBeTruthy();
+    expect(within(d).getByRole<HTMLInputElement>('checkbox').checked).toBe(false);
+    s.del.mockResolvedValueOnce(undefined);
+    await s.user.click(within(d).getByRole('checkbox'));
+    await s.user.click(await confirm(d));
+    await waitFor(() => {
+      expect(s.del.mock.calls[1]?.[2]).toBe(now.digest);
+    });
+  });
+
+  it.each([
+    [
+      'in use',
+      new ApiError('conflict', 'm', { detail: { hint: { reason: 'contact_point_in_use' } } }),
+      /policy still names it/,
+    ],
+    ['stale', new ContactConflictError(point({ version: 8 })), /Someone saved it since/],
+  ])('%s: gives the reason and no delete', async (_, error, text) => {
+    const s = await open({});
+    s.del.mockRejectedValueOnce(error);
+    const d = await s.press();
+    await s.user.click(await confirm(d));
+    expect(await within(d).findByText(text)).toBeTruthy();
+    expect(within(d).queryByRole('button', { name: 'Delete contact point' })).toBeNull();
+  });
+
+  it('org-wide refusal gives the reason and no delete', async () => {
+    const s = await open({ routes: [route('pay')] });
+    const u = await s.api.contactPointUsedBy('payments');
+    s.del.mockRejectedValueOnce(new ContactUsedByError('org_wide_required', u));
+    const d = await s.press();
+    await s.user.click(await within(d).findByRole('checkbox', { name: /^I understand/ }));
+    await s.user.click(await confirm(d));
+    expect(await within(d).findByText(/not yours to read/)).toBeTruthy();
+    expect(within(d).queryByRole('button', { name: 'Delete contact point' })).toBeNull();
+  });
+
+  it('offers Retry, not delete, when what uses it cannot be read', async () => {
+    const s = await open({});
+    await screen.findByRole('button', { name: 'Delete' });
+    s.usedBy.mockRejectedValue(new ApiError('unavailable', 'm'));
+    const d = await s.press();
+    expect(await within(d).findByText(/can’t be deleted yet/)).toBeTruthy();
+    expect(within(d).queryByRole('button', { name: 'Delete contact point' })).toBeNull();
+    s.usedBy.mockRestore();
+    await s.user.click(within(d).getByRole('button', { name: 'Retry' }));
+    expect(await confirm(d)).toBeTruthy();
+  });
+});

@@ -47,7 +47,6 @@ import {
   type ResyncExpect,
   type AlertRuleListItem,
   type AlertRuleSummary,
-  type ContactPointPage,
   type PreviewDraft,
   type RuleFilterOption,
   type RuleImportItem,
@@ -80,23 +79,6 @@ const OPTIONS_PAGE = 50;
 
 /** The stub's one folder: every rule is in it. */
 const ROOT_FOLDER = { uid: 'root', title: 'Root' } as const;
-
-/** The stub's contact points: one default, no fallback (#577). */
-const STUB_CONTACT_POINTS: ContactPointPage = {
-  items: [
-    {
-      uid: 'ops-webhook',
-      name: 'Ops webhook',
-      isDefault: true,
-      isFallback: false,
-      isHeartbeat: false,
-      version: 1,
-      updatedAt: '2026-11-18T09:30:00.000Z',
-      integrations: [],
-    },
-  ],
-  truncated: false,
-};
 
 /** A duration of the interval pattern in ms (`1m` → 60 000); NaN otherwise. */
 function durationMs(d: string): number {
@@ -955,10 +937,6 @@ export class StubRules {
         // A spec the save refuses is skipped.
       }
     }
-  }
-
-  contactPoints(): ContactPointPage {
-    return structuredClone(STUB_CONTACT_POINTS);
   }
 
   preview(

@@ -1,0 +1,198 @@
+/** The kind registry (#763 §3.4): nothing lost in a round trip, and each kind's body and checks. */
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { FULL, saved } from '../../test/contactsKit';
+import { invalidKey, splitList, type Form, type FormValue } from './form';
+import { KINDS, kindOf, type KindDef } from './kinds';
+
+const kind = (k: string): KindDef => {
+  const d = kindOf(k);
+  if (d === undefined) throw new Error(`no kind ${k}`);
+  return d;
+};
+
+/** The settings with every saved secret as keep: what an untouched save sends. */
+function kept(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(kept);
+  if (typeof v !== 'object' || v === null) return v;
+  if ('set' in v) return { keep: true };
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, kept(x)]));
+}
+
+const secret = (value: string): FormValue => ({ op: 'set', value, status: null });
+const KEY = 'B'.repeat(87);
+
+/** Each kind's form filled in, and the body its server page documents. */
+const FILLED: Readonly<Record<string, { form: Form; body: unknown }>> = {
+  slack: {
+    form: { '/url': secret('https://hooks.example.test/T0') },
+    body: { url: { value: 'https://hooks.example.test/T0' } },
+  },
+  teams: {
+    form: { '/url': secret('https://flow.example.test/x?sig=1') },
+    body: { url: { value: 'https://flow.example.test/x?sig=1' } },
+  },
+  email: {
+    form: {
+      '/to': 'a@example.test, b@example.test',
+      '/from': 'dash@example.test',
+      '/host': 'smtp.example.test',
+      '/port': '587',
+      '/auth': true,
+      '/auth/username': 'u',
+      '/auth/password': secret(' p '),
+      '/digest': true,
+      '/digest/severities': 'SEV3, SEV4',
+      '/digest/intervalSeconds': '600',
+    },
+    body: {
+      to: ['a@example.test', 'b@example.test'],
+      from: 'dash@example.test',
+      host: 'smtp.example.test',
+      port: 587,
+      auth: { username: 'u', password: { value: ' p ' } },
+      digest: { severities: ['SEV3', 'SEV4'], intervalSeconds: 600 },
+    },
+  },
+  webhook: {
+    form: {
+      '/url': secret('https://hook.example.test/x'),
+      '/method': 'PUT',
+      '/auth/kind': 'bearer',
+      '/auth/token': secret('t'),
+      '/headers': [
+        { id: 'a', base: null, name: 'X-A', secret: false, value: '1', slot: { op: 'none' } },
+        {
+          id: 'b',
+          base: null,
+          name: 'X-B',
+          secret: true,
+          value: '',
+          slot: { op: 'set', value: 's', status: null },
+        },
+      ],
+      '/signing': true,
+      '/signing/secret': secret('0123456789abcdef'),
+      '/maxAlerts': '10',
+      '/tls/clientCert': secret('CERT'),
+      '/tls/clientKey': secret('KEY'),
+    },
+    body: {
+      url: { value: 'https://hook.example.test/x' },
+      method: 'PUT',
+      auth: { kind: 'bearer', token: { value: 't' } },
+      headers: [
+        { name: 'X-A', value: '1' },
+        { name: 'X-B', secretValue: { value: 's' } },
+      ],
+      signing: { secret: { value: '0123456789abcdef' } },
+      maxAlerts: 10,
+      tls: { clientCert: { value: 'CERT' }, clientKey: { value: 'KEY' } },
+    },
+  },
+  push: {
+    form: {
+      '/subscription/endpoint': secret('https://push.example.test/1'),
+      '/subscription/keys/p256dh': secret(KEY),
+      '/subscription/keys/auth': secret('A'.repeat(22)),
+      '/urgency': 'high',
+    },
+    body: {
+      subscription: {
+        endpoint: { value: 'https://push.example.test/1' },
+        keys: { p256dh: { value: KEY }, auth: { value: 'A'.repeat(22) } },
+      },
+      urgency: 'high',
+    },
+  },
+};
+
+describe('kind registry (#763 §3.4)', () => {
+  it.each(Object.keys(FULL))('round trip: %s keeps every setting', (k) => {
+    const d = kind(k);
+    const settings = { ...FULL[k], x: 1 };
+    expect(d.write(d.read(settings), settings)).toEqual(kept(settings));
+  });
+
+  it.each(Object.keys(FILLED))('writes the documented body of a new %s', (k) => {
+    const d = kind(k);
+    const form = { ...d.create(), ...FILLED[k]?.form };
+    expect(d.check(form)).toEqual([]);
+    expect(d.write(form, {})).toEqual(FILLED[k]?.body);
+  });
+
+  it('has one error per required field of an empty form, at its pointer', () => {
+    expect(KINDS.length).toBeGreaterThan(0);
+    for (const d of KINDS) {
+      const empty = d.create();
+      const want = d.fields
+        .filter((f) => f.required === true && (f.when?.(empty) ?? true))
+        .map((f) => ({ pointer: f.pointer, key: invalidKey(f.pointer) }));
+      expect(want.length).toBeGreaterThan(0);
+      expect(d.check(empty)).toEqual(want);
+    }
+  });
+
+  it('has a form for every kind of the API', () => {
+    const yaml = readFileSync(join(process.cwd(), '..', 'api', 'openapi.yaml'), 'utf8');
+    const block = /\n {4}IntegrationWrite:\n(.*?)\n {4}\w/s.exec(yaml)?.[1] ?? '';
+    const kinds = [...block.matchAll(/^ {10}(\w+): '#/gm)].map((m) => m[1]);
+    expect(kinds.length).toBeGreaterThan(3);
+    expect(KINDS.map((k) => k.kind).sort()).toEqual([...kinds].sort());
+  });
+
+  it('checks URLs, addresses, ranges and header names', () => {
+    const w = kind('webhook');
+    const bad = (form: Form, d = w): string[] =>
+      d.check({ ...d.create(), ...form }).map((e) => `${e.pointer} ${e.key}`);
+    const url = { '/url': secret('https://hook.example.test/x') };
+    expect(bad({ '/url': secret('hook.example.test') })).toEqual(['/url contact.url.invalid']);
+    expect(bad({ '/url': secret('https://u:p@hook.example.test') })).toEqual([
+      '/url contact.url.invalid',
+    ]);
+    expect(bad({ '/url': secret('http://flow.example.test') }, kind('teams'))).toEqual([
+      '/url contact.url.invalid',
+    ]);
+    expect(bad({ ...url, '/maxAlerts': '1001' })).toEqual(['/maxAlerts contact.maxAlerts.invalid']);
+    const h = (name: string) => ({
+      id: name,
+      base: null,
+      name,
+      secret: false,
+      value: '',
+      slot: { op: 'none' as const },
+    });
+    expect(bad({ ...url, '/headers': [h('X-A'), h('x-a'), h('a b')] })).toEqual([
+      '/headers/1/name contact.headers.name.invalid',
+      '/headers/2/name contact.headers.name.invalid',
+    ]);
+    expect(bad({ ...url, '/tls/clientCert': secret('CERT') })).toEqual([
+      '/tls/clientKey contact.secret.pair_required',
+    ]);
+    const mail = { '/host': 'h', '/from': 'a@b', '/to': 'a@b, nobody' };
+    expect(bad(mail, kind('email'))).toEqual(['/to contact.to.invalid']);
+  });
+
+  it('splits addresses outside quotes', () => {
+    expect(splitList('"Lee, Sam" <s@x.test>, b@x.test;\nc@x.test,')).toEqual([
+      '"Lee, Sam" <s@x.test>',
+      'b@x.test',
+      'c@x.test',
+    ]);
+  });
+
+  it('summarises without a secret', () => {
+    const of = (k: string): string => kind(k).summary(kind(k).read(FULL[k] ?? {}));
+    expect(of('slack')).toBe('Incoming webhook · ends 3f9a');
+    expect(of('teams')).toBe('Workflows webhook');
+    expect(of('email')).toBe('"Lee, Sam" <sam@example.test> +1');
+    expect(of('webhook')).toBe('PUT · OAuth2 · signed · client certificate');
+    expect(of('push')).toBe('Browser subscription');
+    const s = kind('slack');
+    expect(s.summary({ '/url': { op: 'set', value: 'sk-canary', status: saved('3f9a') } })).toBe(
+      'Incoming webhook · ends 3f9a',
+    );
+  });
+});
