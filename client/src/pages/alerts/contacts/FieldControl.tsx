@@ -43,6 +43,8 @@ export interface FieldProps {
   readonly beforeForm: Form | null;
   readonly errors: readonly ContactError[];
   readonly readOnly: boolean;
+  /** The kind's name. */
+  readonly name: string;
   readonly labelOf: (pointer: string) => string;
   readonly onChange: (values: Readonly<Record<string, FormValue>>, field: string) => void;
 }
@@ -389,16 +391,17 @@ export function FieldControl(p: FieldProps): JSX.Element {
     secret?.op === 'keep' && !sameValue(p.form[def.pointer], p.savedForm[def.pointer])
       ? tc('contacts.secret.bound', { label: p.labelOf(def.binds ?? '').toLowerCase() })
       : null;
-  // Moving a saved integration elsewhere leaves something behind (an open incident).
+  // Moving a saved integration elsewhere leaves something behind (an open incident or alert).
   const moved =
     def.moved !== undefined &&
     p.settings !== null &&
     !sameValue(p.form[def.pointer], p.savedForm[def.pointer])
-      ? tc(def.moved)
+      ? tc(def.moved, { name: p.name })
       : null;
   // An error says what the hint would.
   const failed = errorOf(p.errors, def.pointer) !== null;
-  const hint = failed ? null : (moved ?? bound ?? (def.hint === undefined ? null : tc(def.hint)));
+  const said = [moved, bound].filter((x) => x !== null).join(' ');
+  const hint = failed ? null : said !== '' ? said : def.hint === undefined ? null : tc(def.hint);
   const wide = FULL.has(def.type) || def.url !== undefined || def.wide === true;
   const rows = def.type === 'headers' || def.type === 'details';
   if (rows && p.readOnly && sameValue(p.form[def.pointer], [])) return <></>;
@@ -415,11 +418,7 @@ export function FieldControl(p: FieldProps): JSX.Element {
         <Plain {...p} describedBy={hint === null ? undefined : id} />
       )}
       {hint !== null && (
-        <p
-          id={id}
-          className={cx(styles['hint'])}
-          {...(moved === null && bound === null ? {} : { role: 'status' })}
-        >
+        <p id={id} className={cx(styles['hint'])} {...(said === '' ? {} : { role: 'status' })}>
           {hint}
         </p>
       )}

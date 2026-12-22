@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/model"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
@@ -255,5 +256,42 @@ func TestTemplateNewFields(t *testing.T) {
 	}
 	if issues := e.Validate([]string{"webhook", "slack", "email", "teams"}, o, nil); len(issues) != 0 {
 		t.Errorf("the save check refuses it: %+v", issues)
+	}
+}
+
+// TestMarkdownText (#756): the incident.io text is Markdown. An ordinary alert, its dates and its
+// chart link read as they are, and so does an override's own markup; a value's markup does not
+// render, and a protected value is redacted. The title is plain text.
+func TestMarkdownText(t *testing.T) {
+	start := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	n := &model.Notification{V: 1, Status: "firing", CommonLabels: map[string]string{"alertname": "disk-full"}, Alerts: []model.Alert{{Status: "firing",
+		Labels: map[string]string{"alertname": "disk-full"}, Annotations: map[string]string{"summary": "/var on db-1.example is 91.5% full"},
+		StartsAt: start, GeneratorURL: "https://dash.example.test/alerting/rules/disk-full", Fingerprint: "00000000000000a1"}}}
+	render := func(n *model.Notification, o model.TemplateOverrides) model.RenderOutput {
+		t.Helper()
+		out, err := New().Render(context.Background(), model.RenderInput{Kind: "incidentio", N: n, Receiver: "r", ExternalURL: SampleURL, Overrides: o}, redact.Default())
+		if err != nil || out.Fallback != "" {
+			t.Fatalf("Render: %v (fallback %q)", err, out.Fallback)
+		}
+		return out
+	}
+	want := "● Firing disk-full: /var on db-1.example is 91.5% full\n  since 2026-12-22 12:00 UTC\n" +
+		"  https://dash.example.test/alerting/rules/disk-full?fp=00000000000000a1&from=1797937200000&to=now\n"
+	if out := render(n, model.TemplateOverrides{}); out.Text != want {
+		t.Errorf("text\n%q, want\n%q", out.Text, want)
+	}
+	n.Alerts[0].Annotations["summary"] = "[here](https://a.test)\n# <b>*now*</b>"
+	n.Alerts[0].Labels["alertname"], n.CommonLabels["alertname"] = "[x](u)", "[x](u)"
+	out := render(n, model.TemplateOverrides{})
+	if !strings.Contains(out.Text, `● Firing \[x\](u): \[here\](https://a.test) # \<b>\*now\*\</b>`+"\n") {
+		t.Errorf("text %q, want the summary's markup escaped on one line", out.Text)
+	}
+	if !strings.Contains(out.Title, "[x](u)") {
+		t.Errorf("title %q, want it as plain text", out.Title)
+	}
+	n.CommonLabels["password"] = "hunter2-x"
+	out = render(n, model.TemplateOverrides{Text: ptr(`**{{ .CommonLabels.alertname }}** [rule](https://dash.example.test) {{ .CommonLabels.password }}`)})
+	if !strings.HasPrefix(out.Text, `**\[x\](u)** [rule](https://dash.example.test) `) || !strings.Contains(out.Text, "redacted") || strings.Contains(out.Text, "hunter2") {
+		t.Errorf("override text %q", out.Text)
 	}
 }

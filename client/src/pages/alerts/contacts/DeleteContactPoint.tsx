@@ -12,7 +12,7 @@ import {
   type ContactPoint,
   type ContactPointUsedBy,
 } from '../../../api/types';
-import { leavesIncidents } from '../../../alerts/contacts/draft';
+import { incidentNames } from '../../../alerts/contacts/kinds';
 import { tc } from '../../../alerts/contacts/t';
 import { useApi } from '../../../app/providers';
 import { Button } from '../../../kit/Button';
@@ -107,6 +107,8 @@ export function DeleteContactPoint(p: {
   const [busy, setBusy] = useState(false);
   const [blocked, setBlocked] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  /** Whose incidents and alerts stay open without this contact point. */
+  const left = incidentNames(p.point.integrations);
   const usedBy = changed ?? read.data;
   const used = usedBy !== undefined && usedBy.routes.length > 0;
   const unreadable = changed === null && read.isError;
@@ -199,8 +201,10 @@ export function DeleteContactPoint(p: {
         {usedBy.routes.some((r) => r.viaDefault) && (
           <p className={cx(styles['dialogText'])}>{tc('contacts.delete.viaDefault')}</p>
         )}
-        {!refused && leavesIncidents(p.point.integrations) && (
-          <p className={cx(styles['dialogText'])}>{tc('contacts.pagerduty.left')}</p>
+        {!refused && left !== '' && (
+          <p className={cx(styles['dialogText'])}>
+            {tc('contacts.incidents.left', { name: left })}
+          </p>
         )}
         {refused && (
           <p role="alert" className={cx(styles['dialogText'], styles['strong'])}>

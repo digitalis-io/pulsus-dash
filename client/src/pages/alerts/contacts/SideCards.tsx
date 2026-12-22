@@ -3,13 +3,13 @@ import { useId, type JSX, type ReactNode } from 'react';
 import { Link, type To } from 'react-router';
 import type { ContactPoint, ContactPointSummary, ContactPointUsedBy } from '../../../api/types';
 import {
-  opensIncidents,
   ROLES,
   type ContactDraft,
   type DeliveryForm,
   type Role,
 } from '../../../alerts/contacts/draft';
 import type { ContactError } from '../../../alerts/contacts/errors';
+import { incidentNames } from '../../../alerts/contacts/kinds';
 import { tc } from '../../../alerts/contacts/t';
 import { t } from '../../../i18n/t';
 import { Button } from '../../../kit/Button';
@@ -40,8 +40,8 @@ const errorAt = (errors: readonly ContactError[], field: string): string | null 
 
 export function DeliveryCard(p: {
   readonly delivery: DeliveryForm;
-  /** Send resolved is on for good: an integration's incidents close only on a resolve. */
-  readonly incidents: boolean;
+  /** The kinds whose incidents close only on a resolve, by name: send resolved is on for good. '' none. */
+  readonly incidents: string;
   readonly errors: readonly ContactError[];
   readonly readOnly: boolean;
   readonly limits: ContactPoint['limitsState'];
@@ -69,14 +69,14 @@ export function DeliveryCard(p: {
   );
   const check = (member: 'sendResolved' | 'rateLimit', label: string): JSX.Element => {
     const field = `/delivery/${member}`;
-    const locked = member === 'sendResolved' && p.incidents;
+    const locked = member === 'sendResolved' && p.incidents !== '';
     const error = errorAt(p.errors, field);
     return (
       <div data-field={`|${field}`}>
         <CheckField
           isSelected={p.delivery[member] || locked}
           isDisabled={p.readOnly || locked}
-          {...(locked ? { hint: tc('contacts.pagerduty.resolved') } : {})}
+          {...(locked ? { hint: tc('contacts.incidents.resolved', { name: p.incidents }) } : {})}
           onChange={(on) => {
             p.onChange({ [member]: on }, field);
           }}
@@ -105,7 +105,11 @@ export function DeliveryCard(p: {
               tc('contacts.delivery.interval'),
             )}
           </div>
-          <p className={cx(styles['hint'])}>{tc('contacts.delivery.limitHint')}</p>
+          <p className={cx(styles['hint'])}>
+            {p.incidents === ''
+              ? tc('contacts.delivery.limitHint')
+              : tc('contacts.incidents.limit', { name: p.incidents })}
+          </p>
           {p.limits !== undefined && p.limits !== 'active' && (
             <p className={cx(styles['hint'])}>{tc('contacts.delivery.limitsPending')}</p>
           )}
@@ -125,13 +129,14 @@ export function RolesCard(p: {
   readonly onMove?: ((role: Role) => void) | undefined;
   readonly onChange: (role: Role, on: boolean) => void;
 }): JSX.Element {
+  const incidents = incidentNames(p.draft.integrations);
   return (
     <SideCard title={tc('contacts.roles.title')}>
       {ROLES.map((r) => {
         const holder = p.holders[r];
         const on = p.draft.roles[r];
         const error = errorAt(p.errors, `/${r}`);
-        const barred = r === 'isHeartbeat' && opensIncidents(p.draft);
+        const barred = r === 'isHeartbeat' && incidents !== '';
         const taken = tc('contacts.roles.taken', { name: '\n' }).split('\n');
         return (
           <div key={r} data-field={`|/${r}`}>
@@ -144,7 +149,7 @@ export function RolesCard(p: {
               error={error}
               hint={
                 barred && error === null ? (
-                  tc('contacts.pagerduty.heartbeat')
+                  tc('contacts.incidents.heartbeat', { name: incidents })
                 ) : holder === undefined || error !== null ? (
                   tc(`contacts.roles.${r}`)
                 ) : (

@@ -344,3 +344,50 @@ describe('disabled buttons (#763 review r1)', () => {
     expect(got, `text-muted on ${fill}`).toBeGreaterThanOrEqual(4.5);
   });
 });
+
+/** A colour in OKLab, where a distance follows what the eye tells apart. */
+function oklab(theme: Theme, key: string): Rgb {
+  const [r, g, b] = rgba(hexOf(theme, key))
+    .slice(0, 3)
+    .map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)) as [
+    number,
+    number,
+    number,
+  ];
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+  ];
+}
+
+describe.each(['dark', 'light'] as const)('the contact point kinds, %s (#763, #756)', (theme) => {
+  const css = readFileSync(
+    join(process.cwd(), 'src/pages/alerts/shared/KindIcon.module.css'),
+    'utf8',
+  );
+  const kinds = [...css.matchAll(/--kind-hue: var\(--([\w-]+)\)/g)]
+    .map((m) => m[1] ?? '')
+    .filter((k) => k !== 'text-muted');
+  const apart = (a: string, b: string): number =>
+    Math.hypot(...oklab(theme, a).map((v, i) => v - (oklab(theme, b)[i] ?? 0)));
+
+  it('carry their icon at 4.5:1 and are told apart', () => {
+    expect(kinds).toHaveLength(7);
+    for (const [i, k] of kinds.entries()) {
+      expect(ratio(stack(theme, k), stack(theme, 'text-on-tint')), k).toBeGreaterThanOrEqual(4.5);
+      for (const other of kinds.slice(i + 1)) {
+        expect(apart(k, other), `${k} and ${other}`).toBeGreaterThanOrEqual(0.09);
+      }
+    }
+  });
+
+  it('indigo is no state', () => {
+    for (const s of ['ok', 'watch', 'degraded', 'failing', 'unknown']) {
+      expect(apart('kind-indigo', s), s).toBeGreaterThanOrEqual(0.15);
+    }
+  });
+});

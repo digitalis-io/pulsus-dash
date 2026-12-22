@@ -65,6 +65,16 @@ describe('test results (#763 §4.6)', () => {
     expect(text({ kind: 'pagerduty', class: 'http_status', status: 400 })).toContain(
       'Check the integration key',
     );
+    const io = { kind: 'incidentio' };
+    expect(text({ ...io, outcome: 'success', status: 202, latencyMs: 90 })).toBe(
+      'Sent in 90 ms. incident.io accepted it: look for an alert marked TEST on the source’s page, and resolve it there.',
+    );
+    expect(text({ ...io, class: 'http_status', status: 402 })).toBe(
+      'incident.io refused it (402): the account has no credits left for this. Nobody is paged until that is fixed.',
+    );
+    expect(text({ ...io, class: 'http_status', status: 401 })).toBe(
+      'incident.io refused the credential (401).',
+    );
     const smtp = { kind: 'email', class: 'smtp_reply' };
     expect(text({ ...smtp, status: 535 })).toContain('refused the sign-in');
     expect(text({ ...smtp, status: 550 })).toBe('The mail server refused it (550).');

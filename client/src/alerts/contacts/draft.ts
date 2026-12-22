@@ -129,14 +129,13 @@ function writeIntegration(i: IntegrationDraft): Json {
   return { ...i.base, uid: i.uid, kind: i.kind, disabled: i.disabled, settings };
 }
 
-/** Whether an integration opens incidents (PagerDuty): resolved notifications then always go out. */
-export function opensIncidents(d: ContactDraft): boolean {
-  return d.integrations.some((i) => kindOf(i.kind)?.incidents === true);
+/** The first integration that opens incidents: resolved notifications then always go out. */
+function opener(d: ContactDraft): IntegrationDraft | undefined {
+  return d.integrations.find((i) => kindOf(i.kind)?.incidents === true);
 }
 
-/** Whether a saved contact point holds one of them: without it, its open incidents stay open. */
-export const leavesIncidents = (saved: readonly Integration[]): boolean =>
-  saved.some((i) => kindOf(i.kind)?.incidents === true);
+/** Whether an integration opens incidents (PagerDuty) or alerts (incident.io). */
+export const opensIncidents = (d: ContactDraft): boolean => opener(d) !== undefined;
 
 /** Send resolved as it is shown and saved; the user's own choice stays in the draft. */
 export function sendsResolved(d: ContactDraft): boolean {
@@ -190,8 +189,10 @@ export function checkDraft(d: ContactDraft): { pointer: string; messageKey: stri
   if (d.integrations.length > MAX_INTEGRATIONS) {
     add('/integrations', 'contact.integrations.invalid');
   }
-  if (d.roles.isHeartbeat && opensIncidents(d))
-    add('/isHeartbeat', 'contact.isHeartbeat.pagerduty');
+  const open = opener(d);
+  if (d.roles.isHeartbeat && open !== undefined) {
+    add('/isHeartbeat', `contact.isHeartbeat.${open.kind}`);
+  }
   const range = (member: string, text: string, min: number, max: number): void => {
     if (/^\d{1,6}$/.test(text.trim()) && Number(text) >= min && Number(text) <= max) return;
     add(`/delivery/${member}`, `contact.delivery.${member.replace('/', '.')}.invalid`);

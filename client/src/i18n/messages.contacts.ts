@@ -108,6 +108,10 @@ export const contactsMessages = {
   'contacts.kind.pagerduty.help':
     'In PagerDuty, open the service, add an Events API v2 integration and copy its integration key.',
   'contacts.kind.pagerduty.what': 'An incident for whoever is on call',
+  'contacts.kind.incidentio': 'incident.io',
+  'contacts.kind.incidentio.help':
+    'In incident.io, open Alerts, then Sources, and create an HTTP source. Its setup page shows the URL and the token.',
+  'contacts.kind.incidentio.what': 'An alert that can page whoever is on call',
   'contacts.kind.email': 'Email',
   'contacts.kind.email.help':
     'Mail goes through your own SMTP server: ask whoever runs it for the host, port and sign-in.',
@@ -148,15 +152,25 @@ export const contactsMessages = {
   'contacts.detail.value': 'Detail {n} value',
   'contacts.detail.add': 'Add detail',
   'contacts.detail.remove': 'Remove detail {n}',
-  'contacts.pagerduty.moved':
-    'If an incident is open, resolve it in PagerDuty: it stays where it was opened. Alerts still firing reach the new one at their next repeat.',
-  'contacts.pagerduty.left':
-    'If an incident is open, resolve it in PagerDuty: it stays open there.',
-  'contacts.pagerduty.test': 'A test opens an incident marked TEST: resolve it in PagerDuty after.',
-  'contacts.pagerduty.resolved':
-    'PagerDuty needs this: an incident closes only when its alert resolves.',
-  'contacts.pagerduty.heartbeat':
-    'A heartbeat can’t go to PagerDuty: it would keep an incident open and page.',
+  'contacts.field.url.source': 'Alert source URL',
+  'contacts.rule.sourceUrl':
+    'Paste the URL of an HTTP source, starting with https, without ?token=: api.incident.io/v2/alert_events/http/…',
+  'contacts.rule.sourceToken': 'Paste only the token, without Bearer or spaces.',
+  // The kinds that open an incident or an alert: {name} is theirs.
+  'contacts.incidents.and': '{a} and {b}',
+  'contacts.incidents.grouped':
+    'One alert per alert group: another problem that joins it may not page again.',
+  'contacts.incidents.moved':
+    'If something is still open in {name}, resolve it there. Alerts still firing reach the new place at their next repeat.',
+  'contacts.incidents.left':
+    'If something is still open in {name}, resolve it there: it stays open.',
+  'contacts.incidents.test':
+    'A test is real and can page whoever is on call. It is marked TEST: resolve it in {name} after.',
+  'contacts.incidents.resolved':
+    'Always on for {name}: what it opened closes only when the alert resolves.',
+  'contacts.incidents.heartbeat': 'A heartbeat can’t go to {name}: it would stay open and page.',
+  'contacts.incidents.limit':
+    'Above the limit, alerts wait. Then the latest message of each group goes to {name}; any other integration gets one digest.',
   'contacts.field.to': 'To',
   'contacts.hint.addresses': 'Separate addresses with commas.',
   'contacts.rule.addresses':
@@ -266,6 +280,7 @@ export const contactsMessages = {
   'contacts.summary.slack': 'Incoming webhook',
   'contacts.summary.teams': 'Workflows webhook',
   'contacts.summary.pagerduty': '{region} region · severity {severity}',
+  'contacts.summary.incidentio': 'HTTP alert source',
   'contacts.summary.ends': 'ends {last4}',
   'contacts.summary.more': '{first} +{n}',
   'contacts.summary.signed': 'signed',
@@ -371,7 +386,7 @@ export const contactsMessages = {
   'contacts.error.headerErased':
     'Enter a value: leaving it empty would erase the saved secret. To keep that, tick Secret.',
   'contacts.error.rebind':
-    'Enter it again: the saved one was set for a different server or token URL.',
+    'Enter it again: the saved one was set for a different server, token URL or source.',
   'contacts.error.pair': 'The certificate and its key go together: paste both.',
   'contacts.error.certExpired': 'This certificate has expired.',
   'contacts.error.keyMismatch': 'This key does not belong to the certificate.',
@@ -400,6 +415,10 @@ export const contactsMessages = {
     'Sent in {ms} ms. It opened an incident marked TEST, which stays open until you resolve it in PagerDuty.',
   'contacts.test.pagerdutyKey':
     'PagerDuty did not accept the event (400). Check the integration key.',
+  'contacts.test.incidentioAccepted':
+    'Sent in {ms} ms. incident.io accepted it: look for an alert marked TEST on the source’s page, and resolve it there.',
+  'contacts.test.incidentioCredits':
+    'incident.io refused it (402): the account has no credits left for this. Nobody is paged until that is fixed.',
   'contacts.test.pending': 'No answer within {s} s. It may still have arrived.',
   'contacts.test.credential': '{kind} refused the credential ({status}).',
   'contacts.test.gone': 'This address no longer exists ({status}).',
