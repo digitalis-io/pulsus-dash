@@ -411,6 +411,28 @@ describe('lost create, rarer (#798)', () => {
     },
   );
 
+  it.each(['unknown', 'unavailable', 'internal'] as const)(
+    'a create that landed but was answered as failed (%s): what was typed since is kept',
+    async (kind) => {
+      const s = await open('new', [point({ isDefault: true })]);
+      await s.user.type(screen.getByRole('textbox', { name: 'Name' }), 'Mine');
+      await addSlack(s.user);
+      s.create.mockImplementationOnce((body) => {
+        s.contacts.create(body);
+        return Promise.reject(new ApiError(kind, 'm'));
+      });
+      await s.user.click(save());
+      await waitFor(() => {
+        expect(save()).not.toBeDisabled();
+      });
+      await s.user.type(screen.getByRole('textbox', { name: 'Name' }), ' 2');
+      s.create.mockRejectedValueOnce(lost());
+      await s.user.click(save());
+      expect(await screen.findByText(/Your first save went through/)).toBeTruthy();
+      expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' }).value).toBe('Mine 2');
+    },
+  );
+
   it('uid taken by a deleted one: a new uid', async () => {
     const s = await loseBoth();
     s.contacts.remove(s.uid, '1');

@@ -245,6 +245,30 @@ describe('unit:text-widget', () => {
     expect(r.querySelector('code')?.textContent).toBe('up{env="$env"}');
   });
 
+  it('a loading variable only in code: shown at once, in links too it waits (#798 review r1)', async () => {
+    const k = await fresh();
+    const none = new Map<string, string>();
+    const states = new Map([
+      ['env', { kind: 'loading' }],
+      ['gone', { kind: 'unset' }],
+    ]);
+    const v = render(
+      k.board(text('Use `$env` $gone\n\n```\nup{env="$env"}\n```'), { vars: none, states }),
+    );
+    await settle();
+    const r = region('Runbook');
+    expect(r).toHaveAttribute('data-text-state', 'content');
+    expect(within(r).getByText('$env')).toBeInTheDocument();
+    expect(r.textContent).toContain('$gone');
+    const flush = () => act(() => new Promise<void>((done) => setTimeout(done, 100)));
+    for (const content of ['[go](/t/demo/boards?env=$env)', '`$env` $gone $env']) {
+      v.rerender(k.board(text(content), { vars: none, states }));
+      await flush();
+      expect(r, content).toHaveAttribute('data-text-state', 'loading');
+      expect(r.textContent, content).toBe(messages['panel.loading']);
+    }
+  });
+
   it('the editor, while the list loads: no "not shown" line about the variable (#788)', async () => {
     const k = await fresh();
     const none = new Map<string, string>();
