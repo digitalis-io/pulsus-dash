@@ -961,9 +961,14 @@ Panning and zooming a line panel paints at once and sharpens:
   range at full resolution in its first frame: the board keeps one window either side of every
   line panel loaded.
 - **Zoom out** (`-`, or the time range picker) about the centre shows data at once: the board
-  keeps 3× and 9× the window loaded in the background, at a coarser step.
+  keeps 3× and 9× the window loaded in the background, at a coarser step, where that takes only a few
+  requests.
 - **Zoom in** (`=`) shows the data already loaded at once, then sharpens it in a short fade (a cut
   when the system asks for reduced motion).
+- **One level of detail.** All parts of a line chart have the same level of detail, whatever you
+  loaded first, refreshed or moved to. It changes only when the chart's step does, as when you zoom.
+  For long ranges the database keeps averages over fixed blocks of time, and a block can be a little
+  longer than the step: a chart with a point every 10 minutes may show blocks of 12 minutes.
 - After a refresh, data being checked again is shown under a light hatch until the new data lands.
 
 Data a panel loaded is reused for 5 minutes at most without the server confirming your access; if

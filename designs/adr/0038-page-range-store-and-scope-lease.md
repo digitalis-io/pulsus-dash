@@ -4,6 +4,7 @@
 |---|---|
 | **Status** | Accepted (on merge of #304, owner's delegate, 2026-11-27) |
 | **Amends** | [ADR-0021](0021-query-planning-is-server-side.md) §1 (the step comes from the chart width: the client may now choose a ladder step, the server validates and still plans); [ADR-0014](0014-typescript-react-web-client.md) §3 (a line frame may hold more than its window, with a `fit`); [ADR-0034](0034-grid-part-joined-into-one-chunk.md) §3 (stitched spans are copied once on the main thread, bounded by the store's budgets; the worker table is unchanged) |
+| **Amended by** | [ADR-0087](0087-range-requests-of-one-length-per-step.md) (§1: a value also depends on the length of its request, so every request of a step has one length; §2: a fresh bucket is kept; §4: settled after the longer of 5 min and the request's pad) |
 | **Source** | Issue #304 (smooth zoom and pan: overscan, prefetch, progressive refine) |
 | **See** | [T04](../technical/T04-wire-format-and-data-plane.md) §4.4 v1 note, T04-017, T04-018; [T07](../technical/T07-scene-query-planner.md) §4.6 v1 note, T07-012; [T02](../technical/T02-vis-engine.md) §4.3; [T06](../technical/T06-bff-architecture.md) bootstrap; [09](../product/09-performance-contract.md) PRF-026, PRF-028, PRF-030 |
 

@@ -7,9 +7,9 @@
  * A board's first query can run before the engine boots and so goes as JSON (R3). A line panel's
  * range run is the range store's (#315): a settled window is served from the buckets it holds, so
  * invalidating the query alone sends nothing. So a case either opens its board in the page once a
- * boot board has started the engine (`withBootedBoard`: the panel's first run is a cold store load
- * that asks for DSF, and its own response is the held span, so the frame takes the chunk by
- * reference), or presses Refresh now, which moves the refresh epoch: the view's visible run, then
+ * boot board has started the engine (`withBootedBoard`: the panel's first run is a cold load that
+ * asks for DSF; the frame takes the chunk by reference where the panel is outside the store,
+ * `DIRECT`), or presses Refresh now, which moves the refresh epoch: the view's visible run, then
  * its flanks and zoom-out ladder, are read again, each its own request, and stitched by value.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -68,6 +68,13 @@ declare global {
 const LINE: PanelInput[] = [
   { id: 'a', title: 'A', text: 'inspector_two', grid: [0, 0, 12, 8], vis: { kind: 'line' } },
 ];
+/**
+ * A line panel outside the range store (`@ start()` depends on the request's window): one request
+ * per window, whose answer goes to the frame by reference (E1 to E3). A store-backed one draws a
+ * copy: its requests bring points that are dropped (#811, ADR-0087).
+ */
+const DIRECT_QUERY = 'inspector_two @ start()';
+const DIRECT: PanelInput[] = LINE.map((p) => ({ ...p, text: DIRECT_QUERY }));
 
 test.use({ baseURL: HTTP_BFF, viewport: { width: 1440, height: 900 } });
 
@@ -232,9 +239,8 @@ const bodyOf = (r: Request): RangeBody | null => {
 };
 
 /**
- * Lets the first range request of `query` through and holds every later one (the view's flanks and
- * ladder) until `release`, so the frame keeps the cold load's own answer: by reference on DSF, and
- * the only data the panel has. `first` is that request's body once sent.
+ * Lets the first range request of `query` through and holds every later one until `release`, so the
+ * frame keeps the cold load's own answer: by reference on DSF, and the only data the panel has. `first` is that request's body once sent.
  */
 async function holdAfterFirst(
   page: Page,
@@ -324,7 +330,7 @@ test.describe('e2e:engine-dsf', () => {
     only(info, 'lavapipe');
     test.setTimeout(120_000);
     let reference = '';
-    await withLineBoard(page, request, LINE, '&engine=canvas2d', async () => {
+    await withLineBoard(page, request, DIRECT, '&engine=canvas2d', async () => {
       await expect(panel(page, 'a').locator('[data-frame-ready="true"]')).toHaveCount(1);
       await expect(legendRows(page, 'a')).toHaveCount(2);
       reference = await legend(page, 'a');
@@ -336,9 +342,9 @@ test.describe('e2e:engine-dsf', () => {
     await withBootedBoard(
       page,
       request,
-      LINE,
+      DIRECT,
       async () => {
-        traffic = rangeTraffic(page, 'inspector_two');
+        traffic = rangeTraffic(page, DIRECT_QUERY);
         before = await decodes(page);
         await page.evaluate(() => (window.__bodyReads = []));
       },
@@ -346,7 +352,7 @@ test.describe('e2e:engine-dsf', () => {
         const start = before;
         if (start === null) throw new Error('no start');
         await onEngine(page, 'a');
-        // The visible run, then the flanks and the ladder: every request answered and decoded.
+        // Every request answered and decoded.
         await expect
           .poll(async () => {
             const done = (await decodes(page)).done - start.done;
@@ -375,9 +381,8 @@ test.describe('e2e:engine-dsf', () => {
   }, info) => {
     only(info, 'lavapipe');
     test.setTimeout(120_000);
-    // Two cold loads of the same view, each in a fresh page (a fresh range store), its flanks and
-    // ladder held: the panel's only data is its visible run's answer, as DSF by reference, then
-    // as JSON values (the decoder disabled before the board opens).
+    // Two cold loads of the same view, each in a fresh page: the panel's only data is its request's
+    // answer, as DSF by reference, then as JSON values (the decoder disabled before the board opens).
     const run = async (dsf: boolean): Promise<string> => {
       let before: Decodes | null = null;
       let hold: Awaited<ReturnType<typeof holdAfterFirst>> | null = null;
@@ -385,11 +390,11 @@ test.describe('e2e:engine-dsf', () => {
       let path = '';
       const ready = async (): Promise<void> => {
         if (!dsf) await page.evaluate(() => window.__dashProbe?.decoder(false));
-        hold = await holdAfterFirst(page, 'inspector_two');
-        traffic = rangeTraffic(page, 'inspector_two');
+        hold = await holdAfterFirst(page, DIRECT_QUERY);
+        traffic = rangeTraffic(page, DIRECT_QUERY);
         before = await decodes(page);
       };
-      await withBootedBoard(page, request, LINE, ready, async () => {
+      await withBootedBoard(page, request, DIRECT, ready, async () => {
         const start = before;
         const h = hold;
         if (start === null || h === null) throw new Error('no start');
@@ -422,7 +427,7 @@ test.describe('e2e:engine-dsf', () => {
   }, info) => {
     only(info, 'lavapipe');
     test.setTimeout(120_000);
-    // Two cold loads of the same view, each in a fresh page, flanks and ladder held (as E2): the
+    // Two cold loads of the same view, each in a fresh page (as E2): the
     // JSON values (the decoder disabled), then the DSF chunk by reference, whose hover rows must
     // equal the JSON run's and whose legend Select highlights the key.
     const run = async (dsf: boolean, onData: () => Promise<void>): Promise<void> => {
@@ -431,11 +436,11 @@ test.describe('e2e:engine-dsf', () => {
       let traffic = { accept: [] as string[], type: [] as string[] };
       const ready = async (): Promise<void> => {
         if (!dsf) await page.evaluate(() => window.__dashProbe?.decoder(false));
-        hold = await holdAfterFirst(page, 'inspector_two');
-        traffic = rangeTraffic(page, 'inspector_two');
+        hold = await holdAfterFirst(page, DIRECT_QUERY);
+        traffic = rangeTraffic(page, DIRECT_QUERY);
         before = await decodes(page);
       };
-      await withBootedBoard(page, request, LINE, ready, async () => {
+      await withBootedBoard(page, request, DIRECT, ready, async () => {
         const start = before;
         const h = hold;
         if (start === null || h === null) throw new Error('no start');

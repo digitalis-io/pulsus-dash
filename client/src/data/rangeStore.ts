@@ -11,6 +11,10 @@
  * paint, a cold line view is fetched coarse first (width / 4) with the fine pass 120 ms later,
  * and a line view's zoom-out ladder (3×, 9×) is prefetched in the background.
  *
+ * Every request of a step has one length (#811, ADR-0087): PulsusDB picks the rollup level from it,
+ * so parts fetched apart are of one level. A request covers `RUN_BUCKETS` buckets and a few points
+ * past them that are dropped; `write` keeps only the buckets that weren't fresh.
+ *
  * The context gate (#562, ADR-0075; a 'gated' store): the flanks and the ladder (the context) are
  * queued but not started while a panel or Explore query is fetching, and start once none has for
  * `CONTEXT_QUIET_MS`; the ladder is fetched only once armed (a gesture, or `LADDER_IDLE_MS` of an
@@ -18,21 +22,25 @@
  */
 import type { Api } from '../api/Api';
 import { isApiError } from '../api/types';
-import { atStep, coarseStep, ladderOf } from '../boards/rangeView';
+import { atStep, coarseStep, ladderOf, type LadderLevel } from '../boards/rangeView';
 import type { TimeWindow } from '../engine/api';
 import {
   bucketLastMs,
   bucketOf,
   bucketStartMs,
   bucketsOf,
-  runsOf,
+  padOf,
+  settleMs,
+  windowsOf,
   BUCKET_STEPS,
+  RUN_BUCKETS,
   type Run,
+  type Window,
 } from './buckets';
 import type { RangeResult, ScopeStamp } from './decode';
 import { fillRange, type StepSource } from './rangeFill';
 import { createScheduler, type RangeClass, type Scheduler } from './rangeScheduler';
-import { withTimeout } from './requestTimeout';
+import { StalledRequest, withTimeout } from './requestTimeout';
 import { mergeCompleteness, slice, spanBytes, stitch, type Part } from './rangeStitch';
 import type { Grid } from './step';
 
@@ -106,14 +114,21 @@ export interface RangeStore {
   staleSpans(v: RangeView): string;
   /** Every visible bucket is held and fresh for `v` (a load would issue no request). */
   fresh(v: RangeView): boolean;
-  bypassed(idKey: string): boolean;
+  /**
+   * `v` takes today's single request: its identity is not admitted (§4.2), or its fixed-length
+   * request was refused and is longer than `v` needs (#811).
+   */
+  bypassed(v: Pick<RangeView, 'idKey' | 'grid'>): boolean;
   scopeOf(tenant: string): string;
   /** A cached read is allowed: the current epoch was confirmed less than 5 min ago. */
   leaseValid(tenant: string): boolean;
   /** Order and lease (§4.5): `atMs` is the receipt time of the response or bootstrap. */
   observeScope(tenant: string, sc: ScopeObservation, atMs: number): void;
   dropTenant(tenant: string): void;
-  /** Notifies the tenant's subscribers of a lease that has expired since the last tick. */
+  /**
+   * Notifies the tenant's subscribers of a lease that has expired since the last tick, and an
+   * identity's of a refusal that has (`REFUSED_MS`).
+   */
   tick(): void;
   /** `key`: an `idKey`, or a tenant. */
   subscribe(key: string, cb: () => void): () => void;
@@ -150,8 +165,8 @@ export const ASSEMBLY_BYTES = 64 << 20;
 export const HELD_CELLS = 1 << 21;
 /** A cached read is served only this long after the epoch was last confirmed (§4.5). */
 export const LEASE_MS = 300_000;
-/** A bucket that ends this long before its segment's anchor is settled (§4.3). */
-export const SETTLED_MS = 300_000;
+/** A ladder level that takes more requests isn't prefetched: a zoom-out loads it (#811). */
+export const LADDER_MAX_REQUESTS = 3;
 /** The data crossfade (ADR-0039, T02-007). */
 export const FADE_MS = 150;
 /** The fine pass follows the coarse one after the view is unchanged this long (T07-011). */
@@ -172,10 +187,16 @@ export const LADDER_IDLE_MS = 5_000;
  * their limit) is asked for again; the server's `Retry-After` counts when it is longer, up to
  * `BUSY_MAX_MS`, and up to a fifth is added so that panels don't come back together. The run keeps
  * its slot while it waits, so a busy server gets fewer requests at a time; after the last one the
- * refusal is the load's error. A coarse pass isn't sent again: the fine one is.
+ * refusal is the load's error. A coarse pass isn't sent again: the fine one is. A run is on screen
+ * for the buckets a view needs of it, not for the others its fixed length adds (#811).
  */
 export const BUSY_WAITS_MS: readonly number[] = [500, 1_000, 2_000];
 export const BUSY_MAX_MS = 5_000;
+/**
+ * After PulsusDB refused a request of the fixed length for its cost, windows shorter than such a
+ * request take the panel's single request for this long (#811): each new try costs a heavy query.
+ */
+export const REFUSED_MS = 300_000;
 /** A visible run is fetched at most this many times per load (responses discarded by scope). */
 const LOAD_ATTEMPTS = 4;
 
@@ -198,6 +219,12 @@ export interface StoreDeps {
    * armed (today's behaviour). 'gated' (the page's store): the context gate (#562).
    */
   readonly context?: 'eager' | 'gated';
+  /** The request lengths (tests only); default: the table and `LADDER_MAX_REQUESTS`. */
+  readonly lengths?: {
+    readonly buckets: (stepMs: number) => number;
+    readonly pad: (stepMs: number) => number;
+    readonly ladder: number;
+  };
 }
 
 /** The filters member of a key: none without filters, so an unfiltered key is unchanged (#193). */
@@ -258,6 +285,10 @@ interface Ident {
   readonly family: string;
   readonly buckets: Map<number, Segment>;
   bypassed: boolean;
+  /** `REFUSED_MS` after a refusal at the fixed length (#811); 0: none. */
+  refusedUntil: number;
+  /** Any request was refused for its cost: no flank, ladder or coarse pass before this time. */
+  heavyUntil: number;
   /** The series count of the last stored response (bounds later runs, §A.9). */
   series: number | null;
   /** Flanks and the ladder stop after an admission refusal, until the identity's view changes. */
@@ -276,6 +307,10 @@ interface JobState {
   readonly key: string;
   readonly ident: Ident;
   readonly run: Run;
+  /** The oldest bucket a view asked it for; lower once a load waits for an older one. */
+  need: number;
+  /** A load past the lease waits for it: its volatile buckets replace the held ones (§4.5). */
+  forced: boolean;
   readonly epoch: number;
   readonly anchorMs: number;
   readonly purpose: Purpose;
@@ -317,21 +352,12 @@ interface PendingFine {
 
 const abortError = (): DOMException => new DOMException('cancelled', 'AbortError');
 
-const settled = (k: number, s: Segment): boolean =>
-  bucketLastMs(k, s.result.stepMs) < s.anchorMs - SETTLED_MS;
-
-const fresh = (k: number, s: Segment, v: { epoch: number; anchorMs: number }): boolean =>
-  s.epoch === v.epoch && (settled(k, s) || s.anchorMs === v.anchorMs);
-
 /**
- * Fresh enough for a flank or the ladder: fresh, or fetched under the same refresh epoch at an
- * anchor at most `PREFETCH_MAX_AGE_MS` older (a relative refresh moved it).
+ * PulsusDB refused the query for its cost or ran out of time on it: its samples, memory and time grow
+ * with the request's length.
  */
-const prefetchFresh = (k: number, s: Segment, v: { epoch: number; anchorMs: number }): boolean =>
-  fresh(k, s, v) ||
-  (s.epoch === v.epoch &&
-    s.anchorMs <= v.anchorMs &&
-    v.anchorMs - s.anchorMs <= PREFETCH_MAX_AGE_MS);
+const refusedForCost = (e: unknown): boolean =>
+  isApiError(e, 'tooBroad') || (isApiError(e, 'timeout') && !(e instanceof StalledRequest));
 
 const viewKey = (v: RangeView): string =>
   `${v.idKey}|${String(v.grid.startMs)}|${String(v.grid.endMs)}|${String(v.epoch)}|${String(v.anchorMs)}|${String(v.line)}`;
@@ -348,6 +374,44 @@ export function createRangeStore(d: StoreDeps): RangeStore {
       clearTimeout(h as ReturnType<typeof setTimeout>);
     },
   };
+  const lengths = d.lengths ?? {
+    buckets: (stepMs: number): number => RUN_BUCKETS.get(stepMs) ?? 1,
+    pad: padOf,
+    ladder: LADDER_MAX_REQUESTS,
+  };
+  const settleOf = (stepMs: number): number => settleMs(stepMs, lengths.pad(stepMs));
+  /** The requests for buckets `ks` of a step, newest first. */
+  const requestsFor = (ks: readonly number[], stepMs: number): Window[] =>
+    windowsOf(ks, lengths.buckets(stepMs));
+  /** A request at `stepMs` is longer than `v`'s window. */
+  const longerThan = (stepMs: number, v: Pick<RangeView, 'grid'>): boolean =>
+    (BUCKET_STEPS * lengths.buckets(stepMs) - 1 + lengths.pad(stepMs)) * stepMs >
+    v.grid.endMs - v.grid.startMs;
+  /** `v` takes the panel's single request (`RangeStore.bypassed`). */
+  const isBypassed = (i: Ident, v: Pick<RangeView, 'grid'>): boolean =>
+    i.bypassed || (i.refusedUntil !== 0 && longerThan(i.id.stepMs, v));
+  /** The ladder's levels that are prefetched. */
+  const shortLadder = (v: RangeView): readonly LadderLevel[] =>
+    ladderOf(v, v.widthPx).filter(
+      (l) => requestsFor(bucketsOf(l.run), l.stepMs).length <= lengths.ladder,
+    );
+
+  const settled = (k: number, s: Segment): boolean =>
+    bucketLastMs(k, s.result.stepMs) < s.anchorMs - settleOf(s.result.stepMs);
+
+  const fresh = (k: number, s: Segment, v: { epoch: number; anchorMs: number }): boolean =>
+    s.epoch === v.epoch && (settled(k, s) || s.anchorMs === v.anchorMs);
+
+  /**
+   * Fresh enough for a flank or the ladder: fresh, or fetched under the same refresh epoch at an
+   * anchor at most `PREFETCH_MAX_AGE_MS` older (a relative refresh moved it).
+   */
+  const prefetchFresh = (k: number, s: Segment, v: { epoch: number; anchorMs: number }): boolean =>
+    fresh(k, s, v) ||
+    (s.epoch === v.epoch &&
+      s.anchorMs <= v.anchorMs &&
+      v.anchorMs - s.anchorMs <= PREFETCH_MAX_AGE_MS);
+
   const idents = new Map<string, Ident>();
   const families = new Map<string, Set<string>>();
   const tenants = new Map<string, TenantScope>();
@@ -400,6 +464,8 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         family: familyKey(id),
         buckets: new Map(),
         bypassed: false,
+        refusedUntil: 0,
+        heavyUntil: 0,
         series: null,
         flanksStopped: false,
       };
@@ -532,7 +598,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         });
       }
       if (armed) {
-        for (const l of ladderOf(v, v.widthPx)) {
+        for (const l of shortLadder(v)) {
           add(identityKey(atStep(v, l.stepMs, l.factor * v.windowMs)), l.run);
         }
       }
@@ -556,7 +622,8 @@ export function createRangeStore(d: StoreDeps): RangeStore {
   };
 
   /**
-   * Every job with no wanted bucket is cancelled in the same call (T04-013, T07-010). On a release
+   * Every job that brings no wanted bucket (one held fresh already isn't wanted of it) is
+   * cancelled in the same call (T04-013, T07-010). On a release
    * (`onRelease`, #562), a visible pass (coarse or fine) whose response is already answering is
    * kept: it finishes into the store under the usual write and eviction rules, so a returning panel
    * reuses it instead of sending it again. A pass with no response yet is aborted as before, and a
@@ -570,8 +637,12 @@ export function createRangeStore(d: StoreDeps): RangeStore {
     const none = owners.size === 0;
     for (const j of [...jobs.values()]) {
       const w = wanted.get(j.ident.idKey);
-      let keep = false;
-      if (w !== undefined) for (let k = j.run.k0; k < j.run.k1 && !keep; k++) keep = w.has(k);
+      const keep =
+        w !== undefined &&
+        bucketsOf(j.run).some((k) => {
+          const s = j.ident.buckets.get(k);
+          return w.has(k) && (j.forced || s === undefined || !fresh(k, s, j));
+        });
       if (keep) {
         // Wanted again (the panel returned): a later view change may cancel it as usual.
         unkeep(j);
@@ -638,9 +709,16 @@ export function createRangeStore(d: StoreDeps): RangeStore {
     return bytes + need <= STORE_BYTES;
   };
 
+  /**
+   * Stores a run's answer: a copy that spans the buckets it replaces, so a refresh keeps only its
+   * tail (#811). A bucket fetched by a newer request, or still fresh, is kept: a run is longer than
+   * what it was sent for, and what is on screen doesn't change for it. A load past the lease asked
+   * for its volatile buckets again though they count as fresh: those are replaced.
+   */
   const write = (j: JobState, r: RangeResult, g: number): Outcome => {
     const i = j.ident;
-    const points = runPoints(j.run);
+    const { stepMs } = i.id;
+    const points = runPoints(j.run) + lengths.pad(stepMs);
     const refuse = (): Outcome => {
       if (j.purpose === 'visible') {
         i.bypassed = true;
@@ -650,44 +728,57 @@ export function createRangeStore(d: StoreDeps): RangeStore {
       return { kind: 'discarded' };
     };
     if (
-      r.stepMs !== i.id.stepMs ||
-      r.startMs !== bucketStartMs(j.run.k0, i.id.stepMs) ||
-      r.endMs !== bucketLastMs(j.run.k1 - 1, i.id.stepMs) ||
+      r.stepMs !== stepMs ||
+      r.startMs !== bucketStartMs(j.run.k0, stepMs) ||
+      r.endMs !== bucketStartMs(j.run.k0, stepMs) + (points - 1) * stepMs ||
       r.series.some((s) => s.values.length !== points)
     ) {
       // Not the grid that was asked for: it cannot be stitched.
       return refuse();
     }
-    if (r.series.length * points > HELD_CELLS) return refuse();
-    const size = spanBytes(r.series.length, points);
-    if (!makeRoom(size)) return refuse();
+    const replaced = bucketsOf(j.run).filter((k) => {
+      const cur = i.buckets.get(k);
+      return (
+        cur === undefined ||
+        (g >= cur.gen &&
+          j.epoch >= cur.epoch &&
+          j.anchorMs >= cur.anchorMs &&
+          (!fresh(k, cur, j) || (j.forced && k >= j.need && !settled(k, cur))))
+      );
+    });
+    const span = (ks: readonly number[]): Run => ({ k0: ks[0] ?? 0, k1: (ks.at(-1) ?? -1) + 1 });
+    const sizeOf = (x: Run): number => spanBytes(r.series.length, runPoints(x));
+    const fits = (x: Run): boolean =>
+      r.series.length * runPoints(x) <= HELD_CELLS && makeRoom(sizeOf(x));
+    let ks = replaced;
+    if (ks.length > 0 && !fits(span(ks))) {
+      // Too large with the buckets only its length added: without them.
+      ks = replaced.filter((k) => k >= j.need);
+      if (ks.length > 0 && !fits(span(ks))) return refuse();
+    }
+    i.series = r.series.length;
+    if (ks.length === 0) return { kind: 'stored' };
+    const { k0, k1 } = span(ks);
     const seg: Segment = {
       seq: ++segSeq,
       idKey: i.idKey,
-      k0: j.run.k0,
-      k1: j.run.k1,
-      result: r,
-      bytes: size,
+      k0,
+      k1,
+      result: stitch([{ k0, k1, result: r }], k0, k1, stepMs),
+      bytes: sizeOf({ k0, k1 }),
       gen: g,
       epoch: j.epoch,
       anchorMs: j.anchorMs,
       refs: 0,
       lastUse: ++useSeq,
     };
-    for (let k = j.run.k0; k < j.run.k1; k++) {
+    for (const k of ks) {
       const cur = i.buckets.get(k);
-      if (
-        cur !== undefined &&
-        !(g >= cur.gen && j.epoch >= cur.epoch && j.anchorMs >= cur.anchorMs)
-      ) {
-        continue;
-      }
       if (cur !== undefined) unref(cur);
       i.buckets.set(k, seg);
       seg.refs++;
     }
-    if (seg.refs > 0) bytes += seg.bytes;
-    i.series = r.series.length;
+    bytes += seg.bytes;
     return { kind: 'stored' };
   };
 
@@ -705,7 +796,10 @@ export function createRangeStore(d: StoreDeps): RangeStore {
   ): JobState | null => {
     for (const j of jobs.values()) {
       if (j.ident !== i || k < j.run.k0 || k >= j.run.k1 || j.epoch !== v.epoch) continue;
-      if (j.anchorMs === v.anchorMs || bucketLastMs(k, i.id.stepMs) < j.anchorMs - SETTLED_MS) {
+      if (
+        j.anchorMs === v.anchorMs ||
+        bucketLastMs(k, i.id.stepMs) < j.anchorMs - settleOf(i.id.stepMs)
+      ) {
         return j;
       }
     }
@@ -726,7 +820,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
       if (j.ident !== i || k < j.run.k0 || k >= j.run.k1 || j.epoch !== v.epoch) continue;
       if (
         j.anchorMs === v.anchorMs ||
-        bucketLastMs(k, i.id.stepMs) < j.anchorMs - SETTLED_MS ||
+        bucketLastMs(k, i.id.stepMs) < j.anchorMs - settleOf(i.id.stepMs) ||
         (j.anchorMs <= v.anchorMs && v.anchorMs - j.anchorMs <= PREFETCH_MAX_AGE_MS)
       ) {
         return j;
@@ -739,12 +833,13 @@ export function createRangeStore(d: StoreDeps): RangeStore {
   let advance: (v: RangeView) => void = () => undefined;
 
   /**
-   * A run at a view's own step that a retained view shows, whatever it was first sent for: a wide
-   * panel's coarse pass can be a narrower panel's own run (and never its own view's step).
+   * A run at a view's own step with a needed bucket that a retained view shows, whatever it was
+   * first sent for: a wide panel's coarse pass can be a narrower panel's own run (and never its own
+   * view's step).
    */
   const onScreen = (j: JobState): boolean => {
     for (const v of owners.values()) {
-      if (v.idKey === j.ident.idKey && j.run.k0 < v.visible.k1 && j.run.k1 > v.visible.k0) {
+      if (v.idKey === j.ident.idKey && j.need < v.visible.k1 && j.run.k1 > v.visible.k0) {
         return true;
       }
     }
@@ -790,7 +885,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
 
   const submit = (
     i: Ident,
-    r: Run,
+    r: Window,
     v: { epoch: number; anchorMs: number; widthPx: number },
     cls: RangeClass,
     purpose: Purpose,
@@ -801,9 +896,15 @@ export function createRangeStore(d: StoreDeps): RangeStore {
       scheduler.upgrade(key, cls);
       return existing;
     }
-    // A newer job for the same run (epoch or anchor) cancels the older.
+    // A newer job for the same run (epoch or anchor) cancels the older, unless a load waits for the
+    // older one: a bucket it was asked for isn't held fresh (a tick during a slow cold load).
+    const waitedFor = (j: JobState): boolean =>
+      bucketsOf({ k0: j.need, k1: j.run.k1 }).some((k) => {
+        const s = i.buckets.get(k);
+        return !(s !== undefined && fresh(k, s, v)) && coveringJob(i, k, v) === j;
+      });
     for (const j of [...jobs.values()]) {
-      if (j.ident === i && j.run.k0 === r.k0 && j.run.k1 === r.k1) cancelJob(j);
+      if (j.ident === i && j.run.k0 === r.k0 && j.run.k1 === r.k1 && !waitedFor(j)) cancelJob(j);
     }
     let settle: (o: Outcome) => void = () => undefined;
     const done = new Promise<Outcome>((res) => {
@@ -813,6 +914,8 @@ export function createRangeStore(d: StoreDeps): RangeStore {
       key,
       ident: i,
       run: r,
+      need: r.need,
+      forced: false,
       epoch: v.epoch,
       anchorMs: v.anchorMs,
       purpose,
@@ -849,7 +952,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
                 {
                   query: id.text,
                   fromMs: bucketStartMs(r.k0, id.stepMs),
-                  toMs: bucketLastMs(r.k1 - 1, id.stepMs),
+                  toMs: bucketLastMs(r.k1 - 1, id.stepMs) + lengths.pad(id.stepMs) * id.stepMs,
                   widthPx: Math.min(10_000, Math.max(1, Math.round(v.widthPx))),
                   vars: Object.fromEntries(JSON.parse(id.vars) as [string, string][]),
                   ...filtersMember(id),
@@ -871,6 +974,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
           jobs.delete(key);
           if (isApiError(e) && e.scope !== null) observeScope(id.tenant, e.scope, now());
           if (isApiError(e, 'scopeDenied')) store.dropTenant(id.tenant);
+          if (refusedForCost(e)) i.heavyUntil = now() + REFUSED_MS;
           j.settle({ kind: 'error', error: e });
           emit(i.idKey);
           return;
@@ -924,21 +1028,23 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         flanksDone = false;
         if (prefetchCovering(i, k, v) === null) need.push(k);
       }
-      for (const r of runsOf(need)) {
-        if (i.series !== null && i.series * runPoints(r) > HELD_CELLS) continue;
+      if (now() < i.heavyUntil) continue;
+      for (const r of requestsFor(need, v.id.stepMs)) {
+        const asked = { k0: r.need, k1: r.k1 };
+        if (i.series !== null && i.series * runPoints(asked) > HELD_CELLS) continue;
         submit(i, r, v, 'prefetch', 'flank');
       }
     }
     if (!flanksDone || !armed) return;
-    for (const l of ladderOf(v, v.widthPx)) {
+    for (const l of shortLadder(v)) {
       if (i.series !== null && i.series * runPoints(l.run) > HELD_CELLS) continue;
       const li = identOf(atStep(v, l.stepMs, l.factor * v.windowMs));
-      if (li.bypassed || li.flanksStopped) continue;
+      if (li.bypassed || li.flanksStopped || now() < li.heavyUntil) continue;
       const need = bucketsOf(l.run).filter((k) => {
         const s = li.buckets.get(k);
         return !(s !== undefined && prefetchFresh(k, s, v)) && prefetchCovering(li, k, v) === null;
       });
-      for (const r of runsOf(need)) submit(li, r, v, 'background', 'ladder');
+      for (const r of requestsFor(need, l.stepMs)) submit(li, r, v, 'background', 'ladder');
     }
   };
 
@@ -1162,23 +1268,29 @@ export function createRangeStore(d: StoreDeps): RangeStore {
   // ---------------------------------------------------------------------------------------------
   // Load (§4.1, §4.3; Part B §4.1)
 
-  const waitAll = async (
+  /** The outcomes of `js` once all have settled, or those so far as soon as `enough` holds. */
+  const settledOf = async (
     js: readonly JobState[],
     signal: AbortSignal | undefined,
+    enough: () => boolean,
   ): Promise<Outcome[]> => {
-    const all = Promise.all(js.map((j) => j.done));
-    if (signal === undefined) return all;
-    if (signal.aborted) throw abortError();
-    return new Promise<Outcome[]>((resolve, reject) => {
+    if (signal?.aborted === true) throw abortError();
+    await new Promise<void>((resolve, reject) => {
       const onAbort = (): void => {
         reject(abortError());
       };
-      signal.addEventListener('abort', onAbort, { once: true });
-      void all.then((o) => {
-        signal.removeEventListener('abort', onAbort);
-        resolve(o);
-      });
+      signal?.addEventListener('abort', onAbort, { once: true });
+      let left = js.length;
+      for (const j of js) {
+        void j.done.then(() => {
+          left--;
+          if (left > 0 && !enough()) return;
+          signal?.removeEventListener('abort', onAbort);
+          resolve();
+        });
+      }
     });
+    return js.flatMap((j) => (j.outcome === null ? [] : [j.outcome]));
   };
 
   const clearFine = (owner: string): void => {
@@ -1215,6 +1327,53 @@ export function createRangeStore(d: StoreDeps): RangeStore {
       });
     });
 
+  /**
+   * The fine windows of a cold load wait behind `first` (the coarse pass, or the newest fine
+   * window in its place) for the debounce. A failed one fails the load at once (its error is the
+   * panel's), as today's single request does; what waits goes with it. A refused one doesn't (429, or
+   * too heavy at a length that the window doesn't need): the fine windows are sent.
+   */
+  const behind = async (
+    owner: string,
+    v: RangeView,
+    signal: AbortSignal | undefined,
+    first: readonly JobState[],
+  ): Promise<void> => {
+    const failed = first.map((j) =>
+      j.done.then((o) => {
+        if (o.kind === 'error' && !isApiError(o.error, 'busy') && !refusedAtLength(j, v)) {
+          throw o.error;
+        }
+        return new Promise<void>(() => undefined);
+      }),
+    );
+    try {
+      await Promise.race([debounced(owner, v, signal), ...failed]);
+    } catch (e) {
+      if (fines.get(owner)?.vk === viewKey(v)) clearFine(owner);
+      // Released because another view's request was refused: this one falls back too.
+      const i = idents.get(v.idKey);
+      if (signal?.aborted !== true && i !== undefined && isBypassed(i, v)) throw new StoreBypass();
+      throw e;
+    }
+  };
+
+  /** The visible buckets alone are more than one view may hold, by the series of those held. */
+  const overLimit = (i: Ident, v: RangeView): boolean =>
+    unionSeries(i, v.visible.k0, v.visible.k1) * runPoints(v.visible) > HELD_CELLS;
+
+  /** `j` was refused for its cost, and is longer than `v`'s window needs. */
+  const refusedAtLength = (j: JobState, v: RangeView): boolean =>
+    j.outcome?.kind === 'error' &&
+    refusedForCost(j.outcome.error) &&
+    longerThan(j.ident.id.stepMs, v);
+
+  const bypass = (i: Ident): never => {
+    i.bypassed = true;
+    emit(i.idKey);
+    throw new StoreBypass();
+  };
+
   const load = async (owner: string, v: RangeView, signal?: AbortSignal): Promise<Assembled> => {
     loading.set(owner, (loading.get(owner) ?? 0) + 1);
     try {
@@ -1244,7 +1403,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
       if (signal?.aborted === true) throw abortError();
       if (tenants.has(tenant) && v.id.scope !== scopeOf(tenant)) throw abortError();
       const i = identOf(v.id, v.idKey);
-      if (i.bypassed) throw new StoreBypass();
+      if (isBypassed(i, v)) throw new StoreBypass();
       const visible = bucketsOf(v.visible);
       const stale = forced
         ? visible
@@ -1261,6 +1420,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         forced = true;
         continue;
       }
+      if (overLimit(i, v)) bypass(i);
       const waiting: JobState[] = [];
       const need: number[] = [];
       for (const k of stale) {
@@ -1268,10 +1428,13 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         const j = coveringJob(i, k, v);
         if (j === null) need.push(k);
         else {
+          j.need = Math.min(j.need, k);
           scheduler.upgrade(j.key, 'interactive');
           if (!waiting.includes(j)) waiting.push(j);
         }
       }
+      let requests = requestsFor(need, v.id.stepMs);
+      // The newest window first; the others go behind every panel's newest (#811).
       let cls: RangeClass = 'interactive';
       if (
         !coarseDone &&
@@ -1285,30 +1448,49 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         if (c !== null && !fullyFilled(v)) {
           const ci = identOf(atStep(v, c, v.windowMs));
           const cr = { k0: bucketOf(v.grid.startMs, c), k1: bucketOf(v.grid.endMs, c) + 1 };
-          if (!ci.bypassed) {
-            for (const r of runsOf(bucketsOf(cr))) {
-              coarseJobs.push(submit(ci, r, v, 'interactive', 'coarse'));
+          const coarse = requestsFor(bucketsOf(cr), c);
+          const [newest, ...others] = requests;
+          if (newest !== undefined && coarse.length >= 2 && coarse.length >= others.length + 1) {
+            // The coarse pass would cost as many requests as the fine one: the newest fine window
+            // is sent in its place, at its priority (#811, PRF-027).
+            const first = submit(i, newest, v, 'interactive', 'visible');
+            waiting.push(first);
+            requests = others;
+            if (others.length > 0) await behind(owner, v, signal, [first]);
+            if (first.outcome?.kind === 'bypass' || overLimit(i, v)) bypass(i);
+          } else {
+            if (!ci.bypassed && now() >= ci.heavyUntil) {
+              for (const r of coarse) coarseJobs.push(submit(ci, r, v, 'interactive', 'coarse'));
             }
-          }
-          // A failed coarse pass fails the load at once (its error is the panel's), as today's
-          // single request does; the pending fine pass goes with it. A refused one doesn't: the
-          // fine pass is sent, and sent again while it is refused.
-          const failed = Promise.all(coarseJobs.map((j) => j.done)).then((os) => {
-            const e = os.find((o) => o.kind === 'error' && !isApiError(o.error, 'busy'));
-            if (e?.kind === 'error') throw e.error;
-            return new Promise<void>(() => undefined);
-          });
-          try {
-            await Promise.race([debounced(owner, v, signal), failed]);
-          } catch (e) {
-            if (fines.get(owner)?.vk === viewKey(v)) clearFine(owner);
-            throw e;
+            await behind(owner, v, signal, coarseJobs);
           }
           cls = 'refine';
         }
       }
-      for (const r of runsOf(need)) waiting.push(submit(i, r, v, cls, 'visible'));
-      const outcomes = await waitAll(waiting, signal);
+      for (const r of requests) {
+        waiting.push(submit(i, r, v, cls, 'visible'));
+        cls = 'refine';
+      }
+      if (forced) for (const j of waiting) j.forced = true;
+      // An older request the load began to wait for may fail or stall when a newer one has brought
+      // everything. A load past the lease waits for them all: what is held doesn't count yet.
+      const complete = (): boolean => !forced && store.fresh(v);
+      const outcomes = await settledOf(
+        waiting,
+        signal,
+        () => complete() || waiting.some((j) => refusedAtLength(j, v)),
+      );
+      if (overLimit(i, v)) bypass(i);
+      if (complete()) continue;
+      if (waiting.some((j) => refusedAtLength(j, v))) {
+        // Shorter, the query may pass: the panel's single request asks for the window alone, which
+        // is of one level too. For a while, as each new try costs a heavy query.
+        i.refusedUntil = now() + REFUSED_MS;
+        emit(i.idKey);
+        throw new StoreBypass('range store: refused at the fixed length');
+      }
+      // Another view's request was refused, and this one's was cancelled with its release.
+      if (isBypassed(i, v)) throw new StoreBypass();
       // The coarse pass was only a placeholder: with the fine answers here its error says nothing.
       for (const o of outcomes) {
         if (o.kind === 'error') throw o.error;
@@ -1474,7 +1656,10 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         return s !== undefined && fresh(k, s, v);
       });
     },
-    bypassed: (idKey) => idents.get(idKey)?.bypassed === true,
+    bypassed(v) {
+      const i = idents.get(v.idKey);
+      return i !== undefined && isBypassed(i, v);
+    },
     scopeOf,
     leaseValid,
     observeScope,
@@ -1489,6 +1674,11 @@ export function createRangeStore(d: StoreDeps): RangeStore {
           t.live = false;
           emit(tenant);
         } else if (live) t.live = true;
+      }
+      for (const i of [...idents.values()]) {
+        if (i.refusedUntil === 0 || now() < i.refusedUntil) continue;
+        i.refusedUntil = 0;
+        emit(i.idKey);
       }
     },
     onDrop(cb) {

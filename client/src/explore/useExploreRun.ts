@@ -251,7 +251,7 @@ export function useExploreRun(a: RunInput): ExploreRun {
   );
   const bypassed = useSyncExternalStore(
     (cb) => store.subscribe(planned?.idKey ?? '', cb),
-    () => planned !== null && store.bypassed(planned.idKey),
+    () => planned !== null && store.bypassed(planned),
   );
   const view = bypassed ? null : planned;
   const enabled = kind !== null && runnable(inputs) && refusal === null;

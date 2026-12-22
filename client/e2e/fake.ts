@@ -3,6 +3,7 @@
  * transcripts of `e2e/transcripts/` with `--control`, which lists every request from arrival.
  */
 import { expect, type APIRequestContext, type TestInfo } from '@playwright/test';
+import { BUCKET_STEPS, padOf } from '../src/data/buckets.ts';
 
 export const FAKE = 'http://localhost:4190';
 
@@ -34,9 +35,20 @@ export async function fakeRequests(
 }
 
 /**
+ * Whether a range store's request is **for** `[fromMs, toMs]`: whether its newest bucket meets it.
+ * Every request of a step has one length (#811): it reaches back over buckets that nobody asked for
+ * and ends with a pad, so a flank's request can overlap the window it lies beside.
+ */
+export function isFor(r: Pick<FakeRequest, 'end' | 'step'>, fromMs: number, toMs: number): boolean {
+  const stepMs = Number(r.step) * 1000;
+  const lastMs = Number(r.end) * 1000 - padOf(stepMs) * stepMs;
+  return lastMs - (BUCKET_STEPS - 1) * stepMs <= toMs && lastMs >= fromMs;
+}
+
+/**
  * The `query_range` records whose grid covers `[fromMs, toMs]` (and match `f`): a store-backed
  * panel asks for bucket-aligned runs (#304), so a window's request starts at or before it and ends
- * at or after it; flank and ladder requests (outside the window) do not cover it.
+ * at or after it. Flank and ladder requests are for what lies outside it (`isFor`).
  */
 export async function covering(
   request: APIRequestContext,
@@ -45,7 +57,10 @@ export async function covering(
   f: Partial<FakeRequest> = {},
 ): Promise<FakeRequest[]> {
   const all = await fakeRequests(request, { path: '/api/v1/query_range', ...f });
-  return all.filter((r) => Number(r.start) * 1000 <= fromMs && Number(r.end) * 1000 >= toMs);
+  return all.filter(
+    (r) =>
+      Number(r.start) * 1000 <= fromMs && Number(r.end) * 1000 >= toMs && isFor(r, fromMs, toMs),
+  );
 }
 
 /** POST /__fake/reset (expects 204). Single-worker debugging only (plan #63 §4.5). */

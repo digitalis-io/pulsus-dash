@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.15-rc · 2026-12-03 |
+| **Version** | 1.16-rc · 2026-12-22 |
 | **Milestone** | M-UI0 (metric matrix, framing, cancel, R1 harness (A1 decode)) → M-UI1 (heatmap, IndexedDB, priorities, events) → M-UI2 (all signals) → M-UI3 (pyramids, compare, change feed) |
 | **Related ADRs** | [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T04-wire-format-and-data-plane.md (not tracked) |
@@ -864,20 +864,26 @@ revalidated; only settled chunks MAY be skipped via `cache.have`.
 the IndexedDB tier exists, board PromQL range data is held in a page-wide in-memory store:
 
 - **Buckets** are `step × 256` grid points of one identity (tenant, scope epoch, text, variables,
-  rate chip, the range macros' window, step); a run of ≤ 42 buckets is one request with `step_ms`.
+  rate chip, the range macros' window, step). Every request of a step, with `step_ms`, covers one
+  fixed number of buckets and a pad of points after them that are dropped (#811, [ADR-0087](../adr/0087-range-requests-of-one-length-per-step.md)):
+  PulsusDB picks the rollup level from a request's length, so parts of one chart must come from
+  requests of one length.
 - **Keys** (T04-017 for the memory tier): every identity starts with `[tenant, scope_epoch]`; a newer
   epoch (ordered by `scope_seq`, a retired epoch never restored), a `scope_denied` and a tenant
   switch drop the tenant's data as soon as the client learns of them; every cached read is bounded
   by a 5 min lease from the last confirmation of the epoch.
-- **Freshness** (T04-018 and PRF-026's hatching apply): a bucket ending before its anchor − 5 min is
-  settled; a volatile bucket is fresh only for its own anchor; Refresh now (a new epoch) makes every
+- **Freshness** (T04-018 and PRF-026's hatching apply): a bucket ending before its anchor − the longer of
+  5 min and the pad is settled (the level's last blocks are complete by then); a volatile bucket is fresh only for its own anchor; Refresh now (a new epoch) makes every
   held span stale. Stale spans are drawn hatched until revalidated.
-- **Writes** are ordered per bucket by start generation, refresh epoch and anchor; an aborted
+- **Writes** are ordered per bucket by start generation, refresh epoch and anchor, and a bucket that
+  is still fresh is kept (a request brings buckets that nobody asked for); an aborted
   request's response is never stored.
 - **Memory**: 128 MiB of segments (pinned included), 64 MiB of stitched spans, 2²¹ cells per held
-  span; a visible run past them bypasses to the single request.
+  span; a visible run past them bypasses to the single request. So does, for 5 min, a window shorter
+  than a request that PulsusDB refused for its cost (#811).
 - **Ranks** (v1, client-side): a cold line view is fetched coarse first at width / 4 (skipped when
-  equal to the fine step), the fine pass 120 ms later; fills from other steps of the same query are
+  equal to the fine step, and when it takes two or more requests and no fewer than the fine pass: the
+  newest fine request then goes first), the fine pass 120 ms later; fills from other steps of the same query are
   rank 0, the view's own step rank 1; the 150 ms crossfade is
   [ADR-0039](../adr/0039-data-crossfade-on-the-seam.md)'s.
 
@@ -1065,4 +1071,5 @@ support in the BFF for one release.
 | 1.12-rc | 2026-11-27 | #304 ([ADR-0038](../adr/0038-page-range-store-and-scope-lease.md), [ADR-0039](../adr/0039-data-crossfade-on-the-seam.md)): §6.1 the memory tier (buckets `step × 256`, keys `[tenant, scope_epoch]` with `scope_seq` order and a 5 min lease, freshness and hatching, write order, budgets and bypass, client-side ranks); §4.4, §5.2, §5.4 v1 notes (`step_ms`, `range_ms`, scope headers; the client scheduler, cap 6 with one reserved slot) |
 | 1.13-rc | 2026-12-02 | #554: §5.4 v1 note: the scheduler's caps rise from 6/4 to the bootstrap's `http2_limits` (default 16/10, config `client.http2_*`) when an API response came over `h2` or `h3`; the reserved slot and preemption hold at both sizes |
 | 1.15-rc | 2026-12-03 | #611: §5.2 note: an engine that dies mid-decode keeps the answer (a restart decodes the kept reads again; after a fatal device loss the worker stays as the page's decoder); the JSON retry for a lost engine stays only for a trap that ends it |
+| 1.16-rc | 2026-12-22 | #811 ([ADR-0087](../adr/0087-range-requests-of-one-length-per-step.md)): §6.1 the memory tier: requests of one length per step with a pad, fresh buckets kept, settled after the longer of 5 min and the pad, the coarse pass skipped when it saves no request |
 | 1.14-rc | 2026-12-03 | #609 (with #556): §5.2 note: a DSF answer waits for a decode slot instead of a JSON retry, and at the waiting answers' 32 MiB bound pauses reading instead of being refetched; the JSON retry stays for `limit`, `ids`, `gone` and an engine full with none of the client's decodes; each retry marked `rum:dsf_declined` |
