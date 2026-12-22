@@ -4,8 +4,8 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -20,12 +20,19 @@ func TestUnsentReasonOfEveryText(t *testing.T) {
 	// one, which counts only for a try that failed and then has that try's cause.
 	never := map[string]bool{"msgRedactionOK": true, "msgLostUnknown": true, "msgRulePaused": true, "msgSendToken": true, "msgLaneHeld": true,
 		"msgLaneNewer": true, "msgSuperseded": true, "msgNewer": true}
-	pkgs, err := parser.ParseDir(token.NewFileSet(), ".", func(f fs.FileInfo) bool { return !strings.HasSuffix(f.Name(), "_test.go") }, 0)
+	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
 	texts := map[string]string{}
-	for _, f := range pkgs["notify"].Files {
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
 		for _, d := range f.Decls {
 			g, ok := d.(*ast.GenDecl)
 			if !ok || g.Tok != token.CONST {
