@@ -1062,7 +1062,7 @@ describe('Explore bar chart (#173 Part 3b §4.4)', () => {
     vi.restoreAllMocks();
   });
 
-  it('vis=barchart draws the bar chart with its meter; a click inspects, never filters', async () => {
+  it('vis=barchart draws the bar chart, with no meter when complete; a click inspects, never filters', async () => {
     const { api, engine, router } = openExplore(url(BARS_Q, '&vis=barchart'));
     spyRange(api, [BY_VERSION_RANGE]);
     await ready();
@@ -1076,8 +1076,9 @@ describe('Explore bar chart (#173 Part 3b §4.4)', () => {
       if (c !== null) resizeOf(c, 600, 240);
     });
     await waitFor(() => {
-      expect(document.querySelector('[data-coverage-meter]')).toHaveTextContent('100 %');
+      expect(lastSpec(engine)?.kind).toBe('barchart');
     });
+    expect(document.querySelector('[data-coverage-meter]')).toBeNull();
     const f = engine.frames.at(-1);
     act(() => {
       f?.emit('mark', {

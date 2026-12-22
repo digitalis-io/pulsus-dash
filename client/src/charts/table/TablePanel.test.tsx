@@ -74,10 +74,16 @@ function model(thresholds: Thresholds | null = TH): TableModel {
 }
 
 function Harness(
-  p: Omit<TablePanelProps, 'state' | 'onState'> & { onStateSpy?: (s: TableState) => void },
+  p: Omit<TablePanelProps, 'state' | 'onState'> & {
+    onStateSpy?: (s: TableState) => void;
+    init?: (s: TableState) => TableState;
+  },
 ) {
-  const { onStateSpy, ...rest } = p;
-  const [state, setState] = useState(() => tableState(undefined, p.model.fields));
+  const { onStateSpy, init, ...rest } = p;
+  const [state, setState] = useState(() => {
+    const s = tableState(undefined, p.model.fields);
+    return init?.(s) ?? s;
+  });
   return (
     <TablePanel
       {...rest}
@@ -200,6 +206,59 @@ describe('unit:table-keys (grid)', () => {
         ]) as unknown,
       }),
     );
+  });
+
+  it('columns share the room left over; a width the user set and the frozen offsets are fixed', async () => {
+    const init = (s: TableState): TableState => ({ ...s, frozen: 2 });
+    render(<Harness {...base(model())} init={init} />);
+    const grid = screen.getByRole('grid', { name: 'Hosts' });
+    const tracks = (): string => grid.style.getPropertyValue('--table-template');
+    const sep = screen.getByRole('separator', { name: 'Resize host' });
+    const own = screen
+      .getAllByRole('separator')
+      .map((x) => Number(x.getAttribute('aria-valuenow')));
+    const share = (w: number | undefined): string => `minmax(${String(w)}px, ${String(w)}fr)`;
+    expect(tracks()).toBe(own.map(share).join(' '));
+    // The offsets are the least widths: they hold once the table scrolls sideways, with no room over.
+    expect(grid.style.getPropertyValue('--table-left-0')).toBe('0px');
+    expect(grid.style.getPropertyValue('--table-left-1')).toBe(`${String(own[0])}px`);
+    sep.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    const set = (own[0] ?? 0) + 8;
+    expect(tracks()).toBe([`${String(set)}px`, ...own.slice(1).map(share)].join(' '));
+    expect(grid.style.getPropertyValue('--table-left-1')).toBe(`${String(set)}px`);
+    expect(grid.style.getPropertyValue('--table-width')).toBe(
+      `${String(own.reduce((a, b) => a + b, 8))}px`,
+    );
+  });
+
+  it('a stretched column resizes from its width on screen, by drag and by key', async () => {
+    const spy = vi.fn();
+    render(<Harness {...base(model())} onStateSpy={spy} />);
+    const grid = screen.getByRole('grid', { name: 'Hosts' });
+    const head = within(grid).getAllByRole('columnheader')[0] as HTMLElement;
+    let onScreen = 300;
+    vi.spyOn(head, 'getBoundingClientRect').mockImplementation(
+      () => new DOMRect(0, 0, onScreen, 28),
+    );
+    const sep = screen.getByRole('separator', { name: 'Resize host' });
+    sep.setPointerCapture = vi.fn();
+    const width = (w: number): unknown =>
+      expect.objectContaining({
+        columns: expect.arrayContaining([
+          expect.objectContaining({ field: 'host', width: w }),
+        ]) as unknown,
+      });
+    fireEvent.pointerDown(sep, { clientX: 300, pointerId: 1 });
+    fireEvent.pointerMove(sep, { clientX: 310, pointerId: 1 });
+    // The dragged column alone is fixed while it moves.
+    expect(grid.style.getPropertyValue('--table-template')).toMatch(/^310px minmax\(/);
+    fireEvent.pointerUp(sep, { clientX: 320, pointerId: 1 });
+    expect(spy).toHaveBeenLastCalledWith(width(320));
+    onScreen = 400;
+    sep.focus();
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(spy).toHaveBeenLastCalledWith(width(392));
   });
 
   it('Alt+Shift+→ on a header moves its column right', async () => {

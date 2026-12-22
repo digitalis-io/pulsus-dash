@@ -185,7 +185,8 @@ export function exploreItem(title: string): Promise<HTMLElement> {
 }
 
 export async function openMenu(t: Board, title: string): Promise<void> {
-  await t.user.click(screen.getByRole('button', { name: `Panel menu: ${title}` }));
+  // A dialog or menu that is still closing keeps the page behind it hidden from roles.
+  await t.user.click(await screen.findByRole('button', { name: `Panel menu: ${title}` }));
   await screen.findByRole('menu', { name: `Panel menu: ${title}` });
 }
 
