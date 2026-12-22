@@ -899,6 +899,30 @@ export class ContactConflictError extends ApiError {
   }
 }
 
+/** The alert events (#792). */
+export type AlertEvent = S['AlertEvent'];
+export type EventEndedBy = NonNullable<AlertEvent['endedBy']>;
+export type EventState = 'firing' | 'resolved' | 'interrupted' | 'nodata' | 'error';
+
+/** A page of events with the answer's weak ETag; a 304 answers the same object. */
+export interface AlertEventPage extends Readonly<S['AlertEventPage']> {
+  readonly etag: string | null;
+}
+
+export interface AlertEventQuery {
+  readonly from: number;
+  /** Absent: now. */
+  readonly to?: number;
+  readonly state?: readonly EventState[];
+  readonly severity?: readonly string[];
+  readonly rule?: readonly string[];
+  /** `name=value` or `name!=value`. */
+  readonly labels?: readonly string[];
+  readonly q?: string;
+  readonly limit?: number;
+  readonly cursor?: string;
+}
+
 /** The notification policy and where alerts go (#764 §3). */
 export type NotificationPolicy = S['NotificationPolicy'];
 export type PolicyTree = S['PolicyTree'];

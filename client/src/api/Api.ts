@@ -8,6 +8,8 @@ import type {
   VolumeResult,
 } from '../data/decode';
 import type {
+  AlertEventPage,
+  AlertEventQuery,
   AlertRule,
   AlertRulePin,
   CreatedAlertRule,
@@ -357,6 +359,16 @@ export interface Api {
     q: { readonly from: number; readonly to: number; readonly limit?: number },
     signal?: AbortSignal,
   ): Promise<AlertNotificationPage>;
+  /**
+   * A page of the alert events of a range (#792 §3.3): `prior`, the last answer to the same
+   * question, sends its ETag, and a 304 resolves to `prior` itself. 400 `invalid`, 403 `forbidden`,
+   * 503 `unavailable`; an abort is re-thrown.
+   */
+  listAlertEvents(
+    q: AlertEventQuery,
+    prior?: AlertEventPage,
+    signal?: AbortSignal,
+  ): Promise<AlertEventPage>;
   /**
    * The board's alert overlays in the window (#526 §3.1, T16-035): `prior`, the last answer of
    * the same window, sends its ETag as `If-None-Match`, and a 304 resolves to `prior` itself.
