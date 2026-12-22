@@ -110,9 +110,10 @@ the axis, and on Canvas 2D the crosshair and the hover pick only the samples ins
 
 ## Assembly and presence
 
-The **held span** is the visible run plus the contiguous held flank buckets. When one segment (one
-response) is exactly the held span, its series are the frame's by identity (by reference on the MT
-engine, ADR-0034); otherwise the parts are stitched by value into one shared `timestamps` array,
+The **held span** is the visible run plus the contiguous held flank buckets. When one segment is exactly
+the held span, its series are the frame's by identity. A segment is a copy of its response's kept
+buckets, so a store-backed frame gets its values by value; by reference on the MT engine (ADR-0034)
+goes only the answer of a line panel outside the store. Otherwise the parts are stitched by value into one shared `timestamps` array,
 each key's `values` NaN-filled and its `absent` mask 1-filled, and each part copied at its offset.
 
 A series a part does not return is **absent** there. Absent points and present `NaN`s both draw as

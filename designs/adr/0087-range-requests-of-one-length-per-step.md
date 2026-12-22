@@ -50,6 +50,9 @@ buckets fixed per step, and a pad of points after them that are dropped.
   without reading its settings.
 - A cold 24 h or 7 d line panel takes 2 requests, as before, and 6 h takes 3 instead of 2. A refresh stays at
   1, but asks for 1 292 points at a 60 s step instead of 256.
+- A store-backed line frame gets its data by value. An answer has points that are dropped, so it is never the
+  drawn data itself, and [ADR-0034](0034-grid-part-joined-into-one-chunk.md)'s chunk by reference serves only
+  panels outside the store. Before, it served a store-backed panel only until its flanks were in.
 - **Limits: 5 min.** One bucket a request: a cold 7 d chart wider than 672 px takes 9 refined requests, where it
   took 1. Three buckets would take 3, but give 12 min blocks at a 5 min step, also for 2 to 5 days.
 - **Limits: 30 s.** A 30 s step has three buckets a request, so that it gets 60 s blocks: a 24 h chart

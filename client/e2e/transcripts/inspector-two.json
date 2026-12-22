@@ -1,7 +1,7 @@
 {
   "name": "inspector-two",
   "provenance": {"synthetic": "two series k1 and k2 for the selection tests (#192): 15 s steps over 2026-11-19 12:00-15:00 (a board panel's 15 s grid on 3 h, #303)"},
-  "match": {"method": "POST", "paths": ["/api/v1/query_range"], "query": "inspector_two"},
+  "match": {"method": "POST", "paths": ["/api/v1/query_range"], "query_prefix": "inspector_two"},
   "response": {
     "status": 200,
     "headers": {"Content-Type": "application/json", "X-Pulsus-Query-Id": "fake-inspector-two-1"},
