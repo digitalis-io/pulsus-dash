@@ -16,7 +16,7 @@ import { lazy, Suspense, useContext, useId, useState, type ReactElement } from '
 import { useLocation } from 'react-router';
 import type { WidgetPanelSpec } from '../api/types';
 import { ApiContext } from '../app/providers';
-import { t } from '../i18n/t';
+import { t } from './t';
 import { cx } from '../kit/cx';
 import { usePageTitle } from '../shell/PageTitle';
 import { useShellRoute } from '../shell/useShellRoute';

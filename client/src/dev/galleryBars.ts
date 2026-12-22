@@ -7,7 +7,7 @@ import type { ExploreResult } from '../vis/autovis';
 import { barchartModel, type BarchartModel } from '../vis/barchart';
 import type { Thresholds } from '../vis/thresholds';
 import type { VisOptions } from '../api/types';
-import { t } from '../i18n/t';
+import { t } from './t';
 import { BY_VERSION, dupes, fkey, instant, many } from './categorySynth';
 
 export type BarchartGalleryId =

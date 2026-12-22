@@ -3,6 +3,7 @@
  * only with these routes. A missing id is a type error.
  */
 import { contactsMessages } from '../../i18n/messages.contacts';
+import { fill } from '../../i18n/t';
 
 export type ContactsMessageId = keyof typeof contactsMessages;
 
@@ -11,10 +12,5 @@ export function tc(
   id: ContactsMessageId,
   values?: Readonly<Record<string, string | number>>,
 ): string {
-  const text: string = contactsMessages[id];
-  if (values === undefined) return text;
-  return text.replace(/\{([A-Za-z0-9_]+)\}/g, (whole, name: string) => {
-    const v = values[name];
-    return v === undefined ? whole : String(v);
-  });
+  return fill(contactsMessages[id], values);
 }

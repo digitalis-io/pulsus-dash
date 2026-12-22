@@ -4,7 +4,7 @@
  * `other (4)`; and `pie-guard`, a pie of nine parts drawn as bars with its notice. Kept apart from
  * `gallery.ts`, whose entries the engine-fixture generator loads.
  */
-import { t } from '../i18n/t';
+import { t } from './t';
 import type { BarchartModel } from '../vis/barchart';
 import { piePlan, type PieModel } from '../vis/pie';
 import { instant, PIE_NINE, PIE_SIX, PIE_SMALL, type InstantSpec } from './categorySynth';

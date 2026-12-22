@@ -404,7 +404,7 @@ def _cloud_rows(cloud_csv: str, places: list[dict[str, str]]) -> list[list]:
 
 
 def build_gazetteer(admin0, admin1, airports_csv: str, places, cloud_csv: str) -> dict:
-    """The gazetteer.json object from the DBF records of Admin 0, Admin 1 and the populated places,
+    """The gazetteer's rows (`pack_gazetteer` makes the asset) from the DBF records of Admin 0, Admin 1 and the populated places,
     the airports CSV text and the cloud regions CSV text."""
     by_a2: dict[str, list[dict[str, str]]] = collections.defaultdict(list)
     for d in admin0:
@@ -432,6 +432,23 @@ def build_gazetteer(admin0, admin1, airports_csv: str, places, cloud_csv: str) -
             iata.append([code, place, *_xy(r["longitude_deg"], r["latitude_deg"])])
     return {"v": 1, "q": Q, "country": sorted(country), "region": sorted(region), "iata": sorted(iata),
             "cloud": _cloud_rows(cloud_csv, places)}
+
+
+def _column(table: str, values: tuple) -> str | list[int]:
+    if isinstance(values[0], str):
+        if any("|" in v for v in values):
+            raise BuildError(f"{table}: a text holds '|', the column separator")
+        return "|".join(values)
+    return [v - p for v, p in zip(values, (0, *values))]
+
+
+def pack_gazetteer(rows: dict) -> dict:
+    """The gazetteer.json object of `build_gazetteer`'s rows: each table by column (§5.12), which
+    compresses about 16 % better than by row (#777)."""
+    out: dict = {"v": 2, "q": Q}
+    for table in ("country", "region", "iata", "cloud"):
+        out[table] = [_column(table, c) for c in zip(*rows[table])]
+    return out
 
 
 # ---- outputs ----
@@ -490,7 +507,7 @@ def build_all(src_dir: str) -> dict[str, bytes]:
         read_dbf(_member(blobs, ADMIN0, ".dbf")), read_dbf(_member(blobs, ADMIN1, ".dbf")),
         blobs[AIRPORTS].decode("utf-8"), read_dbf(_member(blobs, PLACES, ".dbf")),
         blobs[CLOUD_CSV].decode("utf-8"))
-    b, g = dumps(basemap), dumps(gazetteer)
+    b, g = dumps(basemap), dumps(pack_gazetteer(gazetteer))
     manifest = {"v": 1,
                 "assets": [_asset(BASEMAP, b, [OUTLINES]),
                            _asset(GAZETTEER, g, [f for f in digests if f != OUTLINES])],

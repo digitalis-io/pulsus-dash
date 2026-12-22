@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.48-rc · 2026-12-16 |
+| **Version** | 1.49-rc · 2026-12-22 |
 | **Milestone** | M-UI1 (sanitiser, links) → M-UI3 (geomap 2D core) → M-UI5 (widgets) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0024](../adr/0024-markdown-runtime-dependencies.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0027](../adr/0027-geomap-frame-seam.md) |
 | **Source draft** | plans/153, plans/181, plans/184 (not tracked) |
@@ -726,8 +726,8 @@ UTF-16 code units: country `‹a2› ‹name›`; region and IATA `‹code› �
 origin, once per page (`cache: 'force-cache'`); they are listed in the signed asset manifest
 ([ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md)). An asset that fails any check below is
 null; there is no partial asset:
-- exactly the §5.12 top-level keys; integer `v` 1 and `q` 100; every field's type and pattern (§5.12);
-  exact gazetteer row lengths;
+- exactly the §5.12 top-level keys; integer `v` (basemap 1, gazetteer 2) and `q` 100; every field's type and pattern (§5.12);
+  the exact number of columns per gazetteer table, each as long as the others;
 - integers only, with |x| ≤ 18000 and |y| ≤ 8505 (basemap) or 9000 (gazetteer);
 - even delta-array lengths; every ring ≥ 3 distinct points, with no consecutive repeat (the closing
   edge included); outer area > 0, hole area < 0; non-empty polygon lists;
@@ -1854,7 +1854,7 @@ names are content-hashed by the build: `urls.ts` is the `geo-assets` input of th
 (`vite.config.ts`), so both files are emitted and listed in the signed manifest before a route
 imports the geo modules; its entry chunk stays out of the initial JS.
 
-### 5.12 Asset formats (part E; `basemap.json`, `gazetteer.json`, version 1)
+### 5.12 Asset formats (part E; `basemap.json` version 1, `gazetteer.json` version 2)
 
 Coordinates are integers x = round(lon · 100) and y = round(lat · 100), rounded half away from zero,
 always in the order (x, y). A **delta array** is `[x0, y0, dx1, dy1, …]`: the first pair absolute,
@@ -1870,8 +1870,8 @@ basemap.json
             polygons sorted by (min x, min y) of the outer
   "coast": [polyline, …], "border": [polyline, …]   polyline = open delta array, ≥ 2 points }
 
-gazetteer.json (rows may repeat a code: ambiguous at lookup, T24-084)
-{ "v": 1, "q": 100,
+gazetteer.json, its rows (they may repeat a code: ambiguous at lookup, T24-084)
+{ "v": 2, "q": 100,
   "country": [[a2 [A-Z]{2}, a3 [A-Z]{3}, nameEn, x, y], …]          sorted by (a2, a3, name)
   "region":  [[code [A-Z]{2}-[A-Z0-9]{1,3}, name, x, y], …]         sorted by (code, name)
   "iata":    [[code [A-Z]{3}, place, x, y], …]                      sorted by (code, place)
@@ -1879,6 +1879,13 @@ gazetteer.json (rows may repeat a code: ambiguous at lookup, T24-084)
 ```
 
 Every name and place is 1–100 characters.
+
+**The gazetteer is stored by column** (version 2, #777): each table is the list of its columns in the
+order above, not of its rows. A text column is one string, its values joined by `|`; `x` and `y` are
+arrays of differences, the first value absolute. So two `region` rows are
+`["US-CA|US-NV", "California|Nevada", [-12000, 300], [3700, 200]]`. The rows, their order and their
+values are version 1's; the file is about 16 % smaller compressed. The build fails on a text that
+holds `|`.
 
 ### 5.13 Build tool, cloud regions and sources (part E; `tools/geo/`)
 
@@ -2766,11 +2773,15 @@ triangle `[2000.5,0,1000,0,-500,500]` (a float); M10 Beta's outer `[1000,0,500,0
 `aa`; M14 border 0 `[1000,0]` (1 point); M15 coast 0 `[-18000,-8505,36000,0]` (an edge of 36000 on
 y = −8505); and the ×100 assets of CORNER, CROSS, TOUCH, COLLINEAR and NESTED.
 
-**Malformed gazetteers** (each → null), from the valid G0 `{"v":1,"q":100,"country":[["JP","JPN",
-"Japan",13800,3600]],"region":[["US-CA","California",-12000,3700]],"iata":[["SIN","Singapore",10399,
-135]],"cloud":[["aws","eu-west-1","Dublin",-625,5334]]}`: G1 country `["JP","JPN","Japan",13800]` (4
-fields); G2 region `usca`; G3 IATA x 18001; G4 provider `AWS`; G5 IATA place `""`; G6 no `cloud`;
-G7 country y 36.5 (a float); G8 `"x"`.
+**Malformed gazetteers** (each → null), from the valid G0, by column (§5.12):
+`{"v":2,"q":100,"country":["JP","JPN","Japan",[13800],[3600]],"region":["US-CA|US-NV",
+"California|Nevada",[-12000,300],[3700,200]],"iata":["SIN","Singapore",[10399],[135]],
+"cloud":["aws","eu-west-1","Dublin",[-625],[5334]]}`, whose second region decodes to US-NV, Nevada,
+−11700, 3900. G1 country `["JP","JPN","Japan",[13800]]` (4 columns); G2 region codes `US-CA|usca`; G3
+IATA x `[18001]`; G4 provider `AWS`; G5 IATA place `""`; G6 no `cloud`; G7 country y `[36.5]` (a
+float); G8 `"x"`; G9 region names `California` (1 for 2 rows); G10 region y `[3700]` (1 for 2 rows);
+G11 IATA codes `["SIN"]` (a list, not a string); G12 region x `[-12000,-6001]` (the sum is −18001);
+G13 region names `California|` (an empty name); G14 `v` 1.
 
 | Test | File | Setup | Expected | Covers |
 |---|---|---|---|---|
@@ -3279,3 +3290,4 @@ None.
 | 1.46-rc | 2026-12-02 | #434: §5.0's grouped-bars version is coded as v30 after v29 (a bar chart's `groupBy` and `groupMode`, `barGroupMode`); the pending versions are the next free from v31 |
 | 1.47-rc | 2026-12-02 | #421: §5.0 gains the field-config version (F-1) row, v31 after the grouped-bars version (`vis.fields` on line and stat, [T28](T28-field-configuration-and-import.md) §6); the pending versions are the next free from v32 |
 | 1.48-rc | 2026-12-16 | #376: §5.0's log-patterns version is coded as v33 (a Logs panel's `mode`, `lines` or `patterns`, and `patternBaseline`, after the tooltip version v32 of #583); the pending versions are the next free from v34 |
+| 1.49-rc | 2026-12-22 | #777: §5.12 `gazetteer.json` version 2, stored by column (the same rows, about 16 % smaller compressed), and T24-087's checks of it; §10.3's G0 to G8 by column, and G9 to G14 |

@@ -7,7 +7,7 @@
  */
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { HistogramChart } from '../charts/HistogramChart';
-import { t } from '../i18n/t';
+import { t } from './t';
 import { InspectorHost } from '../inspector/host';
 import { Card } from '../kit/Card';
 import { cx } from '../kit/cx';

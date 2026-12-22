@@ -6,7 +6,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useLocation } from 'react-router';
 import { StateTimelineChart } from '../charts/StateTimelineChart';
-import { t } from '../i18n/t';
+import { t } from './t';
 import { Card } from '../kit/Card';
 import { cx } from '../kit/cx';
 import { InspectorHost } from '../inspector/host';

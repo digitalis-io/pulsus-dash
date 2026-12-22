@@ -157,9 +157,9 @@ script.
 | `@codemirror/state`, `@codemirror/view` | 6.7.6, 6.43.15 | MIT | the editor |
 | `@codemirror/language`, `@codemirror/commands`, `@codemirror/autocomplete`, `@codemirror/lint` | 6.13.1, 6.11.1, 6.20.4, 6.9.8 | MIT | language support, history and keymaps, completion, the run-error underline |
 | `@lezer/common`, `@lezer/highlight` | 1.5.5, 1.2.5 | MIT | syntax trees and highlight tags |
-| `@prometheus-io/codemirror-promql`, `@prometheus-io/lezer-promql` | 0.316.0 | Apache-2.0 | the PromQL grammar and its completion; the package's linter and HTTP clients are never used |
+| `@prometheus-io/codemirror-promql`, `@prometheus-io/lezer-promql` | 0.316.0 | Apache-2.0 | the PromQL grammar and its completion; the package's linter and HTTP clients are never used, and a build leaves them out ([code splitting](code-splitting.md#package-code-left-out)) |
 | `@codemirror/streamparser`, `@lezer/lr`, `@marijn/find-cluster-break`, `crelt`, `style-mod`, `w3c-keyname` | 6.0.0, 1.4.12, 1.0.4, 1.0.7, 4.1.4, 2.2.8 | MIT | transitive |
-| `lru-cache` | 11.2.2 | ISC | transitive, of `codemirror-promql` only; overridden (below) |
+| `lru-cache` | 11.2.2 | ISC | transitive, of `codemirror-promql` only; overridden (below); in no build (#777) |
 
 **The `lru-cache` override.** `codemirror-promql` 0.316.0 asks for `lru-cache ^11.5.3`, and
 `lru-cache` is licensed BlueOak-1.0.0 from 11.2.3 on, which is not on the licence allowlist
@@ -176,7 +176,8 @@ packages need (`jsdom`'s `^11.5.3`, `@babel`'s `^5`). It is safe because the pac
 which the editor never builds: completion runs over our own `PrometheusClient`
 (`promClient.ts`). **On every `codemirror-promql` update**, repeat the check: search its `dist` for
 `lru-cache` uses, confirm they are still only in the cached HTTP client, and confirm the pinned
-version still satisfies the calls. Without the override, `ci:dep-audit` fails with a `licence`
+version still satisfies the calls; then run the end-to-end editor specs on a build, the only place a
+call into the [stand-ins](code-splitting.md#package-code-left-out) would show. Without the override, `ci:dep-audit` fails with a `licence`
 finding for `lru-cache` (`"BlueOak-1.0.0"`).
 
 **Tests.** The package has no `exports` map, so the test runner would load its CommonJS build,
@@ -394,7 +395,7 @@ They are copied in, not npm dependencies:
 |---|---|---|---|
 | `src/assets/fonts/inter-latin-wght-normal.woff2` | `@fontsource-variable/inter` 5.3.0 | OFL-1.1 (`OFL-Inter.txt`) | `src/assets/fonts/SOURCES.md` (full SHA-256) |
 | `src/assets/fonts/jetbrains-mono-latin-wght-normal.woff2` | `@fontsource-variable/jetbrains-mono` 5.3.0 | OFL-1.1 (`OFL-JetBrainsMono.txt`) | same |
-| `src/icons/*.svg` (66 line icons) | `lucide-static` 1.72.0 | ISC (`LICENSE-lucide.txt`) | the `@license` comment in each file |
+| `src/icons/*.svg` (66 line icons) | `lucide-static` 1.72.0 | ISC (`LICENSE-lucide.txt`) | the `@license` comment in each file; each is stored on one line without its `class` (#777) |
 
 Fonts are self-hosted and hashed by the build (VL-010); icons are drawn as CSS masks, so no SVG
 markup is injected at run time.
