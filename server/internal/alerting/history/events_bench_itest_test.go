@@ -62,13 +62,17 @@ func TestEventsBench(t *testing.T) {
 			run(`INSERT INTO alert_instances (org_id, rule_id, labels_hash, labels, series_labels, state, state_since, fencing, eval_state, history_since)
 				SELECT DISTINCT ON (t.rule_id, t.labels_hash) t.org_id, t.rule_id, t.labels_hash, t.labels, '{}', t.to_state, t.at, 1, '{}', t.at
 				FROM alert_transitions t WHERE t.kind = 'state' AND (t.at > $1::timestamptz - interval '30 days' OR t.labels_hash >= int8send(1000000::bigint)) ORDER BY t.rule_id, t.labels_hash, t.at DESC`, now)
-			// A delivered message for each alert.
-			run(`INSERT INTO notification_job_log (org_id, rclass, at, job_id, contact_point_id, integration_uid, integration_kind, route_id, reason, alerts,
-				  truncated, outcome, attempts, frozen_at, finished_at)
-				SELECT org_id, 13, at + interval '2 seconds', id, id, 'hook', 'webhook', 'default', 'first', 1, 0, 'delivered', 1, at, at + interval '3 seconds'
-				FROM alert_transitions WHERE to_state = 'firing'`)
-			run(`INSERT INTO alert_notifications (org_id, rclass, at, job_id, rule_id, labels_hash, starts_at, sent_as, alert_state)
-				SELECT org_id, 13, at + interval '2 seconds', id, rule_id, labels_hash, at, 'firing', 'firing' FROM alert_transitions WHERE to_state = 'firing'`)
+			// A delivered message for each alert, 40 days a statement.
+			for lo := now.Add(-401 * 24 * time.Hour); lo.Before(now); lo = lo.Add(40 * 24 * time.Hour) {
+				hi := lo.Add(40 * 24 * time.Hour)
+				run(`INSERT INTO notification_job_log (org_id, rclass, at, job_id, contact_point_id, integration_uid, integration_kind, route_id, reason, alerts,
+					  truncated, outcome, attempts, frozen_at, finished_at)
+					SELECT org_id, 13, at + interval '2 seconds', id, id, 'hook', 'webhook', 'default', 'first', 1, 0, 'delivered', 1, at, at + interval '3 seconds'
+					FROM alert_transitions WHERE to_state = 'firing' AND at >= $1 AND at < $2`, lo, hi)
+				run(`INSERT INTO alert_notifications (org_id, rclass, at, job_id, rule_id, labels_hash, starts_at, sent_as, alert_state)
+					SELECT org_id, 13, at + interval '2 seconds', id, rule_id, labels_hash, at, 'firing', 'firing'
+					FROM alert_transitions WHERE to_state = 'firing' AND at >= $1 AND at < $2`, lo, hi)
+			}
 			run("ANALYZE alert_notifications")
 			run("ANALYZE notification_job_log")
 			run("ANALYZE alert_transitions")

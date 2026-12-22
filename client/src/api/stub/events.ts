@@ -192,7 +192,7 @@ export class StubEvents {
       seriesKey: keyHash({ __name__: 'stub_metric', series: '0' }),
       summary: 'Checkout is slow for customers in the EU.',
       description: 'The payment pool is often the cause: look at its waiting requests first.',
-      runbookUrl: 'https://runbooks.example.test/checkout',
+      runbookUrl: 'http://localhost/runbooks/checkout',
       condition: { type: 'threshold', ref: 'A', op: 'above', value: 75 },
       for: '5m',
       log: [

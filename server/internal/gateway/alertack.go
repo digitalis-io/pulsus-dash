@@ -78,6 +78,6 @@ func (a *ackRoutes) set(w http.ResponseWriter, r *http.Request, ack bool) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(b)
+	_, _ = w.Write(b) // #nosec G705 -- JSON the service encoded, served as application/json
 	_, _ = w.Write([]byte("\n"))
 }

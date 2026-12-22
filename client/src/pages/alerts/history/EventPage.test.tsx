@@ -178,7 +178,7 @@ describe('the head', () => {
       expect(text).toContain(x);
     }
     expect(within(h).getByRole('link', { name: 'Runbook' }).getAttribute('href')).toBe(
-      'https://runbooks.example.test/checkout',
+      'http://localhost/runbooks/checkout',
     );
   });
 
