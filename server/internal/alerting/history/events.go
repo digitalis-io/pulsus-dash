@@ -343,7 +343,8 @@ func (l *eventLister) list(ctx context.Context, part *byte, place []byte, out *c
 
 // filtered reports whether rows are dropped after they are read.
 func (l *eventLister) filtered() bool {
-	return l.q.States != nil && !(len(l.q.States) == 1 && l.q.States[0] == core.EventFiring) || l.q.Severities != nil || len(l.q.Labels) > 0 || l.text != "" ||
+	live := len(l.q.States) == 1 && l.q.States[0] == core.EventFiring // read as such, not filtered
+	return (l.q.States != nil && !live) || l.q.Severities != nil || len(l.q.Labels) > 0 || l.text != "" ||
 		l.q.Fingerprint != ""
 }
 

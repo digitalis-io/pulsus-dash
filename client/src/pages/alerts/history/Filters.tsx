@@ -26,7 +26,7 @@ import {
   type HistoryParams,
   type useHistoryParams,
 } from '../../../state/useHistoryParams';
-import { severityHealth } from '../../../alerts/states';
+import { severityHealth } from '../../../alerts/stateMarks';
 import { StateEncoding } from '../../../theme/stateEncoding';
 import styles from './History.module.css';
 

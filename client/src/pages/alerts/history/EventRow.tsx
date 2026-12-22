@@ -9,7 +9,7 @@ import type { AlertEvent } from '../../../api/types';
 import { eventWindow, ruleOf } from '../../../alerts/history/address';
 import { keyOf, type Row } from '../../../alerts/history/eventList';
 import { th } from '../../../alerts/history/t';
-import { ruleStateText, severityHealth } from '../../../alerts/states';
+import { severityHealth, STATE_GLYPH } from '../../../alerts/stateMarks';
 import { preloadRoute } from '../../../app/routeModules';
 import { formatDate, formatMoment, formatTime } from '../../../i18n/format';
 import { cx } from '../../../kit/cx';
@@ -42,7 +42,7 @@ function StateCell({
   readonly e: AlertEvent;
   readonly moment: (ms: number) => string;
 }): JSX.Element {
-  const { glyph } = ruleStateText(e.state);
+  const glyph = STATE_GLYPH[e.state];
   const name = th(`history.state.${e.state}`);
   if (e.end === undefined) {
     return (

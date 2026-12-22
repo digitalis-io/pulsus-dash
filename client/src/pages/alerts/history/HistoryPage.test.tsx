@@ -273,6 +273,33 @@ describe('searching', () => {
   });
 });
 
+it('starting afresh gives up a search below the old rows', async () => {
+  let release: () => void = () => undefined;
+  const old = Array.from({ length: 60 }, (_, i) => ev(i + 1, 100 + i));
+  const s = await open(old, {}, RANGE, (_e, api) => {
+    const real = api.listAlertEvents.bind(api);
+    vi.spyOn(api, 'listAlertEvents').mockImplementation(async (q, prior) => {
+      if (q.cursor !== undefined) await new Promise<void>((go) => (release = go));
+      return real(q, prior);
+    });
+  });
+  await grid();
+  await s.user.click(screen.getByRole('button', { name: 'Show more' }));
+  s.stub.events = [...Array.from({ length: 55 }, (_, i) => ev(i + 100, i + 1)), ...old];
+  comeBack();
+  expect(await screen.findByText('50+ new alerts')).toBeTruthy();
+  await s.user.click(screen.getByRole('button', { name: 'Show' }));
+  release();
+  await new Promise((go) => setTimeout(go, 20));
+  expect(await rows()).toHaveLength(50);
+  expect((await order())[49]).toBe('pod-149');
+  await s.user.click(screen.getByRole('button', { name: 'Show more' }));
+  release();
+  await waitFor(async () => {
+    expect((await order()).slice(49, 52)).toEqual(['pod-149', 'pod-150', 'pod-151']);
+  });
+});
+
 describe('filters', () => {
   it('are in the address, and are asked for', async () => {
     const s = await open([ev(1, 5, { severity: 'SEV1' }), ev(2, 6)], {}, `${RANGE}&state=firing`);

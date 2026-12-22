@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.50-rc · 2026-12-22 |
+| **Version** | 1.51-rc · 2026-12-22 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -1483,7 +1483,10 @@ created `ON ONLY` the parent and the class parent, built concurrently on each le
 invalid or unattached one) and attached; the step fails unless every index ends valid, and a leaf
 created later inherits it. Queries are correct without these indexes, only slower. #575's and #576's steps run in one list on one connection; #576's indexes are
 `alert_instances_active (org_id, rule_id, labels_hash) WHERE state <> 'normal'` and
-`alert_transitions_rule (org_id, rule_id, at, id)`.
+`alert_transitions_rule (org_id, rule_id, at, id)`. #792's is `alert_transitions_open (org_id, at, id)
+WHERE kind = 'state' AND to_state IN ('firing','nodata','error')`, the starts of the alert events
+(T16-043), under every retention class: the class parents that exist are indexed `ON ONLY` and
+attached, and a class created later inherits it.
 
 #### T11-014 — Backfills are jobs
 **MUST** — Data backfills MUST be idempotent, batched jobs (`backfills` table with a cursor), not
@@ -2440,6 +2443,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.42-rc | 2026-12-14 | #693 part 1 (migration 35, [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md)): §4.5 `incidents.merged_into` and the origin columns with their `NOT VALID` foreign key and CHECK, `incident_alerts.role`, the `incident_origin_results` table (RLS template, `SELECT, INSERT, DELETE` and `UPDATE (at)` for the app role), the resolve guard extended to merged incidents (re-pointing allowed, clearing never), the follow-up index `incidents_merged` |
 | 1.43-rc | 2026-12-15 | #706 (migration 36, [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md)): §4.5 the `incident_origin_runs` table (RLS template, `SELECT, INSERT, UPDATE, DELETE` for the app role, a composite foreign key to the incident), `incident_origin_results.onset` and the `NOT VALID` unit CHECK that admits a clear |
 | 1.49-rc | 2026-12-22 | #754 (migration 41): §4.6 `delivery_jobs.order_key`, `order_seq`, `delivery_order_seq`, the order index and the outcome function |
+| 1.51-rc | 2026-12-22 | #792 part 1: T11-013 the follow-up index `alert_transitions_open` under every class of `alert_transitions` |
 | 1.50-rc | 2026-12-22 | #603 (migration 42): §4.1 `pulsus_maint` runs the KEK rotation commands; §4.7 `secrets_data_keys` and `secrets_kek_census`, executable by `pulsus_maint` only |
 | 1.48-rc | 2026-12-17 | #602 ([ADR-0085](../adr/0085-credential-requests-in-webhook-delivery.md), Proposed): §4.6 migration 40, the jobs' credential-request columns, `not_sent_attempts` and `receiver_unknown`, the `delivery_jobs` RLS predicate on `needs_webhook_auth` and `pulsus.caps`, the `delivery_jobs_flag_auth` trigger, `capability_activation` and its heartbeat trigger; the coordination tables add `capability_activation` |
 | 1.47-rc | 2026-12-16 | #737: §4.5 numbering as built: one `org_sequences` upsert per grouper visit takes n numbers (`next = next + n RETURNING next − n`), in state order, rolled back with the visit |

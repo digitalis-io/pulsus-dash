@@ -52,11 +52,12 @@ threshold lines) in [T27](../../designs/technical/T27-time-series-style-axes-and
 | `alerts/rules?q&link&board&team&folder&kind&severity&state` | `alertRules` | `RulesPage` |
 | `alerts/rules/new` | `alertRuleNew` | `RuleEditorPage` (new) |
 | `alerts/rules/:uid` | `alertRule` | `RuleEditorPage` (edit) |
+| `alerts/history?state&severity&rule&label&q` | `alertHistory` | `HistoryPage` ([below](#history-792)) |
 | `alerts/routing?rule&route` | `routing` | `RoutingPage` ([below](#routing-764)) |
 | `alerts/contact-points?q` | `contactPoints` | `ContactPointsPage` ([below](#contact-points-763)) |
 | `alerts/contact-points/new`, `alerts/contact-points/:uid` | `contactPointNew`, `contactPoint` | `ContactPointEditorPage` |
 
-The sidebar's **Alerts** group holds **Rules** (`bell`), **Routing** (`git-branch`) and **Contact points** (`send`); the breadcrumb is `Alerts` on the room and
+The sidebar's **Alerts** group holds **Rules** (`bell`), **History** (`history`), **Routing** (`git-branch`) and **Contact points** (`send`); the breadcrumb is `Alerts` on the room and
 `Alerts / Rules` on the editor. No query text is ever in these URLs (T09). Explore's **Create
 alert** navigates to `alerts/rules/new` with the time Context only (its filter params dropped) and
 `state: {prefill: {lang, query, rate, filters}}`, where `filters` are Explore's active label filters
@@ -1393,7 +1394,57 @@ deleted meanwhile is said to be gone: Try it goes on with its labels, and typing
 unsaved title, severity and labels 400 ms after they change. In the drawer its links open a new tab, as
 the unsaved alert is there.
 
+## History (#792)
+
+`pages/alerts/history/` over `GET /alerting/events`
+([alert events](../server/alert-history-api.md#alert-events), ALR-105, T16-043). The rule for this
+page: it never says what the stored data doesn't prove.
+
+| Path | What it holds |
+|---|---|
+| `alerts/history/eventList.ts` | `EventList` and what an answer changes in it: `takeFirst`, `takeMore`, `takeAgain`, `showHeld`. Pure |
+| `alerts/history/useEventList.ts` | the reads: the poll, what runs further down, the search, and what is kept for Back |
+| `alerts/history/address.ts` | `eventWindow` (an event's range), `ruleOf` |
+| `state/useHistoryParams.ts` | the URL keys; a value that isn't one reads as none |
+| `HistoryPage.tsx`, `EventRow.tsx`, `Filters.tsx` | the page; its strings are `i18n/messages.history.ts` (`th`) |
+
+**The question** is the filters and the range. `from` is resolved when the question is made and stays;
+`to` is left out while the range ends now. Another question, a new range or Refresh starts afresh; the
+rows before stay, dimmed, until the first answer.
+
+**Reading.** The first page every 5 s while the tab is in front, with `If-None-Match`, and at once on
+a return. Every third time the pages below are read too (200 at a time, from the first page's own
+cursor), down to the last row that still runs, so a row that new alerts pushed down is told its end.
+Each request has a number: an answer to another question, or older than what a row was last told by,
+changes nothing.
+
+| In an answer | Effect |
+|---|---|
+| A known event | told anew where it is; no row ever moves |
+| A new event | put in by its start; held behind **n new alerts · Show** while the page is scrolled, a row has the focus or something is open over it |
+| 50 new ones that don't reach the rows | **50+ new alerts · Show** starts afresh with them |
+| A shown event missing where the answer covers its place (`reaches`: its last item, `searchedTo`, or everything without a cursor) | kept, muted: **No longer matches these filters**, and without a length, as that isn't known |
+| A shown event below that place | unchanged |
+
+**Unknowns.** `✓ Resolved` is only for `endedBy` `resolved` and `normal`. *No alerts* needs `unknowns()`
+to be empty; else the reasons are listed. A failed first read is an error with Retry; a failed refresh
+keeps the rows, says since when, and the firing count then says *when last checked*. What runs has
+lasted until the last evaluation, not until now, once alerting has stopped.
+
+**Searching.** A page without a match is followed by up to five more by itself; **Keep searching** (and
+**Show more**) goes on until a match, the end or **Stop**, and shows how far it is.
+
+**Back.** The view, the scroll and the row in use are kept in memory per history entry (20 of them, 30
+min), and read again at once.
+
+The rows lead to the rule at the event's time, as the links in messages do; a deleted rule has no page,
+so its rows lead nowhere. An event's own page comes with part 2 of #792.
+
+Under 720 px the filters are in one popover and a row is three lines, by the style sheet alone.
+
 ## Keyboard and accessibility
+
+The history's list is a `grid` with one tab stop: ↑ ↓ Home End move between its rows, Enter opens.
 
 Mod+S saves (inert while saving); Mod+Enter and Shift+Enter run the focused query; the condition
 type's arrows skip Anomaly, which is disabled and described by why; `/` focuses the
@@ -1412,6 +1463,9 @@ summary floats on `--surface-float` with `--elevation-state`; the footer is stic
 `--surface-float` with `--elevation-2`. Tokens only, in both themes.
 
 ## Tests
+
+History (#792): `alerts/history/*.test.ts`, `useHistoryParams.test.ts`, `HistoryPage.test.tsx`,
+`HttpApiEvents.test.ts`; `e2e:alert-history`, `e2e:a11y-rooms`, `e2e:keyboard-only-rooms`.
 
 Routing (#764): `alerts/routing/*.test.ts`, `RoutingPage.test.tsx`, `ImportPolicy.test.tsx`, `TryIt.test.tsx`,
 `RuleSideCards.test.tsx`, `HttpApiContacts.test.ts`; `e2e:routing`, `e2e:a11y-rooms`,

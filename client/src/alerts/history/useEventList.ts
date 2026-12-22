@@ -301,6 +301,9 @@ export function useEventList(p: {
     before: view.at === null ? state.before : null,
     back: state.back,
     show: useCallback(() => {
+      // A list that starts afresh is not the one that is being searched: a page found for that one
+      // would leave a hole in this one.
+      if (latest.current.list.fresh !== null) searching.current?.abort();
       change((v) => ({ ...v, list: showHeld(v.list) }));
     }, [change]),
     retry: useCallback(() => {

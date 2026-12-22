@@ -80,7 +80,7 @@ func replay(h *histBuilder, rule refRule, floor time.Time) []refEvent {
 				continue
 			}
 			// The instance's own row still knows the start of the run that it is in.
-			ev.pruned = !(i == lastState(h))
+			ev.pruned = i != lastState(h)
 		}
 		out = append(out, ev)
 	}
