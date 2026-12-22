@@ -637,7 +637,7 @@
 
 .notifyLine[data-tone='warn'] {
   border: var(--border-hairline) solid var(--border-control);
-  color: var(--text);
+  color: var(--state-text);
   font-weight: var(--font-weight-medium);
 }
 
@@ -654,6 +654,7 @@
 }
 
 .notifyLink {
+  white-space: nowrap;
   color: var(--accent);
   font-weight: var(--font-weight-medium);
 }

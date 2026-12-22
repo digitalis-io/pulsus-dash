@@ -43,12 +43,12 @@ export function RuleDestination({ rule }: { readonly rule: DestinationRule }): J
     retry: false,
   });
   const line = (tone: 'muted' | 'ok' | 'warn', key: string, children: JSX.Element | string) => (
-    <p key={key} className={cx(styles['notifyLine'])} data-tone={tone}>
-      {tone === 'warn' && (
-        <span className={cx(styles['sevGlyph'], warn.className)} aria-hidden="true">
-          {`${warn.glyph} `}
-        </span>
-      )}
+    <p
+      key={key}
+      className={cx(styles['notifyLine'], tone === 'warn' && warn.className)}
+      data-tone={tone}
+    >
+      {tone === 'warn' && <span aria-hidden="true">{`${warn.glyph} `}</span>}
       {children}
     </p>
   );
