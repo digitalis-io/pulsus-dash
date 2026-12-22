@@ -128,7 +128,9 @@ function ticksFor(s: Step, a: Args): TimeTick[] {
 /**
  * Ticks for the window, using the smallest step whose labels fit. If that step leaves no tick
  * inside the plot (a window shorter than the step), smaller steps are tried; the greedy pass keeps
- * their labels apart.
+ * their labels apart. A step with a candidate on every pixel and still no tick ends the search: its
+ * labels are wider than the plot, as every smaller step's are, and trying those on each frame took
+ * thousands of zone conversions (#774).
  */
 export function timeTicks(a: Args): TimeTick[] {
   const range = a.toMs - a.fromMs;
@@ -140,6 +142,7 @@ export function timeTicks(a: Args): TimeTick[] {
     if (s === undefined) continue;
     const ticks = ticksFor(s, a);
     if (ticks.length > 0) return ticks;
+    if (range / s.ms >= a.widthPx) break;
   }
   return [];
 }
