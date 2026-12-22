@@ -127,7 +127,7 @@ the client's own credentials and sends it as `Authorization: Bearer <access toke
 
 | Member | Rule | Message key on failure |
 |---|---|---|
-| `tokenUrl` | required; absolute `https` (whatever `egress.allow_http` says), no user info, no fragment, at most 2048 bytes, no whitespace | `contact.auth.tokenUrl.invalid` |
+| `tokenUrl` | required; absolute `https` (whatever `egress.allow_http` says), no user info, no fragment, at most 2048 bytes, no whitespace (checked again for every job: a stored one with whitespace fails it, [fix](../operations/alerting.md#upgrading-whitespace-in-receiver-urls)) | `contact.auth.tokenUrl.invalid` |
 | `clientId` | required; 1 to 256 bytes, no control characters | `contact.auth.clientId.invalid` |
 | `clientSecret` | required secret; 1 to 4096 bytes, no CR, LF or NUL | `contact.auth.clientSecret.invalid` |
 | `scopes` | at most 20 unique scope tokens (`^[\x21\x23-\x5B\x5D-\x7E]{1,256}$`), sent space-joined | `contact.auth.scopes.invalid` |

@@ -982,7 +982,7 @@ from Postgres by any replica:
 |---|---|---|
 | `provisioned` | — | the point matches the leader's references |
 | `unconfigured` | — | the leader has no references; a point already there keeps beating (`contactPoint` set). Logged once per term: `alerting_deployment_heartbeat_unconfigured` |
-| `pending` | `egress` | the webhook refused the URL or token (an `http://` URL without `egress.allow_http`, an unusable token): fix the secret |
+| `pending` | `egress` | the webhook refused the URL or token (an `http://` URL without `egress.allow_http`, whitespace in the URL, an unusable token): fix the secret ([whitespace](#upgrading-whitespace-in-receiver-urls)) |
 | `pending` | `kek` | the secret store could not seal or read (no KEK, a lost key): [KEK runbook](secrets-kek.md) |
 | `pending` | `db` | a Postgres error; retried after 5 s, doubling to 60 s |
 | `conflict` | `uid_taken` | another contact point holds the uid `dash-deployment-heartbeat` (a deleted one keeps it reserved): it is never touched. Use that point as the bootstrap organisation's heartbeat instead (`isHeartbeat`), or have the database administrator free the uid |
@@ -1046,8 +1046,8 @@ rollback below.
 curl -s http://<replica>:8080/api/dash/v1/alerting/status | jq '.rateLimits, [.members[] | {name, version, capabilities}]'
 ```
 
-**Host limits.** A host is the destination's host name, lowercase and without the port (a
-webhook's, Slack or Teams URL's host, an email relay's `host`). Each save of a contact point records its
+**Host limits.** A host is the destination's host name, lowercase and without the port (of
+a webhook, Slack or Teams URL, or an email relay's `host`). Each save of a contact point records its
 integrations' hosts (`notify_integration_hosts`, at the contact point's version); a notification
 whose integration has no current row while `host_limits` is set is coalesced (`host_unknown`,
 `alerting_host_unknown` logs the contact point and integration) and its digest job, sent at once,
@@ -1598,6 +1598,31 @@ stays open:
 SELECT pid, state, xact_start, left(query, 120) AS query FROM pg_stat_activity
 WHERE datname = current_database() AND xact_start < now() - interval '10 seconds' ORDER BY xact_start;
 ```
+
+## Upgrading: whitespace in receiver URLs
+
+Since #755 a receiver URL with whitespace in it is refused when a contact point is saved. A webhook,
+Slack or push URL stored before that is still sent as it was. Two existing setups need a check, best
+before the upgrade:
+
+- **A webhook's OAuth2 token URL.** It is checked again for every job. If the stored `tokenUrl`
+  contains whitespace, the webhook's jobs fail at once with `invalid integration settings`: nothing
+  is sent and nothing is retried. This lists such webhooks (as the organisation, RLS):
+
+  ```sql
+  SELECT c.uid, i ->> 'uid' AS integration FROM contact_points c, jsonb_array_elements(c.integrations) i
+  WHERE c.deleted_at IS NULL AND i #>> '{settings,auth,tokenUrl}' ~ '[[:space:]]';
+  ```
+
+  To fix one, save the contact point with the corrected `tokenUrl` (a space that belongs in the path
+  is written `%20`) and send the client secret again: a changed token URL needs it
+  (`contact.secret.rebind_required`). Then send a test. Failed notifications are not sent again.
+- **The deployment heartbeat's URL.** If the value behind `alerting.heartbeat.receiver_url_ref`
+  contains whitespace, the leader no longer provisions the heartbeat:
+  `pipeline.deploymentHeartbeat` reports `pending` with reason `egress`. A contact point it created
+  earlier keeps beating with the values stored then, but a new URL or token is not applied. On a new
+  deployment there is no heartbeat at all. To fix it, correct the secret on every evaluator replica
+  and roll them; the state returns to `provisioned` on the leader's first pass.
 
 ## Upgrading to schema 40
 
