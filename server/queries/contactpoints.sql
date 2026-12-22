@@ -32,6 +32,10 @@ VALUES (sqlc.arg(org_id), sqlc.arg(id), sqlc.arg(uid), sqlc.arg(name), '[]'::jso
   sqlc.arg(is_default), sqlc.arg(is_fallback), sqlc.arg(is_heartbeat), 1, sqlc.narg(managed_by), now(), now(), sqlc.narg(templates)::jsonb)
 ON CONFLICT (org_id, uid) DO NOTHING;
 
+-- ContactPointUIDTaken reports whether the uid has a row, live or deleted (#801).
+-- name: ContactPointUIDTaken :one
+SELECT EXISTS (SELECT 1 FROM contact_points WHERE org_id = sqlc.arg(org_id) AND uid = sqlc.arg(uid))::boolean AS taken;
+
 -- name: SetContactPointIntegrations :exec
 UPDATE contact_points SET integrations = sqlc.arg(integrations)::jsonb
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND deleted_at IS NULL;
