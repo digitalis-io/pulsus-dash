@@ -630,6 +630,7 @@ The delivery engine and the dispatcher register these while delivery is enabled.
 | `dash_alerting_rate_limits_active` | gauge | 1 while rate limits are enforced, else 0 (on the leader) |
 | `dash_alerting_owner_receiver_total` | counter; `source` (`origin`, `alert_entity`, `frozen`, `route`, `kept`) | owner-of-origin deadlines by where their receiver came from ([owner-of-origin routing](#owner-of-origin-routing)) |
 | `dash_alerting_owner_view_unavailable_total` | counter; `reason` (`error`, `timeout`, `busy`) | ownership views not available to a dispatch pass |
+| `dash_alerting_new_lookup_failed_total` | counter | messages sent without saying which of their alerts are new, because the lookup failed or took over 1 s ([new alerts](../server/alert-delivery.md#new-alerts)) |
 | `dash_alerting_delivery_superseded_total` | counter; `kind` (`job`, `digest_member`) | owner-of-origin work refused at the send gate after an owner change |
 
 ### The pipeline watchdog
@@ -835,7 +836,8 @@ ORDER BY n.window_start DESC LIMIT 20;
 
 ### A policy edit is not applied
 
-The API's `routedVersion` stays below `version` after a save, or
+The Routing page keeps saying "v9 is taking effect…", and after 30 s "Alerts still follow v8"; the
+API's `routedVersion` stays below `version` after a save, or
 `dash_alerting_policy_pending_seconds` keeps growing. The leader applies a save at its next pass
 once every outbox event up to the boundary is folded and no group due before it is left.
 
@@ -848,8 +850,20 @@ once every outbox event up to the boundary is folded and no group due before it 
 - `outcome="waiting"` rising: the outbox backlog up to the boundary is not yet folded; see
   [evaluation falling behind](#evaluation-falling-behind) and the backlog gauges.
 - `outcome="failed"`: the switch transaction itself fails (`stage=cutover`); the log says why.
+- `alerting.delivery.enabled: false` on the leader: nothing dispatches, so no saved version is taken
+  into use until delivery is on.
 - No leader, or a schema-16 leader during a roll: see
   [upgrading to schema 17](#upgrading-to-schema-17).
+
+### Routing during a rolling upgrade
+
+A server older than the Routing page (#764) has no `POST …/routing/destinations`, and ignores
+`newRoutes=asWritten`. While both run:
+
+- the page says that it could not check where the older server answered; **Retry**, or save without
+  checking. The rule editor says it could not check where the alerts go;
+- a save the older server takes groups a route that is new, or whose labels changed, by incident if
+  it had no grouping of its own. Look at **One message per** of the routes changed during the upgrade.
 
 ### A policy switch is frozen
 

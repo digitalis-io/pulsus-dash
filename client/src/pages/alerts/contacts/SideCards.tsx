@@ -198,15 +198,16 @@ export function UsedByCard(p: {
 }): JSX.Element {
   return (
     <SideCard title={tc('contacts.usedBy.title')}>
-      {p.failed ? (
+      {p.failed && (
         <div className={cx(styles['line'])}>
           <span className={cx(styles['hint'])}>{tc('contacts.usedBy.failed')}</span>
           <Button variant="ghost" className={cx(styles['quiet'])} onPress={p.onRetry}>
             {tc('contacts.list.retry')}
           </Button>
         </div>
-      ) : p.usedBy === undefined ? (
-        <p className={cx(styles['hint'])}>{t('app.loading')}</p>
+      )}
+      {p.usedBy === undefined ? (
+        !p.failed && <p className={cx(styles['hint'])}>{t('app.loading')}</p>
       ) : p.usedBy.routes.length === 0 ? (
         <p className={cx(styles['hint'])}>{tc('contacts.usedBy.none')}</p>
       ) : (

@@ -1127,6 +1127,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/alerting/routing/destinations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Where the rules' alerts go (#764), with the dispatcher's own matchers over the labels each rule fixes: its spec's labels, severity, alertname, pulsus_rule_uid and alertstate; any other label is unknown, and a destination that depends on one is not certain. Without policy, under the head; with a draft policy (validated as a save is), also which rules move or may move. With rule, that one rule only, which need not be saved: routes and labels are then empty. Counts only rules the caller reads (scope, T16-036); paused rules count, rules with notify off do not. Nothing is stored or audited; the response is not cached. Hand-written handler; excluded from server generation. */
+        post: operations["routingDestinations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/query/promql/range": {
         parameters: {
             query?: never;
@@ -3462,7 +3479,7 @@ export interface components {
         };
         /** @description <int><unit> terms in this order, kept as written; at most 365 days */
         PolicyDuration: string;
-        /** @description Label names, or exactly ["..."] (every routing label), or exactly ["@incident"] (one group per incident and receiver, #694: the group key is the incident's, decided at dispatch; the simulator shows r1|<ref>|@incident); [] is one group per receiver. A save stores a route new to the head (by id) whose groupBy is unset with ["@incident"]; the root and the routes already in the head are kept as written */
+        /** @description Label names, or exactly ["..."] (every routing label), or exactly ["@incident"] (one group per incident and receiver, #694: the group key is the incident's, decided at dispatch; the simulator shows r1|<ref>|@incident); [] is one group per receiver. A save stores a route new to the head (by id) whose groupBy is unset with ["@incident"], unless newRoutes is asWritten; the root and the routes already in the head are kept as written */
         PolicyGroupBy: string[];
         PolicyRoute: {
             /** @description r + 16 hex of the route key (the matcher sets from the root); ignored on input */
@@ -3597,6 +3614,98 @@ export interface components {
             error: components["schemas"]["ErrorBody"];
             current: components["schemas"]["NotificationPolicy"];
         };
+        /** @description A route's place in the tree: the child indexes from the root ([] is the root) */
+        PolicyRouteAt: number[];
+        RoutingDestinationsRequest: {
+            policy?: components["schemas"]["PolicyTree"];
+            /** @description A rule, saved or not; an empty title or severity, or no uid, is an unknown label */
+            rule?: {
+                uid?: string;
+                title: string;
+                severity: string;
+                labels: {
+                    [key: string]: string;
+                };
+            };
+        };
+        RoutingDestinations: {
+            /**
+             * Format: int64
+             * @description The head
+             */
+            version: number;
+            /**
+             * Format: int64
+             * @description The version alerts follow now
+             */
+            routedVersion: number;
+            /** @description The request had a policy */
+            draft: boolean;
+            /**
+             * @description readable: only rules the caller reads are counted (T16-036)
+             * @enum {string}
+             */
+            scope: "all" | "readable";
+            /** @description The root and every route, depth first, of the draft, else of the head */
+            routes: components["schemas"]["RouteDestination"][];
+            /** @description The counted rules' labels, severity and alertname first, as suggestions */
+            labels: {
+                name: string;
+                values: string[];
+            }[];
+            /** @description Rules whose alerts all go elsewhere under policy; 0 without one */
+            moved: number;
+            /** @description Rules whose alerts may go elsewhere under policy */
+            mayMove: number;
+            /** @description Changed rules whose alerts reach nobody or may reach nobody under policy */
+            nobody: number;
+            /** @description With rule, that rule. Else the changed rules: those reaching nobody first, then the moved, then those that may move */
+            rules: components["schemas"]["RuleDestination"][];
+        };
+        RouteDestination: {
+            at: components["schemas"]["PolicyRouteAt"];
+            routeId: string;
+            contactPoint: components["schemas"]["DestinationPoint"];
+            nobody?: components["schemas"]["DestinationNobody"];
+            /** @description Rules whose alerts all come here */
+            certain: number;
+            /** @description Rules whose alerts may come here */
+            possible: number;
+        };
+        RuleDestination: {
+            uid: string | null;
+            title: string;
+            /** @description The known labels */
+            labels: {
+                [key: string]: string;
+            };
+            /** @description The unknown labels that decide it, under either policy */
+            depends: string[];
+            /** @description Under the head. In a list of changed rules, one item per contact point: its first route */
+            now: components["schemas"]["Destination"][];
+            /** @description Under policy; as now */
+            next?: components["schemas"]["Destination"][];
+        };
+        Destination: {
+            at: components["schemas"]["PolicyRouteAt"];
+            routeId: string;
+            routeName: string;
+            /** @description The owner of the origin is notified; contactPoint is then the fallback */
+            ownerOfOrigin: boolean;
+            /** @description Every alert of the rule goes here, whatever its other labels are */
+            certain: boolean;
+            contactPoint: components["schemas"]["DestinationPoint"];
+            nobody?: components["schemas"]["DestinationNobody"];
+        };
+        DestinationPoint: null | {
+            uid: string;
+            name: string;
+        };
+        /**
+         * @description Why nobody is notified: there is no default contact point, the contact point is gone, or none of its integrations is enabled
+         * @enum {string}
+         */
+        DestinationNobody: "no_default" | "missing" | "no_integration";
         RoutingSimulateRequest: {
             labels: {
                 [key: string]: string;
@@ -3618,6 +3727,7 @@ export interface components {
             draft: boolean;
             matches: {
                 routeId: string;
+                at: components["schemas"]["PolicyRouteAt"];
                 routePath: string[];
                 name: string;
                 receiver: {
@@ -3644,6 +3754,7 @@ export interface components {
             }[];
             trace: {
                 routeId: string;
+                at: components["schemas"]["PolicyRouteAt"];
                 depth: number;
                 evaluated: boolean;
                 matched: boolean;
@@ -9482,7 +9593,10 @@ export interface operations {
     };
     putNotificationPolicy: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description asWritten (#764) stores the tree as sent. Absent, a route new to the head whose groupBy is unset is stored with ["@incident"]; another value is 400 */
+                newRoutes?: "asWritten";
+            };
             header?: {
                 "If-Match"?: string;
             };
@@ -9711,6 +9825,59 @@ export interface operations {
                 };
             };
             /** @description Not a RoutingSimulateRequest (policy.schema.invalid at "", /labels or /version; policy.simulate.sources at /sources), or a refused draft (fields under /policy) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Body over 1 MiB (fields: policy.limits.size) */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    routingDestinations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoutingDestinationsRequest"];
+            };
+        };
+        responses: {
+            /** @description The destinations */
+            200: {
+                headers: {
+                    /** @description no-store */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutingDestinations"];
+                };
+            };
+            /** @description Not a RoutingDestinationsRequest (policy.schema.invalid at its pointer), or a refused draft (fields under /policy) */
             400: {
                 headers: {
                     [name: string]: unknown;

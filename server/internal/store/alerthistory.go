@@ -157,6 +157,14 @@ type FrozenJob struct {
 	Members                          []FrozenMember
 }
 
+// ToldAlert is one firing alert of a notification whose history is asked for (#783): its rule, its
+// labels hash and the start of its current run.
+type ToldAlert struct {
+	Rule       uuid.UUID
+	LabelsHash [8]byte
+	RunStart   time.Time
+}
+
 func tsPtr(t pgtype.Timestamptz) *time.Time {
 	if !t.Valid {
 		return nil
@@ -499,4 +507,26 @@ func (t *OrgTx) FreezeMembership(ctx context.Context, job uuid.UUID, f FrozenJob
 		}
 	}
 	return nil
+}
+
+// ToldAlerts reports, by index of as, whether a delivered body of the integration carried the alert
+// as firing in its current run (#783).
+func (t *OrgTx) ToldAlerts(ctx context.Context, cp uuid.UUID, integration string, as []ToldAlert) ([]bool, error) {
+	told := make([]bool, len(as))
+	if len(as) == 0 {
+		return told, nil
+	}
+	p := dbgen.ToldAlertsParams{OrgID: pgUUID(t.org), ContactPointID: pgUUID(cp), IntegrationUid: integration, RuleIds: make([]pgtype.UUID, len(as)),
+		LabelsHashes: make([][]byte, len(as)), RunStarts: make([]pgtype.Timestamptz, len(as))}
+	for i := range as {
+		p.RuleIds[i], p.LabelsHashes[i], p.RunStarts[i] = pgUUID(as[i].Rule), as[i].LabelsHash[:], ts(as[i].RunStart)
+	}
+	ords, err := t.q.ToldAlerts(ctx, p)
+	if err != nil {
+		return nil, fmt.Errorf("store: told alerts: %w", err)
+	}
+	for _, o := range ords {
+		told[o-1] = true
+	}
+	return told, nil
 }

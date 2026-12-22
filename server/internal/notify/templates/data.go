@@ -14,7 +14,7 @@ import (
 
 // The DeepSize headers of the model's elements (each at least its unsafe.Sizeof).
 const (
-	alertHeader = 112
+	alertHeader = 120
 	pairHeader  = 32
 	strHeader   = 16
 	entryHeader = 16
@@ -38,6 +38,9 @@ type Alert struct {
 	EndsAt       time.Time
 	GeneratorURL string
 	Fingerprint  string
+	// New: no delivered message to this integration has carried the alert as firing since it began
+	// (#783); false also when that is not known.
+	New bool
 }
 
 // Alerts is a notification's alerts.
@@ -67,6 +70,8 @@ type Data struct {
 	// "name + 2 more"; "" when no alert has one. It is over every alert selected for sending, also
 	// when a render carries fewer.
 	AlertName string
+	// NewCount is the firing alerts among Alerts that are New (#783).
+	NewCount int
 }
 
 // ---- the standard executor's methods ----
@@ -376,7 +381,7 @@ func (a *Alert) DeepSize() int {
 		a.Annotations.DeepSize() - strHeader
 }
 
-var alertFields = []string{"Status", "Labels", "Annotations", "StartsAt", "EndsAt", "GeneratorURL", "Fingerprint"}
+var alertFields = []string{"Status", "Labels", "Annotations", "StartsAt", "EndsAt", "GeneratorURL", "Fingerprint", "New"}
 
 // TmplFields lists the alert's fields.
 func (a *Alert) TmplFields() []string { return alertFields }
@@ -401,6 +406,8 @@ func (a *Alert) TmplField(_ *gotmpl.Call, name string, args []any) (any, error) 
 		return a.GeneratorURL, nil
 	case "Fingerprint":
 		return a.Fingerprint, nil
+	case "New":
+		return a.New, nil
 	}
 	return nil, gotmpl.ErrNoField
 }
@@ -461,7 +468,7 @@ func (in *Incident) TmplField(_ *gotmpl.Call, name string, args []any) (any, err
 func (d *Data) TmplPointer() {}
 
 var dataFields = []string{"Receiver", "Status", "NotificationReason", "ExternalURL", "Alerts", "FiringCount", "ResolvedCount",
-	"GroupLabels", "CommonLabels", "CommonAnnotations", "RouteLabels", "Incident", "RCA", "Test", "AlertName"}
+	"GroupLabels", "CommonLabels", "CommonAnnotations", "RouteLabels", "Incident", "RCA", "Test", "AlertName", "NewCount"}
 
 // TmplFields lists the root's fields.
 func (d *Data) TmplFields() []string { return dataFields }
@@ -502,6 +509,8 @@ func (d *Data) TmplField(_ *gotmpl.Call, name string, args []any) (any, error) {
 		return d.Test, nil
 	case "AlertName":
 		return d.AlertName, nil
+	case "NewCount":
+		return d.NewCount, nil
 	}
 	return nil, gotmpl.ErrNoField
 }

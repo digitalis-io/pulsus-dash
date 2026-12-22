@@ -188,6 +188,10 @@ chunk is 119 035 B and the initial JS does not move. `VIRTUAL_GROUP` comes after
 with the same (default) priority, so a module of the initial closure still stays in the `shell`
 group. `unit:initial-chunk-group` pins the order and the group's match.
 
+**The contacts chunk (#764).** `CONTACTS_GROUP` puts what the contact point list, its editor and the
+Routing page share (`alerts/contacts`, `pages/alerts/shared`, their strings and styles) in one chunk,
+`contacts-*`. By importer set it would be three small chunks that compress 950 B worse.
+
 Two findings guard the result in every build `bundle-size.ts` measures:
 
 - `lazy-in-initial`: a `required.lazyModules` entry (for example
@@ -257,7 +261,7 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
   [the client page](../client/README.md#keyboard-coverage).
 - **`unit:initial-chunk-group`** (`config/chunks.test.ts`, #263): `INITIAL_GROUP` is tagged
   `$initial`, excludes `src/vis/geo/urls.ts` (POSIX and Windows paths) and nothing else, and
-  `vite.config.ts` sets `codeSplitting.groups` to exactly `[INITIAL_GROUP]`
+  `vite.config.ts` sets `codeSplitting.groups` to exactly the groups of that file, `INITIAL_GROUP` first
   ([bundle budgets](#bundle-budgets)).
 - **`unit:engine-spec-split`** (`config/engineSpecs.test.ts`, #263): `engineOnlyPattern` matches
   each `ENGINE_ONLY_SPECS` file name exactly (with or without a directory) and nothing else, every
@@ -755,14 +759,19 @@ sets the `PULSUS_DASH_*` variables:
 - the Postgres references to those two variables;
 - the datasource `http://localhost:4190` (the fake) with slug `demo`;
 - listen `localhost:PORT` and text logs;
-- alerting delivery off, except in `http` mode (#763), where contact point tests are really sent:
+- alerting delivery off, except in `stub` and `http` mode (#763, #764), where alerts and contact point
+  tests are really sent (both servers share a database, either may lead, and only a leader with
+  delivery on dispatches and takes a saved policy into use):
   delivery on, `server.public_url` its own address, `egress.mode: allowlist` with `127.0.0.1` and
   `10.77.66.55` (a private address without an exception: the blocked address of #767, never dialled),
   `http` receivers, and an egress exception for the IPv4 loopback of the organisation whose id
   `migrate` prints. Nothing can leave the host: the receivers are the fake's hooks,
   `http://127.0.0.1:4190/__fake/hook/{status}/{id}` (a POST answers that status and is listed by
   `/__fake/requests`, with `test: true` when its body held `[TEST]`; the body is not listed). Use the
-  IPv4 address: `localhost` may resolve to `::1`, which cannot be excepted;
+  IPv4 address: `localhost` may resolve to `::1`, which cannot be excepted. The specs share one
+  organisation, so what they share has one serial file that writes it: `routing.spec.ts` the
+  notification policy, `contact-point-send.spec.ts` the default role. A spec that stores rules or
+  contact points uses random names, and removes them;
 - the secret store's KEK `build/e2e-kek.key`, which it creates on first start (`openssl rand
   -base64 32`, mode 0600) and keeps. `e2e:rule-notification-preview` needs it: its contact point
   seals secrets, and the preview reads them.

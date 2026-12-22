@@ -45,8 +45,9 @@ break it.
 year 6108). That is the whole range: a window past it is refused when the push is rendered.
 
 **The alert it names.** The lead alert of the notification, the one its default title is named after:
-of the firing alerts (of all of them when none fires), the one that started first, ties by rule name
-and then by fingerprint ([the name in the title](templates.md#the-name-in-the-title)).
+of the firing alerts (of all of them when none fires), one that is new to the receiver before one it
+knows (#783), then the one that started first, ties by rule name and then by fingerprint ([the name in the title](templates.md#the-name-in-the-title)). So when a rule joins a group that already
+fires, the push opens the alert that caused it.
 
 **Rule-less pushes.** Two pushes have no alert window, and link `<base>/alerts/rules` instead:
 

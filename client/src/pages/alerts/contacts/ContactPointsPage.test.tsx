@@ -7,6 +7,7 @@ import { ApiError, type ContactPoint, type ContactPointSummary } from '../../../
 import { integration, point } from '../../../test/contactsKit';
 import { installResizeObserver } from '../../../test/fakeResizeObserver';
 import { locationOf, renderApp } from '../../../test/renderApp';
+import { comeBack } from '../../../test/routingKit';
 
 beforeEach(() => {
   installResizeObserver();
@@ -48,6 +49,36 @@ describe('contact point list (#763 §4.9)', () => {
     await s.user.click(add.at(-1) as HTMLElement);
     await waitFor(() => {
       expect(locationOf(s.router)).toContain(`${LIST}/new`);
+    });
+  });
+
+  it('shows one added in another tab on coming back (#764 review r2 #1)', async () => {
+    const s = await open(THREE.slice(0, 2));
+    expect(await rows()).toHaveLength(2);
+    (await s.api.contacts()).reset(THREE);
+    comeBack();
+    await waitFor(async () => {
+      expect(await rows()).toHaveLength(3);
+    });
+  });
+
+  it('keeps the list when it cannot be read again (#764 review r3 #2)', async () => {
+    const s = await open(THREE);
+    expect(await rows()).toHaveLength(3);
+    const list = vi.spyOn(s.api, 'listContactPoints');
+    list.mockRejectedValue(new ApiError('unavailable', 'down'));
+    comeBack();
+    // Once more by itself, a second later.
+    const said = await screen.findByText('The contact points could not be loaded.', undefined, {
+      timeout: 5000,
+    });
+    expect(await rows()).toHaveLength(3);
+    list.mockRestore();
+    await s.user.click(
+      within(said.closest('[role="status"]') as HTMLElement).getByRole('button', { name: 'Retry' }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByText('The contact points could not be loaded.')).toBeNull();
     });
   });
 

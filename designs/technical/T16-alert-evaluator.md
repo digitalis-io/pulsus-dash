@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.65-rc · 2026-12-22 |
+| **Version** | 1.67-rc · 2026-12-22 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md), [ADR-0084](../adr/0084-leader-liveness-is-scheduler-progress.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -129,17 +129,17 @@ SCN-007).
 | [ALR-060](../product/07-alerting.md#alr-060--contact-point-editor) | §4.9 delivery defaults, T16-014, T16-015 digest (as built #633: capability-gated activation); §4.8 send-resolved on the default route ([ADR-0076](../adr/0076-notification-episodes-and-lineages.md)); T16-040 | `itest:rate-limit-digest` (45 in 1 min → 30 + one digest of 15); `itest:rate-limit-activation`; `itest:dispatch-webhook`; `e2e:contact-points` |
 | [ALR-061](../product/07-alerting.md#alr-061--test-notification) | §4.9 T16-028 test send, response inline | `contract:test-notification`; `e2e:contact-point-send` |
 | [ALR-062](../product/07-alerting.md#alr-062--secrets-are-write-only) | §8 secrets via `SecretStore` ([T18](T18-security.md) §4.8) | `itest:secret-write-only`; `e2e:contact-point-send` |
-| [ALR-063](../product/07-alerting.md#alr-063--used-by-blast-radius) | §5.1 `used-by` from `rule_routes` and the policy tree | `itest:contact-point-used-by`; `e2e:contact-point-send` |
+| [ALR-063](../product/07-alerting.md#alr-063--used-by-blast-radius) | §5.1 `used-by` from `rule_routes` and the policy tree | `itest:contact-point-used-by`; `e2e:routing` |
 | [ALR-064](../product/07-alerting.md#alr-064--template-language-with-live-preview) | §4.11 `internal/gotmpl` with per-target preview, SMS 160; the organisation's template library, its static save check and the preview's draft entry (#628 part 1); the preview of a rule's backtested or past firing (#709) | `golden:gotmpl-differential`, `itest:template-delivery`, `itest:template-preview`, `itest:template-library`, `itest:notification-preview-parity` |
 | [ALR-065](../product/07-alerting.md#alr-065--default-templates-carry-the-rca-card) | §4.11 default templates with `.RCA`; T16-027 ≤ 178-char push body and its compact link (#630 part A; push transport #662) | `golden:default-templates-rca` |
 | [ALR-067](../product/07-alerting.md#alr-067--redaction-on-every-outbound-payload) | §4.11 T16-019 redaction at output time | `itest:redaction-all-payloads`, `unit:redaction-policy`, `fuzz:gotmpl-sandbox` |
 | [ALR-068](../product/07-alerting.md#alr-068--every-attempt-recorded) | §4.9 T16-016; T11 `notification_deliveries`; §4.7 membership at freeze and the per-alert notification route (#576 part A) | `itest:delivery-attempt-record` |
 | [ALR-069](../product/07-alerting.md#alr-069--meta-alert-to-a-fallback-route) | §4.9 T16-017; §4.2 T16-011 the watchdog's lanes ([ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md)) | `itest:meta-alert-fallback` |
 | [ALR-070](../product/07-alerting.md#alr-070--heartbeat-dead-mans-switch) | §4.9 T16-018 Watchdog through evaluate → schedule → deliver ([ADR-0079](../adr/0079-heartbeat-synthetic-tick-outside-the-groups.md)) | `chaos:heartbeat-stops` (leader, ingest, commits, workers, Postgres each stopped → the last arrival by F + 73.4 s or F + W, the receiver alarms) |
-| [ALR-071](../product/07-alerting.md#alr-071--policy-tree-editor-with-traffic-sankey) | §4.8 Sankey over `notification_deliveries` route paths | `itest:sankey-vs-deliveries` |
-| [ALR-072](../product/07-alerting.md#alr-072--routing-simulator) | §4.8 simulator on the dispatcher's compiled tree ([ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md)); silences, mute timings, maintenance later | `itest:routing-simulator-parity` |
+| [ALR-071](../product/07-alerting.md#alr-071--policy-tree-editor-with-traffic-sankey) | §4.8.4 the policy tree's page (#764); §4.8 Sankey over `notification_deliveries` route paths | `itest:sankey-vs-deliveries`; `e2e:routing` |
+| [ALR-072](../product/07-alerting.md#alr-072--routing-simulator) | §4.8 simulator on the dispatcher's compiled tree ([ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md)); silences, mute timings, maintenance later; Try it and a rule's destinations (§4.8.4, #764) | `itest:routing-simulator-parity`; `e2e:routing` |
 | [ALR-073](../product/07-alerting.md#alr-073--route-to-the-owner-of-the-origin-entity) | §4.8 `owner_of_origin` | `itest:route-owner-of-origin`; `itest:owner-send-gate` |
-| [ALR-074](../product/07-alerting.md#alr-074--grouping-and-timing) | §4.8 label grouping and route timings ([ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md)); `group_by: Incident` (§4.8.1, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)); T16-025 | `itest:routing-parity`; `itest:incident-routing`; `e2e:one-page-per-incident` |
+| [ALR-074](../product/07-alerting.md#alr-074--grouping-and-timing) | §4.8 label grouping and route timings ([ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md)); `group_by: Incident` (§4.8.1, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)); T16-025 | `itest:routing-parity`; `e2e:routing`; `itest:incident-routing`; `e2e:one-page-per-incident` |
 | [ALR-075](../product/07-alerting.md#alr-075--escalation-chains) | §4.8 escalation chains; delegation | `itest:escalation-chain` |
 | [ALR-076](../product/07-alerting.md#alr-076--mute-timings) | §4.8 mute timings; decision row "muted (…)" | `itest:mute-timing-status` |
 | [ALR-077](../product/07-alerting.md#alr-077--silences-with-preview-reason-and-audit) | §4.8 silences: preview, reason, nudge, audit | `itest:silence-reason-audit` |
@@ -1122,7 +1122,9 @@ payload carries each alert's 24-byte key for this (`key`, never emitted by an in
 job, a job never frozen and a job of an older dispatcher or worker write no rows. The log's
 `outcome` (`retrying` while pending, then the job's final status), `attempts` and `finished_at`
 follow the job through an invoker trigger on `delivery_jobs`, so any binary that retries, finishes
-or prunes it keeps the log current ([T11](T11-postgres-schema.md) §4.13.6).
+or prunes it keeps the log current ([T11](T11-postgres-schema.md) §4.13.6). The worker itself reads the
+membership for one thing, which alerts a message calls new (#783, §4.11): for its wording only, never
+to decide whether to send.
 
 **Virtual series, not stored series.** `ALERTS` and `ALERTS_FOR_STATE` are **not written
 anywhere**. The planner ([T07](T07-scene-query-planner.md)) resolves them, and the event streams,
@@ -1453,6 +1455,29 @@ fallback) until part 2 (#723) maps teams to contact points.
   leader; the previous release's dispatcher (`pulsus.dispatcher` `'2'`; this release marks `'3'`
   and `pulsus.dispatch_writer = 'sources_v1'`) refused for an organisation in a cut, and refused
   any fold or episode write once the organisation's sources are backfilled.
+
+#### 4.8.4 Destinations and the Routing page as built (#764)
+
+- **`POST /api/dash/v1/alerting/routing/destinations`** (`alert.policy.read`, not cached) answers
+  where rules send their alerts, under the head and under a draft, with the dispatcher's compiled
+  tree; the client has no matcher. The walk is used-by's three-valued one (§4.8.3). Known labels are
+  the spec's, `alertname`, `pulsus_rule_uid`, `alertstate=firing` and `severity` (the label, else the
+  rule's; a series' own can differ); an empty title or severity, no uid, and `pulsus_state` are
+  unknown.
+- **A rule moves** when every placement is certain in both trees and the targets (contact point,
+  `ownerOfOrigin`) differ. **It may move** when a placement is uncertain and the trees reduced for the
+  rule differ: without routes a known label rules out, matchers that surely hold, and siblings after a
+  sure match without `continue`. This may name a rule that stays, and misses one that moves
+  only where a series' own `severity` differs from the rule's.
+- **`nobody`** says why a route or a destination notifies nobody: `no_default`, `missing`,
+  `no_integration`. Paused rules count, notify off does not (T16-029); only rules the caller reads
+  (T16-036).
+- **`PUT …/notification-policy?newRoutes=asWritten`** stores the tree without the new-route default.
+- **The page** (ALR-071 without the Sankey; ALR-072 without silences and mute timings, which do not
+  exist yet) changes one route at a time on the version shown, says which rules it moves before it is
+  saved, and never shows an answer computed for another version. On a conflict nothing is written: the
+  change goes on top of the stored version unsaved, or both are shown. The rule editor shows the
+  rule's destinations.
 
 ### 4.9 Delivery workers
 
@@ -1985,17 +2010,43 @@ Adaptive Card, email HTML and text, and SMS truncated to 160 characters with a `
 - **The name in the default title** is `.AlertName`, worked out once per notification over the
   alerts selected for sending: the group's `alertname` when it has one; else the `alertname` the
   alerts share, or that of the lead alert and ` + N more`, N counting the other names. The lead
-  (`model.LeadAlert`) is the alert that started first, ties by name, then by fingerprint; a held
+  (`model.LeadAlert`) is an alert that is new to the receiver before one it knows (#783, below), then
+  the one that started first, ties by name, then by fingerprint; a held
   member (its rule is paused) leads only when nothing else fires. The push link opens the lead, and
   every list shows it first but the webhook's payload and a pipeline notification's, which keep
-  their order; a webhook's `maxAlerts` cuts held members before others that fire. A
+  their order; a webhook's `maxAlerts` cuts resolved members first, then held, then known ones. A
   notification with a firing alert names only the rules that fire. The all-resolved payload carries
-  the members its last row listed as firing, with their starts, so it has the same name; nothing is
-  stored for it. The exceptions are a rule renamed while it fires, in a group that is not by
+  the members its last row listed as firing, with their starts, so it has the name of that message's
+  repeat; nothing is stored for it. The exceptions are a rule renamed while it fires, in a group that is not by
   `alertname` (its resolved message has the new name), and a rule paused at the last firing message
   and resumed before the end (it may lead again). The name passes the policy under the key `alertname` before it is cut to 200
   characters, as `.Incident.Title` now does. Without any name (one of only spaces is none) the title leaves its place out.
   Overrides are not changed, and `.GroupLabels.alertname` keeps its meaning.
+
+*As built (#783):*
+
+- **A new alert leads.** A firing alert is new for an integration until a delivered message to that
+  integration has carried it as firing in its current run. The delivery worker decides it from the
+  alert history (§4.7: `alert_notifications` with the job log's outcome `delivered`) just before it
+  freezes a body, so a failed or superseded message has told nothing, and the answer survives a
+  failover and does not depend on the group. A run is unbroken firing, NoData and Error; the
+  dispatcher puts its start in the payload (`runStart`) when it is earlier than the alert's own.
+  A held member, a test send, a heartbeat and a meta notification are never marked.
+- **Wording.** ` (new)` follows the name when the lead is new, another firing alert is not and no known
+  one has the same name, and never in a group by `alertname`. The lists show the lead, the other new
+  alerts, then the rest, and in a mixed message a new one's line starts with `New · `. Templates read
+  `.New` and `.NewCount`; the webhook sets `new` on the alert, in its own order. PagerDuty's summary
+  follows the same rule, so it can change while an incident is open: a trigger after somebody resolved
+  the incident there opens a new one, which must name what joined. The resolved title is unchanged.
+- **The lookup** is one statement in a transaction of its own, before the freeze's and so before the
+  organisation's group-key lock, within 1 s a pass of the load (a contact point saved meanwhile makes a
+  second pass). A failure leaves the message unmarked (`alerting_new_lookup_failed`,
+  `dash_alerting_new_lookup_failed_total`), never unsent. An all-resolved message does it too and drops
+  the answer, so that it gets no head start on its group's firing message; the jobs stay unordered but
+  for an ordered integration's.
+- **In a digest** a run start that one member carries holds for the same episode in the others.
+- **The marks are stored** in the job's payload in the transaction that stores the body, so the
+  notification preview renders the message that was sent.
 
 *As built (#630 part A):*
 
@@ -2645,7 +2696,8 @@ the re-synced spec (each query in its own language) over 7 days on the rule's gr
 | `POST /api/dash/v1/alerting/templates/preview` | `{kind, templates, library?}` → the sample notification rendered for the kind under the organisation's policy: title, text, HTML, a 160-character SMS cut, the push (#630), and each override's error with its position (#573); `library` is a draft library entry for this preview only (#628) |
 | `GET, POST /api/dash/v1/alerting/notification-templates`; `GET, PUT, DELETE …/notification-templates/{name}` | The organisation's template library (#628 part 1, §4.11): list, create (201, `ETag` `"<id>.<version>"`), read with `defines`, `calls` and `usedBy`, save under `If-Match` (`changed`), delete; 409 `template_exists`, `stale` with `current`, or `template_in_use` with `refs` |
 | `GET /a/{uid}/{fp}/{win}` | A push's compact link (#630; `alert.rule.read`): reads only the rule, in the caller's organisation and through the rule read filter (a rule unknown, in another organisation or filtered is the same 404); a relative 302 to the Alert Lens with the link's fixed window (`Cache-Control: no-store`, `Referrer-Policy: no-referrer`); only the 302 has a `Location` |
-| `POST /api/dash/v1/alerting/routing/simulate` | Route simulator; each match carries `ownerOfOrigin` (#703: `receiver` is then the fallback, §4.8.2); `sources?` and the answer's `inhibition` (#635, §4.8.3) |
+| `POST /api/dash/v1/alerting/routing/destinations` | Where the rules' alerts go, and what a draft policy moves (#764, §4.8.4) |
+| `POST /api/dash/v1/alerting/routing/simulate` | Route simulator; each match and step carries `at`, its place in the tree (#764); each match carries `ownerOfOrigin` (#703: `receiver` is then the fallback, §4.8.2); `sources?` and the answer's `inhibition` (#635, §4.8.3) |
 | `POST /api/dash/v1/alerting/notification-policy/import?dryRun`, `GET …/notification-policy/export?version` | YAML route-block import (dry run `alert.policy.read`, commit `alert.policy.write` with `If-Match`; 400 `policy.import.yaml` with the line, 413, 415, 422 fields with lines) and export (#635, §4.8.3) |
 | `GET /api/dash/v1/alerting/instances?rule&state&labels&limit&cursor` | The current instances of live rules (#576 part A): state, flags, data status, value, redacted labels; opaque instance ids and encrypted cursors under the organisation's instance key; label filters on the redacted labels; weak ETag |
 | `GET /api/dash/v1/alerting/rules/{uid}/instances/{instance}` | One instance with its last notification (#576 part A) |
@@ -3151,6 +3203,8 @@ credentials.
 | 1.47-rc | 2026-12-14 | #693 part 1 ([ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), Proposed): new §4.6.2 (origins, merges, roles and topology hops as built: stage-1 results as timed Analysis events stamped at their first read, the origin term, merge sets less sticky and human-resolved incidents, the lowest number survives, combined members, path compression, roles, the write order, routing untouched, the topology seam and its metric, the reads, the roll); new T16-042 (merges keep the lowest number and never re-route); §4.6.1 the score's seams and the Analysis kind in the fold order; §4.15 `originEntity`, member `role`, `mergedInto`, merged incidents never listed; §3 AI-039 and SCN-006 add `TestIncidentStoryboardGrouping` |
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
+| 1.67-rc | 2026-12-22 | #783: §4.11 a new alert leads the default title (` (new)`), the push link and the lists: new for an integration until a delivered message carried it in its current run, read from the history before the freeze, the marks stored in the job's payload, `runStart` from the dispatcher, `.New`, `.NewCount` and the webhook's `new`; §4.7 the worker reads the membership for wording only |
+| 1.66-rc | 2026-12-22 | #764: §4.8.4 where a rule's alerts go and what a draft moves (`routing/destinations`), `newRoutes=asWritten`, the Routing page as built; §5.1 both; §3 test ids |
 | 1.65-rc | 2026-12-22 | #776: §4.11 the default title names what fires whatever the group is by (`.AlertName`: the group's or the rule's name, or the lead alert's and `+ N more`), under the policy key `alertname`; the push link and the lists take the same lead alert; T16-027 points to it |
 | 1.64-rc | 2026-12-22 | #767: T16-028 a test the egress policy refused names the rule, never the destination |
 | 1.63-rc | 2026-12-22 | #763: §4.9 the contact point editor as built; §5.1 the contact point reads give `managedBy` and the list `routeCount`; §3 test ids |

@@ -43,6 +43,7 @@
  */
 import { checkBoardSpec, canonicalJson } from '../boards/spec';
 import type { StubContacts } from './stub/contacts';
+import type { StubRouting } from './stub/routing';
 import type { StubRuleState, StubRules } from './stub/rules';
 import type { StubLinkedRule } from './stub/overlays';
 import type { BoardHead } from '../alerts/links/state';
@@ -128,6 +129,13 @@ import type {
   ContactPointSaveResult,
   ContactPointTestResult,
   ContactPointUsedBy,
+  NotificationPolicy,
+  PolicySaveResult,
+  PolicyTree,
+  RoutingDestinations,
+  RoutingDestinationsRequest,
+  RoutingSimulateRequest,
+  RoutingSimulation,
   PreviewDraft,
   RuleImportReport,
   RuleListRequest,
@@ -499,6 +507,7 @@ export class StubApi implements Api {
   private readonly now: () => number;
   private rulesStore: Promise<StubRules> | null = null;
   private contactsStore: Promise<StubContacts> | null = null;
+  private routingStore: Promise<StubRouting> | null = null;
   /** Deleted boards and their last version: a link to one is unlinked `boardDeleted` (#674). */
   private readonly deletedBoards = new Map<string, number>();
 
@@ -1318,6 +1327,40 @@ export class StubApi implements Api {
   contacts(): Promise<StubContacts> {
     this.contactsStore ??= import('./stub/contacts').then((m) => new m.StubContacts(this.now));
     return this.contactsStore;
+  }
+
+  /** The stub's notification policy; tests replace it (`reset`) and what it answers. */
+  routing(): Promise<StubRouting> {
+    this.routingStore ??= Promise.all([import('./stub/routing'), this.contacts()]).then(
+      ([m, contacts]) => new m.StubRouting(this.now, () => contacts.list().items),
+    );
+    return this.routingStore;
+  }
+
+  async getPolicy(signal?: AbortSignal): Promise<NotificationPolicy> {
+    const r = await this.routing();
+    return settle(() => r.get(), signal);
+  }
+
+  async savePolicy(etag: string, tree: PolicyTree): Promise<PolicySaveResult> {
+    const r = await this.routing();
+    return settle(() => r.save(etag, tree));
+  }
+
+  async routingDestinations(
+    req: RoutingDestinationsRequest,
+    signal?: AbortSignal,
+  ): Promise<RoutingDestinations> {
+    const r = await this.routing();
+    return settle(() => r.destinations(req), signal);
+  }
+
+  async simulateRouting(
+    req: RoutingSimulateRequest,
+    signal?: AbortSignal,
+  ): Promise<RoutingSimulation> {
+    const r = await this.routing();
+    return settle(() => r.simulate(req), signal);
   }
 
   async listContactPoints(signal?: AbortSignal): Promise<ContactPointPage> {

@@ -88,6 +88,13 @@ import type {
   ContactPointSaveResult,
   ContactPointTestResult,
   ContactPointUsedBy,
+  NotificationPolicy,
+  PolicySaveResult,
+  PolicyTree,
+  RoutingDestinations,
+  RoutingDestinationsRequest,
+  RoutingSimulateRequest,
+  RoutingSimulation,
   PreviewDraft,
   RuleImportReport,
   RuleListRequest,
@@ -99,6 +106,7 @@ import type {
 import type { AlertRuleSpec } from '../alerts/spec';
 import { errorFromRow, rangeFromDecoded } from '../data/dsfRange';
 import { HttpContacts } from './http/contacts';
+import { HttpRouting } from './http/routing';
 import { messageOf, queryError } from './queryError';
 import {
   DSF_ACCEPT,
@@ -607,9 +615,11 @@ export class HttpApi implements Api {
   /** The session's tenant slugs, once `getSession` has answered. */
   private tenants: ReadonlySet<string> | null = null;
   private readonly contacts: HttpContacts;
+  private readonly routing: HttpRouting;
 
   constructor(private readonly client: Client<paths> = createClient<paths>({ baseUrl: '' })) {
     this.contacts = new HttpContacts(client);
+    this.routing = new HttpRouting(client);
   }
 
   async getSession(signal?: AbortSignal): Promise<Session> {
@@ -1539,6 +1549,25 @@ export class HttpApi implements Api {
 
   alertingStatus(signal?: AbortSignal): Promise<AlertingStatus> {
     return this.contacts.status(signal);
+  }
+
+  getPolicy(signal?: AbortSignal): Promise<NotificationPolicy> {
+    return this.routing.get(signal);
+  }
+
+  savePolicy(etag: string, tree: PolicyTree): Promise<PolicySaveResult> {
+    return this.routing.save(etag, tree);
+  }
+
+  routingDestinations(
+    req: RoutingDestinationsRequest,
+    signal?: AbortSignal,
+  ): Promise<RoutingDestinations> {
+    return this.routing.destinations(req, signal);
+  }
+
+  simulateRouting(req: RoutingSimulateRequest, signal?: AbortSignal): Promise<RoutingSimulation> {
+    return this.routing.simulate(req, signal);
   }
 
   /** `POST …/alerting/rules/preview` (#528 §3.6): errors as the rule routes'; 200 decoded. */

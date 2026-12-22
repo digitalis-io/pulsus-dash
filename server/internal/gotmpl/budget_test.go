@@ -104,7 +104,7 @@ func TestScalarExpansion(t *testing.T) {
 func TestChargeBoundaries(t *testing.T) {
 	alert := templates.Alert{Status: "firing", Labels: templates.KV{"a": "1", "bb": "22"}, Annotations: templates.KV{},
 		StartsAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), GeneratorURL: "https://dash.example.test/x", Fingerprint: "00000000000000a1"}
-	alertSize := 112 + len("firing") + len(alert.GeneratorURL) + len(alert.Fingerprint) + (16 + 1 + 1) + (16 + 2 + 2)
+	alertSize := 120 + len("firing") + len(alert.GeneratorURL) + len(alert.Fingerprint) + (16 + 1 + 1) + (16 + 2 + 2)
 	cases := []struct {
 		name, src string
 		data      any

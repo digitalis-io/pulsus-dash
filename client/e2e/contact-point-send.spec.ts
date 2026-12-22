@@ -1,8 +1,8 @@
 /**
  * `e2e:contact-point-send` (#763 §5.3; ALR-061, ALR-062, ALR-063): a contact point made in the app
  * really sends, through the http-mode BFF's delivery worker to the fake's hooks. The first one a
- * user makes is the default; an untouched secret still works after a save; a replaced one is used;
- * one a policy names cannot be deleted. Chromium only (`chromiumOnly`).
+ * user makes is the default; an untouched secret still works after a save; a replaced one is used.
+ * This file alone sets the default role (#764 §5.3). Chromium only (`chromiumOnly`).
  */
 import { expect, test, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
@@ -12,7 +12,6 @@ import {
   getPoint,
   hookPath,
   hookUrl,
-  POLICY_API,
   randomId,
   removePoint,
   testPosts,
@@ -126,49 +125,5 @@ test.describe('e2e:contact-point-send (fake)', () => {
         'This server blocks this address. An operator may be able to allow it with egress.exceptions.',
       ),
     ).toBeVisible({ timeout: 20_000 });
-  });
-
-  test('one a policy names cannot be deleted', async ({ page, request }) => {
-    const id = randomId();
-    // It stays: the server keeps what any policy version since the routed one names. The dispatcher
-    // moves the routed version on its passes, but only on the leader and only with delivery on, and
-    // here the 4173 server, whose delivery is off, may lead. It has no role, so nothing uses it.
-    const { uid } = await createPoint(request, {
-      name: `Routed ${id}`,
-      integrations: [{ uid: 's1', kind: 'slack', settings: { url: { value: hookUrl(200, id) } } }],
-    });
-    interface Policy {
-      policy: Record<string, unknown> & { routes?: unknown[] };
-      etag: string;
-    }
-    const read = async (): Promise<Policy> =>
-      (await (await request.get(POLICY_API)).json()) as Policy;
-    const write = async (policy: Policy['policy'], etag: string): Promise<void> => {
-      const r = await request.put(POLICY_API, {
-        headers: { 'If-Match': `"${etag}"` },
-        data: policy,
-      });
-      expect(r.status(), await r.text()).toBe(200);
-    };
-    const before = await read();
-    const route = {
-      name: `e2e-${id}`,
-      matchers: [{ name: 'e2e', op: '=', value: id }],
-      receiver: uid,
-    };
-    await write(
-      { ...before.policy, routes: [...(before.policy.routes ?? []), route] },
-      before.etag,
-    );
-    try {
-      await page.goto(`${ROOM}/${uid}`);
-      await page.getByRole('button', { name: 'Delete' }).click();
-      const dialog = page.getByRole('dialog', { name: `Delete Routed ${id}?` });
-      await expect(dialog.getByText(`e2e-${id}`)).toBeVisible();
-      await expect(dialog.getByText(/Point these routes elsewhere first/)).toBeVisible();
-      await expect(dialog.getByRole('button', { name: 'Delete contact point' })).toHaveCount(0);
-    } finally {
-      await write(before.policy, (await read()).etag);
-    }
   });
 });

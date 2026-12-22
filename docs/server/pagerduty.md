@@ -49,7 +49,7 @@ Each job renders one event into the stored body, **without** `routing_key`:
 |---|---|
 | `event_action` | `trigger` |
 | `dedup_key` | one key per integration and lineage ([dedup key](#dedup-key)) |
-| `payload.summary` | the [notification title](templates.md), at most 1024 characters (blank: `Alert notification`). By default it names the rules that fire ([the name](templates.md#the-name-in-the-title)): between the triggers of one incident the name changes only when the leading rule stops firing, restarts in another state or is renamed, or another rule joins or leaves |
+| `payload.summary` | the [notification title](templates.md), at most 1024 characters (blank: `Alert notification`). By default it names the rules that fire ([the name](templates.md#the-name-in-the-title)): between the triggers of one incident the name changes when the leading rule stops firing, restarts in another state or is renamed, or another rule joins or leaves ([below](#the-summary-of-an-open-incident)) |
 | `payload.source` | the first non-blank common label of `instance`, `host`, `service`, `job`; else the contact point's name; at most 255 characters |
 | `payload.severity` | [severity](#severity) |
 | `payload.timestamp` | the earliest `startsAt` of the firing alerts (of all alerts when none fires), RFC 3339 UTC |
@@ -72,6 +72,19 @@ ends it with `…`. One that does not fit even with an empty text fails `notific
 rendered`.
 
 The goldens are `server/internal/notify/pagerduty/testdata/trigger.json` and `resolve.json`.
+
+### The summary of an open incident
+
+When a rule joins a group that already fires, the trigger's summary names that rule:
+`● Firing (2): API errors (new) + 1 more` (#783); the next repeat names the one that started first again.
+Both have the incident's `dedup_key`. The summary is not kept steady for one reason: Pulsus Dash does not
+hear of an incident that somebody resolved in PagerDuty. When a rule then joins, the same key opens a
+**new** incident, and that page must name the rule it is for, not the one that was just closed.
+
+So an event rule must not match on a name in the summary. Match on labels in `custom_details`, for
+example `custom_details.labels.team` or a configured custom detail, which do not depend on which rule
+leads. Whether PagerDuty shows a later trigger's summary on an incident that is already open is not
+verified.
 
 ## Dedup key
 

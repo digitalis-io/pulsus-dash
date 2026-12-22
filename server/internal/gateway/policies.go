@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -29,7 +30,11 @@ import (
 type NotificationPolicies interface {
 	Get(ctx context.Context, rc *core.RequestCtx) (policy.View, error)
 	Save(ctx context.Context, rc *core.RequestCtx, ifMatch int64, raw []byte) (policy.SaveResult, error)
+	// SaveAsWritten is Save without the editor's @incident default (#764).
+	SaveAsWritten(ctx context.Context, rc *core.RequestCtx, ifMatch int64, raw []byte) (policy.SaveResult, error)
 	Simulate(ctx context.Context, rc *core.RequestCtx, req policy.SimRequest) (policy.SimResult, error)
+	// Destinations answers where the rules' alerts go, and which a draft moves (#764).
+	Destinations(ctx context.Context, rc *core.RequestCtx, req policy.DestRequest) (policy.DestResult, error)
 	// RouteSets routes a backtest's label sets through the routed version (#578).
 	RouteSets(ctx context.Context, rc *core.RequestCtx, sets []map[string]string) (policy.RouteSetsResult, error)
 	// Import converts a YAML route block and saves it unless a dry run (#635 §3.3); Export writes
@@ -41,6 +46,7 @@ type NotificationPolicies interface {
 const (
 	policyRoute       = "/api/dash/v1/alerting/notification-policy"
 	simulateRoute     = "/api/dash/v1/alerting/routing/simulate"
+	destinationsRoute = "/api/dash/v1/alerting/routing/destinations"
 	policyImportRoute = "/api/dash/v1/alerting/notification-policy/import"
 	policyExportRoute = "/api/dash/v1/alerting/notification-policy/export"
 	// maxSimSources bounds a simulation's given inhibition sources (#635 §3.3).
@@ -58,6 +64,7 @@ func (a *policyRoutes) mount(r chi.Router) {
 	r.Get(policyRoute, a.get)
 	r.Put(policyRoute, a.put)
 	r.Post(simulateRoute, a.simulate)
+	r.Post(destinationsRoute, a.destinations)
 	r.Post(policyImportRoute, a.importYAML)
 	r.Get(policyExportRoute, a.export)
 }
@@ -108,6 +115,7 @@ type (
 	}
 	simMatchJSON struct {
 		RouteID     string            `json:"routeId"`
+		At          []int             `json:"at"`
 		RoutePath   []string          `json:"routePath"`
 		Name        string            `json:"name"`
 		Receiver    simReceiverJSON   `json:"receiver"`
@@ -258,11 +266,20 @@ func (a *policyRoutes) put(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusBadRequest, api.Invalid, msgIfMatchBad)
 		return
 	}
+	save := a.d.Policies.Save
+	switch q := r.URL.Query(); {
+	case !q.Has("newRoutes"):
+	case q.Get("newRoutes") == "asWritten":
+		save = a.d.Policies.SaveAsWritten
+	default:
+		WriteError(w, http.StatusBadRequest, api.Invalid, "newRoutes must be asWritten")
+		return
+	}
 	raw, ok := policyBody(w, r)
 	if !ok {
 		return
 	}
-	res, err := a.d.Policies.Save(r.Context(), ruleRC(r.Context()), ifMatch, raw)
+	res, err := save(r.Context(), ruleRC(r.Context()), ifMatch, raw)
 	if err != nil {
 		a.fail(r.Context(), w, "save", "", err)
 		return
@@ -392,7 +409,7 @@ func (a *policyRoutes) simulate(w http.ResponseWriter, r *http.Request) {
 		out.Inhibition.InhibitedBy = &simInhibitedByJSON{ID: by.ID, Name: by.Name, Source: by.Source}
 	}
 	for _, m := range res.Matches {
-		out.Matches = append(out.Matches, simMatchJSON{RouteID: m.RouteID, RoutePath: m.RoutePath, Name: m.Name,
+		out.Matches = append(out.Matches, simMatchJSON{RouteID: m.RouteID, At: m.At, RoutePath: m.RoutePath, Name: m.Name,
 			Receiver: simReceiverJSON{Ref: m.Receiver.Ref, UID: m.Receiver.UID, Name: m.Receiver.Name, Missing: m.Receiver.Missing},
 			GroupBy:  m.GroupBy, GroupLabels: m.GroupLabels, GroupKey: m.GroupKey, OwnerOfOrigin: m.OwnerOfOrigin,
 			Timings: simTimingsJSON{GroupWaitMs: m.Timing.GroupWait.Milliseconds(), GroupIntervalMs: m.Timing.GroupInterval.Milliseconds(),
@@ -400,6 +417,109 @@ func (a *policyRoutes) simulate(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, out)
+}
+
+// escapeMember is a member name as a JSON pointer segment.
+func escapeMember(k string) string { return strings.NewReplacer("~", "~0", "/", "~1").Replace(k) }
+
+// strictMembers reads a JSON object whose members are all in names.
+func strictMembers(raw json.RawMessage, at string, names ...string) (map[string]json.RawMessage, *reqError) {
+	var ms map[string]json.RawMessage
+	if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) || json.Unmarshal(raw, &ms) != nil {
+		return nil, fieldError(at, policy.CodeSchema, msgInvalidRequest)
+	}
+	for k := range ms {
+		if len(names) > 0 && !slices.Contains(names, k) {
+			return nil, fieldError(at+"/"+escapeMember(k), policy.CodeSchema, msgInvalidRequest)
+		}
+	}
+	return ms, nil
+}
+
+// destinationsRequest decodes a destinations question strictly: an optional draft tree (checked by
+// the service) and an optional rule.
+func destinationsRequest(body []byte) (policy.DestRequest, *reqError) {
+	var out policy.DestRequest
+	ms, e := strictMembers(body, "", "policy", "rule")
+	if e != nil {
+		return out, e
+	}
+	if raw, ok := ms["policy"]; ok {
+		if _, e := strictMembers(raw, "/policy"); e != nil {
+			return out, e
+		}
+		out.Draft = raw
+	}
+	raw, ok := ms["rule"]
+	if !ok {
+		return out, nil
+	}
+	if ms, e = strictMembers(raw, "/rule", "uid", "title", "severity", "labels"); e != nil {
+		return out, e
+	}
+	str := func(raw json.RawMessage, at string) (string, *reqError) {
+		var s string
+		if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte(`"`)) || json.Unmarshal(raw, &s) != nil {
+			return "", fieldError(at, policy.CodeSchema, msgInvalidRequest)
+		}
+		return s, nil
+	}
+	rule := policy.RuleIn{Labels: map[string]string{}}
+	for _, f := range []struct {
+		name     string
+		to       *string
+		required bool
+	}{{"uid", &rule.UID, false}, {"title", &rule.Title, true}, {"severity", &rule.Severity, true}} {
+		if raw, ok := ms[f.name]; ok || f.required {
+			if *f.to, e = str(raw, "/rule/"+f.name); e != nil {
+				return out, e
+			}
+		}
+	}
+	labels, e := strictMembers(ms["labels"], "/rule/labels")
+	if e != nil {
+		return out, e
+	}
+	if len(labels) > maxSimulateLabel {
+		return out, fieldError("/rule/labels", policy.CodeSchema, msgInvalidRequest)
+	}
+	for k, raw := range labels {
+		if rule.Labels[k], e = str(raw, "/rule/labels/"+escapeMember(k)); e != nil {
+			return out, e
+		}
+	}
+	out.Rule = &rule
+	return out, nil
+}
+
+// destinations answers POST …/routing/destinations (#764): where the rules the caller reads send
+// their alerts, and which of them a draft moves.
+func (a *policyRoutes) destinations(w http.ResponseWriter, r *http.Request) {
+	if !a.available(w) {
+		return
+	}
+	body, ok := policyBody(w, r)
+	if !ok {
+		return
+	}
+	req, e := destinationsRequest(body)
+	if e != nil {
+		writeReqError(w, e)
+		return
+	}
+	set, err := readable(r.Context(), a.d)
+	if err != nil {
+		a.fail(r.Context(), w, "destinations", "/policy", err)
+		return
+	}
+	req.Readable = set
+	res, err := a.d.Policies.Destinations(r.Context(), ruleRC(r.Context()), req)
+	if err != nil {
+		a.fail(r.Context(), w, "destinations", "/policy", err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, res)
 }
 
 // importYAML answers POST …/notification-policy/import?dryRun=true|false (#635 §3.3): a YAML route

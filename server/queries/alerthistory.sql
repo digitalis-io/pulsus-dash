@@ -215,6 +215,24 @@ FROM delivery_jobs j, ROWS FROM (
 WHERE j.org_id = sqlc.arg(org_id) AND j.id = sqlc.arg(job_id) AND j.kind = 'notification'
 ON CONFLICT DO NOTHING;
 
+-- ToldAlerts is, by position (from 1) in the arrays, the alerts that a delivered body of the integration
+-- carried as firing since their run began (#783 §3). x.at is the database's time and run_start the
+-- evaluator's: the hour allows for their skew and still prunes the partitions. As in
+-- InstanceNotifications, LATERAL … LIMIT 1 makes the planner walk alert_notifications_instance newest
+-- first, per alert, and probe the log per row, never join the whole job log.
+-- name: ToldAlerts :many
+SELECT u.ord::bigint AS ord
+FROM ROWS FROM (unnest(sqlc.arg(rule_ids)::uuid[]), unnest(sqlc.arg(labels_hashes)::bytea[]),
+    unnest(sqlc.arg(run_starts)::timestamptz[])) WITH ORDINALITY AS u(rule_id, labels_hash, run_start, ord)
+CROSS JOIN LATERAL (SELECT 1 FROM alert_notifications x
+  CROSS JOIN LATERAL (SELECT 1 FROM notification_job_log l
+    WHERE l.org_id = x.org_id AND l.at = x.at AND l.job_id = x.job_id AND l.outcome = 'delivered'
+      AND l.contact_point_id = sqlc.arg(contact_point_id) AND l.integration_uid = sqlc.arg(integration_uid)
+    LIMIT 1) j
+  WHERE x.org_id = sqlc.arg(org_id) AND x.rule_id = u.rule_id AND x.labels_hash = u.labels_hash
+    AND x.at >= u.run_start - interval '1 hour' AND x.starts_at >= u.run_start AND x.sent_as = 'firing'
+  ORDER BY x.at DESC LIMIT 1) t;
+
 -- name: SetStatementTimeout :exec
 SELECT set_config('statement_timeout', sqlc.arg(timeout)::text, true);
 

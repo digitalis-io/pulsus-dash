@@ -158,6 +158,48 @@ test.describe('e2e:a11y-rooms axe', () => {
     });
   }
 
+  // Routing (#764 §5.3): the page, a form with errors, Try it, and a conflict.
+  for (const theme of ['dark', 'light'] as const) {
+    test(`${theme} routing: list, form, Try it, conflict`, async ({ page }) => {
+      await page.addInitScript((t) => {
+        localStorage.setItem('pulsus-dash.theme', t);
+      }, theme);
+      const clean = async (): Promise<void> => {
+        expect(await seriousViolations(page)).toEqual([]);
+        expect(await smallTargets(page)).toEqual([]);
+      };
+      const panel = page.locator('[data-panel]');
+      const add = async (parent: string | null, value: string): Promise<void> => {
+        if (parent === null) await page.getByRole('button', { name: 'Add route' }).click();
+        else {
+          await page.getByRole('button', { name: `Actions for route ${parent}` }).click();
+          await page.getByRole('menuitem', { name: 'Add a route inside' }).click();
+        }
+        await panel.getByRole('combobox', { name: 'Label 1' }).fill('team');
+        await panel.getByRole('combobox', { name: 'Value 1' }).fill(value);
+        await panel.getByRole('button', { name: 'Save route' }).click();
+        await expect(page.getByText(/^Saved as v/)).toBeVisible();
+      };
+      await open(page, '/t/demo/alerts/routing');
+      await expect(page.getByText('All alerts go to one place.')).toBeVisible();
+      await clean();
+      await add(null, 'payments');
+      await add('1', 'cards');
+      const tryIt = page.locator('[data-try]');
+      await tryIt.getByRole('combobox', { name: 'Label 1' }).fill('team');
+      await tryIt.getByRole('combobox', { name: 'Value 1' }).fill('payments');
+      await expect(tryIt.getByText('Goes to')).toBeVisible();
+      await clean();
+      await page.getByRole('button', { name: 'Add route' }).click();
+      await expect(panel.locator('[data-impact]')).toHaveAttribute('aria-busy', 'false');
+      await clean();
+      // The suggestions of a rule's own labels are open while a label is typed.
+      await panel.getByRole('button', { name: 'Remove label 1' }).click();
+      await expect(panel.getByText('This route takes every alert.')).toBeVisible();
+      await clean();
+    });
+  }
+
   test('dark, picker and user menu open', async ({ page }) => {
     await open(page, '/t/demo/boards');
     await openPicker(page);
