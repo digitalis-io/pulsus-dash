@@ -3,6 +3,7 @@
  * it is in the alerts route chunks and not the initial bundle. A missing id is a type error.
  */
 import { alertsMessages } from '../i18n/messages.alerts';
+import { fill } from '../i18n/t';
 
 export type AlertsMessageId = keyof typeof alertsMessages;
 
@@ -11,12 +12,7 @@ export function ta(
   id: AlertsMessageId,
   values?: Readonly<Record<string, string | number>>,
 ): string {
-  const text: string = alertsMessages[id];
-  if (values === undefined) return text;
-  return text.replace(/\{([A-Za-z0-9_]+)\}/g, (whole, name: string) => {
-    const v = values[name];
-    return v === undefined ? whole : String(v);
-  });
+  return fill(alertsMessages[id], values);
 }
 
 /** Whether `id` is in the catalogue. */

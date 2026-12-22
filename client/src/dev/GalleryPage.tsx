@@ -11,7 +11,7 @@ import { useLocation } from 'react-router';
 import { CategoryChart } from '../charts/CategoryChart';
 import { ChartFrame } from '../charts/ChartFrame';
 import { BOTTOM } from '../engine/canvas2d/layout';
-import { t } from '../i18n/t';
+import { t } from './t';
 import { Card } from '../kit/Card';
 import { cx } from '../kit/cx';
 import { ContextSummary } from '../shell/ContextSummary';

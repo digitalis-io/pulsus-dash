@@ -80,12 +80,12 @@ describe('unit:geo-decode (T24-087)', () => {
   });
 
   const G0 = {
-    v: 1,
+    v: 2,
     q: 100,
-    country: [['JP', 'JPN', 'Japan', 13800, 3600]],
-    region: [['US-CA', 'California', -12000, 3700]],
-    iata: [['SIN', 'Singapore', 10399, 135]],
-    cloud: [['aws', 'eu-west-1', 'Dublin', -625, 5334]],
+    country: ['JP', 'JPN', 'Japan', [13800], [3600]],
+    region: ['US-CA|US-NV', 'California|Nevada', [-12000, 300], [3700, 200]],
+    iata: ['SIN', 'Singapore', [10399], [135]],
+    cloud: ['aws', 'eu-west-1', 'Dublin', [-625], [5334]],
   };
   it('G0 decodes', () => {
     const g = decodeGazetteer(G0) as Gazetteer;
@@ -94,19 +94,30 @@ describe('unit:geo-decode (T24-087)', () => {
     expect(g.cloudById.get('eu-west-1')).toStrictEqual([
       { provider: 'aws', id: 'eu-west-1', place: 'Dublin', x: -625, y: 5334 },
     ]);
+    // Number columns are differences from the row before.
+    expect(g.region).toStrictEqual([
+      { code: 'US-CA', name: 'California', x: -12000, y: 3700 },
+      { code: 'US-NV', name: 'Nevada', x: -11700, y: 3900 },
+    ]);
     expect(g.countryByName.get('japan')).toHaveLength(1);
     expect(Object.isFrozen(g.country[0])).toBe(true);
   });
   const noCloud = Object.fromEntries(Object.entries(G0).filter(([k]) => k !== 'cloud'));
   const BAD_GAZ: [string, unknown][] = [
-    ['G1', mutate(G0, ['country', 0], ['JP', 'JPN', 'Japan', 13800])],
-    ['G2', mutate(G0, ['region', 0, 0], 'usca')],
-    ['G3', mutate(G0, ['iata', 0, 2], 18001)],
-    ['G4', mutate(G0, ['cloud', 0, 0], 'AWS')],
-    ['G5', mutate(G0, ['iata', 0, 1], '')],
+    ['G1', mutate(G0, ['country'], ['JP', 'JPN', 'Japan', [13800]])],
+    ['G2', mutate(G0, ['region', 0], 'US-CA|usca')],
+    ['G3', mutate(G0, ['iata', 2], [18001])],
+    ['G4', mutate(G0, ['cloud', 0], 'AWS')],
+    ['G5', mutate(G0, ['iata', 1], '')],
     ['G6', noCloud],
-    ['G7', mutate(G0, ['country', 0, 4], 36.5)],
+    ['G7', mutate(G0, ['country', 4], [36.5])],
     ['G8', 'x'],
+    ['G9 (a short text column)', mutate(G0, ['region', 1], 'California')],
+    ['G10 (a short number column)', mutate(G0, ['region', 3], [3700])],
+    ['G11 (a text column that is a list)', mutate(G0, ['iata', 0], ['SIN'])],
+    ['G12 (a sum past the bound)', mutate(G0, ['region', 2], [-12000, -6001])],
+    ['G13 (an empty name)', mutate(G0, ['region', 1], 'California|')],
+    ['G14 (version 1)', mutate(G0, ['v'], 1)],
   ];
   it.each(BAD_GAZ)('%s → null', (_n, j) => {
     expect(() => decodeGazetteer(j)).not.toThrow();
@@ -212,12 +223,12 @@ describe('unit:geo-load (T24-087)', () => {
   const BASEMAP = () => JSON.stringify(fixture('rt'));
   const GAZ = () =>
     JSON.stringify({
-      v: 1,
+      v: 2,
       q: 100,
-      country: [['JP', 'JPN', 'Japan', 13800, 3600]],
-      region: [],
-      iata: [],
-      cloud: [],
+      country: ['JP', 'JPN', 'Japan', [13800], [3600]],
+      region: ['', '', [], []],
+      iata: ['', '', [], []],
+      cloud: ['', '', '', [], []],
     });
   type Serve = Record<string, () => Response | Promise<Response>>;
   function stub(serve: Serve) {
@@ -249,7 +260,7 @@ describe('unit:geo-load (T24-087)', () => {
   it.each([
     ['404 basemap', 'basemap', () => new Response('no', { status: 404 }), 'basemap.json'],
     ['bad JSON gazetteer', 'gazetteer', ok('not json'), 'gazetteer.json'],
-    ['invalid gazetteer', 'gazetteer', ok('{"v":2}'), 'gazetteer.json'],
+    ['invalid gazetteer', 'gazetteer', ok('{"v":3}'), 'gazetteer.json'],
     ['invalid basemap', 'basemap', ok('{"v":1}'), 'basemap.json'],
   ] as const)(
     '%s → that asset null, the other intact, one debug line',

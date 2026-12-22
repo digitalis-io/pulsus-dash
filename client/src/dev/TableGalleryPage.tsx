@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useLocation } from 'react-router';
 import { TablePanel } from '../charts/table/TablePanel';
-import { t } from '../i18n/t';
+import { t } from './t';
 import { cx } from '../kit/cx';
 import { usePageTitle } from '../shell/PageTitle';
 import type { Thresholds } from '../vis/thresholds';

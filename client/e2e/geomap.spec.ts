@@ -14,6 +14,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import { camOf, toPx } from '../src/engine/controller/geo/camera.ts';
 import { uOf, vOf } from '../src/engine/controller/geo/project.ts';
+import { packGazetteer, type GazetteerRow } from '../src/vis/geo/fixtures/packGazetteer.ts';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { createBoard, deleteBoard, type PanelInput } from './boardApi.ts';
 import { axeSerious, open } from './helpers.ts';
@@ -103,10 +104,10 @@ type Answer = (query: string) => { status: number; body: unknown } | 'hold';
 
 /** Routes the range route by query text, and the gazetteer to fixture T. */
 async function routes(page: Page, by: Record<string, Answer>): Promise<() => void> {
-  const gaz = await readFile(
-    new URL('../src/vis/geo/fixtures/gaz-t.json', import.meta.url),
-    'utf8',
-  );
+  const rows = JSON.parse(
+    await readFile(new URL('../src/vis/geo/fixtures/gaz-t.json', import.meta.url), 'utf8'),
+  ) as Record<string, GazetteerRow[]>;
+  const gaz = JSON.stringify(packGazetteer(rows));
   await page.route(/\/assets\/gazetteer-[^/]+\.json$/, (r) =>
     r.fulfill({ status: 200, contentType: 'application/json', body: gaz }),
   );

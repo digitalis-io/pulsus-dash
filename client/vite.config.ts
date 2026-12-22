@@ -6,8 +6,10 @@ import { defineConfig, type Plugin, type UserConfig } from 'vite';
 import { CONTACTS_GROUP, INITIAL_GROUP, VIRTUAL_GROUP } from './config/chunks.ts';
 import { dashEngine } from './config/dashEngine.ts';
 import { devHeaders, productionHeaders } from './config/headers.ts';
+import { shortClassNames } from './config/classNames.ts';
 import { moduleGraphPlugins } from './config/moduleGraph.ts';
 import { previewManifest } from './config/previewManifest.ts';
+import { slimPackages } from './config/slimPackages.ts';
 
 /**
  * Modules of the editor chunk (plan #63 Part C §3.6): `src/editor/` except `lang/index.ts` and
@@ -78,6 +80,9 @@ export function clientConfig(engine: (root: string) => Plugin): UserConfig {
       // to run (plan #256 §3.3, ADR-0031).
       engine(root),
       moduleIds.main,
+      // Builds only (#777): short CSS module class names, and no package code the app cannot reach.
+      shortClassNames(root),
+      slimPackages(root),
       // `vite preview` only: the computed `/asset-manifest.json`, loopback only (plan #256 §3.5).
       previewManifest(),
     ],

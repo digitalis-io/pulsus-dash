@@ -132,6 +132,19 @@ class GazetteerBuild(unittest.TestCase):
                                   self.rows("places"), GAZ["cloud"])
         self.assertEqual(build.dumps(g), (GAZ["expect"] + "\n").encode("utf-8"))
 
+    def test_pack(self) -> None:
+        rows = {"country": [["FR", "FRA", "France", -113, 4650], ["ZZ", "ZZZ", "Zed", 500, -500]],
+                "region": [["US-CA", "California", -12000, 3700]], "iata": [["AAA", "A", 1, 2]],
+                "cloud": [["aws", "eu-west-1", "Dublin", -625, 5334]]}
+        self.assertEqual(build.dumps(build.pack_gazetteer(rows)), (
+            '{"v":2,"q":100,"country":["FR|ZZ","FRA|ZZZ","France|Zed",[-113,613],[4650,-5150]]'
+            + ',"region":["US-CA","California",[-12000],[3700]],"iata":["AAA","A",[1],[2]]'
+            + ',"cloud":["aws","eu-west-1","Dublin",[-625],[5334]]}\n').encode("utf-8"))
+        rows["iata"][0][1] = "A|B"
+        with self.assertRaises(build.BuildError) as cm:
+            build.pack_gazetteer(rows)
+        self.assertEqual(str(cm.exception), "iata: a text holds '|', the column separator")
+
     def test_cloud_errors(self) -> None:
         for v in GAZ["cloudErrors"]:
             with self.subTest(error=v["error"]):
