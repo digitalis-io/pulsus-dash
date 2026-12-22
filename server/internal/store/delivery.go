@@ -433,6 +433,15 @@ func (t *OrgTx) InFlightAttempt(ctx context.Context, job uuid.UUID, token int64)
 	return n, true, nil
 }
 
+// ShareContactPoint takes the contact point's row FOR SHARE until COMMIT (#790): before a job's row, when the
+// transaction then inserts a job of it, so that it never waits for a save that waits for the job.
+func (t *OrgTx) ShareContactPoint(ctx context.Context, id uuid.UUID) error {
+	if _, err := t.q.ShareContactPoint(ctx, dbgen.ShareContactPointParams{OrgID: pgUUID(t.org), ID: pgUUID(id)}); err != nil {
+		return fmt.Errorf("store: share contact point: %w", err)
+	}
+	return nil
+}
+
 // LockDeliveryJob locks the job row (FOR UPDATE): a finalise takes it before the attempt row, the
 // order of the claim, which locks the job and then converts its attempt row.
 func (t *OrgTx) LockDeliveryJob(ctx context.Context, id uuid.UUID) error {
@@ -750,6 +759,8 @@ func (t *OrgTx) SupersedeByNewer(ctx context.Context, id uuid.UUID, token int64)
 type LaneJob struct {
 	NewDeliveryJob       // OrderKey set; never a digest or a parked heartbeat job
 	Seq            int64 // its order_seq
+	// CreatedAt is its created_at, by which the history sorts.
+	CreatedAt time.Time
 }
 
 // EnqueueInLane inserts jobs, due now, each at its place Seq of its lane, ON CONFLICT (org_id, idem_key) DO
@@ -757,14 +768,14 @@ type LaneJob struct {
 func (t *OrgTx) EnqueueInLane(ctx context.Context, jobs []LaneJob) (int64, error) {
 	var n int64
 	for _, j := range jobs {
-		if j.IntegrationKind == "" || j.OrderKey == nil || j.DigestDue || !j.SendAt.IsZero() {
+		if j.IntegrationKind == "" || j.OrderKey == nil || j.CreatedAt.IsZero() || j.DigestDue || !j.SendAt.IsZero() {
 			return 0, errors.New("store: not a job of an order lane")
 		}
 		k, err := t.q.EnqueueInLane(ctx, dbgen.EnqueueInLaneParams{OrgID: pgUUID(t.org), ID: pgUUID(j.ID), IdemKey: j.IdemKey[:],
 			ContactPointID: pgUUID(j.ContactPointID), IntegrationUid: j.IntegrationUID, IntegrationIdx: j.IntegrationIdx, IntegrationKind: j.IntegrationKind,
 			Kind: j.Kind, MaxAttempts: j.MaxAttempts, TimeoutMs: j.TimeoutMs, ExpiresAt: pgtype.Timestamptz{Time: j.ExpiresAt, Valid: !j.ExpiresAt.IsZero()},
 			LifetimeMs: j.Lifetime.Milliseconds(), Fencing: j.Fencing, Payload: string(j.Payload), LineageID: optUUID(j.LineageID), OrderKey: j.OrderKey,
-			OrderSeq: j.Seq})
+			OrderSeq: j.Seq, CreatedAt: ts(j.CreatedAt)})
 		if err != nil {
 			return 0, fmt.Errorf("store: enqueue in lane: %w", err)
 		}

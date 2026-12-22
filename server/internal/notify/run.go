@@ -779,7 +779,8 @@ func (r *job) finalise(ctx context.Context, attempt int64, rc Receipt, o Outcome
 	var recorded bool
 	var rows int64
 	var expired bool
-	var again uuid.UUID // the refused message's own part (#790)
+	refused := len(r.n.Took) > 0 && bodyRefused(o) // sent again without what it took over (#790)
+	var again uuid.UUID                            // that own part
 	start := time.Now()
 	var inClaim bool
 	r.info.FinaliseDeadline, inClaim = r.finaliseDeadline(start)
@@ -788,6 +789,12 @@ func (r *job) finalise(ctx context.Context, attempt int64, rc Receipt, o Outcome
 	err := retryAborted(func() error {
 		return w.o.DB.Tx(fctx, r.org, func(ctx context.Context, tx *store.OrgTx) error {
 			expired, again = false, uuid.UUID{}
+			if refused {
+				// sendAgain inserts a job, which reads the contact point: before the job row, as a save has it.
+				if err := tx.ShareContactPoint(ctx, r.j.ContactPointID); err != nil {
+					return err
+				}
+			}
 			// The job row first, then the attempt row: the claim's lock order (it locks the job and
 			// then converts its attempt row), so a late finalise and a reclaim never deadlock.
 			if err := tx.LockDeliveryJob(ctx, r.j.ID); err != nil {
@@ -816,7 +823,7 @@ func (r *job) finalise(ctx context.Context, attempt int64, rc Receipt, o Outcome
 				}
 			default:
 				rows, err = tx.FinishDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, "failed", o.Error)
-				if err == nil && rows > 0 && len(r.n.Took) > 0 && bodyRefused(o) {
+				if err == nil && rows > 0 && refused {
 					again, err = r.sendAgain(ctx, tx)
 				}
 			}

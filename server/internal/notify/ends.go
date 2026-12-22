@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -34,7 +35,7 @@ func refOf(a *Alert) AlertRef {
 // stops at a message that is frozen, which took over what was before it, and at one from which nothing can
 // be taken: delivered; or refused, expired or stuck, since its alerts may be the reason, and a copy would
 // then fail every page after it. PreviousInLane reads past the messages that failed without a refusal, and
-// past a refused one whose own part waits.
+// never reads a refused one that has an own part (sendAgain): that stands for it.
 //
 // What it added is in Took, stored with the payload: if the receiver refuses the message, it is sent again
 // without it (sendAgain). That own part takes over nothing.
@@ -188,14 +189,15 @@ func ownPart(n Notification) Notification {
 // sendAgain queues the own part of the job's message, which the receiver has refused, in the transaction that
 // ends the job (#790, ADR-0086 §7): a new job, so with a key of its own, at the same place in the lane. The
 // earlier messages, which this one passed, are due now and go first, unless they wait for something other
-// than the receiver. It returns the new job's id, or a zero one when the own part exists already.
+// than the receiver. Its created_at is just after the refused job's, so the history has it before the later
+// messages; stuck counts its age from there. It returns the new job's id, or a zero one when the own part exists already.
 func (r *job) sendAgain(ctx context.Context, tx *store.OrgTx) (uuid.UUID, error) {
 	payload, err := json.Marshal(ownPart(r.n))
 	if err != nil {
 		return uuid.UUID{}, fmt.Errorf("notify: a refused message's own part: %w", err)
 	}
 	id := uuidOf("oa1", r.j.ID)
-	n, err := tx.EnqueueInLane(ctx, []store.LaneJob{{Seq: *r.j.OrderSeq, NewDeliveryJob: store.NewDeliveryJob{ID: id,
+	n, err := tx.EnqueueInLane(ctx, []store.LaneJob{{Seq: *r.j.OrderSeq, CreatedAt: r.j.CreatedAt.Add(time.Microsecond), NewDeliveryJob: store.NewDeliveryJob{ID: id,
 		IdemKey: sha256.Sum256(append([]byte("alone1"), r.j.IdemKey[:]...)), ContactPointID: r.j.ContactPointID, IntegrationUID: r.j.IntegrationUID,
 		IntegrationIdx: r.j.IntegrationIdx, IntegrationKind: r.j.IntegrationKind, Kind: r.j.Kind, MaxAttempts: r.j.MaxAttempts, TimeoutMs: r.j.TimeoutMs,
 		ExpiresAt: r.j.ExpiresAt, Fencing: r.j.Fencing, Payload: payload, LineageID: r.j.LineageID, OrderKey: r.j.OrderKey}}})

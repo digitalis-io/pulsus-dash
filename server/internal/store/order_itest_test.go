@@ -323,12 +323,13 @@ func TestEnqueueInLane(t *testing.T) {
 			own, owner := newJob(l.cp, "own"), newJob(l.cp, "own of an owner's group")
 			expires := time.Now().Add(3 * time.Hour).Truncate(time.Microsecond)
 			for _, j := range []*NewDeliveryJob{&own, &owner} {
-				j.OrderKey, j.Lifetime, j.ExpiresAt = key[:], 0, expires
+				j.OrderKey, j.Lifetime, j.ExpiresAt, j.Payload = key[:], 0, expires, []byte(`{"v":1,"alone":true}`)
 			}
 			owner.LineageID = &lineage
+			created := time.Now().Add(-time.Minute).Truncate(time.Microsecond)
 			for i, want := range []int64{2, 0} {
 				err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
-					n, err := tx.EnqueueInLane(ctx, []LaneJob{{own, seq}, {owner, seq}})
+					n, err := tx.EnqueueInLane(ctx, []LaneJob{{own, seq, created}, {owner, seq, created}})
 					if n != want {
 						t.Errorf("insert %d: %d jobs, want %d", i+1, n, want)
 					}
@@ -338,10 +339,10 @@ func TestEnqueueInLane(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			state := `SELECT (order_seq = $2)::text || ' ' || (order_key = $3)::text || ' ' || attempt || ' ' || status || ' ' || (expires_at = $4)::text
+			state := `SELECT (order_seq = $2)::text || ' ' || (order_key = $3)::text || ' ' || attempt || ' ' || status || ' ' || (expires_at = $4 AND created_at = $5)::text
 				|| ' ' || (due_at <= now())::text || ' ' || coalesce((gate_due_at <= now())::text, 'none') FROM delivery_jobs WHERE id = $1`
 			for id, want := range map[uuid.UUID]string{own.ID: "true true 0 pending true true none", owner.ID: "true true 0 pending true false true"} {
-				if rs := storetest.QueryRows(t, db.SuperURL, state, id, seq, key[:], expires); len(rs) != 1 || rs[0][0] != want {
+				if rs := storetest.QueryRows(t, db.SuperURL, state, id, seq, key[:], expires, created); len(rs) != 1 || rs[0][0] != want {
 					t.Errorf("job %s is %v, want %s", id, rs, want)
 				}
 			}
@@ -397,7 +398,7 @@ func TestEnqueueInLane(t *testing.T) {
 			if s := storetest.QueryString(t, db.SuperURL, "SELECT due_at::text FROM delivery_jobs WHERE id = $1", ids["gated"]); s != "infinity" {
 				t.Errorf("the gated job is due %s, which a worker of an earlier release would claim", s)
 			}
-			// The refused job and its own part share a place: the newer one is read.
+			// The refused job and its own part share a place: the own part is read.
 			err = d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
 				p, ok, err := tx.PreviousInLane(ctx, key[:], seq+1, "stuck")
 				if !ok || !p.Carries || p.Seq != seq {
