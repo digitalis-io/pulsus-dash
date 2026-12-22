@@ -272,8 +272,8 @@ differ from those it came with, so a [preview](alert-preview.md) of the job show
 before it has finished** (#772, [ADR-0086](../../designs/adr/0086-messages-of-a-group-are-claimed-in-order.md)).
 A message that must wait more than 20 seconds (its rule is paused, or the receiver asked for a long pause) lets
 newer ones pass. The newer one then also reports what only the older one told, an alert's end or an alert that
-still fires but is inhibited, and the older one is skipped once the newer is delivered. The exception is digests: a digest and a single message can arrive in either
-order (#789).
+still fires but is inhibited, and the older one is skipped once the newer is delivered. A group leaves a digest when a single message of it would otherwise arrive out of order
+([the dispatcher's rules](alert-dispatcher.md#a-group-leaves-a-digest), #789); the limits below name what remains.
 
 | Kind | What "in order" means | Beyond our reach |
 |---|---|---|
@@ -377,6 +377,13 @@ one failed load can park an old, held message for 30 s.
   page of its own is then skipped, also after the resume, so the alert has no message of its own until the repeat,
   and none before it when it was cut. A pause that comes *after* the newer message was frozen does not change that
   message: while it is retried or waits for a token, it still goes out with the alert as firing.
+- **A digest that is retried or put off** (#789) can arrive after newer news of one of its groups. It has no lane, and
+  taking it apart would send up to 100 messages to a receiver in trouble. The same holds for one of the two digests
+  of a mail integration with both a digest mode and a rate limit, even without a failure. One paused rule holds the
+  whole digest.
+- **News that left a digest** (#789). It is stored as already superseded, but for the last of it. If the message that
+  took over its ends is refused for its content, it is sent again without them, and they are lost. Without resolved
+  alerts, an alert that fired and ended within the superseded news is not told.
 - **`keep_done` shorter than `job_lifetime`.** A message is skipped because a newer one's row says `delivered`. Keep
   [`alerting.delivery.keep_done`](#configuration) at least as long as `job_lifetime` (both are 24 h by default), or
   a message that a longer `Retry-After` parks can be sent after its resolved one.

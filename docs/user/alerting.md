@@ -872,8 +872,10 @@ retried, and a firing message is never sent once its resolved one was delivered.
 - **The message that was passed is skipped.** The delivery history shows it as `expired`,
   `superseded: newer notification`: a newer message was delivered in its place. It does not count against the
   contact point's health. If the contact point does not send resolved alerts, an alert that fired and ended while
-  its message waited is not told at all.
-- **Digests are the exception:** a digest and a single message can arrive in either order.
+  its message waited, or while its news waited in a digest that the group left, is not told at all.
+- **Digests keep the order too.** A group with an earlier message under way leaves the [digest](#rate-limits-and-digests)
+  and gets its own message. What remains: a digest that is itself retried or put off can arrive after newer news of
+  one of its groups. So can one of the two digests of a mail integration with both a digest mode and a rate limit.
 - **PagerDuty and incident.io** get the latest state only: an older event is dropped when a newer one is waiting.
 
 Your mail server, push service or chat may still show messages in another order than it received them.
@@ -1386,8 +1388,13 @@ integration collect in **one digest** that is sent when a token is free: its tit
 … UTC.`), then each notification in order, numbered `[1/15]`, `[2/15]` and so on, with its own
 title and text. A webhook receives every alert of the digest in `alerts`, with
 `notificationReason` `digest`. While a digest waits, later notifications to the same integration
-join it rather than overtake it. A digest and a single message of one alert group can still arrive in
-either order while one of them is retried.
+join it rather than overtake it.
+
+**A group can leave the digest**, so that its news arrives [in order](#when-a-notification-is-sent). A group with an earlier message
+under way leaves the digest and gets its own message: one message, whatever the number of its notifications that
+were held. What remains: a digest that is itself retried or put off can arrive after newer news of one of its groups.
+So can one of the two digests of a mail integration with both a digest mode and a rate limit. One paused rule holds
+the whole digest.
 
 **Nothing is cut.** A digest that would be too large for its integration (a webhook's
 `maxAlerts`, Slack's ten sections, the message size limits) carries as many notifications as fit
@@ -1408,14 +1415,18 @@ scheduled digest instead of sending each one:
 
 A notification whose alerts all carry one of the listed `severity` values (1 to 16 of them) waits
 for the next digest, sent `intervalSeconds` (60 to 86400) after the first one collected; any other
-notification is mailed at once. A digest mail (`Digest: 2 notifications`, `2 notifications
+notification is mailed at once. When a more severe alert joins the group, its message brings the collected news.
+If that message fails for good, the collected news is still mailed at the digest's time, and can name an alert that
+has ended since. A digest mail (`Digest: 2 notifications`, `2 notifications
 collected for this digest, …`) does not reply to an earlier message, and its HTML part has a
 heading per notification.
 
 **In the history.** A held notification has an attempt row `coalesced` with the reason
 `rate_limit`, `schedule` (digest mode), `host_unknown` (the destination host was not yet known:
 it is sent as a digest at once, under the host limit) or `digest_split` (it moves to the next
-digest), naming the digest's job. The digest's own attempts are those of an ordinary
+digest), naming the digest's job. A group that leaves the digest has a second one, `digest_left`, which names the job
+of its own message; its earlier held notifications show as `expired`, `superseded: newer notification`, because
+that message told their news. The digest's own attempts are those of an ordinary
 notification. A rule's notifications list (`…/rules/{uid}/notifications`) lists the alert under
 the digest that carried it.
 
