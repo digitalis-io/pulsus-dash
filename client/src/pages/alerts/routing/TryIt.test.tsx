@@ -2,7 +2,7 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AlertRuleSpec } from '../../../alerts/spec';
-import type { RoutingSimulation } from '../../../api/types';
+import { ApiError, type RoutingSimulation } from '../../../api/types';
 import { installResizeObserver } from '../../../test/fakeResizeObserver';
 import {
   comeBack,
@@ -553,6 +553,37 @@ describe('try it (#764 §4.6)', () => {
       expect(await p.findByText(/This rule does not send notifications/)).toBeTruthy();
     });
 
+    it('says that the rule is gone, answers for its labels, and typing leaves it (review r4 #2)', async () => {
+      const s = await changing();
+      const p = within(await pane());
+      vi.spyOn(s.api, 'getAlertRule').mockRejectedValue(new ApiError('notFound', 'gone'));
+      comeBack();
+      expect(await p.findByText(/This rule was deleted, or you cannot read it/)).toBeTruthy();
+      expect(p.queryByText('Could not check')).toBeNull();
+      expect(await names()).toEqual(['team', 'region']);
+      // With a change open there is still an answer.
+      await s.user.click(screen.getByRole('button', { name: 'Add route' }));
+      await s.user.type(form().getByLabelText('Label 1'), 'zone');
+      expect(await p.findByText('Answers with your change.')).toBeTruthy();
+      expect(await p.findByText(/This rule was deleted/)).toBeTruthy();
+      await s.user.type(p.getByLabelText('Value 2'), 'eu');
+      expect(p.queryByText(/This rule was deleted/)).toBeNull();
+      expect(await p.findByText('Goes to')).toBeTruthy();
+    });
+
+    it('a row the user renamed shares no key with a new one (review r4 #5)', async () => {
+      const s = await changing();
+      const p = within(await pane());
+      const said = vi.spyOn(console, 'error');
+      await s.user.type(p.getByLabelText('Label 2'), '2');
+      s.now.depends = [];
+      await back(s);
+      s.now.depends = ['region'];
+      await back(s);
+      expect(await names()).toEqual(['team', 'region2', 'region']);
+      expect(said.mock.calls.filter(([m]) => String(m).includes('same key'))).toEqual([]);
+    });
+
     it('keeps the answer when the rule, or the way, cannot be read again', async () => {
       const s = await changing();
       const p = within(await pane());
@@ -569,6 +600,54 @@ describe('try it (#764 §4.6)', () => {
         expect(p.queryByText('Could not check')).toBeNull();
       });
       expect(p.getByText('Goes to')).toBeTruthy();
+    });
+  });
+
+  it('text typed while a picked rule loads stays (review r4 #3)', async () => {
+    const s = await withRule();
+    const p = within(await pane());
+    let arrive: () => void = () => undefined;
+    const held = new Promise<void>((r) => (arrive = r));
+    const read = vi.spyOn(s.api, 'getAlertRule');
+    const get = read.getMockImplementation();
+    read.mockImplementation(async (uid) => {
+      await held;
+      return (get as (uid: string) => ReturnType<typeof s.api.getAlertRule>)(uid);
+    });
+    vi.spyOn(s.api, 'listAlertRules').mockResolvedValue({
+      items: [{ uid: 'r9', title: 'Checkout errors' }],
+    } as unknown as Awaited<ReturnType<typeof s.api.listAlertRules>>);
+    const text = p.getByLabelText<HTMLInputElement>('Rule');
+    await s.user.type(text, 'check');
+    await s.user.click(await screen.findByRole('option', { name: 'Checkout errors' }));
+    await s.user.clear(text);
+    await s.user.type(text, 'Paym');
+    arrive();
+    await waitFor(async () => {
+      expect(await names()).toContain('region');
+    });
+    expect(text.value).toBe('Paym');
+  });
+
+  it('a rule picked again after a failure starts clean (review r4 #4)', async () => {
+    const s = await withRule();
+    const p = within(await pane());
+    vi.spyOn(s.api, 'getAlertRule').mockRejectedValueOnce(new Error('down'));
+    vi.spyOn(s.api, 'listAlertRules').mockResolvedValue({
+      items: [{ uid: 'r9', title: 'Checkout errors' }],
+    } as unknown as Awaited<ReturnType<typeof s.api.listAlertRules>>);
+    const text = p.getByLabelText<HTMLInputElement>('Rule');
+    const pick = async () => {
+      await s.user.clear(text);
+      await s.user.type(text, 'check');
+      await s.user.click(await screen.findByRole('option', { name: 'Checkout errors' }));
+    };
+    await pick();
+    expect(await p.findByText('Could not check')).toBeTruthy();
+    await pick();
+    expect(p.queryByText('Could not check')).toBeNull();
+    await waitFor(async () => {
+      expect(await names()).toContain('region');
     });
   });
 });

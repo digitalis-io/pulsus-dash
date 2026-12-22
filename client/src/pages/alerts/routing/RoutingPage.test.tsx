@@ -712,6 +712,56 @@ describe('back, and what could not be read again (#764 review r3 #3, #6, #7)', (
     expect(screen.queryByText('Could not check which rules go where.')).toBeNull();
   });
 
+  it.each([
+    ['during a save', true],
+    ['before a save without checking', false],
+  ])('%s, it leaves no old counts (review r4 #1)', async (_, checked) => {
+    const s = await openRouting(TREE, ROUTING, (r) => {
+      r.answer = counts(5);
+    });
+    expect(await screen.findByText('5 rules')).toBeTruthy();
+    await add(s);
+    await settled();
+    let arrive: () => void = () => undefined;
+    const held = new Promise<void>((r) => (arrive = r));
+    const save = s.api.savePolicy.bind(s.api);
+    vi.spyOn(s.api, 'savePolicy').mockImplementationOnce(async (...a) => {
+      const r = await save(...a);
+      await held;
+      return r;
+    });
+    const ask = s.api.routingDestinations.bind(s.api);
+    const asked = vi.spyOn(s.api, 'routingDestinations');
+    if (!checked) {
+      // Only the form's own question fails.
+      asked.mockImplementation((req, signal) =>
+        req.policy === undefined
+          ? ask(req, signal)
+          : Promise.reject(new ApiError('unavailable', 'down')),
+      );
+      s.routing.answer = counts(6);
+      comeBack();
+      await s.user.click(await screen.findByRole('button', { name: 'Save without checking' }));
+    } else {
+      await s.user.click(button('Save route'));
+      await waitFor(() => {
+        expect(s.routing.get().version).toBe(9);
+      });
+      s.routing.answer = counts(6);
+      asked.mockClear();
+      comeBack();
+      await waitFor(() => {
+        expect(asked.mock.calls.some(([r]) => r.policy === undefined)).toBe(true);
+      });
+      await act(() => new Promise((r) => setTimeout(r, 50)));
+    }
+    act(() => {
+      arrive();
+    });
+    expect(await screen.findByText('Saved as v9')).toBeTruthy();
+    expect(await screen.findByText('6 rules')).toBeTruthy();
+  });
+
   it('a conflict that is gone by then closes', async () => {
     const s = await openRouting();
     await s.user.click(await rowOf('1'));
