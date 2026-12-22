@@ -675,6 +675,55 @@ describe('PagerDuty (#763, #754)', () => {
     expect(note()).toBe(1);
   });
 
+  const left = /stays open there/;
+
+  it('says before a test that it opens an incident', async () => {
+    await open('payments', [
+      point({ integrations: [integration('p1', 'pagerduty'), integration('s1', 'slack')] }),
+    ]);
+    const test = async (name: RegExp) =>
+      within(await card(name)).getByRole('button', { name: 'Send test' });
+    expect(described(await test(/^PagerDuty/))).toMatch(/opens an incident marked TEST/);
+    expect(described(await test(/^Slack/))).not.toMatch(/incident/);
+  });
+
+  it('says that an open incident stays when the integration is disabled', async () => {
+    const s = await open('payments', [point({ integrations: [integration('p1', 'pagerduty')] })]);
+    const c = await card(/^PagerDuty/);
+    expect(within(c).queryByText(left)).toBeNull();
+    await s.user.click(within(c).getByRole('checkbox', { name: 'Enabled' }));
+    expect(within(c).getByText(left)).toBeTruthy();
+    await s.user.click(within(c).getByRole('checkbox', { name: 'Enabled' }));
+    expect(within(c).queryByText(left)).toBeNull();
+  });
+
+  it('says so when a saved one is removed, not a new one', async () => {
+    const s = await open('payments', [
+      point({ integrations: [integration('p1', 'pagerduty'), integration('s1', 'slack')] }),
+    ]);
+    await s.user.click(screen.getByRole('button', { name: 'Remove Slack' }));
+    expect(screen.queryByText(left)).toBeNull();
+    await s.user.click(screen.getByRole('button', { name: 'Remove PagerDuty' }));
+    expect(screen.getByText(left)).toBeTruthy();
+    cleanup();
+    const n = await open('payments', [point()]);
+    await addPagerDuty(n.user);
+    await n.user.click(screen.getByRole('button', { name: 'Remove PagerDuty' }));
+    expect(screen.queryByText(left)).toBeNull();
+  });
+
+  it('drops the heartbeat error with the integration', async () => {
+    const s = await open('payments', [point({ isHeartbeat: true })]);
+    await addPagerDuty(s.user);
+    const key = within(await card(/^PagerDuty/)).getByLabelText('Integration key');
+    await s.user.type(key, 'R'.repeat(32));
+    await s.user.click(save());
+    expect(await screen.findByRole('alert', { name: '1 thing to correct' })).toBeTruthy();
+    await s.user.click(screen.getByRole('button', { name: 'Remove PagerDuty' }));
+    expect(screen.queryByRole('alert', { name: /to correct/ })).toBeNull();
+    expect(screen.queryByText(/can’t go to PagerDuty/)).toBeNull();
+  });
+
   it('edits custom details without a secret box', async () => {
     const s = await open('payments', [point({ integrations: [integration('p1', 'pagerduty')] })]);
     const c = await card(/^PagerDuty/);

@@ -9,7 +9,7 @@ import {
   type ContactPoint,
   type ContactPointUsedBy,
 } from '../../../api/types';
-import { point } from '../../../test/contactsKit';
+import { integration, point } from '../../../test/contactsKit';
 import { installResizeObserver } from '../../../test/fakeResizeObserver';
 import { locationOf, renderApp } from '../../../test/renderApp';
 
@@ -179,6 +179,16 @@ describe('delete (#763 §4.7)', () => {
     await waitFor(() => {
       expect(locationOf(s.router)).toMatch(/\/alerts\/contact-points(\?|$)/);
     });
+  });
+
+  it('says that an open PagerDuty incident stays', async () => {
+    const plain = await open({});
+    expect(within(await plain.press()).queryByText(/stays open there/)).toBeNull();
+    cleanup();
+    const s = await open({}, { integrations: [integration('p1', 'pagerduty')] });
+    const d = await s.press();
+    await confirm(d);
+    expect(within(d).getByText(/stays open there/)).toBeTruthy();
   });
 
   it('a second delete that finds nothing means it is deleted (review r2 #1)', async () => {
