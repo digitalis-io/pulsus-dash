@@ -8,8 +8,11 @@ import type {
   VolumeResult,
 } from '../data/decode';
 import type {
+  AlertEventDetail,
+  AlertEventMessages,
   AlertEventPage,
   AlertEventQuery,
+  AlertEventRef,
   AlertRule,
   AlertRulePin,
   CreatedAlertRule,
@@ -383,6 +386,32 @@ export interface Api {
     prior?: AlertEventPage,
     signal?: AbortSignal,
   ): Promise<AlertEventPage>;
+  /**
+   * One alert event (#792 §3.4), `prior` as above. 404 `notFound`: `detail.hint.reason`
+   * `history.event.outOfRetention` with `oldest` when its time lies before the kept history.
+   */
+  getAlertEvent(
+    ref: AlertEventRef,
+    prior?: AlertEventDetail,
+    signal?: AbortSignal,
+  ): Promise<AlertEventDetail>;
+  /** Every message about an event, its pages followed to the end. */
+  listAlertEventMessages(ref: AlertEventRef, signal?: AbortSignal): Promise<AlertEventMessages>;
+  /** What the event's rule queried, over [from, to): as `previewAlertRule` answers. */
+  getAlertEventSeries(
+    ref: AlertEventRef,
+    w: { readonly from: number; readonly to: number },
+    signal?: AbortSignal,
+  ): Promise<RulePreview>;
+  /**
+   * Acknowledges the run that began at `since`, or takes that back. 409 `conflict` when the alert is in
+   * another run, or in none, by now.
+   */
+  setAlertAck(
+    ref: Pick<AlertEventRef, 'rule' | 'instance'>,
+    since: number,
+    acked: boolean,
+  ): Promise<void>;
   /**
    * The board's alert overlays in the window (#526 §3.1, T16-035): `prior`, the last answer of
    * the same window, sends its ETag as `If-None-Match`, and a 304 resolves to `prior` itself.

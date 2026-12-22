@@ -67,8 +67,11 @@ import {
   type VariableValuesRequest,
 } from './types';
 import type {
+  AlertEventDetail,
+  AlertEventMessages,
   AlertEventPage,
   AlertEventQuery,
+  AlertEventRef,
   AlertNotificationPage,
   AlertNotificationPreview,
   AlertNotificationPreviewRequest,
@@ -110,7 +113,7 @@ import type {
 import type { AlertRuleSpec } from '../alerts/spec';
 import { errorFromRow, rangeFromDecoded } from '../data/dsfRange';
 import { HttpContacts } from './http/contacts';
-import { listEvents } from './http/events';
+import { eventMessages, eventSeries, getEvent, listEvents, setAck } from './http/events';
 import { HttpRouting } from './http/routing';
 import { messageOf, queryError } from './queryError';
 import {
@@ -1593,6 +1596,34 @@ export class HttpApi implements Api {
     signal?: AbortSignal,
   ): Promise<AlertEventPage> {
     return listEvents(this.client, q, prior, signal);
+  }
+
+  getAlertEvent(
+    ref: AlertEventRef,
+    prior?: AlertEventDetail,
+    signal?: AbortSignal,
+  ): Promise<AlertEventDetail> {
+    return getEvent(this.client, ref, prior, signal);
+  }
+
+  listAlertEventMessages(ref: AlertEventRef, signal?: AbortSignal): Promise<AlertEventMessages> {
+    return eventMessages(this.client, ref, signal);
+  }
+
+  async getAlertEventSeries(
+    ref: AlertEventRef,
+    w: { readonly from: number; readonly to: number },
+    signal?: AbortSignal,
+  ): Promise<RulePreview> {
+    return decoded(decodeRulePreview, await eventSeries(this.client, ref, w, signal));
+  }
+
+  setAlertAck(
+    ref: Pick<AlertEventRef, 'rule' | 'instance'>,
+    since: number,
+    acked: boolean,
+  ): Promise<void> {
+    return setAck(this.client, ref, since, acked);
   }
 
   /** `POST …/alerting/rules/preview` (#528 §3.6): errors as the rule routes'; 200 decoded. */

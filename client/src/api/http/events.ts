@@ -1,7 +1,13 @@
-/** The alert event list (#792 §3.3) for `HttpApi`. */
+/** The alert events (#792 §3.3, §3.4) for `HttpApi`. */
 import type { Client } from 'openapi-fetch';
 import type { paths } from '../gen/schema';
-import type { AlertEventPage, AlertEventQuery } from '../types';
+import type {
+  AlertEventDetail,
+  AlertEventMessages,
+  AlertEventPage,
+  AlertEventQuery,
+  AlertEventRef,
+} from '../types';
 import { call, sig } from './contacts';
 
 /** A 304 answers `prior` itself. */
@@ -27,12 +33,89 @@ export function listEvents(
       },
       ...sig(signal),
     });
-    const { response } = r;
-    if (response.status === 304 && prior !== undefined) {
-      return { data: prior, response: new Response(null) };
-    }
-    return r.data === undefined
-      ? { error: r.error, response }
-      : { data: { ...r.data, etag: response.headers.get('ETag') }, response };
+    return tagged(r, prior);
   });
+}
+
+/** An answer with its ETag; a 304 is `prior` itself. */
+function tagged<T extends object>(
+  r: { data?: T; error?: unknown; response: Response },
+  prior: (T & { readonly etag: string | null }) | undefined,
+) {
+  const { response } = r;
+  if (response.status === 304 && prior !== undefined) {
+    return { data: prior, response: new Response(null) };
+  }
+  return r.data === undefined
+    ? { error: r.error, response }
+    : { data: { ...r.data, etag: response.headers.get('ETag') }, response };
+}
+
+const EVENT = '/api/dash/v1/alerting/events/{rule}/{instance}/{at}';
+
+export function getEvent(
+  client: Client<paths>,
+  ref: AlertEventRef,
+  prior?: AlertEventDetail,
+  signal?: AbortSignal,
+): Promise<AlertEventDetail> {
+  const etag = prior?.etag ?? null;
+  return call<AlertEventDetail>(async () =>
+    tagged(
+      await client.GET(EVENT, {
+        params: {
+          path: { ...ref },
+          ...(etag === null ? {} : { header: { 'If-None-Match': etag } }),
+        },
+        ...sig(signal),
+      }),
+      prior,
+    ),
+  );
+}
+
+export async function eventMessages(
+  client: Client<paths>,
+  { rule: uid, instance, at }: AlertEventRef,
+  signal?: AbortSignal,
+): Promise<AlertEventMessages> {
+  const items: AlertEventMessages['items'][number][] = [];
+  let toldBefore: AlertEventMessages['toldBefore'];
+  let cursor: string | undefined;
+  do {
+    const query = { instance, event: at, limit: 200, ...(cursor === undefined ? {} : { cursor }) };
+    const page = await call(() =>
+      client.GET('/api/dash/v1/alerting/rules/{uid}/notifications', {
+        params: { path: { uid }, query },
+        ...sig(signal),
+      }),
+    );
+    items.push(...page.items);
+    toldBefore ??= page.toldBefore;
+    cursor = page.nextCursor;
+  } while (cursor !== undefined);
+  return { items, ...(toldBefore === undefined ? {} : { toldBefore }) };
+}
+
+export function eventSeries(
+  client: Client<paths>,
+  ref: AlertEventRef,
+  query: { readonly from: number; readonly to: number },
+  signal?: AbortSignal,
+): Promise<unknown> {
+  return call(() =>
+    client.GET(`${EVENT}/series`, { params: { path: { ...ref }, query }, ...sig(signal) }),
+  );
+}
+
+export async function setAck(
+  client: Client<paths>,
+  { rule: uid, instance }: Pick<AlertEventRef, 'rule' | 'instance'>,
+  since: number,
+  acked: boolean,
+): Promise<void> {
+  const o = { params: { path: { uid, instance }, query: { since } } };
+  const ack = '/api/dash/v1/alerting/rules/{uid}/instances/{instance}/ack';
+  const unack = '/api/dash/v1/alerting/rules/{uid}/instances/{instance}/unack';
+  await call(() => (acked ? client.POST(ack, o) : client.POST(unack, o)));
 }
