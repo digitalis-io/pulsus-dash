@@ -31,9 +31,10 @@ export PULSUS_DASH_SERVER_LISTEN=localhost:$port
 # No admin listener: the e2e BFFs run side by side, and each would bind its default port 9090 (#631).
 export PULSUS_DASH_SERVER_ADMIN_LISTEN=
 export PULSUS_DASH_LOG_FORMAT=text
-# Alerting delivery off (#617): nothing is sent. The secret store has a KEK (#709: the contact
-# points' secrets and the notification preview), created on first use under build/ and kept, so a
-# kept database's secrets still open; a database kept across a removed key fails to open them.
+# Alerting delivery off (#617): nothing is sent, except by the http server (below). The secret
+# store has a KEK (#709: the contact points' secrets and the notification preview), created on first
+# use under build/ and kept, so a kept database's secrets still open; a database kept across a
+# removed key fails to open them.
 export PULSUS_DASH_ALERTING_DELIVERY_ENABLED=false
 kek=build/e2e-kek.key
 if [ ! -s "$kek" ]; then
@@ -45,5 +46,18 @@ export PULSUS_DASH_KEK_PROVIDER=file
 export PULSUS_DASH_KEK_KEY_REF="file:$(pwd)/$kek"
 
 # migrate is idempotent; two servers starting together serialise on its advisory lock.
-"$bin" migrate
+migrated=$("$bin" migrate)
+printf '%s\n' "$migrated"
+if [ "$mode" = http ]; then
+  # Contact point tests are really sent (#763), and only to the fake's hooks on this host: the
+  # allowlist refuses every other receiver, and the exception opens the IPv4 loopback to the
+  # organisation migrate names.
+  org=$(sed -n 's/^organisation id //p' <<<"$migrated")
+  export PULSUS_DASH_ALERTING_DELIVERY_ENABLED=true
+  export PULSUS_DASH_SERVER_PUBLIC_URL=http://localhost:$port
+  export PULSUS_DASH_EGRESS_MODE=allowlist
+  export PULSUS_DASH_EGRESS_ALLOW_HOSTS=127.0.0.1
+  export PULSUS_DASH_EGRESS_ALLOW_HTTP=true
+  export PULSUS_DASH_EGRESS_EXCEPTIONS=$org=127.0.0.0/8
+fi
 exec "$bin" serve

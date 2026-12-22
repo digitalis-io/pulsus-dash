@@ -60,7 +60,10 @@ export type IconName =
   | 'network'
   | 'boxes'
   | 'briefcase'
-  | 'list-tree';
+  | 'list-tree'
+  | 'send'
+  | 'eye'
+  | 'trash-2';
 
 const CLASS: Readonly<Record<IconName, string | undefined>> = {
   activity: styles['activity'],
@@ -119,6 +122,9 @@ const CLASS: Readonly<Record<IconName, string | undefined>> = {
   boxes: styles['boxes'],
   briefcase: styles['briefcase'],
   'list-tree': styles['listTree'],
+  send: styles['send'],
+  eye: styles['eye'],
+  'trash-2': styles['trash2'],
 };
 
 export function Icon({ name, className }: { name: IconName; className?: string }) {

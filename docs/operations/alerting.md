@@ -230,7 +230,9 @@ The fixed deny list (loopback, private, CGNAT, link-local including the cloud me
 multicast, unique-local and the rest) applies in every mode ([the rules](../server/egress.md#the-rules)),
 to HTTP receivers and SMTP relays alike. **A private relay** (the usual corporate mail server on
 `10.x` or `192.168.x`) needs an `egress.exceptions` entry for the organisation that uses it; without
-one its email jobs fail at once with reason `denied_cidr` ([how to allow it](#allowing-a-blocked-address)). Proxy variables (`HTTPS_PROXY` and so on)
+one its email jobs fail at once with reason `denied_cidr` ([how to allow it](#allowing-a-blocked-address)).
+The organisation's id is printed by every `pulsus-dash migrate` (`organisation id <uuid>`; not by
+`--dry-run`), so running it again on an up-to-date database shows it. Proxy variables (`HTTPS_PROXY` and so on)
 are ignored.
 
 ### `kek.*`
@@ -1009,7 +1011,8 @@ contact point with `isHeartbeat`); this one is the operator's.
    webhook with the URL and bearer token, sealed in the secret store) on its first pass, then
    checks it every 5 minutes. API replicas, standbys and workers never write it; a leader whose
    references differ applies its own once per term. A `PUT` of the point is refused
-   (`409 contact_point_managed`).
+   (`409 contact_point_managed`). In the app it is marked **Managed**, and its page is read-only
+   with **Send test** and **Delete**.
 
 The leader reports the outcome in `pipeline.deploymentHeartbeat` of `GET …/alerting/status`, read
 from Postgres by any replica:
@@ -1025,7 +1028,8 @@ from Postgres by any replica:
 | `conflict` | `heartbeat_taken` | the bootstrap organisation already has a heartbeat contact point: clear its `isHeartbeat`, or use it instead of the deployment heartbeat |
 
 **Removing it.** Nothing removes the point automatically. Unset the references on every evaluator,
-roll, then `DELETE /api/dash/v1/alerting/contact-points/dash-deployment-heartbeat` (with `If-Match`);
+roll, then delete the contact point in the app, or with
+`DELETE /api/dash/v1/alerting/contact-points/dash-deployment-heartbeat` (with `If-Match`);
 the heartbeat stops within about a minute and the receiver alarms, so pause the check first. A
 leader that still has the references restores a deleted point (the same id, new secrets, audited
 `contact_point.restore`) on its next pass.
@@ -1197,15 +1201,16 @@ GROUP BY 1, 2, 3 ORDER BY 5 DESC;
 | `cluster_cidr` | the host resolves to an address in `alerting.delivery.egress.cluster_cidrs` | the receiver is inside the cluster and can never be reached: put it outside, or behind a public address |
 | `redirect` | the receiver answered 3xx; redirects are never followed | point the URL at the final address |
 
-A refusal is permanent: the job ends `failed` at its first attempt, with no retry. After the fix,
-a test send (`POST …/integrations/{integration}/test`) confirms it; the health reason clears with
+A refusal is permanent: the job ends `failed` at its first attempt, with no retry. After the fix, **Send test** on the contact point's page
+(`POST …/integrations/{integration}/test`) confirms it; the health reason clears with
 the next delivery.
 
 **What your users see.** A refused test send answers class `internal` with a `reason` (#767):
 `egress_mode`, `egress_scheme`, `egress_host`, or `egress_address` for both `denied_cidr` and
 `cluster_cidr`. The health reason and the attempts history read `denied_cidr` for both. No answer
 names the destination, an address, a range or which of the two address rules refused it, so nobody
-can map your network with test sends: only the log line, the rows and the metric tell the two apart.
+can map your network with test sends: only the log line, the rows and the metric tell the two apart. In the app
+a refused test says what was blocked and names the setting that allows it.
 
 A webhook refused at its **OAuth2 token URL** has no attempt row and no health reason; the job keeps
 it in `token_reason`, and `alerting_delivery_token_failed` logs it with class `internal`.

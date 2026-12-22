@@ -232,7 +232,8 @@ func (s *Service) stale(ctx context.Context, tx *store.OrgTx, row store.ContactP
 }
 
 // ListContactPoints returns at most 1000 live contact points by lower(name), uid, and whether
-// there were more.
+// there were more. Their route counts come from a second read (#763 §3.1): when the policy cannot
+// be read the list still answers, without them, since the rule editor needs it.
 func (s *Service) ListContactPoints(ctx context.Context, rc *core.RequestCtx) ([]core.ContactPointSummary, bool, error) {
 	var rows []store.ContactPointSummaryRow
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
@@ -250,12 +251,24 @@ func (s *Service) ListContactPoints(ctx context.Context, rc *core.RequestCtx) ([
 	out := make([]core.ContactPointSummary, 0, len(rows))
 	for _, r := range rows {
 		sum := core.ContactPointSummary{UID: r.UID, Name: r.Name, IsDefault: r.IsDefault, IsFallback: r.IsFallback, IsHeartbeat: r.IsHeartbeat,
-			Version: r.Version, UpdatedAt: r.UpdatedAt.UTC(),
+			Version: r.Version, UpdatedAt: r.UpdatedAt.UTC(), ManagedBy: r.ManagedBy,
 			Integrations: make([]core.ContactPointIntegrationSummary, 0, len(r.Integrations))}
 		for _, i := range r.Integrations {
 			sum.Integrations = append(sum.Integrations, core.ContactPointIntegrationSummary{UID: i.UID, Kind: i.Kind, Disabled: i.Disabled})
 		}
 		out = append(out, sum)
+	}
+	counts, err := s.routeCounts(ctx, rc, out)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, false, err
+		}
+		s.logger.WarnContext(ctx, "contact point route counts", "error", err.Error(), "request_id", rc.RequestID)
+		return out, truncated, nil
+	}
+	for i := range out {
+		n := counts[out[i].UID]
+		out[i].RouteCount = &n
 	}
 	return out, truncated, nil
 }

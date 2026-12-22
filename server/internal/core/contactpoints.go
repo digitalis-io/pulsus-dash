@@ -130,6 +130,8 @@ type ContactPoint struct {
 	// LimitsState is the deployment's rate-limit activation state (#633): pending_upgrade,
 	// active or deactivated; a limit or digest is enforced only while active.
 	LimitsState string
+	// ManagedBy is what manages the contact point (#763), "" when it is edited through the API.
+	ManagedBy string
 }
 
 // ContactPointIntegrationSummary is an integration as the list shows it (no settings).
@@ -149,6 +151,10 @@ type ContactPointSummary struct {
 	Version      int64
 	UpdatedAt    time.Time
 	Integrations []ContactPointIntegrationSummary
+	ManagedBy    string // "" when it is edited through the API (#763)
+	// RouteCount is the number of routes its used-by answer lists (#763); nil while the
+	// notification policy cannot be read.
+	RouteCount *int
 }
 
 // ContactPointSaveResult is the outcome of a save; Changed is false when nothing was written.

@@ -18,6 +18,7 @@ export const messages = {
   'nav.admin': 'Admin',
   'nav.alerts': 'Alerts',
   'nav.rules': 'Rules',
+  'nav.contactPoints': 'Contact points',
   'nav.starred': 'Starred',
   'nav.recent': 'Recent',
   'nav.starredEmpty': 'No starred boards',

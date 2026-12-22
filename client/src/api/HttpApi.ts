@@ -81,7 +81,13 @@ import type {
   ResyncExpect,
   BoardAlertOverlays,
   ExploreAlertOverlays,
+  AlertingStatus,
+  ContactPoint,
+  ContactPointBody,
   ContactPointPage,
+  ContactPointSaveResult,
+  ContactPointTestResult,
+  ContactPointUsedBy,
   PreviewDraft,
   RuleImportReport,
   RuleListRequest,
@@ -92,6 +98,7 @@ import type {
 } from './types';
 import type { AlertRuleSpec } from '../alerts/spec';
 import { errorFromRow, rangeFromDecoded } from '../data/dsfRange';
+import { HttpContacts } from './http/contacts';
 import { messageOf, queryError } from './queryError';
 import {
   DSF_ACCEPT,
@@ -599,8 +606,11 @@ function overlaysAnswer<D extends object, T>(
 export class HttpApi implements Api {
   /** The session's tenant slugs, once `getSession` has answered. */
   private tenants: ReadonlySet<string> | null = null;
+  private readonly contacts: HttpContacts;
 
-  constructor(private readonly client: Client<paths> = createClient<paths>({ baseUrl: '' })) {}
+  constructor(private readonly client: Client<paths> = createClient<paths>({ baseUrl: '' })) {
+    this.contacts = new HttpContacts(client);
+  }
 
   async getSession(signal?: AbortSignal): Promise<Session> {
     let result;
@@ -1493,6 +1503,42 @@ export class HttpApi implements Api {
       200,
     );
     return { items: list.items, truncated: list.truncated };
+  }
+
+  getContactPoint(uid: string, signal?: AbortSignal): Promise<ContactPoint> {
+    return this.contacts.get(uid, signal);
+  }
+
+  createContactPoint(body: ContactPointBody): Promise<ContactPoint> {
+    return this.contacts.create(body);
+  }
+
+  saveContactPoint(
+    uid: string,
+    etag: string,
+    body: ContactPointBody,
+  ): Promise<ContactPointSaveResult> {
+    return this.contacts.save(uid, etag, body);
+  }
+
+  deleteContactPoint(uid: string, etag: string, confirm?: string): Promise<void> {
+    return this.contacts.remove(uid, etag, confirm);
+  }
+
+  contactPointUsedBy(uid: string, signal?: AbortSignal): Promise<ContactPointUsedBy> {
+    return this.contacts.usedBy(uid, signal);
+  }
+
+  testIntegration(
+    uid: string,
+    integration: string,
+    signal?: AbortSignal,
+  ): Promise<ContactPointTestResult> {
+    return this.contacts.test(uid, integration, signal);
+  }
+
+  alertingStatus(signal?: AbortSignal): Promise<AlertingStatus> {
+    return this.contacts.status(signal);
   }
 
   /** `POST …/alerting/rules/preview` (#528 §3.6): errors as the rule routes'; 200 decoded. */

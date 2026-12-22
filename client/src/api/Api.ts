@@ -24,7 +24,13 @@ import type {
   BacktestContextRequest,
   BoardAlertOverlays,
   ExploreAlertOverlays,
+  AlertingStatus,
+  ContactPoint,
+  ContactPointBody,
   ContactPointPage,
+  ContactPointSaveResult,
+  ContactPointTestResult,
+  ContactPointUsedBy,
   PreviewDraft,
   RuleImportReport,
   RuleListRequest,
@@ -277,6 +283,32 @@ export interface Api {
   ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }>;
   /** The organisation's contact points (at most 1 000; `truncated` past them). */
   listContactPoints(signal?: AbortSignal): Promise<ContactPointPage>;
+  /**
+   * One contact point (#763 §3.2). These routes' errors: 400, 413 and 422 `invalid` (the 422 with
+   * its fields), 403 `forbidden`, 404 `notFound`, 409 `conflict`, 500 `internal`, 503
+   * `unavailable`, each with the server's `detail.hint`; no answer `network`.
+   */
+  getContactPoint(uid: string, signal?: AbortSignal): Promise<ContactPoint>;
+  createContactPoint(body: ContactPointBody): Promise<ContactPoint>;
+  /** Saves over the version `etag`; a stale one → `ContactConflictError`. */
+  saveContactPoint(
+    uid: string,
+    etag: string,
+    body: ContactPointBody,
+  ): Promise<ContactPointSaveResult>;
+  /**
+   * Deletes the contact point; one that routes use needs `confirm`, the digest of its used-by
+   * answer, else `ContactUsedByError`.
+   */
+  deleteContactPoint(uid: string, etag: string, confirm?: string): Promise<void>;
+  contactPointUsedBy(uid: string, signal?: AbortSignal): Promise<ContactPointUsedBy>;
+  /** Sends a test message through one saved integration (ALR-061). */
+  testIntegration(
+    uid: string,
+    integration: string,
+    signal?: AbortSignal,
+  ): Promise<ContactPointTestResult>;
+  alertingStatus(signal?: AbortSignal): Promise<AlertingStatus>;
   /** The draft's condition ref planned as a tick and run over the window (#528 §3.6). */
   previewAlertRule(
     body: { readonly draft: PreviewDraft; readonly from: number; readonly to: number },
