@@ -85,6 +85,7 @@ A template that defines a name already defined (a default's, say) is `forbidden`
 | `.ExternalURL` | string | `server.public_url` |
 | `.Alerts` | list of alerts | the alerts sent; methods `.Firing`, `.Resolved` |
 | `.FiringCount`, `.ResolvedCount` | int | counted once, so a title never copies the list |
+| `.NewCount` | int | how many of the firing alerts are `.New` (#783) |
 | `.GroupLabels`, `.CommonLabels`, `.CommonAnnotations`, `.RouteLabels` | label sets | methods `.SortedPairs`, `.Names`, `.Values`, `.Remove (stringSlice …)`; a missing name is `""` |
 | `.Incident` | `ID`, `Title` | an incident group's notification only (#694): `ID` its number (`INC-42`), `Title` the routed alerts' common `alertname` (the payload's `commonLabels.alertname`, `""` when they differ); both `""` for any other notification. Nothing else of the incident is read: its title, its other alerts and entities may be outside the receiver's scope |
 | `.RCA` | `Sentence`, `Impact`, `Origin`, `Change`, `Confidence`, `Evidence` | empty until the RCA engine (T15) |
@@ -92,7 +93,9 @@ A template that defines a name already defined (a default's, say) is `forbidden`
 | `.AlertName` | string | what the notification is named after (#776): a rule's name, or `name + 2 more`; [the rule](#the-name-in-the-title). `.GroupLabels.alertname` is set only for a group by `alertname` |
 
 An alert has `.Status`, `.Labels`, `.Annotations`, `.StartsAt`, `.EndsAt` (zero while firing),
-`.GeneratorURL` and `.Fingerprint`. A label `pulsus_state` carries the evaluator's state
+`.GeneratorURL`, `.Fingerprint` and `.New`: true on a firing alert that no delivered message to this
+integration has carried as firing since it began ([when](alert-delivery.md#new-alerts)), false
+otherwise and when that is not known (a preview of the templates, a test send). A label `pulsus_state` carries the evaluator's state
 (`firing`, `nodata`, `error`, …).
 
 ## Budgets (T16-020)
@@ -159,6 +162,8 @@ worked out once per notification, over the alerts selected for sending
 |---|---|---|
 | one rule firing, two alerts | by `alertname`, by another label, by incident | `● Firing (2): High latency · SEV3` |
 | three rules firing | by another label or by incident | `● Firing (3): High latency + 2 more · SEV3` |
+| two rules known to the receiver, a third joins | the same | `● Firing (3): API errors (new) + 2 more · SEV3` |
+| the repeat of that message | the same | `● Firing (3): High latency + 2 more · SEV3` |
 | the first rule resolved, two still firing | the same | `● Firing (2): Disk full + 1 more · SEV3` |
 | all resolved after that | the same | `✓ Resolved: Disk full + 1 more · SEV3` |
 
@@ -168,33 +173,49 @@ worked out once per notification, over the alerts selected for sending
   not in the title. A resolved notification, which has no firing alert, names all of its rules.
 - **A group by `alertname`** is always named by the group's label, so it keeps its name when the rule
   is renamed while it fires.
-- **The lead** is one alert: of the firing ones (of all when none fires) the one that started first,
-  ties by name, then by fingerprint. An alert of a paused rule, which stays listed as firing while its
+- **The lead** is one alert: of the firing ones (of all when none fires) a new one before those the
+  receiver knows (#783), then the one that started first, ties by name, then by fingerprint. An alert of a paused rule, which stays listed as firing while its
   rule is paused, leads only when nothing else fires, and one without a name only after those with one. The order of
   the alerts in the payload does not matter. The [push link](alert-links.md) opens this alert, and
-  the Slack, Teams, email and PagerDuty lists show it first, before the others in the payload's
-  order, so `index .Alerts 0` in an override is the lead there. The webhook keeps its own order
+  the Slack, Teams, email and PagerDuty lists show it first, then the other new alerts, then the rest,
+  each in the payload's order, so `index .Alerts 0` in an override is the lead there. The webhook keeps its own order
   (by start, then fingerprint), and a pipeline notification the watchdog's (undelivered findings
   first).
-- **Firing and resolved agree.** The dispatcher's resolved message carries the members its last
-  message listed as firing, with the same starts, so both have the same name, also when others
+- **` (new)`** follows the name when the lead is new and another firing alert is not, so a title whose
+  name changed says why. It is not added when a known alert that fires has the same name, nor in a
+  group by `alertname`: a second instance of a known rule keeps the title, and its line and the push
+  show which one it is. When everything is new (the first message of a group) or nothing is (a repeat),
+  the title and the lists are as without it. In a message with both, a new alert's line starts with
+  `New · ` (bold in Slack; in the email table's state cell).
+- **Firing and resolved agree.** The resolved title names the alert that started first, new or not: after
+  `● Firing (2): API errors (new) + 1 more` comes `✓ Resolved: Disk full + 1 more`, the name of the
+  first message and of every repeat; both messages list both rules. The dispatcher's resolved message carries the members its last
+  message listed as firing, with the same starts, so it has the name of that message's repeat, also when others
   resolved in between. There are four exceptions. An alert that was inhibited meanwhile and
   ends with the rest is named again. One whose rule was disabled meanwhile is not. One whose rule was
   paused at the last firing message and is resumed before the end may lead again. And a rule
   renamed while it fires is resolved under its new name, unless the group is by `alertname`: alerts
   carry the rule's title as it is when the message is made.
 - **Alerts not sent.** A rule whose alerts the webhook's `maxAlerts` left out is neither named nor
-  counted. A body rendered again over fewer alerts (a size limit) keeps the name; only the firing
+  counted, and when it leaves only new alerts the title has no ` (new)`. A body rendered again over fewer alerts (a size limit) keeps the name; only the firing
   count changes.
 - **Redaction.** The name passes the policy under the label key `alertname`, as the label itself
-  does, before it is cut and before the count is added. Names that mask alike still count as
+  does, before it is cut and before ` (new)` and the count are added. Names that mask alike still count as
   different ones. `.Incident.Title` passes it under the same key.
 - **Length.** The name is cut to 200 characters with `…` (as long as a rule's title may be), so the count, the severity and `[TEST] `
   still fit in the title's 250.
 - **No name.** A name of only spaces counts as none. Without any name among the alerts it is taken
   from, the title leaves the name and its colon out; an alert's line, button or link says `alert`.
 
-An override may use `.AlertName` too. While an older server still runs during an upgrade, a
+An override may use `.AlertName` too; it gets ` (new)` with it. One that wants its own words uses
+`.New` and `.NewCount`:
+
+```
+{{ range .Alerts.Firing }}{{ if .New }}[NEW] {{ end }}{{ .Labels.alertname }}: {{ .Annotations.summary }}
+{{ end }}{{ if .NewCount }}{{ .NewCount }} of {{ .FiringCount }} are new{{ end }}
+```
+
+`toJson` of an alert has the member `New` too. While an older server still runs during an upgrade, a
 notification it renders falls back to that server's default for the part (`template_fallback`
 `exec`).
 
