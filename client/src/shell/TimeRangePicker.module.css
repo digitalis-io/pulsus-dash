@@ -47,6 +47,17 @@
   font-weight: var(--font-weight-medium);
 }
 
+/* The length of a range that isn't a quick range: "1h 17m 35s". */
+.length {
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-xs);
+  background: var(--accent-wash);
+  color: var(--text);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-weight-semibold);
+}
+
 .absolute {
   display: none;
   color: var(--text-muted);
