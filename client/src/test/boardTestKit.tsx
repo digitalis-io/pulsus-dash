@@ -1,5 +1,6 @@
 /** Shared setup of the board page tests: a fake chart engine, ResizeObserver and panel lookups. */
 import { screen } from '@testing-library/react';
+import { beforeAll } from 'vitest';
 import type { ReactNode } from 'react';
 import createClient from 'openapi-fetch';
 import rangeRaw from '../../../wire/fixtures/json/promql-range-counter.json?raw';
@@ -18,8 +19,17 @@ import type {
   TimeRangeSpec,
 } from '../api/types';
 import { ChartEngineContext } from '../engine/index';
+import { preloadBoardEditors } from '../pages/board/lazyEditors';
+import { panelAlertDialogLoader } from '../pages/board/PanelAlertAuthoring';
 import { fakeEngine, type FakeEngine } from './fakeEngine';
 import { seedWith } from './seeds';
+
+// The board's on-demand dialogs (#752) load before a test opens one, as on a page that has
+// already edited: a test meets the editor or the alert window, not its loading shell
+// (`BoardLazyDialogs.test.tsx` covers the shell, the cancel and the failed import).
+beforeAll(async () => {
+  await Promise.all([preloadBoardEditors(), panelAlertDialogLoader.load()]);
+});
 
 export function EngineWrapper({ children }: { children: ReactNode }) {
   return <ChartEngineContext.Provider value={fakeEngine()}>{children}</ChartEngineContext.Provider>;

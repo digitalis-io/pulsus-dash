@@ -18,6 +18,13 @@ import { previewManifest } from './config/previewManifest.ts';
 const EDITOR_MODULE =
   /\/src\/editor\/(?!lang\/(?:index|types)\.ts$)|\/node_modules\/(?:@codemirror|@lezer|@marijn|@prometheus-io|crelt|lru-cache|style-mod|w3c-keyname)\//;
 
+/**
+ * #752 review r1: the query editor's UI entries (`editor.ts`, `logqlEditor.ts`) are `editor-ui-*`,
+ * still `editor-*` for the editor closure, so `e2e:lazy-load text board` can tell them from the
+ * PromQL language chunks a board never seen starts at route start (#649).
+ */
+const EDITOR_UI_ENTRY = /\/src\/editor\/(?:editor|logqlEditor)\.ts$/;
+
 const root = fileURLToPath(new URL('.', import.meta.url));
 
 // `dash-module-ids` (plan #198 Part 2a §3.6): each build's module graph, workers included.
@@ -101,11 +108,13 @@ export function clientConfig(engine: (root: string) => Plugin): UserConfig {
           // the list virtualiser is its own lazy chunk.
           codeSplitting: { groups: [INITIAL_GROUP, VIRTUAL_GROUP] },
           chunkFileNames: (c) =>
-            c.moduleIds.some((id) => EDITOR_MODULE.test(id))
-              ? 'assets/editor-[hash].js'
-              : isEngineChunk(c.moduleIds)
-                ? `assets/${enginePrefix(c.moduleIds)}[hash].js`
-                : 'assets/[name]-[hash].js',
+            c.facadeModuleId !== null && EDITOR_UI_ENTRY.test(c.facadeModuleId)
+              ? 'assets/editor-ui-[hash].js'
+              : c.moduleIds.some((id) => EDITOR_MODULE.test(id))
+                ? 'assets/editor-[hash].js'
+                : isEngineChunk(c.moduleIds)
+                  ? `assets/${enginePrefix(c.moduleIds)}[hash].js`
+                  : 'assets/[name]-[hash].js',
           assetFileNames: (a) =>
             a.names.some((n) => n.endsWith('.wasm'))
               ? wasmName(a.names)

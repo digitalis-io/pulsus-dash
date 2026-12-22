@@ -102,9 +102,10 @@ import { BoardGuard } from './BoardGuard';
 import { BoardModeContext } from './boardMode';
 import { BoardSection } from './BoardSection';
 import { BoardToolbar } from './BoardToolbar';
-import { focusAfterEditor, PanelEditor } from './PanelEditor';
+import { focusAfterEditor, refocusIfLost } from './editorFocus';
+import { PanelEditorSlot, preloadBoardEditors, WidgetEditorSlot } from './lazyEditors';
+import { preloadPanelAlertDialogs } from './PanelAlertAuthoring';
 import { PanelFrame, type PanelFrameProps } from './PanelFrame';
-import { WidgetEditor } from './WidgetEditor';
 
 // The grid chunk (react-grid-layout, ADR-0014 §8): one grid serves View and Edit mode, so the
 // panels stay mounted across the modes (#111). It is a lazy chunk of its own, requested as the
@@ -267,6 +268,11 @@ function BoardEditor({
     soloRef.current = solo;
     editRef.current = edit;
   });
+  // Edit mode (Edit board, a link into Edit mode, Duplicate or Remove from a panel's menu): the
+  // editors' chunks start now, so the first editor opens without waiting for them (#752).
+  useEffect(() => {
+    if (edit) preloadBoardEditors().catch(() => undefined);
+  }, [edit]);
   const chromeMode = solo ? 'view' : s.mode;
   // The board's defined variables (spec v9, plan #289): read with the `$` escape from the URL.
   const defs = useMemo(() => s.draft.variables ?? NO_VARIABLES, [s.draft.variables]);
@@ -603,6 +609,8 @@ function BoardEditor({
   // The editor opens in a transition: React renders the dialog in slices that yield to the
   // browser instead of in one long task after the click (#111, PRF-005).
   const onEdit = useCallback((id: string) => {
+    // The editor's chunk starts with the click, beside the transition's render (#752).
+    preloadBoardEditors().catch(() => undefined);
     if (!editRef.current) setSolo(true);
     startTransition(() => {
       dispatch({ type: 'enterEdit' });
@@ -749,8 +757,23 @@ function BoardEditor({
   // board. `savedPanel` reads the board's state when it is asked (an entry opens, a menu shows), so
   // the value changes only with the request and the head: no panel renders for a draft edit (#111).
   const [authorRequest, setAuthorRequest] = useState<AuthoringRequest | null>(null);
+  // The open request's panel, for the focus after its dialog closes.
+  const authorPanel = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    authorPanel.current = authorRequest?.panelId ?? null;
+  });
+  // The dialog's own restore target can be gone (the menu item, the alert list's button, or the
+  // loading shell that held the focus as the chunk arrived, #752 review r3): focus that is lost
+  // goes back to the panel's menu button.
   const closeAuthoring = useCallback(() => {
+    const id = authorPanel.current;
     setAuthorRequest(null);
+    if (id !== null) refocusIfLost(document, id);
+  }, []);
+  // A request (the menu, the Inspector, an alert's Compare) starts the dialogs' chunk (#752).
+  const openAuthoring = useCallback((r: AuthoringRequest) => {
+    preloadPanelAlertDialogs();
+    setAuthorRequest(r);
   }, []);
   const stateRef = useRef(s);
   useLayoutEffect(() => {
@@ -761,12 +784,12 @@ function BoardEditor({
   const authoring = useMemo<AlertAuthoring>(
     () => ({
       request: authorRequest,
-      open: setAuthorRequest,
+      open: openAuthoring,
       close: closeAuthoring,
       board: { uid, title: headTitle, version: headVersion },
       savedPanel: (id) => savedPanel(stateRef.current, id),
     }),
-    [authorRequest, closeAuthoring, uid, headTitle, headVersion],
+    [authorRequest, openAuthoring, closeAuthoring, uid, headTitle, headVersion],
   );
   // The Inspector's Create alert on a board panel (#527 §4.1): refused with its reason, or the
   // panel's alert window seeded from the inspect. Stable: it reads the board as it is when pressed.
@@ -966,7 +989,7 @@ function BoardEditor({
           </Suspense>
         </div>
         {dialogPanel !== null && selected !== undefined && (
-          <PanelEditor
+          <PanelEditorSlot
             key={dialogPanel.id}
             panel={dialogPanel}
             tenant={tenant}
@@ -991,7 +1014,7 @@ function BoardEditor({
           />
         )}
         {dialogWidget !== null && widgetDef !== undefined && selected !== undefined && (
-          <WidgetEditor
+          <WidgetEditorSlot
             key={dialogWidget.id}
             panel={dialogWidget}
             def={widgetDef}

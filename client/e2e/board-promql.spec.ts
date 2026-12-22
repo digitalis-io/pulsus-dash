@@ -385,3 +385,243 @@ test.describe('e2e:board-promql (fake)', () => {
     }
   });
 });
+
+test.describe('e2e:lazy-load promql board', () => {
+  test.skip(PREVIEW, NEEDS_BFF);
+  test.use({ baseURL: HTTP_BFF });
+
+  // #752 review r1: a board never seen starts the PromQL language at route start (#649), so its
+  // chunk is requested before the board's own read, not after the board answers.
+  test('a cold PromQL board requests its language before the board', async ({
+    page,
+    request,
+  }, info) => {
+    const events: string[] = [];
+    page.on('request', (r) => {
+      const path = new URL(r.url()).pathname;
+      if (/^\/assets\/editor-(?!ui-)[^/]+\.js$/.test(path)) events.push('language');
+      if (r.method() === 'GET' && /^\/api\/dash\/v1\/boards\/[^/]+$/.test(path))
+        events.push('board');
+    });
+    let uid: string | null = null;
+    try {
+      uid = await createBoard(request, `LL ${info.project.name} ${crypto.randomUUID()}`, [
+        { id: 'p-1', title: 'Rate', text: 'up', grid: [0, 0, 6, 8], vis: { kind: 'line' } },
+      ]);
+      await page.goto(`/t/demo/board/${uid}`);
+      await expect(page.getByRole('heading', { level: 3, name: 'Rate' })).toBeVisible();
+      const firstLanguage = events.indexOf('language');
+      const firstBoard = events.indexOf('board');
+      expect(firstLanguage, events.join(' ')).toBeGreaterThanOrEqual(0);
+      expect(firstBoard, events.join(' ')).toBeGreaterThanOrEqual(0);
+      expect(firstLanguage, events.join(' ')).toBeLessThan(firstBoard);
+    } finally {
+      await deleteBoard(request, uid);
+    }
+  });
+});
+
+test.describe('e2e:lazy-load retry', () => {
+  test.skip(PREVIEW, NEEDS_BFF);
+  test.use({ baseURL: HTTP_BFF });
+
+  // #752 review r2: a chunk import that failed (the editor's chunk itself, or a chunk it imports
+  // statically) recovers with Retry once the network is back, on the production build. The HTML
+  // spec lets an engine keep a failed module for its URL: this is the proof for Chromium; Firefox
+  // and WebKit follow in #462.
+  const CASES = [
+    ['the editor chunk', /\/assets\/PanelEditor-[^/]+\.js$/],
+    ['a static dependency of it', /\/assets\/PanelQueryField-[^/]+\.js$/],
+  ] as const;
+  for (const [what, chunk] of CASES) {
+    test(`Retry recovers a failed import of ${what}`, async ({ page, request }, info) => {
+      let aborted = 0;
+      await page.route(chunk, async (r) => {
+        aborted += 1;
+        await r.abort('failed');
+      });
+      let uid: string | null = null;
+      try {
+        uid = await createBoard(request, `LR ${info.project.name} ${crypto.randomUUID()}`, [
+          { id: 'p-1', title: 'Rate', text: 'up', grid: [0, 0, 6, 8], vis: { kind: 'line' } },
+        ]);
+        await page.goto(`/t/demo/board/${uid}`);
+        await expect(page.getByRole('heading', { level: 3, name: 'Rate' })).toBeVisible();
+        expect(aborted, 'the board loads neither chunk').toBe(0);
+        await page.getByRole('button', { name: 'Panel menu: Rate' }).click();
+        await page.getByRole('menuitem', { name: 'Edit panel' }).click();
+        const dialog = page.getByRole('dialog', { name: 'Edit panel' });
+        await expect(dialog.getByRole('alert')).toContainText("The editor couldn't be loaded");
+        expect(aborted).toBeGreaterThan(0);
+        await page.unroute(chunk);
+        await dialog.getByRole('button', { name: 'Retry' }).click();
+        await expect(
+          page.getByRole('dialog', { name: 'Edit panel' }).getByRole('textbox', { name: 'Title' }),
+        ).toBeVisible();
+      } finally {
+        await deleteBoard(request, uid);
+      }
+    });
+  }
+
+  // #752 review r4: opening an editor loads both editors' chunks, so the second try after a failure is
+  // two retries at once. Each must settle: the panel editor opens, whoever asked for its stylesheet.
+  test('after a failure and Close, opening the editor again loads it', async ({
+    page,
+    request,
+  }, info) => {
+    const chunks = /\/assets\/(?:PanelEditor|WidgetEditor)-[^/]+\.(?:js|css)$/;
+    await page.route(chunks, (r) => r.abort('failed'));
+    let uid: string | null = null;
+    try {
+      uid = await createBoard(request, `LO ${info.project.name} ${crypto.randomUUID()}`, [
+        { id: 'p-1', title: 'Rate', text: 'up', grid: [0, 0, 6, 8], vis: { kind: 'line' } },
+      ]);
+      await page.goto(`/t/demo/board/${uid}`);
+      await expect(page.getByRole('heading', { level: 3, name: 'Rate' })).toBeVisible();
+      const open = async (): Promise<void> => {
+        await page.getByRole('button', { name: 'Panel menu: Rate' }).click();
+        await page.getByRole('menuitem', { name: 'Edit panel' }).click();
+      };
+      await open();
+      const dialog = page.getByRole('dialog', { name: 'Edit panel' });
+      await expect(dialog.getByRole('alert')).toContainText("The editor couldn't be loaded");
+      await dialog.getByRole('button', { name: 'Close', exact: true }).last().click();
+      await expect(dialog).toBeHidden();
+      await page.unroute(chunks);
+      await open();
+      await expect(dialog.getByRole('textbox', { name: 'Title' })).toBeVisible();
+    } finally {
+      await deleteBoard(request, uid);
+    }
+  });
+
+  // #752 review r3: the chunk's stylesheets failed too. Vite's preload helper never requests a failed
+  // stylesheet twice, so Retry must request them again: the dialog opens styled, with one link per
+  // stylesheet.
+  const STYLED = [
+    {
+      what: 'the panel editor',
+      abort: /\/assets\/PanelEditor-[^/]+\.(?:js|css)$/,
+      sheets: ['PanelEditor'],
+      open: 'Edit panel',
+      dialog: 'Edit panel',
+      failed: "The editor couldn't be loaded",
+    },
+    {
+      what: 'the alert window',
+      abort: /\/assets\/(?:PanelAlertDialogs|SeriesMatcher|condition)-[^/]+\.(?:js|css)$/,
+      sheets: ['PanelAlertDialogs', 'SeriesMatcher', 'condition'],
+      open: /^Add alert…/,
+      dialog: 'New alert · Rate',
+      failed: "Alert editing couldn't be loaded",
+    },
+  ] as const;
+  for (const c of STYLED) {
+    test(`Retry after the script and stylesheets of ${c.what} failed opens it styled`, async ({
+      page,
+      request,
+    }, info) => {
+      const aborted: string[] = [];
+      await page.route(c.abort, async (r) => {
+        aborted.push(new URL(r.request().url()).pathname);
+        await r.abort('failed');
+      });
+      let uid: string | null = null;
+      try {
+        uid = await createBoard(request, `LS ${info.project.name} ${crypto.randomUUID()}`, [
+          { id: 'p-1', title: 'Rate', text: 'up', grid: [0, 0, 6, 8], vis: { kind: 'line' } },
+        ]);
+        await page.goto(`/t/demo/board/${uid}`);
+        await expect(page.getByRole('heading', { level: 3, name: 'Rate' })).toBeVisible();
+        expect(aborted, 'the board loads none of them').toEqual([]);
+        await page.getByRole('button', { name: 'Panel menu: Rate' }).click();
+        await page.getByRole('menuitem', { name: c.open }).click();
+        const shell = page.getByRole('dialog', {
+          name: c.what === 'the panel editor' ? 'Edit panel' : 'Alert editing',
+        });
+        await expect(shell.getByRole('alert')).toContainText(c.failed);
+        expect(
+          aborted.some((a) => a.endsWith('.css')),
+          aborted.join(' '),
+        ).toBe(true);
+        await page.unroute(c.abort);
+        await shell.getByRole('button', { name: 'Retry' }).click();
+        const dialog = page.getByRole('dialog', { name: c.dialog });
+        await expect(dialog).toBeVisible();
+        await expect(dialog).not.toHaveAttribute('aria-busy', 'true');
+        for (const sheet of c.sheets) {
+          const r = await page.evaluate(
+            ({ sheet, name }) => {
+              const links = [
+                ...document.head.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'),
+              ].filter((l) => new URL(l.href).pathname.startsWith(`/assets/${sheet}-`));
+              // A failed request leaves a sheet whose rules cannot be read: not loaded.
+              const rulesOf = (l: HTMLLinkElement): CSSRule[] => {
+                try {
+                  return l.sheet === null ? [] : [...l.sheet.cssRules];
+                } catch {
+                  return [];
+                }
+              };
+              const loaded = links.filter((l) => rulesOf(l).length > 0);
+              const root = [...document.querySelectorAll('[role="dialog"]')].find(
+                (d) =>
+                  d.getAttribute('aria-labelledby') !== null &&
+                  document
+                    .getElementById(d.getAttribute('aria-labelledby') ?? '')
+                    ?.textContent.includes(name),
+              );
+              // A rule of the stylesheet that matches an element of the dialog, applied: the
+              // element's computed value is the rule's.
+              const PROPS = [
+                'display',
+                'position',
+                'flex-direction',
+                'align-items',
+                'justify-content',
+                'overflow',
+                'gap',
+                'grid-template-columns',
+              ];
+              let applied = false;
+              for (const l of loaded) {
+                for (const rule of rulesOf(l)) {
+                  if (!(rule instanceof CSSStyleRule) || root === undefined) continue;
+                  for (const el of [root, ...root.querySelectorAll('*')]) {
+                    if (!el.matches(rule.selectorText)) continue;
+                    const cs = getComputedStyle(el);
+                    if (
+                      PROPS.some(
+                        (p) =>
+                          rule.style.getPropertyValue(p) !== '' &&
+                          cs.getPropertyValue(p) === rule.style.getPropertyValue(p),
+                      )
+                    )
+                      applied = true;
+                  }
+                }
+              }
+              return {
+                links: links.length,
+                loaded: loaded.length,
+                applied,
+                hasRoot: root !== undefined,
+              };
+            },
+            { sheet, name: c.dialog },
+          );
+          expect(r, `${sheet}: one link, loaded`).toMatchObject({
+            links: 1,
+            loaded: 1,
+            hasRoot: true,
+          });
+          if (sheet === c.sheets[0])
+            expect(r.applied, `${sheet}: applied to the dialog`).toBe(true);
+        }
+      } finally {
+        await deleteBoard(request, uid);
+      }
+    });
+  }
+});
