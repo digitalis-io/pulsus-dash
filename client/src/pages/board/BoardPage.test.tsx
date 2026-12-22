@@ -44,6 +44,7 @@ import { framePlan } from '../../vis/framePlan';
 import { statPlan } from '../../vis/stat';
 import { GAP } from '../../boards/layout';
 import { panelUnits } from '../../vis/units';
+import { focusIn } from '../../test/focusIn';
 
 // The panel editor's Query field loads the editor chunk: a textarea stands in (plan #64 A.5).
 vi.mock('../../editor/editor', () => import('../../test/fakeEditor'));
@@ -963,6 +964,7 @@ describe('panel tools', () => {
     await waitFor(() => {
       expect(d.querySelector('canvas')).not.toBeNull();
     });
+    await focusIn(() => d);
     await user.keyboard('{Escape}');
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Request rate' })).toBeNull();
@@ -1307,7 +1309,8 @@ describe('panel editor dialog', () => {
   it('added panel: focus returns to its menu', async () => {
     const t = await setup();
     await t.user.click(screen.getByRole('button', { name: 'Add panel' }));
-    await screen.findByRole('dialog', { name: 'Edit panel' });
+    const added = await screen.findByRole('dialog', { name: 'Edit panel' });
+    await focusIn(() => added);
     await t.user.keyboard('{Escape}');
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Panel menu: Untitled panel' })).toHaveFocus();

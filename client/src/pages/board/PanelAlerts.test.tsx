@@ -22,6 +22,7 @@ import {
   uninstallIntersectionObserver,
 } from '../../test/fakeIntersectionObserver';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
+import { focusIn } from '../../test/focusIn';
 import { boardOverlays, overlayRule } from '../../test/overlayFixtures';
 import { BoardAlertsContext, NO_BOARD_ALERTS, type PanelRule } from '../../alerts/boardAlerts';
 import { AlertRuleRows, PanelAlertsTool } from './PanelAlerts';
@@ -85,11 +86,7 @@ const badgeOf = (title: string) =>
  * where Escape closes nothing (#774). So wait for the focus first.
  */
 async function escapeList(t: Board): Promise<void> {
-  await waitFor(() => {
-    expect(screen.getByRole('dialog', { name: 'Alerts: Latency' })).toContainElement(
-      document.activeElement as HTMLElement,
-    );
-  });
+  await focusIn(() => screen.getByRole('dialog', { name: 'Alerts: Latency' }));
   await t.user.keyboard('{Escape}');
   await waitFor(() => {
     expect(screen.queryByRole('dialog', { name: 'Alerts: Latency' })).toBeNull();
