@@ -145,6 +145,35 @@ describe('delete (#763 §4.7)', () => {
       expect(within(d).queryByRole('button', { name: 'Delete contact point' })).toBeNull();
     });
 
+    it('open notifications, for the default that no route names (review r1 #3)', async () => {
+      const via = { ...route('pay', true), versions: ['8'] };
+      const s = await behind({ routes: [via], deletable: false, groups: 1 });
+      const d = await s.press();
+      expect(await within(d).findByText(/1 open notification uses it/)).toBeTruthy();
+      expect(within(d).queryByText(/Point these routes elsewhere/)).toBeNull();
+    });
+
+    it('a current route and open notifications: both (review r1 #3)', async () => {
+      const s = await behind({
+        routes: [{ ...route('pay'), versions: ['7', '8'] }],
+        deletable: false,
+        groups: 2,
+      });
+      const d = await s.press();
+      expect(await within(d).findByText(/2 open notifications use it/)).toBeTruthy();
+      expect(within(d).getByText(/Point these routes elsewhere/)).toBeTruthy();
+    });
+
+    it('a policy that cannot be read is no current route (review r1 #3)', async () => {
+      const s = await behind({ routes: [old], deletable: false });
+      vi.spyOn(s.api, 'getPolicy').mockRejectedValue(new ApiError('unavailable', 'm'));
+      const d = await s.press();
+      expect(
+        await within(d).findByText(/A notification policy or an open notification still uses it/),
+      ).toBeTruthy();
+      expect(within(d).queryByText(/Point these routes elsewhere|earlier version/)).toBeNull();
+    });
+
     it('the current one, too', async () => {
       const s = await behind({});
       s.del.mockRejectedValueOnce(refused([7, 8], 0));

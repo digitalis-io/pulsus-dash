@@ -158,7 +158,7 @@ export class StubRouting {
     const { global, templates, ...tree } = doc;
     const ignored = Object.entries({ global, templates }).flatMap(([k, v]) => (v ? [k] : []));
     const ids = (t: PolicyTree): Map<string, string> => {
-      const out = new Map([['root', JSON.stringify({ ...t, routes: [], inhibitRules: [] })]]);
+      const out = new Map([['root', JSON.stringify({ ...t, routes: [] })]]);
       const walk = ({ id = '', routes = [], ...own }: PolicyRoute): void => {
         out.set(id, JSON.stringify(own));
         routes.forEach(walk);

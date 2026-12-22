@@ -211,6 +211,115 @@ describe('move role (#764 §4.8)', () => {
   });
 });
 
+describe('someone else’s save is never taken for the move (review r1 #1)', () => {
+  /** A colleague frees the role, then gives it to payments in one save with other changes: v8. */
+  const theirs = {
+    ...point({
+      name: 'Theirs',
+      isDefault: true,
+      version: 8,
+      etag: '8',
+      integrations: [integration('s1', 'slack'), integration('e2', 'email')],
+    }),
+  };
+  const others = [{ ...OPS, isDefault: false }, HB];
+
+  it.each(['answered as held already', 'found after a lost answer'])(
+    '%s: the next save is a conflict',
+    async (how) => {
+      const s = await open();
+      const d = await ask(s);
+      s.contacts.reset([theirs, ...others]);
+      if (how !== 'answered as held already') {
+        s.move.mockRejectedValueOnce(new ApiError('network', 'm'));
+      }
+      await press(s, d);
+      await gone();
+      expect(has(/^Default/)).toBe(true);
+      // Shown as it was read: not as their version with this page's fields.
+      expect(screen.getByText('v7')).toBeTruthy();
+      await rename(s);
+      await press_save(s);
+      const c = await screen.findByRole('dialog', { name: /Someone else saved/ });
+      expect(within(c).getByText(/Theirs/)).toBeTruthy();
+      expect(within(c).getByText(/Added: Email/)).toBeTruthy();
+      expect(s.contacts.get('payments')).toMatchObject({ name: 'Theirs', version: 8 });
+    },
+  );
+
+  it('a repeat of one’s own move goes on without one', async () => {
+    const s = await open();
+    await rename(s);
+    const d = await ask(s);
+    s.contacts.moveRole('payments', 'default', 'ops');
+    await press(s, d);
+    await gone();
+    expect(await screen.findByText('v8')).toBeTruthy();
+    await press_save(s);
+    expect(await screen.findByText('v9')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('move, for the user (review r1 #4, #5, #6)', () => {
+  it('leaves the focus on the role', async () => {
+    const s = await open();
+    await press(s, await ask(s));
+    await gone();
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: /^Default/ }));
+    });
+  });
+
+  it.each([
+    ['contact_point_managed', 'conflict', /^The deployment manages it/],
+    ['', 'forbidden', /You may not change contact points/],
+    ['', 'notFound', /This contact point does not exist/],
+  ] as const)('says why not: %s %s', async (reason, kind, text) => {
+    const s = await open();
+    const d = await ask(s);
+    s.move.mockRejectedValueOnce(
+      new ApiError(kind, 'contact point conflict', { detail: { hint: { reason } } }),
+    );
+    await press(s, d);
+    expect(await within(d).findByText(text)).toBeTruthy();
+    expect(within(d).queryByText(/contact point conflict/)).toBeNull();
+  });
+
+  it('offers nothing when the deployment’s own has it now', async () => {
+    const s = await open({}, TREE, [OPS, HB, { ...THIRD, managedBy: 'provisioning:heartbeat' }]);
+    const d = await ask(s);
+    s.contacts.reset([
+      point(),
+      { ...OPS, isDefault: false },
+      { ...THIRD, isDefault: true, managedBy: 'provisioning:heartbeat' },
+    ]);
+    s.move.mockRejectedValueOnce(
+      new ApiError('conflict', 'm', {
+        detail: { hint: { reason: 'holder_changed', holder: { uid: 'third', name: 'Third' } } },
+      }),
+    );
+    await press(s, d);
+    expect(
+      await within(d).findByText(/Third has this role now.*The deployment manages/),
+    ).toBeTruthy();
+    expect(within(d).queryByText(/Move it from there/)).toBeNull();
+    expect(within(d).queryByRole('button', { name: 'Move here' })).toBeNull();
+  });
+
+  it('does not say that no alert moves while an older policy still uses the default', async () => {
+    const s = await open({}, { ...TREE, receiver: 'third' });
+    s.routing.reset({ ...TREE, receiver: 'third' }, 9);
+    s.routing.lag = 8;
+    const d = await ask(s);
+    expect(await within(d).findByText(/go to Third, chosen there/)).toBeTruthy();
+    expect(
+      within(d).getByText(/Alerts still follow v8, which does.*until v9 is in use/),
+    ).toBeTruthy();
+    expect(within(d).queryByText(/changes no alerts/)).toBeNull();
+  });
+});
+
 describe('move dialog (#764 §4.8)', () => {
   it('default, where routing uses it: what goes here from now on', async () => {
     const s = await open();

@@ -2,6 +2,7 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, type PolicyTree } from '../../../api/types';
+import { point } from '../../../test/contactsKit';
 import { installResizeObserver } from '../../../test/fakeResizeObserver';
 import {
   answerOf,
@@ -9,6 +10,7 @@ import {
   matcher,
   moved,
   openRouting,
+  POINTS,
   route,
   to,
   TREE,
@@ -86,6 +88,75 @@ describe('import (#764 §4.7)', () => {
     expect(put.mock.calls[0]?.[1]).toMatchObject({ receiver: 'payments', routes: [{}, {}, {}] });
     expect(file).not.toHaveBeenCalled();
     expect(s.routing.get().policy.routes).toHaveLength(3);
+    expect(panel()).toBeNull();
+  });
+
+  describe('where alerts that match no route go (review r1 #2)', () => {
+    const OTHER = /are grouped or timed changes/;
+    it('says nothing more of it when only the mutes change', async () => {
+      const s = await openRouting();
+      await choose(s, { ...TREE, inhibitRules: NEXT.inhibitRules });
+      await settled();
+      expect(text()).toContain('Muting between alerts: 1 added');
+      expect(text()).toContain('still go to Ops webhook, the default contact point.');
+      expect(text()).not.toMatch(OTHER);
+      expect(text()).toContain('Routes: 0 added, 0 removed, 0 changed');
+    });
+
+    it('tells two contact points of one name apart', async () => {
+      const twins = [...POINTS, point({ uid: 'ops-2', name: 'payments-oncall' })];
+      const s = await openRouting({ ...TREE, receiver: 'payments' }, undefined, undefined, twins);
+      await choose(s, { ...TREE, receiver: 'ops-2' });
+      await settled();
+      expect(text()).toContain(
+        'will go to payments-oncall (ops-2), chosen here. Now: payments-oncall (payments), chosen here.',
+      );
+    });
+
+    it('says both when both change', async () => {
+      const s = await openRouting();
+      await choose(s, { ...TREE, receiver: 'payments', groupBy: [] });
+      await settled();
+      expect(text()).toContain('will go to payments-oncall, chosen here');
+      expect(text()).toMatch(OTHER);
+      await s.user.click(within(panel()).getByRole('button', { name: 'Cancel' }));
+      await choose(s, { ...TREE, groupWait: '1m' });
+      await settled();
+      expect(text()).toContain('still go to Ops webhook');
+      expect(text()).toMatch(OTHER);
+    });
+  });
+
+  it('refused after it was read: says so at once, where, and what to do (review r1 #7)', async () => {
+    const s = await openRouting();
+    await choose(s);
+    await settled();
+    vi.spyOn(s.api, 'routingDestinations').mockRejectedValue(
+      new ApiError('invalid', 'm', {
+        fields: [
+          { pointer: '/policy/routes/2/receiver', messageKey: 'policy.receiver.unknown' },
+          { pointer: '/policy/receiver', messageKey: 'policy.receiver.unknown' },
+        ],
+      }),
+    );
+    comeBack();
+    expect(await screen.findByText(/Correct routing\.yaml and import it again/)).toBeTruthy();
+    expect(text()).toContain('Route 3: This contact point was deleted');
+    expect(text()).toContain(
+      'Alerts that match no route below go to: This contact point was deleted',
+    );
+    expect(text()).not.toContain('Complete the fields');
+    expect(button('Replace routing').disabled).toBe(true);
+    expect(within(panel()).queryByRole('button', { name: /was deleted/ })).toBeNull();
+  });
+
+  it('a file that cannot be read says so (review r1 #8)', async () => {
+    const s = await openRouting();
+    vi.spyOn(FileReader.prototype, 'readAsText').mockImplementation(function (this: FileReader) {
+      this.onerror?.(new ProgressEvent('error') as ProgressEvent<FileReader>);
+    });
+    await choose(s, NEXT, 'gone.yaml');
+    expect(await screen.findByText('gone.yaml could not be read.')).toBeTruthy();
     expect(panel()).toBeNull();
   });
 
