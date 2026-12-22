@@ -14,10 +14,10 @@ import {
 } from '../../../alerts/routing/text';
 import { tr } from '../../../alerts/routing/t';
 import { cx } from '../../../kit/cx';
-import { Icon } from '../../../kit/Icon';
 import { IconButton } from '../../../kit/IconButton';
 import { Menu, MenuItem } from '../../../kit/Menu';
 import { Popover } from '../../../kit/Popover';
+import { StateEncoding } from '../../../theme/stateEncoding';
 import base from '../contacts/Contacts.module.css';
 import { HUE_CLASS, hueOf, KindIcon } from '../shared/KindIcon';
 import { rulesText } from '../shared/UsedByList';
@@ -57,9 +57,10 @@ export function Nobody(p: {
   readonly owner?: boolean;
 }): JSX.Element | null {
   if (p.why === undefined) return null;
+  const { className, glyph } = StateEncoding.degraded;
   return (
-    <span className={cx(styles['nobody'])} data-nobody={p.why}>
-      <Icon name="info" />
+    <span className={cx(styles['nobody'], className)} data-nobody={p.why}>
+      <span aria-hidden="true">{glyph}</span>
       {tr(p.owner === true ? 'nobody.owner' : 'nobody', {
         why: whyText(p.why, p.name),
       })}

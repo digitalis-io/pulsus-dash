@@ -7,6 +7,7 @@ import { tr } from '../../../alerts/routing/t';
 import type { Answer } from '../../../alerts/routing/useAnswer';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
+import { StateEncoding } from '../../../theme/stateEncoding';
 import base from '../contacts/Contacts.module.css';
 import { rulesText } from '../shared/UsedByList';
 import styles from './Routing.module.css';
@@ -35,7 +36,13 @@ export function Impact(p: Answer<RoutingDestinations>): JSX.Element {
   ): JSX.Element | false =>
     n > 0 && (
       <section className={cx(base['field'])} data-moves={title}>
-        <h4 className={cx(base['sideTitle'])}>
+        <h4
+          className={cx(
+            base['sideTitle'],
+            title.endsWith('obody') && StateEncoding.degraded.className,
+            title.endsWith('obody') && styles['nobody'],
+          )}
+        >
           {tr(`impact.${title}`, {
             rules: rulesText(n),
             labels: [...new Set(rules.flatMap((r) => r.depends))].join(', '),

@@ -1,8 +1,8 @@
 /**
  * A text field with suggestions (#764): what is typed is the value, whether or not it is in the
- * list. The rest of the page is inert while the list is open (axe `aria-hidden-focus`).
+ * list.
  */
-import { useId, useLayoutEffect, useState, type JSX } from 'react';
+import { useLayoutEffect, useRef, useState, type JSX } from 'react';
 import {
   ComboBox,
   FieldError,
@@ -13,7 +13,6 @@ import {
   type Key,
 } from 'react-aria-components';
 import { cx } from './cx';
-import { inertOutside } from './inertOutside';
 import { Popover } from './Popover';
 import select from './Select.module.css';
 import styles from './TextField.module.css';
@@ -34,9 +33,19 @@ export function SuggestField(p: {
   readonly error?: string | null;
   readonly mono?: boolean;
 }): JSX.Element {
-  const id = useId();
   const [open, setOpen] = useState(false);
-  useLayoutEffect(() => (open ? inertOutside(`[data-suggest="${id}"]`) : undefined), [open, id]);
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+    // React Aria hides the page behind an open list with `aria-hidden`, focusable fields and all,
+    // except what is in its top layer. These fields stand side by side: the page stays live, so one
+    // click or Tab goes on to the next.
+    const app = box.current?.closest('body > *');
+    app?.setAttribute('data-react-aria-top-layer', 'true');
+    return () => {
+      app?.removeAttribute('data-react-aria-top-layer');
+    };
+  }, [open]);
   // A value from the list is one of several: all are shown to change it.
   const needle = p.items.some((i) => i.text === p.value) ? '' : p.value.toLowerCase();
   const items = p.items.filter((i) => i.text.toLowerCase().includes(needle)).slice(0, 50);
@@ -61,7 +70,7 @@ export function SuggestField(p: {
       isInvalid={invalid}
       validationBehavior="aria"
       className={cx(styles['field'])}
-      data-suggest={id}
+      ref={box}
     >
       <Label className={cx(styles['label'])}>{p.label}</Label>
       <Input
@@ -69,7 +78,7 @@ export function SuggestField(p: {
         placeholder={p.placeholder ?? ''}
       />
       <FieldError className={cx(styles['error'])}>{p.error}</FieldError>
-      <Popover placement="bottom start" className={cx(select['popover'])} data-suggest={id}>
+      <Popover placement="bottom start" className={cx(select['popover'])}>
         <ListBox<Suggestion> className={cx(select['list'])}>
           {(i: Suggestion) => (
             <ListBoxItem id={i.id} textValue={i.text} className={cx(select['option'])}>

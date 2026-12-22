@@ -92,6 +92,8 @@ export async function openRouting(
   before: (r: StubRouting, api: StubApi) => void = () => undefined,
   points = POINTS,
 ): Promise<RoutingKit> {
+  // jsdom has no layout to scroll.
+  Element.prototype.scrollIntoView = () => undefined;
   const api = new StubApi();
   (await api.contacts()).reset(points);
   const routing = await api.routing();

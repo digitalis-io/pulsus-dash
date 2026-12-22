@@ -13,9 +13,12 @@ import { cx } from '../../kit/cx';
 import { useShellRoute } from '../../shell/useShellRoute';
 import { contextSearchString } from '../../state/contextSearch';
 import { useTimeContext } from '../../state/useTimeContext';
+import { StateEncoding } from '../../theme/stateEncoding';
 import styles from './Alerts.module.css';
 
 export type DestinationRule = NonNullable<RoutingDestinationsRequest['rule']>;
+
+const warn = StateEncoding.degraded;
 
 /** The contact points shown; a rule whose labels the query sets may go to many. */
 const SHOWN = 6;
@@ -44,6 +47,11 @@ export function RuleDestination({ rule }: { readonly rule: DestinationRule }): J
   });
   const line = (tone: 'muted' | 'ok' | 'warn', key: string, children: JSX.Element | string) => (
     <p key={key} className={cx(styles['notifyLine'])} data-tone={tone}>
+      {tone === 'warn' && (
+        <span className={cx(styles['sevGlyph'], warn.className)} aria-hidden="true">
+          {`${warn.glyph} `}
+        </span>
+      )}
       {children}
     </p>
   );

@@ -145,12 +145,12 @@ describe('Notifications card: where a rule goes (#764 §4.6, ALR-071, acceptance
   it('warns when nobody is reached, or may not be', async () => {
     show(goes([to(null, { nobody: 'no_default' })]));
     expect(await lines()).toEqual([
-      'warn: These alerts reach nobody: there is no default contact point as everything else',
+      'warn: ◉ These alerts reach nobody: there is no default contact point as everything else',
     ]);
     cleanup();
     show(goes([to('pager', { at: [0], nobody: 'no_integration', certain: false })], ['team']));
     expect((await lines())[1]).toBe(
-      'warn: These alerts may reach nobody: Pager has no enabled integration Open Pager',
+      'warn: ◉ These alerts may reach nobody: Pager has no enabled integration Open Pager',
     );
     expect(screen.getByRole('link').getAttribute('href')).toContain('/alerts/contact-points/pager');
     cleanup();

@@ -155,6 +155,8 @@ export function RoutingPage(): JSX.Element {
         ? (find('[data-panel="add"] input') ?? find('[data-panel]'))
         : find(`[data-route=${JSON.stringify(focus.route)}] button`);
     (el ?? find('[data-add]'))?.focus();
+    // A form that opens at the end of the list comes into view whole.
+    if (focus.route === null) find('[data-panel]')?.scrollIntoView({ block: 'nearest' });
   }, [focus]);
 
   // A link's route is focused, once.

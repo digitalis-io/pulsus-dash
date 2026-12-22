@@ -17,6 +17,10 @@
   min-width: 0;
 }
 
+.row {
+  padding-block: var(--space-2);
+}
+
 .target {
   flex-basis: 100%;
 }
@@ -24,11 +28,13 @@
 .nobody {
   display: inline-flex;
   gap: var(--space-1);
+  color: var(--state-text);
+  font-size: var(--font-size-sm);
   font-weight: var(--font-weight-semibold);
 }
 
 .routes,
-.routes li,
+.routes > li,
 .pending {
   display: flex;
   flex-direction: column;
@@ -70,7 +76,9 @@
 }
 
 .row[data-lit='false'] {
-  opacity: 0.6;
+  background: var(--surface-2);
+  box-shadow: none;
+  color: var(--text-muted);
 }
 
 .pending {
@@ -115,6 +123,15 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0 var(--space-3);
+}
+
+/* Try it's steps: the ones that did not take the alert stand back. */
+.list > [data-on='false'] {
+  color: var(--text-muted);
+}
+
+.list > [data-on='true'] {
+  font-weight: var(--font-weight-semibold);
 }
 
 .try {
