@@ -13,7 +13,9 @@ import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
 import { binLabels, binRangeText, cdf, ecdfAt } from '../vis/transforms/histogram';
 import styles from './ChartFrame.module.css';
+import { CopyHint } from './CopyHint';
 import { useReadout } from './readout';
+import { useValueGrab } from './valueGrab';
 
 const NONE: Unit = { kind: 'none' };
 const PERCENT: Unit = { kind: 'percentunit' };
@@ -85,6 +87,9 @@ export const BinTooltip = forwardRef<
 >(function BinTooltip({ host, hover, plot, lines }, ref) {
   const tip = ref as RefObject<HTMLDivElement | null>;
   useReadout(tip, host, hover, plot, [hover, plot, lines]);
+  useValueGrab(
+    hover === null ? null : () => ({ title: '', tMs: null, timeZone: '', rows: [], lines }),
+  );
   const [head, ...rest] = lines;
   return (
     <div
@@ -105,6 +110,7 @@ export const BinTooltip = forwardRef<
               {l}
             </div>
           ))}
+          <CopyHint />
         </>
       )}
     </div>

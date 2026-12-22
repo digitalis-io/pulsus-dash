@@ -308,7 +308,8 @@ describe('unit:workspace-3d', () => {
     const ws = engine.frames[1];
     if (ws === undefined) throw new Error('no workspace frame');
     ready(ws);
-    const canvas = (): string => dialog.querySelector('canvas')?.getAttribute('aria-label') ?? '';
+    const canvas = (): string =>
+      dialog.querySelector('canvas:not([aria-hidden])')?.getAttribute('aria-label') ?? '';
     expect(canvas()).not.toContain('Lanes:');
     act(() => {
       ws.emit('view3d', { available: true, view: '3d', p: 1, style: 'waterfall' });
@@ -347,9 +348,9 @@ describe('unit:workspace-3d', () => {
     });
     // The summary reads the same names.
     await waitFor(() => {
-      expect(dialog.querySelector('canvas')?.getAttribute('aria-label')).toContain(
-        'Lanes: select, insert.',
-      );
+      expect(
+        dialog.querySelector('canvas:not([aria-hidden])')?.getAttribute('aria-label'),
+      ).toContain('Lanes: select, insert.');
     });
   });
 
