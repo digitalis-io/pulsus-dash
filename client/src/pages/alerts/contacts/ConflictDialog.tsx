@@ -19,7 +19,8 @@ export function ConflictDialog(p: {
   readonly onSaveMine: () => void;
   readonly onClose: () => void;
 }): JSX.Element {
-  const changes = p.draft.base === null ? [] : changesOf(p.draft.base, p.current);
+  const { base } = p.draft;
+  const changes = base === null ? [] : changesOf(base, p.current);
   const removes = removedBy(p.draft, p.current);
   return (
     <ModalDialog
@@ -31,13 +32,17 @@ export function ConflictDialog(p: {
       }}
     >
       <p className={cx(styles['dialogText'])}>
-        {tc('contacts.conflict.body', { n: p.current.version })}
+        {tc(base === null ? 'contacts.conflict.landed' : 'contacts.conflict.body', {
+          n: p.current.version,
+        })}
       </p>
-      <ul className={cx(styles['changes'])}>
-        {(changes.length === 0 ? [tc('contacts.conflict.nothing')] : changes).map((c) => (
-          <li key={c}>{c}</li>
-        ))}
-      </ul>
+      {base !== null && (
+        <ul className={cx(styles['changes'])}>
+          {(changes.length === 0 ? [tc('contacts.conflict.nothing')] : changes).map((c) => (
+            <li key={c}>{c}</li>
+          ))}
+        </ul>
+      )}
       {removes.length > 0 && (
         <p className={cx(styles['dialogText'], styles['strong'])}>
           {tc('contacts.conflict.removes', { names: removes.join(', ') })}

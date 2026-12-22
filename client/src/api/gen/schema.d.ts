@@ -647,6 +647,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/alerting/contact-points/{uid}/roles/{role}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Moves a role (#764) from the contact point that holds it to this one, in one transaction, so that no read sees none or two. from is the holder the caller was shown: when another one holds the role now nothing is written. Repeating a move that succeeded answers changed false. Both contact points go up one version, each audited as contact_point.update. Neither a provisioned contact point's role nor one for it is moved. Hand-written handler; excluded from server generation. */
+        post: operations["moveContactPointRole"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/alerting/contact-points/{uid}/integrations/{integration}/test": {
         parameters: {
             query?: never;
@@ -994,7 +1011,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description A push notification's compact Alert Lens link (#630, T16-027): the rule, the alert's fingerprint and the window the push fixed when it was rendered (from.to, whole minutes since the epoch in base 36). Reads only the rule, in the caller's organisation and through the rule read filter (T16-036): a rule that is unknown, in another organisation or not readable is the same 404. Answers a relative 302 to the rule's Alert Lens (../../../alerting/rules/{uid}?fp&from&to, ms), with Cache-Control no-store and Referrer-Policy no-referrer; only the 302 has a Location, and no answer is the client document. Hand-written handler; excluded from server generation. */
+        /** @description A push notification's compact Alert Lens link (#630, T16-027): the rule, the alert's fingerprint and the window the push fixed when it was rendered (from.to, whole minutes since the epoch in base 36). Reads only the rule, in the caller's organisation and through the rule read filter (T16-036): a rule that is unknown, in another organisation or not readable is the same 404. Answers a relative 302 to the rule's Alert Lens (../../../alerting/rules/{uid}?fp&from&to, ms), with Cache-Control no-store and Referrer-Policy no-referrer; only the 302 has a Location. A refused HTML navigation (Accept text/html) gets the client document with the refusal's status, no-store and the same whatever was refused, so that the app explains it (#795); any other client gets the envelope. Hand-written handler; excluded from server generation. */
         get: operations["openAlertLink"];
         put?: never;
         post?: never;
@@ -4848,6 +4865,12 @@ export interface components {
             items: components["schemas"]["ContactPointSummary"][];
             truncated: boolean;
         };
+        /** @enum {string} */
+        ContactPointRole: "default" | "fallback" | "heartbeat";
+        ContactPointRoleMove: {
+            /** @description The uid of the contact point shown as the role's holder */
+            from: string;
+        };
         ContactPointSaveResult: {
             contactPoint: components["schemas"]["ContactPoint"];
             changed: boolean;
@@ -8034,6 +8057,80 @@ export interface operations {
             };
         };
     };
+    moveContactPointRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+                role: components["schemas"]["ContactPointRole"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactPointRoleMove"];
+            };
+        };
+        responses: {
+            /** @description Moved, or held already (changed false), with the contact point as it is now */
+            200: {
+                headers: {
+                    /** @description Strong entity tag of the contact point's version */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactPointSaveResult"];
+                };
+            };
+            /** @description Not a ContactPointRoleMove */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Contact point not found, or no such role */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Another contact point holds the role than from (hint.reason holder_changed; hint.holder is its uid and name, null when none does), or one of the two is provisioned (contact_point_managed) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description A save's refusal of the role (contact.isHeartbeat.fallback or contact.isHeartbeat.pagerduty at /isHeartbeat) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     testContactPointIntegration: {
         parameters: {
             query?: never;
@@ -9262,6 +9359,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorEnvelope"];
+                    "text/html": string;
                 };
             };
             /** @description A malformed link, or a rule that is unknown, in another organisation or not readable */
@@ -9271,6 +9369,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorEnvelope"];
+                    "text/html": string;
                 };
             };
             /** @description Configuration store unavailable */
@@ -9280,6 +9379,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorEnvelope"];
+                    "text/html": string;
                 };
             };
         };

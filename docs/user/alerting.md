@@ -708,7 +708,7 @@ Alert rules follow the permissions of product 07 Table 4.4 (ALR-104):
 
 | To | You need |
 |---|---|
-| See a rule anywhere (the Rules list, its counts, a panel's badge and list, the rule page, its history) | Read on the rule. A rule you may not read is not shown at all, and its page says it does not exist |
+| See a rule anywhere (the Rules list, its counts, a panel's badge and list, the rule page, its history) | Read on the rule. A rule you may not read is not shown at all, and its page says that it can't be opened |
 | See a board's alert badges | Read on the board, then read on each rule |
 | Create a rule | Edit on the rules of its owner team, and read on every board it links to |
 | Edit, delete, pause or resume a rule | Edit on the rules of its owner team (and of the new team when you move it) |
@@ -755,8 +755,12 @@ has no role and no route says "No alerts are sent here yet".
 | Fallback | a warning when alerting itself is in trouble ([when alerting itself fails](#when-alerting-itself-fails)) | one, not the heartbeat |
 | Heartbeat | a message about once a minute while alerting works ([the heartbeat](#the-heartbeat-a-dead-mans-switch)) | one, not the fallback |
 
-A role another contact point has is off, with a link to that contact point: take it away there
-first. A contact point can hold up to 20 integrations. Switch one off with **Enabled** to keep its
+A role another contact point has is off, with a link to that contact point. **Move here** takes it over in
+one step, so alerts are never without a default in between. It first says what that changes: for
+Default, whether Routing uses the default contact point at all and which routes follow it; and whether
+this contact point can send. The move is stored at once; other changes you typed stay unsaved. If someone
+else moved the role meanwhile, nothing happens and you see who has it now. A role is moved only between
+saved contact points that the deployment does not manage. A contact point can hold up to 20 integrations. Switch one off with **Enabled** to keep its
 settings without sending through it.
 
 **Secrets** (webhook URLs, passwords, tokens, keys) are never shown again after a save. A saved one
@@ -896,6 +900,12 @@ To send a team's alerts somewhere else:
   top of theirs and waits for you to save; if they changed the same route, you see both and choose.
 - **In use.** After a save the page says "v9 is taking effect…" until the server that sends alerts
   follows it, normally within seconds.
+- **Export** saves the stored policy as a YAML file. **Import** replaces the whole policy with a file
+  ([what a file can hold](#importing-a-route-block)). Nothing is saved yet: you first see how many routes
+  and mutes are added, removed and changed, where alerts that match no route will go, what was left out of
+  the file, and the rules that will move. **Replace routing** saves exactly that. If someone else
+  saved meanwhile, it is worked out again on top of theirs, for you to check. A file with an error
+  changes nothing; each error has its line.
 - Routes to the owner of the origin and [inhibition](#inhibition-one-root-cause-one-page) are shown,
   not edited, and kept as they are.
 
@@ -961,7 +971,8 @@ alert fires, a *target* alert with the same values of the `equal` labels does no
 
 #### Importing a route block
 
-A YAML route block written for other alerting tools imports into the policy (#635), through
+A YAML route block written for other alerting tools imports into the policy (#635), with **Import** on the
+[Routing page](#where-an-alert-goes) or through
 `POST …/notification-policy/import` ([API](../server/alert-routing.md#yaml-import-and-export)):
 `?dryRun=true` shows the result and what would change without saving; without it the policy is
 saved (send the policy's `ETag` as `If-Match`).
@@ -975,7 +986,8 @@ saved (send the policy's `ETag` as `If-Match`).
   yet (a 422 names the line). Other top-level sections (`global`, `receivers`) are listed as
   ignored.
 - `GET …/notification-policy/export` writes the policy back as YAML; importing it again changes
-  nothing.
+  nothing, unless the root names today's default contact point (it then follows the default) or has no
+  grouping of its own (it then sends one notification per contact point).
 
 #### What uses a contact point
 
@@ -1537,6 +1549,24 @@ would be refused at save, the preview lists each problem as an error with `"temp
 upgrade), the part that calls it falls back to the default and the delivery history records
 `template_fallback` `exec`; the notification is still sent.
 
+### Links in messages
+
+The links in a message open the alert's rule in PulsusIX, on any device, also when you have never opened it
+there before.
+
+- **Open in Alert Lens** (Slack, email), **Chart** (Teams, PagerDuty) and the link of a push open the
+  rule with the time range around the alert: from one hour before it started to 15 minutes after it
+  ended. While the alert was still firing, the range of a push ends 15 minutes after the push was
+  sent, and that of the other links ends now.
+- **Rule** (Teams, PagerDuty) opens the rule at the usual time range.
+- The link of a test push, or of a push about the alerting pipeline itself, opens the rule list.
+- If the organisation has several tenants, the rule opens in the tenant that it queries, or in your
+  default one if you don't have that tenant.
+- **This alert rule can’t be opened** means that the rule was deleted, or that you don't have access to
+  it. The page doesn't say which. **All alert rules** leads to the rules that you can see.
+
+Links in messages that you received earlier work in the same way.
+
 ### Push notifications
 
 A push to a phone or a browser has room for one short line, so its message is composed for you
@@ -1561,7 +1591,7 @@ A push is at most **178 characters**:
   from one hour before the alert started to 15 minutes after it resolved, or, while it was still
   firing, 15 minutes after the push was sent. The window is fixed in the link, so an old push
   still opens the moment it was about, even after the alert resolved and fired again. Opening it
-  needs access to the rule; a rule you cannot read, or that was deleted, answers `alert rule not found`.
+  needs access to the rule ([links in messages](#links-in-messages)).
 - **Masking.** Every part is masked by your redaction policy before it is measured. If your policy
   would change the link itself (for example a rule that masks your server's host name or a rule
   uid), the push is not sent and the delivery records `push link could not be preserved`

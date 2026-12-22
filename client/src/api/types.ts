@@ -385,6 +385,8 @@ export interface SaveResult {
 export interface FieldError {
   pointer: string;
   messageKey: string;
+  /** The line of an imported file. */
+  line?: number;
 }
 
 export type { TimeWindow };
@@ -886,6 +888,9 @@ export type ContactPointSaveResult = S['ContactPointSaveResult'];
 export type ContactPointUsedBy = S['ContactPointUsedBy'];
 export type ContactPointTestResult = S['ContactPointTestResult'];
 export type AlertingStatus = S['AlertingStatus'];
+/** A role as the routes name it (#764 part B). */
+export type ContactPointRole = S['ContactPointRole'];
+
 export type ContactUsedByReason = S['ContactPointUsedByRefusal']['error']['code'];
 
 /** A save or delete against a stale ETag; `current` is the contact point as it is now. */
@@ -934,6 +939,8 @@ export type RuleDestination = S['RuleDestination'];
 export type Destination = S['Destination'];
 export type RoutingSimulateRequest = S['RoutingSimulateRequest'];
 export type RoutingSimulation = S['RoutingSimulation'];
+/** A YAML file as the policy it would be, and what that changes. */
+export type PolicyImport = S['NotificationPolicyImport'];
 
 /** A policy save against a stale ETag; `current` is the policy as it is now. */
 export class PolicyConflictError extends ApiError {

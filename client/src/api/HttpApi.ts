@@ -87,10 +87,12 @@ import type {
   ContactPoint,
   ContactPointBody,
   ContactPointPage,
+  ContactPointRole,
   ContactPointSaveResult,
   ContactPointTestResult,
   ContactPointUsedBy,
   NotificationPolicy,
+  PolicyImport,
   PolicySaveResult,
   PolicyTree,
   RoutingDestinations,
@@ -1550,6 +1552,10 @@ export class HttpApi implements Api {
     return this.contacts.test(uid, integration, signal);
   }
 
+  moveRole(uid: string, role: ContactPointRole, from: string): Promise<ContactPointSaveResult> {
+    return this.contacts.moveRole(uid, role, from);
+  }
+
   alertingStatus(signal?: AbortSignal): Promise<AlertingStatus> {
     return this.contacts.status(signal);
   }
@@ -1560,6 +1566,14 @@ export class HttpApi implements Api {
 
   savePolicy(etag: string, tree: PolicyTree): Promise<PolicySaveResult> {
     return this.routing.save(etag, tree);
+  }
+
+  importPolicy(yaml: string, signal?: AbortSignal): Promise<PolicyImport> {
+    return this.routing.import(yaml, signal);
+  }
+
+  exportPolicy(): Promise<string> {
+    return this.routing.export();
   }
 
   routingDestinations(

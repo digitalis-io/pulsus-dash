@@ -85,8 +85,8 @@ func (a *ruleRoutes) mount(r chi.Router) {
 	r.Post(rulesRoute+"/{uid}/links", a.pin)
 	r.Get(rulesRoute+"/{uid}/links/{board}/{panel}/drift", a.linkDrift)
 	r.Post(rulesRoute+"/{uid}/links/{board}/{panel}/resync", a.resync)
-	r.Get(alertLinkRoute, a.openLink)
-	r.Handle("/a/*", http.HandlerFunc(linkNotFound))
+	r.Get(alertLinkRoute, a.linkRefusals(a.openLink))
+	r.Handle("/a/*", a.linkRefusals(linkNotFound))
 }
 
 // readRule is the rule read of the push link (#630 §3.3): GetRule under the request's context,

@@ -17,10 +17,12 @@ import {
   sameTree,
   since,
   type Change,
+  type PolicyFile,
 } from '../../../alerts/routing/change';
 import { aboveOf, effectiveIn, formOf, newForm } from '../../../alerts/routing/form';
 import { matchersText, onePer, pointOf, whoOf, type Known } from '../../../alerts/routing/text';
 import { tr } from '../../../alerts/routing/t';
+import { useAnswer } from '../../../alerts/routing/useAnswer';
 import { useApi } from '../../../app/providers';
 import { t } from '../../../i18n/t';
 import { Button } from '../../../kit/Button';
@@ -34,11 +36,22 @@ import pages from '../../pages.module.css';
 import base from '../contacts/Contacts.module.css';
 import { useContactPoints } from '../shared/useContactPoints';
 import { useUnsavedGuard } from '../shared/useUnsavedGuard';
+import { download } from '../download';
 import { ConflictDialog, type Conflict } from './ConflictDialog';
+import { ImportButton, ImportChanges, ImportFile } from './ImportPolicy';
 import { Pending } from './Pending';
 import { countText, NEW, RouteCard, RouteList, type ListProps, type Verb } from './RouteRow';
 import styles from './Routing.module.css';
 import { TryIt } from './TryIt';
+
+/** Whether the focus is on something outside the open form. */
+const elsewhere = (): boolean => {
+  const el = document.activeElement;
+  return el !== null && el !== document.body && !el.closest('[data-panel]');
+};
+
+/** The key of an import, which is about no route. */
+const IMPORT = 'import';
 
 interface Shown {
   readonly policy: NotificationPolicy;
@@ -71,12 +84,18 @@ export function RoutingPage(): JSX.Element {
   /** Counts the reads that ended: a version not in use yet is looked at again. */
   const [reads, setReads] = useState(0);
   const [change, setChange] = useState<Change | null>(null);
+  /** A file the server is reading, or has refused: a change once it is read. */
+  const [file, setFile] = useState<PolicyFile | null>(null);
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [notice, setNotice] = useState('');
   const [late, setLate] = useState(false);
   const [lit, setLit] = useState<ListProps['lit']>(null);
   /** The row to focus after the next render, by its route; null: the change being made. */
-  const [focus, setFocus] = useState<{ readonly route: string | null } | null>(null);
+  const [focus, setFocus] = useState<{
+    readonly route: string | null;
+    /** Not from someone who has gone on to another place. */
+    readonly polite?: boolean;
+  } | null>(null);
   const guard = useUnsavedGuard(change !== null, tr('leave'));
 
   const now = useRef({ shown, change });
@@ -147,12 +166,15 @@ export function RoutingPage(): JSX.Element {
                   : tr('unchanged'),
             );
             // The form goes: its focus, or that of its disabled Save, moves to the route.
-            const el = document.activeElement;
-            const elsewhere = el !== null && el !== document.body && !el.closest('[data-panel]');
-            if (mine.ok && !elsewhere) {
+            if (mine.ok && !elsewhere()) {
               const made = sent && madeIn(was.policy.policy, stored, sent);
               setFocus({ route: made ?? nodeAt(stored, mine.at)?.id ?? '' });
             }
+          } else if (c.kind === 'import') {
+            // What it adds and removes is another thing now: it is worked out again, to be seen.
+            setChange(null);
+            setFile(c.file);
+            setNotice(tr('import.again', { name: whoOf(policy), n }));
           } else {
             const r = applyChange(stored, c);
             setConflict(r.ok ? null : { ...r, current: policy });
@@ -189,6 +211,24 @@ export function RoutingPage(): JSX.Element {
 
   const policy = shown?.policy;
   const version = policy?.version ?? 0;
+  const files = useRef(0);
+  const converted = useAnswer(
+    file && String(file.n),
+    version,
+    (signal) => api.importPolicy(file?.yaml ?? '', signal),
+    renew,
+  );
+  // Read about the version shown, the file is one more change of it.
+  const read = converted.busy ? null : converted.data;
+  if (read !== null && file !== null && policy !== undefined) {
+    const { changed, diff, ignored } = read;
+    const tree = read.policy.policy;
+    setFile(null);
+    setFocus({ route: null, polite: true });
+    if (changed) {
+      setChange(changeOn(policy.policy, { kind: 'import', file, tree, diff, ignored }));
+    } else setNotice(tr('unchanged'));
+  }
   const behind = (policy?.routedVersion ?? 0) < version;
   // Until it is in use, or a later one: every 2 s, after 30 s every 15 s.
   useEffect(() => {
@@ -210,7 +250,7 @@ export function RoutingPage(): JSX.Element {
   }, [behind, late, reads, renew]);
 
   useEffect(() => {
-    if (focus === null) return;
+    if (focus === null || (focus.polite === true && elsewhere())) return;
     const find = (at: string) => root.current?.querySelector<HTMLElement>(at);
     const el =
       focus.route === null
@@ -249,14 +289,26 @@ export function RoutingPage(): JSX.Element {
   const draft = applied?.ok === true ? applied : null;
   // The list keeps showing a route that is being deleted.
   const tree = change?.kind === 'delete' || draft === null ? stored : draft.tree;
-  const key = change && (change.kind === 'add' ? NEW : (change.route ?? ''));
+  const key =
+    change?.kind === 'import' || (change === null && file !== null)
+      ? IMPORT
+      : change && (change.kind === 'add' ? NEW : (change.route ?? ''));
+  const blocked = key !== null;
 
   const start = (c: Change | null, route: string | null): void => {
     lost.current = [];
     setConflict(null);
     setNotice('');
     setChange(c);
+    setFile(null);
     setFocus({ route });
+  };
+  const exportYaml = async (): Promise<void> => {
+    try {
+      download(await api.exportPolicy(), 'routing.yaml');
+    } catch {
+      setNotice(tr('export.failed'));
+    }
   };
   const add = (parent: string | null): void => {
     start(changeOn(stored, { kind: 'add', parent, form: newForm() }), null);
@@ -325,7 +377,9 @@ export function RoutingPage(): JSX.Element {
         void renew(p);
       }}
       onCancel={cancel}
-    />
+    >
+      {change.kind === 'import' && <ImportChanges change={change} stored={stored} point={point} />}
+    </Pending>
   );
 
   return (
@@ -337,10 +391,23 @@ export function RoutingPage(): JSX.Element {
         </span>
         {updating && dest !== null && <span className={cx(base['hint'])}>{tr('updating')}</span>}
         <span className={cx(base['spacer'])} />
-        <span className={cx(base['hint'])}>{change !== null && tr('blocked')}</span>
+        <span className={cx(base['hint'])}>{blocked && tr('blocked')}</span>
+        <ImportButton
+          isDisabled={change !== null}
+          onFile={(name, yaml) => {
+            // A change started while the file was read stays.
+            if (now.current.change !== null) return;
+            start(null, null);
+            setFile({ name, yaml, n: (files.current += 1) });
+          }}
+          onRefused={setNotice}
+        />
+        <Button isDisabled={blocked} onPress={() => void exportYaml()}>
+          {tr('export')}
+        </Button>
         <Button
           variant="primary"
-          isDisabled={change !== null}
+          isDisabled={blocked}
           data-add=""
           onPress={() => {
             add(null);
@@ -364,6 +431,16 @@ export function RoutingPage(): JSX.Element {
           {tr('uncounted')} {retry}
         </Notice>
       )}
+      {file !== null && change === null && (
+        <ImportFile
+          file={file}
+          answer={converted}
+          onClose={() => {
+            start(null, null);
+          }}
+        />
+      )}
+      {key === IMPORT && panel}
       <div className={cx(base['grid'], styles['grid'])}>
         <div className={cx(base['main'])}>
           <RouteCard
@@ -385,7 +462,7 @@ export function RoutingPage(): JSX.Element {
             <Button
               variant="ghost"
               className={cx(base['quiet'])}
-              isDisabled={change !== null}
+              isDisabled={blocked}
               aria-label={`${tr('edit')}: ${tr('root')}`}
               onPress={() => {
                 edit(null, []);
@@ -461,7 +538,7 @@ export function RoutingPage(): JSX.Element {
         />
       </div>
       {guard.dialog}
-      {conflict !== null && change !== null && (
+      {conflict !== null && change !== null && change.kind !== 'import' && (
         <ConflictDialog
           change={change}
           conflict={conflict}

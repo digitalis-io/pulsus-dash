@@ -1,7 +1,53 @@
-# Push links: the compact Alert Lens link
+# Links in alert messages
+
+Every link in an alert message opens a page of the app, provided that `server.public_url` is the address
+that the app is served from, **without a path** (`https://dash.example.test`, not
+`https://example.test/dash`): the app has no base path, so a link that starts with one opens no page. This page lists the links, says how each one
+finds its page and its tenant, and then covers the push's compact link in detail.
+
+## The links and the pages they open
+
+| Link | In | Opens |
+|---|---|---|
+| `<base>/alerting/rules/<uid>?fp&from&to` (`lensLink`) | Slack, email, the webhook's text, the "Chart" links of Teams and PagerDuty | the rule, at the link's time range |
+| `<base>/alerting/rules/<uid>` (`generatorURL`) | the webhook's alerts, the "Rule" links of Teams and PagerDuty | the rule, at the app's default range: the link has no times |
+| `<base>/a/<uid>/<fp>/<from>.<to>` | push | the rule, at the link's time range |
+| `<base>/alerts/rules` | a push's test send, a push of the pipeline watchdog | the rule list |
+| `<base>` (`externalURL`, `client_url`) | webhook, PagerDuty | the boards |
+
+A test send and a watchdog message of Slack, Teams and email have no link.
+
+**The addresses stay as they are, and the app takes them.** Messages that were sent keep their links,
+receivers parse them, and a push has no room for a longer one. So the client's router has a route for
+each and replaces it with the page, in place, so Back does not return to it
+(`client/src/app/alertLinks.ts`). `alertLinkPage` there is the only place that decides which page a link
+to an alert opens.
+
+**The time range.** The links write `from` and `to` in epoch milliseconds and the app's addresses in
+ISO, so the redirect converts them. A push link that was damaged
+or cut short is refused as the server refuses it ("Page not found"), so it never opens another range; a
+damaged full link, whose times cannot be read or end before they start, opens the rule at the app's default
+range. A firing alert's full link ends at `now`, as [`lensLink`](templates.md) writes it; a push's end is fixed.
+
+**The tenant.** The links name none: a rule belongs to the organisation, and each of its tenants
+shows it. The app opens, in this order:
+
+1. the tenant that the rule queries (`spec.tenant`), when the reader has it;
+2. the reader's default tenant: for a rule without its own, for one that cannot be read, and for the
+   rule list.
+
+Both come from the server, so the first visit from a phone works as any other.
+
+**A rule that cannot be opened.** The page says "This alert rule can’t be opened. It was deleted, or you
+don’t have access to it.", and links the rule list. The text is the same in both cases and for a
+restricted data scope, and shows nothing of the rule (T16-036). When the read failed for another
+reason, the page says that the rule could not be read, and has a Retry. The page uses the redirect's read,
+failed or not, so the reader waits for it once, and sees "Opening the link…" meanwhile.
+
+## Push links: the compact link
 
 A push notification has room for only a few words, so it carries a short link into the Alert Lens
-instead of the full `lensLink`: `<base>/a/<rule uid>/<fingerprint>/<from>.<to>`. This page covers
+instead of the full `lensLink`: `<base>/a/<rule uid>/<fingerprint>/<from>.<to>`. These sections cover
 the link's format and fixed window, its budget, the two pushes that link the rules page instead,
 and the `GET /a/{uid}/{fp}/{win}` route that turns it into the Alert Lens address (#630 part A).
 How the push itself is composed is in [Notification templates](templates.md#the-push). The push
@@ -111,8 +157,14 @@ Referrer-Policy: no-referrer
 ```
 
 `from` and `to` are the window in milliseconds. Only the 302 has a `Location`; every other answer
-is the JSON error envelope. No path under `/a/` (including `/a/x` or `/a/x/y`) falls through to the
-client document.
+is a refusal, as is any other path under `/a/` (for example `/a/x` or `/a/x/y`).
+
+**A refusal** keeps its status. For an API client its body is the JSON error envelope. For a browser (a
+`GET` or `HEAD` that accepts `text/html`) it is the app's document with `Cache-Control: no-store`: the app
+then opens the rule's page, whose own read says why the rule cannot be opened, or shows "Page not
+found" for a malformed link. The document is byte for byte the same for every refusal, so it tells an unknown
+rule and an unreadable one no more apart than the envelope does. A server without the app's assets always
+answers the envelope.
 
 **What the route reads.** Only the rule. It never reads an episode, `notify_alerts` or a delivery
 row, and it has no clock: the same link answers the same window forever, as long as the rule
@@ -153,7 +205,9 @@ the same authoriser ([Authorization](authorization.md)):
 |---|---|
 | `internal/notify/pushlink/` | the codec: `ForAlert`, `Path`, `Parse`, `Location`, `CheckBase` and the budget constants; a leaf (depguard `pushlink-leaf`) |
 | `internal/notify/templates/push.go` | the link a push carries (`pushLinkFor`) and the push's composition |
-| `internal/gateway/alertlink.go` | the route |
+| `internal/gateway/alertlink.go` | the route and its refusals |
+| `client/src/app/alertLinks.ts` | the page and the tenant of every link; its routes are in `router.tsx` |
+| `client/src/pages/alerts/RuleUnavailable.tsx` | the page of a rule that cannot be opened |
 | `internal/gateway/alertrules.go` | `readRule` and the mount |
 | `internal/config/validate.go` | the 40-character check of `server.public_url` |
 
@@ -161,9 +215,13 @@ the same authoriser ([Authorization](authorization.md)):
 
 | Test | What |
 |---|---|
+| `TestAlertMessageLinks` | the links of every kind's rendered messages (firing, resolved, test, watchdog, a stored override, a digest) are `wire/fixtures/alert-message-links/links.json`; `-update-links` rewrites it |
+| `client/src/app/alertLinks.test.tsx` | every link of that file opens its page at its time range; the tenant; a deleted, denied or failed rule |
+| `TestAlertLinkOpensMessages` | the pushes of that file redirect to the full link of the same alert |
+| `e2e:alert-links` | in a browser: a push, a full link, a test push, and a deleted rule |
 | `TestPushLinkCodec`, `TestPushLinkParseRefuses`, `TestPushLinkBudget` | the codec, the refusals, the budget arithmetic and the range |
 | `TestPushLinkChoice` | which alert the link names; the two rule-less pushes; every link failure |
-| `TestAlertLinkRoute`, `TestAlertLinkRefire`, `TestAlertLinkDenied`, `TestAlertLinkRefusals` | the redirect, a re-fired alert, the read gate, every refusal without a `Location` |
+| `TestAlertLinkRoute`, `TestAlertLinkRefire`, `TestAlertLinkDenied`, `TestAlertLinkRefusals` | the redirect, a re-fired alert, the read gate, every refusal without a `Location`, as the document and as the envelope |
 | `TestDetachRouteUnit`, `itest:rule-link-rbac` | the detach route and the board-link permissions ([Authorization](authorization.md#tests)) |
 | `TestAlertLinkItest` | Postgres: the redirect before and after the cleanup of `notify_alerts`; another organisation's 404 |
 | `TestPublicURLPushBudget` | the 40-character check |

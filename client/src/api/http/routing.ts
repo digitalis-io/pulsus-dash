@@ -4,6 +4,7 @@ import type { paths } from '../gen/schema';
 import {
   PolicyConflictError,
   type NotificationPolicy,
+  type PolicyImport,
   type PolicySaveResult,
   type PolicyTree,
   type RoutingDestinations,
@@ -33,6 +34,23 @@ export class HttpRouting {
         }),
       (current: NotificationPolicy) => new PolicyConflictError(current),
     );
+  }
+
+  /** Always a dry run: what it answers is saved as any policy is (`save`), so as it was shown. */
+  import(yaml: string, signal?: AbortSignal): Promise<PolicyImport> {
+    return call(() =>
+      this.client.POST(`${POLICY}/import`, {
+        params: { query: { dryRun: true } },
+        body: yaml,
+        bodySerializer: (b: string) => b,
+        headers: { 'Content-Type': 'application/yaml' },
+        ...sig(signal),
+      }),
+    );
+  }
+
+  export(): Promise<string> {
+    return call(() => this.client.GET(`${POLICY}/export`, { parseAs: 'text' }));
   }
 
   destinations(

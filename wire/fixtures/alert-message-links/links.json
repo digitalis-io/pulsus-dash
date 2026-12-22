@@ -1,0 +1,253 @@
+{
+  "base": "https://dash.example.test",
+  "messages": [
+    {
+      "kind": "webhook",
+      "message": "firing",
+      "links": [
+        "/alerting/rules/checkout-errors",
+        "",
+        "/alerting/rules/checkout-errors?fp=80521fc697467b6a&from=1797930000000&to=now"
+      ]
+    },
+    {
+      "kind": "webhook",
+      "message": "resolved",
+      "links": [
+        "/alerting/rules/checkout-errors",
+        "",
+        "/alerting/rules/checkout-errors?fp=80521fc697467b6a&from=1797930000000&to=1797936300000"
+      ]
+    },
+    {
+      "kind": "webhook",
+      "message": "test",
+      "links": [
+        ""
+      ]
+    },
+    {
+      "kind": "webhook",
+      "message": "watchdog",
+      "links": [
+        ""
+      ]
+    },
+    {
+      "kind": "webhook",
+      "message": "override",
+      "links": [
+        "/alerting/rules/checkout-errors",
+        "",
+        "/alerting/rules/checkout-errors?from=1797933600000&to=now",
+        "/alerts/rules"
+      ]
+    },
+    {
+      "kind": "webhook",
+      "message": "digest",
+      "links": [
+        "/alerting/rules/checkout-errors",
+        "",
+        "/alerting/rules/checkout-errors?fp=80521fc697467b6a&from=1797930000000&to=now",
+        "/alerting/rules/checkout-errors?fp=80521fc697467b6a&from=1797930000000&to=1797936300000"
+      ]
+    },
+    {
+      "kind": "slack",
+      "message": "firing",
+      "links": [
+        "/alerting/rules/checkout-errors?fp=80521fc697467b6a&from=1797930000000&to=now"
+      ]
+    },
+    {
+      "kind": "slack",
+      "message": "resolved",
+      "links": [
+        "/alerting/rules/checkout-errors?fp=80521fc697467b6a&from=1797930000000&to=1797936300000"
+      ]
+    },
+    {
+      "kind": "slack",
+      "message": "test",
+      "links": []
+    },
+    {
+      "kind": "slack",
+      "message": "watchdog",
+      "links": []
+    },
+    {
+      "kind": "slack",
+      "message": "override",
+      "links": [
+        "/alerting/rules/checkout-errors?from=1797933600000&to=now",
+        "/alerts/rules"
+      ]
+    },
+    {
+      "kind": "slack",
+      "message": "digest",
+      "links": [
+        "/alerting/rules/checkout-errors?fp=80521fc697467b6a&from=1797930000000&to=now",
+        "/alerting/rules/checkout-errors?fp=80521fc697467b6a&from=1797930000000&to=1797936300000"
+      ]
+    },
+    {
+      "kind": "teams",
+      "message": "firing",
+      "links": [
+        "/alerting/rules/checkout-errors",
+        "/alerting/rules/checkout-errors?fp=80521fc697467b6a&from=1797930000000&to=now"
+      ]
+    },
+    {
+      "kind": "teams",
+      "message": "resolved",
+      "links": [
+        "/alerting/rules/checkout-errors",
+        "/alerting/rules/checkout-errors?fp=80521fc697467b6a&from=1797930000000&to=1797936300000"
+      ]
+    },
+    {
+      "kind": "teams",
+      "message": "test",
+      "links": []
+    },
+    {
+      "kind": "teams",
+      "message": "watchdog",
+      "links": []
+    },
+    {
+      "kind": "teams",
+      "message": "override",
+      "links": [
+        "/alerting/rules/checkout-errors",
+        "/alerting/rules/checkout-errors?fp=80521fc697467b6a&from=1797930000000&to=now",
+        "/alerting/rules/checkout-errors?from=1797933600000&to=now",
+        "/alerts/rules"
+      ]
+    },
+    {
+      "kind": "teams",
+      "message": "digest",
+      "links": [
+        "/alerting/rules/checkout-errors",
+        "/alerting/rules/checkout-errors?fp=80521fc697467b6a&from=1797930000000&to=1797936300000"
+      ]
+    },
+    {
+      "kind": "pagerduty",
+      "message": "firing",
+      "links": [
+        "",
+        "/alerting/rules/checkout-errors",
+        "/alerting/rules/checkout-errors?fp=80521fc697467b6a&from=1797930000000&to=now"
+      ]
+    },
+    {
+      "kind": "pagerduty",
+      "message": "resolved",
+      "links": []
+    },
+    {
+      "kind": "pagerduty",
+      "message": "test",
+      "links": [
+        ""
+      ]
+    },
+    {
+      "kind": "pagerduty",
+      "message": "watchdog",
+      "links": [
+        ""
+      ]
+    },
+    {
+      "kind": "pagerduty",
+      "message": "override",
+      "links": [
+        "",
+        "/alerting/rules/checkout-errors",
+        "/alerting/rules/checkout-errors?fp=80521fc697467b6a&from=1797930000000&to=now",
+        "/alerting/rules/checkout-errors?from=1797933600000&to=now",
+        "/alerts/rules"
+      ]
+    },
+    {
+      "kind": "email",
+      "message": "firing",
+      "links": [
+        "/alerting/rules/checkout-errors?fp=80521fc697467b6a&from=1797930000000&to=now"
+      ]
+    },
+    {
+      "kind": "email",
+      "message": "resolved",
+      "links": [
+        "/alerting/rules/checkout-errors?fp=80521fc697467b6a&from=1797930000000&to=1797936300000"
+      ]
+    },
+    {
+      "kind": "email",
+      "message": "test",
+      "links": []
+    },
+    {
+      "kind": "email",
+      "message": "watchdog",
+      "links": []
+    },
+    {
+      "kind": "email",
+      "message": "override",
+      "links": [
+        "/alerting/rules/checkout-errors?from=1797933600000&to=now",
+        "/alerts/rules",
+        "/alerting/rules/checkout-errors?fp=80521fc697467b6a&from=1797930000000&to=now"
+      ]
+    },
+    {
+      "kind": "email",
+      "message": "digest",
+      "links": [
+        "/alerting/rules/checkout-errors?fp=80521fc697467b6a&from=1797930000000&to=now",
+        "/alerting/rules/checkout-errors?fp=80521fc697467b6a&from=1797930000000&to=1797936300000"
+      ]
+    },
+    {
+      "kind": "push",
+      "message": "firing",
+      "links": [
+        "/a/checkout-errors/80521fc697467b6a/hu9j0.hu9q3"
+      ]
+    },
+    {
+      "kind": "push",
+      "message": "resolved",
+      "links": [
+        "/a/checkout-errors/80521fc697467b6a/hu9j0.hu9lx"
+      ]
+    },
+    {
+      "kind": "push",
+      "message": "test",
+      "links": [
+        "/alerts/rules"
+      ]
+    },
+    {
+      "kind": "push",
+      "message": "watchdog",
+      "links": [
+        "/alerts/rules"
+      ]
+    }
+  ],
+  "rule": {
+    "title": "Checkout error rate",
+    "uid": "checkout-errors"
+  }
+}

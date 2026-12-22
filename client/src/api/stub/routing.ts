@@ -11,6 +11,7 @@ import {
   type ContactPointSummary,
   type FieldError,
   type NotificationPolicy,
+  type PolicyImport,
   type PolicyRoute,
   type PolicySaveResult,
   type PolicyTree,
@@ -124,6 +125,66 @@ export class StubRouting {
     if (sameTree(tree, this.tree)) return { policy: this.get(), changed: false };
     this.reset(tree, this.version + 1, 'Local');
     return { policy: this.get(), changed: true };
+  }
+
+  export(): string {
+    return JSON.stringify(this.tree, null, 2);
+  }
+
+  /** Of YAML it reads what is JSON too, which its export is; keys it does not know are left out. */
+  import(yaml: string): PolicyImport {
+    const refuse = (messageKey: string, pointer = '', line = 1): never => {
+      throw new ApiError('invalid', 'not a policy', { fields: [{ pointer, messageKey, line }] });
+    };
+    let doc: PolicyTree & Record<string, unknown>;
+    try {
+      doc = JSON.parse(yaml) as typeof doc;
+    } catch {
+      return refuse('policy.import.yaml');
+    }
+    const lines = yaml.split('\n');
+    const uids = this.points().map((p) => p.uid);
+    const known = (r: PolicyRoute, at: string): void => {
+      const { receiver } = r;
+      if (receiver !== undefined && !uids.includes(receiver)) {
+        const line = lines.findIndex((l) => l.includes(`"${receiver}"`)) + 1;
+        refuse('policy.import.receiver_unknown', `${at}/receiver`, line);
+      }
+      r.routes?.forEach((x, i) => {
+        known(x, `${at}/routes/${String(i)}`);
+      });
+    };
+    known(doc, '');
+    const { global, templates, ...tree } = doc;
+    const ignored = Object.entries({ global, templates }).flatMap(([k, v]) => (v ? [k] : []));
+    const ids = (t: PolicyTree): Map<string, string> => {
+      const out = new Map([['root', JSON.stringify({ ...t, routes: [] })]]);
+      const walk = ({ id = '', routes = [], ...own }: PolicyRoute): void => {
+        out.set(id, JSON.stringify(own));
+        routes.forEach(walk);
+      };
+      withIds(t).routes?.forEach(walk);
+      return out;
+    };
+    const names = (t: PolicyTree) =>
+      new Map((t.inhibitRules ?? []).map((r) => [r.name ?? '', JSON.stringify(r)]));
+    const diff = (a: Map<string, string>, b: Map<string, string>) => ({
+      added: [...b.keys()].filter((k) => !a.has(k)),
+      removed: [...a.keys()].filter((k) => !b.has(k)),
+      changed: [...b.keys()].filter((k) => a.has(k) && a.get(k) !== b.get(k)),
+    });
+    return {
+      dryRun: true,
+      policy: { ...this.get(), policy: withIds(tree) },
+      changed: !sameTree(tree, this.tree),
+      version: this.version,
+      diff: {
+        routes: diff(ids(this.tree), ids(tree)),
+        inhibitRules: diff(names(this.tree), names(tree)),
+      },
+      ignored,
+      receivers: [],
+    };
   }
 
   destinations(req: RoutingDestinationsRequest): RoutingDestinations {

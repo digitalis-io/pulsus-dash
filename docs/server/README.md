@@ -272,7 +272,7 @@ Requests are matched in this order:
 | `/api/dash/v1/boards…`, `/api/dash/v1/me/starred-boards…`, `/api/dash/v1/me/recent-boards…` | the [boards API](boards-api.md) |
 | `GET`, `POST /api/dash/v1/annotations`, `DELETE /api/dash/v1/annotations/{id}` | the [annotations API](annotations-api.md) |
 | `/api/dash/v1/alerting/rules…` | the [alert rules API](alert-rules-api.md) |
-| `GET /a/{uid}/{fp}/{win}`; any other path under `/a/` | a push's compact link: a relative 302 to the Alert Lens, or a JSON error; never the client document ([push links](alert-links.md#the-route)) |
+| `GET /a/{uid}/{fp}/{win}`; any other path under `/a/` | a push's compact link: a relative 302 to the Alert Lens, or an error without a `Location`: JSON, or the app's document for a browser ([push links](alert-links.md#the-route)) |
 | `GET`/`PUT /api/dash/v1/redaction-policy`, `POST …/redaction-policy/test` | the [redaction policy](redaction.md#api) |
 | `/api/dash/v1/alerting/contact-points…` | the [contact points API](contact-points.md) |
 | `/api/dash/v1/alerting/notification-templates…` | the [template library](templates.md#the-template-library) (#628) |

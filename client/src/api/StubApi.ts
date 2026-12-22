@@ -129,10 +129,12 @@ import type {
   ContactPoint,
   ContactPointBody,
   ContactPointPage,
+  ContactPointRole,
   ContactPointSaveResult,
   ContactPointTestResult,
   ContactPointUsedBy,
   NotificationPolicy,
+  PolicyImport,
   PolicySaveResult,
   PolicyTree,
   RoutingDestinations,
@@ -1351,6 +1353,16 @@ export class StubApi implements Api {
     return settle(() => r.save(etag, tree));
   }
 
+  async importPolicy(yaml: string, signal?: AbortSignal): Promise<PolicyImport> {
+    const r = await this.routing();
+    return settle(() => r.import(yaml), signal);
+  }
+
+  async exportPolicy(): Promise<string> {
+    const r = await this.routing();
+    return settle(() => r.export());
+  }
+
   async routingDestinations(
     req: RoutingDestinationsRequest,
     signal?: AbortSignal,
@@ -1416,6 +1428,15 @@ export class StubApi implements Api {
   async contactPointUsedBy(uid: string, signal?: AbortSignal): Promise<ContactPointUsedBy> {
     const c = await this.contacts();
     return settle(() => c.usedBy(uid), signal);
+  }
+
+  async moveRole(
+    uid: string,
+    role: ContactPointRole,
+    from: string,
+  ): Promise<ContactPointSaveResult> {
+    const c = await this.contacts();
+    return settle(() => c.moveRole(uid, role, from));
   }
 
   async testIntegration(

@@ -820,7 +820,7 @@ describe('uncertain create (#528 §4.3)', () => {
         expect(locationOf(router)).toMatch(/^\/t\/demo\/alerts\/rules\/r-1/);
       });
       if (after === 'edited') expect(await screen.findByText(/^v2 ·/)).toBeTruthy();
-      else expect(await screen.findByText('This rule does not exist')).toBeTruthy();
+      else expect(await screen.findByText('This alert rule can’t be opened')).toBeTruthy();
     }
   });
 });

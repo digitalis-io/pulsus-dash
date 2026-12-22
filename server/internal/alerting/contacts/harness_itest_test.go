@@ -369,6 +369,8 @@ func templateOf(path string) (string, bool) {
 		return cpRoute + "/{uid}", true
 	case len(parts) == 4 && parts[1] == "integrations" && parts[3] == "test":
 		return cpRoute + "/{uid}/integrations/{integration}/test", true
+	case len(parts) == 3 && parts[1] == "roles":
+		return cpRoute + "/{uid}/roles/{role}", true
 	}
 	return "", false
 }

@@ -54,6 +54,7 @@ import { useTimeContext } from '../../state/useTimeContext';
 import { StateEncoding, type State } from '../../theme/stateEncoding';
 import pages from '../pages.module.css';
 import styles from './Alerts.module.css';
+import { download } from './download';
 import { FilterCombo } from './FilterCombo';
 import { ImportDialog } from './ImportDialog';
 import { relativeTime } from './shared/relativeTime';
@@ -195,19 +196,6 @@ export function RuleStateTag({ rule }: { readonly rule: AlertRuleListItem }): JS
       {n > 0 ? ta('alerts.rules.stateCount', { name, n }) : name}
     </span>
   );
-}
-
-/** Saves `text` as `name` through a Blob's object URL, revoked after the click. */
-function download(text: string, name: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: 'application/yaml' }));
-  try {
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = name;
-    a.click();
-  } finally {
-    URL.revokeObjectURL(url);
-  }
 }
 
 function kindLabel(kind: string): string {

@@ -1,10 +1,14 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -14,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/static/statictest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/model"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
@@ -80,13 +85,81 @@ func getLink(h http.Handler, path string) *httptest.ResponseRecorder {
 	return rec
 }
 
-// wantNoRedirect checks a refusal: status, no Location, a JSON envelope (never the document).
-func wantNoRedirect(t *testing.T, name string, rec *httptest.ResponseRecorder, status int) {
+// wantRefused checks a refusal of path, asked as a browser and as an API client: both get status and
+// no Location; the browser gets the app's document (#795: the app then says why the rule cannot be
+// opened), byte for byte the same whatever was refused, and the client the JSON envelope. It returns
+// the envelope.
+func wantRefused(t *testing.T, name string, h http.Handler, path string, status int) string {
 	t.Helper()
+	page := getLink(h, path)
+	if page.Code != status || page.Header().Get("Location") != "" || !bytes.Equal(page.Body.Bytes(), statictest.IndexHTML) {
+		t.Errorf("%s: a browser got %d Location %q body %q; want %d, no Location, the document", name, page.Code,
+			page.Header().Get("Location"), page.Body.String(), status)
+	}
+	for _, kv := range wantDocumentHeaders {
+		want := kv[1]
+		if kv[0] == "Cache-Control" {
+			want = "no-store"
+		}
+		if got := page.Header().Values(kv[0]); len(got) != 1 || got[0] != want {
+			t.Errorf("%s: a browser got %s %q, want exactly %q", name, kv[0], got, want)
+		}
+	}
+	rec := do(h, http.MethodGet, path, "Accept", "application/json")
 	if rec.Code != status || rec.Header().Get("Location") != "" || !strings.HasPrefix(rec.Body.String(), `{"error":`) ||
 		strings.Contains(rec.Header().Get("Content-Type"), "text/html") {
 		t.Errorf("%s: %d Location %q Content-Type %q body %q; want %d, no Location, an error envelope", name, rec.Code,
 			rec.Header().Get("Location"), rec.Header().Get("Content-Type"), rec.Body.String(), status)
+	}
+	return rec.Body.String()
+}
+
+// TestAlertLinkOpensMessages (#795): the compact links of the really rendered pushes
+// (wire/fixtures/alert-message-links) redirect to the address of the full link in the other kinds'
+// messages about the same alert, but for the window, which a push fixes; the client's test follows
+// that address to a page.
+func TestAlertLinkOpensMessages(t *testing.T) {
+	b, err := os.ReadFile("../../../wire/fixtures/alert-message-links/links.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fx struct {
+		Messages []struct {
+			Kind, Message string
+			Links         []string
+		}
+	}
+	if err := json.Unmarshal(b, &fx); err != nil {
+		t.Fatal(err)
+	}
+	full := map[string]string{}
+	for _, m := range fx.Messages {
+		if m.Kind == "slack" && len(m.Links) == 1 {
+			full[m.Message], _, _ = strings.Cut(m.Links[0], "&from=")
+		}
+	}
+	h, n := linkServer(t, &fakeRules{rule: linkRule()}, nil), 0
+	for _, m := range fx.Messages {
+		for _, l := range m.Links {
+			if !strings.HasPrefix(l, "/a/") {
+				continue
+			}
+			n++
+			rec := getLink(h, l)
+			loc, err := url.Parse(l)
+			if err == nil {
+				loc, err = loc.Parse(rec.Header().Get("Location"))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, _, _ := strings.Cut(loc.String(), "&from="); rec.Code != http.StatusFound || got != full[m.Message] || got == "" {
+				t.Errorf("%s: %s opens %d %s, want %s", m.Message, l, rec.Code, loc, full[m.Message])
+			}
+		}
+	}
+	if n != 2 {
+		t.Errorf("%d compact links in the fixture, want 2", n)
 	}
 }
 
@@ -159,31 +232,31 @@ func TestAlertLinkRefire(t *testing.T) {
 func TestAlertLinkDenied(t *testing.T) {
 	deny := &setAuthz{set: core.RuleSet{IDs: []uuid.UUID{}}}
 	h := linkServer(t, &fakeRules{rule: linkRule()}, deny)
-	rec := getLink(h, linkPath)
-	wantNoRedirect(t, "filtered", rec, http.StatusNotFound)
-	unknown := getLink(linkServer(t, &fakeRules{err: core.ErrNotFound}, nil), linkPath)
-	if rec.Body.String() != unknown.Body.String() {
-		t.Errorf("filtered body %q, unknown body %q: they must be the same", rec.Body.String(), unknown.Body.String())
+	filtered := wantRefused(t, "filtered", h, linkPath, http.StatusNotFound)
+	unknown := wantRefused(t, "unknown", linkServer(t, &fakeRules{err: core.ErrNotFound}, nil), linkPath, http.StatusNotFound)
+	if filtered != unknown {
+		t.Errorf("filtered body %q, unknown body %q: they must be the same", filtered, unknown)
 	}
-	if len(deny.asked) != 1 || deny.asked[0].ID != linkRuleID {
-		t.Errorf("the authoriser was asked about %v, want the rule once", deny.asked)
+	if len(deny.asked) != 2 || deny.asked[0].ID != linkRuleID || deny.asked[1].ID != linkRuleID {
+		t.Errorf("the authoriser was asked about %v, want the rule once a request", deny.asked)
 	}
 	if r := doRule(t, h, http.MethodGet, rulesPath+"/checkout-errors", "", nil); r.status != http.StatusNotFound {
 		t.Errorf("getAlertRule of a filtered rule: %d, want 404", r.status)
 	}
 	failing := &setAuthz{err: errors.New("boom")}
-	wantNoRedirect(t, "filter error", getLink(linkServer(t, &fakeRules{rule: linkRule()}, failing), linkPath), http.StatusServiceUnavailable)
+	wantRefused(t, "filter error", linkServer(t, &fakeRules{rule: linkRule()}, failing), linkPath, http.StatusServiceUnavailable)
 }
 
-// TestAlertLinkRefusals (#630 issue: no Location): every refusal is an error envelope without a
-// Location, never the client document; a malformed path reads nothing.
+// TestAlertLinkRefusals (#630 issue: no Location; #795): every refusal has no Location, and is the
+// app's document for a browser and an error envelope for any other client; a malformed path reads
+// nothing. Without the app's assets, or with another method, it is always the envelope.
 func TestAlertLinkRefusals(t *testing.T) {
 	for _, p := range []string{
 		"/a/Bad_UID/00000000000000a1/hjamc.hjap9", "/a/checkout-errors/XYZ/hjamc.hjap9", "/a/checkout-errors/00000000000000a1/0hjamc.hjap9",
 		"/a/checkout-errors/00000000000000a1/hjap9.hjamc", "/a/x", "/a/x/y", "/a/x/y/z/w", "/a/",
 	} {
 		f := &fakeRules{rule: linkRule()}
-		wantNoRedirect(t, p, getLink(linkServer(t, f, nil), p), http.StatusNotFound)
+		wantRefused(t, p, linkServer(t, f, nil), p, http.StatusNotFound)
 		if len(f.calls) != 0 {
 			t.Errorf("%s: calls %v, want none", p, f.calls)
 		}
@@ -192,9 +265,16 @@ func TestAlertLinkRefusals(t *testing.T) {
 		err    error
 		status int
 	}{{core.ErrNotFound, http.StatusNotFound}, {core.ErrScopeDenied, http.StatusForbidden}, {errors.New("store down"), http.StatusServiceUnavailable}} {
-		wantNoRedirect(t, c.err.Error(), getLink(linkServer(t, &fakeRules{err: c.err}, nil), linkPath), c.status)
+		wantRefused(t, c.err.Error(), linkServer(t, &fakeRules{err: c.err}, nil), linkPath, c.status)
 	}
-	wantNoRedirect(t, "no service", getLink(linkServer(t, nil, nil), linkPath), http.StatusServiceUnavailable)
+	wantRefused(t, "no service", linkServer(t, nil, nil), linkPath, http.StatusServiceUnavailable)
+	bare := getLink(New(Deps{AlertRules: &fakeRules{err: core.ErrNotFound}, Org: core.OrgID{1}}), linkPath)
+	post := do(linkServer(t, &fakeRules{}, nil), http.MethodPost, "/a/x", "Accept", "text/html")
+	for name, rec := range map[string]*httptest.ResponseRecorder{"no assets": bare, "POST": post} {
+		if rec.Code != http.StatusNotFound || !strings.HasPrefix(rec.Body.String(), `{"error":`) {
+			t.Errorf("%s: %d %q, want the 404 envelope", name, rec.Code, rec.Body.String())
+		}
+	}
 }
 
 // unit TestDetachRouteUnit (#530 §3.5): DELETE …/rules/{uid}/links/{board}/{panel} answers a

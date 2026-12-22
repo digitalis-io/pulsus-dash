@@ -1298,11 +1298,27 @@ first control of the same `data-field`, since a typed secret's input is replaced
 once a save has started; its button goes with the test's answer, so the focus then goes to **Send
 test**. A test refused with field errors leaves the focus with someone who is typing.
 
+### Moving a role
+
+`MoveRole.tsx` (#764) names the holder it takes the role from and sends it as `from`; `holder_changed`
+puts the new one in its place and waits for another press. A lost answer is looked up in the contact
+point. The answer becomes the draft's base when it is the base with that role and nothing else changed
+(`onlyMoved`; a version one higher proves nothing), with typed changes kept and the role on in the draft;
+otherwise the base stays, so the next save is a conflict.
+`rebase` takes `current`'s roles, but for those the user changed. The dialog's text comes from the
+stored policy and the holder's used-by.
+
+`DeleteContactPoint.tsx` tells a route of the stored version (point it elsewhere) from one that alerts
+only still follow, and from open notifications, by the used-by lists or the refusal's `hint.refs`. For the
+default contact point the used-by count also holds notifications sent by its role, which hold nothing
+back, so it is not given as a cause; the refusal's own count is.
+
 ### Lost answers and tests
 
 The client names a new contact point (12 random characters), so a create whose answer is lost is
 looked for by that uid: found, it is the created one; not found, the next save uses the same uid, and
-`uid_taken` then means the first one landed. A test's uid reaches the new page in navigation state,
+`uid_taken` then means the first one landed. Found at version 1 it holds what this page sent; at any later
+version someone else has changed it, so it goes to the conflict dialog. A test's uid reaches the new page in navigation state,
 which is cleared before the test is sent, so a reload or Back never sends it again. A test's answer
 says when the form was changed meanwhile (`edited`) or when the point's version moved.
 
@@ -1359,6 +1375,13 @@ A contact point's form never follows the list: whether a new one starts as the d
 by the first list read. Its stored version and health are not read again; a save over a newer version is
 a conflict.
 
+**YAML** (`ImportPolicy.tsx`). A chosen file is held as `file` while the server converts it (`useAnswer`
+over `importPolicy`, always a dry run) and then becomes a change of the kind `import`, with the tree the
+server answered. Preview, save, lost answers and leaving are those of any change; the list and Try it
+show the tree as it would be. `savePolicy` stores that tree, so what is saved is what was shown. A newer
+version turns the change back into its `file`, to be converted and shown again. A return to the tab
+does not convert the file again. Export downloads the stored policy (`download.ts`).
+
 **A rule in Try it.** The rule, its labels and those it depends on are asked for with the open change, and
 again as the change goes on: a label that only the change routes on gets its row. While the server refuses
 the change as unfinished they are asked for without it, and Try it says so. A new answer is merged into the
@@ -1390,7 +1413,7 @@ summary floats on `--surface-float` with `--elevation-state`; the footer is stic
 
 ## Tests
 
-Routing (#764): `alerts/routing/*.test.ts`, `RoutingPage.test.tsx`, `TryIt.test.tsx`,
+Routing (#764): `alerts/routing/*.test.ts`, `RoutingPage.test.tsx`, `ImportPolicy.test.tsx`, `TryIt.test.tsx`,
 `RuleSideCards.test.tsx`, `HttpApiContacts.test.ts`; `e2e:routing`, `e2e:a11y-rooms`,
 `e2e:keyboard-only-rooms`.
 
@@ -1411,7 +1434,7 @@ import, a file over 16 MiB) and the import call in `src/api/HttpApiRules.test.ts
 `src/state/useRuleListParams.test.ts` and `src/api/stub/rules.test.ts` (#529);
 contact points (#763): `src/alerts/contacts/{secret,kinds,draft,errors,testResult}.test.ts`,
 `src/api/HttpApiContacts.test.ts`,
-`src/pages/alerts/contacts/{ContactPointEditorPage,DeleteContactPoint,ContactPointsPage}.test.tsx`;
+`src/pages/alerts/contacts/{ContactPointEditorPage,MoveRole,DeleteContactPoint,ContactPointsPage}.test.tsx`;
 `src/shell/Sidebar.test.tsx`; `src/pages/explore/MetricsPageCreateAlert.test.tsx`; the board's
 linked rules: `src/alerts/{boardAlerts,states,ruleChip,problemKeys,linkIntent}.test.ts(x)`,
 `src/api/HttpApiOverlays.test.ts`, `src/pages/board/PanelAlerts.test.tsx`,
@@ -1427,6 +1450,7 @@ Explore prefill in `RuleEditorPage.test.tsx` and the Create alert action in
 `e2e:panel-alert-overlays` (`e2e/panel-alert-overlays.spec.ts`, part A), and `e2e:panel-add-alert`,
 `e2e:promote-thresholds`, `e2e:create-alert-from-inspector` and `e2e:alert-drawer-backtest` (part
 A) (`e2e/{panel-add-alert,promote-thresholds,create-alert-from-inspector,alert-drawer-backtest}.spec.ts`),
-`e2e:rule-drift-resync` (`e2e/rule-drift-resync.spec.ts`, #674); `e2e:contact-point-send` and
+`e2e:rule-drift-resync` (`e2e/rule-drift-resync.spec.ts`, #674); `e2e:alert-links`
+(`e2e/alert-links.spec.ts`, #795: [links in alert messages](../server/alert-links.md)); `e2e:contact-point-send` and
 `e2e:contact-points` (`e2e/{contact-point-send,contact-points}.spec.ts`, #763); the Rules room's INP document of
 `bench:inp-rooms` (#529); `bench:backtest-drag` (#578).
