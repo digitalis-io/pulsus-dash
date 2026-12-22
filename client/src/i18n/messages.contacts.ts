@@ -170,7 +170,7 @@ export const contactsMessages = {
     'Always on for {name}: what it opened closes only when the alert resolves.',
   'contacts.incidents.heartbeat': 'A heartbeat can’t go to {name}: it would stay open and page.',
   'contacts.incidents.limit':
-    'Above the limit, alerts wait. {name} then gets the latest message of each group; any other integration gets one digest.',
+    'Above the limit, alerts wait. Then the latest message of each group goes to {name}; any other integration gets one digest.',
   'contacts.field.to': 'To',
   'contacts.hint.addresses': 'Separate addresses with commas.',
   'contacts.rule.addresses':

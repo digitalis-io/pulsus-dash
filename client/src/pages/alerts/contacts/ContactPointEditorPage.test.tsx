@@ -943,7 +943,7 @@ describe.each(PAGING)('$name (#763, #754, #756)', ({ kind, name, title, fill }) 
     expect(screen.queryByText(plain)).toBeNull();
     expect(
       screen.getByText(
-        `Above the limit, alerts wait. ${name} then gets the latest message of each group; any other integration gets one digest.`,
+        `Above the limit, alerts wait. Then the latest message of each group goes to ${name}; any other integration gets one digest.`,
       ),
     ).toBeTruthy();
   });
