@@ -108,6 +108,26 @@ the health row. Pruned jobs lose neither. For every terminal status the job's la
 copy of the outcome (`job_outcome`, `job_done_at`). The trigger fires for workers of every
 release. Both tables start empty at the upgrade.
 
+Since migration 43 (#765) the same trigger keeps the [delivery record](contact-points.md#health) of
+each integration:
+
+- It adds 1 to `sent` or `failed` of `notification_hour_counts` in the hour of `done_at` (UTC). A
+  delivered or failed outcome counts as itself, and an unsent expiry as failed. A superseded job
+  without a failed attempt counts nothing, nor does a job that expired as `not sent within delivery
+  lifetime` while its `last_error` was `rule paused`.
+- For a failed one it writes `last_failed_at`, `_kind`, `_class`, `_status` and `_reason` on
+  `pipeline_integration_health`, unless a later failure is there. The cause is the first of: the
+  token request that failed; what the job was waiting out (the secret store, the redaction policy, or
+  preparing it); an unknown outcome; the last attempt's answer; else `not_sent` and the job's
+  `last_error`.
+- It sets `last_failed`, only when it changes, except for a job that an edit of the contact point
+  ended.
+
+`last_failed` is what the screens show. `consecutive_failures` stays the watchdog's own and follows
+the table above. The health row is locked before the hour's row on every path. The trigger compares
+the worker's fixed texts (`TestOutcomeTriggerTexts` pins them). `notify.PruneJobs` (daily) deletes
+hours older than 8 days.
+
 ## Lanes
 
 The organisation's fallback is the live contact point with `is_fallback`. Each time a contact

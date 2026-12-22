@@ -494,6 +494,7 @@
   margin: 0;
   font-size: var(--font-size-sm);
   font-variant-numeric: tabular-nums;
+  text-wrap: pretty;
 }
 
 .hint {

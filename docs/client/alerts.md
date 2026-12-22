@@ -1234,10 +1234,31 @@ The list and the editor of [contact points](../server/contact-points.md). How to
 | `src/alerts/contacts/secret.ts` | `SecretDraft` (none, set, keep, clear) and `wireSecret` |
 | `src/alerts/contacts/draft.ts` | `ContactDraft`, `draftOf`, `toBody`, `checkDraft`, `rebase`, `changesOf`, `removedBy` |
 | `src/alerts/contacts/errors.ts`, `testResult.ts` | server keys to fields and words; a test's answer in words |
+| `src/alerts/contacts/week.ts` | the [delivery record](#the-health-card-765) in words: `healthMark`, `hourText`, `weekText`, `failureText`, `markedKinds` |
 | `src/api/http/contacts.ts`, `src/api/stub/contacts.ts` | the routes and their errors (`ContactConflictError`, `ContactUsedByError`); the stub, with the server's secret, version and role rules |
 | `src/pages/alerts/contacts/` | the two pages, `IntegrationCard`, `FieldControl`, `SecretField`, the side cards, the conflict and delete dialogs |
 | `src/pages/alerts/shared/` | `KindIcon`, `HealthTag`, `UsedByList`, `FormErrorSummary`, `useUnsavedGuard`, `useContactPoints`: for the routing pages too |
 | `src/i18n/messages.contacts.ts`, `src/alerts/contacts/t.ts` | the `contacts.*` strings and `tc()`, in these routes' chunks only |
+
+### The Health card (#765)
+
+`HealthCard` (`SideCards.tsx`) and the list's Health column show one tag, `HealthTag`, from
+`healthMark(hour, marked)`: the first that applies of Last message failed (marked), Every try failed,
+Some tries failed, Some messages never sent, Healthy, Nothing sent in the last hour. The first two
+have the failing colour, the next two the degraded one. `hour` is GET's `health` or the alerting
+status' `delivered1h`, `failed1h` and `unsent1h`; the tries are `failed − unsent`. `marked` is any
+current integration with `lastFailed`. The list reads it from its own answer, so the mark stays when
+the status cannot be read (then "—" for the others).
+
+In the list the tag names the marked kinds when an enabled integration is not marked: "Last message
+failed: Slack", or "Slack +1" with all of them in the tooltip and for a screen reader. It may take two
+lines.
+
+The card's lines are the tag, `hourText` (left out when nothing was sent), `weekText`, the latest
+failure's reason when any failed, and the marked kinds. `429, 429, delivered` reads "Some tries
+failed", "Last hour: 1 sent, 2 failed tries", "Last 7 d: 1 sent · 0 failed". `failureText` is the test
+result's text, with its own where that one suits only a test just pressed ("Try again"). An answer of
+an earlier release's replica has no `week`: the card then shows the tag and the last hour.
 
 ### The kind cards and icons
 

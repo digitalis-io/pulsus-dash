@@ -1422,9 +1422,45 @@ installation runs a release that obeys them. Until then they are stored but not 
 `pending_upgrade` (or `deactivated` if an older server joined later), and the fallback contact
 point is told (`rate_limits_inactive`) when that lasts.
 
+### Is a contact point working
+
+A contact point's page has a **Health** card, and the list a **Health** column:
+
+> ◉ Some tries failed
+> Last hour: 1 sent, 2 failed tries
+> Last 7 d: 1 sent · 0 failed
+
+This is one message that Slack turned away twice (429) and then took. The last hour counts **tries**,
+so it has two failed ones. The last 7 days count **messages**, each once when it is finished, so it
+has one sent and none failed.
+
+| Tag | Meaning |
+|---|---|
+| Last message failed | the last message to an integration failed for good. The list names the kind when the others are fine: "Last message failed: Slack" |
+| Every try failed | tries failed in the last hour and nothing arrived; the messages may still be retried |
+| Some tries failed | tries failed in the last hour, and others arrived |
+| Some messages never sent | a message ran out of time before a single try |
+| Healthy | everything in the last hour arrived |
+| Nothing sent in the last hour | there was nothing to send |
+
+The first that applies is shown. When messages failed, the line of the last 7 days ends with the
+latest failure ("5 failed (latest: Slack 429 at 08:02)"), and the next line says why. For the first
+week of a contact point, or after the upgrade that brought these counts, it starts "Since ‹day and
+time›".
+
+**What counts.** A message to three integrations counts three. Test sends are not counted. Neither is
+a message of a paused rule that ran out of time while it was held: nothing was wrong with the contact
+point. A message that a newer one replaced (PagerDuty, incident.io) does not count either.
+
+**What clears "Last message failed".** The next message that arrives, or 7 days. A passed test does
+not: it shows that the test arrived, not that an alert did. "Last" is the last to finish: an older
+message that runs out of retries after a newer one arrived sets it too. Disabling the integration
+hides it.
+
 ### When a contact point is refused
 
-Reading a contact point (`GET …/contact-points/{uid}`) shows its **health** over the last hour,
+The [Health card](#is-a-contact-point-working) of a contact point says why its latest message failed.
+Through the API, reading a contact point (`GET …/contact-points/{uid}`) shows its **health** over the last hour,
 the same health the alerting status shows (`healthy`, `degraded`, `failing` or `unknown`, with how
 many notifications were delivered and failed), and, when the latest one was refused before it
 reached your receiver, why

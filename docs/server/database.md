@@ -1303,6 +1303,25 @@ as "no data key uses this KEK" (`TestKeyScanMaintOnly`). The re-wrap itself is `
 server state that every role may see, no tenant row. There is no Down
 section; the reverse drops the functions and revokes the grant.
 
+## Schema (migration 43)
+
+`server/migrations/00043_delivery_counts.sql` (#765, T11 §4.6, T16-016) keeps the
+[delivery record](contact-points.md#health) of each contact point.
+
+| Object | Detail |
+|---|---|
+| `notification_hour_counts` | key `(org_id, contact_point_id, hour, integration_uid)`; `sent`, `failed` `bigint`; the RLS template; written by the outcome trigger, pruned after 8 days (`PruneHourCounts`) |
+| `pipeline_integration_health` | adds `last_failed boolean NOT NULL DEFAULT false`, `last_failed_at`, `last_failed_kind`, `last_failed_class`, `last_failed_status`, `last_failed_reason` |
+| `contact_points.counts_since` | `timestamptz NOT NULL DEFAULT now()`: when its counts begin, the migration's time for the contact points that exist |
+| `pulsus_integration_outcome()` | migration 41's body and the [delivery record](alert-watchdog.md#integration-health) |
+
+`now()` is stable, so both `ALTER`s change metadata only; each waits at most 5 s for its lock, and
+the migration can be run again when it gives up. Failures from before it are neither counted nor
+marked. A schema-42 binary serves schema 43: it names its columns, and its workers fire the new
+trigger. The week of one contact point reads the primary key: at most 168 hours for each of its
+integrations (`TestContactPointWeekPlan`). There is no Down section; the reverse restores migration
+41's function, then drops the table and the columns.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):
