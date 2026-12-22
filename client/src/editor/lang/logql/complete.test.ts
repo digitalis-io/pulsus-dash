@@ -23,6 +23,7 @@ import {
   type FakeLogData,
 } from '../../../test/fakeLogSource';
 import { CONTEXT_ROWS, caretOf } from '../../../test/logqlContextCases';
+import { parsedState } from '../../../test/parsedState';
 import { flush, wait } from '../../../test/viewIn';
 import { SuggestCache, windowBucket } from '../../suggestCache';
 import { createQueryView } from '../../view';
@@ -37,11 +38,13 @@ import { createLogSource } from './logSource';
 /** Both slots of the `autocomplete` language data at the caret of `marked`. */
 function slots(marked: string, source: LogSource) {
   const { text, pos } = caretOf(marked);
-  const state = EditorState.create({
-    doc: text,
-    selection: { anchor: pos },
-    extensions: [logqlExtensions(source)],
-  });
+  const state = parsedState(
+    EditorState.create({
+      doc: text,
+      selection: { anchor: pos },
+      extensions: [logqlExtensions(source)],
+    }),
+  );
   const list = state.languageDataAt<CompletionSource>('autocomplete', pos);
   const run = (i: number) => {
     const s = list[i];

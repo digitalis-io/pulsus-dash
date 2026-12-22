@@ -27,6 +27,7 @@ import {
   pendingPromSource,
   type FakePromData,
 } from '../../../test/fakePromSource';
+import { parsedState } from '../../../test/parsedState';
 import { destroyViews, viewIn, wait } from '../../../test/viewIn';
 import { COMPLETION_PROBE_GLOBAL } from '../../probe';
 import { SuggestCache, windowBucket } from '../../suggestCache';
@@ -47,11 +48,13 @@ function caretOf(marked: string): { text: string; pos: number } {
 /** Both `autocomplete` slots at the caret of `marked`, on an explicit context. */
 function slots(marked: string, source: PromSource) {
   const { text, pos } = caretOf(marked);
-  const state = EditorState.create({
-    doc: text,
-    selection: { anchor: pos },
-    extensions: [promqlExtensions(source)],
-  });
+  const state = parsedState(
+    EditorState.create({
+      doc: text,
+      selection: { anchor: pos },
+      extensions: [promqlExtensions(source)],
+    }),
+  );
   const list = state.languageDataAt<CompletionSource>('autocomplete', pos);
   const run = async (i: number): Promise<CompletionResult | null> => {
     const s = list[i];
@@ -644,11 +647,13 @@ describe('unit:promql-completion-probe (plan #107 §3.3, §5.3)', () => {
       work.push([t, ms, part]);
     };
     const { text, pos } = caretOf('sum(r‸');
-    const state = EditorState.create({
-      doc: text,
-      selection: { anchor: pos },
-      extensions: [promqlExtensions(fakePromSource(F))],
-    });
+    const state = parsedState(
+      EditorState.create({
+        doc: text,
+        selection: { anchor: pos },
+        extensions: [promqlExtensions(fakePromSource(F))],
+      }),
+    );
     const [s0, s1] = state.languageDataAt<CompletionSource>('autocomplete', pos);
     if (s0 === undefined || s1 === undefined) throw new Error('two slots expected');
     // As CodeMirror's `startUpdate`: both slots start in one task, each with its own context.
@@ -678,11 +683,13 @@ describe('unit:promql-completion-probe (plan #107 §3.3, §5.3)', () => {
       work.push([t, ms, part]);
     };
     const { text, pos } = caretOf('sum(r‸');
-    const state = EditorState.create({
-      doc: text,
-      selection: { anchor: pos },
-      extensions: [promqlExtensions(fakePromSource(F))],
-    });
+    const state = parsedState(
+      EditorState.create({
+        doc: text,
+        selection: { anchor: pos },
+        extensions: [promqlExtensions(fakePromSource(F))],
+      }),
+    );
     const [s0, s1] = state.languageDataAt<CompletionSource>('autocomplete', pos);
     if (s0 === undefined || s1 === undefined) throw new Error('two slots expected');
     const p0 = s0(new CompletionContext(state, pos, true));

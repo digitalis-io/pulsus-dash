@@ -1,5 +1,5 @@
 import { CompletionContext } from '@codemirror/autocomplete';
-import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
+import { syntaxTree } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
 import { newCompleteStrategy, PromQLExtension } from '@prometheus-io/codemirror-promql';
 import {
@@ -8,20 +8,21 @@ import {
   UnquotedLabelMatcher,
 } from '@prometheus-io/lezer-promql';
 import { describe, expect, it } from 'vitest';
+import { parsedState } from '../../../test/parsedState';
 import { replaceRange } from './replace';
 
 // Plan #107 §5.1, `unit:promql-replace` range rows and package parity.
 
 /** A fully parsed PromQL state on `text`. */
 function stateOf(text: string): EditorState {
-  const state = EditorState.create({
-    doc: text,
-    extensions: [
-      new PromQLExtension().activateLinter(false).activateCompletion(false).asExtension(),
-    ],
-  });
-  ensureSyntaxTree(state, text.length, 1000);
-  return state;
+  return parsedState(
+    EditorState.create({
+      doc: text,
+      extensions: [
+        new PromQLExtension().activateLinter(false).activateCompletion(false).asExtension(),
+      ],
+    }),
+  );
 }
 
 /** `marked` without its `‸`, and the caret's index. */
