@@ -105,7 +105,7 @@ request. Each such request makes a full TLS handshake. `TLSConfig` (SMTP) ignore
   `alerting_delivery_refused`, and the contact point's health shows it
   ([alert delivery](alert-delivery.md#refusals)).
 - A test send's answer gives the reason as `egress_mode`, `egress_scheme`, `egress_host` or
-  `egress_address` with the saved host (#767, [below](#what-a-tenant-learns)).
+  `egress_address` (#767, [below](#what-a-tenant-learns)).
 - Denials are counted in `dash_egress_denied_total{reason}` with the same reasons.
 
 ## What a tenant learns
@@ -113,19 +113,19 @@ request. Each such request makes a full TLS handshake. `TLSConfig` (SMTP) ignore
 A contact point's owner chooses the destination, so the reason must not become a way to map the
 internal network (#767):
 
-- **One value for a blocked address.** A test send is a probe on demand: `denied_cidr` and
-  `cluster_cidr` are both `egress_address`, so testing literal addresses does not find the cluster's
-  ranges. The delivery's health and attempt rows keep the two tokens they had since #615.
+- **One value for a blocked address.** `denied_cidr` and `cluster_cidr` are both `egress_address` in a
+  test's answer, and both `denied_cidr` in the contact point's health and the attempts history
+  (`core.DeliveryRefusal.Shown`, applied when the answer is built), so testing literal addresses does
+  not find the cluster's ranges. The rows, the logs and the metric keep the exact rule.
 - **No address.** No answer, log or row holds the address a name resolved to, the range or the
   exceptions. `egress_address` reads the same for an address typed literally, a name, a name without a
   usable answer and a cluster address. It tells no more than class `internal` did: a name that does
   not exist is `dns`, and an allowed address answers with its own class.
 - **Before DNS.** `mode`, `scheme` and `host` are decided from the URL and the policy; nothing is
   resolved.
-- **The host is the saved one**: the integration's recorded host, or the token URL's host when the
-  OAuth2 token request was refused (for `scheme`, the receiver's: a token URL is always `https`).
-  Never the port, path or query. It is left out when the contact point changed since the test was
-  enqueued, or no host is recorded. It is in the test's answer only, never in a log.
+- **No part of the destination.** A stored URL is a write-only secret (ALR-062), and its host can be
+  one too, so no answer or log repeats it. For a webhook with OAuth2 the reason is the same whether
+  the receiver or the token URL was refused.
 - **Names that change.** Each attempt is judged on its own DNS answer, and the reason is that
   attempt's only.
 - **Redirects** are not followed, so a redirect's target is never checked or named. The proxy of #750

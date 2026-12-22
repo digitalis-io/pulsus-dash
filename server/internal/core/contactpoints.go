@@ -93,6 +93,16 @@ func ValidRefusal(s string) bool {
 	return false
 }
 
+// Shown is the reason an API answer gives (#767): both address rules read denied_cidr, so a tenant
+// cannot tell the cluster's ranges from any other blocked address. The rows and the operator's logs
+// keep the exact rule.
+func (r DeliveryRefusal) Shown() DeliveryRefusal {
+	if r == RefusalClusterCIDR {
+		return RefusalDeniedCIDR
+	}
+	return r
+}
+
 // ContactPointHealth is a contact point's delivery health over DeliveryHealthWindow (T16-016):
 // its rows from the shared outcome query (DeliveryHealth reads Outcomes.Sends, as the alerting
 // status does, so both surfaces agree) and, when the newest finished notification row was
@@ -147,9 +157,8 @@ type ContactPointSaveResult struct {
 	Changed      bool
 }
 
-// ContactPointTest is the answer of a test send (T16-028): enums and numbers, and for an egress
-// refusal the saved host. Outcome is success, failed or pending; the optional fields are nil when
-// absent.
+// ContactPointTest is the answer of a test send (T16-028): enums and numbers only. Outcome is
+// success, failed or pending; the optional fields are nil when absent.
 type ContactPointTest struct {
 	Outcome        string
 	Integration    string
@@ -161,7 +170,6 @@ type ContactPointTest struct {
 	ResponseLength *int64
 	Class          *string
 	Reason         *string
-	Host           *string // the refused destination's host; egress refusals only (#767)
 }
 
 // FieldIssue is one invalid member of a contact point body: its JSON pointer from the body root

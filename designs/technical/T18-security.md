@@ -616,10 +616,11 @@ targets and the audit export sink. It is a `reqwest` client with:
   `egress.allow_plain_smtp`. Lint (`egress-dial`) refuses `net.Dial*`, `tls.Dial*`, `net/smtp`'s
   dialers and the `net.Dialer` and `tls.Dialer` methods outside `internal/egress` and the datasource
   client.
-- **What a refusal tells the tenant (#767).** A test send names the rule and the host as it was saved.
-  The two address rules (the fixed list, the cluster CIDRs) MUST read the same there, because a test is
-  a probe on demand; no answer, log or row holds a resolved address. The attempt row, the log and the
-  contact point's health keep the exact rule for the operator (#615).
+- **What a refusal tells the tenant (#767).** A test send, the contact point's health and the
+  attempts history name the rule, never the destination (a stored URL is write-only). The two address
+  rules (the fixed list, the cluster CIDRs) MUST read the same in every API answer, so that a tenant
+  cannot find the cluster's ranges; no answer, log or row holds a resolved address. The attempt row,
+  the log and the metric keep the exact rule for the operator (#615).
 
 **Audit export** (ENT-019): the SIEM sink (syslog over TLS, or OTLP logs) is reached through
 `dash-egress`. An OTLP sink MAY be a PulsusDB tenant chosen by the operator; it is the only product
@@ -899,7 +900,7 @@ See §4. The data-scope design is in T10 (draft); tenant isolation in Postgres i
 | 1.18-rc | 2026-12-09 | #641: permission `retention.write` (Admin) for the retention class routes, for #391 to provide |
 | 1.19-rc | 2026-12-14 | #662: §4.8 the organisation-owned VAPID key of the push integration |
 | 1.22-rc | 2026-12-21 | #755: T18-020 a secret whose value ends in a credential (the Teams Workflows URL) is sealed without `last4` |
-| 1.23-rc | 2026-12-22 | #767: T18-021 what a refusal tells the tenant (one value for both address rules in a test send, the saved host, never a resolved address) |
+| 1.23-rc | 2026-12-22 | #767: T18-021 what a refusal tells the tenant (one value for both address rules in every API answer, never the destination or a resolved address) |
 | 1.20-rc | 2026-12-17 | #602 ([ADR-0085](../adr/0085-credential-requests-in-webhook-delivery.md), Proposed): T18-021 one-shot client-certificate transports and `Request.Keep`; T18-030 the `oauth2_token` class and its reasons, in-memory access tokens (HMAC-keyed, ≤ 1,024, redacted), the client secret's binding to its token URL and CAs |
 
 **Changes versus the draft:**

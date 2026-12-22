@@ -173,7 +173,6 @@ type (
 		ResponseLength *int64  `json:"responseLength,omitempty"`
 		Class          *string `json:"class,omitempty"`
 		Reason         *string `json:"reason,omitempty"`
-		Host           *string `json:"host,omitempty"`
 	}
 )
 
@@ -190,7 +189,7 @@ func toCPJSON(c core.ContactPoint) cpJSON {
 		state, ratio, delivered, failed, lastDelivered, lastFailed := core.DeliveryHealth(h.Outcomes)
 		out.Health = &cpHealthJSON{WindowSeconds: int64(core.DeliveryHealthWindow / time.Second), State: string(state),
 			SuccessRatio: ratio, Delivered: delivered, Failed: failed, LastDeliveredAt: epochOrNil(lastDelivered),
-			LastFailedAt: epochOrNil(lastFailed), Reason: string(h.Reason)}
+			LastFailedAt: epochOrNil(lastFailed), Reason: string(h.Reason.Shown())}
 		if h.ReasonAt != nil {
 			out.Health.ReasonAt = epochOrNil(*h.ReasonAt)
 		}
@@ -427,5 +426,5 @@ func (a *contactRoutes) test(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, cpTestJSON{Outcome: res.Outcome, Integration: res.Integration, Kind: res.Kind, Job: res.Job.String(),
 		LatencyMs: res.LatencyMs, Status: res.Status, ContentKind: res.ContentKind, ResponseLength: res.ResponseLength, Class: res.Class,
-		Reason: res.Reason, Host: res.Host})
+		Reason: res.Reason})
 }

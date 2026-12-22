@@ -1240,14 +1240,13 @@ reached your receiver, why
 |---|---|---|
 | `scheme` | the URL is `http` and only `https` is allowed | use an `https` URL |
 | `host` | only listed hosts may receive notifications, and this one is not listed | ask the operator to allow the host |
-| `denied_cidr` | the host name resolves to a private, loopback or link-local address | use a public address, or ask the operator to open that private range to your organisation |
-| `cluster_cidr` | the host name resolves to an address inside the server's own cluster | receivers inside the cluster can never be reached; use another address |
+| `denied_cidr` | the host is at an address the rules block, usually a private one | use a public address, or ask the operator to open that private range to your organisation. Some ranges, such as the server's own cluster, can never be opened |
 | `redirect` | the receiver answered with a redirect, which is never followed | use the final URL |
 | `mode` | the operator has turned all outbound notifications off | ask the operator |
 
 A refused notification is not retried. After fixing the URL, a [test send](#test-sends) confirms
 it; the reason clears with the next delivery. The reason never shows the URL or the address, which
-are secret. (A test's answer does name the host: [when a test is refused](#when-a-test-is-refused).)
+are secret.
 
 ### What a webhook receives
 
@@ -1788,7 +1787,7 @@ A test send of an integration sends a real notification marked as a test (`alert
 the email's subject and the Teams card's title start with it too) through the same path as every notification, and answers within the
 contact point's timeout with only the receiver's HTTP status (for email, the SMTP code), the kind of content it answered,
 the answer's length, the latency and the result class (for example `timeout`, `tls`, or
-`oauth2_token` when the webhook's OAuth2 token request failed), never the answer's text. A test the server's network rules refused says which rule and which host
+`oauth2_token` when the webhook's OAuth2 token request failed), never the answer's text. A test the server's network rules refused says which rule
 ([below](#when-a-test-is-refused)). If the receiver has not answered by the timeout, the answer is `pending` with the
 job id, and the test is never sent later than that. One test per integration runs at a time. The
 route is `POST …/contact-points/{uid}/integrations/{integration}/test`
@@ -1798,8 +1797,8 @@ contact point editor.
 ### When a test is refused
 
 The operator decides which addresses notifications may go to. When those rules refuse a test, nothing
-is sent, the result class is `internal`, `reason` names the rule, and `host` is the host you saved
-(for a webhook with OAuth2, the host of the token URL if that is what was refused):
+is sent, the result class is `internal`, and `reason` names the rule. The host is that of the
+integration's URL or mail server; for a webhook with OAuth2 it can also be that of the token URL:
 
 | `reason` | What was blocked | What to do |
 |---|---|---|
@@ -1808,8 +1807,8 @@ is sent, the result class is `internal`, `reason` names the rule, and `host` is 
 | `egress_scheme` | the URL is `http` and only `https` is allowed | use an `https` URL |
 | `egress_mode` | the operator has turned all outbound notifications off | ask the operator |
 
-The answer never says which address the host has, or which range blocked it. There is no `host` when
-someone saved the contact point while the test ran. A real notification refused by the same rules
+The answer never repeats your URL, and never says which address the host has or which range blocked
+it. A real notification refused by the same rules
 shows in the contact point's [health](#when-a-contact-point-is-refused).
 
 ## When alerting itself fails

@@ -1203,9 +1203,9 @@ the next delivery.
 
 **What your users see.** A refused test send answers class `internal` with a `reason` (#767):
 `egress_mode`, `egress_scheme`, `egress_host`, or `egress_address` for both `denied_cidr` and
-`cluster_cidr`, and the `host` they saved. It never names an address, a range or which of the two
-address rules refused it, so nobody can map your network with test sends: only the log line, the
-rows, the metric and the health reason tell the two apart.
+`cluster_cidr`. The health reason and the attempts history read `denied_cidr` for both. No answer
+names the destination, an address, a range or which of the two address rules refused it, so nobody
+can map your network with test sends: only the log line, the rows and the metric tell the two apart.
 
 A webhook refused at its **OAuth2 token URL** has no attempt row and no health reason; the job keeps
 it in `token_reason`, and `alerting_delivery_token_failed` logs it with class `internal`.

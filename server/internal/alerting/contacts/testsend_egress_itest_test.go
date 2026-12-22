@@ -107,7 +107,7 @@ func TestTestSendEgressRefused(t *testing.T) {
 				if r.status != http.StatusOK || r.body["outcome"] != "failed" || r.body["class"] != "internal" || r.body["reason"] != tc.reason {
 					t.Errorf("%s: %d %s, want failed internal %s", tc.name, r.status, r.raw, tc.reason)
 				}
-				for _, part := range []string{tc.host, "example.test", "8443", path, "://"} {
+				for _, part := range []string{tc.host, "example.test", ":8443", path, "://"} {
 					if bytes.Contains(bytes.ToLower(r.raw), []byte(strings.ToLower(part))) {
 						t.Errorf("%s: answer %s has %q of the destination", tc.name, r.raw, part)
 					}

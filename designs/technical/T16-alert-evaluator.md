@@ -1886,9 +1886,9 @@ above.)*
 
 *As built (#767), a refused destination:* a test that the egress policy refused (the send, or its
 OAuth2 token request) answers class `internal` with `reason` `egress_mode`, `egress_scheme`,
-`egress_host` or `egress_address`, and the `host` as it was saved. Both address rules give
-`egress_address`, and no resolved address is returned ([T18](T18-security.md) T18-021). `host` is
-absent when the contact point changed since the test was enqueued. A refusal is not retried.
+`egress_host` or `egress_address`. Both address rules give `egress_address`, and neither a resolved
+address nor any part of the destination is returned ([T18](T18-security.md) T18-021; a stored URL is
+write-only, ALR-062). A refusal is not retried.
 
 ### 4.10 Endpoint catalogue implementation tiers
 
@@ -3126,7 +3126,7 @@ credentials.
 | 1.47-rc | 2026-12-14 | #693 part 1 ([ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), Proposed): new §4.6.2 (origins, merges, roles and topology hops as built: stage-1 results as timed Analysis events stamped at their first read, the origin term, merge sets less sticky and human-resolved incidents, the lowest number survives, combined members, path compression, roles, the write order, routing untouched, the topology seam and its metric, the reads, the roll); new T16-042 (merges keep the lowest number and never re-route); §4.6.1 the score's seams and the Analysis kind in the fold order; §4.15 `originEntity`, member `role`, `mergedInto`, merged incidents never listed; §3 AI-039 and SCN-006 add `TestIncidentStoryboardGrouping` |
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
-| 1.64-rc | 2026-12-22 | #767: T16-028 a test the egress policy refused names the rule and the saved host |
+| 1.64-rc | 2026-12-22 | #767: T16-028 a test the egress policy refused names the rule, never the destination |
 | 1.62-rc | 2026-12-22 | #754 code reviews r3 and r4: §4.9 an ordered integration gets no resolve while an inhibited member is carried; a routed rule that stops notifying retires no lineage; a superseded job with a known failed attempt counts that failure unless a newer job of its lane was delivered; the pause and meta notes; the fallback edit in admin edits |
 | 1.61-rc | 2026-12-21 | #755: §4.9 Microsoft Teams as built (one-way through a Workflows webhook: the URL as a credential, the Adaptive Card, its size limit, answers, the roll); T16-014 its HTTP rows; §4.10 notes it; §3 ALR-055 adds `itest:teams-delivery` and `itest:teams-contact-point` |
 | 1.60-rc | 2026-12-22 | #754 code and plan reviews r2: §4.9 PagerDuty's dedup key per integration and lineage, latest-wins order lanes (`order_key`, `order_seq` under the group's lock, supersede by a newer job, hold behind an in-flight one), the claim bound on ordered sends and the accepted residual, the retirement resolve (`retired`, `emptied`), admin edits, the refusals and the roll at migration 41; §3 ALR-055 adds `itest:pagerduty-resolve-handoff` and `itest:delivery-order` |

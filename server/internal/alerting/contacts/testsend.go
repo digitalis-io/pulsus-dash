@@ -67,7 +67,6 @@ type testRun struct {
 	start            time.Time
 	base             context.Context
 	job              uuid.UUID
-	version          int64 // the contact point's, under the enqueue's lock (work's goroutine only)
 	state            atomic.Int32
 	kind             atomic.Pointer[string]
 	result           chan testResult // capacity 1: the work never blocks on it
@@ -259,7 +258,6 @@ func (r *testRun) enqueue(ctx context.Context, tx *store.OrgTx, row store.Contac
 	}
 	kind := in.Kind
 	r.kind.Store(&kind)
-	r.version = row.Version
 	n, err := tx.EnqueueDeliveryJobs(ctx, []store.NewDeliveryJob{{ID: r.job, IdemKey: notify.JobKey([]byte("test:"+r.job.String()), idx),
 		ContactPointID: row.ID, IntegrationUID: in.UID, IntegrationIdx: int16(idx), IntegrationKind: in.Kind, Kind: "test", MaxAttempts: 1, // #nosec G115 -- at most 20 integrations
 		TimeoutMs: max(minTimeoutMs, send.Milliseconds()), ExpiresAt: d.Add(-expiryMargin), Fencing: 0, Payload: payload}})
@@ -293,21 +291,13 @@ func (r *testRun) poll(ctx context.Context) {
 	defer t.Stop()
 	for {
 		var o store.TestOutcome
-		var host string
 		err := r.s.db.Tx(ctx, r.org, func(ctx context.Context, tx *store.OrgTx) error {
 			var err error
-			if o, err = tx.DeliveryTestOutcome(ctx, r.job); err != nil || !o.Done {
-				return err
-			}
-			host, err = r.refusedHost(ctx, tx, o)
+			o, err = tx.DeliveryTestOutcome(ctx, r.job)
 			return err
 		})
 		if err == nil && o.Done {
-			out := testOutcome(o, r.integration, r.kindOf(), r.job)
-			if host != "" {
-				out.Host = &host
-			}
-			r.result <- testResult{out: out}
+			r.result <- testResult{out: testOutcome(o, r.integration, r.kindOf(), r.job)}
 			return
 		}
 		if err != nil && ctx.Err() == nil {
@@ -321,95 +311,31 @@ func (r *testRun) poll(ctx context.Context) {
 	}
 }
 
-// refusedHost is the host the egress policy refused, as it was saved (#767); "" when the test was
-// not refused, no host is recorded, or the contact point changed since the test was enqueued (the
-// host read now may not be the one refused).
-func (r *testRun) refusedHost(ctx context.Context, tx *store.OrgTx, o store.TestOutcome) (string, error) {
-	refusal, token := refusalOf(o)
-	if refusal == "" {
-		return "", nil
-	}
-	row, err := tx.ContactPointByUID(ctx, r.uid)
-	if errors.Is(err, core.ErrNotFound) {
-		return "", nil // deleted meanwhile
-	}
-	if err != nil {
-		return "", err
-	}
-	if token && refusal != core.RefusalScheme {
-		if row.Version != r.version {
-			return "", nil
-		}
-		return tokenHost(row.Integrations, r.integration)
-	}
-	// The receiver: also for a token request's scheme refusal, since a token URL is always https
-	// and the receiver's scheme is checked first.
-	host, _, err := tx.IntegrationHost(ctx, row.ID, r.integration)
-	if err != nil {
-		return "", err
-	}
-	// The version is read again after the host: equal to the enqueue's, the host is that version's.
-	switch row, err = tx.ContactPointByUID(ctx, r.uid); {
-	case errors.Is(err, core.ErrNotFound):
-		return "", nil
-	case err != nil:
-		return "", err
-	case row.Version != r.version:
-		return "", nil
-	}
-	return host, nil
-}
-
-// tokenHost is the host of the integration's OAuth2 token URL, a plain setting.
-func tokenHost(integrations []byte, uid string) (string, error) {
-	stored, err := decodeStored(integrations)
-	if err != nil {
-		return "", err
-	}
-	for _, in := range stored {
-		if in.UID == uid {
-			settings, _ := in.Settings.(map[string]any)
-			auth, _ := settings["auth"].(map[string]any)
-			u, _ := auth["tokenUrl"].(string)
-			return notify.URLHost(u), nil
-		}
-	}
-	return "", nil
-}
-
-// refusalOf is the egress policy's refusal of a failed test and whether its OAuth2 token request
-// was refused; "" when the policy did not refuse it. A redirect is the receiver's answer.
-func refusalOf(o store.TestOutcome) (refusal core.DeliveryRefusal, token bool) {
-	if o.Status != "failed" {
-		return "", false
-	}
-	var reason, class string
-	switch {
-	case o.Attempt != nil && o.Attempt.ErrorClass != nil:
-		reason, class = o.Attempt.Refusal, *o.Attempt.ErrorClass
-	case o.Attempt == nil:
-		reason, class, token = o.TokenReason, o.TokenClass, true
-	}
-	if class != string(secrets.ClassInternal) || testRefusal(core.DeliveryRefusal(reason)) == "" {
-		return "", false
-	}
-	return core.DeliveryRefusal(reason), token
-}
-
-// testRefusal is a refusal's reason in a test's answer (#767), "" for any other value. The two
+// testRefusal is the reason of a failed test the egress policy refused (#767): the send, or its
+// OAuth2 token request; "" for any other failure (a redirect is the receiver's answer). The two
 // address rules give one reason: a test is a probe on demand, and told apart they would let a
 // tenant find the cluster's ranges by testing addresses.
-func testRefusal(r core.DeliveryRefusal) string {
-	switch r {
+func testRefusal(o store.TestOutcome) string {
+	reason, class := o.TokenReason, o.TokenClass
+	if a := o.Attempt; a != nil {
+		reason, class = a.Refusal, ""
+		if a.ErrorClass != nil {
+			class = *a.ErrorClass
+		}
+	}
+	if class != string(secrets.ClassInternal) {
+		return ""
+	}
+	switch core.DeliveryRefusal(reason).Shown() {
 	case core.RefusalMode:
 		return "egress_mode"
 	case core.RefusalScheme:
 		return "egress_scheme"
 	case core.RefusalHost:
 		return "egress_host"
-	case core.RefusalDeniedCIDR, core.RefusalClusterCIDR:
+	case core.RefusalDeniedCIDR:
 		return "egress_address"
-	case core.RefusalRedirect:
+	case core.RefusalClusterCIDR, core.RefusalRedirect:
 	}
 	return ""
 }
@@ -421,8 +347,8 @@ func testOutcome(o store.TestOutcome, integration, kind string, job uuid.UUID) c
 	out := core.ContactPointTest{Integration: integration, Kind: kind, Job: job}
 	a := o.Attempt
 	refused := func() {
-		if refusal, _ := refusalOf(o); refusal != "" {
-			out.Reason = ptr(testRefusal(refusal))
+		if reason := testRefusal(o); reason != "" {
+			out.Reason = &reason
 		}
 	}
 	answered := func() {
