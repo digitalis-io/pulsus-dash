@@ -793,8 +793,6 @@ test.describe('e2e:a11y-rooms gallery', () => {
     await expect(
       frame(page, 'barchart-thresholds').locator('[data-bar-list] [role=option]').first(),
     ).toHaveText('2.31: 120, Failing');
-    await expect(
-      page.locator('[data-gallery-id="barchart"] [data-coverage-meter]').getByRole('status'),
-    ).toHaveText('100 %');
+    await expect(page.locator('[data-gallery-id="barchart"] [data-coverage-meter]')).toHaveCount(0);
   });
 });

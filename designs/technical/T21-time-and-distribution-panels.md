@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.12-rc · 2026-12-02 |
+| **Version** | 1.13-rc · 2026-12-22 |
 | **Milestone** | M-UI3 (state timeline; histogram CDF/ECDF overlay) · M-UI5 (standalone histogram) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0045](../adr/0045-histogram-seam.md) |
 | **Source draft** | plans (not tracked) |
@@ -100,8 +100,11 @@ histograms of histogram buckets (T21-060 to T21-069).
 **MUST** — A 3D form is a world-space engine scene. It has a depth buffer and depth-tested M1, M4 and
 M11 marks with a 3D transform (vis platform, T02-001). The camera orbits, pans and dollies, perspective
 by default with an orthographic toggle, and uses VL-023 face lighting and VL-024 fog. The interim
-Canvas 2D frame never draws a 3D form, a bevel, an extrusion, a drop shadow, an isometric projection or
-light-direction shading. Data gradients (ramps, VIZ-010) are allowed. Board-spec and `VisSpec`
+Canvas 2D frame never draws a 3D form, an extrusion, a tilt or an isometric projection. Data gradients
+(ramps, VIZ-010) are allowed, and so are lit marks in their own colour (VL-004, owner decision 2026-12-22): a
+state timeline's run is a lit bar (lighter along the top, deeper along the bottom, 4 px corners from 10 px
+wide), healthy runs at 86 % and without a glow, an alert's glowing in its own colour; a no-data run and
+forced colours stay flat. Board-spec and `VisSpec`
 validation rejects any depth, perspective, bevel, shadow or shading key on a 2D kind.
 
 #### T21-002 — One spec per kind
@@ -365,8 +368,10 @@ log-axis brush endpoints with a relative tolerance of 1e−12 (other end edges e
   fill, and its own curve in its dash (`other`: `ecdfAt` over its member slices, or Σ member counts for
   CDF).
 - **Look:** right axis 0–100 %, ticks at 25 %; ≤ 2 curve vertices per device px, exact at column
-  edges; tabular edge labels; 1 px gap between bins ≥ 6 px; fill 72 %, top edge 100 %; `hairline`
-  baseline; no radius, gradient or shadow.
+  edges; tabular edge labels, each centred on its edge's tick and moved in only where it would cross the
+  frame (the tick stays); 1 px gap between bins ≥ 6 px; `hairline` baseline. A stack takes the shared bar
+  fill (T22-001) and shades as one bar, its top segment with 2 px corners on bins ≥ 6 px (owner decision 2026-12-22);
+  forced colours draw it flat.
 
 #### T21-015 — Non-time interactions
 **MUST**
@@ -419,7 +424,7 @@ log-axis brush endpoints with a relative tolerance of 1e−12 (other end edges e
 - **Meter** (" · ", in order): `truncated`; `limited (N warnings)` (both T22-006); `k ≤ 0 not shown
   (log)`; `k infinite values not shown`; `k values out of range not shown`; `k duplicate series
   combined; c conflicts (max kept)`; `bin width widened to W (200-bin cap)`; `bins adjusted to k
-  (number limits)`; none → `100 %`. The `≤ 0`, `infinite` and `out of range` parts are buttons (Enter
+  (number limits)`; none → no meter (owner decision 2026-12-22, VIZ-027). The `≤ 0`, `infinite` and `out of range` parts are buttons (Enter
   or click) opening the meter popover: one line per source group with a non-zero count, in name order,
   e.g. "B: 1 ≤ 0, 1 infinite, 1 out of range", with members of `other (n)` suffixed "(in other (n))";
   the table's exclusion rows list the same.
@@ -427,7 +432,7 @@ log-axis brush endpoints with a relative tolerance of 1e−12 (other end edges e
 
 | Result | Plot text | Legend | Meter | Table / CSV |
 |---|---|---|---|---|
-| `empty` | "No values in this window" | none | query parts, or `100 %` | one notice row |
+| `empty` | "No values in this window" | none | query parts, or none | one notice row |
 | `noneShown` | "No values shown: " + the exclusion parts | each source group "<name> (no values shown)" | the parts and their popover | the exclusion rows per group |
 | `tooMany` | the T21-012 text | none | query parts | one notice row |
 
@@ -554,7 +559,7 @@ when every family is excluded. `tooMany` runs `bucketFamilies` only: every famil
   steps not shown`; `k non-monotonic steps not shown`; `k steps with counts out of range not shown`;
   `k families merged to the shared bounds`; `k buckets merged (number limits)`; `x ≤ 0 not shown
   (log)`; `x in (−∞, B₀] not shown (log)`; `x in buckets crossing 0 not shown (log)` (crossesZero
-  − openLower); `k duplicate series combined; c conflicts (max kept)`; none → `100 %`. x =
+  − openLower); `k duplicate series combined; c conflicts (max kept)`; none → no meter. x =
   `formatValue(x, countUnit)`.
 - Parts after `limited` are popover buttons: per source group a line of observation parts ("A: 2 ≤ 0,
   3 crossing 0"); per affected family (≤ 8, then "+k more" opens the table) "<name>: <reason>": "le is
@@ -584,7 +589,7 @@ input series. `validateFrameData` returns `{code:'bins'}` unless: `trueEdges.len
 | Result | Plot | Legend | Meter | Tooltip | Table / CSV | Inspector · selection | Facts |
 |---|---|---|---|---|---|---|---|
 | `frame` | display edges, "−∞"/"+∞" | groups, `other (n)` | T21-068 | true text, cumulative, median | bins + exclusions | `bin` · family keys | T21-066 |
-| `empty` | "No observations in this window" | none | query parts / `100 %` | none | notice row | none | null |
+| `empty` | "No observations in this window" | none | query parts / none | none | notice row | none | null |
 | `noneShown` | "No observations shown: " + parts | "(no observations shown)" each | parts + popover (families) | none | exclusion and family rows | none | null |
 | `tooMany` | T21-012 text | none | query parts | none | notice + "not processed" rows | none | null |
 
@@ -1085,7 +1090,7 @@ script in Node, which I-G ports as the fixture generator. The file and gate are 
 | I-F | H6 "zero-drawable group and panel" | log; groups A [1,10], C [0] → C not drawn, legend "C (no values shown)", no C curve. Log; A [0,0], B [0,+Inf] → `noneShown` with A {nonPositive 2}, B {nonPositive 1, infinite 1}: plot "No values shown: 3 ≤ 0 not shown (log) · 1 infinite values not shown"; legend A, B "(no values shown)"; popover "A: 2 ≤ 0", "B: 1 ≤ 0, 1 infinite"; table rows A ≤ 0 2, B ≤ 0 1, B infinite 1 |
 | I-F | H6c "exclusion precedence" (`unit:dist-bins`; `e2e:hist-inspect`, `e2e:table-csv`) | log; A [−1e−300, −1, 0, 1, 10, +Inf, 1e300] → infinite 1, outOfRange 2 (−1e−300, 1e300), nonPositive 2, drawable 2; meter "2 ≤ 0 not shown (log) · 1 infinite values not shown · 2 values out of range not shown"; popover "A: 2 ≤ 0, 1 infinite, 2 out of range"; table rows A ≤ 0 (log) 2, infinite 1, out of range 2 |
 | I-F | H7 "non-finite and duplicates" | range A ts 0…3 [1,NaN,+Inf,2], A′ (same labels) ts [0] [5], B [−Inf,3] → values {5,2,3}, received 5, drawable 3; meter "2 infinite values not shown · 1 duplicate series combined; 1 conflicts (max kept)" |
-| I-F | H8a "empty, too many, interim buckets notice" (`histogram.test.ts` · `unit:dist-bins`; until I-G replaces the notice) | no series → `empty`, meter `100 %`; truncated → meter "truncated"; 2 000 001 samples → `tooMany`, no worker started, no legend, table = 1 notice row; instant series with `le` and differing timestamps → the interim `buckets` result (main thread, no worker) with the plot text "Histogram buckets: choose Heatmap; bucket histograms come with #206", no legend, meter query parts, table = 1 notice row; one `le` series among others → the same `buckets` result, never binned as values |
+| I-F | H8a "empty, too many, interim buckets notice" (`histogram.test.ts` · `unit:dist-bins`; until I-G replaces the notice) | no series → `empty`, no meter; truncated → meter "truncated"; 2 000 001 samples → `tooMany`, no worker started, no legend, table = 1 notice row; instant series with `le` and differing timestamps → the interim `buckets` result (main thread, no worker) with the plot text "Histogram buckets: choose Heatmap; bucket histograms come with #206", no legend, meter query parts, table = 1 notice row; one `le` series among others → the same `buckets` result, never binned as values |
 | I-G | H8 "empty, too many, buckets" (rewritten by #206; `histogram.test.ts` · `unit:dist-bins`) | no series; truncated; 95 families `{pod="p00"…"p94"}` × the 21 H22 bounds = 1 995 series, the first 1 994 with 1 002 samples and the last with 2 013 (2 000 001); instant families with differing timestamps; one B1 family among 2 plain series → `empty`, "truncated"; `tooMany`, no worker, table = notice row + 95 "not processed" rows; the instant result → a `buckets` frame (never values); the mixed one → B1 counts and "2 series without le not shown". Covers T21-012, T21-060, T21-068 |
 | I-F | H9 "groups and other" (+ gallery `histogram-groups-other` · `golden:interim-gallery`, `golden:greyscale`) | version v1…v9 (drawable 10…2) plus one series without it (1) → v1…v7 with patterns and dashes [0…6]; `other (3)` = v8, v9, "version absent", `grid`, last; value `other` → `"other"`; greyscale: 8 marks distinct |
 | I-F | H10 "other payload and rows" | in H9 (c 1), click `other` → target `group` {key 'other', name 'other (3)', other true}, `members` [{v8,3},{v9,2},{version absent,1}], count 6; table: v8, v9, "version absent" rows, shown as `other (3)` |
@@ -1214,3 +1219,4 @@ None.
 | 1.10-rc | 2026-11-30 | #208 Part 2 (numbered after #404's 1.8-rc and #170's 1.9-rc) (I-F-b): the seam ADR is [ADR-0045](../adr/0045-histogram-seam.md): the value brush's band is `HistogramSpec.xRange` (no `setXRange`) and the brush a `select` with an `xRange` item (no new event key); `BinInspectorTarget` gains `range`, `groupBy` and `keys`; `FrameSummary` gains `histogram` and `facts`. Board spec v21 (after v16 to v20) adds the §5 histogram keys; `vis.thresholds` on a histogram is `board.json.unknownKey`. A refused worker (CSP, Trusted Types) leaves the page's runs on the main thread. Outliers: bars with values are ≥ 2 px and isolated tails carry a caret |
 | 1.11-rc | 2026-11-30 | Owner decision 2026-11-30: T21-003 identity is the visible name; category patterns are the opt-in "Patterns on charts" preference (off by default, on under forced colours or high contrast); the no-data and stale hatch stays, subtler (half ink, finer strokes); state glyphs only where they fit (19 px wide, 15 px tall), once centred on a merged narrow span of one state, never touching, with a top-edge tick under the preference; the reduction alert cues lose their glyphs |
 | 1.12-rc | 2026-12-02 | #551: §5 option `queryType` on the histogram (board spec v29, T22-020): `instant` is the instant source of T21-012 on a board panel |
+| 1.13-rc | 2026-12-22 | Owner decision 2026-12-22 ([VL-004](../product/08-visual-language.md#vl-004--a-problems-glow-outshines-the-rest)): T21-001 allows lit marks and gives the state timeline's lit runs; T21-014 a stack takes the shared bar fill and the edge labels move in at the frame's edge; the histogram's meter is hidden when nothing is missing |

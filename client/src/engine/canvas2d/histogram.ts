@@ -1,8 +1,8 @@
 /**
  * The Canvas 2D histogram (ADR-0045; T21-013 to T21-015, T21 §4.6): the interim drawing behind the
  * `ChartFrame` seam, with the marks the engine port (I-F2, #209) draws in M1, M3 and M8. Bars over
- * the value bins from the pure transforms (`vis/transforms/histogram.ts`): stacked segments at a
- * 72 % fill with the group's pattern and a full top edge, or overlaid groups at a 12 % fill under a
+ * the value bins from the pure transforms (`vis/transforms/histogram.ts`): stacked segments in the
+ * shared bar fill (T22-001) with the group's pattern, or overlaid groups at a 12 % fill under a
  * 1.5 px step outline in the group's dash; a count axis on the left, nice-rounded, with value
  * guides; the edge labels (`binLabels`, thinned to fit, the last always kept); a baseline; the
  * value brush band (`spec.xRange`, the `selection` token) behind the bars; and, with a CDF or
@@ -10,7 +10,7 @@
  * overlay: one per group in its colour and dash), at most one vertex per CSS px and exact at the
  * column edges. A selection that matches dims every bar and redraws the selected counts at full
  * strength under a 2 px `focus` step outline per group (T21-015). Bins at least 6 px wide keep a
- * 1 px gap; no radius, gradient or shadow. Forced colours draw flat full fills (`plain`).
+ * 1 px gap. Forced colours draw flat full fills (`plain`).
  *
  * Outliers stand out (ADR-0045): a bar with values is never thinner than 2 px (grown upward), and
  * the bins of an isolated tail (`outlierBins`) carry a small caret above their bars in `text`.
@@ -30,6 +30,7 @@ import {
   type BinLayout,
 } from '../../vis/transforms/histogram';
 import type { HistogramFrame, HistogramSpec, PlotRect, XRange } from '../api';
+import { fillBar } from './barFill';
 import type { Ctx2D } from './ctx';
 import type { LayerInput, LayerModel } from './draw';
 import type { PatternTiles } from './patternTiles';
@@ -69,9 +70,10 @@ const CARET_W = 6;
 const CARET_H = 4;
 const CARET_GAP = 3;
 
-/** The share of the fill (stack) and of the overlay's unpatterned fill (T21-014). */
-const STACK_FILL = 0.72;
+/** The share of the overlay's unpatterned fill (T21-014); a stack takes the shared bar fill. */
 const OVERLAY_FILL = 0.12;
+/** The top corners of a stack, on bins wide enough to show them (CSS px). */
+const TOP_RADIUS = 2;
 /** Bins at least this wide keep a 1 px gap. */
 const GAP_FROM_PX = 6;
 /** The overlay outline and the curves (CSS px). */
@@ -162,14 +164,26 @@ function valueAtPx(
 }
 
 interface Label {
+  /** The edge's own place: its tick. */
+  readonly tick: number;
+  /** The text's centre: the tick's, moved in where the text would cross a canvas edge. */
   readonly at: number;
   readonly text: string;
   readonly w: number;
 }
 
 /** The labels left to right without overlap, the last edge always kept. */
-function thinLabels(ctx: Ctx2D, labels: readonly string[], xs: readonly number[]): Label[] {
-  const all = labels.map((text, i) => ({ at: xs[i] ?? 0, text, w: ctx.measureText(text).width }));
+function thinLabels(
+  ctx: Ctx2D,
+  labels: readonly string[],
+  xs: readonly number[],
+  right: number,
+): Label[] {
+  const all = labels.map((text, i) => {
+    const tick = xs[i] ?? 0;
+    const w = ctx.measureText(text).width;
+    return { tick, at: Math.max(w / 2, Math.min(right - w / 2, tick)), text, w };
+  });
   const last = all[all.length - 1];
   const fits = (a: Label, b: Label): boolean => b.at - b.w / 2 >= a.at + a.w / 2 + LABEL_GAP;
   const out: Label[] = [];
@@ -319,13 +333,17 @@ export function drawHistogram(
         const yTop = Math.min(yAt(below + n), yBot - MIN_BAR_PX);
         tops.push(yTop);
         ctx.globalAlpha = alpha;
-        const share = mode === 'stack' ? STACK_FILL : OVERLAY_FILL;
-        ctx.fillStyle = plain ? colour : withAlpha(colour, share);
-        ctx.fillRect(x0, yTop, x1 - x0, yBot - yTop);
         if (mode === 'stack') {
+          // The shared bar fill: a stack shades as one bar, its top segment with the round corners.
+          const total = stackBelow(f, counts, f.groups.length, b);
+          const top = below + n >= total;
+          const rect = { x: x0, y: yTop, w: x1 - x0, h: yBot - yTop };
+          const r = top && x1 - x0 >= GAP_FROM_PX ? TOP_RADIUS : 0;
+          fillBar(ctx, rect, 'top', colour, r, plain, top, { end: yAt(total), base });
           patterned(i, d.tiles, grp.pattern, [x0, yTop, x1 - x0, yBot - yTop]);
-          ctx.fillStyle = colour;
-          ctx.fillRect(x0, yTop, x1 - x0, 1);
+        } else {
+          ctx.fillStyle = plain ? colour : withAlpha(colour, OVERLAY_FILL);
+          ctx.fillRect(x0, yTop, x1 - x0, yBot - yTop);
         }
         ctx.globalAlpha = 1;
       }
@@ -356,25 +374,14 @@ export function drawHistogram(
   const edgeXs = f.collapsed
     ? [plot.x + plot.width / 2]
     : Array.from(layout.edgePx, (p) => plot.x + p);
-  const shown = thinLabels(ctx, labels, edgeXs);
+  const shown = thinLabels(ctx, labels, edgeXs, i.cssW - space['2']);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
   for (const l of shown) {
     ctx.fillStyle = c.axis;
-    ctx.fillRect(Math.round(l.at), base, 1, size['chart-tick']);
+    ctx.fillRect(Math.round(l.tick), base, 1, size['chart-tick']);
     ctx.fillStyle = c.axisText;
-    // A label that would cross a canvas edge is aligned to that edge instead.
-    const y = base + size['chart-tick'] + space['1'];
-    if (l.at - l.w / 2 < 0) {
-      ctx.textAlign = 'left';
-      ctx.fillText(l.text, 0, y);
-    } else if (l.at + l.w / 2 > i.cssW - space['2']) {
-      ctx.textAlign = 'right';
-      ctx.fillText(l.text, i.cssW - space['2'], y);
-    } else {
-      ctx.textAlign = 'center';
-      ctx.fillText(l.text, l.at, y);
-    }
+    ctx.fillText(l.text, l.at, base + size['chart-tick'] + space['1']);
   }
   // The isolated tails' carets, above each bin's tallest bar.
   const outliers = outlierBins(f);

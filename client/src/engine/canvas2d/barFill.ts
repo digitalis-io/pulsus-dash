@@ -18,9 +18,9 @@ const HIGHLIGHT_MIX = 0.35;
 const HIGHLIGHT_ALPHA = 0.6;
 /** The sheen across the bar: its lit side mixes toward white, its far edge toward black. */
 const SHEEN_LIGHT_MIX = 0.55;
-const SHEEN_LIGHT_ALPHA = 0.16;
+const SHEEN_LIGHT_ALPHA = 0.34;
 const SHEEN_SHADE_MIX = 0.45;
-const SHEEN_SHADE_ALPHA = 0.2;
+const SHEEN_SHADE_ALPHA = 0.42;
 /** Bars narrower than this (CSS px across) get no sheen: it would only muddy the colour. */
 export const SHEEN_MIN_ACROSS = 6;
 
@@ -105,6 +105,33 @@ export function barPath(ctx: Ctx2D, b: BarRect, end: ValueEnd, r: number): void 
       break;
   }
   ctx.closePath();
+}
+
+/** Whether an `#RRGGBB` ground is light: shade reads as ink on it, not as depth. */
+export const isLight = (ground: string): boolean => parseInt(ground.slice(3, 5), 16) > 127;
+
+/**
+ * A track's shade: a shallow groove, dark along its upper (or left) edge and lit along the other,
+ * the inverse of the bar that lies in it.
+ */
+export function grooveFill(
+  ctx: Ctx2D,
+  c: { readonly background: string; readonly text: string },
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  horizontal: boolean,
+): CanvasGradient {
+  const g = horizontal
+    ? ctx.createLinearGradient(0, y, 0, y + h)
+    : ctx.createLinearGradient(x, 0, x + w, 0);
+  // Ink on a light ground reads far stronger than shade on a dark one.
+  const light = isLight(c.background);
+  g.addColorStop(0, withAlpha(darken(c.background, 1), light ? 0.12 : 0.42));
+  g.addColorStop(0.45, withAlpha(darken(c.background, 1), 0));
+  g.addColorStop(1, withAlpha(c.text, light ? 0.02 : 0.07));
+  return g;
 }
 
 /** Fills one bar: gradient, value-end radius and (unless off) highlight; one flat fill when `plain`. */

@@ -1,17 +1,18 @@
 /**
  * The hover readout's placement: the card never covers the plot, and sits as close to the cursor as
  * it can. It hugs the plot on one of four sides: above or below (over the panel's header band or
- * axis, horizontally on the cursor), or right or left (vertically on the cursor). The nearest side
- * that fits on screen wins; the side it is already on is kept until another is clearly nearer, so
- * the card does not jump as the cursor crosses the middle. Every position is clamped to the
+ * axis, horizontally on the cursor), the nearer that fits on screen; only when neither does, right or
+ * left (vertically on the cursor). The side it opened on is kept for the whole hover, so it moves with
+ * the cursor along one line and never sweeps across the plot. Every position is clamped to the
  * viewport. The card is a manual popover in the top layer, so no panel or grid clips it.
  */
-import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { HoverEvent, PlotRect } from '../engine/api';
 import { formatHourMinute } from '../i18n/format';
 import { t } from '../i18n/t';
 import { useTimeZone } from '../state/timeZone';
 import { space } from '../styles/tokens';
+import { endGlide, glideTo, placeAt } from './glide';
 
 /** A rectangle in viewport CSS px. */
 export interface Box {
@@ -40,17 +41,17 @@ export interface ReadoutInput {
   readonly viewport: { readonly width: number; readonly height: number };
   /** The space between the card and the plot, and the card and the viewport edge. */
   readonly gap: number;
-  /** The side the card is on now, kept unless another side is nearer by more than `SWITCH_PX`. */
+  /** The side the card is on now, kept for as long as it fits. */
   readonly side?: ReadoutSide;
 }
-
-/** How much nearer another side must be before the card moves off its current side. */
-export const SWITCH_PX = 32;
 
 /** `v` clamped to [lo, hi]; `lo` wins when the range is empty. */
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(v, hi));
 }
+
+/** Added to a place beside the plot, so it is taken only when neither above nor below fits. */
+const BESIDE = 1e6;
 
 export function placeReadout(p: ReadoutInput): ReadoutPlacement {
   const { plot, card, viewport, gap } = p;
@@ -72,13 +73,17 @@ export function placeReadout(p: ReadoutInput): ReadoutPlacement {
     const dy = Math.max(c.y - p.cursorY, 0, p.cursorY - (c.y + card.height));
     return Math.hypot(dx, dy);
   };
+  const place = (c: ReadoutPlacement): ReadoutPlacement => ({ x: c.x, y: c.y, side: c.side });
+  const kept = candidates.find((c) => c.fits && c.side === p.side);
+  if (kept !== undefined) return place(kept);
   let best: ReadoutPlacement | null = null;
   let bestD = Infinity;
   for (const c of candidates) {
     if (!c.fits) continue;
-    const d = distance(c) - (c.side === p.side ? SWITCH_PX : 0);
+    const beside = c.side === 'left' || c.side === 'right';
+    const d = distance(c) + (beside ? BESIDE : 0);
     if (d < bestD) {
-      best = { x: c.x, y: c.y, side: c.side };
+      best = place(c);
       bestD = d;
     }
   }
@@ -134,12 +139,23 @@ function setOpen(el: HTMLElement, open: boolean): void {
   if (!open && el.matches(':popover-open')) el.hidePopover();
 }
 
-const px = (v: number): string => `${String(Math.round(v))}px`;
+export interface ReadoutOptions {
+  /** In 3D: beside the pointer, inside the modal (`placeNear`), not outside the panel. */
+  readonly near?: boolean;
+  /**
+   * The card follows the pointer itself, move by move, and not only each new anchor (a chart's
+   * hover steps from sample to sample, and its values come a little behind the pointer).
+   */
+  readonly track?: boolean;
+  /** What lies under the plot and stays readable with the card below: the time labels' band. */
+  readonly foot?: number;
+}
 
 /**
  * Places the readout `tip` for an anchor (host CSS px) outside the panel of `host`, beside
- * `plot`. Null hides it. The first placement after showing skips the follow transition, so the
- * card fades in where it belongs rather than sliding from the corner.
+ * `plot`. Null hides it. It glides there (`glide.ts`); the first placement after showing is a cut,
+ * so the card fades in where it belongs rather than sliding from the corner. While it is shown it
+ * only grows wider: a value one digit shorter would otherwise shift the whole card.
  */
 export function useReadout(
   tipRef: RefObject<HTMLElement | null>,
@@ -147,53 +163,81 @@ export function useReadout(
   anchor: { readonly xCss: number; readonly yCss: number } | null,
   plot: PlotRect | null,
   deps: readonly unknown[],
-  /** In 3D: beside the pointer, inside the modal (`placeNear`), not outside the panel. */
-  near = false,
+  { near = false, track = false, foot = 0 }: ReadoutOptions = {},
 ): void {
+  /** The pointer over the host (viewport CSS px); null when it left or a key took over. */
+  const pointer = useRef<{ readonly x: number; readonly y: number } | null>(null);
+  /** Moves the shown card for a cursor, with the boxes measured at the last anchor. */
+  const follow = useRef<((x: number, y: number) => void) | null>(null);
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!track || host === null) return;
+    const move = (e: PointerEvent): void => {
+      pointer.current = { x: e.clientX, y: e.clientY };
+      follow.current?.(e.clientX, e.clientY);
+    };
+    const drop = (): void => {
+      pointer.current = null;
+    };
+    host.addEventListener('pointermove', move, { passive: true, capture: true });
+    host.addEventListener('pointerleave', drop);
+    host.addEventListener('keydown', drop, true);
+    return () => {
+      host.removeEventListener('pointermove', move, true);
+      host.removeEventListener('pointerleave', drop);
+      host.removeEventListener('keydown', drop, true);
+    };
+  }, [hostRef, track]);
   useLayoutEffect(() => {
     const tip = tipRef.current;
     const host = hostRef.current;
     if (tip === null || host === null) return;
     if (anchor === null) {
+      follow.current = null;
       setOpen(tip, false);
+      endGlide(tip);
       delete tip.dataset['follow'];
+      tip.style.minWidth = '';
       return;
     }
     const fresh = tip.dataset['follow'] === undefined;
     setOpen(tip, true);
     const h = host.getBoundingClientRect();
     const pr = plot ?? { x: 0, y: 0, width: h.width, height: h.height };
+    const card = { width: tip.offsetWidth, height: tip.offsetHeight };
+    tip.style.minWidth = `${String(card.width)}px`;
     const bounds = (host.closest<HTMLElement>('[role="dialog"]') ?? host).getBoundingClientRect();
-    const placed = near
-      ? placeNear({
-          bounds,
-          card: { width: tip.offsetWidth, height: tip.offsetHeight },
-          cursorX: h.x + anchor.xCss,
-          cursorY: h.y + anchor.yCss,
-          gap: space['2'],
-        })
-      : placeReadout({
-          panel: panelOf(host).getBoundingClientRect(),
-          plot: { x: h.x + pr.x, y: h.y + pr.y, width: pr.width, height: pr.height },
-          card: { width: tip.offsetWidth, height: tip.offsetHeight },
-          cursorX: h.x + anchor.xCss,
-          cursorY: h.y + anchor.yCss,
-          viewport: {
-            width: document.documentElement.clientWidth,
-            height: document.documentElement.clientHeight,
-          },
-          gap: space['2'],
-          ...(fresh ? {} : { side: tip.dataset['side'] as ReadoutSide }),
-        });
+    const panel = panelOf(host).getBoundingClientRect();
+    const viewport = {
+      width: document.documentElement.clientWidth,
+      height: document.documentElement.clientHeight,
+    };
     // Without the popover top layer the card stays absolute in the host.
     const [ox, oy] = popoverSupported(tip) ? [0, 0] : [h.x, h.y];
-    tip.dataset['side'] = placed.side;
-    tip.style.translate = `${px(placed.x - ox)} ${px(placed.y - oy)}`;
-    if (fresh) {
-      // Commit the start position before the follow transition is enabled.
-      tip.getBoundingClientRect();
-      tip.dataset['follow'] = '';
+    const put = (cursorX: number, cursorY: number, cut: boolean): void => {
+      const placed = near
+        ? placeNear({ bounds, card, cursorX, cursorY, gap: space['2'] })
+        : placeReadout({
+            panel,
+            plot: { x: h.x + pr.x, y: h.y + pr.y, width: pr.width, height: pr.height + foot },
+            card,
+            cursorX,
+            cursorY,
+            viewport,
+            gap: space['2'],
+            ...(cut ? {} : { side: tip.dataset['side'] as ReadoutSide }),
+          });
+      tip.dataset['side'] = placed.side;
+      (cut ? placeAt : glideTo)(tip, placed.x - ox, placed.y - oy);
+    };
+    const live = track ? pointer.current : null;
+    put(live?.x ?? h.x + anchor.xCss, live?.y ?? h.y + anchor.yCss, fresh);
+    if (track) {
+      follow.current = (x, y) => {
+        put(x, y, false);
+      };
     }
+    tip.dataset['follow'] = '';
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the caller lists what moves the card
   }, deps);
 }

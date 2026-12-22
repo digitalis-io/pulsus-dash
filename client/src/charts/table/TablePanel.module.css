@@ -56,7 +56,8 @@
   top: 0;
   width: max-content;
   min-width: 100%;
-  background: var(--surface-1);
+  border-radius: var(--radius-xs) var(--radius-xs) 0 0;
+  background: var(--surface-2);
 }
 
 .body {
@@ -68,7 +69,7 @@
 .row {
   display: grid;
   grid-template-columns: var(--table-template);
-  width: var(--table-width);
+  width: max(100%, var(--table-width));
   height: var(--table-row);
   align-items: stretch;
 }
@@ -173,7 +174,11 @@
   gap: var(--space-0-5);
   padding-right: var(--space-1);
   color: var(--text-muted);
-  font-weight: var(--font-weight-medium);
+  font-weight: var(--font-weight-semibold);
+}
+
+.headCell:is(.frozen0, .frozen1, .frozen2) {
+  background: var(--surface-2);
 }
 
 .sortButton {
@@ -196,6 +201,20 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Over a column of numbers: the name ends where they do, its menu before it. */
+.headEnd {
+  padding-right: var(--space-2);
+  padding-left: var(--space-1);
+}
+
+.headEnd .sortButton {
+  justify-content: flex-end;
+}
+
+.headEnd .menuButton {
+  order: -1;
 }
 
 .sortButton:hover .headText {

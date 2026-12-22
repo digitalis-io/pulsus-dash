@@ -68,7 +68,7 @@ import { useTimeContext } from '../../../state/useTimeContext';
 import { isApplePlatform } from '../../../theme/platform';
 import pages from '../../pages.module.css';
 import { FormErrorSummary } from '../shared/FormErrorSummary';
-import { KindIcon } from '../shared/KindIcon';
+import { HUE_CLASS, KindIcon, KindMark } from '../shared/KindIcon';
 import { CONTACT_POINTS_KEY, useContactPoints } from '../shared/useContactPoints';
 import { routesText, rulesText } from '../shared/UsedByList';
 import { useUnsavedGuard } from '../shared/useUnsavedGuard';
@@ -781,15 +781,17 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
                 {KINDS.map((k) => (
                   <Button
                     key={k.kind}
-                    className={cx(styles['choice'])}
+                    className={cx(HUE_CLASS, styles['choice'])}
+                    data-hue={k.hue}
                     onPress={() => {
                       add(k);
                     }}
                   >
-                    <KindIcon kind={k.kind} />
+                    <KindMark kind={k.kind} />
+                    <KindIcon kind={k.kind} large />
                     <span className={cx(styles['choiceText'])}>
                       <span className={cx(styles['choiceName'])}>{tc(k.label)}</span>
-                      <span className={cx(styles['hint'])}>{tc(k.what)}</span>
+                      <span className={cx(styles['choiceWhat'])}>{tc(k.what)}</span>
                     </span>
                   </Button>
                 ))}

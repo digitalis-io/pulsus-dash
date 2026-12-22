@@ -10,7 +10,6 @@ import type { FrameData, StatTile, TimeWindow, VisSpec } from '../api';
 import { EMPTY_COVERAGE } from '../../data/frames';
 import { FOLLOW_MS } from '../controller/morph';
 import { Canvas2DEngine } from './Canvas2DEngine';
-import { STAT_FONT } from './layout';
 import {
   harness,
   LINE_NONE,
@@ -86,7 +85,7 @@ function shown(h: Harness): string {
   }
   return ops
     .slice(from)
-    .filter((o) => o.op === 'fillText' && o.font === STAT_FONT)
+    .filter((o) => o.op === 'fillText' && o.font.startsWith('700 '))
     .map((o) => String(o.args[0]))
     .join('');
 }

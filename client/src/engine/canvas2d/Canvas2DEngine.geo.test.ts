@@ -186,6 +186,29 @@ async function atFit(spec: Partial<GeoMapSpec> = { motion: 'cut' }): Promise<Geo
   return h;
 }
 
+describe('unit:geo-forced-colours', () => {
+  it('markers are lit, and flat under forced colours', async () => {
+    const mod = await loadGeoModule();
+    const lit = async (forced: boolean): Promise<boolean> => {
+      const h = harness(Canvas2DEngine, {
+        loadGeo: () => Promise.resolve(mod),
+        clockNow: true,
+        media: (q) => forced && q.includes('forced-colors'),
+      });
+      h.frame.setSpec(geoSpec({ motion: 'cut' }));
+      h.frame.setData(geoData());
+      h.frame.resize(1024, 512, 1);
+      await settle();
+      h.flush();
+      const ops = h.visible().ops;
+      expect(ops.some((o) => o.op === 'arc')).toBe(true);
+      return ops.some((o) => o.op === 'fill' && (o.stops?.length ?? 0) > 0);
+    };
+    expect(await lit(false)).toBe(true);
+    expect(await lit(true)).toBe(false);
+  });
+});
+
 describe('unit:geo-scene-lifecycle', () => {
   it('(a) geomap, then line, then the load resolves: no scene, no geo listener, no event', async () => {
     const d = deferred();

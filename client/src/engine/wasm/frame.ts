@@ -22,7 +22,7 @@
  * | `applied`, `drawn` seqs | extended to 53 bits against the frame's last published seq: the acks `settled()` compares |
  * | `setOverlay(o)` (C2b) | an Overlay record (the hover and the box band); before `created` held, the latest |
  * | `select(x, y)` (C2b) | a Select record; before `created` dropped (no stage can exist yet) |
- * | `hover` (C2b) | only for the latest Overlay: none while one is held or unpublished, and only when the event's `oseq` extends to the last published Overlay's seq |
+ * | `hover` (C2b) | for the latest Overlay, or an earlier one of the pointer's current run (its uninterrupted moves): none from before a leave or a key, nor while one of those is held or unpublished |
  * | `select` (C2b) | forwarded as `{source: 'pointer', item}`: it answers what was on screen |
  * | `setData(d)` (D2) | a series array registered against a chunk of this worker's epoch (`chunkRefs`) → `data-chunk`; else the values |
  * | `chunk-missing` (D2) | the values of the last `setData`, when it went by reference to that chunk |
@@ -221,6 +221,15 @@ export class WasmFrame implements EngineFrame {
   /** The last published Overlay's seq (53-bit), and whether a later one is still unpublished. */
   private lastOseq = 0;
   private overlayUnpublished = false;
+  /**
+   * The first Overlay of the pointer's current run: while it moves, each answer since then is a
+   * place it was just at, and is shown. An Overlay that is not the pointer's, or its first one,
+   * starts a run, so no answer from before a leave or a key is.
+   */
+  private runOseq = 0;
+  private pointerRun = false;
+  /** Whether the unpublished Overlay (and each one it replaced) only moves the pointer on. */
+  private runsOn = true;
   /** The latest `resize()` call, and whether its record is still unpublished. */
   private size: Size = [0, 0, 1];
   private resizeUnpublished = false;
@@ -380,6 +389,9 @@ export class WasmFrame implements EngineFrame {
 
   /** The hover and the box band (plan #68 C2b §4.2): an Overlay record, held before `created`. */
   setOverlay(o: OverlayState): void {
+    const pointer = o.hover.kind === 'pointer';
+    this.runsOn = this.runsOn && pointer && this.pointerRun;
+    this.pointerRun = pointer;
     this.record('overlay', (r) => {
       this.overlayUnpublished = true;
       r.overlay(this.id, o);
@@ -503,6 +515,8 @@ export class WasmFrame implements EngineFrame {
     this.lastSeq = seq;
     if (kind === REC_OVERLAY) {
       this.lastOseq = seq;
+      if (!this.runsOn) this.runOseq = seq;
+      this.runsOn = true;
       this.overlayUnpublished = false;
       return;
     }
@@ -564,9 +578,14 @@ export class WasmFrame implements EngineFrame {
       case 'created':
         return;
       case 'hover':
-        // Only the latest Overlay's hover counts (plan #68 C2b §4.2).
-        if (this.held.has('overlay') || this.overlayUnpublished) return;
-        if (extendSeq(this.lastSeq, ev.oseq) !== this.lastOseq) return;
+        // The latest Overlay's hover counts (plan #68 C2b §4.2), and while the pointer moves on, each
+        // one of its run: the worker answers a little behind, and dropping every answer but the
+        // last would freeze the readout until the pointer rests.
+        if (this.held.has('overlay') || !this.runsOn) return;
+        {
+          const seq = extendSeq(this.lastSeq, ev.oseq);
+          if (seq < this.runOseq || seq > this.lastOseq) return;
+        }
         this.emit('hover', withNoValue(ev.ev));
         return;
       case 'select':

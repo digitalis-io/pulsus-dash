@@ -1477,10 +1477,12 @@ The tick posts the `select` events of the drained records first, then each frame
 `a11y`, the completions' `stage` and `drawn`, and `applied`.
 
 **On the main thread** (`WasmFrame`): an Overlay before `created` is held (the latest); a click
-before `created` is dropped (no stage can exist). A `hover` is accepted only for the latest
-Overlay: none while an Overlay is held or waiting in the ring, and only when its `oseq` extends to
-the last published Overlay's seq, so a hover of an Overlay older than a layout change never shows
-(`e2e:engine-hover` H5). `select` is forwarded as `{source: 'pointer', item}`, ungated: it answers
+before `created` is dropped (no stage can exist). A `hover` is accepted for the latest
+Overlay and, while the pointer moves without a break, for every earlier Overlay of that run: the worker
+answers a little behind, and dropping all but the last answer would freeze the readout until the pointer
+rests. A key, a leave or a layout change starts a new run, and no answer from before it is accepted, nor
+any while it is held or waiting in the ring, so a hover of an Overlay older than a layout change never
+shows (`e2e:engine-hover` H5). `select` is forwarded as `{source: 'pointer', item}`, ungated: it answers
 what was on screen. `ControlledFrame` forwards a `hover` unless null follows null. `RoutingFrame`
 emits `hover: null` once when it unbinds a frame whose last hover was shown (a restart, a fallback,
 the kind swap).

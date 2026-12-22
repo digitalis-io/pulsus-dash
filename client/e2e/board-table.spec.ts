@@ -124,7 +124,18 @@ test.describe('e2e:table-panel (fake)', () => {
     await expect(hosts.getByText('2 of 3 rows')).toBeVisible();
     // Resize instance by 2 × 8 px.
     const sep = grid.getByRole('separator', { name: 'Resize instance' });
+    // The column shares the panel's spare room: focused, its separator says the width on screen.
+    const least = Number(await sep.getAttribute('aria-valuenow'));
+    await sep.focus();
+    await expect(sep).not.toHaveAttribute('aria-valuenow', String(least));
+    // A double click fits it to its contents, once and for all.
+    await sep.dblclick();
+    await expect
+      .poll(async () => Number(await sep.getAttribute('aria-valuenow')))
+      .toBeLessThan(least);
     const width = Number(await sep.getAttribute('aria-valuenow'));
+    await sep.dblclick();
+    await expect(sep).toHaveAttribute('aria-valuenow', String(width));
     await sep.focus();
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('ArrowRight');

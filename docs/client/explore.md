@@ -106,7 +106,7 @@ result, `MetricsPage` builds `barchartModel(result, {title: 'Query result', rate
 undefined, thresholds: null})` (memoised on the result and the rate) and `ResultCard` draws a
 `CategoryChart` in the chart host (a chart's height plus the meter's line) instead of `ChartFrame`:
 
-- the coverage meter under the bars (`100 %`, `limited (…)`, `truncated`, `showing k of n…`), whose
+- the coverage meter under the bars, when something is missing (`limited (…)`, `truncated`, `showing k of n…`), whose
   Narrow is Explore's Narrow;
 - the table view: Shift+T in the chart (also from the `tooSmall` notice) opens `PanelTable`, and
   again returns to the chart, with focus on the listbox (or the notice); the state is the card's;

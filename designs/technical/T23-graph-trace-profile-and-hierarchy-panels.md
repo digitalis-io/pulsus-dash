@@ -54,7 +54,7 @@ Non-goals:
 | [VIZ-078](../product/05-visualisation-catalogue.md#viz-078--shared-3d-chart-features) | §4 (T23-019) | `e2e:flame3d-controls` |
 | [SRF-046](../product/04-surfaces.md#srf-046--flame-graph-diff-and-top-table) | §4 (T23-006, T23-013, T23-023), §5 (type switcher) | `e2e:flame-types`; `e2e:flame-baseline-range`; `unit:flame-diff`; `unit:flame-diff-cost` |
 | [INT-016](../product/03-interaction-model.md#int-016--esc-and-enter-ladder) | §4 (T23-011) | `e2e:flame-escape` |
-| [VL-004](../product/08-visual-language.md#vl-004--deviation-glow-is-the-only-effect) | §4 (T23-006, T23-015) | `golden:flame3d` |
+| [VL-004](../product/08-visual-language.md#vl-004--a-problems-glow-outshines-the-rest) | §4 (T23-006, T23-015) | `golden:flame3d` |
 
 ## 4. Design
 
@@ -229,7 +229,7 @@ outlined, callees below. 3D: callers Z < 0, f at 0, callees Z > 0.
 #### T23-015 — Look within 08
 **MUST** — Only VL-023 light, VL-024 fog (sparing selected, focused, suspects, labels), grid, contact
 shadows, T02-007 motion, and glow clamp(g_f/0.10, 0, 1) on regressed functions
-([VL-004](../product/08-visual-language.md#vl-004--deviation-glow-is-the-only-effect)); none without
+([VL-004](../product/08-visual-language.md#vl-004--a-problems-glow-outshines-the-rest)); none without
 a baseline.
 
 #### T23-016 — Renderer path

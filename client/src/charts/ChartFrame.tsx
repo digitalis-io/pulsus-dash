@@ -118,6 +118,8 @@ import { tooltipOf, withoutTooltip } from '../vis/tooltip';
 import { namedHover, seriesNames } from '../vis/legendFormat';
 import { useAreaAllowed, useGlowAllowed } from './useAreaAllowed';
 import { useStateMembers } from './useStateMembers';
+import { BOTTOM } from '../engine/canvas2d/layout';
+import { glideTo } from './glide';
 import { useReadout } from './readout';
 import {
   noteCut,
@@ -1429,7 +1431,8 @@ function ChartFrameBody({
     isGeo || !card ? null : hover,
     summary?.plot ?? null,
     [hover, summary, selected, isGeo, in3d, card],
-    in3d,
+    // The card follows the pointer itself, and leaves the time under the plot readable.
+    { near: in3d, track: !isGeo, foot: noCrosshair ? 0 : BOTTOM },
   );
 
   // The hovered time's pill on the time axis under the crosshair, kept inside the plot's width.
@@ -1439,7 +1442,7 @@ function ChartFrameBody({
     const p = summary.plot;
     const half = pill.offsetWidth / 2;
     const x = Math.min(Math.max(hover.xCss, p.x + half), p.x + Math.max(half, p.width - half));
-    pill.style.translate = `${px(Math.round(x - half))} ${px(p.y + p.height + space['0-5'])}`;
+    glideTo(pill, x - half, p.y + p.height + space['0-5']);
   }, [hover, summary]);
 
   // The geomap's tooltip beside the hovered mark, flipped at the edges (CSSOM, T18-004).

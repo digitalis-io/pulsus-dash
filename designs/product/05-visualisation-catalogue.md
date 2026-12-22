@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.23-rc · 2026-11-30 |
+| **Version** | 1.24-rc · 2026-12-22 |
 | **Requirement area** | `VIZ` |
 | **Source draft** | plans/05-visualisation-catalogue.md (not tracked) |
 | **Depends on** | [03 Interaction model](03-interaction-model.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [04 Surfaces](04-surfaces.md) · [07 Alerting](07-alerting.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -494,12 +494,13 @@ within 16 ms of the keypress, badged ⚡ local, and is replaced by the server re
 **MUST** · M-UI1 · SRE, Engineer, Platform
 
 Every viewport MUST carry a coverage meter that states when its data is sampled, truncated, missing
-a shard (timeout), missing a dimension (cardinality cap) or limited by retention. Full coverage MUST
-be shown as such ("100 %"), never as absence of the meter.
+a shard (timeout), missing a dimension (cardinality cap) or limited by retention. When nothing is
+missing, a chart panel's meter is hidden and the chart takes its line (owner decision 2026-12-22); a
+map and a list, whose counts are part of their reading, show "100 %".
 
 *Acceptance:* Given a query for which PulsusDB returns `truncated: true`, when the viewport renders,
 then the coverage meter shows "truncated" with a one-click "narrow" suggestion; and given a complete
-result, it shows "100 %".
+result, a chart panel shows no meter and a map's reads "100 %".
 
 #### VIZ-028 — Distribution vis available
 **MUST** · M-UI3 · SRE, Engineer, Platform, Business
@@ -611,9 +612,10 @@ then it morphs to its 3D form and back; and the vis spec schema rejects depth or
 Every 3D vis MUST be a real 3D scene: geometry with depth in world space, a camera the user can
 orbit, pan and dolly (perspective by default; the orthographic toggle of VIZ-078 is a projection of
 the same scene), depth-tested occlusion, and lighting per [08](08-visual-language.md) VL-023. A 2D vis
-MUST NOT imitate depth: no bevels, extruded-looking fills or textures, drop shadows, isometric skins
-or lighting-like gradient shading. Gradients that encode data (VIZ-010 gradient fill, ramps of VL-006)
-are not shading. Every metrics vis type has a true 3D form under VIZ-031 (D16, 2026-11-29); any other
+MUST NOT pretend to a third dimension: no extrusion, tilt, perspective or isometric skin, and nothing
+that changes a length, an angle or an area. Its marks MAY be lit in their own colour, with a soft
+shadow under a pie (VL-004, owner decision 2026-12-22); the light is a look of the theme, never an
+option of a panel. Every metrics vis type has a true 3D form under VIZ-031 (D16, 2026-11-29); any other
 vis type either has one or stays 2D.
 
 *Acceptance:* Given each 3D vis at its milestone, when the camera orbits between two poses, then a mark
@@ -1776,6 +1778,7 @@ board.
 | 1.20-rc | 2026-11-29 | #404 ([T29](../technical/T29-3d-forms-of-the-metrics-kinds.md)): VIZ-038 drops "a pie MUST NOT be rendered in 3D" for comparison rings that are never tilted, keeping the 6-part guard in 2D and 3D (following D16); the VIZ-031 note links T29; Table 5-4a rows Stat columns, Comparison layers and rings, State skyline and Point lanes |
 | 1.22-rc | 2026-11-30 | Owner request: VIZ-150 Colour by series, value or thresholds ([T30](../technical/T30-colour-by.md)); numbered after #482's 1.21-rc |
 | 1.23-rc | 2026-11-30 | Owner decision: VIZ-085 look: the 3D workspace modal, the waterfall in one cool hue with a white selected lane and a warm comparison lane, a Perspective toggle on a level floor, no darkening |
+| 1.24-rc | 2026-12-22 | Owner decision 2026-12-22 ([08](08-visual-language.md) VL-004): VIZ-086 a 2D panel's marks may be lit in their own colour, never tilted or foreshortened; VIZ-027 a chart panel's coverage meter is hidden when nothing is missing |
 
 ## Resolved during formalisation
 

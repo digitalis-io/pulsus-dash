@@ -13,6 +13,7 @@ import { fkey } from '../../test/categoryFixtures';
 import { harness, type Harness } from '../../test/engineHarness';
 import { capMarks, categoryCoverage } from '../../vis/reduce';
 import { EMPTY_COVERAGE } from '../../data/frames';
+import { lighten } from './barFill';
 import { Canvas2DEngine } from './Canvas2DEngine';
 import { splitValue } from './gauge';
 import { arcStroke } from './gaugeTiles';
@@ -114,7 +115,7 @@ describe('unit:gauge-canvas gauge (T22-032)', () => {
     expect(s.kind).toBe('gauge');
     expect(s.seriesShown).toBe(1);
     const stroke = arcStroke({ x: 0, y: 0, width: 300, height: 200 });
-    expect(stroke).toBe(6);
+    expect(stroke).toBe(20);
     const st = strokes(h);
     // The track: the text colour at 9 %, on the panel and on a card alike.
     const track = withAlpha(colours.text, 0.09);
@@ -122,20 +123,24 @@ describe('unit:gauge-canvas gauge (T22-032)', () => {
     expect(st.some((o) => o.strokeStyle === colours.state.watch && o.lineWidth === stroke)).toBe(
       true,
     );
-    // The bands on the track itself: each non-OK band's stretch in its state colour at 35 %.
+    // The bands on the track: each non-OK band's stretch tinted, its edge in the full state colour.
     const bands = st.filter((o) => o.lineWidth === stroke).map((o) => o.strokeStyle);
-    expect(bands).toContain(withAlpha(colours.state.watch, 0.35));
-    expect(bands).toContain(withAlpha(colours.state.failing, 0.35));
+    expect(bands).toContain(withAlpha(colours.state.watch, 0.26));
+    expect(bands).toContain(withAlpha(colours.state.failing, 0.26));
+    const edges = st.filter((o) => o.lineWidth === stroke * 0.2).map((o) => o.strokeStyle);
+    expect(edges).toEqual([colours.state.watch, colours.state.failing]);
     expect(h.layer().calls('clip').length).toBeGreaterThanOrEqual(2);
-    // The value-axis ramp along the arc (T22-001): the ground at 25 % at min, clear at the value.
+    // The ramp along the arc (T22-001): deep at min, its own colour, a lit tip; then the bead.
     const ramp = h.layer().calls('createConicGradient');
     expect(ramp).toHaveLength(1);
     const stops = h
       .layer()
       .calls('addColorStop')
       .map((o) => o.args[1]);
-    expect(stops).toContain(withAlpha(colours.background, 0.25));
-    expect(stops).toContain(withAlpha(colours.background, 0));
+    expect(stops).toContain(colours.state.watch);
+    expect(stops).toContain(lighten(colours.state.watch, 0.28));
+    const beads = h.layer().calls('fill');
+    expect(beads.some((o) => o.fillStyle === lighten(colours.state.watch, 0.92))).toBe(true);
     // The figures, then the unit at half their size in text-muted; min and max at the ends.
     const t = texts(h);
     // A single tile names its state over the value; the figures carry no glyph.
@@ -156,10 +161,13 @@ describe('unit:gauge-canvas gauge (T22-032)', () => {
     expect(h.layer().calls('createRadialGradient').length).toBeGreaterThanOrEqual(1);
   });
 
-  it('an OK value has no halo; a failing one the strongest (VL-004); ticks on a large arc', () => {
+  it('an OK value glows calmly in its own colour; a failing one the strongest (VL-004); ticks on a large arc', () => {
     const ok = harness(Canvas2DEngine);
     show(ok, gauge(), stats([tile(1, 40, 'ok')]), 600, 400);
-    expect(strokes(ok).some((o) => o.shadowBlur > 0)).toBe(false);
+    const calm = strokes(ok).filter((o) => o.shadowBlur > 0);
+    expect(calm).toHaveLength(1);
+    // Below a watch's 35 %, so a problem always outshines it.
+    expect(calm[0]?.shadowColor).toBe(withAlpha(colours.state.ok, 0.35 * 0.7));
     const h = harness(Canvas2DEngine);
     show(h, gauge(), stats([tile(1, 95, 'failing')]), 600, 400);
     const halo = strokes(h).filter((o) => o.shadowBlur > 0);
@@ -185,7 +193,7 @@ describe('unit:gauge-canvas gauge (T22-032)', () => {
   it('bands: false draws no ring; no thresholds draws the value in its series colour', () => {
     const h = harness(Canvas2DEngine);
     show(h, gauge({ bands: false }), stats([tile(1, 87, 'watch')]));
-    expect(strokes(h).some((o) => o.strokeStyle === withAlpha(colours.state.failing, 0.35))).toBe(
+    expect(strokes(h).some((o) => o.strokeStyle === withAlpha(colours.state.failing, 0.26))).toBe(
       false,
     );
     const plain = harness(Canvas2DEngine);

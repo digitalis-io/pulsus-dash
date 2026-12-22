@@ -219,7 +219,13 @@ series:
    `series-1`; `debug` → `series-5`; `trace` → `series-4`.
 2. Otherwise `series-{1 + (key_hash mod 8)}`, the low three bits of the key's last hex digit.
 
-Heatmap cells use `ramp[min(8, floor(9 · count / max))]`; zero counts are not filled.
+Heatmap cells use `ramp[rampIndex(count, max)]` (`palette.ts`): a log scale over the three decades below
+the largest count, so three steps a decade; smaller counts take step 0 and zero counts are not filled
+(VL-006). On a linear scale one large bucket would push every other into the lowest step.
+
+The palette is vivid in both themes and is checked by `unit:palette` (`src/styles/seriesPalette.test.ts`):
+one lightness (±3 L*), apart under each kind of colour vision, 3:1 on the surfaces, and 4.5:1 for
+`text-on-tint` on it.
 
 ### Patterns on charts (opt-in)
 
@@ -447,19 +453,21 @@ also shot in greyscale (`golden:greyscale`).
   a11y summary read the raw buckets. A NaN cell is never filled and has no hover row (#63,
   [T02 §4.4](../../designs/technical/T02-vis-engine.md#44-lod-decimation-and-precision) gaps rule).
 - **Stat** (#282 Part 2a, [Panels › Stat tiles](panels.md#stat-tiles-282-part-2a)). The formatted
-  value in 32 px semibold, left-aligned at x 12, its middle at y = min(28, h / 2); the DOM subline
-  (the threshold text) sits under it, and the head is `STAT_HEAD` = 72 px. With series data whose
+  value in bold, centred, at 36 % of the frame's height (32 to 80 px, `statValuePx`; smaller when it
+  would be wider than the frame), its unit at 55 % of that; the DOM subline (the threshold text) sits
+  under it, and the head is `statHead(h)`, 72 px at the smallest value. With series data whose
   first series has at least one finite value in the window, and a frame at least 104 px tall
-  (`SPARK_MIN_H`), a **sparkline** runs under the head: the rect `{ x: 0, y: 72, width: w,
-height: h − 72 }`, the window across it; the finite values' max is at `y + 1.5` and their min at
-  `y + 0.75 × height` (the middle of that band when they are equal), in the series colour, 1.5 px
-  with round joins. It is a trend glyph: it joins the finite points inside the window across
+  (`SPARK_MIN_H`), a **sparkline** runs under the head: the rect `{ x: 0, y: statHead(h), width: w,
+height: h − statHead(h) }`, the window across it; the finite values' max is at `y + 1.5` and their min at
+  `y + 0.75 × height` (the middle of that band when they are equal), 2.1 px with round joins (1.5 px
+  when dense), brightening towards now and ending in a lit dot on the newest point. It is a trend glyph: it joins the finite points inside the window across
   absent and non-finite ones (a sparse series on the step grid is mostly absent points), runs on to
   the nearest finite point past each end (clipped to the rect), and a single finite point in the
-  window is a dot of radius 1.5 px. The value is drawn with tabular figures (`fillTabular`). Under the line an area from the first to the last
-  finite point, closed straight down to the rect's bottom, fades from `opacity.area` to clear. A
+  window is a dot of radius 1.5 px. While it counts, the value is drawn with tabular figures (`fillTabular`); at rest its figures
+  space naturally. Under the line an area from the first to the last
+  finite point, closed straight down to the rect's bottom, fades from 42 % to clear. A
   scalar, a series with no finite value in the window, a shorter frame or a spec with
-  `graphMode: 'none'` draws the value alone, in the same place. The board sets `graphMode: 'none'`
+  `graphMode: 'none'` draws the value alone, its middle at 44 % of the height. The board sets `graphMode: 'none'`
   from the panel's `options.graphMode` (`boards/panelRun.ts`,
   [T22 §5.1](../../designs/technical/T22-value-categorical-and-table-panels.md#51-seam-types-every-field-readonly-in-the-files));
   absent and `sparkline` leave it absent, which draws the sparkline (#297,
@@ -1051,22 +1059,24 @@ The tooltip is a DOM readout card that never covers the plot. It is a manual pop
 descendant of its frame. `placeReadout` (`src/charts/readout.ts`, `unit` tests in
 `readout.test.ts`) places it, in order:
 
-1. just right of the panel (the board panel `[data-panel]` around the frame, else the frame),
-   vertically centred on the cursor;
-2. just left of the panel, when the right has no room;
-3. above the plot (over the panel's header band), centred on the cursor, when neither side has room
-   (a full-width panel or a narrow screen);
-4. below the plot, when there is no room above either.
+1. above or below the plot, whichever is nearer the cursor and fits on screen, centred on the cursor;
+   below, it leaves the time labels' band (26 px) free, so the hovered time stays readable;
+2. right or left of the panel (the board panel `[data-panel]` around the frame, else the frame), only
+   when neither fits.
 
-Every position is clamped to the viewport with an 8 px gap. `useReadout` applies it with CSSOM
+The side it opens on is kept for the whole hover while it fits, so the card moves along one line and
+never sweeps across the plot. Every position is clamped to the viewport with an 8 px gap. `useReadout` applies it with CSSOM
 (`style.translate`, allowed by the CSP, T18-004) and sets `data-side` to the side chosen. The card
-follows the cursor with a 60 ms `translate` transition and fades in over `--motion-quick` (100 ms);
-under reduced motion it neither moves nor fades. Without popover support it falls back to an
+**glides** (`src/charts/glide.ts`, `unit:glide`): each display frame covers a fixed share of what is left, by
+elapsed time (time constant 38 ms), so it moves at the pointer's speed at any refresh rate and lands on a
+whole pixel. On a chart it follows the pointer itself between two hover answers (`track`), until a key or
+a leave hands it back to the hover's anchor. While shown it only grows wider, so a shorter value does not
+shift it. It fades in over `--motion-quick` (100 ms); under reduced motion it neither glides nor fades. Without popover support it falls back to an
 absolute card in the frame. The same placement serves the bar chart's `MarkTooltip`, level with the
 marked bar. The geomap's tooltip keeps its place beside the mark.
 
 While the crosshair hovers a time chart, the hovered time also shows as a pill on the time axis
-under the crosshair (`[data-hover-time]`, kept within the plot's width). `ChartFrame`'s `onHover`
+under the crosshair (`[data-hover-time]`, kept within the plot's width), gliding with the card. `ChartFrame`'s `onHover`
 reports each hover and its end; `useHoveredValues` turns it into the legend's hovered values (the
 board legend table, the compact legend and the Explore series table): the **Last** column shows the
 value at the crosshair under a "Value at hh:mm" header (`[data-hovered-label]`), a series with no
@@ -1474,7 +1484,7 @@ with `setHistogramEnv` (`src/test/fakeHistogramWorker.ts`).
 `histogramMeterParts(c, unit)` lists, in order: `truncated`, `limited (N warnings)`, "k ≤ 0 not shown
 (log)", "k infinite values not shown", "k values out of range not shown", "k duplicate series
 combined; c conflicts (max kept)", "bin width widened to W (200-bin cap)", "bins adjusted to k
-(number limits)"; none → `100 %`. `histogramCoverageText` joins them with " · ". Counts go through
+(number limits)"; none → `100 %`, and the panel hides the meter. `histogramCoverageText` joins them with " · ". Counts go through
 `formatValue(n, none)` (2 000 000 → `2M`); the widened width through the panel unit.
 `exclusionLines` gives the popover lines per source group ("B: 1 ≤ 0, 1 infinite", members of
 `other (n)` as "B (in other (3)): …"), `noneShownText` the plot text of `noneShown`, and
@@ -1507,8 +1517,8 @@ and draws, in the layer pass:
   clamped to the domain, over a 1 px `chart-axis` baseline at 0. Its colour is the state colour
   when the row has a state, else `series-{1 + seriesColourIndex(row)}` (T22-004), drawn by
   `barFill.ts`: an alpha ramp from full at the value end to 70 % at the base, a 1 px lighter
-  highlight on the value edge and a 3 px (`radius.tag`) radius on the value-end corners only; no
-  pattern or shadow (T22-001). Under forced colours (`(forced-colors: active)`) the fill is plain.
+  highlight on the value edge, from 6 px across a sheen (bright along one side, deep along the other)
+  and a 3 px (`radius.tag`) radius on the value-end corners only; no pattern or shadow (T22-001). Under forced colours (`(forced-colors: active)`) the fill is plain.
   A non-finite value has no bar and the value label `no data`.
 - **Text:** names and value labels are `BAR_FONT` (the UI sans, 12 px); names `text-muted`,
   shortened with a middle ellipsis, values `text` just past the bar end. The value-axis ticks keep

@@ -1239,11 +1239,18 @@ The list and the editor of [contact points](../server/contact-points.md). How to
 | `src/pages/alerts/shared/` | `KindIcon`, `HealthTag`, `UsedByList`, `FormErrorSummary`, `useUnsavedGuard`, `useContactPoints`: for the routing pages too |
 | `src/i18n/messages.contacts.ts`, `src/alerts/contacts/t.ts` | the `contacts.*` strings and `tc()`, in these routes' chunks only |
 
+### The kind cards and icons
+
+The editor offers each kind as a card lit in the kind's colour: a wash from the top left corner, a line
+along the top edge and a large faint icon behind the text (`KindMark`, decoration only). Its icon is a lit key
+(`KindIcon`; `large` on the cards, `small` in lists, dark when `off`) with the glyph in `text-on-tint`. A
+card rises to the pointer and its colour strengthens. Forced colours drop the washes and the marks.
+
 ### Adding a kind
 
 1. Add a `define({…})` to `kinds.ts` and to `KINDS`: `kind`, `label`, `what` (the Add menu's line),
    `help` (where the values come from, as text: the build refuses outside URLs), an `icon`, a `hue`
-   (1 to 6; it says which kind, never a state), the `fields` and a one-line `summary`.
+   (1 to 6, a series colour in `KindIcon.module.css`; it says which kind, never a state), the `fields` and a one-line `summary`.
 2. Each field has the JSON `pointer` of its setting, a `type`, a `label` and a `rule`: what the
    field accepts, shown for the server's `contact.<pointer>.invalid`. `when` makes a field depend on
    the form (a field that no longer applies is removed from the settings), `binds` names the secret

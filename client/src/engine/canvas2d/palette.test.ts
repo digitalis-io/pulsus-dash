@@ -5,7 +5,7 @@ import { harness, LINE_NONE, seriesData, seriesFrame } from '../../test/engineHa
 import { colour, seriesPalette } from '../../styles/tokens';
 import { StateEncoding } from '../../theme/stateEncoding';
 import { Canvas2DEngine } from './Canvas2DEngine';
-import { seriesColourIndex, themeColours } from './palette';
+import { rampIndex, seriesColourIndex, themeColours } from './palette';
 import { barFills } from '../../test/barFills';
 
 const TS = [0, 1_000, 2_000];
@@ -132,5 +132,42 @@ describe('unit:state-colours (T02-004)', () => {
         expect(c.stateText[s]).toBe(colour[t][`${s}-text`]);
       }
     }
+  });
+});
+
+describe('unit:ramp-index (T21-012)', () => {
+  it('spans three decades below the largest count, nine steps, three a decade', () => {
+    const max = 1_000;
+    expect(rampIndex(max, max)).toBe(8);
+    // A third of a decade a step: 1000 → 464 → 215 → 100.
+    for (const [count, step] of [
+      [470, 8],
+      [460, 7],
+      [220, 7],
+      [210, 6],
+      [101, 6],
+      [99, 5],
+      [10.1, 3],
+      [1.01, 0],
+    ] as const)
+      expect(rampIndex(count, max), String(count)).toBe(step);
+  });
+
+  it('a smaller count still shows, in the lowest step; none for zero, NaN or an empty map', () => {
+    expect(rampIndex(1, 1e6)).toBe(0);
+    expect(rampIndex(0, 10)).toBeNull();
+    expect(rampIndex(NaN, 10)).toBeNull();
+    expect(rampIndex(5, 0)).toBeNull();
+  });
+
+  it('never falls as the count grows, and is the same at any scale of counts', () => {
+    let last = -1;
+    for (let k = 1; k <= 4_096; k++) {
+      const at = rampIndex(k, 4_096) ?? -1;
+      expect(at).toBeGreaterThanOrEqual(last);
+      expect(rampIndex(k * 1024, 4_096 * 1024)).toBe(at);
+      last = at;
+    }
+    expect(last).toBe(8);
   });
 });

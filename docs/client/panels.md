@@ -135,7 +135,7 @@ tooltip.
 `CategoryChart` (`client/src/charts/CategoryChart.tsx`) observes its cell and fits the model at
 the cell's whole-pixel size (the caller's `sizeMemo` first). It mounts a `ChartFrame` with the
 fit's spec and data, or shows the `tooSmall` text in place of the plot. Under the cell, one line of
-the control height holds the meter and, when names or value labels are hidden by the fit or by
+the control height holds the meter (when something is missing) and, when names or value labels are hidden by the fit or by
 the layout, a note: `Names hidden — panel too narrow`, `Values hidden — panel too narrow` or
 `Names and values hidden — panel too narrow`. A resize that keeps the cap and the stage keeps the
 fit object, so the frame is not given new data; a 0 × 0 cell keeps the last fit.
@@ -237,7 +237,9 @@ and how many rows in it were not drawn (`omittedWorst`), the values outside a fi
 `Completeness` as received.
 
 `coverageText(coverage, timeZone?)` joins the parts that apply with ` · `, in this order; with none
-it reads `100 %`. Counts are en-GB grouped (`1,000`).
+it reads `100 %`, and the chart panels (bar chart, pie, stat, gauge, bullet, bar gauge, histogram) show no
+meter: it speaks only when something is missing, and the chart takes its line. A map and a list widget
+still show `100 %`. Counts are en-GB grouped (`1,000`).
 
 | Part | Text |
 |---|---|
@@ -488,9 +490,9 @@ A stat panel (Canvas 2D only: stat never routes to the WASM engine, `engine/rout
 
 ```
 ┌ header: Error ratio  [■ Failing]          ┐  the tag: StateGlyph variant tag, data-stat-chip, data-state
-│ 85.4                     ← the value: STAT_FONT, left, x = 12, its middle at y = min(28, height / 2)
-│ ■ ≥ 0.05 SLO breach      ← the DOM subline: y 48..68, 12 px in from each side
-│ ╱╲__╱╲  shaded           ← the sparkline: x 0..width, y 72..height (flush with the card's edges)
+│          85.4            ← the value: bold, centred, statValuePx(height) (36 %, 32 to 80 px)
+│   ■ ≥ 0.05 SLO breach    ← the DOM subline, centred under the value line, 12 px in from each side
+│ ╱╲__╱╲  shaded         • ← the sparkline: x 0..width, y statHead(height)..height, a lit dot at now
 └───────────────────────────────────────────┘
 ```
 
@@ -505,16 +507,17 @@ A stat panel (Canvas 2D only: stat never routes to the WASM engine, `engine/rout
   take no width from the title while hidden.
 - **Body.** A stat's body has no padding (`.panel[data-panel-vis='stat'] > .body`, board and
   preview), so the chart fills it. `StatStack` is one grid row, the chart cell; the threshold text
-  (`[data-stat-threshold]`) is absolutely placed over it at `top: 8 + 40` px, 12 px from each side,
-  12 px text on a 20 px line, one line with an ellipsis, `pointer-events: none`. This row is
+  (`[data-stat-threshold]`) is absolutely placed over it under the value line, whose height it derives in
+  `cqh` as the engine does (`data-trend` when there is a sparkline; else the value's middle is at 44 % of
+  the tile), 12 px from each side, centred, 12 px text on a 20 px line, one line with an ellipsis, `pointer-events: none`. This row is
   reserved: a stat without thresholds shows no text but keeps the head, and a later delta
   (VIZ-095) will take it.
 - **The head.** `STAT_HEAD` = 8 (inset) + 40 (the value line, `ceil(32 × 1.25)`) + 20 (the
-  subline) + 4 = 72 px. 72 + `size.chart-sparkline` (32) = `SPARK_MIN_H` (104 px), ADR-0022's
+  subline) + 4 = 72 px; `statHead(h)` grows it with the value. 72 + `size.chart-sparkline` (32) = `SPARK_MIN_H` (104 px), ADR-0022's
   rule: a frame lower than 104 px draws no sparkline. A 3-row stat (116 px, a body of 80 px) has
   none; 4 rows draw it.
 - **The sparkline.** When the first series has at least one finite point in the window and the
-  frame is at least 104 px tall: the rect `{x: 0, y: 72, width, height − 72}`; x spans the whole
+  frame is at least 104 px tall: the rect `{x: 0, y: statHead, width, height − statHead}`; x spans the whole
   width; the points' max is at `y + chart-line`, the min at `y + 0.75 × height`, equal values at
   the middle of that band. The line joins the finite points across absent ones (ADR-0022 §4), and
   runs on to the nearest finite point past each end of the window, clipped to the rect, so a point
@@ -524,13 +527,14 @@ A stat panel (Canvas 2D only: stat never routes to the WASM engine, `engine/rout
   the window's ends included, clipped), closed straight down to the rect's bottom at the last
   point's x and back at the first point's (never to the window's corners), filled with a vertical
   gradient from
-  `withAlpha(colour, opacity.area)` (0.28) at the rect's top to `withAlpha(colour, 0)` at its
-  bottom; then the line is stroked (`chart-line`, round joins). One point in the window is a dot,
+  42 % at the rect's top to clear at its bottom; then the line is stroked (1.4 × `chart-line`, round
+  joins, brightening towards now) over a faint wide pass when it is not dense, and the newest point gets a
+  lit dot. Table cells and forced colours keep the plain line over `opacity.area` (0.28). One point in the window is a dot,
   with no area.
-- **The number.** Drawn with tabular figures (`engine/canvas2d/tabular.ts` `fillTabular`): a 2D
+- **The number.** While it counts, drawn with tabular figures (`engine/canvas2d/tabular.ts` `fillTabular`): a 2D
   context has no `font-variant-numeric`, so each digit is drawn centred in a cell as wide as the
-  widest digit of `STAT_FONT`, and the other characters (sign, separator, unit) at their own width.
-  A number that counts on a refresh keeps its width.
+  widest digit of its font, and the other characters (sign, separator, unit) at their own width.
+  A number that counts on a refresh keeps its width; at rest the digits space naturally.
 - **On a refresh** ([The range morph › The refresh follow](range-morph.md#the-refresh-follow)): the
   number counts from the one on screen to the new one, the sparkline glides with the window and its
   value range eases, all over `motion.range-follow` on `easing-out`; the threshold text's colour and
@@ -571,13 +575,13 @@ aggregate's share is the sum of its members' (`pieRowShare`), never its value's;
 members' sum (`pieSum`), and when that sum is past the largest double it is the largest member,
 shown as `≥ ‹value›` in the legend, the listbox, the labels and the tooltip (`pieValueText`; the donut's total likewise, `pieTotalText`), so the frame
 stays valid. The coverage counts
-every part as drawn (the merged ones inside the aggregate), so the meter reads `100 %`.
+every part as drawn (the merged ones inside the aggregate), so nothing is missing.
 
 **Drawing** (`engine/canvas2d/pie.ts`, `pieLayout.ts`). Wedges clockwise from 12 o'clock in draw
 order: the state colour with thresholds, else the series colour (`series-{1 + key_hash mod 8}`),
-the aggregate `category-other`, as a clean fill by default, with the bars' light across the ring
-in the wedge's own colour (a lit outer rim, and on a donut a faintly shaded inner edge; none under
-forced colours). Under the
+the aggregate `category-other`, as one lit, rounded surface: each wedge runs from light to deep in its own
+colour from the upper left, a donut's ring is domed as a tube and a pie as a lens, with one gloss over
+the whole and a soft shadow under it (none of it under forced colours). Under the
 [Patterns on charts](charts.md#patterns-on-charts-opt-in) preference the wedge's pattern goes over
 it in `pattern-ink`, `CATEGORY_PATTERNS[i]` (`backDiagonal`, `horizontal`, `vertical`, `dots`,
 `crossHatch`, `checker`) and `grid` for the aggregate, tiled at 6 × 6 px. Wedges are parted by a
@@ -669,12 +673,12 @@ and the summary facts.
 | Spec | `colourMode`, `textMode` (effective), `graphMode` (`none` for an instant stat), `orientation`, `valueRange` when bounded, `baselineOffset` when the baseline run answered |
 
 **Drawing** (`engine/canvas2d/stat.ts`). One tile draws as the section above, with a non-OK glyph
-before the value and, right of it in `text-muted`, the name (`valueAndName`) over the delta; a
-stateless, unnamed tile without a baseline is exactly the series stat. Several tiles sit in
+before the value and the delta and the name (`valueAndName`) on one line at its foot, `▲ 20 % · api`, or
+beside the value when the tile is too short. Several tiles sit in
 `statGrid` (`engine/canvas2d/statLayout.ts`): ⌈√n⌉ columns (`horizontal` one row, `vertical` one
 column), whole-pixel edges and a 4 px gap. A grid tile is a `surface-2` card with 4 px corners and 8
-px padding: the name (12 px, `text-muted`, middle-fitted), the value at up to 32 px fitted to the
-tile (at least 12 px), the delta, and the sparkline in the lower 40 % when at least 16 px is left.
+px padding, everything centred: the name (12 px; names too long are cut where they still differ), the value
+at `statValuePx` fitted to the tile (at least 12 px), the delta, and the sparkline in the lower 40 % when at least 16 px is left.
 With `textMode` `name` the name takes the value's place at the same fitted size; the size steps down
 until the glyph and the name fit, and a name is cut (`fitText`, a prefix and `…`) only when it does
 not fit at 12 px. `fitText` (`engine/canvas2d/text.ts`) returns a text that fits whole, so no caller
@@ -683,11 +687,14 @@ cuts a short name.
 | `colourMode` | Card | Value | Sparkline |
 |---|---|---|---|
 | `value` (default) | `surface-2` | non-OK: its state's text colour; OK and no state: `text` | the series colour |
-| `background` | the state colour at 20 % alpha | `text` | the series colour |
+| `background` | `surface-2` under a wash of the state colour (`WASH`: at the foot 32 % OK, 36 % watch, 46 % degraded, 62 % failing in dark, 40 % OK and 62 % else in light; almost clear at the head) | `text`, as the threshold line and the small text: 4.5:1 on every wash; the glyph in a stronger tone of its state (`glyphColour`) | the state's text colour, lighter |
 | `none` | `surface-2` | `text` | the series colour |
 
-Every non-OK tile draws its glyph before the value in every mode; forced colours draw no state
-fills. A selection (T25-006) dims the tiles it does not hold to `dimmed` and rings the ones it does.
+Every other tile has a faint wash (16 %) of its own colour, and its figures take a little of it towards
+their feet. That colour is the series'; a total (no labels) or a tile on its own takes a calm one (never
+amber, coral or olive) from its panel's title, so it is the same on every load.
+
+Every non-OK tile draws its glyph before the value in every mode; forced colours draw no washes. A selection (T25-006) dims the tiles it does not hold to `dimmed` and rings the ones it does.
 
 **The delta** (`vis/statDelta.ts`, T22-012): `statDelta(v, b, baselineRun)` gives `▲ 20 %`, `▼`
 or `= 0 %` (3 significant digits), qualified `(baseline limited)` or `(baseline truncated)` when the
@@ -778,8 +785,8 @@ names, thresholds) and adds the scale, the modes, the track and 2 000 virtualise
 One layout for the panel's fit and every engine (ADR-0047 §3). Horizontal: the names from 8 px in
 a column of at most 40 % of the width (middle-fitted with `distinctLabels`, else hidden); the track;
 a glyph slot when any row is not OK; the value right-aligned in the mono face, its column as wide as
-the longest value by the mono advance. Rows are 24 px apart at least (20 in compact density) and 32
-at most, the track half a row thick. Rows that overflow scroll inside the frame, with a 4 px
+the longest value by the mono advance. Rows share the cell's height, 24 px apart at least (20 in compact
+density) and 44 at most, the track 54 % of a row thick (4 to 20 px). Rows that overflow scroll inside the frame, with a 4 px
 scrollbar gutter. Vertical: columns 24 to 64 px apart from 8 px, the value above, the names below
 reading bottom to top in a band of at most 40 % of the height. The LCD helpers (`lcdCount`,
 `lcdValue`) and `specThresholds` live here too, so the Canvas 2D draw does not import the panel
@@ -800,7 +807,9 @@ filter hint and window), `table` and `onTable` (Shift+T and the panel menu's tab
   focuses the mirror listbox, so the row is the keyboard focus, scrolled into view, with its
   tooltip. **Show issues only** keeps the non-OK rows (a session filter on the same scale; the
   counts stay the pre-filter counts).
-- **Under the cell.** The coverage meter, and `Names hidden — panel too narrow` when the fit or
+- **Drawing.** The track is a groove (`grooveFill`: shaded along one edge, faintly lit along the other),
+  each step a 2 px tick across it, and the fill is lit across its thickness as every bar is.
+- **Under the cell.** The coverage meter when something is missing, and `Names hidden — panel too narrow` when the fit or
   the layout hid the names.
 - **Tooltip lines.** The filter hint (`barHint`) and the window the values are reduced over.
 
@@ -861,7 +870,7 @@ every engine mode until #69 adds an arc mark (M5) with the bar, text and glyph m
   upper edge), neighbours of one state merged; no thresholds, no bands. Watch 80 and failing 90
   over 0–100 give `[0, 80)` ok, `[80, 90)` watch and `[90, 100]` failing. `bandAt` is the band
   holding a value (the end bands for a value off the scale, −1 for NaN). A gauge draws a state band
-  at 35 % and the value's band at 100 %; a bullet's ranges are 18 % with the value's at 30 %; OK
+  at 26 % with a full-strength edge and the value's band at 100 %; a bullet's ranges are 18 % with the value's at 30 %; OK
   bands are opaque surface tokens.
 - **`vsTarget(v, target, thresholds)`** is `▲ 12.5 % vs target`, `▼ …` or `= 0 % vs target`
   from (v − target)/|target| (`deltaText`). Its tone is the tile's state when the miss is on the
@@ -873,19 +882,20 @@ every engine mode until #69 adds an arc mark (M5) with the bar, text and glyph m
 - **Layout (`gaugeTileRects`).** Gauges on the stat's ⌈√n⌉ grid (`statGrid`); bullets one per row
   (horizontal) or column (vertical), wrapping into more lanes so each stays at least 24 px thick.
   The DOM tile buttons use the same rectangles.
-- **Gauge tile.** `arcGeometry`: the arc's stroke is 3 % of the tile's smaller side (4 to 10 px,
-  about a twentieth of the radius), with `FOOT_GAP` (4 px) between the arc's ends and the foot;
+- **Gauge tile.** `arcGeometry`: the arc's stroke is 10 % of the tile's smaller side (6 to 30 px,
+  about a fifth of the radius), with `FOOT_GAP` (4 px) between the arc's ends and the foot;
   below 64 × 64 px, or when the arc's inner radius would be under 16 px (`MIN_INNER`), no arc (the
   frame's quiet bottom-corner chip says `Arc hidden: tile too small`; `arcHidden` takes the spec).
   The track and the value arc have round ends; the track is the text colour at 9 % (`surface-2`
   under forced colours) and carries the threshold bands (`trackBands`): each non-OK band's stretch
-  in its state colour at 35 %, clipped to its own sector so the round ends stay at min and max. The
-  value arc is the state colour (the series colour without thresholds) with the bars' alpha ramp
-  along the arc (a conic gradient of the tile's ground, 25 % at min to clear at the value) and their
-  light across it (a radial gradient: shaded inner edge, lit outer rim); none of it under forced
-  colours. A non-OK value arc carries a halo in its state colour (a shadow blur of 1.5 × the stroke,
-  8 to 20 px, at 35 % watch, 45 % degraded, 60 % failing, and 60 % of that on a light ground) and a
-  radial wash of it inside the arc at a fifth of that alpha (VL-004). On an arc of radius 72 px or
+  in its state colour at 26 % with a full-strength edge along the outer rim, clipped to its own sector so the
+  round ends stay at min and max. Unless colours are forced, the track is a groove, a lit disc with a
+  fine rim is the dial's face, and the value arc is a tube in its colour (the state's, or the series'
+  without thresholds): deep at min, its own colour from about half way, brighter at the value, where a
+  white-hot bead sits in its own bloom. The arc carries a halo in its colour (a shadow blur of 1.5 × the
+  stroke, 8 to 20 px) and a radial wash inside it at a fifth of the halo's alpha: 35 % watch, 45 %
+  degraded, 60 % failing, and 24 % when OK or without a state, so a problem always outshines the rest
+  (VL-004); 60 % of that on a light ground. On an arc of radius 72 px or
   more, eleven ticks inside the track in `chart-axis` and the threshold steps longer in their
   state's text colour. The value sits in the bowl 8 % of the inner radius above the centre, fitted
   to 64 % of the inner diameter (at most 64 px): its figures semibold and the unit (`splitValue`)
@@ -898,7 +908,7 @@ every engine mode until #69 adds an arc mark (M5) with the bar, text and glyph m
   name needs their room. Grid tiles sit on `surface-2` cards at `radius.md` with a `hairline` ring
   and a 1 px `card-highlight` top light.
 - **Bullet tile.** The ranges at full thickness (OK `surface-2`, state bands at 18 %, the value's
-  at 30 %), the measure a third thick through the shared bar fill (with its sheen), the target a
+  at 30 %, each with a 2 px edge in its full colour), the bar a groove, the measure a third thick through the shared bar fill (with its sheen), the target a
   2 px `text` line two thirds thick, the baseline a dashed tick; the name left (under when
   vertical), the value right (on top) with its glyph and `vs target` under it, its arrow in the
   state's text colour when the miss is on the bad side. A single bullet draws a 5-tick axis.

@@ -485,7 +485,9 @@ ease stopped before its first frame) commits nothing, and a data-following camer
   pattern over it in `pattern-ink` when patterned and the
   [Patterns on charts](charts.md#patterns-on-charts-opt-in) preference is on (off by default). With thresholds, `colour: 'group'` adds a 2 px
   outline in the state colour and the state glyph; `colour: 'state'` fills with the state colour,
-  the pattern over it and the glyph. The glyph sits inside at r ≥ 8 and on a `surface-2` chip at
+  the pattern over it and the glyph. From r = 3 a marker is lit from the upper left in its own
+  colour, with a 1 px rim of the panel's ground and a 3 px ring of its colour (24 %; 45 % for a watch,
+  degraded or failing fill, so a problem stands out); forced colours draw it flat. The glyph sits inside at r ≥ 8 and on a `surface-2` chip at
   the upper right below that, so state is never colour alone.
 - **Selection** (T24-092). When a selected key is among the loaded rows (shown or not), the shown
   marks without one are drawn at `dimmed` and the marks with one get a 2 px `focus` ring; only

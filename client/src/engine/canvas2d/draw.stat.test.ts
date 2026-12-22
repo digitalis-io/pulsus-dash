@@ -1,5 +1,5 @@
 /**
- * The stat tile's layout (#282 Part 2a §4.4, ADR-0022 §4): the value top left, a reserved subline,
+ * The stat tile's layout (#282 Part 2a §4.4, ADR-0022 §4): the value centred, a reserved subline,
  * and a full-bleed sparkline under the head with a shaded area that spans the first to the last
  * finite point in the window and follows the line across absent points.
  */
@@ -11,7 +11,8 @@ import { colour } from '../../styles/tokens';
 import { harness, seriesData, seriesFrame, type Harness } from '../../test/engineHarness';
 import type { RecordedOp } from '../../test/recordingContext';
 import { Canvas2DEngine } from './Canvas2DEngine';
-import { seriesColourIndex, withAlpha } from './palette';
+import { withAlpha } from './palette';
+import { WASH } from './stat';
 
 const KEY = '0000000000000003';
 const SPEC: VisSpec = { kind: 'stat', title: 'T', unit: { kind: 'none' } };
@@ -65,28 +66,27 @@ describe('unit:stat-layout', () => {
   const vs = ts.map((_, i) => (i % 5) + 1);
   const s = seriesFrame(KEY, ts, vs);
   const w = { fromMs: 0, toMs: 29 * MIN };
-  const hex = colour.dark[`series-${String(seriesColourIndex(s) + 1)}` as keyof typeof colour.dark];
+  // A total has no labels: its colour comes from its panel's title, `T`.
+  const hex = colour.dark['series-7'];
 
-  it('draws the value top left and a shaded full-bleed sparkline under the head', () => {
+  it('draws the value centred and a shaded full-bleed sparkline under the head', () => {
     const h = show(seriesData(s), w, 300, 160);
     const value = h.layer().calls('fillText')[0];
-    expect(value?.args.slice(1)).toEqual([12, 28]);
+    expect(value?.args.slice(1)).toEqual([146.5, 44]);
     expect(value?.textAlign).toBe('left');
+    // The area under the line: from the head (104 px on a 160 px tile) to the foot, in three stops.
     expect(
       h
         .layer()
         .calls('createLinearGradient')
         .map((o) => o.args),
-    ).toEqual([[0, 72, 0, 160]]);
-    expect(
-      h
-        .layer()
-        .calls('addColorStop')
-        .map((o) => o.args),
-    ).toEqual([
-      [0, `${hex}47`],
-      [1, `${hex}00`],
-    ]);
+    ).toContainEqual([0, 104, 0, 160]);
+    const stops = h
+      .layer()
+      .calls('addColorStop')
+      .map((o) => o.args);
+    expect(stops).toContainEqual([0, withAlpha(hex, 0.42)]);
+    expect(stops).toContainEqual([1, withAlpha(hex, 0)]);
     const area = areaOf(h);
     expect(area.pts.slice(-2)).toEqual([
       [300, 160],
@@ -101,11 +101,12 @@ describe('unit:stat-layout', () => {
   it('draws no sparkline below 104 px, and one point as a dot without an area', () => {
     const short = show(seriesData(s), w, 300, 103);
     expect(short.layer().calls('stroke')).toHaveLength(0);
-    expect(short.layer().calls('createLinearGradient')).toHaveLength(0);
     const one = seriesFrame(KEY, [0, 15 * MIN, 29 * MIN], [NaN, 3, NaN]);
     const dot = show(seriesData(one), w, 300, 160);
     expect(dot.layer().calls('arc')).toHaveLength(1);
-    expect(dot.layer().calls('createLinearGradient')).toHaveLength(0);
+    // No line, so no stroke and no area.
+    expect(dot.layer().calls('stroke')).toHaveLength(0);
+    expect(dot.layer().calls('lineTo')).toHaveLength(0);
   });
 
   it('withAlpha appends the alpha byte', () => {
@@ -261,14 +262,51 @@ describe('unit:stat-grid-draw', () => {
     expect(texts(h)).toEqual(expect.arrayContaining(['■', '◐']));
   });
 
-  it('background mode fills a non-OK tile with its state colour at 20 % alpha', () => {
+  it('background mode washes each tile in its state colour; a problem burns stronger than an OK', () => {
     const h = show(stats(three), w, 300, 200, { ...SPEC, colourMode: 'background' });
-    const fills = h
+    const stops = h
       .layer()
-      .ops.filter((o) => o.op === 'fill' || o.op === 'fillRect')
-      .map((o) => o.fillStyle);
-    expect(fills).toContain(withAlpha(colour.dark.failing, 0.2));
-    expect(fills).toContain(withAlpha(colour.dark.watch, 0.2));
+      .calls('addColorStop')
+      .map((o) => o.args[1]);
+    for (const st of ['ok', 'watch', 'failing'] as const)
+      expect(stops).toContain(withAlpha(colour.dark[st], WASH.dark[st]));
+    for (const w of [WASH.dark, WASH.light]) {
+      expect(w.watch).toBeGreaterThan(w.ok);
+      expect(w.degraded).toBeGreaterThanOrEqual(w.watch);
+      expect(w.failing).toBeGreaterThanOrEqual(w.degraded);
+    }
+  });
+
+  it('background mode: every text is in the text colour, 4.5:1 on the wash (VL-009)', () => {
+    const h = show(stats(three), w, 300, 200, { ...SPEC, colourMode: 'background' });
+    // The figures run from the text colour to a tint of the state's (a gradient); all else is flat.
+    const inks = h
+      .layer()
+      .calls('fillText')
+      .filter((o) => !['■', '◐', '◉'].includes(String(o.args[0])))
+      .map((o) => o.fillStyle)
+      .filter((c) => c.startsWith('#'));
+    expect(inks.length).toBeGreaterThan(2);
+    expect(new Set(inks.map((c) => c.replace(/FF$/, '')))).toEqual(new Set([colour.dark.text]));
+    const lum = (c: readonly number[]): number => {
+      const [r, g, b] = c.map((v) => {
+        const x = v / 255;
+        return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0);
+    };
+    const rgb = (c: string): number[] => [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16));
+    for (const theme of ['dark', 'light'] as const)
+      for (const st of ['ok', 'watch', 'degraded', 'failing', 'unknown'] as const)
+        for (const base of ['surface-1', 'surface-2'] as const) {
+          const k = WASH[theme][st];
+          const s = rgb(colour[theme][st]);
+          // The strongest of the wash: the tile's foot.
+          const ground = rgb(colour[theme][base]).map((v, n) => v * (1 - k) + (s[n] ?? 0) * k);
+          const [a, b] = [lum(ground), lum(rgb(colour[theme].text))];
+          const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+          expect(ratio, `${theme} ${st} on ${base}`).toBeGreaterThan(4.5);
+        }
   });
 
   it('the summary counts every tile; tiles sit in ⌈√n⌉ columns', () => {

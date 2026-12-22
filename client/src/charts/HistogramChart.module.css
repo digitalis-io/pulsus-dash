@@ -41,9 +41,16 @@
   overflow: hidden;
 }
 
+/* Nothing to say: the chart takes the line. */
+.under:empty {
+  display: none;
+}
+
 .meter {
   display: flex;
-  flex: 0 1 auto;
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
   align-items: center;
   min-width: 0;
   color: var(--text-muted);
@@ -68,6 +75,10 @@
 
 /* An exclusion is one press away: it reads as a link, never as plain status text. */
 .partButton {
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  text-overflow: ellipsis;
   color: var(--text);
   text-decoration: underline dotted;
   text-underline-offset: var(--space-0-5);
@@ -132,6 +143,13 @@
   width: var(--space-4);
   height: var(--space-3);
   border-radius: var(--radius-xs);
+}
+
+/* A filled group's swatch is the pie's: 10 px with a small corner. */
+.square {
+  width: calc(var(--space-2) + var(--space-0-5));
+  height: calc(var(--space-2) + var(--space-0-5));
+  border-radius: var(--radius-tag);
 }
 
 .fill {

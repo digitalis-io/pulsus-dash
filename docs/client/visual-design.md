@@ -7,9 +7,15 @@ passes beneath, menus that highlight the row in the accent, and the platform UI 
 systems. Part 2a is the owner's second direction (2026-11-27): **compact radii and a dense layout**
 (3–10 px corners and no capsules, a 212 px sidebar, 12/20 px padding, 12 px gaps, 36 px panel
 headers, 24 px log rows), with boldness from depth instead: elevated cards, a failing panel's ring
-and glow, tinted tags and chips, a 22 px bold title, and a stat tile with its value top left over a
-shaded, full-bleed sparkline. Series, state and level colours and the information architecture do
-not change.
+and glow, tinted tags and chips, a 22 px bold title, and a stat tile with its value over a
+shaded, full-bleed sparkline. The information architecture does not change.
+
+**Lit panels** (owner decision 2026-12-22, [VL-004](../../designs/product/08-visual-language.md#vl-004--a-problems-glow-outshines-the-rest)): every panel
+kind has one look: vivid `series-*`, `level-*` and `ramp-*` colours in both themes, marks lit in their own
+colour, tracks as grooves, and a problem's glow always stronger than the rest. State colours do not
+change, no 2D mark is tilted, and forced colours draw every mark flat. The drawing of each kind is in
+[Charts](charts.md), [Categorical panels](panels.md), [Histogram](histogram.md), [State
+timeline](state-timeline.md), [Geomap](geomap.md) and [Tables](tables.md).
 
 It implements [VL-001, VL-004, VL-010, VL-011, VL-014, VL-016, VL-017 and
 VL-019](../../designs/product/08-visual-language.md) as amended by #282, the kit rules of

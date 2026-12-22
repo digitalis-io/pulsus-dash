@@ -45,6 +45,7 @@ import styles from './BarGaugeChart.module.css';
 import { gaugeLayout } from '../engine/canvas2d/gaugeLayout';
 import { axisMeasure } from './CategoryChart';
 import { ChartFrame, type FrameSize } from './ChartFrame';
+import { coverageText } from '../vis/reduce';
 import { CoverageMeter } from './CoverageMeter';
 import { IssueChip } from './IssueChip';
 import { PanelTable } from './PanelTable';
@@ -286,7 +287,9 @@ export function BarGaugeChart({
         )}
       </div>
       <div className={cx(styles['under'])}>
-        {fit !== null && <CoverageMeter coverage={fit.coverage} onNarrow={onNarrow} />}
+        {fit !== null && coverageText(fit.coverage) !== t('coverage.complete') && (
+          <CoverageMeter coverage={fit.coverage} onNarrow={onNarrow} />
+        )}
         {namesHidden && (
           <p className={cx(styles['note'])} data-hidden-note="">
             {t('chart.bar.namesHidden')}
