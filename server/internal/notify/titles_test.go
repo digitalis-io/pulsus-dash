@@ -1,0 +1,364 @@
+package notify_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/model"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/pagerduty"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/push"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/slack"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/teams"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webhook"
+	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
+)
+
+// The default titles (#776), from the payload to each kind's body: a title names what fires,
+// whatever the group is by.
+
+const titleBase = "https://dash.example.test"
+
+var titleAt = time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+
+// titled is a payload whose alerts are of the rules names, one each, a second apart; a name with
+// the prefix "-" is resolved.
+func titled(status string, group map[string]string, names ...string) *notify.Notification {
+	n := &notify.Notification{V: 1, GroupKey: "r1|@default|{}", Status: status, RouteID: "default", Reason: "first", RoutePath: []string{"default"},
+		GroupLabels: group, CommonLabels: map[string]string{"severity": "SEV3"}, CommonAnnotations: map[string]string{}}
+	same := true
+	for i, name := range names {
+		name, resolved := strings.CutPrefix(name, "-")
+		a := notify.Alert{Status: "firing", Labels: map[string]string{"severity": "SEV3", "pulsus_state": "firing", "pulsus_rule_uid": "r"},
+			Annotations: map[string]string{}, StartsAt: titleAt.Add(time.Duration(i) * time.Second), Fingerprint: fmt.Sprintf("%016x", i+1),
+			GeneratorURL: titleBase + "/alerting/rules/r"}
+		if name != "" {
+			a.Labels["alertname"] = name
+		}
+		if resolved || status == "resolved" {
+			end := a.StartsAt.Add(time.Minute)
+			a.Status, a.EndsAt = "resolved", &end
+		}
+		n.Alerts = append(n.Alerts, a)
+		same = same && a.Labels["alertname"] == n.Alerts[0].Labels["alertname"]
+	}
+	if same && n.Alerts[0].Labels["alertname"] != "" {
+		n.CommonLabels["alertname"] = n.Alerts[0].Labels["alertname"]
+	}
+	return n
+}
+
+// ref is a stored secret reference.
+func ref(i int) string { return fmt.Sprintf(`{"ref":"01890000-0000-7000-8000-0000000000a%d"}`, i) }
+
+// titleKind is a kind with its settings and how its title is read from a stored body.
+type titleKind struct {
+	kind, settings string
+	nt             notify.Notifier
+	title          func(t *testing.T, body []byte) string
+}
+
+func jsonAt(path ...any) func(*testing.T, []byte) string {
+	return func(t *testing.T, body []byte) string {
+		t.Helper()
+		var v any
+		if err := json.Unmarshal(body, &v); err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range path {
+			switch k := p.(type) {
+			case string:
+				m, _ := v.(map[string]any)
+				v = m[k]
+			case int:
+				l, _ := v.([]any)
+				if k >= len(l) {
+					t.Fatalf("no element %v of %v in %s", k, path, body)
+				}
+				v = l[k]
+			}
+		}
+		s, ok := v.(string)
+		if !ok {
+			t.Fatalf("no text at %v in %s", path, body)
+		}
+		return s
+	}
+}
+
+func titleKinds(t *testing.T) []titleKind {
+	t.Helper()
+	mail, err := email.New(email.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return []titleKind{
+		{"webhook", `{"url":` + ref(1) + `}`, webhook.New(webhook.Options{}), jsonAt("title")},
+		{"slack", `{"url":` + ref(1) + `}`, slack.New(slack.Options{}), jsonAt("text")},
+		{"teams", `{"url":` + ref(1) + `}`, teams.New(teams.Options{}),
+			jsonAt("attachments", 0, "content", "body", 0, "items", 0, "inlines", 0, "text")},
+		{"pagerduty", `{"routingKey":` + ref(1) + `}`, pagerduty.New(pagerduty.Options{}), jsonAt("payload", "summary")},
+		{"email", `{"host":"smtp.example.test","from":"alerts@example.test","to":["ops@example.test"]}`, mail,
+			func(t *testing.T, body []byte) string {
+				t.Helper()
+				v, err := email.View(body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !strings.Contains(v.HTML, "<title>"+v.Subject+"</title>") || !strings.Contains(v.HTML, `">`+strings.TrimPrefix(v.Subject, "[TEST] ")+"</h2>") {
+					t.Errorf("the HTML's title and heading are not the subject %q:\n%s", v.Subject, v.HTML)
+				}
+				return v.Subject
+			}},
+		{"push", `{"subscription":{"endpoint":` + ref(1) + `,"keys":{"p256dh":` + ref(2) + `,"auth":` + ref(3) + `}}}`,
+			push.New(push.Options{PublicURL: titleBase}), func(t *testing.T, body []byte) string {
+				t.Helper()
+				e, err := push.DecodeEnvelope(body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				title, _, ok := strings.Cut(e.Body, " "+titleBase)
+				if !ok || utf8.RuneCountInString(e.Body) > 178 {
+					t.Errorf("push %q: want at most 178 characters with a link", e.Body)
+				}
+				return title
+			}},
+	}
+}
+
+// bodyOf renders n as the worker does (the engine, then the notifier) and returns the engine's
+// output and the stored body.
+func bodyOf(t *testing.T, k titleKind, n *notify.Notification, p redact.Policy, test bool) (model.RenderOutput, []byte) {
+	t.Helper()
+	dc := &notify.DeliveryCtx{Ctx: context.Background(), Settings: json.RawMessage(k.settings), Receiver: "cp", PublicURL: titleBase, Test: test}
+	sel := *n
+	if s, ok := k.nt.(notify.AlertSelector); ok {
+		sel.Alerts, _ = s.SelectAlerts(n, dc)
+	}
+	in := model.RenderInput{Kind: k.kind, N: &sel, Receiver: "cp", ExternalURL: titleBase, Test: test}
+	if k.kind == "push" {
+		in.PushBase, in.At = titleBase, titleAt.Add(time.Hour)
+	}
+	s, err := templates.New().Session(in, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := s.Render(context.Background(), len(sel.Alerts))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := k.nt.Render(&notify.RenderedNotification{Notification: sel, Title: out.Title, Body: out.Text, HTML: out.HTML, Push: out.Push,
+		GroupID: strings.Repeat("ab", 32), IncidentKey: strings.Repeat("cd", 32),
+		Rerender: func(kept []notify.Alert) (string, string, string, error) {
+			o, err := s.Render(context.Background(), len(kept))
+			return o.Title, o.Text, o.Fallback, err
+		}}, dc, p)
+	if err != nil {
+		t.Fatalf("%s: %v", k.kind, err)
+	}
+	return out, res.Body
+}
+
+// TestDefaultTitlesNameTheRule (#776): for every kind, a group by alert name, by incident, by
+// another label and of several rules has a rule's name in its title, firing and resolved.
+func TestDefaultTitlesNameTheRule(t *testing.T) {
+	for _, k := range titleKinds(t) {
+		for _, c := range []struct {
+			name  string
+			n     *notify.Notification
+			title string
+		}{
+			{"by alert name", titled("firing", map[string]string{"alertname": "High latency"}, "High latency", "High latency"),
+				"● Firing (2): High latency · SEV3"},
+			{"by incident", titled("firing", map[string]string{}, "High latency"), "● Firing (1): High latency · SEV3"},
+			{"by another label", titled("firing", map[string]string{"cluster": "a"}, "High latency"), "● Firing (1): High latency · SEV3"},
+			{"several rules", titled("firing", map[string]string{}, "High latency", "Disk full", "Pod restarts", "Disk full"),
+				"● Firing (4): High latency + 2 more · SEV3"},
+			{"some resolved", titled("firing", map[string]string{}, "-High latency", "Disk full", "Pod restarts"),
+				"● Firing (2): Disk full + 1 more · SEV3"},
+			{"resolved", titled("resolved", map[string]string{}, "High latency"), "✓ Resolved: High latency · SEV3"},
+			{"several resolved", titled("resolved", map[string]string{"cluster": "a"}, "High latency", "Disk full"),
+				"✓ Resolved: High latency + 1 more · SEV3"},
+		} {
+			_, body := bodyOf(t, k, c.n, redact.Default(), false)
+			if k.kind == "pagerduty" && c.n.Status == "resolved" {
+				continue // a resolve event has no text
+			}
+			if got := k.title(t, body); got != c.title {
+				t.Errorf("%s, %s: title %q, want %q", k.kind, c.name, got, c.title)
+			}
+		}
+	}
+}
+
+// TestDefaultTitleRule (#776): the name is over the rules that fire (all of them when none does), the
+// earliest start first, ties by name, whatever the order of the alerts; a cut to fewer alerts
+// changes the count of the title, never its name.
+func TestDefaultTitleRule(t *testing.T) {
+	e := templates.New()
+	title := func(n *notify.Notification) string {
+		t.Helper()
+		out, err := e.Render(context.Background(), model.RenderInput{Kind: "slack", N: n, Receiver: "cp"}, redact.Default())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.Title
+	}
+	tie := titled("firing", nil, "B", "A")
+	tie.Alerts[1].StartsAt = tie.Alerts[0].StartsAt
+	for _, c := range []struct {
+		name string
+		n    *notify.Notification
+		want string
+	}{
+		{"the earliest leads", titled("firing", nil, "C", "A", "B"), "● Firing (3): C + 2 more · SEV3"},
+		{"a tie goes by name", tie, "● Firing (2): A + 1 more · SEV3"},
+		{"firing and resolved under one name", titled("firing", nil, "-A", "A"), "● Firing (1): A · SEV3"},
+		{"blank names are not counted", titled("firing", nil, "", " ", "A"), "● Firing (3): A · SEV3"},
+		{"firing without a firing alert", titled("firing", nil, "-A", "-B"), "● Firing (0): A + 1 more · SEV3"},
+	} {
+		if got := title(c.n); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+		slices.Reverse(c.n.Alerts)
+		if got := title(c.n); got != c.want {
+			t.Errorf("%s, reversed: %q, want %q", c.name, got, c.want)
+		}
+	}
+	s, err := e.Session(model.RenderInput{Kind: "slack", N: titled("firing", nil, "A", "B"), Receiver: "cp"}, redact.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k := range 3 {
+		out, err := s.Render(context.Background(), k)
+		if want := fmt.Sprintf("● Firing (%d): A + 1 more · SEV3", k); err != nil || out.Title != want {
+			t.Errorf("over %d alerts: title %q, %v; want %q", k, out.Title, err, want)
+		}
+	}
+}
+
+// TestDefaultTitlesLongNames (#776): names far over every limit keep the count, the severity and
+// the test marker, within each kind's limit.
+func TestDefaultTitlesLongNames(t *testing.T) {
+	long := strings.Repeat("é", 600)
+	for _, k := range titleKinds(t) {
+		for _, test := range []bool{false, true} {
+			out, body := bodyOf(t, k, titled("firing", map[string]string{}, long, "B", "C"), redact.Default(), test)
+			got := k.title(t, body)
+			want := "● Firing (3): " + strings.Repeat("é", 159) + "… + 2 more · SEV3"
+			if test {
+				want = "[TEST] " + want
+			}
+			if out.Title != want {
+				t.Errorf("%s: title %q, want %q", k.kind, out.Title, want)
+			}
+			if k.kind == "push" {
+				if !strings.HasSuffix(got, "é… + 2 more · SEV3") {
+					t.Errorf("push %q does not keep the title's tail", got)
+				}
+				continue
+			}
+			if got != want {
+				t.Errorf("%s: body title %q, want %q", k.kind, got, want)
+			}
+		}
+	}
+}
+
+// TestDefaultTitlesRedacted (#776, T16-019): the name passes the policy under the key alertname, as
+// the label does, in the title and in .Incident.Title; names that mask alike still count.
+func TestDefaultTitlesRedacted(t *testing.T) {
+	doc := redact.DefaultDoc()
+	doc.ProtectedKeys = []string{"alertname"}
+	p, err := redact.Compile(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	masked, err := p.Apply("alertname", "Payroll")
+	if err != nil || strings.Contains(masked, "Payroll") {
+		t.Fatalf("the policy leaves %q, %v", masked, err)
+	}
+	for _, k := range titleKinds(t) {
+		_, body := bodyOf(t, k, titled("firing", map[string]string{}, "Payroll", "Payouts"), p, false)
+		if got, want := k.title(t, body), "● Firing (2): "+masked+" + 1 more · SEV3"; got != want {
+			t.Errorf("%s: title %q, want %q", k.kind, got, want)
+		}
+		if strings.Contains(string(body), "Payroll") || strings.Contains(string(body), "Payouts") {
+			t.Errorf("%s: a protected name is in the body: %s", k.kind, body)
+		}
+	}
+	n := titled("firing", map[string]string{}, "Payroll")
+	n.Incident = &model.IncidentRef{ID: "INC-7"}
+	src := "{{ .Incident.ID }} {{ .Incident.Title }}"
+	out, err := templates.New().Render(context.Background(), model.RenderInput{Kind: "webhook", N: n, Receiver: "cp",
+		Overrides: model.TemplateOverrides{Title: &src}}, p)
+	if err != nil || out.Title != "INC-7 "+masked {
+		t.Errorf("incident title %q, %v; want %q", out.Title, err, "INC-7 "+masked)
+	}
+}
+
+// TestDefaultTextsNoBlankName (#776): without any alert name no default text has an empty place:
+// the title leaves the name out, and an alert's line says alert.
+func TestDefaultTextsNoBlankName(t *testing.T) {
+	for _, k := range titleKinds(t) {
+		out, _ := bodyOf(t, k, titled("firing", map[string]string{}, ""), redact.Default(), false)
+		if out.Title != "● Firing (1) · SEV3" {
+			t.Errorf("%s: title %q", k.kind, out.Title)
+		}
+		if !strings.Contains(strings.ReplaceAll(out.Text, "*", ""), "● Firing alert\n") {
+			t.Errorf("%s: text %q, want the word alert for the name", k.kind, out.Text)
+		}
+		if k.kind == "email" && !strings.Contains(out.HTML, "<strong>alert</strong>") {
+			t.Errorf("email HTML has no word for the name: %s", out.HTML)
+		}
+	}
+	n := titled("resolved", map[string]string{"alertname": "From the group"}, "")
+	out, err := templates.New().Render(context.Background(), model.RenderInput{Kind: "webhook", N: n, Receiver: "cp"}, redact.Default())
+	if err != nil || out.Title != "✓ Resolved: From the group · SEV3" {
+		t.Errorf("title %q, %v; want the group's alert name", out.Title, err)
+	}
+}
+
+// TestOverridesKeepGroupAlertname (#776): .GroupLabels.alertname means what it did, and .AlertName
+// is the default title's name.
+func TestOverridesKeepGroupAlertname(t *testing.T) {
+	src := "[{{ .GroupLabels.alertname }}] [{{ .AlertName }}]"
+	for _, c := range []struct {
+		group map[string]string
+		want  string
+	}{{map[string]string{"alertname": "A"}, "[A] [A]"}, {map[string]string{"cluster": "x"}, "[] [A]"}} {
+		out, err := templates.New().Render(context.Background(), model.RenderInput{Kind: "webhook", N: titled("firing", c.group, "A"), Receiver: "cp",
+			Overrides: model.TemplateOverrides{Title: &src}}, redact.Default())
+		if err != nil || out.Fallback != "" || out.Title != c.want {
+			t.Errorf("group %v: title %q (fallback %q), %v; want %q", c.group, out.Title, out.Fallback, err, c.want)
+		}
+	}
+}
+
+// TestDigestMembersNamed (#776, T16-015): each member of a digest is headed by its own title, named
+// from its own payload.
+func TestDigestMembersNamed(t *testing.T) {
+	e := templates.New()
+	var ms []notify.MemberRender
+	for _, n := range []*notify.Notification{titled("firing", map[string]string{}, "A", "B"), titled("resolved", map[string]string{}, "C")} {
+		out, err := e.Render(context.Background(), model.RenderInput{Kind: "webhook", N: n, Receiver: "cp"}, redact.Default())
+		if err != nil {
+			t.Fatal(err)
+		}
+		ms = append(ms, notify.MemberRender{N: *n, Title: out.Title, Text: out.Text})
+	}
+	_, text, _ := notify.ComposeDigest("webhook", digestOf(ms), ms)
+	for _, want := range []string{"[1/2] ● Firing (2): A + 1 more · SEV3\n", "[2/2] ✓ Resolved: C · SEV3\n"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the digest lacks %q:\n%s", want, text)
+		}
+	}
+}
