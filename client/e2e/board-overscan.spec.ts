@@ -101,7 +101,8 @@ test.describe('e2e:board-overscan (fake)', () => {
     try {
       await page.goto(boardUrl(uid, from, from + HOUR));
       await expect(panel(page, 'Wave')).toHaveAttribute('data-store', 'held');
-      // The visible run and one window either side (the ladder runs at its own step).
+      // The visible run, whose request brings the window before it too (#811), and the window after
+      // it (the ladder runs at its own step).
       await expect
         .poll(
           async () =>
@@ -110,7 +111,7 @@ test.describe('e2e:board-overscan (fake)', () => {
             ).length,
           { timeout: 20_000 },
         )
-        .toBeGreaterThanOrEqual(3);
+        .toBeGreaterThanOrEqual(2);
       let w = from;
       for (const [key, dir] of [
         [']', 1],
@@ -229,7 +230,7 @@ test.describe('e2e:board-overscan (fake)', () => {
             ).length,
           { timeout: 20_000 },
         )
-        .toBeGreaterThanOrEqual(3);
+        .toBeGreaterThanOrEqual(2);
       await page.waitForTimeout(500);
       expect(await label(page, 'Spike')).toMatch(/max 6\.9/);
       const axis = await panel(page, 'Spike')
