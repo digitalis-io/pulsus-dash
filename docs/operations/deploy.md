@@ -98,7 +98,7 @@ by `_`. The ones a deployment sets:
 | `datasource.credentials_ref` | `PULSUS_DASH_DATASOURCE_CREDENTIALS_REF` | optional | a secret reference to `user:password` for PulsusDB |
 | `server.listen` | `PULSUS_DASH_SERVER_LISTEN` | `serve` | `host:port`, default `0.0.0.0:8080` |
 | `server.admin_listen` | `PULSUS_DASH_SERVER_ADMIN_LISTEN` | optional | the admin listener, `GET` and `HEAD /metrics` only: `host:port`, default `127.0.0.1:9090`; `""` disables it. Never expose it through the proxy or ingress ([scraping](alerting.md#scraping)) |
-| `server.public_url` | `PULSUS_DASH_SERVER_PUBLIC_URL` | optional | the URL users open, for the [proxy self-check](#tls-and-the-reverse-proxy) and as the base of notification and push links; at most 40 characters ([push links](alerting.md#serverpublic_url-and-push-links)) |
+| `server.public_url` | `PULSUS_DASH_SERVER_PUBLIC_URL` | optional | the URL users open, for the [proxy self-check](#tls-and-the-reverse-proxy) and as the base of notification and push links; without a [path](#tls-and-the-reverse-proxy), a query or a fragment; at most 40 characters ([push links](alerting.md#serverpublic_url-and-push-links)) |
 | `log.level`, `log.format` | `PULSUS_DASH_LOG_LEVEL`, `PULSUS_DASH_LOG_FORMAT` | optional | `info` and `json` by default |
 | `client.http2_in_flight` | `PULSUS_DASH_CLIENT_HTTP2_IN_FLIGHT` | optional | board queries a browser runs at once when it reaches the server over HTTP/2 or HTTP/3: 6 to 64, default `16`. Over HTTP/1.1 the browser keeps 6 |
 | `pulsusdb.alerting_concurrency` | `PULSUS_DASH_PULSUSDB_ALERTING_CONCURRENCY` | optional | alert rule queries in flight per tenant binding, in a lane of their own beside the board queries' `pulsusdb.tenant_concurrency`: 1 to 1024, default `32` ([sizing](../server/alert-query-source.md#the-alerting-lane)) |
@@ -232,7 +232,9 @@ same host).
   of at least 120 s and do not buffer `/api/dash/v1/query/*`.
 - **Compression.** The client's files are served pre-compressed (`br` and `gzip`) with strong
   ETags; the proxy need not compress them again.
-- **Path.** Serve the app at the root of its host name. A path prefix is not supported.
+- **Path.** Serve the app at the root of its host name. A path prefix is not supported, so `serve`
+  and `config check` refuse a `server.public_url` with a path, a query or a fragment
+  (`https://example.test/dash`); a trailing `/` alone is fine.
 - There is no sign-in yet: restrict who can reach the URL at the proxy or the network.
 
 ## Health endpoints
