@@ -277,6 +277,7 @@ func TestGateRetryBeforePass(t *testing.T) {
 // TestGateExpiredAndLiveClaims (#703 §4.2 residuals): j1's claim expires after its mark (in_flight);
 // j2 is marked and its request is held at cp-a; the owner moves to cp-b. j1 is claimed again: its
 // attempt becomes unknown, then the gate refuses it, never resent; j2's late 200 is delivered, once.
+// Both can be in flight only without an order lane (#772), as an earlier release queued them.
 func TestGateExpiredAndLiveClaims(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -289,6 +290,7 @@ func TestGateExpiredAndLiveClaims(t *testing.T) {
 			o.fire(t, r2, 2, "firing", 20*time.Second, "e1")
 			o.deadline(t, 71*time.Second)
 			j1, j2 := o.jobOf(t, "cp-a", "first"), o.jobOf(t, "cp-a", "new_alerts")
+			storetest.Exec(t, o.tdb.SuperURL, "UPDATE delivery_jobs SET order_key = NULL, order_seq = NULL WHERE id IN ($1, $2)", j1, j2)
 			release := g.hold("/cp-a")
 			defer release()
 			o.gateWorker(t, func(p notify.HookPoint, info *notify.HookInfo) bool {

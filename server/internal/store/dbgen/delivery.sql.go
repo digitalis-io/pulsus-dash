@@ -68,16 +68,24 @@ const claimDeliveryJobs = `-- name: ClaimDeliveryJobs :many
 WITH a AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost, coalesce(d.send_at, d.due_at) AS eff FROM delivery_jobs d
   WHERE d.org_id = $2 AND d.done_at IS NULL AND coalesce(d.send_at, d.due_at) <= now()
     AND (d.claim_expires_at IS NULL OR d.claim_expires_at <= now())
-  ORDER BY coalesce(d.send_at, d.due_at) LIMIT $3::int FOR UPDATE SKIP LOCKED),
+    AND (d.order_key IS NULL OR d.integration_kind = ANY($3::text[])
+      OR (SELECT true FROM delivery_jobs p WHERE p.org_id = d.org_id AND p.order_key = d.order_key AND p.order_seq < d.order_seq
+          AND p.done_at IS NULL AND least(p.due_at, p.gate_due_at) <= now() + make_interval(secs => $4::bigint / 1000.0)
+        ORDER BY p.order_seq DESC LIMIT 1) IS NULL)
+  ORDER BY coalesce(d.send_at, d.due_at) LIMIT $5::int FOR UPDATE SKIP LOCKED),
 b AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost, d.digest_due_at AS eff FROM delivery_jobs d
   WHERE d.org_id = $2 AND d.done_at IS NULL AND d.digest_due_at <= now()
     AND (d.claim_expires_at IS NULL OR d.claim_expires_at <= now())
-  ORDER BY d.digest_due_at LIMIT $3::int FOR UPDATE SKIP LOCKED),
+  ORDER BY d.digest_due_at LIMIT $5::int FOR UPDATE SKIP LOCKED),
 g AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost, d.gate_due_at AS eff FROM delivery_jobs d
   WHERE d.org_id = $2 AND d.done_at IS NULL AND d.gate_due_at <= now()
     AND (d.claim_expires_at IS NULL OR d.claim_expires_at <= now())
-  ORDER BY d.gate_due_at LIMIT $3::int FOR UPDATE SKIP LOCKED),
-c AS (SELECT u.id, u.lost FROM (SELECT id, lost, eff FROM a UNION ALL SELECT id, lost, eff FROM b UNION ALL SELECT id, lost, eff FROM g) u ORDER BY u.eff LIMIT $3::int)
+    AND (d.order_key IS NULL OR d.integration_kind = ANY($3::text[])
+      OR (SELECT true FROM delivery_jobs p WHERE p.org_id = d.org_id AND p.order_key = d.order_key AND p.order_seq < d.order_seq
+          AND p.done_at IS NULL AND least(p.due_at, p.gate_due_at) <= now() + make_interval(secs => $4::bigint / 1000.0)
+        ORDER BY p.order_seq DESC LIMIT 1) IS NULL)
+  ORDER BY d.gate_due_at LIMIT $5::int FOR UPDATE SKIP LOCKED),
+c AS (SELECT u.id, u.lost FROM (SELECT id, lost, eff FROM a UNION ALL SELECT id, lost, eff FROM b UNION ALL SELECT id, lost, eff FROM g) u ORDER BY u.eff LIMIT $5::int)
 UPDATE delivery_jobs j SET claimed_by = $1::uuid, claim_token = j.claim_token + 1,
   claim_expires_at = now() + make_interval(secs => 3 * j.timeout_ms / 1000.0 + 10),
   expires_at = least(CASE WHEN j.expires_at = 'infinity' AND j.digest_lifetime IS NOT NULL THEN now() + j.digest_lifetime ELSE j.expires_at END,
@@ -91,9 +99,11 @@ RETURNING j.id, j.idem_key, j.contact_point_id, j.integration_uid, j.integration
 `
 
 type ClaimDeliveryJobsParams struct {
-	Worker pgtype.UUID
-	OrgID  pgtype.UUID
-	N      int32
+	Worker      pgtype.UUID
+	OrgID       pgtype.UUID
+	LatestKinds []string
+	PassMs      int64
+	N           int32
 }
 
 type ClaimDeliveryJobsRow struct {
@@ -138,8 +148,18 @@ type ClaimDeliveryJobsRow struct {
 // and its claim caps expires_at at gate_expires_at, so a row past it is expired by the worker
 // unsent. db_now is clock_timestamp() while this statement runs, not the transaction's start:
 // the worker's local expiry anchor is taken just before it is sent.
+// A job with an order lane (#772, ADR-0086) waits for the earlier unfinished jobs of the lane, unless
+// its kind is one of latest_kinds or those are not due within pass_ms. A claimed job keeps its due
+// time, so it blocks too; a gated one is due by gate_due_at. The lane is read newest first: it keeps its
+// finished jobs for up to 48 h, and they are its oldest.
 func (q *Queries) ClaimDeliveryJobs(ctx context.Context, arg ClaimDeliveryJobsParams) ([]ClaimDeliveryJobsRow, error) {
-	rows, err := q.db.Query(ctx, claimDeliveryJobs, arg.Worker, arg.OrgID, arg.N)
+	rows, err := q.db.Query(ctx, claimDeliveryJobs,
+		arg.Worker,
+		arg.OrgID,
+		arg.LatestKinds,
+		arg.PassMs,
+		arg.N,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -445,6 +465,18 @@ func (q *Queries) DeliveryOutcomes(ctx context.Context, arg DeliveryOutcomesPara
 		return nil, err
 	}
 	return items, nil
+}
+
+const disableJIT = `-- name: DisableJIT :exec
+SELECT set_config('jit', 'off', true)
+`
+
+// DisableJIT turns just-in-time compilation off for the rest of the transaction (#772). The planner's cost
+// of ClaimDeliveryJobs grows with the jobs that wait in a lane, and past PostgreSQL's default limits it
+// compiled the statement at every claim: 0.9 s for 20 ms of work.
+func (q *Queries) DisableJIT(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, disableJIT)
+	return err
 }
 
 const enqueueDeliveryJobs = `-- name: EnqueueDeliveryJobs :execrows
@@ -847,6 +879,10 @@ SELECT EXISTS (SELECT 1 FROM delivery_jobs n WHERE n.org_id = $1 AND n.order_key
     AND n.order_seq > $3)::boolean AS newer,
   (SELECT max(p.claim_expires_at) FROM delivery_jobs p WHERE p.org_id = $1 AND p.order_key = $2
     AND p.order_seq < $3 AND p.done_at IS NULL AND p.claim_expires_at > now())::timestamptz AS in_flight_until,
+  EXISTS (SELECT 1 FROM delivery_jobs n WHERE n.org_id = $1 AND n.order_key = $2
+    AND n.order_seq > $3 AND n.status = 'delivered')::boolean AS newer_delivered,
+  (SELECT max(n.claim_expires_at) FROM delivery_jobs n WHERE n.org_id = $1 AND n.order_key = $2
+    AND n.order_seq > $3 AND n.done_at IS NULL AND n.claim_expires_at > now())::timestamptz AS newer_in_flight_until,
   now()::timestamptz AS db_now
 `
 
@@ -857,17 +893,86 @@ type OrderLaneStateParams struct {
 }
 
 type OrderLaneStateRow struct {
-	Newer         bool
-	InFlightUntil pgtype.Timestamptz
-	DbNow         pgtype.Timestamptz
+	Newer              bool
+	InFlightUntil      pgtype.Timestamptz
+	NewerDelivered     bool
+	NewerInFlightUntil pgtype.Timestamptz
+	DbNow              pgtype.Timestamptz
 }
 
 // OrderLaneState is what a job's mark needs of its lane: whether a newer job exists (in any
-// status), and the latest claim expiry of an earlier job still in flight (claimed, claim live).
+// status) and whether one was delivered, and the latest claim expiry of an earlier and of a newer
+// job still in flight (claimed, claim live).
 func (q *Queries) OrderLaneState(ctx context.Context, arg OrderLaneStateParams) (OrderLaneStateRow, error) {
 	row := q.db.QueryRow(ctx, orderLaneState, arg.OrgID, arg.OrderKey, arg.OrderSeq)
 	var i OrderLaneStateRow
-	err := row.Scan(&i.Newer, &i.InFlightUntil, &i.DbNow)
+	err := row.Scan(
+		&i.Newer,
+		&i.InFlightUntil,
+		&i.NewerDelivered,
+		&i.NewerInFlightUntil,
+		&i.DbNow,
+	)
+	return i, err
+}
+
+const previousInLane = `-- name: PreviousInLane :one
+SELECT q.order_seq, q.carries, (q.body IS NOT NULL)::boolean AS frozen,
+  CASE WHEN q.carries THEN coalesce(q.payload->'alerts', '[]')::text ELSE '[]' END AS alerts,
+  CASE WHEN q.carries THEN coalesce((SELECT jsonb_agg(DISTINCT jsonb_build_array(a->'key', a->'labels'->'pulsus_state'))
+    FROM delivery_jobs s, jsonb_array_elements(CASE jsonb_typeof(s.payload->'alerts') WHEN 'array' THEN s.payload->'alerts' ELSE '[]' END) a
+    WHERE s.org_id = q.org_id AND s.order_key = q.order_key AND s.order_seq > q.order_seq AND s.order_seq < $1
+      AND a->>'status' = 'firing'), '[]')::text
+    ELSE '[]' END AS passed
+FROM (SELECT p.org_id, p.id, p.idem_key, p.contact_point_id, p.integration_uid, p.integration_idx, p.kind, p.due_at, p.attempt, p.max_attempts, p.lost_resends, p.unknown_pending, p.timeout_ms, p.expires_at, p.body, p.body_hash, p.claimed_by, p.claim_token, p.claim_expires_at, p.status, p.done_at, p.last_error, p.fencing, p.payload, p.created_at, p.template_fallback, p.integration_kind, p.send_at, p.digest_due_at, p.digest_lifetime, p.lineage_id, p.gate_due_at, p.gate_expires_at, p.needs_webhook_auth, p.token_attempts, p.token_status, p.token_class, p.token_reason, p.not_sent_attempts, p.receiver_unknown, p.order_key, p.order_seq, coalesce((p.done_at IS NULL AND p.last_error IS DISTINCT FROM $2::text)
+    OR p.last_error = 'superseded: newer notification', false)::boolean AS carries
+  FROM delivery_jobs p WHERE p.org_id = $3 AND p.order_key = $4 AND p.order_seq < $1
+    AND NOT (p.status = 'failed' AND (coalesce(p.last_error LIKE 'send failed: token endpoint %', false)
+      OR (p.attempt - p.lost_resends - p.not_sent_attempts >= p.max_attempts
+        AND EXISTS (SELECT 1 FROM notification_deliveries a WHERE a.org_id = p.org_id AND a.job_id = p.id AND a.attempt = p.attempt
+          AND (a.error_class IN ('timeout', 'dns', 'connect_refused', 'connection_reset', 'canceled')
+            OR (a.error_class = 'http_status' AND (a.response_code IN (408, 425, 429) OR a.response_code BETWEEN 500 AND 599
+              OR (a.response_code = 401 AND a.error LIKE '%(token_rejected)')))
+            OR (a.error_class = 'smtp_reply' AND a.response_code BETWEEN 400 AND 499))))))
+  ORDER BY p.order_seq DESC LIMIT 1) q
+`
+
+type PreviousInLaneParams struct {
+	OrderSeq pgtype.Int8
+	Stuck    string
+	OrgID    pgtype.UUID
+	OrderKey []byte
+}
+
+type PreviousInLaneRow struct {
+	OrderSeq pgtype.Int8
+	Carries  bool
+	Frozen   bool
+	Alerts   string
+	Passed   string
+}
+
+// PreviousInLane is the newest job before order_seq in the lane, as a newer one's freeze reads it
+// (#772). carries: its alerts may be taken over: it is unfinished and not stuck (last_error stuck), or a
+// newer one superseded it. A failed job is read past when the receiver did not refuse its body, which may
+// be for the alerts taken over themselves: its credential request failed, so nothing was sent, or it
+// used up its attempts and the last one is one that notify.Classify retries. passed names the alerts
+// that fire in the jobs read past, as [key, state]: an earlier end of one is out of date.
+func (q *Queries) PreviousInLane(ctx context.Context, arg PreviousInLaneParams) (PreviousInLaneRow, error) {
+	row := q.db.QueryRow(ctx, previousInLane,
+		arg.OrderSeq,
+		arg.Stuck,
+		arg.OrgID,
+		arg.OrderKey,
+	)
+	var i PreviousInLaneRow
+	err := row.Scan(
+		&i.OrderSeq,
+		&i.Carries,
+		&i.Frozen,
+		&i.Alerts,
+		&i.Passed,
+	)
 	return i, err
 }
 

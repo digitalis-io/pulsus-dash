@@ -1232,16 +1232,19 @@ timeout.
 
 | Object | Columns and checks |
 |---|---|
-| `delivery_jobs.order_key` | `bytea`, nullable: SHA-256 of the contact point, the integration uid and the lineage's thread for an ordered kind (pagerduty); NULL for every other job and every older writer's |
+| `delivery_jobs.order_key` | `bytea`, nullable: SHA-256 of the contact point, the integration uid and the lineage's thread for an ordered kind (pagerduty); of the contact point, the integration uid and the group key for every other kind's notification job (#772); NULL for a digest, a test, a heartbeat, a pipeline notification and an older writer's job |
 | `delivery_jobs.order_seq` | `bigint`, nullable: `nextval('delivery_order_seq')` at the insert, under the dispatcher's group lock |
 | `delivery_order_seq` | a `bigint` sequence; no tenant data, never reset; `USAGE` for `pulsus_app` |
 | `delivery_jobs_order` | `(org_id, order_key, order_seq) WHERE order_key IS NOT NULL` |
 | `pulsus_integration_outcome()` | migration 37's, and no outcome for `superseded: newer notification` either unless the job had a known failed attempt (`attempt − lost_resends − not_sent_attempts > 0`) and no newer job of its lane is `delivered`, which counts as failed |
 
 The statements are in `server/queries/delivery.sql`: `EnqueueDeliveryJobs` (with `order_keys`),
-`ClaimDeliveryJobs` (returns the two columns), `LockOrderLane` (`pg_advisory_xact_lock` on the
-organisation and the lane), `OrderLaneState` (a newer job of the lane, the latest claim expiry of an
-earlier in-flight one) and `SupersedeByNewer`. A schema-40 binary serves schema 41: it never writes
+`ClaimDeliveryJobs` (returns the two columns, and leaves out a job while an earlier unfinished one of its
+lane is due within 20 s, #772; `DisableJIT` runs before it), `LockOrderLane` (`pg_advisory_xact_lock` on the
+organisation and the lane), `OrderLaneState` (whether a newer job of the lane exists and whether one was
+delivered, the latest claim expiry of an earlier and of a newer in-flight one), `PreviousInLane` (the job before
+a place, whose alerts a newer one's freeze may take over, #772) and `SupersedeByNewer`. #772 needed no
+migration: [order](alert-delivery.md#order). A schema-40 binary serves schema 41: it never writes
 the columns. There is no Down section (T11-012); the reverse drops the index, the columns and the
 sequence and restores migration 37's function.
 

@@ -88,6 +88,10 @@ The golden bodies are `server/internal/notify/slack/testdata/firing.json`, `reso
 The stored body is POSTed once per attempt; redirects are never followed (a 3xx is refused as
 `redirect`).
 
+**Order.** The messages of one alert group are posted in order: a request starts only after the one before it was
+answered. A message can also list an alert that ended earlier, when it passed a message that had to wait:
+[order](alert-delivery.md#order).
+
 ## Answers and errors
 
 | Answer | Outcome |

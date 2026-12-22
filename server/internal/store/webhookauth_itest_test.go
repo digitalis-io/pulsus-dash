@@ -125,7 +125,7 @@ func TestRollbackHeartbeatEnqueue(t *testing.T) {
 			var got []ClaimedJob
 			if err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
 				var err error
-				got, err = tx.ClaimDeliveryJobs(ctx, uuid.New(), 32)
+				got, err = tx.ClaimDeliveryJobs(ctx, uuid.New(), 32, ClaimOrder{})
 				return err
 			}); err != nil {
 				t.Fatal(err)
@@ -169,7 +169,7 @@ func TestReceiverUnknownNewestLost(t *testing.T) {
 			claimMark := func() int64 {
 				var attempt int64
 				tx(func(ctx context.Context, tx *OrgTx) error {
-					js, err := tx.ClaimDeliveryJobs(ctx, uuid.New(), 1)
+					js, err := tx.ClaimDeliveryJobs(ctx, uuid.New(), 1, ClaimOrder{})
 					if err != nil || len(js) != 1 {
 						t.Fatalf("claim: %v, %d jobs", err, len(js))
 					}
@@ -185,7 +185,7 @@ func TestReceiverUnknownNewestLost(t *testing.T) {
 			a1 := claimMark()                               // attempt 1, its claim lost
 			a2 := claimMark()                               // the reclaim converts attempt 1; attempt 2, its claim lost too
 			tx(func(ctx context.Context, tx *OrgTx) error { // the next reclaim converts attempt 2
-				_, err := tx.ClaimDeliveryJobs(ctx, uuid.New(), 1)
+				_, err := tx.ClaimDeliveryJobs(ctx, uuid.New(), 1, ClaimOrder{})
 				return err
 			})
 			if flag() != "true" {
