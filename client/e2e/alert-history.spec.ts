@@ -94,7 +94,12 @@ test.describe('e2e:alert-history (fake)', () => {
     const today = picker.getByRole('button', { name: /^Today/ });
     await today.click();
     await today.click();
+    const answer = page.waitForResponse((a) => {
+      const url = new URL(a.url());
+      return url.pathname === EVENTS && Number(url.searchParams.get('from')) % 60_000 === 0;
+    });
     await picker.getByRole('button', { name: 'Apply' }).click();
+    expect((await answer).status()).toBe(200);
     await expect(page).toHaveURL(/to=20\d\d-/);
     await expect(row).toContainText('Rule paused', { timeout: 10_000 });
     await expect(page.getByRole('alert')).toHaveCount(0);
