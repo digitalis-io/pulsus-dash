@@ -142,14 +142,35 @@ function parentOf(before: PolicyTree, c: Change): RouteId {
 }
 
 /**
- * After `sent` landed in `now`: `c`, as typed since, as an edit of the route it made. Null: nothing
- * was typed since, or nothing of it is a form.
+ * The route that `sent`, a form, made or changed, in the version it landed in. Undefined: it has
+ * equals beside it, and someone else changed these routes too, so nothing tells which one it is.
  */
-export function since(before: PolicyTree, now: PolicyTree, sent: Change, c: Change): Change | null {
-  if (!('form' in sent) || !('form' in c) || sameTree(sent.form, c.form)) return null;
-  const root = sent.kind === 'edit' && sent.route === null;
-  const route = root ? null : (alike(now, parentOf(before, sent), sent.form).at(-1)?.id ?? null);
-  return changeOn(now, { kind: 'edit', route, form: c.form });
+export function madeIn(before: PolicyTree, now: PolicyTree, sent: Change): RouteId | undefined {
+  if (!('form' in sent)) return undefined;
+  if (sent.kind === 'edit' && sent.route === null) return null;
+  const parent = parentOf(before, sent);
+  const done = applyChange(before, sent);
+  const siblings = nodeAt(now, placeOf(now, parent) ?? [])?.routes ?? [];
+  if (done.ok && sameTree(nodeAt(done.tree, done.at.slice(0, -1))?.routes, siblings)) {
+    return siblings[done.at.at(-1) ?? 0]?.id;
+  }
+  const [one, ...more] = alike(now, parent, sent.form);
+  return more.length === 0 ? one?.id : undefined;
+}
+
+/**
+ * After `sent` landed in `now`: `c`, as typed since, as an edit of the route it made. Undefined:
+ * nothing was typed since. Null: it cannot be told which route that is.
+ */
+export function since(
+  before: PolicyTree,
+  now: PolicyTree,
+  sent: Change,
+  c: Change,
+): Change | null | undefined {
+  if (!('form' in sent) || !('form' in c) || sameTree(sent.form, c.form)) return undefined;
+  const route = madeIn(before, now, sent);
+  return route === undefined ? null : changeOn(now, { kind: 'edit', route, form: c.form });
 }
 
 /** Whether a save whose answer was lost is in `now`, by what it changed in `before`. */

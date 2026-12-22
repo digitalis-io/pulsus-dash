@@ -3,6 +3,7 @@
  * changed at a time, on the version shown, with the rules it moves shown before it is saved. The
  * tree and the counts are always of one version (§4.2): a newer policy replaces both together.
  */
+import { focusManager } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { NotificationPolicy, RoutingDestinations } from '../../../api/types';
@@ -11,6 +12,7 @@ import {
   applyChange,
   changeOn,
   landed,
+  madeIn,
   nodeAt,
   sameTree,
   since,
@@ -88,10 +90,11 @@ export function RoutingPage(): JSX.Element {
   const turn = useRef(0);
   /**
    * Shows the policy stored, `from` or read, together with the answer about it: another version's
-   * is asked for once more. A pending change goes onto a newer policy, or asks.
+   * is asked for once more, and with `again` this one's too. A pending change goes onto a newer
+   * policy, or asks.
    */
   const renew = useCallback(
-    async (from?: NotificationPolicy): Promise<void> => {
+    async (from?: NotificationPolicy, again = false): Promise<void> => {
       const mine = (turn.current += 1);
       const live = (): boolean => turn.current === mine;
       /** What is shown, if it is of this version. */
@@ -102,7 +105,7 @@ export function RoutingPage(): JSX.Element {
       let ok = false;
       try {
         let policy = from ?? (await api.getPolicy());
-        let dest = shownFor(policy)?.dest ?? null;
+        let dest = again ? null : (shownFor(policy)?.dest ?? null);
         for (let misses = 0; dest === null && misses < 2 && live(); misses += 1) {
           setUpdating(true);
           if (misses > 0) policy = await api.getPolicy();
@@ -131,9 +134,19 @@ export function RoutingPage(): JSX.Element {
             setNotice(tr('resumed', { n }));
           } else if (sent !== undefined || (mine.ok && sameTree(mine.tree, stored))) {
             setChange(null);
-            setNotice(sent ? tc('contacts.editor.saved', { n }) : tr('unchanged'));
-            if (mine.ok && document.activeElement?.closest('[data-panel]')) {
-              setFocus({ route: nodeAt(stored, mine.at)?.id ?? '' });
+            setNotice(
+              rest === null
+                ? tr('unsure', { n })
+                : sent
+                  ? tc('contacts.editor.saved', { n })
+                  : tr('unchanged'),
+            );
+            // The form goes: its focus, or that of its disabled Save, moves to the route.
+            const el = document.activeElement;
+            const elsewhere = el !== null && el !== document.body && !el.closest('[data-panel]');
+            if (mine.ok && (from !== undefined || !elsewhere)) {
+              const made = sent && madeIn(was.policy.policy, stored, sent);
+              setFocus({ route: made ?? nodeAt(stored, mine.at)?.id ?? '' });
             }
           } else {
             const r = applyChange(stored, c);
@@ -157,6 +170,15 @@ export function RoutingPage(): JSX.Element {
       turn.current = -1;
     };
   }, [renew]);
+
+  // Rules, contact points and the policy itself may have changed in another tab.
+  useEffect(
+    () =>
+      focusManager.subscribe((on) => {
+        if (on) void renew(undefined, true);
+      }),
+    [renew],
+  );
 
   const policy = shown?.policy;
   const version = policy?.version ?? 0;
@@ -254,7 +276,8 @@ export function RoutingPage(): JSX.Element {
   const dest = shown?.dest ?? null;
   const known: Known = {
     items: list.data?.items ?? [],
-    complete: list.data?.truncated === false,
+    // The last list stays after a failed refresh: what is not in it may be there by now.
+    complete: list.data?.truncated === false && !list.isError,
     routes: dest?.routes ?? [],
   };
   const point = (uid: string | null) => pointOf(known, uid);
@@ -367,7 +390,7 @@ export function RoutingPage(): JSX.Element {
           {key === '' && panel}
           {routes.length === 0 && (
             <Notice>
-              {list.data?.items.length === 0 ? (
+              {known.complete && known.items.length === 0 ? (
                 <>
                   {tc('contacts.list.empty')}
                   <Link

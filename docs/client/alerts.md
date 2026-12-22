@@ -1305,7 +1305,7 @@ it go" is the server's ([destinations](../server/alert-routing.md#destinations),
 
 | File | What it holds |
 |---|---|
-| `change.ts` | one `Change` (add, edit, move, delete) with its `base`; `applyChange`, `landed`, `sameTree` |
+| `change.ts` | one `Change` (add, edit, move, delete) with its `base`; `applyChange`, `landed`, `madeIn`, `since`, `sameTree` |
 | `form.ts` | `RouteForm`, `formOf`, `membersOf`, the settings above a route |
 | `errors.ts`, `text.ts` | refusals on fields; routes, contact points and destinations in words |
 | `useAnswer.ts` | an answer about one version, below |
@@ -1329,13 +1329,24 @@ otherwise `ConflictDialog` asks, or says that the route is gone. Route ids come 
 siblings with equal matchers get theirs by order, so `base` holds those twins too.
 
 **A save without an answer.** The policy is read again. `landed` finds the change in it even under a
-later version, so it is not sent twice; what was typed since goes on as an edit of the saved route.
+later version, so it is not sent twice; what was typed since goes on as an edit of the saved route, in
+the same form, with the focus where it was. `madeIn` tells which route that is: by its place while its
+siblings are as the save left them, else as the only one like it. Between equal routes that someone else
+moved it does not guess: the saved policy is shown and what was typed since is dropped, which the page says.
 While a save is on its way a newer version is left alone, as it may be the save's own. A **Save**
 pressed on one version is not sent on another: the user sees that one first.
 
 **Unknown is not empty.** `pointOf` says "deleted" or "no default contact point" only from the whole
-list (`Known.complete`); while it loads, failed or is cut, the answer's own contact points are used, or
-none is claimed. After a failure Try it and the preview draw no earlier answer.
+list (`Known.complete`); while it loads, is cut, or its last refresh failed, the answer's own contact
+points are used, or none is claimed. After a failure Try it and the preview draw no earlier answer.
+
+**Another tab.** When the user comes back to the browser tab, the page reads the policy, its counts and
+the contact points again, and `useAnswer` asks its question again; the contact point list and the rule
+editor's card do the same (`refetchOnWindowFocus: 'always'`; the app's default is off).
+
+**A rule in Try it.** Its labels, and those it depends on, are asked for with the open change, and again
+as the change goes on: a label that only the change routes on gets its row. While the server refuses the
+change as unfinished they are asked for without it, and Try it says so.
 
 **The rule editor's card** (`RuleDestination.tsx`, in the panel's alert editor too) asks for the
 unsaved title, severity and labels 400 ms after they change. In the drawer its links open a new tab, as

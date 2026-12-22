@@ -63,6 +63,8 @@ export function Pending(p: {
   /** The fields the user has left: a preview's refusal shows on them. */
   const [left, setLeft] = useState<readonly string[]>([]);
   const pressing = useRef(false);
+  /** The field a press has left: it counts as left once the press ends, if it is still there. */
+  const leaving = useRef<string | null>(null);
   const [message, setMessage] = useState('');
   /** A version: Save was pressed on it and waits for the preview. `sent`: the save is on its way. */
   const [saving, setSaving] = useState<number | 'sent' | null>(null);
@@ -137,8 +139,11 @@ export function Pending(p: {
       onBlur={(e) => {
         const at = e.target.closest<HTMLElement>('[data-field]')?.dataset['field'];
         if (at === undefined) return;
+        leaving.current = at.slice(1);
         const leave = (): void => {
-          setLeft((l) => [...l, at.slice(1)]);
+          const field = leaving.current;
+          leaving.current = null;
+          if (field !== null) setLeft((l) => [...l, field]);
         };
         // An error takes room: shown during a press, it would move the button from under it.
         if (!pressing.current) leave();
@@ -184,6 +189,7 @@ export function Pending(p: {
               setRefused((r) => r.filter((e) => e.field?.startsWith(field) !== true));
               // Not refused until it is left again.
               setLeft((l) => l.filter((x) => !x.startsWith(field)));
+              if (leaving.current?.startsWith(field) === true) leaving.current = null;
               p.onChange({ ...c, form: { ...form, ...f } });
             }}
           />

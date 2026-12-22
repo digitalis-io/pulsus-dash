@@ -908,7 +908,8 @@ they go, set `severity` to `SEV1` in **Try it**; to rule it out, set `severity` 
 **Try it**, beside the list, follows one alert. Choose a rule, or type labels: it shows which routes
 match, which label ruled the others out, where the alert goes, and whether another alert mutes it.
 An empty label marked "set by the query" is one the rule does not fix: the answer is then for an
-alert without it, and says so. Type a value to see where such an alert goes. With a change open, it answers with that change.
+alert without it, and says so. Type a value to see where such an alert goes. With a change open, it answers with that change;
+while the change is not complete, the labels shown are those without it, and it says so.
 
 The **Notifications** card of the [rule editor](#the-editor) says the same for the rule you edit,
 with a link to the route, and warns when its alerts reach nobody.

@@ -3,7 +3,9 @@
  * an earlier request aborted. An answer for another version is never given out: the policy is read
  * again (`renew`) and the question asked once more; a second such answer is a failure to retry. The
  * last answer that fitted stays, with `busy`, while the next one is on its way; a failure drops it.
+ * It is asked again when the user comes back to the page: rules and contact points change elsewhere.
  */
+import { focusManager } from '@tanstack/react-query';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
 export interface Answer<T> {
@@ -62,6 +64,13 @@ export function useAnswer<T extends { readonly version: number }>(
       stop.abort();
     };
   }, [id, key, version]);
+  useEffect(
+    () =>
+      focusManager.subscribe((on) => {
+        if (on) setTurn((n) => n + 1);
+      }),
+    [],
+  );
   const fresh = got.id === id;
   return {
     data: key === null ? null : got.data,

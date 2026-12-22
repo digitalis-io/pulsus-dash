@@ -121,7 +121,8 @@ export function RouteList(p: {
           list.onVerb(v, id, at);
         };
         return (
-          <li key={id}>
+          // One key while its form is open: a new route gets its id under it, and the focus stays.
+          <li key={mine && list.replace ? NEW : id}>
             {!(mine && list.replace) && (
               <RouteCard
                 id={id}

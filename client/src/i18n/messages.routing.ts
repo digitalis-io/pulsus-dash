@@ -105,6 +105,8 @@ export const routingMessages = {
   lost: 'The server did not answer. Your change may not be saved: save again.',
   rebased: '{name} saved v{n} meanwhile. Your change is now on top of it, not saved yet.',
   resumed: 'Your earlier save is in v{n}. What you changed since is not saved yet.',
+  unsure:
+    'Your earlier save is in v{n}, beside a route like it. What you changed since was not saved: make it again on the right one.',
   conflict: '{name} saved v{n} meanwhile',
   'conflict.edit': 'This route was changed too. Which one do you go on with?',
   'conflict.add': 'The route yours goes into was changed.',
@@ -125,6 +127,7 @@ export const routingMessages = {
   'try.rule': 'Rule',
   'try.empty': 'Choose a rule, or type a label.',
   'try.fix': 'Complete the form to see where this alert goes.',
+  'try.apart': 'These labels do not include your open change: it is not complete.',
   'try.rules': 'The rules could not be loaded.',
   'try.quiet': 'This rule does not send notifications. If it did:',
   'try.without': 'This is for an alert without {labels}. Type a value to see others.',

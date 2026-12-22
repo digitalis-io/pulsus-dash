@@ -48,6 +48,8 @@ export function RuleDestination({
       api.routingDestinations({ rule: JSON.parse(asked) as DestinationRule }, signal),
     placeholderData: keepPreviousData,
     refetchOnMount: 'always',
+    // It may have been fixed in the tab its links open.
+    refetchOnWindowFocus: 'always',
     retry: false,
   });
   const line = (tone: 'muted' | 'ok' | 'warn', key: string, children: JSX.Element | string) => (

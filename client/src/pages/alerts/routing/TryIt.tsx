@@ -6,6 +6,7 @@ import {
   type NotificationPolicy,
   type PolicyTree,
   type RoutingDestinations,
+  type RoutingDestinationsRequest,
   type RoutingSimulation,
 } from '../../../api/types';
 import { tc } from '../../../alerts/contacts/t';
@@ -53,6 +54,11 @@ export function TryIt(p: {
   /** The labels the chosen rule does not fix. */
   const [open, setOpen] = useState<readonly string[]>([]);
   const [failed, setFailed] = useState(false);
+  /** The chosen rule, and the answer whose labels are in the rows. */
+  const [chosen, setChosen] = useState<NonNullable<RoutingDestinationsRequest['rule']> | null>(
+    null,
+  );
+  const [filled, setFilled] = useState<{ of: unknown; by: unknown }>({ of: null, by: null });
   /** The chosen rule has its notifications off. */
   const [quiet, setQuiet] = useState(false);
   const rules = useQuery({
@@ -61,7 +67,6 @@ export function TryIt(p: {
     placeholderData: (old) => old,
   });
 
-  /** Fills in the labels a rule fixes, then an empty one for each it depends on. */
   const last = useRef('');
   const choose = async (uid: string): Promise<void> => {
     last.current = uid;
@@ -70,21 +75,13 @@ export function TryIt(p: {
     setQuiet(false);
     setOpen([]);
     setRows([EMPTY]);
+    setChosen(null);
     try {
       const { title, severity, labels = {}, notify } = (await api.getAlertRule(uid)).spec;
-      // Under the version stored: the form may be unfinished, and Try it answers with it below.
-      const answer = await api.routingDestinations({ rule: { uid, title, severity, labels } });
-      const found = answer.rules[0];
-      if (last.current !== uid || found === undefined) return;
+      if (last.current !== uid) return;
       setQ(title);
       setQuiet(notify === false);
-      setOpen(found.depends);
-      setRows(
-        [
-          ...Object.entries(found.labels).filter(([k]) => k !== 'alertstate'),
-          ...found.depends.map((k) => [k, k === STATE ? 'firing' : ''] as const),
-        ].map(([name, value]) => ({ name, op: '=', value })),
-      );
+      setChosen({ uid, title, severity, labels });
     } catch {
       if (last.current === uid) setFailed(true);
     }
@@ -93,6 +90,48 @@ export function TryIt(p: {
   useEffect(() => {
     if (rule !== undefined) void Promise.resolve().then(() => follow(rule));
   }, [rule]);
+
+  /** What the chosen rule fixes and depends on: with the open change, or `apart` while refused. */
+  const needs = useAnswer(
+    chosen && JSON.stringify([chosen, draft]),
+    policy.version,
+    async (signal) => {
+      const of = chosen === null ? {} : { rule: chosen };
+      if (draft !== null) {
+        try {
+          const r = await api.routingDestinations({ ...of, policy: draft }, signal);
+          return { ...r, apart: false };
+        } catch (e) {
+          if (!isApiError(e, 'invalid')) throw e;
+        }
+      }
+      return { ...(await api.routingDestinations(of, signal)), apart: draft !== null };
+    },
+    p.renew,
+  );
+  const found = needs.busy ? undefined : needs.data?.rules[0];
+  if (found !== undefined && found !== filled.by) {
+    setFilled({ of: chosen, by: found });
+    // First the labels the rule fixes; then, as the change goes on, only what it depends on.
+    const kept =
+      filled.of === chosen
+        ? rows.filter((r) => r.value !== '' || !open.includes(r.name))
+        : Object.entries(found.labels)
+            .filter(([k]) => k !== 'alertstate')
+            .map(([name, value]) => ({ name, op: '=' as const, value }));
+    setOpen(found.depends);
+    setRows([
+      ...kept,
+      ...found.depends
+        .filter((k) => !kept.some((r) => r.name === k))
+        .map((name) => ({ name, op: '=' as const, value: name === STATE ? 'firing' : '' })),
+    ]);
+  }
+  /** What the user types takes the place of a rule that could not be read. */
+  const typed = (): void => {
+    setFailed(false);
+    if (needs.error !== null) setChosen(null);
+  };
 
   const labels = Object.fromEntries(
     rows
@@ -117,7 +156,8 @@ export function TryIt(p: {
     }),
     p.renew,
   );
-  const { data } = answer;
+  // Without the labels the rule depends on, an answer would read as the whole one.
+  const data = needs.error === null ? answer.data : null;
   const tree = data?.tree ?? {};
   const lit = useMemo(
     () =>
@@ -153,7 +193,7 @@ export function TryIt(p: {
     });
   };
   const unfinished = draft !== null && isApiError(answer.error, 'invalid');
-  const wrong = failed || (answer.error !== null && !unfinished);
+  const wrong = failed || needs.error !== null || (answer.error !== null && !unfinished);
   const without = rows.filter((r) => r.value === '' && open.includes(r.name)).map((r) => r.name);
   /** Where a match sends, by what the answer itself knows of the contact point. */
   const target = ({ ref, uid, name, missing }: Match['receiver']): Point => {
@@ -179,6 +219,7 @@ export function TryIt(p: {
         items={(rules.data?.items ?? []).map((r) => ({ id: r.uid, text: r.title }))}
         onChange={(text) => {
           setQ(text);
+          typed();
           setQuiet(false);
         }}
         onPick={(uid) => void choose(uid)}
@@ -195,9 +236,12 @@ export function TryIt(p: {
         rows={rows}
         labels={p.labels}
         hint={(name) => (open.includes(name) ? tr(name === STATE ? 'try.state' : 'try.query') : '')}
-        onChange={setRows}
+        onChange={(r) => {
+          setRows(r);
+          typed();
+        }}
       />
-      <div className={cx(base['field'])} role="status" aria-busy={answer.busy}>
+      <div className={cx(base['field'])} role="status" aria-busy={answer.busy || needs.busy}>
         {wrong && (
           <p className={cx(base['line'])}>
             {tr('unchecked')}
@@ -205,7 +249,7 @@ export function TryIt(p: {
               className={cx(base['quiet'])}
               onPress={() => {
                 if (failed) void choose(last.current);
-                else answer.retry();
+                else (needs.error === null ? answer : needs).retry();
               }}
             >
               {tc('contacts.list.retry')}
@@ -214,7 +258,10 @@ export function TryIt(p: {
         )}
         {none && !wrong && <p className={cx(base['hint'])}>{tr('try.empty')}</p>}
         {unfinished && <p className={cx(base['hint'])}>{tr('try.fix')}</p>}
-        {answer.busy && data !== null && <p className={cx(base['hint'])}>{tr('updating')}</p>}
+        {needs.data?.apart === true && <p className={cx(base['hint'])}>{tr('try.apart')}</p>}
+        {(answer.busy || needs.busy) && data !== null && (
+          <p className={cx(base['hint'])}>{tr('updating')}</p>
+        )}
         {data !== null && (
           <>
             {quiet && <strong>{tr('try.quiet')}</strong>}
