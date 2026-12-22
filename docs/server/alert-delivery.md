@@ -271,8 +271,8 @@ differ from those it came with, so a [preview](alert-preview.md) of the job show
 **Each integration gets the messages of one alert group in the order they were decided, each after the one
 before it has finished** (#772, [ADR-0086](../../designs/adr/0086-messages-of-a-group-are-claimed-in-order.md)).
 A message that must wait more than 20 seconds (its rule is paused, or the receiver asked for a long pause) lets
-newer ones pass. The newer one then also reports every alert end the older one carried, and the older one is
-skipped once the newer is delivered. The exception is digests: a digest and a single message can arrive in either
+newer ones pass. The newer one then also reports what only the older one told, an alert's end or an alert that
+still fires but is inhibited, and the older one is skipped once the newer is delivered. The exception is digests: a digest and a single message can arrive in either
 order (#789).
 
 | Kind | What "in order" means | Beyond our reach |
@@ -292,7 +292,7 @@ earlier one of its lane is unfinished, unless that one is not due within 20 s. A
 |---|---|
 | waiting for a slot, being sent, or its worker died | waits |
 | retrying, or waiting for a send token, due within 20 s | waits |
-| parked for longer (a paused rule: 30 s per look; `Retry-After`; a token; a late retry beyond the default 5) | passes, and takes over its ends |
+| parked for longer (a paused rule: 30 s per look; `Retry-After`; a token; a late retry beyond the default 5) | passes, and takes over what only it told |
 | finished | goes at once (on another replica at its next poll, 1 s) |
 
 The longest wait behind **one** earlier message; several add up:
@@ -318,13 +318,23 @@ lists, with its true end time. It stops at a message that is frozen (which did t
 delivered. The ends are in the stored payload, so the history and the preview show them. An end can be told twice,
 with one end time, when the older message is delivered after all.
 
-It also stops at a message that was **refused**. A receiver can refuse a body for the ends in it (413 for its size,
+**Taking over an inhibited alert.** The dispatcher leaves an alert that an inhibition rule mutes out of a message, and
+counts it as told if an earlier message listed it. When that message is still waiting, nobody was told. So the
+dispatcher names such alerts in the payload (`carried`: key, state, start; never sent), and the worker lists one as
+firing when it finds it in a message that it passes. It keeps its [new](#new-alerts) mark, so it can lead the title:
+it was never told. When its rule is paused by then, it is listed as the dispatcher lists the alert of a paused rule:
+held, not new, never the lead. An alert that ended or was silenced, or whose rule was deleted, is in the newer
+message with its end.
+
+The walk also stops at a message that was **refused**. A receiver can refuse a body for the ends in it (413 for its size,
 400 for a label), and copying them on would make it refuse every later page of the group. A message that only used
-up its attempts is read past, unless the last of them was such a refusal.
+up its attempts is read past, unless the last of them was such a refusal, and so is one whose
+[credential request](#credential-requests) failed. An alert that fired in a message that was read past has no older
+end any more.
 
 **Stuck messages.** A message whose body or send mark cannot be stored would block its group. Once it is over a
 minute old and more than three of its claims made no send, it is parked for 30 s at a time
-(`notification could not be prepared`), and newer messages pass it, without its ends. A hold counts as a claim, so
+(`notification could not be prepared`), and newer messages pass it, and take over nothing from it. A hold counts as a claim, so
 one failed load can park an old, held message for 30 s.
 
 **Limits.**
@@ -334,9 +344,18 @@ one failed load can park an old, held message for 30 s.
   newer message is then delivered: the waiting one is skipped. A receiver that keeps state then shows those alerts
   open until it times them out or someone closes them. An end that `maxAlerts` or a size limit cuts from the
   message that took it over is counted as truncated and not told again.
-- **A lost page.** A page that takes over ends is refused with them when the receiver refuses such an end, or when
-  the two bodies, each accepted alone, are too large together. The next message goes without those ends, but if
-  nothing in the group changes that is the repeat, by default 4 h later. It needs an older message with ends that
+- **An alert that ended untold.** When the contact point sends no resolved alerts and an alert ends while its page
+  waits, the message that passes does not mention it, and its page is skipped.
+- **A paused rule's page.** When a rule is paused while its first page waits, another message of the group can pass
+  and lists its alert only as held: never the lead, never `new`, and the first firing one that `maxAlerts` cuts. The
+  page of its own is then skipped, also after the resume, so the alert has no message of its own until the repeat,
+  and none before it when it was cut.
+- **`keep_done` shorter than `job_lifetime`.** A message is skipped because a newer one's row says `delivered`. Keep
+  [`alerting.delivery.keep_done`](#configuration) at least as long as `job_lifetime` (both are 24 h by default), or
+  a message that a longer `Retry-After` parks can be sent after its resolved one.
+- **A lost page.** A page that takes over alerts is refused with them when the receiver refuses such an alert, or when
+  the two bodies, each accepted alone, are too large together. The next message goes without them, but if
+  nothing in the group changes that is the repeat, by default 4 h later. It needs an older message that
   still waits. The page shows as `failed` in the history and counts in the contact point's health. Sending it again
   without the ends is #790.
 - **A rolling upgrade or a rollback.** Jobs that an earlier release queued have no lane and stay unordered. A worker

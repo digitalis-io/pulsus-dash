@@ -24,8 +24,8 @@ leave an alert open at the receiver for good.
 
 **Each integration gets the messages of one alert group in the order they were decided, each after the one
 before it has finished. A message that must wait more than 20 seconds lets newer ones pass. The newer one
-then also reports every alert end the older one carried, and the older one is skipped once the newer is
-delivered.** Digests are the exception: a digest and a single message can arrive in either order (#789).
+then also reports what only the older one told: every alert end it carried, and an alert that still fires but is
+inhibited. The older one is skipped once the newer is delivered.** Digests are the exception: a digest and a single message can arrive in either order (#789).
 
 1. **The lane.** Every job of the dispatcher has an order lane (`delivery_jobs.order_key`, migration 41): the
    contact point, the integration and the **group key**, so that a group that ends and fires again stays in
@@ -34,9 +34,13 @@ delivered.** Digests are the exception: a digest and a single message can arrive
    job keeps its due time, so it blocks too. No lock is needed: whoever sees a later job sees the earlier
    one, and *finished* never reverts. 20 s is longer than any backoff of the default retries (16 s).
    PagerDuty's jobs never wait here.
-3. **The freeze takes over ends.** A message is rendered once, when it is first claimed. In that transaction
+3. **The freeze takes over what only the older messages tell.** A message is rendered once, when it is first claimed. In that transaction
    it walks back over the messages before it that wait or were skipped, and adds each alert that they list
-   only as ended and that no later message lists. It stops at a delivered message, at a frozen one (which
+   only as ended and that no later message lists. It also adds an alert that they list as firing, that still
+   fires, and that the dispatcher left out because an inhibition rule mutes it: the dispatcher counts it as told,
+   so nothing else would page it. Only the dispatcher knows that such an alert still fires (it could also have
+   ended with resolved messages off, or moved to another group), so the payload names them (`carried`). One whose
+   rule is paused by then is listed as held. The walk stops at a delivered message, at a frozen one (which
    did the same) and at one that was **refused**, expired or stuck.
 4. **The mark** is the backstop, under the lane's advisory lock: a message is skipped (`expired`,
    `superseded: newer notification`) when a newer one was delivered, and held briefly while another of its
@@ -52,7 +56,9 @@ No migration and no setting.
 
 A receiver can refuse a body because of the ends in it: 413 for its size, 400 for a label. If the next
 message took those ends over again, it would be refused too, and so would every page after it. A lost page is
-worse than a lost end. A message that only used up its attempts was not refused, so the walk reads past it:
+worse than a lost end. The same holds for a firing alert that is taken over. A message that only used up its
+attempts was not refused, nor was one whose credential request failed (nothing was sent), so the walk reads past
+it, but an alert that fired in it has no older end any more:
 in an outage the ends of a waiting message move on. The last attempt decides which it was: a message can use
 up its attempts with a refusal, and does so at once on a contact point without retries.
 
@@ -70,13 +76,20 @@ up its attempts with a refusal, and does so at once on a contact point without r
   one is stuck or behind a stuck one, and a newer message is then delivered, the waiting one is skipped and
   its ends are lost. Before, it was delivered late. An end that `maxAlerts` or a size limit cuts from the
   message that took it over is counted as truncated and not told again.
-- **Limits: a page that is lost.** A page that takes over ends is refused with them when the receiver refuses
-  such an end, or when the two bodies, each accepted alone, are too large together. The next message goes
-  without those ends, but if nothing changes in the group that is the repeat, by default 4 h later. It needs
-  an older message with ends that still waits. The page is `failed` in the history and counts in the contact
+- **Limits: an alert that ended without being told.** When the contact point sends no resolved alerts and an alert
+  ends while its page waits, the message that passes does not mention it, and its page is skipped.
+- **Limits: a paused rule.** When the rule of a waiting page is paused and another message of the group passes, that
+  one lists the alert as held: it never leads, is never marked new, and is the first firing one that `maxAlerts`
+  cuts. The page of its own is then skipped, also after the resume.
+- **Limits: `keep_done`.** The skip needs the newer message's row. With `alerting.delivery.keep_done` shorter than
+  `job_lifetime`, a message that a `Retry-After` parks for longer than that can be sent after its resolved one.
+- **Limits: a page that is lost.** A page that takes over alerts is refused with them when the receiver refuses
+  such an alert, or when the two bodies, each accepted alone, are too large together. The next message goes
+  without them, but if nothing changes in the group that is the repeat, by default 4 h later. It needs
+  an older message that still waits. The page is `failed` in the history and counts in the contact
   point's health. Sending it again without the ends is #790.
-- **Rolling upgrade.** A dispatcher of the release before gives these jobs no lane: they are unordered, as
-  before. A worker of it treats every lane as latest-wins: it skips a message as soon as a newer one exists,
+- **Rolling upgrade.** A dispatcher of the release before gives these jobs no lane and names no inhibited alerts:
+  they are unordered, as before. A worker of it treats every lane as latest-wins: it skips a message as soon as a newer one exists,
   and the ends only that message had are lost if such a worker also freezes the newer one; the whole message
   is lost if the newer one then fails. The same holds after a rollback until the queue is empty.
 - What *in order* means ends at the receiver's door: a request that timed out may still be processed later,

@@ -858,10 +858,15 @@ retried, and a firing message is never sent once its resolved one was delivered.
 - **After a long wait, newer messages pass.** A message that must wait more than 20 seconds, because its rule is
   paused or the receiver asked for a long pause, does not hold back the next ones. The next one then also lists the
   alerts that ended in the message it passed, with their true end times. So a message can list an alert that ended
-  earlier, also one that ended before a pause. In a rare case such an end is lost: when the message that took it
-  over is refused by the receiver.
+  earlier, also one that ended before a pause. It also lists an alert from the message it passed that still fires
+  but is inhibited by now, because nobody was told of it yet. In a rare case this is lost: when the receiver
+  refuses the message that took it over. That message then shows as `failed`.
+- **A rule that you pause before its first message arrived** gets no message of its own if another message of the
+  group passes. That one lists its alert among the others, not in the title and not as new, and the alert can be cut
+  by the webhook's `maxAlerts`. After the resume the alert comes again with the next message or repeat of the group.
 - **The message that was passed is skipped.** The delivery history shows it as `expired`,
-  `superseded: newer notification`. Nothing is wrong, and it does not count against the contact point's health.
+  `superseded: newer notification`: a newer message told its news. It does not count against the contact point's
+  health.
 - **Digests are the exception:** a digest and a single message can arrive in either order.
 - **PagerDuty** gets the latest state only: an older event is dropped when a newer one is waiting.
 

@@ -1184,9 +1184,9 @@ dispatcher has an `order_key`. For a kind that is not latest-wins it is SHA-256 
 integration uid and the **group key**. `ClaimDeliveryJobs` leaves out a job of such a kind while an earlier
 unfinished one of its lane is due within 20 s, by `delivery_jobs_order` read newest first, with
 just-in-time compilation off (`DisableJIT`). `OrderLaneState` also reads whether a newer job was delivered and
-the latest claim expiry of a newer one in flight. `PreviousInLane` reads the job before a place, for the ends a
-freeze takes over; it reads past the jobs whose attempts were used up and whose last attempt
-(`notification_deliveries`) was not a refusal.
+the latest claim expiry of a newer one in flight. `PreviousInLane` reads the job before a place, for the alerts a
+freeze takes over; it reads past the jobs whose credential request failed and those whose attempts were used up
+and whose last attempt (`notification_deliveries`) was not a refusal, and names the alerts that fired in them.
 
 **#662 push subscription state** (migration 31): the push integration's last outcome per
 integration and endpoint version ([T16](T16-alert-evaluator.md) §4.9). One new, empty table under

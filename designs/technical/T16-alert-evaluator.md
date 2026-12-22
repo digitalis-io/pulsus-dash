@@ -1290,7 +1290,7 @@ claim and `claim_expires_at = now() + 3 · timeout + 10 s`
 - **Order (#772, [ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md)).** A claim MUST leave
   out a job while an earlier unfinished job of its order lane is due within 20 s, but for an ordered
   (latest-wins) kind. A job that a newer delivered one of its lane overtook MUST be finalised `expired` at
-  its mark, not sent, with no health outcome, and the newer one's freeze MUST have taken over its ends
+  its mark, not sent, with no health outcome, and the newer one's freeze MUST have taken over what only it told
   within the limits of §4.9.
 
 #### T16-040 — Delivery needs a KEK
@@ -1762,10 +1762,13 @@ type DeliveryError struct {
       slot, being sent, lost with its worker, or retrying. One that is due later (a paused rule, a long
       `Retry-After`, a token) is passed.
     - *Freeze:* the message that passes takes over the alert ends of the unfinished and the skipped
-      messages before it (`takeEnds`), when the contact point sends resolved alerts: an alert that such a
+      messages before it (`takeOver`), when the contact point sends resolved alerts: an alert that such a
       message lists only as ended and no later one lists, by its key and `pulsus_state`. The walk stops at
       a frozen message, a delivered one, and one that was refused, expired or stuck; it reads past one that
-      failed because its attempts were used up, unless the last of them was a refusal. The common labels
+      failed because its attempts were used up, unless the last of them was a refusal, or because its
+      credential request failed. It also takes over an alert that such a message lists as firing and that the
+      dispatcher names in the payload's `carried`: told before, still firing, left out because it is inhibited
+      (§4.8). That one keeps its mark (new), or is listed as held when its rule is paused by then. The common labels
       and annotations keep only what the added alerts share, and the payload is stored with the body, so
       the history and the preview show the ends.
     - *Mark:* under the lane's lock a job ends `expired`, `superseded: newer notification`, with no health
@@ -1775,7 +1778,8 @@ type DeliveryError struct {
     - *Stuck:* a job older than 1 min with more than three claims that made no send is parked for 30 s at
       each failed load or lost mark (`notification could not be prepared`), so its lane passes it.
     - *Limits:* ends are lost with a message that took them over and was refused or expired, and with a
-      stuck one; a page can be refused with the ends it took over (#790). ADR-0086 has both in full.
+      stuck one; a page can be refused with what it took over (#790); a rule paused before its first page
+      arrived gets none of its own when another message passes. ADR-0086 has them in full.
     - *Roll:* no migration. An older dispatcher's jobs have no lane; an older worker treats every lane as
       latest-wins and can lose ends until every replica runs this release.
 - **Labels on the wire (#601).** Each alert carries its episode's labels plus `alertname` (the

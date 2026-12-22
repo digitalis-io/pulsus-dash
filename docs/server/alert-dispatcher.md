@@ -600,6 +600,7 @@ Each job carries a `notify.Notification` v1:
 | alert `annotations` | the head spec's annotations, raw (templates are #573) |
 | `startsAt`, `endsAt` | the episode's start; a resolved alert's actual end |
 | `runStart` | a firing alert's only, when it is earlier than `startsAt` (#783): the start of its unbroken run of firing, NoData and Error, found through the group's earlier episodes that end where the next one starts. The delivery worker reads it to tell a new alert from one that changed its state ([new alerts](alert-delivery.md#new-alerts)); no integration emits it |
+| `carried` | the notification's, a routed one only, when not empty (#772): the alerts of the latest row that still fire but are inhibited, and so are not in `alerts`, each with `key`, `state` and `startsAt`. The worker lists one when the message that told it was passed before its delivery ([order](alert-delivery.md#order)); no integration emits it |
 | `generatorURL` | `server.public_url` + `/alerting/rules/<uid>`, empty without a public URL |
 | `fingerprint` | 16 hex of the `labels_hash` |
 | `commonLabels`, `commonAnnotations` | the pairs every alert shares |
