@@ -16,7 +16,7 @@ per cluster, before the first `migrate`. It is idempotent and sets no passwords:
 |---|---|---|
 | `pulsus_owner` | `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS` | `migrate`; owns the database and every table |
 | `pulsus_app` | same | `serve`; DML on the tenant tables as [granted below](#grants), `SELECT` on `install_state` and `goose_db_version`, `EXECUTE` on the audit partition functions |
-| `pulsus_maint` | same, but `BYPASSRLS` | the [KEK rotation commands](../operations/secrets-kek.md#rotating-the-kek) and future maintenance jobs; `SELECT` on `install_state` and `goose_db_version`, `SELECT (org_id, id, kek_ref)` on `data_keys`, `EXECUTE` on `secrets_data_keys` and `secrets_kek_census`; member of `pg_read_all_stats`, to see the open transactions of every role |
+| `pulsus_maint` | same, but `BYPASSRLS` | the [KEK rotation commands](../operations/secrets-kek.md#rotating-the-kek) and future maintenance jobs; `SELECT` on `install_state` and `goose_db_version`, `SELECT (org_id, id, kek_ref)` on `data_keys`, `EXECUTE` on `secrets_data_keys` and `secrets_kek_census` |
 
 Create the database owned by the owner role, so that it may create objects in `public`:
 
@@ -1273,8 +1273,8 @@ Both are `STABLE SECURITY INVOKER` with a pinned `search_path`, revoked from `PU
 `pulsus_maint` created without `BYPASSRLS`) gets `42501` instead of an empty answer, which would read
 as "no data key uses this KEK" (`TestKeyScanMaintOnly`). The re-wrap itself is `RewrapDataKey`
 (`queries/secrets.sql`), run as `pulsus_app` in organisation-bound transactions. `InRecovery`,
-`AdvisoryXactLockHeld` and `OpenTransactions` read only server state, no tenant row; the last needs
-`pg_read_all_stats`, which `postgres-roles.sql` grants to `pulsus_maint`. There is no Down
+`AdvisoryXactLockHeld`, `OpenTransactions`, `HeldVirtualXIDs` and `PreparedTransactions` read only
+server state that every role may see, no tenant row. There is no Down
 section; the reverse drops the functions and revokes the grant.
 
 ## Row-level security

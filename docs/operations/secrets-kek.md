@@ -115,9 +115,6 @@ every replica in every phase, as long as **no phase starts before the previous o
   `pulsus_maint` needs a password or another login method, and must have `BYPASSRLS` as `roles.sql`
   gives it: without it the commands refuse to run, because row-level security would hide the data
   keys from the count.
-- Let `pulsus_maint` see the transactions of every role, which phase 4 needs. `roles.sql` grants this
-  now; for a cluster set up before, run as a superuser `GRANT pg_read_all_stats TO pulsus_maint;`.
-  `track_activities` must be on (the PostgreSQL default).
 
 The commands below read this file, `rotate.yaml`. It holds the KEKs of phase 2:
 
@@ -141,18 +138,13 @@ kek:                                # the configuration of phase 2
 | 4. Prove A is unused | `pulsus-dash secrets check --config rotate.yaml --retired-kek <A>` | it exits 0 with `<A> may be removed from kek.extra_key_refs` | as phase 3 |
 | 5. Remove A | On every replica: `key_ref: B`, no extras; roll | every running replica logged `kek primary=<B> extra=[]` | add A to `extra_key_refs` again |
 
-Phase 4 counts twice, `--grace` apart (default `5m`, from `1s` to `1h`), and trusts neither count
-alone. A data key that a replica of phase 1 made in a transaction still open at the first count would
-be in no count at all, so `check` also looks at the open transactions of every role in the database
-(`pg_stat_activity`):
-
-- one older than the grace period stops it at once;
-- one that began before the first count and is still open after the grace period stops it too.
-
-It exits 1 and names the role of the oldest and since when it has been open; a long backup counts too.
-Wait for that transaction, or end it, and run the command again. If `check` cannot see all
-transactions (a missing grant, or `track_activities` off), it exits 2 and says what to change. If a
-count is not 0, run phase 3 again, then phase 4.
+Phase 4 counts twice and trusts neither count alone. A data key that a replica of phase 1 made in a
+transaction still open at the first count is not in that count. So `check` notes every transaction
+that is open in the database after the first count, of any role, waits for `--grace` (default `5m`,
+from `1s` to `1h`), and counts again only if all of them have ended by then. If one has not, or a
+prepared transaction exists, it exits 1 and names it, by pid and role; a long backup counts too. Wait
+for that transaction, or end it, and run the command again, with a longer `--grace` if that helps. If
+a count is not 0, run phase 3 again, then phase 4.
 
 `check` counts by opening every data key with the configured KEKs: a key needs A when A opens it,
 whatever KEK its row names. That is why A must still be in `extra_key_refs`.
@@ -192,7 +184,7 @@ postgres.app_url_ref and postgres.maint_url_ref must name the same database`.
 |---|---|---|
 | `secrets rewrap` | `rewrapped N data keys; 0 remain`: every data key, retired ones included, is wrapped by `kek.key_ref` and opens | data keys remain or do not open, or an organisation failed (below), or a runtime error |
 | `secrets check` | the data keys per KEK id as their rows name it, one `<id> <count>` line each; needs only `postgres.maint_url_ref` | a runtime error |
-| `secrets check --retired-kek <id> [--grace 5m]` | also `<id> may be removed from kek.extra_key_refs` | `N data keys are still wrapped by <id> (check 1/2)` or `(check 2/2)`, or open transactions (phase 4) |
+| `secrets check --retired-kek <id> [--grace 5m]` | also `<id> may be removed from kek.extra_key_refs` | `N data keys are still wrapped by <id> (check 1/2)` or `(check 2/2)`, or `N transactions that were open at the first count have not ended: …` (phase 4) |
 | `secrets recover --lost-kek <id> [--replace-server-keys]` | `retired N data keys` ([losing the KEK](#losing-the-kek)) | an organisation failed, a data key labelled with that KEK opens with a configured one, or a runtime error |
 | `secrets recover --data-key <id> [--replace-server-keys]` | `retired N data keys` ([a damaged data key](#a-damaged-data-key)) | as above |
 

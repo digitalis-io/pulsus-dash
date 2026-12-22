@@ -529,9 +529,9 @@ echoed `SecretStatus` changes nothing; writes append `secret.set`, `secret.repla
     before: (1) every replica has the new KEK as an extra; (2) every replica has it as the primary and
     the old one as an extra, so none can wrap with the old one; (3) `secrets rewrap` re-wraps every
     DEK, retired ones included, one organisation-bound transaction each, and ends with a census of 0
-    under other KEKs; (4) `secrets check --retired-kek` counts 0 twice, a grace period of at least the
-    longest transaction apart, each on the live primary that both roles' connections are proven to share,
-    and with no transaction of any role left from before the first count; (5) the old KEK is removed.
+    under other KEKs; (4) `secrets check --retired-kek` counts 0 twice, each on the live
+    primary that both roles' connections are proven to share, the second time only when every
+    transaction open at the first count has ended; (5) the old KEK is removed.
     Which KEK a DEK needs MUST be decided by opening it, never by its stored `kek_ref`; `secrets rewrap`
     corrects a wrong one (`secret.kek_relabel`). Every secret MUST stay readable by the
     replicas of both neighbouring phases. A DEK that cannot be opened MUST be left unchanged and
