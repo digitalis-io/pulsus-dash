@@ -342,6 +342,8 @@ export function NotificationsCard(p: {
   readonly draft: RuleDraft;
   /** The saved rule's; absent for a new one. */
   readonly uid: string | undefined;
+  /** Its links open a new tab: a board's drawer holds the unsaved alert. */
+  readonly newTab?: boolean;
   readonly onNotify: (on: boolean) => void;
   readonly preview?: NotificationPreviewInput;
 }): JSX.Element {

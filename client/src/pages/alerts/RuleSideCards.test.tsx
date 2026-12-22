@@ -39,6 +39,7 @@ function show(
   answer: (req: RoutingDestinationsRequest) => Partial<RoutingDestinations> | Promise<never>,
   over: Partial<RuleDraft> = {},
   uid: string | null = 'r1',
+  newTab = false,
 ) {
   const api = new StubApi();
   const ask = vi.spyOn(api, 'routingDestinations').mockImplementation(async (req) => ({
@@ -62,7 +63,12 @@ function show(
     ...over,
   };
   const card = (d: RuleDraft) => (
-    <NotificationsCard draft={d} uid={uid ?? undefined} onNotify={() => undefined} />
+    <NotificationsCard
+      draft={d}
+      uid={uid ?? undefined}
+      newTab={newTab}
+      onNotify={() => undefined}
+    />
   );
   const router = createMemoryRouter(
     [{ path: '/t/:tenant/alerts/rules/:uid', element: card(draft) }],
@@ -191,8 +197,31 @@ describe('Notifications card: where a rule goes (#764 §4.6, ALR-071, acceptance
     expect(await screen.findByText('Notifications off')).toBeTruthy();
     expect(ask).not.toHaveBeenCalled();
     cleanup();
-    show(() => Promise.reject(new ApiError('unavailable', 'down')));
+    let down = true;
+    show(() => (down ? Promise.reject(new ApiError('unavailable', 'down')) : goes([to('ops')])()));
     expect(await screen.findByText('Could not check where these alerts go')).toBeTruthy();
+    down = false;
+    screen.getByRole('button', { name: 'Retry' }).click();
+    expect(await screen.findByText(/→ Ops webhook/)).toBeTruthy();
+  });
+
+  it('a plain route to the owner’s fallback has its own line (#764 review r1 #14)', async () => {
+    show(goes([to('ops', { at: [0], routeId: 'a', ownerOfOrigin: true }), to('ops', { at: [1] })]));
+    expect(await lines()).toEqual([
+      'ok: → Owner of the origin, else Ops webhook by route 1',
+      'ok: → Ops webhook by route 2',
+    ]);
+  });
+
+  it('in a board’s drawer its links leave the unsaved alert where it is (review r1 #6)', async () => {
+    show(goes([to(null, { nobody: 'no_default' }), to('ops', { at: [0] })]), {}, 'r1', true);
+    await lines();
+    const links = screen.getAllByRole('link');
+    expect(links).toHaveLength(2);
+    for (const l of links) {
+      expect(l.getAttribute('target')).toBe('_blank');
+      expect(l.textContent).toContain('↗');
+    }
   });
 });
 

@@ -96,14 +96,14 @@ describe('shown parts (#764 §4.1, §4.2)', () => {
       },
     );
     expect((await card('1')).textContent).toMatch(
-      /team is payments12 rules, 3 maybe.*payments-oncall/,
+      /team is payments12 rules, maybe 3 more.*payments-oncall/,
     );
     expect((await card('1.1')).textContent).toMatch(
-      /severity is SEV12 maybe.*Reaches nobody: Pager has no enabled integration/,
+      /severity is SEV1maybe 2 rules.*Reaches nobody: Pager has no enabled integration/,
     );
     expect((await card('2')).textContent).toMatch(/Search.*1 rule.*search-chat.*then continues/);
     expect(root().textContent).toMatch(
-      /Alerts that match no route below go to9 rules.*Ops webhookthe default contact point · One message per alertname/,
+      /Alerts that match no route below go to9 rules.*Ops webhookthe default contact point · One message per alert name/,
     );
     expect(screen.getByText(/While a is b fires, every alert is muted/).textContent).toContain(
       'quiet',
@@ -181,7 +181,7 @@ describe('preview (#764 §4.3, acceptance 1)', () => {
     await add(s);
     await choose(s, 'Send to', 'Pager (can’t send)');
     await settled();
-    expect(impact()).toContain('No existing rule changes.');
+    expect(impact()).toContain('No existing rule changes where its alerts go.');
     expect(impact()).toContain('Counts only rules you can read.');
     expect(panel().textContent).toContain('Reaches nobody: Pager has no enabled integration');
   });
@@ -309,7 +309,7 @@ describe('other version (#764 §4.2)', () => {
     await s.user.click(within(panel()).getByRole('button', { name: 'Retry' }));
     await waitFor(
       () => {
-        expect(impact()).toContain('No existing rule changes.');
+        expect(impact()).toContain('No existing rule changes where its alerts go.');
       },
       { timeout: 4000 },
     );
@@ -578,5 +578,276 @@ describe('reorder, delete, cancel (#764 §4.3, acceptance 4)', () => {
     await screen.findByText('Saved as v9');
     expect('receiver' in s.routing.get().policy).toBe(false);
     expect(POINTS[0]?.isDefault).toBe(true);
+  });
+});
+
+describe('unknown is not empty (#764 review r1 #1)', () => {
+  it('claims nothing about contact points while they load, or when they could not be read', async () => {
+    let fail: (e: Error) => void = () => undefined;
+    const s = await openRouting(TREE, ROUTING, (_, api) => {
+      vi.spyOn(api, 'listContactPoints').mockImplementationOnce(
+        () => new Promise((_, reject) => (fail = reject)),
+      );
+    });
+    // The answer names those it knows; the default one goes by its role.
+    expect((await card('1')).textContent).toContain('payments-oncall');
+    expect(root().textContent).toContain('the default contact point');
+    expect(document.body.textContent).not.toMatch(/deleted contact|there is no default/);
+    act(() => {
+      fail(new ApiError('unavailable', 'down'));
+    });
+    const alert = await screen.findByText('The contact points could not be loaded.');
+    expect(document.body.textContent).not.toMatch(
+      /deleted contact|there is no default|nowhere to go/,
+    );
+    await s.user.click(await rowOf('1'));
+    await s.user.click(within(panel()).getByRole('button', { name: /Send to/ }));
+    const names = screen.getAllByRole('option').map((o) => o.textContent);
+    expect(names.join()).not.toMatch(/deleted|there is none/);
+    await s.user.keyboard('{Escape}');
+    await s.user.click(
+      within(alert.closest('[role="status"]') as HTMLElement).getByRole('button', {
+        name: 'Retry',
+      }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByText('The contact points could not be loaded.')).toBeNull();
+    });
+    expect((await card('1.1')).textContent).toContain('Reaches nobody: Pager has no enabled');
+  });
+
+  it('a cut list says so, and a point past it is not deleted', async () => {
+    await openRouting(TREE, ROUTING, (_, api) => {
+      const list = api.listContactPoints.bind(api);
+      vi.spyOn(api, 'listContactPoints').mockImplementation(async (signal) => {
+        const { items } = await list(signal);
+        return { items: items.filter((p) => p.uid === 'ops'), truncated: true };
+      });
+    });
+    expect((await card('1')).textContent).toContain('payments-oncall');
+    expect(document.body.textContent).not.toContain('deleted');
+    expect(screen.getByText(/Only the first 1,000 contact points/)).toBeTruthy();
+  });
+});
+
+describe('nothing is saved that the user did not see (#764 review r1 #2, #3, #5, #7)', () => {
+  /** A save that lands while neither its answer nor the read after it arrives. */
+  async function lose(s: RoutingKit): Promise<void> {
+    const save = s.api.savePolicy.bind(s.api);
+    vi.spyOn(s.api, 'savePolicy').mockImplementationOnce(async (...a) => {
+      await save(...a);
+      vi.spyOn(s.api, 'getPolicy').mockRejectedValueOnce(new ApiError('network', 'lost'));
+      throw new ApiError('network', 'lost');
+    });
+    await settled();
+    await s.user.click(button('Save route'));
+    await screen.findByText(/The server did not answer/);
+  }
+  /** Any later question that finds the newer version. */
+  const tryIt = async (s: RoutingKit): Promise<void> => {
+    const p = within(screen.getByRole('region', { name: 'Try it' }));
+    await s.user.type(p.getByLabelText('Label 1'), 'team');
+    await s.user.type(p.getByLabelText('Value 1'), 'x');
+  };
+
+  it('an added route found later is saved once', async () => {
+    const s = await openRouting();
+    await add(s, 'mine');
+    await lose(s);
+    await tryIt(s);
+    expect(await screen.findByText('Saved as v9')).toBeTruthy();
+    expect(panel()).toBeNull();
+    expect(screen.queryByText(/not saved yet/)).toBeNull();
+    expect(s.routing.get().policy.routes).toHaveLength(4);
+  });
+
+  it('an edit found later is no conflict with oneself', async () => {
+    const s = await openRouting();
+    await s.user.click(await rowOf('1'));
+    await choose(s, 'Send to', 'search-chat');
+    await lose(s);
+    await tryIt(s);
+    expect(await screen.findByText('Saved as v9')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('what was typed after it goes on as an edit of the saved route', async () => {
+    const s = await openRouting();
+    await add(s, 'mine');
+    await lose(s);
+    await s.user.type(within(panel()).getByLabelText('Name (optional)'), 'later');
+    expect(await screen.findByText(/earlier save is in v9/)).toBeTruthy();
+    expect(within(panel()).getByLabelText<HTMLInputElement>('Name (optional)').value).toBe('later');
+    await settled();
+    await s.user.click(button('Save route'));
+    expect(await screen.findByText('Saved as v10')).toBeTruthy();
+    const { routes = [] } = s.routing.get().policy;
+    expect(routes).toHaveLength(4);
+    expect(routes[3]).toMatchObject({ name: 'later', matchers: [matcher('team', 'mine')] });
+  });
+
+  it('a Save pressed before another version arrives needs a new Save', async () => {
+    const s = await openRouting();
+    await act_(s, '1', 'Delete');
+    const put = vi.spyOn(s.api, 'savePolicy');
+    s.routing.reset({ ...TREE, routes: [...(TREE.routes ?? []), route('theirs')] }, 9, 'Ada');
+    await s.user.click(button('Delete route'));
+    expect(
+      await screen.findByText(/Ada saved v9 meanwhile\. Your change is now on top/),
+    ).toBeTruthy();
+    await settled();
+    await new Promise((r) => setTimeout(r, 700));
+    expect(put).not.toHaveBeenCalled();
+    expect((button('Delete route') as HTMLButtonElement).disabled).toBe(false);
+    await s.user.click(button('Delete route'));
+    expect(await screen.findByText('Saved as v10')).toBeTruthy();
+  });
+
+  it('“these labels” without a label is refused on its field', async () => {
+    const s = await openRouting();
+    const put = vi.spyOn(s.api, 'savePolicy');
+    await s.user.click(await rowOf('1'));
+    await choose(s, 'One message per', 'these labels');
+    await settled();
+    expect(impact()).toContain('Complete the fields');
+    await s.user.click(button('Save route'));
+    const summary = await screen.findByRole('alert');
+    await s.user.click(within(summary).getByRole('button', { name: /at least one label/ }));
+    expect(document.activeElement).toBe(within(panel()).getByLabelText('Labels'));
+    expect(put).not.toHaveBeenCalled();
+    await s.user.type(within(panel()).getByLabelText('Labels'), 'service');
+    await settled();
+    await s.user.click(button('Save route'));
+    expect(await screen.findByText('Saved as v9')).toBeTruthy();
+    expect(s.routing.route(0)?.groupBy).toEqual(['service']);
+  });
+
+  it('one’s own version read before the save’s answer raises no conflict, then or later', async () => {
+    const s = await openRouting();
+    let arrive: () => void = () => undefined;
+    const held = new Promise<void>((r) => (arrive = r));
+    const save = s.api.savePolicy.bind(s.api);
+    vi.spyOn(s.api, 'savePolicy').mockImplementationOnce(async (...a) => {
+      const r = await save(...a);
+      await held;
+      return r;
+    });
+    await s.user.click(await rowOf('1'));
+    await choose(s, 'Send to', 'search-chat');
+    await settled();
+    await s.user.click(button('Save route'));
+    await tryIt(s);
+    await new Promise((r) => setTimeout(r, 600));
+    expect(screen.queryByText(/meanwhile/)).toBeNull();
+    act(() => {
+      arrive();
+    });
+    expect(await screen.findByText('Saved as v9')).toBeTruthy();
+    await s.user.click(await rowOf('2'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('what the preview says (#764 review r1 #8, #13, #16, #17, #18)', () => {
+  it('gives no totals that a cut list cannot tell', async () => {
+    const s = await openRouting();
+    const lost = Array.from({ length: 200 }, (_, i) =>
+      moved(`R${String(i)}`, [to('ops')], [to('pager', { nobody: 'no_integration' })]),
+    );
+    s.routing.answer = (req) =>
+      req.policy === undefined ? {} : { ...answerOf(lost), moved: 300, nobody: 300 };
+    await add(s);
+    await waitFor(() => {
+      expect(impact()).toContain('300 rules will reach nobody');
+    });
+    expect(impact()).toContain('and 100 more');
+    expect(impact()).not.toContain('will move');
+    // Of 260 that reach nobody the list shows 200: the 60 that only may are not told apart.
+    s.routing.answer = (req) =>
+      req.policy === undefined ? {} : { ...answerOf(lost), moved: 230, mayMove: 70, nobody: 260 };
+    await s.user.type(within(panel()).getByLabelText('Value 1'), '2');
+    await waitFor(() => {
+      expect(impact()).toContain('260 rules may reach nobody');
+    });
+    expect(impact()).toContain('40 rules more will or may move');
+  });
+
+  it('an owner of the origin may be reached', async () => {
+    const s = await openRouting({
+      groupBy: ['@incident'],
+      ownerOfOrigin: true,
+      routes: [route('a', { receiver: 'pager' })],
+    });
+    const owner = { ownerOfOrigin: true, nobody: 'no_integration' as const };
+    s.routing.answer = (req) =>
+      req.policy === undefined ? {} : answerOf([moved('Lost', [to('ops')], [to('pager', owner)])]);
+    await s.user.click(await rowOf('1'));
+    await waitFor(() => {
+      expect(impact()).toContain('1 rule may reach nobody');
+    });
+    expect(within(panel()).getByText(/Reaches nobody unless the origin has an owner/)).toBeTruthy();
+  });
+
+  it('“reaches nobody” is about the form as it is', async () => {
+    const s = await openRouting();
+    await rowOf('1');
+    await s.user.click(await rowOf('1.1'));
+    expect(await within(panel()).findByText(/^.*Reaches nobody: Pager/)).toBeTruthy();
+    vi.spyOn(s.api, 'routingDestinations').mockRejectedValue(new ApiError('unavailable', 'down'));
+    await choose(s, 'Send to', 'search-chat');
+    expect(within(panel()).queryByText(/Reaches nobody/)).toBeNull();
+    await settled();
+    expect(within(panel()).queryByText(/Reaches nobody/)).toBeNull();
+  });
+
+  it('a refusal elsewhere names its route', async () => {
+    const s = await openRouting();
+    await s.user.click(await rowOf('1'));
+    vi.spyOn(s.api, 'routingDestinations').mockRejectedValue(
+      new ApiError('invalid', 'invalid', {
+        fields: [{ pointer: '/policy/routes/2/receiver', messageKey: 'policy.receiver.unknown' }],
+      }),
+    );
+    await s.user.type(within(panel()).getByLabelText('Name (optional)'), 'x');
+    await settled();
+    await s.user.click(button('Save route'));
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Route 3: This contact point was deleted.',
+    );
+  });
+
+  it('nothing is above what matches no route', async () => {
+    const s = await openRouting({ routes: [] });
+    await s.user.click(await screen.findByRole('button', { name: /^Edit:/ }));
+    expect(
+      within(panel()).getByLabelText<HTMLInputElement>('First message after').placeholder,
+    ).toBe('Default: 10s');
+    expect(within(panel()).getByRole('button', { name: /One message per/ }).textContent).toBe(
+      'default: alert name',
+    );
+  });
+
+  it('a chosen suggestion closes the list, and Tab keeps it', async () => {
+    const s = await openRouting();
+    s.routing.answer = () => ({
+      labels: [
+        { name: 'severity', values: ['SEV1'] },
+        { name: 'team', values: ['a'] },
+      ],
+    });
+    cleanup();
+    const again = await openRouting(TREE, ROUTING, (r) => {
+      r.answer = s.routing.answer;
+    });
+    await rowOf('1');
+    await again.user.click(button('Add route'));
+    const name = within(panel()).getByLabelText<HTMLInputElement>('Label 1');
+    await again.user.type(name, 'te');
+    await again.user.click(await screen.findByRole('option', { name: 'team' }));
+    await waitFor(() => {
+      expect(name.getAttribute('aria-expanded')).toBe('false');
+    });
+    await again.user.tab();
+    expect(name.value).toBe('team');
   });
 });

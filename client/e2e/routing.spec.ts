@@ -217,7 +217,9 @@ test.describe('e2e:routing (fake)', () => {
     const form = panel(page);
     await form.getByRole('combobox', { name: 'Label 1' }).fill('team');
     await form.getByRole('combobox', { name: 'Value 1' }).fill(mine);
-    await expect(form.locator('[data-impact]')).toContainText('No existing rule changes.');
+    await expect(form.locator('[data-impact]')).toContainText(
+      'No existing rule changes where its alerts go.',
+    );
     await edit(request, appended(byTeam(theirs)));
     await form.getByRole('button', { name: 'Save route' }).click();
     await expect(page.getByText(/Your change is now on top of it, not saved yet/)).toBeVisible();

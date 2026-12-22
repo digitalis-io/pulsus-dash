@@ -7,7 +7,9 @@ import { nodeAt, sameTree } from '../../alerts/routing/change';
 import { effectiveIn, aboveOf } from '../../alerts/routing/form';
 import {
   PolicyConflictError,
+  ApiError,
   type ContactPointSummary,
+  type FieldError,
   type NotificationPolicy,
   type PolicyRoute,
   type PolicySaveResult,
@@ -45,6 +47,35 @@ export function withIds(t: PolicyTree): PolicyTree {
     });
   };
   return { ...t, routes: walk(t.routes ?? [], 'r') };
+}
+
+const NAME = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
+const DURATION = /^(\d+(y|w|d|h|ms|m|s))+$/;
+
+/** Refuses what the server does of a form left unfinished: names, durations and grouping labels. */
+function check(tree: PolicyTree, prefix: string): void {
+  const fields: FieldError[] = [];
+  const refuse = (pointer: string, messageKey: string): void => {
+    fields.push({ pointer, messageKey });
+  };
+  const walk = (r: PolicyRoute, at: string): void => {
+    r.matchers?.forEach((m, i) => {
+      if (!NAME.test(m.name)) refuse(`${at}/matchers/${String(i)}/name`, 'policy.matcher.name');
+    });
+    const special = r.groupBy?.length === 1 && ['...', '@incident'].includes(r.groupBy[0] ?? '');
+    if (!special && r.groupBy?.some((l) => !NAME.test(l)) === true) {
+      refuse(`${at}/groupBy`, 'policy.group_by.invalid');
+    }
+    for (const k of ['groupWait', 'groupInterval', 'repeatInterval'] as const) {
+      const v = r[k];
+      if (v !== undefined && !DURATION.test(v)) refuse(`${at}/${k}`, 'policy.duration.invalid');
+    }
+    r.routes?.forEach((x, i) => {
+      walk(x, `${at}/routes/${String(i)}`);
+    });
+  };
+  walk(tree, prefix);
+  if (fields.length > 0) throw new ApiError('invalid', 'invalid notification policy', { fields });
 }
 
 type Answer = (req: RoutingDestinationsRequest) => Partial<RoutingDestinations>;
@@ -89,12 +120,14 @@ export class StubRouting {
 
   save(etag: string, tree: PolicyTree): PolicySaveResult {
     if (etag !== String(this.version)) throw new PolicyConflictError(this.get());
+    check(tree, '');
     if (sameTree(tree, this.tree)) return { policy: this.get(), changed: false };
     this.reset(tree, this.version + 1, 'Local');
     return { policy: this.get(), changed: true };
   }
 
   destinations(req: RoutingDestinationsRequest): RoutingDestinations {
+    if (req.policy !== undefined) check(req.policy, '/policy');
     const tree = withIds(req.policy ?? this.tree);
     const points = this.points();
     const routes: RoutingDestinations['routes'] = [];
@@ -161,6 +194,7 @@ export class StubRouting {
   }
 
   simulate(req: RoutingSimulateRequest): RoutingSimulation {
+    if (req.policy !== undefined) check(req.policy, '/policy');
     return {
       version: this.version,
       draft: req.policy !== undefined,

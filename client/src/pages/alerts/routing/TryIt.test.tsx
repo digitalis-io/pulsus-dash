@@ -93,8 +93,8 @@ describe('try it (#764 §4.6)', () => {
     expect(steps).toEqual([
       '1 team is paymentsmatched',
       '1.1 severity is SEV1needs severity is SEV1, has SEV2',
-      '2 Searchnot tried: 1 took it',
-      '3 team is infranot tried: 1 took it',
+      '2 Searchnot tried: route 1 took the alert',
+      '3 team is infranot tried: route 1 took the alert',
     ]);
     await waitFor(() => {
       const rows = [...document.querySelectorAll('ol [data-route]')];
@@ -141,12 +141,13 @@ describe('try it (#764 §4.6)', () => {
   });
 
   /** A rule whose query sets `region` and whose state decides too. */
-  async function withRule(url?: string) {
+  async function withRule(url?: string, notify = true) {
     let uid = '';
     const s = await openRouting(TREE, url ?? ROUTING, (r, api) => {
       vi.spyOn(api, 'getAlertRule').mockImplementation((id) => {
         uid = id;
-        const spec = { title: 'Checkout errors', severity: 'SEV2', labels: { team: 'payments' } };
+        const labels = { team: 'payments' };
+        const spec = { title: 'Checkout errors', severity: 'SEV2', labels, notify };
         return Promise.resolve({ uid: id, spec: spec as unknown as AlertRuleSpec } as Awaited<
           ReturnType<typeof api.getAlertRule>
         >);
@@ -222,6 +223,8 @@ describe('try it (#764 §4.6)', () => {
     });
     const ask = vi.spyOn(s.api, 'simulateRouting');
     await s.user.click(screen.getByRole('button', { name: 'Add route' }));
+    const form = document.querySelector('[data-panel]') as HTMLElement;
+    await s.user.type(within(form).getByLabelText('Label 1'), 'team');
     await waitFor(() => {
       expect(p.textContent).toContain('Answers with your change.');
     });
@@ -255,5 +258,89 @@ describe('try it (#764 §4.6)', () => {
     expect(await p.findByText('Could not check')).toBeTruthy();
     await s.user.click(p.getByRole('button', { name: 'Retry' }));
     expect(await p.findByText('Goes to')).toBeTruthy();
+  });
+
+  it('draws no answer to an earlier question after a failure (review r1 #4)', async () => {
+    const s = await openRouting();
+    s.routing.trace = () => PAYMENTS;
+    await label(s, 1, 'team', 'payments');
+    const p = await pane();
+    await waitFor(() => {
+      expect(p.textContent).toContain('Goes to');
+    });
+    vi.spyOn(s.api, 'simulateRouting').mockRejectedValue(new Error('down'));
+    await s.user.type(within(p).getByLabelText('Value 1'), '2');
+    // Until then the last answer is marked as the last one.
+    expect(within(p).getByText('Updating…')).toBeTruthy();
+    expect(await within(p).findByText('Could not check')).toBeTruthy();
+    expect(p.textContent).not.toMatch(/Goes to|matched|payments-oncall/);
+    await waitFor(() => {
+      expect(document.querySelector('[data-lit]')).toBeNull();
+    });
+  });
+
+  it('waits for an unfinished form, and still looks a rule up', async () => {
+    const s = await withRule();
+    await label(s, 1, 'team', 'payments');
+    await s.user.click(screen.getByRole('button', { name: 'Add route' }));
+    const p = await pane();
+    expect(await within(p).findByText(/Complete the form/)).toBeTruthy();
+    expect(within(p).queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(p.textContent).not.toContain('Goes to');
+    vi.spyOn(s.api, 'listAlertRules').mockResolvedValue({
+      items: [{ uid: 'r9', title: 'Checkout errors' }],
+    } as unknown as Awaited<ReturnType<typeof s.api.listAlertRules>>);
+    await s.user.type(within(p).getByLabelText('Rule'), 'check');
+    await s.user.click(await screen.findByRole('option', { name: 'Checkout errors' }));
+    await waitFor(() => {
+      expect(within(p).getByLabelText<HTMLInputElement>('Label 2').value).toBe('team');
+    });
+  });
+
+  it('says that a rule with notifications off sends nothing (review r1 #10)', async () => {
+    await withRule(`${ROUTING}?rule=r1`, false);
+    expect(
+      await within(await pane()).findByText(/This rule does not send notifications/),
+    ).toBeTruthy();
+  });
+
+  it('says which label the answer goes without (review r1 #11)', async () => {
+    const s = await withRule(`${ROUTING}?rule=r1`);
+    const p = await pane();
+    expect(await within(p).findByText(/This is for an alert without region/)).toBeTruthy();
+    await s.user.type(within(p).getByLabelText('Value 4'), 'eu');
+    await waitFor(() => {
+      expect(within(p).queryByText(/for an alert without/)).toBeNull();
+    });
+  });
+
+  it('lights the alerts that match no route only when this one is (review r1 #12)', async () => {
+    const s = await openRouting();
+    s.routing.trace = () => PAYMENTS;
+    await label(s, 1, 'team', 'payments');
+    const lit = () => document.querySelector('[data-route=""]')?.getAttribute('data-lit');
+    await waitFor(() => {
+      expect(lit()).toBe('false');
+    });
+    s.routing.trace = () => ({
+      matches: [match([], '@default')],
+      trace: [step([], { matched: true })],
+    });
+    await s.user.type(within(await pane()).getByLabelText('Value 1'), '2');
+    await waitFor(() => {
+      expect(lit()).toBe('true');
+    });
+  });
+
+  it('says when the rules could not be read', async () => {
+    const s = await openRouting(TREE, ROUTING, (_, api) => {
+      vi.spyOn(api, 'listAlertRules').mockRejectedValueOnce(new Error('down'));
+    });
+    const p = within(await pane());
+    expect(await p.findByText('The rules could not be loaded.')).toBeTruthy();
+    await s.user.click(p.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => {
+      expect(p.queryByText('The rules could not be loaded.')).toBeNull();
+    });
   });
 });

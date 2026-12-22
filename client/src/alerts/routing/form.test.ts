@@ -34,6 +34,10 @@ describe('the route form (#764 §4.1)', () => {
     ).toMatchObject({ name: 'pay', groupWait: '1h30m', continue: true, receiver: 'ops' });
   });
 
+  it('never turns “these labels” without a label into one message per contact point', () => {
+    expect(json({ group: 'labels', labels: ' , ' })).toMatchObject({ groupBy: [''] });
+  });
+
   it('starts a new route with one message per incident', () => {
     expect(json(newForm())).toEqual({
       matchers: [{ name: '', op: '=', value: '' }],

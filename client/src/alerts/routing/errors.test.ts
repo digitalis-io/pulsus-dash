@@ -35,6 +35,16 @@ describe('errors map (#764 §4.5)', () => {
     expect(field('/routes/0/receiver', 'policy.receiver.unknown', [])).toBeNull();
   });
 
+  it('says which route a refusal elsewhere is about', () => {
+    const where = (p: string) =>
+      mapErrors([{ pointer: p, messageKey: 'policy.receiver.unknown' }], at)[0]?.where;
+    expect(where('/policy/routes/2/routes/0/receiver')).toBe('Route 3.1');
+    expect(where('/routes/1/routes/0/routes/4/receiver')).toBe('Route 2.1.5');
+    expect(where('/receiver')).toBe('Alerts that match no route below go to');
+    expect(where('/routes/1/routes/0/receiver')).toBe('');
+    expect(where('')).toBe('');
+  });
+
   it('has a text for every key the server sends', () => {
     const dir = join(import.meta.dirname, '../../../../server/internal/alerting/policy');
     const keys = new Set(
