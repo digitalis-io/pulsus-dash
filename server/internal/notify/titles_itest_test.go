@@ -241,3 +241,73 @@ func TestNewMarksAfterRerun(t *testing.T) {
 		})
 	}
 }
+
+// TestResolvedLooksUpToo (#783 code review r1 #1): a resolved message does the same lookup as a firing
+// one, so that it gets no head start on the firing message of its group when both are waiting.
+func TestResolvedLooksUpToo(t *testing.T) {
+	t.Parallel()
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			rc := newReceiver(t, status(http.StatusOK))
+			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{Hook: notifytest.Hook{URL: rc.URL}})
+			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: keyed(titled("resolved", map[string]string{}, "Disk full"))})
+			hooks := newOnJob()
+			hooks.set(id)
+			e.start(t, wopts{at: hooks.at})
+			waitFor(t, 30*time.Second, "the message", e.done(t, id))
+			if n := hooks.count(notify.HookNewLookup); n != 1 {
+				t.Errorf("%d lookups, want 1", n)
+			}
+			if body := rc.all()[0].body; newNames(t, body) != "" || jsonAt("title")(t, body) != "✓ Resolved: Disk full · SEV3" {
+				t.Errorf("body %s, want the resolved title and no mark", body)
+			}
+		})
+	}
+}
+
+// TestNewInDigestAfterStateChange (#783 code review r1 #2): in one digest API errors, known, changes to
+// NoData, repeats (the dispatcher has dropped its earlier episode by then) and changes back: one run,
+// never new. Disk full, known, resolves and fires again: a new run, new in the second member only.
+func TestNewInDigestAfterStateChange(t *testing.T) {
+	t.Parallel()
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			rc := newReceiver(t, status(http.StatusOK))
+			cp, both := e.knownThenBoth(t, rc.URL)
+			r := e.start(t, wopts{})
+			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: both})
+			waitFor(t, 30*time.Second, "the message of both", e.done(t, id))
+			r.stop()
+			s1 := both.Alerts[1].StartsAt
+			s2, s3 := s1.Add(time.Minute), s1.Add(2*time.Minute)
+			member := func(diskStart, apiStart time.Time, apiRun *time.Time) notify.Notification {
+				m := both
+				m.Alerts = []notify.Alert{both.Alerts[0], both.Alerts[1]}
+				m.Alerts[0].StartsAt = diskStart
+				m.Alerts[1].StartsAt, m.Alerts[1].RunStart = apiStart, apiRun
+				return m
+			}
+			d1 := both.Alerts[0].StartsAt
+			job, _ := e.digestJobOf(t, cp, "webhook", []notify.Notification{
+				member(d1, s2, &s1), member(d1.Add(5*time.Minute), s2, nil), member(d1.Add(5*time.Minute), s3, &s2)})
+			e.start(t, wopts{})
+			waitFor(t, 30*time.Second, "the digest", e.done(t, job))
+			payload := storetest.QueryString(t, e.tdb.SuperURL, "SELECT payload::text FROM delivery_jobs WHERE id = $1", job)
+			var p struct {
+				Digest struct{ Members []json.RawMessage }
+			}
+			if err := json.Unmarshal([]byte(payload), &p); err != nil || len(p.Digest.Members) != 3 {
+				t.Fatalf("payload %s: %v", payload, err)
+			}
+			for i, want := range []string{"", "Disk full", "Disk full"} {
+				if got := newNames(t, p.Digest.Members[i]); got != want {
+					t.Errorf("member %d: %q new, want %q", i+1, got, want)
+				}
+			}
+		})
+	}
+}
