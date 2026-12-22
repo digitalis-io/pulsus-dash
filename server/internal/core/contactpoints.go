@@ -160,6 +160,7 @@ type ContactPointTest struct {
 	ResponseLength *int64
 	Class          *string
 	Reason         *string
+	Host           *string // the refused destination's host; egress refusals only (#767)
 }
 
 // FieldIssue is one invalid member of a contact point body: its JSON pointer from the body root

@@ -143,6 +143,12 @@ func TestContactPointRoutes(t *testing.T) {
 		if got := strings.Join(keysOf(r.body), ","); r.status != http.StatusOK || got != "contentKind,integration,job,kind,latencyMs,outcome,responseLength,status" {
 			t.Errorf("test: %d keys %s", r.status, got)
 		}
+		f.test = core.ContactPointTest{Outcome: "failed", Integration: "a1", Kind: "webhook", Job: f.test.Job, Class: sptr("internal"),
+			Reason: sptr("egress_address"), Host: sptr("hook.example.test")}
+		r = doRule(t, h, http.MethodPost, cpPath+"/pager/integrations/a1/test", "", nil)
+		if r.body["reason"] != "egress_address" || r.body["host"] != "hook.example.test" {
+			t.Errorf("refused test: %d %s, want the reason and the host", r.status, r.raw)
+		}
 	})
 
 	t.Run("nil service 503", func(t *testing.T) {

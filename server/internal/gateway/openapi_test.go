@@ -326,8 +326,8 @@ func TestOpenAPIContactPointSchemas(t *testing.T) {
 		t.Error("ContactPointTestResult is not closed")
 	}
 	props, _ := tr["properties"].(map[string]any)
-	if len(props) != 10 {
-		t.Errorf("ContactPointTestResult has %d properties, want 10", len(props))
+	if len(props) != 11 {
+		t.Errorf("ContactPointTestResult has %d properties, want 11", len(props))
 	}
 	ck, _ := props["contentKind"].(map[string]any)
 	if enum, _ := ck["enum"].([]any); len(enum) != 6 {
@@ -498,6 +498,15 @@ func TestOpenAPIIntegrationOneOf(t *testing.T) {
 	tr := compile("ContactPointTestResult")
 	if !ok(tr, `{"outcome":"failed","integration":"m","kind":"email","job":"01890000-0000-7000-8000-000000000001","status":550,"class":"smtp_reply"}`) {
 		t.Error("ContactPointTestResult does not take class smtp_reply")
+	}
+	// The egress refusals (#767): one reason for every blocked address, never which address rule.
+	for reason, want := range map[string]bool{"egress_mode": true, "egress_scheme": true, "egress_host": true, "egress_address": true,
+		"denied_cidr": false, "cluster_cidr": false} {
+		body := `{"outcome":"failed","integration":"m","kind":"webhook","job":"01890000-0000-7000-8000-000000000001","class":"internal","reason":"` +
+			reason + `","host":"hook.example.test"}`
+		if ok(tr, body) != want {
+			t.Errorf("ContactPointTestResult takes reason %s: %v, want %v", reason, !want, want)
+		}
 	}
 }
 

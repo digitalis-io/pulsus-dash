@@ -68,6 +68,7 @@ type TestAttempt struct {
 	ResponseLength *int64
 	LatencyMs      *int64
 	ErrorClass     *string
+	Refusal        string // the recorded refusal reason (core.DeliveryRefusals), "" for none (#767)
 }
 
 type contactPointCols struct {
