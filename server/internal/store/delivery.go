@@ -713,7 +713,8 @@ func (t *OrgTx) OrderLaneState(ctx context.Context, key []byte, seq int64) (Orde
 }
 
 // LanePrevious is a job of an order lane as a newer one's freeze reads it (#772): its place, whether its
-// alerts may be taken over (Carries), whether its body is stored (Frozen), its payload's alerts, and the
+// alerts may be taken over (Carries), whether its body is stored, so that it took over what was before it (Frozen;
+// never a refused message's own part, #790), its payload's alerts, and the
 // alerts that fire in the failed jobs read past, a JSON array of [key, state] (both empty unless it Carries).
 type LanePrevious struct {
 	Seq             int64
@@ -745,16 +746,47 @@ func (t *OrgTx) SupersedeByNewer(ctx context.Context, id uuid.UUID, token int64)
 	return n, nil
 }
 
-// LaneJob is a job to enqueue at a place of its order lane (#790).
+// LaneJob is a job to enqueue at a given place of its order lane (#790).
 type LaneJob struct {
-	NewDeliveryJob       // OrderKey set
+	NewDeliveryJob       // OrderKey set; never a digest or a parked heartbeat job
 	Seq            int64 // its order_seq
 }
 
-// EnqueueInLane is a stub.
-func (t *OrgTx) EnqueueInLane(context.Context, []LaneJob) (int64, error) { return 0, nil }
+// EnqueueInLane inserts jobs, due now, each at its place Seq of its lane, ON CONFLICT (org_id, idem_key) DO
+// NOTHING, and notifies dash_delivery_jobs; it returns the number inserted.
+func (t *OrgTx) EnqueueInLane(ctx context.Context, jobs []LaneJob) (int64, error) {
+	var n int64
+	for _, j := range jobs {
+		if j.IntegrationKind == "" || j.OrderKey == nil || j.DigestDue || !j.SendAt.IsZero() {
+			return 0, errors.New("store: not a job of an order lane")
+		}
+		k, err := t.q.EnqueueInLane(ctx, dbgen.EnqueueInLaneParams{OrgID: pgUUID(t.org), ID: pgUUID(j.ID), IdemKey: j.IdemKey[:],
+			ContactPointID: pgUUID(j.ContactPointID), IntegrationUid: j.IntegrationUID, IntegrationIdx: j.IntegrationIdx, IntegrationKind: j.IntegrationKind,
+			Kind: j.Kind, MaxAttempts: j.MaxAttempts, TimeoutMs: j.TimeoutMs, ExpiresAt: pgtype.Timestamptz{Time: j.ExpiresAt, Valid: !j.ExpiresAt.IsZero()},
+			LifetimeMs: j.Lifetime.Milliseconds(), Fencing: j.Fencing, Payload: string(j.Payload), LineageID: optUUID(j.LineageID), OrderKey: j.OrderKey,
+			OrderSeq: j.Seq})
+		if err != nil {
+			return 0, fmt.Errorf("store: enqueue in lane: %w", err)
+		}
+		n += k
+	}
+	if n > 0 {
+		if err := t.q.NotifyDeliveryJobs(ctx); err != nil {
+			return 0, fmt.Errorf("store: notify delivery jobs: %w", err)
+		}
+	}
+	return n, nil
+}
 
-// WakeEarlierInLane is a stub.
-func (t *OrgTx) WakeEarlierInLane(context.Context, []byte, int64, []string) (int64, error) {
-	return 0, nil
+// WakeEarlierInLane makes due now the jobs before the place seq in the lane key that wait for a later time (#790),
+// except those whose last_error is one of except; it returns their number.
+func (t *OrgTx) WakeEarlierInLane(ctx context.Context, key []byte, seq int64, except []string) (int64, error) {
+	if except == nil {
+		except = []string{} // NULL would match no job
+	}
+	n, err := t.q.WakeEarlierInLane(ctx, dbgen.WakeEarlierInLaneParams{OrgID: pgUUID(t.org), OrderKey: key, OrderSeq: seq, But: except})
+	if err != nil {
+		return 0, fmt.Errorf("store: wake earlier in lane: %w", err)
+	}
+	return n, nil
 }

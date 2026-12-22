@@ -24,7 +24,7 @@ import (
 // a job of its own, after the message that it took them from.
 
 // answering is a receiver that answers each request by its number (from 0) and what its body says (hookBody.says):
-// a status, http.StatusServiceUnavailable with a Retry-After of an hour.
+// a status, http.StatusServiceUnavailable with a Retry-After of an hour. A body names A, of the highest severity, first.
 func answering(t *testing.T, answer func(i int, says string) int) *receiver {
 	return newBodyReceiver(t, func(i int, w http.ResponseWriter, r *http.Request) {
 		var b hookBody
@@ -240,7 +240,7 @@ func TestOrderRefusedCases(t *testing.T) {
 		e.parked(t, m1)
 		l.add(t, l.msg("B", "~A"))
 		own := l.ownPart(t, 30*time.Second)
-		rc.wantSaid(t, "A | B A | A | B")
+		rc.wantSaid(t, "A | A B | A | B")
 		e.wantStatus(t, "A's page", m1, "delivered")
 		e.wantStatus(t, "the own part", own, "delivered")
 	})
@@ -356,8 +356,8 @@ func TestOrderRefusedWalk(t *testing.T) {
 		refused bool
 		want    string
 	}{
-		{"accepted", false, "-A | -B -A | -A | -B | C -B -A"},
-		{"refused", true, "-A | -B -A | -A | -B | C -B -A | -A | -B | C"},
+		{"accepted", false, "-A | -A -B | -A | -B | C -A -B"},
+		{"refused", true, "-A | -A -B | -A | -B | C -A -B | -A | -B | C"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			orderClusters(t, func(t *testing.T, e *env) {

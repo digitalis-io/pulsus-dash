@@ -560,6 +560,64 @@ func (q *Queries) EnqueueDeliveryJobs(ctx context.Context, arg EnqueueDeliveryJo
 	return result.RowsAffected(), nil
 }
 
+const enqueueInLane = `-- name: EnqueueInLane :execrows
+INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, integration_kind, kind, due_at,
+  max_attempts, timeout_ms, expires_at, fencing, payload, lineage_id, order_key, order_seq)
+VALUES ($1, $2, $3, $4, $5, $6,
+  $7, $8, now(), $9, $10,
+  COALESCE($11::timestamptz, now() + make_interval(secs => $12::bigint / 1000.0)), $13,
+  $14::text::jsonb, $15, $16::bytea, $17::bigint)
+ON CONFLICT (org_id, idem_key) DO NOTHING
+`
+
+type EnqueueInLaneParams struct {
+	OrgID           pgtype.UUID
+	ID              pgtype.UUID
+	IdemKey         []byte
+	ContactPointID  pgtype.UUID
+	IntegrationUid  string
+	IntegrationIdx  int16
+	IntegrationKind string
+	Kind            string
+	MaxAttempts     int64
+	TimeoutMs       int64
+	ExpiresAt       pgtype.Timestamptz
+	LifetimeMs      int64
+	Fencing         int64
+	Payload         string
+	LineageID       pgtype.UUID
+	OrderKey        []byte
+	OrderSeq        int64
+}
+
+// EnqueueInLane enqueues a job due now at a given place of its order lane (#790): a refused message's own part
+// takes the refused job's place, so the later jobs of the lane go on waiting. Otherwise as EnqueueDeliveryJobs.
+func (q *Queries) EnqueueInLane(ctx context.Context, arg EnqueueInLaneParams) (int64, error) {
+	result, err := q.db.Exec(ctx, enqueueInLane,
+		arg.OrgID,
+		arg.ID,
+		arg.IdemKey,
+		arg.ContactPointID,
+		arg.IntegrationUid,
+		arg.IntegrationIdx,
+		arg.IntegrationKind,
+		arg.Kind,
+		arg.MaxAttempts,
+		arg.TimeoutMs,
+		arg.ExpiresAt,
+		arg.LifetimeMs,
+		arg.Fencing,
+		arg.Payload,
+		arg.LineageID,
+		arg.OrderKey,
+		arg.OrderSeq,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const finishAttempt = `-- name: FinishAttempt :execrows
 UPDATE notification_deliveries SET status = $1, response_code = $2,
   response_content_type = $3, response_length = $4,
@@ -917,7 +975,7 @@ func (q *Queries) OrderLaneState(ctx context.Context, arg OrderLaneStateParams) 
 }
 
 const previousInLane = `-- name: PreviousInLane :one
-SELECT q.order_seq, q.carries, (q.body IS NOT NULL)::boolean AS frozen,
+SELECT q.order_seq, q.carries, (q.body IS NOT NULL AND q.payload->'alone' IS DISTINCT FROM 'true'::jsonb)::boolean AS frozen,
   CASE WHEN q.carries THEN coalesce(q.payload->'alerts', '[]')::text ELSE '[]' END AS alerts,
   CASE WHEN q.carries THEN coalesce((SELECT jsonb_agg(DISTINCT jsonb_build_array(a->'key', a->'labels'->'pulsus_state'))
     FROM delivery_jobs s, jsonb_array_elements(CASE jsonb_typeof(s.payload->'alerts') WHEN 'array' THEN s.payload->'alerts' ELSE '[]' END) a
@@ -934,7 +992,7 @@ FROM (SELECT p.org_id, p.id, p.idem_key, p.contact_point_id, p.integration_uid, 
             OR (a.error_class = 'http_status' AND (a.response_code IN (408, 425, 429) OR a.response_code BETWEEN 500 AND 599
               OR (a.response_code = 401 AND a.error LIKE '%(token_rejected)')))
             OR (a.error_class = 'smtp_reply' AND a.response_code BETWEEN 400 AND 499))))))
-  ORDER BY p.order_seq DESC LIMIT 1) q
+  ORDER BY p.order_seq DESC, p.created_at DESC LIMIT 1) q
 `
 
 type PreviousInLaneParams struct {
@@ -958,6 +1016,8 @@ type PreviousInLaneRow struct {
 // be for the alerts taken over themselves: its credential request failed, so nothing was sent, or it
 // used up its attempts and the last one is one that notify.Classify retries. passed names the alerts
 // that fire in the jobs read past, as [key, state]: an earlier end of one is out of date.
+// A refused job and its own part (#790, payload alone) share an order_seq: the own part, made later, is
+// read. It is never frozen here: it took over nothing, so the walk goes on to the jobs before it.
 func (q *Queries) PreviousInLane(ctx context.Context, arg PreviousInLaneParams) (PreviousInLaneRow, error) {
 	row := q.db.QueryRow(ctx, previousInLane,
 		arg.OrderSeq,
@@ -1260,6 +1320,36 @@ func (q *Queries) TokenRetry(ctx context.Context, arg TokenRetryParams) (int64, 
 		arg.OrgID,
 		arg.ID,
 		arg.Token,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const wakeEarlierInLane = `-- name: WakeEarlierInLane :execrows
+UPDATE delivery_jobs SET due_at = CASE WHEN gate_due_at IS NULL THEN now() ELSE due_at END,
+  gate_due_at = CASE WHEN gate_due_at IS NULL THEN NULL ELSE now() END
+WHERE org_id = $1 AND order_key = $2::bytea AND order_seq < $3::bigint AND done_at IS NULL
+  AND claim_expires_at IS NULL AND least(due_at, gate_due_at) > now() AND NOT (coalesce(last_error, '') = ANY($4::text[]))
+`
+
+type WakeEarlierInLaneParams struct {
+	OrgID    pgtype.UUID
+	OrderKey []byte
+	OrderSeq int64
+	But      []string
+}
+
+// WakeEarlierInLane makes the unfinished, unclaimed jobs before order_seq in the lane due now (#790), but
+// those whose last_error is in but: they wait for something other than the receiver. A gated job is due by
+// gate_due_at.
+func (q *Queries) WakeEarlierInLane(ctx context.Context, arg WakeEarlierInLaneParams) (int64, error) {
+	result, err := q.db.Exec(ctx, wakeEarlierInLane,
+		arg.OrgID,
+		arg.OrderKey,
+		arg.OrderSeq,
+		arg.But,
 	)
 	if err != nil {
 		return 0, err

@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -18,6 +19,11 @@ type alertID struct{ key, state string }
 
 func idOf(a *Alert) alertID { return alertID{a.Key, a.Labels["pulsus_state"]} }
 
+// refOf names an alert in its state from its start.
+func refOf(a *Alert) AlertRef {
+	return AlertRef{Key: a.Key, State: a.Labels["pulsus_state"], StartsAt: a.StartsAt.UTC()}
+}
+
 // takeOver adds to the job's notification what only the messages before it in its lane tell that were not
 // delivered (#772, ADR-0086): once this one is, they are skipped, and no later message would tell it. That
 // is the end of an alert, if the contact point sends ends, and an alert that still fires but that an
@@ -27,9 +33,13 @@ func idOf(a *Alert) alertID { return alertID{a.Key, a.Labels["pulsus_state"]} }
 // It walks back from the previous message. An end counts only if no later message lists the alert. The walk
 // stops at a message that is frozen, which took over what was before it, and at one from which nothing can
 // be taken: delivered; or refused, expired or stuck, since its alerts may be the reason, and a copy would
-// then fail every page after it. PreviousInLane reads past the messages that failed without a refusal.
+// then fail every page after it. PreviousInLane reads past the messages that failed without a refusal, and
+// past a refused one whose own part waits.
+//
+// What it added is in Took, stored with the payload: if the receiver refuses the message, it is sent again
+// without it (sendAgain). That own part takes over nothing.
 func (r *job) takeOver(ctx context.Context, tx *store.OrgTx) (int, error) {
-	if !r.inOrder() {
+	if !r.inOrder() || r.n.Alone {
 		return 0, nil
 	}
 	ends := r.sendsResolved()
@@ -72,7 +82,7 @@ func (r *job) takeOver(ctx context.Context, tx *store.OrgTx) (int, error) {
 		}
 		for i := range as {
 			a, id := as[i], idOf(&as[i])
-			switch ref := (AlertRef{Key: a.Key, State: id.state, StartsAt: a.StartsAt.UTC()}); {
+			switch ref := refOf(&a); {
 			case a.Key == "":
 			case a.Status == "firing" && muted[ref]:
 				delete(muted, ref)
@@ -95,6 +105,7 @@ func (r *job) takeOver(ctx context.Context, tx *store.OrgTx) (int, error) {
 	for _, a := range slices.Concat(firing, ended) {
 		keepShared(r.n.CommonLabels, a.Labels)
 		keepShared(r.n.CommonAnnotations, a.Annotations)
+		r.n.Took = append(r.n.Took, refOf(&a))
 	}
 	if len(firing) > 0 {
 		// Before the ended ones, as the dispatcher lists them: a long message is cut from its end.
@@ -143,5 +154,54 @@ func (r *job) sendsResolved() bool {
 	return json.Unmarshal(r.cp.Delivery, &d) == nil && (d.SendResolved == nil || *d.SendResolved)
 }
 
-// ownPart is a stub.
-func ownPart(n Notification) Notification { return n }
+// ownPart is n as it was decided, without the alerts it took over (#790): the others, their status, and the labels
+// and annotations they share. It is marked Alone, so it takes over nothing itself.
+func ownPart(n Notification) Notification {
+	took := make(map[AlertRef]bool, len(n.Took))
+	for _, t := range n.Took {
+		t.StartsAt = t.StartsAt.UTC()
+		took[t] = true
+	}
+	all := n.Alerts
+	n.Alerts, n.Status, n.Took, n.Alone = make([]Alert, 0, len(all)), "resolved", nil, true
+	for i := range all {
+		if took[refOf(&all[i])] {
+			continue
+		}
+		n.Alerts = append(n.Alerts, all[i])
+		if all[i].Status == "firing" {
+			n.Status = "firing"
+		}
+	}
+	n.CommonLabels, n.CommonAnnotations = map[string]string{}, map[string]string{}
+	if len(n.Alerts) > 0 {
+		maps.Copy(n.CommonLabels, n.Alerts[0].Labels)
+		maps.Copy(n.CommonAnnotations, n.Alerts[0].Annotations)
+	}
+	for i := range n.Alerts {
+		keepShared(n.CommonLabels, n.Alerts[i].Labels)
+		keepShared(n.CommonAnnotations, n.Alerts[i].Annotations)
+	}
+	return n
+}
+
+// sendAgain queues the own part of the job's message, which the receiver has refused, in the transaction that
+// ends the job (#790, ADR-0086 §7): a new job, so with a key of its own, at the same place in the lane. The
+// earlier messages, which this one passed, are due now and go first, unless they wait for something other
+// than the receiver. It returns the new job's id, or a zero one when the own part exists already.
+func (r *job) sendAgain(ctx context.Context, tx *store.OrgTx) (uuid.UUID, error) {
+	payload, err := json.Marshal(ownPart(r.n))
+	if err != nil {
+		return uuid.UUID{}, fmt.Errorf("notify: a refused message's own part: %w", err)
+	}
+	id := uuidOf("oa1", r.j.ID)
+	n, err := tx.EnqueueInLane(ctx, []store.LaneJob{{Seq: *r.j.OrderSeq, NewDeliveryJob: store.NewDeliveryJob{ID: id,
+		IdemKey: sha256.Sum256(append([]byte("alone1"), r.j.IdemKey[:]...)), ContactPointID: r.j.ContactPointID, IntegrationUID: r.j.IntegrationUID,
+		IntegrationIdx: r.j.IntegrationIdx, IntegrationKind: r.j.IntegrationKind, Kind: r.j.Kind, MaxAttempts: r.j.MaxAttempts, TimeoutMs: r.j.TimeoutMs,
+		ExpiresAt: r.j.ExpiresAt, Fencing: r.j.Fencing, Payload: payload, LineageID: r.j.LineageID, OrderKey: r.j.OrderKey}}})
+	if err != nil || n == 0 {
+		return uuid.UUID{}, err
+	}
+	_, err = tx.WakeEarlierInLane(ctx, r.j.OrderKey, *r.j.OrderSeq, []string{msgRulePaused, msgSendToken, msgStuck})
+	return id, err
+}

@@ -86,7 +86,7 @@ type Notification struct {
 	Carried []AlertRef `json:"carried,omitempty"`
 	// Took are the alerts of Alerts that the worker took over from messages this one passed (#790), set when it
 	// freezes the body. Alone is set on a refused message's own part, sent again without them: it takes over
-	// nothing. Neither is ever emitted by an integration.
+	// nothing (ADR-0086 §7). Neither is ever emitted by an integration.
 	Took  []AlertRef `json:"took,omitempty"`
 	Alone bool       `json:"alone,omitempty"`
 	// Digest is set on a digest job (#633): its members; Alerts is then empty.

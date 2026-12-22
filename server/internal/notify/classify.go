@@ -159,5 +159,14 @@ func RowStatus(o Outcome, exhausted, test bool) string {
 	}
 }
 
-// bodyRefused is a stub.
-func bodyRefused(Outcome) bool { return false }
+// bodyRefused reports whether the receiver refused the message for its content or its size (#790), so that it may
+// take another one: an answer of the receiver itself, never of a token endpoint.
+func bodyRefused(o Outcome) bool {
+	switch o.Class {
+	case secrets.ClassHTTPStatus:
+		return o.Status == http.StatusBadRequest || o.Status == http.StatusRequestEntityTooLarge || o.Status == http.StatusUnprocessableEntity
+	case secrets.ClassSMTPReply:
+		return o.Status == 552 || o.Status == 554 || (o.Status == 0 && o.Reason == "size_exceeded")
+	}
+	return false
+}

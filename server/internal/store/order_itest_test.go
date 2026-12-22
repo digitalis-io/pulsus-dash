@@ -321,8 +321,9 @@ func TestEnqueueInLane(t *testing.T) {
 
 			lineage := uuid.New()
 			own, owner := newJob(l.cp, "own"), newJob(l.cp, "own of an owner's group")
+			expires := time.Now().Add(3 * time.Hour).Truncate(time.Microsecond)
 			for _, j := range []*NewDeliveryJob{&own, &owner} {
-				j.OrderKey, j.Lifetime, j.ExpiresAt = key[:], 0, time.Now().Add(3*time.Hour).Truncate(time.Microsecond)
+				j.OrderKey, j.Lifetime, j.ExpiresAt = key[:], 0, expires
 			}
 			owner.LineageID = &lineage
 			for i, want := range []int64{2, 0} {
@@ -340,7 +341,7 @@ func TestEnqueueInLane(t *testing.T) {
 			state := `SELECT (order_seq = $2)::text || ' ' || (order_key = $3)::text || ' ' || attempt || ' ' || status || ' ' || (expires_at = $4)::text
 				|| ' ' || (due_at <= now())::text || ' ' || coalesce((gate_due_at <= now())::text, 'none') FROM delivery_jobs WHERE id = $1`
 			for id, want := range map[uuid.UUID]string{own.ID: "true true 0 pending true true none", owner.ID: "true true 0 pending true false true"} {
-				if rs := storetest.QueryRows(t, db.SuperURL, state, id, seq, key[:], own.ExpiresAt); len(rs) != 1 || rs[0][0] != want {
+				if rs := storetest.QueryRows(t, db.SuperURL, state, id, seq, key[:], expires); len(rs) != 1 || rs[0][0] != want {
 					t.Errorf("job %s is %v, want %s", id, rs, want)
 				}
 			}
