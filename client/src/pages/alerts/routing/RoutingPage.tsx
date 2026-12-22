@@ -117,13 +117,13 @@ export function RoutingPage(): JSX.Element {
         }
         if (!live()) return;
         ok = dest !== null;
-        if (ok) stale.current = false;
         // Not read again, the last answer for this version stays, and the page says so.
         dest ??= shownFor(policy)?.dest ?? null;
         const { shown: was, change: c } = now.current;
         const newer = shownFor(policy) === null;
         // It may be the save on its way: that answer shows it.
         const later = newer && flying.current;
+        if (ok && !later) stale.current = false;
         ok ||= later;
         if (!later) setShown({ policy, dest });
         // Whoever saved it may have changed the contact points for it.

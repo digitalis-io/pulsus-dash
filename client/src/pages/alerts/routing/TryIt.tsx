@@ -59,6 +59,8 @@ export function TryIt(p: {
   const api = useApi();
   const { policy, draft, rule, onLit } = p;
   const [q, setQ] = useState('');
+  /** The text was typed since the rule was chosen: its title does not replace it. */
+  const [own, setOwn] = useState(false);
   const [rows, setRows] = useState<readonly Row[]>(BLANK);
   const keys = useRef(0);
   /** The rule chosen, and which choice it was. */
@@ -81,7 +83,7 @@ export function TryIt(p: {
       const uid = chosen?.uid ?? '';
       const { title, severity, labels = {}, notify } = (await api.getAlertRule(uid, signal)).spec;
       const of = { rule: { uid, title, severity, labels } };
-      const more = { title, quiet: notify === false };
+      const more = { title, quiet: notify === false, n: (keys.current += 1) };
       if (draft !== null) {
         try {
           const r = await api.routingDestinations({ ...of, policy: draft }, signal);
@@ -101,7 +103,7 @@ export function TryIt(p: {
   if (!needs.busy && needs.data !== null && needs.data !== filled) {
     const [was, now] = [labelsOf(filled), labelsOf(needs.data)];
     setFilled(needs.data);
-    if (filled === null || q === filled.title) setQ(needs.data.title);
+    if (!own) setQ(needs.data.title);
     // What the user typed, added or removed stays so. A label as the last answer had it follows the
     // rule, in its place; one that is no longer needed goes, and one that is new comes last.
     setRows([
@@ -113,22 +115,30 @@ export function TryIt(p: {
       }),
       ...[...now]
         .filter(([name]) => !was.has(name) && !rows.some((r) => r.name === name))
-        .map(([name, value]) => ({ name, op: '=' as const, value, key: name })),
+        .map(([name, value]) => ({
+          name,
+          op: '=' as const,
+          value,
+          key: `${name}#${String(needs.data?.n)}`,
+        })),
     ]);
   }
   const choose = (uid: string): void => {
     // Nothing of the rule before stands under this one's name.
     setFilled(null);
     setRows(BLANK);
-    setChosen({ uid, n: (chosen?.n ?? 0) + 1 });
+    setOwn(false);
+    setChosen({ uid, n: (keys.current += 1) });
   };
   const follow = useEffectEvent(choose);
   useEffect(() => {
     if (rule !== undefined) void Promise.resolve(rule).then(follow);
   }, [rule]);
+  /** Deleted, or not the user's to read any more: its labels stay, to be answered for. */
+  const gone = isApiError(needs.error, 'notFound') || isApiError(needs.error, 'forbidden');
   /** What the user types takes the place of a rule that could not be read. */
   const typed = (): void => {
-    if (needs.error !== null && filled === null) setChosen(null);
+    if (gone || (needs.error !== null && filled === null)) setChosen(null);
   };
 
   const labels = Object.fromEntries(
@@ -155,7 +165,7 @@ export function TryIt(p: {
     p.renew,
   );
   // Without the labels the rule depends on, an answer would read as the whole one.
-  const data = needs.error === null || needs.data !== null ? answer.data : null;
+  const data = needs.error === null || needs.data !== null || gone ? answer.data : null;
   const tree = data?.tree ?? {};
   const lit = useMemo(
     () =>
@@ -191,7 +201,7 @@ export function TryIt(p: {
     });
   };
   const unfinished = draft !== null && isApiError(answer.error, 'invalid');
-  const wrong = needs.error !== null || (answer.error !== null && !unfinished);
+  const wrong = (needs.error !== null && !gone) || (answer.error !== null && !unfinished);
   const without = rows.filter((r) => r.value === '' && open.includes(r.name)).map((r) => r.name);
   /** Where a match sends, by what the answer itself knows of the contact point. */
   const target = ({ ref, uid, name, missing }: Match['receiver']): Point => {
@@ -217,6 +227,7 @@ export function TryIt(p: {
         items={(rules.data?.items ?? []).map((r) => ({ id: r.uid, text: r.title }))}
         onChange={(text) => {
           setQ(text);
+          setOwn(true);
           typed();
         }}
         onPick={choose}
@@ -259,13 +270,16 @@ export function TryIt(p: {
         )}
         {none && !wrong && <p className={cx(base['hint'])}>{tr('try.empty')}</p>}
         {unfinished && <p className={cx(base['hint'])}>{tr('try.fix')}</p>}
+        {gone && <p className={cx(base['hint'])}>{tr('try.gone')}</p>}
         {needs.data?.apart === true && <p className={cx(base['hint'])}>{tr('try.apart')}</p>}
         {(answer.busy || needs.busy) && data !== null && (
           <p className={cx(base['hint'])}>{tr('updating')}</p>
         )}
         {data !== null && (
           <>
-            {filled?.quiet === true && q === filled.title && <strong>{tr('try.quiet')}</strong>}
+            {filled?.quiet === true && !gone && q === filled.title && (
+              <strong>{tr('try.quiet')}</strong>
+            )}
             <h3 className={cx(base['sideTitle'])}>{tr('try.goes')}</h3>
             {without.length > 0 && (
               <p className={cx(base['hint'])}>

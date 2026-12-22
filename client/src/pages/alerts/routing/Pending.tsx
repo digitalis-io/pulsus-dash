@@ -92,7 +92,8 @@ export function Pending(p: {
     try {
       const r = await api.savePolicy(policy.etag, tree);
       p.onFlying(false);
-      p.onSaved(r.policy, r.changed, data);
+      // Not asked again after a failure, the preview may be old.
+      p.onSaved(r.policy, r.changed, error === null ? data : null);
       return;
     } catch (e) {
       p.onFlying(false);

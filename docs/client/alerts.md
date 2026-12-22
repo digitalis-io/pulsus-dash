@@ -1356,7 +1356,8 @@ a conflict.
 again as the change goes on: a label that only the change routes on gets its row. While the server refuses
 the change as unfinished they are asked for without it, and Try it says so. A new answer is merged into the
 rows in place: what the user typed, added or removed stays, an untouched label follows the rule, one no
-longer needed goes, and only one that is new since the last answer is added, at the end.
+longer needed goes, and only one that is new since the last answer is added, at the end. A rule that was
+deleted meanwhile is said to be gone: Try it goes on with its labels, and typing leaves the rule behind.
 
 **The rule editor's card** (`RuleDestination.tsx`, in the panel's alert editor too) asks for the
 unsaved title, severity and labels 400 ms after they change. In the drawer its links open a new tab, as
