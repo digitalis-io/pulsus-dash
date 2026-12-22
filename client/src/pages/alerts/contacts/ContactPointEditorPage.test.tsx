@@ -366,6 +366,104 @@ describe('lost create that someone has changed since (#764 part B review r2)', (
   });
 });
 
+describe('lost create, rarer (#798)', () => {
+  const lost = () => new ApiError('network', 'm');
+  /** A create that lands, its answer lost, and the lookup after it lost too. */
+  async function loseBoth() {
+    const s = await open('new', [point({ isDefault: true })]);
+    await s.user.type(screen.getByRole('textbox', { name: 'Name' }), 'Mine');
+    await addSlack(s.user);
+    s.create.mockImplementationOnce((body) => {
+      s.contacts.create(body);
+      return Promise.reject(lost());
+    });
+    s.get.mockRejectedValueOnce(lost());
+    await s.user.click(save());
+    await screen.findByText(/The answer was lost/);
+    const uid = (s.create.mock.calls[0]?.[0] as { uid: string }).uid;
+    const again = async () => {
+      await s.user.click(save());
+      await waitFor(() => {
+        expect(save()).not.toBeDisabled();
+      });
+    };
+    return { ...s, uid, again, home: `${BASE}/${uid}` };
+  }
+  const mine = (s: Awaited<ReturnType<typeof loseBoth>>) =>
+    s.contacts.list().items.filter((p) => p.name.startsWith('Mine'));
+
+  it.each(['network', 'internal', 'forbidden'] as const)(
+    'uid taken and the lookup fails too (%s): still one contact point',
+    async (kind) => {
+      const s = await loseBoth();
+      s.get.mockRejectedValueOnce(new ApiError(kind, 'm'));
+      await s.again();
+      expect(screen.getByText(/The answer was lost/)).toBeTruthy();
+      await s.user.type(screen.getByRole('textbox', { name: 'Name' }), ' 2');
+      await s.again();
+      expect(await screen.findByText(/Your first save went through/)).toBeTruthy();
+      expect(new Set(s.create.mock.calls.map((c) => c[0].uid))).toEqual(new Set([s.uid]));
+      await s.user.click(save());
+      await waitFor(() => {
+        expect(locationOf(s.router)).toContain(s.home);
+      });
+      expect(mine(s)).toMatchObject([{ uid: s.uid, name: 'Mine 2', version: 2 }]);
+    },
+  );
+
+  it.each(['unknown', 'unavailable', 'internal'] as const)(
+    'a create that landed but was answered as failed (%s): what was typed since is kept',
+    async (kind) => {
+      const s = await open('new', [point({ isDefault: true })]);
+      await s.user.type(screen.getByRole('textbox', { name: 'Name' }), 'Mine');
+      await addSlack(s.user);
+      s.create.mockImplementationOnce((body) => {
+        s.contacts.create(body);
+        return Promise.reject(new ApiError(kind, 'm'));
+      });
+      await s.user.click(save());
+      await waitFor(() => {
+        expect(save()).not.toBeDisabled();
+      });
+      await s.user.type(screen.getByRole('textbox', { name: 'Name' }), ' 2');
+      s.create.mockRejectedValueOnce(lost());
+      await s.user.click(save());
+      expect(await screen.findByText(/Your first save went through/)).toBeTruthy();
+      expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' }).value).toBe('Mine 2');
+    },
+  );
+
+  it('uid taken by a deleted one: a new uid', async () => {
+    const s = await loseBoth();
+    s.contacts.remove(s.uid, '1');
+    await s.again();
+    expect(screen.getByText('Not saved. Try again.')).toBeTruthy();
+    await s.user.click(save());
+    await waitFor(() => {
+      expect(locationOf(s.router)).not.toContain(`${BASE}/new`);
+    });
+    expect(mine(s)).toHaveLength(1);
+    expect(mine(s)[0]?.uid).not.toBe(s.uid);
+  });
+
+  it('Load theirs after "Your first save went through" goes to its own page', async () => {
+    const s = await loseBoth();
+    await s.again();
+    expect(await screen.findByText(/Your first save went through/)).toBeTruthy();
+    const p = s.contacts.get(s.uid);
+    s.contacts.save(p.uid, p.etag, toBody({ ...draftOf(p), name: 'Theirs' }));
+    await s.user.click(save());
+    const dialog = await screen.findByRole('dialog', { name: /Someone else saved/ });
+    await s.user.click(within(dialog).getByRole('button', { name: 'Load theirs' }));
+    await waitFor(() => {
+      expect(locationOf(s.router)).toContain(s.home);
+    });
+    expect(await screen.findByText('v2')).toBeTruthy();
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' }).value).toBe('Theirs');
+    expect(s.contacts.get(s.uid)).toMatchObject({ name: 'Theirs', version: 2 });
+  });
+});
+
 describe('save and send test (#763 §4.6, ALR-061)', () => {
   it('creates, then sends one test, and none on a remount', async () => {
     const s = await open('new', [point({ isDefault: true })]);

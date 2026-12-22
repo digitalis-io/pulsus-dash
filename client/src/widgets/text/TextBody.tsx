@@ -6,7 +6,8 @@
  *    Markdown chunk is not loaded. The board says why; the editor's preview says "Preview
  *    unavailable" in a status that describes the region.
  * 2. `empty`: blank content ("Write Markdown" while editing); no chunk load.
- * 3. `loading` / 4. `error` / 5. `content`: the lazy `TextMarkdown` entry. The options and the
+ * 3. `loading` / 4. `error` / 5. `content`: the lazy `TextMarkdown` entry; `loading` too while the
+ *    value list of a variable the content references is loading (#788). The options and the
  *    panel's set variables reach it through `useDeferredValue` (M0), so an input commits first and
  *    the Markdown renders in a transition while the previous output stays.
  *
@@ -31,10 +32,10 @@ import {
   type ReactNode,
 } from 'react';
 import type { WidgetPanelSpec } from '../../api/types';
-import { BoardRunContext } from '../../boards/boardRunContext';
+import { BoardRunContext, type BoardRun } from '../../boards/boardRunContext';
 import { fieldMessage } from '../../boards/fieldMessages';
 import { widgetVisErrors } from '../../boards/spec';
-import { panelVars } from '../../boards/variableRefs';
+import { panelVars, referencedVariables } from '../../boards/variableRefs';
 import { t } from '../../i18n/t';
 import { cx } from '../../kit/cx';
 import { EmptyState } from '../../kit/EmptyState';
@@ -98,7 +99,18 @@ export function textVars(
   return vars;
 }
 
-/** Reports which side of the lazy entry committed: its fallback, its error or its content. */
+/**
+ * The variables `o.content` references whose value lists are loading, space-separated (a stable
+ * prop); '' in code mode. The renderer's chunk tells whether the text waits for them (#788).
+ */
+export function textLoading(states: BoardRun['states'], o: TextOptions): string {
+  if (o.mode !== 'markdown') return '';
+  return referencedVariables(o.content)
+    .filter((n) => states.get(n)?.kind === 'loading')
+    .join(' ');
+}
+
+/** Reports that the lazy entry's fallback or error committed; `TextContent` reports its own. */
 function Phase({
   phase,
   report,
@@ -123,10 +135,12 @@ export const TextBody = memo(function TextBody({
   const statusId = useId();
   const options = useMemo(() => textOptions(panel.vis.options), [panel.vis.options]);
   const errors = useMemo(() => widgetVisErrors(panel), [panel]);
-  const { displayVars: all } = useContext(BoardRunContext);
+  const { displayVars: all, states } = useContext(BoardRunContext);
   const vars = textVars(all, options);
   const deferredOptions = useDeferredValue(options);
   const deferredVars = useDeferredValue(vars);
+  // Deferred with the values, or the wait would end one render before they arrive.
+  const loading = useDeferredValue(textLoading(states, options));
   const [chunk, setChunk] = useState<ChunkState>('loading');
 
   const first = errors[0];
@@ -188,9 +202,13 @@ export const TextBody = memo(function TextBody({
             </Phase>
           }
         >
-          <Phase phase="content" report={setChunk}>
-            <TextContent panelId={panel.id} options={deferredOptions} vars={deferredVars} />
-          </Phase>
+          <TextContent
+            panelId={panel.id}
+            options={deferredOptions}
+            vars={deferredVars}
+            loading={loading}
+            report={setChunk}
+          />
         </Suspense>
       </ChunkBoundary>
     );

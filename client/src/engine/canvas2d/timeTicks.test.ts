@@ -206,6 +206,33 @@ describe('a plot about as wide as its labels', () => {
     }
   });
 
+  // #785: a day's midnight gives its other instants, but not on the day of a clock change: at
+  // midnight itself (Cairo, Santiago), by half an hour (Lord Howe), late in the day (Nuuk).
+  it.each([
+    ['Africa/Cairo', '2026-04-23T22:00Z', '2026-10-29T21:00Z'],
+    ['America/Santiago', '2026-04-05T03:00Z', '2026-09-06T04:00Z'],
+    ['Australia/Lord_Howe', '2026-04-04T15:00Z', '2026-10-03T15:30Z'],
+    // A 45 minute offset, and a day that was skipped (30 December 2011).
+    ['Pacific/Chatham', '2026-04-04T14:00Z', '2026-09-26T14:00Z'],
+    ['Pacific/Apia', '2011-12-30T10:00Z'],
+    ['America/Nuuk', '2026-03-29T01:00Z', '2026-10-25T01:00Z'],
+  ])('keeps them across the clock changes of %s', (timeZone, ...changes) => {
+    let labelled = 0;
+    for (const change of changes)
+      for (const range of [3 * HOUR, DAY])
+        for (const widthPx of [27, 36, 48]) {
+          const fromMs = Date.parse(change) - Math.round(range / 2);
+          const a = { ...args(range, widthPx, timeZone, proportional), fromMs };
+          a.toMs = fromMs + range;
+          const full = fullSearch(a);
+          if (full.length > 0) labelled += 1;
+          expect(timeTicks(a), `${change} ${String(range / HOUR)} h ${String(widthPx)} px`).toEqual(
+            full,
+          );
+        }
+    expect(labelled).toBeGreaterThan(3);
+  });
+
   it('measures each minute of the day at most once a step, not every instant', () => {
     let measured = 0;
     timeTicks({
@@ -215,6 +242,6 @@ describe('a plot about as wide as its labels', () => {
         return proportional(t);
       },
     });
-    expect(measured).toBeLessThan(8_000);
+    expect(measured).toBeLessThan(3_000);
   });
 });
