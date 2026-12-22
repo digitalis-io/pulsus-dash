@@ -22,7 +22,7 @@ Design: [07 Alerting](../../designs/product/07-alerting.md) §2 to §4 and §7;
 | Query | Up to four refs, `A` to `D`. Each is PromQL, LogQL or an expression over the other refs (`A / B`). A rule uses one data language |
 | Condition | What makes the rule true, tested on the query that `condition.ref` names (below) |
 | Alert instance | One rule × one series label set, with its own state. A rule over `sum by (job) (…)` has one instance per `job` |
-| Contact point | A named set of integrations (webhook today) that all receive a notification, with delivery settings |
+| Contact point | A named set of integrations (Slack, email, a webhook and others) that all receive a notification, with delivery settings |
 | Notification | One message to one integration about a group of alerts |
 
 ### Rule kinds and conditions
@@ -726,9 +726,57 @@ action is refused today.
 
 A contact point has a name, one or more integrations (all of them receive every notification):
 a [generic webhook](#the-generic-webhook), [Slack](#slack), [email](#email),
-[push](#push) or [Microsoft Teams](#microsoft-teams), and delivery settings. Contact points are managed through the
-[contact points API](../server/contact-points.md) (the editor screen is coming); one of them can be
-the organisation's default, and one its **fallback** ([when alerting itself fails](#when-alerting-itself-fails)).
+[push](#push) or [Microsoft Teams](#microsoft-teams), and delivery settings. You manage them under
+**Alerts › Contact points**, or through the [contact points API](../server/contact-points.md).
+
+### Setting up a contact point
+
+1. Open **Alerts › Contact points** and choose **Add contact point**.
+2. Give it a name and choose where alerts should go. The form says where its values come from:
+
+   | Kind | What you need |
+   |---|---|
+   | Slack | the URL of an incoming webhook, from your Slack app's **Incoming Webhooks** page |
+   | Microsoft Teams | the URL of the channel's workflow **Send webhook alerts to a channel** |
+   | Email | your SMTP server's host, port and sign-in, and the addresses |
+   | Webhook | the URL of any service that accepts a JSON request, and how to authenticate |
+   | Web push | a browser's push subscription, made elsewhere: the app cannot subscribe a browser yet |
+
+3. Choose **Save and send test**, and look for the message marked TEST.
+
+**Your first contact point becomes the default**, because alerts go to the default unless a
+[route](#routing-notifications) says otherwise, and nowhere without one. A saved contact point that
+has no role and no route says "No alerts are sent here yet".
+
+| Role | What it gets | How many |
+|---|---|---|
+| Default | every alert no route sends elsewhere | one |
+| Fallback | a warning when alerting itself is in trouble ([when alerting itself fails](#when-alerting-itself-fails)) | one, not the heartbeat |
+| Heartbeat | a message about once a minute while alerting works ([the heartbeat](#the-heartbeat-a-dead-mans-switch)) | one, not the fallback |
+
+A role another contact point has is off, with a link to that contact point: take it away there
+first. A contact point can hold up to 20 integrations. Switch one off with **Enabled** to keep its
+settings without sending through it.
+
+**Secrets** (webhook URLs, passwords, tokens, keys) are never shown again after a save. A saved one
+says "Saved", when it was set, and its last 4 characters if it is long enough and does not end in a
+credential. Leave it alone to keep it, or choose **Replace** and type the new value; **Keep saved
+value** goes back. Some are only used where they were set: change the mail server or the OAuth2
+token URL and you are asked for the password or client secret again. A webhook header's secret
+belongs to the header's name, so renaming the header needs it again.
+
+**When someone else saved first**, the page lists what they changed. **Load theirs** drops your
+changes; **Save mine** keeps yours, and says which of their integrations that removes. If an answer
+is lost on the way, the page says so and saving again is safe.
+
+**What the app cannot edit** is kept as it is: message templates (edit them through the API), and
+an integration of a kind this version does not know. A contact point marked **Managed** comes from
+the deployment: it can be read and tested, not changed.
+
+**Deleting** one shows the routes and rules that use it first
+([what uses a contact point](#what-uses-a-contact-point)).
+
+### Delivery settings
 
 | Setting | Default | Range |
 |---|---|---|
@@ -867,7 +915,8 @@ saved (send the policy's `ETag` as `If-Match`).
 
 #### What uses a contact point
 
-`GET …/contact-points/<uid>/used-by` (#635) lists the routes that send to a contact point and the
+The contact point's page shows the routes that send to it and the rules that use it, and
+**Delete** shows them before you confirm. `GET …/contact-points/<uid>/used-by` (#635) lists the routes that send to a contact point and the
 rules that use it: **observed** (it already received one of the rule's alerts), **predicted** (the
 policy sends the rule's alerts there) and **possible** (it depends on labels the rule's query
 decides).
@@ -1742,8 +1791,23 @@ the answer's length, the latency and the result class (for example `timeout`, `t
 `oauth2_token` when the webhook's OAuth2 token request failed), never the answer's text. If the receiver has not answered by the timeout, the answer is `pending` with the
 job id, and the test is never sent later than that. One test per integration runs at a time. The
 route is `POST …/contact-points/{uid}/integrations/{integration}/test`
-([contact points API](../server/contact-points.md#test-send)); the button is part of the
-contact point editor.
+([contact points API](../server/contact-points.md#test-send)).
+
+In the app, each integration has **Send test**. It tests what is saved, so with unsaved changes the
+button is **Save and send test**. The answer is in words, with the status, the kind of answer and
+its length under it:
+
+| The answer | What to do |
+|---|---|
+| Sent, and it answered | look for the message marked TEST. Teams only accepts the card at this point: if none appears, see the flow's run history |
+| Refused the credential (401, 403; SMTP 535) | replace the URL, token or password |
+| The address no longer exists (404, 410) | create a new webhook and replace the URL |
+| Limiting requests (429) | wait a minute |
+| No answer within the timeout | it may still have arrived: look before you try again |
+| Could not be sent | the operator's [egress rules](../operations/alerting.md#egress-denied) may block the address |
+
+"This tested the saved settings" means you changed the form while the test ran. "Someone saved" a
+newer version means the test may have used theirs.
 
 ## When alerting itself fails
 
@@ -1834,7 +1898,8 @@ here.
 | Notifications: firing, NoData and Error alerts sent to the default contact point, one group per rule, 10 s / 5 min / 4 h, resolved notifications, no duplicate across failover | available ([when a notification is sent](#when-a-notification-is-sent)) |
 | Notification policy tree: routing to contact points, label grouping, per-route timings, the simulator (API) | available ([routing notifications](#routing-notifications)) |
 | Built-in redaction floor and the organisation's redaction policy (API; audited) | available ([redaction policy](../server/redaction.md)) |
-| Contact points API (create, edit, delete, write-only secrets), health with the refusal reason, and test send | available ([contact points API](../server/contact-points.md)) |
+| Contact points: the list, the editor with a form per kind, write-only secrets, health, test send, and what uses one before a delete | available ([setting up a contact point](#setting-up-a-contact-point), [API](../server/contact-points.md)) |
+| Contact points: last-7-day counts, choosing and previewing a template | coming |
 | Pausing and resuming a rule | available ([pausing a rule](#pausing-a-rule)) |
 | Notification templates: defaults with the RCA card, contact point title and text overrides, preview | available ([notification templates](#notification-templates)) |
 | A shared template library | available ([template library](#template-library)) |

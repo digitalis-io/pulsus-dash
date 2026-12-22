@@ -52,8 +52,10 @@ threshold lines) in [T27](../../designs/technical/T27-time-series-style-axes-and
 | `alerts/rules?q&link&board&team&folder&kind&severity&state` | `alertRules` | `RulesPage` |
 | `alerts/rules/new` | `alertRuleNew` | `RuleEditorPage` (new) |
 | `alerts/rules/:uid` | `alertRule` | `RuleEditorPage` (edit) |
+| `alerts/contact-points?q` | `contactPoints` | `ContactPointsPage` ([below](#contact-points-763)) |
+| `alerts/contact-points/new`, `alerts/contact-points/:uid` | `contactPointNew`, `contactPoint` | `ContactPointEditorPage` |
 
-The sidebar's **Alerts** group holds **Rules** (`bell`); the breadcrumb is `Alerts` on the room and
+The sidebar's **Alerts** group holds **Rules** (`bell`) and **Contact points** (`send`); the breadcrumb is `Alerts` on the room and
 `Alerts / Rules` on the editor. No query text is ever in these URLs (T09). Explore's **Create
 alert** navigates to `alerts/rules/new` with the time Context only (its filter params dropped) and
 `state: {prefill: {lang, query, rate, filters}}`, where `filters` are Explore's active label filters
@@ -1215,6 +1217,69 @@ Refused outlined in the ok and failing state colours (through `stateEncoding`), 
 wash, Restore outlined in `--series-4`, Unchanged muted; a message carries the failing state's edge
 at the focus-ring width. Tokens only, both themes.
 
+## Contact points (#763)
+
+The list and the editor of [contact points](../server/contact-points.md). How to use them is in the
+[user guide](../user/alerting.md#setting-up-a-contact-point). Designs: ALR-060 to ALR-063 in
+[07 Alerting](../../designs/product/07-alerting.md) and T16-028 in
+[T16](../../designs/technical/T16-alert-evaluator.md) §4.9.
+
+| Path | What it holds |
+|---|---|
+| `src/alerts/contacts/kinds.ts` | the kind registry: one `KindDef` per integration kind |
+| `src/alerts/contacts/form.ts` | what every kind shares: `readForm`, `writeForm`, `checkForm` over a list of `FieldDef`, header names, `rebaseSecrets` |
+| `src/alerts/contacts/secret.ts` | `SecretDraft` (none, set, keep, clear) and `wireSecret` |
+| `src/alerts/contacts/draft.ts` | `ContactDraft`, `draftOf`, `toBody`, `checkDraft`, `rebase`, `changesOf`, `removedBy` |
+| `src/alerts/contacts/errors.ts`, `testResult.ts` | server keys to fields and words; a test's answer in words |
+| `src/api/http/contacts.ts`, `src/api/stub/contacts.ts` | the routes and their errors (`ContactConflictError`, `ContactUsedByError`); the stub, with the server's secret, version and role rules |
+| `src/pages/alerts/contacts/` | the two pages, `IntegrationCard`, `FieldControl`, `SecretField`, the side cards, the conflict and delete dialogs |
+| `src/pages/alerts/shared/` | `KindIcon`, `HealthTag`, `UsedByList`, `FormErrorSummary`, `useUnsavedGuard`, `useContactPoints`: for the routing pages too |
+| `src/i18n/messages.contacts.ts`, `src/alerts/contacts/t.ts` | the `contacts.*` strings and `tc()`, in these routes' chunks only |
+
+### Adding a kind
+
+1. Add a `define({…})` to `kinds.ts` and to `KINDS`: `kind`, `label`, `what` (the Add menu's line),
+   `help` (where the values come from, as text: the build refuses outside URLs), an `icon`, a `hue`
+   (1 to 6; it says which kind, never a state), the `fields` and a one-line `summary`.
+2. Each field has the JSON `pointer` of its setting, a `type`, a `label` and a `rule`: what the
+   field accepts, shown for the server's `contact.<pointer>.invalid`. `when` makes a field depend on
+   the form (a field that no longer applies is removed from the settings), `binds` names the secret
+   that must be typed again when the field changes, `advanced` puts it under Advanced.
+3. Add the strings, and a new icon as an ISC line icon in `src/icons/` with its mask in
+   `KindIcon.module.css`.
+4. Add the kind's full read view to `src/test/contactsKit.ts` and its documented body to
+   `kinds.test.ts`. `registry` fails while a kind of `api/openapi.yaml` has no entry, and `every
+   server key` while one of its keys has no text.
+
+### What a save sends
+
+`toBody` clones the contact point as read, drops the read-only members and overwrites only what the
+form owns; `writeForm` does the same inside each integration's settings, and only for values the
+user changed. So message templates, a kind without an entry and any member this version does not know
+go back as they came. **Save mine** after a conflict (`rebase`) does it over the current contact
+point: the form's own values are the user's, the rest is theirs. A saved secret that is gone there
+becomes an empty field that blocks the save, because the server would drop it without a word.
+
+### Secret rules
+
+- A typed secret is in the editor's component state and nowhere else. It leaves once, in the save's
+  body. The save's answer rebuilds the draft from statuses, so the typed value is gone; a failed
+  save keeps it in the form.
+- No `useMutation`: its cache would keep the body. The query cache holds reads only. Nothing secret
+  goes to history state, storage, a log, an error or the URL (`secrets` in
+  `ContactPointEditorPage.test.tsx` looks in each of them).
+- The inputs are `type="password"` with `autocomplete="new-password"`. Checked by hand
+  in Chromium 158, headed: no prompt to save or generate one on a create, a replace or a webhook's
+  basic sign-in, while a plain sign-in form in the same browser did prompt.
+
+### Lost answers and tests
+
+The client names a new contact point (12 random characters), so a create whose answer is lost is
+looked for by that uid: found, it is the created one; not found, the next save uses the same uid, and
+`uid_taken` then means the first one landed. A test's uid reaches the new page in navigation state,
+which is cleared before the test is sent, so a reload or Back never sends it again. A test's answer
+says when the form was changed meanwhile (`edited`) or when the point's version moved.
+
 ## Keyboard and accessibility
 
 Mod+S saves (inert while saving); Mod+Enter and Shift+Enter run the focused query; the condition
@@ -1250,6 +1315,9 @@ import, a file over 16 MiB) and the import call in `src/api/HttpApiRules.test.ts
 `src/alerts/{ruleYaml,managed}.test.ts` (#672, `unit:rule-yaml-canonical`)
 (#529: filters beyond the first page, URL values resolving, the link and owner team cells);
 `src/state/useRuleListParams.test.ts` and `src/api/stub/rules.test.ts` (#529);
+contact points (#763): `src/alerts/contacts/{secret,kinds,draft,errors,testResult}.test.ts`,
+`src/api/HttpApiContacts.test.ts`,
+`src/pages/alerts/contacts/{ContactPointEditorPage,DeleteContactPoint,ContactPointsPage}.test.tsx`;
 `src/shell/Sidebar.test.tsx`; `src/pages/explore/MetricsPageCreateAlert.test.tsx`; the board's
 linked rules: `src/alerts/{boardAlerts,states,ruleChip,problemKeys,linkIntent}.test.ts(x)`,
 `src/api/HttpApiOverlays.test.ts`, `src/pages/board/PanelAlerts.test.tsx`,
@@ -1265,5 +1333,6 @@ Explore prefill in `RuleEditorPage.test.tsx` and the Create alert action in
 `e2e:panel-alert-overlays` (`e2e/panel-alert-overlays.spec.ts`, part A), and `e2e:panel-add-alert`,
 `e2e:promote-thresholds`, `e2e:create-alert-from-inspector` and `e2e:alert-drawer-backtest` (part
 A) (`e2e/{panel-add-alert,promote-thresholds,create-alert-from-inspector,alert-drawer-backtest}.spec.ts`),
-`e2e:rule-drift-resync` (`e2e/rule-drift-resync.spec.ts`, #674); the Rules room's INP document of
+`e2e:rule-drift-resync` (`e2e/rule-drift-resync.spec.ts`, #674); `e2e:contact-point-send` and
+`e2e:contact-points` (`e2e/{contact-point-send,contact-points}.spec.ts`, #763); the Rules room's INP document of
 `bench:inp-rooms` (#529); `bench:backtest-drag` (#578).

@@ -42,6 +42,8 @@ which holds every permission. The routes declare `x-permission` for when permiss
 Contact points belong to the organisation (T11-002); every statement runs in an
 organisation-bound transaction under RLS (T11-003), so another organisation's uid answers 404.
 
+The app's screens over these routes are in [Alerts](../client/alerts.md#contact-points-763).
+
 ## Example
 
 ```http
@@ -143,7 +145,7 @@ its OpenAPI response schema.
 | a slot | a valid `SecretInput` | `secret.invalid_form`, `secret.empty`, `secret.too_long`, `secret.not_utf8`, `secret.value.nul` |
 | a secret form outside the slots | refused | `secret.inactive` |
 | any setting | the notifier's validation of the resolved settings | its key, for example `contact.url.invalid` ([webhook](webhook.md#settings), [Slack](slack.md#settings), [email](email.md#settings), [push](push.md#settings), [Teams](teams.md#settings) settings; push also needs `server.public_url`: `contact.push.public_url_required` at the settings) |
-| `/version`, `/etag`, `/createdAt`, `/updatedAt`, `/health`, `/limitsState` | integer, string, RFC 3339, object, string; ignored (a read view is a valid write body) | `contact.<name>.invalid` |
+| `/version`, `/etag`, `/createdAt`, `/updatedAt`, `/health`, `/limitsState`, `/managedBy` | integer, string, RFC 3339, object, string, string; ignored (a read view is a valid write body) | `contact.<name>.invalid` |
 
 Validation runs before anything is sealed: a refused body writes no row, secret, data key or audit
 event.
@@ -276,6 +278,19 @@ reserved (a create with it answers `uid_taken`), and pending jobs of the contact
 after taking the organisation's routing lock (so a delete racing a save that names the contact
 point lets exactly one commit), and the API answers 409 `contact_point_in_use` with the versions
 and the number of groups (read after the refused transaction; logged as `contact point in use`).
+
+### `managedBy` and `routeCount`
+
+A read and a list item carry `managedBy` (#763) when something other than the API manages the
+contact point, for example `provisioning:heartbeat`; it is absent otherwise. In a written body it
+must be a string and is ignored (`contact.managedBy.invalid`), like the other read-only members.
+
+A list item carries `routeCount`: the number of routes its used-by answer lists, over the routed
+policy version and the head, with `@default` counted for the default point. It is computed for all
+points in one pass (`policy.RouteCounts`), from a second transaction after the rows, so it can be
+newer than them; a delete is checked against the digest whatever the count said. When the policy
+cannot be read, the list still answers without `routeCount` and one `contact point route counts`
+warning is logged: the rule editor and its preview use this list too.
 
 ### Used-by and a confirmed delete
 
@@ -416,11 +431,12 @@ is sent. A save that changes nothing writes nothing.
 
 `contact point saved` (`op` create or update, `contact_point`, `version`, `integrations`,
 `request_id`), `contact point deleted`, and `contact point test` (`contact_point`, `integration`,
-`job`, `outcome`, `elapsed_ms`). Bodies are never logged.
+`job`, `outcome`, `elapsed_ms`), and `contact point route counts` (a warning: the list was answered
+without them). Bodies are never logged.
 
 ## Not built yet
 
-The editor screen (ALR-060), the "used by" screen (ALR-063; the API is built, #635), import (ALR-059), testing unsaved settings,
+Last-7-day delivery counts and the latest failure (ALR-060 needs a new aggregate), import (ALR-059), testing unsaved settings,
 `managed_by` beyond the deployment heartbeat's point, name uniqueness, the Slack and Teams apps (ALR-057), a
 default rate limit for new contact points, a webhook proxy with destination pinning (#750),
 the rule and past-firing preview (#628 part 2), and permission enforcement (#393).
@@ -431,4 +447,5 @@ Used-by and the confirmed delete (#635, `itest:contact-point-used-by`, PG 15 and
 `internal/alerting/contacts`): `TestUsedByThreeRoutes41Rules` (3 routes, 41 rules: 30 observed, 11
 predicted), `TestUsedByDynamicLabel` (possible rules), `TestUsedByScopes` (a scoped caller's view,
 digest and 403), `TestDeleteNeedsConfirm` (428, 409 `used_by_changed`, 409 `contact_point_in_use`,
-204) and `TestUsedByDefault` (the default contact point and an owner-of-origin route; version 0).
+204), `TestListRouteCountAndManaged` and `TestListWithoutPolicy` (#763: the list's members, and the
+list while the policy cannot be read; `TestRouteCountsMatchUsedBy` is the unit test) and `TestUsedByDefault` (the default contact point and an owner-of-origin route; version 0).
