@@ -257,3 +257,19 @@ describe('time zone', () => {
     expect(await screen.findByText(/^Showing .*\(Europe\/London\)$/)).toBeInTheDocument();
   });
 });
+
+describe('unit:range-length', () => {
+  const zoomed = `/t/demo/boards?from=${enc('2026-11-19T10:00:00Z')}&to=${enc('2026-11-19T11:17:35Z')}`;
+
+  it('shows the length of a range that is not a quick range', async () => {
+    renderApp(zoomed);
+    const trigger = await screen.findByRole('button', { name: /1h 17m 35s/ });
+    expect(within(trigger).getByText('1h 17m 35s')).toBeInTheDocument();
+  });
+
+  it('leaves it out for a quick range, whose name says it', async () => {
+    renderApp('/t/demo/boards?from=now-6h&to=now');
+    const trigger = await screen.findByRole('button', { name: /^Last 6 hours/ });
+    expect(within(trigger).queryByText('6h')).toBeNull();
+  });
+});

@@ -95,6 +95,7 @@ import { ChartTooltip } from './ChartTooltip';
 import { BarList } from './BarList';
 import { BinList } from './BinList';
 import { MarkTooltip } from './MarkTooltip';
+import { useValueGrab } from './valueGrab';
 import { useWheelHint } from './WheelHint';
 import { useFixedViewHint } from './FixedViewHint';
 import {
@@ -1573,6 +1574,11 @@ function ChartFrameBody({
     geoItem === null || frameData.kind !== 'geo'
       ? []
       : geoTooltip(frameData.geo, geoItem, spec.unit);
+  useValueGrab(
+    geoLines.length === 0
+      ? null
+      : () => ({ title: spec.title, tMs: null, timeZone: tz, rows: [], lines: geoLines }),
+  );
   const markRow =
     mark === null || frameData.kind !== 'categories'
       ? undefined
@@ -1734,6 +1740,7 @@ function ChartFrameBody({
       {!noCrosshair && (
         <ChartTooltip
           ref={tooltipRef}
+          title={spec.title}
           hover={hover}
           selected={selected}
           plot={plot}

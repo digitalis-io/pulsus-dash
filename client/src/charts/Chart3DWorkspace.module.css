@@ -1,10 +1,37 @@
 /* The 3D workspace (owner decision 2026-11-30): the chart fills the modal above its actions. */
 .body {
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   height: 72vh;
   min-height: 0;
   flex-direction: column;
+}
+
+/* The picture the modal zooms with: the panel's chart as it opens, the scene as it closes. */
+.still {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.live {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+}
+
+/* The live chart covers the still from its first frame; under a close the still covers it, and
+   nothing of the scene is composited while the modal shrinks. */
+.body[data-landed]:not([data-closing]):has([data-view]) > .still {
+  visibility: hidden;
+}
+
+.body[data-closing] > .live {
+  visibility: hidden;
 }
 
 .actions {

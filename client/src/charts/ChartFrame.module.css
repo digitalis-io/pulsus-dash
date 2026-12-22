@@ -336,6 +336,20 @@
 }
 
 .time,
+/* The key that opens the values as text: the card's quietest line. */
+.copyHint {
+  margin-top: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.copyHint > kbd {
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-tag);
+  background: var(--tooltip-sheen);
+  font: inherit;
+}
+
 .range {
   color: var(--text-muted);
   font-family: var(--font-mono);
@@ -350,9 +364,11 @@
   white-space: nowrap;
 }
 
+/* The card is dark in both themes, so its row lights up in the card's own sheen, never in the
+   page's hover surface: in the light theme that is near white, under white text. */
 .row[data-selected],
 .row[data-hovered] {
-  background: var(--surface-hover);
+  background: var(--tooltip-sheen);
 }
 
 /* #535: the hovered line's row reads at full weight. */
