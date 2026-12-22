@@ -49,7 +49,7 @@ Each job renders one event into the stored body, **without** `routing_key`:
 |---|---|
 | `event_action` | `trigger` |
 | `dedup_key` | one key per integration and lineage ([dedup key](#dedup-key)) |
-| `payload.summary` | the [notification title](templates.md), at most 1024 characters (blank: `Alert notification`) |
+| `payload.summary` | the [notification title](templates.md), at most 1024 characters (blank: `Alert notification`). By default it names the rules that fire ([the name](templates.md#the-name-in-the-title)): between the triggers of one incident the name changes only when the leading rule stops firing or restarts in another state, or another rule joins or leaves |
 | `payload.source` | the first non-blank common label of `instance`, `host`, `service`, `job`; else the contact point's name; at most 255 characters |
 | `payload.severity` | [severity](#severity) |
 | `payload.timestamp` | the earliest `startsAt` of the firing alerts (of all alerts when none fires), RFC 3339 UTC |

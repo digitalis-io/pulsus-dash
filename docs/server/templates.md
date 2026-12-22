@@ -89,6 +89,7 @@ A template that defines a name already defined (a default's, say) is `forbidden`
 | `.Incident` | `ID`, `Title` | an incident group's notification only (#694): `ID` its number (`INC-42`), `Title` the routed alerts' common `alertname` (the payload's `commonLabels.alertname`, `""` when they differ); both `""` for any other notification. Nothing else of the incident is read: its title, its other alerts and entities may be outside the receiver's scope |
 | `.RCA` | `Sentence`, `Impact`, `Origin`, `Change`, `Confidence`, `Evidence` | empty until the RCA engine (T15) |
 | `.Test` | bool | a test send |
+| `.AlertName` | string | what the notification is named after (#776): a rule's name, or `name + 2 more`; [the rule](#the-name-in-the-title). `.GroupLabels.alertname` is set only for a group by `alertname` |
 
 An alert has `.Status`, `.Labels`, `.Annotations`, `.StartsAt`, `.EndsAt` (zero while firing),
 `.GeneratorURL` and `.Fingerprint`. A label `pulsus_state` carries the evaluator's state
@@ -138,7 +139,8 @@ The defaults are embedded (`internal/notify/templates/defaults/`):
 | `teams` | `pulsus.title` | `pulsus.teams`: `pulsus.text` without the link lines (the card has buttons) | — |
 | SMS (preview only) | — | `pulsus.text`, cut at 160 characters | — |
 
-The title is `● Firing (N): <alertname> · <severity>` or `✓ Resolved: …`. The text starts with the
+The title is `● Firing (N): <.AlertName> · <severity>` or `✓ Resolved: …`
+([the name](#the-name-in-the-title)). The text starts with the
 RCA card when it is present (the causal sentence, impact, `⊕` origin and the change), then at most
 ten alerts (the loop stops at the tenth, so a group of any size renders within the budget), each
 with its glyph (`●` firing, `⊘` NoData, `✖` Error, `✓` resolved), summary, start
@@ -146,6 +148,47 @@ and end, and its Alert Lens link, then `… and N more`. The Slack and email def
 the [Slack](slack.md) and [email](email.md) integrations (#574): Slack escapes the title and cuts
 the text into sections; email writes the title as the Subject and the HTML as the document's body.
 The [Teams](teams.md) default (#755) is shown as a card, a block per line.
+
+### The name in the title
+
+Every kind's default title takes its name from `.AlertName`, whatever the group is by (#776). It is
+worked out once per notification, over the alerts selected for sending
+(`internal/notify/templates/alertname.go`):
+
+| Notification | Group | Default title |
+|---|---|---|
+| one rule firing, two alerts | by `alertname`, by another label, by incident | `● Firing (2): High latency · SEV3` |
+| three rules firing | by another label or by incident | `● Firing (3): High latency + 2 more · SEV3` |
+| the first rule resolved, two still firing | the same | `● Firing (2): Disk full + 1 more · SEV3` |
+| all resolved after that | the same | `✓ Resolved: Disk full + 1 more · SEV3` |
+
+- **One name** when the alerts share one `alertname`; else the lead's and ` + N more`, where N counts
+  the other names (not alerts). Blank names are not counted.
+- **A firing notification names the rules that fire.** A rule listed only as resolved is in the text,
+  not in the title. A resolved notification, which has no firing alert, names all of its rules.
+- **The lead** is the rule of the alert that started first, ties by name. The order of the alerts in
+  the payload does not matter.
+- **Firing and resolved agree.** The dispatcher's resolved message carries the members its last
+  message listed as firing, with the same starts, so both have the same name, also when others
+  resolved in between. The name differs only when the members do: an alert that was inhibited
+  meanwhile and ends with the rest is named again, one whose rule was disabled meanwhile is not.
+- **Alerts not sent.** A rule whose alerts the webhook's `maxAlerts` left out is neither named nor
+  counted. A body rendered again over fewer alerts (a size limit) keeps the name; only the firing
+  count changes.
+- **Redaction.** The name passes the policy under the label key `alertname`, as the label itself
+  does, before it is cut and before the count is added. Names that mask alike still count as
+  different ones. `.Incident.Title` passes it under the same key.
+- **Length.** The name is cut to 160 characters with `…`, so the count, the severity and `[TEST] `
+  still fit in the title's 250.
+- **No name.** Without any `alertname` the name is the group's; without that the title leaves the
+  name and its colon out, and an alert's line in the text says `alert`.
+
+An override may use `.AlertName` too. While an older server still runs during an upgrade, a
+notification it renders falls back to that server's default for the part (`template_fallback`
+`exec`).
+
+Pipeline notifications are named `PipelineHealth`, heartbeats `Watchdog` and test sends `TEST`. A
+digest is titled by its number of notifications, each of which keeps its own title inside.
 
 ## The push
 
