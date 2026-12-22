@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -655,42 +656,59 @@ func (l *LiveTx) KEKCensus(ctx context.Context) (map[string]int, error) {
 	return l.d.kekCensus(ctx, l.q)
 }
 
-// Clock is Postgres's clock.
-func (l *LiveTx) Clock(ctx context.Context) (time.Time, error) {
-	v, err := l.q.ClockSample(ctx)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("store: clock: %w", err)
-	}
-	return pgTime(v), nil
-}
-
-// OpenTx is a transaction that has not ended.
+// OpenTx is a transaction that has not ended: of the session PID, or prepared under the name Prepared.
 type OpenTx struct {
 	PID      int32
 	Role     string
 	Prepared string
+	vxid     string
 }
 
-// OpenTxs are open transactions: how many, and the start and the role of the oldest.
-type OpenTxs struct {
-	N      int
-	Oldest time.Time
-	Role   string
-}
-
-// OpenTransactions counts the other sessions' open transactions in the database, of every role, that
-// began at or before until (Postgres's clock). It returns ErrHiddenTransactions when the role lacks
-// pg_read_all_stats, and ErrUntrackedSessions when a session has track_activities off: a transaction
-// could then be open unseen.
-func (l *LiveTx) OpenTransactions(ctx context.Context, until time.Time) (OpenTxs, error) {
-	r, err := l.q.OpenTransactions(ctx, pgtype.Timestamptz{Time: until, Valid: true})
-	switch {
-	case err != nil:
-		return OpenTxs{}, fmt.Errorf("store: open transactions: %w", err)
-	case !r.SeesAll:
-		return OpenTxs{}, ErrHiddenTransactions
-	case r.Untracked > 0:
-		return OpenTxs{}, ErrUntrackedSessions
+// OpenTransactions returns the transactions open now in the other sessions of the database, of every
+// role. It needs no privilege and does not depend on track_activities. A transaction that was open
+// during an earlier statement of l has either ended by now, so its rows are visible to any later
+// statement, or is in the answer: it holds its virtual transaction id all the while, and Postgres
+// releases that only after making the commit visible.
+func (l *LiveTx) OpenTransactions(ctx context.Context) ([]OpenTx, error) {
+	if err := l.q.ClearStatsSnapshot(ctx); err != nil {
+		return nil, fmt.Errorf("store: open transactions: %w", err)
 	}
-	return OpenTxs{N: int(r.N), Oldest: pgTime(r.Oldest), Role: r.OldestRole}, nil
+	rows, err := l.q.OpenTransactions(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("store: open transactions: %w", err)
+	}
+	out := make([]OpenTx, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, OpenTx{PID: r.Pid, Role: r.Role, vxid: r.Vxid})
+	}
+	return out, nil
+}
+
+// StillOpen returns those of open that have not ended, and every prepared transaction of the database:
+// one of open may have become one. The order matters: a transaction being prepared appears among the
+// prepared ones before it releases its virtual transaction id. When the answer is empty, a later
+// statement of l sees the rows of every one of open that committed.
+func (l *LiveTx) StillOpen(ctx context.Context, open []OpenTx) ([]OpenTx, error) {
+	ids := make([]string, 0, len(open))
+	for _, o := range open {
+		ids = append(ids, o.vxid)
+	}
+	held, err := l.q.HeldVirtualXIDs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("store: open transactions: %w", err)
+	}
+	var out []OpenTx
+	for _, o := range open {
+		if slices.Contains(held, o.vxid) {
+			out = append(out, o)
+		}
+	}
+	prepared, err := l.q.PreparedTransactions(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("store: prepared transactions: %w", err)
+	}
+	for _, p := range prepared {
+		out = append(out, OpenTx{Role: p.Role, Prepared: p.Gid})
+	}
+	return out, nil
 }

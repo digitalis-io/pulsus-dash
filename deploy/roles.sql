@@ -7,7 +7,7 @@
 --   pulsus_owner  migrate: owns the database and every object
 --   pulsus_app    serve: the grants at the end of schema.sql; never a superuser or BYPASSRLS
 --   pulsus_maint  pulsus-dash secrets rewrap, check and recover (BYPASSRLS); reads the version tables
---                 and the data keys' ids and KEK ids, and sees every role's transactions (pg_read_all_stats)
+--                 and the data keys' ids and KEK ids
 
 -- Pulsus Dash Postgres roles (T11 §4.1). Run once per cluster by a database administrator,
 -- before the first migrate. Idempotent. No passwords: set them with ALTER ROLE … PASSWORD or use
@@ -21,8 +21,5 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pulsus_maint') THEN
     CREATE ROLE pulsus_maint LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE BYPASSRLS; END IF;
 END $$;
--- secrets check must see the open transactions of every role before it clears a key-encryption key
--- (docs/operations/secrets-kek.md).
-GRANT pg_read_all_stats TO pulsus_maint;
 
 CREATE DATABASE pulsus_dash OWNER pulsus_owner;

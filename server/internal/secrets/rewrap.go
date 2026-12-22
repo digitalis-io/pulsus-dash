@@ -277,32 +277,28 @@ func Census(ctx context.Context, maint *store.Db) (map[string]int, error) {
 
 // RetiredReport is the outcome of CheckRetired. First and Second are the two counts of the data keys
 // that the KEK opens, whatever their labels. Damaged and Mislabelled are labelled with the KEK and do
-// not need it: nothing configured opens the first, another KEK the second. OpenTx counts transactions
-// that could still commit a key made with the KEK; OldestTx and OldestRole are the oldest one's.
+// not need it: nothing configured opens the first, another KEK the second. Open are the transactions
+// that kept the second count from running: they could still commit a key made with the KEK.
 type RetiredReport struct {
-	First, Second, Damaged, Mislabelled, OpenTx int
-	OldestTx                                    time.Time
-	OldestRole                                  string
-	Open                                        []store.OpenTx
-	// Waited is set once the grace period has passed: OpenTx before it counts the transactions older
-	// than the grace period, after it those that began before the first count.
-	Waited bool
+	First, Second, Damaged, Mislabelled int
+	Open                                []store.OpenTx
 	// complete is set only when both counts ran, so that no partial report reads as safe.
 	complete bool
 }
 
 // Safe reports whether the KEK may be removed from the configuration.
 func (r RetiredReport) Safe() bool {
-	return r.complete && r.First == 0 && r.Second == 0 && r.OpenTx == 0
+	return r.complete && r.First == 0 && r.Second == 0 && len(r.Open) == 0
 }
 
 // CheckRetired opens every data key twice, grace apart, and counts those that the KEK kekRef opens.
 // ring must have that KEK (ErrKEKUnavailable), as nothing else can tell which keys need it. Each count
 // runs on connections proven, in the transactions that read, to reach one live primary
-// (store.ErrInRecovery, store.ErrOtherDatabase): a zero from any other says nothing. It stops with
-// OpenTx set when a transaction of any role is older than grace at the start, or when one that was
-// open at the first count still is at the second: a data key it made is in neither count. That is
-// sound once no replica has kekRef as its primary. When the first count is not 0 it returns at once.
+// (store.ErrInRecovery, store.ErrOtherDatabase): a zero from any other says nothing. The second count
+// runs only when every transaction of the database that was open at the first one, of any role, has
+// ended, and none is prepared: a key made in one that is still open is in neither count. grace is the
+// time they are given; when it is over and one is left, the check stops with Open set. That is sound
+// once no replica has kekRef as its primary. When the first count is not 0 it returns at once.
 func CheckRetired(ctx context.Context, app, maint *store.Db, ring *Keyring, kekRef string, grace time.Duration) (RetiredReport, error) {
 	return checkRetired(ctx, app, maint, ring, kekRef, grace, sleep)
 }
@@ -315,52 +311,43 @@ func checkRetired(ctx context.Context, app, maint *store.Db, ring *Keyring, kekR
 	case !ring.has(kekRef):
 		return rep, ErrKEKUnavailable
 	}
-	// open records the transactions that began at or before until; count the keys that need the KEK.
-	open := func(ctx context.Context, l *store.LiveTx, until time.Time) error {
-		o, err := l.OpenTransactions(ctx, until)
-		rep.OpenTx, rep.OldestTx, rep.OldestRole = o.N, o.Oldest, o.Role
-		return err
-	}
 	count := func(ctx context.Context, l *store.LiveTx, n *int) (err error) {
 		*n, rep.Damaged, rep.Mislabelled, err = countNeeding(ctx, l, app, ring, kekRef)
 		return err
 	}
-	var first time.Time
+	var open []store.OpenTx
 	err := maint.LiveTx(ctx, func(ctx context.Context, l *store.LiveTx) error {
 		if err := l.Same(ctx, app); err != nil {
 			return err
 		}
-		now, err := l.Clock(ctx)
-		if err != nil {
+		if err := count(ctx, l, &rep.First); err != nil || rep.First > 0 {
 			return err
 		}
-		if err := open(ctx, l, now.Add(-grace)); err != nil || rep.OpenTx > 0 {
-			return err
-		}
-		if err := count(ctx, l, &rep.First); err != nil {
-			return err
-		}
-		// Every transaction that began before this moment must have ended before the second count.
-		first, err = l.Clock(ctx)
+		// After the count, not before it: a transaction that hid a key from the count was open while it
+		// ran. By now it has ended, and the second count sees its key, or it is recorded here. Recorded
+		// before the count, one that began in between would be missed.
+		var err error
+		open, err = l.OpenTransactions(ctx)
 		return err
 	})
-	if err != nil || rep.OpenTx > 0 || rep.First > 0 {
+	if err != nil || rep.First > 0 {
 		return rep, err
 	}
 	if err := wait(ctx, grace); err != nil {
 		return rep, err
 	}
-	rep.Waited = true
 	err = maint.LiveTx(ctx, func(ctx context.Context, l *store.LiveTx) error {
 		if err := l.Same(ctx, app); err != nil {
 			return err
 		}
-		if err := open(ctx, l, first); err != nil || rep.OpenTx > 0 {
+		// Before the count: only then does it see what the recorded transactions committed.
+		var err error
+		if rep.Open, err = l.StillOpen(ctx, open); err != nil || len(rep.Open) > 0 {
 			return err
 		}
 		return count(ctx, l, &rep.Second)
 	})
-	if err != nil || rep.OpenTx > 0 {
+	if err != nil || len(rep.Open) > 0 {
 		return rep, err
 	}
 	rep.complete = true

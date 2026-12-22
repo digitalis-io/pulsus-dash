@@ -45,15 +45,11 @@ type DataKeyRow struct {
 // keys (SQLSTATE 42501): it is not pulsus_maint, or it does not bypass row-level security.
 var ErrNotMaint = errors.New("store: the role may not enumerate data keys")
 
-// The refusals of CheckLive and LiveTx (#603): the connection's data keys, or the transactions it
-// shows, cannot be trusted to be all there are.
+// The refusals of CheckLive and LiveTx (#603): the connection's data keys cannot be trusted to be all
+// there are.
 var (
 	ErrInRecovery    = errors.New("store: the connection reaches a standby")
 	ErrOtherDatabase = errors.New("store: the connections reach different databases")
-	// ErrHiddenTransactions: the role may not see the other roles' transactions.
-	ErrHiddenTransactions = errors.New("store: the role cannot see other roles' transactions")
-	// ErrUntrackedSessions: track_activities is off, so open transactions cannot be seen.
-	ErrUntrackedSessions = errors.New("store: track_activities is off")
 )
 
 const sqlstateInsufficientPrivilege = "42501"

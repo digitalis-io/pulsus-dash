@@ -57,10 +57,6 @@ func failErr(e runEnv, err error) int {
 		return fail(e, exitUsage, msgOtherDB)
 	case errors.Is(err, store.ErrInRecovery):
 		return fail(e, exitUsage, "config: a connection reached a standby; postgres.app_url_ref and postgres.maint_url_ref must reach only the primary")
-	case errors.Is(err, store.ErrHiddenTransactions):
-		return fail(e, exitUsage, "pulsus_maint cannot see the transactions of other roles; as a superuser, run: GRANT pg_read_all_stats TO pulsus_maint")
-	case errors.Is(err, store.ErrUntrackedSessions):
-		return fail(e, exitUsage, "track_activities is off for a session of this database, so an open transaction could be missed; turn it on and restart those sessions")
 	default:
 		return fail(e, exitRuntime, err.Error())
 	}
@@ -236,13 +232,26 @@ func cmdSecretsRewrap(ctx context.Context, e runEnv, args []string) int {
 	return exitOK
 }
 
+// openTxs names transactions by pid and role, or by name and owner when prepared.
+func openTxs(open []store.OpenTx) string {
+	out := make([]string, 0, len(open))
+	for _, o := range open {
+		if o.Prepared != "" {
+			out = append(out, fmt.Sprintf("prepared transaction %q (%s)", o.Prepared, o.Role))
+			continue
+		}
+		out = append(out, fmt.Sprintf("pid %d (%s)", o.PID, o.Role))
+	}
+	return strings.Join(out, ", ")
+}
+
 // cmdSecretsCheck prints the data keys per KEK id and, with --retired-kek, exits 0 only when two
 // counts of that KEK's data keys, --grace apart, are both 0 (phase 4 of a rotation).
 func cmdSecretsCheck(ctx context.Context, e runEnv, args []string) int {
 	fs := newFlags(e, "secrets check")
 	path := fs.String("config", "", "configuration file")
 	retired := fs.String("retired-kek", "", "id of the KEK to retire, as serve logs it (file#...)")
-	grace := fs.Duration("grace", graceDefault, "time between the two counts, 1s to 1h; at least the longest transaction")
+	grace := fs.Duration("grace", graceDefault, "time between the two counts, 1s to 1h, in which every transaction open at the first must end")
 	if !parseFlags(e, fs, args) {
 		return exitUsage
 	}
@@ -289,12 +298,13 @@ func cmdSecretsCheck(ctx context.Context, e runEnv, args []string) int {
 	if rep.Mislabelled > 0 {
 		fail(e, exitOK, fmt.Sprintf("%d data keys are labelled %s but another KEK opens them; run secrets rewrap to correct the labels", rep.Mislabelled, *retired))
 	}
-	since := fmt.Sprintf("the oldest (%s) since %s; wait for them or end them, then run the command again", rep.OldestRole, rep.OldestTx.UTC().Format(time.RFC3339))
 	switch {
-	case rep.OpenTx > 0 && !rep.Waited:
-		return fail(e, exitRuntime, fmt.Sprintf("%d open transactions are older than the grace period, %s", rep.OpenTx, since))
-	case rep.OpenTx > 0:
-		return fail(e, exitRuntime, fmt.Sprintf("%d open transactions began before the first count, %s", rep.OpenTx, since))
+	case len(rep.Open) > 0:
+		what := "that were open at the first count have not ended"
+		if slices.ContainsFunc(rep.Open, func(o store.OpenTx) bool { return o.Prepared != "" }) {
+			what = "that were open at the first count, or are prepared, have not ended"
+		}
+		return fail(e, exitRuntime, fmt.Sprintf("%d transactions %s: %s; wait for them or end them, then run the command again", len(rep.Open), what, openTxs(rep.Open)))
 	case rep.First > 0:
 		return fail(e, exitRuntime, fmt.Sprintf("%d data keys are still wrapped by %s (check 1/2)", rep.First, *retired))
 	case rep.Second > 0:

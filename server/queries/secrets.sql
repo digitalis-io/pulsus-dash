@@ -77,15 +77,28 @@ SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_locks l WHERE l.locktype = 'advisory'
   AND l.database = (SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname = pg_catalog.current_database())
   AND l.classid::bigint = sqlc.arg(hi)::bigint AND l.objid::bigint = sqlc.arg(lo)::bigint)::boolean AS held;
 
--- name: OpenTransactions :one
--- The other sessions' open transactions in this database, of every role, that began at or before the
--- time given, and what would hide one: sees_all is false when the caller may not see other roles'
--- transactions, and untracked counts the sessions with track_activities off.
-SELECT count(*) FILTER (WHERE a.xact_start <= sqlc.arg(until)::timestamptz AND a.pid <> pg_catalog.pg_backend_pid())::bigint AS n,
-  (min(a.xact_start) FILTER (WHERE a.xact_start <= sqlc.arg(until)::timestamptz AND a.pid <> pg_catalog.pg_backend_pid()))::timestamptz AS oldest,
-  coalesce((array_agg(a.usename::text ORDER BY a.xact_start)
-    FILTER (WHERE a.xact_start <= sqlc.arg(until)::timestamptz AND a.pid <> pg_catalog.pg_backend_pid()))[1], '')::text AS oldest_role,
-  count(*) FILTER (WHERE a.state = 'disabled')::bigint AS untracked,
-  pg_catalog.pg_has_role(current_user, 'pg_read_all_stats', 'USAGE')::boolean AS sees_all
-FROM pg_catalog.pg_stat_activity a
-WHERE a.datname = pg_catalog.current_database() AND (a.backend_type = 'client backend' OR a.backend_type IS NULL);
+-- name: ClearStatsSnapshot :exec
+-- Within a transaction pg_stat_activity repeats its first answer; this makes the next one current.
+SELECT pg_catalog.pg_stat_clear_snapshot();
+
+-- name: OpenTransactions :many
+-- The transactions open now in the other sessions of this database, of every role: each holds an
+-- exclusive lock on its own virtual transaction id from its start to its end. Any role may read
+-- pg_locks, and pid, datname and usename of pg_stat_activity. A session without a user (autovacuum)
+-- writes no data key.
+SELECT l.virtualxid::text AS vxid, l.pid::int AS pid, coalesce(a.usename::text, a.usesysid::text)::text AS role
+FROM pg_catalog.pg_locks l JOIN pg_catalog.pg_stat_activity a ON a.pid = l.pid
+WHERE l.locktype = 'virtualxid' AND l.mode = 'ExclusiveLock' AND l.granted
+  AND a.datname = pg_catalog.current_database() AND a.usesysid IS NOT NULL AND l.pid <> pg_catalog.pg_backend_pid()
+ORDER BY l.pid;
+
+-- name: HeldVirtualXIDs :many
+-- Those of the given virtual transaction ids whose transactions have not ended.
+SELECT DISTINCT l.virtualxid::text AS vxid FROM pg_catalog.pg_locks l
+WHERE l.locktype = 'virtualxid' AND l.mode = 'ExclusiveLock' AND l.granted AND l.virtualxid = ANY (sqlc.arg(vxids)::text[]);
+
+-- name: PreparedTransactions :many
+-- The prepared transactions of this database. Preparing releases the virtual transaction id, but the
+-- transaction's rows are not committed.
+SELECT p.gid::text AS gid, p.owner::text AS role FROM pg_catalog.pg_prepared_xacts p
+WHERE p.database = pg_catalog.current_database() ORDER BY p.prepared;

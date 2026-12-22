@@ -10,6 +10,3 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pulsus_maint') THEN
     CREATE ROLE pulsus_maint LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE BYPASSRLS; END IF;
 END $$;
--- secrets check must see the open transactions of every role before it clears a key-encryption key
--- (docs/operations/secrets-kek.md).
-GRANT pg_read_all_stats TO pulsus_maint;

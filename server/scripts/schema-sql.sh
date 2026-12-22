@@ -137,7 +137,7 @@ EOF
 --   pulsus_owner  migrate: owns the database and every object
 --   pulsus_app    serve: the grants at the end of schema.sql; never a superuser or BYPASSRLS
 --   pulsus_maint  pulsus-dash secrets rewrap, check and recover (BYPASSRLS); reads the version tables
---                 and the data keys' ids and KEK ids, and sees every role's transactions (pg_read_all_stats)
+--                 and the data keys' ids and KEK ids
 
 EOF
   cat "$ROOT/server/deploy/postgres-roles.sql"

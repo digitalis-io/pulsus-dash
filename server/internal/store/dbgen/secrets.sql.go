@@ -55,6 +55,16 @@ func (q *Queries) AdvisoryXactLockHeld(ctx context.Context, arg AdvisoryXactLock
 	return held, err
 }
 
+const clearStatsSnapshot = `-- name: ClearStatsSnapshot :exec
+SELECT pg_catalog.pg_stat_clear_snapshot()
+`
+
+// Within a transaction pg_stat_activity repeats its first answer; this makes the next one current.
+func (q *Queries) ClearStatsSnapshot(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, clearStatsSnapshot)
+	return err
+}
+
 const dataKey = `-- name: DataKey :one
 SELECT id, wrapped_dek, kek_ref, created_at, retired_at FROM data_keys WHERE org_id = $1 AND id = $2
 `
@@ -132,6 +142,32 @@ func (q *Queries) DeleteSecret(ctx context.Context, arg DeleteSecretParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const heldVirtualXIDs = `-- name: HeldVirtualXIDs :many
+SELECT DISTINCT l.virtualxid::text AS vxid FROM pg_catalog.pg_locks l
+WHERE l.locktype = 'virtualxid' AND l.mode = 'ExclusiveLock' AND l.granted AND l.virtualxid = ANY ($1::text[])
+`
+
+// Those of the given virtual transaction ids whose transactions have not ended.
+func (q *Queries) HeldVirtualXIDs(ctx context.Context, vxids []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, heldVirtualXIDs, vxids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var vxid string
+		if err := rows.Scan(&vxid); err != nil {
+			return nil, err
+		}
+		items = append(items, vxid)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const inRecovery = `-- name: InRecovery :one
@@ -264,39 +300,74 @@ func (q *Queries) LockSecretSlot(ctx context.Context, key int64) error {
 	return err
 }
 
-const openTransactions = `-- name: OpenTransactions :one
-SELECT count(*) FILTER (WHERE a.xact_start <= $1::timestamptz AND a.pid <> pg_catalog.pg_backend_pid())::bigint AS n,
-  (min(a.xact_start) FILTER (WHERE a.xact_start <= $1::timestamptz AND a.pid <> pg_catalog.pg_backend_pid()))::timestamptz AS oldest,
-  coalesce((array_agg(a.usename::text ORDER BY a.xact_start)
-    FILTER (WHERE a.xact_start <= $1::timestamptz AND a.pid <> pg_catalog.pg_backend_pid()))[1], '')::text AS oldest_role,
-  count(*) FILTER (WHERE a.state = 'disabled')::bigint AS untracked,
-  pg_catalog.pg_has_role(current_user, 'pg_read_all_stats', 'USAGE')::boolean AS sees_all
-FROM pg_catalog.pg_stat_activity a
-WHERE a.datname = pg_catalog.current_database() AND (a.backend_type = 'client backend' OR a.backend_type IS NULL)
+const openTransactions = `-- name: OpenTransactions :many
+SELECT l.virtualxid::text AS vxid, l.pid::int AS pid, coalesce(a.usename::text, a.usesysid::text)::text AS role
+FROM pg_catalog.pg_locks l JOIN pg_catalog.pg_stat_activity a ON a.pid = l.pid
+WHERE l.locktype = 'virtualxid' AND l.mode = 'ExclusiveLock' AND l.granted
+  AND a.datname = pg_catalog.current_database() AND a.usesysid IS NOT NULL AND l.pid <> pg_catalog.pg_backend_pid()
+ORDER BY l.pid
 `
 
 type OpenTransactionsRow struct {
-	N          int64
-	Oldest     pgtype.Timestamptz
-	OldestRole string
-	Untracked  int64
-	SeesAll    bool
+	Vxid string
+	Pid  int32
+	Role string
 }
 
-// The other sessions' open transactions in this database, of every role, that began at or before the
-// time given, and what would hide one: sees_all is false when the caller may not see other roles'
-// transactions, and untracked counts the sessions with track_activities off.
-func (q *Queries) OpenTransactions(ctx context.Context, until pgtype.Timestamptz) (OpenTransactionsRow, error) {
-	row := q.db.QueryRow(ctx, openTransactions, until)
-	var i OpenTransactionsRow
-	err := row.Scan(
-		&i.N,
-		&i.Oldest,
-		&i.OldestRole,
-		&i.Untracked,
-		&i.SeesAll,
-	)
-	return i, err
+// The transactions open now in the other sessions of this database, of every role: each holds an
+// exclusive lock on its own virtual transaction id from its start to its end. Any role may read
+// pg_locks, and pid, datname and usename of pg_stat_activity. A session without a user (autovacuum)
+// writes no data key.
+func (q *Queries) OpenTransactions(ctx context.Context) ([]OpenTransactionsRow, error) {
+	rows, err := q.db.Query(ctx, openTransactions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OpenTransactionsRow
+	for rows.Next() {
+		var i OpenTransactionsRow
+		if err := rows.Scan(&i.Vxid, &i.Pid, &i.Role); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const preparedTransactions = `-- name: PreparedTransactions :many
+SELECT p.gid::text AS gid, p.owner::text AS role FROM pg_catalog.pg_prepared_xacts p
+WHERE p.database = pg_catalog.current_database() ORDER BY p.prepared
+`
+
+type PreparedTransactionsRow struct {
+	Gid  string
+	Role string
+}
+
+// The prepared transactions of this database. Preparing releases the virtual transaction id, but the
+// transaction's rows are not committed.
+func (q *Queries) PreparedTransactions(ctx context.Context) ([]PreparedTransactionsRow, error) {
+	rows, err := q.db.Query(ctx, preparedTransactions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PreparedTransactionsRow
+	for rows.Next() {
+		var i PreparedTransactionsRow
+		if err := rows.Scan(&i.Gid, &i.Role); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const retireDataKey = `-- name: RetireDataKey :exec
