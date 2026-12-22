@@ -131,14 +131,14 @@ test.describe('e2e:contact-points (fake)', () => {
     ]) {
       expect(stored).not.toContain(s);
     }
-    // The source's URL is a plain setting: it is read back, and changing it asks for the token again.
+    // The source's URL is a plain setting: it is read back. With another one the server refuses the
+    // saved token, and the field opens for a new one.
     const io = card(page, /^incident\.io/);
     const url = io.getByLabel('Alert source URL');
     await expect(url).toHaveValue(/01J8Z3K4M5N6P7Q8R9S0T1V2W3$/);
     await url.fill('https://api.incident.io/v2/alert_events/http/01J8Z3K4M5N6P7Q8R9S0T1V2W4');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(io.getByText(/^Enter it again: the saved one was set for/)).toBeVisible();
-    await io.getByRole('button', { name: 'Replace Token' }).click();
     await io.getByLabel('Token', { exact: true }).fill('source-token-9876543210');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByText('v2', { exact: true })).toBeVisible();
