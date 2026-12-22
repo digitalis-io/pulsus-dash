@@ -505,7 +505,9 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
    * A create under the client's own uid (§4.4): when its answer is lost the contact point is read
    * by that uid. At version 1 it holds what this page sent: one that an earlier, lost create made is
    * kept under the draft, which the user saves again. At any later version someone else has changed
-   * it: a conflict, for the user to decide.
+   * it: a conflict, for the user to decide. A uid is given up only once the lookup says that no
+   * contact point has it (a deleted one keeps its uid): after any other failure the first create may
+   * have landed, and a new uid would store a second one (#798).
    */
   const create = async (d: ContactDraft, test?: string): Promise<void> => {
     let landed: ContactPoint;
@@ -518,11 +520,10 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
       try {
         landed = await api.getContactPoint(d.uid);
       } catch (e2) {
-        if (taken) setDraft((x) => ({ ...x, uid: randomId(12) }));
+        const notFound = isApiError(e2, 'notFound');
+        if (taken && notFound) setDraft((x) => ({ ...x, uid: randomId(12) }));
         else lostCreate.current = true;
-        setMessage(
-          tc(isApiError(e2, 'notFound') ? 'contacts.editor.notCreated' : 'contacts.editor.lost'),
-        );
+        setMessage(tc(notFound ? 'contacts.editor.notCreated' : 'contacts.editor.lost'));
         return;
       }
       if (landed.version > 1) {
@@ -917,13 +918,11 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
           onLoad={() => {
             accept(conflict, null);
             setConflict(null);
-            // One that was being created has an address of its own now.
-            if (base === null) {
+            // One that was created here has an address of its own now, with a base or without.
+            const { pathname } = to(conflict.uid);
+            if (location.pathname !== pathname) {
               guard.allow();
-              void navigate(
-                { ...to(conflict.uid), search: location.search },
-                { replace: true, state: null },
-              );
+              void navigate({ pathname, search: location.search }, { replace: true, state: null });
             }
           }}
           onSaveMine={() => {
