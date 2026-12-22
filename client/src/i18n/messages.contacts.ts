@@ -118,11 +118,10 @@ export const contactsMessages = {
   // Fields. `rule` is what the field accepts: shown as its error.
   'contacts.field.url.webhook': 'Webhook URL',
   'contacts.field.url': 'URL',
-  'contacts.rule.slackUrl':
-    'Enter the incoming webhook URL, starting with https://, without spaces.',
-  'contacts.rule.url': 'Enter a full URL, starting with https://, without a user name or spaces.',
+  'contacts.rule.slackUrl': 'Enter the incoming webhook URL, starting with https, without spaces.',
+  'contacts.rule.url': 'Enter a full URL, starting with https, without a user name or spaces.',
   'contacts.rule.teamsUrl':
-    'Enter the whole Workflows webhook URL, starting with https://, without spaces.',
+    'Enter the whole Workflows webhook URL, starting with https, without spaces.',
   'contacts.field.to': 'To',
   'contacts.hint.addresses': 'Separate addresses with commas.',
   'contacts.rule.addresses':
@@ -172,7 +171,7 @@ export const contactsMessages = {
   'contacts.field.token': 'Token',
   'contacts.rule.token': 'Enter the token, on one line.',
   'contacts.field.tokenUrl': 'Token URL',
-  'contacts.rule.tokenUrl': 'Enter a full https:// URL, without a # part.',
+  'contacts.rule.tokenUrl': 'Enter a full URL, starting with https, without a # part.',
   'contacts.field.clientId': 'Client ID',
   'contacts.rule.clientId': 'Enter the client ID, at most 256 characters.',
   'contacts.field.clientSecret': 'Client secret',
@@ -308,7 +307,7 @@ export const contactsMessages = {
   'contacts.errors.many': '{n} things to correct',
   'contacts.errors.at': '{where}: {text}',
   'contacts.error.other': 'Not valid ({key})',
-  'contacts.error.httpsRequired': 'With OAuth2 the URL must start with https://.',
+  'contacts.error.httpsRequired': 'With OAuth2 the URL must start with https.',
   'contacts.error.rebind':
     'Enter it again: the saved one was set for a different server or token URL.',
   'contacts.error.pair': 'The certificate and its key go together: paste both.',

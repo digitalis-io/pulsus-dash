@@ -162,6 +162,16 @@ The drop comes from the single `entities` copy (about 37 KB) and the absent stub
 chunk is compressed on its own, and buys a lighter first load for every board that does not edit,
 stream logs or author alerts.
 
+**The contact point pages** (#763) are two route chunks, `ContactPointsPage-*` and
+`ContactPointEditorPage-*`, with what both use (the kind registry, the forms and the `contacts.*`
+strings) in a third that Rollup names after one of its modules (`HealthTag-*`). The list preloads the
+editor when a link to it is hovered or focused. The kinds' icons are masks in
+`pages/alerts/shared/KindIcon.module.css`, not in the kit's `Icon`, so they are not in the initial
+stylesheet. Both pages are in `required.lazyModules`. Against the tree before it (same build), the
+feature adds 32.7 KB to `totalExceptEngine` (1 149 068 to 1 181 802): 25.5 KB in those three
+chunks, 1.3 KB of initial JS (the routes, the API methods and the sidebar), and the rest in
+stylesheets, icons and code the rule editor now shares with them through chunks of its own.
+
 ## Limits
 
 - The board route still imports the widget editor bodies (`TextEditorBody`, `ClockEditorBody`,

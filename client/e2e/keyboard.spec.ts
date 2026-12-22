@@ -205,6 +205,7 @@ async function shellLoops(s: Script): Promise<void> {
       'link "Metrics"',
       'link "Logs"',
       'link "Rules"',
+      'link "Contact points"',
       'link "Service overview"',
       'link "Admin"',
       'button "Collapse sidebar"',

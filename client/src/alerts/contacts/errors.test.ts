@@ -28,7 +28,7 @@ describe('errors map (#763 §4.5)', () => {
       'contact.url.https_required',
       'w1',
       '/url',
-      'With OAuth2 the URL must start with https://.',
+      'With OAuth2 the URL must start with https.',
     ],
     [
       '/integrations/2/settings/tls/clientKey',

@@ -41,6 +41,8 @@ const LAZY = [
   ['src/pages/board/PanelEditor.tsx', 'assets/PanelEditor-x.js'],
   ['src/pages/board/WidgetEditor.tsx', 'assets/WidgetEditor-x.js'],
   ['src/pages/board/PanelAlertDialogs.tsx', 'assets/PanelAlertDialogs-x.js'],
+  ['src/pages/alerts/contacts/ContactPointsPage.tsx', 'assets/ContactPointsPage-x.js'],
+  ['src/pages/alerts/contacts/ContactPointEditorPage.tsx', 'assets/ContactPointEditorPage-x.js'],
 ] as const;
 
 interface Overrides {
