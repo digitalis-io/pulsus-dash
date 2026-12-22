@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.12-rc · 2026-12-21 |
+| **Version** | 1.13-rc · 2026-12-22 |
 | **Requirement area** | `VL` |
 | **Source draft** | plans/08-visual-language.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [05](05-visualisation-catalogue.md), [09](09-performance-contract.md), [T02](../technical/T02-vis-engine.md), [T08](../technical/T08-dom-component-kit.md) |
@@ -17,12 +17,13 @@ iconography and glyphs, and the design-token pipeline. It is the source of the t
 mockups use.
 
 **Character: calm instrument, not a light show.** Think flight-deck glass cockpit meets a
-well-designed strategy game: dark, quiet, precise; colour and motion reserved for meaning. A healthy
-estate should look almost monochrome. When something goes wrong, it should be impossible to miss
+well-designed strategy game: dark, precise; state colour and motion reserved for meaning. A healthy
+estate should look almost monochrome; the panels of a board are lit instruments in vivid series
+colours (VL-004). When something goes wrong, it should be impossible to miss
 (see AUD-037 in [01a](01a-audiences-and-perspectives.md)).
 
 **Space is 3D, signals are 2D.** The estate is a lit 3D world of plateaus and buildings (§10); signal
-charts are flat and precise. Both use the same tokens, and the 3D world keeps the calm-instrument
+charts stay in the plane and precise. Both use the same tokens, and the 3D world keeps the calm-instrument
 character: one light, fog, hairline grid, no decoration ([05](05-visualisation-catalogue.md) VIZ-077,
 [15](15-estate-navigation.md) EST-064).
 
@@ -119,27 +120,42 @@ series.
 *Acceptance:* A lint of every visualisation spec and DOM stylesheet finds the state tokens only on
 health encodings; the series palette contains none of them.
 
-#### VL-004 — Deviation glow is the only effect
+#### VL-004 — A problem's glow outshines the rest
 **MUST** · M-UI2 · NOC, SRE, Platform, Engineer, Business
 
 Deviation MUST be shown as an additive bloom whose intensity is proportional to the anomaly score.
-It is the only visual "effect" allowed, because it carries information; no decorative glow, shadow
-or bloom MAY be used in a visualisation. DOM chrome MAY use only four hue-free elevation tokens
+
+**Lit marks** (owner decision 2026-12-22, replacing "the only effect"). A 2D panel's marks are lit
+objects with depth: a bar, tile, arc, wedge, run or marker MAY carry light and shade in its own
+colour, a track MAY be a groove, a pie MAY cast a soft shadow on its panel, and a mark that shows
+the value now (a dial's arc and bead, a stat's newest point) MAY glow in its own colour. The light
+changes how light or deep a colour is, never its hue, so a mark still matches its legend and its
+state; it never tilts or foreshortens, so lengths, angles and areas stay true (VIZ-086); and forced
+colours draw every mark flat.
+
+**A problem always outshines the rest.** On one panel, the glow or wash that shows a non-OK state MUST
+be stronger than the same light on a mark that is OK or has no state, and MUST grow with severity where a kind
+shows more than one. A healthy state timeline run has no glow and is quieter than an alert's.
+
+DOM chrome MAY use only four hue-free elevation tokens
 (`elevation.1`, `elevation.card`, `elevation.2` and `elevation.3`: a 1 px top highlight, a hairline
 ring for cards, and neutral shadows), and only to show stacking order (controls, then cards and
 board panels, then popovers and menus, then dialogs), and `elevation.state`, which only a failing
 board panel takes: a ring and a glow in its state colour (`failing-glow`) that encode health
-together with the panel's state tag and its glyph (VL-007), never decoration. In the same way a
-gauge's value arc in a non-OK state carries a halo in its state colour, stronger with severity, and
-a faint wash of it inside the arc (T22-032), with its glyph; an OK value has neither. The depth cues of §10 (lighting, fog, ground grid, contact shadows) are shading
+together with the panel's state tag and its glyph (VL-007), never decoration. A gauge's value arc
+carries a halo in its colour and a faint wash of it inside the arc (T22-032): in a non-OK state
+stronger with severity, with its glyph; otherwise at 70 % of a watch's. The cards a user picks a kind
+from (the contact point editor's integrations) MAY be lit in the kind's series hue. The depth cues of §10 (lighting, fog, ground grid, contact shadows) are shading
 in 3D scenes, not effects; they MUST NOT add hue or glow. A line chart's area fill
 ([ADR-0036](../adr/0036-line-spec-area.md)) is shading in the series' own hue, a gradient to
 transparent at `opacity.chart-area` (0.18) shared by the series shown, not glow: it adds no hue,
 encodes nothing and is dropped under forced colours and reduced transparency.
 
 *Acceptance:* Two entities with anomaly scores 0.4 and 0.8 render glows whose measured intensity
-ratio is 1 : 2 (±10%), in 2D and in 3D scenes; an entity with score 0 has no glow; no other bloom
-appears in any frame capture; `ci:token-lint`'s `shadow-token` rule finds no drop shadow outside the
+ratio is 1 : 2 (±10%), in 2D and in 3D scenes; an entity with score 0 has no deviation glow; a
+dial's halo is weakest for an OK value and strongest for a failing one, and a stat tile's wash under
+`background` is stronger for a problem than for an OK; under forced colours no mark has a gradient,
+glow or shadow; `ci:token-lint`'s `shadow-token` rule finds no drop shadow outside the
 elevation tokens; only a board panel whose stat is failing shows `elevation.state`.
 
 #### VL-005 — Victims and origin
@@ -159,9 +175,12 @@ ground ring.
 **MUST** · M-UI1 · Platform, Engineer, SRE
 
 Sequential ramps (heatmaps) MUST be perceptually uniform (viridis/magma-like) and single-hue for
-density. Diverging ramps (blue ↔ red) MUST be used only for deltas.
+density. Diverging ramps (blue ↔ red) MUST be used only for deltas. A heatmap's counts MUST be placed
+on the ramp on a log scale over the three decades below the largest count, smaller counts in the lowest
+step: one bucket often holds most of the counts, and on a linear scale every other would share one step.
 
-*Acceptance:* A heatmap of density uses a single-hue uniform ramp; a diff (e.g. diff flame, A/B
+*Acceptance:* A heatmap of density uses a single-hue uniform ramp, and a count a tenth of the largest
+is three steps below it; a diff (e.g. diff flame, A/B
 delta) uses the diverging ramp; no non-delta visualisation uses the diverging ramp.
 
 ## 4. Shape and redundancy (accessibility)
@@ -526,7 +545,7 @@ alike; the light theme renders the 3D world with its own `ground`, `fog` and `en
 | VL-001 | Dark-first themes, both designed | MUST | M-UI1 |
 | VL-002 | Neutral series palette with stable identity colours | MUST | M-UI1 |
 | VL-003 | State colours are reserved for health | MUST | M-UI1 |
-| VL-004 | Deviation glow is the only effect | MUST | M-UI2 |
+| VL-004 | A problem's glow outshines the rest | MUST | M-UI2 |
 | VL-005 | Victims and origin | MUST | M-UI3 |
 | VL-006 | Ramps | MUST | M-UI1 |
 | VL-007 | State is always encoded twice | MUST | M-UI2 |
@@ -600,6 +619,11 @@ alike; the light theme renders the 3D world with its own `ground`, `fog` and `en
     far enough. Each state gains a text variant (`<state>-text`), tuned in lightness only at the
     state's hue, used wherever a state colour renders as text; marks and fills keep the state
     colours (VL-009).
+14. **Lit panels (1.13-rc, owner decision 2026-12-22).** The owner found the flat, desaturated panels
+    dull and asked for one look on every panel: vivid series colours (VL-002, 2026-12-21), and lit
+    marks with depth. VL-004 no longer forbids every effect but the deviation glow; it keeps what the
+    rule was for: colour keeps its meaning, a problem is always the brightest thing on its panel, and
+    no 2D mark is tilted or foreshortened. The 3D scenes keep their restraint (VL-027).
 
 ## 13. Change log
 
@@ -619,3 +643,4 @@ alike; the light theme renders the 3D world with its own `ground`, `fog` and `en
 | 1.10-rc | 2026-11-30 | VL-016: the Motion preference (Follow system, Full, Reduced) decides reduced motion over `prefers-reduced-motion`; acceptance adds the refresh glide under Full and Reduced |
 | 1.11-rc | 2026-12-03 | VL-004: a non-OK gauge's value arc carries a halo (and a faint wash inside the arc) in its state colour, stronger with severity, a health encoding with its glyph (T22-032) |
 | 1.12-rc | 2026-12-21 | VL-002, owner request 2026-12-21: the series palette is vivid instead of desaturated, in both themes; the hues keep their order and the log-level mapping, stay within ±3 L* and are better separated than before; the `level-*` tokens follow |
+| 1.13-rc | 2026-12-22 | Owner decision 2026-12-22, resolution 14: VL-004 (retitled) allows lit marks with depth in 2D panels, a problem's glow always the strongest; VL-006 places heatmap counts on a log scale over three decades; §1 follows |
