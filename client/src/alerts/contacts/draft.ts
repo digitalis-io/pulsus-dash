@@ -213,12 +213,21 @@ export function checkDraft(d: ContactDraft): { pointer: string; messageKey: stri
 
 /**
  * Save mine (§4.4): `d` over the contact point as it is now. What the form owns comes from the
- * draft; everything else (templates, unknown members, settings without a field) from `current`.
+ * draft; everything else (templates, unknown members, settings without a field) from `current`, and
+ * so does a role the user did not change: it may have been moved away meanwhile.
  */
 export function rebase(d: ContactDraft, current: ContactPoint): ContactDraft {
+  const { base } = d;
+  const role = (r: Role): boolean =>
+    base === null || d.roles[r] !== base[r] ? d.roles[r] : current[r];
   return {
     ...d,
     base: current,
+    roles: {
+      isDefault: role('isDefault'),
+      isFallback: role('isFallback'),
+      isHeartbeat: role('isHeartbeat'),
+    },
     integrations: d.integrations.map((i) => {
       const theirs = current.integrations.find((c) => c.uid === i.uid && c.kind === i.kind);
       const next: IntegrationDraft = {

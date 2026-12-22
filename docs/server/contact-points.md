@@ -271,6 +271,26 @@ A create or save runs in one transaction of the organisation, in the secret stor
 No 409 carries the submitted body. Without a KEK, reads and echo saves work; only writing a value
 is refused, and nothing is written.
 
+**Moving a role (#764).** `POST /{uid}/roles/{role}` (`default`, `fallback`, `heartbeat`;
+`alert.contact.write`) with `{"from": "<uid>"}`, the holder the caller was shown, moves the role in one
+transaction, so every read sees exactly one holder:
+
+1. Lock both contact points in uid order; one that is provisioned is 409 `contact_point_managed`.
+2. Take the flag lock and read the holder. `{uid}` holds the role already: 200 `changed: false`, so a
+   move whose answer was lost can be repeated. Another one than `from` does: 409 `holder_changed`, with
+   `hint.holder` `{uid, name}`, or `null` when nobody holds it. Nothing is written.
+3. Check the role as a save does: 422 `contact.isHeartbeat.fallback` or `contact.isHeartbeat.pagerduty`.
+4. Clear the flag on one and set it on the other. Both go up one version, their rate-limit hosts with
+   them, each audited as `contact_point.update`; a heartbeat move notifies the evaluators.
+
+200 is `{contactPoint, changed}` with the target's `ETag`; 400 for another body; 404 for an unknown
+contact point or role.
+
+```sh
+curl -s -X POST "$BASE/api/dash/v1/alerting/contact-points/db-pager/roles/default" \
+  -H 'Content-Type: application/json' -d '{"from":"sre-pager"}'
+```
+
 **Delete.** `DELETE` with `If-Match` deletes every secret of the contact point (`secret.delete`
 each), sets `deleted_at` and clears `isDefault`, then appends `contact_point.delete`. The uid stays
 reserved (a create with it answers `uid_taken`), and pending jobs of the contact point fail as
@@ -449,6 +469,8 @@ default rate limit for new contact points, a webhook proxy with destination pinn
 the rule and past-firing preview (#628 part 2), and permission enforcement (#393).
 
 ## Tests
+
+Moving a role (#764, `itest:contact-point-role`, PG 15 and 16): `TestMoveRole`, `TestMoveRoleNeverVacant`.
 
 Used-by and the confirmed delete (#635, `itest:contact-point-used-by`, PG 15 and 16, in
 `internal/alerting/contacts`): `TestUsedByThreeRoutes41Rules` (3 routes, 41 rules: 30 observed, 11

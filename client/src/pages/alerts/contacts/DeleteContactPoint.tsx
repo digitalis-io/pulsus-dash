@@ -22,15 +22,39 @@ import { ModalDialog } from '../../../kit/Dialog';
 import { UsedByList } from '../shared/UsedByList';
 import styles from './Contacts.module.css';
 
+/** What names a contact point: policy versions and open notifications. */
+interface Refs {
+  readonly versions: readonly number[];
+  readonly groups: number;
+}
+
+/**
+ * What must end before it can be deleted, given the version saved last (`head`): alerts that still
+ * follow an earlier one, or open notifications. Null: a current route, or it is not known.
+ */
+function waitsFor({ versions, groups }: Refs, head: number | undefined): string | null {
+  const old = Math.max(...versions);
+  if (versions.length > 0 && (head === undefined || old >= head)) return null;
+  const lines = [
+    ...(versions.length > 0 ? [tc('contacts.delete.oldVersion', { old, n: head ?? 0 })] : []),
+    ...(groups === 1 ? [tc('contacts.delete.group')] : []),
+    ...(groups > 1 ? [tc('contacts.delete.groups', { n: groups })] : []),
+  ];
+  return lines.length > 0 ? lines.join(' ') : null;
+}
+
 /** Why it cannot be deleted from this dialog; null: the user may try again. */
-function blockedBy(e: unknown): string | null {
+function blockedBy(e: unknown, head: number | undefined): string | null {
   if (e instanceof ContactConflictError) return tc('contacts.delete.stale');
   if (e instanceof ContactUsedByError) {
     return e.reason === 'org_wide_required' ? tc('contacts.delete.orgWide') : null;
   }
   if (isApiError(e, 'forbidden')) return tc('contacts.editor.forbidden');
   const reason = isApiError(e) ? e.detail.hint?.['reason'] : undefined;
-  if (reason === 'contact_point_in_use') return tc('contacts.delete.inUse');
+  if (reason === 'contact_point_in_use') {
+    const refs = isApiError(e) ? (e.detail.hint?.['refs'] as Refs | undefined) : undefined;
+    return (refs && waitsFor(refs, head)) ?? tc('contacts.delete.inUse');
+  }
   if (reason === 'contact_point_managed') return tc('contacts.delete.managed');
   return null;
 }
@@ -52,6 +76,15 @@ export function DeleteContactPoint(p: {
     staleTime: 0,
     gcTime: 0,
   });
+  // Its version tells a route in use from one that alerts only still follow.
+  const policy = useQuery({
+    queryKey: ['policyVersion', uid],
+    queryFn: ({ signal }) => api.getPolicy(signal),
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const head = policy.data?.version;
   /** The newer lists a refused delete came back with. */
   const [changed, setChanged] = useState<ContactPointUsedBy | null>(null);
   const [understood, setUnderstood] = useState(false);
@@ -94,7 +127,7 @@ export function DeleteContactPoint(p: {
         p.onDeleted();
         return;
       }
-      const why = blockedBy(e);
+      const why = blockedBy(e, head);
       if (e instanceof ContactUsedByError) {
         setChanged(e.usedBy);
         setUnderstood(false);
@@ -108,6 +141,16 @@ export function DeleteContactPoint(p: {
     }
   };
 
+  const waits =
+    usedBy === undefined
+      ? null
+      : waitsFor(
+          {
+            versions: usedBy.routes.flatMap((r) => r.versions.map(Number)),
+            groups: usedBy.groups ?? 0,
+          },
+          head,
+        );
   let body: JSX.Element;
   if (unreadable) {
     body = (
@@ -150,7 +193,7 @@ export function DeleteContactPoint(p: {
         )}
         {refused && (
           <p role="alert" className={cx(styles['dialogText'], styles['strong'])}>
-            {blocked ?? tc(used ? 'contacts.delete.blocked' : 'contacts.delete.earlier')}
+            {blocked ?? waits ?? tc(used ? 'contacts.delete.blocked' : 'contacts.delete.earlier')}
           </p>
         )}
         {used && !refused && (

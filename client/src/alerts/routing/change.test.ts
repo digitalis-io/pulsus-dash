@@ -38,7 +38,7 @@ const formAt = (t: PolicyTree, over: Partial<RouteForm>, ...at: number[]): Route
 const PAY = [0];
 
 /** One change of each kind on `t`. */
-function kinds(t: PolicyTree): Record<Change['kind'], Change> {
+function kinds(t: PolicyTree): Record<Exclude<Change['kind'], 'import'>, Change> {
   return {
     add: changeOn(t, {
       kind: 'add',
@@ -162,6 +162,27 @@ describe('applyChange (#764 §3.4)', () => {
       expect(why(t, c)).toBe('applies');
       expect(why(now, c)).toBe('changed');
     }
+  });
+});
+
+describe('import (#764 part B)', () => {
+  it('replaces all of one version, and only of that one', () => {
+    const next = withIds({ routes: [team('a')] });
+    const c = changeOn(RICH, {
+      kind: 'import',
+      file: { name: 'f.yaml', yaml: '', n: 1 },
+      tree: next,
+      diff: {
+        routes: { added: [], removed: [], changed: [] },
+        inhibitRules: { added: [], removed: [], changed: [] },
+      },
+      ignored: [],
+    });
+    expect(applyChange(RICH, c)).toEqual({ ok: true, tree: next, at: [] });
+    const deep = theirs(RICH, (r) => r[0]?.routes?.push(team('inner')));
+    expect(why(deep, c)).toBe('changed');
+    expect(landed(RICH, next, c)).toBe(true);
+    expect(landed(RICH, deep, c)).toBe(false);
   });
 });
 

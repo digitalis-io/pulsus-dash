@@ -1291,6 +1291,18 @@ first control of the same `data-field`, since a typed secret's input is replaced
 once a save has started; its button goes with the test's answer, so the focus then goes to **Send
 test**. A test refused with field errors leaves the focus with someone who is typing.
 
+### Moving a role
+
+`MoveRole.tsx` (#764) names the holder it takes the role from and sends it as `from`; `holder_changed`
+puts the new one in its place and waits for another press. A lost answer is looked up in the contact
+point. The answer becomes the draft's base when its version is the base's + 1, with typed changes kept
+and the role on in the draft; over any other version the base stays, so the next save is a conflict.
+`rebase` takes `current`'s roles, but for those the user changed. The dialog's text comes from the
+stored policy and the holder's used-by.
+
+`DeleteContactPoint.tsx` tells a route of the stored version (point it elsewhere) from one that alerts
+only still follow, and from open notifications, by the used-by lists or the refusal's `hint.refs`.
+
 ### Lost answers and tests
 
 The client names a new contact point (12 random characters), so a create whose answer is lost is
@@ -1352,6 +1364,13 @@ A contact point's form never follows the list: whether a new one starts as the d
 by the first list read. Its stored version and health are not read again; a save over a newer version is
 a conflict.
 
+**YAML** (`ImportPolicy.tsx`). A chosen file is held as `file` while the server converts it (`useAnswer`
+over `importPolicy`, always a dry run) and then becomes a change of the kind `import`, with the tree the
+server answered. Preview, save, lost answers and leaving are those of any change; the list and Try it
+show the tree as it would be. `savePolicy` stores that tree, so what is saved is what was shown. A newer
+version turns the change back into its `file`, to be converted and shown again. A return to the tab
+does not convert the file again. Export downloads the stored policy (`download.ts`).
+
 **A rule in Try it.** The rule, its labels and those it depends on are asked for with the open change, and
 again as the change goes on: a label that only the change routes on gets its row. While the server refuses
 the change as unfinished they are asked for without it, and Try it says so. A new answer is merged into the
@@ -1383,7 +1402,7 @@ summary floats on `--surface-float` with `--elevation-state`; the footer is stic
 
 ## Tests
 
-Routing (#764): `alerts/routing/*.test.ts`, `RoutingPage.test.tsx`, `TryIt.test.tsx`,
+Routing (#764): `alerts/routing/*.test.ts`, `RoutingPage.test.tsx`, `ImportPolicy.test.tsx`, `TryIt.test.tsx`,
 `RuleSideCards.test.tsx`, `HttpApiContacts.test.ts`; `e2e:routing`, `e2e:a11y-rooms`,
 `e2e:keyboard-only-rooms`.
 
@@ -1404,7 +1423,7 @@ import, a file over 16 MiB) and the import call in `src/api/HttpApiRules.test.ts
 `src/state/useRuleListParams.test.ts` and `src/api/stub/rules.test.ts` (#529);
 contact points (#763): `src/alerts/contacts/{secret,kinds,draft,errors,testResult}.test.ts`,
 `src/api/HttpApiContacts.test.ts`,
-`src/pages/alerts/contacts/{ContactPointEditorPage,DeleteContactPoint,ContactPointsPage}.test.tsx`;
+`src/pages/alerts/contacts/{ContactPointEditorPage,MoveRole,DeleteContactPoint,ContactPointsPage}.test.tsx`;
 `src/shell/Sidebar.test.tsx`; `src/pages/explore/MetricsPageCreateAlert.test.tsx`; the board's
 linked rules: `src/alerts/{boardAlerts,states,ruleChip,problemKeys,linkIntent}.test.ts(x)`,
 `src/api/HttpApiOverlays.test.ts`, `src/pages/board/PanelAlerts.test.tsx`,

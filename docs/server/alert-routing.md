@@ -162,6 +162,11 @@ routed version) back as `route:` and `inhibit_rules:`: the root's receiver is th
 point's uid when it has none, only the fields set are written, durations as stored. Importing an
 export changes nothing (`changed: false`).
 
+The Routing page (#764) uses the dry run only: it shows the tree the dry run answers, then saves that
+tree with `PUT …/notification-policy?newRoutes=asWritten`, which is audited as
+`notification_policy.update`. A commit converts the file again, and the same file can then give another
+tree: a root `receiver` that names today's default contact point is stored as "the default".
+
 ## The API
 
 The routes are organisation-scoped (D12); the local principal holds both permissions.

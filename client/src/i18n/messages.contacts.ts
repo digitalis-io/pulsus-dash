@@ -329,6 +329,24 @@ export const contactsMessages = {
   'contacts.refusal.denied_cidr': 'the server’s network rules block its address',
   'contacts.refusal.cluster_cidr': 'the server’s network rules block its address',
   'contacts.refusal.redirect': 'the receiver redirected, which is not followed',
+  // Taking a role from the one that has it (#764).
+  'contacts.move': 'Move here',
+  'contacts.move.label': 'Move {role} here',
+  'contacts.move.unknown': 'Could not check what this changes.',
+  'contacts.move.isDefault':
+    'Alerts that match no route go to the default contact point: {name} instead of {from} from now on.',
+  'contacts.move.routes': 'These routes too: {routes}.',
+  'contacts.move.chosen':
+    'Routing does not use the default contact point: alerts that match no route go to {name}, chosen there. This changes no alerts.',
+  'contacts.move.routing': 'Open Routing',
+  'contacts.move.isFallback': 'Warnings about alerting itself come here, no longer to {from}.',
+  'contacts.move.isHeartbeat': 'The message sent every minute comes here, no longer to {from}.',
+  'contacts.move.cannotSend': '{name} has no enabled integration, so it can’t send.',
+  'contacts.move.changed': '{name} has this role now. Move it from there?',
+  'contacts.move.nobody': 'No contact point has this role now. Close this and tick it.',
+  'contacts.move.lost': 'The server did not answer. Try again: it moves only once.',
+  'contacts.move.done': '{role} moved here from {from}',
+
   'contacts.usedBy.title': 'Used by',
   'contacts.usedBy.none': 'No route sends alerts here.',
   'contacts.usedBy.failed': 'What uses it could not be read.',
@@ -478,6 +496,11 @@ export const contactsMessages = {
   'contacts.delete.blocked': 'Point these routes elsewhere first, then delete it.',
   'contacts.delete.earlier':
     'An earlier version of the notification policy still names it. It can be deleted once alerts go by the newer one.',
+  'contacts.delete.oldVersion':
+    'Alerts still follow policy v{old}, which names it. It can be deleted once v{n} is in use, which waits while sending is off.',
+  'contacts.delete.group': '1 open notification uses it: wait until it is resolved.',
+  'contacts.delete.groups':
+    '{n} open notifications use it: wait until they are resolved.',
   'contacts.delete.viaDefault': 'These alerts reach nobody until another default is set.',
   'contacts.delete.understand': 'I understand that these alerts will no longer be sent here',
   'contacts.delete.confirm': 'Delete contact point',

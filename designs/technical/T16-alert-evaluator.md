@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.66-rc · 2026-12-22 |
+| **Version** | 1.67-rc · 2026-12-22 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md), [ADR-0084](../adr/0084-leader-liveness-is-scheduler-progress.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -129,7 +129,7 @@ SCN-007).
 | [ALR-060](../product/07-alerting.md#alr-060--contact-point-editor) | §4.9 delivery defaults, T16-014, T16-015 digest (as built #633: capability-gated activation); §4.8 send-resolved on the default route ([ADR-0076](../adr/0076-notification-episodes-and-lineages.md)); T16-040 | `itest:rate-limit-digest` (45 in 1 min → 30 + one digest of 15); `itest:rate-limit-activation`; `itest:dispatch-webhook`; `e2e:contact-points` |
 | [ALR-061](../product/07-alerting.md#alr-061--test-notification) | §4.9 T16-028 test send, response inline | `contract:test-notification`; `e2e:contact-point-send` |
 | [ALR-062](../product/07-alerting.md#alr-062--secrets-are-write-only) | §8 secrets via `SecretStore` ([T18](T18-security.md) §4.8) | `itest:secret-write-only`; `e2e:contact-point-send` |
-| [ALR-063](../product/07-alerting.md#alr-063--used-by-blast-radius) | §5.1 `used-by` from `rule_routes` and the policy tree | `itest:contact-point-used-by`; `e2e:routing` |
+| [ALR-063](../product/07-alerting.md#alr-063--used-by-blast-radius) | §5.1 `used-by` from `rule_routes` and the policy tree; moving a role | `itest:contact-point-used-by`, `itest:contact-point-role`; `e2e:routing` |
 | [ALR-064](../product/07-alerting.md#alr-064--template-language-with-live-preview) | §4.11 `internal/gotmpl` with per-target preview, SMS 160; the organisation's template library, its static save check and the preview's draft entry (#628 part 1); the preview of a rule's backtested or past firing (#709) | `golden:gotmpl-differential`, `itest:template-delivery`, `itest:template-preview`, `itest:template-library`, `itest:notification-preview-parity` |
 | [ALR-065](../product/07-alerting.md#alr-065--default-templates-carry-the-rca-card) | §4.11 default templates with `.RCA`; T16-027 ≤ 178-char push body and its compact link (#630 part A; push transport #662) | `golden:default-templates-rca` |
 | [ALR-067](../product/07-alerting.md#alr-067--redaction-on-every-outbound-payload) | §4.11 T16-019 redaction at output time | `itest:redaction-all-payloads`, `unit:redaction-policy`, `fuzz:gotmpl-sandbox` |
@@ -1476,6 +1476,11 @@ fallback) until part 2 (#723) maps teams to contact points.
   saved, and never shows an answer computed for another version. On a conflict nothing is written: the
   change goes on top of the stored version unsaved, or both are shown. The rule editor shows the
   rule's destinations.
+- **YAML on the page.** Export downloads the head. Import sends the file as a dry run and holds the
+  tree it answers as one more change: what it adds, removes and changes, the root before and after, and
+  the rules it moves are shown first. The save is a `PUT` of that tree (audited as
+  `notification_policy.update`), not a second conversion, which could differ once the default contact
+  point is another. Over a newer version the dry run is repeated and shown again.
 
 ### 4.9 Delivery workers
 
@@ -2685,6 +2690,7 @@ the re-synced spec (each query in its own language) over 7 days on the rule's gr
 | `POST /api/dash/v1/alerting/silences` (`?preview=true`), `/maintenance`, `/mute-timings`, `/escalation-chains` | |
 | `GET /api/dash/v1/alerting/maintenance/occurrences` | Expanded windows for charts |
 | `GET/POST /api/dash/v1/alerting/contact-points`, `GET/PUT/DELETE …/contact-points/{uid}` | Contact point CRUD (#600): write-only secret slots (`SecretInput` in, `SecretStatus` out), `If-Match` on save and delete, soft delete with the uid kept reserved; `managedBy` on a read and a list item, and a list item's `routeCount`, the routes its used-by lists (#763; absent while the policy cannot be read) |
+| `POST /api/dash/v1/alerting/contact-points/{uid}/roles/{role}` | Moves the default, fallback or heartbeat role from the holder the caller was shown (`from`) in one transaction (#764): no read sees none or two; another holder is 409 `holder_changed`, a repeat `changed: false`, a provisioned contact point 409 |
 | `POST /api/dash/v1/alerting/contact-points/{uid}/integrations/{integration}/test`, `GET …/{uid}/used-by` | Real test send (T16-028); blast radius (#635, §4.8.3: routes, rules by basis, scope, digest); `DELETE …/{uid}?confirm=` of a contact point routes use: 403 `org_wide_required`, 428 `confirm_required`, 409 `used_by_changed` |
 | `GET /api/dash/v1/alerting/rules/{uid}/history?from&to&instance&kind&limit&cursor` | A rule's transitions newest first in a window (default 24 h, at most 400 d, carried in the cursor), the window's summary (fired, flaps, last evaluation, acked and MTTA, #640) on the first page; deleted rules by uid with `rule.deleted` (#576 part A, ALR-045, ALR-047) |
 | `GET /api/dash/v1/alerting/rules/{uid}/notifications?from&to&instance&limit&cursor` | What was sent per alert: the frozen jobs' members with their integration and outcome (#576 part A, ALR-068) |
@@ -3175,6 +3181,7 @@ credentials.
 | 1.47-rc | 2026-12-14 | #693 part 1 ([ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), Proposed): new §4.6.2 (origins, merges, roles and topology hops as built: stage-1 results as timed Analysis events stamped at their first read, the origin term, merge sets less sticky and human-resolved incidents, the lowest number survives, combined members, path compression, roles, the write order, routing untouched, the topology seam and its metric, the reads, the roll); new T16-042 (merges keep the lowest number and never re-route); §4.6.1 the score's seams and the Analysis kind in the fold order; §4.15 `originEntity`, member `role`, `mergedInto`, merged incidents never listed; §3 AI-039 and SCN-006 add `TestIncidentStoryboardGrouping` |
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
+| 1.67-rc | 2026-12-22 | #764 part B: §5.1 moving a role between contact points; §4.8.4 YAML import and export on the Routing page |
 | 1.66-rc | 2026-12-22 | #764: §4.8.4 where a rule's alerts go and what a draft moves (`routing/destinations`), `newRoutes=asWritten`, the Routing page as built; §5.1 both; §3 test ids |
 | 1.65-rc | 2026-12-22 | #776: §4.11 the default title names what fires whatever the group is by (`.AlertName`: the group's or the rule's name, or the lead alert's and `+ N more`), under the policy key `alertname`; the push link and the lists take the same lead alert; T16-027 points to it |
 | 1.64-rc | 2026-12-22 | #767: T16-028 a test the egress policy refused names the rule, never the destination |

@@ -2,7 +2,15 @@
  * The one change being made (#764 §4.3): its form, what it does before it is saved, and the save. A
  * save whose answer is lost is looked for in the policy before it is called lost.
  */
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type JSX } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  type JSX,
+  type ReactNode,
+} from 'react';
 import {
   isApiError,
   PolicyConflictError,
@@ -39,6 +47,8 @@ export function Pending(p: {
   readonly tree: PolicyTree;
   readonly at: readonly number[];
   readonly known: Known;
+  /** What an import changes. */
+  readonly children?: ReactNode;
   readonly labels: RoutingDestinations['labels'];
   /** A save without an answer: the page looks for it in a newer version. */
   readonly onLost: (sent: Change) => void;
@@ -133,7 +143,11 @@ export function Pending(p: {
       role="group"
       tabIndex={-1}
       aria-label={
-        root ? tr('root') : tr('route', { n: numberOf(at), what: routeText(nodeAt(tree, at)) })
+        c.kind === 'import'
+          ? c.file.name
+          : root
+            ? tr('root')
+            : tr('route', { n: numberOf(at), what: routeText(nodeAt(tree, at)) })
       }
       className={cx(styles['pending'])}
       data-panel={c.kind}
@@ -203,6 +217,7 @@ export function Pending(p: {
           )}
         </div>
       )}
+      {p.children}
       {c.kind === 'delete' && (
         <p className={cx(base['dialogText'])}>
           {tr('deletes', { n: count(nodeAt(policy.policy, at)) })}

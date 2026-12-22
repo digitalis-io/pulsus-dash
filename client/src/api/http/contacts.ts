@@ -50,6 +50,7 @@ function contactError(status: number, body: unknown, conflict: ConflictOf): ApiE
     fields: (b.error?.fields ?? []).map((f) => ({
       pointer: f.pointer,
       messageKey: f.message_key,
+      ...('line' in f ? { line: f.line as number } : {}),
     })),
     ...(hint === undefined ? {} : { detail: { hint } }),
   });
@@ -110,8 +111,13 @@ export class HttpContacts {
     );
   }
 
-  moveRole(_uid: string, _role: ContactPointRole, _from: string): Promise<ContactPointSaveResult> {
-    return Promise.reject(new ApiError('notImplemented', 'not built yet'));
+  moveRole(uid: string, role: ContactPointRole, from: string): Promise<ContactPointSaveResult> {
+    return call(() =>
+      this.client.POST(`${POINT}/roles/{role}`, {
+        params: { path: { uid, role } },
+        body: { from },
+      }),
+    );
   }
 
   usedBy(uid: string, signal?: AbortSignal): Promise<ContactPointUsedBy> {

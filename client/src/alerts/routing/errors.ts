@@ -14,7 +14,7 @@ export function errorText(key: string): string {
 /** Errors on the route at `at`, each on its field; any other (`field` null) is for the summary. */
 export function mapErrors(fields: readonly FieldError[], at: readonly number[]): ContactError[] {
   const own = at.map((i) => `/routes/${String(i)}`).join('');
-  return fields.map(({ pointer, messageKey: key }) => {
+  return fields.map(({ pointer, messageKey: key, line }) => {
     const path = pointer.replace('/policy', '');
     const inside = path.startsWith(`${own}/`) ? path.slice(own.length + 1) : '';
     // A matcher as a whole is refused for its value.
@@ -33,7 +33,10 @@ export function mapErrors(fields: readonly FieldError[], at: readonly number[]):
       rest: '',
       key,
       text: errorText(key),
-      where: !elsewhere ? '' : place.length === 0 ? tr('root') : tr('at', { n: numberOf(place) }),
+      where: [
+        ...(line === undefined ? [] : [tr('line', { n: line })]),
+        ...(elsewhere ? [place.length === 0 ? tr('root') : tr('at', { n: numberOf(place) })] : []),
+      ].join(', '),
     };
   });
 }
