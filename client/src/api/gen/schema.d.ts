@@ -4633,7 +4633,7 @@ export interface components {
         PreviewPayload: {
             /** @enum {string} */
             kind: "webhook" | "slack" | "teams" | "pagerduty" | "incidentio";
-            /** @description The exact body (pagerduty: the stored event, without its routing key) */
+            /** @description The exact body (pagerduty: the stored event, without its routing key; incidentio: the stored event, without its token, which is a header) */
             raw: string;
         } | {
             /** @enum {string} */

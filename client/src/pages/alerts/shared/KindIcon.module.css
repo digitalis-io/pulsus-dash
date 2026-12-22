@@ -26,8 +26,8 @@
 }
 
 .hue[data-hue='7'] {
-  /* Plum: the two series left, coral and olive, read as the failing and the watch states. */
-  --kind-hue: var(--syn-keyword);
+  /* No series colour: the two left, coral and olive, read as the failing and the watch states. */
+  --kind-hue: var(--kind-indigo);
 }
 
 .hue[data-hue='0'],
