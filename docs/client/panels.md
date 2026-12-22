@@ -687,7 +687,7 @@ cuts a short name.
 | `colourMode` | Card | Value | Sparkline |
 |---|---|---|---|
 | `value` (default) | `surface-2` | non-OK: its state's text colour; OK and no state: `text` | the series colour |
-| `background` | `surface-2` under a wash of the state colour (`WASH`: at the foot 32 % OK, 36 % watch, 46 % degraded, 62 % failing in dark, 40 % OK and 62 % else in light; almost clear at the head) | `text`, as the glyph and the threshold line: 4.5:1 on every wash | the state's text colour, lighter |
+| `background` | `surface-2` under a wash of the state colour (`WASH`: at the foot 32 % OK, 36 % watch, 46 % degraded, 62 % failing in dark, 40 % OK and 62 % else in light; almost clear at the head) | `text`, as the threshold line and the small text: 4.5:1 on every wash; the glyph in a stronger tone of its state (`glyphColour`) | the state's text colour, lighter |
 | `none` | `surface-2` | `text` | the series colour |
 
 Every other tile has a faint wash (16 %) of its own colour, and its figures take a little of it towards

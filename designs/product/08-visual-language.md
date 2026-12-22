@@ -134,8 +134,8 @@ state; it never tilts or foreshortens, so lengths, angles and areas stay true (V
 colours draw every mark flat.
 
 **A problem always outshines the rest.** On one panel, the glow or wash that shows a non-OK state MUST
-be stronger than the same light on a mark that is OK or has no state, and MUST grow with severity where a kind
-shows more than one. A healthy state timeline run has no glow and is quieter than an alert's.
+be stronger than the same light on a mark that is OK or has no state, and never weaker for a worse
+state. A healthy state timeline run has no glow and is quieter than an alert's.
 
 DOM chrome MAY use only four hue-free elevation tokens
 (`elevation.1`, `elevation.card`, `elevation.2` and `elevation.3`: a 1 px top highlight, a hairline
