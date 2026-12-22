@@ -175,11 +175,11 @@ client (`fields.parity.test.ts`, `fields.test.ts`), the server (`TestRegexCorpus
 
 | Gate | Where |
 |---|---|
-| `unit:field-config` | `vis/fields.test.ts`, `vis/regexVm.test.ts`, `boards/panelRun.fields.test.ts`, `boards/mergeRuns.test.ts`, `vis/stat.test.ts`, the surface tests |
+| `unit:field-config` | `vis/fields.test.ts`, `vis/regexVm.test.ts` (its time budgets: `vis/regexVm.perf.test.ts`), `boards/panelRun.fields.test.ts`, `boards/mergeRuns.test.ts`, `vis/stat.test.ts`, the surface tests |
 | `unit:field-format-parity` | `vis/fields.parity.test.ts`, `scripts/field-config-fixtures.test.ts`, `dash-fieldcfg` |
 | `unit:board-spec-fields` | `boards/spec.test.ts`, `server/internal/spec/fields_test.go`, the `fields-*` rows of `invalid.json` |
 | `unit:number-format` | the zero time with decimals in `i18n/format.test.ts` and `dash-units` |
-| `bench:field-resolve` | `vis/fields.bench.test.ts` (1 000 fields × 32 overrides, median ≤ 2 ms main-thread CPU time per call; the Vitest `perf` project). After 50 untimed warm-up calls it takes 15 samples, each the mean of a batch of 10 calls, because the thread CPU clock moves in steps of about 1 ms; the budget is unchanged, so a slower resolver still fails |
+| `bench:field-resolve` | `vis/fields.bench.test.ts` (1 000 fields × 32 overrides, median ≤ 2 ms main-thread CPU time per call; the Vitest `perf` project). The steady state is measured (`src/test/steady.ts`): up to 10 rounds of 9 samples, each the mean of a batch of 10 calls, and the best round's median counts; a slower resolver is slower in every round, so it still fails |
 | `e2e:panel-field-overrides` | `e2e/board-field-overrides.spec.ts` (Chromium) |
 
 ## Design references

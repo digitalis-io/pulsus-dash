@@ -27,7 +27,7 @@ see [the supply chain page](../client/supply-chain.md) for adding a dependency).
 | `npm run preview` | Serves `dist/` on `localhost:4173` with the production headers (`config/headers.ts`) and an `/asset-manifest.json` computed from `dist/` when it starts (`config/previewManifest.ts`: every file's SHA-384 and size, `cache-control: no-store`), so the engine's integrity check runs and the engine loads; loopback only (it refuses `--host` and any non-loopback `preview.host`); the BFF's signed manifest is the only deployment path | — |
 | `npm run lint` | ESLint (`--max-warnings=0`) and `prettier --check .` | `ci:lint-ts` |
 | `npm run typecheck` | `tsc` over `tsconfig.app.json` (browser code), `tsconfig.node.json` (scripts, ESLint plugin, configs; Node ESM resolution) and `e2e/tsconfig.json` (end-to-end tests, bundler resolution, because they import `src/` modules such as the gallery generator and the brush snap unit) | `ci:typecheck` |
-| `npm test` | Vitest: project `node` (scripts and config), project `dom` (jsdom, Testing Library) and project `perf` (the time budgets, `src/**/*.perf.test.ts`, such as #434's 2 000-series grouped bar chart, and #421's `bench:field-resolve`, `src/vis/fields.bench.test.ts`: run after the other projects, `sequence.groupOrder: 1`, so no other test file competes for the cores they time; each measures the main thread's CPU time); the only entry point that runs without the engine: Vitest reads `vitest.config.ts`, the client configuration with `absentEngine` (`virtual:dash-engine` is `absent.ts`) in place of `dashEngine`; `vite build` and the dev server never read it, so `VITEST` set does not bypass their refusal | `unit:*`, `ci:engine-built` |
+| `npm test` | Vitest: project `node` (scripts and config), project `dom` (jsdom, Testing Library) and project `perf` (the time budgets, `src/**/*.perf.test.ts`, such as #434's 2 000-series grouped bar chart, and #421's `bench:field-resolve`, `src/vis/fields.bench.test.ts`: run after the other projects, `sequence.groupOrder: 1`, so no other test file competes for the cores they time; each measures the main thread's CPU time in the steady state, `steadyMs` in `src/test/steady.ts`: V8 compiles hot code on a helper thread that a busy host starves, so the samples are taken in rounds and the best round's median counts, #774); the only entry point that runs without the engine: Vitest reads `vitest.config.ts`, the client configuration with `absentEngine` (`virtual:dash-engine` is `absent.ts`) in place of `dashEngine`; `vite build` and the dev server never read it, so `VITEST` set does not bypass their refusal | `unit:*`, `ci:engine-built` |
 | `npm run e2e` | Playwright against the BFF-served builds ([end-to-end tests](#end-to-end-tests)); a full run also checks the keyboard coverage over its parts | `e2e:*`, `golden:interim-gallery`, `golden:greyscale`, `golden:log-stream`, `bench:startup`, `bench:frame-interim-line`, `bench:frame-interim-categories`, `bench:frame-interim-heatmap`, `bench:inp-rooms`, `bench:rooms-long-tasks`, `bench:editor-keystroke`, `bench:logql-completion-latency`, `bench:log-scroll`, `bench:promql-completion-latency`, `bench:log-page-load` |
 | `npm run e2e:keyboard-coverage -- <dir> <project>` | The keyboard coverage check over the part files under `<dir>` ([below](#keyboard-coverage-and-e2e-completeness)) | `e2e:a11y-rooms` (CI, merged shards) |
 | `npm run e2e:complete -- <listed.json> <project> <shard.json>...` | Every listed test is in exactly one shard (retries allowed) and was not skipped ([below](#keyboard-coverage-and-e2e-completeness)) | `ci:e2e-complete` |
@@ -219,8 +219,18 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
   queryClient, wrapper })`; `wrapper` provides, for example, a fake chart engine) on a memory router, with the stub API and a fixed clock
   (`T` = 2026-11-19 13:03 UTC, zone Europe/London). Its query client has `retry: false`; tests of
   the production retry pass `createQueryClient()`.
-- **Async settling in unit tests** (issue #144). Two rules keep tests that wait on asynchronous
-  work deterministic:
+- **Async settling in unit tests** (issue #144). These rules keep tests that wait on asynchronous
+  work deterministic, on a busy host too (#774):
+  - `waitFor`, `findBy*` and `vi.waitFor` wait up to 15 s (`src/test/setup.ts`). A test gives no
+    shorter limit of its own: on a busy host the first use of a module loaded on demand takes
+    seconds, and a passing test never waits longer than it needs.
+  - What appears a frame later, or in another order, is waited for: the panel editor's Unit field
+    (`findByRole`), and the focus that returns to a popover after its focused button went, before
+    Escape is pressed.
+  - The range store prefetches 1 s after the last query (`priority: 'low'`): a test that counts
+    requests leaves those out.
+  - A test that reads an editor state's syntax tree makes the state with `parsedState`
+    (`src/test/parsedState.ts`): a new state parses for at most 20 ms and keeps what it has.
   - A test that settles a scripted call waits until the query layer has notified its observers.
     The query layer delivers in its own 0 ms timer, queued at the end of the microtasks that follow
     the settlement, so one `setTimeout(0)` after the promise is not enough: when the loop's
@@ -806,12 +816,12 @@ the browser otherwise).
   size, position and backdrop, focus containment and return, and the live preview. Its frame-timing
   cases (E4, E7–E16) run without the fake clock, which would replace the page's User Timing
   methods: an init script observes the engine's `chart-draw` measures (with `detail.frame`, the
-  frame id) and the stub's `stub:query` marks (`{ kind, query }`, plan #64), and snapshots the
+  frame id) and the stub's `stub:query` marks (`{ kind, query }`, plan #64; the range store's prefetches are marked and not counted, #768), and snapshots the
   preview in the first animation frame after an input, in that frame's resize-observer step (what
   the frame paints), and one frame later. A query runs on Shift+Enter (plan #64 §4.4) and a
   visualisation change makes no request. They use the stub's test hooks
   `pulsus-dash.stub.queryDelayMs` (a delay in ms for every `queryRange` and `queryInstant` call,
-  never consumed) and `pulsus-dash.stub.failQuery` (fail the next n calls); see
+  never consumed) and `pulsus-dash.stub.failQuery` (fail the next n calls for one query text); see
   [the client page](../client/README.md#stubapi).
 - **Board PromQL panels** (`board-promql.spec.ts`, plan #64 Part A A.3, all three engines, on the
   http-mode BFF and the fake; each browser uses its own days from 2026-02-01, so parallel projects

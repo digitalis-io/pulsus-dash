@@ -681,14 +681,16 @@ down:
 | `pulsus-dash.stub.failSave`      | `saveBoard` rejects `network`                                                                                                      |
 | `pulsus-dash.stub.conflictSave`  | `saveBoard` moves the head on by one version (same spec, as if someone else saved) and rejects `BoardConflictError` (keyboard L28) |
 | `pulsus-dash.stub.failStar`      | `setStarred` rejects `network` and changes nothing (`e2e:a11y-rooms` state `b-1 star failed`)                                      |
-| `pulsus-dash.stub.failQuery`     | `queryRange` and `queryInstant` reject `network` ("stub: query failed") after the delay below, before planning (#90, plan #64; `panel-editor-dialog.spec.ts` E11, E13, E15; `e2e:a11y-rooms` state `b-1 view, panel error`) |
+| `pulsus-dash.stub.failQuery`     | A JSON object `{ "query": text, "times": n }`, not a number: the next n `queryRange` and `queryInstant` calls for exactly that query text reject `network` ("stub: query failed") after the delay below, before planning; another text and the range store's prefetches never do (#768) (#90, plan #64; `panel-editor-dialog.spec.ts` E11, E13, E15; `e2e:a11y-rooms` state `b-1 view, panel error`) |
 
 `pulsus-dash.stub.queryDelayMs` (#90, plan #64 §3.10), a positive integer n, makes every
 `queryRange` and `queryInstant` call wait n ms before it is planned; it is read on every call and
 never consumed, and an abort of the call's signal clears the timer and rejects with `AbortError`.
 Every call also leaves a `stub:query` performance mark with `detail` `{ kind: 'range' | 'instant',
 query }` (`query` is the raw request text), which the frame-timing e2e specs read to see when a
-request started. The two keys replace #90's `panelDelayMs` and `failPanelData`.
+request started. The mark of a prefetch (`priority: 'low'`: the range store's flanks and ladder,
+sent once no query has run for 1 s) also holds `prefetch: true`, so a check that an input made no
+request leaves it out (#768). The two keys replace #90's `panelDelayMs` and `failPanelData`.
 
 ## Boards
 
