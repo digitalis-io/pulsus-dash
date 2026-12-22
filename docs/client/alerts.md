@@ -1413,9 +1413,13 @@ page: it never says what the stored data doesn't prove.
 |---|---|
 | `alerts/history/eventList.ts` | `EventList` and what an answer changes in it: `takeFirst`, `takeMore`, `takeAgain`, `showHeld`. Pure |
 | `alerts/history/useEventList.ts` | the reads: the poll, what runs further down, the search, and what is kept for Back |
-| `alerts/history/address.ts` | `eventWindow` (an event's range), `ruleOf` |
+| `alerts/history/address.ts` | `eventPath` and `readEventPath`, `eventWindow` (an event's range), `ruleOf` |
+| `alerts/history/eventText.ts` | what an event says: its state in a word, how long, its condition, its log, what became of a message, and `overlayOf` for its chart. Pure |
+| `alerts/history/useEvent.ts` | the page of one alert: its three reads and the ack |
+| `state/useRangeOf.ts` | the range of a page about one thing with a time of its own |
 | `state/useHistoryParams.ts` | the URL keys; a value that isn't one reads as none |
-| `HistoryPage.tsx`, `EventRow.tsx`, `Filters.tsx` | the page; its strings are `i18n/messages.history.ts` (`th`) |
+| `EventPage.tsx`, `EventChart.tsx`, `EventLog.tsx` | the page of one alert |
+| `HistoryPage.tsx`, `EventRow.tsx`, `Filters.tsx` | the list; the strings are `i18n/messages.history.ts` (`th`) |
 
 **The question** is the filters and the range. `from` is resolved when the question is made and stays;
 `to` is left out while the range ends now. Another question, a new range or Refresh starts afresh; the
@@ -1458,15 +1462,46 @@ button goes, the focus moves to the one in its place or the list; after **Show**
 **Back.** The view, the scroll and the row in use are kept in memory per history entry (20 of them, 30
 min), and read again at once.
 
-The rows lead to the rule at the event's time, as the links in messages do; a deleted rule has no page,
-so its rows lead nowhere. An event's own page comes with part 2 of #792.
+The rows lead to the page of their alert, those of a deleted rule too.
 
 Under 720 px the filters are in one popover and a row is three lines, by the style sheet alone.
+
+### The page of one alert
+
+`/t/{tenant}/alerts/history/{rule}/{instance}/{at}`, over
+[one event](../server/alert-history-api.md#one-event). The path names the event and holds no range: the
+router adds no default time, and the page puts the range of the whole alert in the address, in place
+(`useRangeOf`, `eventWindow`). One with a range keeps it, and **Whole alert** goes back.
+
+Three reads, each with its own loading, error and Retry (`useEvent.ts`):
+
+| Read | When |
+|---|---|
+| The event | at once; every 5 s while it runs, with `If-None-Match` |
+| Its messages, all pages | at once; every 5 s while it runs and for 10 min after its end. Half of them is no answer |
+| Its series | once the range is known; the time goes on every 30 s while it runs and the range ends now |
+
+- **The state** is lit by the health of its severity while it runs, and in green only after a recovery. After
+  any other end it is named by its cause and keeps a trace of its health. *See what followed* leads to the
+  next event only when that began as this one ended.
+- **Stale** only by the server's `stale`: *Firing when last checked, 12:03*, and it has lasted until then.
+- **An empty list of messages** is worded only from a complete read, by the first that holds: *Last told at …*
+  (`toldBefore`), *No notification yet* (it runs, or began under 10 min ago), *No notification names this
+  alert. A message can leave alerts out.* A message has a ✖ only when it failed.
+- **Acknowledge** sends `since`, the start of this run. A 409 says *The alert has changed* and the event is
+  read again. One button changes its word, so the focus stays. No button without `canAck`.
+- **The runbook** is a link only for `http(s)`, and when the redaction left it as it was; else text.
+- **The chart** is `framePlan` and `ChartFrame` with an `alertModel` of this event alone: its pending and its
+  own span in the lane, its line, its series set off, and marks for delivered messages and the ack. The data
+  told anew every 5 s draws it again only when something changed.
+
+Under 720 px it is one column, with the rule's name in the head, as the header has no room for it.
 
 ## Keyboard and accessibility
 
 The history's list is a `grid` with one tab stop: ↑ ↓ Home End move between its rows, Enter opens,
-Space shows the labels behind **2 more**.
+Space shows the labels behind **2 more**. **Back to the list** on an alert's page, or the browser's Back,
+puts the focus on its row again.
 
 Mod+S saves (inert while saving); Mod+Enter and Shift+Enter run the focused query; the condition
 type's arrows skip Anomaly, which is disabled and described by why; `/` focuses the

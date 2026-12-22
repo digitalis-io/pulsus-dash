@@ -1736,7 +1736,7 @@ Error, so an outage lists one Error row per alert, and a firing one after it.
 | **Acknowledged** | when somebody acknowledged this very alert; a dash when nobody did |
 
 The labels that tell a rule's alerts apart come first; **2 more** shows the rest. **When** shows where the alert lies in the
-range. A click on a row, or Enter, opens its rule at the time of the alert.
+range. A click on a row, or Enter, opens [the alert's own page](#the-page-of-an-alert).
 
 - **Filters**: the state, the severity it had when it began, a rule, labels (is, is not) and a text in
   titles and label values (`/` goes to the search). They are in the address, so a link or a reload
@@ -1753,6 +1753,31 @@ range. A click on a row, or Enter, opens its rule at the time of the alert.
   unknown.
 - **Keyboard**: ↑ ↓ Home End move from row to row, Enter opens one, Space shows all its labels, and Back brings you to the row you
   left.
+
+### The page of an alert
+
+It says, from the top:
+
+- **What it is**: firing and for how long, or what ended it. It is green only when the alert ended by
+  itself; any other end is named, and **See what followed** opens the alert that came of it. Below that the
+  value when it began, the rule's condition then, its summary and runbook as they are now, and the labels.
+  **Older** and **Newer** are the alerts of the same series.
+- **Acknowledge** (and **Undo**) while it runs. When the alert has changed since the page was read, nothing is
+  acknowledged and the page says so. It needs `alert.ack`.
+- **Its chart**: what the rule queried, by the version it had when the alert began, with the time of the
+  alert, its series set off, and when people were told. The page opens with the whole alert in view;
+  zoom or pick another range as anywhere, and **Whole alert** brings it back.
+- **What happened**: pending, firing, acknowledged, silenced, flapping, and its end, to the second.
+- **Notifications**: every message that told somebody of this alert, and what became of it. *Replaced by a
+  newer message* and *the receiver changed* are no failures: the message wasn't needed any more. *Sent for the
+  alert since 11:40* means that people know this alert by an earlier start: the rule was paused and resumed,
+  or its messages are damped. *Last told at 10:00, before the rule was paused* means that nobody was told
+  again. *No notification names this alert* doesn't prove that nobody knows: a message can leave alerts out.
+- **Charts and rule**: the panels the rule is linked to, on boards you can open, and the rule itself.
+
+A running alert goes on by itself. The address holds no range and no names, only which alert it is, so it can be
+sent to a colleague: they see it if they may read the rule. An alert older than the history that is kept says
+so. A link to an alert that began before the kept history stops working once the alert is over.
 
 ### Through the API
 

@@ -282,11 +282,8 @@ export function EventPage(): JSX.Element {
   usePageTitle(data?.event.rule.title ?? th('event.title'));
   if (at === null) return <Nothing>{th('event.missing')}</Nothing>;
   if (error !== null && (data === null || isApiError(error, 'notFound'))) {
-    return isApiError(error, 'notFound') ? (
-      <Nothing>{whyNot(error, timeZone)}</Nothing>
-    ) : (
-      <Nothing retry={read.retry}>{whyNot(error, timeZone)}</Nothing>
-    );
+    // Read again also when it isn't there: a replica of an older release says that of every event.
+    return <Nothing retry={read.retry}>{whyNot(error, timeZone)}</Nothing>;
   }
   return (
     <div className={cx(pages['page'], styles['page'])}>

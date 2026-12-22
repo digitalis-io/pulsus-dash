@@ -234,6 +234,18 @@ test.describe('e2e:a11y-rooms axe', () => {
       await clean();
       await page.getByRole('button', { name: 'Filters' }).click();
       await clean();
+      // The page of one alert (#792 part 2): one that fires, one that was resolved.
+      await page.keyboard.press('Escape');
+      for (const n of [0, 4]) {
+        for (const width of [600, 1440]) {
+          await page.setViewportSize({ width, height: 900 });
+          await open(page, url);
+          await page.locator('[data-event]').nth(n).getByRole('link').click();
+          await expect(page.getByRole('region', { name: 'Notifications' })).toBeVisible();
+          await expect(page.locator('[data-alert-layer]')).toBeVisible();
+          await clean();
+        }
+      }
     });
   }
 

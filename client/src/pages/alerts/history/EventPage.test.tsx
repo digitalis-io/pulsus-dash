@@ -123,6 +123,16 @@ describe('the address', () => {
     expect(screen.queryByRole('region', { name: 'Notifications' })).toBeNull();
   });
 
+  it('is read again on Retry, also when it wasn’t there', async () => {
+    const s = await open([one(19)], (e) => {
+      e.failures.event = new ApiError('notFound', 'x');
+    });
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    delete s.stub.failures.event;
+    await s.user.click(retry);
+    expect((await head()).textContent).toContain('19 min');
+  });
+
   it('a path that names nothing is said at once', async () => {
     const s = await open([one(19)], undefined, `/t/demo/alerts/history/checkout-p99/${ID}/now`);
     expect(await screen.findByText(/^This alert doesn’t exist/)).toBeTruthy();
