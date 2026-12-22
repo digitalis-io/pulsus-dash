@@ -1020,8 +1020,8 @@ whose integration fails 3 notifications in a row, or delivers fewer than half of
 in 15 minutes, raises `integration_failing` to the fallback contact point
 ([pipeline meta-alerts](#pipeline-meta-alerts)).
 
-`failed1h` counts failed tries, and `unsent1h` how many of them are messages that expired without
-one. The contact point's page also shows the
+`failed1h` counts failed tries and messages that never contacted the receiver, and `unsent1h` how many
+are such messages: the redaction policy, the secrets or the access token stopped them. The contact point's page also shows the
 [last 7 days](../server/contact-points.md#health): the messages sent and failed, the latest failure
 and why, and "Last message failed" while the last message to finish failed. The same from the
 database:

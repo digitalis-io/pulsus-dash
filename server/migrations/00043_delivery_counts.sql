@@ -79,7 +79,8 @@ BEGIN
   IF counted = 'failed' THEN
     SELECT d.status, d.error_class, d.response_code, d.reason, d.error INTO a FROM public.notification_deliveries d
      WHERE d.org_id = NEW.org_id AND d.job_id = NEW.id AND d.attempt >= 1 AND d.at >= NEW.created_at
-     ORDER BY d.attempt DESC LIMIT 1;
+     -- a replaced job failed by its last try, not by one refused before the wire
+     ORDER BY coalesce(NEW.last_error LIKE 'superseded: %' AND d.error_class = 'not_sent', false), d.attempt DESC LIMIT 1;
     IF NEW.token_attempts > OLD.token_attempts OR (unsent AND OLD.last_error LIKE 'send failed: token endpoint %') THEN
       -- its credential request failed
       f_class := NEW.token_class;

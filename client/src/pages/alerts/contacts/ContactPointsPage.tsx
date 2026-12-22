@@ -12,9 +12,10 @@ import type { ContactPointSummary } from '../../../api/types';
 import { ROLES } from '../../../alerts/contacts/draft';
 import { kindLabel } from '../../../alerts/contacts/kinds';
 import { tc } from '../../../alerts/contacts/t';
-import { healthMark, markedKinds } from '../../../alerts/contacts/week';
+import { healthMark, markedNames } from '../../../alerts/contacts/week';
 import { useApi } from '../../../app/providers';
 import { preloadRoute } from '../../../app/routeModules';
+import { formatDate, formatMoment, formatTime } from '../../../i18n/format';
 import { t } from '../../../i18n/t';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
@@ -61,7 +62,7 @@ export function ContactPointsPage(): JSX.Element {
   usePageTitle(tc('contacts.title'));
   const api = useApi();
   const { tenant } = useShellRoute();
-  const { search, timeZone, anchorMs } = useTimeContext();
+  const { search, timeZone } = useTimeContext();
   const [q, setQ] = useContactSearch();
   const [text, setText] = useState(q);
   const [shown, setShown] = useState(PAGE);
@@ -145,7 +146,8 @@ export function ContactPointsPage(): JSX.Element {
 
   const row = (p: ContactPointSummary): JSX.Element => {
     // Absent from a replica of an earlier release.
-    const marked = p.lastFailed ?? [];
+    const marked = markedNames(p.integrations, p.lastFailed ?? []);
+    const updated = Date.parse(p.updatedAt);
     return (
       <tr key={p.uid}>
         <td>
@@ -194,17 +196,16 @@ export function ContactPointsPage(): JSX.Element {
         </td>
         <td>
           <HealthTag
-            mark={healthMark(health.get(p.uid) ?? null, marked.length > 0)}
-            // Every enabled one failed: there is none to tell apart.
-            kinds={
-              marked.length < p.integrations.filter((i) => !i.disabled).length
-                ? markedKinds(p.integrations, marked)
-                : []
-            }
+            mark={healthMark(health.get(p.uid) ?? null, marked !== null)}
+            kinds={marked ?? []}
           />
         </td>
         <td className={cx(styles['meta'])}>
-          {relativeTime(Date.parse(p.updatedAt), anchorMs, timeZone)}
+          <span title={`${formatDate(updated, timeZone)}, ${formatTime(updated, timeZone)}`}>
+            {list.dataUpdatedAt - updated < 86_400_000
+              ? relativeTime(updated, list.dataUpdatedAt, timeZone)
+              : formatMoment(updated, list.dataUpdatedAt, timeZone)}
+          </span>
         </td>
       </tr>
     );

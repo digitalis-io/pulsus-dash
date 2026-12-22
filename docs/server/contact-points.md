@@ -105,8 +105,10 @@ read-only: a PUT body may carry it (an object), and it is ignored, so a GET body
 PUT body.
 
 `delivered` and `failed` count **tries**, so a message that was refused twice and then arrived is 1
-delivered and 2 failed. `unsent` is how many of `failed` are messages that expired without a single
-try. An `expired` row is not a try: it is left out when its message had one. A message held for a
+delivered and 2 failed. An attempt that never contacted the receiver is not a try: the redaction
+policy failed or cannot be read, the access token expired before the request, or the message expired.
+Such a message counts once in `failed` and in `unsent`, while none of its attempts did contact it. A
+message held for a
 [paused rule](alert-delivery.md) until its lifetime ended is in neither number.
 
 **`week`** (#765) counts **messages**, each once, when it finished, in the last 7 days:
@@ -120,7 +122,9 @@ try. An `expired` row is not a try: it is left out when its message had one. A m
 
 `lastFailed` is true while the integration is enabled and its last message to finish failed, within
 the 7 days. A delivery clears it. An edit that ended a waiting message (disabled, removed, another
-kind) is counted and leaves it as it was, and a test send does not touch it. The list answers the
+kind) is counted and leaves it as it was, and a test send does not touch it. An integration's
+`lastFailed` and `lastFailure` are only of the kind it has: a uid given to another kind starts without
+them. The list answers the
 same as `lastFailed` on each contact point: the uids of its marked integrations.
 
 | What happened to the message | Counts as |

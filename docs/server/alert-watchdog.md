@@ -118,8 +118,8 @@ each integration:
 - For a failed one it writes `last_failed_at`, `_kind`, `_class`, `_status` and `_reason` on
   `pipeline_integration_health`, unless a later failure is there. The cause is the first of: the
   token request that failed; what the job was waiting out (the secret store, the redaction policy, or
-  preparing it); an unknown outcome; the last attempt's answer; else `not_sent` and the job's
-  `last_error`.
+  preparing it); an unknown outcome; the last attempt's answer (of a superseded job, the last that was
+  not refused before the wire); else `not_sent` and the job's `last_error`.
 - It sets `last_failed`, only when it changes, except for a job that an edit of the contact point
   ended.
 

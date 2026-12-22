@@ -256,22 +256,24 @@ ORDER BY d.at DESC LIMIT 1;
 -- newest row's time; one contact point, or every one when contact_point_id is NULL. A row whose job
 -- was already pruned counts as a notification unless its status is test. A job superseded at the
 -- send gate (#703, the T16-038 exception) has no health outcome: its decision row is left out, as is
--- the expiry of a message held for a paused rule (#765). An expired row is not a try: it is left out
--- when its message has another attempt, so what stays as expired is a message that was never tried;
--- its policy-read deferral (retrying, attempt 0) is left out once it expired, so it counts once.
+-- the expiry of a message held for a paused rule (#765). A row that says the receiver was never
+-- contacted (expired; or failed or retrying before a mark, or refused before the wire) is not a try:
+-- it is unsent, left out once its message has a try, and only the message's newest one counts.
 -- name: DeliveryOutcomes :many
 SELECT d.contact_point_id::uuid AS contact_point_id, d.status,
   (d.status = 'test' OR coalesce(j.kind = 'test', false))::bool AS test,
-  count(*)::bigint AS n, max(d.at)::timestamptz AS last_at
+  count(*)::bigint AS n, max(d.at)::timestamptz AS last_at, (count(*) FILTER (WHERE u.unsent))::bigint AS unsent
 FROM notification_deliveries d
 LEFT JOIN delivery_jobs j ON j.org_id = d.org_id AND j.id = d.job_id
+CROSS JOIN LATERAL (SELECT d.status = 'expired' OR (d.status IN ('failed', 'retrying')
+  AND (d.attempt = 0 OR coalesce(d.error_class, '') = 'not_sent')) AS unsent) u
 WHERE d.org_id = sqlc.arg(org_id) AND d.at >= sqlc.arg(at) AND d.status <> 'in_flight' AND d.contact_point_id IS NOT NULL
   AND NOT (d.status = 'expired' AND coalesce(d.reason, '') IN ('superseded', 'rule paused'))
   AND (sqlc.narg(contact_point_id)::uuid IS NULL OR d.contact_point_id = sqlc.narg(contact_point_id)::uuid)
-  AND NOT (d.status = 'expired' AND EXISTS (SELECT 1 FROM notification_deliveries t
-    WHERE t.org_id = d.org_id AND t.job_id = d.job_id AND t.attempt >= 1 AND t.id <> d.id))
-  AND NOT (d.status = 'retrying' AND d.attempt = 0 AND EXISTS (SELECT 1 FROM notification_deliveries t
-    WHERE t.org_id = d.org_id AND t.job_id = d.job_id AND t.status = 'expired'))
+  AND NOT (u.unsent AND EXISTS (SELECT 1 FROM notification_deliveries t
+    WHERE t.org_id = d.org_id AND t.job_id = d.job_id AND t.id <> d.id
+      AND ((t.attempt >= 1 AND t.status <> 'expired' AND coalesce(t.error_class, '') <> 'not_sent')
+        OR (t.status IN ('expired', 'failed', 'retrying') AND (t.at, t.id) > (d.at, d.id)))))
 GROUP BY 1, 2, 3;
 
 -- name: ContactPointByID :one

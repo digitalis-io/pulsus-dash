@@ -242,7 +242,7 @@ func (s *Service) stale(ctx context.Context, tx *store.OrgTx, row store.ContactP
 // be read the list still answers, without them, since the rule editor needs it.
 func (s *Service) ListContactPoints(ctx context.Context, rc *core.RequestCtx) ([]core.ContactPointSummary, bool, error) {
 	var rows []store.ContactPointSummaryRow
-	var marked map[string][]string
+	var marked map[string]map[string]string
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
 		if rows, err = tx.ListContactPoints(ctx); err != nil {
@@ -265,7 +265,7 @@ func (s *Service) ListContactPoints(ctx context.Context, rc *core.RequestCtx) ([
 			Integrations: make([]core.ContactPointIntegrationSummary, 0, len(r.Integrations))}
 		for _, i := range r.Integrations {
 			sum.Integrations = append(sum.Integrations, core.ContactPointIntegrationSummary{UID: i.UID, Kind: i.Kind, Disabled: i.Disabled})
-			if !i.Disabled && slices.Contains(marked[r.UID], i.UID) {
+			if !i.Disabled && marked[r.UID][i.UID] == i.Kind {
 				sum.LastFailed = append(sum.LastFailed, i.UID)
 			}
 		}

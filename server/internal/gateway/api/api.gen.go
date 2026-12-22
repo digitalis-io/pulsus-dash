@@ -5722,7 +5722,7 @@ type AlertTransitionDataStatus string
 // AlertTransitionKind defines model for AlertTransition.Kind.
 type AlertTransitionKind string
 
-// AlertingContactPointHealth A contact point's delivery health over the last hour (T16-016), from its notification_deliveries rows: delivered against failures (failed, retrying, rate_limited, unknown, and expired when the message had no other try; a redaction_unavailable retry is a retrying row); a message held for a paused rule until its lifetime ended is not counted (#765); in_flight rows, decisions that are not sends (coalesced, muted, silenced, inhibited) and every row of a test send (a test row, or any row of a kind=test job, such as an unsent test's expiry) are not counted. health: unknown with no counted row; failing when the newest counted row is a failure or the success ratio is below 0.5; degraded when the newest delivered but the ratio is below 1; else healthy. pending counts the unfinished notification jobs, apart from health.
+// AlertingContactPointHealth A contact point's delivery health over the last hour (T16-016), from its notification_deliveries rows: delivered against failures (failed, retrying, rate_limited, unknown, and once each message without a try: expired, not prepared, its redaction policy unreadable, or refused before the wire); a message held for a paused rule until its lifetime ended is not counted (#765); in_flight rows, decisions that are not sends (coalesced, muted, silenced, inhibited) and every row of a test send (a test row, or any row of a kind=test job, such as an unsent test's expiry) are not counted. health: unknown with no counted row; failing when the newest counted row is a failure or the success ratio is below 0.5; degraded when the newest delivered but the ratio is below 1; else healthy. pending counts the unfinished notification jobs, apart from health.
 type AlertingContactPointHealth struct {
 	Delivered1h int64 `json:"delivered1h"`
 
@@ -5743,7 +5743,7 @@ type AlertingContactPointHealth struct {
 	SuccessRatio *float32 `json:"successRatio"`
 	Uid          string   `json:"uid"`
 
-	// Unsent1h How many of failed1h are messages that expired without a single try (#765). A replica of an earlier release omits it
+	// Unsent1h How many of failed1h are messages that no attempt contacted the receiver for (#765), each once. A replica of an earlier release omits it
 	Unsent1h *int64 `json:"unsent1h,omitempty"`
 }
 
@@ -6342,7 +6342,7 @@ type ContactPointDelivery struct {
 type ContactPointHealth struct {
 	Delivered int64 `json:"delivered"`
 
-	// Failed failed, retrying, rate_limited and unknown rows, and expired ones of messages never tried
+	// Failed Failed tries (failed, retrying, rate_limited and unknown rows), and once each message without a try (unsent)
 	Failed int64 `json:"failed"`
 
 	// LastDeliveredAt ms since the epoch; null is none
@@ -6359,7 +6359,7 @@ type ContactPointHealth struct {
 	State        string   `json:"state"`
 	SuccessRatio *float32 `json:"successRatio"`
 
-	// Unsent How many of failed are messages that expired without a single try (#765); the others are failed tries. A replica of an earlier release omits it
+	// Unsent How many of failed are messages that no attempt contacted the receiver for (#765), each once: not prepared, refused before the wire or expired; the others are failed tries. A replica of an earlier release omits it
 	Unsent *int64 `json:"unsent,omitempty"`
 
 	// Week The finished notifications of the last 7 days (#765, T16-016), by the hour each finished in; an hour counts while it began within the 7 days. Test sends, messages a newer one replaced and messages held for a paused rule until their lifetime ended are not counted. A replica of an earlier release omits it.

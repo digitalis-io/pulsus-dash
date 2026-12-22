@@ -11,7 +11,7 @@ import { failedText } from './testResult';
 export type Week = components['schemas']['ContactPointWeek'];
 export type Failure = components['schemas']['DeliveryFailure'];
 
-/** The last hour: `failed` are failed tries and, `unsent` of them, messages that had no try. */
+/** The last hour: `failed` are failed tries and, `unsent` of them, messages the receiver never got. */
 export interface Hour {
   readonly delivered: number;
   readonly failed: number;
@@ -78,11 +78,22 @@ export function failureText(f: Failure): string {
   return own === undefined ? failedText(f) : tc(own);
 }
 
-/** The labels of the marked integrations' kinds, each once, in the integrations' order. */
-export function markedKinds(
-  integrations: readonly { readonly uid: string; readonly kind: string }[],
+/**
+ * The names a mark needs: the marked integrations' kinds, each once and in their order; none when
+ * every enabled one is marked, as there is none to tell apart. null: none is marked. A disabled
+ * integration never is.
+ */
+export function markedNames(
+  integrations: readonly {
+    readonly uid: string;
+    readonly kind: string;
+    readonly disabled: boolean;
+  }[],
   lastFailed: readonly string[],
-): string[] {
-  const kinds = integrations.filter((i) => lastFailed.includes(i.uid)).map((i) => i.kind);
-  return [...new Set(kinds)].map(kindLabel);
+): string[] | null {
+  const on = integrations.filter((i) => !i.disabled);
+  const marked = on.filter((i) => lastFailed.includes(i.uid));
+  if (marked.length === 0) return null;
+  if (marked.length === on.length) return [];
+  return [...new Set(marked.map((i) => i.kind))].map(kindLabel);
 }

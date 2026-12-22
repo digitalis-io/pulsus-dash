@@ -1439,18 +1439,20 @@ has one sent and none failed.
 | Last message failed | the last message to an integration failed for good. The list names the kind when the others are fine: "Last message failed: Slack" |
 | Every try failed | tries failed in the last hour and nothing arrived; the messages may still be retried |
 | Some tries failed | tries failed in the last hour, and others arrived |
-| Some messages never sent | a message ran out of time before a single try |
+| Some messages never sent | a message has not reached the receiver at all: it could not be prepared, or ran out of time first |
 | Healthy | everything in the last hour arrived |
 | Nothing sent in the last hour | there was nothing to send |
 
-The first that applies is shown. When messages failed, the line of the last 7 days ends with the
+The first that applies is shown. The card names every kind whose last message failed, unless all of
+them did. When messages failed, the line of the last 7 days ends with the
 latest failure ("5 failed (latest: Slack 429 at 08:02)"), and the next line says why. For the first
 week of a contact point, or after the upgrade that brought these counts, it starts "Since ‹day and
 time›".
 
 **What counts.** A message to three integrations counts three. Test sends are not counted. Neither is
 a message of a paused rule that ran out of time while it was held: nothing was wrong with the contact
-point. A message that a newer one replaced (PagerDuty, incident.io) does not count either.
+point. A message that a newer one replaced (PagerDuty, incident.io) does not count either, unless a try of
+it had failed and no newer one arrived: then it is 1 failed.
 
 **What clears "Last message failed".** The next message that arrives, or 7 days. A passed test does
 not: it shows that the test arrived, not that an alert did. "Last" is the last to finish: an older

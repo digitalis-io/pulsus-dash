@@ -7,7 +7,7 @@ import {
   failureText,
   healthMark,
   hourText,
-  markedKinds,
+  markedNames,
   weekText,
   type Failure,
   type Week,
@@ -102,15 +102,18 @@ describe('the last hour', () => {
   });
 });
 
-it('names each marked kind once, in order', () => {
+it('names each marked kind once, in order, unless every enabled one is marked', () => {
   const all = [
-    { uid: 'a', kind: 'slack' },
-    { uid: 'b', kind: 'email' },
-    { uid: 'c', kind: 'slack' },
+    { uid: 'a', kind: 'slack', disabled: false },
+    { uid: 'b', kind: 'email', disabled: false },
+    { uid: 'c', kind: 'slack', disabled: false },
+    { uid: 'd', kind: 'webhook', disabled: true },
   ];
-  expect(markedKinds(all, ['c', 'a'])).toEqual(['Slack']);
-  expect(markedKinds(all, ['b', 'a'])).toEqual(['Slack', 'Email']);
-  expect(markedKinds(all, [])).toEqual([]);
+  expect(markedNames(all, ['c', 'a'])).toEqual(['Slack']);
+  expect(markedNames(all, ['b', 'a'])).toEqual(['Slack', 'Email']);
+  expect(markedNames(all, ['a', 'b', 'c'])).toEqual([]);
+  expect(markedNames(all, ['d'])).toBeNull();
+  expect(markedNames(all, [])).toBeNull();
 });
 
 describe('the reason of the latest failure', () => {

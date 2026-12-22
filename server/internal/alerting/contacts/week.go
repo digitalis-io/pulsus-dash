@@ -9,7 +9,7 @@ import (
 
 // week is the last 7 days of a contact point (#765): the totals and the newest failure over every
 // integration it had, and each current integration's own, marked while it is enabled and its last
-// message failed.
+// message failed. A failure of another kind under the uid is not the integration's own.
 func week(rec store.WeekRecord, current []core.ContactPointIntegration) core.DeliveryWeek {
 	out := core.DeliveryWeek{Since: rec.Since, Integrations: make([]core.IntegrationWeek, 0, len(current))}
 	for _, n := range rec.Counts {
@@ -31,8 +31,11 @@ func week(rec store.WeekRecord, current []core.ContactPointIntegration) core.Del
 	}
 	for _, i := range current {
 		n := rec.Counts[i.UID]
-		out.Integrations = append(out.Integrations, core.IntegrationWeek{UID: i.UID, Sent: n[0], Failed: n[1], LastFailed: marked[i.UID] && !i.Disabled,
-			LastFailure: last[i.UID]})
+		w := core.IntegrationWeek{UID: i.UID, Sent: n[0], Failed: n[1]}
+		if f := last[i.UID]; f != nil && f.Kind == i.Kind {
+			w.LastFailed, w.LastFailure = marked[i.UID] && !i.Disabled, f
+		}
+		out.Integrations = append(out.Integrations, w)
 	}
 	return out
 }

@@ -396,7 +396,7 @@ func (q *Queries) HideAuthJobs(ctx context.Context, arg HideAuthJobsParams) (int
 }
 
 const lastFailedIntegrations = `-- name: LastFailedIntegrations :many
-SELECT c.uid, h.integration_uid FROM pipeline_integration_health h
+SELECT c.uid, h.integration_uid, coalesce(h.last_failed_kind, '')::text AS kind FROM pipeline_integration_health h
 JOIN contact_points c ON c.org_id = h.org_id AND c.id = h.contact_point_id AND c.deleted_at IS NULL
 WHERE h.org_id = $1 AND h.last_failed AND date_trunc('hour', h.last_failed_at, 'UTC') >= now() - interval '7 days'
 `
@@ -404,9 +404,11 @@ WHERE h.org_id = $1 AND h.last_failed AND date_trunc('hour', h.last_failed_at, '
 type LastFailedIntegrationsRow struct {
 	Uid            string
 	IntegrationUid string
+	Kind           string
 }
 
-// LastFailedIntegrations are the integrations of live contact points whose last message failed.
+// LastFailedIntegrations are the integrations of live contact points whose last message failed, with
+// the kind it had then: a uid can be given to another kind.
 func (q *Queries) LastFailedIntegrations(ctx context.Context, orgID pgtype.UUID) ([]LastFailedIntegrationsRow, error) {
 	rows, err := q.db.Query(ctx, lastFailedIntegrations, orgID)
 	if err != nil {
@@ -416,7 +418,7 @@ func (q *Queries) LastFailedIntegrations(ctx context.Context, orgID pgtype.UUID)
 	var items []LastFailedIntegrationsRow
 	for rows.Next() {
 		var i LastFailedIntegrationsRow
-		if err := rows.Scan(&i.Uid, &i.IntegrationUid); err != nil {
+		if err := rows.Scan(&i.Uid, &i.IntegrationUid, &i.Kind); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

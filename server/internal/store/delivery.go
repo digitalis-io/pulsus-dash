@@ -579,6 +579,9 @@ func (t *OrgTx) deliveryOutcomes(ctx context.Context, cp *uuid.UUID, since time.
 			*m = map[string]core.OutcomeCount{}
 		}
 		(*m)[r.Status] = core.OutcomeCount{N: r.N, Last: pgTime(r.LastAt)}
+		if !r.Test {
+			o.Unsent += r.Unsent
+		}
 		out[id] = o
 	}
 	return out, nil

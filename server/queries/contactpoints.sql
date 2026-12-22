@@ -127,9 +127,10 @@ SELECT integration_uid, last_failed, last_failed_at, last_failed_kind, last_fail
 FROM pipeline_integration_health WHERE org_id = $1 AND contact_point_id = $2
   AND date_trunc('hour', last_failed_at, 'UTC') >= now() - interval '7 days';
 
--- LastFailedIntegrations are the integrations of live contact points whose last message failed.
+-- LastFailedIntegrations are the integrations of live contact points whose last message failed, with
+-- the kind it had then: a uid can be given to another kind.
 -- name: LastFailedIntegrations :many
-SELECT c.uid, h.integration_uid FROM pipeline_integration_health h
+SELECT c.uid, h.integration_uid, coalesce(h.last_failed_kind, '')::text AS kind FROM pipeline_integration_health h
 JOIN contact_points c ON c.org_id = h.org_id AND c.id = h.contact_point_id AND c.deleted_at IS NULL
 WHERE h.org_id = $1 AND h.last_failed AND date_trunc('hour', h.last_failed_at, 'UTC') >= now() - interval '7 days';
 

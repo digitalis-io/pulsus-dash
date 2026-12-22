@@ -358,16 +358,19 @@ func (t *OrgTx) ContactPointWeek(ctx context.Context, cp uuid.UUID) (WeekRecord,
 	return out, nil
 }
 
-// LastFailedIntegrations are the integration uids whose last notification failed within 7 days, by
-// contact point uid (#765): removed and disabled ones included.
-func (t *OrgTx) LastFailedIntegrations(ctx context.Context) (map[string][]string, error) {
+// LastFailedIntegrations are the integrations whose last notification failed within 7 days, uid to
+// the kind it failed as, by contact point uid (#765): removed and disabled ones included.
+func (t *OrgTx) LastFailedIntegrations(ctx context.Context) (map[string]map[string]string, error) {
 	rows, err := t.q.LastFailedIntegrations(ctx, pgUUID(t.org))
 	if err != nil {
 		return nil, fmt.Errorf("store: last failed integrations: %w", err)
 	}
-	out := map[string][]string{}
+	out := map[string]map[string]string{}
 	for _, r := range rows {
-		out[r.Uid] = append(out[r.Uid], r.IntegrationUid)
+		if out[r.Uid] == nil {
+			out[r.Uid] = map[string]string{}
+		}
+		out[r.Uid][r.IntegrationUid] = r.Kind
 	}
 	return out, nil
 }

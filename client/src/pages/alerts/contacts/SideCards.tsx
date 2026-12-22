@@ -15,7 +15,7 @@ import {
   failureText,
   healthMark,
   hourText,
-  markedKinds,
+  markedNames,
   weekText,
 } from '../../../alerts/contacts/week';
 import { t } from '../../../i18n/t';
@@ -201,22 +201,25 @@ export function RolesCard(p: {
 export function HealthCard({
   health,
   integrations,
+  readAt,
 }: {
   readonly health: NonNullable<ContactPoint['health']>;
   readonly integrations: ContactPoint['integrations'];
+  readonly readAt: number;
 }): JSX.Element {
-  const { timeZone, anchorMs } = useTimeContext();
+  const { timeZone } = useTimeContext();
   // Absent from a replica of an earlier release: then the last hour stands alone.
   const week = health.week;
-  const marked = markedKinds(
+  // A save's answer has no health, so this one can be older than `integrations`.
+  const marked = markedNames(
     integrations,
     (week?.integrations ?? []).filter((i) => i.lastFailed).map((i) => i.uid),
   );
-  const mark = healthMark(health, marked.length > 0);
+  const mark = healthMark(health, marked !== null);
   return (
     <SideCard title={tc('contacts.health.title')}>
       <p className={cx(styles['line'])} data-line="">
-        <HealthTag mark={mark} />
+        <HealthTag mark={mark} kinds={marked?.length ? [marked.join(', ')] : []} />
       </p>
       {mark !== 'unknown' && (
         <p className={cx(styles['record'])} data-line="">
@@ -225,17 +228,12 @@ export function HealthCard({
       )}
       {week !== undefined && (
         <p className={cx(styles['record'])} data-line="">
-          {weekText(week, anchorMs, timeZone)}
+          {weekText(week, readAt, timeZone)}
         </p>
       )}
       {week?.lastFailure !== undefined && week.failed > 0 && (
         <p className={cx(styles['hint'])} data-line="">
           {failureText(week.lastFailure)}
-        </p>
-      )}
-      {marked.length > 0 && (
-        <p className={cx(styles['record'])} data-line="">
-          {tc('contacts.health.lastFailedKinds', { kinds: marked.join(', ') })}
         </p>
       )}
     </SideCard>
