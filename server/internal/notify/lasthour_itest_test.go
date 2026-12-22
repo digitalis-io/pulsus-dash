@@ -235,3 +235,34 @@ func TestLastHourNeverContacted(t *testing.T) {
 		})
 	}
 }
+
+// TestPauseSeenAtExpiry (#765 review r2 #4): a paused rule's message that is first looked at as its
+// lifetime ends cannot be held any more. It still counts as held for the pause.
+func TestPauseSeenAtExpiry(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			rc := newReceiver(t, status(200))
+			rule := e.seedRule(t)
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE alert_rules SET paused = true WHERE id = $1", rule)
+			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{UID: "ops", Hook: notifytest.Hook{URL: rc.URL + "/hook"}})
+			n := notifytest.Fixture(1)
+			n.Alerts[0].RuleID = rule
+			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: n})
+			e.start(t, wopts{at: func(p notify.HookPoint, _ *notify.HookInfo) bool {
+				if p == notify.HookBeforeMark {
+					storetest.Exec(t, e.tdb.SuperURL, "UPDATE delivery_jobs SET expires_at = now() WHERE id = $1", id)
+				}
+				return true
+			}})
+			waitFor(t, 30*time.Second, "the message to expire", e.done(t, id))
+			if j, rows := e.job(t, id), e.rows(t, id); rc.count() != 0 || j.status != "expired" || j.lastErr != "not sent within delivery lifetime" ||
+				len(rows) != 1 || rows[0].reason != "rule paused" {
+				t.Errorf("%d requests, job %+v, rows %+v; want expired, one decision for the pause", rc.count(), j, rows)
+			}
+			if got, want := e.lastHour(t, "ops"), `unknown delivered 0 failed 0 unsent 0 reason "" marked [] week 0/0 -`; got != want {
+				t.Errorf("%s, want %s", got, want)
+			}
+		})
+	}
+}

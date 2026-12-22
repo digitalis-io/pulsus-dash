@@ -1319,7 +1319,7 @@ describe('the health card (#765 §4.3, ALR-060, ALR-068)', () => {
     expect(got.join('\n').match(/Last message failed/g)).toHaveLength(1);
   });
 
-  it('says a message was never sent, and forgets the mark on a delivery', async () => {
+  it('says a message was not sent, and forgets the mark on a delivery', async () => {
     const lastFailure = failure({ class: 'not_sent', reason: 'expired' });
     delete lastFailure.status;
     const hour = { delivered: 0, failed: 1, unsent: 1 };
@@ -1327,7 +1327,7 @@ describe('the health card (#765 §4.3, ALR-060, ALR-068)', () => {
       health(hour, { failed: 1, lastFailure, integrations: [weekRow('slack0', true)] }),
     );
     expect(got[0]).toMatch(/Last message failed$/);
-    expect(got[1]).toBe('Last hour: 0 sent, 0 failed tries, 1 message never sent');
+    expect(got[1]).toBe('Last hour: 0 sent, 0 failed tries, 1 message not sent');
     expect(got[3]).toBe('It could not be sent before its time ran out.');
     cleanup();
     const later = await lines(
@@ -1336,7 +1336,7 @@ describe('the health card (#765 §4.3, ALR-060, ALR-068)', () => {
         { sent: 1, failed: 1, lastFailure, integrations: [weekRow('slack0')] },
       ),
     );
-    expect(later[0]).toMatch(/Some messages never sent$/);
+    expect(later[0]).toMatch(/Some messages not sent$/);
     expect(later.join('\n')).not.toContain('Last message failed');
   });
 

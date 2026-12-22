@@ -233,6 +233,10 @@ func TestHourCountsTrigger(t *testing.T) {
 				{"replaced, pagerduty", []ending{{kind: "pagerduty", status: "expired", last: tNewer}, {kind: "pagerduty", status: "delivered", attempt: 1}}, "1 0", "0 false"},
 				{"replaced, incidentio", []ending{{kind: "incidentio", status: "expired", last: tNewer}, {kind: "incidentio", status: "delivered", attempt: 1}}, "1 0", "0 false"},
 				{"replaced after a failed try", []ending{{status: "expired", last: tNewer, attempt: 1, lane: 1, rows: []tryRow{try429(1, "rate_limited")}}}, "0 1", "1 true"},
+				// An edit's end leaves a mark as it was, but renews none that aged out or was another kind's (review r2 #3).
+				{"disabled 8 days after a failure", []ending{{status: "failed", last: tHTTP429, attempt: 1, ago: 8 * 24 * time.Hour, rows: []tryRow{try429(1, "failed")}},
+					{status: "failed", last: "integration disabled"}}, "0 2", "2 false"},
+				{"disabled as another kind", []ending{failed, {kind: "slack", status: "failed", last: "integration disabled"}}, "0 2", "2 false"},
 				{"a delivery clears the mark", []ending{failed, {status: "delivered", attempt: 1}}, "1 1", "0 false"},
 			} {
 				cp := seedContactPoint(t, d, org, "cp-"+strconv.Itoa(i))

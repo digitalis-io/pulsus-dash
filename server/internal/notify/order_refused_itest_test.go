@@ -114,7 +114,7 @@ func TestOrderRefusedSentAlone(t *testing.T) {
 			t.Errorf("idempotency keys %q %q %q %q, want one for each message", k(0), k(1), k(2), k(3))
 		}
 		// The delivery record (#765): the refused message is 1 failed and its own part 1 sent, beside A's
-		// message; the own part arrived last, so the mark is off.
+		// message; the deliveries after the refusal, A's first, clear the mark.
 		if got := storetest.QueryString(t, e.tdb.SuperURL, `SELECT concat_ws(' ', sum(c.sent), sum(c.failed), bool_or(h.last_failed), max(h.last_failed_status))
 			FROM (SELECT contact_point_id, sum(sent) sent, sum(failed) failed FROM notification_hour_counts GROUP BY 1) c
 			JOIN pipeline_integration_health h USING (contact_point_id) WHERE c.contact_point_id = $1`, cp); got != "2 1 f 413" {

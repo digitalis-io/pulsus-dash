@@ -79,10 +79,10 @@ describe('the last hour', () => {
     );
     expect(hourText({ delivered: 1, failed: 1 })).toBe('Last hour: 1 sent, 1 failed try');
     expect(hourText({ delivered: 0, failed: 1, unsent: 1 })).toBe(
-      'Last hour: 0 sent, 0 failed tries, 1 message never sent',
+      'Last hour: 0 sent, 0 failed tries, 1 message not sent',
     );
     expect(hourText({ delivered: 0, failed: 3, unsent: 2 })).toBe(
-      'Last hour: 0 sent, 1 failed try, 2 messages never sent',
+      'Last hour: 0 sent, 1 failed try, 2 messages not sent',
     );
   });
 
@@ -92,7 +92,7 @@ describe('the last hour', () => {
     [{ delivered: 0, failed: 2 }, false, 'everyTry'],
     [{ delivered: 1, failed: 2, unsent: 0 }, false, 'someTries'],
     [{ delivered: 0, failed: 2, unsent: 1 }, false, 'everyTry'],
-    [{ delivered: 0, failed: 1, unsent: 1 }, false, 'someUnsent'],
+    [{ delivered: 0, failed: 1, unsent: 1 }, false, 'noneSent'],
     [{ delivered: 4, failed: 1, unsent: 1 }, false, 'someUnsent'],
     [{ delivered: 4, failed: 0, unsent: 0 }, false, 'healthy'],
     [{ delivered: 0, failed: 0, unsent: 0 }, false, 'unknown'],
@@ -137,6 +137,10 @@ describe('the reason of the latest failure', () => {
       'Nothing was sent: the redaction rules could not be read.',
     ],
     [
+      { class: 'not_sent', reason: 'subscription_gone' },
+      'Nothing was sent: the browser’s subscription has ended. Add a new one.',
+    ],
+    [
       { class: 'not_sent', reason: 'integration_disabled' },
       'Nothing was sent: the integration was disabled.',
     ],
@@ -148,6 +152,11 @@ describe('the reason of the latest failure', () => {
     const [classes, reasons] = [members('class'), members('reason')];
     expect(classes.length).toBeGreaterThan(10);
     expect(reasons).toContain('secrets_unavailable');
+    // Only `internal` may be worded as a server error (review r2 #1).
+    const server = text({ class: 'not_sent', reason: 'internal' });
+    for (const reason of reasons.filter((r) => r !== 'internal' && !r.startsWith('egress'))) {
+      expect(text({ class: 'not_sent', reason }), reason).not.toBe(server);
+    }
     const said = [
       ...classes.map((c) => text({ class: c })),
       ...reasons.map((r) => text({ class: 'not_sent', reason: r })),

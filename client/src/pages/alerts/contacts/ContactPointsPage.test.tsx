@@ -248,7 +248,7 @@ describe('health in the list (#765 §4.3)', () => {
     expect((await cell()).textContent).toMatch(/Last message failed$/);
   });
 
-  it('reads a paused rule’s expiry as nothing sent, and a message never sent as degraded', async () => {
+  it('reads a paused rule’s expiry as nothing sent, and messages not sent by whether any was', async () => {
     await open([failed([], both, { delivered: 0, failed: 0 })]);
     await waitFor(async () => {
       expect((await cell()).textContent).toMatch(/Nothing sent in the last hour$/);
@@ -257,7 +257,13 @@ describe('health in the list (#765 §4.3)', () => {
     const h = health({ delivered: 2, failed: 1, unsent: 1 }, {});
     await open([point({ uid: 'a', name: 'Alpha', health: h })]);
     await waitFor(async () => {
-      expect((await cell()).textContent).toMatch(/Some messages never sent$/);
+      expect((await cell()).textContent).toMatch(/Some messages not sent$/);
+    });
+    cleanup();
+    const none = health({ delivered: 0, failed: 5, unsent: 5 }, {});
+    await open([point({ uid: 'a', name: 'Alpha', health: none })]);
+    await waitFor(async () => {
+      expect((await cell()).textContent).toMatch(/No message was sent$/);
     });
   });
 
