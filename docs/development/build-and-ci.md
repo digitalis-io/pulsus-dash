@@ -744,7 +744,8 @@ sets the `PULSUS_DASH_*` variables:
 - the datasource `http://localhost:4190` (the fake) with slug `demo`;
 - listen `localhost:PORT` and text logs;
 - alerting delivery off, except in `http` mode (#763), where contact point tests are really sent:
-  delivery on, `server.public_url` its own address, `egress.mode: allowlist` with only `127.0.0.1`,
+  delivery on, `server.public_url` its own address, `egress.mode: allowlist` with `127.0.0.1` and
+  `10.77.66.55` (a private address without an exception: the blocked address of #767, never dialled),
   `http` receivers, and an egress exception for the IPv4 loopback of the organisation whose id
   `migrate` prints. Nothing can leave the host: the receivers are the fake's hooks,
   `http://127.0.0.1:4190/__fake/hook/{status}/{id}` (a POST answers that status and is listed by
