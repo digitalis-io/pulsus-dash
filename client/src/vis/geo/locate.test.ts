@@ -14,13 +14,14 @@ import {
 } from './aliases';
 import { decodeGazetteer } from './decode';
 import gazT from './fixtures/gaz-t.json';
+import { packGazetteer, type GazetteerRow } from './fixtures/packGazetteer';
 import { locate, type GeoSource, type LocationOption, type LocationResult } from './locate';
 import type { Gazetteer } from './types';
 
-function gazetteer(extraCountries: unknown[][] = []): Gazetteer {
-  const j = structuredClone(gazT) as { country: unknown[][] };
-  j.country.push(...extraCountries);
-  const g = decodeGazetteer(j);
+function gazetteer(extraCountries: GazetteerRow[] = []): Gazetteer {
+  const j = structuredClone(gazT) as unknown as Record<string, GazetteerRow[]>;
+  j['country']?.push(...extraCountries);
+  const g = decodeGazetteer(packGazetteer(j));
   expect(g).not.toBeNull();
   return g as Gazetteer;
 }

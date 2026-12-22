@@ -138,6 +138,11 @@ Against a gazetteer holding the rows named (auto mode unless given):
 
 ## The assets
 
+The gazetteer is stored by column (version 2, #777): each table is the list of its columns, a text
+column one string joined by `|`, a number column the differences from the row before. The decoder
+turns it back into rows and then checks each one. Tests write a gazetteer by row and pack it with
+`fixtures/packGazetteer.ts`.
+
 Both files are compact UTF-8 JSON with the keys in the listed order (`v`, `q`, then the data
 members) and a trailing LF (T24 §5.12). Coordinates are integers x = round(lon · 100) and
 y = round(lat · 100), rounded half away from zero; the basemap's latitudes are clamped to ±85.0511.
@@ -151,7 +156,7 @@ y = round(lat · 100), rounded half away from zero; the basemap's latitudes are 
   azure 57). A code may repeat (60 region codes have two or more Natural Earth rows): such a
   lookup is `sharedCode`, not a guess.
 
-Sizes: 138 106 and 260 490 bytes raw; 31 441 and 91 842 bytes brotli, inside the `geoBasemap`
+Sizes: 138 106 and 203 497 bytes raw; 31 441 and 77 297 bytes brotli, inside the `geoBasemap`
 (40 000) and `geoGazetteer` (104 000) budgets of `ci:bundle-size`
 ([bundle budgets](../development/build-and-ci.md#bundle-budgets)).
 
@@ -225,10 +230,10 @@ København, Queretaro and Querétaro) are not listed.
 `decodeBasemap` and `decodeGazetteer` validate the whole asset and return null on the first
 violation; they never throw and never return part of an asset:
 
-- exactly the §5.12 top-level keys; integer `v` 1 and `q` 100; every field's type and pattern
-  (a2 `[A-Z]{2}` or `-99` and a3 `[A-Z]{3}` or `-99` in the basemap; region codes
+- exactly the §5.12 top-level keys; integer `v` (basemap 1, gazetteer 2) and `q` 100; every
+  field's type and pattern (a2 `[A-Z]{2}` or `-99` and a3 `[A-Z]{3}` or `-99` in the basemap; region codes
   `[A-Z]{2}-[A-Z0-9]{1,3}`, IATA `[A-Z]{3}`, providers `[a-z][a-z0-9]{1,15}`, ids `[a-z0-9-]{1,40}`);
-  names 1–100 code points; exact gazetteer row lengths;
+  names 1–100 code points; the exact number of gazetteer columns, all of one length;
 - integers only, |x| ≤ 18000, |y| ≤ 8505 (basemap) or 9000 (gazetteer);
 - even delta arrays; each ring ≥ 3 distinct points with no repeated consecutive point (the closing
   edge included); outer area > 0, hole area < 0; no empty polygon list;

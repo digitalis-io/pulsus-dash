@@ -5,7 +5,7 @@
  * `gallery.ts`, whose entries the engine-fixture generator loads.
  */
 import type { FrameData, SeriesFrame, StatSpec, TimeWindow } from '../engine/api';
-import { t } from '../i18n/t';
+import { t } from './t';
 import type { ExploreResult } from '../vis/autovis';
 import { statPlan } from '../vis/stat';
 import type { Thresholds } from '../vis/thresholds';
