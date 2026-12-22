@@ -199,3 +199,33 @@ SELECT state FROM delivery_activation;
 
 -- name: ActivationNow :one
 SELECT state FROM delivery_activation;
+
+-- NextOrderSeq is a digest member's place in its group's order lane (#789), taken when it is collected, under the
+-- dispatcher's group lock, as EnqueueDeliveryJobs takes a job's.
+-- name: NextOrderSeq :one
+SELECT nextval('delivery_order_seq')::bigint AS seq;
+
+-- TakeOpenMembers deletes the group's members of the integration's open digests and returns them (#789), with
+-- their digest's due time. A member without orderSeq (collected by an older dispatcher) stays. The digest
+-- keeps its members count: it is the last seq given.
+-- name: TakeOpenMembers :many
+WITH d AS (SELECT g.id, g.due_at FROM notify_digests g WHERE g.org_id = sqlc.arg(org_id) AND g.contact_point_id = sqlc.arg(contact_point_id)
+    AND g.integration_uid = sqlc.arg(integration_uid) AND g.state = 'open' ORDER BY g.id FOR UPDATE),
+x AS (DELETE FROM notify_digest_members m WHERE m.org_id = sqlc.arg(org_id) AND m.digest_id IN (SELECT d.id FROM d)
+    AND m.payload->>'groupKey' = sqlc.arg(group_key)::text AND m.payload->'orderSeq' IS NOT NULL
+  RETURNING m.digest_id, m.seq, m.idem_key, m.payload, m.coalesced_at, m.lineage_id)
+SELECT x.seq, x.idem_key, x.payload::text AS payload, x.coalesced_at, x.lineage_id, d.due_at FROM x JOIN d ON d.id = x.digest_id
+ORDER BY (x.payload->>'orderSeq')::bigint;
+
+-- name: DeleteDigestMembers :exec
+DELETE FROM notify_digest_members WHERE org_id = sqlc.arg(org_id) AND digest_id = sqlc.arg(digest_id) AND seq = ANY(sqlc.arg(seqs)::bigint[]);
+
+-- EarlierInLane is, by position (from 1), the lanes with an unfinished job before the place seqs[i] that no
+-- delivered job follows (#789): one that a delivered job follows is skipped. (Not as EXISTS: see PreviousInLane.)
+-- name: EarlierInLane :many
+SELECT u.ord::bigint AS ord
+FROM ROWS FROM (unnest(sqlc.arg(lanes)::bytea[]), unnest(sqlc.arg(seqs)::bigint[])) WITH ORDINALITY AS u(lane, seq, ord)
+WHERE (SELECT true FROM delivery_jobs p WHERE p.org_id = sqlc.arg(org_id) AND p.order_key = u.lane AND p.order_seq < u.seq AND p.done_at IS NULL
+    AND (SELECT true FROM delivery_jobs n WHERE n.org_id = p.org_id AND n.order_key = p.order_key AND n.order_seq > p.order_seq
+      AND n.status = 'delivered' LIMIT 1) IS NULL
+  LIMIT 1) IS NOT NULL;

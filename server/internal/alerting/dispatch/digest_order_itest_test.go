@@ -85,15 +85,17 @@ func (e *henv) wantTold(t *testing.T, rules map[uuid.UUID]string, want ...string
 	}
 }
 
-// refill returns every token of the worker's send logs and makes the waiting jobs due.
+// refill returns every token of the worker's send logs and makes the jobs that wait for one due.
 func (e *henv) refill(t *testing.T) {
 	t.Helper()
 	storetest.Exec(t, e.tdb.SuperURL, "DELETE FROM notify_rate_buckets WHERE org_id = $1 AND bucket LIKE 's:%'", uuid.UUID(e.org))
-	e.dueNow()
-	storetest.Exec(t, e.tdb.SuperURL, "UPDATE delivery_jobs SET digest_due_at = now() WHERE org_id = $1 AND done_at IS NULL AND digest_due_at > now()", uuid.UUID(e.org))
+	storetest.Exec(t, e.tdb.SuperURL, `UPDATE delivery_jobs SET due_at = CASE WHEN digest_due_at IS NULL THEN now() ELSE due_at END,
+		digest_due_at = CASE WHEN digest_due_at IS NULL THEN NULL ELSE now() END
+		WHERE org_id = $1 AND done_at IS NULL AND claim_expires_at IS NULL AND last_error = 'waiting for a send token'`, uuid.UUID(e.org))
 }
 
-// drain refills the send logs until no job waits.
+// drain refills the send logs until no job is left but those that wait for a later time, then makes these due and
+// goes on until every job has ended.
 func (e *henv) drain(t *testing.T) {
 	t.Helper()
 	waitFor(t, time.Minute, "every job ends", func() bool {
@@ -101,6 +103,11 @@ func (e *henv) drain(t *testing.T) {
 			return true
 		}
 		e.refill(t)
+		if e.n(t, `SELECT count(*) FROM delivery_jobs WHERE org_id = $1 AND done_at IS NULL AND (claim_expires_at IS NOT NULL
+			OR least(due_at, digest_due_at) < now() + interval '30 seconds')`, uuid.UUID(e.org)) == 0 {
+			e.dueNow()
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE delivery_jobs SET digest_due_at = now() WHERE org_id = $1 AND done_at IS NULL AND digest_due_at > now()", uuid.UUID(e.org))
+		}
 		time.Sleep(300 * time.Millisecond)
 		return false
 	})
@@ -161,9 +168,6 @@ func TestDigestAfterRetriedSingle(t *testing.T) {
 			e.passAt(t, d, w, at(4700))
 			e.drain(t)
 			got := e.told(t, rules)
-			if len(got) > 0 && got[0] != "o: A" {
-				t.Errorf("first %q, want the other group", got[0])
-			}
 			slices.Sort(got)
 			if want := []string{"digest h: A", "g: -A", "o: A"}; !slices.Equal(got, want) {
 				t.Errorf("delivered %q, want %q", got, want)
@@ -345,7 +349,8 @@ func TestDigestLeavesFailed(t *testing.T) {
 			if n := len(h.all()); n != 6 {
 				t.Errorf("%d requests, want 6: three tries of each", n)
 			}
-			step(130, "C")
+			e.alerts(t, g, t0.Add(130*time.Second), "SEV2", "C")
+			e.passesAt(t, d, w, t0.Add(130*time.Second+tt.GroupWait), func() bool { return e.plainJobs(t, e.org) == 5 })
 			e.drain(t)
 			e.wantTold(t, map[uuid.UUID]string{g: "g"}, "g: B C P -A")
 			names := map[string]string{fp(g, 1): "A", fp(g, 2): "B", fp(g, 3): "C", fp(g, 16): "P"}

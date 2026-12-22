@@ -775,7 +775,7 @@ type LaneJob struct {
 	Superseded bool
 }
 
-// EnqueueInLane inserts jobs, due now, each at its place Seq of its lane, ON CONFLICT (org_id, idem_key) DO
+// EnqueueInLane inserts jobs, due after their Wait, each at its place Seq of its lane, ON CONFLICT (org_id, idem_key) DO
 // NOTHING, and notifies dash_delivery_jobs; it returns the number inserted.
 func (t *OrgTx) EnqueueInLane(ctx context.Context, jobs []LaneJob) (int64, error) {
 	var n int64
@@ -787,7 +787,7 @@ func (t *OrgTx) EnqueueInLane(ctx context.Context, jobs []LaneJob) (int64, error
 			ContactPointID: pgUUID(j.ContactPointID), IntegrationUid: j.IntegrationUID, IntegrationIdx: j.IntegrationIdx, IntegrationKind: j.IntegrationKind,
 			Kind: j.Kind, MaxAttempts: j.MaxAttempts, TimeoutMs: j.TimeoutMs, ExpiresAt: pgtype.Timestamptz{Time: j.ExpiresAt, Valid: !j.ExpiresAt.IsZero()},
 			LifetimeMs: j.Lifetime.Milliseconds(), Fencing: j.Fencing, Payload: string(j.Payload), LineageID: optUUID(j.LineageID), OrderKey: j.OrderKey,
-			OrderSeq: j.Seq, CreatedAt: ts(j.CreatedAt)})
+			OrderSeq: j.Seq, CreatedAt: ts(j.CreatedAt), WaitMs: max(j.Wait, 0).Milliseconds(), Superseded: j.Superseded})
 		if err != nil {
 			return 0, fmt.Errorf("store: enqueue in lane: %w", err)
 		}

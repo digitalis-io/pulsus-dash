@@ -562,12 +562,15 @@ func (q *Queries) EnqueueDeliveryJobs(ctx context.Context, arg EnqueueDeliveryJo
 
 const enqueueInLane = `-- name: EnqueueInLane :execrows
 INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, integration_kind, kind, due_at,
-  max_attempts, timeout_ms, expires_at, fencing, payload, lineage_id, order_key, order_seq, created_at)
+  max_attempts, timeout_ms, expires_at, fencing, payload, lineage_id, order_key, order_seq, created_at,
+  status, last_error, done_at)
 VALUES ($1, $2, $3, $4, $5, $6,
-  $7, $8, now(), $9, $10,
-  COALESCE($11::timestamptz, now() + make_interval(secs => $12::bigint / 1000.0)), $13,
-  $14::text::jsonb, $15, $16::bytea, $17::bigint,
-  $18::timestamptz)
+  $7, $8, now() + make_interval(secs => $9::bigint / 1000.0), $10, $11,
+  COALESCE($12::timestamptz, now() + make_interval(secs => ($9::bigint + $13::bigint) / 1000.0)), $14,
+  $15::text::jsonb, $16, $17::bytea, $18::bigint,
+  least($19::timestamptz, now()), CASE WHEN $20::boolean THEN 'expired' ELSE 'pending' END,
+  CASE WHEN $20::boolean THEN 'superseded: newer notification' END,
+  CASE WHEN $20::boolean THEN now() + make_interval(secs => $9::bigint / 1000.0) END)
 ON CONFLICT (org_id, idem_key) DO NOTHING
 `
 
@@ -580,6 +583,7 @@ type EnqueueInLaneParams struct {
 	IntegrationIdx  int16
 	IntegrationKind string
 	Kind            string
+	WaitMs          int64
 	MaxAttempts     int64
 	TimeoutMs       int64
 	ExpiresAt       pgtype.Timestamptz
@@ -590,12 +594,15 @@ type EnqueueInLaneParams struct {
 	OrderKey        []byte
 	OrderSeq        int64
 	CreatedAt       pgtype.Timestamptz
+	Superseded      bool
 }
 
 // EnqueueInLane enqueues a job due now at a given place of its order lane (#790): a refused message's own part
 // takes the refused job's place, so the later jobs of the lane go on waiting. created_at is given, because the
-// history sorts by it: the own part comes after the refused job and before the later ones. Otherwise as
-// EnqueueDeliveryJobs.
+// history sorts by it: the own part comes after the refused job and before the later ones. It is never later
+// than now. wait_ms puts the due time and the expiry off. superseded (#789) inserts the job as one that a newer
+// one superseded: never sent, only read by PreviousInLane; its done_at, from which the prune counts, is then
+// its due time. The outcome and job log triggers run on UPDATE only. Otherwise as EnqueueDeliveryJobs.
 func (q *Queries) EnqueueInLane(ctx context.Context, arg EnqueueInLaneParams) (int64, error) {
 	result, err := q.db.Exec(ctx, enqueueInLane,
 		arg.OrgID,
@@ -606,6 +613,7 @@ func (q *Queries) EnqueueInLane(ctx context.Context, arg EnqueueInLaneParams) (i
 		arg.IntegrationIdx,
 		arg.IntegrationKind,
 		arg.Kind,
+		arg.WaitMs,
 		arg.MaxAttempts,
 		arg.TimeoutMs,
 		arg.ExpiresAt,
@@ -616,6 +624,7 @@ func (q *Queries) EnqueueInLane(ctx context.Context, arg EnqueueInLaneParams) (i
 		arg.OrderKey,
 		arg.OrderSeq,
 		arg.CreatedAt,
+		arg.Superseded,
 	)
 	if err != nil {
 		return 0, err
@@ -999,7 +1008,7 @@ FROM (SELECT p.org_id, p.id, p.idem_key, p.contact_point_id, p.integration_uid, 
             OR (a.error_class = 'smtp_reply' AND a.response_code BETWEEN 400 AND 499))))))
     AND (p.status <> 'failed' OR (SELECT true FROM delivery_jobs o WHERE o.org_id = p.org_id AND o.order_key = p.order_key
       AND o.order_seq = p.order_seq AND o.id <> p.id AND o.payload->'alone' = 'true'::jsonb LIMIT 1) IS NULL)
-  ORDER BY p.order_seq DESC LIMIT 1) q
+  ORDER BY p.order_seq DESC, p.created_at DESC LIMIT 1) q
 `
 
 type PreviousInLaneParams struct {
@@ -1026,7 +1035,8 @@ type PreviousInLaneRow struct {
 // A refused job and its own part (#790, payload alone) share an order_seq. The refused one is never read: its
 // own part stands for it, so when that is read past, the job before both is next. An own part is never
 // frozen here: it took over nothing, so the walk goes on to the jobs before it. (Not as NOT EXISTS: the
-// planner may hash that, and then reads the payload of every job of the organisation.)
+// planner may hash that, and then reads the payload of every job of the organisation.) An older worker may have
+// stored an own part without alone: created_at then says that it is read, not the refused one.
 func (q *Queries) PreviousInLane(ctx context.Context, arg PreviousInLaneParams) (PreviousInLaneRow, error) {
 	row := q.db.QueryRow(ctx, previousInLane,
 		arg.OrderSeq,
