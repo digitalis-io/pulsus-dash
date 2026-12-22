@@ -108,11 +108,13 @@ func (s *Service) setRole(ctx context.Context, tx *store.OrgTx, rc *core.Request
 		return err
 	}
 	*roleFlag(&row, role) = on
-	switch {
-	case row.IsFallback && row.IsHeartbeat:
+	if row.IsFallback && row.IsHeartbeat {
 		return errHeartbeatFallback
-	case row.IsHeartbeat && hasPagerDuty(stored):
-		return errHeartbeatPagerDuty
+	}
+	if row.IsHeartbeat {
+		if err := heartbeatRefused(stored); err != nil {
+			return err
+		}
 	}
 	if err := tx.UpdateContactPoint(ctx, row); err != nil {
 		return err

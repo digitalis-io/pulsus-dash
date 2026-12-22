@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "incidentio-alert-event-v2.schema.json",
+  "title": "incident.io HTTP alert source event",
+  "description": "The event the incident.io integration posts to an HTTP alert source (kind incidentio, T16 §4.9, ALR-055, #756). The stored body is this event, rendered once per delivery job; the source's token is a header of the request, never in the body. deduplication_key is one per integration and lineage of an alert group: firing opens or updates its alert, resolved closes it. A resolved event has the same shape, as incident.io requires title and status on it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["title", "status", "deduplication_key", "metadata"],
+  "properties": {
+    "title": { "description": "The finished title", "type": "string", "minLength": 1, "maxLength": 250 },
+    "status": { "enum": ["firing", "resolved"] },
+    "deduplication_key": { "description": "Lowercase hex HMAC-SHA256 of the kind, the group key, the integration uid and the lineage's thread", "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "description": { "description": "The finished text, as Markdown", "type": "string", "minLength": 1 },
+    "source_url": { "description": "The Alert Lens link of the first alert with a rule link", "type": "string", "minLength": 1 },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["severity", "firing", "resolved", "labels"],
+      "properties": {
+        "severity": { "enum": ["critical", "error", "warning", "info"] },
+        "firing": { "type": "integer", "minimum": 0 },
+        "resolved": { "type": "integer", "minimum": 0 },
+        "incident": { "description": "The incident's number (INC-n)", "type": "string", "minLength": 1 },
+        "labels": { "description": "The group's common labels", "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    }
+  }
+}

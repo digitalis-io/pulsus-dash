@@ -1709,6 +1709,51 @@ func (e IncidentMemberRole) Valid() bool {
 	}
 }
 
+// Defines values for IncidentioIntegrationKind.
+const (
+	IncidentioIntegrationKindIncidentio IncidentioIntegrationKind = "incidentio"
+)
+
+// Valid indicates whether the value is a known member of the IncidentioIntegrationKind enum.
+func (e IncidentioIntegrationKind) Valid() bool {
+	switch e {
+	case IncidentioIntegrationKindIncidentio:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IncidentioIntegrationCreateKind.
+const (
+	IncidentioIntegrationCreateKindIncidentio IncidentioIntegrationCreateKind = "incidentio"
+)
+
+// Valid indicates whether the value is a known member of the IncidentioIntegrationCreateKind enum.
+func (e IncidentioIntegrationCreateKind) Valid() bool {
+	switch e {
+	case IncidentioIntegrationCreateKindIncidentio:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IncidentioIntegrationWriteKind.
+const (
+	IncidentioIntegrationWriteKindIncidentio IncidentioIntegrationWriteKind = "incidentio"
+)
+
+// Valid indicates whether the value is a known member of the IncidentioIntegrationWriteKind enum.
+func (e IncidentioIntegrationWriteKind) Valid() bool {
+	switch e {
+	case IncidentioIntegrationWriteKindIncidentio:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InstanceFlag.
 const (
 	InstanceFlagAcked       InstanceFlag = "acked"
@@ -2317,15 +2362,18 @@ func (e PreviewIntegrationStatus) Valid() bool {
 
 // Defines values for PreviewPayload0Kind.
 const (
-	PreviewPayload0KindPagerduty PreviewPayload0Kind = "pagerduty"
-	PreviewPayload0KindSlack     PreviewPayload0Kind = "slack"
-	PreviewPayload0KindTeams     PreviewPayload0Kind = "teams"
-	PreviewPayload0KindWebhook   PreviewPayload0Kind = "webhook"
+	PreviewPayload0KindIncidentio PreviewPayload0Kind = "incidentio"
+	PreviewPayload0KindPagerduty  PreviewPayload0Kind = "pagerduty"
+	PreviewPayload0KindSlack      PreviewPayload0Kind = "slack"
+	PreviewPayload0KindTeams      PreviewPayload0Kind = "teams"
+	PreviewPayload0KindWebhook    PreviewPayload0Kind = "webhook"
 )
 
 // Valid indicates whether the value is a known member of the PreviewPayload0Kind enum.
 func (e PreviewPayload0Kind) Valid() bool {
 	switch e {
+	case PreviewPayload0KindIncidentio:
+		return true
 	case PreviewPayload0KindPagerduty:
 		return true
 	case PreviewPayload0KindSlack:
@@ -6798,6 +6846,68 @@ type IncidentPage struct {
 	NextCursor *string    `json:"nextCursor,omitempty"`
 }
 
+// IncidentioIntegration defines model for IncidentioIntegration.
+type IncidentioIntegration struct {
+	Disabled bool                      `json:"disabled"`
+	Kind     IncidentioIntegrationKind `json:"kind"`
+
+	// Settings An incident.io integration's settings as read (#756): the HTTP alert source's URL (plain) and its token (a secret).
+	Settings IncidentioSettings `json:"settings"`
+	Uid      IntegrationUid     `json:"uid"`
+}
+
+// IncidentioIntegrationKind defines model for IncidentioIntegration.Kind.
+type IncidentioIntegrationKind string
+
+// IncidentioIntegrationCreate defines model for IncidentioIntegrationCreate.
+type IncidentioIntegrationCreate struct {
+	Disabled *bool                           `json:"disabled,omitempty"`
+	Kind     IncidentioIntegrationCreateKind `json:"kind"`
+
+	// Settings An incident.io integration's settings on create: the source's URL and its token (1 to 512 visible ASCII characters, without Bearer; contact.token.invalid).
+	Settings IncidentioSettingsCreate `json:"settings"`
+	Uid      *IntegrationUid          `json:"uid,omitempty"`
+}
+
+// IncidentioIntegrationCreateKind defines model for IncidentioIntegrationCreate.Kind.
+type IncidentioIntegrationCreateKind string
+
+// IncidentioIntegrationWrite defines model for IncidentioIntegrationWrite.
+type IncidentioIntegrationWrite struct {
+	Disabled *bool                          `json:"disabled,omitempty"`
+	Kind     IncidentioIntegrationWriteKind `json:"kind"`
+
+	// Settings An incident.io integration's settings on update; an omitted token keeps the stored one while url stays the same (contact.secret.rebind_required at /token with another url: a token belongs to one source).
+	Settings IncidentioSettingsWrite `json:"settings"`
+	Uid      *IntegrationUid         `json:"uid,omitempty"`
+}
+
+// IncidentioIntegrationWriteKind defines model for IncidentioIntegrationWrite.Kind.
+type IncidentioIntegrationWriteKind string
+
+// IncidentioSettings An incident.io integration's settings as read (#756): the HTTP alert source's URL (plain) and its token (a secret).
+type IncidentioSettings struct {
+	// Token The only read form of a secret (T18-020); last4 only for values of 16 or more characters, and never for a value that ends in a credential (a Microsoft Teams URL).
+	Token SecretStatus `json:"token"`
+	Url   string       `json:"url"`
+}
+
+// IncidentioSettingsCreate An incident.io integration's settings on create: the source's URL and its token (1 to 512 visible ASCII characters, without Bearer; contact.token.invalid).
+type IncidentioSettingsCreate struct {
+	// Token Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	Token *SecretInput `json:"token"`
+	Url   string       `json:"url"`
+}
+
+// IncidentioSettingsWrite An incident.io integration's settings on update; an omitted token keeps the stored one while url stays the same (contact.secret.rebind_required at /token with another url: a token belongs to one source).
+type IncidentioSettingsWrite struct {
+	// Token Write form. value sets or replaces; null clears; absent, keep or an echoed SecretStatus changes nothing ({set:true} keeps the stored value, {set:false} creates nothing and deletes nothing).
+	Token *SecretInput `json:"token,omitempty"`
+
+	// Url The URL of an incident.io HTTP alert source: https://api.incident.io/v2/alert_events/http/<source ID>, without a query (contact.url.invalid)
+	Url *string `json:"url,omitempty"`
+}
+
 // InstanceCounts The rule's instances per non-normal state
 type InstanceCounts struct {
 	Error    int64 `json:"error"`
@@ -7550,7 +7660,7 @@ type PreviewPayload struct {
 type PreviewPayload0 struct {
 	Kind PreviewPayload0Kind `json:"kind"`
 
-	// Raw The exact body (pagerduty: the stored event, without its routing key)
+	// Raw The exact body (pagerduty: the stored event, without its routing key; incidentio: the stored event, without its token, which is a header)
 	Raw string `json:"raw"`
 }
 
@@ -9974,6 +10084,32 @@ func (t *Integration) MergePagerDutyIntegration(v PagerDutyIntegration) error {
 	return err
 }
 
+// AsIncidentioIntegration returns the union data inside the Integration as a IncidentioIntegration
+func (t Integration) AsIncidentioIntegration() (IncidentioIntegration, error) {
+	var body IncidentioIntegration
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromIncidentioIntegration overwrites any union data inside the Integration as the provided IncidentioIntegration
+func (t *Integration) FromIncidentioIntegration(v IncidentioIntegration) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeIncidentioIntegration performs a merge with any union data inside the Integration, using the provided IncidentioIntegration
+func (t *Integration) MergeIncidentioIntegration(v IncidentioIntegration) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 // AsUnsupportedIntegration returns the union data inside the Integration as a UnsupportedIntegration
 func (t Integration) AsUnsupportedIntegration() (UnsupportedIntegration, error) {
 	var body UnsupportedIntegration
@@ -10214,6 +10350,40 @@ func (t *IntegrationCreate) MergePagerDutyIntegrationCreate(v PagerDutyIntegrati
 	return err
 }
 
+// AsIncidentioIntegrationCreate returns the union data inside the IntegrationCreate as a IncidentioIntegrationCreate
+func (t IntegrationCreate) AsIncidentioIntegrationCreate() (IncidentioIntegrationCreate, error) {
+	var body IncidentioIntegrationCreate
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromIncidentioIntegrationCreate overwrites any union data inside the IntegrationCreate as the provided IncidentioIntegrationCreate
+func (t *IntegrationCreate) FromIncidentioIntegrationCreate(v IncidentioIntegrationCreate) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"incidentio"}`))
+	t.union = b
+	return err
+}
+
+// MergeIncidentioIntegrationCreate performs a merge with any union data inside the IntegrationCreate, using the provided IncidentioIntegrationCreate
+func (t *IntegrationCreate) MergeIncidentioIntegrationCreate(v IncidentioIntegrationCreate) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"incidentio"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t IntegrationCreate) Discriminator() (string, error) {
 	var discriminator struct {
 		Discriminator string `json:"kind"`
@@ -10230,6 +10400,8 @@ func (t IntegrationCreate) ValueByDiscriminator() (interface{}, error) {
 	switch discriminator {
 	case "email":
 		return t.AsEmailIntegrationCreate()
+	case "incidentio":
+		return t.AsIncidentioIntegrationCreate()
 	case "pagerduty":
 		return t.AsPagerDutyIntegrationCreate()
 	case "push":
@@ -10459,6 +10631,40 @@ func (t *IntegrationWrite) MergePagerDutyIntegrationWrite(v PagerDutyIntegration
 	return err
 }
 
+// AsIncidentioIntegrationWrite returns the union data inside the IntegrationWrite as a IncidentioIntegrationWrite
+func (t IntegrationWrite) AsIncidentioIntegrationWrite() (IncidentioIntegrationWrite, error) {
+	var body IncidentioIntegrationWrite
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromIncidentioIntegrationWrite overwrites any union data inside the IntegrationWrite as the provided IncidentioIntegrationWrite
+func (t *IntegrationWrite) FromIncidentioIntegrationWrite(v IncidentioIntegrationWrite) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"incidentio"}`))
+	t.union = b
+	return err
+}
+
+// MergeIncidentioIntegrationWrite performs a merge with any union data inside the IntegrationWrite, using the provided IncidentioIntegrationWrite
+func (t *IntegrationWrite) MergeIncidentioIntegrationWrite(v IncidentioIntegrationWrite) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"incidentio"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t IntegrationWrite) Discriminator() (string, error) {
 	var discriminator struct {
 		Discriminator string `json:"kind"`
@@ -10475,6 +10681,8 @@ func (t IntegrationWrite) ValueByDiscriminator() (interface{}, error) {
 	switch discriminator {
 	case "email":
 		return t.AsEmailIntegrationWrite()
+	case "incidentio":
+		return t.AsIncidentioIntegrationWrite()
 	case "pagerduty":
 		return t.AsPagerDutyIntegrationWrite()
 	case "push":

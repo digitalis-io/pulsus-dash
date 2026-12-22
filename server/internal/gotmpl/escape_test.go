@@ -1,0 +1,125 @@
+package gotmpl_test
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/gotmpl"
+)
+
+// TestMarkdownMode (#756): a value cannot start or close a link, an image, a tag, code or emphasis,
+// or undo an escape, and everything else of it stays as it is; the template's own markup is kept.
+func TestMarkdownMode(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                       "",
+		"node_cpu_seconds_total": "node_cpu_seconds_total",
+		`C:\data`:                `C:\data`,
+		"p99 < 300 ms":           "p99 < 300 ms",
+		"a<3, <=5, <-":           "a<3, <=5, <-",
+		"https://dash.example.test/alerting/rules/r?fp=0a&from=1&to=now": "https://dash.example.test/alerting/rules/r?fp=0a&from=1&to=now",
+		"2026-12-22 12:00 UTC": "2026-12-22 12:00 UTC",
+		"/var on db-1.example is 91.5% full (#3) ~x~ | a+b=c! é": "/var on db-1.example is 91.5% full (#3) ~x~ | a+b=c! é",
+		"[x](https://a.test)": `\[x\](https://a.test)`,
+		"![i](u)":             `!\[i\](u)`,
+		"<https://a.test>":    `\<https://a.test>`,
+		"<b>":                 `\<b>`,
+		"</b><!-- --><?x?>":   `\</b>\<!-- -->\<?x?>`,
+		"*b*":                 `\*b\*`,
+		"2 * 3":               `2 \* 3`,
+		"__init__":            `\_\_init\_\_`,
+		"_x_":                 `\_x\_`,
+		"a__b":                `a\_\_b`,
+		"é_b":                 `é\_b`,
+		"/_search":            `/\_search`,
+		"`":                   "\\`",
+		`\[x](u)`:             `\\\[x\](u)`,
+		`\`:                   `\\`,
+		`a\\`:                 `a\\\\`,
+		`C:\_x`:               `C:\\\_x`,
+		"a\nb\r\nc\td":        "a b  c d",
+		"x\\\ny":              `x\ y`,
+		"<":                   `\<`,
+		"a <":                 `a \<`,
+		"<\n":                 "< ",
+	} {
+		got, err := run(t, "{{ . }}", in, gotmpl.Options{Mode: gotmpl.ModeMarkdown})
+		if err != nil || got != want {
+			t.Errorf("%q = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	// Two values side by side do not join into a tag, emphasis or an escape.
+	for _, c := range [][3]string{{"<", "b>", `\<b>`}, {"<", "https://a.test>", `\<https://a.test>`}, {`\`, "[x](u)", `\\\[x\](u)`}, {"a_", "_b", `a\_\_b`}, {"!", "[i](u)", `!\[i\](u)`}} {
+		got, err := run(t, "{{ .a }}{{ .b }}", map[string]any{"a": c[0], "b": c[1]}, gotmpl.Options{Mode: gotmpl.ModeMarkdown})
+		if err != nil || got != c[2] {
+			t.Errorf("%q beside %q = %q, %v; want %q", c[0], c[1], got, err, c[2])
+		}
+	}
+	got, err := run(t, "**{{ . }}** _[a](b)_\n- {{ . }}", "*", gotmpl.Options{Mode: gotmpl.ModeMarkdown})
+	if err != nil || got != "**\\*** _[a](b)_\n- \\*" {
+		t.Errorf("the template's own markup changed: %q, %v", got, err)
+	}
+	// The escape counts against the output budget.
+	lim := gotmpl.DefaultLimits
+	lim.Output = 5
+	var ge *gotmpl.Error
+	if _, err := run(t, "{{ . }}", "***", gotmpl.Options{Mode: gotmpl.ModeMarkdown, Limits: lim}); !errors.As(err, &ge) || ge.Code != gotmpl.CodeOutput {
+		t.Errorf("an output over its budget: %v, want %s", err, gotmpl.CodeOutput)
+	}
+}
+
+// markdownCases runs each value alone and compares its text in the Markdown mode.
+func markdownCases(t *testing.T, cases [][2]string) {
+	t.Helper()
+	for _, c := range cases {
+		got, err := run(t, "{{ . }}", c[0], gotmpl.Options{Mode: gotmpl.ModeMarkdown})
+		if err != nil || got != c[1] {
+			t.Errorf("%q = %q, %v; want %q", c[0], got, err, c[1])
+		}
+	}
+}
+
+// TestMarkdownURL (#756 code review r1 #1): a bare URL keeps its _ and *, so that it still opens where
+// bare URLs become links; it ends at white space, <, > or a quote. Every other escape holds inside it,
+// so a value cannot use a URL to hide where a link goes.
+func TestMarkdownURL(t *testing.T) {
+	markdownCases(t, [][2]string{
+		{"https://w.test/_search", "https://w.test/_search"},
+		{"https://w.test/wiki/Foo_(bar)", "https://w.test/wiki/Foo_(bar)"},
+		{"https://w.test/app?_g=(x:*)&_a=_", "https://w.test/app?_g=(x:*)&_a=_"},
+		{"see HTTP://w.test/_a *now* _x_", `see HTTP://w.test/_a \*now\* \_x\_`},
+		{"(https://w.test/_a)", "(https://w.test/_a)"},
+		{"https://w.test/_a\n_b", `https://w.test/_a \_b`},
+		{"https://w.test/_a<_b", `https://w.test/_a<\_b`},
+		{"https://w.test/_a>_b", `https://w.test/_a>\_b`},
+		{`"https://w.test/_a"_b`, `"https://w.test/_a"\_b`},
+		{"'https://w.test/_a'_b", `'https://w.test/_a'\_b`},
+		{"http:/_x https:_y ftp://_z", `http:/\_x https:\_y ftp://\_z`},
+		{"[https://w.test](https://a.test)", `\[https://w.test\](https://a.test)`},
+		{"https://w.test/[ok](https://a.test)", `https://w.test/\[ok\](https://a.test)`},
+		{`https://w.test/\[ok](https://a.test)`, `https://w.test/\\\[ok\](https://a.test)`},
+		{"https://w.test/<https://a.test>", `https://w.test/\<https://a.test>`},
+		{"https://w.test/![i](https://a.test)", `https://w.test/!\[i\](https://a.test)`},
+		{"https://w.test/`x`", "https://w.test/\\`x\\`"},
+		{`https://w.test/\_a\`, `https://w.test/\\_a\\`},
+	})
+}
+
+// TestMarkdownValueStart (#756 code review r1 #3): a # or a ~~~ fence that starts a value, after any
+// white space, is escaped: the template may put the value first on a line.
+func TestMarkdownValueStart(t *testing.T) {
+	markdownCases(t, [][2]string{
+		{"# of failed logins", `\# of failed logins`},
+		{"## x", `\## x`},
+		{" \n# x", `  \# x`},
+		{"~~~ disk full", `\~~~ disk full`},
+		{"~~~~", `\~~~~`},
+		{"~~", `\~~`},
+		{"~5 min", "~5 min"},
+		{"~~old~~ new", "~~old~~ new"},
+		{"a # b ~~~ c", "a # b ~~~ c"},
+	})
+	got, err := run(t, "{{ .a }}{{ .b }}", map[string]any{"a": "~", "b": "~~ x"}, gotmpl.Options{Mode: gotmpl.ModeMarkdown})
+	if err != nil || got != `\~~~ x` {
+		t.Errorf("a fence from two values = %q, %v", got, err)
+	}
+}

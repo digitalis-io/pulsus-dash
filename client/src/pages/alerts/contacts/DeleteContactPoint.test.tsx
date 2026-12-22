@@ -269,14 +269,21 @@ describe('delete (#763 §4.7)', () => {
     });
   });
 
-  it('says that an open PagerDuty incident stays', async () => {
+  it.each([
+    ['pagerduty', 'PagerDuty'],
+    ['incidentio', 'incident.io'],
+  ])('says that what is open in %s stays', async (kind, name) => {
     const plain = await open({});
-    expect(within(await plain.press()).queryByText(/stays open there/)).toBeNull();
+    expect(within(await plain.press()).queryByText(/it stays open/)).toBeNull();
     cleanup();
-    const s = await open({}, { integrations: [integration('p1', 'pagerduty')] });
+    const s = await open({}, { integrations: [integration('p1', kind)] });
     const d = await s.press();
     await confirm(d);
-    expect(within(d).getByText(/stays open there/)).toBeTruthy();
+    expect(
+      within(d).getByText(
+        `If something is still open in ${name}, resolve it there: it stays open.`,
+      ),
+    ).toBeTruthy();
   });
 
   it('a second delete that finds nothing means it is deleted (review r2 #1)', async () => {

@@ -113,6 +113,9 @@ func Classify(err error, drained bool) Outcome {
 		case c == http.StatusUnauthorized && se.Reason == "token_rejected":
 			// A cached access token the receiver refused (#602): dropped, and retried with a new one.
 			o.Kind = KindRetryable
+		case c == http.StatusConflict && se.Reason == "conflict":
+			// incident.io's concurrent update (#756); any other receiver's 409 is permanent.
+			o.Kind = KindRetryable
 		}
 	case secrets.ClassOAuth2Token:
 		// A failed token request (#602 §4, ADR-0085): the token endpoint's 429 with its

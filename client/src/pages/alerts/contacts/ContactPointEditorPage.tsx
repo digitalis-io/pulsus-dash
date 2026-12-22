@@ -17,7 +17,6 @@ import {
   checkDraft,
   draftOf,
   isUnsupported,
-  leavesIncidents,
   MAX_INTEGRATIONS,
   newDraft,
   newIntegration,
@@ -32,6 +31,7 @@ import {
   type Role,
 } from '../../../alerts/contacts/draft';
 import {
+  barsHeartbeat,
   mapErrors,
   roleError,
   withoutField,
@@ -44,7 +44,7 @@ import {
   secretAt,
   type FormValue,
 } from '../../../alerts/contacts/form';
-import { KINDS, kindOf, type KindDef } from '../../../alerts/contacts/kinds';
+import { incidentNames, KINDS, kindOf, type KindDef } from '../../../alerts/contacts/kinds';
 import { needed, savedStatus } from '../../../alerts/contacts/secret';
 import { refusedText, resultText, type TestText } from '../../../alerts/contacts/testResult';
 import { tc, type ContactsMessageId } from '../../../alerts/contacts/t';
@@ -257,6 +257,11 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
   }
   if (!rolesSet && list.isSuccess && list.isFetchedAfterMount) setRolesSet(true);
 
+  /** Whose incidents and alerts stay open once the removed integrations are saved. */
+  const left = incidentNames(
+    (base?.integrations ?? []).filter((b) => !draft.integrations.some((i) => i.uid === b.uid)),
+  );
+
   const usedBy = useQuery({
     queryKey: ['contactPointUsedBy', base?.uid],
     queryFn: ({ signal }) => api.contactPointUsedBy(base?.uid ?? '', signal),
@@ -269,8 +274,7 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
   const live = useMemo(
     () =>
       errors.filter((e) => {
-        if (e.uid === null)
-          return e.key !== 'contact.isHeartbeat.pagerduty' || opensIncidents(draft);
+        if (e.uid === null) return !barsHeartbeat(e.key) || opensIncidents(draft);
         const i = draft.integrations.find((x) => x.uid === e.uid);
         if (i === undefined) return false;
         const f = kindOf(i.kind)?.fields.find((x) => x.pointer === e.field || x.pair === e.field);
@@ -860,14 +864,11 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
               {full && <span className={cx(styles['hint'])}>{tc('contacts.editor.full')}</span>}
             </div>
           )}
-          {base !== null &&
-            leavesIncidents(
-              base.integrations.filter((b) => !draft.integrations.some((i) => i.uid === b.uid)),
-            ) && (
-              <p className={cx(styles['hint'])} role="status">
-                {tc('contacts.pagerduty.left')}
-              </p>
-            )}
+          {left !== '' && (
+            <p className={cx(styles['hint'])} role="status">
+              {tc('contacts.incidents.left', { name: left })}
+            </p>
+          )}
           {base !== null && Object.keys(base.templates).length > 0 && (
             <p className={cx(styles['hint'])}>{tc('contacts.editor.templates')}</p>
           )}
@@ -875,7 +876,7 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
         <aside className={cx(styles['side'])} inert={busy}>
           <DeliveryCard
             delivery={draft.delivery}
-            incidents={opensIncidents(draft)}
+            incidents={incidentNames(draft.integrations)}
             errors={live}
             readOnly={readOnly}
             limits={base?.limitsState}
