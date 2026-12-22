@@ -2,7 +2,15 @@
  * The one change being made (#764 §4.3): its form, what it does before it is saved, and the save. A
  * save whose answer is lost is looked for in the policy before it is called lost.
  */
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type JSX } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  type JSX,
+  type ReactNode,
+} from 'react';
 import {
   isApiError,
   PolicyConflictError,
@@ -25,6 +33,7 @@ import { cx } from '../../../kit/cx';
 import base from '../contacts/Contacts.module.css';
 import { FormErrorSummary } from '../shared/FormErrorSummary';
 import { Impact } from './Impact';
+import { NOWHERE, Refusals } from './ImportPolicy';
 import { RouteForm } from './RouteForm';
 import { Nobody } from './RouteRow';
 import styles from './Routing.module.css';
@@ -39,6 +48,8 @@ export function Pending(p: {
   readonly tree: PolicyTree;
   readonly at: readonly number[];
   readonly known: Known;
+  /** What an import changes. */
+  readonly children?: ReactNode;
   readonly labels: RoutingDestinations['labels'];
   /** A save without an answer: the page looks for it in a newer version. */
   readonly onLost: (sent: Change) => void;
@@ -58,6 +69,9 @@ export function Pending(p: {
   const { change: c, policy, tree, at } = p;
   const form = 'form' in c ? c.form : null;
   const root = form !== null && at.length === 0;
+  // An import has no fields: what is refused of it is said at once, with its place.
+  const file = c.kind === 'import' ? c.file : null;
+  const place = file === null ? at : NOWHERE;
   const el = useRef<HTMLDivElement>(null);
   const [refused, setRefused] = useState<readonly ContactError[]>([]);
   /** The fields the user has left: a preview's refusal shows on them. */
@@ -78,7 +92,10 @@ export function Pending(p: {
   const { error, data } = preview;
   const invalid = isApiError(error, 'invalid');
   const failed = error !== null && !invalid;
-  const early = useMemo(() => (isApiError(error) ? mapErrors(error.fields, at) : []), [error, at]);
+  const early = useMemo(
+    () => (isApiError(error) ? mapErrors(error.fields, place) : []),
+    [error, place],
+  );
   useEffect(() => {
     if (refused.length > 0) {
       el.current?.querySelector<HTMLElement>('[data-error-summary]')?.focus();
@@ -104,7 +121,7 @@ export function Pending(p: {
         if (now === null || now.version === policy.version) setMessage(tr('lost'));
         else await p.renew(now);
       } else if (isApiError(e, 'invalid') && e.fields.length > 0) {
-        setRefused(mapErrors(e.fields, at));
+        setRefused(mapErrors(e.fields, place));
       } else setMessage(tc('contacts.editor.failed', { message: (e as Error).message }));
     }
     setSaving(null);
@@ -126,6 +143,7 @@ export function Pending(p: {
   // Only from an answer about the form as it is.
   const here = preview.busy ? undefined : data?.routes.find((r) => r.at.join() === at.join());
   const above = aboveOf(tree, at);
+  const gone = file === null ? [] : invalid ? early : refused;
   return (
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape, and leaving a field, from the controls inside
     <div
@@ -133,7 +151,11 @@ export function Pending(p: {
       role="group"
       tabIndex={-1}
       aria-label={
-        root ? tr('root') : tr('route', { n: numberOf(at), what: routeText(nodeAt(tree, at)) })
+        c.kind === 'import'
+          ? c.file.name
+          : root
+            ? tr('root')
+            : tr('route', { n: numberOf(at), what: routeText(nodeAt(tree, at)) })
       }
       className={cx(styles['pending'])}
       data-panel={c.kind}
@@ -166,7 +188,7 @@ export function Pending(p: {
         if (e.key === 'Escape' && !list && saving !== 'sent') p.onCancel();
       }}
     >
-      {refused.length > 0 && (
+      {file === null && refused.length > 0 && (
         <FormErrorSummary
           errors={refused}
           onGo={(e) => {
@@ -203,12 +225,20 @@ export function Pending(p: {
           )}
         </div>
       )}
+      {p.children}
       {c.kind === 'delete' && (
         <p className={cx(base['dialogText'])}>
           {tr('deletes', { n: count(nodeAt(policy.policy, at)) })}
         </p>
       )}
-      <Impact {...preview} />
+      {gone.length > 0 ? (
+        <div role="alert">
+          <strong>{tr('import.stale', { name: file?.name ?? '' })}</strong>
+          <Refusals errors={gone} />
+        </div>
+      ) : (
+        <Impact {...preview} />
+      )}
       <div className={cx(base['dialogActions'])}>
         <p className={cx(base['message'])} role="status">
           {message}
@@ -218,7 +248,7 @@ export function Pending(p: {
         </Button>
         <Button
           variant="primary"
-          isDisabled={saving !== null}
+          isDisabled={saving !== null || gone.length > 0}
           onPress={() => {
             if (failed) void send();
             else setSaving(policy.version);

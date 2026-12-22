@@ -18,7 +18,7 @@ export interface Conflict {
 }
 
 export function ConflictDialog(p: {
-  readonly change: Change;
+  readonly change: Exclude<Change, { kind: 'import' }>;
   readonly conflict: Conflict;
   readonly point: (uid: string | null) => Point;
   /** Drops the change. */

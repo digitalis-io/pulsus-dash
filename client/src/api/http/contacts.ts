@@ -13,6 +13,7 @@ import {
   type ApiErrorKind,
   type ContactPoint,
   type ContactPointBody,
+  type ContactPointRole,
   type ContactPointSaveResult,
   type ContactPointTestResult,
   type ContactPointUsedBy,
@@ -49,6 +50,7 @@ function contactError(status: number, body: unknown, conflict: ConflictOf): ApiE
     fields: (b.error?.fields ?? []).map((f) => ({
       pointer: f.pointer,
       messageKey: f.message_key,
+      ...('line' in f ? { line: f.line as number } : {}),
     })),
     ...(hint === undefined ? {} : { detail: { hint } }),
   });
@@ -105,6 +107,15 @@ export class HttpContacts {
           header: { 'If-Match': `"${etag}"` },
           ...(confirm === undefined ? {} : { query: { confirm } }),
         },
+      }),
+    );
+  }
+
+  moveRole(uid: string, role: ContactPointRole, from: string): Promise<ContactPointSaveResult> {
+    return call(() =>
+      this.client.POST(`${POINT}/roles/{role}`, {
+        params: { path: { uid, role } },
+        body: { from },
       }),
     );
   }

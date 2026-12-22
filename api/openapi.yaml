@@ -706,6 +706,23 @@ paths:
         '200': { description: The used-by answer, content: { application/json: { schema: { $ref: '#/components/schemas/ContactPointUsedBy' } } } }
         '404': { description: Contact point not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/alerting/contact-points/{uid}/roles/{role}:
+    post:
+      operationId: moveContactPointRole
+      tags: [alerting]
+      description: 'Moves a role (#764) from the contact point that holds it to this one, in one transaction, so that no read sees none or two. from is the holder the caller was shown: when another one holds the role now nothing is written. Repeating a move that succeeded answers changed false. Both contact points go up one version, each audited as contact_point.update. Neither a provisioned contact point''s role nor one for it is moved. Hand-written handler; excluded from server generation.'
+      x-permission: alert.contact.write
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+        - { name: role, in: path, required: true, schema: { $ref: '#/components/schemas/ContactPointRole' } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ContactPointRoleMove' } } } }
+      responses:
+        '200': { description: 'Moved, or held already (changed false), with the contact point as it is now', headers: { ETag: { description: Strong entity tag of the contact point's version, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ContactPointSaveResult' } } } }
+        '400': { description: Not a ContactPointRoleMove, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: 'Contact point not found, or no such role', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'Another contact point holds the role than from (hint.reason holder_changed; hint.holder is its uid and name, null when none does), or one of the two is provisioned (contact_point_managed)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '422': { description: 'A save''s refusal of the role (contact.isHeartbeat.fallback or contact.isHeartbeat.pagerduty at /isHeartbeat)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/contact-points/{uid}/integrations/{integration}/test:
     post:
       operationId: testContactPointIntegration
@@ -4781,6 +4798,8 @@ components:
       properties:
         items: { type: array, maxItems: 1000, items: { $ref: '#/components/schemas/ContactPointSummary' } }
         truncated: { type: boolean }
+    ContactPointRole: { type: string, x-go-type: string, enum: [default, fallback, heartbeat] }
+    ContactPointRoleMove: { type: object, additionalProperties: false, required: [from], properties: { from: { type: string, description: The uid of the contact point shown as the role's holder } } }
     ContactPointSaveResult: { type: object, additionalProperties: false, required: [contactPoint, changed], properties: { contactPoint: { $ref: '#/components/schemas/ContactPoint' }, changed: { type: boolean } } }
     ContactPointConflict: { type: object, additionalProperties: false, required: [error, current], description: A stale If-Match; current is the contact point as it is now., properties: { error: { $ref: '#/components/schemas/ErrorBody' }, current: { $ref: '#/components/schemas/ContactPoint' } } }
     ContactPointTestResult:

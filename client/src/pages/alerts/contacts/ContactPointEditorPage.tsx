@@ -21,6 +21,7 @@ import {
   MAX_INTEGRATIONS,
   newDraft,
   newIntegration,
+  onlyMoved,
   opensIncidents,
   rebase,
   ROLES,
@@ -76,7 +77,8 @@ import { ConflictDialog } from './ConflictDialog';
 import styles from './Contacts.module.css';
 import { DeleteContactPoint } from './DeleteContactPoint';
 import { IntegrationCard, type TestRun } from './IntegrationCard';
-import { DeliveryCard, HealthCard, RolesCard, UsedByCard } from './SideCards';
+import { MoveRole } from './MoveRole';
+import { DeliveryCard, HealthCard, PROVISIONED, RolesCard, UsedByCard } from './SideCards';
 
 /** What a create hands to the page of the new contact point, read once and cleared. */
 interface Arrival {
@@ -89,7 +91,6 @@ function arrivalOf(state: unknown): Arrival {
   return typeof state === 'object' && state !== null ? state : {};
 }
 
-const PROVISIONED = 'provisioning:';
 /** The one provisioned contact point the operator may delete here (T19 §4.6). */
 const HEARTBEAT_OWNER = 'provisioning:heartbeat';
 
@@ -198,6 +199,8 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
   const [tests, setTests] = useState<Readonly<Record<string, TestRun>>>({});
   const [conflict, setConflict] = useState<ContactPoint | null>(null);
   const [deleting, setDeleting] = useState(false);
+  /** The role being moved here, and who had it when that was asked. */
+  const [moving, setMoving] = useState<{ role: Role; holder: ContactPointSummary } | null>(null);
   const [removing, setRemoving] = useState<IntegrationDraft | null>(null);
   const [refusedAsManaged, setRefusedAsManaged] = useState(false);
   /** Where the focus goes after the next render: the error summary, or a field (`uid|pointer`). */
@@ -396,6 +399,26 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
     return next;
   };
 
+  /**
+   * A role moved here is stored at once: the answer is the base now, and what was typed stays
+   * unsaved, with the role on, or the next save would clear it. When someone else changed more than
+   * that, the base stays, so that the next save shows what changed.
+   */
+  const moved = (role: Role, cp: ContactPoint, from: string): void => {
+    const on = (d: ContactDraft): ContactDraft => ({ ...d, roles: { ...d.roles, [role]: true } });
+    const next = base !== null && onlyMoved(base, cp, role);
+    setDraft((d) => on(next ? rebase(d, cp) : d));
+    setClean((d) => (next ? draftOf(cp) : on(d)));
+    setErrors((e) => withoutField(e, null, `/${role}`));
+    setMessage(null);
+    setMoving(null);
+    // The button that asked is gone.
+    setFocus({ field: `|/${role}` });
+    void queryClient.invalidateQueries({ queryKey: CONTACT_POINTS_KEY });
+    void queryClient.invalidateQueries({ queryKey: ['contactPointUsedBy', cp.uid] });
+    announcer.announce(tc('contacts.move.done', { role: tc(`contacts.role.${role}`), from }));
+  };
+
   const runTest = async (d: ContactDraft, uid: string): Promise<void> => {
     const tested = d.integrations.find((i) => i.uid === uid);
     if (d.base === null || tested === undefined) return;
@@ -480,8 +503,9 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
 
   /**
    * A create under the client's own uid (§4.4): when its answer is lost the contact point is read
-   * by that uid. One that an earlier, lost create made holds that create's content, so the draft
-   * is kept over it and saved again by the user.
+   * by that uid. At version 1 it holds what this page sent: one that an earlier, lost create made is
+   * kept under the draft, which the user saves again. At any later version someone else has changed
+   * it: a conflict, for the user to decide.
    */
   const create = async (d: ContactDraft, test?: string): Promise<void> => {
     let landed: ContactPoint;
@@ -499,6 +523,10 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
         setMessage(
           tc(isApiError(e2, 'notFound') ? 'contacts.editor.notCreated' : 'contacts.editor.lost'),
         );
+        return;
+      }
+      if (landed.version > 1) {
+        setConflict(landed);
         return;
       }
       if (taken || lostCreate.current) {
@@ -607,10 +635,11 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
   const holders = useMemo(() => {
     const out: Partial<Record<Role, ContactPointSummary>> = {};
     for (const p of list.data?.items ?? []) {
-      if (p.uid !== draft.uid) for (const r of ROLES) if (p[r]) out[r] = p;
+      // One whose role was moved here may still be in the list.
+      if (p.uid !== draft.uid) for (const r of ROLES) if (p[r] && base?.[r] !== true) out[r] = p;
     }
     return out;
-  }, [list.data, draft.uid]);
+  }, [list.data, draft.uid, base]);
 
   const used = usedBy.data;
   /** A saved contact point no route sends to: what to do about it, unless another role feeds it. */
@@ -854,6 +883,14 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
             errors={live}
             readOnly={readOnly}
             to={to}
+            onMove={
+              readOnly || base === null
+                ? undefined
+                : (role) => {
+                    const holder = holders[role];
+                    if (holder !== undefined) setMoving({ role, holder });
+                  }
+            }
             onChange={(role, on) => {
               setRolesSet(true);
               change((x) => ({ ...x, roles: { ...x.roles, [role]: on } }), null, `/${role}`);
@@ -880,6 +917,14 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
           onLoad={() => {
             accept(conflict, null);
             setConflict(null);
+            // One that was being created has an address of its own now.
+            if (base === null) {
+              guard.allow();
+              void navigate(
+                { ...to(conflict.uid), search: location.search },
+                { replace: true, state: null },
+              );
+            }
           }}
           onSaveMine={() => {
             const mine = rebase(draft, conflict);
@@ -889,6 +934,23 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
           }}
           onClose={() => {
             setConflict(null);
+          }}
+        />
+      )}
+      {moving !== null && base !== null && (
+        <MoveRole
+          role={moving.role}
+          point={base}
+          holder={moving.holder}
+          items={list.data?.items ?? []}
+          routing={{ pathname: `/t/${tenant}/alerts/routing`, search: contextSearchString(search) }}
+          onMoved={(cp, from) => {
+            moved(moving.role, cp, from);
+          }}
+          onClose={() => {
+            setMoving(null);
+            // Someone else may have it by now.
+            void queryClient.invalidateQueries({ queryKey: CONTACT_POINTS_KEY });
           }}
         />
       )}
