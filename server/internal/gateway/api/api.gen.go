@@ -6177,6 +6177,15 @@ type ContactPointRateLimit struct {
 	IntervalSeconds int `json:"intervalSeconds"`
 }
 
+// ContactPointRole defines model for ContactPointRole.
+type ContactPointRole = string
+
+// ContactPointRoleMove defines model for ContactPointRoleMove.
+type ContactPointRoleMove struct {
+	// From The uid of the contact point shown as the role's holder
+	From string `json:"from"`
+}
+
 // ContactPointSaveResult defines model for ContactPointSaveResult.
 type ContactPointSaveResult struct {
 	Changed      bool         `json:"changed"`

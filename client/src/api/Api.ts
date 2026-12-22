@@ -28,10 +28,12 @@ import type {
   ContactPoint,
   ContactPointBody,
   ContactPointPage,
+  ContactPointRole,
   ContactPointSaveResult,
   ContactPointTestResult,
   ContactPointUsedBy,
   NotificationPolicy,
+  PolicyImport,
   PolicySaveResult,
   PolicyTree,
   RoutingDestinations,
@@ -295,6 +297,13 @@ export interface Api {
    */
   getPolicy(signal?: AbortSignal): Promise<NotificationPolicy>;
   savePolicy(etag: string, tree: PolicyTree): Promise<PolicySaveResult>;
+  /**
+   * What a YAML file would make of the policy: a dry run, which writes nothing. A file that does not
+   * convert is `invalid`, its fields with their lines.
+   */
+  importPolicy(yaml: string, signal?: AbortSignal): Promise<PolicyImport>;
+  /** The policy stored, as YAML. */
+  exportPolicy(): Promise<string>;
   /** Where the rules' alerts go, and with a draft policy which rules it moves. */
   routingDestinations(
     req: RoutingDestinationsRequest,
@@ -323,6 +332,11 @@ export interface Api {
    */
   deleteContactPoint(uid: string, etag: string, confirm?: string): Promise<void>;
   contactPointUsedBy(uid: string, signal?: AbortSignal): Promise<ContactPointUsedBy>;
+  /**
+   * Moves a role to the contact point from `from`, the holder shown. Another holds it: `conflict`
+   * with `hint.reason` `holder_changed` and `hint.holder`, its uid and name, or null.
+   */
+  moveRole(uid: string, role: ContactPointRole, from: string): Promise<ContactPointSaveResult>;
   /** Sends a test message through one saved integration (ALR-061). */
   testIntegration(
     uid: string,

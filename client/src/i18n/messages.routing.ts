@@ -86,6 +86,28 @@ export const routingMessages = {
   deletes: 'Deletes this route and the {n} inside it.',
   leave: 'Your change to the routing is not saved.',
 
+  // YAML (§4.7).
+  import: 'Import',
+  export: 'Export',
+  'import.reading': 'Checking {name}…',
+  'import.refused': '{name} cannot be imported. Nothing was changed.',
+  'import.unread': '{name} could not be read.',
+  'import.stale': 'This can’t be saved any more. Correct {name} and import it again.',
+  'import.big': '{name} is larger than 1 MB.',
+  'import.replaces': 'Replaces the whole routing with {name}.',
+  'import.routes': 'Routes: {added} added, {removed} removed, {changed} changed',
+  'import.order': 'The routes are tried in another order',
+  'import.mutes': 'Muting between alerts: {added} added, {removed} removed, {changed} changed',
+  'import.root': 'Alerts that match no route will go to {now}. Now: {was}.',
+  'import.rootStays': 'Alerts that match no route still go to {now}.',
+  'import.rootOther': 'How they are grouped or timed changes.',
+  'import.rootOwner': 'Whether the owner of the origin gets them changes.',
+  'import.ignored': 'Left out: {keys}',
+  'import.again':
+    '{name} saved v{n} meanwhile. This is what the import changes now, not saved yet.',
+  'save.import': 'Replace routing',
+  'export.failed': 'The routing could not be exported.',
+
   // Before you save (§4.3).
   impact: 'Before you save',
   'impact.fix': 'Complete the fields to see which rules move.',
@@ -148,10 +170,17 @@ export const routingMessages = {
 
   // Refusals (§4.5).
   at: 'Route {n}',
+  atMute: 'Muting rule {n}',
+  line: 'Line {n}',
   'error.duration.invalid': 'Use 30s, 5m or 4h.',
   'error.duration.range':
     'Out of range: repeat may not be shorter than the interval, which is at least 1s.',
   'error.group_by.invalid': 'Give at least one label name, separated by commas.',
+  'error.import.matcher': 'This matcher cannot be read.',
+  'error.import.receiver_ambiguous': 'Several contact points have this name: use the uid.',
+  'error.import.receiver_unknown': 'No contact point has this uid or name.',
+  'error.import.unsupported': 'This is not supported here.',
+  'error.import.yaml': 'Not a YAML document, or it uses anchors, tags or repeated keys.',
   'error.limits.depth': 'Routes can be 12 levels deep at most.',
   'error.limits.matchers': 'A route can have 32 labels at most.',
   'error.limits.routes': 'There can be 500 routes at most.',

@@ -149,6 +149,29 @@ describe('rebase (#763 §4.4)', () => {
   });
   const mine: ContactDraft = { ...edit(draftOf(was), { '/method': 'PUT' }), name: 'Mine' };
 
+  it('takes their roles, but for those I changed (#764 part B)', () => {
+    const roles = (p: Record<string, unknown>) => rebase(mine, { ...now, ...p }).roles;
+    expect(roles({ isDefault: true, isFallback: true })).toEqual({
+      isDefault: true,
+      isFallback: true,
+      isHeartbeat: false,
+    });
+    const on: ContactDraft = { ...mine, roles: { ...mine.roles, isDefault: true } };
+    expect(rebase(on, { ...now, isFallback: true }).roles).toMatchObject({
+      isDefault: true,
+      isFallback: true,
+    });
+    const had = draftOf({ ...was, isDefault: true });
+    const off: ContactDraft = { ...had, roles: { ...had.roles, isDefault: false } };
+    expect(rebase(off, { ...now, isDefault: true }).roles.isDefault).toBe(false);
+    // Never moved away behind my back, and back again by my save.
+    expect(rebase(had, now).roles.isDefault).toBe(false);
+    // A create whose answer was lost: the draft is what the user wants.
+    expect(rebase({ ...mine, base: null }, { ...now, isDefault: true }).roles.isDefault).toBe(
+      false,
+    );
+  });
+
   it('keeps their templates, unknown members and un-owned settings, and my form', () => {
     const b = json(toBody(rebase(mine, now)));
     expect(b['name']).toBe('Mine');

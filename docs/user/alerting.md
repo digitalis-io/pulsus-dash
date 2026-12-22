@@ -755,8 +755,12 @@ has no role and no route says "No alerts are sent here yet".
 | Fallback | a warning when alerting itself is in trouble ([when alerting itself fails](#when-alerting-itself-fails)) | one, not the heartbeat |
 | Heartbeat | a message about once a minute while alerting works ([the heartbeat](#the-heartbeat-a-dead-mans-switch)) | one, not the fallback |
 
-A role another contact point has is off, with a link to that contact point: take it away there
-first. A contact point can hold up to 20 integrations. Switch one off with **Enabled** to keep its
+A role another contact point has is off, with a link to that contact point. **Move here** takes it over in
+one step, so alerts are never without a default in between. It first says what that changes: for
+Default, whether Routing uses the default contact point at all and which routes follow it; and whether
+this contact point can send. The move is stored at once; other changes you typed stay unsaved. If someone
+else moved the role meanwhile, nothing happens and you see who has it now. A role is moved only between
+saved contact points that the deployment does not manage. A contact point can hold up to 20 integrations. Switch one off with **Enabled** to keep its
 settings without sending through it.
 
 **Secrets** (webhook URLs, passwords, tokens, keys) are never shown again after a save. A saved one
@@ -896,6 +900,12 @@ To send a team's alerts somewhere else:
   top of theirs and waits for you to save; if they changed the same route, you see both and choose.
 - **In use.** After a save the page says "v9 is taking effect…" until the server that sends alerts
   follows it, normally within seconds.
+- **Export** saves the stored policy as a YAML file. **Import** replaces the whole policy with a file
+  ([what a file can hold](#importing-a-route-block)). Nothing is saved yet: you first see how many routes
+  and mutes are added, removed and changed, where alerts that match no route will go, what was left out of
+  the file, and the rules that will move. **Replace routing** saves exactly that. If someone else
+  saved meanwhile, it is worked out again on top of theirs, for you to check. A file with an error
+  changes nothing; each error has its line.
 - Routes to the owner of the origin and [inhibition](#inhibition-one-root-cause-one-page) are shown,
   not edited, and kept as they are.
 
@@ -961,7 +971,8 @@ alert fires, a *target* alert with the same values of the `equal` labels does no
 
 #### Importing a route block
 
-A YAML route block written for other alerting tools imports into the policy (#635), through
+A YAML route block written for other alerting tools imports into the policy (#635), with **Import** on the
+[Routing page](#where-an-alert-goes) or through
 `POST …/notification-policy/import` ([API](../server/alert-routing.md#yaml-import-and-export)):
 `?dryRun=true` shows the result and what would change without saving; without it the policy is
 saved (send the policy's `ETag` as `If-Match`).
@@ -975,7 +986,8 @@ saved (send the policy's `ETag` as `If-Match`).
   yet (a 422 names the line). Other top-level sections (`global`, `receivers`) are listed as
   ignored.
 - `GET …/notification-policy/export` writes the policy back as YAML; importing it again changes
-  nothing.
+  nothing, unless the root names today's default contact point (it then follows the default) or has no
+  grouping of its own (it then sends one notification per contact point).
 
 #### What uses a contact point
 

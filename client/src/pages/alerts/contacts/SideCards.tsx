@@ -32,6 +32,9 @@ function SideCard(p: { readonly title: string; readonly children: ReactNode }): 
   );
 }
 
+/** Managed by the deployment: this app does not edit it. */
+export const PROVISIONED = 'provisioning:';
+
 const errorAt = (errors: readonly ContactError[], field: string): string | null =>
   errors.find((e) => e.uid === null && e.field === field)?.text ?? null;
 
@@ -118,6 +121,8 @@ export function RolesCard(p: {
   readonly errors: readonly ContactError[];
   readonly readOnly: boolean;
   readonly to: (uid: string) => To;
+  /** Asks before a holder's role is moved here; absent where it cannot be. */
+  readonly onMove?: ((role: Role) => void) | undefined;
   readonly onChange: (role: Role, on: boolean) => void;
 }): JSX.Element {
   return (
@@ -155,6 +160,24 @@ export function RolesCard(p: {
             >
               {tc(`contacts.role.${r}`)}
             </CheckField>
+            {p.onMove !== undefined &&
+              holder !== undefined &&
+              !on &&
+              !barred &&
+              holder.managedBy?.startsWith(PROVISIONED) !== true && (
+                <div className={cx(styles['line'], styles['indent'])}>
+                  <Button
+                    variant="ghost"
+                    className={cx(styles['quiet'])}
+                    aria-label={tc('contacts.move.label', { role: tc(`contacts.role.${r}`) })}
+                    onPress={() => {
+                      p.onMove?.(r);
+                    }}
+                  >
+                    {tc('contacts.move')}
+                  </Button>
+                </div>
+              )}
           </div>
         );
       })}

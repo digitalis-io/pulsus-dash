@@ -35,7 +35,7 @@ const (
 
 var integrationUIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,19}$`)
 
-// contactRoutes serves the six contact-point routes over Deps.ContactPoints.
+// contactRoutes serves the contact-point routes over Deps.ContactPoints.
 type contactRoutes struct{ d Deps }
 
 func (a *contactRoutes) mount(r chi.Router) {
@@ -46,6 +46,56 @@ func (a *contactRoutes) mount(r chi.Router) {
 	r.Delete(contactsRoute+"/{uid}", a.remove)
 	r.Post(contactsRoute+"/{uid}/integrations/{integration}/test", a.test)
 	r.Get(contactsRoute+"/{uid}/used-by", a.usedBy)
+	r.Post(contactsRoute+"/{uid}/roles/{role}", a.moveRole)
+}
+
+// ContactRoles moves a role of a contact point service (#764; contacts.Service).
+type ContactRoles interface {
+	MoveRole(ctx context.Context, rc *core.RequestCtx, uid string, role core.ContactPointRole, from string) (core.ContactPointSaveResult, error)
+}
+
+// moveRole answers POST …/contact-points/{uid}/roles/{role}: 200 with the contact point and whether
+// the role moved, 404 for a contact point or role that is not there, 409, 422.
+func (a *contactRoutes) moveRole(w http.ResponseWriter, r *http.Request) {
+	if !a.available(w) {
+		return
+	}
+	uid, ok := contactUID(w, r)
+	if !ok {
+		return
+	}
+	role := core.ContactPointRole(chi.URLParam(r, "role"))
+	switch role {
+	case core.RoleDefault, core.RoleFallback, core.RoleHeartbeat:
+	default:
+		WriteError(w, http.StatusNotFound, api.NotFound, "no such role")
+		return
+	}
+	body, ok := contactBody(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		From string `json:"from"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil || !uidPattern.MatchString(req.From) {
+		WriteError(w, http.StatusBadRequest, api.Invalid, msgInvalidRequest)
+		return
+	}
+	m, ok := a.d.ContactPoints.(ContactRoles)
+	if !ok {
+		WriteError(w, http.StatusServiceUnavailable, api.Unavailable, msgUnavailable)
+		return
+	}
+	res, err := m.MoveRole(r.Context(), annotationRC(r.Context()), uid, role, req.From)
+	if err != nil {
+		a.fail(r.Context(), w, "move-role", err)
+		return
+	}
+	w.Header().Set("ETag", etag(res.ContactPoint.Version))
+	writeJSON(w, http.StatusOK, cpSaveResultJSON{ContactPoint: toCPJSON(res.ContactPoint), Changed: res.Changed})
 }
 
 // ContactUsage is the used-by read of a contact point service (#635 §3.3; contacts.Service).
@@ -232,6 +282,9 @@ func (a *contactRoutes) fail(ctx context.Context, w http.ResponseWriter, op stri
 		}
 		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: msgContactInUse,
 			Hint: hint("reason", ce.Reason, "refs", map[string]any{"versions": versions, "groups": ce.Refs.Groups})})
+	case errors.As(err, &ce) && ce.Reason == core.ConflictHolderChanged:
+		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: "another contact point holds the role",
+			Hint: hint("reason", ce.Reason, "holder", ce.Holder)})
 	case errors.As(err, &ce):
 		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: msgContactConflict, Hint: hint("reason", ce.Reason)})
 	case errors.Is(err, core.ErrDeliveryDisabled):

@@ -12,6 +12,7 @@ import {
   type ContactPoint,
   type ContactPointBody,
   type ContactPointPage,
+  type ContactPointRole,
   type ContactPointSaveResult,
   type ContactPointTestResult,
   type ContactPointUsedBy,
@@ -65,6 +66,12 @@ function storedAt(was: unknown, node: Tree, i: number): unknown {
     (x) => isTree(x) && String(x['name']).toLowerCase() === name.toLowerCase(),
   ) as unknown;
 }
+
+const FLAG = {
+  default: 'isDefault',
+  fallback: 'isFallback',
+  heartbeat: 'isHeartbeat',
+} as const;
 
 export class StubContacts {
   private readonly points = new Map<string, ContactPoint>();
@@ -206,6 +213,29 @@ export class StubContacts {
     const p = this.write(body, this.writable(uid, etag));
     this.points.set(uid, p);
     return { contactPoint: structuredClone(p), changed: true };
+  }
+
+  moveRole(uid: string, role: ContactPointRole, from: string): ContactPointSaveResult {
+    const flag = FLAG[role];
+    const [to, holder] = [this.find(uid), [...this.points.values()].find((p) => p[flag])];
+    if (holder === to) return { contactPoint: structuredClone(to), changed: false };
+    if ([to, holder].some((p) => p?.managedBy?.startsWith('provisioning:') === true)) {
+      throw conflict('contact_point_managed');
+    }
+    if (holder?.uid !== from) {
+      const who = holder === undefined ? null : { uid: holder.uid, name: holder.name };
+      throw new ApiError('conflict', 'contact point conflict', {
+        detail: { hint: { reason: 'holder_changed', holder: who } },
+      });
+    }
+    const set = (p: ContactPoint, on: boolean): ContactPoint => {
+      const version = p.version + 1;
+      const next = { ...p, [flag]: on, version, etag: String(version) };
+      this.points.set(p.uid, next);
+      return next;
+    };
+    set(holder, false);
+    return { contactPoint: structuredClone(set(to, true)), changed: true };
   }
 
   usedBy(uid: string): ContactPointUsedBy {

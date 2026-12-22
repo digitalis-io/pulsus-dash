@@ -22,15 +22,55 @@ import { ModalDialog } from '../../../kit/Dialog';
 import { UsedByList } from '../shared/UsedByList';
 import styles from './Contacts.module.css';
 
+/** What names a contact point: policy versions and open notifications. */
+interface Refs {
+  readonly versions: readonly number[];
+  readonly groups: number;
+}
+
+/**
+ * What must end before it can be deleted, given the version saved last (`head`; undefined: it could
+ * not be read): `current`, a route of that version; alerts that still follow an earlier one; open
+ * notifications (`groups`; undefined: how many of them name it is not known).
+ */
+function waitsFor(
+  versions: readonly number[],
+  groups: number | undefined,
+  head: number | undefined,
+  current: string,
+): string {
+  const old = Math.max(...versions);
+  const lines = [
+    ...(versions.length === 0
+      ? []
+      : head === undefined
+        ? [tc('contacts.delete.unknown')]
+        : [old < head ? tc('contacts.delete.oldVersion', { old, n: head }) : current]),
+    ...(groups === undefined && versions.length > 0 ? [tc('contacts.delete.maybeGroups')] : []),
+    ...(groups === 1 ? [tc('contacts.delete.group')] : []),
+    ...(groups !== undefined && groups > 1 ? [tc('contacts.delete.groups', { n: groups })] : []),
+  ];
+  if (lines.length > 0) return lines.join(' ');
+  return tc(
+    head === undefined || groups === undefined
+      ? 'contacts.delete.unknown'
+      : 'contacts.delete.earlier',
+  );
+}
+
 /** Why it cannot be deleted from this dialog; null: the user may try again. */
-function blockedBy(e: unknown): string | null {
+function blockedBy(e: unknown, head: number | undefined): string | null {
   if (e instanceof ContactConflictError) return tc('contacts.delete.stale');
   if (e instanceof ContactUsedByError) {
     return e.reason === 'org_wide_required' ? tc('contacts.delete.orgWide') : null;
   }
   if (isApiError(e, 'forbidden')) return tc('contacts.editor.forbidden');
   const reason = isApiError(e) ? e.detail.hint?.['reason'] : undefined;
-  if (reason === 'contact_point_in_use') return tc('contacts.delete.inUse');
+  if (reason === 'contact_point_in_use') {
+    const refs = isApiError(e) ? (e.detail.hint?.['refs'] as Refs | undefined) : undefined;
+    const text = tc('contacts.delete.inUse');
+    return refs === undefined ? text : waitsFor(refs.versions, refs.groups, head, text);
+  }
   if (reason === 'contact_point_managed') return tc('contacts.delete.managed');
   return null;
 }
@@ -52,6 +92,15 @@ export function DeleteContactPoint(p: {
     staleTime: 0,
     gcTime: 0,
   });
+  // Its version tells a route in use from one that alerts only still follow.
+  const policy = useQuery({
+    queryKey: ['policyVersion', uid],
+    queryFn: ({ signal }) => api.getPolicy(signal),
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const head = policy.data?.version;
   /** The newer lists a refused delete came back with. */
   const [changed, setChanged] = useState<ContactPointUsedBy | null>(null);
   const [understood, setUnderstood] = useState(false);
@@ -94,7 +143,7 @@ export function DeleteContactPoint(p: {
         p.onDeleted();
         return;
       }
-      const why = blockedBy(e);
+      const why = blockedBy(e, head);
       if (e instanceof ContactUsedByError) {
         setChanged(e.usedBy);
         setUnderstood(false);
@@ -108,6 +157,11 @@ export function DeleteContactPoint(p: {
     }
   };
 
+  // For the default contact point the count holds those sent by its role too, which hold nothing back.
+  const byRole = p.point.isDefault || usedBy?.routes.some((r) => r.viaDefault) === true;
+  const groups = byRole && usedBy?.groups !== 0 ? undefined : usedBy?.groups;
+  // Only a route that names it holds it back, not one that goes by the default.
+  const naming = usedBy?.routes.filter((r) => r.explicit).flatMap((r) => r.versions.map(Number));
   let body: JSX.Element;
   if (unreadable) {
     body = (
@@ -115,7 +169,7 @@ export function DeleteContactPoint(p: {
         {tc('contacts.delete.readFailed')}
       </p>
     );
-  } else if (usedBy === undefined) {
+  } else if (usedBy === undefined || (refused && blocked === null && policy.isPending)) {
     body = (
       <p className={cx(styles['dialogText'])} aria-busy="true">
         {tc('contacts.delete.loading')}
@@ -150,7 +204,7 @@ export function DeleteContactPoint(p: {
         )}
         {refused && (
           <p role="alert" className={cx(styles['dialogText'], styles['strong'])}>
-            {blocked ?? tc(used ? 'contacts.delete.blocked' : 'contacts.delete.earlier')}
+            {blocked ?? waitsFor(naming ?? [], groups, head, tc('contacts.delete.blocked'))}
           </p>
         )}
         {used && !refused && (

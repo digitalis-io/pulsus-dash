@@ -5,6 +5,7 @@
  * user did not touch changes. This file alone writes the notification policy: each case uses its own
  * random `team`, asserts nothing about the root and puts the policy back. Chromium only.
  */
+import { readFileSync } from 'node:fs';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { deleteRules, RULES_API, type WireRule } from './alertAuthoring.ts';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
@@ -312,6 +313,43 @@ test.describe('e2e:routing (fake)', () => {
     await expect(page.getByText(/^Saved as v\d+$/)).toBeVisible();
     const now = JSON.stringify((await readPolicy(request)).policy);
     expect(now).toBe(was.replace(`Old ${team}`, `New ${team}`));
+  });
+
+  test('a policy exported, edited and imported shows what moves before it is saved', async ({
+    page,
+    request,
+  }) => {
+    const [was, team] = [`t${randomId()}`, `t${randomId()}`];
+    const uid = await point(request, `Oncall ${team}`, team);
+    await rule(request, team);
+    await edit(request, appended(byTeam(was, { receiver: uid })));
+    await page.goto(ROOM);
+    await expect(row(page, was)).toBeVisible();
+    const saved = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export' }).click();
+    const file = await saved;
+    expect(file.suggestedFilename()).toBe('routing.yaml');
+    const yaml = readFileSync(await file.path(), 'utf8');
+    expect(yaml).toContain(was);
+
+    const { version } = await readPolicy(request);
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'edited.yaml',
+      mimeType: 'application/yaml',
+      buffer: Buffer.from(yaml.replaceAll(was, team)),
+    });
+    const form = panel(page);
+    await expect(form.getByText('Routes: 1 added, 1 removed, 0 changed')).toBeVisible();
+    const impact = form.locator('[data-impact]');
+    await expect(impact.getByText(`Routed ${team}`)).toBeVisible({ timeout: 15_000 });
+    await expect(impact.getByText(`→ Oncall ${team}`)).toBeVisible();
+    expect((await readPolicy(request)).version).toBe(version);
+    await form.getByRole('button', { name: 'Replace routing' }).click();
+    await expect(page.getByText(/^Saved as v\d+$/)).toBeVisible();
+    await expect(row(page, team)).toContainText('1 rule');
+    const now = JSON.stringify((await readPolicy(request)).policy);
+    expect(now).toContain(team);
+    expect(now).not.toContain(was);
   });
 
   test('a contact point a policy names cannot be deleted', async ({ page, request }) => {

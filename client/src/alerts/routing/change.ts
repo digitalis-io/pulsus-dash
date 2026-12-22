@@ -6,16 +6,27 @@
  * A route's id comes from its matchers and its parents', and siblings with equal matchers get theirs
  * by order, so `base` also holds such twins of the route and of its parents.
  */
-import type { PolicyRoute, PolicyTree } from '../../api/types';
+import type { PolicyImport, PolicyRoute, PolicyTree } from '../../api/types';
 import { membersOf, type RouteForm } from './form';
 
 /** `null` is the root: the alerts that match no route. */
 export type RouteId = string | null;
+/** A file chosen to replace the policy; `n` tells one choice from the next. */
+export interface PolicyFile {
+  readonly name: string;
+  readonly yaml: string;
+  readonly n: number;
+}
 export type Change = { readonly base: unknown } & (
   | { readonly kind: 'add'; readonly parent: RouteId; readonly form: RouteForm }
   | { readonly kind: 'edit'; readonly route: RouteId; readonly form: RouteForm }
   | { readonly kind: 'move'; readonly route: string; readonly to: number }
   | { readonly kind: 'delete'; readonly route: string }
+  /** The whole policy, as the server read it from a file. */
+  | ({ readonly kind: 'import'; readonly file: PolicyFile; readonly tree: PolicyTree } & Pick<
+      PolicyImport,
+      'diff' | 'ignored'
+    >)
 );
 type NewChange<C = Change> = C extends unknown ? Omit<C, 'base'> : never;
 
@@ -69,7 +80,7 @@ const own = (r: PolicyRoute | undefined): unknown => ({
 
 /** The place of the route a change is about: the parent of a new one. */
 const targetOf = (tree: PolicyTree, c: NewChange): readonly number[] | null =>
-  placeOf(tree, c.kind === 'add' ? c.parent : c.route);
+  c.kind === 'import' ? [] : placeOf(tree, c.kind === 'add' ? c.parent : c.route);
 
 function baseOf(tree: PolicyTree, c: NewChange, at: readonly number[]): unknown {
   const node = nodeAt(tree, at);
@@ -81,7 +92,12 @@ function baseOf(tree: PolicyTree, c: NewChange, at: readonly number[]): unknown 
     );
     return same.length > 1 ? same.map(own) : [];
   });
-  const about = c.kind === 'delete' ? node : c.kind === 'move' ? parent?.routes : own(node);
+  const about =
+    c.kind === 'delete' || c.kind === 'import'
+      ? node
+      : c.kind === 'move'
+        ? parent?.routes
+        : own(node);
   return structuredClone([about, twins]);
 }
 
@@ -104,6 +120,7 @@ export function applyChange(t: PolicyTree, c: Change): Applied {
   if (!sameTree(baseOf(t, c, at), c.base)) {
     return { ok: false, why: 'changed', theirs: nodeAt(t, at) ?? null };
   }
+  if (c.kind === 'import') return { ok: true, tree: structuredClone(c.tree), at };
   const tree = structuredClone(t);
   const node = nodeAt(tree, at) ?? {};
   if (c.kind === 'edit') {
@@ -134,6 +151,10 @@ function alike(tree: PolicyTree, parent: RouteId, form: RouteForm): readonly Pol
         sameTree(Object.fromEntries(Object.keys(mine).map((k) => [k, Reflect.get(r, k)])), mine),
       );
 }
+
+/** The ids of a tree's routes, in the order they are tried. */
+export const idsOf = ({ routes = [] }: PolicyRoute): string[] =>
+  routes.flatMap((r) => [r.id ?? '', ...idsOf(r)]);
 
 /** The route a new or an edited one is inside, by id. */
 function parentOf(before: PolicyTree, c: Change): RouteId {
@@ -176,6 +197,7 @@ export function since(
 /** Whether a save whose answer was lost is in `now`, by what it changed in `before`. */
 export function landed(before: PolicyTree, now: PolicyTree, c: Change): boolean {
   const at = targetOf(before, c) ?? [];
+  if (c.kind === 'import') return sameTree(now, c.tree);
   if (c.kind === 'delete') return placeOf(now, c.route) === null;
   const parent = parentOf(before, c);
   if (c.kind === 'move') {
