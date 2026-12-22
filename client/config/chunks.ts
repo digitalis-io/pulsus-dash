@@ -26,3 +26,13 @@ export const VIRTUAL_GROUP: Rolldown.CodeSplittingGroup = {
   name: 'virtual',
   test: /[\\/]node_modules[\\/]@tanstack[\\/](react-)?virtual(-core)?[\\/]/,
 };
+
+/**
+ * #764: what the contact point list, its editor and the routing page share is one chunk. By importer
+ * set, Rolldown would cut it into three small ones that compress worse.
+ */
+export const CONTACTS_GROUP: Rolldown.CodeSplittingGroup = {
+  name: 'contacts',
+  test: /[\\/]src[\\/](alerts[\\/]contacts|pages[\\/]alerts[\\/]shared)[\\/]|[\\/]Contacts\.module\.css|[\\/]messages\.contacts\.ts/,
+  minShareCount: 2,
+};

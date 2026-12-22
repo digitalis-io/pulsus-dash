@@ -43,15 +43,19 @@ func (q *Queries) InsertPolicy(ctx context.Context, arg InsertPolicyParams) (int
 }
 
 const liveContactPoints = `-- name: LiveContactPoints :many
-SELECT uid, name, is_default FROM contact_points WHERE org_id = $1 AND deleted_at IS NULL ORDER BY uid
+SELECT uid, name, is_default, EXISTS (SELECT 1 FROM jsonb_array_elements(integrations) e
+  WHERE NOT coalesce((e->>'disabled')::boolean, false))::boolean AS sends
+FROM contact_points WHERE org_id = $1 AND deleted_at IS NULL ORDER BY uid
 `
 
 type LiveContactPointsRow struct {
 	Uid       string
 	Name      string
 	IsDefault bool
+	Sends     bool
 }
 
+// LiveContactPoints: sends is whether an integration is not disabled.
 func (q *Queries) LiveContactPoints(ctx context.Context, orgID pgtype.UUID) ([]LiveContactPointsRow, error) {
 	rows, err := q.db.Query(ctx, liveContactPoints, orgID)
 	if err != nil {
@@ -61,7 +65,12 @@ func (q *Queries) LiveContactPoints(ctx context.Context, orgID pgtype.UUID) ([]L
 	var items []LiveContactPointsRow
 	for rows.Next() {
 		var i LiveContactPointsRow
-		if err := rows.Scan(&i.Uid, &i.Name, &i.IsDefault); err != nil {
+		if err := rows.Scan(
+			&i.Uid,
+			&i.Name,
+			&i.IsDefault,
+			&i.Sends,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

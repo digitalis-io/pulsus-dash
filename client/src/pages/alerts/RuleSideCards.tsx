@@ -1,10 +1,10 @@
 /**
  * The rule editor's side cards (#528 §4.1, §4.2): Details (title, owner team, severity), Labels &
- * annotations, Notifications (the default contact point, or why there is none), Boards (the
+ * annotations, Notifications (where the alerts go, #764), Boards (the
  * rule's links, each compared with its panel's query, with Pin and Detach) and Rule as YAML (#672:
  * the saved head as its export document, with Copy).
  */
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQueries } from '@tanstack/react-query';
 import {
   lazy,
   Suspense,
@@ -21,7 +21,7 @@ import { linkStateTexts } from '../../alerts/links/text';
 import { SEVERITIES, type Row, type RuleDraft } from '../../alerts/draft';
 import { severityState } from '../../alerts/condition';
 import type { AlertRuleSpec } from '../../alerts/spec';
-import { useBacktestFirings, type RuleMeta } from '../../alerts/notificationPreview';
+import { ruleMeta, useBacktestFirings, type RuleMeta } from '../../alerts/notificationPreview';
 import type { BacktestData } from '../../alerts/core/simulate';
 import type { LiveSim } from '../board/backtestLive';
 import type { AlertRule, Board, PreviewDraft } from '../../api/types';
@@ -39,6 +39,7 @@ import { TextField } from '../../kit/TextField';
 import { StateEncoding } from '../../theme/stateEncoding';
 import { isDataPanel } from '../../widgets/spec';
 import styles from './Alerts.module.css';
+import { RuleDestination } from './RuleDestination';
 
 /** A titled card of the editor. */
 export function RuleCard(p: {
@@ -334,49 +335,37 @@ function PreviewButton({ input }: { readonly input: NotificationPreviewInput }):
 }
 
 /**
- * Notifications (§4.2): whether the rule notifies, and where: the default contact point, none
- * ("these alerts will not notify"), not determinable (the list was cut) or not readable. With
- * `preview`, the Preview notification button (#709).
+ * Notifications (§4.2): whether the rule notifies, and where its alerts go (#764). With `preview`,
+ * the Preview notification button (#709).
  */
 export function NotificationsCard(p: {
-  readonly notify: boolean;
+  readonly draft: RuleDraft;
+  /** The saved rule's; absent for a new one. */
+  readonly uid: string | undefined;
+  /** Its links open a new tab: a board's drawer holds the unsaved alert. */
+  readonly newTab?: boolean;
   readonly onNotify: (on: boolean) => void;
   readonly preview?: NotificationPreviewInput;
 }): JSX.Element {
-  const api = useApi();
-  const cps = useQuery({
-    queryKey: ['contactPoints'],
-    queryFn: ({ signal }) => api.listContactPoints(signal),
-    staleTime: 60_000,
-  });
-  let line: string;
-  let tone: 'muted' | 'ok' | 'warn' = 'muted';
-  if (!p.notify) line = ta('alerts.notify.off');
-  else if (cps.isPending) line = ta('alerts.notify.loading');
-  else if (cps.isError) {
-    line = ta('alerts.notify.failed');
-    tone = 'warn';
-  } else {
-    const def = cps.data.items.find((c) => c.isDefault);
-    if (def !== undefined) {
-      line = ta('alerts.notify.default', { name: def.name });
-      tone = 'ok';
-    } else if (cps.data.truncated) {
-      line = ta('alerts.notify.unknown');
-      tone = 'warn';
-    } else {
-      line = ta('alerts.notify.none');
-      tone = 'warn';
-    }
-  }
+  const { title, severity, labels, notify } = ruleMeta(p.draft);
   return (
     <RuleCard title={ta('alerts.notify.title')}>
-      <Checkbox isSelected={p.notify} onChange={p.onNotify}>
+      <Checkbox isSelected={notify} onChange={p.onNotify}>
         {ta('alerts.notify.on')}
       </Checkbox>
-      <p className={cx(styles['notifyLine'])} data-tone={tone}>
-        {line}
-      </p>
+      {notify ? (
+        <RuleDestination
+          newTab={p.newTab === true}
+          rule={{
+            ...(p.uid === undefined ? {} : { uid: p.uid }),
+            title,
+            severity,
+            labels: { ...labels },
+          }}
+        />
+      ) : (
+        <p className={cx(styles['notifyLine'])}>{ta('alerts.notify.off')}</p>
+      )}
       {p.preview !== undefined && <PreviewButton input={p.preview} />}
     </RuleCard>
   );

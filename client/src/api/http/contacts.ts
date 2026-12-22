@@ -34,13 +34,16 @@ const KIND: Readonly<Record<number, ApiErrorKind>> = {
   503: 'unavailable',
 };
 
-function contactError(status: number, body: unknown): ApiError {
+/** The error of a refused save whose answer holds what is stored now. */
+type ConflictOf = (current: never) => ApiError;
+
+function contactError(status: number, body: unknown, conflict: ConflictOf): ApiError {
   const b = (body ?? {}) as Refusal;
   const message = messageOf(body, status);
   if (b.usedBy !== undefined) {
     return new ContactUsedByError(b.error?.code as unknown as ContactUsedByReason, b.usedBy);
   }
-  if (status === 409 && b.current !== undefined) return new ContactConflictError(b.current);
+  if (status === 409 && b.current !== undefined) return conflict(b.current as never);
   const hint = b.error?.hint;
   return new ApiError(KIND[status] ?? 'unknown', message, {
     fields: (b.error?.fields ?? []).map((f) => ({
@@ -51,8 +54,10 @@ function contactError(status: number, body: unknown): ApiError {
   });
 }
 
-async function call<T>(
+/** One request of the contact point and routing pages; `conflict` makes a stale save's error. */
+export async function call<T>(
   request: () => Promise<{ data?: T; error?: unknown; response: Response }>,
+  conflict: ConflictOf = (current: ContactPoint) => new ContactConflictError(current),
 ): Promise<T> {
   let r;
   try {
@@ -62,11 +67,11 @@ async function call<T>(
     throw new ApiError('network', 'the BFF could not be reached');
   }
   if (r.response.ok && (r.data !== undefined || r.response.status === 204)) return r.data as T;
-  throw contactError(r.response.status, r.error);
+  throw contactError(r.response.status, r.error, conflict);
 }
 
 const POINT = '/api/dash/v1/alerting/contact-points/{uid}';
-const sig = (signal: AbortSignal | undefined) => (signal === undefined ? {} : { signal });
+export const sig = (signal: AbortSignal | undefined) => (signal === undefined ? {} : { signal });
 
 export class HttpContacts {
   constructor(private readonly client: Client<paths>) {}

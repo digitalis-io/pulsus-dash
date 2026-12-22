@@ -206,9 +206,10 @@ FROM alert_events WHERE org_id = sqlc.arg(org_id) AND consumed_at IS NULL AND ki
 ORDER BY id LIMIT sqlc.arg(n)::int FOR UPDATE;
 
 -- UsedByRules are the organisation's live rules the caller may read (T11-024, #530), with the
--- head spec's labels.
+-- head spec's labels, severity and notify (absent: true).
 -- name: UsedByRules :many
-SELECT r.id, r.uid, r.title, coalesce(v.spec->'labels', '{}'::jsonb)::text AS labels
+SELECT r.id, r.uid, r.title, coalesce(v.spec->'labels', '{}'::jsonb)::text AS labels, coalesce(v.spec->>'severity', '')::text AS severity,
+  coalesce((v.spec->>'notify')::boolean, true)::boolean AS notify
 FROM alert_rules r JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
 WHERE r.org_id = sqlc.arg(org_id) AND r.deleted_at IS NULL
   AND (sqlc.arg(read_all)::boolean OR EXISTS (

@@ -751,7 +751,7 @@ has no role and no route says "No alerts are sent here yet".
 
 | Role | What it gets | How many |
 |---|---|---|
-| Default | every alert no route sends elsewhere | one |
+| Default | alerts where [Routing](#where-an-alert-goes) says "the default contact point" | one |
 | Fallback | a warning when alerting itself is in trouble ([when alerting itself fails](#when-alerting-itself-fails)) | one, not the heartbeat |
 | Heartbeat | a message about once a minute while alerting works ([the heartbeat](#the-heartbeat-a-dead-mans-switch)) | one, not the fallback |
 
@@ -856,9 +856,63 @@ point, and its own grouping and timings; a route without them inherits its paren
 the first matching route, or to every matching one when routes have `continue`. Alerts with the
 same contact point and the same values of the route's `groupBy` labels are one notification:
 `groupBy: ["service"]` sends one notification for all the alerts of a service, whichever rules
-raised them. The policy is set through the [notification policy API](../server/alert-routing.md)
-(the editor screen is coming), and its **simulator** shows where a set of labels would go, under
-the routed version, the saved head or a draft.
+raised them. You set it under **Alerts › Routing** (#764), or through the
+[notification policy API](../server/alert-routing.md).
+
+#### Where an alert goes
+
+**Alerts › Routing** reads from top to bottom: **Alerts that match no route below
+go to** comes first, as the routes take their settings from it; under it are the routes, tried in order from 1, with the routes inside a route
+indented. Each one says which alerts it takes, the contact point, how alerts are put into messages,
+and how many of your rules send alerts there. "12 rules, maybe 3 more" means that the alerts of 12
+rules all go there, and those of 3 more depending on a label that the rule's query sets.
+
+Two things have one name each:
+
+| Name | What it is |
+|---|---|
+| **The default contact point** | the contact point with the [Default role](#setting-up-a-contact-point) |
+| **Alerts that match no route below go to** | where all other alerts go. "The default contact point" follows the role when it moves; a contact point **chosen here** stays |
+
+To send a team's alerts somewhere else:
+
+1. Choose **Add route**, or **Add a route inside** in a route's menu.
+2. Fill in the label and its value, such as `team` is `payments`. Without a label the route takes
+   every alert.
+3. Choose **Send to**. A contact point marked "can't send" has no enabled integration.
+4. Read **Before you save**: the rules that will move, from where to where; the rules that **may
+   move**, with the label it depends on; and first of all the rules that will reach nobody.
+5. Choose **Save route**.
+
+- **One change at a time.** While a form is open the other routes wait. **Cancel** or Escape drops
+  the change.
+- **One message per** sets the grouping: incident (a new route's), rule, the labels you name, contact
+  point, or alert. The three times beside it may stay empty: they are then
+  the same as above, or the default where nothing is above.
+- **Also try the routes after this one** lets later routes take the alert too.
+- **Order** matters: move a route with **Move up** and **Move down** in its menu.
+- **Reaches nobody** marks a route whose contact point cannot send, even if no rule uses it yet.
+- **Someone else saved meanwhile?** Nothing is overwritten. If your change still fits, it is put on
+  top of theirs and waits for you to save; if they changed the same route, you see both and choose.
+- **In use.** After a save the page says "v9 is taking effect…" until the server that sends alerts
+  follows it, normally within seconds.
+- Routes to the owner of the origin and [inhibition](#inhibition-one-root-cause-one-page) are shown,
+  not edited, and kept as they are.
+
+**A severity from the query wins.** The page takes a rule's own severity as the severity of all its
+alerts. If the query returns a `severity` label itself, each alert keeps that one. Example: a SEV3
+rule whose query returns `severity="SEV1"` for one service is counted at the route for SEV3, and is
+not listed when you change the route for SEV1, although that service's alerts go there. To see where
+they go, set `severity` to `SEV1` in **Try it**; to rule it out, set `severity` as a label of the rule.
+
+**Try it**, beside the list, follows one alert. Choose a rule, or type labels: it shows which routes
+match, which label ruled the others out, where the alert goes, and whether another alert mutes it.
+An empty label marked "set by the query" is one the rule does not fix: the answer is then for an
+alert without it, and says so. Type a value to see where such an alert goes. With a change open, it answers with that change;
+while the change is not complete, the labels shown are those without it, and it says so.
+
+The **Notifications** card of the [rule editor](#the-editor) says the same for the rule you edit,
+with a link to the route, and warns when its alerts reach nobody.
 
 - **When an edit applies.** A save is applied by the alerting leader within a few seconds: the
   alerts already queued are notified under the previous version, then every firing alert is
@@ -942,7 +996,7 @@ decides).
 
 A route with `groupBy: ["@incident"]` sends one notification per [incident](#incidents) and
 contact point (#694): 14 related alerts of 5 rules on one entity are one page. **A route you add to
-the policy (through the API, and later the editor) groups by incident unless you set its `groupBy`**; routes you already have, and
+the policy (in the app, or through the API) groups by incident unless you choose otherwise**; routes you already have, and
 the root, keep their grouping. The incident's number is in the payload (`incident: {"id":
 "INC-42"}`) and in templates as `{{ .Incident.ID }}`; `{{ .Incident.Title }}` is the alerts'
 common name. Nothing else of the incident is sent, so a team only sees its own alerts.
@@ -1998,7 +2052,7 @@ here.
 | States, NoData and Error policies, `for`, keep-firing, the Resolved hold, flapping and damping | available |
 | Delivery engine and the generic webhook, with retries, idempotency keys, signing and redaction | available |
 | Notifications: firing, NoData and Error alerts sent to the default contact point, one group per rule, 10 s / 5 min / 4 h, resolved notifications, no duplicate across failover | available ([when a notification is sent](#when-a-notification-is-sent)) |
-| Notification policy tree: routing to contact points, label grouping, per-route timings, the simulator (API) | available ([routing notifications](#routing-notifications)) |
+| Notification policy tree: routing to contact points, label grouping, per-route timings, Try it | available, in the app and through the API ([where an alert goes](#where-an-alert-goes)) |
 | Built-in redaction floor and the organisation's redaction policy (API; audited) | available ([redaction policy](../server/redaction.md)) |
 | Contact points: the list, the editor with a form per kind, write-only secrets, health, test send, and what uses one before a delete | available ([setting up a contact point](#setting-up-a-contact-point), [API](../server/contact-points.md)) |
 | Contact points: last-7-day counts, choosing and previewing a template | coming |

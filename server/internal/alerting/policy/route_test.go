@@ -215,3 +215,37 @@ func TestIncidentKeys(t *testing.T) {
 		t.Error("an incident or rule key contains |{ (a label key's form)")
 	}
 }
+
+// TestTraceAt (#764 §3.1): each step's and each match's place leads to its node, among siblings
+// with equal matchers and three levels down.
+func TestTraceAt(t *testing.T) {
+	same := `"matchers":[{"name":"team","op":"=","value":"a"}]`
+	c := compileRaw(t, `{"routes":[{`+same+`,"continue":true},{`+same+`,"routes":[{"matchers":[{"name":"x","op":"=","value":"1"}]},{"matchers":[],"routes":[{`+same+`}]}]},{`+same+`}]}`, 1)
+	tr := c.Route(map[string]string{"team": "a"})
+	var got []string
+	for _, s := range tr.Steps {
+		if id := c.idAt(s.At); id != s.RouteID {
+			t.Errorf("step at %v is %s, want %s", s.At, id, s.RouteID)
+		}
+		if len(s.At) != s.Depth {
+			t.Errorf("step at %v has depth %d", s.At, s.Depth)
+		}
+		got = append(got, fmt.Sprint(s.At))
+	}
+	if want := "[] [0] [1] [1 0] [1 1] [1 1 0] [2]"; strings.Join(got, " ") != want {
+		t.Errorf("steps %v, want %s", got, want)
+	}
+	if len(tr.Matches) != 2 || !slices.Equal(tr.Matches[1].Node.At, []int{1, 1, 0}) {
+		t.Errorf("matches %+v, want [0] and [1 1 0]", tr.Matches)
+	}
+}
+
+// TestTraceAbsentLabel (#764 review): a matcher on a label the alert does not have fails with a null
+// value: no severity, or any other label, is assumed.
+func TestTraceAbsentLabel(t *testing.T) {
+	c := compileRaw(t, `{"routes":[{"matchers":[{"name":"severity","op":"=","value":"SEV1"}]}]}`, 1)
+	f := c.Route(map[string]string{"team": "a"}).Steps[1].Failed
+	if f == nil || f.Value != nil {
+		t.Errorf("failed %+v, want the matcher with no value", f)
+	}
+}

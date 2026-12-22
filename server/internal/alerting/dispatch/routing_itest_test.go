@@ -4,6 +4,7 @@ package dispatch
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -800,6 +801,77 @@ func TestIncidentCutoverMembershipChanges(t *testing.T) {
 						t.Errorf("after later passes A's open episode at cp-w in %q, want it still in %s", got, want)
 					}
 				})
+			}
+		})
+	}
+}
+
+// TestDestinationsMatchDispatcher (#764 §3.1): over the captured trees, a rule with a case's labels
+// has exactly the destinations the dispatcher delivers its alert to, all of them certain.
+func TestDestinationsMatchDispatcher(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			base := e.clock.Now()
+			i, checked := 0, 0
+			for name, fx := range routingFixtures(t) {
+				i++
+				if strings.Contains(string(fx.Tree), `"inhibitRules"`) {
+					continue
+				}
+				org := e.newOrg(t, "dest-"+strconv.Itoa(i))
+				t0 := base.Add(time.Duration(i) * time.Hour)
+				e.clock.Set(t0)
+				e.route(t, d, w, org, string(fx.Tree))
+				want := map[string]string{}
+				for k, cs := range fx.Cases {
+					// A rule per case: its title is the alertname, its labels the case's others.
+					title, labels := cs.Labels["alertname"], maps.Clone(cs.Labels)
+					delete(labels, "alertname")
+					uid := "c" + strconv.Itoa(k)
+					id := e.rule(t, org, uid, map[string]any{"title": title, "severity": "", "labels": labels})
+					e.emitL(t, org, id, 1, "firing", t0.Add(time.Second), labels)
+					res, err := e.pol.Destinations(itestCtx(t), rcOf(org), policy.DestRequest{Rule: &policy.RuleIn{UID: uid, Title: title, Labels: labels},
+						Readable: core.RuleSet{All: true}})
+					if err != nil {
+						t.Fatalf("%s case %d: %v", name, k, err)
+					}
+					set := map[string]bool{}
+					for _, x := range res.Rules[0].Now {
+						if x.ContactPoint == nil {
+							t.Fatalf("%s case %d: no contact point at %v", name, k, x.At)
+						}
+						set[x.ContactPoint.UID] = true
+						// A missing label is unknown to the rule, so only what the labels decide is certain.
+						if !x.Certain && len(res.Rules[0].Depends) == 0 {
+							t.Errorf("%s case %d: %v is not certain and depends on nothing", name, k, x.At)
+						}
+					}
+					if len(res.Rules[0].Depends) == 0 {
+						want[fp(id, 1)] = setOf(set)
+					}
+				}
+				e.passTimes(t, d, w, t0, time.Second, 1500*time.Millisecond, 11*time.Second, 31*time.Second, 5*time.Minute+time.Second)
+				got := map[string]map[string]bool{}
+				for _, j := range e.sent(t, org) {
+					for _, f := range j.N.Firing {
+						if got[f] == nil {
+							got[f] = map[string]bool{}
+						}
+						got[f][j.CP] = true
+					}
+				}
+				for f, x := range want {
+					checked++
+					if setOf(got[f]) != x {
+						t.Errorf("%s: %s was delivered to {%s}, the destinations are {%s}", name, f, setOf(got[f]), x)
+					}
+				}
+			}
+			if checked < 30 {
+				t.Errorf("%d cases checked", checked)
 			}
 		})
 	}

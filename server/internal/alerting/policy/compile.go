@@ -13,11 +13,13 @@ import (
 	"github.com/google/uuid"
 )
 
-// Node is a compiled node: its id, the ids from the root to it, its name, its effective receiver
-// reference, groupBy (All for "...") and timings.
+// Node is a compiled node: its id, the ids from the root to it, its place in the tree (the child
+// indexes from the root, [] for the root), its name, its effective receiver reference, groupBy (All
+// for "...") and timings.
 type Node struct {
 	ID      string
 	Path    []string
+	At      []int
 	Name    string
 	Ref     string
 	GroupBy []string
@@ -88,7 +90,7 @@ func Compile(t Tree, version int64) (*Compiled, []FieldError) {
 	}
 	rootKey := "{}"
 	root := &Node{ID: RouteID(rootKey), Ref: ref, Timing: inherit(DefaultTiming, t.Settings), Owner: t.OwnerOfOrigin != nil && *t.OwnerOfOrigin}
-	root.Path = []string{root.ID}
+	root.Path, root.At = []string{root.ID}, []int{}
 	setGroupBy(root, gb)
 	c := &Compiled{Version: version, nodes: map[string]*Node{root.ID: root}, maxRepeat: root.Timing.RepeatInterval, hasIncident: root.Incident,
 		hasOwner: root.Owner}
@@ -148,6 +150,7 @@ func (c *Compiled) compileRoutes(rs []Route, parent *Node, parentKey string) []*
 		}
 		c.hasOwner = c.hasOwner || n.Owner
 		n.Path = append(slices.Clone(parent.Path), n.ID)
+		n.At = append(slices.Clone(parent.At), i)
 		if r.Receiver != nil {
 			n.Ref = *r.Receiver
 		}
