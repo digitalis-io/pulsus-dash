@@ -111,6 +111,14 @@ type Alert struct {
 	// dispatcher (#576 §4.3): the job payload only, never emitted by an integration. The worker
 	// records the alerts of a frozen body by it; a payload without it records none.
 	Key string `json:"key,omitempty"`
+	// New is set on a firing alert that no delivered message to the job's integration has carried as
+	// firing in its current run (#783): by the worker when it freezes the body, in the stored payload
+	// too, so that a preview of the job repeats it. False: known, or not known to be new.
+	New bool `json:"new,omitempty"`
+	// RunStart is the start of the alert's unbroken run of firing, NoData and Error (#783), set by the
+	// dispatcher when it is earlier than StartsAt (the start in its present state). The worker reads it
+	// to set New; never emitted by an integration.
+	RunStart *time.Time `json:"runStart,omitempty"`
 }
 
 // TemplateOverrides are a contact point's own title and text templates (nil: the default).

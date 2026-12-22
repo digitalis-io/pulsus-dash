@@ -577,7 +577,7 @@ func (f *flusher) send(open *store.Lineage, rt route, dec Decision, win Window, 
 	if jobs == 0 {
 		return l, nil
 	}
-	n := buildNotification(info, dec, win, rt.sendResolved, f.d.o.PublicURL)
+	n := buildNotification(info, dec, win, nil, rt.sendResolved, f.d.o.PublicURL)
 	payload, err := f.payload(l, n)
 	if err != nil {
 		return nil, err

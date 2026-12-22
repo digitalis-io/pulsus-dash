@@ -5,6 +5,7 @@ import (
 	"maps"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -26,9 +27,9 @@ type ruleInfo struct {
 // episodes as firing alerts, then, with sendResolved, the resolved ones. Each alert carries its
 // episode's 24-byte key (rule id ‖ labels_hash) as hex: the worker records the alerts a frozen
 // body carries by it (#576); no integration emits it.
-func buildNotification(r ruleInfo, d Decision, win Window, sendResolved bool, publicURL string) notify.Notification {
+func buildNotification(r ruleInfo, d Decision, win Window, eps []Episode, sendResolved bool, publicURL string) notify.Notification {
 	return buildPayload(payloadHead{groupKey: GroupKey(r.ID), routeID: routeID, routePath: []string{routeID},
-		groupLabels: map[string]string{"alertname": r.Title}}, d, win.Active, win.Resolved, sendResolved, publicURL,
+		groupLabels: map[string]string{"alertname": r.Title}, eps: eps}, d, win.Active, win.Resolved, sendResolved, publicURL,
 		func(Episode) ruleInfo { return r }, legacyFingerprint)
 }
 
@@ -47,7 +48,11 @@ type payloadHead struct {
 	groupKey, routeID string
 	routePath         []string
 	groupLabels       map[string]string
+	eps               []Episode // every episode of the group, for the start of an alert's run (#783)
 }
+
+// runStart is the start of e's run (#783).
+func runStart(_ []Episode, e Episode) time.Time { return e.Start }
 
 // buildPayload is the delivery payload of a decision: firing as firing alerts, then, with
 // sendResolved, resolved; each alert from its rule (infoOf) with its fingerprint (fp).

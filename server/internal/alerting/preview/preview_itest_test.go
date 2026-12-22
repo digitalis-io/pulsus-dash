@@ -817,3 +817,122 @@ func TestPreviewPolicyUnusable(t *testing.T) {
 		}
 	})
 }
+
+// both is one notification of the firing alerts of ns, a group by team.
+func both(ns ...notify.Notification) notify.Notification {
+	n := ns[0]
+	n.Alerts, n.GroupLabels = nil, map[string]string{"team": "payments"}
+	n.CommonLabels = map[string]string{"team": "payments", "severity": "SEV2"}
+	n.PauseCheckRules = &[]uuid.UUID{}
+	for _, x := range ns {
+		n.Alerts = append(n.Alerts, x.Alerts...)
+	}
+	return n
+}
+
+// delivered freezes n on P's integration uid and waits until it is delivered.
+func (e *env) delivered(t *testing.T, cp uuid.UUID, uid string, n notify.Notification) uuid.UUID {
+	t.Helper()
+	id := e.freeze(t, cp, "p", uid, n)
+	e.waitDelivered(t, id)
+	return id
+}
+
+func (e *env) waitDelivered(t *testing.T, id uuid.UUID) {
+	t.Helper()
+	end := time.Now().Add(time.Minute)
+	for {
+		s := storetest.QueryString(t, e.tdb.SuperURL, "SELECT outcome FROM notification_job_log WHERE job_id = $1", id)
+		if s == "delivered" {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatalf("job %s is %s, want delivered", id, s)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// TestPreviewSentNew (#783 §3): the marks of a sent message are stored with its job, so its preview is
+// the message that was sent, now and after a later message was delivered, when no alert is new any more:
+// (a) Slack and (c) a webhook with maxAlerts 1, each with a known and a new alert, (b) a webhook's first
+// message, (d) a digest whose payload came with an older job's marks.
+func TestPreviewSentNew(t *testing.T) {
+	each(t, func(t *testing.T, c storetest.Cluster) {
+		e := newEnv(t, c, envOpts{})
+		w2 := e.webhookI("w2")
+		w2["settings"].(map[string]any)["maxAlerts"] = 1
+		p := e.contactPoint(t, "p", "", nil, e.webhookI("w1"), e.slackI("s1"), w2, e.webhookI("w3"))
+		ra, rb := e.rule(t, "Disk full", "payments", "SEV2", nil, nil), e.rule(t, "API errors", "payments", "SEV2", nil, nil)
+		series := map[string]string{"team": "payments"}
+		a, b := firing(ra, series, clock.Add(-5*time.Minute)), firing(rb, series, clock.Add(-4*time.Minute))
+		type sent struct {
+			name, uid string
+			job       uuid.UUID
+			title     string
+			alerts    []string // name, or name+ when marked new
+		}
+		var jobs []sent
+		add := func(name, uid string, job uuid.UUID, title string, alerts ...string) {
+			jobs = append(jobs, sent{name, uid, job, title, alerts})
+		}
+		e.delivered(t, p, "s1", both(a))
+		add("(a) slack", "s1", e.delivered(t, p, "s1", both(a, b)), "● Firing (2): API errors (new) + 1 more · SEV2")
+		add("(b) webhook, first", "w1", e.delivered(t, p, "w1", both(a, b)), "● Firing (2): Disk full + 1 more · SEV2", "Disk full+", "API errors+")
+		e.delivered(t, p, "w2", both(a))
+		// maxAlerts keeps only the new alert, and a title is over the alerts kept: nothing to mark it off.
+		add("(c) webhook, maxAlerts 1", "w2", e.delivered(t, p, "w2", both(a, b)), "● Firing (1): API errors · SEV2", "API errors+")
+		e.delivered(t, p, "w3", both(a))
+		stale := both(a, b)
+		stale.Alerts = slices.Clone(stale.Alerts)
+		stale.Alerts[0].New = true
+		dj := e.digestJob(t, p, "w3", []notify.Notification{stale})
+		e.waitDelivered(t, dj)
+		add("(d) digest", "w3", dj, "Digest: 1 notification", "Disk full", "API errors+")
+		check := func(when string) {
+			for _, j := range jobs {
+				i := e.post(t, savedJob(ra.UID, j.job)).ok(t).integration(t, "p", j.uid)
+				_, stored := e.storedHash(t, j.job)
+				if i.Stored == nil || !i.Stored.Matches || i.Payload == nil || i.Payload.Raw != string(stored) {
+					t.Errorf("%s, %s: the preview is not the message sent (%s)", j.name, when, stored)
+					continue
+				}
+				if j.uid == "s1" {
+					if got := slackText(t, i.Payload.Raw); got != j.title {
+						t.Errorf("%s, %s: title %q, want %q", j.name, when, got, j.title)
+					}
+					continue
+				}
+				var body struct {
+					Title, Message string
+					Alerts         []struct {
+						Labels map[string]string
+						New    bool
+					}
+				}
+				if err := json.Unmarshal([]byte(i.Payload.Raw), &body); err != nil {
+					t.Fatal(err)
+				}
+				var got []string
+				for _, al := range body.Alerts {
+					n := al.Labels["alertname"]
+					if al.New {
+						n += "+"
+					}
+					got = append(got, n)
+				}
+				if body.Title != j.title || !slices.Equal(got, j.alerts) {
+					t.Errorf("%s, %s: %q with %q, want %q with %q", j.name, when, body.Title, got, j.title, j.alerts)
+				}
+				if j.job == dj && !strings.Contains(body.Message, "[1/1] ● Firing (2): API errors (new) + 1 more · SEV2") {
+					t.Errorf("%s, %s: message %q", j.name, when, body.Message)
+				}
+			}
+		}
+		check("at once")
+		for _, uid := range []string{"s1", "w1", "w2", "w3"} {
+			e.delivered(t, p, uid, both(a, b))
+		}
+		check("after a repeat")
+	})
+}

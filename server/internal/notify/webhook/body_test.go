@@ -497,3 +497,43 @@ func TestRenderKept(t *testing.T) {
 		t.Errorf("size limit: Kept %d, body alerts %d, want equal and fewer than 5", res.Kept, len(b.Alerts))
 	}
 }
+
+// TestMaxAlertsKeepsNew (#783): when maxAlerts cuts the list, a new alert is kept before one the
+// receiver knows, though it started later; with both new the earlier one is. Both bodies validate.
+func TestMaxAlertsKeepsNew(t *testing.T) {
+	sch := schema(t)
+	for _, c := range []struct {
+		name       string
+		aNew, bNew bool
+		want       string
+	}{{"mixed", false, true, "b"}, {"all new", true, true, "a"}} {
+		a := alert("firing", "a", "2026-12-03T12:00:00Z", nil, "00000000000000a1")
+		b := alert("firing", "b", "2026-12-03T12:00:01Z", nil, "00000000000000b2")
+		a.New, b.New = c.aNew, c.bNew
+		n := fixture("firing", "new_alerts", a, b)
+		body, err := render(n, renderCtx(1), redact.Default())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct {
+			TruncatedAlerts int
+			Alerts          []struct {
+				Labels map[string]string
+				New    bool
+			}
+		}
+		if err := json.Unmarshal(body, &got); err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Alerts) != 1 || got.Alerts[0].Labels["instance"] != c.want || !got.Alerts[0].New || got.TruncatedAlerts != 1 {
+			t.Errorf("%s: %s, want only %s, new, and 1 truncated", c.name, body, c.want)
+		}
+		inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := sch.Validate(inst); err != nil {
+			t.Errorf("%s: the body does not validate: %v", c.name, err)
+		}
+	}
+}
