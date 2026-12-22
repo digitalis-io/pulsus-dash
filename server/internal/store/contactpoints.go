@@ -300,3 +300,77 @@ func (t *OrgTx) FallbackTaken(ctx context.Context, id uuid.UUID) (bool, error) {
 	}
 	return taken, nil
 }
+
+// PruneHourCounts deletes the organisation's hourly delivery counts that began more than 8 days ago
+// (#765).
+func (t *OrgTx) PruneHourCounts(ctx context.Context) (int64, error) {
+	n, err := t.q.PruneHourCounts(ctx, pgUUID(t.org))
+	if err != nil {
+		return 0, fmt.Errorf("store: prune hour counts: %w", err)
+	}
+	return n, nil
+}
+
+// LastFailure is an integration's latest failed notification as the outcome trigger wrote it
+// (#765): Class and Reason are the attempt's or the token request's tokens, or not_sent and one of
+// the worker's fixed texts. Marked: its last notification failed.
+type LastFailure struct {
+	Integration, Kind, Class, Reason string
+	Marked                           bool
+	At                               time.Time
+	Status                           *int64
+}
+
+// WeekRecord is what is stored of a contact point's last 7 days (#765): the counts and the latest
+// failure of each integration that has one, removed ones included. Since is nil when the counts
+// cover all 7 days.
+type WeekRecord struct {
+	Since    *time.Time
+	Counts   map[string][2]int64 // by integration uid: sent, failed
+	Failures []LastFailure
+}
+
+// ContactPointWeek reads the delivery record of a contact point.
+func (t *OrgTx) ContactPointWeek(ctx context.Context, cp uuid.UUID) (WeekRecord, error) {
+	out := WeekRecord{Counts: map[string][2]int64{}}
+	counts, err := t.q.ContactPointWeek(ctx, dbgen.ContactPointWeekParams{OrgID: pgUUID(t.org), ContactPointID: pgUUID(cp)})
+	if err != nil {
+		return WeekRecord{}, fmt.Errorf("store: contact point week: %w", err)
+	}
+	for _, c := range counts {
+		out.Counts[c.IntegrationUid] = [2]int64{c.Sent, c.Failed}
+	}
+	last, err := t.q.ContactPointLastFailures(ctx, dbgen.ContactPointLastFailuresParams{OrgID: pgUUID(t.org), ContactPointID: pgUUID(cp)})
+	if err != nil {
+		return WeekRecord{}, fmt.Errorf("store: contact point last failures: %w", err)
+	}
+	for _, f := range last {
+		out.Failures = append(out.Failures, LastFailure{Integration: f.IntegrationUid, Kind: text(f.LastFailedKind), Class: text(f.LastFailedClass),
+			Reason: text(f.LastFailedReason), Marked: f.LastFailed, At: f.LastFailedAt.Time, Status: optInt(f.LastFailedStatus)})
+	}
+	since, err := t.q.ContactPointCountsSince(ctx, dbgen.ContactPointCountsSinceParams{OrgID: pgUUID(t.org), ID: pgUUID(cp)})
+	if err != nil {
+		return WeekRecord{}, fmt.Errorf("store: contact point counts since: %w", err)
+	}
+	if since.Valid {
+		out.Since = &since.Time
+	}
+	return out, nil
+}
+
+// LastFailedIntegrations are the integrations whose last notification failed within 7 days, uid to
+// the kind it failed as, by contact point uid (#765): removed and disabled ones included.
+func (t *OrgTx) LastFailedIntegrations(ctx context.Context) (map[string]map[string]string, error) {
+	rows, err := t.q.LastFailedIntegrations(ctx, pgUUID(t.org))
+	if err != nil {
+		return nil, fmt.Errorf("store: last failed integrations: %w", err)
+	}
+	out := map[string]map[string]string{}
+	for _, r := range rows {
+		if out[r.Uid] == nil {
+			out[r.Uid] = map[string]string{}
+		}
+		out[r.Uid][r.IntegrationUid] = r.Kind
+	}
+	return out, nil
+}

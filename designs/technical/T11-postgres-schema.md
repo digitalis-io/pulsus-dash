@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.53-rc · 2026-12-22 |
+| **Version** | 1.54-rc · 2026-12-22 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -945,13 +945,20 @@ DEFAULT 0`, `first_key`, the outstanding `job_id` and `job_members`, the trigger
 `job_outcome`, `job_done_at` and `job_unknown`, `last_sent_at`; partial index `pipeline_lanes_job (org_id,
 job_id) WHERE job_id IS NOT NULL`); `pipeline_member_sent (org_id, fallback_uid, fallback_generation,
 integration_uid, kind, subject, episode)` (`sent_state` firing, maybe_firing or resolved, `delivered_at`); `pipeline_integration_health (org_id,
-contact_point_id, integration_uid)` (`consecutive_failures`); `pipeline_integration_outcomes
+contact_point_id, integration_uid)` (`consecutive_failures`; migration 43: `last_failed`, `last_failed_at`, `last_failed_kind`,
+`last_failed_class`, `last_failed_status`, `last_failed_reason`); `pipeline_integration_outcomes
 (org_id, job_id)` (`contact_point_id`, `integration_uid`, `at`, `outcome` delivered or failed; 16
 minutes kept). The invoker trigger `delivery_jobs_integration_outcome` (`AFTER UPDATE OF status`
 when a `notification` job leaves `pending`) logs the outcome once (`delivered`; `failed` at any
 attempt count; `expired` after a send as `failed`; an unsent expiry nothing), moves the run only
 when it logged, and copies every terminal status to the job's lane (`job_unknown` also when a
-delivered meta webhook body carries fewer alerts than the payload, or cannot be read). Nullable column adds and new
+delivered meta webhook body carries fewer alerts than the payload, or cannot be read). Migration 43
+(#765, T16-016) adds the delivery record to it: `notification_hour_counts (org_id, contact_point_id, hour,
+integration_uid)` (`sent`, `failed`; the RLS template; 8 days kept), one count per finished notification in
+the hour of `done_at`, an unsent expiry as failed, a superseded one and a paused rule's expiry as nothing;
+the integration's latest failure; and `last_failed`, which an edit of the contact point leaves alone (or clears, when 7 days old or another kind's). The
+health row is locked before the hour's row. `contact_points.counts_since` (default `now()`, stable: metadata
+only) is when the counts begin. A schema-42 binary's workers fire it too. Nullable column adds and new
 tables: metadata only (T11-012); a schema-18 binary never reads the columns and its workers fire
 the trigger. migrate's follow-up step (T11-013) builds `contact_points_fallback`, `UNIQUE (org_id)
 WHERE is_fallback AND deleted_at IS NULL`, concurrently; the contact-point API also checks it under
@@ -2455,6 +2462,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.40-rc | 2026-12-14 | #694 (migration 33, [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md)): §4.5 `incident_grouper_state.frontier`, `incident_routes` and `incident_route_fallbacks` with their grants; §4.13.1 `incident_id` written once by the grouper, the app role's only UPDATE on `alert_transitions` (`UPDATE (incident_id)`) |
 | 1.42-rc | 2026-12-14 | #693 part 1 (migration 35, [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md)): §4.5 `incidents.merged_into` and the origin columns with their `NOT VALID` foreign key and CHECK, `incident_alerts.role`, the `incident_origin_results` table (RLS template, `SELECT, INSERT, DELETE` and `UPDATE (at)` for the app role), the resolve guard extended to merged incidents (re-pointing allowed, clearing never), the follow-up index `incidents_merged` |
 | 1.43-rc | 2026-12-15 | #706 (migration 36, [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md)): §4.5 the `incident_origin_runs` table (RLS template, `SELECT, INSERT, UPDATE, DELETE` for the app role, a composite foreign key to the incident), `incident_origin_results.onset` and the `NOT VALID` unit CHECK that admits a clear |
+| 1.54-rc | 2026-12-22 | #765 (migration 43): §4.6 `notification_hour_counts`, `pipeline_integration_health.last_failed*`, `contact_points.counts_since`, the outcome trigger's delivery record |
 | 1.53-rc | 2026-12-22 | #790: §4.6 `EnqueueInLane`, `WakeEarlierInLane`; two jobs can share an `order_seq`; no migration |
 | 1.51-rc | 2026-12-22 | #772 ([ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md), Proposed): §4.6 `order_key` for every dispatcher job, the claim's order, `OrderLaneState`, `PreviousInLane` and `DisableJIT`; no migration |
 | 1.49-rc | 2026-12-22 | #754 (migration 41): §4.6 `delivery_jobs.order_key`, `order_seq`, `delivery_order_seq`, the order index and the outcome function |

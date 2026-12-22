@@ -36,7 +36,7 @@ on leadership.
   "delivery": { "pending": 2, "oldestAgeMs": 800 },
   "contactPoints": [
     { "uid": "ops", "name": "Ops", "isDefault": true, "health": "healthy", "successRatio": 1, "pending": 2,
-      "delivered1h": 14, "failed1h": 0, "lastDeliveredAt": 1799999990000, "lastFailedAt": null }
+      "delivered1h": 14, "failed1h": 0, "unsent1h": 0, "lastDeliveredAt": 1799999990000, "lastFailedAt": null }
   ],
   "contactPointsTruncated": false,
   "pipeline": {
@@ -79,7 +79,9 @@ retry (`redaction_unavailable`, T16-019), so an ongoing one stays the newest row
 decisions that are not sends (`coalesced`, `muted`, `silenced`, `inhibited`) and every row of a
 test send are not counted: a `test` row, and any row of a `kind=test` job, such as the `expired`
 row of a test that was never sent. A row whose job was already pruned counts as a notification
-unless its status is `test`.
+unless its status is `test`. A row that says the receiver was never contacted (`expired`, `failed` or
+`retrying` before an attempt, class `not_sent`) counts once per message, and only while the message had
+no try. A message held for a paused rule until its lifetime ended is not counted (#765).
 
 | `health` | When |
 |---|---|
@@ -88,7 +90,8 @@ unless its status is `test`.
 | `degraded` | the newest counted row was delivered, but `successRatio` is below 1 |
 | `healthy` | every counted row was delivered |
 
-`successRatio` is delivered ÷ (delivered + failures), `delivered1h` and `failed1h` the counts, and
+`successRatio` is delivered ÷ (delivered + failures), `delivered1h` and `failed1h` the counts, `unsent1h`
+how many of the failures are messages that never contacted the receiver (the others are failed tries), and
 `lastDeliveredAt` and `lastFailedAt` the newest of each in the hour (`null` without one).
 `pending` counts the unfinished notification jobs and does not affect health. The counts come
 from the one outcome query the store shares with every surface that shows contact-point health
