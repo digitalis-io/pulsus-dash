@@ -7,7 +7,7 @@ import type {
   TimeWindow,
   VisSpec,
 } from '../engine/api';
-import { t } from '../i18n/t';
+import { t } from './t';
 import { LEVELS, synthHeatmap, synthLevels, synthLines } from './synth';
 
 export const GALLERY_SEED = 20261120;

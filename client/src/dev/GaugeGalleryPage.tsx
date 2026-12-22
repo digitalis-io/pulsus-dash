@@ -7,7 +7,7 @@
 import type { JSX } from 'react';
 import { useLocation } from 'react-router';
 import { ChartFrame } from '../charts/ChartFrame';
-import { t } from '../i18n/t';
+import { t } from './t';
 import { cx } from '../kit/cx';
 import { usePageTitle } from '../shell/PageTitle';
 import { GAUGE_TILE_PAGES, galleryGaugeTiles, type GaugeTilePage } from './galleryGaugeTiles';

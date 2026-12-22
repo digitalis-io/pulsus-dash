@@ -20,7 +20,7 @@ import { useLocation } from 'react-router';
 import type { Api } from '../api/Api';
 import type { PatternBaseline } from '../api/types';
 import { LOG_LEVELS } from '../data/logFrame';
-import { t } from '../i18n/t';
+import { t } from './t';
 import type { ContextLines } from '../logs/context';
 import type { DedupeMode } from '../logs/dedupe';
 import { MAX_ENTRIES } from '../logs/logBuffer';

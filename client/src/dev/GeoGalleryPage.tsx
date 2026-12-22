@@ -7,7 +7,7 @@
  */
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
-import { t } from '../i18n/t';
+import { t } from './t';
 import { cx } from '../kit/cx';
 import { usePageTitle } from '../shell/PageTitle';
 import { size as tokenSize } from '../styles/tokens';

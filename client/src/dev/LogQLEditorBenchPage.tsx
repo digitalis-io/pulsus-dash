@@ -7,7 +7,7 @@
  */
 import { lazy, Suspense, useState, type JSX } from 'react';
 import type { LogSource } from '../editor/lang/types';
-import { t } from '../i18n/t';
+import { t } from './t';
 import { usePageTitle } from '../shell/PageTitle';
 import { readExploreParams } from '../state/exploreParams';
 import { useTimeContext } from '../state/useTimeContext';
