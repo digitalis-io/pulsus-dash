@@ -369,6 +369,81 @@ def build_basemap(features, polar=("ATA",)) -> tuple[dict, list[str]]:
     return {"v": 1, "q": Q, "countries": countries, "coast": coast, "border": border}, report
 
 
+def _dec(r: list[int]) -> list[tuple[int, int]]:
+    """The points of a delta array."""
+    out, x, y = [], 0, 0
+    for dx, dy in zip(r[::2], r[1::2]):
+        x, y = x + dx, y + dy
+        out.append((x, y))
+    return out
+
+
+def _from_smallest(r: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    k = r.index(min(r))
+    return r[k:] + r[:k]
+
+
+def _join(refs: list, lines: list[list[tuple[int, int]]]) -> list[int]:
+    """The ring its parts make (§5.12, version 2)."""
+    parts = []
+    for ref in refs:
+        if isinstance(ref, list):
+            k, a, b = ref
+            parts.append(lines[k][a:b + 1] if a < b else lines[k][b:a + 1][::-1])
+        else:
+            parts.append(lines[ref] if ref >= 0 else lines[~ref][::-1])
+    if any(part[0] != parts[i - 1][-1] for i, part in enumerate(parts)):
+        raise BuildError("basemap: a ring's parts do not meet")
+    return _enc(_from_smallest([p for part in parts for p in part[:-1]]))
+
+
+def pack_basemap(rows: dict) -> dict:
+    """The basemap.json object of `build_basemap`'s (§5.12, version 2, #810): a coast or border is a
+    run of ring edges, so each ring is stored as the lines it runs along and no point twice. The
+    runs no line covers (never stroked) are `seam`."""
+    lines = [_dec(s) for s in rows["coast"] + rows["border"]]
+    seam: list[list[int]] = []
+    # Each directed edge: its line, its direction and the index of its first point on the line.
+    at = {}
+    for k, line in enumerate(lines):
+        for i, (p, q) in enumerate(zip(line, line[1:])):
+            at[p, q], at[q, p] = (k, 1, i), (k, -1, i + 1)
+
+    def refs(ring: list[tuple[int, int]]) -> list:
+        # Runs of edges: [line or None, direction, index of the first point, of the last, points].
+        runs: list[list] = []
+        for p, q in zip(ring, ring[1:] + ring[:1]):
+            k, d, i = at.get((p, q), (None, 0, 0))
+            if runs and runs[-1][:2] == [k, d] and runs[-1][3] == i:
+                runs[-1][3] = i + d
+                runs[-1][4].append(q)
+            else:
+                runs.append([k, d, i, i + d, [p, q]])
+        first, last = runs[0], runs[-1]
+        if len(runs) > 1 and first[:2] == last[:2] and last[3] == first[2]:
+            runs.pop()
+            runs[0] = [*last[:3], first[3], last[4] + first[4][1:]]
+        out: list = []
+        for k, d, i, j, run in runs:
+            if k is None:
+                out.append(len(lines))
+                lines.append(run)
+                seam.append(_enc(run))
+            elif {i, j} == {0, len(lines[k]) - 1}:
+                out.append(k if d > 0 else ~k)
+            else:
+                out.append([k, i, j])
+        return out
+
+    shapes = [[[refs(_dec(r)) for r in poly] for poly in c[3]] for c in rows["countries"]]
+    for c, polys in zip(rows["countries"], shapes):
+        if [[_join(r, lines) for r in poly] for poly in polys] != c[3]:
+            raise BuildError(f"{c[1]}: a ring is not the join of its parts")
+    texts = [_column("country", c) for c in list(zip(*rows["countries"]))[:3]]
+    return {"v": 2, "q": Q, "country": [*texts, shapes], "coast": rows["coast"],
+            "border": rows["border"], "seam": seam}
+
+
 # ---- gazetteer (T24-085) ----
 
 
@@ -507,7 +582,7 @@ def build_all(src_dir: str) -> dict[str, bytes]:
         read_dbf(_member(blobs, ADMIN0, ".dbf")), read_dbf(_member(blobs, ADMIN1, ".dbf")),
         blobs[AIRPORTS].decode("utf-8"), read_dbf(_member(blobs, PLACES, ".dbf")),
         blobs[CLOUD_CSV].decode("utf-8"))
-    b, g = dumps(basemap), dumps(pack_gazetteer(gazetteer))
+    b, g = dumps(pack_basemap(basemap)), dumps(pack_gazetteer(gazetteer))
     manifest = {"v": 1,
                 "assets": [_asset(BASEMAP, b, [OUTLINES]),
                            _asset(GAZETTEER, g, [f for f in digests if f != OUTLINES])],

@@ -7,8 +7,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCalendar, DateFormatter } from '@internationalized/date';
 import { describe, expect, it } from 'vitest';
+import CommonmarkRenderer from '../src/slim/commonmarkRenderer.ts';
 import { createCalendar as slimCalendar } from '../src/slim/createCalendar.ts';
 import { HTTPPrometheusClient } from '../src/slim/promqlClient.ts';
+import ResizableBox from '../src/slim/resizableBox.ts';
 import { slimPackages, SWAPS } from './slimPackages.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -30,7 +32,8 @@ describe('unit:slim-packages', () => {
   const all = [
     'node_modules/@internationalized/date/dist',
     'node_modules/@prometheus-io/codemirror-promql/dist/esm',
-    'node_modules/react-resizable/build',
+    'node_modules/react-resizable',
+    'node_modules/commonmark/lib',
   ].flatMap(imports);
 
   it.each(SWAPS.map((s) => [s.to, s] as const))('%s: the package makes the import', (to, s) => {
@@ -57,9 +60,11 @@ describe('unit:slim-packages', () => {
     expect(slimCalendar()).toStrictEqual(createCalendar(id as 'gregory'));
   });
 
-  it('the PromQL HTTP client refuses to be made', () => {
-    expect(() => Reflect.construct(HTTPPrometheusClient, []) as unknown).toThrow(
-      /not in this build/,
-    );
+  it.each([
+    ['the PromQL HTTP client', HTTPPrometheusClient],
+    ["commonmark's renderers", CommonmarkRenderer],
+    ['ResizableBox', ResizableBox],
+  ])('%s: the stand-in refuses to be made', (_n, unused) => {
+    expect(() => Reflect.construct(unused, []) as unknown).toThrow(/not in this build/);
   });
 });
