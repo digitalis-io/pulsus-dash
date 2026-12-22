@@ -154,7 +154,7 @@ export const contactsMessages = {
   'contacts.detail.remove': 'Remove detail {n}',
   'contacts.field.url.source': 'Alert source URL',
   'contacts.rule.sourceUrl':
-    'Paste the URL of an HTTP source, without ?token=: https://api.incident.io/v2/alert_events/http/…',
+    'Paste the URL of an HTTP source, starting with https, without ?token=: api.incident.io/v2/alert_events/http/…',
   'contacts.rule.sourceToken': 'Paste only the token, without Bearer or spaces.',
   // The kinds that open an incident or an alert: {name} is theirs.
   'contacts.incidents.and': '{a} and {b}',

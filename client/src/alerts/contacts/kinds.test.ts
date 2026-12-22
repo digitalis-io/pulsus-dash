@@ -271,7 +271,7 @@ describe('kind registry (#763 §3.4)', () => {
     }
     const rule = (key: string): string => tc(fieldRules(d).get(key) ?? 'contacts.error.other');
     expect(rule('contact.url.invalid')).toBe(
-      'Paste the URL of an HTTP source, without ?token=: https://api.incident.io/v2/alert_events/http/…',
+      'Paste the URL of an HTTP source, starting with https, without ?token=: api.incident.io/v2/alert_events/http/…',
     );
     expect(rule('contact.token.invalid')).toBe('Paste only the token, without Bearer or spaces.');
     // The token is asked for again with another source, and the old source keeps its alert.
