@@ -26,14 +26,16 @@ regions, worker) are in [Charts: Histogram transforms](charts.md#histogram-trans
 
 ## What is drawn
 
-- **Stack** (the default): each drawn group's segment at a 72 % fill with its pattern and a full
-  top edge, in draw order from the bottom.
+- **Stack** (the default): each drawn group's segment in the shared bar fill (`barFill.ts`), with its
+  pattern when the preference is on, in draw order from the bottom. The stack shades as one bar, and its
+  top has 2 px corners on bins at least 6 px wide.
 - **Overlay**: each group at a 12 % fill under a 1.5 px step outline in its colour and dash.
 - **Groups** (`groupBy`): the 7 largest groups by drawable values, each with its own colour,
   pattern and dash. The rest are merged into `other (n)`, drawn in `category-other` with the `grid`
   pattern. Colour is never the only channel, so the groups stay distinct in greyscale.
 - **Axes**: a nice-rounded count axis on the left with value guides. The edge labels come from
-  `binLabels`; they are thinned to fit and the last edge is always kept. With a CDF or ECDF, a
+  `binLabels`; they are thinned to fit and the last edge is always kept. A label is centred on its
+  edge's tick; one that would cross the frame moves in and its tick stays. With a CDF or ECDF, a
   right 0–100 % axis has ticks at 25 %. The panel's CDF is drawn in `text` when stacked; each
   group's curve is drawn in its colour and dash when overlaid.
 - **Outliers stand out**: a bar with values is never thinner than 2 px. The bins of an isolated
@@ -68,10 +70,12 @@ drawn for them.
 
 | Result                      | Plot                                                                                              | Meter                       |
 | --------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------- |
-| No values                   | "No values in this window"                                                                        | the query parts, or `100 %` |
+| No values                   | "No values in this window"                                                                        | the query parts, or none    |
 | Nothing drawable            | "No values shown: 3 ≤ 0 not shown (log) · …", and the legend lists each group "(no values shown)" | the parts, with the popover |
 | More than 2 000 000 samples | "N samples exceed the 2 000 000-sample limit: narrow the query or the window"                     | the query parts             |
 | A series with an `le` label | "Histogram buckets: choose Heatmap; bucket histograms come with #212"                             | the query parts             |
+
+When nothing is missing there is no meter, and the chart takes its line.
 
 The meter's `≤ 0`, `infinite` and `out of range` parts are buttons. Each opens a popover with one
 line per source group, for example "B: 1 ≤ 0, 1 infinite". Members of `other (n)` read

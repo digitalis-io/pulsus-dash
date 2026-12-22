@@ -98,9 +98,11 @@ All three accept PromQL instant/range and LogQL metric results; stat also takes 
   of its own series colour, almost clear at the head and strongest at the foot; a tile on its own, or one
   whose series has no labels, takes a calm series colour (never amber, coral or olive, which would read as
   a warning) from its panel's title, the same on every load.
-- **Stat `background`:** the wash is the state's colour, 62 % at the foot for a problem and 40 % for an OK
-  (T22-023); the glyph always shows, and the trend takes the state's text colour. Text over it keeps
-  4.5:1 (VL-009): the small text is in full `text`, on a shade of the panel's ground.
+- **Stat `background`:** the wash is the state's colour, growing with severity (T22-023): at the foot
+  32 % OK, 36 % watch, 46 % degraded and 62 % failing on a dark ground, 40 % OK and 62 % for a problem on
+  a light one. The glyph always shows, and the trend takes the state's text colour. The value, the glyph,
+  the threshold line and the small text are in `text`, at least 4.5:1 on the wash (VL-009); a state's
+  text colour would sink in its own state's ground.
 - **Pie and donut finish** (amended 2026-12-03): wedges are parted by a seam of the panel's ground
   (1.5 px, 1 px below a 48 px radius). A wedge label sits straight on its fill in `text-on-tint`, and
   on a chip only under the "Patterns on charts" preference or forced colours; a label needs the
