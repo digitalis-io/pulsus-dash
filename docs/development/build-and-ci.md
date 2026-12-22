@@ -223,7 +223,8 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
   work deterministic, on a busy host too (#774):
   - `waitFor`, `findBy*` and `vi.waitFor` wait up to 15 s (`src/test/setup.ts`). A test gives no
     shorter limit of its own: on a busy host the first use of a module loaded on demand takes
-    seconds, and a passing test never waits longer than it needs.
+    seconds, and a passing test never waits longer than it needs. The exception is what a user would
+    notice coming late (a dialog closing, a loading sign): `LATE` (`src/test/late.ts`), 5 s.
   - What appears a frame later, or in another order, is waited for: the panel editor's Unit field
     (`findByRole`), the focus that enters a menu or popover, before Escape is pressed (`focusIn`),
     and the focus that returns to the page after one closed, before the next one opens

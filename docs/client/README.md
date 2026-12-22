@@ -681,7 +681,7 @@ down:
 | `pulsus-dash.stub.failSave`      | `saveBoard` rejects `network`                                                                                                      |
 | `pulsus-dash.stub.conflictSave`  | `saveBoard` moves the head on by one version (same spec, as if someone else saved) and rejects `BoardConflictError` (keyboard L28) |
 | `pulsus-dash.stub.failStar`      | `setStarred` rejects `network` and changes nothing (`e2e:a11y-rooms` state `b-1 star failed`)                                      |
-| `pulsus-dash.stub.failQuery`     | A JSON object `{ "query": text, "times": n }`, not a number: the next n `queryRange` and `queryInstant` calls for exactly that query text reject `network` ("stub: query failed") after the delay below, before planning; another text and the range store's prefetches never do (#768) (#90, plan #64; `panel-editor-dialog.spec.ts` E11, E13, E15; `e2e:a11y-rooms` state `b-1 view, panel error`) |
+| `pulsus-dash.stub.failQuery`     | A JSON object `{ "query": text, "times": n }`, not a number: the next n `queryRange` and `queryInstant` calls for exactly that query text reject `network` ("stub: query failed") after the delay below, before planning; another text and the range store's prefetches never do (#90, #768, plan #64; `panel-editor-dialog.spec.ts` E11, E13, E15; `e2e:a11y-rooms` state `b-1 view, panel error`) |
 
 `pulsus-dash.stub.queryDelayMs` (#90, plan #64 §3.10), a positive integer n, makes every
 `queryRange` and `queryInstant` call wait n ms before it is planned; it is read on every call and
@@ -933,7 +933,8 @@ parameters.
 **Saved time and the guard.** Board links pass `BOARD_LINK_STATE` (`{applySavedTime: true}`,
 `SidebarBoards.tsx`); on the first load with that state the board's `spec.time` is applied with a
 `replace`, and the history entry's state is cleared, so a reload or a deep link keeps the URL's time
-(IA-022). `useBlocker` asks before in-app navigation to another path while the draft is dirty (time
+(IA-022), unless the user has already left for another page: the navigation would take them back
+(#774). `useBlocker` asks before in-app navigation to another path while the draft is dirty (time
 and refresh changes keep the path, so they never ask); `beforeunload` is registered while dirty.
 
 ## Text and formatting (T08-027)
