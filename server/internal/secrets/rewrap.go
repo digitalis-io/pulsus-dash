@@ -283,6 +283,7 @@ type RetiredReport struct {
 	First, Second, Damaged, Mislabelled, OpenTx int
 	OldestTx                                    time.Time
 	OldestRole                                  string
+	Open                                        []store.OpenTx
 	// Waited is set once the grace period has passed: OpenTx before it counts the transactions older
 	// than the grace period, after it those that began before the first count.
 	Waited bool

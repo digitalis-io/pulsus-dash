@@ -197,10 +197,9 @@ func TestSecretsCheckCmd(t *testing.T) {
 				"file#0123456789abcdef is not in kek.extra_key_refs")
 			wantResult(t, "no KEK", r.secrets(t, "check", r.config(t, testKEK{}), "--retired-kek", a.id), 2, "", "config: kek.key_ref: is required for secrets check --retired-kek")
 			end := storetest.InTx(t, r.db.AppURL, "SELECT 1")
-			wantResult(t, "an open transaction", r.secrets(t, "check", cfg, "--retired-kek", a.id, "--grace", "3s"), 1, "",
-				"1 open transactions began before the first count, the oldest (pulsus_app)")
-			wantResult(t, "one older than the grace period", r.secrets(t, "check", cfg, "--retired-kek", a.id, "--grace", "1s"), 1, "",
-				"1 open transactions are older than the grace period, the oldest (pulsus_app)")
+			res = r.secrets(t, "check", cfg, "--retired-kek", a.id, "--grace", "1s")
+			wantResult(t, "an open transaction", res, 1, "", "1 transactions that were open at the first count have not ended: pid ")
+			wantResult(t, "an open transaction", res, 1, "", " (pulsus_app); wait for them or end them, then run the command again")
 			end()
 			// The live database has a key under A again; the counts of any other one say nothing.
 			r.write(t, ra)
@@ -308,20 +307,6 @@ func TestSecretsWrongLabelCmd(t *testing.T) {
 			wantResult(t, "rerun", r.secrets(t, "rewrap", cfg), 0, "rewrapped 0 data keys; 0 remain\n", "")
 			storetest.Exec(t, r.db.SuperURL, "UPDATE data_keys SET wrapped_dek = decode(repeat('11', 60), 'hex')")
 			wantResult(t, "damaged under the primary's label", r.secrets(t, "rewrap", cfg), 1, "", "data key "+id+" of organisation ")
-		})
-	}
-}
-
-// TestSecretsCheckBlindCmd (#603): the check says what to do when it cannot see the transactions.
-func TestSecretsCheckBlindCmd(t *testing.T) {
-	for _, c := range storetest.Clusters(t) {
-		t.Run(c.Name, func(t *testing.T) {
-			r := newKEKRig(t, c)
-			a, _ := r.kek(t, "a")
-			b, _ := r.kek(t, "b")
-			storetest.Exec(t, r.db.SuperURL, "ALTER DATABASE "+r.db.Name+" SET track_activities = off")
-			res := r.secrets(t, "check", r.config(t, b, a), "--retired-kek", a.id, "--grace", "1s")
-			wantResult(t, "track_activities off", res, 2, "", "track_activities is off")
 		})
 	}
 }

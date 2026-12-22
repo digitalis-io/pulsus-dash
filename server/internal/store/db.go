@@ -664,6 +664,13 @@ func (l *LiveTx) Clock(ctx context.Context) (time.Time, error) {
 	return pgTime(v), nil
 }
 
+// OpenTx is a transaction that has not ended.
+type OpenTx struct {
+	PID      int32
+	Role     string
+	Prepared string
+}
+
 // OpenTxs are open transactions: how many, and the start and the role of the oldest.
 type OpenTxs struct {
 	N      int

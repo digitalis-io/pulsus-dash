@@ -285,12 +285,12 @@ func TestRotationConcurrentOldWrite(t *testing.T) {
 			}
 			// While the write is open the check refuses, whatever it counts.
 			cr, err := CheckRetired(ctx, h.pool, m, rBA, ra.CurrentID(), time.Second)
-			if err != nil || cr.Safe() || cr.First != 0 || cr.Second != 0 || cr.OpenTx != 1 || cr.OldestTx.IsZero() {
+			if err != nil || cr.Safe() || cr.First != 0 || cr.Second != 0 || len(cr.Open) != 1 || cr.Open[0].Role != "pulsus_app" || cr.Open[0].PID == 0 {
 				t.Errorf("CheckRetired beside an open write = %+v, %v, want one open transaction", cr, err)
 			}
 			// Committed during the grace period, its key is in the second count.
 			cr, err = checkRetired(ctx, h.pool, m, rBA, ra.CurrentID(), time.Minute, release)
-			if err != nil || cr.Safe() || cr.First != 0 || cr.Second != 1 || cr.OpenTx != 0 {
+			if err != nil || cr.Safe() || cr.First != 0 || cr.Second != 1 || len(cr.Open) != 0 {
 				t.Errorf("CheckRetired = %+v, %v, want counts 0 and 1 (not safe)", cr, err)
 			}
 			if rep, err = Rewrap(ctx, h.pool, m, rBA, system); err != nil || rep.Rewrapped != 1 {
@@ -755,44 +755,90 @@ func TestWrongLabel(t *testing.T) {
 	}
 }
 
-// TestCheckRetiredTransactions: a transaction of any role counts, and sessions whose transactions
-// cannot be seen refuse the check.
+// TestCheckRetiredTransactions: every transaction of the database that was open at the first count,
+// of any role, must have ended before the second. It takes no privilege and does not depend on
+// track_activities.
 func TestCheckRetiredTransactions(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
-			h := newHarness(t, c)
+			h, other := newHarness(t, c), newHarness(t, c)
 			m := h.maint(t)
 			a, b := testKey(t), testKey(t)
 			ring, id := ringOf(t, b, a), ringOf(t, a).CurrentID()
-			for role, dsn := range map[string]string{"pulsus_owner": h.db.OwnerURL, "pulsus_app": h.db.AppURL, "postgres": h.db.SuperURL} {
-				end := storetest.InTx(t, dsn, "SELECT 1")
-				cr, err := CheckRetired(ictx(t), h.pool, m, ring, id, time.Second)
-				if err != nil || cr.Safe() || cr.OpenTx != 1 || cr.OldestRole != role {
-					t.Errorf("a transaction of %s: %+v, %v, want it counted", role, cr, err)
+			if got := storetest.QueryString(t, h.db.MaintURL, "SELECT pg_has_role(current_user, 'pg_read_all_stats', 'MEMBER')::text"); got != "false" {
+				t.Fatalf("pulsus_maint is a member of pg_read_all_stats: %s; the check must not need it", got)
+			}
+			// check runs CheckRetired with during in place of the grace period.
+			check := func(during func()) (RetiredReport, error) {
+				return checkRetired(ictx(t), h.pool, m, ring, id, time.Minute, func(context.Context, time.Duration) error {
+					if during != nil {
+						during()
+					}
+					return nil
+				})
+			}
+			blocked := func(what, role string, cr RetiredReport, err error) {
+				t.Helper()
+				if err != nil || cr.Safe() || len(cr.Open) != 1 || cr.Open[0].Role != role || cr.Open[0].PID == 0 {
+					t.Errorf("%s: %+v, %v, want one transaction of %s", what, cr, err, role)
 				}
-				end()
 			}
-			// maint without pg_read_all_stats sees no other role's transactions.
-			if _, err := CheckRetired(ictx(t), h.pool, h.pool, ring, id, time.Second); err == nil {
-				t.Error("the app role as maint was accepted")
+			safe := func(what string, cr RetiredReport, err error) {
+				t.Helper()
+				if err != nil || !cr.Safe() {
+					t.Errorf("%s: %+v, %v, want safe", what, cr, err)
+				}
 			}
-			blind, err := store.Open(ictx(t), h.db.AppURL, 2)
-			if err != nil {
-				t.Fatal(err)
+			for role, dsn := range map[string]string{"pulsus_owner": h.db.OwnerURL, "pulsus_app": h.db.AppURL, "postgres": h.db.SuperURL, "pulsus_maint": h.db.MaintURL} {
+				end := storetest.InTx(t, dsn, "SELECT 1")
+				cr, err := check(nil)
+				blocked("open at both counts", role, cr, err)
+				cr, err = check(end)
+				safe("ended between the counts, "+role, cr, err)
 			}
-			defer blind.Close()
-			if err := blind.LiveTx(ictx(t), func(ctx context.Context, tx *store.LiveTx) error {
-				_, err := tx.OpenTransactions(ctx, time.Now())
-				return err
-			}); !errors.Is(err, store.ErrHiddenTransactions) {
-				t.Errorf("a role without pg_read_all_stats: %v, want ErrHiddenTransactions", err)
+			var end func()
+			cr, err := check(func() { end = storetest.InTx(t, h.db.AppURL, "SELECT 1") })
+			safe("begun after the first count", cr, err)
+			end()
+			// The session is the same, the transaction another: only the recorded one counts.
+			tx := storetest.OpenSession(t, h.db.AppURL)
+			step := func(sql string) {
+				t.Helper()
+				if _, err := tx.Rows(sql); err != nil {
+					t.Fatal(err)
+				}
 			}
+			step("BEGIN")
+			cr, err = check(func() { step("COMMIT"); step("BEGIN") })
+			safe("a new transaction of the same session", cr, err)
+			step("COMMIT")
+
+			end = storetest.InTx(t, other.db.AppURL, "SELECT 1")
+			cr, err = check(nil)
+			safe("a transaction in another database", cr, err)
+			end()
+
 			storetest.Exec(t, h.db.SuperURL, "ALTER DATABASE "+h.db.Name+" SET track_activities = off")
-			end := storetest.InTx(t, h.db.AppURL, "SELECT 1")
-			defer end()
-			if cr, err := CheckRetired(ictx(t), h.pool, m, ring, id, time.Second); !errors.Is(err, store.ErrUntrackedSessions) || cr.Safe() {
-				t.Errorf("track_activities off: %+v, %v, want ErrUntrackedSessions", cr, err)
+			end = storetest.InTx(t, h.db.AppURL, "SELECT 1")
+			cr, err = check(nil)
+			blocked("track_activities off", "pulsus_app", cr, err)
+			end()
+
+			if storetest.QueryInt(t, h.db.SuperURL, "SELECT current_setting('max_prepared_transactions')") == 0 {
+				t.Log("max_prepared_transactions is 0: no transaction can be prepared, nothing to test")
+				return
 			}
+			// Preparing ends the session's transaction, but its rows are not committed yet.
+			step("BEGIN")
+			cr, err = check(func() { step("PREPARE TRANSACTION 'kek603'") })
+			if err != nil || cr.Safe() || len(cr.Open) != 1 || cr.Open[0].Prepared != "kek603" || cr.Open[0].Role != "pulsus_app" {
+				t.Errorf("prepared between the counts: %+v, %v, want it named", cr, err)
+			}
+			cr, err = CheckRetired(ictx(t), other.pool, other.maint(t), ring, id, time.Second)
+			safe("prepared in another database", cr, err)
+			step("COMMIT PREPARED 'kek603'")
+			cr, err = check(nil)
+			safe("after COMMIT PREPARED", cr, err)
 		})
 	}
 }
