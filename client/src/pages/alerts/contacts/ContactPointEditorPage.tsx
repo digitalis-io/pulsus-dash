@@ -249,7 +249,9 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
 
   const go = (e: ContactError): void => {
     if (e.uid !== null) setOpen((o) => new Set(o).add(e.uid ?? ''));
-    setFocus({ field: `${e.uid ?? ''}|${e.field ?? ''}${e.field === '/headers' ? e.rest : ''}` });
+    // The list of integrations has no control of its own but Add; a header error is on its row.
+    const at = e.field === '/integrations' ? 'add' : (e.field ?? '');
+    setFocus({ field: `${e.uid ?? ''}|${at}${at === '/headers' ? e.rest : ''}` });
   };
 
   /** Shows what must be corrected: opens the cards and moves the focus to the summary. */
