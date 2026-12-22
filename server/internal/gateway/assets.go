@@ -81,17 +81,27 @@ func (a assets) fallback(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if strings.Contains(r.Header.Get("Accept"), "text/html") {
-		if f, ok := a.set.Lookup("index.html"); ok {
-			h := w.Header()
-			for _, kv := range documentHeaders {
-				h.Set(kv[0], kv[1])
-			}
-			writeRep(w, r, f)
-			return
-		}
+	if f, ok := a.document(r); ok {
+		setDocumentHeaders(w.Header())
+		writeRep(w, r, f)
+		return
 	}
 	notFound(w, r)
+}
+
+// document is index.html for an HTML navigation: a GET or HEAD that accepts text/html.
+func (a assets) document(r *http.Request) (*static.File, bool) {
+	if a.set == nil || (r.Method != http.MethodGet && r.Method != http.MethodHead) ||
+		!strings.Contains(r.Header.Get("Accept"), "text/html") {
+		return nil, false
+	}
+	return a.set.Lookup("index.html")
+}
+
+func setDocumentHeaders(h http.Header) {
+	for _, kv := range documentHeaders {
+		h.Set(kv[0], kv[1])
+	}
 }
 
 func notFound(w http.ResponseWriter, _ *http.Request) {

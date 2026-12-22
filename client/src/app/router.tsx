@@ -14,13 +14,18 @@ import {
   type LoaderFunctionArgs,
   type RouteObject,
 } from 'react-router';
+import { alertRuleQuery } from '../alerts/ruleQuery';
 import type { Api } from '../api/Api';
+import { t } from '../i18n/t';
+import { cx } from '../kit/cx';
 import { NotFoundPage, ShellNotFoundPage } from '../pages/NotFoundPage';
+import pages from '../pages/pages.module.css';
 import { AppShell } from '../shell/AppShell';
 import type { Clock } from '../state/clock';
 import { contextSearchString, DEFAULT_CONTEXT, normalisedSearch } from '../state/contextSearch';
 import { normalisedExploreSearch } from '../state/exploreParams';
 import { normalisedLogsSearch } from '../state/logsParams';
+import { alertLinkList, alertLinkPage, compactLink, fullLink, type AlertLink } from './alertLinks';
 import { RouteErrorPage } from './RouteErrorPage';
 import { routeModules } from './routeModules';
 import type { RangeStore } from '../data/rangeStore';
@@ -60,11 +65,31 @@ function BootFallback() {
   return <div aria-busy="true" />;
 }
 
+/** Shown while a message's link finds its page (#795): somebody was paged, so it says so. */
+function OpeningLink() {
+  return (
+    <main className={cx(pages['standalone'])} aria-busy="true">
+      <p role="status" className={cx(pages['muted'])}>
+        {t('alertLink.opening')}
+      </p>
+    </main>
+  );
+}
+
 export function createRoutes(deps: RouterDeps): RouteObject[] {
   const { api, queryClient, clock, timeZone } = deps;
   const env = () => ({ nowMs: clock.anchor(), timeZone });
   // Cached for the page's lifetime; `removeQueries` (Retry) and `clear()` (Sign out) drop it.
   const session = () => queryClient.query({ ...sessionQuery(api), staleTime: 'static' });
+
+  /** Replaces a message's link with its page. The rule is read for its tenant; its page reuses it. */
+  const openAlert = async (link: AlertLink | null): Promise<never> => {
+    if (link === null) throw data(null, { status: 404 });
+    // A rule that cannot be read has its page too: it says why.
+    const read = queryClient.query(alertRuleQuery(api, link.uid)).catch(() => null);
+    const [s, rule] = await Promise.all([session(), read]);
+    throw replace(alertLinkPage(s, link, rule, env()));
+  };
 
   return [
     {
@@ -80,6 +105,30 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
             const s = await session();
             throw replace(`/t/${s.defaultTenant}/boards${contextSearchString(DEFAULT_CONTEXT)}`);
           },
+        },
+        // The addresses in alert messages (#795, `alertLinks.ts`), sent ones included: each is replaced
+        // with the page it opens, in the rule's tenant.
+        {
+          id: 'alertLink',
+          path: 'alerting/rules/:uid',
+          loader: ({ request, params }: LoaderFunctionArgs) =>
+            openAlert(fullLink(params['uid'] ?? '', new URL(request.url).searchParams)),
+          HydrateFallback: OpeningLink,
+        },
+        {
+          id: 'alertPushLink',
+          path: 'a/:uid/:fp/:window',
+          loader: ({ params }: LoaderFunctionArgs) =>
+            openAlert(compactLink(params['uid'] ?? '', params['fp'] ?? '', params['window'] ?? '')),
+          HydrateFallback: OpeningLink,
+        },
+        {
+          id: 'alertListLink',
+          path: 'alerts/rules',
+          loader: async () => {
+            throw replace(alertLinkList(await session(), env()));
+          },
+          HydrateFallback: OpeningLink,
         },
         {
           id: 'signedOut',

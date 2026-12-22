@@ -708,7 +708,7 @@ Alert rules follow the permissions of product 07 Table 4.4 (ALR-104):
 
 | To | You need |
 |---|---|
-| See a rule anywhere (the Rules list, its counts, a panel's badge and list, the rule page, its history) | Read on the rule. A rule you may not read is not shown at all, and its page says it does not exist |
+| See a rule anywhere (the Rules list, its counts, a panel's badge and list, the rule page, its history) | Read on the rule. A rule you may not read is not shown at all, and its page says that it can't be opened |
 | See a board's alert badges | Read on the board, then read on each rule |
 | Create a rule | Edit on the rules of its owner team, and read on every board it links to |
 | Edit, delete, pause or resume a rule | Edit on the rules of its owner team (and of the new team when you move it) |
@@ -1549,6 +1549,24 @@ would be refused at save, the preview lists each problem as an error with `"temp
 upgrade), the part that calls it falls back to the default and the delivery history records
 `template_fallback` `exec`; the notification is still sent.
 
+### Links in messages
+
+The links in a message open the alert's rule in PulsusIX, on any device, also when you have never opened it
+there before.
+
+- **Open in Alert Lens** (Slack, email), **Chart** (Teams, PagerDuty) and the link of a push open the
+  rule with the time range around the alert: from one hour before it started to 15 minutes after it
+  ended. While the alert was still firing, the range of a push ends 15 minutes after the push was
+  sent, and that of the other links ends now.
+- **Rule** (Teams, PagerDuty) opens the rule at the usual time range.
+- The link of a test push, or of a push about the alerting pipeline itself, opens the rule list.
+- If the organisation has several tenants, the rule opens in the tenant that it queries, or in your
+  default one if you don't have that tenant.
+- **This alert rule can’t be opened** means that the rule was deleted, or that you don't have access to
+  it. The page doesn't say which. **All alert rules** leads to the rules that you can see.
+
+Links in messages that you received earlier work in the same way.
+
 ### Push notifications
 
 A push to a phone or a browser has room for one short line, so its message is composed for you
@@ -1573,7 +1591,7 @@ A push is at most **178 characters**:
   from one hour before the alert started to 15 minutes after it resolved, or, while it was still
   firing, 15 minutes after the push was sent. The window is fixed in the link, so an old push
   still opens the moment it was about, even after the alert resolved and fired again. Opening it
-  needs access to the rule; a rule you cannot read, or that was deleted, answers `alert rule not found`.
+  needs access to the rule ([links in messages](#links-in-messages)).
 - **Masking.** Every part is masked by your redaction policy before it is measured. If your policy
   would change the link itself (for example a rule that masks your server's host name or a rule
   uid), the push is not sent and the delivery records `push link could not be preserved`

@@ -93,9 +93,10 @@ export const alertsMessages = {
   'alerts.editor.deleteConfirm': 'Delete rule',
   'alerts.editor.deleteConflict': 'This rule was changed; reload to delete it',
   'alerts.editor.deleted': 'Rule deleted',
-  'alerts.editor.notFound': 'This rule does not exist',
-  'alerts.editor.notFoundBody':
-    'It may have been deleted. The Rules list shows the rules there are.',
+  'alerts.editor.ruleTitle': 'Alert rule',
+  'alerts.editor.notFound': 'This alert rule can’t be opened',
+  'alerts.editor.notFoundBody': 'It was deleted, or you don’t have access to it.',
+  'alerts.editor.allRules': 'All alert rules',
   'alerts.editor.loadFailed': 'The rule could not be read',
   'alerts.editor.reloadFailed': 'The rule could not be read again; your changes are kept.',
   'alerts.editor.cancel': 'Cancel',

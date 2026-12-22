@@ -1450,6 +1450,7 @@ Explore prefill in `RuleEditorPage.test.tsx` and the Create alert action in
 `e2e:panel-alert-overlays` (`e2e/panel-alert-overlays.spec.ts`, part A), and `e2e:panel-add-alert`,
 `e2e:promote-thresholds`, `e2e:create-alert-from-inspector` and `e2e:alert-drawer-backtest` (part
 A) (`e2e/{panel-add-alert,promote-thresholds,create-alert-from-inspector,alert-drawer-backtest}.spec.ts`),
-`e2e:rule-drift-resync` (`e2e/rule-drift-resync.spec.ts`, #674); `e2e:contact-point-send` and
+`e2e:rule-drift-resync` (`e2e/rule-drift-resync.spec.ts`, #674); `e2e:alert-links`
+(`e2e/alert-links.spec.ts`, #795: [links in alert messages](../server/alert-links.md)); `e2e:contact-point-send` and
 `e2e:contact-points` (`e2e/{contact-point-send,contact-points}.spec.ts`, #763); the Rules room's INP document of
 `bench:inp-rooms` (#529); `bench:backtest-drag` (#578).

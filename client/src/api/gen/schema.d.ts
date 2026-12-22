@@ -994,7 +994,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description A push notification's compact Alert Lens link (#630, T16-027): the rule, the alert's fingerprint and the window the push fixed when it was rendered (from.to, whole minutes since the epoch in base 36). Reads only the rule, in the caller's organisation and through the rule read filter (T16-036): a rule that is unknown, in another organisation or not readable is the same 404. Answers a relative 302 to the rule's Alert Lens (../../../alerting/rules/{uid}?fp&from&to, ms), with Cache-Control no-store and Referrer-Policy no-referrer; only the 302 has a Location, and no answer is the client document. Hand-written handler; excluded from server generation. */
+        /** @description A push notification's compact Alert Lens link (#630, T16-027): the rule, the alert's fingerprint and the window the push fixed when it was rendered (from.to, whole minutes since the epoch in base 36). Reads only the rule, in the caller's organisation and through the rule read filter (T16-036): a rule that is unknown, in another organisation or not readable is the same 404. Answers a relative 302 to the rule's Alert Lens (../../../alerting/rules/{uid}?fp&from&to, ms), with Cache-Control no-store and Referrer-Policy no-referrer; only the 302 has a Location. A refused HTML navigation (Accept text/html) gets the client document with the refusal's status, no-store and the same whatever was refused, so that the app explains it (#795); any other client gets the envelope. Hand-written handler; excluded from server generation. */
         get: operations["openAlertLink"];
         put?: never;
         post?: never;
@@ -9198,6 +9198,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorEnvelope"];
+                    "text/html": string;
                 };
             };
             /** @description A malformed link, or a rule that is unknown, in another organisation or not readable */
@@ -9207,6 +9208,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorEnvelope"];
+                    "text/html": string;
                 };
             };
             /** @description Configuration store unavailable */
@@ -9216,6 +9218,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorEnvelope"];
+                    "text/html": string;
                 };
             };
         };

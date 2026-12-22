@@ -137,8 +137,8 @@ func titleKinds(t *testing.T) []titleKind {
 }
 
 // bodyOf renders n as the worker does (the engine, then the notifier) and returns the engine's
-// output and the stored body.
-func bodyOf(t *testing.T, k titleKind, n *notify.Notification, p redact.Policy, test bool) (model.RenderOutput, []byte) {
+// output and the stored body; over are the contact point's stored overrides, if any.
+func bodyOf(t *testing.T, k titleKind, n *notify.Notification, p redact.Policy, test bool, over ...model.TemplateOverrides) (model.RenderOutput, []byte) {
 	t.Helper()
 	dc := &notify.DeliveryCtx{Ctx: context.Background(), Settings: json.RawMessage(k.settings), Receiver: "cp", PublicURL: titleBase, Test: test}
 	sel := *n
@@ -147,6 +147,9 @@ func bodyOf(t *testing.T, k titleKind, n *notify.Notification, p redact.Policy, 
 	}
 	sel.Alerts = notify.LeadFirst(k.nt, n.GroupKey, sel.Alerts)
 	in := model.RenderInput{Kind: k.kind, N: &sel, Receiver: "cp", ExternalURL: titleBase, Test: test}
+	if len(over) > 0 {
+		in.Overrides = over[0]
+	}
 	if k.kind == "push" {
 		in.PushBase, in.At = titleBase, titleAt.Add(time.Hour)
 	}
