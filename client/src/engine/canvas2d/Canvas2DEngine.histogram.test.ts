@@ -102,10 +102,7 @@ describe('unit:hist-frame', () => {
     const plot = summary(h).plot;
     // Text as wide as the frame's margins cannot hold at the last edge.
     const wide = 60;
-    const measure = h.layer().measureText.bind(h.layer());
-    vi.spyOn(h.layer(), 'measureText').mockImplementation(
-      (t) => ({ ...measure(t), width: wide }) as TextMetrics,
-    );
+    vi.spyOn(h.layer(), 'measureText').mockReturnValue({ width: wide } as TextMetrics);
     const from = h.layer().ops.length;
     h.frame.resize(400, 201, 1);
     h.flush();

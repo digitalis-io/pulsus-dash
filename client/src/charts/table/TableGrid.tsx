@@ -16,6 +16,7 @@
  *
  * Positions and widths are set through CSSOM (no inline styles: CSP style-src, T01-010).
  */
+import { TABLE_LIMITS } from '../../boards/options';
 import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual';
 import {
   forwardRef,
@@ -67,6 +68,7 @@ const COMPACT_PX = size['table-row'] - space['1'];
 const OVERSCAN = 10;
 /** A double click's fit is at most this wide (T22-026). */
 const FIT_MAX = 480;
+const MIN_WIDTH = TABLE_LIMITS.minWidth;
 /** The default widths by type, before a resize. */
 const DEFAULT_TEXT = 160;
 const DEFAULT_NUMBER = 128;
@@ -568,12 +570,23 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
   const fit = (s: Shown, col: number): void => {
     const grid = gridRef.current;
     if (grid === null) return;
-    let w = headerRefs.current.get(col)?.scrollWidth ?? 0;
+    // Measured with the column at its narrowest: a wider one reports its own width, not its content's.
+    grid.style.setProperty(
+      '--table-template',
+      shown.map((x, i) => (i === col ? px(MIN_WIDTH) : track(x))).join(' '),
+    );
+    const head = headerRefs.current.get(col);
+    const name = head?.querySelector<HTMLElement>('[data-text]');
+    let w = name?.scrollWidth ?? 0;
+    // What stands beside the header's name: the sort mark, the funnel and the menu button.
+    for (const el of head?.querySelectorAll<HTMLElement>('[data-text] ~ *, button ~ button') ?? [])
+      w += el.offsetWidth;
     for (const el of grid.querySelectorAll<HTMLElement>(
       `[data-col="${String(col)}"] [data-text]`,
     )) {
       w = Math.max(w, el.scrollWidth);
     }
+    grid.style.setProperty('--table-template', template);
     const pad = space['2'] * 2 + space['1'];
     onState(setWidth(state, s.col.field, Math.min(FIT_MAX, w + pad)));
   };

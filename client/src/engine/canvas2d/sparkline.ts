@@ -135,11 +135,16 @@ export function drawSparkline(
   }
   path();
   ctx.stroke();
+  ctx.restore();
   const now = pts[pts.length - 1];
-  if (rich && now !== undefined) {
+  const at = now === undefined ? NaN : y(now[1]);
+  // Outside the line's clip: at the top of its range the dot would be cut in half. None when the
+  // newest point itself is off a fixed range.
+  if (rich && now !== undefined && at >= r.y && at <= floor) {
+    ctx.save();
     const dot = size['chart-line'] * 1.8;
     const cx = Math.min(x(now[0]), r.x + r.width - dot * 2.2);
-    const cy = y(now[1]);
+    const cy = at;
     const halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, dot * 4);
     halo.addColorStop(0, withAlpha(colour, 0.55));
     halo.addColorStop(1, withAlpha(colour, 0));
@@ -151,7 +156,7 @@ export function drawSparkline(
     ctx.beginPath();
     ctx.arc(cx, cy, dot, 0, 2 * Math.PI);
     ctx.fill();
+    ctx.restore();
   }
-  ctx.restore();
   return own;
 }

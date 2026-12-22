@@ -23,7 +23,7 @@ import { formatField, formatOf } from '../../vis/fieldFormat';
 import { StateColours } from '../../theme/stateColours';
 import { statDelta } from '../../vis/statDelta';
 import type { PlotRect, StatSpec, ValueRange } from '../api';
-import { isLight, lighten } from './barFill';
+import { darken, isLight, lighten } from './barFill';
 import type { Ctx2D } from './ctx';
 import type { LayerInput, LayerModel } from './draw';
 import { BAR_FONT, layoutPlot, SPARK_MIN_H, statHead, statValuePx, statValueY } from './layout';
@@ -181,17 +181,21 @@ function washOf(
   return own === '' ? null : { colour: own, strength: WASH.plain };
 }
 
-/** Whether `x` stands on its state's colour, so its text and glyph take the plain text colour. */
+/** Whether `x` stands on its state's colour, so its text takes the full text colour and its glyph a stronger tone. */
 const onStateGround = (i: LayerInput, spec: StatSpec, x: StatTile): boolean =>
   spec.colourMode === 'background' && x.state !== null && i.plain !== true;
 
-/** The glyph's colour: its state's, or the text's on that state's ground, where it would sink. */
-const glyphColour = (
+/** The glyph's colour: its state's text colour, further from that state's ground when it is on it. */
+function glyphColour(
   i: LayerInput,
   spec: StatSpec,
   x: StatTile,
   s: NonNullable<StatTile['state']>,
-): string => (onStateGround(i, spec, x) ? i.colours.text : i.colours.stateText[s]);
+): string {
+  const own = i.colours.stateText[s];
+  if (!onStateGround(i, spec, x)) return own;
+  return isLight(i.colours.background) ? darken(own, 0.35) : lighten(own, 0.35);
+}
 
 /**
  * The series colours a total may take: blue, green, magenta, teal and violet. The amber, coral and
