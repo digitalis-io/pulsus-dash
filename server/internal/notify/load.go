@@ -174,6 +174,12 @@ func (r *job) loadRender(ctx context.Context, want *int64) loadOutcome {
 			permanent = perm
 			return errStop
 		}
+		// The ends of the messages this one passes (#772), before the render.
+		if taken, err := r.takeEnds(ctx, tx); err != nil {
+			return err
+		} else if taken > 0 {
+			r.endsTaken = true
+		}
 		if want == nil {
 			if err := r.lookupHost(ctx, tx); err != nil {
 				return err
@@ -235,10 +241,10 @@ func (r *job) loadRender(ctx context.Context, want *int64) loadOutcome {
 			return errStop
 		}
 		// A freeze that dropped members persists the payload it kept: the retries send and
-		// pause-check the same notification. So does one whose new alerts were marked (#783): a preview
-		// of the job renders the message that was sent.
+		// pause-check the same notification. So does one whose new alerts were marked (#783) or that took
+		// over ends (#772): a preview of the job renders the message that was sent.
 		var payload []byte
-		if gate.dropped > 0 || marksChanged {
+		if gate.dropped > 0 || marksChanged || r.endsTaken {
 			if payload, err = json.Marshal(r.n); err != nil {
 				return fmt.Errorf("notify: frozen payload: %w", err)
 			}
@@ -370,7 +376,11 @@ func (r *job) loaded(ctx context.Context, err error, permanent, retry string, re
 		if !errors.Is(err, errStop) && ctx.Err() == nil {
 			w.logger.Warn("alerting_delivery_load_failed", "org", r.org.String(), "job", r.j.ID.String(), "error", err.Error())
 		}
-		if !errors.Is(err, errStop) {
+		switch {
+		case errors.Is(err, errStop):
+		case r.stuck(ctx):
+			r.retry(ctx, stuckPark, msgStuck)
+		default:
 			r.releaseClaim(ctx)
 		}
 		return false

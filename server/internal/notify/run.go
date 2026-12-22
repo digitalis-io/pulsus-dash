@@ -48,11 +48,15 @@ const (
 	// msgSuperseded is the last_error of owner work refused at the send gate (#703); the outcome
 	// trigger counts no health outcome for it.
 	msgSuperseded = "superseded: receiver changed"
-	// msgNewer ends an ordered job a newer one of its lane supersedes (#754); the outcome trigger
-	// counts no health outcome for it either. msgLaneHeld holds one while an earlier job of its lane
-	// is in flight.
-	msgNewer    = "superseded: newer notification"
-	msgLaneHeld = "waiting for an earlier notification of the group"
+	// msgNewer ends a job a newer one of its lane supersedes (#754, #772); the outcome trigger counts
+	// no health outcome for it either. msgLaneHeld holds one while an earlier job of its lane is in
+	// flight, msgLaneNewer one while a newer job that passed it is.
+	msgNewer     = "superseded: newer notification"
+	msgLaneHeld  = "waiting for an earlier notification of the group"
+	msgLaneNewer = "waiting for a newer notification of the group in flight"
+	// msgStuck parks a job whose load or mark keeps failing, so that its lane goes on (#772). A newer job
+	// does not take over the ends of one: they may be what cannot be prepared.
+	msgStuck = "notification could not be prepared"
 	// msgTokenNotSent is the not_sent attempt's error (#602, ADR-0085 §4): the access token had
 	// less than the wire margin left when the request would have been written.
 	msgTokenNotSent = "not sent: access token expiring"
@@ -125,6 +129,9 @@ type job struct {
 	newChanged bool
 	// incidentKey is an IncidentKeyed notifier's dedup key (#754).
 	incidentKey string
+	// endsTaken: the notification took over ends of earlier messages, which the payload as claimed does
+	// not have (#772).
+	endsTaken bool
 	// late: the send would not have ended inside the claim, so it did not start (#754).
 	late bool
 }
@@ -240,6 +247,11 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 		r.expire(ctx, msgNotSent)
 		return
 	}
+	// The last claim expired without a mark: when that keeps happening, the mark itself is failing.
+	if j.Lost && r.stuck(ctx) {
+		r.retry(ctx, stuckPark, msgStuck)
+		return
+	}
 	if !r.load(ctx) {
 		return
 	}
@@ -279,7 +291,8 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 	ph := sha256.Sum256(wire)
 	mark.PayloadHash = ph[:]
 	var attempt int64
-	var ok, held, waiting, superseded, newer, laneHeld bool
+	var ok, held, waiting, superseded, newer bool
+	var laneHeld string // why the job waits for another of its lane, "" when it does not
 	var heldRows int64
 	// A strict job's mark runs under its expiry (#600 review r2, #645): the pool acquire, the lock
 	// wait and the statement all end by then (its context and lock_timeout), and the statement
@@ -311,10 +324,11 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 			}
 			w.at(hookGated, r.info)
 		}
-		// An ordered job's lane (#754), under the lane's lock until COMMIT: a newer job of the
-		// lane supersedes this one (never sent: the newer carries the group's current state); an
-		// earlier one in flight holds it briefly. Before the pause and the send log, so neither a
-		// superseded nor a held job waits for a rule or spends a token.
+		// The job's lane (#754, #772), under the lane's lock until COMMIT. A newer job supersedes this
+		// one (never sent): for an Ordered kind any newer job, for the others one that was delivered,
+		// which carried this one's ends. An earlier one in flight holds it briefly, and for the others
+		// a newer one that passed it does. Before the pause and the send log, so neither a superseded
+		// nor a held job waits for a rule or spends a token.
 		if j.OrderKey != nil && j.OrderSeq != nil {
 			if err := tx.LockOrderLane(ctx, j.OrderKey); err != nil {
 				return err
@@ -323,17 +337,24 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 			if err != nil {
 				return err
 			}
+			latest := IsOrdered(j.IntegrationKind)
+			until := lane.InFlightUntil
+			laneHeld = ""
 			switch {
-			case lane.Newer:
+			case latest && lane.Newer, lane.NewerDelivered:
 				superseded, newer = true, true
 				if heldRows, err = tx.SupersedeByNewer(ctx, j.ID, j.ClaimToken); err != nil || heldRows == 0 {
 					return err
 				}
 				return tx.InsertDeliveryDecision(ctx, r.newerDecision())
-			case lane.InFlightUntil != nil:
-				laneHeld = true
-				wait := min(laneHoldMax, max(lane.InFlightUntil.Sub(lane.Now), laneHoldMin))
-				heldRows, err = tx.HoldDeliveryJob(ctx, j.ID, j.ClaimToken, wait, msgLaneHeld)
+			case until != nil:
+				laneHeld = msgLaneHeld
+			case !latest && lane.NewerInFlightUntil != nil:
+				laneHeld, until = msgLaneNewer, lane.NewerInFlightUntil
+			}
+			if laneHeld != "" {
+				wait := min(laneHoldMax, max(until.Sub(lane.Now), laneHoldMin))
+				heldRows, err = tx.HoldDeliveryJob(ctx, j.ID, j.ClaimToken, wait, laneHeld)
 				return err
 			}
 		}
@@ -409,9 +430,9 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 		r.supersededJob(heldRows)
 		return
 	}
-	if err == nil && laneHeld {
+	if err == nil && laneHeld != "" {
 		r.releasePlains()
-		r.holdLane(ctx, heldRows)
+		r.holdLane(ctx, heldRows, laneHeld)
 		return
 	}
 	if err == nil && held {
@@ -683,10 +704,10 @@ func (r *job) send(ctx context.Context, attempt int64) (Receipt, Outcome, bool, 
 			notStarted = true
 			return nil
 		}
-		// An ordered job's send starts only when it ends inside the claim (#754): a worker that
+		// A laned job's send starts only when it ends inside the claim (#754, #772): a worker that
 		// stalled after its mark leaves the job to its claim's expiry (an unknown outcome, resent
-		// or superseded), so a reclaim never overlaps a request of this claim. Other kinds keep
-		// ADR-0074's stale send (one row per HTTP attempt).
+		// or superseded), so a reclaim never overlaps a request of this claim. Jobs without a lane
+		// keep ADR-0074's stale send (one row per HTTP attempt).
 		if r.j.OrderKey != nil && !r.strict() && time.Now().Add(r.T).After(r.claimDeadline()) {
 			notStarted, r.late = true, true
 			return nil
@@ -984,21 +1005,21 @@ func (r *job) pauseRecheck() time.Duration {
 // it (rows 1): no attempt was marked or counted, and it is due again after min(recheck, the time
 // to its expires_at), or at once when the rule is resumed. With rows 0 it was at or past its
 // expires_at on the database clock (or another worker holds it): it ends expired, unsent (fenced).
-// The hold of an ordered job behind an in-flight one (#754): until the earlier job's claim
-// expires, at most laneHoldMax, at least laneHoldMin; then the job looks again.
+// The hold of a job behind an in-flight one of its lane (#754, #772): until that job's claim expires,
+// at most laneHoldMax, at least laneHoldMin; then the job looks again.
 const (
 	laneHoldMax = 5 * time.Second
 	laneHoldMin = 100 * time.Millisecond
 )
 
-// holdLane finishes the run of a job held behind an earlier in-flight job of its lane.
-func (r *job) holdLane(ctx context.Context, rows int64) {
+// holdLane finishes the run of a job held, for reason, behind an in-flight job of its lane.
+func (r *job) holdLane(ctx context.Context, rows int64, reason string) {
 	if rows == 0 {
 		r.expire(ctx, msgNotSent)
 		return
 	}
 	r.w.logger.Info("alerting_delivery_held", "org", r.org.String(), "job", r.j.ID.String(), "contact_point", r.cp.UID,
-		"reason", msgLaneHeld, "gated", r.j.Gated)
+		"reason", reason, "gated", r.j.Gated)
 	r.hookFinalised(rows)
 }
 

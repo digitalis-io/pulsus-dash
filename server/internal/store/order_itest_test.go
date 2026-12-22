@@ -248,7 +248,8 @@ func TestClaimOrderedBacklog(t *testing.T) {
 				n * 1000 + l FROM generate_series(1, 500) l, generate_series(1, 202) n`, uuid.UUID(org), cp)
 			storetest.Exec(t, db.SuperURL, "ANALYZE delivery_jobs")
 			rec := &planRecorder{}
-			_, _ = (&OrgTx{q: dbgen.New(rec), org: org}).ClaimDeliveryJobs(itestCtx(t), uuid.New(), 32, testOrder)
+			_, _ = dbgen.New(rec).ClaimDeliveryJobs(itestCtx(t), dbgen.ClaimDeliveryJobsParams{Worker: pgUUID(uuid.New()), OrgID: pgUUID(org), N: 32,
+				LatestKinds: testOrder.LatestKinds, PassMs: testOrder.PassAfter.Milliseconds()})
 			var plan string
 			var took []time.Duration
 			for range 5 {
@@ -262,6 +263,13 @@ func TestClaimOrderedBacklog(t *testing.T) {
 					t0 := time.Now()
 					got, err := tx.ClaimDeliveryJobs(ctx, uuid.New(), 32, testOrder)
 					took = append(took, time.Since(t0))
+					var jit string
+					if err == nil {
+						err = tx.tx.QueryRow(ctx, "SELECT current_setting('jit')").Scan(&jit)
+					}
+					if jit != "off" {
+						t.Errorf("jit is %q: with more jobs waiting, each claim would be compiled first", jit)
+					}
 					if len(got) != 0 {
 						t.Errorf("claimed %d jobs, want none: each waits for its lane's retry", len(got))
 					}

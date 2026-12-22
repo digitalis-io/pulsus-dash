@@ -53,22 +53,15 @@ func (r *job) markNew(ctx context.Context) (changed bool) {
 		}
 	}
 	if r.j.Kind != "test" && r.n.GroupKey != MetaGroupKey && r.n.GroupKey != model.HeartbeatGroupKey {
-		var ask, ended []store.ToldAlert
+		var ask []store.ToldAlert
 		var firing []*Alert // by index of ask
 		runs := runStarts(ns)
 		for _, n := range ns {
-			as, fs, rs := newCandidates(n, runs)
-			ask, firing, ended = append(ask, as...), append(firing, fs...), append(ended, rs...)
+			as, fs := newCandidates(n, runs)
+			ask, firing = append(ask, as...), append(firing, fs...)
 		}
-		if len(ask) == 0 {
-			// Nothing can be new, but the lookup is done all the same and its answer dropped: a resolved
-			// message that skipped it would overtake its group's firing one whenever both are waiting. It
-			// does not order them (only an ordered integration has a lane), it gives neither a head start.
-			r.toldAlerts(ctx, ended)
-		} else {
-			for i, told := range r.toldAlerts(ctx, ask) {
-				firing[i].New = !told
-			}
+		for i, told := range r.toldAlerts(ctx, ask) {
+			firing[i].New = !told
 		}
 	}
 	k := 0
@@ -122,24 +115,20 @@ func runStartOf(a *Alert, runs map[episodeID]time.Time) time.Time {
 }
 
 // newCandidates are the alerts of n that can be new, the firing ones that are not held, as the history
-// is asked for them, and apart from them the resolved ones; none when any alert of n has no well-formed
-// key.
-func newCandidates(n *Notification, runs map[episodeID]time.Time) (ask []store.ToldAlert, firing []*Alert, ended []store.ToldAlert) {
+// is asked for them; none when any alert of n has no well-formed key.
+func newCandidates(n *Notification, runs map[episodeID]time.Time) (ask []store.ToldAlert, firing []*Alert) {
 	for i := range n.Alerts {
 		a := &n.Alerts[i]
 		key, err := hex.DecodeString(a.Key)
 		if err != nil || len(key) != alertKeyLen {
-			return nil, nil, nil
+			return nil, nil
 		}
-		t := store.ToldAlert{Rule: uuid.UUID(key[:16]), LabelsHash: [8]byte(key[16:]), RunStart: runStartOf(a, runs)}
-		switch {
-		case a.Status != "firing":
-			ended = append(ended, t)
-		case a.HeldRuleID == nil:
-			ask, firing = append(ask, t), append(firing, a)
+		if a.Status == "firing" && a.HeldRuleID == nil {
+			ask = append(ask, store.ToldAlert{Rule: uuid.UUID(key[:16]), LabelsHash: [8]byte(key[16:]), RunStart: runStartOf(a, runs)})
+			firing = append(firing, a)
 		}
 	}
-	return ask, firing, ended
+	return ask, firing
 }
 
 // toldAlerts asks the history which of as the job's integration was told, by index; nil when there is

@@ -242,31 +242,6 @@ func TestNewMarksAfterRerun(t *testing.T) {
 	}
 }
 
-// TestResolvedLooksUpToo (#783 code review r1 #1): a resolved message does the same lookup as a firing
-// one, so that it gets no head start on the firing message of its group when both are waiting.
-func TestResolvedLooksUpToo(t *testing.T) {
-	t.Parallel()
-	for _, c := range storetest.Clusters(t) {
-		t.Run(c.Name, func(t *testing.T) {
-			t.Parallel()
-			e := newEnv(t, c)
-			rc := newReceiver(t, status(http.StatusOK))
-			cp := notifytest.SeedContactPoint(t, e.db, e.sec, e.org, notifytest.ContactPoint{Hook: notifytest.Hook{URL: rc.URL}})
-			id, _ := notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: keyed(titled("resolved", map[string]string{}, "Disk full"))})
-			hooks := newOnJob()
-			hooks.set(id)
-			e.start(t, wopts{at: hooks.at})
-			waitFor(t, 30*time.Second, "the message", e.done(t, id))
-			if n := hooks.count(notify.HookNewLookup); n != 1 {
-				t.Errorf("%d lookups, want 1", n)
-			}
-			if body := rc.all()[0].body; newNames(t, body) != "" || jsonAt("title")(t, body) != "✓ Resolved: Disk full · SEV3" {
-				t.Errorf("body %s, want the resolved title and no mark", body)
-			}
-		})
-	}
-}
-
 // TestNewInDigestAfterStateChange (#783 code review r1 #2): in one digest API errors, known, changes to
 // NoData, repeats (the dispatcher has dropped its earlier episode by then) and changes back: one run,
 // never new. Disk full, known, resolves and fires again: a new run, new in the second member only.

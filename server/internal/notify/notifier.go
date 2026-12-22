@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -108,9 +109,10 @@ type TokenSource interface {
 }
 
 // Ordered is implemented by a notifier whose receiver keeps the state of the latest event of an
-// alert group (#754: PagerDuty incidents). Its jobs carry an order lane (OrderKey): at the mark a
-// job a newer one of its lane supersedes is never sent, and one waits while an earlier one is in
-// flight. Its notifications are never coalesced into digests.
+// alert group (#754: PagerDuty incidents): latest wins. At the mark a job a newer one of its lane
+// (OrderKey) supersedes is never sent, and one waits while an earlier one is in flight. Its
+// notifications are never coalesced into digests. Every other kind sends each message of its lane in
+// turn (#772, ADR-0086).
 type Ordered interface{ Ordered() }
 
 // IsOrdered reports whether kind's notifier is Ordered.
@@ -123,12 +125,11 @@ func IsOrdered(kind string) bool {
 	return ok
 }
 
-// OrderKey is the order lane of a job (#754): SHA-256 of the contact point, the integration uid
-// and the lineage's thread; nil without a thread (a test or heartbeat job). Only the dispatcher's
-// jobs of an Ordered kind get one: a meta job has a thread but no order key, and a lane holds one
-// outstanding job at a time.
-func OrderKey(cp uuid.UUID, uid, thread string) []byte {
-	if thread == "" {
+// OrderKey is an order lane (#754): SHA-256 of the contact point, the integration uid and what the
+// lane follows, a lineage's thread or a group key (JobOrderKey); nil when that is empty. Only the
+// dispatcher's jobs get one: tests, heartbeats and meta jobs have no lane.
+func OrderKey(cp uuid.UUID, uid, of string) []byte {
+	if of == "" {
 		return nil
 	}
 	h := sha256.New()
@@ -136,15 +137,23 @@ func OrderKey(cp uuid.UUID, uid, thread string) []byte {
 	h.Write(cp[:])
 	h.Write([]byte(uid))
 	h.Write([]byte{0})
-	h.Write([]byte(thread))
+	h.Write([]byte(of))
 	return h.Sum(nil)
 }
 
-// JobOrderKey is the order lane of a dispatcher's job (#772).
-func JobOrderKey(kind string, cp uuid.UUID, uid, groupKey, thread string) []byte { return nil }
+// JobOrderKey is the order lane of a dispatcher's job (#772): OrderKey over the lineage's thread for an
+// Ordered kind, over the group key for every other, whose messages stay in order across lineages.
+func JobOrderKey(kind string, cp uuid.UUID, uid, groupKey, thread string) []byte {
+	if IsOrdered(kind) {
+		return OrderKey(cp, uid, thread)
+	}
+	return OrderKey(cp, uid, groupKey)
+}
 
-// latestKinds are the registered kinds that are Ordered (#772).
-func latestKinds() []string { return nil }
+// latestKinds are the registered kinds that are Ordered, never nil: their jobs do not wait at the claim.
+func latestKinds() []string {
+	return slices.DeleteFunc(Kinds(), func(k string) bool { return !IsOrdered(k) })
+}
 
 // IncidentKeyed is implemented by a notifier whose receiver deduplicates by a key the sender
 // chooses (#754: PagerDuty's dedup_key). The worker sets RenderedNotification.IncidentKey to the
