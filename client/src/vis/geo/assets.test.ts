@@ -79,6 +79,53 @@ describe('unit:geo-decode (T24-087)', () => {
     expect(decodeBasemap(fixture(n))).toBeNull();
   });
 
+  // The bundled form (version 2, #810): RT as `tools/geo/build.py` `pack_basemap` packs it.
+  const RT2 = {
+    v: 2,
+    q: 100,
+    country: ['AA|BB', 'AAA|BBB', 'Alpha|Beta', [[[[0, 4], [1]], [[2]]], [[[3, -5]]]]],
+    coast: [
+      [1000, 1000, -1000, 0, 0, -1000, 1000, 0],
+      [200, 200, 0, 200, 200, 0, 0, -200, -200, 0],
+      [2000, 0, 1000, 0, -500, 500, -500, -500],
+      [1000, 0, 500, 0, 0, 1000, -500, 0],
+    ],
+    border: [[1000, 0, 0, 1000]],
+    seam: [],
+  };
+  const shape = ['country', 3];
+  it('version 2: each ring joined from its lines equals the row form', () => {
+    expect(decodeBasemap(RT2)).toStrictEqual(decodeBasemap(fixture('rt')));
+    // The same ring by parts of lines, and with an edge no line covers.
+    const parts = [
+      [0, 0, 2],
+      [0, 2, 3],
+      [4, 0, 1],
+    ];
+    expect(decodeBasemap(mutate(RT2, [...shape, 0, 0, 0], parts))).toStrictEqual(
+      decodeBasemap(fixture('rt')),
+    );
+    const seam = mutate(mutate(RT2, ['seam'], [[1000, 0, 0, 1000]]), [...shape, 0, 0, 0, 1], 5);
+    expect(decodeBasemap(seam)).toStrictEqual(decodeBasemap(fixture('rt')));
+  });
+  it.each<[string, unknown]>([
+    ['B1 (a line past the last)', mutate(RT2, [...shape, 0, 0, 0], [0, 5])],
+    ['B2 (parts that do not meet)', mutate(RT2, [...shape, 0, 0, 0], [0, -5])],
+    ['B3 (a point past the end)', mutate(RT2, [...shape, 0, 0, 0], [[0, 0, 4], 4])],
+    ['B4 (a point before the start)', mutate(RT2, [...shape, 0, 0, 0], [[0, -1, 3], 4])],
+    ['B5 (a fraction)', mutate(RT2, [...shape, 0, 0, 0], [0.5, 4])],
+    ['B6 (no parts)', mutate(RT2, [...shape, 0, 0, 0], [])],
+    ['B7 (a short text column)', mutate(RT2, ['country', 0], 'AA')],
+    ['B8 (a fifth column)', mutate(RT2, ['country', 4], [])],
+    ['B9 (a clockwise outer)', mutate(RT2, [...shape, 0, 0, 0], [-5, -1])],
+    ['B10 (a bad seam)', mutate(RT2, ['seam'], [[0, 0, 1]])],
+    ['B11 (no seam)', Object.fromEntries(Object.entries(RT2).filter(([k]) => k !== 'seam'))],
+    ['B12 (version 3)', mutate(RT2, ['v'], 3)],
+  ])('%s → null', (_n, j) => {
+    expect(() => decodeBasemap(j)).not.toThrow();
+    expect(decodeBasemap(j)).toBeNull();
+  });
+
   const G0 = {
     v: 2,
     q: 100,

@@ -90,6 +90,28 @@ class BasemapBuild(unittest.TestCase):
                 self.assertEqual(build.dumps(again), build.dumps(obj))
                 self.assertEqual(report2, report)
 
+    def test_pack(self) -> None:
+        packed = {}
+        for case in CASES:
+            if "expect" not in case:
+                continue
+            with self.subTest(case=case["name"]):
+                rows = json.loads(case["expect"])
+                p = packed[case["name"]] = build.pack_basemap(rows)
+                self.assertEqual((p["coast"], p["border"]), (rows["coast"], rows["border"]))
+                lines = [build._dec(s) for s in p["coast"] + p["border"] + p["seam"]]
+                a2, a3, names, shapes = p["country"]
+                self.assertEqual(rows["countries"], [
+                    [*texts, [[build._join(r, lines) for r in poly] for poly in polys]]
+                    for *texts, polys in zip(a2.split("|"), a3.split("|"), names.split("|"), shapes)])
+        # Alpha's outer: its own coast, then the border it shares, which Beta runs the other way.
+        self.assertEqual(packed["RT"]["country"][3], [[[[0, 4], [1]], [[2]]], [[[3, -5]]]])
+
+    def test_pack_refuses_open_ring(self) -> None:
+        with self.assertRaises(build.BuildError) as cm:
+            build._join([0, 1], [[(0, 0), (1, 0)], [(2, 0), (0, 0)]])
+        self.assertEqual(str(cm.exception), "basemap: a ring's parts do not meet")
+
     def test_only_sliver_reports(self) -> None:
         reports = {c["name"]: c["report"] for c in CASES if "expect" in c}
         self.assertEqual({k for k, v in reports.items() if v}, {"SLIVER"})
