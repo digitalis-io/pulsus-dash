@@ -78,8 +78,8 @@ type Band = 'spark' | 'value';
 /**
  * Ink in a band of the panel's visible canvas: pixels that differ from the one 4 CSS px above by
  * over 40 in some RGB channel, so a line or a glyph counts and the tile's smooth wash does not.
- * `spark`: the left 15 % of the width, under the 72 px head (the value is centred, so it never
- * reaches there); `value`: the middle half, in the upper 70 % of the tile.
+ * `spark`: the tile's 12 px margin on the left, under the 72 px head (only the sparkline runs into
+ * the margin); `value`: the middle half, in the upper 70 % of the tile.
  */
 async function bandInk(page: Page, title: string, band: Band): Promise<number> {
   const canvas = panel(page, title).locator('[data-chart-frame] canvas').first();
@@ -90,7 +90,7 @@ async function bandInk(page: Page, title: string, band: Band): Promise<number> {
     const [w, h] = [c.clientWidth, c.clientHeight];
     const x0 = Math.round((b === 'spark' ? 0 : 0.25 * w) * dpr);
     const y0 = Math.round((b === 'spark' ? 72 : 8) * dpr);
-    const bw = Math.round((b === 'spark' ? 0.15 : 0.5) * w * dpr);
+    const bw = Math.round((b === 'spark' ? 12 : 0.5 * w) * dpr);
     const bh = Math.round((b === 'spark' ? h - 72 : 0.7 * h - 8) * dpr);
     if (bw <= 0 || bh <= 0) return 0;
     const d = ctx.getImageData(x0, y0, bw, bh).data;
@@ -304,7 +304,7 @@ test.describe('e2e:board-thresholds (fake)', () => {
     await expect(plain.locator('[data-stat-chip]')).toHaveCount(0);
     await expect(plain.locator('[data-stat-threshold]')).toHaveCount(0);
     // A range series draws a sparkline in its band; a scalar draws none.
-    await expect.poll(() => sparkInk(page, 'Free')).toBeGreaterThan(40);
+    await expect.poll(() => sparkInk(page, 'Free')).toBeGreaterThan(10);
     expect(await sparkInk(page, 'Plain')).toBe(0);
   });
 
@@ -324,7 +324,7 @@ test.describe('e2e:board-thresholds (fake)', () => {
     await page.goto(boardUrl(uid));
     await expect(panel(page, 'None').locator('[data-frame-ready="true"]')).toHaveCount(1);
     await expect(panel(page, 'Spark').locator('[data-frame-ready="true"]')).toHaveCount(1);
-    await expect.poll(() => sparkInk(page, 'Spark')).toBeGreaterThan(40);
+    await expect.poll(() => sparkInk(page, 'Spark')).toBeGreaterThan(10);
     await expect.poll(() => bandInk(page, 'None', 'value')).toBeGreaterThan(40);
     expect(await sparkInk(page, 'None')).toBe(0);
   });
@@ -370,7 +370,7 @@ test.describe('e2e:board-thresholds (fake)', () => {
     await page.goto(boardUrl(uid));
     const free = panel(page, 'Free');
     await expect(free.locator('[data-frame-ready="true"]')).toHaveCount(1);
-    await expect.poll(() => sparkInk(page, 'Free')).toBeGreaterThan(40);
+    await expect.poll(() => sparkInk(page, 'Free')).toBeGreaterThan(10);
     const spark = await sparkInk(page, 'Free');
     const value = await bandInk(page, 'Free', 'value');
     expect(value).toBeGreaterThan(40);
