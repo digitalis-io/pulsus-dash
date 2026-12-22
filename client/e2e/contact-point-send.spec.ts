@@ -79,7 +79,18 @@ test.describe('e2e:contact-point-send (fake)', () => {
       })
     ).uid;
     await page.goto(`${ROOM}/${made}`);
-    await page.getByRole('textbox', { name: 'Name' }).fill(`Renamed ${id}`);
+    // Saving from the keyboard keeps the place: typing goes on where it was (review r1 #4).
+    const name = page.getByRole('textbox', { name: 'Name' });
+    await name.fill(`Renamed ${id}`);
+    await page.keyboard.press('Control+s');
+    await expect(page.getByText('v2', { exact: true })).toBeVisible();
+    await expect(name).toBeFocused();
+    const retries = page.getByRole('textbox', { name: 'Retries' });
+    await retries.fill('4');
+    await page.keyboard.press('Control+s');
+    await expect(page.getByText('v3', { exact: true })).toBeVisible();
+    await expect(retries).toBeFocused();
+    await retries.fill('5');
     await slack(page).getByRole('button', { name: 'Save and send test' }).click();
     await expect(page.getByText(/^Sent\. Slack answered 200/)).toBeVisible({ timeout: 20_000 });
     expect(await testPosts(request, hookPath(200, id))).toBe(1);
@@ -96,8 +107,9 @@ test.describe('e2e:contact-point-send (fake)', () => {
 
   test('one a policy names cannot be deleted', async ({ page, request }) => {
     const id = randomId();
-    // It stays: the server keeps what any policy version since the routed one names, and nothing
-    // here fires an alert that would move the routed version. It has no role, so nothing uses it.
+    // It stays: the server keeps what any policy version since the routed one names. The dispatcher
+    // moves the routed version on its passes, but only on the leader and only with delivery on, and
+    // here the 4173 server, whose delivery is off, may lead. It has no role, so nothing uses it.
     const { uid } = await createPoint(request, {
       name: `Routed ${id}`,
       integrations: [{ uid: 's1', kind: 'slack', settings: { url: { value: hookUrl(200, id) } } }],

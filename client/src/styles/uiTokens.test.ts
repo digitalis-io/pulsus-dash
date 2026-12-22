@@ -1,8 +1,11 @@
+/// <reference types="node" />
 /**
  * `unit:ui-token-contrast` (#282; VL-009 thresholds, VL-017): the chrome colour pairs of the visual
  * refresh meet WCAG 2.x contrast in both themes. Translucent colours are composited over the
  * surface beneath them first.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { colour, opacity } from './tokens';
 
@@ -324,4 +327,20 @@ describe('unit:ui-token-contrast', () => {
       pair(theme, ['surface-1', 'accent-wash', 'text'], ['surface-1', 'accent-wash'], 4.5);
     });
   }
+});
+
+describe('disabled buttons (#763 review r1)', () => {
+  // The label is `--text-muted` in every variant; the fill is the variant's own, if it sets one.
+  const css = readFileSync(join(process.cwd(), 'src', 'kit', 'Button.module.css'), 'utf8');
+  const fillOf = (selector: string): string | undefined => {
+    const at = css.indexOf(`\n${selector} {`);
+    const block = at < 0 ? '' : css.slice(at, css.indexOf('}', at));
+    return [...block.matchAll(/background:[^;]*var\(--([\w-]+)\);/gs)].at(-1)?.[1];
+  };
+
+  it.each(['dark', 'light'] as const)('%s: a disabled primary button can be read', (theme) => {
+    const fill = fillOf('.primary[data-disabled]') ?? fillOf('.primary') ?? '';
+    const got = ratio(stack(theme, 'text-muted'), stack(theme, fill));
+    expect(got, `text-muted on ${fill}`).toBeGreaterThanOrEqual(4.5);
+  });
 });

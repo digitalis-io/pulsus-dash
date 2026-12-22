@@ -1,6 +1,7 @@
 /** The contact point list (#763 §4.2, §4.9). */
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { routeModules } from '../../../app/routeModules';
 import { StubApi } from '../../../api/StubApi';
 import { ApiError, type ContactPoint, type ContactPointSummary } from '../../../api/types';
 import { integration, point } from '../../../test/contactsKit';
@@ -81,6 +82,27 @@ describe('contact point list (#763 §4.9)', () => {
     await s.user.clear(box);
     await s.user.type(box, 'zzz');
     expect(await screen.findByText('No contact point matches “zzz”.')).toBeTruthy();
+  });
+
+  it('a search still waiting does not undo a click (review r1 #14)', async () => {
+    const s = await open(THREE);
+    await rows();
+    let arrive: () => void = () => undefined;
+    const real = routeModules.contactPoint;
+    vi.spyOn(routeModules, 'contactPoint').mockImplementation(async () => {
+      await new Promise<void>((resolve) => {
+        arrive = resolve;
+      });
+      return real();
+    });
+    await s.user.type(screen.getByRole('searchbox', { name: 'Search contact points' }), 'al');
+    await s.user.click(screen.getByRole('link', { name: 'Alpha' }));
+    // Past the search's delay, with the editor's chunk still on its way.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    arrive();
+    await waitFor(() => {
+      expect(locationOf(s.router)).toContain(`${LIST}/a`);
+    });
   });
 
   it('shows 100 of many, then more', async () => {

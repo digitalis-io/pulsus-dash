@@ -362,6 +362,260 @@ describe('save and send test (#763 §4.6, ALR-061)', () => {
   });
 });
 
+describe('review r1 (#763)', () => {
+  const nameBox = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' });
+  const invalid = (pointer: string, messageKey: string) =>
+    new ApiError('invalid', 'm', { fields: [{ pointer, messageKey }] });
+
+  /** A test answered while version 9 was stored by someone else: the note with Reload. */
+  async function someoneSaved(edit: string) {
+    const s = await open('payments', [point()]);
+    s.get.mockResolvedValueOnce(point({ version: 9, etag: '9', name: 'Theirs' }));
+    const c = await card(/^Slack/);
+    await s.user.click(within(c).getByRole('button', { name: 'Send test' }));
+    await within(c).findByText(/Someone saved v9/);
+    s.contacts.reset([point({ version: 9, etag: '9', name: 'Theirs' })]);
+    if (edit !== '') await s.user.type(nameBox(), edit);
+    return { ...s, reload: within(c).getByRole('button', { name: 'Reload' }) };
+  }
+
+  it('1: Reload takes the stored version when nothing was changed', async () => {
+    const s = await someoneSaved('');
+    await s.user.click(s.reload);
+    await screen.findByText('v9');
+    expect(nameBox().value).toBe('Theirs');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('1: Reload with unsaved changes offers both versions, and drops neither', async () => {
+    const s = await someoneSaved(' mine');
+    await s.user.click(s.reload);
+    const dialog = await screen.findByRole('dialog', { name: /Someone else saved/ });
+    expect(within(dialog).getByRole('button', { name: 'Load theirs' })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Save mine as v10' })).toBeTruthy();
+    await s.user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    expect(nameBox().value).toBe('Payments mine');
+  });
+
+  it('1: a reload that answers after a save started is ignored', async () => {
+    const s = await someoneSaved(' mine');
+    let answer: (p: ContactPoint) => void = () => undefined;
+    s.get.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await s.user.click(s.reload);
+    s.contacts.reset([point()]);
+    await s.user.click(save());
+    await screen.findByText('v8');
+    act(() => {
+      answer(point({ version: 9, etag: '9', name: 'Theirs' }));
+    });
+    await act(() => Promise.resolve());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(nameBox().value).toBe('Payments mine');
+  });
+
+  it('2: OAuth2 on a saved webhook asks for its URL again, on the field', async () => {
+    const s = await open('payments', [
+      point({ integrations: [integration('w1', 'webhook', { url: saved('beef') })] }),
+    ]);
+    s.save.mockRejectedValueOnce(
+      invalid('/integrations/0/settings/url', 'contact.url.https_required'),
+    );
+    await s.user.type(nameBox(), '!');
+    await s.user.click(save());
+    const c = await card(/^Webhook/);
+    const url = await within(c).findByLabelText('URL');
+    expect(url.getAttribute('aria-invalid')).toBe('true');
+    expect(within(c).getByText(/^Enter the URL again: OAuth2 needs one/)).toBeTruthy();
+    expect(within(c).getByRole('button', { name: 'Keep saved value of URL' })).toBeTruthy();
+  });
+
+  it('2: any other error of a saved secret or certificate shows in its field', async () => {
+    const tls = { clientCert: saved(), clientKey: saved() };
+    const s = await open('payments', [
+      point({ integrations: [integration('w1', 'webhook', { url: saved('beef'), tls })] }),
+    ]);
+    s.save.mockRejectedValueOnce(
+      new ApiError('invalid', 'm', {
+        fields: [
+          { pointer: '/integrations/0/settings/url', messageKey: 'contact.url.invalid' },
+          {
+            pointer: '/integrations/0/settings/tls/clientKey',
+            messageKey: 'contact.tls.clientKey.mismatch',
+          },
+        ],
+      }),
+    );
+    await s.user.type(nameBox(), '!');
+    await s.user.click(save());
+    const summary = await screen.findByRole('alert', { name: '2 things to correct' });
+    const c = await card(/^Webhook/);
+    expect(within(c).getByText(/^Saved, ends beef/)).toBeTruthy();
+    expect(within(c).getByText(/^Enter a full URL/)).toBeTruthy();
+    expect(within(c).getByText('This key does not belong to the certificate.')).toBeTruthy();
+    await s.user.click(within(summary).getByRole('button', { name: /^Webhook, URL/ }));
+    expect(document.activeElement).toBe(within(c).getByRole('button', { name: 'Replace URL' }));
+    await s.user.click(within(summary).getByRole('button', { name: /^Webhook, Private key/ }));
+    expect(document.activeElement).toBe(
+      within(c).getByRole('button', { name: 'Replace Client certificate' }),
+    );
+  });
+
+  it('3: a saved header secret is not erased by unticking Secret', async () => {
+    const headers = [{ name: 'X-Key', secretValue: saved() }];
+    const s = await open('payments', [
+      point({ integrations: [integration('w1', 'webhook', { url: saved(), headers })] }),
+    ]);
+    const c = await card(/^Webhook/);
+    await s.user.click(within(c).getByRole('checkbox', { name: 'Secret' }));
+    await s.user.click(save());
+    await screen.findByRole('alert', { name: '1 thing to correct' });
+    expect(s.save).not.toHaveBeenCalled();
+    const value = within(c).getByLabelText('Header 1 value');
+    expect(value.getAttribute('aria-invalid')).toBe('true');
+    expect(within(c).getByText(/would erase the saved secret/)).toBeTruthy();
+    await s.user.type(value, 'plain');
+    await s.user.click(save());
+    await waitFor(() => {
+      expect(s.save).toHaveBeenCalledTimes(1);
+    });
+    expect(settingsOf(s.save.mock.calls[0], 2)).toMatchObject({
+      headers: [{ name: 'X-Key', value: 'plain' }],
+    });
+  });
+
+  it('4: the form is free while the test of a save runs, and its answer is never inert', async () => {
+    const s = await open('payments', [point()]);
+    let answer: (r: ContactPointTestResult) => void = () => undefined;
+    s.test.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await s.user.type(nameBox(), '!');
+    const c = await card(/^Slack/);
+    await s.user.click(within(c).getByRole('button', { name: 'Save and send test' }));
+    await within(c).findByText('Sending…');
+    await waitFor(() => {
+      expect(document.querySelector('[data-contact-editor] [inert]')).toBeNull();
+    });
+    expect((save() as HTMLButtonElement).disabled).toBe(false);
+    await s.user.type(nameBox(), '?');
+    expect(nameBox().value).toBe('Payments!?');
+    // Another save under way: its form is inert, the answer's region is not.
+    s.save.mockImplementationOnce(() => new Promise(() => undefined));
+    await s.user.click(save());
+    await waitFor(() => {
+      expect(document.querySelector('[data-contact-editor] [inert]')).not.toBeNull();
+    });
+    act(() => {
+      answer({ outcome: 'pending', integration: 's1', kind: 'slack', job: 'j' });
+    });
+    const said = await within(c).findByText(/^No answer within/);
+    expect(said.closest('[role="status"]')).not.toBeNull();
+    expect(said.closest('[inert]')).toBeNull();
+  });
+
+  it('4: a save that stays on the page puts the focus back', async () => {
+    const s = await open('payments', [point()]);
+    const c = await card(/^Slack/);
+    await s.user.click(within(c).getByRole('button', { name: 'Replace Webhook URL' }));
+    await s.user.type(within(c).getByLabelText('Webhook URL'), URL_A);
+    await s.user.keyboard('{Control>}s{/Control}');
+    await screen.findByText('v8');
+    // The typed field is gone: the focus goes to what took its place.
+    await waitFor(() => {
+      expect(document.activeElement).toBe(
+        within(c).getByRole('button', { name: 'Replace Webhook URL' }),
+      );
+    });
+  });
+
+  it('5: opening it again reads it again', async () => {
+    const s = await open('new', [point({ isDefault: true })]);
+    await s.user.type(nameBox(), 'Mine');
+    await addSlack(s.user);
+    await s.user.click(save());
+    await screen.findByText('v1');
+    const uid = (s.create.mock.calls[0]?.[0] as { uid: string }).uid;
+    await s.user.click(screen.getAllByRole('link', { name: 'Contact points' })[0] as HTMLElement);
+    await screen.findByRole('table', { name: 'Contact points' });
+    s.contacts.reset([point({ uid, name: 'Changed since', version: 3, etag: '3' })]);
+    await s.user.click(screen.getByRole('link', { name: 'Mine' }));
+    expect(await screen.findByText('v3')).toBeTruthy();
+    expect(nameBox().value).toBe('Changed since');
+  });
+
+  it('6: says that a point without an integration reaches nobody', async () => {
+    await open('payments', [point({ integrations: [] })]);
+    expect(await screen.findByText(/^Alerts sent here reach nobody/)).toBeTruthy();
+    cleanup();
+    const s = await open('new', []);
+    expect(screen.queryByText(/^Alerts sent here reach nobody/)).toBeNull();
+    await s.user.type(nameBox(), 'A');
+    expect(await screen.findByText(/^Alerts sent here reach nobody/)).toBeTruthy();
+  });
+
+  it('7: says when the policy sends nothing to the default', async () => {
+    await open('payments', [point({ isDefault: true })], { payments: { routes: [] } });
+    const text = await screen.findByText(/^No alerts are sent here yet/);
+    expect(text.textContent).toMatch(/notification policy/);
+    expect(text.textContent).not.toMatch(/make it the default/);
+  });
+
+  it('10: an error entry opens Advanced again', async () => {
+    const s = await open('payments', [
+      point({ integrations: [integration('w1', 'webhook', { url: saved() })] }),
+    ]);
+    s.save.mockRejectedValueOnce(
+      invalid('/integrations/0/settings/maxAlerts', 'contact.maxAlerts.invalid'),
+    );
+    await s.user.type(nameBox(), '!');
+    await s.user.click(save());
+    const summary = await screen.findByRole('alert', { name: '1 thing to correct' });
+    const c = await card(/^Webhook/);
+    await s.user.click(within(c).getByRole('button', { name: 'Advanced' }));
+    expect(within(c).queryByLabelText('Most alerts in one request')).toBeNull();
+    await s.user.click(within(summary).getByRole('button', { name: /^Webhook, Most alerts/ }));
+    expect(document.activeElement).toBe(within(c).getByLabelText('Most alerts in one request'));
+  });
+
+  it('11: links the error of a checkbox to it', async () => {
+    const s = await open('payments', [point({ integrations: [integration('e1', 'email')] })]);
+    const described = (box: HTMLElement): string =>
+      (box.getAttribute('aria-describedby') ?? '')
+        .split(' ')
+        .map((id) => document.getElementById(id)?.textContent ?? '')
+        .join(' ');
+    s.save.mockRejectedValueOnce(
+      new ApiError('invalid', 'm', {
+        fields: [
+          { pointer: '/isHeartbeat', messageKey: 'contact.isHeartbeat.fallback' },
+          { pointer: '/delivery/rateLimit', messageKey: 'contact.delivery.rateLimit.invalid' },
+          { pointer: '/integrations/0/settings/digest', messageKey: 'contact.digest.invalid' },
+        ],
+      }),
+    );
+    await s.user.type(nameBox(), '!');
+    await s.user.click(save());
+    await screen.findByRole('alert', { name: '3 things to correct' });
+    for (const [name, text] of [
+      [/^Heartbeat/, /both the fallback and the heartbeat/],
+      [/^Limit how often/, /Give both/],
+      [/^Collect low severities/, /Give the severities/],
+    ] as const) {
+      const box = screen.getByRole('checkbox', { name });
+      expect(box.getAttribute('aria-invalid')).toBe('true');
+      expect(described(box)).toMatch(text);
+    }
+  });
+});
+
 describe('first use (#763 §4.2, acceptance 1)', () => {
   const isDefault = async (): Promise<boolean> =>
     (await screen.findByRole<HTMLInputElement>('checkbox', { name: /^Default/ })).checked;

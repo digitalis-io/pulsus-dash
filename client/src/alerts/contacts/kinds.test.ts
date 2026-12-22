@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { FULL, saved } from '../../test/contactsKit';
-import { invalidKey, splitList, type Form, type FormValue } from './form';
+import { invalidKey, splitList, type Form, type FormValue, type HeaderRow } from './form';
 import { KINDS, kindOf, type KindDef } from './kinds';
 
 const kind = (k: string): KindDef => {
@@ -173,6 +173,21 @@ describe('kind registry (#763 §3.4)', () => {
     ]);
     const mail = { '/host': 'h', '/from': 'a@b', '/to': 'a@b, nobody' };
     expect(bad(mail, kind('email'))).toEqual(['/to contact.to.invalid']);
+  });
+
+  it('refuses an empty plain value over a saved header secret (review r1 #3)', () => {
+    const w = kind('webhook');
+    const form = w.read({ url: saved(), headers: [{ name: 'X-Key', secretValue: saved() }] });
+    const [row] = form['/headers'] as readonly HeaderRow[];
+    const errors = (h: Partial<HeaderRow>): string[] =>
+      w.check({ ...form, '/headers': [{ ...(row as HeaderRow), ...h }] }).map((e) => e.pointer);
+    expect(errors({})).toEqual([]);
+    expect(errors({ secret: false })).toEqual(['/headers/0/value']);
+    // Renamed too: the saved secret is still what goes.
+    expect(errors({ secret: false, name: 'X-B', slot: { op: 'none' } })).toEqual([
+      '/headers/0/value',
+    ]);
+    expect(errors({ secret: false, value: 'v' })).toEqual([]);
   });
 
   it('splits addresses outside quotes', () => {
