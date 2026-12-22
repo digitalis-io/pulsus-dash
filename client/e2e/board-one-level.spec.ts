@@ -37,7 +37,7 @@ test.describe('e2e:board-one-level (fake)', () => {
       { id: 'p-1', title: 'Level', text: query, grid: [0, 0, 6, 6], vis: { kind: 'line' } },
     ]);
     const oneLevel = async (): Promise<void> => {
-      await expect.poll(() => label(page)).toMatch(/min 60\b.*max 60\b/);
+      await expect.poll(() => label(page)).toMatch(/Min 60, max 60,/);
     };
     try {
       await page.goto(`/t/demo/board/${uid}?from=now-24h&to=now&refresh=10s`);
