@@ -300,3 +300,22 @@ func TestServeRefusesWithoutAssets(t *testing.T) {
 		t.Error("Ready received: a listener opened")
 	}
 }
+
+// TestPublicURLPathRefused (#797): serve and config check refuse a server.public_url with a path
+// before anything is connected to, and say why; a trailing slash alone is accepted.
+func TestPublicURLPathRefused(t *testing.T) {
+	const refs = "postgres:\n  app_url_ref: env:PG_APP\n  owner_url_ref: env:PG_OWNER\n"
+	env := []string{"PG_APP=postgres://a@localhost/x", "PG_OWNER=postgres://o@localhost/x"}
+	bad := writeConfig(t, refs+"server:\n  public_url: https://example.test/dash\n")
+	for _, cmd := range [][]string{{"serve"}, {"config", "check"}, {"config", "check", "--for", "migrate"}} {
+		r := runCLI(t, context.Background(), env, append(cmd, "--config", bad)...)
+		if r.code != exitUsage || !strings.Contains(r.stderr, "config: server.public_url: must not contain a path: the app is served only at the root") ||
+			strings.Contains(r.stderr, "example.test") {
+			t.Errorf("%v: exit %d, stderr %q", cmd, r.code, r.stderr)
+		}
+	}
+	ok := writeConfig(t, refs+"server:\n  public_url: https://dash.example.test/\n")
+	if r := runCLI(t, context.Background(), env, "config", "check", "--config", ok); r.code != 0 {
+		t.Errorf("a trailing slash: exit %d, stderr %q", r.code, r.stderr)
+	}
+}
