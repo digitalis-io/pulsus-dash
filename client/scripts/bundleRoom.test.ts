@@ -1,6 +1,7 @@
 /**
- * unit:bundle-room (#777): the rules that keep the bundle's savings, on small graphs and files.
+ * unit:bundle-room (#777, #810): the rules that keep the bundle's savings, on small graphs and files.
  */
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -18,6 +19,23 @@ describe('unit:bundle-room', () => {
         /^<!-- @license lucide-static v[\d.]+ - ISC --><svg (?![^>]*class=)[^\n]*<\/svg>\n$/,
       );
     }
+  });
+
+  it("the UI faces are the files of tools/fonts/slim.py, not the packages' (#810)", () => {
+    const dir = fileURLToPath(new URL('../src/assets/fonts/', import.meta.url));
+    const sources = readFileSync(`${dir}SOURCES.md`, 'utf8');
+    let bytes = 0;
+    for (const f of ['inter-latin-wght-normal.woff2', 'jetbrains-mono-latin-wght-normal.woff2']) {
+      const data = readFileSync(`${dir}${f}`);
+      bytes += data.length;
+      const sha = createHash('sha256').update(data).digest('hex');
+      expect(
+        sources.split('\n').find((l) => l.startsWith(`| \`${f}\``)),
+        f,
+      ).toContain(sha);
+    }
+    // 66 664 when written; the packages' files are 88 660.
+    expect(bytes).toBeLessThan(68_000);
   });
 
   it.each([
