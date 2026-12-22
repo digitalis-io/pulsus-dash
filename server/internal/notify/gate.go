@@ -22,6 +22,8 @@ const (
 	reasonSuperseded = "superseded"
 	supersededJob    = "job"
 	supersededMember = "digest_member"
+	// supersededNewer: an ordered job a newer one of its lane superseded (#754).
+	supersededNewer = "newer"
 )
 
 // gateJitterMax bounds the jitter added to a gated row's pause hold (#703 §3.3): the held row polls

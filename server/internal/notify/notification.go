@@ -35,11 +35,14 @@ type RenderedNotification struct {
 	// HTML is the email kind's HTML fragment (#573's RenderOutput.HTML), "" for other kinds.
 	HTML string
 	// Push is the push output (#630's RenderOutput.Push) of a PushComposer's render, else "".
-	Push      string
-	GroupID   string
-	Fallback  string
-	Truncated int
-	Rerender  func(kept []Alert) (title, text, fallback string, err error)
+	Push    string
+	GroupID string
+	// IncidentKey is an IncidentKeyed notifier's dedup key (#754), set by the worker; "" for every
+	// other kind.
+	IncidentKey string
+	Fallback    string
+	Truncated   int
+	Rerender    func(kept []Alert) (title, text, fallback string, err error)
 }
 
 // RenderResult is a body an integration built, the fallback code of the render it encodes, and

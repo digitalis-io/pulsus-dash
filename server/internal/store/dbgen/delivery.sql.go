@@ -87,7 +87,7 @@ RETURNING j.id, j.idem_key, j.contact_point_id, j.integration_uid, j.integration
   j.max_attempts, j.lost_resends, j.timeout_ms, j.expires_at, j.body, j.body_hash, j.claim_token, j.fencing,
   j.payload::text AS payload, j.created_at, j.unknown_pending, c.lost::boolean AS lost, j.send_at,
   clock_timestamp()::timestamptz AS db_now, j.lineage_id, (j.gate_due_at IS NOT NULL)::boolean AS gated,
-  j.token_attempts, j.not_sent_attempts, j.receiver_unknown
+  j.token_attempts, j.not_sent_attempts, j.receiver_unknown, j.order_key, j.order_seq
 `
 
 type ClaimDeliveryJobsParams struct {
@@ -125,6 +125,8 @@ type ClaimDeliveryJobsRow struct {
 	TokenAttempts   int64
 	NotSentAttempts int64
 	ReceiverUnknown bool
+	OrderKey        []byte
+	OrderSeq        pgtype.Int8
 }
 
 // ClaimDeliveryJobs claims due jobs whose claim is absent or expired: claim_token + 1 and a claim
@@ -174,6 +176,8 @@ func (q *Queries) ClaimDeliveryJobs(ctx context.Context, arg ClaimDeliveryJobsPa
 			&i.TokenAttempts,
 			&i.NotSentAttempts,
 			&i.ReceiverUnknown,
+			&i.OrderKey,
+			&i.OrderSeq,
 		); err != nil {
 			return nil, err
 		}
@@ -445,12 +449,13 @@ func (q *Queries) DeliveryOutcomes(ctx context.Context, arg DeliveryOutcomesPara
 
 const enqueueDeliveryJobs = `-- name: EnqueueDeliveryJobs :execrows
 INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, integration_kind, kind, due_at,
-  max_attempts, timeout_ms, expires_at, fencing, payload, digest_due_at, digest_lifetime, lineage_id)
+  max_attempts, timeout_ms, expires_at, fencing, payload, digest_due_at, digest_lifetime, lineage_id, order_key, order_seq)
 SELECT $1::uuid, u.id, u.idem_key, u.cp, u.iuid, u.iidx, u.ikind, u.kind,
   CASE WHEN u.digest THEN 'infinity'::timestamptz ELSE now() END, u.max_attempts, u.timeout_ms,
   CASE WHEN u.digest THEN 'infinity'::timestamptz ELSE COALESCE(u.expires_at, now() + make_interval(secs => u.lifetime_ms / 1000.0)) END,
   u.fencing, u.payload::jsonb, CASE WHEN u.digest THEN now() END,
-  CASE WHEN u.digest THEN make_interval(secs => u.lifetime_ms / 1000.0) END, u.lineage
+  CASE WHEN u.digest THEN make_interval(secs => u.lifetime_ms / 1000.0) END, u.lineage,
+  u.order_key, CASE WHEN u.order_key IS NOT NULL THEN nextval('delivery_order_seq') END
 FROM ROWS FROM (
     unnest($2::uuid[]),
     unnest($3::bytea[]),
@@ -466,8 +471,9 @@ FROM ROWS FROM (
     unnest($13::bigint[]),
     unnest($14::text[]),
     unnest($15::boolean[]),
-    unnest($16::uuid[]))
-  AS u(id, idem_key, cp, iuid, iidx, ikind, kind, max_attempts, timeout_ms, lifetime_ms, expires_at, fencing, payload, digest, lineage)
+    unnest($16::uuid[]),
+    unnest($17::bytea[]))
+  AS u(id, idem_key, cp, iuid, iidx, ikind, kind, max_attempts, timeout_ms, lifetime_ms, expires_at, fencing, payload, digest, lineage, order_key)
 ON CONFLICT (org_id, idem_key) DO NOTHING
 `
 
@@ -488,6 +494,7 @@ type EnqueueDeliveryJobsParams struct {
 	Payloads         []string
 	Digests          []bool
 	Lineages         []pgtype.UUID
+	OrderKeys        [][]byte
 }
 
 // EnqueueDeliveryJobs: expires_at is the absolute expires_ats element when not NULL (a test job's
@@ -513,6 +520,7 @@ func (q *Queries) EnqueueDeliveryJobs(ctx context.Context, arg EnqueueDeliveryJo
 		arg.Payloads,
 		arg.Digests,
 		arg.Lineages,
+		arg.OrderKeys,
 	)
 	if err != nil {
 		return 0, err
@@ -791,6 +799,22 @@ func (q *Queries) LockDeliveryJob(ctx context.Context, arg LockDeliveryJobParams
 	return result.RowsAffected(), nil
 }
 
+const lockOrderLane = `-- name: LockOrderLane :exec
+SELECT pg_advisory_xact_lock(hashtextextended('pulsus.order:' || $1::uuid::text || ':' || encode($2::bytea, 'hex'), 0))
+`
+
+type LockOrderLaneParams struct {
+	OrgID    pgtype.UUID
+	OrderKey []byte
+}
+
+// The send order of ordered integrations (#754). LockOrderLane serialises the marks of one order
+// lane (the organisation and the lane's key) until COMMIT.
+func (q *Queries) LockOrderLane(ctx context.Context, arg LockOrderLaneParams) error {
+	_, err := q.db.Exec(ctx, lockOrderLane, arg.OrgID, arg.OrderKey)
+	return err
+}
+
 const markLostUnknown = `-- name: MarkLostUnknown :execrows
 UPDATE notification_deliveries SET status = 'unknown', error_class = 'lost', error = 'claim expired; outcome unknown'
 WHERE org_id = $1 AND job_id = $2 AND status = 'in_flight'
@@ -816,6 +840,35 @@ SELECT pg_notify('dash_delivery_jobs', '')
 func (q *Queries) NotifyDeliveryJobs(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, notifyDeliveryJobs)
 	return err
+}
+
+const orderLaneState = `-- name: OrderLaneState :one
+SELECT EXISTS (SELECT 1 FROM delivery_jobs n WHERE n.org_id = $1 AND n.order_key = $2
+    AND n.order_seq > $3)::boolean AS newer,
+  (SELECT max(p.claim_expires_at) FROM delivery_jobs p WHERE p.org_id = $1 AND p.order_key = $2
+    AND p.order_seq < $3 AND p.done_at IS NULL AND p.claim_expires_at > now())::timestamptz AS in_flight_until,
+  now()::timestamptz AS db_now
+`
+
+type OrderLaneStateParams struct {
+	OrgID    pgtype.UUID
+	OrderKey []byte
+	OrderSeq pgtype.Int8
+}
+
+type OrderLaneStateRow struct {
+	Newer         bool
+	InFlightUntil pgtype.Timestamptz
+	DbNow         pgtype.Timestamptz
+}
+
+// OrderLaneState is what a job's mark needs of its lane: whether a newer job exists (in any
+// status), and the latest claim expiry of an earlier job still in flight (claimed, claim live).
+func (q *Queries) OrderLaneState(ctx context.Context, arg OrderLaneStateParams) (OrderLaneStateRow, error) {
+	row := q.db.QueryRow(ctx, orderLaneState, arg.OrgID, arg.OrderKey, arg.OrderSeq)
+	var i OrderLaneStateRow
+	err := row.Scan(&i.Newer, &i.InFlightUntil, &i.DbNow)
+	return i, err
 }
 
 const pruneDeliveryJobs = `-- name: PruneDeliveryJobs :execrows
@@ -978,6 +1031,29 @@ func (q *Queries) SetDeliveryJobBody(ctx context.Context, arg SetDeliveryJobBody
 		arg.ID,
 		arg.Token,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const supersedeByNewer = `-- name: SupersedeByNewer :execrows
+UPDATE delivery_jobs SET status = 'expired', done_at = now(), claim_expires_at = NULL, unknown_pending = false,
+  last_error = 'superseded: newer notification'
+WHERE org_id = $1 AND id = $2 AND claim_token = $3 AND done_at IS NULL
+`
+
+type SupersedeByNewerParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+	Token int64
+}
+
+// SupersedeByNewer ends a claimed job a newer notification of its order lane supersedes (#754):
+// expired, never sent, with its own last_error, which the outcome trigger does not count for
+// health; fenced by the claim token.
+func (q *Queries) SupersedeByNewer(ctx context.Context, arg SupersedeByNewerParams) (int64, error) {
+	result, err := q.db.Exec(ctx, supersedeByNewer, arg.OrgID, arg.ID, arg.Token)
 	if err != nil {
 		return 0, err
 	}

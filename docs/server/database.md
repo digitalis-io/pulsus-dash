@@ -1222,6 +1222,29 @@ then on the sources guard refuses its folds and episode writes there. There
 is no Down section (T11-012); the reverse drops the tables, the columns, the three triggers and
 their functions and restores migration 17's `pulsus_dispatch_guard`.
 
+## Schema (migration 41)
+
+`server/migrations/00041_delivery_order.sql` (#754, T11 §4.6,
+[PagerDuty order](pagerduty.md#order-the-latest-notification-wins)) adds two nullable columns
+without a default, one sequence and one index over the new all-NULL columns (no backfill, no
+rewrite; T11-012 to T11-014), and replaces the outcome function. 5 s lock timeout, 1 min statement
+timeout.
+
+| Object | Columns and checks |
+|---|---|
+| `delivery_jobs.order_key` | `bytea`, nullable: SHA-256 of the contact point, the integration uid and the lineage's thread for an ordered kind (pagerduty); NULL for every other job and every older writer's |
+| `delivery_jobs.order_seq` | `bigint`, nullable: `nextval('delivery_order_seq')` at the insert, under the dispatcher's group lock |
+| `delivery_order_seq` | a `bigint` sequence; no tenant data, never reset; `USAGE` for `pulsus_app` |
+| `delivery_jobs_order` | `(org_id, order_key, order_seq) WHERE order_key IS NOT NULL` |
+| `pulsus_integration_outcome()` | migration 37's, and no outcome for `superseded: newer notification` either unless the job had a known failed attempt (`attempt − lost_resends − not_sent_attempts > 0`) and no newer job of its lane is `delivered`, which counts as failed |
+
+The statements are in `server/queries/delivery.sql`: `EnqueueDeliveryJobs` (with `order_keys`),
+`ClaimDeliveryJobs` (returns the two columns), `LockOrderLane` (`pg_advisory_xact_lock` on the
+organisation and the lane), `OrderLaneState` (a newer job of the lane, the latest claim expiry of an
+earlier in-flight one) and `SupersedeByNewer`. A schema-40 binary serves schema 41: it never writes
+the columns. There is no Down section (T11-012); the reverse drops the index, the columns and the
+sequence and restores migration 37's function.
+
 ## Schema (migration 40)
 
 `server/migrations/00040_webhook_auth.sql` (#602, T11 §4.6,

@@ -726,7 +726,7 @@ action is refused today.
 
 A contact point has a name, one or more integrations (all of them receive every notification):
 a [generic webhook](#the-generic-webhook), [Slack](#slack), [email](#email),
-[push](#push) or [Microsoft Teams](#microsoft-teams), and delivery settings. Contact points are managed through the
+[push](#push), [Microsoft Teams](#microsoft-teams) or [PagerDuty](#pagerduty), and delivery settings. Contact points are managed through the
 [contact points API](../server/contact-points.md) (the editor screen is coming); one of them can be
 the organisation's default, and one its **fallback** ([when alerting itself fails](#when-alerting-itself-fails)).
 
@@ -1117,6 +1117,55 @@ setting:
   new workflow, and replace it.
 - One-way: the card has no acknowledge or silence button ([details](../server/teams.md)). The older
   "Incoming Webhook" connector URLs are not supported.
+
+### PagerDuty
+
+The PagerDuty integration pages through a PagerDuty service. In PagerDuty, add an **Events API
+v2** integration to the service and copy its **integration key** (the routing key):
+
+```json
+{"uid": "oncall", "kind": "pagerduty", "settings": {
+  "routingKey": {"value": "R0123456789abcdefABCDEF012345678"},
+  "region": "us", "severity": "auto",
+  "customDetails": [{"key": "team", "value": "sre"}]}}
+```
+
+- **One incident per alert group and integration.** Every notification of one alert group to one
+  integration carries the same deduplication key, so the first one opens an incident, repeats
+  update it, and the group's resolved notification resolves it. If the group fires again later,
+  PagerDuty opens a new incident. **Send resolved** stays on: a contact point with a PagerDuty
+  integration cannot turn it off. PagerDuty does the grouping, routing, escalation and on-call
+  schedules.
+- **Alerts that move.** If the alerts are re-routed elsewhere, the open incident is resolved and
+  the alert opens a new one where it goes now. Editing the contact point's list of integrations
+  (adding one, say) does the same, so a still-firing alert pages again. A rule that stops notifying
+  resolves its incident at once on the default route without a policy; with a notification policy
+  the incident stays open until the alert ends.
+- **Inhibited alerts.** While an alert of the incident is inhibited (still firing), the others
+  resolving do not close the incident; it closes when the last one ends.
+- **Changing the integration itself.** If you change its routing key or region, or disable,
+  remove or delete it while an incident is open, **that incident stays open in PagerDuty: resolve
+  it there.** A still-firing alert reaches the new key at its next repeat.
+- **What it shows.** The title as the incident summary, the source (the alerts' `instance`,
+  `host`, `service` or `job`, else the contact point's name), the severity, the notification text,
+  the alert counts and the common labels as custom details, your custom details, and links to the
+  rule and its chart for up to five alerts.
+- **`severity`.** `auto` (the default) maps the alerts' `severity` label: SEV1 → critical, SEV2 →
+  error, SEV3 → warning, SEV4 → info (PagerDuty's own words work too); without one it is error,
+  and a test send is info. Or set `critical`, `error`, `warning` or `info` for every event.
+- **`region`.** `us` (the default) or `eu`, where the PagerDuty account lives.
+- **`customDetails`.** Up to 20 fixed `key` and `value` pairs added to every incident, for example
+  a team or a runbook link. The keys `text`, `firing`, `resolved`, `labels`, `reason` and
+  `incident` are taken.
+- **Test send.** It opens (or updates) one `[TEST]` incident at info severity on the service;
+  resolve it in PagerDuty. If PagerDuty refuses the key, the test fails with HTTP 400.
+- The routing key is write-only: it shows as set with its last four characters, and is never in
+  a log, a delivery record or an answer.
+- A contact point with a PagerDuty integration cannot be the [heartbeat](#the-heartbeat-a-dead-mans-switch)
+  contact point: the heartbeat is a firing alert about once a minute, so it would keep one
+  incident open and page. Point the heartbeat at a dead-man's-switch receiver instead.
+- One-way for now: acknowledging or resolving in PagerDuty does not change the alert in Dash
+  ([details](../server/pagerduty.md)).
 
 **Kinds.** An integration keeps its kind: to change a Slack integration to email, remove it and add
 a new one.
@@ -1844,6 +1893,8 @@ here.
 | The app's push subscription screen and service worker, ack from a push | coming, epic [#16](https://github.com/digitalis-io/pulsus-dash/issues/16) |
 | Slack (incoming webhook) and email (SMTP relay) integrations | available ([Slack](#slack), [email](#email)) |
 | Microsoft Teams (one-way, through a Workflows webhook) | available ([Microsoft Teams](#microsoft-teams)) |
+| PagerDuty (Events API v2, one-way: trigger and resolve per alert group) | available ([PagerDuty](#pagerduty)) |
+| Two-way PagerDuty sync (acknowledge and resolve from PagerDuty) | coming (ALR-058) |
 | Per-receiver rate limits, host limits and the email digest | available ([rate limits and digests](#rate-limits-and-digests)) |
 | The Slack app (threads, buttons) and the Teams app (buttons) | designed (ALR-057), not yet scheduled |
 | Webhook mTLS client certificates and OAuth2 client credentials | available ([client certificates](#client-certificates-mutual-tls), [OAuth2](#oauth2-client-credentials)) |
