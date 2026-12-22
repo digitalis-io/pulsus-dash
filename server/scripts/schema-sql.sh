@@ -106,7 +106,8 @@ EOF
 
 --
 -- Grants (the migrations' GRANT and REVOKE statements). pulsus_app (serve) gets DML on the tenant
--- tables and EXECUTE on the audit partition functions; pulsus_maint reads the version tables. No
+-- tables and EXECUTE on the audit partition functions; pulsus_maint reads the version tables
+-- and, for the KEK rotation, the data keys' ids and KEK ids. No
 -- role but pulsus_owner may hold CREATE on schema public (on PostgreSQL 15 and newer PUBLIC has
 -- none by default; migrate fails while another role holds it).
 --
@@ -135,7 +136,8 @@ EOF
 -- ALTER ROLE ... PASSWORD, or use another authentication method.
 --   pulsus_owner  migrate: owns the database and every object
 --   pulsus_app    serve: the grants at the end of schema.sql; never a superuser or BYPASSRLS
---   pulsus_maint  future maintenance jobs (BYPASSRLS); reads the version tables only
+--   pulsus_maint  pulsus-dash secrets rewrap, check and recover (BYPASSRLS); reads the version tables
+--                 and the data keys' ids and KEK ids
 
 EOF
   cat "$ROOT/server/deploy/postgres-roles.sql"

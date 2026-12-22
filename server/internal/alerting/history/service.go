@@ -29,7 +29,7 @@ import (
 )
 
 // InstanceKeyField is the organisation secret that keys instance ids and cursors (owner "orgs").
-const InstanceKeyField = "alerting.instance-key"
+const InstanceKeyField = secrets.InstanceKeyField
 
 // statementTimeout bounds every statement of a read (503 query_timeout past it).
 const statementTimeout = 5 * time.Second

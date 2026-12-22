@@ -3,6 +3,7 @@
 package notify_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdh"
 	"crypto/ecdsa"
@@ -675,6 +676,51 @@ func TestPushDigestTags(t *testing.T) {
 			if rc.count() != 3 || tagOf(2) != tagOf(0) {
 				t.Errorf("%d requests; group a's ordinary push tag %s, its digest push tag %s", rc.count(), tagOf(2), tagOf(0))
 			}
+		})
+	}
+}
+
+// TestPushKeyReplaced (#603): once the VAPID key is replaced, the running process hands out the new
+// public key at once, and it is the one that deliveries sign with.
+func TestPushKeyReplaced(t *testing.T) {
+	t.Parallel()
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, c)
+			rc := newReceiver(t, status(http.StatusCreated))
+			cp := e.seedPush(t, rc.URL+"/wpush/v2/abc", newPushSub(t))
+			e.start(t, wopts{})
+			publicKey := func() []byte {
+				t.Helper()
+				pub, err := push.PublicKey(itestCtx(t), e.db, e.sec, e.org)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return pub
+			}
+			signedWith := func(what string, pub []byte) {
+				t.Helper()
+				n := rc.count()
+				id, _ := e.enqueuePush(t, cp, pushFixture(), "")
+				waitFor(t, 30*time.Second, what, e.done(t, id))
+				reqs := rc.all()
+				if len(reqs) != n+1 {
+					t.Fatalf("%s: %d requests, want %d (job %+v)", what, len(reqs), n+1, e.job(t, id))
+				}
+				verifyJWT(t, reqs[n].header.Get("Authorization"), pub)
+			}
+			old := publicKey()
+			if !bytes.Equal(publicKey(), old) {
+				t.Error("two reads of one key differ")
+			}
+			signedWith("before", old)
+			storetest.Exec(t, e.tdb.SuperURL, "DELETE FROM secrets WHERE owner_table = 'orgs' AND field = $1", push.VAPIDField) // as recover does
+			fresh := publicKey()
+			if bytes.Equal(fresh, old) {
+				t.Fatal("PublicKey still returns the deleted key")
+			}
+			signedWith("after", fresh)
 		})
 	}
 }

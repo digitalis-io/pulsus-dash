@@ -144,6 +144,22 @@ func NewDB(t testing.TB, c Cluster) *TestDB {
 	}
 }
 
+// CopyDB creates a copy of db's current contents (roles, seed and all) in the same cluster, as a
+// restored backup would be. No other session may use db meanwhile. It is dropped when the test ends.
+func CopyDB(t testing.TB, c Cluster, db *TestDB) *TestDB {
+	t.Helper()
+	name := db.Name + "_copy"
+	Exec(t, c.SuperURL, "CREATE DATABASE "+name+" TEMPLATE "+db.Name+" OWNER pulsus_owner")
+	t.Cleanup(func() { Exec(t, c.SuperURL, "DROP DATABASE "+name+" WITH (FORCE)") })
+	return &TestDB{
+		Name:     name,
+		SuperURL: withUserDB(t, c.SuperURL, "", name),
+		OwnerURL: withUserDB(t, c.SuperURL, "pulsus_owner", name),
+		AppURL:   withUserDB(t, c.SuperURL, "pulsus_app", name),
+		MaintURL: withUserDB(t, c.SuperURL, "pulsus_maint", name),
+	}
+}
+
 // NewProxy forwards TCP from a local port to the host of target and returns target's URL rewritten
 // to the proxy. stop closes the listener and every open connection.
 func NewProxy(t testing.TB, target string) (string, func()) {

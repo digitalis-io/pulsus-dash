@@ -688,7 +688,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The organisation's VAPID public key (#662, RFC 8292): the applicationServerKey a browser subscribes with before a push integration is saved. The key pair is organisation-owned (secret owner {orgs, <org>, alerting.push.vapid}), created on first use by any replica (one key, one secret.create audit) and not rotated in v1. Privately cacheable for an hour. Hand-written handler; excluded from server generation. */
+        /** @description The organisation's VAPID public key (#662, RFC 8292): the applicationServerKey a browser subscribes with before a push integration is saved. The key pair is organisation-owned (secret owner {orgs, <org>, alerting.push.vapid}), created on first use by any replica (one key, one secret.create audit) and replaced only after the loss of the key-encryption key. The browser revalidates it on every use. Hand-written handler; excluded from server generation. */
         get: operations["getPushVapidKey"];
         put?: never;
         post?: never;
@@ -7949,7 +7949,7 @@ export interface operations {
             /** @description The public key */
             200: {
                 headers: {
-                    /** @description private, max-age=3600 */
+                    /** @description private, no-cache */
                     "Cache-Control"?: string;
                     [name: string]: unknown;
                 };

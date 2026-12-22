@@ -152,6 +152,9 @@ type Server struct {
 type Postgres struct {
 	AppURLRef   SecretRef `yaml:"app_url_ref"`
 	OwnerURLRef SecretRef `yaml:"owner_url_ref"`
+	// MaintURLRef connects as pulsus_maint (BYPASSRLS). Only the secrets commands read it (#603);
+	// serve and migrate never do.
+	MaintURLRef SecretRef `yaml:"maint_url_ref"`
 	PoolMax     int32     `yaml:"pool_max"`
 }
 
@@ -208,8 +211,13 @@ type Command string
 
 // The commands with required keys.
 const (
-	CommandServe   Command = "serve"
-	CommandMigrate Command = "migrate"
+	CommandServe          Command = "serve"
+	CommandMigrate        Command = "migrate"
+	CommandSecretsRewrap  Command = "secrets rewrap"
+	CommandSecretsCheck   Command = "secrets check"
+	CommandSecretsRecover Command = "secrets recover"
+	// CommandSecretsRetired is secrets check with --retired-kek: it also needs the app URL.
+	CommandSecretsRetired Command = "secrets check --retired-kek"
 )
 
 // Error is a configuration error: "config: <Key>: <Msg>", or "config: <Msg>" without a key, with

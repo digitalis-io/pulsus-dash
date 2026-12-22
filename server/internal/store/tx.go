@@ -27,6 +27,8 @@ type OrgTx struct {
 	auditLocked bool
 	// linkLocked is set by LockLinkBoards: the transaction holds its boards' link locks (#579).
 	linkLocked bool
+	// recovery is the pool's test hook (Db.recovery); nil in production.
+	recovery func() bool
 }
 
 func pgUUID(u [16]byte) pgtype.UUID { return pgtype.UUID{Bytes: u, Valid: true} }
@@ -116,7 +118,7 @@ func (d *Db) tx(ctx context.Context, org core.OrgID, o TxOptions, fn func(ctx co
 	if err := bind(ctx, tx, org); err != nil {
 		return err
 	}
-	if err := fn(ctx, &OrgTx{tx: tx, q: dbgen.New(tx), org: org}); err != nil {
+	if err := fn(ctx, &OrgTx{tx: tx, q: dbgen.New(tx), org: org, recovery: d.recovery}); err != nil {
 		return err
 	}
 	if o.BeforeCommit != nil && !o.BeforeCommit() {

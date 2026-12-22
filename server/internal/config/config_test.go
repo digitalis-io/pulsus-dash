@@ -128,6 +128,8 @@ func TestValidation(t *testing.T) {
 		{"grace low", "server:\n  shutdown_grace: 500ms\n", nil, "config: server.shutdown_grace: must be between 1s and 30s"},
 		{"grace high", "server:\n  shutdown_grace: 31s\n", nil, "config: server.shutdown_grace: must be between 1s and 30s"},
 		{"app ref", "postgres:\n  app_url_ref: env:1X\n", nil, "config: postgres.app_url_ref: must be env:NAME or file:/absolute/path"},
+		{"maint ref", "postgres:\n  maint_url_ref: file:relative\n", nil, "config: postgres.maint_url_ref: must be env:NAME or file:/absolute/path"},
+		{"maint ref env", "", []string{"PULSUS_DASH_POSTGRES_MAINT_URL_REF=env:1X"}, "config: postgres.maint_url_ref: must be env:NAME or file:/absolute/path"},
 		{"owner ref", "postgres:\n  owner_url_ref: file:relative\n", nil, "config: postgres.owner_url_ref: must be env:NAME or file:/absolute/path"},
 		{"pool low", "postgres:\n  pool_max: 0\n", nil, "config: postgres.pool_max: must be between 1 and 512"},
 		{"pool high", "postgres:\n  pool_max: 513\n", nil, "config: postgres.pool_max: must be between 1 and 512"},
@@ -277,6 +279,26 @@ func TestRequire(t *testing.T) {
 		t.Errorf("(d) migrate: %v", err)
 	}
 	wantErr(t, d.Require("serve"), "config: postgres.app_url_ref is required for serve")
+
+	// The secrets commands (#603).
+	const kek = "kek:\n  provider: file\n  key_ref: env:K\n"
+	for _, cmd := range []Command{"secrets rewrap", "secrets recover"} {
+		wantErr(t, a.Require(cmd), "config: postgres.maint_url_ref is required for "+string(cmd))
+		wantErr(t, mustLoad(t, "postgres:\n  maint_url_ref: env:M\n"+kek).Require(cmd), "config: postgres.app_url_ref is required for "+string(cmd))
+		wantErr(t, mustLoad(t, "postgres:\n  app_url_ref: env:A\n  maint_url_ref: env:M\n").Require(cmd), "config: kek.key_ref: is required for "+string(cmd))
+		if err := mustLoad(t, "postgres:\n  app_url_ref: env:A\n  maint_url_ref: env:M\n"+kek).Require(cmd); err != nil {
+			t.Errorf("%s: %v", cmd, err)
+		}
+	}
+	wantErr(t, a.Require("secrets check"), "config: postgres.maint_url_ref is required for secrets check")
+	if err := mustLoad(t, "postgres:\n  maint_url_ref: env:M\n").Require("secrets check"); err != nil {
+		t.Errorf("secrets check: %v", err)
+	}
+	wantErr(t, mustLoad(t, "postgres:\n  maint_url_ref: env:M\n").Require("secrets check --retired-kek"), "config: postgres.app_url_ref is required for secrets check --retired-kek")
+	wantErr(t, mustLoad(t, "postgres:\n  app_url_ref: env:A\n  maint_url_ref: env:M\n").Require("secrets check --retired-kek"), "config: kek.key_ref: is required for secrets check --retired-kek")
+	if err := mustLoad(t, "postgres:\n  app_url_ref: env:A\n").Require("serve"); err != nil {
+		t.Errorf("serve does not need maint_url_ref: %v", err)
+	}
 }
 
 func TestYAMLPasses(t *testing.T) {
