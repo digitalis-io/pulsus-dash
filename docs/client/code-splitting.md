@@ -140,6 +140,11 @@ did free room, and stays in force:
   `en-GB` locale never uses (the stand-in always gives the Gregorian; an app locale with another
   calendar needs the swap removed). `react-resizable` gets the ES module build of `react-draggable`
   that `react-grid-layout` already bundles.
+
+  **Upgrading one of these packages needs the end-to-end run.** If a new version starts to call a
+  stand-in, nothing fails before the page runs in a build: the dev server and the unit tests load the
+  package whole, and the build succeeds. (A file that moved, or a name the stand-in does not export,
+  does fail earlier, in `unit:slim-packages`, `unused-package-code` or the build.)
 - **The gazetteer by column** ([the assets](geomap.md#the-assets)).
 - **Gallery strings with the galleries.** The development pages' strings are in
   `src/dev/messages.ts`, read through `src/dev/t.ts`.

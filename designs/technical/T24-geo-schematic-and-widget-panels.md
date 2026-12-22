@@ -2773,11 +2773,15 @@ triangle `[2000.5,0,1000,0,-500,500]` (a float); M10 Beta's outer `[1000,0,500,0
 `aa`; M14 border 0 `[1000,0]` (1 point); M15 coast 0 `[-18000,-8505,36000,0]` (an edge of 36000 on
 y = −8505); and the ×100 assets of CORNER, CROSS, TOUCH, COLLINEAR and NESTED.
 
-**Malformed gazetteers** (each → null), from the valid G0 `{"v":1,"q":100,"country":[["JP","JPN",
-"Japan",13800,3600]],"region":[["US-CA","California",-12000,3700]],"iata":[["SIN","Singapore",10399,
-135]],"cloud":[["aws","eu-west-1","Dublin",-625,5334]]}`: G1 country `["JP","JPN","Japan",13800]` (4
-fields); G2 region `usca`; G3 IATA x 18001; G4 provider `AWS`; G5 IATA place `""`; G6 no `cloud`;
-G7 country y 36.5 (a float); G8 `"x"`.
+**Malformed gazetteers** (each → null), from the valid G0, by column (§5.12):
+`{"v":2,"q":100,"country":["JP","JPN","Japan",[13800],[3600]],"region":["US-CA|US-NV",
+"California|Nevada",[-12000,300],[3700,200]],"iata":["SIN","Singapore",[10399],[135]],
+"cloud":["aws","eu-west-1","Dublin",[-625],[5334]]}`, whose second region decodes to US-NV, Nevada,
+−11700, 3900. G1 country `["JP","JPN","Japan",[13800]]` (4 columns); G2 region codes `US-CA|usca`; G3
+IATA x `[18001]`; G4 provider `AWS`; G5 IATA place `""`; G6 no `cloud`; G7 country y `[36.5]` (a
+float); G8 `"x"`; G9 region names `California` (1 for 2 rows); G10 region y `[3700]` (1 for 2 rows);
+G11 IATA codes `["SIN"]` (a list, not a string); G12 region x `[-12000,-6001]` (the sum is −18001);
+G13 region names `California|` (an empty name); G14 `v` 1.
 
 | Test | File | Setup | Expected | Covers |
 |---|---|---|---|---|
@@ -3286,4 +3290,4 @@ None.
 | 1.46-rc | 2026-12-02 | #434: §5.0's grouped-bars version is coded as v30 after v29 (a bar chart's `groupBy` and `groupMode`, `barGroupMode`); the pending versions are the next free from v31 |
 | 1.47-rc | 2026-12-02 | #421: §5.0 gains the field-config version (F-1) row, v31 after the grouped-bars version (`vis.fields` on line and stat, [T28](T28-field-configuration-and-import.md) §6); the pending versions are the next free from v32 |
 | 1.48-rc | 2026-12-16 | #376: §5.0's log-patterns version is coded as v33 (a Logs panel's `mode`, `lines` or `patterns`, and `patternBaseline`, after the tooltip version v32 of #583); the pending versions are the next free from v34 |
-| 1.49-rc | 2026-12-22 | #777: §5.12 `gazetteer.json` version 2, stored by column (the same rows, about 16 % smaller compressed), and T24-087's checks of it |
+| 1.49-rc | 2026-12-22 | #777: §5.12 `gazetteer.json` version 2, stored by column (the same rows, about 16 % smaller compressed), and T24-087's checks of it; §10.3's G0 to G8 by column, and G9 to G14 |

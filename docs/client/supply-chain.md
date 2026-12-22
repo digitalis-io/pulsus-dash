@@ -176,7 +176,8 @@ packages need (`jsdom`'s `^11.5.3`, `@babel`'s `^5`). It is safe because the pac
 which the editor never builds: completion runs over our own `PrometheusClient`
 (`promClient.ts`). **On every `codemirror-promql` update**, repeat the check: search its `dist` for
 `lru-cache` uses, confirm they are still only in the cached HTTP client, and confirm the pinned
-version still satisfies the calls. Without the override, `ci:dep-audit` fails with a `licence`
+version still satisfies the calls; then run the end-to-end editor specs on a build, the only place a
+call into the [stand-ins](code-splitting.md#package-code-left-out) would show. Without the override, `ci:dep-audit` fails with a `licence`
 finding for `lru-cache` (`"BlueOak-1.0.0"`).
 
 **Tests.** The package has no `exports` map, so the test runner would load its CommonJS build,
