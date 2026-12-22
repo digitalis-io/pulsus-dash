@@ -630,6 +630,23 @@ describe('unknown is not empty (#764 review r1 #1)', () => {
   });
 });
 
+describe('another version (#764 review r1 #1)', () => {
+  it('is shown with the contact points as they are now', async () => {
+    const s = await openRouting(TREE, ROUTING, undefined, POINTS.slice(1));
+    await rowOf('1');
+    expect(root().textContent).toContain('there is no default contact point');
+    (await s.api.contacts()).reset(POINTS);
+    s.routing.reset({ ...TREE, repeatInterval: '2h' }, 9);
+    const p = within(screen.getByRole('region', { name: 'Try it' }));
+    await s.user.type(p.getByLabelText('Label 1'), 'team');
+    await s.user.type(p.getByLabelText('Value 1'), 'x');
+    expect(await screen.findByText('v9')).toBeTruthy();
+    await waitFor(() => {
+      expect(root().textContent).toContain('Ops webhook');
+    });
+  });
+});
+
 describe('nothing is saved that the user did not see (#764 review r1 #2, #3, #5, #7)', () => {
   /** A save that lands while neither its answer nor the read after it arrives. */
   async function lose(s: RoutingKit): Promise<void> {

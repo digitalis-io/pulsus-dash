@@ -343,4 +343,22 @@ describe('try it (#764 §4.6)', () => {
       expect(p.queryByText('The rules could not be loaded.')).toBeNull();
     });
   });
+
+  it('shows nothing of the rule before while, or after, another could not be read', async () => {
+    const s = await withRule(`${ROUTING}?rule=r1`);
+    const p = await pane();
+    await waitFor(() => {
+      expect(p.textContent).toContain('Goes to');
+    });
+    vi.spyOn(s.api, 'getAlertRule').mockRejectedValue(new Error('down'));
+    vi.spyOn(s.api, 'listAlertRules').mockResolvedValue({
+      items: [{ uid: 'r2', title: 'Queue depth' }],
+    } as unknown as Awaited<ReturnType<typeof s.api.listAlertRules>>);
+    await s.user.clear(within(p).getByLabelText('Rule'));
+    await s.user.type(within(p).getByLabelText('Rule'), 'queue');
+    await s.user.click(await screen.findByRole('option', { name: 'Queue depth' }));
+    expect(await within(p).findByText('Could not check')).toBeTruthy();
+    expect(p.textContent).not.toContain('Goes to');
+    expect(within(p).getByLabelText<HTMLInputElement>('Label 1').value).toBe('');
+  });
 });
