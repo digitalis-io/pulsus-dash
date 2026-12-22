@@ -105,6 +105,29 @@ test.describe('e2e:contact-point-send (fake)', () => {
     expect(await testPosts(request, hookPath(403, id))).toBe(1);
   });
 
+  test('a blocked address says so and who can allow it', async ({ page, request }) => {
+    const id = randomId();
+    // serve.sh excepts the loopback only: any other private address is refused, never dialled.
+    const url = `http://10.77.66.55:8443/hook/${id}`;
+    made = (
+      await createPoint(request, {
+        name: `Blocked ${id}`,
+        integrations: [{ uid: 's1', kind: 'slack', settings: { url: { value: url } } }],
+      })
+    ).uid;
+    await page.goto(`${ROOM}/${made}`);
+    const answer = page.waitForResponse((r) => r.url().endsWith('/integrations/s1/test'));
+    await slack(page).getByRole('button', { name: 'Send test' }).click();
+    const raw = await (await answer).text();
+    expect(JSON.parse(raw)).toMatchObject({ class: 'internal', reason: 'egress_address' });
+    expect(raw).not.toContain('10.77.66.55');
+    await expect(
+      page.getByText(
+        'This server blocks this address. An operator can allow it with egress.exceptions.',
+      ),
+    ).toBeVisible({ timeout: 20_000 });
+  });
+
   test('one a policy names cannot be deleted', async ({ page, request }) => {
     const id = randomId();
     // It stays: the server keeps what any policy version since the routed one names. The dispatcher

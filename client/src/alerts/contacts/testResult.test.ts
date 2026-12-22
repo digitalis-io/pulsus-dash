@@ -75,9 +75,12 @@ describe('test results (#763 §4.6)', () => {
     const reasons = members('reason');
     expect(classes.length).toBeGreaterThan(10);
     expect(reasons.length).toBeGreaterThan(8);
+    const egress = (x: string): boolean => x.startsWith('egress_');
     const all = [
       ...classes.map((c) => [c, text({ class: c })] as const),
-      ...reasons.map((x) => [x, text({ class: 'not_sent', reason: x })] as const),
+      ...reasons.map(
+        (x) => [x, text({ class: egress(x) ? 'internal' : 'not_sent', reason: x })] as const,
+      ),
     ];
     for (const [name, words] of all) {
       expect(words, name).toMatch(/^[A-Z].*\.$/);
@@ -87,9 +90,28 @@ describe('test results (#763 §4.6)', () => {
     const unknown = text({ class: 'unknown' });
     const others = classes.filter((c) => !['unknown', 'http_status', 'not_sent'].includes(c));
     for (const c of others) expect(text({ class: c }), c).not.toBe(unknown);
-    for (const x of reasons.filter((y) => y !== 'outcome_unknown' && y !== 'internal')) {
+    for (const x of reasons.filter(
+      (y) => y !== 'outcome_unknown' && y !== 'internal' && !egress(y),
+    )) {
       expect(text({ class: 'not_sent', reason: x }), x).toContain('Nothing was sent');
     }
+  });
+
+  it.each([
+    ['egress_address', /blocks this address.*egress\.exceptions/],
+    ['egress_host', /only allows listed hosts.*egress\.allow_hosts/],
+    ['egress_scheme', /https.*egress\.allow_http/],
+    ['egress_mode', /turned off.*egress\.mode/],
+  ])('says what the egress policy blocked and who can allow it: %s (#767)', (reason, words) => {
+    expect(text({ class: 'internal', reason })).toMatch(words);
+    expect(text({ class: 'internal', reason })).toMatch(/operator/);
+  });
+
+  it('keeps the text of an internal failure for a reason it does not know (#767)', () => {
+    const today = text({ class: 'internal' });
+    expect(today).toContain('could not be sent');
+    expect(text({ class: 'internal', reason: 'egress_other' })).toBe(today);
+    expect(text({ class: 'internal', reason: 'constructor' })).toBe(today);
   });
 
   it('explains a test that was refused', () => {
