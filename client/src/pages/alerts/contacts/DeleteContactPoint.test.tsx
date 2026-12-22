@@ -145,12 +145,20 @@ describe('delete (#763 §4.7)', () => {
       expect(within(d).queryByRole('button', { name: 'Delete contact point' })).toBeNull();
     });
 
-    it('open notifications, for the default that no route names (review r1 #3)', async () => {
+    it('the default: a count that may be of its role alone is no cause (review r2 #2)', async () => {
       const via = { ...route('pay', true), versions: ['8'] };
       const s = await behind({ routes: [via], deletable: false, groups: 1 });
       const d = await s.press();
-      expect(await within(d).findByText(/1 open notification uses it/)).toBeTruthy();
-      expect(within(d).queryByText(/Point these routes elsewhere/)).toBeNull();
+      expect(
+        await within(d).findByText(/A notification policy or an open notification still uses it/),
+      ).toBeTruthy();
+      expect(within(d).queryByText(/Point these routes elsewhere|wait until/)).toBeNull();
+      cleanup();
+      const t = await behind({ routes: [via, old], deletable: false, groups: 3 });
+      const e = await t.press();
+      expect(await within(e).findByText(V7)).toBeTruthy();
+      expect(within(e).getByText(/Open notifications may hold it back too/)).toBeTruthy();
+      expect(within(e).queryByText(/wait until/)).toBeNull();
     });
 
     it('a current route and open notifications: both (review r1 #3)', async () => {

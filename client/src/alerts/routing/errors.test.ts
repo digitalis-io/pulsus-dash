@@ -54,6 +54,18 @@ describe('errors map (#764 §4.5)', () => {
     ).toMatchObject({ where: 'Line 4', field: null });
   });
 
+  it('names a muting rule, not the root, for what is wrong in it (part B review r2 #1)', () => {
+    const where = (pointer: string, line?: number) =>
+      mapErrors(
+        [{ pointer, messageKey: 'policy.import.matcher', ...(line ? { line } : {}) }],
+        [-1],
+      )[0]?.where;
+    expect(where('/inhibitRules/1/sourceMatchers/0', 40)).toBe('Line 40, Muting rule 2');
+    expect(where('/inhibitRules', 40)).toBe('Line 40');
+    expect(where('/groupBy', 3)).toBe('Line 3, Alerts that match no route below go to');
+    expect(where('/routes/0/receiver', 3)).toBe('Line 3, Route 1');
+  });
+
   it('has a text for every key the server sends', () => {
     const dir = join(import.meta.dirname, '../../../../server/internal/alerting/policy');
     const keys = new Set(

@@ -1,6 +1,7 @@
 /** The contact point editor (#763 §4): secrets, errors, conflicts, lost answers, tests, first use. */
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { draftOf, toBody } from '../../../alerts/contacts/draft';
 import { StubApi } from '../../../api/StubApi';
 import {
   ApiError,
@@ -279,6 +280,89 @@ describe('lost create (#763 §4.4)', () => {
     await waitFor(() => {
       expect(s.save.mock.calls[0]?.slice(0, 2)).toEqual([uids[0], '1']);
     });
+  });
+});
+
+describe('lost create that someone has changed since (#764 part B review r2)', () => {
+  type Kit = Awaited<ReturnType<typeof open>>;
+  const uidOf = (s: Kit) => (s.create.mock.calls[0]?.[0] as { uid: string }).uid;
+  /** The create lands, a colleague saves it as v2, and only then is it found. */
+  async function lose(
+    found: 'at once' | 'on the next save',
+  ): Promise<Kit & { dialog: HTMLElement }> {
+    const s = await open('new', [point({ isDefault: true })]);
+    await s.user.type(screen.getByRole('textbox', { name: 'Name' }), 'Mine');
+    await addSlack(s.user);
+    s.create.mockImplementationOnce((body) => {
+      const p = s.contacts.create(body);
+      s.contacts.save(p.uid, p.etag, toBody({ ...draftOf(p), name: 'Theirs' }));
+      return Promise.reject(new ApiError('network', 'm'));
+    });
+    if (found === 'on the next save') s.get.mockRejectedValueOnce(new ApiError('network', 'm'));
+    await s.user.click(save());
+    if (found === 'on the next save') {
+      expect(await screen.findByText(/The answer was lost/)).toBeTruthy();
+      await s.user.click(save());
+    }
+    return { ...s, dialog: await screen.findByRole('dialog', { name: /Someone else saved/ }) };
+  }
+  const stored = (s: Kit) => s.contacts.get(uidOf(s));
+
+  it.each(['at once', 'on the next save'] as const)(
+    'found %s: a conflict, and theirs stays until the user decides',
+    async (found) => {
+      const s = await lose(found);
+      expect(
+        within(s.dialog).getByText(/Your first save went through.*changed it since.*v2/),
+      ).toBeTruthy();
+      expect(within(s.dialog).queryByText(/Nothing you can see|Since you opened it/)).toBeNull();
+      expect(stored(s)).toMatchObject({ name: 'Theirs', version: 2 });
+      expect(s.save).not.toHaveBeenCalled();
+      await s.user.click(within(s.dialog).getByRole('button', { name: 'Save mine as v3' }));
+      await waitFor(() => {
+        expect(locationOf(s.router)).toContain(`${BASE}/${uidOf(s)}`);
+      });
+      expect(s.save.mock.calls[0]?.slice(0, 2)).toEqual([uidOf(s), '2']);
+      expect(stored(s)).toMatchObject({ name: 'Mine', version: 3 });
+    },
+  );
+
+  it('Keep editing, then Save: asks again', async () => {
+    const s = await lose('at once');
+    await s.user.click(within(s.dialog).getByRole('button', { name: 'Keep editing' }));
+    await s.user.type(screen.getByRole('textbox', { name: 'Name' }), ' 2');
+    await s.user.click(save());
+    expect(await screen.findByRole('dialog', { name: /Someone else saved/ })).toBeTruthy();
+    expect(screen.queryByText(/Save again to keep your changes/)).toBeNull();
+    expect(stored(s)).toMatchObject({ name: 'Theirs', version: 2 });
+  });
+
+  it('Load theirs goes to its own page', async () => {
+    const s = await lose('at once');
+    await s.user.click(within(s.dialog).getByRole('button', { name: 'Load theirs' }));
+    await waitFor(() => {
+      expect(locationOf(s.router)).toContain(`${BASE}/${uidOf(s)}`);
+    });
+    expect(await screen.findByText('v2')).toBeTruthy();
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' }).value).toBe('Theirs');
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+    expect(document.body.textContent).not.toContain('Saved as v2');
+  });
+
+  it('as it was created, it is still taken as saved', async () => {
+    const s = await open('new', [point({ isDefault: true })]);
+    await s.user.type(screen.getByRole('textbox', { name: 'Name' }), 'Mine');
+    await addSlack(s.user);
+    s.create.mockImplementationOnce((body) => {
+      s.contacts.create(body);
+      return Promise.reject(new ApiError('network', 'm'));
+    });
+    await s.user.click(save());
+    await waitFor(() => {
+      expect(locationOf(s.router)).toContain(`${BASE}/${uidOf(s)}`);
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(stored(s).version).toBe(1);
   });
 });
 
