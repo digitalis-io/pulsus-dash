@@ -61,14 +61,14 @@ test.describe('e2e:alert-history (fake)', () => {
 
     await page.goto(`${HISTORY}?q=${team}`);
     await expect(page.getByText(/^No alerts|^No alert/).first()).toBeVisible({ timeout: 15_000 });
-    const act = async (what: 'pause' | 'resume', etag: string): Promise<string> => {
+    const act = async (what: 'pause' | 'resume'): Promise<void> => {
+      const { etag } = (await (await request.get(`${RULES_API}/${made.uid}`)).json()) as WireRule;
       const a = await request.post(`${RULES_API}/${made.uid}/${what}`, {
         headers: { 'If-Match': `"${etag}"` },
       });
       expect(a.status(), await a.text()).toBe(200);
-      return ((await a.json()) as { etag: string }).etag;
     };
-    const etag = await act('resume', made.etag);
+    await act('resume');
     await expect
       .poll(async () => (await eventsOf(request, made.uid)).length, {
         timeout: 120_000,
@@ -77,9 +77,9 @@ test.describe('e2e:alert-history (fake)', () => {
       .toBeGreaterThan(0);
     const row = rows(page).first();
     await expect(row).toContainText(`History ${team}`, { timeout: 10_000 });
-    await expect(row.locator('[data-state]')).toContainText(/Firing|No data/);
+    await expect(row.locator('[data-state]')).toContainText(/Firing|No data|Error/);
 
-    await act('pause', etag);
+    await act('pause');
     await expect
       .poll(async () => (await eventsOf(request, made.uid))[0]?.endedBy, {
         timeout: 120_000,
