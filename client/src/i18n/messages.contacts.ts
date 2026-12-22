@@ -397,6 +397,12 @@ export const contactsMessages = {
   'contacts.test.tls': 'The server’s certificate was not accepted.',
   'contacts.test.internal':
     'It could not be sent. The operator’s egress rules may block this address.',
+  'contacts.test.egressAddress':
+    'This server blocks this address. An operator can allow it with egress.exceptions.',
+  'contacts.test.egressHost':
+    'This server only allows listed hosts. An operator can add it to egress.allow_hosts.',
+  'contacts.test.egressScheme': 'Use an https URL, or ask an operator to set egress.allow_http.',
+  'contacts.test.egressMode': 'An operator has turned sending off (egress.mode).',
   'contacts.test.tooLarge': 'The answer was too large to read. The message may have arrived.',
   'contacts.test.canceled': 'It was stopped before an answer came.',
   'contacts.test.unknown': 'It is not known whether it arrived.',

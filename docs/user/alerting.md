@@ -1864,7 +1864,8 @@ its length under it:
 | PagerDuty did not accept the event (400) | copy the integration key again and replace it |
 | Limiting requests (429) | wait a minute |
 | No answer within the timeout | it may still have arrived: look before you try again |
-| Could not be sent | the operator's [egress rules](../operations/alerting.md#egress-denied) may block the address |
+| This server blocks this address, only allows listed hosts, needs https, or sending is off | the operator's network rules refused it: [when a test is refused](#when-a-test-is-refused) |
+| Could not be sent | the server had a fault, or runs an earlier release that does not name the [egress rule](../operations/alerting.md#egress-denied) |
 
 "This tested the saved settings" means you changed the form while the test ran. "Someone saved" a
 newer version means the test may have used theirs: **Reload** shows their version, and asks first if

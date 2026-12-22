@@ -101,7 +101,7 @@ describe('test results (#763 §4.6)', () => {
     ['egress_address', /blocks this address.*egress\.exceptions/],
     ['egress_host', /only allows listed hosts.*egress\.allow_hosts/],
     ['egress_scheme', /https.*egress\.allow_http/],
-    ['egress_mode', /turned off.*egress\.mode/],
+    ['egress_mode', /turned sending off.*egress\.mode/],
   ])('says what the egress policy blocked and who can allow it: %s (#767)', (reason, words) => {
     expect(text({ class: 'internal', reason })).toMatch(words);
     expect(text({ class: 'internal', reason })).toMatch(/operator/);

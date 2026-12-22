@@ -65,12 +65,22 @@ const NOT_SENT: Readonly<Record<string, ContactsMessageId>> = {
   internal: 'contacts.test.notSent.internal',
 };
 
+/** What the egress policy refused (#767); class `internal`. */
+const EGRESS: ReadonlyMap<string, ContactsMessageId> = new Map([
+  ['egress_address', 'contacts.test.egressAddress'],
+  ['egress_host', 'contacts.test.egressHost'],
+  ['egress_scheme', 'contacts.test.egressScheme'],
+  ['egress_mode', 'contacts.test.egressMode'],
+]);
+
 function failedText(r: TestResult): string {
   if (r.class === 'http_status' && r.status !== undefined) return httpText(r.kind, r.status);
   if (r.class === 'smtp_reply') return smtpText(r.status);
   if (r.class === 'not_sent') {
     return tc(NOT_SENT[r.reason ?? ''] ?? 'contacts.test.notSent.internal');
   }
+  const refused = r.class === 'internal' ? EGRESS.get(r.reason ?? '') : undefined;
+  if (refused !== undefined) return tc(refused);
   return tc(CLASS[r.class ?? ''] ?? 'contacts.test.unknown');
 }
 
