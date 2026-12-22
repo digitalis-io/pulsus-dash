@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/mail"
-	"net/netip"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,8 +25,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/contacts"
-	"github.com/digitalis-io/pulsus-dash/server/internal/core"
-	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets/secretstest"
@@ -744,9 +741,7 @@ func TestTestSendSlackAndEmail(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newEnv(t, c, envOpts{})
-			eg := egress.New(egress.Policy{Mode: egress.ModeOpen, AllowHTTP: true, Exceptions: map[core.OrgID][]netip.Prefix{e.org: {netip.MustParsePrefix("127.0.0.0/8")}}},
-				egress.Options{})
-			e.workerWith(t, e.db, 4, nil, eg)
+			e.workerWith(t, e.db, 4, nil, e.loopbackPolicy(true), nil)
 			var mu sync.Mutex
 			var slackBodies [][]byte
 			chat := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

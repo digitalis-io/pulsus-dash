@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../api/types';
+import { tc } from './t';
 import { refusedText, resultText, type TestResult } from './testResult';
 
 const r = (over: Readonly<Record<string, unknown>>): TestResult => ({
@@ -98,13 +99,31 @@ describe('test results (#763 §4.6)', () => {
   });
 
   it.each([
-    ['egress_address', /blocks this address.*egress\.exceptions/],
+    ['egress_address', /blocks this address.*may be able to.*egress\.exceptions/],
     ['egress_host', /only allows listed hosts.*egress\.allow_hosts/],
-    ['egress_scheme', /https.*egress\.allow_http/],
     ['egress_mode', /turned sending off.*egress\.mode/],
   ])('says what the egress policy blocked and who can allow it: %s (#767)', (reason, words) => {
     expect(text({ class: 'internal', reason })).toMatch(words);
     expect(text({ class: 'internal', reason })).toMatch(/operator/);
+  });
+
+  it('asks for https, whatever the operator may allow (#767)', () => {
+    expect(text({ class: 'internal', reason: 'egress_scheme' })).toBe('Use an https URL.');
+  });
+
+  it('says that a webhook’s refused address may be its token URL’s (#767)', () => {
+    const of = (kind: string, reason: string): string => text({ kind, class: 'internal', reason });
+    for (const reason of ['egress_address', 'egress_host']) {
+      expect(of('webhook', reason)).toBe(
+        `${of('slack', reason)} With OAuth2 it can be the token URL.`,
+      );
+    }
+    expect(of('webhook', 'egress_scheme')).toBe(of('slack', 'egress_scheme'));
+  });
+
+  it('health says the same of every blocked address (#767)', () => {
+    expect(tc('contacts.refusal.denied_cidr')).toBe('the server’s network rules block its address');
+    expect(tc('contacts.refusal.cluster_cidr')).toBe(tc('contacts.refusal.denied_cidr'));
   });
 
   it('keeps the text of an internal failure for a reason it does not know (#767)', () => {

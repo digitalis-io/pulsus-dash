@@ -123,7 +123,7 @@ test.describe('e2e:contact-point-send (fake)', () => {
     expect(raw).not.toContain('10.77.66.55');
     await expect(
       page.getByText(
-        'This server blocks this address. An operator can allow it with egress.exceptions.',
+        'This server blocks this address. An operator may be able to allow it with egress.exceptions.',
       ),
     ).toBeVisible({ timeout: 20_000 });
   });

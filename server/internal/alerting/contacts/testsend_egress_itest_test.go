@@ -14,8 +14,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/teams"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets/secretstest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
@@ -36,16 +37,17 @@ const (
 	hiddenCluster = "198.18.7.9"
 )
 
-// refusingEgress is a client under p whose names resolve to blocked addresses. Loopback is
+// refusing starts a worker under p, whose names resolve to blocked addresses. Loopback is
 // excepted, for the token endpoints.
-func (e *env) refusingEgress(p egress.Policy) *egress.Client {
+func (e *env) refusing(t *testing.T, p egress.Policy) *running {
+	t.Helper()
 	p.ClusterCIDRs = []netip.Prefix{netip.MustParsePrefix("198.18.0.0/15")}
-	p.Exceptions = map[core.OrgID][]netip.Prefix{e.org: {netip.MustParsePrefix("127.0.0.0/8")}}
-	return egress.New(p, egress.Options{Resolver: fakeResolver{
+	p.Exceptions = e.loopbackPolicy(false).Exceptions
+	return e.workerWith(t, e.db, 2, nil, p, fakeResolver{
 		"private.example.test": {netip.MustParseAddr(hiddenPrivate)},
 		"cluster.example.test": {netip.MustParseAddr(hiddenCluster)},
 		"token.example.test":   {netip.MustParseAddr(hiddenPrivate)},
-	}})
+	})
 }
 
 func pushSettings(t *testing.T, endpoint string) map[string]any {
@@ -91,7 +93,11 @@ func TestTestSendEgressRefused(t *testing.T) {
 				{"unlisted", listed, "webhook", map[string]any{"url": value("https://other.example.test/" + path)}, "egress_host", "other.example.test"},
 				{"off", egress.Policy{Mode: egress.ModeDeny}, "webhook", map[string]any{"url": value("https://other.example.test/" + path)}, "egress_mode", "other.example.test"},
 				{"slack", open, "slack", map[string]any{"url": value("https://private.example.test/" + path)}, "egress_address", "private.example.test"},
-				{"http", open, "slack", map[string]any{"url": value("http://private.example.test/" + path)}, "egress_scheme", "private.example.test"},
+				// Saved while egress.allow_http was on (Teams: written outside the API), then refused.
+				{"http", open, "webhook", map[string]any{"url": value("http://private.example.test/" + path)}, "egress_scheme", "private.example.test"},
+				{"http-slack", open, "slack", map[string]any{"url": value("http://private.example.test/" + path)}, "egress_scheme", "private.example.test"},
+				{"http-push", open, "push", pushSettings(t, "http://private.example.test/"+path), "egress_scheme", "private.example.test"},
+				{"http-teams", egress.Policy{Mode: egress.ModeOpen, AllowHTTP: true}, "teams", map[string]any{"url": value("http://private.example.test/" + path)}, "egress_scheme", "private.example.test"},
 				{"teams", open, "teams", map[string]any{"url": value("https://private.example.test/" + path)}, "egress_address", "private.example.test"},
 				{"push", open, "push", pushSettings(t, "https://private.example.test/"+path), "egress_address", "private.example.test"},
 				{"email", open, "email", mail, "egress_address", "private.example.test"},
@@ -99,9 +105,14 @@ func TestTestSendEgressRefused(t *testing.T) {
 				{"token", open, "webhook", oauth("https://other.example.test/"+path, "https://token.example.test/"+path), "egress_address", "token.example.test"},
 				{"unlisted-token", listed, "webhook", oauth("https://private.example.test/"+path, "https://token.example.test/"+path), "egress_host", "token.example.test"},
 			} {
-				w := e.workerWith(t, e.db, 2, nil, e.refusingEgress(tc.policy))
+				// Saved under allow_http; the worker then starts under the case's policy.
+				registerNotifiers(t, e.loopbackPolicy(true))
+				if tc.kind == "teams" {
+					notify.Register(teams.New(teams.Options{AllowHTTP: true}))
+				}
 				e.create(t, cp{UID: tc.name, Name: tc.name, Delivery: map[string]any{"timeoutSeconds": 10},
 					Integrations: []map[string]any{{"uid": "a1", "kind": tc.kind, "settings": tc.settings}}})
+				w := e.refusing(t, tc.policy)
 				r := e.test(t, tc.name, "a1")
 				only(t, r)
 				if r.status != http.StatusOK || r.body["outcome"] != "failed" || r.body["class"] != "internal" || r.body["reason"] != tc.reason {
@@ -130,7 +141,7 @@ func TestTestSendEgressRefused(t *testing.T) {
 				}
 			}
 			// An unknown name is class dns, as before.
-			w := e.workerWith(t, e.db, 2, nil, e.refusingEgress(open))
+			w := e.refusing(t, open)
 			defer w.stop()
 			e.create(t, newCP("unknown", 10, map[string]any{"url": value("https://nowhere.example.test/x")}))
 			r := e.test(t, "unknown", "a1")
