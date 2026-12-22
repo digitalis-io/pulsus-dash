@@ -640,6 +640,8 @@ func TestNoDefaultAndDeletedRule(t *testing.T) {
 			}
 			e.cp(t, e.org, "cp-a", true)
 			e.passAt(t, d, w, t0.Add(ms2(1200)))
+			// A webhook's jobs are not ordered: the clock jumps a second here, the worker does not.
+			e.rc.Wait(t, 1, 15*time.Second)
 			e.super.String("UPDATE alert_rules SET deleted_at = $2 WHERE id = $1 RETURNING 1", r, t0.Add(ms2(1500)))
 			e.passAt(t, d, w, t0.Add(ms2(2200)))
 			ps := e.rc.Wait(t, 2, 15*time.Second)

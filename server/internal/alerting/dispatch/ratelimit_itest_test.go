@@ -176,6 +176,10 @@ func TestRateLimitNoOvertake(t *testing.T) {
 			if n := e.digestJobs(t, e.org); n != 1 {
 				t.Fatalf("digest jobs %d after its due pass, want 1", n)
 			}
+			// The digest is pending until the worker freezes it, which the clock's jump leaves no time for.
+			waitFor(t, 10*time.Second, "the digest's freeze", func() bool {
+				return e.count(t, "SELECT count(*) FROM notify_digests WHERE org_id = $1", uuid.UUID(e.org)) == 0
+			})
 			e.clock.Set(due.Add(time.Second - tt.GroupWait))
 			e.fire(t, e.org, rs[4])
 			e.passAt(t, d, w, due.Add(time.Second))
