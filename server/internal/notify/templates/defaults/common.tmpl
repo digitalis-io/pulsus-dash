@@ -8,6 +8,6 @@
 {{ define "pulsus.alert" }}{{ template "pulsus.glyph" . }} {{ if trimSpace .Labels.alertname }}{{ .Labels.alertname }}{{ else }}alert{{ end }}{{ with .Annotations.summary }}: {{ truncate 200 . }}{{ end }}
   since {{ date "2006-01-02 15:04 MST" .StartsAt }}{{ if eq .Status "resolved" }}, resolved {{ date "2006-01-02 15:04 MST" .EndsAt }}{{ end }}{{ with lensLink . }}
   {{ . }}{{ end }}{{ end }}
-{{ define "pulsus.text" }}{{ template "pulsus.rca" . }}{{ range $i, $a := .Alerts }}{{ if ge $i 10 }}{{ break }}{{ end }}{{ template "pulsus.alert" $a }}
+{{ define "pulsus.text" }}{{ template "pulsus.rca" . }}{{ range $i, $a := .Alerts }}{{ if ge $i 10 }}{{ break }}{{ end }}{{ if and $a.New (lt $.NewCount $.FiringCount) }}New · {{ end }}{{ template "pulsus.alert" $a }}
 {{ end }}{{ if gt (len .Alerts) 10 }}… and {{ sub (len .Alerts) 10 }} more
 {{ end }}{{ end }}

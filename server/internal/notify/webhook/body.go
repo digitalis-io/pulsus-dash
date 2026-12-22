@@ -26,6 +26,7 @@ type wireAlert struct {
 	EndsAt       string            `json:"endsAt"`
 	GeneratorURL string            `json:"generatorURL"`
 	Fingerprint  string            `json:"fingerprint"`
+	New          bool              `json:"new,omitempty"`
 }
 
 type wireBody struct {
@@ -54,9 +55,9 @@ const zeroTime = "0001-01-01T00:00:00Z"
 func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 
 // SelectAlerts orders the alerts firing first, then by startsAt and fingerprint, and keeps the
-// first maxAlerts (0: all); truncated counts the rest. Only when that cuts the list do the alerts of
-// paused rules (HeldRuleID) go after the others that fire, so none of them is kept in place of a new
-// one (#776). The templates render only these. A meta notification (#577) is never truncated: the
+// first maxAlerts (0: all); truncated counts the rest. Only when that cuts the list do the new alerts
+// (New, #783) go first and those of paused rules (HeldRuleID) after the others that fire, so neither a
+// known nor a held one is kept in place of a new one (#776). The templates render only these. A meta notification (#577) is never truncated: the
 // watchdog already capped it at maxAlerts, and its lane records exactly the alerts it carries.
 func (n *Notifier) SelectAlerts(rn *notify.Notification, dc *notify.DeliveryCtx) ([]notify.Alert, int) {
 	alerts := append([]notify.Alert(nil), rn.Alerts...)
@@ -78,8 +79,10 @@ func (n *Notifier) SelectAlerts(rn *notify.Notification, dc *notify.DeliveryCtx)
 		rank := func(a *notify.Alert) int {
 			switch {
 			case a.Status != "firing":
-				return 2
+				return 3
 			case a.HeldRuleID != nil:
+				return 2
+			case !a.New:
 				return 1
 			}
 			return 0
@@ -107,7 +110,7 @@ var errTooLarge = errors.New("webhook: the body does not fit")
 // policy first (T16-019); title and message are the template engine's finished outputs, already
 // redacted. The fixed-format, service-generated values do not, so a tenant rule cannot break the
 // wire format: the constant version, status and each alert's status (the enum firing or
-// resolved), fingerprint (16 hex of labels_hash), the formatted times, the counts, the
+// resolved), fingerprint (16 hex of labels_hash), new, the formatted times, the counts, the
 // idempotency key (hex of the job key) and groupKey, which is rn.GroupID: the lowercase hex
 // HMAC-SHA256 of the internal group key under the organisation's group key. Any policy error
 // fails with redact.ErrPolicy, and nothing is rendered. The alerts are rn.Alerts (SelectAlerts'
@@ -153,7 +156,7 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 			ends = stamp(*a.EndsAt)
 		}
 		b.Alerts = append(b.Alerts, wireAlert{Status: a.Status, Labels: kv(a.Labels), Annotations: kv(a.Annotations),
-			StartsAt: stamp(a.StartsAt), EndsAt: ends, GeneratorURL: value(a.GeneratorURL), Fingerprint: a.Fingerprint})
+			StartsAt: stamp(a.StartsAt), EndsAt: ends, GeneratorURL: value(a.GeneratorURL), Fingerprint: a.Fingerprint, New: a.New})
 	}
 	if perr != nil {
 		return notify.RenderResult{}, perr

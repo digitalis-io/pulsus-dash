@@ -21,6 +21,9 @@ type metrics struct {
 	// superseded counts owner work refused at the send gate (#703): a job, or a digest member
 	// dropped at the freeze.
 	superseded *prometheus.CounterVec
+	// newLookupFailed counts lookups of a message's new alerts that failed or timed out (#783): the
+	// message went out without marks.
+	newLookupFailed prometheus.Counter
 }
 
 func newMetrics(reg prometheus.Registerer) (*metrics, error) {
@@ -41,6 +44,8 @@ func newMetrics(reg prometheus.Registerer) (*metrics, error) {
 		superseded: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dash_alerting_delivery_superseded_total",
 			Help: "Work refused at the send gate, by kind: job or digest_member (an owner-of-origin owner changed; a member dropped at the digest's freeze), or newer (an ordered job a newer notification of its lane superseded)."},
 			[]string{"kind"}),
+		newLookupFailed: prometheus.NewCounter(prometheus.CounterOpts{Name: "dash_alerting_new_lookup_failed_total",
+			Help: "Lookups of which alerts are new to the receiver that failed or took over 1 s (each message was sent without the marks)."}),
 	}
 	for _, k := range []string{supersededJob, supersededMember, supersededNewer} {
 		m.superseded.WithLabelValues(k)
@@ -48,7 +53,7 @@ func newMetrics(reg prometheus.Registerer) (*metrics, error) {
 	if reg == nil {
 		return m, nil
 	}
-	for _, c := range []prometheus.Collector{m.attempts, m.duration, m.inFlight, m.claimsExpired, m.sendHeld, m.finaliseExtended, m.superseded} {
+	for _, c := range []prometheus.Collector{m.attempts, m.duration, m.inFlight, m.claimsExpired, m.sendHeld, m.finaliseExtended, m.superseded, m.newLookupFailed} {
 		if err := reg.Register(c); err != nil {
 			return nil, err
 		}

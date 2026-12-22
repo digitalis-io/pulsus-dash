@@ -137,6 +137,9 @@ func (r *job) loadRender(ctx context.Context, want *int64) loadOutcome {
 	var permanent, retry string
 	var redaction, unavailable, rerun bool
 	var gate freezeGate
+	// Which alerts are new to the receiver (#783), before the freeze's transaction and so before any of
+	// its locks: a slow lookup delays this message alone.
+	marksChanged := r.markNew(ctx)
 	err := w.o.DB.Tx(ctx, r.org, func(ctx context.Context, tx *store.OrgTx) error {
 		// A digest's freeze starts at the send gate (#703 §4.2): its digest locked, its members of a
 		// superseded lineage dropped (one decision row each); none left supersedes the job.
@@ -232,9 +235,10 @@ func (r *job) loadRender(ctx context.Context, want *int64) loadOutcome {
 			return errStop
 		}
 		// A freeze that dropped members persists the payload it kept: the retries send and
-		// pause-check the same notification.
+		// pause-check the same notification. So does one whose new alerts were marked (#783): a preview
+		// of the job renders the message that was sent.
 		var payload []byte
-		if gate.dropped > 0 {
+		if gate.dropped > 0 || marksChanged {
 			if payload, err = json.Marshal(r.n); err != nil {
 				return fmt.Errorf("notify: frozen payload: %w", err)
 			}

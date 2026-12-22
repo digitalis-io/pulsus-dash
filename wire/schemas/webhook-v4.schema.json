@@ -38,7 +38,8 @@
         "startsAt": { "$ref": "#/$defs/time" },
         "endsAt": { "description": "0001-01-01T00:00:00Z while firing", "$ref": "#/$defs/time" },
         "generatorURL": { "type": "string" },
-        "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{16}$" }
+        "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+        "new": { "type": "boolean", "description": "true on a firing alert that no delivered message to this integration has carried as firing since it began; absent otherwise, or when not known" }
       }
     }
   }

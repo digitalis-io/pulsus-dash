@@ -1401,6 +1401,7 @@ This is the test suite's golden body (`server/internal/notify/webhook/testdata/f
 | `externalURL` | the address users open PulsusIX at (`server.public_url`) |
 | `alerts[]` | firing alerts first, then by start time; `endsAt` is `0001-01-01T00:00:00Z` while an alert fires |
 | `fingerprint` | 16 hex digits identifying the alert instance |
+| `new` | `true` on a firing alert that no delivered message to this integration carried before; absent otherwise, or when not known |
 | `truncatedAlerts` | how many alerts were left out by `maxAlerts` or the 4 MiB body limit |
 | `idempotencyKey` | the same value as the `Idempotency-Key` header, without quotes |
 | `notificationReason` | why this notification was sent |
@@ -1415,12 +1416,26 @@ constant time; reject timestamps far from your clock and drop repeated idempoten
 Every notification carries a rendered **title** and **text**. The webhook sends them as `title`
 and `message`; Slack uses them as the message's text and body, email as the subject and the
 plain-text body (with an HTML body from its own default). By default the title reads `● Firing (2): Checkout error rate · critical` (or
-`✓ Resolved: …`). When one notification covers several rules, it names the one that started first
-and counts the others: `● Firing (3): Checkout error rate + 2 more · critical`. This does not depend
-on how the route groups alerts, and the resolved message has the same name as the last firing one.
-(One exception: if you rename a rule while it fires, the resolved message uses the new name, unless
+`✓ Resolved: …`). When one notification covers several rules, it names one of them and counts the
+others: `● Firing (3): Checkout error rate + 2 more · critical`. That is the rule whose alert is new to
+the receiver, else the one that started first. This does not depend on how the route groups alerts.
+For example, when `Disk full` fires and `API errors` joins its group later, the receiver gets:
+
+| Message | Title |
+|---|---|
+| `Disk full` fires | `● Firing (1): Disk full` |
+| `API errors` joins | `● Firing (2): API errors (new) + 1 more` |
+| the repeat | `● Firing (2): Disk full + 1 more` |
+| both have resolved | `✓ Resolved: Disk full + 1 more` |
+
+In the second message the line of the new alert starts with `New`. An alert is new until a message that
+carried it was delivered to that integration: if the second message fails, the next one that arrives says
+`(new)`. A rule that already fires keeps its name in the title when another instance of it starts
+firing; that instance's line is marked. Webhook receivers get `"new": true` on each new alert.
+
+The resolved message has the name of the first message and of the repeats. (One exception: if you rename a rule while it fires, the resolved message uses the new name, unless
 the route groups by `alertname`.) A push opens the alert its title names, and chat, email and
-PagerDuty messages list that alert first. A paused rule's alert does not give a message its name
+PagerDuty messages list that alert first, then any other new one. A paused rule's alert does not give a message its name
 while another rule fires.
 The text starts with the RCA card when there is one (the causal sentence, impact, `⊕` probable origin and the change), then up to ten alerts with their state glyph
 (`●` firing, `⊘` NoData, `✖` Error, `✓` resolved), summary, start and end times and a link into the
@@ -1428,8 +1443,8 @@ Alert Lens for the alert's window, then `… and N more`.
 
 **Your own templates.** A contact point can override the title, the text or both with Go template
 syntax over the notification: `.Status`, `.Alerts` (each with `.Labels`, `.Annotations`,
-`.StartsAt`, `.EndsAt`, `.Fingerprint`), `.GroupLabels`, `.CommonLabels`, `.CommonAnnotations`,
-`.FiringCount`, `.AlertName` (the name in the default title), `.RCA` and more, with functions such as `toUpper`, `join`, `date`, `tz`,
+`.StartsAt`, `.EndsAt`, `.Fingerprint`, `.New`), `.GroupLabels`, `.CommonLabels`, `.CommonAnnotations`,
+`.FiringCount`, `.NewCount`, `.AlertName` (the name in the default title), `.RCA` and more, with functions such as `toUpper`, `join`, `date`, `tz`,
 `truncate` and `lensLink`, and the defaults as building blocks (`{{ template "pulsus.alert" . }}`).
 The full list is in [templates](../server/templates.md#the-language). For example:
 

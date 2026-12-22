@@ -241,3 +241,19 @@ func TestRenderIncident(t *testing.T) {
 		}
 	}
 }
+
+// TestTemplateNewFields (#783): .NewCount and an alert's .New are open to an override, and the save
+// check takes them.
+func TestTemplateNewFields(t *testing.T) {
+	n := Sample()
+	n.Alerts[1].New = true
+	o := model.TemplateOverrides{Text: ptr(`{{ .NewCount }}{{ range .Alerts }}{{ .New }}{{ end }}`)}
+	e := New()
+	out, err := e.Render(context.Background(), model.RenderInput{Kind: "webhook", N: n, Receiver: "r", Overrides: o}, redact.Default())
+	if err != nil || out.Fallback != "" || out.Text != "1falsetruefalse" {
+		t.Errorf("text %q (fallback %q), %v; want 1falsetruefalse", out.Text, out.Fallback, err)
+	}
+	if issues := e.Validate([]string{"webhook", "slack", "email", "teams"}, o, nil); len(issues) != 0 {
+		t.Errorf("the save check refuses it: %+v", issues)
+	}
+}

@@ -89,6 +89,14 @@ transaction:
    `loadRender` does. For each integration (or the one asked for) it runs the worker's
    `job.render` over an in-memory job.
 
+**New alerts (#783).** A past job renders with the marks that the worker stored in its payload when it
+froze the body ([new alerts](alert-delivery.md#new-alerts)), so the title, the order of the lists and a
+webhook's `new` are those of the message that was sent, however much was delivered since. They are the
+sending integration's marks, and the contact point's other integrations render with them too, although
+one of them may have been told more or less. A backtested firing has no marks: `.New` is false. While an
+upgrade is in progress a server of the earlier release ignores the marks, so its preview can say that a
+marked message differs from what was sent.
+
 The integration that sent a past job renders with that job's idempotency key; the others with
 `SHA-256("pulsus-dash preview v1\0" ‖ org ‖ job ‖ first fingerprint ‖ startMs ‖ index)`. The
 group id is the organisation's HMAC when its group key exists. Otherwise it is 64 zeros and

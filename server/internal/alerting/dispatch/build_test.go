@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"testing"
+	"time"
 )
 
 // TestBuildPayload (ALR-007): NoData and Error reach the wire as pulsus_state; every alert says
@@ -13,7 +14,7 @@ func TestBuildPayload(t *testing.T) {
 		Active:   []Episode{ep(a, "firing", 1, nil, 1), ep(b, "nodata", 2, nil, 2), ep(c, "error", 3, nil, 3)},
 		Resolved: []Episode{ep(d, "firing", 0, tp(9), 4)},
 	}
-	n := buildNotification(r, Decision{Send: true, Reason: "new_alerts", Status: "firing"}, win, true, "https://dash.example.test")
+	n := buildNotification(r, Decision{Send: true, Reason: "new_alerts", Status: "firing"}, win, nil, true, "https://dash.example.test")
 	if n.V != 1 || n.GroupKey != GroupKey(ruleR) || n.RouteID != "default" || len(n.RoutePath) != 1 || n.RoutePath[0] != "default" ||
 		n.Reason != "new_alerts" || n.Status != "firing" || n.GroupLabels["alertname"] != "High latency" {
 		t.Fatalf("envelope %+v", n)
@@ -45,8 +46,35 @@ func TestBuildPayload(t *testing.T) {
 	// The episode's own severity label wins; without sendResolved no resolved alert is sent; no
 	// public URL is an empty generator URL.
 	win.Active[0].Labels = map[string]string{"severity": "page"}
-	n = buildNotification(r, Decision{Send: true, Reason: "first", Status: "firing"}, win, false, "")
+	n = buildNotification(r, Decision{Send: true, Reason: "first", Status: "firing"}, win, nil, false, "")
 	if len(n.Alerts) != 3 || n.Alerts[0].Labels["severity"] != "page" || n.Alerts[0].GeneratorURL != "" {
 		t.Errorf("without sendResolved: %+v", n.Alerts)
+	}
+}
+
+// TestRunStart (#783): an alert's run goes on through changes between firing, NoData and Error that
+// leave no gap; the payload carries its start only when it is earlier than the alert's own.
+func TestRunStart(t *testing.T) {
+	k, other := key(ruleR, 1), key(ruleR, 2)
+	for _, c := range []struct {
+		name string
+		eps  []Episode // the last one is the alert's
+		want *time.Time
+	}{
+		{"one episode", []Episode{ep(k, "firing", 1, nil, 1)}, nil},
+		{"firing, NoData, firing", []Episode{ep(k, "firing", 1, tp(5), 2), ep(k, "nodata", 5, tp(8), 3), ep(k, "firing", 8, nil, 3)}, tp(1)},
+		{"a gap of 1 s", []Episode{ep(k, "firing", 1, tp(5), 2), ep(k, "nodata", 6, nil, 3)}, nil},
+		{"a run after a gap", []Episode{ep(k, "firing", 1, tp(5), 2), ep(k, "firing", 6, tp(7), 3), ep(k, "error", 7, nil, 4)}, tp(6)},
+		{"another series ends there", []Episode{ep(other, "firing", 1, tp(5), 1), ep(k, "firing", 5, nil, 2)}, nil},
+		{"an empty episode", []Episode{ep(k, "nodata", 5, tp(5), 2), ep(k, "firing", 5, nil, 3)}, nil},
+	} {
+		e := c.eps[len(c.eps)-1]
+		h := payloadHead{groupKey: "g", routeID: "r", routePath: []string{"r"}, groupLabels: map[string]string{}, eps: c.eps}
+		n := buildPayload(h, Decision{Send: true, Reason: "repeat", Status: "firing"}, []Episode{e}, nil, false, "",
+			func(Episode) ruleInfo { return ruleInfo{ID: ruleR} }, routedFingerprint)
+		got := n.Alerts[0].RunStart
+		if (got == nil) != (c.want == nil) || (got != nil && !got.Equal(*c.want)) {
+			t.Errorf("%s: runStart %v, want %v", c.name, got, c.want)
+		}
 	}
 }

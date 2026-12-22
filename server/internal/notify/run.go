@@ -121,6 +121,8 @@ type job struct {
 	origDigest    *model.Digest
 	origRules     *[]uuid.UUID
 	memberLineage map[string]uuid.UUID
+	// newChanged: the marks of new alerts (#783) differ from the payload as claimed (markNew).
+	newChanged bool
 	// incidentKey is an IncidentKeyed notifier's dedup key (#754).
 	incidentKey string
 	// late: the send would not have ended inside the claim, so it did not start (#754).

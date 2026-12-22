@@ -308,7 +308,7 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 			states[r] = RuleState{Revision: rs.NotifyRevision, Notify: rs.Notify, Held: held[r]}
 		}
 	}
-	h := payloadHead{groupKey: g.GroupKey, routeID: routeID, routePath: []string{routeID}, groupLabels: map[string]string{}}
+	h := payloadHead{groupKey: g.GroupKey, routeID: routeID, routePath: []string{routeID}, groupLabels: map[string]string{}, eps: eps}
 	fp := routedFingerprint
 	if g.ReceiverRef == nil { // a legacy group keeps its payload's group fields and fingerprints
 		h.groupLabels = map[string]string{"alertname": snap.Rules[g.Rule].Title}
