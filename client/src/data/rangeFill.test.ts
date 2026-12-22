@@ -104,4 +104,48 @@ describe('rangeFill (#304 Part B §4.2)', () => {
     expect(f.rank).toBe(1);
     expect(f.sources).toEqual([]);
   });
+
+  // One resolution at a time: a fine block beside a coarse rest reads as a change in the data.
+  describe('unit:one-resolution', () => {
+    const steps = (r: RangeResult): number[] => {
+      const ts = Array.from(r.series[0]?.timestamps ?? []);
+      return [...new Set(ts.slice(1).map((t, i) => t - (ts[i] ?? 0)))];
+    };
+    const input = (held: readonly number[], others: readonly StepSource[]) => ({
+      stepMs: V,
+      k0: 10,
+      k1: 14,
+      own: own(V, held),
+      others,
+      fromMs: from,
+      toMs: to,
+    });
+
+    it('draws all of it from one other step while less than half is held', () => {
+      const f = fillRange(input([13], [source(600_000, from, to)]));
+      expect(f.rank).toBe(0);
+      expect(f.sources).toEqual([600_000]);
+      expect(steps(f.result)).toEqual([600_000]);
+      const ts = f.result.series[0]?.timestamps ?? new Float64Array(0);
+      expect(ts[0]).toBeLessThanOrEqual(from);
+      expect(ts.at(-1)).toBeGreaterThan(to - 600_000);
+    });
+
+    it('fills only the missing part while at least half is held', () => {
+      const f = fillRange(input([10, 11], [source(120_000, from, to)]));
+      expect(steps(f.result).sort((a, b) => a - b)).toEqual([60_000, 120_000]);
+    });
+
+    it('keeps the held part when no other step covers the range', () => {
+      const f = fillRange(input([13], [source(120_000, from, bucketLastMs(11, V))]));
+      expect(steps(f.result)).toContain(60_000);
+    });
+
+    it('counts the part of a held block that is on screen, not its future', () => {
+      // The last block has only just begun: a tenth of it is on screen, the other three are held.
+      const now = bucketStartMs(13, V) + 25 * V;
+      const f = fillRange({ ...input([10, 11, 12], [source(120_000, from, to)]), toMs: now });
+      expect(steps(f.result)).toContain(60_000);
+    });
+  });
 });

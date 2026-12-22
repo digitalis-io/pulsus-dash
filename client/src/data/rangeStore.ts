@@ -167,6 +167,12 @@ export const PREFETCH_MAX_AGE_MS = 120_000;
 export const CONTEXT_QUIET_MS = 1_000;
 /** The ladder arms itself after the gate has stayed open this long (#562). */
 export const LADDER_IDLE_MS = 5_000;
+/**
+ * The waits before a refused run of what is on screen (`busy`: the tenant's queries are at their
+ * limit) is asked for again. The run keeps its slot while it waits, so a busy server gets fewer
+ * requests at a time; after the last one the refusal is the load's error.
+ */
+export const BUSY_WAITS_MS: readonly number[] = [500, 1_000, 2_000];
 /** A visible run is fetched at most this many times per load (responses discarded by scope). */
 const LOAD_ATTEMPTS = 4;
 
@@ -726,6 +732,33 @@ export function createRangeStore(d: StoreDeps): RangeStore {
   // `advance` and `submit` call each other through stored responses.
   let advance: (v: RangeView) => void = () => undefined;
 
+  /** `send`, again after each of `waits` while the answer is `busy`; ends when `signal` aborts. */
+  const whenFree = async (
+    waits: readonly number[],
+    signal: AbortSignal,
+    send: () => Promise<RangeResult>,
+  ): Promise<RangeResult> => {
+    for (const ms of waits) {
+      try {
+        return await send();
+      } catch (e) {
+        if (signal.aborted || !isApiError(e, 'busy')) throw e;
+      }
+      await new Promise<void>((resolve, reject) => {
+        const onAbort = (): void => {
+          timers.clear(h);
+          reject(abortError());
+        };
+        const h = timers.set(() => {
+          signal.removeEventListener('abort', onAbort);
+          resolve();
+        }, ms);
+        signal.addEventListener('abort', onAbort, { once: true });
+      });
+    }
+    return send();
+  };
+
   const submit = (
     i: Ident,
     r: Run,
@@ -780,25 +813,28 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         try {
           // Bounded: a stalled job settles as a `timeout` error, so it never covers its
           // buckets for good.
-          res = await withTimeout(signal, (s) =>
-            d.api.queryRange(
-              id.tenant,
-              {
-                query: id.text,
-                fromMs: bucketStartMs(r.k0, id.stepMs),
-                toMs: bucketLastMs(r.k1 - 1, id.stepMs),
-                widthPx: Math.min(10_000, Math.max(1, Math.round(v.widthPx))),
-                vars: Object.fromEntries(JSON.parse(id.vars) as [string, string][]),
-                ...filtersMember(id),
-                rate: id.rate,
-                stepMs: id.stepMs,
-                ...(id.rangeMs === null ? {} : { rangeMs: id.rangeMs }),
-                priority,
-                onHeaders: () => {
-                  if (!signal.aborted) j.answering = true;
+          const waits = purpose === 'visible' || purpose === 'coarse' ? BUSY_WAITS_MS : [];
+          res = await whenFree(waits, signal, () =>
+            withTimeout(signal, (s) =>
+              d.api.queryRange(
+                id.tenant,
+                {
+                  query: id.text,
+                  fromMs: bucketStartMs(r.k0, id.stepMs),
+                  toMs: bucketLastMs(r.k1 - 1, id.stepMs),
+                  widthPx: Math.min(10_000, Math.max(1, Math.round(v.widthPx))),
+                  vars: Object.fromEntries(JSON.parse(id.vars) as [string, string][]),
+                  ...filtersMember(id),
+                  rate: id.rate,
+                  stepMs: id.stepMs,
+                  ...(id.rangeMs === null ? {} : { rangeMs: id.rangeMs }),
+                  priority,
+                  onHeaders: () => {
+                    if (!signal.aborted) j.answering = true;
+                  },
                 },
-              },
-              s,
+                s,
+              ),
             ),
           );
         } catch (e) {
@@ -1048,7 +1084,15 @@ export function createRangeStore(d: StoreDeps): RangeStore {
     const vk = viewKey(v);
     const c = fills.get(vk);
     if (c?.sig === sig) return c.a;
-    const f = fillRange({ stepMs: v.id.stepMs, k0: v.visible.k0, k1: v.visible.k1, own, others });
+    const f = fillRange({
+      stepMs: v.id.stepMs,
+      k0: v.visible.k0,
+      k1: v.visible.k1,
+      own,
+      others,
+      fromMs: v.grid.startMs,
+      toMs: v.grid.endMs,
+    });
     if (own.size === 0 && f.sources.every((s) => s === null)) return null;
     const ts = f.result.series[0]?.timestamps ?? new Float64Array(0);
     let lo = 0;

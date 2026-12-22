@@ -3,7 +3,9 @@
  * other steps at their own sample times, never resampled (T04-005). For each maximal span of
  * missing buckets the source is, among the steps whose held buckets cover the span completely,
  * the one nearest the view's by ratio (`|log(step / viewStep)|` least; a tie goes to the finer);
- * with none the span is a gap (its view-step grid points, NaN). `ts` is the sorted union of the
+ * with none the span is a gap (its view-step grid points, NaN). While less than half of the window on
+ * screen is held at the view's step, one other step that covers all of the window draws it alone: a
+ * fine block beside a coarse rest reads as a change in the data. `ts` is the sorted union of the
  * held view-step buckets' grid points and each source's sample times inside its span.
  */
 import { bucketLastMs, bucketOf, bucketStartMs } from './buckets';
@@ -26,6 +28,9 @@ export interface FillInput {
   /** The view-step buckets held (k → the segment result). */
   readonly own: ReadonlyMap<number, RangeResult>;
   readonly others: readonly StepSource[];
+  /** The window on screen, for the choice of one step for all of it; default: the buckets' span. */
+  readonly fromMs?: number;
+  readonly toMs?: number;
 }
 
 export interface Filled {
@@ -79,11 +84,42 @@ function pick(others: readonly StepSource[], viewStep: number, fromMs: number, t
   return best;
 }
 
+/** The one step that draws the whole window (§ above), or null: at least half is held, or none covers. */
+function pickWhole(i: FillInput, fromMs: number, toMs: number): StepSource | null {
+  let held = 0;
+  for (const k of i.own.keys()) {
+    const a = Math.max(fromMs, bucketStartMs(k, i.stepMs));
+    held += Math.max(0, Math.min(toMs, bucketStartMs(k + 1, i.stepMs)) - a);
+  }
+  if (i.own.size === 0 || held * 2 >= toMs - fromMs) return null;
+  return pick(i.others, i.stepMs, fromMs, toMs);
+}
+
 export function fillRange(i: FillInput): Filled {
   const pieces: Piece[] = [];
   const sources: (number | null)[] = [];
   const vs = i.stepMs;
+  /** The samples of `src` in [fromMs, toMs]. */
+  const take = (src: StepSource, fromMs: number, toMs: number): void => {
+    for (let kk = bucketOf(fromMs, src.stepMs); kk <= bucketOf(toMs, src.stepMs); kk++) {
+      const r = src.buckets.get(kk);
+      if (r === undefined) continue;
+      const lo = Math.max(fromMs, bucketStartMs(kk, src.stepMs));
+      const hi = Math.min(toMs, bucketLastMs(kk, src.stepMs));
+      const [a, b] = window(r, lo, hi);
+      if (b > a) pieces.push({ kind: 'samples', result: r, i0: a, i1: b });
+    }
+  };
+  const winFrom = i.fromMs ?? bucketStartMs(i.k0, vs);
+  const winTo = i.toMs ?? bucketLastMs(i.k1 - 1, vs);
+  const whole = pickWhole(i, winFrom, winTo);
   let k = i.k0;
+  if (whole !== null) {
+    // One sample past either edge, so the line reaches it.
+    take(whole, winFrom - whole.stepMs, winTo + whole.stepMs);
+    sources.push(whole.stepMs);
+    k = i.k1;
+  }
   while (k < i.k1) {
     const own = i.own.get(k);
     if (own !== undefined) {
@@ -101,14 +137,7 @@ export function fillRange(i: FillInput): Filled {
     if (src === null) {
       pieces.push({ kind: 'gap', fromMs, stepMs: vs, n: (e - k) * 256 });
     } else {
-      for (let kk = bucketOf(fromMs, src.stepMs); kk <= bucketOf(toMs, src.stepMs); kk++) {
-        const r = src.buckets.get(kk);
-        if (r === undefined) continue;
-        const lo = Math.max(fromMs, bucketStartMs(kk, src.stepMs));
-        const hi = Math.min(toMs, bucketLastMs(kk, src.stepMs));
-        const [a, b] = window(r, lo, hi);
-        if (b > a) pieces.push({ kind: 'samples', result: r, i0: a, i1: b });
-      }
+      take(src, fromMs, toMs);
     }
     k = e;
   }

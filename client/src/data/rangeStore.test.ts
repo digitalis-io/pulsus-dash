@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ApiError } from '../api/types';
+import { ApiError, isApiError } from '../api/types';
 import { planRangeView } from '../boards/rangeView';
 import {
   drain,
@@ -592,6 +592,92 @@ describe('rangeStore ranks and ladder (#304 Part B §4.1)', () => {
     // Before the 120 ms debounce: no fine pass, the load rejected with the coarse error.
     await expect(p).rejects.toBeInstanceOf(ApiError);
     expect(api.calls.filter((c) => c.req.stepMs === STEP)).toHaveLength(0);
+  });
+
+  describe('unit:busy-retry', () => {
+    const busy = () => new ApiError('busy', 'too many queries');
+
+    it('asks again for the refused part, and the view completes at one step', async () => {
+      const { api, t, store } = setupB();
+      const v = view(W1);
+      store.retain('o', v);
+      const p = store.load('o', v);
+      await drain();
+      api.calls[0]?.reject(busy());
+      await drain();
+      expect(api.calls).toHaveLength(1);
+      t.advance(499);
+      await drain();
+      expect(api.calls).toHaveLength(1);
+      t.advance(1);
+      await drain();
+      expect(api.calls).toHaveLength(2);
+      expect(api.calls[1]?.req).toMatchObject({
+        fromMs: api.calls[0]?.req.fromMs,
+        toMs: api.calls[0]?.req.toMs,
+        stepMs: STEP,
+      });
+      api.calls[1]?.respond({ series: [fn({ a: '1' }, () => 1)], scope: A1 });
+      expect((await p).rank).toBe(1);
+    });
+
+    it('gives up after three more tries with the refusal', async () => {
+      const { api, t, store } = setupB();
+      const v = view(W1);
+      store.retain('o', v);
+      const p = store.load('o', v);
+      const failed = expect(p).rejects.toSatisfy((e: unknown) => isApiError(e, 'busy'));
+      for (const [i, wait] of [500, 1_000, 2_000, 0].entries()) {
+        await drain();
+        expect(api.calls).toHaveLength(i + 1);
+        api.calls[i]?.reject(busy());
+        await drain();
+        t.advance(wait);
+      }
+      await failed;
+      expect(api.calls).toHaveLength(4);
+    });
+
+    it('does not ask again once the view is gone', async () => {
+      const { api, t, store } = setupB();
+      const v = view(W1);
+      store.retain('o', v);
+      void store.load('o', v).catch(() => undefined);
+      await drain();
+      api.calls[0]?.reject(busy());
+      await drain();
+      store.release('o');
+      await drain();
+      t.advance(5_000);
+      await drain();
+      expect(api.calls).toHaveLength(1);
+    });
+
+    it('does not ask again for what is off screen', async () => {
+      const { api, t, store } = setupB();
+      const v = view({ ...W1, line: true });
+      store.retain('o', v);
+      const p = store.load('o', v);
+      await drain();
+      t.advance(120);
+      await drain();
+      for (const c of [...api.calls]) c.respond({ series: [fn({ a: '1' }, () => 1)], scope: A1 });
+      await p;
+      await drain();
+      const before = api.calls.length;
+      const flanks = api.calls.filter((c) => c.req.priority === 'low');
+      expect(flanks.length).toBeGreaterThan(0);
+      for (const c of flanks) c.reject(busy());
+      await drain();
+      const after = api.calls.length;
+      t.advance(5_000);
+      await drain();
+      const sent = (cs: readonly RangeCall[]) =>
+        cs.map((c) => `${String(c.req.stepMs)}:${String(c.req.fromMs)}`);
+      const again = sent(api.calls.slice(after)).filter((x) => sent(flanks).includes(x));
+      expect(again).toEqual([]);
+      expect(before).toBeGreaterThan(0);
+    });
   });
 
   it('debounce cancels', async () => {
