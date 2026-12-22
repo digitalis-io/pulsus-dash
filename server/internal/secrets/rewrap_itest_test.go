@@ -825,8 +825,7 @@ func TestCheckRetiredTransactions(t *testing.T) {
 			end()
 
 			if storetest.QueryInt(t, h.db.SuperURL, "SELECT current_setting('max_prepared_transactions')") == 0 {
-				t.Log("max_prepared_transactions is 0: no transaction can be prepared, nothing to test")
-				return
+				t.Fatal("max_prepared_transactions is 0: start the itest PostgreSQL with -c max_prepared_transactions=10 (dev/compose.yaml does)")
 			}
 			// Preparing ends the session's transaction, but its rows are not committed yet.
 			step("BEGIN")
