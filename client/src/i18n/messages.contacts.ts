@@ -499,8 +499,7 @@ export const contactsMessages = {
   'contacts.delete.oldVersion':
     'Alerts still follow policy v{old}, which names it. It can be deleted once v{n} is in use, which waits while sending is off.',
   'contacts.delete.group': '1 open notification uses it: wait until it is resolved.',
-  'contacts.delete.groups':
-    '{n} open notifications use it: wait until they are resolved.',
+  'contacts.delete.groups': '{n} open notifications use it: wait until they are resolved.',
   'contacts.delete.viaDefault': 'These alerts reach nobody until another default is set.',
   'contacts.delete.understand': 'I understand that these alerts will no longer be sent here',
   'contacts.delete.confirm': 'Delete contact point',

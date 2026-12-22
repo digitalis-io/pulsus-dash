@@ -134,9 +134,7 @@ test.describe('e2e:contact-point-send (fake)', () => {
     await clearDefault(request);
     const id = randomId();
     const hook = {
-      integrations: [
-        { uid: 's1', kind: 'slack', settings: { url: { value: hookUrl(200, id) } } },
-      ],
+      integrations: [{ uid: 's1', kind: 'slack', settings: { url: { value: hookUrl(200, id) } } }],
     };
     const was = await createPoint(request, { name: `Was ${id}`, isDefault: true, ...hook });
     try {
