@@ -71,6 +71,11 @@ test.describe('golden:rule-editor (fake)', () => {
     const created = await request.post(`${RULES_API}?paused=true`, { data: { spec: SPEC } });
     expect(created.status()).toBe(201);
     uid = ((await created.json()) as { uid: string }).uid;
+    // The Notifications card names the default contact point: a fixed list, whatever other specs
+    // have made (#763).
+    await page.route('**/api/dash/v1/alerting/contact-points', (r) =>
+      r.fulfill({ json: { items: [], truncated: false } }),
+    );
     // The backtest's window ends when the editor opens: the same instant on every run.
     await page.clock.setFixedTime(new Date(TO));
     for (const width of [1440, 1000]) {

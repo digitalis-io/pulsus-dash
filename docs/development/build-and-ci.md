@@ -743,7 +743,13 @@ sets the `PULSUS_DASH_*` variables:
 - the Postgres references to those two variables;
 - the datasource `http://localhost:4190` (the fake) with slug `demo`;
 - listen `localhost:PORT` and text logs;
-- alerting delivery off;
+- alerting delivery off, except in `http` mode (#763), where contact point tests are really sent:
+  delivery on, `server.public_url` its own address, `egress.mode: allowlist` with only `127.0.0.1`,
+  `http` receivers, and an egress exception for the IPv4 loopback of the organisation whose id
+  `migrate` prints. Nothing can leave the host: the receivers are the fake's hooks,
+  `http://127.0.0.1:4190/__fake/hook/{status}/{id}` (a POST answers that status and is listed by
+  `/__fake/requests`, with `test: true` when its body held `[TEST]`; the body is not listed). Use the
+  IPv4 address: `localhost` may resolve to `::1`, which cannot be excepted;
 - the secret store's KEK `build/e2e-kek.key`, which it creates on first start (`openssl rand
   -base64 32`, mode 0600) and keeps. `e2e:rule-notification-preview` needs it: its contact point
   seals secrets, and the preview reads them.

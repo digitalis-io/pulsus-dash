@@ -79,6 +79,8 @@ func cmdMigrate(ctx context.Context, e runEnv, args []string) int {
 	} else {
 		out("organisation already seeded")
 	}
+	// The id egress.exceptions names (#763); on every run, as a later one is where it is needed.
+	out("organisation id %s", res.Org.String())
 	logger.Debug("migrate done", slog.Int64("from", res.From), slog.Int64("to", res.To), slog.Int("applied", len(res.Applied)))
 	return exitOK
 }

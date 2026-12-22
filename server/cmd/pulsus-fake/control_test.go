@@ -257,3 +257,55 @@ func TestNoControl(t *testing.T) {
 		t.Errorf("records kept after a request: %+v", r)
 	}
 }
+
+// ci:go-test control hooks (#763 §5.3): POST /__fake/hook/{status}/{id} answers the status and is
+// listed with test true when the body holds [TEST]; the body itself is not listed.
+func TestControlHook(t *testing.T) {
+	_, srv := newControlServer(t, pulsusfake.Options{MaxRecords: controlRecords}, true)
+	post := func(path, body string) int {
+		t.Helper()
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, srv.URL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	for _, c := range []struct {
+		path, body string
+		want       int
+	}{
+		{"/__fake/hook/200/a1", `{"text":"[TEST] sk-canary"}`, 200},
+		{"/__fake/hook/403/b2", `{"text":"firing"}`, 403},
+		{"/__fake/hook/99/c3", `{}`, 404},
+		{"/__fake/hook/200/", `{}`, 404},
+	} {
+		if got := post(c.path, c.body); got != c.want {
+			t.Errorf("POST %s = %d, want %d", c.path, got, c.want)
+		}
+	}
+	_, raw := call(t, http.MethodGet, srv.URL+"/__fake/requests")
+	var l []struct {
+		Path string `json:"path"`
+		Test bool   `json:"test"`
+	}
+	if err := json.Unmarshal([]byte(raw), &l); err != nil {
+		t.Fatal(err)
+	}
+	if len(l) != 2 || l[0].Path != "/__fake/hook/200/a1" || !l[0].Test || l[1].Path != "/__fake/hook/403/b2" || l[1].Test {
+		t.Errorf("listed %+v, want a1 (test) and b2", l)
+	}
+	if strings.Contains(raw, "sk-canary") {
+		t.Errorf("a hook's body is listed: %s", raw)
+	}
+	if resp, _ := call(t, http.MethodPost, srv.URL+"/__fake/reset"); resp.StatusCode != http.StatusNoContent {
+		t.Errorf("reset = %d", resp.StatusCode)
+	}
+	if n := len(list(t, srv.URL)); n != 0 {
+		t.Errorf("%d records after a reset", n)
+	}
+}

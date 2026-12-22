@@ -378,3 +378,99 @@ func TestUsedByDefault(t *testing.T) {
 		})
 	}
 }
+
+// listed is the list route's items by uid, through srv.
+func (u *usedEnv) listed(t *testing.T, srv *httptest.Server) map[string]map[string]any {
+	t.Helper()
+	r := u.call(t, srv, http.MethodGet, cpRoute, "")
+	if r.status != http.StatusOK {
+		t.Fatalf("list: %d %s", r.status, r.raw)
+	}
+	var body struct {
+		Items []map[string]any `json:"items"`
+	}
+	if err := json.Unmarshal(r.raw, &body); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]map[string]any{}
+	for _, it := range body.Items {
+		uid, _ := it["uid"].(string)
+		out[uid] = it
+	}
+	return out
+}
+
+// TestListRouteCountAndManaged (#763 §3.1, ALR-063): the list gives each point's route count (3 of
+// three routes, 0 unused) and managedBy only on the provisioned point, in the list and the read;
+// nothing crosses organisations.
+func TestListRouteCountAndManaged(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			u := newUsedEnv(t, c)
+			u.create(t, newCP("cp-d", 5, map[string]any{"url": value("https://hook.example.test/d")}))
+			u.create(t, newCP("cp-x", 5, map[string]any{"url": value("https://hook.example.test/x")}))
+			u.create(t, newCP("cp-unused", 5, map[string]any{"url": value("https://hook.example.test/u")}))
+			u.route(t, u.org, xRoutes)
+			if st, _, err := u.provision(t, u.takeLease(t), &contacts.HeartbeatSpec{URL: hbURL, Token: hbToken}); err != nil || st != core.DeploymentProvisioned {
+				t.Fatalf("provision: %v %v", st, err)
+			}
+			items := u.listed(t, u.srv)
+			for uid, want := range map[string]float64{"cp-x": 3, "cp-d": 1, "cp-unused": 0, core.DeploymentHeartbeatUID: 0} {
+				if got := items[uid]["routeCount"]; got != want {
+					t.Errorf("%s: routeCount %v, want %v", uid, got, want)
+				}
+				wantManaged := uid == core.DeploymentHeartbeatUID
+				if m, ok := items[uid]["managedBy"]; ok != wantManaged || (ok && m != core.DeploymentHeartbeatOwner) {
+					t.Errorf("%s: list managedBy %v (present %v), want present %v", uid, m, ok, wantManaged)
+				}
+				r := u.do(t, http.MethodGet, cpRoute+"/"+uid, "")
+				if m, ok := r.body["managedBy"]; ok != wantManaged || (ok && m != core.DeploymentHeartbeatOwner) {
+					t.Errorf("%s: managedBy %v (present %v), want present %v", uid, m, ok, wantManaged)
+				}
+			}
+			// Another organisation with a point of the same uid: no routes of the first.
+			p, _ := core.NewOrgID()
+			storetest.Exec(t, u.tdb.SuperURL, "INSERT INTO orgs (id, slug, name) VALUES ($1, 'other', 'other')", uuid.UUID(p))
+			srv := httptestServer(t, u.env, p)
+			if r := u.call(t, srv, http.MethodPost, cpRoute, newCP("cp-x", 5, map[string]any{"url": value("https://hook.example.test/o")}).json(t)); r.status != http.StatusCreated {
+				t.Fatalf("create in other: %d %s", r.status, r.raw)
+			}
+			other := u.listed(t, srv)
+			if len(other) != 1 || other["cp-x"]["routeCount"] != float64(0) {
+				t.Errorf("the other organisation lists %v, want cp-x alone with 0 routes", other)
+			}
+		})
+	}
+}
+
+// TestListWithoutPolicy (#763 §3.1): a policy version that does not parse costs the list only its
+// route counts, with one log line; the rule editor needs the list.
+func TestListWithoutPolicy(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			u := newUsedEnv(t, c)
+			u.create(t, newCP("cp-d", 5, map[string]any{"url": value("https://hook.example.test/d")}))
+			u.create(t, newCP("cp-x", 5, map[string]any{"url": value("https://hook.example.test/x")}))
+			u.route(t, u.org, xRoutes)
+			if got := u.listed(t, u.srv)["cp-x"]["routeCount"]; got != float64(3) {
+				t.Errorf("before: routeCount %v, want 3", got)
+			}
+			storetest.Exec(t, u.tdb.SuperURL, "ALTER TABLE notification_policies DISABLE TRIGGER USER")
+			storetest.Exec(t, u.tdb.SuperURL, `UPDATE notification_policies SET tree = '{"nope":1}'::jsonb WHERE org_id = $1`, uuid.UUID(u.org))
+			// A fresh service: the first one's cache holds the compiled version.
+			srv := u.server(t, contacts.New(u.svcDB, secrets.New(u.svcDB, u.ring, u.logger), u.logger, true, nil))
+			items := u.listed(t, srv)
+			if len(items) != 2 {
+				t.Fatalf("listed %d points, want 2", len(items))
+			}
+			for uid, it := range items {
+				if n, ok := it["routeCount"]; ok {
+					t.Errorf("%s: routeCount %v with an unreadable policy", uid, n)
+				}
+			}
+			if n := strings.Count(string(u.logs.Bytes()), "contact point route counts"); n != 1 {
+				t.Errorf("%d log lines, want 1", n)
+			}
+		})
+	}
+}

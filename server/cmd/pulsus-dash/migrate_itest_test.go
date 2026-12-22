@@ -100,6 +100,27 @@ func TestMigrateIdempotent(t *testing.T) {
 	}
 }
 
+// TestMigratePrintsOrganisation (#763 §5.3): every migrate prints the bootstrap organisation's id
+// (egress.exceptions names it); a dry run does not.
+func TestMigratePrintsOrganisation(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := storetest.NewDB(t, c)
+			cfg, env := dbConfig(t, db, seedYAML)
+			for _, run := range []string{"first", "second"} {
+				r := migrateCLI(t, cfg, env)
+				if r.code != 0 {
+					t.Fatalf("%s: exit %d stderr %q", run, r.code, r.stderr)
+				}
+				wantLines(t, run+" migrate", r.stdout, "organisation id "+storetest.QueryString(t, db.SuperURL, "SELECT bootstrap_org_id::text FROM install_state"))
+			}
+			if r := migrateCLI(t, cfg, env, "--dry-run"); r.code != 0 || strings.Contains(r.stdout, "organisation id") {
+				t.Errorf("dry run: exit %d output %q, want no id line", r.code, r.stdout)
+			}
+		})
+	}
+}
+
 func TestMigrateDryRun(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {

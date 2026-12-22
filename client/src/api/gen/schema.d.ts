@@ -4505,7 +4505,7 @@ export interface components {
             };
             errors: components["schemas"]["TemplatePreviewError"][];
         };
-        /** @description A contact point as written. uid on create (absent = generated); on PUT absent or the path's. version, etag, createdAt, updatedAt and health are type-checked and ignored, so a GET body is a valid PUT body. */
+        /** @description A contact point as written. uid on create (absent = generated); on PUT absent or the path's. version, etag, createdAt, updatedAt, health, limitsState and managedBy are type-checked and ignored, so a GET body is a valid PUT body. */
         ContactPointWrite: {
             uid?: string;
             name: string;
@@ -4530,6 +4530,8 @@ export interface components {
             readonly health?: Record<string, never>;
             /** @description The read view's rate-limit activation (#633); ignored */
             readonly limitsState?: string;
+            /** @description The read view's managedBy (#763); ignored */
+            readonly managedBy?: string;
         };
         /** @description A contact point as created (uid absent = generated). As ContactPointWrite, with each integration's required secrets. */
         ContactPointCreate: {
@@ -4562,6 +4564,8 @@ export interface components {
             readonly health?: Record<string, never>;
             /** @description The read view's rate-limit activation (#633); ignored */
             readonly limitsState?: string;
+            /** @description The read view's managedBy (#763); ignored */
+            readonly managedBy?: string;
         };
         ContactPoint: {
             uid: string;
@@ -4587,6 +4591,8 @@ export interface components {
              * @enum {string}
              */
             readonly limitsState?: "pending_upgrade" | "active" | "deactivated";
+            /** @description What manages the contact point (#763), such as provisioning:heartbeat; absent when it is edited here */
+            readonly managedBy?: string;
         };
         /** @description The delivery health over the last windowSeconds (T16-016; GET only, read-only), derived as AlertingContactPointHealth (the alerting status) from the same rows, so both agree: test sends are not counted. reason and reasonAt are present when the newest finished notification row was refused (#615); the reason is a fixed token, never the URL or the address. */
         ContactPointHealth: {
@@ -4636,6 +4642,10 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
             integrations: components["schemas"]["IntegrationSummary"][];
+            /** @description What manages the contact point (#763), such as provisioning:heartbeat; absent when it is edited here */
+            managedBy?: string;
+            /** @description The number of routes its used-by answer lists (#763, ALR-063); absent while the notification policy cannot be read */
+            routeCount?: number;
         };
         ContactPointList: {
             items: components["schemas"]["ContactPointSummary"][];
