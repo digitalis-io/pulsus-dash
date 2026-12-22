@@ -906,13 +906,35 @@ describe('stub query hooks and buckets (plan #64 §3.10)', () => {
   it('stub query hooks and buckets: fail', async () => {
     expect(STUB_FAIL_QUERY_KEY).toBe('pulsus-dash.stub.failQuery');
     const api = new StubApi();
-    localStorage.setItem(STUB_FAIL_QUERY_KEY, '1');
-    const first = api.queryRange('demo', req);
-    await expect(first).rejects.toThrow('stub: query failed');
+    const fail = (query: string, times: number): void => {
+      localStorage.setItem(STUB_FAIL_QUERY_KEY, JSON.stringify({ query, times }));
+    };
+    const left = (): unknown => JSON.parse(localStorage.getItem(STUB_FAIL_QUERY_KEY) ?? 'null');
+    fail(req.query, 1);
+    // Another text and a prefetch of the named one neither fail nor take the failure (#768).
+    expect(await kindOf(api.queryRange('demo', { ...req, query: 'up' }))).toBe('resolved');
+    expect(await kindOf(api.queryRange('demo', { ...req, priority: 'low' }))).toBe('resolved');
+    expect(left()).toEqual({ query: req.query, times: 1 });
+    await expect(api.queryRange('demo', req)).rejects.toThrow('stub: query failed');
     expect(await kindOf(api.queryRange('demo', req))).toBe('resolved');
-    expect(localStorage.getItem(STUB_FAIL_QUERY_KEY)).toBe('0');
-    localStorage.setItem(STUB_FAIL_QUERY_KEY, '1');
+    expect(left()).toEqual({ query: req.query, times: 0 });
+    fail('up', 1);
     expect(await kindOf(api.queryInstant('demo', { query: 'up', atMs: W.toMs }))).toBe('network');
+    // Anything that is not the hook's object fails nothing.
+    localStorage.setItem(STUB_FAIL_QUERY_KEY, 'x');
+    expect(await kindOf(api.queryRange('demo', req))).toBe('resolved');
+  });
+
+  it('stub query hooks and buckets: a prefetch is marked', async () => {
+    const api = new StubApi();
+    performance.clearMarks('stub:query');
+    await api.queryRange('demo', { ...req, priority: 'high' });
+    await api.queryRange('demo', { ...req, priority: 'low' });
+    const marks = performance.getEntriesByName('stub:query') as PerformanceMark[];
+    expect(marks.map((m) => m.detail as unknown)).toEqual([
+      { kind: 'range', query: req.query },
+      { kind: 'range', query: req.query, prefetch: true },
+    ]);
   });
 
   it('stub query hooks and buckets: value scale', async () => {

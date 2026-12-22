@@ -23,6 +23,7 @@ import { View3dTool } from '../panels/View3DButton';
 import { ChartFrame } from './ChartFrame';
 import { lanesText } from './chartText';
 import { View3dSlotContext, useView3dSlot } from './view3dSlot';
+import { LATE } from '../test/late';
 
 const FROM = Date.UTC(2026, 10, 19, 12);
 const TO = Date.UTC(2026, 10, 19, 13);
@@ -272,13 +273,11 @@ describe('unit:workspace-3d', () => {
       ws.emit('view3d', { available: true, view: '3d', p: 1, style: 'waterfall' });
     });
     await userEvent.click(screen.getByRole('button', { name: 'Close' }));
-    // The engine never acknowledges: the modal still closes, within the morph and a margin.
-    await waitFor(
-      () => {
-        expect(screen.queryByRole('dialog')).toBeNull();
-      },
-      { timeout: 2000 },
-    );
+    // The engine never acknowledges: the modal still closes, on its own timer (`CLOSE_UNMOUNT_MS`,
+    // the morph and 40 ms). The limit is for a busy host; a close that takes seconds still fails.
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    }, LATE);
   });
 
   it('the header shows the title with a 3D tag, on the glass material', async () => {

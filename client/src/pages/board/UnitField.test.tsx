@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { DataPanelSpec } from '../../api/types';
 import type { VisKind } from '../../engine/api';
 import { UnitField } from './UnitField';
+import { focusIn } from '../../test/focusIn';
 
 type Vis = DataPanelSpec['vis'];
 
@@ -123,7 +124,8 @@ describe('unit:unit-picker', () => {
     });
     const n = calls.length;
     await user.keyboard('{Enter}');
-    await screen.findByRole('listbox');
+    const list = await screen.findByRole('listbox');
+    await focusIn(() => list);
     await user.keyboard('{Escape}');
     expect(calls).toHaveLength(n);
   });

@@ -64,7 +64,9 @@ as `{label, value}`. From the Inspector (#527) the prefill also carries `series:
 `entityId` and `threshold` (`prefillWithSeed`, below): the condition's value, the **Entity** chip
 and an unchecked **Only this series** (`SeriesMatcher`). `isPrefill` checks every member. The
 editor reads the state once into ref A and `keep.filters`, then replaces the history entry with
-`state: null`, so Back, a reload or a copied link never carries the query.
+`state: null`, so Back, a reload or a copied link never carries the query. For someone already on
+their way to another page the entry stays as it is (`src/state/useArrival.ts`, #774): replacing it
+would take them back.
 The Rules search box writes `q` 250 ms after typing stops (replace); any location the page did not
 make itself (Back, Forward, a link, the time picker; told apart by the location's key, so an entry
 with the same `q` counts) copies its `q` into the box and drops any write still waiting. The timer captures the router's

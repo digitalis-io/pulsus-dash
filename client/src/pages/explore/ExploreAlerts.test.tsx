@@ -4,7 +4,7 @@
  * query, Open rule) opened at a rule with focus on its row and Esc back to the opener, and the
  * "Alerts unavailable" chip after a failed read.
  */
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -12,6 +12,7 @@ import type { ExploreAlerts } from '../../alerts/exploreAlerts';
 import type { PanelRule } from '../../alerts/boardAlerts';
 import { overlayRule } from '../../test/overlayFixtures';
 import { ExploreAlertsTool } from './ExploreAlerts';
+import { focusIn } from '../../test/focusIn';
 
 afterEach(cleanup);
 
@@ -98,10 +99,12 @@ describe('ExploreAlertsTool', () => {
     );
     // No board actions in Explore.
     expect(within(list).queryByRole('button', { name: 'Detach' })).toBeNull();
+    await focusIn(() => list);
     fireEvent.keyDown(document.activeElement ?? list, { key: 'Escape' });
-    await frame();
-    expect(screen.queryByRole('dialog', { name: 'Alerts on this query' })).toBeNull();
-    expect(badge).toHaveFocus();
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Alerts on this query' })).toBeNull();
+      expect(badge).toHaveFocus();
+    });
   });
 
   it('opened at a rule: its row takes focus', async () => {

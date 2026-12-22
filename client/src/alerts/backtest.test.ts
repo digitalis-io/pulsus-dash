@@ -690,12 +690,9 @@ describe('SLO burn lead (#684 §4.4)', () => {
     rerender({ long: '1d' });
     expect(result.current.problem).toBe('unsupported');
     expect(result.current.figures).toBeNull();
-    await waitFor(
-      () => {
-        expect(result.current.data?.lead).toBe(1_440);
-      },
-      { timeout: 3_000 },
-    );
+    await waitFor(() => {
+      expect(result.current.data?.lead).toBe(1_440);
+    });
     expect(leads().map((c) => c.from)).toEqual([W.fromMs - 6 * HOUR, W.fromMs - DAY]);
     expect(mains()).toHaveLength(2);
     await waitFor(() => {

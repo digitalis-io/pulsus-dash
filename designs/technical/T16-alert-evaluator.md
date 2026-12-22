@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.65-rc · 2026-12-22 |
+| **Version** | 1.66-rc · 2026-12-22 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md), [ADR-0084](../adr/0084-leader-liveness-is-scheduler-progress.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -1980,7 +1980,7 @@ Adaptive Card, email HTML and text, and SMS truncated to 160 characters with a `
   from an embedded copy and `toDate` in UTC, so a render is the same on every host. `now`, `since`
   and `call` parse and are refused (`forbidden`). `printf` is narrowed at parse: a literal format,
   the verbs `s d f v q x`, the flags `-` and `0`, a literal width and precision of at most 4096.
-  `internal/notify/templates` holds the data model (adding `.FiringCount`, `.ResolvedCount`,
+  `internal/notify/templates` holds the data model (adding `.FiringCount`, `.ResolvedCount`, `.AlertName`,
   `.Incident`, `.RCA`, `.Test`), the embedded defaults and the `Engine` that the delivery worker,
   the preview and the contact points' save check share. The differential corpus is written
   in-house (`golden:gotmpl-differential`), not taken from another system.
@@ -1998,10 +1998,27 @@ Adaptive Card, email HTML and text, and SMS truncated to 160 characters with a `
   policy, with the SMS cut at 160 characters and each override's error (code, line, column, at
   most 80 bytes of template source, never data). The template library is #628 part 1, below; the
   rule and past-firing preview (§5.1) is #628 part 2.
-- **Defaults.** Title `● Firing (N): <alertname> · <severity>`; text: the RCA card when present,
+- **Defaults.** Title `● Firing (N): <.AlertName> · <severity>` (#776, below); text: the RCA card when present,
   then at most ten alerts with glyph, summary, times and `lensLink`, then `… and N more`; Slack
   text in chat markup with `<url|Open in Alert Lens>`; email HTML with the card and the alerts as
   tables. The push default (T16-027's 178 characters) is #630 part A, below.
+
+*As built (#776):*
+
+- **The name in the default title** is `.AlertName`, worked out once per notification over the
+  alerts selected for sending: the group's `alertname` when it has one; else the `alertname` the
+  alerts share, or that of the lead alert and ` + N more`, N counting the other names. The lead
+  (`model.LeadAlert`) is the alert that started first, ties by name, then by fingerprint; a held
+  member (its rule is paused) leads only when nothing else fires. The push link opens the lead, and
+  every list shows it first but the webhook's payload and a pipeline notification's, which keep
+  their order; a webhook's `maxAlerts` cuts held members before others that fire. A
+  notification with a firing alert names only the rules that fire. The all-resolved payload carries
+  the members its last row listed as firing, with their starts, so it has the same name; nothing is
+  stored for it. The exceptions are a rule renamed while it fires, in a group that is not by
+  `alertname` (its resolved message has the new name), and a rule paused at the last firing message
+  and resumed before the end (it may lead again). The name passes the policy under the key `alertname` before it is cut to 200
+  characters, as `.Incident.Title` now does. Without any name (one of only spaces is none) the title leaves its place out.
+  Overrides are not changed, and `.GroupLabels.alertname` keeps its meaning.
 
 *As built (#630 part A):*
 
@@ -2015,7 +2032,7 @@ Adaptive Card, email HTML and text, and SMS truncated to 160 characters with a `
   sentence, then title, each up to its length; a part given `n` runes keeps its first ⌈(n−1)/2⌉
   and last ⌊(n−1)/2⌋ runes around `…`.
 - **The compact link** is `<server.public_url>/a/<rule uid>/<fingerprint>/<from>.<to>`: the
-  first firing alert of the rendered alerts (else the first), with the window fixed at render
+  lead alert (#776: the one the default title names), with the window fixed at render
   time in whole minutes since the epoch, lowercase base 36 (from = start − 1 h rounded down; to =
   the end, or the render time while firing, + 15 min rounded up). Six digits per end cover every
   minute to the year 6108, the codec's whole range, so the longest path is 74 runes. A test send
@@ -2168,7 +2185,7 @@ be ≤ 178 characters (ALR-065) and the default chat first line SHOULD fit a loc
 *As built (#573 part A):* the chat (webhook, Slack), email and webhook defaults carry the causal
 sentence, impact, `⊕` origin and change when present, and each alert's `lensLink` with its window
 (start − 1 h to end + 15 min, or `now`); the title starts with the state glyph and the firing
-count. Ack and silence buttons come with the interactive integrations.
+count, then names the rules that fire (#776, §4.11). Ack and silence buttons come with the interactive integrations.
 
 *As built (#630 part A):* the push default is the title, the impact, `⊕` origin, `Δ` change and
 the causal sentence, in that order, cut by priority (origin, change, impact, sentence, title; each
@@ -3158,7 +3175,8 @@ credentials.
 | 1.47-rc | 2026-12-14 | #693 part 1 ([ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), Proposed): new §4.6.2 (origins, merges, roles and topology hops as built: stage-1 results as timed Analysis events stamped at their first read, the origin term, merge sets less sticky and human-resolved incidents, the lowest number survives, combined members, path compression, roles, the write order, routing untouched, the topology seam and its metric, the reads, the roll); new T16-042 (merges keep the lowest number and never re-route); §4.6.1 the score's seams and the Analysis kind in the fold order; §4.15 `originEntity`, member `role`, `mergedInto`, merged incidents never listed; §3 AI-039 and SCN-006 add `TestIncidentStoryboardGrouping` |
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
-| 1.65-rc | 2026-12-22 | #764: §4.8.4 where a rule's alerts go and what a draft moves (`routing/destinations`), `newRoutes=asWritten`, the Routing page as built; §5.1 both; §3 test ids |
+| 1.66-rc | 2026-12-22 | #764: §4.8.4 where a rule's alerts go and what a draft moves (`routing/destinations`), `newRoutes=asWritten`, the Routing page as built; §5.1 both; §3 test ids |
+| 1.65-rc | 2026-12-22 | #776: §4.11 the default title names what fires whatever the group is by (`.AlertName`: the group's or the rule's name, or the lead alert's and `+ N more`), under the policy key `alertname`; the push link and the lists take the same lead alert; T16-027 points to it |
 | 1.64-rc | 2026-12-22 | #767: T16-028 a test the egress policy refused names the rule, never the destination |
 | 1.63-rc | 2026-12-22 | #763: §4.9 the contact point editor as built; §5.1 the contact point reads give `managedBy` and the list `routeCount`; §3 test ids |
 | 1.62-rc | 2026-12-22 | #754 code reviews r3 and r4: §4.9 an ordered integration gets no resolve while an inhibited member is carried; a routed rule that stops notifying retires no lineage; a superseded job with a known failed attempt counts that failure unless a newer job of its lane was delivered; the pause and meta notes; the fallback edit in admin edits |

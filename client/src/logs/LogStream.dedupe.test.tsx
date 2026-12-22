@@ -16,6 +16,7 @@ import { scriptedLogsApi } from '../test/scriptedLogsApi';
 import { DERIVED_ROWS, derivedNotes } from './derived';
 import { LogPager, type LogPagerInput } from './logPager';
 import { LogStream, type LogStreamHandle, type LogStreamProps } from './LogStream';
+import { focusIn } from '../test/focusIn';
 
 const input: LogPagerInput = {
   tenant: 'demo',
@@ -135,6 +136,7 @@ const rowOf = (ord: number): HTMLElement | undefined =>
 async function contextItems(): Promise<HTMLElement[]> {
   fireEvent.click(screen.getByRole('button', { name: 'Display' }));
   const menu = await screen.findByRole('menu');
+  await focusIn(() => menu);
   const group = within(menu).getByRole('group', { name: 'Context lines' });
   return within(group).getAllByRole('menuitemradio');
 }
@@ -538,11 +540,7 @@ describe('unit:log-stream-dedupe', () => {
     expect(ordsOf(derivedRows().filter((r) => r.hasAttribute('data-log-gap')))).toEqual([6]);
     const two = (await contextItems()).find((i) => i.textContent.startsWith('2'));
     expect(two).toHaveAttribute('aria-checked', 'true');
-    // Still the list's own state: clearing the filter returns Context to None. Escape closes the menu
-    // only from inside it, and the focus arrives there after the menu is shown.
-    await waitFor(() => {
-      expect(screen.getByRole('menu').contains(document.activeElement)).toBe(true);
-    });
+    // Still the list's own state: clearing the filter returns Context to None.
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
     fireEvent.change(searchbox(), { target: { value: '' } });
     await waitFor(() => {

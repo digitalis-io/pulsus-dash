@@ -27,9 +27,11 @@
  * the head on by one version, as if another user had saved the same spec. For `queryRange` and
  * `queryInstant` (#90, plan #64 §3.10): `pulsus-dash.stub.queryDelayMs`, a positive integer n,
  * waits n ms before the call is planned (an abort clears the timer and rejects with `AbortError`;
- * read on every call, never consumed); `pulsus-dash.stub.failQuery` fails the call as `failSave`
- * does, after the delay; and every call leaves a `stub:query` performance mark with
- * `{ kind: 'range' | 'instant', query }` (the raw request text). `pulsus-dash.stub.valueScale`, a
+ * read on every call, never consumed); `pulsus-dash.stub.failQuery`, a JSON object
+ * `{ query, times }`, fails the next `times` calls for exactly that query text, after the delay
+ * (never a prefetch, which could otherwise take the failure meant for the run, #768); and every call
+ * leaves a `stub:query` performance mark with `{ kind: 'range' | 'instant', query }` (the raw request
+ * text), and `prefetch: true` on the range store's prefetches (`priority: 'low'`). `pulsus-dash.stub.valueScale`, a
  * positive finite number, multiplies every value the queries make up (read on every call, never
  * consumed; `e2e:chart-refresh` changes a fixed range's answer with it). `pulsus-dash.stub.boards`, a JSON
  * array of `{ uid, title, updatedAt, spec }`, adds those boards to the seed when the stub is made
@@ -210,6 +212,25 @@ function failOnce(key: string): boolean {
   return true;
 }
 
+/** Consumes one failure of the `failQuery` hook; true when a call for `query` should fail. */
+function failQueryOnce(query: string): boolean {
+  const raw = read(STUB_FAIL_QUERY_KEY);
+  if (raw === null) return false;
+  let hook: unknown;
+  try {
+    hook = JSON.parse(raw);
+  } catch {
+    return false;
+  }
+  if (typeof hook !== 'object' || hook === null) return false;
+  const { query: named, times } = hook as { query?: unknown; times?: unknown };
+  if (named !== query || typeof times !== 'number' || !Number.isInteger(times) || times <= 0) {
+    return false;
+  }
+  write(STUB_FAIL_QUERY_KEY, JSON.stringify({ query, times: times - 1 }));
+  return true;
+}
+
 /** The value scale of the test hook: a positive finite number, else 1. */
 function valueScale(): number {
   const n = Number(read(STUB_VALUE_SCALE_KEY) ?? '');
@@ -383,16 +404,19 @@ const TRUNCATED_WARNING = 'results truncated due to limit';
 async function queryHooks(
   kind: 'range' | 'instant',
   query: string,
+  prefetch: boolean,
   signal?: AbortSignal,
 ): Promise<void> {
   try {
-    performance.mark('stub:query', { detail: { kind, query } });
+    performance.mark('stub:query', {
+      detail: { kind, query, ...(prefetch ? { prefetch } : {}) },
+    });
   } catch {
     // The User Timing API is optional: the stub does not depend on it.
   }
   const delay = queryDelayMs();
   if (delay !== null) await sleep(delay, signal);
-  if (failOnce(STUB_FAIL_QUERY_KEY)) throw new ApiError('network', 'stub: query failed');
+  if (!prefetch && failQueryOnce(query)) throw new ApiError('network', 'stub: query failed');
 }
 
 /** The server's metadata read: the route's maximum (plan #112 §3.2). */
@@ -679,7 +703,7 @@ export class StubApi implements Api {
   /** Plans as the server does (plan #112 §3.9), then serves the synthetic series on the grid. */
   async queryRange(tenant: string, req: RangeRequest, signal?: AbortSignal): Promise<RangeResult> {
     if (anyStructured(req.vars)) await loadMirror();
-    await queryHooks('range', req.query, signal);
+    await queryHooks('range', req.query, req.priority === 'low', signal);
     const g = await settle(() => {
       this.checkTenant(tenant);
       // A ladder step from the range store is taken as the server takes it (#304 §A.1).
@@ -731,7 +755,7 @@ export class StubApi implements Api {
     signal?: AbortSignal,
   ): Promise<InstantResult> {
     if (anyStructured(req.vars)) await loadMirror();
-    await queryHooks('instant', req.query, signal);
+    await queryHooks('instant', req.query, false, signal);
     await settle(() => {
       this.checkTenant(tenant);
     }, signal);

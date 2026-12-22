@@ -13,6 +13,7 @@ import { LANGUAGES } from '../editor/lang/index';
 import { contextSearchString } from '../state/contextSearch';
 import { boardWith, engineWrapper, panelOf, panelState } from './boardTestKit';
 import { fakeEngine, type FakeFrame } from './fakeEngine';
+import { focusIn } from './focusIn';
 import { setVisible } from './fakeIntersectionObserver';
 import { resizeAll, resizeOf } from './fakeResizeObserver';
 import { renderApp } from './renderApp';
@@ -186,7 +187,8 @@ export function exploreItem(title: string): Promise<HTMLElement> {
 
 export async function openMenu(t: Board, title: string): Promise<void> {
   await t.user.click(screen.getByRole('button', { name: `Panel menu: ${title}` }));
-  await screen.findByRole('menu', { name: `Panel menu: ${title}` });
+  const menu = await screen.findByRole('menu', { name: `Panel menu: ${title}` });
+  await focusIn(() => menu);
 }
 
 export async function closeMenu(t: Board): Promise<void> {

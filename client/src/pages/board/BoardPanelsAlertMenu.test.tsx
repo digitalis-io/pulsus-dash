@@ -14,6 +14,7 @@ import {
   uninstallIntersectionObserver,
 } from '../../test/fakeIntersectionObserver';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
+import { focusBack } from '../../test/focusIn';
 
 vi.mock('../../editor/editor', () => import('../../test/fakeEditor'));
 vi.setConfig({ testTimeout: 60_000 });
@@ -43,6 +44,10 @@ describe('Add alert (ALR-089)', () => {
     await t.user.type(within(d).getByRole('textbox', { name: 'Title' }), ' p1');
     await t.user.click(within(d).getByRole('button', { name: 'Done' }));
     await ready('Latency p1');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    await focusBack();
     await openMenu(t, 'Latency p1');
     const off = screen.getByRole('menuitem', { name: /^Add alert…/ });
     expect(off).toHaveAttribute('aria-disabled', 'true');

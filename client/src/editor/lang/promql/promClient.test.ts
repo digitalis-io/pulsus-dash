@@ -1,9 +1,9 @@
-import { ensureSyntaxTree } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
 import { PromQLExtension, type PrometheusClient } from '@prometheus-io/codemirror-promql';
 import { EqlRegex, EqlSingle, Neq, NeqRegex } from '@prometheus-io/lezer-promql';
 import { describe, expect, it } from 'vitest';
 import { F, fakePromSource } from '../../../test/fakePromSource';
+import { parsedState } from '../../../test/parsedState';
 import {
   decodeLabelName,
   matcherContextAt,
@@ -89,15 +89,14 @@ describe('unit:prom-client decodeLabelName', () => {
 
 describe('unit:prom-client matcherContextAt', () => {
   const at = (doc: string, pos: number): MatcherContext => {
-    const state = EditorState.create({
+    const created = EditorState.create({
       doc,
       extensions: new PromQLExtension()
         .activateLinter(false)
         .activateCompletion(false)
         .asExtension(),
     });
-    ensureSyntaxTree(state, doc.length, 5000);
-    return matcherContextAt(state, pos);
+    return matcherContextAt(parsedState(created), pos);
   };
   const rows: [string, number, RawMatcher[], number][] = [
     ['up{job="",instance="', 20, [R('job', '""'), R('instance', '"')], 1],

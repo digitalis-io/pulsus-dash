@@ -15,6 +15,7 @@
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
+import { animationsDone } from './helpers.ts';
 import { createBoard, deleteBoard } from './boardApi.ts';
 import {
   axeBothThemes,
@@ -137,6 +138,8 @@ test.describe('e2e:alert-drawer-backtest', () => {
           'data-fresh',
           'current',
         );
+        // The drawer opens with a zoom: a drag that starts during it aims at a chart still growing.
+        await animationsDone(page);
         return { drawer, handle, layer: drawer.locator('[data-backtest-layer]') };
       };
 

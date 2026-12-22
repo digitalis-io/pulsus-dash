@@ -1,30 +1,19 @@
 /**
  * The browser's portable regex matcher (#421; T28-002, T28 §7): a Thompson program run by a Pike
- * VM, linear in the subject's length, never the platform `RegExp` (no backtracking).
+ * VM, linear in the subject's length, never the platform `RegExp` (no backtracking). Its time
+ * budgets are in `regexVm.perf.test.ts`.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PanelVis } from '../api/types';
 import { resolveFields, type FieldInfo } from './fields';
 import { compileRegex, fullMatch } from './regexVm';
 
-/** The median of `n` timed runs of `f`, ms. */
-function median(n: number, f: () => void): number {
-  const times: number[] = [];
-  for (let i = 0; i < n; i++) {
-    const t0 = performance.now();
-    f();
-    times.push(performance.now() - t0);
-  }
-  times.sort((a, b) => a - b);
-  return times[Math.floor(n / 2)] ?? Infinity;
-}
-
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
 describe('unit:field-config regex VM (T28 §7)', () => {
-  it('the classic backtracking trap runs in linear time', () => {
+  it('the classic backtracking trap ends without a match', () => {
     const p = `${'a{1,16}'.repeat(12)}b`;
     expect(p.length).toBeLessThanOrEqual(200);
     const prog = compileRegex(p);
@@ -32,10 +21,9 @@ describe('unit:field-config regex VM (T28 §7)', () => {
     if (prog === null) return;
     const s = 'a'.repeat(50);
     expect(fullMatch(prog, s)).toBe(false);
-    expect(median(5, () => fullMatch(prog, s))).toBeLessThan(5);
   });
 
-  it('the largest valid program over the longest subject stays in budget', () => {
+  it('the largest valid program over the longest subject', () => {
     const alts = Array.from({ length: 97 }, (_, i) => String.fromCodePoint(0x100 + i));
     alts[2] = 'c';
     const p = `(${alts.join('|')}){16}`;
@@ -46,7 +34,6 @@ describe('unit:field-config regex VM (T28 §7)', () => {
     const s = 'c'.repeat(256);
     expect(fullMatch(prog, s)).toBe(false);
     expect(fullMatch(prog, 'c'.repeat(16))).toBe(true);
-    expect(median(5, () => fullMatch(prog, s))).toBeLessThan(20);
   });
 
   it('resolveFields never constructs a RegExp', () => {

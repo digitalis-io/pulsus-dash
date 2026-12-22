@@ -500,12 +500,9 @@ describe('ranks in the panel run (#304 Part B §4.3)', () => {
     const w = centred(c, 6 * H);
     const m = mount([panel('p', 'up')], w);
     m.api.auto = answer(ONE);
-    await waitFor(
-      () => {
-        expect(m.api.calls.filter((x) => x.req.stepMs === 120_000)).toHaveLength(1);
-      },
-      { timeout: 3_000 },
-    );
+    await waitFor(() => {
+      expect(m.api.calls.filter((x) => x.req.stepMs === 120_000)).toHaveLength(1);
+    });
     await drain();
     const n = m.api.calls.length;
     const z = centred(c, 18 * H);
@@ -521,12 +518,9 @@ describe('ranks in the panel run (#304 Part B §4.3)', () => {
     const w = centred(c, 24 * H);
     const m = mount([panel('p', 'up')], w);
     m.api.auto = answer(ONE);
-    await waitFor(
-      () => {
-        expect(m.api.calls.filter((x) => x.req.stepMs === 600_000)).toHaveLength(1);
-      },
-      { timeout: 3_000 },
-    );
+    await waitFor(() => {
+      expect(m.api.calls.filter((x) => x.req.stepMs === 600_000)).toHaveLength(1);
+    });
     await drain();
     m.api.auto = null;
     const n = m.api.calls.length;
@@ -555,12 +549,9 @@ describe('ranks in the panel run (#304 Part B §4.3)', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const m = mount([panel('a', 'up'), panel('b', 'up')], w);
     m.api.auto = answer(ONE);
-    await waitFor(
-      () => {
-        expect(m.api.calls.filter((x) => x.req.stepMs === 600_000)).toHaveLength(1);
-      },
-      { timeout: 3_000 },
-    );
+    await waitFor(() => {
+      expect(m.api.calls.filter((x) => x.req.stepMs === 600_000)).toHaveLength(1);
+    });
     await drain();
     m.api.auto = null;
     const z = centred(c, 6 * H);
