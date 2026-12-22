@@ -609,3 +609,143 @@ func TestPagerDutyOwnerGatedHold(t *testing.T) {
 		})
 	}
 }
+
+// pdInhibitEnv is TestCarriedResolve's setup with cp-a a pagerduty contact point: the warning
+// group's A (cluster a) and B (cluster b) fire and open one incident; S (critical, cluster a)
+// then inhibits A, and B resolves at t0+20 s, decided at t0+61 s.
+func pdInhibitEnv(t *testing.T, c storetest.Cluster) (*henv, *Dispatcher, *twriter, *notifytest.EventsRoute, uuid.UUID, uuid.UUID, time.Time,
+	map[string]string) {
+	t.Helper()
+	e := newEnv(t, c)
+	e.cp(t, e.org, "cp-d", true)
+	e.cp(t, e.org, "cp-b", false)
+	pd := notifytest.PagerDutyEvents().NewRoute(t, nil)
+	e.pdCreate(t, e.pdContacts(), "cp-a", false, nil, pdInteg("pd", pd.Key))
+	s, tg := e.ruleT(t, e.org, "s", "S"), e.ruleT(t, e.org, "t", "T")
+	d, _ := e.dispatcher(t, tt)
+	w := e.leader(t)
+	t0 := e.clock.Now()
+	e.route(t, d, w, e.org, inhTree("", inhR1))
+	a, b := map[string]string{"severity": "warning", "cluster": "a"}, map[string]string{"severity": "warning", "cluster": "b"}
+	e.emitL(t, e.org, tg, 1, "firing", t0, a)
+	e.emitL(t, e.org, tg, 2, "firing", t0, b)
+	e.passTimes(t, d, w, t0, 0, time.Second)
+	waitEvents(t, pd, 1, "the group's trigger")
+	e.emitL(t, e.org, s, 1, "firing", t0.Add(10*time.Second), map[string]string{"severity": "critical", "cluster": "a"})
+	e.emitL(t, e.org, tg, 2, "resolved", t0.Add(20*time.Second), b)
+	e.passAt(t, d, w, t0.Add(61*time.Second))
+	e.settle(t)
+	if got := actions(pd.Events()); got != "trigger" {
+		t.Fatalf("events %s after B resolved while A is inhibited, want trigger only (A still fires)", got)
+	}
+	if inc := pd.Incidents(); len(inc) != 1 || inc[0].Resolved {
+		t.Fatalf("incidents %+v after B resolved, want one, open", inc)
+	}
+	return e, d, w, pd, s, tg, t0, a
+}
+
+// TestPagerDutyInhibitedMemberKeepsIncident (#754 code review r3 #1): A and B open one incident;
+// A is inhibited and B resolves: no resolve (A still fires); the inhibition ends (nothing sent);
+// A resolves: one resolve closes the incident.
+func TestPagerDutyInhibitedMemberKeepsIncident(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e, d, w, pd, s, tg, t0, a := pdInhibitEnv(t, c)
+			e.emitL(t, e.org, s, 1, "resolved", t0.Add(70*time.Second), map[string]string{"severity": "critical", "cluster": "a"})
+			e.passAt(t, d, w, t0.Add(121*time.Second))
+			e.settle(t)
+			if got := actions(pd.Events()); got != "trigger" {
+				t.Errorf("events %s after the inhibition ended, want trigger only", got)
+			}
+			e.emitL(t, e.org, tg, 1, "resolved", t0.Add(130*time.Second), a)
+			e.passAt(t, d, w, t0.Add(181*time.Second))
+			waitEvents(t, pd, 2, "the resolve")
+			e.settle(t)
+			if got := actions(pd.Events()); got != "trigger,resolve" {
+				t.Errorf("events %s, want trigger,resolve", got)
+			}
+			if inc := pd.Incidents(); len(inc) != 1 || !inc[0].Resolved {
+				t.Errorf("incidents %+v, want one, resolved", inc)
+			}
+		})
+	}
+}
+
+// TestPagerDutyInhibitedMemberResolves (#754 code review r3 #1): A resolves while it is still
+// inhibited: exactly one resolve.
+func TestPagerDutyInhibitedMemberResolves(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e, d, w, pd, _, tg, t0, a := pdInhibitEnv(t, c)
+			e.emitL(t, e.org, tg, 1, "resolved", t0.Add(80*time.Second), a)
+			e.passAt(t, d, w, t0.Add(121*time.Second))
+			waitEvents(t, pd, 2, "the resolve")
+			e.settle(t)
+			if got := actions(pd.Events()); got != "trigger,resolve" {
+				t.Errorf("events %s, want trigger,resolve", got)
+			}
+			if inc := pd.Incidents(); len(inc) != 1 || !inc[0].Resolved {
+				t.Errorf("incidents %+v, want one, resolved", inc)
+			}
+		})
+	}
+}
+
+// TestPagerDutyRetiredWhileCarried (#754 code review r3 #1): the lineage is retired (the route
+// moves to cp-b) while A is carried: the retirement resolve closes the incident, once.
+func TestPagerDutyRetiredWhileCarried(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e, d, w, pd, _, _, t0, _ := pdInhibitEnv(t, c)
+			e.clock.Set(t0.Add(90 * time.Second))
+			e.route(t, d, w, e.org, strings.Replace(inhTree("", inhR1), `"receiver":"cp-a"`, `"receiver":"cp-b"`, 1))
+			e.passTimes(t, d, w, t0, 121*time.Second, 181*time.Second)
+			waitEvents(t, pd, 2, "the retirement resolve")
+			e.settle(t)
+			if got := actions(pd.Events()); got != "trigger,resolve" {
+				t.Errorf("events %s, want trigger,resolve", got)
+			}
+			if inc := pd.Incidents(); len(inc) != 1 || !inc[0].Resolved {
+				t.Errorf("incidents %+v, want one, resolved", inc)
+			}
+		})
+	}
+}
+
+// TestPagerDutyRoutedRuleStopsNotifying (#754 code review r3 #2): in a routed organisation a rule
+// that stops notifying retires no lineage: nothing is sent and the incident stays open until the
+// alert ends, which resolves it (reason emptied).
+func TestPagerDutyRoutedRuleStopsNotifying(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			pd := notifytest.PagerDutyEvents().NewRoute(t, nil)
+			e.pdCreate(t, e.pdContacts(), "pd-a", false, nil, pdInteg("pd", pd.Key))
+			r := e.ruleT(t, e.org, "a", "A")
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			t0 := e.clock.Now()
+			e.route(t, d, w, e.org, `{"receiver":"pd-a","groupWait":"1s","groupInterval":"1s"}`)
+			e.emitL(t, e.org, r, 1, "firing", t0, map[string]string{"team": "a"})
+			e.passTimes(t, d, w, t0, 0, 10*time.Second)
+			waitEvents(t, pd, 1, "the trigger")
+			e.oldRuleVersion(t, e.org, r, map[string]any{"notify": false})
+			e.passTimes(t, d, w, t0, 20*time.Second, 30*time.Second)
+			e.settle(t)
+			if got := actions(pd.Events()); got != "trigger" {
+				t.Errorf("events %s after notify off, want trigger only (no lineage retired)", got)
+			}
+			e.emitL(t, e.org, r, 1, "resolved", t0.Add(40*time.Second), map[string]string{"team": "a"})
+			e.passTimes(t, d, w, t0, 50*time.Second, 60*time.Second)
+			waitEvents(t, pd, 2, "the resolve when the alert ended")
+			e.settle(t)
+			if inc := pd.Incidents(); len(inc) != 1 || !inc[0].Resolved {
+				t.Errorf("incidents %+v, want one, resolved", inc)
+			}
+			if got := e.q(`SELECT coalesce(string_agg(payload->>'reason', ','), '') FROM delivery_jobs WHERE org_id = $1
+				AND payload->>'status' = 'resolved'`, uuid.UUID(e.org)); got != "emptied" {
+				t.Errorf("resolve reasons %s, want emptied", got)
+			}
+		})
+	}
+}
