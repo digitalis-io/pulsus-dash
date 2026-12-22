@@ -770,6 +770,11 @@
   font-weight: var(--font-weight-regular);
 }
 
+/* The card's colour is stronger under the pointer: muted text would fall below 4.5:1 on it. */
+.choice[data-hovered] .choiceWhat {
+  color: var(--text);
+}
+
 /* Side cards */
 
 .pair {
