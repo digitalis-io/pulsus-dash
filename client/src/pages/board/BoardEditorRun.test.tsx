@@ -71,9 +71,11 @@ const panel: DataPanelSpec = {
 const RUN_RENDERS = 12;
 /**
  * At most this many range requests for the new text: a cold line view's coarse pass, its visible
- * part, its flanks and the zoom-out ladder (#304, PRF-027), each once. The loop sent without end.
+ * part, its flanks and the zoom-out ladder (#304, PRF-027), each once. At this width 24 h has a
+ * 30 s step: 2 coarse requests, 5 of three buckets for the window, as many for the flanks (#811) and
+ * a few for the ladder. The loop sent without end.
  */
-const RUN_REQUESTS = 8;
+const RUN_REQUESTS = 16;
 /** How long the stub takes to answer (as e2e E8's `queryDelayMs`). */
 const DELAY_MS = 150;
 /**

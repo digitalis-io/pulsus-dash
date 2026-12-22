@@ -7,7 +7,7 @@
 import { expect, test, type APIRequestContext, type Page, type TestInfo } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { createBoard, deleteBoard } from './boardApi.ts';
-import { fakeRequests, type FakeRequest } from './fake.ts';
+import { fakeRequests, isFor, type FakeRequest } from './fake.ts';
 
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
@@ -36,9 +36,6 @@ async function records(request: APIRequestContext, sinceMs: number): Promise<Fak
     .sort((a, b) => a.receivedAtMs - b.receivedAtMs);
 }
 
-const meets = (r: FakeRequest, from: number, to: number): boolean =>
-  Number(r.start) * 1000 <= to && Number(r.end) * 1000 >= from;
-
 async function go(page: Page, url: string): Promise<void> {
   await page.evaluate((u) => {
     history.pushState(null, '', u);
@@ -58,21 +55,27 @@ test.describe('e2e:board-zoom (fake)', () => {
     const t0 = Date.now();
     const c = day(info, 3) + 12 * HOUR;
     const uid = await createBoard(request, `Z1 ${crypto.randomUUID()}`, [
-      { id: 'p-1', title: 'Wave', text: 'zoom_wave', grid: [0, 0, 12, 6], vis: { kind: 'line' } },
+      { id: 'p-1', title: 'Wave', text: 'zoom_wave', grid: [0, 0, 6, 6], vis: { kind: 'line' } },
     ]);
     try {
       await page.goto(boardUrl(uid, c - 3 * HOUR, c + 3 * HOUR));
       await expect(panel(page)).toHaveAttribute('data-store', 'held');
-      // The ladder at two points per CSS px (a ~1 300 px body): 18 h at 30 s and 54 h at 60 s,
-      // after the flanks.
+      // The ladder at two points per CSS px (a ~630 px body): 18 h at 60 s, after the flanks. (A
+      // level of more than three requests isn't prefetched, #811: a full-width panel's 18 h at 30 s.)
+      // Its newest request is for what lies past the view; the coarse pass has the same step.
       await expect
         .poll(
-          async () =>
-            (await records(request, t0)).filter((r) => r.step === '60' && r.state === 'completed')
-              .length,
+          async () => {
+            const rs = await records(request, t0);
+            return (
+              rs.some((r) => r.step === '60' && isFor(r, c + 8 * HOUR, c + 9 * HOUR)) &&
+              rs.every((r) => r.state !== 'inflight')
+            );
+          },
           { timeout: 30_000 },
         )
-        .toBeGreaterThan(0);
+        .toBe(true);
+      await page.waitForTimeout(500);
       const before = (await records(request, t0)).length;
       await go(page, boardUrl(uid, c - 9 * HOUR, c + 9 * HOUR));
       await expect(panel(page)).toHaveAttribute('data-rank', '1', { timeout: 2_000 });
@@ -80,7 +83,7 @@ test.describe('e2e:board-zoom (fake)', () => {
       const after = (await records(request, t0)).slice(before);
       for (const r of after) {
         expect(
-          r.step === '30' && meets(r, c - 9 * HOUR, c + 9 * HOUR),
+          r.step === '60' && isFor(r, c - 9 * HOUR, c + 9 * HOUR),
           `${r.start}..${r.end}`,
         ).toBe(false);
       }

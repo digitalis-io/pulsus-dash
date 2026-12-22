@@ -11,7 +11,7 @@
 import { expect, test, type APIRequestContext, type Page, type TestInfo } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { createBoard, deleteBoard, type PanelInput } from './boardApi.ts';
-import { fakeRequests, type FakeRequest } from './fake.ts';
+import { fakeRequests, isFor, type FakeRequest } from './fake.ts';
 
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
@@ -71,12 +71,6 @@ async function records(
     .sort((a, b) => a.receivedAtMs - b.receivedAtMs);
 }
 
-const span = (r: FakeRequest) => [Number(r.start) * 1000, Number(r.end) * 1000] as const;
-const meets = (r: FakeRequest, from: number, to: number): boolean => {
-  const [s, e] = span(r);
-  return s <= to && e >= from;
-};
-
 /** The crosshair slider's range: the window of the frame's last `a11y`. */
 async function frameWindow(page: Page, title: string): Promise<[number, number]> {
   const s = panel(page, title).getByRole('slider');
@@ -107,7 +101,8 @@ test.describe('e2e:board-overscan (fake)', () => {
     try {
       await page.goto(boardUrl(uid, from, from + HOUR));
       await expect(panel(page, 'Wave')).toHaveAttribute('data-store', 'held');
-      // The visible run and one window either side (the ladder runs at its own step).
+      // The visible run, whose request brings the window before it too (#811), and the window after
+      // it (the ladder runs at its own step).
       await expect
         .poll(
           async () =>
@@ -116,7 +111,7 @@ test.describe('e2e:board-overscan (fake)', () => {
             ).length,
           { timeout: 20_000 },
         )
-        .toBeGreaterThanOrEqual(3);
+        .toBeGreaterThanOrEqual(2);
       let w = from;
       for (const [key, dir] of [
         [']', 1],
@@ -134,8 +129,8 @@ test.describe('e2e:board-overscan (fake)', () => {
           .slice(before.length)
           .filter((r) => r.step === '15');
         for (const r of after) {
-          // Only the next flank (or the ladder's), wholly outside the new window.
-          expect(meets(r, w, w + HOUR), `${r.start}..${r.end} meets the window`).toBe(false);
+          // Only the next flank: no request for the new window.
+          expect(isFor(r, w, w + HOUR), `${r.start}..${r.end} is for the window`).toBe(false);
         }
         // Background replenishment waits for the next commit.
         await expect
@@ -175,7 +170,7 @@ test.describe('e2e:board-overscan (fake)', () => {
         .poll(() => frameWindow(page, 'Slow'), { timeout: 20_000 })
         .toEqual([w(9), w(9) + HOUR]);
       const rs = await records(request, 'overscan-slow', t0);
-      const visibleOf = (i: number) => rs.filter((r) => meets(r, w(i), w(i) + HOUR));
+      const visibleOf = (i: number) => rs.filter((r) => isFor(r, w(i), w(i) + HOUR));
       const cancelled = [...Array(9).keys()].filter((i) =>
         visibleOf(i).every((r) => r.state === 'cancelled'),
       );
@@ -211,7 +206,7 @@ test.describe('e2e:board-overscan (fake)', () => {
       expect(max).toBeGreaterThan(0);
       expect(max).toBeLessThanOrEqual(6);
       const first = (await records(request, 'overscan-slow', t0)).slice(0, 6);
-      for (const r of first) expect(meets(r, from, from + HOUR)).toBe(true);
+      for (const r of first) expect(isFor(r, from, from + HOUR)).toBe(true);
     } finally {
       await deleteBoard(request, uid);
     }
@@ -235,7 +230,7 @@ test.describe('e2e:board-overscan (fake)', () => {
             ).length,
           { timeout: 20_000 },
         )
-        .toBeGreaterThanOrEqual(3);
+        .toBeGreaterThanOrEqual(2);
       await page.waitForTimeout(500);
       expect(await label(page, 'Spike')).toMatch(/max 6\.9/);
       const axis = await panel(page, 'Spike')
@@ -290,7 +285,8 @@ test.describe('e2e:board-overscan (fake)', () => {
         await page.evaluate(() => (window as unknown as { __hatched?: number }).__hatched ?? -1),
       ).toBe(0);
       const tick = (await records(request, 'overscan-slow', t0)).slice(before);
-      const floorS = Date.now() / 1000 - 300 - 256 * 15 - 120;
+      // The volatile bucket and the three before it: a request at 15 s is four buckets (#811).
+      const floorS = Date.now() / 1000 - 300 - 4 * 256 * 15 - 120;
       for (const r of tick) expect(Number(r.start)).toBeGreaterThanOrEqual(floorS);
     } finally {
       await deleteBoard(request, uid);
@@ -334,7 +330,8 @@ test.describe('e2e:board-overscan (fake)', () => {
       await page.waitForTimeout(500);
       expect(await hatched(page)).toBe(0);
       const tick = (await records(request, 'overscan-slow', t0)).slice(before);
-      const floorS = Date.now() / 1000 - 300 - 256 * 15 - 120;
+      // The volatile bucket and the three before it: a request at 15 s is four buckets (#811).
+      const floorS = Date.now() / 1000 - 300 - 4 * 256 * 15 - 120;
       for (const r of tick) expect(Number(r.start)).toBeGreaterThanOrEqual(floorS);
     } finally {
       await deleteBoard(request, uid);

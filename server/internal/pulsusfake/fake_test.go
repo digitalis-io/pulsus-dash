@@ -305,6 +305,44 @@ func TestGenerateRatio(t *testing.T) {
 	}
 }
 
+// The generated level (#811) is the one PulsusDB would answer a request of that length from; only
+// fn "level" has rollups, and it needs them.
+func TestGenerateLevel(t *testing.T) {
+	g := Generate{Fn: "level", Series: 1, Rollups: [][2]int64{{3600, 60}, {86400, 720}, {604800, 7200}, {7776000, 86400}}}
+	req := func(path, form string) *http.Request {
+		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		_ = r.ParseForm()
+		return r
+	}
+	for _, c := range []struct {
+		length int
+		want   string
+	}{{3599, "0"}, {3600, "60"}, {86399, "60"}, {86400, "720"}, {604800, "7200"}} {
+		got := generated(req("/api/v1/query_range", fmt.Sprintf("query=x&start=1000&end=%d&step=%d", 1000+c.length, c.length)), g)
+		if want := fmt.Sprintf(`"values":[[1000,%q],[%d,%q]]`, c.want, 1000+c.length, c.want); !strings.Contains(got, want) {
+			t.Errorf("%d s: %s, want %s", c.length, got, want)
+		}
+	}
+	if got := generated(req("/api/v1/query", "query=x&time=3660"), g); !strings.Contains(got, `"value":[3660,"0"]`) {
+		t.Errorf("instant: %s, want 0", got)
+	}
+
+	load := func(generate string) error {
+		_, err := Load(fstest.MapFS{"a.json": {Data: []byte(`{"name":"a","provenance":{"synthetic":"x"},"match":{"method":"POST","paths":["/api/v1/query_range"]},` +
+			`"response":{"status":200,"headers":{},"generate":` + generate + `}}`)}})
+		return err
+	}
+	if err := load(`{"fn":"level","rollups":[[3600,60],[86400,720]]}`); err != nil {
+		t.Errorf("level with rollups: %v", err)
+	}
+	for _, bad := range []string{`{"fn":"wave","rollups":[[3600,60]]}`, `{"fn":"level"}`} {
+		if err := load(bad); err == nil {
+			t.Errorf("Load(%s) = nil, want an error", bad)
+		}
+	}
+}
+
 // An instant query on a generated transcript is a vector at the request's time (#450).
 func TestGenerateVector(t *testing.T) {
 	g := Generate{Fn: "wave", Series: 3}

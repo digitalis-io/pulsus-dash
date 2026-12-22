@@ -63,13 +63,16 @@ type Response struct {
 
 // Generate is a synthetic matrix (#304 §A.4): Series series (or one per Labels entry), series i
 // at t_s valued 1 + i + ((t_s / 60) mod 60) / 10 (Fn "wave"), or the same error ratio for every
-// series (Fn "ratio": two bursts every 6 hours, `burnRatio`, #684), plus Spike.Value at
-// t_s = Spike.AtS.
+// series (Fn "ratio": two bursts every 6 hours, `burnRatio`, #684), or the rollup level PulsusDB
+// would answer a request of that length from (Fn "level": `rollupLevel`, #811; an instant query's
+// is 0), plus Spike.Value at t_s = Spike.AtS.
 type Generate struct {
 	Series int                 `json:"series,omitempty"`
 	Fn     string              `json:"fn"`
 	Labels []map[string]string `json:"labels,omitempty"`
 	Spike  *Spike              `json:"spike,omitempty"`
+	// Rollups (fn "level" only): [from seconds, level seconds], ascending.
+	Rollups [][2]int64 `json:"rollups,omitempty"`
 }
 
 // Spike adds Value to every series at one time.
@@ -118,8 +121,10 @@ func Load(fsys fs.FS) ([]Transcript, error) {
 			return nil, fmt.Errorf("pulsusfake: %s: match sets both query and query_prefix", n)
 		case t.Response.Generate != nil && (t.Response.BodyText != nil || len(t.Response.Body) > 0):
 			return nil, fmt.Errorf("pulsusfake: %s: response sets generate with a body", n)
-		case t.Response.Generate != nil && t.Response.Generate.Fn != "wave" && t.Response.Generate.Fn != "ratio":
-			return nil, fmt.Errorf("pulsusfake: %s: generate fn must be wave or ratio", n)
+		case t.Response.Generate != nil && !slices.Contains([]string{"wave", "ratio", "level"}, t.Response.Generate.Fn):
+			return nil, fmt.Errorf("pulsusfake: %s: generate fn must be wave, ratio or level", n)
+		case t.Response.Generate != nil && (t.Response.Generate.Fn == "level") != (len(t.Response.Generate.Rollups) > 0):
+			return nil, fmt.Errorf("pulsusfake: %s: generate fn level needs rollups, and no other fn has them", n)
 		}
 		seen[t.Name] = true
 		out = append(out, t)

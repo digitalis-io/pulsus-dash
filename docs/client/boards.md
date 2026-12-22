@@ -154,6 +154,8 @@ cancels or supersedes a request in flight:
   reports its own error first). A request that has not settled by then is aborted and rejects with
   an `ApiError` `timeout`: the panel shows "The query timed out", and the next tick runs it again.
   The range store bounds its jobs the same way, so a stalled job never covers its buckets for good.
+  For a panel's metric requests the limit counts from the request's start, not from its place in the
+  scheduler's queue.
 
 A LogQL stream panel's page in flight (its `LogPager`, outside TanStack) counts as busy too: the
 run reports it to the board's busy store (`report`), so a tick keeps the panel's time and its pager,

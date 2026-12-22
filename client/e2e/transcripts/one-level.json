@@ -1,0 +1,11 @@
+{
+  "name": "one-level",
+  "provenance": {"synthetic": "the rollup level PulsusDB would answer a request of that length from, with its documented switch points (#811)"},
+  "match": {"method": "POST", "paths": ["/api/v1/query_range"], "query_prefix": "one_level"},
+  "response": {
+    "status": 200,
+    "headers": {"Content-Type": "application/json", "X-Pulsus-Query-Id": "fake-one-level"},
+    "delay_ms": 200,
+    "generate": {"series": 1, "fn": "level", "rollups": [[3600, 60], [86400, 720], [604800, 7200], [7776000, 86400]]}
+  }
+}

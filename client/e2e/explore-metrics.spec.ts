@@ -7,7 +7,7 @@
  */
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
-import { covering, fakeRequests, runShift } from './fake.ts';
+import { covering, fakeRequests, isFor, runShift } from './fake.ts';
 import { open, searchOf, timeTrigger, waitReady } from './helpers.ts';
 
 const W0 = Date.UTC(2026, 0, 1);
@@ -303,8 +303,9 @@ test.describe('e2e:explore-picker-inert', () => {
     const ranges: string[] = [];
     page.on('request', (r) => {
       if (!r.url().includes('/api/dash/v1/query/promql/range')) return;
-      const b = r.postDataJSON() as { from?: number; to?: number } | null;
-      if ((b?.from ?? Infinity) <= W0 && (b?.to ?? -Infinity) >= W0 + HOUR) ranges.push(r.url());
+      const b = r.postDataJSON() as { from: number; to: number; step_ms: number };
+      const sent = { end: String(b.to / 1000), step: String(b.step_ms / 1000) };
+      if (b.from <= W0 && b.to >= W0 + HOUR && isFor(sent, W0, W0 + HOUR)) ranges.push(r.url());
     });
     await open(page, exploreUrl('http_requests_total'));
     // The fake's counter-rate transcript: two series.
