@@ -53,14 +53,22 @@ func (r *job) markNew(ctx context.Context) (changed bool) {
 		}
 	}
 	if r.j.Kind != "test" && r.n.GroupKey != MetaGroupKey && r.n.GroupKey != model.HeartbeatGroupKey {
-		var ask []store.ToldAlert
+		var ask, ended []store.ToldAlert
 		var firing []*Alert // by index of ask
+		runs := runStarts(ns)
 		for _, n := range ns {
-			as, fs := newCandidates(n)
-			ask, firing = append(ask, as...), append(firing, fs...)
+			as, fs, rs := newCandidates(n, runs)
+			ask, firing, ended = append(ask, as...), append(firing, fs...), append(ended, rs...)
 		}
-		for i, told := range r.toldAlerts(ctx, ask) {
-			firing[i].New = !told
+		if len(ask) == 0 {
+			// Nothing can be new, but the lookup is done all the same and its answer dropped: a resolved
+			// message that skipped it would overtake its group's firing one whenever both are waiting. It
+			// does not order them (only an ordered integration has a lane), it gives neither a head start.
+			r.toldAlerts(ctx, ended)
+		} else {
+			for i, told := range r.toldAlerts(ctx, ask) {
+				firing[i].New = !told
+			}
 		}
 	}
 	k := 0
@@ -73,25 +81,65 @@ func (r *job) markNew(ctx context.Context) (changed bool) {
 	return r.newChanged
 }
 
+// episodeID names one alert in one state: its key and start.
+type episodeID struct {
+	key   string
+	start int64 // Unix nanoseconds
+}
+
+// runStarts are the run starts that the alerts of ns carry, by episode. The dispatcher forgets an alert's
+// earlier episode once the message about its change of state is queued, so in a digest only the member
+// that announced the change has the episode's RunStart, and the later members take it from here.
+func runStarts(ns []*Notification) map[episodeID]time.Time {
+	runs := map[episodeID]time.Time{}
+	for _, n := range ns {
+		for i := range n.Alerts {
+			a := &n.Alerts[i]
+			if a.RunStart == nil || !a.RunStart.Before(a.StartsAt) {
+				continue
+			}
+			id := episodeID{a.Key, a.StartsAt.UnixNano()}
+			if at, ok := runs[id]; !ok || a.RunStart.Before(at) {
+				runs[id] = *a.RunStart
+			}
+		}
+	}
+	return runs
+}
+
+// runStartOf is the start of a's run: its episode's in runs, followed back while that start is itself an
+// episode with an earlier one. An alert that resolved and fired again has no such link, so it stays a run
+// of its own.
+func runStartOf(a *Alert, runs map[episodeID]time.Time) time.Time {
+	start := a.StartsAt
+	for {
+		earlier, ok := runs[episodeID{a.Key, start.UnixNano()}]
+		if !ok {
+			return start
+		}
+		start = earlier // strictly earlier (runStarts), so this ends
+	}
+}
+
 // newCandidates are the alerts of n that can be new, the firing ones that are not held, as the history
-// is asked for them; none when any alert of n has no well-formed key.
-func newCandidates(n *Notification) (ask []store.ToldAlert, firing []*Alert) {
+// is asked for them, and apart from them the resolved ones; none when any alert of n has no well-formed
+// key.
+func newCandidates(n *Notification, runs map[episodeID]time.Time) (ask []store.ToldAlert, firing []*Alert, ended []store.ToldAlert) {
 	for i := range n.Alerts {
 		a := &n.Alerts[i]
 		key, err := hex.DecodeString(a.Key)
 		if err != nil || len(key) != alertKeyLen {
-			return nil, nil
+			return nil, nil, nil
 		}
-		if a.Status != "firing" || a.HeldRuleID != nil {
-			continue
+		t := store.ToldAlert{Rule: uuid.UUID(key[:16]), LabelsHash: [8]byte(key[16:]), RunStart: runStartOf(a, runs)}
+		switch {
+		case a.Status != "firing":
+			ended = append(ended, t)
+		case a.HeldRuleID == nil:
+			ask, firing = append(ask, t), append(firing, a)
 		}
-		t := store.ToldAlert{Rule: uuid.UUID(key[:16]), LabelsHash: [8]byte(key[16:]), RunStart: a.StartsAt}
-		if a.RunStart != nil {
-			t.RunStart = *a.RunStart
-		}
-		ask, firing = append(ask, t), append(firing, a)
 	}
-	return ask, firing
+	return ask, firing, ended
 }
 
 // toldAlerts asks the history which of as the job's integration was told, by index; nil when there is

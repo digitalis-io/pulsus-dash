@@ -2016,8 +2016,12 @@ Adaptive Card, email HTML and text, and SMS truncated to 160 characters with a `
   follows the same rule, so it can change while an incident is open: a trigger after somebody resolved
   the incident there opens a new one, which must name what joined. The resolved title is unchanged.
 - **The lookup** is one statement in a transaction of its own, before the freeze's and so before the
-  organisation's group-key lock, within 1 s in all. A failure leaves the message unmarked
-  (`alerting_new_lookup_failed`, `dash_alerting_new_lookup_failed_total`), never unsent or late by more.
+  organisation's group-key lock, within 1 s a pass of the load (a contact point saved meanwhile makes a
+  second pass). A failure leaves the message unmarked (`alerting_new_lookup_failed`,
+  `dash_alerting_new_lookup_failed_total`), never unsent. An all-resolved message does it too and drops
+  the answer, so that it gets no head start on its group's firing message; the jobs stay unordered but
+  for an ordered integration's.
+- **In a digest** a run start that one member carries holds for the same episode in the others.
 - **The marks are stored** in the job's payload in the transaction that stores the body, so the
   notification preview renders the message that was sent.
 

@@ -208,6 +208,12 @@ sorted by key:
   `message` again over the alerts kept, and re-encodes, for up to seven rounds; the eighth takes
   the longest prefix that fits with the worst-case title (6 000 bytes escaped) and message
   (1 572 864 bytes escaped) and renders once more. All drops are counted in `truncatedAlerts`.
+- With many alerts the title can name a new alert that is not in the text or in the body (#783). `message`
+  by default lists the first ten alerts in the body's order, by start, so with more than ten a new one is
+  only counted in `… and N more`; it is in `alerts`, with `new`. And a body over 4 MiB drops the alerts
+  that started last, so the new one first: `title` still names it, `truncatedAlerts` counts it, and as it
+  was not carried each repeat names it again. Set `maxAlerts` to keep new alerts in so large a group. To
+  list them in the message, use a text override that ranges over the alerts with `.New`.
 - `title` and `message` (#573) are the rendered title and text: the contact point's overrides, else
   the defaults ([templates](templates.md)), already finished and redacted by the template engine;
   the body copies them unchanged. They are always written (empty strings at worst), and are

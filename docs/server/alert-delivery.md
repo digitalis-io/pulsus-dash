@@ -224,7 +224,8 @@ integration has carried it as firing in its current run.**
 - Never marked: an alert of a paused rule that is still listed as firing, a test send, a heartbeat, a
   pipeline notification, and a notification with an alert that has no `key`.
 - Each member of a digest is marked against what was delivered before the digest, so an alert can be new
-  in two members of one digest.
+  in two members of one digest. A change of state that one member announces holds for the later ones: their
+  alert is still in the run of the first.
 
 **The lookup.** The worker reads the history (`ToldAlerts`) just before it renders and freezes a body, for
 all the message's alerts in one statement. It has its own transaction, before the freeze's, and so holds
@@ -232,16 +233,27 @@ none of the organisation's locks; it gets 1 s in all, the wait for a connection 
 statement). When it fails or runs out of time the message goes out unmarked, as if nothing were new:
 `alerting_new_lookup_failed` is logged and `dash_alerting_new_lookup_failed_total` counts it. It decides
 wording only. Whether a message is sent, retried or resolved never depends on it. A retry sends the
-stored body and looks nothing up.
+stored body and looks nothing up. The limit is per load: a contact point saved while the message loads
+makes the worker load it a second time, with a second lookup.
+
+A resolved message, in which nothing can be new, does the same lookup and drops the answer (its failure is
+logged and counted too). Without it, it would overtake its group's firing message whenever both are waiting.
+
+**Order.** The messages of one group have no guaranteed order for a webhook, Slack, Teams, email or push:
+only PagerDuty's jobs have an [order lane](pagerduty.md). When a firing message and the resolved one after
+it are both waiting, workers claim them together and either can arrive first; so can the resolved one while
+the firing one waits for a retry. The lookup does not change those odds.
 
 **The stored marks.** The transaction that stores the body also stores the payload with the marks, when they
 differ from those it came with, so a [preview](alert-preview.md) of the job shows the message that was sent.
 
 **Limits.**
 
-- An alert that changed from firing to NoData or Error is new again when the message about the change itself
-  failed (the dispatcher no longer has the earlier episode by then), or when the change moves the alert to
-  another group (a policy that matches `pulsus_state`).
+- An alert that changed its state, for example from firing to NoData, is new again in the messages after the
+  one about the change until that one is delivered: the dispatcher forgets the earlier episode once the
+  message is queued. So it is while that message has failed, is held or is being retried, but not within one
+  digest. It is new as well when the change moves the alert to another group (a policy that matches
+  `pulsus_state`).
 - An alert that has been muted or paused for longer than the organisation keeps its alert history (3 months
   or more) is new again.
 - The statement walks each alert's messages, newest first, until it finds a delivered one, so its cost grows
@@ -686,7 +698,7 @@ real secret store with a KEK file, `httptest` receivers and captured logs.
   and one woken by the resume; `TestHeldJobExpiryOnDatabaseClock` a claim whose connection is delayed longer than half the
   lifetime; `TestResumeWakesIdleWorker` an idle worker (10 s poll) woken by a resume, also for a held job
   already due.
-- [New alerts](#new-alerts) (#783): `TestNewLookupFailure` (the history locked: sent within the lookup's second,
+- [New alerts](#new-alerts) (#783): `TestResolvedLooksUpToo`, `TestNewInDigestAfterStateChange`, `TestNewLookupFailure` (the history locked: sent within the lookup's second,
   unmarked), `TestNewLookupBlocksNoOther` (a held lookup delays its own message only),
   `TestNewMarksAfterRerun` (a contact point saved during the load) and, in `internal/store`,
   `TestToldAlerts` and `TestToldAlertsPlan` (2,000 alerts over 30 days of history: read by index); through the
