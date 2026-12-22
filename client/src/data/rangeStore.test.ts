@@ -414,7 +414,9 @@ describe('rangeStore scope (#304 §4.5, ADR-0038)', () => {
     store.retain('o', pan);
     const p = store.load('o', pan);
     await drain();
-    const visible = api.open().filter((c) => c.req.priority === 'high');
+    // The newest at once, the other behind it.
+    const visible = api.open();
+    expect(visible.map((c) => c.req.priority)).toEqual(['high', 'auto']);
     expect(visible).toHaveLength(2);
     expect(visible[0]?.req.toMs).toBe(bucketLastMs(pan.visible.k1 - 1, STEP));
     expect(visible[1]?.req.fromMs).toBe(bucketStartMs(pan.visible.k0, STEP));
@@ -485,7 +487,7 @@ describe('rangeStore memory (#304 §4.2, §4.7)', () => {
     await drain();
     api.calls[0]?.respond({ series: many, scope: A1 });
     await expect(p).rejects.toBeInstanceOf(StoreBypass);
-    expect(store.bypassed(v.idKey)).toBe(true);
+    expect(store.bypassed(v)).toBe(true);
     expect(store.stats().bytes).toBe(0);
     await expect(store.load('o', v)).rejects.toBeInstanceOf(StoreBypass);
     expect(api.calls).toHaveLength(1);

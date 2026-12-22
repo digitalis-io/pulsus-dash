@@ -8,12 +8,14 @@ import { useState } from 'react';
 import { createMemoryRouter, RouterProvider, type DataRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { StubApi } from '../api/StubApi';
+import { ApiError } from '../api/types';
 import type { DataPanelSpec, LogsRequest } from '../api/types';
 import { Providers } from '../app/providers';
 import type { LogsResult } from '../data/decode';
 import type { FrameData } from '../data/frames';
-import { createScheduler } from '../data/rangeScheduler';
+import { createScheduler, fixedLimits, type Limits } from '../data/rangeScheduler';
 import { LEASE_MS, createRangeStore, type RangeStore, type StoreDeps } from '../data/rangeStore';
+import { requestTimeout } from '../data/requestTimeout';
 import { ChartEngineContext } from '../engine/index';
 import { createClock } from '../state/clock';
 import { useTimeContext } from '../state/useTimeContext';
@@ -90,6 +92,8 @@ function mount(
     url?: string;
     /** The store's request lengths; default one bucket per request, `null` the store's own. */
     lengths?: StoreDeps['lengths'] | null;
+    /** The scheduler's caps; default the page's. */
+    limits?: Limits;
   } = {},
 ): Mounted {
   installResizeObserver();
@@ -123,7 +127,7 @@ function mount(
   const lengths = o.lengths === undefined ? ONE_BUCKET : o.lengths;
   const store = createRangeStore({
     api: stub,
-    scheduler: createScheduler(),
+    scheduler: createScheduler(o.limits === undefined ? undefined : fixedLimits(o.limits)),
     now: () => clock.t,
     ...(lengths === null ? {} : { lengths }),
   });
@@ -476,6 +480,56 @@ describe('one level (#811)', () => {
   });
 });
 
+describe('heavy and queued requests (#811)', () => {
+  it('a query refused at the fixed length is asked for the window alone', async () => {
+    const m = mount([panel('p', 'up')], { fromMs: T0, toMs: T0 + H }, { lengths: null });
+    await waitFor(() => {
+      expect(m.api.calls).toHaveLength(1);
+    });
+    m.api.calls[0]?.reject(new ApiError('tooBroad', 'too many samples'));
+    m.api.auto = answer(ONE);
+    await waitFor(() => {
+      expect(seriesOf(m.recs.get('p')?.views.at(-1))).toHaveLength(1);
+    });
+    expect(m.recs.get('p')?.run?.store).toBe('bypass');
+    expect(m.recs.get('p')?.run?.error).toBeNull();
+    // Narrowed: one request for that window, not another long one.
+    await m.go(T0, T0 + H / 2);
+    await drain();
+    expect(m.api.calls.slice(1).map((c) => [c.req.fromMs, c.req.toMs])).toEqual([
+      [T0, T0 + H],
+      [T0, T0 + H / 2],
+    ]);
+  });
+
+  it('time in the queue does not count towards the request timeout', async () => {
+    requestTimeout.ms = 250;
+    try {
+      const m = mount(
+        [panel('p', 'up')],
+        { fromMs: T0, toMs: T0 + 6 * H },
+        { limits: { inFlight: 1, lowInFlight: 1 } },
+      );
+      // One at a time, 80 ms each: six fine requests take longer than one may.
+      m.api.auto = (c) => {
+        setTimeout(() => {
+          if (!c.settled && c.signal?.aborted !== true) c.respond({ series: ONE, scope: STUB });
+        }, 80);
+        return null;
+      };
+      await waitFor(
+        () => {
+          expect(m.recs.get('p')?.run?.rank).toBe(1);
+        },
+        { timeout: 5_000 },
+      );
+      expect(m.recs.get('p')?.views.map((v) => v.kind)).not.toContain('error');
+    } finally {
+      requestTimeout.ms = 60_000;
+    }
+  });
+});
+
 describe('scope and lease in the panel run (#304 §4.5)', () => {
   const both = [fn({ team: 'a' }, () => 1), fn({ team: 'b' }, () => 2)];
 
@@ -546,10 +600,11 @@ describe('scope and lease in the panel run (#304 §4.5)', () => {
     await drain();
     const after = m.recs.get('p')?.views.slice(views) ?? [];
     expect(after.every((v) => v.kind !== 'frame')).toBe(true);
-    // The revalidation of the mounted window and the pan's visible run: all interactive.
+    // The revalidation of the mounted window and the pan's visible run: none for the context.
     const re = m.api.open();
     expect(re.length).toBeGreaterThan(0);
-    expect(re.every((c) => c.req.priority === 'high')).toBe(true);
+    expect(re.some((c) => c.req.priority === 'high')).toBe(true);
+    expect(re.every((c) => c.req.priority !== 'low')).toBe(true);
     for (const c of re) c.respond({ series: ONE, scope: STUB });
     await waitFor(() => {
       expect(m.recs.get('p')?.views.at(-1)?.kind).toBe('frame');

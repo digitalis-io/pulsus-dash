@@ -114,7 +114,11 @@ export interface RangeStore {
   staleSpans(v: RangeView): string;
   /** Every visible bucket is held and fresh for `v` (a load would issue no request). */
   fresh(v: RangeView): boolean;
-  bypassed(idKey: string): boolean;
+  /**
+   * `v` takes today's single request: its identity is not admitted (§4.2), or its fixed-length
+   * request was refused and is longer than `v` needs (#811).
+   */
+  bypassed(v: Pick<RangeView, 'idKey' | 'grid'>): boolean;
   scopeOf(tenant: string): string;
   /** A cached read is allowed: the current epoch was confirmed less than 5 min ago. */
   leaseValid(tenant: string): boolean;
@@ -185,6 +189,11 @@ export const LADDER_IDLE_MS = 5_000;
  */
 export const BUSY_WAITS_MS: readonly number[] = [500, 1_000, 2_000];
 export const BUSY_MAX_MS = 5_000;
+/**
+ * After PulsusDB refused a request of the fixed length for its cost, windows shorter than such a
+ * request take the panel's single request for this long (#811): each new try costs a heavy query.
+ */
+export const REFUSED_MS = 300_000;
 /** A visible run is fetched at most this many times per load (responses discarded by scope). */
 const LOAD_ATTEMPTS = 4;
 
@@ -1571,7 +1580,7 @@ export function createRangeStore(d: StoreDeps): RangeStore {
         return s !== undefined && fresh(k, s, v);
       });
     },
-    bypassed: (idKey) => idents.get(idKey)?.bypassed === true,
+    bypassed: (v) => idents.get(v.idKey)?.bypassed === true,
     scopeOf,
     leaseValid,
     observeScope,

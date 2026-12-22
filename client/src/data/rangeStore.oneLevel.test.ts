@@ -17,7 +17,15 @@ import {
 } from '../test/rangeApi';
 import { BUCKET_STEPS, bucketLastMs, bucketOf, bucketStartMs } from './buckets';
 import { createScheduler, fixedLimits, type Limits } from './rangeScheduler';
-import { COARSE_DEBOUNCE_MS, StoreBypass, createRangeStore, type RangeView } from './rangeStore';
+import {
+  COARSE_DEBOUNCE_MS,
+  LEASE_MS,
+  REFUSED_MS,
+  StoreBypass,
+  createRangeStore,
+  type RangeView,
+} from './rangeStore';
+import { requestTimeout } from './requestTimeout';
 import { spanBytes } from './rangeStitch';
 
 const S = 1_000;
@@ -62,6 +70,7 @@ interface ViewOpts {
   readonly anchorMs?: number;
   readonly widthPx?: number;
   readonly line?: boolean;
+  readonly epoch?: number;
   readonly text?: string;
 }
 
@@ -75,7 +84,7 @@ function view(o: ViewOpts): RangeView {
     line: o.line ?? true,
     window: { fromMs: o.fromMs, toMs: o.toMs },
     widthPx: o.widthPx ?? 632,
-    epoch: 0,
+    epoch: o.epoch ?? 0,
     anchorMs: o.anchorMs ?? A0,
   });
   if (v === null) throw new Error('no view');
@@ -112,10 +121,11 @@ function timers() {
 function setup(limits?: Limits) {
   const api = scriptedRange();
   const t = timers();
+  const clock = { t: 1_000_000 };
   const store = createRangeStore({
     api,
     scheduler: createScheduler(limits === undefined ? undefined : fixedLimits(limits)),
-    now: () => 1_000_000,
+    now: () => clock.t,
     timers: t,
     random: () => 0,
   });
@@ -131,7 +141,7 @@ function setup(limits?: Limits) {
     await drain(8);
     return a;
   };
-  return { api, t, store, show };
+  return { api, t, clock, store, show };
 }
 
 const lengthMs = (c: RangeCall): number => c.req.toMs - c.req.fromMs;
@@ -202,7 +212,7 @@ describe('one level per step (#811)', () => {
       const a = await show(live(D, A0 + dt));
       const sent = api.calls.slice(n);
       expect(sent).toHaveLength(1);
-      expect(sent[0]?.req.fromMs).toBe(tailMs - 4 * BUCKET_STEPS * MIN);
+      expect(sent[0]?.req.fromMs).toBe(tailMs - 3 * BUCKET_STEPS * MIN);
       expect(sent[0]?.req.toMs).toBe(tailMs + (BUCKET_STEPS - 1 + 12) * MIN);
       const s = a.visible.series[0];
       s?.timestamps.forEach((t, i) => {
@@ -412,7 +422,7 @@ describe('background requests of one length (#811)', () => {
     day.api.auto = () => ({ series: many(1_500) });
     const v = live(D, A0, { line: false });
     await expect(day.show(v)).rejects.toBeInstanceOf(StoreBypass);
-    expect(day.store.bypassed(v.idKey)).toBe(true);
+    expect(day.store.bypassed(v)).toBe(true);
 
     // Four buckets of 3 000 series are over the limit; the one on screen isn't.
     const one = setup();
@@ -422,5 +432,189 @@ describe('background requests of one length (#811)', () => {
     expect(a.rank).toBe(1);
     expect(one.api.calls[0]?.req.fromMs).toBe(bucketStartMs(97, STEP));
     expect(one.store.stats().bytes).toBe(spanBytes(3_000, BUCKET_STEPS));
+  });
+});
+
+// PulsusDB's limits (samples read, memory, time) grow with a request's length, and a request is
+// longer than a short window needs: a query it can answer for the window may be refused at it.
+describe('a request too heavy for its length (#811)', () => {
+  const STEP = 15 * S;
+  const tooBroad = () => new ApiError('tooBroad', 'too many samples');
+  const hourly = (o: Partial<ViewOpts> = {}) => live(H, A0, { line: false, ...o });
+
+  it('falls back to a single request of the window, for a while and at short windows only', async () => {
+    for (const refusal of [
+      tooBroad(),
+      new ApiError('timeout', 'timed out at PulsusDB'),
+      // A stream that times out after its header.
+      new ApiError('unavailable', 'timed out', { detail: { hint: { action: 'narrow' } } }),
+    ]) {
+      const { api, clock, store } = setup();
+      const v = hourly();
+      expect(v.id.stepMs).toBe(STEP);
+      store.retain('o', v);
+      const p = store.load('o', v);
+      await drain();
+      expect(lengthMs(api.calls[0] as RangeCall)).toBeGreaterThan(H);
+      api.calls[0]?.reject(refusal);
+      await expect(p).rejects.toBeInstanceOf(StoreBypass);
+      expect(store.bypassed(v)).toBe(true);
+      // Narrower, or a tick later: the same length would be refused again, so nothing is sent.
+      const narrow = live(5 * MIN, A0, { line: false });
+      expect(store.bypassed(narrow)).toBe(true);
+      expect(store.bypassed(live(H, A0 + 30 * S, { line: false }))).toBe(true);
+      const n = api.calls.length;
+      await expect(store.load('o', narrow)).rejects.toBeInstanceOf(StoreBypass);
+      expect(api.calls).toHaveLength(n);
+      // A window as long as the request takes the store at once, and any after a while.
+      const wide = live(6 * H, A0, { line: false });
+      expect(wide.idKey).toBe(v.idKey);
+      expect(store.bypassed(wide)).toBe(false);
+      let told = 0;
+      store.subscribe(v.idKey, () => {
+        told++;
+      });
+      clock.t += REFUSED_MS - 1;
+      store.tick();
+      expect(store.bypassed(v)).toBe(true);
+      clock.t += 1;
+      store.tick();
+      expect(store.bypassed(v)).toBe(false);
+      expect(told).toBe(1);
+    }
+  });
+
+  it('is the error when the window is as long, or when the connection stalled', async () => {
+    const { api, store } = setup();
+    const v = live(6 * H, A0, { line: false });
+    const p = store.load('o', v);
+    await drain();
+    for (const c of api.open()) c.reject(tooBroad());
+    await expect(p).rejects.toMatchObject({ kind: 'tooBroad' });
+    expect(store.bypassed(v)).toBe(false);
+
+    const stalled = setup();
+    requestTimeout.ms = 20;
+    try {
+      const w = hourly();
+      await expect(stalled.store.load('o', w)).rejects.toMatchObject({ kind: 'timeout' });
+      expect(stalled.store.bypassed(w)).toBe(false);
+    } finally {
+      requestTimeout.ms = 60_000;
+    }
+  });
+
+  it('a coarse pass refused for its length does not fail the load', async () => {
+    const { api, t, store } = setup();
+    const v = live(6 * H, A0);
+    store.retain('o', v);
+    const p = store.load('o', v);
+    p.catch(() => undefined);
+    await drain();
+    expect(api.calls.map((c) => c.req.stepMs)).toEqual([MIN]);
+    api.calls[0]?.reject(tooBroad());
+    await drain();
+    api.auto = (c) => (c.req.stepMs === STEP ? { series: only(1) } : null);
+    t.advance(COARSE_DEBOUNCE_MS);
+    expect((await p).rank).toBe(1);
+  });
+});
+
+describe('what a load waits for and keeps (#811)', () => {
+  /** 30 min into a bucket at the 15 s step: an hour ends in it and begins in a settled one. */
+  const N0 = bucketStartMs(500_000, 15 * S) + 30 * MIN;
+  const hour = (dt: number) => live(H, N0 + dt, { line: false });
+
+  it('a flank with more series does not bypass the view', async () => {
+    const { api, store, show } = setup();
+    const many = (n: number): FnSeries[] =>
+      Array.from({ length: n }, (_, i) => fn({ i: String(i) }, () => 1));
+    const v = live(D, A0);
+    const visibleFrom = bucketStartMs(v.visible.k0, MIN);
+    api.auto = (c) => {
+      if (c.req.stepMs !== MIN) return null;
+      const last = c.req.toMs - 12 * MIN;
+      return { series: many(last < visibleFrom ? 1_500 : 500) };
+    };
+    await show(v);
+    const n = api.calls.length;
+    const a = await show(live(D, A0 + 30 * S));
+    expect(api.calls.length).toBeGreaterThan(n);
+    expect(a.rank).toBe(1);
+    expect(store.bypassed(v)).toBe(false);
+  });
+
+  it('ends once its data is complete, whatever an older request does', async () => {
+    for (const older of ['fails', 'stalls'] as const) {
+      const { api, store } = setup();
+      store.retain('o', hour(0));
+      store.load('o', hour(0)).catch(() => undefined);
+      await drain();
+      store.retain('o', hour(30 * S));
+      const p = store.load('o', hour(30 * S));
+      p.catch(() => undefined);
+      await drain();
+      expect(api.open()).toHaveLength(2);
+      api.calls[1]?.respond({ series: only(2) });
+      await drain();
+      if (older === 'fails') api.calls[0]?.reject(new ApiError('unavailable', 'down'));
+      const a = await Promise.race([p, drain(20).then(() => null)]);
+      expect(a?.visible.series[0]?.values.at(-1), older).toBe(2);
+    }
+  });
+
+  it('a load past the lease replaces the unfinished tail', async () => {
+    const { api, clock, store } = setup();
+    const v = hour(0);
+    store.retain('o', v);
+    api.auto = () => ({ series: only(1) });
+    await store.load('o', v);
+    clock.t += LEASE_MS + 1;
+    api.auto = () => ({ series: only(2) });
+    const vs = (await store.load('o', v)).visible.series[0]?.values;
+    expect(vs?.at(-1)).toBe(2);
+    // The settled bucket keeps its data.
+    expect(vs?.[0]).toBe(1);
+  });
+
+  it('a request that brings nothing a view wants is cancelled', async () => {
+    // An hour inside one unsettled bucket: the older buckets of the request are nobody's.
+    const inside = bucketStartMs(500_000, 15 * S) + 62 * MIN;
+    const tick = setup();
+    for (const dt of [0, 30 * S]) {
+      const v = live(H, inside + dt, { line: false });
+      expect(v.visible.k1 - v.visible.k0).toBe(1);
+      tick.store.retain('o', v);
+      tick.store.load('o', v).catch(() => undefined);
+      await drain();
+    }
+    expect(tick.api.calls.map((c) => c.signal?.aborted)).toEqual([true, false]);
+
+    // Back on held data: the request for what lay past it goes, though its run overlaps.
+    const B = BUCKET_STEPS * 15 * S;
+    const at = (k: number) =>
+      view({ fromMs: k * B, toMs: k * B + H, anchorMs: 900 * B, line: false });
+    const pan = setup();
+    pan.api.auto = () => ({ series: only(1) });
+    pan.store.retain('o', at(100));
+    await pan.store.load('o', at(100));
+    pan.api.auto = null;
+    pan.store.retain('o', at(102));
+    pan.store.load('o', at(102)).catch(() => undefined);
+    await drain();
+    expect(pan.api.open()).toHaveLength(1);
+    pan.store.retain('o', at(100));
+    expect(pan.api.open()).toHaveLength(0);
+  });
+
+  it('after Refresh now only the newest window is interactive', async () => {
+    const { api, show } = setup();
+    api.auto = () => ({ series: only(1) });
+    await show(live(D, A0));
+    const n = api.calls.length;
+    await show(live(D, A0, { epoch: 1 }));
+    const sent = at(api.calls.slice(n), MIN).filter((c) => c.req.priority !== 'low');
+    expect(sent.map((c) => c.req.priority)).toEqual(['high', 'auto']);
+    expect(sent[0]?.req.toMs).toBeGreaterThan(A0);
   });
 });
