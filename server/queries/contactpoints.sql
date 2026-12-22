@@ -5,7 +5,7 @@
 -- ListContactPoints projects each integration to (uid, kind, disabled) in its order: the settings
 -- never leave Postgres on a list (#600 review r2).
 -- name: ListContactPoints :many
-SELECT c.uid, c.name, c.is_default, c.is_fallback, c.is_heartbeat, c.version, c.updated_at,
+SELECT c.uid, c.name, c.is_default, c.is_fallback, c.is_heartbeat, c.version, c.updated_at, c.managed_by,
   COALESCE((SELECT jsonb_agg(jsonb_build_object('uid', e->'uid', 'kind', e->'kind', 'disabled', e->'disabled') ORDER BY x.n)
     FROM jsonb_array_elements(c.integrations) WITH ORDINALITY AS x(e, n)), '[]'::jsonb)::text AS integrations
 FROM contact_points c WHERE c.org_id = $1 AND c.deleted_at IS NULL
@@ -101,6 +101,6 @@ WHERE org_id = sqlc.arg(org_id) AND contact_point_id = sqlc.arg(contact_point_id
 
 -- DeliveryTestAttempt is the job's last send (attempt ≥ 1); decision rows (attempt 0) are not sends.
 -- name: DeliveryTestAttempt :one
-SELECT status, response_code, response_content_type, response_length, latency_ms, error_class
+SELECT status, response_code, response_content_type, response_length, latency_ms, error_class, coalesce(reason, '')::text AS reason
 FROM notification_deliveries WHERE org_id = $1 AND job_id = $2 AND attempt >= 1
 ORDER BY attempt DESC LIMIT 1;

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.61-rc · 2026-12-21 |
+| **Version** | 1.64-rc · 2026-12-22 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md), [ADR-0084](../adr/0084-leader-liveness-is-scheduler-progress.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -122,14 +122,14 @@ SCN-007).
 | [ALR-050](../product/07-alerting.md#alr-050--segment-trends) | §4.16 incident-hours per segment | `itest:segment-trends-reference` |
 | [ALR-051](../product/07-alerting.md#alr-051--ops-metrics) | §4.16 ops-metric definitions | `itest:ops-metrics-reference` |
 | [ALR-052](../product/07-alerting.md#alr-052--incident-archive) | §4.16 archive search (T11 incidents) | `itest:incident-archive-search` |
-| [ALR-055](../product/07-alerting.md#alr-055--v1-endpoints) | §4.10 v1 tier; §4.9 as built: webhook (#572), its client certificates and OAuth2 client credentials (#602), Slack and email (#574), Pulsus PWA push (#662), Microsoft Teams one-way (#755); T16-015 email digest mode (#633) | `contract:endpoints-v1` (recorded provider contracts); `itest:teams-delivery`, `itest:teams-contact-point`, `itest:slack-delivery`, `itest:email-delivery`, `itest:email-digest`, `itest:push-delivery`, `itest:push-gone`, `itest:push-gone-races`, `itest:push-topic`, `itest:webhook-mtls`, `itest:webhook-oauth2` |
+| [ALR-055](../product/07-alerting.md#alr-055--v1-endpoints) | §4.10 v1 tier; §4.9 as built: webhook (#572), its client certificates and OAuth2 client credentials (#602), Slack and email (#574), Pulsus PWA push (#662), Microsoft Teams one-way (#755), PagerDuty Events v2 one-way (#754); T16-015 email digest mode (#633) | `contract:endpoints-v1` (recorded provider contracts); `itest:teams-delivery`, `itest:teams-contact-point`, `itest:pagerduty-delivery`, `itest:pagerduty-contact-point`, `itest:pagerduty-resolve-handoff`, `itest:delivery-order`, `itest:slack-delivery`, `itest:email-delivery`, `itest:email-digest`, `itest:push-delivery`, `itest:push-gone`, `itest:push-gone-races`, `itest:push-topic`, `itest:webhook-mtls`, `itest:webhook-oauth2` |
 | [ALR-057](../product/07-alerting.md#alr-057--interactive-chat-messages) | §4.13 Slack/Teams interactivity, update in place | `contract:slack-interactive`; `contract:teams-action-execute` |
 | [ALR-058](../product/07-alerting.md#alr-058--two-way-sync-with-paging-and-itsm) | §4.13 two-way sync | `contract:pagerduty-two-way` (≤ 10 s); `contract:servicenow-ticket-sync` |
 | [ALR-059](../product/07-alerting.md#alr-059--existing-contact-point-import) | §4.10 import maps types available now; T11 §4.10 report | `itest:dashboard-import-corpus` |
-| [ALR-060](../product/07-alerting.md#alr-060--contact-point-editor) | §4.9 delivery defaults, T16-014, T16-015 digest (as built #633: capability-gated activation); §4.8 send-resolved on the default route ([ADR-0076](../adr/0076-notification-episodes-and-lineages.md)); T16-040 | `itest:rate-limit-digest` (45 in 1 min → 30 + one digest of 15); `itest:rate-limit-activation`; `itest:dispatch-webhook` |
-| [ALR-061](../product/07-alerting.md#alr-061--test-notification) | §4.9 T16-028 test send, response inline | `contract:test-notification` |
-| [ALR-062](../product/07-alerting.md#alr-062--secrets-are-write-only) | §8 secrets via `SecretStore` ([T18](T18-security.md) §4.8) | `itest:secret-write-only` |
-| [ALR-063](../product/07-alerting.md#alr-063--used-by-blast-radius) | §5.1 `used-by` from `rule_routes` and the policy tree | `itest:contact-point-used-by` |
+| [ALR-060](../product/07-alerting.md#alr-060--contact-point-editor) | §4.9 delivery defaults, T16-014, T16-015 digest (as built #633: capability-gated activation); §4.8 send-resolved on the default route ([ADR-0076](../adr/0076-notification-episodes-and-lineages.md)); T16-040 | `itest:rate-limit-digest` (45 in 1 min → 30 + one digest of 15); `itest:rate-limit-activation`; `itest:dispatch-webhook`; `e2e:contact-points` |
+| [ALR-061](../product/07-alerting.md#alr-061--test-notification) | §4.9 T16-028 test send, response inline | `contract:test-notification`; `e2e:contact-point-send` |
+| [ALR-062](../product/07-alerting.md#alr-062--secrets-are-write-only) | §8 secrets via `SecretStore` ([T18](T18-security.md) §4.8) | `itest:secret-write-only`; `e2e:contact-point-send` |
+| [ALR-063](../product/07-alerting.md#alr-063--used-by-blast-radius) | §5.1 `used-by` from `rule_routes` and the policy tree | `itest:contact-point-used-by`; `e2e:contact-point-send` |
 | [ALR-064](../product/07-alerting.md#alr-064--template-language-with-live-preview) | §4.11 `internal/gotmpl` with per-target preview, SMS 160; the organisation's template library, its static save check and the preview's draft entry (#628 part 1); the preview of a rule's backtested or past firing (#709) | `golden:gotmpl-differential`, `itest:template-delivery`, `itest:template-preview`, `itest:template-library`, `itest:notification-preview-parity` |
 | [ALR-065](../product/07-alerting.md#alr-065--default-templates-carry-the-rca-card) | §4.11 default templates with `.RCA`; T16-027 ≤ 178-char push body and its compact link (#630 part A; push transport #662) | `golden:default-templates-rca` |
 | [ALR-067](../product/07-alerting.md#alr-067--redaction-on-every-outbound-payload) | §4.11 T16-019 redaction at output time | `itest:redaction-all-payloads`, `unit:redaction-policy`, `fuzz:gotmpl-sandbox` |
@@ -1617,6 +1617,101 @@ type DeliveryError struct {
     - *Roll:* no migration. A binary of an earlier release fails a job of this kind
       `integration kind not supported`: create Teams integrations only after every replica runs this
       release, and remove them before a rollback.
+  - *PagerDuty (#754, as built).* Kind `pagerduty`, one-way, to the Events API v2 enqueue
+    endpoint of the integration's region.
+    - *Settings:* `{routingKey, region, severity, customDetails}`. `routingKey` is a secret (key
+      `routing_key`): 32 ASCII letters and digits (`contact.routingKey.invalid`). `region` is `us`
+      (the default) or `eu`; it picks a fixed endpoint host, never a URL setting, and that host is
+      the integration's destination host for T16-015. `severity` is `auto` (the default),
+      `critical`, `error`, `warning` or `info`. `customDetails` are at most 20 static
+      `{key, value}` pairs: keys unique, 1–64 bytes and not a member the event writes, values at
+      most 1024 bytes.
+    - *Body:* rendered once per job (ADR-0074) into the event of
+      `wire/schemas/pagerduty-events-v2.schema.json`, stored **without** `routing_key`. A resolved
+      notification is `{event_action: resolve, dedup_key}`; any other is a trigger with `summary`
+      (the finished title, ≤ 1024 characters), `source` (the first common label of `instance`,
+      `host`, `service`, `job`, else the contact point's name), `severity`, `timestamp` (the
+      earliest firing start), `custom_details` (`text`, the `firing` and `resolved` counts, the
+      common `labels`, `reason`, `incident` when set, and the custom details), `client`,
+      `client_url` (`server.public_url`) and `links` (the rule and its Alert Lens chart for at most
+      five alerts). Tenant values pass the policy (T16-019), a label value under its own key (the
+      source's label, the links' `alertname`, the `severity` read for `auto`); an event over
+      500,000 bytes cuts its
+      text with `…`.
+    - *Dedup key (code review r2):* one incident per integration and lineage. The key is the
+      lowercase hex HMAC-SHA256, under the organisation's group key, of `pagerduty`, the group
+      key, the integration uid and the lineage's thread (`notify.IncidentKeyed`). It is the same
+      for every notification of one lineage to one integration, across repeats, restarts and
+      failover, so repeats update the incident and the resolve closes it. Two integrations open two
+      incidents, even at one service. A new lineage opens a new incident, and a resolve of an old
+      lineage never closes a newer one. A pagerduty notification is never coalesced into a digest
+      (T16-015).
+    - *Order (latest wins):* the kind is `notify.Ordered`.
+      - Its jobs carry an order lane (`order_key`: SHA-256 of the contact point, the integration
+        uid and the thread) and `order_seq`. The sequence value is taken at the insert while the
+        flush holds the group's lock, so it follows the flushes' order, not the transactions'
+        start.
+      - At the mark, under the lane's advisory lock and before the pause and the send log: a job a
+        newer job of its lane supersedes ends `expired`, `superseded: newer notification`, never
+        sent and with no health outcome unless it already failed an attempt and no newer job of its
+        lane was delivered (migration 41 replaces
+        `pulsus_integration_outcome`). Every
+        event carries the current state.
+      - A job whose earlier lane job is in flight (claim live) is held through `HoldDeliveryJob`
+        (its `due_at` or `gate_due_at`) for at most 5 s, or until that claim expires, and looks
+        again. A retrying or held predecessor blocks nothing.
+      - Only the dispatcher's jobs of an ordered kind get an order key: tests and heartbeats (no
+        thread), the watchdog's meta jobs (a thread, no key) and an older writer's jobs are
+        unordered.
+      - A held job does not stop its supersede: an unsent older job is superseded by a newer one
+        even when a paused rule then holds the newer one (the decided rule; residual: a member of
+        the older job alone waits for the resume or the repeat).
+      - A superseded job counts no health outcome unless it had a known failed attempt and no newer
+        job of its lane was delivered; then it counts as a failure; the attempts made before still show in the contact point's health.
+    - *Inhibition:* a resolved decision that still has carried (inhibited, still firing) members
+      sends nothing to an ordered integration, so the incident stays open until no member fires or
+      is carried; other kinds get the resolved members as before. Silenced or maintenance members
+      end their episode as they do for every kind.
+    - *Claim bound:* an ordered job's send starts only when it ends inside its claim (now + T ≤
+      the claim's local deadline; other kinds keep ADR-0074's stale send). Otherwise the job is left to its claim's expiry and resent as
+      an unknown outcome, so a reclaim never overlaps a request of the claim. **Residual
+      (accepted):** delivery is at least once; a request delayed on the network beyond the send
+      timeout can still reach PagerDuty after a later resolve and re-open the incident.
+    - *Retirement resolve:* when the dispatcher retires a lineage (`reset`) whose last nflog row
+      still had firing or carried members, each enabled ordered integration of the receiver's
+      current live row gets a resolve. The resolve has the group key and labels, no alerts, the old
+      thread (so the old incident's key) and its lane. Its reason is `retired` (a receiver, route
+      or legacy rule change) or `emptied` (the group emptied, for example because its alerts moved
+      to another group). In a routed organisation a rule that stops notifying retires no lineage:
+      nothing is sent, and the incident stays open until the alert ends (`emptied`). The reset row counts these jobs; other kinds get nothing, as before. A
+      resolve for a key PagerDuty never opened is answered 202 and is delivered.
+    - *Admin edits:*
+      - A routing-key or region change does not retire the lineage (the revision triggers watch
+        `uid` and `disabled` only). Its next notification goes to the new key; the old service's
+        incident stays open.
+      - Making another contact point the fallback retires the watchdog's lane at the old one
+        without a resolve: a pipeline-health incident opened through it stays open.
+      - Disabling, removing or deleting the integration retires the lineage without a resolve to
+        it.
+      - Both are documented: resolve such an incident in PagerDuty.
+      - Any integration-list change retires the lineage, so a still-firing alert's incident is
+        resolved and a new one opened. That is today's `first` re-send, applied to every kind.
+    - *Refusals:* a contact point with a pagerduty integration refuses `sendResolved: false`
+      (`contact.delivery.sendResolved.pagerduty`) and being the heartbeat point
+      (`contact.isHeartbeat.pagerduty`).
+    - *Severity `auto`:* the most severe `severity` label of the firing alerts (of all of them when
+      none fires): SEV1 or `critical` → critical, SEV2 or `error` → error, SEV3 or `warning` →
+      warning, SEV4 or `info` → info (any case); none → error. A test send is info.
+    - *Send:* the routing key is added as the event's first member inside the send's `UseAll` and
+      the bytes are cleared after the request; the stored body, `payload_hash`, the job, the
+      attempt rows, the logs and the API never hold it (the API reads it as a `SecretStatus`).
+      Answers follow T16-014's HTTP rows: 202 is delivered, 429 rate-limited, 408, 425 and 5xx
+      retryable, any other 4xx (400 for an invalid event or routing key) permanent. No receiver
+      reason is kept.
+    - *Roll:* migration 41 adds `order_key`, `order_seq`, `delivery_order_seq` and the index. A
+      binary of an earlier release does not know the kind: a job it claims fails
+      `integration kind not supported`, and it neither writes nor honours lanes. Create PagerDuty
+      integrations only after every replica runs this release, and remove them before a rollback.
   - *Kind binding.* `delivery_jobs.integration_kind` records the kind at enqueue; a job whose uid
     now has another kind fails `integration kind changed` before render or send, and the API refuses
     a stored uid under another kind (`contact.integrations.kind.immutable`).
@@ -1630,7 +1725,8 @@ type DeliveryError struct {
   endpoint ignores the key: generic webhook (receivers may dedup on `Idempotency-Key`), email
   (`Message-ID`; most mail stores do not dedup), Slack incoming webhook and Teams
   Workflows webhook (no key field), push (the
-  job's `Topic` replaces only a copy not yet delivered). The Slack app
+  job's `Topic` replaces only a copy not yet delivered). PagerDuty deduplicates by `dedup_key`: a
+  resent trigger updates the same incident and a resent resolve changes nothing. The Slack app
   integration puts the key in the message metadata and, on a retry after an unknown outcome, reads
   the channel's last 20 messages for it and updates instead of posting.
 
@@ -1644,6 +1740,12 @@ MUST stop retrying immediately.
 *As built (#574):* an SMTP reply 400–499 is retryable (no `Retry-After`; the backoff applies); a
 reply 500–599 and a send the client stopped itself (`starttls_unavailable`, `auth_unavailable`,
 `size_exceeded`, `reply_too_large`, code 0) are permanent. Slack answers follow the HTTP rows.
+
+*As built (#754):* PagerDuty's answers follow the HTTP rows: 202 delivered, 429 rate-limited,
+5xx retryable, 400 (an invalid event or routing key) and every other 4xx permanent. A pagerduty job a
+newer job of its order lane supersedes ends `expired` without a new attempt, and with no health
+outcome unless it had a known failed attempt and no newer job of its lane was delivered; one
+held behind an in-flight job keeps its attempts and lifetime (§4.9).
 
 *As built (#662):* a push service's 404 or 410 is permanent like any other 4xx; the worker also
 records the endpoint version gone (§4.9), so later notification jobs to it fail unsent.
@@ -1782,6 +1884,20 @@ can carry a secret in any encoding, so neither is returned, logged or stored. Re
 #600: the integration uid, `outcome`, `job`, `latencyMs`, `reason`, the deadline and expiry rules
 above.)*
 
+*As built (#767), a refused destination:* a test that the egress policy refused (the send, or its
+OAuth2 token request) answers class `internal` with `reason` `egress_mode`, `egress_scheme`,
+`egress_host` or `egress_address`. Both address rules give `egress_address`, and neither a resolved
+address nor any part of the destination is returned ([T18](T18-security.md) T18-021; a stored URL is
+write-only, ALR-062). A refusal is not retried.
+
+*As built (#763), the editor:* one form per integration kind from a registry; it writes only the
+settings it owns, so templates, a kind without a form and unknown members go back as they were read.
+A secret is shown as set, with `last4` when the API gives it, and is kept, replaced or cleared. A test
+runs against the saved integration: with unsaved changes the editor saves first, and it says when the
+form or the stored version changed while the test ran. The first contact point is offered as the
+default, since without one nothing is delivered. Not built: last-7-day counts with the latest failure
+(needs a new aggregate), and choosing or previewing a template in the editor.
+
 ### 4.10 Endpoint catalogue implementation tiers
 
 The product tiers are those of [07](../product/07-alerting.md) Table 7.1: **v1 at M-UI4**, **v2 at
@@ -1791,12 +1907,12 @@ predicate, dedup field) run by the generic webhook engine, shipped as data and v
 
 | Product tier | Build | Endpoints |
 |---|---|---|
-| **v1** (M-UI4) | Native | Slack app (buttons), Microsoft Teams (app; workflows webhook one-way, as built #755), Google Chat, PagerDuty Events v2, Atlassian JSM Operations / Opsgenie, incident.io, ServiceNow (incident + event management, CI linking), Jira / JSM (create, transition), email (SMTP with TLS/auth, Amazon SES, SendGrid; HTML + text; digest mode), Pulsus PWA web push, generic Webhook (templated body, HMAC signing, mTLS, custom headers, OAuth2 client credentials), Alertmanager-compatible webhook, forwarding to an external Alertmanager (`POST /api/v2/alerts`), Kafka (pure-Go client) |
+| **v1** (M-UI4) | Native | Slack app (buttons), Microsoft Teams (app; workflows webhook one-way, as built #755), Google Chat, PagerDuty Events v2 (one-way as built, #754), Atlassian JSM Operations, incident.io, ServiceNow (incident + event management, CI linking), Jira / JSM (create, transition), email (SMTP with TLS/auth, Amazon SES, SendGrid; HTML + text; digest mode), Pulsus PWA web push, generic Webhook (templated body, HMAC signing, mTLS, custom headers, OAuth2 client credentials), Alertmanager-compatible webhook, forwarding to an external Alertmanager (`POST /api/v2/alerts`), Kafka (pure-Go client) |
 | **v1** (M-UI4) | Recipe | **Webhook-based chat**: presets of the generic webhook for chats that accept an incoming-webhook JSON body. The recipe engine itself ships at M-UI4 |
 | **v2** (M-UI5) | Recipe | Mattermost, Cisco Webex, Discord, Telegram, Rocket.Chat, Zulip; DingTalk, WeCom, Feishu/Lark, LINE, Threema; Splunk On-Call, Rootly, FireHydrant, xMatters, Squadcast, Zenduty, Better Stack, other external on-call / incident tools; BMC Helix, Freshservice, Zendesk; Vonage SMS, Amazon SNS SMS; Pushover, ntfy; Sensu Go; status pages (Atlassian Statuspage, Better Stack, instatus — **draft only**); outbound webhook to an external AI agent carrying the RCA card |
 | **v2** (M-UI5) | Native | Twilio SMS and voice with TTS and DTMF ack; MQTT; AWS SNS / EventBridge, GCP Pub/Sub, Azure Event Grid / Service Bus; Pulsus public status page (draft only); MCP push to an external agent; automation endpoints (GitHub Actions `repository_dispatch`, GitLab pipeline trigger, Rundeck / PagerDuty Process Automation, Ansible AWX/AAP, Argo Workflows, StackStorm), each executed through the action framework ([T18](T18-security.md) §4.7), with the result posted to the incident timeline |
 
-- **Two-way sync** (`two_way` capability): PagerDuty, JSM/Opsgenie and incident.io (ack/resolve)
+- **Two-way sync** (`two_way` capability): PagerDuty, JSM Operations and incident.io (ack/resolve)
   and ServiceNow and Jira (ticket status ↔ incident status) at v1; the v2 paging and ITSM recipes
   declare it where the provider API allows.
 - **PWA push** payloads are rendered on the server into the binary envelope of T20 (draft), so the
@@ -2518,7 +2634,7 @@ the re-synced spec (each query in its own language) over 7 days on the rule's gr
 | `GET /api/dash/v1/alerting/rules/{uid}/instances/{instance}` | One instance with its last notification (#576 part A) |
 | `POST /api/dash/v1/alerting/rules/{uid}/instances/{instance}/{ack,unack}` | Ack or unack one instance in its current episode (#640; `alert.ack`, no body): 200 the instance as a read shows it (already so: nothing written); 409 `alerts.ack.notActive` outside Firing, NoData and Error; 403 a restricted scope; 404; 503 (a lock wait over 1 s is `query_timeout`) |
 | `GET /api/dash/v1/alerting/feed` (WebSocket) | The live alert-set feed, v1 JSON (§4.15; #640): `alerts.subscribe {id, filter: {ruleUids?}, resumeSeq?}`, snapshots, deltas and `alerts.ack` frames; same-origin, 1 000 sockets per replica, 16 subscriptions per socket |
-| `GET /api/dash/v1/alerting/push/vapid-key` | The organisation's VAPID public key (#662; `alert.contact.read`): `{publicKey}`, 87 base64url characters, created on first use; `Cache-Control: private, max-age=3600`; 503 `secret_store_unconfigured` without a KEK |
+| `GET /api/dash/v1/alerting/push/vapid-key` | The organisation's VAPID public key (#662; `alert.contact.read`): `{publicKey}`, 87 base64url characters, created on first use; `Cache-Control: private, no-cache` (#603: the key can be replaced after a KEK loss); 503 `secret_store_unconfigured` without a KEK |
 | `GET /api/dash/v1/alerting/status` | T16-039: leader, members, lease, clock offset, tick and outbox health; any replica, from Postgres |
 | `GET /api/dash/v1/alerting/state-at?t&rule` | The state at a past time (#666, §4.15): `{t, rows}` of feed rows as of `t`; `rule` ≤ 50; 400 `alerts.query.t.invalid` (absent, repeated, not epoch ms, after now + 1 min) and `alerts.query.rule.invalid`; 422 `alerts.stateAt.outOfRetention` (`hint.oldest`), `alerts.stateAt.incomplete` (`hint.reason`), `alerts.stateAt.tooBroad`; 403 a restricted scope; 503 as the history routes; `alert.rule.read`, `Cache-Control: no-store`, streamed (a failure after the first byte aborts the connection) |
 | `GET /api/dash/v1/alerting/incidents?status&from&to&limit&cursor` | The incidents visible to the caller (#695 part 1, §4.15): number descending, the derived status (`open` default, `resolved`, `all`), `limit` 1–200 (default 50), a cursor bound to status and window; `alert.rule.read`; 400 `alerts.query.<param>.invalid`, `history.cursor.invalid`; 403 a restricted scope; 503 as the history routes |
@@ -2527,7 +2643,7 @@ the re-synced spec (each query in its own language) over 7 days on the rule's gr
 | `POST /api/dash/v1/alerting/incidents/{id}/{assign,merge,split,escalate}`, bulk variants | List and mobile actions (merge and split: #695 part 3) |
 | `POST /api/dash/v1/alerting/silences` (`?preview=true`), `/maintenance`, `/mute-timings`, `/escalation-chains` | |
 | `GET /api/dash/v1/alerting/maintenance/occurrences` | Expanded windows for charts |
-| `GET/POST /api/dash/v1/alerting/contact-points`, `GET/PUT/DELETE …/contact-points/{uid}` | Contact point CRUD (#600): write-only secret slots (`SecretInput` in, `SecretStatus` out), `If-Match` on save and delete, soft delete with the uid kept reserved |
+| `GET/POST /api/dash/v1/alerting/contact-points`, `GET/PUT/DELETE …/contact-points/{uid}` | Contact point CRUD (#600): write-only secret slots (`SecretInput` in, `SecretStatus` out), `If-Match` on save and delete, soft delete with the uid kept reserved; `managedBy` on a read and a list item, and a list item's `routeCount`, the routes its used-by lists (#763; absent while the policy cannot be read) |
 | `POST /api/dash/v1/alerting/contact-points/{uid}/integrations/{integration}/test`, `GET …/{uid}/used-by` | Real test send (T16-028); blast radius (#635, §4.8.3: routes, rules by basis, scope, digest); `DELETE …/{uid}?confirm=` of a contact point routes use: 403 `org_wide_required`, 428 `confirm_required`, 409 `used_by_changed` |
 | `GET /api/dash/v1/alerting/rules/{uid}/history?from&to&instance&kind&limit&cursor` | A rule's transitions newest first in a window (default 24 h, at most 400 d, carried in the cursor), the window's summary (fired, flaps, last evaluation, acked and MTTA, #640) on the first page; deleted rules by uid with `rule.deleted` (#576 part A, ALR-045, ALR-047) |
 | `GET /api/dash/v1/alerting/rules/{uid}/notifications?from&to&instance&limit&cursor` | What was sent per alert: the frozen jobs' members with their integration and outcome (#576 part A, ALR-068) |
@@ -3018,7 +3134,13 @@ credentials.
 | 1.47-rc | 2026-12-14 | #693 part 1 ([ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), Proposed): new §4.6.2 (origins, merges, roles and topology hops as built: stage-1 results as timed Analysis events stamped at their first read, the origin term, merge sets less sticky and human-resolved incidents, the lowest number survives, combined members, path compression, roles, the write order, routing untouched, the topology seam and its metric, the reads, the roll); new T16-042 (merges keep the lowest number and never re-route); §4.6.1 the score's seams and the Analysis kind in the fold order; §4.15 `originEntity`, member `role`, `mergedInto`, merged incidents never listed; §3 AI-039 and SCN-006 add `TestIncidentStoryboardGrouping` |
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
+| 1.64-rc | 2026-12-22 | #767: T16-028 a test the egress policy refused names the rule, never the destination |
+| 1.63-rc | 2026-12-22 | #763: §4.9 the contact point editor as built; §5.1 the contact point reads give `managedBy` and the list `routeCount`; §3 test ids |
+| 1.62-rc | 2026-12-22 | #754 code reviews r3 and r4: §4.9 an ordered integration gets no resolve while an inhibited member is carried; a routed rule that stops notifying retires no lineage; a superseded job with a known failed attempt counts that failure unless a newer job of its lane was delivered; the pause and meta notes; the fallback edit in admin edits |
+| 1.63-rc | 2026-12-22 | #603: the VAPID key route is revalidated on every use (`private, no-cache`), as the key can be replaced after a KEK loss |
 | 1.61-rc | 2026-12-21 | #755: §4.9 Microsoft Teams as built (one-way through a Workflows webhook: the URL as a credential, the Adaptive Card, its size limit, answers, the roll); T16-014 its HTTP rows; §4.10 notes it; §3 ALR-055 adds `itest:teams-delivery` and `itest:teams-contact-point` |
+| 1.60-rc | 2026-12-22 | #754 code and plan reviews r2: §4.9 PagerDuty's dedup key per integration and lineage, latest-wins order lanes (`order_key`, `order_seq` under the group's lock, supersede by a newer job, hold behind an in-flight one), the claim bound on ordered sends and the accepted residual, the retirement resolve (`retired`, `emptied`), admin edits, the refusals and the roll at migration 41; §3 ALR-055 adds `itest:pagerduty-resolve-handoff` and `itest:delivery-order` |
+| 1.59-rc | 2026-12-17 | #754: §4.9 PagerDuty Events API v2 as built (one-way: settings, the event stored without the routing key, the group id as dedup key, severity mapping, digests one member per event, failure classes, the roll); T16-014 its HTTP rows; §4.10 drops Opsgenie (end of sale) from the v1 tier and the two-way list, JSM Operations stays; §3 ALR-055 adds `itest:pagerduty-delivery` and `itest:pagerduty-contact-point` |
 | 1.58-rc | 2026-12-17 | #602 ([ADR-0085](../adr/0085-credential-requests-in-webhook-delivery.md), Proposed): §4.9 webhook client certificates and OAuth2 client credentials as built (settings, the binding, credential requests before the mark, the token cache, `not_sent`, the roll-out gate); T16-014 the token budget, the `oauth2_token` and `token_rejected` rows, receiver attempts less `not_sent_attempts`; §3 ALR-055 adds `itest:webhook-mtls` and `itest:webhook-oauth2`; the proxy is #602 part B (#750) |
 | 1.57-rc | 2026-12-17 | #647: T16-032 Explore hashes its query under each ref A–D and is covered on the request's tenant binding (a tenantless rule: the first binding); T16-035 the Explore read `GET …/alerting/explore/overlays` (every readable match, no cap, the synthetic `explore` panel, no query text; a match on a ref the condition does not compare draws no line); §4.17 diagram, §8 route row; Satisfies ALR-040 gains `itest:explore-overlays-read` and `unit:rule-query-hash` |
 | 1.56-rc | 2026-12-17 | #744 (owner): §7 evaluation capacity is 2,000 rules and 50,000 instances per tenant-cluster (was 20k and 500k, never an owner decision); §4.2 the worker sizing note (33 ticks/s needed), §4.2.1 and ADR-0073 §12's switch criteria, §10 `bench:leader-capacity` at the new size; T16-018's heartbeat writer bound restated (independent of the rule count; 960 organisations is the boundary at 64 workers and 2 s); §12 the `ALERTS` sample volume at 50,000 instances |

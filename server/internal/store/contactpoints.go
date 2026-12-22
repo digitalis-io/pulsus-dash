@@ -68,6 +68,7 @@ type TestAttempt struct {
 	ResponseLength *int64
 	LatencyMs      *int64
 	ErrorClass     *string
+	Refusal        string // the recorded refusal reason (core.DeliveryRefusals), "" for none (#767)
 }
 
 type contactPointCols struct {
@@ -106,6 +107,7 @@ type ContactPointSummaryRow struct {
 	IsHeartbeat  bool
 	Version      int64
 	UpdatedAt    time.Time
+	ManagedBy    string // "" when NULL (#763)
 	Integrations []IntegrationSummary
 }
 
@@ -126,7 +128,7 @@ func (t *OrgTx) ListContactPoints(ctx context.Context) ([]ContactPointSummaryRow
 	out := make([]ContactPointSummaryRow, 0, len(rows))
 	for _, r := range rows {
 		row := ContactPointSummaryRow{UID: r.Uid, Name: r.Name, IsDefault: r.IsDefault, IsFallback: r.IsFallback, IsHeartbeat: r.IsHeartbeat, Version: r.Version,
-			UpdatedAt: r.UpdatedAt.Time}
+			UpdatedAt: r.UpdatedAt.Time, ManagedBy: text(r.ManagedBy)}
 		if err := json.Unmarshal([]byte(r.Integrations), &row.Integrations); err != nil {
 			return nil, fmt.Errorf("store: list contact points: integrations of %s: %w", r.Uid, err)
 		}
@@ -250,7 +252,7 @@ func (t *OrgTx) DeliveryTestOutcome(ctx context.Context, job uuid.UUID) (TestOut
 		return TestOutcome{}, fmt.Errorf("store: test attempt: %w", err)
 	}
 	out.Attempt = &TestAttempt{Status: a.Status, ResponseCode: optInt(a.ResponseCode), ContentType: optString(a.ResponseContentType),
-		ResponseLength: optInt(a.ResponseLength), LatencyMs: optInt(a.LatencyMs), ErrorClass: optString(a.ErrorClass)}
+		ResponseLength: optInt(a.ResponseLength), LatencyMs: optInt(a.LatencyMs), ErrorClass: optString(a.ErrorClass), Refusal: a.Reason}
 	return out, nil
 }
 

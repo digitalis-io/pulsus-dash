@@ -29,7 +29,7 @@ import (
 )
 
 // InstanceKeyField is the organisation secret that keys instance ids and cursors (owner "orgs").
-const InstanceKeyField = "alerting.instance-key"
+const InstanceKeyField = secrets.InstanceKeyField
 
 // statementTimeout bounds every statement of a read (503 query_timeout past it).
 const statementTimeout = 5 * time.Second
@@ -847,7 +847,7 @@ func (s *Service) Attempts(ctx context.Context, rc *core.RequestCtx, job uuid.UU
 		rows = rows[:min(len(rows), limit)]
 		var page budget
 		for i, r := range rows {
-			reason, err := redactText(rd.pol, r.Reason)
+			reason, err := redactText(rd.pol, string(core.DeliveryRefusal(r.Reason).Shown()))
 			if err != nil {
 				return err
 			}

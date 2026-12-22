@@ -1,0 +1,146 @@
+/** A test send's answer in words (#763 §4.6, ALR-061). */
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { ApiError } from '../../api/types';
+import { tc } from './t';
+import { refusedText, resultText, type TestResult } from './testResult';
+
+const r = (over: Readonly<Record<string, unknown>>): TestResult => ({
+  outcome: 'failed',
+  integration: 's1',
+  kind: 'slack',
+  job: 'j',
+  ...over,
+});
+const text = (over: Readonly<Record<string, unknown>>): string => resultText(r(over), 10).text;
+
+/** The enum of a member of `ContactPointTestResult` in the API document. */
+function members(name: string): string[] {
+  const yaml = readFileSync(join(process.cwd(), '..', 'api', 'openapi.yaml'), 'utf8');
+  const block = yaml.slice(yaml.indexOf('    ContactPointTestResult:'));
+  const list = new RegExp(`\\n {8}${name}: \\{[^\\n]*enum: \\[([^\\]]+)\\]`).exec(block)?.[1] ?? '';
+  return list.split(', ');
+}
+
+describe('test results (#763 §4.6)', () => {
+  it('says what was sent and shows the details', () => {
+    const ok = r({
+      outcome: 'success',
+      latencyMs: 182,
+      status: 200,
+      contentKind: 'text',
+      responseLength: 2,
+    });
+    expect(resultText(ok, 10)).toEqual({
+      tone: 'ok',
+      text: 'Sent. Slack answered 200 in 182 ms. Look for a message marked TEST.',
+      details: 'status 200, answered with text, 2 bytes',
+    });
+    expect(resultText(r({ outcome: 'pending' }), 10)).toMatchObject({
+      tone: 'unknown',
+      text: 'No answer within 10 s. It may still have arrived.',
+    });
+  });
+
+  it.each([
+    [401, 'refused the credential'],
+    [403, 'refused the credential'],
+    [404, 'no longer exists'],
+    [410, 'no longer exists'],
+    [429, 'limiting requests'],
+    [302, 'Redirects are not followed'],
+    [500, 'error of its own'],
+    [400, 'refused the message'],
+  ])('http %d', (status, part) => {
+    expect(text({ class: 'http_status', status })).toContain(part);
+  });
+
+  it('has the texts of a kind first', () => {
+    const teams = r({ kind: 'teams', outcome: 'success', status: 202, latencyMs: 90 });
+    expect(resultText(teams, 10).text).toContain('see the flow’s run history');
+    const paged = text({ kind: 'pagerduty', outcome: 'success', status: 202, latencyMs: 90 });
+    expect(paged).toMatch(/opened an incident marked TEST.*until you resolve it in PagerDuty/);
+    expect(text({ kind: 'pagerduty', class: 'http_status', status: 400 })).toContain(
+      'Check the integration key',
+    );
+    const smtp = { kind: 'email', class: 'smtp_reply' };
+    expect(text({ ...smtp, status: 535 })).toContain('refused the sign-in');
+    expect(text({ ...smtp, status: 550 })).toBe('The mail server refused it (550).');
+    expect(text(smtp)).toContain('does not support these settings');
+  });
+
+  it('has words for every class and reason of the API, never their names', () => {
+    const classes = members('class');
+    const reasons = members('reason');
+    expect(classes.length).toBeGreaterThan(10);
+    expect(reasons.length).toBeGreaterThan(8);
+    const egress = (x: string): boolean => x.startsWith('egress_');
+    const all = [
+      ...classes.map((c) => [c, text({ class: c })] as const),
+      ...reasons.map(
+        (x) => [x, text({ class: egress(x) ? 'internal' : 'not_sent', reason: x })] as const,
+      ),
+    ];
+    for (const [name, words] of all) {
+      expect(words, name).toMatch(/^[A-Z].*\.$/);
+      if (name.includes('_')) expect(words).not.toContain(name);
+    }
+    // Only an unknown class falls back to the unknown text.
+    const unknown = text({ class: 'unknown' });
+    const others = classes.filter((c) => !['unknown', 'http_status', 'not_sent'].includes(c));
+    for (const c of others) expect(text({ class: c }), c).not.toBe(unknown);
+    for (const x of reasons.filter(
+      (y) => y !== 'outcome_unknown' && y !== 'internal' && !egress(y),
+    )) {
+      expect(text({ class: 'not_sent', reason: x }), x).toContain('Nothing was sent');
+    }
+  });
+
+  it.each([
+    ['egress_address', /blocks this address.*may be able to.*egress\.exceptions/],
+    ['egress_host', /only allows listed hosts.*egress\.allow_hosts/],
+    ['egress_mode', /turned sending off.*egress\.mode/],
+  ])('says what the egress policy blocked and who can allow it: %s (#767)', (reason, words) => {
+    expect(text({ class: 'internal', reason })).toMatch(words);
+    expect(text({ class: 'internal', reason })).toMatch(/operator/);
+  });
+
+  it('asks for https, whatever the operator may allow (#767)', () => {
+    expect(text({ class: 'internal', reason: 'egress_scheme' })).toBe('Use an https URL.');
+  });
+
+  it('says that a webhook’s refused address may be its token URL’s (#767)', () => {
+    const of = (kind: string, reason: string): string => text({ kind, class: 'internal', reason });
+    for (const reason of ['egress_address', 'egress_host']) {
+      expect(of('webhook', reason)).toBe(
+        `${of('slack', reason)} With OAuth2 it can be the token URL.`,
+      );
+    }
+    expect(of('webhook', 'egress_scheme')).toBe(of('slack', 'egress_scheme'));
+  });
+
+  it('health says the same of every blocked address (#767)', () => {
+    expect(tc('contacts.refusal.denied_cidr')).toBe('the server’s network rules block its address');
+    expect(tc('contacts.refusal.cluster_cidr')).toBe(tc('contacts.refusal.denied_cidr'));
+  });
+
+  it('keeps the text of an internal failure for a reason it does not know (#767)', () => {
+    const today = text({ class: 'internal' });
+    expect(today).toContain('could not be sent');
+    expect(text({ class: 'internal', reason: 'egress_other' })).toBe(today);
+    expect(text({ class: 'internal', reason: 'constructor' })).toBe(today);
+  });
+
+  it('explains a test that was refused', () => {
+    const hint = (reason: string): ApiError =>
+      new ApiError('conflict', 'm', { detail: { hint: { reason } } });
+    expect(refusedText(hint('test_running')).text).toContain('already running');
+    expect(refusedText(hint('integration_disabled')).text).toContain('enable it');
+    expect(refusedText(hint('delivery_disabled')).text).toContain('turned off');
+    expect(refusedText(hint('test_timeout')).text).toContain('Nothing was sent');
+    expect(refusedText(new ApiError('network', 'm'))).toMatchObject({ tone: 'unknown' });
+    expect(refusedText(new ApiError('invalid', 'm')).text).toContain('correct the settings');
+  });
+});

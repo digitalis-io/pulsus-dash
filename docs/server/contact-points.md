@@ -1,8 +1,8 @@
 # Contact points API
 
 A contact point is a named list of integrations (the [generic webhook](webhook.md),
-[Slack](slack.md) and [email](email.md), #574, [push](push.md), #662, and
-[Microsoft Teams](teams.md), #755) and its delivery settings. This page covers the store and its REST routes under
+[Slack](slack.md) and [email](email.md), #574, [push](push.md), #662,
+[Microsoft Teams](teams.md), #755, and [PagerDuty](pagerduty.md), #754) and its delivery settings. This page covers the store and its REST routes under
 `/api/dash/v1/alerting/contact-points` (#600): how secrets are written and read, the body rules,
 optimistic concurrency, deletion, audit, and the test send of one integration through the
 [delivery engine](alert-delivery.md). The [user guide](../user/alerting.md#contact-points-and-notifications)
@@ -41,6 +41,8 @@ which holds every permission. The routes declare `x-permission` for when permiss
 
 Contact points belong to the organisation (T11-002); every statement runs in an
 organisation-bound transaction under RLS (T11-003), so another organisation's uid answers 404.
+
+The app's screens over these routes are in [Alerts](../client/alerts.md#contact-points-763).
 
 ## Example
 
@@ -90,9 +92,9 @@ that row's time:
 ```
 
 `state` is `healthy`, `degraded`, `failing` or `unknown` (no counted row; `successRatio` is then
-null). `reason` is one of `mode`, `scheme`, `host`, `denied_cidr`, `cluster_cidr` (the egress
+null). `reason` is one of `mode`, `scheme`, `host`, `denied_cidr` (the egress
 policy refused the receiver) or `redirect` (the receiver answered 3xx, which is never followed);
-it names the rule, never the URL or the address ([refusals](alert-delivery.md#refusals)). A later
+it names the rule, never the URL or the address, and a cluster address reads `denied_cidr` too (#767; [refusals](alert-delivery.md#refusals)). A later
 delivery, or a failure of another kind, clears it. Times are ms since the epoch. `health` is
 read-only: a PUT body may carry it (an object), and it is ignored, so a GET body is still a valid
 PUT body.
@@ -132,7 +134,7 @@ its OpenAPI response schema.
 | `/templates/title`, `/templates/text` | absent, `null` or 1 to 16 384 bytes; then the template check below | `contact.templates.<member>.invalid` |
 | `/integrations` | required, at most 20 | `contact.integrations.invalid` |
 | `/integrations/<i>/uid` | `^[a-z0-9][a-z0-9-]{0,19}$`, unique; absent: 8 random `[0-9a-z]` | `contact.integrations.uid.invalid` |
-| `/integrations/<i>/kind` | a registered kind (`webhook`, `slack`, `email`, `push`, `teams`) | `contact.integrations.kind.invalid` |
+| `/integrations/<i>/kind` | a registered kind (`webhook`, `slack`, `email`, `push`, `teams`, `pagerduty`) | `contact.integrations.kind.invalid` |
 | `/integrations/<i>/kind` | the stored kind of the uid, when the uid is stored ([kinds](#kinds)) | `contact.integrations.kind.immutable` |
 | `/integrations/<i>/settings/auth/password` | email: a kept password needs the relay identity it was set for ([email](email.md#settings)) | `contact.secret.rebind_required` |
 | `/integrations/<i>/settings/auth/clientSecret` | webhook oauth2 (#602): a kept client secret needs the token URL and CAs it was set for ([webhook](webhook.md#oauth2-client-credentials)) | `contact.secret.rebind_required` |
@@ -140,10 +142,12 @@ its OpenAPI response schema.
 | `/integrations/<i>/settings/url` | webhook oauth2 (#602): `https`, whatever `egress.allow_http` says | `contact.url.https_required` |
 | `/integrations/<i>/settings/auth/kind`, `…/tls/clientCert` | webhook with oauth2 or a client certificate, while `webhook_auth_v1` is not active ([below](#webhook-client-certificates-and-oauth2)) | `contact.webhook.rollout_pending` |
 | `/integrations/<i>/settings` | an object | `contact.settings.invalid` |
+| `/delivery/sendResolved` | not `false` on a contact point with a pagerduty integration (#754: its incidents close only on a resolve) | `contact.delivery.sendResolved.pagerduty` |
+| `/isHeartbeat` | the heartbeat contact point (the flag set, or kept on a save) has no pagerduty integration (#754) | `contact.isHeartbeat.pagerduty` |
 | a slot | a valid `SecretInput` | `secret.invalid_form`, `secret.empty`, `secret.too_long`, `secret.not_utf8`, `secret.value.nul` |
 | a secret form outside the slots | refused | `secret.inactive` |
-| any setting | the notifier's validation of the resolved settings | its key, for example `contact.url.invalid` ([webhook](webhook.md#settings), [Slack](slack.md#settings), [email](email.md#settings), [push](push.md#settings), [Teams](teams.md#settings) settings; push also needs `server.public_url`: `contact.push.public_url_required` at the settings) |
-| `/version`, `/etag`, `/createdAt`, `/updatedAt`, `/health`, `/limitsState` | integer, string, RFC 3339, object, string; ignored (a read view is a valid write body) | `contact.<name>.invalid` |
+| any setting | the notifier's validation of the resolved settings | its key, for example `contact.url.invalid` ([webhook](webhook.md#settings), [Slack](slack.md#settings), [email](email.md#settings), [push](push.md#settings), [Teams](teams.md#settings), [PagerDuty](pagerduty.md#settings) settings; push also needs `server.public_url`: `contact.push.public_url_required` at the settings) |
+| `/version`, `/etag`, `/createdAt`, `/updatedAt`, `/health`, `/limitsState`, `/managedBy` | integer, string, RFC 3339, object, string, string; ignored (a read view is a valid write body) | `contact.<name>.invalid` |
 
 Validation runs before anything is sealed: a refused body writes no row, secret, data key or audit
 event.
@@ -152,7 +156,7 @@ event.
 
 In OpenAPI, `IntegrationWrite`, `IntegrationCreate` and `Integration` are a `oneOf` over the kinds,
 discriminated by `kind` (#574): `WebhookIntegration*`, `SlackIntegration*`,
-`EmailIntegration*`, `PushIntegration*` (#662) and `TeamsIntegration*` (#755), each closed with its own settings schema, and on read `UnsupportedIntegration`
+`EmailIntegration*`, `PushIntegration*` (#662), `TeamsIntegration*` (#755) and `PagerDutyIntegration*` (#754), each closed with its own settings schema, and on read `UnsupportedIntegration`
 (`unsupported: true`, no settings) for a stored kind this server cannot show. A URL-only webhook
 and a Slack or Teams integration have alike settings; the `kind` constant keeps every body on exactly one
 branch.
@@ -277,6 +281,19 @@ after taking the organisation's routing lock (so a delete racing a save that nam
 point lets exactly one commit), and the API answers 409 `contact_point_in_use` with the versions
 and the number of groups (read after the refused transaction; logged as `contact point in use`).
 
+### `managedBy` and `routeCount`
+
+A read and a list item carry `managedBy` (#763) when something other than the API manages the
+contact point, for example `provisioning:heartbeat`; it is absent otherwise. In a written body it
+must be a string and is ignored (`contact.managedBy.invalid`), like the other read-only members.
+
+A list item carries `routeCount`: the number of routes its used-by answer lists, over the routed
+policy version and the head, with `@default` counted for the default point. It is computed for all
+points in one pass (`policy.RouteCounts`), from a second transaction after the rows, so it can be
+newer than them; a delete is checked against the digest whatever the count said. When the policy
+cannot be read, the list still answers without `routeCount` and one `contact point route counts`
+warning is logged: the rule editor and its preview use this list too.
+
 ### Used-by and a confirmed delete
 
 `GET /{uid}/used-by` (#635, ALR-063) answers what uses the contact point, read in one
@@ -361,12 +378,13 @@ is cut at `expires_at`. So a test sends at most once, never
 after the API answered. A test is pending while its job is unexpired or one of its sends is still
 in flight; only then is a second test of the integration refused.
 
-The result has enums and numbers only, never receiver text:
+The result has enums and numbers only, never receiver text or any part of the destination:
 
 | Job | Result |
 |---|---|
 | `delivered` | `{outcome: success, status, contentKind, responseLength, latencyMs}` (email: `status` 250, `contentKind` `none`) |
 | `failed` with a send | `{outcome: failed, class, latencyMs}` and `status`, `contentKind`, `responseLength` when the receiver answered |
+| `failed`, refused by the egress policy (#767), the send or its OAuth2 token request | `{outcome: failed, class: internal, reason: egress_…}` |
 | `failed`, outcome lost | `{outcome: failed, class: unknown, reason: outcome_unknown}` |
 | `failed` by its OAuth2 token request (#602), no send | `{outcome: failed, class: oauth2_token}` (the recorded `token_class`) |
 | `failed` before a send, or `expired` | `{outcome: failed, class: not_sent, reason}` |
@@ -378,7 +396,9 @@ Every result has `integration`, `kind` and `job`. `class` is one of the eleven s
 reply code (a 550 is `{outcome: failed, status: 550, class: smtp_reply}`); a send the SMTP client
 stopped itself (`starttls_unavailable`, …) has class `smtp_reply` and no `status`. `reason` is one of
 `contact_point_deleted`, `integration_removed`, `integration_disabled`, `kind_unsupported`,
-`settings_invalid`, `secret_unusable`, `redaction_failed`, `outcome_unknown`, `expired`, `internal`.
+`settings_invalid`, `secret_unusable`, `redaction_failed`, `outcome_unknown`, `expired`, `internal`, `egress_mode`, `egress_scheme`,
+`egress_host`, `egress_address`. The last four come with class `internal`: a client that does not know
+them still reads an internal failure. `egress_address` covers both address rules ([what a tenant learns](egress.md#what-a-tenant-learns)).
 `contentKind` is `json`, `text`, `html`, `xml`, `other` or `none`. A receiver code outside
 100–599 is a failed send with class `internal` and no `status`. A mark that fails before the
 deadline (the worker's database connection lost, or its commit's answer lost) answers
@@ -416,11 +436,12 @@ is sent. A save that changes nothing writes nothing.
 
 `contact point saved` (`op` create or update, `contact_point`, `version`, `integrations`,
 `request_id`), `contact point deleted`, and `contact point test` (`contact_point`, `integration`,
-`job`, `outcome`, `elapsed_ms`). Bodies are never logged.
+`job`, `outcome`, `elapsed_ms`), and `contact point route counts` (a warning: the list was answered
+without them). Bodies are never logged.
 
 ## Not built yet
 
-The editor screen (ALR-060), the "used by" screen (ALR-063; the API is built, #635), import (ALR-059), testing unsaved settings,
+Last-7-day delivery counts and the latest failure (ALR-060 needs a new aggregate), import (ALR-059), testing unsaved settings,
 `managed_by` beyond the deployment heartbeat's point, name uniqueness, the Slack and Teams apps (ALR-057), a
 default rate limit for new contact points, a webhook proxy with destination pinning (#750),
 the rule and past-firing preview (#628 part 2), and permission enforcement (#393).
@@ -431,4 +452,5 @@ Used-by and the confirmed delete (#635, `itest:contact-point-used-by`, PG 15 and
 `internal/alerting/contacts`): `TestUsedByThreeRoutes41Rules` (3 routes, 41 rules: 30 observed, 11
 predicted), `TestUsedByDynamicLabel` (possible rules), `TestUsedByScopes` (a scoped caller's view,
 digest and 403), `TestDeleteNeedsConfirm` (428, 409 `used_by_changed`, 409 `contact_point_in_use`,
-204) and `TestUsedByDefault` (the default contact point and an owner-of-origin route; version 0).
+204), `TestListRouteCountAndManaged` and `TestListWithoutPolicy` (#763: the list's members, and the
+list while the policy cannot be read; `TestRouteCountsMatchUsedBy` is the unit test) and `TestUsedByDefault` (the default contact point and an owner-of-origin route; version 0).

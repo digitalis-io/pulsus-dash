@@ -121,6 +121,7 @@ type (
 		Integrations []cpIntegrationJSON        `json:"integrations"`
 		Health       *cpHealthJSON              `json:"health,omitempty"`
 		LimitsState  string                     `json:"limitsState,omitempty"`
+		ManagedBy    string                     `json:"managedBy,omitempty"`
 	}
 	// cpHealthJSON is ContactPointHealth: the alerting status's health fields (core.DeliveryHealth
 	// over the same rows) plus the refusal reason (#615).
@@ -149,6 +150,8 @@ type (
 		Version      int64                      `json:"version"`
 		UpdatedAt    time.Time                  `json:"updatedAt"`
 		Integrations []cpIntegrationSummaryJSON `json:"integrations"`
+		ManagedBy    string                     `json:"managedBy,omitempty"`
+		RouteCount   *int                       `json:"routeCount,omitempty"`
 	}
 	cpListJSON struct {
 		Items     []cpSummaryJSON `json:"items"`
@@ -180,7 +183,7 @@ func toCPJSON(c core.ContactPoint) cpJSON {
 	out := cpJSON{UID: c.UID, Name: c.Name, IsDefault: c.IsDefault, IsFallback: c.IsFallback, IsHeartbeat: c.IsHeartbeat, Version: c.Version,
 		ETag:      strconv.FormatInt(c.Version, 10),
 		CreatedAt: c.CreatedAt.UTC(), UpdatedAt: c.UpdatedAt.UTC(), Delivery: c.Delivery, Templates: c.Templates, Integrations: make([]cpIntegrationJSON, 0, len(c.Integrations)),
-		LimitsState: c.LimitsState}
+		LimitsState: c.LimitsState, ManagedBy: c.ManagedBy}
 	for _, i := range c.Integrations {
 		out.Integrations = append(out.Integrations, cpIntegrationJSON{UID: i.UID, Kind: i.Kind, Disabled: i.Disabled, Settings: i.Settings,
 			Unsupported: i.Unsupported})
@@ -189,7 +192,7 @@ func toCPJSON(c core.ContactPoint) cpJSON {
 		state, ratio, delivered, failed, lastDelivered, lastFailed := core.DeliveryHealth(h.Outcomes)
 		out.Health = &cpHealthJSON{WindowSeconds: int64(core.DeliveryHealthWindow / time.Second), State: string(state),
 			SuccessRatio: ratio, Delivered: delivered, Failed: failed, LastDeliveredAt: epochOrNil(lastDelivered),
-			LastFailedAt: epochOrNil(lastFailed), Reason: string(h.Reason)}
+			LastFailedAt: epochOrNil(lastFailed), Reason: string(h.Reason.Shown())}
 		if h.ReasonAt != nil {
 			out.Health.ReasonAt = epochOrNil(*h.ReasonAt)
 		}
@@ -320,7 +323,7 @@ func (a *contactRoutes) list(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Items = append(out.Items, cpSummaryJSON{UID: s.UID, Name: s.Name, IsDefault: s.IsDefault, IsFallback: s.IsFallback, IsHeartbeat: s.IsHeartbeat,
 			Version:   s.Version,
-			UpdatedAt: s.UpdatedAt.UTC(), Integrations: integs})
+			UpdatedAt: s.UpdatedAt.UTC(), Integrations: integs, ManagedBy: s.ManagedBy, RouteCount: s.RouteCount})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

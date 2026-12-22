@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.25-rc · 2026-12-17 |
+| **Version** | 1.26-rc · 2026-12-21 |
 | **Milestone** | M-UI1 (gateway, planner host, PulsusDB client, L1 cache, self-telemetry) → M-UI3 (split roles, Redis L2, workers, leases) → M-UI4 (evaluator, notifier, ai roles, HA) → M-UI6 (OIDC auth, multi-tenant quotas UI, audit export) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (supersedes ADR-0001 for the server), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T06-bff-architecture.md (not tracked) |
@@ -677,7 +677,8 @@ The 1 % explain sample compares the predicted level with PulsusDB's `rollup_rout
 **Implemented keys (#59).** The Go server reads the subset its features need. Today these are
 `server.roles`, `server.listen` and `server.shutdown_grace`;
 `postgres.app_url_ref` (serve, as `pulsus_app`), `postgres.owner_url_ref` (migrate, as
-`pulsus_owner`) and `postgres.pool_max`; the first-run seed `datasource.{url, slug, database,
+`pulsus_owner`), `postgres.maint_url_ref` (#603: the `secrets rewrap`, `check` and `recover` commands
+only, as `pulsus_maint`; never `serve`) and `postgres.pool_max`; the first-run seed `datasource.{url, slug, database,
 scope_org_id, credentials_ref}` and `bootstrap.{org_slug, org_name}`, which replace
 `datasources_bootstrap` above; `log.{level, format}`; `allow_inline_secrets`; (#62) `pulsusdb.tenant_concurrency` (default
 16, 1 to 1024: PulsusDB calls in flight per tenant binding, §4.10); and (#554)
@@ -1066,3 +1067,4 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.23-rc | 2026-12-12 | #578: §4.10 v1 note: the backtest priority (`PriorityBacktest`) is served in the Interactive lane and budget, never the Alerting one (T16-010) |
 | 1.24-rc | 2026-12-15 | #721: §4.8 `dash_job_lag_seconds{job}` is a histogram (queue entry to run start, buckets with 1 s exact; one `job` per job kind, `rca1` first), not a gauge: a gauge gives no p99; §7 stage-1 kick-off runs on the alerting leader (ADR-0082), measured by the histogram's p99, `load:rca-stage1-lag`; §3 PRF-013: the gate runs on the stage-1 lag corpus until #720 moves it to the T05 §4.5 replay corpus |
 | 1.25-rc | 2026-12-17 | #744: §4.10 v1 note: the alerting lane's default of 32 restated against T16 §7's 2,000 rules per minute (about 19× at 50 ms; the default is unchanged) |
+| 1.26-rc | 2026-12-21 | #603: §4.9 implemented keys add `postgres.maint_url_ref`, read only by the `secrets` commands |

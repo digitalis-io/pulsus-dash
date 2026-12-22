@@ -7,6 +7,8 @@ export const routeModules = {
   admin: () => import('../pages/admin/AdminPage'),
   alertRules: () => import('../pages/alerts/RulesPage'),
   alertRule: () => import('../pages/alerts/RuleEditorPage'),
+  contactPoints: () => import('../pages/alerts/contacts/ContactPointsPage'),
+  contactPoint: () => import('../pages/alerts/contacts/ContactPointEditorPage'),
   signedOut: () => import('../pages/SignedOutPage'),
 } as const;
 

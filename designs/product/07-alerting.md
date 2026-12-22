@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.0-rc8 · 2026-12-17 |
+| **Version** | 1.0-rc9 · 2026-12-17 |
 | **Requirement area** | `ALR` |
 | **Source draft** | plans/07-alerting.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [02](02-information-architecture.md), [03](03-interaction-model.md), [04](04-surfaces.md), [05](05-visualisation-catalogue.md), [06](06-ai-copilot.md), [09](09-performance-contract.md), [11](11-enterprise.md), [15](15-estate-navigation.md) |
@@ -1294,7 +1294,7 @@ The aim is parity with the contact points of existing alerting systems (includin
 |---|---|---|---|
 | **Chat** | Slack (app, with buttons), Microsoft Teams (app / workflows webhook), Google Chat, Mattermost, Cisco Webex, Discord, Telegram, Rocket.Chat, Zulip | Slack & Teams: ack / silence / open RCA / assign from the message; updates edit the same message in place | Slack, Teams, Google Chat, Webhook-based chat **v1**; others **v2** |
 | **Regional chat** | DingTalk, WeCom, Feishu/Lark, LINE, Threema | — | **v2** (parity with existing alerting systems) |
-| **Paging / on-call** | PagerDuty (Events v2), Atlassian JSM Operations (and Opsgenie, which is end-of-life), Splunk On-Call (VictorOps), incident.io, Rootly, FireHydrant, xMatters, Squadcast, Zenduty, Better Stack, other external on-call / incident tools | Ack/resolve sync both ways where the API allows | PagerDuty, JSM/Opsgenie, incident.io **v1**; others **v2** |
+| **Paging / on-call** | PagerDuty (Events v2), Atlassian JSM Operations, Splunk On-Call (VictorOps), incident.io, Rootly, FireHydrant, xMatters, Squadcast, Zenduty, Better Stack, other external on-call / incident tools | Ack/resolve sync both ways where the API allows | PagerDuty, JSM Operations, incident.io **v1**; others **v2** |
 | **ITSM / ticketing** | ServiceNow (incident + event management, CMDB CI linking), Jira / JSM (create & transition issues), BMC Helix, Freshservice, Zendesk (for support-facing Journeys) | Ticket status ↔ incident status | ServiceNow, Jira **v1**; others **v2** |
 | **Email** | SMTP (TLS, auth), Amazon SES, SendGrid; HTML + plain-text templates; digest mode | — | **v1** |
 | **SMS / voice** | Twilio (SMS, voice call with TTS and press-1-to-ack), Vonage, Amazon SNS SMS | Voice ack via DTMF | **v2** |
@@ -1313,8 +1313,8 @@ The aim is parity with the contact points of existing alerting systems (includin
 **MUST** · M-UI4 · SRE, NOC, Platform, Admin
 
 Every endpoint marked **v1** in Table 7.1 MUST be available as a contact-point integration:
-Slack, Microsoft Teams, Google Chat, webhook-based chat, PagerDuty, JSM Operations / Opsgenie,
-incident.io, ServiceNow, Jira, email (SMTP, SES, SendGrid, with digest mode), Pulsus PWA push,
+Slack, Microsoft Teams, Google Chat, webhook-based chat, PagerDuty, JSM Operations, incident.io,
+ServiceNow, Jira, email (SMTP, SES, SendGrid, with digest mode), Pulsus PWA push,
 generic webhook (templated body, HMAC, mTLS, custom headers, OAuth2 client credentials),
 Alertmanager-compatible webhook, forwarding to an external Alertmanager, and Kafka.
 
@@ -1848,6 +1848,7 @@ alerting test suite runs, then every test passes.
 | 1.0-rc5 | 2026-12-03 | #600: ALR-061 shows the status, content kind, response length and result instead of a body excerpt, applying the T16-028 revision of #571 (receiver text can carry a secret) |
 | 1.0-rc6 | 2026-12-13 | #684: Table 4.3 SLO burn takes its policy inline on an error-ratio ref (objective, 1–4 window pairs of long, short and factor) and fires when both windows of some pair burn the budget faster than the factor; SLO objects that generate the policy are later (T16 §4.1, T16-041) |
 | 1.0-rc7 | 2026-12-13 | #627: ALR-099 Save paused creates the rule paused in the same write, and the editor offers Pause and Resume |
+| 1.0-rc9 | 2026-12-17 | #754 (owner, 2026-12-17): Table 7.1 and ALR-055 drop Opsgenie (end of sale); JSM Operations stays. Acceptance unchanged |
 | 1.0-rc8 | 2026-12-17 | #647: ALR-040 draws the threshold line only when the viewport's query is the one the threshold compares; otherwise the lane and the list row name the threshold's query (no query text). Acceptance unchanged |
 
 ## Resolved during formalisation

@@ -35,7 +35,9 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/oauth2cc"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/pagerduty"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/push"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/slack"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/teams"
@@ -82,6 +84,31 @@ func (b *syncBuffer) Bytes() []byte {
 
 var registerOnce sync.Once
 
+// registerNotifiers registers the kinds as serve's registerIntegrations does: webhook, Slack and
+// push take http URLs exactly when the egress policy does, and Teams never. A worker is only ever
+// started with the notifiers of its own policy (workerWith), so a test cannot pair a notifier that
+// accepts http with a policy that refuses it (#767). PagerDuty's endpoints are the exception: the
+// process-wide Events v2 stub (#754), which is plain http.
+func registerNotifiers(t *testing.T, p egress.Policy) {
+	t.Helper()
+	notify.Register(webhook.New(webhook.Options{AllowHTTP: p.AllowHTTP, Tokens: contactsTokens}))
+	notify.Register(slack.New(slack.Options{AllowHTTP: p.AllowHTTP}))
+	notify.Register(teams.New(teams.Options{}))
+	em, err := email.New(email.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	notify.Register(em)
+	notify.Register(push.New(push.Options{AllowHTTP: p.AllowHTTP, PublicURL: "https://dash.example.test"}))
+	ev := notifytest.PagerDutyEvents().EnqueueURL()
+	notify.Register(pagerduty.New(pagerduty.Options{AllowHTTP: true, URLs: map[string]string{"us": ev, "eu": ev}}))
+}
+
+// loopbackPolicy is mode open with the env organisation's exception for 127.0.0.0/8.
+func (e *env) loopbackPolicy(allowHTTP bool) egress.Policy {
+	return egress.Policy{Mode: egress.ModeOpen, AllowHTTP: allowHTTP, Exceptions: map[core.OrgID][]netip.Prefix{e.org: {netip.MustParsePrefix("127.0.0.0/8")}}}
+}
+
 // contactsTokens is the registered webhook's OAuth2 token cache (#602).
 var contactsTokens *oauth2cc.Cache
 
@@ -101,7 +128,6 @@ type env struct {
 	org    core.OrgID
 	ring   *secrets.Keyring
 	sec    *secrets.Store
-	eg     *egress.Client
 	logs   *syncBuffer
 	logger *slog.Logger
 	svc    *contacts.Service
@@ -148,17 +174,6 @@ func newEnv(t *testing.T, c storetest.Cluster, o envOpts) *env {
 		if contactsTokens, err = oauth2cc.NewCache(oauth2cc.CacheOptions{}); err != nil {
 			panic(err)
 		}
-		notify.Register(webhook.New(webhook.Options{Tokens: contactsTokens}))
-		// Slack takes http URLs here (a plain httptest receiver; its worker's egress allows http).
-		notify.Register(slack.New(slack.Options{AllowHTTP: true}))
-		// Teams takes http URLs here only, for the plain httptest stub (serve never sets it).
-		notify.Register(teams.New(teams.Options{AllowHTTP: true}))
-		em, err := email.New(email.Options{})
-		if err != nil {
-			panic(err)
-		}
-		notify.Register(em)
-		notify.Register(push.New(push.Options{PublicURL: "https://dash.example.test"}))
 	})
 	tdb := storetest.NewDB(t, c)
 	seed := func() (core.BootstrapSeed, error) {
@@ -181,8 +196,7 @@ func newEnv(t *testing.T, c storetest.Cluster, o envOpts) *env {
 	logger := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	e := &env{tdb: tdb, db: db, org: core.OrgID(org), ring: newKeyring(t), logs: logs, logger: logger}
 	e.sec = secrets.New(db, e.ring, logger)
-	e.eg = egress.New(egress.Policy{Mode: egress.ModeOpen, Exceptions: map[core.OrgID][]netip.Prefix{e.org: {netip.MustParsePrefix("127.0.0.0/8")}}},
-		egress.Options{})
+	registerNotifiers(t, e.loopbackPolicy(false))
 	svcURL := tdb.AppURL
 	if o.proxy {
 		e.px = newProxy(t, tdb.AppURL)
@@ -495,13 +509,15 @@ func (e *env) worker(t *testing.T) *running { return e.workerOn(t, e.db, 4, nil)
 // workerOn starts a worker on db with n runs and the worker hook at (nil: none).
 func (e *env) workerOn(t *testing.T, db *store.Db, n int, at func(notify.HookPoint, *notify.HookInfo) bool) *running {
 	t.Helper()
-	return e.workerWith(t, db, n, at, e.eg)
+	return e.workerWith(t, db, n, at, e.loopbackPolicy(false), nil)
 }
 
-// workerWith is workerOn with the egress client eg.
-func (e *env) workerWith(t *testing.T, db *store.Db, n int, at func(notify.HookPoint, *notify.HookInfo) bool, eg *egress.Client) *running {
+// workerWith is workerOn under the egress policy p, with the notifiers p gives and the resolver res
+// (nil: the system's).
+func (e *env) workerWith(t *testing.T, db *store.Db, n int, at func(notify.HookPoint, *notify.HookInfo) bool, p egress.Policy, res egress.Resolver) *running {
 	t.Helper()
-	opts := notify.Options{DB: db, Secrets: secrets.New(db, e.ring, e.logger), Egress: eg, Templates: templates.New(), Workers: n, Poll: 200 * time.Millisecond,
+	registerNotifiers(t, p)
+	opts := notify.Options{DB: db, Secrets: secrets.New(db, e.ring, e.logger), Egress: egress.New(p, egress.Options{Resolver: res}), Templates: templates.New(), Workers: n, Poll: 200 * time.Millisecond,
 		PublicURL: "https://dash.example.test", Version: "1.0.0-test", Logger: e.logger, Registerer: prometheus.NewRegistry(),
 		Rand: func() float64 { return 0 }}
 	if db == e.db {

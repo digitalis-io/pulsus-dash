@@ -124,7 +124,7 @@ func (n *Notifier) SecretRefs(raw json.RawMessage) (map[string]uuid.UUID, error)
 func (n *Notifier) Send(ctx context.Context, _ *notify.RenderedNotification, dc *notify.DeliveryCtx) (notify.Receipt, error) {
 	u, ok := dc.Secrets[urlKey]
 	if !ok || !n.checkURL(string(u)) {
-		return notify.Receipt{}, errBadURL
+		return notify.Receipt{}, form.StoredURLError(dc.Egress, string(u), errBadURL)
 	}
 	h := http.Header{}
 	h.Set("Content-Type", "application/json")

@@ -688,7 +688,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The organisation's VAPID public key (#662, RFC 8292): the applicationServerKey a browser subscribes with before a push integration is saved. The key pair is organisation-owned (secret owner {orgs, <org>, alerting.push.vapid}), created on first use by any replica (one key, one secret.create audit) and not rotated in v1. Privately cacheable for an hour. Hand-written handler; excluded from server generation. */
+        /** @description The organisation's VAPID public key (#662, RFC 8292): the applicationServerKey a browser subscribes with before a push integration is saved. The key pair is organisation-owned (secret owner {orgs, <org>, alerting.push.vapid}), created on first use by any replica (one key, one secret.create audit) and replaced only after the loss of the key-encryption key. The browser revalidates it on every use. Hand-written handler; excluded from server generation. */
         get: operations["getPushVapidKey"];
         put?: never;
         post?: never;
@@ -3197,7 +3197,7 @@ export interface components {
             /** Format: int64 */
             latencyMs?: number;
             errorClass?: string;
-            /** @description Redacted for display */
+            /** @description Redacted for display; a blocked address is denied_cidr, whichever address rule refused it (#767) */
             reason?: string;
         };
         AttemptPage: {
@@ -4078,6 +4078,81 @@ export interface components {
             disabled: boolean;
             settings: components["schemas"]["PushSettings"];
         };
+        /** @description A static custom detail sent in the event's custom_details (#754): the key unique, 1 to 64 bytes, not text, firing, resolved, labels, reason or incident (contact.customDetails.key.invalid); the value at most 1024 bytes (contact.customDetails.value.invalid). Both pass the redaction policy. */
+        PagerDutyCustomDetail: {
+            key: string;
+            value: string;
+        };
+        /** @description A PagerDuty integration's settings as read (#754): the Events API v2 routing key (a secret), the region, the severity and the custom details. */
+        PagerDutySettings: {
+            routingKey: components["schemas"]["SecretStatus"];
+            /** @enum {string} */
+            region?: "us" | "eu";
+            /** @enum {string} */
+            severity?: "auto" | "critical" | "error" | "warning" | "info";
+            customDetails?: components["schemas"]["PagerDutyCustomDetail"][];
+        };
+        /** @description A PagerDuty integration's settings on update; an omitted routingKey keeps the stored one. */
+        PagerDutySettingsWrite: {
+            routingKey?: components["schemas"]["SecretInput"];
+            /**
+             * @description The PagerDuty service region whose Events API v2 endpoint receives the events
+             * @default us
+             * @enum {string}
+             */
+            region: "us" | "eu";
+            /**
+             * @description The event severity; auto maps the alerts' severity label (SEV1 critical, SEV2 error, SEV3 warning, SEV4 info; error without one) and sends a test as info
+             * @default auto
+             * @enum {string}
+             */
+            severity: "auto" | "critical" | "error" | "warning" | "info";
+            customDetails?: components["schemas"]["PagerDutyCustomDetail"][];
+        };
+        /** @description A PagerDuty integration's settings on create: the routing key (the integration key of an Events API v2 integration on a PagerDuty service: 32 letters and digits; contact.routingKey.invalid). */
+        PagerDutySettingsCreate: {
+            routingKey: components["schemas"]["SecretInput"];
+            /**
+             * @default us
+             * @enum {string}
+             */
+            region: "us" | "eu";
+            /**
+             * @default auto
+             * @enum {string}
+             */
+            severity: "auto" | "critical" | "error" | "warning" | "info";
+            customDetails?: components["schemas"]["PagerDutyCustomDetail"][];
+        };
+        PagerDutyIntegrationWrite: {
+            uid?: components["schemas"]["IntegrationUid"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "pagerduty";
+            /** @default false */
+            disabled: boolean;
+            settings: components["schemas"]["PagerDutySettingsWrite"];
+        };
+        PagerDutyIntegrationCreate: {
+            uid?: components["schemas"]["IntegrationUid"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "pagerduty";
+            /** @default false */
+            disabled: boolean;
+            settings: components["schemas"]["PagerDutySettingsCreate"];
+        };
+        PagerDutyIntegration: {
+            uid: components["schemas"]["IntegrationUid"];
+            /** @constant */
+            kind: "pagerduty";
+            disabled: boolean;
+            settings: components["schemas"]["PagerDutySettings"];
+        };
         EmailAuth: {
             username: string;
             password?: components["schemas"]["SecretStatus"];
@@ -4186,11 +4261,11 @@ export interface components {
             unsupported: true;
         };
         /** @description One integration as written on update, by kind (#574). A stored uid keeps its kind: another kind under it is contact.integrations.kind.immutable (remove it and add one under a new uid). */
-        IntegrationWrite: components["schemas"]["WebhookIntegrationWrite"] | components["schemas"]["SlackIntegrationWrite"] | components["schemas"]["TeamsIntegrationWrite"] | components["schemas"]["EmailIntegrationWrite"] | components["schemas"]["PushIntegrationWrite"];
+        IntegrationWrite: components["schemas"]["WebhookIntegrationWrite"] | components["schemas"]["SlackIntegrationWrite"] | components["schemas"]["TeamsIntegrationWrite"] | components["schemas"]["EmailIntegrationWrite"] | components["schemas"]["PushIntegrationWrite"] | components["schemas"]["PagerDutyIntegrationWrite"];
         /** @description One integration as created, by kind (#574), with its required secrets. */
-        IntegrationCreate: components["schemas"]["WebhookIntegrationCreate"] | components["schemas"]["SlackIntegrationCreate"] | components["schemas"]["TeamsIntegrationCreate"] | components["schemas"]["EmailIntegrationCreate"] | components["schemas"]["PushIntegrationCreate"];
+        IntegrationCreate: components["schemas"]["WebhookIntegrationCreate"] | components["schemas"]["SlackIntegrationCreate"] | components["schemas"]["TeamsIntegrationCreate"] | components["schemas"]["EmailIntegrationCreate"] | components["schemas"]["PushIntegrationCreate"] | components["schemas"]["PagerDutyIntegrationCreate"];
         /** @description One integration as read, by kind (#574); an integration whose kind this server cannot show is UnsupportedIntegration. */
-        Integration: components["schemas"]["WebhookIntegration"] | components["schemas"]["SlackIntegration"] | components["schemas"]["TeamsIntegration"] | components["schemas"]["EmailIntegration"] | components["schemas"]["PushIntegration"] | components["schemas"]["UnsupportedIntegration"];
+        Integration: components["schemas"]["WebhookIntegration"] | components["schemas"]["SlackIntegration"] | components["schemas"]["TeamsIntegration"] | components["schemas"]["EmailIntegration"] | components["schemas"]["PushIntegration"] | components["schemas"]["PagerDutyIntegration"] | components["schemas"]["UnsupportedIntegration"];
         /** @description A contact point's template overrides (#573, ALR-064): Go template syntax over the notification data model (T16 §4.11). An absent or null member renders the default. Checked at save: a template that does not parse, uses a forbidden function or form, or fails on the sample notification is contact.templates.<member>.invalid; one over its budget contact.templates.<member>.budget. */
         ContactPointTemplates: {
             /** @description The title template (null = the default); finished to at most 250 characters */
@@ -4384,8 +4459,8 @@ export interface components {
         };
         PreviewPayload: {
             /** @enum {string} */
-            kind: "webhook" | "slack" | "teams";
-            /** @description The exact body */
+            kind: "webhook" | "slack" | "teams" | "pagerduty";
+            /** @description The exact body (pagerduty: the stored event, without its routing key) */
             raw: string;
         } | {
             /** @enum {string} */
@@ -4430,7 +4505,7 @@ export interface components {
             };
             errors: components["schemas"]["TemplatePreviewError"][];
         };
-        /** @description A contact point as written. uid on create (absent = generated); on PUT absent or the path's. version, etag, createdAt, updatedAt and health are type-checked and ignored, so a GET body is a valid PUT body. */
+        /** @description A contact point as written. uid on create (absent = generated); on PUT absent or the path's. version, etag, createdAt, updatedAt, health, limitsState and managedBy are type-checked and ignored, so a GET body is a valid PUT body. */
         ContactPointWrite: {
             uid?: string;
             name: string;
@@ -4455,6 +4530,8 @@ export interface components {
             readonly health?: Record<string, never>;
             /** @description The read view's rate-limit activation (#633); ignored */
             readonly limitsState?: string;
+            /** @description The read view's managedBy (#763); ignored */
+            readonly managedBy?: string;
         };
         /** @description A contact point as created (uid absent = generated). As ContactPointWrite, with each integration's required secrets. */
         ContactPointCreate: {
@@ -4487,6 +4564,8 @@ export interface components {
             readonly health?: Record<string, never>;
             /** @description The read view's rate-limit activation (#633); ignored */
             readonly limitsState?: string;
+            /** @description The read view's managedBy (#763); ignored */
+            readonly managedBy?: string;
         };
         ContactPoint: {
             uid: string;
@@ -4512,6 +4591,8 @@ export interface components {
              * @enum {string}
              */
             readonly limitsState?: "pending_upgrade" | "active" | "deactivated";
+            /** @description What manages the contact point (#763), such as provisioning:heartbeat; absent when it is edited here */
+            readonly managedBy?: string;
         };
         /** @description The delivery health over the last windowSeconds (T16-016; GET only, read-only), derived as AlertingContactPointHealth (the alerting status) from the same rows, so both agree: test sends are not counted. reason and reasonAt are present when the newest finished notification row was refused (#615); the reason is a fixed token, never the URL or the address. */
         ContactPointHealth: {
@@ -4537,8 +4618,11 @@ export interface components {
              * @description ms since the epoch; null is none
              */
             lastFailedAt: number | null;
-            /** @enum {string} */
-            reason?: "mode" | "scheme" | "host" | "denied_cidr" | "cluster_cidr" | "redirect";
+            /**
+             * @description denied_cidr: the policy blocks the address (every address rule gives this one value, #767)
+             * @enum {string}
+             */
+            reason?: "mode" | "scheme" | "host" | "denied_cidr" | "redirect";
             /**
              * Format: int64
              * @description ms since the epoch
@@ -4561,6 +4645,10 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
             integrations: components["schemas"]["IntegrationSummary"][];
+            /** @description What manages the contact point (#763), such as provisioning:heartbeat; absent when it is edited here */
+            managedBy?: string;
+            /** @description The number of routes its used-by answer lists (#763, ALR-063); absent while the notification policy cannot be read */
+            routeCount?: number;
         };
         ContactPointList: {
             items: components["schemas"]["ContactPointSummary"][];
@@ -4575,7 +4663,7 @@ export interface components {
             error: components["schemas"]["ErrorBody"];
             current: components["schemas"]["ContactPoint"];
         };
-        /** @description The answer of a test send (T16-028); enums and numbers only, never receiver text. latencyMs when a send started; status, contentKind and responseLength when the receiver answered; class when failed; reason when not sent or the outcome is unknown. */
+        /** @description The answer of a test send (T16-028); enums and numbers only, never receiver text or any part of the destination. latencyMs when a send started; status, contentKind and responseLength when the receiver answered; class when failed; reason when not sent, the outcome is unknown, or the egress policy refused the destination (class internal, reason egress_*, */
         ContactPointTestResult: {
             /** @enum {string} */
             outcome: "success" | "failed" | "pending";
@@ -4596,8 +4684,11 @@ export interface components {
              * @enum {string}
              */
             class?: "http_status" | "smtp_reply" | "oauth2_token" | "body_too_large" | "canceled" | "timeout" | "dns" | "connect_refused" | "connection_reset" | "tls" | "internal" | "not_sent" | "unknown";
-            /** @enum {string} */
-            reason?: "contact_point_deleted" | "integration_removed" | "integration_disabled" | "kind_unsupported" | "settings_invalid" | "secret_unusable" | "redaction_failed" | "outcome_unknown" | "expired" | "internal";
+            /**
+             * @description egress_mode: outbound notifications are off; egress_scheme: the URL is not https; egress_host: the host is not on the allowlist; egress_address: the policy blocks its address (every address rule gives this one value)
+             * @enum {string}
+             */
+            reason?: "contact_point_deleted" | "integration_removed" | "integration_disabled" | "kind_unsupported" | "settings_invalid" | "secret_unusable" | "redaction_failed" | "outcome_unknown" | "expired" | "internal" | "egress_mode" | "egress_scheme" | "egress_host" | "egress_address";
         };
         /** @description GET /api/dash/v1/alerting/status (T16-039). Times are ms since the epoch and ages ms on the Postgres clock. */
         AlertingStatus: {
@@ -7858,7 +7949,7 @@ export interface operations {
             /** @description The public key */
             200: {
                 headers: {
-                    /** @description private, max-age=3600 */
+                    /** @description private, no-cache */
                     "Cache-Control"?: string;
                     [name: string]: unknown;
                 };

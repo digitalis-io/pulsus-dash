@@ -17,6 +17,7 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/pagerduty"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 	"github.com/digitalis-io/pulsus-dash/server/internal/spec"
@@ -316,9 +317,9 @@ func prepare(raw []byte, pathUID string, stored []integ) (*prepared, error) {
 			if _, ok := v.(map[string]any); !ok {
 				is.add(ptr, "contact.health.invalid")
 			}
-		case "limitsState": // read-only (#633), ignored
+		case "limitsState", "managedBy": // read-only (#633, #763), ignored
 			if _, ok := v.(string); !ok {
-				is.add(ptr, "contact.limitsState.invalid")
+				is.add(ptr, "contact."+k+".invalid")
 			}
 		case "createdAt", "updatedAt":
 			s, _ := v.(string)
@@ -340,6 +341,11 @@ func prepare(raw []byte, pathUID string, stored []integ) (*prepared, error) {
 	for i := range p.Integrations {
 		p.resolve(i, stored, is)
 	}
+	// A PagerDuty incident is closed only by a resolve (#754): its contact point always sends
+	// resolved notifications.
+	if !p.Delivery.SendResolved && hasPagerDuty(p.Integrations) {
+		is.add("/delivery/sendResolved", "contact.delivery.sendResolved.pagerduty")
+	}
 	// Stored fields the request drops (a removed integration, header or signing, a kind change)
 	// are cleared.
 	for f := range p.storedRefs {
@@ -355,6 +361,11 @@ func prepare(raw []byte, pathUID string, stored []integ) (*prepared, error) {
 		return nil, err
 	}
 	return p, nil
+}
+
+// hasPagerDuty reports whether integs has a pagerduty integration, enabled or not.
+func hasPagerDuty(integs []integ) bool {
+	return slices.ContainsFunc(integs, func(in integ) bool { return in.Kind == pagerduty.Kind })
 }
 
 // decodeTemplates checks the templates object (#573 §3.3): null or an object whose members

@@ -187,6 +187,11 @@ func (r *job) loadRender(ctx context.Context, want *int64) loadOutcome {
 		// The group id first: the organisation's group key, created on first use (fail closed
 		// like the integration's secrets).
 		gid, err := GroupID(ctx, w.o.Secrets, tx, r.n.GroupKey)
+		// An IncidentKeyed notifier's dedup key (#754) under the same key: one incident per
+		// integration and lineage.
+		if ik, ok := r.nt.(IncidentKeyed); ok && err == nil {
+			r.incidentKey, err = GroupID(ctx, w.o.Secrets, tx, incidentInternal(ik.IncidentKeyPrefix(), r.n.GroupKey, r.integ.UID, r.n.Thread))
+		}
 		switch {
 		case errors.Is(err, errBadGroupKey), errors.Is(err, secrets.ErrNotFound), errors.Is(err, secrets.ErrBinding),
 			errors.Is(err, secrets.ErrDisabled), errors.Is(err, secrets.ErrKEKUnavailable):

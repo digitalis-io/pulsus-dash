@@ -222,3 +222,39 @@ func TestProvisionHeartbeat(t *testing.T) {
 		})
 	}
 }
+
+// TestProvisionHeartbeatAfterKEKLoss (#603): the managed point's values come from the configuration,
+// so once recover has retired the lost KEK's data key the next pass seals them again by itself.
+func TestProvisionHeartbeatAfterKEKLoss(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			f := e.takeLease(t)
+			spec := &contacts.HeartbeatSpec{URL: hbURL, Token: hbToken}
+			if _, _, err := e.provision(t, f, spec); err != nil {
+				t.Fatal(err)
+			}
+			lost := e.ring.CurrentID()
+			e.ring = newKeyring(t)
+			e.sec = secrets.New(e.db, e.ring, e.logger)
+			e.svc = contacts.New(e.svcDB, secrets.New(e.svcDB, e.ring, e.logger), e.logger, true, nil)
+			if st, reason, err := e.provision(t, f, spec); st != core.DeploymentPending || reason != contacts.ReasonKEK || !errors.Is(err, secrets.ErrKEKUnavailable) {
+				t.Fatalf("after the loss: %v %q %v, want pending (kek)", st, reason, err)
+			}
+			maint, err := store.Open(itestCtx(t), e.tdb.MaintURL, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer maint.Close()
+			if _, err := secrets.Recover(itestCtx(t), e.db, maint, e.ring, secrets.RecoverOptions{LostKEK: lost}, core.Actor{Kind: core.ActorSystem}); err != nil {
+				t.Fatal(err)
+			}
+			if st, _, err := e.provision(t, f, spec); err != nil || st != core.DeploymentProvisioned {
+				t.Fatalf("after recover: %v %v, want provisioned", st, err)
+			}
+			if got := e.secretOf(t, core.DeploymentHeartbeatIntegration+".url"); got != hbURL {
+				t.Error("the URL was not sealed again")
+			}
+		})
+	}
+}

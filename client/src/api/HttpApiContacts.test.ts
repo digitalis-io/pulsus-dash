@@ -1,0 +1,111 @@
+/** The contact point routes over HTTP (#763 §3.2): requests, error classes, and no body in an error. */
+import createClient from 'openapi-fetch';
+import { describe, expect, it } from 'vitest';
+import { point } from '../test/contactsKit';
+import type { paths } from './gen/schema';
+import { HttpApi } from './HttpApi';
+import { ContactConflictError, ContactUsedByError, type ContactPointBody } from './types';
+
+const BODY = {
+  name: 'P',
+  integrations: [
+    { uid: 's1', kind: 'slack', disabled: false, settings: { url: { value: 'sk-canary' } } },
+  ],
+} as unknown as ContactPointBody;
+
+const err = (code: string, extra: Record<string, unknown> = {}) => ({
+  error: { code, message: 'the message', ...extra },
+});
+
+function api(status: number, body: unknown): { api: HttpApi; requests: Request[] } {
+  const requests: Request[] = [];
+  const client = createClient<paths>({
+    baseUrl: 'http://localhost',
+    fetch: (req: Request) => {
+      requests.push(req.clone());
+      if (status === 0) return Promise.reject(new TypeError('failed to fetch'));
+      return Promise.resolve(
+        new Response(status === 204 ? null : JSON.stringify(body), {
+          status,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    },
+  });
+  return { api: new HttpApi(client), requests };
+}
+
+async function rejection(p: Promise<unknown>): Promise<Error & Record<string, unknown>> {
+  try {
+    await p;
+  } catch (e) {
+    return e as Error & Record<string, unknown>;
+  }
+  throw new Error('the promise resolved');
+}
+
+describe('contact errors (#763 §3.2)', () => {
+  it.each([
+    [400, err('invalid'), 'invalid', undefined],
+    [403, err('forbidden'), 'forbidden', undefined],
+    [404, err('not_found'), 'notFound', undefined],
+    [409, err('conflict', { hint: { reason: 'default_taken' } }), 'conflict', 'default_taken'],
+    [413, err('invalid'), 'invalid', undefined],
+    [500, err('internal'), 'internal', undefined],
+    [
+      503,
+      err('unavailable', { hint: { reason: 'secret_store_unconfigured' } }),
+      'unavailable',
+      'secret_store_unconfigured',
+    ],
+    [0, null, 'network', undefined],
+  ])('%d', async (status, body, kind, reason) => {
+    const e = await rejection(api(status, body).api.saveContactPoint('p', '7', BODY));
+    expect(e['kind']).toBe(kind);
+    expect((e['detail'] as { hint?: Record<string, unknown> }).hint?.['reason']).toBe(reason);
+    expect(`${e.message} ${e.stack ?? ''} ${JSON.stringify(e)}`).not.toContain('sk-canary');
+  });
+
+  it('keeps the fields of a 422', async () => {
+    const fields = [{ pointer: '/name', message_key: 'contact.name.invalid' }];
+    const e = await rejection(api(422, err('invalid', { fields })).api.createContactPoint(BODY));
+    expect(e).toMatchObject({
+      kind: 'invalid',
+      fields: [{ pointer: '/name', messageKey: 'contact.name.invalid' }],
+    });
+    expect(JSON.stringify(e)).not.toContain('sk-canary');
+  });
+
+  it('carries the current contact point of a conflict and the used-by of a refused delete', async () => {
+    const current = point({ version: 8, etag: '8' });
+    const c = await rejection(
+      api(409, { ...err('conflict'), current }).api.saveContactPoint('p', '7', BODY),
+    );
+    expect(c).toBeInstanceOf(ContactConflictError);
+    expect(c['current']).toEqual(current);
+    const usedBy = { contactPoint: 'p', routes: [], digest: 'sha256:0' };
+    for (const [status, code] of [
+      [403, 'org_wide_required'],
+      [409, 'used_by_changed'],
+      [428, 'confirm_required'],
+    ] as const) {
+      const u = await rejection(
+        api(status, { error: { code, message: 'm' }, usedBy }).api.deleteContactPoint('p', '7'),
+      );
+      expect(u).toBeInstanceOf(ContactUsedByError);
+      expect(u).toMatchObject({ reason: code, usedBy });
+    }
+  });
+
+  it('sends the ETag, the digest and the integration', async () => {
+    const del = api(204, null);
+    await del.api.deleteContactPoint('p', '7', 'sha256:ab');
+    expect(del.requests[0]?.headers.get('If-Match')).toBe('"7"');
+    expect(new URL(del.requests[0]?.url ?? '').searchParams.get('confirm')).toBe('sha256:ab');
+    const test = api(200, { outcome: 'success' });
+    await test.api.testIntegration('p', 's1');
+    expect(new URL(test.requests[0]?.url ?? '').pathname).toMatch(
+      /contact-points\/p\/integrations\/s1\/test$/,
+    );
+  });
+});

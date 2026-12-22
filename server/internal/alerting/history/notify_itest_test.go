@@ -204,6 +204,16 @@ func TestAttemptsBounded(t *testing.T) {
 				SELECT bootstrap_org_id, 13, $1::timestamptz + make_interval(secs => k), gen_random_uuid(), '\x00', 'default', '{default}', k,
 				  CASE WHEN k = 40 THEN 'delivered' ELSE 'retrying' END, CASE WHEN k = 40 THEN 200 ELSE 503 END, 12, $2, 1
 				FROM install_state, generate_series(1, 40) AS k`, at, job)
+			// The operator's rows keep the exact address rule; the API gives one (#767).
+			storetest.Exec(t, e.tdb.SuperURL, `UPDATE notification_deliveries SET error_class = 'internal',
+				reason = CASE attempt WHEN 1 THEN 'denied_cidr' WHEN 2 THEN 'cluster_cidr' ELSE 'host' END WHERE job_id = $1 AND attempt <= 3`, job)
+			var reasons []string
+			for _, a := range get(t, e.h, "/api/dash/v1/alerting/jobs/"+job.String()+"/attempts?limit=3").items() {
+				reasons = append(reasons, fmt.Sprint(a["reason"]))
+			}
+			if fmt.Sprint(reasons) != "[denied_cidr denied_cidr host]" {
+				t.Errorf("attempt reasons %v, want both address rules as denied_cidr", reasons)
+			}
 			r := get(t, e.h, rulesRoute+"/"+uid+"/notifications?limit=50")
 			if r.status != http.StatusOK || len(r.items()) != 50 || r.next() == "" {
 				t.Fatalf("%d, %d items", r.status, len(r.items()))

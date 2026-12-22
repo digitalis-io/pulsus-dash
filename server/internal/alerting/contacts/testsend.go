@@ -14,6 +14,7 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
+	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
@@ -310,12 +311,46 @@ func (r *testRun) poll(ctx context.Context) {
 	}
 }
 
+// testRefusal is the reason of a failed test the egress policy refused (#767): the send, or its
+// OAuth2 token request; "" for any other failure (a redirect is the receiver's answer). The two
+// address rules give one reason: a test is a probe on demand, and told apart they would let a
+// tenant find the cluster's ranges by testing addresses.
+func testRefusal(o store.TestOutcome) string {
+	reason, class := o.TokenReason, o.TokenClass
+	if a := o.Attempt; a != nil {
+		reason, class = a.Refusal, ""
+		if a.ErrorClass != nil {
+			class = *a.ErrorClass
+		}
+	}
+	if class != string(secrets.ClassInternal) {
+		return ""
+	}
+	switch core.DeliveryRefusal(reason).Shown() {
+	case core.RefusalMode:
+		return "egress_mode"
+	case core.RefusalScheme:
+		return "egress_scheme"
+	case core.RefusalHost:
+		return "egress_host"
+	case core.RefusalDeniedCIDR:
+		return "egress_address"
+	case core.RefusalClusterCIDR, core.RefusalRedirect:
+	}
+	return ""
+}
+
 func ptr[T any](v T) *T { return &v }
 
 // testOutcome maps a finished test job to its answer (#600 §4).
 func testOutcome(o store.TestOutcome, integration, kind string, job uuid.UUID) core.ContactPointTest {
 	out := core.ContactPointTest{Integration: integration, Kind: kind, Job: job}
 	a := o.Attempt
+	refused := func() {
+		if reason := testRefusal(o); reason != "" {
+			out.Reason = &reason
+		}
+	}
 	answered := func() {
 		out.LatencyMs = a.LatencyMs
 		if a.ResponseCode != nil && *a.ResponseCode >= 100 && *a.ResponseCode <= 599 {
@@ -338,9 +373,11 @@ func testOutcome(o store.TestOutcome, integration, kind string, job uuid.UUID) c
 			out.Class = ptr("unknown")
 		}
 		answered()
+		refused()
 	case o.Status == "failed" && a == nil && o.TokenClass != "":
 		// A failed credential request (#602, ADR-0085): no receiver attempt; its class.
 		out.Outcome, out.Class = "failed", ptr(o.TokenClass)
+		refused()
 	default:
 		out.Outcome, out.Class, out.Reason = "failed", ptr("not_sent"), ptr(notify.TestReason(o.LastError))
 	}

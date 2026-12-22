@@ -74,8 +74,14 @@ func (k *Keyring) CurrentID() string { return k.current.id }
 // ExtraIDs are the unwrap-only KEKs' ids, in configuration order.
 func (k *Keyring) ExtraIDs() []string { return append([]string(nil), k.extra...) }
 
-// wrapNew wraps a new DEK for org with the primary KEK only, and returns nonce ‖ GCM(dek) (60
-// bytes) and the primary's id.
+// has reports whether id names a configured KEK, the primary or an extra.
+func (k *Keyring) has(id string) bool {
+	_, ok := k.all[id]
+	return ok
+}
+
+// wrapNew wraps a DEK (a new one, or one being re-wrapped, #603) for org with the primary KEK only,
+// and returns nonce ‖ GCM(dek) (60 bytes) and the primary's id.
 func (k *Keyring) wrapNew(org, dekID uuid.UUID, dek []byte) ([]byte, string, error) {
 	nonce := make([]byte, nonceLen, wrappedLen)
 	if _, err := rand.Read(nonce); err != nil {
@@ -99,6 +105,22 @@ func (k *Keyring) unwrap(kekRef string, org, dekID uuid.UUID, wrapped []byte) ([
 		return nil, ErrBinding
 	}
 	return open(e.key, wrapped[:nonceLen], wrapped[nonceLen:], wrapAAD(org, dekID))
+}
+
+// openAny opens a wrapped DEK with whichever configured KEK does, the primary first, and names that
+// KEK. What opens a wrapping decides, never the row's kek_ref: a partial restore can leave a wrong
+// label, and a key that opens must not be taken for a dead one (#603). ErrBinding: none opens it.
+func (k *Keyring) openAny(org, dekID uuid.UUID, wrapped []byte) ([]byte, string, error) {
+	for _, id := range append([]string{k.current.id}, k.extra...) {
+		dek, err := k.unwrap(id, org, dekID, wrapped)
+		if err == nil {
+			return dek, id, nil
+		}
+		if !errors.Is(err, ErrBinding) {
+			return nil, "", err
+		}
+	}
+	return nil, "", ErrBinding
 }
 
 // String names the keys by id only: a Keyring never prints key bytes.

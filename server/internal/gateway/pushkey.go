@@ -60,6 +60,8 @@ func (a *pushKeyRoutes) get(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusServiceUnavailable, api.Unavailable, msgUnavailable)
 		return
 	}
-	w.Header().Set("Cache-Control", "private, max-age=3600")
+	// A replaced key (secrets recover, #603) must reach the next subscription, so nothing is reused
+	// without asking.
+	w.Header().Set("Cache-Control", "private, no-cache")
 	writeJSON(w, http.StatusOK, pushVapidKeyJSON{PublicKey: base64.RawURLEncoding.EncodeToString(key)})
 }

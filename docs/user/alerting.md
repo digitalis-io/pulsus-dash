@@ -22,7 +22,7 @@ Design: [07 Alerting](../../designs/product/07-alerting.md) §2 to §4 and §7;
 | Query | Up to four refs, `A` to `D`. Each is PromQL, LogQL or an expression over the other refs (`A / B`). A rule uses one data language |
 | Condition | What makes the rule true, tested on the query that `condition.ref` names (below) |
 | Alert instance | One rule × one series label set, with its own state. A rule over `sum by (job) (…)` has one instance per `job` |
-| Contact point | A named set of integrations (webhook today) that all receive a notification, with delivery settings |
+| Contact point | A named set of integrations (Slack, email, a webhook and others) that all receive a notification, with delivery settings |
 | Notification | One message to one integration about a group of alerts |
 
 ### Rule kinds and conditions
@@ -726,9 +726,67 @@ action is refused today.
 
 A contact point has a name, one or more integrations (all of them receive every notification):
 a [generic webhook](#the-generic-webhook), [Slack](#slack), [email](#email),
-[push](#push) or [Microsoft Teams](#microsoft-teams), and delivery settings. Contact points are managed through the
-[contact points API](../server/contact-points.md) (the editor screen is coming); one of them can be
-the organisation's default, and one its **fallback** ([when alerting itself fails](#when-alerting-itself-fails)).
+[push](#push), [Microsoft Teams](#microsoft-teams) or [PagerDuty](#pagerduty), and delivery settings. You manage them under
+**Alerts › Contact points**, or through the [contact points API](../server/contact-points.md).
+
+### Setting up a contact point
+
+1. Open **Alerts › Contact points** and choose **Add contact point**.
+2. Give it a name and choose where alerts should go. The form says where its values come from:
+
+   | Kind | What you need |
+   |---|---|
+   | Slack | the URL of an incoming webhook, from your Slack app's **Incoming Webhooks** page |
+   | Microsoft Teams | the URL of the channel's workflow **Send webhook alerts to a channel** |
+   | PagerDuty | the integration key of an **Events API v2** integration on your PagerDuty service |
+   | Email | your SMTP server's host, port and sign-in, and the addresses |
+   | Webhook | the URL of any service that accepts a JSON request, and how to authenticate |
+   | Web push | a browser's push subscription, made elsewhere: the app cannot subscribe a browser yet |
+
+3. Choose **Save and send test**, and look for the message marked TEST.
+
+**Your first contact point becomes the default**, because alerts go to the default unless a
+[route](#routing-notifications) says otherwise, and nowhere without one. A saved contact point that
+has no role and no route says "No alerts are sent here yet".
+
+| Role | What it gets | How many |
+|---|---|---|
+| Default | every alert no route sends elsewhere | one |
+| Fallback | a warning when alerting itself is in trouble ([when alerting itself fails](#when-alerting-itself-fails)) | one, not the heartbeat |
+| Heartbeat | a message about once a minute while alerting works ([the heartbeat](#the-heartbeat-a-dead-mans-switch)) | one, not the fallback |
+
+A role another contact point has is off, with a link to that contact point: take it away there
+first. A contact point can hold up to 20 integrations. Switch one off with **Enabled** to keep its
+settings without sending through it.
+
+**Secrets** (webhook URLs, passwords, tokens, keys) are never shown again after a save. A saved one
+says "Saved", when it was set, and its last 4 characters if it is long enough and does not end in a
+credential. Leave it alone to keep it, or choose **Replace** and type the new value; **Keep saved
+value** goes back. Some are only used where they were set: change the mail server or the OAuth2
+token URL and you are asked for the password or client secret again. A webhook header's secret
+belongs to the header's name, so renaming the header needs it again, and one you untick **Secret**
+on needs a plain value before it can be saved. The first time a saved webhook uses OAuth2 you are asked
+for its URL again.
+
+**When someone else saved first**, the page lists what they changed. **Load theirs** drops your
+changes; **Save mine** keeps yours, and says which of their integrations that removes. If an answer
+is lost on the way, the page says so and saving again is safe.
+
+**PagerDuty** changes two settings of its contact point, and the page says so beside them: telling them
+when an alert resolves stays on, because an incident closes only then, and the contact point cannot be
+the heartbeat. When you change the integration key or the region, the page reminds you that an open
+incident stays where it was opened, and it says the same when you disable or remove the integration or
+delete the contact point. A test opens a real incident marked TEST: resolve it in PagerDuty
+([PagerDuty](#pagerduty)).
+
+**What the app cannot edit** is kept as it is: message templates (edit them through the API), and
+an integration of a kind this version does not know. A contact point marked **Managed** comes from
+the deployment: it can be read and tested, not changed.
+
+**Deleting** one shows the routes and rules that use it first
+([what uses a contact point](#what-uses-a-contact-point)).
+
+### Delivery settings
 
 | Setting | Default | Range |
 |---|---|---|
@@ -867,7 +925,8 @@ saved (send the policy's `ETag` as `If-Match`).
 
 #### What uses a contact point
 
-`GET …/contact-points/<uid>/used-by` (#635) lists the routes that send to a contact point and the
+The contact point's page shows the routes that send to it and the rules that use it, and
+**Delete** shows them before you confirm. `GET …/contact-points/<uid>/used-by` (#635) lists the routes that send to a contact point and the
 rules that use it: **observed** (it already received one of the rule's alerts), **predicted** (the
 policy sends the rule's alerts there) and **possible** (it depends on labels the rule's query
 decides).
@@ -1118,6 +1177,55 @@ setting:
 - One-way: the card has no acknowledge or silence button ([details](../server/teams.md)). The older
   "Incoming Webhook" connector URLs are not supported.
 
+### PagerDuty
+
+The PagerDuty integration pages through a PagerDuty service. In PagerDuty, add an **Events API
+v2** integration to the service and copy its **integration key** (the routing key):
+
+```json
+{"uid": "oncall", "kind": "pagerduty", "settings": {
+  "routingKey": {"value": "R0123456789abcdefABCDEF012345678"},
+  "region": "us", "severity": "auto",
+  "customDetails": [{"key": "team", "value": "sre"}]}}
+```
+
+- **One incident per alert group and integration.** Every notification of one alert group to one
+  integration carries the same deduplication key, so the first one opens an incident, repeats
+  update it, and the group's resolved notification resolves it. If the group fires again later,
+  PagerDuty opens a new incident. **Send resolved** stays on: a contact point with a PagerDuty
+  integration cannot turn it off. PagerDuty does the grouping, routing, escalation and on-call
+  schedules.
+- **Alerts that move.** If the alerts are re-routed elsewhere, the open incident is resolved and
+  the alert opens a new one where it goes now. Editing the contact point's list of integrations
+  (adding one, say) does the same, so a still-firing alert pages again. A rule that stops notifying
+  resolves its incident at once on the default route without a policy; with a notification policy
+  the incident stays open until the alert ends.
+- **Inhibited alerts.** While an alert of the incident is inhibited (still firing), the others
+  resolving do not close the incident; it closes when the last one ends.
+- **Changing the integration itself.** If you change its routing key or region, or disable,
+  remove or delete it while an incident is open, **that incident stays open in PagerDuty: resolve
+  it there.** A still-firing alert reaches the new key at its next repeat.
+- **What it shows.** The title as the incident summary, the source (the alerts' `instance`,
+  `host`, `service` or `job`, else the contact point's name), the severity, the notification text,
+  the alert counts and the common labels as custom details, your custom details, and links to the
+  rule and its chart for up to five alerts.
+- **`severity`.** `auto` (the default) maps the alerts' `severity` label: SEV1 → critical, SEV2 →
+  error, SEV3 → warning, SEV4 → info (PagerDuty's own words work too); without one it is error,
+  and a test send is info. Or set `critical`, `error`, `warning` or `info` for every event.
+- **`region`.** `us` (the default) or `eu`, where the PagerDuty account lives.
+- **`customDetails`.** Up to 20 fixed `key` and `value` pairs added to every incident, for example
+  a team or a runbook link. The keys `text`, `firing`, `resolved`, `labels`, `reason` and
+  `incident` are taken.
+- **Test send.** It opens (or updates) one `[TEST]` incident at info severity on the service;
+  resolve it in PagerDuty. If PagerDuty refuses the key, the test fails with HTTP 400.
+- The routing key is write-only: it shows as set with its last four characters, and is never in
+  a log, a delivery record or an answer.
+- A contact point with a PagerDuty integration cannot be the [heartbeat](#the-heartbeat-a-dead-mans-switch)
+  contact point: the heartbeat is a firing alert about once a minute, so it would keep one
+  incident open and page. Point the heartbeat at a dead-man's-switch receiver instead.
+- One-way for now: acknowledging or resolving in PagerDuty does not change the alert in Dash
+  ([details](../server/pagerduty.md)).
+
 **Kinds.** An integration keeps its kind: to change a Slack integration to email, remove it and add
 a new one.
 
@@ -1191,8 +1299,7 @@ reached your receiver, why
 |---|---|---|
 | `scheme` | the URL is `http` and only `https` is allowed | use an `https` URL |
 | `host` | only listed hosts may receive notifications, and this one is not listed | ask the operator to allow the host |
-| `denied_cidr` | the host name resolves to a private, loopback or link-local address | use a public address, or ask the operator to open that private range to your organisation |
-| `cluster_cidr` | the host name resolves to an address inside the server's own cluster | receivers inside the cluster can never be reached; use another address |
+| `denied_cidr` | the host is at an address the rules block, usually a private one | use a public address, or ask the operator to open that private range to your organisation. Some ranges, such as the server's own cluster, can never be opened |
 | `redirect` | the receiver answered with a redirect, which is never followed | use the final URL |
 | `mode` | the operator has turned all outbound notifications off | ask the operator |
 
@@ -1739,11 +1846,47 @@ A test send of an integration sends a real notification marked as a test (`alert
 the email's subject and the Teams card's title start with it too) through the same path as every notification, and answers within the
 contact point's timeout with only the receiver's HTTP status (for email, the SMTP code), the kind of content it answered,
 the answer's length, the latency and the result class (for example `timeout`, `tls`, or
-`oauth2_token` when the webhook's OAuth2 token request failed), never the answer's text. If the receiver has not answered by the timeout, the answer is `pending` with the
+`oauth2_token` when the webhook's OAuth2 token request failed), never the answer's text. A test the server's network rules refused says which rule
+([below](#when-a-test-is-refused)). If the receiver has not answered by the timeout, the answer is `pending` with the
 job id, and the test is never sent later than that. One test per integration runs at a time. The
 route is `POST …/contact-points/{uid}/integrations/{integration}/test`
-([contact points API](../server/contact-points.md#test-send)); the button is part of the
-contact point editor.
+([contact points API](../server/contact-points.md#test-send)).
+
+In the app, each integration has **Send test**. It tests what is saved, so with unsaved changes the
+button is **Save and send test**. The answer is in words, with the status, the kind of answer and
+its length under it:
+
+| The answer | What to do |
+|---|---|
+| Sent, and it answered | look for the message marked TEST. Teams only accepts the card at this point: if none appears, see the flow's run history |
+| Refused the credential (401, 403; SMTP 535) | replace the URL, token or password |
+| The address no longer exists (404, 410) | create a new webhook and replace the URL |
+| PagerDuty did not accept the event (400) | copy the integration key again and replace it |
+| Limiting requests (429) | wait a minute |
+| No answer within the timeout | it may still have arrived: look before you try again |
+| This server blocks this address, only allows listed hosts, needs https, or sending is off | the operator's network rules refused it: [when a test is refused](#when-a-test-is-refused) |
+| Could not be sent | the server had a fault, or runs an earlier release that does not name the [egress rule](../operations/alerting.md#egress-denied) |
+
+"This tested the saved settings" means you changed the form while the test ran. "Someone saved" a
+newer version means the test may have used theirs: **Reload** shows their version, and asks first if
+you have unsaved changes.
+
+### When a test is refused
+
+The operator decides which addresses notifications may go to. When those rules refuse a test, nothing
+is sent, the result class is `internal`, and `reason` names the rule. The host is that of the
+integration's URL or mail server; for a webhook with OAuth2 it can also be that of the token URL:
+
+| `reason` | What was blocked | What to do |
+|---|---|---|
+| `egress_address` | the host is at an address the rules block: usually a private one, such as `10.x` or `192.168.x` | use a public address, or ask the operator to allow it with `egress.exceptions` ([how](../operations/alerting.md#allowing-a-blocked-address)) |
+| `egress_host` | only listed hosts may be used, and this one is not listed | ask the operator to add it to `egress.allow_hosts` |
+| `egress_scheme` | the URL is `http` and must be `https`, also when it was accepted before | use an `https` URL |
+| `egress_mode` | the operator has turned all outbound notifications off | ask the operator |
+
+The answer never repeats your URL, and never says which address the host has or which range blocked
+it. A real notification refused by the same rules
+shows in the contact point's [health](#when-a-contact-point-is-refused).
 
 ## When alerting itself fails
 
@@ -1834,7 +1977,8 @@ here.
 | Notifications: firing, NoData and Error alerts sent to the default contact point, one group per rule, 10 s / 5 min / 4 h, resolved notifications, no duplicate across failover | available ([when a notification is sent](#when-a-notification-is-sent)) |
 | Notification policy tree: routing to contact points, label grouping, per-route timings, the simulator (API) | available ([routing notifications](#routing-notifications)) |
 | Built-in redaction floor and the organisation's redaction policy (API; audited) | available ([redaction policy](../server/redaction.md)) |
-| Contact points API (create, edit, delete, write-only secrets), health with the refusal reason, and test send | available ([contact points API](../server/contact-points.md)) |
+| Contact points: the list, the editor with a form per kind, write-only secrets, health, test send, and what uses one before a delete | available ([setting up a contact point](#setting-up-a-contact-point), [API](../server/contact-points.md)) |
+| Contact points: last-7-day counts, choosing and previewing a template | coming |
 | Pausing and resuming a rule | available ([pausing a rule](#pausing-a-rule)) |
 | Notification templates: defaults with the RCA card, contact point title and text overrides, preview | available ([notification templates](#notification-templates)) |
 | A shared template library | available ([template library](#template-library)) |
@@ -1844,6 +1988,8 @@ here.
 | The app's push subscription screen and service worker, ack from a push | coming, epic [#16](https://github.com/digitalis-io/pulsus-dash/issues/16) |
 | Slack (incoming webhook) and email (SMTP relay) integrations | available ([Slack](#slack), [email](#email)) |
 | Microsoft Teams (one-way, through a Workflows webhook) | available ([Microsoft Teams](#microsoft-teams)) |
+| PagerDuty (Events API v2, one-way: trigger and resolve per alert group) | available ([PagerDuty](#pagerduty)) |
+| Two-way PagerDuty sync (acknowledge and resolve from PagerDuty) | coming (ALR-058) |
 | Per-receiver rate limits, host limits and the email digest | available ([rate limits and digests](#rate-limits-and-digests)) |
 | The Slack app (threads, buttons) and the Teams app (buttons) | designed (ALR-057), not yet scheduled |
 | Webhook mTLS client certificates and OAuth2 client credentials | available ([client certificates](#client-certificates-mutual-tls), [OAuth2](#oauth2-client-credentials)) |

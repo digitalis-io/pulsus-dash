@@ -743,7 +743,14 @@ sets the `PULSUS_DASH_*` variables:
 - the Postgres references to those two variables;
 - the datasource `http://localhost:4190` (the fake) with slug `demo`;
 - listen `localhost:PORT` and text logs;
-- alerting delivery off;
+- alerting delivery off, except in `http` mode (#763), where contact point tests are really sent:
+  delivery on, `server.public_url` its own address, `egress.mode: allowlist` with `127.0.0.1` and
+  `10.77.66.55` (a private address without an exception: the blocked address of #767, never dialled),
+  `http` receivers, and an egress exception for the IPv4 loopback of the organisation whose id
+  `migrate` prints. Nothing can leave the host: the receivers are the fake's hooks,
+  `http://127.0.0.1:4190/__fake/hook/{status}/{id}` (a POST answers that status and is listed by
+  `/__fake/requests`, with `test: true` when its body held `[TEST]`; the body is not listed). Use the
+  IPv4 address: `localhost` may resolve to `::1`, which cannot be excepted;
 - the secret store's KEK `build/e2e-kek.key`, which it creates on first start (`openssl rand
   -base64 32`, mode 0600) and keeps. `e2e:rule-notification-preview` needs it: its contact point
   seals secrets, and the preview reads them.
@@ -1328,7 +1335,7 @@ cgo.
 | `make go-test` | `go test -race ./...` | `ci:go-test` |
 | `make govulncheck` | `govulncheck ./...` | `ci:govulncheck` |
 | `make migrations-lint` | squawk over `server/migrations/*.sql`, then the failing fixture must fail with `require-concurrent-index-creation` | `ci:migrations` |
-| `make itest` | `go test -race -tags itest -timeout $(ITEST_TIMEOUT)` (default `90m` per package: `cmd/pulsus-dash` takes about 68 minutes under `-race`, because its heartbeat itests share each cluster's connection budget (#739); the CI `itest` job's timeout is 100 minutes) against the clusters in `DASH_ITEST_PG_URLS` ([database page](../server/database.md#integration-tests)), with the PulsusDB fake in-process ([testing against PulsusDB](testing-pulsusdb.md)) | `itest:rls-isolation`, `itest:no-extensions`, `itest:migrations`, `itest:promql-range`, `itest:promql-errors`, `itest:cancel`, `itest:cancel-mid-stream`, `itest:tenant-header`, `itest:datasource-check`, `itest:board-find`, `itest:board-tags`, `itest:board-list-snapshot`; `itest:pulsusdb-contract` runs only with `DASH_CONTRACT_PULSUSDB_URL` and is skipped in CI, and `itest:board-tags-old-binary` runs only through `make itest-old-binary` |
+| `make itest` | `go test -race -tags itest -timeout $(ITEST_TIMEOUT)` (default `90m` per package: `cmd/pulsus-dash` takes about 68 minutes under `-race`, because its heartbeat itests share each cluster's connection budget (#739); the CI `itest` job's timeout is 100 minutes) against the clusters in `DASH_ITEST_PG_URLS` ([database page](../server/database.md#integration-tests)), with the PulsusDB fake in-process ([testing against PulsusDB](testing-pulsusdb.md)) | `itest:rls-isolation`, `itest:no-extensions`, `itest:migrations`, `itest:promql-range`, `itest:promql-errors`, `itest:cancel`, `itest:cancel-mid-stream`, `itest:tenant-header`, `itest:datasource-check`, `itest:board-find`, `itest:board-tags`, `itest:board-list-snapshot`; `itest:pulsusdb-contract` runs only with `DASH_CONTRACT_PULSUSDB_URL` and is skipped in CI, and `itest:board-tags-old-binary` runs only through `make itest-old-binary` The PostgreSQL servers need `max_prepared_transactions` above 0 (`dev/compose.yaml` sets 10), else `TestCheckRetiredTransactions` fails and says so |
 | `make itest-old-binary` | `server/scripts/itest-old-binary.sh`: builds the merge-base of `HEAD` with `OLD_BINARY_REF` (default `origin/main`) in a git worktree under `build/old-binary/` (removed on exit), then runs `TestBoardTagsOldBinary` with `DASH_OLD_BINARY` set to that binary; fails unless the test passes (it never skips there). Needs `DASH_ITEST_PG_URLS`. A required local gate for every change to the board schema or spec ([database page](../server/database.md#old-binaries-and-make-itest-old-binary)) | `itest:board-tags-old-binary` |
 | `make cpu-instr` | `server/scripts/cpu-instr.sh`: writes the workload bodies first (outside valgrind, so the input is not counted), then runs the BFF workloads W1, W2 and W3 under cachegrind, minus an empty run that reads the same input, against `server/testdata/bench/cpu-instr.json`; more than +3 % fails, and so does a Go or valgrind version other than the baseline's (`rebaseline`). Needs valgrind | `bench:cpu-instr` |
 | `make cpu-instr-update` | rewrites the baseline; run it in CI and commit the result with the change that moves it | — |

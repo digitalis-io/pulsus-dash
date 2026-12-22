@@ -1099,3 +1099,27 @@ func (e *env) deleteConfirmed(t *testing.T, uid, etag string) resp {
 	}
 	return e.do(t, http.MethodDelete, cpRoute+"/"+uid+"?confirm="+digest, "", "If-Match", etag)
 }
+
+// TestManagedByIgnoredOnWrite (#763 §3.1): managedBy is read-only: a string is ignored, so a read
+// body is a valid write body, and nothing is stored; another type is refused.
+func TestManagedByIgnoredOnWrite(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c, envOpts{})
+			e.create(t, newCP("cp-m", 5, map[string]any{"url": value("https://hook.example.test/m")}))
+			put := func(managed string) resp {
+				return e.do(t, http.MethodPut, cpRoute+"/cp-m", `{"name":"SRE cp-m","managedBy":`+managed+
+					`,"integrations":[{"uid":"a1","kind":"webhook","settings":{"url":{"keep":true}}}]}`, "If-Match", `"1"`)
+			}
+			if r := put(`1`); r.status != http.StatusUnprocessableEntity || !strings.Contains(string(r.raw), "contact.managedBy.invalid") {
+				t.Errorf("managedBy 1: %d %s, want 422 contact.managedBy.invalid", r.status, r.raw)
+			}
+			if r := put(`"x"`); r.status != http.StatusOK {
+				t.Errorf("managedBy x: %d %s, want 200", r.status, r.raw)
+			}
+			if m := storetest.QueryString(t, e.tdb.SuperURL, "SELECT coalesce(managed_by, '') FROM contact_points WHERE uid = 'cp-m'"); m != "" {
+				t.Errorf("stored managed_by %q, want none", m)
+			}
+		})
+	}
+}

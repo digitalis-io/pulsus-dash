@@ -40,6 +40,7 @@
  * anything but an array adds none. HTTP builds compile these hooks out.
  */
 import { checkBoardSpec, canonicalJson } from '../boards/spec';
+import type { StubContacts } from './stub/contacts';
 import type { StubRuleState, StubRules } from './stub/rules';
 import type { StubLinkedRule } from './stub/overlays';
 import type { BoardHead } from '../alerts/links/state';
@@ -118,7 +119,13 @@ import type {
   AlertRuleOverlay,
   BoardAlertOverlays,
   ExploreAlertOverlays,
+  AlertingStatus,
+  ContactPoint,
+  ContactPointBody,
   ContactPointPage,
+  ContactPointSaveResult,
+  ContactPointTestResult,
+  ContactPointUsedBy,
   PreviewDraft,
   RuleImportReport,
   RuleListRequest,
@@ -467,6 +474,7 @@ export class StubApi implements Api {
   private readonly boards: Board[];
   private readonly now: () => number;
   private rulesStore: Promise<StubRules> | null = null;
+  private contactsStore: Promise<StubContacts> | null = null;
   /** Deleted boards and their last version: a link to one is unlinked `boardDeleted` (#674). */
   private readonly deletedBoards = new Map<string, number>();
 
@@ -1282,9 +1290,60 @@ export class StubApi implements Api {
     return settle(() => r.resync(uid, etag, board, panel, expect));
   }
 
+  /** The stub's contact points; tests replace them (`reset`). */
+  contacts(): Promise<StubContacts> {
+    this.contactsStore ??= import('./stub/contacts').then((m) => new m.StubContacts(this.now));
+    return this.contactsStore;
+  }
+
   async listContactPoints(signal?: AbortSignal): Promise<ContactPointPage> {
-    const r = await this.rules();
-    return settle(() => r.contactPoints(), signal);
+    const c = await this.contacts();
+    return settle(() => c.list(), signal);
+  }
+
+  async getContactPoint(uid: string, signal?: AbortSignal): Promise<ContactPoint> {
+    const c = await this.contacts();
+    return settle(() => c.get(uid), signal);
+  }
+
+  async createContactPoint(body: ContactPointBody): Promise<ContactPoint> {
+    const c = await this.contacts();
+    return settle(() => c.create(body));
+  }
+
+  async saveContactPoint(
+    uid: string,
+    etag: string,
+    body: ContactPointBody,
+  ): Promise<ContactPointSaveResult> {
+    const c = await this.contacts();
+    return settle(() => c.save(uid, etag, body));
+  }
+
+  async deleteContactPoint(uid: string, etag: string, confirm?: string): Promise<void> {
+    const c = await this.contacts();
+    return settle(() => {
+      c.remove(uid, etag, confirm);
+    });
+  }
+
+  async contactPointUsedBy(uid: string, signal?: AbortSignal): Promise<ContactPointUsedBy> {
+    const c = await this.contacts();
+    return settle(() => c.usedBy(uid), signal);
+  }
+
+  async testIntegration(
+    uid: string,
+    integration: string,
+    signal?: AbortSignal,
+  ): Promise<ContactPointTestResult> {
+    const c = await this.contacts();
+    return settle(() => c.test(uid, integration), signal);
+  }
+
+  async alertingStatus(signal?: AbortSignal): Promise<AlertingStatus> {
+    const c = await this.contacts();
+    return settle(() => c.status(), signal);
   }
 
   /**

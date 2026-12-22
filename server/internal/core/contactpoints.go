@@ -93,6 +93,16 @@ func ValidRefusal(s string) bool {
 	return false
 }
 
+// Shown is the reason an API answer gives (#767): both address rules read denied_cidr, so a tenant
+// cannot tell the cluster's ranges from any other blocked address. The rows and the operator's logs
+// keep the exact rule.
+func (r DeliveryRefusal) Shown() DeliveryRefusal {
+	if r == RefusalClusterCIDR {
+		return RefusalDeniedCIDR
+	}
+	return r
+}
+
 // ContactPointHealth is a contact point's delivery health over DeliveryHealthWindow (T16-016):
 // its rows from the shared outcome query (DeliveryHealth reads Outcomes.Sends, as the alerting
 // status does, so both surfaces agree) and, when the newest finished notification row was
@@ -120,6 +130,8 @@ type ContactPoint struct {
 	// LimitsState is the deployment's rate-limit activation state (#633): pending_upgrade,
 	// active or deactivated; a limit or digest is enforced only while active.
 	LimitsState string
+	// ManagedBy is what manages the contact point (#763), "" when it is edited through the API.
+	ManagedBy string
 }
 
 // ContactPointIntegrationSummary is an integration as the list shows it (no settings).
@@ -139,6 +151,10 @@ type ContactPointSummary struct {
 	Version      int64
 	UpdatedAt    time.Time
 	Integrations []ContactPointIntegrationSummary
+	ManagedBy    string // "" when it is edited through the API (#763)
+	// RouteCount is the number of routes its used-by answer lists (#763); nil while the
+	// notification policy cannot be read.
+	RouteCount *int
 }
 
 // ContactPointSaveResult is the outcome of a save; Changed is false when nothing was written.

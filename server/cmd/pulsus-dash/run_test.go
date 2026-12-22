@@ -89,8 +89,8 @@ func TestVersion(t *testing.T) {
 	if strings.Join(keys, ",") != "commit,go,schema,version" {
 		t.Errorf("keys = %v, want exactly commit, go, schema, version", keys)
 	}
-	if m["schema"] != float64(40) {
-		t.Errorf("schema = %v, want 40", m["schema"])
+	if m["schema"] != float64(42) {
+		t.Errorf("schema = %v, want 42", m["schema"])
 	}
 	if m["go"] != runtime.Version() {
 		t.Errorf("go = %v, want %s", m["go"], runtime.Version())
@@ -100,7 +100,7 @@ func TestVersion(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("version exit %d", r.code)
 	}
-	if !regexp.MustCompile(`^pulsus-dash \S+ \(commit \S+, go\S+, schema 40\)\n$`).MatchString(r.stdout) {
+	if !regexp.MustCompile(`^pulsus-dash \S+ \(commit \S+, go\S+, schema 42\)\n$`).MatchString(r.stdout) {
 		t.Errorf("version output %q", r.stdout)
 	}
 }
@@ -188,8 +188,8 @@ func TestConfigCheckCredentialStrength(t *testing.T) {
 }
 
 func TestUsage(t *testing.T) {
-	const usage = "pulsus-dash: usage: pulsus-dash <serve|migrate|config check|version> [flags]\n"
-	for _, args := range [][]string{nil, {"frobnicate"}} {
+	const usage = "pulsus-dash: usage: pulsus-dash <serve|migrate|config check|secrets rewrap|secrets check|secrets recover|version> [flags]\n"
+	for _, args := range [][]string{nil, {"frobnicate"}, {"secrets"}, {"secrets", "show"}} {
 		r := runCLI(t, context.Background(), nil, args...)
 		if r.code != 2 || r.stderr != usage {
 			t.Errorf("args %v: exit %d stderr %q, want 2 %q", args, r.code, r.stderr, usage)

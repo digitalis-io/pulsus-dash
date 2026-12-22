@@ -85,10 +85,10 @@ func (n *Notifier) AcquireToken(ctx context.Context, dc *notify.DeliveryCtx) (an
 	}
 	u, ok := dc.Secrets["url"]
 	if !ok || !form.CheckStoredURL(string(u), n.o.AllowHTTP) {
-		return nil, errBadURL
+		return nil, form.StoredURLError(dc.Egress, string(u), errBadURL)
 	}
 	if !strings.HasPrefix(strings.ToLower(string(u)), "https://") {
-		return nil, &egress.DeniedError{Reason: egress.ReasonScheme}
+		return nil, dc.Egress.RefuseScheme()
 	}
 	secret, ok := dc.Secrets["auth.client_secret"]
 	if !ok {
@@ -137,7 +137,7 @@ func (n *Notifier) Send(ctx context.Context, _ *notify.RenderedNotification, dc 
 	}
 	u, ok := dc.Secrets["url"]
 	if !ok || !form.CheckStoredURL(string(u), n.o.AllowHTTP) {
-		return notify.Receipt{}, errBadURL
+		return notify.Receipt{}, form.StoredURLError(dc.Egress, string(u), errBadURL)
 	}
 	h := http.Header{}
 	h.Set("Content-Type", "application/json")
@@ -164,7 +164,7 @@ func (n *Notifier) Send(ctx context.Context, _ *notify.RenderedNotification, dc 
 			return notify.Receipt{}, errBadSecret
 		}
 		if !strings.HasPrefix(strings.ToLower(string(u)), "https://") {
-			return notify.Receipt{}, &egress.DeniedError{Reason: egress.ReasonScheme}
+			return notify.Receipt{}, dc.Egress.RefuseScheme()
 		}
 		left := tok.ExpiresAt().Sub(n.now())
 		if left < oauth2cc.WireMargin {

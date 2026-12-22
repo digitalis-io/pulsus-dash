@@ -60,7 +60,7 @@ database. A superuser runs it once per cluster. It sets no passwords: set them w
 |---|---|---|---|
 | `pulsus_owner` | `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS` | `pulsus-dash migrate` | owns the database (so it may create objects in `public`) and every object; the audit partition function runs with its rights |
 | `pulsus_app` | the same | `pulsus-dash serve` | `USAGE` on `public`; DML on the tenant tables, as narrow as each needs (for example `SELECT, INSERT` only on `board_versions` and `audit_events`); `SELECT` on `install_state` and `goose_db_version`; `USAGE` on `tenant_binding_scope_seq`; `EXECUTE` on the three audit partition functions. Nothing else |
-| `pulsus_maint` | the same, but `BYPASSRLS` | future maintenance jobs | `USAGE` on `public`, `SELECT` on `install_state` and `goose_db_version` |
+| `pulsus_maint` | the same, but `BYPASSRLS` | the `pulsus-dash secrets` commands ([rotating the KEK](secrets-kek.md#rotating-the-kek)); future maintenance jobs | `USAGE` on `public`; `SELECT` on `install_state` and `goose_db_version`; `SELECT` on `data_keys` without the wrapped keys; `EXECUTE` on `secrets_data_keys` and `secrets_kek_census` |
 
 The migrations make these grants; the full list is the Grants section at the end of `schema.sql`.
 Nothing needs granting by hand. Two rules hold:
@@ -93,6 +93,7 @@ by `_`. The ones a deployment sets:
 |---|---|---|---|
 | `postgres.owner_url_ref` | `PULSUS_DASH_POSTGRES_OWNER_URL_REF` | `migrate` | a secret reference to the owner's connection URL |
 | `postgres.app_url_ref` | `PULSUS_DASH_POSTGRES_APP_URL_REF` | `serve` | a secret reference to the app role's connection URL |
+| `postgres.maint_url_ref` | `PULSUS_DASH_POSTGRES_MAINT_URL_REF` | the `secrets` commands only, not `serve` | a secret reference to the maintenance role's connection URL ([KEK runbook](secrets-kek.md#rotating-the-kek)) |
 | `datasource.url` | `PULSUS_DASH_DATASOURCE_URL` | the first `migrate` | the PulsusDB base URL, no credentials, query or fragment |
 | `datasource.credentials_ref` | `PULSUS_DASH_DATASOURCE_CREDENTIALS_REF` | optional | a secret reference to `user:password` for PulsusDB |
 | `server.listen` | `PULSUS_DASH_SERVER_LISTEN` | `serve` | `host:port`, default `0.0.0.0:8080` |

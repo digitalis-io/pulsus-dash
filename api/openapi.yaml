@@ -735,10 +735,10 @@ paths:
     get:
       operationId: getPushVapidKey
       tags: [alerting]
-      description: 'The organisation''s VAPID public key (#662, RFC 8292): the applicationServerKey a browser subscribes with before a push integration is saved. The key pair is organisation-owned (secret owner {orgs, <org>, alerting.push.vapid}), created on first use by any replica (one key, one secret.create audit) and not rotated in v1. Privately cacheable for an hour. Hand-written handler; excluded from server generation.'
+      description: 'The organisation''s VAPID public key (#662, RFC 8292): the applicationServerKey a browser subscribes with before a push integration is saved. The key pair is organisation-owned (secret owner {orgs, <org>, alerting.push.vapid}), created on first use by any replica (one key, one secret.create audit) and replaced only after the loss of the key-encryption key. The browser revalidates it on every use. Hand-written handler; excluded from server generation.'
       x-permission: alert.contact.read
       responses:
-        '200': { description: The public key, headers: { Cache-Control: { description: 'private, max-age=3600', schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/PushVapidKey' } } } }
+        '200': { description: The public key, headers: { Cache-Control: { description: 'private, no-cache', schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/PushVapidKey' } } } }
         '503': { description: 'hint.reason secret_store_unconfigured (no KEK), or the store is unavailable', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/instances:
     get:
@@ -3289,7 +3289,7 @@ components:
         responseCode: { type: integer, format: int64 }
         latencyMs: { type: integer, format: int64 }
         errorClass: { type: string }
-        reason: { type: string, description: Redacted for display }
+        reason: { type: string, description: 'Redacted for display; a blocked address is denied_cidr, whichever address rule refused it (#767)' }
     AttemptPage:
       type: object
       additionalProperties: false
@@ -4126,6 +4126,70 @@ components:
         kind: { type: string, const: push }
         disabled: { type: boolean }
         settings: { $ref: '#/components/schemas/PushSettings' }
+    PagerDutyCustomDetail:
+      type: object
+      additionalProperties: false
+      required: [key, value]
+      description: 'A static custom detail sent in the event''s custom_details (#754): the key unique, 1 to 64 bytes, not text, firing, resolved, labels, reason or incident (contact.customDetails.key.invalid); the value at most 1024 bytes (contact.customDetails.value.invalid). Both pass the redaction policy.'
+      properties:
+        key: { type: string, minLength: 1, maxLength: 64 }
+        value: { type: string, maxLength: 1024 }
+    PagerDutySettings:
+      type: object
+      additionalProperties: false
+      required: [routingKey]
+      description: 'A PagerDuty integration''s settings as read (#754): the Events API v2 routing key (a secret), the region, the severity and the custom details.'
+      properties:
+        routingKey: { $ref: '#/components/schemas/SecretStatus' }
+        region: { type: string, x-go-type: string, enum: [us, eu] }
+        severity: { type: string, x-go-type: string, enum: [auto, critical, error, warning, info] }
+        customDetails: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/PagerDutyCustomDetail' } }
+    PagerDutySettingsWrite:
+      type: object
+      additionalProperties: false
+      description: 'A PagerDuty integration''s settings on update; an omitted routingKey keeps the stored one.'
+      properties:
+        routingKey: { $ref: '#/components/schemas/SecretInput' }
+        region: { type: string, x-go-type: string, enum: [us, eu], default: us, description: 'The PagerDuty service region whose Events API v2 endpoint receives the events' }
+        severity: { type: string, x-go-type: string, enum: [auto, critical, error, warning, info], default: auto, description: 'The event severity; auto maps the alerts'' severity label (SEV1 critical, SEV2 error, SEV3 warning, SEV4 info; error without one) and sends a test as info' }
+        customDetails: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/PagerDutyCustomDetail' } }
+    PagerDutySettingsCreate:
+      type: object
+      additionalProperties: false
+      required: [routingKey]
+      description: 'A PagerDuty integration''s settings on create: the routing key (the integration key of an Events API v2 integration on a PagerDuty service: 32 letters and digits; contact.routingKey.invalid).'
+      properties:
+        routingKey: { $ref: '#/components/schemas/SecretInput' }
+        region: { type: string, x-go-type: string, enum: [us, eu], default: us }
+        severity: { type: string, x-go-type: string, enum: [auto, critical, error, warning, info], default: auto }
+        customDetails: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/PagerDutyCustomDetail' } }
+    PagerDutyIntegrationWrite:
+      type: object
+      additionalProperties: false
+      required: [kind, settings]
+      properties:
+        uid: { $ref: '#/components/schemas/IntegrationUid' }
+        kind: { type: string, const: pagerduty }
+        disabled: { type: boolean, default: false }
+        settings: { $ref: '#/components/schemas/PagerDutySettingsWrite' }
+    PagerDutyIntegrationCreate:
+      type: object
+      additionalProperties: false
+      required: [kind, settings]
+      properties:
+        uid: { $ref: '#/components/schemas/IntegrationUid' }
+        kind: { type: string, const: pagerduty }
+        disabled: { type: boolean, default: false }
+        settings: { $ref: '#/components/schemas/PagerDutySettingsCreate' }
+    PagerDutyIntegration:
+      type: object
+      additionalProperties: false
+      required: [uid, kind, disabled, settings]
+      properties:
+        uid: { $ref: '#/components/schemas/IntegrationUid' }
+        kind: { type: string, const: pagerduty }
+        disabled: { type: boolean }
+        settings: { $ref: '#/components/schemas/PagerDutySettings' }
     EmailAuth:
       type: object
       additionalProperties: false
@@ -4244,6 +4308,7 @@ components:
         - { $ref: '#/components/schemas/TeamsIntegrationWrite' }
         - { $ref: '#/components/schemas/EmailIntegrationWrite' }
         - { $ref: '#/components/schemas/PushIntegrationWrite' }
+        - { $ref: '#/components/schemas/PagerDutyIntegrationWrite' }
       discriminator:
         propertyName: kind
         mapping:
@@ -4252,6 +4317,7 @@ components:
           teams: '#/components/schemas/TeamsIntegrationWrite'
           email: '#/components/schemas/EmailIntegrationWrite'
           push: '#/components/schemas/PushIntegrationWrite'
+          pagerduty: '#/components/schemas/PagerDutyIntegrationWrite'
     IntegrationCreate:
       description: 'One integration as created, by kind (#574), with its required secrets.'
       oneOf:
@@ -4260,6 +4326,7 @@ components:
         - { $ref: '#/components/schemas/TeamsIntegrationCreate' }
         - { $ref: '#/components/schemas/EmailIntegrationCreate' }
         - { $ref: '#/components/schemas/PushIntegrationCreate' }
+        - { $ref: '#/components/schemas/PagerDutyIntegrationCreate' }
       discriminator:
         propertyName: kind
         mapping:
@@ -4268,6 +4335,7 @@ components:
           teams: '#/components/schemas/TeamsIntegrationCreate'
           email: '#/components/schemas/EmailIntegrationCreate'
           push: '#/components/schemas/PushIntegrationCreate'
+          pagerduty: '#/components/schemas/PagerDutyIntegrationCreate'
     Integration:
       description: 'One integration as read, by kind (#574); an integration whose kind this server cannot show is UnsupportedIntegration.'
       oneOf:
@@ -4276,6 +4344,7 @@ components:
         - { $ref: '#/components/schemas/TeamsIntegration' }
         - { $ref: '#/components/schemas/EmailIntegration' }
         - { $ref: '#/components/schemas/PushIntegration' }
+        - { $ref: '#/components/schemas/PagerDutyIntegration' }
         - { $ref: '#/components/schemas/UnsupportedIntegration' }
     ContactPointTemplates:
       type: object
@@ -4475,7 +4544,7 @@ components:
         - type: object
           additionalProperties: false
           required: [kind, raw]
-          properties: { kind: { type: string, enum: [webhook, slack, teams] }, raw: { type: string, description: The exact body } }
+          properties: { kind: { type: string, enum: [webhook, slack, teams, pagerduty] }, raw: { type: string, description: 'The exact body (pagerduty: the stored event, without its routing key)' } }
         - type: object
           additionalProperties: false
           required: [kind, raw, view]
@@ -4527,7 +4596,7 @@ components:
       type: object
       additionalProperties: false
       required: [name, integrations]
-      description: A contact point as written. uid on create (absent = generated); on PUT absent or the path's. version, etag, createdAt, updatedAt and health are type-checked and ignored, so a GET body is a valid PUT body.
+      description: A contact point as written. uid on create (absent = generated); on PUT absent or the path's. version, etag, createdAt, updatedAt, health, limitsState and managedBy are type-checked and ignored, so a GET body is a valid PUT body.
       properties:
         uid: { type: string, pattern: '^[a-z0-9-]{1,40}$' }
         name: { type: string, minLength: 1, maxLength: 100 }
@@ -4543,6 +4612,7 @@ components:
         updatedAt: { type: string, format: date-time, readOnly: true }
         health: { type: object, readOnly: true, description: The read health; ignored }
         limitsState: { type: string, readOnly: true, description: The read view's rate-limit activation (#633); ignored }
+        managedBy: { type: string, readOnly: true, description: The read view's managedBy (#763); ignored }
     ContactPointCreate:
       type: object
       additionalProperties: false
@@ -4563,6 +4633,7 @@ components:
         updatedAt: { type: string, format: date-time, readOnly: true }
         health: { type: object, readOnly: true, description: The read health; ignored }
         limitsState: { type: string, readOnly: true, description: The read view's rate-limit activation (#633); ignored }
+        managedBy: { type: string, readOnly: true, description: The read view's managedBy (#763); ignored }
     ContactPoint:
       type: object
       additionalProperties: false
@@ -4582,6 +4653,7 @@ components:
         integrations: { type: array, items: { $ref: '#/components/schemas/Integration' } }
         health: { $ref: '#/components/schemas/ContactPointHealth' }
         limitsState: { type: string, x-go-type: string, enum: [pending_upgrade, active, deactivated], readOnly: true, description: 'The deployment''s rate-limit activation (#633): rateLimit and email digest mode are enforced only while active; pending_upgrade until every replica runs a release that obeys them' }
+        managedBy: { type: string, readOnly: true, description: 'What manages the contact point (#763), such as provisioning:heartbeat; absent when it is edited here' }
     ContactPointHealth:
       type: object
       additionalProperties: false
@@ -4595,7 +4667,7 @@ components:
         failed: { type: integer, format: int64, minimum: 0, description: 'failed, expired, retrying, rate_limited and unknown rows' }
         lastDeliveredAt: { type: [integer, 'null'], format: int64, minimum: 0, maximum: 253402300799999, description: ms since the epoch; null is none }
         lastFailedAt: { type: [integer, 'null'], format: int64, minimum: 0, maximum: 253402300799999, description: ms since the epoch; null is none }
-        reason: { type: string, x-go-type: string, enum: [mode, scheme, host, denied_cidr, cluster_cidr, redirect] }
+        reason: { type: string, x-go-type: string, enum: [mode, scheme, host, denied_cidr, redirect], description: 'denied_cidr: the policy blocks the address (every address rule gives this one value, #767)' }
         reasonAt: { type: integer, format: int64, minimum: 0, maximum: 253402300799999, description: ms since the epoch }
     IntegrationSummary:
       type: object
@@ -4615,6 +4687,8 @@ components:
         version: { type: integer, format: int64 }
         updatedAt: { type: string, format: date-time }
         integrations: { type: array, items: { $ref: '#/components/schemas/IntegrationSummary' } }
+        managedBy: { type: string, description: 'What manages the contact point (#763), such as provisioning:heartbeat; absent when it is edited here' }
+        routeCount: { type: integer, minimum: 0, description: 'The number of routes its used-by answer lists (#763, ALR-063); absent while the notification policy cannot be read' }
     ContactPointList:
       type: object
       additionalProperties: false
@@ -4628,7 +4702,7 @@ components:
       type: object
       additionalProperties: false
       required: [outcome, integration, kind, job]
-      description: The answer of a test send (T16-028); enums and numbers only, never receiver text. latencyMs when a send started; status, contentKind and responseLength when the receiver answered; class when failed; reason when not sent or the outcome is unknown.
+      description: The answer of a test send (T16-028); enums and numbers only, never receiver text or any part of the destination. latencyMs when a send started; status, contentKind and responseLength when the receiver answered; class when failed; reason when not sent, the outcome is unknown, or the egress policy refused the destination (class internal, reason egress_*, #767).
       properties:
         outcome: { type: string, x-go-type: string, enum: [success, failed, pending] }
         integration: { $ref: '#/components/schemas/IntegrationUid' }
@@ -4639,7 +4713,7 @@ components:
         contentKind: { type: string, x-go-type: string, enum: [json, text, html, xml, other, none] }
         responseLength: { type: integer, format: int64, minimum: 0 }
         class: { type: string, x-go-type: string, enum: [http_status, smtp_reply, oauth2_token, body_too_large, canceled, timeout, dns, connect_refused, connection_reset, tls, internal, not_sent, unknown], description: 'oauth2_token (#602): the OAuth2 token request failed; nothing was sent to the receiver' }
-        reason: { type: string, x-go-type: string, enum: [contact_point_deleted, integration_removed, integration_disabled, kind_unsupported, settings_invalid, secret_unusable, redaction_failed, outcome_unknown, expired, internal] }
+        reason: { type: string, x-go-type: string, enum: [contact_point_deleted, integration_removed, integration_disabled, kind_unsupported, settings_invalid, secret_unusable, redaction_failed, outcome_unknown, expired, internal, egress_mode, egress_scheme, egress_host, egress_address], description: 'egress_mode: outbound notifications are off; egress_scheme: the URL is not https; egress_host: the host is not on the allowlist; egress_address: the policy blocks its address (every address rule gives this one value)' }
     AlertingStatus:
       type: object
       additionalProperties: false
