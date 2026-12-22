@@ -205,6 +205,7 @@ async function shellLoops(s: Script): Promise<void> {
       'link "Metrics"',
       'link "Logs"',
       'link "Rules"',
+      'link "Routing"',
       'link "Contact points"',
       'link "Service overview"',
       'link "Admin"',
@@ -249,6 +250,7 @@ async function shellLoops(s: Script): Promise<void> {
       ['Metrics', '/t/demo/explore/metrics'],
       ['Logs', '/t/demo/explore/logs'],
       ['Rules', '/t/demo/alerts/rules'],
+      ['Routing', '/t/demo/alerts/routing'],
       ['Contact points', '/t/demo/alerts/contact-points'],
       ['Admin', '/t/demo/admin'],
       ['Boards', '/t/demo/boards'],
@@ -733,6 +735,47 @@ async function shellLoops(s: Script): Promise<void> {
     await s.drain('contact points', () => s.goto('/t/demo/alerts/contact-points'));
     await s.drain('new contact point', () => s.goto('/t/demo/alerts/contact-points/new'));
     await s.drain('contact point', () => s.goto('/t/demo/alerts/contact-points/ops-webhook'));
+  });
+
+  // #764: add, reorder and delete a route without a pointer; then every control.
+  await test.step('L20d Alerts: routing', async () => {
+    const { type } = h;
+    const panel = page.locator('[data-panel]');
+    const route = (n: number, what: string) =>
+      page.getByRole('button', { name: `Route ${String(n)}: ${what}`, exact: true });
+    await s.goto('/t/demo/alerts/routing');
+    for (const [i, team] of ['one', 'two'].entries()) {
+      await s.on('button "Add route"');
+      await expect(panel.getByRole('combobox', { name: 'Label 1' })).toBeFocused();
+      await type('team');
+      await press('Tab');
+      await press('Tab');
+      await expect(panel.getByRole('combobox', { name: 'Value 1' })).toBeFocused();
+      await type(team);
+      await s.on('button "Save route"');
+      await expect(page.getByText(`Saved as v${String(i + 1)}`)).toBeVisible();
+      await expect(route(i + 1, `team is ${team}`)).toBeFocused();
+    }
+    await s.on('button "Actions for route 2"');
+    await press('ArrowDown');
+    await press('ArrowDown');
+    await press('Enter');
+    await expect(page.getByText('Now 1 of 2')).toBeVisible();
+    await s.on('button "Save order"');
+    await expect(route(1, 'team is two')).toBeVisible();
+    // Escape puts a change back, and the focus on its route.
+    await s.on('button "Actions for route 1"');
+    await press('End');
+    await press('Enter');
+    await expect(panel).toBeFocused();
+    await press('Escape');
+    await expect(route(1, 'team is two')).toBeFocused();
+    await s.on('button "Actions for route 1"');
+    await press('End');
+    await press('Enter');
+    await s.on('button "Delete route"');
+    await expect(route(1, 'team is one')).toBeFocused();
+    await s.drain('routing', () => s.goto('/t/demo/alerts/routing'));
   });
 
   await test.step('L22 Chart frames: the crosshair slider of every chart', async () => {

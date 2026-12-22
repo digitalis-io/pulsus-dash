@@ -28,8 +28,11 @@ DELETE FROM notification_policies WHERE org_id = $1 AND version < sqlc.arg(below
 -- name: RoutedPolicyVersion :one
 SELECT coalesce((SELECT s.policy_version FROM dispatch_state s WHERE s.org_id = $1), 0)::bigint AS version;
 
+-- LiveContactPoints: sends is whether an integration is not disabled.
 -- name: LiveContactPoints :many
-SELECT uid, name, is_default FROM contact_points WHERE org_id = $1 AND deleted_at IS NULL ORDER BY uid;
+SELECT uid, name, is_default, EXISTS (SELECT 1 FROM jsonb_array_elements(integrations) e
+  WHERE NOT coalesce((e->>'disabled')::boolean, false))::boolean AS sends
+FROM contact_points WHERE org_id = $1 AND deleted_at IS NULL ORDER BY uid;
 
 -- PolicyRefsInUse lists what names the contact point uid: the versions in [the routed version,
 -- the head] whose tree names it, and the groups whose receiver reference is it (an owner group's,

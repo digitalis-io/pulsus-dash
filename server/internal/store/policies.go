@@ -100,10 +100,12 @@ func (t *OrgTx) RoutedPolicyVersion(ctx context.Context) (int64, error) {
 	return v, nil
 }
 
-// LiveContactPoint is a live contact point as routing sees it.
+// LiveContactPoint is a live contact point as routing sees it; Sends is whether it has an enabled
+// integration.
 type LiveContactPoint struct {
 	UID, Name string
 	Default   bool
+	Sends     bool
 }
 
 // LiveContactPoints lists the organisation's live contact points by uid.
@@ -114,7 +116,7 @@ func (t *OrgTx) LiveContactPoints(ctx context.Context) ([]LiveContactPoint, erro
 	}
 	out := make([]LiveContactPoint, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, LiveContactPoint{UID: r.Uid, Name: r.Name, Default: r.IsDefault})
+		out = append(out, LiveContactPoint{UID: r.Uid, Name: r.Name, Default: r.IsDefault, Sends: r.Sends})
 	}
 	return out, nil
 }

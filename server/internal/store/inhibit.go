@@ -515,11 +515,14 @@ func (t *OrgTx) PendingHeartbeats(ctx context.Context, n int) ([]DispatchEvent, 
 	return out, nil
 }
 
-// UsedByRule is a live rule as used-by evaluates it: its uid, title and head spec labels.
+// UsedByRule is a live rule as used-by evaluates it: its uid, title and head spec labels, severity and
+// notify.
 type UsedByRule struct {
 	ID         uuid.UUID
 	UID, Title string
 	Labels     []byte
+	Severity   string
+	Notify     bool
 }
 
 // UsedByRules are the live rules the read set allows, by uid.
@@ -534,7 +537,7 @@ func (t *OrgTx) UsedByRules(ctx context.Context, read core.RuleSet) ([]UsedByRul
 	}
 	out := make([]UsedByRule, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, UsedByRule{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Title: r.Title, Labels: []byte(r.Labels)})
+		out = append(out, UsedByRule{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Title: r.Title, Labels: []byte(r.Labels), Severity: r.Severity, Notify: r.Notify})
 	}
 	return out, nil
 }

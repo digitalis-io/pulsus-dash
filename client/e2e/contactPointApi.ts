@@ -22,13 +22,21 @@ export const hookPath = (status: number, id: string): string =>
 export const hookUrl = (status: number, id: string): string =>
   `http://127.0.0.1:4190${hookPath(status, id)}`;
 
-/** The test messages the fake received at `path`. */
-export async function testPosts(request: APIRequestContext, path: string): Promise<number> {
+/** What the fake received at `path`; `test` marks a test message. */
+export async function posts(
+  request: APIRequestContext,
+  path: string,
+): Promise<{ path: string; test?: boolean }[]> {
   const all = (await (await request.get(`${FAKE}/__fake/requests`)).json()) as {
     path: string;
     test?: boolean;
   }[];
-  return all.filter((r) => r.path === path && r.test === true).length;
+  return all.filter((r) => r.path === path);
+}
+
+/** The test messages the fake received at `path`. */
+export async function testPosts(request: APIRequestContext, path: string): Promise<number> {
+  return (await posts(request, path)).filter((r) => r.test === true).length;
 }
 
 export async function getPoint(request: APIRequestContext, uid: string): Promise<WirePoint> {

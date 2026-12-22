@@ -11,5 +11,6 @@ export function useContactPoints(): UseQueryResult<ContactPointPage> {
     queryKey: CONTACT_POINTS_KEY,
     queryFn: ({ signal }) => api.listContactPoints(signal),
     refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
   });
 }

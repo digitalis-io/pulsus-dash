@@ -6,7 +6,8 @@ inhibition rules (#635). The
 [dispatcher](alert-dispatcher.md) routes by it; the routing simulator routes by the same compiled
 tree (`policy.Compiled.Route`), so a simulation is what the dispatcher does. The code is
 `internal/alerting/policy` (model, parser, validation, compiled tree, service) and
-`internal/gateway/policies.go` (the routes).
+`internal/gateway/policies.go` (the routes). The app's screen is **Alerts › Routing**
+([Alerts](../client/alerts.md#routing-764)).
 
 This page is item 6d of the [alerting reading order](alerting.md#reading-order). The user's view
 is [Alerting](../user/alerting.md#routing-notifications); the operator's is
@@ -168,8 +169,9 @@ The routes are organisation-scoped (D12); the local principal holds both permiss
 | Route | Permission | |
 |---|---|---|
 | `GET /api/dash/v1/alerting/notification-policy` | `alert.policy.read` | `{policy, version, etag, routedVersion, updatedAt?, updatedBy?, builtIn}` and `ETag`. Before the first save, version 0 is the built-in interim route (`groupBy ["pulsus_rule_uid"]`, `10s`/`5m`/`4h`, the default contact point) with `builtIn: true`. `routedVersion` is the version the dispatcher routes by. Each route carries its read-only `id`. |
-| `PUT …/notification-policy` | `alert.policy.write` | `If-Match: "<version>"` (`"0"` for the first save; required: 428 without, 400 for a weak or malformed tag). 200 `{policy, changed}`; an unchanged tree writes nothing (`changed: false`); 409 `{error, current}` when the head moved; 400; 413; 503. |
-| `POST /api/dash/v1/alerting/routing/simulate` | `alert.policy.read` | `{labels: 1 to 64 pairs, version?: "routed" (default) | "head", policy?: <tree>, sources?: [labels]}` → `{version, draft, matches: [{routeId, routePath, name, receiver: {ref, uid, name, missing}, groupBy, groupLabels, groupKey, timings: {groupWaitMs, groupIntervalMs, repeatIntervalMs}}], trace: [{routeId, depth, evaluated, matched, continue, failed?: {matcher, value}}], inhibition: {scope, note?, inhibitedBy: {id, name, source} | null, rules: [{ruleId, name, targetMatched, targetFailed?, inhibits}]}}`, `Cache-Control: no-store`. A draft `policy` is validated as a save is (errors under `/policy`). At version 0 `groupKey` is the interim route's key of the rule named by `pulsus_rule_uid` (`null` without one, or for a value no rule uid can be: not `^[a-z0-9-]{1,40}$`). `sources` (at most 1 000 label sets of 1 to 64 pairs; else 400 `policy.simulate.sources`) replace the live sources; without them the live ones are used (in effect now, labelled with the rules' heads in effect now). A caller who does not read every rule gets `scope: "readable"` and the note "Sources outside your rule scope were not evaluated": the answer is computed from the sources of the rules it reads only, so nothing in it depends on a source it cannot read (T16-036). |
+| `PUT …/notification-policy` | `alert.policy.write` | `If-Match: "<version>"` (`"0"` for the first save; required: 428 without, 400 for a weak or malformed tag). `?newRoutes=asWritten` stores the tree as sent, without the [new-route default](#the-api); any other value is 400. 200 `{policy, changed}`; an unchanged tree writes nothing (`changed: false`); 409 `{error, current}` when the head moved; 400; 413; 503. |
+| `POST /api/dash/v1/alerting/routing/simulate` | `alert.policy.read` | `{labels: 1 to 64 pairs, version?: "routed" (default) | "head", policy?: <tree>, sources?: [labels]}` → `{version, draft, matches: [{routeId, at, routePath, name, receiver: {ref, uid, name, missing}, groupBy, groupLabels, groupKey, timings: {groupWaitMs, groupIntervalMs, repeatIntervalMs}}], trace: [{routeId, at, depth, evaluated, matched, continue, failed?: {matcher, value}}], inhibition: {scope, note?, inhibitedBy: {id, name, source} | null, rules: [{ruleId, name, targetMatched, targetFailed?, inhibits}]}}`, `Cache-Control: no-store`. `at` is the route's place: the child indexes from the root (`[]` is the root). A draft `policy` is validated as a save is (errors under `/policy`). At version 0 `groupKey` is the interim route's key of the rule named by `pulsus_rule_uid` (`null` without one, or for a value no rule uid can be: not `^[a-z0-9-]{1,40}$`). `sources` (at most 1 000 label sets of 1 to 64 pairs; else 400 `policy.simulate.sources`) replace the live sources; without them the live ones are used (in effect now, labelled with the rules' heads in effect now). A caller who does not read every rule gets `scope: "readable"` and the note "Sources outside your rule scope were not evaluated": the answer is computed from the sources of the rules it reads only, so nothing in it depends on a source it cannot read (T16-036). |
+| `POST /api/dash/v1/alerting/routing/destinations` | `alert.policy.read` | Where the rules' alerts go, and what a draft moves ([below](#destinations)). |
 | `POST …/notification-policy/import?dryRun=true\|false` | dry run `alert.policy.read`; commit `alert.policy.write` | `application/yaml` body of at most 1 MiB (413; another media type 415). A commit needs `If-Match` (428, 409 stale). 200 `{dryRun, policy, changed, version, diff: {routes, inhibitRules}, ignored, receivers: [{name, uid}]}`; 400 `policy.import.yaml` with `line`; 422 fields with `line`. A commit is a save without the new-route default, audited as `notification_policy.import`. |
 | `GET …/notification-policy/export[?version=routed\|head]` | `alert.policy.read` | `application/yaml` with the version's `ETag`; `head` by default. |
 | `GET …/contact-points/{uid}/used-by` | `alert.contact.read` | The used-by answer ([above](#used-by)); 404. |
@@ -197,7 +199,7 @@ only, never values); versions below
 `min(head − 99, routedVersion)` are pruned. The save never writes the dispatcher's state: the
 dispatcher picks the new version up at its next pass (below).
 
-**The new-route default (#694).** A save through the API (the policy editor's, when it lands) stores a route whose
+**The new-route default (#694).** A save through the API stores a route whose
 id is not in the head (every route at a first save, version 0 having none) and whose `groupBy` is
 unset with `groupBy: ["@incident"]`, before the unchanged-head check: new routes page once per
 incident. The root, the routes already in the head (an existing `groupBy` unset stays inherited)
@@ -218,6 +220,37 @@ the simulator inside a transaction the caller holds: the [notification preview](
 routes a backtested firing with it, in the same read-only snapshot it renders in, so a policy saved
 or routed meanwhile never mixes with the templates it reads. `Simulate` runs the same code in its
 own snapshot.
+
+## Destinations
+
+`POST …/routing/destinations` (#764) answers where rules send their alerts, with the dispatcher's
+own matchers (`policy.Compiled`), so the app has none. The body is `{policy?, rule?}`, at most 1 MiB:
+
+| Body | Answer |
+|---|---|
+| `{}` | `routes`: the head's root and routes, depth first, each with `at`, `routeId`, `contactPoint`, `nobody?` and the numbers of rules whose alerts `certain`ly or `possible`-ly come there; `labels`: the rules' label names and values as suggestions (50 of 50) |
+| `{policy}` | the same for the draft (validated as a save is, errors under `/policy`), and the rules it changes: `moved`, `mayMove`, `nobody` and at most 200 `rules`, those reaching nobody first, then the moved, each by title |
+| `{rule: {uid?, title, severity, labels}}` | that one rule, saved or not, with every route it can be placed at |
+
+`version` is the head the answer is about, `routedVersion` the one alerts follow. A rule is
+`{uid, title, labels, depends, now, next?}`: its known labels, the unknown ones that decide it, and
+its destinations under the head and under the draft. In a list of changed rules a destination is
+listed once per contact point, with its first route.
+
+- **Known labels** are the rule's own, `alertname`, `pulsus_rule_uid`, `alertstate=firing` and
+  `severity` (the label, else the rule's: a series that brings its own can differ). An empty title or
+  severity, or no uid, is unknown; so is `pulsus_state`. A destination that rests on an unknown label
+  is not `certain`.
+- **Moved**: every placement is certain in both trees and the contact points differ. **May move**: one
+  is uncertain and the two trees, reduced to what the rule's alerts can reach, differ. That may name a
+  rule that stays, and never misses one that moves (`TestRuleMovesNeverMissed`), except where a
+  series' own `severity`, which wins at dispatch, differs from the rule's.
+- **`nobody`** is `no_default`, `missing` or `no_integration` (none enabled). For the owner of the
+  origin it is about the fallback.
+- **Counted** are the live rules the caller reads (`scope: "readable"` when not all, T16-036); paused
+  rules count, rules with notify off do not (T16-029).
+- One read-only snapshot, nothing stored or audited, `Cache-Control: no-store`. 400
+  `policy.schema.invalid` at the pointer, 413, 503.
 
 ## Routing by incident
 
@@ -361,7 +394,15 @@ Inhibition, used-by and import (#635): `TestValidateInhibit`, `TestInhibitsTable
 (`internal/alerting/dispatch`); the used-by tests (`itest:contact-point-used-by`) are on the
 [contact points page](contact-points.md#tests).
 
-Benches (report-only): `bench:policy-route` is `BenchmarkPolicyRoute` (one alert through 500 routes
+Destinations (#764): `TestRulePlacements`, `TestPlacementsAgreeWithRoute` and
+`TestRuleMovesNeverMissed` (2 000 random trees each), `TestTraceAt`, `TestLabelSuggestions` (unit);
+`TestDestinationsGateway`, `TestSaveAsWrittenGateway` (`internal/gateway`);
+`TestDestinationsMoves`, `TestDestinationsNobody`, `TestDestinationsScope`, `TestSaveAsWritten`
+(itests); `TestDestinationsMatchDispatcher` (`internal/alerting/dispatch`: over the captured trees,
+the destinations are where the dispatcher delivers).
+
+Benches (report-only): `bench:policy-route` is `BenchmarkDestinations` (2 000 rules under two trees
+of 500 routes, most matchers unknown; budget 500 ms), `BenchmarkPolicyRoute` (one alert through 500 routes
 with regexes; budget 50 µs) and `BenchmarkPolicyInhibit` (one target under 100 inhibition rules over
 20 000 sources; budget 50 µs); `bench:policy-cutover` is `TestPolicyCutoverBench` in
 `internal/alerting/dispatch`, an itest run with `DASH_BENCH=1` (the pass that switches 20 000 open

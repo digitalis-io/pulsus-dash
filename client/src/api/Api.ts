@@ -31,6 +31,13 @@ import type {
   ContactPointSaveResult,
   ContactPointTestResult,
   ContactPointUsedBy,
+  NotificationPolicy,
+  PolicySaveResult,
+  PolicyTree,
+  RoutingDestinations,
+  RoutingDestinationsRequest,
+  RoutingSimulateRequest,
+  RoutingSimulation,
   PreviewDraft,
   RuleImportReport,
   RuleListRequest,
@@ -281,6 +288,20 @@ export interface Api {
     etag: string,
     pin: AlertRulePin,
   ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }>;
+  /**
+   * The notification policy (#764 §3): the head and the version alerts follow now. These routes'
+   * errors: 400 and 413 `invalid`, with fields under `/policy` for a draft; a stale save →
+   * `PolicyConflictError`; a save stores the tree as written.
+   */
+  getPolicy(signal?: AbortSignal): Promise<NotificationPolicy>;
+  savePolicy(etag: string, tree: PolicyTree): Promise<PolicySaveResult>;
+  /** Where the rules' alerts go, and with a draft policy which rules it moves. */
+  routingDestinations(
+    req: RoutingDestinationsRequest,
+    signal?: AbortSignal,
+  ): Promise<RoutingDestinations>;
+  /** Routes one alert's labels as the dispatcher would. */
+  simulateRouting(req: RoutingSimulateRequest, signal?: AbortSignal): Promise<RoutingSimulation>;
   /** The organisation's contact points (at most 1 000; `truncated` past them). */
   listContactPoints(signal?: AbortSignal): Promise<ContactPointPage>;
   /**

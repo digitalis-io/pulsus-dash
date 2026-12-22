@@ -899,6 +899,29 @@ export class ContactConflictError extends ApiError {
   }
 }
 
+/** The notification policy and where alerts go (#764 §3). */
+export type NotificationPolicy = S['NotificationPolicy'];
+export type PolicyTree = S['PolicyTree'];
+export type PolicyRoute = S['PolicyRoute'];
+export type PolicySaveResult = S['NotificationPolicySaveResult'];
+export type RoutingDestinationsRequest = S['RoutingDestinationsRequest'];
+export type RoutingDestinations = S['RoutingDestinations'];
+export type RuleDestination = S['RuleDestination'];
+export type Destination = S['Destination'];
+export type RoutingSimulateRequest = S['RoutingSimulateRequest'];
+export type RoutingSimulation = S['RoutingSimulation'];
+
+/** A policy save against a stale ETag; `current` is the policy as it is now. */
+export class PolicyConflictError extends ApiError {
+  readonly current: NotificationPolicy;
+
+  constructor(current: NotificationPolicy) {
+    super('conflict', 'the notification policy changed since it was read');
+    this.name = 'PolicyConflictError';
+    this.current = current;
+  }
+}
+
 /** A delete refused for what uses the contact point (403, 409 or 428), with the current answer. */
 export class ContactUsedByError extends ApiError {
   readonly reason: ContactUsedByReason;

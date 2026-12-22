@@ -202,6 +202,12 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
               lazy: () =>
                 routeModules.contactPoint().then((m) => ({ Component: m.ContactPointEditorPage })),
             },
+            // Alerts › Routing (#764): `?rule=` fills Try it, `?route=` focuses a route.
+            {
+              id: 'routing',
+              path: 'alerts/routing',
+              lazy: () => routeModules.routing().then((m) => ({ Component: m.RoutingPage })),
+            },
             {
               id: 'admin',
               path: 'admin',

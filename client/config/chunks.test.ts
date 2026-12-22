@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { clientConfig } from '../vite.config.ts';
 import { absentEngine } from './dashEngine.ts';
-import { INITIAL_GROUP, VIRTUAL_GROUP } from './chunks.ts';
+import { CONTACTS_GROUP, INITIAL_GROUP, VIRTUAL_GROUP } from './chunks.ts';
 
 const test = (id: string): boolean => {
   const t = INITIAL_GROUP.test;
@@ -26,13 +26,14 @@ describe('unit:initial-chunk-group', () => {
     expect(test('/r/node_modules/react-aria/x.mjs')).toBe(true);
   });
 
-  it('(c) vite.config.ts splits code with this group first, then the virtualiser group', () => {
+  it('(c) vite.config.ts splits code with this group first, then the virtualiser and contacts groups', () => {
     const output = clientConfig(absentEngine).build?.rolldownOptions?.output;
     const one = Array.isArray(output) ? undefined : output;
     const split = one?.codeSplitting;
     expect(typeof split === 'object' ? split.groups : undefined).toEqual([
       INITIAL_GROUP,
       VIRTUAL_GROUP,
+      CONTACTS_GROUP,
     ]);
   });
 
@@ -45,6 +46,18 @@ describe('unit:initial-chunk-group', () => {
     expect(hit('C:\\r\\node_modules\\@tanstack\\virtual-core\\x.js')).toBe(true);
     expect(hit('/r/node_modules/@tanstack/react-query/build/x.js')).toBe(false);
     expect(hit('/r/client/src/logs/LogStream.tsx')).toBe(false);
+  });
+
+  it('(e) #764: the contacts group takes what the contact point and routing pages share', () => {
+    const v = CONTACTS_GROUP.test;
+    const hit = (id: string): boolean => v instanceof RegExp && v.test(id);
+    expect(CONTACTS_GROUP.minShareCount).toBe(2);
+    expect(hit('/r/client/src/alerts/contacts/kinds.ts')).toBe(true);
+    expect(hit('/r/client/src/pages/alerts/shared/KindIcon.tsx')).toBe(true);
+    expect(hit('C:\\r\\client\\src\\i18n\\messages.contacts.ts')).toBe(true);
+    expect(hit('/r/client/src/pages/alerts/contacts/Contacts.module.css')).toBe(true);
+    expect(hit('/r/client/src/pages/alerts/contacts/ContactPointEditorPage.tsx')).toBe(false);
+    expect(hit('/r/client/src/i18n/messages.routing.ts')).toBe(false);
   });
 });
 

@@ -70,6 +70,7 @@ export function ContactPointsPage(): JSX.Element {
   const status = useQuery({
     queryKey: ['alertingStatus'],
     queryFn: ({ signal }) => api.alertingStatus(signal),
+    refetchOnWindowFocus: 'always',
     retry: false,
   });
 
@@ -190,6 +191,12 @@ export function ContactPointsPage(): JSX.Element {
     </tr>
   );
 
+  const failed = (
+    <>
+      <p>{tc('contacts.list.failed')}</p>
+      <Button onPress={() => void list.refetch()}>{tc('contacts.list.retry')}</Button>
+    </>
+  );
   let body: JSX.Element;
   if (list.isPending) {
     body = (
@@ -197,11 +204,10 @@ export function ContactPointsPage(): JSX.Element {
         {t('app.loading')}
       </p>
     );
-  } else if (list.isError) {
+  } else if (list.isError && items.length === 0) {
     body = (
       <div className={cx(styles['failed'])} role="alert">
-        <p>{tc('contacts.list.failed')}</p>
-        <Button onPress={() => void list.refetch()}>{tc('contacts.list.retry')}</Button>
+        {failed}
       </div>
     );
   } else if (items.length === 0) {
@@ -278,6 +284,12 @@ export function ContactPointsPage(): JSX.Element {
       )}
       {list.data?.truncated === true && (
         <p className={cx(styles['hint'])}>{tc('contacts.list.truncated')}</p>
+      )}
+      {list.isError && items.length > 0 && (
+        <div className={cx(styles['notice'])} role="status">
+          <Icon name="info" />
+          {failed}
+        </div>
       )}
       {body}
     </div>

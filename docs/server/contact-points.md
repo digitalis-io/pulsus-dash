@@ -296,6 +296,8 @@ warning is logged: the rule editor and its preview use this list too.
 
 ### Used-by and a confirmed delete
 
+In the app a contact point's page lists its routes; **Alerts › Routing** changes them ([destinations](alert-routing.md#destinations)).
+
 `GET /{uid}/used-by` (#635, ALR-063) answers what uses the contact point, read in one
 repeatable-read snapshot ([routing](alert-routing.md#used-by) has the rules):
 
