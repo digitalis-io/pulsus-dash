@@ -194,6 +194,7 @@ func TestPushLinkChoice(t *testing.T) {
 		"(e2) test payload, not a test job": func() (string, error) { return pushLinkFor(base, test, 1, at, false) },
 		"(f) bad fingerprint": func() (string, error) {
 			n := Sample()
+			n.Alerts = n.Alerts[:1]
 			n.Alerts[0].Fingerprint = "XYZ"
 			return pushLinkFor(base, n, 3, at, false)
 		},

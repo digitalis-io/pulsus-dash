@@ -20,6 +20,7 @@ import {
 import { F } from '../../test/fakePromSource';
 import { installResizeObserver, resizeAll } from '../../test/fakeResizeObserver';
 import { StateEncoding } from '../../theme/stateEncoding';
+import { focusBack, focusIn } from '../../test/focusIn';
 
 vi.mock('../../editor/editor', () => import('../../test/fakeEditor'));
 
@@ -147,10 +148,12 @@ describe('unit:board-health', () => {
     const editor = await screen.findByRole('dialog', { name: 'Edit panel' });
     await within(editor).findByRole('region', { name: 'Preview' });
     await expectHealth('1 panel failing');
+    await focusIn(() => editor);
     await t.user.keyboard('{Escape}');
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Edit panel' })).toBeNull();
     });
+    await focusBack();
 
     // Removing A forgets it.
     await t.user.click(screen.getByRole('button', { name: 'Panel menu: A stat' }));

@@ -115,16 +115,17 @@ func hook(p redact.Policy) func(string) (string, error) {
 // fingerprints and times are service values, exempt).
 func buildData(n *model.Notification, receiver, externalURL string, test bool, p redact.Policy) (*Data, error) {
 	var err error
-	str := func(v string) string {
+	keyed := func(k, v string) string {
 		if err != nil {
 			return ""
 		}
 		var out string
-		if out, err = p.Apply("", v); err != nil {
+		if out, err = p.Apply(k, v); err != nil {
 			err = redact.ErrPolicy
 		}
 		return out
 	}
+	str := func(v string) string { return keyed("", v) }
 	kv := func(m map[string]string) KV {
 		if err != nil {
 			return KV{}
@@ -140,8 +141,12 @@ func buildData(n *model.Notification, receiver, externalURL string, test bool, p
 		RCA: RCA{Evidence: []string{}}, Test: test, Alerts: make(Alerts, 0, len(n.Alerts))}
 	if n.Incident != nil {
 		// The incident's number and the routed alerts' common alertname (#694 §3.5): nothing of
-		// the incident beyond what this receiver's notification already carries.
-		d.Incident = Incident{ID: str(n.Incident.ID), Title: str(n.CommonLabels["alertname"])}
+		// the incident beyond what this receiver's notification already carries. The name passes
+		// the policy under its label's key (#776).
+		d.Incident = Incident{ID: str(n.Incident.ID), Title: keyed(model.AlertNameLabel, n.CommonLabels[model.AlertNameLabel])}
+	}
+	if err == nil {
+		d.AlertName, err = alertName(n, p)
 	}
 	for _, a := range n.Alerts {
 		x := Alert{Status: a.Status, Labels: kv(a.Labels), Annotations: kv(a.Annotations), StartsAt: a.StartsAt.UTC(),

@@ -29,6 +29,7 @@ import { BacktestFigures } from './BacktestFigures';
 import styles from './Backtest.module.css';
 import { motion, opacity } from '../../styles/tokens';
 import { LiveSim } from './backtestLive';
+import { LATE } from '../../test/late';
 
 afterEach(cleanup);
 
@@ -219,12 +220,10 @@ describe('BacktestChart (#673 §4.2)', () => {
     expect(document.querySelector('[data-backtest-figures]')?.className).not.toMatch(/updating/);
     const status = document.querySelector('[data-backtest-announce]');
     expect(status?.textContent ?? '').toBe('');
-    await waitFor(
-      () => {
-        expect(status?.textContent).toBe('Would have fired · 0');
-      },
-      { timeout: 2_000 },
-    );
+    // Said once the handle rests; seconds later it is no longer about the last move.
+    await waitFor(() => {
+      expect(status?.textContent).toBe('Would have fired · 0');
+    }, LATE);
   });
 
   it('updating dims at once, fades back in (r2 #2)', async () => {

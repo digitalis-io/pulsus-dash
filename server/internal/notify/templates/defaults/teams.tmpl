@@ -1,4 +1,4 @@
-{{ define "pulsus.teams" }}{{ template "pulsus.rca" . }}{{ range $i, $a := .Alerts }}{{ if ge $i 10 }}{{ break }}{{ end }}{{ template "pulsus.glyph" $a }} {{ $a.Labels.alertname }}{{ with $a.Annotations.summary }}: {{ truncate 200 . }}{{ end }}
+{{ define "pulsus.teams" }}{{ template "pulsus.rca" . }}{{ range $i, $a := .Alerts }}{{ if ge $i 10 }}{{ break }}{{ end }}{{ template "pulsus.glyph" $a }} {{ if trimSpace $a.Labels.alertname }}{{ $a.Labels.alertname }}{{ else }}alert{{ end }}{{ with $a.Annotations.summary }}: {{ truncate 200 . }}{{ end }}
   since {{ date "2006-01-02 15:04 MST" $a.StartsAt }}{{ if eq $a.Status "resolved" }}, resolved {{ date "2006-01-02 15:04 MST" $a.EndsAt }}{{ end }}
 {{ end }}{{ if gt (len .Alerts) 10 }}… and {{ sub (len .Alerts) 10 }} more
 {{ end }}{{ end }}

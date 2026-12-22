@@ -44,8 +44,9 @@ break it.
 **The codec's range.** Six base-36 digits hold every minute up to `zzzzzz` (2 176 782 335, in the
 year 6108). That is the whole range: a window past it is refused when the push is rendered.
 
-**The alert it names.** The first firing alert of the alerts the push renders, else the first of
-them.
+**The alert it names.** The lead alert of the notification, the one its default title is named after:
+of the firing alerts (of all of them when none fires), the one that started first, ties by rule name
+and then by fingerprint ([the name in the title](templates.md#the-name-in-the-title)).
 
 **Rule-less pushes.** Two pushes have no alert window, and link `<base>/alerts/rules` instead:
 

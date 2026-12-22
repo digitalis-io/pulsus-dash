@@ -29,6 +29,7 @@ import {
   W0,
   type Engine,
 } from '../../test/logsPageKit';
+import { LATE } from '../../test/late';
 
 vi.mock('../../editor/logqlEditor', () => import('../../test/fakeLogqlEditor'));
 
@@ -486,12 +487,10 @@ describe('unit:logs-page', () => {
     expect(data?.kind === 'series' ? data.series : null).toBe(S.series);
     const host = (): Element | null =>
       card('Result').querySelector('[data-chart-frame]')?.closest('[aria-busy]') ?? null;
-    await waitFor(
-      () => {
-        expect(host()).toHaveAttribute('aria-busy', 'true');
-      },
-      { timeout: 2000 },
-    );
+    // Due after 300 ms; seconds later it no longer tells anyone that the chart is loading.
+    await waitFor(() => {
+      expect(host()).toHaveAttribute('aria-busy', 'true');
+    }, LATE);
     const S2 = seriesAnswer([3, 4]);
     await s.logs[1]?.resolve(S2);
     await waitFor(() => {

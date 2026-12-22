@@ -57,6 +57,7 @@ import { EmptyState } from '../../kit/EmptyState';
 import { usePageTitle } from '../../shell/PageTitle';
 import { useShellRoute } from '../../shell/useShellRoute';
 import { useTimeContext } from '../../state/useTimeContext';
+import { useArrival } from '../../state/useArrival';
 import { useIsLeaving } from '../../state/useLeaving';
 import pages from '../pages.module.css';
 import styles from './Alerts.module.css';
@@ -222,9 +223,9 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
   const isLeaving = useIsLeaving();
   const mayRedirect = (from: string): boolean => alive.current && !isLeaving(from);
 
-  // The prefill and the saved version are read once; the history entry drops them (§3.5).
-  useEffect(() => {
-    if (arrived.saved !== undefined) {
+  // The prefill and the saved version are read once; the history entry then drops them (§3.5).
+  useArrival((fresh) => {
+    if (fresh && arrived.saved !== undefined) {
       announcer.announce(
         ta(arrived.paused === true ? 'alerts.editor.savedPaused' : 'alerts.editor.saved', {
           n: arrived.saved,
@@ -237,8 +238,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
         { replace: true, state: null },
       );
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on arrival
-  }, []);
+  });
 
   const dirty = isDirty(draft, base);
   const errors = useMemo(

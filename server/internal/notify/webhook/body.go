@@ -54,9 +54,10 @@ const zeroTime = "0001-01-01T00:00:00Z"
 func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 
 // SelectAlerts orders the alerts firing first, then by startsAt and fingerprint, and keeps the
-// first maxAlerts (0: all); truncated counts the rest. The templates render only these. A meta
-// notification (#577) is never truncated: the watchdog already capped it at maxAlerts, and its
-// lane records exactly the alerts it carries.
+// first maxAlerts (0: all); truncated counts the rest. Only when that cuts the list do the alerts of
+// paused rules (HeldRuleID) go after the others that fire, so none of them is kept in place of a new
+// one (#776). The templates render only these. A meta notification (#577) is never truncated: the
+// watchdog already capped it at maxAlerts, and its lane records exactly the alerts it carries.
 func (n *Notifier) SelectAlerts(rn *notify.Notification, dc *notify.DeliveryCtx) ([]notify.Alert, int) {
 	alerts := append([]notify.Alert(nil), rn.Alerts...)
 	if rn.GroupKey == notify.MetaGroupKey {
@@ -74,6 +75,16 @@ func (n *Notifier) SelectAlerts(rn *notify.Notification, dc *notify.DeliveryCtx)
 	})
 	s, err := parse(dc.Settings)
 	if err == nil && s.MaxAlerts > 0 && len(alerts) > s.MaxAlerts {
+		rank := func(a *notify.Alert) int {
+			switch {
+			case a.Status != "firing":
+				return 2
+			case a.HeldRuleID != nil:
+				return 1
+			}
+			return 0
+		}
+		sort.SliceStable(alerts, func(i, j int) bool { return rank(&alerts[i]) < rank(&alerts[j]) })
 		return alerts[:s.MaxAlerts], len(alerts) - s.MaxAlerts
 	}
 	return alerts, 0

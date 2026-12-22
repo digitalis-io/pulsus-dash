@@ -1361,25 +1361,33 @@ constant time; reject timestamps far from your clock and drop repeated idempoten
 Every notification carries a rendered **title** and **text**. The webhook sends them as `title`
 and `message`; Slack uses them as the message's text and body, email as the subject and the
 plain-text body (with an HTML body from its own default). By default the title reads `● Firing (2): Checkout error rate · critical` (or
-`✓ Resolved: …`), and the text starts with the RCA card when there is one (the causal sentence,
-impact, `⊕` probable origin and the change), then up to ten alerts with their state glyph
+`✓ Resolved: …`). When one notification covers several rules, it names the one that started first
+and counts the others: `● Firing (3): Checkout error rate + 2 more · critical`. This does not depend
+on how the route groups alerts, and the resolved message has the same name as the last firing one.
+(One exception: if you rename a rule while it fires, the resolved message uses the new name, unless
+the route groups by `alertname`.) A push opens the alert its title names, and chat, email and
+PagerDuty messages list that alert first. A paused rule's alert does not give a message its name
+while another rule fires.
+The text starts with the RCA card when there is one (the causal sentence, impact, `⊕` probable origin and the change), then up to ten alerts with their state glyph
 (`●` firing, `⊘` NoData, `✖` Error, `✓` resolved), summary, start and end times and a link into the
 Alert Lens for the alert's window, then `… and N more`.
 
 **Your own templates.** A contact point can override the title, the text or both with Go template
 syntax over the notification: `.Status`, `.Alerts` (each with `.Labels`, `.Annotations`,
 `.StartsAt`, `.EndsAt`, `.Fingerprint`), `.GroupLabels`, `.CommonLabels`, `.CommonAnnotations`,
-`.FiringCount`, `.RCA` and more, with functions such as `toUpper`, `join`, `date`, `tz`,
+`.FiringCount`, `.AlertName` (the name in the default title), `.RCA` and more, with functions such as `toUpper`, `join`, `date`, `tz`,
 `truncate` and `lensLink`, and the defaults as building blocks (`{{ template "pulsus.alert" . }}`).
 The full list is in [templates](../server/templates.md#the-language). For example:
 
 ```json
 "templates": {
-  "title": "{{ .CommonLabels.team }}: {{ .GroupLabels.alertname }} ({{ .FiringCount }})",
+  "title": "{{ .CommonLabels.team }}: {{ .AlertName }} ({{ .FiringCount }})",
   "text": "{{ range .Alerts.Firing }}{{ .Labels.instance }} since {{ .StartsAt | date \"15:04 MST\" }}\n{{ end }}"
 }
 ```
 
+- `.GroupLabels.alertname` is empty unless the route groups by `alertname`; use `.AlertName` for a
+  title that always names a rule. Templates you saved earlier are not changed.
 - Templates cannot read the clock, files, the network or anything outside the notification; a
   template that tries (`now`, `env`, …) is refused when you save it.
 - Each template is checked at save on a sample notification; one that does not parse or fails is

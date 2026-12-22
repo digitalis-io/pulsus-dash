@@ -168,9 +168,15 @@ describe('a run with the panel editor open (#596)', () => {
     await idle(10 * DELAY_MS);
     const loops = errors.mock.calls.filter((c) => String(c[0]).includes('Maximum update depth'));
     expect(loops.map((c) => String(c[0]).slice(0, 60))).toEqual([]);
-    const calls = range.mock.calls.slice(before);
+    // The old text's context (one window either side) is prefetched once no query has run for 1 s
+    // (#562), so on a busy host it can start beside the run, which rightly cancels it (#774). It is
+    // marked `low`; anything else after the run is for the new text.
+    const calls = range.mock.calls
+      .slice(before)
+      .filter(([, r]) => r.query === NEW || r.priority !== 'low');
     const sent = calls.map(([, r]) => JSON.stringify([r.query, r.stepMs, r.fromMs, r.toMs]));
-    expect(calls.filter(([, r]) => r.query === NEW).length).toBeGreaterThan(0);
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.filter(([, r]) => r.query !== NEW)).toEqual([]);
     // Each request once, none cancelled: the two runs share the load in flight.
     expect(new Set(sent).size, sent.join('\n')).toBe(sent.length);
     expect(calls.filter(([, , signal]) => signal?.aborted === true)).toEqual([]);

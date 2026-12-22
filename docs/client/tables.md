@@ -269,8 +269,8 @@ with #418.
 
 - `client/src/vis/table/model.test.ts` (`unit:table-model`).
 - `view.test.ts` (`unit:table-view` and the expression parser).
-- `viewPerf.test.ts` (`unit:table-view-perf`: the 2 000-row sort, the main thread and worker
-  split, the transferred `order`, the model sent once, the newer run aborting the older one).
+- `view.perf.test.ts` (`unit:table-view-perf`, the `perf` project: the 2 000-row sort's 16 ms).
+- `viewPerf.test.ts` (`unit:table-view-perf`: the main thread and worker split, the transferred `order`, the model sent once, the newer run aborting the older one).
 - `client/src/data/xxh3.test.ts` (Go vectors on every length path).
 - `client/src/vis/autovis.test.ts` (`unit:autovis-table` row 13).
 

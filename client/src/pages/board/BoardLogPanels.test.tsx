@@ -51,6 +51,7 @@ import { F } from '../../test/fakePromSource';
 import { installResizeObserver, resizeAll } from '../../test/fakeResizeObserver';
 import { EMPTY_COMPLETENESS } from '../../test/histogramFixtures';
 import { patternsR, scriptedPatternsApi } from '../../test/patternsFixture';
+import { focusBack } from '../../test/focusIn';
 
 vi.mock('../../editor/editor', () => import('../../test/fakeEditor'));
 vi.mock('../../editor/logqlEditor', () => import('../../test/fakeLogqlEditor'));
@@ -601,6 +602,7 @@ describe('unit:board-log-panels', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
+    await focusBack();
     const m = await editorOn(t, 'M');
     const call = await waitFor(() => {
       const c = t.logs.find((x) => x.req.query.startsWith('rate') && !aborted(x));

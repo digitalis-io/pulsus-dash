@@ -63,6 +63,10 @@ type Data struct {
 	Incident                                          Incident
 	RCA                                               RCA
 	Test                                              bool
+	// AlertName is what the notification is named after (#776, alertName): a rule's name, or
+	// "name + 2 more"; "" when no alert has one. It is over every alert selected for sending, also
+	// when a render carries fewer.
+	AlertName string
 }
 
 // ---- the standard executor's methods ----
@@ -457,7 +461,7 @@ func (in *Incident) TmplField(_ *gotmpl.Call, name string, args []any) (any, err
 func (d *Data) TmplPointer() {}
 
 var dataFields = []string{"Receiver", "Status", "NotificationReason", "ExternalURL", "Alerts", "FiringCount", "ResolvedCount",
-	"GroupLabels", "CommonLabels", "CommonAnnotations", "RouteLabels", "Incident", "RCA", "Test"}
+	"GroupLabels", "CommonLabels", "CommonAnnotations", "RouteLabels", "Incident", "RCA", "Test", "AlertName"}
 
 // TmplFields lists the root's fields.
 func (d *Data) TmplFields() []string { return dataFields }
@@ -496,6 +500,8 @@ func (d *Data) TmplField(_ *gotmpl.Call, name string, args []any) (any, error) {
 		return &d.RCA, nil
 	case "Test":
 		return d.Test, nil
+	case "AlertName":
+		return d.AlertName, nil
 	}
 	return nil, gotmpl.ErrNoField
 }

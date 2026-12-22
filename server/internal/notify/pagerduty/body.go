@@ -315,7 +315,7 @@ func linksOf(alerts []notify.Alert, keyed func(k, v string) string) []wireLink {
 		}
 		n++
 		name := "alert"
-		if v := a.Labels["alertname"]; v != "" {
+		if v := a.RuleName(); v != "" {
 			name = keyed("alertname", v)
 		}
 		if !seen[a.GeneratorURL] {
