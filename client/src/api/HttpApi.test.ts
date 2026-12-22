@@ -153,6 +153,21 @@ describe('HttpApi queries (A.10)', () => {
     );
   });
 
+  it('a refused range (429) carries how long the server asks to wait', async () => {
+    const { api: a } = api(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ error: { code: 'budget_exhausted', message: 'busy' } }), {
+          status: 429,
+          headers: { 'Content-Type': 'application/json', 'Retry-After': '3' },
+        }),
+      ),
+    );
+    await expect(a.queryRange('demo', R)).rejects.toMatchObject({
+      kind: 'busy',
+      detail: { hint: { retryAfter: '3' } },
+    });
+  });
+
   const cases: [number, () => Promise<Response>, string, string | null, object][] = [
     [
       3,
