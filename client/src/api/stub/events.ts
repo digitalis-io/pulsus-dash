@@ -241,8 +241,9 @@ export class StubEvents {
     if (e?.start !== since) throw new ApiError('conflict', 'the instance is in another run');
     this.events = this.events.map((x) => {
       if (x !== e) return x;
-      const { ackedAt: _, ...rest } = x;
-      return acked ? { ...rest, ackedAt: this.now() } : rest;
+      const next = { ...x, ackedAt: this.now() };
+      if (!acked) delete (next as AlertEvent).ackedAt;
+      return next;
     });
   }
 

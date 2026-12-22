@@ -140,8 +140,11 @@ describe('the address', () => {
     await waitFor(() => {
       expect(locationOf(s.router)).toContain(pathOf(ago(90)));
     });
-    expect(await screen.findByText('Resolved')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'History' })).toBeTruthy();
+    await waitFor(async () => {
+      expect((await head()).querySelector('[data-state]')?.textContent).toBe('✓Resolved');
+    });
+    // In the menu, and above the page's title.
+    expect(screen.getAllByRole('link', { name: 'History' })).toHaveLength(2);
   });
 });
 
@@ -185,6 +188,11 @@ describe('the head', () => {
     expect(within(await head()).queryByRole('button', { name: 'Acknowledge' })).toBeNull();
   });
 
+  it('names the rule itself too, as a narrow header has no room for it', async () => {
+    await open([one(19)]);
+    expect(within(await head()).getByText('Checkout p99 latency')).toBeTruthy();
+  });
+
   it('leads to the event that followed, only when it did at once', async () => {
     const over = { end: ago(10), endedBy: 'error' as const };
     await open([one(19, over)], (e) => {
@@ -216,7 +224,7 @@ describe('the head', () => {
   it('a start past retention is a bound', async () => {
     const e = one(60 * 24 * 40, { startsBefore: true, end: ago(10), endedBy: 'resolved' });
     await open([e], undefined, pathOf(e.at));
-    expect((await head()).textContent).toMatch(/Before 10 Oct 2026 .*over 39 d/s);
+    expect((await head()).textContent).toMatch(/over 39 d 23 h.*Before 10 Oct 2026 to 12:53/s);
   });
 
   it.each(['javascript:alert(1)', 'runbooks/checkout', 'data:text/html,x'])(
@@ -259,7 +267,9 @@ describe('the ack', () => {
     s.stub.events = [one(19, { end: ago(0), endedBy: 'resolved' })];
     await s.user.click(button);
     expect(await screen.findByText('The alert has changed. This is how it is now.')).toBeTruthy();
-    expect(await screen.findByText('Resolved')).toBeTruthy();
+    await waitFor(async () => {
+      expect((await head()).querySelector('[data-state]')?.textContent).toBe('✓Resolved');
+    });
     expect(within(await head()).queryByRole('button', { name: 'Acknowledge' })).toBeNull();
   });
 
@@ -369,7 +379,7 @@ describe('the notifications', () => {
     expect(items[6]).toMatch(/Old pager.*Deleted contact point/);
     expect(items[7]).toContain('Sent for the alert since 11:43');
     expect(items[8]).toContain('Resolved message for the alert since 11:43');
-    expect(items.map((x) => x?.includes('✖'))).toEqual([
+    expect(items.map((x) => x.includes('✖'))).toEqual([
       false,
       false,
       false,
@@ -395,7 +405,9 @@ describe('the notifications', () => {
     s.stub.events = [one(19, { end: ago(0), endedBy: 'resolved' })];
     s.stub.told = { items: [message()] };
     await act(() => vi.advanceTimersByTimeAsync(5_100));
-    expect(await screen.findByText('Resolved')).toBeTruthy();
+    await waitFor(async () => {
+      expect((await head()).querySelector('[data-state]')?.textContent).toBe('✓Resolved');
+    });
     const events = count('event');
     await act(() => vi.advanceTimersByTimeAsync(5_100));
     expect([count('event'), count('messages')]).toEqual([events, 4]);

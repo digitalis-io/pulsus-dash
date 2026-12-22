@@ -135,7 +135,6 @@ function List(p: {
   readonly onCurrent: (key: string) => void;
 }): JSX.Element {
   const { list, asked } = p.view;
-  const { search } = useTimeContext();
   const { tenant } = useShellRoute();
   const grid = useRef<HTMLDivElement>(null);
   const names = namesByRule(list);
@@ -208,7 +207,6 @@ function List(p: {
               key={key}
               row={l.row}
               tenant={tenant}
-              search={search}
               from={asked.from}
               to={p.to}
               now={p.now}

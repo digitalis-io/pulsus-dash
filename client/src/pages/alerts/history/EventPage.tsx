@@ -1,3 +1,318 @@
-export function EventPage() {
-  return null;
+/**
+ * The page of one alert (#792 §4.2; ALR-105), where the history, messages and shared links lead: what it is
+ * and what became of it, its chart, whom it was told to, what happened, and where to look next. It says
+ * nothing that the stored data doesn't prove, and each of its three reads fails alone.
+ */
+import { useCallback, type JSX, type ReactNode } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { isApiError, type AlertEventDetail, type AlertEventRef } from '../../../api/types';
+import { eventPath, eventWindow, readEventPath } from '../../../alerts/history/address';
+import {
+  conditionText,
+  healthOf,
+  lasted,
+  recovered,
+  runbookLink,
+  stateWord,
+} from '../../../alerts/history/eventText';
+import { th } from '../../../alerts/history/t';
+import { useAck, useEvent, useEventMessages } from '../../../alerts/history/useEvent';
+import { formatDate, formatMoment, formatValue } from '../../../i18n/format';
+import { Button } from '../../../kit/Button';
+import { cx } from '../../../kit/cx';
+import { usePageTitle } from '../../../shell/PageTitle';
+import { useShellRoute } from '../../../shell/useShellRoute';
+import { useRangeOf } from '../../../state/useRangeOf';
+import { useTimeContext } from '../../../state/useTimeContext';
+import { StateEncoding } from '../../../theme/stateEncoding';
+import pages from '../../pages.module.css';
+import styles from './Event.module.css';
+import { EventChart } from './EventChart';
+import { EventLinks, EventLog, EventMessages } from './EventLog';
+
+export type Moment = (ms: number) => string;
+const plain = (v: number): string => formatValue(v, { kind: 'none' });
+
+/** The page without an alert: why, and a way on. */
+function Nothing(p: { readonly children: ReactNode; readonly retry?: () => void }): JSX.Element {
+  const { tenant } = useShellRoute();
+  return (
+    <div className={cx(pages['page'])}>
+      <div className={cx(styles['nothing'])} role="alert">
+        <p className={cx(styles['nothingText'])}>{p.children}</p>
+        <div className={cx(styles['actions'])}>
+          {p.retry !== undefined && <Button onPress={p.retry}>{th('history.retry')}</Button>}
+          <Link className={cx(pages['link'])} to={`/t/${tenant}/alerts/history`}>
+            {th('event.toList')}
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function whyNot(error: unknown, tz: string): string {
+  if (!isApiError(error, 'notFound')) return th('event.failed');
+  const hint = error.detail.hint as { reason?: unknown; oldest?: unknown } | undefined;
+  return hint?.reason === 'history.event.outOfRetention' && typeof hint.oldest === 'number'
+    ? th('event.expired', { time: formatDate(hint.oldest, tz) })
+    : th('event.missing');
+}
+
+/** The ack of this run: whether, when, and the button, with what came of pressing it. */
+function Ack(p: {
+  readonly e: AlertEventDetail;
+  readonly at: AlertEventRef;
+  readonly moment: Moment;
+}): JSX.Element {
+  const { e } = p;
+  const ack = useAck(p.at);
+  const acked = e.ackedAt !== undefined;
+  return (
+    <div className={cx(styles['ack'])} data-acked={acked}>
+      <span className={cx(styles['ackText'])}>
+        {e.ackedAt === undefined
+          ? th('event.unacked')
+          : th('event.acked', { time: p.moment(e.ackedAt) })}
+      </span>
+      {e.end === undefined && e.canAck && (
+        <Button
+          variant={acked ? 'ghost' : 'primary'}
+          isPending={ack.isPending}
+          onPress={() => {
+            ack.mutate({ since: e.start, acked: !acked });
+          }}
+        >
+          {th(acked ? 'event.unack' : 'event.ack')}
+        </Button>
+      )}
+      <span role="status" className={cx(styles['ackNote'])}>
+        {ack.error !== null &&
+          th(isApiError(ack.error, 'conflict') ? 'event.ack.moved' : 'event.ack.failed')}
+      </span>
+    </div>
+  );
+}
+
+function Head(p: {
+  readonly e: AlertEventDetail;
+  readonly at: AlertEventRef;
+  readonly now: number;
+  readonly tenant: string;
+  readonly timeZone: string;
+  readonly moment: Moment;
+}): JSX.Element {
+  const { e, now, moment } = p;
+  const { state } = useLocation() as { state: unknown };
+  const navigate = useNavigate();
+  const fromList = (state as { list?: unknown } | null)?.list === true;
+  const running = e.end === undefined;
+  const word = stateWord(e);
+  // What runs is known to have run until the last evaluation, not until now, once those have stopped.
+  const until = e.end ?? (e.stale ? (e.lastEvalAt ?? now) : now);
+  const long = lasted(until - e.start);
+  const spanOf = e.startsBefore ? 'event.span.before' : 'event.span';
+  const start = e.startsBefore ? formatDate(e.start, p.timeZone) : moment(e.start);
+  const condition = conditionText(e, plain);
+  const runbook = runbookLink(e);
+  const value = e.value === undefined ? null : Number(e.value);
+  const beside = (at: number): string => eventPath(p.tenant, { ...p.at, at });
+  return (
+    <section
+      aria-label={e.rule.title}
+      className={cx(styles['head'], StateEncoding[recovered(e) ? 'ok' : healthOf(e)].className)}
+      data-running={running ? '' : undefined}
+      data-recovered={recovered(e) ? '' : undefined}
+      data-cut={!running && !recovered(e) ? '' : undefined}
+      data-severity={e.state === 'firing' ? e.severity : undefined}
+    >
+      {/* The header names the rule where it has the room. */}
+      <p className={cx(styles['rule'])}>{e.rule.title}</p>
+      <div className={cx(styles['top'])}>
+        <span className={cx(styles['state'])} data-state={e.state}>
+          {word.glyph !== null && <span aria-hidden="true">{word.glyph}</span>}
+          <span>{word.text}</span>
+        </span>
+        <span className={cx(styles['long'])}>
+          {e.startsBefore ? th('history.atLeast', { time: long }) : long}
+        </span>
+        <span className={cx(styles['when'])}>
+          {running
+            ? th('event.since', { time: start })
+            : th(spanOf, { from: start, to: moment(e.end) })}
+        </span>
+        <span className={cx(styles['severity'])}>{e.severity}</span>
+        {e.rule.deleted && <span className={cx(styles['chip'])}>{th('history.deleted')}</span>}
+        {e.silenced && <span className={cx(styles['chip'])}>{th('history.silenced')}</span>}
+        <nav className={cx(styles['beside'])}>
+          {fromList && (
+            <Button
+              variant="ghost"
+              onPress={() => {
+                void navigate(-1);
+              }}
+            >
+              {th('event.back')}
+            </Button>
+          )}
+          {e.previous !== undefined && (
+            <Link replace state={state} to={beside(e.previous.at)} className={cx(styles['step'])}>
+              {th('event.older')}
+            </Link>
+          )}
+          {e.next !== undefined && (
+            <Link replace state={state} to={beside(e.next.at)} className={cx(styles['step'])}>
+              {th('event.newer')}
+            </Link>
+          )}
+        </nav>
+      </div>
+      {running && e.stale && e.lastEvalAt !== undefined && (
+        <p className={cx(styles['stale'], StateEncoding.unknown.className)}>
+          <span aria-hidden="true">⊘ </span>
+          {th('event.stale', { state: word.text, time: moment(e.lastEvalAt) })}
+        </p>
+      )}
+      <div className={cx(styles['middle'])}>
+        {(value !== null || condition !== null) && (
+          <div className={cx(styles['reading'])}>
+            {value !== null && (
+              <span className={cx(styles['value'])}>
+                {plain(value)} <small>{th('event.value')}</small>
+              </span>
+            )}
+            {condition !== null && <span className={cx(styles['condition'])}>{condition}</span>}
+          </div>
+        )}
+        <div className={cx(styles['says'])}>
+          {e.summary !== undefined && <p className={cx(styles['summary'])}>{e.summary}</p>}
+          {e.description !== undefined && (
+            <p className={cx(styles['description'])}>{e.description}</p>
+          )}
+          {runbook !== null ? (
+            <a
+              className={cx(pages['link'])}
+              href={runbook}
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              {th('event.runbook')}
+            </a>
+          ) : (
+            e.runbookUrl !== undefined && (
+              <p className={cx(styles['description'])}>
+                {th('event.runbook')}: <code>{e.runbookUrl}</code>
+              </p>
+            )
+          )}
+        </div>
+        <Ack e={e} at={p.at} moment={moment} />
+      </div>
+      <div className={cx(styles['bottom'])}>
+        <ul className={cx(styles['labels'])}>
+          {e.isPlaceholder && <li>{th('history.wholeRule')}</li>}
+          {Object.entries(e.labels)
+            .sort(([a], [b]) => (a < b ? -1 : 1))
+            .map(([n, v]) => (
+              <li key={n} className={cx(styles['label'])}>
+                <span>{n}=</span>
+                {v}
+              </li>
+            ))}
+        </ul>
+        {e.next !== undefined && e.next.at === e.end && (
+          <Link replace state={state} to={beside(e.next.at)} className={cx(pages['link'])}>
+            {th('event.next')}
+          </Link>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function Loaded(p: {
+  readonly e: AlertEventDetail;
+  readonly at: AlertEventRef;
+  readonly now: number;
+  readonly tenant: string;
+}): JSX.Element {
+  const { e, now } = p;
+  const { search, timeZone, window: shown, dispatch } = useTimeContext();
+  const running = e.end === undefined;
+  const whole = eventWindow(e, now);
+  const ready = useRangeOf(whole, running);
+  const moment = useCallback<Moment>((ms) => formatMoment(ms, now, timeZone), [now, timeZone]);
+  const messages = useEventMessages(p.at, e.end);
+  // A running event's own range begins earlier the longer it runs: any that holds it all will do.
+  const all = running
+    ? search.to === 'now' && shown.fromMs <= e.start
+    : search.from === whole.from && search.to === whole.to;
+  return (
+    <>
+      <Head {...p} timeZone={timeZone} moment={moment} />
+      <EventChart
+        e={e}
+        at={p.at}
+        window={ready ? shown : null}
+        tenant={p.tenant}
+        messages={messages.data}
+        onWhole={
+          all || !ready
+            ? null
+            : () => {
+                dispatch({ type: 'setRange', ...whole });
+              }
+        }
+      />
+      <div className={cx(styles['cards'])}>
+        <EventLog e={e} timeZone={timeZone} now={now} />
+        <EventMessages e={e} now={now} read={messages} tenant={p.tenant} moment={moment} />
+        <EventLinks e={e} tenant={p.tenant} now={now} />
+      </div>
+    </>
+  );
+}
+
+export function EventPage(): JSX.Element {
+  const { tenant } = useShellRoute();
+  const { timeZone } = useTimeContext();
+  const at = readEventPath(useParams());
+  const read = useEvent(at);
+  const { data, error } = read;
+  usePageTitle(data?.event.rule.title ?? th('event.title'));
+  if (at === null) return <Nothing>{th('event.missing')}</Nothing>;
+  if (error !== null && (data === null || isApiError(error, 'notFound'))) {
+    return isApiError(error, 'notFound') ? (
+      <Nothing>{whyNot(error, timeZone)}</Nothing>
+    ) : (
+      <Nothing retry={read.retry}>{whyNot(error, timeZone)}</Nothing>
+    );
+  }
+  return (
+    <div className={cx(pages['page'], styles['page'])}>
+      {data === null ? (
+        <p className={cx(pages['muted'])} aria-busy="true">
+          {th('event.loading')}
+        </p>
+      ) : (
+        <>
+          {error !== null && (
+            <div role="status" className={cx(styles['old'])}>
+              {th('event.old', { time: formatMoment(data.at, data.at, timeZone) })}
+              <Button variant="ghost" onPress={read.retry}>
+                {th('history.retry')}
+              </Button>
+            </div>
+          )}
+          <Loaded
+            key={eventPath(tenant, at)}
+            e={data.event}
+            at={at}
+            now={data.at}
+            tenant={tenant}
+          />
+        </>
+      )}
+    </div>
+  );
 }

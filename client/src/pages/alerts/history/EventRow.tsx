@@ -1,40 +1,22 @@
 /**
  * One alert event of the history (#792 §4.1): when it began, its state or what ended it, how long it
  * lasted, its rule and labels, where it lies in the range, and its ack. Only an alert that ended by
- * itself says Resolved. Its title leads to its rule at its time, until events have a page of their own.
+ * itself says Resolved. Its title leads to its page, a deleted rule's too.
  */
 import { useLayoutEffect, useRef, useState, type JSX } from 'react';
 import { Link } from 'react-router';
 import type { AlertEvent } from '../../../api/types';
-import { eventWindow, ruleOf } from '../../../alerts/history/address';
+import { eventPath, refOf } from '../../../alerts/history/address';
 import { keyOf, type Row } from '../../../alerts/history/eventList';
+import { healthOf, lasted, recovered } from '../../../alerts/history/eventText';
 import { th } from '../../../alerts/history/t';
-import { severityHealth, STATE_GLYPH } from '../../../alerts/stateMarks';
+import { STATE_GLYPH } from '../../../alerts/stateMarks';
 import { preloadRoute } from '../../../app/routeModules';
 import { formatDate, formatMoment, formatTime } from '../../../i18n/format';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
-import { contextSearchString, type ContextSearch } from '../../../state/contextSearch';
-import { StateEncoding, type State } from '../../../theme/stateEncoding';
+import { StateEncoding } from '../../../theme/stateEncoding';
 import styles from './History.module.css';
-
-const MIN = 60_000;
-const HOUR = 60 * MIN;
-const DAY = 24 * HOUR;
-
-/** `45 s`, `19 min`, `2 h 5 min`, `3 d 4 h`. */
-export function lasted(ms: number): string {
-  if (ms < MIN) return `${String(Math.max(0, Math.floor(ms / 1000)))} s`;
-  const two = (a: number, au: string, b: number, bu: string): string =>
-    `${String(a)} ${au}${b === 0 ? '' : ` ${String(b)} ${bu}`}`;
-  if (ms < HOUR) return `${String(Math.floor(ms / MIN))} min`;
-  if (ms < DAY) return two(Math.floor(ms / HOUR), 'h', Math.floor((ms % HOUR) / MIN), 'min');
-  return two(Math.floor(ms / DAY), 'd', Math.floor((ms % DAY) / HOUR), 'h');
-}
-
-/** The health of an event's mark: its severity's while it fires, Unknown for no data and errors. */
-const healthOf = (e: AlertEvent): State =>
-  e.state === 'firing' ? severityHealth(e.severity) : 'unknown';
 
 function StateCell({
   e,
@@ -65,7 +47,7 @@ function StateCell({
   }
   const time = moment(e.end);
   const cause = e.endedBy === undefined ? null : th(`history.end.${e.endedBy}`);
-  if (e.state === 'firing' && (e.endedBy === 'resolved' || e.endedBy === 'normal')) {
+  if (recovered(e)) {
     return (
       <span
         className={cx(styles['state'], styles['resolved'], StateEncoding.ok.className)}
@@ -123,7 +105,6 @@ function When({
 export interface EventRowProps {
   readonly row: Row;
   readonly tenant: string;
-  readonly search: ContextSearch;
   readonly from: number;
   readonly to: number;
   /** When the rows were last known to be so: what runs has lasted until then. */
@@ -138,6 +119,9 @@ export interface EventRowProps {
   readonly onFocus: (key: string) => void;
 }
 
+/** Tells the event's page that Back leads to the list. */
+export const FROM_LIST = { list: true } as const;
+
 /** The labels shown; the rest is in "+n". */
 const LABELS = 3;
 
@@ -147,7 +131,6 @@ export function EventRow(p: EventRowProps): JSX.Element {
   const moment = (ms: number): string => formatMoment(ms, p.now, p.timeZone);
   const full = (ms: number): string =>
     `${formatDate(ms, p.timeZone)}, ${formatTime(ms, p.timeZone)}`;
-  const to = ruleOf(p.tenant, e);
   // How long a run that was not told again has lasted isn't known.
   const long = gone && e.end === undefined ? '–' : lasted((e.end ?? p.ranUntil) - e.start);
   const names = p.names.filter((n) => Object.hasOwn(e.labels, n));
@@ -182,26 +165,18 @@ export function EventRow(p: EventRowProps): JSX.Element {
       </div>
       <div role="gridcell" className={cx(styles['what'])}>
         <span className={cx(styles['titleLine'])}>
-          {to === null ? (
-            <span className={cx(styles['title'])} title={e.rule.title}>
-              {e.rule.title}
-            </span>
-          ) : (
-            <Link
-              to={{
-                pathname: to,
-                search: contextSearchString({ ...p.search, ...eventWindow(e, p.now) }),
-              }}
-              className={cx(styles['title'], styles['open'])}
-              title={e.rule.title}
-              tabIndex={-1}
-              onPointerEnter={() => {
-                preloadRoute('alertRule');
-              }}
-            >
-              {e.rule.title}
-            </Link>
-          )}
+          <Link
+            to={eventPath(p.tenant, refOf(e))}
+            state={FROM_LIST}
+            className={cx(styles['title'], styles['open'])}
+            title={e.rule.title}
+            tabIndex={-1}
+            onPointerEnter={() => {
+              preloadRoute('alertEvent');
+            }}
+          >
+            {e.rule.title}
+          </Link>
           <span className={cx(styles['severity'])}>{e.severity}</span>
           {e.rule.deleted && <span className={cx(styles['chip'])}>{th('history.deleted')}</span>}
           {e.silenced && <span className={cx(styles['chip'])}>{th('history.silenced')}</span>}
