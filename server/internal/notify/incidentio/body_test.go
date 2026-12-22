@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -244,7 +245,9 @@ func TestIncidentioSizeCut(t *testing.T) {
 		!strings.HasPrefix(n.Body, strings.TrimSuffix(*e.Description, "…")) {
 		t.Error("the description is not a prefix of the text with …")
 	}
-	n.CommonLabels["long"] = strings.Repeat("x", 70000)
+	for i := range 700 {
+		n.CommonLabels[fmt.Sprintf("label_%03d", i)] = strings.Repeat("x y ", 25)
+	}
 	if _, err := New(Options{}).Render(n, renderCtx(), redact.Default()); err == nil {
 		t.Error("70 KB of labels rendered")
 	}

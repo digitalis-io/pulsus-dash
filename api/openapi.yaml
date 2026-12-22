@@ -721,7 +721,7 @@ paths:
         '400': { description: Not a ContactPointRoleMove, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: 'Contact point not found, or no such role', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '409': { description: 'Another contact point holds the role than from (hint.reason holder_changed; hint.holder is its uid and name, null when none does), or one of the two is provisioned (contact_point_managed)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '422': { description: 'A save''s refusal of the role (contact.isHeartbeat.fallback or contact.isHeartbeat.pagerduty at /isHeartbeat)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '422': { description: 'A save''s refusal of the role (contact.isHeartbeat.fallback, or contact.isHeartbeat.<kind> of a pagerduty or an incidentio integration, at /isHeartbeat)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/alerting/contact-points/{uid}/integrations/{integration}/test:
     post:
@@ -4292,6 +4292,56 @@ components:
         kind: { type: string, const: pagerduty }
         disabled: { type: boolean }
         settings: { $ref: '#/components/schemas/PagerDutySettings' }
+    IncidentioSettings:
+      type: object
+      additionalProperties: false
+      required: [url, token]
+      description: 'An incident.io integration''s settings as read (#756): the HTTP alert source''s URL (plain) and its token (a secret).'
+      properties:
+        url: { type: string }
+        token: { $ref: '#/components/schemas/SecretStatus' }
+    IncidentioSettingsWrite:
+      type: object
+      additionalProperties: false
+      description: 'An incident.io integration''s settings on update; an omitted token keeps the stored one while url stays the same (contact.secret.rebind_required at /token with another url: a token belongs to one source).'
+      properties:
+        url: { type: string, description: 'The URL of an incident.io HTTP alert source: https://api.incident.io/v2/alert_events/http/<source ID>, without a query (contact.url.invalid)' }
+        token: { $ref: '#/components/schemas/SecretInput' }
+    IncidentioSettingsCreate:
+      type: object
+      additionalProperties: false
+      required: [url, token]
+      description: 'An incident.io integration''s settings on create: the source''s URL and its token (1 to 512 visible ASCII characters, without Bearer; contact.token.invalid).'
+      properties:
+        url: { type: string }
+        token: { $ref: '#/components/schemas/SecretInput' }
+    IncidentioIntegrationWrite:
+      type: object
+      additionalProperties: false
+      required: [kind, settings]
+      properties:
+        uid: { $ref: '#/components/schemas/IntegrationUid' }
+        kind: { type: string, const: incidentio }
+        disabled: { type: boolean, default: false }
+        settings: { $ref: '#/components/schemas/IncidentioSettingsWrite' }
+    IncidentioIntegrationCreate:
+      type: object
+      additionalProperties: false
+      required: [kind, settings]
+      properties:
+        uid: { $ref: '#/components/schemas/IntegrationUid' }
+        kind: { type: string, const: incidentio }
+        disabled: { type: boolean, default: false }
+        settings: { $ref: '#/components/schemas/IncidentioSettingsCreate' }
+    IncidentioIntegration:
+      type: object
+      additionalProperties: false
+      required: [uid, kind, disabled, settings]
+      properties:
+        uid: { $ref: '#/components/schemas/IntegrationUid' }
+        kind: { type: string, const: incidentio }
+        disabled: { type: boolean }
+        settings: { $ref: '#/components/schemas/IncidentioSettings' }
     EmailAuth:
       type: object
       additionalProperties: false
@@ -4411,6 +4461,7 @@ components:
         - { $ref: '#/components/schemas/EmailIntegrationWrite' }
         - { $ref: '#/components/schemas/PushIntegrationWrite' }
         - { $ref: '#/components/schemas/PagerDutyIntegrationWrite' }
+        - { $ref: '#/components/schemas/IncidentioIntegrationWrite' }
       discriminator:
         propertyName: kind
         mapping:
@@ -4420,6 +4471,7 @@ components:
           email: '#/components/schemas/EmailIntegrationWrite'
           push: '#/components/schemas/PushIntegrationWrite'
           pagerduty: '#/components/schemas/PagerDutyIntegrationWrite'
+          incidentio: '#/components/schemas/IncidentioIntegrationWrite'
     IntegrationCreate:
       description: 'One integration as created, by kind (#574), with its required secrets.'
       oneOf:
@@ -4429,6 +4481,7 @@ components:
         - { $ref: '#/components/schemas/EmailIntegrationCreate' }
         - { $ref: '#/components/schemas/PushIntegrationCreate' }
         - { $ref: '#/components/schemas/PagerDutyIntegrationCreate' }
+        - { $ref: '#/components/schemas/IncidentioIntegrationCreate' }
       discriminator:
         propertyName: kind
         mapping:
@@ -4438,6 +4491,7 @@ components:
           email: '#/components/schemas/EmailIntegrationCreate'
           push: '#/components/schemas/PushIntegrationCreate'
           pagerduty: '#/components/schemas/PagerDutyIntegrationCreate'
+          incidentio: '#/components/schemas/IncidentioIntegrationCreate'
     Integration:
       description: 'One integration as read, by kind (#574); an integration whose kind this server cannot show is UnsupportedIntegration.'
       oneOf:
@@ -4447,6 +4501,7 @@ components:
         - { $ref: '#/components/schemas/EmailIntegration' }
         - { $ref: '#/components/schemas/PushIntegration' }
         - { $ref: '#/components/schemas/PagerDutyIntegration' }
+        - { $ref: '#/components/schemas/IncidentioIntegration' }
         - { $ref: '#/components/schemas/UnsupportedIntegration' }
     ContactPointTemplates:
       type: object
@@ -4646,7 +4701,7 @@ components:
         - type: object
           additionalProperties: false
           required: [kind, raw]
-          properties: { kind: { type: string, enum: [webhook, slack, teams, pagerduty] }, raw: { type: string, description: 'The exact body (pagerduty: the stored event, without its routing key)' } }
+          properties: { kind: { type: string, enum: [webhook, slack, teams, pagerduty, incidentio] }, raw: { type: string, description: 'The exact body (pagerduty: the stored event, without its routing key)' } }
         - type: object
           additionalProperties: false
           required: [kind, raw, view]

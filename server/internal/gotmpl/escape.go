@@ -11,7 +11,8 @@ const (
 	ModeHTML
 	// ModeMrkdwn escapes & < > as entities, for chat markup.
 	ModeMrkdwn
-	// ModeMarkdown is not built yet: values are written as they are.
+	// ModeMarkdown puts a backslash before what could start markup or hide a link's target
+	// (markdownEscape), for receivers that render Markdown.
 	ModeMarkdown
 )
 
@@ -102,9 +103,79 @@ func escapeTo(w sink, m Mode, s string) error {
 		_, err := w.WriteString(s)
 		return err
 	}
+	if m == ModeMarkdown {
+		return markdownEscapeTo(w, s)
+	}
 	start := 0
 	for i := 0; i < len(s); i++ {
 		e := entity(m, s[i])
+		if e == "" {
+			continue
+		}
+		if start < i {
+			if _, err := w.WriteString(s[start:i]); err != nil {
+				return err
+			}
+		}
+		if _, err := w.WriteString(e); err != nil {
+			return err
+		}
+		start = i + 1
+	}
+	if start < len(s) {
+		_, err := w.WriteString(s[start:])
+		return err
+	}
+	return nil
+}
+
+// asciiAlnum reports whether b is an ASCII letter or digit.
+func asciiAlnum(b byte) bool {
+	return b >= '0' && b <= '9' || b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z'
+}
+
+// asciiPunct reports whether b is ASCII punctuation: what a backslash escapes in Markdown.
+func asciiPunct(b byte) bool { return b > ' ' && b < 0x7F && !asciiAlnum(b) }
+
+// markdownEscape is what replaces byte i of the value s in Markdown, or "" when it stays (#756). It
+// changes only what could start or close a link, an image, a tag, code or emphasis, or undo such an
+// escape: everything else, bare URLs too, reads the same whether the receiver honours a backslash
+// escape or not. prev and next are the value's own bytes; at the end of the value, where another
+// value may follow, < and \ are escaped.
+func markdownEscape(s string, i int) string {
+	last := i == len(s)-1
+	switch b := s[i]; b {
+	case '\n', '\r', '\t':
+		return " " // a value cannot start a block
+	case '[':
+		return `\[`
+	case ']':
+		return `\]`
+	case '*':
+		return `\*`
+	case '`':
+		return "\\`"
+	case '<':
+		if last || s[i+1] == '/' || s[i+1] == '!' || s[i+1] == '?' || asciiAlnum(s[i+1]) && s[i+1] > '9' {
+			return `\<`
+		}
+	case '_':
+		if last || i == 0 || !asciiAlnum(s[i-1]) || !asciiAlnum(s[i+1]) {
+			return `\_`
+		}
+	case '\\':
+		if last || asciiPunct(s[i+1]) {
+			return `\\`
+		}
+	}
+	return ""
+}
+
+// markdownEscapeTo streams s with markdownEscape's replacements.
+func markdownEscapeTo(w sink, s string) error {
+	start := 0
+	for i := 0; i < len(s); i++ {
+		e := markdownEscape(s, i)
 		if e == "" {
 			continue
 		}

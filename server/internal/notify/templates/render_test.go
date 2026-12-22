@@ -281,9 +281,9 @@ func TestMarkdownText(t *testing.T) {
 		t.Errorf("text\n%q, want\n%q", out.Text, want)
 	}
 	n.Alerts[0].Annotations["summary"] = "[here](https://a.test)\n# <b>*now*</b>"
-	n.CommonLabels["alertname"] = "[x](u)"
+	n.Alerts[0].Labels["alertname"], n.CommonLabels["alertname"] = "[x](u)", "[x](u)"
 	out := render(n, model.TemplateOverrides{})
-	if !strings.Contains(out.Text, `disk-full: \[here\](https://a.test) # \<b>\*now\*\</b>`+"\n") {
+	if !strings.Contains(out.Text, `● Firing \[x\](u): \[here\](https://a.test) # \<b>\*now\*\</b>`+"\n") {
 		t.Errorf("text %q, want the summary's markup escaped on one line", out.Text)
 	}
 	if !strings.Contains(out.Title, "[x](u)") {

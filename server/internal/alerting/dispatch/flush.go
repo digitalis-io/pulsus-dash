@@ -466,7 +466,7 @@ const (
 )
 
 // reset writes a reset row on l and closes it at W. When the lineage's last row still had firing
-// or carried members, each enabled ordered integration (notify.Ordered: pagerduty) of the
+// or carried members, each enabled ordered integration (notify.Ordered: pagerduty, incidentio) of the
 // receiver's current row gets a resolve of the lineage's incident (#754): the group key and
 // labels, no alerts, the lineage's thread (so its dedup key), reason why, in the lineage's order
 // lane. The reset row counts those jobs; every other kind gets nothing, as before.

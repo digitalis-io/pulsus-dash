@@ -41,11 +41,11 @@ func TestRegisterIncidentio(t *testing.T) {
 		t.Fatalf("kinds %v: incidentio is missing or not ordered", notify.Kinds())
 	}
 	n, _ := notify.Lookup("incidentio")
-	const token = `","token":{"value":"t"}}`
-	if err := n.Validate(json.RawMessage(`{"url":"http://api.incident.io/v2/alert_events/http/abc` + token)); err == nil {
+	const rest = `","token":{"value":"t"}}`
+	if err := n.Validate(json.RawMessage(`{"url":"http://api.incident.io/v2/alert_events/http/abc` + rest)); err == nil {
 		t.Error("an http URL is accepted")
 	}
-	if got := n.(notify.HostOf).HostOf(json.RawMessage(`{"url":"https://api.incident.io/v2/alert_events/http/abc`+token), nil); got != "api.incident.io" {
+	if got := n.(notify.HostOf).HostOf(json.RawMessage(`{"url":"https://api.incident.io/v2/alert_events/http/abc`+rest), nil); got != "api.incident.io" {
 		t.Errorf("host %q, want api.incident.io", got)
 	}
 }

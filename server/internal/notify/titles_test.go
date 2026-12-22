@@ -432,8 +432,7 @@ func TestLeadAlertFirst(t *testing.T) {
 				}
 			}
 		case "incidentio":
-			// Every rule here has one URL: the chart's fingerprint tells the alerts apart.
-			if got := jsonAt("source_url")(t, body); !strings.Contains(got, "?fp=0000000000000012&") {
+			if got := jsonAt("source_url")(t, body); !strings.HasPrefix(got, titleBase+"/alerting/rules/r12?fp=") {
 				t.Errorf("incidentio opens %q, not the alert the title names", got)
 			}
 		case "teams":
