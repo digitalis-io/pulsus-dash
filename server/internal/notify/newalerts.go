@@ -3,6 +3,7 @@ package notify
 import (
 	"context"
 	"encoding/hex"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -30,6 +31,8 @@ const (
 // organisation's locks, and gives up after newLookupLimit: the alerts are then unmarked, and the message
 // goes out as if nothing were new.
 //
+// The same lookup drops from Carried the alerts that a delivered message told.
+//
 // It reports whether any mark differs from the payload as claimed, so that the freeze stores the payload
 // with the body and a preview of the job repeats the marks. Once true it stays true for the job's run: a
 // second pass of loadRender finds the first one's marks in memory, not yet stored.
@@ -54,14 +57,28 @@ func (r *job) markNew(ctx context.Context) (changed bool) {
 	}
 	if r.j.Kind != "test" && r.n.GroupKey != MetaGroupKey && r.n.GroupKey != model.HeartbeatGroupKey {
 		var ask []store.ToldAlert
-		var firing []*Alert // by index of ask
+		var firing []*Alert // by index of ask, then carried
+		var carried []AlertRef
 		runs := runStarts(ns)
 		for _, n := range ns {
 			as, fs := newCandidates(n, runs)
 			ask, firing = append(ask, as...), append(firing, fs...)
 		}
+		// The inhibited alerts of the group too: one that was delivered needs no other message to list it
+		// (takeOver), whatever still waits.
+		for _, c := range r.n.Carried {
+			if key, err := hex.DecodeString(c.Key); err == nil && len(key) == alertKeyLen {
+				ask = append(ask, store.ToldAlert{Rule: uuid.UUID(key[:16]), LabelsHash: [8]byte(key[16:]), RunStart: c.StartsAt})
+				carried = append(carried, c)
+			}
+		}
 		for i, told := range r.toldAlerts(ctx, ask) {
-			firing[i].New = !told
+			if i < len(firing) {
+				firing[i].New = !told
+			} else if told {
+				c := carried[i-len(firing)]
+				r.n.Carried = slices.DeleteFunc(r.n.Carried, func(x AlertRef) bool { return x == c })
+			}
 		}
 	}
 	k := 0

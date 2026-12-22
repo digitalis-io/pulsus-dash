@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -43,7 +44,7 @@ func (r *job) takeOver(ctx context.Context, tx *store.OrgTx) (int, error) {
 			muted[c] = true
 		}
 	}
-	was := len(r.n.Alerts)
+	var firing, ended []Alert // taken over
 	for seq := *r.j.OrderSeq; ; {
 		p, ok, err := tx.PreviousInLane(ctx, r.j.OrderKey, seq, msgStuck)
 		if err != nil {
@@ -78,9 +79,9 @@ func (r *job) takeOver(ctx context.Context, tx *store.OrgTx) (int, error) {
 				if err := r.stillFires(ctx, tx, &a); err != nil {
 					return 0, err
 				}
-				r.n.Alerts, r.n.Status = append(r.n.Alerts, a), "firing"
+				firing = append(firing, a)
 			case a.Status != "firing" && ends && !seen[id] && !fires[id]:
-				r.n.Alerts = append(r.n.Alerts, a)
+				ended = append(ended, a)
 			}
 		}
 		for i := range as {
@@ -91,11 +92,20 @@ func (r *job) takeOver(ctx context.Context, tx *store.OrgTx) (int, error) {
 		}
 		seq = p.Seq
 	}
-	for _, a := range r.n.Alerts[was:] {
+	for _, a := range slices.Concat(firing, ended) {
 		keepShared(r.n.CommonLabels, a.Labels)
 		keepShared(r.n.CommonAnnotations, a.Annotations)
 	}
-	return len(r.n.Alerts) - was, nil
+	if len(firing) > 0 {
+		// Before the ended ones, as the dispatcher lists them: a long message is cut from its end.
+		at := slices.IndexFunc(r.n.Alerts, func(a Alert) bool { return a.Status != "firing" })
+		if at < 0 {
+			at = len(r.n.Alerts)
+		}
+		r.n.Alerts, r.n.Status = slices.Insert(r.n.Alerts, at, firing...), "firing"
+	}
+	r.n.Alerts = append(r.n.Alerts, ended...)
+	return len(firing) + len(ended), nil
 }
 
 // stillFires prepares a firing alert that is taken over: it is held if its rule is paused now, as the
