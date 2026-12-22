@@ -236,9 +236,13 @@ func (s *Service) stale(ctx context.Context, tx *store.OrgTx, row store.ContactP
 // be read the list still answers, without them, since the rule editor needs it.
 func (s *Service) ListContactPoints(ctx context.Context, rc *core.RequestCtx) ([]core.ContactPointSummary, bool, error) {
 	var rows []store.ContactPointSummaryRow
+	var marked map[string][]string
 	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
-		rows, err = tx.ListContactPoints(ctx)
+		if rows, err = tx.ListContactPoints(ctx); err != nil {
+			return err
+		}
+		marked, err = tx.LastFailedIntegrations(ctx)
 		return err
 	})
 	if err != nil {
@@ -255,6 +259,9 @@ func (s *Service) ListContactPoints(ctx context.Context, rc *core.RequestCtx) ([
 			Integrations: make([]core.ContactPointIntegrationSummary, 0, len(r.Integrations))}
 		for _, i := range r.Integrations {
 			sum.Integrations = append(sum.Integrations, core.ContactPointIntegrationSummary{UID: i.UID, Kind: i.Kind, Disabled: i.Disabled})
+			if !i.Disabled && slices.Contains(marked[r.UID], i.UID) {
+				sum.LastFailed = append(sum.LastFailed, i.UID)
+			}
 		}
 		out = append(out, sum)
 	}
@@ -274,8 +281,8 @@ func (s *Service) ListContactPoints(ctx context.Context, rc *core.RequestCtx) ([
 }
 
 // GetContactPoint returns a live contact point's read view, or core.ErrNotFound. The row, its
-// secrets' statuses and its health over the last hour (#615) are read in one REPEATABLE READ
-// snapshot, so the version and its statuses always belong together (#600 review r1).
+// secrets' statuses and its health over the last hour (#615) and 7 days (#765) are read in one
+// REPEATABLE READ snapshot, so the version and its statuses always belong together (#600 review r1).
 func (s *Service) GetContactPoint(ctx context.Context, rc *core.RequestCtx, uid string) (core.ContactPoint, error) {
 	var out core.ContactPoint
 	err := s.db.TxWith(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
@@ -291,6 +298,11 @@ func (s *Service) GetContactPoint(ctx context.Context, rc *core.RequestCtx, uid 
 		if err != nil {
 			return err
 		}
+		rec, err := tx.ContactPointWeek(ctx, row.ID)
+		if err != nil {
+			return err
+		}
+		h.Week = week(rec, out.Integrations)
 		out.Health = &h
 		return nil
 	})

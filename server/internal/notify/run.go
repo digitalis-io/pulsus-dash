@@ -865,20 +865,26 @@ func (r *job) decision(reason string) store.DeliveryAttempt {
 	return d
 }
 
-// expire ends the job expired with a decision row (counted by the health signal).
+// expire ends the job expired with a decision row (counted by the health signal). A message held
+// for a paused rule until its lifetime ended is no failure of the contact point (#765): its decision
+// row says so, and the health signal leaves it out; the job's own text stays, for the outcome trigger.
 func (r *job) expire(ctx context.Context, reason string) {
 	w := r.w
+	decision := reason
+	if reason == msgNotSent && r.j.LastError == msgRulePaused {
+		decision = msgRulePaused
+	}
 	var rows int64
 	err := r.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
 		if rows, err = tx.FinishDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, "expired", reason); err != nil || rows == 0 {
 			return err
 		}
-		return tx.InsertDeliveryDecision(ctx, r.decision(reason))
+		return tx.InsertDeliveryDecision(ctx, r.decision(decision))
 	})
 	if err == nil && rows > 0 {
 		w.m.attempts.WithLabelValues(r.integ.Kind, "expired").Inc()
-		w.logger.Warn("alerting_delivery_expired", "org", r.org.String(), "job", r.j.ID.String(), "reason", reason)
+		w.logger.Warn("alerting_delivery_expired", "org", r.org.String(), "job", r.j.ID.String(), "reason", decision)
 	}
 	r.hookFinalised(rows)
 }

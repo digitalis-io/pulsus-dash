@@ -176,15 +176,40 @@ type (
 	// cpHealthJSON is ContactPointHealth: the alerting status's health fields (core.DeliveryHealth
 	// over the same rows) plus the refusal reason (#615).
 	cpHealthJSON struct {
-		WindowSeconds   int64    `json:"windowSeconds"`
-		State           string   `json:"state"`
-		SuccessRatio    *float64 `json:"successRatio"`
-		Delivered       int64    `json:"delivered"`
-		Failed          int64    `json:"failed"`
-		LastDeliveredAt *int64   `json:"lastDeliveredAt"`
-		LastFailedAt    *int64   `json:"lastFailedAt"`
-		Reason          string   `json:"reason,omitempty"`
-		ReasonAt        *int64   `json:"reasonAt,omitempty"`
+		WindowSeconds   int64      `json:"windowSeconds"`
+		State           string     `json:"state"`
+		SuccessRatio    *float64   `json:"successRatio"`
+		Delivered       int64      `json:"delivered"`
+		Failed          int64      `json:"failed"`
+		Unsent          int64      `json:"unsent"`
+		LastDeliveredAt *int64     `json:"lastDeliveredAt"`
+		LastFailedAt    *int64     `json:"lastFailedAt"`
+		Reason          string     `json:"reason,omitempty"`
+		ReasonAt        *int64     `json:"reasonAt,omitempty"`
+		Week            cpWeekJSON `json:"week"`
+	}
+	// cpWeekJSON is ContactPointWeek (#765): since is absent when the counts cover all 7 days.
+	cpWeekJSON struct {
+		Since        *int64                  `json:"since,omitempty"`
+		Sent         int64                   `json:"sent"`
+		Failed       int64                   `json:"failed"`
+		LastFailure  *cpFailureJSON          `json:"lastFailure,omitempty"`
+		Integrations []cpIntegrationWeekJSON `json:"integrations"`
+	}
+	cpIntegrationWeekJSON struct {
+		UID         string         `json:"uid"`
+		Sent        int64          `json:"sent"`
+		Failed      int64          `json:"failed"`
+		LastFailed  bool           `json:"lastFailed"`
+		LastFailure *cpFailureJSON `json:"lastFailure,omitempty"`
+	}
+	cpFailureJSON struct {
+		At          int64  `json:"at"`
+		Integration string `json:"integration"`
+		Kind        string `json:"kind"`
+		Class       string `json:"class"`
+		Status      *int64 `json:"status,omitempty"`
+		Reason      string `json:"reason,omitempty"`
 	}
 	cpIntegrationSummaryJSON struct {
 		UID      string `json:"uid"`
@@ -202,6 +227,7 @@ type (
 		Integrations []cpIntegrationSummaryJSON `json:"integrations"`
 		ManagedBy    string                     `json:"managedBy,omitempty"`
 		RouteCount   *int                       `json:"routeCount,omitempty"`
+		LastFailed   []string                   `json:"lastFailed"`
 	}
 	cpListJSON struct {
 		Items     []cpSummaryJSON `json:"items"`
@@ -242,12 +268,31 @@ func toCPJSON(c core.ContactPoint) cpJSON {
 		state, ratio, delivered, failed, lastDelivered, lastFailed := core.DeliveryHealth(h.Outcomes)
 		out.Health = &cpHealthJSON{WindowSeconds: int64(core.DeliveryHealthWindow / time.Second), State: string(state),
 			SuccessRatio: ratio, Delivered: delivered, Failed: failed, LastDeliveredAt: epochOrNil(lastDelivered),
-			LastFailedAt: epochOrNil(lastFailed), Reason: string(h.Reason.Shown())}
+			LastFailedAt: epochOrNil(lastFailed), Reason: string(h.Reason.Shown()), Unsent: core.Unsent(h.Outcomes), Week: toWeekJSON(h.Week)}
 		if h.ReasonAt != nil {
 			out.Health.ReasonAt = epochOrNil(*h.ReasonAt)
 		}
 	}
 	return out
+}
+
+func toWeekJSON(w core.DeliveryWeek) cpWeekJSON {
+	out := cpWeekJSON{Sent: w.Sent, Failed: w.Failed, LastFailure: toFailureJSON(w.LastFailure), Integrations: make([]cpIntegrationWeekJSON, 0, len(w.Integrations))}
+	if w.Since != nil {
+		out.Since = epochOrNil(*w.Since)
+	}
+	for _, i := range w.Integrations {
+		out.Integrations = append(out.Integrations, cpIntegrationWeekJSON{UID: i.UID, Sent: i.Sent, Failed: i.Failed, LastFailed: i.LastFailed,
+			LastFailure: toFailureJSON(i.LastFailure)})
+	}
+	return out
+}
+
+func toFailureJSON(f *core.DeliveryFailure) *cpFailureJSON {
+	if f == nil {
+		return nil
+	}
+	return &cpFailureJSON{At: f.At.UnixMilli(), Integration: f.Integration, Kind: f.Kind, Class: f.Class, Status: f.Status, Reason: f.Reason}
 }
 
 // fail answers a service error (§3.1). Only a stale save or delete carries the current contact
@@ -374,9 +419,13 @@ func (a *contactRoutes) list(w http.ResponseWriter, r *http.Request) {
 		for _, i := range s.Integrations {
 			integs = append(integs, cpIntegrationSummaryJSON{UID: i.UID, Kind: i.Kind, Disabled: i.Disabled})
 		}
+		lastFailed := s.LastFailed
+		if lastFailed == nil {
+			lastFailed = []string{}
+		}
 		out.Items = append(out.Items, cpSummaryJSON{UID: s.UID, Name: s.Name, IsDefault: s.IsDefault, IsFallback: s.IsFallback, IsHeartbeat: s.IsHeartbeat,
 			Version:   s.Version,
-			UpdatedAt: s.UpdatedAt.UTC(), Integrations: integs, ManagedBy: s.ManagedBy, RouteCount: s.RouteCount})
+			UpdatedAt: s.UpdatedAt.UTC(), Integrations: integs, ManagedBy: s.ManagedBy, RouteCount: s.RouteCount, LastFailed: lastFailed})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

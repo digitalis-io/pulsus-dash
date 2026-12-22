@@ -323,6 +323,12 @@ func testRefusal(o store.TestOutcome) string {
 			class = *a.ErrorClass
 		}
 	}
+	return egressReason(class, reason)
+}
+
+// egressReason is the egress_* reason of a recorded class and refusal, "" when the policy did not
+// refuse the destination.
+func egressReason(class, reason string) string {
 	if class != string(secrets.ClassInternal) {
 		return ""
 	}

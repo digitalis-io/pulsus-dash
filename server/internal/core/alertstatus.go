@@ -137,4 +137,4 @@ func DeliveryHealth(o DeliveryOutcomes) (state ContactPointHealthState, ratio *f
 
 // Unsent is how many of DeliveryHealth's failures are messages that expired without a single try
 // (#765); the rest are failed tries.
-func Unsent(DeliveryOutcomes) int64 { return 0 }
+func Unsent(o DeliveryOutcomes) int64 { return o.Sends["expired"].N }

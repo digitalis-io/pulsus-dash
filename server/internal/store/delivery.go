@@ -102,6 +102,8 @@ type ClaimedJob struct {
 	// OrderKey and OrderSeq are the job's order lane and place (#754); nil for an unordered job.
 	OrderKey []byte
 	OrderSeq *int64
+	// LastError is what the job's last hold, retry or token request left, "" for none (#765).
+	LastError string
 }
 
 // TokenFailure is a failed token request as the job keeps it (#602): the token endpoint's status
@@ -299,7 +301,7 @@ func (t *OrgTx) ClaimDeliveryJobs(ctx context.Context, worker uuid.UUID, n int, 
 			LostResends: r.LostResends, TimeoutMs: r.TimeoutMs, ExpiresAt: r.ExpiresAt.Time, Body: r.Body, BodyHash: r.BodyHash,
 			ClaimToken: r.ClaimToken, Fencing: r.Fencing, Payload: []byte(r.Payload), CreatedAt: r.CreatedAt.Time, Lost: r.Lost,
 			Marked: r.UnknownPending, DBNow: r.DbNow.Time, Local: local, LineageID: uuidPtr(r.LineageID), Gated: r.Gated,
-			TokenAttempts: r.TokenAttempts, NotSentAttempts: r.NotSentAttempts, ReceiverUnknown: r.ReceiverUnknown, OrderKey: r.OrderKey}
+			TokenAttempts: r.TokenAttempts, NotSentAttempts: r.NotSentAttempts, ReceiverUnknown: r.ReceiverUnknown, OrderKey: r.OrderKey, LastError: r.LastError}
 		if r.OrderSeq.Valid {
 			s := r.OrderSeq.Int64
 			j.OrderSeq = &s

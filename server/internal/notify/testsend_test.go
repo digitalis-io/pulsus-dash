@@ -26,6 +26,16 @@ func TestTestReason(t *testing.T) {
 		if got := TestReason(msg); got != want {
 			t.Errorf("TestReason(%q) = %q, want %q", msg, got, want)
 		}
+		// A notification that was never sent names two more causes (#765).
+		if unsent := map[string]string{msgSecretStore: "secrets_unavailable"}[msg]; unsent != "" {
+			want = unsent
+		}
+		if got := UnsentReason(msg); got != want {
+			t.Errorf("UnsentReason(%q) = %q, want %q", msg, got, want)
+		}
+	}
+	if got := UnsentReason(msgRedactionRead); got != "redaction_unavailable" {
+		t.Errorf("UnsentReason(%q) = %q", msgRedactionRead, got)
 	}
 }
 

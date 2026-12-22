@@ -49,3 +49,15 @@ func TestReason(lastErr string) string {
 	}
 	return "internal"
 }
+
+// UnsentReason is the reason of a notification that was never sent (#765): TestReason, and the two
+// causes that only a notification waits out until its lifetime ends.
+func UnsentReason(lastErr string) string {
+	switch lastErr {
+	case msgSecretStore:
+		return "secrets_unavailable"
+	case msgRedactionRead:
+		return "redaction_unavailable"
+	}
+	return TestReason(lastErr)
+}

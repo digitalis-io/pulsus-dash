@@ -359,7 +359,7 @@ func TestContactPointWeekLeaksNothing(t *testing.T) {
 }
 
 // TestContactPointWeekPlan (#765 §3.2): at 100 contact points of 3 integrations with 8 days of hours
-// in two organisations, the week of one contact point is an index scan of at most 3 × 168 rows.
+// in two organisations, the week of one contact point reads the primary key's index, at most 3 × 168 rows.
 func TestContactPointWeekPlan(t *testing.T) {
 	src, err := os.ReadFile("../../../queries/contactpoints.sql")
 	if err != nil {
@@ -369,7 +369,7 @@ func TestContactPointWeekPlan(t *testing.T) {
 	if m == nil {
 		t.Fatal("no query ContactPointWeek")
 	}
-	rows := regexp.MustCompile(`notification_hour_counts_pkey on notification_hour_counts.*actual time=[^)]*rows=([0-9]+)`)
+	rows := regexp.MustCompile(`Index (?:Only )?Scan (?:using|on) notification_hour_counts_pkey.*actual time=[0-9.]+ rows=([0-9]+)`)
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newEnv(t, c, envOpts{})
@@ -383,7 +383,7 @@ func TestContactPointWeekPlan(t *testing.T) {
 			defer b.Rollback()
 			plan := strings.Join(b.Query("EXPLAIN (ANALYZE) "+sql), "\n")
 			got := rows.FindStringSubmatch(plan)
-			if got == nil {
+			if got == nil || strings.Contains(plan, "Seq Scan") {
 				t.Fatalf("no index scan of the primary key:\n%s", plan)
 			}
 			if n, _ := strconv.Atoi(got[1]); n < 501 || n > 504 {
