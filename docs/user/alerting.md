@@ -146,7 +146,7 @@ While a rule is paused:
 - its query does not run; at the next tick every alert of the rule goes to **Paused**;
 - nothing is sent for it: no repeat, no resolved notification for an alert that was firing
   when you paused it, and a notification already queued or being retried waits (it is sent after
-  the resume, unless its delivery lifetime ends first).
+  the resume, unless a newer message of the group arrived meanwhile or its delivery lifetime ends first).
 
 When you resume it, the next tick runs the query again and every alert starts again from Normal.
 With `for: 0`, an alert that was firing before the pause and is still firing goes straight back to
@@ -851,6 +851,22 @@ With a notification policy, a group that names a contact point itself starts ove
 contact point changes (its integrations, or its deletion), and a rule's `notify` switched off and
 on is a `first` for that rule's alerts only, in the same group.
 
+**In order.** Each integration gets the messages of one alert group in the order they were decided, each after
+the one before it has finished. When the receiver is failing, the resolved message waits while the firing one is
+retried, and a firing message is never sent once its resolved one was delivered.
+
+- **After a long wait, newer messages pass.** A message that must wait more than 20 seconds, because its rule is
+  paused or the receiver asked for a long pause, does not hold back the next ones. The next one then also lists the
+  alerts that ended in the message it passed, with their true end times. So a message can list an alert that ended
+  earlier, also one that ended before a pause. In a rare case such an end is lost: when the message that took it
+  over is refused by the receiver.
+- **The message that was passed is skipped.** The delivery history shows it as `expired`,
+  `superseded: newer notification`. Nothing is wrong, and it does not count against the contact point's health.
+- **Digests are the exception:** a digest and a single message can arrive in either order.
+- **PagerDuty** gets the latest state only: an older event is dropped when a newer one is waiting.
+
+Your mail server, push service or chat may still show messages in another order than it received them.
+
 ### Routing notifications
 
 A **notification policy** (#575) decides, for every alert, which contact points get it and how
@@ -1315,7 +1331,8 @@ integration collect in **one digest** that is sent when a token is free: its tit
 … UTC.`), then each notification in order, numbered `[1/15]`, `[2/15]` and so on, with its own
 title and text. A webhook receives every alert of the digest in `alerts`, with
 `notificationReason` `digest`. While a digest waits, later notifications to the same integration
-join it rather than overtake it, so they arrive in order.
+join it rather than overtake it. A digest and a single message of one alert group can still arrive in
+either order while one of them is retried.
 
 **Nothing is cut.** A digest that would be too large for its integration (a webhook's
 `maxAlerts`, Slack's ten sections, the message size limits) carries as many notifications as fit

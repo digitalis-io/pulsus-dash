@@ -82,6 +82,8 @@ unsent. Retries and holds of a gated row move `gate_due_at`.
   direct or session-mode URL like the [lease](alerting-leader.md#lease-connections)), a freed slot,
   or the poll
   (`alerting.delivery.poll` ±20 %).
+- A job waits for the earlier messages of its group to the same integration ([order](#order)). The claim runs
+  with just-in-time compilation off: PostgreSQL would otherwise compile it each time once many jobs wait.
 - A claim lasts `3 · timeout + 10 s`, where `timeout` is the contact point's `timeoutSeconds`.
 - `claim_token` fences every later write of the claim: the body, the send mark and the job's final
   update all carry `WHERE claim_token = $t`.
@@ -129,8 +131,10 @@ redaction outcomes write a decision row, attempt 0):
 | `GetForUse`: `ErrNotFound`, `ErrBinding`, `ErrDisabled`, `ErrKEKUnavailable` | `secret not usable` | permanent |
 | `GetForUse`: any other error | `secret store unavailable` | retried |
 | A push integration's endpoint version is recorded gone (a 404 or 410 before, #662); never for a test job | `push subscription gone` | permanent; nothing sent, no attempt row |
-| An ordered job (pagerduty) whose order lane has a newer job (#754) | `superseded: newer notification` | expired, no attempt, no health outcome; never sent |
-| An ordered job whose lane has an earlier job in flight (#754) | `waiting for an earlier notification of the group` | held (≤ 5 s or until that claim expires), then looked at again |
+| A job overtaken by a newer one of its [lane](#order): for PagerDuty as soon as a newer one exists (#754), for every other kind once a newer one was delivered (#772) | `superseded: newer notification` | expired, no attempt, no health outcome unless it failed an attempt before and no newer one was delivered; never sent |
+| A job whose lane has an earlier job in flight | `waiting for an earlier notification of the group` | held (≤ 5 s or until that claim expires), then looked at again |
+| A job, but PagerDuty's, that a newer one passed and that is due while the newer one is in flight (#772) | `waiting for a newer notification of the group in flight` | held in the same way |
+| A job of a lane, but PagerDuty's, that is over 1 min old and could not be loaded or marked in more than three claims (#772) | `notification could not be prepared` | parked: tried again every 30 s ([stuck messages](#order)) |
 
 **Paused rules (#616).** A notification whose rule is paused is never sent: a first attempt
 queued before the pause, a retry falling due during it (after a 429, say) and a resend of an
@@ -147,7 +151,8 @@ from a slow claim. A resume makes the rule's unexpired held jobs due at once in 
 due stays due) and, when there are any, notifies `dash_delivery_jobs` at commit, so an idle worker claims them at once rather than at its
 next poll; because
 the deferral happens under the rule's `KEY SHARE`, which the resume's `FOR UPDATE` waits for, no
-deferral can land after a resume. So a held job is sent after a resume within its lifetime, and
+deferral can land after a resume. So a held job is sent after a resume within its lifetime, unless a
+newer message of its group was delivered meanwhile ([order](#order)), and
 a pause through its `expires_at` ends it `expired`, never earlier. Test jobs have no rule and are
 never held.
 
@@ -236,19 +241,17 @@ wording only. Whether a message is sent, retried or resolved never depends on it
 stored body and looks nothing up. The limit is per load: a contact point saved while the message loads
 makes the worker load it a second time, with a second lookup.
 
-A resolved message, in which nothing can be new, does the same lookup and drops the answer (its failure is
-logged and counted too). Without it, it would overtake its group's firing message whenever both are waiting.
-
-**Order.** The messages of one group have no guaranteed order for a webhook, Slack, Teams, email or push:
-only PagerDuty's jobs have an [order lane](pagerduty.md). When a firing message and the resolved one after
-it are both waiting, workers claim them together and either can arrive first; so can the resolved one while
-the firing one waits for a retry. The lookup does not change those odds.
+A resolved message, in which nothing can be new, looks nothing up. A message is frozen after the one before
+it was delivered ([order](#order)), so what that one told is known. A message that was skipped told nothing,
+so its alerts are new in the next one.
 
 **The stored marks.** The transaction that stores the body also stores the payload with the marks, when they
 differ from those it came with, so a [preview](alert-preview.md) of the job shows the message that was sent.
 
 **Limits.**
 
+- A message that passed an older one ([order](#order)) and is then held or fails is already frozen. If the older
+  one is delivered first, both call the alerts they share new.
 - An alert that changed its state, for example from firing to NoData, is new again in the messages after the
   one about the change until that one is delivered: the dispatcher forgets the earlier episode once the
   message is queued. So it is while that message has failed, is held or is being retried, but not within one
@@ -262,6 +265,83 @@ differ from those it came with, so a [preview](alert-preview.md) of the job show
   though a new alert may be there.
 - While an older server still runs during an upgrade, a message it sends has no marks, and in a message its
   dispatcher made a change of state counts as new.
+
+### Order
+
+**Each integration gets the messages of one alert group in the order they were decided, each after the one
+before it has finished** (#772, [ADR-0086](../../designs/adr/0086-messages-of-a-group-are-claimed-in-order.md)).
+A message that must wait more than 20 seconds (its rule is paused, or the receiver asked for a long pause) lets
+newer ones pass. The newer one then also reports every alert end the older one carried, and the older one is
+skipped once the newer is delivered. The exception is digests: a digest and a single message can arrive in either
+order (#789).
+
+| Kind | What "in order" means | Beyond our reach |
+|---|---|---|
+| webhook, Slack, Teams | a request starts after the previous one was answered | a request we timed out may be processed late |
+| email, push | handed to the relay or the push service in order | the order in the inbox or on the device |
+| PagerDuty | [the latest notification wins](pagerduty.md#order-the-latest-notification-wins) (#754) | |
+
+There is no order between groups or between integrations, nor for test sends, heartbeats and pipeline
+notifications.
+
+**The lane.** A job's `order_key` names its contact point, integration and group (for PagerDuty the lineage), and
+`order_seq` its place, taken while the dispatcher holds the group's lock. The claim leaves a job out while an
+earlier one of its lane is unfinished, unless that one is not due within 20 s. A waiting job takes no worker slot.
+
+| Earlier message of the group | The next one |
+|---|---|
+| waiting for a slot, being sent, or its worker died | waits |
+| retrying, or waiting for a send token, due within 20 s | waits |
+| parked for longer (a paused rule: 30 s per look; `Retry-After`; a token; a late retry beyond the default 5) | passes, and takes over its ends |
+| finished | goes at once (on another replica at its next poll, 1 s) |
+
+The longest wait behind **one** earlier message; several add up:
+
+| Earlier message | Wait |
+|---|---|
+| default retries: failing fast; timing out; timing out with `Retry-After: 20` each time | 31 s; 91 s; 160 s |
+| 10 retries, 30 s timeout, with that header | 530 s |
+| its worker died | 40 s (100 s at a 30 s timeout) plus a backoff, each time; not capped |
+| its rule is paused | about 20 s |
+| it can never be loaded; it can never be marked | about 1 min; about 2 min (5 min at a 30 s timeout) |
+
+**At the mark**, under the lane's lock, an older message is skipped when a newer one was delivered: it ends
+`expired`, `superseded: newer notification`, with a decision row and no health outcome, and
+`dash_alerting_delivery_superseded_total{kind="newer"}` counts it. While another message of the lane is in
+flight it is held for a moment. A newer message that *failed* skips nothing. The send of a job with a lane
+starts only if it can end inside its claim, so it never overlaps the resend of a lost one.
+
+**Taking over ends.** An alert's end is in one message only, so a skipped message must not take it along. When a
+message is frozen, and the contact point sends resolved alerts, the worker walks back over the messages before it
+that still wait or were skipped. It adds each alert that such a message lists only as ended and that no later one
+lists, with its true end time. It stops at a message that is frozen (which did the same), and at one that was
+delivered. The ends are in the stored payload, so the history and the preview show them. An end can be told twice,
+with one end time, when the older message is delivered after all.
+
+It also stops at a message that was **refused**. A receiver can refuse a body for the ends in it (413 for its size,
+400 for a label), and copying them on would make it refuse every later page of the group. A message that only used
+up its attempts is read past, unless the last of them was such a refusal.
+
+**Stuck messages.** A message whose body or send mark cannot be stored would block its group. Once it is over a
+minute old and more than three of its claims made no send, it is parked for 30 s at a time
+(`notification could not be prepared`), and newer messages pass it, without its ends. A hold counts as a claim, so
+one failed load can park an old, held message for 30 s.
+
+**Limits.**
+
+- **Lost ends.** The ends of a message that itself fails are lost. So are the ends of a *waiting* message when the
+  one that took them over is refused or expires, or when the waiting one is stuck or behind a stuck one, and a
+  newer message is then delivered: the waiting one is skipped. A receiver that keeps state then shows those alerts
+  open until it times them out or someone closes them. An end that `maxAlerts` or a size limit cuts from the
+  message that took it over is counted as truncated and not told again.
+- **A lost page.** A page that takes over ends is refused with them when the receiver refuses such an end, or when
+  the two bodies, each accepted alone, are too large together. The next message goes without those ends, but if
+  nothing in the group changes that is the repeat, by default 4 h later. It needs an older message with ends that
+  still waits. The page shows as `failed` in the history and counts in the contact point's health. Sending it again
+  without the ends is #790.
+- **A rolling upgrade or a rollback.** Jobs that an earlier release queued have no lane and stay unordered. A worker
+  of an earlier release skips a message as soon as a newer one of its group is queued
+  ([operations](../operations/alerting.md#the-order-of-a-groups-messages)).
 
 ## The send log and digests
 
@@ -613,7 +693,7 @@ also with delivery disabled.
 | `dash_egress_denied_total` | counter; `reason` = `mode`, `scheme`, `host`, `denied_cidr`, `cluster_cidr` |
 | `dash_alerting_email_thread_invalid_total` | counter; an email whose payload `thread` was malformed, sent without `In-Reply-To` ([email](email.md#threading)) |
 | `dash_alerting_send_held_total` | counter; `kind`: attempts held for the send log's next token (#633) |
-| `dash_alerting_delivery_superseded_total` | counter; `kind` = `job`, `digest_member`: owner-of-origin work refused at the send gate (#703) |
+| `dash_alerting_delivery_superseded_total` | counter; `kind` = `job`, `digest_member`: owner-of-origin work refused at the send gate (#703); `newer`: a message a newer one of its group overtook ([order](#order), #754, #772) |
 | `dash_alerting_new_lookup_failed_total` | counter; lookups of a message's [new alerts](#new-alerts) that failed or took over 1 s: each message was sent without the marks (#783) |
 | `dash_alerting_oauth2_token_requests_total` | counter; `outcome` = `ok`, `token_expired`, `refused` (an egress refusal), `failed`: webhook OAuth2 token requests (#602) |
 | `dash_alerting_oauth2_token_cache_hits_total` | counter; access tokens served from the per-process cache (#602) |
@@ -698,11 +778,14 @@ real secret store with a KEK file, `httptest` receivers and captured logs.
   and one woken by the resume; `TestHeldJobExpiryOnDatabaseClock` a claim whose connection is delayed longer than half the
   lifetime; `TestResumeWakesIdleWorker` an idle worker (10 s poll) woken by a resume, also for a held job
   already due.
-- [New alerts](#new-alerts) (#783): `TestResolvedLooksUpToo`, `TestNewInDigestAfterStateChange`, `TestNewLookupFailure` (the history locked: sent within the lookup's second,
+- [New alerts](#new-alerts) (#783): `TestNewInDigestAfterStateChange`, `TestNewLookupFailure` (the history locked: sent within the lookup's second,
   unmarked), `TestNewLookupBlocksNoOther` (a held lookup delays its own message only),
   `TestNewMarksAfterRerun` (a contact point saved during the load) and, in `internal/store`,
   `TestToldAlerts` and `TestToldAlertsPlan` (2,000 alerts over 30 days of history: read by index); through the
   dispatcher `internal/alerting/dispatch/newalert_itest_test.go`; against the preview `TestPreviewSentNew`.
+- [Order](#order) (#772) is `itest:delivery-order`: `internal/store/order_itest_test.go` (the claim),
+  `internal/notify/order_itest_test.go` (the worker) and `internal/alerting/dispatch/order_itest_test.go` (from the
+  dispatcher to the receivers).
 - Others cover stale sends, fenced marks, crashes before and after the mark, expiry, frozen
   bodies, redirects, every send error class, echoed secrets, panics, redaction and the drain.
 - `itest:slack-delivery` is `TestSlackDelivery`; `itest:email-delivery` is `TestEmailDelivery`

@@ -1,0 +1,95 @@
+# ADR-0086: Messages of one group are claimed in order
+
+| | |
+|---|---|
+| **Status** | Proposed |
+| **Amends** | [ADR-0074](0074-delivery-claims-marks-and-stored-bodies.md) §1 (a message that a newer delivered one overtook is not sent), §2 (the claim), §3 (a job with a lane is sent only inside its claim) and §4 (a freeze takes over the ends of waiting messages); [T16](../technical/T16-alert-evaluator.md) §4.9, T16-014, T16-015, T16-038; [T11](../technical/T11-postgres-schema.md) §4.6 |
+| **Applies** | [ADR-0012](0012-derived-state-in-postgres.md) (delivery state in Postgres) |
+| **Source** | #772; its plan reviews r1 to r3 (lost alert ends, one refused end that stops every later page, the cost of the claim) |
+| **See** | [07](../product/07-alerting.md) ALR-055, ALR-060, ALR-068; [T05](../technical/T05-testing-and-performance.md) §7.1 `itest:delivery-order` |
+
+## Context
+
+Workers claim due jobs from one queue, several at a time and on every replica. Two messages of one alert
+group are two jobs, so nothing kept their order. When a firing message and the resolved one after it were
+both waiting, the resolved one arrived first about half the time; it always did while the firing one waited
+for a retry. The receiver was then left with an alert that had ended shown as firing.
+
+#754 solved this for PagerDuty with *latest wins*: every event carries the group's whole state, so an older
+one is dropped as soon as a newer one exists. The other kinds cannot do that. Their messages list what fires
+now **and what ended since the previous message**. An end is in one message only, so dropping a message can
+leave an alert open at the receiver for good.
+
+## Decision
+
+**Each integration gets the messages of one alert group in the order they were decided, each after the one
+before it has finished. A message that must wait more than 20 seconds lets newer ones pass. The newer one
+then also reports every alert end the older one carried, and the older one is skipped once the newer is
+delivered.** Digests are the exception: a digest and a single message can arrive in either order (#789).
+
+1. **The lane.** Every job of the dispatcher has an order lane (`delivery_jobs.order_key`, migration 41): the
+   contact point, the integration and the **group key**, so that a group that ends and fires again stays in
+   one lane. PagerDuty's lane stays its lineage. `order_seq` is taken under the group's lock.
+2. **The claim** leaves out a job while an earlier unfinished job of its lane is due within 20 s. A claimed
+   job keeps its due time, so it blocks too. No lock is needed: whoever sees a later job sees the earlier
+   one, and *finished* never reverts. 20 s is longer than any backoff of the default retries (16 s).
+   PagerDuty's jobs never wait here.
+3. **The freeze takes over ends.** A message is rendered once, when it is first claimed. In that transaction
+   it walks back over the messages before it that wait or were skipped, and adds each alert that they list
+   only as ended and that no later message lists. It stops at a delivered message, at a frozen one (which
+   did the same) and at one that was **refused**, expired or stuck.
+4. **The mark** is the backstop, under the lane's advisory lock: a message is skipped (`expired`,
+   `superseded: newer notification`) when a newer one was delivered, and held briefly while another of its
+   lane, older or newer, is in flight.
+5. **A stuck job lets its lane go on.** A job more than a minute old whose claims keep ending before a send
+   (its body or its mark cannot be stored) is parked for 30 s at a time, and newer messages pass it.
+6. **Sends stay inside the claim** for every job with a lane, as #754 did for PagerDuty, so a request never
+   overlaps the resend of a lost one.
+
+No migration and no setting.
+
+### Why the walk stops at a refused message
+
+A receiver can refuse a body because of the ends in it: 413 for its size, 400 for a label. If the next
+message took those ends over again, it would be refused too, and so would every page after it. A lost page is
+worse than a lost end. A message that only used up its attempts was not refused, so the walk reads past it:
+in an outage the ends of a waiting message move on. The last attempt decides which it was: a message can use
+up its attempts with a refusal, and does so at once on a contact point without retries.
+
+## Consequences
+
+- A resolved message waits while its firing message is retried: with the default retries at most 160 s (a
+  receiver that times out each time and asks for 20 s). Both go to the same receiver, so the retry is also the
+  best test of whether it is back.
+- A receiver that is down no longer gets the newest message at once; it gets all of them, in order.
+- The claim reads each waiting job's lane once. Measured on PostgreSQL 15 and 16 with 300 finished jobs a lane
+  and nothing to claim: 2,000 waiting jobs in 2,000 lanes 0.02 s, 60,000 in 200 lanes 0.2 s. The claim turns
+  just-in-time compilation off for its transaction, which cost 0.9 s a claim at that size.
+- **Limits: ends that are lost.** The ends of a message that itself fails are lost, as before. Not as
+  before: when a message that took over the ends of a waiting one is refused or expires, or when the waiting
+  one is stuck or behind a stuck one, and a newer message is then delivered, the waiting one is skipped and
+  its ends are lost. Before, it was delivered late. An end that `maxAlerts` or a size limit cuts from the
+  message that took it over is counted as truncated and not told again.
+- **Limits: a page that is lost.** A page that takes over ends is refused with them when the receiver refuses
+  such an end, or when the two bodies, each accepted alone, are too large together. The next message goes
+  without those ends, but if nothing changes in the group that is the repeat, by default 4 h later. It needs
+  an older message with ends that still waits. The page is `failed` in the history and counts in the contact
+  point's health. Sending it again without the ends is #790.
+- **Rolling upgrade.** A dispatcher of the release before gives these jobs no lane: they are unordered, as
+  before. A worker of it treats every lane as latest-wins: it skips a message as soon as a newer one exists,
+  and the ends only that message had are lost if such a worker also freezes the newer one; the whole message
+  is lost if the newer one then fails. The same holds after a rollback until the queue is empty.
+- What *in order* means ends at the receiver's door: a request that timed out may still be processed later,
+  and a relay or a push service may reorder what it accepted.
+
+## Alternatives considered
+
+| Alternative | Rejected because |
+|---|---|
+| Latest wins for every kind | Alert ends would be lost for good: only one message carries each |
+| The resolved message does not wait for the firing one's retry | It goes to the same receiver, which just failed; waiting keeps both, in order |
+| Hold at the mark instead of the claim | The body and its marks of new alerts are frozen by then, before the earlier message is delivered |
+| Cut the overtaken message down to its ends and send that | A second body under one `Idempotency-Key`, which a receiver may drop |
+| Never let a message be passed | A paused rule would hold the lane for up to 24 h |
+| The lineage as the lane | A group that ends and fires again has a new lineage, so an old *resolved* could follow the new *firing* |
+| Read past every failed message | One refused end would be copied into every later page (above) |

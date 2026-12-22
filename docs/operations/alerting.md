@@ -391,6 +391,26 @@ its run history when cards are missing. For a page that must arrive, use a pagin
 Teams job it claims fails `integration kind not supported`. Add Teams integrations only after every
 replica runs this release, and remove them before a rollback.
 
+### The order of a group's messages
+
+Each integration gets the messages of one alert group in order (#772,
+[how it works](../server/alert-delivery.md#order)). There is nothing to configure and no migration.
+
+- **Waiting messages count as due.** A message that waits for an earlier one of its group counts in
+  `dash_alerting_delivery_jobs_pending` and `dash_alerting_delivery_oldest_due_seconds`. When a receiver is down,
+  both grow with the messages behind the one being retried, up to some minutes by default, although the workers
+  are idle. Look at the contact point's health before you raise `alerting.delivery.workers`.
+- **`superseded: newer notification`** is normal for every kind: a newer message of the group was delivered while
+  this one had to wait. `dash_alerting_delivery_superseded_total{kind="newer"}` counts them.
+- **`notification could not be prepared`** on a pending job is not: its body or its send mark could not be stored
+  in several tries. It is tried every 30 s, and newer messages pass it. The cause is in
+  `alerting_delivery_load_failed` or `alerting_delivery_mark_failed`.
+- **A rolling upgrade can lose alert ends.** While replicas of the release before still run, one that becomes the
+  leader queues messages without an order, as before. An old worker drops a message that has an order as soon as a
+  newer one of its group is queued. If an old worker also prepares the newer one, the ends that only the dropped
+  message had are lost; if the newer one then fails, the whole message is. The same holds after a rollback until the
+  queue is empty. Keep the roll short, and avoid it during an outage of a receiver.
+
 ## Capacity
 
 **Evaluation.** One leader evaluates every rule with 64 query workers (fixed). The design target
@@ -636,7 +656,7 @@ The delivery engine and the dispatcher register these while delivery is enabled.
 | `dash_alerting_owner_receiver_total` | counter; `source` (`origin`, `alert_entity`, `frozen`, `route`, `kept`) | owner-of-origin deadlines by where their receiver came from ([owner-of-origin routing](#owner-of-origin-routing)) |
 | `dash_alerting_owner_view_unavailable_total` | counter; `reason` (`error`, `timeout`, `busy`) | ownership views not available to a dispatch pass |
 | `dash_alerting_new_lookup_failed_total` | counter | messages sent without saying which of their alerts are new, because the lookup failed or took over 1 s ([new alerts](../server/alert-delivery.md#new-alerts)) |
-| `dash_alerting_delivery_superseded_total` | counter; `kind` (`job`, `digest_member`) | owner-of-origin work refused at the send gate after an owner change |
+| `dash_alerting_delivery_superseded_total` | counter; `kind` (`job`, `digest_member`, `newer`) | owner-of-origin work refused at the send gate after an owner change; `newer`: messages that a newer one of their group overtook |
 
 ### The pipeline watchdog
 
