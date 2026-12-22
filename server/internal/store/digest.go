@@ -389,3 +389,25 @@ func (t *OrgTx) LimitsState(ctx context.Context) (string, error) {
 	}
 	return APILimitsState(s), nil
 }
+
+// OpenMember is a member of an open digest that is due at DueAt (#789).
+type OpenMember struct {
+	DigestMember
+	DueAt time.Time
+}
+
+// NextOrderSeq is a stub.
+func (t *OrgTx) NextOrderSeq(context.Context) (int64, error) { return 0, nil }
+
+// TakeOpenMembers is a stub.
+func (t *OrgTx) TakeOpenMembers(context.Context, uuid.UUID, string, string) ([]OpenMember, error) {
+	return nil, nil
+}
+
+// EarlierInLane is a stub.
+func (t *OrgTx) EarlierInLane(_ context.Context, lanes [][]byte, _ []int64) ([]bool, error) {
+	return make([]bool, len(lanes)), nil
+}
+
+// DeleteDigestMembers is a stub.
+func (t *OrgTx) DeleteDigestMembers(context.Context, uuid.UUID, []int64) error { return nil }

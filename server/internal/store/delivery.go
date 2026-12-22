@@ -769,6 +769,10 @@ type LaneJob struct {
 	Seq            int64 // its order_seq
 	// CreatedAt is its created_at, by which the history sorts.
 	CreatedAt time.Time
+	// Wait puts the job's due time and expiry off (#789). Superseded inserts it as already superseded by a newer
+	// one: never sent, and read by PreviousInLane.
+	Wait       time.Duration
+	Superseded bool
 }
 
 // EnqueueInLane inserts jobs, due now, each at its place Seq of its lane, ON CONFLICT (org_id, idem_key) DO

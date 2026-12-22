@@ -29,12 +29,11 @@ type reply struct {
 	delay            time.Duration
 }
 
-// orderHook is an HTTP receiver whose i-th answer is replies[i], and 200 after them.
+// orderHook is an HTTP receiver that records what it is sent.
 type orderHook struct {
 	*httptest.Server
-	refuse func(body string) bool // when set, a body that is answered 413, whatever its number
-	mu     sync.Mutex
-	posts  []orderPost
+	mu    sync.Mutex
+	posts []orderPost
 }
 
 type orderPost struct {
@@ -42,28 +41,28 @@ type orderPost struct {
 	at, done time.Time
 }
 
+// newOrderHook is an orderHook whose i-th answer is replies[i], and 200 after them.
 func newOrderHook(t *testing.T, replies ...reply) *orderHook {
 	t.Helper()
-	return newRefusingHook(t, nil, replies...)
+	return newAnsweringHook(t, func(i int, _ string) reply {
+		if i < len(replies) {
+			return replies[i]
+		}
+		return reply{}
+	})
 }
 
-// newRefusingHook is newOrderHook that answers 413 to each body that refuse picks.
-func newRefusingHook(t *testing.T, refuse func(body string) bool, replies ...reply) *orderHook {
+// newAnsweringHook is an orderHook that answers request i (from 0) by answer.
+func newAnsweringHook(t *testing.T, answer func(i int, body string) reply) *orderHook {
 	t.Helper()
-	h := &orderHook{refuse: refuse}
+	h := &orderHook{}
 	h.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		h.mu.Lock()
 		i := len(h.posts)
 		h.posts = append(h.posts, orderPost{body: raw, at: time.Now()})
 		h.mu.Unlock()
-		var a reply
-		if i < len(replies) {
-			a = replies[i]
-		}
-		if h.refuse != nil && h.refuse(string(raw)) {
-			a = reply{code: http.StatusRequestEntityTooLarge}
-		}
+		a := answer(i, string(raw))
 		time.Sleep(a.delay)
 		if a.retryAfter > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(a.retryAfter))
@@ -423,8 +422,15 @@ func TestGroupOrderRefusedPage(t *testing.T) {
 			e := newEnv(t, c)
 			a, b := e.ruleT(t, e.org, "a", "A"), e.ruleT(t, e.org, "b", "B")
 			names := map[string]string{fp(a, 1): "A", fp(b, 1): "B"}
-			both := func(body string) bool { return strings.Contains(body, fp(a, 1)) && strings.Contains(body, fp(b, 1)) }
-			h := newRefusingHook(t, both, reply{}, reply{code: http.StatusServiceUnavailable, retryAfter: 3600})
+			h := newAnsweringHook(t, func(i int, body string) reply {
+				switch {
+				case i == 1:
+					return reply{code: http.StatusServiceUnavailable, retryAfter: 3600}
+				case strings.Contains(body, fp(a, 1)) && strings.Contains(body, fp(b, 1)):
+					return reply{code: http.StatusRequestEntityTooLarge}
+				}
+				return reply{}
+			})
 			e.cp(t, e.org, "cp-a", true, func(c *notifytest.ContactPoint) { c.Hook.URL = h.URL })
 			d, _ := e.dispatcher(t, tt)
 			w := e.leader(t)

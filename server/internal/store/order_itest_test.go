@@ -329,7 +329,7 @@ func TestEnqueueInLane(t *testing.T) {
 			created := time.Now().Add(-time.Minute).Truncate(time.Microsecond)
 			for i, want := range []int64{2, 0} {
 				err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
-					n, err := tx.EnqueueInLane(ctx, []LaneJob{{own, seq, created}, {owner, seq, created}})
+					n, err := tx.EnqueueInLane(ctx, []LaneJob{{NewDeliveryJob: own, Seq: seq, CreatedAt: created}, {NewDeliveryJob: owner, Seq: seq, CreatedAt: created}})
 					if n != want {
 						t.Errorf("insert %d: %d jobs, want %d", i+1, n, want)
 					}
@@ -403,6 +403,45 @@ func TestEnqueueInLane(t *testing.T) {
 				p, ok, err := tx.PreviousInLane(ctx, key[:], seq+1, "stuck")
 				if !ok || !p.Carries || p.Seq != seq {
 					t.Errorf("the job before the later one: %+v, %v; want the own part, not the refused one", p, ok)
+				}
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// TestEarlierInLane (#789): a digest's member leaves it for an earlier single of its group that is under way: unfinished,
+// and not followed by a delivered one, since it is then skipped. Another organisation's lane, and a member
+// that was collected without a place, have none.
+func TestEarlierInLane(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			d := openApp(t, db)
+			org, other := newOrg(t, db, "org-a"), newOrg(t, db, "org-a2")
+			l := laneEnv{t: t, db: db, d: d, org: org, cp: seedContactPoint(t, d, org, "cp")}
+			l2 := laneEnv{t: t, db: db, d: d, org: other, cp: seedContactPoint(t, d, other, "cp")}
+			key := func(name string) []byte { k := sha256.Sum256([]byte(name)); return k[:] }
+			l.add("1", "webhook", key("unfinished"))
+			l.set(l.add("2", "webhook", key("finished")), "status = 'failed', done_at = now()")
+			l.add("3", "webhook", key("overtaken"))
+			l.set(l.add("4", "webhook", key("overtaken")), "status = 'delivered', done_at = now()")
+			l2.add("5", "webhook", key("foreign"))
+			l.add("6", "webhook", key("no place"))
+			const after = int64(1) << 40
+			lanes := [][]byte{key("unfinished"), key("finished"), key("overtaken"), key("foreign"), key("no place"), key("empty")}
+			err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+				got, err := tx.EarlierInLane(ctx, lanes, []int64{after, after, after, after, 0, after})
+				if want := []bool{true, false, false, false, false, false}; !slices.Equal(got, want) {
+					t.Errorf("earlier singles %v, want %v", got, want)
+				}
+				a, err1 := tx.NextOrderSeq(ctx)
+				b, err2 := tx.NextOrderSeq(ctx)
+				if err1 != nil || err2 != nil || a <= 6 || b <= a {
+					t.Errorf("places %d, %d (%v, %v), want rising ones after the lanes'", a, b, err1, err2)
 				}
 				return err
 			})
