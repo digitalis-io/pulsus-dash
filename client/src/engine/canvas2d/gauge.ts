@@ -65,10 +65,15 @@ const VALUE_MAX_PX = font.size.display * 2;
 const GLYPH_SHARE = 0.62;
 /** The track: the text colour at 9 %, so it reads on the panel and on a card alike. */
 const TRACK_ALPHA = 0.09;
-/** A non-OK band on the track: its state colour at 50 % (T22-032). */
-const BAND_ALPHA = 0.5;
-/** The value arc's alpha at min (the bars' base, T22-001). */
-const BASE_ALPHA = 0.55;
+/** A non-OK band's tint of the groove; its bright edge carries the colour at full strength (T22-032). */
+const BAND_ALPHA = 0.26;
+/** The band's bright edge along the groove's rim: its share of the stroke, and its least width. */
+const EDGE_SHARE = 0.2;
+const EDGE_MIN = 2;
+/** How far the value arc deepens towards min (T22-001): a darker shade of its own colour. */
+const BASE_DARK = 0.42;
+/** The bead at the value: its radius as a share of the stroke. */
+const BEAD_SHARE = 0.27;
 /** The glow of a value that is OK or has no state, a share of a watch's halo: light, not alarm. */
 const CALM_HALO = 0.7;
 /** Arcs thinner than this get no sheen across. */
@@ -289,7 +294,6 @@ function valueArc(
   g: ArcGeometry,
   at: number,
   colour: string,
-  ground: string,
   state: StatTile['state'],
 ): void {
   const { ctx } = i;
@@ -307,14 +311,16 @@ function valueArc(
   if (plain) return;
   const k = (at - GAUGE_START) / (2 * Math.PI);
   if (k > 0.01) {
+    // Deep at min, its own colour from half way, bright at the value; opaque, so it never greys.
+    const deepest = darken(colour, BASE_DARK);
+    const tip = lighten(colour, 0.28);
     const ramp = ctx.createConicGradient(GAUGE_START, g.cx, g.cy);
-    const tip = lighten(colour, 0.35);
-    ramp.addColorStop(0, withAlpha(ground, 1 - BASE_ALPHA));
-    ramp.addColorStop(Math.min(1, k * 0.6), withAlpha(ground, 0));
-    ramp.addColorStop(Math.min(1, k * 0.61), withAlpha(tip, 0));
-    ramp.addColorStop(Math.min(1, k), withAlpha(tip, 0.6));
-    ramp.addColorStop(Math.min(1, k + 0.05), withAlpha(tip, 0.6));
-    ramp.addColorStop(1, withAlpha(ground, 1 - BASE_ALPHA));
+    ramp.addColorStop(0, deepest);
+    ramp.addColorStop(Math.min(1, k * 0.55), colour);
+    ramp.addColorStop(Math.min(1, k), tip);
+    ramp.addColorStop(Math.min(1, k + 0.08), tip);
+    ramp.addColorStop(Math.min(1, k + 0.081), deepest);
+    ramp.addColorStop(1, deepest);
     strokeArc(ctx, g, g.radius, GAUGE_START, at, ramp, g.stroke);
   }
   if (g.stroke >= SHEEN_MIN_ACROSS) {
@@ -331,6 +337,49 @@ function valueArc(
     tube.addColorStop(1, withAlpha(deep, 0.5));
     strokeArc(ctx, g, g.radius, GAUGE_START, at, tube, g.stroke);
   }
+  bead(i, g, at, colour);
+}
+
+/** The value's bead: a white-hot point in its own glow at the arc's end, where the eye should land. */
+function bead(i: LayerInput, g: ArcGeometry, at: number, colour: string): void {
+  const { ctx } = i;
+  const x = g.cx + g.radius * Math.cos(at);
+  const y = g.cy + g.radius * Math.sin(at);
+  const dot = (r: number, fill: string | CanvasGradient): void => {
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, 2 * Math.PI);
+    ctx.fillStyle = fill;
+    ctx.fill();
+  };
+  const hot = lighten(colour, 0.92);
+  const reach = g.stroke * 1.5;
+  const bloom = ctx.createRadialGradient(x, y, 0, x, y, reach);
+  bloom.addColorStop(0, withAlpha(lighten(colour, 0.5), 0.6));
+  bloom.addColorStop(0.45, withAlpha(colour, 0.24));
+  bloom.addColorStop(1, withAlpha(colour, 0));
+  dot(reach, bloom);
+  dot(Math.max(1.75, g.stroke * BEAD_SHARE), hot);
+}
+
+/**
+ * The dial's face: a lit disc inside the ring with a fine rim, brightest at the top and clear by the
+ * arc's ends, so the foot's text stands on the tile. In the text colour, so it works on any ground.
+ */
+function face(i: LayerInput, g: ArcGeometry): void {
+  const { ctx } = i;
+  const r = g.radius - g.stroke / 2 - 1;
+  const fade = (top: number): CanvasGradient => {
+    const f = ctx.createLinearGradient(g.cx, g.cy - r, g.cx, g.cy + r * 0.5);
+    f.addColorStop(0, withAlpha(i.colours.text, top));
+    f.addColorStop(0.55, withAlpha(i.colours.text, top * 0.32));
+    f.addColorStop(1, withAlpha(i.colours.text, 0));
+    return f;
+  };
+  ctx.beginPath();
+  ctx.arc(g.cx, g.cy, r, 0, 2 * Math.PI);
+  ctx.fillStyle = fade(0.11);
+  ctx.fill();
+  strokeArc(ctx, g, r - 0.5, GAUGE_START, GAUGE_START + GAUGE_SWEEP, fade(0.34), 1);
 }
 
 /** The empty track as a groove: shaded along its outer edge, lit along its inner one. */
@@ -340,10 +389,10 @@ function groove(i: LayerInput, g: ArcGeometry, end: number): void {
   const r1 = g.radius + g.stroke / 2;
   const s = i.ctx.createRadialGradient(g.cx, g.cy, r0, g.cx, g.cy, r1);
   const black = darken(i.colours.background, 1);
-  s.addColorStop(0, withAlpha(i.colours.text, 0.1));
-  s.addColorStop(0.3, withAlpha(black, 0));
-  s.addColorStop(0.7, withAlpha(black, 0.08));
-  s.addColorStop(1, withAlpha(black, 0.38));
+  s.addColorStop(0, withAlpha(i.colours.text, 0.16));
+  s.addColorStop(0.14, withAlpha(black, 0.04));
+  s.addColorStop(0.6, withAlpha(black, 0.2));
+  s.addColorStop(1, withAlpha(black, 0.46));
   strokeArc(i.ctx, g, g.radius, GAUGE_START, end, s, g.stroke);
 }
 
@@ -371,7 +420,10 @@ function trackBands(i: LayerInput, spec: GaugeSpec, g: ArcGeometry): void {
     ctx.arc(g.cx, g.cy, reach, c0, c1);
     ctx.closePath();
     ctx.clip();
-    strokeArc(ctx, g, g.radius, a0, a1, withAlpha(i.colours.state[b.state], BAND_ALPHA), g.stroke);
+    const own = i.colours.state[b.state];
+    strokeArc(ctx, g, g.radius, a0, a1, withAlpha(own, BAND_ALPHA), g.stroke);
+    const edge = Math.max(EDGE_MIN, g.stroke * EDGE_SHARE);
+    strokeArc(ctx, g, g.radius + (g.stroke - edge) / 2, a0, a1, own, edge);
     ctx.restore();
   }
   ctx.restore();
@@ -498,7 +550,6 @@ function gaugeTile(i: LayerInput, spec: GaugeSpec, x: StatTile, r: PlotRect, gri
     }
     return;
   }
-  const ground = grid ? i.colours.chip : i.colours.background;
   const track = withAlpha(i.colours.text, TRACK_ALPHA);
   const end = GAUGE_START + GAUGE_SWEEP;
   ctx.save();
@@ -512,13 +563,16 @@ function gaugeTile(i: LayerInput, spec: GaugeSpec, x: StatTile, r: PlotRect, gri
     i.plain === true ? i.colours.chip : track,
     g.stroke,
   );
+  if (i.plain !== true) {
+    groove(i, g, end);
+    face(i, g);
+  }
   if (ring) trackBands(i, spec, g);
-  if (i.plain !== true) groove(i, g, end);
   ticks(i, spec, g);
   const at = valueAngle(g, spec.scale, x.value);
   if (Number.isFinite(x.value) && at > GAUGE_START) {
     if (i.plain !== true) wash(i, g, x, markColour(i, x));
-    valueArc(i, g, at, markColour(i, x), ground, x.state);
+    valueArc(i, g, at, markColour(i, x), x.state);
   }
   if (d !== null && x.baseline !== null && Number.isFinite(x.baseline))
     baselineMark(i, g, valueAngle(g, spec.scale, x.baseline));
