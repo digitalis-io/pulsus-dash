@@ -918,23 +918,30 @@ func (q *Queries) OrderLaneState(ctx context.Context, arg OrderLaneStateParams) 
 
 const previousInLane = `-- name: PreviousInLane :one
 SELECT q.order_seq, q.carries, (q.body IS NOT NULL)::boolean AS frozen,
-  CASE WHEN q.carries THEN coalesce(q.payload->'alerts', '[]')::text ELSE '[]' END AS alerts
-FROM (SELECT p.org_id, p.id, p.idem_key, p.contact_point_id, p.integration_uid, p.integration_idx, p.kind, p.due_at, p.attempt, p.max_attempts, p.lost_resends, p.unknown_pending, p.timeout_ms, p.expires_at, p.body, p.body_hash, p.claimed_by, p.claim_token, p.claim_expires_at, p.status, p.done_at, p.last_error, p.fencing, p.payload, p.created_at, p.template_fallback, p.integration_kind, p.send_at, p.digest_due_at, p.digest_lifetime, p.lineage_id, p.gate_due_at, p.gate_expires_at, p.needs_webhook_auth, p.token_attempts, p.token_status, p.token_class, p.token_reason, p.not_sent_attempts, p.receiver_unknown, p.order_key, p.order_seq, coalesce((p.done_at IS NULL AND p.last_error IS DISTINCT FROM $1::text)
+  CASE WHEN q.carries THEN coalesce(q.payload->'alerts', '[]')::text ELSE '[]' END AS alerts,
+  CASE WHEN q.carries THEN coalesce((SELECT jsonb_agg(DISTINCT jsonb_build_array(a->'key', a->'labels'->'pulsus_state'))
+    FROM delivery_jobs s, jsonb_array_elements(CASE jsonb_typeof(s.payload->'alerts') WHEN 'array' THEN s.payload->'alerts' ELSE '[]' END) a
+    WHERE s.org_id = q.org_id AND s.order_key = q.order_key AND s.order_seq > q.order_seq AND s.order_seq < $1
+      AND a->>'status' = 'firing'), '[]')::text
+    ELSE '[]' END AS passed
+FROM (SELECT p.org_id, p.id, p.idem_key, p.contact_point_id, p.integration_uid, p.integration_idx, p.kind, p.due_at, p.attempt, p.max_attempts, p.lost_resends, p.unknown_pending, p.timeout_ms, p.expires_at, p.body, p.body_hash, p.claimed_by, p.claim_token, p.claim_expires_at, p.status, p.done_at, p.last_error, p.fencing, p.payload, p.created_at, p.template_fallback, p.integration_kind, p.send_at, p.digest_due_at, p.digest_lifetime, p.lineage_id, p.gate_due_at, p.gate_expires_at, p.needs_webhook_auth, p.token_attempts, p.token_status, p.token_class, p.token_reason, p.not_sent_attempts, p.receiver_unknown, p.order_key, p.order_seq, coalesce((p.done_at IS NULL AND p.last_error IS DISTINCT FROM $2::text)
     OR p.last_error = 'superseded: newer notification', false)::boolean AS carries
-  FROM delivery_jobs p WHERE p.org_id = $2 AND p.order_key = $3 AND p.order_seq < $4
-    AND NOT (p.status = 'failed' AND p.attempt - p.lost_resends - p.not_sent_attempts >= p.max_attempts
-      AND EXISTS (SELECT 1 FROM notification_deliveries a WHERE a.org_id = p.org_id AND a.job_id = p.id AND a.attempt = p.attempt
-        AND (a.error_class IN ('timeout', 'dns', 'connect_refused', 'connection_reset', 'canceled')
-          OR (a.error_class = 'http_status' AND (a.response_code IN (408, 425, 429) OR a.response_code BETWEEN 500 AND 599))
-          OR (a.error_class = 'smtp_reply' AND a.response_code BETWEEN 400 AND 499))))
+  FROM delivery_jobs p WHERE p.org_id = $3 AND p.order_key = $4 AND p.order_seq < $1
+    AND NOT (p.status = 'failed' AND (coalesce(p.last_error LIKE 'send failed: token endpoint %', false)
+      OR (p.attempt - p.lost_resends - p.not_sent_attempts >= p.max_attempts
+        AND EXISTS (SELECT 1 FROM notification_deliveries a WHERE a.org_id = p.org_id AND a.job_id = p.id AND a.attempt = p.attempt
+          AND (a.error_class IN ('timeout', 'dns', 'connect_refused', 'connection_reset', 'canceled')
+            OR (a.error_class = 'http_status' AND (a.response_code IN (408, 425, 429) OR a.response_code BETWEEN 500 AND 599
+              OR (a.response_code = 401 AND a.error LIKE '%(token_rejected)')))
+            OR (a.error_class = 'smtp_reply' AND a.response_code BETWEEN 400 AND 499))))))
   ORDER BY p.order_seq DESC LIMIT 1) q
 `
 
 type PreviousInLaneParams struct {
+	OrderSeq pgtype.Int8
 	Stuck    string
 	OrgID    pgtype.UUID
 	OrderKey []byte
-	OrderSeq pgtype.Int8
 }
 
 type PreviousInLaneRow struct {
@@ -942,19 +949,21 @@ type PreviousInLaneRow struct {
 	Carries  bool
 	Frozen   bool
 	Alerts   string
+	Passed   string
 }
 
 // PreviousInLane is the newest job before order_seq in the lane, as a newer one's freeze reads it
-// (#772). carries: its ends may be taken over: it is unfinished and not stuck (last_error stuck), or a
-// newer one superseded it. A job that failed because it used up its attempts is read past, but not one
-// whose last attempt was refused, though that was its last one too: the receiver may have refused the
-// ends themselves. The outcomes that are not a refusal are notify.Classify's retryable ones.
+// (#772). carries: its alerts may be taken over: it is unfinished and not stuck (last_error stuck), or a
+// newer one superseded it. A failed job is read past when the receiver did not refuse its body, which may
+// be for the alerts taken over themselves: its credential request failed, so nothing was sent, or it
+// used up its attempts and the last one is one that notify.Classify retries. passed names the alerts
+// that fire in the jobs read past, as [key, state]: an earlier end of one is out of date.
 func (q *Queries) PreviousInLane(ctx context.Context, arg PreviousInLaneParams) (PreviousInLaneRow, error) {
 	row := q.db.QueryRow(ctx, previousInLane,
+		arg.OrderSeq,
 		arg.Stuck,
 		arg.OrgID,
 		arg.OrderKey,
-		arg.OrderSeq,
 	)
 	var i PreviousInLaneRow
 	err := row.Scan(
@@ -962,6 +971,7 @@ func (q *Queries) PreviousInLane(ctx context.Context, arg PreviousInLaneParams) 
 		&i.Carries,
 		&i.Frozen,
 		&i.Alerts,
+		&i.Passed,
 	)
 	return i, err
 }

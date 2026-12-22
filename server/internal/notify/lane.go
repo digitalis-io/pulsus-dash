@@ -19,7 +19,8 @@ const (
 
 // stuck reports whether a job that waits in order (a lane of a kind that is not Ordered) keeps failing
 // before its send, so that it would block its lane: due again at once each time. A drain's cancelled run is
-// no failure. Holds count as claims too, so one failed load can park an old, held job; that is harmless.
+// no failure. Holds count as claims too, so one failed load can park an old, held job for
+// stuckPark; a newer message that is frozen meanwhile takes over nothing from it, as from any stuck one.
 func (r *job) stuck(ctx context.Context) bool {
 	return r.inOrder() && ctx.Err() == nil && r.j.ClaimToken-r.j.Attempt > stuckClaims && r.j.DBNow.Sub(r.j.CreatedAt) > stuckAge
 }

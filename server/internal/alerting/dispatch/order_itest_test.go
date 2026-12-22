@@ -325,13 +325,13 @@ func TestGroupOrderFiringTaken(t *testing.T) {
 		end                        string // resolved, silenced or deleted; "" A goes on
 		want                       string
 	}{
-		{name: "inhibited", inhibit: true, want: "B+ A+"},
-		{name: "inhibited-paused", inhibit: true, pause: true, want: "B+ A"},
+		{name: "inhibited", inhibit: true, want: "A+ B+"},
+		{name: "inhibited-paused", inhibit: true, pause: true, want: "A B+"},
 		{name: "ended", end: "resolved", want: "B+ -A"},
 		{name: "silenced", end: "silenced", want: "B+ -A"},
 		{name: "deleted", end: "deleted", want: "B+ -A"},
 		{name: "ended-no-resolved", end: "resolved", noResolved: true, want: "B+"},
-		{name: "inhibited-no-resolved", inhibit: true, noResolved: true, want: "B+ A+"},
+		{name: "inhibited-no-resolved", inhibit: true, noResolved: true, want: "A+ B+"},
 	} {
 		for _, c := range storetest.Clusters(t) {
 			t.Run(tc.name+"/"+c.Name, func(t *testing.T) {
@@ -372,6 +372,11 @@ func TestGroupOrderFiringTaken(t *testing.T) {
 				ps := h.wait(t, 2, 20*time.Second, "B's page")
 				if got := webhookSays(t, ps[1].body, names); got != tc.want {
 					t.Fatalf("B's page says %q, want %q (+ is new)", got, tc.want)
+				}
+				// A was never told, so it may lead the title as any new alert; a held one never does.
+				title := map[string]string{"A+ B+": "A + 1 more", "A B+": "B (new) + 1 more"}[tc.want]
+				if !strings.Contains(string(ps[1].body), title) {
+					t.Errorf("B's page has not %q in its title: %s", title, ps[1].body)
 				}
 				e.dueNow()
 				e.settle(t)

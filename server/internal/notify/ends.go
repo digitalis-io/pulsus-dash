@@ -2,9 +2,12 @@ package notify
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
+
+	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
@@ -14,21 +17,31 @@ type alertID struct{ key, state string }
 
 func idOf(a *Alert) alertID { return alertID{a.Key, a.Labels["pulsus_state"]} }
 
-// takeEnds adds to the job's notification the alert ends of the messages before it in its lane that were
-// not delivered (#772, ADR-0086): once this one is, they are skipped, and no later message would tell those
-// ends. It runs in the freeze's transaction, before the render, and reports how many alerts it added.
+// takeOver adds to the job's notification what only the messages before it in its lane tell that were not
+// delivered (#772, ADR-0086): once this one is, they are skipped, and no later message would tell it. That
+// is the end of an alert, if the contact point sends ends, and an alert that still fires but that an
+// inhibition rule mutes (Carried): the dispatcher counts it as told and leaves it out. It runs in the
+// freeze's transaction, before the render, and reports how many alerts it added.
 //
-// It walks back from the previous message, and an end counts only if no later message lists the alert.
-// It stops at a message that is frozen, which took over what was before it, and at one whose ends cannot be
-// taken: delivered; or refused, expired or stuck, since its ends may be the reason, and a copy would then
-// fail every page after it. PreviousInLane reads past the messages that only used up their attempts.
-func (r *job) takeEnds(ctx context.Context, tx *store.OrgTx) (int, error) {
-	if !r.inOrder() || !r.sendsResolved() {
+// It walks back from the previous message. An end counts only if no later message lists the alert. The walk
+// stops at a message that is frozen, which took over what was before it, and at one from which nothing can
+// be taken: delivered; or refused, expired or stuck, since its alerts may be the reason, and a copy would
+// then fail every page after it. PreviousInLane reads past the messages that failed without a refusal.
+func (r *job) takeOver(ctx context.Context, tx *store.OrgTx) (int, error) {
+	if !r.inOrder() {
 		return 0, nil
 	}
+	ends := r.sendsResolved()
 	seen := map[alertID]bool{}
 	for i := range r.n.Alerts {
 		seen[idOf(&r.n.Alerts[i])] = true
+	}
+	muted := map[AlertRef]bool{}
+	for _, c := range r.n.Carried {
+		if !seen[alertID{c.Key, c.State}] {
+			c.StartsAt = c.StartsAt.UTC()
+			muted[c] = true
+		}
 	}
 	was := len(r.n.Alerts)
 	for seq := *r.j.OrderSeq; ; {
@@ -40,8 +53,15 @@ func (r *job) takeEnds(ctx context.Context, tx *store.OrgTx) (int, error) {
 			break
 		}
 		var as []Alert
+		var passed [][2]string
 		if err := json.Unmarshal(p.Alerts, &as); err != nil {
 			return 0, fmt.Errorf("notify: alerts of an earlier message: %w", err)
+		}
+		if err := json.Unmarshal(p.Passed, &passed); err != nil {
+			return 0, fmt.Errorf("notify: alerts of failed messages: %w", err)
+		}
+		for _, id := range passed {
+			seen[alertID{id[0], id[1]}] = true
 		}
 		fires := map[alertID]bool{}
 		for i := range as {
@@ -50,8 +70,17 @@ func (r *job) takeEnds(ctx context.Context, tx *store.OrgTx) (int, error) {
 			}
 		}
 		for i := range as {
-			if id := idOf(&as[i]); as[i].Key != "" && !seen[id] && !fires[id] {
-				r.n.Alerts = append(r.n.Alerts, as[i])
+			a, id := as[i], idOf(&as[i])
+			switch ref := (AlertRef{Key: a.Key, State: id.state, StartsAt: a.StartsAt.UTC()}); {
+			case a.Key == "":
+			case a.Status == "firing" && muted[ref]:
+				delete(muted, ref)
+				if err := r.stillFires(ctx, tx, &a); err != nil {
+					return 0, err
+				}
+				r.n.Alerts, r.n.Status = append(r.n.Alerts, a), "firing"
+			case a.Status != "firing" && ends && !seen[id] && !fires[id]:
+				r.n.Alerts = append(r.n.Alerts, a)
 			}
 		}
 		for i := range as {
@@ -67,6 +96,25 @@ func (r *job) takeEnds(ctx context.Context, tx *store.OrgTx) (int, error) {
 		keepShared(r.n.CommonAnnotations, a.Annotations)
 	}
 	return len(r.n.Alerts) - was, nil
+}
+
+// stillFires prepares a firing alert that is taken over: it is held if its rule is paused now, as the
+// dispatcher lists the alert of a paused rule, and then not new; otherwise it keeps its mark (#783).
+func (r *job) stillFires(ctx context.Context, tx *store.OrgTx, a *Alert) error {
+	key, err := hex.DecodeString(a.Key)
+	if err != nil || len(key) != alertKeyLen {
+		return fmt.Errorf("notify: an earlier message's alert key %q", a.Key)
+	}
+	rule := uuid.UUID(key[:16])
+	paused, err := tx.RulePausedForMark(ctx, rule)
+	if err != nil {
+		return err
+	}
+	a.RuleID, a.HeldRuleID = rule, nil
+	if paused {
+		a.RuleID, a.HeldRuleID, a.New = uuid.UUID{}, &rule, false
+	}
+	return nil
 }
 
 // keepShared drops from common each pair that of does not have.

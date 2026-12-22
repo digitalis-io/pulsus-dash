@@ -13,6 +13,7 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/policy"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
@@ -479,6 +480,11 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 					}
 				}
 				n.PauseCheckRules = &check
+				// Told before and still firing, but muted: the worker lists them if the message that told
+				// them was passed before its delivery (#772).
+				for _, e := range win.Carried {
+					n.Carried = append(n.Carried, notify.AlertRef{Key: hexKey(e.Key), State: e.State, StartsAt: e.Start.UTC()})
+				}
 				// The held members follow the eligible firing ones: their rule moves to heldRuleId, so
 				// a worker of an earlier release (which checks ruleId) does not hold the job back.
 				for i := len(win.Active); i < len(firing) && i < len(n.Alerts); i++ {

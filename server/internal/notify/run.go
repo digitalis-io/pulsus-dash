@@ -55,7 +55,7 @@ const (
 	msgLaneHeld  = "waiting for an earlier notification of the group"
 	msgLaneNewer = "waiting for a newer notification of the group in flight"
 	// msgStuck parks a job whose load or mark keeps failing, so that its lane goes on (#772). A newer job
-	// does not take over the ends of one: they may be what cannot be prepared.
+	// takes over nothing from one: its alerts may be what cannot be prepared.
 	msgStuck = "notification could not be prepared"
 	// msgTokenNotSent is the not_sent attempt's error (#602, ADR-0085 §4): the access token had
 	// less than the wire margin left when the request would have been written.
@@ -129,9 +129,9 @@ type job struct {
 	newChanged bool
 	// incidentKey is an IncidentKeyed notifier's dedup key (#754).
 	incidentKey string
-	// endsTaken: the notification took over ends of earlier messages, which the payload as claimed does
+	// takenOver: the notification took over alerts of earlier messages, which the payload as claimed does
 	// not have (#772).
-	endsTaken bool
+	takenOver bool
 	// late: the send would not have ended inside the claim, so it did not start (#754).
 	late bool
 }
@@ -326,7 +326,7 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 		}
 		// The job's lane (#754, #772), under the lane's lock until COMMIT. A newer job supersedes this
 		// one (never sent): for an Ordered kind any newer job, for the others one that was delivered,
-		// which carried this one's ends. An earlier one in flight holds it briefly, and for the others
+		// which carried what only this one told. An earlier one in flight holds it briefly, and for the others
 		// a newer one that passed it does. Before the pause and the send log, so neither a superseded
 		// nor a held job waits for a rule or spends a token.
 		if j.OrderKey != nil && j.OrderSeq != nil {

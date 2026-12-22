@@ -713,15 +713,16 @@ func (t *OrgTx) OrderLaneState(ctx context.Context, key []byte, seq int64) (Orde
 }
 
 // LanePrevious is a job of an order lane as a newer one's freeze reads it (#772): its place, whether its
-// ends may be taken over (Carries), whether its body is stored (Frozen), and then its payload's alerts.
+// alerts may be taken over (Carries), whether its body is stored (Frozen), its payload's alerts, and the
+// alerts that fire in the failed jobs read past, a JSON array of [key, state] (both empty unless it Carries).
 type LanePrevious struct {
 	Seq             int64
 	Carries, Frozen bool
-	Alerts          []byte
+	Alerts, Passed  []byte
 }
 
-// PreviousInLane reads the job before the place seq in the lane key, past those that failed for want of
-// attempts; false when there is none. stuck is the last_error of a job that cannot be prepared.
+// PreviousInLane reads the job before the place seq in the lane key, past those that failed without
+// a refusal of the receiver; false when there is none. stuck is the last_error of a job that cannot be prepared.
 func (t *OrgTx) PreviousInLane(ctx context.Context, key []byte, seq int64, stuck string) (LanePrevious, bool, error) {
 	r, err := t.q.PreviousInLane(ctx, dbgen.PreviousInLaneParams{Stuck: stuck, OrgID: pgUUID(t.org), OrderKey: key,
 		OrderSeq: pgtype.Int8{Int64: seq, Valid: true}})
@@ -731,7 +732,7 @@ func (t *OrgTx) PreviousInLane(ctx context.Context, key []byte, seq int64, stuck
 	if err != nil {
 		return LanePrevious{}, false, fmt.Errorf("store: previous in lane: %w", err)
 	}
-	return LanePrevious{Seq: r.OrderSeq.Int64, Carries: r.Carries, Frozen: r.Frozen, Alerts: []byte(r.Alerts)}, true, nil
+	return LanePrevious{Seq: r.OrderSeq.Int64, Carries: r.Carries, Frozen: r.Frozen, Alerts: []byte(r.Alerts), Passed: []byte(r.Passed)}, true, nil
 }
 
 // SupersedeByNewer ends a claimed job a newer notification of its lane supersedes (#754): expired,

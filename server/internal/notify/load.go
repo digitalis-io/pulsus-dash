@@ -174,11 +174,11 @@ func (r *job) loadRender(ctx context.Context, want *int64) loadOutcome {
 			permanent = perm
 			return errStop
 		}
-		// The ends of the messages this one passes (#772), before the render.
-		if taken, err := r.takeEnds(ctx, tx); err != nil {
+		// The alerts that only the messages this one passes tell (#772), before the render.
+		if taken, err := r.takeOver(ctx, tx); err != nil {
 			return err
 		} else if taken > 0 {
-			r.endsTaken = true
+			r.takenOver = true
 		}
 		if want == nil {
 			if err := r.lookupHost(ctx, tx); err != nil {
@@ -242,9 +242,9 @@ func (r *job) loadRender(ctx context.Context, want *int64) loadOutcome {
 		}
 		// A freeze that dropped members persists the payload it kept: the retries send and
 		// pause-check the same notification. So does one whose new alerts were marked (#783) or that took
-		// over ends (#772): a preview of the job renders the message that was sent.
+		// over alerts (#772): a preview of the job renders the message that was sent.
 		var payload []byte
-		if gate.dropped > 0 || marksChanged || r.endsTaken {
+		if gate.dropped > 0 || marksChanged || r.takenOver {
 			if payload, err = json.Marshal(r.n); err != nil {
 				return fmt.Errorf("notify: frozen payload: %w", err)
 			}

@@ -330,21 +330,29 @@ SELECT EXISTS (SELECT 1 FROM delivery_jobs n WHERE n.org_id = sqlc.arg(org_id) A
   now()::timestamptz AS db_now;
 
 -- PreviousInLane is the newest job before order_seq in the lane, as a newer one's freeze reads it
--- (#772). carries: its ends may be taken over: it is unfinished and not stuck (last_error stuck), or a
--- newer one superseded it. A job that failed because it used up its attempts is read past, but not one
--- whose last attempt was refused, though that was its last one too: the receiver may have refused the
--- ends themselves. The outcomes that are not a refusal are notify.Classify's retryable ones.
+-- (#772). carries: its alerts may be taken over: it is unfinished and not stuck (last_error stuck), or a
+-- newer one superseded it. A failed job is read past when the receiver did not refuse its body, which may
+-- be for the alerts taken over themselves: its credential request failed, so nothing was sent, or it
+-- used up its attempts and the last one is one that notify.Classify retries. passed names the alerts
+-- that fire in the jobs read past, as [key, state]: an earlier end of one is out of date.
 -- name: PreviousInLane :one
 SELECT q.order_seq, q.carries, (q.body IS NOT NULL)::boolean AS frozen,
-  CASE WHEN q.carries THEN coalesce(q.payload->'alerts', '[]')::text ELSE '[]' END AS alerts
+  CASE WHEN q.carries THEN coalesce(q.payload->'alerts', '[]')::text ELSE '[]' END AS alerts,
+  CASE WHEN q.carries THEN coalesce((SELECT jsonb_agg(DISTINCT jsonb_build_array(a->'key', a->'labels'->'pulsus_state'))
+    FROM delivery_jobs s, jsonb_array_elements(CASE jsonb_typeof(s.payload->'alerts') WHEN 'array' THEN s.payload->'alerts' ELSE '[]' END) a
+    WHERE s.org_id = q.org_id AND s.order_key = q.order_key AND s.order_seq > q.order_seq AND s.order_seq < sqlc.arg(order_seq)
+      AND a->>'status' = 'firing'), '[]')::text
+    ELSE '[]' END AS passed
 FROM (SELECT p.*, coalesce((p.done_at IS NULL AND p.last_error IS DISTINCT FROM sqlc.arg(stuck)::text)
     OR p.last_error = 'superseded: newer notification', false)::boolean AS carries
   FROM delivery_jobs p WHERE p.org_id = sqlc.arg(org_id) AND p.order_key = sqlc.arg(order_key) AND p.order_seq < sqlc.arg(order_seq)
-    AND NOT (p.status = 'failed' AND p.attempt - p.lost_resends - p.not_sent_attempts >= p.max_attempts
-      AND EXISTS (SELECT 1 FROM notification_deliveries a WHERE a.org_id = p.org_id AND a.job_id = p.id AND a.attempt = p.attempt
-        AND (a.error_class IN ('timeout', 'dns', 'connect_refused', 'connection_reset', 'canceled')
-          OR (a.error_class = 'http_status' AND (a.response_code IN (408, 425, 429) OR a.response_code BETWEEN 500 AND 599))
-          OR (a.error_class = 'smtp_reply' AND a.response_code BETWEEN 400 AND 499))))
+    AND NOT (p.status = 'failed' AND (coalesce(p.last_error LIKE 'send failed: token endpoint %', false)
+      OR (p.attempt - p.lost_resends - p.not_sent_attempts >= p.max_attempts
+        AND EXISTS (SELECT 1 FROM notification_deliveries a WHERE a.org_id = p.org_id AND a.job_id = p.id AND a.attempt = p.attempt
+          AND (a.error_class IN ('timeout', 'dns', 'connect_refused', 'connection_reset', 'canceled')
+            OR (a.error_class = 'http_status' AND (a.response_code IN (408, 425, 429) OR a.response_code BETWEEN 500 AND 599
+              OR (a.response_code = 401 AND a.error LIKE '%(token_rejected)')))
+            OR (a.error_class = 'smtp_reply' AND a.response_code BETWEEN 400 AND 499))))))
   ORDER BY p.order_seq DESC LIMIT 1) q;
 
 -- SupersedeByNewer ends a claimed job a newer notification of its order lane supersedes (#754):
