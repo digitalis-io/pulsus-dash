@@ -45,6 +45,10 @@ describe('unit:bundle-room', () => {
     `${NM}/@internationalized/date/dist/private/calendars/HebrewCalendar.mjs`,
     `${NM}/react-draggable/build/cjs/cjs.js`,
     `${NM}/react-draggable/build/cjs/Draggable.js`,
+    `${NM}/react-resizable/build/ResizableBox.js`,
+    `${NM}/react-resizable/build/propTypes.js`,
+    `${NM}/commonmark/lib/render/html.js`,
+    `${NM}/commonmark/lib/render/xml.js`,
   ])('unused-package-code: %s', (id) => {
     const f = unusedPackageCode({ 'assets/a.js': ['/repo/client/src/a.ts', id] });
     expect(f.map((x) => [x.rule, x.subject])).toEqual([['unused-package-code', id]]);
@@ -56,6 +60,8 @@ describe('unit:bundle-room', () => {
           `${NM}/@prometheus-io/codemirror-promql/dist/esm/complete/hybrid.js`,
           `${NM}/@internationalized/date/dist/private/calendars/GregorianCalendar.mjs`,
           `${NM}/react-draggable/build/cjs/cjs.mjs`,
+          `${NM}/react-resizable/build/Resizable.js`,
+          `${NM}/commonmark/lib/blocks.js`,
           '/repo/client/src/slim/promqlClient.ts',
         ],
       }),
