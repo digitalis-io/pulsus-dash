@@ -865,8 +865,9 @@ retried, and a firing message is never sent once its resolved one was delivered.
   group passes. That one lists its alert among the others, not in the title and not as new, and the alert can be cut
   by the webhook's `maxAlerts`. After the resume the alert comes again with the next message or repeat of the group.
 - **The message that was passed is skipped.** The delivery history shows it as `expired`,
-  `superseded: newer notification`: a newer message told its news. It does not count against the contact point's
-  health.
+  `superseded: newer notification`: a newer message was delivered in its place. It does not count against the
+  contact point's health. If the contact point does not send resolved alerts, an alert that fired and ended while
+  its message waited is not told at all.
 - **Digests are the exception:** a digest and a single message can arrive in either order.
 - **PagerDuty** gets the latest state only: an older event is dropped when a newer one is waiting.
 

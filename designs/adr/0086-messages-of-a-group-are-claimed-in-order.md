@@ -40,7 +40,7 @@ inhibited. The older one is skipped once the newer is delivered.** Digests are t
    fires, and that the dispatcher left out because an inhibition rule mutes it: the dispatcher counts it as told,
    so nothing else would page it. Only the dispatcher knows that such an alert still fires (it could also have
    ended with resolved messages off, or moved to another group), so the payload names them (`carried`). One whose
-   rule is paused by then is listed as held. The walk stops at a delivered message, at a frozen one (which
+   rule is paused by then is listed as held, and one that the history says was delivered is not listed. The walk stops at a delivered message, at a frozen one (which
    did the same) and at one that was **refused**, expired or stuck.
 4. **The mark** is the backstop, under the lane's advisory lock: a message is skipped (`expired`,
    `superseded: newer notification`) when a newer one was delivered, and held briefly while another of its
@@ -80,7 +80,8 @@ up its attempts with a refusal, and does so at once on a contact point without r
   ends while its page waits, the message that passes does not mention it, and its page is skipped.
 - **Limits: a paused rule.** When the rule of a waiting page is paused and another message of the group passes, that
   one lists the alert as held: it never leads, is never marked new, and is the first firing one that `maxAlerts`
-  cuts. The page of its own is then skipped, also after the resume.
+  cuts. The page of its own is then skipped, also after the resume. A pause after the freeze of the message that
+  took the alert over does not hold that message: it is about other rules' alerts too.
 - **Limits: `keep_done`.** The skip needs the newer message's row. With `alerting.delivery.keep_done` shorter than
   `job_lifetime`, a message that a `Retry-After` parks for longer than that can be sent after its resolved one.
 - **Limits: a page that is lost.** A page that takes over alerts is refused with them when the receiver refuses

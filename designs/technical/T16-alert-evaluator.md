@@ -1768,7 +1768,8 @@ type DeliveryError struct {
       failed because its attempts were used up, unless the last of them was a refusal, or because its
       credential request failed. It also takes over an alert that such a message lists as firing and that the
       dispatcher names in the payload's `carried`: told before, still firing, left out because it is inhibited
-      (§4.8). That one keeps its mark (new), or is listed as held when its rule is paused by then. The common labels
+      (§4.8). That one keeps its mark (new), is listed as held when its rule is paused by then, comes
+      before the ended alerts, and is left out when the history says a delivered message told it. The common labels
       and annotations keep only what the added alerts share, and the payload is stored with the body, so
       the history and the preview show the ends.
     - *Mark:* under the lane's lock a job ends `expired`, `superseded: newer notification`, with no health

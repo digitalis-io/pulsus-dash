@@ -322,7 +322,9 @@ with one end time, when the older message is delivered after all.
 counts it as told if an earlier message listed it. When that message is still waiting, nobody was told. So the
 dispatcher names such alerts in the payload (`carried`: key, state, start; never sent), and the worker lists one as
 firing when it finds it in a message that it passes. It keeps its [new](#new-alerts) mark, so it can lead the title:
-it was never told. When its rule is paused by then, it is listed as the dispatcher lists the alert of a paused rule:
+it was never told. The lookup of the new alerts asks about these alerts too, so one that a delivered message told
+is not told again, also when that message's job is pruned (only if the lookup fails can it be). It is listed before
+the ended alerts, so a long message is not cut there first. When its rule is paused by then, it is listed as the dispatcher lists the alert of a paused rule:
 held, not new, never the lead. An alert that ended or was silenced, or whose rule was deleted, is in the newer
 message with its end.
 
@@ -349,7 +351,8 @@ one failed load can park an old, held message for 30 s.
 - **A paused rule's page.** When a rule is paused while its first page waits, another message of the group can pass
   and lists its alert only as held: never the lead, never `new`, and the first firing one that `maxAlerts` cuts. The
   page of its own is then skipped, also after the resume, so the alert has no message of its own until the repeat,
-  and none before it when it was cut.
+  and none before it when it was cut. A pause that comes *after* the newer message was frozen does not change that
+  message: while it is retried or waits for a token, it still goes out with the alert as firing.
 - **`keep_done` shorter than `job_lifetime`.** A message is skipped because a newer one's row says `delivered`. Keep
   [`alerting.delivery.keep_done`](#configuration) at least as long as `job_lifetime` (both are 24 h by default), or
   a message that a longer `Retry-After` parks can be sent after its resolved one.
