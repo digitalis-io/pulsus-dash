@@ -5392,10 +5392,24 @@ CREATE INDEX alert_transitions_instance ON ONLY public.alert_transitions USING b
 
 
 --
+-- Name: alert_transitions_open; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX alert_transitions_open ON ONLY public.alert_transitions USING btree (org_id, at, id) WHERE ((kind = 'state'::text) AND (to_state = ANY (ARRAY['firing'::text, 'nodata'::text, 'error'::text])));
+
+
+--
 -- Name: alert_transitions_overlap; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX alert_transitions_overlap ON ONLY public.alert_transitions USING btree (org_id, from_since);
+
+
+--
+-- Name: alert_transitions_r13_open; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX alert_transitions_r13_open ON ONLY public.alert_transitions_r13 USING btree (org_id, at, id) WHERE ((kind = 'state'::text) AND (to_state = ANY (ARRAY['firing'::text, 'nodata'::text, 'error'::text])));
 
 
 --
@@ -6047,6 +6061,13 @@ ALTER INDEX public.alert_transition_carries_rule ATTACH PARTITION public.alert_t
 --
 
 ALTER INDEX public.alert_transition_carries_pkey ATTACH PARTITION public.alert_transition_carries_r13_pkey;
+
+
+--
+-- Name: alert_transitions_r13_open; Type: INDEX ATTACH; Schema: public; Owner: -
+--
+
+ALTER INDEX public.alert_transitions_open ATTACH PARTITION public.alert_transitions_r13_open;
 
 
 --
