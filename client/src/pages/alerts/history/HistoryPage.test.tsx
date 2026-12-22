@@ -591,6 +591,43 @@ describe('live', () => {
   });
 });
 
+describe('after a deep search (code review r2 findings 1 and 2)', () => {
+  const many = Array.from({ length: 60 }, (_, i) => ev(i + 1, i + 5));
+  const deep = async () => {
+    const s = await open(many, {}, `${RANGE}&q=pod-60`, (e) => {
+      e.budget = 5;
+    });
+    await s.user.click(await screen.findByRole('button', { name: 'Keep searching' }));
+    expect(await order()).toEqual(['pod-60']);
+    return s;
+  };
+
+  it('a new match joins the one that was found', async () => {
+    const s = await deep();
+    s.stub.events = [ev(600, 0.2), ...s.stub.events];
+    comeBack();
+    await waitFor(async () => {
+      expect(await order()).toEqual(['pod-600', 'pod-60']);
+    });
+    expect(main().textContent).not.toContain('Newer alerts may match');
+  });
+
+  it('says that newer alerts may match when more came than were looked at', async () => {
+    const s = await deep();
+    s.stub.events = [
+      ...Array.from({ length: 6 }, (_, i) => ev(100 + i, 0.1 + i / 100)),
+      ...s.stub.events,
+    ];
+    comeBack();
+    expect(await screen.findByText('Newer alerts may match')).toBeTruthy();
+    expect(await order()).toEqual(['pod-60']);
+    await s.user.click(screen.getByRole('button', { name: 'Show' }));
+    await waitFor(() => {
+      expect(main().textContent).not.toContain('Newer alerts may match');
+    });
+  });
+});
+
 describe('the labels behind +n (code review r1 finding 9)', () => {
   const labels = { a: '1', b: '2', c: '3', d: '4', e: '5' };
 
@@ -606,6 +643,23 @@ describe('the labels behind +n (code review r1 finding 9)', () => {
     r?.focus();
     await s.user.keyboard(' ');
     expect(r?.querySelector('[data-labels]')?.textContent).not.toContain('d=4');
+  });
+
+  it('the arrows go on from the row whose button has the focus (code review r2 finding 3)', async () => {
+    const s = await open([alertEvent(ago(5), { instance: id(1), labels }), ev(2, 6)]);
+    await grid();
+    await s.user.click(screen.getByRole('button', { name: 'Show 2 more labels' }));
+    await s.user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe((await rows())[1]);
+  });
+
+  it('selecting text opens nothing (code review r2 finding 4)', async () => {
+    const s = await open([ev(1, 5)]);
+    const cell = (await row(1)).querySelector('[data-labels]') as HTMLElement;
+    vi.spyOn(window, 'getSelection').mockReturnValue({ isCollapsed: false } as Selection);
+    await s.user.click(cell);
+    await new Promise((go) => setTimeout(go, 300));
+    expect(locationOf(s.router)).toContain('/alerts/history');
   });
 
   it('a click beside the title still opens the rule', async () => {

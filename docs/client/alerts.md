@@ -1433,7 +1433,7 @@ changes nothing.
 | An event below the part that was loaded | not news: **Show more** brings it |
 | A new event | put in by its start; held behind **n new alerts · Show** while the page is scrolled, a row has the focus or something is open over it |
 | Anything, while the list has no row | the list starts afresh with it, and a search under way is given up |
-| 50 new ones that don't reach the rows | **50+ new alerts · Show** starts afresh with them |
+| A page that ends after what is known (the time of the last first page, less a minute), or a full one above the rows | **50+ new alerts · Show**, or **Newer alerts may match · Show** when it holds none, starts afresh with it |
 | A shown event missing where the answer covers its place (`reaches`: its last item, `searchedTo`, or everything without a cursor) | kept, muted: **No longer matches these filters**, and without a length, as that isn't known |
 | A shown event below that place | unchanged |
 
