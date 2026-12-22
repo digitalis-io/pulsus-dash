@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { FULL, saved } from '../../test/contactsKit';
 import { invalidKey, splitList, type Form, type FormValue, type HeaderRow } from './form';
 import { KINDS, kindOf, type KindDef } from './kinds';
+import { tc } from './t';
 
 const kind = (k: string): KindDef => {
   const d = kindOf(k);
@@ -236,6 +237,13 @@ describe('kind registry (#763 §3.4)', () => {
       '/customDetails/3/key contact.customDetails.key.invalid',
       '/customDetails/4/value contact.customDetails.value.invalid',
     ]);
+  });
+
+  it('gives a limit counted in bytes as bytes', () => {
+    expect(tc('contacts.rule.detailKey')).toContain('64 bytes');
+    expect(tc('contacts.rule.clientId')).toContain('256 bytes');
+    expect(tc('contacts.rule.audience')).toContain('2048 bytes');
+    expect(tc('contacts.rule.detailValue')).toContain('1024 bytes');
   });
 
   it('splits addresses outside quotes', () => {

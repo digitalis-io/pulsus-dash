@@ -538,7 +538,11 @@ describe('unit:log-stream-dedupe', () => {
     expect(ordsOf(derivedRows().filter((r) => r.hasAttribute('data-log-gap')))).toEqual([6]);
     const two = (await contextItems()).find((i) => i.textContent.startsWith('2'));
     expect(two).toHaveAttribute('aria-checked', 'true');
-    // Still the list's own state: clearing the filter returns Context to None.
+    // Still the list's own state: clearing the filter returns Context to None. Escape closes the menu
+    // only from inside it, and the focus arrives there after the menu is shown.
+    await waitFor(() => {
+      expect(screen.getByRole('menu').contains(document.activeElement)).toBe(true);
+    });
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
     fireEvent.change(searchbox(), { target: { value: '' } });
     await waitFor(() => {

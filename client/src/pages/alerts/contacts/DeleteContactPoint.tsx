@@ -12,6 +12,7 @@ import {
   type ContactPoint,
   type ContactPointUsedBy,
 } from '../../../api/types';
+import { leavesIncidents } from '../../../alerts/contacts/draft';
 import { tc } from '../../../alerts/contacts/t';
 import { useApi } from '../../../app/providers';
 import { Button } from '../../../kit/Button';
@@ -143,6 +144,9 @@ export function DeleteContactPoint(p: {
           ))}
         {usedBy.routes.some((r) => r.viaDefault) && (
           <p className={cx(styles['dialogText'])}>{tc('contacts.delete.viaDefault')}</p>
+        )}
+        {!refused && leavesIncidents(p.point.integrations) && (
+          <p className={cx(styles['dialogText'])}>{tc('contacts.pagerduty.left')}</p>
         )}
         {refused && (
           <p role="alert" className={cx(styles['dialogText'], styles['strong'])}>

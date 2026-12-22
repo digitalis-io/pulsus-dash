@@ -17,6 +17,7 @@ import {
   checkDraft,
   draftOf,
   isUnsupported,
+  leavesIncidents,
   MAX_INTEGRATIONS,
   newDraft,
   newIntegration,
@@ -256,17 +257,18 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
     retry: false,
   });
 
-  /** The errors still on the page: not those of a removed card or a field no longer in the form. */
+  /** The errors still on the page: not those of a removed card, a field no longer in the form or a refusal it caused. */
   const live = useMemo(
     () =>
       errors.filter((e) => {
-        if (e.uid === null) return true;
+        if (e.uid === null)
+          return e.key !== 'contact.isHeartbeat.pagerduty' || opensIncidents(draft);
         const i = draft.integrations.find((x) => x.uid === e.uid);
         if (i === undefined) return false;
         const f = kindOf(i.kind)?.fields.find((x) => x.pointer === e.field || x.pair === e.field);
         return f === undefined || i.form === null || isActive(f, i.form);
       }),
-    [errors, draft.integrations],
+    [errors, draft],
   );
 
   useEffect(() => {
@@ -815,6 +817,14 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
               {full && <span className={cx(styles['hint'])}>{tc('contacts.editor.full')}</span>}
             </div>
           )}
+          {base !== null &&
+            leavesIncidents(
+              base.integrations.filter((b) => !draft.integrations.some((i) => i.uid === b.uid)),
+            ) && (
+              <p className={cx(styles['hint'])} role="status">
+                {tc('contacts.pagerduty.left')}
+              </p>
+            )}
           {base !== null && Object.keys(base.templates).length > 0 && (
             <p className={cx(styles['hint'])}>{tc('contacts.editor.templates')}</p>
           )}
