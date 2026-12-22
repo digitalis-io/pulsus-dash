@@ -53,11 +53,13 @@ type kindSpec struct {
 var kinds = map[string]kindSpec{
 	"webhook": {text: "pulsus.text", mode: gotmpl.ModeText},
 	"slack":   {text: "slack.text", mode: gotmpl.ModeMrkdwn},
-	"email":   {text: "pulsus.text", mode: gotmpl.ModeText, html: "email.html"},
+	// Named under the reserved prefix pulsus.: a library stored before #755 may hold any other name.
+	"teams": {text: "pulsus.teams", mode: gotmpl.ModeText},
+	"email": {text: "pulsus.text", mode: gotmpl.ModeText, html: "email.html"},
 }
 
 // PreviewKinds are the kinds the preview renders.
-var PreviewKinds = []string{"email", "slack", "webhook"}
+var PreviewKinds = []string{"email", "slack", "teams", "webhook"}
 
 func specOf(kind string) kindSpec {
 	if k, ok := kinds[kind]; ok {

@@ -5,6 +5,7 @@ import (
 	"html"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -166,5 +167,28 @@ func TestDefaultsLargeGroup(t *testing.T) {
 		if !strings.Contains(out.Text+out.HTML, "… and 39990 more") {
 			t.Errorf("%s: no remainder count", kind)
 		}
+	}
+}
+
+// TestTeamsDefaultText (#755, T16-027): the Teams text is the plain default without its link lines
+// (the card has buttons), with and without the RCA card, and the preview renders the kind.
+func TestTeamsDefaultText(t *testing.T) {
+	e := New()
+	for _, rca := range []bool{false, true} {
+		plain, _ := renderKind(t, e, "webhook", rca)
+		out, _ := renderKind(t, e, "teams", rca)
+		var want []string
+		for _, l := range strings.Split(plain.Text, "\n") {
+			if !strings.HasPrefix(strings.TrimSpace(l), "https://") {
+				want = append(want, l)
+			}
+		}
+		if out.Text != strings.Join(want, "\n") || strings.Contains(out.Text, "https://") || out.Title != plain.Title {
+			t.Errorf("rca %v:\n got %q\nwant %q", rca, out.Text, strings.Join(want, "\n"))
+		}
+	}
+	res, err := e.Preview(context.Background(), "teams", model.TemplateOverrides{}, nil, redact.Default())
+	if err != nil || !res.OK || strings.Contains(res.Outputs.Text, "https://") || !slices.Contains(PreviewKinds, "teams") {
+		t.Errorf("preview: %+v, %v", res, err)
 	}
 }

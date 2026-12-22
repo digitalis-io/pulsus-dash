@@ -45,6 +45,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/oauth2cc"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/push"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/slack"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/teams"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webhook"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
@@ -509,6 +510,8 @@ func registerIntegrations(cfg *config.Config, reg prometheus.Registerer, logger 
 	}
 	notify.Register(webhook.New(webhook.Options{AllowHTTP: policy.AllowHTTP, Tokens: tokens}))
 	notify.Register(slack.New(slack.Options{AllowHTTP: policy.AllowHTTP}))
+	// Teams (#755) takes https URLs only, whatever the egress policy: its URL is a credential.
+	notify.Register(teams.New(teams.Options{}))
 	em, err := email.New(email.Options{AllowPlainSMTP: cfg.Egress.AllowPlainSMTP, Logger: logger, Registerer: reg})
 	if err != nil {
 		return fmt.Errorf("email integration: %w", err)
