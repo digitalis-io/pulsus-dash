@@ -108,6 +108,8 @@ PUT body.
 delivered and 2 failed. An attempt that never contacted the receiver is not a try: the redaction
 policy failed or cannot be read, the access token expired before the request, or the message expired.
 Such a message counts once in `failed` and in `unsent`, while none of its attempts did contact it. A
+message that waits for an unreadable secret or a failed token request has no attempt row and is in neither.
+A
 message held for a
 [paused rule](alert-delivery.md) until its lifetime ended is in neither number.
 
@@ -117,14 +119,14 @@ message held for a
 |---|---|
 | `since` | when the counts begin, in ms: the upgrade to schema 43 or the contact point's creation; absent once they cover all 7 days |
 | `sent`, `failed` | over every integration, removed ones included |
-| `lastFailure` | the newest failure: `at`, `integration`, `kind`, `class`, and `status` and `reason` when there is one, in the [test send's](#test-send) tokens. `reason` also has `secrets_unavailable` and `redaction_unavailable`: the secret store or the redaction policy could not be read until the message's lifetime ended |
+| `lastFailure` | the newest failure: `at`, `integration`, `kind`, `class`, and `status` and `reason` when there is one, in the [test send's](#test-send) tokens. `reason` also has `secrets_unavailable` and `redaction_unavailable`: the secret store or the redaction policy could not be read until the message's lifetime ended; and `subscription_gone`: the push service said that the browser's subscription ended ([push](push.md)) |
 | `integrations` | the current ones in their order: `uid`, `sent`, `failed`, `lastFailed`, `lastFailure` |
 
 `lastFailed` is true while the integration is enabled and its last message to finish failed, within
 the 7 days. A delivery clears it. An edit that ended a waiting message (disabled, removed, another
 kind) is counted and leaves it as it was, and a test send does not touch it. An integration's
 `lastFailed` and `lastFailure` are only of the kind it has: a uid given to another kind starts without
-them. The list answers the
+them, but keeps the `sent` and `failed` counted under it. The list answers the
 same as `lastFailed` on each contact point: the uids of its marked integrations.
 
 | What happened to the message | Counts as |

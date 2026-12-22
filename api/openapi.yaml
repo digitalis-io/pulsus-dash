@@ -4932,7 +4932,7 @@ components:
         kind: { type: string, description: The integration's kind then }
         class: { type: string, x-go-type: string, enum: [http_status, smtp_reply, oauth2_token, body_too_large, canceled, timeout, dns, connect_refused, connection_reset, tls, internal, not_sent, unknown], description: 'As ContactPointTestResult' }
         status: { type: integer, minimum: 100, maximum: 599, description: 'The HTTP status, or the SMTP reply code; absent without an answer' }
-        reason: { type: string, x-go-type: string, enum: [contact_point_deleted, integration_removed, integration_disabled, kind_unsupported, settings_invalid, secret_unusable, redaction_failed, outcome_unknown, expired, internal, egress_mode, egress_scheme, egress_host, egress_address, secrets_unavailable, redaction_unavailable], description: 'As ContactPointTestResult; secrets_unavailable and redaction_unavailable: the saved secrets or the redaction policy could not be read until the message''s lifetime ended' }
+        reason: { type: string, x-go-type: string, enum: [contact_point_deleted, integration_removed, integration_disabled, kind_unsupported, settings_invalid, secret_unusable, redaction_failed, outcome_unknown, expired, internal, egress_mode, egress_scheme, egress_host, egress_address, secrets_unavailable, redaction_unavailable, subscription_gone], description: 'As ContactPointTestResult; secrets_unavailable and redaction_unavailable: the saved secrets or the redaction policy could not be read until the message''s lifetime ended; subscription_gone: the push service reported the browser''s subscription ended' }
     IntegrationSummary:
       type: object
       additionalProperties: false

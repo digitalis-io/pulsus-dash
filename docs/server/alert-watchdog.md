@@ -121,7 +121,7 @@ each integration:
   preparing it); an unknown outcome; the last attempt's answer (of a superseded job, the last that was
   not refused before the wire); else `not_sent` and the job's `last_error`.
 - It sets `last_failed`, only when it changes, except for a job that an edit of the contact point
-  ended.
+  ended: that one leaves the mark, or clears it when it is older than 7 days or was another kind's.
 
 `last_failed` is what the screens show. `consecutive_failures` stays the watchdog's own and follows
 the table above. The health row is locked before the hour's row on every path. The trigger compares

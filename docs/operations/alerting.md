@@ -1024,8 +1024,11 @@ whose integration fails 3 notifications in a row, or delivers fewer than half of
 in 15 minutes, raises `integration_failing` to the fallback contact point
 ([pipeline meta-alerts](#pipeline-meta-alerts)).
 
-`failed1h` counts failed tries and messages that never contacted the receiver, and `unsent1h` how many
-are such messages: the redaction policy, the secrets or the access token stopped them. The contact point's page also shows the
+`failed1h` counts failed tries and messages that did not contact the receiver, and `unsent1h` how many
+are such messages: the redaction policy failed or cannot be read, the access token expired just before the
+request, or the message expired. A message that waits for an unreadable secret or a failed token request
+has no attempt row: it is in neither number until it expires, and one that ends `failed` for it is only in
+the last 7 days. The contact point's page also shows the
 [last 7 days](../server/contact-points.md#health): the messages sent and failed, the latest failure
 and why, and "Last message failed" while the last message to finish failed. The same from the
 database:

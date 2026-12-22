@@ -11,7 +11,7 @@ import { failedText } from './testResult';
 export type Week = components['schemas']['ContactPointWeek'];
 export type Failure = components['schemas']['DeliveryFailure'];
 
-/** The last hour: `failed` are failed tries and, `unsent` of them, messages the receiver never got. */
+/** The last hour: `failed` are failed tries and, `unsent` of them, messages not sent. */
 export interface Hour {
   readonly delivered: number;
   readonly failed: number;
@@ -19,7 +19,7 @@ export interface Hour {
 }
 
 export type HealthMark =
-  'lastFailed' | 'everyTry' | 'someTries' | 'someUnsent' | 'healthy' | 'unknown';
+  'lastFailed' | 'everyTry' | 'noneSent' | 'someTries' | 'someUnsent' | 'healthy' | 'unknown';
 
 /** The first that applies; null when the hour could not be read and nothing is marked. */
 export function healthMark(hour: Hour | null, marked: boolean): HealthMark | null {
@@ -27,11 +27,11 @@ export function healthMark(hour: Hour | null, marked: boolean): HealthMark | nul
   if (hour === null) return null;
   const unsent = hour.unsent ?? 0;
   if (hour.failed > unsent) return hour.delivered === 0 ? 'everyTry' : 'someTries';
-  if (unsent > 0) return 'someUnsent';
+  if (unsent > 0) return hour.delivered === 0 ? 'noneSent' : 'someUnsent';
   return hour.delivered > 0 ? 'healthy' : 'unknown';
 }
 
-/** `Last hour: 1 sent, 2 failed tries`, and the messages never sent when there are any. */
+/** `Last hour: 1 sent, 2 failed tries`, and the messages not sent when there are any. */
 export function hourText(hour: Hour): string {
   const unsent = hour.unsent ?? 0;
   const n = hour.failed - unsent;
@@ -39,9 +39,7 @@ export function hourText(hour: Hour): string {
   const text = tc('contacts.health.hour', { ok: hour.delivered, tries });
   if (unsent === 0) return text;
   return `${text}, ${
-    unsent === 1
-      ? tc('contacts.health.neverSentOne')
-      : tc('contacts.health.neverSent', { n: unsent })
+    unsent === 1 ? tc('contacts.health.notSentOne') : tc('contacts.health.notSent', { n: unsent })
   }`;
 }
 
@@ -65,6 +63,7 @@ const UNSENT: Readonly<Record<string, ContactsMessageId>> = {
   secrets_unavailable: 'contacts.week.secrets',
   redaction_unavailable: 'contacts.week.redaction',
   integration_disabled: 'contacts.week.disabled',
+  subscription_gone: 'contacts.week.subscription',
 };
 
 /** Why the latest failed message failed, as something that is over. */

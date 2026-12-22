@@ -9,6 +9,7 @@ import styles from './Shared.module.css';
 const STATE: Readonly<Record<HealthMark, State>> = {
   lastFailed: 'failing',
   everyTry: 'failing',
+  noneSent: 'failing',
   someTries: 'degraded',
   someUnsent: 'degraded',
   healthy: 'ok',

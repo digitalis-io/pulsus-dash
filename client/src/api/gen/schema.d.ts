@@ -4942,10 +4942,10 @@ export interface components {
             /** @description The HTTP status, or the SMTP reply code; absent without an answer */
             status?: number;
             /**
-             * @description As ContactPointTestResult; secrets_unavailable and redaction_unavailable: the saved secrets or the redaction policy could not be read until the message's lifetime ended
+             * @description As ContactPointTestResult; secrets_unavailable and redaction_unavailable: the saved secrets or the redaction policy could not be read until the message's lifetime ended; subscription_gone: the push service reported the browser's subscription ended
              * @enum {string}
              */
-            reason?: "contact_point_deleted" | "integration_removed" | "integration_disabled" | "kind_unsupported" | "settings_invalid" | "secret_unusable" | "redaction_failed" | "outcome_unknown" | "expired" | "internal" | "egress_mode" | "egress_scheme" | "egress_host" | "egress_address" | "secrets_unavailable" | "redaction_unavailable";
+            reason?: "contact_point_deleted" | "integration_removed" | "integration_disabled" | "kind_unsupported" | "settings_invalid" | "secret_unusable" | "redaction_failed" | "outcome_unknown" | "expired" | "internal" | "egress_mode" | "egress_scheme" | "egress_host" | "egress_address" | "secrets_unavailable" | "redaction_unavailable" | "subscription_gone";
         };
         IntegrationSummary: {
             uid: components["schemas"]["IntegrationUid"];

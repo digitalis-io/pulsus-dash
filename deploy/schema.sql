@@ -812,7 +812,10 @@ BEGIN
       ON CONFLICT (org_id, contact_point_id, integration_uid) DO UPDATE
       SET last_failed_at = EXCLUDED.last_failed_at, last_failed_kind = EXCLUDED.last_failed_kind,
         last_failed_class = EXCLUDED.last_failed_class, last_failed_status = EXCLUDED.last_failed_status,
-        last_failed_reason = EXCLUDED.last_failed_reason
+        last_failed_reason = EXCLUDED.last_failed_reason,
+        -- a job that an edit ended does not renew a mark that aged out or was another kind's
+        last_failed = coalesce(h.last_failed AND h.last_failed_kind = EXCLUDED.last_failed_kind
+          AND pg_catalog.date_trunc('hour', h.last_failed_at, 'UTC') >= pg_catalog.now() - interval '7 days', false)
       WHERE h.last_failed_at IS NULL OR h.last_failed_at <= EXCLUDED.last_failed_at;
   END IF;
   IF counted IS NOT NULL THEN

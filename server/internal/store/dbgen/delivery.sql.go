@@ -943,6 +943,29 @@ func (q *Queries) MarkLostUnknown(ctx context.Context, arg MarkLostUnknownParams
 	return result.RowsAffected(), nil
 }
 
+const noteDeliveryJobError = `-- name: NoteDeliveryJobError :exec
+UPDATE delivery_jobs SET last_error = $1
+WHERE org_id = $2 AND id = $3 AND claim_token = $4 AND done_at IS NULL
+`
+
+type NoteDeliveryJobErrorParams struct {
+	LastError pgtype.Text
+	OrgID     pgtype.UUID
+	ID        pgtype.UUID
+	Token     int64
+}
+
+// NoteDeliveryJobError records why a claimed job waited, for the outcome trigger (#765).
+func (q *Queries) NoteDeliveryJobError(ctx context.Context, arg NoteDeliveryJobErrorParams) error {
+	_, err := q.db.Exec(ctx, noteDeliveryJobError,
+		arg.LastError,
+		arg.OrgID,
+		arg.ID,
+		arg.Token,
+	)
+	return err
+}
+
 const notifyDeliveryJobs = `-- name: NotifyDeliveryJobs :exec
 SELECT pg_notify('dash_delivery_jobs', '')
 `

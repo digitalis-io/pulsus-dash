@@ -6566,7 +6566,7 @@ type DeliveryFailure struct {
 	// Kind The integration's kind then
 	Kind string `json:"kind"`
 
-	// Reason As ContactPointTestResult; secrets_unavailable and redaction_unavailable: the saved secrets or the redaction policy could not be read until the message's lifetime ended
+	// Reason As ContactPointTestResult; secrets_unavailable and redaction_unavailable: the saved secrets or the redaction policy could not be read until the message's lifetime ended; subscription_gone: the push service reported the browser's subscription ended
 	Reason *string `json:"reason,omitempty"`
 
 	// Status The HTTP status, or the SMTP reply code; absent without an answer

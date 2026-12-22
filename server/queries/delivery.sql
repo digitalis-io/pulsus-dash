@@ -226,6 +226,11 @@ UPDATE delivery_jobs SET status = sqlc.arg(status), done_at = now(), last_error 
   unknown_pending = false
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL;
 
+-- NoteDeliveryJobError records why a claimed job waited, for the outcome trigger (#765).
+-- name: NoteDeliveryJobError :exec
+UPDATE delivery_jobs SET last_error = sqlc.narg(last_error)
+WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL;
+
 -- RetryDeliveryJob makes the job due again after wait; a parked heartbeat job (#645) moves its
 -- send_at and keeps its due_at (past its expires_at); a digest job (#633 §4.7) moves its
 -- digest_due_at; a gated row (#703) its gate_due_at, never a finite due_at.

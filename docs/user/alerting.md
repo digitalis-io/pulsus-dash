@@ -1442,11 +1442,13 @@ has one sent and none failed.
 | Last message failed | the last message to an integration failed for good. The list names the kind when the others are fine: "Last message failed: Slack" |
 | Every try failed | tries failed in the last hour and nothing arrived; the messages may still be retried |
 | Some tries failed | tries failed in the last hour, and others arrived |
-| Some messages never sent | a message has not reached the receiver at all: it could not be prepared, or ran out of time first |
+| No message was sent | nothing arrived in the last hour, and no message got as far as the receiver: the redaction rules could not be read or applied, or it ran out of time first. It may still be retried |
+| Some messages not sent | the same for some messages, while others arrived |
 | Healthy | everything in the last hour arrived |
 | Nothing sent in the last hour | there was nothing to send |
 
-The first that applies is shown. The card names every kind whose last message failed, unless all of
+The first that applies is shown. A message that waits for a saved secret that can't be read, or for an
+OAuth2 token, is not in the last hour: it shows once it has failed. The card names every kind whose last message failed, unless all of
 them did. When messages failed, the line of the last 7 days ends with the
 latest failure ("5 failed (latest: Slack 429 at 08:02)"), and the next line says why. For the first
 week of a contact point, or after the upgrade that brought these counts, it starts "Since ‹day and

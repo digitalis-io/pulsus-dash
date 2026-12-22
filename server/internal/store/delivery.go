@@ -507,6 +507,14 @@ func (t *OrgTx) FinishDeliveryJob(ctx context.Context, id uuid.UUID, token int64
 	return n, nil
 }
 
+// NoteDeliveryJobError sets a claimed job's last_error and nothing else (#765).
+func (t *OrgTx) NoteDeliveryJobError(ctx context.Context, id uuid.UUID, token int64, lastErr string) error {
+	if err := t.q.NoteDeliveryJobError(ctx, dbgen.NoteDeliveryJobErrorParams{LastError: optText(lastErr), OrgID: pgUUID(t.org), ID: pgUUID(id), Token: token}); err != nil {
+		return fmt.Errorf("store: note delivery job error: %w", err)
+	}
+	return nil
+}
+
 // RetryDeliveryJob makes the job due again after wait and ends the claim, under the claim token.
 func (t *OrgTx) RetryDeliveryJob(ctx context.Context, id uuid.UUID, token int64, wait time.Duration, lastErr string) (int64, error) {
 	n, err := t.q.RetryDeliveryJob(ctx, dbgen.RetryDeliveryJobParams{WaitMs: max(wait, 0).Milliseconds(), LastError: optText(lastErr),

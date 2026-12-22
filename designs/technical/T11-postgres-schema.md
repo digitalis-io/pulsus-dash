@@ -956,7 +956,7 @@ delivered meta webhook body carries fewer alerts than the payload, or cannot be 
 (#765, T16-016) adds the delivery record to it: `notification_hour_counts (org_id, contact_point_id, hour,
 integration_uid)` (`sent`, `failed`; the RLS template; 8 days kept), one count per finished notification in
 the hour of `done_at`, an unsent expiry as failed, a superseded one and a paused rule's expiry as nothing;
-the integration's latest failure; and `last_failed`, which an edit of the contact point leaves alone. The
+the integration's latest failure; and `last_failed`, which an edit of the contact point leaves alone (or clears, when 7 days old or another kind's). The
 health row is locked before the hour's row. `contact_points.counts_since` (default `now()`, stable: metadata
 only) is when the counts begin. A schema-42 binary's workers fire it too. Nullable column adds and new
 tables: metadata only (T11-012); a schema-18 binary never reads the columns and its workers fire

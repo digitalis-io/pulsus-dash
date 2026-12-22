@@ -40,7 +40,8 @@ export const contactsMessages = {
   'contacts.health.lastFailedKinds': 'Last message failed: {kinds}',
   'contacts.health.everyTry': 'Every try failed',
   'contacts.health.someTries': 'Some tries failed',
-  'contacts.health.someUnsent': 'Some messages never sent',
+  'contacts.health.noneSent': 'No message was sent',
+  'contacts.health.someUnsent': 'Some messages not sent',
   'contacts.health.healthy': 'Healthy',
   'contacts.health.unknown': 'Nothing sent in the last hour',
   'contacts.health.unavailable': 'The delivery state could not be read',
@@ -342,8 +343,8 @@ export const contactsMessages = {
   'contacts.health.hour': 'Last hour: {ok} sent, {tries}',
   'contacts.health.try': '1 failed try',
   'contacts.health.tries': '{n} failed tries',
-  'contacts.health.neverSentOne': '1 message never sent',
-  'contacts.health.neverSent': '{n} messages never sent',
+  'contacts.health.notSentOne': '1 message not sent',
+  'contacts.health.notSent': '{n} messages not sent',
   // The last 7 days (#765); `when` is a time today, or a day and a time.
   'contacts.week.counts': 'Last 7 d: {ok} sent · {failed} failed',
   'contacts.week.since': 'Since {when}: {ok} sent · {failed} failed',
@@ -354,6 +355,8 @@ export const contactsMessages = {
   'contacts.week.expired': 'It could not be sent before its time ran out.',
   'contacts.week.secrets': 'Nothing was sent: the saved secrets could not be read.',
   'contacts.week.redaction': 'Nothing was sent: the redaction rules could not be read.',
+  'contacts.week.subscription':
+    'Nothing was sent: the browser’s subscription has ended. Add a new one.',
   'contacts.week.disabled': 'Nothing was sent: the integration was disabled.',
   // Taking a role from the one that has it (#764).
   'contacts.move': 'Move here',

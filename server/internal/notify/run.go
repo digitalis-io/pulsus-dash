@@ -891,6 +891,12 @@ func (r *job) expire(ctx context.Context, reason string) {
 	var rows int64
 	err := r.tx(ctx, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
+		if decision == msgRulePaused {
+			// The outcome trigger reads the pause from the job, which has none when it could not be held.
+			if err = tx.NoteDeliveryJobError(ctx, r.j.ID, r.j.ClaimToken, msgRulePaused); err != nil {
+				return err
+			}
+		}
 		if rows, err = tx.FinishDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, "expired", reason); err != nil || rows == 0 {
 			return err
 		}
@@ -1060,8 +1066,11 @@ func (r *job) supersededByNewer(rows int64) {
 	r.hookFinalised(rows)
 }
 
+// holdPaused ends the run of a paused rule's job: held, or expired when its lifetime ended as it was
+// looked at (0 rows), for the pause all the same (#765).
 func (r *job) holdPaused(ctx context.Context, rows int64) {
 	if rows == 0 {
+		r.j.LastError = msgRulePaused
 		r.expire(ctx, msgNotSent)
 		return
 	}

@@ -1244,9 +1244,10 @@ The list and the editor of [contact points](../server/contact-points.md). How to
 ### The Health card (#765)
 
 `HealthCard` (`SideCards.tsx`) and the list's Health column show one tag, `HealthTag`, from
-`healthMark(hour, marked)`: the first that applies of Last message failed (marked), Every try failed,
-Some tries failed, Some messages never sent, Healthy, Nothing sent in the last hour. The first two
-have the failing colour, the next two the degraded one. `hour` is GET's `health` or the alerting
+`healthMark(hour, marked)`: the first that applies of Last message failed (marked), Every try failed or
+Some tries failed, No message was sent or Some messages not sent (each by whether anything was
+delivered), Healthy, Nothing sent in the last hour. The first of each pair has the failing colour, as the
+mark does, the second the degraded one. `hour` is GET's `health` or the alerting
 status' `delivered1h`, `failed1h` and `unsent1h`; the tries are `failed − unsent`. `marked` is any
 current, enabled integration with `lastFailed`: a save's answer has no health, so the card reads the
 saved integrations for it. The list reads it from its own answer, so the mark stays when
