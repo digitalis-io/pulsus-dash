@@ -47,7 +47,7 @@ type NewDeliveryJob struct {
 	// LineageID is an owner-of-origin group's lineage (#703): the job is gated (the database keeps
 	// it from an older worker's claim) and refused at the send gate once the lineage is superseded.
 	LineageID *uuid.UUID
-	// OrderKey is the job's order lane (#754), nil for an unordered job: its order_seq is taken at
+	// OrderKey is the job's order lane (#754, #772), nil for an unordered job: its order_seq is taken at
 	// the insert, under the caller's group lock.
 	OrderKey []byte
 }
@@ -264,15 +264,31 @@ func (t *OrgTx) EnqueueDeliveryJobs(ctx context.Context, jobs []NewDeliveryJob) 
 	return n, nil
 }
 
+// ClaimOrder is how a claim keeps the order of a lane (#772): LatestKinds never wait at the claim
+// (#754); another kind's job waits for the earlier unfinished jobs of its lane, except those not due
+// within PassAfter.
+type ClaimOrder struct {
+	LatestKinds []string // nil is sent as an empty array
+	PassAfter   time.Duration
+}
+
 // ClaimDeliveryJobs claims at most n due jobs for worker (FOR UPDATE SKIP LOCKED; claim_token + 1;
-// a claim of 3·timeout + 10 s), then runs MarkLostUnknown for each job whose previous claim
+// a claim of 3·timeout + 10 s) in the order o of their lanes, then runs MarkLostUnknown for each job whose previous claim
 // expired and records whether that claim had written a send mark (Marked).
-func (t *OrgTx) ClaimDeliveryJobs(ctx context.Context, worker uuid.UUID, n int) ([]ClaimedJob, error) {
+func (t *OrgTx) ClaimDeliveryJobs(ctx context.Context, worker uuid.UUID, n int, o ClaimOrder) ([]ClaimedJob, error) {
+	if err := t.q.DisableJIT(ctx); err != nil {
+		return nil, fmt.Errorf("store: claim delivery jobs: %w", err)
+	}
 	// The local anchor is taken after the connection and BEGIN, just before the claim statement is
 	// sent; db_now is clock_timestamp() while the statement runs, so db_now ≥ local in real time
 	// and every delay after local only shortens local + (expires_at − db_now) (#645 §4.3).
+	latest := o.LatestKinds
+	if latest == nil {
+		latest = []string{}
+	}
 	local := time.Now()
-	rows, err := t.q.ClaimDeliveryJobs(ctx, dbgen.ClaimDeliveryJobsParams{Worker: pgUUID(worker), OrgID: pgUUID(t.org), N: int32(min(n, 1024))}) // #nosec G115 -- bounded above
+	rows, err := t.q.ClaimDeliveryJobs(ctx, dbgen.ClaimDeliveryJobsParams{Worker: pgUUID(worker), OrgID: pgUUID(t.org), N: int32(min(n, 1024)), // #nosec G115 -- bounded above
+		LatestKinds: latest, PassMs: o.PassAfter.Milliseconds()})
 	if err != nil {
 		return nil, fmt.Errorf("store: claim delivery jobs: %w", err)
 	}
@@ -677,12 +693,13 @@ func (t *OrgTx) LockOrderLane(ctx context.Context, key []byte) error {
 	return nil
 }
 
-// OrderLane is a job's view of its order lane: whether a newer job exists, and until when an
-// earlier one is in flight (nil: none), on the database clock (Now).
+// OrderLane is a job's view of its order lane: whether a newer job exists and whether one was
+// delivered, and until when an earlier and a newer one are in flight (nil: none), on the database
+// clock (Now).
 type OrderLane struct {
-	Newer         bool
-	InFlightUntil *time.Time
-	Now           time.Time
+	Newer, NewerDelivered             bool
+	InFlightUntil, NewerInFlightUntil *time.Time
+	Now                               time.Time
 }
 
 // OrderLaneState reads the job's lane at its place seq (#754).
@@ -691,12 +708,31 @@ func (t *OrgTx) OrderLaneState(ctx context.Context, key []byte, seq int64) (Orde
 	if err != nil {
 		return OrderLane{}, fmt.Errorf("store: order lane: %w", err)
 	}
-	out := OrderLane{Newer: r.Newer, Now: r.DbNow.Time}
-	if r.InFlightUntil.Valid {
-		at := r.InFlightUntil.Time
-		out.InFlightUntil = &at
+	return OrderLane{Newer: r.Newer, NewerDelivered: r.NewerDelivered, InFlightUntil: optTime(r.InFlightUntil),
+		NewerInFlightUntil: optTime(r.NewerInFlightUntil), Now: r.DbNow.Time}, nil
+}
+
+// LanePrevious is a job of an order lane as a newer one's freeze reads it (#772): its place, whether its
+// alerts may be taken over (Carries), whether its body is stored (Frozen), its payload's alerts, and the
+// alerts that fire in the failed jobs read past, a JSON array of [key, state] (both empty unless it Carries).
+type LanePrevious struct {
+	Seq             int64
+	Carries, Frozen bool
+	Alerts, Passed  []byte
+}
+
+// PreviousInLane reads the job before the place seq in the lane key, past those that failed without
+// a refusal of the receiver; false when there is none. stuck is the last_error of a job that cannot be prepared.
+func (t *OrgTx) PreviousInLane(ctx context.Context, key []byte, seq int64, stuck string) (LanePrevious, bool, error) {
+	r, err := t.q.PreviousInLane(ctx, dbgen.PreviousInLaneParams{Stuck: stuck, OrgID: pgUUID(t.org), OrderKey: key,
+		OrderSeq: pgtype.Int8{Int64: seq, Valid: true}})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return LanePrevious{}, false, nil
 	}
-	return out, nil
+	if err != nil {
+		return LanePrevious{}, false, fmt.Errorf("store: previous in lane: %w", err)
+	}
+	return LanePrevious{Seq: r.OrderSeq.Int64, Carries: r.Carries, Frozen: r.Frozen, Alerts: []byte(r.Alerts), Passed: []byte(r.Passed)}, true, nil
 }
 
 // SupersedeByNewer ends a claimed job a newer notification of its lane supersedes (#754): expired,

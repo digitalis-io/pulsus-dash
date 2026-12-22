@@ -30,8 +30,8 @@ and its main button is disabled while the request runs.
 
 A board opens in **View** mode. Under the page header:
 
-- on the left, the time window the panels show ("Showing …"), the same as the time range picker,
-  then the [filter bar](#the-filter-bar);
+- on the left, the time window the panels show ("Showing …") and its length in days, hours, minutes
+  and seconds ("1h 17m 35s"), the same as the time range picker, then the [filter bar](#the-filter-bar);
 - on the right, **Updated `n` s ago** (since the panels were last refreshed; after an hour, "Updated
   at `HH:mm`"), **Share** and **Edit board**.
 

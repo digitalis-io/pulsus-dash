@@ -33,7 +33,7 @@ func TestEmailDigestMode(t *testing.T) {
 			sev4 := e.rule(t, e.org, "sev4", map[string]any{"severity": "SEV4"})
 			// A 5-minute group interval: the resolution at T+600 s is decided at the deadline T+600.2 s.
 			d, err := New(Options{DB: e.db, Clock: e.clock.Now, PublicURL: "https://dash.example.test", JobLifetime: 24 * time.Hour,
-				Timing: Timing{GroupWait: 200 * time.Millisecond, GroupInterval: 5 * time.Minute, RepeatInterval: 4 * time.Hour}, Logger: e.logger})
+				Timing: Timing{GroupWait: 200 * time.Millisecond, GroupInterval: 5 * time.Minute, RepeatInterval: 4 * time.Hour}, Logger: e.logger, Budget: passBudget})
 			if err != nil {
 				t.Fatal(err)
 			}

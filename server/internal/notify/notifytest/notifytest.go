@@ -66,6 +66,9 @@ type Hook struct {
 	// secret store; PagerDuty are its other settings (region, severity, customDetails).
 	RoutingKey string
 	PagerDuty  map[string]any
+	// Token is an incidentio integration's token (kind "incidentio", #756), stored in the secret store;
+	// URL is its source's URL, a plain setting.
+	Token string
 }
 
 // OAuth2 are a webhook's OAuth2 client credentials (#602).
@@ -145,6 +148,8 @@ func writeContactPoint(t testing.TB, db *store.Db, s *secrets.Store, org core.Or
 	case "email":
 	case "pagerduty":
 		inputs["hook.routing_key"] = secretInput(t, h.RoutingKey)
+	case "incidentio":
+		inputs["hook.token"] = secretInput(t, h.Token)
 	case "push":
 		inputs["hook.endpoint"] = secretInput(t, h.URL)
 		inputs["hook.p256dh"] = secretInput(t, h.P256DH)
@@ -260,6 +265,9 @@ func writeContactPoint(t testing.TB, db *store.Db, s *secrets.Store, org core.Or
 				settings[k] = v
 			}
 		}
+		if h.Kind == "incidentio" {
+			settings = map[string]any{"url": h.URL, "token": ref("token")}
+		}
 		integ, _ := json.Marshal([]map[string]any{{"uid": "hook", "kind": h.Kind, "disabled": h.Disabled, "settings": settings}})
 		delivery, _ := json.Marshal(map[string]any{"retries": cp.Retries, "timeoutSeconds": cp.TimeoutSeconds, "sendResolved": !cp.NoSendResolved})
 		now := time.Now().UTC()
@@ -303,6 +311,8 @@ type Job struct {
 	TimeoutMs       int64
 	Lifetime        time.Duration
 	NflogKey        []byte
+	// OrderKey is the job's order lane (#754, #772); nil: none.
+	OrderKey []byte
 }
 
 // Enqueue enqueues j for the contact point's integration 0 and returns the job id and its key.
@@ -335,7 +345,7 @@ func Enqueue(t testing.TB, db *store.Db, org core.OrgID, cp uuid.UUID, j Job) (u
 	key := notify.JobKey(j.NflogKey, 0)
 	err = db.Tx(ctx(t), org, func(c context.Context, tx *store.OrgTx) error {
 		n, err := tx.EnqueueDeliveryJobs(c, []store.NewDeliveryJob{{ID: id, IdemKey: key, ContactPointID: cp, IntegrationUID: "hook",
-			IntegrationIdx: 0, IntegrationKind: j.IntegrationKind, Kind: j.Kind, MaxAttempts: j.MaxAttempts, TimeoutMs: j.TimeoutMs, Lifetime: j.Lifetime, Fencing: 1, Payload: payload}})
+			IntegrationIdx: 0, IntegrationKind: j.IntegrationKind, Kind: j.Kind, MaxAttempts: j.MaxAttempts, TimeoutMs: j.TimeoutMs, Lifetime: j.Lifetime, Fencing: 1, Payload: payload, OrderKey: j.OrderKey}})
 		if err == nil && n != 1 {
 			err = fmt.Errorf("enqueued %d jobs, want 1", n)
 		}

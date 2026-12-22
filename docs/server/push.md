@@ -140,6 +140,10 @@ worker was lost after the request left), the job is sent again with the same env
 The device sees a duplicate only if the first copy was already delivered; otherwise the push
 service replaces it.
 
+**Order.** The messages of one alert group are handed to the push service in order: a request starts only after the
+one before it was answered. The service and the device decide when each is shown. A message can also count an alert
+that ended earlier, when it passed one that had to wait: [order](alert-delivery.md#order).
+
 ## Gone subscriptions
 
 A push service answers 404 or 410 when the subscription no longer exists. The browser was

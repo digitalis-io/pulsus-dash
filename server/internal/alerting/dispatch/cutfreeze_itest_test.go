@@ -121,6 +121,7 @@ func TestCutFreezeDurable(t *testing.T) {
 			if i := slices.Index(orgs, e.orgP); i >= 0 {
 				da.cursor = i // P's ingest first
 			}
+			da.o.Budget = defaultBudget
 			skipOrg(da, e.orgP, nil, da.o.Budget)
 			e.passAt(t, da, wa, t0.Add(74*time.Second))
 			check("(a) ingest share spent")

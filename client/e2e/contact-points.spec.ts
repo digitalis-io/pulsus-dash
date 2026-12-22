@@ -55,6 +55,13 @@ test.describe('e2e:contact-points (fake)', () => {
     await field(/^Microsoft Teams/, 'Webhook URL', 'https://flow.example.test/run?sig=secret');
     await add('PagerDuty');
     await field(/^PagerDuty/, 'Integration key', 'R0123456789abcdefABCDEF012345678');
+    await add('incident.io');
+    await field(
+      /^incident\.io/,
+      'Alert source URL',
+      'https://api.incident.io/v2/alert_events/http/01J8Z3K4M5N6P7Q8R9S0T1V2W3',
+    );
+    await field(/^incident\.io/, 'Token', 'source-token-0123456789');
     await add('Email');
     await field(/^Email/, 'To', 'oncall@example.test, lead@example.test');
     await field(/^Email/, 'From', 'alerts@example.test');
@@ -92,35 +99,49 @@ test.describe('e2e:contact-points (fake)', () => {
       [/^Slack/, /Incoming webhook · ends/],
       [/^Microsoft Teams/, /Workflows webhook/],
       [/^PagerDuty/, /US region · severity auto/],
+      [/^incident\.io/, /HTTP alert source · ends 6789/],
       [/^Email/, /oncall@example\.test \+1/],
       [/^Webhook/, /POST · Bearer/],
       [/^Web push/, /Browser subscription/],
     ] as const) {
       await expect(card(page, kind)).toContainText(summary);
     }
-    // Every secret is saved: 10 of them, and none is readable.
+    // Every secret is saved: 11 of them, and none is readable.
     for (const kind of [
       /^Slack/,
       /^Microsoft Teams/,
       /^PagerDuty/,
+      /^incident\.io/,
       /^Email/,
       /^Webhook/,
       /^Web push/,
     ]) {
       await card(page, kind).getByRole('button', { name: kind, expanded: false }).click();
     }
-    await expect(page.getByText(/^Saved(, ends .{4})?$/)).toHaveCount(10);
+    await expect(page.getByText(/^Saved(, ends .{4})?$/)).toHaveCount(11);
     const stored = JSON.stringify(await getPoint(request, made ?? ''));
     for (const s of [
       'sig=secret',
       'mail-password',
       'token-0123',
+      'source-token',
       'header-secret',
       'R0123456789',
       AUTH,
     ]) {
       expect(stored).not.toContain(s);
     }
+    // The source's URL is a plain setting: it is read back. With another one the server refuses the
+    // saved token, and the field opens for a new one.
+    const io = card(page, /^incident\.io/);
+    const url = io.getByLabel('Alert source URL');
+    await expect(url).toHaveValue(/01J8Z3K4M5N6P7Q8R9S0T1V2W3$/);
+    await url.fill('https://api.incident.io/v2/alert_events/http/01J8Z3K4M5N6P7Q8R9S0T1V2W4');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(io.getByText(/^Enter it again: the saved one was set for/)).toBeVisible();
+    await io.getByLabel('Token', { exact: true }).fill('source-token-9876543210');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('v2', { exact: true })).toBeVisible();
     await page.goto(ROOM);
     await page.getByRole('searchbox', { name: 'Search contact points' }).fill(id);
     await expect(page.getByRole('link', { name: `All kinds ${id}` })).toBeVisible();

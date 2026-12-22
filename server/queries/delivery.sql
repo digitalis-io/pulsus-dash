@@ -51,10 +51,18 @@ SELECT pg_notify('dash_delivery_jobs', '');
 -- and its claim caps expires_at at gate_expires_at, so a row past it is expired by the worker
 -- unsent. db_now is clock_timestamp() while this statement runs, not the transaction's start:
 -- the worker's local expiry anchor is taken just before it is sent.
+-- A job with an order lane (#772, ADR-0086) waits for the earlier unfinished jobs of the lane, unless
+-- its kind is one of latest_kinds or those are not due within pass_ms. A claimed job keeps its due
+-- time, so it blocks too; a gated one is due by gate_due_at. The lane is read newest first: it keeps its
+-- finished jobs for up to 48 h, and they are its oldest.
 -- name: ClaimDeliveryJobs :many
 WITH a AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost, coalesce(d.send_at, d.due_at) AS eff FROM delivery_jobs d
   WHERE d.org_id = sqlc.arg(org_id) AND d.done_at IS NULL AND coalesce(d.send_at, d.due_at) <= now()
     AND (d.claim_expires_at IS NULL OR d.claim_expires_at <= now())
+    AND (d.order_key IS NULL OR d.integration_kind = ANY(sqlc.arg(latest_kinds)::text[])
+      OR (SELECT true FROM delivery_jobs p WHERE p.org_id = d.org_id AND p.order_key = d.order_key AND p.order_seq < d.order_seq
+          AND p.done_at IS NULL AND least(p.due_at, p.gate_due_at) <= now() + make_interval(secs => sqlc.arg(pass_ms)::bigint / 1000.0)
+        ORDER BY p.order_seq DESC LIMIT 1) IS NULL)
   ORDER BY coalesce(d.send_at, d.due_at) LIMIT sqlc.arg(n)::int FOR UPDATE SKIP LOCKED),
 b AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost, d.digest_due_at AS eff FROM delivery_jobs d
   WHERE d.org_id = sqlc.arg(org_id) AND d.done_at IS NULL AND d.digest_due_at <= now()
@@ -63,6 +71,10 @@ b AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost, d.digest_due_at AS 
 g AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost, d.gate_due_at AS eff FROM delivery_jobs d
   WHERE d.org_id = sqlc.arg(org_id) AND d.done_at IS NULL AND d.gate_due_at <= now()
     AND (d.claim_expires_at IS NULL OR d.claim_expires_at <= now())
+    AND (d.order_key IS NULL OR d.integration_kind = ANY(sqlc.arg(latest_kinds)::text[])
+      OR (SELECT true FROM delivery_jobs p WHERE p.org_id = d.org_id AND p.order_key = d.order_key AND p.order_seq < d.order_seq
+          AND p.done_at IS NULL AND least(p.due_at, p.gate_due_at) <= now() + make_interval(secs => sqlc.arg(pass_ms)::bigint / 1000.0)
+        ORDER BY p.order_seq DESC LIMIT 1) IS NULL)
   ORDER BY d.gate_due_at LIMIT sqlc.arg(n)::int FOR UPDATE SKIP LOCKED),
 c AS (SELECT u.id, u.lost FROM (SELECT * FROM a UNION ALL SELECT * FROM b UNION ALL SELECT * FROM g) u ORDER BY u.eff LIMIT sqlc.arg(n)::int)
 UPDATE delivery_jobs j SET claimed_by = sqlc.arg(worker)::uuid, claim_token = j.claim_token + 1,
@@ -75,6 +87,12 @@ RETURNING j.id, j.idem_key, j.contact_point_id, j.integration_uid, j.integration
   j.payload::text AS payload, j.created_at, j.unknown_pending, c.lost::boolean AS lost, j.send_at,
   clock_timestamp()::timestamptz AS db_now, j.lineage_id, (j.gate_due_at IS NOT NULL)::boolean AS gated,
   j.token_attempts, j.not_sent_attempts, j.receiver_unknown, j.order_key, j.order_seq;
+
+-- DisableJIT turns just-in-time compilation off for the rest of the transaction (#772). The planner's cost
+-- of ClaimDeliveryJobs grows with the jobs that wait in a lane, and past PostgreSQL's default limits it
+-- compiled the statement at every claim: 0.9 s for 20 ms of work.
+-- name: DisableJIT :exec
+SELECT set_config('jit', 'off', true);
 
 -- name: MarkLostUnknown :execrows
 UPDATE notification_deliveries SET status = 'unknown', error_class = 'lost', error = 'claim expired; outcome unknown'
@@ -298,13 +316,44 @@ FROM delivery_jobs WHERE org_id = $1 AND id = $2;
 SELECT pg_advisory_xact_lock(hashtextextended('pulsus.order:' || sqlc.arg(org_id)::uuid::text || ':' || encode(sqlc.arg(order_key)::bytea, 'hex'), 0));
 
 -- OrderLaneState is what a job's mark needs of its lane: whether a newer job exists (in any
--- status), and the latest claim expiry of an earlier job still in flight (claimed, claim live).
+-- status) and whether one was delivered, and the latest claim expiry of an earlier and of a newer
+-- job still in flight (claimed, claim live).
 -- name: OrderLaneState :one
 SELECT EXISTS (SELECT 1 FROM delivery_jobs n WHERE n.org_id = sqlc.arg(org_id) AND n.order_key = sqlc.arg(order_key)
     AND n.order_seq > sqlc.arg(order_seq))::boolean AS newer,
   (SELECT max(p.claim_expires_at) FROM delivery_jobs p WHERE p.org_id = sqlc.arg(org_id) AND p.order_key = sqlc.arg(order_key)
     AND p.order_seq < sqlc.arg(order_seq) AND p.done_at IS NULL AND p.claim_expires_at > now())::timestamptz AS in_flight_until,
+  EXISTS (SELECT 1 FROM delivery_jobs n WHERE n.org_id = sqlc.arg(org_id) AND n.order_key = sqlc.arg(order_key)
+    AND n.order_seq > sqlc.arg(order_seq) AND n.status = 'delivered')::boolean AS newer_delivered,
+  (SELECT max(n.claim_expires_at) FROM delivery_jobs n WHERE n.org_id = sqlc.arg(org_id) AND n.order_key = sqlc.arg(order_key)
+    AND n.order_seq > sqlc.arg(order_seq) AND n.done_at IS NULL AND n.claim_expires_at > now())::timestamptz AS newer_in_flight_until,
   now()::timestamptz AS db_now;
+
+-- PreviousInLane is the newest job before order_seq in the lane, as a newer one's freeze reads it
+-- (#772). carries: its alerts may be taken over: it is unfinished and not stuck (last_error stuck), or a
+-- newer one superseded it. A failed job is read past when the receiver did not refuse its body, which may
+-- be for the alerts taken over themselves: its credential request failed, so nothing was sent, or it
+-- used up its attempts and the last one is one that notify.Classify retries. passed names the alerts
+-- that fire in the jobs read past, as [key, state]: an earlier end of one is out of date.
+-- name: PreviousInLane :one
+SELECT q.order_seq, q.carries, (q.body IS NOT NULL)::boolean AS frozen,
+  CASE WHEN q.carries THEN coalesce(q.payload->'alerts', '[]')::text ELSE '[]' END AS alerts,
+  CASE WHEN q.carries THEN coalesce((SELECT jsonb_agg(DISTINCT jsonb_build_array(a->'key', a->'labels'->'pulsus_state'))
+    FROM delivery_jobs s, jsonb_array_elements(CASE jsonb_typeof(s.payload->'alerts') WHEN 'array' THEN s.payload->'alerts' ELSE '[]' END) a
+    WHERE s.org_id = q.org_id AND s.order_key = q.order_key AND s.order_seq > q.order_seq AND s.order_seq < sqlc.arg(order_seq)
+      AND a->>'status' = 'firing'), '[]')::text
+    ELSE '[]' END AS passed
+FROM (SELECT p.*, coalesce((p.done_at IS NULL AND p.last_error IS DISTINCT FROM sqlc.arg(stuck)::text)
+    OR p.last_error = 'superseded: newer notification', false)::boolean AS carries
+  FROM delivery_jobs p WHERE p.org_id = sqlc.arg(org_id) AND p.order_key = sqlc.arg(order_key) AND p.order_seq < sqlc.arg(order_seq)
+    AND NOT (p.status = 'failed' AND (coalesce(p.last_error LIKE 'send failed: token endpoint %', false)
+      OR (p.attempt - p.lost_resends - p.not_sent_attempts >= p.max_attempts
+        AND EXISTS (SELECT 1 FROM notification_deliveries a WHERE a.org_id = p.org_id AND a.job_id = p.id AND a.attempt = p.attempt
+          AND (a.error_class IN ('timeout', 'dns', 'connect_refused', 'connection_reset', 'canceled')
+            OR (a.error_class = 'http_status' AND (a.response_code IN (408, 425, 429) OR a.response_code BETWEEN 500 AND 599
+              OR (a.response_code = 401 AND a.error LIKE '%(token_rejected)')))
+            OR (a.error_class = 'smtp_reply' AND a.response_code BETWEEN 400 AND 499))))))
+  ORDER BY p.order_seq DESC LIMIT 1) q;
 
 -- SupersedeByNewer ends a claimed job a newer notification of its order lane supersedes (#754):
 -- expired, never sent, with its own last_error, which the outcome trigger does not count for

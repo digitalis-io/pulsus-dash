@@ -22,6 +22,9 @@ type IncidentRef = model.IncidentRef
 // Alert is one alert of a notification (model.Alert).
 type Alert = model.Alert
 
+// AlertRef names an alert in one state (model.AlertRef).
+type AlertRef = model.AlertRef
+
 // RenderedNotification is a notification with its rendered title and text (#573): the alerts are
 // the ones selected for sending, Title and Text the finished outputs of the templates. GroupID,
 // set by the worker, is the lowercase hex HMAC-SHA256 of GroupKey under the organisation's group

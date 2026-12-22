@@ -199,7 +199,7 @@ checks them without connecting to anything.
 | `alerting.delivery.enabled` | `true` | `true`, `false` | `true` runs the delivery workers and the dispatcher and needs a KEK. `false`: no worker and no dispatcher, nothing is enqueued or sent, the outbox is left unconsumed (`dash_alerting_outbox_pending` grows), start-up logs `alerting delivery disabled: no notification is enqueued or sent`, and a test send answers `409 delivery_disabled` |
 | `alerting.delivery.workers` | `16` | 1 to 256 | sends in flight per replica |
 | `alerting.delivery.poll` | `1s` | 200 ms to 10 s | how often an idle worker looks for due jobs (±20 %); an enqueue's `NOTIFY` wakes it at once |
-| `alerting.delivery.keep_done` | `24h` | 1 h to 168 h | finished jobs older than this are deleted by the 24 h maintenance run (attempt rows stay 13 months); a past notification can be previewed while its job is kept, after that the preview answers "no longer kept" ([notification preview](../server/alert-preview.md)) |
+| `alerting.delivery.keep_done` | `24h` | 1 h to 168 h | keep it at least as long as `job_lifetime` ([why](../server/alert-delivery.md#order)); finished jobs older than this are deleted by the 24 h maintenance run (attempt rows stay 13 months); a past notification can be previewed while its job is kept, after that the preview answers "no longer kept" ([notification preview](../server/alert-preview.md)) |
 | `alerting.delivery.job_lifetime` | `24h` | 1 h to 168 h | a notification not sent within this ends `expired`. The dispatcher sets it at enqueue |
 | `alerting.delivery.egress.cluster_cidrs` | `[]` | CIDRs | your cluster's pod, service and node ranges: always denied to deliveries, never excepted |
 | `alerting.heartbeat.receiver_url_ref` | `""` | a secret reference (`env:NAME`, `file:/path`; inline only with `allow_inline_secrets`); needs `alerting.delivery.enabled` | the [deployment heartbeat](#the-deployment-heartbeat)'s receiver URL. Set the same value on every evaluator replica. `""`: this replica provisions nothing |
@@ -211,7 +211,7 @@ Related keys outside `alerting.*`:
 | Key | Default | Rule | Meaning |
 |---|---|---|---|
 | `pulsusdb.alerting_concurrency` | `32` | 1 to 1024 | rule queries in flight per tenant binding, in a lane separate from board queries ([sizing](#capacity)) |
-| `server.public_url` | `""` | an absolute `http` or `https` URL without a path, of at most 40 characters (after its trailing `/` is trimmed) | `externalURL` in notifications, each alert's `generatorURL` (`<public_url>/alerting/rules/<uid>`), and the base of push links ([below](#serverpublic_url-and-push-links)) |
+| `server.public_url` | `""` | an absolute `http` or `https` URL without a path, a query or a fragment, of at most 40 characters (after its trailing `/` is trimmed) | `externalURL` in notifications, each alert's `generatorURL` (`<public_url>/alerting/rules/<uid>`), and the base of push links ([below](#serverpublic_url-and-push-links)) |
 | `server.shutdown_grace` | `15s` | 1 s to 30 s | how long sends in flight may finish on SIGTERM; a send cut short is retried at once with the same key |
 | `server.roles` | `[all]` | only `all` in this release | every replica is a candidate and runs delivery workers |
 | `server.admin_listen` | `127.0.0.1:9090` | `host:port`, or `""` to disable | the admin listener: `GET` and `HEAD /metrics` only, never the public listener ([scraping](#scraping)) |
@@ -283,8 +283,12 @@ valid, but push integrations cannot be saved without it ([push notifications](#p
 
 **No path.** The URL must be the address that the app is served from, without a path:
 `https://dash.example.test`, not `https://example.test/dash`. The app has no base path, so with one every
-link in every message opens "Page not found", also behind a proxy that strips the prefix. The start-up
-check does not refuse a path yet.
+link in every message opens "Page not found", also behind a proxy that strips the prefix. `serve`,
+`migrate`, `config check` and the `secrets` commands refuse one (#797); a trailing `/` alone is trimmed:
+
+```text
+config: server.public_url: must not contain a path: the app is served only at the root of its address, so the links in messages would not open
+```
 
 **Route `/a/` to the server.** The link's path `/a/…` must reach `pulsus-dash serve` through your
 proxy or ingress, like `/api/` and the client's paths. The server answers it with a relative
@@ -293,8 +297,8 @@ or 503 (the app's document for a browser, which explains it; JSON for any other 
 after the notification state is cleaned up. The other links in messages, `/alerting/rules/…` and
 `/alerts/rules`, are pages of the app, so they need the client's paths routed to the server too.
 
-**Upgrading.** A deployment whose `server.public_url` is longer than 40 characters fails to start
-after this upgrade with the error above. Check it before you roll: `pulsus-dash config check --for
+**Upgrading.** A deployment whose `server.public_url` is longer than 40 characters, or
+has a path, fails to start after this upgrade with one of the errors above. Check it before you roll: `pulsus-dash config check --for
 serve` with the new binary reports it without connecting to anything.
 
 ### Push notifications
@@ -369,6 +373,31 @@ earlier release does not know the kind: a PagerDuty job it claims fails `integra
 supported`, and it neither writes nor honours the send order. **Create PagerDuty integrations only
 after every replica runs this release, and remove them before a rollback.**
 
+### incident.io
+
+The incident.io integration ([incident.io](../server/incidentio.md), #756) posts events to one fixed host. It
+needs:
+
+- **Egress to `api.incident.io`** (`https`). With `egress.mode: allowlist`, add it to `egress.allow_hosts`; a refused send
+  logs `alerting_delivery_refused` with reason `host`.
+- **A KEK**, for the token: without one the integration's jobs fail `secret not usable`.
+
+**Answers.** 429 is `rate_limited`; 5xx and 409 are `retrying` (a 409 is incident.io's "concurrent update", in
+the error text as `(conflict)`); every other 4xx fails at once: 401 for a wrong token, 404 for a deleted source, 402 when
+the account has no credits left. A 202 says that the event was accepted, not that somebody was paged.
+
+**Rate.** incident.io takes 120 requests a minute for each source, with a burst of 60, and drops what is over it. If
+many groups can fire at once, set the contact point's rate limit to **50 notifications per 30 seconds**. If several contact points use
+one source, divide the 50 among them. Each group's latest notification then waits its turn; there are no digests. In
+a storm that outlasts the retries, a page ends `failed` and comes again with the group's repeat.
+
+**Alerts left open.** Changing the URL, or disabling, removing or deleting the integration, leaves its open alerts in
+incident.io: resolve them there. The same holds for a pipeline-health alert opened through a contact point that is no longer the
+fallback. `superseded: newer notification` is normal, as for [PagerDuty](#pagerduty).
+
+**Rolling out.** There is no migration. A replica of an earlier release fails such a job with `integration kind not supported`.
+**Add incident.io integrations only after every replica runs this release, and remove them before a rollback.**
+
 ### Microsoft Teams
 
 The Microsoft Teams integration ([Teams](../server/teams.md), #755) posts cards to the webhook URL of
@@ -390,6 +419,26 @@ its run history when cards are missing. For a page that must arrive, use a pagin
 **Rolling upgrade.** There is no migration. A replica of an earlier release does not know the kind: a
 Teams job it claims fails `integration kind not supported`. Add Teams integrations only after every
 replica runs this release, and remove them before a rollback.
+
+### The order of a group's messages
+
+Each integration gets the messages of one alert group in order (#772,
+[how it works](../server/alert-delivery.md#order)). There is nothing to configure and no migration.
+
+- **Waiting messages count as due.** A message that waits for an earlier one of its group counts in
+  `dash_alerting_delivery_jobs_pending` and `dash_alerting_delivery_oldest_due_seconds`. When a receiver is down,
+  both grow with the messages behind the one being retried, up to some minutes by default, although the workers
+  are idle. Look at the contact point's health before you raise `alerting.delivery.workers`.
+- **`superseded: newer notification`** is normal for every kind: a newer message of the group was delivered while
+  this one had to wait. `dash_alerting_delivery_superseded_total{kind="newer"}` counts them.
+- **`notification could not be prepared`** on a pending job is not: its body or its send mark could not be stored
+  in several tries. It is tried every 30 s, and newer messages pass it. The cause is in
+  `alerting_delivery_load_failed` or `alerting_delivery_mark_failed`.
+- **A rolling upgrade can lose alert ends.** While replicas of the release before still run, one that becomes the
+  leader queues messages without an order, as before. An old worker drops a message that has an order as soon as a
+  newer one of its group is queued. If an old worker also prepares the newer one, the ends that only the dropped
+  message had are lost; if the newer one then fails, the whole message is. The same holds after a rollback until the
+  queue is empty. Keep the roll short, and avoid it during an outage of a receiver.
 
 ## Capacity
 
@@ -636,7 +685,7 @@ The delivery engine and the dispatcher register these while delivery is enabled.
 | `dash_alerting_owner_receiver_total` | counter; `source` (`origin`, `alert_entity`, `frozen`, `route`, `kept`) | owner-of-origin deadlines by where their receiver came from ([owner-of-origin routing](#owner-of-origin-routing)) |
 | `dash_alerting_owner_view_unavailable_total` | counter; `reason` (`error`, `timeout`, `busy`) | ownership views not available to a dispatch pass |
 | `dash_alerting_new_lookup_failed_total` | counter | messages sent without saying which of their alerts are new, because the lookup failed or took over 1 s ([new alerts](../server/alert-delivery.md#new-alerts)) |
-| `dash_alerting_delivery_superseded_total` | counter; `kind` (`job`, `digest_member`) | owner-of-origin work refused at the send gate after an owner change |
+| `dash_alerting_delivery_superseded_total` | counter; `kind` (`job`, `digest_member`, `newer`) | owner-of-origin work refused at the send gate after an owner change; `newer`: messages that a newer one of their group overtook |
 
 ### The pipeline watchdog
 
@@ -953,6 +1002,8 @@ part of that fixed text.
 | `internal` | an egress refusal (the row's `reason` names it: [egress denied](#egress-denied)), a URL that fails the checks at send time, or a fault | no |
 | Slack `(channel_not_found)`, `(channel_is_archived)`, `(no_service)`, `(invalid_token)` | the incoming webhook was removed, its channel archived, or it was revoked: create a new one and replace the URL ([Slack](../server/slack.md#answers-and-errors)) | no |
 | Teams 401, 403, 404 | the Workflows URL is incomplete, its flow wants signed-in callers, or the flow was deleted: copy the URL again or create a new one, and replace it ([Teams](../server/teams.md#answers-and-errors)) | no |
+| incident.io 409 `(conflict)` | a concurrent update of the same alert there | yes |
+| incident.io 401, 402, 404 | the token is wrong, the account has no credits left, or the source was deleted ([incident.io](../server/incidentio.md#the-request)) | no |
 | push 404, 410 | the browser unsubscribed or the app was removed: the endpoint is recorded gone ([push notifications](#push-notifications)) | no |
 | `push subscription gone` (no attempt row) | an earlier 404 or 410 for the same endpoint: nothing was sent; the user must subscribe again | no |
 | push 413 | the push service refused the payload size (it is at most 4096 bytes): a misbehaving service | no |

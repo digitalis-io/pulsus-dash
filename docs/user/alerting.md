@@ -146,7 +146,7 @@ While a rule is paused:
 - its query does not run; at the next tick every alert of the rule goes to **Paused**;
 - nothing is sent for it: no repeat, no resolved notification for an alert that was firing
   when you paused it, and a notification already queued or being retried waits (it is sent after
-  the resume, unless its delivery lifetime ends first).
+  the resume, unless a newer message of the group arrived meanwhile or its delivery lifetime ends first).
 
 When you resume it, the next tick runs the query again and every alert starts again from Normal.
 With `for: 0`, an alert that was firing before the pause and is still firing goes straight back to
@@ -726,7 +726,7 @@ action is refused today.
 
 A contact point has a name, one or more integrations (all of them receive every notification):
 a [generic webhook](#the-generic-webhook), [Slack](#slack), [email](#email),
-[push](#push), [Microsoft Teams](#microsoft-teams) or [PagerDuty](#pagerduty), and delivery settings. You manage them under
+[push](#push), [Microsoft Teams](#microsoft-teams), [PagerDuty](#pagerduty) or [incident.io](#incidentio), and delivery settings. You manage them under
 **Alerts › Contact points**, or through the [contact points API](../server/contact-points.md).
 
 ### Setting up a contact point
@@ -739,6 +739,7 @@ a [generic webhook](#the-generic-webhook), [Slack](#slack), [email](#email),
    | Slack | the URL of an incoming webhook, from your Slack app's **Incoming Webhooks** page |
    | Microsoft Teams | the URL of the channel's workflow **Send webhook alerts to a channel** |
    | PagerDuty | the integration key of an **Events API v2** integration on your PagerDuty service |
+   | incident.io | the URL and the token of an **HTTP** alert source, from its setup page |
    | Email | your SMTP server's host, port and sign-in, and the addresses |
    | Webhook | the URL of any service that accepts a JSON request, and how to authenticate |
    | Web push | a browser's push subscription, made elsewhere: the app cannot subscribe a browser yet |
@@ -766,8 +767,8 @@ settings without sending through it.
 **Secrets** (webhook URLs, passwords, tokens, keys) are never shown again after a save. A saved one
 says "Saved", when it was set, and its last 4 characters if it is long enough and does not end in a
 credential. Leave it alone to keep it, or choose **Replace** and type the new value; **Keep saved
-value** goes back. Some are only used where they were set: change the mail server or the OAuth2
-token URL and you are asked for the password or client secret again. A webhook header's secret
+value** goes back. Some are only used where they were set: change the mail server, the OAuth2
+token URL or the incident.io source and you are asked for the password, client secret or token again. A webhook header's secret
 belongs to the header's name, so renaming the header needs it again, and one you untick **Secret**
 on needs a plain value before it can be saved. The first time a saved webhook uses OAuth2 you are asked
 for its URL again.
@@ -776,12 +777,13 @@ for its URL again.
 changes; **Save mine** keeps yours, and says which of their integrations that removes. If an answer
 is lost on the way, the page says so and saving again is safe.
 
-**PagerDuty** changes two settings of its contact point, and the page says so beside them: telling them
-when an alert resolves stays on, because an incident closes only then, and the contact point cannot be
-the heartbeat. When you change the integration key or the region, the page reminds you that an open
-incident stays where it was opened, and it says the same when you disable or remove the integration or
-delete the contact point. A test opens a real incident marked TEST: resolve it in PagerDuty
-([PagerDuty](#pagerduty)).
+**PagerDuty and incident.io** change two settings of their contact point, and the page says so beside them:
+telling them when an alert resolves stays on, because what they opened closes only then, and the contact point
+cannot be the heartbeat. Their card also says that an alert group is **one** alert there: another problem that
+joins the group may not page again. When you change the integration key, the region or the source's URL, the page
+reminds you to resolve what is still open at the old place, and it says the same when you disable or remove the
+integration or delete the contact point. A test is real and can page whoever is on call. It is marked TEST:
+resolve it there afterwards ([PagerDuty](#pagerduty), [incident.io](#incidentio)).
 
 **What the app cannot edit** is kept as it is: message templates (edit them through the API), and
 an integration of a kind this version does not know. A contact point marked **Managed** comes from
@@ -850,6 +852,28 @@ current notifications of the affected groups and starts over with a `first` whil
 With a notification policy, a group that names a contact point itself starts over only when that
 contact point changes (its integrations, or its deletion), and a rule's `notify` switched off and
 on is a `first` for that rule's alerts only, in the same group.
+
+**In order.** Each integration gets the messages of one alert group in the order they were decided, each after
+the one before it has finished. When the receiver is failing, the resolved message waits while the firing one is
+retried, and a firing message is never sent once its resolved one was delivered.
+
+- **After a long wait, newer messages pass.** A message that must wait more than 20 seconds, because its rule is
+  paused or the receiver asked for a long pause, does not hold back the next ones. The next one then also lists the
+  alerts that ended in the message it passed, with their true end times. So a message can list an alert that ended
+  earlier, also one that ended before a pause. It also lists an alert from the message it passed that still fires
+  but is inhibited by now, because nobody was told of it yet. In a rare case this is lost: when the receiver
+  refuses the message that took it over. That message then shows as `failed`.
+- **A rule that you pause before its first message arrived** gets no message of its own if another message of the
+  group passes. That one lists its alert among the others, not in the title and not as new, and the alert can be cut
+  by the webhook's `maxAlerts`. After the resume the alert comes again with the next message or repeat of the group.
+- **The message that was passed is skipped.** The delivery history shows it as `expired`,
+  `superseded: newer notification`: a newer message was delivered in its place. It does not count against the
+  contact point's health. If the contact point does not send resolved alerts, an alert that fired and ended while
+  its message waited is not told at all.
+- **Digests are the exception:** a digest and a single message can arrive in either order.
+- **PagerDuty and incident.io** get the latest state only: an older event is dropped when a newer one is waiting.
+
+Your mail server, push service or chat may still show messages in another order than it received them.
 
 ### Routing notifications
 
@@ -1292,6 +1316,50 @@ v2** integration to the service and copy its **integration key** (the routing ke
 - One-way for now: acknowledging or resolving in PagerDuty does not change the alert in Dash
   ([details](../server/pagerduty.md)).
 
+### incident.io
+
+The incident.io integration sends each alert group to an **HTTP alert source** in incident.io, and your alert
+routes there decide who is paged. Set it up in this order, because three settings in incident.io decide whether
+a page starts and stops as you expect.
+
+1. **Create the source.** In incident.io, open **Alerts › Sources** and create an **HTTP** source. Its setup
+   page shows the URL and the token. If the URL ends in `?token=…`, leave that part out.
+2. **Map the priority.** On the source, map `metadata.severity` to your priority attribute. The values are
+   `critical`, `error`, `warning` and `info`, in lower case: add them as aliases of your priorities exactly
+   like that. Then set the **merge strategy** of that attribute to **Maximum**, so that the priority rises when a
+   more severe alert joins.
+3. **Map the team** if your routes need it, for example from `metadata.labels.team`. Every label that all alerts of
+   the group share is under `metadata.labels`.
+4. **Create the alert route**, and turn on **auto-cancel escalations** in it. Without it, incident.io goes on
+   paging after the alert has resolved.
+5. **Leave the source's auto-resolve off.** PulsusIX resolves the alert when it ends. A timer would close it while it
+   still fires.
+6. **Add the integration here:** choose **incident.io**, paste the URL and the token, then **Save and send test**.
+   The alert marked TEST appears on the source's page. If nobody is paged, check that a route takes the source and
+   severity `info`. Resolve the test alert there.
+
+```json
+{"uid": "oncall", "kind": "incidentio", "settings": {
+  "url": "https://api.incident.io/v2/alert_events/http/01J8Z3K4M5N6P7Q8R9S0T1V2W3",
+  "token": {"value": "<the token of the source>"}}}
+```
+
+- **One alert per alert group.** Repeats and new alerts of the group belong to the same alert in incident.io, and the
+  group's end resolves it. If the group fires again later, a new alert opens.
+- **A second problem in the group may not page.** By default a group is one rule, so when a second host fails under
+  the same rule, it joins the open alert. incident.io locks an alert's attributes once it has paged somebody, so
+  even a more severe alert that joins later may not page again. If each host must page, group the route by more
+  labels, such as `alertname` and `instance` ([routing](#routing-notifications)).
+- **The alert may keep its first title and text.** Its link opens the rule here, where you see the current state.
+- **If somebody resolves it in incident.io** while it still fires here, the next change or repeat (4 hours by
+  default) opens a new alert.
+- **Changing the integration.** If you change the URL, or disable, remove or delete the integration while an alert is
+  open, **that alert stays open in incident.io: resolve it there.** A new URL needs its own token.
+- **Alerts that move, and inhibited alerts,** behave as for [PagerDuty](#pagerduty).
+- It cannot be the [heartbeat](#the-heartbeat-a-dead-mans-switch) contact point, and **Send resolved** stays on.
+- One-way for now: acknowledging or resolving in incident.io does not change the alert here
+  ([details](../server/incidentio.md)).
+
 **Kinds.** An integration keeps its kind: to change a Slack integration to email, remove it and add
 a new one.
 
@@ -1315,7 +1383,8 @@ integration collect in **one digest** that is sent when a token is free: its tit
 … UTC.`), then each notification in order, numbered `[1/15]`, `[2/15]` and so on, with its own
 title and text. A webhook receives every alert of the digest in `alerts`, with
 `notificationReason` `digest`. While a digest waits, later notifications to the same integration
-join it rather than overtake it, so they arrive in order.
+join it rather than overtake it. A digest and a single message of one alert group can still arrive in
+either order while one of them is retried.
 
 **Nothing is cut.** A digest that would be too large for its integration (a webhook's
 `maxAlerts`, Slack's ten sections, the message size limits) carries as many notifications as fit
@@ -1446,8 +1515,8 @@ carried it was delivered to that integration: if the second message fails, the n
 firing; that instance's line is marked. Webhook receivers get `"new": true` on each new alert.
 
 The resolved message has the name of the first message and of the repeats. (One exception: if you rename a rule while it fires, the resolved message uses the new name, unless
-the route groups by `alertname`.) A push opens the alert its title names, and chat, email and
-PagerDuty messages list that alert first, then any other new one. A paused rule's alert does not give a message its name
+the route groups by `alertname`.) A push opens the alert its title names, and chat, email,
+PagerDuty and incident.io messages list that alert first, then any other new one. A paused rule's alert does not give a message its name
 while another rule fires.
 The text starts with the RCA card when there is one (the causal sentence, impact, `⊕` probable origin and the change), then up to ten alerts with their state glyph
 (`●` firing, `⊘` NoData, `✖` Error, `✓` resolved), summary, start and end times and a link into the
@@ -1554,7 +1623,7 @@ upgrade), the part that calls it falls back to the default and the delivery hist
 The links in a message open the alert's rule in PulsusIX, on any device, also when you have never opened it
 there before.
 
-- **Open in Alert Lens** (Slack, email), **Chart** (Teams, PagerDuty) and the link of a push open the
+- **Open in Alert Lens** (Slack, email), **Chart** (Teams, PagerDuty), the links of incident.io and the link of a push open the
   rule with the time range around the alert: from one hour before it started to 15 minutes after it
   ended. While the alert was still firing, the range of a push ends 15 minutes after the push was
   sent, and that of the other links ends now.
@@ -1969,6 +2038,8 @@ its length under it:
 | Refused the credential (401, 403; SMTP 535) | replace the URL, token or password |
 | The address no longer exists (404, 410) | create a new webhook and replace the URL |
 | PagerDuty did not accept the event (400) | copy the integration key again and replace it |
+| incident.io accepted it | look for the alert marked TEST on the source's page. If nobody was paged, check your alert route |
+| incident.io refused it (402) | the incident.io account has no credits left: nobody is paged until that is fixed |
 | Limiting requests (429) | wait a minute |
 | No answer within the timeout | it may still have arrived: look before you try again |
 | This server blocks this address, only allows listed hosts, needs https, or sending is off | the operator's network rules refused it: [when a test is refused](#when-a-test-is-refused) |
@@ -2096,7 +2167,8 @@ here.
 | Slack (incoming webhook) and email (SMTP relay) integrations | available ([Slack](#slack), [email](#email)) |
 | Microsoft Teams (one-way, through a Workflows webhook) | available ([Microsoft Teams](#microsoft-teams)) |
 | PagerDuty (Events API v2, one-way: trigger and resolve per alert group) | available ([PagerDuty](#pagerduty)) |
-| Two-way PagerDuty sync (acknowledge and resolve from PagerDuty) | coming (ALR-058) |
+| incident.io (HTTP alert source, one-way: one alert per alert group) | available ([incident.io](#incidentio)) |
+| Two-way sync with PagerDuty and incident.io (acknowledge and resolve from there) | coming (ALR-058) |
 | Per-receiver rate limits, host limits and the email digest | available ([rate limits and digests](#rate-limits-and-digests)) |
 | The Slack app (threads, buttons) and the Teams app (buttons) | designed (ALR-057), not yet scheduled |
 | Webhook mTLS client certificates and OAuth2 client credentials | available ([client certificates](#client-certificates-mutual-tls), [OAuth2](#oauth2-client-credentials)) |

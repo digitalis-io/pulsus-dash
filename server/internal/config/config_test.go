@@ -371,12 +371,26 @@ func TestPublicURLKey(t *testing.T) {
 	if c := mustLoad(t, "", "PULSUS_DASH_SERVER_PUBLIC_URL=http://localhost:8080"); c.Server.PublicURL != "http://localhost:8080" {
 		t.Errorf("env server.public_url = %q", c.Server.PublicURL)
 	}
+	const (
+		raw  = "config: server.public_url: must not contain credentials, a query or a fragment: links are made by adding a path to it"
+		path = "config: server.public_url: must not contain a path: the app is served only at the root of its address, so the links in messages would not open"
+	)
 	for _, tc := range []struct{ value, want string }{
 		{"ftp://x", "config: server.public_url: must be an absolute http or https URL"},
 		{"dash.example.com", "config: server.public_url: must be an absolute http or https URL"},
-		{"https://u:p@h", "config: server.public_url: must not contain credentials, a query or a fragment"},
-		{"https://h/?q", "config: server.public_url: must not contain credentials, a query or a fragment"},
-		{"https://h/#f", "config: server.public_url: must not contain credentials, a query or a fragment"},
+		{"https://u:p@h", raw},
+		{"https://h?q", raw},
+		{"https://h/?q", raw},
+		{"https://h?", raw},
+		{"https://h/#f", raw},
+		{"https://h/#", raw},
+		{"https://h/dash?q", raw},
+		{"https://h/dash", path},
+		{"https://h/dash/", path},
+		{"https://h:8443/a/b", path},
+		{"https://h//", path},
+		{"https://h/%2F", path},
+		{"https://h/.", path},
 	} {
 		_, err := load(t, "", "PULSUS_DASH_SERVER_PUBLIC_URL="+tc.value)
 		if err == nil || err.Error() != tc.want {

@@ -4,3 +4,11 @@
   font-size: var(--font-size-sm);
   font-variant-numeric: tabular-nums;
 }
+
+/* The window's length: the part to read at a glance. */
+.length {
+  margin-left: var(--space-1);
+  color: var(--text);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+}

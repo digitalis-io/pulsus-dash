@@ -133,8 +133,8 @@ const (
 // error token or a local SMTP stop. classify keeps it only when it is one of receiverReasons.
 type ReceiverReason string
 
-// receiverReasons are the only reasons classify keeps: Slack's incoming-webhook error tokens and
-// the SMTP client's local stops. Anything else, however token-shaped, is dropped inside UseAll.
+// receiverReasons are the only reasons classify keeps: Slack's incoming-webhook error tokens, the
+// SMTP client's local stops and the tokens below. Anything else, however token-shaped, is dropped inside UseAll.
 var receiverReasons = map[ReceiverReason]bool{
 	// Slack
 	"invalid_payload": true, "invalid_blocks": true, "invalid_attachments": true, "no_text": true, "too_many_attachments": true,
@@ -148,6 +148,8 @@ var receiverReasons = map[ReceiverReason]bool{
 	"invalid_request": true, "invalid_client": true, "invalid_grant": true, "unauthorized_client": true, "unsupported_grant_type": true,
 	"invalid_scope": true, "token_response_invalid": true, "token_expired": true, "token_unreachable": true, "token_timeout": true,
 	"token_dns": true, "token_connect_refused": true, "token_connection_reset": true, "token_tls": true, "token_rejected": true,
+	// incident.io (#756): its 409, a concurrent update of the same alert.
+	"conflict": true,
 }
 
 // tokenTransport are the classes a token endpoint not reached keeps as token_<class> (#602).

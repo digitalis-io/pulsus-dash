@@ -113,6 +113,9 @@ one incident's state. A send held by a rate limit waits for its token instead.
 
 ## Order: the latest notification wins
 
+This order is PagerDuty's alone; every other integration gets each message of a group in turn
+([order](alert-delivery.md#order)). A PagerDuty job never waits for an earlier one's retry.
+
 Every PagerDuty event carries the group's current state, so only the latest one matters. Each job
 has an **order lane** (its contact point, integration and lineage) and a place in it. The place is
 taken while the dispatcher holds the group's lock, so it follows the order of the notifications.

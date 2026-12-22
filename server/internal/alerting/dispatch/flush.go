@@ -466,7 +466,7 @@ const (
 )
 
 // reset writes a reset row on l and closes it at W. When the lineage's last row still had firing
-// or carried members, each enabled ordered integration (notify.Ordered: pagerduty) of the
+// or carried members, each enabled ordered integration (notify.Ordered: pagerduty, incidentio) of the
 // receiver's current row gets a resolve of the lineage's incident (#754): the group key and
 // labels, no alerts, the lineage's thread (so its dedup key), reason why, in the lineage's order
 // lane. The reset row counts those jobs; every other kind gets nothing, as before.
@@ -640,8 +640,8 @@ func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, n 
 	first := NflogKey(f.org, l.ID, 1)
 	thread := hex.EncodeToString(first[:])
 	for _, idx := range rt.integ {
-		// An ordered integration's notification (#754) is never coalesced into a digest (one event
-		// carries one incident's state) and carries its order lane.
+		// An ordered integration's notification (#754) is never coalesced into a digest: one event
+		// carries one incident's state. Every kind's job has an order lane (#772).
 		ordered := notify.IsOrdered(rt.kinds[idx])
 		if active && !ordered {
 			job, err := f.admit(rt, idx, key, n, payload)
@@ -659,10 +659,8 @@ func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, n 
 		ix := int16(min(idx, 1<<15-1)) // #nosec G115 -- bounded above
 		batch = append(batch, store.NewDeliveryJob{ID: id, IdemKey: notify.JobKey(key[:], idx), ContactPointID: rt.snap.Receiver,
 			IntegrationUID: rt.uids[idx], IntegrationIdx: ix, IntegrationKind: rt.kinds[idx], Kind: "notification", MaxAttempts: rt.maxAttempts,
-			TimeoutMs: rt.timeoutMs, Lifetime: f.d.o.JobLifetime, Fencing: f.fence.Token, Payload: payload, LineageID: f.lin})
-		if ordered {
-			batch[len(batch)-1].OrderKey = notify.OrderKey(rt.snap.Receiver, rt.uids[idx], thread)
-		}
+			TimeoutMs: rt.timeoutMs, Lifetime: f.d.o.JobLifetime, Fencing: f.fence.Token, Payload: payload, LineageID: f.lin,
+			OrderKey: notify.JobOrderKey(rt.kinds[idx], rt.snap.Receiver, rt.uids[idx], n.GroupKey, thread)})
 	}
 	inserted, err := f.tx.EnqueueDeliveryJobs(f.ctx(), batch)
 	if err != nil {

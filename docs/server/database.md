@@ -1232,16 +1232,19 @@ timeout.
 
 | Object | Columns and checks |
 |---|---|
-| `delivery_jobs.order_key` | `bytea`, nullable: SHA-256 of the contact point, the integration uid and the lineage's thread for an ordered kind (pagerduty); NULL for every other job and every older writer's |
+| `delivery_jobs.order_key` | `bytea`, nullable: SHA-256 of the contact point, the integration uid and the lineage's thread for an ordered kind (pagerduty, incidentio); of the contact point, the integration uid and the group key for every other kind's notification job (#772); NULL for a digest, a test, a heartbeat, a pipeline notification and an older writer's job |
 | `delivery_jobs.order_seq` | `bigint`, nullable: `nextval('delivery_order_seq')` at the insert, under the dispatcher's group lock |
 | `delivery_order_seq` | a `bigint` sequence; no tenant data, never reset; `USAGE` for `pulsus_app` |
 | `delivery_jobs_order` | `(org_id, order_key, order_seq) WHERE order_key IS NOT NULL` |
 | `pulsus_integration_outcome()` | migration 37's, and no outcome for `superseded: newer notification` either unless the job had a known failed attempt (`attempt − lost_resends − not_sent_attempts > 0`) and no newer job of its lane is `delivered`, which counts as failed |
 
 The statements are in `server/queries/delivery.sql`: `EnqueueDeliveryJobs` (with `order_keys`),
-`ClaimDeliveryJobs` (returns the two columns), `LockOrderLane` (`pg_advisory_xact_lock` on the
-organisation and the lane), `OrderLaneState` (a newer job of the lane, the latest claim expiry of an
-earlier in-flight one) and `SupersedeByNewer`. A schema-40 binary serves schema 41: it never writes
+`ClaimDeliveryJobs` (returns the two columns, and leaves out a job while an earlier unfinished one of its
+lane is due within 20 s, #772; `DisableJIT` runs before it), `LockOrderLane` (`pg_advisory_xact_lock` on the
+organisation and the lane), `OrderLaneState` (whether a newer job of the lane exists and whether one was
+delivered, the latest claim expiry of an earlier and of a newer in-flight one), `PreviousInLane` (the job before
+a place, whose alerts a newer one's freeze may take over, #772) and `SupersedeByNewer`. #772 needed no
+migration: [order](alert-delivery.md#order). A schema-40 binary serves schema 41: it never writes
 the columns. There is no Down section (T11-012); the reverse drops the index, the columns and the
 sequence and restores migration 37's function.
 
@@ -1388,6 +1391,13 @@ the others wait in order. Each test samples `pg_stat_activity` every 250 ms and 
 replica exceeds its budget (`TestHeartbeatReplicaConnections` checks one leading replica that
 delivers).
 
+**Just-in-time compilation.** PostgreSQL's `jit` stays at the server's setting; only the claim of delivery
+jobs turns it off, for its own transaction (#772). The other statements that run on every tick stay far
+below the cost at which PostgreSQL compiles (`jit_above_cost`, 100 000): with 2 000 rules, 50 000
+instances, 300 000 transitions and 200 000 jobs the highest estimate in the evaluator, the grouper, the
+dispatcher and the watchdog was 16 900 with table statistics and 4 200 without (#780). The nearest is a
+page of the alert feed's snapshot, read when a client connects: 83 000 at 100 000 live instances.
+
 ## Migrations
 
 - **Files.** `server/migrations/NNNNN_name.sql` holds goose SQL migrations, embedded in the binary,
@@ -1438,6 +1448,23 @@ The `itest` tests (build tag `itest`) run against real PostgreSQL 15 and 16. Set
 
 ```bash
 DASH_ITEST_PG_URLS='pg16=postgres://postgres@localhost:55432/postgres?sslmode=disable,pg15=postgres://postgres@localhost:55433/postgres?sslmode=disable' make itest
+```
+
+**Rootless containers: about 200 ms per message of some sizes (#780).** The published port of a rootless
+Podman container goes through a user-mode proxy (`pasta`), which may hold back every message of some
+sizes, for example 8 to 32 KB, for about 208 ms in each direction. Smaller and larger messages take under
+1 ms, and so do those of any size inside the container. An incident grouper visit with 60 events sends
+such a message: it took about 220 ms, although no statement took more than 4 ms in the server and none was
+compiled just in time. The server's code is not the cause, but a deployment that reaches PostgreSQL
+through such a port has the same delay ([deploying](../operations/deploy.md#postgresql-in-a-rootless-container)).
+If itests are slow in steps of about 200 ms, compare a statement such as `SELECT repeat('x', 16000)`
+through the port and inside the container. PostgreSQL on the host's network avoids the proxy; keep it on
+the loopback address:
+
+```bash
+podman run -d --name itest-pg16 --network host -e POSTGRES_HOST_AUTH_METHOD=trust \
+  docker.io/library/postgres:16.16-alpine3.24 -c listen_addresses=127.0.0.1 -c port=27953 \
+  -c max_locks_per_transaction=512 -c max_connections=400 -c max_prepared_transactions=10
 ```
 
 For each test, the harness (`internal/store/storetest`) runs `postgres-roles.sql` and creates a

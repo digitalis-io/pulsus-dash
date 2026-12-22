@@ -52,10 +52,16 @@ const (
 // errHeartbeatFallback is a body making the heartbeat point the fallback too (#645 §3.5).
 var errHeartbeatFallback = &core.FieldsError{Fields: []core.FieldIssue{{Pointer: "/isHeartbeat", Key: "contact.isHeartbeat.fallback"}}}
 
-// errHeartbeatPagerDuty refuses a heartbeat contact point with a pagerduty integration (#754): the
-// heartbeat is a firing Watchdog about once a minute under one group, so it would keep one
-// PagerDuty incident open and page, never acting as a dead-man's switch.
-var errHeartbeatPagerDuty = &core.FieldsError{Fields: []core.FieldIssue{{Pointer: "/isHeartbeat", Key: "contact.isHeartbeat.pagerduty"}}}
+// heartbeatRefused refuses a heartbeat contact point with an ordered integration (#754, #756;
+// incidentKind): the heartbeat is a firing Watchdog about once a minute under one group, so it would
+// keep one incident open and page, never acting as a dead-man's switch. nil when integs has none.
+func heartbeatRefused(integs []integ) error {
+	kind := incidentKind(integs)
+	if kind == "" {
+		return nil
+	}
+	return &core.FieldsError{Fields: []core.FieldIssue{{Pointer: "/isHeartbeat", Key: "contact.isHeartbeat." + kind}}}
+}
 
 // errUnchanged rolls back a save that changes nothing.
 var errUnchanged = errors.New("contacts: unchanged")
@@ -315,7 +321,8 @@ func deliveryJSON(d core.ContactPointDelivery) ([]byte, error) { return spec.Can
 
 // CreateContactPoint creates a contact point at version 1 (#600 §4): the row is inserted with no
 // integrations, the secrets are sealed, then the integrations are written with refs only, and
-// contact_point.create is audited last.
+// contact_point.create is audited last. A create sent again under its uid is uid_taken, whatever
+// roles it asks for (#801).
 func (s *Service) CreateContactPoint(ctx context.Context, rc *core.RequestCtx, body []byte) (core.ContactPoint, error) {
 	p, err := prepare(body, "", nil)
 	if err != nil {
@@ -351,8 +358,10 @@ func (s *Service) CreateContactPoint(ctx context.Context, rc *core.RequestCtx, b
 		if fallback && heartbeat {
 			return errHeartbeatFallback
 		}
-		if heartbeat && hasPagerDuty(p.Integrations) {
-			return errHeartbeatPagerDuty
+		if heartbeat {
+			if err := heartbeatRefused(p.Integrations); err != nil {
+				return err
+			}
 		}
 		if fallback {
 			if err := fallbackFree(ctx, tx, id); err != nil {
@@ -404,11 +413,40 @@ func (s *Service) CreateContactPoint(ctx context.Context, rc *core.RequestCtx, b
 		return recordHosts(ctx, tx, id, dests, p.Integrations, 0, out.Version)
 	})
 	if err != nil {
-		return core.ContactPoint{}, mapErr(err)
+		return core.ContactPoint{}, s.uidFirst(ctx, rc, p.UID, mapErr(err))
 	}
 	s.logger.InfoContext(ctx, "contact point saved", "op", "create", "contact_point", out.UID, "version", out.Version,
 		"integrations", len(out.Integrations), "request_id", rc.RequestID)
 	return out, nil
+}
+
+// uidFirst turns the refusal of a create whose role is taken into uid_taken when its uid is too
+// (#801): the holder is then most likely the same create, sent before, whose answer was lost, and
+// only uid_taken tells the client to look for it. The uid is read once the refused transaction has
+// rolled back, so the create takes no lock for it; what refused the role has committed by then.
+func (s *Service) uidFirst(ctx context.Context, rc *core.RequestCtx, uid string, refused error) error {
+	var c *core.ContactPointConflictError
+	if !errors.As(refused, &c) {
+		return refused
+	}
+	switch c.Reason {
+	case core.ConflictDefaultTaken, core.ConflictFallbackTaken, core.ConflictHeartbeatTaken:
+	default:
+		return refused
+	}
+	var taken bool
+	err := s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
+		var err error
+		taken, err = tx.ContactPointUIDTaken(ctx, uid)
+		return err
+	})
+	switch {
+	case err != nil:
+		return fmt.Errorf("contacts: uid of a refused create: %w", err)
+	case taken:
+		return &core.ContactPointConflictError{Reason: core.ConflictUIDTaken}
+	}
+	return refused
 }
 
 // SaveContactPoint saves body as the next version when ifMatch equals the version (T11-005). A
@@ -498,8 +536,10 @@ func (s *Service) SaveContactPoint(ctx context.Context, rc *core.RequestCtx, uid
 		if fallback && heartbeat {
 			return errHeartbeatFallback
 		}
-		if heartbeat && hasPagerDuty(p.Integrations) {
-			return errHeartbeatPagerDuty
+		if heartbeat {
+			if err := heartbeatRefused(p.Integrations); err != nil {
+				return err
+			}
 		}
 		if fallback && !row.IsFallback {
 			if err := fallbackFree(ctx, tx, row.ID); err != nil {

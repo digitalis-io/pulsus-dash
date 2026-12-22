@@ -29,8 +29,11 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/email"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/incidentio"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/pagerduty"
+	slackkind "github.com/digitalis-io/pulsus-dash/server/internal/notify/slack"
+	"github.com/digitalis-io/pulsus-dash/server/internal/notify/teams"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/webhook"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
@@ -187,9 +190,13 @@ func newEnv(t *testing.T, c storetest.Cluster, opts ...func(*envOptions)) *henv 
 			panic(err)
 		}
 		notify.Register(em)
+		notify.Register(slackkind.New(slackkind.Options{AllowHTTP: true}))
+		notify.Register(teams.New(teams.Options{AllowHTTP: true}))
 		// PagerDuty's endpoints are the process-wide Events v2 stub (#754).
 		ev := notifytest.PagerDutyEvents().EnqueueURL()
 		notify.Register(pagerduty.New(pagerduty.Options{AllowHTTP: true, URLs: map[string]string{"us": ev, "eu": ev}}))
+		// incident.io's host is the process-wide stand-in (#756).
+		notify.Register(incidentio.New(incidentio.Options{AllowHTTP: true, Base: notifytest.IncidentSources().URL}))
 	})
 	tdb := storetest.NewDB(t, c)
 	seed := func() (core.BootstrapSeed, error) {
@@ -455,12 +462,18 @@ func (e *henv) leader(t *testing.T) *twriter {
 	return &twriter{e: e, fence: e.lease(t)}
 }
 
+// passBudget is the real time a test's pass gets. A test runs one pass and expects it to reach every
+// organisation, which the default 1.5 s, a third of it for ingest, does not allow on a busy host
+// (#784). A test about the budget itself sets d.o.Budget = defaultBudget once its setup passes are
+// done.
+const passBudget = 3 * time.Minute
+
 // dispatcher returns a dispatcher on the env's clock with timing tm and its own registry.
 func (e *henv) dispatcher(t *testing.T, tm Timing) (*Dispatcher, *prometheus.Registry) {
 	t.Helper()
 	reg := prometheus.NewRegistry()
 	d, err := New(Options{DB: e.db, Clock: e.clock.Now, PublicURL: "https://dash.example.test", JobLifetime: 24 * time.Hour, Timing: tm,
-		Logger: e.logger, Registerer: reg})
+		Logger: e.logger, Registerer: reg, Budget: passBudget})
 	if err != nil {
 		t.Fatal(err)
 	}

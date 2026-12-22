@@ -17,7 +17,6 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
-	"github.com/digitalis-io/pulsus-dash/server/internal/notify/pagerduty"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/templates"
 	"github.com/digitalis-io/pulsus-dash/server/internal/secrets"
 	"github.com/digitalis-io/pulsus-dash/server/internal/spec"
@@ -341,10 +340,10 @@ func prepare(raw []byte, pathUID string, stored []integ) (*prepared, error) {
 	for i := range p.Integrations {
 		p.resolve(i, stored, is)
 	}
-	// A PagerDuty incident is closed only by a resolve (#754): its contact point always sends
-	// resolved notifications.
-	if !p.Delivery.SendResolved && hasPagerDuty(p.Integrations) {
-		is.add("/delivery/sendResolved", "contact.delivery.sendResolved.pagerduty")
+	// What an ordered kind opened is closed only by a resolve (#754, #756): its contact point always
+	// sends resolved notifications.
+	if kind := incidentKind(p.Integrations); kind != "" && !p.Delivery.SendResolved {
+		is.add("/delivery/sendResolved", "contact.delivery.sendResolved."+kind)
 	}
 	// Stored fields the request drops (a removed integration, header or signing, a kind change)
 	// are cleared.
@@ -363,9 +362,15 @@ func prepare(raw []byte, pathUID string, stored []integ) (*prepared, error) {
 	return p, nil
 }
 
-// hasPagerDuty reports whether integs has a pagerduty integration, enabled or not.
-func hasPagerDuty(integs []integ) bool {
-	return slices.ContainsFunc(integs, func(in integ) bool { return in.Kind == pagerduty.Kind })
+// incidentKind is the kind of the first integration, enabled or not, that keeps an incident or an
+// alert open until its resolve (notify.IsOrdered: pagerduty, incidentio); "" when there is none.
+func incidentKind(integs []integ) string {
+	for _, in := range integs {
+		if notify.IsOrdered(in.Kind) {
+			return in.Kind
+		}
+	}
+	return ""
 }
 
 // decodeTemplates checks the templates object (#573 §3.3): null or an object whose members

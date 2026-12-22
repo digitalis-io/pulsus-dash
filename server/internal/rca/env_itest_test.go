@@ -84,6 +84,7 @@ func newREnv(t *testing.T, c storetest.Cluster, o envOpts) *renv {
 	}
 	// The evaluator's frontier is the clock: an event or a result before it folds at the next pass.
 	gopts := incidents.Options{DB: db, Clock: e.clock.Now, TestDBNow: e.clock.Now, Logger: slog.New(slog.DiscardHandler), Registerer: e.reg,
+		Budget: incidentstest.PassBudget,
 		Progress: func(_ core.OrgID, token int64) (time.Time, bool, bool) {
 			if token != e.w.F.Token {
 				return time.Time{}, false, false
