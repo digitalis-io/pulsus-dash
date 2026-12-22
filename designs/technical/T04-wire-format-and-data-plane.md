@@ -879,7 +879,8 @@ the IndexedDB tier exists, board PromQL range data is held in a page-wide in-mem
   is still fresh is kept (a request brings buckets that nobody asked for); an aborted
   request's response is never stored.
 - **Memory**: 128 MiB of segments (pinned included), 64 MiB of stitched spans, 2²¹ cells per held
-  span; a visible run past them bypasses to the single request.
+  span; a visible run past them bypasses to the single request. So does, for 5 min, a window shorter
+  than a request that PulsusDB refused for its cost (#811).
 - **Ranks** (v1, client-side): a cold line view is fetched coarse first at width / 4 (skipped when
   equal to the fine step, and when it takes two or more requests and no fewer than the fine pass: the
   newest fine request then goes first), the fine pass 120 ms later; fills from other steps of the same query are

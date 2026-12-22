@@ -26,7 +26,7 @@ the same values at every step tried, except for their last points: the end of a 
 buckets fixed per step, and a pad of points after them that are dropped.
 
 1. **The length** is `(256 n − 1 + pad) × step`. n is chosen per step so that a view takes few requests and
-   the documented defaults give a level that fits the step: 4 at 15 s, 3 at 30 s, 5 at 60 s, 2 at 2 min, 1 at
+   the documented defaults give a level that fits the step: 4 at 15 s, 3 at 30 s, 4 at 60 s, 2 at 2 min, 1 at
    5 min, 3 at 10 and 12 min, 2 at 15 min, 1 at 30 min, 4 at 1 h and 2 h, 2 at 3 h, 1 at 6 h and 12 h, 4 at 1 d.
 2. **The pad** covers one block of the next coarser documented level, and is at least 4 points. So the end
    cuts no block of a point that is kept, also where an installation switches earlier.
@@ -43,13 +43,16 @@ buckets fixed per step, and a pad of points after them that are dropped.
 7. **The ladder** leaves out a level that takes more than 3 requests.
 8. **A slow load goes on.** A refresh asks for the same run as a cold load in flight. It doesn't cancel that
    request while a view waits for its older buckets.
+9. **A query too heavy for the length.** When a visible request that is longer than the window needs is refused
+   for its cost, or times out at the server, the panel asks for its window alone, in one request. Windows
+   shorter than the store's request do so for 5 min; longer ones and other steps use the store.
 
 ## Consequences
 
 - The level of a chart changes only with its step. This holds for boards and Explore, on any installation,
   without reading its settings.
 - A cold 24 h or 7 d line panel takes 2 requests, as before, and 6 h takes 3 instead of 2. A refresh stays at
-  1, but asks for 1 292 points at a 60 s step instead of 256.
+  1, but asks for 1 036 points at a 60 s step instead of 256.
 - A store-backed line frame gets its data by value. An answer has points that are dropped, so it is never the
   drawn data itself, and [ADR-0034](0034-grid-part-joined-into-one-chunk.md)'s chunk by reference serves only
   panels outside the store. Before, it served a store-backed panel only until its flanks were in.
@@ -65,6 +68,12 @@ buckets fixed per step, and a pad of points after them that are dropped.
   there. Parts match up to a level of `pad` steps; past it the last points of a join may differ.
 - **Limits: single requests.** A panel that sends one request per window may change its level as a whole when
   its window crosses a switch point.
+- **Limits: heavy queries.** A request at 15 s covers 4.5 h whatever the window, so a query near PulsusDB's
+  limits on samples or time can be refused where its window alone would pass. Decision 9 keeps the panel
+  working and at one level. It then has no prefetch, asks for its whole window at each refresh, and every 5 min
+  one more heavy query is tried.
+- **Limits: the 3D view.** Its day and week layers are single requests of the exact window, so they can have
+  another level than the line beside them: with the documented defaults at 24 h and 7 d (#819).
 - **Limits: the backtest.** The rule editor's backtest joins chunks of its own and still shows two levels (#814).
 
 ## Alternatives considered

@@ -48,7 +48,7 @@ give another one, but the same one to every part.
 
 | Step | 15 s | 30 s | 60 s | 2 m | 5 m | 10 m | 12 m | 15 m | 30 m | 1 h | 2 h | 3 h | 6 h | 12 h | 1 d |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| n | 4 | 3 | 5 | 2 | 1 | 3 | 3 | 2 | 1 | 4 | 4 | 2 | 1 | 1 | 4 |
+| n | 4 | 3 | 4 | 2 | 1 | 3 | 3 | 2 | 1 | 4 | 4 | 2 | 1 | 1 | 4 |
 | Pad, points | 48 | 24 | 12 | 6 | 4 | 12 | 10 | 8 | 4 | 24 | 12 | 8 | 4 | 4 | 4 |
 | Level | 60 s | 60 s | 60 s | 60 s | 60 s | 12 m | 12 m | 12 m | 12 m | 2 h | 2 h | 2 h | 2 h | 1 d | 1 d |
 
@@ -61,6 +61,18 @@ therefore bring buckets nobody asked for; `need` is the oldest one that was. Lim
   match up to a level of `pad` steps; past it the last points of a join may differ.
 - A panel that sends one request per window may change its level as a whole when its window crosses a
   switch point.
+- The 3D view's day and week layers are single requests of the window, so they can have another level
+  than the line beside them (#819).
+
+**A query too heavy for the fixed length.** At 15 s a request covers 4.5 h, also for a 5 min window, and
+PulsusDB's limits on samples, memory and time grow with the length. When a visible request that is
+longer than the window needs is refused for its cost (`tooBroad`) or times out at the server, the
+load ends with a `StoreBypass` and the panel asks for its window alone, in one request, which has one
+level too. For `REFUSED_MS` (5 min) windows shorter than the store's request take the single request at
+once (`bypassed(view)`), so a tick doesn't send the heavy query again; a window as long as the request
+uses the store, and so does another step. When the window is as long as the request, the refusal is the
+panel's error. A client timeout (`StalledRequest`: the connection stalled) is always the error. A
+coarse pass refused at such a length is left out and the fine pass goes on.
 
 An **identity** is `{tenant, scope, text, vars, rate, rangeMs, stepMs}`: the scope epoch (below),
 the raw text, the variables the text references, the rate chip, the window the range macros see
@@ -134,7 +146,11 @@ generation, refresh epoch and anchor are all at least the held bucket's **and th
 fresh** for the job: a request is longer than what it was sent for, and what is on screen must not
 change for the rest of it. An aborted job's response is never stored, nor is a response under another
 scope. What is stored is a copy (`stitch`) that spans the replaced buckets, so a refresh keeps only
-its tail, not the four buckets before it. When every bucket is kept, nothing is stored.
+its tail, not the buckets before it. When every bucket is kept, nothing is stored. A load past the lease
+(below) replaces its volatile buckets although they count as fresh for the same anchor.
+
+A load ends when all its requests have, or as soon as every visible bucket is held and fresh: an older
+request that it also waited for can then fail or stall without a trace on the panel.
 
 | Bucket `k` of segment `s` | Fresh for view `v` when |
 |---|---|
@@ -183,14 +199,14 @@ their volume.
 
 | Rule | Value |
 |---|---|
-| classes | the **foreground**: `interactive` (visible runs, `exec`) > `refine` (Part B's fine pass); the **context** (`isContext`): `prefetch` (flanks) > `background` (the ladder); FIFO within a class |
+| classes | the **foreground**: `interactive` (a visible run's newest request, `exec`) > `refine` (its other requests, and Part B's fine pass); the **context** (`isContext`): `prefetch` (flanks) > `background` (the ladder); FIFO within a class |
 | in flight | at most N; at most L non-interactive ([limits](#limits-by-protocol)); at most `contextCap` = max(1, ⌊L / 2⌋) context jobs (2 on HTTP/1.1, 5 at the HTTP/2 default) |
 | disposable | `disposable(key, true)` marks a running job no view needs (a kept pass, [below](#the-context-gate-562)): when an interactive job finds N running, or refine finds no slot, the newest disposable job is aborted for good (`onDropped`) before any preemption |
 | hold | `hold(true)`: no context job starts (running ones finish); `hold(false)` pumps at once. The store holds while [the context gate](#the-context-gate-562) is shut. `stats()` reports `contextInFlight` and `held` |
 | reserved slot | while startable non-interactive work waits and none runs, interactive holds at most N − 1; held context is not startable, so it reserves no slot |
 | preemption | an interactive job finding exactly N running, with ≥ 2 non-interactive of which ≥ 1 context, aborts the newest **context** job and requeues it at the head of its class. `refine`, the visible fine pass, is never preempted: at the cap a new interactive job waits for one response (refine holds at most L slots, so N − L stay free). Above N (after the caps dropped) it waits for running work to fall to N |
 | fetch priority | interactive `high`, refine `auto`, the rest `low` |
-| cancellation | `retain` cancels every job with no wanted bucket in the same call (HTTP/2 RST); a newer job for the same run cancels the older, unless a load still waits for the older one (`coveringJob`): a tick during a slow cold load sends one request beside it and the cold one goes on; no linger. On a `release`, a visible pass already answering is kept ([below](#the-context-gate-562)) |
+| cancellation | `retain` cancels every job that brings no wanted bucket (one already held fresh doesn't count) in the same call (HTTP/2 RST); a newer job for the same run cancels the older, unless a bucket the older one was asked for isn't held fresh and it will bring it (`coveringJob`): a tick during a slow cold load sends one request beside it and the cold one goes on; no linger. On a `release`, a visible pass already answering is kept ([below](#the-context-gate-562)) |
 
 ### Limits by protocol
 
@@ -286,15 +302,15 @@ Limits and fallbacks:
 
 | Holder | Bound |
 |---|---|
-| segments, pinned included | `STORE_BYTES` 128 MiB; LRU over the unpinned (a segment is pinned while a retained view wants one of its buckets) |
+| segments, pinned included | `STORE_BYTES` 128 MiB; LRU over the unpinned (a segment is pinned while a retained view wants one of its buckets, so the buckets that only the request's length added stay with it) |
 | stitched spans of retained views | `ASSEMBLY_BYTES` 64 MiB; flank buckets trimmed outermost first |
 | one held span | `HELD_CELLS` 2²¹ series × points (at two points per CSS px a 1 000 px line view holds about 6 000 points with its flanks: about 350 series before it bypasses) |
 | responses in flight | at most N ([limits](#limits-by-protocol)); once an identity's series count is known, flank and ladder runs whose needed buckets are past `HELD_CELLS` are not requested |
 
 A segment counts `8 × points × (series + 1) + points × series / 8` bytes. The bounds are checked for
 the copy that is stored: first with every bucket the answer brings, then only from `need` on. A
-**visible** run over `HELD_CELLS`, a view whose visible buckets alone are (known once an answer is in:
-checked before it sends more and when its requests are in), a run that still does not fit after evicting every unpinned segment, or a response not
+**visible** run over `HELD_CELLS`, a view whose visible buckets alone are (by the series of
+those held: checked before it sends more and when its requests are in), a run that still does not fit after evicting every unpinned segment, or a response not
 on the grid that was asked for, marks the identity **bypassed**: the panel takes today's single
 request (its 500-series cap and notices, `data-store="bypass"`). A flank or ladder run over a bound
 is dropped and that identity's flanks stop until its view changes. `createRangeStore({ enabled:
