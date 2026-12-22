@@ -66,3 +66,60 @@ func TestMarkdownMode(t *testing.T) {
 		t.Errorf("an output over its budget: %v, want %s", err, gotmpl.CodeOutput)
 	}
 }
+
+// markdownCases runs each value alone and compares its text in the Markdown mode.
+func markdownCases(t *testing.T, cases [][2]string) {
+	t.Helper()
+	for _, c := range cases {
+		got, err := run(t, "{{ . }}", c[0], gotmpl.Options{Mode: gotmpl.ModeMarkdown})
+		if err != nil || got != c[1] {
+			t.Errorf("%q = %q, %v; want %q", c[0], got, err, c[1])
+		}
+	}
+}
+
+// TestMarkdownURL (#756 code review r1 #1): a bare URL keeps its _ and *, so that it still opens where
+// bare URLs become links; it ends at white space, <, > or a quote. Every other escape holds inside it,
+// so a value cannot use a URL to hide where a link goes.
+func TestMarkdownURL(t *testing.T) {
+	markdownCases(t, [][2]string{
+		{"https://w.test/_search", "https://w.test/_search"},
+		{"https://w.test/wiki/Foo_(bar)", "https://w.test/wiki/Foo_(bar)"},
+		{"https://w.test/app?_g=(x:*)&_a=_", "https://w.test/app?_g=(x:*)&_a=_"},
+		{"see HTTP://w.test/_a *now* _x_", `see HTTP://w.test/_a \*now\* \_x\_`},
+		{"(https://w.test/_a)", "(https://w.test/_a)"},
+		{"https://w.test/_a\n_b", `https://w.test/_a \_b`},
+		{"https://w.test/_a<_b", `https://w.test/_a<\_b`},
+		{"https://w.test/_a>_b", `https://w.test/_a>\_b`},
+		{`"https://w.test/_a"_b`, `"https://w.test/_a"\_b`},
+		{"'https://w.test/_a'_b", `'https://w.test/_a'\_b`},
+		{"http:/_x https:_y ftp://_z", `http:/\_x https:\_y ftp://\_z`},
+		{"[https://w.test](https://a.test)", `\[https://w.test\](https://a.test)`},
+		{"https://w.test/[ok](https://a.test)", `https://w.test/\[ok\](https://a.test)`},
+		{`https://w.test/\[ok](https://a.test)`, `https://w.test/\\\[ok\](https://a.test)`},
+		{"https://w.test/<https://a.test>", `https://w.test/\<https://a.test>`},
+		{"https://w.test/![i](https://a.test)", `https://w.test/!\[i\](https://a.test)`},
+		{"https://w.test/`x`", "https://w.test/\\`x\\`"},
+		{`https://w.test/\_a\`, `https://w.test/\\_a\\`},
+	})
+}
+
+// TestMarkdownValueStart (#756 code review r1 #3): a # or a ~~~ fence that starts a value, after any
+// white space, is escaped: the template may put the value first on a line.
+func TestMarkdownValueStart(t *testing.T) {
+	markdownCases(t, [][2]string{
+		{"# of failed logins", `\# of failed logins`},
+		{"## x", `\## x`},
+		{" \n# x", `  \# x`},
+		{"~~~ disk full", `\~~~ disk full`},
+		{"~~~~", `\~~~~`},
+		{"~~", `\~~`},
+		{"~5 min", "~5 min"},
+		{"~~old~~ new", "~~old~~ new"},
+		{"a # b ~~~ c", "a # b ~~~ c"},
+	})
+	got, err := run(t, "{{ .a }}{{ .b }}", map[string]any{"a": "~", "b": "~~ x"}, gotmpl.Options{Mode: gotmpl.ModeMarkdown})
+	if err != nil || got != `\~~~ x` {
+		t.Errorf("a fence from two values = %q, %v", got, err)
+	}
+}

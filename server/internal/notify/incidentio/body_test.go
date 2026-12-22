@@ -230,6 +230,30 @@ func TestIncidentioRedaction(t *testing.T) {
 	}
 }
 
+// masking replaces one string wherever it is in a value.
+type masking struct{ what string }
+
+func (p masking) Apply(_, v string) (string, error) {
+	return strings.ReplaceAll(v, p.what, "[redacted]"), nil
+}
+
+// TestIncidentioMaskedLink (#756 code review r1 #4): a link that the policy changed opens nothing, so
+// source_url is left out; the rest of the event is sent.
+func TestIncidentioMaskedLink(t *testing.T) {
+	n := rn("firing", alert("firing", "SEV2", start))
+	res, err := New(Options{}).Render(n, renderCtx(), masking{"dash.example.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid(t, schema(t), res.Body)
+	if e := decode(t, res.Body); e.SourceURL != nil || e.Title == "" || e.Metadata.Firing != 1 {
+		t.Errorf("event %s, want no source_url", res.Body)
+	}
+	if res, err = New(Options{}).Render(n, renderCtx(), masking{"elsewhere"}); err != nil || decode(t, res.Body).SourceURL == nil {
+		t.Errorf("event %s (%v), want source_url when the policy leaves it", res.Body, err)
+	}
+}
+
 // TestIncidentioSizeCut (#756): an event over 64,000 bytes cuts the description at a character
 // with … (Cut); one that does not fit without it fails.
 func TestIncidentioSizeCut(t *testing.T) {
