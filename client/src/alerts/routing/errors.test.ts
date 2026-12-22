@@ -45,6 +45,15 @@ describe('errors map (#764 §4.5)', () => {
     expect(where('')).toBe('');
   });
 
+  it('gives the line of an imported file', () => {
+    const pointer = '/routes/2/receiver';
+    const [e] = mapErrors([{ pointer, messageKey: 'policy.receiver.unknown', line: 12 }], []);
+    expect(e?.where).toBe('Line 12, Route 3');
+    expect(
+      mapErrors([{ pointer: '', messageKey: 'policy.import.yaml', line: 4 }], [])[0],
+    ).toMatchObject({ where: 'Line 4', field: null });
+  });
+
   it('has a text for every key the server sends', () => {
     const dir = join(import.meta.dirname, '../../../../server/internal/alerting/policy');
     const keys = new Set(
@@ -54,14 +63,9 @@ describe('errors map (#764 §4.5)', () => {
         .map((x) => x[1] ?? ''),
     );
     expect(keys.size).toBeGreaterThan(20);
-    // A tree this form writes cannot have these: they are shown with their key.
+    // Only a file can have these: they are shown with their key, and the line.
     const other = [...keys].filter((k) => errorText(k).includes(k)).sort();
     expect(other).toEqual([
-      'policy.import.matcher',
-      'policy.import.receiver_ambiguous',
-      'policy.import.receiver_unknown',
-      'policy.import.unsupported',
-      'policy.import.yaml',
       'policy.inhibit.equal',
       'policy.inhibit.name',
       'policy.limits.inhibit',

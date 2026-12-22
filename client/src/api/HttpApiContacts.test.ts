@@ -154,4 +154,45 @@ describe('routing over HTTP (#764 §3)', () => {
       fields: [{ pointer: '/policy/routes/0/receiver', messageKey: 'policy.receiver.unknown' }],
     });
   });
+
+  it('imports by a dry run, and keeps the lines of a refusal (#764 part B)', async () => {
+    const s = api(200, { dryRun: true, version: 9 });
+    expect(await s.api.importPolicy('route: {}').catch(() => null)).toMatchObject({ version: 9 });
+    const [req] = s.requests;
+    expect(req?.method).toBe('POST');
+    expect(req?.url).toContain('/alerting/notification-policy/import?dryRun=true');
+    expect(req?.headers.get('Content-Type')).toBe('application/yaml');
+    expect(await req?.text()).toBe('route: {}');
+    const fields = [{ pointer: '', message_key: 'policy.import.yaml', line: 3 }];
+    const e = await rejection(api(400, err('invalid', { fields })).api.importPolicy('{'));
+    expect(e).toMatchObject({
+      kind: 'invalid',
+      fields: [{ pointer: '', messageKey: 'policy.import.yaml', line: 3 }],
+    });
+  });
+
+  it('exports the policy stored as text', async () => {
+    const client = createClient<paths>({
+      baseUrl: 'http://localhost',
+      fetch: () =>
+        Promise.resolve(
+          new Response('route: {}\n', { headers: { 'Content-Type': 'application/yaml' } }),
+        ),
+    });
+    expect(await new HttpApi(client).exportPolicy().catch(() => null)).toBe('route: {}\n');
+  });
+
+  it('moves a role from the holder shown, and names the new one when it changed', async () => {
+    const s = api(200, { contactPoint: point({ version: 8 }), changed: true });
+    const r = await s.api.moveRole('payments', 'default', 'ops').catch(() => null);
+    expect(r).toMatchObject({ changed: true, contactPoint: { version: 8 } });
+    const [req] = s.requests;
+    expect(req?.url).toContain('/contact-points/payments/roles/default');
+    expect(await req?.json()).toEqual({ from: 'ops' });
+    const hint = { reason: 'holder_changed', holder: { uid: 'x', name: 'X' } };
+    const e = await rejection(
+      api(409, err('conflict', { hint })).api.moveRole('payments', 'default', 'ops'),
+    );
+    expect(e).toMatchObject({ kind: 'conflict', detail: { hint } });
+  });
 });

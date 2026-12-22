@@ -13,6 +13,7 @@ import {
   type ApiErrorKind,
   type ContactPoint,
   type ContactPointBody,
+  type ContactPointRole,
   type ContactPointSaveResult,
   type ContactPointTestResult,
   type ContactPointUsedBy,
@@ -107,6 +108,10 @@ export class HttpContacts {
         },
       }),
     );
+  }
+
+  moveRole(_uid: string, _role: ContactPointRole, _from: string): Promise<ContactPointSaveResult> {
+    return Promise.reject(new ApiError('notImplemented', 'not built yet'));
   }
 
   usedBy(uid: string, signal?: AbortSignal): Promise<ContactPointUsedBy> {

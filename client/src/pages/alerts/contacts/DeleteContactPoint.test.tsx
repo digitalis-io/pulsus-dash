@@ -104,6 +104,57 @@ describe('delete (#763 §4.7)', () => {
     expect(within(d).queryByRole('button', { name: 'Delete contact point' })).toBeNull();
   });
 
+  describe('what still names it (#764 §4.8)', () => {
+    const old = { ...route('pay'), versions: ['7'] };
+    const refused = (versions: number[], groups: number) =>
+      new ApiError('conflict', 'm', {
+        detail: { hint: { reason: 'contact_point_in_use', refs: { versions, groups } } },
+      });
+    /** v8 is saved, and alerts still follow v7. */
+    async function behind(used: Partial<ContactPointUsedBy>) {
+      const s = await open(used);
+      const routing = await s.api.routing();
+      routing.reset({ routes: [] }, 8);
+      routing.lag = 7;
+      return s;
+    }
+    const V7 =
+      /Alerts still follow policy v7, which names it\. It can be deleted once v8 is in use/;
+
+    it('only the version alerts still follow', async () => {
+      const s = await behind({ routes: [old], deletable: false });
+      const d = await s.press();
+      expect(await within(d).findByText(V7)).toBeTruthy();
+      expect(within(d).queryByText(/Point these routes elsewhere/)).toBeNull();
+    });
+
+    it('open notifications', async () => {
+      const s = await behind({ deletable: false, groups: 2 });
+      const d = await s.press();
+      expect(await within(d).findByText(/2 open notifications use it/)).toBeTruthy();
+      expect(within(d).queryByText(/earlier version/)).toBeNull();
+    });
+
+    it('as the refused delete says', async () => {
+      const s = await behind({});
+      s.del.mockRejectedValueOnce(refused([6, 7], 1));
+      const d = await s.press();
+      await s.user.click(await confirm(d));
+      expect(await within(d).findByText(V7)).toBeTruthy();
+      expect(within(d).getByText(/1 open notification uses it/)).toBeTruthy();
+      expect(within(d).queryByRole('button', { name: 'Delete contact point' })).toBeNull();
+    });
+
+    it('the current one, too', async () => {
+      const s = await behind({});
+      s.del.mockRejectedValueOnce(refused([7, 8], 0));
+      const d = await s.press();
+      await s.user.click(await confirm(d));
+      expect(await within(d).findByText(/policy still names it\. Point its routes/)).toBeTruthy();
+      expect(within(d).queryByText(V7)).toBeNull();
+    });
+  });
+
   it('shows the new lists when they changed, with the box cleared', async () => {
     const s = await open({ routes: [route('pay')], digest: DIGEST });
     const now = {

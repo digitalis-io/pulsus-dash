@@ -2,8 +2,10 @@
 import type { Client } from 'openapi-fetch';
 import type { paths } from '../gen/schema';
 import {
+  ApiError,
   PolicyConflictError,
   type NotificationPolicy,
+  type PolicyImport,
   type PolicySaveResult,
   type PolicyTree,
   type RoutingDestinations,
@@ -33,6 +35,14 @@ export class HttpRouting {
         }),
       (current: NotificationPolicy) => new PolicyConflictError(current),
     );
+  }
+
+  import(_yaml: string, _signal?: AbortSignal): Promise<PolicyImport> {
+    return Promise.reject(new ApiError('notImplemented', 'not built yet'));
+  }
+
+  export(): Promise<string> {
+    return Promise.reject(new ApiError('notImplemented', 'not built yet'));
   }
 
   destinations(

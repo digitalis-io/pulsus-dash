@@ -126,4 +126,36 @@ test.describe('e2e:contact-point-send (fake)', () => {
       ),
     ).toBeVisible({ timeout: 20_000 });
   });
+
+  test('the default role moves here, and what was typed is saved with it', async ({
+    page,
+    request,
+  }) => {
+    await clearDefault(request);
+    const id = randomId();
+    const hook = {
+      integrations: [
+        { uid: 's1', kind: 'slack', settings: { url: { value: hookUrl(200, id) } } },
+      ],
+    };
+    const was = await createPoint(request, { name: `Was ${id}`, isDefault: true, ...hook });
+    try {
+      made = (await createPoint(request, { name: `Next ${id}`, ...hook })).uid;
+      await page.goto(`${ROOM}/${made}`);
+      await page.getByRole('textbox', { name: 'Name' }).fill(`Now ${id}`);
+      await page.getByRole('button', { name: 'Move Default here' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Move Default here?' });
+      await expect(dialog.getByText(new RegExp(`Next ${id}`))).toBeVisible();
+      await dialog.getByRole('button', { name: 'Move here' }).click();
+      await expect(dialog).toBeHidden();
+      await expect(page.getByRole('checkbox', { name: /^Default/ })).toBeChecked();
+      expect((await getPoint(request, made)).name).toBe(`Next ${id}`);
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page.getByText('v3', { exact: true })).toBeVisible();
+      expect(await getPoint(request, made)).toMatchObject({ name: `Now ${id}`, isDefault: true });
+      expect((await getPoint(request, was.uid)).isDefault).toBe(false);
+    } finally {
+      await removePoint(request, was.uid);
+    }
+  });
 });
