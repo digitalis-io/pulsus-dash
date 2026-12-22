@@ -78,8 +78,10 @@ column (at most 168 px, or 30 % of the frame) names each row, with the glyph of 
 state; healthy rows are muted. A row's name is the one the line legend gives its series (T22-018):
 its own name (a per-query legend name), else the panel's `vis.legendFormat` rendered
 (`namedSeries` in `src/vis/legendFormat.ts`, applied in `StateTimelineChart`), else its full label
-set. The table view and CSV use the same name. Health runs are drawn in the state colour, with healthy runs
-quieter (62 %) so watch, degraded and failing stand out; the pager shows the worst state of any
+set. The table view and CSV use the same name. A run is a lit bar in its colour (`litRun`: lighter along
+the top, deeper along the bottom, 4 px corners from 10 px wide). Healthy runs are quieter (86 %) and
+without a glow, and a watch, degraded or failing run glows in its own colour, so alerts stand out; no-data
+runs and forced colours are flat; the pager shows the worst state of any
 other page that holds alerts. Value texts are drawn when they fit (`showValues`: `auto` needs a
 14 px bar, `always` only room, `never` none), in whichever of the background or text colour
 contrasts more with the fill, on a clean patch where a pattern lies.

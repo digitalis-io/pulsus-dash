@@ -14,7 +14,7 @@ import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { createBoard, deleteBoard, type PanelInput } from './boardApi.ts';
 import { fakeRequests, sec } from './fake.ts';
 import { plotOf, type Plot } from './helpers.ts';
-import { STAT_HEAD } from '../src/engine/canvas2d/layout.ts';
+import { statHead } from '../src/engine/canvas2d/layout.ts';
 import { size } from '../src/styles/tokens.ts';
 
 const FROM = Date.UTC(2026, 0, 1);
@@ -287,7 +287,8 @@ test.describe('panels-categorical (fake)', () => {
     await page.goto(boardUrl(uid));
     for (const t of ['Complete', 'Warned', 'Truncated']) await drawn(panel(page, t));
     const meter = (t: string): Locator => panel(page, t).locator('[data-coverage-meter]');
-    await expect(meter('Complete')).toHaveText('100 %');
+    // A complete result has no meter: it only speaks when something is missing.
+    await expect(meter('Complete')).toHaveCount(0);
     await expect(meter('Warned')).toContainText('limited (1 warning)');
     await meter('Warned').getByRole('button').click();
     await expect(page.getByRole('dialog').getByText('series limit reached')).toBeVisible();
@@ -665,8 +666,9 @@ test.describe('panels-categorical (fake)', () => {
   test('e2e:pie-table-view', async ({ page, request }, info) => {
     test.setTimeout(120_000);
     uid = await createBoard(request, `pie table ${info.project.name} ${crypto.randomUUID()}`, [
-      // A short panel: a pie of about 40 px radius, where the four thin parts are under 6 px.
-      pie('p-1', 'Small', 'pie_small', [0, 0, 6, 4]),
+      // A short panel: a pie of about 40 px radius, where the four thin parts are under 6 px (a
+      // complete result has no meter, so the pie takes the whole body).
+      pie('p-1', 'Small', 'pie_small', [0, 0, 6, 3]),
     ]);
     await page.goto(boardUrl(uid));
     const p = panel(page, 'Small');
@@ -727,17 +729,15 @@ test.describe('panels-categorical (fake)', () => {
     const p = panel(page, 'Both');
     const plot = await plotOf(frameIn(p));
     const x = Math.round(plot.x + plot.width / 2);
-    const line = size['chart-line'];
-    const top = STAT_HEAD + line;
-    const bottom = STAT_HEAD + 0.75 * (plot.height - STAT_HEAD);
-    const want = (top + bottom) / 2;
-    const bg = await pixel(p, x, STAT_HEAD - 2);
-    let first = -1;
-    for (let y = STAT_HEAD; y < plot.height && first < 0; y++) {
-      if (!near(await pixel(p, x, y), bg, 12)) first = y;
+    const head = statHead(plot.height);
+    const want = (head + size['chart-line'] + head + 0.75 * (plot.height - head)) / 2;
+    // The line is the brightest thing in the column, over the area and the tile's wash.
+    let [at, peak] = [-1, -1];
+    for (let y = head; y < plot.height; y++) {
+      const light = (await pixel(p, x, y)).slice(0, 3).reduce((a, b) => a + b, 0);
+      if (light > peak) [at, peak] = [y, light];
     }
-    expect(first).toBeGreaterThan(0);
-    expect(Math.abs(first + line / 2 - want)).toBeLessThanOrEqual(1);
+    expect(Math.abs(at + 0.5 - want)).toBeLessThanOrEqual(1.5);
   });
 
   test('e2e:board-stat-delta', async ({ page, request }, info) => {

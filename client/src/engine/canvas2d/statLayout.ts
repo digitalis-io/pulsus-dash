@@ -4,7 +4,7 @@
  * a button covers its tile exactly. No CSS modules, so the e2e specs can read it.
  */
 import { space } from '../../styles/tokens';
-import type { PlotRect, StatSpec } from '../api';
+import type { FrameData, PlotRect, StatSpec } from '../api';
 
 /** The gap between tiles: `space-1`. */
 export const TILE_GAP = space['1'];
@@ -41,6 +41,16 @@ export function statGrid(
     });
   }
   return out;
+}
+
+/**
+ * Whether a single tile has a trend to draw, so its value sits over it; without one the value is
+ * centred in the tile. The panel's subline asks the same, to stay under the value.
+ */
+export function statHasTrend(graphMode: StatSpec['graphMode'], data: FrameData): boolean {
+  if (graphMode === 'none') return false;
+  if (data.kind === 'stats') return (data.tiles[0]?.spark ?? null) !== null;
+  return data.kind === 'series' && data.series.length > 0;
 }
 
 /**

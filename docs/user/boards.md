@@ -473,7 +473,8 @@ A stat panel shows one number: the scalar, or the last value of the first series
 query, a **sparkline** of that series runs under the number when the panel is tall enough (104 px
 of chart). The sparkline shows the trend: it joins the points across gaps in the data, and a
 single point shows as a dot. A panel whose graph mode is **none** (`options.graphMode: "none"`, for
-example from an imported dashboard) shows the number alone, centred, with no sparkline. **Query
+example from an imported dashboard) shows the number alone, with no sparkline. The number is centred and
+grows with the tile. **Query
 type** in the panel editor chooses how the number is found: **Range** (the default) runs a range
 query over the time range and takes its last value, with the sparkline; **Instant** runs one
 instant query at the end of the time range and shows its value alone, with no sparkline: cheaper,
@@ -587,7 +588,8 @@ The caption above the grid reads `<shown> of <n> rows`.
   as `Value > 5 and not job = "api"`), hides, freezes the columns up to that one, and moves the
   column left or right. A filtered column shows a funnel.
 - **Resize.** Drag a column's right edge, or focus it and use the arrow keys (8 px, or 32 px with
-  Shift). Double-click the edge to fit the column to its contents.
+  Shift). Double-click the edge to fit the column to its contents. Columns you have not resized share
+  the panel's width.
 - **Reorder.** Drag a header onto another, or press Alt+Shift+← or → on a focused header.
 - **Columns.** The Columns button lists every column with a checkbox to show or hide it, and
   Alt+↑ and Alt+↓ move the focused one.
@@ -630,11 +632,11 @@ host, quota per tenant.
   thresholds). **Gradient** shades each bar through the thresholds' colours along the scale, so a
   colour always means the same value. **LCD** draws segments; each lit segment takes the colour of
   its own place on the scale, so a 95 % bar with a failing threshold at 90 turns failing past 90.
-- **Thresholds.** Each threshold is a thin tick across every track. A row that is not OK shows its
+- **Thresholds.** Each threshold is a tick across every track. A row that is not OK shows its
   state's glyph (■ failing, ◉ degraded, ◐ watch) before its value.
 - **Many rows.** Up to 2 000 rows scroll inside the panel with the mouse wheel. Past 2 000, the
-  panel keeps the highest, the lowest and the worst rows, and the meter under the panel says how
-  many it shows. A vertical gauge shows as many columns as fit.
+  panel keeps the highest, the lowest and the worst rows, and a line under the panel says how
+  many it shows. The line is there only when something is missing. A vertical gauge shows as many columns as fit.
 - **Problems stand out.** With thresholds, a chip above the bars counts the rows by state, for
   example `■ 3 failing · ◉ 1 degraded`. Choose it to go to the first of the worst rows: it scrolls
   into view and takes the keyboard focus. **Show issues only** hides the rows that are OK until you

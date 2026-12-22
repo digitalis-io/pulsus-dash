@@ -56,6 +56,8 @@ export interface GeoSceneDeps {
   contextOf(c: HTMLCanvasElement): Ctx2D | null;
   /** Whether group patterns are drawn (T21-003 as amended 2026-11-30); default on. */
   patterns?: () => boolean;
+  /** Whether marks are drawn flat (forced colours); default off. */
+  plain?: () => boolean;
 }
 
 export interface GeoScene {
@@ -279,6 +281,7 @@ class Scene implements GeoScene {
       pattern: (name) => this.tiles.get(ctx, name, c.patternInk, dpr),
       selected: this.selectedKeys(f),
       focusId: this.ctl.focusMark,
+      plain: this.d.plain?.() === true,
     };
     ctx.save();
     ctx.beginPath();

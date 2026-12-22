@@ -90,10 +90,10 @@ describe('unit:hist-panel', () => {
     expect(lines.map((l) => l.textContent)).toContain('B: 1 ≤ 0, 1 infinite');
   });
 
-  it('H8a: no series reads "No values in this window" with a 100 % meter', async () => {
+  it('H8a: no series reads "No values in this window", and no meter: nothing is missing', async () => {
     mount([], opt());
     expect(await screen.findByText('No values in this window')).toBeTruthy();
-    expect(screen.getByText('100 %')).toBeTruthy();
+    expect(document.querySelector('[data-hist-meter]')).toBeNull();
   });
 
   it('H14: a bin selects its series and opens the Inspector; Enter on an empty bin announces', async () => {

@@ -59,10 +59,28 @@ describe('placeReadout', () => {
     expect(covers(i, p.x, p.y)).toBe(false);
   });
 
-  it('keeps its side until another is clearly nearer', () => {
+  it('keeps the side it opened on for the whole hover, while it fits', () => {
     const panel = { x: 100, y: 200, width: 400, height: 300 };
-    expect(placeReadout(input(panel, { side: 'below' })).side).toBe('below');
-    expect(placeReadout(input(panel, { side: 'below', cursorY: 260 })).side).toBe('above');
+    for (const cursorY of [241, 300, 380, 469])
+      for (const side of ['above', 'below'] as const)
+        expect(placeReadout(input(panel, { side, cursorY })).side).toBe(side);
+    // Scrolled so that it no longer fits, it moves.
+    expect(placeReadout(input({ ...panel, y: 20 }, { side: 'above' })).side).toBe('below');
+  });
+
+  it('opens beside the plot only when neither above nor below fits', () => {
+    const near = { cursorX: 141, cursorY: 380 };
+    expect(placeReadout(input({ x: 300, y: 200, width: 400, height: 300 }, near)).side).toBe(
+      'below',
+    );
+  });
+
+  it('below, it leaves room for what is under the plot (the hovered time)', () => {
+    const i = input({ x: 100, y: 200, width: 400, height: 300 }, { cursorY: 460 });
+    const foot = 26;
+    const p = placeReadout({ ...i, plot: { ...i.plot, height: i.plot.height + foot } });
+    expect(p.side).toBe('below');
+    expect(p.y).toBe(i.plot.y + i.plot.height + foot + GAP);
   });
 
   it('never covers the plot, wherever the cursor is', () => {

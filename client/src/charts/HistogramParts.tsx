@@ -1,6 +1,6 @@
 /**
  * A histogram's coverage meter and legend (T21-014, T21-016; ADR-0045). The meter is one line of
- * the T21-016 parts joined by " · " (`100 %` when complete); the `≤ 0`, `infinite` and `out of
+ * the T21-016 parts joined by " · " (none when complete); the `≤ 0`, `infinite` and `out of
  * range` parts are buttons that open the per-group popover ("B: 1 ≤ 0, 1 infinite", members of
  * `other (n)` suffixed "(in other (n))"), so what was left out is always one press away. The legend
  * lists each drawn group with its colour and pattern (a dash sample when overlaid), `other (n)`
@@ -66,7 +66,7 @@ export function HistogramMeter({
   unit: Unit;
 }): JSX.Element | null {
   const { parts, sources, groups } = partsOf(result, unit);
-  if (parts.length === 0) return null;
+  if (parts.length === 0 || parts.every((p) => p.text === t('hist.meter.complete'))) return null;
   const lines = exclusionLines(sources, groups);
   return (
     <div className={cx(styles['meter'])} data-coverage-meter="" data-hist-meter="">
@@ -138,7 +138,12 @@ function Swatch({ g, mode }: { g: HistogramGroup; mode: 'stack' | 'overlay' }) {
   }
   const pid = `${id}-p`;
   return (
-    <svg className={cx(styles['swatch'], tone)} viewBox="0 0 16 12" aria-hidden="true">
+    <svg
+      className={cx(styles['swatch'], styles['square'], tone)}
+      viewBox="0 0 16 12"
+      preserveAspectRatio="xMinYMin slice"
+      aria-hidden="true"
+    >
       {pattern !== 'solid' && (
         <defs>
           <pattern id={pid} width="6" height="6" patternUnits="userSpaceOnUse">

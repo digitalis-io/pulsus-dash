@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.49-rc · 2026-12-22 |
+| **Version** | 1.50-rc · 2026-12-22 |
 | **Milestone** | M-UI1 (sanitiser, links) → M-UI3 (geomap 2D core) → M-UI5 (widgets) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md), [ADR-0023](../adr/0023-chart-event-markers.md), [ADR-0024](../adr/0024-markdown-runtime-dependencies.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0027](../adr/0027-geomap-frame-seam.md) |
 | **Source draft** | plans/153, plans/181, plans/184 (not tracked) |
@@ -292,8 +292,8 @@ T24-087, step 1b T24-088 to T24-095, and step 2 T24-096 to T24-099; VIZ-129 stay
 #### T24-001 — True 3D or honest 2D
 **MUST** — (VIZ-086.) 3D is a real engine scene (depth, orbit/pan/dolly, occlusion,
 [VL-023](../product/08-visual-language.md#vl-023--one-key-light-and-ambient) light), and its third axis
-is a real dimension (VIZ-031). 2D never fakes depth (bevels, extrusions, shadows, isometric, tilts,
-shading). Text and Clock are 2D.
+is a real dimension (VIZ-031). 2D never fakes a third dimension (extrusions, isometric, tilts); its marks
+may be lit in their own colour (VL-004, owner decision 2026-12-22). Text and Clock are 2D.
 
 #### T24-002 — Widgets are furniture
 **MUST** — A **content** widget (Text, Clock) has no query, `ChartFrame`, selection, `InspectorTarget`,
@@ -825,6 +825,10 @@ no place. `geoFrame.shown` holds the indices of the `shown` rows.
   adds a 2 px state outline and the state glyph (inside the marker at r ≥ 8, else at its upper
   right); `colour: 'state'` uses the state fill and glyph with the pattern over it (`pattern-ink`).
   A cluster shows a chip of its worst state.
+- **Light** (owner decision 2026-12-22, VL-004): from r = 3 px a marker is lit from the upper left in its own fill, with
+  a 1 px rim of the panel's ground and a 3 px ring of its colour around it, so it stands off the land;
+  with `colour: 'state'` a non-OK marker's ring is the strongest (45 % against 24 %). Smaller markers and
+  forced colours stay flat.
 - **Grouped marks** ([T22-004](T22-value-categorical-and-table-panels.md#t22-004--colour-and-identity),
   amended): with `groupBy`, colour and pattern are the group's; its series differ in the tooltip, the
   table and the Inspector; state stays on every marker.
@@ -3291,3 +3295,4 @@ None.
 | 1.47-rc | 2026-12-02 | #421: §5.0 gains the field-config version (F-1) row, v31 after the grouped-bars version (`vis.fields` on line and stat, [T28](T28-field-configuration-and-import.md) §6); the pending versions are the next free from v32 |
 | 1.48-rc | 2026-12-16 | #376: §5.0's log-patterns version is coded as v33 (a Logs panel's `mode`, `lines` or `patterns`, and `patternBaseline`, after the tooltip version v32 of #583); the pending versions are the next free from v34 |
 | 1.49-rc | 2026-12-22 | #777: §5.12 `gazetteer.json` version 2, stored by column (the same rows, about 16 % smaller compressed), and T24-087's checks of it; §10.3's G0 to G8 by column, and G9 to G14 |
+| 1.50-rc | 2026-12-22 | Owner decision 2026-12-22 (VL-004): T24-001 and T24-090 a geomap's markers are lit in their own colour with a soft ring, a problem's the strongest |

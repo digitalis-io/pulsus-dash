@@ -35,6 +35,7 @@ import { barHint } from '../vis/barAction';
 import { fitBarchart, type BarchartFit, type BarchartModel } from '../vis/barchart';
 import styles from './CategoryChart.module.css';
 import { ChartFrame, type FrameSize } from './ChartFrame';
+import { coverageText } from '../vis/reduce';
 import { CoverageMeter } from './CoverageMeter';
 import { PanelTable } from './PanelTable';
 
@@ -315,7 +316,9 @@ export function CategoryChart({
         )}
       </div>
       <div className={cx(styles['under'])}>
-        {fit !== null && <CoverageMeter coverage={fit.coverage} onNarrow={onNarrow} />}
+        {fit !== null && coverageText(fit.coverage) !== t('coverage.complete') && (
+          <CoverageMeter coverage={fit.coverage} onNarrow={onNarrow} />
+        )}
         {note !== null && (
           <p className={cx(styles['note'])} data-hidden-note="">
             {note}

@@ -11,8 +11,9 @@ import type { GeoGroup } from '../../../vis/geo/frame';
 import type { GeoFrame } from '../../../vis/geo/frame';
 import type { GeoMapSpec, PlotRect } from '../../api';
 import type { LabelBox, LaidMark, Placed } from '../../controller/geo/marks';
+import { darken, lighten } from '../barFill';
 import type { Ctx2D } from '../ctx';
-import type { ThemeColours } from '../palette';
+import { withAlpha, type ThemeColours } from '../palette';
 
 export interface MarkPaint {
   readonly frame: GeoFrame;
@@ -22,12 +23,21 @@ export interface MarkPaint {
   /** The selected keys while the selection is relevant; null: nothing dims. */
   readonly selected: ReadonlySet<string> | null;
   readonly focusId: string | null;
+  /** Forced colours: flat fills. */
+  readonly plain?: boolean;
 }
 
 /** At or above this radius the glyph sits inside the marker; below it, on a chip at its upper right. */
 export const GLYPH_INSIDE_R = 8;
 const CHIP_R = 5.5;
 const RING_W = 2;
+/** Markers smaller than this stay flat (CSS px). */
+const LIT_FROM_R = 3;
+/** The ring around a marker: its width (CSS px) and its share of the colour. */
+const HALO = 3;
+const HALO_ALPHA = 0.24;
+/** The same for a marker filled with a problem's state colour: always the strongest (VL-004). */
+const PROBLEM_HALO_ALPHA = 0.45;
 /** The selection ring sits just outside the mark; the focus ring at r + 3. */
 const SELECT_GAP = 1;
 const FOCUS_GAP = 3;
@@ -121,9 +131,30 @@ function paintMarker(ctx: Ctx2D, m: LaidMark, x: number, y: number, s: MarkPaint
   const group = frame.groups[row.group];
   const state = row.state;
   const byState = spec.colour === 'state' && state !== null;
+  const fill = byState ? c.state[state] : groupFill(group, c);
+  const lit = s.plain !== true && m.r >= LIT_FROM_R;
+  if (lit) {
+    // A soft ring of its own colour, so a marker stands off the land at any size.
+    symbolPath(ctx, spec.symbol, x, y, m.r + HALO);
+    const problem = byState && (state === 'watch' || state === 'degraded' || state === 'failing');
+    ctx.fillStyle = withAlpha(fill, problem ? PROBLEM_HALO_ALPHA : HALO_ALPHA);
+    ctx.fill();
+  }
   symbolPath(ctx, spec.symbol, x, y, m.r);
-  ctx.fillStyle = byState ? c.state[state] : groupFill(group, c);
+  ctx.fillStyle = fill;
   ctx.fill();
+  if (lit) {
+    // Lit from the upper left, as every other mark, with a fine rim that parts it from the land.
+    const g = ctx.createRadialGradient(x - m.r * 0.35, y - m.r * 0.45, 0, x, y, m.r * 1.05);
+    g.addColorStop(0, withAlpha(lighten(fill, 0.75), 0.75));
+    g.addColorStop(0.5, withAlpha(fill, 0));
+    g.addColorStop(1, withAlpha(darken(fill, 0.7), 0.55));
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = withAlpha(c.background, 0.7);
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
   if (frame.groups.length >= 2 && group !== undefined) {
     const p = s.pattern(group.pattern);
     if (p !== null) {

@@ -382,7 +382,7 @@ describe('WasmFrame hover and select (plan #68 C2b §4.2)', () => {
   const H = { source: 'pointer' as const, tMs: 1080, xCss: 300, yCss: 100, rows: [ROW] };
   const P = { hover: { kind: 'pointer' as const, x: 300, y: 100 }, box: null };
 
-  it('wasm frame hover: only the latest Overlay’s hover; select answered; pickCount read', () => {
+  it('wasm frame hover: the pointer run’s hovers; select answered; pickCount read', () => {
     const m = memory();
     const view = new RingView(m);
     const ring = new InputRing(m, CB, () => undefined);
@@ -404,27 +404,27 @@ describe('WasmFrame hover and select (plan #68 C2b §4.2)', () => {
     };
     hover(1, H);
     expect(hovers).toEqual([H]);
-    // A newer Overlay published as s: s − 1's hover is stale.
+    // The pointer moved on, published as s: s − 1's hover is where it just was, and still shown.
     f.setOverlay({ hover: { kind: 'pointer', x: 310, y: 100 }, box: null });
     expect(view.decode().map((r) => r.seq)).toEqual([2]);
     hover(1, H);
-    expect(hovers).toEqual([H]);
+    expect(hovers).toEqual([H, H]);
     hover(2, null);
-    expect(hovers).toEqual([H, null]);
-    // An Overlay waiting in a full ring: no hover counts, not even its predecessor's.
+    expect(hovers).toEqual([H, H, null]);
+    // A move waiting in a full ring does not hold back its predecessor's.
     fill(ring);
     f.setOverlay(P);
     hover(2, H);
-    expect(hovers).toEqual([H, null]);
+    expect(hovers).toEqual([H, H, null, H]);
     view.decode();
     ring.flush();
     expect(view.decode().map((r) => [r.kind, r.seq])).toEqual([[OVERLAY, 3]]);
     hover(3, H);
-    expect(hovers).toEqual([H, null, H]);
+    expect(hovers).toEqual([H, H, null, H, H]);
     // Any later record moves the frame's seq, not its Overlay: the Overlay's hover still counts.
     f.setCamera({ view: { lo: 0, hi: 1 }, value: null, band: null });
     hover(3, null);
-    expect(hovers).toEqual([H, null, H, null]);
+    expect(hovers).toEqual([H, H, null, H, H, null]);
     // A select goes to the ring; its answer is forwarded, whatever was published since.
     f.select(12.5, 40);
     const sel = view.decode().filter((r) => r.kind === SELECT);
@@ -451,6 +451,20 @@ describe('WasmFrame hover and select (plan #68 C2b §4.2)', () => {
       },
     });
     expect(f.stage()?.pickCount).toBe(61);
+    // The pointer leaves, then comes back: nothing asked before it left counts, waiting or not.
+    const n = hovers.length;
+    const at = ring.unpublished(1);
+    expect(at).toBe(0);
+    f.setOverlay({ hover: { kind: 'none' }, box: null });
+    const left = view.decode().at(-1)?.seq ?? 0;
+    hover(3, H);
+    f.setOverlay(P);
+    const back = view.decode().at(-1)?.seq ?? 0;
+    hover(3, H);
+    hover(left, H);
+    expect(hovers).toHaveLength(n);
+    hover(back, H);
+    expect(hovers).toHaveLength(n + 1);
   });
 });
 

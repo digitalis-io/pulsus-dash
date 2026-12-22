@@ -1,28 +1,28 @@
-/* The integration kinds' marks (#763 §3.4): neutral line icons on a tile in the kind's hue. The
-   hue says which kind it is, never a state (VL-003). The masks are here, not in the kit's icons, so
+/* The integration kinds' marks (#763 §3.4): line icons on a lit key in the kind's colour. The
+   colour says which kind it is, never a state (VL-003). The masks are here, not in the kit's icons, so
    they load with these pages. */
 .hue {
-  --kind-hue: var(--section-hue-1);
+  --kind-hue: var(--series-1);
 }
 
 .hue[data-hue='2'] {
-  --kind-hue: var(--section-hue-2);
+  --kind-hue: var(--series-2);
 }
 
 .hue[data-hue='3'] {
-  --kind-hue: var(--section-hue-3);
+  --kind-hue: var(--series-7);
 }
 
 .hue[data-hue='4'] {
-  --kind-hue: var(--section-hue-4);
+  --kind-hue: var(--series-5);
 }
 
 .hue[data-hue='5'] {
-  --kind-hue: var(--section-hue-5);
+  --kind-hue: var(--series-4);
 }
 
 .hue[data-hue='6'] {
-  --kind-hue: var(--section-hue-6);
+  --kind-hue: var(--series-3);
 }
 
 .hue[data-hue='0'],
@@ -37,28 +37,69 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: calc(var(--space-6) + var(--space-1));
-  height: calc(var(--space-6) + var(--space-1));
-  border-radius: var(--radius);
-  color: var(--kind-hue);
+  width: var(--space-8);
+  height: var(--space-8);
+  border-radius: var(--radius-md);
+  background:
+    linear-gradient(165deg, var(--accent-sheen), transparent 55%),
+    linear-gradient(180deg, transparent 45%, var(--shadow-ambient)), var(--kind-hue);
+  box-shadow: var(--elevation-1);
+  color: var(--text-on-tint);
 }
 
-/* The hue as a tint with a soft top light, so the tile reads as a small lit key. */
+/* The key's own light on the card around it. */
 .tile::before {
   position: absolute;
-  inset: 0;
+  inset: calc(var(--space-3) * -1);
   z-index: -1;
-  border-radius: inherit;
-  background: var(--kind-hue);
-  box-shadow: inset 0 var(--border-hairline) 0 var(--card-highlight);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--kind-hue) 35%, transparent);
   content: '';
-  opacity: var(--opacity-tag);
+  opacity: var(--opacity-area);
+  pointer-events: none;
 }
 
 .small {
   width: var(--space-6);
   height: var(--space-6);
   border-radius: var(--radius-xs);
+}
+
+.small::before,
+.off::before {
+  display: none;
+}
+
+.large {
+  width: var(--space-12);
+  height: var(--space-12);
+  border-radius: var(--radius-lg);
+}
+
+.large > .icon {
+  width: var(--space-6);
+  height: var(--space-6);
+}
+
+/* Turned off: the key is dark. */
+.off {
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+
+.mark {
+  position: absolute;
+  right: calc(var(--space-3) * -1);
+  bottom: calc(var(--space-4) * -1);
+  z-index: -1;
+  width: calc(var(--space-12) * 2);
+  height: calc(var(--space-12) * 2);
+  background-color: var(--kind-hue);
+  mask-repeat: no-repeat;
+  mask-position: center;
+  mask-size: contain;
+  opacity: var(--opacity-tint-card);
+  pointer-events: none;
 }
 
 .icon {
@@ -100,7 +141,8 @@
     border: var(--border-hairline) solid CanvasText;
   }
 
-  .tile::before {
+  .tile::before,
+  .mark {
     display: none;
   }
 

@@ -33,6 +33,7 @@ import {
   type PointerEvent,
 } from 'react';
 import { MenuTrigger } from 'react-aria-components';
+import { TABLE_LIMITS } from '../../boards/options';
 import type { TimeWindow } from '../../engine/api';
 import type { Selection } from '../../inspector/types';
 import { t } from '../../i18n/t';
@@ -67,10 +68,14 @@ const COMPACT_PX = size['table-row'] - space['1'];
 const OVERSCAN = 10;
 /** A double click's fit is at most this wide (T22-026). */
 const FIT_MAX = 480;
+const MIN_WIDTH = TABLE_LIMITS.minWidth;
 /** The default widths by type, before a resize. */
 const DEFAULT_TEXT = 160;
 const DEFAULT_NUMBER = 128;
 const px = (n: number): string => `${String(n)}px`;
+/** A column's grid track: a width the user set is kept; the others share the room left over. */
+const track = (s: Shown): string =>
+  s.col.width === null ? `minmax(${px(s.width)}, ${String(s.width)}fr)` : px(s.width);
 
 export interface TableGridHandle {
   /** Focuses (and scrolls to) the row at `index` of the view's order, in its first column. */
@@ -205,6 +210,10 @@ const BodyRow = memo(function BodyRow({
     </div>
   );
 });
+
+/** Whether the column's values, and so its header, sit at the end: its alignment, else a number. */
+const isEnd = (s: Shown): boolean =>
+  s.col.align === 'right' || (s.col.align === 'auto' && s.field.type === 'number');
 
 interface GridBodyHandle {
   scrollToIndex(i: number): void;
@@ -386,7 +395,7 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
   }, []);
 
   // Widths, frozen offsets and row positions through CSSOM.
-  const template = shown.map((s) => px(s.width)).join(' ');
+  const template = shown.map(track).join(' ');
   const totalWidth = shown.reduce((a, s) => a + s.width, 0);
   useLayoutEffect(() => {
     const grid = gridRef.current;
@@ -522,13 +531,26 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
     clickRef.current(e, at);
   }, []);
 
+  /** The column whose separator has the focus, and its width on screen: what its keys start from. */
+  const [splitter, setSplitter] = useState<{ col: number; width: number } | null>(null);
+  const widthOnScreen = (s: Shown, col: number): number => {
+    const w = headerRefs.current.get(col)?.getBoundingClientRect().width ?? 0;
+    return w > 0 ? Math.round(w) : s.width;
+  };
+
   // Resize: pointer drag on the separator writes the width through CSSOM, then commits it.
   const resizing = useRef<{ field: string; start: number; x: number; col: number } | null>(null);
   const onSepDown = (e: PointerEvent<HTMLDivElement>, s: Shown, col: number): void => {
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
-    resizing.current = { field: s.col.field, start: s.width, x: e.clientX, col };
+    // From the width on screen: a column that had taken spare room does not jump.
+    resizing.current = {
+      field: s.col.field,
+      start: widthOnScreen(s, col),
+      x: e.clientX,
+      col,
+    };
   };
   const dragWidth = (e: PointerEvent<HTMLDivElement>): number | null => {
     const r = resizing.current;
@@ -539,8 +561,10 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
     const r = resizing.current;
     const grid = gridRef.current;
     if (w === null || r === null || grid === null) return;
-    const widths = shown.map((s, i) => (i === r.col ? Math.min(800, Math.max(48, w)) : s.width));
-    grid.style.setProperty('--table-template', widths.map(px).join(' '));
+    const tracks = shown.map((s, i) =>
+      i === r.col ? px(Math.min(800, Math.max(48, w))) : track(s),
+    );
+    grid.style.setProperty('--table-template', tracks.join(' '));
   };
   const onSepUp = (e: PointerEvent<HTMLDivElement>): void => {
     const w = dragWidth(e);
@@ -552,12 +576,23 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
   const fit = (s: Shown, col: number): void => {
     const grid = gridRef.current;
     if (grid === null) return;
-    let w = headerRefs.current.get(col)?.scrollWidth ?? 0;
+    // Measured with the column at its narrowest: a wider one reports its own width, not its content's.
+    grid.style.setProperty(
+      '--table-template',
+      shown.map((x, i) => (i === col ? px(MIN_WIDTH) : track(x))).join(' '),
+    );
+    const head = headerRefs.current.get(col);
+    const name = head?.querySelector<HTMLElement>('[data-text]');
+    let w = name?.scrollWidth ?? 0;
+    // What stands beside the header's name: the sort mark, the funnel and the menu button.
+    for (const el of head?.querySelectorAll<HTMLElement>('[data-text] ~ *, button ~ button') ?? [])
+      w += el.offsetWidth;
     for (const el of grid.querySelectorAll<HTMLElement>(
       `[data-col="${String(col)}"] [data-text]`,
     )) {
       w = Math.max(w, el.scrollWidth);
     }
+    grid.style.setProperty('--table-template', template);
     const pad = space['2'] * 2 + space['1'];
     onState(setWidth(state, s.col.field, Math.min(FIT_MAX, w + pad)));
   };
@@ -634,6 +669,7 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
                 className={cx(
                   styles['cell'],
                   styles['headCell'],
+                  isEnd(s) ? styles['headEnd'] : undefined,
                   frozenClass(col),
                   dropAt?.col === col
                     ? dropAt.after
@@ -770,11 +806,16 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
                   role="separator"
                   aria-orientation="vertical"
                   aria-label={t('table.resize', { header })}
-                  aria-valuenow={s.width}
+                  aria-valuenow={
+                    s.col.width === null && splitter?.col === col ? splitter.width : s.width
+                  }
                   aria-valuemin={48}
                   aria-valuemax={800}
                   tabIndex={tabbable(-1, col)}
                   className={cx(styles['separator'])}
+                  onFocus={() => {
+                    setSplitter({ col, width: widthOnScreen(s, col) });
+                  }}
                   onPointerDown={(e) => {
                     onSepDown(e, s, col);
                   }}
@@ -784,7 +825,8 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
                     fit(s, col);
                   }}
                   onKeyDown={(e) => {
-                    const w = separatorKey(e, s.width);
+                    // From the width on screen, as a drag.
+                    const w = separatorKey(e, widthOnScreen(s, col));
                     if (w === null) return;
                     e.preventDefault();
                     e.stopPropagation();

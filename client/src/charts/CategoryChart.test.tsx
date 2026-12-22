@@ -65,7 +65,8 @@ describe('unit:barchart-fit-stages (CategoryChart)', () => {
     size(130, 240);
     expect(frames()).toBe(1);
     expect(note()).toBeNull();
-    expect(meter()).toBe('100 %');
+    // Nothing is missing, so no meter.
+    expect(meter()).toBeNull();
     size(100, 240);
     expect(note()).toBe('Names hidden — panel too narrow');
     size(80, 240);

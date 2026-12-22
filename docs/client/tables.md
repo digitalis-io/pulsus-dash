@@ -155,8 +155,12 @@ replace the grid without an API change.
     to here (or Unfreeze), and Move left and Move right.
   - A filtered column shows a funnel. A header can also be dragged onto another; the drop line is
     in `focus`.
+- **Widths.** The columns fill the panel: each takes at least its own width and shares the room left over
+  in proportion to it (`minmax(<w>px, <w>fr)`), except one whose width the user set, which keeps it. When
+  they do not all fit, the table scrolls sideways at their own widths, which the frozen offsets use. The
+  header is a `surface-2` strip; over numbers and right-aligned columns its name sits at the end.
 - **Resize.** A 4 px `role="separator"` with `aria-valuenow` in px. Drag it, or use the arrows
-  (±8 px, ±32 px with Shift); Home and End set 48 and 800. A double click fits the header and the
+  (±8 px, ±32 px with Shift), both from the width on screen, which it says while focused; Home and End set 48 and 800. A double click fits the header and the
   shown rows, at most 480 px.
 - **Filter popover** (`FilterPopover.tsx`). Pick the operator, enter its operands, then Apply or
   Clear. The view's error for the column shows inline.

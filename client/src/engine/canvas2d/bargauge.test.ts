@@ -90,7 +90,7 @@ const texts = (h: Harness): string[] =>
     .map((o) => String(o.args[0]));
 
 describe('unit:bargauge-canvas modes (T22-030)', () => {
-  it('basic: each fill in its row’s state colour; the track; a 1 px tick per step', () => {
+  it('basic: each fill in its row’s state colour; the track; a 2 px tick per step', () => {
     const h = harness(Canvas2DEngine);
     const s = show(h, spec(), cats(THREE));
     expect(s.kind).toBe('bargauge');
@@ -105,11 +105,11 @@ describe('unit:bargauge-canvas modes (T22-030)', () => {
     expect(of(colours.state.ok).length).toBeGreaterThan(0);
     // The headroom: one track per row in `surface-2`.
     expect(of(colours.chip).length).toBeGreaterThanOrEqual(3);
-    // Each step's tick: 1 px wide, per row.
+    // Each step's tick: 2 px wide, per row.
     const ticks = h
       .layer()
       .calls('fillRect')
-      .filter((o) => o.args[2] === 1);
+      .filter((o) => o.args[2] === 2);
     expect(ticks.length).toBeGreaterThanOrEqual(2 * 3);
   });
 
@@ -155,7 +155,11 @@ describe('unit:bargauge-canvas modes (T22-030)', () => {
   it('gradient: a value-axis ramp through the steps’ colours; without thresholds 70 → 100 %', () => {
     const h = harness(Canvas2DEngine);
     show(h, spec({ mode: 'gradient' }), cats([host(1, 95)]));
-    const ramps = h.layer().ops.filter((o) => o.op === 'fill' && o.stops !== null);
+    // The first gradient is the track's groove, the next the fill's ramp.
+    const ramps = h
+      .layer()
+      .ops.filter((o) => o.op === 'fill' && o.stops !== null)
+      .slice(1);
     expect(ramps.length).toBeGreaterThan(0);
     const stops = ramps[0]?.stops?.map(([, c]) => c.slice(0, 7)) ?? [];
     expect(stops).toContain(colours.state.ok);
@@ -164,7 +168,7 @@ describe('unit:bargauge-canvas modes (T22-030)', () => {
     const plain = harness(Canvas2DEngine);
     const bare = spec({ mode: 'gradient', thresholds: [] });
     show(plain, bare, cats([host(1, 60, false)]));
-    const ramp = plain.layer().ops.find((o) => o.op === 'fill' && o.stops !== null);
+    const ramp = plain.layer().ops.filter((o) => o.op === 'fill' && o.stops !== null)[1];
     const series = seriesPalette.dark;
     expect(series.map((c) => c.slice(0, 7))).toContain(ramp?.stops?.[0]?.[1].slice(0, 7));
     expect(ramp?.stops?.map(([, c]) => c.slice(7, 9).toUpperCase())).toEqual(['B3', 'FF']);

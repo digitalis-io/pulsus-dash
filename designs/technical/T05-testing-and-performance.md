@@ -853,6 +853,10 @@ the merge train), nightly (release blocker).
 | `unit:logs-run` | `pagerInput`, `nextLast` (the last answer kept per tenant), `layoutOf`, `volumePlan` (stacked bars by level, valid frame data), `metricPlan`, `firstPageError` and every row of the Logs status line (SRF-033, PRF-031, T09-015) |
 | `unit:logs-page` | Explore › Logs in jsdom, LP1–LP23: the empty state; the raw text, window and width to both routes; the stream and volume layout and the metric layout; Refresh now under an absolute and a moved relative window; Run with the same and new text; order and wrap; the run error underlined; Narrow; partial data per card; the volume's own alert; superseded requests aborted and late answers ignored; resize within and across a step; tenant switches never show the old tenant's volume or series; the 128 KB refusal; drift's Run again; a failed editor chunk; a rerun after a metric answer keeps its chart (#66 Part C) |
 | `unit:palette-levels` | Every Table 8-1a row by value takes its series colour, `unknown` → `series-3` (VL-002, T02-005) |
+| `unit:palette` | The palette validator, per theme: the eight series hues within ±3 L*, any two apart under normal vision and full deuteranopia, protanopia and tritanopia (OKLab), each ≥ 3:1 on `canvas`, `surface-1` and `surface-2` and ≥ 4.5:1 under `text-on-tint`; the heatmap ramp one hue in even steps (VL-002, VL-006, VL-008, VL-009); PR, blocking |
+| `unit:ramp-index` | A heatmap count's ramp step: a log scale over three decades, smaller counts in step 0, none for 0 or NaN, monotone and the same at any scale (VL-006); PR, blocking |
+| `unit:groove-fill` | A track's groove: its direction, stops and the weaker shade on a light ground (T22-001); PR, blocking |
+| `unit:glide`, `unit:readout-follow` | The readout glides at the pointer's speed and lands on whole pixels, is a cut under reduced motion, follows the pointer between answers, keeps its side for a hover and clears the time label; PR, blocking |
 | `unit:log-transcripts` | The generated paging transcripts of the Logs e2e equal a fresh run byte for byte: 1 001 and 500 entries, entry 1 000 in both, every timestamp distinct and in the window |
 | `e2e:logs-completion` | Explore › Logs on the fake: typing `{app="` offers the label values; Enter accepts one (T09-007) |
 | `e2e:logs-run` | A stream query sends the raw text, window and width to the range and volume routes; the volume draws stacked by level; the lines are listed, the first announced with its level (SRF-033, VIZ-067) |
@@ -1493,7 +1497,7 @@ The existing gates `bench:rooms-long-tasks` (the "histogram 2·10⁶ values" sce
 | `unit:panel-view-category` | T22 §4.1, T22-012, T22-014: a saved barchart is a `category` view (`data-panel-state` `frame`), with its baseline (2.31 → 60), `baselineFailed`, LogQL series answers; a stored pie is drawn: a `pie` view of its parts (#175); the model cache keys every input (title, rate, options, thresholds, result, baseline) | PR |
 | `unit:panel-run-baseline` | T22-012: the baseline request only with an offset or the ghost, on the window shifted by 1 d or 7 d with the same width; none for a line panel; the key's last element is the offset | PR |
 | `unit:panel-run-cancel` | T22-012, T22 §4.1: a failed main request aborts the baseline and shows its error; a window change aborts both with no error view; a failed baseline keeps the main result (bars, no ghost, the note); a late baseline changes nothing | PR |
-| `e2e:categorical-coverage` | T22-006, VIZ-027 (the bar rows; the stat row is I2): `100 %`, `limited (1 warning)` and its popover, `truncated` and the meter's Narrow to Explore with `vis=barchart` | PR |
+| `e2e:categorical-coverage` | T22-006, VIZ-027 (the bar rows; the stat row is I2): no meter when complete, `limited (1 warning)` and its popover, `truncated` and the meter's Narrow to Explore with `vis=barchart` | PR |
 | `e2e:bars-bounds` | T22 §6.1, ADR-0022: fixed `min`/`max` through a reload (`data-value-axis`), `5 values outside the fixed range` | PR |
 | `e2e:bars-filter` | VIZ-037, T22-007: a click toggles and replaces `f=version=…` with its chip; no new request (interim until board panels read `f=`) | PR |
 | `e2e:bars-inspect` | T22 §4.3, T25-009: the Inspector's value and labels, its Explore chip with `vis=barchart`, its Label filter chip `version=2.31` (Explore with `f=version=2.31`, #193) | PR |
@@ -1526,7 +1530,7 @@ The existing gates `bench:rooms-long-tasks` (the "histogram 2·10⁶ values" sce
 | `unit:table-view` | T22-024, T22-026: stable multi-sort with nulls last; contains, regex, comparison, between and expression filters; issues only; groups worst first | PR |
 | `unit:table-view-perf` | T22-024: 2 000-row sort on main ≤ 16 ms; larger views go through the worker | PR |
 | `unit:table-cells` | T22-025, VIZ-040: every cell type; refused `javascript:` links; images blocked by policy; Markdown sanitised; the delta's σ | PR |
-| `unit:table-keys` | T22-026: grid keys, row pick and range, header menu, resize separator, column move | PR |
+| `unit:table-keys` | T22-026: grid keys, row pick and range, header menu, resize separator (from the width on screen), shared and user-set widths, frozen offsets, column move | PR |
 | `unit:board-spec-table` | §4.7.8: the table version's fixtures in TS and Go with the same hash; the `table-` invalid rows; the previous version upcasts unchanged | PR |
 | `unit:bargauge-plan` | T22-028 to T22-030, VIZ-101: `niceMax`, `worst` sort, the cap past 2 000, LCD segment states | PR |
 | `unit:issue-chip` | T22-023, VIZ-102: counts over pre-cap marks, worst first, focus on the first worst mark; none without thresholds | PR |
@@ -1886,6 +1890,7 @@ Meta-testing:
 | 1.169-rc | 2026-12-22 | #764 part B: §7.1 adds `itest:contact-point-role`; `e2e:contact-point-send` moves the default role, `e2e:routing` exports and imports the policy |
 | 1.168-rc | 2026-12-22 | #764: §7.1 adds `e2e:routing`, which takes over the policy case of `e2e:contact-point-send`; `bench:policy-route` adds `BenchmarkDestinations`; `e2e:a11y-rooms` covers the Routing page |
 | 1.167-rc | 2026-12-22 | #777: §7.1 `ci:dep-audit` adds the rules `unused-package-code`, `dev-in-production` and `long-class-name`; `unit:geo-decode` reads the gazetteer by column, with G9–G14 |
+| 1.168-rc | 2026-12-22 | Lit panels (owner decision 2026-12-22): §7.1 adds `unit:palette`, `unit:ramp-index`, `unit:groove-fill`, `unit:glide` and `unit:readout-follow`; `e2e:categorical-coverage` expects no meter on a complete result; `unit:table-keys` the shared widths |
 | 1.165-rc | 2026-12-22 | #763: §7.1 adds `e2e:contact-point-send` and `e2e:contact-points`; `e2e:a11y-rooms` covers the contact point pages |
 | 1.164-rc | 2026-12-22 | #754 code review r3: `itest:pagerduty-resolve-handoff` adds the inhibition and routed notify-off cases |
 | 1.165-rc | 2026-12-22 | #603: §7.1 adds `itest:secret-kek-rotation` |

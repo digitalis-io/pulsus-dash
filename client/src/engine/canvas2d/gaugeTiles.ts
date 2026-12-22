@@ -18,8 +18,8 @@ export const MIN_ARC_TILE = 64;
 /** The least inner radius of a drawn arc (CSS px): room for the value at its smallest size. */
 export const MIN_INNER = 16;
 /** The thinnest and thickest arc stroke (CSS px). */
-const MIN_STROKE = 4;
-const MAX_STROKE = 10;
+const MIN_STROKE = 6;
+const MAX_STROKE = 30;
 /** The clear room between the arc's ends and the foot's text (CSS px). */
 export const FOOT_GAP = 4;
 /** A bullet's row (horizontal) or column (vertical) is at least this thick (CSS px). */
@@ -38,11 +38,11 @@ export interface ArcGeometry {
 }
 
 /**
- * The arc's stroke (T22-032): 3 % of the tile's smaller side (about a twentieth of the arc's
- * radius), 4 to 10 px, whole px.
+ * The arc's stroke (T22-032): 10 % of the tile's smaller side (about a fifth of the arc's
+ * radius), 6 to 30 px, whole px.
  */
 export function arcStroke(r: PlotRect): number {
-  return Math.min(MAX_STROKE, Math.max(MIN_STROKE, Math.round(0.03 * Math.min(r.width, r.height))));
+  return Math.min(MAX_STROKE, Math.max(MIN_STROKE, Math.round(0.1 * Math.min(r.width, r.height))));
 }
 
 /**
