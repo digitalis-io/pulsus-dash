@@ -1,0 +1,123 @@
+/* Alerts › Routing (#764 §4.2): #763's cards, with their 3 px edge in the contact point's hue. No
+   state colour but on what reaches nobody. Tokens only. */
+
+@media (width >= 1000px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr) calc(var(--space-16) * 6);
+  }
+}
+
+.row,
+.target,
+.open {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
+.target {
+  flex-basis: 100%;
+}
+
+.nobody {
+  display: inline-flex;
+  gap: var(--space-1);
+  font-weight: var(--font-weight-semibold);
+}
+
+.routes,
+.routes li,
+.pending {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The routes inside one hang from its rail. */
+.inside {
+  margin-inline-start: var(--space-3);
+  padding-inline-start: var(--space-3);
+  border-inline-start: calc(var(--border-hairline) * 2) solid var(--hairline);
+}
+
+.open {
+  flex: 1;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.open:focus-visible,
+.pending:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+}
+
+/* Try it lights the way an alert takes. */
+.row[data-lit='true'],
+.pending {
+  box-shadow:
+    inset 0 0 0 var(--border-hairline) var(--accent),
+    var(--elevation-2);
+}
+
+.row[data-lit='false'] {
+  opacity: 0.6;
+}
+
+.pending {
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: linear-gradient(180deg, var(--accent-wash), transparent 40%), var(--surface-1);
+}
+
+/* A label, its operator, its value and Remove, which lines up with the inputs. */
+.label {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-end;
+}
+
+.label > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.impact {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.list {
+  max-height: calc(var(--space-16) * 4);
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  font-size: var(--font-size-sm);
+  line-height: var(--space-6);
+  list-style: none;
+}
+
+.list > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+}
+
+.try {
+  position: sticky;
+  top: calc(var(--size-header) + var(--space-3));
+}

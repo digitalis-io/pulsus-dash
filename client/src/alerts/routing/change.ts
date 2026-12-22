@@ -7,7 +7,7 @@
  * by order, so `base` also holds such twins of the route and of its parents.
  */
 import type { PolicyRoute, PolicyTree } from '../../api/types';
-import type { RouteForm } from './form';
+import { membersOf, type RouteForm } from './form';
 
 /** `null` is the root: everything else. */
 export type RouteId = string | null;
@@ -43,19 +43,119 @@ export function placeOf(tree: PolicyTree, id: RouteId): readonly number[] | null
   return find(tree, []);
 }
 
+/** A tree without ids and without what an absent member says too; [] and false can mean something. */
+function plain(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(plain);
+  if (typeof v !== 'object' || v === null) return v;
+  const out: [string, unknown][] = [];
+  for (const [k, x] of Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const means = k === 'groupBy' || k === 'ownerOfOrigin';
+    const empty = x === false || x === '' || (Array.isArray(x) && x.length === 0);
+    if (k !== 'id' && x !== undefined && (means || !empty)) out.push([k, plain(x)]);
+  }
+  return Object.fromEntries(out);
+}
+
 export function sameTree(a: unknown, b: unknown): boolean {
-  return a === b;
+  return JSON.stringify(plain(a)) === JSON.stringify(plain(b));
+}
+
+/** A route's own members, without the routes inside it. */
+const own = (r: PolicyRoute | undefined): unknown => ({
+  ...r,
+  routes: undefined,
+  inhibitRules: undefined,
+});
+
+/** The place of the route a change is about: the parent of a new one. */
+const targetOf = (tree: PolicyTree, c: NewChange): readonly number[] | null =>
+  placeOf(tree, c.kind === 'add' ? c.parent : c.route);
+
+function baseOf(tree: PolicyTree, c: NewChange, at: readonly number[]): unknown {
+  const node = nodeAt(tree, at);
+  const parent = nodeAt(tree, at.slice(0, -1));
+  const twins = at.map((_, d) => {
+    const route = nodeAt(tree, at.slice(0, d + 1));
+    const same = (nodeAt(tree, at.slice(0, d))?.routes ?? []).filter((r) =>
+      sameTree(r.matchers, route?.matchers),
+    );
+    return same.length > 1 ? same.map(own) : [];
+  });
+  const about = c.kind === 'delete' ? node : c.kind === 'move' ? parent?.routes : own(node);
+  return structuredClone([about, twins]);
 }
 
 /** The change as made on `tree`. */
-export function changeOn<C extends NewChange>(_: PolicyTree, c: C): C & { base: unknown } {
-  return { ...c, base: null };
+export function changeOn<C extends NewChange>(tree: PolicyTree, c: C): C & { base: unknown } {
+  return { ...c, base: baseOf(tree, c, targetOf(tree, c) ?? []) };
 }
 
-export function applyChange(_t: PolicyTree, _c: Change): Applied {
-  return { ok: false, why: 'gone', theirs: null };
+/** Writes a form's members into a route; everything else in it stays. */
+function write(r: PolicyRoute, form: RouteForm, root: boolean): void {
+  for (const [k, v] of Object.entries(membersOf(form, root))) {
+    if (v === undefined) Reflect.deleteProperty(r, k);
+    else Object.assign(r, { [k]: v });
+  }
 }
 
-export function landed(before: PolicyTree, now: PolicyTree, _c: Change): boolean {
-  return before === now;
+export function applyChange(t: PolicyTree, c: Change): Applied {
+  const at = targetOf(t, c);
+  if (at === null) return { ok: false, why: 'gone', theirs: null };
+  if (!sameTree(baseOf(t, c, at), c.base)) {
+    return { ok: false, why: 'changed', theirs: nodeAt(t, at) ?? null };
+  }
+  const tree = structuredClone(t);
+  const node = nodeAt(tree, at) ?? {};
+  if (c.kind === 'edit') {
+    write(node, c.form, at.length === 0);
+    return { ok: true, tree, at };
+  }
+  if (c.kind === 'add') {
+    const route: PolicyRoute = {};
+    write(route, c.form, false);
+    const routes = (node.routes ??= []);
+    routes.push(route);
+    return { ok: true, tree, at: [...at, routes.length - 1] };
+  }
+  const siblings = nodeAt(tree, at.slice(0, -1))?.routes ?? [];
+  siblings.splice(at.at(-1) ?? 0, 1);
+  if (c.kind === 'delete') return { ok: true, tree, at };
+  siblings.splice(c.to, 0, node);
+  return { ok: true, tree, at: [...at.slice(0, -1), c.to] };
+}
+
+/** How many of a route's children have the form's members. */
+function count(tree: PolicyTree, parent: RouteId, form: RouteForm): number {
+  const at = placeOf(tree, parent);
+  const mine = membersOf(form, false);
+  return at === null
+    ? 0
+    : (nodeAt(tree, at)?.routes ?? []).filter((r) =>
+        sameTree(Object.fromEntries(Object.keys(mine).map((k) => [k, Reflect.get(r, k)])), mine),
+      ).length;
+}
+
+/** Whether a save whose answer was lost is in `now`, by what it changed in `before`. */
+export function landed(before: PolicyTree, now: PolicyTree, c: Change): boolean {
+  const at = targetOf(before, c) ?? [];
+  if (c.kind === 'delete') return placeOf(now, c.route) === null;
+  const parent = nodeAt(before, at.slice(0, -1));
+  const parentId = c.kind === 'add' ? c.parent : (parent?.id ?? null);
+  if (c.kind === 'move') {
+    const done = applyChange(before, c);
+    const there = placeOf(now, parentId);
+    return (
+      done.ok &&
+      there !== null &&
+      sameTree(nodeAt(done.tree, at.slice(0, -1))?.routes, nodeAt(now, there)?.routes)
+    );
+  }
+  if (c.kind === 'edit' && c.route === null) {
+    const mine = membersOf(c.form, true);
+    return sameTree(
+      Object.fromEntries(Object.keys(mine).map((k) => [k, Reflect.get(now, k)])),
+      mine,
+    );
+  }
+  return count(now, parentId, c.form) > count(before, parentId, c.form);
 }

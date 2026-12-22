@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import optimizeLocales from '@react-aria/optimize-locales-plugin';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin, type UserConfig } from 'vite';
-import { INITIAL_GROUP, VIRTUAL_GROUP } from './config/chunks.ts';
+import { CONTACTS_GROUP, INITIAL_GROUP, VIRTUAL_GROUP } from './config/chunks.ts';
 import { dashEngine } from './config/dashEngine.ts';
 import { devHeaders, productionHeaders } from './config/headers.ts';
 import { moduleGraphPlugins } from './config/moduleGraph.ts';
@@ -106,7 +106,7 @@ export function clientConfig(engine: (root: string) => Plugin): UserConfig {
         output: {
           // Plan #263: the static closure of `index.html` is one chunk, the entry (PRF-033); #590:
           // the list virtualiser is its own lazy chunk.
-          codeSplitting: { groups: [INITIAL_GROUP, VIRTUAL_GROUP] },
+          codeSplitting: { groups: [INITIAL_GROUP, VIRTUAL_GROUP, CONTACTS_GROUP] },
           chunkFileNames: (c) =>
             c.facadeModuleId !== null && EDITOR_UI_ENTRY.test(c.facadeModuleId)
               ? 'assets/editor-ui-[hash].js'

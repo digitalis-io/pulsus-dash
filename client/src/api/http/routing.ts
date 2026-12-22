@@ -1,14 +1,15 @@
 /** The routing routes (#764 §3) for `HttpApi`. */
 import type { Client } from 'openapi-fetch';
 import type { paths } from '../gen/schema';
-import type {
-  NotificationPolicy,
-  PolicySaveResult,
-  PolicyTree,
-  RoutingDestinations,
-  RoutingDestinationsRequest,
-  RoutingSimulateRequest,
-  RoutingSimulation,
+import {
+  PolicyConflictError,
+  type NotificationPolicy,
+  type PolicySaveResult,
+  type PolicyTree,
+  type RoutingDestinations,
+  type RoutingDestinationsRequest,
+  type RoutingSimulateRequest,
+  type RoutingSimulation,
 } from '../types';
 import { call, sig } from './contacts';
 
@@ -24,11 +25,13 @@ export class HttpRouting {
 
   /** `newRoutes=asWritten`: nothing the user did not change is filled in. */
   save(etag: string, body: PolicyTree): Promise<PolicySaveResult> {
-    return call(() =>
-      this.client.PUT(POLICY, {
-        params: { header: { 'If-Match': `"${etag}"` } },
-        body,
-      }),
+    return call(
+      () =>
+        this.client.PUT(POLICY, {
+          params: { header: { 'If-Match': `"${etag}"` }, query: { newRoutes: 'asWritten' } },
+          body,
+        }),
+      (current: NotificationPolicy) => new PolicyConflictError(current),
     );
   }
 
