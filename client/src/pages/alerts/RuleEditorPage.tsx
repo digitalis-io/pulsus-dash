@@ -222,8 +222,10 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
   const isLeaving = useIsLeaving();
   const mayRedirect = (from: string): boolean => alive.current && !isLeaving(from);
 
-  // The prefill and the saved version are read once; the history entry drops them (§3.5).
+  // The prefill and the saved version are read once; the history entry drops them (§3.5), unless
+  // the author has already left: replacing the entry would take them back (#774).
   useEffect(() => {
+    if (isLeaving(location.pathname)) return;
     if (arrived.saved !== undefined) {
       announcer.announce(
         ta(arrived.paused === true ? 'alerts.editor.savedPaused' : 'alerts.editor.saved', {

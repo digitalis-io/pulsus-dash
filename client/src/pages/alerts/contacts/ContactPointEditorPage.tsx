@@ -574,10 +574,12 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
   }, []);
 
   // What a create handed over: cleared from the history entry before the test is sent, so neither a
-  // reload nor Back sends it again (§4.6).
+  // reload nor Back sends it again (§4.6). Someone who has already left keeps going (#774): the
+  // entry then keeps its hand-over, and coming back is the arrival.
   const arrived = useRef(arrivalOf(location.state));
   const { announce } = announcer;
   useEffect(() => {
+    if (isLeaving(location.pathname)) return;
     const { saved: version, run } = arrived.current;
     arrived.current = {};
     if (version === undefined) return;
