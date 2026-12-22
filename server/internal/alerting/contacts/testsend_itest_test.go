@@ -38,9 +38,9 @@ import (
 // The test-send itests (#600 §4, T16-028, ALR-061). Times are measured from just before the
 // request; the service's start is a little later.
 
-// resultKeys are the eleven properties of ContactPointTestResult.
+// resultKeys are the ten properties of ContactPointTestResult.
 var resultKeys = map[string]bool{"outcome": true, "integration": true, "kind": true, "job": true, "latencyMs": true, "status": true,
-	"contentKind": true, "responseLength": true, "class": true, "reason": true, "host": true}
+	"contentKind": true, "responseLength": true, "class": true, "reason": true}
 
 // hookTo is a webhook's settings for the TLS receiver rc: url (n characters) and its CA.
 func hookTo(t *testing.T, rc *receiver, extra map[string]any) map[string]any {
@@ -67,12 +67,12 @@ func keys(m map[string]any) []string {
 	return out
 }
 
-// only fails unless the result's keys are a subset of the eleven.
+// only fails unless the result's keys are a subset of the ten.
 func only(t *testing.T, r resp) {
 	t.Helper()
 	for k := range r.body {
 		if !resultKeys[k] {
-			t.Errorf("result key %q is not one of the eleven", k)
+			t.Errorf("result key %q is not one of the ten", k)
 		}
 	}
 }

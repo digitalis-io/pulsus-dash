@@ -13,7 +13,6 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/egress"
@@ -61,9 +60,9 @@ func pushSettings(t *testing.T, endpoint string) map[string]any {
 }
 
 // TestTestSendEgressRefused (#767, T16-028, T18-021): a test the egress policy refused answers
-// class internal, the rule that refused it and the host that was saved, for every kind and for
-// the OAuth2 token URL. A cluster address reads as any other blocked one, and neither the
-// resolved address nor the rest of the URL is in an answer, a log or a row.
+// class internal and the rule that refused it, for every kind and for the OAuth2 token URL. A
+// cluster address reads as any other blocked one, no resolved address is in an answer, a log or a
+// row, and no part of a stored URL (a write-only secret, ALR-062) is in the answer.
 func TestTestSendEgressRefused(t *testing.T) {
 	const path = "path-SENTINEL-0123"
 	oauth := func(url, token string) map[string]any {
@@ -105,8 +104,13 @@ func TestTestSendEgressRefused(t *testing.T) {
 					Integrations: []map[string]any{{"uid": "a1", "kind": tc.kind, "settings": tc.settings}}})
 				r := e.test(t, tc.name, "a1")
 				only(t, r)
-				if r.status != http.StatusOK || r.body["outcome"] != "failed" || r.body["class"] != "internal" || r.body["reason"] != tc.reason || r.body["host"] != tc.host {
-					t.Errorf("%s: %d %s, want failed internal %s with host %s", tc.name, r.status, r.raw, tc.reason, tc.host)
+				if r.status != http.StatusOK || r.body["outcome"] != "failed" || r.body["class"] != "internal" || r.body["reason"] != tc.reason {
+					t.Errorf("%s: %d %s, want failed internal %s", tc.name, r.status, r.raw, tc.reason)
+				}
+				for _, part := range []string{tc.host, "example.test", "8443", path, "://"} {
+					if bytes.Contains(bytes.ToLower(r.raw), []byte(strings.ToLower(part))) {
+						t.Errorf("%s: answer %s has %q of the destination", tc.name, r.raw, part)
+					}
 				}
 				if n := e.count(t, "SELECT count(*) FROM delivery_jobs WHERE status = 'pending'"); n != 0 {
 					t.Errorf("%s: %d jobs pending, want the refusal final", tc.name, n)
@@ -125,37 +129,13 @@ func TestTestSendEgressRefused(t *testing.T) {
 					t.Errorf("answer %s names the URL's path or the address rule", h)
 				}
 			}
-			// Another failure names no host: an unknown name is class dns, as before.
+			// An unknown name is class dns, as before.
 			w := e.workerWith(t, e.db, 2, nil, e.refusingEgress(open))
 			defer w.stop()
 			e.create(t, newCP("unknown", 10, map[string]any{"url": value("https://nowhere.example.test/x")}))
 			r := e.test(t, "unknown", "a1")
-			if _, ok := r.body["host"]; ok || r.body["class"] != "dns" || r.body["reason"] != nil {
-				t.Errorf("unknown name: %s, want class dns with no reason or host", r.raw)
-			}
-		})
-	}
-}
-
-// TestTestSendRefusedHostOfThatVersion (#767): a contact point saved while its test was in flight
-// may have another host than the one refused, so the answer has none.
-func TestTestSendRefusedHostOfThatVersion(t *testing.T) {
-	for _, c := range storetest.Clusters(t) {
-		t.Run(c.Name, func(t *testing.T) {
-			e := newEnv(t, c, envOpts{})
-			e.create(t, newCP("moved", 10, map[string]any{"url": value("https://private.example.test/x")}))
-			first := make(chan resp, 1)
-			go func() { first <- e.test(t, "moved", "a1") }()
-			waitFor(t, 5*time.Second, "the test job", func() bool { return e.jobs(t) == 1 })
-			put := newCP("moved", 10, map[string]any{"url": value("https://cluster.example.test/x")})
-			if r := e.do(t, http.MethodPut, cpRoute+"/moved", put.json(t), "If-Match", `"1"`); r.status != http.StatusOK {
-				t.Fatalf("save: %d %s", r.status, r.raw)
-			}
-			w := e.workerWith(t, e.db, 2, nil, e.refusingEgress(egress.Policy{Mode: egress.ModeOpen}))
-			defer w.stop()
-			r := <-first
-			if _, ok := r.body["host"]; ok || r.body["reason"] != "egress_address" {
-				t.Errorf("answer %s, want egress_address without a host", r.raw)
+			if r.body["class"] != "dns" || r.body["reason"] != nil {
+				t.Errorf("unknown name: %s, want class dns with no reason", r.raw)
 			}
 		})
 	}
