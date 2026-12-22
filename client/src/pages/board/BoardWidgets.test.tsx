@@ -95,6 +95,60 @@ async function menuOf(t: Board, title: string): Promise<string[]> {
   return items;
 }
 
+describe('a Text with a query variable (#788)', () => {
+  it('waits for a slow list, then shows the value, never $env', async () => {
+    const seed = stubBoard('b-1', {
+      title: 'Board',
+      variables: [
+        {
+          name: 'env',
+          label: 'Env',
+          kind: 'query',
+          query: { lang: 'promql', text: 'label_values(up, env)' },
+          multi: false,
+          includeAll: false,
+          sort: 'none',
+          refresh: 'load',
+        },
+      ],
+      panels: [
+        {
+          id: 'p-1',
+          title: 'Note',
+          grid: { x: 0, y: 0, w: 6, h: 6 },
+          vis: { kind: 'text', options: { mode: 'markdown', content: 'Running in $env' } },
+        },
+      ],
+      sections: [],
+    });
+    let answer: (() => void) | undefined;
+    const slow = vi.spyOn(StubApi.prototype, 'variableValues').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = () => {
+            resolve({
+              planned: { label: 'env', match: null },
+              values: ['prod', 'dev'],
+              truncated: false,
+            });
+          };
+        }),
+    );
+    openBoard([], { seed: seedWith({ boards: [seed] }) });
+    await ready('Note');
+    const note = await within(panelOf('Note')).findByRole('region', { name: 'Note' });
+    await waitFor(() => {
+      expect(answer).toBeDefined();
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    await flush();
+    expect(note.textContent).toBe(messages['panel.loading']);
+    answer?.();
+    expect(await within(note).findByText('Running in prod')).toBeInTheDocument();
+    slow.mockRestore();
+  });
+});
+
 describe('unit:widget-frame', () => {
   it('Text and Clock panels draw; no query, chart, Explore or Full screen', async () => {
     const t = open();

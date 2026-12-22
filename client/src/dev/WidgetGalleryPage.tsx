@@ -125,7 +125,9 @@ const Gallery = lazy(async () => {
     }
     const panels = widgetGalleryPanels(page);
     return (
-      <m.BoardRunContext.Provider value={{ ...outer, vars: WIDGET_GALLERY_VARS }}>
+      <m.BoardRunContext.Provider
+        value={{ ...outer, vars: WIDGET_GALLERY_VARS, displayVars: WIDGET_GALLERY_VARS }}
+      >
         <div data-widget-gallery={page}>
           {page === 'widget-text-removals' ? (
             panels.map((p) => <GalleryEditor key={p.id} m={m} initial={p} />)

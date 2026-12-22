@@ -209,6 +209,10 @@ describe('unit:widget-gallery-route', () => {
     await waitFor(() => {
       expect(document.querySelectorAll('[data-widget-gallery] [data-text-body]')).toHaveLength(3);
     });
+    // The board variable `env` is `prod` here (#788).
+    expect(
+      await screen.findByRole('heading', { level: 4, name: 'Checkout runbook (prod)' }),
+    ).toBeInTheDocument();
   });
 
   it('widget-text-removals: the editor body lists 7 removals', async () => {
