@@ -501,7 +501,7 @@
 }
 
 /* A field focused from the error summary stops below the two sticky bars. */
-.editor [data-field] {
+.editor [data-field] :is(input, textarea, button) {
   scroll-margin-top: calc(var(--size-header) + var(--space-16) * 2);
 }
 

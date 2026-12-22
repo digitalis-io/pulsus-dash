@@ -96,8 +96,8 @@ test.describe('e2e:contact-points (fake)', () => {
       await expect(card(page, kind)).toContainText(summary);
     }
     // Every secret is saved: 9 of them, and none is readable.
-    for (const c of await page.getByRole('group').getByRole('button', { expanded: false }).all()) {
-      if ((await c.textContent()) !== 'Advanced') await c.click();
+    for (const kind of [/^Slack/, /^Microsoft Teams/, /^Email/, /^Webhook/, /^Web push/]) {
+      await card(page, kind).getByRole('button', { name: kind, expanded: false }).click();
     }
     await expect(page.getByText(/^Saved(, ends .{4})?$/)).toHaveCount(9);
     const stored = JSON.stringify(await getPoint(request, made ?? ''));

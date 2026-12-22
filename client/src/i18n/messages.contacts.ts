@@ -421,6 +421,8 @@ export const contactsMessages = {
   'contacts.delete.plain': 'Nothing sends alerts here. This can’t be undone.',
   'contacts.delete.used': 'Alerts are sent here now:',
   'contacts.delete.blocked': 'Point these routes elsewhere first, then delete it.',
+  'contacts.delete.earlier':
+    'An earlier version of the notification policy still names it. It can be deleted once alerts go by the newer one.',
   'contacts.delete.viaDefault': 'These alerts reach nobody until another default is set.',
   'contacts.delete.understand': 'I understand that these alerts will no longer be sent here',
   'contacts.delete.confirm': 'Delete contact point',

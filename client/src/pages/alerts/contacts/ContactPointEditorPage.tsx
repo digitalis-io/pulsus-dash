@@ -244,8 +244,7 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
     const control = at?.querySelector<HTMLElement>(
       'input:not([type="hidden"]):not(:disabled), textarea, button:not(:disabled)',
     );
-    (control ?? at)?.focus({ preventScroll: true });
-    at?.scrollIntoView?.({ block: 'nearest' });
+    (control ?? at)?.focus();
   }, [focus]);
 
   const go = (e: ContactError): void => {

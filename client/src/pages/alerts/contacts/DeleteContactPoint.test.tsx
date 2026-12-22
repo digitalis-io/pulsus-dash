@@ -95,6 +95,14 @@ describe('delete (#763 §4.7)', () => {
     expect(within(d).queryByRole('checkbox')).toBeNull();
   });
 
+  it('says an earlier policy still names it when no route shows', async () => {
+    const s = await open({ deletable: false });
+    const d = await s.press();
+    expect(await within(d).findByText(/earlier version of the notification policy/)).toBeTruthy();
+    expect(within(d).queryByText(/Nothing sends alerts here/)).toBeNull();
+    expect(within(d).queryByRole('button', { name: 'Delete contact point' })).toBeNull();
+  });
+
   it('shows the new lists when they changed, with the box cleared', async () => {
     const s = await open({ routes: [route('pay')], digest: DIGEST });
     const now = {

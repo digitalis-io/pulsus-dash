@@ -96,24 +96,22 @@ test.describe('e2e:contact-point-send (fake)', () => {
 
   test('one a policy names cannot be deleted', async ({ page, request }) => {
     const id = randomId();
-    made = (
-      await createPoint(request, {
-        name: `Routed ${id}`,
-        integrations: [
-          { uid: 's1', kind: 'slack', settings: { url: { value: hookUrl(200, id) } } },
-        ],
-      })
-    ).uid;
+    // It stays: the server keeps what any policy version since the routed one names, and nothing
+    // here fires an alert that would move the routed version. It has no role, so nothing uses it.
+    const { uid } = await createPoint(request, {
+      name: `Routed ${id}`,
+      integrations: [{ uid: 's1', kind: 'slack', settings: { url: { value: hookUrl(200, id) } } }],
+    });
     interface Policy {
       policy: Record<string, unknown> & { routes?: unknown[] };
       etag: string;
     }
     const read = async (): Promise<Policy> =>
       (await (await request.get(POLICY_API)).json()) as Policy;
-    const write = async (policy: unknown, etag: string): Promise<void> => {
+    const write = async (policy: Policy['policy'], etag: string): Promise<void> => {
       const r = await request.put(POLICY_API, {
         headers: { 'If-Match': `"${etag}"` },
-        data: { policy },
+        data: policy,
       });
       expect(r.status(), await r.text()).toBe(200);
     };
@@ -121,14 +119,14 @@ test.describe('e2e:contact-point-send (fake)', () => {
     const route = {
       name: `e2e-${id}`,
       matchers: [{ name: 'e2e', op: '=', value: id }],
-      receiver: made,
+      receiver: uid,
     };
     await write(
       { ...before.policy, routes: [...(before.policy.routes ?? []), route] },
       before.etag,
     );
     try {
-      await page.goto(`${ROOM}/${made}`);
+      await page.goto(`${ROOM}/${uid}`);
       await page.getByRole('button', { name: 'Delete' }).click();
       const dialog = page.getByRole('dialog', { name: `Delete Routed ${id}?` });
       await expect(dialog.getByText(`e2e-${id}`)).toBeVisible();

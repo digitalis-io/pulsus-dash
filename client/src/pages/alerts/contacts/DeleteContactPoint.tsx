@@ -104,16 +104,18 @@ export function DeleteContactPoint(p: {
             {tc('contacts.delete.changed')}
           </p>
         )}
-        <p className={cx(styles['dialogText'])}>
-          {tc(used ? 'contacts.delete.used' : 'contacts.delete.plain')}
-        </p>
+        {(used || !refused) && (
+          <p className={cx(styles['dialogText'])}>
+            {tc(used ? 'contacts.delete.used' : 'contacts.delete.plain')}
+          </p>
+        )}
         {used && <UsedByList usedBy={usedBy} limit={100} tenant={p.tenant} search={p.search} />}
         {usedBy.routes.some((r) => r.viaDefault) && (
           <p className={cx(styles['dialogText'])}>{tc('contacts.delete.viaDefault')}</p>
         )}
         {refused && (
           <p role="alert" className={cx(styles['dialogText'], styles['strong'])}>
-            {blocked ?? tc('contacts.delete.blocked')}
+            {blocked ?? tc(used ? 'contacts.delete.blocked' : 'contacts.delete.earlier')}
           </p>
         )}
         {used && !refused && (

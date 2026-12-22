@@ -702,13 +702,14 @@ async function shellLoops(s: Script): Promise<void> {
   // #763: create, replace a secret and delete without a pointer, with the focus of §4.2 and §4.5;
   // then every control of the list, the new editor and a saved contact point.
   await test.step('L20c Alerts: contact points', async () => {
+    const { type } = h;
     const card = page.getByRole('group', { name: /^Slack/ });
     await s.goto('/t/demo/alerts/contact-points');
     await s.on('link "Add contact point"');
     await expect.poll(() => s.path()).toBe('/t/demo/alerts/contact-points/new');
     await s.ready();
     await s.focus('textbox "Name"');
-    await h.type('Keyboard');
+    await type('Keyboard');
     await s.on(/^button "Slack/);
     // The new card's first field has the focus.
     await expect(card.getByLabel('Webhook URL', { exact: true })).toBeFocused();
@@ -716,12 +717,12 @@ async function shellLoops(s: Script): Promise<void> {
     await expect(page.getByRole('alert')).toBeFocused();
     await s.on(/^button "Slack, Webhook URL/);
     await expect(card.getByLabel('Webhook URL', { exact: true })).toBeFocused();
-    await h.type('https://hooks.example.test/one');
+    await type('https://hooks.example.test/one');
     await press('Control+s');
     await expect(page.getByText('v1', { exact: true })).toBeVisible();
     await s.on('button "Replace Webhook URL"');
     await expect(card.getByLabel('Webhook URL', { exact: true })).toBeFocused();
-    await h.type('https://hooks.example.test/two');
+    await type('https://hooks.example.test/two');
     await press('Control+s');
     await expect(page.getByText('v2', { exact: true })).toBeVisible();
     await s.on('button "Delete"');

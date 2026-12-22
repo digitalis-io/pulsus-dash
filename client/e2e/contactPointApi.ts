@@ -46,7 +46,7 @@ export async function createPoint(
   return (await r.json()) as WirePoint;
 }
 
-/** Deletes a contact point, whatever uses it, if it is there. */
+/** Deletes a contact point, if it is there, whatever its role. */
 export async function removePoint(request: APIRequestContext, uid: string): Promise<void> {
   const r = await request.get(`${CP_API}/${uid}`);
   if (r.status() !== 200) return;
