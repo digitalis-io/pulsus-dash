@@ -15,10 +15,19 @@ import { TimeZoneContext } from '../state/timeZone';
 import { ClockContext } from '../state/useTimeContext';
 import { sessionQuery, type RouterDeps } from './router';
 
-export const ApiContext = createContext<Api>(new StubApi());
+/**
+ * The default outside a provider is a StubApi for the stub build and the unit tests; the `http`
+ * build always provides the API (`main.tsx`), so its default is `null` and the StubApi is
+ * tree-shaken out of the production bundle (#752).
+ */
+export const ApiContext = createContext<Api | null>(
+  import.meta.env.VITE_API_MODE === 'http' ? null : new StubApi(),
+);
 
 export function useApi(): Api {
-  return useContext(ApiContext);
+  const api = useContext(ApiContext);
+  if (api === null) throw new Error('useApi: no ApiContext provider');
+  return api;
 }
 
 /** The signed-in session; the tenant loader has already put it in the cache. */

@@ -18,7 +18,10 @@
       "src/charts/GeoMapFrame.tsx",
       "src/engine/canvas2d/geo/scene.ts",
       "src/pages/alerts/NotificationPreviewDrawer.tsx",
-      "src/logs/PatternList.tsx"
+      "src/logs/PatternList.tsx",
+      "src/pages/board/PanelEditor.tsx",
+      "src/pages/board/WidgetEditor.tsx",
+      "src/pages/board/PanelAlertDialogs.tsx"
     ],
     "fonts": ["inter-latin-wght-normal", "jetbrains-mono-latin-wght-normal"],
     "initialCss": true,

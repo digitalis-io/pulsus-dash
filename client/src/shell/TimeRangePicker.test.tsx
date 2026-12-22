@@ -4,6 +4,13 @@ import { installResizeObserver } from '../test/fakeResizeObserver';
 import { createClock } from '../state/clock';
 import { locationOf, renderApp, T } from '../test/renderApp';
 
+// The browser's zone is the one `renderApp` gives the app (Europe/London), whatever the host's: the
+// picker names it from `browserTimeZone()`.
+vi.mock('../i18n/format', async (original) => ({
+  ...(await original<typeof import('../i18n/format')>()),
+  browserTimeZone: () => 'Europe/London',
+}));
+
 // Explore › Metrics measures its chart host (plan #63 Part C).
 beforeEach(() => {
   installResizeObserver();

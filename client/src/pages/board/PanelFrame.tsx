@@ -9,8 +9,9 @@
  * list at the bottom or the right (#295), with local isolation and the threshold highlights; a stat body has the chart and the threshold text,
  * and its state chip is a tag in the header (plan #64 Part B §3.9, §4.4, §4.5; #282 Part 2a §4.4).
  * A failing stat panel takes the failing state class (its ring and glow) and reports itself to the
- * board's health status line (#282 Part 2a §4.9). A LogQL stream panel's body is its `LogStream` (plan
- * #67 §3.5), which yields to the full screen dialog while that is open: one pager, one list. A
+ * board's health status line (#282 Part 2a §4.9). A LogQL stream panel's body is its `LogStream`
+ * (plan #67 §3.5), loaded on demand (#752), which yields to the full screen dialog while that is
+ * open: one pager, one list. A
  * widget panel (board spec v5, plan #198 Part 1 §4.2) is a `WidgetFrame` instead: no run, chart or
  * data tools.
  */
@@ -54,7 +55,7 @@ import {
   type PanelView,
 } from '../../boards/panelRun';
 import { useLegendLayout } from '../../boards/useLegendLayout';
-import { PANEL_PREFETCH_ROWS, streamMeta } from '../../boards/logPanel';
+import { logPanelPath, PANEL_PREFETCH_ROWS, streamMeta } from '../../boards/logPanel';
 import { geomapOptions, instantIgnored } from '../../boards/options';
 import type { PanelRun } from '../../boards/usePanelRun';
 import { usePanelRuns } from '../../boards/usePanelRuns';
@@ -107,7 +108,7 @@ import { Icon } from '../../kit/Icon';
 import { IconButton } from '../../kit/IconButton';
 import { Menu, MenuItem } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
-import { LogStream } from '../../logs/LogStream';
+import { LazyLogStream, preloadLogStream } from '../../logs/LazyLogStream';
 import { patternsCompleteness, usePatternEntry, type PatternsState } from '../../logs/patternCache';
 import type { BoardFilter } from '../../state/boardParams';
 import { useFollowing } from '../../state/followWindow';
@@ -860,7 +861,7 @@ export function PanelBody({
         <p className={cx(styles['message'])}>{t('panel.logs.fullScreen')}</p>
       ) : (
         <div className={cx(styles['streamBody'])}>
-          <LogStream
+          <LazyLogStream
             pager={s.pager}
             label={t('panel.logs.label', { title })}
             wrap={s.wrap}
@@ -1255,6 +1256,12 @@ const DataPanelFrame = forwardRef<
     degraded: runDegraded ?? false,
     ghost,
   });
+  // A LogQL stream panel starts the log stream's chunk as it mounts, beside its first query (#752).
+  const streamPanel =
+    primaryQuery(panel).lang === 'logql' && logPanelPath(panel.vis.kind) === 'stream';
+  useEffect(() => {
+    if (streamPanel) preloadLogStream();
+  }, [streamPanel]);
   const title = panelTitle(panel);
   const view = useMemo(() => panelView(run, panel.vis, title), [run, panel.vis, title]);
   const geo = useMemo(() => panelGeo(panel, run), [panel, run]);

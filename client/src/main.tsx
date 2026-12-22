@@ -6,7 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { createApi } from './api';
 import { App } from './app/App';
 import { createQueryClient } from './app/queryClient';
-import { createChartWarmup } from './app/chartWarmup';
+import { browserWarmupDeps, createChartWarmup } from './app/chartWarmup';
 import { createAppRouter, type RouterDeps } from './app/router';
 import { browserTimeZone } from './i18n/format';
 import { createClock } from './state/clock';
@@ -45,13 +45,15 @@ const pressStyle = document.createElement('meta');
 pressStyle.id = 'react-aria-pressable-style';
 document.head.append(pressStyle);
 
+const queryClient = createQueryClient();
 const deps: RouterDeps = {
   api: createApi(),
-  queryClient: createQueryClient(),
+  queryClient,
   clock: createClock(),
   timeZone: browserTimeZone(),
-  // A chart route starts its language and the chart engine as it opens (#649).
-  warmRoute: createChartWarmup(),
+  // A chart route starts its language and the chart engine as it opens (#649); a board whose
+  // cached copy shows no PromQL panel skips the language (#752).
+  warmRoute: createChartWarmup(browserWarmupDeps(queryClient)),
 };
 const router = createAppRouter(deps, { kind: 'browser' });
 
