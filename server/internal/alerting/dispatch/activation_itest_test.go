@@ -591,8 +591,8 @@ func TestDigestLifetimeStored(t *testing.T) {
 }
 
 // TestDigestPausedPastLifetime (r8 finding 3): a digest job held by a paused member rule past its
-// 2-second lifetime ends with exactly one expired row (not sent within delivery lifetime), no
-// attempt and no POST, and nothing is created afterwards.
+// 2-second lifetime ends not sent within delivery lifetime, with exactly one expired row, which names
+// the pause (#765), no attempt and no POST, and nothing is created afterwards.
 func TestDigestPausedPastLifetime(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -612,9 +612,13 @@ func TestDigestPausedPastLifetime(t *testing.T) {
 				return e.q("SELECT status FROM delivery_jobs WHERE org_id = $1", uuid.UUID(e.org)) == "expired"
 			})
 			e.pass(t, d, e.leader(t))
-			if n := e.count(t, `SELECT count(*) FROM notification_deliveries WHERE org_id = $1 AND status = 'expired' AND reason = 'not sent within delivery lifetime'`,
+			// The row names the pause, so health leaves it out (#765); the job keeps the worker's text.
+			if n := e.count(t, "SELECT count(*) FROM notification_deliveries WHERE org_id = $1 AND status = 'expired' AND reason = 'rule paused'",
 				uuid.UUID(e.org)); n != 1 {
-				t.Errorf("expired rows %d, want 1", n)
+				t.Errorf("expired rows for the pause %d, want 1", n)
+			}
+			if why := e.q("SELECT last_error FROM delivery_jobs WHERE org_id = $1", uuid.UUID(e.org)); why != "not sent within delivery lifetime" {
+				t.Errorf("the job's last_error %q, want not sent within delivery lifetime", why)
 			}
 			if n := e.count(t, "SELECT count(*) FROM notification_deliveries WHERE org_id = $1 AND attempt >= 1", uuid.UUID(e.org)); n != 0 {
 				t.Errorf("attempts %d, want 0", n)
