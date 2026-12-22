@@ -142,14 +142,17 @@ export const contactsMessages = {
   'contacts.field.details': 'Custom details',
   'contacts.rule.details': 'Enter at most 20 details.',
   'contacts.rule.detailKey':
-    'Enter a name of at most 64 characters, each once, and not text, firing, resolved, labels, reason or incident.',
-  'contacts.rule.detailValue': 'Enter at most 1024 characters.',
+    'Enter a name of at most 64 bytes, each once, and not text, firing, resolved, labels, reason or incident.',
+  'contacts.rule.detailValue': 'Enter at most 1024 bytes.',
   'contacts.detail.name': 'Detail {n} name',
   'contacts.detail.value': 'Detail {n} value',
   'contacts.detail.add': 'Add detail',
   'contacts.detail.remove': 'Remove detail {n}',
   'contacts.pagerduty.moved':
     'If an incident is open, resolve it in PagerDuty: it stays where it was opened. Alerts still firing reach the new one at their next repeat.',
+  'contacts.pagerduty.left':
+    'If an incident is open, resolve it in PagerDuty: it stays open there.',
+  'contacts.pagerduty.test': 'A test opens an incident marked TEST: resolve it in PagerDuty after.',
   'contacts.pagerduty.resolved':
     'PagerDuty needs this: an incident closes only when its alert resolves.',
   'contacts.pagerduty.heartbeat':
@@ -205,14 +208,14 @@ export const contactsMessages = {
   'contacts.field.tokenUrl': 'Token URL',
   'contacts.rule.tokenUrl': 'Enter a full URL, starting with https, without a # part.',
   'contacts.field.clientId': 'Client ID',
-  'contacts.rule.clientId': 'Enter the client ID, at most 256 characters.',
+  'contacts.rule.clientId': 'Enter the client ID, at most 256 bytes.',
   'contacts.field.clientSecret': 'Client secret',
   'contacts.rule.clientSecret': 'Enter the client secret.',
   'contacts.field.scopes': 'Scopes',
   'contacts.hint.scopes': 'Separate scopes with commas.',
   'contacts.rule.scopes': 'Enter at most 20 scopes, each once, without spaces or quotes.',
   'contacts.field.audience': 'Audience',
-  'contacts.rule.audience': 'Enter at most 2048 characters.',
+  'contacts.rule.audience': 'Enter at most 2048 bytes.',
   'contacts.field.clientAuth': 'Send the client as',
   'contacts.option.clientBasic': 'HTTP Basic header',
   'contacts.option.clientBody': 'Form body',
@@ -370,6 +373,8 @@ export const contactsMessages = {
   'contacts.test.sentPlain': 'Sent. Look for a message marked TEST.',
   'contacts.test.teamsAccepted':
     'Sent. Teams accepted it in {ms} ms. If no card appears, see the flow’s run history.',
+  'contacts.test.pagerdutyOpened':
+    'Sent in {ms} ms. It opened an incident marked TEST, which stays open until you resolve it in PagerDuty.',
   'contacts.test.pagerdutyKey':
     'PagerDuty did not accept the event (400). Check the integration key.',
   'contacts.test.pending': 'No answer within {s} s. It may still have arrived.',

@@ -664,7 +664,7 @@ describe('PagerDuty (#763, #754)', () => {
   it('says what happens to an open incident when the key or the region changes', async () => {
     const s = await open('payments', [point({ integrations: [integration('p1', 'pagerduty')] })]);
     const c = await card(/^PagerDuty/);
-    const note = () => within(c).queryAllByText(/resolve it in PagerDuty/).length;
+    const note = () => within(c).queryAllByText(/stays where it was opened/).length;
     expect(note()).toBe(0);
     await s.user.click(within(c).getByRole('button', { name: 'Replace Integration key' }));
     expect(note()).toBe(1);

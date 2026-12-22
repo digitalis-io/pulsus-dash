@@ -775,7 +775,9 @@ is lost on the way, the page says so and saving again is safe.
 **PagerDuty** changes two settings of its contact point, and the page says so beside them: telling them
 when an alert resolves stays on, because an incident closes only then, and the contact point cannot be
 the heartbeat. When you change the integration key or the region, the page reminds you that an open
-incident stays where it was opened ([PagerDuty](#pagerduty)).
+incident stays where it was opened, and it says the same when you disable or remove the integration or
+delete the contact point. A test opens a real incident marked TEST: resolve it in PagerDuty
+([PagerDuty](#pagerduty)).
 
 **What the app cannot edit** is kept as it is: message templates (edit them through the API), and
 an integration of a kind this version does not know. A contact point marked **Managed** comes from

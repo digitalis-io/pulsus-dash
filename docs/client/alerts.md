@@ -1248,7 +1248,9 @@ The list and the editor of [contact points](../server/contact-points.md). How to
    and `moved` is shown when a saved value is changed (PagerDuty: an open incident stays behind). The
    types `headers` and `details` are named rows. `incidents` on the kind says that only a resolve
    closes what it opens: the draft then always sends resolved notifications and refuses the heartbeat
-   role (`sendsResolved`, `opensIncidents`), and the controls say why.
+   role (`sendsResolved`, `opensIncidents`), and the controls say why; the card says that a test opens
+   an incident, and disabling, removing or deleting a saved one that an open incident stays
+   (`leavesIncidents`).
 3. Add the strings, and a new icon as an ISC line icon in `src/icons/` with its mask in
    `KindIcon.module.css`.
 4. Add the kind's full read view to `src/test/contactsKit.ts` and its documented body to

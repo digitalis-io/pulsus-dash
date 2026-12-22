@@ -134,6 +134,10 @@ export function opensIncidents(d: ContactDraft): boolean {
   return d.integrations.some((i) => kindOf(i.kind)?.incidents === true);
 }
 
+/** Whether a saved contact point holds one of them: without it, its open incidents stay open. */
+export const leavesIncidents = (saved: readonly Integration[]): boolean =>
+  saved.some((i) => kindOf(i.kind)?.incidents === true);
+
 /** Send resolved as it is shown and saved; the user's own choice stays in the draft. */
 export function sendsResolved(d: ContactDraft): boolean {
   return d.delivery.sendResolved || opensIncidents(d);

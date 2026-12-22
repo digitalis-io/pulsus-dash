@@ -131,6 +131,8 @@ export function IntegrationCard(p: IntegrationCardProps): JSX.Element {
   const filling =
     i.base === null ||
     Object.values(i.form ?? {}).some((v) => typeof v === 'object' && 'op' in v && v.op === 'set');
+  // A test opens an incident for real: said before it is sent, and by the answer after.
+  const warns = k?.incidents === true && !i.disabled && p.run === undefined;
   const running = p.run !== undefined && p.run.text === null;
   return (
     <section
@@ -163,7 +165,7 @@ export function IntegrationCard(p: IntegrationCardProps): JSX.Element {
             isDisabled={i.disabled || p.busy}
             isPending={running}
             data-field={`${i.uid}|test`}
-            aria-describedby={i.disabled ? `${id}-off` : id}
+            aria-describedby={i.disabled ? `${id}-off` : warns ? `${id} ${id}-test` : id}
             onPress={p.onTest}
           >
             {tc(p.dirty ? 'contacts.card.saveAndTest' : 'contacts.card.test')}
@@ -180,6 +182,11 @@ export function IntegrationCard(p: IntegrationCardProps): JSX.Element {
       {i.disabled && !unsupported && (
         <p id={`${id}-off`} className={cx(styles['hint'])}>
           {tc('contacts.card.testDisabled')}
+        </p>
+      )}
+      {warns && (
+        <p id={`${id}-test`} className={cx(styles['hint'])}>
+          {tc('contacts.pagerduty.test')}
         </p>
       )}
       <TestAnswer run={p.run} edited={p.edited} onReload={p.onReload} />
@@ -226,6 +233,11 @@ export function IntegrationCard(p: IntegrationCardProps): JSX.Element {
             >
               {tc('contacts.card.enabled')}
             </Checkbox>
+          )}
+          {k?.incidents === true && i.disabled && i.base !== null && !i.base.disabled && (
+            <p className={cx(styles['hint'])} role="status">
+              {tc('contacts.pagerduty.left')}
+            </p>
           )}
         </div>
       )}
