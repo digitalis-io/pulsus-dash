@@ -11,7 +11,9 @@
  * paint: snapshot `p1` is what frame 1 paints.
  *
  * Plan #64 (A.5): the Query field is the PromQL editor; a query runs on Shift+Enter, a vis change
- * makes no request, and the stub's `stub:query` marks (`{ kind, query }`) count the requests.
+ * makes no request, and the stub's `stub:query` marks (`{ kind, query }`) count the requests. The
+ * range store prefetches around the window 1 s after the last query (#562); those requests are
+ * marked `prefetch` and are not counted (#768): they are not the answer to an input.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { animationsDone } from './helpers.ts';
@@ -26,7 +28,11 @@ interface Snap {
   label: string | null;
   frameId: string | null;
   inked: boolean;
-  /** FNV-1a 32-bit of the preview canvas's RGBA bytes; null without a canvas. */
+  /**
+   * FNV-1a 32-bit of the RGBA bytes of the preview canvas's whole pixels; null without a canvas. A
+   * last row or column that the chart's CSS size covers in part is left out: each redraw paints
+   * the background over it again, so its alpha counts the redraws (#768).
+   */
   fp: number | null;
   canvasCss: [number, number] | null;
   hostBox: [number, number] | null;
@@ -41,7 +47,7 @@ interface Armed {
 
 interface Probe {
   draws: { kind: string; frame: string | null; t: number }[];
-  marks: { kind: string; query: string; t: number }[];
+  marks: { kind: string; query: string; prefetch?: boolean; t: number }[];
   snap: () => Snap;
   arm: (type: string, key?: string) => void;
   armed: Promise<Armed> | null;
@@ -69,7 +75,15 @@ function installProbe(): void {
       let fp: number | null = null;
       if (canvas !== null && canvas.width > 0 && canvas.height > 0) {
         const ctx = canvas.getContext('2d');
-        const px = ctx?.getImageData(0, 0, canvas.width, canvas.height).data;
+        const box = canvas.getBoundingClientRect();
+        const whole = (css: number, device: number): number =>
+          Math.max(1, Math.min(device, Math.floor(css * devicePixelRatio + 1e-3)));
+        const px = ctx?.getImageData(
+          0,
+          0,
+          whole(box.width, canvas.width),
+          whole(box.height, canvas.height),
+        ).data;
         if (px !== undefined) {
           let h = 0x811c9dc5;
           for (let i = 0; i < px.length; i++) {
@@ -276,13 +290,13 @@ async function still(page: Page): Promise<Snap> {
   throw new Error('the preview never held still');
 }
 
-/** The reference image of the preview once it shows `label` and has drawn. */
+/** The reference image of the preview once it shows `label`, has drawn and holds still (#323). */
 async function reference(page: Page, label: RegExp): Promise<number | null> {
   const { pv } = editor(page);
   await expect(pv.locator('canvas')).toHaveAttribute('aria-label', label);
   await previewReady(page);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
-  return (await settled(page)).fp;
+  return (await still(page)).fp;
 }
 
 const arm = (page: Page, type: string, key?: string): Promise<void> =>
@@ -316,8 +330,18 @@ async function pick(page: Page, k: Kind): Promise<Armed> {
   return a;
 }
 
+/** The requests since `t0`, without the range store's prefetches. */
 const marksSince = (page: Page, t0: number) =>
-  page.evaluate((t) => window.__probe.marks.filter((m) => m.t >= t), t0);
+  page.evaluate((t) => window.__probe.marks.filter((m) => m.t >= t && m.prefetch !== true), t0);
+
+/** The stub's next `times` requests for `query` fail (never a prefetch). */
+const failQuery = (page: Page, query: string, times: number): Promise<void> =>
+  page.evaluate(
+    (hook) => {
+      localStorage.setItem('pulsus-dash.stub.failQuery', JSON.stringify(hook));
+    },
+    { query, times },
+  );
 
 const draws = (page: Page, kind: string, s: Snap) =>
   page.evaluate(([k, id]) => window.__probe.draws.filter((x) => x.kind === k && x.frame === id), [
@@ -609,10 +633,12 @@ test.describe('panel editor dialog', () => {
     ).toBeVisible();
     expect(await marksSince(page, t0)).toEqual([]);
     const a = await runQuery(page);
-    const marks = (await marksSince(page, a.t0)).filter(
-      (m) => m.kind === 'range' && m.query.endsWith('1') && m.t < a.f1.t,
-    );
-    expect(marks.length).toBeGreaterThan(0);
+    // The request starts in the run's own effects, which may come after the next frame.
+    await expect
+      .poll(async () =>
+        (await marksSince(page, a.t0)).some((m) => m.kind === 'range' && m.query.endsWith('1')),
+      )
+      .toBe(true);
     expect(a.f1.body).toBe('Loading');
     expect(a.f1.frames).toBe(0);
     await expect(pv.locator('canvas')).toHaveAttribute(
@@ -660,9 +686,7 @@ test.describe('panel editor dialog', () => {
     await openEditor(page);
     const { pv } = editor(page);
     await previewReady(page);
-    await page.evaluate(() => {
-      localStorage.setItem('pulsus-dash.stub.failQuery', '1');
-    });
+    await failQuery(page, 'up', 1);
     await setQuery(page, 'up');
     await runQuery(page);
     await expect(pv.getByText('Something went wrong')).toBeVisible({ timeout: 5_000 });
@@ -711,9 +735,7 @@ test.describe('panel editor dialog', () => {
       const { pv } = editor(page);
       const line = await reference(page, LABEL['line'] ?? /./);
       if (from === 'error') {
-        await page.evaluate(() => {
-          localStorage.setItem('pulsus-dash.stub.failQuery', '1');
-        });
+        await failQuery(page, 'up', 1);
         await setQuery(page, 'up');
         await runQuery(page);
         await expect(pv.getByText('Something went wrong')).toBeVisible({ timeout: 5_000 });
@@ -900,9 +922,7 @@ test.describe('panel editor dialog', () => {
       } else {
         // Two failures: the run, and the refetch of the failed key when the reopened preview
         // mounts on it (TanStack retries an errored query on mount).
-        await page.evaluate(() => {
-          localStorage.setItem('pulsus-dash.stub.failQuery', '2');
-        });
+        await failQuery(page, 'up', 2);
         await setQuery(page, 'up');
         await runQuery(page);
       }
