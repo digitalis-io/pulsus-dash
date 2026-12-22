@@ -462,12 +462,18 @@ func (e *henv) leader(t *testing.T) *twriter {
 	return &twriter{e: e, fence: e.lease(t)}
 }
 
+// passBudget is the real time a test's pass gets. A test runs one pass and expects it to reach every
+// organisation, which the default 1.5 s, a third of it for ingest, does not allow on a busy host
+// (#784). A test about the budget itself sets d.o.Budget = defaultBudget once its setup passes are
+// done.
+const passBudget = 3 * time.Minute
+
 // dispatcher returns a dispatcher on the env's clock with timing tm and its own registry.
 func (e *henv) dispatcher(t *testing.T, tm Timing) (*Dispatcher, *prometheus.Registry) {
 	t.Helper()
 	reg := prometheus.NewRegistry()
 	d, err := New(Options{DB: e.db, Clock: e.clock.Now, PublicURL: "https://dash.example.test", JobLifetime: 24 * time.Hour, Timing: tm,
-		Logger: e.logger, Registerer: reg})
+		Logger: e.logger, Registerer: reg, Budget: passBudget})
 	if err != nil {
 		t.Fatal(err)
 	}

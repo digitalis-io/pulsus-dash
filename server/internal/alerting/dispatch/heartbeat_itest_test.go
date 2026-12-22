@@ -30,13 +30,12 @@ const hbPoll = 2 * time.Second
 
 var hbBudget = core.NewHeartbeatBudget(hbPoll)
 
-// hbDispatcher is a dispatcher with the itests' poll and a pass budget long enough for the
-// fenced transactions the tests hold.
+// hbDispatcher is a dispatcher with the itests' poll.
 func (e *henv) hbDispatcher(t *testing.T) (*Dispatcher, *prometheus.Registry) {
 	t.Helper()
 	reg := prometheus.NewRegistry()
 	d, err := New(Options{DB: e.db, Clock: e.clock.Now, PublicURL: "https://dash.example.test", JobLifetime: 24 * time.Hour, Timing: DefaultTiming,
-		Logger: e.logger, Registerer: reg, DeliveryPoll: hbPoll, Budget: 9 * time.Second})
+		Logger: e.logger, Registerer: reg, DeliveryPoll: hbPoll, Budget: passBudget})
 	if err != nil {
 		t.Fatal(err)
 	}

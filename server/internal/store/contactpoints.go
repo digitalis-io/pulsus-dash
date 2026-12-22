@@ -277,6 +277,16 @@ func (t *OrgTx) ContactPointRoleHolder(ctx context.Context, role core.ContactPoi
 	return &core.ContactPointName{UID: r.Uid, Name: r.Name}, nil
 }
 
+// ContactPointUIDTaken reports whether the organisation has a contact point uid, live or deleted
+// (#801).
+func (t *OrgTx) ContactPointUIDTaken(ctx context.Context, uid string) (bool, error) {
+	taken, err := t.q.ContactPointUIDTaken(ctx, dbgen.ContactPointUIDTakenParams{OrgID: pgUUID(t.org), Uid: uid})
+	if err != nil {
+		return false, fmt.Errorf("store: contact point uid check: %w", err)
+	}
+	return taken, nil
+}
+
 // FallbackTaken takes the organisation's contact-point flag lock (a transaction-scoped advisory
 // lock, #577) and reports whether a live contact point other than id is the fallback. Two writers
 // that would both set the flag serialise on the lock; the second sees the first's row.

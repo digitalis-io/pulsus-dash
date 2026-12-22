@@ -2,7 +2,7 @@
 
 Every link in an alert message opens a page of the app, provided that `server.public_url` is the address
 that the app is served from, **without a path** (`https://dash.example.test`, not
-`https://example.test/dash`): the app has no base path, so a link that starts with one opens no page. This page lists the links, says how each one
+`https://example.test/dash`): the app has no base path, so a link that starts with one would open no page, and `serve` refuses such a URL (#797). This page lists the links, says how each one
 finds its page and its tenant, and then covers the push's compact link in detail.
 
 ## The links and the pages they open
