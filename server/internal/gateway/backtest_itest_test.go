@@ -73,7 +73,8 @@ func TestBacktestContextPostgres(t *testing.T) {
 			emit(orgA, r1, 2, "firing", minutes(50), "e2")
 			emit(orgB, rb, 1, "firing", minutes(12), "e1")
 			clk := incidentstest.NewClock(t0.Add(2 * time.Hour))
-			g, err := incidents.New(incidents.Options{DB: app, Clock: clk.Now, Logger: slog.New(slog.DiscardHandler), Registerer: prometheus.NewRegistry()})
+			g, err := incidents.New(incidents.Options{DB: app, Clock: clk.Now, Logger: slog.New(slog.DiscardHandler), Registerer: prometheus.NewRegistry(),
+				Budget: incidentstest.PassBudget})
 			if err != nil {
 				t.Fatal(err)
 			}

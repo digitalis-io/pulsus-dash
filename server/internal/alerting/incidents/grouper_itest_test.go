@@ -64,7 +64,8 @@ func newGEnv(t *testing.T, c storetest.Cluster) *genv {
 
 func (e *genv) grouper(t *testing.T, batch int) *Grouper {
 	t.Helper()
-	g, err := New(Options{DB: e.db, Clock: e.clock.Now, Batch: batch, Logger: slog.New(slog.DiscardHandler), Registerer: e.reg, TestDBNow: e.clock.Now})
+	g, err := New(Options{DB: e.db, Clock: e.clock.Now, Batch: batch, Logger: slog.New(slog.DiscardHandler), Registerer: e.reg, TestDBNow: e.clock.Now,
+		Budget: incidentstest.PassBudget})
 	if err != nil {
 		t.Fatal(err)
 	}
