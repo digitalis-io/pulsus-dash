@@ -31,14 +31,16 @@ interface Preview {
 async function createRule(request: APIRequestContext, title: string): Promise<string> {
   const r = await request.post(RULES_API, {
     data: {
-      title,
-      ownerTeam: 'payments',
-      kind: 'threshold',
-      queries: [{ ref: 'A', lang: 'promql', text: 'up' }],
-      condition: { type: 'threshold', ref: 'A', op: 'above', value: 1000 },
-      interval: '1m',
-      for: '5m',
-      severity: 'SEV2',
+      spec: {
+        title,
+        ownerTeam: 'payments',
+        kind: 'threshold',
+        queries: [{ ref: 'A', lang: 'promql', text: 'up' }],
+        condition: { type: 'threshold', ref: 'A', op: 'above', value: 1000 },
+        interval: '1m',
+        for: '5m',
+        severity: 'SEV2',
+      },
     },
   });
   expect(r.status(), await r.text()).toBe(201);
