@@ -438,18 +438,11 @@ describe('edit mode', () => {
     expect(liveRegion()).toHaveTextContent('Pods: column 7, row 9, 6 × 10');
   });
 
-  it('board is full', async () => {
+  // Two tests (#774): one that opened both boards took 10 s on a busy host, half its limit.
+  it('board is full: no space', async () => {
     const tall = Array.from({ length: 100 }, (_, i) => grid(i + 1, [0, i * 100, 12, 100]));
-    const many = Array.from({ length: 200 }, (_, i) =>
-      grid(i + 1, [i % 12, Math.floor(i / 12), 1, 1]),
-    );
     const api = new StubApi(
-      seedWith({
-        boards: [
-          stubBoard('b-8', { title: 'Full', panels: tall, sections: [] }),
-          stubBoard('b-9', { title: 'Many', panels: many, sections: [] }),
-        ],
-      }),
+      seedWith({ boards: [stubBoard('b-8', { title: 'Full', panels: tall, sections: [] })] }),
     );
     const full = open('/t/demo/board/b-8', { api });
     await editMode(full.user);
@@ -458,8 +451,15 @@ describe('edit mode', () => {
     expect(liveRegion()).toHaveTextContent(noSpace);
     expect(statusLine()).toHaveTextContent(noSpace);
     expect(panelTitles()).toHaveLength(100);
-    full.view.unmount();
+  });
 
+  it('board is full: 200 panels', async () => {
+    const many = Array.from({ length: 200 }, (_, i) =>
+      grid(i + 1, [i % 12, Math.floor(i / 12), 1, 1]),
+    );
+    const api = new StubApi(
+      seedWith({ boards: [stubBoard('b-9', { title: 'Many', panels: many, sections: [] })] }),
+    );
     const many200 = open('/t/demo/board/b-9', { api });
     await editMode(many200.user);
     await many200.user.click(screen.getByRole('button', { name: 'Add panel' }));
@@ -855,7 +855,7 @@ describe('saving', () => {
       api.next.resolve(undefined);
       await api.next.promise;
     });
-    expect(await screen.findByText(text, {}, { timeout: 4000 })).toBeVisible();
+    expect(await screen.findByText(text)).toBeVisible();
     expect(panelTitles()).toHaveLength(5);
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
     const nav = screen.getByRole('navigation', { name: 'Main' });

@@ -79,6 +79,23 @@ function open(): Board {
 const badgeOf = (title: string) =>
   within(panelOf(title)).queryByRole('button', { name: /^Alerts: / });
 
+/**
+ * Escape closes the rules list. A detach disables and then removes the button that had the focus,
+ * and the list's focus scope takes the focus back a frame later: until then it is on the body,
+ * where Escape closes nothing (#774). So wait for the focus first.
+ */
+async function escapeList(t: Board): Promise<void> {
+  await waitFor(() => {
+    expect(screen.getByRole('dialog', { name: 'Alerts: Latency' })).toContainElement(
+      document.activeElement as HTMLElement,
+    );
+  });
+  await t.user.keyboard('{Escape}');
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog', { name: 'Alerts: Latency' })).toBeNull();
+  });
+}
+
 describe('panel alerts', () => {
   it('badge, menu entry and list with the same rows', async () => {
     const t = open();
@@ -183,7 +200,7 @@ describe('panel alerts', () => {
     ]);
     expect(overlayInvalidations()).toBe(1);
     expect(t.queryClient.getQueryData(['alertRule', 'r-1'])).toEqual(saved);
-    await t.user.keyboard('{Escape}');
+    await escapeList(t);
 
     // A board editor who cannot read the rule: no ETag, 204, the cached rule evicted.
     get.mockRejectedValueOnce(new ApiError('notFound', 'alert rule not found'));
@@ -197,7 +214,7 @@ describe('panel alerts', () => {
     expect(detach.mock.calls[2]).toEqual(['r-2', null, 'b-1', 'p-1']);
     expect(overlayInvalidations()).toBe(2);
     expect(t.queryClient.getQueryData(['alertRule', 'r-2'])).toBeUndefined();
-    await t.user.keyboard('{Escape}');
+    await escapeList(t);
 
     // Refused: the reason, inline; nothing refreshed.
     const row = await detachRow('r-1');
@@ -236,7 +253,7 @@ describe('panel alerts', () => {
       expect(await within(row).findByText(managed)).toBeInTheDocument();
       expect(detach).toHaveBeenCalledTimes(n);
       expect(detach.mock.calls[n - 1]).toEqual(['r-1', etag, 'b-1', 'p-1']);
-      await t.user.keyboard('{Escape}');
+      await escapeList(t);
     }
     expect(
       invalidate.mock.calls.filter(([f]) => JSON.stringify(f?.queryKey) === '["data","alerts"]'),

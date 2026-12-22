@@ -405,12 +405,9 @@ describe('time changes and refresh', () => {
     expect(within(panelOf('Requests')).queryByText('Loading')).toBeNull();
     expect(t.engine.frames).toHaveLength(frames);
     expect(f.disposed).toBe(0);
-    await waitFor(
-      () => {
-        expect(panelOf('Requests').querySelector('[data-shimmer]')).not.toBeNull();
-      },
-      { timeout: 2_000 },
-    );
+    await waitFor(() => {
+      expect(panelOf('Requests').querySelector('[data-shimmer]')).not.toBeNull();
+    });
     await h.held[0]?.resolve();
     expect(f.disposed).toBe(0);
   });

@@ -486,12 +486,9 @@ describe('unit:logs-page', () => {
     expect(data?.kind === 'series' ? data.series : null).toBe(S.series);
     const host = (): Element | null =>
       card('Result').querySelector('[data-chart-frame]')?.closest('[aria-busy]') ?? null;
-    await waitFor(
-      () => {
-        expect(host()).toHaveAttribute('aria-busy', 'true');
-      },
-      { timeout: 2000 },
-    );
+    await waitFor(() => {
+      expect(host()).toHaveAttribute('aria-busy', 'true');
+    });
     const S2 = seriesAnswer([3, 4]);
     await s.logs[1]?.resolve(S2);
     await waitFor(() => {

@@ -77,13 +77,10 @@ describe('starred and recent groups', () => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
     });
-    await waitFor(
-      () => {
-        expect(linksAfter(starred)).toEqual(['Checkout latency', 'Service overview']);
-        expect(linksAfter(recent)).toEqual([EDGE]);
-      },
-      { timeout: 1_000 },
-    );
+    await waitFor(() => {
+      expect(linksAfter(starred)).toEqual(['Checkout latency', 'Service overview']);
+      expect(linksAfter(recent)).toEqual([EDGE]);
+    });
     act(() => {
       focusManager.setFocused(undefined);
     });

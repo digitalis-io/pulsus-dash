@@ -219,12 +219,9 @@ describe('BacktestChart (#673 §4.2)', () => {
     expect(document.querySelector('[data-backtest-figures]')?.className).not.toMatch(/updating/);
     const status = document.querySelector('[data-backtest-announce]');
     expect(status?.textContent ?? '').toBe('');
-    await waitFor(
-      () => {
-        expect(status?.textContent).toBe('Would have fired · 0');
-      },
-      { timeout: 2_000 },
-    );
+    await waitFor(() => {
+      expect(status?.textContent).toBe('Would have fired · 0');
+    });
   });
 
   it('updating dims at once, fades back in (r2 #2)', async () => {

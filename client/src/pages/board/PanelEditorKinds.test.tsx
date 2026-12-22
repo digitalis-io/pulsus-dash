@@ -305,7 +305,8 @@ describe('editor: the Style section (#411)', () => {
   it('K1: Style follows Unit for line; bars and stat have none', async () => {
     const e = await editor({ kind: 'line' });
     const style = await styleRegion(e);
-    const unit = within(e.d).getByRole('button', { name: /Unit$/ });
+    // The Unit field appears a frame after the editor (`AfterFirstFrame`, #90): Style can be first.
+    const unit = await within(e.d).findByRole('button', { name: /Unit$/ });
     expect(unit.compareDocumentPosition(style) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     cleanup();
     for (const kind of ['bars', 'stat'] as const) {

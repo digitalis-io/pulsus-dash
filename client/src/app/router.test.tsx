@@ -214,14 +214,11 @@ describe('unit:widget-gallery-route', () => {
   it('widget-text-removals: the editor body lists 7 removals', async () => {
     installResizeObserver();
     renderApp('/t/demo/dev/widgets?page=widget-text-removals');
-    await waitFor(
-      () => {
-        const lists = document.querySelectorAll('[data-text-removals]');
-        expect(lists).toHaveLength(1);
-        expect(lists[0]?.querySelectorAll('li')).toHaveLength(7);
-      },
-      { timeout: 5_000 },
-    );
+    await waitFor(() => {
+      const lists = document.querySelectorAll('[data-text-removals]');
+      expect(lists).toHaveLength(1);
+      expect(lists[0]?.querySelectorAll('li')).toHaveLength(7);
+    });
   });
 
   // Plan #216 Part 2a §4.6: the Board list pages.
@@ -233,14 +230,11 @@ describe('unit:widget-gallery-route', () => {
     it(`${page}: ${String(n)} Board list bodies`, async () => {
       installResizeObserver();
       renderApp(`/t/demo/dev/widgets?page=${page}`);
-      await waitFor(
-        () => {
-          expect(document.querySelectorAll('[data-widget-gallery] [data-board-list]')).toHaveLength(
-            n,
-          );
-        },
-        { timeout: 5_000 },
-      );
+      await waitFor(() => {
+        expect(document.querySelectorAll('[data-widget-gallery] [data-board-list]')).toHaveLength(
+          n,
+        );
+      });
     });
   }
 

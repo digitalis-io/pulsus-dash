@@ -273,12 +273,9 @@ describe('unit:workspace-3d', () => {
     });
     await userEvent.click(screen.getByRole('button', { name: 'Close' }));
     // The engine never acknowledges: the modal still closes, within the morph and a margin.
-    await waitFor(
-      () => {
-        expect(screen.queryByRole('dialog')).toBeNull();
-      },
-      { timeout: 2000 },
-    );
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
   });
 
   it('the header shows the title with a 3D tag, on the glass material', async () => {

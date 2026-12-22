@@ -268,14 +268,11 @@ describe('unit:log-patterns-view (LogStream)', () => {
     const api = scriptedPatternsApi();
     await mount({ api, mode: 'patterns' });
     await api.calls[0]?.resolve(patternsR());
-    await waitFor(
-      () => {
-        expect(document.querySelector('[data-log-patterns-live]')?.textContent).toBe(
-          '3 patterns, 1 new',
-        );
-      },
-      { timeout: 3000 },
-    );
+    await waitFor(() => {
+      expect(document.querySelector('[data-log-patterns-live]')?.textContent).toBe(
+        '3 patterns, 1 new',
+      );
+    });
   });
 
   it('keys: the region, Enter, ↓, ↑; a sort keeps the focused row', async () => {
@@ -776,14 +773,11 @@ describe('unit:log-patterns-view (LogStream, loaded source)', () => {
     await a.api.calls[1]?.resolve(
       statusesResult(sentOf(a.api, 1).map((x) => (x === P1 ? 'new' : 'seen'))),
     );
-    await waitFor(
-      () => {
-        expect(document.querySelector('[data-log-patterns-live]')?.textContent).toBe(
-          '7 patterns, 1 new',
-        );
-      },
-      { timeout: 3000 },
-    );
+    await waitFor(() => {
+      expect(document.querySelector('[data-log-patterns-live]')?.textContent).toBe(
+        '7 patterns, 1 new',
+      );
+    });
     observer.disconnect();
     expect(seen).toEqual(['7 patterns, 1 new']);
   });
