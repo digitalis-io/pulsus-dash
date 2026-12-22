@@ -48,17 +48,19 @@ func TestEventsBench(t *testing.T) {
 				SELECT v.org_id, md5('rule' || k)::uuid, 1, v.spec, v.schema_version, v.content_hash, v.author_kind, v.source, now() - interval '400 days'
 				FROM alert_rule_versions v, generate_series(1, 1999) AS k WHERE v.rule_id = $1`, first)
 			start := time.Now()
-			run(`INSERT INTO alert_transitions (org_id, rclass, at, id, rule_id, rule_version, labels_hash, kind, from_state, to_state, from_since,
+			for lo := 1; lo < 1_250_000; lo += 50_000 {
+				run(`INSERT INTO alert_transitions (org_id, rclass, at, id, rule_id, rule_version, labels_hash, kind, from_state, to_state, from_since,
 				  flags_before, flags_after, value, threshold, severity, tenant_binding_id, labels, fencing, data_status)
 				SELECT s.bootstrap_org_id, 13, $2::timestamptz - make_interval(secs => k * 27.6 + 60 + o.off), gen_random_uuid(),
-				  CASE WHEN k % 2000 = 0 THEN $1::uuid ELSE md5('rule' || k % 2000)::uuid END, 1, int8send((k % 20000)::bigint), 'state', o.f, o.t,
+				  CASE WHEN k % 2000 = 0 THEN $1::uuid ELSE md5('rule' || k % 2000)::uuid END, 1, int8send((CASE WHEN k % 3125 = 0 THEN 1000000 + k ELSE k % 20000 END)::bigint), 'state', o.f, o.t,
 				  $2::timestamptz - make_interval(secs => k * 27.6 + 2000), 0, 0, 1.5, 1, CASE WHEN k % 10 = 0 THEN 'SEV1' ELSE 'SEV3' END,
 				  (SELECT id FROM tenant_bindings LIMIT 1), jsonb_build_object('service', 'svc-' || k % 200, 'region', 'eu-west-' || k % 3, 'pod', 'pod-' || k % 20000), 1, 'ok'
-				FROM install_state s, generate_series(1, 1250000) AS k, (VALUES (600, 'normal', 'firing'), (0, 'firing', 'resolved')) AS o(off, f, t)
-				WHERE NOT (k % 3125 = 0 AND o.t = 'resolved')`, first, now)
+				FROM install_state s, generate_series($3::int, $3::int + 49999) AS k, (VALUES (600, 'normal', 'firing'), (0, 'firing', 'resolved')) AS o(off, f, t)
+				WHERE NOT (k % 3125 = 0 AND o.t = 'resolved')`, first, now, lo)
+			}
 			run(`INSERT INTO alert_instances (org_id, rule_id, labels_hash, labels, series_labels, state, state_since, fencing, eval_state, history_since)
 				SELECT DISTINCT ON (t.rule_id, t.labels_hash) t.org_id, t.rule_id, t.labels_hash, t.labels, '{}', t.to_state, t.at, 1, '{}', t.at
-				FROM alert_transitions t WHERE t.kind = 'state' AND t.at > $1::timestamptz - interval '30 days' ORDER BY t.rule_id, t.labels_hash, t.at DESC`, now)
+				FROM alert_transitions t WHERE t.kind = 'state' AND (t.at > $1::timestamptz - interval '30 days' OR t.labels_hash >= int8send(1000000::bigint)) ORDER BY t.rule_id, t.labels_hash, t.at DESC`, now)
 			run("ANALYZE alert_transitions")
 			run("ANALYZE alert_instances")
 			run("ANALYZE alert_rules")
@@ -70,6 +72,11 @@ func TestEventsBench(t *testing.T) {
 				readable = append(readable, uuid.MustParse(r[0]))
 			}
 			some := gateway.New(gateway.Deps{AlertHistory: e.svc, AlertRules: e.rules, Org: e.org, Now: e.clock.Now, Authz: onlyRules{ids: readable}})
+			var rest []uuid.UUID
+			for _, r := range storetest.QueryRows(t, e.tdb.SuperURL, "SELECT id::text FROM alert_rules WHERE id <> $1", first) {
+				rest = append(rest, uuid.MustParse(r[0]))
+			}
+			most := gateway.New(gateway.Deps{AlertHistory: e.svc, AlertRules: e.rules, Org: e.org, Now: e.clock.Now, Authz: onlyRules{ids: rest}})
 			const day = 24 * time.Hour
 			for _, x := range []struct {
 				name string
@@ -79,6 +86,7 @@ func TestEventsBench(t *testing.T) {
 				q    string
 			}{
 				{"last hour", e.h, -time.Hour, 0, ""},
+				{"last hour, and what ran before", e.h, -time.Hour, 0, "limit=200"},
 				{"no filter", e.h, -399 * day, 0, ""},
 				{"a year back", e.h, -372 * day, -365 * day, ""},
 				{"firing", e.h, -399 * day, 0, "state=firing"},
@@ -92,6 +100,8 @@ func TestEventsBench(t *testing.T) {
 				{"a label (no match)", e.h, -399 * day, 0, "labels=service%3Dnone"},
 				{"a text", e.h, -399 * day, 0, "q=pod-777"},
 				{"60 of 2,000 rules", some, -399 * day, 0, ""},
+				{"1,999 of 2,000 rules", most, -399 * day, 0, ""},
+				{"1,999 of 2,000 rules, SEV4 (no match)", most, -399 * day, 0, "severity=SEV4"},
 				{"60 of 2,000 rules, SEV4 (no match)", some, -399 * day, 0, "severity=SEV4"},
 			} {
 				to := time.Time{}

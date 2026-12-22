@@ -322,7 +322,7 @@ const (
 // followUps are the steps, in order.
 var followUps = []func(ctx context.Context, conn *sql.Conn) error{validateRouteIDs, ensureNotifyAlertsKey, ensureInstancesActive, ensureTransitionsRule, ensureContactFallback,
 	ensureContactHeartbeat, validateRuleAuthorName, validateRuleLinkCheckedHead, ensureIncidentMemberActive, ensureIncidentsMerged,
-	ensureOwnerRouting}
+	ensureOwnerRouting, ensureTransitionsOpen}
 
 // ensureFollowUpIndexes runs every follow-up step on one connection of db.
 func ensureFollowUpIndexes(ctx context.Context, db *sql.DB) error {
@@ -524,7 +524,7 @@ func ensureTransitionsRule(ctx context.Context, conn *sql.Conn) error {
 	if err := attachIndex(ctx, conn, transitionsRuleParent, transitionsRuleClass); err != nil {
 		return err
 	}
-	leaves, err := unindexedLeaves(ctx, conn)
+	leaves, err := unindexedPartitions(ctx, conn, "alert_transitions_r13", transitionsRuleClass)
 	if err != nil {
 		return err
 	}
@@ -568,25 +568,122 @@ func attachIndex(ctx context.Context, conn *sql.Conn, parent, child string) erro
 	return nil
 }
 
-// unindexedLeaves lists the leaves of alert_transitions_r13 with no index attached under
-// alert_transitions_r13_rule.
-func unindexedLeaves(ctx context.Context, conn *sql.Conn) ([]string, error) {
-	rows, err := conn.QueryContext(ctx, `SELECT c.relname FROM pg_catalog.pg_inherits l JOIN pg_catalog.pg_class c ON c.oid = l.inhrelid
-		WHERE l.inhparent = 'public.alert_transitions_r13'::regclass AND NOT EXISTS (
-		  SELECT 1 FROM pg_catalog.pg_inherits x JOIN pg_catalog.pg_index i ON i.indexrelid = x.inhrelid
-		  WHERE x.inhparent = to_regclass('public.`+transitionsRuleClass+`') AND i.indrelid = l.inhrelid)
-		ORDER BY 1`)
+// The alert event list's index (#792 §3.1, T11 §4.13.6): the rows that begin an event, by time. As the
+// rule history's, but under every retention class.
+const (
+	transitionsOpenIndex = "alert_transitions_open"
+	transitionsOpenOn    = " (org_id, at, id) WHERE kind = 'state' AND to_state IN ('firing','nodata','error')"
+	transitionsOpenDef   = " USING btree (org_id, at, id) WHERE ((kind = 'state'::text) AND (to_state = ANY (ARRAY['firing'::text, 'nodata'::text, 'error'::text])))"
+)
+
+// ensureTransitionsOpen keeps alert_transitions_open: on the parent and on every class parent ON ONLY
+// (metadata, under a short lock), and on each leaf built concurrently and attached; an unattached or
+// invalid leaf index of its name is replaced, and the step fails unless the parent index ends valid.
+// Leaves and classes created later inherit it.
+func ensureTransitionsOpen(ctx context.Context, conn *sql.Conn) error {
+	if ok, err := relExists(ctx, conn, "alert_transitions"); err != nil || !ok {
+		return err
+	}
+	fail := func(err error) error { return fmt.Errorf("store: follow-up index %s: %w", transitionsOpenIndex, err) }
+	want := "CREATE INDEX " + transitionsOpenIndex + " ON ONLY public.alert_transitions" + transitionsOpenDef
+	found, valid, def, err := indexState(ctx, conn, transitionsOpenIndex)
+	if err != nil || (found && valid && def == want) {
+		return err
+	}
+	if found && def != want {
+		// Another definition under the name: dropped with its attached children.
+		if _, err := conn.ExecContext(ctx, "DROP INDEX IF EXISTS public."+transitionsOpenIndex); err != nil {
+			return fail(err)
+		}
+	}
+	if _, err := conn.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS "+transitionsOpenIndex+" ON ONLY public.alert_transitions"+transitionsOpenOn); err != nil {
+		return fail(err)
+	}
+	classes, err := unindexedPartitions(ctx, conn, "alert_transitions", transitionsOpenIndex)
 	if err != nil {
-		return nil, fmt.Errorf("store: follow-up index leaves: %w", err)
+		return err
+	}
+	for _, c := range classes {
+		if _, err := conn.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS "+c+"_open ON ONLY public."+c+transitionsOpenOn); err != nil {
+			return fail(err)
+		}
+		if err := attachIndex(ctx, conn, transitionsOpenIndex, c+"_open"); err != nil {
+			return err
+		}
+	}
+	// Each class's index, by whatever name it has: one made for a new class is named by the database.
+	rows, err := indexPartitions(ctx, conn, transitionsOpenIndex)
+	if err != nil {
+		return err
+	}
+	for _, c := range rows {
+		leaves, err := unindexedPartitions(ctx, conn, c.table, c.index)
+		if err != nil {
+			return err
+		}
+		for _, leaf := range leaves {
+			idx := leaf + "_open_idx"
+			for _, q := range []string{"DROP INDEX CONCURRENTLY IF EXISTS public." + idx, "CREATE INDEX CONCURRENTLY " + idx + " ON public." + leaf + transitionsOpenOn} {
+				if _, err := conn.ExecContext(ctx, q); err != nil {
+					return fail(err)
+				}
+			}
+			if err := attachIndex(ctx, conn, c.index, idx); err != nil {
+				return err
+			}
+		}
+	}
+	if _, valid, _, err = indexState(ctx, conn, transitionsOpenIndex); err != nil {
+		return err
+	}
+	if !valid {
+		return fail(errors.New("not valid after its build"))
+	}
+	return nil
+}
+
+// unindexedPartitions lists the partitions of public.table that have no index attached under
+// public.index.
+func unindexedPartitions(ctx context.Context, conn *sql.Conn, table, index string) ([]string, error) {
+	rows, err := conn.QueryContext(ctx, `SELECT c.relname FROM pg_catalog.pg_inherits l JOIN pg_catalog.pg_class c ON c.oid = l.inhrelid
+		WHERE l.inhparent = to_regclass($1) AND NOT EXISTS (
+		  SELECT 1 FROM pg_catalog.pg_inherits x JOIN pg_catalog.pg_index i ON i.indexrelid = x.inhrelid
+		  WHERE x.inhparent = to_regclass($2) AND i.indrelid = l.inhrelid)
+		ORDER BY 1`, "public."+table, "public."+index)
+	if err != nil {
+		return nil, fmt.Errorf("store: follow-up index partitions of %s: %w", table, err)
 	}
 	defer func() { _ = rows.Close() }()
 	var out []string
 	for rows.Next() {
 		var n string
 		if err := rows.Scan(&n); err != nil {
-			return nil, fmt.Errorf("store: follow-up index leaves: %w", err)
+			return nil, fmt.Errorf("store: follow-up index partitions of %s: %w", table, err)
 		}
 		out = append(out, n)
+	}
+	return out, rows.Err()
+}
+
+// indexPartition is an index attached under another, and its table.
+type indexPartition struct{ index, table string }
+
+// indexPartitions lists the indexes attached directly under public.index.
+func indexPartitions(ctx context.Context, conn *sql.Conn, index string) ([]indexPartition, error) {
+	rows, err := conn.QueryContext(ctx, `SELECT ic.relname, tc.relname FROM pg_catalog.pg_inherits x JOIN pg_catalog.pg_index i ON i.indexrelid = x.inhrelid
+		JOIN pg_catalog.pg_class ic ON ic.oid = i.indexrelid JOIN pg_catalog.pg_class tc ON tc.oid = i.indrelid
+		WHERE x.inhparent = to_regclass($1) ORDER BY tc.relname`, "public."+index)
+	if err != nil {
+		return nil, fmt.Errorf("store: follow-up index %s: %w", index, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []indexPartition
+	for rows.Next() {
+		var p indexPartition
+		if err := rows.Scan(&p.index, &p.table); err != nil {
+			return nil, fmt.Errorf("store: follow-up index %s: %w", index, err)
+		}
+		out = append(out, p)
 	}
 	return out, rows.Err()
 }
