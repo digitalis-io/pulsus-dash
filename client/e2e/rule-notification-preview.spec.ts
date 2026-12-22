@@ -93,7 +93,10 @@ test.describe('e2e:rule-notification-preview (fake)', () => {
     };
     const slack = body.targets[0]?.integrations.find((i) => i.uid === 's1');
     const text = (JSON.parse(slack?.payload?.raw ?? '{}') as { text?: string }).text ?? '';
-    expect(text).toContain(`checkout 5xx ${id}`);
+    // The title names the rule only where the route groups by it, and another spec may have saved a
+    // policy: the alert's own line always does.
+    expect(text).toContain('Firing (1)');
+    expect(slack?.payload?.raw).toContain(`checkout 5xx ${id}`);
     const slackCard = drawer.locator(`[data-preview-card="${cp}/s1"]`);
     await expect(slackCard.locator('[data-slack-title]')).toHaveText(
       text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'),
