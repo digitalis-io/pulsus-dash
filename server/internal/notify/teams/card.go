@@ -552,7 +552,7 @@ func (c *card) buttons(alerts []notify.Alert) ([]wireAction, error) {
 		seen[a.GeneratorURL] = true
 		before := len(out)
 		name := "alert"
-		if v := a.Labels["alertname"]; v != "" {
+		if v := a.RuleName(); v != "" {
 			name = c.value("alertname", v)
 		}
 		if err := add("Rule: "+name, a.GeneratorURL); err != nil {

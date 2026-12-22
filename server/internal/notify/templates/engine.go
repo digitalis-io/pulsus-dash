@@ -143,7 +143,7 @@ func buildData(n *model.Notification, receiver, externalURL string, test bool, p
 		// The incident's number and the routed alerts' common alertname (#694 §3.5): nothing of
 		// the incident beyond what this receiver's notification already carries. The name passes
 		// the policy under its label's key (#776).
-		d.Incident = Incident{ID: str(n.Incident.ID), Title: keyed(alertNameLabel, n.CommonLabels[alertNameLabel])}
+		d.Incident = Incident{ID: str(n.Incident.ID), Title: keyed(model.AlertNameLabel, n.CommonLabels[model.AlertNameLabel])}
 	}
 	if err == nil {
 		d.AlertName, err = alertName(n, p)
