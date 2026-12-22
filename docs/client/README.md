@@ -939,7 +939,8 @@ and refresh changes keep the path, so they never ask); `beforeunload` is registe
 
 ## Text and formatting (T08-027)
 
-Every string is in `src/i18n/messages.en-GB.ts`; `t(id, values)` fills `{name}` placeholders and an
+Every string is in `src/i18n/messages.en-GB.ts` (the development galleries' own are in
+`src/dev/messages.ts`, which no production build holds); `t(id, values)` fills `{name}` placeholders and an
 unknown id is a type error. `src/i18n/format.ts` is the only place `Intl` formatters are created
 (locale en-GB, 24-hour time): `formatDate` (19 Nov 2026), `formatTime` (12:03:00), `formatRange`,
 `formatRangeShort` (12:03 – 13:03 GMT), `formatZone` (Europe/London (GMT)) and `describeRange`; for

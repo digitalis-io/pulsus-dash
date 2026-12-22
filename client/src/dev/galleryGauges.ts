@@ -9,7 +9,7 @@ import type { ExploreResult } from '../vis/autovis';
 import { bargaugeModel, type BargaugeModel } from '../vis/bargauge';
 import type { Thresholds } from '../vis/thresholds';
 import type { VisOptions } from '../api/types';
-import { t } from '../i18n/t';
+import { t } from './t';
 import { DISK_THRESHOLDS, diskHosts } from './gaugeSynth';
 
 export type GaugeGalleryId = 'bargauge-lcd' | 'bargauge-gradient' | 'bargauge-gradient-vertical';

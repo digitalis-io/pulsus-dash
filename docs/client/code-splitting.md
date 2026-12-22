@@ -121,6 +121,46 @@ stub build and the unit tests keep a `StubApi` as the context default; the http 
 `commonmark` reads only `decodeHTMLStrict`, which both versions export with the same meaning
 (entities terminated by a semicolon).
 
+## Room in the total (#777)
+
+The production total counts every emitted file, so moving code between chunks frees nothing. What
+did free room, and stays in force:
+
+- **Small icon files.** Each line icon (`src/icons/*.svg`) ships as a file of its own, so it is
+  stored on one line, without the `class` attribute nothing reads. `unit:bundle-room` checks it.
+- **Short class names.** In a build a CSS module class is `_` + three digits hashed from the
+  module's path + the class's number (`config/classNames.ts`), not `_name_hash_line`. Two modules
+  with one hash fail the build. The dev server and the unit tests keep the readable names. Nothing
+  may select by a module class name. One module keeps its names, the Markdown renderer's, which the
+  XSS corpus run reads.
+- <a id="package-code-left-out"></a>**Package code left out.** `config/slimPackages.ts` swaps a
+  package's module that the app cannot reach for a small stand-in in `src/slim/`: the HTTP client
+  (with `lru-cache`) and the linter of `codemirror-promql`, whose client is always ours and whose
+  linter is off (these stand-ins throw if they are ever reached), and the twelve calendars that the
+  `en-GB` locale never uses (the stand-in always gives the Gregorian; an app locale with another
+  calendar needs the swap removed). `react-resizable` gets the ES module build of `react-draggable`
+  that `react-grid-layout` already bundles.
+
+  **Upgrading one of these packages needs the end-to-end run.** If a new version starts to call a
+  stand-in, nothing fails before the page runs in a build: the dev server and the unit tests load the
+  package whole, and the build succeeds. (A file that moved, or a name the stand-in does not export,
+  does fail earlier, in `unit:slim-packages`, `unused-package-code` or the build.)
+- **The gazetteer by column** ([the assets](geomap.md#the-assets)).
+- **Gallery strings with the galleries.** The development pages' strings are in
+  `src/dev/messages.ts`, read through `src/dev/t.ts`.
+
+Measured one after the other (brotli, http build, `totalExceptEngine`):
+
+| Change | Total after | Saved |
+|---|---|---|
+| Before | 1 184 263 | |
+| The gazetteer by column | 1 170 004 | 14 259 |
+| Package code left out | 1 157 028 | 12 976 |
+| Short class names | 1 145 329 | 11 699 |
+| Small icon files | 1 143 988 | 1 341 |
+| Gallery strings | 1 142 470 | 1 518 |
+| All | 1 142 470 | 41 793 |
+
 ## Build checks
 
 `npm run origins` runs `scripts/check-bundle-modules.ts` on `dist` and `dist-http` (`ci:dep-audit`).
@@ -129,14 +169,17 @@ It reads each build's module graph, written by `config/moduleGraph.ts` under
 `modules.json` lists every module of each chunk as the bundler records it, for the import and
 forbidden-module rules (an empty `__vite-browser-external` stand-in included; fixture
 `scripts/__fixtures__/module-graph/empty-external.json`); `rendered.json` lists only the modules
-that render code, so a module the bundler tree-shook away is in no chunk, for the three rules
-below (a build without it falls back to `modules.json`). The rules this page relies on:
+that render code, so a module the bundler tree-shook away is in no chunk, for the shipped-code
+rules below (a build without it falls back to `modules.json`). The rules this page relies on:
 
 | Rule | Fails when |
 |---|---|
 | `on-demand-in-route` | a module of `ON_DEMAND_MODULES` (the log stream `src/logs/LogStream.tsx`; the query editor, `src/editor/` but `lang/index.ts`, `lang/types.ts` and the languages' `lexer.ts` and `grammar.ts`, which data code reads; `PanelEditor.tsx`, `WidgetEditor.tsx`; `PanelAlertEditor.tsx`, `LinkDriftDialog.tsx`, `PromoteThresholdsDialog.tsx` and `src/pages/alerts/`) is in the static closure of `index.html` or `src/pages/board/BoardPage.tsx`. A missing root, an unknown import or a chunk without a module list is a finding too (`missing-route-root`, `bad-manifest-import`, `unmapped-chunk`) |
 | `stub-in-production` | a production build (no `src/dev/` key in its manifest) holds `src/api/StubApi.ts` or `src/api/stubData.ts` |
 | `duplicate-package` | an npm package is bundled from two install directories (a nested `node_modules/<pkg>`) |
+| `unused-package-code` (#777) | a chunk renders a module that `config/slimPackages.ts` leaves out, for example after a package update that moved it |
+| `dev-in-production` (#777) | a production build renders a `src/dev/` module |
+| `long-class-name` (#777) | a stylesheet has a class in Vite's `_name_hash_line` form |
 
 `bundle-size.ts` also fails `missing-artefact` when a `required.lazyModules` entry (now including
 `PanelEditor.tsx`, `WidgetEditor.tsx` and `PanelAlertDialogs.tsx`) is not a dynamic entry, and

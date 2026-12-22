@@ -11,7 +11,7 @@ import type {
   TimeWindow,
   ValueMapping,
 } from '../engine/api';
-import { t } from '../i18n/t';
+import { t } from './t';
 import { STATE_DEFAULTS } from '../vis/valueMappings';
 import { GALLERY_SEED } from './gallery';
 import { keyHash } from './keyHash';

@@ -6,7 +6,7 @@
  * T22 §4.8.4 row of `bench:frame-gallery`). Instant answers, so every page is deterministic.
  */
 import type { BulletSpec, FrameData, GaugeSpec } from '../engine/api';
-import { t } from '../i18n/t';
+import { t } from './t';
 import type { ExploreResult } from '../vis/autovis';
 import { bulletPlan, gaugePlan } from '../vis/gauge';
 import type { Thresholds } from '../vis/thresholds';

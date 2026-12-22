@@ -7,7 +7,7 @@
 import type { JSX } from 'react';
 import { useLocation } from 'react-router';
 import { BarGaugeChart } from '../charts/BarGaugeChart';
-import { t } from '../i18n/t';
+import { t } from './t';
 import { cx } from '../kit/cx';
 import { usePageTitle } from '../shell/PageTitle';
 import { galleryGauges, type GaugeGalleryPage } from './galleryGauges';

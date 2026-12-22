@@ -11,8 +11,8 @@
     },
     {
       "file": "client/src/vis/geo/data/gazetteer.json",
-      "sha256": "df9aebc526bff3cc669ec3a8c90a2934eff04ed18d0431826e121bde18ff05f0",
-      "bytes": 260490,
+      "sha256": "bfabbc8f2fdbb449bfa7035982099e438710fc97e7d034101d50d428e2509210",
+      "bytes": 203497,
       "sources": [
         "airports.csv",
         "cloud-regions.csv",

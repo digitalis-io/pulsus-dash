@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "about": "T24 §10.3 unit:geo-gazetteer-build: DBF rows as JSON (the test writes them as dBASE III files), the airports and cloud CSV text, and the exact gazetteer.json content (without its trailing LF) or the BuildError of each cloud variant",
+  "about": "T24 §10.3 unit:geo-gazetteer-build: DBF rows as JSON (the test writes them as dBASE III files), the airports and cloud CSV text, and the exact rows of build_gazetteer as compact JSON (pack_gazetteer makes the asset from them) or the BuildError of each cloud variant",
   "admin0": [
     { "ISO_A2_EH": "FR", "ISO_A3_EH": "FRA", "ADM0_A3": "FRA", "NAME_EN": "France", "LABEL_X": "-1.125", "LABEL_Y": "46.5" },
     { "ISO_A2_EH": "FR", "ISO_A3_EH": "FRA", "ADM0_A3": "CLP", "NAME_EN": "Clipperton Island", "LABEL_X": "-109.2", "LABEL_Y": "10.3" },

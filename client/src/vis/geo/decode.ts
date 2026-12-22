@@ -29,11 +29,11 @@ function fail(): never {
   throw new Invalid('invalid geo asset');
 }
 
-function exactKeys(j: unknown, keys: readonly string[]): Record<string, unknown> {
+function exactKeys(j: unknown, v: number, keys: readonly string[]): Record<string, unknown> {
   if (typeof j !== 'object' || j === null || Array.isArray(j)) fail();
   const o = j as Record<string, unknown>;
   if (Object.keys(o).length !== keys.length || !keys.every((k) => Object.hasOwn(o, k))) fail();
-  if (o['v'] !== 1 || o['q'] !== 100) fail();
+  if (o['v'] !== v || o['q'] !== 100) fail();
   return o;
 }
 
@@ -251,7 +251,7 @@ function whole<T>(decode: () => T): T | null {
 /** `basemap.json` (T24 §5.12) → `Basemap`, or null on any T24-087 violation. */
 export function decodeBasemap(j: unknown): Basemap | null {
   return whole(() => {
-    const o = exactKeys(j, ['v', 'q', 'countries', 'coast', 'border']);
+    const o = exactKeys(j, 1, ['v', 'q', 'countries', 'coast', 'border']);
     return Object.freeze({
       countries: Object.freeze(list(o['countries']).map(country)),
       coast: Object.freeze(list(o['coast']).map(polyline)),
@@ -267,14 +267,28 @@ function xy(r: readonly unknown[], at: number): { x: number; y: number } {
   return { x, y };
 }
 
+/** A number column: differences → absolute integers. */
+function numbers(j: unknown): readonly number[] {
+  let at = 0;
+  return list(j).map((d) => (at += int(d)));
+}
+
+/**
+ * A table stored by column (#777) → its rows: `width` − 2 text columns, each one string joined by
+ * `|`, then the x and y columns as differences. Every column holds the same number of rows; each
+ * row then passes the same checks as any other value.
+ */
 function rows<R>(j: unknown, width: number, row: (r: readonly unknown[]) => R): readonly R[] {
-  return Object.freeze(
-    list(j).map((r) => {
-      const a = list(r);
-      if (a.length !== width) fail();
-      return Object.freeze(row(a));
-    }),
-  );
+  const columns = list(j);
+  if (columns.length !== width) fail();
+  const x = numbers(columns[width - 2]);
+  const y = numbers(columns[width - 1]);
+  const texts = columns.slice(0, -2).map((c) => {
+    if (typeof c !== 'string') fail();
+    return c === '' ? [] : c.split('|');
+  });
+  if (y.length !== x.length || texts.some((t) => t.length !== x.length)) fail();
+  return Object.freeze(x.map((v, i) => Object.freeze(row([...texts.map((t) => t[i]), v, y[i]]))));
 }
 
 function index<R>(rs: readonly R[], key: (r: R) => string): ReadonlyMap<string, readonly R[]> {
@@ -292,7 +306,7 @@ function index<R>(rs: readonly R[], key: (r: R) => string): ReadonlyMap<string, 
 /** `gazetteer.json` (T24 §5.12) → `Gazetteer`, or null on any T24-087 violation. */
 export function decodeGazetteer(j: unknown): Gazetteer | null {
   return whole(() => {
-    const o = exactKeys(j, ['v', 'q', 'country', 'region', 'iata', 'cloud']);
+    const o = exactKeys(j, 2, ['v', 'q', 'country', 'region', 'iata', 'cloud']);
     const country = rows<CountryRow>(o['country'], 5, (r) => ({
       a2: str(r[0], A2),
       a3: str(r[1], A3),
