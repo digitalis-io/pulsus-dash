@@ -575,8 +575,8 @@ function Editor({ initial }: { readonly initial: ContactPoint | null }): JSX.Ele
   }, []);
 
   // What a create handed over, cleared from the history entry before the test is sent (§4.6). The
-  // test goes out only right after the press that asked for it (#774): Back or a reload drops it, and
-  // so does a newer stored version.
+  // test goes out once, in the visit that asked for it (#774): it waits while the user is on their
+  // way out and goes if they stay after all; Back, a reload or a newer stored version drops it.
   const arrived = useRef(arrivalOf(location.state));
   const { announce } = announcer;
   useArrival((fresh) => {
