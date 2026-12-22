@@ -309,10 +309,11 @@ function valueArc(
   strokeArc(ctx, g, g.radius, GAUGE_START, at, colour, g.stroke);
   ctx.restore();
   if (plain) return;
+  const shade = onLight(i) ? LIGHT_SHADE : 1;
   const k = (at - GAUGE_START) / (2 * Math.PI);
   if (k > 0.01) {
     // Deep at min, its own colour from half way, bright at the value; opaque, so it never greys.
-    const deepest = darken(colour, BASE_DARK);
+    const deepest = darken(colour, BASE_DARK * shade);
     const tip = lighten(colour, 0.28);
     const ramp = ctx.createConicGradient(GAUGE_START, g.cx, g.cy);
     ramp.addColorStop(0, deepest);
@@ -330,11 +331,11 @@ function valueArc(
     const deep = darken(colour, 0.7);
     const crown = lighten(colour, 0.6);
     const tube = ctx.createRadialGradient(g.cx, g.cy, r0, g.cx, g.cy, r1);
-    tube.addColorStop(0, withAlpha(deep, 0.55));
+    tube.addColorStop(0, withAlpha(deep, 0.55 * shade));
     tube.addColorStop(0.28, withAlpha(deep, 0.08));
     tube.addColorStop(0.58, withAlpha(crown, 0.34));
     tube.addColorStop(0.8, withAlpha(deep, 0.04));
-    tube.addColorStop(1, withAlpha(deep, 0.5));
+    tube.addColorStop(1, withAlpha(deep, 0.5 * shade));
     strokeArc(ctx, g, g.radius, GAUGE_START, at, tube, g.stroke);
   }
   bead(i, g, at, colour);
@@ -352,7 +353,7 @@ function bead(i: LayerInput, g: ArcGeometry, at: number, colour: string): void {
     ctx.fill();
   };
   const hot = lighten(colour, 0.92);
-  const reach = g.stroke * 1.5;
+  const reach = g.stroke * 1.25;
   const bloom = ctx.createRadialGradient(x, y, 0, x, y, reach);
   bloom.addColorStop(0, withAlpha(lighten(colour, 0.5), 0.6));
   bloom.addColorStop(0.45, withAlpha(colour, 0.24));
@@ -389,10 +390,11 @@ function groove(i: LayerInput, g: ArcGeometry, end: number): void {
   const r1 = g.radius + g.stroke / 2;
   const s = i.ctx.createRadialGradient(g.cx, g.cy, r0, g.cx, g.cy, r1);
   const black = darken(i.colours.background, 1);
+  const shade = onLight(i) ? LIGHT_SHADE : 1;
   s.addColorStop(0, withAlpha(i.colours.text, 0.16));
   s.addColorStop(0.14, withAlpha(black, 0.04));
-  s.addColorStop(0.6, withAlpha(black, 0.2));
-  s.addColorStop(1, withAlpha(black, 0.46));
+  s.addColorStop(0.6, withAlpha(black, 0.2 * shade));
+  s.addColorStop(1, withAlpha(black, 0.46 * shade));
   strokeArc(i.ctx, g, g.radius, GAUGE_START, end, s, g.stroke);
 }
 
@@ -458,15 +460,20 @@ function ticks(i: LayerInput, spec: GaugeSpec, g: ArcGeometry): void {
   ctx.restore();
 }
 
+/** Whether the ground is light: shade there is ink, not depth, so it is drawn at `LIGHT_SHADE`. */
+function onLight(i: LayerInput): boolean {
+  const bg = i.colours.background;
+  const lum = (k: number): number => parseInt(bg.slice(k, k + 2), 16) / 255;
+  return /^#[0-9a-fA-F]{6}/.test(bg) && 0.3 * lum(1) + 0.59 * lum(3) + 0.11 * lum(5) > 0.5;
+}
+const LIGHT_SHADE = 0.4;
+
 /**
  * A state's halo alpha: its severity's, at 60 % on a light ground, where a coloured blur reads as
  * a smudge rather than light.
  */
 function haloAlpha(i: LayerInput, state: NonOk): number {
-  const bg = i.colours.background;
-  const lum = (k: number): number => parseInt(bg.slice(k, k + 2), 16) / 255;
-  const light = /^#[0-9a-fA-F]{6}/.test(bg) && 0.3 * lum(1) + 0.59 * lum(3) + 0.11 * lum(5) > 0.5;
-  return HALO_ALPHA[state] * (light ? LIGHT_HALO : 1);
+  return HALO_ALPHA[state] * (onLight(i) ? LIGHT_HALO : 1);
 }
 
 /**

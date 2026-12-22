@@ -35,12 +35,12 @@ describe('unit:gauge-tiles arc (T22-032)', () => {
     expect(g.radius + g.stroke / 2 + 6).toBeLessThanOrEqual(150);
   });
 
-  it('the stroke is 7 % of the smaller side, 6 to 22 px', () => {
-    expect(arcStroke(rect(300, 200))).toBe(14);
-    expect(arcStroke(rect(400, 100))).toBe(7);
+  it('the stroke is 10 % of the smaller side, 6 to 30 px', () => {
+    expect(arcStroke(rect(300, 200))).toBe(20);
+    expect(arcStroke(rect(400, 100))).toBe(10);
     expect(arcStroke(rect(64, 64))).toBe(6);
     expect(arcStroke(rect(40, 300))).toBe(6);
-    expect(arcStroke(rect(1000, 800))).toBe(22);
+    expect(arcStroke(rect(1000, 800))).toBe(30);
   });
 
   it('no arc whose inside could not hold the value (an inner radius under 16 px)', () => {

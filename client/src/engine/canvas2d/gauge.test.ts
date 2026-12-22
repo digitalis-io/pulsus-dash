@@ -115,7 +115,7 @@ describe('unit:gauge-canvas gauge (T22-032)', () => {
     expect(s.kind).toBe('gauge');
     expect(s.seriesShown).toBe(1);
     const stroke = arcStroke({ x: 0, y: 0, width: 300, height: 200 });
-    expect(stroke).toBe(14);
+    expect(stroke).toBe(20);
     const st = strokes(h);
     // The track: the text colour at 9 %, on the panel and on a card alike.
     const track = withAlpha(colours.text, 0.09);
@@ -123,21 +123,24 @@ describe('unit:gauge-canvas gauge (T22-032)', () => {
     expect(st.some((o) => o.strokeStyle === colours.state.watch && o.lineWidth === stroke)).toBe(
       true,
     );
-    // The bands on the track itself: each non-OK band's stretch in its state colour at 50 %.
+    // The bands on the track: each non-OK band's stretch tinted, its edge in the full state colour.
     const bands = st.filter((o) => o.lineWidth === stroke).map((o) => o.strokeStyle);
-    expect(bands).toContain(withAlpha(colours.state.watch, 0.5));
-    expect(bands).toContain(withAlpha(colours.state.failing, 0.5));
+    expect(bands).toContain(withAlpha(colours.state.watch, 0.26));
+    expect(bands).toContain(withAlpha(colours.state.failing, 0.26));
+    const edges = st.filter((o) => o.lineWidth === stroke * 0.2).map((o) => o.strokeStyle);
+    expect(edges).toEqual([colours.state.watch, colours.state.failing]);
     expect(h.layer().calls('clip').length).toBeGreaterThanOrEqual(2);
-    // The value-axis ramp along the arc (T22-001): the ground at 45 % at min, clear, then a lit tip.
+    // The ramp along the arc (T22-001): deep at min, its own colour, a lit tip; then the bead.
     const ramp = h.layer().calls('createConicGradient');
     expect(ramp).toHaveLength(1);
     const stops = h
       .layer()
       .calls('addColorStop')
       .map((o) => o.args[1]);
-    expect(stops).toContain(withAlpha(colours.background, 1 - 0.55));
-    expect(stops).toContain(withAlpha(lighten(colours.state.watch, 0.35), 0.6));
-    expect(stops).toContain(withAlpha(colours.background, 0));
+    expect(stops).toContain(colours.state.watch);
+    expect(stops).toContain(lighten(colours.state.watch, 0.28));
+    const beads = h.layer().calls('fill');
+    expect(beads.some((o) => o.fillStyle === lighten(colours.state.watch, 0.92))).toBe(true);
     // The figures, then the unit at half their size in text-muted; min and max at the ends.
     const t = texts(h);
     // A single tile names its state over the value; the figures carry no glyph.
@@ -190,7 +193,7 @@ describe('unit:gauge-canvas gauge (T22-032)', () => {
   it('bands: false draws no ring; no thresholds draws the value in its series colour', () => {
     const h = harness(Canvas2DEngine);
     show(h, gauge({ bands: false }), stats([tile(1, 87, 'watch')]));
-    expect(strokes(h).some((o) => o.strokeStyle === withAlpha(colours.state.failing, 0.5))).toBe(
+    expect(strokes(h).some((o) => o.strokeStyle === withAlpha(colours.state.failing, 0.26))).toBe(
       false,
     );
     const plain = harness(Canvas2DEngine);

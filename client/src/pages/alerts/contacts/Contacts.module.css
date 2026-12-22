@@ -398,9 +398,9 @@
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(100deg, var(--kind-hue), transparent 45%);
+  background: radial-gradient(70% calc(var(--space-16) * 3) at 0% 0%, var(--kind-hue), transparent);
   content: '';
-  opacity: var(--opacity-section-tint);
+  opacity: var(--opacity-plane);
   pointer-events: none;
 }
 
@@ -692,25 +692,84 @@
 
 .choices {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--space-16) * 3.5)), 1fr));
-  gap: var(--space-2);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--space-16) * 4.25)), 1fr));
+  gap: var(--space-3);
 }
 
+/* A kind on offer: a card lit in the kind's own colour, which rises to the pointer. */
 .choice {
+  position: relative;
+  isolation: isolate;
   justify-content: flex-start;
-  gap: var(--space-3);
-  min-height: calc(var(--space-12) + var(--space-2));
+  gap: var(--space-4);
+  min-height: calc(var(--space-12) * 2);
+  padding: var(--space-4);
+  overflow: hidden;
+  border-color: transparent;
+  border-radius: var(--radius-lg);
+  background: var(--material-card), var(--surface-2);
+  box-shadow: var(--elevation-card);
   text-align: start;
   white-space: normal;
+  transition:
+    transform var(--motion-hover) var(--motion-easing-out),
+    box-shadow var(--motion-hover) var(--motion-easing-out);
+}
+
+.choice[data-hovered] {
+  background: var(--material-card), var(--surface-2);
+  box-shadow:
+    var(--elevation-2),
+    0 0 0 var(--border-hairline) var(--kind-hue);
+  transform: translateY(calc(var(--border-hairline) * -2));
+}
+
+.choice[data-pressed] {
+  box-shadow:
+    var(--elevation-card),
+    0 0 0 var(--border-hairline) var(--kind-hue);
+  transform: none;
+}
+
+/* The colour pours in from the key's corner, and along the top edge. */
+.choice::before {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background: radial-gradient(130% 170% at 0% 0%, var(--kind-hue), transparent 70%);
+  content: '';
+  opacity: var(--opacity-plane);
+  transition: opacity var(--motion-hover) var(--motion-easing-out);
+}
+
+.choice[data-hovered]::before {
+  opacity: var(--opacity-dimmed);
+}
+
+.choice::after {
+  position: absolute;
+  inset: 0 0 auto;
+  height: calc(var(--border-hairline) * 2);
+  background: linear-gradient(90deg, var(--kind-hue), transparent 85%);
+  content: '';
 }
 
 .choiceText {
   display: flex;
   flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
 }
 
 .choiceName {
+  font-size: var(--font-size-lg);
   font-weight: var(--font-weight-semibold);
+}
+
+.choiceWhat {
+  color: var(--text-muted);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-regular);
 }
 
 /* Side cards */
@@ -797,6 +856,8 @@
   }
 
   .integration::after,
+  .choice::before,
+  .choice::after,
   .answerBox::before {
     display: none;
   }
